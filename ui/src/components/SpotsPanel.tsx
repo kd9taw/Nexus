@@ -11,12 +11,13 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useSessionState } from '../useSessionState'
 import { useRememberedList } from '../useRememberedList'
-import type { BandChannel, FieldDayStatus, NeedAlert, SpotRow } from '../types'
+import type { BandChannel, FieldDayStatus, NeedAlert, NeedTag, SpotRow } from '../types'
 import { callCardTrigger, qrzPageOf } from './CallCard'
 import { useCallMenu } from './useCallMenu'
 import { azimuthLabel, azimuthTitle, azimuthTo } from '../grid'
 import { useEntityCentroids } from '../features/entityCentroids'
-import { alertsByCall, alertsForSurface, isActivityTag } from '../features/needs'
+import { alertsByCall, alertsForSurface, confirmOnlyOnWorkedBand, isActivityTag } from '../features/needs'
+import { NEED_CHIP } from '../features/needVisuals'
 import { CONTINENT_CODES } from '../features/dxccGeo'
 import { bandOk, presentStates, privilegeOk, searchMatcher, stateOk } from '../spotFilters'
 import { OsnCredit, OsnScoreChip } from './OsnScoreChip'
@@ -57,9 +58,11 @@ export function ageLabel(secs: number): string {
 }
 
 /** How long ago the operator worked a station, for the row badge. `ageLabel`'s vocabulary, with
- * DAYS added: the worked windows reach a week, and "168h" is not a thing anyone reads. */
+ * DAYS added: the worked windows reach a week, and "168h" is not a thing anyone reads. YEARS too, for
+ * Always, which reaches the whole log. */
 function workedAgeLabel(secs: number): string {
-  return secs < 86_400 ? ageLabel(secs) : `${Math.round(secs / 86_400)}d`
+  const days = Math.round(secs / 86_400)
+  return secs < 86_400 ? ageLabel(secs) : days < 365 ? `${days}d` : `${Math.floor(days / 365)}y`
 }
 
 // The worked window, its rule and its picker are shared with the Call Roster.
@@ -71,15 +74,24 @@ export { WORKED_WINDOWS, isWorkedWindow, workedWithin, type WorkedWindow } from 
  * The rescue that makes Hide worked safe, and it is the roster's own rule rather than one of this
  * panel's: gate the call's alerts to the surface (`alertsForSurface` — a 40 m new-band slot says
  * nothing about a 20 m spot), then keep the row if anything that survives is a real NEED. An
- * activity label (POTA/SOTA/DXpedition) is not: being a DXpedition is not something you can need.
+ * activity label (POTA/SOTA/DXpedition) is not: being a DXpedition is not something you can need. Nor
+ * is a confirmation alone on a station already worked on this band (`workedBand`): every contact waits
+ * for its QSL, so counting it kept each station just worked on the board (#752; the roster's #350).
+ *
+ * The answer is the need itself, the strongest first, for the row to name; null = nothing needed here.
  */
 /** Whether the Needed board holds a New IOTA need for this station's group. */
 export function iotaNeeded(alerts: NeedAlert[] | undefined, iota: string): boolean {
   return (alerts ?? []).some((a) => a.tags.includes('NewIota') && a.iota === iota)
 }
 
-export function neededHere(alerts: NeedAlert[] | undefined, band: string, mode: string): boolean {
-  return alertsForSurface(alerts, band, mode).some((a) => a.tags.some((tag) => !isActivityTag(tag)))
+export function needHere(alerts: NeedAlert[] | undefined, band: string, mode: string, workedBand?: boolean): NeedTag | null {
+  const tags = alertsForSurface(alerts, band, mode).flatMap((a) => a.tags.filter((tag) => !isActivityTag(tag)))
+  return confirmOnlyOnWorkedBand(tags, workedBand) ? null : (tags[0] ?? null)
+}
+
+export function neededHere(alerts: NeedAlert[] | undefined, band: string, mode: string, workedBand?: boolean): boolean {
+  return needHere(alerts, band, mode, workedBand) != null
 }
 
 export interface SpotsPanelProps {
@@ -341,7 +353,7 @@ function SpotsPanelView({ spots, bandPlan, selectedCall, onSelect, onWork, onPop
   // How far back "worked" reaches. Session-scoped like Hide worked itself, and validated on
   // read — a stale or hand-edited value falls back to the UTC day rather than hiding nothing.
   const [storedWindow, setWorkedWindow] = useSessionState<WorkedWindow>('nexus.spots.workedWindow', 'utcDay', host)
-  const workedWindow = isWorkedWindow(storedWindow) ? storedWindow : 'utcDay'
+  const workedWindow = storedWindow === 'always' || isWorkedWindow(storedWindow) ? storedWindow : 'utcDay'
   // US-state (WAS) filter, from the roster-resolved state on each spot. Empty = all.
   const [states, setStates] = useSessionState<string[]>('nexus.spots.states', [], host)
   // #174 — where a spot was REPORTED from: the continents and DXCC countries of every voice for
@@ -482,7 +494,7 @@ function SpotsPanelView({ spots, bandPlan, selectedCall, onSelect, onWork, onPop
       if (
         hideWorked &&
         workedWithin(s, workedWindow) &&
-        !neededHere(needsByCall.get(s.call.toUpperCase()), s.band, s.submode ?? s.mode) &&
+        !neededHere(needsByCall.get(s.call.toUpperCase()), s.band, s.submode ?? s.mode, s.workedBand) &&
         !watchOf({ call: s.call, entity: s.entity, grid: s.grid })
       ) {
         // Not one My bands would still hold back: the count is what one click brings back.
@@ -747,6 +759,7 @@ function SpotsPanelView({ spots, bandPlan, selectedCall, onSelect, onWork, onPop
             className="sp-worked-window"
             value={workedWindow}
             onChange={(w) => setWorkedWindow(w ?? 'utcDay')}
+            always
           />
           {hasActiveFilters && (
             <button
@@ -814,6 +827,12 @@ function SpotsPanelView({ spots, bandPlan, selectedCall, onSelect, onWork, onPop
               s.workedAgoSecs != null && workedWithin(s, workedWindow)
                 ? workedAgeLabel(s.workedAgoSecs)
                 : null
+            // Why Hide worked leaves this worked station on the board: the need it still has here. An
+            // IOTA need and the watch list have their own marks in the cell.
+            const keptFor = workedAge
+              ? needHere(needsByCall.get(s.call.toUpperCase()), s.band, s.submode ?? s.mode, s.workedBand)
+              : null
+            const keptChip = keptFor && keptFor !== 'NewIota' && keptFor !== 'Wanted' ? NEED_CHIP[keptFor] : null
             const watch = watchOf({ call: s.call, entity: s.entity, grid: s.grid })
             const mark = marker?.(s) ?? null
             const markWords = spotMarkWords(mark)
@@ -918,6 +937,11 @@ function SpotsPanelView({ spots, bandPlan, selectedCall, onSelect, onWork, onPop
                       }
                     >
                       {s.iota}
+                    </span>
+                  )}
+                  {keptChip && (
+                    <span className={`sp-need need-chip need-${keptChip.cls}`} title={keptChip.title}>
+                      {keptChip.label}
                     </span>
                   )}
                   {/* What Hide worked would drop, said on the row itself — so turning the chip

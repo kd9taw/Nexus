@@ -4997,7 +4997,7 @@ export const EN = {
   'spots.filter.worked.label': 'Hide worked',
   'spots.filter.worked.hidden': 'Hide worked · {{count}}',
   'spots.filter.worked.title':
-    'Hides stations you logged in the period picked beside this button, on any band or mode. "Today (UTC)" starts again at 0000Z; pick 24 h or 7 days to reach further back. Stations you still need here or watch always show.',
+    'Hides stations you logged in the period picked beside this button, on any band or mode. "Today (UTC)" starts again at 0000Z; "Always" hides a station for good once you logged it. A station that still gives you something new here shows, and its row says what. So does one you watch.',
   'spots.filter.workedWindow.aria': 'Worked within',
   'spots.filter.workedWindow.title': 'How far back “worked” reaches',
   'spots.filter.workedWindow.any': 'Any time',
@@ -5006,6 +5006,7 @@ export const EN = {
   'spots.filter.workedWindow.hours4': '4 h',
   'spots.filter.workedWindow.hours24': '24 h',
   'spots.filter.workedWindow.days7': '7 days',
+  'spots.filter.workedWindow.always': 'Always',
 
   // The grid. Column headings name a CONCEPT; every value under them is a token.
   'spots.column.age': 'Age',

@@ -44254,6 +44254,11 @@ contact yourself."
         self.station.last_worked_unix(call)
     }
 
+    /// See [`StationCore::worked_on_band`].
+    pub fn worked_on_band(&self, call: &str, band: &str) -> bool {
+        self.station.worked_on_band(call, band)
+    }
+
     /// See [`StationCore::set_hunted_parks_import`].
     pub fn set_hunted_parks_import(&mut self, refs: impl IntoIterator<Item = String>) {
         self.station.set_hunted_parks_import(refs)

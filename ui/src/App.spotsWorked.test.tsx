@@ -28,12 +28,12 @@ const state = vi.hoisted(() => ({ needs: [] as unknown[] }))
 const worked = {
   call: 'W6A', entity: 'United States', zone: 5, state: null, band: '20m', freqMhz: 14.025,
   mode: 'CW', submode: 'CW', spotter: 'W3LPL', corroborators: [], ageSecs: 30, comment: '',
-  licensed: true, spotterLocal: true, workedAgoSecs: 600, workedTodayUtc: true,
+  licensed: true, spotterLocal: true, workedAgoSecs: 600, workedTodayUtc: true, workedBand: true,
 } as unknown as SpotRow
 const fresh = { ...worked, call: 'K1ABC', workedAgoSecs: undefined, workedTodayUtc: false } as SpotRow
-const needOn = (band: string): NeedAlert =>
+const needOn = (band: string, tags: NeedAlert['tags'] = ['NewBand']): NeedAlert =>
   ({
-    call: 'W6A', entity: 'United States', band, zone: 5, tags: ['NewBand'], priority: 50,
+    call: 'W6A', entity: 'United States', band, zone: 5, tags, priority: 50,
     headline: 'New band slot', mode: 'CW', freqMhz: 14.025,
   }) as NeedAlert
 
@@ -130,6 +130,13 @@ describe('Hide worked in the shipped app', () => {
 
   it('and a need on ANOTHER band does not rescue it', async () => {
     state.needs = [needOn('40m')]
+    await spots()
+    expect(screen.queryByText('W6A')).toBeNull()
+  })
+
+  // #752: a contact made a moment ago is unconfirmed, and the needs say so on its own row.
+  it('and the confirmation of the contact just made does not rescue it', async () => {
+    state.needs = [needOn('20m', ['Confirm'])]
     await spots()
     expect(screen.queryByText('W6A')).toBeNull()
   })

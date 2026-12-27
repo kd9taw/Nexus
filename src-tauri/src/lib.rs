@@ -39635,6 +39635,11 @@ struct SpotRow {
     /// default window. Decided here from unix seconds rather than by a browser, so a Remote
     /// browser in another time zone and every window at the shack agree on when the day turns.
     worked_today_utc: bool,
+    /// One of those contacts was on THIS spot's band, in any mode
+    /// (`tempo_app::engine::Engine::worked_on_band`). A first contact is unconfirmed until its QSL
+    /// comes, so the Needed board names the station just worked for the confirmation, and with this
+    /// set that alone is no reason to keep it under Hide worked (the Call Roster's rule, #350).
+    worked_band: bool,
     /// ⭐ While a contest runs: the multipliers working this station here would add, by the
     /// contest's own scoring (`tempo_core::fieldday::SpotMults`). Empty, and off the wire,
     /// outside a contest and for a station that adds none.
@@ -39775,6 +39780,7 @@ fn program_spot_row(
         spotter_entities: Vec::new(),
         worked_ago_secs: None,
         worked_today_utc: false,
+        worked_band: false,
         contest_mults: Vec::new(),
         contest_predicted: Vec::new(),
         tci: Some(p.program),
@@ -39869,7 +39875,7 @@ fn read_spots_with(
     //
     // Poison recovers (engine_lock), so the gate always sees real state; the Option
     // shape is kept for the chains below.
-    let (class, my_call, roster_grids, last_worked, contest_mults, history_on) = {
+    let (class, my_call, roster_grids, last_worked, worked_here, contest_mults, history_on) = {
         let eng = Some(if nonblocking {
             engine_try_lock(state).map_err(|_| "applicationBusy")?
         } else {
@@ -39912,6 +39918,21 @@ fn read_spots_with(
                     .collect()
             })
             .unwrap_or_default();
+        // Which of those were worked on the band they are spotted on, asked of the same index.
+        let worked_here: std::collections::HashSet<(String, &'static str)> = eng
+            .as_ref()
+            .map(|e| {
+                recent
+                    .iter()
+                    .filter(|cs| last_worked.contains_key(&cs.dx_call))
+                    .filter_map(|cs| {
+                        let band = propagation::Band::from_mhz(cs.freq_mhz())?.label();
+                        e.worked_on_band(&cs.dx_call, band)
+                            .then(|| (cs.dx_call.clone(), band))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         // The contest's earned multipliers, built once here (one pass over the contest log)
         // and asked about each spot below with the lock released. `None` outside a contest.
         let contest_mults = eng.as_ref().and_then(|e| e.contest_spot_mults());
@@ -39925,6 +39946,7 @@ fn read_spots_with(
             my_call,
             grids,
             last_worked,
+            worked_here,
             contest_mults,
             history_on,
         )
@@ -39987,6 +40009,8 @@ fn read_spots_with(
                 spot_voice_origins(&cs.spotter, &cs.corroborators);
             let (worked_ago_secs, worked_today_utc) =
                 spot_worked(last_worked.get(&cs.dx_call).copied(), now);
+            let worked_band = propagation::Band::from_mhz(freq)
+                .is_some_and(|b| worked_here.contains(&(cs.dx_call.clone(), b.label())));
             let (contest_mults, contest_predicted) = match &contest_mults {
                 Some(probe) => {
                     let class = spot_contest_class(mode_label);
@@ -40059,6 +40083,7 @@ fn read_spots_with(
                 beacon: propagation::beacons::classify(&cs.dx_call, freq),
                 worked_ago_secs,
                 worked_today_utc,
+                worked_band,
                 contest_mults,
                 contest_predicted,
                 tci: None,
@@ -85194,6 +85219,71 @@ mod tests {
         let k1abc = rows.iter().find(|r| r.call == "K1ABC").expect("K1ABC row");
         assert_eq!(k1abc.worked_ago_secs, None, "control: never worked");
         assert!(!k1abc.worked_today_utc);
+    }
+
+    /// #752: W1AW/1VT, worked a moment ago, stayed on the Spots board with 7 days picked. The needs
+    /// the board is handed name it for the confirmation and nothing else, so its row has to say it
+    /// is worked on this band; on a band it was not worked on, it must not.
+    #[test]
+    fn a_station_just_worked_is_needed_for_its_confirmation_alone_and_its_spot_says_it_is_worked_here(
+    ) {
+        use propagation::NeedTag::Confirm;
+        use std::sync::{Arc, Mutex};
+        use tempo_net::cluster::{ClusterSpot, SpotBuffer};
+        let now = crate::now_unix();
+        let mut e = tempo_app::engine::Engine::new("KD9TAW", "EN52", 0);
+        // Logged with no state: the app's own resolver reads Vermont off the call.
+        e.set_state_resolver(super::subdivision_hint);
+        let mut rec = pass_qso("W1AW/1VT", "FN34", "20M", 14.225);
+        rec.mode = "SSB".into();
+        rec.when_unix = (now - 180) as u64;
+        e.log_qso(rec);
+        e.log_qso(park_rec("KH6/K1ABC", None, now - 180));
+        let engine: SharedEngine = Arc::new(Mutex::new(e));
+        let mut buf = SpotBuffer::new(100);
+        for (call, khz) in [
+            ("W1AW/1VT", 14_225.0),
+            ("W1AW/1VT", 7_225.0),
+            ("K1ABC", 14_250.0),
+        ] {
+            buf.push(ClusterSpot {
+                spotter: "W3LPL".into(),
+                dx_call: call.into(),
+                freq_khz: khz,
+                comment: String::new(),
+                time_utc: None,
+                received_unix: now as u64,
+                corroborators: Vec::new(),
+                rbn: false,
+            });
+        }
+        let spots: crate::SharedSpots = Arc::new(Mutex::new(buf));
+        let live: crate::SharedLivePaths = Arc::new(Mutex::new(propagation::LiveSpots::default()));
+        let region =
+            crate::SharedRegionPaths(Arc::new(Mutex::new(propagation::LiveSpots::default())));
+        let ota: crate::SharedOtaSpots = Arc::new(Mutex::new(std::collections::HashMap::new()));
+        let alerts = crate::read_need_alerts(
+            engine_lock(&engine),
+            &Default::default(),
+            &live,
+            &region,
+            &spots,
+            &ota,
+        )
+        .expect("the board reads");
+        assert_eq!(tags_on(&alerts, "W1AW/1VT", "20m"), vec![Confirm]);
+        let rows = crate::read_spots_with(&spots, &engine, false, &|| None).expect("rows");
+        let row = |call: &str, band: &str| {
+            let r = rows
+                .iter()
+                .find(|r| r.call == call && r.band == band)
+                .unwrap_or_else(|| panic!("no {call} row on {band}"));
+            (r.worked_ago_secs.is_some(), r.worked_band)
+        };
+        assert_eq!(row("W1AW/1VT", "20m"), (true, true));
+        assert_eq!(row("W1AW/1VT", "40m"), (true, false), "worked, not here");
+        // Worked from Hawaii: the same station, and at home another contact could confirm more.
+        assert_eq!(row("K1ABC", "20m"), (true, false));
     }
 
     /// ⭐ **While a contest runs, a spot carries the multipliers working it would add** — by the

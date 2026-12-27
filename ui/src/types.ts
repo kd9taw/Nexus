@@ -4164,6 +4164,9 @@ export interface SpotRow {
    *  Decided there rather than in the browser so every window, and a Remote browser in another
    *  time zone, agree on when the day turns. */
   workedTodayUtc?: boolean
+  /** One of those contacts was on this spot's band, in any mode. Absent (an older station) = not
+   *  known, so a confirmation still counts as a need and the row shows. */
+  workedBand?: boolean
   /** ⭐ While a contest runs: the multipliers working this station on this spot's band and mode
    *  would add, by the contest's own scoring (`FieldDayLog::spot_mults`) — the rule id
    *  (`county`, `country`) and the value. Absent outside a contest, for a station that adds

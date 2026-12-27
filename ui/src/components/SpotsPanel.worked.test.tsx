@@ -144,5 +144,77 @@ describe('the UTC day says what it is', () => {
     expect(entry).toMatch(/\(UTC\)$/)
     expect(catalog['spots.filter.worked.title']).toContain(entry)
     expect(catalog['spots.filter.worked.title']).toContain('0000Z')
+    expect(catalog['spots.filter.workedWindow.always']).toBeTruthy()
+    expect(catalog['spots.filter.worked.title']).toContain(catalog['spots.filter.workedWindow.always'])
+  })
+})
+
+// #752: W1AW/1VT, worked three minutes before, stayed on the board with 7 days picked. A contact is unconfirmed until
+// its QSL comes, so the needs the station sends name the station just worked, for the confirmation alone.
+describe('a confirmation still to come does not keep a station worked on this band', () => {
+  const vt = (over: Partial<SpotRow> = {}) =>
+    spot('W1AW/1VT', { freqMhz: 14.225, mode: 'Phone', submode: null, state: 'VT', workedAgoSecs: 180, workedTodayUtc: true, workedBand: true, ...over })
+  const confirm = (tags: NeedAlert['tags'] = ['Confirm']) => [need('W1AW/1VT', '20m', 'Phone', tags)]
+  const pick = (value: string) =>
+    fireEvent.change(screen.getByRole('combobox', { name: t('spots.filter.workedWindow.aria') }), { target: { value } })
+
+  it.each(['utcDay', '3600', '14400', '86400', '604800', 'always'])('hidden and counted with %s picked', (w) => {
+    panel([vt(), spot('K1ABC')], confirm())
+    pick(w)
+    expect(screen.queryByText('W1AW/1VT')).toBeNull()
+    expect(screen.getByRole('button', { name: t('spots.filter.worked.hidden', { count: 1 }) })).toBeTruthy()
+  })
+
+  it('worked on another band only, or by a station that does not say, it still shows', () => {
+    panel([vt({ workedBand: false })], confirm())
+    expect(screen.getByText('W1AW/1VT')).toBeTruthy()
+    cleanup()
+    panel([vt({ workedBand: undefined })], confirm())
+    expect(screen.getByText('W1AW/1VT')).toBeTruthy()
+  })
+
+  it('a real need beside the confirmation keeps it, and the row names that need', () => {
+    panel([vt()], confirm(['NewState', 'Confirm']))
+    const row = screen.getByText('W1AW/1VT').closest('[role="row"]')!
+    expect(row.querySelector('.sp-need')?.textContent).toBe(t('need.chip.newState.label'))
+    expect(row.querySelector('.sp-need')?.getAttribute('title')).toBe(t('need.chip.newState.title'))
+  })
+
+  it('a row Hide worked has nothing to say about names no need', () => {
+    panel([spot('K1ABC')], [need('K1ABC', '20m', 'CW', ['NewBand'])])
+    expect(document.querySelector('.sp-need')).toBeNull()
+  })
+})
+
+describe('Always', () => {
+  const pick = (value: string) =>
+    fireEvent.change(screen.getByRole('combobox', { name: t('spots.filter.workedWindow.aria') }), { target: { value } })
+  const old = (over: Partial<SpotRow> = {}) => spot('W2T', { workedAgoSecs: 3 * 365 * 86_400, workedTodayUtc: false, workedBand: true, ...over })
+
+  it('is the last choice, and hides a station worked three years ago that 7 days shows', () => {
+    panel([old(), spot('K1ABC')])
+    const list = screen.getByRole('combobox', { name: t('spots.filter.workedWindow.aria') }) as HTMLSelectElement
+    expect(list.options[list.options.length - 1].text).toBe('Always')
+    pick('604800')
+    expect(screen.getByText('W2T')).toBeTruthy()
+    pick('always')
+    expect(screen.queryByText('W2T')).toBeNull()
+    expect(screen.getByText('K1ABC'), 'never worked').toBeTruthy()
+  })
+
+  it('keeps what is still needed here, as every other choice does', () => {
+    panel([old()], [need('W2T', '20m', 'CW', ['NewBand'])])
+    pick('always')
+    expect(screen.getByText('W2T')).toBeTruthy()
+    expect(screen.getByText(t('spots.row.worked', { age: '3y' }))).toBeTruthy()
+  })
+
+  it('is kept for the session as the other choices are', () => {
+    panel([old()])
+    pick('always')
+    cleanup()
+    panel([old()])
+    expect((screen.getByRole('combobox', { name: t('spots.filter.workedWindow.aria') }) as HTMLSelectElement).value).toBe('always')
+    expect(screen.queryByText('W2T')).toBeNull()
   })
 })

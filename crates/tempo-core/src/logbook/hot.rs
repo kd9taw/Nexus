@@ -954,6 +954,17 @@ impl HotIndex {
         self.by_base.get(&base)?.iter().map(|r| r.when).max()
     }
 
+    /// `call`'s station is worked on `band`, in any mode, from the place this call is signed from:
+    /// `W6A/P` in the log answers for `W6A`, and `KH6/K1ABC` does not for `K1ABC`, which another
+    /// contact could still confirm for its own entity.
+    pub fn worked_on_band(&self, call: &str, band: &str) -> bool {
+        let place = place_of(call);
+        self.by_base.get(&base_call(call)).is_some_and(|rows| {
+            rows.iter()
+                .any(|r| r.place == place && self.bands.name(r.band).eq_ignore_ascii_case(band))
+        })
+    }
+
     /// B4, call scope: `call_upper` (a call, ASCII upper-cased) is in the log.
     pub fn worked_call(&self, call_upper: &str) -> bool {
         self.calls.contains(call_upper)

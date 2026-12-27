@@ -108,8 +108,13 @@ them work in opposite directions, which is the thing to learn:
   "where are my spots" is on the chip. Turn it off for the worldwide cluster feed.
 - **Hide worked** — **this one starts ON too.** It holds back stations you logged inside the
   window chosen in the list beside it, on any band or mode: **Today (UTC)** (since 0000Z,
-  the default; it starts again at 0000Z, so pick 24 h or 7 days to reach further back), 1 h, 4 h, 24 h or 7 days. A station the Needed board still wants on this band
-  and mode shows anyway. The chip carries its count as well — *Hide worked · 2*.
+  the default; it starts again at 0000Z), 1 h, 4 h, 24 h, 7 days or **Always**, which hides a
+  station for good once it is in your log. What still shows, whichever you pick, is a station
+  that gives you something new on this band and mode, or one on your watch list. Such a row
+  says why beside *worked 3m ago*: *STATE*, *BAND*, *GRID*, or *LoTW* when you worked the
+  station on another band and nothing here is confirmed yet. A station you already worked on
+  this band never stays only because its confirmation has not come. The chip carries its count
+  as well — *Hide worked · 2*.
 - **Clear** wipes the chips, the privileges toggle, the continent filter and Hide worked. **It does not touch the search box**
   — that is the one thing Clear leaves alone.
 
