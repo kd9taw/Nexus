@@ -436,8 +436,11 @@ handed to you, so the antenna stays where you left it.
   B held. That has not been confirmed on a real radio yet, so check the tone
   on VFO B before you transmit. Have the radio on a VFO, not on a memory
   channel: there nothing is copied, and the CAT line tells you to set the tone
-  by hand. An FT-991 keyed by RTS or DTR on its CAT port is not copied either:
-  set the tone by hand there too.
+  by hand. When the radio leaves Nexus's question unanswered, transmit waits
+  about two and a half seconds. If it never answers, you wait up to about
+  seven seconds at every new FM bird, and then the CAT line tells you to set
+  the tone by hand. An FT-991 keyed by RTS or DTR on its CAT port is not copied
+  either: set the tone by hand there too.
 
 ### Where does the bird list come from, and what does a bird's status mean?
 

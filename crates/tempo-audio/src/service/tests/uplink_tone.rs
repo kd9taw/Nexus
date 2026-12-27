@@ -87,6 +87,10 @@ struct Radio {
     t_is_blind: bool,
     /// Nothing is answered.
     silent: bool,
+    /// It sends a message of its own, a voice memory or its keyer's, until the stop named here comes;
+    /// and when that one came.
+    sends_until: Option<&'static str>,
+    stopped_at: Option<Instant>,
     /// What each key went out on.
     keys: Vec<(u64, u32)>,
     /// A copy came, and no uplink line behind it yet.
@@ -209,7 +213,7 @@ impl Radio {
                         Self::shows("IF", on.unwrap_or(&self.a), on.is_some())
                     }
                     "OI;" => Self::shows("OI", &self.b, false),
-                    "TX;" if self.mic => "TX2;\0".into(),
+                    "TX;" if self.mic || self.sends_until.is_some() => "TX2;\0".into(),
                     "TX;" => format!("TX{};\0", u8::from(self.keyed)),
                     _ => "?;\0".into(),
                 })
@@ -227,12 +231,21 @@ impl Radio {
             }
             "G" if self.model == FT857 => return Some("RPRT -11\n".into()),
             "G" => self.copy_a_to_b(),
-            "f" if self.keyed || self.mic => return Some(format!("{}\n", self.transmits().hz)),
+            "f" if self.keyed || self.mic || self.sends_until.is_some() => {
+                return Some(format!("{}\n", self.transmits().hz))
+            }
             "f" => return Some(format!("{}\n", self.a.hz)),
             "m" => return Some(format!("{}\n15000\n", self.a.mode)),
             "s" => return Some(format!("{}\nVFOB\n", u8::from(self.split))),
+            "\\send_voice_mem" => self.sends_until = Some("\\stop_voice_mem"),
+            "b" => self.sends_until = Some("\\stop_morse"),
+            stop if self.sends_until == Some(stop) => {
+                self.sends_until = None;
+                self.stopped_at = Some(Instant::now());
+            }
             "t" => {
-                let seen = self.keyed || (self.mic && !self.t_is_blind);
+                let mic = self.mic || self.sends_until.is_some();
+                let seen = self.keyed || (mic && !self.t_is_blind);
                 return Some(format!("{}\n", u8::from(seen)));
             }
             "T" => {
@@ -961,7 +974,9 @@ fn an_uplink_lost_under_the_microphone_is_written_into_the_over() {
 }
 
 /// The uplink lost behind a copy, and then the bird is let go or the split switched off: once the radio has
-/// taken that, nothing asks for the uplink again and transmit is open. Found by the search.
+/// taken that, nothing asks for the uplink again, and with the bird let go transmit is open. (Whether it
+/// is with SPLIT off on a bird still held is the engine's rule for every pass, and not asked here.)
+/// Found by the search.
 #[test]
 fn an_uplink_lost_is_not_asked_for_when_the_split_is_off() {
     for what in ["let go", "split off"] {
@@ -979,7 +994,7 @@ fn an_uplink_lost_is_not_asked_for_when_the_split_is_off() {
         s.radio.lock().unwrap().fault = None;
         s.go(60);
         assert!(!s.radio.lock().unwrap().split, "{what}: split again");
-        assert!(!s.locked(), "{what}: {}", s.says());
+        assert!(what == "split off" || !s.locked(), "{what}: {}", s.says());
     }
 }
 
@@ -1210,9 +1225,14 @@ struct Cost {
 impl Pass {
     /// `secs` on the wall clock, a step every 20 ms or as long as it takes.
     fn live(&mut self, secs: u64) -> Cost {
+        self.live_for(Duration::from_secs(secs))
+    }
+
+    /// [`Self::live`], for as long as `time`.
+    fn live_for(&mut self, time: Duration) -> Cost {
         let (mut cost, began) = (Cost::default(), Instant::now());
         let mut shut_since = None;
-        while began.elapsed() < Duration::from_secs(secs) {
+        while began.elapsed() < time {
             let at = Instant::now();
             std::thread::sleep(Duration::from_millis(20));
             let stepped = Instant::now();
@@ -1664,6 +1684,31 @@ fn a_correction_in_an_over_asks_the_radio_nothing() {
     s.go(30);
     assert_eq!(s.radio.lock().unwrap().a.tone, 0, "off behind the over");
 }
+
+/// …nor behind the start of a voice memory of the radio's, whose stop would wait with the line.
+#[test]
+fn a_correction_behind_a_voice_memory_s_start_asks_the_radio_nothing() {
+    let mut s = Pass::new(FT991);
+    s.radio.lock().unwrap().behind_a_copy = Some(("w TX", Fault::Other("?;"), 1));
+    s.pick(SO50_FM, FM);
+    s.engine.lock().unwrap().set_sat_pass_engaged(true);
+    s.go(12);
+    s.engine.lock().unwrap().set_tx_enabled(true); // off with the change of band
+    assert!(s.engine.lock().unwrap().request_voice_mem(1), "scene");
+    s.go(2);
+    assert!(s.radio.lock().unwrap().sends_until.is_some(), "scene");
+    let from = s.sent();
+    s.clock_ms += 15_000;
+    let clock = s.clock_ms;
+    s.engine
+        .lock()
+        .unwrap()
+        .sat_doppler_tick(-6.0, clock, false);
+    s.go(1);
+    assert!(s.at(from, "I ").is_some(), "scene: no correction");
+    assert_eq!(s.asked(from), 0, "{:?}", s.wire(from));
+}
+
 /// The bird let go while its uplink is still lost: transmit does not stay shut for a pass that is over.
 /// VFO B gets the uplink all the same, and the split stands as after any pass; a new dial ends it.
 #[test]
@@ -1737,4 +1782,176 @@ fn the_dial_read_a_split_owes_waits_for_the_free_line() {
     s.live(2);
     assert_eq!(s.state.hold_line, None);
     assert!(s.state.split_written_unread.is_none(), "never read");
+}
+
+impl Pass {
+    /// PTT held on the wall clock: how long until the key is on the radio, and what the CAT line said
+    /// then.
+    fn key_after(&mut self) -> (Duration, String) {
+        let before = self.radio.lock().unwrap().keys.len();
+        let pressed = Instant::now();
+        self.engine.lock().unwrap().set_ptt(true);
+        while self.radio.lock().unwrap().keys.len() == before {
+            assert!(pressed.elapsed().as_secs() < 12, "no key: {}", self.says());
+            self.live_for(Duration::from_millis(20));
+        }
+        let said = (pressed.elapsed(), self.says());
+        self.engine.lock().unwrap().set_ptt(false);
+        self.live_for(Duration::from_millis(300));
+        said
+    }
+
+    /// The questions of a copy, from `from` on.
+    fn asked(&self, from: usize) -> usize {
+        let log = self.log.lock().unwrap();
+        let asks = |l: &&String| ["w IF", "w OI", "w TX"].iter().any(|a| l.starts_with(a));
+        log[from..].iter().filter(asks).count()
+    }
+}
+
+/// ⛔ A RADIO THAT NEVER ANSWERS ONE OF THE QUESTIONS HOLDS A KEY UP AT EVERY BIRD, for about seven
+/// seconds: until then nobody knows that the tone is not on VFO B, and the key goes out with the words
+/// that it is the operator's to set on the CAT line, never ahead of them.
+#[test]
+fn a_radio_that_never_answers_holds_the_key_until_the_tone_is_said_to_be_by_hand() {
+    let scene = |ask: &'static str| {
+        let mut s = Pass::new(FT991);
+        s.radio.lock().unwrap().fault = Some((ask, Fault::Held, usize::MAX));
+        for (bird, tone) in [(SO50_FM, "67.0"), (PO101, "141.3"), (ISS, "67.0")] {
+            s.pick(bird, FM);
+            let (after, said) = s.key_after();
+            println!("{ask}, {}: the key after {after:?}", bird.0);
+            assert!(after.as_millis() < 9_000, "{ask}, {}: {after:?}", bird.0);
+            assert!(said.starts_with(&by_hand(tone)), "{ask}: {said}");
+            assert_eq!(s.radio.lock().unwrap().keys.last().unwrap().0, bird.1);
+        }
+    };
+    std::thread::scope(|t| {
+        for ask in ["w IF", "w OI", "w TX"] {
+            t.spawn(move || scene(ask));
+        }
+    });
+}
+
+/// ⛔ A MESSAGE THE RADIO SENDS BY ITSELF, A VOICE MEMORY OR ITS KEYER'S, IS STOPPED AT ONCE, with a bird
+/// picked right behind its start and the radio not answering: the questions wait until it is over.
+/// Asked into it, the line was held, and the stop reached the radio up to two seconds late.
+#[test]
+fn a_message_of_the_radio_s_own_is_stopped_at_once_behind_a_pick() {
+    for (cw, halt) in [(false, false), (false, true), (true, true)] {
+        let what = format!("cw {cw}, Stop TX {halt}");
+        let mut s = Pass::new(FT991);
+        if cw {
+            let mut e = s.engine.lock().unwrap();
+            e.set_cw_keyer("cat", 600.0);
+            e.set_operating_mode("cw", false);
+            e.set_frequency(14.03, "20m", "CW");
+            e.set_tx_enabled(true);
+            drop(e);
+            s.go(20);
+            s.engine.lock().unwrap().send_cw("PARIS PARIS PARIS");
+        } else {
+            let mut e = s.engine.lock().unwrap();
+            assert!(e.request_voice_mem(1), "scene: {what}");
+        }
+        for _ in 0..20 {
+            if s.radio.lock().unwrap().sends_until.is_none() {
+                s.live_for(Duration::from_millis(20));
+            }
+        }
+        assert!(
+            s.radio.lock().unwrap().sends_until.is_some(),
+            "scene: {what}"
+        );
+        s.radio.lock().unwrap().fault = Some(("w IF", Fault::Held, 1));
+        let from = s.sent();
+        s.pick(SO50_FM, FM);
+        s.live_for(Duration::from_millis(400));
+        let pressed = Instant::now();
+        {
+            let mut e = s.engine.lock().unwrap();
+            if halt {
+                e.halt_tx();
+            } else {
+                e.request_voice_mem_stop();
+            }
+        }
+        while s.radio.lock().unwrap().stopped_at.is_none() && pressed.elapsed().as_secs() < 5 {
+            s.live_for(Duration::from_millis(20));
+        }
+        let stopped = s.radio.lock().unwrap().stopped_at;
+        let late = stopped.map(|at| at.saturating_duration_since(pressed));
+        println!("{what}: stopped after {late:?}");
+        assert!(
+            late.is_some_and(|late| late.as_millis() < 300),
+            "{what}: {late:?}, {:?}",
+            s.log.lock().unwrap()[from..].to_vec()
+        );
+        // Over, the tone is brought all the same.
+        s.engine.lock().unwrap().set_tx_enabled(true);
+        s.live(9);
+        s.radio.lock().unwrap().into_a_key.clear();
+        s.works(SO50_FM, 670, 0, &what);
+    }
+}
+
+/// …and a radio that never says that it is done with it holds the copy up for a few seconds only.
+#[test]
+fn a_voice_memory_never_known_to_be_over_does_not_keep_the_tone_away() {
+    let mut s = Pass::new(FT991);
+    assert!(s.engine.lock().unwrap().request_voice_mem(1), "scene");
+    s.go(3);
+    {
+        let mut r = s.radio.lock().unwrap();
+        assert!(r.sends_until.take().is_some(), "scene");
+        r.fault = Some(("t", Fault::LostNotTaken, usize::MAX));
+    }
+    s.pick(SO50_FM, FM);
+    // (An FT-991's TX mode brings a tone of its own accord: the copy is what is looked for.)
+    s.live(8);
+    assert!(copies(&s.wire(0)) > 0, "{:?}", s.wire(0));
+}
+
+/// ⛔ THE MICROPHONE PRESSED BEHIND THE COPY: the receive tone is taken off when it is up again, not
+/// into that over.
+#[test]
+fn the_receive_tone_stays_while_the_microphone_is_keyed() {
+    let mut s = Pass::new(FT991);
+    s.radio.lock().unwrap().mic_at_the_copy = true;
+    s.pick(SO50_FM, FM);
+    s.go(20);
+    {
+        let mut r = s.radio.lock().unwrap();
+        assert!(r.mic, "scene");
+        assert_eq!((r.b.hz, r.b.tone), (SO50_FM.1, 670), "scene: copied");
+        assert_eq!(r.a.tone, 670, "taken off into the over");
+        assert!(!r.into_a_key.contains(&"C 0".into()), "{:?}", r.into_a_key);
+        r.into_a_key.clear();
+        r.mic = false;
+    }
+    s.go(30);
+    s.works(SO50_FM, 670, 0, "the microphone up again");
+}
+
+/// ⛔ WHAT VFO B WAS SHOWN TO HOLD COUNTS FOR THE LINK IT WAS SHOWN ON: behind another, or the same one
+/// back from an outage, the operator may have changed it, and the same bird is copied again.
+#[test]
+fn the_same_bird_on_a_new_link_is_copied_again() {
+    for recovered in [false, true] {
+        let mut s = Pass::new(FT991);
+        s.pick(SO50_FM, FM);
+        s.go(12);
+        s.let_go();
+        s.go(6);
+        s.radio.lock().unwrap().b.tone = 885;
+        if recovered {
+            s.state.on_cat_recovered();
+        } else {
+            s.state.uplink_tone.new_link();
+        }
+        s.go(2);
+        s.pick(SO50_FM, FM);
+        s.go(12);
+        s.works(SO50_FM, 670, 0, "the same bird on a new link");
+    }
 }

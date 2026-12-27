@@ -29,6 +29,12 @@
 //! key line or a stop ([`Rig::ask_raw`]). The uplink goes out as soon as the line is free, alone; from
 //! then on the radio has to answer the questions with transmit open, before a split of Nexus's waits
 //! for them again ([`UplinkTone::uplink_first`]).
+//! None goes out behind the start of a voice memory, whose stop it would hold up
+//! ([`RadioLoop::may_ask_the_radio`]).
+//!
+//! ⛔ A RADIO THAT NEVER ANSWERS IS ASKED AT EVERY BIRD ALL THE SAME, up to about seven seconds without
+//! transmit. Taken for silent from the first bird on, a key pressed right behind the next pick would go
+//! out at once, with the last bird's tone on VFO B.
 //!
 //! WSJT-X has no such feature to follow.
 
@@ -42,6 +48,9 @@ const LOST_AGAIN_MS: f64 = 500.0;
 const AGAIN_MS: f64 = 2_000.0;
 /// How many copies may go unanswered, or not carried out, before the tone is left to the operator.
 const TRIES: u8 = 3;
+/// How long after a voice memory's start the radio is asked nothing for a copy. By then its own word
+/// that it transmits has been read, and holds the copy as for its microphone, or that it is done.
+const VOICE_MEM_SEEN_WITHIN: Duration = Duration::from_secs(5);
 
 /// What the CAT status says when the tone, `{{tone}}`, could not be put on the uplink VFO.
 ///
@@ -351,7 +360,7 @@ impl RadioLoop {
             if eng.split_request_pending()
                 || rig.keyed
                 || self.manual_ptt_applied
-                || !(lost || self.may_move_the_vfo(&eng, now))
+                || !(lost || self.may_ask_the_radio(&eng, now))
             {
                 return None;
             }
@@ -427,7 +436,7 @@ impl RadioLoop {
         }
         {
             let eng = engine_lock(engine);
-            if eng.sat_uplink_acked_for(tx_hz).is_none() || !self.may_move_the_vfo(&eng, now) {
+            if eng.sat_uplink_acked_for(tx_hz).is_none() || !self.may_ask_the_radio(&eng, now) {
                 return false;
             }
         }
@@ -474,6 +483,18 @@ impl RadioLoop {
             engine_lock(engine).set_sat_tone_note(note);
         }
         true
+    }
+
+    /// May the radio be asked for a copy now? With nothing keyed that a copy would move
+    /// ([`Self::may_move_the_vfo`]), and ⛔ with no voice memory of the radio's just started: a question
+    /// left unanswered holds the line, and the memory's stop with it, while it goes on.
+    fn may_ask_the_radio(&self, eng: &Engine, now: f64) -> bool {
+        self.may_move_the_vfo(eng, now) && !self.voice_mem_just_played()
+    }
+
+    fn voice_mem_just_played(&self) -> bool {
+        self.voice_mem_played
+            .is_some_and(|at| at.elapsed() < VOICE_MEM_SEEN_WITHIN)
     }
 
     /// What VFO A holds, with the bird's tone on it, and VFO B. ⛔ On a memory channel `IF;` tells of that
@@ -588,7 +609,7 @@ impl RadioLoop {
             return;
         };
         // ⛔ Not for a correction in an over: unanswered, the question would hold up the unkey.
-        if rig.keyed {
+        if rig.keyed || self.voice_mem_just_played() {
             return;
         }
         let keyed = radio_transmits(rig);
