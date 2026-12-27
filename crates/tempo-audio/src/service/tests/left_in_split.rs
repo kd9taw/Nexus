@@ -860,6 +860,9 @@ fn an_icom_left_in_satellite_mode_is_taken_out_of_it_on_the_way_back() {
             // The split off this switch owes goes to the other radio, which takes it.
             assert_eq!(e.take_split_request(), Some(None));
             e.rig_split_cleared();
+            // (With the bird still held its uplink is asked for again behind the split off:
+            // `vfo_b_satellites::not_confirmed`.)
+            e.set_sat_transponder(None);
             e.set_active_radio(here);
         }
     });

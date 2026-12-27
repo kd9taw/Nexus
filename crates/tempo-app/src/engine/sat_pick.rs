@@ -415,6 +415,63 @@ mod tests {
         }
     }
 
+    /// ⛔ PICKED WHILE THE RADIO ANSWERS A DOPPLER STEP OF THE BIRD BEFORE, with the split in doubt: the answer
+    /// is that step's, and is not the new bird's uplink. That one was forgotten for it, and the next
+    /// key went out on the new downlink. It goes out behind the split off; shut until it is taken.
+    #[test]
+    fn an_answer_to_the_bird_before_is_not_the_new_one_s_uplink() {
+        for taken in [true, false] {
+            let mut e = at_the_iss("extra");
+            e.rig_split_unknown();
+            e.request_split(Some(144.489));
+            let step = e.take_split_request().flatten().expect("the step");
+            pick(
+                &mut e,
+                "NEW|FM voice",
+                Transponder::channel(144_350_000, 145_950_000),
+            );
+            if taken {
+                e.rig_split_applied((step * 1e6).round() as u64);
+            } else {
+                e.split_rejected(step);
+            }
+            assert!(!e.tx_allowed(), "taken {taken}");
+            assert_eq!(e.take_split_request(), Some(None), "taken {taken}");
+            e.rig_split_cleared();
+            assert!(!e.tx_allowed(), "taken {taken}");
+            assert_eq!(e.take_split_request(), Some(Some(144.35)), "taken {taken}");
+            e.rig_split_applied(144_350_000);
+            assert!(e.tx_allowed(), "taken {taken}");
+        }
+    }
+
+    /// ⛔ Back from another radio with the bird held: shut from the change until the radio takes the uplink,
+    /// also between the split off and that.
+    #[test]
+    fn back_from_another_radio_is_shut_until_the_uplink_is_taken() {
+        let mut e = at_the_iss("extra");
+        let up = e.standing_split().expect("scene: the uplink stands").0;
+        let here = e.settings().active_radio;
+        let other = e.add_radio();
+        e.set_active_radio(other);
+        assert_eq!(e.take_split_request(), Some(None));
+        e.rig_split_cleared();
+        e.set_active_radio(here);
+        assert!(!e.tx_allowed());
+        // A Doppler step does not overtake the split off; the uplink goes out as it corrected it.
+        e.set_sat_pass_engaged(true);
+        e.sat_doppler_tick(6.0, 60_000, false).expect("a step");
+        assert_eq!(e.take_split_request(), Some(None));
+        e.rig_split_cleared();
+        assert!(!e.tx_allowed());
+        assert!(e.snapshot().radio.tx_sat_uplink_missing);
+        let step = e.take_split_request().flatten().expect("the uplink");
+        let step = (step * 1e6).round() as u64;
+        assert!(step != up && step.abs_diff(up) < 10_000, "{step} {up}");
+        e.rig_split_applied(step);
+        assert!(e.tx_allowed());
+    }
+
     /// ⛔ A bird picked with nothing tuned to it (Doppler off) leaves the radio on the old one's
     /// uplink: shut until that is off.
     #[test]

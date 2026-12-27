@@ -15203,6 +15203,14 @@ impl Engine {
         }
     }
 
+    /// Is `tx_hz` the uplink of a pick that the radio has yet to answer, and not a Doppler step?
+    pub fn sat_pick_awaits_uplink(&self, tx_hz: u64) -> bool {
+        self.sat_binding
+            .as_ref()
+            .and_then(|b| b.pending_uplink_mhz)
+            .is_some_and(|mhz| (mhz * 1e6).round() as u64 == tx_hz)
+    }
+
     /// Is transmit shut for an uplink that Nexus itself cannot put on this radio, so that the
     /// operator may have set it by hand, in the radio's satellite mode?
     pub fn sat_uplink_may_be_by_hand(&self, cat: SatCatBackend) -> bool {
@@ -30259,7 +30267,11 @@ Pick the one you operate from on the Contests page in Settings.",
         // while the rig still transmits on this one ([`Self::sat_uplink_word`]).
         self.sat_uplink_acked_hz = self.sat_uplink_acked_for(tx_hz);
         self.split_unknown = false;
-        self.sat_uplink_settled();
+        // Not where another split change is asked for since: this answer is of a step before it, of the
+        // bird worked until then.
+        if !self.split_dirty {
+            self.sat_uplink_settled();
+        }
         self.split_standing = Some(StandingSplit {
             hz: tx_hz,
             rx,

@@ -8317,9 +8317,13 @@ impl RadioLoop {
             if uplink {
                 // A step of the uplink that stands. Another bird's, still on the radio, is not one.
                 if let Some((hz, _)) = eng.standing_split() {
+                    let what = if silent {
+                        "the radio did not answer the new uplink"
+                    } else {
+                        "rig rejected split at the new uplink"
+                    };
                     return Some(format!(
-                        "the radio did not take this Doppler step of the uplink — TX stays on \
-                         {:.4} MHz until the next one",
+                        "{what} — TX stays on {:.4} MHz until the next Doppler step",
                         hz as f64 / 1e6
                     ));
                 }
@@ -19680,8 +19684,7 @@ impl RadioLoop {
                                     let split_may_stand = on
                                         .as_ref()
                                         .map_or_else(|e| !never_reached_the_radio(e), |()| true);
-                                    let split_refused =
-                                        on.as_ref().is_err_and(|e| !is_link_fault(e));
+                                    let split_silent = on.as_ref().err().map(is_link_fault);
                                     let set = on.and_then(|()| rig.set_split_freq(tx_hz));
                                     // On a Hamlib newcat Yaesu, VFO B written by the radio's own
                                     // `FB` too: Hamlib 4.7.1 may take the `I` and send nothing
@@ -19754,13 +19757,18 @@ impl RadioLoop {
                                             let keyed = keyed || rig.keyed;
                                             // The split itself refused: not even the uplink that
                                             // stood is there for certain (satellite mode switched
-                                            // off at the radio answers so).
-                                            if split_refused {
-                                                if let Some(mut eng) = self.engine_for_split(engine)
+                                            // off at the radio answers so). Nor where a pick's was
+                                            // not answered: the pick wrote the dial too, and A/B
+                                            // may have been pressed at the radio since the last
+                                            // read. A step not answered leaves it.
+                                            if let (Some(silent), Some(mut eng)) =
+                                                (split_silent, self.engine_for_split(engine))
+                                            {
+                                                if eng.sat_uplink_acked_for(tx_hz).is_some()
+                                                    && (!silent
+                                                        || eng.sat_pick_awaits_uplink(tx_hz))
                                                 {
-                                                    if eng.sat_uplink_acked_for(tx_hz).is_some() {
-                                                        eng.rig_split_unknown();
-                                                    }
+                                                    eng.rig_split_unknown();
                                                 }
                                             }
                                             self.settle_refused_split(
