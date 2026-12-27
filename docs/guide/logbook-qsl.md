@@ -51,9 +51,11 @@ Every exported file is saved in your Downloads folder.
 
 ### The Logbook in a window of its own
 
-**Tools ▸ ⧉ Pop out**, or a right-click on **Log** in the top bar while another screen is up, opens
-the Logbook in its own window, on a second monitor if you like. It opens where you last put it, and
-if it is open when you close Nexus it comes back at the next start.
+**Tools ▸ ⧉ Pop out** opens the Logbook in its own window, on a second monitor if you like. So does a
+right-click on **Logbook** in the list that opens under **Log** in the top bar. A right-click on
+**Log** itself opens the section you last used there; after Awards or Stats, Nexus says that
+screen has no window. The window opens where you last put it, and if it is open when you close Nexus
+it comes back at the next start.
 
 - Both windows show the same log, and a contact logged in either appears in both. If you save a
   change to a contact that was changed in the other window meanwhile, Nexus refuses it and says so.

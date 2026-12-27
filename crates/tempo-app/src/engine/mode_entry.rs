@@ -356,6 +356,38 @@ mod tests {
         assert_eq!(mode(&e), "JTTY", "the modem, not the PSK sub-mode");
     }
 
+    /// ⭐ THE STATUS NAMES THE PHONE MODE OF THE SAME MOMENT. A window that logs a contact by hand
+    /// takes the band and the frequency from the snapshot and must not take SSB or FM from an older
+    /// read of the settings. So the first snapshot after a change says it: a settings save, there and
+    /// back, and a repeater tuned.
+    #[test]
+    fn the_status_names_the_phone_mode_at_once() {
+        let mut e = station();
+        let mode = |e: &Engine| e.snapshot().radio.phone_mode;
+        assert_eq!(mode(&e), "ssb", "control: the default");
+        for want in ["fm", "ssb"] {
+            let mut s = e.settings().clone();
+            s.phone_mode = want.into();
+            e.apply_settings(s);
+            assert_eq!(mode(&e), want);
+        }
+        e.repeater_tune(146.94, "minus", 0, 0.0).unwrap();
+        let radio = e.snapshot().radio;
+        assert_eq!(
+            (radio.band.as_str(), radio.phone_mode.as_str()),
+            ("2m", "fm")
+        );
+    }
+
+    /// A status from a station older than the field still reads, and says nothing rather than SSB.
+    #[test]
+    fn a_status_without_the_phone_mode_reads_as_not_said() {
+        let mut v = serde_json::to_value(station().snapshot().radio).unwrap();
+        assert!(v.as_object_mut().unwrap().remove("phoneMode").is_some());
+        let radio: crate::dto::RadioStatus = serde_json::from_value(v).unwrap();
+        assert_eq!(radio.phone_mode, "");
+    }
+
     /// JTTY keeps no dial memory, and above all never writes a JTTY dial into PSK's: both modems
     /// are the Keyboard section, and its (band, section) cell is PSK's. PSK on 14.0712, JTTY
     /// tuned off its frequency, then PSK again comes back to 14.0712, and JTTY to 14.090.

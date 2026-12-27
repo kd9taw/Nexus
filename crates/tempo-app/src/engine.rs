@@ -38963,6 +38963,7 @@ contact yourself."
         }
         .to_string();
         s.radio.keyboard_mode = self.keyboard_mode_name().to_string();
+        s.radio.phone_mode = self.settings.phone_mode.clone();
         s.radio.cw_wpm = self.settings.cw_wpm;
         s.radio.split_tx_mhz = self.split_tx_mhz;
         s.radio.split_waiting = self

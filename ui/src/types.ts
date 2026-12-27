@@ -2046,6 +2046,10 @@ export interface RadioStatus {
    * section alone cannot say which is on the air. Read it while `operatingMode` is 'keyboard'.
    * Absent from a station older than it. */
   keyboardMode?: string
+  /** The station's phone mode ('ssb' | 'fm'), of the same moment as the dial above: a window's own copy of
+   * the settings is read seconds apart. Read it while `operatingMode` is 'phone'. Absent from a station
+   * older than it. */
+  phoneMode?: string
   /** The rig keyed by something that is NOT Nexus (mic PTT / straight key), read back
    * over CAT (#57). Display-only — the TX badge and meter pane light for it. */
   rigKeyed?: boolean

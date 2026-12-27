@@ -894,6 +894,9 @@ function DetachedPanelBody({ panel }: { panel: string }) {
       )
     }
     const { operatingMode, keyboardMode } = snap.radio
+    // SSB or FM of the same snapshot as the band and the frequency: the settings here are up to 15 s old, or were never
+    // read. They stand in only for a station that does not say it.
+    const phoneMode = snap.radio.phoneMode || settings?.phoneMode
     return (
       <DetachedShell>
         <main className="layout single">
@@ -904,7 +907,7 @@ function DetachedPanelBody({ panel }: { panel: string }) {
             defaultBand={snap.radio.band}
             defaultFreqMhz={snap.radio.dialMhz}
             // The section the radio is in; the Keyboard section names its own mode (PSK31, QPSK31, JTTY).
-            defaultMode={(operatingMode === 'keyboard' && keyboardMode) || handLogMode(operatingMode, settings?.phoneMode, snap.link.tier)}
+            defaultMode={(operatingMode === 'keyboard' && keyboardMode) || handLogMode(operatingMode, phoneMode, snap.link.tier)}
           />
         </main>
         {/* This document's screen-reader voice, for a column moved from the keyboard. */}

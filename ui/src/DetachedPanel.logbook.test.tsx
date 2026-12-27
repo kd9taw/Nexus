@@ -413,6 +413,72 @@ describe('Log QSO: the band, frequency and mode in every state of the form', () 
   })
 })
 
+// BAND, FREQUENCY AND MODE OF ONE MOMENT. SSB or FM is a setting, and this window reads the settings only every 15 s, while the
+// band and the frequency come with every snapshot. So the snapshot carries the phone mode too: nowhere here does any time pass
+// between the change in the main window and the contact logged, and the settings still say the old mode.
+describe('SSB or FM changed in the main window', () => {
+  type Phone = 'ssb' | 'fm'
+  const BOX = { ssb: 'SSB', fm: 'FM' }
+  const CALL = t('logbook.field.call.label')
+  const phone = (phoneMode: Phone | undefined, band: string, dialMhz: number) => radio({ operatingMode: 'phone', phoneMode, band, dialMhz })
+  const openForm = () => pressForm('logbook.form.open')
+  const logNow = async () => {
+    fireEvent.change(field(CALL), { target: { value: 'K1ABC' } })
+    fireEvent.submit(document.querySelector('.logbook-form')!)
+    await settle()
+    const calls = vi.mocked(api.logQso).mock.calls
+    expect(calls).toHaveLength(1)
+    return [calls[0][0].band, calls[0][0].freqMhz.toFixed(4), calls[0][0].mode]
+  }
+  const WAYS: [string, [string, number]][] = [
+    ['a memory recalled', ['2m', 145.5]],
+    ['only the mode, in Settings', ['2m', 144.3]],
+  ]
+  const FORMS: [string, { before: () => void; after: () => void }][] = [
+    ['open', { before: openForm, after: () => {} }],
+    ['closed, opened right after', { before: () => { openForm(); pressForm('logbook.form.close') }, after: openForm }],
+    ['first opened right after', { before: () => {}, after: openForm }],
+  ]
+  const READS: [string, (old: Phone) => void][] = [
+    ['not read again yet', (old) => { feed.settings = { phoneMode: old } }],
+    ['never answered', () => { vi.mocked(api.getSettings).mockImplementation(() => new Promise(() => {})) }],
+    ['refused', () => { vi.mocked(api.getSettings).mockImplementation(async () => { throw new Error('busy') }) }],
+  ]
+  const ROWS = (['ssb', 'fm'] as const).flatMap((from) =>
+    WAYS.flatMap(([way, to]) => FORMS.flatMap(([form, f]) => READS.map(([read, reads]) => ({ from, into: from === 'ssb' ? ('fm' as const) : ('ssb' as const), way, to, form, f, read, reads })))),
+  )
+  afterEach(() => { vi.mocked(api.getSettings).mockImplementation(async () => feed.settings as never) })
+
+  it.each(ROWS)('$from to $into, $way, the form $form, the settings $read: logged as the radio is', async ({ from, into, to, f, reads }) => {
+    reads(from)
+    await open()
+    await phone(from, '2m', 144.3)
+    f.before()
+    await phone(into, ...to)
+    f.after()
+    const now = [to[0], to[1].toFixed(4), BOX[into]]
+    expect(seeded()).toEqual(now)
+    expect(await logNow()).toEqual(now)
+  })
+
+  it('a call already typed keeps the mode it was typed on', async () => {
+    await open()
+    await phone('ssb', '2m', 144.3)
+    openForm()
+    fireEvent.change(field(CALL), { target: { value: 'K1' } })
+    await phone('fm', '2m', 145.5)
+    expect(await logNow()).toEqual(['2m', '144.3000', 'SSB'])
+  })
+
+  it.each(['ssb', 'fm'] as const)('a station too old to say it in the snapshot: the settings’ own, %s', async (saved) => {
+    feed.settings = { phoneMode: saved }
+    await open()
+    await phone(undefined, '2m', 145.5)
+    openForm()
+    expect(await logNow()).toEqual(['2m', '145.5000', BOX[saved]])
+  })
+})
+
 describe('two Logbooks open', () => {
   it('a column choice made in the other window is taken up here, over a choice this window made earlier', async () => {
     const [mine, theirs] = LOG_COLUMNS.filter((c) => !c.base && !c.fixed && !headed(columnName(c)))

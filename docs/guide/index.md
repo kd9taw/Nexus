@@ -354,8 +354,8 @@ Sixteen panels open in their own OS window for a multi-monitor shack. The
 control sits on the panel's own header — **⧉ Pop out** in most places, **↗ Pop out**
 on Memories, **⧉ Pop out board** on the club band board, and a bare **⧉**
 on Operate and Satellites. Where a panel has no such control, it does not
-detach, and **most sections do not**: there is no pop-out for awards, stats, Repeaters, Settings, chat, or the Phone, CW, RTTY, PSK,
-SSTV, APRS and JS8 cockpits.
+detach, and **most sections do not**: there is no pop-out for awards, stats,
+Repeaters, Settings, chat, or the Phone, CW, RTTY, PSK, SSTV, APRS and JS8 cockpits.
 
 **Or right-click a screen's button**, without leaving the screen you are on: its area or its
 section in the two rows at the top, or its line in an area's quick list. The screen opens in its
