@@ -83581,6 +83581,27 @@ mod tests {
         }
     }
 
+    /// Nor is the operator's own activation, whichever way its feed spells the call.
+    #[test]
+    fn the_operators_own_activation_is_no_need_in_either_spelling() {
+        for (me, own) in [
+            ("KD9TAW", "KD9TAW"),
+            ("KD9TAW/P", "KD9TAW/P"),
+            ("KD9TAW/P", "KD9TAW.P"),
+            ("VE3/KD9TAW", "VE3.KD9TAW"),
+        ] {
+            let mut engine = tempo_app::engine::Engine::new(me, "EN52", 0);
+            engine.set_license_class("extra");
+            let feed = [
+                live_spot("POTA", own, "US-0001", 60),
+                live_spot("POTA", "W9XYZ", "US-0002", 60),
+            ];
+            let board = needed_board_for(engine, &[], &[("POTA", &feed)]);
+            let calls: Vec<&str> = board.iter().map(|a| a.call.as_str()).collect();
+            assert_eq!(calls, ["W9XYZ"], "{me} as {own}");
+        }
+    }
+
     /// Today's 0000Z on the real clock the board reads — a log timestamp that is always "today"
     /// and never in the future, whatever hour the suite runs at. `HIDE_NOON` cannot be used with
     /// `needed_board`, which asks the wall clock.
