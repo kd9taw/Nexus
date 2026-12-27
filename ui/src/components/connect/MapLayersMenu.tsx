@@ -9,6 +9,7 @@
 //   · EVERY LAYER IS REACHABLE from one menu, whatever the view. One the map on screen cannot draw stays in the
 //     list, dashed, its switch disabled and its reason said (only in the 3-D view, only on the 2-D maps, outlines
 //     not bundled yet) — never dropped.
+//   · EVERY ROW SAYS WHAT ITS LAYER DRAWS (its tip), and a layer that is on with nothing to draw says why.
 //   · IT CLOSES as every menu here does: a press outside, or Escape, which goes back to the button and keeps
 //     propagating (Esc is also the stop, App's, and must get there).
 //   · Nothing here transmits.
@@ -17,6 +18,7 @@ import type { MapIntent } from '../MapView'
 import { intentMapLayers, setIntentMapLayer, setIntentMapLayerOpacity } from '../../features/mapLayerTable'
 import { loadGlobeLayers, setGlobeLayer } from '../../features/globeLayers'
 import { MAP_LAYERS, MAP_LAYER_GROUPS, layerUnavailable, type MapLayerEntry, type MapLayerGroup } from '../../features/conditions/mapLayers'
+import type { LayerNotes } from '../../features/layerNotes'
 import { t } from '../../i18n'
 import './conditions.css'
 
@@ -33,7 +35,8 @@ function isOn(entry: MapLayerEntry, intent: MapIntent, on3d: boolean): boolean {
   return entry.flat != null && intentMapLayers(intent)[entry.flat].visible
 }
 
-export function MapLayersMenu({ intent, on3d, pins, onChanged }: { intent: MapIntent; on3d: boolean; pins: readonly string[]; onChanged: () => void }) {
+/** `notes`: why each layer that is on draws nothing now, by id, as the mounted map says it. */
+export function MapLayersMenu({ intent, on3d, pins, notes = {}, onChanged }: { intent: MapIntent; on3d: boolean; pins: readonly string[]; notes?: LayerNotes; onChanged: () => void }) {
   const [open, setOpen] = useState(false)
   const [, setTick] = useState(0)
   const rootRef = useRef<HTMLDivElement>(null)
@@ -95,7 +98,7 @@ export function MapLayersMenu({ intent, on3d, pins, onChanged }: { intent: MapIn
             data-unavailable={why ? '' : undefined}
             aria-pressed={on}
             aria-disabled={why ? true : undefined}
-            title={why ? why : l.label()}
+            title={why ?? (on ? notes[l.id] : undefined) ?? l.tip()}
             onClick={() => why == null && toggle(l, !on)}
           >
             {l.label()}
@@ -114,14 +117,14 @@ export function MapLayersMenu({ intent, on3d, pins, onChanged }: { intent: MapIn
                 const why = layerUnavailable(l, on3d)
                 const on = why == null && isOn(l, intent, on3d)
                 return (
-                  <div key={l.id} className="map-bar-layer" data-unavailable={why ? '' : undefined} data-layer={l.id}>
-                    <label title={why ? why : undefined}>
+                  <div key={l.id} className="map-bar-layer" data-unavailable={why ? '' : undefined} data-layer={l.id} data-note={on && notes[l.id] ? '' : undefined}>
+                    <label title={why ?? l.tip()}>
                       <input type="checkbox" checked={on} disabled={why != null} onChange={(e) => toggle(l, e.target.checked)} />
                       {l.label()}
                     </label>
                     {why ? (
                       <span className="map-bar-layer-why">{why}</span>
-                    ) : !on3d && l.flat ? (
+                    ) : !on3d && l.flat && l.flat !== 'onlyStation' ? (
                       <input
                         type="range"
                         min={0}
@@ -134,6 +137,7 @@ export function MapLayersMenu({ intent, on3d, pins, onChanged }: { intent: MapIn
                         }}
                       />
                     ) : null}
+                    {on && notes[l.id] && <span className="map-bar-layer-why">{notes[l.id]}</span>}
                   </div>
                 )
               })}
