@@ -49,6 +49,17 @@ ignore = [
     "RUSTSEC-2026-0370", # zvariant
     "RUSTSEC-2026-0371", # zbus_names
     "RUSTSEC-2026-0372", # zvariant_derive
+    # ---- A VULNERABILITY with no upgrade to take, accepted for its small effect. ----
+    # zbus before 6.9: one odd D-Bus message can cut a program off from the bus. LINUX only,
+    # and only through tauri-plugin-opener and tauri-plugin-notification (notify-rust). The
+    # newest regular release of the opener plugin (2.7.3) still asks for zbus 5, so no update
+    # takes it out. Nexus runs no D-Bus service: each desktop notification and each "show in
+    # folder" opens a session-bus connection of its own.
+    # The worst case is that one notification does not appear, or one folder does not open,
+    # and it takes another program on the operator's own session bus. No data is exposed.
+    # Remove it as soon as neither plugin brings zbus 5 any more.
+    "RUSTSEC-2026-0724", # zbus 5
+    # ---- Unmaintained class again. ----
     # chrono: flagged unmaintained (all versions; no safe upgrade). Reached through sgp4's
     # TLE date handling in the propagation crate (satellite passes), where it parses dates
     # from the satellite element sets Nexus downloads. No vulnerability is named. It goes

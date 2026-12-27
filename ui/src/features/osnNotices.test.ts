@@ -144,6 +144,10 @@ describe("the opening detector's bands", () => {
     expect(openingDetectorHas('15m', [{ band: '15m' }], new Map(), now, COOL)).toBe(true)
     expect(openingDetectorHas('6m', [], new Map([['6m|Es', now - COOL + 1]]), now, COOL)).toBe(true)
   })
+  it('not a band it only lists as open: that one was never alerted', () => {
+    expect(openingDetectorHas('15m', [{ band: '15m', openedUtc: null }], new Map(), now, COOL)).toBe(false)
+    expect(openingDetectorHas('15m', [{ band: '15m', openedUtc: 1_765_790_000 }], new Map(), now, COOL)).toBe(true)
+  })
   it('CONTROL: not another band, nor one whose alert is older than the cooldown', () => {
     expect(openingDetectorHas('20m', [{ band: '15m' }], new Map([['15m|F2', now]]), now, COOL)).toBe(false)
     expect(openingDetectorHas('6m', [], new Map([['6m|Es', now - COOL]]), now, COOL)).toBe(false)

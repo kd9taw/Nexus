@@ -30,7 +30,8 @@ import { bandWordState, dualStateLabel, kpImpact, sortInsights, wxUsable } from 
 import { buildChaseTargets, chaseSummaryLine } from '../../features/chase'
 import { buildChaseFeed, chaseFeedLine as feedSummary } from '../../features/chaseFeed'
 import { fmtSinceUtc, getoutSummary } from '../../features/getout'
-import type { PropagationSnapshot } from '../../types'
+import { standingWords } from '../../openingAlert'
+import type { OpeningView, PropagationSnapshot } from '../../types'
 import type { PaneContext } from './paneContext'
 
 /** Need tag → the chip vocabulary (canonical record in features/needVisuals). */
@@ -208,16 +209,22 @@ export function outlookLine(c: PaneContext): string {
       })
 }
 
+/** An opening's line, and for a band that is only listed as open what is known of it. */
+function withStanding(o: OpeningView, line: string): string {
+  const standing = standingWords(o)
+  return standing ? t('connect.basic.openings.standing', { line, standing }) : line
+}
+
 export function openingsLine(c: PaneContext): string {
   const o = c.prop?.openings[0]
   // Formatted as the OpeningStrip Expert formats it ("~N mi" / "~N km") — same field, same units.
   return o
-    ? t('connect.basic.openings', {
+    ? withStanding(o, t('connect.basic.openings', {
         band: o.band,
         octant: o.octant,
         dist: fmtDistanceKm(o.maxKm, c.units),
         stations: o.stations,
-      })
+      }))
     : t('connect.basic.openings.none')
 }
 
@@ -413,13 +420,13 @@ export function esNowcastLine(c: PaneContext): string {
   // prior (never declares an opening on its own).
   const top = (c.prop?.openings ?? []).find((o) => ES_BANDS.has(o.band))
   if (top) {
-    return t('connect.basic.es.open', {
+    return withStanding(top, t('connect.basic.es.open', {
       band: top.band,
       octant: top.octant,
       dist: fmtDistanceKm(top.maxKm, c.units),
       mode: top.mode,
       count: top.stations,
-    })
+    }))
   }
   if (isEsSeason(Date.now(), c.myGrid)) return t('connect.basic.es.season', { freq: ES_CALLING_MHZ })
   return t('connect.basic.es.quiet')
