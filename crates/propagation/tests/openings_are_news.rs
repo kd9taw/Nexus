@@ -1796,6 +1796,25 @@ fn an_opening_the_feed_showed_ends_with_it_or_goes_on_with_you() {
     }
 }
 
+/// Nor do two or three chance reports of others on a band where you hear the few stations you always
+/// hear.
+#[test]
+fn a_few_reports_of_others_beside_your_usual_stations_are_no_opening() {
+    let alerts: Vec<_> = (1..=12)
+        .flat_map(|seed| {
+            let day = Shack {
+                region: vec![(Band::B20, steady), (Band::B6, |_| 0.05)],
+                own: vec![(Band::B6, |_| 3.0)],
+                on: |_| (Band::B6, "FT8"),
+                seed,
+                ..Shack::default()
+            };
+            day.run(8.0).alerts()
+        })
+        .collect();
+    assert_eq!(alerts, vec![]);
+}
+
 /// Two or three stations now and then beside a feed that always reports many are no opening, as
 /// without the feed.
 #[test]

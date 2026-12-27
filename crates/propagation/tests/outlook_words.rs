@@ -155,8 +155,8 @@ fn a_steady_busy_band_has_no_line_until_it_rises() {
 }
 
 /// A hundred skimmer rows, always fresh (the cluster keeps one per station), with `region` reports
-/// a minute beside them, and four stations decoded here from minute 180 on. From then on there are
-/// `rows` of them.
+/// a minute beside them, and four stations decoded here all along: from nobody to four would be a
+/// rise of what the operator hears. From minute 180 on there are `rows` of the skimmers' rows.
 fn skimmers(region: usize, rows: usize) -> Vec<(String, String)> {
     let mut tracker = OpeningTracker::default();
     let mut reports = Vec::new();
@@ -173,11 +173,9 @@ fn skimmers(region: usize, rows: usize) -> Vec<(String, String)> {
         }
         reports.retain(|s| s.time >= now - 7_200);
         let mut heard = reports.clone();
-        if min >= 180 {
-            for k in 0..4 {
-                let far = format!("DL{k}EU");
-                heard.push(spot(now - 5, (&far, Some("JN58")), (ME, Some(GRID))));
-            }
+        for k in 0..4 {
+            let far = format!("DL{k}EU");
+            heard.push(spot(now - 5, (&far, Some("JN58")), (ME, Some(GRID))));
         }
         for k in 0..if min < 180 { 100 } else { rows } {
             heard.insert(0, spot(now, (&format!("EA{k}RB"), None), ("W3LPL", None)));

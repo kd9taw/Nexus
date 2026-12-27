@@ -683,8 +683,10 @@ impl Known {
         f: &BandFeatures,
         cfg: &OpeningConfig,
     ) -> Option<Self> {
-        // A rise needs stations of its own: two chance reports are none because you hear many, and
-        // neither are two chance decodes because a feed reports many.
+        // A rise needs stations of its own: two chance decodes are none because a feed reports many,
+        // and neither are two chance reports because you hear many. (Where it is known how many you
+        // usually hear, those few are lost in that figure. So a skimmer's reports, which do not show
+        // where a station is, may be a rise beside yours.)
         let (mut mine, mut theirs) = (f.clone(), f.clone());
         (mine.unique_stations, mine.unique_near_rx) = (0, 0);
         (mine.unique_near_dx_rx, mine.unique_near_short_dx_rx) = (0, 0);
@@ -694,7 +696,7 @@ impl Known {
             |z: f32, alone: &BandFeatures| z < cfg.z_open || !all || alone.evidence_is_fresh(cfg);
         let own_z = own.map(|u| u.z(r.heard)).filter(|z| stands(*z, &mine));
         let others_z = others.map(|u| u.z(r.others(from)));
-        let others_z = others_z.filter(|z| stands(*z, &theirs));
+        let others_z = others_z.filter(|z| own.is_some() || stands(*z, &theirs));
         let z = own_z.into_iter().chain(others_z).reduce(f32::max)?;
         let not_said =
             r.all() - own.map_or(0.0, |_| r.heard) - others.map_or(0.0, |_| r.others(from));
@@ -1920,7 +1922,13 @@ impl OpeningTracker {
             here.is_some_and(|w| early && w.heard_nobody(now))
                 .then(|| Usual::silence(cfg))
         });
-        let feed = past(&same_feeds, &others, FEED_NOTES);
+        // On a band you hear, a few reports of others are lost among what you decode: their figure
+        // strays by no less than yours.
+        let stray = own.map_or(0.0, |u| u.spread);
+        let feed = past(&same_feeds, &others, FEED_NOTES).map(|u| Usual {
+            spread: u.spread.max(stray),
+            ..u
+        });
         Known::of(own, feed, there.from, r, &s.features, cfg)
     }
 
