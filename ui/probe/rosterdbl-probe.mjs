@@ -405,6 +405,11 @@ async function heardRun(s, scale, heard, { style, swallow, shot, ...look } = {})
     await p.close()
   }
 }
+/** The same words with the same numbers, but for the part of a pixel a text's place is rounded by. */
+const same = (a, b) => {
+  const N = /-?\d+(?:\.\d+)?/g, x = (a ?? '').match(N) ?? [], y = (b ?? '').match(N) ?? []
+  return (a ?? '').replace(N, '') === (b ?? '').replace(N, '') && x.every((n, i) => Math.abs(n - y[i]) <= 0.3)
+}
 function heardFaults(bare, marked, layout = 'roster') {
   const out = []
   for (const pane of Object.keys(PANE_ROWS)) {
@@ -417,10 +422,10 @@ function heardFaults(bare, marked, layout = 'roster') {
       if (!x.mark) out.push(`${pane}: ${x.name} is not marked`)
       else if (!x.whole) out.push(`${pane}: the mark on ${x.name} is cut or outside its row`)
       if (x.h !== o.h) out.push(`${pane}: ${x.name}'s row went from ${o.h} to ${x.h} px tall`)
-      if (x.num !== o.num) out.push(`${pane}: ${x.name}'s number moved (${o.num} → ${x.num})`)
+      if (!same(x.num, o.num)) out.push(`${pane}: ${x.name}'s number moved (${o.num} → ${x.num})`)
       if (!x.clear) out.push(`${pane}: the mark on ${x.name} touches a number beside it`)
-      if (x.cols !== o.cols) out.push(`${pane}: ${x.name}'s columns moved (${o.cols} → ${x.cols})`)
-      if (x.seen !== o.seen) out.push(`${pane}: ${x.name}'s message shows less (${o.seen} → ${x.seen})`)
+      if (!same(x.cols, o.cols)) out.push(`${pane}: ${x.name}'s columns moved (${o.cols} → ${x.cols})`)
+      if (!same(x.seen, o.seen)) out.push(`${pane}: ${x.name}'s message shows less (${o.seen} → ${x.seen})`)
       if (o.link != null && o.link >= -0.5 && x.link < -0.5) out.push(`${pane}: ${x.name}'s ↗ is pushed ${-x.link} px out of its ${x.cell} px cell`)
     })
     if (pane in marked.worked && JSON.stringify(marked.worked[pane]) !== '["KM7CAB"]') out.push(`${pane}: a double-click on KM7CAB's mark worked ${JSON.stringify(marked.worked[pane])}`)
