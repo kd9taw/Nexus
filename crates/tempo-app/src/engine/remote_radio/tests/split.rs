@@ -282,6 +282,30 @@ fn values_the_page_did_not_display_or_cannot_reach_are_refused() {
     assert_eq!(e.take_vfo_apply(), None);
 }
 
+/// A browser's B locks transmit until the radio says that it transmits on B. Where it answers that it
+/// is on A, A is what the page shows, and pressing A must still go through: it ends the lock.
+#[test]
+fn a_browser_s_a_ends_the_lock_of_a_b_press_with_a_on_the_page() {
+    let mut s = Station::new(OperatingMode::Digital);
+    let a: Attempt = |e, c, p| e.queue_remote_vfo(false, false, c, p);
+    assert_eq!(attempt(&mut s, a), Err(Reason::InvalidAction), "control");
+    assert!(s.engine.tx_allowed(), "scene");
+    attempt(&mut s, vfo).unwrap();
+    assert!(!s.engine.tx_allowed(), "locked at the press");
+    assert_eq!(s.engine.take_vfo_apply(), Some(true));
+    s.engine
+        .vfo_select_written(true, crate::engine::VfoSelect::Taken);
+    s.engine.observe_rig_vfo(false);
+    assert!(!s.engine.tx_allowed());
+    attempt(&mut s, a).unwrap();
+    assert_eq!(s.engine.take_vfo_apply(), Some(false));
+    s.engine
+        .vfo_select_written(false, crate::engine::VfoSelect::Taken);
+    let dial = s.engine.settings().dial_hz();
+    s.engine.vfo_dial_read(dial);
+    assert!(s.engine.tx_allowed());
+}
+
 /// A radio with no XIT refuses a browser's XIT as unsupported, and nothing is queued. The
 /// IC-9700 has none (Icom A7508-3EX-4 lists RIT and no ΔTX); the same request on an IC-7610 is
 /// admitted, which is what makes this a capability refusal rather than a station that refuses.

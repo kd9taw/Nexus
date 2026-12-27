@@ -143,6 +143,9 @@ pub enum SplitDetect {
 /// The facts the ladder takes from Hamlib's `--dump-caps`, and nothing else.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RigCaps {
+    /// `Caps dump for model: 1035`: the Hamlib model whose driver answers. Behind a network rigctld
+    /// that is the radio's own. `None` where the dump names none.
+    pub model: Option<u32>,
     /// `Serial speed: 4800..57600 baud` — `serial_rate_min`/`_max`, the rates the BACKEND
     /// declares it can drive. Bounds the rungs: rates outside are ones Hamlib would not use, so
     /// probing them only spends the operator's time. It is also what makes a fixed-rate rig a
@@ -365,6 +368,9 @@ pub fn parse_caps(dump_caps: &str) -> RigCaps {
     // says nothing (`IF(0..0/0)`), the rig's `Max IF-SHIFT`.
     let (mut if_get, mut if_set, mut if_max) = (None, None, None);
     for line in dump_caps.lines() {
+        if let Some(rest) = line.trim().strip_prefix("Caps dump for model:") {
+            caps.model = rest.trim().parse().ok();
+        }
         if let Some(rest) = line.trim().strip_prefix("Max IF-SHIFT:") {
             if_max = max_if_shift_hz(rest);
         }
@@ -1864,6 +1870,7 @@ mod tests {
                             }),
                         ] {
                             let caps = RigCaps {
+                                model: None,
                                 serial_rates: None,
                                 rx_coverage: vec![(30_000, 54_000_000), (135_000_000, 165_000_000)],
                                 split_detect,
@@ -3402,6 +3409,10 @@ mod tests {
         // A dump we could not read, and one from a Hamlib with no such line, claim nothing.
         assert!(!parse_caps("").vfo_read_native);
         assert!(!parse_caps("Can get Split VFO:\tY\n").vfo_read_native);
+
+        // The model the dump is of, in Hamlib's own words, and none where it names none.
+        assert_eq!((ts570.model, ft847.model), (Some(2004), Some(1001)));
+        assert_eq!(parse_caps("Can get VFO:\tY\n").model, None);
     }
 
     /// THE IF SHIFT is offered only where the backend declares it can read AND set it, with the

@@ -393,7 +393,7 @@ const PTT_METHODS: { value: string; labelKey: MessageKey }[] = [
   { value: 'vox', labelKey: 'settings.rigControl.ptt.vox' },
 ]
 
-const NUMERIC_KEYS: FieldKey[] = ['dialMhz', 'baud', 'ratedWatts', 'rigctldPort', 'rigModel', 'txWatchdogMin', 'catBrokerPort', 'freedvLogPort', 'tuneTimeoutSecs', 'aprsIsPort', 'aprsIsRadiusKm', 'aprsStationTtlMin', 'contestCqZone', 'contestItuZone']
+const NUMERIC_KEYS: FieldKey[] = ['dialMhz', 'baud', 'ratedWatts', 'rigctldPort', 'rigModel', 'txWatchdogMin', 'catBrokerPort', 'freedvLogPort', 'tuneTimeoutSecs', 'aprsIsPort', 'aprsIsRadiusKm', 'aprsStationTtlMin', 'contestCqZone', 'contestItuZone', 'ctcssToneHz']
 
 // Standard serial CAT baud rates offered in the Rig baud picker. A rig's manual lists its
 // supported rate(s); most modern rigs run 38400 or 115200. Auto-detect may set a value outside
@@ -7438,7 +7438,6 @@ export function SettingsPanel({
               fold={fold}
               cards={cards}
               update={update}
-              setForm={setForm}
               audioLabel={audioLabel}
             />
           )}

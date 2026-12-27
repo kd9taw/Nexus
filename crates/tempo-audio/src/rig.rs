@@ -1237,6 +1237,8 @@ pub struct Rig {
     /// selects VFO A (`icom_set_split_vfo` switches to the receive VFO first, `07 00`), which the
     /// radio loop has to know to keep its A/B indicator true ([`Self::split_writes`]).
     split_writes: u64,
+    /// …and how many of them [`Self::takes_new_split_writes`] has told of.
+    split_writes_seen: u64,
     /// The (verb, token) pairs never sent on this link, because the radio's Hamlib driver turns
     /// them into a different command than the radio's own manual defines — see
     /// [`crate::rigmodels::hamlib_never_send`]. Empty by default.
@@ -1633,6 +1635,7 @@ impl Rig {
             waited: Duration::ZERO,
             connection_drops: 0,
             split_writes: 0,
+            split_writes_seen: 0,
             never_send: &[],
             hamlib_model: 0,
             tone_switch: None,
@@ -3899,6 +3902,11 @@ impl Rig {
     pub(crate) fn split_writes(&self) -> u64 {
         self.split_writes
     }
+    /// Has an `S` line gone out on this connection since this was last asked?
+    #[cfg_attr(not(feature = "device"), allow(dead_code))] // the radio loop (service.rs, device)
+    pub(crate) fn takes_new_split_writes(&mut self) -> bool {
+        std::mem::replace(&mut self.split_writes_seen, self.split_writes) < self.split_writes
+    }
     /// Split on for Split Operation's over, through [`Self::set_split`], noting in
     /// [`Self::tx_split_held`] that the radio has Nexus's split. An answer that is not `RPRT 0` is an
     /// `Err` as there, but only a refusal the radio gave (an `RPRT` code that is not a link fault)
@@ -4103,7 +4111,24 @@ impl Rig {
     }
     /// Select the active VFO (e.g. "VFOA"/"VFOB").
     pub fn set_vfo(&mut self, vfo: &str) -> std::io::Result<()> {
+        // What is written next goes to the VFO selected, and may land in the split's TX VFO: the next
+        // over writes its TX dial again.
+        self.split_confirmed = None;
         self.cat(&vfo_line(vfo))
+    }
+    /// [`Self::set_vfo`], `Ok(false)` when the link says that it has no such command at all (`RPRT -11`
+    /// or `-4`) rather than an error: no VFO of that radio was ever selected this way.
+    pub fn set_vfo_where_available(&mut self, vfo: &str) -> std::io::Result<bool> {
+        if self.control.is_none() {
+            return Ok(true);
+        }
+        let line = vfo_line(vfo);
+        self.split_confirmed = None;
+        let reply = self.command(&line)?;
+        if matches!(rprt_code(&reply), Some(-11 | -4)) {
+            return Ok(false);
+        }
+        Self::cat_reply(&line, &reply).map(|()| true)
     }
     /// Read WHICH VFO the rig is on via rigctld `v` (get_vfo): VFO A or B, or the receiver it
     /// names ([`VfoAnswer`]).

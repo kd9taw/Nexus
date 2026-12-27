@@ -571,6 +571,8 @@ struct Vfos {
     reads_off_the_channel: u32,
     /// While set, split off (`S 0`) is answered `RPRT -9` and not taken.
     refuse_split_off: bool,
+    /// While set, a VFO select (`V`) is answered `RPRT -9` and not taken.
+    refuse_v: bool,
     /// A radio with no split control: every `S` is answered `RPRT -11` (not available).
     no_split: bool,
     /// While set, split off (`S 0`) is answered `RPRT -11` (not available) and not taken.
@@ -765,6 +767,8 @@ fn hamlib_bench_on(engine: Arc<Mutex<Engine>>, dial: u64, own_split: Option<u64>
                 }
                 Some(format!("{hz}\n"))
             }
+            _ if line.starts_with("V ") && !v.refuse_v => ok(),
+            _ if line.starts_with("V ") => Some("RPRT -9\n".to_string()),
             _ if line.starts_with("S ") && v.no_split => Some("RPRT -11\n".to_string()),
             _ if line.starts_with("S 0") && v.split_off_unavailable => {
                 Some("RPRT -11\n".to_string())
@@ -7623,4 +7627,85 @@ fn fake_it_a_split_flag_in_just_before_the_deadline_is_an_answer() {
             "on {on}: the last seen"
         );
     }
+}
+
+// ── Which VFO the radio is on, after a connect ───────────────────────────────────────────────
+// WSJT-X 3.0.2 puts a radio whose VFO it cannot read on VFO A as it opens it, and before its split
+// (`Transceiver/HamlibTransceiver.cpp:686-752` and `:296-303`). Nexus selects A once, ahead of the
+// first split.
+
+/// Split Operation = Rig on a link just made: one A select, ahead of every split write, while the
+/// station receives; and the overs start in the same slots at the same moment as with none. On a radio
+/// that refuses the select too: it is asked three times, two seconds apart, and then left alone.
+#[test]
+fn through_hamlib_the_a_select_after_a_connect_costs_rig_split_no_over() {
+    let run = |new_link: bool, refuse_v: bool| {
+        let engine = cq_engine(SplitMode::Rig, 1441.0, |s| s.rig_model = 3081);
+        let mut b = hamlib_bench_on(engine, FT8_DIAL, None);
+        b.state.applied.rig_model = 3081;
+        b.radio.vfos.lock().unwrap().refuse_v = refuse_v;
+        if new_link {
+            b.state.ask_which_vfo_again();
+        }
+        let overs = b.overs(3);
+        (overs, b.radio.sent())
+    };
+    let (control, before) = run(false, false);
+    let same_overs = |overs: &[Over]| {
+        for (i, (o, c)) in overs.iter().zip(&control).enumerate() {
+            // Behind the last select the split goes out again, with the first over.
+            assert!(
+                o.key.ends_with(&["S 1 VFOB".into(), "T 1".into()]) && (i == 0 || o.key.len() == 2),
+                "over {}: {:?}",
+                i + 1,
+                o.key
+            );
+            assert_eq!(o.rx, Vec::<String>::new(), "over {}", i + 1);
+            let late = (o.key_ms - c.key_ms).abs();
+            assert!(late <= 20.0, "over {}: {late} ms", i + 1);
+        }
+    };
+    let (overs, sent) = run(true, false);
+    let selects = |w: &[String]| w.iter().filter(|l| l.starts_with("V ")).count();
+    assert_eq!((selects(&before), selects(&sent)), (0, 1), "{sent:?}");
+    let at = |l: &str| sent.iter().position(|w| w.starts_with(l)).expect(l);
+    assert!(at("V VFOA") < at("S 1"), "{sent:?}");
+    assert!(at("V VFOA") < at("I ") && at("I ") < at("T 1"), "{sent:?}");
+    assert_eq!(overs[0].key, ["S 1 VFOB", "T 1"]);
+    same_overs(&overs);
+    let (overs, sent) = run(true, true);
+    assert_eq!(selects(&sent), 3, "{sent:?}");
+    same_overs(&overs);
+}
+
+/// …and with Call CQ pressed in the very slot of the connect, that over still goes out, less than half
+/// a second later than without the select.
+#[test]
+fn a_late_start_right_after_a_connect_waits_for_the_a_select_and_keys() {
+    let ticks = |new_link: bool| {
+        let engine = engine_at(SplitMode::Rig, Tier::Ft8, 24.915, "12m", 1958.0);
+        {
+            let mut e = engine.lock().unwrap();
+            let mut s = e.settings().clone();
+            s.rig_model = 3081;
+            e.apply_settings(s);
+        }
+        let mut b = hamlib_bench_on(engine, FT8_12M_DIAL, Some(STALE_10M_VFO_B));
+        b.state.applied.rig_model = 3081;
+        if new_link {
+            b.state.ask_which_vfo_again();
+        }
+        b.t = b.slot + 2_000.0;
+        let from = b.t;
+        b.call_cq_now();
+        let key = b.ticks_to_key(100);
+        assert!(b.radio.keyed(), "premise: the late start keyed: {key:?}");
+        let on = b.radio.vfos.lock().unwrap().tx_at_key.clone();
+        assert_eq!(on, [FT8_12M_DIAL], "{key:?}");
+        assert_eq!(key.iter().any(|l| l == "V VFOA"), new_link, "{key:?}");
+        b.t - from
+    };
+    let (control, after) = (ticks(false), ticks(true));
+    eprintln!("LATE START: {control} ms without the select, {after} ms with it");
+    assert!(after - control < 500.0, "{control} ms, {after} ms");
 }

@@ -194,8 +194,8 @@ impl Engine {
             Some("not in Phone with the switch on")
         } else if !self.tx_enabled {
             Some("TX is off")
-        } else if self.locked_on_memory() {
-            Some(self.refused_dial_log())
+        } else if let Some(why) = self.dial_lock_log() {
+            Some(why)
         } else if !self.tx_allowed() {
             Some("transmit is not allowed here (licence or connection)")
         } else if self.tuning {

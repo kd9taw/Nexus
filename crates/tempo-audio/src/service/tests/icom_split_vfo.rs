@@ -99,6 +99,13 @@ fn shown_vfo(engine: &Arc<Mutex<Engine>>) -> String {
 
 fn idle(_: &mut Engine) {}
 
+/// B pressed locks transmit until the radio confirms that it transmits on B, which an Icom does only
+/// with split off (`vfo_b_confirmed.rs`). The tests below are about the frequency judged with that lock out
+/// of the way, so they give the word themselves.
+fn the_radio_s_word(e: &mut Engine) {
+    e.vfo_b_confirmed();
+}
+
 /// B pressed, then a split: the radio is on A (Hamlib's `07 00`), and so is the indicator.
 fn b_then_split(model: u32) -> (String, bool, Vec<String>) {
     let (addr, log, vfos) = icom_rigctld();
@@ -137,13 +144,21 @@ fn a_split_on_a_hamlib_icom_leaves_the_indicator_on_vfo_a() {
     }
 }
 
-/// CONTROL: the IC-9700 (satellite mode, `RIG_FUNC_SATMODE`) keeps what it had: Hamlib does not
-/// move its VFOs that way, and nothing here restates it.
+/// On the IC-9700 (satellite mode, `RIG_FUNC_SATMODE`) Hamlib does not move the VFOs with a split:
+/// left on B, it would transmit on A. So Nexus selects A itself, ahead of the split, and says so.
 #[test]
-fn a_split_on_a_hamlib_ic9700_leaves_its_vfo_belief_alone() {
+fn a_split_on_a_hamlib_ic9700_goes_out_behind_an_a_select() {
     let (shown, _, lines) = b_then_split(3081);
-    assert!(lines.iter().any(|l| l == "S 1 VFOB"), "{lines:?}");
-    assert_eq!(shown, "B");
+    let at = |line: &str| lines.iter().position(|l| l == line);
+    assert!(
+        at("V VFOB").is_some() && at("V VFOB") < at("V VFOA"),
+        "{lines:?}"
+    );
+    assert!(
+        at("V VFOA").is_some() && at("V VFOA") < at("S 1 VFOB"),
+        "{lines:?}"
+    );
+    assert_eq!(shown, "A");
 }
 
 /// With split on, a B press is the operator listening on VFO B: the dial follows it, split stays
@@ -223,7 +238,8 @@ fn a_split_on_vfo_a_is_judged_at_vfo_b() {
 #[test]
 fn split_with_vfo_b_selected_on_a_hamlib_icom_is_judged_at_vfo_a() {
     for model in [3073u32, 3085, 3070, 3090] {
-        let (allowed, tx, lines) = general_split(model, vec![|e| e.request_vfo(true)]);
+        let (allowed, tx, lines) =
+            general_split(model, vec![|e| e.request_vfo(true), the_radio_s_word]);
         assert!(
             lines.iter().any(|l| l == "V VFOB"),
             "model {model}: {lines:?}"
@@ -257,9 +273,22 @@ fn split_back_on_vfo_a_is_judged_at_vfo_b_again() {
 /// CONTROL: the IC-9700 (satellite mode) is judged as before, at the split TX dial.
 #[test]
 fn split_with_vfo_b_selected_on_a_hamlib_ic9700_is_judged_as_before() {
-    let (allowed, tx, _) = general_split(3081, vec![|e| e.request_vfo(true)]);
+    let (allowed, tx, _) = general_split(3081, vec![|e| e.request_vfo(true), the_radio_s_word]);
     assert!((tx - 14.250).abs() < 1e-9, "judged at {tx}");
     assert!(allowed);
+}
+
+/// ⛔ …and without that word B stays locked, on every one of them, with the frequency inside the
+/// licence; A opens it.
+#[test]
+fn b_pressed_under_split_stays_locked_without_the_radio_s_word() {
+    for model in [3073u32, 3085, 3070, 3090, 3081] {
+        let (allowed, _, _) = general_split(model, vec![|e| e.request_vfo(true)]);
+        assert!(!allowed, "model {model}");
+        let back: Vec<fn(&mut Engine)> =
+            vec![|e| e.request_vfo(true), idle, |e| e.request_vfo(false)];
+        assert!(general_split(model, back).0, "model {model}: A opens it");
+    }
 }
 
 /// ⛔ A SPLIT REQUEST UNDER A HELD PTT, WHILE THE SPLIT IS REVERSED, IS JUDGED AT THE REQUEST. A
@@ -284,7 +313,7 @@ fn a_split_request_under_ptt_while_reversed_is_judged_at_the_request() {
             |e| e.request_split(Some(14.300)),
             idle,
             |e| e.request_vfo(true),
-            idle,
+            the_radio_s_word,
             idle,
             |e| {
                 assert!(
@@ -334,7 +363,7 @@ fn a_refused_split_request_under_ptt_keeps_the_reversed_split() {
             |e| e.request_split(Some(14.300)),
             idle,
             |e| e.request_vfo(true),
-            idle,
+            the_radio_s_word,
             idle,
             |e| {
                 e.set_tx_enabled(true);

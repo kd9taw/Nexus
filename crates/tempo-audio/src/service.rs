@@ -56,6 +56,7 @@ mod remote_radio;
 mod remote_selection;
 mod repeat_guard;
 mod selection_connection;
+mod vfo_confirm;
 use monitor_claims::{RadioClaim, RadioClaims};
 
 /// Why a split TX dial was not written into a keyed radio: it is outside the licence
@@ -3877,6 +3878,7 @@ pub fn run_radio(engine: Arc<Mutex<Engine>>, mut cfg: RadioConfig) -> Result<(),
     let mut state = RadioLoop::new(applied, rigctld_proc, &cfg);
     state.remote_radio_id = Some(remote_radio_id);
     state.after_the_launch_open(&rig, init_ok);
+    state.ask_which_vfo_again();
     // The launch open is held to the same standard as a reopen: it has to DELIVER. Before this
     // only a mid-session reopen waited for samples, so a card that opened at launch and never
     // called back left a blank waterfall with no line on the screen and nothing in the log.
@@ -6905,12 +6907,11 @@ struct RadioLoop {
     /// The radio's VFO B, read for the Phone and CW screens while split is off (`crate::vfo_b`).
     /// Reset with [`Self::vfo_read_native`].
     vfo_b: crate::vfo_b::VfoBReader,
-    /// [`Rig::split_writes`] as of the last A/B select or split-reselect check
-    /// ([`Self::note_split_reselected_vfo_a`]).
-    split_writes_seen: u64,
     /// The loop selected VFO A or B (`Some(true)` = B) and has not read the dial since: the next
     /// read is that VFO's frequency, not a knob QSY ([`Engine::observe_rig_freq_after_vfo_select`]).
     vfo_select_unread: Option<bool>,
+    /// Whether the radio says that it transmits on VFO B, asked after a B press.
+    vfo_confirm: vfo_confirm::VfoConfirm,
     /// The receiver the radio says is selected. Reset with [`Self::vfo_read_native`].
     receiver: receiver_follow::ReceiverFollow,
     /// Last time we ran the FULL rig read-back (dial + RF power + S-meter + mode + funcs), ms.
@@ -6956,13 +6957,14 @@ struct RadioLoop {
     split_inferred_keyed: bool,
     /// The split write the engine is waiting to hand this loop, mirrored with the flag above.
     split_write_pending: bool,
-    /// A split change waits for the radio to stop transmitting (OmniRig only,
-    /// `Engine::hold_split_changes`), as of the top of this tick; and whether the transmission is a CW
-    /// message of Nexus's own, whose next word still goes out first.
+    /// A split change waits for the radio to stop transmitting (on OmniRig, and where VFO A has to be
+    /// selected ahead of it; `Engine::hold_split_changes`), as of the top of this tick; and whether
+    /// the transmission is a CW message of Nexus's own, whose next word still goes out first.
     split_waits: bool,
     split_waits_for_cw: bool,
     /// Every split change waits for the radio to stop transmitting, as of the top of this tick
-    /// (OmniRig only, `Engine::hold_split_changes`): the owed split off's resend waits with them.
+    /// ([`Self::split_waits`], `Engine::hold_split_changes`): the owed split off's resend waits with
+    /// them.
     hold_split: bool,
     /// ⛔ A dial, mode or split write is held from a radio keyed at its own mic
     /// (`radio_keyed_at_the_radio`), so the radio is not where the engine (and the licence
@@ -7008,6 +7010,9 @@ struct RadioLoop {
     last_ptt_poll: f64,
     /// Switched to this radio and not yet asked for its PTT: `rig_keyed` is still the other one's.
     ptt_unasked: bool,
+    /// A split was pressed on while a split off waited for the radio's PTT answer
+    /// ([`Self::split_off_waits_for_the_mic`]).
+    split_on_ended_the_wait: bool,
     /// Until when the `t` poll watches for a key this loop let go of reaching the radio after its
     /// release ([`KEY_WATCH`]).
     key_watch_until: Option<Instant>,
@@ -7744,10 +7749,10 @@ impl RadioLoop {
             split_detect: None,
             rfpower_floor: None,
             vfo_read_native: None,
+            vfo_confirm: Default::default(),
             if_shift_caps: None,
             contour_caps: None,
             vfo_b: Default::default(),
-            split_writes_seen: 0,
             vfo_select_unread: None,
             receiver: Default::default(),
             last_rig_poll: now_unix_ms(),
@@ -7776,6 +7781,7 @@ impl RadioLoop {
             sat_pass_engaged: false,
             last_ptt_poll: 0.0,
             ptt_unasked: false,
+            split_on_ended_the_wait: false,
             key_watch_until: None,
             key_watch_unanswered: false,
             nexus_keyed: false,
@@ -8313,7 +8319,11 @@ impl RadioLoop {
     /// receive frequency. A radio that cannot say, or whose link is down, is not waited for; a
     /// split pressed on goes out as ever, and ends a wait on a PTT answer that is stuck.
     fn split_off_waits_for_the_mic(&mut self, eng: &Engine) -> bool {
-        if !eng.split_unknown() || eng.split_on_waiting() || self.cat_ok == Some(false) {
+        // The split pressed on may itself be waiting for that answer, with VFO A to be selected
+        // ahead of it: the split off pressed behind it goes out all the same.
+        self.split_on_ended_the_wait = eng.split_unknown()
+            && (eng.split_on_waiting() || (self.split_on_ended_the_wait && !self.ptt_unasked));
+        if !eng.split_unknown() || self.split_on_ended_the_wait || self.cat_ok == Some(false) {
             return false;
         }
         if self.ptt_unasked {
@@ -13375,12 +13385,13 @@ impl RadioLoop {
     /// Only Hamlib's own Icom models WITHOUT satellite mode: on the IC-910, IC-9100 and IC-9700
     /// (`RIG_FUNC_SATMODE`) Hamlib keeps the VFOs it is given. An A/B select written after the
     /// split commands outranks them: the VFO write calls this first, then counts from there.
-    fn note_split_reselected_vfo_a(&mut self, engine: &Mutex<Engine>, rig: &Rig) {
-        let writes = rig.split_writes();
-        let new = writes > self.split_writes_seen;
-        self.split_writes_seen = writes;
+    fn note_split_reselected_vfo_a(&mut self, engine: &Mutex<Engine>, rig: &mut Rig) {
+        let new = rig.takes_new_split_writes();
         if new && self.split_reselects_vfo_a() {
             engine_lock(engine).rig_reselected_vfo_a();
+        }
+        if new && !self.operator_keyed() && !rig.keyed {
+            self.split_selected_a(&mut engine_lock(engine));
         }
     }
 
@@ -14294,6 +14305,7 @@ impl RadioLoop {
         self.key_watch_until = None;
         self.forget_keys_sent();
         self.vfo_read_native = None; // the new rig answers `v` or not on its own account
+        self.vfo_confirm.new_radio();
         self.if_shift_caps = None; // …and has a shift or not on its own account
         self.contour_caps = None; // …and a contour
         self.vfo_b = Default::default();
@@ -14793,6 +14805,9 @@ impl RadioLoop {
             // `RadioLoop::operator_keyed`.
             let remote_want_radio;
             let width_context;
+            self.vfo_unsaid(engine);
+            // A split goes out this tick, and the radio is not known to be on VFO A.
+            let mut split_behind_a = None;
             let (
                 want,
                 dial,
@@ -14881,14 +14896,20 @@ impl RadioLoop {
                 self.split_waits_for_cw = self.applied.is_omnirig()
                     && eng.cw_sending()
                     && now < self.cw_keying_until + CW_WORD_GAP_MS;
-                let hold_split = self.applied.is_omnirig()
+                // …AND ON ANY RADIO A SPLIT THAT NEEDS VFO A SELECTED AHEAD OF IT: no select goes
+                // out into a key, and the over stays judged where it is.
+                let own_civ = self.rigctld_proc.as_ref().and_then(CatDaemon::native);
+                let hold_split = (self.applied.is_omnirig()
                     && (rig.keyed
                         || self.holds_tx()
                         || self.tuning_keyed
                         || self.voice_until_ms.is_some()
                         || now < self.cw_keying_until
                         || self.split_waits_for_cw
-                        || self.operator_keyed());
+                        || self.operator_keyed()))
+                    || (rig.has_control()
+                        && !self.may_move_the_vfo(&eng, now)
+                        && eng.split_change_needs_vfo_a(own_civ.is_some()));
                 eng.hold_split_changes(hold_split);
                 self.hold_split = hold_split;
                 self.split_write_pending = eng.split_request_pending();
@@ -14945,7 +14966,23 @@ impl RadioLoop {
                         && !self.cat_hold_active
                         && !self.split_off_waits_for_the_mic(&eng)
                     {
-                        eng.take_split_request()
+                        let own_civ = self.rigctld_proc.as_ref().and_then(CatDaemon::native);
+                        let rig_split = !self.audio_rig_split && self.ft_holds_rig_split(&eng);
+                        if !rig.has_control()
+                            || !eng.split_needs_vfo_a(own_civ.is_some(), rig_split)
+                        {
+                            eng.take_split_request()
+                        } else if !rebuild_tick
+                            && !self.cat_link_down()
+                            && self.may_move_the_vfo(&eng, now)
+                            && self.a_select_due(&eng, now)
+                        {
+                            split_behind_a = Some(eng.split_takes_vfo_a());
+                            eng.take_split_request()
+                        } else {
+                            // The select cannot go out now, so nor does the split.
+                            None
+                        }
                     } else {
                         None
                     },
@@ -15628,6 +15665,7 @@ impl RadioLoop {
                 // confirms CAT at once skips the confirmation reset, and the last radio's answer
                 // would dress this one's cached VFO up as a reading.
                 self.vfo_read_native = None;
+                self.vfo_confirm.new_link();
                 self.if_shift_caps = None;
                 self.contour_caps = None;
                 self.vfo_b = Default::default();
@@ -15635,6 +15673,20 @@ impl RadioLoop {
                     self.receiver.forget();
                 } else {
                     self.receiver.forget_radio();
+                }
+                // Nor is it known which VFO it is on: a split of this tick's goes out behind A too.
+                self.ask_which_vfo_again();
+                self.vfo_unsaid(engine);
+                if rig.has_control() && split_behind_a.is_none() {
+                    if let Some(Some(_)) = split_req {
+                        let own_civ = self.rigctld_proc.as_ref().and_then(CatDaemon::native);
+                        let mut eng = engine_lock(engine);
+                        eng.split_waits_for_vfo_a();
+                        if eng.split_needs_vfo_a(own_civ.is_some(), false) {
+                            split_behind_a = Some(eng.split_takes_vfo_a());
+                        }
+                        split_req = eng.take_split_request();
+                    }
                 }
                 self.cat_dead_probes = 0;
                 if !only_silence {
@@ -16650,6 +16702,16 @@ impl RadioLoop {
                 // assert) owns this work; an observation never sets this flag.
                 self.remote_retune_uncertain = false;
             }
+            if let Some(how) = split_behind_a {
+                let split = split_req.is_some_and(|tx| tx.is_some());
+                // (A split off waits for no select.)
+                if !self.select_a_for_a_split(engine, rig, now, how, split) && split {
+                    split_req = None;
+                    if let Some(mut eng) = self.engine_for_split(engine) {
+                        eng.split_waits_for_vfo_a();
+                    }
+                }
+            }
             if can_retune && !self.remote_retune_uncertain {
                 if force_retune {
                     // The operator just clicked a section / worked a Needed spot / QSY'd.
@@ -16973,6 +17035,9 @@ impl RadioLoop {
             if engine_lock(engine).hold_observed_split_age(nexus_keyed) {
                 self.read_turns.owe_now(HeavyRead::Split);
             }
+            if !rig.has_control() {
+                engine_lock(engine).vfo_unreachable();
+            }
 
             // Live READ-BACK of the rig's actual dial, so a manual VFO knob turn (or another
             // app on the CAT broker) is mirrored in the UI. CAT-only — read_freq no-ops
@@ -17236,6 +17301,7 @@ impl RadioLoop {
                             self.contour_caps = None;
                             self.vfo_b = Default::default();
                             self.receiver.forget();
+                            self.ask_which_vfo_again();
                             self.split_detect = None;
                             self.level_supported = [None; N_LEVELS];
                             self.level_misses = [0; N_LEVELS];
@@ -17291,6 +17357,9 @@ impl RadioLoop {
                             } else if adopt {
                                 self.observe_dial_moved_at_the_radio(&mut eng, hz);
                                 self.split_tx_held(&eng, dial_before);
+                            }
+                            if adopt || hz == dial_before {
+                                self.vfo_dial_read(&mut eng, hz);
                             }
                         }
                         // Read the radio's frequency-range table ONCE per CAT confirmation, so the
@@ -18556,6 +18625,7 @@ impl RadioLoop {
                         // closes the inference gap and the polled one; it cannot close what
                         // nothing can observe.
                         if !self.operator_keyed() {
+                            self.select_a_again(&mut engine_lock(engine), now);
                             if let Some(hz) =
                                 Some(engine_lock(engine)).and_then(|mut e| e.take_xit_apply())
                             {
@@ -18566,7 +18636,11 @@ impl RadioLoop {
                             {
                                 // Every split command sent so far went out before this select.
                                 self.note_split_reselected_vfo_a(engine, rig);
-                                if rig.set_vfo(if vfo_b { "VFOB" } else { "VFOA" }).is_ok() {
+                                let answer = self.select_vfo(rig, vfo_b);
+                                // The answer came this long after `now`, the tick's own clock.
+                                let at = now + poll_started.elapsed().as_secs_f64() * 1000.0;
+                                self.vfo_select_written(engine, vfo_b, &answer, at);
+                                if answer.is_ok() {
                                     self.vfo_select_unread = Some(vfo_b);
                                     if self.receiver.selected_by_nexus() {
                                         self.read_turns.owe(HeavyRead::Vfo);
@@ -18610,6 +18684,7 @@ impl RadioLoop {
                         if self.rig_poll_ticks % 4 == 3 {
                             self.read_turns.owe(HeavyRead::Vfo);
                         }
+                        self.owe_vfo_question(now);
                         if self.read_turns.take_owed(HeavyRead::Vfo, have_budget()) {
                             match self.vfo_read_native {
                                 None => {
@@ -18618,6 +18693,7 @@ impl RadioLoop {
                                     let caps = rig.read_caps();
                                     self.vfo_read_native =
                                         Some(caps.as_ref().is_some_and(|c| c.vfo_read_native));
+                                    self.vfo_confirm.caps_read(caps.as_ref());
                                     self.contour_caps = caps.as_ref().and_then(|c| c.contour);
                                     self.if_shift_caps = caps.and_then(|c| c.if_shift);
                                 }
@@ -18625,10 +18701,12 @@ impl RadioLoop {
                                     // `None` = a reply that names neither (`MEM`, a rejection,
                                     // a link hiccup). It leaves the indicator alone rather than
                                     // inventing a selection — absent is not "A".
-                                    match rig.read_vfo() {
+                                    let answer = rig.read_vfo();
+                                    match answer {
                                         Some(VfoAnswer::Vfo(vfo_b)) => {
                                             if let Some(mut eng) = self.engine_for_answer(engine) {
                                                 eng.observe_rig_vfo(vfo_b);
+                                                self.vfo_said(&mut eng, vfo_b, now);
                                             }
                                         }
                                         Some(VfoAnswer::Receiver(on)) => {
@@ -18636,8 +18714,10 @@ impl RadioLoop {
                                         }
                                         None => self.receiver.no_answer_to_the_poll(),
                                     }
+                                    self.vfo_answered(engine, rig, answer, now);
                                 }
-                                Some(false) => {}
+                                // An Icom's word is its answer to the select.
+                                Some(false) => self.vfo_answered(engine, rig, None, now),
                             }
                         } else if have_budget() {
                             self.tend_other_receiver(engine, rig, now);
@@ -18922,6 +19002,9 @@ impl RadioLoop {
                         } else if adopt {
                             self.observe_dial_moved_at_the_radio(&mut eng, hz);
                             self.split_tx_held(&eng, dial_before);
+                        }
+                        if adopt || hz == dial_before {
+                            self.vfo_dial_read(&mut eng, hz);
                         }
                     }
                 }
@@ -19494,6 +19577,7 @@ impl RadioLoop {
                                     {
                                         let mut eng = engine_lock(engine);
                                         eng.split_rejected(tx_mhz);
+                                        eng.vfo_split_gone();
                                     }
                                     // No split: nothing is owed to, or known of, VFO B's mode.
                                     self.operator_split_mode = None;
@@ -19567,6 +19651,10 @@ impl RadioLoop {
                                             };
                                             if let Some(mut eng) = self.engine_for_split(engine) {
                                                 eng.rig_split_applied_on(tx_hz, rx);
+                                                // Hamlib answers a split under a key itself.
+                                                if !keyed {
+                                                    self.split_taken(&mut eng);
+                                                }
                                             }
                                         }
                                         format!("{SPLIT_ON_NOTE}{tx_mhz:.4} MHz ({vfo_name})")
@@ -23136,6 +23224,19 @@ impl RadioLoop {
                             // next one, so the rig has the least time to key again in between.
                             if !on && eng.split_inferred_keyed() {
                                 self.last_freq_poll = 0.0;
+                            }
+                            // The uplink read from a radio that says "off" before that read and
+                            // after it, with no key of Nexus's in between: A/B was pressed there.
+                            // ⛔ Not where Hamlib keys by a line of the CAT port: its PTT read is that
+                            // line, and says "off" of an over at the radio's own microphone.
+                            if !on
+                                && !self.rig_keyed
+                                && !keys_on_the_cat_port(&self.applied)
+                                && eng.sat_inferred_keyed()
+                                && !rig.keyed
+                                && !rig.released_within(UNKEY_SHOWS_WITHIN)
+                            {
+                                eng.vfos_changed_places_at_the_radio();
                             }
                             if let Some(hz) = eng.observe_rig_ptt_read(on) {
                                 // The engine took the held TX reading as the knob: the rig's dial
@@ -29913,6 +30014,9 @@ mod tests {
     mod unkey_unconfirmed;
     mod update_waits;
     mod vfo_b;
+    mod vfo_b_confirmed;
+    mod vfo_b_satellites;
+    mod vfo_search;
     #[cfg(unix)]
     mod watched_lines;
     mod wfview;

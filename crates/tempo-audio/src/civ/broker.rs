@@ -2786,6 +2786,14 @@ impl CivDaemon {
         self.civ.read_vfo_b(mode)
     }
 
+    /// Is split on, read from the radio (`0F`)? The `s` verb answers with this daemon's own note of
+    /// it. `None`: no answer. The radio loop calls it at receive time only.
+    pub fn read_split(&self) -> Option<bool> {
+        let ask = commands::read_split(self.civ.addr);
+        let f = self.civ.read(ask, 0x0F, None).ok()?;
+        commands::parse_split(&f)
+    }
+
     /// May the radio's selection stand on Sub, with Main not back yet? While it does, this
     /// daemon refuses every new key — see `CivBackend::selection_stranded`.
     pub fn selection_stranded(&self) -> bool {

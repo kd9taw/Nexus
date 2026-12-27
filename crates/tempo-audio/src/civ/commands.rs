@@ -276,6 +276,19 @@ pub fn select_vfo(radio: u8, vfo: &str) -> Option<Frame> {
 pub fn set_split(radio: u8, on: bool) -> Frame {
     Frame::command(radio, 0x0F, &[u8::from(on)])
 }
+/// Read split back (cmd `0F`, no data).
+pub fn read_split(radio: u8) -> Frame {
+    Frame::command(radio, 0x0F, &[])
+}
+/// Is split on, in the reply to [`read_split`]? A repeater shift (`10` to `13`) comes in the same
+/// reply, and means split is off.
+pub fn parse_split(f: &Frame) -> Option<bool> {
+    match (f.cmd, f.data.as_slice()) {
+        (0x0F, [0x01]) => Some(true),
+        (0x0F, [0x00 | 0x10..=0x13]) => Some(false),
+        _ => None,
+    }
+}
 /// FM duplex (repeater shift) — shares cmd `0F`: `10` simplex, `11` DUP−, `12` DUP+.
 pub fn set_duplex(radio: u8, shift: &str) -> Frame {
     let b = match shift {
@@ -1674,6 +1687,23 @@ fn from_bcd(b: u8) -> u8 {
 
 #[cfg(test)]
 mod tests {
+
+    /// A reply that is not one of the manual's is no answer, never "split off".
+    #[test]
+    fn a_split_reply_is_on_off_or_no_answer() {
+        assert_eq!(
+            read_split(0x94).to_bytes(),
+            [0xFE, 0xFE, 0x94, 0xE0, 0x0F, 0xFD]
+        );
+        let reply = |cmd, data: &[u8]| parse_split(&Frame::command(0xE0, cmd, data));
+        assert_eq!(reply(0x0F, &[0x01]), Some(true));
+        for off in [0x00, 0x10, 0x11, 0x12, 0x13] {
+            assert_eq!(reply(0x0F, &[off]), Some(false));
+        }
+        assert_eq!(reply(0x0F, &[]), None);
+        assert_eq!(reply(0x0F, &[0x02]), None);
+        assert_eq!(reply(0x07, &[0x00]), None);
+    }
 
     /// `16 58`, the SSB transmit bandwidth, byte for byte as the Icom CI-V references give it
     /// (IC-7300 to the IC-7760 alike): `FE FE <radio> E0 16 58 [00|01|02] FD`. Not band-directed:
