@@ -10759,7 +10759,7 @@ export const FR: PartialCatalog = {
   "spots.filter.clear.title": "Effacer tous les filtres",
   "spots.filter.worked.label": "Masquer les contactées",
   "spots.filter.worked.hidden": "Masquer les contactées · {{count}}",
-  "spots.filter.worked.title": "Masque les stations enregistrées pendant la période choisie à côté, sur toutes les bandes et tous les modes. « Aujourd'hui (UTC) » repart à 0000Z ; « Toujours » masque pour de bon une station déjà enregistrée. Une station qui vous apporte encore du nouveau ici reste affichée, et sa ligne dit quoi. Celles que vous surveillez aussi.",
+  "spots.filter.worked.title": "Masque les stations enregistrées pendant la période choisie à côté, sur toutes les bandes et tous les modes. « Aujourd'hui (UTC) » repart à 0000Z ; « Toujours » masque pour de bon une station déjà enregistrée. Une station qui vous apporte encore du nouveau ici reste affichée, et sa ligne dit quoi. Celles que vous surveillez aussi. Pendant un concours, seuls les doublons de ce concours sont masqués, quelle que soit la période.",
   "spots.filter.workedWindow.aria": "Contactée depuis moins de",
   "spots.filter.workedWindow.title": "Jusqu’où remonte « contactée »",
   "spots.filter.workedWindow.any": "N'importe quand",

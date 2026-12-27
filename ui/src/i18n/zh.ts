@@ -2871,7 +2871,7 @@ export const ZH: PartialCatalog = {
   "spots.filter.clear.title": "清除所有筛选",
   "spots.filter.worked.label": "隐藏已通",
   "spots.filter.worked.hidden": "隐藏已通 · {{count}}",
-  "spots.filter.worked.title": "隐藏你在旁边所选时段内记录的电台（任意波段或模式）。“今天 (UTC)”在 0000Z 重新开始；“始终”会一直隐藏记录过的电台。在此仍能带给你新内容的电台会显示，其所在行会说明原因。你正在关注的电台也会显示。",
+  "spots.filter.worked.title": "隐藏你在旁边所选时段内记录的电台（任意波段或模式）。“今天 (UTC)”在 0000Z 重新开始；“始终”会一直隐藏记录过的电台。在此仍能带给你新内容的电台会显示，其所在行会说明原因。你正在关注的电台也会显示。比赛进行时，无论所选时段，只隐藏该比赛中的重复电台。",
   "spots.filter.workedWindow.aria": "已通时间范围",
   "spots.filter.workedWindow.title": "“已通”回溯多远",
   "spots.filter.workedWindow.any": "任意时间",

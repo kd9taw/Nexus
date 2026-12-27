@@ -437,6 +437,30 @@ describe("the Spots window opens on the view's filters, then keeps its own", () 
     expect(filtersOf(main).bands, 'and the view is as it was').toEqual([])
   })
 
+  // How far back Hide worked reaches is remembered too (#752), so the window agrees with the view that opened it.
+  it("opens on the view's period beside Hide worked, also after a restart, and comes back on its own where the view has none", async () => {
+    const period = (root: HTMLElement) => root.querySelector<HTMLSelectElement>('.sp-worked-window')!
+    let main = inWindow('main', view).container
+    press(main)
+    let win = inWindow('spots', popOut).container
+    inWindow('spots', () => fireEvent.change(period(win), { target: { value: '86400' } }))
+    expect(period(main).value, 'the view is not moved').toBe('utcDay')
+
+    restart()
+    main = inWindow('main', view).container
+    press(main)
+    win = inWindow('spots', popOut).container
+    expect(period(win).value, 'nothing picked in the view: the window has its own').toBe('86400')
+
+    inWindow('main', () => fireEvent.change(period(main), { target: { value: 'always' } }))
+    restart()
+    main = inWindow('main', view).container
+    expect(period(main).value).toBe('always')
+    press(main)
+    win = inWindow('spots', popOut).container
+    expect(period(win).value, 'the view hands its choice over').toBe('always')
+  })
+
   it("a press from a view with picks still wins over the window's remembered ones", async () => {
     localStorage.setItem('nexus.spots.bands.spots', '["40m"]')
     localStorage.setItem('nexus.spots.hiddenModes.spots', '["CW"]')

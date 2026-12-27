@@ -10,7 +10,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useSessionState } from '../useSessionState'
-import { useRememberedList } from '../useRememberedList'
+import { useRememberedChoice, useRememberedList } from '../useRememberedList'
 import type { BandChannel, FieldDayStatus, NeedAlert, NeedTag, SpotRow } from '../types'
 import { callCardTrigger, qrzPageOf } from './CallCard'
 import { useCallMenu } from './useCallMenu'
@@ -90,6 +90,12 @@ export function needHere(alerts: NeedAlert[] | undefined, band: string, mode: st
   return confirmOnlyOnWorkedBand(tags, workedBand) ? null : (tags[0] ?? null)
 }
 
+/** Whether this row is one Hide worked is for: worked inside the window, or, while a contest runs, a dupe in
+ *  that contest whatever the window, and nothing worked before it (#752; operator, 2026-12-27). */
+function workedAsHidden(s: SpotRow, window: WorkedWindow): boolean {
+  return s.contestDupe ?? workedWithin(s, window)
+}
+
 export function neededHere(alerts: NeedAlert[] | undefined, band: string, mode: string, workedBand?: boolean): boolean {
   return needHere(alerts, band, mode, workedBand) != null
 }
@@ -115,7 +121,8 @@ export interface SpotsPanelProps {
   pane?: SpotsPane
   /** The running contest, passed by the CW and Phone cockpits' pane: a dupe row is struck through
    *  and dimmed and says DUPE, a row that would be a new multiplier says MULT
-   *  (`features/contestSpotMarks.ts`). Absent = no marks. */
+   *  (`features/contestSpotMarks.ts`). Absent = only DUPE, on the rows the station says it of
+   *  (`SpotRow.contestDupe`). */
   fieldDay?: FieldDayStatus | null
   /** The station, for the Spot me in the board's head (SpotsSpotMe.tsx: one cluster spot of the
    *  operator's own call per press, its comment "CQ <mode>"). App gives it to every host of the board;
@@ -138,7 +145,8 @@ export interface SpotsPanelProps {
  *    `nexus.spots.bands.<scope>`, so neither host's chips can move the other's. A pane that names its
  *    modes (a cockpit's) remembers its bands and allowed modes across a restart, each pane its own copy,
  *    as the view remembers its own (operator, 2026-12-17: #686); the rest of its copy goes at exit, and
- *    so does all of Connect's box's, which names no modes.
+ *    so does all of Connect's box's, which names no modes. How far back Hide worked reaches is remembered by
+ *    every one of them (`WORKED_WINDOW`).
  *  - `modes` are the modes it opens on, and they are an ALLOW-list: a mode that first appears
  *    later stays hidden until its chip is ticked. The view's HIDDEN set does the opposite (a new
  *    mode shows) — right for a firehose, wrong for Phone's "SSB/AM/FM spots on the band you're
@@ -191,11 +199,16 @@ const VIEW_ENTRY = /^nexus\.spots\.[A-Za-z]+$/
 /** The two filters that come back after a restart, each window its own copy. They are what an operator sets up
  *  and means to keep. The rest stay for the run, each for a reason: the search and sort are the question of the
  *  moment, and a search term left over from yesterday would hide nearly the board with no chip to show for it;
- *  Heard on my continent and Hide worked are on again next launch by the operator's choice; the state and
+ *  Heard on my continent and Hide worked are on again next launch by the operator's choice (how far back Hide
+ *  worked reaches is kept: `WORKED_WINDOW`); the state and
  *  spotted-from chips offer only what the feed holds at launch, so a remembered one would have no chip, and
  *  spotted-from also narrows the Pounce alert, which should not change because a run from last week said so.
  *  My privileges has no such reason against it; it stays for the run only because nobody has asked otherwise. */
 const REMEMBERED_FILTERS: readonly string[] = ['nexus.spots.hiddenModes', 'nexus.spots.bands']
+/** How far back Hide worked reaches comes back after a restart too, on every host (#752; operator, 2026-12-27). A
+ *  view it was picked in hands it over with every press, so the window agrees with it. */
+const WORKED_WINDOW = 'nexus.spots.workedWindow'
+const isSpotsWindow = (v: unknown): v is WorkedWindow => v === 'always' || isWorkedWindow(v)
 /** A band as the band plan spells them (`20m`, `1.25m`, `70cm`, `2.5mm`), whether or not it has spots today. */
 const isBandName = (band: string) => /^\d+(\.\d+)?(m|cm|mm)$/.test(band)
 /** Modes are whatever the feed sends, so only the plainly broken are refused. An unknown one costs one unlit chip. */
@@ -222,6 +235,8 @@ function handOffFilters(): void {
     if (remembered.some(([, value]) => value != null && value !== '[]')) {
       for (const [key, value] of remembered) if (value != null) filters[key] = value
     }
+    const reach = surfaceGet(WORKED_WINDOW)
+    if (reach != null) filters[WORKED_WINDOW] = reach
     localStorage.removeItem(POP_OUT_FILTERS_KEY)
     localStorage.setItem(POP_OUT_FILTERS_KEY, JSON.stringify({ at: Date.now(), filters }))
   } catch {
@@ -242,7 +257,7 @@ function adoptPopOutFilters(): void {
     if (typeof at !== 'number' || Math.abs(Date.now() - at) > POP_OUT_FILTERS_MAX_AGE_MS) return
     for (const [key, value] of Object.entries(filters ?? {})) {
       if (!VIEW_ENTRY.test(key) || typeof value !== 'string') continue
-      if (REMEMBERED_FILTERS.includes(key)) surfaceSet(key, value)
+      if (REMEMBERED_FILTERS.includes(key) || key === WORKED_WINDOW) surfaceSet(key, value)
       else sessionStorage.setItem(key, value)
     }
   } catch {
@@ -350,10 +365,9 @@ function SpotsPanelView({ spots, bandPlan, selectedCall, onSelect, onWork, onPop
   // operator is scanning this board for. DEFAULT ON, like the locality chip, and for the same
   // reason it prints its count: what it hides has to be visible and one click away.
   const [hideWorked, setHideWorked] = useSessionState('nexus.spots.hideWorked', true, host)
-  // How far back "worked" reaches. Session-scoped like Hide worked itself, and validated on
+  // How far back "worked" reaches. Kept over a restart, unlike Hide worked itself, and validated on
   // read — a stale or hand-edited value falls back to the UTC day rather than hiding nothing.
-  const [storedWindow, setWorkedWindow] = useSessionState<WorkedWindow>('nexus.spots.workedWindow', 'utcDay', host)
-  const workedWindow = storedWindow === 'always' || isWorkedWindow(storedWindow) ? storedWindow : 'utcDay'
+  const [workedWindow, setWorkedWindow] = useRememberedChoice<WorkedWindow>(WORKED_WINDOW, host, isSpotsWindow, 'utcDay')
   // US-state (WAS) filter, from the roster-resolved state on each spot. Empty = all.
   const [states, setStates] = useSessionState<string[]>('nexus.spots.states', [], host)
   // #174 — where a spot was REPORTED from: the continents and DXCC countries of every voice for
@@ -490,11 +504,13 @@ function SpotsPanelView({ spots, bandPlan, selectedCall, onSelect, onWork, onPop
       // Worked LAST, and the rescue rides with it: a station you still need on THIS band and
       // mode stays whatever the log says, which is what makes hiding by callsign safe. So does
       // a station on your watch list — it counts as a need, worked or not (maintainer,
-      // 2026-09-23), as it does under the Call Roster's Hide worked.
+      // 2026-09-23), as it does under the Call Roster's Hide worked. In a contest worked is a dupe
+      // there (`workedAsHidden`), and no need saves one: the needs are read off the logbook, which has
+      // no contest contact until the contest is merged into it, so they would keep every dupe.
       if (
         hideWorked &&
-        workedWithin(s, workedWindow) &&
-        !neededHere(needsByCall.get(s.call.toUpperCase()), s.band, s.submode ?? s.mode, s.workedBand) &&
+        workedAsHidden(s, workedWindow) &&
+        (s.contestDupe || !neededHere(needsByCall.get(s.call.toUpperCase()), s.band, s.submode ?? s.mode, s.workedBand)) &&
         !watchOf({ call: s.call, entity: s.entity, grid: s.grid })
       ) {
         // Not one My bands would still hold back: the count is what one click brings back.
@@ -822,19 +838,24 @@ function SpotsPanelView({ spots, bandPlan, selectedCall, onSelect, onWork, onPop
           drawnRows.map((s) => {
             const canQsy = knownBands.has(s.band)
             // Worked inside the window the chip is set to — so the badge below answers for the
-            // rows Hide worked would drop, and says nothing about a contact from last month.
+            // rows Hide worked would drop, and says nothing about a contact from last month. In a
+            // contest that row says DUPE instead.
             const workedAge =
-              s.workedAgoSecs != null && workedWithin(s, workedWindow)
+              s.workedAgoSecs != null && s.contestDupe == null && workedWithin(s, workedWindow)
                 ? workedAgeLabel(s.workedAgoSecs)
                 : null
-            // Why Hide worked leaves this worked station on the board: the need it still has here. An
-            // IOTA need and the watch list have their own marks in the cell.
+            // Why Hide worked leaves this worked station on the board: the need it still has here. The
+            // watch list has its own mark in the cell, and so has an IOTA need when this row's comment
+            // names the island; another spot of the station may be the one that does.
             const keptFor = workedAge
               ? needHere(needsByCall.get(s.call.toUpperCase()), s.band, s.submode ?? s.mode, s.workedBand)
               : null
-            const keptChip = keptFor && keptFor !== 'NewIota' && keptFor !== 'Wanted' ? NEED_CHIP[keptFor] : null
+            const iotaSaid = s.iota != null && iotaNeeded(needsByCall.get(s.call.toUpperCase()), s.iota)
+            const keptChip = keptFor && keptFor !== 'Wanted' && !(keptFor === 'NewIota' && iotaSaid) ? NEED_CHIP[keptFor] : null
             const watch = watchOf({ call: s.call, entity: s.entity, grid: s.grid })
-            const mark = marker?.(s) ?? null
+            // A board that is not handed the contest (the view, its Pop out, Connect's box) marks the dupe
+            // the station named.
+            const mark = marker?.(s) ?? (s.contestDupe ? { dupe: true, mults: [], predicted: [] } : null)
             const markWords = spotMarkWords(mark)
             const multTag = spotMultTag(mark)
             const rowTitle = canQsy

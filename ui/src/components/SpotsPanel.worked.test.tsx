@@ -146,7 +146,7 @@ describe('the UTC day says what it is', () => {
     expect(catalog['spots.filter.worked.title']).toContain('0000Z')
     expect(catalog['spots.filter.workedWindow.always']).toBeTruthy()
     expect(catalog['spots.filter.worked.title']).toContain(catalog['spots.filter.workedWindow.always'])
-  })
+  }, 15_000) // a catalogue is a big file: 5 s was not enough to load one on a busy PC
 })
 
 // #752: W1AW/1VT, worked three minutes before, stayed on the board with 7 days picked. A contact is unconfirmed until
@@ -180,6 +180,19 @@ describe('a confirmation still to come does not keep a station worked on this ba
     expect(row.querySelector('.sp-need')?.getAttribute('title')).toBe(t('need.chip.newState.title'))
   })
 
+  // An island counts by its group, so another spot of the station can name it where this row's comment does not.
+  it('kept for a new IOTA island, the row says so: in its own IOTA mark, or as the need when its comment names none', () => {
+    const island = [{ ...confirm(['NewIota', 'Confirm'])[0], iota: 'NA-046' } as NeedAlert]
+    panel([vt({ iota: 'NA-046' })], island)
+    let row = screen.getByText('W1AW/1VT').closest('[role="row"]')!
+    expect(row.querySelector('.sp-iota.need-iota')?.textContent).toBe('NA-046')
+    expect(row.querySelector('.sp-need'), 'said once').toBeNull()
+    cleanup()
+    panel([vt()], island)
+    row = screen.getByText('W1AW/1VT').closest('[role="row"]')!
+    expect(row.querySelector('.sp-need.need-iota')?.textContent).toBe(t('need.chip.newIota.label'))
+  })
+
   it('a row Hide worked has nothing to say about names no need', () => {
     panel([spot('K1ABC')], [need('K1ABC', '20m', 'CW', ['NewBand'])])
     expect(document.querySelector('.sp-need')).toBeNull()
@@ -209,12 +222,70 @@ describe('Always', () => {
     expect(screen.getByText(t('spots.row.worked', { age: '3y' }))).toBeTruthy()
   })
 
-  it('is kept for the session as the other choices are', () => {
+  it('is kept when the view is left and opened again', () => {
     panel([old()])
     pick('always')
     cleanup()
     panel([old()])
     expect((screen.getByRole('combobox', { name: t('spots.filter.workedWindow.aria') }) as HTMLSelectElement).value).toBe('always')
     expect(screen.queryByText('W2T')).toBeNull()
+  })
+})
+
+// In a contest "worked" is worked in THAT contest (#752, the operator's decision of 2026-12-27). The station says it on
+// each row, by the contest log's own dupe rule (`contestDupe`; absent = no contest runs).
+describe('while a contest runs', () => {
+  const pick = (value: string) =>
+    fireEvent.change(screen.getByRole('combobox', { name: t('spots.filter.workedWindow.aria') }), { target: { value } })
+  const WINDOWS = ['utcDay', '3600', '14400', '86400', '604800', 'always']
+  /** Worked an hour before the contest, so the ordinary rule hides it in every window but the shortest. */
+  const before = (over: Partial<SpotRow> = {}) =>
+    spot('K1OLD', { workedAgoSecs: 3_000, workedTodayUtc: true, workedBand: true, contestDupe: false, ...over })
+  /** Worked in it, and not in the logbook: contest contacts go there when the contest is merged. */
+  const inIt = (over: Partial<SpotRow> = {}) => spot('K1IN', { contestDupe: true, ...over })
+
+  it.each(WINDOWS)('a station worked before it shows, and one worked in it is hidden and counted (%s)', (w) => {
+    panel([before(), inIt(), spot('K1NEW', { contestDupe: false })])
+    pick(w)
+    expect(screen.getByText('K1OLD')).toBeTruthy()
+    expect(screen.getByText('K1NEW')).toBeTruthy()
+    expect(screen.queryByText('K1IN')).toBeNull()
+    expect(screen.getByRole('button', { name: t('spots.filter.worked.hidden', { count: 1 }) })).toBeTruthy()
+  })
+
+  it('a multiplier shows, worked before the contest or not, with a confirmation still to come', () => {
+    panel([before({ contestMults: [{ id: 'county', value: 'COOK' }] })], [need('K1OLD', '20m', 'CW', ['Confirm'])])
+    pick('always')
+    expect(screen.getByText('K1OLD')).toBeTruthy()
+  })
+
+  it('a dupe is hidden whatever the Needed board says, which does not know the contest contact', () => {
+    panel([inIt()], [need('K1IN', '20m', 'CW', ['NewBand'])])
+    expect(screen.queryByText('K1IN')).toBeNull()
+  })
+
+  it('with Hide worked off a dupe says DUPE, and a station worked before the contest carries no worked mark', () => {
+    panel([before(), inIt()])
+    fireEvent.click(screen.getByRole('button', { name: t('spots.filter.worked.hidden', { count: 1 }) }))
+    const row = (call: string) => screen.getByText(call).closest('[role="row"]')!
+    expect(row('K1IN').querySelector('.spot-contest-tag')?.textContent).toBe(t('contestSpot.tag.dupe'))
+    expect(row('K1OLD').querySelector('.spot-contest-tag')).toBeNull()
+    expect(row('K1OLD').querySelector('.sp-worked'), 'the mark is for what Hide worked would drop').toBeNull()
+  })
+
+  it('when it ends the ordinary rule is back: the same two stations change places', () => {
+    const r = panel([before(), inIt()])
+    expect(screen.queryByText('K1IN')).toBeNull()
+    r.rerender(
+      <SpotsPanel
+        spots={[before({ contestDupe: undefined }), inIt({ contestDupe: undefined })]}
+        bandPlan={[]}
+        selectedCall={null}
+        onSelect={() => {}}
+        onWork={() => {}}
+      />,
+    )
+    expect(screen.queryByText('K1OLD')).toBeNull()
+    expect(screen.getByText('K1IN')).toBeTruthy()
   })
 })

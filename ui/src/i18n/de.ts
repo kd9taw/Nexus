@@ -6122,7 +6122,7 @@ export const DE: PartialCatalog = {
   "spots.filter.clear.title": "Alle Filter löschen",
   "spots.filter.worked.label": "Gearbeitete ausblenden",
   "spots.filter.worked.hidden": "Gearbeitete ausblenden · {{count}}",
-  "spots.filter.worked.title": "Blendet Stationen aus, die Sie im daneben gewählten Zeitraum geloggt haben, auf jedem Band und in jeder Betriebsart. „Heute (UTC)“ beginnt um 0000Z neu; „Immer“ blendet eine einmal geloggte Station dauerhaft aus. Bringt eine Station Ihnen hier noch etwas Neues, bleibt sie sichtbar, und ihre Zeile sagt, was. Beobachtete Stationen bleiben ebenfalls sichtbar.",
+  "spots.filter.worked.title": "Blendet Stationen aus, die Sie im daneben gewählten Zeitraum geloggt haben, auf jedem Band und in jeder Betriebsart. „Heute (UTC)“ beginnt um 0000Z neu; „Immer“ blendet eine einmal geloggte Station dauerhaft aus. Bringt eine Station Ihnen hier noch etwas Neues, bleibt sie sichtbar, und ihre Zeile sagt, was. Beobachtete Stationen bleiben ebenfalls sichtbar. Während eines Contests werden nur die Dupes dieses Contests ausgeblendet, unabhängig vom Zeitraum.",
   "spots.filter.workedWindow.aria": "Gearbeitet innerhalb",
   "spots.filter.workedWindow.title": "Wie weit „gearbeitet“ zurückreicht",
   "spots.filter.workedWindow.any": "Jederzeit",

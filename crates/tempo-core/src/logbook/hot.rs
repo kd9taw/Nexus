@@ -2363,4 +2363,25 @@ mod tests {
         assert_eq!(HotIndex::build(&only, &Keys).newest_grid("W1AW"), None);
         assert_eq!(from_rows.newest_grid("W1AW").as_deref(), Some("EM12"));
     }
+
+    /// Worked on this band is the station signing from this place (#752): `/P`, `/M` and `/QRP` are the
+    /// home station, in the log or on the air, and a prefix is another place.
+    #[test]
+    fn a_portable_station_is_worked_on_a_band_as_its_home_call() {
+        let mut log = Logbook::new();
+        for (call, band) in [("W1AW/P", "20m"), ("K1ABC", "40m"), ("KH6/N0XYZ", "20m")] {
+            let mut r = row("W1AW", band, None, 0);
+            r.call = call.into();
+            log.add(r);
+        }
+        let hot = HotIndex::build(&log, &Keys);
+        for call in ["W1AW", "W1AW/P", "W1AW/M", "w1aw/qrp"] {
+            assert!(hot.worked_on_band(call, "20m"), "{call} on 20 m");
+            assert!(!hot.worked_on_band(call, "40m"), "{call}: not on 40 m");
+        }
+        assert!(hot.worked_on_band("K1ABC/P", "40m"), "/P on the air");
+        assert!(!hot.worked_on_band("K1ABC/P", "20m"));
+        assert!(!hot.worked_on_band("N0XYZ", "20m"), "worked from Hawaii");
+        assert!(hot.worked_on_band("KH6/N0XYZ", "20m"));
+    }
 }

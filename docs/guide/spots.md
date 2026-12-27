@@ -114,7 +114,12 @@ them work in opposite directions, which is the thing to learn:
   says why beside *worked 3m ago*: *STATE*, *BAND*, *GRID*, or *LoTW* when you worked the
   station on another band and nothing here is confirmed yet. A station you already worked on
   this band never stays only because its confirmation has not come. The chip carries its count
-  as well — *Hide worked · 2*.
+  as well — *Hide worked · 2*. Nexus remembers the period you picked after a restart.
+  **While Contest mode is on**, it hides only that contest's dupes, by the contest's own rule and
+  whatever the period: a station you worked before the contest shows, and so does one that is a
+  new contact on this band or mode. In a contest where a station counts again from another county
+  or grid (the QSO parties, the ARRL VHF contests) it hides nothing, because a spot does not say
+  where the station is. With Hide worked off, a dupe is marked **DUPE**.
 - **Clear** wipes the chips, the privileges toggle, the continent filter and Hide worked. **It does not touch the search box**
   — that is the one thing Clear leaves alone.
 
@@ -249,10 +254,10 @@ arrive."
   you logged today. They are not hidden from you — the header count and each chip's own count
   say so — but they are the reason a
   count here can be smaller than a cluster window's.
-- **Only modes and bands are kept across a restart.** The other chips, the search and the
-  sort are for this run of the app, and **Heard on my continent** and **Hide worked** are back on
-  at the next launch. The Spots boxes and panes on other screens keep all their filters for this
-  run only, modes and bands too.
+- **Only modes, bands and the period beside Hide worked are kept across a restart.** The other
+  chips, the search and the sort are for this run of the app, and **Heard on my continent** and
+  **Hide worked** are back on at the next launch. The Spots panes of the operating screens keep
+  the same three, each its own; the Spots box on Connect keeps only the period.
 - **A popped-out board forgets its other filters when you close it.** The window's
   search, sort and other chips go with the window; the next one opens on what your Spots
   view shows when you press Pop out.

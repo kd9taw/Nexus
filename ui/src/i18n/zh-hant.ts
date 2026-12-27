@@ -2873,7 +2873,7 @@ export const ZH_HANT: PartialCatalog = {
   "spots.filter.clear.title": "清除所有篩選",
   "spots.filter.worked.label": "隱藏已通",
   "spots.filter.worked.hidden": "隱藏已通 · {{count}}",
-  "spots.filter.worked.title": "隱藏你在旁邊所選時段內記錄的電台（任意波段或模式）。「今天 (UTC)」在 0000Z 重新開始；「始終」會一直隱藏記錄過的電台。在此仍能帶給你新內容的電台會顯示，其所在列會說明原因。你正在關注的電台也會顯示。",
+  "spots.filter.worked.title": "隱藏你在旁邊所選時段內記錄的電台（任意波段或模式）。「今天 (UTC)」在 0000Z 重新開始；「始終」會一直隱藏記錄過的電台。在此仍能帶給你新內容的電台會顯示，其所在列會說明原因。你正在關注的電台也會顯示。比賽進行時，無論所選時段，只隱藏該比賽中的重複電台。",
   "spots.filter.workedWindow.aria": "已通時間範圍",
   "spots.filter.workedWindow.title": "「已通」回溯多遠",
   "spots.filter.workedWindow.any": "任意時間",
