@@ -305,3 +305,32 @@ fn a_late_digit_is_dropped_and_the_buttons_are_as_they_were() {
     );
     assert_eq!(e.take_split_request(), Some(Some(14.258)));
 }
+
+/// An over on VFO B, off the satellite, with a correction in it: the dial shown is the downlink, and the
+/// radio stays on B until the key is up. That over alone goes on: not the next key, not with SPLIT off
+/// asked for, not one on VFO A.
+#[test]
+fn only_the_over_on_b_goes_on_through_a_correction() {
+    for (what, on_b, key_down, waiting, locks) in [
+        ("the over on B", true, true, Some(14.256), false),
+        ("the next key", true, false, Some(14.256), true),
+        ("SPLIT off asked for", true, true, None, true),
+        ("an over on A", false, true, Some(14.256), true),
+    ] {
+        let mut e = Engine::new("W9XYZ", "EN52", 0);
+        e.set_license_class("general");
+        e.set_operating_mode("phone", false);
+        e.set_frequency(14.25, "20m", "USB");
+        let _ = e.take_split_request();
+        on_a_downlink(&mut e);
+        if on_b {
+            e.vfo_select_written(true, VfoSelect::Taken);
+        }
+        assert!(e.downlink_locks_tx(), "{what}: scene");
+        e.hold_split_changes(true);
+        e.hold_observed_split_age(key_down);
+        e.queue_split(waiting);
+        assert_eq!(e.downlink_locks_tx(), locks, "{what}");
+        assert!(!locks || !e.tx_allowed(), "{what}");
+    }
+}

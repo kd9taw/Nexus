@@ -187,6 +187,14 @@ fn row(index: usize, way: &str, answers: (&str, Answers), waiting: (&str, &str))
                     }
                     s.order("split off", 0, &mut dice);
                     opened = s.opens_within(SELF_STEPS).is_some();
+                    // In a pass a split off is a lock of its own: the dial is the downlink. Its words
+                    // name the way out.
+                    let words = s.words();
+                    if !opened && words.contains("Turn SPLIT on") {
+                        how.push(format!("[{words}] SPLIT on"));
+                        s.order("SPLIT on", 0, &mut dice);
+                        opened = s.opens_within(SELF_STEPS).is_some();
+                    }
                     break;
                 }
                 let act = if words.contains("SPLIT off") {

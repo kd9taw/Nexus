@@ -295,6 +295,16 @@ impl Engine {
         self.not_on_a() == Some(NotOnA::B) && !self.leaving_b()
     }
 
+    /// Does the radio transmit on VFO B by a key of Nexus's, with a split on held until that key goes
+    /// up? The over goes on where it is, whatever dial is shown by now. The next key is not this one's:
+    /// it waits for the split ([`Self::vfo_b_locks_tx`]).
+    pub(super) fn over_on_b_ahead_of_a_split(&self) -> bool {
+        self.left_on_vfo_b()
+            && self.split_changes_held
+            && self.observed_split_held_since.is_some()
+            && matches!(self.held_split(), Some(Some(_)))
+    }
+
     /// The radio loop wrote the VFO select, and `answer` came back.
     pub fn vfo_select_written(&mut self, vfo_b: bool, answer: VfoSelect) {
         self.vfo_select_out = None;

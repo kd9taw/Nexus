@@ -30099,7 +30099,9 @@ Pick the one you operate from on the Contests page in Settings.",
     /// of the pass or a dial off the downlink opens it too.
     ///
     /// Not where Nexus's uplink never was on this radio: there the operator works the pass in the
-    /// radio's own satellite mode, or by hand.
+    /// radio's own satellite mode, or by hand. Nor into an over on VFO B, off the satellite: a correction
+    /// moves the dial shown to the downlink, and the radio only once the key is up
+    /// ([`Self::over_on_b_ahead_of_a_split`]).
     fn downlink_locks_tx(&self) -> bool {
         let taken = self
             .sat_tune
@@ -30111,6 +30113,7 @@ Pick the one you operate from on the Contests page in Settings.",
             && self.sat_pass_engaged
             && self.sat_doppler_legs().uplink
             && self.dial_on_sat_downlink()
+            && !self.over_on_b_ahead_of_a_split()
             && (going_off || !matches!(self.tx_freq_verdict(), TxFreqVerdict::Split(_)))
     }
 

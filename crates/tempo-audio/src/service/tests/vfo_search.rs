@@ -535,6 +535,11 @@ impl Session {
             "split" => self.go(steps, |e| e.request_split(Some(144.25))),
             "split 2" => self.go(steps, |e| e.request_split(Some(144.35))),
             "split off" => self.go(steps, |e| e.request_split(None)),
+            // The SPLIT button, as a screen just opened presses it.
+            "SPLIT on" => self.go(steps, |e| {
+                let tx = e.settings().dial_mhz + 0.005;
+                let _ = e.request_operator_split(Some(tx));
+            }),
             "qsy" => {
                 let mhz = dice.of(&[145.55, 146.55, 147.0]);
                 self.go(steps, |e| e.set_frequency(mhz, "2m", "USB"));
