@@ -69,8 +69,8 @@ impl Getter for Station<'_> {
         }
     }
 
-    fn get(&self, leave: Leave, url: &str, held: Option<&str>) -> Option<Reply> {
-        self.http.get_unless(leave, url, held).ok()
+    fn get(&self, leave: Leave, url: &str) -> Option<Reply> {
+        tempo_app::osn_figures::Getter::get(self.http, leave, url).ok()
     }
 }
 

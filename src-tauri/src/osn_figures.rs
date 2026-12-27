@@ -85,24 +85,17 @@ impl Http {
             .as_ref()
             .map_err(Clone::clone)
     }
+}
 
-    /// The GET, with `held` as its `If-None-Match` when there is one. ⛔ A test build asks a stand-in on
-    /// this machine and no other server.
-    pub(crate) fn get_unless(
-        &self,
-        _: Leave,
-        url: &str,
-        held: Option<&str>,
-    ) -> Result<Reply, String> {
+impl Getter for Http {
+    /// ⛔ A test build asks a stand-in on this machine and no other server.
+    fn get(&self, _: Leave, url: &str) -> Result<Reply, String> {
         #[cfg(test)]
         assert!(url.starts_with("http://127."), "a test asked a server");
         // The limit set on the request, not only on the client: the client's starts afresh at each
         // read of the body, so a server that trickles its reply would hold the request for as long
         // as it liked. The request's own counts from the start to the last byte.
-        let mut request = self.client()?.get(url).timeout(self.limit);
-        if let Some(held) = held {
-            request = request.header(reqwest::header::IF_NONE_MATCH, held);
-        }
+        let request = self.client()?.get(url).timeout(self.limit);
         let resp = request.send().map_err(|e| e.to_string())?;
         let status = resp.status().as_u16();
         let retry_after = resp
@@ -128,12 +121,6 @@ impl Http {
             body,
             retry_after,
         })
-    }
-}
-
-impl Getter for Http {
-    fn get(&self, leave: Leave, url: &str) -> Result<Reply, String> {
-        self.get_unless(leave, url, None)
     }
 }
 

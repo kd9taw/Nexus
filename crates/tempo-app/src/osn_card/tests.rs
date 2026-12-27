@@ -10,7 +10,6 @@ use std::time::Duration;
 
 /// When every test begins, a few hours after the examples' day ends.
 const T: u64 = 1_796_450_000;
-const AS_OF: u64 = 1_796_428_800;
 
 fn example(which: &str) -> Value {
     let all: Value =
@@ -59,8 +58,8 @@ struct Desk {
     session: Cell<bool>,
     /// What the server answers next.
     next: RefCell<Option<Reply>>,
-    /// Every request made: its address and its `If-None-Match`.
-    sent: RefCell<Vec<(String, Option<String>)>>,
+    /// The path of every request made.
+    sent: RefCell<Vec<String>>,
     now: Cell<u64>,
     start: Instant,
     may_start: Cell<bool>,
@@ -74,9 +73,9 @@ impl Getter for Desk {
         }
         self.may_start.get()
     }
-    fn get(&self, _: Leave, url: &str, held: Option<&str>) -> Option<Reply> {
+    fn get(&self, _: Leave, url: &str) -> Option<Reply> {
         let path = url.strip_prefix(DEFAULT_SERVER).unwrap().to_string();
-        self.sent.borrow_mut().push((path, held.map(String::from)));
+        self.sent.borrow_mut().push(path);
         self.next.borrow().clone()
     }
 }
@@ -118,7 +117,7 @@ impl Desk {
     fn count(&self) -> usize {
         self.sent.borrow().len()
     }
-    fn last(&self) -> (String, Option<String>) {
+    fn last(&self) -> String {
         self.sent.borrow().last().unwrap().clone()
     }
 }
@@ -166,12 +165,9 @@ fn a_press_makes_one_request_and_a_day_of_reading_makes_none() {
 fn a_request_names_the_callsign_and_the_band_opened() {
     let desk = Desk::new();
     desk.ask(" q1dx/p ", ok(&card_for("Q1DX")));
-    assert_eq!(desk.last(), ("/v0/stations/Q1DX%2FP/card".into(), None));
+    assert_eq!(desk.last(), "/v0/stations/Q1DX%2FP/card");
     desk.open("Q1DX", "20m", ok(&band_for("Q1DX")));
-    assert_eq!(
-        desk.last(),
-        ("/v0/stations/Q1DX/card?band=20m".into(), None)
-    );
+    assert_eq!(desk.last(), "/v0/stations/Q1DX/card?band=20m");
     assert_eq!(desk.count(), 2);
 }
 
@@ -323,27 +319,24 @@ fn a_wait_asked_for_is_kept() {
 
 // ---- what is kept ----
 
-/// The date of the card held goes back in plain quotes, for the same callsign and band alone, and a
-/// 304 keeps what is held and renews when it was read.
+/// A 304 was never asked for, so it is an answer that cannot be read. What is held stays, with the
+/// time it was read.
 #[test]
-fn a_304_keeps_the_card_held() {
+fn a_304_nobody_asked_for_cannot_be_read() {
     let desk = Desk::new();
     desk.press("Q0TEST", None);
     desk.open("Q0TEST", "20m", ok(&band_for("Q0TEST")));
-    assert_eq!(desk.last().1, None, "a band not held yet");
-    let tag = Some(format!("\"{AS_OF}\""));
     desk.now.set(T + 60);
-    let state = desk.ask("Q0TEST", status(304, "", None));
-    assert_eq!(desk.last().1, tag);
-    let held = state.card.unwrap();
-    assert_eq!((held.card.read_at, held.bands.len()), (T + 60, 1));
-    assert_eq!(held.bands[0].read_at, T);
-    let state = desk.open("Q0TEST", "20m", status(304, "", None));
-    assert_eq!(desk.last().1, tag);
-    assert_eq!(state.card.unwrap().bands[0].read_at, T + 60);
-    desk.ask("Q1DX", status(304, "", None));
-    assert_eq!(desk.last().1, None, "another callsign");
-    assert_eq!(desk.state().outcome, Outcome::Unreadable, "304 to nothing");
+    for band in [None, Some("20m")] {
+        *desk.next.borrow_mut() = status(304, "", None);
+        let state = desk.press("Q0TEST", band);
+        assert_eq!(state.outcome, Outcome::Unreadable, "{band:?}");
+        let held = state.card.unwrap();
+        assert_eq!((held.card.read_at, held.bands[0].read_at), (T, T));
+    }
+    let state = desk.ask("Q1DX", status(304, "", None));
+    assert_eq!(state.outcome, Outcome::Unreadable);
+    assert!(state.card.is_none());
 }
 
 /// ⛔ A press for another callsign drops the card and its bands, whatever comes back, and no trace of

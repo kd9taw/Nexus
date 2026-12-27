@@ -59,16 +59,15 @@ impl Context {
 
 /// The shell's HTTP: one GET with no body. `None` is no reply at all, and says no more than that: an
 /// HTTP library's own error names the address, which has the callsign in it. Implementations send
-/// the user agent `nexus/<version>`, `If-None-Match` when `held` gives one, and nothing else that
-/// could identify the machine; follow no redirect; and fill [`Reply::retry_after`] from a 429 or a
-/// 503.
+/// the user agent `nexus/<version>`, what the HTTP library must, and nothing else that could identify
+/// the machine; follow no redirect; and fill [`Reply::retry_after`] from a 429 or a 503.
 pub trait Getter {
     /// Takes the settings as they are at this moment into `card`, [`ask`]'s first step. False when
     /// nothing may start now.
     fn take_present(&self, _card: &Mutex<Card>) -> bool {
         false
     }
-    fn get(&self, leave: Leave, url: &str, held: Option<&str>) -> Option<Reply>;
+    fn get(&self, leave: Leave, url: &str) -> Option<Reply>;
 }
 
 /// How the last press ended.
@@ -160,19 +159,17 @@ pub struct Read {
 /// One request: a GET of `path` on the server.
 pub struct Request {
     pub path: String,
-    /// `If-None-Match`: the date of the card held for the same request, in plain quotes.
-    pub held: Option<String>,
     call: String,
     band: Option<&'static str>,
 }
 
-/// ⛔ What leaves the machine: the callsign, and the band when one is opened.
-fn request(call: &str, band: Option<&'static str>, held: Option<u64>) -> Request {
+/// ⛔ What leaves the machine: the callsign, and the band when one is opened. Nothing about a card held:
+/// the server gives a card and its bands one tag, and its "not changed" can hide that a card went stale.
+fn request(call: &str, band: Option<&'static str>) -> Request {
     let station = call.replace('/', "%2F");
     let band_asked = band.map(|b| format!("?band={b}")).unwrap_or_default();
     Request {
         path: format!("/v0/stations/{station}/card{band_asked}"),
-        held: held.map(|as_of| format!("\"{as_of}\"")),
         call: call.to_string(),
         band,
     }
@@ -254,13 +251,12 @@ impl Card {
         }
         self.held = self.held.take().filter(|h| band.is_some() || h.is(&call));
         let request = match band {
-            None => request(&call, None, self.held.as_ref().map(|h| h.card.reply.as_of)),
+            None => request(&call, None),
             Some(band) => {
                 // A band is opened on the card on screen, and on no other.
                 let band = BANDS.into_iter().find(|b| *b == band)?;
-                let held = self.held.as_mut().filter(|h| h.is(&call))?;
-                let as_of = held.band(band).map(|r| r.reply.as_of);
-                request(&call, Some(band), as_of)
+                self.held.as_ref().filter(|h| h.is(&call))?;
+                request(&call, Some(band))
             }
         };
         self.asking = true;
@@ -284,7 +280,6 @@ impl Card {
                 ),
                 None => Outcome::Unreadable,
             },
-            304 => self.renew(&request, now),
             429 => self.wait(reply.retry_after.unwrap_or(WAIT_UNNAMED_S), steady),
             503 if reply.retry_after.is_some() => {
                 self.wait(reply.retry_after.unwrap_or_default(), steady)
@@ -342,25 +337,6 @@ impl Card {
         }
         Outcome::Card
     }
-
-    /// The server says what is held is still its answer.
-    fn renew(&mut self, request: &Request, now: u64) -> Outcome {
-        let Some(held) = self.held.as_mut().filter(|_| request.held.is_some()) else {
-            return Outcome::Unreadable;
-        };
-        match request.band {
-            None => {
-                held.asked.clone_from(&request.call);
-                held.card.read_at = now;
-            }
-            Some(band) => {
-                if let Some(read) = held.band(band) {
-                    read.read_at = now;
-                }
-            }
-        }
-        Outcome::Card
-    }
 }
 
 pub fn lock(card: &Mutex<Card>) -> std::sync::MutexGuard<'_, Card> {
@@ -388,7 +364,7 @@ pub fn press(
         |card| card.begin(typed, band, clock().1),
         |leave, request: Request| {
             let url = format!("{server}{}", request.path);
-            let result = getter.get(leave, &url, request.held.as_deref());
+            let result = getter.get(leave, &url);
             (request, result)
         },
     );

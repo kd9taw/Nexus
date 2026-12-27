@@ -68,41 +68,49 @@ impl Desk {
     }
 }
 
-/// ⛔ What a press puts on the wire: a GET of the path alone, the user agent, a wish for gzip and,
-/// once a card is held, its date. No cookie, no locator, and none of the operator's own callsign.
+/// ⛔ What a press puts on the wire: a GET of the path alone, the user agent and a wish for gzip, the
+/// same when a card or a band is held already. Nothing of what is held goes back, no cookie, no
+/// locator, and none of the operator's own callsign.
 #[test]
 fn a_press_sends_its_path_the_user_agent_and_nothing_else() {
+    let tagged = |which| {
+        let headers = "etag: W/\"1796428800\"\r\nset-cookie: a=b\r\n";
+        http(200, headers, reply(which, "Q1DX").to_string().as_bytes())
+    };
     let desk = Desk::new(
         station(),
         vec![
-            ok(&reply("card", "Q1DX")),
-            ok(&reply("band", "Q1DX")),
-            http(304, "etag: W/\"1796428800\"\r\nset-cookie: a=b\r\n", b""),
+            tagged("card"),
+            tagged("band"),
+            tagged("card"),
+            tagged("band"),
+            tagged("band"),
         ],
     );
     assert_eq!(desk.press("q1dx/p", None).outcome, Outcome::Card);
     assert_eq!(desk.press("Q1DX", Some("20m")).outcome, Outcome::Card);
     assert_eq!(desk.press("Q1DX", None).outcome, Outcome::Card);
+    assert_eq!(desk.press("Q1DX", Some("20m")).outcome, Outcome::Card);
+    assert_eq!(desk.press("Q1DX", Some("20m")).outcome, Outcome::Card);
     assert_eq!(
         desk.lines(),
         [
             "GET /v0/stations/Q1DX%2FP/card HTTP/1.1",
             "GET /v0/stations/Q1DX/card?band=20m HTTP/1.1",
             "GET /v0/stations/Q1DX/card HTTP/1.1",
+            "GET /v0/stations/Q1DX/card?band=20m HTTP/1.1",
+            "GET /v0/stations/Q1DX/card?band=20m HTTP/1.1",
         ]
     );
     for (n, request) in desk.seen.lock().unwrap().iter().enumerate() {
         let mut headers = request.headers.clone();
         headers.retain(|(name, _)| name != "host");
         headers.sort();
-        let mut sent = vec![
+        let sent = [
             ("accept".to_string(), "*/*".to_string()),
             ("accept-encoding".into(), "gzip".into()),
+            ("user-agent".into(), user_agent()),
         ];
-        if n == 2 {
-            sent.push(("if-none-match".into(), "\"1796428800\"".into()));
-        }
-        sent.push(("user-agent".into(), user_agent()));
         assert_eq!(headers, sent, "{n}");
     }
 }
