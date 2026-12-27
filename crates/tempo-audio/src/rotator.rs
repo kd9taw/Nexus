@@ -712,6 +712,68 @@ pub fn stop(addr: &str) -> std::io::Result<()> {
 
 /// [`stop`] for a STOP pressed at `pressed`. The `S` always goes, whatever was asked for since.
 pub fn stop_since(addr: &str, pressed: AskedAt) -> std::io::Result<()> {
+    or_again(addr, pressed, stop_once(addr, pressed))
+}
+
+/// How long a STOP the rotator did not take is tried again, and how often.
+const STOP_AGAIN_FOR: Duration = Duration::from_secs(5);
+const STOP_AGAIN_EVERY: Duration = Duration::from_millis(250);
+
+/// What came of the STOP pressed at `pressed`, handed back at once. One the rotator did not take (a
+/// rotctld away for a moment) would leave a turning mast turning, so it is tried again on a thread
+/// of its own ([`stop_again`]): the caller, a Stop TX among them, never waits for that. A rotator
+/// that knows no STOP is not asked again.
+fn or_again(addr: &str, pressed: AskedAt, said: std::io::Result<()>) -> std::io::Result<()> {
+    if said.as_ref().is_err_and(|e| !says_unsupported(e)) {
+        let (addr, until) = (addr.to_string(), Instant::now() + STOP_AGAIN_FOR);
+        let _ = std::thread::Builder::new()
+            .name("rotator-stop-again".into())
+            .spawn(move || stop_again(&addr, pressed, until));
+    }
+    said
+}
+
+/// Send the `S` of a STOP again until the rotator takes it, `until` is past, or something newer was
+/// asked for: a move, which is not this STOP's to end, or another STOP, which is tried on its own.
+fn stop_again(addr: &str, pressed: AskedAt, until: Instant) {
+    let newer_move = |order: &mut Order| {
+        let last = &order.link(addr).last;
+        last.as_ref().is_some_and(|m| m.asked.press > pressed.press)
+    };
+    let sent = Cell::new(false);
+    let still = |order: &mut Order| {
+        let link = order.link(addr);
+        let newer = link.by_hand.max(link.stopped) > pressed.press;
+        if newer || newer_move(order) || Instant::now() >= until {
+            return Err(std::io::Error::other(REPLACED));
+        }
+        sent.set(true);
+        Ok(())
+    };
+    loop {
+        std::thread::sleep(STOP_AGAIN_EVERY);
+        sent.set(false);
+        let said = command(addr, "S\n", Some(&still));
+        if !sent.get() {
+            return;
+        }
+        if newer_move(&mut order()) {
+            // Written while this `S` was on its way, which may have ended it.
+            let _ = settle(addr);
+            return;
+        }
+        if said.is_ok() {
+            tempo_core::applog::info(
+                "rotator",
+                "the rotator took the STOP when it was sent again",
+            );
+            return;
+        }
+    }
+}
+
+/// One `S` for the STOP pressed at `pressed`.
+fn stop_once(addr: &str, pressed: AskedAt) -> std::io::Result<()> {
     // Known BEFORE it is sent: from here on no move asked for earlier is written.
     {
         let mut order = order();
@@ -725,7 +787,7 @@ pub fn stop_since(addr: &str, pressed: AskedAt) -> std::io::Result<()> {
 /// move rotctld was still holding when the first one overtook it. The second is left out when a move
 /// asked for after the press has been written meanwhile: it is not the STOP's to end.
 pub fn stop_twice(addr: &str, pressed: AskedAt) -> std::io::Result<()> {
-    let first = stop_since(addr, pressed);
+    let first = stop_once(addr, pressed);
     let left_out = Cell::new(false);
     let second = command(
         addr,
@@ -740,11 +802,7 @@ pub fn stop_twice(addr: &str, pressed: AskedAt) -> std::io::Result<()> {
             }
         }),
     );
-    if left_out.get() {
-        first
-    } else {
-        second
-    }
+    or_again(addr, pressed, if left_out.get() { first } else { second })
 }
 
 /// The same `S` when nobody pressed STOP: a satellite pass halting its own mast at its end, before
@@ -2742,6 +2800,118 @@ mod tests {
         // A STOP the rotator refuses is never reported as one that worked.
         let (addr, _rx, _end) = crowd(|_| "RPRT -11\n".to_string());
         stop_twice(&addr, asked_now()).expect_err("refused");
+    }
+
+    /// ⭐ A STOP pressed while rotctld is away for a moment is not lost. The press has its answer at
+    /// once, and the `S` goes again until the rotator takes it.
+    #[test]
+    fn a_stop_the_rotator_did_not_take_is_sent_again_until_it_does() {
+        for button in [false, true] {
+            let away = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+            let now = away.clone();
+            let (addr, rx, _end) = crowd(move |cmd| {
+                if now.load(std::sync::atomic::Ordering::SeqCst) {
+                    "HANGUP".to_string()
+                } else {
+                    g5500(cmd)
+                }
+            });
+            let pressed = asked_now();
+            let started = Instant::now();
+            if button {
+                stop_twice(&addr, pressed).expect_err("rotctld is away");
+            } else {
+                stop_since(&addr, pressed).expect_err("rotctld is away");
+            }
+            assert!(started.elapsed() < Duration::from_secs(2), "said at once");
+            std::thread::sleep(Duration::from_millis(300));
+            let _ = lines(&rx);
+            away.store(false, std::sync::atomic::Ordering::SeqCst);
+            let by = Instant::now() + Duration::from_secs(4);
+            let mut sent = Vec::new();
+            while sent.is_empty() && Instant::now() < by {
+                std::thread::sleep(Duration::from_millis(20));
+                sent = lines(&rx);
+            }
+            assert!(!sent.is_empty(), "button {button}: the STOP was given up");
+            // Taken: nothing more follows it.
+            std::thread::sleep(3 * STOP_AGAIN_EVERY);
+            let after = lines(&rx);
+            assert!(sent.len() <= 2 && after.is_empty(), "{sent:?}, {after:?}");
+        }
+    }
+
+    /// The thread that sends a STOP again ends soon after `what`.
+    fn ended(again: std::thread::JoinHandle<()>, what: &str) {
+        let by = Instant::now() + Duration::from_secs(5);
+        while !again.is_finished() {
+            assert!(Instant::now() < by, "still sent again after {what}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        again.join().expect("it ended");
+    }
+
+    /// The STOP that is tried again ends with its time, a newer STOP or a newer move, one that is
+    /// still asking its questions included. It is never sent behind such a move.
+    #[test]
+    fn a_stop_is_not_sent_again_once_something_newer_was_asked_for() {
+        let refuses = |cmd: &str| match cmd {
+            "S" => "RPRT -6\n".to_string(),
+            _ => g5500(cmd),
+        };
+        let long = || Instant::now() + Duration::from_secs(60);
+        let (addr, rx, _end) = crowd(refuses);
+        let (pressed, short) = (asked_now(), Instant::now() + 3 * STOP_AGAIN_EVERY);
+        let to = addr.clone();
+        let again = std::thread::spawn(move || stop_again(&to, pressed, short));
+        ended(again, "its time was over");
+        let n = lines(&rx).len();
+        assert!((1..=3).contains(&n), "{n} until its time was over");
+
+        for newer in ["a hand move", "a tracker", "a STOP"] {
+            let (addr, rx, _end) = crowd(refuses);
+            let pressed = asked_now();
+            let to = addr.clone();
+            let again = std::thread::spawn(move || stop_again(&to, pressed, long()));
+            std::thread::sleep(2 * STOP_AGAIN_EVERY);
+            assert!(!again.is_finished(), "CONTROL: it goes on");
+            match newer {
+                "a hand move" => {
+                    let mut order = order();
+                    let press = order.next();
+                    order.link(&addr).by_hand = press; // asked for, nothing written yet
+                }
+                "a tracker" => point_azel_since(&addr, asked_now().step_now(), 20.0, 30.0)
+                    .expect("asked for after the STOP"),
+                _ => {
+                    stop_once(&addr, asked_now()).expect_err("refused");
+                }
+            }
+            ended(again, newer);
+            if newer == "a tracker" {
+                let last = lines(&rx).pop();
+                assert_eq!(last.as_deref(), Some("P 20.0 30.0"));
+            }
+        }
+    }
+
+    /// …and a move written while that `S` was on its way stands.
+    #[test]
+    fn a_move_written_while_a_stop_is_sent_again_stands() {
+        let lock = Lock::default();
+        lock.with(|s| s.hold_s = true);
+        let rotctld = lock.clone();
+        let (addr, _rx, _end) = crowd(move |cmd| rotctld.answer(cmd));
+        let (to, pressed) = (addr.clone(), asked_now());
+        let until = Instant::now() + Duration::from_secs(60);
+        let again = std::thread::spawn(move || stop_again(&to, pressed, until));
+        lock.until(|s| s.waiting.contains(&"S".to_string()));
+        let (new, newer) = on_its_way(&addr, &lock, 200.0);
+        lock.run(&new);
+        newer.join().expect("the new move").expect("RPRT 0");
+        lock.with(|s| s.hold_s = false);
+        again.join().expect("it ended");
+        assert_eq!(lock.ran().last(), Some(&new), "{:?}", lock.ran());
     }
 
     /// "Try again" can help: a server that dropped the question twice is asked it again by the next
