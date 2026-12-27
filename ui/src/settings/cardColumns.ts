@@ -135,7 +135,7 @@ export function useSettledColumns(box: HTMLElement | null, page: string, drawn: 
     settle.current = () => {
       // Nothing is measured where nothing is laid out.
       if (!box.clientWidth) return
-      // Not the width itself: a help text that brings the page its scrollbar makes every column a little narrower.
+      // Not the width itself: a window dragged a little wider makes every column a little wider and moves no card.
       const n = columnsOf(box)
       if (n !== columns) touched.current = false
       columns = n

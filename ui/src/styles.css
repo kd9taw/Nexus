@@ -17237,7 +17237,11 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
 .settings-scroll {
   flex: 1;
   min-height: 0;
-  overflow-y: auto;
+  /* The scrollbar's track always stands there: the columns are counted from the width beside it. Coming and going with the
+     length of the page it took a column away, that made some pages short enough to do without it, and the column came back:
+     such a page flickered for as long as it was open. (`scrollbar-gutter` would keep the room without drawing the track,
+     but the oldest WebKitGTK Nexus runs on, Ubuntu 22.04's, does not have it.) */
+  overflow-y: scroll;
   /* What was pressed stays where it is: Chrome's own hold on the page kept a card of another column in place, and
      moved the pressed one by the height of the help it opened. */
   overflow-anchor: none;

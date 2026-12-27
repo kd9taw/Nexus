@@ -149,7 +149,9 @@ describe('the cards: balanced columns in the one scroller', () => {
   it('the scroller is the one place that scrolls', () => {
     for (const tier of TIERS) {
       const c = chain(tier, SCROLL)
-      expect(value(c, 'overflow-y'), tier).toBe('auto')
+      // Always, not `auto`: a scrollbar that came with a longer page took the width of a column, which made the page
+      // short enough to do without it, and the page flickered between the two.
+      expect(value(c, 'overflow-y'), tier).toBe('scroll')
       expect(value(c, 'min-height'), tier).toBe('0')
     }
   })
