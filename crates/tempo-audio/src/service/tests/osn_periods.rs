@@ -2,9 +2,11 @@
 //! nothing. "Decoded, and found nothing" is a statement about the band, and a decoder given a
 //! switched-off radio's silence finds nothing just as surely as on a dead band.
 //!
-//! These drive the real `RadioLoop::step` with the real FT8 decoder over a sound card that
-//! delivers what each scene says, through the capture path's own fold and resampler, and read
-//! what the heard record would send ([`tempo_app::osn_heard`]). No request is made.
+//! These drive the real `RadioLoop::step` with the real decoder, every scene in FT8 and in FT4
+//! (whose only pass runs at 6.048 s of the 7.5 s and leaves a fifth of its frame empty), over a
+//! sound card that delivers what each scene says, through the capture path's own fold and
+//! resampler, and read what the heard record would send ([`tempo_app::osn_heard`]). No request is
+//! made.
 
 use super::ft_midover::HeldWorker;
 use super::*;
@@ -12,15 +14,57 @@ use tempo_app::osn::{Context, Osn, Switches};
 
 /// A period start on the wall clock (a multiple of 15 s).
 const T0: f64 = 1_800_000_000_000.0;
-const PERIOD: f64 = 15_000.0;
 /// The loop's tick in these runs, and the 12 kHz audio due in one.
 const TICK: f64 = 100.0;
 const CHUNK: usize = 1_200;
 /// The periods of a run; the first is the start-up's and is not looked at.
-const PERIODS: u64 = 4;
-const SAMPLES: usize = PERIODS as usize * 180_000;
+const PERIODS: usize = 4;
+/// The run's audio, as long as FT8's: an FT4 run uses its first half.
+const SAMPLES: usize = PERIODS * 180_000;
 /// One step of a 16-bit sound card.
 const LSB: f32 = 1.0 / 32_768.0;
+
+/// The two modes the record knows, and the moments of the period the scenes are made of.
+#[derive(Clone, Copy)]
+struct Mode {
+    tier: Tier,
+    name: &'static str,
+    dial_mhz: f64,
+    /// The period, in ms.
+    period: f64,
+    /// Where a sound that stops inside the period stops: well short of the full pass.
+    cut: f64,
+    /// The gain that leaves the recording's stations about 0.65 of a 16-bit step RMS.
+    faint: f32,
+    /// A decoder busy from here on is still so at the full pass's moment, up to the next boundary.
+    busy_from: f64,
+}
+
+const FT8: Mode = Mode {
+    tier: Tier::Ft8,
+    name: "FT8",
+    dial_mhz: 14.074,
+    period: 15_000.0,
+    cut: 10_000.0,
+    faint: 1e-3,
+    busy_from: 11_000.0,
+};
+const FT4: Mode = Mode {
+    tier: Tier::Ft4,
+    name: "FT4",
+    dial_mhz: 14.080,
+    period: 7_500.0,
+    cut: 4_000.0,
+    faint: 5e-3,
+    busy_from: 5_900.0,
+};
+
+impl Mode {
+    /// The samples of a period.
+    fn samples(&self) -> usize {
+        (self.period * 12.0) as usize
+    }
+}
 
 /// Uniform in 0..1, the same on every run.
 struct Dice(u64);
@@ -62,19 +106,42 @@ fn band(lsb: f32) -> Vec<f32> {
     })
 }
 
-/// One period of real FT8 off the air, in every period of the run, at `gain`.
-fn stations(gain: f32) -> Vec<f32> {
-    let one = super::stale_audio::fixture();
+/// One period of `mode` off the air, in every period of the run, at `gain`.
+fn stations(mode: Mode, gain: f32) -> Vec<f32> {
+    let one = super::stale_audio::recording(match mode.tier {
+        Tier::Ft4 => "ft4/tests/fixtures/ft4_sample.wav",
+        _ => "ft8/tests/fixtures/ft8_sample.wav",
+    });
     (0..SAMPLES)
-        .map(|i| (one.get(i % 180_000).copied().unwrap_or(0.0) * gain / LSB).round() * LSB)
+        .map(|i| one.get(i % mode.samples()).copied().unwrap_or(0.0))
+        .map(|x| (x * gain / LSB).round() * LSB)
         .collect()
 }
 
-/// What the card hands over in the tick at `ms` of the run, of the `due` samples.
-type Delivery = fn(ms: f64, due: &[f32]) -> Vec<f32>;
+/// What the card hands over in the tick at `into` ms of period `p` of the run, of the `due`
+/// samples.
+type Delivery = fn(mode: Mode, p: usize, into: f64, due: &[f32]) -> Vec<f32>;
 
-fn all_of_it(_: f64, due: &[f32]) -> Vec<f32> {
+fn all_of_it(_: Mode, _: usize, _: f64, due: &[f32]) -> Vec<f32> {
     due.to_vec()
+}
+
+/// The radio's connection as the scene has it set up, and what becomes of it.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Cat {
+    /// VOX and no rig model: no CAT, by choice.
+    None,
+    /// No rig model, keying on the RTS line of a serial port that is not there.
+    KeyingPortGone,
+    /// CAT keying picked with no rig model.
+    NoModel,
+    /// CAT that never answered, from the start on.
+    NeverAnswered,
+    /// CAT that answers until the radio is switched off, 2 s into the run.
+    Dropped,
+    /// The same, and the reopen can only key the cable on the port (`open_serial_ptt`), whose line
+    /// opens: healthy keying, no CAT.
+    DroppedKeysAlone,
 }
 
 struct Told {
@@ -96,13 +163,8 @@ impl Told {
 
 /// Runs the loop over `scene`, and reads what the record then sends.
 fn told(scene: &Scene) -> Told {
-    let audio = &scene.audio;
-    let mut rig = if scene.cat_gone {
-        Rig::rigctld(&format!("127.0.0.1:{}", refused_port()))
-    } else {
-        Rig::vox()
-    };
-    let engine = wsjt_engine(Tier::Ft8);
+    let (audio, mode, cat) = (&scene.audio, scene.mode, scene.cat);
+    let engine = wsjt_engine(mode.tier);
     let osn = Osn::shared("1.2.3");
     osn.lock().unwrap().configure(Context {
         switches: Switches {
@@ -113,35 +175,72 @@ fn told(scene: &Scene) -> Told {
         call: "W9XYZ".into(),
         grid: "EN37".into(),
         band: Some("20m".into()),
-        mode: "FT8".into(),
+        mode: mode.name.into(),
         ..Context::default()
     });
     {
         let mut e = engine.lock().unwrap();
-        e.set_frequency(14.074, "20m", "USB");
+        let mut st = e.settings().clone();
+        match cat {
+            Cat::None => {}
+            Cat::KeyingPortGone => {
+                st.ptt_method = "rts".into();
+                st.serial_port = "/dev/nexus-no-such-port".into();
+            }
+            Cat::NoModel => st.ptt_method = "cat".into(),
+            Cat::NeverAnswered | Cat::Dropped | Cat::DroppedKeysAlone => {
+                st.ptt_method = "cat".into();
+                st.rig_model = 1035;
+                // A port that is there, or the loop waits for it to come back before it reopens.
+                st.serial_port = "/dev/null".into();
+            }
+        }
+        e.apply_settings(st);
+        e.set_frequency(mode.dial_mhz, "20m", "USB");
         e.set_osn(osn.clone());
     }
+    let mut rig = Rig::vox();
     let mut backend = MockBackend::new();
     let mut state = loop_state();
     let worker = HeldWorker::install(&mut state);
-    let dead = format!("127.0.0.1:{}", refused_port());
-    let mut reopen_rig = move |_: &Transport, _: bool| -> RigOpen {
-        (
-            Rig::rigctld(&dead),
-            None,
-            CatProbe::status(Some(false), "no answer"),
-        )
+    let on = Arc::new(std::sync::atomic::AtomicBool::new(
+        cat != Cat::NeverAnswered,
+    ));
+    let (radio, _) = switchable_rigctld(on.clone(), (mode.dial_mhz * 1e6).round() as u64);
+    let on_air = on.clone();
+    let mut reopen_rig = move |t: &Transport, coexist: bool| -> RigOpen {
+        if !t.cat_available() {
+            return open_rig(t, coexist);
+        }
+        let answers = on_air.load(std::sync::atomic::Ordering::SeqCst);
+        if !answers && cat == Cat::DroppedKeysAlone {
+            return (Rig::vox(), None, CatProbe::status(Some(true), "keying"));
+        }
+        let rig = Rig::rigctld(&radio);
+        (rig, None, CatProbe::status(Some(answers), ""))
     };
     let mut reopen_audio = mock_reopen_audio();
     let sinks = no_sinks();
     let mut station = StationSinks::new();
     // One tick past the last boundary, which decodes and tells the last period.
-    let ticks = PERIODS as usize * (PERIOD / TICK) as usize + 5;
+    let ticks = PERIODS * (mode.period / TICK) as usize + 5;
     for k in 0..ticks {
         let ms = k as f64 * TICK;
+        let (p, into) = ((ms / mode.period) as usize, ms % mode.period);
+        if ms == 2_000.0 && matches!(cat, Cat::Dropped | Cat::DroppedKeysAlone) {
+            on.store(false, std::sync::atomic::Ordering::SeqCst);
+        }
+        // The reopen a long enough silence earns, without waiting that silence out.
+        if ms == 6_000.0 && cat == Cat::DroppedKeysAlone {
+            state.cat_dead_probes = CAT_DEAD_PROBES_BEFORE_REBUILD;
+            state.cat_rebuild_at = 0.0;
+        }
         let from = (k * CHUNK).min(audio.len());
         let due = &audio[from..(from + CHUNK).min(audio.len())];
-        backend.queue_capture((scene.delivery)(ms, due));
+        backend.queue_capture((scene.delivery)(mode, p, into, due));
+        if scene.emptied && into == mode.cut {
+            state.rx.clear();
+        }
         let mut step = |now: f64, backend: &mut MockBackend, state: &mut RadioLoop| {
             state
                 .step(
@@ -160,25 +259,26 @@ fn told(scene: &Scene) -> Told {
         step(now, &mut backend, &mut state);
         // A busy decoder's early pass ends just before the boundary, which then finds the decoder
         // free and the period's full pass not run.
-        let into = ms % PERIOD;
-        if scene.busy && (11_000.0..14_900.0).contains(&into) {
+        let last = mode.period - TICK;
+        if scene.busy && (mode.busy_from..last).contains(&into) {
             continue;
         }
         while let Some(r) = worker.try_decode() {
             worker.land(r);
-            if scene.busy && into >= 14_900.0 {
+            if scene.busy && into >= last {
                 break;
             }
             step(now + 1.0, &mut backend, &mut state);
         }
     }
-    let end = (T0 + PERIODS as f64 * PERIOD) as u64 / 1000;
+    let end = (T0 + PERIODS as f64 * mode.period) as u64 / 1000;
     let batches = osn.lock().unwrap().heard_tick(end + 60);
-    let mut periods = vec![None; PERIODS as usize];
+    let mut periods = vec![None; PERIODS];
     for line in tempo_app::osn_heard::lines(batches) {
+        println!("SENT {} {}: {line}", mode.name, scene.name);
         let b: serde_json::Value = serde_json::from_str(&line).unwrap();
         for s in b["slots"].as_array().unwrap() {
-            let p = (s["t"].as_f64().unwrap() * 1000.0 - T0) / PERIOD;
+            let p = (s["t"].as_f64().unwrap() * 1000.0 - T0) / mode.period;
             periods[p as usize] = Some(s.clone());
         }
     }
@@ -195,18 +295,22 @@ struct Scene {
     name: &'static str,
     audio: Vec<f32>,
     delivery: Delivery,
-    /// The radio's CAT does not answer.
-    cat_gone: bool,
+    mode: Mode,
+    cat: Cat,
+    /// The ring is emptied inside every period, as a reopened sound card empties it.
+    emptied: bool,
     /// The decoder is busy at the full pass's moment, so the period is decoded at its boundary.
     busy: bool,
 }
 
-fn scene(name: &'static str, audio: Vec<f32>, delivery: Delivery) -> Scene {
+fn scene(mode: Mode, name: &'static str, audio: Vec<f32>, delivery: Delivery) -> Scene {
     Scene {
         name,
         audio,
         delivery,
-        cat_gone: false,
+        mode,
+        cat: Cat::None,
+        emptied: false,
         busy: false,
     }
 }
@@ -217,11 +321,12 @@ fn wrong(scenes: Vec<Scene>, want: impl Fn(&Option<usize>) -> bool) -> Vec<Strin
     let mut wrong = Vec::new();
     for s in scenes {
         let t = told(&s);
-        let one = &s.audio[180_000..360_000];
+        let one = &s.audio[s.mode.samples()..2 * s.mode.samples()];
         let peak = one.iter().fold(0.0f32, |a, x| a.max(x.abs()));
         let rms = (one.iter().map(|x| x * x).sum::<f32>() / one.len() as f32).sqrt();
         println!(
-            "{} | told {:?} | peak {:.1} dBFS, rms {:.2} steps | cat {:?} | error {:?}",
+            "{} {} | told {:?} | peak {:.1} dBFS, rms {:.2} steps | cat {:?} | error {:?}",
+            s.mode.name,
             s.name,
             t.decodes(),
             20.0 * peak.max(1e-12).log10(),
@@ -229,26 +334,22 @@ fn wrong(scenes: Vec<Scene>, want: impl Fn(&Option<usize>) -> bool) -> Vec<Strin
             t.cat_ok,
             t.error,
         );
-        if s.cat_gone {
-            assert_eq!(t.cat_ok, Some(false), "{}: premise", s.name);
-        }
+        let cat_ok = match s.cat {
+            Cat::None => None,
+            Cat::DroppedKeysAlone => Some(true),
+            _ => Some(false),
+        };
+        assert_eq!(t.cat_ok, cat_ok, "{}: premise", s.name);
         if !t.decodes().iter().all(&want) {
-            wrong.push(format!("{}: {:?}", s.name, t.decodes()));
+            wrong.push(format!("{} {}: {:?}", s.mode.name, s.name, t.decodes()));
         }
     }
     wrong
 }
 
-/// Whether `ms` of the run is before `at` ms into its period.
-fn before(ms: f64, at: f64) -> bool {
-    ms % PERIOD < at
-}
-
 /// NO SOUND, NO WORD OF IT. Every way the radio's sound can be missing for a period, whole or in
-/// part: nothing is told for the period, where all of these but the first three used to be sent as
-/// a quiet band.
-#[test]
-fn a_period_without_the_radios_sound_is_not_told() {
+/// part, or be known not to be the radio's: nothing is told for the period.
+fn without_the_radios_sound(mode: Mode) {
     let mut d = Dice(11);
     // Two lanes of a 16-bit codec's own dither, one step of triangular noise.
     let codec = card(48_000, |_| {
@@ -258,94 +359,151 @@ fn a_period_without_the_radios_sound_is_not_told() {
     // The same at the level measured on a squelched IC-9700: -99 dBFS peak at the tap.
     let peak = codec.iter().fold(0.0f32, |a, x| a.max(x.abs()));
     let ic9700 = codec.iter().map(|x| x / peak * 1.12e-5).collect();
-    let ten_then_zeros = |ms: f64, due: &[f32]| match before(ms, 10_000.0) {
-        true => due.to_vec(),
-        false => vec![0.0; due.len()],
+    let still = |rate, v: f32| card(rate, move |_| (v, v));
+    let cat = |cat, name| Scene {
+        cat,
+        ..scene(mode, name, band(3.0), all_of_it)
     };
     let scenes = vec![
-        scene("the card gone", band(3.0), |ms, due| {
-            if ms < PERIOD {
-                due.to_vec()
-            } else {
-                Vec::new()
-            }
+        scene(mode, "the card gone", band(3.0), |_, p, _, due| match p {
+            0 => due.to_vec(),
+            _ => Vec::new(),
         }),
-        scene("half the samples lost", band(3.0), |ms, due| {
-            if ms % 200.0 < 100.0 {
-                due.to_vec()
-            } else {
-                Vec::new()
-            }
-        }),
-        scene("10 s of sound, then no samples", band(3.0), |ms, due| {
-            if before(ms, 10_000.0) {
-                due.to_vec()
-            } else {
-                Vec::new()
-            }
-        }),
-        scene("10 s of sound, then zeros", band(3.0), ten_then_zeros),
-        scene("digital silence", vec![0.0; SAMPLES], all_of_it),
-        scene("a frozen value", card(48_000, |_| (0.01, 0.01)), all_of_it),
         scene(
-            "a frozen value at 44.1 kHz",
-            card(44_100, |_| (0.2, 0.2)),
-            all_of_it,
+            mode,
+            "half the samples lost",
+            band(3.0),
+            |_, _, into, due| match into % 200.0 < 100.0 {
+                true => due.to_vec(),
+                false => Vec::new(),
+            },
         ),
-        scene("a codec's own dither", codec, all_of_it),
-        scene("a squelched IC-9700", ic9700, all_of_it),
+        scene(
+            mode,
+            "sound, then no samples",
+            band(3.0),
+            |m, _, into, due| match into < m.cut {
+                true => due.to_vec(),
+                false => Vec::new(),
+            },
+        ),
+        scene(
+            mode,
+            "sound, then zeros",
+            band(3.0),
+            |m, _, into, due| match into < m.cut {
+                true => due.to_vec(),
+                false => vec![0.0; due.len()],
+            },
+        ),
         Scene {
-            cat_gone: true,
-            ..scene("CAT gone, the card noisy", band(3.0), all_of_it)
+            emptied: true,
+            ..scene(mode, "the ring emptied inside", band(3.0), all_of_it)
         },
+        scene(mode, "digital silence", vec![0.0; SAMPLES], all_of_it),
+        scene(mode, "a frozen value", still(48_000, 0.01), all_of_it),
+        scene(mode, "frozen at 44.1 kHz", still(44_100, 0.2), all_of_it),
+        scene(mode, "a codec's own dither", codec, all_of_it),
+        scene(mode, "a squelched IC-9700", ic9700, all_of_it),
+        cat(Cat::Dropped, "CAT dropped, the card noisy"),
         Scene {
-            cat_gone: true,
             busy: true,
-            ..scene("the same, decoded at the boundary", band(3.0), all_of_it)
+            ..cat(Cat::Dropped, "the same, decoded at the boundary")
         },
+        cat(Cat::DroppedKeysAlone, "CAT dropped, the cable still keys"),
     ];
     let wrong = wrong(scenes, Option::is_none);
     assert!(wrong.is_empty(), "told as a quiet band: {wrong:#?}");
 }
 
-/// A QUIET BAND IS STILL TOLD, down to half a step of the card's 16 bits, on one side of a stereo
-/// card, and with a short dropout.
 #[test]
-fn a_quiet_band_is_told_as_one() {
+fn an_ft8_period_without_the_radios_sound_is_not_told() {
+    without_the_radios_sound(FT8);
+}
+
+#[test]
+fn an_ft4_period_without_the_radios_sound_is_not_told() {
+    without_the_radios_sound(FT4);
+}
+
+/// A QUIET BAND IS STILL TOLD, down to half a step of the card's 16 bits, on one side of a stereo
+/// card, on a card with a DC offset, with a short dropout, and on a radio whose CAT never worked
+/// or was never set up: only CAT that answered can have dropped.
+fn a_quiet_band(mode: Mode) {
     let mut d = Dice(13);
     let left = card(48_000, |_| (d.noise() * 3.0 * LSB, 0.0));
+    let offset = card(48_000, |_| {
+        let v = 0.03 + d.noise() * LSB;
+        (v, v)
+    });
+    let cat = |cat, name| Scene {
+        cat,
+        ..scene(mode, name, band(3.0), all_of_it)
+    };
     let scenes = vec![
-        scene("a quiet band", band(3.0), all_of_it),
-        scene("one step of it", band(1.0), all_of_it),
-        scene("half a step of it", band(0.5), all_of_it),
-        scene("on one side of the card", left, all_of_it),
-        scene("0.8 s of zeros inside", band(3.0), |ms, due| {
-            if (6_000.0..6_800.0).contains(&(ms % PERIOD)) {
-                vec![0.0; due.len()]
-            } else {
-                due.to_vec()
+        scene(mode, "a quiet band", band(3.0), all_of_it),
+        scene(mode, "one step of it", band(1.0), all_of_it),
+        scene(mode, "half a step of it", band(0.5), all_of_it),
+        scene(mode, "on one side of the card", left, all_of_it),
+        scene(mode, "on a DC offset of 3 %", offset, all_of_it),
+        scene(
+            mode,
+            "0.8 s of zeros inside",
+            band(3.0),
+            |_, _, into, due| match (2_000.0..2_800.0).contains(&into) {
+                true => vec![0.0; due.len()],
+                false => due.to_vec(),
+            },
+        ),
+        scene(mode, "0.8 s late", band(3.0), |_, _, into, due| {
+            match into < 800.0 {
+                true => Vec::new(),
+                false => due.to_vec(),
             }
         }),
         Scene {
             busy: true,
-            ..scene("decoded at the boundary", band(3.0), all_of_it)
+            ..scene(mode, "decoded at the boundary", band(3.0), all_of_it)
         },
+        cat(Cat::KeyingPortGone, "no CAT, the keying port gone"),
+        cat(Cat::NoModel, "CAT keying with no radio model"),
+        cat(Cat::NeverAnswered, "CAT that never answered"),
     ];
     let wrong = wrong(scenes, |n| *n == Some(0));
     assert!(wrong.is_empty(), "a quiet band not told as one: {wrong:#?}");
 }
 
-/// A PERIOD WITH DECODES ALWAYS GOES: at a level where only a few steps of the 16 bits move, which
-/// is why no limit on loudness is used, and with the radio's CAT gone. (6 dB lower still, at 0.3 of a
-/// step RMS, the decoder finds none of them: what the rule leaves out is quieter than that.)
 #[test]
-fn a_period_with_decodes_is_always_told() {
+fn a_quiet_ft8_band_is_told_as_one() {
+    a_quiet_band(FT8);
+}
+
+#[test]
+fn a_quiet_ft4_band_is_told_as_one() {
+    a_quiet_band(FT4);
+}
+
+/// A PERIOD WITH DECODES ALWAYS GOES: at a level where only a few steps of the 16 bits move, which
+/// is why no limit on loudness is used, and with the radio's CAT dropped. (6 dB lower still, at 0.3
+/// of a step RMS, the FT8 decoder finds none of them: what the rule leaves out is quieter than
+/// that.)
+fn with_decodes(mode: Mode) {
     let scenes = vec![
-        scene("stations", stations(1.0), all_of_it),
-        scene("stations 60 dB down", stations(1.0 / 1_000.0), all_of_it),
+        scene(mode, "stations", stations(mode, 1.0), all_of_it),
+        scene(
+            mode,
+            "faint stations",
+            stations(mode, mode.faint),
+            all_of_it,
+        ),
         Scene {
-            cat_gone: true,
-            ..scene("stations, CAT gone", stations(1.0), all_of_it)
+            cat: Cat::Dropped,
+            ..scene(
+                mode,
+                "stations, CAT dropped",
+                stations(mode, 1.0),
+                all_of_it,
+            )
         },
     ];
     let wrong = wrong(scenes, |n| n.is_some_and(|n| n > 0));
@@ -353,4 +511,14 @@ fn a_period_with_decodes_is_always_told() {
         wrong.is_empty(),
         "a period with decodes not told: {wrong:#?}"
     );
+}
+
+#[test]
+fn an_ft8_period_with_decodes_is_always_told() {
+    with_decodes(FT8);
+}
+
+#[test]
+fn an_ft4_period_with_decodes_is_always_told() {
+    with_decodes(FT4);
 }

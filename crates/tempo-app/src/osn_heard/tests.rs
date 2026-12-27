@@ -1806,8 +1806,7 @@ fn a_count_that_cannot_be_written_never_sends_a_batch_twice() {
 // ---- no word of a period the radio's sound did not come in for ----
 
 /// What a full pass is given, as [`sound_throughout`] judges it: the last second may be missing
-/// (FT8's full pass runs before the period ends, and a card may be late), more may not, in FT8's
-/// frame and in FT4's.
+/// (a card may be late), more may not, in FT8's full pass, the JTDX-style decoder's and FT4's.
 #[test]
 fn sound_is_sound_for_nearly_the_whole_period() {
     // A step of the 16 bits up and down, once a block: the quietest there is.
@@ -1820,10 +1819,14 @@ fn sound_is_sound_for_nearly_the_whole_period() {
             })
             .collect()
     };
-    for (mode, whole, pass) in [("FT8", 180_000, 48 * 3_456), ("FT4", 72_576, 21 * 3_456)] {
+    for (mode, pass) in [
+        ("FT8", 50 * 3_456),
+        ("FT8 JTDX", 48 * 3_456),
+        ("FT4", 21 * 3_456),
+    ] {
         let framed = |heard: usize| {
             let mut f = sound(heard);
-            f.resize(whole, 0.0);
+            f.resize(pass, 0.0);
             f
         };
         assert!(sound_throughout(&framed(pass)), "{mode}: the full pass's");
@@ -1832,17 +1835,18 @@ fn sound_is_sound_for_nearly_the_whole_period() {
             "{mode}: 0.8 s late"
         );
         assert!(
-            !sound_throughout(&framed(pass - 24_000)),
-            "{mode}: 2 s missing"
+            !sound_throughout(&framed(pass - 14_400)),
+            "{mode}: 1.2 s missing"
         );
         assert!(!sound_throughout(&framed(0)), "{mode}: silence");
         // A constant, with one step of rounding on it.
-        let still: Vec<f32> = (0..whole)
+        let still: Vec<f32> = (0..pass)
             .map(|i| (100.0 + (i % 2) as f32) / 32_767.0)
             .collect();
         assert!(!sound_throughout(&still), "{mode}: a frozen value");
     }
     assert!(!sound_throughout(&[]), "no audio at all");
+    assert!(!sound_throughout(&[0.0; 6_000]), "half a second of silence");
 }
 
 /// Without the sound's proof an empty period is left out, one with decodes goes, and one

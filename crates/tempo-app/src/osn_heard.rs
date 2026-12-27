@@ -136,35 +136,36 @@ const BANDS: [(&str, u64, u64); 16] = [
 
 /// [`sound_throughout`] judges the audio this many samples at a time: 0.1 s at 12 kHz.
 const SOUND_BLOCK: usize = 1_200;
-/// How much of a period's audio, in percent, must be sound. FT8's full pass runs at 13.824 s of the
-/// 15 s at the earliest, the rest of its frame zeros, and the radio loop lets a pass run with up to
-/// 1 s of samples not in yet: 85 % is what is left, and of FT4's 6.048 s all but 0.9 s.
-const SOUND_PERCENT: usize = 85;
+/// How many samples of a period's audio may be no sound: 1 s, what the radio loop lets a decode pass
+/// run without.
+const SOUND_MISSING: usize = 12_000;
 
-/// Whether sound came in for (nearly) all of `frame`, a period's audio as its decode pass was given
-/// it: neither digital silence nor a frozen value. Read at the 16 bits the decoder reads
+/// Whether sound came in for (nearly) all of `audio`, a period's audio up to the moment its full
+/// decode pass ran (13.824 or 14.40 s of FT8's 15 s, 6.048 s of FT4's 7.5 s, WITHOUT the zeros that
+/// fill the rest of the pass's frame): neither digital silence nor a frozen value, and no more than
+/// [`SOUND_MISSING`] of it missing. Read at the 16 bits the decoder reads
 /// ([`tempo_core::channel::capture_to_i16`]). A stretch that moves by a single step there is
 /// rounding, not sound: a constant, or a sound card's own noise under one step, which is what a
 /// switched-off radio leaves (a squelched IC-9700's measured a third of a step). A constant comes
-/// out of the resampler with a ripple of a quarter percent, so half a percent of the level is
-/// nothing either.
+/// out of the resampler with a ripple of up to 0.245 % of its level, so 0.3 % is nothing either; no
+/// more than that, for a good card may stand on a DC offset.
 ///
 /// Deliberately NO test of loudness above that: FT8 still decodes from a band under one step RMS,
 /// so any louder limit would drop a band that is only quiet.
-pub fn sound_throughout(frame: &[f32]) -> bool {
+pub fn sound_throughout(audio: &[f32]) -> bool {
     let moves = |block: &[f32]| {
         let (lo, hi) = block
             .iter()
             .map(|x| (x * 32_767.0).round())
             .fold((f32::MAX, f32::MIN), |(lo, hi), x| (lo.min(x), hi.max(x)));
-        hi - lo > (0.005 * hi.abs().max(lo.abs())).max(1.0)
+        hi - lo > (0.003 * hi.abs().max(lo.abs())).max(1.0)
     };
-    let sound: usize = frame
+    let sound: usize = audio
         .chunks(SOUND_BLOCK)
         .filter(|b| moves(b))
         .map(<[f32]>::len)
         .sum();
-    !frame.is_empty() && sound * 100 >= frame.len() * SOUND_PERCENT
+    sound > 0 && sound + SOUND_MISSING >= audio.len()
 }
 
 /// `band` as the server names it, with its edges in kHz.

@@ -2048,6 +2048,9 @@ struct HeardOn {
     /// ([`crate::osn_heard::sound_throughout`]). Read by the trial's heard record alone; what is
     /// decoded and shown never depends on it.
     sound: bool,
+    /// How many samples from the frame's start the pass could have had by its moment; what follows
+    /// them is padding, not sound that failed to come in ([`DecodeJob::with_samples_due`]).
+    samples_due: usize,
 }
 
 /// A dial in MHz, in whole Hz.
@@ -3097,6 +3100,17 @@ impl DecodeJob {
         self
     }
 
+    /// The pass runs before its period ends, on the first `n` samples of the frame, the rest being
+    /// zeros: FT8's full pass at 13.824 or 14.40 s of 15 s, FT4's only one at 6.048 s of 7.5 s.
+    /// Whether sound came in is judged on those ([`HeardOn::samples_due`]); without this, on the
+    /// whole frame. What is decoded does not depend on it.
+    pub fn with_samples_due(mut self, n: usize) -> Self {
+        if let Some(h) = self.heard_on.as_mut() {
+            h.samples_due = n.min(self.frame.len());
+        }
+        self
+    }
+
     /// Give this pass up at `at` (see [`DecodeJob::give_up_at`]): the FT8 early pass, at WSJT-X's
     /// 13.4 s, so that pass can never hold the decoder at the full pass's moment.
     pub fn with_give_up_at(mut self, at: Instant) -> Self {
@@ -3802,7 +3816,8 @@ fn run_decode_job_inner(job: DecodeJob, progress: &mut dyn DecodeProgress) -> De
     // Here, on the worker, with no lock held: one pass over the period's audio.
     let heard_on = heard_on.map(|h| HeardOn {
         sound: h.sound
-            && (pass != DecodePass::Boundary || crate::osn_heard::sound_throughout(&frame)),
+            && (pass != DecodePass::Boundary
+                || crate::osn_heard::sound_throughout(&frame[..h.samples_due])),
         ..h
     });
     DecodeResult {
@@ -41348,6 +41363,7 @@ contact yourself."
             Some((lo, hi)) if self.app.tier() == Tier::Js8 => (lo as i32, hi as i32),
             _ => (nfa, nfb),
         };
+        let samples_due = frame.len();
         // MSK144 searches no band: it looks F Tol either side of the RX marker, so the band it
         // is handed IS that window (`Msk144Mode::decode_frame` reads F Tol back off it). WSJT-X
         // hands `mskrtd` the Rx box and the F Tol box the same way (`hspec_(.., &RxFreq, &ftol,
@@ -41410,6 +41426,7 @@ contact yourself."
                 period_secs: self.active_slot_secs(),
                 dial_held: self.capture_dial_hz == Some(dial_hz(self.settings.dial_mhz)),
                 sound: true,
+                samples_due,
             }),
             // Single-radio today: the chain owner attaches its own context with
             // `DecodeJob::with_ctx`. `None` keeps the shipped path byte-identical.

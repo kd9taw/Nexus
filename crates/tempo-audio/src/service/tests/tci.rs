@@ -997,7 +997,7 @@ fn receive_audio_that_stops_falls_back_to_the_sound_card_and_says_why() {
         s.state.tci_rx.is_some()
     });
     assert!(
-        !s.state.audio_source_unknown(),
+        !s.state.audio_source_unknown(&s.rig),
         "control: the radio's own audio"
     );
     let deadline = Instant::now() + DAX_STARVE_AFTER + WAIT;
@@ -1007,7 +1007,7 @@ fn receive_audio_that_stops_falls_back_to_the_sound_card_and_says_why() {
     }
     s.run(100);
     assert!(
-        s.state.audio_source_unknown(),
+        s.state.audio_source_unknown(&s.rig),
         "what is on the card is not known to be the radio: a period with nothing in it is not told \
          as a quiet band"
     );
