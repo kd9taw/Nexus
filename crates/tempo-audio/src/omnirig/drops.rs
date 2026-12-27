@@ -3,6 +3,7 @@
 //! `FreqB` or split write equal to what it last polled, and says it was done.
 use super::tests::{age, ft1000mp, reply};
 use super::*;
+use std::sync::atomic::AtomicU64;
 
 /// The radio, or OmniRig's polled copy of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,6 +33,9 @@ pub struct DropOmni {
     pub busy: AtomicBool,
     /// What reached the radio, in order.
     pub radio_log: Mutex<Vec<String>>,
+    /// The splits OmniRig was asked for (`SetSplitMode`), those it dropped too: each also turns RIT
+    /// off.
+    pub splits_asked: AtomicU64,
     /// Where the radio transmitted at each key.
     pub keyed_on: Mutex<Vec<u64>>,
     /// How long OmniRig takes over the rig file's params, the first thing a write asks, and over a
@@ -73,6 +77,7 @@ impl DropOmni {
             gone: AtomicBool::new(false),
             busy: AtomicBool::new(false),
             radio_log: Mutex::default(),
+            splits_asked: AtomicU64::new(0),
             keyed_on: Mutex::default(),
             slow_params: Mutex::default(),
             slow_write: Mutex::default(),
@@ -226,6 +231,7 @@ impl OmniRigClient for Arc<DropOmni> {
     }
     fn set_split_mode(&self, rx_hz: u64, tx_hz: u64) -> Result<(), OmniError> {
         use param::*;
+        self.splits_asked.fetch_add(1, Ordering::Relaxed);
         std::thread::sleep(std::mem::take(&mut *self.slow_write.lock().unwrap()));
         let p = self.polled();
         let pair = self.writes(PM_FREQA | PM_FREQB | PM_VFOAB);
