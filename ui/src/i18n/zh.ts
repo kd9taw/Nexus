@@ -9746,7 +9746,7 @@ export const ZH: PartialCatalog = {
   "settings.power.keepSet.hint": "针对这部电台。FT-991 和 FT-991A 可能会恢复某个波段或模式上次使用的功率。开启后，Nexus 会在切换约一秒后重新发送你用 Nexus 滑块设置的功率；如果你的功率上限更低，则发送该上限。发射期间绝不发送。开启本身不会发送任何内容。启动后、更换电台后或连接中断后，请在 Nexus 中设置一次功率；在此之前保留电台自己的功率。关闭时，保留电台自己的功率，Nexus 会显示它，但进入设有功率上限的模式时，Nexus 会把电台设到该上限，这也可能使功率升高。",
   "settings.power.keepSet.amplifier": "此设置不能保护功放。切换后约一秒内，以及紧接着开始的 FT8 或 FT4 周期中，电台会以自己的功率发射，可能高于你设置的功率。另外，如果电台为某个波段保留了较低的功率，Nexus 会用你设置的功率替换它，这可能使功放过激励。除非功放在每个波段都能承受该功率，否则请保持关闭。",
   "settings.digital.tunePower.label": "Tune（调谐发射）功率（%）",
-  "settings.digital.tunePower.hint": "调谐时使用的功率 — 留空则 Nexus 从不触碰你的功率，也就是现在的行为。它只能把电台调低，绝不会调高：取此值与当前功率中较低的那个，所以此处设 50% 而你正跑 25% 时，仍以 25% 调谐。在 100W 电台上，10% 约 10W — 足够驱动天调，对环形天线也温和。如果 Nexus 不知道电台的功率，Tune 会以此设置发射（若你的功率上限更低则取上限），之后电台保持在该功率，Tune 旁会有一行提示。如果电台不接受该功率，Tune 不会键控。ATU 按钮不受影响：电台自带的天调自行决定其电平。",
+  "settings.digital.tunePower.hint": "调谐时使用的功率。留空则 Nexus 从不触碰你的功率。取此值与当前功率中较低的那个。若 Nexus 不知道电台的功率，会先发送此值，之后电台保持在该功率（Tune 旁有提示）；电台不接受则 Tune 不键控。在 100W 电台上，10% 约 10W。",
   "settings.digital.tunePower.flexHint": "使用 Flex 原生客户端时，Tune（调谐发射）是电台自身的载波，功率为 SmartSDR 中设置的调谐功率（当前 {{pct}} %）。Nexus 不会为其写入功率，因此此设置在那里不适用。",
   "settings.digital.tunePower.flexHintNoValue": "使用 Flex 原生客户端时，Tune（调谐发射）是电台自身的载波，功率为 SmartSDR 中设置的调谐功率。Nexus 不会为其写入功率，因此此设置在那里不适用。",
   "settings.rigControl.rigctldPort.label": "rigctld TCP 端口",
