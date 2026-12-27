@@ -55,6 +55,13 @@
 // Tab, send it once. And every element on the screen that has a press handler of its own drops it: they are found from
 // the handlers React holds, not from a list here, and each gets a press that reaches only the box's own listener.
 //
+// VFO B'S DIGITS IN SPLIT (#647), on Phone and CW in the Full layout at the floor. A real click on the top half of its
+// 1 kHz digit, one on the bottom half and a real notch each send `setSplit` once, 1 kHz up or down from the split, and
+// `setFrequency` never; with each flag of THE GATES set, or on a satellite pass whose uplink Nexus steers, none sends
+// anything. The digits stand where they stand with
+// split off, at the same size, inside the panel. Its control: with split off the same click must send nothing, so a
+// check that reads the wrong digits is caught.
+//
 // SCOPE. WHEELTUNE_VIEWS ("FT,Phone"), WHEELTUNE_LAYOUTS ("full"), WHEELTUNE_SIZES ("1920") narrow a run. A run narrowed
 // away from Phone, Full or 1920 has no control, and says so.
 //
@@ -99,6 +106,7 @@ export async function setNotchFreq(hz: number): Promise<any> { ((globalThis as a
 export async function setIfShift(hz: number): Promise<any> { ((globalThis as any).__hz ??= []).push(hz); return snapshot }
 export async function setContourFreq(hz: number): Promise<any> { ((globalThis as any).__hz ??= []).push(hz); return snapshot }
 export async function setContourLevel(db: number): Promise<any> { ((globalThis as any).__hz ??= []).push(db); return snapshot }
+export async function setSplit(txMhz: number | null): Promise<any> { ((globalThis as any).__split ??= []).push(txMhz); return snapshot }
 export async function setFrequency(dialMhz: number, band: string, mode: string): Promise<any> { ((globalThis as any).__sf ??= []).push([dialMhz, band, mode]); return snapshot }
 export function subscribeSnapshot(fn: any): () => void {
   const g = globalThis as any
@@ -344,6 +352,74 @@ async function runEntries([label, route], locale) {
   return [tag, ...out]
 }
 
+// ── VFO B's digits in split ──
+async function runSplit([label, route]) {
+  const tag = `${label} VFO B in split ${css(FLOOR)}`
+  const out = []
+  const red = (msg) => { reds.push(`${tag}: ${msg}`); out.push(`  RED  ${msg}`) }
+  const SPLIT = 14.07932
+  const page = await app.openPage(route, FLOOR, { 'nexus-layout': 'full' })
+  const push = async (patch) => { await page.evaluate(`globalThis.__probeRadio(${JSON.stringify(patch)})`); await sleep(500) }
+  const read = () => page.evaluate(`(() => {
+    const e = [...document.querySelectorAll('.radio-vfo-read')].filter(${visible})[0]
+    if (!e) return null
+    const text = document.createRange(), val = e.querySelector('.readout-val')
+    text.selectNodeContents(val ?? e.firstChild)
+    const v = text.getBoundingClientRect(), b = e.getBoundingClientRect(), p = e.closest('.radio-vfo').getBoundingClientRect(), s = getComputedStyle(val ?? e)
+    const d = e.querySelector('[data-decade="3"]')?.getBoundingClientRect()
+    return { text: text.toString(), left: v.left, right: v.right, height: b.height, panel: p.right, look: [s.fontSize, s.fontWeight, s.fontFamily, s.color].join(' '), digit: d ? { x: d.left + d.width / 2, top: d.top + d.height * 0.25, bottom: d.top + d.height * 0.75 } : null }
+  })()`)
+  const sent = async (act) => {
+    await page.evaluate('globalThis.__split = []; globalThis.__sf = []; 1')
+    await act()
+    await sleep(650)
+    return page.evaluate('JSON.stringify([globalThis.__split, globalThis.__sf])')
+  }
+  const at = (r, half) => ({ x: r.digit.x, y: r.digit[half] })
+  const wheel = (r) => async () => {
+    await page.call('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at(r, 'top') })
+    await page.call('Input.dispatchMouseEvent', { type: 'mouseWheel', ...at(r, 'top'), deltaX: 0, deltaY: -100 })
+  }
+  try {
+    let drawn = false
+    for (let i = 0; i < 240 && !drawn; i++) {
+      await sleep(250)
+      drawn = await page.evaluate(`typeof globalThis.__probeRadio === 'function' && [...document.querySelectorAll('.radio-vfo-read')].some(${visible})`).catch(() => false)
+    }
+    if (!drawn) { drewNothing = true; red('VFO B never drew'); return [tag, ...out] }
+    await push({ splitTxMhz: null, vfoB: { mhz: SPLIT, mode: 'USB', unreadable: false } })
+    const off = await read()
+    await push({ splitTxMhz: SPLIT })
+    const on = await read()
+    if (!on?.digit) { red('split on: no digits to step'); return [tag, ...out] }
+    if (off?.digit) red('split off: the digits step')
+    if (on.text !== '14.07932' || off?.text !== on.text) red(`it reads "${off?.text}" with split off and "${on.text}" in split`)
+    if (Math.abs(on.left - off.left) > 0.5 || Math.abs(on.right - off.right) > 1 || Math.abs(on.height - off.height) > 0.5 || on.look !== off.look) red(`split moves or changes the digits: ${JSON.stringify(off)} then ${JSON.stringify(on)}`)
+    if (on.right > on.panel) red('the digits run out of the panel')
+    const steps = [['a click on the top half', () => click(page, at(on, 'top')), 14.08032], ['a click on the bottom half', () => click(page, at(on, 'bottom')), 14.07832], ['a notch up', wheel(on), 14.08032]]
+    for (const [how, act, want] of steps) {
+      const got = await sent(act)
+      if (got !== JSON.stringify([[want], []])) red(`${how} of the 1 kHz digit sent ${got}, want setSplit ${want} alone`)
+      else out.push(`  ok   ${how} of the 1 kHz digit: setSplit ${want}, once`)
+    }
+    for (const [flag, value] of [...GATES, ['splitUplinkSteered', true]]) {
+      await push({ splitTxMhz: SPLIT, [flag]: value })
+      for (const [how, act] of steps) {
+        const got = await sent(act)
+        if (got !== '[[],[]]') red(`gate ${flag}: ${how} sent ${got}`)
+      }
+      out.push(`  gate ${flag}: closed`)
+    }
+    await push({ splitTxMhz: null, vfoB: { mhz: SPLIT, mode: 'USB', unreadable: false } })
+    const got = await sent(steps[0][1])
+    if (got !== '[[],[]]') red(`control: with split off the click sent ${got}`)
+    else out.push('  control (split off): the same click sends nothing')
+  } finally {
+    await page.close()
+  }
+  return [tag, ...out]
+}
+
 /** Everything in the cockpit with a press handler, aside from text boxes, the entries themselves and the bare canvas
  *  under the panes (its handlers are for arranging). */
 // The other screens stay on the page, hidden, each in its own `main`.
@@ -453,6 +529,7 @@ try {
   const jobs = []
   for (const view of VIEWS) if (['Phone', 'CW'].includes(view[0]) && LAYOUTS.includes('full') && SIZES.includes(FHD)) jobs.push(() => runLeave(view))
   for (const view of VIEWS) if (['Phone', 'CW'].includes(view[0]) && LAYOUTS.includes('full') && SIZES.includes(FLOOR)) for (const l of LOCALES) jobs.push(() => runEntries(view, l))
+  for (const view of VIEWS) if (['Phone', 'CW'].includes(view[0]) && LAYOUTS.includes('full') && SIZES.includes(FLOOR)) jobs.push(() => runSplit(view))
   for (const view of VIEWS) for (const layout of LAYOUTS) for (const size of SIZES) jobs.push(() => runCase(view, layout, size))
   // Each page is its own window and browser context; three at once keep the run short without starving the frames.
   for (const out of await pool(jobs, 3)) lines.push(...out)

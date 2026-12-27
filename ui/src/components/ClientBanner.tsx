@@ -134,6 +134,7 @@ function refusalLine(refusal: PttRefusal): string {
     case 'txDisabled': return t('client.ptt.refusal.txDisabled')
     case 'outsideLicence': return t('client.ptt.refusal.outsideLicence')
     case 'onMemory': return t('txLock.onMemory')
+    case 'onDownlink': return t('txLock.onDownlink')
     case 'vfoB': return t('txLock.vfoB')
     case 'vfoA': return t('txLock.vfoA')
     case 'splitBehindA': return t('txLock.splitBehindA')

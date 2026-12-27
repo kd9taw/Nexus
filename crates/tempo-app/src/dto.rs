@@ -2364,6 +2364,11 @@ pub struct RadioStatus {
     /// …or that it has not confirmed the split behind VFO A. Skipped when false.
     #[serde(default, skip_serializing_if = "is_false")]
     pub tx_split_unconfirmed: bool,
+    /// The lock is that SPLIT is off during a satellite pass, so the radio would transmit on the
+    /// downlink (`Engine::downlink_locks_tx`). `tx_allowed` is false with it, and the cockpit says
+    /// that and never names the licence. Skipped when false.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub tx_on_downlink: bool,
     /// The licence lock is an XIT Nexus only remembers from before a change of radio
     /// (`Engine::remembered_xit_refused`): with the one shown the next over would be legal, and
     /// without it, or with another the radio may have, not. `tx_allowed` is false with it, and the
@@ -2552,6 +2557,11 @@ pub struct RadioStatus {
     /// ABSENT otherwise, so every snapshot without it is byte-identical.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub split_waiting: Option<SplitWaiting>,
+    /// That split is the uplink of a satellite pass, which Nexus steers: a step on a digit of VFO B
+    /// and a press of Split +/- are refused (`Engine::request_operator_split`).
+    /// ABSENT otherwise, so every snapshot without it is byte-identical.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub split_uplink_steered: bool,
     /// The radio's VFO B while split is OFF, as the radio reports it (display only:
     /// [`Self::split_tx_mhz`] alone names a split TX dial).
     /// ABSENT until there is something to say, so every snapshot without it is byte-identical.

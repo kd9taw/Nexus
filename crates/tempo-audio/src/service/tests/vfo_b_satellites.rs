@@ -10,6 +10,9 @@ use super::*;
 use tempo_app::settings::SatVfoMap;
 use tempo_core::doppler::{DownlinkClass, Transponder};
 
+mod split_buttons;
+mod split_on;
+
 const RS44: Transponder = Transponder {
     uplink_centre_hz: 145_965_000,
     downlink_centre_hz: 435_640_000,
@@ -111,6 +114,8 @@ struct Vfos {
     key_known: bool,
     /// Where it transmitted at each PTT on.
     keyed_hz: Vec<u64>,
+    /// Where it transmitted after each command it was sent while keyed.
+    on_air: Vec<u64>,
 }
 
 impl Vfos {
@@ -232,9 +237,18 @@ impl Pass {
                 keyed: false,
                 key_known: false,
                 keyed_hz: Vec::new(),
+                on_air: Vec::new(),
             }));
             let v = Arc::clone(&vfos);
-            let (addr, log) = logging_rigctld(move |line| v.lock().unwrap().answer(line));
+            let (addr, log) = logging_rigctld(move |line| {
+                let mut v = v.lock().unwrap();
+                let answer = v.answer(line);
+                if v.keyed {
+                    let hz = v.transmits_on();
+                    v.on_air.push(hz);
+                }
+                answer
+            });
             (Rig::rigctld(&addr), On::Hamlib(vfos, log))
         };
         let mut pass = Pass {

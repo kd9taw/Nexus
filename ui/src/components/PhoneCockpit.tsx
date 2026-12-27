@@ -3941,7 +3941,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   )
   // VFO B: where the rig transmits in split, or the radio's own VFO B with split off (VfoBPanel).
   const vfoBPane = framed && (
-    <VfoBPanel radio={snap.radio} splitMode={observedMode} splitTitle={t('phone.txContract.split.title')}>
+    <VfoBPanel radio={snap.radio} splitMode={observedMode} splitTitle={t('phone.txContract.split.title')} onSnap={onSnap} wheelSensitivity={wheelSensitivity}>
       <VfoBandActivity radio={snap.radio} sub markers={hasBandPane} spots={spots ?? []} tciSpots={tciSpots} onTciSpot={onTciSpot} fieldDay={fieldDay} needByCall={needByCall} typeByCall={typeByCall} onWorkSpot={onWorkSpot} />
     </VfoBPanel>
   )

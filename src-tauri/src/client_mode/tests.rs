@@ -2307,6 +2307,10 @@ fn a_press_refused_for_the_vfo_in_use_is_not_told_as_the_licences() {
             "onMemory",
         ),
         (
+            json!({ "pttRefusal": "outsideLicence", "txOnDownlink": true }),
+            "onDownlink",
+        ),
+        (
             json!({ "pttRefusal": "txDisabled", "txLockedOnMemory": true }),
             "txDisabled",
         ),

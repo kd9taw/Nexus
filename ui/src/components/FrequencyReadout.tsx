@@ -191,7 +191,7 @@ export function FrequencyReadout({
   // would be both a violation and nine tab stops ahead of Stop TX in every cockpit header
   // (PanelsMenu.tsx:139 records what that costs). Left/Right pick the digit, Up/Down spin it.
   const decades = digits?.flatMap((d) => (d.decade == null ? [] : [d.decade])) ?? [] // high→low
-  const canTuneDigits = canEdit && digits != null && onTuneHz != null && decades.length > 0
+  const canTuneDigits = !disabled && digits != null && onTuneHz != null && decades.length > 0
   const stepDigit = (key: string) => {
     if (!canTuneDigits) return
     const hi = decades[0]

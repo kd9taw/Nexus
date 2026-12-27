@@ -2311,6 +2311,9 @@ export interface RadioStatus {
    *  transmits. Say that (`features/txOtherDial.ts`), never the licence. `txAllowed` is false with
    *  it. Absent when false. */
   txLockedOnMemory?: boolean
+  /** The lock is that SPLIT is off during a satellite pass, so the radio would transmit on the downlink. Say that
+   *  (`features/txOtherDial.ts`), never the licence. `txAllowed` is false with it. Absent when false. */
+  txOnDownlink?: boolean
   /** The lock is that B was pressed in Nexus and the radio has not said that it transmits on VFO B.
    *  Say that (`features/txOtherDial.ts`), never the licence. `txAllowed` is false with it. Absent
    *  when false. */
@@ -2429,6 +2432,9 @@ export interface RadioStatus {
   /** A split change the radio does not have yet: asked for while it transmits, and sent when it stops
    *  (`txMhz` null = split off). `splitTxMhz` is then still the split the radio has. Absent otherwise. */
   splitWaiting?: { txMhz: number | null } | null
+  /** That split is the uplink of a satellite pass, which Nexus steers: neither VFO B's digits nor SPLIT − and + move it.
+   *  Absent otherwise. */
+  splitUplinkSteered?: boolean
   /** The radio's VFO B with split OFF, as the radio reports it: display only, never a TX frequency
    *  (that is `splitTxMhz`). Absent until there is something to say. `unreadable`: Nexus cannot read
    *  it on this radio; `splitOff`: the radio itself has just said it transmits on VFO A. */

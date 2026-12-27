@@ -67,6 +67,18 @@ describe('the TX lock on a radio with two receivers', () => {
     expect(document.querySelector('.tx-lock')?.getAttribute('title')).toBe(EN['txLock.onMemory'])
   })
 
+  it('says SPLIT off during a satellite pass is why, and what opens it, and never blames the licence', () => {
+    expect(txOtherDialWords(radio({ txOnDownlink: true }))).toBe(EN['txLock.onDownlink'])
+    const licence = /licen[csz]|lizenz|免許|лиценз|授权|授權|执照|執照/i
+    for (const words of [EN, DE, ES, FR, IT, JA, RU, ZH, ZH_HANT] as Readonly<Record<string, unknown>>[]) {
+      expect(words['txLock.onDownlink']).toMatch(/SPLIT.*SPLIT/)
+      expect(words['txLock.onDownlink']).not.toMatch(licence)
+    }
+    const snap = { radio: radio({ txOnDownlink: true, txEmissionMhz: 435.647 }) } as AppSnapshot
+    render(<BandPicker snap={snap} mode="phone" />)
+    expect(document.querySelector('.tx-lock')?.getAttribute('title')).toBe(EN['txLock.onDownlink'])
+  })
+
   it('says a B press the radio has not confirmed is why, and that A opens it, ahead of a memory channel', () => {
     expect(txOtherDialWords(radio({ txVfoBUnconfirmed: true, txLockedOnMemory: true }))).toBe(EN['txLock.vfoB'])
     const licence = /licen[csz]|lizenz|免許|лиценз|授权|授權|执照|執照/i
