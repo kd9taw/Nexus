@@ -91,10 +91,10 @@ describe('the Tempo dial tunes per digit like the other five', () => {
 
   it('renders per-digit hit regions — the readout was a single inert text node before', () => {
     const { container } = mount()
-    // 14.0740 → six digits, each carrying its decade in Hz; the '.' is deliberately not one.
-    expect(container.querySelectorAll('[data-decade]').length).toBe(6)
+    // 14.07400 → seven digits, each carrying its decade in Hz; the '.' is deliberately not one.
+    expect(container.querySelectorAll('[data-decade]').length).toBe(7)
     expect(container.querySelector('[data-decade="6"]')).not.toBeNull() // 1 MHz
-    expect(container.querySelector('[data-decade="2"]')).not.toBeNull() // 100 Hz, the display floor
+    expect(container.querySelector('[data-decade="1"]')).not.toBeNull() // 10 Hz, the display floor
   })
 
   it('one notch on the 1 kHz digit moves 1 kHz — ONE CAT write', () => {

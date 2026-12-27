@@ -24,7 +24,6 @@ interface SettingsPhoneTabProps {
   fold: (sectionId: string) => { "data-folded"?: "true"; }
   cards: (sectionId: string) => { "data-cards"?: "true"; }
   update: (key: FieldKey, raw: string) => void
-  setForm: React.Dispatch<React.SetStateAction<Settings | null>>
   audioLabel: (name: string, kind: "input" | "output") => string
 }
 
@@ -34,7 +33,6 @@ export function SettingsPhoneTab({
   fold,
   cards,
   update,
-  setForm,
   audioLabel,
 }: SettingsPhoneTabProps) {
   // Voice-mic device picker: the enumerated INPUT list (it's a microphone), keeping the
@@ -87,9 +85,7 @@ export function SettingsPhoneTab({
                     <select
                       className="settings-input"
                       value={String(form.ctcssToneHz)}
-                      onChange={(e) =>
-                        setForm((p) => (p ? { ...p, ctcssToneHz: Number(e.target.value) } : p))
-                      }
+                      onChange={(e) => update('ctcssToneHz', e.target.value)}
                     >
                       <option value="0">{t('settings.phone.ctcss.off')}</option>
                       {CTCSS_TONES.map((tone) => (

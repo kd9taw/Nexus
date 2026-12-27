@@ -594,5 +594,6 @@
   "wsjtxUdp": false,
   "wsjtxUdpAcceptOtherComputers": false,
   "wsjtxUdpAddr": "127.0.0.1:2237",
-  "yaesuRfScope": false
+  "yaesuRfScope": false,
+  "zeroLowerDigits": false
 }

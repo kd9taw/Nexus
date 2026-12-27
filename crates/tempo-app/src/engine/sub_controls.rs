@@ -212,6 +212,16 @@ impl Engine {
             .collect()
     }
 
+    pub(super) fn sub_level_waits(&self) -> bool {
+        self.sub_controls
+            .of(self.sub_owner())
+            .is_some_and(|s| s.pending.iter().any(Option::is_some))
+    }
+
+    pub(super) fn drop_sub_levels(&mut self) {
+        self.sub_controls.pending = Default::default();
+    }
+
     /// What the radio answered to a Sub level the loop sent. An accepted value becomes the one
     /// the snapshot shows; a refusal leaves the last accepted value where it was.
     ///
