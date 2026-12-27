@@ -146,6 +146,8 @@ describe('the UTC day says what it is', () => {
     expect(catalog['spots.filter.worked.title']).toContain('0000Z')
     expect(catalog['spots.filter.workedWindow.always']).toBeTruthy()
     expect(catalog['spots.filter.worked.title']).toContain(catalog['spots.filter.workedWindow.always'])
+    // While a contest runs only its dupes count, and the help says so.
+    expect(catalog['spots.filter.worked.title']).toMatch(/contest|concurso|concours|コンテスト|соревнован|比赛|比賽/i)
   }, 15_000) // a catalogue is a big file: 5 s was not enough to load one on a busy PC
 })
 
