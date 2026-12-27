@@ -294,6 +294,10 @@ mod tests {
             if !as_wanted {
                 wrong.push(what);
             }
+            if what == "mode" {
+                // Nor does the remote page, which asks for the dial by itself, get one.
+                assert!(e.prepare_tier_frequency(Tier::Ft4).is_none());
+            }
             if what == "aprs" {
                 // Nor does a packet go out from the dial it was left on.
                 assert!(e.aprs_off_channel_on_a_pass() || !as_wanted);
