@@ -6,8 +6,12 @@
 // What cannot be played is said once, in words, when Nexus finds out: as it starts, or as Settings
 // are saved. A file is held as it was read then, so one moved while Nexus runs plays on, and is
 // named the next time it is read.
+//
+// ⛔ NONE ON A COMPUTER DRIVING A STATION. A clip goes on only while the station keeps saying it is
+// not on the air (alerts.ts), and that computer cannot ask: it is handed the last snapshot that
+// came over the link, the same one again while the link stalls. So it plays the standard tones.
 import { useEffect } from 'react'
-import { alertSoundSamples, alertSpeechSamples, isTauri } from './api'
+import { alertSoundSamples, alertSpeechSamples, clientStatus, isTauri } from './api'
 import {
   playClip,
   setOwnClips,
@@ -15,7 +19,6 @@ import {
   SOUND_IDS,
   SOUND_WORDS,
   soundsHeldBy,
-  soundsOutputRefusal,
   type SoundClip,
   type SoundId,
   type SpokenWords,
@@ -68,9 +71,24 @@ function tell(key: string, text: string, always: boolean): void {
   pushToast(text, 'error', 12_000)
 }
 
+/** How long a file or a word may take to be made ready. The station ends a voice program that hangs
+ * sooner (src-tauri/src/speech.rs); this also covers a file on a drive that does not answer. */
+const READY_LIMIT_MS = 15_000
+
+function inTime<T>(answer: Promise<T>): Promise<T> {
+  let timer: number | undefined
+  const late = new Promise<never>((_, reject) => {
+    timer = window.setTimeout(() => reject('failed'), READY_LIMIT_MS)
+  })
+  return Promise.race([answer, late]).finally(() => window.clearTimeout(timer))
+}
+
+/** Whether this computer drives a station; so it is taken to when it does not say. */
+const driving = () => inTime(clientStatus()).then((status) => status !== null, () => true)
+
 async function fileClip(path: string, always: boolean): Promise<SoundClip | undefined> {
   try {
-    return await alertSoundSamples(path)
+    return await inTime(alertSoundSamples(path))
   } catch (reason) {
     const why = whyNot(reason)
     tell(`${path}\n${why}`, t('alerts.sound.fileFailed', { file: js8SoundFileName(path), reason: why }), always)
@@ -85,7 +103,7 @@ async function wordsClip(words: SpokenWords, always: boolean): Promise<SoundClip
   const had = spoken.get(key)
   if (had) return had
   try {
-    const clip = await alertSpeechSamples(text, lang)
+    const clip = await inTime(alertSpeechSamples(text, lang))
     spoken.set(key, clip)
     return clip
   } catch (reason) {
@@ -101,18 +119,22 @@ export function useAlertClips(settings: Settings | null | undefined): void {
   const locale = useLocale()
   useEffect(() => {
     if (!settings || !isTauri()) return
+    const choices = SOUND_IDS.map((id) => [id, soundChoiceOf(id, settings.soundTones?.[id])] as const)
     let current = true
     const files: Partial<Record<SoundId, SoundClip>> = {}
     const words: Partial<Record<SpokenWords, SoundClip>> = {}
     // At once: a file just replaced or a tone just chosen must not leave the old one playing.
     setOwnClips({ files, words })
     void (async () => {
-      for (const id of SOUND_IDS) {
-        const choice = soundChoiceOf(id, settings.soundTones?.[id])
+      if (!choices.some(([, choice]) => choice === 'file' || choice === 'voice') || (await driving())) return
+      // Each file by itself, so that one that does not answer holds up no other sound; the words one
+      // after another, so that a save starts one voice program and not ten.
+      for (const [id, choice] of choices) {
         const path = settings.soundFiles?.[id]?.trim()
-        if (choice === 'file' && path) files[id] = await fileClip(path, false)
-        if (choice === 'voice') for (const w of SOUND_WORDS[id]) words[w] = await wordsClip(w, false)
-        if (!current) return
+        if (current && choice === 'file' && path) void fileClip(path, false).then((clip) => (files[id] = clip))
+      }
+      for (const [id, choice] of choices) {
+        if (choice === 'voice') for (const w of SOUND_WORDS[id]) if (current) words[w] = await wordsClip(w, false)
       }
     })()
     return () => {
@@ -123,14 +145,22 @@ export function useAlertClips(settings: Settings | null | undefined): void {
 
 /**
  * Settings' Test: play a sound's file, or its first words, as the form holds it, at the form's
- * volume. It is held as every sound is, and then says why nothing is heard. What cannot be played
- * is named every time.
+ * volume. It is held as every sound is, and then says why nothing, or not all of it, was heard. What
+ * cannot be played is named every time.
  */
 export async function testOwnSound(id: SoundId, file: string | null, volume: number): Promise<void> {
+  if (await driving()) {
+    pushToast(t('alerts.sound.driving'), 'info')
+    return
+  }
   const clip = file !== null ? await fileClip(file, true) : await wordsClip(SOUND_WORDS[id][0], true)
   if (!clip) return
-  const held = soundsHeldBy()
-  if (held === 'onAir') pushToast(t('alerts.sound.heldOnAir'), 'info')
-  else if (soundsOutputRefusal() !== null) pushToast(t('alerts.sound.heldOutput'), 'info')
-  else playClip(clip, volume)
+  const silent = () => {
+    const held = soundsHeldBy()
+    if (held === 'onAir') pushToast(t('alerts.sound.heldOnAir'), 'info')
+    else if (held !== null) pushToast(t('alerts.sound.heldOutput'), 'info')
+    else pushToast(t('alerts.sound.noAnswer'), 'info')
+  }
+  if (soundsHeldBy() !== null) silent()
+  else playClip(clip, { volume, over: (whole) => whole || silent() })
 }

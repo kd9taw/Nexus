@@ -365,7 +365,8 @@ fn alert_clip(
 /// (`ui/src/alerts.ts`), which play on this computer's system default output, so that output is
 /// held to the JS8 sounds' guard: against every TX audio device as the settings are now, and the TX
 /// output the radio holds open (`tempo_audio::notify_sound::refuse_default_output`). The window asks
-/// every few seconds and plays no beep while this gives a reason. Opens nothing, writes nothing.
+/// every few seconds, and five times a second while a file or a voice sounds, and plays nothing
+/// while this gives a reason. Opens nothing, writes nothing.
 #[tauri::command]
 pub async fn ui_sounds_refused(
     state: State<'_, SharedEngine>,

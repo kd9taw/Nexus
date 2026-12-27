@@ -3600,6 +3600,8 @@ export const JA: PartialCatalog = {
   "alerts.sound.voiceFailed": "このコンピューターの音声が応答しなかったため、読み上げのアラートは標準の音で鳴ります。",
   "alerts.sound.heldOnAir": "送信中は Nexus は音を鳴らしません。無線機が受信に戻ってから、もう一度テストを押してください。",
   "alerts.sound.heldOutput": "何も鳴りませんでした。アラート音がオフになっています。理由は「アラート音」の一番上の行にあります。",
+  "alerts.sound.noAnswer": "最後まで鳴りませんでした。無線機が受信中であるという応答が時間内に得られませんでした。もう一度テストを押してください。",
+  "alerts.sound.driving": "このコンピューターは局を操作しているため、アラートは標準の音で鳴ります。",
   "alerts.newGrid": "ニューグリッド: {{call}}{{where}}{{snr}}",
   "alerts.rareGrid": "💎 {{tier}}グリッド{{grid}}: {{call}}{{where}}{{snr}}",
   "alerts.tier.rare": "レア",

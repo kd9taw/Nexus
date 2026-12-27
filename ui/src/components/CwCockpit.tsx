@@ -1822,9 +1822,12 @@ export function CwCockpit({
     const id = `${cue.state}|${cue.hint ?? ''}`
     if (spoken.current.said.has(id)) return
     spoken.current.said.add(id)
-    if (cue.state === 'yourTurn' && turnSound && turnEarcon()) return // spoken: not said by a screen reader as well
     const say = cueLamp.speech
-    if (say && announceVerbosity !== 'off' && (say.at === 'needed' || announceVerbosity === 'all')) announce(say.text)
+    const read = () => {
+      if (say && announceVerbosity !== 'off' && (say.at === 'needed' || announceVerbosity === 'all')) announce(say.text)
+    }
+    if (cue.state === 'yourTurn' && turnSound && turnEarcon(read)) return // spoken: not said by a screen reader as well
+    read()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cue?.state, cue?.hint, cue?.over, keyedNow])
   // Commit a typed dial from the shared header readout — same CAT path as the

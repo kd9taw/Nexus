@@ -3693,9 +3693,9 @@ function App() {
     if (!snap) return
     if (prevTxRef.current !== null && prevTxRef.current !== txNow) {
       // Only the unkey half: at key-down the radio is on the air, where no beep plays (alerts.ts).
-      const spoken = settings?.soundTxState && !txNow && txEarcon(false)
+      const say = () => announce(txNow ? t('shell.tx.announce.on') : t('shell.tx.announce.off'), { assertive: true })
       // Said aloud by Nexus, it is not said by a screen reader as well.
-      if (!spoken) announce(txNow ? t('shell.tx.announce.on') : t('shell.tx.announce.off'), { assertive: true })
+      if (!(settings?.soundTxState && !txNow && txEarcon(false, say))) say()
     }
     prevTxRef.current = txNow
   }, [snap, txNow, settings?.soundTxState])

@@ -425,6 +425,8 @@ export const ZH: PartialCatalog = {
   "alerts.sound.voiceFailed": "这台电脑的语音没有响应，因此语音提醒改为播放标准音。",
   "alerts.sound.heldOnAir": "发射期间 Nexus 不播放任何声音。请在电台接收时再按一次测试。",
   "alerts.sound.heldOutput": "没有播放任何声音：提醒音已关闭。原因见“提醒音”最上面的那一行。",
+  "alerts.sound.noAnswer": "没有全部播放：Nexus 未能及时得到电台正在接收的答复。请再按一次测试。",
+  "alerts.sound.driving": "这台电脑正在控制某电台，因此提醒播放标准音。",
   "alerts.newGrid": "新网格：{{call}}{{where}}{{snr}}",
   "alerts.rareGrid": "💎 {{tier}} 网格{{grid}}：{{call}}{{where}}{{snr}}",
   "alerts.tier.rare": "稀有",

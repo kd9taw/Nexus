@@ -87,6 +87,8 @@ let voice: (words: string, lang: string) => Promise<SoundClip>
 const WORDS: Record<string, number> = { 'Calling you': 101, 'New one': 102, 'Rare grid': 103, Logged: 104, 'Log this contact': 105, Receiving: 106 }
 let radio: Record<string, unknown> = {}
 let output: string | null = null
+let driven: object | null = null
+let unwatch = () => {}
 const bridge = vi.fn((cmd: string, args?: Record<string, string>) => {
   if (cmd === 'alert_sound_samples') {
     const f = FILES[args!.file] ?? 'missing'
@@ -95,12 +97,15 @@ const bridge = vi.fn((cmd: string, args?: Record<string, string>) => {
   if (cmd === 'alert_speech_samples') return voice(args!.words, args!.lang)
   if (cmd === 'get_snapshot') return Promise.resolve({ radio })
   if (cmd === 'ui_sounds_refused') return Promise.resolve(output)
+  if (cmd === 'client_status') return Promise.resolve(driven)
   return Promise.reject(new Error(`unexpected ${cmd}`))
 })
 
 let toasts: Toast[] = []
 let unsubscribe = () => {}
 const flush = () => vi.advanceTimersByTimeAsync(0)
+/** A clip of ten seconds whose first sample is `name`: none here ends by itself. */
+const long = (name: number, rate: number): SoundClip => ({ rate, samples: [name, ...new Array(rate * 10 - 1).fill(0)] })
 const RX = { transmitting: false, txBusyReason: null, rigKeyed: false }
 
 beforeEach(() => {
@@ -113,10 +118,11 @@ beforeEach(() => {
   ctxState = 'running'
   radio = { ...RX }
   output = null
+  driven = null
   for (const k of Object.keys(FILES)) delete FILES[k]
-  FILES['/s/call.wav'] = { rate: 22050, samples: [7, 7] }
-  FILES['/s/cq.wav'] = { rate: 8000, samples: [8, 8] }
-  voice = (words) => Promise.resolve({ rate: 16000, samples: [WORDS[words] ?? 999, 0] })
+  FILES['/s/call.wav'] = long(7, 22050)
+  FILES['/s/cq.wav'] = long(8, 8000)
+  voice = (words) => Promise.resolve(long(WORDS[words] ?? 999, 8000))
   bridge.mockClear()
   __resetAlertClipsForTest()
   unsubscribe = subscribeToasts((all) => (toasts = all))
@@ -125,6 +131,7 @@ afterEach(() => {
   cleanup()
   for (const x of [...toasts]) dismissToast(x.id)
   unsubscribe()
+  unwatch()
   alerts.setSoundsOnAir(false)
   alerts.setSoundsOnAir(true)
   alerts.setSoundsOnAir(false)
@@ -136,16 +143,23 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-/** The App's own two effects on a settings document, its clips ready. */
+/** The App's own effects on a settings document, its clips ready and the station watched. */
 async function use(doc: Record<string, unknown>) {
   const settings = doc as unknown as Settings
   alerts.setAlertSounds(settings)
   const hook = renderHook(({ s }) => useAlertClips(s), { initialProps: { s: settings } })
+  unwatch()
+  unwatch = subscribeSnapshot(() => {})
   await vi.advanceTimersByTimeAsync(5)
   return hook
 }
 const needed = (kind: NeededAlert['kind']): NeededAlert => ({ kind, call: 'JA1ABC', entity: null, grid: null, tier: null, watch: null, work: null })
-const alert = (kind: NeededAlert['kind']) => alerts.showNeededAlert(needed(kind))
+/** An alert, and the station's answers to what it asks before a clip starts. */
+const alert = async (kind: NeededAlert['kind']) => {
+  alerts.showNeededAlert(needed(kind))
+  await flush()
+}
+const clipCalls = () => bridge.mock.calls.map(([cmd]) => cmd).filter((cmd) => cmd.startsWith('alert_') || cmd === 'client_status')
 const clips = () => played.map((p) => p.clip)
 const errors = () => toasts.filter((x) => x.kind === 'error').map((x) => x.message)
 
@@ -155,76 +169,79 @@ const VOICE = { soundTones: { myCall: 'voice', newOne: 'voice', logPrompt: 'voic
 describe('the operator\'s own file and the spoken words', () => {
   it('a chosen file plays for its sound alone, in place of the tone, at its own rate', async () => {
     await use(FILE)
-    alert('myCall')
+    await alert('myCall')
     expect(played.map(({ clip, rate, level }) => ({ clip, rate, level }))).toEqual([{ clip: 7, rate: 22050, level: 1 }])
     played = []
-    alert('cq')
+    await alert('cq')
     expect(clips(), 'another sound keeps its tone').toEqual([null])
   })
 
   it('a spoken alert says what happened: calling you, new one, rare grid, logged, to be logged, receiving', async () => {
     await use(VOICE)
-    const says = (fn: () => void) => {
+    const says = async (fn: () => void) => {
       played = []
       fn()
+      await flush()
       const heard = clips()
       played.forEach((p) => p.end())
       return heard
     }
-    expect(says(() => alert('myCall'))).toEqual([101])
-    expect(says(() => alert('newDxcc'))).toEqual([102])
-    expect(says(() => alert('rareGrid'))).toEqual([103])
-    expect(says(() => alerts.logPromptEarcon(true))).toEqual([104])
-    expect(says(() => alerts.logPromptEarcon())).toEqual([105])
-    expect(says(() => alerts.txEarcon(false))).toEqual([106])
+    expect(await says(() => void alert('myCall'))).toEqual([101])
+    expect(await says(() => void alert('newDxcc'))).toEqual([102])
+    expect(await says(() => void alert('rareGrid'))).toEqual([103])
+    expect(await says(() => alerts.logPromptEarcon(true))).toEqual([104])
+    expect(await says(() => alerts.logPromptEarcon())).toEqual([105])
+    expect(await says(() => alerts.txEarcon(false))).toEqual([106])
   })
 
   it('nothing chosen asks the station for nothing and plays the tones', async () => {
     await use({ soundTones: { myCall: 'high' }, soundFiles: { myCall: '/s/call.wav' } })
-    alert('myCall')
+    await alert('myCall')
     expect(clips()).toEqual([null])
-    expect(bridge).not.toHaveBeenCalled()
+    expect(clipCalls()).toEqual([])
   })
 
   it('the decode tick has a file and no voice', async () => {
     await use({ soundTones: { decodeTick: 'voice' } })
-    expect(bridge).not.toHaveBeenCalled()
+    expect(clipCalls()).toEqual([])
     expect(alerts.soundChoiceOf('decodeTick', 'voice')).toBe('standard')
     expect(alerts.soundChoiceOf('decodeTick', 'file')).toBe('file')
   })
 
   it('the volume scales both, never past full scale, and 0 silences them', async () => {
-    FILES['/s/call.wav'] = { rate: 8000, samples: [16384, 0] }
+    FILES['/s/call.wav'] = long(16384, 8000)
     await use({ ...FILE, soundVolumePct: 50 })
-    alert('myCall')
+    await alert('myCall')
     alerts.setAlertSounds({ ...FILE, soundVolumePct: 200 } as unknown as Settings)
     played[0].end()
-    alert('myCall')
+    await alert('myCall')
     expect(played.map((p) => p.level)).toEqual([0.5, 2])
-    FILES['/s/call.wav'] = { rate: 8000, samples: [32767, 0] }
+    FILES['/s/call.wav'] = long(32767, 8000)
     cleanup()
     played[1].end()
     await use({ ...FILE, soundVolumePct: 200 })
-    alert('myCall')
+    await alert('myCall')
     expect(played[2].level).toBeCloseTo(1, 3)
     played = []
     alerts.setSoundsOnAir(true)
     alerts.setSoundsOnAir(false)
     alerts.setAlertSounds({ ...FILE, soundVolumePct: 0 } as unknown as Settings)
-    alert('myCall')
+    await alert('myCall')
     expect(played).toEqual([])
   })
 
   it('one is said after the other, each once, never on top of another', async () => {
     await use(VOICE)
-    alert('newDxcc')
-    alert('newDxcc')
-    alert('myCall')
-    alert('myCall')
+    await alert('newDxcc')
+    await alert('newDxcc')
+    await alert('myCall')
+    await alert('myCall')
     expect(clips()).toEqual([102])
     played[0].end()
+    await flush()
     expect(clips()).toEqual([102, 101])
     played[1].end()
+    await flush()
     expect(clips()).toEqual([102, 101])
   })
 })
@@ -239,45 +256,42 @@ describe('⛔ no file and no word goes into a transmission', () => {
     for (const [what, keyed] of KEYED) {
       it(`${what}: ${choice} sounding is cut, what waits is dropped, and none starts until it is over`, async () => {
         await use({ ...doc, soundTones: { ...doc.soundTones, cq: 'file' }, soundFiles: { myCall: '/s/call.wav', cq: '/s/cq.wav' } })
-        const stop = subscribeSnapshot(() => {})
         await vi.advanceTimersByTimeAsync(300)
-        alert('myCall')
-        alert('cq')
+        await alert('myCall')
+        await alert('cq')
         expect(played.length, 'control: receiving, it is heard').toBe(1)
         expect(played[0].cut).toBe(false)
         radio = keyed
         await vi.advanceTimersByTimeAsync(300)
         expect(played[0].cut, 'still sounding on the air').toBe(true)
         played[0].end()
-        alert('myCall')
-        alert('cq')
+        await alert('myCall')
+        await alert('cq')
         await vi.advanceTimersByTimeAsync(3000)
         expect(played.length, 'something started on the air').toBe(1)
         radio = { ...RX }
         await vi.advanceTimersByTimeAsync(300)
         expect(played.length, 'a sound held back came later').toBe(1)
-        alert('myCall')
+        await alert('myCall')
         expect(played.length, 'control: receiving again').toBe(2)
         played[1].end()
         expect(played.length, 'what waited at key-down came after it').toBe(2)
-        stop()
       })
     }
 
     it(`${choice} is cut, and none starts, while the output may be a radio's transmit audio`, async () => {
       await use(doc)
-      const stop = subscribeSnapshot(() => {})
-      alert('myCall')
+      alerts.setSoundsOutputRefused('unknown')
+      alerts.showNeededAlert(needed('myCall'))
       expect(played, 'before the first answer').toEqual([])
-      await flush()
-      alert('myCall')
+      alerts.setSoundsOutputRefused(null)
+      await alert('myCall')
       expect(played.length, 'control: a clear answer').toBe(1)
       output = 'txDevice'
       await vi.advanceTimersByTimeAsync(5000)
       expect(played[0].cut).toBe(true)
-      alert('myCall')
+      await alert('myCall')
       expect(played.length).toBe(1)
-      stop()
     })
   }
 
@@ -291,6 +305,7 @@ describe('⛔ no file and no word goes into a transmission', () => {
   })
 
   it('Test is held as well, and says why nothing is heard', async () => {
+    await use({})
     alerts.setSoundsOnAir(true)
     await testOwnSound('myCall', '/s/call.wav', 1)
     await testOwnSound('myCall', null, 1)
@@ -303,6 +318,7 @@ describe('⛔ no file and no word goes into a transmission', () => {
     expect(said.filter((m) => m.includes('the alert sounds are off')).length).toBe(1)
     alerts.setSoundsOutputRefused(null)
     await testOwnSound('myCall', '/s/call.wav', 0.25)
+    await flush()
     expect(played.map((p) => [p.clip, p.level]), 'control').toEqual([[7, 0.25]])
   })
 })
@@ -321,8 +337,8 @@ describe('what cannot be played is said once, and the standard tone plays', () =
       expect(errors().length).toBe(1)
       expect(errors()[0]).toContain('call.wav')
       expect(errors()[0]).toContain(words)
-      alert('myCall')
-      alert('myCall')
+      await alert('myCall')
+      await alert('myCall')
       expect(clips()).toEqual([null, null])
       hook.rerender({ s: { ...FILE } as unknown as Settings })
       await vi.advanceTimersByTimeAsync(5)
@@ -337,7 +353,7 @@ describe('what cannot be played is said once, and the standard tone plays', () =
     FILES['/s/call.wav'] = good
     hook.rerender({ s: { ...FILE } as unknown as Settings })
     await vi.advanceTimersByTimeAsync(5)
-    alert('myCall')
+    await alert('myCall')
     expect(clips()).toEqual([7])
   })
 
@@ -346,14 +362,14 @@ describe('what cannot be played is said once, and the standard tone plays', () =
     await use(VOICE)
     expect(errors().length).toBe(1)
     expect(errors()[0]).toContain('no voice for the language')
-    alert('myCall')
+    await alert('myCall')
     expect(clips()).toEqual([null])
     expect(alerts.txEarcon(false), 'a tone is not speech').toBe(false)
   })
 
   it('no file chosen yet, or a station\'s file this computer does not have: the tone, and no message', async () => {
     await use({ soundTones: { myCall: 'file' }, soundFiles: {} })
-    alert('myCall')
+    await alert('myCall')
     expect(clips()).toEqual([null])
     expect(errors()).toEqual([])
   })
@@ -361,7 +377,7 @@ describe('what cannot be played is said once, and the standard tone plays', () =
   it('a browser asks for neither and plays the tones', async () => {
     delete (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__
     await use({ ...VOICE })
-    alert('myCall')
+    await alert('myCall')
     expect(clips()).toEqual([null])
     expect(errors()).toEqual([])
   })
@@ -396,7 +412,7 @@ describe('a screen reader is not told what Nexus has just said', () => {
   it('spoken: the pop-up is on the screen and silent', async () => {
     render(<Toasts />)
     await use(VOICE)
-    alert('myCall')
+    await alert('myCall')
     expect(await told()).toEqual([])
     expect(screen.getByText(/JA1ABC is calling you/)).toBeTruthy()
   })
@@ -410,7 +426,7 @@ describe('a screen reader is not told what Nexus has just said', () => {
       render(<Toasts />)
       await use(what === 'a tone' ? {} : VOICE)
       before()
-      alert('myCall')
+      await alert('myCall')
       expect((await told()).join()).toContain('JA1ABC is calling you')
     })
   }

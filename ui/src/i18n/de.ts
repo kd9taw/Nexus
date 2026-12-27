@@ -6199,6 +6199,8 @@ export const DE: PartialCatalog = {
   "alerts.sound.voiceFailed": "Die Stimme dieses Computers hat nicht geantwortet, daher kommt bei gesprochenen Alarmen der Standardton.",
   "alerts.sound.heldOnAir": "Während Sie senden, spielt Nexus keinen Ton. Drücken Sie Test noch einmal, wenn das Funkgerät empfängt.",
   "alerts.sound.heldOutput": "Es wurde nichts abgespielt: Die Alarmtöne sind aus. Warum, steht in der Zeile oben unter Alarmtöne.",
+  "alerts.sound.noAnswer": "Es wurde nicht alles abgespielt: Nexus bekam nicht rechtzeitig die Antwort, dass das Funkgerät empfängt. Drücken Sie Test noch einmal.",
+  "alerts.sound.driving": "Dieser Computer steuert eine Station, und dort kommt bei Alarmen der Standardton.",
   "alerts.newGrid": "Neuer Locator: {{call}}{{where}}{{snr}}",
   "alerts.rareGrid": "💎 {{tier}} Locator{{grid}}: {{call}}{{where}}{{snr}}",
   "alerts.tier.rare": "SELTEN",

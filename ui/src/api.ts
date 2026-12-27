@@ -6,7 +6,7 @@
 
 import type { RemoteStationAction, RemoteStationStatus } from './remote-native/types'
 import { pollSingleFlight } from './singleFlight'
-import { setSoundsOnAir, setSoundsOutputRefused, type SoundClip } from './alerts'
+import { setHoldsAsk, setSoundsOnAir, setSoundsOutputRefused, type SoundClip } from './alerts'
 import { isOnAir } from './types'
 import { t } from './i18n'
 import { isStreamInput } from './remote-native/stream-input'
@@ -6630,20 +6630,28 @@ export function subscribeSnapshot(fn: (snap: AppSnapshot) => void): () => void {
   const stopSnapshots = pollSingleFlight(
     'snapshot',
     300,
-    (owns) =>
-      invoke<AppSnapshot>('get_snapshot')
+    (owns) => {
+      const askedAt = performance.now()
+      return invoke<AppSnapshot>('get_snapshot')
         .then((snap) => {
           if (!owns()) return
-          if (snap?.radio) setSoundsOnAir(isOnAir(snap.radio))
+          if (snap?.radio) setSoundsOnAir(isOnAir(snap.radio), askedAt)
           fn(snap)
         })
-        .catch(() => {}),
+        .catch(() => {})
+    },
     { leading: false },
   )
   const stopOutputCheck = watchSoundOutput()
+  // A file or a voice needs both answers fresher than these polls give them.
+  const stopAsk = setHoldsAsk(() => {
+    stopSnapshots.now()
+    stopOutputCheck?.now()
+  })
   return () => {
+    stopAsk()
     stopSnapshots()
-    stopOutputCheck()
+    stopOutputCheck?.()
   }
 }
 
@@ -6658,15 +6666,16 @@ const SOUND_OUTPUT_CHECK_MS = 5000
  * Only in the desktop shell: a browser plays on the computer at hand, which has no TX device of
  * the station's.
  */
-function watchSoundOutput(): () => void {
-  if (!isTauri()) return () => {}
+function watchSoundOutput(): ReturnType<typeof pollSingleFlight> | null {
+  if (!isTauri()) return null
   setSoundsOutputRefused('unknown')
-  return pollSingleFlight('sound-output', SOUND_OUTPUT_CHECK_MS, (owns) =>
-    invoke<string | null>('ui_sounds_refused').then(
-      (why) => owns() && setSoundsOutputRefused(why ?? null),
+  return pollSingleFlight('sound-output', SOUND_OUTPUT_CHECK_MS, (owns) => {
+    const askedAt = performance.now()
+    return invoke<string | null>('ui_sounds_refused').then(
+      (why) => owns() && setSoundsOutputRefused(why ?? null, askedAt),
       () => owns() && setSoundsOutputRefused('unknown'),
-    ),
-  )
+    )
+  })
 }
 
 /** Fetch the next waterfall row (a real Spectrum from the core). */

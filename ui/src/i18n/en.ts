@@ -5373,6 +5373,8 @@ export const EN = {
   'alerts.sound.voiceFailed': 'This computer’s voice did not answer, so spoken alerts play the standard tone.',
   'alerts.sound.heldOnAir': 'Nexus plays no sound while you transmit. Press Test again once the radio is receiving.',
   'alerts.sound.heldOutput': 'Nothing was played: the alert sounds are off. The line at the top of Alert sounds says why.',
+  'alerts.sound.noAnswer': 'Not all of it was played: Nexus got no answer in time that the radio was receiving. Press Test again.',
+  'alerts.sound.driving': 'This computer drives a station, and there the alerts play the standard tone.',
   'alerts.newGrid': 'New grid: {{call}}{{where}}{{snr}}',
   'alerts.rareGrid': '💎 {{tier}} grid{{grid}}: {{call}}{{where}}{{snr}}',
   'alerts.tier.rare': 'RARE',

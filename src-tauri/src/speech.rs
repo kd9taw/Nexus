@@ -13,6 +13,8 @@
 //!
 //! No voice for the language asked is [`SoundRefusal::NoVoice`]: the window plays the standard tone
 //! and says so. Words are never read by a voice of another language.
+use std::time::{Duration, Instant};
+
 use tempo_codec::sound_file::SoundClip;
 
 use crate::js8_sounds::{AlertClip, SoundRefusal};
@@ -53,37 +55,114 @@ fn voice_speaks(tag: &str, lang: &str) -> bool {
     }
 }
 
-/// A WAV file the system's speech program made, read as any sound file is, and removed.
+/// How long the system's voice may take over a few words before it is given up: it needs a fraction
+/// of a second, and a voice that hangs must not leave a process and a thread behind for good.
+const SPEECH_LIMIT: Duration = Duration::from_secs(10);
+
+/// Runs `program` to its end, for at most `limit`; one that takes longer is ended. Whether it
+/// succeeded, and what it printed.
+#[cfg(not(windows))]
+fn answer_within(
+    limit: Duration,
+    mut program: std::process::Command,
+) -> std::io::Result<(bool, Vec<u8>)> {
+    use std::process::Stdio;
+    let mut child = program
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()?;
+    // Read as it is printed: a full pipe would hold the program up.
+    let (done, printed) = std::sync::mpsc::channel();
+    if let Some(mut out) = child.stdout.take() {
+        std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            let _ = std::io::Read::read_to_end(&mut out, &mut bytes);
+            let _ = done.send(bytes);
+        });
+    }
+    let deadline = Instant::now() + limit;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                let printed = printed.recv_timeout(Duration::from_secs(1));
+                return Ok((status.success(), printed.unwrap_or_default()));
+            }
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),
+            ended => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(ended
+                    .err()
+                    .unwrap_or_else(|| std::io::ErrorKind::TimedOut.into()));
+            }
+        }
+    }
+}
+
+/// A folder in the shared temp folder that is new, has a name nobody can guess, and that only this
+/// user can open; removed with what is in it.
+#[cfg(not(windows))]
+struct PrivateDir(std::path::PathBuf);
+
+#[cfg(not(windows))]
+impl PrivateDir {
+    fn new() -> Option<Self> {
+        use std::os::unix::fs::DirBuilderExt;
+        let name = crate::cluster_share::random_hex()?;
+        let dir = std::env::temp_dir().join(format!("nexus-speech-{name}"));
+        // Refused when anything of that name is there already, a link included.
+        std::fs::DirBuilder::new().mode(0o700).create(&dir).ok()?;
+        Some(Self(dir))
+    }
+}
+
+#[cfg(not(windows))]
+impl Drop for PrivateDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// `words` by the system's speech program, into a WAV file read as any sound file is, and removed.
 #[cfg(not(windows))]
 fn spoken_file(
     program: &str,
     args: &[&str],
-    path: &std::path::Path,
     words: &str,
+    limit: Duration,
 ) -> Result<SoundClip, SoundRefusal> {
-    let run = tempo_core::process::command(program)
-        .args(args)
-        .arg(path)
-        .arg(words)
-        .stdin(std::process::Stdio::null())
-        .output();
-    let clip = match run {
+    let dir = PrivateDir::new().ok_or(SoundRefusal::Failed)?;
+    let path = dir.0.join("words.wav");
+    let mut run = tempo_core::process::command(program);
+    run.args(args).arg(&path).arg(words);
+    match answer_within(limit, run) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(SoundRefusal::NoVoice),
-        Ok(out) if out.status.success() => {
-            tempo_codec::sound_file::read_sound_file(path).map_err(|_| SoundRefusal::Failed)
+        Ok((true, _)) => {
+            tempo_codec::sound_file::read_sound_file(&path).map_err(|_| SoundRefusal::Failed)
         }
         _ => Err(SoundRefusal::Failed),
-    };
-    let _ = std::fs::remove_file(path);
-    clip
+    }
 }
 
-/// A file name of this process's own for one utterance.
-#[cfg(not(windows))]
-fn scratch_wav() -> std::path::PathBuf {
-    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    std::env::temp_dir().join(format!("nexus-speech-{}-{n}.wav", std::process::id()))
+/// Waits until a Windows operation is no longer under way (`AsyncStatus::Started`, 0), for at most
+/// [`SPEECH_LIMIT`] from `since`; one that takes longer is cancelled.
+#[cfg(windows)]
+fn finished(
+    since: Instant,
+    status: impl Fn() -> windows::core::Result<i32>,
+    cancel: impl Fn() -> windows::core::Result<()>,
+) -> windows::core::Result<()> {
+    /// `HRESULT_FROM_WIN32(ERROR_TIMEOUT)`.
+    const TIMED_OUT: windows::core::HRESULT = windows::core::HRESULT(0x8007_05B4_u32 as i32);
+    while status()? == 0 {
+        if since.elapsed() >= SPEECH_LIMIT {
+            let _ = cancel();
+            return Err(TIMED_OUT.into());
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    Ok(())
 }
 
 #[cfg(windows)]
@@ -107,12 +186,15 @@ fn speak(words: &str, lang: &str) -> Result<SoundClip, SoundRefusal> {
         };
         let synth = SpeechSynthesizer::new()?;
         synth.SetVoice(&voice)?;
-        let stream = synth
-            .SynthesizeTextToStreamAsync(&HSTRING::from(words))?
-            .get()?;
+        let since = Instant::now();
+        let speaking = synth.SynthesizeTextToStreamAsync(&HSTRING::from(words))?;
+        finished(since, || Ok(speaking.Status()?.0), || speaking.Cancel())?;
+        let stream = speaking.GetResults()?;
         let size = u32::try_from(stream.Size()?).unwrap_or(0);
         let reader = DataReader::CreateDataReader(&stream.GetInputStreamAt(0)?)?;
-        reader.LoadAsync(size)?.get()?;
+        let loading = reader.LoadAsync(size)?;
+        finished(since, || Ok(loading.Status()?.0), || loading.Cancel())?;
+        loading.GetResults()?;
         let mut bytes = vec![0u8; size as usize];
         reader.ReadBytes(&mut bytes)?;
         Ok(Some(bytes))
@@ -154,12 +236,13 @@ fn say_voice(list: &str, lang: &str) -> Option<String> {
 
 #[cfg(target_os = "macos")]
 fn speak(words: &str, lang: &str) -> Result<SoundClip, SoundRefusal> {
-    let list = tempo_core::process::command("/usr/bin/say")
-        .args(["-v", "?"])
-        .output()
-        .map_err(|_| SoundRefusal::NoVoice)?;
-    let voice =
-        say_voice(&String::from_utf8_lossy(&list.stdout), lang).ok_or(SoundRefusal::NoVoice)?;
+    let mut ask = tempo_core::process::command("/usr/bin/say");
+    ask.args(["-v", "?"]);
+    let (_, list) = answer_within(SPEECH_LIMIT, ask).map_err(|e| match e.kind() {
+        std::io::ErrorKind::NotFound => SoundRefusal::NoVoice,
+        _ => SoundRefusal::Failed,
+    })?;
+    let voice = say_voice(&String::from_utf8_lossy(&list), lang).ok_or(SoundRefusal::NoVoice)?;
     let args = [
         "-v",
         &voice,
@@ -167,21 +250,26 @@ fn speak(words: &str, lang: &str) -> Result<SoundClip, SoundRefusal> {
         "--data-format=LEI16@22050",
         "-o",
     ];
-    spoken_file("/usr/bin/say", &args, &scratch_wav(), words)
+    spoken_file("/usr/bin/say", &args, words, SPEECH_LIMIT)
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
 fn speak(words: &str, lang: &str) -> Result<SoundClip, SoundRefusal> {
-    speak_with(&["espeak-ng", "espeak"], words, lang)
+    speak_with(&["espeak-ng", "espeak"], words, lang, SPEECH_LIMIT)
 }
 
 /// `words` by the first of `programs` that is installed; each takes espeak's options.
 #[cfg(not(any(windows, target_os = "macos")))]
-fn speak_with(programs: &[&str], words: &str, lang: &str) -> Result<SoundClip, SoundRefusal> {
+fn speak_with(
+    programs: &[&str],
+    words: &str,
+    lang: &str,
+    limit: Duration,
+) -> Result<SoundClip, SoundRefusal> {
     // Mandarin is `cmn` to both of them, whichever way it is written.
     let voice = if lang.starts_with("zh") { "cmn" } else { lang };
     for program in programs {
-        match spoken_file(program, &["-v", voice, "-w"], &scratch_wav(), words) {
+        match spoken_file(program, &["-v", voice, "-w"], words, limit) {
             Err(SoundRefusal::NoVoice) => {}
             answer => return answer,
         }
@@ -244,7 +332,13 @@ mod tests {
         );
         let bad = script("bad", "exit 1");
 
-        let clip = speak_with(&["/nowhere/espeak-ng", &good], "Calling you", "zh-hant").unwrap();
+        let clip = speak_with(
+            &["/nowhere/espeak-ng", &good],
+            "Calling you",
+            "zh-hant",
+            SPEECH_LIMIT,
+        )
+        .unwrap();
         assert_eq!((clip.rate, clip.samples.len()), (12_000, 2));
         let said = std::fs::read_to_string(&said).unwrap();
         let args: Vec<&str> = said.trim().splitn(5, ' ').collect();
@@ -255,14 +349,66 @@ mod tests {
         assert!(!std::path::Path::new(args[3]).exists(), "left {}", args[3]);
 
         assert_eq!(
-            speak_with(&["/nowhere/a", "/nowhere/b"], "Logged", "en"),
+            speak_with(&["/nowhere/a", "/nowhere/b"], "Logged", "en", SPEECH_LIMIT),
             Err(SoundRefusal::NoVoice)
         );
         assert_eq!(
-            speak_with(&[&bad], "Logged", "en"),
+            speak_with(&[&bad], "Logged", "en", SPEECH_LIMIT),
             Err(SoundRefusal::Failed)
         );
+
+        // The file lies in a folder that was not there before, that only this user can open, and
+        // whose name is another one every time.
+        let seen = dir.join("seen.txt");
+        let look = script(
+            "look",
+            &format!(
+                "d=$(dirname \"$4\"); echo \"$d $(stat -c %a \"$d\") $(ls -A \"$d\" | wc -l)\" >> {}; exit 1",
+                seen.display()
+            ),
+        );
+        for _ in 0..2 {
+            let _ = speak_with(&[&look], "Logged", "en", SPEECH_LIMIT);
+        }
+        let seen = std::fs::read_to_string(&seen).unwrap();
+        let folders: Vec<Vec<&str>> = seen.lines().map(|l| l.split(' ').collect()).collect();
+        assert_eq!(folders.len(), 2);
+        assert_ne!(folders[0][0], folders[1][0]);
+        for folder in &folders {
+            let name = folder[0].rsplit_once("nexus-speech-").unwrap().1;
+            assert_eq!((name.len(), &folder[1..]), (64, &["700", "0"][..]));
+            assert!(!std::path::Path::new(folder[0]).exists(), "left behind");
+        }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A program that never ends is ended itself at the limit, and one that prints more than a pipe
+    /// holds is read to its end.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_speech_program_that_hangs_is_ended() {
+        let run = |line: &str| {
+            let mut sh = tempo_core::process::command("/bin/sh");
+            sh.args(["-c", line]);
+            sh
+        };
+        let pid = std::env::temp_dir().join(format!("nexus-speech-pid-{}", std::process::id()));
+        let started = Instant::now();
+        let hung = answer_within(
+            Duration::from_millis(500),
+            run(&format!("echo $$ > {}; exec sleep 60", pid.display())),
+        );
+        assert_eq!(hung.unwrap_err().kind(), std::io::ErrorKind::TimedOut);
+        assert!(started.elapsed() < Duration::from_secs(20));
+        let n = std::fs::read_to_string(&pid).unwrap();
+        let _ = std::fs::remove_file(&pid);
+        assert!(
+            !std::path::Path::new("/proc").join(n.trim()).exists(),
+            "still running"
+        );
+
+        let (ok, printed) = answer_within(SPEECH_LIMIT, run("head -c 300000 /dev/zero")).unwrap();
+        assert_eq!((ok, printed.len()), (true, 300_000));
     }
 
     /// On Windows, for real: the system's own voice, into memory.

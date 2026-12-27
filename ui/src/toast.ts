@@ -5,6 +5,7 @@
 // Used to surface friendly errors instead of failing silently. (Its one import puts the
 // one-window radio refusal into the operator's language: `failureText`.)
 
+import { announce } from './announce'
 import { failureText } from './radioRefusal'
 export { failureText }
 
@@ -33,7 +34,8 @@ export interface Toast {
   /** An ALERT about the world — a decode, a spot, a band opening, space weather — that the app
    *  raised on its own. With pop-ups off it does not pop up (see `popsUpWhenOff`). */
   alert?: boolean
-  /** Nexus has just said this aloud (a spoken alert): a screen reader is not told of it as well. */
+  /** Nexus is saying this aloud (a spoken alert): a screen reader is not told of it as it appears,
+   *  but once the voice is over (`readToast`). */
   spoken?: boolean
   /** The operator closed it with ✕ (not its expiry, and not its action, which says what it did
    *  itself): for a notice whose dismissal is recorded, such as the engine move's. */
@@ -179,7 +181,9 @@ export function pushToast(
   opts: ToastOptions = {},
 ): number {
   const id = nextId++
-  toasts = [...toasts, { id, kind, message, ...opts }]
+  const toast: Toast = { id, kind, message, ...opts }
+  toasts = [...toasts, toast]
+  if (toast.spoken && popups().includes(toast)) unread.set(id, toast)
   emit()
   if (ttlMs > 0) {
     const ttl = Math.max(kind === 'error' ? Math.max(ttlMs, ERROR_MIN_TTL_MS) : ttlMs, popupMinMs)
@@ -199,6 +203,17 @@ export function dismissToast(id: number): void {
     toasts = next
     emit()
   }
+}
+
+/** The `spoken` toasts that popped up and a screen reader has not read. Kept apart from the toasts:
+ *  one can expire while its words wait for another sound to end. */
+const unread = new Map<number, Toast>()
+
+/** Have a screen reader read a `spoken` toast, now that the voice is over. */
+export function readToast(id: number): void {
+  const toast = unread.get(id)
+  unread.delete(id)
+  if (toast) announce(toast.message, { assertive: toast.prominent })
 }
 
 /** Call off a toast's expiry: it stays until dismissed — while its action is in flight, and after

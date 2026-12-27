@@ -244,7 +244,7 @@ describe('the Alert sounds section in Settings (#637)', () => {
     expect(await within(section).findByText('call.wav')).toBeTruthy()
     api.get('alertSoundSamples').mockImplementation(() => Promise.resolve({ rate: 8000, samples: [1] }))
     fireEvent.click(button('Test the sound for My call')!)
-    expect(api.get('alertSoundSamples')).toHaveBeenLastCalledWith('C:\\Sounds\\call.wav')
+    await waitFor(() => expect(api.get('alertSoundSamples')).toHaveBeenLastCalledWith('C:\\Sounds\\call.wav'))
     // Each change saves itself a moment later, so the two may come in one save or in two.
     await clickSave()
     const saved = () => Object.assign({}, ...api.get('setSettings').mock.calls.map((c) => c[0])) as Record<string, unknown>
@@ -266,8 +266,8 @@ describe('the Alert sounds section in Settings (#637)', () => {
     expect(within(section).queryByRole('button', { name: 'Choose a WAV file for My call' })).toBeNull()
     api.get('alertSpeechSamples').mockImplementation(() => Promise.resolve({ rate: 8000, samples: [1] }))
     fireEvent.click(within(section).getByRole('button', { name: 'Test the sound for My call' }))
-    expect(api.get('alertSpeechSamples')).toHaveBeenLastCalledWith('Calling you', 'en')
     expect((await save()).soundTones).toEqual({ myCall: 'voice' })
+    await waitFor(() => expect(api.get('alertSpeechSamples')).toHaveBeenLastCalledWith('Calling you', 'en'))
   })
 
   it('on a computer driving the station a file is not chosen here; the voice is', async () => {

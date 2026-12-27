@@ -427,6 +427,8 @@ export const ZH_HANT: PartialCatalog = {
   "alerts.sound.voiceFailed": "這台電腦的語音沒有回應，因此語音提醒改為播放標準音。",
   "alerts.sound.heldOnAir": "發射期間 Nexus 不播放任何聲音。請在電台接收時再按一次測試。",
   "alerts.sound.heldOutput": "沒有播放任何聲音：提醒音已關閉。原因見「提醒音」最上面的那一行。",
+  "alerts.sound.noAnswer": "沒有全部播放：Nexus 未能及時得到電台正在接收的回覆。請再按一次測試。",
+  "alerts.sound.driving": "這台電腦正在控制某電台，因此提醒播放標準音。",
   "alerts.newGrid": "新網格：{{call}}{{where}}{{snr}}",
   "alerts.rareGrid": "💎 {{tier}} 網格{{grid}}：{{call}}{{where}}{{snr}}",
   "alerts.tier.rare": "稀有",

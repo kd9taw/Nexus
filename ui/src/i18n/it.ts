@@ -438,6 +438,8 @@ export const IT: PartialCatalog = {
   "alerts.sound.voiceFailed": "La voce di questo computer non ha risposto, quindi gli avvisi parlati suonano con il tono standard.",
   "alerts.sound.heldOnAir": "Mentre trasmetti Nexus non riproduce alcun suono. Premi di nuovo Prova quando la radio è in ricezione.",
   "alerts.sound.heldOutput": "Non è stato riprodotto nulla: i suoni di avviso sono spenti. La riga in cima a Suoni di avviso dice perché.",
+  "alerts.sound.noAnswer": "Non è stato riprodotto tutto: Nexus non ha ricevuto in tempo la risposta che la radio era in ricezione. Premi di nuovo Prova.",
+  "alerts.sound.driving": "Questo computer sta gestendo una stazione, e qui gli avvisi suonano con il tono standard.",
   "alerts.newGrid": "Nuovo locatore: {{call}}{{where}}{{snr}}",
   "alerts.rareGrid": "💎 Locatore {{tier}}{{grid}}: {{call}}{{where}}{{snr}}",
   "alerts.tier.rare": "RARO",

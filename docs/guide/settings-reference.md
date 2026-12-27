@@ -3144,17 +3144,24 @@ is not there while the sounds can play.
   too large, damaged or on another computer is named in a message, and the standard tone
   plays instead. Nexus reads the file as it starts and whenever settings are saved, so one you
   move while Nexus runs still plays until then. The file belongs to this computer: a backup
-  restored elsewhere, or a computer driving this station, plays the standard tone.
+  restored elsewhere plays the standard tone.
 - **Spoken**, in the same menu — your computer's own voice says what happened, in the language
   Nexus is set to: "Calling you", "New one", "Rare grid", "On your watch list", "CQ", "New park",
   "Your turn", "Logged", "Log this contact" or "Receiving". It works offline and needs no screen
-  reader. While one runs, it does not read out a pop-up Nexus has just spoken. The decode tick
-  has no voice. If the computer has no voice for the language, a message says so and the
-  standard tone plays: Windows and macOS can add one in their speech settings, and on Linux
-  install `espeak-ng`.
-- Your files and the voice follow **Volume** and the rule above: silent while you transmit, cut
-  short when you key, and silent while the computer's default output may be a radio's
-  transmit audio.
+  reader. Where one runs, it reads the pop-up, with the callsign, once the voice is over. The
+  decode tick has no voice. A voice that takes longer than 10 seconds over a phrase is given up:
+  a message says so and the standard tone plays. The same goes for a computer with no voice for
+  the language: Windows and macOS can add one in their speech settings, and on Linux install
+  `espeak-ng`.
+- Your files and the voice follow **Volume**. Neither starts while you transmit, or while the
+  computer's default output may be a radio's transmit audio. While one plays, Nexus asks about
+  both five times a second, and the sound ends by itself at most 0.4 seconds after the last good
+  answer was asked for. So one can go on for up to 0.4 seconds after you key, or after the
+  computer's default output becomes the radio's; a standard beep lasts about a quarter of a
+  second. If the answers are slow, as they can be behind a slow CAT connection, the sound is cut
+  short, or the standard tone plays in its place.
+- On a computer driving a station, the standard tone plays for both. That computer only has the
+  last news the station sent, so it cannot ask again in time.
 - **TX / RX earcon** — "A falling tone when you unkey: know by ear that an over has
   ended. Nexus plays no sound while you transmit, so none can go out on the air."
 - **Decode-batch tick** — "A soft tick each cycle new signals are decoded — the

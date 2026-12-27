@@ -865,6 +865,8 @@ export const FR: PartialCatalog = {
   "alerts.sound.voiceFailed": "La voix de cet ordinateur n’a pas répondu, les alertes parlées jouent donc la tonalité standard.",
   "alerts.sound.heldOnAir": "Nexus ne joue aucun son pendant que vous émettez. Appuyez de nouveau sur Test quand la radio est en réception.",
   "alerts.sound.heldOutput": "Rien n’a été joué : les sons d’alerte sont coupés. La ligne en haut de Sons d’alerte dit pourquoi.",
+  "alerts.sound.noAnswer": "Tout n’a pas été joué : Nexus n’a pas reçu à temps la réponse que la radio était en réception. Appuyez de nouveau sur Test.",
+  "alerts.sound.driving": "Cet ordinateur pilote une station ; les alertes y jouent la tonalité standard.",
   "alerts.newDxcc": "🎯 NOUVEAU DXCC : {{call}}{{where}}{{snr}}",
   "alerts.newGrid": "Nouveau locator : {{call}}{{where}}{{snr}}",
   "alerts.rareGrid": "💎 Locator {{tier}}{{grid}} : {{call}}{{where}}{{snr}}",

@@ -25,7 +25,7 @@
 // clauses and handed in, so a toast with neither never carries a dangling separator.
 
 import type { DecodeRow, Settings, Tier } from './types'
-import { pushToast } from './toast'
+import { pushToast, readToast } from './toast'
 import { announce } from './announce'
 import { t } from './i18n'
 
@@ -194,13 +194,12 @@ let soundsOnAir = false
 let soundsOutputRefused: string | null = null
 /** The notes and clips sounding now, to cut when a hold comes on. */
 const sounding = new Set<AudioScheduledSourceNode>()
-/** The clip sounding now, and those waiting for it to end: words over words are no words. */
-let clipNow: { clip: SoundClip; source: AudioScheduledSourceNode } | null = null
-let clipsNext: SoundClip[] = []
 
 function cutSounding(): void {
-  clipNow = null
-  clipsNext = []
+  const dropped = turn ? [turn, ...turnsNext] : []
+  turn = null
+  turnsNext = []
+  for (const t of dropped) finish(t, false)
   for (const osc of sounding) {
     try {
       osc.stop()
@@ -211,19 +210,24 @@ function cutSounding(): void {
   sounding.clear()
 }
 
-/** Hold every sound while the transmitter is on the air (`isOnAir`). */
-export function setSoundsOnAir(keyed: boolean): void {
+/** Hold every sound while the transmitter is on the air (`isOnAir`), as the station answered a
+ * question asked at `askedAt` (`performance.now()`). */
+export function setSoundsOnAir(keyed: boolean, askedAt = performance.now()): void {
   soundsOnAir = keyed
+  airAskedAt = askedAt
   if (keyed) cutSounding()
+  else clipMayGoOn()
 }
 
 /** Hold every sound while this computer's default output may be a TX audio device: the reason the
  * station gave (`txDevice`, `txDefault`, `txUnsure`, `noDevice`…, or `unknown` with no answer), or
- * `null` once it is cleared. */
-export function setSoundsOutputRefused(why: string | null): void {
+ * `null` once it is cleared, to a question asked at `askedAt`. */
+export function setSoundsOutputRefused(why: string | null, askedAt = performance.now()): void {
   const changed = why !== soundsOutputRefused
   soundsOutputRefused = why
+  outputAskedAt = askedAt
   if (why !== null) cutSounding()
+  else clipMayGoOn()
   if (changed) for (const fn of outputRefusalListeners) fn()
 }
 
@@ -262,13 +266,64 @@ export function setOwnClips(clips: typeof ownClips): void {
   ownClips = clips
 }
 
+/** ⛔ NO LONG SOUND WITHOUT A FRESH ANSWER. A beep is over in a quarter of a second, so the holds may
+ * be a little late for it. A file or a voice lasts for seconds, and goes on only while the station
+ * keeps saying it may: every clip carries its own stop time, `CLEAR_FOR_MS` after the moment the
+ * newest good answers to BOTH holds were asked for, and only newer good answers move it on. The
+ * stop time is kept by the sound engine (`AudioScheduledSourceNode.stop(when)`), so nothing here has
+ * to run for the sound to end: a check that hangs, a slowed or stopped timer in a hidden window
+ * and a sleeping computer all end it. While a clip is wanted both questions are asked every
+ * `LOOK_EVERY_MS`, never two of one kind at once (`setHoldsAsk`). A clip with no answers of its own
+ * after `CLEAR_FOR_MS` does not start: the standard tone plays in its place. */
+export const CLEAR_FOR_MS = 400
+const LOOK_EVERY_MS = 200
+
+/** When the newest answer to each hold was asked for. */
+let airAskedAt = -Infinity
+let outputAskedAt = -Infinity
+let askHolds: () => void = () => {}
+
+/** How the holds are asked at once (`subscribeSnapshot`); returns the way to take it back. */
+export function setHoldsAsk(ask: () => void): () => void {
+  askHolds = ask
+  return () => {
+    if (askHolds === ask) askHolds = () => {}
+  }
+}
+
+/** One clip's turn at the output, from the questions asked for it to its end. */
+interface ClipTurn {
+  clip: SoundClip
+  level: number
+  /** The sound in its place when no answer comes in time. */
+  instead: () => void
+  /** Told once the clip is over, and whether all of it was heard. */
+  over: Array<(whole: boolean) => void>
+  askedAt: number
+  source: AudioBufferSourceNode | null
+  /** When it plays out, and the stop time it carries now. */
+  endsAt: number
+  stopsAt: number
+  look?: number
+  limit?: number
+}
+/** The clip whose turn it is, and those waiting for it to end: words over words are no words. */
+let turn: ClipTurn | null = null
+let turnsNext: ClipTurn[] = []
+
+export interface ClipOptions {
+  volume?: number
+  instead?: () => void
+  over?: (whole: boolean) => void
+}
+
 /**
- * Play a file or a voice, under the very holds of `note`: nothing starts on the air or on an
- * output that may be a TX audio device, and `cutSounding` ends it and drops what waits. One at a
+ * Play a file or a voice, under the very holds of `note` and the fresh answers above. One at a
  * time: a second one waits for the first, and one already sounding or waiting is not said twice.
- * The volume scales it, never past full scale. Returns whether it is heard.
+ * The volume scales it, never past full scale. Returns whether `over` will be called: not when
+ * nothing plays, nor when the output is not running yet and nobody can say when it will.
  */
-export function playClip(clip: SoundClip, volume = sounds.volume): boolean {
+export function playClip(clip: SoundClip, { volume = sounds.volume, instead = () => {}, over }: ClipOptions = {}): boolean {
   if (soundsHeldBy() !== null) return false
   let peak = 1
   for (const s of clip.samples) peak = Math.max(peak, Math.abs(s))
@@ -276,43 +331,104 @@ export function playClip(clip: SoundClip, volume = sounds.volume): boolean {
   if (!(level > 0.0001) || clip.samples.length === 0) return false
   const ctx = ensureCtx()
   if (!ctx) return false
-  const heard = ctx.state === 'running'
-  if (clip === clipNow?.clip || clipsNext.includes(clip)) return heard
-  if (clipNow) {
-    clipsNext.push(clip)
-    return heard
+  const told = over !== undefined && ctx.state === 'running' ? [over] : []
+  const same = [turn, ...turnsNext].find((t) => t?.clip === clip)
+  if (same) {
+    same.over.push(...told)
+  } else {
+    const mine: ClipTurn = { clip, level, instead, over: told, askedAt: 0, source: null, endsAt: 0, stopsAt: 0 }
+    if (turn) turnsNext.push(mine)
+    else begin(mine)
   }
-  const buffer = ctx.createBuffer(1, clip.samples.length, clip.rate)
-  buffer.getChannelData(0).set(clip.samples.map((s) => s / 32768))
+  return told.length > 0
+}
+
+function begin(t: ClipTurn): void {
+  turn = t
+  t.askedAt = performance.now()
+  t.limit = window.setTimeout(() => {
+    endTurn(t)
+    t.instead()
+  }, CLEAR_FOR_MS)
+  const look = () => {
+    t.look = window.setTimeout(look, LOOK_EVERY_MS)
+    askHolds()
+  }
+  look()
+}
+
+/** Both holds answered, the newest answer a good one: start the clip once both were asked for it,
+ * and move its stop time on. */
+function clipMayGoOn(): void {
+  const t = turn
+  if (!t || !audioCtx || soundsHeldBy() !== null) return
+  const clearSince = Math.min(airAskedAt, outputAskedAt)
+  const now = performance.now()
+  if (!t.source) {
+    if (clearSince < t.askedAt) return
+    const lasts = (t.clip.samples.length / t.clip.rate) * 1000
+    t.endsAt = now + lasts
+    window.clearTimeout(t.limit)
+    // An output that never runs never ends its sounds.
+    t.limit = window.setTimeout(() => endTurn(t), lasts + 1000)
+    t.source = clipSource(audioCtx, t)
+  }
+  t.stopsAt = clearSince + CLEAR_FOR_MS
+  t.source.stop(audioCtx.currentTime + Math.max(0, t.stopsAt - now) / 1000)
+}
+
+function clipSource(ctx: AudioContext, t: ClipTurn): AudioBufferSourceNode {
+  const buffer = ctx.createBuffer(1, t.clip.samples.length, t.clip.rate)
+  buffer.getChannelData(0).set(t.clip.samples.map((s) => s / 32768))
   const source = ctx.createBufferSource()
   source.buffer = buffer
   const gain = ctx.createGain()
-  gain.gain.value = level
+  gain.gain.value = t.level
   source.connect(gain)
   gain.connect(ctx.destination)
+  source.onended = () => endTurn(t)
   source.start()
-  sounding.add(source)
-  clipNow = { clip, source }
-  source.onended = () => {
-    sounding.delete(source)
-    if (clipNow?.source !== source) return
-    clipNow = null
-    const next = clipsNext.shift()
-    if (next) playClip(next)
+  return source
+}
+
+/** A clip played out, or its stop time came: the next one's turn. One cut before says nothing here. */
+function endTurn(t: ClipTurn): void {
+  if (turn !== t) return
+  turn = null
+  finish(t, t.source !== null && t.stopsAt >= t.endsAt)
+  const next = turnsNext.shift()
+  if (next) begin(next)
+}
+
+function finish(t: ClipTurn, whole: boolean): void {
+  window.clearTimeout(t.look)
+  window.clearTimeout(t.limit)
+  try {
+    t.source?.stop()
+  } catch {
+    /* already stopped */
   }
-  return heard
+  for (const over of t.over) over(whole)
 }
 
 /** Play the operator's own choice for a sound, a file or the event's words, else its built-in
- * tone. Returns whether words were spoken, so that a screen reader need not say it again. */
-function play(id: SoundId, words: SpokenWords | null, tone: () => void): boolean {
+ * tone. Returns whether words are on their way, and then tells `over` once they are over and
+ * whether they were said to the end: what a screen reader still has to say waits for it, so that
+ * the two do not talk at once. */
+function play(id: SoundId, words: SpokenWords | null, tone: () => void, over?: (whole: boolean) => void): boolean {
   const choice = sounds.tones[id]
   const clip = choice === 'file' ? ownClips.files[id] : choice === 'voice' && words ? ownClips.words[words] : undefined
   if (!clip) {
     tone()
     return false
   }
-  return playClip(clip) && choice === 'voice'
+  return playClip(clip, { instead: tone, over: choice === 'voice' ? over : undefined })
+}
+
+/** `unsaid` for words that were not said to the end, unless a key-down cut them: the radio is not
+ * receiving any more, and it is not the operator's turn. */
+const ifUnsaid = (unsaid?: () => void) => (whole: boolean) => {
+  if (!whole && !soundsOnAir) unsaid?.()
 }
 
 /**
@@ -378,8 +494,9 @@ function tickBeep(): void {
 /** TX key/unkey earcon (Settings `soundTxState`, off by default): a falling two-tone on unkey,
  * the eyes-free TX pill. The rising key-down half is never heard: at key-down the radio is on the
  * air and every sound is held (`setSoundsOnAir`), so App plays only the unkey half, the one a file
- * or a voice stands in for. Returns whether it was spoken. */
-export function txEarcon(on: boolean): boolean {
+ * or a voice stands in for. Returns whether it is being spoken; `unsaid` is called if it is not said
+ * to the end. */
+export function txEarcon(on: boolean, unsaid?: () => void): boolean {
   const tone = toneFor('txState')
   if (on) {
     beep(660, tone)
@@ -389,14 +506,15 @@ export function txEarcon(on: boolean): boolean {
   return play('txState', 'receiving', () => {
     beep(880, tone)
     window.setTimeout(() => beep(560, tone), 110)
-  })
+  }, ifUnsaid(unsaid))
 }
 
 /** The CW turn cue's sound (Settings `soundCwTurn`, off by default): one short rising chirp,
  * 1.2 → 1.6 kHz in 120 ms, quieter than an alert and nothing like a ~600 Hz CW note. The cockpit
- * plays it once per over, and never while anything is keyed. Returns whether it was spoken. */
-export function turnEarcon(): boolean {
-  return play('cwTurn', 'yourTurn', () => note(toneFor('cwTurn'), 0.08, 0.01, 0.12, 0.13, 1200, 1600))
+ * plays it once per over, and never while anything is keyed. Returns whether it is being spoken;
+ * `unsaid` is called if it is not said to the end. */
+export function turnEarcon(unsaid?: () => void): boolean {
+  return play('cwTurn', 'yourTurn', () => note(toneFor('cwTurn'), 0.08, 0.01, 0.12, 0.13, 1200, 1600), ifUnsaid(unsaid))
 }
 
 /** The log prompt's sound (Settings `soundLogPrompt`, off by default; `useLogPromptSound` plays it):
@@ -586,15 +704,18 @@ export function showNeededAlert(a: NeededAlert, onWork?: (a: NeededAlert) => voi
   const snr = a.work ? t('alerts.snr', { snr: signedDb(a.work.snr) }) : ''
   const action = onWork && a.call ? () => onWork(a) : undefined
   const work = t('alerts.action.work')
-  // Said aloud by Nexus, the pop-up is not read out by a screen reader as well.
+  // Said aloud by Nexus, the pop-up is read out by a screen reader once the voice is over, said to
+  // the end or not: the words do not name the station, and the pop-up does.
+  let id = 0
+  const read = () => readToast(id)
   let spoken: { spoken?: true } = {}
   const said = (aloud: boolean) => {
     if (aloud) spoken = { spoken: true }
   }
   switch (a.kind) {
     case 'watch':
-      said(play('newOne', 'watched', () => doubleBeep(BEEP_HZ.newdxcc, toneFor('newOne'))))
-      pushToast(t('alerts.watch', { what: a.watch ?? '', call: who, where, snr }), 'success', 15000, {
+      said(play('newOne', 'watched', () => doubleBeep(BEEP_HZ.newdxcc, toneFor('newOne')), read))
+      id = pushToast(t('alerts.watch', { what: a.watch ?? '', call: who, where, snr }), 'success', 15000, {
         ...spoken,
         alert: true,
         prominent: true,
@@ -603,8 +724,8 @@ export function showNeededAlert(a: NeededAlert, onWork?: (a: NeededAlert) => voi
       })
       return
     case 'newDxcc':
-      if (sounds.newBeep) said(play('newOne', 'newOne', () => doubleBeep(BEEP_HZ.newdxcc, toneFor('newOne'))))
-      pushToast(t('alerts.newDxcc', { call: who, where, snr }), 'success', 15000, {
+      if (sounds.newBeep) said(play('newOne', 'newOne', () => doubleBeep(BEEP_HZ.newdxcc, toneFor('newOne')), read))
+      id = pushToast(t('alerts.newDxcc', { call: who, where, snr }), 'success', 15000, {
         ...spoken,
         alert: true,
         prominent: true,
@@ -614,8 +735,8 @@ export function showNeededAlert(a: NeededAlert, onWork?: (a: NeededAlert) => voi
       return
     case 'rareGrid': {
       const tier = a.tier === 'ultraRare' ? t('alerts.tier.ultraRare') : t('alerts.tier.rare')
-      if (sounds.newBeep) said(play('newOne', 'rareGrid', () => doubleBeep(BEEP_HZ.newgrid, toneFor('newOne'))))
-      pushToast(
+      if (sounds.newBeep) said(play('newOne', 'rareGrid', () => doubleBeep(BEEP_HZ.newgrid, toneFor('newOne')), read))
+      id = pushToast(
         t('alerts.rareGrid', { tier, grid: a.grid ? ` ${a.grid}` : '', call: who, where, snr }),
         'success',
         15000,
@@ -624,15 +745,15 @@ export function showNeededAlert(a: NeededAlert, onWork?: (a: NeededAlert) => voi
       return
     }
     case 'newGrid':
-      pushToast(t('alerts.newGrid', { call: who, where, snr }), 'info', 6000, {
+      id = pushToast(t('alerts.newGrid', { call: who, where, snr }), 'info', 6000, {
         alert: true,
         action,
         actionLabel: work,
       })
       return
     case 'myCall':
-      if (sounds.myCallBeep) said(play('myCall', 'callingYou', () => beep(BEEP_HZ.mycall, toneFor('myCall'))))
-      pushToast(t('alerts.myCall', { call: who }), 'success', 20000, {
+      if (sounds.myCallBeep) said(play('myCall', 'callingYou', () => beep(BEEP_HZ.mycall, toneFor('myCall')), read))
+      id = pushToast(t('alerts.myCall', { call: who }), 'success', 20000, {
         ...spoken,
         alert: true,
         prominent: true,
@@ -641,8 +762,8 @@ export function showNeededAlert(a: NeededAlert, onWork?: (a: NeededAlert) => voi
       })
       return
     case 'cq':
-      if (sounds.cqBeep) said(play('cq', 'cq', () => beep(BEEP_HZ.cq, toneFor('cq'))))
-      pushToast(t('alerts.cq', { call: who, where, snr, b4: workedBefore(a) }), 'info', 6000, {
+      if (sounds.cqBeep) said(play('cq', 'cq', () => beep(BEEP_HZ.cq, toneFor('cq')), read))
+      id = pushToast(t('alerts.cq', { call: who, where, snr, b4: workedBefore(a) }), 'info', 6000, {
         ...spoken,
         alert: true,
         action,
@@ -660,7 +781,8 @@ const PARKS_NAMED = 5
  * hard to tell from the watch-list and new-DXCC ones. An alert, so it follows the Pop-up
  * notifications switch like the others. No button: no other pop-up opens the parks view. */
 export function showFreshParks(references: readonly string[]): void {
-  const spoken = sounds.potaBeep && play('pota', 'newPark', () => doubleBeep(880, toneFor('pota')))
+  let id = 0
+  const spoken = sounds.potaBeep && play('pota', 'newPark', () => doubleBeep(880, toneFor('pota')), () => readToast(id))
   if (references.length === 0) return
   const text =
     references.length === 1
@@ -669,5 +791,5 @@ export function showFreshParks(references: readonly string[]): void {
           count: references.length,
           parks: references.slice(0, PARKS_NAMED).join(', ') + (references.length > PARKS_NAMED ? ' …' : ''),
         })
-  pushToast(text, 'info', 8000, { alert: true, ...(spoken && { spoken }) })
+  id = pushToast(text, 'info', 8000, { alert: true, ...(spoken && { spoken }) })
 }
