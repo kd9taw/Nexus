@@ -1735,6 +1735,67 @@ fn a_thin_feed_that_was_silent_as_it_opened_does_not_tell_it_again() {
     }
 }
 
+/// What keeps it open is what it was seen by. A feed that comes on meanwhile and reports the same all
+/// day does not, and you, who came to the band when the feed had told you, do.
+#[test]
+fn an_opening_the_feed_showed_ends_with_it_or_goes_on_with_you() {
+    let ten = Opening {
+        band: Band::B20,
+        own: 0.0,
+        region: 20.0,
+        minutes: 60.0,
+        ..Opening::six(4.0)
+    };
+    let said = Shack {
+        region: vec![(Band::B40, steady)],
+        on: |_| (Band::B40, "FT8"),
+        openings: vec![ten],
+        skimmed: 60,
+        skimmers_there: Some((4.5, 9.0)),
+        ..Shack::default()
+    }
+    .run(8.0);
+    let hour = |said: &Said| {
+        let logged: Vec<_> = said.log.iter().filter(|e| e.onset_known).collect();
+        assert_eq!(logged.len(), 1, "{:?}", said.log);
+        let minutes = logged[0].duration_secs / 60;
+        assert!((45..=75).contains(&minutes), "logged as {minutes}");
+    };
+    hour(&said);
+
+    // Nor one that was connected and silent as you heard it open, and sends again.
+    let said = Shack {
+        region: vec![(Band::B20, steady), (Band::B6, |_| 3.0)],
+        mute: Some((2.2, 4.3)),
+        on: |_| (Band::B6, "FT8"),
+        openings: vec![Opening {
+            minutes: 60.0,
+            ..Opening::six(4.0)
+        }],
+        ..Shack::default()
+    }
+    .run(8.0);
+    hour(&said);
+
+    let six = Opening {
+        region: 6.0,
+        minutes: 150.0,
+        ..Opening::six(4.0)
+    };
+    let said = Shack {
+        region: vec![(Band::B20, steady)],
+        came: Some((4.4, Band::B6)),
+        mute: Some((4.7, 9.0)),
+        openings: vec![six],
+        ..Shack::default()
+    }
+    .run(6.0);
+    assert_eq!(said.alerts().len(), 1, "{:?}", said.alerts());
+    for h in [4.6, 5.0, 5.8] {
+        assert_eq!(standing(&said, "6m", h), Some(None), "still open at {h}");
+    }
+}
+
 /// Two or three stations now and then beside a feed that always reports many are no opening, as
 /// without the feed.
 #[test]

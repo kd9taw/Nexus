@@ -1984,18 +1984,14 @@ impl OpeningTracker {
         // A feed that is gone leaves its last reports behind for a short window. They are neither news
         // nor part of the usual: only the sorts of feed that are there now count, then and now. A
         // skimmer's report looks like a node's, so when one of the two goes, neither counts until
-        // what it left is out of the window. One that sent nothing in it, on any band, is mute and
-        // does not count either, if it is known to send more than a few.
+        // what it left is out of the window.
         let left = now < self.cluster_left.saturating_add(cfg.short_w);
-        let mute = |sort: usize| {
-            reports[sort] == 0 && self.notes.iter().any(|n| n.reports[sort] >= STEADY_FEED)
-        };
         let there = Now {
             feeds,
             connected,
             from: [
-                connected.region && !mute(0),
-                (connected.rbn || connected.nodes) && !left && !mute(1),
+                connected.region,
+                (connected.rbn || connected.nodes) && !left,
             ],
             reports,
         };
