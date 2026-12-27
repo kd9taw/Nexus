@@ -214,8 +214,8 @@ const until = async (p, what, expr, ms = 120_000) => {
   await shot(p, `never ${what}`)
   throw new Error(`never: ${what}. ${why}`)
 }
-/** Every page's clock starts here, with the sun and the moon together over New Guinea, far from both stations, and runs on: a
- *  name keeps off them, and by the real clock a control went red in the hours the moon stood where a name goes. */
+/** Every page's clock starts here, with the sun and the moon together over inland Queensland, far from every station here but New
+ *  Zealand's, and runs on: a name keeps off them, and by the real clock a control went red in the hours the moon stood where a name goes. */
 const CLOCK = `{ const Real = Date, off = ${Date.UTC(2026, 11, 9, 2, 20)} - Real.now(); globalThis.Date = class extends Real { constructor(...a) { if (a.length) super(...a); else super(Real.now() + off) } static now() { return Real.now() + off } } }`
 /** The app in a Chrome started at two device pixels per CSS pixel. A page only told so by the protocol is not enough: there
  *  the 2-D maps' canvas is measured at one. */
