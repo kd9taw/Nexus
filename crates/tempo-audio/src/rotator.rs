@@ -750,8 +750,11 @@ fn or_again(addr: &str, pressed: AskedAt, said: std::io::Result<()>) -> std::io:
     said
 }
 
-/// Send the `S` of a STOP again until the rotator takes it, `until` is past, or something newer was
-/// asked for: a move, which is not this STOP's to end, or another STOP, which is tried on its own.
+/// Send the `S` of a STOP again until the rotator takes it, or until one of these ends it:
+/// - ⏱ `until` is past: [`STOP_AGAIN_FOR`] after the STOP, and no `S` is written later;
+/// - another STOP was pressed, which is tried on its own;
+/// - a newer move was WRITTEN, which is not this STOP's to end. One only asked for ends nothing: with
+///   rotctld still away it fails as the STOP did, and the mast would go on turning from before.
 fn stop_again(addr: &str, pressed: AskedAt, until: Instant) {
     let newer_move = |order: &mut Order| {
         let last = &order.link(addr).last;
@@ -759,8 +762,7 @@ fn stop_again(addr: &str, pressed: AskedAt, until: Instant) {
     };
     let sent = Cell::new(false);
     let still = |order: &mut Order| {
-        let link = order.link(addr);
-        let newer = link.by_hand.max(link.stopped) > pressed.press;
+        let newer = order.link(addr).stopped > pressed.press;
         if newer || newer_move(order) || Instant::now() >= until {
             return Err(std::io::Error::other(REPLACED));
         }
@@ -2967,10 +2969,26 @@ mod tests {
         again.join().expect("it ended");
     }
 
-    /// The STOP that is tried again ends with its time, a newer STOP or a newer move, one that is
-    /// still asking its questions included. It is never sent behind such a move.
+    /// ⭐ …and a new move that failed too does not end it: nothing took the STOP's place, and the
+    /// antenna may still be turning from before.
     #[test]
-    fn a_stop_is_not_sent_again_once_something_newer_was_asked_for() {
+    fn a_stop_not_taken_is_not_dropped_for_a_move_that_never_went_out() {
+        let l = one_that_goes_away();
+        let at = l.local_addr().expect("its address");
+        let (addr, _rx, end) = crowd_on(l, g5500);
+        goes_away(&addr, end);
+        stop_twice(&addr, asked_now()).expect_err("rotctld is away");
+        turn_by_hand(&addr, asked_now(), true, Some(90.0), Some(30.0)).expect_err("still away");
+        let back = TcpListener::bind(at).expect("its own port");
+        let (_addr, rx, _end) = crowd_on(back, g5500);
+        std::thread::sleep(4 * STOP_AGAIN_EVERY);
+        assert_eq!(lines(&rx), ["S"], "the STOP, once, and no move by itself");
+    }
+
+    /// The STOP that is tried again ends with its time, a newer STOP or a newer move that was
+    /// written. It is never sent behind such a move.
+    #[test]
+    fn a_stop_is_not_sent_again_once_something_newer_was_written() {
         let refuses = |cmd: &str| match cmd {
             "S" => "RPRT -6\n".to_string(),
             _ => g5500(cmd),
@@ -2993,9 +3011,11 @@ mod tests {
             assert!(!again.is_finished(), "CONTROL: it goes on");
             match newer {
                 "a hand move" => {
-                    let mut order = order();
-                    let press = order.next();
-                    order.link(&addr).by_hand = press; // asked for, nothing written yet
+                    let asked = asked_now();
+                    order().link(&addr).by_hand = asked.press; // nothing written yet
+                    std::thread::sleep(2 * STOP_AGAIN_EVERY);
+                    assert!(!again.is_finished(), "a move only asked for has ended it");
+                    point_azel_since(&addr, asked, 20.0, 30.0).expect("asked for after the STOP");
                 }
                 "a tracker" => point_azel_since(&addr, asked_now().step_now(), 20.0, 30.0)
                     .expect("asked for after the STOP"),
@@ -3004,7 +3024,7 @@ mod tests {
                 }
             }
             ended(again, newer);
-            if newer == "a tracker" {
+            if newer != "a STOP" {
                 let last = lines(&rx).pop();
                 assert_eq!(last.as_deref(), Some("P 20.0 30.0"));
             }
