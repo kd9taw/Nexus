@@ -353,6 +353,16 @@ pub(crate) fn note_rescue(addr: &str) {
     }
 }
 
+/// How many commands [`note_rescue`] has counted for `addr` since its last line.
+#[cfg(test)]
+pub(crate) fn rescues(addr: &str) -> u32 {
+    let links = LINKS.lock().expect("the links");
+    links
+        .as_ref()
+        .and_then(|l| l.get(addr))
+        .map_or(0, |w| w.rescues)
+}
+
 /// Did rotctld answer that its own port to the controller is broken (`RPRT -6`, an I/O error)?
 /// `Some(false)` for any other answer; `None` for no evidence either way: rotctld itself did not
 /// answer (rotctld down, or Nexus's own deadline), or it answered `RPRT -5`.

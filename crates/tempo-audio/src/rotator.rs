@@ -2140,6 +2140,8 @@ mod tests {
             lines(&rx),
             ["P 10.0 30.0", "P 10.0 30.0", "S", "S", "p", "p"]
         );
+        // The first is said at once, the other two wait for the next line of the minute.
+        assert_eq!(watch::rescues(&addr), 2, "each one is counted for the log");
         // The stand-in really resets: twice in a row, that is the error.
         let (addr, _rx) = script(2, |_| "RESET".to_string());
         let e = stop(&addr).expect_err("dropped twice");
