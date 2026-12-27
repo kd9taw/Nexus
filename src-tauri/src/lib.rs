@@ -140,6 +140,8 @@ mod mail;
 mod one_copy;
 /// The Open Spotting Network trial's worker: score requests and outcome uploads, off by default.
 mod osn;
+/// The station report card, asked for by the operator's press alone: its HTTP and its commands.
+mod osn_card;
 /// The Open Spotting Network's band figures: the thread that asks for them, and what the screens read.
 mod osn_figures;
 /// Parsec presence mode's watcher thread: stop latched transmissions when the operator's Parsec
@@ -64669,6 +64671,8 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         osn::osn_delete_unsent_heard,
         osn::osn_antenna_kind,
         osn::osn_station_preview,
+        osn_card::osn_card_state,
+        osn_card::osn_card_ask,
         osn_figures::osn_figures_state,
         osn_figures::osn_bands,
         osn_figures::osn_dxcc,

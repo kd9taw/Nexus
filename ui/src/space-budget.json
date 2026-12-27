@@ -2302,6 +2302,97 @@
         }
       },
       "unclassified": false
+    },
+    "card": {
+      "kind": "other",
+      "enforce": false,
+      "floors": {
+        "1366×768": {
+          "content": 87,
+          "unalloc": 2.6,
+          "top": 90,
+          "bottom": 12,
+          "strips": {
+            ".shell-bar": 44,
+            ".shell-row": 34
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "1920×1080": {
+          "content": 90.4,
+          "unalloc": 2.2,
+          "top": 90,
+          "bottom": 12,
+          "strips": {
+            ".shell-bar": 44,
+            ".shell-row": 34
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×2160 @150 % maximised": {
+          "content": 92.5,
+          "unalloc": 1.7,
+          "top": 90,
+          "bottom": 12,
+          "strips": {
+            ".shell-bar": 44,
+            ".shell-row": 34
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3440×1440": {
+          "content": 92.9,
+          "unalloc": 1.5,
+          "top": 90,
+          "bottom": 12,
+          "strips": {
+            ".shell-bar": 44,
+            ".shell-row": 34
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×1600": {
+          "content": 93.6,
+          "unalloc": 1.4,
+          "top": 90,
+          "bottom": 12,
+          "strips": {
+            ".shell-bar": 44,
+            ".shell-row": 34
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×2160": {
+          "content": 95.2,
+          "unalloc": 1.1,
+          "top": 90,
+          "bottom": 12,
+          "strips": {
+            ".shell-bar": 44,
+            ".shell-row": 34
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "5120×2160": {
+          "content": 95.3,
+          "unalloc": 1,
+          "top": 90,
+          "bottom": 12,
+          "strips": {
+            ".shell-bar": 44,
+            ".shell-row": 34
+          },
+          "tails": 0,
+          "tailPx": 0
+        }
+      },
+      "unclassified": false
     }
   },
   "lowerings": [

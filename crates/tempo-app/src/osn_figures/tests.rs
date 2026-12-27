@@ -1769,3 +1769,52 @@ fn a_pass_asks_the_server_and_takes_its_answer() {
     );
     assert_eq!(look(&mut lock(&m), Route::Reach, T).phase, Phase::Current);
 }
+
+/// Settings says of the band figures that a callsign the network does not take leaves them alone,
+/// and, on a status line with nothing to report, that they are not counted there. So both are held:
+/// they are asked for under such a callsign, in CW, where no score is, and before anything was
+/// decoded, and none of it reaches the line. If they ever stop, those sentences change
+/// (`osn.settings.status.notAmateur` and `.none`).
+#[test]
+fn a_refused_callsign_or_a_silent_status_line_does_not_stop_them() {
+    for (call, mode, refused) in [
+        ("W9XYZ1", "FT8", true),
+        ("W9XYZ", "CW", false),
+        ("W9XYZ", "FT8", false),
+    ] {
+        let mut s = station();
+        s.mycall = call.into();
+        let mut o = crate::osn::Osn::new("1.2.3");
+        o.configure(crate::osn::Context {
+            switches: s.osn_switches(false),
+            call: s.mycall.clone(),
+            grid: s.mygrid.clone(),
+            band: Some("20m".into()),
+            mode: mode.into(),
+            ..Default::default()
+        });
+        assert_eq!(o.stopped_for().is_some(), refused, "{call} {mode}");
+        assert_eq!(o.status_line().is_empty(), !refused, "{call} {mode}");
+        assert!(o.score_request(T).is_none(), "{call} {mode}: no score");
+
+        let m = Mutex::new(figures(Context::from_settings(&s, false)));
+        for route in ROUTES {
+            look(&mut lock(&m), route, T);
+        }
+        let getter = Canned::default();
+        for now in [T, T + 1, T + 2] {
+            pass(&m, &getter, "", || now);
+        }
+        let mut asked = getter.asked.into_inner();
+        asked.sort();
+        assert_eq!(
+            asked,
+            [
+                "/v0/bands/now?field=EN",
+                "/v0/dxcc/next?field=EN",
+                "/v0/reach?square=EN&band=20m"
+            ],
+            "{call} {mode}"
+        );
+    }
+}

@@ -19,6 +19,8 @@
 // starts, arms or directs a transmission.
 export const API_NOT_TRANSMIT: readonly string[] = [
   'addFreqMarker', 'addRadio', 'allTxtLocation', 'answerRemoteAutostartOffer', 'appVersion',
+  // One request to the Open Spotting Network's server for a report card; nothing reaches the radio.
+  'askOsnCard',
   'applyConfirmationCheck', 'applyLogFixes', 'applyParkStates', 'archiveConversation', 'askLog', 'benchRoadSwitch',
   'bulkEditApply', 'bulkEditPreview', 'callbookCacheClear', 'callbookCacheCount', 'callbookRefresh',
   'callbookUpdateCancel', 'callbookUpdatePreview', 'callbookUpdateStart', 'callbookUpdateStatus',
@@ -54,7 +56,7 @@ export const API_NOT_TRANSMIT: readonly string[] = [
   'getFeedHealth', 'getFreqMarkers', 'getGettingOut', 'getIotaGroups', 'getIotaIslands', 'getIotaListStatus',
   'getIotaOffer', 'getIssPass', 'getJourney', 'getJs8State', 'getJttyState', 'getKc2gMuf', 'getKpForecast',
   'getLicensedBandPlan', 'getLogStats', 'getLogTimeline', 'getLotwUsersStatus', 'getMeters', 'getMoonStatus',
-  'getNeedAlerts', 'getOpeningsLog', 'getOsnBands', 'getOsnDxcc', 'getOsnFiguresState', 'getOsnNotices', 'getOsnReach', 'getOsnScores', 'getOsnStationPreview', 'getOsnView', 'getOtaMapSpots', 'getOtaSpots', 'getPathOutlook', 'getPathRegions', 'getPca',
+  'getNeedAlerts', 'getOpeningsLog', 'getOsnBands', 'getOsnCardState', 'getOsnDxcc', 'getOsnFiguresState', 'getOsnNotices', 'getOsnReach', 'getOsnScores', 'getOsnStationPreview', 'getOsnView', 'getOtaMapSpots', 'getOtaSpots', 'getPathOutlook', 'getPathRegions', 'getPca',
   'getPortlessRigModels', 'getPotaActivator', 'getPrivilegeSpans', 'getPropagation', 'getPskState',
   'getPttMicDataRigModels', 'getRemoteStationStatus', 'getRfFrame', 'getRigModels', 'getRttyScope', 'getRttyState',
   'getSatDetail', 'getSatPassNeeds', 'getSatSchedule', 'getSatSked', 'getSatTrackStatus', 'getSatTransponder',
