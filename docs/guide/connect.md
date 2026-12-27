@@ -603,7 +603,8 @@ while and then sends again can set off an alert though no band opened.
 
 What you decode yourself is compared only with your own decodes. So an opening you hear is announced
 as soon with a feed as without one, also when the others' reports do not change. It is announced
-once, whether you or the feed showed it first, and goes on for as long as either shows it.
+once, whether you or the feed showed it first, and goes on for as long as either shows it. If the
+band is already listed as open, because you or the feed showed it earlier, there is no second alert.
 
 A radio that is switched off does not count as hearing nobody. Nexus sees that when the sound from
 it stops, or when rig control stops answering. If your sound interface keeps running without the
