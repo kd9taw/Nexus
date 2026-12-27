@@ -10824,7 +10824,7 @@ export const ES: PartialCatalog = {
   "spots.filter.clear.title": "Limpiar todos los filtros",
   "spots.filter.worked.label": "Ocultar trabajadas",
   "spots.filter.worked.hidden": "Ocultar trabajadas · {{count}}",
-  "spots.filter.worked.title": "Oculta las estaciones que registraste en el periodo elegido al lado, en cualquier banda o modo. «Hoy (UTC)» vuelve a empezar a las 0000Z; «Siempre» oculta para siempre una estación ya registrada. Si una estación aún te da algo nuevo aquí, se muestra y su fila dice qué. Las que vigilas también se muestran. Durante un concurso oculta solo los duplicados de ese concurso, sea cual sea el periodo.",
+  "spots.filter.worked.title": "Oculta las estaciones que registraste en el periodo elegido al lado, en cualquier banda o modo. «Hoy (UTC)» vuelve a empezar a las 0000Z; «Siempre» oculta para siempre una estación ya registrada. Si una estación aún te da algo nuevo aquí, se muestra y su fila dice qué. Las que vigilas también se muestran. Durante un concurso oculta solo los duplicados de ese concurso, sea cual sea el periodo. Si una estación vuelve a contar desde otro condado o locator, no oculta nada.",
   "spots.filter.workedWindow.aria": "Trabajada dentro de",
   "spots.filter.workedWindow.title": "Hasta dónde llega «trabajada»",
   "spots.filter.workedWindow.any": "En cualquier momento",

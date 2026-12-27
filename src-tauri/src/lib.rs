@@ -39789,16 +39789,22 @@ struct SpotRow {
     /// default window. Decided here from unix seconds rather than by a browser, so a Remote
     /// browser in another time zone and every window at the shack agree on when the day turns.
     worked_today_utc: bool,
-    /// One of those contacts was on THIS spot's band, in any mode
+    /// One of those contacts, or the running contest's, was on THIS spot's band, in any mode
     /// (`tempo_app::engine::Engine::worked_on_band`). A first contact is unconfirmed until its QSL
     /// comes, so the Needed board names the station just worked for the confirmation, and with this
     /// set that alone is no reason to keep it under Hide worked (the Call Roster's rule, #350).
     worked_band: bool,
     /// While a contest runs: this station is already in the CONTEST's log here, by that contest's
-    /// own dupe rule (`tempo_app::engine::Engine::contest_spot_dupe`), so Hide worked asks this and
+    /// own dupe rule (`tempo_app::engine::Engine::contest_spot_dupes`), so Hide worked asks this and
     /// not the contacts above. `None`, and off the wire, outside a contest.
     #[serde(skip_serializing_if = "Option::is_none")]
     contest_dupe: Option<bool>,
+    /// The contact behind that dupe was on THIS spot's band and mode
+    /// (`tempo_core::fieldday::SpotDupe::on_band_and_mode`), so what the Needed board still wants
+    /// here is out of date: it knows no contest contact before the contest is merged. A dupe without
+    /// it can still be needed on this band or mode.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    contest_worked_here: bool,
     /// ⭐ While a contest runs: the multipliers working this station here would add, by the
     /// contest's own scoring (`tempo_core::fieldday::SpotMults`). Empty, and off the wire,
     /// outside a contest and for a station that adds none.
@@ -39941,6 +39947,7 @@ fn program_spot_row(
         worked_today_utc: false,
         worked_band: false,
         contest_dupe: None,
+        contest_worked_here: false,
         contest_mults: Vec::new(),
         contest_predicted: Vec::new(),
         tci: Some(p.program),
@@ -40103,24 +40110,25 @@ fn read_spots_with(
                     .collect()
             })
             .unwrap_or_default();
-        // While a contest runs, which spots are its dupes, by call, band and mode class: asked of the
-        // contest log's own index, one lookup each. `None` outside a contest.
-        let contest_dupes: Option<std::collections::HashSet<(String, &'static str, &'static str)>> =
-            eng.as_ref()
-                .filter(|e| e.contest_spot_dupe("", "", "").is_some())
-                .map(|e| {
-                    recent
-                        .iter()
-                        .filter_map(|cs| {
-                            let freq = cs.freq_mhz();
-                            let band = propagation::Band::from_mhz(freq)?.label();
-                            let mode = propagation::classify_spot_mode(freq, &cs.dx_call).label();
-                            let class = spot_contest_class(mode);
-                            (e.contest_spot_dupe(&cs.dx_call, band, class) == Some(true))
-                                .then(|| (cs.dx_call.clone(), band, class))
-                        })
-                        .collect()
-                });
+        // While a contest runs, which spots are its dupes, in the order of `recent`: asked of the
+        // contest log's own index. `None` outside a contest.
+        let contest_dupes: Option<Vec<Option<tempo_core::fieldday::SpotDupe>>> =
+            eng.as_ref().and_then(|e| e.contest_spot_dupes()).map(|d| {
+                recent
+                    .iter()
+                    .map(|cs| {
+                        let freq = cs.freq_mhz();
+                        let band = propagation::Band::from_mhz(freq)?.label();
+                        let mode = propagation::classify_spot_mode(freq, &cs.dx_call).label();
+                        d.ask(
+                            &cs.dx_call,
+                            band,
+                            spot_contest_class(mode),
+                            cs.skimmer_mode(),
+                        )
+                    })
+                    .collect()
+            });
         // The contest's earned multipliers, built once here (one pass over the contest log)
         // and asked about each spot below with the lock released. `None` outside a contest.
         let contest_mults = eng.as_ref().and_then(|e| e.contest_spot_mults());
@@ -40161,7 +40169,8 @@ fn read_spots_with(
     > = std::collections::HashMap::new();
     let mut rows: Vec<SpotRow> = recent
         .into_iter()
-        .map(|cs| {
+        .enumerate()
+        .map(|(i, cs)| {
             let freq = cs.freq_mhz();
             let band = propagation::Band::from_mhz(freq)
                 .map(|b| b.label().to_string())
@@ -40198,14 +40207,10 @@ fn read_spots_with(
                 spot_voice_origins(&cs.spotter, &cs.corroborators);
             let (worked_ago_secs, worked_today_utc) =
                 spot_worked(last_worked.get(&cs.dx_call).copied(), now);
-            let worked_band = propagation::Band::from_mhz(freq)
-                .is_some_and(|b| worked_here.contains(&(cs.dx_call.clone(), b.label())));
-            let contest_dupe = contest_dupes.as_ref().map(|dupes| {
-                propagation::Band::from_mhz(freq).is_some_and(|b| {
-                    let class = spot_contest_class(mode_label);
-                    dupes.contains(&(cs.dx_call.clone(), b.label(), class))
-                })
-            });
+            let dupe = contest_dupes.as_ref().and_then(|d| d[i]);
+            let worked_band = dupe.is_some_and(|d| d.on_band)
+                || propagation::Band::from_mhz(freq)
+                    .is_some_and(|b| worked_here.contains(&(cs.dx_call.clone(), b.label())));
             let (contest_mults, contest_predicted) = match &contest_mults {
                 Some(probe) => {
                     let class = spot_contest_class(mode_label);
@@ -40279,7 +40284,8 @@ fn read_spots_with(
                 worked_ago_secs,
                 worked_today_utc,
                 worked_band,
-                contest_dupe,
+                contest_dupe: contest_dupes.is_some().then_some(dupe.is_some()),
+                contest_worked_here: dupe.is_some_and(|d| d.on_band_and_mode),
                 contest_mults,
                 contest_predicted,
                 tci: None,
@@ -85611,6 +85617,222 @@ mod tests {
         let mut off = tempo_app::engine::Engine::with_settings(settings("arrlfd", false));
         off.set_mode("fieldday-sp").expect("the log opens");
         assert_eq!(dupes(off), vec![[None; 3]; 3], "Contest mode off");
+    }
+
+    /// ⭐ **A dupe can still be needed, and its spot says where the contest has the contact** (#752).
+    /// Sweepstakes counts a station once in all: Hawaii worked on 20 m is a dupe on 40 m, where the
+    /// logbook has none of it. CQ WW counts it once per band: a German worked on 20 m CW is one on
+    /// 20 m SSB, a new mode. On the band and mode of the contact itself the need is only out of date.
+    /// The answer is the same with the contest merged into the logbook or not.
+    #[test]
+    fn a_contest_dupe_says_whether_its_contact_was_on_this_very_band_and_mode() {
+        use propagation::NeedTag::{self, NewBand, NewMode};
+        use std::sync::{Arc, Mutex};
+        use tempo_net::cluster::{ClusterSpot, SpotBuffer};
+        let _ = tempo_core::contest::install_call_resolver(crate::contest_place_call);
+        let ss = [
+            ("NR", "12"),
+            ("PREC", "A"),
+            ("CALL", "KH6LC"),
+            ("CK", "71"),
+            ("SEC", "PAC"),
+        ];
+        let ww = [("RST", "599"), ("ZN", "14")];
+        let fd = [("CLASS", "2A"), ("SECTION", "CT")];
+        // What the row says: a dupe, its contact on this very band and mode, worked on this band.
+        let (same, other_mode, other_band, no) = (
+            (true, true, true),
+            (true, false, true),
+            (true, false, false),
+            (false, false, false),
+        );
+        // The contest, its exchange, the station, the contact, the spot, and the need left there.
+        #[allow(clippy::type_complexity)]
+        let cases: [(
+            &str,
+            &[(&str, &str)],
+            &str,
+            (&str, Option<&str>),
+            (f64, &str),
+            _,
+            Option<NeedTag>,
+        ); 9] = [
+            (
+                "arrlss_cw",
+                &ss,
+                "KH6LC",
+                ("CW", None),
+                (14_025.0, ""),
+                same,
+                None,
+            ),
+            (
+                "arrlss_cw",
+                &ss,
+                "KH6LC",
+                ("CW", None),
+                (7_025.0, ""),
+                other_band,
+                Some(NewBand),
+            ),
+            (
+                "cqww_cw",
+                &ww,
+                "DL1ABC",
+                ("CW", None),
+                (14_025.0, ""),
+                same,
+                None,
+            ),
+            (
+                "cqww_cw",
+                &ww,
+                "DL1ABC",
+                ("CW", None),
+                (14_250.0, ""),
+                other_mode,
+                Some(NewMode),
+            ),
+            (
+                "cqww_cw",
+                &ww,
+                "DL1ABC",
+                ("CW", None),
+                (7_025.0, ""),
+                no,
+                Some(NewBand),
+            ),
+            // Field Day counts the digital modes as one, the Needed board each on its own.
+            (
+                "arrlfd",
+                &fd,
+                "K1IN",
+                ("DIG", Some("RTTY")),
+                (14_085.0, "RTTY 20 dB"),
+                same,
+                None,
+            ),
+            (
+                "arrlfd",
+                &fd,
+                "K1IN",
+                ("DIG", Some("RTTY")),
+                (14_074.0, "FT8 -6 dB"),
+                other_mode,
+                Some(NewMode),
+            ),
+            // A person's spot names no exact mode, so the class decides.
+            (
+                "arrlfd",
+                &fd,
+                "K1IN",
+                ("DIG", Some("RTTY")),
+                (14_085.0, ""),
+                same,
+                None,
+            ),
+            (
+                "arrlfd",
+                &fd,
+                "K1IN",
+                ("DIG", Some("RTTY")),
+                (14_025.0, ""),
+                no,
+                Some(NewMode),
+            ),
+        ];
+        for (event, exchange, call, (class, submode), (khz, comment), says, need) in cases {
+            for merged in [false, true] {
+                let at = format!("{event}: {call} at {khz} {comment}, merged {merged}");
+                let mut e =
+                    tempo_app::engine::Engine::with_settings(tempo_app::settings::Settings {
+                        mycall: "W9XYZ".into(),
+                        fd_event: event.into(),
+                        fd_active: true,
+                        fd_class: "1D".into(),
+                        fd_section: "IL".into(),
+                        contest_check: "74".into(),
+                        contest_category_assisted: "ASSISTED".into(),
+                        contest_category_power: "LOW".into(),
+                        contest_cq_zone: 4,
+                        contest_qth_state: "WI".into(),
+                        mygrid: "EN52".into(),
+                        band: "20m".into(),
+                        dial_mhz: 14.025,
+                        ..Default::default()
+                    });
+                // The state read off the call, as the app does.
+                e.set_state_resolver(super::subdivision_hint);
+                let opening = Mutex::new(e);
+                tempo_app::engine::act_opening_session(
+                    &opening,
+                    |_| true,
+                    |e| e.set_mode("fieldday-sp").map_err(|why| why.to_string()),
+                    |_| (),
+                )
+                .expect("the contest starts");
+                let mut e = opening.into_inner().unwrap();
+                let fields: Vec<(String, String)> = exchange
+                    .iter()
+                    .map(|(k, v)| (k.to_string(), v.to_string()))
+                    .collect();
+                assert_eq!(
+                    e.contest_log_manual(call, &fields, class, submode),
+                    Ok(true)
+                );
+                if merged {
+                    e.fd_merge_to_general().expect("merges");
+                }
+                let engine: SharedEngine = Arc::new(Mutex::new(e));
+                let mut buf = SpotBuffer::new(10);
+                buf.push(ClusterSpot {
+                    spotter: "W3LPL".into(),
+                    dx_call: call.into(),
+                    freq_khz: khz,
+                    comment: comment.into(),
+                    time_utc: None,
+                    received_unix: crate::now_unix() as u64,
+                    corroborators: Vec::new(),
+                    rbn: !comment.is_empty(),
+                });
+                let spots: crate::SharedSpots = Arc::new(Mutex::new(buf));
+                let rows = crate::read_spots_with(&spots, &engine, false, &|| None).expect("rows");
+                let r = &rows[0];
+                let dupe = r.contest_dupe == Some(true);
+                assert_eq!(
+                    (dupe, r.contest_worked_here, dupe && r.worked_band),
+                    says,
+                    "{at}"
+                );
+                // What the logbook still wants there, once it has the contact.
+                if merged {
+                    let live: crate::SharedLivePaths =
+                        Arc::new(Mutex::new(propagation::LiveSpots::default()));
+                    let region = crate::SharedRegionPaths(Arc::new(Mutex::new(
+                        propagation::LiveSpots::default(),
+                    )));
+                    let ota: crate::SharedOtaSpots =
+                        Arc::new(Mutex::new(std::collections::HashMap::new()));
+                    let alerts = crate::read_need_alerts(
+                        engine_lock(&engine),
+                        &Default::default(),
+                        &live,
+                        &region,
+                        &spots,
+                        &ota,
+                    )
+                    .expect("the board reads");
+                    let tags = tags_on(&alerts, call, &r.band);
+                    match need {
+                        Some(tag) => assert!(tags.contains(&tag), "{at}: {tags:?}"),
+                        None => assert!(
+                            tags.iter().all(|t| *t == NeedTag::Confirm),
+                            "{at}: {tags:?}"
+                        ),
+                    }
+                }
+            }
+        }
     }
 
     /// ⭐ **While a contest runs, a spot carries the multipliers working it would add** — by the

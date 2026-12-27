@@ -117,9 +117,15 @@ them work in opposite directions, which is the thing to learn:
   as well — *Hide worked · 2*. Nexus remembers the period you picked after a restart.
   **While Contest mode is on**, it hides only that contest's dupes, by the contest's own rule and
   whatever the period: a station you worked before the contest shows, and so does one that is a
-  new contact on this band or mode. In a contest where a station counts again from another county
-  or grid (the QSO parties, the ARRL VHF contests) it hides nothing, because a spot does not say
-  where the station is. With Hide worked off, a dupe is marked **DUPE**.
+  new contact on this band or mode. A dupe you still need stays too, marked **DUPE** with what it
+  gives you: Sweepstakes counts a station once in all, so Hawaii worked on 20 m is a dupe on 40 m,
+  where it may still be a new band for you. It goes only on the band and mode you worked it on in
+  the contest, or where you need nothing more from it. In a contest where a station counts again
+  from another county or grid (the QSO parties, the ARRL VHF contests) it hides nothing, not even
+  a station you just worked, because a spot does not say where the station is. With Hide worked
+  off, every dupe is marked **DUPE**. When you turn Contest mode off, Hide worked goes by the
+  period again, and the stations of the contest count as worked once its log is merged into your
+  logbook.
 - **Clear** wipes the chips, the privileges toggle, the continent filter and Hide worked. **It does not touch the search box**
   — that is the one thing Clear leaves alone.
 

@@ -505,12 +505,13 @@ function SpotsPanelView({ spots, bandPlan, selectedCall, onSelect, onWork, onPop
       // mode stays whatever the log says, which is what makes hiding by callsign safe. So does
       // a station on your watch list — it counts as a need, worked or not (maintainer,
       // 2026-09-23), as it does under the Call Roster's Hide worked. In a contest worked is a dupe
-      // there (`workedAsHidden`), and no need saves one: the needs are read off the logbook, which has
-      // no contest contact until the contest is merged into it, so they would keep every dupe.
+      // there (`workedAsHidden`). Many contests count a dupe wider than a need, once per band or once in
+      // all, so a need saves one too (#752), but not on the band and mode of the contest contact itself:
+      // the needs are read off the logbook, which has no contest contact until the contest is merged into it.
       if (
         hideWorked &&
         workedAsHidden(s, workedWindow) &&
-        (s.contestDupe || !neededHere(needsByCall.get(s.call.toUpperCase()), s.band, s.submode ?? s.mode, s.workedBand)) &&
+        (s.contestWorkedHere || !neededHere(needsByCall.get(s.call.toUpperCase()), s.band, s.submode ?? s.mode, s.workedBand)) &&
         !watchOf({ call: s.call, entity: s.entity, grid: s.grid })
       ) {
         // Not one My bands would still hold back: the count is what one click brings back.
@@ -847,7 +848,7 @@ function SpotsPanelView({ spots, bandPlan, selectedCall, onSelect, onWork, onPop
             // Why Hide worked leaves this worked station on the board: the need it still has here. The
             // watch list has its own mark in the cell, and so has an IOTA need when this row's comment
             // names the island; another spot of the station may be the one that does.
-            const keptFor = workedAge
+            const keptFor = workedAge || (s.contestDupe && !s.contestWorkedHere)
               ? needHere(needsByCall.get(s.call.toUpperCase()), s.band, s.submode ?? s.mode, s.workedBand)
               : null
             const iotaSaid = s.iota != null && iotaNeeded(needsByCall.get(s.call.toUpperCase()), s.iota)

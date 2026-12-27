@@ -23,7 +23,7 @@ const snapshot = {
   recentDecodes: [], harqRescues: 0, logTick: 1,
 } as unknown as AppSnapshot
 
-const state = vi.hoisted(() => ({ needs: [] as unknown[] }))
+const state = vi.hoisted(() => ({ needs: [] as unknown[], contest: null as null | object }))
 
 const worked = {
   call: 'W6A', entity: 'United States', zone: 5, state: null, band: '20m', freqMhz: 14.025,
@@ -66,7 +66,7 @@ vi.mock('./api', async (importOriginal) => {
     getKpForecast: vi.fn(async () => ({ points: [] })),
     uiStateLoad: vi.fn(async () => ({})),
     uiStateSave: vi.fn(async () => ({})),
-    getAllSpots: vi.fn(async () => [worked, fresh]),
+    getAllSpots: vi.fn(async () => [{ ...worked, ...state.contest }, fresh]),
     getNeedAlerts: vi.fn(async () => state.needs),
     getPropagation: vi.fn(async () => null),
     getFeedHealth: vi.fn(async () => null),
@@ -102,6 +102,7 @@ beforeEach(() => {
   localStorage.setItem('nexus.features.v1', JSON.stringify({ profile: 'custom', enabled: { spots: true } }))
   localStorage.setItem('nexus.needed.autopop', 'off')
   state.needs = []
+  state.contest = null
   globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver
   window.matchMedia = ((q: string) => ({
     matches: false, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {},
@@ -137,6 +138,17 @@ describe('Hide worked in the shipped app', () => {
   // #752: a contact made a moment ago is unconfirmed, and the needs say so on its own row.
   it('and the confirmation of the contact just made does not rescue it', async () => {
     state.needs = [needOn('20m', ['Confirm'])]
+    await spots()
+    expect(screen.queryByText('W6A')).toBeNull()
+  })
+
+  it('in a contest a dupe the Needed board still wants stays, and one worked on this band and mode goes', async () => {
+    state.needs = [needOn('20m')]
+    state.contest = { contestDupe: true }
+    await spots()
+    expect(screen.queryByText('W6A')?.closest('[role="row"]')?.textContent).toContain('DUPE')
+    cleanup()
+    state.contest = { contestDupe: true, contestWorkedHere: true }
     await spots()
     expect(screen.queryByText('W6A')).toBeNull()
   })

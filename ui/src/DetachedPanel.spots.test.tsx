@@ -220,6 +220,19 @@ describe("the Spots window and the dashboard window's Spots box are one board", 
     }
   })
 
+  it('and in a contest a dupe the Needed board still wants stays on both, marked DUPE (#752)', async () => {
+    const dupe = { workedAgoSecs: undefined, workedTodayUtc: false, contestDupe: true }
+    backend.spots = [...SPOTS, { ...WORKED[0], ...dupe }, { ...WORKED[1], ...dupe, contestWorkedHere: true }]
+    backend.needs = [need('W7B', ['NewEntity'], 14.03), need('W6A', ['NewEntity'], 14.035)]
+    for (const [panel, root] of [['spots', windowBoard], ['connect', box]] as const) {
+      window.history.replaceState(null, '', `/?panel=${panel}`)
+      const r = render(<DetachedPanel panel={panel} />)
+      await waitFor(() => expect(rowIn(root, 'W7B')()?.textContent, `${panel}: needed on another mode`).toContain('DUPE'))
+      expect(callsIn(root()), `${panel}: worked on this band and mode`).not.toContain('W6A')
+      r.unmount()
+    }
+  })
+
   it('both offer Spot me', async () => {
     for (const [panel, root] of [['spots', windowBoard], ['connect', box]] as const) {
       window.history.replaceState(null, '', `/?panel=${panel}`)

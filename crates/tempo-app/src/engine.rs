@@ -43727,19 +43727,16 @@ contact yourself."
         Some(station.log.spot_mults())
     }
 
-    /// Whether a station spotted on `band` in contest class `mode_class` (`CW` | `PH` | `DIG`) is a
-    /// dupe in the running contest, by the contest log's own index and rule
-    /// ([`tempo_core::fieldday::FieldDayLog::worked_key`]). `None` while no contest runs: Contest
-    /// mode off, also with its log still open for a contact on the air, as for the snapshot's
-    /// `field_day`. A rule that keys on the exchange (a county, a grid) answers `false`, since a
-    /// spot names none and the station may have moved.
-    pub fn contest_spot_dupe(&self, call: &str, band: &str, mode_class: &str) -> Option<bool> {
+    /// Which spotted stations are dupes in the running contest, by the contest log's own index and
+    /// rule ([`tempo_core::fieldday::SpotDupes`]). `None` while no contest runs: Contest mode off,
+    /// also with its log still open for a contact on the air, as for the snapshot's `field_day`. A
+    /// rule that keys on the exchange (a county, a grid) names no dupe, since a spot carries none and
+    /// the station may have moved.
+    pub fn contest_spot_dupes(&self) -> Option<tempo_core::fieldday::SpotDupes<'_>> {
         let Mode::FieldDay { station, .. } = &self.mode else {
             return None;
         };
-        self.settings
-            .fd_active
-            .then(|| station.log.worked_key(call, band, mode_class))
+        self.settings.fd_active.then(|| station.log.spot_dupes())
     }
 
     /// Serialize the in-progress Field Day contest log as ADIF for a durable

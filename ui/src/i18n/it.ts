@@ -2932,7 +2932,7 @@ export const IT: PartialCatalog = {
   "spots.filter.clear.title": "Cancella tutti i filtri",
   "spots.filter.worked.label": "Nascondi collegati",
   "spots.filter.worked.hidden": "Nascondi collegati · {{count}}",
-  "spots.filter.worked.title": "Nasconde le stazioni registrate nel periodo scelto qui accanto, su qualsiasi banda o modo. «Oggi (UTC)» riparte alle 0000Z; «Tutto il log» nasconde definitivamente una stazione già registrata. Una stazione che qui ti dà ancora qualcosa di nuovo resta visibile e la sua riga dice cosa. Restano visibili anche quelle che segui. Durante un contest nasconde solo i doppi di quel contest, qualunque sia il periodo.",
+  "spots.filter.worked.title": "Nasconde le stazioni registrate nel periodo scelto qui accanto, su qualsiasi banda o modo. «Oggi (UTC)» riparte alle 0000Z; «Tutto il log» nasconde definitivamente una stazione già registrata. Una stazione che qui ti dà ancora qualcosa di nuovo resta visibile e la sua riga dice cosa. Restano visibili anche quelle che segui. Durante un contest nasconde solo i doppi di quel contest, qualunque sia il periodo. Se una stazione conta di nuovo da un'altra contea o da un altro locatore, non nasconde nulla.",
   "spots.filter.workedWindow.aria": "Collegati entro",
   "spots.filter.workedWindow.title": "Fin dove arriva indietro «collegato»",
   "spots.filter.workedWindow.any": "Sempre",

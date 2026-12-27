@@ -12,8 +12,9 @@
 // screen.
 import { describe, it, expect, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent } from '@testing-library/react'
-import { SpotsPanel, WORKED_WINDOWS, neededHere, workedWithin } from './SpotsPanel'
-import type { NeedAlert, SpotRow } from '../types'
+import { SpotsPanel, WORKED_WINDOWS, neededHere, workedWithin, type SpotsPanelProps } from './SpotsPanel'
+import type { FieldDayStatus, NeedAlert, SpotRow } from '../types'
+import { saveWatchlist } from '../watchlist'
 import { t } from '../i18n'
 
 const spot = (call: string, over: Partial<SpotRow> = {}): SpotRow =>
@@ -148,6 +149,8 @@ describe('the UTC day says what it is', () => {
     expect(catalog['spots.filter.worked.title']).toContain(catalog['spots.filter.workedWindow.always'])
     // While a contest runs only its dupes count, and the help says so.
     expect(catalog['spots.filter.worked.title']).toMatch(/contest|concurso|concours|コンテスト|соревнован|比赛|比賽/i)
+    // And that it hides nothing where the contest counts a station again from another county or grid (nine of them).
+    expect(catalog['spots.filter.worked.title']).toMatch(/county|condado|comté|contea|カウンティ|округ|县|縣/i)
   }, 15_000) // a catalogue is a big file: 5 s was not enough to load one on a busy PC
 })
 
@@ -244,7 +247,8 @@ describe('while a contest runs', () => {
   const before = (over: Partial<SpotRow> = {}) =>
     spot('K1OLD', { workedAgoSecs: 3_000, workedTodayUtc: true, workedBand: true, contestDupe: false, ...over })
   /** Worked in it, and not in the logbook: contest contacts go there when the contest is merged. */
-  const inIt = (over: Partial<SpotRow> = {}) => spot('K1IN', { contestDupe: true, ...over })
+  const inIt = (over: Partial<SpotRow> = {}) =>
+    spot('K1IN', { contestDupe: true, contestWorkedHere: true, workedBand: true, ...over })
 
   it.each(WINDOWS)('a station worked before it shows, and one worked in it is hidden and counted (%s)', (w) => {
     panel([before(), inIt(), spot('K1NEW', { contestDupe: false })])
@@ -261,9 +265,80 @@ describe('while a contest runs', () => {
     expect(screen.getByText('K1OLD')).toBeTruthy()
   })
 
-  it('a dupe is hidden whatever the Needed board says, which does not know the contest contact', () => {
+  it('on the band and mode of the contact a dupe is hidden whatever the Needed board says, which does not know it', () => {
     panel([inIt()], [need('K1IN', '20m', 'CW', ['NewBand'])])
     expect(screen.queryByText('K1IN')).toBeNull()
+  })
+
+  // The two cases of the review, as the station sends them (`a_contest_dupe_says_whether_its_contact_was_on_this_very_
+  // band_and_mode` in src-tauri). A contest that counts a station once in all, or once per band, calls it a dupe where
+  // the logbook has nothing of it.
+  const HAWAII = spot('KH6LC', { band: '40m', freqMhz: 7.025, contestDupe: true, workedBand: false })
+  const GERMAN = spot('DL1ABC', { freqMhz: 14.25, mode: 'Phone', submode: null, contestDupe: true, workedBand: true })
+  const NEEDS = [need('KH6LC', '40m', 'CW', ['NewZone', 'NewState', 'NewBand']), need('DL1ABC', '20m', 'Phone', ['NewMode', 'Confirm'])]
+  const rowOf = (call: string) => screen.queryByText(call)?.closest('[role="row"]') ?? null
+  const tags = (call: string) => [...(rowOf(call)?.querySelectorAll('.spot-contest-tag, .sp-need, .need-watch') ?? [])].map((e) => e.textContent)
+  // The CW and Phone screens hand their pane the contest log as well.
+  const fieldDay = {
+    running: true,
+    dupeRule: { byCall: true, byBand: false, byModeClass: false, byFields: [], bySentFields: [] },
+    log: [{ call: 'KH6LC', band: '20m', mode: 'CW' }, { call: 'DL1ABC', band: '20m', mode: 'CW' }],
+  } as unknown as FieldDayStatus
+  const BOARDS: [string, Partial<SpotsPanelProps>][] = [
+    ['the Spots view', {}],
+    ['its Pop out', { poppedOut: true }],
+    ["Connect's box", { pane: { scope: 'connect' } }],
+    ['the CW screen', { pane: { scope: 'cw', modes: ['CW', 'Phone'] }, fieldDay }],
+    ['the Phone screen', { pane: { scope: 'phone', modes: ['CW', 'Phone'] }, fieldDay }],
+  ]
+  it.each(BOARDS)('a dupe the Needed board still wants stays, marked DUPE and with what it gives: %s', (_, host) => {
+    const board = (needAlerts: NeedAlert[]) => (
+      <SpotsPanel
+        spots={[HAWAII, GERMAN]}
+        bandPlan={[]}
+        selectedCall={null}
+        onSelect={() => {}}
+        onWork={() => {}}
+        needAlerts={needAlerts}
+        {...host}
+      />
+    )
+    const r = render(board(NEEDS))
+    expect(tags('KH6LC')).toEqual(['DUPE', 'ZONE'])
+    expect(tags('DL1ABC')).toEqual(['DUPE', 'MODE'])
+    // Nothing to gain any more: the same two rows go.
+    r.rerender(board([need('DL1ABC', '20m', 'Phone', ['Confirm'])]))
+    expect(rowOf('KH6LC')).toBeNull()
+    expect(rowOf('DL1ABC'), 'a confirmation alone, worked on this band').toBeNull()
+  })
+
+  it.each([
+    ['country', 'NewEntity'],
+    ['zone', 'NewZone'],
+    ['state', 'NewState'],
+    ['band', 'NewBand'],
+    ['mode', 'NewMode'],
+  ] as const)('a new %s keeps a dupe worked on another band or mode, and not one worked right here', (_, tag) => {
+    panel(
+      [spot('K1FAR', { contestDupe: true }), inIt(), spot('K1NONE', { contestDupe: true })],
+      [need('K1FAR', '20m', 'CW', [tag]), need('K1IN', '20m', 'CW', [tag])],
+    )
+    expect(rowOf('K1FAR')).not.toBeNull()
+    expect(rowOf('K1IN')).toBeNull()
+    expect(rowOf('K1NONE'), 'nothing needed').toBeNull()
+  })
+
+  it('a station on the watch list stays, a dupe or not', () => {
+    saveWatchlist([{ id: 'w-k1in', kind: 'call', value: 'K1IN' }])
+    panel([inIt(), spot('K1OTHER', { contestDupe: true, contestWorkedHere: true })])
+    expect(tags('K1IN')).toEqual(['WATCH', 'DUPE'])
+    expect(rowOf('K1OTHER'), 'the unwatched control').toBeNull()
+  })
+
+  it('with Hide worked off, a dupe worked right here names no need: it is out of date', () => {
+    panel([inIt()], [need('K1IN', '20m', 'CW', ['NewBand'])])
+    fireEvent.click(screen.getByRole('button', { name: t('spots.filter.worked.hidden', { count: 1 }) }))
+    expect(tags('K1IN')).toEqual(['DUPE'])
   })
 
   it('with Hide worked off a dupe says DUPE, and a station worked before the contest carries no worked mark', () => {

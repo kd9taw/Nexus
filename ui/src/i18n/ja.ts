@@ -3416,7 +3416,7 @@ export const JA: PartialCatalog = {
   "spots.filter.clear.title": "すべてのフィルターをクリア",
   "spots.filter.worked.label": "交信済みを隠す",
   "spots.filter.worked.hidden": "交信済みを隠す · {{count}}",
-  "spots.filter.worked.title": "隣で選んだ期間内にログした局を、バンドやモードに関係なく隠します。「今日 (UTC)」は0000Zに切り替わります。「常に」は一度ログした局をずっと隠します。ここでまだ新しいものが得られる局は表示され、その行に理由が出ます。ウォッチ中の局も表示されます。コンテスト中は、期間に関係なく、そのコンテストで重複となる局だけを隠します。",
+  "spots.filter.worked.title": "隣で選んだ期間内にログした局を、バンドやモードに関係なく隠します。「今日 (UTC)」は0000Zに切り替わります。「常に」は一度ログした局をずっと隠します。ここでまだ新しいものが得られる局は表示され、その行に理由が出ます。ウォッチ中の局も表示されます。コンテスト中は、期間に関係なく、そのコンテストで重複となる局だけを隠します。別のカウンティやグリッドから出た局が再びカウントされるコンテストでは、何も隠しません。",
   "spots.filter.workedWindow.aria": "交信済みの範囲",
   "spots.filter.workedWindow.title": "「交信済み」をどこまで遡るか",
   "spots.filter.workedWindow.any": "期間なし",

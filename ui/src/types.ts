@@ -4173,14 +4173,18 @@ export interface SpotRow {
    *  Decided there rather than in the browser so every window, and a Remote browser in another
    *  time zone, agree on when the day turns. */
   workedTodayUtc?: boolean
-  /** One of those contacts was on this spot's band, in any mode. Absent (an older station) = not
+  /** One of those contacts, or the running contest's, was on this spot's band, in any mode. Absent (an older station) = not
    *  known, so a confirmation still counts as a need and the row shows. */
   workedBand?: boolean
-  /** While a contest runs: this station is already in the CONTEST's log on this spot's band and mode, by that
+  /** While a contest runs: this station is already in the CONTEST's log for this spot's band and mode, by that
    *  contest's own dupe rule (`FieldDayLog::worked_key`), so Hide worked asks this and none of the three above.
    *  Always false where the rule also counts what a spot does not name (a county, a grid). Absent outside a contest
    *  and from an older station. */
   contestDupe?: boolean
+  /** The contact behind `contestDupe` was on this spot's own band and mode, so a need the Needed board still names
+   *  here is out of date (it knows no contest contact before the merge). Absent on a dupe = worked on another band or
+   *  mode, where the station can still be needed. */
+  contestWorkedHere?: boolean
   /** ⭐ While a contest runs: the multipliers working this station on this spot's band and mode
    *  would add, by the contest's own scoring (`FieldDayLog::spot_mults`) — the rule id
    *  (`county`, `country`) and the value. Absent outside a contest, for a station that adds
