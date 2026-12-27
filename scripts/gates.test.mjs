@@ -1491,6 +1491,9 @@ test('a slow reader gets what a run printed before a signal, and nothing runs af
         assert.ok(Date.now() < deadline, 'the step never finished printing');
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
+      // The script first, then its whole group: the step can die of the group's signal before the
+      // script has its own, and the next gate is then announced before it is stopped.
+      process.kill(child.pid, 'SIGTERM');
       process.kill(-child.pid, 'SIGTERM');
     },
   });
