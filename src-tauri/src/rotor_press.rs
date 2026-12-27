@@ -123,7 +123,8 @@ mod tests {
     struct Late;
     impl<'de, R: Runtime> CommandArg<'de, R> for Late {
         fn from_command(_: CommandItem<'de, R>) -> Result<Self, InvokeError> {
-            if let Some(go) = LATE.lock().unwrap().take() {
+            let held = LATE.lock().unwrap().take();
+            if let Some(go) = held {
                 let _ = go.recv_timeout(Duration::from_secs(10));
             }
             Ok(Late)
