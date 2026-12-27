@@ -149,7 +149,7 @@ struct Order {
 }
 
 /// What [`Order`] holds of one rotctld. Zero: never.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Default)]
 struct Link {
     /// The newest STOP pressed.
     stopped: u64,
@@ -158,9 +158,23 @@ struct Link {
     /// When the trackers had let go for that move. A step one of them decided on earlier is not
     /// written any more.
     let_go: u64,
-    /// The last move written: when, and the press it carries out.
-    moved: u64,
-    moved_for: u64,
+    /// The last move written.
+    last: Option<Moved>,
+}
+
+/// A move as it was written: when, the press it carries out, and its line.
+#[derive(Clone)]
+struct Moved {
+    at: u64,
+    asked: AskedAt,
+    line: String,
+}
+
+impl Link {
+    /// When the last move was written.
+    fn moved(&self) -> Option<u64> {
+        self.last.as_ref().map(|m| m.at)
+    }
 }
 
 static ORDER: Mutex<Order> = Mutex::new(Order {
@@ -188,7 +202,7 @@ impl Order {
 
     /// Why a move asked for at `asked` is not to be written any more, if it is not.
     fn given_up(&mut self, addr: &str, asked: AskedAt) -> std::io::Result<()> {
-        let link = *self.link(addr);
+        let link = self.link(addr);
         let replaced = match asked.step {
             None => link.by_hand > asked.press,
             Some(step) => link.let_go > step,
@@ -445,34 +459,86 @@ fn command(addr: &str, line: &str, before_write: Option<BeforeWrite>) -> std::io
 /// and hands its lock to whichever client gets there first, so while a position read holds it, an
 /// `S` sent after a `P` can run before it, and the mast then starts after the STOP (rotctld 4.6.5
 /// on a GS-232B: 6 of 170 with the STOP pressed while the move waited). So when a STOP came after
-/// this move was written, the rotator is stopped once more behind it. A newer move is left alone:
-/// it was asked for after the STOP, and it has already replaced this one's target.
+/// this move was written, the mast is put right behind it ([`settle`]).
 fn send_move(addr: &str, line: &str, asked: AskedAt) -> std::io::Result<()> {
+    write_move(addr, line, asked, None).1
+}
+
+/// [`send_move`], and when its line was written, if it was. With `again` it is a move written
+/// before, at that moment, and goes only while no other has been written since.
+fn write_move(
+    addr: &str,
+    line: &str,
+    asked: AskedAt,
+    again: Option<u64>,
+) -> (Option<u64>, std::io::Result<()>) {
     let written = Cell::new(None);
     let result = command(
         addr,
         line,
         Some(&|order: &mut Order| {
             order.given_up(addr, asked)?;
+            let before = written.get().or(again);
+            if again.is_some() && order.link(addr).moved() != before {
+                return Err(std::io::Error::other(REPLACED));
+            }
             let at = order.next();
-            let link = order.link(addr);
-            (link.moved, link.moved_for) = (at, asked.press);
+            order.link(addr).last = Some(Moved {
+                at,
+                asked,
+                line: line.to_string(),
+            });
             written.set(Some(at));
             Ok(())
         }),
     );
     if written.get().is_none() || !order().stopped_since(addr, asked) {
-        return result;
+        return (written.get(), result);
     }
-    let newest = |order: &mut Order| {
-        if Some(order.link(addr).moved) == written.get() {
-            Ok(())
-        } else {
-            Err(std::io::Error::other(STOPPED))
+    let result = settle(addr).and_then(|()| Err(std::io::Error::other(STOPPED)));
+    (written.get(), result)
+}
+
+/// Behind a move that a STOP overtook: leave the mast as the operator last asked for it.
+///
+/// - Nothing was asked for since the STOP: stopped. ⚠️ **Whichever move this is.** Of several on
+///   their way before the STOP, any can be the one rotctld runs last, so each has an `S` behind it.
+/// - A move asked for after the STOP was written: that one. The old move may have run after it and
+///   turned the mast to the old place, so its line goes again (a `P` names a place, not a step).
+///   One the rotator does not take leaves the mast stopped.
+///
+/// A move written while the `S` was on its way may have been ended by it, so then it looks again.
+fn settle(addr: &str) -> std::io::Result<()> {
+    let mut not_taken = None;
+    loop {
+        let (moved, stands) = {
+            let mut order = order();
+            let last = order.link(addr).last.clone();
+            let stands = last.filter(|m| order.given_up(addr, m.asked).is_ok());
+            (order.link(addr).moved(), stands)
+        };
+        if let Some(newer) = stands.filter(|m| not_taken != Some(m.at)) {
+            let (written, said) = write_move(addr, &newer.line, newer.asked, Some(newer.at));
+            if written.is_some() {
+                if said.is_ok() {
+                    return Ok(());
+                }
+                not_taken = written;
+            }
+            continue;
         }
-    };
-    command(addr, "S\n", Some(&newest))?;
-    Err(std::io::Error::other(STOPPED))
+        let none_newer = |order: &mut Order| {
+            if order.link(addr).moved() == moved {
+                Ok(())
+            } else {
+                Err(std::io::Error::other(REPLACED))
+            }
+        };
+        let said = command(addr, "S\n", Some(&none_newer));
+        if none_newer(&mut order()).is_ok() {
+            return said;
+        }
+    }
 }
 
 /// The number in an `RPRT <n>` line.
@@ -599,7 +665,8 @@ pub fn stop_twice(addr: &str, pressed: AskedAt) -> std::io::Result<()> {
         addr,
         "S\n",
         Some(&|order: &mut Order| {
-            left_out.set(order.link(addr).moved_for > pressed.press);
+            let last = &order.link(addr).last;
+            left_out.set(last.as_ref().is_some_and(|m| m.asked.press > pressed.press));
             if left_out.get() {
                 Err(std::io::Error::other(REPLACED))
             } else {
@@ -2197,13 +2264,204 @@ mod tests {
                 .expect("the mover")
                 .expect_err("the operator stopped it");
             let want: &[&str] = if newer {
-                &["S", "P 90.0 30.0"]
+                // …and rotctld ran the old one last, so the new one goes again behind it.
+                &["S", "P 90.0 30.0", "P 90.0 30.0"]
             } else {
                 &["S", "S"]
             };
             std::thread::sleep(Duration::from_millis(50));
             assert_eq!(lines(&rx), want);
         }
+    }
+
+    /// A rotctld whose command lock the test hands out: each `P` runs when [`Lock::run`] says so,
+    /// an `S` at once unless held. `ran` is what the mast was told, in order.
+    #[derive(Clone, Default)]
+    struct Lock(std::sync::Arc<(Mutex<LockState>, std::sync::Condvar)>);
+    #[derive(Default)]
+    struct LockState {
+        waiting: Vec<String>,
+        may_run: Vec<String>,
+        hold_s: bool,
+        ran: Vec<String>,
+        refuses: Option<&'static str>,
+    }
+
+    impl Lock {
+        fn answer(&self, cmd: &str) -> String {
+            let (state, wake) = &*self.0;
+            let mut s = state.lock().expect("the lock");
+            s.waiting.push(cmd.to_string());
+            wake.notify_all();
+            let mut s = wake
+                .wait_while(s, |s| {
+                    if cmd == "S" {
+                        s.hold_s
+                    } else {
+                        !s.may_run.iter().any(|c| c == cmd)
+                    }
+                })
+                .expect("the lock");
+            if s.refuses == Some(cmd) {
+                return "RPRT -1\n".to_string();
+            }
+            s.ran.push(cmd.to_string());
+            wake.notify_all();
+            "RPRT 0\n".to_string()
+        }
+
+        fn with(&self, change: impl FnOnce(&mut LockState)) {
+            change(&mut self.0 .0.lock().expect("the lock"));
+            self.0 .1.notify_all();
+        }
+
+        fn until(&self, there: impl Fn(&LockState) -> bool) {
+            let (state, wake) = &*self.0;
+            let s = state.lock().expect("the lock");
+            let (_s, late) = wake
+                .wait_timeout_while(s, Duration::from_secs(3), |s| !there(s))
+                .expect("the lock");
+            assert!(!late.timed_out(), "it never came");
+        }
+
+        /// Let `cmd` run, and come back once it has.
+        fn run(&self, cmd: &str) {
+            let done = |s: &LockState| s.ran.iter().filter(|c| *c == cmd).count();
+            let before = done(&self.0 .0.lock().expect("the lock"));
+            let refused = self.0 .0.lock().expect("the lock").refuses == Some(cmd);
+            self.with(|s| s.may_run.push(cmd.to_string()));
+            self.until(|s| refused || done(s) > before);
+        }
+
+        fn ran(&self) -> Vec<String> {
+            self.0 .0.lock().expect("the lock").ran.clone()
+        }
+    }
+
+    type Mover = std::thread::JoinHandle<std::io::Result<()>>;
+
+    /// A move asked for now, on its way: rotctld has read it and it waits for the lock.
+    fn on_its_way(addr: &str, lock: &Lock, az: f64) -> (String, Mover) {
+        let (to, asked) = (addr.to_string(), asked_now());
+        let line = point_line_azel(az, 30.0).trim().to_string();
+        let mover = std::thread::spawn(move || point_azel_since(&to, asked, az, 30.0));
+        lock.until(|s| s.waiting.contains(&line));
+        (line, mover)
+    }
+
+    /// Every order `n` things can come in.
+    fn orders(n: usize) -> Vec<Vec<usize>> {
+        if n == 0 {
+            return vec![vec![]];
+        }
+        let shorter = orders(n - 1);
+        let into = |o: Vec<usize>| {
+            (0..n).map(move |at| {
+                let mut o = o.clone();
+                o.insert(at, n - 1);
+                o
+            })
+        };
+        shorter.into_iter().flat_map(into).collect()
+    }
+
+    /// ⭐ Two, three and four moves on their way when STOP is pressed, once or twice, and rotctld
+    /// runs them in any order: the mast ends stopped, or, when a move was asked for after the last
+    /// STOP, on its way to that one.
+    #[test]
+    fn however_many_moves_a_stop_overtakes_the_mast_ends_as_last_asked() {
+        // What comes behind the first STOP: nothing, a STOP, a move, or a move and a STOP.
+        let cases: Vec<_> = ["", "S", "P", "PS"]
+            .into_iter()
+            .flat_map(|behind| (1..=4).map(move |old| (behind, old)))
+            .flat_map(|(behind, old)| {
+                let all = orders(old + usize::from(behind.contains('P')));
+                all.into_iter().map(move |order| (behind, old, order))
+            })
+            .collect();
+        std::thread::scope(|s| {
+            for some in cases.chunks(cases.len().div_ceil(16)) {
+                s.spawn(move || {
+                    for (behind, old, order) in some {
+                        overtaken(behind, *old, order);
+                    }
+                });
+            }
+        });
+    }
+
+    /// One case of the test above: `old` moves, a STOP, what is `behind` it, run in `order`.
+    fn overtaken(behind: &str, old: usize, order: &[usize]) {
+        let lock = Lock::default();
+        let rotctld = lock.clone();
+        let (addr, _rx, _end) = crowd(move |cmd| rotctld.answer(cmd));
+        let mut moves: Vec<_> = (0..old)
+            .map(|i| on_its_way(&addr, &lock, 10.0 * (i + 1) as f64))
+            .collect();
+        stop(&addr).expect("RPRT 0");
+        if behind.contains('P') {
+            moves.push(on_its_way(&addr, &lock, 200.0));
+        }
+        if behind.contains('S') {
+            stop(&addr).expect("RPRT 0");
+        }
+        for &i in order {
+            lock.run(&moves[i].0);
+            // Each is behind the one before with its `S`, unless that one waits for
+            // a move that comes later in this order.
+            let by = Instant::now() + Duration::from_millis(20);
+            while !moves[i].1.is_finished() && Instant::now() < by {
+                std::thread::sleep(Duration::from_micros(200));
+            }
+        }
+        let said: Vec<_> = moves
+            .into_iter()
+            .map(|(_, mover)| mover.join().expect("a mover").is_ok())
+            .collect();
+        let new = behind == "P";
+        let mut told = vec![false; old];
+        told.extend(behind.contains('P').then_some(new));
+        let ran = lock.ran();
+        let last = ran.last().map(String::as_str);
+        let what = format!("{behind:?} behind the STOP, run {order:?}: {ran:?}");
+        assert_eq!(last, Some(if new { "P 200.0 30.0" } else { "S" }), "{what}");
+        assert_eq!(said, told, "{what}");
+    }
+
+    /// The `S` behind an overtaken move does not end a move asked for after the STOP.
+    #[test]
+    fn a_move_written_while_the_second_stop_is_on_its_way_stands() {
+        let lock = Lock::default();
+        let rotctld = lock.clone();
+        let (addr, _rx, _end) = crowd(move |cmd| rotctld.answer(cmd));
+        let (old, mover) = on_its_way(&addr, &lock, 10.0);
+        stop(&addr).expect("RPRT 0");
+        lock.with(|s| s.hold_s = true);
+        lock.run(&old);
+        lock.until(|s| s.waiting.iter().filter(|c| *c == "S").count() == 2);
+        let (new, newer) = on_its_way(&addr, &lock, 200.0);
+        lock.run(&new);
+        newer.join().expect("the new move").expect("RPRT 0");
+        lock.with(|s| s.hold_s = false);
+        mover.join().expect("the old move").expect_err("stopped");
+        assert_eq!(lock.ran().last(), Some(&new), "{:?}", lock.ran());
+    }
+
+    /// A new move the rotator refuses leaves nothing to go to: the old one behind it is stopped.
+    #[test]
+    fn an_overtaken_move_behind_a_refused_one_is_stopped() {
+        let lock = Lock::default();
+        lock.with(|s| s.refuses = Some("P 200.0 30.0"));
+        let rotctld = lock.clone();
+        let (addr, _rx, _end) = crowd(move |cmd| rotctld.answer(cmd));
+        let (old, mover) = on_its_way(&addr, &lock, 10.0);
+        stop(&addr).expect("RPRT 0");
+        let (new, newer) = on_its_way(&addr, &lock, 200.0);
+        lock.run(&new);
+        newer.join().expect("the new move").expect_err("refused");
+        lock.run(&old);
+        mover.join().expect("the old move").expect_err("stopped");
+        assert_eq!(lock.ran(), ["S", old.as_str(), "S"]);
     }
 
     #[test]
@@ -2426,11 +2684,8 @@ mod tests {
             std::thread::sleep(Duration::from_micros(rnd() % 16_000));
             let _ = stop(&addr);
             let _ = mover.join().expect("the mover");
-            let Link {
-                stopped,
-                moved: written,
-                ..
-            } = *order().link(&addr);
+            let link = order().link(&addr).clone();
+            let (stopped, written) = (link.stopped, link.moved().unwrap_or(0));
             runs += 1;
             match written {
                 at if at > 0 => {
