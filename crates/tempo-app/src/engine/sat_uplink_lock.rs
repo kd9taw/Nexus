@@ -18,7 +18,8 @@
 //! link down nobody knows where it transmits.
 //!
 //! An uplink that the operator's licence does not cover is not waited for (their decision,
-//! 2026-11-18): transmit stays open on the dial, as the licence allows.
+//! 2026-11-18): transmit stays open on the dial, as the licence allows. For that reason alone: with SPLIT
+//! off, refused by the radio or lost, it is shut there too.
 //!
 //! The ways out: SPLIT on writes the uplink at once ([`Engine::split_on_the_uplink`]), the next Doppler
 //! step asks for it too; the bird let go, Doppler off, "downlink only" and a tune away leave
@@ -146,6 +147,8 @@ impl Engine {
         if self.split_off_goes_first() {
             self.sat_uplink_owed = true;
         }
+        self.sat_uplink_refused
+            .take_if(|by| *by == UplinkRefusedBy::Licence);
         // One owed goes out as `sent` has it by then.
         if !self.sat_uplink_owed {
             self.queue_split(Some(tx_mhz));
@@ -164,6 +167,37 @@ impl Engine {
         self.sat_mode_by_hand = false;
     }
 
+    /// Nexus does not ask for the uplink, for the licence. Transmit stays open for that alone: with one on
+    /// the radio that stands, whatever takes it off later is another reason.
+    pub(super) fn sat_uplink_outside_the_licence(&mut self) {
+        if !self.on_the_held_uplink() {
+            self.sat_uplink_refused = Some(UplinkRefusedBy::Licence);
+        }
+    }
+
+    /// The licence, the section or the settings changed: may the uplink be used after all? Then it is
+    /// missing like any other, until the radio has it.
+    pub(super) fn judge_the_sat_uplink_again(&mut self) {
+        if self.sat_uplink_refused != Some(UplinkRefusedBy::Licence) {
+            return;
+        }
+        let rate = self.sat_last_rate.filter(|_| self.sat_pass_engaged);
+        let Some(st) = self.sat_tune.as_mut() else {
+            return;
+        };
+        let up = tempo_core::doppler::tuning(&st.transponder, st.state, rate.unwrap_or_default())
+            .uplink_hz;
+        // Judged as the key would be: `sent` names it the uplink meanwhile.
+        let sent = std::mem::replace(&mut st.sent.uplink_hz, up);
+        let covered = self.split_tx_allowed(up as f64 / 1e6, self.sat_split_rx_for(up));
+        if let Some(st) = self.sat_tune.as_mut() {
+            st.sent.uplink_hz = sent;
+        }
+        if covered {
+            self.sat_uplink_refused = None;
+        }
+    }
+
     /// The dial was moved to `hz`, in Nexus or at the radio, and the split goes off with it.
     pub(super) fn sat_uplink_after_a_tune(&mut self, hz: u64) {
         self.sat_uplink_refused = None;
@@ -176,6 +210,7 @@ impl Engine {
     /// to set it: it is the operator's, and so is the key, once the radio is out of a split that is
     /// a satellite's or in doubt.
     pub(super) fn sat_uplink_after_new_settings(&mut self, was_missing: bool) {
+        self.judge_the_sat_uplink_again();
         if !was_missing || self.sat_doppler_legs().uplink {
             return;
         }
@@ -263,6 +298,7 @@ impl Engine {
             if let Some(st) = self.sat_tune.as_mut() {
                 (st.state, st.sent) = before;
             }
+            self.sat_uplink_outside_the_licence();
             return Err(SPLIT_REFUSED_PRIVILEGES.to_string());
         }
         let place = self

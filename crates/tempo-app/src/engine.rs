@@ -13772,6 +13772,7 @@ impl Engine {
         // transactions need this same decision before attempting hardware I/O.
         let entry = self.prepare_mode_entry(mode, follow_freq);
         self.enter_section_with_reset(entry, arm_manual, reset);
+        self.judge_the_sat_uplink_again();
     }
 
     /// The Phone tab pressed on the SSTV screen: [`Self::set_operating_mode`], except that the
@@ -13788,6 +13789,7 @@ impl Engine {
     ) {
         let entry = self.prepare_mode_entry_keeping_dial(mode, follow_freq);
         self.enter_section_with_reset(entry, arm_manual, reset_ft8_a7_without_waiting);
+        self.judge_the_sat_uplink_again();
     }
 
     /// Enter the section `entry` names, at the destination it prepared.
@@ -15172,6 +15174,8 @@ impl Engine {
         let mhz = hz as f64 / 1e6;
         if hz != 0 && self.split_tx_allowed(mhz, self.sat_split_rx_for(hz)) {
             self.queue_split(Some(mhz));
+        } else {
+            self.sat_uplink_outside_the_licence();
         }
     }
 
@@ -16071,6 +16075,7 @@ impl Engine {
             "open" => LicenseClass::Open,
             _ => return false,
         };
+        self.judge_the_sat_uplink_again();
         true
     }
 
@@ -30008,7 +30013,7 @@ Pick the one you operate from on the Contests page in Settings.",
                 binding.pending_uplink_mhz = Some(up_mhz);
             } else {
                 uplink_refused = true;
-                self.sat_uplink_refused = Some(UplinkRefusedBy::Licence);
+                self.sat_uplink_outside_the_licence();
             }
         }
         // Name the rig the writes are ACTUALLY headed to, not the one routing
@@ -31364,7 +31369,7 @@ Pick the one you operate from on the Contests page in Settings.",
                 self.queue_sat_uplink(mhz);
                 self.mark_sat_left_at();
             } else {
-                self.sat_uplink_refused = Some(UplinkRefusedBy::Licence);
+                self.sat_uplink_outside_the_licence();
                 if let Some(b) = self.sat_binding.as_mut() {
                     b.note = Some(SPLIT_REFUSED_PRIVILEGES.to_string());
                 }

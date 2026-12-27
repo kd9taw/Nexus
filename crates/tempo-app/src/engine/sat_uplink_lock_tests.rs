@@ -333,3 +333,105 @@ fn a_doppler_step_does_not_take_an_over_to_the_downlink() {
     assert!(radio_takes(&mut e).is_some());
     assert!(e.tx_allowed(), "on the uplink");
 }
+
+/// An uplink just above the 2 m CW segment: a General on Phone may use it as picked, not once Doppler
+/// has moved it down.
+const EDGE: Transponder = Transponder {
+    uplink_centre_hz: 144_101_500,
+    downlink_centre_hz: 145_800_000,
+    invert: false,
+    half_width_hz: 0,
+};
+
+/// THE OPERATOR'S DECISION (2026-11-18): an uplink the licence does not cover is not waited for. That is the
+/// ONE case that opens on the downlink, and only while the licence is what stands in the way.
+#[test]
+fn only_an_uplink_outside_the_licence_leaves_transmit_open() {
+    // The uplink stands, the next step of it is refused for the licence, and then SPLIT goes off.
+    let mut e = station(1035);
+    e.set_license_class("general");
+    pick(&mut e, "BIRD", EDGE);
+    e.set_sat_pass_engaged(true);
+    assert_eq!(radio_takes(&mut e), Some(EDGE.uplink_centre_hz), "scene");
+    let refused_step = |e: &mut Engine, at: u64| {
+        e.sat_doppler_tick(-7.0, at, false).expect("a step");
+        assert_eq!(e.take_split_request(), None, "refused for the licence");
+    };
+    refused_step(&mut e, 10_000);
+    assert!(e.tx_allowed(), "the uplink on the radio stands");
+    e.request_operator_split(None).unwrap();
+    radio_takes(&mut e);
+    shut_with_the_reason(&e, "SPLIT off, with an uplink that stood");
+    // Asked for again, it is the licence that stands in the way.
+    assert_eq!(
+        e.request_operator_split(Some(145.805)),
+        Err(SPLIT_REFUSED_PRIVILEGES.to_string())
+    );
+    assert!(e.tx_allowed(), "SPLIT on refused for the licence");
+    // Back inside it: shut from the moment it is asked for until the radio has it.
+    e.sat_doppler_tick(3.0, 40_000, false).expect("a step");
+    shut_with_the_reason(&e, "asked for");
+    assert!(radio_takes(&mut e).is_some());
+    assert!(e.tx_allowed(), "on the uplink");
+}
+
+/// …so another class, or another section, that may use the uplink shuts it until the radio has it.
+#[test]
+fn a_licence_that_covers_the_uplink_after_all_shuts_until_it_is_set() {
+    let below = Transponder {
+        uplink_centre_hz: 144_050_000,
+        ..EDGE
+    };
+    type Act = fn(&mut Engine);
+    let changes: [(&str, Act, bool); 5] = [
+        (
+            "Extra",
+            |e| {
+                e.set_license_class("extra");
+            },
+            false,
+        ),
+        (
+            "Advanced",
+            |e| {
+                e.set_license_class("advanced");
+            },
+            false,
+        ),
+        (
+            "no licence set",
+            |e| {
+                e.set_license_class("open");
+            },
+            true,
+        ),
+        (
+            "no licence set, in Settings",
+            |e| {
+                let mut s = e.settings().clone();
+                s.license_class = crate::settings::LicenseClass::Open;
+                e.apply_settings(s);
+            },
+            true,
+        ),
+        ("CW", |e| e.set_operating_mode("cw", false), true),
+    ];
+    for (what, act, covered) in changes {
+        let mut e = station(1035);
+        e.set_license_class("general");
+        pick(&mut e, "BIRD", below);
+        radio_takes(&mut e);
+        assert!(e.tx_allowed(), "scene: outside the licence, open");
+        act(&mut e);
+        while e.take_split_request().is_some() {
+            e.rig_split_cleared();
+        }
+        assert_eq!(e.tx_allowed(), !covered, "{what}");
+        if covered {
+            shut_with_the_reason(&e, what);
+            e.request_operator_split(Some(145.805)).unwrap();
+            assert_eq!(radio_takes(&mut e), Some(144_050_000), "{what}");
+            assert!(e.tx_allowed(), "{what}: on the uplink");
+        }
+    }
+}
