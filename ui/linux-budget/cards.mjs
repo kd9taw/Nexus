@@ -73,7 +73,9 @@ try {
   // X11 alone, on a virtual screen: with WAYLAND_DISPLAY left in, a window could open on the desktop of whoever runs this.
   const env = { ...process.env, GDK_BACKEND: 'x11', WEBKIT_DISABLE_DMABUF_RENDERER: '1', NO_AT_BRIDGE: '1' }
   delete env.WAYLAND_DISPLAY
-  child = spawn('xvfb-run', ['-a', '-s', '-screen 0 2560x1440x24', '/usr/bin/python3', fileURLToPath(new URL('./cards.py', import.meta.url)), `http://127.0.0.1:${server.address().port}/`],
+  // Some versions of xvfb-run join the program's stderr to its stdout, and a warning of the graphics library then stood
+  // where an answer is read: stderr ends inside, before xvfb-run can join it.
+  child = spawn('xvfb-run', ['-a', '-s', '-screen 0 2560x1440x24', 'sh', '-c', 'exec /usr/bin/python3 "$0" "$1" 2>/dev/null', fileURLToPath(new URL('./cards.py', import.meta.url)), `http://127.0.0.1:${server.address().port}/`],
     { detached: true, env, stdio: ['pipe', 'pipe', 'ignore'] })
   child.on('error', () => {})
   const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]()
