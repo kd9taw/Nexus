@@ -1,0 +1,15 @@
+[package]
+publish = false
+name = "freedv-sys"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Raw FFI bindings to rade_c, the FreeDV project's RADE digital voice library (RADE V2 only)"
+links = "rade"
+build = "build.rs"
+
+[lints]
+workspace = true
+
+[lib]

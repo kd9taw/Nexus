@@ -1,0 +1,145 @@
+//! Build rade_c (FreeDV's RADE library) and its private Opus from `vendor/`, with no network.
+//!
+//! * `vendor/rade_c/` is upstream's source at its tag v2.0.0, as published. It is copied into
+//!   `OUT_DIR` and `vendor/rade_c-v2-only.patch` is applied to the copy, never to `vendor/`.
+//! * `vendor/opus-1.6.1.tar.gz` is Xiph.Org's release tarball. rade_c's own CMake builds Opus from
+//!   it and stops if its SHA-256 is not the one below. Given a local file, that CMake downloads
+//!   nothing.
+//!
+//! **This Opus is not Nexus's Opus.** It has the neural speech code on, and Nexus Remote's
+//! (`opusic-sys`, through `tempo-codec`) has it off. Both define the same symbols, so no program
+//! may link both: `tests/vendored.rs` refuses a crate that depends on the two.
+//!
+//! Needs `cmake`, `make`, `sh`, `patch` and a C compiler. Set up for a native Linux build and for
+//! the Linux-to-Windows MinGW cross build. A native macOS or ARM Linux build takes the same path
+//! but has not been tried; any other cross build stops here with a message.
+
+use std::env;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+const OPUS_TARBALL: &str = "opus-1.6.1.tar.gz";
+const OPUS_SHA256: &str = "6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1";
+const MINGW_GCC: &str = "x86_64-w64-mingw32-gcc";
+
+fn main() {
+    let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
+    let vendor = manifest
+        .join("../../vendor")
+        .canonicalize()
+        .expect("locate vendor/");
+    let rade = vendor.join("rade_c");
+    let patch = vendor.join("rade_c-v2-only.patch");
+    let opus = vendor.join(OPUS_TARBALL);
+    for input in [&rade, &patch, &opus] {
+        println!("cargo:rerun-if-changed={}", input.display());
+    }
+    println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rustc-env=FREEDV_OPUS_SHA256={OPUS_SHA256}");
+
+    let out = PathBuf::from(env::var("OUT_DIR").unwrap());
+    let (src, build) = (out.join("rade_c"), out.join("build"));
+    // From nothing each time: a second patch over an already patched copy would not apply.
+    for dir in [&src, &build] {
+        if dir.exists() {
+            fs::remove_dir_all(dir).unwrap_or_else(|e| panic!("clear {}: {e}", dir.display()));
+        }
+    }
+    copy_tree(&rade, &src);
+    // -F0: every line of context must match, so a new upstream version cannot be half patched.
+    run(Command::new("patch")
+        .args(["-p1", "-F0", "-s", "-i"])
+        .arg(&patch)
+        .current_dir(&src));
+
+    let windows = env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows");
+    let mut cfg = Command::new("cmake");
+    cfg.arg("-S").arg(&src).arg("-B").arg(&build);
+    // Not Ninja: upstream runs Opus's own makefile as $(MAKE), which only a makefile can expand.
+    cfg.args([
+        "-G",
+        if cfg!(windows) {
+            "MSYS Makefiles"
+        } else {
+            "Unix Makefiles"
+        },
+        "-DCMAKE_BUILD_TYPE=Release",
+        &format!("-DOPUS_URL={}", opus.display()),
+        &format!("-DOPUS_URL_HASH=SHA256={OPUS_SHA256}"),
+    ]);
+    let (host, target) = (env::var("HOST").unwrap(), env::var("TARGET").unwrap());
+    if target == "x86_64-pc-windows-gnu" && !cfg!(windows) {
+        cfg.arg(format!(
+            "-DCMAKE_TOOLCHAIN_FILE={}",
+            src.join("cmake/toolchain-mingw64.cmake").display()
+        ));
+    } else if target != host {
+        panic!("freedv-sys: no build of rade_c is set up from {host} to {target}");
+    }
+    run(&mut cfg);
+    // The static library only. Upstream's shared librade is never built.
+    run(Command::new("cmake").arg("--build").arg(&build).args([
+        "--target",
+        "rade_internal",
+        "--parallel",
+        &env::var("NUM_JOBS").unwrap_or_else(|_| "4".into()),
+    ]));
+
+    println!(
+        "cargo:rustc-link-search=native={}",
+        build.join("src").display()
+    );
+    println!(
+        "cargo:rustc-link-search=native={}",
+        build
+            .join("build_opus-prefix/src/build_opus/.libs")
+            .display()
+    );
+    println!("cargo:rustc-link-lib=static=rade_internal");
+    println!("cargo:rustc-link-lib=static=opus");
+    if windows {
+        // As upstream links it: Opus is compiled with _FORTIFY_SOURCE, whose checked string
+        // functions some MinGW versions keep in libssp. Static, so no libssp-0.dll is needed.
+        let gcc = if cfg!(windows) { "gcc" } else { MINGW_GCC };
+        println!("cargo:rustc-link-search=native={}", libssp_dir(gcc));
+        println!("cargo:rustc-link-lib=static=ssp");
+        // libssp takes its random guard value from the system's CryptGenRandom.
+        println!("cargo:rustc-link-lib=dylib=advapi32");
+    } else {
+        println!("cargo:rustc-link-lib=dylib=m");
+    }
+}
+
+/// The directory of the compiler's own `libssp.a`.
+fn libssp_dir(gcc: &str) -> String {
+    let out = Command::new(gcc)
+        .arg("-print-file-name=libssp.a")
+        .output()
+        .unwrap_or_else(|e| panic!("failed to run {gcc}: {e}"));
+    let path = PathBuf::from(String::from_utf8_lossy(&out.stdout).trim());
+    match path.parent() {
+        Some(dir) if path.is_absolute() => dir.display().to_string(),
+        _ => panic!("{gcc} reports no libssp.a, which rade_c links on Windows"),
+    }
+}
+
+fn copy_tree(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap_or_else(|e| panic!("create {}: {e}", to.display()));
+    for entry in fs::read_dir(from).unwrap_or_else(|e| panic!("read {}: {e}", from.display())) {
+        let path = entry.unwrap().path();
+        let dest = to.join(path.file_name().unwrap());
+        if path.is_dir() {
+            copy_tree(&path, &dest);
+        } else {
+            fs::copy(&path, &dest).unwrap_or_else(|e| panic!("copy {}: {e}", path.display()));
+        }
+    }
+}
+
+fn run(cmd: &mut Command) {
+    let status = cmd
+        .status()
+        .unwrap_or_else(|e| panic!("failed to spawn {cmd:?}: {e}"));
+    assert!(status.success(), "command failed: {cmd:?}");
+}

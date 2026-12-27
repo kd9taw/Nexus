@@ -531,6 +531,12 @@ Nexus is **free software under the [GNU GPL v3](COPYING)** (GPL-3.0-only).
   unmodified. Opus is an IETF standard (RFC 6716) available under royalty-free patent
   licences; libopus's neural extensions are not enabled (see **[NOTICE](NOTICE)** for the full
   attribution and why).
+- **[rade_c](https://github.com/freedv/rade_c)** (BSD-2-Clause) — **David Rowe**, **Peter B Marks**,
+  **Mooneer Salem** and contributors. The FreeDV project's library for its RADE V2 digital voice
+  signal, for FreeDV in Nexus. It is vendored at `vendor/rade_c/` with version 1's model data left
+  out, and is built with a copy of **Opus** of its own whose speech networks (BSD-3-Clause,
+  Xiph.Org and contributors) turn speech into the signal and back. Nexus is not affiliated with
+  the FreeDV project (see **[NOTICE](NOTICE)**).
 - **[str0m](https://github.com/algesten/str0m)** (MIT OR Apache-2.0) — **Martin Algesten** and
   contributors. The Remote stream's WebRTC transport, with DTLS on the pure-Rust
   [dimpl](https://github.com/algesten/dimpl) and data channels on

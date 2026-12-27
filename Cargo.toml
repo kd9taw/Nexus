@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/tempo-fast-sys",
+    "crates/freedv-sys",
     "crates/tempo-fast",
     "crates/ft8",
     "crates/ft4",

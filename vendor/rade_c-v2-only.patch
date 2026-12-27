@@ -1,0 +1,78 @@
+Nexus's one change to rade_c v2.0.0 (commit 9d7a950dd6139d3a054a57a98aa19fae52471f6c).
+
+Nexus uses RADE V2 only. This leaves out the V1 weights (rade_enc_data.c and
+rade_dec_data.c, 49 MB of source and 9 MB of every program linked with the
+library) and the tools and tests that Nexus does not carry. No line of
+rade_c's C code is edited: src/CMakeLists.txt is changed, and one new file,
+src/rade_v1_absent.c, stands where the two weight files were.
+
+crates/freedv-sys/build.rs applies this to a copy of vendor/rade_c in the
+build folder. vendor/rade_c itself stays as upstream published it.
+
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -7,13 +7,6 @@
+     list(APPEND RADE_EXE_OPUS_LIBS ssp)
+ endif(WIN32)
+ 
+-# LPCNet feature extraction tool
+-add_executable(lpcnet_demo lpcnet_demo.c)
+-target_link_libraries(lpcnet_demo opus m)
+-if(WIN32)
+-    target_link_libraries(lpcnet_demo ssp)
+-endif(WIN32)
+-
+ # DSP source files
+ set(RADE_DSP_SOURCES
+     rade_dsp.c
+@@ -51,8 +44,7 @@
+     rade_speech.c
+     rade_enc.c
+     rade_dec.c
+-    rade_enc_data.c
+-    rade_dec_data.c
++    rade_v1_absent.c
+     ${RADE_DSP_SOURCES}
+     ${RADE_V2_ML_SOURCES}
+     ${RADE_V2_DSP_SOURCES}
+@@ -103,6 +95,12 @@
+ add_library(rade_internal STATIC $<TARGET_OBJECTS:rade_objects>)
+ target_link_libraries(rade_internal PUBLIC opus m)
+ 
++# Nexus links rade_internal and carries none of the tools, tests and install
++# files below. (The property is the one set for rade_speech.c further down.)
++set_source_files_properties(rade_speech.c PROPERTIES
++    INCLUDE_DIRECTORIES "${SOURCE_DIR}/silk")
++return()
++
+ # Fails if librade exports anything its public headers don't declare.
+ if(NOT WIN32)
+     add_test(NAME rade_exports
+--- /dev/null
++++ b/src/rade_v1_absent.c
+@@ -0,0 +1,25 @@
++/* Not part of rade_c: added by Nexus, which uses RADE V2 only.
++
++   Stands in for rade_enc_data.c and rade_dec_data.c, the trained weights of
++   the V1 encoder and decoder. It has no weights, and its init functions
++   fail, so rade_open() without RADE_MODE_V2 returns NULL by rade_c's own
++   error path. Nothing V2 uses is defined or changed here. */
++
++#include <stddef.h>
++
++#include "rade_core.h"
++#include "rade_enc_data.h"
++#include "rade_dec_data.h"
++
++const WeightArray radeenc_arrays[] = {{NULL, 0, 0, NULL}};
++const WeightArray radedec_arrays[] = {{NULL, 0, 0, NULL}};
++
++int init_radeenc(RADEEnc *model, const WeightArray *arrays, int input_dim) {
++    (void)model; (void)arrays; (void)input_dim;
++    return 1;
++}
++
++int init_radedec(RADEDec *model, const WeightArray *arrays, int output_dim) {
++    (void)model; (void)arrays; (void)output_dim;
++    return 1;
++}
