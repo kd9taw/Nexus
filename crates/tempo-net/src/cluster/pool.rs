@@ -69,6 +69,11 @@ pub struct Node {
 /// | `dxc.w4mya.us:7373` W4MYA | CC Cluster (banner: 3.397; skimmer spots only on request) | 232 bytes, 0.17 s, `login:` |
 /// | `dx.svs.com:7300` W9AEK | DXSpider (banner names none; DXSpider's stock notice and bare `login:`, listed as DX-Spider) | 85 bytes, 0.04 s, `login:` |
 /// | `dxc.wb3ffv.us:7300` WB3FFV | DXSpider (banner names none; bare `login:`, listed as DX-Spider) | 385 bytes, 0.10 s, `login:` |
+/// | `dxcluster.g7lmy.uk:7300` G7LMY-2 | DXSpider (banner names none; bare `login:`, DXSpider by its operator's word) | 7 bytes, 0.38 to 0.48 s, `login:` |
+///
+/// G7LMY-2, the first node outside North America, was added at its operator's request (#776) and read
+/// the same way on 2026-12-27: five connections between 20:36 and 21:35 UTC, each greeted. A
+/// greeting does not show what the node sends after a login.
 ///
 /// Checked the same way and left out:
 /// - `ve7cc.net:23` (VE7CC-1) — accepted the connection, 0 bytes in 10 s: mute, as it was twice
@@ -91,7 +96,7 @@ pub struct Node {
 /// Candidates came from the public telnet directory at ng3k.com (updated 2026-07-31).
 /// Reachability is a fact about that day, not a promise — which is why the pool checks every node
 /// it uses, every time.
-pub const NODES: [Node; 8] = [
+pub const NODES: [Node; 9] = [
     Node {
         host: "dxspots.com:7300",
         callsign: "AE5E",
@@ -130,6 +135,11 @@ pub const NODES: [Node; 8] = [
     Node {
         host: "dxc.wb3ffv.us:7300",
         callsign: "WB3FFV",
+        software: Software::DxSpider,
+    },
+    Node {
+        host: "dxcluster.g7lmy.uk:7300",
+        callsign: "G7LMY-2",
         software: Software::DxSpider,
     },
 ];
@@ -233,7 +243,7 @@ fn key(host: &str) -> String {
 ///
 /// Measured rather than assumed (`a_callsign_always_gets_the_same_pair_and_the_load_spreads`,
 /// 1000 synthetic calls that differ only in their last characters): the busiest of eight nodes gets
-/// 1.17× its fair share, and 1.16× on the shipped list. The host bytes coming after the callsign
+/// 1.17× its fair share, and 1.25× on the shipped list of nine. The host bytes coming after the callsign
 /// are what spread neighbouring calls.
 fn rank(callsign: &str, host: &str) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
@@ -802,6 +812,32 @@ mod tests {
         heavy[7] = cc(EIGHT[7]);
         let control = worst_share(&heavy);
         assert!(control > 2.0, "control measured {control:.2}");
+    }
+
+    #[test]
+    fn the_uk_node_is_one_nexus_picks_and_never_beside_another_dxspider_node() {
+        let uk = NODES
+            .iter()
+            .find(|n| n.callsign == "G7LMY-2")
+            .expect("G7LMY-2 is built in");
+        assert_eq!(uk.host, "dxcluster.g7lmy.uk:7300");
+        assert_eq!(uk.software, Software::DxSpider);
+        let pool = NodePool::default();
+        let mut landed = 0;
+        for call in synthetic_calls() {
+            let picked = pool.pick(&NODES, &call, none, T0);
+            if hosts(&picked).contains(&uk.host) {
+                landed += 1;
+                assert!(
+                    picked
+                        .iter()
+                        .all(|n| n.host == uk.host || n.software != Software::DxSpider),
+                    "{call}: {picked:?}"
+                );
+            }
+        }
+        // 198 of the 1000: a fair share of nine is 222, and the one-DXSpider rule takes a little off.
+        assert!((150..=250).contains(&landed), "{landed} of 1000");
     }
 
     #[test]

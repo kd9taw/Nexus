@@ -249,7 +249,7 @@ Nexus connects to DX cluster nodes over Telnet and ingests RBN skimmer spots to 
 the Needed board and the "who's on the air" intelligence.
 
 - By default Nexus chooses the human cluster nodes itself (`cluster_nodes_auto`),
-  keeping two connected from eight built into the release; your own list
+  keeping two connected from nine built into the release; your own list
   (`cluster_hosts`) is used instead when you choose it. RBN CW and digital spots are
   wired automatically, so you get skimmer coverage without extra setup.
 - Cluster **split** comments ("UP 2") are parsed and can set the rig split for you
