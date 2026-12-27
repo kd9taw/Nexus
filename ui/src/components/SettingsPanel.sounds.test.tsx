@@ -182,13 +182,18 @@ describe('the Alert sounds section in Settings (#637)', () => {
     expect(screen.getByText(/Any sound here can go out on the air/).closest('[hidden]')).toBeNull()
   })
 
-  it.each(['file', 'voice'])('says how long and how often on the air as soon as a sound is set to %s, before Save', async (choice) => {
+  it.each(['file', 'voice'])('says how long and how often on the air right under a sound as soon as it is set to %s', async (choice) => {
     await openSounds()
     const more = () => screen.queryByText(/A file with pauses can key it again after each pause/)
     expect(more()).toBeNull()
     fireEvent.change(tone('CQ calls'), { target: { value: choice } })
     expect(more()?.closest('[hidden]')).toBeNull()
-    expect(more()).not.toBeNull()
+    expect(more()?.closest('.settings-field')?.contains(tone('CQ calls')), 'under the menu just used').toBe(true)
+    // Once on the page, under the first such sound (`more` fails on two).
+    fireEvent.change(tone('My call'), { target: { value: choice } })
+    expect(more()?.closest('.settings-field')?.contains(tone('My call'))).toBe(true)
+    fireEvent.change(tone('My call'), { target: { value: 'standard' } })
+    expect(more()?.closest('.settings-field')?.contains(tone('CQ calls'))).toBe(true)
     fireEvent.change(tone('CQ calls'), { target: { value: 'low' } })
     expect(more()).toBeNull()
   })
@@ -249,7 +254,7 @@ describe('the Alert sounds section in Settings (#637)', () => {
     expect((await save()).soundTones).toEqual({ logPrompt: 'buzzer' })
   })
 
-  it('a file of the operator\'s own: chosen, tested before Save, saved under its sound', async () => {
+  it('a file of the operator\'s own: chosen, tested, saved under its sound', async () => {
     const section = await openSounds()
     const button = (name: string) => within(section).queryByRole('button', { name })
     expect(button('Choose a WAV file for My call'), 'not before it is asked for').toBeNull()

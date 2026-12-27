@@ -155,7 +155,7 @@ export function SettingsAlerts({
   }
   // …and its own WAV file, a path on the station's disk: chosen at the station only.
   const soundFilesHere = !locked('soundFiles')
-  const ownSoundChosen = SOUND_IDS.some((id) => ['file', 'voice'].includes(soundChoiceOf(id, form.soundTones?.[id])))
+  const firstOwnSound = SOUND_IDS.find((id) => ['file', 'voice'].includes(soundChoiceOf(id, form.soundTones?.[id])))
   const updateSoundFile = (sound: SoundId, path: string) => {
     markDirty()
     setForm((prev) => prev && { ...prev, soundFiles: { ...(prev.soundFiles ?? {}), [sound]: path } })
@@ -553,9 +553,9 @@ export function SettingsAlerts({
             <legend>{t('settings.sounds.legend')}</legend>
             <Help k="settings.sounds.note" note />
             {/* What goes out on the air is a warning: on the page, never behind the "?". The longer one, how
-                long and how often, is about a file and the voice, and comes as soon as one is chosen. */}
+                long and how often, is about a file and the voice: it comes as soon as one is chosen, right
+                under that sound. Up here it would push the menu in use away and stand out of view. */}
             <p className="settings-note">{t('settings.sounds.onAir')}</p>
-            {ownSoundChosen && <p className="settings-note">{t('settings.sounds.ownOnAir')}</p>}
             <SoundsOffNote />
             <div className="settings-grid">
               <SettingsField>
@@ -665,6 +665,7 @@ export function SettingsAlerts({
                         )}
                       </span>
                     )}
+                    {sound === firstOwnSound && <p className="settings-note">{t('settings.sounds.ownOnAir')}</p>}
                   </div>
                 )
               })}

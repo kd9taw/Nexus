@@ -506,7 +506,7 @@ pub(crate) mod tests {
         assert_eq!(
             alert_clip(&settings, &own, &[own.clone()].into()),
             clip,
-            "picked this run, before Save"
+            "picked this run"
         );
         settings
             .sound_files
