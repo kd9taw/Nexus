@@ -191,6 +191,8 @@ fn split_on_without_an_uplink_is_refused() {
 fn split_on_an_uplink_outside_the_licence_is_refused() {
     let mut e = split_off_in_a_pass("phone");
     e.set_license_class("novice");
+    // The Doppler shift has moved on since: the refused uplink is another one than the last sent.
+    e.sat_last_rate = Some(4.0);
     let sent = e.sat_tune.as_ref().unwrap().sent;
     assert_eq!(
         e.request_operator_split(Some(435.652)),
