@@ -174,6 +174,7 @@ over TCP through an outage, a kill between commit and answer, and a Field Day cl
 | `tempo-sstv` | SSTV encode/decode |
 | `freedv-sys` | Raw FFI to rade_c, the FreeDV project's RADE V2 library, and to freedv-backend's callsign code, built with a copy of Opus of their own from `vendor/`. For a helper program only: nothing may link it beside Nexus Remote's Opus |
 | `deepcw` | ONNX inference for the AI CW decoder (model is gitignored — a build without it must fail loudly, not silently ship) |
+| `freedv-helper` | `nexus-freedv`, a program of its own around `freedv-sys`: speech and modem samples over stdin and stdout, no device, file or network, and no way to key a radio. `src/protocol.rs` is the contract |
 
 ## Navigating the big files
 

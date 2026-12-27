@@ -61,6 +61,8 @@ fn main() {
         return;
     }
     println!("cargo:rustc-cfg=freedv_built");
+    // The same for the crates that depend on this one: their build scripts see DEP_RADE_BUILT.
+    println!("cargo:built=1");
 
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
     let (src, build) = (out.join("rade_c"), out.join("build"));

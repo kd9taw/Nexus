@@ -29,6 +29,7 @@ members = [
     "crates/tempo-stream",
     "crates/tempo-client",
     "crates/deepcw",
+    "crates/freedv-helper",
 ]
 
 [workspace.package]

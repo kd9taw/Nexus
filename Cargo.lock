@@ -716,6 +716,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "freedv-helper"
+version = "0.1.0"
+dependencies = [
+ "freedv-sys",
+]
+
+[[package]]
 name = "freedv-sys"
 version = "0.1.0"
 dependencies = [
