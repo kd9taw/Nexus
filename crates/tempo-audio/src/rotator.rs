@@ -833,7 +833,7 @@ fn stop_again(addr: &str, pressed: AskedAt, until: Instant) -> bool {
         }
         if newer_move(&mut order()) {
             // Written while this `S` was on its way, which may have ended it.
-            let _ = settle(addr);
+            newer_again(addr, pressed, true);
             return false;
         }
         if said.is_ok() {
@@ -3252,6 +3252,29 @@ mod tests {
         lock.with(|s| s.hold_s = false);
         again.join().expect("it ended");
         assert_eq!(lock.ran().last(), Some(&new), "{:?}", lock.ran());
+    }
+
+    /// …also when its line went again and nobody took that: no second `S` follows, for the move was
+    /// taken once and nothing older is left to be stopped.
+    #[test]
+    fn a_move_that_stands_is_not_stopped_when_its_line_is_not_taken_again() {
+        let lock = Lock::default();
+        lock.with(|s| s.hold_s = true);
+        let rotctld = lock.clone();
+        let (addr, _rx, _end) = crowd(move |cmd| rotctld.answer(cmd));
+        let (to, pressed) = (addr.clone(), asked_now());
+        let until = Instant::now() + Duration::from_secs(60);
+        let again = std::thread::spawn(move || stop_again(&to, pressed, until));
+        lock.until(|s| s.waiting.contains(&"S".to_string()));
+        let (new, newer) = on_its_way(&addr, &lock, 200.0);
+        lock.run(&new);
+        newer.join().expect("the new move").expect("RPRT 0");
+        lock.with(|s| {
+            s.refuses = Some("P 200.0 30.0");
+            s.hold_s = false;
+        });
+        again.join().expect("it ended");
+        assert_eq!(lock.ran(), [new.as_str(), "S"]);
     }
 
     /// "Try again" can help: a server that dropped the question twice is asked it again by the next
