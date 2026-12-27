@@ -523,3 +523,64 @@ fn an_ft8_period_with_decodes_is_always_told() {
 fn an_ft4_period_with_decodes_is_always_told() {
     with_decodes(FT4);
 }
+
+/// ONLY CAT THAT ANSWERED ON THIS CONNECTION CAN HAVE DROPPED: a radio that did not answer yet
+/// after the operator changed the connection, or switched to it, is not the one that answered
+/// before. CONTROL: a reopen of the same connection, as a silent link earns, forgets nothing.
+#[test]
+fn another_connections_cat_answer_is_not_this_ones() {
+    let engine = wsjt_engine(Tier::Ft8);
+    let set = |model: u32| {
+        let mut e = engine.lock().unwrap();
+        let mut st = e.settings().clone();
+        st.ptt_method = "cat".into();
+        st.rig_model = model;
+        st.serial_port = "/dev/null".into();
+        e.apply_settings(st);
+    };
+    let on = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let (radio, _) = switchable_rigctld(on.clone(), 14_074_000);
+    let (mut rig, mut backend, mut state) = (Rig::vox(), MockBackend::new(), loop_state());
+    let (sinks, mut station) = (no_sinks(), StationSinks::new());
+    let mut run = |state: &mut RadioLoop, from: f64| -> bool {
+        for k in 0..40 {
+            let answers = on.load(std::sync::atomic::Ordering::SeqCst);
+            state
+                .step(
+                    &engine,
+                    &mut backend,
+                    &mut rig,
+                    &sinks,
+                    T0 + from + f64::from(k) * TICK,
+                    &mut mock_reopen_audio(),
+                    &mut |_: &Transport, _: bool| -> RigOpen {
+                        let probe = CatProbe::status(Some(answers), "");
+                        (Rig::rigctld(&radio), None, probe)
+                    },
+                    &mut station,
+                )
+                .unwrap();
+        }
+        state.audio_source_unknown(&rig)
+    };
+    set(1035);
+    assert!(!run(&mut state, 0.0), "the radio answers");
+    on.store(false, std::sync::atomic::Ordering::SeqCst);
+    assert!(run(&mut state, 5_000.0), "its CAT dropped");
+    state.cat_dead_probes = CAT_DEAD_PROBES_BEFORE_REBUILD;
+    state.cat_rebuild_at = 0.0;
+    assert!(run(&mut state, 10_000.0), "control: reopened, still silent");
+    assert!(
+        state.cat_dead_probes < CAT_DEAD_PROBES_BEFORE_REBUILD,
+        "premise: it was reopened"
+    );
+    set(3073);
+    assert!(!run(&mut state, 15_000.0), "another radio, never answered");
+    assert_eq!(state.cat_ok, Some(false), "premise: its CAT is down");
+    state.cat_answered = true;
+    state.reset_for_handoff();
+    assert!(
+        !state.cat_answered,
+        "a radio switched to has answered nothing"
+    );
+}
