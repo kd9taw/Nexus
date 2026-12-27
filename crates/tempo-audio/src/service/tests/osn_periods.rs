@@ -36,8 +36,6 @@ struct Mode {
     cut: f64,
     /// The gain that leaves the recording's stations about 0.65 of a 16-bit step RMS.
     faint: f32,
-    /// A decoder busy from here on is still so at the full pass's moment, up to the next boundary.
-    busy_from: f64,
 }
 
 const FT8: Mode = Mode {
@@ -47,7 +45,6 @@ const FT8: Mode = Mode {
     period: 15_000.0,
     cut: 10_000.0,
     faint: 1e-3,
-    busy_from: 11_000.0,
 };
 const FT4: Mode = Mode {
     tier: Tier::Ft4,
@@ -56,7 +53,6 @@ const FT4: Mode = Mode {
     period: 7_500.0,
     cut: 4_000.0,
     faint: 5e-3,
-    busy_from: 5_900.0,
 };
 
 impl Mode {
@@ -257,19 +253,24 @@ fn told(scene: &Scene) -> Told {
         };
         let now = T0 + ms + 50.0;
         step(now, &mut backend, &mut state);
-        // A busy decoder's early pass ends just before the boundary, which then finds the decoder
-        // free and the period's full pass not run.
-        let last = mode.period - TICK;
-        if scene.busy && (mode.busy_from..last).contains(&into) {
+        // A busy decoder's pass ends just before the next period does, so each boundary finds the
+        // decoder free and the period's full pass not run.
+        let ends = p == PERIODS || (p > 0 && into == mode.period - TICK);
+        if scene.busy && !ends {
             continue;
         }
         while let Some(r) = worker.try_decode() {
             worker.land(r);
-            if scene.busy && into >= last {
+            if scene.busy && p < PERIODS {
                 break;
             }
             step(now + 1.0, &mut backend, &mut state);
         }
+    }
+    if scene.busy {
+        let second = (T0 / mode.period) as u64 + 1;
+        let full = state.full_done_slot;
+        assert!(full.is_none_or(|s| s < second), "{}: premise", scene.name);
     }
     let end = (T0 + PERIODS as f64 * mode.period) as u64 / 1000;
     let batches = osn.lock().unwrap().heard_tick(end + 60);
@@ -299,7 +300,7 @@ struct Scene {
     cat: Cat,
     /// The ring is emptied inside every period, as a reopened sound card empties it.
     emptied: bool,
-    /// The decoder is busy at the full pass's moment, so the period is decoded at its boundary.
+    /// The decoder is busy at the full pass's moment, so a period is decoded at its boundary.
     busy: bool,
 }
 
