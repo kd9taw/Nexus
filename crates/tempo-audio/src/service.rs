@@ -56,6 +56,7 @@ mod remote_radio;
 mod remote_selection;
 mod repeat_guard;
 mod selection_connection;
+mod uplink_tone;
 mod vfo_confirm;
 use monitor_claims::{RadioClaim, RadioClaims};
 
@@ -102,11 +103,9 @@ const SPLIT_KEYED_OUTSIDE_PRIVILEGES: &str =
 /// changed by it.
 ///
 /// Why it is said at all: the tone goes out as one `C` with no VFO, so it lands on the receive
-/// VFO. Some radios (an FT-991 through Hamlib) get the tone onto the uplink VFO only by the VFO
-/// copy inside the split's TX-mode write, and that write is sent once per mode answer (and Hamlib
-/// caches it too), so a bird whose tone differs from the last one's, held with the split already
-/// standing, can leave the uplink VFO on the old tone. Nexus cannot reach that register on every
-/// radio, so it says so, for every radio, rather than branch per model.
+/// VFO. An FT-991 gets it to the uplink VFO by a copy behind it (`uplink_tone.rs`), and is still asked
+/// to check until an owner has seen it there. Any other radio is told to set it by hand
+/// ([`uplink_tone::SAT_TONE_BY_HAND`]), and this stands where it is not known which radio it is.
 ///
 /// ⚠️ The UI matches these exact sentences to show them in the operator's language
 /// (`ui/src/features/catDetail.ts`, whose test reads these constants) — change both together.
@@ -6912,6 +6911,11 @@ struct RadioLoop {
     vfo_select_unread: Option<bool>,
     /// Whether the radio says that it transmits on VFO B, asked after a B press.
     vfo_confirm: vfo_confirm::VfoConfirm,
+    /// An FM satellite's tone on the VFO that transmits.
+    uplink_tone: uplink_tone::UplinkTone,
+    /// The level pushes stood down in the last tick, the line held for an unanswered question
+    /// ([`Rig::line_is_held`]): what was set in that time is still to go out, ahead of any key.
+    levels_due: bool,
     /// The receiver the radio says is selected. Reset with [`Self::vfo_read_native`].
     receiver: receiver_follow::ReceiverFollow,
     /// Last time we ran the FULL rig read-back (dial + RF power + S-meter + mode + funcs), ms.
@@ -7750,6 +7754,8 @@ impl RadioLoop {
             rfpower_floor: None,
             vfo_read_native: None,
             vfo_confirm: Default::default(),
+            uplink_tone: Default::default(),
+            levels_due: false,
             if_shift_caps: None,
             contour_caps: None,
             vfo_b: Default::default(),
@@ -9923,6 +9929,7 @@ impl RadioLoop {
             } else {
                 rig.silent_for_a_key(due, KEY_ASK_EVERY)
             };
+            silent |= self.levels_due;
             waiting = silent && due;
         }
         self.cat_key_waits = self.slot_waits || silent;
@@ -12327,7 +12334,10 @@ impl RadioLoop {
     /// at once, taken back by letting go or any stop, dropped after [`KEY_WAIT_MAX`]). Never under a
     /// transmission of ours in progress.
     fn repeater_first(&self) -> bool {
-        self.repeater_due && self.owns_the_radio() && !self.holds_tx() && !self.tuning_keyed
+        (self.repeater_due || self.uplink_tone_waits())
+            && self.owns_the_radio()
+            && !self.holds_tx()
+            && !self.tuning_keyed
     }
 
     /// ⭐ THE ONE PLACE THAT SAYS WHETHER THE RADIO HOLDS THE REPEATER NEXUS SHOWS: `fm` on `dial` in
@@ -12462,6 +12472,7 @@ impl RadioLoop {
     /// Another link, or the same one answering again: what the last one was told of a repeater
     /// proves nothing about the radio now.
     fn forget_repeater(&mut self) {
+        self.uplink_tone.forget();
         self.last_fm = None;
         self.fm_push_misses = 0;
         self.fm_push_missed = None;
@@ -12511,7 +12522,7 @@ impl RadioLoop {
         }
         // The tone the radio had from Nexus before this push: none known on the first push of an FM
         // stretch, which is the hold whose split (and its TX-mode write) is still to come.
-        let tone_was = self.last_fm.as_ref().map(|f| f.2);
+        let tone_was = (self.last_fm.as_ref().map(|f| f.2)).or(self.uplink_tone.had());
         let told = if self.last_fm.as_ref() == Some(&fm) {
             // The same repeater settings on another dial, on the radio that drops its tone there:
             // the switch alone.
@@ -12531,6 +12542,7 @@ impl RadioLoop {
             // changes.
             engine_lock(engine).note_sat_tone_changed(tone_was, fm.2, sat_split_tone_note(fm.2));
             self.last_fm = Some(fm);
+            self.uplink_tone.sent_to_receive();
             self.fm_push_misses = 0;
             self.fm_push_missed = None;
             // Only a push the rig TOOK is evidence the link is alive: `retuned` promotes `cat_ok` to
@@ -14310,6 +14322,7 @@ impl RadioLoop {
         self.forget_keys_sent();
         self.vfo_read_native = None; // the new rig answers `v` or not on its own account
         self.vfo_confirm.new_radio();
+        self.uplink_tone = Default::default();
         self.if_shift_caps = None; // …and has a shift or not on its own account
         self.contour_caps = None; // …and a contour
         self.vfo_b = Default::default();
@@ -14774,8 +14787,12 @@ impl RadioLoop {
             // retuning here drives the old rig with the new radio's settings (the 2026-07-11
             // "pill says Icom, CAT still controls the Yaesu" regression). The one-shot flags
             // stay queued (consume-only-when-acting) and apply after the handoff lands.
-            let can_retune =
-                self.tx_until_ms.is_none() && !self.tuning_keyed && !self.handoff_deferred;
+            // …and not while rigctld holds the line for a question the radio left unanswered: it all
+            // stays queued until the line is free ([`Rig::line_is_held`]).
+            let can_retune = self.tx_until_ms.is_none()
+                && !self.tuning_keyed
+                && !self.handoff_deferred
+                && !rig.line_is_held();
             // ⚠️ THE DIAL, additionally, never while the rig is KEYED BY THE OPERATOR — the
             // WRITE half of the V/V pass bug the `rig_keyed` read guards above close (field
             // report, 2026-08-16, IC-9700). `set_freq` addresses the rig's SELECTED VFO, and
@@ -15670,6 +15687,7 @@ impl RadioLoop {
                 // would dress this one's cached VFO up as a reading.
                 self.vfo_read_native = None;
                 self.vfo_confirm.new_link();
+                self.uplink_tone.new_link();
                 self.if_shift_caps = None;
                 self.contour_caps = None;
                 self.vfo_b = Default::default();
@@ -16746,6 +16764,7 @@ impl RadioLoop {
                     // other radio does: simplex, on the new dial.
                     if matches!(split_req, Some(None)) && self.split_off_before_dial() {
                         split_req = None;
+                        self.uplink_tone.split_asked(None);
                         self.split_written_unread = Some(now);
                         self.split_unread_missed = false;
                         self.last_freq_poll = 0.0;
@@ -17013,6 +17032,7 @@ impl RadioLoop {
             //
             // WHEN it goes out, and what makes the radio not hold it any more, is one question with
             // one answer: `repeater_now`.
+            self.look_at_the_uplink(engine, rig);
             retuned |= can_retune && self.push_repeater(engine, rig, now);
             if !mode_is_fm_family(&md) {
                 self.forget_repeater();
@@ -17175,6 +17195,7 @@ impl RadioLoop {
                 // implemented as a permanent latch it left a recovered link dead for the session.
                 && (self.cat_ok != Some(false) || now >= self.cat_retry_at)
                 && now - self.last_rig_poll >= RIG_POLL_MS
+                && !rig.line_is_held()
                 // …and not while Nexus's own CW is sending (`cw_keying`, above). What this block
                 // drains for the operator (a DSP switch, the filter width, RIT/XIT, the VFO, the
                 // ATU press) waits with it, until the message ends, as it waits through an over.
@@ -18989,6 +19010,7 @@ impl RadioLoop {
                         && !self.split_inferred_keyed
                         && !self.sat_pass_engaged))
                 && self.cat_ok != Some(false)
+                && !rig.line_is_held()
                 && self.freq_misses == 0
             // a heavy-poll miss pauses fast reads until it recovers
             {
@@ -19470,6 +19492,9 @@ impl RadioLoop {
             {
                 split_req = Some(None);
             }
+            if can_retune && split_req.is_none() {
+                split_req = self.ask_for_the_uplink_again(engine, rig, now);
+            }
             // A mode a keyed press owes VFO B goes out on the first unkeyed tick. A split press this
             // tick does its own write below; the split going off drops it there.
             if can_retune && split_req.is_none() && self.operator_split_mode_owed.is_some() {
@@ -19481,6 +19506,7 @@ impl RadioLoop {
                 let split_req = split_req.filter(|_| self.engine_for_split(engine).is_some());
                 if let Some(req) = split_req {
                     let off_owed = self.refused_split_off_at.take().is_some();
+                    self.uplink_tone.split_asked(req);
                     // Why Nexus itself refused the request before the wire, if it did.
                     let mut nexus_refused: Option<String> = None;
                     // Whatever comes of it, the radio's dial is to be read again before a key.
@@ -19548,16 +19574,7 @@ impl RadioLoop {
                             // `;`, which also keeps the engine lock off the CAT
                             // round-trips below — the loop's own
                             // lock-scoped-then-I/O discipline.
-                            let cat_backend = if self
-                                .rigctld_proc
-                                .as_ref()
-                                .and_then(CatDaemon::native)
-                                .is_some()
-                            {
-                                SatCatBackend::NativeCiv
-                            } else {
-                                SatCatBackend::Hamlib
-                            };
+                            let cat_backend = self.sat_cat_backend();
                             // ⛔ NEVER A SPLIT OUTSIDE THE LICENCE INTO A KEYED RADIO. Under a
                             // held PTT (or the front panel's, or a CW message the rig is
                             // sending) this write goes out at once, and the request it serves
@@ -19630,7 +19647,14 @@ impl RadioLoop {
                                     let split_may_stand = on
                                         .as_ref()
                                         .map_or_else(|e| !never_reached_the_radio(e), |()| true);
-                                    let set = on.and_then(|()| rig.set_split_freq(tx_hz));
+                                    // An FM satellite's tone, from VFO A to VFO B, with the uplink.
+                                    let copied = on.is_ok()
+                                        && tx_vfo == "VFOB"
+                                        && self
+                                            .copy_the_tone_to_the_uplink(engine, rig, tx_hz, now);
+                                    let set = on.and_then(|()| {
+                                        self.write_split_freq(engine, rig, tx_hz, now)
+                                    });
                                     // On a Hamlib newcat Yaesu, VFO B written by the radio's own
                                     // `FB` too: Hamlib 4.7.1 may take the `I` and send nothing
                                     // ([`newcat_split_tx_write`]). Only behind Hamlib (Nexus's
@@ -19782,6 +19806,13 @@ impl RadioLoop {
                                                         ),
                                                     });
                                                     self.last_split_mode = want_md.clone();
+                                                    if self.uplink_mode_written(
+                                                        engine, copied, &sent, now,
+                                                    ) {
+                                                        self.last_split_mode = None;
+                                                        retune_note =
+                                                            Some(REFUSED_SAT_UPLINK.to_string());
+                                                    }
                                                 }
                                                 // Nothing holds the TX mode any more (transponder
                                                 // released / LOS). We stop writing it and
@@ -19790,6 +19821,12 @@ impl RadioLoop {
                                                 // rather than restoring where it used to be.
                                                 None => self.last_split_mode = None,
                                             }
+                                        }
+                                        self.take_the_tone_off_receive(rig, now);
+                                        if rig.has_control()
+                                            && want_md.as_deref().is_some_and(mode_is_fm_family)
+                                        {
+                                            self.say_what_the_uplink_did_not_get(engine);
                                         }
                                     }
                                 }
@@ -22514,7 +22551,7 @@ impl RadioLoop {
 
         // Manual PTT (live phone) + RF power — applied via the rig on change. Only the
         // Phone section drives these (the FT8 TX path is idle there), so no PTT clash.
-        {
+        'levels: {
             let (held, press, again, power, split_first) = {
                 let mut eng = engine_lock(engine);
                 eng.note_stops();
@@ -22668,6 +22705,13 @@ impl RadioLoop {
             // so a level changed INSIDE the switch's window is written to it. The switch itself
             // changes no commanded level, and `reset_for_handoff` has every level pushed to the
             // incoming radio on the tick after.
+            //
+            // ⛔ BUT NONE WHILE THE LINE IS HELD ([`Rig::line_is_held`]). A line refused there would be
+            // given up as one the radio refused, and never sent again, with the slider showing it.
+            self.levels_due = rig.line_is_held();
+            if self.levels_due {
+                break 'levels;
+            }
             if let Some((p, force)) = power {
                 // Command on change OR when the cap must be re-asserted (`force`): a manual
                 // knob-up past the ceiling is pulled back down even though our target is unchanged.
@@ -30048,6 +30092,7 @@ mod tests {
     mod udp_status_mode;
     mod unkey_unconfirmed;
     mod update_waits;
+    mod uplink_tone;
     mod vfo_b;
     mod vfo_b_confirmed;
     mod vfo_b_satellites;

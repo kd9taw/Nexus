@@ -104,6 +104,11 @@ impl VfoConfirm {
         self.model = caps.and_then(|c| c.model);
     }
 
+    /// The Hamlib model behind the link, where the radio's `\dump_caps` named one.
+    pub(super) fn model(&self) -> Option<u32> {
+        self.model
+    }
+
     /// Another radio is in use: its dial has not been read.
     pub(super) fn new_radio(&mut self) {
         *self = VfoConfirm {
@@ -242,6 +247,7 @@ impl RadioLoop {
         self.vfo_select_unread = Some(false);
         // The TX VFO's mode may have been written with B selected.
         self.last_split_mode = None;
+        self.uplink_tone.forget();
         self.operator_split_mode = None;
         // On A all along? Then it holds the dial Nexus knows, and there is nothing to write again.
         let was_on_a = !how.from_b

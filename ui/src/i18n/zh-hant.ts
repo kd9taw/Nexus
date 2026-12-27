@@ -9733,6 +9733,7 @@ export const ZH_HANT: PartialCatalog = {
   // A tone changed under a satellite split: MACHINE TRANSLATIONS, for a native speaker to check.
   "settings.rigControl.satSplitToneChanged": "亞音已改為 {{tone}} Hz：如果衛星沒有開啟，請檢查電台上行 VFO 的亞音。",
   "settings.rigControl.satSplitToneOff": "亞音已關閉：如果衛星沒有開啟，請檢查電台上行 VFO 的亞音。",
+  "settings.rigControl.satToneByHand": "Nexus 無法將此衛星的 {{tone}} Hz 亞音設到上行 VFO：請在該 VFO 上手動設定。",
   "settings.rigControl.splitOffUnconfirmed": "電台沒有確認 SPLIT 已關閉，因此在確認之前暫不發射：請變更頻率，或開啟再關閉 SPLIT，以重新傳送。",
   "settings.rigControl.serialHandshake.rtsKeys": "此連線埠上的 RTS 會鍵控你的發射，因此串列埠握手不能設為「硬體」 — 請設為「自動」或「無」。",
   "settings.rigControl.hamlibCannotConfirmHolds": "Nexus 未開啟串列埠：無法確認此 Hamlib 會將 RTS 和 DTR 線保持為低電位；未經確認就開啟連線埠，可能使接在其中任一條線上的發射機進入發射。請重試；如果仍然發生，請更新 Hamlib，或使用 Nexus 隨附的 Hamlib。",

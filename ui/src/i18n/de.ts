@@ -2008,6 +2008,7 @@ export const DE: PartialCatalog = {
   // A tone changed under a satellite split: MACHINE TRANSLATIONS, for a native speaker to check.
   "settings.rigControl.satSplitToneChanged": "CTCSS-Ton auf {{tone}} Hz geändert: Öffnet der Satellit nicht, prüfen Sie am Funkgerät den Ton des Uplink-VFOs.",
   "settings.rigControl.satSplitToneOff": "CTCSS-Ton ausgeschaltet: Öffnet der Satellit nicht, prüfen Sie am Funkgerät den Ton des Uplink-VFOs.",
+  "settings.rigControl.satToneByHand": "Nexus konnte den CTCSS-Ton dieses Satelliten ({{tone}} Hz) nicht auf den Uplink-VFO legen: Stellen Sie ihn dort von Hand ein.",
   "settings.rigControl.splitOffUnconfirmed": "Das Funkgerät hat SPLIT AUS nicht bestätigt, daher bleibt das Senden gesperrt, bis es das tut: Wechseln Sie die Frequenz oder schalten Sie SPLIT ein und wieder aus, um es erneut zu senden.",
   "settings.rigControl.serialHandshake.rtsKeys": "RTS tastet an diesem Port Ihren Sender, daher kann „Serielles Handshake“ nicht Hardware sein — stellen Sie es auf Automatisch oder Keines.",
   "settings.rigControl.hamlibCannotConfirmHolds": "Nexus hat den seriellen Port nicht geöffnet: Es ließ sich nicht bestätigen, dass diese Hamlib-Version die Leitungen RTS und DTR auf Low hält, und den Port ohne das zu öffnen kann einen Sender tasten, der an eine der beiden Leitungen angeschlossen ist. Versuchen Sie es erneut; passiert das weiterhin, aktualisieren Sie Hamlib oder verwenden Sie das mit Nexus mitgelieferte Hamlib.",

@@ -93,6 +93,12 @@ pub(crate) const FAST_LINK_DEADLINE_MS: u64 = 700;
 /// ([`NETWORK_KEY_DEADLINE_MS`]).
 pub(crate) const SLOW_LINK_DEADLINE_MS: u64 = 2_500;
 
+/// How long (ms) after a raw question the radio left unanswered nothing but key lines and stops goes out
+/// ([`Rig::ask_raw`]): a little less than the 2 s rigctld then holds the line (an FT-991's timeout,
+/// ft991.c in Hamlib 4.7.1).
+#[cfg_attr(not(feature = "device"), allow(dead_code))] // the radio loop (service.rs, device)
+const UNANSWERED_ASK_HOLDS_MS: u64 = 1_900;
+
 /// One socket read's timeout (ms) on the CAT connection. A command's deadline is looked at between
 /// reads, so a read that has started runs this long whatever the deadline left.
 pub(crate) const SOCKET_READ_TIMEOUT_MS: u64 = 500;
@@ -1227,6 +1233,8 @@ pub struct Rig {
     key_sent: bool,
     /// [`OWED_ANSWER_BOUND`]; a field so a test can shorten it.
     owed_bound: Duration,
+    /// Until when rigctld holds the line for a question the radio left unanswered ([`Self::ask_raw`]).
+    held_until: Option<std::time::Instant>,
     /// How long the CAT exchanges have taken since [`Self::take_waited`] last said. Read to word why
     /// an over ended, and for nothing else.
     waited: Duration,
@@ -1632,6 +1640,7 @@ impl Rig {
             key_sent: false,
             unkey_is_a_guess: false,
             owed_bound: OWED_ANSWER_BOUND,
+            held_until: None,
             waited: Duration::ZERO,
             connection_drops: 0,
             split_writes: 0,
@@ -2230,6 +2239,15 @@ impl Rig {
             return Err(std::io::Error::new(std::io::ErrorKind::Unsupported, why));
         }
         self.give_up_a_stale_debt();
+        if !ordered && self.line_is_held() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                NoAnswerInTime {
+                    words: "the radio left an earlier question unanswered; nothing sent".into(),
+                    hamlib: false,
+                },
+            ));
+        }
         if !ordered {
             let window = deadline_ms.unwrap_or(self.transport_deadline_ms());
             // ⚠️ Owing only releases on a link whose daemon retries an unanswered unkey: that
@@ -3886,6 +3904,29 @@ impl Rig {
         }
     }
 
+    /// A raw question the radio may leave unanswered, with nothing keyed. rigctld then holds the line for
+    /// the radio's whole timeout, and any line behind it would keep the radio loop waiting, and with it
+    /// a Stop TX. So the wait ends at [`FAST_LINK_DEADLINE_MS`] on every link, a slow one too, and until the
+    /// line is free only key lines and stops go out ([`Self::command_lines`]).
+    #[cfg_attr(not(feature = "device"), allow(dead_code))] // the radio loop (service.rs, device)
+    pub(crate) fn ask_raw(&mut self, raw: &str) -> Option<String> {
+        if self.line_is_held() {
+            return None;
+        }
+        let asked = std::time::Instant::now();
+        let said = self.send_raw_within(raw, Some(FAST_LINK_DEADLINE_MS));
+        if self.control.is_some() && self.stream.is_none() {
+            self.held_until = Some(asked + Duration::from_millis(UNANSWERED_ASK_HOLDS_MS));
+        }
+        said
+    }
+
+    /// Does rigctld still hold the line for a question left unanswered ([`Self::ask_raw`])? The radio
+    /// loop then writes and reads nothing, so none of it counts as a miss of the link's.
+    pub(crate) fn line_is_held(&self) -> bool {
+        (self.held_until).is_some_and(|until| std::time::Instant::now() < until)
+    }
+
     // --- the all-mode (phone/CW) control surface. All CAT-only (no-op otherwise). ---
 
     /// Set split on/off and which VFO transmits (DX pileups). `tx_vfo` e.g. "VFOB".
@@ -4043,6 +4084,12 @@ impl Rig {
     /// Set the split (TX) frequency in Hz.
     pub fn set_split_freq(&mut self, hz: u64) -> std::io::Result<()> {
         self.cat(&split_freq_line(hz))
+    }
+    /// The CTCSS tone alone (`C`, 0 = off) into the VFO selected. The repeater Nexus holds the radio
+    /// to is untouched by it ([`Self::held_repeater`]).
+    #[cfg_attr(not(feature = "device"), allow(dead_code))] // the radio loop (service.rs, device)
+    pub(crate) fn write_tone(&mut self, tone_hz: f32) -> std::io::Result<()> {
+        self.cat(&ctcss_line(tone_hz))
     }
     /// Read the rig's CURRENT split state via rigctld `s` (get_split_vfo) — is split on, and
     /// which VFO transmits. The reply is two lines: `0|1` then the TX VFO name.
@@ -4464,7 +4511,8 @@ impl Rig {
     ///
     /// With an unkey the radio has not taken (`keyed`), its answer is waited for no longer than a
     /// PTT's: the next unkey goes out after it, and a link that did not answer the last one may
-    /// not answer this for its whole read window (2.5 s on a slow one).
+    /// not answer this for its whole read window (2.5 s on a slow one). While rigctld holds the line
+    /// ([`Self::ask_raw`]) no answer can come: it goes out, and its answer is owed.
     pub fn stop_morse(&mut self) -> std::io::Result<()> {
         self.hold_smeter_reader();
         if self.control.is_none() {
@@ -4472,8 +4520,13 @@ impl Rig {
         }
         let line = "\\stop_morse\n";
         let owed = self.keyed;
-        let deadline = owed.then_some(PTT_DEADLINE_MS);
-        let reply = self.command_lines(line, deadline, None, 1, owed, true)?;
+        let held = self.line_is_held();
+        let deadline = if held {
+            Some(0)
+        } else {
+            owed.then_some(PTT_DEADLINE_MS)
+        };
+        let reply = self.command_lines(line, deadline, None, 1, owed || held, true)?;
         Self::cat_reply(line, &reply)
     }
     /// Play the rig's voice memory `ch` — Hamlib's `\send_voice_mem`, the exact spelling
@@ -4484,10 +4537,16 @@ impl Rig {
         self.last_look()?;
         self.cat(&format!("\\send_voice_mem {ch}\n"))
     }
-    /// Abort a voice-memory playback in progress.
+    /// Abort a voice-memory playback in progress. While rigctld holds the line it goes out all the
+    /// same, as [`Self::stop_morse`] does.
     pub fn stop_voice_mem(&mut self) -> std::io::Result<()> {
         self.hold_smeter_reader();
-        self.cat("\\stop_voice_mem\n")
+        let line = "\\stop_voice_mem\n";
+        if self.control.is_some() && self.line_is_held() {
+            let reply = self.command_lines(line, Some(0), None, 1, true, true)?;
+            return Self::cat_reply(line, &reply);
+        }
+        self.cat(line)
     }
 
     /// Send a rigctld command, succeeding on `RPRT 0` (or an empty reply); no-op when

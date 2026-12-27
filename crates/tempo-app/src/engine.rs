@@ -35555,6 +35555,33 @@ contact yourself."
         }
     }
 
+    /// What to say of the tone on a held satellite's uplink VFO, in place of what was said
+    /// ([`Self::note_sat_tone_changed`]).
+    pub fn set_sat_tone_note(&mut self, note: Option<String>) {
+        self.sat_tone_note = note.filter(|_| self.sat_tune.is_some());
+    }
+
+    /// The held satellite's uplink where Nexus has it on the radio as the split, or asks for it: the
+    /// transponder's uplink, and as last corrected (Hz). `lost`: also where the radio did not take
+    /// it, and may transmit elsewhere for that.
+    pub fn sat_uplink_on_the_radio(&self, lost: bool) -> Option<(u64, u64)> {
+        let st = self.sat_tune.as_ref()?;
+        let asked = self.split_is_a_pass_s() || (lost && self.split_unknown && !self.split_dirty);
+        (asked && st.sent.sent && st.sent.uplink_hz != 0)
+            .then_some((st.transponder.uplink_centre_hz, st.sent.uplink_hz))
+    }
+
+    /// The radio loop asks for the held satellite's uplink again, as last corrected
+    /// ([`Self::sat_uplink_on_the_radio`]). Any split asked for since is the later order.
+    pub fn ask_for_the_sat_uplink(&mut self, lost: bool) {
+        if self.split_dirty {
+            return;
+        }
+        if let Some((_, hz)) = self.sat_uplink_on_the_radio(lost) {
+            self.apply_split_request(Some(hz as f64 / 1e6));
+        }
+    }
+
     /// `detail`, led by the satellite tone note while one holds ([`Self::note_sat_tone_changed`]).
     /// ⛔ ONLY A STATUS THAT SAYS THE SPLIT IS ON ([`SPLIT_ON_NOTE`]): a transmit halt, a refused
     /// dial or split and a lost link are what the operator must read, and are shown alone. The
