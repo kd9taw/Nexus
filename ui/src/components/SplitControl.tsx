@@ -19,7 +19,10 @@
 //
 // ⛔ ON A SATELLITE PASS WHOSE UPLINK NEXUS STEERS (`splitUplinkSteered`) − AND + SEND NOTHING AND SAY WHY. They count
 // from the receive dial, the bird's downlink there: one press put the transmitter on the downlink's band. The station
-// refuses such a press too (`SPLIT_STEERED`). SPLIT itself still turns the split off.
+// refuses such a press too (`SPLIT_STEERED`). SPLIT itself still turns the split off, and on again: there the STATION
+// chooses the uplink, whatever number this control sends (`split_on_the_uplink`, engine.rs). With the split off the
+// radio would transmit on the downlink, so transmit is locked meanwhile, and the press that did it says so. The
+// offset of before the pass is kept for after it.
 //
 // ⚠️ THIS IS NOT A STOP CONTROL. It is TX-adjacent — it decides where the transmitter goes —
 // but it neither starts nor stops a transmission, so it must NEVER be added to a cockpit's
@@ -38,9 +41,11 @@ const SPLIT_STEP_KHZ = 1
 /** How far either side of the RX dial a manual split may be pushed. */
 const SPLIT_LIMIT_KHZ = 90
 
-/** Why the station refused a split: a sentence of its own, or its code for one it steers (`SPLIT_STEERED`, engine.rs). */
+/** Why the station refused a split: a sentence of its own, or a code (`SPLIT_STEERED`, `SPLIT_NO_UPLINK`, engine.rs). */
 export const splitRefusal = (e: unknown) =>
-  e === 'splitSteered' ? t('radio.vfo.b.steered') : typeof e === 'string' && e ? e : t('phone.split.setFailed')
+  e === 'splitSteered' ? t('radio.vfo.b.steered')
+  : e === 'splitNoUplink' ? t('phone.split.noUplink')
+  : typeof e === 'string' && e ? e : t('phone.split.setFailed')
 
 interface Props {
   snap: Pick<AppSnapshot, 'radio'>
@@ -71,9 +76,17 @@ export function SplitControl({ snap, onSnap, onError, unavailable }: Props) {
   // The desired TX dial lives in the snapshot; a plain retune clears it (backend).
   // Offset is kHz off the RX dial; default +5, the common pileup. The ref is the same number for the
   // next press, which can come before a render.
+  const steered = snap.radio.splitUplinkSteered === true
   const [splitOffsetKhz, showOffset] = useState(5)
   const offsetRef = useRef(5)
+  // The last offset of the operator's own, for when a satellite pass is over; `passRef` while the one shown is, or may
+  // still be, the pass's: from its first steered split until the split is off, or one within these buttons' reach stands.
+  const ownRef = useRef(5)
+  const passRef = useRef(false)
   const setOffset = (khz: number) => {
+    if (steered) passRef.current = true
+    else if (Math.abs(khz) <= SPLIT_LIMIT_KHZ) passRef.current = false
+    if (!passRef.current) ownRef.current = khz
     offsetRef.current = khz
     showOffset(khz)
   }
@@ -90,7 +103,7 @@ export function SplitControl({ snap, onSnap, onError, unavailable }: Props) {
   // What a refusal resets the readout from: the radio as last rendered.
   const latestRadio = useRef(snap.radio)
   latestRadio.current = snap.radio
-  const steeredWhy = snap.radio.splitUplinkSteered === true ? t('radio.vfo.b.steered') : undefined
+  const steeredWhy = steered ? t('radio.vfo.b.steered') : undefined
   // To the Hz: a digit sets 10 Hz.
   const offsetOf = (txMhz: number, dialMhz: number) => Math.round((txMhz - dialMhz) * 1e6) / 1000
 
@@ -100,6 +113,8 @@ export function SplitControl({ snap, onSnap, onError, unavailable }: Props) {
   useEffect(() => {
     if (askedTxMhz != null && (!wasSplitOn.current || unanswered === 0)) {
       setOffset(offsetOf(askedTxMhz, snap.radio.dialMhz))
+    } else if (askedTxMhz == null && passRef.current) {
+      setOffset(ownRef.current)
     }
     wasSplitOn.current = askedOn
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -108,9 +123,10 @@ export function SplitControl({ snap, onSnap, onError, unavailable }: Props) {
   // A press the licence refuses (outside the operator's privileges, past a band edge) is refused
   // by the backend with its reason, which is shown as it is; and the readout goes back to the
   // offset the radio really has, so it never shows a split that was not set.
-  const applySplitTx = (offsetKhz: number) => {
+  const applySplitTx = (offsetKhz: number, step?: 'button') => {
     setUnanswered((n) => n + 1)
-    return setSplit(snap.radio.dialMhz + offsetKhz / 1000)
+    const txMhz = snap.radio.dialMhz + offsetKhz / 1000
+    return (step ? setSplit(txMhz, step) : setSplit(txMhz))
       .then((s) => onSnap?.(s))
       .catch((e: unknown) => {
         onError?.(splitRefusal(e))
@@ -126,7 +142,10 @@ export function SplitControl({ snap, onSnap, onError, unavailable }: Props) {
   const toggleSplit = () =>
     askedOn
       ? setSplit(null)
-          .then((s) => onSnap?.(s))
+          .then((s) => {
+            onSnap?.(s)
+            if (s?.radio?.txOnDownlink) onError?.(t('txLock.onDownlink'))
+          })
           .catch(failed(t('phone.split.clearFailed')))
       : applySplitTx(splitOffsetKhz)
 
@@ -140,7 +159,7 @@ export function SplitControl({ snap, onSnap, onError, unavailable }: Props) {
     const next = Math.max(-limit, Math.min(limit, at + delta))
     if (next === at) return
     setOffset(next)
-    if (askedOn) void applySplitTx(next)
+    if (askedOn) void applySplitTx(next, 'button')
   }
 
   const shownKhz = Math.round(splitOffsetKhz)

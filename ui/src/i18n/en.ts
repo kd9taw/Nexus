@@ -8600,6 +8600,7 @@ export const EN = {
   'txLock.mainUnread': 'TX locked — SUB is selected, the radio may transmit on MAIN, and it has not said which frequency MAIN is on. Press MAIN at the radio.',
   // "V/M" is the key on the radio (VFO/memory), as it is printed there: not translated.
   'txLock.onMemory': 'TX locked — the radio is on a memory channel, and Nexus cannot tell which frequency it transmits on there. Press V/M on the radio to go back to a VFO.',
+  'txLock.onDownlink': "TX locked — SPLIT is off, so the radio would transmit on the satellite's downlink. Turn SPLIT on to go back to the uplink.",
   'txLock.vfoB': 'TX locked — you pressed B, and the radio has not confirmed that it transmits on VFO B. Some radios cannot confirm it. Press A in Nexus to transmit on VFO A.',
   'txLock.vfoA': 'TX locked — Nexus is putting the radio on VFO A, and the radio has not confirmed it yet. If this lasts more than ten seconds, select VFO A on the radio itself, then restart Nexus.',
   'txLock.splitBehindA': 'TX locked — Nexus is setting the split, and the radio has not confirmed it yet. If this lasts more than ten seconds, turn SPLIT off in Nexus, or press A in Nexus to set the split again.',
@@ -15566,6 +15567,7 @@ export const EN = {
   'phone.split.offset.title': 'TX offset from your RX dial (kHz)',
   'phone.split.waiting.title': 'Not on the radio yet: this split change is sent when the radio stops transmitting.',
   'phone.split.setFailed': 'Could not set split',
+  'phone.split.noUplink': 'Split not set: Nexus knows no uplink for this satellite channel, and this split would be on its downlink.',
   'phone.split.clearFailed': 'Could not clear split',
   'phone.noCat.label': '⚠ no rig control',
   'phone.noCat.title':
@@ -18263,7 +18265,7 @@ export const EN = {
   'radio.vfo.b.notYet': 'Not read yet',
   'radio.vfo.b.noCat': 'No CAT connection',
   'radio.vfo.b.inUse': 'The radio is on VFO B',
-  'radio.vfo.b.steered': 'Nexus steers VFO B during the satellite pass, so its digits and SPLIT − and + do not move it.',
+  'radio.vfo.b.steered': 'Nexus steers VFO B for the satellite you picked, so its digits and SPLIT − and + do not move it.',
   'radio.levels.receive': 'Receive',
   'radio.levels.receive.aria': 'Receive levels',
   'radio.levels.transmit': 'Transmit',

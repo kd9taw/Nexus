@@ -2311,6 +2311,9 @@ export interface RadioStatus {
    *  transmits. Say that (`features/txOtherDial.ts`), never the licence. `txAllowed` is false with
    *  it. Absent when false. */
   txLockedOnMemory?: boolean
+  /** The lock is that SPLIT is off during a satellite pass, so the radio would transmit on the downlink. Say that
+   *  (`features/txOtherDial.ts`), never the licence. `txAllowed` is false with it. Absent when false. */
+  txOnDownlink?: boolean
   /** The lock is that B was pressed in Nexus and the radio has not said that it transmits on VFO B.
    *  Say that (`features/txOtherDial.ts`), never the licence. `txAllowed` is false with it. Absent
    *  when false. */

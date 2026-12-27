@@ -36926,16 +36926,25 @@ fn set_agc(state: State<'_, SharedEngine>, speed: String) -> Result<AppSnapshot,
 /// Set (`Some`) or clear (`None`) the desired split TX dial (MHz); the radio loop applies it.
 /// `Some(tx)` = TX split to that dial (e.g. "up 5"), `None` = back to simplex. A TX dial the
 /// licence would refuse, and any while Nexus steers a satellite's uplink, is refused here with the
-/// reason, and nothing reaches the radio (`Engine::request_operator_split`). `seen_receiver`: the
+/// reason, and nothing reaches the radio (`Engine::request_operator_split_by`). `step`: what moved
+/// the TX dial, "button" (SPLIT − or +) or "digit" (of VFO B); absent for SPLIT itself, which with a
+/// satellite held asks for its uplink. `seen_receiver`: the
 /// receiver the screen showed, whose dial the TX dial was computed from (`Engine::split_seen_on`).
 #[tauri::command(async)]
 fn set_split(
     state: State<'_, SharedEngine>,
     tx_mhz: Option<f64>,
+    step: Option<String>,
     seen_receiver: Option<String>,
 ) -> Result<AppSnapshot, String> {
+    use tempo_app::engine::SplitBy;
+    let by = match step.as_deref() {
+        Some("button") => SplitBy::Button,
+        Some("digit") => SplitBy::Digit,
+        _ => SplitBy::Toggle,
+    };
     let mut eng = engine_lock(&state);
-    eng.request_operator_split(tx_mhz)?;
+    eng.request_operator_split_by(tx_mhz, by)?;
     eng.split_seen_on(seen_receiver.as_deref());
     Ok(eng.snapshot())
 }

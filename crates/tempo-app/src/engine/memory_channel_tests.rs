@@ -315,6 +315,39 @@ fn every_press_while_vfo_a_or_its_split_waits_says_so_and_names_no_b_press() {
     assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
 }
 
+/// …and with SPLIT off during a satellite pass every press says that the radio would transmit on the
+/// downlink, and what to press.
+#[test]
+fn every_press_on_a_satellites_downlink_says_so_and_never_the_licence() {
+    let mut wrong = Vec::new();
+    for (press, section, legal, _, mode, before, key) in PRESSES {
+        let band = if legal > 100.0 { "2m" } else { "20m" };
+        // An APRS beacon is refused for as long as a satellite is held, before this lock is asked.
+        if press.starts_with("APRS") {
+            continue;
+        }
+        let mut e = station(section, legal, band, mode);
+        sat_split_tests::pass_on_this_dial(&mut e);
+        assert!(e.tx_allowed(), "premise: {press}, on the uplink");
+        before(&mut e);
+        e.request_operator_split(None).unwrap();
+        assert_eq!(e.take_split_request(), Some(None), "{press}");
+        e.rig_split_cleared();
+        let radio = e.snapshot().radio;
+        let said = key(&mut e);
+        if radio.tx_allowed
+            || !radio.tx_on_downlink
+            || !said.contains("Turn SPLIT on")
+            || ["license", "licence", "memory", "VFO"]
+                .iter()
+                .any(|w| said.contains(w))
+        {
+            wrong.push(format!("{press}: {said}"));
+        }
+    }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
+
 /// The two that only the log hears: a program's held key ended, and the computer's microphone.
 #[test]
 fn the_log_names_b_first_as_the_screen_does() {

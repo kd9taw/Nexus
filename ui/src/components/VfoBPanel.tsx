@@ -30,9 +30,10 @@ const digitStep = (target: EventTarget | null) => {
   const decade = (target as Element | null)?.closest?.('[data-decade]')?.getAttribute('data-decade')
   return decade == null ? null : 10 ** Number(decade)
 }
+// A step that came too late (`splitStepDropped`: SPLIT is off by now, or the radio's own key is down) says nothing.
 const writeSplit = (mhz: number) =>
-  setSplit(mhz).catch((e: unknown) => {
-    pushToast(splitRefusal(e), 'error')
+  setSplit(mhz, 'digit').catch((e: unknown) => {
+    if (e !== 'splitStepDropped') pushToast(splitRefusal(e), 'error')
     throw e
   })
 /** How long the reason a step does nothing stays up: a spin of the wheel says it once. */

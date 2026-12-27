@@ -573,13 +573,14 @@ impl Engine {
         }
     }
 
-    /// The licence's refusal of a program's key, or that the VFO or split asked for is not confirmed or
-    /// the radio is on a memory channel.
+    /// The licence's refusal of a program's key, or that the VFO or split asked for is not confirmed,
+    /// the radio is on a memory channel, or it would transmit on a satellite's downlink.
     fn tci_licence_refusal(&self) -> Refusal {
         match self.tx_dial_unknown() {
             Some(TxDialUnknown::VfoB) => Refusal::VfoB,
             Some(TxDialUnknown::VfoA | TxDialUnknown::SplitBehindA) => Refusal::VfoA,
             Some(TxDialUnknown::MemoryChannel) => Refusal::OnMemory,
+            Some(TxDialUnknown::OnDownlink) => Refusal::OnDownlink,
             None => Refusal::Licence,
         }
     }
@@ -1130,6 +1131,24 @@ mod tests {
                 on_memory,
                 Try::Tune,
                 Err(Refusal::OnMemory),
+            ),
+            (
+                "an over on a satellite's downlink",
+                super::super::sat_split_tests::on_a_downlink,
+                Try::Over(true),
+                Err(Refusal::OnDownlink),
+            ),
+            (
+                "the microphone on a satellite's downlink",
+                super::super::sat_split_tests::on_a_downlink,
+                Try::Mic,
+                Err(Refusal::OnDownlink),
+            ),
+            (
+                "Tune on a satellite's downlink",
+                super::super::sat_split_tests::on_a_downlink,
+                Try::Tune,
+                Err(Refusal::OnDownlink),
             ),
             (
                 "an over with B pressed and not confirmed",

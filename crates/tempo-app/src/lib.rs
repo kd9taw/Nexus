@@ -400,6 +400,7 @@ impl AppState {
                 tx_vfo_b_unconfirmed: false,
                 tx_vfo_a_unconfirmed: false,
                 tx_split_unconfirmed: false,
+                tx_on_downlink: false,
                 data_mode_refusal: None,
                 fm_channel: false,
                 tuning: false,

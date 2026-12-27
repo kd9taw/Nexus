@@ -227,7 +227,7 @@ describe('where a step on VFO B starts and how far it goes', () => {
 })
 
 describe('a satellite pass: Nexus steers VFO B', () => {
-  const WHY = 'Nexus steers VFO B during the satellite pass, so its digits and SPLIT − and + do not move it.'
+  const WHY = 'Nexus steers VFO B for the satellite you picked, so its digits and SPLIT − and + do not move it.'
   const PASS = { dialMhz: 435.64, band: '70cm', splitTxMhz: 145.96, splitUplinkSteered: true } as Partial<Radio>
   it.each<[string, () => void]>([
     ['a click', () => click(3, 'top')],
@@ -319,13 +319,64 @@ describe('a satellite pass: Nexus steers VFO B', () => {
     expect(readout()).toBe('+5')
   })
 
-  it('SPLIT turned off and on again asks for the uplink the pass had, not one of its start', async () => {
-    render(<Host over={PASS} />)
-    push({ dialMhz: 435.63712, splitTxMhz: 145.96104 })
-    push({ splitTxMhz: null, splitUplinkSteered: undefined })
+  it('SPLIT on asks as SPLIT, and − and + and a digit say what they are: the station then never takes one for SPLIT on', async () => {
+    render(<Host />)
+    press('+')
+    await later()
+    click(3, 'top')
+    await later()
     press('SPLIT')
     await later()
-    expect(sent()).toEqual([145_961_040])
+    press('SPLIT')
+    await later()
+    expect(split.mock.calls.map(([mhz, step]) => [mhz == null, step])).toEqual([
+      [false, 'button'], [false, 'digit'], [true, undefined], [false, undefined],
+    ])
+  })
+
+  it('SPLIT off says that transmit is locked on the downlink, where the station says so', async () => {
+    const LOCK = "TX locked — SPLIT is off, so the radio would transmit on the satellite's downlink. Turn SPLIT on to go back to the uplink."
+    split.mockResolvedValueOnce({ radio: { splitTxMhz: null, splitUplinkSteered: undefined, txAllowed: false, txOnDownlink: true } } as unknown as AppSnapshot)
+    render(<Host over={PASS} />)
+    press('SPLIT')
+    await later()
+    expect(vi.mocked(pushToast).mock.calls).toEqual([[LOCK, 'error']])
+  })
+
+  it('SPLIT on refused for want of an uplink says so', async () => {
+    split.mockRejectedValueOnce('splitNoUplink')
+    render(<Host over={{ dialMhz: 435.64, splitTxMhz: null }} />)
+    press('SPLIT')
+    await later()
+    expect(vi.mocked(pushToast).mock.calls).toEqual([
+      ['Split not set: Nexus knows no uplink for this satellite channel, and this split would be on its downlink.', 'error'],
+    ])
+  })
+
+  // The offset of before the pass, on every way out of it. +7, so that it is not the first one.
+  it.each<[string, Partial<Radio>[]]>([
+    ['SPLIT off, then the pass over', [{ splitTxMhz: null, splitUplinkSteered: undefined }, { dialMhz: 14.25 }]],
+    ['the satellite let go, then split off', [{ splitUplinkSteered: undefined }, { dialMhz: 14.25, splitTxMhz: null }]],
+    ['off and on again during the pass', [{ splitTxMhz: null, splitUplinkSteered: undefined }, PASS, { dialMhz: 14.25, splitTxMhz: null, splitUplinkSteered: undefined }]],
+  ])('after the pass SPLIT asks for the offset of before it: %s', async (_name, steps) => {
+    render(<Host over={{ splitTxMhz: 14.207 }} />)
+    push(PASS)
+    for (const step of steps) push(step)
+    expect(readout()).toBe('+7')
+    press('SPLIT')
+    await later()
+    expect(sent()).toEqual([14_257_000])
+  })
+
+  it('a late digit the station dropped says nothing, and the next step starts from the split that stands', async () => {
+    split.mockRejectedValueOnce('splitStepDropped')
+    render(<Host />)
+    notch(3)
+    await later()
+    notch(3)
+    await later()
+    expect(pushToast).not.toHaveBeenCalled()
+    expect(sent()).toEqual([14_206_000, 14_206_000])
   })
 
   it('the pass over, the buttons step again', async () => {
