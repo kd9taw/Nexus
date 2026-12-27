@@ -3604,7 +3604,8 @@ function App() {
   const [entryCalls, setEntryCalls] = useState<Partial<Record<EntrySource, string>>>({})
   const reportEntry = useMemo(() => {
     const report = (section: EntrySource) => (call: string) =>
-      setEntryCalls((m) => (m[section] === call ? m : { ...m, [section]: call }))
+      // An empty strip that never held a call has nothing to tell, and draws nothing anew.
+      setEntryCalls((m) => ((m[section] ?? '') === call ? m : { ...m, [section]: call }))
     return { phone: report('phone'), cw: report('cw'), rtty: report('rtty'), psk: report('psk'), js8: report('js8'), jtty: report('jtty'), contest: report('contest'), logger: report('logger'), sats: report('sats') }
   }, [])
   // The handlers the keep-alive cockpits are given, made once rather than per render: a hidden
