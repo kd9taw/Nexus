@@ -79,7 +79,7 @@ impl Engine {
     /// the same thing again.
     pub(super) fn sat_uplink_lock_why(&self) -> Option<TxDialUnknown> {
         self.sat_uplink_locks()
-            .then(|| match self.sat_uplink_refused {
+            .then_some(match self.sat_uplink_refused {
                 Some(UplinkRefusedBy::Radio) => TxDialUnknown::SatUplinkRefused,
                 _ => TxDialUnknown::SatUplink,
             })
