@@ -467,9 +467,10 @@ describe('a sound file and the voice play at about the level of the beep', () =>
         voice = () => Promise.resolve(clip)
         await use({ soundTones: { myCall: choice }, soundFiles: { myCall: '/s/level.wav' } })
         await alert('myCall')
-        // Said again, the words come from memory: at the same level.
+        // Test plays it at the same level; the words then come from memory.
         played[0].end()
-        await alert('myCall')
+        await testOwnSound('myCall', choice === 'file' ? '/s/level.wav' : null, 1)
+        await flush()
         expect(played.length).toBe(2)
         for (const { level } of played) {
           const beside = loudest(clip.samples) + 20 * Math.log10(level) - loudest(beep.samples)

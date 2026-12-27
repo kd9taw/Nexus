@@ -3180,7 +3180,7 @@ is not there while the sounds can play.
       over.
 
   A Bluetooth headset or speaker adds its own delay to each of these. Nexus knows a radio's sound
-  output only by the **Output Device (TX)** set for it. If the computer's default output is a radio's
+  output from the **Output Device (TX)** set for it. If the computer's default output is a radio's
   sound card that is not set in Nexus, no sound is held back, and all of it goes to that radio.
 - **On VOX, a sound can key the radio by itself.** If your radio is on VOX and its microphone hears
   the computer's speakers, any alert sound can key it and go out on the air with nobody there. A
