@@ -381,6 +381,13 @@ describe('the 10 Hz digit and the "zero the lower digits" option', () => {
     expect(sent()).toBe(on)
   })
 
+  it('on, a notch with Shift is ten of the digit, and only the digits below it go to 0', () => {
+    setZeroLowerDigitsMirror(true)
+    const e = new WheelEvent('wheel', { deltaY: -100, shiftKey: true, cancelable: true, bubbles: true })
+    digit(at(14.20532), 3).dispatchEvent(e)
+    expect(sent()).toBe(14_215_000)
+  })
+
   it('on, the wheel off the digits still tunes by the selected step', () => {
     setZeroLowerDigitsMirror(true)
     wheelUp(at(14.07412, { wheelStepHz: 500 }).querySelector('.readout-unit')!)
