@@ -1831,7 +1831,8 @@ operators and communities who provide them:
   it only while one of its two settings is on (both off as shipped; the welcome screen's step
   turns them on only on the operator's Continue with its box ticked), never during a contest.
   The station report card is asked for only when the operator presses for it, also with both
-  settings off. It sends the callsign in the box, and is never asked for during a contest.
+  settings off. It sends the callsign in the box or, when a band of the card is opened,
+  the card's callsign and that band, and is never asked for during a contest.
   Nexus also asks it for band figures for the Conditions boxes: which bands are open between
   areas, the DXCC entities heard, and where a station may be heard. These are asked for with the
   first two letters of the operator's locator and, for where a station may be heard, the band,

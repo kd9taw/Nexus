@@ -30,8 +30,8 @@ const APPROVED: Record<string, string> = {
   'osn.card.only': 'Sent only when you press.',
   'osn.card.only.rest': 'Nexus never asks for a card by itself, and never for the stations you decode.',
   'osn.card.sends.h': 'What a press sends',
-  'osn.card.sends.where': "The callsign in the box goes to the Open Spotting Network's server, api.openspotting.org. You need not take part in the network. One callsign at a time.",
-  'osn.card.sends.kept': "The network's server keeps no record of who asked. Cloudflare, which hosts it, keeps the request in its logs for up to seven days: the callsign you look up, your internet address, the name and version of Nexus, and what Cloudflare works out from the address: the name of the network and the rough place, including country, region, city, postal code, approximate coordinates and time zone. Whoever runs the server can read that log.",
+  'osn.card.sends.where': "The callsign in the box goes to the Open Spotting Network's server, api.openspotting.org; “Open” sends the card's callsign and the band. You need not take part in the network. One callsign at a time.",
+  'osn.card.sends.kept': "The network's server keeps no record of who asked. Cloudflare, which hosts it, keeps the request in its logs for up to seven days: the callsign in the box or on the card, the band you open, your internet address, the name and version of Nexus, and what Cloudflare works out from the address: the name of the network and the rough place, including country, region, city, postal code, approximate coordinates and time zone. Whoever runs the server can read that log.",
   'osn.card.sends.saved': 'Nexus saves neither the callsign you look up nor the card: both are gone when you ask for another or close Nexus.',
   'osn.card.idle': 'No card asked for yet.',
   'osn.card.slow': 'Still waiting. Nexus stops waiting after 20 seconds.',
@@ -120,6 +120,9 @@ const CARD: Record<string, string> = {
   'zh-hant': '報告卡',
 }
 
+/** A band, in each language. */
+const BAND: Record<string, string> = { de: 'band', es: 'banda', fr: 'bande', it: 'banda', ja: 'バンド', ru: 'диапазон', zh: '波段', 'zh-hant': '波段' }
+
 describe('every translation', () => {
   const others = Object.entries(CATALOGS).filter(([l]) => l !== 'en')
   it.each(others)('%s says all of it, in its own words', (_l, cat) => {
@@ -134,6 +137,11 @@ describe('every translation', () => {
   it.each(others)('%s says beside "nothing is sent" that a press for a card still sends a callsign', (l, cat) => {
     expect(text(cat, 'osn.consent.stop.step')).toContain(CARD[l])
     expect(text(cat, 'osn.consent.stop.settings.figures')).toContain(CARD[l])
+  })
+  it.each(others)('%s says by the name on its button that "Open" sends the band, and that the band is kept', (l, cat) => {
+    expect(text(cat, 'osn.card.sends.where')).toContain(text(cat, 'osn.card.open'))
+    expect(text(cat, 'osn.card.sends.where').toLowerCase()).toContain(BAND[l])
+    expect(text(cat, 'osn.card.sends.kept').toLowerCase()).toContain(BAND[l])
   })
   it.each(others)('%s names the server, who keeps the request, and the program', (_l, cat) => {
     expect(text(cat, 'osn.card.sends.where')).toContain('api.openspotting.org')
