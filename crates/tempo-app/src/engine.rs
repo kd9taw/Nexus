@@ -244,6 +244,9 @@ pub mod rtty_air;
 #[cfg(test)]
 mod rtty_sideband_tests;
 mod sat_pick;
+mod sat_uplink_lock;
+#[cfg(test)]
+mod sat_uplink_lock_tests;
 /// Which settings a save may change without dropping what waits to be sent.
 mod settings_save;
 #[cfg(test)]
@@ -2682,14 +2685,18 @@ const SPLIT_BEHIND_A_LOCKED: &str =
      Nexus to set the split again.";
 const REFUSED_SPLIT_BEHIND_A: &str = "Not sent: Nexus is setting the split, and the radio has not \
      confirmed it yet. Send it again when the TX lock is off.";
-/// The held satellite's uplink was refused, by the radio or by Nexus, or never sent.
-const SAT_UPLINK_LOCKED: &str = "TX locked — this satellite's uplink is not set on the radio, so \
-     you would transmit on another frequency. The CAT status or the satellite's line says why. Pick \
-     the transponder again, let the satellite go, or change frequency. If you set the uplink on the \
-     radio yourself, set the uplink mapping to downlink only.";
+/// The held satellite's uplink is not on the radio, whatever the reason ([`sat_uplink_lock`]): the one
+/// sentence for it, with every way out.
+const SAT_UPLINK_LOCKED: &str =
+    "TX locked — this satellite's uplink is not set on the radio, so you would \
+     transmit on the wrong frequency, usually its downlink. Turn SPLIT on to set \
+     the uplink, let the satellite go, or tune away from it. If you set the uplink \
+     on the radio yourself, set VFO mapping to “Downlink only”. That applies to all \
+     your radios.";
 const REFUSED_SAT_UPLINK: &str =
-    "Not sent: this satellite's uplink is not set on the radio, so it \
-     would have gone out on another frequency. The CAT status or the satellite's line says why.";
+    "Not sent: this satellite's uplink is not set on the radio, so it would have \
+     gone out on the wrong frequency, usually its downlink. Turn SPLIT on to set \
+     the uplink, then send it again.";
 /// The operator's split press that would put the transmitter outside the licence
 /// ([`Engine::request_operator_split`]).
 pub const SPLIT_REFUSED_PRIVILEGES: &str =
@@ -2745,7 +2752,6 @@ struct ProposedSplit<'a> {
         bool,
     ),
     on_memory: bool,
-    sat_uplink_missing: bool,
 }
 
 impl<'a> ProposedSplit<'a> {
@@ -2768,7 +2774,7 @@ impl<'a> ProposedSplit<'a> {
         // itself stays locked by it.
         let on_memory = std::mem::take(&mut engine.observed_on_memory);
         // …and the satellite's missing uplink, for the same reason: a split the radio takes ends it.
-        let sat_uplink_missing = std::mem::take(&mut engine.sat_uplink_missing);
+        engine.split_proposed = true;
         engine.tx_split_confirmed_hz = Some(tx_hz);
         engine.tx_split_confirmed_rx = rx;
         engine.sat_uplink_acked_hz = engine.sat_uplink_acked_for(tx_hz);
@@ -2776,7 +2782,6 @@ impl<'a> ProposedSplit<'a> {
             engine,
             held,
             on_memory,
-            sat_uplink_missing,
         }
     }
 }
@@ -2800,7 +2805,7 @@ impl Drop for ProposedSplit<'_> {
             e.sub_selected,
         ) = self.held;
         e.observed_on_memory = self.on_memory;
-        e.sat_uplink_missing = self.sat_uplink_missing;
+        e.split_proposed = false;
     }
 }
 const CW_ARMED_CW_PRIVILEGES: &str =
@@ -5033,7 +5038,6 @@ struct SplitBefore {
     qsy_gen: u64,
     standing: Option<StandingSplit>,
     unknown: bool,
-    sat_uplink_missing: bool,
     sat_uplink_owed: bool,
 }
 
@@ -6155,13 +6159,11 @@ pub struct Engine {
     /// ([`TxFreqVerdict::SplitUnverified`]) until a split write settles it. A QSY sends `S 0`
     /// again for it.
     split_unknown: bool,
-    /// ⛔ THE NEXT KEY WOULD NOT GO OUT ON THE UPLINK OF THE BIRD HELD, so the gate refuses
-    /// ([`Self::tx_freq_verdict`]): the radio or Nexus refused it, or another bird was picked while
-    /// the old one's uplink stands on the radio. (One the licence refuses at the pick is not asked
-    /// for: the radio is then in no split, and the dial is judged.) Not opened by the radio reading its
-    /// split off: simplex is then the bird's own downlink. It ends when the radio takes a split,
-    /// when the bird is let go, with a tune and with another radio.
-    sat_uplink_missing: bool,
+    /// A split is being judged before it is written ([`ProposedSplit`]).
+    split_proposed: bool,
+    /// The radio or Nexus refused the uplink of the bird held, and it has not been taken since
+    /// ([`Self::sat_uplink_to_ask_again`]). It locks nothing.
+    sat_uplink_refused: bool,
     /// The uplink of the bird held goes out once the split off ahead of it is answered
     /// ([`Self::ask_sat_uplink`]).
     sat_uplink_owed: bool,
@@ -9597,7 +9599,8 @@ impl Engine {
             sat_uplink_acked_hz: None,
             split_standing: None,
             split_unknown: false,
-            sat_uplink_missing: false,
+            split_proposed: false,
+            sat_uplink_refused: false,
             sat_uplink_owed: false,
             sat_mode_by_hand: false,
             sat_hold: 0,
@@ -10073,7 +10076,9 @@ impl Engine {
     /// radio from the engine — see `apply_settings_inner`. A RESTORE does the opposite and takes
     /// the bundle's; that is `apply_restored_settings`, and the two must never be the same call.
     pub fn apply_settings(&mut self, s: Settings) {
+        let was_missing = self.sat_uplink_missing();
         self.apply_settings_inner(s, true);
+        self.sat_uplink_after_new_settings(was_missing);
     }
 
     /// Apply a RESTORED BACKUP. The bundle is the authority for everything in it, including the
@@ -10120,7 +10125,9 @@ impl Engine {
         // A restore is not a form: a backup's own move is due its note.
         let note_due = s.prop_engine_note_due;
         self.end_drive_edit();
+        let was_missing = self.sat_uplink_missing();
         self.apply_settings_inner(s, false);
+        self.sat_uplink_after_new_settings(was_missing);
         self.settings.prop_engine_note_due = note_due;
     }
 
@@ -11715,7 +11722,7 @@ impl Engine {
         self.split_standing = None; // …and the split the OLD radio had is not the new one's
                                     // The new radio gets `S 0` (below) when either was in doubt.
         self.split_qsy_gen = self.split_qsy_gen.wrapping_add(1);
-        self.sat_uplink_settled(); // …and was about the OLD radio
+        self.forget_the_sat_uplink_asked(); // …and was about the OLD radio
         let was_unknown = std::mem::take(&mut self.split_unknown);
         if self.split_tx_mhz.take().is_some() || was_unknown {
             self.split_dirty = true;
@@ -11829,14 +11836,9 @@ impl Engine {
             return;
         }
         let map = map.unwrap_or(self.settings.sat_vfo_map);
+        let was_missing = self.sat_uplink_missing();
         self.settings.confirm_sat_uplink(id, map);
-        // Nexus is no longer to set the uplink: it is the operator's, and so is the key.
-        if self.sat_uplink_missing && !self.sat_doppler_legs().uplink {
-            self.sat_uplink_settled();
-            if self.split_unknown || self.split_standing.is_some() {
-                self.request_split(None);
-            }
-        }
+        self.sat_uplink_after_new_settings(was_missing);
     }
 
     /// Add a radio to the roster. Returns the new id.
@@ -12424,7 +12426,7 @@ impl Engine {
         self.split_tx_on_vfo_a_hz = None; // …and a reversed split with it
         self.split_qsy_gen = self.split_qsy_gen.wrapping_add(1);
         self.observed_split = None; // …and what the rig said about the OLD dial says nothing here
-        self.sat_uplink_settled();
+        self.sat_uplink_after_a_tune(self.settings.dial_hz());
         if self.split_tx_mhz.take().is_some() || self.split_unknown {
             self.split_dirty = true;
         }
@@ -12616,10 +12618,7 @@ impl Engine {
             self.tx_split_confirmed_hz = None; // the radio moved — the confirmation is void
             self.split_qsy_gen = self.split_qsy_gen.wrapping_add(1);
             self.observed_split = None; // …and what the rig said about the OLD dial says nothing here
-                                        // A small turn is still on the bird, and beside its downlink.
-            if !self.sat_uplink_missing || !self.near_held_downlink(hz) {
-                self.sat_uplink_settled();
-            }
+            self.sat_uplink_after_a_tune(hz);
             if self.split_tx_mhz.take().is_some() || self.split_unknown {
                 self.split_dirty = true;
             }
@@ -14762,7 +14761,6 @@ impl Engine {
             qsy_gen: self.split_qsy_gen,
             standing: self.split_standing,
             unknown: self.split_unknown,
-            sat_uplink_missing: self.sat_uplink_missing,
             sat_uplink_owed: self.sat_uplink_owed,
         }
     }
@@ -14782,7 +14780,6 @@ impl Engine {
         self.observed_split = split.observed;
         self.observed_on_memory = split.on_memory;
         self.split_qsy_gen = split.qsy_gen;
-        self.sat_uplink_missing = split.sat_uplink_missing;
         self.sat_uplink_owed = split.sat_uplink_owed;
         true
     }
@@ -15095,7 +15092,7 @@ impl Engine {
         // ⛔ A bird's uplink refused, with none of its own on the radio: the dial is its downlink,
         // and what still stands on the radio is another bird's uplink or another split.
         if self.is_sat_uplink(tx_mhz) {
-            self.sat_uplink_missing = true;
+            self.sat_uplink_refused = true;
             self.split_unknown |= self.split_standing.is_some();
         }
         // The rig refused: whatever we thought it acknowledged is no longer true.
@@ -15109,20 +15106,12 @@ impl Engine {
         }
     }
 
-    /// The held bird's uplink is missing no more, or no longer the question.
-    fn sat_uplink_settled(&mut self) {
-        self.sat_uplink_missing = false;
-        self.sat_uplink_owed = false;
-        self.sat_mode_by_hand = false;
-    }
-
     /// Ask the radio loop for the held bird's uplink. ⛔ BEHIND THE SPLIT OFF THAT IS STILL TO GO TO A RADIO
     /// WHOSE SPLIT IS IN DOUBT, never in its place: it may be on another bird's uplink, or in the
     /// satellite mode of one, which only the split off ends. Transmit is shut until then.
     fn ask_sat_uplink(&mut self, tx_mhz: f64) {
-        if self.split_unknown && self.split_dirty && self.split_tx_mhz.is_none() {
+        if self.split_off_goes_first() {
             self.sat_uplink_owed = true;
-            self.sat_uplink_missing = true;
         } else {
             self.request_split(Some(tx_mhz));
         }
@@ -15141,14 +15130,6 @@ impl Engine {
         if hz != 0 && self.split_tx_allowed(mhz, self.sat_split_rx_for(hz)) {
             self.queue_split(Some(mhz));
         }
-    }
-
-    /// Is `hz` on the held bird's downlink, or a small turn of the knob beside it?
-    fn near_held_downlink(&self, hz: u64) -> bool {
-        self.sat_tune.as_ref().is_some_and(|st| {
-            let t = &st.transponder;
-            hz.abs_diff(t.downlink_centre_hz) <= t.half_width_hz + SAT_LEFT_BY_KNOB_HZ
-        })
     }
 
     /// ⛔ ANOTHER RADIO IS IN USE, AND IT IS ON THE BIRD HELD: back on the one the pass is worked with, as a
@@ -15176,7 +15157,6 @@ impl Engine {
             st.sent.uplink_hz = want.uplink_hz;
             st.sent.sent = true;
         }
-        self.sat_uplink_missing = true;
         self.sat_uplink_owed = true;
         if !self.split_dirty {
             self.ask_the_owed_sat_uplink();
@@ -15214,7 +15194,7 @@ impl Engine {
     /// Is transmit shut for an uplink that Nexus itself cannot put on this radio, so that the
     /// operator may have set it by hand, in the radio's satellite mode?
     pub fn sat_uplink_may_be_by_hand(&self, cat: SatCatBackend) -> bool {
-        self.sat_uplink_missing
+        self.sat_uplink_missing()
             && self.sat_tune.as_ref().is_some_and(|st| {
                 st.sent.sent && self.sat_split_tx_vfo(st.sent.uplink_hz, cat).is_err()
             })
@@ -15224,18 +15204,13 @@ impl Engine {
     /// mode it transmits on its Sub band, where the operator has the uplink, and not on the dial, so
     /// transmit is open; it is judged on the dial, as it always was for these stations.
     pub fn observe_satellite_mode(&mut self, on: bool) {
-        self.sat_mode_by_hand = on && self.sat_uplink_missing;
+        self.sat_mode_by_hand = on && self.sat_uplink_missing();
     }
 
     /// Is the split on the radio an uplink of the transponder held now?
     fn own_sat_uplink_stands(&self) -> bool {
         self.split_standing
             .is_some_and(|s| s.sat_uplink_acked_hz.is_some() && s.sat_hold == self.sat_hold)
-    }
-
-    /// Transmit is held because the uplink of the bird held is not on the radio.
-    pub fn sat_uplink_missing(&self) -> bool {
-        self.sat_uplink_missing
     }
 
     /// The radio loop, about a split it has just reported rejected ([`Self::split_rejected`]): the
@@ -15255,8 +15230,16 @@ impl Engine {
     /// dial the gate judged the RX dial: a + past the band edge reached the transmitting radio,
     /// and the drop came a tick after the write. Refused at the press, it never gets that far;
     /// the loop's own check ([`Self::split_tx_allowed`]) covers every other source of a split.
+    ///
+    /// ⭐ SPLIT ON WITH THE SATELLITE HELD IS THE UPLINK, whatever TX dial the press names
+    /// ([`Self::split_on_the_uplink`]). The screen counts from the receive dial, there the
+    /// downlink: +5 on a screen just opened asked for 435.652.
     pub fn request_operator_split(&mut self, tx_mhz: Option<f64>) -> Result<(), String> {
         if let Some(tx) = tx_mhz {
+            let off = self.held_split().unwrap_or(self.split_tx_mhz).is_none();
+            if off && self.split_on_is_the_uplink() {
+                return self.split_on_the_uplink();
+            }
             if !self.split_tx_allowed(tx, crate::dualrx::ReceiverId::Main) {
                 return Err(SPLIT_REFUSED_PRIVILEGES.to_string());
             }
@@ -29250,12 +29233,9 @@ Pick the one you operate from on the Contests page in Settings.",
                     .is_none_or(|st| st.label != label || st.transponder != t)
                 {
                     self.sat_hold = self.sat_hold.wrapping_add(1);
-                    self.sat_uplink_owed = false;
-                    self.sat_mode_by_hand = false;
-                    self.sat_uplink_missing |= self
-                        .split_standing
-                        .is_some_and(|s| s.sat_uplink_acked_hz.is_some());
+                    self.forget_the_sat_uplink_asked();
                 }
+                self.sat_uplink_refused = false;
                 self.sat_tune = Some(SatTune {
                     label: label.clone(),
                     index: Some(index),
@@ -29292,11 +29272,11 @@ Pick the one you operate from on the Contests page in Settings.",
                         self.split_held = None;
                     }
                 }
+                // Shut for its uplink: open on the dial, once the radio is out of a satellite's split.
+                let shut = self.sat_uplink_missing();
                 let held = self.sat_tune.take().is_some();
-                // Shut for its uplink: open on the dial, once the radio is out of any split.
-                let shut = self.sat_uplink_missing;
-                self.sat_uplink_settled();
-                if held && self.split_unknown || shut && self.split_standing.is_some() {
+                self.forget_the_sat_uplink_asked();
+                if held && self.split_unknown || shut && self.sat_split_stands() {
                     self.request_split(None);
                 }
                 self.set_sat_dial_owner(None);
@@ -29909,6 +29889,7 @@ Pick the one you operate from on the Contests page in Settings.",
                 binding.pending_uplink_mhz = Some(up_mhz);
             } else {
                 uplink_refused = true;
+                self.sat_uplink_refused = true;
             }
         }
         // Name the rig the writes are ACTUALLY headed to, not the one routing
@@ -30125,6 +30106,7 @@ Pick the one you operate from on the Contests page in Settings.",
             self.split_standing = None;
             self.split_unknown = false;
             self.split_sent = false;
+            self.sat_uplink_read_as_off();
         }
     }
 
@@ -30162,8 +30144,7 @@ Pick the one you operate from on the Contests page in Settings.",
             None => self
                 .locked_on_memory()
                 .then_some(TxDialUnknown::MemoryChannel)
-                .or((self.sat_uplink_missing && !self.sat_mode_by_hand)
-                    .then_some(TxDialUnknown::SatUplink)),
+                .or(self.sat_uplink_locks().then_some(TxDialUnknown::SatUplink)),
         }
     }
 
@@ -30270,7 +30251,7 @@ Pick the one you operate from on the Contests page in Settings.",
         // Not where another split change is asked for since: this answer is of a step before it, of the
         // bird worked until then.
         if !self.split_dirty {
-            self.sat_uplink_settled();
+            self.forget_the_sat_uplink_asked();
         }
         self.split_standing = Some(StandingSplit {
             hz: tx_hz,
@@ -31191,6 +31172,9 @@ Pick the one you operate from on the Contests page in Settings.",
         if !legs.downlink && !legs.uplink {
             return None;
         }
+        if legs.uplink && legs.downlink && self.over_away_from_the_bird() {
+            return None;
+        }
         let limits = dop::SteerLimits {
             min_shift_hz: self.settings.sat_min_shift_hz,
             min_interval_ms: self.settings.sat_update_ms,
@@ -31219,14 +31203,18 @@ Pick the one you operate from on the Contests page in Settings.",
         };
         let st = self.sat_tune.as_ref()?;
         let want = dop::tuning(&st.transponder, st.state, range_rate_km_s);
-        let c = dop::correction(
-            want,
-            st.sent,
-            now_ms,
-            limits,
-            legs,
-            policy.may_steer(keyed, now_ms),
-        );
+        let sent = st.sent;
+        let steer = policy.may_steer(keyed, now_ms);
+        let mut c = dop::correction(want, sent, now_ms, limits, legs, steer);
+        // The uplink that is not on the radio is due, however little it moved since it was sent.
+        let dial_hz = c.downlink_hz.unwrap_or(self.settings.dial_hz());
+        if legs.uplink && self.sat_uplink_to_ask_again(dial_hz, !c.is_empty()) {
+            let forgotten = dop::SentTuning {
+                uplink_hz: 0,
+                ..sent
+            };
+            c = dop::correction(want, forgotten, now_ms, limits, legs, steer);
+        }
         if c.is_empty() {
             return None;
         }
@@ -31254,13 +31242,13 @@ Pick the one you operate from on the Contests page in Settings.",
                 // The uplink rides the SPLIT TX dial — the same mechanism a
                 // cluster "work split" uses, so the radio loop applies it through
                 // the existing one-shot rather than a second parallel path.
-                // (One owed goes out as `sent` has it by then.)
-                if !self.sat_uplink_owed {
-                    self.queue_split(Some(mhz));
-                }
+                self.queue_sat_uplink(mhz);
                 self.mark_sat_left_at();
-            } else if let Some(b) = self.sat_binding.as_mut() {
-                b.note = Some(SPLIT_REFUSED_PRIVILEGES.to_string());
+            } else {
+                self.sat_uplink_refused = true;
+                if let Some(b) = self.sat_binding.as_mut() {
+                    b.note = Some(SPLIT_REFUSED_PRIVILEGES.to_string());
+                }
             }
         }
         Some(c)
@@ -37205,13 +37193,18 @@ contact yourself."
         }
         // Not on the uplink of the bird held, whatever the radio is on; or on the one the operator set
         // in its satellite mode.
-        if self.sat_uplink_missing {
+        if self.sat_uplink_missing() {
             return if self.sat_mode_by_hand {
                 TxFreqVerdict::Simplex(self.settings.dial_mhz)
             } else {
                 TxFreqVerdict::SplitUnverified
             };
         }
+        self.split_verdict()
+    }
+
+    /// [`Self::tx_freq_verdict`] past the memory channel and the satellite: what is known of the split.
+    fn split_verdict(&self) -> TxFreqVerdict {
         if let Some(hz) = self.tx_split_confirmed_hz {
             // Reversed (VFO B selected on an Icom that transmits on A then): VFO A transmits.
             let hz = self.split_tx_on_vfo_a_hz.unwrap_or(hz);

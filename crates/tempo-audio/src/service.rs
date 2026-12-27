@@ -6885,6 +6885,9 @@ struct RadioLoop {
     /// (`\dump_caps` is a long reply and the answer cannot change while the rig is the same
     /// rig). `None` = not yet asked.
     split_detect: Option<crate::baud_ladder::SplitDetect>,
+    /// The radio has said, since it was opened, that it is in split on a satellite's uplink, so its
+    /// "off" is news ([`Self::watch_the_sat_uplink`]).
+    sat_uplink_read_on: bool,
     /// The rig's declared RF-power floor, in thousandths — asked for at most ONCE per
     /// connection, and only after a reading already looks like zero. `Some(None)` records that
     /// we asked and the rig had no answer, so a rig that publishes no RFPOWER is not re-asked
@@ -7757,6 +7760,7 @@ impl RadioLoop {
             rig_split_restore: None,
             rig_split_put_back: None,
             split_detect: None,
+            sat_uplink_read_on: false,
             rfpower_floor: None,
             vfo_read_native: None,
             vfo_confirm: Default::default(),
@@ -13638,15 +13642,50 @@ impl RadioLoop {
     /// Whether the rig's split can be read natively ([`crate::baud_ladder::SplitDetect::Native`]),
     /// as [`Self::radio_reads_split_off`] needs it.
     fn split_reads_natively(&mut self, rig: &mut Rig) -> bool {
-        use crate::baud_ladder::SplitDetect;
-        let detect = match self.split_detect {
+        self.split_detection(rig) == crate::baud_ladder::SplitDetect::Native
+    }
+
+    /// How the rig's split can be read, asked of it once per connection.
+    fn split_detection(&mut self, rig: &mut Rig) -> crate::baud_ladder::SplitDetect {
+        match self.split_detect {
             Some(detect) => detect,
             None => match rig.read_split_capability() {
                 Some(detect) => *self.split_detect.insert(detect),
-                None => SplitDetect::Absent,
+                None => crate::baud_ladder::SplitDetect::Absent,
             },
+        }
+    }
+
+    /// ⛔ IS THE SATELLITE'S UPLINK STILL ON THE RADIO? Split switched off at its panel puts the next key on
+    /// the bird's downlink, and nothing else says so. Asked on the split read's own turn, with nothing
+    /// keyed, on every radio that can say whether it is in split; its split FREQUENCY, which some
+    /// answer by moving a VFO, is never asked. Nexus's own CI-V reads the radio and not its note.
+    ///
+    /// Behind Hamlib only an "off" after an "on" on this connection counts: a radio that never says
+    /// "on" does not tell. A radio that has no such read (an IC-910, OmniRig, a TCI program) goes
+    /// unwatched.
+    fn watch_the_sat_uplink(&mut self, engine: &Arc<Mutex<Engine>>, rig: &mut Rig) {
+        let native = self.rigctld_proc.as_ref().and_then(CatDaemon::native);
+        let own_civ = native.is_some();
+        let on = match native {
+            Some(_) if self.split_on_sub => rig.read_func("SATMODE"),
+            Some(civ) => civ.read_split(),
+            None => {
+                if self.split_detection(rig) == crate::baud_ladder::SplitDetect::Absent {
+                    return;
+                }
+                rig.read_split().map(|(on, _)| on)
+            }
         };
-        detect == SplitDetect::Native
+        match on {
+            Some(true) => self.sat_uplink_read_on = true,
+            Some(false) if own_civ || self.sat_uplink_read_on => {
+                if let Some(mut eng) = self.engine_for_split(engine) {
+                    eng.sat_uplink_gone();
+                }
+            }
+            _ => {}
+        }
     }
 
     /// Nexus stopping: flush the queued audio, unkey through the still-alive rig, then let go of a
@@ -14391,6 +14430,7 @@ impl RadioLoop {
         self.vfo_b = Default::default();
         self.receiver.forget_radio();
         self.split_detect = None; // …and its split read is native or not on its own account
+        self.sat_uplink_read_on = false;
         self.level_supported = [None; N_LEVELS];
         self.level_misses = [0; N_LEVELS];
         self.tx_meter_supported = [None; N_TX_METERS];
@@ -15626,6 +15666,7 @@ impl RadioLoop {
                 // A new link asks again whether the radio's split read is native: the last radio's
                 // answer would let a cache stub's "off" free a release owed on this one.
                 self.split_detect = None;
+                self.sat_uplink_read_on = false;
                 self.rigctld_proc = proc;
                 // The Flex client that came up, or did not, decides whether RTTY runs in the
                 // radio's own mode: the word this tick commands is asked again when it does.
@@ -17184,6 +17225,7 @@ impl RadioLoop {
                     self.vfo_b = Default::default();
                     self.receiver.forget();
                     self.split_detect = None;
+                    self.sat_uplink_read_on = false;
                     self.level_supported = [None; N_LEVELS];
                     self.level_misses = [0; N_LEVELS];
                     self.tx_meter_supported = [None; N_TX_METERS];
@@ -17389,6 +17431,7 @@ impl RadioLoop {
                             self.receiver.forget();
                             self.ask_which_vfo_again();
                             self.split_detect = None;
+                            self.sat_uplink_read_on = false;
                             self.level_supported = [None; N_LEVELS];
                             self.level_misses = [0; N_LEVELS];
                             self.tx_meter_supported = [None; N_TX_METERS];
@@ -18332,12 +18375,17 @@ impl RadioLoop {
                         if self.rig_poll_ticks.is_multiple_of(4) {
                             self.read_turns.owe(HeavyRead::Split);
                         }
-                        if (wants_rig_split || can_ask)
+                        let sat_uplink = engine_lock(engine).sat_uplink_to_watch();
+                        let split_turn = (wants_rig_split || can_ask || sat_uplink)
                             && !self.audio_rig_split
                             // An owed release: the split the radio reports is Nexus's own.
                             && !rig.split_release_pending
-                            && self.read_turns.take_owed(HeavyRead::Split, have_budget())
-                        {
+                            && self.read_turns.take_owed(HeavyRead::Split, have_budget());
+                        let own_civ = self.rigctld_proc.as_ref().and_then(CatDaemon::native);
+                        if split_turn && sat_uplink && (own_civ.is_some() || !can_ask) {
+                            self.watch_the_sat_uplink(engine, rig);
+                        }
+                        if split_turn && (wants_rig_split || can_ask) {
                             // `TX` is the transmit VFO Nexus's own Flex client names for the split
                             // it is still taking down: never the operator's.
                             if let Some((on, vfo)) =

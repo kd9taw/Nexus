@@ -101,7 +101,9 @@ describe('the TX lock on a radio with two receivers', () => {
     const licence = /licen[csz]|lizenz|免許|лиценз|授权|授權|执照|執照/i
     const all = [EN, DE, ES, FR, IT, JA, RU, ZH, ZH_HANT].map((w) => (w as Readonly<Record<string, string>>)['txLock.satUplink'])
     for (const said of all) {
-      expect(said).toMatch(/CAT/)
+      // The two ways out that are controls, by the names on the screen.
+      expect(said).toMatch(/SPLIT/)
+      expect(said).toMatch(/VFO/)
       expect(said).not.toMatch(licence)
     }
     expect(new Set(all).size).toBe(9)

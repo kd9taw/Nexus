@@ -95,7 +95,7 @@ impl Engine {
 
     /// Is the radio transmitting, as far as Nexus can see? The loop's word at the start of its step,
     /// and what has been keyed since.
-    fn radio_is_keyed(&self) -> bool {
+    pub(super) fn radio_is_keyed(&self) -> bool {
         self.sat_picks_held == Some(true)
             || self.on_air()
             || self.loop_keyed
@@ -254,6 +254,9 @@ mod tests {
         e.set_operating_mode("phone", false);
         e.set_frequency(146.52, "2m", "FM");
         e.settings.ensure_radio_profiles();
+        // A radio with rig control: only there does Nexus set an uplink.
+        e.settings.rig_model = 1035;
+        e.settings.sync_active_from_flat();
         e.confirm_sat_uplink(None, Some(crate::settings::SatVfoMap::ADownBUp));
         pick(&mut e, "ISS|FM voice", iss());
         let up = e.take_split_request().flatten().expect("the uplink asked");

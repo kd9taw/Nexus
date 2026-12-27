@@ -141,17 +141,29 @@ to receive the bird.
 the old bird's, by a click on its transponder or by **Work this pass**. Only the transponder you are
 already working keeps, to the end of the pass, the frequencies the pass began with.
 
-**No uplink, no transmit.** When the radio refuses the bird's uplink, or Nexus cannot put it on your
-radio, transmit locks: your next over would go out on another
-frequency. The CAT status or the satellite's line says why. You go on hearing the bird, and Doppler
-follows it. Pick the transponder again once the reason is gone, let the bird go (**None — leave the
-dial to me**), or change frequency, and transmit opens. A small turn of the knob does not open it:
-you would still be beside the downlink. A split of your own does.
+**No uplink, no transmit.** While a satellite is picked and the radio is on its downlink, or near it,
+Nexus transmits only once the radio has taken the uplink. Whatever took the uplink off the radio
+(it was refused, you turned SPLIT off, you tuned by hand, or your licence does not cover it), transmit
+locks and says so: your next over would go out on the wrong frequency, usually the satellite's own
+downlink. You go on hearing the bird, and Doppler follows it. "Near" is about 24 kHz on 2 m and 32 kHz
+on 70 cm, on top of the transponder's passband.
+
+To open transmit again:
+
+- **Turn SPLIT on.** With a satellite picked, SPLIT is its uplink, corrected for Doppler as it is now.
+  The next Doppler step asks for the uplink too. Doppler only runs while the pass is up.
+- **Let the bird go** (**None — leave the dial to me**), or tune away from it.
+- **Turn Doppler correction off**, or set **VFO mapping** to "Downlink only": the uplink is yours then.
+
+If you switch split off on the radio itself, Nexus notices within a few seconds on radios that report
+it over CAT. An IC-910 does not, and nor do radios worked through OmniRig or TCI. There, turn SPLIT off
+in Nexus instead.
 
 **Setting the uplink on the radio yourself?** On an IC-9700 or IC-9100 in its satellite mode Nexus
 asks the radio and leaves transmit open. An IC-910, or an IC-905 through Hamlib, cannot be asked:
-set the uplink mapping to downlink only for that radio. Nexus then drives only the receive side, and
-transmit stays open.
+set **VFO mapping** to "Downlink only". Nexus then drives only the receive side, and transmit stays
+open. There is one VFO mapping for the whole station, so this also stops Nexus setting the uplink on
+your other radios until you change it back.
 
 **Changing to another radio and back during a pass** sets the bird's uplink again, and transmit
 opens once the radio has taken it, normally within a second.

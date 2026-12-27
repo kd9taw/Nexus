@@ -132,11 +132,19 @@ impl Vfos {
         }
         match (words.next()?, words.next()) {
             ("\\dump_caps", _) => {
+                // As Hamlib 4.7.1 prints them (`rigctl -m <model> -u`).
+                let (split, freq, targetable) = match self.model {
+                    3044 => ('N', 'N', ""),
+                    1037 => ('Y', 'E', "FREQ"),
+                    3068 => ('Y', 'Y', ""),
+                    _ => ('Y', 'Y', "FREQ"),
+                };
                 return Some(format!(
-                    "Caps dump for model: {}\nCan get VFO:\t{}\n",
+                    "Caps dump for model: {}\nCan get VFO:\t{}\nCan get Split VFO:\t{split}\n\
+                     Can get Split Freq:\t{freq}\nTargetable features: {targetable}\n",
                     self.model,
                     if self.model == 1035 { 'Y' } else { 'N' }
-                ))
+                ));
             }
             ("I", _) if self.refuses_uplink => return Some("RPRT -9\n".into()),
             ("V", Some("VFOA")) if self.deaf_to_a => return Some("RPRT -5\n".into()),
@@ -867,7 +875,8 @@ fn a_pick_during_an_over_on_b_waits_for_the_key_to_go_up() {
         });
         assert_eq!(p.keyed_hz().len(), 1, "{s:?}: scene, an over on B");
         let sent = p.wire().len();
-        p.pick();
+        let now = p.clock_ms;
+        p.go(12, |e| named_bird::pick(e, "bird", 0, s.bird, now));
         let On::Hamlib(vfos, _) = &p.on else {
             panic!("scene")
         };

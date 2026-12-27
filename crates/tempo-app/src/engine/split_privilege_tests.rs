@@ -641,9 +641,8 @@ fn a_keyed_refusal_mid_pass_keeps_the_standing_uplink() {
 
 /// THE OPERATOR'S DECISION (2026-11-18): a pick whose uplink is refused leaves the radio where
 /// its downlink leg put it, on the downlink with no split, and nothing out of the licence
-/// queued. The rail says why. Nexus's own keys are judged on that dial, which a General may
-/// key, as after a split the rig rejected; a held pass with no uplink does not refuse the key
-/// (see `a_transponder_pick_has_never_been_what_stopped_the_mic`).
+/// queued. The rail says why. A key there would go out on the bird's downlink, so transmit is shut
+/// with the reason (`sat_uplink_lock`); let go of, the dial is judged by the licence alone.
 #[test]
 fn a_refused_pick_leaves_the_radio_simplex_on_the_downlink() {
     let mut e = ic9700_holding(super::tx_gate_table::EDGE_BIRD);
@@ -659,9 +658,12 @@ fn a_refused_pick_leaves_the_radio_simplex_on_the_downlink() {
         "and asks the radio for none"
     );
     assert_eq!(e.tx_source(), ReceiverId::Main);
+    assert!(!e.tx_allowed(), "shut: a key would go out on the downlink");
+    assert_eq!(e.other_dial_lock_text().as_deref(), Some(SAT_UPLINK_LOCKED));
+    e.set_sat_transponder(None);
     assert!(
         e.tx_allowed(),
-        "the dial is judged: inside the licence (the disclosed state)"
+        "let go of: the dial is judged, inside the licence"
     );
 }
 

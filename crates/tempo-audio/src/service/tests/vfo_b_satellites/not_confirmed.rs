@@ -280,19 +280,19 @@ fn a_first_uplink_is_not_written_under_the_microphone() {
 fn an_uplink_that_waits_goes_with_the_bird_let_go_of() {
     for scene in HAMLIB {
         let mut p = Pass::new(scene);
-        p.pick();
-        p.does("tune");
-        p.go(1, |e| {
-            e.set_ptt(true);
+        p.radio(|v| v.refuses_uplink = true);
+        p.picks("SAME");
+        p.radio(|v| {
+            v.refuses_uplink = false;
+            v.keyed = true;
         });
-        p.go(4, |_| {});
+        p.go(8, |_| {});
         let from = p.wire().len();
         p.doppler(2);
         p.does("let go");
         assert_eq!(p.sent_since(from, "S "), Vec::<String>::new());
-        p.go(12, |e| {
-            e.set_ptt(false);
-        });
+        p.radio(|v| v.keyed = false);
+        p.go(12, |_| {});
         assert_eq!(p.sent_since(from, "S 1"), Vec::<String>::new());
         assert_eq!(p.wrong(), None, "{}", scene.model);
     }
@@ -357,20 +357,100 @@ fn the_mapping_off_opens_transmit_on_the_dial() {
     assert_eq!(p.next_key(), Some(dial));
 }
 
-/// Under the lock the operator's own split is judged by the licence, sent, and opens transmit.
+/// ⭐ SPLIT ON UNDER THE LOCK IS THE BIRD'S UPLINK, whatever TX dial the press names: it is sent, and opens
+/// transmit. The cockpits count that dial from the receive one, there the downlink.
 #[test]
-fn a_split_typed_under_the_lock_is_sent_and_keyed_on() {
+fn split_on_under_the_lock_is_the_uplink_and_keyed_on() {
     for scene in [HAMLIB_9700_SAME_BAND, FT991] {
         let mut p = Pass::new(scene);
         p.radio(|v| v.refuses_uplink = true);
         p.picks("SAME");
+        assert_eq!(p.next_key(), None, "{}: scene", scene.model);
         p.radio(|v| v.refuses_uplink = false);
         p.go(12, |e| {
-            e.request_operator_split(Some(144.36))
+            e.request_operator_split(Some(145.955))
                 .expect("in the licence");
         });
-        assert_eq!(p.next_key(), Some(144_360_000), "{}", scene.model);
+        assert_eq!(p.next_key(), Some(144_350_000), "{}", scene.model);
     }
+}
+
+/// ⛔ SPLIT OFF ON A PASS, the uplink on the radio: the next key was on the downlink, on every radio and with
+/// nothing said. Shut; SPLIT on, or the next Doppler step however small, puts it back.
+#[test]
+fn split_off_on_a_pass_is_shut_until_the_uplink_is_back() {
+    let mut wrong = Vec::new();
+    for scene in ROADS {
+        for back in ["SPLIT on", "a small step"] {
+            let mut p = Pass::new(scene);
+            p.pick();
+            p.doppler(1);
+            p.go(12, |e| e.request_operator_split(None).expect("off"));
+            if let Some(hz) = p.next_key() {
+                wrong.push(format!("{} civ {}: {hz}", scene.model, scene.civ));
+            }
+            match back {
+                "SPLIT on" => p.go(12, |e| e.request_operator_split(Some(145.0)).expect("on")),
+                _ => {
+                    p.clock_ms += 3_000;
+                    p.rate += 0.02;
+                    let (rate, now) = (p.rate, p.clock_ms);
+                    p.go(12, |e| {
+                        e.sat_doppler_tick(rate, now, false);
+                    });
+                }
+            }
+            if let Some(why) = p.wrong() {
+                wrong.push(format!("{} civ {} {back}: {why}", scene.model, scene.civ));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong: {wrong:#?}", wrong.len());
+}
+
+/// ⛔ …AND SWITCHED OFF AT THE RADIO, where only the radio says so: read on every radio that can say whether
+/// it is in split. The screen no longer shows the uplink, and Doppler puts it back. An IC-910 has no
+/// such read, so nothing is claimed of it.
+#[test]
+fn split_switched_off_at_the_radio_shuts_transmit_where_it_can_be_read() {
+    let mut wrong = Vec::new();
+    // Behind Hamlib the radio must have said "on" once on this connection; Nexus's own CI-V is
+    // believed at once.
+    let settled = ROADS.into_iter().map(|s| (s, 80));
+    let at_once = ROADS.into_iter().filter(|s| s.civ).map(|s| (s, 0));
+    for (scene, settle) in settled.chain(at_once).filter(|(s, _)| s.model != 3044) {
+        let what = format!("{} civ {} after {settle}", scene.model, scene.civ);
+        let mut p = Pass::new(scene);
+        p.pick();
+        if settle > 0 {
+            p.doppler(1);
+            p.go(settle, |_| {});
+            assert_eq!(p.wrong(), None, "{what}: scene");
+        }
+        assert!(p.engine.lock().unwrap().tx_allowed(), "{what}: scene");
+        match &p.on {
+            On::Hamlib(v, _) => v.lock().unwrap().split = false,
+            On::Civ(r) => {
+                let mut r = r.lock().unwrap();
+                (r.satmode, r.split) = (false, false);
+            }
+        }
+        let from = p.wire().len();
+        p.go(60, |_| {});
+        let shown = p.engine.lock().unwrap().snapshot().radio.split_tx_mhz;
+        let keyed = p.next_key();
+        if keyed.is_some() || shown.is_some() {
+            wrong.push(format!("{what}: keyed {keyed:?}, shown {shown:?}"));
+        }
+        // Asked without moving a VFO: never the split's frequency.
+        assert_eq!(p.sent_since(from, "i"), Vec::<String>::new(), "{what}");
+        // The own CI-V does not switch satellite mode on again over the first refusal.
+        p.doppler(2);
+        if let Some(why) = p.wrong() {
+            wrong.push(format!("{what}, Doppler: {why}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong: {wrong:#?}", wrong.len());
 }
 
 /// A small turn of the knob is still on the bird: it does not open transmit beside its downlink. One
