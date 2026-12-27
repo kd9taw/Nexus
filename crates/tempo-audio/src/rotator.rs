@@ -2441,8 +2441,12 @@ mod tests {
             .into_iter()
             .flat_map(|behind| (1..=4).map(move |old| (behind, old)))
             .flat_map(|(behind, old)| {
-                let all = orders(old + usize::from(behind.contains('P')));
-                all.into_iter().map(move |order| (behind, old, order))
+                let moves = old + usize::from(behind.contains('P'));
+                // Every order of up to four, and of five every seventh: each case takes about ten
+                // connections, and a computer can have as few as 4,096 local ports to give.
+                let all = orders(moves).into_iter();
+                all.step_by(if moves > 4 { 7 } else { 1 })
+                    .map(move |order| (behind, old, order))
             })
             .collect();
         std::thread::scope(|s| {
