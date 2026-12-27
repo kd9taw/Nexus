@@ -263,6 +263,14 @@ describe('Log QSO left open, a new contact', () => {
     expect(seeded()).toEqual(['20m', '14.0740', 'FT8'])
   })
 
+  it('nor while its call is cleared to be typed again', async () => {
+    await open()
+    await edit()
+    type(CALL, '')
+    await radio(CW40)
+    expect(seeded()).toEqual(['20m', '14.0740', 'FT8'])
+  })
+
   it.each([
     ['Close', () => pressForm('logbook.form.close')],
     ['Esc', () => fireEvent.keyDown(field(CALL), { key: 'Escape' })],
