@@ -2800,7 +2800,7 @@ mod tests {
     /// it does not set off for something asked for long ago.
     #[test]
     fn an_old_move_is_not_sent_again_the_mast_is_stopped() {
-        for (age, last) in [(0, "P 200.0 30.0"), (AGAIN_FOR.as_secs(), "S")] {
+        for (age, last) in [(0, "P 200.0 30.0"), (10, "S")] {
             let lock = Lock::default();
             let rotctld = lock.clone();
             let (addr, _rx, _end) = crowd(move |cmd| rotctld.answer(cmd));
@@ -3056,7 +3056,7 @@ mod tests {
                 "old" => {
                     let mut order = order();
                     let last = order.link(&addr).last.as_mut().expect("the move");
-                    last.first -= AGAIN_FOR;
+                    last.first -= Duration::from_secs(10);
                 }
                 _ => {}
             }
