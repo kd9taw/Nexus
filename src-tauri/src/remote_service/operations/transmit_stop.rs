@@ -667,11 +667,40 @@ mod tests {
             }
         }
 
+        // Away for a moment: the error, and then that the rotator has taken the STOP after all.
+        crate::alert::tell_late_rotator_stops();
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap().to_string();
+        std::thread::spawn(move || {
+            use std::io::{BufRead, Write};
+            for (nth, s) in l.incoming().enumerate() {
+                let mut s = s.unwrap();
+                let _ = std::io::BufReader::new(&s).read_line(&mut String::new());
+                // A dropped connection is made once more, so the first S is two of them.
+                if nth >= 2 {
+                    let _ = s.write_all(b"RPRT 0\n");
+                }
+            }
+        });
+        let before = SAID.lock().unwrap().len();
+        halt_mast((addr.clone(), addr));
+        let waiting = Instant::now();
+        loop {
+            let said: Vec<_> = SAID.lock().unwrap()[before..]
+                .iter()
+                .map(|(kind, _)| *kind)
+                .collect();
+            if said.contains(&"rotatorStopped") {
+                assert_eq!(said[0], "rotatorStop", "first that it was not taken");
+                break;
+            }
+            assert!(waiting.elapsed() < LOST, "the error stays the last word");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+
         // Nexus's own rotctld, away: said as the shack's own STOP says it, by the controller and
         // not by an address nobody typed.
-        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = l.local_addr().unwrap().port();
-        drop(l);
+        let port = crate::hand_move_stop_tests::nobodys_port();
         let own = tempo_app::settings::Settings {
             rotator_model: 603,
             radios: vec![tempo_app::settings::RadioProfile {

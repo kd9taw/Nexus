@@ -8412,6 +8412,7 @@ export const IT: PartialCatalog = {
   "tempo.header.cqRun.resume.title": "Riprendi subito a chiamare CQ (riprende da solo quando la conversazione tace)",
   "phone.unavail.meter": "La tua radio non riporta {{meter}} via CAT — la barra resta vuota.",
   "rotor.stop.failed": "Stop rotore: {{error}}",
+  "rotor.stop.taken": "Stop rotore: il rotore lo ha accettato ora.",
   "rotor.pointed.to.grid": "il suo locatore {{grid}}",
   "rotor.pointed.to.position": "la sua posizione dal callbook",
   "rotor.pointed.to.country": "il centro di {{country}}: nessun locatore noto per la stazione",

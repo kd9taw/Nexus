@@ -17098,6 +17098,7 @@ export const EN = {
   // magnetic marks, `WMM`, `AOS`/`LOS`, `az`, `rotctld` and the SAT/ROTOR plates. The ■ buttons
   // on both surfaces stop ROTATION and the satellite track — never a transmission.
   'rotor.stop.failed': 'Rotator stop: {{error}}',
+  'rotor.stop.taken': 'Rotator stop: the rotator has taken it now.',
   // What a point-at-call's bearing was taken to, the `{{to}}` at the end of every "pointing
   // antenna" toast: the station's own grid, the position its callbook entry gives, or only the
   // centre of its country (a tester was sent 20° wide by that and could not tell). `{{grid}}` is

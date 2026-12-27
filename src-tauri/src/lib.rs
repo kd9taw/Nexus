@@ -29966,7 +29966,7 @@ mod rotctld_supervisor_tests {
             );
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
-        let refused = || tempo_audio::rotator::stop(&addr).expect_err("nothing is listening");
+        let refused = || tempo_audio::rotator::halt(&addr).expect_err("nothing is listening");
         let words = rotator_error(refused(), "");
         assert!(
             words.contains("switched on") && !words.contains("os error"),
@@ -32433,14 +32433,25 @@ pub(crate) mod hand_move_stop_tests {
         }
     }
 
+    /// A loopback port nobody answers on, for as long as the tests run: bound, never listened on and
+    /// never let go. A STOP it refuses is tried again for 5 s, longer than its test lives, and must
+    /// not reach a rotctld another test was given the port for.
+    pub(crate) fn nobodys_port() -> u16 {
+        use socket2::{Domain, Socket, Type};
+        let socket = Socket::new(Domain::IPV4, Type::STREAM, None).expect("a socket");
+        let any = std::net::SocketAddr::from(([127, 0, 0, 1], 0));
+        socket.bind(&any.into()).expect("a loopback port");
+        let at = socket.local_addr().expect("its address").as_socket();
+        std::mem::forget(socket);
+        at.expect("an IPv4 address").port()
+    }
+
     /// ⭐ A STOP THE ROTATOR DID NOT TAKE IS SAID, whichever control was pressed: the antenna may
     /// still be turning. The track ends all the same.
     #[test]
     fn a_stop_the_rotator_did_not_take_is_said_by_every_control() {
         let _alone = crate::sat_track_alone();
-        let refused = std::net::TcpListener::bind("127.0.0.1:0").expect("a loopback port");
-        let addr = refused.local_addr().expect("its address").to_string();
-        drop(refused);
+        let addr = format!("127.0.0.1:{}", nobodys_port());
         let station = |host: &str| -> SharedEngine {
             Arc::new(Mutex::new(Engine::with_settings(
                 tempo_app::settings::Settings {
@@ -65731,6 +65742,8 @@ fn build_app(d: BuildDeps) -> tauri::Result<tauri::App> {
                 alert::set_teller(move |raised| {
                     let _ = windows.emit(alert::EVENT, raised);
                 });
+                #[cfg(feature = "radio")]
+                alert::tell_late_rotator_stops();
             }
             // The contest rules check: on a thread of its own, after startup, then daily; never
             // while switched off (`fd_rules_feed`).

@@ -8190,6 +8190,7 @@ export const ZH_HANT: PartialCatalog = {
   "tempo.header.cqRun.resume.title": "立即恢復呼叫 CQ（對話安靜下來後也會自動恢復）",
   "phone.unavail.meter": "你的電台不透過 CAT 回報 {{meter}} — 該條形圖將保持空白。",
   "rotor.stop.failed": "旋轉器停止：{{error}}",
+  "rotor.stop.taken": "旋轉器停止：旋轉器現在已接受停止命令。",
   "rotor.pointed.to.grid": "對方網格 {{grid}}",
   "rotor.pointed.to.position": "對方呼號簿位置",
   "rotor.pointed.to.country": "{{country}} 的中心：未知對方網格",

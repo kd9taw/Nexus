@@ -142,6 +142,11 @@ describe('each alert shows once, and only the station’s', () => {
     expect(toasts.mock.calls).toEqual([['Rotator stop: Nothing answers at the shack', 'error']])
   })
 
+  it('a stop the rotator took only when it was sent again is said too, so the error is not the last word', () => {
+    showRaisedAlert(raised({}, 'rotatorStopped'), () => {})
+    expect(toasts.mock.calls).toEqual([['Rotator stop: the rotator has taken it now.', 'success']])
+  })
+
   it('a Pounce alert, a later shape or an empty one is not shown here', () => {
     // Shaped as a needed alert, so only its kind keeps it out.
     showRaisedAlert(raised(alert({}), 'pounce'), () => {})
