@@ -272,6 +272,23 @@ fn no_switch_of_the_network_is_needed() {
     }
 }
 
+/// Settings and the guide say that a press still sends a callsign while Nexus has no callsign or no
+/// locator, and that a callsign the network does not take leaves the card alone. So it is held: a
+/// press needs neither of the station's own (`osn.settings.limit`, `osn.settings.status.notAmateur`).
+#[test]
+fn the_stations_own_callsign_and_locator_are_not_needed() {
+    for (call, grid) in [("", ""), ("Q0TEST", ""), ("", "EN52"), ("W9XYZ1", "EN52")] {
+        let desk = Desk::new();
+        {
+            let mut s = desk.settings.borrow_mut();
+            (s.mycall, s.mygrid) = (call.into(), grid.into());
+        }
+        let state = desk.ask("Q1DX", ok(&card_for("Q1DX")));
+        assert_eq!(state.outcome, Outcome::Card, "{call:?} {grid:?}");
+        assert_eq!(desk.last(), "/v0/stations/Q1DX/card");
+    }
+}
+
 /// While one press is being answered another sends nothing.
 #[test]
 fn one_request_at_a_time() {
