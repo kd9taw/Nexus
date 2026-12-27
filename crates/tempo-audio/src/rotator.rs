@@ -2907,6 +2907,35 @@ mod tests {
         point_azel_since(&addr, asked_now().step_now(), 20.0, 30.0).expect("RPRT 0");
     }
 
+    /// Two STOPs carried out in the wrong order: the newer one goes on counting, so a move asked for
+    /// between the two stays given up.
+    #[test]
+    fn an_older_stop_that_runs_late_gives_no_move_back() {
+        let (addr, rx, _end) = crowd(g5500);
+        let (older, between, newer) = (asked_now(), asked_now(), asked_now());
+        stop_since(&addr, newer).expect("RPRT 0");
+        stop_since(&addr, older).expect("RPRT 0");
+        point_azel_since(&addr, between, 10.0, 30.0).expect_err("stopped");
+        assert_eq!(
+            lines(&rx),
+            ["S", "S"],
+            "both halt the mast, and nothing turns it"
+        );
+    }
+
+    /// The STOP that is tried again sends nothing at all against a newer move, a tracker's included.
+    #[test]
+    fn a_stop_tried_again_sends_nothing_behind_a_newer_move() {
+        for tracker in [false, true] {
+            let (addr, rx, _end) = crowd(g5500);
+            let (pressed, asked) = (asked_now(), asked_now());
+            let asked = if tracker { asked.step_now() } else { asked };
+            point_azel_since(&addr, asked, 20.0, 30.0).expect("asked for after the STOP");
+            stop_again(&addr, pressed, Instant::now() + STOP_AGAIN_FOR);
+            assert_eq!(lines(&rx), ["P 20.0 30.0"], "tracker {tracker}");
+        }
+    }
+
     /// The STOP button sends two `S` and is one press: a move asked for after it stands, whenever
     /// the second goes.
     #[test]

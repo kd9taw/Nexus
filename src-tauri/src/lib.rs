@@ -32411,6 +32411,28 @@ pub(crate) mod hand_move_stop_tests {
         assert!(m.turned());
     }
 
+    /// A STOP that is carried out behind a newer track still halts the mast, and leaves the track on.
+    #[test]
+    fn a_stop_that_runs_behind_a_newer_track_halts_the_mast_and_leaves_the_track() {
+        let _alone = crate::sat_track_alone();
+        for button in [true, false] {
+            let m = mast("", |_| {});
+            let pressed = asked_now();
+            arm_moon_track(&m.engine, true, Press::now()).expect("armed");
+            tauri::async_runtime::block_on(async {
+                if button {
+                    stop_by_hand(&m.engine, pressed).await
+                } else {
+                    stop_track(&m.engine, pressed).await
+                }
+            })
+            .expect("RPRT 0");
+            assert!(m.sent().iter().any(|c| c == "S"), "button {button}: no S");
+            assert!(moon_track_now().is_some(), "button {button}: the newer one");
+            disarm_sat_track(&m.engine);
+        }
+    }
+
     /// ⭐ A STOP THE ROTATOR DID NOT TAKE IS SAID, whichever control was pressed: the antenna may
     /// still be turning. The track ends all the same.
     #[test]
