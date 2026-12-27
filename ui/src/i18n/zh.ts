@@ -12160,7 +12160,7 @@ export const ZH: PartialCatalog = {
   "osn.consent.scores": "Nexus 还会大约每分钟发送一次你的呼号、四位网格定位、波段和模式，以及你的电台正在解码的呼号和每个呼号的接收强度，用于请求评分。在“共享我的呼叫结果”开启期间，服务器会将这些内容与每次回复的副本一起保留八天；此后，只保留与你呼叫过的电台有关的部分，保留时间与该次呼叫的记录相同。",
   "osn.consent.address": "与任何服务器一样，服务器能看到你的网络地址。",
   "osn.consent.notSent": "不发送：音频或你的日志簿。比赛期间不发送任何内容。",
-  "osn.consent.stop.step": "如要参与，请勾选此框；不勾选则不发送任何内容。以后如要停止，请在 设置 ▸ Spot 与提醒 ▸ Open Spotting Network 中关闭“共享我的呼叫结果”和“显示评分”。如只想停止波段数据，请在同一处按“停止使用波段数据”。",
+  "osn.consent.stop.step": "如要参与，请勾选此框；不勾选则不发送任何内容，你按下按钮请求报告卡时发送的呼号除外。以后如要停止，请在 设置 ▸ Spot 与提醒 ▸ Open Spotting Network 中关闭“共享我的呼叫结果”和“显示评分”。如只想停止波段数据，请在同一处按“停止使用波段数据”。",
   "osn.consent.full": "发送和保留的全部内容，完整说明：",
   "osn.consent.removal": "如需删除你的记录，请写信至 hello@openspotting.org 并注明你的呼号。你的电台解码到的内容不会删除：这些内容会保留，并以你的呼号作为接收方，同时保留你发射的时间以及当天由你的网络地址生成的加扰标记。只会从中去掉你发出的消息及其音频偏移和功率。",
   "osn.settings.legend": "Open Spotting Network",
@@ -12209,7 +12209,7 @@ export const ZH: PartialCatalog = {
   "osn.consent.figures": "为了“传播”中的波段数据，Nexus 会向服务器请求，并发送你网格定位的前两个字母；对于“谁可能听到我”，还会发送波段；不带呼号。当其中一个框显示在屏幕上时以及之后最多一分半钟内会请求；通知开启期间，大约每 15 分钟请求一次；请求失败或回复延迟后会提前请求。托管该服务器的 Cloudflare 会在其请求日志中保留你的网络地址以及这两个字母，对于“谁可能听到我”还会保留波段，最多七天。",
   // A yes starts the notices: MACHINE TRANSLATION, for a native speaker to check.
   "osn.consent.notices": "你第一次同意使用波段数据时，开通和关闭通知即为开启状态。",
-  "osn.consent.stop.settings.figures": "如要停止，请关闭下方的两个开关：“共享我的呼叫结果”和“显示评分”。只要其中任一开启，Nexus 就会大约每分钟请求一次评分，如果你使用波段数据，也会请求波段数据；两者都关闭时，不发送任何内容。如只想停止波段数据，请按“停止使用波段数据”。",
+  "osn.consent.stop.settings.figures": "如要停止，请关闭下方的两个开关：“共享我的呼叫结果”和“显示评分”。只要其中任一开启，Nexus 就会大约每分钟请求一次评分，如果你使用波段数据，也会请求波段数据；两者都关闭时，不发送任何内容，你按下按钮请求报告卡时发送的呼号除外。如只想停止波段数据，请按“停止使用波段数据”。",
   // The Open Spotting Network invitation: MACHINE TRANSLATION, for a native speaker to check.
   "osn.invite.value.h": "你能得到什么",
   "osn.invite.value": "在“传播”中，今天就能用的波段数据：未来一小时从你所在地区可能开通的波段、那里听到的 DXCC 实体，以及你可能在哪里被听到。电台评分仍在学习中，准备好后会显示在 FT8 和 FT4 电台旁：每个评分是呼叫该电台最终完成通联的概率，帮你挑选更可能通联的电台。这一切都是为了帮你通联更多电台，少浪费呼叫。",
@@ -12313,7 +12313,7 @@ export const ZH: PartialCatalog = {
   "osn.card.only.rest": "Nexus 从不自行请求卡，也从不为你解码到的电台请求。",
   "osn.card.sends.h": "按下时发送什么",
   "osn.card.sends.where": "框中的呼号会发送到 Open Spotting Network 的服务器 api.openspotting.org。你不需要参与该网络。每次一个呼号。",
-  "osn.card.sends.kept": "该网络的服务器不记录是谁请求的。托管它的 Cloudflare 会在其日志中保留该请求，最长七天：你查询的呼号、你的网络地址、Nexus 的名称和版本，以及 Cloudflare 根据地址推断的大致位置（国家、地区、城市、邮政编码）。服务器的运营者可以读取该日志。",
+  "osn.card.sends.kept": "该网络的服务器不记录是谁请求的。托管它的 Cloudflare 会在其日志中保留该请求，最长七天：你查询的呼号、你的网络地址、Nexus 的名称和版本，以及 Cloudflare 根据地址推断的信息：该地址所属网络的名称和大致位置，包括国家、地区、城市、邮政编码、大致坐标和时区。服务器的运营者可以读取该日志。",
   "osn.card.sends.saved": "Nexus 既不保存你查询的呼号，也不保存卡：当你请求另一张卡或关闭 Nexus 时，两者都会消失。",
   "osn.card.idle": "尚未请求任何卡。",
   "osn.card.slow": "仍在等待。20 秒后 Nexus 停止等待。",

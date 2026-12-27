@@ -13,7 +13,9 @@
 // THE CONTROLS, at the first size: a line that cannot wrap planted in the card must read as sideways, and a box laid
 // over the button must read as covered.
 //
-// REPORTCARD_SHOTS=<dir> saves a picture of each state in English at the floor, in both themes, and at 1080p.
+// It also says, for the page as it opens, how much of the box about a press is under the edge until its column scrolls.
+//
+// REPORTCARD_SHOTS=<dir> saves a picture of each state in English and German at the floor and at 1080p, in both themes.
 //
 // exit: 0 all hold · 1 a red, or a control that could not fail · 2 a page never drew
 import { readFile, writeFile } from 'node:fs/promises'
@@ -58,6 +60,7 @@ const HELPERS = `
 `
 const READ = `(() => { const root0 = document.querySelector('.report-card'); if (!root0) return null; ${HELPERS}
   const first = { box: top(root.querySelector('#rc-call')), press: top(root.querySelector('.rc-show')) }
+  const under = Math.max(0, Math.ceil(box(root.querySelector('.rc-sends')).bottom - Math.min(innerHeight, box(root.querySelector('.rc-ask')).bottom)))
   const stop = [...document.querySelectorAll('.shell-row .op-controls button')].find((b) => b.classList.contains('stop'))
   const foot = root.querySelector('.rc-foot')
   const credit = foot && (() => { const c = root.querySelector('.rc-credit'); const f = box(foot); const q = box(c); return top(c) && q.bottom <= f.bottom + 1 })()
@@ -69,7 +72,7 @@ const READ = `(() => { const root0 = document.querySelector('.report-card'); if 
   const wide = [document.scrollingElement, root, ...all('.rc-ask, .rc-card, .rc-scroll, .rc-foot, .rc-mode, .rc-sends')].filter(cut).map((e) => e.className || e.tagName)
   root.scrollTop = 0; all('.rc-ask, .rc-scroll, .rc-foot').forEach((e) => { e.scrollTop = 0 })
   document.querySelector('.layout.single').scrollTop = 0
-  return { first, stop: stop ? top(stop) : false, credit, height, sends, opens, limits, wide, rows: all('.rc-table tbody tr').length, parts: all('[data-part]').length, asked: window.__asked() }
+  return { first, under, stop: stop ? top(stop) : false, credit, height, sends, opens, limits, wide, rows: all('.rc-table tbody tr').length, parts: all('[data-part]').length, asked: window.__asked() }
 })()`
 const press = (s) => `(() => { const b = document.querySelector(${JSON.stringify(s)}); if (!b || b.disabled) return false; b.click(); return true })()`
 
@@ -83,9 +86,9 @@ try {
     const tag = `${size.name} ${theme} ${locale}`
     const page = await app.openPage('card', size, { 'tempo-theme': theme, 'nexus.locale': locale })
     const shot = async (name) => {
-      if (!SHOTS || locale !== 'en' || (size !== FLOOR && size !== FHD)) return
+      if (!SHOTS || !['en', 'de'].includes(locale) || (size !== FLOOR && size !== FHD)) return
       const { data } = await page.call('Page.captureScreenshot', { format: 'png' })
-      await writeFile(join(SHOTS, `${name}-${size.w}x${size.h}-${theme}.png`), Buffer.from(data, 'base64'))
+      await writeFile(join(SHOTS, `${name}-${size.w}x${size.h}-${theme}-${locale}.png`), Buffer.from(data, 'base64'))
     }
     for (const state of ['idle', 'card', 'band']) {
       if (state === 'card') await page.evaluate(press('.rc-show'))
@@ -94,6 +97,7 @@ try {
       const m = await app.settle(page, READ)
       if (!m) { console.error(`reportcard-probe: ${tag}: the page never drew`); code = 2; break }
       seen++
+      if (state === 'idle' && theme === 'dark') console.log(`reportcard-probe: ${tag}: ${m.under ? `the last ${m.under}px of what a press sends are reached by scrolling` : 'all of what a press sends is on screen'}`)
       const bad = []
       if (!m.first.box || !m.first.press) bad.push(`box or button not on top at rest ${JSON.stringify(m.first)}`)
       if (!m.stop) bad.push('Stop TX not on top')

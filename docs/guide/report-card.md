@@ -17,8 +17,9 @@ This stands beside the button at all times:
 - The callsign in the box goes to the network's server, `api.openspotting.org`, one callsign at a time.
 - The network's server keeps no record of who asked. Cloudflare, which hosts it, keeps the request in
   its logs for up to seven days: the callsign you look up, your internet address, the name and version
-  of Nexus, and the rough place Cloudflare works out from the address (country, region, city, postal
-  code). Whoever runs the server can read that log.
+  of Nexus, and what Cloudflare works out from the address: the name of the network and the rough
+  place, including country, region, city, postal code, approximate coordinates and time zone. Whoever
+  runs the server can read that log.
 - Nexus saves neither the callsign you look up nor the card. Both are gone when you ask for another or
   close Nexus.
 

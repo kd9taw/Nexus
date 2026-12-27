@@ -31,7 +31,7 @@ const APPROVED: Record<string, string> = {
   'osn.card.only.rest': 'Nexus never asks for a card by itself, and never for the stations you decode.',
   'osn.card.sends.h': 'What a press sends',
   'osn.card.sends.where': "The callsign in the box goes to the Open Spotting Network's server, api.openspotting.org. You need not take part in the network. One callsign at a time.",
-  'osn.card.sends.kept': "The network's server keeps no record of who asked. Cloudflare, which hosts it, keeps the request in its logs for up to seven days: the callsign you look up, your internet address, the name and version of Nexus, and the rough place Cloudflare works out from the address (country, region, city, postal code). Whoever runs the server can read that log.",
+  'osn.card.sends.kept': "The network's server keeps no record of who asked. Cloudflare, which hosts it, keeps the request in its logs for up to seven days: the callsign you look up, your internet address, the name and version of Nexus, and what Cloudflare works out from the address: the name of the network and the rough place, including country, region, city, postal code, approximate coordinates and time zone. Whoever runs the server can read that log.",
   'osn.card.sends.saved': 'Nexus saves neither the callsign you look up nor the card: both are gone when you ask for another or close Nexus.',
   'osn.card.idle': 'No card asked for yet.',
   'osn.card.slow': 'Still waiting. Nexus stops waiting after 20 seconds.',
@@ -96,6 +96,30 @@ describe('the English is the text the operator approved', () => {
   })
 })
 
+/** What Cloudflare works out from the address, the last two of it: the words each language has for them. */
+const WORKED_OUT: Record<string, [string, string]> = {
+  de: ['Koordinaten', 'Zeitzone'],
+  es: ['coordenadas', 'zona horaria'],
+  fr: ['coordonnées', 'fuseau horaire'],
+  it: ['coordinate', 'fuso orario'],
+  ja: ['座標', 'タイムゾーン'],
+  ru: ['координаты', 'часовой пояс'],
+  zh: ['坐标', '时区'],
+  'zh-hant': ['座標', '時區'],
+}
+
+/** What each language calls the card, as the consent sentences name it. */
+const CARD: Record<string, string> = {
+  de: 'Stationszeugnis',
+  es: 'informe de estación',
+  fr: 'bulletin de station',
+  it: 'pagella di stazione',
+  ja: 'レポートカード',
+  ru: 'карточку станции',
+  zh: '报告卡',
+  'zh-hant': '報告卡',
+}
+
 describe('every translation', () => {
   const others = Object.entries(CATALOGS).filter(([l]) => l !== 'en')
   it.each(others)('%s says all of it, in its own words', (_l, cat) => {
@@ -103,6 +127,13 @@ describe('every translation', () => {
       expect(text(cat, key), key).not.toBe('')
       if (key !== 'osn.card.ns' && key !== 'osn.card.pattern') expect(text(cat, key), key).not.toBe(text(EN, key))
     }
+  })
+  it.each(others)('%s says what is worked out from the address', (l, cat) => {
+    for (const word of WORKED_OUT[l]) expect(text(cat, 'osn.card.sends.kept')).toContain(word)
+  })
+  it.each(others)('%s says beside "nothing is sent" that a press for a card still sends a callsign', (l, cat) => {
+    expect(text(cat, 'osn.consent.stop.step')).toContain(CARD[l])
+    expect(text(cat, 'osn.consent.stop.settings.figures')).toContain(CARD[l])
   })
   it.each(others)('%s names the server, who keeps the request, and the program', (_l, cat) => {
     expect(text(cat, 'osn.card.sends.where')).toContain('api.openspotting.org')

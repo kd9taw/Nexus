@@ -12162,7 +12162,7 @@ export const ZH_HANT: PartialCatalog = {
   "osn.consent.scores": "Nexus 還會大約每分鐘傳送一次你的呼號、四位網格定位、波段和模式，以及你的電台正在解碼的呼號和每個呼號的接收強度，用於請求評分。在「分享我的呼叫結果」開啟期間，伺服器會將這些內容與每次回覆的副本一起保留八天；此後，只保留與你呼叫過的電台有關的部分，保留時間與該次呼叫的記錄相同。",
   "osn.consent.address": "與任何伺服器一樣，伺服器能看到你的網路位址。",
   "osn.consent.notSent": "不傳送：音訊或你的日誌簿。比賽期間不傳送任何內容。",
-  "osn.consent.stop.step": "如要參與，請勾選此框；不勾選則不傳送任何內容。日後如要停止，請在 設定 ▸ Spot 與提醒 ▸ Open Spotting Network 中關閉「分享我的呼叫結果」和「顯示評分」。如只想停止波段資料，請在同一處按「停止使用波段資料」。",
+  "osn.consent.stop.step": "如要參與，請勾選此框；不勾選則不傳送任何內容，你按下按鈕請求報告卡時傳送的呼號除外。日後如要停止，請在 設定 ▸ Spot 與提醒 ▸ Open Spotting Network 中關閉「分享我的呼叫結果」和「顯示評分」。如只想停止波段資料，請在同一處按「停止使用波段資料」。",
   "osn.consent.full": "傳送和保留的全部內容，完整說明：",
   "osn.consent.removal": "如需刪除你的紀錄，請寫信至 hello@openspotting.org 並註明你的呼號。你的電台解碼到的內容不會刪除：這些內容會保留，並以你的呼號作為接收方，同時保留你發射的時間以及當天由你的網路位址產生的加擾標記。只會從中去掉你發出的訊息及其音訊偏移和功率。",
   "osn.settings.legend": "Open Spotting Network",
@@ -12211,7 +12211,7 @@ export const ZH_HANT: PartialCatalog = {
   "osn.consent.figures": "為了「傳播」中的波段資料，Nexus 會向伺服器請求，並傳送你網格定位的前兩個字母；對於「誰可能聽到我」，還會傳送波段；不帶呼號。當其中一個框顯示在螢幕上時以及之後最多一分半鐘內會請求；通知開啟期間，大約每 15 分鐘請求一次；請求失敗或回覆延遲後會提前請求。託管該伺服器的 Cloudflare 會在其請求記錄檔中保留你的網路位址以及這兩個字母，對於「誰可能聽到我」還會保留波段，最多七天。",
   // A yes starts the notices: MACHINE TRANSLATION, for a native speaker to check.
   "osn.consent.notices": "你第一次同意使用波段資料時，開通和關閉通知即為開啟狀態。",
-  "osn.consent.stop.settings.figures": "如要停止，請關閉下方的兩個開關：「分享我的呼叫結果」和「顯示評分」。只要其中任一開啟，Nexus 就會大約每分鐘請求一次評分，如果你使用波段資料，也會請求波段資料；兩者都關閉時，不傳送任何內容。如只想停止波段資料，請按「停止使用波段資料」。",
+  "osn.consent.stop.settings.figures": "如要停止，請關閉下方的兩個開關：「分享我的呼叫結果」和「顯示評分」。只要其中任一開啟，Nexus 就會大約每分鐘請求一次評分，如果你使用波段資料，也會請求波段資料；兩者都關閉時，不傳送任何內容，你按下按鈕請求報告卡時傳送的呼號除外。如只想停止波段資料，請按「停止使用波段資料」。",
   // The Open Spotting Network invitation: MACHINE TRANSLATION, for a native speaker to check.
   "osn.invite.value.h": "你能得到什麼",
   "osn.invite.value": "在「傳播」中，今天就能用的波段資料：未來一小時從你所在地區可能開通的波段、那裡聽到的 DXCC 實體，以及你可能在哪裡被聽到。電台評分仍在學習中，準備好後會顯示在 FT8 和 FT4 電台旁：每個評分是呼叫該電台最終完成通聯的機率，幫你挑選較可能通聯的電台。這一切都是為了幫你通聯更多電台，少浪費呼叫。",
@@ -12315,7 +12315,7 @@ export const ZH_HANT: PartialCatalog = {
   "osn.card.only.rest": "Nexus 從不自行請求卡，也從不為你解碼到的電台請求。",
   "osn.card.sends.h": "按下時傳送什麼",
   "osn.card.sends.where": "框中的呼號會傳送到 Open Spotting Network 的伺服器 api.openspotting.org。你不需要參與該網路。每次一個呼號。",
-  "osn.card.sends.kept": "該網路的伺服器不記錄是誰請求的。託管它的 Cloudflare 會在其記錄檔中保留該請求，最長七天：你查詢的呼號、你的網路位址、Nexus 的名稱和版本，以及 Cloudflare 根據位址推斷的大致位置（國家、地區、城市、郵遞區號）。伺服器的營運者可以讀取該記錄檔。",
+  "osn.card.sends.kept": "該網路的伺服器不記錄是誰請求的。託管它的 Cloudflare 會在其記錄檔中保留該請求，最長七天：你查詢的呼號、你的網路位址、Nexus 的名稱和版本，以及 Cloudflare 根據位址推斷的資訊：該位址所屬網路的名稱和大致位置，包括國家、地區、城市、郵遞區號、大致座標和時區。伺服器的營運者可以讀取該記錄檔。",
   "osn.card.sends.saved": "Nexus 既不儲存你查詢的呼號，也不儲存卡：當你請求另一張卡或關閉 Nexus 時，兩者都會消失。",
   "osn.card.idle": "尚未請求任何卡。",
   "osn.card.slow": "仍在等待。20 秒後 Nexus 停止等待。",

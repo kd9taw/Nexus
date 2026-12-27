@@ -18047,7 +18047,7 @@ export const EN = {
   'osn.consent.scores': 'About once a minute Nexus also sends your callsign, four-character locator, band and mode, and the callsigns your radio is decoding and how strongly each is heard, to ask for scores. While “Share how my calls end” is on, the server keeps them with its copy of each reply for eight days; after that, only the part for a station you called, for as long as that call’s record.',
   'osn.consent.address': 'The server sees your internet address, as any server does.',
   'osn.consent.notSent': 'Not sent: audio or your logbook. Nothing is sent during a contest.',
-  'osn.consent.stop.step': 'To take part, tick the box; left unticked, nothing is sent. To stop later, turn off “Share how my calls end” and “Show scores” in Settings ▸ Spots and alerts ▸ Open Spotting Network. To stop only the band figures, press “Stop using the band figures” there.',
+  'osn.consent.stop.step': 'To take part, tick the box; left unticked, nothing is sent, except a callsign when you press for a report card. To stop later, turn off “Share how my calls end” and “Show scores” in Settings ▸ Spots and alerts ▸ Open Spotting Network. To stop only the band figures, press “Stop using the band figures” there.',
   'osn.consent.full': 'Everything that is sent and kept, in full:',
   'osn.consent.removal': 'To have your records removed, write to hello@openspotting.org and name your callsign. What your radio decoded is not deleted: it is kept, with your callsign as the receiver, the times you were transmitting and that day’s scrambled marker of your internet address. Only the messages you sent are taken out of it, with their audio offset and power.',
   'osn.settings.legend': 'Open Spotting Network',
@@ -18096,7 +18096,7 @@ export const EN = {
   'osn.consent.figures': 'For the band figures in Conditions, Nexus asks the server and sends the first two letters of your locator and, for "Who may hear me", the band, with no callsign. It asks while one of those boxes is on screen and for up to a minute and a half after, and about every 15 minutes while notices are on; sooner after a failed or late answer. Cloudflare, which hosts the server, keeps your internet address in its request logs with those two letters and, for "Who may hear me", the band, for up to seven days.',
   // Where the consent page and Settings describe the notices: a yes to the band figures starts them.
   'osn.consent.notices': 'Opening and closing notices start on the first time you say yes to the band figures.',
-  'osn.consent.stop.settings.figures': 'To stop, turn off both switches below, “Share how my calls end” and “Show scores”. While either is on, Nexus asks for scores about once a minute and, if you use them, for the band figures; with both off, nothing is sent. To stop only the band figures, press “Stop using the band figures”.',
+  'osn.consent.stop.settings.figures': 'To stop, turn off both switches below, “Share how my calls end” and “Show scores”. While either is on, Nexus asks for scores about once a minute and, if you use them, for the band figures; with both off, nothing is sent, except a callsign when you press for a report card. To stop only the band figures, press “Stop using the band figures”.',
   // The Open Spotting Network invitation: why take part, above what taking part sends.
   'osn.invite.value.h': 'What you get',
   'osn.invite.value': 'In Conditions, band figures you can use today: the bands likely to open from your area in the next hour, the DXCC entities being heard there, and where you may be heard. Station scores are still being learned and will show beside FT8 and FT4 stations when they are ready: each is the chance that a call to that station ends in a contact, so you can pick the ones you are likely to work. All of it is there to help you work more stations and waste fewer calls.',
@@ -18203,7 +18203,7 @@ export const EN = {
   'osn.card.only.rest': 'Nexus never asks for a card by itself, and never for the stations you decode.',
   'osn.card.sends.h': 'What a press sends',
   'osn.card.sends.where': "The callsign in the box goes to the Open Spotting Network's server, api.openspotting.org. You need not take part in the network. One callsign at a time.",
-  'osn.card.sends.kept': "The network's server keeps no record of who asked. Cloudflare, which hosts it, keeps the request in its logs for up to seven days: the callsign you look up, your internet address, the name and version of Nexus, and the rough place Cloudflare works out from the address (country, region, city, postal code). Whoever runs the server can read that log.",
+  'osn.card.sends.kept': "The network's server keeps no record of who asked. Cloudflare, which hosts it, keeps the request in its logs for up to seven days: the callsign you look up, your internet address, the name and version of Nexus, and what Cloudflare works out from the address: the name of the network and the rough place, including country, region, city, postal code, approximate coordinates and time zone. Whoever runs the server can read that log.",
   'osn.card.sends.saved': 'Nexus saves neither the callsign you look up nor the card: both are gone when you ask for another or close Nexus.',
   'osn.card.idle': 'No card asked for yet.',
   'osn.card.slow': 'Still waiting. Nexus stops waiting after 20 seconds.',
