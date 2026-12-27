@@ -83,7 +83,7 @@ describe('the digital strip', () => {
     }
     expect(note({ txEmissionMhz: 144.39 })).toEqual(['advice'])
     const [held, ...rest] = note({ txEmissionMhz: 143.79, repeaterNotTaken: 'holds', transmitting: true })
-    expect(held).toMatch(/not set.*143\.7900 MHz/)
+    expect(held).toMatch(/not set.*143\.79000 MHz/)
     expect(rest).toEqual([])
     const [unknown] = note({ txEmissionMhz: 144.39, repeaterNotTaken: 'unknown' })
     expect(unknown).toMatch(/not set/)

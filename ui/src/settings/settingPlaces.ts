@@ -414,6 +414,7 @@ export const SETTING_PLACES: Record<keyof Settings, Place | 'yours' | 'kept'> = 
   alertContinents: at('alerts', 'settings.alerts.geo.label'),
   alertEntities: at('alerts', 'settings.alerts.geo.entities.label'),
   wheelTuneSensitivity: at('rig-more', 'settings.rigControl.wheel.label'),
+  zeroLowerDigits: at('rig-more', 'settings.rigControl.zeroLower.label'),
   announceVerbosity: at('screen-reader', 'settings.accessibility.announce.label', { off: 'settings.accessibility.announce.off', needed: 'settings.accessibility.announce.needed', all: 'settings.accessibility.announce.all' }),
   soundTxState: at('alert-sounds', 'settings.accessibility.txRxEarcon.label'),
   soundDecodeTick: at('alert-sounds', 'settings.accessibility.decodeTick.label'),

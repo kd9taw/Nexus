@@ -33,7 +33,7 @@ describe('styles.css settings tab-rail resilience', () => {
 
   it('.settings-scroll absorbs the vertical squeeze and scrolls', () => {
     const b = block('.settings-scroll')
-    expect(b).toMatch(/overflow-y:\s*auto/)
+    expect(b).toMatch(/overflow-y:\s*scroll/)
     expect(b).toMatch(/min-height:\s*0/)
     expect(b).toMatch(/flex:\s*1/)
   })
