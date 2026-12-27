@@ -729,7 +729,25 @@ pub fn stop(addr: &str) -> std::io::Result<()> {
 
 /// [`stop`] for a STOP pressed at `pressed`. The `S` always goes, whatever was asked for since.
 pub fn stop_since(addr: &str, pressed: AskedAt) -> std::io::Result<()> {
-    or_again(addr, pressed, stop_once(addr, pressed))
+    let said = stop_once(addr, pressed);
+    newer_again(addr, pressed, reached(&said));
+    or_again(addr, pressed, said)
+}
+
+/// Can the `S` this came of have run? Not when nobody took the connection.
+fn reached(said: &std::io::Result<()>) -> bool {
+    !matches!(said, Err(e) if e.kind() == std::io::ErrorKind::ConnectionRefused)
+}
+
+/// Behind the `S` of the STOP pressed at `pressed`: an `S` can wait in a slow rotctld and run after a
+/// move asked for later, which was told that it goes. So when one was written meanwhile, its line
+/// goes again. ⏱ Once, with no loop, and only as [`write_move`] lets it: not after a newer STOP or a
+/// newer move, nor later than [`AGAIN_FOR`]. Not at all when no `S` `went` out.
+fn newer_again(addr: &str, pressed: AskedAt, went: bool) {
+    let last = order().link(addr).last.clone();
+    if let Some(newer) = last.filter(|m| went && m.asked.press > pressed.press) {
+        let _ = write_move(addr, &newer.line, newer.asked, Some(&newer));
+    }
 }
 
 /// How long a STOP the rotator did not take is tried again, and how often.
@@ -804,7 +822,8 @@ fn stop_once(addr: &str, pressed: AskedAt) -> std::io::Result<()> {
 
 /// The operator's STOP button: [`stop_since`], and the same `S` once more behind it, which catches a
 /// move rotctld was still holding when the first one overtook it. The second is left out when a move
-/// asked for after the press has been written meanwhile: it is not the STOP's to end.
+/// asked for after the press has been written meanwhile: it is not the STOP's to end. That move goes
+/// again instead ([`newer_again`]), because the first `S` may have run behind it.
 pub fn stop_twice(addr: &str, pressed: AskedAt) -> std::io::Result<()> {
     let first = stop_once(addr, pressed);
     let left_out = Cell::new(false);
@@ -821,6 +840,8 @@ pub fn stop_twice(addr: &str, pressed: AskedAt) -> std::io::Result<()> {
             }
         }),
     );
+    let went = reached(&first) || (!left_out.get() && reached(&second));
+    newer_again(addr, pressed, went);
     or_again(addr, pressed, if left_out.get() { first } else { second })
 }
 
@@ -2906,8 +2927,8 @@ mod tests {
             if written {
                 assert_eq!(
                     lines(&rx),
-                    ["S", "P 90.0 30.0"],
-                    "the new move is left alone"
+                    ["S", "P 90.0 30.0", "P 90.0 30.0"],
+                    "the new move goes again behind the first S, and no second S follows"
                 );
             } else {
                 let now = newer.lock().expect("the move").expect("asked for");
@@ -2918,6 +2939,58 @@ mod tests {
         // A STOP the rotator refuses is never reported as one that worked.
         let (addr, _rx, _end) = crowd(|_| "RPRT -11\n".to_string());
         stop_twice(&addr, asked_now()).expect_err("refused");
+    }
+
+    /// ⭐ The `S` of a STOP waits in a slow rotctld and runs after a move asked for later, which was
+    /// taken and told so. The STOP sends that move again: it was the last thing asked for.
+    #[test]
+    fn a_move_a_waiting_stop_ran_behind_goes_again() {
+        for button in [false, true] {
+            let lock = Lock::default();
+            lock.with(|s| s.hold_s = true);
+            let rotctld = lock.clone();
+            let (addr, _rx, _end) = crowd(move |cmd| rotctld.answer(cmd));
+            let (to, pressed) = (addr.clone(), asked_now());
+            let stopper = std::thread::spawn(move || {
+                if button {
+                    stop_twice(&to, pressed)
+                } else {
+                    stop_since(&to, pressed)
+                }
+            });
+            lock.until(|s| s.waiting.contains(&"S".to_string()));
+            let (new, newer) = on_its_way(&addr, &lock, 200.0);
+            lock.run(&new);
+            newer.join().expect("the new move").expect("RPRT 0");
+            lock.with(|s| s.hold_s = false);
+            stopper.join().expect("the STOP").expect("RPRT 0");
+            let ran = lock.ran();
+            assert_eq!(ran, [&new, "S", &new], "button {button}");
+        }
+    }
+
+    /// …but not behind an `S` that reached nobody, a newer STOP, or once the move is old.
+    #[test]
+    fn a_move_goes_again_only_behind_a_stop_that_went_out_and_while_it_stands() {
+        for (what, sent) in [("", 1), ("no S", 0), ("a newer STOP", 0), ("old", 0)] {
+            let (addr, rx, _end) = crowd(g5500);
+            let pressed = asked_now();
+            point_azel(&addr, 90.0, 30.0).expect("RPRT 0");
+            match what {
+                "a newer STOP" => stop(&addr).expect("RPRT 0"),
+                "old" => {
+                    let mut order = order();
+                    let last = order.link(&addr).last.as_mut().expect("the move");
+                    last.first -= AGAIN_FOR;
+                }
+                _ => {}
+            }
+            let _ = lines(&rx);
+            newer_again(&addr, pressed, what != "no S");
+            assert_eq!(lines(&rx).len(), sent, "{what:?}");
+        }
+        let (_held, addr) = refused_addr();
+        assert!(!reached(&stop_once(&addr, asked_now())), "nobody there");
     }
 
     /// ⭐ A STOP pressed while rotctld is away for a moment is not lost. The press has its answer at
