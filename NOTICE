@@ -701,13 +701,13 @@ version 2 (RADE V2) only. What is in this repository:
 - `vendor/rade_c/`: 52 of upstream's files, byte for byte as published, headers intact
   (`vendor/rade_c.sha256` lists their hashes, taken from upstream's own repository);
 - `vendor/rade_c-v2-only.patch`: **the one change Nexus makes**, kept beside the source and
-  applied to a copy of it when Nexus is built. It edits upstream's build file
+  applied to a copy of it when the library is built. It edits upstream's build file
   `src/CMakeLists.txt` and adds one small file, `src/rade_v1_absent.c`. It leaves out the
   version 1 model data (`rade_enc_data.c`, `rade_dec_data.c`), which Nexus never uses and does
   not carry, and the tools and tests. No line of upstream's C code is edited;
 - `vendor/opus-1.6.1.tar.gz`: Xiph.Org's release tarball as published (SHA-256
-  `6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1`, checked at every build).
-  Nothing is downloaded when Nexus is built;
+  `6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1`, checked each time it is
+  built). Nothing is downloaded for this library when Nexus is built;
 - `vendor/README.md`: what was left out of each, and why.
 
 `crates/freedv-sys` builds them for a helper program of its own. **They are not linked into
@@ -720,7 +720,7 @@ files carried here:
 
 - Peter B Marks: "rade_c";
 - David Rowe: "most of `src/`: the modem, the V1 and V2 transmitters and receivers, the V2
-  networks, and tools (2024-2026); the trained models the weight files come from";
+  networks, and tools (2024-2026); the trained models the weight files come from [...]";
 - Amazon (Jan Buethe): "`rade_core.h`, `rade_enc.{c,h}`, `rade_dec.{c,h}`: the V1 encoder and
   decoder, derived from Opus's neural network code (BSD)";
 - Mooneer Salem: "`rade_speech.{c,h}`, `rade_speech_test.c` and the build's header and export
@@ -731,16 +731,129 @@ text in the 35 hand-written ones and no GPL, LGPL or other licence in any; plant
 files confirmed that the walk finds them. The other ten are generated: see the next paragraph.
 The build files carry no header and are under rade_c's `LICENSE`.
 
+**The copyright notices**, taken from the files by a script; a test compares this list with them. It
+is also in `licenses/freedv/COPYRIGHTS.txt`:
+
+> The copyright notices in the source files of the FreeDV library that Nexus carries, each one once
+> and word for word. Comment marks and extra spaces are taken out.
+>
+> rade_c 2.0.0, in vendor/rade_c (BSD 2-Clause, LICENSE.rade_c.txt):
+>
+> Copyright (C) 2024 David Rowe
+> Copyright (C) 2025 David Rowe
+> Copyright (C) 2026 Mooneer Salem
+> Copyright (c) 2022 Amazon
+> Copyright (c) 2025 David Rowe
+> Copyright (c) 2026, Peter B Marks
+>
+> Opus 1.6.1, the C, header and assembler files in vendor/opus-1.6.1.tar.gz (BSD 3-Clause,
+> COPYING.opus.txt):
+>
+> (C) COPYRIGHT 1994-2002 Xiph.Org Foundation
+> Copyright (C) 2001 Erik de Castro Lopo <erikd AT mega-nerd DOT com>
+> Copyright (C) 2002-2003 Jean-Marc Valin
+> Copyright (C) 2002-2013 Xiph.org Foundation
+> Copyright (C) 2003-2008 Jean-Marc Valin
+> Copyright (C) 2007 Jean-Marc Valin
+> Copyright (C) 2007-2008 CSIRO
+> Copyright (C) 2007-2009 Xiph.Org Foundation
+> Copyright (C) 2007-2012 Xiph.Org Foundation
+> Copyright (C) 2012 Xiph.Org Foundation
+> Copyright (C) 2013 Mozilla Corporation
+> Copyright (C) 2013 Parrot
+> Copyright (C) 2013 Xiph.Org Foundation and contributors
+> Copyright (C) 2013 Xiph.Org Foundation and contributors.
+> Copyright (C) 2014 Vidyo
+> Copyright (C) 2015 Vidyo
+> Copyright (c) 2001-2008 Timothy B. Terriberry
+> Copyright (c) 2001-2011 Timothy B. Terriberry
+> Copyright (c) 2002-2008 Jean-Marc Valin
+> Copyright (c) 2003-2004, Mark Borgerding
+> Copyright (c) 2003-2008 Jean-Marc Valin
+> Copyright (c) 2003-2008 Timothy B. Terriberry
+> Copyright (c) 2003-2010, Mark Borgerding. All rights reserved.
+> Copyright (c) 2005-2007, Xiph.Org Foundation
+> Copyright (c) 2006-2011, Skype Limited. All rights reserved.
+> Copyright (c) 2006-2011, Skype Limited. All rights reserved.
+>     2023 Amazon
+> Copyright (c) 2007 CSIRO
+> Copyright (c) 2007-2008 CSIRO
+> Copyright (c) 2007-2008 Xiph.Org Foundation
+> Copyright (c) 2007-2009 Timothy B. Terriberry
+> Copyright (c) 2007-2009 Xiph.Org Foundation
+> Copyright (c) 2007-2010 Xiph.Org Foundation
+> Copyright (c) 2007-2011 Xiph.Org Foundation, Mozilla Corporation,
+>     Gregory Maxwell
+> Copyright (c) 2007-2016 Jean-Marc Valin
+> Copyright (c) 2008 Gregory Maxwell
+> Copyright (c) 2008 Xiph.Org Foundation
+> Copyright (c) 2008, Xiph.Org Foundation, CSIRO
+> Copyright (c) 2008-2009 Gregory Maxwell
+> Copyright (c) 2008-2009 Xiph.Org Foundation
+> Copyright (c) 2008-2011 Octasic Inc.
+>     2012-2017 Jean-Marc Valin
+> Copyright (c) 2008-2011 Xiph.Org Foundation
+> Copyright (c) 2008-2011 Xiph.Org Foundation, Mozilla Corporation
+> Copyright (c) 2008-2011 Xiph.Org Foundation, Mozilla Corporation,
+>     Gregory Maxwell
+> Copyright (c) 2008-2012 Gregory Maxwell
+> Copyright (c) 2009-2010 Xiph.Org Foundation
+> Copyright (c) 2010 Xiph.Org Foundation
+> Copyright (c) 2010 Xiph.Org Foundation, Skype Limited
+> Copyright (c) 2010-2011 Xiph.Org Foundation, Skype Limited
+> Copyright (c) 2011 Xiph.Org Foundation
+> Copyright (c) 2011 Xiph.Org Foundation, Skype Limited
+> Copyright (c) 2011-2012 Xiph.Org Foundation, Mozilla Corporation
+> Copyright (c) 2011-2013 Xiph.Org Foundation
+> Copyright (c) 2011-2019 Mozilla
+>     2023 Amazon
+> Copyright (c) 2012 Xiph.Org Foundation
+> Copyright (c) 2013 Jean-Marc Valin
+> Copyright (c) 2013 Jean-Marc Valin and John Ridges
+> Copyright (c) 2013 Parrot
+> Copyright (c) 2013, Koen Vos. All rights reserved.
+> Copyright (c) 2013, Xiph.Org Foundation and contributors.
+> Copyright (c) 2014 Vidyo.
+> Copyright (c) 2014, Cisco Systems, INC
+> Copyright (c) 2014, Cisco Systems, INC MingXiang WeiZhou MinPeng YanWang
+> Copyright (c) 2014-2015 Xiph.Org Foundation
+> Copyright (c) 2014-2020, Cisco Systems, INC
+> Copyright (c) 2015 Xiph.Org Foundation
+> Copyright (c) 2016 Jean-Marc Valin
+> Copyright (c) 2016 Mark Harris, Jean-Marc Valin
+> Copyright (c) 2017 Google Inc.
+> Copyright (c) 2017 Google Inc., Jean-Marc Valin
+> Copyright (c) 2017 Jean-Marc Valin
+> Copyright (c) 2017-2018 Mozilla
+> Copyright (c) 2017-2019 Mozilla
+> Copyright (c) 2018 David Rowe
+>     2018 Mozilla
+>     2008-2011 Octasic Inc.
+>     2012-2017 Jean-Marc Valin
+> Copyright (c) 2018 Mozilla
+> Copyright (c) 2018 Mozilla
+>     2008-2011 Octasic Inc.
+>     2012-2017 Jean-Marc Valin
+> Copyright (c) 2018 Mozilla
+>     2012-2017 Jean-Marc Valin
+> Copyright (c) 2018-2019 Mozilla
+>     2023 Amazon
+> Copyright (c) 2021 Amazon
+> Copyright (c) 2021 Google Inc.
+> Copyright (c) 2022 Amazon
+> Copyright (c) 2023 Amazon
+> Copyright (c) 2024 Arm Limited
+
 **The model data.** Ten generated files (`rade_enc_v2_data.{c,h}`, `rade_dec_v2_data.{c,h}`,
 `rade_sync_data.{c,h}`, `rade_v2_constants.h`, and the version 1 declarations `rade_enc_data.h`,
 `rade_dec_data.h` and `rade_constants.h`) have **no copyright or licence line of their own**.
 What upstream has written about them is in its README, quoted here and not extended. They are
 "weights generated from trained PyTorch models ("checkpoints") kept in the radae repository, by
 export scripts there". "The checkpoints were trained by David Rowe with radae's `train.py`, on
-what radae's README describes as about 200 hours of speech from open source databases". "radae is
-under the BSD 2-Clause licence." And of the holders in the source files' headers: "where a file
-has none, it's under rade_c's licence, as its `SPDX-License-Identifier` line says". The model
-files have no such line either. Nothing is written there about the licences of the speech
+what radae's README describes as about 200 hours of speech from open source databases [...]".
+"radae is under the BSD 2-Clause licence." And of the holders in the source files' headers:
+"where a file has none, it's under rade_c's licence, as its `SPDX-License-Identifier` line says".
+The model files have no such line either. Nothing is written there about the licences of the speech
 recordings the models were trained on, and this file asserts nothing about them.
 
 **Opus inside rade_c.** In rade_c's words: "librade also contains Opus (currently 1.6.1, built

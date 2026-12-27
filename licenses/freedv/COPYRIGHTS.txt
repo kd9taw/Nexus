@@ -1,0 +1,109 @@
+The copyright notices in the source files of the FreeDV library that Nexus carries, each one once
+and word for word. Comment marks and extra spaces are taken out.
+
+rade_c 2.0.0, in vendor/rade_c (BSD 2-Clause, LICENSE.rade_c.txt):
+
+Copyright (C) 2024 David Rowe
+Copyright (C) 2025 David Rowe
+Copyright (C) 2026 Mooneer Salem
+Copyright (c) 2022 Amazon
+Copyright (c) 2025 David Rowe
+Copyright (c) 2026, Peter B Marks
+
+Opus 1.6.1, the C, header and assembler files in vendor/opus-1.6.1.tar.gz (BSD 3-Clause,
+COPYING.opus.txt):
+
+(C) COPYRIGHT 1994-2002 Xiph.Org Foundation
+Copyright (C) 2001 Erik de Castro Lopo <erikd AT mega-nerd DOT com>
+Copyright (C) 2002-2003 Jean-Marc Valin
+Copyright (C) 2002-2013 Xiph.org Foundation
+Copyright (C) 2003-2008 Jean-Marc Valin
+Copyright (C) 2007 Jean-Marc Valin
+Copyright (C) 2007-2008 CSIRO
+Copyright (C) 2007-2009 Xiph.Org Foundation
+Copyright (C) 2007-2012 Xiph.Org Foundation
+Copyright (C) 2012 Xiph.Org Foundation
+Copyright (C) 2013 Mozilla Corporation
+Copyright (C) 2013 Parrot
+Copyright (C) 2013 Xiph.Org Foundation and contributors
+Copyright (C) 2013 Xiph.Org Foundation and contributors.
+Copyright (C) 2014 Vidyo
+Copyright (C) 2015 Vidyo
+Copyright (c) 2001-2008 Timothy B. Terriberry
+Copyright (c) 2001-2011 Timothy B. Terriberry
+Copyright (c) 2002-2008 Jean-Marc Valin
+Copyright (c) 2003-2004, Mark Borgerding
+Copyright (c) 2003-2008 Jean-Marc Valin
+Copyright (c) 2003-2008 Timothy B. Terriberry
+Copyright (c) 2003-2010, Mark Borgerding. All rights reserved.
+Copyright (c) 2005-2007, Xiph.Org Foundation
+Copyright (c) 2006-2011, Skype Limited. All rights reserved.
+Copyright (c) 2006-2011, Skype Limited. All rights reserved.
+    2023 Amazon
+Copyright (c) 2007 CSIRO
+Copyright (c) 2007-2008 CSIRO
+Copyright (c) 2007-2008 Xiph.Org Foundation
+Copyright (c) 2007-2009 Timothy B. Terriberry
+Copyright (c) 2007-2009 Xiph.Org Foundation
+Copyright (c) 2007-2010 Xiph.Org Foundation
+Copyright (c) 2007-2011 Xiph.Org Foundation, Mozilla Corporation,
+    Gregory Maxwell
+Copyright (c) 2007-2016 Jean-Marc Valin
+Copyright (c) 2008 Gregory Maxwell
+Copyright (c) 2008 Xiph.Org Foundation
+Copyright (c) 2008, Xiph.Org Foundation, CSIRO
+Copyright (c) 2008-2009 Gregory Maxwell
+Copyright (c) 2008-2009 Xiph.Org Foundation
+Copyright (c) 2008-2011 Octasic Inc.
+    2012-2017 Jean-Marc Valin
+Copyright (c) 2008-2011 Xiph.Org Foundation
+Copyright (c) 2008-2011 Xiph.Org Foundation, Mozilla Corporation
+Copyright (c) 2008-2011 Xiph.Org Foundation, Mozilla Corporation,
+    Gregory Maxwell
+Copyright (c) 2008-2012 Gregory Maxwell
+Copyright (c) 2009-2010 Xiph.Org Foundation
+Copyright (c) 2010 Xiph.Org Foundation
+Copyright (c) 2010 Xiph.Org Foundation, Skype Limited
+Copyright (c) 2010-2011 Xiph.Org Foundation, Skype Limited
+Copyright (c) 2011 Xiph.Org Foundation
+Copyright (c) 2011 Xiph.Org Foundation, Skype Limited
+Copyright (c) 2011-2012 Xiph.Org Foundation, Mozilla Corporation
+Copyright (c) 2011-2013 Xiph.Org Foundation
+Copyright (c) 2011-2019 Mozilla
+    2023 Amazon
+Copyright (c) 2012 Xiph.Org Foundation
+Copyright (c) 2013 Jean-Marc Valin
+Copyright (c) 2013 Jean-Marc Valin and John Ridges
+Copyright (c) 2013 Parrot
+Copyright (c) 2013, Koen Vos. All rights reserved.
+Copyright (c) 2013, Xiph.Org Foundation and contributors.
+Copyright (c) 2014 Vidyo.
+Copyright (c) 2014, Cisco Systems, INC
+Copyright (c) 2014, Cisco Systems, INC MingXiang WeiZhou MinPeng YanWang
+Copyright (c) 2014-2015 Xiph.Org Foundation
+Copyright (c) 2014-2020, Cisco Systems, INC
+Copyright (c) 2015 Xiph.Org Foundation
+Copyright (c) 2016 Jean-Marc Valin
+Copyright (c) 2016 Mark Harris, Jean-Marc Valin
+Copyright (c) 2017 Google Inc.
+Copyright (c) 2017 Google Inc., Jean-Marc Valin
+Copyright (c) 2017 Jean-Marc Valin
+Copyright (c) 2017-2018 Mozilla
+Copyright (c) 2017-2019 Mozilla
+Copyright (c) 2018 David Rowe
+    2018 Mozilla
+    2008-2011 Octasic Inc.
+    2012-2017 Jean-Marc Valin
+Copyright (c) 2018 Mozilla
+Copyright (c) 2018 Mozilla
+    2008-2011 Octasic Inc.
+    2012-2017 Jean-Marc Valin
+Copyright (c) 2018 Mozilla
+    2012-2017 Jean-Marc Valin
+Copyright (c) 2018-2019 Mozilla
+    2023 Amazon
+Copyright (c) 2021 Amazon
+Copyright (c) 2021 Google Inc.
+Copyright (c) 2022 Amazon
+Copyright (c) 2023 Amazon
+Copyright (c) 2024 Arm Limited

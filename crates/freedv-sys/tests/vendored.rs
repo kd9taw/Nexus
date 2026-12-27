@@ -136,6 +136,91 @@ fn notice_names_every_vendored_path_and_carries_both_licences() {
     }
 }
 
+/// Every copyright notice in `text`, without comment marks and extra spaces: the line with the word
+/// and a year, and the lines it runs on into (a line after a comma, or one that opens with a year).
+fn notices(text: &str) -> BTreeSet<String> {
+    let year_at = |w: &[u8]| {
+        (w.starts_with(b"19") || w.starts_with(b"20")) && w.iter().all(u8::is_ascii_digit)
+    };
+    let lines: Vec<String> = text
+        .lines()
+        .map(|l| l.trim_matches(|c: char| c.is_whitespace() || "/*#;@|".contains(c)))
+        .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
+        .collect();
+    let mut found = BTreeSet::new();
+    for (i, line) in lines.iter().enumerate() {
+        let low = line.to_lowercase();
+        if !(low.contains("copyright") || low.contains("(c)"))
+            || !line.as_bytes().windows(4).any(year_at)
+        {
+            continue;
+        }
+        let mut notice = line.clone();
+        for next in &lines[i + 1..] {
+            let opens_with_year = next.as_bytes().get(..4).is_some_and(year_at);
+            if next.is_empty() || !(notice.ends_with(',') || opens_with_year) {
+                break;
+            }
+            notice = format!("{notice}\n{next}");
+        }
+        found.insert(notice);
+    }
+    found
+}
+
+fn notices_under(dir: &Path, wanted: impl Fn(&str) -> bool) -> BTreeSet<String> {
+    let mut files = BTreeSet::new();
+    files_under(dir, dir, &mut files);
+    files
+        .iter()
+        .filter(|f| wanted(f))
+        .flat_map(|f| notices(&String::from_utf8_lossy(&fs::read(dir.join(f)).unwrap())))
+        .collect()
+}
+
+/// The licences ask that a program built from these files repeats their copyright notices. The
+/// list is what the files say, no more and no less, and NOTICE repeats all of it.
+#[test]
+fn every_copyright_notice_in_the_files_is_in_notice() {
+    let planted = "/* Copyright (c) 2008-2011 A Company,\n   Another\n   2023 A Third */\n\
+                   ; (C) COPYRIGHT 1999  Someone\n// the above copyright notice, this list\n";
+    assert_eq!(
+        notices(planted).into_iter().collect::<Vec<_>>(),
+        [
+            "(C) COPYRIGHT 1999 Someone",
+            "Copyright (c) 2008-2011 A Company,\nAnother\n2023 A Third"
+        ]
+    );
+
+    let opus = Path::new(env!("CARGO_TARGET_TMPDIR")).join("opus-notices");
+    if opus.exists() {
+        fs::remove_dir_all(&opus).unwrap();
+    }
+    fs::create_dir_all(&opus).unwrap();
+    let unpacked = Command::new("cmake")
+        .args(["-E", "tar", "xzf"])
+        .arg(root().join("vendor/opus-1.6.1.tar.gz"))
+        .current_dir(&opus)
+        .status()
+        .unwrap();
+    assert!(unpacked.success());
+    let mut in_files = notices_under(&opus, |f| {
+        [".c", ".h", ".s", ".S", ".pl", ".s.in"]
+            .iter()
+            .any(|end| f.ends_with(end))
+    });
+    assert!(in_files.len() > 50, "Opus was not read");
+    in_files.extend(notices_under(&root().join("vendor/rade_c"), |_| true));
+
+    let list = read("licenses/freedv/COPYRIGHTS.txt");
+    assert_eq!(notices(&list), in_files);
+    let quoted: String = list
+        .lines()
+        .map(|l| format!("{}\n", format!("> {l}").trim_end()))
+        .collect();
+    assert!(read("NOTICE").contains(&quoted), "NOTICE lacks the list");
+}
+
 /// The names of the packages in a Cargo.lock that reach every one of `wanted`.
 fn reaching_all(lock: &str, wanted: &[&str]) -> Vec<String> {
     let mut deps: BTreeMap<String, Vec<String>> = BTreeMap::new();
