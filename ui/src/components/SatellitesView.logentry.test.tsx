@@ -345,6 +345,15 @@ describe('Satellites — logging the contact you just made', () => {
     expect(cards.closest('.sats-plan'), 'the chooser left the planning column').not.toBeNull()
   })
 
+  it('reports the call in its log strip, for the maps, and withdraws it when the screen closes', async () => {
+    const heard = vi.fn()
+    const view = render(<SatellitesView focusSat="RS-44" snap={snap()} onEntryCall={heard} />)
+    fireEvent.change(await screen.findByPlaceholderText('Call'), { target: { value: 'K9AAA' } })
+    await waitFor(() => expect(heard).toHaveBeenLastCalledWith('K9AAA'))
+    view.unmount()
+    expect(heard).toHaveBeenLastCalledWith('')
+  })
+
   it('asks for no park row — there is no POTA/SOTA reference on a bird', async () => {
     // Operator, 0.28.1: "that section still has a pota/sota section, which is
     // shouldnt". NOT ASKED FOR rather than hidden: the section passes

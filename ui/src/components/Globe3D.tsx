@@ -21,7 +21,7 @@
 // and this globe are deliberately identical there.
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import { heatPulse, sectorPulse } from '../features/pulse'
-import { loadGlobeLayers, saveGlobeLayers, type GlobeLayers } from '../features/globeLayers'
+import { globeWithoutOthers, loadGlobeLayers, saveGlobeLayers, type GlobeLayers } from '../features/globeLayers'
 import { useStableByKey } from '../features/useStableByKey'
 import {
   filterSatsToChased,
@@ -76,6 +76,9 @@ import cqzonesUrl from '../data/cqzones.geojson?url'
 import { spotTooltip } from '../propViz'
 import { txPaths, rxPaths } from '../features/mapPaths'
 import { ribbonFor } from '../features/pathRibbon'
+import { useMapStation } from '../features/mapStation'
+import { layerNotes, propFacts, type LayerNotes } from '../features/layerNotes'
+import { globeEntry } from '../features/conditions/mapLayers'
 import type { RibbonInk } from '../features/pathRoute'
 import { t, type MessageKey } from '../i18n'
 import { fmtDistanceKm, useUnits } from '../units'
@@ -353,6 +356,8 @@ interface Props {
   /** Bumped by a host that rewrote this surface's stored layer picks (Connect's layouts:
    *  features/connectPresets `mapLayers`): the globe reads them again. */
   layersRev?: number
+  /** Why each layer that is on draws nothing now (the 2-D map's `onLayerNotes`). */
+  onLayerNotes?: (notes: LayerNotes) => void
 }
 
 const GETTING_OUT = '#3ddc6a' // a station that heard ME (matches the 2-D map)
@@ -480,6 +485,8 @@ type GlobeLayerKey =
   | 'decodes'
   | 'arcs'
   | 'rxarcs'
+  | 'paths'
+  | 'onlyStation'
   | 'dxped'
   | 'heat'
   | 'openings'
@@ -506,6 +513,9 @@ const LAYER_ROWS: readonly GlobeLayerRow[] = [
   { k: 'decodes', labelKey: 'globe.layer.decodes' },
   { k: 'arcs', labelKey: 'globe.layer.arcs' },
   { k: 'rxarcs', labelKey: 'globe.layer.rxarcs' },
+  // The 2-D map's two, under its names.
+  { k: 'paths', labelKey: 'map.layer.paths.label' },
+  { k: 'onlyStation', labelKey: 'map.layer.onlyStation.label' },
   { k: 'dxped', labelKey: 'globe.layer.dxped' },
   { k: 'heat', labelKey: 'globe.layer.heat' },
   { k: 'openings', labelKey: 'globe.layer.openings' },
@@ -559,6 +569,8 @@ function wedgeMaterial(mode: string): THREE.MeshBasicMaterial {
 
 /** The Connect globe. Reload, on a globe whose WebGL context was lost and never came back, mounts it
  *  afresh: the same path as picking 3D again (the layers come back from their store). */
+const NO_STATIONS: readonly Station[] = []
+
 export default function Globe3D(props: Props) {
   const [mount, setMount] = useState(0)
   return <Globe3DView key={mount} {...props} onReload={() => setMount((n) => n + 1)} />
@@ -583,6 +595,7 @@ function Globe3DView({
   stations: stationsProp,
   showStates = true,
   layersRev = 0,
+  onLayerNotes,
   onReload,
 }: Props & { onReload: () => void }) {
   // The roster, CONTENT-keyed: App sends a new array on every 300 ms snapshot. The RX arcs, the
@@ -668,10 +681,12 @@ function Globe3DView({
   // Self-fetched space-weather feeds (aurora + PCA come from their own polls, like the 2-D map).
   const [nativeAuroraPts, setAuroraPts] = useState<AuroraPoint[]>([])
   const auroraPts=nativeAuroraPts
-  const [nativePca, setPca] = useState<PcaView | null>(null)
+  // Undefined until the station answers; null is its answer that it has none.
+  const [nativePca, setPca] = useState<PcaView | null | undefined>(undefined)
   const pca=nativePca
   const [auroraOval, setAuroraOval] = useState<AuroraOval | null>(null)
-  const [nativeSats, setSats] = useState<SatView | null>(null)
+  // Undefined until the station answers; null is its answer that it has none.
+  const [nativeSats, setSats] = useState<SatView | null | undefined>(undefined)
   const sats=nativeSats
   // ★/All chip state + star-set revision, synced by SAT_CHASE_EVENT. Without
   // these in the sat-scene deps the chip's flip reached the 3-D sky only on
@@ -690,14 +705,17 @@ function Globe3DView({
   const [cqzones, setCqzones] = useState<[number, number][][]>([]) // each zone → boundary lines
   const [nativeWorkedGrids, setWorkedGrids] = useState<{ lat: number; lon: number }[]>([])
   const workedGrids=nativeWorkedGrids
+  const [coverageKnown, setCoverageKnown] = useState(false)
   // Toggleable 3-D layers. Default-on mirrors the 2-D map (aurora off by default), and the
   // operator's picks are restored from the per-surface store on mount (#211).
-  const [show, setShow] = useState<GlobeLayers>(() => loadGlobeLayers(showStates))
+  const [picks, setShow] = useState<GlobeLayers>(() => loadGlobeLayers(showStates))
+  // What is drawn: the picks, less the other stations while Only the station you work is on.
+  const show = useMemo(() => globeWithoutOthers(picks), [picks])
   // Persist every toggle so the next launch opens the globe you left — the 2-D map's #199
   // behaviour, which the globe was missing.
   useEffect(() => {
-    saveGlobeLayers(show)
-  }, [show])
+    saveGlobeLayers(picks)
+  }, [picks])
   // A host that rewrote this surface's record (Connect, when a layout turns a layer on) bumps
   // `layersRev`, and the globe reads its picks again — during render, React's "adjust state when a
   // prop changes" pattern, so the save above never writes the old picks back over the new ones.
@@ -753,6 +771,10 @@ function Globe3DView({
   }, [])
 
   const qth = useMemo(() => gridOnEarth(myGrid), [myGrid])
+
+  // THE STATION THE GLOBE FOLLOWS, the 2-D map's own rule (features/mapStation).
+  const station = useMapStation(qth, selectedCall, stations ?? NO_STATIONS, prop ?? null)
+  const stationCall = station?.call ?? null
 
   // Opening-sector FILLS (2D↔3D parity): the 2-D map fills each wedge at ~16% alpha;
   // the globe's outline-only sectors read as stray arcs (operator report).
@@ -812,10 +834,9 @@ function Globe3DView({
       color,
     })
     const out: Array<ReturnType<typeof leg>> = []
-    // The selected station is kept out of the TX fan: its path is the ribbon (below), both
-    // routes, never a TX arc over the same geometry.
-    const sel = spots.find((s) => s.call === selectedCall)
-    const tx = show.arcs ? txPaths(spots).filter((p) => p.call !== sel?.call) : []
+    // The station the map follows is kept out of the TX fan while its line is drawn: its path is the
+    // ribbon (below), both routes, never a TX arc over the same geometry.
+    const tx = show.arcs ? txPaths(spots).filter((p) => !show.paths || p.call.toUpperCase() !== stationCall) : []
     if (show.arcs) {
       for (const p of tx) out.push(leg(p.ll.lat, p.ll.lon, GETTING_OUT))
     }
@@ -823,7 +844,7 @@ function Globe3DView({
       for (const p of rxPaths(stations ?? [], tx)) out.push(leg(p.ll.lat, p.ll.lon, PATH_RX))
     }
     return out
-  }, [spots, stations, selectedCall, qth, show.arcs, show.rxarcs])
+  }, [spots, stations, stationCall, qth, show.arcs, show.rxarcs, show.paths])
   const arcs = useStableByKey(arcsBuilt, JSON.stringify(arcsBuilt))
 
   // The QTH ping ring — HELD BY ITS DATUM, for the spots' reason (§4/§5 of the render test).
@@ -1321,7 +1342,7 @@ function Globe3DView({
   // Self-fetch PCA while its layer is on (~5 min).
   useEffect(() => {
     if (!show.pca) {
-      setPca(null)
+      setPca(undefined)
       return
     }
     let live = true
@@ -1512,7 +1533,7 @@ function Globe3DView({
   const needSats = show.sats || passBirdKey != null
   useEffect(() => {
     if (!needSats) {
-      setSats(null)
+      setSats(undefined)
       return
     }
     let live = true
@@ -1841,6 +1862,7 @@ function Globe3DView({
   useEffect(() => {
     if (!show.coverage) {
       setWorkedGrids([])
+      setCoverageKnown(false)
       return
     }
     let live = true
@@ -1854,6 +1876,7 @@ function Globe3DView({
           if (ll) pts.push({ lat: ll.lat, lon: ll.lon })
         }
         setWorkedGrids(pts)
+        setCoverageKnown(true)
       })
       .catch(() => {})
     return () => {
@@ -1950,25 +1973,20 @@ function Globe3DView({
     }
   }, [ready, sectorFills, show.openings])
 
-  // The selected station's path ribbon (features/pathRibbon — the 2-D map draws the same lines):
+  // The path ribbon of the station the globe follows (features/pathRibbon — the 2-D map draws the same lines):
   // the short path solid and the long path dashed, in their modelled reliability inks on the band
   // in focus, the polar-cap and grey-line stretches over them, and a bearing label for each at the
-  // QTH end. On whenever a station is selected. Keyed by the selection's coordinates, not the
+  // QTH end. Keyed by the station's coordinates, not the
   // 300 ms snapshot's arrays; the cleanup removes and disposes every line, material and label it
   // added, before the next build and before the globe lets go of its context.
-  const selLL = useMemo(() => {
-    if (!selectedCall) return null
-    const sp = spots.find((s) => s.call === selectedCall)
-    if (sp) return { lat: sp.lat, lon: sp.lon }
-    const st = stations?.find((s) => s.call === selectedCall)
-    return st?.grid ? gridToLatLon(st.grid) : null
-  }, [spots, stations, selectedCall])
-  const selLat = selLL?.lat ?? null
-  const selLon = selLL?.lon ?? null
+  const selLat = station?.ll?.lat ?? null
+  const selLon = station?.ll?.lon ?? null
+  // The path outlook is the selection's: a line to anyone else is drawn without its inks.
+  const stationOutlook = station?.isSelection ? outlook : null
   useEffect(() => {
     const g = globeRef.current
-    if (!g || !ready || !qth || selLat == null || selLon == null) return
-    const rib = ribbonFor(qth, { lat: selLat, lon: selLon }, outlook, activeBand)
+    if (!g || !ready || !qth || !show.paths || selLat == null || selLon == null) return
+    const rib = ribbonFor(qth, { lat: selLat, lon: selLon }, stationOutlook, activeBand)
     const asLatLng = (pts: { lat: number; lon: number }[]) =>
       pts.map((p) => [p.lat, p.lon] as [number, number])
     const keys: string[] = []
@@ -2003,7 +2021,7 @@ function Globe3DView({
       }
       frameRef.current()
     }
-  }, [ready, qth, selLat, selLon, outlook, activeBand])
+  }, [ready, qth, selLat, selLon, stationOutlook, activeBand, show.paths])
 
   // My decodes + DXpeditions as distinct point clouds.
   useEffect(() => {
@@ -2046,7 +2064,7 @@ function Globe3DView({
   // and the graticule), the pass fly-to, and a resize.
   useEffect(() => {
     kickRef.current()
-  }, [arcs, points, sectorFills, show, selectedCall, livePass, size.w, size.h])
+  }, [arcs, points, sectorFills, show, stationCall, livePass, size.w, size.h])
   // ONE FRAME: everything this component writes straight into the scene — the point clouds, the
   // line overlays and labels, the satellite scene, the sun and the moon, and the 1 s breath.
   useEffect(() => {
@@ -2102,6 +2120,13 @@ function Globe3DView({
       return new THREE.Vector3(c.x, c.y, c.z)
     }
     const me = qth && onGlobe(qth.lat, qth.lon)
+    // THE STATION THE GLOBE FOLLOWS: the 2-D map's mark, a ring and its call, the ring dashed where only its country
+    // is known, which the words beside it say (this globe has no corner card). Drawn here with the tag, so it keeps its size and stays legible however far the globe is.
+    const dx = station?.ll && (show.paths || show.onlyStation) ? onGlobe(station.ll.lat, station.ll.lon, SPOT_ALT) : null
+    const dxFont = `600 ${Math.round(12 * k)}px system-ui`
+    ctx.font = dxFont
+    const dxWords = station ? (station.approx ? `${station.call} (${t('map.path.approx')})` : station.call) : ''
+    const dxWide = dx ? ctx.measureText(dxWords).width : 0
     const placed = markers.map((m) => ({ v: onGlobe(m.lat, m.lon, m.alt), r: m.r }))
     const wedgesOn = show.openings && qth ? wedges : []
     const nameSize = new Map(wedgesOn.map((wedge) => [wedge, wedgeTagSize(ctx, wedge, k)]))
@@ -2133,7 +2158,8 @@ function Globe3DView({
       const at = me && onScreen(me)
       const last = wedgeTagsRef.current?.tags
       wedgeTagsRef.current = null
-      if (!at && wedgesOn.length === 0) return
+      const dxAt = dx && onScreen(dx)
+      if (!at && !dxAt && wedgesOn.length === 0) return
       const marks: Mark[] = []
       for (const m of placed) {
         const xy = onScreen(m.v)
@@ -2154,6 +2180,12 @@ function Globe3DView({
         const [dx, dy] = [(o.scale.x * perUnit) / 2, (o.scale.y * perUnit) / 2]
         words.push({ x0: xy[0] - dx, y0: xy[1] - dy, x1: xy[0] + dx, y1: xy[1] + dy })
       })
+      // Its call on the right, or on the left where the map ends first.
+      const dxLeft = dxAt ? (dxAt[0] + 11 * s + dxWide > w ? dxAt[0] - 11 * s - dxWide : dxAt[0] + 11 * s) : 0
+      if (dxAt) {
+        marks.push({ x: dxAt[0], y: dxAt[1], r: 9 * s })
+        words.push({ x0: dxLeft, y0: dxAt[1] - 7 * k, x1: dxLeft + dxWide, y1: dxAt[1] + 7 * k })
+      }
       const view: WedgeView = {
         w,
         h,
@@ -2185,13 +2217,33 @@ function Globe3DView({
         wedgeTagsRef.current = { tags, view }
       }
       if (own) drawOwnTag(ctx, own, text, { s, k, ink, paper })
+      if (dxAt && station) {
+        ctx.setLineDash(station.approx ? [3 * s, 3 * s] : [])
+        for (const [stroke, wide] of [[paper, 4], [ribbonInk(null), 2]] as const) {
+          ctx.beginPath()
+          ctx.arc(dxAt[0], dxAt[1], 8 * s, 0, Math.PI * 2)
+          ctx.strokeStyle = stroke
+          ctx.lineWidth = wide * s
+          ctx.stroke()
+        }
+        ctx.setLineDash([])
+        ctx.font = dxFont
+        ctx.textAlign = 'left'
+        ctx.textBaseline = 'middle'
+        ctx.lineJoin = 'round'
+        ctx.strokeStyle = paper
+        ctx.lineWidth = 3
+        ctx.strokeText(dxWords, dxLeft, dxAt[1])
+        ctx.fillStyle = ribbonInk(null)
+        ctx.fillText(dxWords, dxLeft, dxAt[1])
+      }
     }
     scene.onBeforeRender = draw
     frameRef.current()
     return () => {
       scene.onBeforeRender = () => {}
     }
-  }, [ready, size, qth, myGrid, myCall, points, markers, wedges, show.openings, panels, textScale, theme, paletteKey])
+  }, [ready, size, qth, myGrid, myCall, points, markers, wedges, show.openings, station, show.paths, show.onlyStation, panels, textScale, theme, paletteKey])
 
   // Pointer event → wrap LAYOUT coords (the .map-hover tooltip is positioned in the
   // same layout space the globe is sized in). The .app UI zoom makes visual px ≠ layout
@@ -2273,6 +2325,35 @@ function Globe3DView({
   // context needs a frame, and this globe's loop sleeps while nothing changes.
   const paused = useGlobeWebgl(globeRef, ready, () => kickRef.current())
 
+  const rosterCounts = useMemo(
+    () => ({
+      located: (stations ?? []).filter((s) => !!s.grid && gridToLatLon(s.grid) != null).length,
+      rxPaths: rxPaths(stations ?? [], []).length,
+    }),
+    [stations],
+  )
+  const spotFacts = useMemo(() => propFacts(prop ?? null, txPaths(spots).length), [prop, spots])
+  // Why each layer that is on draws nothing now (features/layerNotes): the 2-D map's rule, on this panel's rows and in
+  // a board bar's Layers menu. By the menu's ids.
+  const notes = layerNotes(LAYER_ROWS.filter((r) => (r.k === 'aurora' ? auroraOn : picks[r.k])).map((r) => globeEntry(r.k).id), {
+    kind: '3d',
+    station,
+    only: picks.onlyStation,
+    ...rosterCounts,
+    ...spotFacts,
+    // No flux read (none yet, too old, or no network) is not a quiet sun.
+    flare: flareFoot != null || ((replayAt != null ? replayX?.flux : xrayLong) == null ? null : false),
+    // The ionosonde feed always has sounders in it: an empty list is one that did not answer.
+    muf: muf?.length ? muf.filter((m) => m.mufMhz != null).length : null,
+    sats: sats === undefined ? null : (sats?.birds.length ?? 0),
+    coverage: coverageKnown ? workedGrids.length : null,
+    pass: livePass != null,
+    cap: pca === null ? 'none' : capPic,
+    aurora: auroraOval == null ? null : auroraPic,
+  })
+  const notesKey = JSON.stringify(notes)
+  useEffect(() => onLayerNotes?.(JSON.parse(notesKey) as LayerNotes), [notesKey, onLayerNotes])
+
   return (
     <div ref={wrapRef} className="globe3d-wrap" onPointerMove={onWedgeHover} onPointerLeave={() => setHover(null)}>
       <button
@@ -2294,10 +2375,10 @@ function Globe3DView({
         >
           {LAYER_ROWS.map((row) => (
             <Fragment key={row.k}>
-              <label>
+              <label title={globeEntry(row.k).tip()}>
                 <input
                   type="checkbox"
-                  checked={row.k === 'aurora' ? auroraOn : show[row.k]}
+                  checked={row.k === 'aurora' ? auroraOn : picks[row.k]}
                   onChange={(e) => {
                     // Unticking the aurora during a storm is the operator's off, in one click (the
                     // 2-D map's rule); their own choice is written unless the storm alone had it on.
@@ -2307,6 +2388,11 @@ function Globe3DView({
                 />
                 {'labelKey' in row ? t(row.labelKey) : row.label}
               </label>
+              {notes[globeEntry(row.k).id] && (
+                <span className="map-layer-note" data-stale="">
+                  {notes[globeEntry(row.k).id]}
+                </span>
+              )}
               {row.k === 'flare' && (
                 <ReplayButton
                   on={replayAt != null}
@@ -2395,6 +2481,9 @@ function Globe3DView({
             },
         ]}
       />
+      {show.onlyStation && notes.onlyStation && (
+        <div className="map-empty-hint">{station ? `${station.call}: ${t('map.path.noPosition')}` : t('map.onlyStation.nobody')}</div>
+      )}
       {satAllHidden > 0 && (
         // The 2-D map renders this same hint word for word — one key, deliberately.
         <div className="map-empty-hint sats">{t('map.sats.allHidden', { count: satAllHidden })}</div>

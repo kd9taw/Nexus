@@ -69,12 +69,20 @@ const clubNow = (over: Partial<Settings> = {}): Settings =>
     ...over,
   }) as unknown as Settings
 
+/** The day in the names of the saved files. The clock stands in its last second (UTC): read from the real clock again
+ *  after the press, the name was another one when midnight fell between. */
+const stamp = '2026-11-29'
+
 beforeEach(() => {
+  vi.useFakeTimers({ now: Date.parse(`${stamp}T23:59:59Z`), toFake: ['Date'] })
   calls.length = 0
   stream.input = false
   for (const f of Object.values(api)) f.mockClear()
 })
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+})
 
 describe('what the checklist offers', () => {
   it('lists only what the contest changed, each as it is now and as it was before, in order', () => {
@@ -192,7 +200,6 @@ describe('the checklist', () => {
     fireEvent.click(box(/Callsign on the air/))
     fireEvent.click(box(/Unassisted entry/))
     await press(/Turn off/)
-    const stamp = new Date().toISOString().slice(0, 10)
     expect(calls).toEqual([
       'merge',
       'export:cabrillo',
@@ -331,7 +338,6 @@ describe('the end-of-contest items beside the export', () => {
     fireEvent.click(box(/Export the Summary/))
     fireEvent.click(box(/Callsign on the air/))
     await press(/Turn off/)
-    const stamp = new Date().toISOString().slice(0, 10)
     expect(calls).toEqual([
       'patch:{"contestEntryClass":"UNLIMITED","contestEmail":"op@example.org"}',
       'export:cabrillo',

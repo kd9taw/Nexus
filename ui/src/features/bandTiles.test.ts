@@ -62,6 +62,13 @@ describe('the band tiles', () => {
     expect(view(tiles.filter((t) => t.band === '2m'))).toEqual([['2m', 'open', 'Open', 'var(--band-open)', 'active', false, false, 'Tropo']])
   })
 
+  it('do not call a band open whose opening has gone quiet', () => {
+    const at = (standing: OpeningView['standing']) =>
+      bandTiles(snap([], { openings: [{ ...opening('2m', 'Tropo'), standing }] }), null, NOW).map((t) => [t.band, t.word])
+    expect(at('quiet')).toEqual([])
+    expect(at(null), 'control').toEqual([['2m', 'Open']])
+  })
+
   it('show a UHF band only while an opening is seen there or the radio is on it, not for its closed report', () => {
     const closed = [report('20m', 'Open', 'Quiet'), report('70cm', 'Closed', 'Closed'), report('33cm', 'Closed', 'Closed'), report('23cm', 'Closed', 'Closed')]
     expect(bandTiles(snap(closed), null, NOW).map((t) => t.band), 'reported closed: no tile').toEqual(['20m'])

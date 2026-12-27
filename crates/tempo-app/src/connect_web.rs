@@ -66,6 +66,8 @@ pub struct ConnectOpening {
     pub stations: u32,
     pub confidence: String,
     pub is_new: bool,
+    /// For a band that is only listed as open: what is known of it, in words.
+    pub standing: Option<String>,
 }
 
 /// Everything the page draws. Built from the propagation snapshot; carries no log,
@@ -416,6 +418,26 @@ mod tests {
             as_of_unix: 1_780_000_000,
             ..Default::default()
         }
+    }
+
+    /// The page writes what is known of a band that is only listed as open.
+    #[test]
+    fn the_page_shows_the_standing_of_a_listed_band() {
+        let mut d = data();
+        d.openings = vec![ConnectOpening {
+            band: "20m".into(),
+            mode: "F2".into(),
+            octant: "NE".into(),
+            stations: 9,
+            confidence: "Marginal".into(),
+            is_new: false,
+            standing: Some("Active, no more than usual".into()),
+        }];
+        let v = serde_json::to_value(&d).unwrap();
+        assert_eq!(v["openings"][0]["standing"], "Active, no more than usual");
+        let line = CONNECT_PAGE.split("list('openings'").nth(1).unwrap();
+        let line = line.split("return li;").next().unwrap();
+        assert!(line.contains("o.standing ? ' · ' + o.standing"));
     }
 
     #[test]

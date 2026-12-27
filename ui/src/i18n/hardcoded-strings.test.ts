@@ -165,6 +165,7 @@ const MIGRATED = [
   'features/widgets/conditions/ConditionsMapWidget.tsx',
   'components/connect/MapLayersMenu.tsx',
   'features/conditions/mapLayers.ts',
+  'features/layerNotes.ts',
   // FT's Needed on this band (features/widgets/ft/NeededBand): born migrated. The call, the grid, the entity,
   // the SNR and the need tags are data.
   'features/widgets/ft/NeededBand.tsx',
@@ -463,7 +464,9 @@ const MIGRATED = [
   'components/osn/OsnBandsPane.tsx',
   'components/osn/OsnDxccPane.tsx',
   'components/osn/OsnReachPane.tsx',
+  'components/osn/ReportCardView.tsx',
   'features/osnFigures.ts',
+  'features/osnCard.ts',
   'components/BestTimesCard.tsx',
   // The flare / proton overlay on a path and the outlook's "now" line (solar paths and outlook).
   'features/pathNow.ts',

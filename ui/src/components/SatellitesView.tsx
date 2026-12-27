@@ -124,6 +124,8 @@ interface Props {
   /** Open the Logbook filtered to a callsign (#192) — handed to the log strip's recall card,
    *  whose previous-contact rows become clickable when it is present. Omitted ⇒ inert rows. */
   onOpenLogbook?: (call: string, id?: string | null) => void
+  /** The call in this screen's log strip, for the maps (LogEntry `onEntryCall`). */
+  onEntryCall?: (call: string) => void
   /** Apply a snapshot the log strip's hunt-tag ✕ answered (LogEntry's `onSnap`). */
   onSnap?: (s: AppSnapshot) => void
   /** The lead of the Satellites section's board (features/sections/satsBoard): the same view and the same state,
@@ -2236,7 +2238,7 @@ function SatLockOn({ onLockOn }: { onLockOn: () => void }) {
  *  and the pass column's. */
 const SATS_COLUMN_VARS = ['--sats-col-a', '--sats-col-b'] as const
 
-export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLogbook, onSnap, section = false }: Props) {
+export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLogbook, onEntryCall, onSnap, section = false }: Props) {
   const [nativeView, setView] = useState<SatView | null>(null)
   const [favs, setFavs] = useState<Set<string>>(() => satChasingSet())
   const [nativeSchedule, setSchedule] = useState<SatPass[]>([])
@@ -4441,6 +4443,7 @@ export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLog
               wire. */}
           <LogEntry
             onOpenLogbook={onOpenLogbook}
+            onEntryCall={onEntryCall}
             snap={snap}
             mode={logMode}
             defaultRst={logMode === 'CW' ? '599' : '59'}
