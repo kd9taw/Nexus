@@ -33,6 +33,7 @@ import { t } from './i18n'
 export function __resetAlertsForTest(): void {
   seenDecodes.clear()
   shortTold = false
+  clipEndedAt = -Infinity
 }
 // Every decode key ever seen (not just alert-worthy) — drives the batch
 // freshness check for the decode tick + screen-reader batch summaries.
@@ -211,9 +212,29 @@ function cutSounding(): void {
   sounding.clear()
 }
 
+/** ⛔ A SOUND THAT KEYS THE RADIO MUST NOT START THE NEXT ONE. A radio on VOX whose microphone hears
+ * the speakers is keyed by any sound here. The TX/RX earcon plays at every return to receive, so an
+ * over that a file or a voice made would play it again and make the next over, up to thirty a
+ * minute with nobody there. Nexus cannot see VOX, only that the radio is keyed and not by Nexus:
+ * - after an over that was the radio's alone, the earcon is the built-in tone, never a clip;
+ * - and nothing, where the radio was seen keyed while a clip sounded or within `CLIP_KEYED_MS` of
+ *   its end: that over may be the clip's own, and a tone could make one more.
+ * So a clip makes no more overs than the tone does (alertClips.clock.test.tsx). */
+let overByNexus = false
+let overByClip = false
+let clipEndedAt = -Infinity
+/** A VOX delay of up to 2 s, and an answer from the radio that is up to 1 s late. */
+const CLIP_KEYED_MS = 3000
+
 /** Hold every sound while the transmitter is on the air (`isOnAir`), as the station answered a
- * question asked at `askedAt` (`performance.now()`). */
-export function setSoundsOnAir(keyed: boolean, askedAt = performance.now()): void {
+ * question asked at `askedAt` (`performance.now()`). `byNexus` is whether Nexus holds the key, not
+ * the radio alone (`rigKeyed`). */
+export function setSoundsOnAir(keyed: boolean, askedAt = performance.now(), byNexus = true): void {
+  if (keyed && !soundsOnAir) {
+    overByNexus = false
+    overByClip = !!turn?.source || performance.now() - clipEndedAt < CLIP_KEYED_MS
+  }
+  if (keyed && byNexus) overByNexus = true
   soundsOnAir = keyed
   airAskedAt = askedAt
   if (keyed) cutSounding()
@@ -360,7 +381,9 @@ function begin(t: ClipTurn): void {
   t.askedAt = performance.now()
   t.limit = window.setTimeout(() => {
     endTurn(t)
-    if (performance.now() - airAskedAt <= BEEP_CLEAR_FOR_MS) t.instead()
+    if (performance.now() - airAskedAt > BEEP_CLEAR_FOR_MS) return
+    clipEndedAt = performance.now() // the tone in its place can key the radio too, and later than a plain one
+    t.instead()
   }, CLEAR_FOR_MS)
   const look = () => {
     t.look = window.setTimeout(look, LOOK_EVERY_MS)
@@ -417,6 +440,7 @@ function endTurn(t: ClipTurn): void {
 function finish(t: ClipTurn, whole: boolean): void {
   window.clearTimeout(t.look)
   window.clearTimeout(t.limit)
+  if (t.source) clipEndedAt = performance.now()
   try {
     t.source?.stop()
   } catch {
@@ -517,8 +541,8 @@ function tickBeep(): void {
 /** TX key/unkey earcon (Settings `soundTxState`, off by default): a falling two-tone on unkey,
  * the eyes-free TX pill. The rising key-down half is never heard: at key-down the radio is on the
  * air and every sound is held (`setSoundsOnAir`), so App plays only the unkey half, the one a file
- * or a voice stands in for. Returns whether it is being spoken; `unsaid` is called if it is not said
- * to the end. */
+ * or a voice stands in for, after an over that Nexus keyed (`overByNexus`). Returns whether it is
+ * being spoken; `unsaid` is called if it is not said to the end. */
 export function txEarcon(on: boolean, unsaid?: () => void): boolean {
   const tone = toneFor('txState')
   if (on) {
@@ -526,10 +550,13 @@ export function txEarcon(on: boolean, unsaid?: () => void): boolean {
     window.setTimeout(() => beep(880, tone), 110)
     return false
   }
-  return play('txState', 'receiving', () => {
+  const tones = () => {
     beep(880, tone)
     window.setTimeout(() => beep(560, tone), 110)
-  }, ifUnsaid(unsaid))
+  }
+  if (overByNexus) return play('txState', 'receiving', tones, ifUnsaid(unsaid))
+  if (!overByClip) tones()
+  return false
 }
 
 /** The CW turn cue's sound (Settings `soundCwTurn`, off by default): one short rising chirp,

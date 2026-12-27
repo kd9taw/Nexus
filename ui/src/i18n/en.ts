@@ -5417,7 +5417,7 @@ export const EN = {
   // ── Settings ▸ Spots & Alerts ▸ Alert sounds (#637) ──────────────────────────────────────
   // {{sound}} is the sound's own label from Alerts or Accessibility, already translated.
   'settings.sounds.legend': 'Alert sounds',
-  'settings.sounds.note': 'How the alert sounds and the cues play. A beep switched off here keeps its alert’s pop-up. A tone changes a sound’s pitch or character and keeps its pattern, so the sounds stay tellable apart. A sound can also play a WAV file of yours, or be spoken in your computer’s own voice. Whether an alert is on at all is set under Alerts above; each cue has its switch here.',
+  'settings.sounds.note': 'How the alert sounds and the cues play. A beep switched off here keeps its alert’s pop-up. A tone changes a sound’s pitch or character and keeps its pattern, so the sounds stay tellable apart. A sound can also play a WAV file of yours, or be spoken in your computer’s own voice. If your radio is on VOX and its microphone hears the speakers, any sound here can key it and go out on the air, with nobody there: a beep for up to half a second, a file or the voice for about 1.4 seconds, or to its end on a radio that does not report its key to Nexus. The radio’s VOX delay comes on top. Whether an alert is on at all is set under Alerts above; each cue has its switch here.',
   // The line the section shows while every sound is held for the output (alerts.ts setSoundsOutputRefused).
   // On Linux `linux` stands for every TX reason (no other output brings the sounds back there);
   // `unknown` is no answer yet and names no platform.
@@ -12449,7 +12449,7 @@ export const EN = {
     'What a screen reader speaks as decodes arrive. Silent without a reader running. "Needed" mirrors your alerts; "All" adds a spoken batch summary each cycle.',
   'settings.accessibility.txRxEarcon.label': 'TX / RX earcon',
   'settings.accessibility.txRxEarcon.hint':
-    'A falling tone when you unkey: know by ear that an over has ended. Nexus starts no sound while it sees the radio transmitting, so that none goes out on the air.',
+    'A falling tone when you unkey: know by ear that an over has ended. Nexus starts no sound while it sees the radio transmitting. A file or the voice plays only after an over that Nexus keyed; after one you key at the radio itself you hear the standard tone, or nothing if a file or the voice had just played.',
   'settings.accessibility.decodeTick.label': 'Decode-batch tick',
   'settings.accessibility.decodeTick.hint':
     "A soft tick each cycle new signals are decoded — the band's rhythm, eyes-free.",

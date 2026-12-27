@@ -6635,7 +6635,7 @@ export function subscribeSnapshot(fn: (snap: AppSnapshot) => void): () => void {
       return invoke<AppSnapshot>('get_snapshot')
         .then((snap) => {
           if (!owns()) return
-          if (snap?.radio) setSoundsOnAir(isOnAir(snap.radio), askedAt)
+          if (snap?.radio) setSoundsOnAir(isOnAir(snap.radio), askedAt, isOnAir({ ...snap.radio, rigKeyed: false }))
           fn(snap)
         })
         .catch(() => {})

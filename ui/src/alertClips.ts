@@ -86,9 +86,15 @@ function inTime<T>(answer: Promise<T>): Promise<T> {
 /** Whether this computer drives a station; so it is taken to when it does not say. */
 const driving = () => inTime(clientStatus()).then((status) => status !== null, () => true)
 
+/** A recording with nothing in it cannot be played, however well it reads. */
+function withSound(clip: SoundClip, reason: string): SoundClip {
+  if (clip.samples.length === 0) throw reason
+  return clip
+}
+
 async function fileClip(path: string, always: boolean): Promise<SoundClip | undefined> {
   try {
-    return await inTime(alertSoundSamples(path))
+    return withSound(await inTime(alertSoundSamples(path)), 'badFormat')
   } catch (reason) {
     const why = whyNot(reason)
     tell(`${path}\n${why}`, t('alerts.sound.fileFailed', { file: js8SoundFileName(path), reason: why }), always)
@@ -103,7 +109,7 @@ async function wordsClip(words: SpokenWords, always: boolean): Promise<SoundClip
   const had = spoken.get(key)
   if (had) return had
   try {
-    const clip = await inTime(alertSpeechSamples(text, lang))
+    const clip = withSound(await inTime(alertSpeechSamples(text, lang)), 'failed')
     spoken.set(key, clip)
     return clip
   } catch (reason) {

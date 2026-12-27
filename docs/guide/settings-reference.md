@@ -3172,14 +3172,30 @@ is not there while the sounds can play.
       or a second radio you are not using in Nexus: the sound plays to its end, up to 10 seconds.
 
   A Bluetooth headset or speaker adds its own delay to each of these.
+- **On VOX, a sound can key the radio by itself.** If your radio is on VOX and its microphone hears
+  the computer's speakers, any alert sound can key it and go out on the air with nobody there. A
+  standard beep does that too, as it always could. How long it is on the air, with the radio's own
+  VOX delay on top of each:
+
+    | | Standard beep | Your own file, or the voice |
+    |---|---|---|
+    | The radio reports its key to Nexus | a quarter to half a second | about 1.4 seconds, longer if the radio answers slowly |
+    | The radio does not report it | a quarter to half a second | to its end, up to 10 seconds, and several alerts one after another |
+
+  A file with pauses in it can key the radio more than once. With the TX / RX earcon on and a VOX
+  delay of about 0.8 seconds or more, the standard tone can go on keying the radio over after over,
+  because it plays again each time the radio goes back to receive. To avoid all of this, use
+  headphones, or turn VOX off when you do not need it.
 - If the checks are answered too slowly, as they can be on a busy computer, the sound is cut
   short, or the standard tone or nothing plays in its place. The first time this happens after
   Nexus is started, a message says so.
 - On a computer driving a station, both play the standard tone instead, and each menu says so. That
   computer only has the last news the station sent, so it cannot ask again in time.
 - **TX / RX earcon** — "A falling tone when you unkey: know by ear that an over has
-  ended. Nexus starts no sound while it sees the radio transmitting, so that none goes out on
-  the air."
+  ended. Nexus starts no sound while it sees the radio transmitting. A file or the voice plays
+  only after an over that Nexus keyed; after one you key at the radio itself you hear the standard
+  tone, or nothing if a file or the voice had just played." That way a sound that keyed the radio
+  through VOX does not start the next one.
 - **Decode-batch tick** — "A soft tick each cycle new signals are decoded — the
   band's rhythm, eyes-free."
 - **CW turn sound** — "A short rising chirp when the CW turn cue says it is your

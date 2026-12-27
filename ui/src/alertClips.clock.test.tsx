@@ -12,7 +12,7 @@ import { subscribeSnapshot } from './api'
 import { Announcer } from './components/Announcer'
 import { Toasts } from './components/Toasts'
 import { dismissToast, setPopupNotifications, subscribeToasts, type Toast } from './toast'
-import type { Settings } from './types'
+import { isOnAir, type Settings } from './types'
 
 /** The clock of the sound engine: the window's, less the time it stood still (a sleeping computer). */
 let slept = 0
@@ -149,11 +149,11 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-async function use(doc: Record<string, unknown>) {
+async function use(doc: Record<string, unknown>, onSnapshot: Parameters<typeof subscribeSnapshot>[0] = () => {}) {
   const settings = doc as unknown as Settings
   alerts.setAlertSounds(settings)
   renderHook(() => useAlertClips(settings))
-  off.push(subscribeSnapshot(() => {}))
+  off.push(subscribeSnapshot(onSnapshot))
   await pass(5050) // just after an output check
 }
 const alert = (kind: alerts.NeededAlert['kind'] = 'myCall') =>
@@ -591,5 +591,162 @@ describe('a screen reader and the voice', () => {
     snapshotMs = 1e9
     await pass(1500)
     expect(unsaid).toHaveBeenCalledTimes(1)
+  })
+})
+
+// ⛔ A radio on VOX whose microphone hears the speakers is keyed by the sound itself. The radio here
+// keys at once when anything sounds, lets go `delay` after the last of it, and is asked for its key
+// once a second, as the radio loop asks it; the TX/RX cue plays as App plays it, at every return to
+// receive. A file or a voice may never make more overs than the standard tones do.
+describe('⛔ beside a radio on VOX that hears the speakers', () => {
+  interface Vox {
+    delay: number
+    reports: boolean
+    /** What the over was that came first: one Nexus keyed, one of the radio's own, or none. */
+    first: 'nexus' | 'radio' | null
+    /** Sounds an alert, `n` being how many went before; `every` ms, `times` over. */
+    sound?: () => void
+    every?: number
+    times?: number
+    phase: number
+    lasts?: number
+    /** How long the radio takes to answer. */
+    catMs?: number
+    /** The output check does not answer: the standard tone comes in a clip's place, later than by itself. */
+    noOutput?: boolean
+  }
+  /** The overs the sounds made, and how long the radio was on the air. */
+  async function vox(doc: Record<string, unknown>, o: Vox): Promise<{ overs: number; onAirMs: number }> {
+    let was = false
+    await use(doc, (snap) => {
+      const now = isOnAir(snap.radio)
+      if (was && !now && doc.soundTxState) alerts.txEarcon(false)
+      was = now
+    })
+    if (o.noOutput) output = () => new Promise(() => {})
+    sources = []
+    if (o.first) {
+      radio = o.first === 'nexus' ? { ...RX, txBusyReason: 'voice' } : { ...RX, rigKeyed: true }
+      await pass(800)
+      radio = { ...RX }
+    }
+    let keyed = false
+    let heard = -Infinity
+    let polled = o.phase
+    const n = { overs: 0, onAirMs: 0 }
+    for (let ms = 0; ms < (o.lasts ?? 30_000); ms += 10) {
+      if (o.sound && ms % (o.every ?? Infinity) === 0 && ms / (o.every ?? 1) < (o.times ?? 1)) o.sound()
+      const now = engineMs()
+      if (sources.some((s) => s.from <= now && s.until > now + 1)) heard = now
+      const on = now - heard < o.delay
+      if (on && !keyed) n.overs++
+      if (on) n.onAirMs += 10
+      keyed = on
+      if ((polled += 10) >= 1000) {
+        polled = 0
+        const says = { ...RX, rigKeyed: o.reports && keyed }
+        if (o.catMs) setTimeout(() => (radio = says), o.catMs)
+        else radio = says
+      }
+      await pass(10)
+    }
+    await pass(o.catMs ?? 0) // the radio's last answer
+    radio = { ...RX }
+    snapshotMs = 0
+    output = () => Promise.resolve(null)
+    await pass(3000)
+    cleanup()
+    for (const stop of off.splice(1)) stop()
+    return n
+  }
+
+  const ALL = alerts.SOUND_IDS
+  const OWN = {
+    soundTones: Object.fromEntries(ALL.map((id) => [id, 'file'])),
+    soundFiles: Object.fromEntries(ALL.map((id) => [id, `/s/${id}.wav`])),
+  }
+  const VOICE = { soundTones: Object.fromEntries(ALL.map((id) => [id, 'voice'])) }
+  let decodes = 0
+  const tick = () => alerts.processDecodes([{ from: 'JA1ABC', message: `CQ ${decodes++}`, freqHz: 900 }] as never, { soundDecodeTick: true } as never)
+  const SOUNDS: Array<[string, Record<string, unknown>, Pick<Vox, 'first' | 'sound' | 'every' | 'times'>]> = [
+    ['the TX/RX earcon after an over Nexus keyed', OWN, { first: 'nexus' }],
+    ['the TX/RX earcon after an over at the radio', VOICE, { first: 'radio' }],
+    ['an alert that comes in every 4 s', VOICE, { first: null, sound: () => alert(), every: 4000, times: 3 }],
+    ['three alerts at once', OWN, { first: null, sound: () => (alert(), alert('cq'), alert('newDxcc')) }],
+    ['a spoken alert, the TX/RX earcon standard', { soundTones: { myCall: 'voice' } }, { first: null, sound: () => alert() }],
+    ['the decode tick', OWN, { first: null, sound: tick, every: 7500, times: 2 }],
+    ['the CW turn sound', VOICE, { first: null, sound: () => alerts.turnEarcon() }],
+    ['the log prompt', OWN, { first: null, sound: () => alerts.logPromptEarcon(true) }],
+    ['new parks', VOICE, { first: null, sound: () => alerts.showFreshParks(['US-0001']) }],
+  ]
+  for (const [what, doc, how] of SOUNDS) {
+    it(`${what}: never more overs than with the standard tones`, { timeout: 60_000 }, async () => {
+      const more: string[] = []
+      let made = 0
+      for (const reports of [true, false])
+        for (const [catMs, slow, noOutput] of [[0, 0, false], [700, 150, false], [0, 0, true]] as const)
+          for (const delay of [200, 500, 1000, 2000])
+            for (const phase of [130, 690]) {
+              const o = { ...how, delay, reports, catMs, noOutput, phase, lasts: 12_000 }
+              snapshotMs = slow
+              const tones = await vox({ soundTxState: true }, o)
+              for (const secs of [0.2, 1, 10]) {
+                files = speech = () => Promise.resolve({ rate: 8000, samples: new Array(8000 * secs).fill(9000) })
+                __resetAlertClipsForTest()
+                snapshotMs = slow
+                const mine = await vox({ ...doc, soundTxState: true }, o)
+                made += mine.overs
+                if (mine.overs > tones.overs) more.push(`${secs} s, VOX ${delay} ms, ${reports ? 'key reported' : 'not'}, ${noOutput ? 'no output check' : `${slow} ms`}: ${mine.overs}, tones ${tones.overs}`)
+              }
+            }
+      expect(more).toEqual([])
+      expect(made, 'control: the sounds do key it').toBeGreaterThan(0)
+    })
+  }
+
+  it('the TX/RX earcon is the file after an over Nexus keyed, the standard tones after one at the radio', async () => {
+    files = () => Promise.resolve(seconds(1))
+    let was = false
+    await use({ soundTxState: true, ...OWN }, (snap) => {
+      const now = isOnAir(snap.radio)
+      if (was && !now) alerts.txEarcon(false)
+      was = now
+    })
+    const over = async (keyed: Partial<typeof RX>, ms = 2000) => {
+      radio = { ...RX, ...keyed }
+      await pass(ms)
+      sources = []
+      radio = { ...RX }
+      await pass(1000)
+      return clips().length ? 'file' : sources.length ? 'tones' : 'nothing'
+    }
+    expect(await over({ transmitting: true })).toBe('file')
+    await pass(4000)
+    expect(await over({ rigKeyed: true })).toBe('tones')
+    // The radio's own key is still read as down for a moment after Nexus lets go.
+    radio = { ...RX, txBusyReason: 'voice' }
+    await pass(1000)
+    expect(await over({ rigKeyed: true })).toBe('file')
+    // Keyed at the radio while the file sounded, or just after: it may be the file that keyed it.
+    expect(await over({ rigKeyed: true })).toBe('nothing')
+    await pass(4000)
+    expect(await over({ rigKeyed: true }), 'and only that once').toBe('tones')
+  })
+})
+
+describe('a recording with nothing in it', () => {
+  it('is named, the standard tone plays, and Test says it too', async () => {
+    files = speech = () => Promise.resolve({ rate: 8000, samples: [] })
+    await use({ soundTones: { myCall: 'file', cq: 'voice' }, soundFiles: { myCall: '/s/empty.wav' } })
+    expect(toasts.filter((x) => x.message.includes('empty.wav')).length).toBe(1)
+    alert()
+    alert('cq')
+    await pass(1000)
+    expect(sources.map((s) => s.clip)).toEqual([null, null])
+    for (const x of [...toasts]) dismissToast(x.id)
+    await testOwnSound('myCall', '/s/empty.wav', 1)
+    await testOwnSound('cq', null, 1)
+    expect(toasts.map((x) => x.message).join()).toContain('empty.wav')
+    expect(toasts.length).toBe(2)
   })
 })
