@@ -454,3 +454,23 @@ fn a_waiting_bird_is_dropped_with_words_behind_a_stopped_loop_or_a_dead_link() {
         assert_eq!(p.wrong(), None, "{case}");
     }
 }
+
+/// ⛔ Satellite mode switched off at the radio in a pass: it refuses the next step's split itself, so not
+/// even the uplink that stood is there. Shut until the step after puts the radio in it again.
+#[test]
+fn a_step_refused_out_of_satellite_mode_is_not_the_uplink_that_stood() {
+    let mut p = Pass::new(CIV_CROSS);
+    p.pick();
+    let On::Civ(regs) = &p.on else { panic!() };
+    let regs = Arc::clone(regs);
+    regs.lock().unwrap().satmode = false;
+    p.doppler(1);
+    assert!(!regs.lock().unwrap().satmode, "scene: the step was refused");
+    assert_eq!(p.next_key(), None);
+    p.doppler(1);
+    let on = p.next_key().expect("on the uplink again");
+    assert!(
+        on.abs_diff(p.scene.bird.uplink_centre_hz) <= DOPPLER_HZ,
+        "{on}"
+    );
+}
