@@ -75,6 +75,9 @@ const NAMES_ITS_RECEIVERS: &[u32] = &[1032, 1040, 1044, 1051, 2039, 3056, 3063, 
 /// How long after an A select the radio did not take it is sent again.
 const A_AGAIN_MS: f64 = 2_000.0;
 
+/// How often a radio is asked for its satellite mode while transmit is shut for a satellite's uplink.
+const SATELLITE_MODE_AGAIN_MS: f64 = 2_000.0;
+
 /// What the loop keeps for the question.
 #[derive(Default)]
 pub(super) struct VfoConfirm {
@@ -142,6 +145,41 @@ impl RadioLoop {
             return Some(true);
         }
         rig.read_func("SATMODE").map(|on| !on)
+    }
+
+    /// ⭐ IS THE UPLINK THAT NEXUS CANNOT SET ON THIS RADIO SET BY HAND? In satellite mode, switched on at the
+    /// radio, an IC-9100 or IC-9700 transmits on its Sub band, where the operator tuned it. So while
+    /// transmit is shut for that uplink the radio is asked for the mode, with nothing keyed; no answer
+    /// is no. The other radios of this kind (IC-910, IC-905) cannot be asked.
+    pub(super) fn ask_satellite_mode(
+        &mut self,
+        engine: &Arc<Mutex<Engine>>,
+        rig: &mut Rig,
+        now: f64,
+    ) {
+        if !SATELLITE_MODE.contains(&self.applied.rig_model)
+            || now < self.satellite_mode_at
+            || !rig.has_control()
+            || rig.keyed
+            || self.cat_link_down()
+        {
+            return;
+        }
+        let cat = match self.rigctld_proc.as_ref().and_then(CatDaemon::native) {
+            Some(_) => SatCatBackend::NativeCiv,
+            None => SatCatBackend::Hamlib,
+        };
+        {
+            let eng = engine_lock(engine);
+            if !eng.sat_uplink_may_be_by_hand(cat) || !self.may_move_the_vfo(&eng, now) {
+                return;
+            }
+        }
+        self.satellite_mode_at = now + SATELLITE_MODE_AGAIN_MS;
+        let on = rig.read_func("SATMODE") == Some(true);
+        if let Some(mut eng) = self.engine_for_split(engine) {
+            eng.observe_satellite_mode(on);
+        }
     }
 
     /// Write the VFO select. Its answer, and whether an "OK" is the radio's own.

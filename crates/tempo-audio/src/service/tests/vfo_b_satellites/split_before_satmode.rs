@@ -89,14 +89,18 @@ impl Pass {
     }
 }
 
+/// Keyed as it stands, and behind a Doppler step: a step asks for the uplink again, so it hides one
+/// that nothing had asked for.
 fn played(order: &[Act; 3]) -> Option<String> {
-    let mut p = Pass::new(CIV_CROSS);
-    for act in *order {
-        p.act(act, 6);
-    }
-    p.doppler(1);
-    let why = p.key_is_wrong()?;
-    Some(format!("{order:?}: {why}"))
+    [0, 1].into_iter().find_map(|steps| {
+        let mut p = Pass::new(CIV_CROSS);
+        for act in *order {
+            p.act(act, 6);
+        }
+        p.doppler(steps);
+        let why = p.key_is_wrong()?;
+        Some(format!("{order:?}, {steps} Doppler steps: {why}"))
+    })
 }
 
 /// Every order of three with a bird on two bands in it, of: a bird on one band, one on two, letting

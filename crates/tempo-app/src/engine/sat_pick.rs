@@ -10,6 +10,8 @@
 //! step with nothing keyed ([`Engine::hold_sat_picks`]), ahead of any new key
 //! (`RadioLoop::owns_the_radio`); from there on the locks of any pick apply.
 //!
+//! * ⛔ It never comes out by surprise: one that waited while the radio loop stood still, or while the
+//!   CAT link was down, is dropped, and the screen says so. One that waits out a long over is made.
 //! * The newest wins: another pick replaces the one waiting. Letting the bird go, a retune made in
 //!   Nexus and a change of radio drop it.
 //! * A tune the app makes by itself does not (a section entry, a change of mode, SSTV's and JS8's
@@ -43,6 +45,14 @@ pub struct SatPick {
     /// The receiver the screen showed ([`Engine::retune_from_a_screen`]).
     pub seen: Option<String>,
 }
+
+/// How long the radio loop may stand still before a pick that waits is dropped rather than made.
+const LOOP_STOOD_STILL_MS: u64 = 5_000;
+const LOOP_STOOD_STILL: &str =
+    "Nexus lost touch with the radio while it waited. Pick it again if you still want it.";
+/// The same for a CAT link that went down.
+pub const CAT_WENT_DOWN: &str =
+    "the radio stopped answering while it waited. Pick it again if you still want it.";
 
 impl SatPick {
     fn bird(&self) -> &str {
@@ -100,17 +110,32 @@ impl Engine {
     /// (`radio.sat_pick_refused`): the operator was last told that it waits.
     pub fn hold_sat_picks(&mut self, on: bool, now_ms: u64) {
         self.sat_picks_held = Some(on);
+        let told = self.sat_picks_told_ms.replace(now_ms).unwrap_or(now_ms);
+        if now_ms.saturating_sub(told) > LOOP_STOOD_STILL_MS {
+            self.drop_sat_pick(LOOP_STOOD_STILL);
+        }
         if on {
             return;
         }
         if let Some(pick) = self.sat_pick_waiting.take() {
             let label = pick.label.clone();
             if let Err(why) = self.make_sat_pick(pick, now_ms) {
-                tempo_core::applog::info("sat", &format!("{label} not picked: {why}"));
-                let told = format!("{}: {why}", label.replacen('|', " ", 1));
-                self.sat_pick_refused = (self.sat_pick_refused.0.wrapping_add(1), Some(told));
+                self.tell_sat_pick_refused(&label, &why);
             }
         }
+    }
+
+    /// Drop the pick that waits, if one does, and say `why`.
+    pub fn drop_sat_pick(&mut self, why: &str) {
+        if let Some(pick) = self.sat_pick_waiting.take() {
+            self.tell_sat_pick_refused(&pick.label, why);
+        }
+    }
+
+    fn tell_sat_pick_refused(&mut self, label: &str, why: &str) {
+        tempo_core::applog::info("sat", &format!("{label} not picked: {why}"));
+        let told = format!("{}: {why}", label.replacen('|', " ", 1));
+        self.sat_pick_refused = (self.sat_pick_refused.0.wrapping_add(1), Some(told));
     }
 
     /// The pick waiting for the radio to stop transmitting.
