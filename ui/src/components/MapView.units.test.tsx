@@ -156,7 +156,7 @@ describe("the selected station's path figure is in the operator's units", () => 
     expect(figure(r)).toMatch(new RegExp(`° · ${Math.round(MI)} mi$`))
     // Long path: the rest of the great circle, 40 075 km around.
     await act(async () => {
-      fireEvent.click(screen.getByTitle(/long path/i))
+      fireEvent.click(screen.getByTitle('Long path'))
     })
     expect(figure(r)).toMatch(new RegExp(`° · ${Math.round((40_075 - KM) / 1.609344)} mi$`))
   })
