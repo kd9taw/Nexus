@@ -48,7 +48,7 @@ set -u
 usage() {
   cat >&2 <<USAGE
 usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
-       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|contestpick|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|stripfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|menustop1|menustop2|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|shell1|shell2|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog|wheeltune|scopehead|cqdxmenu|journeygrid|needchip|awardsstate|wfpopout|guided|hiddenfeeds|neededrows|spotrev|mapkeys|spaceptt|potastay|owntag|globefills|openwedges|logmove|started|updatebanner|cardplace1|cardplace2|wxcards|stripalarm
+       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|contestpick|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|stripfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|menustop1|menustop2|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|shell1|shell2|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog|wheeltune|scopehead|cqdxmenu|journeygrid|needchip|awardsstate|wfpopout|guided|hiddenfeeds|neededrows|spotrev|mapkeys|spaceptt|potastay|owntag|globefills|openwedges|logmove|bandmenu|started|updatebanner|cardplace1|cardplace2|wxcards|stripalarm
        scripts/browser-probe --desktop-shard <n> <of>
 
   Window sizes: every --desktop probe takes its screens from ui/probe/sizes.mjs (the 2026-11-11
@@ -697,6 +697,11 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         the bars do not change size, focus does not move; the keyboard opens and
                         closes it; a list forced over the transmit buttons must be caught (control)
                         (ui/probe/areamenu-probe.mjs)
+  --desktop bandmenu    the band menu on every screen that draws one, opened with a real click at the
+                        floor, 1080p, 1440p, under the floor, in German and Russian with larger text,
+                        and with its button low: its list opens right below its button, on its left
+                        edge, inside the window, scrolling where it is too long; one Esc closes it and
+                        stops, and Stop TX is there again (ui/probe/bandmenu-probe.mjs)
   --desktop settings    Settings in the real app: every registry section, picked from the panel's
                         search, lands in view on its tab; every screen's gear names where it goes
                         and lands there; no tab scrolls sideways at 1366, 1920 and 3440 px; the
@@ -783,7 +788,7 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
   radioframematrix topbarnow logwaiting analog boardeditlangs overflow seamdrag contestlog jtty atu profiles
   freestage space recallcard laptopfit firstrun freeboard tempotall contestsetup contestpick aprsmap voicenote clublog
   headheight contactcard satblur radioswitch activation spots rotor callcard
-  mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead cqdxmenu journeygrid needchip awardsstate wfpopout guided hiddenfeeds neededrows spotrev mapkeys spaceptt potastay owntag started updatebanner cardplace1 cardplace2 wxcards stripalarm globefills openwedges ftdial logmove)
+  mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead cqdxmenu journeygrid needchip awardsstate wfpopout guided hiddenfeeds neededrows spotrev mapkeys spaceptt potastay owntag started updatebanner cardplace1 cardplace2 wxcards stripalarm globefills openwedges ftdial logmove bandmenu)
 
 # THE DEAL, BY NAME: one list of scenario names per shard of the desktop-probes CI job, which runs shard <n> with
 # --desktop-shard <n> <of>. <of> must be the number of lists (16), and ci.yml's matrix is 0..15; scripts/gates.test.mjs
@@ -903,6 +908,7 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
 # 52041100041):
 #    9 1382: openwedges 900, wheeltune 175, spotrev 166, txmeters 71, globefills 70
 #   15 1367: boardeditwide 751, alarmcell 575, activation 41
+# bandmenu (2026-12-27) joined list 15, the lightest at 1367 s, at one local run's time under load (about six minutes).
 DESKTOP_SHARDS=(
   "radioframestage sstvlayout seamdrag besttimes rotor"
   "menustop1 rttyfit neededrows freestage jtty cardplace1 wxcards"
@@ -919,7 +925,7 @@ DESKTOP_SHARDS=(
   "overlaystop ftline guided logwaiting perf mapkeys ftdial"
   "radioframe simplestop wfpopout boardedit4k mail contestsetup"
   "stripfit radioframestagecw radioframematrix analog reportdialog voicenote"
-  "boardeditwide alarmcell activation"
+  "boardeditwide alarmcell activation bandmenu"
 )
 
 SCENARIO='stream'
@@ -1132,6 +1138,7 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = shell ] && exec node "$ROOT/ui/probe/shell-probe.mjs"
   [ "$DESKTOP" = shell1 ] && SHELL_PARTS='nav,languages,order,stop' exec node "$ROOT/ui/probe/shell-probe.mjs"
   [ "$DESKTOP" = shell2 ] && SHELL_PARTS='timing,ftcount,still' exec node "$ROOT/ui/probe/shell-probe.mjs"
+  [ "$DESKTOP" = bandmenu ] && exec node "$ROOT/ui/probe/bandmenu-probe.mjs"
   [ "$DESKTOP" = areamenu ] && exec node "$ROOT/ui/probe/areamenu-probe.mjs"
   [ "$DESKTOP" = settings ] && exec node "$ROOT/ui/probe/settings-probe.mjs"
   [ "$DESKTOP" = boardsafety ] && exec node "$ROOT/ui/probe/boardsafety-probe.mjs"

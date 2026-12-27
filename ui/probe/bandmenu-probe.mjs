@@ -1,0 +1,198 @@
+// The band menu opens straight below its button, on every screen, in real Chrome:
+// `scripts/browser-probe --desktop bandmenu`.
+//
+// THE PROMISE (components/BandMenu, the operator's ruling of 2026-12-27; FT's band menu had it since 2026-12-05): the band
+// list drops directly below the button that opened it, lined up with its left edge, also where it then covers Stop TX.
+// On SSTV it stood far to the right of its button, moved there to keep clear of Stop TX. The REAL app is served
+// (realapp.mjs) with a full band plan, and on every screen that draws a band menu (FT, Tempo, RTTY, PSK, JTTY, SSTV, JS8,
+// Phone, CW, the shell's bar over the Logbook, and FT's own window) the menu is opened with
+// a real click and held to:
+//   1. ITS PLACE: its top GAP px under the button's foot and its left edge on the button's, unless the window's right
+//      edge needs it moved left; no translate and no pointer from the fit that keeps the other menus clear;
+//   2. INSIDE THE WINDOW, and where it is longer than the room there it scrolls inside itself to its last row.
+// At the floor, 1080p and 1440p; under the floor (780×438); and at the floor and 1080p in German and Russian with the
+// larger text. And at the floor with THE BUTTON LOW (planted at 62 % of the window's height, where a radio line moved
+// under a tall waterfall stands; not on the Logbook, whose button is the shell's bar's): there is more room above it than below, and the list still opens below.
+//   3. ESC IS STILL THE STOP: the menu open, a transmission starts: the menu stays where it is. One press of Esc closes it
+//      AND makes the same stop calls one press makes with no menu open (never none); Stop TX is then on top at its centre
+//      and on a 9 × 5 grid, and one click on it stops. A press outside closes the menu too.
+// APRS has no band menu (its channel list is the system's own select): held to drawing none, so one added later is
+// added here.
+//
+// THE CONTROL, every run and on every screen: the open menu pushed 60 px right must be red by check 1.
+//
+// BANDMENU_ONLY=sstv,cw runs those screens alone (exit 3, never a PASS). BANDMENU_SHOTS=<folder> writes a picture of
+// each screen at 1080p with its menu open.
+//
+// exit: 0 every case holds · 1 a red, or the control could not fail · 2 a screen never drew · 3 a partial run, green
+import { writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { pool, sleep, startApp } from './realapp.mjs'
+import { BELOW_FLOOR, FHD, FLOOR, QHD } from './sizes.mjs'
+
+const GAP = 4
+const EDGE = 8
+/** [name, route]. `popout` is FT's own window. */
+const SCREENS = [['FT', 'operate'], ['Tempo', 'chat'], ['RTTY', 'rtty'], ['PSK', 'psk'], ['JTTY', 'jtty'], ['SSTV', 'sstv'], ['JS8', 'js8'], ['Phone', 'phone'], ['CW', 'cw'], ['Logbook', 'logbook'], ['FT window', 'popout']]
+const ONLY = process.env.BANDMENU_ONLY?.split(',') ?? null
+const RUN = SCREENS.filter(([, r]) => !ONLY || ONLY.includes(r))
+const SHOTS = process.env.BANDMENU_SHOTS
+const PIN = { 'nexus-ui-scale-mode': '100' }
+const LARGE = { ...PIN, 'nexus-text-size': 'larger' }
+const CASES = [
+  [FLOOR, PIN, 'en'], [FHD, PIN, 'en'], [QHD, PIN, 'en'], [BELOW_FLOOR, PIN, 'en'],
+  [FLOOR, LARGE, 'de'], [FLOOR, LARGE, 'ru'], [FHD, LARGE, 'de'], [FHD, LARGE, 'ru'],
+  [FLOOR, PIN, 'en', 'low'],
+]
+
+// The band plan as the app ships FT8's, so the list is as long as an operator's; the stops counted; a snapshot that can
+// be pushed, so a transmission can start under an open menu.
+const STUB = `
+const __PLAN = ([['160m', 1.84, 'HF'], ['80m', 3.573, 'HF'], ['60m', 5.3715, 'HF'], ['40m', 7.074, 'HF'], ['30m', 10.136, 'HF'], ['20m', 14.074, 'HF'], ['17m', 18.1, 'HF'], ['15m', 21.074, 'HF'], ['12m', 24.915, 'HF'], ['10m', 28.074, 'HF'], ['6m', 50.313, 'VHF'], ['4m', 70.154, 'VHF'], ['2m', 144.174, 'VHF'], ['70cm', 432.065, 'UHF'], ['33cm', 902.065, 'UHF'], ['23cm', 1296.174, 'UHF']] as [string, number, string][])
+  .map(([band, dialMhz, group]) => ({ band, label: band.replace(/(c?m)$/, ' $1') + ' · FT8', dialMhz, mode: 'USB', group, note: '' }))
+${['getBandPlan', 'getLicensedBandPlan'].map((n) => `export async function ${n}(): Promise<any> { return __PLAN }`).join('\n')}
+const __stops: Record<string, number> = {}
+;(globalThis as any).__stops = () => ({ ...__stops })
+const __stop = (n: string, r: any) => { __stops[n] = (__stops[n] ?? 0) + 1; return r }
+export async function haltTx(): Promise<any> { return __stop('haltTx', snapshot) }
+export async function stopCw(): Promise<any> { return __stop('stopCw', snapshot) }
+export async function rttyStop(): Promise<any> { return __stop('rttyStop', rtty) }
+export async function pskStop(): Promise<any> { return __stop('pskStop', psk) }
+export async function jttyStop(): Promise<any> { return __stop('jttyStop', jtty) }
+const __subs: ((s: any) => void)[] = []
+;(globalThis as any).__transmit = (on: boolean) => { snapshot.radio = { ...snapshot.radio, transmitting: on }; __subs.forEach((f) => f({ ...snapshot })); return __subs.length }
+export function subscribeSnapshot(fn: (s: any) => void): () => void { __subs.push(fn); return () => { const i = __subs.indexOf(fn); if (i >= 0) __subs.splice(i, 1) } }
+`
+
+const TRIGGER = `[...document.querySelectorAll('button.band-menu-trigger')].find((e) => e.getBoundingClientRect().width > 0 && e.closest('[hidden]') == null && !e.disabled)`
+const STOP = `[...document.querySelectorAll('[data-stop-control="stop-tx"]')].find((e) => e.getBoundingClientRect().width > 0 && e.closest('[hidden]') == null)`
+/** The button's centre once it is drawn, on top there. */
+const AT = `(() => { const b = ${TRIGGER}; if (!b) return null; const q = b.getBoundingClientRect(), x = q.left + q.width / 2, y = q.top + q.height / 2, t = document.elementFromPoint(x, y); return t && b.contains(t) ? [x, y] : null })()`
+/** The open band menu against its button, and what it covers of Stop TX. */
+const MENU = `(() => {
+  const m = document.querySelector('[role="menu"].band-menu')
+  if (!m) return null
+  const b = document.getElementById(m.getAttribute('aria-labelledby')), s = ${STOP}
+  const box = (e) => { const q = e.getBoundingClientRect(); return { l: q.left, t: q.top, r: q.right, b: q.bottom } }
+  const mb = box(m), sb = s ? box(s) : null
+  return { button: b ? box(b) : null, menu: mb, w: innerWidth, h: innerHeight, zoom: getComputedStyle(document.documentElement).getPropertyValue('--ui-zoom').trim(),
+    rows: m.querySelectorAll('[role="menuitemradio"]').length, side: m.getAttribute('data-side'), over: m.hasAttribute('data-over-stops'),
+    moved: (m.style.translate || '') + (m.parentElement.style.translate || ''), pointer: !!document.querySelector('.ui-menu-pointer'),
+    scrolls: m.scrollHeight - m.clientHeight, onStop: !!sb && mb.l < sb.r && mb.r > sb.l && mb.t < sb.b && mb.b > sb.t }
+})()`
+/** Whether the last row can be scrolled into the menu's own box. */
+const LAST = `(() => { const m = document.querySelector('[role="menu"].band-menu'); const was = m.scrollTop; m.scrollTop = m.scrollHeight; const r = [...m.querySelectorAll('[role="menuitemradio"]')].at(-1).getBoundingClientRect(), q = m.getBoundingClientRect(); m.scrollTop = was; return r.top >= q.top - 0.5 && r.bottom <= q.bottom + 0.5 })()`
+/** Stop TX's own points of the 9 × 5 grid and its centre. */
+const WHOLE = `(() => { const b = ${STOP}; if (!b) return null; const q = b.getBoundingClientRect(); const pts = [[q.left + q.width / 2, q.top + q.height / 2]]
+  for (let j = 1; j <= 5; j++) for (let i = 1; i <= 9; i++) pts.push([q.left + (q.width * i) / 10, q.top + (q.height * j) / 6])
+  return { lost: pts.filter(([x, y]) => { const t = document.elementFromPoint(x, y); return !(t && b.contains(t)) }).length, at: pts[0] } })()`
+
+/** What is wrong with the open menu's place, as words. */
+function placeFaults(m) {
+  if (!m) return ['the band menu did not open']
+  if (!m.button) return ['the menu names no button']
+  const out = [], n = (v) => Math.round(v * 10) / 10
+  if (Math.abs(m.menu.t - m.button.b - GAP) > 1.5) out.push(`its top is at ${n(m.menu.t)}, its button's foot at ${n(m.button.b)}`)
+  const atEdge = m.menu.l < m.button.l && Math.abs(m.menu.r - (m.w - EDGE)) <= 1.5
+  if (Math.abs(m.menu.l - m.button.l) > 1.5 && !atEdge) out.push(`its left edge is at ${n(m.menu.l)}, its button's at ${n(m.button.l)}`)
+  if (m.menu.l < -0.5 || m.menu.t < -0.5 || m.menu.r > m.w + 0.5 || m.menu.b > m.h + 0.5) out.push(`it runs outside the window (${n(m.menu.l)}, ${n(m.menu.t)} to ${n(m.menu.r)}, ${n(m.menu.b)} in ${m.w}×${m.h})`)
+  if (m.moved) out.push(`the fit moved it (${m.moved})`)
+  if (m.pointer) out.push('it carries a pointer')
+  if (m.rows < 8) out.push(`only ${m.rows} rows, too few to measure`)
+  return out
+}
+
+let code = 0, ran = 0, covering = 0, scrolled = 0, never = 0
+const red = (msg) => { console.error(`bandmenu-probe: RED ${msg}`); code = code || 1 }
+const escSaid = []
+const app = await startApp('bandmenu', { stub: STUB })
+const click = async (p, [x, y]) => { for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await p.call('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: type === 'mouseMoved' ? 0 : 1 }) }
+const esc = async (p) => { for (const type of ['keyDown', 'keyUp']) await p.call('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }); await sleep(400) }
+const closed = (p) => p.evaluate(`document.querySelector('[role="menu"]') == null`)
+/** The stop calls `act` makes, as words. */
+const stopsOf = async (p, act) => {
+  const a = await p.evaluate('__stops()')
+  await act()
+  const b = await p.evaluate('__stops()')
+  return Object.keys(b).filter((k) => b[k] !== (a[k] ?? 0)).sort().map((k) => `${k} ×${b[k] - (a[k] ?? 0)}`).join(', ') || 'none'
+}
+
+async function openMenu(p) {
+  const at = await app.settle(p, AT)
+  if (!at) return console.log('bandmenu-probe: the button is not on top: ' + (await p.evaluate(`(() => { const b = ${TRIGGER}; if (!b) return 'none'; const q = b.getBoundingClientRect(); const t = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2); return [q.left, q.top, q.width, q.height].map(Math.round) + ' under ' + (t ? t.tagName + '.' + t.className : 'nothing') })()`))), null
+  await click(p, at)
+  return app.settle(p, MENU, 12)
+}
+
+async function one([name, route], [size, scale, lang, plant]) {
+  const tag = `${name} at ${size.name}${scale === LARGE ? ', larger text' : ''}${lang === 'en' ? '' : `, ${lang}`}${plant ? ', its button low' : ''}`
+  const seen = { 'nexus.features.wizardSeen': '1', 'nexus.shell.movedSeen': '1', 'nexus.shell.osnSeen': '1', 'nexus.shell.lookSeen': '1', 'nexus.shell.welcomeSeen': '1' }
+  const p = await app.openPage(route === 'popout' ? 'operate' : route, size, { ...seen, ...scale, 'nexus.locale': lang })
+  const shot = async (file) => { if (SHOTS) await writeFile(join(SHOTS, `${file}.png`), Buffer.from((await p.call('Page.captureScreenshot', { format: 'png' })).data, 'base64')) }
+  try {
+    if (route === 'popout') await p.call('Page.navigate', { url: `${app.origin}/?panel=operate` })
+    if (!(await app.settle(p, AT))) { console.error(`bandmenu-probe: ${tag}: no band menu button was drawn`); await shot(`${route}-never`); never += 1; return }
+    await sleep(800)
+    if (plant) await p.evaluate(`(() => { const b = ${TRIGGER}; b.style.cssText += '; position: fixed; z-index: 60; top: 62vh; left: 40px'; for (let e = b.parentElement; e && e !== document.body; e = e.parentElement) { if (getComputedStyle(e).position === 'static') e.style.position = 'relative'; e.style.overflow = 'visible'; e.style.contain = 'none'; e.style.zIndex = 60 } return 1 })()`)
+    const m = await openMenu(p)
+    if (!m) await shot(`${route}-failed`)
+    const faults = placeFaults(m)
+    if (m?.scrolls > 1) { scrolled += 1; if (!(await p.evaluate(LAST))) faults.push('its last row cannot be scrolled into sight') }
+    if (m?.onStop) covering += 1
+    if (plant && m?.button && m.button.t < m.h / 2) faults.push('the plant did not put the button low, so nothing was measured')
+    const px = (b) => b && [b.l, b.t, b.r, b.b].map(Math.round).join(',')
+    console.log(`bandmenu-probe: ${tag} (zoom ${m?.zoom}): button ${px(m?.button)} menu ${px(m?.menu)} ${m?.rows} rows${m?.scrolls > 1 ? ', scrolls' : ''}${m?.onStop ? ', over Stop TX' : ''}`)
+    if (size === FHD && lang === 'en') await shot(route)
+    ran += 1
+    for (const f of faults) red(`${tag}: ${f}`)
+    if (size !== FLOOR || scale !== PIN || plant || !m) return
+    // The control, then check 3, at the floor.
+    await p.evaluate(`(() => { document.querySelector('[role="menu"].band-menu').style.translate = '60px 0'; return 1 })()`)
+    if (!placeFaults(await p.evaluate(MENU)).some((f) => f.startsWith('its left edge'))) red(`${tag}: CONTROL FAILED, a menu pushed 60 px right was not caught; check 1 cannot fail`)
+    await p.evaluate(`(() => { document.querySelector('[role="menu"].band-menu').style.translate = ''; return 1 })()`)
+    if (!(await p.evaluate('__transmit(true)'))) red(`${tag}: nothing listens to the snapshot, so no transmission started`)
+    await sleep(500)
+    const on = await p.evaluate(MENU)
+    if (!on) red(`${tag}: the menu closed when a transmission started`)
+    const withMenu = await stopsOf(p, () => esc(p))
+    if (!(await closed(p))) red(`${tag}: one Esc did not close the menu`)
+    const whole = await p.evaluate(WHOLE)
+    if (!whole || whole.lost) red(`${tag}: after Esc Stop TX has ${whole ? `${whole.lost} of 46 points covered` : 'gone'}`)
+    const without = await stopsOf(p, () => esc(p))
+    escSaid.push(`${name}: ${withMenu}`)
+    if (withMenu !== without) red(`${tag}: Esc with the menu open made the stop calls ${withMenu}, with none open ${without}`)
+    if (withMenu === 'none' && route !== 'logbook') red(`${tag}: Esc with the menu open stopped nothing`)
+    if (whole) {
+      const pressed = await stopsOf(p, async () => { await click(p, whole.at); await sleep(400) })
+      if (!/haltTx/.test(pressed)) red(`${tag}: a click on Stop TX after Esc made the calls ${pressed}`)
+    }
+    // A press outside, at the window's right end, level with the menu's middle.
+    if (!(await openMenu(p))) return red(`${tag}: the menu did not open a second time`)
+    await click(p, [size.w - 3, size.h - 3])
+    await sleep(400)
+    if (!(await closed(p))) red(`${tag}: a press outside did not close the menu`)
+  } finally {
+    await p.close()
+  }
+}
+
+const jobs = RUN.flatMap((s) => CASES.filter((c) => !(c[3] && s[1] === 'logbook')).map((c) => () => one(s, c)))
+try {
+  await pool(jobs, 3)
+  if (!ONLY) {
+    const p = await app.openPage('aprs', FHD, PIN)
+    const drew = await app.settle(p, `(() => { const s = ${STOP}; return s ? { menus: ${TRIGGER} ? 1 : 0 } : null })()`)
+    if (!drew) { console.error('bandmenu-probe: APRS never drew'); never += 1 }
+    else if (drew.menus) red('APRS draws a band menu: add it to SCREENS')
+    await p.close()
+  }
+  console.log(`bandmenu-probe: one Esc with the menu open and an over on the air: ${escSaid.sort().join('; ')}`)
+  if (!covering) red('no list stood over Stop TX in any case, so the ruling was never exercised')
+  if (!scrolled && !ONLY) red('no list was longer than its room, so its scroll was never measured')
+  if (never) code = 2
+  if (code === 0 && ONLY) code = 3
+  console.log(`bandmenu-probe: ${code === 0 ? 'PASS' : code === 3 ? 'PARTIAL, green' : 'NOT GREEN'}: ${ran} of ${jobs.length} cases on ${RUN.map(([n]) => n).join(', ')}; ${covering} lists stood over Stop TX, ${scrolled} scrolled inside themselves`)
+} finally {
+  await app.stop()
+}
+process.exitCode = code
