@@ -68,9 +68,10 @@ vi.mock('react-globe.gl', async () => {
 })
 
 import Globe3D from './Globe3D'
+import * as api from '../api'
 import { publishStation, seatOf } from '../features/mapStation'
 import { MAP_LAYERS } from '../features/conditions/mapLayers'
-import { loadGlobeLayers } from '../features/globeLayers'
+import { globeWithoutOthers, loadGlobeLayers } from '../features/globeLayers'
 import { t } from '../i18n'
 import * as ReactGlobe from 'react-globe.gl'
 
@@ -159,6 +160,30 @@ describe('the station the globe follows', () => {
     expect(words()).not.toContain('VK2ABC')
   })
 
+  it('says approximate in words where only the country is known, and not where the grid is', async () => {
+    vi.mocked(api.rotatorBearingToCall).mockResolvedValue({ pointed: { bearing: 260, to: 'country', grid: null, country: 'Australia' }, km: 15000 } as never)
+    await globe()
+    await tell('contact', seatOf('VK9ZZ'))
+    await act(async () => {})
+    expect(words()).toContain(`VK9ZZ (${t('map.path.approx')})`)
+    await tell('contact', seatOf('VK2ABC', 'QF56'))
+    expect(words()).toContain('VK2ABC')
+  })
+
+  it('Only the station you work leaves out every layer made of other stations', async () => {
+    const heard = vi.fn()
+    const g = await globe({ onLayerNotes: heard })
+    const others = ['liveSpots', 'stations', 'txPaths', 'rxPaths', 'dxped', 'heat']
+    for (const k of [...others, 'onlyStation']) if (!g.label(k)!.querySelector('input')!.checked) await g.tick(k)
+    const stored = loadGlobeLayers(true)
+    const drawn = globeWithoutOthers(stored)
+    for (const k of others) {
+      expect(heard.mock.lastCall![0][k], k).toBe(t('map.layer.why.hidden'))
+      const key = MAP_LAYERS.find((l) => l.id === k)!.globe!
+      expect([k, stored[key], drawn[key]]).toEqual([k, true, false])
+    }
+  })
+
   it('Only the station you work takes every other mark off and keeps the ticks', async () => {
     const g = await globe()
     await tell('contact', seatOf('VK2ABC', 'QF56'))
@@ -176,7 +201,7 @@ describe('the station the globe follows', () => {
 
   it('gives every row a tip, and a layer that is on with nothing to draw its reason', async () => {
     const heard = vi.fn()
-    const g = await globe({ prop: null, stations: [], onLayerNotes: heard })
+    const g = await globe({ prop: { ...PROP, spots: [] }, stations: [], onLayerNotes: heard })
     const rows = [...g.r.container.querySelectorAll<HTMLLabelElement>('.globe3d-layers label')].filter((l) => l.querySelector('input[type=checkbox]'))
     const tips = MAP_LAYERS.filter((l) => l.globe).map((l) => l.tip())
     for (const tip of tips) expect(rows.map((x) => x.title)).toContain(tip)
@@ -190,5 +215,19 @@ describe('the station the globe follows', () => {
     for (const k of ['pca', 'sats']) if (!g.label(k)!.querySelector('input')!.checked) await g.tick(k)
     expect(heard.mock.lastCall![0].pca).toBe(t('map.layer.pca.none'))
     expect(heard.mock.lastCall![0].sats).toBe(t('map.layer.why.noSats'))
+  })
+
+  it('before the first answer and offline, a layer has no data yet, and never states a fact', async () => {
+    const never = () => new Promise<never>(() => {})
+    for (const f of [api.getAurora, api.getPca, api.getSatellites]) vi.mocked(f as () => Promise<never>).mockImplementation(never)
+    for (const prop of [null, { ...PROP, source: 'offline', spots: [] }]) {
+      const heard = vi.fn()
+      const g = await globe({ prop: prop as never, stations: [], muf: [], xrayLong: null, onLayerNotes: heard })
+      for (const k of ['liveSpots', 'heat', 'txPaths', 'dxped', 'openings', 'flare', 'muf', 'sats', 'pca', 'aurora']) {
+        if (!g.label(k)!.querySelector('input')!.checked) await g.tick(k)
+        expect([k, heard.mock.lastCall![0][k]]).toEqual([k, t('map.layer.why.noData')])
+      }
+      g.r.unmount()
+    }
   })
 })

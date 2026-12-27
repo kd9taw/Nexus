@@ -131,6 +131,7 @@ import { useCommitSlices } from './features/selfFed/sliceStore'
 import { stageFeedBoards } from './features/selfFed/feeds'
 import { stageAppWidgetData } from './features/widgets/appLent'
 import { clearMapFollow, publishStation, seatOf } from './features/mapStation'
+import { contactOnAir, type EntrySource } from './features/mapContact'
 import { ftSlicesFrom, heardYouCalls, stageFtHeardYou, stageFtSlices } from './features/selfFed/ft'
 import { stageRadio } from './features/selfFed/radio'
 import { feedTxMeters } from './components/TxMeters'
@@ -173,6 +174,7 @@ import { StatsView } from './components/StatsView'
 import { DxpeditionsView } from './components/DxpeditionsView'
 import { hasSpotFeed } from './features/dxpedBoard'
 import { SatellitesView } from './components/SatellitesView'
+import { ENTRY_SETTLE_MS } from './components/LogEntry'
 import { RadioProgView } from './components/RadioProgView'
 import { MemoriesView } from './components/MemoriesView'
 import { ConditionsScreen } from './components/ConditionsScreen'
@@ -3598,11 +3600,12 @@ function App() {
   // (LogEntry `onEntryCall`, settled, so this renders once per call rather than per keystroke); FT's
   // is the QSO's, the one its Log QSO logs (`entryCallOf`, off the snapshot); SSTV and APRS have no
   // log entry. Kept per cockpit, since every cockpit stays mounted behind the one on screen.
-  const [entryCalls, setEntryCalls] = useState<Partial<Record<DashRailSection, string>>>({})
+  // JTTY's strip, the Contest screen's entry, the contest logger window's and Satellites' report for the maps alone.
+  const [entryCalls, setEntryCalls] = useState<Partial<Record<EntrySource, string>>>({})
   const reportEntry = useMemo(() => {
-    const report = (section: DashRailSection) => (call: string) =>
+    const report = (section: EntrySource) => (call: string) =>
       setEntryCalls((m) => (m[section] === call ? m : { ...m, [section]: call }))
-    return { phone: report('phone'), cw: report('cw'), rtty: report('rtty'), psk: report('psk'), js8: report('js8') }
+    return { phone: report('phone'), cw: report('cw'), rtty: report('rtty'), psk: report('psk'), js8: report('js8'), jtty: report('jtty'), contest: report('contest'), logger: report('logger'), sats: report('sats') }
   }, [])
   // The handlers the keep-alive cockpits are given, made once rather than per render: a hidden
   // cockpit keeps the props of its last render (`keepAliveProps.ts`), so each must stay the one App
@@ -3741,14 +3744,16 @@ function App() {
   // so the window's close brings it back whichever screen the operator is on (ContestScreenWindow.tsx).
   const contestScreen = useContestScreenWindow(handleSettingsSaved)
 
-  // THE MAPS' STATION (features/mapStation): the call being worked in the section on the air — the FT QSO's, else the
-  // log strip's — and the one selected, told to every map in every window. Read only: it selects and sends nothing.
+  // THE MAPS' STATION (features/mapStation): the call being worked on the screen on the air (features/mapContact) and
+  // the one selected, told to every map in every window. Read only: it selects and sends nothing.
   useEffect(clearMapFollow, [])
-  const mapSection = snap?.radio.operatingMode ?? 'digital'
-  const mapContact =
-    mapSection === 'digital' ? (snap?.link.tier === 'JS8' ? entryCalls.js8 : snap?.qso?.dxcall) : entryCalls[(mapSection === 'keyboard' ? 'psk' : mapSection) as DashRailSection]
-  const mapContactGrid = mapSection === 'digital' && mapContact === snap?.qso?.dxcall ? snap?.qso?.dxgrid : null
-  useEffect(() => publishStation('contact', seatOf(mapContact, mapContactGrid)), [mapContact, mapContactGrid])
+  // The contest logger window's entry comes with the snapshot as it is typed: it counts once it stands, as a strip's.
+  const loggerCall = snap?.contestEntry?.call.trim().toUpperCase() ?? ''
+  useEffect(() => {
+    const id = setTimeout(() => reportEntry.logger(loggerCall), ENTRY_SETTLE_MS)
+    return () => clearTimeout(id)
+  }, [loggerCall, reportEntry])
+  useEffect(() => publishStation('contact', contactOnAir(snap, entryCalls, lastModeScreenRef.current)), [snap, entryCalls, view])
   useEffect(() => publishStation('selected', seatOf(activePeer)), [activePeer])
   if (!snap) {
     return (
@@ -4225,6 +4230,7 @@ function App() {
         <div className={snap.fieldDay ? 'contest-screen contest-screen-beside' : 'contest-screen'}>
           {snap.fieldDay && (
             <ContestLargeEntry
+              onEntryCall={reportEntry.contest}
               snap={snap}
               fieldDay={snap.fieldDay}
               fdActive={settings?.fdActive ?? false}
@@ -4571,6 +4577,7 @@ function App() {
           renderLead={() => (
             <SatellitesView
               onOpenLogbook={openLogbookFor}
+              onEntryCall={reportEntry.sats}
               focusSat={satFocus}
               focusNorad={satFocusNorad}
               snap={snap}
@@ -5213,6 +5220,7 @@ function App() {
             <LiveMetersActive.Provider value={effectiveView === 'jtty'}>
             <JttyCockpit
               onOpenLogbook={openLogbookFor}
+              onEntryCall={reportEntry.jtty}
               snap={snap}
               onSnap={setSnap}
               active={effectiveView === 'jtty'}

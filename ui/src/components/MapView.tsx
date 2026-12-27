@@ -90,7 +90,7 @@ import { heatBoost, sectorPulse } from '../features/pulse'
 import { txPaths, rxPaths, type MapPath } from '../features/mapPaths'
 import { ribbonFor } from '../features/pathRibbon'
 import { useMapStation } from '../features/mapStation'
-import { layerNotes, type LayerNotes } from '../features/layerNotes'
+import { layerNotes, propFacts, type LayerNotes } from '../features/layerNotes'
 import { flatEntry } from '../features/conditions/mapLayers'
 import type { RibbonInk } from '../features/pathRoute'
 import { bandColor as bandInk } from '../bandColors'
@@ -1141,10 +1141,11 @@ export function MapView({
   // THE BEAM HEADING: the rotator's reported azimuth, read while the layer is on (the rotor pane's own cadence).
   // A rotator that does not report gives no heading, and the layer draws nothing: never a guessed bearing.
   const beamOn = layers.beam.visible && !embedded
-  const [beamAz, setBeamAz] = useState<number | null>(null)
+  // Undefined until the rotator has been asked.
+  const [beamAz, setBeamAz] = useState<number | null | undefined>(undefined)
   useEffect(() => {
     if (!beamOn) {
-      setBeamAz(null)
+      setBeamAz(undefined)
       return
     }
     let live = true
@@ -1513,6 +1514,7 @@ export function MapView({
   useEffect(() => {
     if (!otaOn) {
       setOtaFetched([])
+      setOtaKnown(false)
       return
     }
     let live = true
@@ -3687,6 +3689,16 @@ export function MapView({
     el.style.top = `${top}px`
   }, [hover, size.w, size.h, markerScale])
 
+  const rosterCounts = useMemo(
+    () => ({
+      located: stations.filter((s) => !!s.grid && gridToLatLon(s.grid) != null).length,
+      // Counted before the calls the green lines already carry are left out: those are drawn too.
+      rxPaths: rxPaths(stations, []).length,
+    }),
+    [stations],
+  )
+  // The ionosonde feed always has sounders in it: an empty list is one that did not answer.
+  const sondes = !!muf?.length
   // WHY EACH LAYER THAT IS ON DRAWS NOTHING (features/layerNotes), on its row here and in a board bar's Layers menu.
   const notes: LayerNotes = embedded
     ? {}
@@ -3694,21 +3706,16 @@ export function MapView({
         kind,
         station,
         only: picks.onlyStation.visible,
-        spots: prop?.spots?.length ?? 0,
-        located: stations.filter((s) => !!s.grid && gridToLatLon(s.grid) != null).length,
-        txPaths: txLines.length,
-        // Counted before the calls the green lines already carry are left out: those are drawn too.
-        rxPaths: rxPaths(stations, []).length,
-        dxped: dxCards.length,
-        openings: prop?.openings?.length ?? 0,
-        flare: flareActive,
-        muf: mufStations.length,
-        mufBands: mufRingLines.length,
-        reach: reachLines.length,
+        ...rosterCounts,
+        ...propFacts(prop, txLines.length),
+        // No flux read (none yet, too old, or no network) is not a quiet sun.
+        flare: flareActive || (flareFlux == null ? null : false),
+        muf: sondes ? mufStations.length : null,
+        mufBands: sondes ? mufRingLines.length : null,
+        reach: sondes ? reachLines.length : null,
         ota: ota || otaKnown ? otaSpots.length + myParks.length : null,
         sats: sats === undefined ? null : (sats?.birds.length ?? 0),
-        aprs: aprs?.length ?? 0,
-        beam: beamAz != null,
+        beam: beamAz === undefined ? null : beamAz != null,
         coverage: (coverageDim === 'zones' ? workedZones : workedGrids)?.size ?? null,
         cap: pca === null ? 'none' : capPic,
         aurora: auroraOval == null ? null : auroraPic,

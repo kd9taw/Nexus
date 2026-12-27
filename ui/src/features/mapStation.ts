@@ -5,6 +5,7 @@
 // section on the air), the SELECTION (a click on a map, a roster or a decode) and the LOGBOOK's row being read.
 // The latest one the operator or the radio turned to is followed: a new contact, a new selection or a new row takes
 // the map, and when it ends the one before it comes back. A grid that lands later for the same call is no new turn.
+// A pick on a map of its own (a board's) is a turn like the others: a later contact takes the map from it.
 //
 // WHERE. The square the station itself gave (the exchange, the log row, the roster), a spot placed by its own
 // square, then the shack's own answer for the call (features/callBearing, read only: where Point would aim), and
@@ -15,7 +16,7 @@
 // is what the operator is looking at now, never a setting: App empties it when it starts.
 //
 // Nothing here selects a peer, tunes, or reaches a transmitter: App's active peer is only read.
-import { useMemo, useSyncExternalStore } from 'react'
+import { useMemo, useRef, useSyncExternalStore } from 'react'
 import { gridToLatLon, type LatLon } from '../grid'
 import { destinationPoint } from '../mapGeo'
 import type { PropagationSnapshot, Station } from '../types'
@@ -34,11 +35,15 @@ export interface MapFollow {
   contact: StationSeat | null
   selected: StationSeat | null
   log: StationSeat | null
-  /** Latest turn first. */
-  order: readonly StationSource[]
+  /** When each was turned to (ms): the latest leads. */
+  at: Readonly<Record<StationSource, number>>
 }
 
-const NOBODY: MapFollow = { contact: null, selected: null, log: null, order: ['contact', 'selected', 'log'] }
+const SOURCES: readonly StationSource[] = ['contact', 'selected', 'log']
+const NOBODY: MapFollow = { contact: null, selected: null, log: null, at: { contact: 0, selected: 0, log: 0 } }
+
+/** The stamp of a turn made now: after every turn already made, whatever the clock says. */
+const turnNow = (f: MapFollow) => Math.max(Date.now(), ...SOURCES.map((s) => f.at[s] + 1))
 
 /** A call as a seat, or null for none (`*` is the band's own channel, not a station). */
 export function seatOf(call: string | null | undefined, grid?: string | null): StationSeat | null {
@@ -51,17 +56,37 @@ export function turnTo(was: MapFollow, source: StationSource, seat: StationSeat 
   const old = was[source]
   if (old?.call === seat?.call && old?.grid === seat?.grid) return was
   const turned = seat != null && seat.call !== old?.call
-  return { ...was, [source]: seat, order: turned ? [source, ...was.order.filter((s) => s !== source)] : was.order }
+  return { ...was, [source]: seat, at: turned ? { ...was.at, [source]: turnNow(was) } : was.at }
 }
 
-/** The seat a map follows. `selectedCall` is the map's own selection: one the main window does not have (a board's
- *  own, features/widgets/selectionBus) is a click on this very map, and it leads. */
-export function seatToFollow(f: MapFollow, selectedCall: string | null): StationSeat | null {
+/** The seat a map follows. `selectedCall` is the map's own selection. One the main window does not have (a board's own,
+ *  features/widgets/selectionBus) was picked at `pickedAt`; not said, it leads. */
+export function seatToFollow(f: MapFollow, selectedCall: string | null, pickedAt = Infinity): StationSeat | null {
   const selected = seatOf(selectedCall)
-  if (selected && selected.call !== f.selected?.call) return selected
-  const now = { ...f, selected }
-  for (const s of f.order) if (now[s]) return now[s]
-  return null
+  const own = selected != null && selected.call !== f.selected?.call
+  let lead: { seat: StationSeat; at: number } | null = null
+  for (const s of SOURCES) {
+    const seat = s === 'selected' ? selected : f[s]
+    const at = s === 'selected' && own ? pickedAt : f.at[s]
+    // Of two at the same moment, what the main window was told of is the later.
+    if (seat && (!lead || at > lead.at || (at === lead.at && s !== 'selected'))) lead = { seat, at }
+  }
+  return lead?.seat ?? null
+}
+
+/** The last call picked on a map of this window, and when. A map drawn afresh over a pick that stands (Flat to 3D, a
+ *  board opened again) takes its time from here: that is no new turn. */
+let lastPick: { call: string | null; at: number } = { call: null, at: 0 }
+
+/** When this map's own selection was picked. */
+function usePickedAt(call: string | null, f: MapFollow): number {
+  const pick = useRef<typeof lastPick | null>(null)
+  if (pick.current?.call !== call) {
+    const fresh = pick.current != null || lastPick.call !== call
+    pick.current = fresh ? { call, at: turnNow(f) } : lastPick
+    if (call != null) lastPick = pick.current
+  }
+  return pick.current!.at
 }
 
 const listeners = new Set<() => void>()
@@ -80,11 +105,10 @@ export function mapFollow(): MapFollow {
     raw = localStorage.getItem(MAP_FOLLOW_KEY)
     if (raw === readRaw) return read
     const v = JSON.parse(raw ?? 'null') as Partial<Record<keyof MapFollow, unknown>> | null
-    const order = Array.isArray(v?.order) ? NOBODY.order.filter((s) => (v.order as unknown[]).includes(s)) : []
-    read =
-      order.length === NOBODY.order.length
-        ? { contact: seatFrom(v?.contact), selected: seatFrom(v?.selected), log: seatFrom(v?.log), order: v!.order as StationSource[] }
-        : NOBODY
+    const at = v?.at as Partial<Record<StationSource, unknown>> | null | undefined
+    read = SOURCES.every((s) => Number.isFinite(at?.[s]))
+      ? { contact: seatFrom(v?.contact), selected: seatFrom(v?.selected), log: seatFrom(v?.log), at: at as MapFollow['at'] }
+      : NOBODY
   } catch {
     read = NOBODY
   }
@@ -180,7 +204,8 @@ export function useMapStation(
   on = true,
 ): MapStation | null {
   const follow = useSyncExternalStore(subscribe, mapFollow)
-  const seat = on ? seatToFollow(follow, selectedCall) : null
+  const pickedAt = usePickedAt(selectedCall, follow)
+  const seat = on ? seatToFollow(follow, selectedCall, pickedAt) : null
   const known = seat ? knownPlace(seat, me, stations, prop) : null
   const ask = seat != null && me != null && (known == null || known.approx)
   const aim = useCallBearings(ask ? [seat.call] : NO_CALLS).get(seat?.call ?? '')

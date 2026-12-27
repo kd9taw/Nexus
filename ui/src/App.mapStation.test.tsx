@@ -3,16 +3,22 @@
 // THE MAIN WINDOW TELLS THE MAPS who is being worked and who is selected (features/mapStation): the FT contact with
 // its grid, the engine's active peer, and nothing left over from the last run.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { act, render, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 
+/** What the station answers: the FT contact until a test says otherwise. */
+const now = vi.hoisted(() => ({ snap: null as unknown, push: (_: unknown) => {} }))
 vi.mock('./api', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>()
   const { appApiAnswers, APP_SNAPSHOT } = await import('./appCockpits.testkit')
-  const snap = { ...APP_SNAPSHOT, activePeer: 'K1ABC', qso: { state: 'report', dxcall: 'VK2ABC', dxgrid: 'QF56' } }
+  now.snap = { ...APP_SNAPSHOT, activePeer: 'K1ABC', qso: { state: 'report', dxcall: 'VK2ABC', dxgrid: 'QF56' } }
   const auto: Record<string, unknown> = {}
   for (const k of Object.keys(actual)) auto[k] = typeof actual[k] === 'function' ? vi.fn(async () => ({})) : actual[k]
   const answers = appApiAnswers()
-  for (const k of ['getSnapshot', 'setOperatingMode', 'setArea', 'selectPeer', 'workSpot', 'setHuntTarget']) answers[k] = vi.fn(async () => snap)
+  for (const k of ['getSnapshot', 'setOperatingMode', 'setArea', 'selectPeer', 'workSpot', 'setHuntTarget']) answers[k] = vi.fn(async () => now.snap)
+  answers.subscribeSnapshot = vi.fn((fn: (s: unknown) => void) => {
+    now.push = fn
+    return () => {}
+  })
   return { ...auto, ...answers }
 })
 vi.mock('./toast', async (importOriginal) => ({
@@ -28,6 +34,7 @@ import App from './App'
 vi.setConfig({ testTimeout: 30_000 })
 
 beforeEach(() => {
+  cleanup()
   localStorage.clear()
   localStorage.setItem('nexus.features.v1', JSON.stringify({ profile: 'custom', enabled: { needed: true, connect: true } }))
   Object.defineProperty(window, 'innerWidth', { value: 1920, configurable: true })
@@ -54,5 +61,38 @@ describe('the station the maps follow, as the main window tells it', () => {
     expect(mapFollow().contact).toEqual({ call: 'VK2ABC', grid: 'QF56' })
     expect(mapFollow().selected?.call).toBe('K1ABC')
     expect(mapFollow().log).toBeNull()
+  })
+
+  it('in a contest on FT is the contest sequence’s station', async () => {
+    const { APP_SNAPSHOT } = await import('./appCockpits.testkit')
+    now.snap = { ...APP_SNAPSHOT, qso: null, fieldDay: { state: 'exchange', dxcall: 'VE3XYZ', running: false } }
+    window.location.hash = '#needed'
+    render(<App />)
+    await waitFor(() => expect(document.querySelector('.app.loading')).toBeNull())
+    await waitFor(() => expect(mapFollow().contact?.call).toBe('VE3XYZ'))
+  })
+
+  it('with JTTY on the air is the call in JTTY’s strip, never the one left in PSK’s', async () => {
+    const { APP_SNAPSHOT } = await import('./appCockpits.testkit')
+    const keyboard = (keyboardMode: string) => ({ ...APP_SNAPSHOT, radio: { ...APP_SNAPSHOT.radio, operatingMode: 'keyboard', keyboardMode } })
+    const typeIn = async (host: string, value: string) => {
+      const box = await waitFor(() => {
+        const e = document.querySelector(`${host} input.le-call`)
+        if (!e) throw new Error(`no strip in ${host}`)
+        return e
+      }, { timeout: 15_000 })
+      fireEvent.change(box, { target: { value } })
+    }
+    localStorage.setItem('nexus.features.v1', JSON.stringify({ profile: 'custom', enabled: { needed: true, connect: true, psk: true, jtty: true } }))
+    now.snap = keyboard('PSK31')
+    window.location.hash = '#psk'
+    render(<App />)
+    await typeIn('.psk-host', 'G4OLD')
+    await waitFor(() => expect(mapFollow().contact?.call).toBe('G4OLD'))
+    now.snap = keyboard('JTTY')
+    await act(async () => now.push(now.snap))
+    expect(mapFollow().contact).toBeNull()
+    await typeIn('.jtty-host', 'M0NEW')
+    await waitFor(() => expect(mapFollow().contact?.call).toBe('M0NEW'))
   })
 })

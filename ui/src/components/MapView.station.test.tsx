@@ -21,7 +21,8 @@ vi.mock('../api', () => ({
 
 import { MapView, invalidateCssVarCache } from './MapView'
 import * as api from '../api'
-import { DEFAULT_LAYERS, type LayerKey } from '../features/mapLayerTable'
+import * as ribbon from '../features/pathRibbon'
+import { DEFAULT_LAYERS, intentMapLayers, withoutOthers, type LayerKey } from '../features/mapLayerTable'
 import { publishStation, seatOf } from '../features/mapStation'
 import { MAP_LAYERS } from '../features/conditions/mapLayers'
 import { t } from '../i18n'
@@ -160,6 +161,52 @@ describe('the station the 2-D map follows', () => {
     expect(m.card()).toContain(t('map.path.noPosition'))
     expect(m.card()).not.toContain('°')
   })
+
+  it('says nothing of a position while the station is still being asked for it', async () => {
+    vi.mocked(api.rotatorBearingToCall).mockReturnValue(new Promise(() => {}))
+    const m = await map()
+    await tell('contact', seatOf('DL8YY'))
+    expect(api.rotatorBearingToCall).toHaveBeenCalledWith('DL8YY')
+    expect(m.card()).toBe('')
+    expect(m.row('paths')!.querySelector('.map-layer-note')).toBeNull()
+  })
+
+  it('a pick on this map alone gives way to a later contact, and comes back when that ends', async () => {
+    const m = await map({ selectedCall: 'DL1ABC' })
+    expect(m.card()).toContain('DL1ABC')
+    await tell('contact', seatOf('VK2ABC', 'QF56'))
+    expect(m.card()).toContain('VK2ABC')
+    // The map drawn afresh (Flat to 3D and back) is no new pick.
+    m.r.unmount()
+    const again = await map({ selectedCall: 'DL1ABC' })
+    expect(again.card()).toContain('VK2ABC')
+    await tell('contact', null)
+    expect(again.card()).toContain('DL1ABC')
+    // …and a pick made after the contact leads.
+    await tell('contact', seatOf('VK2ABC', 'QF56'))
+    vi.advanceTimersByTime(5)
+    await again.again({ selectedCall: 'JA1XYZ' })
+    expect(again.card()).toContain('JA1XYZ')
+  })
+
+  it('draws the selection’s line in its outlook’s inks, and nobody else’s', async () => {
+    const outlook = {} as never
+    const real = ribbon.ribbonFor
+    const seen = vi.spyOn(ribbon, 'ribbonFor').mockImplementation((a, b) => real(a, b, null))
+    const m = await map({ selectedCall: 'DL1ABC', outlook })
+    expect(seen.mock.lastCall![2]).toBe(outlook)
+    await tell('contact', seatOf('VK2ABC', 'QF56'))
+    expect(m.card()).toContain('VK2ABC')
+    expect(seen.mock.lastCall![2]).toBeNull()
+  })
+
+  it('a map inside another screen follows nobody and asks nothing', async () => {
+    vi.mocked(api.rotatorBearingToCall).mockClear()
+    const m = await map({ embedded: { focusSat: 'X' } })
+    await tell('contact', seatOf('DL7XX'))
+    expect(m.card()).toBe('')
+    expect(api.rotatorBearingToCall).not.toHaveBeenCalled()
+  })
 })
 
 describe('Only the station you work', () => {
@@ -175,6 +222,19 @@ describe('Only the station you work', () => {
     expect(m.row('stations')!.textContent).toContain(t('map.layer.why.hidden'))
     await act(async () => void fireEvent.click(tick))
     expect(m.words()).toContain('JA1XYZ')
+  })
+
+  it('leaves out every layer made of other stations, and stores the operator’s own ticks', async () => {
+    const m = await map({ selectedCall: 'DL1ABC' })
+    const others = ['liveSpots', 'stations', 'txPaths', 'rxPaths', 'dxped', 'ota', 'aprs', 'heat'] as const
+    for (const k of [...others, 'onlyStation'] as const) {
+      const box = m.row(k)!.querySelector<HTMLInputElement>('input[type=checkbox]')!
+      if (!box.checked) await act(async () => void fireEvent.click(box))
+    }
+    for (const k of others) expect(m.row(k)!.querySelector('.map-layer-note')?.textContent, k).toBe(t('map.layer.why.hidden'))
+    const stored = intentMapLayers('dx')
+    const drawn = withoutOthers(stored)
+    for (const k of others) expect([k, stored[k].visible, drawn[k].visible]).toEqual([k, true, false])
   })
 
   it('with nobody to show, the map says so', async () => {
@@ -193,7 +253,7 @@ describe('the 2-D Layers panel', () => {
 
   it('says beside a layer that is on why it draws nothing, tells the host, and falls silent when it draws', async () => {
     const heard = vi.fn()
-    const m = await map({ prop: null, stations: [], onLayerNotes: heard })
+    const m = await map({ prop: { ...PROP, spots: [] }, stations: [], onLayerNotes: heard })
     expect(m.row('liveSpots')!.textContent).toContain(t('map.layer.why.noSpots'))
     expect(m.row('paths')!.textContent).toContain(t('map.layer.why.noStation'))
     expect(heard.mock.lastCall![0].liveSpots).toBe(t('map.layer.why.noSpots'))
@@ -218,7 +278,37 @@ describe('the 2-D Layers panel', () => {
     await act(async () => void fireEvent.click(box))
     await act(async () => void fireEvent.click(box))
     expect(box.checked).toBe(true)
-    expect(m.row('pca')!.querySelector('.map-layer-note')).toBeNull()
+    expect(m.row('pca')!.querySelector('.map-layer-note')?.textContent).toBe(t('map.layer.why.noData'))
     vi.mocked(api.getPca).mockResolvedValue(null)
+  })
+
+  // Before the first answer, offline, and with no feed answering at all: nothing is known, and no row says otherwise.
+  for (const [name, prop] of [
+    ['before the first answer', null],
+    ['offline', { ...PROP, source: 'offline', spots: [] }],
+    ['with a feed missing', { ...PROP, source: 'partial', spots: [] }],
+    ['on an old answer', { ...PROP, source: 'cached', spots: [] }],
+  ] as const) {
+    it(`${name}, a layer has no data yet, and never states a fact`, async () => {
+      const never = () => new Promise<never>(() => {})
+      for (const f of [api.getAurora, api.getPca, api.getSatellites, api.getOtaMapSpots, api.getPotaActivator]) vi.mocked(f as () => Promise<never>).mockImplementation(never)
+      const m = await map({ prop: prop as never, stations: [], muf: [], xrayLong: null })
+      const feeds = ['liveSpots', 'heat', 'txPaths', 'dxped', 'openings', 'flare', 'muf', 'mufBands', 'reach', 'ota', 'sats', 'pca', 'aurora'] as const
+      for (const k of feeds) {
+        const box = m.row(k)!.querySelector<HTMLInputElement>('input[type=checkbox]')!
+        if (!box.checked) await act(async () => void fireEvent.click(box))
+        expect([k, m.row(k)!.querySelector('.map-layer-note')?.textContent]).toEqual([k, t('map.layer.why.noData')])
+      }
+    })
+  }
+
+  it('with every feed answering, an empty one is a fact', async () => {
+    const m = await map({ prop: { ...PROP, spots: [] }, xrayLong: 1e-7 })
+    const said = { liveSpots: 'noSpots', txPaths: 'notHeard', openings: 'noOpening', flare: 'noFlare' } as const
+    for (const [k, why] of Object.entries(said)) {
+      const box = m.row(k as LayerKey)!.querySelector<HTMLInputElement>('input[type=checkbox]')!
+      if (!box.checked) await act(async () => void fireEvent.click(box))
+      expect(m.row(k as LayerKey)!.querySelector('.map-layer-note')?.textContent).toBe(t(`map.layer.why.${why}` as never))
+    }
   })
 })

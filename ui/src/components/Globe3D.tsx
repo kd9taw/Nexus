@@ -77,7 +77,7 @@ import { spotTooltip } from '../propViz'
 import { txPaths, rxPaths } from '../features/mapPaths'
 import { ribbonFor } from '../features/pathRibbon'
 import { useMapStation } from '../features/mapStation'
-import { layerNotes, type LayerNotes } from '../features/layerNotes'
+import { layerNotes, propFacts, type LayerNotes } from '../features/layerNotes'
 import { globeEntry } from '../features/conditions/mapLayers'
 import type { RibbonInk } from '../features/pathRoute'
 import { t, type MessageKey } from '../i18n'
@@ -1862,6 +1862,7 @@ function Globe3DView({
   useEffect(() => {
     if (!show.coverage) {
       setWorkedGrids([])
+      setCoverageKnown(false)
       return
     }
     let live = true
@@ -2120,11 +2121,12 @@ function Globe3DView({
     }
     const me = qth && onGlobe(qth.lat, qth.lon)
     // THE STATION THE GLOBE FOLLOWS: the 2-D map's mark, a ring and its call, the ring dashed where only its country
-    // is known. Drawn here with the tag, so it keeps its size and stays legible however far the globe is.
+    // is known, which the words beside it say (this globe has no corner card). Drawn here with the tag, so it keeps its size and stays legible however far the globe is.
     const dx = station?.ll && (show.paths || show.onlyStation) ? onGlobe(station.ll.lat, station.ll.lon, SPOT_ALT) : null
     const dxFont = `600 ${Math.round(12 * k)}px system-ui`
     ctx.font = dxFont
-    const dxWide = dx && station ? ctx.measureText(station.call).width : 0
+    const dxWords = station ? (station.approx ? `${station.call} (${t('map.path.approx')})` : station.call) : ''
+    const dxWide = dx ? ctx.measureText(dxWords).width : 0
     const placed = markers.map((m) => ({ v: onGlobe(m.lat, m.lon, m.alt), r: m.r }))
     const wedgesOn = show.openings && qth ? wedges : []
     const nameSize = new Map(wedgesOn.map((wedge) => [wedge, wedgeTagSize(ctx, wedge, k)]))
@@ -2231,9 +2233,9 @@ function Globe3DView({
         ctx.lineJoin = 'round'
         ctx.strokeStyle = paper
         ctx.lineWidth = 3
-        ctx.strokeText(station.call, dxLeft, dxAt[1])
+        ctx.strokeText(dxWords, dxLeft, dxAt[1])
         ctx.fillStyle = ribbonInk(null)
-        ctx.fillText(station.call, dxLeft, dxAt[1])
+        ctx.fillText(dxWords, dxLeft, dxAt[1])
       }
     }
     scene.onBeforeRender = draw
@@ -2323,20 +2325,26 @@ function Globe3DView({
   // context needs a frame, and this globe's loop sleeps while nothing changes.
   const paused = useGlobeWebgl(globeRef, ready, () => kickRef.current())
 
+  const rosterCounts = useMemo(
+    () => ({
+      located: (stations ?? []).filter((s) => !!s.grid && gridToLatLon(s.grid) != null).length,
+      rxPaths: rxPaths(stations ?? [], []).length,
+    }),
+    [stations],
+  )
+  const spotFacts = useMemo(() => propFacts(prop ?? null, txPaths(spots).length), [prop, spots])
   // Why each layer that is on draws nothing now (features/layerNotes): the 2-D map's rule, on this panel's rows and in
   // a board bar's Layers menu. By the menu's ids.
   const notes = layerNotes(LAYER_ROWS.filter((r) => (r.k === 'aurora' ? auroraOn : picks[r.k])).map((r) => globeEntry(r.k).id), {
     kind: '3d',
     station,
     only: picks.onlyStation,
-    spots: spots.length,
-    located: (stations ?? []).filter((s) => !!s.grid && gridToLatLon(s.grid) != null).length,
-    txPaths: txPaths(spots).length,
-    rxPaths: rxPaths(stations ?? [], []).length,
-    dxped: prop?.dxpeditions?.workableNow?.length ?? 0,
-    openings: prop?.openings?.length ?? 0,
-    flare: flareFoot != null,
-    muf: (muf ?? []).filter((m) => m.mufMhz != null).length,
+    ...rosterCounts,
+    ...spotFacts,
+    // No flux read (none yet, too old, or no network) is not a quiet sun.
+    flare: flareFoot != null || ((replayAt != null ? replayX?.flux : xrayLong) == null ? null : false),
+    // The ionosonde feed always has sounders in it: an empty list is one that did not answer.
+    muf: muf?.length ? muf.filter((m) => m.mufMhz != null).length : null,
     sats: sats === undefined ? null : (sats?.birds.length ?? 0),
     coverage: coverageKnown ? workedGrids.length : null,
     pass: livePass != null,

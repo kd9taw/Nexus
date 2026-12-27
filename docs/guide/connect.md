@@ -136,15 +136,30 @@ layers, the ones that board is about: click a chip to turn its layer on or off.
 ticked is that board's starting set, not a recommendation.*
 
 Rest the mouse on a layer's name, here or in the map's own Layers panel, to read what it draws. A
-layer that is on but has nothing to draw says why under its name, such as "no spots right now".
+layer that is on but has nothing to draw says why under its name, such as "no spots right now". "No
+data yet" means that Nexus does not know: the first answer has not come, or there is no network.
 
 **The station you work.** **Line to the station you work** draws the short and the long path from
 you to one station and marks it with a ring and its call; the bearing and distance stand in the
 map's top right corner. The station is the one you turned to last: the station in your contact, the
 station you selected, or the contact you are reading in the Logbook. When that ends, the one before
-it comes back. The Logbook's contact counts while the Logbook is open, so have the map in its own
-window to see it. If only the country is known, the ring is dashed at the country's centre and the
-corner says **approximate**; if nothing is known, it says **position not known**.
+it comes back. A station you pick on a board's own map is a turn like the others: a contact you start
+later takes that map too. The Logbook's contact counts while the Logbook is open, so have the map in
+its own window to see it. If only the country is known, the ring is dashed at the country's centre and
+the corner says **approximate**; if nothing is known, it says **position not known**. In 3D, which has
+no such corner, **approximate** stands beside the call, and a position that is not known is said under
+the layer's name.
+
+The contact is the one of the screen on the air:
+
+- **FT8, FT4 and Tempo:** the station the sequence is working, in a contest or Field Day too. After
+  the 73 it stays on the map until the next contact, or until you turn to another station.
+- **JS8, CW, Phone, RTTY, PSK and JTTY:** the call in that screen's log strip. The CW and Phone strips
+  close with their screen, so there have the map on the board or in its own window.
+- **The Contest screen, the contest logger window and Satellites:** the call typed there, while it
+  stands.
+- **SSTV and APRS** have no contact. A call left behind in another screen's strip is never shown for
+  them.
 
 **Only the station you work** leaves out every other station: spots, decodes, paths, DXpeditions,
 parks, APRS stations and band heat. The other layers' ticks stay as they are, and unticking it brings everything
