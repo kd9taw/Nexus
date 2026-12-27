@@ -190,6 +190,32 @@ fn reported_at(s: &FlexScene, what: Press, mhz: f64, from: Instant) -> Option<In
     at.map(|(t, _)| *t)
 }
 
+/// A press nothing ended keys once, after the report it waited for, or not at all where the wait ran
+/// out ([`Due`]).
+fn judge(s: &FlexScene, what: Press, mhz: f64, late: u64, from: Instant, due: Due) {
+    let report = reported_at(s, what, mhz, from);
+    let keys = keyed_at(s, from);
+    let told = format!(
+        "{what:?}, {late} ms late, {due:?}: the report {:?} and the keys {:?} after the press \
+         (PTT taken {}, refused {}, said {:?}): {:?}",
+        report.map(|r| r - from),
+        keys.iter().map(|k| *k - from).collect::<Vec<_>>(),
+        s.state.manual_ptt_applied,
+        s.state.manual_ptt_refused,
+        s.engine.lock().unwrap().snapshot().radio.audio_error,
+        sent_since(s, from)
+    );
+    assert!(
+        keys.iter().all(|k| report.is_some_and(|r| r <= *k)),
+        "keyed before the report: {told}"
+    );
+    match due {
+        Due::Key => assert_eq!(keys.len(), 1, "{told}"),
+        Due::Refusal => assert_eq!(keys.len(), 0, "{told}"),
+        Due::Either => assert!(keys.len() <= 1, "{told}"),
+    }
+}
+
 /// ⭐ A Stop 0 to 400 ms after the press, in steps of 20 ms, with the radio's report `late`: a Stop
 /// that came before the report the key waits for is never followed by that key. (One that comes
 /// after it can still cross a key already on its way, as on every radio.)
@@ -240,24 +266,7 @@ fn stop_against_a_waiting_key(what: Press) {
                 if due == Due::Key {
                     press_again_if_the_mic_was_not_back(&mut s, what);
                 }
-                let report = reported_at(&s, what, mhz, from);
-                let keys = keyed_at(&s, from);
-                let told = format!(
-                    "{what:?}, {late} ms late, {due:?}: the report {:?} and the keys {:?} after \
-                     the press: {:?}",
-                    report.map(|r| r - from),
-                    keys.iter().map(|k| *k - from).collect::<Vec<_>>(),
-                    sent_since(&s, from)
-                );
-                assert!(
-                    keys.iter().all(|k| report.is_some_and(|r| r <= *k)),
-                    "keyed before the report: {told}"
-                );
-                match due {
-                    Due::Key => assert_eq!(keys.len(), 1, "{told}"),
-                    Due::Refusal => assert_eq!(keys.len(), 0, "{told}"),
-                    Due::Either => assert!(keys.len() <= 1, "{told}"),
-                }
+                judge(&s, what, mhz, late, from, due);
                 s.engine.lock().unwrap().halt_tx();
                 s.run(300);
             }
@@ -328,6 +337,7 @@ fn whatever_ends_an_over_ends_one_whose_key_waits() {
         }),
         ("another section", |e, _| e.set_operating_mode("cw", false)),
         (A_NEW_LINK, |_, _| ()),
+        // Last: the key is out at the end of it.
         ("nothing", |_, _| ()),
     ];
     let whats = [Press::Over, Press::Continuous, Press::Tune, Press::Leaving];
@@ -339,19 +349,39 @@ fn whatever_ends_an_over_ends_one_whose_key_waits() {
                 at_rest(&mut s, 14.080, 150);
                 let from = Instant::now();
                 press(&s, what, 14.080);
+                if how == "nothing" {
+                    let due = run_and_judge(&mut s, what, 14.080, from, 1_580);
+                    if due == Due::Key {
+                        press_again_if_the_mic_was_not_back(&mut s, what);
+                    }
+                    judge(&s, what, 14.080, 150, from, due);
+                    continue;
+                }
                 // The loop has seen the press, and its key waits.
                 s.run(60);
                 end(&mut s.engine.lock().unwrap(), what);
+                let mut ended = Instant::now();
                 s.run(20);
                 if how == A_NEW_LINK {
                     replace_the_link(&mut s);
+                    ended = Instant::now();
                 }
                 s.run(1_500);
-                if how == "nothing" {
-                    press_again_if_the_mic_was_not_back(&mut s, what);
+                // By the order of the log: on a slow pass the report can come before the end does,
+                // and the key with it. Then the end takes that key back.
+                let report = reported_at(&s, what, 14.080, from);
+                for key in keyed_at(&s, from) {
+                    let told = format!(
+                        "{what:?}, {how}: the report {:?}, the end {:?} and the key {:?} after the \
+                         press",
+                        report.map(|r| r - from),
+                        ended - from,
+                        key - from
+                    );
+                    assert!(report.is_some_and(|r| r <= ended.min(key)), "{told}");
+                    let unkey = |(t, e): &(Instant, SimEvent)| *t >= key && command(e, "xmit 0");
+                    assert!(s.log().iter().any(unkey), "never taken back: {told}");
                 }
-                let keys = keyed_at(&s, from).len();
-                assert_eq!(keys, usize::from(how == "nothing"), "{what:?}, {how}");
                 s.engine.lock().unwrap().halt_tx();
                 s.run(300);
             }
