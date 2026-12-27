@@ -77,9 +77,9 @@ const HOME: MapView3 = { zoom: 1, rotate: null, panX: 0, panY: 0 }
 const DUSK = Date.UTC(2026, 8, 19, 18, 0)
 
 beforeEach(() => {
-  // The clock stands still: a name on the map keeps off the sun and the moon, so by the real one a test here went red
-  // in the hours the moon stood where it looks for a name.
-  vi.useFakeTimers({ now: DUSK, toFake: ['Date'] })
+  // The clock stands still, with the sun and the moon together over New Guinea: a name on the map keeps off them, and by the
+  // real clock a test here went red in the hours the moon stood where it looks for a name.
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 9, 2, 20), toFake: ['Date'] })
   localStorage.clear()
   opsOf.clear()
   feeds.sats = null

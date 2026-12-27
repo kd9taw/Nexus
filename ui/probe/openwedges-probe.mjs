@@ -214,6 +214,9 @@ const until = async (p, what, expr, ms = 120_000) => {
   await shot(p, `never ${what}`)
   throw new Error(`never: ${what}. ${why}`)
 }
+/** Every page's clock starts here, with the sun and the moon together over New Guinea, far from both stations, and runs on: a
+ *  name keeps off them, and by the real clock a control went red in the hours the moon stood where a name goes. */
+const CLOCK = `{ const Real = Date, off = ${Date.UTC(2026, 11, 9, 2, 20)} - Real.now(); globalThis.Date = class extends Real { constructor(...a) { if (a.length) super(...a); else super(Real.now() + off) } static now() { return Real.now() + off } } }`
 /** The app in a Chrome started at two device pixels per CSS pixel. A page only told so by the protocol is not enough: there
  *  the 2-D maps' canvas is measured at one. */
 let app2 = null
@@ -223,7 +226,7 @@ async function open(grid, map, script = RECORD, scale = 1, more = {}, { on = app
   const p = await (scale === 2 ? app2 : on).openPage('connect', { ...size, scale: scale === 2 ? 0 : 1 }, { ...more, ...SEEN, 'nexus.units': 'metric', 'nexus.connect.intents': JSON.stringify({ dx: { map: map === '3-D' ? '3d' : map } }) })
   await p.call('Page.enable', {})
   const [f, g, d, e] = [grid.charCodeAt(0) - 65, grid.charCodeAt(1) - 65, +grid[2], +grid[3]]
-  for (const source of [GPU, script, `window.__grid = '${grid}'; window.__qth = [${g * 10 - 90 + e + 0.5}, ${f * 20 - 180 + d * 2 + 1}]`]) await p.call('Page.addScriptToEvaluateOnNewDocument', { source })
+  for (const source of [CLOCK, GPU, script, `window.__grid = '${grid}'; window.__qth = [${g * 10 - 90 + e + 0.5}, ${f * 20 - 180 + d * 2 + 1}]`]) await p.call('Page.addScriptToEvaluateOnNewDocument', { source })
   await p.call('Page.reload', {})
   return p
 }
