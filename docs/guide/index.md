@@ -132,7 +132,7 @@ operating screen is drawn the same way: the radio at the top, the transmit strip
 under it, your panels in the middle, the dock at the foot. [Coming from 1.25](whats-moved.md#the-frame-on-every-screen)
 has the table of which section is in which area.
 
-Fourteen panels tear off into their own OS window — see
+Sixteen panels tear off into their own OS window — see
 [Windows you can tear off](#windows-you-can-tear-off) below.
 
 ## The sections
@@ -350,7 +350,7 @@ the middle of a contact. With Alt, Ctrl or Cmd held a key is left to the system.
 
 ## Windows you can tear off
 
-Fifteen panels open in their own OS window for a multi-monitor shack. The
+Sixteen panels open in their own OS window for a multi-monitor shack. The
 control sits on the panel's own header — **⧉ Pop out** in most places, **↗ Pop out**
 on Memories, **⧉ Pop out board** on the club band board, and a bare **⧉**
 on Operate and Satellites. Where a panel has no such control, it does not

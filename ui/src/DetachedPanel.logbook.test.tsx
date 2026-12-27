@@ -226,7 +226,7 @@ describe('Log QSO left open, a new contact', () => {
     ['band', t('logbook.field.band.label'), '2m', ['2m', '14.0740', 'FT8']],
     ['frequency', t('logbook.field.freq.label'), '14.0800', ['20m', '14.0800', 'FT8']],
     ['mode', t('logbook.field.mode.label'), 'SSB', ['20m', '14.0740', 'SSB']],
-  ])('a %s set by hand holds all three; set back, the radio is followed again', async (_which, label, value, stands) => {
+  ])('a %s set by hand holds all three, and set back to what the radio had it is still the hand’s', async (_which, label, value, stands) => {
     await open()
     pressForm('logbook.form.open')
     const was = field(label).value
@@ -235,7 +235,7 @@ describe('Log QSO left open, a new contact', () => {
     expect(seeded()).toEqual(stands)
     type(label, was)
     await radio(CW30)
-    expect(seeded()).toEqual(['30m', '10.1150', 'CW'])
+    expect(seeded()).toEqual(['20m', '14.0740', 'FT8'])
   })
 
   it('a radio that says the same again changes nothing, and one tuned off the bands leaves the band empty', async () => {
@@ -293,6 +293,115 @@ describe('Log QSO left open, a new contact', () => {
     expect(vi.mocked(api.editQsoById)).toHaveBeenCalledTimes(1)
     pressForm('logbook.form.open')
     expect([field(CALL).value, ...seeded()]).toEqual(['', '40m', '7.0250', 'CW'])
+  })
+})
+
+// WHAT WAS TYPED BY HAND STAYS FOR THE RUN, whatever the radio does and however the form was left; a form nobody touched is
+// where the radio is. Every state of the form against every move of the radio, in the main window's Logbook.
+describe('Log QSO: the band, frequency and mode in every state of the form', () => {
+  type Radio = [band: string, mhz: number, mode: string]
+  const START: Radio = ['20m', 14.25, 'SSB']
+  const TYPED = ['2m', '144.3000', 'FM']
+  const MOVES: [string, Radio][] = [
+    ['the dial moved 100 Hz', ['20m', 14.2501, 'SSB']],
+    ['the band changed', ['40m', 7.2, 'SSB']],
+    ['the mode changed', ['20m', 14.25, 'CW']],
+    ['another radio chosen', ['6m', 50.313, 'FT8']],
+  ]
+  const boxes = (r: Radio) => [r[0], r[1].toFixed(4), r[2]]
+  const at = (r: Radio) => <Logbook logTick={1} defaultBand={r[0]} defaultFreqMhz={r[1]} defaultMode={r[2]} />
+  const type = (label: string, value: string) => fireEvent.change(field(label), { target: { value } })
+  const CALL = t('logbook.field.call.label')
+  const byHand = () => {
+    type(t('logbook.field.band.label'), TYPED[0])
+    type(t('logbook.field.freq.label'), TYPED[1])
+    type(t('logbook.field.mode.label'), TYPED[2])
+  }
+  const log = async (call: string) => {
+    type(CALL, call)
+    fireEvent.submit(document.querySelector('.logbook-form')!)
+    await settle()
+    const calls = vi.mocked(api.logQso).mock.calls
+    const q = calls[calls.length - 1][0]
+    expect(q.call).toBe(call)
+    return [q.band, q.freqMhz.toFixed(4), q.mode]
+  }
+  const openForm = () => pressForm('logbook.form.open')
+  const closeForm = () => pressForm('logbook.form.close')
+  const correct = async () => {
+    fireEvent.click(document.querySelector<HTMLElement>('.logbook-row:not(.head) .log-rowedit')!)
+    await settle()
+    expect(field(CALL).value).toBe('DL1ABC')
+  }
+  type State = { before: () => unknown; after?: () => unknown; untouched: 'now' | 'start' }
+  const STATES: [string, State][] = [
+    ['open', { before: () => {}, untouched: 'now' }],
+    ['closed and opened', { before: closeForm, after: openForm, untouched: 'now' }],
+    ['two logged, opened', { before: async () => { await log('W1AW'); openForm(); await log('W2AW') }, after: openForm, untouched: 'now' }],
+    ['a contact corrected and closed, opened', { before: async () => { closeForm(); await correct(); closeForm() }, after: openForm, untouched: 'now' }],
+    ['a contact corrected and saved, opened', {
+      before: async () => { closeForm(); await correct(); fireEvent.submit(document.querySelector('.logbook-form')!); await settle() },
+      after: openForm, untouched: 'now',
+    }],
+    ['a contact’s own band corrected over the open form, closed, opened', {
+      before: async () => { await correct(); type(t('logbook.field.band.label'), '80m'); closeForm() }, after: openForm, untouched: 'now',
+    }],
+    ['call typed', { before: () => type(CALL, 'K1ABX'), after: () => type(CALL, ''), untouched: 'start' }],
+  ]
+  const ROWS = STATES.flatMap(([state, s]) => MOVES.flatMap(([move, to]) => [true, false].map((hand) => ({ state, s, move, to, hand, fields: hand ? 'typed by hand' : 'untouched' }))))
+
+  it.each(ROWS)('$state, $fields, $move', async ({ s, to, hand }) => {
+    const v = render(at(START))
+    await waitFor(() => expect(document.body.textContent).toContain('DL1ABC'))
+    await settle()
+    openForm()
+    if (hand) byHand()
+    await s.before()
+    v.rerender(at(to))
+    await settle()
+    await s.after?.()
+    await settle()
+    const want = hand ? TYPED : boxes(s.untouched === 'now' ? to : START)
+    expect(seeded()).toEqual(want)
+    expect(await log('W3AW')).toEqual(want)
+  })
+
+  it.each(MOVES)('never opened, %s, then Log QSO: the radio’s', async (_move, to) => {
+    const v = render(at(START))
+    await settle()
+    v.rerender(at(to))
+    openForm()
+    expect(await log('W3AW')).toEqual(boxes(to))
+  })
+
+  it('in its own window: a run typed by hand stays on its band while the radio moves between two contacts', async () => {
+    await open()
+    openForm()
+    byHand()
+    expect(await log('W1AW')).toEqual(TYPED)
+    await radio({ dialMhz: 14.0741 })
+    openForm()
+    expect(await log('W2AW')).toEqual(TYPED)
+    await radio({ operatingMode: 'cw', band: '40m', dialMhz: 7.025 })
+    openForm()
+    expect(await log('W3AW')).toEqual(TYPED)
+  })
+
+  it('two windows: a run typed in one does not hold the other', async () => {
+    const both = (r: Radio) => <><div data-testid="window">{at(r)}</div><div data-testid="window">{at(r)}</div></>
+    const v = render(both(START))
+    await settle()
+    const [one, two] = screen.getAllByTestId('window').map((w) => within(w))
+    const press = (w: typeof one, k: 'logbook.form.open' | 'logbook.form.close') => fireEvent.click(w.getByRole('button', { name: t(k) }))
+    const band = (w: typeof one) => (w.getByLabelText(t('logbook.field.band.label')) as HTMLInputElement).value
+    press(one, 'logbook.form.open')
+    press(two, 'logbook.form.open')
+    fireEvent.change(one.getByLabelText(t('logbook.field.band.label')), { target: { value: '2m' } })
+    press(one, 'logbook.form.close')
+    v.rerender(both(['40m', 7.2, 'SSB']))
+    await settle()
+    press(one, 'logbook.form.open')
+    expect([band(one), band(two)]).toEqual(['2m', '40m'])
   })
 })
 

@@ -396,7 +396,6 @@ function LogSub() {
 }
 
 type RadioFields = Pick<DraftQso, 'band' | 'freq' | 'mode'>
-const sameRadio = (a: RadioFields, b: RadioFields) => a.band === b.band && a.freq === b.freq && a.mode === b.mode
 
 /** A new contact's form with nothing typed; its band, frequency and mode are the radio's. */
 const EMPTY_DRAFT: Omit<DraftQso, keyof RadioFields> = {
@@ -456,6 +455,8 @@ export function Logbook({
   // What a new contact takes from the radio, as the boxes hold it.
   const radioNow: RadioFields = { band: defaultBand, freq: defaultFreqMhz.toFixed(4), mode: defaultMode }
   const [draft, setDraft] = useState<DraftQso>(() => ({ ...EMPTY_DRAFT, ...radioNow }))
+  // The three as they stand in a new contact's form since one of them was changed by hand; null until then.
+  const byHand = useRef<RadioFields | null>(null)
   const [err, setErr] = useState<string | null>(null)
   // Operators present in the log (#25) — drives whether the per-operator export is offered.
   // Recomputed when the log size changes, which is when a new operator can first appear.
@@ -995,6 +996,9 @@ export function Logbook({
   const setField = (k: keyof DraftQso, v: string) => {
     setErr(null)
     setDraft((prev) => ({ ...prev, [k]: v }))
+    if (!editing && (k === 'band' || k === 'freq' || k === 'mode')) {
+      byHand.current = { band: draft.band, freq: draft.freq, mode: draft.mode, [k]: v }
+    }
   }
   // Marks the time box while what is in it is not a 24-hour UTC time; saving then refuses.
   const whenTimeBad = draft.whenTime.trim() !== '' && parseUtcTime(draft.whenTime) === null
@@ -1105,21 +1109,21 @@ export function Logbook({
   // went in the log on those. So the three follow the radio while the form is open for a new contact, and stand still
   //   · from the first letter of the call: that contact is being made on what the boxes say. A call taken out to be typed
   //     again leaves them as they are; only the radio's next move is followed;
-  //   · once one of the three is changed by hand (it is no longer what was taken from the radio): all three;
+  //   · once one of the three is changed by hand: all three, for as long as this Logbook is on screen. A run of old
+  //     contacts stays on the band typed for it, over every contact logged, the form closed and opened, and one of them
+  //     corrected on the way. What was changed is remembered (`byHand`), not told from the values: a band typed back to
+  //     the radio's was typed too;
   //   · always, for a contact being corrected.
-  // Pressing Log QSO with no call typed takes them where the radio has moved since they were last taken, so a band typed
-  // for a run of old contacts stays. The time is not held here: both boxes empty is the moment the contact is logged.
-  const taken = useRef(radioNow)
-  const takeRadio = () => {
-    taken.current = radioNow
-    setDraft((prev) => ({ ...prev, ...radioNow }))
+  // The time is not held here: both boxes empty is the moment the contact is logged.
+  const follow = () => {
+    if (!editing && !byHand.current && !draft.call.trim()) setDraft((prev) => ({ ...prev, ...radioNow }))
   }
   useEffect(() => {
-    if (showForm && !editing && !draft.call.trim() && sameRadio(draft, taken.current)) takeRadio()
+    if (showForm) follow()
     // eslint-disable-next-line react-hooks/exhaustive-deps -- on the radio's move only, never on a box's
   }, [radioNow.band, radioNow.freq, radioNow.mode])
   const openForm = () => {
-    if (!sameRadio(taken.current, radioNow) && !draft.call.trim()) takeRadio()
+    follow()
     setShowForm(true)
   }
   const cancelForm = () => {
@@ -1127,10 +1131,7 @@ export function Logbook({
     setEditing(null)
     setErr(null)
     // A correction leaves nothing of its contact behind, saved or not: the next Log QSO is a new contact.
-    if (editing) {
-      taken.current = radioNow
-      setDraft({ ...EMPTY_DRAFT, ...radioNow })
-    }
+    if (editing) setDraft({ ...EMPTY_DRAFT, ...(byHand.current ?? radioNow) })
   }
 
   // Manual (re-)push of one logged QSO to QRZ — the VERIFICATION path: push a
