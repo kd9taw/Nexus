@@ -431,3 +431,46 @@ describe('a screen reader is not told what Nexus has just said', () => {
     })
   }
 })
+
+describe('a sound file plays at about the level of the beep', () => {
+  const RATE = 48_000
+  const file = (secs: number, at: (t: number) => number): SoundClip => ({
+    rate: RATE,
+    samples: Array.from({ length: secs * RATE }, (_, i) => Math.round(Math.max(-1, Math.min(1, at(i / RATE))) * 32767)),
+  })
+  const sine = (hz: number, t: number) => Math.sin(2 * Math.PI * hz * t)
+  /** The loudest 50 ms, in dB below full scale, found by looking at every millisecond. */
+  const loudest = (samples: number[]) => {
+    const sum = [0]
+    for (const s of samples) sum.push(sum[sum.length - 1] + (s / 32768) ** 2)
+    let best = 0
+    for (let i = 0; i < samples.length; i += RATE / 1000) best = Math.max(best, sum[Math.min(samples.length, i + RATE / 20)] - sum[i])
+    return 10 * Math.log10(best / (RATE / 20))
+  }
+  // The envelope `note` gives a beep: 0.18 at 10 ms, and down to nothing at 220 ms.
+  const beep = file(0.25, (t) => (t < 0.01 ? 1e-4 * 1800 ** (t / 0.01) : t < 0.22 ? 0.18 * 1800 ** (-(t - 0.01) / 0.21) : 0) * sine(880, t))
+  // Syllables of a voice, four a second with a pause after every third, and a chord struck twice a second.
+  const speech = (t: number) => (Math.floor(t * 4) % 4 === 3 ? 0 : 0.35 * Math.sin(Math.PI * ((t * 4) % 1)) * (sine(150, t) + 0.8 * sine(450, t) + 0.6 * sine(1200, t) + 0.4 * sine(2400, t)))
+  const music = (t: number) => 0.3 * Math.exp(-3 * ((t * 2) % 1)) * (sine(262, t) + sine(330, t) + sine(392, t))
+  const FILES6: Array<[string, SoundClip, 'down' | 'as it is']> = [
+    ['full-scale tone', file(2, (t) => sine(880, t)), 'down'],
+    ['speech', file(3, speech), 'down'],
+    ['music', file(3, music), 'down'],
+    ['one loud click in silence', file(2, (t) => (t >= 1 && t < 1.005 ? sine(1000, t) : 0)), 'down'],
+    ['very quiet', file(2, (t) => 0.01 * sine(880, t)), 'as it is'],
+    ['clipped', file(2, (t) => 8 * sine(880, t)), 'down'],
+  ]
+  for (const [what, clip, how] of FILES6) {
+    it(what, async () => {
+      FILES['/s/level.wav'] = clip
+      await use({ soundTones: { myCall: 'file' }, soundFiles: { myCall: '/s/level.wav' } })
+      await alert('myCall')
+      const { level } = played[0]
+      const beside = loudest(clip.samples) + 20 * Math.log10(level) - loudest(beep.samples)
+      if (how === 'down') {
+        expect(level).toBeLessThan(1)
+        expect(Math.abs(beside), 'dB beside the beep').toBeLessThan(1)
+      } else expect(level).toBe(1)
+    })
+  }
+})

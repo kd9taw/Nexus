@@ -13,6 +13,7 @@
 import { useEffect } from 'react'
 import { alertSoundSamples, alertSpeechSamples, clientStatus, isTauri } from './api'
 import {
+  levelBesideBeep,
   playClip,
   setOwnClips,
   soundChoiceOf,
@@ -94,7 +95,8 @@ function withSound(clip: SoundClip, reason: string): SoundClip {
 
 async function fileClip(path: string, always: boolean): Promise<SoundClip | undefined> {
   try {
-    return withSound(await inTime(alertSoundSamples(path)), 'badFormat')
+    const clip = withSound(await inTime(alertSoundSamples(path)), 'badFormat')
+    return { ...clip, level: levelBesideBeep(clip) }
   } catch (reason) {
     const why = whyNot(reason)
     tell(`${path}\n${why}`, t('alerts.sound.fileFailed', { file: js8SoundFileName(path), reason: why }), always)

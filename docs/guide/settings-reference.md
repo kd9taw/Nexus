@@ -3159,7 +3159,8 @@ is not there while the sounds can play.
   a message says so and the standard tone plays. The same goes for a computer with no voice for
   the language: Windows and macOS can add one in their speech settings, and on Linux install
   `espeak-ng`.
-- Your files and the voice follow **Volume**. Just before one starts Nexus checks two things: that
+- Your files and the voice follow **Volume**. A sound file is played at about the level of the
+  standard beep: one recorded louder is turned down, and a quiet one stays as it is. Just before one starts Nexus checks two things: that
   it does not see the radio transmitting, and that the computer's default output is not, and
   cannot be, a radio's transmit audio. While one plays it goes on checking, about five times a
   second. How long a sound can go on after you key depends on what keys the radio:

@@ -129,6 +129,34 @@ export const SOUND_WORDS: Record<SoundId, readonly SpokenWords[]> = {
 export interface SoundClip {
   rate: number
   samples: number[]
+  /** How far it is turned down before the volume, 1 or absent for not at all (`levelBesideBeep`). */
+  level?: number
+}
+
+/** The level (RMS, full scale 1) of the loudest 50 ms of a standard beep, `note`'s 0.18 peak and fall. */
+const BEEP_LEVEL = 0.0677
+
+/**
+ * How far to turn a recording down so that its loudest 50 ms are as strong as a beep's: a tone
+ * recorded at full scale is 20 dB above it. A quieter one stays as it is, never raised. By the RMS and
+ * not the peak, which says little about how loud a sound is: a click and a tone can share one. Read
+ * once, when the file is made ready, so a sound starts no later for it.
+ */
+export function levelBesideBeep({ rate, samples }: SoundClip): number {
+  const step = Math.max(1, Math.round(rate / 100))
+  const tenMs: number[] = []
+  for (let i = 0; i < samples.length; i++) {
+    const at = Math.floor(i / step)
+    tenMs[at] = (tenMs[at] ?? 0) + (samples[i] / 32768) ** 2
+  }
+  let loudest = 0
+  for (let at = 0; at < tenMs.length; at++) {
+    let energy = 0
+    for (let k = at; k < Math.min(at + 5, tenMs.length); k++) energy += tenMs[k]
+    loudest = Math.max(loudest, energy)
+  }
+  const rms = Math.sqrt(loudest / (5 * step))
+  return rms > BEEP_LEVEL ? BEEP_LEVEL / rms : 1
 }
 
 /** The volume slider's top, in percent. 100 is the level the sounds always had. */
@@ -360,7 +388,7 @@ export function playClip(clip: SoundClip, { volume = sounds.volume, instead = ()
   if (soundsHeldBy() !== null) return false
   let peak = 1
   for (const s of clip.samples) peak = Math.max(peak, Math.abs(s))
-  const level = Math.min(volume, 32768 / peak)
+  const level = Math.min(volume * (clip.level ?? 1), 32768 / peak)
   if (!(level > 0.0001) || clip.samples.length === 0) return false
   const ctx = ensureCtx()
   if (!ctx) return false
