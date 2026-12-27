@@ -10,13 +10,16 @@
 // 1920×1080 and 2560×1440, with the help shut (English, French) and open (German): no card stands in two columns, and its
 // "?" stands in it; nor does one stand off the page, there, in two windows a third of a pixel too narrow for another column, or
 // on any page a quarter of one under each such width or narrowed past it after a press. Then on every page every "?" and
-// Radio's split choice is pressed: nothing pressed leaves its place, no card is split by it.
+// Radio's split choice is pressed: nothing pressed leaves its place, no card is split by it. And in windows where a scrollbar
+// would take the width of a column, at the heights where that column decides whether the page needs one: opened and left
+// alone, no page changes its width or its columns in a second.
 //
 // THE CONTROLS, every run: with the rules taken away a card must read as split, and with the page pushed down at every
-// press the pressed must read as moved; with every card made to open a column some must read as off the page.
+// press the pressed must read as moved; with every card made to open a column some must read as off the page; with the
+// scrollbar let come and go a page must read as restless.
 //
 // usage: scripts/webkit-probe [--shots DIR]     (pictures of Radio, at each size)
-// exit: 0 whole · 1 a card torn or off the page, a "?" astray or a press that moved · 2 could not measure (which is red too)
+// exit: 0 whole · 1 a card torn or off the page, a "?" astray, a press that moved or a page that never rests · 2 could not measure (which is red too)
 // needs: npm --prefix ui ci, and from the distribution: python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 xvfb xauth
 import { spawn, spawnSync } from 'node:child_process'
 import { createServer } from 'node:http'
@@ -27,7 +30,7 @@ import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import { build } from 'vite'
 import { ALL_FEATURES, UI, stubApi } from '../probe/realapp.mjs'
-import { CROWD, HAIR, LOOSEN, NARROW, SPLIT, TIGHTEN, pressAll } from '../probe/settings-cards.mjs'
+import { CROWD, HAIR, LOOSEN, NARROW, SPLIT, TIGHTEN, atRest, pressAll } from '../probe/settings-cards.mjs'
 
 const args = process.argv.slice(2)
 const shots = args[0] === '--shots' && args[1] ? resolve(args[1]) : null
@@ -84,6 +87,11 @@ try {
   const ask = (q) => { child.stdin.write(JSON.stringify(q) + '\n'); return answer() }
   console.log(`webkit-probe: ${(await answer()).engine}`)
 
+  const rested = await atRest(async (size, scale) => {
+    await ask({ size, storage: storage({ 'nexus-ui-scale-mode': scale }) })
+    return { ask: (js) => ask({ js }), resize: (s) => ask({ resize: s }) }
+  }, red)
+
   let looked = 0, pressed = 0, narrowed = 0
   for (const size of SIZES) for (const [locale, help] of [['en', 'off'], ['fr', 'off'], ['de', 'on']]) {
     const where = `${size.join('×')} in ${locale}, help ${help === 'on' ? 'open' : 'shut'}`
@@ -132,7 +140,7 @@ try {
       if (m.split.length + m.outside.length) red(`${w} px wide at scale ${scale}, ${m.page}: torn or off the page: ${[...m.split, ...m.outside].join(', ')}`)
     }
   }
-  console.log(`webkit-probe: ${looked} cards looked at, ${pressed} presses, ${narrowed} widths narrowed past`)
+  console.log(`webkit-probe: ${looked} cards looked at, ${pressed} presses, ${narrowed} widths narrowed past, ${rested} windows watched for a second`)
 } catch (e) {
   console.error(`webkit-probe: RED, NOT MEASURED: ${e.stack ?? e}`)
   code = 2
@@ -142,5 +150,5 @@ try {
   if (dist) await rm(dist, { recursive: true, force: true })
   if (stub) await rm(stub.STUB_API, { force: true })
 }
-if (!code) console.log('webkit-probe: PASS: every Settings card is in one piece and nothing pressed left its place')
+if (!code) console.log('webkit-probe: PASS: every Settings card is in one piece, nothing pressed left its place and every page comes to rest')
 process.exit(code)

@@ -55,8 +55,11 @@
 //      place, no card is split by it. Its controls: the rules that hold a card whole taken away, and the page pushed
 //      down at every press, must be seen, and every card made to open a column must read as off the page.
 //      No card stands off the page either: not in two windows a third of a pixel too narrow for another column, nor on any
-//      page a quarter of one under each such width or narrowed past it after a press. The same is asked of WebKitGTK,
-//      which tore cards where Chrome did not, by `scripts/webkit-probe`.
+//      page a quarter of one under each such width or narrowed past it after a press.
+//      And every page comes to rest: in windows where a scrollbar would take the width of a column, at the heights where
+//      that column decides whether the page needs one, no page changes its width or its columns in a second. Its control:
+//      the scrollbar let come and go must be seen. All of it is asked of WebKitGTK too, which tore cards where Chrome did
+//      not, by `scripts/webkit-probe`.
 //
 // THE CONTROL, run every time: a planted 4000 px element in the scroller must read as a sideways scroll, and a
 // search for a section must be able to fail (a label nobody has finds no hit); if either cannot fail the probe says
@@ -66,7 +69,7 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { startApp, sleep } from './realapp.mjs'
-import { CROWD, HAIR, LOOSEN, NARROW, SPLIT, TIGHTEN, pressAll } from './settings-cards.mjs'
+import { CROWD, HAIR, LOOSEN, NARROW, SPLIT, TIGHTEN, atRest, pressAll } from './settings-cards.mjs'
 import { BELOW_FLOOR, FHD, FLOOR, MID, QHD, UWQHD, at } from './sizes.mjs'
 
 const SIZES = [FLOOR, FHD, UWQHD]
@@ -263,7 +266,13 @@ try {
     await p.close()
   }
 
-  // ── 14. every card in one piece, and what is pressed stays where it is ───────────────────────
+  // ── 14. every card in one piece, what is pressed stays where it is, and every page comes to rest ──
+  await atRest(async ([w, h], scale) => {
+    const p = await openSettings(at(w, h, 100), { 'nexus-ui-scale-mode': scale })
+    if (!p) throw new Error(`Settings never drew at ${w}×${h}, scale ${scale}`)
+    return { ask: async (js) => JSON.parse(await p.evaluate(js)), resize: ([w, h]) => p.resize(at(w, h, 100)), close: p.close }
+  }, red)
+
   let narrowed = 0
   for (const size of SIZES) for (const [locale, help] of [['en', 'off'], ['fr', 'off'], ['de', 'on']]) {
     const where = `${size.name} in ${locale}, help ${help === 'on' ? 'open' : 'shut'}`

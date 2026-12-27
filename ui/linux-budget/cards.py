@@ -1,6 +1,6 @@
 """cards.py <url>: opens the app's Settings in WebKitGTK and answers the code it is sent, one JSON line each way:
 {"size": [w, h], "storage": {...}} opens Settings afresh in a window of that size, {"js": code} runs it (it returns a
-string), {"picture": path} saves the window. Used by cards.mjs. The same needs as page.py."""
+string), {"resize": [w, h]} sizes the window with Settings left open, {"picture": path} saves the window. Used by cards.mjs. The same needs as page.py."""
 import json, os, sys, time
 
 os.environ["GIO_USE_PROXY_RESOLVER"] = "dummy"  # see page.py
@@ -59,6 +59,9 @@ READY = """(async () => {
   for (let i = 0; i < 200 && !document.querySelector('.settings-tabs [role=tab]'); i++) await new Promise((r) => setTimeout(r, 100))
   await new Promise((r) => setTimeout(r, 800))
   return JSON.stringify([innerWidth, innerHeight, [...document.querySelectorAll('[role=dialog]')].filter((d) => d.offsetHeight).length]) })()"""
+SIZED = """(async () => {
+  for (let i = 0; i < 200 && !(innerWidth === %d && innerHeight === %d); i++) await new Promise((r) => setTimeout(r, 25))
+  return JSON.stringify([innerWidth, innerHeight]) })()"""
 print(json.dumps({"engine": f"WebKitGTK {WebKit2.get_major_version()}.{WebKit2.get_minor_version()}.{WebKit2.get_micro_version()}"}), flush=True)
 for line in sys.stdin:
     q = json.loads(line)
@@ -71,6 +74,11 @@ for line in sys.stdin:
             a = json.loads(ask(READY))
             if a != [*q["size"], 0]:
                 raise RuntimeError(f"wanted a window of {q['size']} with no dialog over it, got {a}")
+        elif "resize" in q:
+            window.resize(*q["resize"])
+            a = json.loads(ask(SIZED % tuple(q["resize"])))
+            if a != q["resize"]:
+                raise RuntimeError(f"wanted a window of {q['resize']}, got {a}")
         elif "picture" in q:
             w = window.get_window()
             Gdk.pixbuf_get_from_window(w, 0, 0, w.get_width(), w.get_height()).savev(q["picture"], "png", [], [])
