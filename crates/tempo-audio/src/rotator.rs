@@ -595,6 +595,7 @@ fn listen_on(addr: &str, asked: AskedAt, mut s: TcpStream) {
 fn settle(addr: &str) -> std::io::Result<()> {
     let until = Instant::now() + AGAIN_FOR;
     let mut not_taken = None;
+    let mut stopped = false;
     loop {
         let (moved, stands) = {
             let mut order = order();
@@ -605,7 +606,8 @@ fn settle(addr: &str) -> std::io::Result<()> {
         };
         if let Some(newer) = stands.filter(|m| not_taken != Some(m.at)) {
             let (written, said) = write_move(addr, &newer.line, newer.asked, Some(&newer));
-            if said.is_ok() {
+            // With an `S` taken behind the overtaken move there is nothing left to stop.
+            if said.is_ok() || stopped {
                 return Ok(());
             }
             not_taken = written.or(Some(newer.at));
@@ -627,6 +629,7 @@ fn settle(addr: &str) -> std::io::Result<()> {
             };
             return or_again(addr, pressed, said, false);
         }
+        stopped |= said.is_ok();
     }
 }
 
@@ -2669,6 +2672,29 @@ mod tests {
         lock.with(|s| s.hold_s = false);
         mover.join().expect("the old move").expect_err("stopped");
         assert_eq!(lock.ran().last(), Some(&new), "{:?}", lock.ran());
+    }
+
+    /// …also when its line went again and nobody took that: the old move was stopped by the `S`
+    /// before, so no other one follows to end the new move.
+    #[test]
+    fn a_move_behind_the_second_stop_is_not_stopped_when_its_line_is_not_taken_again() {
+        let lock = Lock::default();
+        let rotctld = lock.clone();
+        let (addr, _rx, _end) = crowd(move |cmd| rotctld.answer(cmd));
+        let (old, mover) = on_its_way(&addr, &lock, 10.0);
+        stop(&addr).expect("RPRT 0");
+        lock.with(|s| s.hold_s = true);
+        lock.run(&old);
+        lock.until(|s| s.waiting.iter().filter(|c| *c == "S").count() == 2);
+        let (new, newer) = on_its_way(&addr, &lock, 200.0);
+        lock.run(&new);
+        newer.join().expect("the new move").expect("RPRT 0");
+        lock.with(|s| {
+            s.refuses = Some("P 200.0 30.0");
+            s.hold_s = false;
+        });
+        mover.join().expect("the old move").expect_err("stopped");
+        assert_eq!(lock.ran(), ["S", &old, &new, "S"]);
     }
 
     /// ⭐ A move Nexus gave up waiting for can still run in rotctld, long after: a STOP pressed since,
