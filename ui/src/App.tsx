@@ -76,6 +76,7 @@ import { RECEIVER_NAME } from './components/FrequencyReadout'
 import { resolveUnits, setUnitsMirror } from './units'
 import { setDateFormatMirror, useDateFormat } from './features/dateFormat'
 import { setScaleDigitsMirror } from './features/scaleDigits'
+import { setZeroLowerDigitsMirror } from './features/zeroLowerDigits'
 import { setAddedBandsMirror, setHiddenBandsMirror, setRigBand } from './features/myBands'
 import { setSwrCutoffMirror } from './swrCutoff'
 import { doubleBeep, processDecodes, setAlertSounds, txEarcon, type NeededAlert } from './alerts'
@@ -1848,6 +1849,10 @@ function App() {
   useEffect(() => {
     if (settingsLoaded) setScaleDigitsMirror(settings?.scaleDigitsPct)
   }, [settingsLoaded, settings?.scaleDigitsPct])
+  // …and whether stepping a digit zeroes the ones below it (features/zeroLowerDigits.ts, #647), which every dial reads.
+  useEffect(() => {
+    if (settingsLoaded) setZeroLowerDigitsMirror(settings?.zeroLowerDigits)
+  }, [settingsLoaded, settings?.zeroLowerDigits])
   // …and "my bands" (features/myBands.ts, #588): the hidden list every band surface reads, and the
   // band the radio is on, which always shows whatever the list says.
   useEffect(() => {

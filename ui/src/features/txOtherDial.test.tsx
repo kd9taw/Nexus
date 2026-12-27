@@ -96,6 +96,18 @@ describe('the TX lock on a radio with two receivers', () => {
     expect(new Set([DE, ES, FR, IT, JA, RU, ZH, ZH_HANT, EN].map((w) => (w as Record<string, string>)['txLock.vfoA'])).size).toBe(9)
   })
 
+  it('says that a remembered XIT is why and the two ways out, behind the VFO locks, no longer than they are', () => {
+    const own = { txXitRemembered: true, txOtherDial: { receiver: 'main', mhz: 14.351 } } as const
+    expect(txOtherDialWords(radio(own))).toBe(EN['txLock.rememberedXit'])
+    expect(txOtherDialWords(radio({ ...own, txVfoAUnconfirmed: true }))).toBe(EN['txLock.vfoA'])
+    for (const words of [EN, DE, ES, FR, IT, JA, RU, ZH, ZH_HANT] as Readonly<Record<string, string>>[]) {
+      const said = words['txLock.rememberedXit']
+      expect(said).toMatch(/XIT.*\+.*−.*XIT/)
+      expect(said.length).toBeLessThanOrEqual(Math.max(words['txLock.splitBehindA'].length, words['txLock.vfoB'].length))
+    }
+    expect(new Set([DE, ES, FR, IT, JA, RU, ZH, ZH_HANT, EN].map((w) => (w as Record<string, string>)['txLock.rememberedXit'])).size).toBe(9)
+  })
+
   it('is what the band maps, Tune, ATU and Enter Sends Message say; where it is the licence they still say that', () => {
     const at = 'You: 14.250 MHz'
     const said = (r: AppSnapshot['radio']) => {

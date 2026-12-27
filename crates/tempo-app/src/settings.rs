@@ -4063,6 +4063,9 @@ pub struct Settings {
     /// >1 = more sensitive. Applied to every wheel-tune surface (dial readout + scopes).
     #[serde(default = "default_wheel_tune_sensitivity")]
     pub wheel_tune_sensitivity: f32,
+    /// Stepping a digit of the dial sets the digits below it to 0 (#647). Off: they stay.
+    #[serde(default)]
+    pub zero_lower_digits: bool,
     /// Screen-reader speech for arriving decodes: "off" | "needed" (only the
     /// alert-worthy: calling-you / new one / watchlist) | "all" (adds every CQ).
     /// Inaudible without a screen reader running, so "needed" is a safe default.
@@ -8295,6 +8298,7 @@ impl Default for Settings {
             b4_match_mode: false,
             alert_rare_grid_bands: default_alert_grid_bands(),
             wheel_tune_sensitivity: default_wheel_tune_sensitivity(),
+            zero_lower_digits: false,
             announce_verbosity: default_announce_verbosity(),
             sound_tx_state: false,
             sound_decode_tick: false,
@@ -18076,6 +18080,19 @@ mod tests {
             back.split_detect_enabled,
             "a stored value survives a save and a load"
         );
+    }
+
+    /// "Zero the lower digits": the Settings switch writes `zeroLowerDigits`, the exact key this field
+    /// serialises as. A new install and a file from before the switch have it off.
+    #[test]
+    fn zero_lower_digits_is_off_by_default_and_round_trips_on_its_wire_key() {
+        assert!(!Settings::default().zero_lower_digits);
+        let old: Settings = serde_json::from_str(r#"{"mycall":"W9XYZ"}"#).unwrap();
+        assert!(!old.zero_lower_digits);
+        let on: Settings = serde_json::from_str(r#"{"zeroLowerDigits":true}"#).unwrap();
+        assert!(on.zero_lower_digits);
+        let json = serde_json::to_string(&on).unwrap();
+        assert!(json.contains("\"zeroLowerDigits\":true"));
     }
 
     /// ⛔ Other computers' WSJT-X requests stay refused until the operator says otherwise: off on a

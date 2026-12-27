@@ -146,6 +146,7 @@ import type { Landing } from '../settings/stationHealth'
 import { SettingsContestingTab } from './SettingsContestingTab'
 import { SettingsConnections, SettingsLogPrograms } from './SettingsServicesTab'
 import { ServiceLine, programState } from './ServiceLine'
+import { useSettledColumns } from '../settings/cardColumns'
 import { setHelpAlways, useHelpAlways } from '../settings/helpAlways'
 import { SettingsLogbookTab } from './SettingsLogbookTab'
 import { SettingsRotatorAmpLimits, baudForRotator } from './SettingsRotatorAmpTab'
@@ -615,21 +616,6 @@ const SETTINGS_TABS: { id: SettingsTab; label: string; labelKey?: MessageKey }[]
   { id: 'maps', label: 'Maps and waterfall', labelKey: 'settings.tabs.maps' },
   { id: 'app', label: 'Nexus itself', labelKey: 'settings.tabs.app' },
 ]
-
-/** Marks each card in `scroller` taller than ~0.6 of the scroller's height `data-tall` (and clears
- *  the mark from the rest). Nothing is measured where nothing is laid out (a height of 0). */
-function markTallCards(scroller: HTMLElement | null): void {
-  const limit = (scroller?.clientHeight ?? 0) * 0.6
-  if (!scroller || limit <= 0) return
-  const cards = scroller.querySelectorAll<HTMLElement>(
-    '.settings-slot > .settings-section:not([data-cards]), .settings-slot > .settings-section[data-cards] > *:not(legend):not(.settings-subsections), .settings-slot > .settings-section[data-cards] > .settings-subsections > .settings-section',
-  )
-  for (const el of cards) {
-    const height = [...el.getClientRects()].reduce((sum, r) => sum + r.height, 0)
-    const tall = height > limit
-    if (tall !== el.hasAttribute('data-tall')) el.toggleAttribute('data-tall', tall)
-  }
-}
 
 /** How the OmniRig connection option is offered, as a function of the platform.
  *
@@ -1681,7 +1667,7 @@ export function SettingsPanel({
     setLanding({ at: section, whole: true })
     setHelpTarget(null)
   }
-  // The cards' one scroller, which the section list reads and follows, and the tall-card measure below.
+  // The cards' one scroller, which the section list reads and follows.
   const scrollRef = useRef<HTMLDivElement>(null)
   const frameRef = useRef<HTMLDivElement>(null)
   // The open tab is always in sight in its list (the list scrolls past its height at the smallest
@@ -1705,18 +1691,8 @@ export function SettingsPanel({
   const page = useMemo(() => ({ tab, slots }), [tab, slots])
   const shows = (...ids: string[]) => ids.some((id) => sectionById(id)?.tab === tab)
   const [statusEl, setStatusEl] = useState<HTMLElement | null>(null)
-  // A card taller than about 0.6 of the scroller may continue in the next column, between its fields
-  // (styles.css `data-tall`): kept to one column it would make the tab scroll further than one section
-  // per row did. Measured when the tab, the form or the window class changes, and when the scroller
-  // changes size; a card's own height is the sum of its fragments, so marking it does not change it.
-  useLayoutEffect(() => markTallCards(scrollRef.current), [tab, form, vc, slots])
-  useEffect(() => {
-    const sc = scrollRef.current
-    if (!sc || typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(() => markTallCards(sc))
-    ro.observe(sc)
-    return () => ro.disconnect()
-  }, [])
+  // Which card opens each column, so that none is split over two (settings/cardColumns.ts).
+  useSettledColumns(slots, `${tab} ${vc} ${always}`, form)
   // A named group's card carries its anchor (`settings-<group id>`), so a deep link, a search pick or
   // the section list lands on it as on a section. Stamped on every render, by the registry's order of
   // the section's groups, which registry.groups.test.tsx holds to the order the panel draws them.
@@ -6220,6 +6196,20 @@ export function SettingsPanel({
                   aria-label={t('settings.rigControl.wheel.aria')}
                 />
                 <Help k="settings.rigControl.wheel.hint" />
+              </SettingsField>
+
+              <SettingsField>
+                <span className="settings-label">{t('settings.rigControl.zeroLower.label')}</span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={form.zeroLowerDigits === true}
+                  className={`toggle${form.zeroLowerDigits === true ? ' on' : ''}`}
+                  onClick={() => updateBool('zeroLowerDigits', form.zeroLowerDigits !== true)}
+                >
+                  <span className="toggle-knob" />
+                </button>
+                <Help k="settings.rigControl.zeroLower.hint" />
               </SettingsField>
             </div>
             <SettingsGroup
