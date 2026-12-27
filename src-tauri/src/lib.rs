@@ -20723,22 +20723,32 @@ fn run_sat_track(run: SatTrackRun, clock: &dyn Fn() -> i64, tick_wait: &dyn Fn()
     }
 }
 
-/// Disarm auto-track: the loop exits on its next tick; halt the rotor now.
+/// Disarm auto-track: the loop exits on its next tick; halt the rotor now. An error says the
+/// rotator did not take the STOP and may still be turning; the track has ended all the same.
 #[tauri::command]
 async fn stop_sat_track(press: Press, state: State<'_, SharedEngine>) -> Result<(), String> {
-    stop_track(&state, press.asked).await;
-    Ok(())
+    stop_track(&state, press.asked).await
 }
 
 /// [`stop_sat_track`]'s whole body, on any handle to the engine, for the tests.
-async fn stop_track(engine: &SharedEngine, pressed: tempo_audio::rotator::AskedAt) {
-    let halt = disarm_sat_track(engine);
-    if let Some(addr) = halt {
-        let _ = tauri::async_runtime::spawn_blocking(move || {
-            tempo_audio::rotator::stop_since(&addr, pressed)
-        })
-        .await;
-    }
+async fn stop_track(
+    engine: &SharedEngine,
+    pressed: tempo_audio::rotator::AskedAt,
+) -> Result<(), String> {
+    let (halt, external) = {
+        let mut eng = engine_lock(engine);
+        (
+            disarm_sat_track_locked(&mut eng),
+            eng.settings().rotator_host.clone(),
+        )
+    };
+    let Some(addr) = halt else {
+        return Ok(()); // no rotator: there is no mast to stop
+    };
+    tauri::async_runtime::spawn_blocking(move || tempo_audio::rotator::stop_since(&addr, pressed))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| rotator_error(e, &external))
 }
 
 /// The disarm itself, with no Tauri in it, so a Remote browser's Stop reaches exactly this code.
@@ -32332,7 +32342,7 @@ pub(crate) mod hand_move_stop_tests {
                 tauri::async_runtime::block_on(stop_by_hand(e, asked_now())).expect("RPRT 0")
             }),
             ("Stop tracking", |e| {
-                tauri::async_runtime::block_on(stop_track(e, asked_now()))
+                tauri::async_runtime::block_on(stop_track(e, asked_now())).expect("RPRT 0")
             }),
         ];
         for (name, stop) in stops {
@@ -32376,6 +32386,42 @@ pub(crate) mod hand_move_stop_tests {
         );
         go(after).expect("asked for after the STOP");
         assert!(m.turned());
+    }
+
+    /// ⭐ A STOP THE ROTATOR DID NOT TAKE IS SAID, whichever control was pressed: the antenna may
+    /// still be turning. The track ends all the same.
+    #[test]
+    fn a_stop_the_rotator_did_not_take_is_said_by_every_control() {
+        let _alone = crate::sat_track_alone();
+        let refused = std::net::TcpListener::bind("127.0.0.1:0").expect("a loopback port");
+        let addr = refused.local_addr().expect("its address").to_string();
+        drop(refused);
+        let station = |host: &str| -> SharedEngine {
+            Arc::new(Mutex::new(Engine::with_settings(
+                tempo_app::settings::Settings {
+                    mycall: "KD9TAW".into(),
+                    mygrid: "EN52".into(),
+                    rotator_host: host.into(),
+                    ..Default::default()
+                },
+            )))
+        };
+        let engine = station(&addr);
+        for button in [true, false] {
+            arm_moon_track(&engine, true, Press::now()).expect("armed");
+            let said = tauri::async_runtime::block_on(async {
+                if button {
+                    stop_by_hand(&engine, asked_now()).await
+                } else {
+                    stop_track(&engine, asked_now()).await
+                }
+            });
+            let why = said.expect_err("nothing answers there");
+            assert!(why.contains(&addr), "button {button}: {why}");
+            assert_eq!(moon_track_now(), None, "nothing steers the mast");
+        }
+        // CONTROL: with no rotator, Stop tracking has no mast to stop and nothing to say.
+        tauri::async_runtime::block_on(stop_track(&station(""), asked_now())).expect("no rotator");
     }
 
     /// The Needed board's Go and a → CALL leave a pass that waits for its AOS armed, and then have
@@ -65634,6 +65680,13 @@ fn build_app(d: BuildDeps) -> tauri::Result<tauri::App> {
             }));
             // The IOTA list tells the windows when a background download changes it.
             iota_list::set_app(app.handle().clone());
+            {
+                use tauri::Emitter;
+                let windows = app.handle().clone();
+                alert::set_teller(move |raised| {
+                    let _ = windows.emit(alert::EVENT, raised);
+                });
+            }
             // The contest rules check: on a thread of its own, after startup, then daily; never
             // while switched off (`fd_rules_feed`).
             fd_rules_spawn_checker(

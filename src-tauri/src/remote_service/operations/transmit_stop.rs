@@ -357,9 +357,21 @@ fn disarm_track(eng: &mut tempo_app::engine::Engine) -> Option<String> {
 }
 
 /// The mast halt on its own: a blocking socket write, with nothing of Engine left in it.
+///
+/// ⭐ The browser had its acceptance before this ran, so a halt the rotator did not take is said on
+/// the station's own screen, which is what the browser sees, in the Connections log, and on a
+/// second computer. The antenna may still be turning, and nobody there would know.
 #[cfg(feature = "radio")]
 fn halt_mast(addr: String) {
-    let _ = tempo_audio::rotator::stop(&addr);
+    if let Err(e) = tempo_audio::rotator::stop(&addr) {
+        let why = crate::rotator_error(e, &addr);
+        crate::conn_log(
+            "Rotator",
+            "error",
+            format!("a stop from Nexus Remote did not reach the rotator: {why}"),
+        );
+        crate::alert::raise("rotatorStop", serde_json::json!({ "why": why }));
+    }
 }
 
 /// A blocking socket write, so the thread that owes the browser its acceptance never runs it. A
@@ -594,6 +606,59 @@ mod tests {
                 // CONTROL: the next press goes.
                 turn(&m.engine, "bearing").expect("RPRT 0");
                 assert!(m.turned());
+            }
+        }
+    }
+
+    /// ⭐ A Stop TX on Nexus Remote whose halt the rotator did not take is said, on both roads and
+    /// with the Engine busy. The Stop itself waits for none of it.
+    #[cfg(feature = "radio")]
+    #[test]
+    fn a_remote_stop_the_rotator_did_not_take_is_said() {
+        static SAID: std::sync::Mutex<Vec<(&str, String)>> = std::sync::Mutex::new(Vec::new());
+        crate::alert::set_teller(|raised| {
+            SAID.lock()
+                .unwrap()
+                .push((raised.kind, raised.alert["why"].to_string()));
+        });
+        let _alone = crate::sat_track_alone(); // a Stop disarms the satellite track
+        for road in ["link", "link, busy", "second road"] {
+            // A rotctld whose rotator refuses the STOP, with a code no other test's gives.
+            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = l.local_addr().unwrap().to_string();
+            std::thread::spawn(move || {
+                use std::io::{BufRead, Write};
+                for s in l.incoming() {
+                    let mut s = s.unwrap();
+                    let _ = std::io::BufReader::new(&s).read_line(&mut String::new());
+                    let _ = s.write_all(b"RPRT -77\n");
+                }
+            });
+            let engine: crate::SharedEngine = std::sync::Arc::new(std::sync::Mutex::new(
+                tempo_app::engine::Engine::with_settings(tempo_app::settings::Settings {
+                    rotator_host: addr.clone(),
+                    ..Default::default()
+                }),
+            ));
+            let before = SAID.lock().unwrap().len();
+            if road == "second road" {
+                RoadStop::new(std::sync::Arc::new(Authority::default()), engine.clone())
+                    .unwrap()
+                    .stop();
+            } else {
+                let held = (road == "link, busy").then(|| tempo_app::engine::engine_lock(&engine));
+                stop_station(&engine);
+                drop(held);
+            }
+            let waiting = Instant::now();
+            loop {
+                let said = SAID.lock().unwrap()[before..].to_vec();
+                if let Some((kind, _)) = said.iter().find(|(_, why)| why.contains("RPRT -77")) {
+                    assert_eq!(*kind, "rotatorStop", "{road}");
+                    break;
+                }
+                assert!(waiting.elapsed() < LOST, "{road}: nothing was said");
+                std::thread::sleep(Duration::from_millis(5));
             }
         }
     }

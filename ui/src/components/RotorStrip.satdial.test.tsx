@@ -15,6 +15,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
 import { RotorStrip } from './RotorStrip'
 import type { SatTrackStatus } from '../types'
+import { pushToast } from '../toast'
 
 const api = vi.hoisted(() => ({
   readRotator: vi.fn((): Promise<number | null> => Promise.reject(new Error('no rotor'))),
@@ -101,6 +102,15 @@ describe('the dial-ownership marker (no rotor configured)', () => {
     await screen.findByRole('group', { name: /doppler owns the dial/i })
     fireEvent.click(screen.getByRole('button', { name: /stop/i }))
     await waitFor(() => expect(api.stopSatTrack).toHaveBeenCalled())
+  })
+
+  it('says so when the rotator did not take that stop', async () => {
+    api.getSatTrackStatus.mockImplementation(() => Promise.resolve(track()))
+    api.stopSatTrack.mockImplementationOnce(() => Promise.reject('no answer'))
+    render(<RotorStrip />)
+    await screen.findByRole('group', { name: /doppler owns the dial/i })
+    fireEvent.click(screen.getByRole('button', { name: /stop/i }))
+    await waitFor(() => expect(pushToast).toHaveBeenCalledWith('Track stop: no answer', 'error'))
   })
 
   it('claims NOTHING for a pass-only track — nothing is being driven', async () => {

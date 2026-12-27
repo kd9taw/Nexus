@@ -459,6 +459,8 @@ export async function startSatTrack(
   return invoke<import('./types').SatTrackStatus | null>('start_sat_track', { name, aosUnix })
 }
 
+/** End the track, or the Moon follow, and stop the rotator. Rejects when the rotator did not take the
+ *  STOP: the track has ended, but the antenna may still be turning. */
 export async function stopSatTrack(): Promise<void> {
   return invoke('stop_sat_track')
 }

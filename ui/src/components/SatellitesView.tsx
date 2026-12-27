@@ -3022,7 +3022,10 @@ export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLog
         // waiting out the next 2 s read-back.
         setTuned(null)
       })
-      .catch(() => {})
+      // The antenna may still be turning: say so. The track itself has ended, and the poll shows it.
+      .catch((e) =>
+        pushToast(t('rotor.stop.failed', { error: e instanceof Error ? e.message : String(e) }), 'error'),
+      )
   }
 
   /** The manual element refresh (phase 2) — the stale chip, the rail's

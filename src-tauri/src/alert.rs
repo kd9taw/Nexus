@@ -4,7 +4,8 @@
 //! the same id, so every screen, and whatever reads an alert later, names the same one.
 //!
 //! The shape is versioned ([`VERSION`]): `v`, `id`, `kind` (what raised it: `pounce`, `needed` for
-//! a heard station worth interrupting for, `parks` for parks newly on the air),
+//! a heard station worth interrupting for, `parks` for parks newly on the air, `rotatorStop` for a
+//! STOP pressed on Nexus Remote that the rotator did not take),
 //! `atMs` (when, by the shack's clock) and `alert` (that kind's own payload, unchanged). A reader
 //! takes the kinds and the version it knows, and leaves the rest.
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -50,6 +51,25 @@ pub(crate) fn raised<T>(kind: &'static str, alert: T) -> Alert<T> {
         kind,
         at_ms,
         alert,
+    }
+}
+
+/// Tells every window of an alert.
+type Teller = Box<dyn Fn(&Alert<serde_json::Value>) + Send + Sync>;
+
+/// How code with no app in hand raises an alert; set once in `setup`. Unset (tests), nothing is
+/// told.
+static TELLER: OnceLock<Teller> = OnceLock::new();
+
+pub(crate) fn set_teller(tell: impl Fn(&Alert<serde_json::Value>) + Send + Sync + 'static) {
+    let _ = TELLER.set(Box::new(tell));
+}
+
+/// Raise an alert of `kind` on every window, from anywhere.
+#[cfg(feature = "radio")]
+pub(crate) fn raise(kind: &'static str, alert: serde_json::Value) {
+    if let Some(tell) = TELLER.get() {
+        tell(&raised(kind, alert));
     }
 }
 
