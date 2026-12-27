@@ -87,7 +87,9 @@ panel of its own in ⊞ Panels.
 **VFO A** is the dial. Nexus keeps reading the radio, so spin the rig's knob and the
 frequency follows. To tune from the screen, scroll over a digit, click its top
 half to step it up or its bottom half to step it down, or click **MHz** (or press Enter)
-and type a frequency. The band button beside it opens the band menu. **VFO B** shows where
+and type a frequency. The last digit is 10 Hz. **Zero the lower digits**, in Settings ▸ Radio ▸
+More radio settings, also sets the digits to the right of the one you step to zero; it is off
+until you turn it on. The band button beside it opens the band menu. **VFO B** shows where
 the rig transmits when you work split. With split off it shows the frequency VFO B is set to on
 an Icom with **Native Icom CI-V (early access)** turned on (Settings ▸ Radio ▸ More radio settings ▸
 Advanced; it is off by default) or on the Icom network connection, on an SDR program over TCI, and the Sub receiver on

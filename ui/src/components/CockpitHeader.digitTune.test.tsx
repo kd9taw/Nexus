@@ -27,6 +27,7 @@ import { render, cleanup, fireEvent } from '@testing-library/react'
 import { CockpitHeader } from './CockpitHeader'
 import { setFrequency } from '../api'
 import { pushToast } from '../toast'
+import { setZeroLowerDigitsMirror } from '../features/zeroLowerDigits'
 import type { AppSnapshot } from '../types'
 
 // 20 m only, 14.000–14.350 MHz — a compact band gate, same stub the hook's own suite uses.
@@ -316,4 +317,115 @@ describe('fldigi-style digit clicks reach the same coalescer and the same gates'
       expect(mockSetFreq).not.toHaveBeenCalled()
     })
   }
+})
+
+// THE 10 Hz DIGIT, AND ZEROING THE DIGITS BELOW THE ONE STEPPED (#647).
+describe('the 10 Hz digit and the "zero the lower digits" option', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    mockSetFreq.mockClear()
+    setZeroLowerDigitsMirror(false)
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    setZeroLowerDigitsMirror(false)
+    cleanup()
+  })
+  const wheelDown = (el: Element) => el.dispatchEvent(new WheelEvent('wheel', { deltaY: 100, cancelable: true, bubbles: true }))
+  /** jsdom lays nothing out, so the digit's box is given: 40 px tall. */
+  const click = (el: Element, half: 'top' | 'bottom') => {
+    vi.spyOn(el, 'getBoundingClientRect').mockReturnValue({ top: 100, bottom: 140, height: 40, left: 0, right: 10, width: 10, x: 0, y: 100, toJSON: () => ({}) })
+    fireEvent.click(el, { clientY: half === 'top' ? 110 : 130 })
+  }
+  const arrow = (root: ParentNode, ...keys: string[]) =>
+    keys.forEach((key) => fireEvent.keyDown(root.querySelector('.readout')!, { key }))
+  const sent = () => {
+    vi.advanceTimersByTime(120)
+    expect(mockSetFreq).toHaveBeenCalledTimes(1)
+    return Math.round(mockSetFreq.mock.calls[0][0] * 1e6)
+  }
+  const at = (dialMhz: number, over: Record<string, unknown> = {}) =>
+    mount({ digitTune: true, wheelTune: true, wheelStepHz: 100, ...over }, snapWith({ dialMhz })).container
+
+  it('shows a 10 Hz digit, and one notch or click on it is 10 Hz', () => {
+    const c = at(14.07412)
+    expect(c.querySelector('.readout-val')?.textContent).toBe('14.07412')
+    wheelUp(digit(c, 1))
+    expect(sent()).toBe(14_074_130)
+    cleanup()
+    mockSetFreq.mockClear()
+    click(digit(at(14.07412), 1), 'bottom')
+    expect(sent()).toBe(14_074_110)
+  })
+
+  // [what, from, act, off (as shipped), on]
+  const CASES: [string, number, (c: HTMLElement) => void, number, number][] = [
+    ['a click up on 1 kHz', 14.07412, (c) => click(digit(c, 3), 'top'), 14_075_120, 14_075_000],
+    ['a click down on 1 kHz', 14.07412, (c) => click(digit(c, 3), 'bottom'), 14_073_120, 14_073_000],
+    ['a notch up on 10 kHz', 14.07412, (c) => void wheelUp(digit(c, 4)), 14_084_120, 14_080_000],
+    ['a notch down on 10 kHz', 14.07412, (c) => void wheelDown(digit(c, 4)), 14_064_120, 14_060_000],
+    // The digit of the selected step rounds to that step first with the option off (#273).
+    ['a notch down on the selected step’s digit', 14.07412, (c) => void wheelDown(digit(c, 2)), 14_074_100, 14_074_000],
+    ['the arrows on 1 kHz', 14.07412, (c) => arrow(c, 'ArrowLeft', 'ArrowLeft', 'ArrowUp'), 14_075_120, 14_075_000],
+    ['two clicks on 1 kHz', 14.07412, (c) => { click(digit(c, 3), 'top'); click(digit(c, 3), 'top') }, 14_076_120, 14_076_000],
+    // The digits on screen decide, not the few Hz under them: 14.074996 reads 14.07500.
+    ['a dial between two 10 Hz steps', 14.074996, (c) => click(digit(c, 2), 'top'), 14_075_096, 14_075_100],
+  ]
+  it.each(CASES)('%s: the lower digits stay when it is off', (_, from, act, off) => {
+    act(at(from))
+    expect(sent()).toBe(off)
+  })
+  it.each(CASES)('%s: the lower digits are 0 when it is on', (_, from, act, __, on) => {
+    setZeroLowerDigitsMirror(true)
+    act(at(from))
+    expect(sent()).toBe(on)
+  })
+
+  it('on, a notch with Shift is ten of the digit, and only the digits below it go to 0', () => {
+    setZeroLowerDigitsMirror(true)
+    const e = new WheelEvent('wheel', { deltaY: -100, shiftKey: true, cancelable: true, bubbles: true })
+    digit(at(14.20532), 3).dispatchEvent(e)
+    expect(sent()).toBe(14_215_000)
+  })
+
+  it('on, the wheel off the digits still tunes by the selected step', () => {
+    setZeroLowerDigitsMirror(true)
+    wheelUp(at(14.07412, { wheelStepHz: 500 }).querySelector('.readout-unit')!)
+    expect(sent()).toBe(14_074_500)
+  })
+
+  // No road sends 0 MHz or less: the step is not taken, as the tuning buttons do not take it.
+  const ROADS: [string, (c: HTMLElement, decade: number) => void][] = [
+    ['wheel', (c, d) => void wheelDown(digit(c, d))],
+    ['click', (c, d) => click(digit(c, d), 'bottom')],
+    // The first ← chooses the 100 Hz digit; from there it is one key per digit.
+    ['arrow key', (c, d) => arrow(c, 'ArrowLeft', ...Array<string>(Math.abs(d - 2)).fill(d > 2 ? 'ArrowLeft' : 'ArrowRight'), 'ArrowDown')],
+  ]
+  for (const zeroing of [false, true])
+    for (const [road, down] of ROADS)
+      it.each([1, 2, 3, 4, 5, 6, 7])(`the ${road} never steps to 0 or less, zeroing ${zeroing ? 'on' : 'off'}: digit 10^%i`, (d) => {
+        setZeroLowerDigitsMirror(zeroing)
+        const step = 10 ** d / 1e6
+        // The 10 MHz digit is only drawn from 10 MHz up; the others also stand on a dial below their own value. Zeroed, one and a half
+        // of the digit lands on 0 too (not at 10 Hz: 15 Hz reads as 20).
+        const refused = [step, ...(d < 7 ? [step / 2] : []), ...(zeroing && d > 1 ? [step * 1.5] : [])]
+        for (const from of refused) {
+          down(at(from), d)
+          vi.advanceTimersByTime(120)
+          expect(mockSetFreq.mock.calls, `from ${from}`).toEqual([])
+          cleanup()
+        }
+        // The control: from twice the digit's value the same step is sent.
+        down(at(step * 2), d)
+        expect(sent()).toBe(10 ** d)
+      })
+
+  it('a wheel on the readout’s unit never steps to 0 either, and the next step up goes on from the dial', () => {
+    const c = at(0.0001)
+    wheelDown(c.querySelector('.readout-unit')!)
+    vi.advanceTimersByTime(120)
+    expect(mockSetFreq).not.toHaveBeenCalled()
+    wheelUp(c.querySelector('.readout-unit')!)
+    expect(sent()).toBe(200)
+  })
 })

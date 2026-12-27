@@ -6854,6 +6854,8 @@ export interface Settings {
   alertEntities?: string[]
   /** Mouse-wheel tuning sensitivity (1.0 = stock; <1 less sensitive, >1 more). */
   wheelTuneSensitivity?: number
+  /** Stepping a digit of the dial sets the digits below it to 0 (`features/zeroLowerDigits.ts`, #647). Off as it ships. */
+  zeroLowerDigits?: boolean
   /** Screen-reader speech for arriving decodes: 'off' | 'needed' (alerts only)
    * | 'all' (adds a per-batch summary with CQ callers). Silent without a
    * screen reader running. */

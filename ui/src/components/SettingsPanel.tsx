@@ -6197,6 +6197,20 @@ export function SettingsPanel({
                 />
                 <Help k="settings.rigControl.wheel.hint" />
               </SettingsField>
+
+              <SettingsField>
+                <span className="settings-label">{t('settings.rigControl.zeroLower.label')}</span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={form.zeroLowerDigits === true}
+                  className={`toggle${form.zeroLowerDigits === true ? ' on' : ''}`}
+                  onClick={() => updateBool('zeroLowerDigits', form.zeroLowerDigits !== true)}
+                >
+                  <span className="toggle-knob" />
+                </button>
+                <Help k="settings.rigControl.zeroLower.hint" />
+              </SettingsField>
             </div>
             <SettingsGroup
               id="rig-advanced"

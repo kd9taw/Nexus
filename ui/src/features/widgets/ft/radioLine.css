@@ -7,7 +7,7 @@
       hold its groups clips at its right end (`clip`, which makes no scroller), it does not grow a line,
       because Stop TX stands right under the head. Nothing here hides or shows a control by state.
    2. THE DIAL is the readout's own colour role (`--readout`, the accent by default) in the monospace
-      face, tabular, 26 px at the stock text size (22 px on two rows).
+      face, tabular. FT's is larger than the other digital screens' (the rules below, and the ftdial probe).
    3. COLOUR IS TOKENS ONLY, and decoration is neutral: selection is the calm look the pills already have. */
 .radio-line {
   display: flex;
@@ -52,6 +52,30 @@
    (Tempo's needed 15 px more at 1280, measured; FT's clarifiers also move to its More ▾ there, toolHomes). */
 .radio-line[data-frame-tier='md'] .rl-dial .readout-val {
   font-size: calc(22px * var(--text-scale));
+}
+/* FT'S OWN DIAL IS LARGER (#682): the frequency is what an operator looks for first on this screen. Each size is one
+   its width class holds with no control of the line pushed out in any language and no taller row, because Stop TX
+   stands under it (the ftdial probe): 28 px on the 1366-class frame and on two rows, 33 px at lg, where the
+   clarifiers' caption shares the well, 36 px from xl. Digits have no descenders, so their line is their own size, and less at the two larger text sizes. */
+.radio-line:not(.digital-line) .rl-dial .readout.hero .readout-val {
+  line-height: 1;
+}
+:root:is([data-text-size='large'], [data-text-size='larger']) .radio-line:not(.digital-line) .rl-dial .readout.hero .readout-val {
+  line-height: 0.85;
+}
+.radio-line:not(.digital-line):is([data-rows='2'], [data-frame-tier='md']) .rl-dial .readout.hero .readout-val {
+  font-size: calc(28px * var(--text-scale));
+}
+.radio-line:not(.digital-line)[data-frame-tier='lg'] .rl-dial .readout.hero .readout-val {
+  font-size: calc(33px * var(--text-scale));
+}
+.radio-line:not(.digital-line):is([data-frame-tier='xl'], [data-frame-tier='xxl'], [data-frame-tier='xxxl']) .rl-dial .readout.hero .readout-val {
+  font-size: calc(36px * var(--text-scale));
+}
+/* Tempo's line is the fullest of the digital ones: at 1280 the band chip beside its band menu, which says the band the
+   menu's button already says, gives its room to the dial's 10 Hz digit, or XIT's last button is cut (measured). */
+.digital-line[data-line='tempo'][data-frame-tier='md'] .freq-band-tag {
+  display: none;
 }
 /* MSK144's period keeps its place in the tier group on every tier, so the dial never moves. */
 .rl-period-slot {

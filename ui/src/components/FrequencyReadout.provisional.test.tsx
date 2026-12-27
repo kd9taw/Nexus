@@ -37,7 +37,7 @@ const value = (root: ParentNode) => root.querySelector('.readout-val')!.textCont
 describe('what the operator sees while the station has not answered', () => {
   it('shows the dial that was asked for, marked as not yet the station\'s word', () => {
     const { container } = render(<FrequencyReadout dialMhz={14.074} provisionalMhz={14.0752} />)
-    expect(value(container)).toBe('14.0752')
+    expect(value(container)).toBe('14.07520')
     expect(readout(container).getAttribute('aria-busy')).toBe('true')
     expect(readout(container).className).toContain('awaiting')
     const glyph = container.querySelector('.readout-awaiting')!
@@ -49,7 +49,7 @@ describe('what the operator sees while the station has not answered', () => {
   it('goes back to an ordinary dial the moment the station\'s reading agrees', () => {
     const { container, rerender } = render(<FrequencyReadout dialMhz={14.074} provisionalMhz={14.0752} />)
     rerender(<FrequencyReadout dialMhz={14.0752} provisionalMhz={14.0752} />)
-    expect(value(container)).toBe('14.0752')
+    expect(value(container)).toBe('14.07520')
     expect(readout(container).getAttribute('aria-busy')).toBeNull()
     expect(readout(container).className).not.toContain('awaiting')
     // The glyph stays MOUNTED and goes invisible. It is a flex item beside the unit and the band
@@ -58,16 +58,16 @@ describe('what the operator sees while the station has not answered', () => {
   })
 
   it('marks a step too fine to change the printed digits — asked for is still not confirmed', () => {
-    // 10 Hz on a 100 Hz display: the number does not move, so the dim and the ellipsis are the
+    // 1 Hz on a 10 Hz display: the number does not move, so the dim and the ellipsis are the
     // only thing saying a command is out. Comparing the FORMATTED text would call this confirmed.
-    const { container } = render(<FrequencyReadout dialMhz={14.074} provisionalMhz={14.07401} />)
-    expect(value(container)).toBe('14.0740')
+    const { container } = render(<FrequencyReadout dialMhz={14.074} provisionalMhz={14.074001} />)
+    expect(value(container)).toBe('14.07400')
     expect(readout(container).getAttribute('aria-busy')).toBe('true')
   })
 
   it('without the prop the readout is what it always was — no marker, no busy, no extra node', () => {
     const { container } = render(<FrequencyReadout dialMhz={14.074} band="20m" />)
-    expect(value(container)).toBe('14.0740')
+    expect(value(container)).toBe('14.07400')
     expect(readout(container).getAttribute('aria-busy')).toBeNull()
     expect(readout(container).className).not.toContain('awaiting')
     expect(container.querySelector('.readout-awaiting')).toBeNull()
@@ -108,7 +108,7 @@ describe('the pending ink', () => {
     expect(Object.keys(PENDING_DE_BY_ELLIPSIS).length, 'a theme leans on the ellipsis').toBeGreaterThan(0)
     const cases = [
       <FrequencyReadout dialMhz={14.074} provisionalMhz={14.0752} />,
-      <FrequencyReadout dialMhz={14.074} provisionalMhz={14.07401} />,
+      <FrequencyReadout dialMhz={14.074} provisionalMhz={14.074001} />,
       <FrequencyReadout dialMhz={14.074} provisionalMhz={14.0752} size="compact" />,
       <FrequencyReadout dialMhz={14.074} provisionalMhz={14.0752} txBlocked />,
       <FrequencyReadout dialMhz={14.074} provisionalMhz={14.0752} band="20m" digitTune editable onCommit={vi.fn()} onTuneHz={vi.fn()} />,
