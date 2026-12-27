@@ -199,7 +199,8 @@ lines after Finish; it changes nothing and sends nothing). Both stay under **Hel
 
 Click **Finish**, and Nexus drops you onto the FT screen. A new install is then shown one more
 screen, once: the Open Spotting Network, with one box, **Take part in the Open Spotting Network**,
-unticked. Left unticked, nothing is turned on and nothing is sent.
+unticked. Left unticked, nothing is turned on and nothing is sent, except a callsign when you press
+for a [report card](https://github.com/kd9taw/Nexus/blob/main/docs/guide/report-card.md).
 [Operate](https://github.com/kd9taw/Nexus/blob/main/docs/guide/operate-digital.md#working-with-the-rest-of-the-shack) says what taking part
 sends.
 
