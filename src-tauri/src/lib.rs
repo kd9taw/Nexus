@@ -76376,7 +76376,7 @@ mod tests {
                 return "RPRT -1\n".into();
             }
             if cmd == "p" {
-                return "100.000000\n".into();
+                return "100.000000\n20.000000\n".into();
             }
             "RPRT 0\n".into()
         });
