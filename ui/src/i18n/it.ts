@@ -1821,6 +1821,7 @@ export const IT: PartialCatalog = {
   "logbook.dock.heading": "Collegamento",
   "logbook.dock.empty": "Fai clic su un collegamento, o raggiungilo con le frecce, per leggerlo qui. Doppio clic o Invio apre la sua scheda completa.",
   "logbook.dock.open": "Apri scheda",
+  "logbook.dock.close": "Chiudi la scheda del collegamento",
   "logbook.dock.qsl": "Conferme e caricamenti",
   "logbook.filters.chip.remove": "Rimuovi il filtro {{filter}}",
   "logbook.subtitle": "Collegamenti ADIF",

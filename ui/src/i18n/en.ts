@@ -1369,6 +1369,7 @@ export const EN = {
   'logbook.dock.heading': 'Contact',
   'logbook.dock.empty': 'Click a contact, or move to one with the arrow keys, to read it here. Double-click or Enter opens its full card.',
   'logbook.dock.open': 'Open card',
+  'logbook.dock.close': 'Close the contact card',
   'logbook.dock.qsl': 'Confirmations and uploads',
   'logbook.filters.chip.remove': 'Remove the filter {{filter}}',
   'logbook.subtitle': 'ADIF contacts',

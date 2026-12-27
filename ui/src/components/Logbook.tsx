@@ -675,9 +675,14 @@ export function Logbook({
   // THE DOCKED CARD (LogContactDock): the contact last focused in the table — by a click or the keys —
   // read whole beside it wherever the window has room for both (`dockShown`, below).
   const [docked, setDocked] = useState<{ q: LoggedQso; key: string; ref: RowRef | null } | null>(null)
+  // THE PANEL CLOSED WITH ITS ✕ (#779): the row that took the keyboard back, or null while the panel may show.
+  // That row having the keyboard, now or again later, does not open the panel; a click on it, Enter on the full
+  // card's window or another contact does. Not kept: the next visit to the Logbook starts with the panel.
+  const [dockClosed, setDockClosed] = useState<string | null>(null)
+  const dockOpen = dockShown && dockClosed === null
   // The contact being read is the station the maps follow (features/mapStation), until the Logbook closes.
-  const readCall = docked?.q.call
-  const readGrid = docked?.q.grid
+  const readCall = dockClosed === null ? docked?.q.call : undefined
+  const readGrid = dockClosed === null ? docked?.q.grid : undefined
   useEffect(() => publishStation('log', seatOf(readCall, readGrid)), [readCall, readGrid])
   useEffect(() => () => publishStation('log', null), [])
   // THE FULL CARD IN THE DOCK (`dockFull`): the card says while it holds unsaved typing, and the dock moves to
@@ -1802,6 +1807,7 @@ export function Logbook({
   /** Show `next` in the dock. With unsaved typing on the full card, only once the operator says to drop it. */
   const dockTo = (next: { q: LoggedQso; key: string; ref: RowRef | null }) => {
     if (!dockFull || !dockDirty.current || !docked || docked.key === next.key) {
+      setDockClosed(null)
       setDocked(next)
       return
     }
@@ -1824,6 +1830,13 @@ export function Logbook({
         setDocked(next)
       } else dockKept.current = next.key
     })
+  }
+  /** Close the panel, and put the keyboard on the contact's row; with that row scrolled out of the list, on the
+   *  first row in view, so closing leaves the list on what is being read. */
+  const closeDock = () => {
+    const at = virtualRows.find((v) => rowAt(v.index)?.key === docked?.key) ?? firstSeen
+    setDockClosed((at && rowAt(at.index)?.key) ?? '')
+    if (at) moveFocus(at.index)
   }
   /** The docked card's own contact read again (after its save, or an Undo in its History), or another of the
    *  call's contacts shown on it. */
@@ -3655,7 +3668,15 @@ export function Logbook({
           the card takes the rest. Where the window cannot hold both (dockShown) there is no card and the
           table takes the whole width. */}
       <div
-        className={`log-body${dockShown ? ' docked' : ''}`}
+        className={`log-body${dockOpen ? ' docked' : ''}`}
+        // Closing a card with unsaved typing asks first, and the question then gives the keyboard back to the ✕;
+        // with the ✕ gone, to this box (focusReturn's group). The row the panel closed onto takes it from here.
+        onFocus={(e) => {
+          if (e.target !== e.currentTarget || dockClosed === null) return
+          const at = virtualRows.find((v) => rowAt(v.index)?.key === dockClosed)
+          // Once that return is over: taken from it midway, it would look for another place.
+          if (at) queueMicrotask(() => rowsWrapRef.current?.querySelector<HTMLElement>(`.logbook-row[data-index="${at.index}"]`)?.focus({ preventScroll: true }))
+        }}
         style={{ '--log-dock-min': `${DOCK_MIN_REM}rem` } as React.CSSProperties}
       >
       <div
@@ -4122,7 +4143,7 @@ export function Logbook({
                   <div
                     // `in-card`: the contact the docked card is reading, marked on its row for as long
                     // as the card shows it (the keyboard's ring leaves with the focus; this stays).
-                    className={`log-row logbook-row${editingKey === key ? ' editing' : ''}${dockShown && dockedNow?.key === key ? ' in-card' : ''}`}
+                    className={`log-row logbook-row${editingKey === key ? ' editing' : ''}${dockOpen && dockedNow?.key === key ? ' in-card' : ''}`}
                     // ⛔ DOUBLE-CLICK, NOT A TENTH BUTTON. A view button in the action cluster
                     // was built first and MEASURED: ten controls need ~318 px of button plus
                     // nine gaps against a 336 px track floor, and the harness reported
@@ -4137,8 +4158,12 @@ export function Logbook({
                     // row itself, never through one of its controls, nor through its ⋯ menu (portaled
                     // out of the row, but React still bubbles its clicks here).
                     onClick={(e) => {
-                      if (!(e.ctrlKey || e.metaKey || e.shiftKey)) return
                       if (!e.currentTarget.contains(e.target as Node)) return
+                      if (!(e.ctrlKey || e.metaKey || e.shiftKey)) {
+                        // A plain click on the row the closed panel left the keyboard on (no focus to come).
+                        if (dockClosed === key) dockTo({ q, key, ref })
+                        return
+                      }
                       if ((e.target as HTMLElement).closest('button, a, input, select, textarea, label')) return
                       e.preventDefault()
                       pickRows(vrow.index, e.shiftKey)
@@ -4156,7 +4181,7 @@ export function Logbook({
                     tabIndex={key === tabStop ? 0 : -1}
                     onFocus={() => {
                       setFocusKey(key)
-                      dockTo({ q, key, ref })
+                      if (dockClosed !== key) dockTo({ q, key, ref })
                     }}
                     {...callMenu.on(key, q.call, { band: q.band })}
                     ref={rowVirtualizer.measureElement}
@@ -4182,13 +4207,13 @@ export function Logbook({
           )}
         </div>
       </div>
-      {dockFull && dockedNow ? (
+      {dockOpen && dockFull && dockedNow ? (
         // The full card, in the dock: one click on a contact reads and corrects it, with nothing over the window.
         <div className="log-dock-host" ref={dockEl}>
           <ContactCard
             docked
             open={{ row: dockedNow.q, ref: dockedNow.ref }}
-            onClose={() => {}}
+            onClose={closeDock}
             onSwitch={dockRead}
             save={saveEdit}
             onChanged={load}
@@ -4197,7 +4222,7 @@ export function Logbook({
             onDirty={onDockDirty}
           />
         </div>
-      ) : dockShown && (
+      ) : dockOpen && (
         <LogContactDock
           q={dockedNow?.q ?? null}
           onOpen={() => dockedNow && setCard({ row: dockedNow.q, ref: dockedNow.ref })}
@@ -4206,6 +4231,7 @@ export function Logbook({
             formWanted.current = true
             startEdit(dockedNow.q, dockedNow.key, dockedNow.ref)
           }}
+          onClose={closeDock}
         />
       )}
       </div>

@@ -136,6 +136,11 @@ widest windows that is its full card; on a narrower one it is the short card abo
 **Open card** for the rest; on a window too narrow for either, double-click the row and the
 full card opens over the table.
 
+The **✕** at the top right of the card at the side closes it, and the table takes the whole
+width again. If you typed something on the full card and have not saved it, Nexus asks first.
+Click the row again, or go to another contact, to bring the card back. Esc does not close it:
+in the Logbook, Esc closes the edit form and clears the picked rows.
+
 ![The full contact card, with every field of the contact in boxes.](../img/manual/logbook-contact-card.webp)
 *The top of the full card in Nexus 1.26.0-beta.7. Every box can be corrected; **Save** writes the change.*
 

@@ -1782,6 +1782,7 @@ export const ZH_HANT: PartialCatalog = {
   "logbook.dock.heading": "通聯",
   "logbook.dock.empty": "按一下一筆通聯或用方向鍵移到它，即可在此閱讀。按兩下或按 Enter 開啟完整卡片。",
   "logbook.dock.open": "開啟卡片",
+  "logbook.dock.close": "關閉聯絡卡片",
   "logbook.dock.qsl": "確認與上傳",
   "logbook.filters.chip.remove": "移除篩選 {{filter}}",
   "logbook.subtitle": "ADIF 通聯",

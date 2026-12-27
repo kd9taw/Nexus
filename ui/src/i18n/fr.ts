@@ -4464,6 +4464,7 @@ export const FR: PartialCatalog = {
   "logbook.dock.heading": "Contact",
   "logbook.dock.empty": "Cliquez sur un contact, ou allez-y avec les flèches, pour le lire ici. Un double-clic ou Entrée ouvre sa fiche complète.",
   "logbook.dock.open": "Ouvrir la fiche",
+  "logbook.dock.close": "Fermer la fiche du contact",
   "logbook.dock.qsl": "Confirmations et envois",
   "logbook.filters.chip.remove": "Retirer le filtre {{filter}}",
   "map.colorBy.aria": "Colorer les spots par",
