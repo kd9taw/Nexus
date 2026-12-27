@@ -11627,10 +11627,7 @@ impl RadioLoop {
         if !engine_lock(engine).tuning() {
             return LET_GO.to_string();
         }
-        tempo_core::applog::warn(
-            "tx",
-            &format!("tune not keyed: its power was not taken: {why}"),
-        );
+        tempo_core::applog::warn("tx", &format!("the tune's power was not taken: {why}"));
         let line = format!(
             "Tune not keyed: the radio did not take the power for it ({:.0} %), so what it would tune \
              at is not known. Check the power on the radio. To tune without Nexus setting a power, \
