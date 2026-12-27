@@ -3,14 +3,16 @@
 // last followed it.
 //
 // Nexus talks to the OSN trial server (crates/tempo-app/src/osn.rs). What it may send is decided
-// in another repository, which moves on its own. Nexus pins that contract three times:
+// in another repository, which moves on its own. Nexus pins that contract four times:
 //
 //   - the shared rules crate, osn-outcome, by commit (`rev`) in crates/tempo-app/Cargo.toml;
 //   - everything else (routes, fields, limits, the reference client's pacing) by
 //     crates/tempo-app/tests/fixtures/osn/contract.json, written from the OSN repository at the
 //     commit it records (`osnCommit`) and held by the contract tests in crates/tempo-app/src/osn/;
 //   - the three band-figure requests by crates/tempo-app/tests/fixtures/osn/figures.json, the
-//     same way at its own `osnCommit`, held by crates/tempo-app/src/osn_figures/tests.rs.
+//     same way at its own `osnCommit`, held by crates/tempo-app/src/osn_figures/tests.rs;
+//   - the report card by crates/tempo-app/tests/fixtures/osn/card.json, the network's own example
+//     replies at its own `osnCommit`, held by crates/tempo-app/src/osn_card/tests.rs.
 //
 // This clones the OSN repository and reports, part by part, what changed between those pins and
 // a newer commit (the newest by default):
@@ -21,12 +23,16 @@
 //   shared rules crate                 crates/osn-outcome/
 //   band-figure routes                 src/bands-now.ts, src/reach.ts, src/dxcc-next.ts, and
 //                                      their reply schemas in schema/v0/
+//   report-card route                  src/cards.ts, src/card-shape.ts, the reply schema in
+//                                      schema/v0/ and the two examples in examples/v0/
 //
 // A part counts as changed when any byte of its files did, comments included: the call on whether
 // a change matters to Nexus is a person's, so nothing is filtered out here. To follow a change,
 // see the module header of crates/tempo-app/src/osn.rs. For the band figures: read the entries of
 // the network's api-changes.json after figures.json's `apiChangesRev`, follow them in
-// crates/tempo-app/src/osn_figures.rs and that file, then move its `osnCommit` and rev.
+// crates/tempo-app/src/osn_figures.rs and that file, then move its `osnCommit` and rev. For the
+// report card: follow it in crates/tempo-app/src/osn_card.rs, copy the examples again into card.json
+// and move its `osnCommit`.
 //
 // Where Nexus differs from the reference client on purpose, the fixture lists it under
 // `knownDifferences`; every run prints that list, and none of it is drift. (When the reference
@@ -53,6 +59,7 @@ const HERE = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const PUBLIC_REPO = 'https://github.com/kd9taw/open-spotting-network'
 const FIXTURE = 'crates/tempo-app/tests/fixtures/osn/contract.json'
 const FIGURES = 'crates/tempo-app/tests/fixtures/osn/figures.json'
+const CARD = 'crates/tempo-app/tests/fixtures/osn/card.json'
 const CARGO = 'crates/tempo-app/Cargo.toml'
 
 /** The parts of the contract, the files that make each, and which pin each is read from. */
@@ -69,6 +76,11 @@ export const PARTS = [
     name: 'band-figure routes',
     pin: 'figures',
     paths: ['bands-now', 'reach', 'dxcc-next'].flatMap((r) => [`src/${r}.ts`, `schema/v0/${r}-reply.schema.json`]),
+  },
+  {
+    name: 'report-card route',
+    pin: 'card',
+    paths: ['src/cards.ts', 'src/card-shape.ts', 'schema/v0/card-reply.schema.json', 'examples/v0/card-reply.json', 'examples/v0/card-band-reply.json'],
   },
 ]
 
@@ -94,19 +106,21 @@ function parseArgs(argv) {
   return opts
 }
 
-/** The three pins, read from the Nexus checkout at `root`, and the known differences. */
+/** The four pins, read from the Nexus checkout at `root`, and the known differences. */
 export function readPins(root) {
   const json = JSON.parse(readFileSync(resolve(root, FIXTURE), 'utf8'))
   const fixture = json.osnCommit
   const { osnCommit: figures, apiChangesRev: figuresRev } = JSON.parse(readFileSync(resolve(root, FIGURES), 'utf8'))
+  const { osnCommit: card } = JSON.parse(readFileSync(resolve(root, CARD), 'utf8'))
   const cargo = readFileSync(resolve(root, CARGO), 'utf8')
   const line = cargo.split('\n').find((l) => /^\s*osn-outcome\s*=/.test(l))
   const crate = line && /\brev\s*=\s*"([0-9a-f]+)"/.exec(line)?.[1]
   if (!/^[0-9a-f]{40}$/.test(fixture ?? '')) throw new Usage(`${FIXTURE} has no full osnCommit`)
   if (!/^[0-9a-f]{40}$/.test(figures ?? '')) throw new Usage(`${FIGURES} has no full osnCommit`)
+  if (!/^[0-9a-f]{40}$/.test(card ?? '')) throw new Usage(`${CARD} has no full osnCommit`)
   if (!crate) throw new Usage(`${CARGO} pins osn-outcome by no rev`)
   const known = Array.isArray(json.knownDifferences) ? json.knownDifferences : []
-  return { fixture, crate, figures, figuresRev, known }
+  return { fixture, crate, figures, figuresRev, card, known }
 }
 
 function git(dir, ...args) {
@@ -145,7 +159,7 @@ function main() {
     console.log(
       opts.from
         ? `compared from:  ${opts.from} (every part)`
-        : `pins:           contract fixture ${pins.fixture.slice(0, 12)}, osn-outcome crate ${pins.crate.slice(0, 12)}, band figures ${pins.figures.slice(0, 12)} (api-changes.json rev ${pins.figuresRev})`,
+        : `pins:           contract fixture ${pins.fixture.slice(0, 12)}, osn-outcome crate ${pins.crate.slice(0, 12)}, band figures ${pins.figures.slice(0, 12)} (api-changes.json rev ${pins.figuresRev}), report card ${pins.card.slice(0, 12)}`,
     )
     console.log('')
     const changed = []

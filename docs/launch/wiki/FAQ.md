@@ -266,7 +266,8 @@ the chance that a call to a station ends in a contact. Nexus can take part, and 
 the welcome screen shows one box, "Take part in the Open Spotting
 Network", unticked, and both of its settings go on only if you tick it and continue. The same tick
 also starts the band figures in Conditions, with their opening and closing notices. Left
-unticked, nothing is turned on and nothing is sent. You can also turn it on later in
+unticked, nothing is turned on and nothing is sent, except a callsign when you press for a
+[report card](https://github.com/kd9taw/Nexus/blob/main/docs/guide/report-card.md). You can also turn it on later in
 **Settings ▸ Spots and alerts ▸ Open Spotting Network**. If you said yes in 1.26.0-beta.6, where the box
 started ticked, that yes still counts: it stays on until you turn it off there.
 
@@ -300,6 +301,10 @@ hear me", the band, for up to seven days. Your logbook is not sent. The "New" ma
 are worked out on this computer. Nothing is asked during a contest, Field Day or an Unassisted
 entry. In Settings ▸ Spots and alerts ▸ Open Spotting Network you can turn them on later, or stop them with “Stop
 using the band figures”.
+
+**The report card.** [Station ▸ Report card](https://github.com/kd9taw/Nexus/blob/main/docs/guide/report-card.md) is apart from all of the above: it works
+whether or not you take part, and it sends only when you press its button. A press sends the callsign
+in its box, yours or another. What is kept of it, and by whom, stands beside the button.
 
 **What your radio decodes.** “Share what my radio decodes” goes with “Share how my calls end”: the
 welcome screen's tick turns both on. If you already shared how your calls end before this version,

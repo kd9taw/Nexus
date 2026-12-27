@@ -3182,7 +3182,8 @@ once, unticked) turns both on only if you tick it and continue. The same tick al
 figures in Conditions, with their opening and closing notices. If you said yes in 1.26.0-beta.6,
 where the box started ticked, that yes still counts: both stay on until you turn them off here. Nothing is asked
 or sent while a contest is running, or until Nexus has your callsign and a four-character locator,
-and only FT8 and FT4 calls are recorded.
+and only FT8 and FT4 calls are recorded. The [report card](report-card.md) under Station is not one of
+these switches: it asks the server only when you press its button, whatever is set here.
 
 Turning any of these switches off, or pressing **Stop using the band figures**, takes effect at once. Turning one on
 waits for **Apply**.
