@@ -8,6 +8,7 @@ export function tuneNoteShown(radio: RadioStatus): boolean {
     (radio.flexTune ?? radio.flexAtu?.tune) != null ||
     !!radio.tuneToneRefused ||
     !!radio.tuneOverRefused ||
+    radio.tuneLeftAtPct != null ||
     radio.atuCarrierRefusedMhz != null
   )
 }
@@ -27,7 +28,9 @@ export function tuneNoteShown(radio: RadioStatus): boolean {
  * goes out (`tuneToneRefused`), or a press came while a slot over was on the air with Split
  * Operation on (`tuneOverRefused`); and why an ATU press keys nothing when the licence refuses the
  * radio's own ATU carrier at the dial on any CAT path (`atuCarrierRefusedMhz`); otherwise nothing.
- * All three show beside the Flex readouts too, since a Flex running only its ATU natively still
+ * And the Tune power a Tune left the radio on where its own could not be given back
+ * (`tuneLeftAtPct`).
+ * All of these show beside the Flex readouts too, since a Flex running only its ATU natively still
  * tunes with Nexus's tone and still runs the CAT path's ATU judgement.
  *
  * Drawn AFTER a strip's controls, never between them: Tune, ATU and Stop TX keep their places.
@@ -40,6 +43,10 @@ export function RadioTuneNote({ radio }: { radio: RadioStatus }) {
   const tuneRefusals = [
     radio.tuneToneRefused && <span key="tone">{t('operate.strip.tune.toneRefused')}</span>,
     radio.tuneOverRefused && <span key="over">{t('operate.strip.tune.overRefused')}</span>,
+    // Not a refusal: the last Tune went out, and the radio is still on its power.
+    radio.tuneLeftAtPct != null && (
+      <span key="left">{t('operate.strip.tune.leftAt', { pct: radio.tuneLeftAtPct })}</span>
+    ),
     // #506: shown only while the current mode MAY key (engine: `tx_allowed()`), so it says the
     // refusal is the ATU's tune carrier alone, never the over — and on a 60 m channel, where a
     // carrier must sit on the centre, it says so: the line used to read like a licence refusal of FT8.

@@ -834,7 +834,16 @@ What a transmission is sent with, whatever the mode.
   turn the rig **down**, never up: it keys at whichever is lower, this figure or
   the power you are already running, so 50 % here while you run 25 % still tunes
   at 25 %. On a 100 W rig, 10 % is about 10 W — enough for an antenna tuner, kind
-  to a loop.
+  to a loop. After the tune the radio gets back the power it was on. **With a Tune power
+  set, Nexus never keys a tune at a power it does not know.** Some radios cannot say what
+  power they are on, and Nexus may not know it yet: right after a start, after a change of
+  radio, or when the radio does not answer in time. Tune then goes out at the Tune power
+  itself (or at your power limit for the mode where that is lower), also if the radio was
+  on less. There is nothing to give back afterwards, so the radio stays at the Tune power,
+  and a line beside Tune says so until you set your RF power. A radio that does not take the
+  power, or that Nexus has no CAT connection to, is not tuned, and Nexus says why: leave
+  Tune power empty there, and set the power on the radio. The **ATU** button is not
+  affected: the tuner in the radio makes its own carrier at its own level.
 - **Keep my RF power when the band or mode changes** — only for a Yaesu FT-991 or
   FT-991A, and off by default. This radio can bring back the power it last had on
   a band or in a mode. With this on, Nexus sends the power you set with the slider in
@@ -846,7 +855,8 @@ What a transmission is sent with, whatever the mode.
   radio is on another power at that moment, set the power once in Nexus, and it holds
   from then on. Do the same after Nexus starts, after you change radio in Nexus and
   after the connection to the radio was lost: until then the radio's own power stands,
-  and a power limit only ever brings it down. **This does not protect an amplifier.**
+  and a power limit only ever brings it down, never to more than you had set. A power you
+  set while the radio does not answer is not sent later. **This does not protect an amplifier.**
   For about a second after a change, and in an FT8 or FT4 period that starts right
   after it, the radio transmits with its own power, which can be higher than yours.
   And where the radio kept a lower power for a band, Nexus replaces it with yours, and

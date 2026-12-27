@@ -468,6 +468,113 @@ fn only_the_operators_own_set_is_held() {
     assert_eq!((e.held_rf_power(), e.take_rf_power_asked()), (None, None));
 }
 
+/// A POWER SET AND NOT SENT YET IS FOR THE RADIO IT WAS SET ON (#707): it goes with a change of
+/// radio, there and back too. The operator's slider stays the slider's when SSTV's own power follows
+/// it before the radio loop has looked, and SSTV's alone is not one.
+#[test]
+fn a_waiting_power_goes_with_its_radio() {
+    let mut e = Engine::new("KD9TAW", "EN52", 0);
+    e.settings.ensure_radio_profiles();
+    let b = e.add_radio();
+    e.set_operating_mode("phone", false);
+    e.set_rf_power(0.6);
+    assert_eq!(e.take_rf_power_asked(), Some((0.6, true)), "CONTROL");
+    assert_eq!(e.take_rf_power_asked(), None, "once");
+    e.set_rf_power_once(0.9);
+    assert_eq!(e.take_rf_power_asked(), Some((0.9, false)));
+    e.set_rf_power(0.6);
+    e.set_rf_power_once(0.9);
+    assert_eq!(e.take_rf_power_asked(), Some((0.9, true)));
+
+    for set in [Engine::set_rf_power, Engine::set_rf_power_once] {
+        set(&mut e, 0.6);
+        e.set_active_radio(b);
+        assert_eq!(e.take_rf_power_asked(), None, "radio B");
+        set(&mut e, 0.6);
+        e.set_active_radio(0);
+        assert_eq!(e.take_rf_power_asked(), None, "and back");
+    }
+}
+
+/// ⛔ NO LIMIT GOES OUT ABOVE WHAT THE OPERATOR SET (#707): the lowest power they had set when the
+/// link was lost, or set while it was, is the most a mode's limit is sent as. Until they set one with
+/// the radio there, or change radio. Only where the power is held: any other radio gets the limit.
+#[test]
+fn a_limit_is_sent_at_no_more_than_the_power_set_before_the_link_was_lost() {
+    let mut e = Engine::new("KD9TAW", "EN52", 0);
+    e.settings.rig_model = 1035;
+    e.settings.ensure_radio_profiles();
+    let b = e.add_radio();
+    e.set_operating_mode("phone", false);
+    e.settings.keep_set_power = true;
+    e.settings.max_power_phone = Some(0.7);
+    let limit = |e: &mut Engine| e.rf_power_to_hold().2;
+    assert_eq!(limit(&mut e), 0.7, "CONTROL: nothing set");
+    for (before, while_down, most) in [(0.5, 0.1, 0.1), (0.1, 0.5, 0.1), (0.5, 0.9, 0.5)] {
+        e.set_rf_power(before);
+        assert_eq!(e.rf_power_to_hold(), (Some(before), 0.7, 0.7));
+        e.forget_held_rf_power();
+        e.set_rf_power(while_down);
+        e.forget_held_rf_power();
+        e.forget_held_rf_power();
+        assert_eq!(e.rf_power_to_hold(), (None, 0.7, most), "{before}");
+        assert_eq!(e.rf_power_under(0.6), most.min(0.6), "on entering a mode");
+        e.settings.keep_set_power = false;
+        assert_eq!(limit(&mut e), 0.7, "the switch off");
+        e.settings.keep_set_power = true;
+    }
+    e.set_rf_power(0.6);
+    assert_eq!(e.rf_power_to_hold(), (Some(0.6), 0.7, 0.7), "set anew");
+    e.forget_held_rf_power();
+    assert_eq!(limit(&mut e), 0.6);
+    e.set_active_radio(b);
+    e.settings.keep_set_power = true;
+    e.settings.max_power_phone = Some(0.7);
+    assert_eq!(limit(&mut e), 0.7, "another radio");
+}
+
+/// WHERE A TUNE LEFT THE RADIO IS SAID until a power is set, the radio reads another, it is changed,
+/// or its link is lost (#707). Not while the tune is on, and an answer of 0 % is no reading.
+#[test]
+fn where_a_tune_left_the_radio_is_said_until_it_is_known_better() {
+    let left = |e: &mut Engine| {
+        e.left_at_the_tune_power(0.1);
+        let r = e.snapshot().radio;
+        assert_eq!((r.tune_left_at_pct, r.rf_power), (Some(10), Some(0.1)));
+    };
+    let mut e = Engine::new("KD9TAW", "EN52", 0);
+    e.settings.ensure_radio_profiles();
+    let b = e.add_radio();
+    e.set_operating_mode("phone", false);
+    assert_eq!(e.snapshot().radio.tune_left_at_pct, None, "CONTROL");
+    type Road = fn(&mut Engine);
+    let ends: [(&str, Road); 5] = [
+        ("the slider", |e| e.set_rf_power(0.1)),
+        ("SSTV's own", |e| e.set_rf_power_once(0.4)),
+        ("a knob", |e| e.observe_rig_power(0.6)),
+        ("a lost link", |e| e.forget_held_rf_power()),
+        ("a change of radio", |e| {
+            e.set_active_radio(e.settings.active_radio ^ 1);
+        }),
+    ];
+    assert_eq!((e.settings.active_radio, b), (0, 1), "premise");
+    for (what, end) in ends {
+        e.rf_power = None;
+        e.rig_rf_power = None;
+        left(&mut e);
+        end(&mut e);
+        assert_eq!(e.snapshot().radio.tune_left_at_pct, None, "{what}");
+    }
+    e.rf_power = None;
+    e.rig_rf_power = None;
+    left(&mut e);
+    e.observe_rig_power(0.1);
+    e.observe_rig_power(0.0);
+    assert_eq!(e.snapshot().radio.tune_left_at_pct, Some(10), "still there");
+    e.tuning = true;
+    assert_eq!(e.snapshot().radio.tune_left_at_pct, None, "while tuning");
+}
+
 /// ★ A KEYER PICKED IN THE CW COCKPIT SURVIVES THE NEXT SAVE. The cockpit's keyer pick writes the
 /// radio in use's keyer; the Settings form reads the radio's own (the read re-mirrors the active
 /// profile) and saves it back with whatever else it changed. Written to the flat field alone, the

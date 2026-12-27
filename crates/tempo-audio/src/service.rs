@@ -27,7 +27,7 @@ use tempo_app::engine::{
     engine_lock, engine_lock_for_answer_of, run_decode_job_streaming, run_js8_multi_job,
     DecodeApplied, DecodeJob, DecodePass, DecodeProgress, DecodeResult, Engine, Js8MultiJob,
     Js8Speed, KeyAsked, PskStreamTick, RttyStreamTick, SatCatBackend, StreamedDecode, XitAnswer,
-    SPLIT_ON_NOTE,
+    SPLIT_ON_NOTE, ZERO_RF_POWER,
 };
 use tempo_app::keyboard;
 use tempo_app::mic::{MicTick, MIC, PC_MIC, TCI_OVER};
@@ -6457,9 +6457,10 @@ struct RadioLoop {
     hold_mode_read: Option<String>,
     /// The radio's own switch for the power (`Settings::keep_set_power`) as the hold last saw it.
     keep_power_seen: Option<bool>,
-    /// The power the operator set in Nexus on such a radio, until the radio reads it back or it has
-    /// gone out: it can be the value sent last, with the radio on another by now.
-    power_asked: Option<f32>,
+    /// The power set in Nexus on such a radio since it was last settled whether it goes out, and
+    /// whether the operator's slider set it: it can be the value sent last, with the radio on another
+    /// by now ([`Self::asked_again`]).
+    power_asked: Option<(f32, bool)>,
     /// The power held on this radio as the poll last asked for it (`Engine::held_rf_power`).
     power_want: Option<f32>,
     /// Whether the last tick held the power ([`Self::keeps_set_power`]).
@@ -11607,6 +11608,39 @@ impl RadioLoop {
         Some(why)
     }
 
+    /// Why a Tune is not keyed on a radio that did not take the power `p` it was to be keyed at, said
+    /// on the PTT line: what the radio is on is then not known. Stopped, let go of or left meanwhile,
+    /// it is that, and no fault of the radio's.
+    fn tune_power_not_taken(
+        &mut self,
+        engine: &Arc<Mutex<Engine>>,
+        rig: &Rig,
+        p: f32,
+        why: &std::io::Error,
+    ) -> String {
+        if self.radio_left() {
+            return crate::rig::RADIO_LEFT.to_string();
+        }
+        if rig.overtaken() {
+            return crate::rig::STOPPED.to_string();
+        }
+        if !engine_lock(engine).tuning() {
+            return LET_GO.to_string();
+        }
+        tempo_core::applog::warn(
+            "tx",
+            &format!("tune not keyed: its power was not taken: {why}"),
+        );
+        let line = format!(
+            "Tune not keyed: the radio did not take the power for it ({:.0} %), so what it would tune \
+             at is not known. Check the power on the radio. To tune without Nexus setting a power, \
+             clear Tune power in Settings.",
+            p * 100.0
+        );
+        self.report_ptt_as(engine, Some((AudioErrorKind::Ptt, &line)));
+        line
+    }
+
     /// [`Self::key_over`] keys every over that is not a slot over (`what` names it for the log).
     ///
     /// ⛔ SO IT READIES RIG SPLIT FIRST, FOR ALL OF THEM AT ONE SITE
@@ -13248,7 +13282,8 @@ impl RadioLoop {
         &mut self,
         engine: &Mutex<Engine>,
         rig: &mut Rig,
-        (held, limit, read): (Option<f32>, f32, Option<f32>),
+        (held, limit, at_most): (Option<f32>, f32, f32),
+        read: Option<f32>,
         again: bool,
     ) -> Option<(f32, bool)> {
         if self.tuning_keyed
@@ -13281,11 +13316,10 @@ impl RadioLoop {
             self.after_tune = None;
             return Some((p, held == Some(p)));
         }
-        if let Some(asked) = self.power_asked {
-            let p = held.map_or(asked, |h| asked.min(h)).min(limit);
-            let elsewhere = read.is_some_and(|on| !crate::level_hold::same(on, p));
+        if let Some((asked, _)) = self.power_asked {
+            let p = held.map_or(asked, |h| asked.min(h)).min(at_most);
             if held.is_some() {
-                if Some(p) != self.last_rf_power || elsewhere {
+                if Some(p) != self.last_rf_power || self.asked_again(engine, rig, p) {
                     return Some((p, held == Some(p)));
                 }
             } else {
@@ -13297,7 +13331,7 @@ impl RadioLoop {
             }
         }
         if read.is_some_and(|on| on > limit + 0.02) {
-            let p = held.unwrap_or(limit);
+            let p = held.unwrap_or(at_most);
             let over = if held.is_some() {
                 self.first_look(p)
             } else {
@@ -13310,6 +13344,28 @@ impl RadioLoop {
         }
         held.filter(|_| again)
             .map(|p| (p, Some(p) != self.last_rf_power))
+    }
+
+    /// THE POWER SENT LAST, SET AGAIN: whether it goes out once more. Settled here and now, with the
+    /// radio asked, and never left to wait for a later reading: a knob turned after it is the newer
+    /// word, and stands.
+    ///
+    /// The operator's slider puts the radio on its value from wherever it is. A mode's own power
+    /// (SSTV's) or a program's is not the slider: it only brings the radio down.
+    fn asked_again(&mut self, engine: &Mutex<Engine>, rig: &mut Rig, p: f32) -> bool {
+        let Some((_, slider)) = self.power_asked.take() else {
+            return false;
+        };
+        if self.level_supported[LVL_RFPOWER] == Some(false) {
+            return slider;
+        }
+        let Ok(on) = rig.read_level("RFPOWER") else {
+            return slider;
+        };
+        if let Some(mut eng) = self.engine_for_answer(engine) {
+            eng.observe_rig_power_read_from(on, self.handed_over);
+        }
+        !crate::level_hold::same(on, p) && (slider || on > p)
     }
 
     /// The radio is being left: what a tune at reduced power took from it goes back now, unless it is
@@ -17845,11 +17901,6 @@ impl RadioLoop {
                                     if let Some(want) = self.power_want {
                                         self.power_hold.read(frac, want, self.rig_poll_ticks);
                                     }
-                                    // The power set in Nexus went out, and the radio is on it.
-                                    let sent = self.last_rf_power;
-                                    self.power_asked = self.power_asked.filter(|&asked| {
-                                        Some(asked) != sent || !crate::level_hold::same(asked, frac)
-                                    });
                                     // A reading this low is either a transmitter that will put
                                     // nothing on the air — the case the warning exists for — or a
                                     // read that disagrees with the rig's own published contract.
@@ -22856,7 +22907,7 @@ impl RadioLoop {
         // Manual PTT (live phone) + RF power — applied via the rig on change. Only the
         // Phone section drives these (the FT8 TX path is idle there), so no PTT clash.
         {
-            let (held, press, again, power, kept, elsewhere, split_first) = {
+            let (held, press, again, power, kept, read, split_first) = {
                 let mut eng = engine_lock(engine);
                 eng.note_stops();
                 // ⛔ One held once another radio is in use is for that one: here it reads as let go of.
@@ -22875,7 +22926,9 @@ impl RadioLoop {
                 if !self.changing_radio() {
                     let asked = eng.take_rf_power_asked();
                     if crate::rigmodels::puts_old_levels_back(self.applied.rig_model) {
-                        self.power_asked = asked.or(self.power_asked);
+                        let slider = self.power_asked.is_some_and(|(_, slider)| slider);
+                        self.power_asked =
+                            asked.map(|(p, s)| (p, s || slider)).or(self.power_asked);
                     }
                 }
                 if self.level_supported[LVL_RFPOWER] == Some(false) && !self.changing_radio() {
@@ -22901,7 +22954,7 @@ impl RadioLoop {
                     eng.ptt_must_be_pressed_again(),
                     power,
                     kept,
-                    eng.rig_is_on_another_power(),
+                    eng.rig_rf_power(),
                     split_first,
                 )
             };
@@ -23044,7 +23097,19 @@ impl RadioLoop {
             // changes no commanded level, and `reset_for_handoff` has every level pushed to the
             // incoming radio on the tick after.
             let (power_again, mic_again) = self.levels_go_again(engine, rig, now, tick_started);
-            let due = kept.and_then(|kept| self.held_power_due(engine, rig, kept, power_again));
+            let transmitting = self.tx_until_ms.is_some() || self.manual_ptt_applied;
+            // Set during an over to the value the radio is on already, as far as is known: done. It
+            // does not wait for the end of the over, where a knob turned meanwhile would lose to it.
+            if transmitting || self.tuning_keyed {
+                let held = kept.map_or(1.0, |(held, _, at_most)| held.unwrap_or(at_most));
+                self.power_asked = self.power_asked.filter(|&(asked, _)| {
+                    let p = asked.min(held);
+                    Some(p) != self.last_rf_power
+                        || !read.is_some_and(|on| crate::level_hold::same(on, p))
+                });
+            }
+            let due =
+                kept.and_then(|kept| self.held_power_due(engine, rig, kept, read, power_again));
             // The radio changed during a tune, and the one in hand not left yet, or changed back to.
             let owed = self.after_tune.as_ref().map(|owed| (owed.level, true));
             let owed = owed.filter(|_| power.is_none() && kept.is_none());
@@ -23082,10 +23147,14 @@ impl RadioLoop {
                 // after unkey, it never drops it. Keying/unkeying is untouched (the PTT block
                 // above), so no transmit-path invariant is weakened. NEEDS-BENCH: validated on a
                 // real FTDX-101D via the beta channel.
-                let transmitting = self.tx_until_ms.is_some() || self.manual_ptt_applied;
-                // Set in Nexus, still the power Nexus wants, and the radio says it is on another.
-                let asked = elsewhere && self.power_asked == Some(p);
-                let changed_or_forced = force || Some(p) != self.last_rf_power || asked;
+                let mut changed_or_forced = force || Some(p) != self.last_rf_power;
+                if !changed_or_forced
+                    && !transmitting
+                    && !self.tuning_keyed
+                    && self.power_asked.is_some_and(|(asked, _)| asked == p)
+                {
+                    changed_or_forced = self.asked_again(engine, rig, p);
+                }
                 let giveup_blocked = self.rf_power_giveup == Some(p);
                 if should_command_rf_power(
                     self.tuning_keyed,
@@ -24523,9 +24592,23 @@ impl RadioLoop {
             // back is the one the radio reported. What no test on this box can show is a real
             // radio's behaviour: whether its reported level is the same scale it accepts back,
             // and whether the read costs enough time to be felt before the carrier comes up.
-            let mut read = None;
-            if keying && tune_pct.is_some() && self.level_supported[LVL_RFPOWER] != Some(false) {
+            //
+            // ⛔ THE MODE AND THE DIAL OWED TO THE FIRST KEY GO OUT BEFORE IT, not after as they do
+            // for a tune without this setting: a radio with a power for each mode brings that one
+            // back with the mode, over a tune power sent before it.
+            if keying && tune_pct.is_some() {
+                self.fake_it_write_back_before_key(rig, now);
+                self.ensure_commanded(rig);
+            }
+            let (mut read, mut last) = (None, None);
+            let asks = keying && tune_pct.is_some();
+            if asks && self.level_supported[LVL_RFPOWER] != Some(false) {
                 self.levels_changed(engine);
+                // What the poll last read, for a read not answered now: a knob turned below the
+                // level Nexus sent last is not turned up again after the tune.
+                let polled = engine_lock(engine)
+                    .rig_rf_power()
+                    .filter(|&on| on > ZERO_RF_POWER);
                 if let Ok(frac) = rig.read_level("RFPOWER") {
                     read = Some(frac);
                     if let Some(mut e) = self.engine_for_answer(engine) {
@@ -24539,6 +24622,15 @@ impl RadioLoop {
                             e.adopt_rig_power(frac);
                         }
                     }
+                } else if let Some((on, mut e)) = polled.zip(self.engine_for_answer(engine)) {
+                    if self.keeps_set_power(&e) {
+                        last = e.held_rf_power().map(|_| on);
+                    } else if e
+                        .rf_power()
+                        .is_some_and(|set| Some(set) == self.last_rf_power && set > on)
+                    {
+                        e.adopt_rig_power(on);
+                    }
                 }
             }
             // ⛔ The radio has just stopped answering: the tune waits in Nexus from the next tick on,
@@ -24547,22 +24639,28 @@ impl RadioLoop {
                 return Ok(());
             }
             // The level the operator is on: tuned at no more than it, and given back after.
-            let level = {
+            //
+            // ⛔ WITH A TUNE POWER SET, NO TUNE IS KEYED AT A LEVEL NEXUS DOES NOT KNOW TO BE AT OR
+            // BELOW IT: too much power can destroy an amplifier. Where no level is known, the Tune
+            // power itself goes out, and there is then nothing to give back
+            // ([`Engine::left_at_the_tune_power`]).
+            let (level, limit) = {
                 let eng = engine_lock(engine);
-                if self.keeps_set_power(&eng) {
-                    eng.level_after_a_tune(read, self.power_hold.unsettled())
+                let level = if self.keeps_set_power(&eng) {
+                    eng.level_after_a_tune(read.or(last), self.power_hold.unsettled())
                 } else {
                     eng.rf_power()
-                }
+                };
+                (level, eng.active_power_ceiling())
             };
-            let tune_power = keying
-                .then(|| tune_pct.zip(level).map(|(want, level)| want.min(level)))
-                .flatten();
+            let tune_power = tune_pct
+                .filter(|_| keying)
+                .map(|want| want.min(level.unwrap_or(limit)));
             if keying {
                 self.fake_it_write_back_before_key(rig, now);
                 // ⛔ Never out of VFO B on the last over's TX dial: a refusal ends the tune below,
                 // as a refused key does, and asserts no PTT.
-                let split_ready = self
+                let mut split_ready = self
                     .split_ready_for_a_non_slot_key(engine, rig, "tune")
                     // ⛔ Turned off during the split writes: nothing keys.
                     .and_then(|()| {
@@ -24586,13 +24684,14 @@ impl RadioLoop {
                     d.set_scope_enabled(false);
                     d.set_data_mode(true);
                 }
-                if let Some(p) = tune_power {
+                if let Some(p) = tune_power.filter(|_| split_ready.is_ok()) {
+                    let after = match level {
+                        Some(_) => "operator level restored after",
+                        None => "the radio's own is not known, so it stays there after",
+                    };
                     tempo_core::applog::info(
                         "cat",
-                        &format!(
-                            "tune keys at {:.0}% (operator level restored after)",
-                            p * 100.0
-                        ),
+                        &format!("tune keys at {:.0}% ({after})", p * 100.0),
                     );
                     // BEFORE the key, like the DATA flip above — the carrier must never come up
                     // at the operating level and then step down.
@@ -24600,7 +24699,22 @@ impl RadioLoop {
                     // ⚠️ NEEDS-BENCH. There is no rig on this box: what is tested is that the
                     // command is issued before PTT and that the operator's level is re-commanded
                     // after, never that a radio read back the watts.
-                    let _ = rig.set_power(p);
+                    //
+                    // ⛔ TAKEN, not only sent: a radio that did not take it is on a power of its own.
+                    // Only one that has just read at or below the Tune power is tuned all the same.
+                    let taken = rig.set_power_taken(p);
+                    match &taken {
+                        Ok(()) if level.is_none() => {
+                            if let Some(mut e) = self.engine_for_answer(engine) {
+                                e.left_at_the_tune_power(p);
+                            }
+                        }
+                        Ok(()) => {}
+                        Err(_) if read.is_some_and(|on| on > ZERO_RF_POWER && on <= p) => {}
+                        Err(e) => {
+                            split_ready = Err(self.tune_power_not_taken(engine, rig, p, e));
+                        }
+                    }
                     // THE RESTORE, and it is STRUCTURAL rather than a saved value. Forgetting
                     // what we last commanded means the RF-power block above re-commands the
                     // operator's own level — through its normal retry / give-up / status
@@ -54209,11 +54323,12 @@ mod tests {
         assert_eq!(state.last_rf_power, Some(0.4));
     }
 
-    /// THE SAFETY HALF OF #234, and the one that would be the worse bug: a rig whose level
-    /// cannot be learned must not be lowered to the tune level at all, because there would then
-    /// be nothing to hand back and the radio would sit at 10% for the rest of the session.
+    /// ⛔ A RIG WHOSE LEVEL CANNOT BE LEARNED IS TUNED AT THE TUNE POWER (#707), sent and taken
+    /// before the key. Until then nothing was sent there, for want of a level to hand back, and the
+    /// tune keyed at whatever the radio was on: 100 % into an amplifier, with 10 % set. It has none
+    /// to hand back still: nothing is sent after, and the screen says where the radio stays.
     #[test]
-    fn a_tune_declines_to_lower_a_rig_whose_power_it_cannot_read() {
+    fn a_rig_whose_power_cannot_be_read_is_tuned_at_the_tune_power() {
         let engine = Arc::new(Mutex::new(Engine::new("W9XYZ", "EN37", 0)));
         {
             let mut e = engine.lock().unwrap();
@@ -54248,13 +54363,30 @@ mod tests {
         let mark = log.lock().unwrap().len();
         run(&mut state, &mut rig, 20.0);
         assert!(state.tuning_keyed, "control: the tune keyed");
+        let powers = |lines: &[String]| -> Vec<String> {
+            let sent = lines.iter().filter(|l| l.starts_with("L RFPOWER "));
+            sent.cloned().collect()
+        };
+        let lines = log.lock().unwrap()[mark..].to_vec();
+        assert_eq!(powers(&lines), ["L RFPOWER 0.100"], "{lines:?}");
+        let at = |line: &str| lines.iter().position(|l| l == line);
         assert!(
-            !log.lock().unwrap()[mark..]
-                .iter()
-                .any(|l| l.starts_with("L RFPOWER ")),
-            "nothing is known to put back, so nothing may be taken away: {:?}",
-            log.lock().unwrap()
+            at("L RFPOWER 0.100") < at("T 1"),
+            "before the key: {lines:?}"
         );
+        engine.lock().unwrap().set_tune(false);
+        for t in [40.0, 60.0, 80.0] {
+            run(&mut state, &mut rig, t);
+        }
+        assert!(!state.tuning_keyed, "control: the tune is over");
+        let lines = log.lock().unwrap()[mark..].to_vec();
+        assert_eq!(
+            powers(&lines),
+            ["L RFPOWER 0.100"],
+            "nothing after: {lines:?}"
+        );
+        let said = engine.lock().unwrap().snapshot().radio.tune_left_at_pct;
+        assert_eq!(said, Some(10), "and the screen says where it stays");
     }
 
     /// ⚠️ A RADIO REPORTING **ZERO** MUST NOT HAVE THAT ADOPTED AS THE OPERATOR'S LEVEL.
@@ -54303,9 +54435,12 @@ mod tests {
             lines.iter().any(|l| l == "l RFPOWER"),
             "control: the level really was asked for — otherwise this proves nothing: {lines:?}"
         );
+        // ⛔ …and no word that the radio is on nothing: one that answers 0 can be on any power, so the
+        // tune goes out at the Tune power (#707).
+        let at = |line: &str| lines.iter().position(|l| l == line);
         assert!(
-            !lines.iter().any(|l| l.starts_with("L RFPOWER ")),
-            "a 0% reading is not a level to put back, so nothing may be taken away: {lines:?}"
+            at("L RFPOWER 0.100").is_some() && at("L RFPOWER 0.100") < at("T 1"),
+            "the Tune power, before the key: {lines:?}"
         );
         assert_eq!(
             engine.lock().unwrap().rf_power(),

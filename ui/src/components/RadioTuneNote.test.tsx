@@ -6,7 +6,7 @@
 // their places; a station without it renders nothing new.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
-import { RadioTuneNote } from './RadioTuneNote'
+import { RadioTuneNote, tuneNoteShown } from './RadioTuneNote'
 import { CockpitTxStrip } from './CockpitTxStrip'
 import { OperateQsoStrip } from './OperateQsoStrip'
 import type { RadioStatus } from '../types'
@@ -89,6 +89,20 @@ describe('the note beside Tune', () => {
     expect(screen.getByRole('note').textContent).toBe(OVER_REFUSED)
     cleanup()
     expect(note(radio({ tuneOverRefused: false }))).toBeNull()
+  })
+
+  it('says what power a Tune left the radio on when its own could not be given back', () => {
+    render(<RadioTuneNote radio={radio({ tuneLeftAtPct: 10 })} />)
+    const el = screen.getByRole('note')
+    expect(el.textContent).toBe(
+      'Tune left the radio at 10 %: Nexus does not know what power it was on before. Set your RF power.',
+    )
+    expect(el.classList.contains('warn')).toBe(true)
+    cleanup()
+    for (const none of [null, undefined]) expect(note(radio({ tuneLeftAtPct: none }))).toBeNull()
+    // Both strips draw it: the one every cockpit shares and FT's.
+    expect(tuneNoteShown(radio({ tuneLeftAtPct: 10 }))).toBe(true)
+    expect(tuneNoteShown(radio({}))).toBe(false)
   })
 
   it('says why Tune keys nothing when the licence refuses the radio’s carrier here', () => {

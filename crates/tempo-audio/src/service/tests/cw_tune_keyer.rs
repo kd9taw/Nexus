@@ -683,3 +683,48 @@ fn a_tune_outside_cw_says_nothing_about_cw() {
     assert!(state.tuning_keyed, "control: the tune keyed");
     assert_eq!(engine.lock().unwrap().cw_keyer_error(), None);
 }
+
+/// ⛔ A WINKEYER'S CARRIER IS HELD TO THE TUNE POWER TOO: on a radio that cannot say its power that
+/// power goes out before the key, and one that does not take it is not keyed, by PTT nor by the keyer.
+#[cfg(all(target_os = "linux", feature = "serial"))]
+#[test]
+fn a_winkeyer_tune_goes_out_at_the_tune_power_or_not_at_all() {
+    for takes in [true, false] {
+        let wire = winkeyer::Wire::new();
+        let port = wire.port.clone();
+        let engine = tune_engine("winkeyer", move |s| {
+            s.winkeyer_port = port;
+            s.tune_power_pct = Some(10);
+        });
+        let (addr, log) = logging_rigctld(move |l| match l {
+            "l RFPOWER" => Some("RPRT -11\n".to_string()),
+            _ if l.starts_with("L RFPOWER") && !takes => Some("RPRT -9\n".to_string()),
+            _ => None,
+        });
+        let (mut state, mut rig) = (loop_state_for(&engine), Rig::rigctld(&addr));
+        let mut backend = MockBackend::new();
+        let mut t = 1_000.0;
+        let mut run = |n: u32| {
+            for _ in 0..n {
+                t += 50.0;
+                step(&mut state, &engine, &mut backend, &mut rig, t);
+            }
+        };
+        run(4);
+        engine.lock().unwrap().set_tune(true);
+        run(10);
+        let lines = log.lock().unwrap().clone();
+        let at = |line: &str| lines.iter().position(|l| l == line);
+        let down = last_key_immediate(&wire.sent()) == Some(true);
+        if takes {
+            let power = at("L RFPOWER 0.100");
+            assert!(
+                power.is_some() && power < at("T 1"),
+                "power first: {lines:?}"
+            );
+            assert!(down, "premise: the keyer keys the carrier");
+        } else {
+            assert!(at("T 1").is_none() && !down, "not keyed: {lines:?}");
+        }
+    }
+}

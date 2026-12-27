@@ -3660,6 +3660,10 @@ pub struct Settings {
     /// turn it up past the operator's own setting or past the per-mode duty-cycle ceiling those
     /// levels are already clamped to ([`Settings::rf_power_ceiling`]). A tune carrier is 100%
     /// duty into a load or a mismatched antenna, so the only direction worth allowing is down.
+    ///
+    /// ⛔ Where the radio's own level is NOT KNOWN there is no lower of the two: this value goes out
+    /// (under that ceiling), taken by the radio before the key or no tune, and the radio stays on it
+    /// (#707, `Engine::left_at_the_tune_power`).
     #[serde(default)]
     pub tune_power_pct: Option<u8>,
     /// WSJT-X Split Operation (Settings ▸ Radio): keep the TRANSMITTED audio in

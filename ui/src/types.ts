@@ -2193,6 +2193,9 @@ export interface RadioStatus {
   /** A Tune press was refused because a slot over was on the air with Split Operation Rig or Fake
    * It: shown beside Tune while that over is on the air. Absent when false. */
   tuneOverRefused?: boolean
+  /** The Tune power (percent) a Tune left the radio on, because its own power was not known and so
+   * could not be given back: shown beside Tune until a power is set. Absent otherwise. */
+  tuneLeftAtPct?: number | null
   /** The radio reports a tuner, and the licence refuses its own ATU carrier at the transmit dial
    * (this MHz) though it allows the section's emission: an ATU press keys nothing, and the note
    * beside it says why. Absent otherwise. */

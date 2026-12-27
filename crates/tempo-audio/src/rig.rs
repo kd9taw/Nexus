@@ -4287,6 +4287,21 @@ impl Rig {
             &format!("{:.3}", frac.clamp(0.0, 1.0)),
         ))
     }
+
+    /// [`Self::set_power`] for a carrier about to be keyed at it: `Ok` only once the radio has said it
+    /// took it. No CAT control, and an answer with nothing in it, are no such word.
+    pub fn set_power_taken(&mut self, frac: f32) -> std::io::Result<()> {
+        if self.control.is_none() {
+            return Err(std::io::Error::other("not a CAT rig"));
+        }
+        self.split_confirmed = None;
+        let line = level_line("RFPOWER", &format!("{:.3}", frac.clamp(0.0, 1.0)));
+        let reply = self.command(&line)?;
+        if reply.trim().is_empty() {
+            return Err(std::io::Error::other("no answer"));
+        }
+        Self::cat_reply(&line, &reply)
+    }
     /// Set mic gain as a 0.0–1.0 fraction (Hamlib `MICGAIN`).
     pub fn set_mic_gain(&mut self, frac: f32) -> std::io::Result<()> {
         self.cat(&level_line(

@@ -9588,7 +9588,7 @@ export const EN = {
   'settings.power.keepSet.amplifier': "This does not protect an amplifier. For about a second after a change, and in an FT8 or FT4 period that starts right after it, the radio transmits with its own power, which can be higher than yours. And where the radio kept a lower power for a band, Nexus replaces it with yours, and that can overdrive the amplifier. Leave this off unless the amplifier can take that power on every band.",
   'settings.digital.tunePower.label': 'Tune power (%)',
   'settings.digital.tunePower.hint':
-    "The power a tune-up keys at — leave it empty and Nexus never touches your power, which is what it does today. It can only turn the rig DOWN, never up: it keys at whichever is lower, this or the power you are already running, so 50 % here while you run 25 % still tunes at 25 %. On a 100 W rig, 10 % is about 10 W — enough for an antenna tuner, kind to a loop.",
+    "The power a tune-up keys at — leave it empty and Nexus never touches your power, which is what it does today. It can only turn the rig DOWN, never up: it keys at whichever is lower, this or the power you are already running, so 50 % here while you run 25 % still tunes at 25 %. On a 100 W rig, 10 % is about 10 W — enough for an antenna tuner, kind to a loop. Where Nexus does not know the radio's power, Tune goes out at this setting (or at your power limit where that is lower), the radio stays on it afterwards, and a line beside Tune says so. If the radio does not take the power, Tune does not key. The ATU button is not affected: the radio's own tuner sets its own level.",
   'settings.digital.tunePower.flexHint':
     "With the Flex native client, Tune is the radio's own carrier at the tune power set in SmartSDR ({{pct}} % now). Nexus writes no power for it, so this setting does not apply there.",
   'settings.digital.tunePower.flexHintNoValue':
@@ -13593,6 +13593,8 @@ export const EN = {
     "The radio's transmit timeout is off. If Nexus or the network fails during a tune, nothing will end the carrier. Set a transmit timeout in SmartSDR.",
   'operate.strip.tune.radioRefused':
     "Tune keys nothing here: the radio's own carrier would be outside your CW privileges on this frequency.",
+  'operate.strip.tune.leftAt':
+    'Tune left the radio at {{pct}} %: Nexus does not know what power it was on before. Set your RF power.',
   'operate.strip.tune.overRefused':
     "Tune keys nothing while a transmit period is on the air with Split Operation on: the radio may be transmitting from a moved frequency. Press Tune again after it.",
   'operate.strip.tune.toneRefused':
