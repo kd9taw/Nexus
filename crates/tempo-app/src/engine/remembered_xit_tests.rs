@@ -167,6 +167,15 @@ fn a_radio_that_is_not_left_with_xit_is_judged_as_before() {
     e.settings.rig_conn = "omnirig".into();
     assert!(!e.xit_supported(), "scene");
     assert_eq!(says(&mut e), OPEN);
+    let (mut e, _) = station(14.228);
+    xit(&mut e, 5_000, Taken);
+    away_and_back(&mut e, ids[1]);
+    e.settings.rig_conn = "omnirig".into();
+    assert_eq!(
+        says(&mut e),
+        OPEN,
+        "5 kHz below the dial is no offset it may have"
+    );
 }
 
 /// Each radio its own: an answer of one says nothing of another.

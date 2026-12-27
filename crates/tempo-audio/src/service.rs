@@ -18651,8 +18651,6 @@ impl RadioLoop {
                                 .and_then(|mut e| e.take_xit_apply())
                             {
                                 let answer = match rig.set_xit(hz) {
-                                    // Nothing was sent.
-                                    _ if !rig.has_control() => XitAnswer::Refused,
                                     Ok(()) => XitAnswer::Taken,
                                     Err(e)
                                         if is_link_fault(&e)
