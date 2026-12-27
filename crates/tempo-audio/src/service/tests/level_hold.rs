@@ -2024,16 +2024,28 @@ fn a_tune_stopped_while_the_list_is_read_is_not_keyed() {
 /// NO CAT AT ALL (a radio keyed by VOX, or on a keying line alone): Tune goes out, and the screen says
 /// at what power. A radio set up with CAT whose connection is down is not one of these: it may have a
 /// power setting, and what it is on is not known.
+#[cfg(feature = "serial")]
 #[test]
 fn a_radio_without_cat_is_tuned_and_the_screen_says_at_what_power() {
-    for (model, tunes) in [(0, true), (1042, false)] {
+    use crate::control_line::fake_ports;
+    const PORT: &str = "/dev/tempo-test-tune-line-only";
+    // (the radio model set up, PTT, whether it is tuned with a Tune power set)
+    for (model, ptt, tunes) in [
+        (0, "vox", true),
+        (0, "rts", true),
+        (1042, "vox", false),
+        (1042, "rts", false),
+    ] {
         for tune_power in [Some(10), None] {
+            let what = format!("model {model}, {ptt}, Tune power {tune_power:?}");
+            fake_ports::install(PORT);
             let engine = Arc::new(Mutex::new(Engine::new("W9XYZ", "EN37", 0)));
             {
                 let mut e = engine.lock().unwrap();
                 let mut s = e.settings().clone();
                 s.rig_model = model;
-                s.ptt_method = "vox".into();
+                s.ptt_method = ptt.into();
+                s.ptt_serial_port = PORT.into();
                 s.tune_power_pct = tune_power;
                 e.apply_settings(s);
                 e.set_license_class("extra");
@@ -2042,7 +2054,11 @@ fn a_radio_without_cat_is_tuned_and_the_screen_says_at_what_power() {
             }
             let mut state = loop_state_for(&engine);
             state.applied = Transport::from_settings(engine.lock().unwrap().settings());
-            let (mut rig, mut backend) = (Rig::vox(), MockBackend::new());
+            let mut rig = match ptt {
+                "rts" => Rig::serial(PORT, crate::rig::SerialLine::Rts),
+                _ => Rig::vox(),
+            };
+            let mut backend = MockBackend::new();
             let mut t = 1_000.0;
             let mut run = |n: u32| {
                 for _ in 0..n {
@@ -2059,11 +2075,14 @@ fn a_radio_without_cat_is_tuned_and_the_screen_says_at_what_power() {
             assert!(!said(), "not before a Tune");
             engine.lock().unwrap().set_tune(true);
             let on_the_air = tunes || tune_power.is_none();
-            assert_eq!(run(6), on_the_air, "{model}, {tune_power:?}");
-            assert_eq!(said(), tunes && tune_power.is_some(), "{model}");
+            assert_eq!(run(6), on_the_air, "{what}");
+            let line = fake_ports::state(PORT).rts;
+            assert_eq!(line, on_the_air && ptt == "rts", "{what}: the line");
+            assert_eq!(said(), tunes && tune_power.is_some(), "{what}");
             engine.lock().unwrap().set_tune(false);
             run(2);
-            assert!(!run(10), "let go of");
+            assert!(!run(10), "{what}: let go of");
+            assert!(!fake_ports::state(PORT).rts, "{what}: unkeyed");
         }
     }
 }

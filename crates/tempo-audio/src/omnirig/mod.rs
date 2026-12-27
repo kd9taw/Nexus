@@ -3427,6 +3427,22 @@ pub(crate) mod tests {
         ));
     }
 
+    /// OmniRig has no power setting to offer, and the daemon says so in both ways a Tune asks for
+    /// (`Rig::set_power_taken`): such a radio is tuned at the power set on it.
+    #[test]
+    fn omnirig_says_it_has_no_power_setting() {
+        let mock = Arc::new(MockOmni::online());
+        let d = OmniDaemon::start_with(
+            Box::new(move || Ok(Box::new(mock) as Box<dyn OmniRigClient>)),
+            RigSlot::Rig1,
+            0,
+        )
+        .expect("daemon starts");
+        let mut rig = crate::rig::Rig::rigctld(&format!("127.0.0.1:{}", d.local_addr().port()));
+        let word = rig.set_power_taken(0.1).expect("it answers");
+        assert_eq!(word, crate::rig::PowerSet::NoSetting);
+    }
+
     /// TX SAFETY: a daemon torn down while the rig is keyed sends a key-up on the way out.
     /// Dropping the shim is not a reason for a transmitter to stay on the air.
     #[test]

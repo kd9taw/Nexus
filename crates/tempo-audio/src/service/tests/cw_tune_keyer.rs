@@ -736,3 +736,45 @@ fn a_winkeyer_tune_goes_out_at_the_tune_power_or_not_at_all() {
         }
     }
 }
+
+/// …and a radio on a keying line alone, with no CAT, is keyed by both as before: nobody can set its power.
+#[cfg(all(target_os = "linux", feature = "serial"))]
+#[test]
+fn a_winkeyer_tune_without_cat_goes_out_at_the_radios_own_power() {
+    use crate::control_line::fake_ports;
+    const PORT: &str = "/dev/tempo-test-winkeyer-tune-line-only";
+    fake_ports::install(PORT);
+    let wire = winkeyer::Wire::new();
+    let port = wire.port.clone();
+    let engine = tune_engine("winkeyer", move |s| {
+        s.winkeyer_port = port;
+        s.tune_power_pct = Some(10);
+        s.rig_model = 0;
+        s.ptt_method = "rts".into();
+        s.ptt_serial_port = PORT.into();
+    });
+    let mut state = loop_state_for(&engine);
+    state.applied = Transport::from_settings(engine.lock().unwrap().settings());
+    let mut rig = Rig::serial(PORT, crate::rig::SerialLine::Rts);
+    let mut backend = MockBackend::new();
+    let mut t = 1_000.0;
+    let mut run = |n: u32| {
+        for _ in 0..n {
+            t += 50.0;
+            step(&mut state, &engine, &mut backend, &mut rig, t);
+        }
+    };
+    run(4);
+    engine.lock().unwrap().set_tune(true);
+    run(10);
+    assert!(fake_ports::state(PORT).rts, "the line keys");
+    assert_eq!(last_key_immediate(&wire.sent()), Some(true), "the keyer");
+    assert!(
+        engine
+            .lock()
+            .unwrap()
+            .snapshot()
+            .radio
+            .tune_power_not_settable
+    );
+}
