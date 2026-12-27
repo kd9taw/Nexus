@@ -130,14 +130,11 @@ passband and moves your uplink to match (mirrored, if the transponder inverts).
 Doppler keeps correcting around wherever you put yourself. While Nexus
 steers the uplink, VFO B's digits and **SPLIT**'s **−** and **+** do not move it, and say so.
 
-**SPLIT** itself still works. Turn it off during the pass and your radio would transmit on the
-satellite's downlink, so Nexus locks transmit and says why; an over on the air ends. Turn it on
-again and Nexus sets the uplink as it is now, for where you are tuned in the passband. The lock
-opens when the radio has the uplink, and also when you let go of the satellite or turn Doppler
-correction off. The same lock holds while the radio has not taken the uplink of a satellite you just
-picked; where Nexus cannot set the uplink on your radio and you do it by hand, nothing is locked.
-Tuning the dial in Nexus rather than at the radio also turns the split off: press
-**SPLIT**, or wait for the next correction.
+**SPLIT** itself still works. Turn it off and Nexus locks transmit, because your radio would transmit
+on the satellite's downlink; an over on the air ends. Turn it on again and Nexus sets the uplink as it
+is now, for where you are tuned in the passband. "No uplink, no transmit" below says what else opens
+the lock. Tuning the dial in Nexus rather than at the radio also turns the split off: press **SPLIT**,
+or wait a few seconds for the next correction, which sets the uplink again.
 
 A radio that cannot receive the bird is never steered. When it is the station's
 only radio (an HF rig and a 70 cm bird, say), the pick says the radio doesn't
@@ -146,6 +143,60 @@ nothing had been picked. With a second radio enabled the bird is held as before;
 Doppler leaves the HF rig alone for the whole pass and works it on the radio that
 covers the bird. A radio whose coverage Nexus has not read yet is treated as able
 to receive the bird.
+
+**Pick another bird during a pass and you work that one.** Its downlink, mode and uplink replace
+the old bird's, by a click on its transponder or by **Work this pass**. Only the transponder you are
+already working keeps, to the end of the pass, the frequencies the pass began with.
+
+**No uplink, no transmit.** While a satellite is picked and the radio is on its downlink, or near it,
+Nexus transmits only once the radio has taken the uplink. Whatever took the uplink off the radio
+(it was refused, you turned SPLIT off, or you tuned by hand), transmit
+locks and says so: your next over would go out on the wrong frequency, usually the satellite's own
+downlink. You go on hearing the bird, and Doppler follows it. "Near" is about 24 kHz on 2 m and 32 kHz
+on 70 cm, on top of the transponder's passband.
+
+To open transmit again:
+
+- **Turn SPLIT on.** With a satellite picked, SPLIT is its uplink, corrected for Doppler as it is now.
+  The next Doppler step asks for the uplink too. Doppler only runs while the pass is up.
+- **Let the bird go** (**None — leave the dial to me**), or tune away from it.
+- **Turn Doppler correction off**, or set **VFO mapping** to "Downlink only": the uplink is yours then.
+
+If you switch split off on the radio itself, Nexus notices within a few seconds on radios that report
+it over CAT. An IC-910 does not, and nor do radios worked through OmniRig or TCI. There, turn SPLIT off
+in Nexus instead.
+
+**Setting the uplink on the radio yourself?** On an IC-9700 or IC-9100 in its satellite mode Nexus
+asks the radio and leaves transmit open. An IC-910, or an IC-905 through Hamlib, cannot be asked:
+set **VFO mapping** to "Downlink only". Nexus then drives only the receive side, and transmit stays
+open. There is one VFO mapping for the whole station, so this also stops Nexus setting the uplink on
+your other radios until you change it back.
+
+**Changing to another radio and back during a pass** sets the bird's uplink again, and transmit
+opens once the radio has taken it, normally within a second.
+
+**Pick a bird while you transmit and it waits.** Nexus sends the radio nothing of the new bird
+until you stop: your over goes on where it is, and the **Radio** line reads *waits until you stop
+transmitting*. When the key goes up, the downlink, the mode and the uplink go out together, ahead of
+your next key. After a CW message, and after an over keyed by VOX, that is one second later, because
+the radio holds its own transmitter on a little longer; a radio set to a longer hang time that does
+not report it over CAT is not waited for. If the radio turns out not to cover the new bird, a notice
+says so.
+
+Until then Doppler keeps correcting the bird you are working, unless you press **Work this pass** on
+the new one. Nexus follows one pass at a time, so from there the old bird's Doppler stops for the
+rest of your over. The last pick wins. A change of mode, or opening the SSTV, JS8 or APRS screen,
+does not cancel it. **None — leave the dial to me** does, and it also lets go of the bird you are
+working, at once: there is no way to cancel only the one that waits. To stay with the bird you are
+working, pick its transponder again. If the radio stops answering while a bird waits, or Nexus
+stands still for more than 5 seconds, the waiting bird is dropped and a notice says so. A radio that
+always reports it is transmitting keeps the bird waiting for as long as it says so.
+
+Nexus can only wait for a key it can see: its own, and
+the radio's microphone or key where the radio reports over CAT that it is transmitting. On a radio
+that does not report it (one keyed through an RTS or DTR line that Nexus does not drive, for
+example), and for about a second after you press the microphone, a pick still goes out at once, so
+pick between overs there.
 
 ![The Frequencies and Transponder box during a pass. Frequencies: a Doppler block naming Mode V/U Linear Transponder, INVERTING, with downlink 435.85650 MHz −6.90 kHz and uplink 145.94240 MHz +2.30 kHz, and a Passband block reading "inverting — tune up, transmit down" over two bars on a ±50 kHz scale with the downlink and uplink markers. Transponder: the chooser with the linear transponder picked, and two notes under it.](../img/manual/satellites-doppler-passband.webp)
 

@@ -26,10 +26,10 @@ fn uplink_now(p: &Pass, offset_hz: i64) -> u64 {
     tuning(&p.scene.bird, DopplerState { offset_hz }, p.rate).uplink_hz
 }
 
-fn on_downlink(p: &Pass) -> bool {
+fn uplink_missing(p: &Pass) -> bool {
     let radio = p.engine.lock().unwrap().snapshot().radio;
-    assert!(!(radio.tx_on_downlink && radio.tx_allowed));
-    radio.tx_on_downlink
+    assert!(!(radio.tx_sat_uplink_missing && radio.tx_allowed));
+    radio.tx_sat_uplink_missing
 }
 
 /// A pass worked, its uplink on the radio and corrected once.
@@ -38,7 +38,7 @@ fn worked(s: Scene) -> Pass {
     p.pick();
     p.doppler(1);
     assert_eq!(p.transmits_on(), uplink_now(&p, 0), "{s:?}: scene");
-    assert!(p.may_key() && !on_downlink(&p), "{s:?}: scene");
+    assert!(p.may_key() && !uplink_missing(&p), "{s:?}: scene");
     p
 }
 
@@ -56,7 +56,8 @@ fn split_on_puts_the_transmitter_back_on_the_uplink() {
             let mut offset = 0;
             match what {
                 "after a downlink correction" => {
-                    // 0.02 km/s: 29 Hz on 70 cm, a correction; 10 Hz on 2 m, none.
+                    // 0.02 km/s: 29 Hz on 70 cm, a correction, which brings the uplink back by
+                    // itself; 10 Hz on 2 m, none.
                     p.clock_ms += 15_000;
                     p.rate += 0.02;
                     let (rate, now) = (p.rate, p.clock_ms);
@@ -74,7 +75,12 @@ fn split_on_puts_the_transmitter_back_on_the_uplink() {
                 _ => {}
             }
             let before = p.transmits_on();
-            let said = split_on(&mut p);
+            let back = p.may_key();
+            assert!(
+                !back || what == "after a downlink correction",
+                "{s:?} {what}"
+            );
+            let said = if back { Ok(()) } else { split_on(&mut p) };
             let (on, up) = (p.transmits_on(), uplink_now(&p, offset));
             // The passband position is worked out from a dial in whole Hz.
             if said != Ok(()) || on.abs_diff(up) > 2 || !p.may_key() {
@@ -112,7 +118,7 @@ fn nothing_is_keyed_on_the_downlink_with_split_off() {
             p.go(6, |e| {
                 e.set_ptt(false);
             });
-            if p.keyed_hz().len() != keyed || !on_downlink(&p) {
+            if p.keyed_hz().len() != keyed || !uplink_missing(&p) {
                 wrong.push(format!(
                     "model {} own CI-V {}: keyed on {:?}",
                     s.model,
@@ -125,7 +131,6 @@ fn nothing_is_keyed_on_the_downlink_with_split_off() {
                 "SPLIT on" => split_on(&mut p).unwrap(),
                 "a correction" => p.doppler(1),
                 "let go" => p.go(20, |e| {
-                    e.set_sat_pass_engaged(false);
                     e.set_sat_transponder(None);
                 }),
                 "Doppler off" => p.go(20, |e| {
@@ -133,9 +138,9 @@ fn nothing_is_keyed_on_the_downlink_with_split_off() {
                     set.sat_doppler_off = true;
                     e.apply_settings(set);
                 }),
-                _ => p.go(20, |e| e.set_sat_pass_engaged(false)),
+                _ => p.go(20, |e| e.end_sat_pass("bird")),
             }
-            assert!(p.may_key() && !on_downlink(&p), "{s:?} {way}");
+            assert!(p.may_key() && !uplink_missing(&p), "{s:?} {way}");
             let steered = matches!(way, "SPLIT on" | "a correction");
             p.go(10, |e| {
                 e.set_ptt(true);
@@ -210,18 +215,19 @@ fn split_off_and_on_under_a_held_ptt_never_transmits_on_the_downlink() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
-/// Picked and not up yet: nothing is locked, SPLIT off gives an ordinary simplex radio, and SPLIT on is
-/// the uplink as the pick wrote it.
+/// Picked and not up yet: SPLIT off locks transmit there too, for the dial is the downlink; and SPLIT on is
+/// the uplink as the pick wrote it, open once the radio has it.
 #[test]
-fn before_the_pass_split_on_is_the_picked_uplink_and_nothing_is_locked() {
+fn before_the_pass_split_on_is_the_picked_uplink() {
     for s in ROADS {
         let mut p = Pass::new(s);
         p.pick_for(0);
         p.go(12, |e| e.set_sat_pass_engaged(false));
         assert_eq!(p.transmits_on(), s.bird.uplink_centre_hz, "{s:?}: scene");
         split_off(&mut p);
-        assert!(p.may_key() && !on_downlink(&p), "{s:?}");
+        assert!(!p.may_key() && uplink_missing(&p), "{s:?}");
         assert_eq!(split_on(&mut p), Ok(()), "{s:?}");
         assert_eq!(p.transmits_on(), s.bird.uplink_centre_hz, "{s:?}");
+        assert!(p.may_key() && !uplink_missing(&p), "{s:?}");
     }
 }

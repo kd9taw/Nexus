@@ -336,9 +336,9 @@ fn every_press_on_a_satellites_downlink_says_so_and_never_the_licence() {
         let radio = e.snapshot().radio;
         let said = key(&mut e);
         if radio.tx_allowed
-            || !radio.tx_on_downlink
+            || !radio.tx_sat_uplink_missing
             || !said.contains("Turn SPLIT on")
-            || ["license", "licence", "memory", "VFO"]
+            || ["license", "licence", "memory", "VFO A", "VFO B"]
                 .iter()
                 .any(|w| said.contains(w))
         {

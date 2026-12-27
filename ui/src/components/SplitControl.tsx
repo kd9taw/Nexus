@@ -144,7 +144,7 @@ export function SplitControl({ snap, onSnap, onError, unavailable }: Props) {
       ? setSplit(null)
           .then((s) => {
             onSnap?.(s)
-            if (s?.radio?.txOnDownlink) onError?.(t('txLock.onDownlink'))
+            if (s?.radio?.txSatUplinkMissing) onError?.(t('txLock.satUplink'))
           })
           .catch(failed(t('phone.split.clearFailed')))
       : applySplitTx(splitOffsetKhz)

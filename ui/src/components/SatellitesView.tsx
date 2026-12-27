@@ -2150,7 +2150,9 @@ function SatRadioBinding({
               })
             : binding.radioId != null
               ? t('sat.binding.note', { note: binding.note ?? '' })
-              : (binding.note ?? '')}
+              : binding.waits
+                ? t('sat.binding.waits')
+                : (binding.note ?? '')}
         </span>
         <button
           className={`sat-rail-fix${pegged ? ' on' : ''}`}
@@ -3098,7 +3100,9 @@ export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLog
             .then((h) => {
               const b = h?.binding ?? null
               setBinding(b)
-              if (b?.note) pushToast(b.note, 'info', 6000)
+              if (b?.waits)
+                pushToast(t('sat.toast.transponder.waits', { name, label }), 'info', 6000)
+              else if (b?.note) pushToast(b.note, 'info', 6000)
               else pushToast(working, 'success', 4000)
             })
             // Read-back unavailable: the pick itself succeeded, say that much.

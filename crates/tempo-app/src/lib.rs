@@ -386,6 +386,8 @@ impl AppState {
                 receiver_moved_tick: 0, // engine fills
                 receiver_unsaid_tick: 0, // engine fills
                 split_dropped_tick: 0,  // engine fills
+                sat_pick_refused_tick: 0, // engine fills
+                sat_pick_refused: None, // engine fills
                 rx_level: 0.0,
                 tx_level: 0.9,
                 tx_enabled: true,
@@ -400,7 +402,7 @@ impl AppState {
                 tx_vfo_b_unconfirmed: false,
                 tx_vfo_a_unconfirmed: false,
                 tx_split_unconfirmed: false,
-                tx_on_downlink: false,
+                tx_sat_uplink_missing: false,
                 tx_xit_remembered: false,
                 data_mode_refusal: None,
                 fm_channel: false,

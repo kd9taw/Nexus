@@ -108,6 +108,13 @@ struct Vfos {
     deaf_to_a: bool,
     /// The radio refuses the uplink's frequency.
     refuses_uplink: bool,
+    /// It takes none of the next writes of the dial, the split and the VFO, and does not answer them.
+    loses: u32,
+    /// It answers nothing at all.
+    dead: bool,
+    /// Satellite mode switched on at the radio by hand: it transmits on the Sub band, which is `b`,
+    /// whatever its split says.
+    satellite_mode: bool,
     /// Keyed at the radio, and as `t` last told Hamlib: it then answers a split "OK" and sends
     /// nothing.
     keyed: bool,
@@ -121,13 +128,28 @@ struct Vfos {
 impl Vfos {
     fn answer(&mut self, line: &str) -> Option<String> {
         let mut words = line.split_whitespace();
+        if self.dead {
+            return Some("RPRT -5\n".into());
+        }
+        if self.loses > 0 && ["S ", "I ", "F ", "V "].iter().any(|c| line.starts_with(c)) {
+            self.loses -= 1;
+            return Some("RPRT -5\n".into());
+        }
         match (words.next()?, words.next()) {
             ("\\dump_caps", _) => {
+                // As Hamlib 4.7.1 prints them (`rigctl -m <model> -u`).
+                let (split, freq, targetable) = match self.model {
+                    3044 => ('N', 'N', ""),
+                    1037 => ('Y', 'E', "FREQ"),
+                    3068 => ('Y', 'Y', ""),
+                    _ => ('Y', 'Y', "FREQ"),
+                };
                 return Some(format!(
-                    "Caps dump for model: {}\nCan get VFO:\t{}\n",
+                    "Caps dump for model: {}\nCan get VFO:\t{}\nCan get Split VFO:\t{split}\n\
+                     Can get Split Freq:\t{freq}\nTargetable features: {targetable}\n",
                     self.model,
                     if self.model == 1035 { 'Y' } else { 'N' }
-                ))
+                ));
             }
             ("I", _) if self.refuses_uplink => return Some("RPRT -9\n".into()),
             ("V", Some("VFOA")) if self.deaf_to_a => return Some("RPRT -5\n".into()),
@@ -157,7 +179,11 @@ impl Vfos {
             }
             ("v", None) => return Some(format!("VFO{}\n", if self.told_b { 'B' } else { 'A' })),
             ("s", None) => return Some(format!("{}\nVFOB\n", u8::from(self.split))),
-            ("u", Some("SATMODE")) => return Some("0\n".into()),
+            // Hamlib asks an IC-9100 and an IC-9700 (`16 5A`); its IC-910 and IC-905 drivers cannot.
+            ("u", Some("SATMODE")) if matches!(self.model, 3044 | 3090) => {
+                return Some("RPRT -11\n".into())
+            }
+            ("u", Some("SATMODE")) => return Some(format!("{}\n", u8::from(self.satellite_mode))),
             ("m", None) => return Some("USB\n2400\n".into()),
             ("T", Some(on)) => {
                 self.keyed = on != "0";
@@ -175,7 +201,7 @@ impl Vfos {
     }
 
     fn transmits_on(&self) -> u64 {
-        if self.on_b != self.split {
+        if self.satellite_mode || self.on_b != self.split {
             self.b
         } else {
             self.a
@@ -195,6 +221,8 @@ struct Pass {
     rig: Rig,
     state: RadioLoop,
     on: On,
+    /// Where Hamlib listens; empty on Nexus's own CI-V.
+    addr: String,
     now: f64,
     clock_ms: u64,
     rate: f64,
@@ -214,7 +242,7 @@ impl Pass {
             e.set_tx_enabled(true);
         }
         let mut state = loop_state_for(&engine);
-        let (rig, on) = if scene.civ {
+        let (rig, on, addr) = if scene.civ {
             let (d, rig, regs) = civ_daemon_rig(false);
             {
                 let mut r = regs.lock().unwrap();
@@ -222,7 +250,7 @@ impl Pass {
                 r.unselected_hz = 146_100_000;
             }
             state.rigctld_proc = Some(CatDaemon::Native(d));
-            (rig, On::Civ(regs))
+            (rig, On::Civ(regs), String::new())
         } else {
             let vfos = Arc::new(Mutex::new(Vfos {
                 model: scene.model,
@@ -234,6 +262,9 @@ impl Pass {
                 lost: false,
                 deaf_to_a: false,
                 refuses_uplink: false,
+                loses: 0,
+                dead: false,
+                satellite_mode: false,
                 keyed: false,
                 key_known: false,
                 keyed_hz: Vec::new(),
@@ -249,7 +280,7 @@ impl Pass {
                 }
                 answer
             });
-            (Rig::rigctld(&addr), On::Hamlib(vfos, log))
+            (Rig::rigctld(&addr), On::Hamlib(vfos, log), addr)
         };
         let mut pass = Pass {
             scene,
@@ -258,6 +289,7 @@ impl Pass {
             rig,
             state,
             on,
+            addr,
             now: 1_000_000.0,
             clock_ms: 1_005_000,
             rate: -6.0,
@@ -270,7 +302,23 @@ impl Pass {
     /// Change the engine, then run `steps` steps of the loop, 200 ms apart.
     fn go(&mut self, steps: usize, act: impl FnOnce(&mut Engine)) {
         act(&mut self.engine.lock().unwrap());
-        let (sinks, mut ra, mut rr) = (no_sinks(), mock_reopen_audio(), mock_reopen_rig());
+        let (sinks, mut ra) = (no_sinks(), mock_reopen_audio());
+        let (on, model, addr) = (&self.on, self.scene.model, &self.addr);
+        // Another radio is one with no CAT; back on this one, a new connection to it as it stands.
+        let mut rr = |t: &Transport, _: bool| match on {
+            On::Civ(regs) if t.rig_model == model => {
+                let radio = Box::new(FakeRadio::again(0xA2, regs));
+                let icom = Some(crate::civ::commands::IcomModel::Ic9700);
+                let d = CivDaemon::start_with_io(radio, 0xA2, 0, 1, icom).unwrap();
+                let rig = Rig::rigctld(&format!("127.0.0.1:{}", d.local_addr().port()));
+                let probe = CatProbe::status(Some(true), "");
+                (rig, Some(CatDaemon::Native(d)), probe)
+            }
+            On::Hamlib(..) if t.rig_model == model => {
+                (Rig::rigctld(addr), None, CatProbe::status(Some(true), ""))
+            }
+            _ => (Rig::vox(), None, CatProbe::status(None, "")),
+        };
         let mut station = StationSinks::new();
         for _ in 0..steps {
             self.now += 200.0;
@@ -862,7 +910,8 @@ fn a_pick_during_an_over_on_b_waits_for_the_key_to_go_up() {
         });
         assert_eq!(p.keyed_hz().len(), 1, "{s:?}: scene, an over on B");
         let sent = p.wire().len();
-        p.pick();
+        let now = p.clock_ms;
+        p.go(12, |e| named_bird::pick(e, "bird", 0, s.bird, now));
         let On::Hamlib(vfos, _) = &p.on else {
             panic!("scene")
         };
@@ -902,3 +951,8 @@ fn an_ordinary_split_on_b_goes_out_behind_an_a_select() {
         assert_eq!(p.transmits_on(), 144_250_000, "{s:?}");
     }
 }
+
+mod keyed_pick;
+mod named_bird;
+mod not_confirmed;
+mod split_before_satmode;

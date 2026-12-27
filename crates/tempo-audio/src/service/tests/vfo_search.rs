@@ -1485,7 +1485,8 @@ fn an_ok_to_b_from_before_a_reconnect_confirms_nothing() {
     }
 }
 
-/// A correction of the pass during an over on VFO B, and the next PTT at once: on the uplink, behind A.
+/// A correction of the pass during an over on VFO B leaves the over there; the next one is on the uplink,
+/// behind A, also with a PTT at once.
 #[test]
 fn a_correction_during_an_over_on_b_goes_out_behind_a_at_the_unkey() {
     for index in CONFIRMS_B {
@@ -1498,13 +1499,16 @@ fn a_correction_during_an_over_on_b_goes_out_behind_a_at_the_unkey() {
             s.ptt = false;
             s.engine.lock().unwrap().set_ptt(false);
             s.play(&[
-                ("wait", 1),
-                ("wait", wait),
+                ("wait", 3),
+                ("correction", wait),
                 ("ptt", 5),
                 ("wait", 15),
                 ("ptt", 5),
             ]);
-            s.ends_on(144_488_000, &format!("PTT {wait} steps after the unkey"));
+            s.ends_on(
+                144_488_000,
+                &format!("PTT {wait} steps after the correction"),
+            );
         }
     }
 }

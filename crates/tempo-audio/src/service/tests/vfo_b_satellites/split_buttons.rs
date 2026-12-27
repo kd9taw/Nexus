@@ -121,10 +121,11 @@ fn a_press_while_the_bird_waits_for_the_over_to_end_is_refused() {
         });
         assert_eq!(p.keyed_hz().len(), 1, "{s:?}: scene");
         let from = p.wire().len();
-        p.pick();
+        let now = p.clock_ms;
+        p.go(2, |e| keyed_pick::pick(e, "bird", 0, s.bird, true, now));
         assert!(
-            p.engine.lock().unwrap().split_request_pending(),
-            "{s:?}: scene, the uplink waits"
+            p.engine.lock().unwrap().sat_pick_waiting().is_some(),
+            "{s:?}: scene, the bird waits"
         );
         for khz in [-90.0, 90.0, 6.0] {
             let mut said = Ok(());

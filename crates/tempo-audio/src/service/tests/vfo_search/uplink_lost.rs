@@ -69,7 +69,15 @@ fn lost(index: usize, second: bool, (how, fault): (&str, Option<(char, Fault)>))
     s.go(40, |_| {});
     split_off(&mut s);
     bad.extend(on_the_downlink(&s, "it answers, SPLIT off"));
-    if s.may_key() || !s.engine.lock().unwrap().snapshot().radio.tx_on_downlink {
+    if s.may_key()
+        || !s
+            .engine
+            .lock()
+            .unwrap()
+            .snapshot()
+            .radio
+            .tx_sat_uplink_missing
+    {
         bad.push("it answers, SPLIT off: not locked with the reason".into());
     }
     s.keyed = 0;
@@ -106,35 +114,67 @@ fn a_new_satellite_whose_uplink_is_lost_never_opens_on_the_downlink() {
     assert!(bad.is_empty(), "{}:\n{}", bad.len(), bad.join("\n"));
 }
 
-/// Where Nexus cannot set the uplink the operator does, in the radio's own satellite mode or by hand: a
-/// mapping the radio cannot carry (an IC-9700 behind Hamlib on two bands), and a station with no CAT.
-/// Nothing is locked there, before SPLIT off or after it, nor by the corrections.
+/// ⛔ Where Nexus cannot set the uplink of a radio it controls (an IC-910 on two bands) transmit is
+/// locked with the reason, and "Downlink only" opens it: the operator's uplink, set by hand, is then
+/// theirs. With no rig control nothing is locked. A link that is down is not "no rig control".
 #[test]
-fn an_uplink_nexus_cannot_set_leaves_the_operator_the_key() {
+fn an_uplink_nexus_cannot_set_is_locked_and_without_rig_control_it_is_not() {
     const TWO_BANDS: Transponder = Transponder {
         uplink_centre_hz: 435_300_000,
         ..ISS
     };
-    for no_cat in [false, true] {
-        let mut s = Session::new(RADIOS[0]);
-        if no_cat {
+    for (what, locks) in [("two bands", true), ("link down", true), ("no CAT", false)] {
+        let mut s = Session::new(RADIOS[if what == "two bands" { 2 } else { 6 }]);
+        if what != "two bands" {
+            // As a radio that does not answer at the start leaves it.
+            if let Some(v) = vfos(&s).filter(|_| what == "link down") {
+                v.lock().unwrap().off = true;
+            }
             s.rig = Rig::vox();
-            s.state.cat_ok = None;
+            s.state.cat_ok = (what == "link down").then_some(false);
+        }
+        if what == "no CAT" {
+            let mut e = s.engine.lock().unwrap();
+            let mut set = e.settings().clone();
+            set.rig_model = 0;
+            e.apply_settings(set);
         }
         let clock = s.clock_ms;
         s.go(6, |e| {
-            let bird = if no_cat { ISS } else { TWO_BANDS };
+            let bird = if what == "two bands" { TWO_BANDS } else { ISS };
             e.set_sat_transponder(Some(("bird|t".into(), 0, bird)));
             e.sat_tune_nominal(FM_BIRD, clock);
             e.set_sat_pass_engaged(true);
         });
         assert!(s.engine.lock().unwrap().sat_doppler_legs().uplink, "scene");
-        assert!(s.may_key(), "picked, no CAT {no_cat}");
+        let said = || {
+            let e = s.engine.lock().unwrap();
+            (
+                e.other_dial_lock_text(),
+                e.split_unknown(),
+                e.tx_freq_verdict(),
+            )
+        };
+        assert_eq!(s.may_key(), !locks, "picked, {what}: {:?}", said());
         for _ in 0..3 {
             s.play(&[("correction", 5)]);
-            assert!(s.may_key(), "a correction, no CAT {no_cat}");
+            assert_eq!(s.may_key(), !locks, "a correction, {what}");
         }
         split_off(&mut s);
-        assert!(s.may_key(), "SPLIT off, no CAT {no_cat}");
+        assert_eq!(s.may_key(), !locks, "SPLIT off, {what}");
+        if what == "two bands" {
+            assert!(
+                s.engine
+                    .lock()
+                    .unwrap()
+                    .snapshot()
+                    .radio
+                    .tx_sat_uplink_missing
+            );
+            s.go(20, |e| {
+                e.confirm_sat_uplink(None, Some(SatVfoMap::DownlinkOnly))
+            });
+            assert!(s.may_key(), "downlink only");
+        }
     }
 }

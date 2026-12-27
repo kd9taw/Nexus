@@ -13,6 +13,7 @@ import { SplitControl } from './SplitControl'
 import { setFrequency, setSplit } from '../api'
 import { pushToast } from '../toast'
 import { setZeroLowerDigitsMirror } from '../features/zeroLowerDigits'
+import { EN } from '../i18n/en'
 import type { AppSnapshot } from '../types'
 
 vi.mock('../api', () => ({ setSplit: vi.fn(), setFrequency: vi.fn(async () => null) }))
@@ -335,12 +336,11 @@ describe('a satellite pass: Nexus steers VFO B', () => {
   })
 
   it('SPLIT off says that transmit is locked on the downlink, where the station says so', async () => {
-    const LOCK = "TX locked — SPLIT is off, so the radio would transmit on the satellite's downlink. Turn SPLIT on to go back to the uplink."
-    split.mockResolvedValueOnce({ radio: { splitTxMhz: null, splitUplinkSteered: undefined, txAllowed: false, txOnDownlink: true } } as unknown as AppSnapshot)
+    split.mockResolvedValueOnce({ radio: { splitTxMhz: null, splitUplinkSteered: undefined, txAllowed: false, txSatUplinkMissing: true } } as unknown as AppSnapshot)
     render(<Host over={PASS} />)
     press('SPLIT')
     await later()
-    expect(vi.mocked(pushToast).mock.calls).toEqual([[LOCK, 'error']])
+    expect(vi.mocked(pushToast).mock.calls).toEqual([[EN['txLock.satUplink'], 'error']])
   })
 
   it('SPLIT on refused for want of an uplink says so', async () => {

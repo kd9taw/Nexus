@@ -7704,6 +7704,7 @@ export const EN = {
   'sat.binding.thisRadio': 'this radio',
   'sat.binding.legs': ' — {{legs}} MHz{{note}}',
   'sat.binding.note': ' — {{note}}',
+  'sat.binding.waits': 'waits until you stop transmitting',
   'sat.binding.pegged': '🔒 pinned',
   'sat.binding.unpegged': '🔓 pin this radio',
   'sat.binding.pegged.title':
@@ -7932,6 +7933,8 @@ export const EN = {
   'sat.toast.transponder.cleared': 'Transponder cleared — the dial is yours',
   'sat.toast.transponder.working': 'Working {{name}} {{label}}{{auto}}',
   'sat.toast.transponder.working.auto': ' (picked for you — change below)',
+  'sat.toast.transponder.waits':
+    '{{name}} {{label}} waits until you stop transmitting. The radio is tuned to it then.',
   'sat.toast.transponder.failed': 'Transponder not selected: {{error}}',
   'sat.toast.doppler.failed': 'Doppler setting: {{error}}',
   'sat.toast.peg.failed': 'Peg-lock: {{error}}',
@@ -8601,12 +8604,12 @@ export const EN = {
   'txLock.mainUnread': 'TX locked — SUB is selected, the radio may transmit on MAIN, and it has not said which frequency MAIN is on. Press MAIN at the radio.',
   // "V/M" is the key on the radio (VFO/memory), as it is printed there: not translated.
   'txLock.onMemory': 'TX locked — the radio is on a memory channel, and Nexus cannot tell which frequency it transmits on there. Press V/M on the radio to go back to a VFO.',
-  'txLock.onDownlink': "TX locked — SPLIT is off, so the radio would transmit on the satellite's downlink. Turn SPLIT on to go back to the uplink.",
   'txLock.vfoB': 'TX locked — you pressed B, and the radio has not confirmed that it transmits on VFO B. Some radios cannot confirm it. Press A in Nexus to transmit on VFO A.',
   'txLock.vfoA': 'TX locked — Nexus is putting the radio on VFO A, and the radio has not confirmed it yet. If this lasts more than ten seconds, select VFO A on the radio itself, then restart Nexus.',
   'txLock.splitBehindA': 'TX locked — Nexus is setting the split, and the radio has not confirmed it yet. If this lasts more than ten seconds, turn SPLIT off in Nexus, or press A in Nexus to set the split again.',
   // XIT left on, another radio used, and back: Nexus only remembers it. '+' and '−' are the buttons beside XIT.
   'txLock.rememberedXit': 'TX locked — the radio may have lost the XIT you left on, and one of the two frequencies is outside your privileges. Press + or − beside XIT to resend it, or click XIT to turn it off.',
+  'txLock.satUplink': "TX locked — this satellite's uplink is not set on the radio, so you would transmit on the wrong frequency, usually its downlink. Turn SPLIT on to set the uplink, let the satellite go, or tune away from it. If you set the uplink on the radio yourself, set VFO mapping to “Downlink only”. That applies to all your radios.",
   'bandPicker.txLock.splitTitle':
     'TX locked — your split transmit frequency, {{tx}} MHz, is outside your license privileges. Receiving on {{rx}} MHz is fine.',
   'bandPicker.txLock.title':

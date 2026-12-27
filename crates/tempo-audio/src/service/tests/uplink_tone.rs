@@ -1710,7 +1710,7 @@ fn a_correction_behind_a_voice_memory_s_start_asks_the_radio_nothing() {
 }
 
 /// The bird let go while its uplink is still lost: transmit does not stay shut for a pass that is over.
-/// VFO B gets the uplink all the same, and the split stands as after any pass; a new dial ends it.
+/// The radio is taken out of the split it may be in, which nobody can vouch for, and opens then.
 #[test]
 fn let_go_while_the_line_is_held_opens_again() {
     for leave in [false, true] {
@@ -1724,11 +1724,10 @@ fn let_go_while_the_line_is_held_opens_again() {
         s.live(6);
         assert!(!s.locked(), "leave {leave}: {}", s.says());
         let r = s.radio.lock().unwrap();
+        assert!(!r.split, "{:?}", s.wire(from));
+        assert!(!s.wire(from).iter().any(|l| l.starts_with("S 1")));
         if leave {
-            assert!(!r.split, "{:?}", s.wire(from));
             assert_eq!(r.a.hz, 14_250_000);
-        } else {
-            assert_eq!((r.split, r.b.hz), (true, PO101.1), "{:?}", s.wire(from));
         }
     }
 }
@@ -1790,9 +1789,10 @@ impl Pass {
     fn key_after(&mut self) -> (Duration, String) {
         let before = self.radio.lock().unwrap().keys.len();
         let pressed = Instant::now();
-        self.engine.lock().unwrap().set_ptt(true);
         while self.radio.lock().unwrap().keys.len() == before {
             assert!(pressed.elapsed().as_secs() < 12, "no key: {}", self.says());
+            // A press while transmit shows as locked does nothing: pressed again until it is open.
+            self.engine.lock().unwrap().set_ptt(true);
             self.live_for(Duration::from_millis(20));
         }
         let said = (pressed.elapsed(), self.says());

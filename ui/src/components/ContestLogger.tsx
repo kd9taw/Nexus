@@ -516,7 +516,11 @@ export function ContestLogger({
     () =>
       pollSingleFlight('contest logger satellite', 2_000, (owns) =>
         getSatTransponder()
-          .then((h) => owns() && setSatellite(h?.name ?? null))
+          // A bird picked during an over waits for its end: this over is on the one before.
+          .then(
+            (h) =>
+              owns() && setSatellite((h?.binding?.waits ? h.working : h?.name) ?? null),
+          )
           .catch(() => {}),
       ),
     [],

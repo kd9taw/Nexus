@@ -22,6 +22,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor, act } from '@testing-library/react'
 import { SatellitesView } from './SatellitesView'
+import { pushToast } from '../toast'
 import type { SatDetail, SatTransponderHeld } from '../types'
 
 const api = vi.hoisted(() => ({
@@ -145,6 +146,33 @@ describe('the radio binding line', () => {
     expect(bind.textContent).toMatch(/IC-9700/)
     expect(bind.textContent).toMatch(/70cm/)
     expect(bind.textContent).toMatch(/SSB/)
+  })
+
+  it('says that a pick made while transmitting waits, on the line and in the toast', async () => {
+    const waits = heldTuned()
+    waits.working = 'AO-91'
+    waits.binding = {
+      ...waits.binding!,
+      radioId: null,
+      radioName: '',
+      band: '',
+      downlinkMhz: null,
+      uplinkMhz: null,
+      waits: true,
+    }
+    api.getSatTransponder.mockImplementation(() => Promise.resolve(waits))
+    render(<SatellitesView focusSat="RS-44" />)
+    const bind = await screen.findByTestId('sat-radio-binding')
+    expect(bind.textContent).toContain('waits until you stop transmitting')
+    vi.mocked(pushToast).mockClear()
+    fireEvent.click(await screen.findByRole('button', { name: /lock on/i }))
+    await waitFor(() =>
+      expect(pushToast).toHaveBeenCalledWith(
+        expect.stringMatching(/^RS-44 .*waits until you stop transmitting/),
+        'info',
+        6000,
+      ),
+    )
   })
 
   it('shows the frequencies it actually WROTE, both legs', async () => {

@@ -1185,7 +1185,9 @@ fn rows() -> Vec<Row> {
                 assert_eq!(loop_applies_sat_split(&mut e, SatCatBackend::Hamlib), None);
                 e
             },
-            tx_allowed: true,
+            // The one row that moved: the dial is the bird's downlink, and transmit is held until
+            // its uplink is on the radio.
+            tx_allowed: false,
             emission_mhz: 435.640,
             phone_seg: Some((420.0, 450.0)),
         },
@@ -1284,6 +1286,7 @@ fn same_seg(a: Option<(f64, f64)>, b: Option<(f64, f64)>) -> bool {
 
 /// ⛔ THE GATE'S DECISIONS, ROW FOR ROW: as they were before the receiver model, except the
 /// rows the D1 switch moved ([`D1_DIFFERS`]), which carry the answers the operator approved.
+/// (And one more, which says so beside it: a satellite whose uplink was refused.)
 ///
 /// All rows are checked before anything is reported, so a regression names every state it
 /// moved rather than the first.

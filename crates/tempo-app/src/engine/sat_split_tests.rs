@@ -1,5 +1,5 @@
 //! SPLIT on with a satellite held is the uplink, decided here and not from the number the screen
-//! sends; and with SPLIT off during a pass nothing transmits on the downlink. The same on the real
+//! sends; and with SPLIT off nothing transmits on the downlink (`sat_uplink_lock.rs`). The same on the real
 //! radio loop: `service/tests/vfo_b_satellites/split_on.rs` in tempo-audio.
 use super::tx_gate_table::{loop_applies_sat_split, sat_pass, RS44};
 use super::*;
@@ -16,6 +16,7 @@ pub(super) fn pass_on_this_dial(e: &mut Engine) {
         invert: false,
         half_width_hz: 0,
     };
+    e.settings.rig_model = 1035; // with no rig control nothing is locked for want of an uplink
     e.settings.ensure_radio_profiles();
     e.confirm_sat_uplink(None, Some(SatVfoMap::ADownBUp));
     e.set_sat_transponder(Some(("TEST|channel".into(), 0, bird)));
@@ -95,11 +96,11 @@ fn uplink(offset_hz: i64, rate: f64) -> f64 {
     tuning(&RS44, DopplerState { offset_hz }, rate).uplink_hz as f64 / 1e6
 }
 
-/// Locked by the downlink and by nothing else.
+/// Locked by the uplink that is missing and by nothing else.
 fn locked(e: &Engine) -> bool {
     let radio = e.snapshot().radio;
-    assert_eq!(radio.tx_allowed, !radio.tx_on_downlink);
-    radio.tx_on_downlink
+    assert_eq!(radio.tx_allowed, !radio.tx_sat_uplink_missing);
+    radio.tx_sat_uplink_missing
 }
 
 /// A screen just opened holds the usual +5, which on this satellite asked for 435.652.
@@ -148,8 +149,7 @@ fn split_on_follows_the_dial_tuned_by_hand() {
 #[test]
 fn split_on_uses_the_shift_of_this_moment() {
     let mut e = split_off_in_a_pass("phone");
-    // Too small a change for a correction of either leg: SPLIT off is not undone by it.
-    assert!(e.sat_doppler_tick(5.005, 2_100_000, false).is_none());
+    e.sat_last_rate = Some(5.005);
     e.request_operator_split(Some(435.652)).unwrap();
     assert_eq!(e.take_split_request(), Some(Some(uplink(0, 5.005))));
     // Picked, not up yet: the nominal uplink, whatever the rate of a pass before.
@@ -158,7 +158,7 @@ fn split_on_uses_the_shift_of_this_moment() {
     let _ = e.take_split_request();
     off(&mut e);
     e.sat_last_rate = Some(5.0);
-    assert!(!locked(&e), "no pass, no lock");
+    assert!(locked(&e), "locked before the pass as well");
     e.request_operator_split(Some(435.652)).unwrap();
     assert_eq!(e.take_split_request(), Some(Some(uplink(0, 0.0))));
 }
@@ -226,7 +226,7 @@ fn the_lock_begins_with_the_press_and_every_way_out_opens_it() {
     type Way = (&'static str, fn(&mut Engine));
     let ways: [Way; 6] = [
         ("the satellite let go", |e| e.set_sat_transponder(None)),
-        ("the end of the pass", |e| e.set_sat_pass_engaged(false)),
+        ("the end of the pass", |e| e.end_sat_pass("TEST")),
         ("Doppler off", |e| e.settings.sat_doppler_off = true),
         ("another band", |e| e.set_frequency(14.25, "20m", "USB")),
         ("SPLIT on", |e| {
@@ -263,9 +263,9 @@ fn the_lock_begins_with_the_press_and_every_way_out_opens_it() {
 }
 
 /// ⛔ A new satellite whose uplink the radio never took is locked as one whose uplink is off again: not
-/// sent yet, refused, or lost with a change of radio. Not where Nexus cannot set it: the operator
-/// works the pass in the radio's own satellite mode, by hand; a correction asked for since, and SPLIT
-/// off, change nothing there, and the next pick asks anew.
+/// sent yet, refused, or lost with a change of radio. A correction asked for since, and SPLIT off,
+/// change nothing about it. Where the radio itself says that it is in satellite mode, switched on by
+/// hand, the operator has the uplink on its Sub band: open, and locked again when the mode is off.
 #[test]
 fn an_uplink_the_radio_never_took_locks_unless_it_is_set_by_hand() {
     for by_hand in [false, true] {
@@ -275,17 +275,15 @@ fn an_uplink_the_radio_never_took_locks_unless_it_is_set_by_hand() {
         assert!(locked(&e), "picked, not sent yet");
         let up = e.split_tx_mhz().unwrap();
         let _ = e.take_split_request();
-        if by_hand {
-            e.sat_uplink_is_by_hand(up + 0.005);
-            assert!(locked(&e), "of another split than the uplink");
-            e.sat_uplink_is_by_hand(up);
-        }
         e.split_rejected(up);
-        assert_eq!(locked(&e), !by_hand, "refused");
+        assert!(locked(&e), "refused");
+        e.observe_satellite_mode(by_hand);
+        assert_eq!(locked(&e), !by_hand, "the radio's word on its mode");
         e.sat_doppler_tick(5.0, 2_000_000, false);
         assert_eq!(locked(&e), !by_hand, "the next correction on its way");
         off(&mut e);
-        assert_eq!(locked(&e), !by_hand, "SPLIT off");
+        e.observe_satellite_mode(false);
+        assert!(locked(&e), "satellite mode off again, and SPLIT off");
         // Nexus can set it after all, with another mapping chosen: from the first one the radio takes on.
         e.request_operator_split(Some(435.652)).unwrap();
         loop_applies_sat_split(&mut e, SatCatBackend::NativeCiv);
@@ -298,7 +296,7 @@ fn an_uplink_the_radio_never_took_locks_unless_it_is_set_by_hand() {
 }
 
 /// The radio changed between the pick and the uplink: it went to neither, and the one come back to is
-/// on the downlink. SPLIT on is the way out.
+/// on the downlink. It is asked for the uplink again, and opens once it has it.
 #[test]
 fn a_change_of_radio_ahead_of_the_uplink_locks() {
     let mut e = sat_pass(3081, "general", "phone", RS44);
@@ -308,11 +306,15 @@ fn a_change_of_radio_ahead_of_the_uplink_locks() {
     let other = e.add_radio();
     e.set_active_radio(other);
     e.set_active_radio(first);
-    while e.take_split_request().is_some() {}
-    e.rig_split_cleared();
-    assert!(e.dial_on_sat_downlink(), "scene");
+    assert!(e.near_held_downlink(e.settings.dial_hz()), "scene");
     assert!(locked(&e));
-    e.request_operator_split(Some(435.652)).unwrap();
+    assert_eq!(
+        e.take_split_request(),
+        Some(None),
+        "out of the split it may be in"
+    );
+    e.rig_split_cleared();
+    assert!(locked(&e), "in no split, on the downlink");
     loop_applies_sat_split(&mut e, SatCatBackend::NativeCiv);
     assert!(!locked(&e));
 }
@@ -347,33 +349,4 @@ fn a_late_digit_is_dropped_and_the_buttons_are_as_they_were() {
         Ok(())
     );
     assert_eq!(e.take_split_request(), Some(Some(14.258)));
-}
-
-/// An over on VFO B, off the satellite, with a correction in it: the dial shown is the downlink, and the
-/// radio stays on B until the key is up. That over alone goes on: not the next key, not with SPLIT off
-/// asked for, not one on VFO A.
-#[test]
-fn only_the_over_on_b_goes_on_through_a_correction() {
-    for (what, on_b, key_down, waiting, locks) in [
-        ("the over on B", true, true, Some(14.256), false),
-        ("the next key", true, false, Some(14.256), true),
-        ("SPLIT off asked for", true, true, None, true),
-        ("an over on A", false, true, Some(14.256), true),
-    ] {
-        let mut e = Engine::new("W9XYZ", "EN52", 0);
-        e.set_license_class("general");
-        e.set_operating_mode("phone", false);
-        e.set_frequency(14.25, "20m", "USB");
-        let _ = e.take_split_request();
-        on_a_downlink(&mut e);
-        if on_b {
-            e.vfo_select_written(true, VfoSelect::Taken);
-        }
-        assert!(e.downlink_locks_tx(), "{what}: scene");
-        e.hold_split_changes(true);
-        e.hold_observed_split_age(key_down);
-        e.queue_split(waiting);
-        assert_eq!(e.downlink_locks_tx(), locks, "{what}");
-        assert!(!locks || !e.tx_allowed(), "{what}");
-    }
 }

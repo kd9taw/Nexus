@@ -1162,6 +1162,16 @@ function App() {
     }
     splitDroppedRef.current = tick
   }, [snap?.radio.splitDroppedTick, snap?.radio.receiver])
+  // A satellite picked while transmitting, told then that it waits, and refused once the key went up.
+  const satPickRefusedRef = useRef<number | null>(null)
+  const satPickRefusedTick = snap ? (snap.radio.satPickRefusedTick ?? 0) : null
+  useEffect(() => {
+    if (satPickRefusedTick == null) return
+    if (satPickRefusedRef.current != null && satPickRefusedTick > satPickRefusedRef.current) {
+      pushToast(t('sat.toast.transponder.failed', { error: snap?.radio.satPickRefused ?? '' }), 'error', 8000)
+    }
+    satPickRefusedRef.current = satPickRefusedTick
+  }, [satPickRefusedTick])
   // …and one not sent because the radio did not say which receiver it is on.
   const receiverUnsaidRef = useRef<number | null>(null)
   useEffect(() => {
@@ -1368,8 +1378,12 @@ function App() {
           if (settingsRef.current?.issSstvAutoArm === true) {
             // A satellite pass holding the dial (a transponder held) has the radio as another
             // screen has it: the tick only announces the ISS. A failed read is no hold, as before.
-            Promise.all([getIssPass(), getSatTransponder().catch(() => null)])
-              .then(([issPass, held]) =>
+            // Rejection is a ROUTINE state for the pass too (elements past 30 d make
+            // get_iss_pass refuse) — it must still tick with no pass, or an arm in flight
+            // when the refusal begins never unwinds and the rig strands on 145.800 with SSTV
+            // armed (review catch).
+            void Promise.all([getIssPass().catch(() => null), getSatTransponder().catch(() => null)]).then(
+              ([issPass, held]) =>
                 tickIssAutoArm(
                   issPass,
                   snapRef.current?.radio,
@@ -1380,22 +1394,7 @@ function App() {
                   soleRadio(),
                   held != null,
                 ),
-              )
-              // Rejection is a ROUTINE state (elements past 30 d make
-              // get_iss_pass refuse) — it must still tick with no pass, or an
-              // arm in flight when the refusal begins never unwinds and the
-              // rig strands on 145.800 with SSTV armed (review catch).
-              .catch(() =>
-                tickIssAutoArm(
-                  null,
-                  snapRef.current?.radio,
-                  true,
-                  issDeps,
-                  Date.now() / 1000,
-                  viewRef.current,
-                  soleRadio(),
-                ),
-              )
+            )
           } else {
             tickIssAutoArm(
               null,

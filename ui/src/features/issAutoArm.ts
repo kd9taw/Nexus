@@ -129,13 +129,15 @@ function fireAndForget(call: () => unknown): void {
 }
 
 /** Undo an auto-arm: disarm SSTV, and restore the saved dial ONLY if we're still
- * on the ISS channel (never fight a manual QSY). Clears the session state. */
-function unwind(radio: IssRadio | undefined, deps: IssArmDeps, reason: string): void {
+ * on the ISS channel (never fight a manual QSY) and no satellite was picked meanwhile
+ * (`passHoldsDial`): the restore is a tune like the operator's own, and would drop one that
+ * waits for a transmission to end. Clears the session state. */
+function unwind(radio: IssRadio | undefined, deps: IssArmDeps, reason: string, passHoldsDial: boolean): void {
   // The AUTOMATIC stop — see `IssArmDeps.sstvAutoDisarm`. Nobody pressed anything, so
   // there is no operator decision for the engine to remember.
   fireAndForget(() => deps.sstvAutoDisarm())
   const restore = savedDial
-  if (restore && onIssChannel(radio)) {
+  if (restore && onIssChannel(radio) && !passHoldsDial) {
     deps.setFrequency(restore.dialMhz, restore.band, restore.sideband)
   }
   weArmedIt = false
@@ -171,7 +173,7 @@ export function tickIssAutoArm(
   // Opt-in OFF: unwind an arm still in flight (so turning it off mid-pass puts
   // the dial back), then stay completely inert.
   if (!enabled) {
-    if (weArmedIt) unwind(radio, deps, t('sat.iss.optOut'))
+    if (weArmedIt) unwind(radio, deps, t('sat.iss.optOut'), passHoldsDial)
     return
   }
 
@@ -179,7 +181,7 @@ export function tickIssAutoArm(
 
   // Armed, but the pass is over (or no longer reported) → LOS unwind.
   if (weArmedIt && !inPass) {
-    unwind(radio, deps, t('sat.iss.los'))
+    unwind(radio, deps, t('sat.iss.los'), passHoldsDial)
     return
   }
 

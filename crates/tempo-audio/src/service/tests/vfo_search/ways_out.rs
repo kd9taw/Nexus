@@ -78,7 +78,12 @@ impl Session {
     /// SPLIT on, as the words of a split off in a pass say. With the two VFOs changed over at the panel
     /// before it, the split goes out on the wrong one, and the next read of the dial finds it, as after a
     /// correction: for that one step, and no other, open off the dial judged is no fault here.
+    ///
+    /// Where another split stands in the uplink's place SPLIT shows as on: off first, then on.
     fn split_on_again(&mut self, way: &str, dice: &mut Dice) {
+        if self.engine.lock().unwrap().split_tx_mhz().is_some() {
+            self.order("split off", 20, dice);
+        }
         if way != "A/B at the panel in a pass" {
             return self.order("SPLIT on", 0, dice);
         }
@@ -190,7 +195,7 @@ fn row(index: usize, way: &str, answers: (&str, Answers), waiting: (&str, &str))
         None => {
             // The operator does what the words say.
             let mut opened = false;
-            for turn in 0..3 {
+            for turn in 0..4 {
                 let words = s.words();
                 let split_unknown = s.engine.lock().unwrap().split_unknown();
                 if split_unknown && (words.is_empty() || turn > 0) {
@@ -202,15 +207,12 @@ fn row(index: usize, way: &str, answers: (&str, Answers), waiting: (&str, &str))
                     }
                     s.order("split off", 0, &mut dice);
                     opened = s.opens_within(SELF_STEPS).is_some();
-                    // In a pass a split off is a lock of its own: the dial is the downlink. Its words
-                    // name the way out.
-                    let words = s.words();
-                    if !opened && words.contains("Turn SPLIT on") {
-                        how.push(format!("[{words}] SPLIT on"));
-                        s.split_on_again(way, &mut dice);
-                        opened = s.opens_within(SELF_STEPS).is_some();
+                    if opened {
+                        break;
                     }
-                    break;
+                    // With a bird held, split off is its downlink: the lock has its own words then.
+                    assert!(s.words().contains("satellite's uplink"), "{}", s.words());
+                    continue;
                 }
                 let act = if words.contains("Turn SPLIT on") {
                     "SPLIT on"
@@ -218,6 +220,9 @@ fn row(index: usize, way: &str, answers: (&str, Answers), waiting: (&str, &str))
                     "split off"
                 } else if words.contains("restart Nexus") {
                     "restart"
+                } else if words.contains("this satellite's uplink is not set") {
+                    assert!(words.contains("let the satellite go"), "{words}");
+                    "pass over"
                 } else {
                     assert!(words.contains("Press A in Nexus"), "{words}");
                     "A"

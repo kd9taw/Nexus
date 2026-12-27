@@ -2301,6 +2301,13 @@ pub struct RadioStatus {
     /// ([`crate::engine::Engine::drop_split_press`]). ABSENT while none has been.
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub split_dropped_tick: u32,
+    /// Goes up each time a satellite picked while the radio transmitted was refused once the key went
+    /// up ([`crate::engine::Engine::hold_sat_picks`]). ABSENT while none has been.
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub sat_pick_refused_tick: u32,
+    /// …the last one, and why.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sat_pick_refused: Option<String>,
     /// RX input audio level (0.0–1.0), a decaying peak meter for the UI.
     #[serde(default)]
     pub rx_level: f32,
@@ -2364,11 +2371,10 @@ pub struct RadioStatus {
     /// …or that it has not confirmed the split behind VFO A. Skipped when false.
     #[serde(default, skip_serializing_if = "is_false")]
     pub tx_split_unconfirmed: bool,
-    /// The lock is that SPLIT is off during a satellite pass, so the radio would transmit on the
-    /// downlink (`Engine::downlink_locks_tx`). `tx_allowed` is false with it, and the cockpit says
-    /// that and never names the licence. Skipped when false.
+    /// …or that the uplink of the satellite held is not set on the radio, so a key would go out on
+    /// another frequency. The CAT status or the satellite's line says why. Skipped when false.
     #[serde(default, skip_serializing_if = "is_false")]
-    pub tx_on_downlink: bool,
+    pub tx_sat_uplink_missing: bool,
     /// The licence lock is an XIT Nexus only remembers from before a change of radio
     /// (`Engine::remembered_xit_refused`): with the one shown the next over would be legal, and
     /// without it, or with another the radio may have, not. `tx_allowed` is false with it, and the
