@@ -93,6 +93,7 @@ describe('only a press asks', () => {
       fireEvent.change(box(), { target: { value: 'Q0TEST/P' } })
       fireEvent.keyDown(box(), { key: 'Enter' })
       fireEvent.keyPress(box(), { key: 'Enter' })
+      fireEvent.keyUp(box(), { key: 'Enter' })
       fireEvent.focus(box())
       fireEvent.blur(box())
       await act(async () => { vi.advanceTimersByTime(60_000) })
@@ -143,6 +144,15 @@ describe('only a press asks', () => {
     await click(button('Open 20m'))
     expect(page()).toContain('FT8 · 20m')
     expect(station.asked).toHaveLength(1)
+  })
+
+  it('a band is asked for the card on screen, not for the callsign typed in the box since', async () => {
+    await show(card())
+    fireEvent.change(box(), { target: { value: 'Q1DX' } })
+    await click(button('Open 20m'))
+    expect(station.asked).toEqual([[ME, '20m']])
+    await click(button('Show card'))
+    expect(station.asked[1], 'control: the box did hold the other one').toEqual(['Q1DX', null])
   })
 
   it('a wait the server asked for keeps the button off until it is over, and nothing is asked then', async () => {

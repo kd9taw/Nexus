@@ -1,9 +1,11 @@
 /* THE STATION REPORT CARD (components/osn/ReportCardView). Two columns from md: what a press sends beside the button,
    and the card. Each column scrolls in itself, and the limits and the credit stay under the figures. Below md the one
-   column scrolls as a whole. No rule here depends on a figure: the whisker, the signs and the rows are one ink. */
+   column scrolls as a whole. The first column is as wide as it takes for all of what a press sends to be on screen at
+   1366x768 in every language (the reportcard probe measures it). No rule here depends on a figure: the whisker, the
+   signs and the rows are one ink. */
 .layout.single > .panel.report-card {
   display: grid;
-  grid-template-columns: calc(336px * var(--text-scale)) minmax(0, 1fr);
+  grid-template-columns: calc(440px * var(--text-scale)) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   max-width: none;
   padding: 0;
@@ -101,6 +103,10 @@
   border-left: 3px solid var(--text-dim);
   background: var(--bg-elev-2);
   font-size: var(--fs-feed);
+}
+/* The server's own words: one with no break in it wraps, and runs out of nothing. */
+.report-card :is(.rc-status, .rc-mode, .rc-foot) {
+  overflow-wrap: anywhere;
 }
 .rc-scroll {
   flex: 1 1 auto;

@@ -750,10 +750,11 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         tasks printed only; planted per-frame work must be caught
                         (ui/probe/perf-probe.mjs; PERF_RECORD=1, PERF_REPORT_ONLY=1)
   --desktop reportcard  Station ▸ Report card in the real app at the CORE screens and the smallest
-                        window, both themes, four languages: what a press sends can be read whole,
-                        the button, every Open and Stop TX are on top, the limits and the credit
-                        stay with the figures, nothing scrolls sideways, and only the presses ask;
-                        a planted wide line and a covered button must be caught
+                        window, both themes, four languages, and at the floor in all nine: what a
+                        press sends is on screen whole from the floor up, the button, every Open
+                        and Stop TX are on top, the limits and the credit stay with the figures,
+                        nothing scrolls sideways, and only the presses ask;
+                        a planted wide line, a covered button and text under the edge must be caught
                         (ui/probe/reportcard-probe.mjs; it builds nothing; REPORTCARD_SHOTS=<dir>)
   --desktop logbook     the Logbook in the app's own wrapper at the CORE screens,
                         asserting the panel spans the window and the table the
@@ -894,6 +895,7 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
 # openwedges (2026-12-25) joined list 9 with it, at one local run's time under load (about twelve minutes with
 # the covered shares).
 # ftdial (2026-12-26) joined list 12, among the lightest, at one local run's time (under two minutes).
+# reportcard (2026-12-27) joined list 12 with it, at one local run's time (about six minutes).
 DESKTOP_SHARDS=(
   "radioframestage sstvlayout seamdrag besttimes rotor"
   "menustop1 rttyfit neededrows freestage jtty cardplace1 wxcards"
