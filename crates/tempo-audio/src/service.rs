@@ -24724,27 +24724,25 @@ impl RadioLoop {
                     if split_ready.is_ok() && !engine_lock(engine).tuning() {
                         split_ready = Err(LET_GO.to_string());
                     }
-                    if !at_its_own {
-                        // THE RESTORE, and it is STRUCTURAL rather than a saved value. Forgetting
-                        // what we last commanded means the RF-power block above re-commands the
-                        // operator's own level — through its normal retry / give-up / status
-                        // machinery — on the first tick after `tuning_keyed` goes false. That covers
-                        // EVERY exit path, including the four that clear `tuning_keyed` without ever
-                        // reaching the release branch below: a CAT-transport rebuild, an audio
-                        // rebuild, a dual-radio handoff, and the Test-CAT port hold. The release
-                        // branch and the MAX_TUNE_MS auto-stop are simply two more of them.
-                        self.last_rf_power = None;
-                        // …and the level itself, for where nothing is commanded by then: a radio whose
-                        // set power is held (`Self::held_power_due`), and a radio being left.
-                        self.after_tune = level.map(|level| AfterTune {
-                            level,
-                            tuned: p,
-                            at: self.level_place(),
-                        });
-                        // …and a give-up recorded against the TUNE level must not be mistaken for a
-                        // refusal of the operator's, which is a different value.
-                        self.rf_power_giveup = None;
-                    }
+                    // THE RESTORE, and it is STRUCTURAL rather than a saved value. Forgetting
+                    // what we last commanded means the RF-power block above re-commands the
+                    // operator's own level — through its normal retry / give-up / status
+                    // machinery — on the first tick after `tuning_keyed` goes false. That covers
+                    // EVERY exit path, including the four that clear `tuning_keyed` without ever
+                    // reaching the release branch below: a CAT-transport rebuild, an audio
+                    // rebuild, a dual-radio handoff, and the Test-CAT port hold. The release
+                    // branch and the MAX_TUNE_MS auto-stop are simply two more of them.
+                    self.last_rf_power = None;
+                    // …and the level itself, for where nothing is commanded by then: a radio whose
+                    // set power is held (`Self::held_power_due`), and a radio being left.
+                    self.after_tune = level.map(|level| AfterTune {
+                        level,
+                        tuned: p,
+                        at: self.level_place(),
+                    });
+                    // …and a give-up recorded against the TUNE level must not be mistaken for a
+                    // refusal of the operator's, which is a different value.
+                    self.rf_power_giveup = None;
                 }
                 self.ensure_commanded(rig); // read-only launch: assert before key
                 self.publish_tx_intent_now(); // before keying — the fail-safe must already know
