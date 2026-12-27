@@ -719,6 +719,7 @@ dependencies = [
 name = "freedv-sys"
 version = "0.1.0"
 dependencies = [
+ "cc",
  "serde_json",
 ]
 

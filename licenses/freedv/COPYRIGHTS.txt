@@ -10,6 +10,12 @@ Copyright (c) 2022 Amazon
 Copyright (c) 2025 David Rowe
 Copyright (c) 2026, Peter B Marks
 
+freedv-backend 2.0.0, four files in vendor/freedv-backend (BSD 2-Clause,
+LICENSE.freedv-backend.txt). None has a line with the word "copyright" and
+a year; each names its author in this line, followed by "All rights reserved.":
+
+Authors: Mooneer Salem
+
 Opus 1.6.1, the C, header and assembler files in vendor/opus-1.6.1.tar.gz (BSD 3-Clause,
 COPYING.opus.txt):
 

@@ -18064,8 +18064,8 @@ export const EN = {
   'credit.pskReporter': 'Data from PSK Reporter by Philip Gladstone. Live spots from mqtt.pskreporter.info by Tom Fanning M0LTE.',
   // The country flags' credit, in Settings ▸ Licenses. Twemoji, Twitter and CC BY 4.0 are names: never translated.
   'credit.twemoji': 'Country flags: Twemoji, © Twitter and the Twemoji contributors, licensed under CC BY 4.0.',
-  // The FreeDV library's credit, in Settings ▸ Licenses. FreeDV, rade_c, Opus, the people, Xiph.Org and the two licences are names: never translated.
-  'credit.freedv': 'FreeDV digital voice: rade_c © Peter B Marks, David Rowe and contributors (BSD 2-Clause); Opus © Xiph.Org and contributors (BSD 3-Clause).',
+  // The FreeDV library's credit, in Settings ▸ Licenses. FreeDV, rade_c, freedv-backend, Opus, the people, Xiph.Org and the two licences are names: never translated.
+  'credit.freedv': 'FreeDV digital voice: rade_c © Peter B Marks, David Rowe and contributors (BSD 2-Clause); freedv-backend © Mooneer Salem (BSD 2-Clause); Opus © Xiph.Org and contributors (BSD 3-Clause).',
   'map.muf.qth.head': 'MUF (3000 km) · at your QTH',
   'map.muf.qth.value': '{{mhz}} MHz',
   'map.muf.qth.edge': '{{band}} is the highest band open · {{open}} open',

@@ -68,6 +68,46 @@ fn every_rade_c_file_is_byte_for_byte_upstreams() {
     assert_eq!(sha256(&dir, &files), expected);
 }
 
+/// Four files of freedv-backend and no more: upstream's hashes, taken from a clone at its tag. None
+/// of its `src/util`, two headers of which `rade_text.cpp` includes: those two are Nexus's own.
+#[test]
+fn the_callsign_files_are_upstreams_and_nothing_else_of_theirs_is_here() {
+    let dir = root().join("vendor/freedv-backend");
+    let mut files = BTreeSet::new();
+    files_under(&dir, &dir, &mut files);
+    let names: Vec<&str> = files.iter().map(String::as_str).collect();
+    assert_eq!(
+        names,
+        [
+            "src/pipeline/HRA_56_56.h",
+            "src/pipeline/ldpc_code.h",
+            "src/pipeline/rade_text.cpp",
+            "src/pipeline/rade_text.h"
+        ]
+    );
+    let expected = hash_lines(&read("vendor/freedv-backend.sha256"));
+    assert_eq!(sha256(&dir, &files), expected);
+
+    let included: Vec<String> = names
+        .iter()
+        .flat_map(|n| {
+            let text = fs::read_to_string(dir.join(n)).unwrap();
+            let own = text.lines().filter_map(|l| l.strip_prefix("#include \""));
+            own.map(|l| l.trim_end().trim_end_matches('"').to_string())
+                .filter(|i| i.contains("util/"))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    assert_eq!(
+        included,
+        ["../util/logging/ulog.h", "../util/audio_spin_mutex.h"]
+    );
+    for ours in included {
+        let ours = ours.replace("../", "crates/freedv-sys/callsign/");
+        assert!(read(&ours).starts_with("// Nexus's own"), "{ours}");
+    }
+}
+
 #[test]
 fn the_opus_tarball_is_the_pinned_release() {
     let name = "opus-1.6.1.tar.gz".to_string();
@@ -107,10 +147,10 @@ fn no_version_1_weights_no_tools_and_no_recordings_are_carried() {
     }
 }
 
-/// Everything directly under `vendor/` is named in NOTICE, and both licence texts are there whole
+/// Everything directly under `vendor/` is named in NOTICE, and the licence texts are there whole
 /// and in `licenses/freedv/`, where an installer will take them from.
 #[test]
-fn notice_names_every_vendored_path_and_carries_both_licences() {
+fn notice_names_every_vendored_path_and_carries_every_licence() {
     let notice = read("NOTICE");
     for entry in fs::read_dir(root().join("vendor")).unwrap() {
         let name = entry.unwrap().file_name().into_string().unwrap();
@@ -127,7 +167,12 @@ fn notice_names_every_vendored_path_and_carries_both_licences() {
     let rade = read("vendor/rade_c/LICENSE");
     let opus = read("licenses/freedv/COPYING.opus.txt");
     assert_eq!(read("licenses/freedv/LICENSE.rade_c.txt"), rade);
-    for (name, text) in [("rade_c's LICENSE", rade), ("Opus's COPYING", opus)] {
+    let callsign = read("licenses/freedv/LICENSE.freedv-backend.txt");
+    for (name, text) in [
+        ("rade_c's LICENSE", rade),
+        ("Opus's COPYING", opus),
+        ("freedv-backend's LICENSE", callsign),
+    ] {
         let text: String = text
             .lines()
             .map(|l| format!("{}\n", l.trim_end()))
@@ -138,6 +183,7 @@ fn notice_names_every_vendored_path_and_carries_both_licences() {
 
 /// Every copyright notice in `text`, without comment marks and extra spaces: the line with the word
 /// and a year, and the lines it runs on into (a line after a comma, or one that opens with a year).
+/// Or an "Authors:" line, the only name in freedv-backend's headers.
 fn notices(text: &str) -> BTreeSet<String> {
     let year_at = |w: &[u8]| {
         (w.starts_with(b"19") || w.starts_with(b"20")) && w.iter().all(u8::is_ascii_digit)
@@ -150,9 +196,9 @@ fn notices(text: &str) -> BTreeSet<String> {
     let mut found = BTreeSet::new();
     for (i, line) in lines.iter().enumerate() {
         let low = line.to_lowercase();
-        if !(low.contains("copyright") || low.contains("(c)"))
-            || !line.as_bytes().windows(4).any(year_at)
-        {
+        let dated = line.as_bytes().windows(4).any(year_at);
+        let copyright = (low.contains("copyright") || low.contains("(c)")) && dated;
+        if !copyright && !line.starts_with("Authors:") {
             continue;
         }
         let mut notice = line.clone();
@@ -210,7 +256,9 @@ fn every_copyright_notice_in_the_files_is_in_notice() {
             .any(|end| f.ends_with(end))
     });
     assert!(in_files.len() > 50, "Opus was not read");
-    in_files.extend(notices_under(&root().join("vendor/rade_c"), |_| true));
+    for dir in ["vendor/rade_c", "vendor/freedv-backend"] {
+        in_files.extend(notices_under(&root().join(dir), |_| true));
+    }
 
     let list = read("licenses/freedv/COPYRIGHTS.txt");
     assert_eq!(notices(&list), in_files);

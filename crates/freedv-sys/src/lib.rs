@@ -2,6 +2,9 @@
 //! speech analysis and synthesis (`vendor/rade_c/src/rade_api.h` and `rade_speech.h`, which hold
 //! the contracts; this file repeats only what a caller could get wrong).
 //!
+//! And to **`rade_text`**, freedv-backend's code for the callsign sent under the voice, one bit a
+//! modem frame (`vendor/freedv-backend/src/pipeline/rade_text.h`).
+//!
 //! RADE V2 only. The V1 weights are not built in, so [`rade_open`] without [`RADE_MODE_V2`]
 //! returns null.
 //!
@@ -16,7 +19,7 @@
 #![cfg(freedv_built)]
 #![allow(non_camel_case_types)]
 
-use std::os::raw::{c_char, c_int};
+use std::os::raw::{c_char, c_int, c_void};
 
 /// One complex sample of the modem signal.
 #[repr(C)]
@@ -162,4 +165,40 @@ pub unsafe fn rade_speech_dec_frame(
         pitch.clamp(-RADE_SPEECH_PITCH_LIMIT, RADE_SPEECH_PITCH_LIMIT)
     };
     unchecked(dec, held.as_ptr(), pcm);
+}
+
+/// One callsign coder and decoder, from [`rade_text_create`].
+pub type rade_text_t = *mut c_void;
+
+/// `text` is `length` bytes, good only during the call. It runs inside [`rade_text_rx_symbol`], so
+/// it must not unwind. The same text comes again and again while the station keeps sending it.
+///
+/// **It can be false.** On noise alone about one made-up text an hour passes the check, and it looks
+/// like `SYC4Y0CM`, or is empty. Show it as heard; do not log or report it unless something else
+/// agrees.
+pub type on_text_rx_t =
+    unsafe extern "C" fn(rt: rade_text_t, text: *const c_char, length: c_int, state: *mut c_void);
+
+extern "C" {
+    pub fn rade_text_create() -> rade_text_t;
+    pub fn rade_text_destroy(ptr: rade_text_t);
+    /// Sets what is sent from the next symbol on. Letters, digits and `/`, 32 at most: small
+    /// letters become capitals, and **anything else is dropped without an error**.
+    pub fn rade_text_generate_tx_string(ptr: rade_text_t, str: *const c_char, strlength: c_int);
+    /// The bit for [`rade_tx_set_data_symbol`]. Call it once before each `rade_tx`.
+    pub fn rade_text_tx_next_symbol(ptr: rade_text_t) -> f32;
+    pub fn rade_text_set_rx_callback(
+        ptr: rade_text_t,
+        text_rx_fn: Option<on_text_rx_t>,
+        state: *mut c_void,
+    );
+    /// Give it [`rade_rx_get_data_symbol`] after each `rade_rx` that returned more than 0.
+    pub fn rade_text_rx_symbol(ptr: rade_text_t, sym: f32);
+    /// Call when sync is lost, on the thread that feeds symbols: it takes no lock.
+    pub fn rade_text_rx_reset(ptr: rade_text_t);
+    /// Adding up repeats of the text to read a weaker signal. On unless turned off.
+    pub fn rade_text_enable_rx_combining(ptr: rade_text_t, enable: c_int);
+    /// Hold a text that only adding up produced until it is read a second time, which takes longer
+    /// on a weak signal. Off unless turned on. It does not stop the false texts one block can give.
+    pub fn rade_text_enable_rx_combine_confirm(ptr: rade_text_t, enable: c_int);
 }

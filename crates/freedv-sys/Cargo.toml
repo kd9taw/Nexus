@@ -12,6 +12,10 @@ build = "build.rs"
 [lints]
 workspace = true
 
+# Compiles the callsign files, the only C++ here. Already in the lockfile.
+[build-dependencies]
+cc = "1"
+
 # For the tests: reads `cargo metadata`. Already in the lockfile.
 [dev-dependencies]
 serde_json = "1"

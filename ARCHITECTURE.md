@@ -172,7 +172,7 @@ over TCP through an outage, a kill between commit and answer, and a Field Day cl
 | `propagation` | Openings intelligence, needs engine, spots, repeaters/Program, p533 HF prediction, live fetchers (feature `live`) |
 | `tempo-net` | WSJT-X-compatible UDP telemetry + PSK Reporter |
 | `tempo-sstv` | SSTV encode/decode |
-| `freedv-sys` | Raw FFI to rade_c, the FreeDV project's RADE V2 library, built with its own copy of Opus from `vendor/`. For a helper program only: nothing may link it beside Nexus Remote's Opus |
+| `freedv-sys` | Raw FFI to rade_c, the FreeDV project's RADE V2 library, and to freedv-backend's callsign code, built with a copy of Opus of their own from `vendor/`. For a helper program only: nothing may link it beside Nexus Remote's Opus |
 | `deepcw` | ONNX inference for the AI CW decoder (model is gitignored — a build without it must fail loudly, not silently ship) |
 
 ## Navigating the big files

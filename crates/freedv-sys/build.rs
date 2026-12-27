@@ -5,12 +5,15 @@
 //! * `vendor/opus-1.6.1.tar.gz` is Xiph.Org's release tarball. rade_c's own CMake builds Opus from
 //!   it and stops if its SHA-256 is not the one below. Given a local file, that CMake downloads
 //!   nothing.
+//! * `vendor/freedv-backend/` is the callsign code, four files at upstream's tag v2.0.0. It is
+//!   copied beside `callsign/util/`, Nexus's own lock and empty log macros, which stand where
+//!   `rade_text.cpp` includes two headers that are not carried.
 //!
 //! **This Opus is not Nexus's Opus.** It has the neural speech code on, and Nexus Remote's
 //! (`opusic-sys`, through `tempo-codec`) has it off. Both define the same symbols, so no program
 //! may link both: `tests/vendored.rs` refuses a crate that depends on the two.
 //!
-//! Needs `cmake`, `make`, `sh`, `patch` and a C compiler.
+//! Needs `cmake`, `make`, `sh`, `patch` and a C and C++ compiler.
 //!
 //! Built on x86-64 Linux, for itself and for Windows (MinGW). **Anywhere else the library is left
 //! out**: Cargo shows a warning, this crate is empty (`cfg(freedv_built)` is off), and the rest of
@@ -36,7 +39,9 @@ fn main() {
     let rade = vendor.join("rade_c");
     let patch = vendor.join("rade_c-v2-only.patch");
     let opus = vendor.join(OPUS_TARBALL);
-    for input in [&rade, &patch, &opus] {
+    let backend = vendor.join("freedv-backend");
+    let stand_ins = manifest.join("callsign");
+    for input in [&rade, &patch, &opus, &backend, &stand_ins] {
         println!("cargo:rerun-if-changed={}", input.display());
     }
     println!("cargo:rerun-if-changed=build.rs");
@@ -102,6 +107,8 @@ fn main() {
         &env::var("NUM_JOBS").unwrap_or_else(|_| "4".into()),
     ]));
 
+    let cxx = build_callsign(&backend.join("src/pipeline"), &stand_ins, &out);
+
     println!(
         "cargo:rustc-link-search=native={}",
         build.join("src").display()
@@ -118,26 +125,57 @@ fn main() {
         // As upstream links it: Opus is compiled with _FORTIFY_SOURCE, whose checked string
         // functions some MinGW versions keep in libssp. Static, so no libssp-0.dll is needed.
         let gcc = if cfg!(windows) { "gcc" } else { MINGW_GCC };
-        println!("cargo:rustc-link-search=native={}", libssp_dir(gcc));
-        println!("cargo:rustc-link-lib=static=ssp");
+        link_static(Path::new(gcc), "ssp");
         // libssp takes its random guard value from the system's CryptGenRandom.
         println!("cargo:rustc-link-lib=dylib=advapi32");
+        // The C++ runtime, static for the same reason, and the threads library that MinGW's
+        // "posix" compiler builds its mutex on (its "win32" one leaves it unused).
+        link_static(&cxx, "stdc++");
+        link_static(&cxx, "winpthread");
     } else {
         println!("cargo:rustc-link-lib=dylib=m");
     }
 }
 
-/// The directory of the compiler's own `libssp.a`.
-fn libssp_dir(gcc: &str) -> String {
-    let out = Command::new(gcc)
-        .arg("-print-file-name=libssp.a")
+/// Compile `rade_text.cpp`, untouched, as `librade_text.a`. Returns the C++ compiler used.
+fn build_callsign(pipeline: &Path, stand_ins: &Path, out: &Path) -> PathBuf {
+    let src = out.join("callsign");
+    if src.exists() {
+        fs::remove_dir_all(&src).unwrap_or_else(|e| panic!("clear {}: {e}", src.display()));
+    }
+    copy_tree(stand_ins, &src);
+    copy_tree(pipeline, &src.join("pipeline"));
+    let mut cc = cc::Build::new();
+    // C++20 as upstream builds it. Optimised in a debug build too: a decode that has not found
+    // the start of a block tries eight positions every modem frame. NDEBUG as in rade_c's Release
+    // build: without it the null-pointer asserts would put this machine's paths in the program.
+    cc.cpp(true)
+        .std("c++20")
+        .opt_level(2)
+        .define("NDEBUG", None)
+        .warnings(false)
+        .file(src.join("pipeline/rade_text.cpp"));
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        cc.cpp_link_stdlib(None); // main links it, statically
+    }
+    cc.compile("rade_text");
+    cc.get_compiler().path().to_path_buf()
+}
+
+/// Link `lib<name>.a` from where the MinGW compiler keeps it.
+fn link_static(compiler: &Path, name: &str) {
+    let out = Command::new(compiler)
+        .arg(format!("-print-file-name=lib{name}.a"))
         .output()
-        .unwrap_or_else(|e| panic!("failed to run {gcc}: {e}"));
+        .unwrap_or_else(|e| panic!("failed to run {}: {e}", compiler.display()));
     let path = PathBuf::from(String::from_utf8_lossy(&out.stdout).trim());
     match path.parent() {
-        Some(dir) if path.is_absolute() => dir.display().to_string(),
-        _ => panic!("{gcc} reports no libssp.a, which rade_c links on Windows"),
+        Some(dir) if path.is_absolute() => {
+            println!("cargo:rustc-link-search=native={}", dir.display());
+        }
+        _ => panic!("{} reports no lib{name}.a", compiler.display()),
     }
+    println!("cargo:rustc-link-lib=static={name}");
 }
 
 fn copy_tree(from: &Path, to: &Path) {

@@ -138,7 +138,7 @@ describe('the dialog', () => {
     fireEvent.click(theButton()!)
     const dialog = await screen.findByRole('dialog', { name: EN['settings.licenses.title'] })
     const credit = [...dialog.querySelectorAll('p')].find((p) => p.textContent?.includes('rade_c'))
-    for (const name of ['Peter B Marks', 'David Rowe', 'BSD 2-Clause', 'Xiph.Org', 'BSD 3-Clause']) {
+    for (const name of ['Peter B Marks', 'David Rowe', 'freedv-backend', 'Mooneer Salem', 'BSD 2-Clause', 'Xiph.Org', 'BSD 3-Clause']) {
       expect(credit?.textContent).toContain(name)
     }
   })
