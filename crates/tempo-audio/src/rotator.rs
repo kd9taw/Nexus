@@ -166,6 +166,8 @@ struct Link {
 #[derive(Clone)]
 struct Moved {
     at: u64,
+    /// When it was first on its way. Writing it again does not make it younger ([`AGAIN_FOR`]).
+    first: Instant,
     asked: AskedAt,
     line: String,
 }
@@ -499,14 +501,15 @@ fn send_move(addr: &str, line: &str, asked: AskedAt) -> std::io::Result<()> {
     write_move(addr, line, asked, None).1
 }
 
-/// [`send_move`], and when its line was written, if it was. With `again` it is a move written
-/// before, at that moment, and goes only while no other has been written since.
+/// [`send_move`], and when its line was written, if it was. With `again` it is that move, written
+/// before, and goes only while no other has been written since, and for [`AGAIN_FOR`].
 fn write_move(
     addr: &str,
     line: &str,
     asked: AskedAt,
-    again: Option<u64>,
+    again: Option<&Moved>,
 ) -> (Option<u64>, std::io::Result<()>) {
+    let first = again.map_or_else(Instant::now, |m| m.first);
     let written = Cell::new(None);
     let unanswered = Cell::new(None);
     let result = command_kept(
@@ -514,13 +517,15 @@ fn write_move(
         line,
         Some(&|order: &mut Order| {
             order.given_up(addr, asked)?;
-            let before = written.get().or(again);
-            if again.is_some() && order.link(addr).moved() != before {
+            let before = written.get().or(again.map(|m| m.at));
+            let late = first.elapsed() >= AGAIN_FOR;
+            if again.is_some() && (late || order.link(addr).moved() != before) {
                 return Err(std::io::Error::other(REPLACED));
             }
             let at = order.next();
             order.link(addr).last = Some(Moved {
                 at,
+                first,
                 asked,
                 line: line.to_string(),
             });
@@ -539,7 +544,13 @@ fn write_move(
     (written.get(), result)
 }
 
-/// How long a move nobody answered in time is still listened for.
+/// How long after a move was first on its way Nexus may write it once more by itself ([`settle`]).
+/// Everything that asks for it comes within the 4 s of [`CMD_DEADLINE_MS`] or little more. Later
+/// than this a move goes only when somebody asks for it: the mast is stopped instead.
+const AGAIN_FOR: Duration = Duration::from_secs(10);
+
+/// ⏱ How long a move nobody answered in time is still listened for. A STOP does not end the
+/// listening, it is what it is for, but from then on only an `S` can follow the move.
 const LATE_MOVE_FOR: Duration = Duration::from_secs(60);
 
 /// A move that got no answer in time can still wait in rotctld, behind the position reads of a slow
@@ -571,26 +582,32 @@ fn listen_on(addr: &str, asked: AskedAt, mut s: TcpStream) {
 ///   their way before the STOP, any can be the one rotctld runs last, so each has an `S` behind it.
 /// - A move asked for after the STOP was written: that one. The old move may have run after it and
 ///   turned the mast to the old place, so its line goes again (a `P` names a place, not a step).
-///   One the rotator does not take leaves the mast stopped.
+///   One the rotator does not take, or that is older than [`AGAIN_FOR`], leaves the mast stopped.
 ///
 /// A move written while the `S` was on its way may have been ended by it, so then it looks again.
+///
+/// ⭐ **It ends, and leaves nothing to be sent later.** Each move is written again once at most. One
+/// that did not reach rotctld counts as not taken like one it refused: rotctld is away, and a move
+/// that waited for it to come back would turn the mast with nobody asking. Then the `S` is tried
+/// once, and that is the end. ⏱ It looks again only when a newer move was written meanwhile, and for
+/// [`AGAIN_FOR`]. A newer STOP leaves no move that stands, so only an `S` follows it.
 fn settle(addr: &str) -> std::io::Result<()> {
+    let until = Instant::now() + AGAIN_FOR;
     let mut not_taken = None;
     loop {
         let (moved, stands) = {
             let mut order = order();
             let last = order.link(addr).last.clone();
-            let stands = last.filter(|m| order.given_up(addr, m.asked).is_ok());
+            let stands = last
+                .filter(|m| m.first.elapsed() < AGAIN_FOR && order.given_up(addr, m.asked).is_ok());
             (order.link(addr).moved(), stands)
         };
         if let Some(newer) = stands.filter(|m| not_taken != Some(m.at)) {
-            let (written, said) = write_move(addr, &newer.line, newer.asked, Some(newer.at));
-            if written.is_some() {
-                if said.is_ok() {
-                    return Ok(());
-                }
-                not_taken = written;
+            let (written, said) = write_move(addr, &newer.line, newer.asked, Some(&newer));
+            if said.is_ok() {
+                return Ok(());
             }
+            not_taken = written.or(Some(newer.at));
             continue;
         }
         let none_newer = |order: &mut Order| {
@@ -601,7 +618,7 @@ fn settle(addr: &str) -> std::io::Result<()> {
             }
         };
         let said = command(addr, "S\n", Some(&none_newer));
-        if none_newer(&mut order()).is_ok() {
+        if none_newer(&mut order()).is_ok() || Instant::now() >= until {
             return said;
         }
     }
@@ -1707,7 +1724,17 @@ mod tests {
     fn crowd(
         answer: impl Fn(&str) -> String + Send + Sync + 'static,
     ) -> (String, mpsc::Receiver<String>, Ends) {
-        let l = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
+        crowd_on(
+            TcpListener::bind("127.0.0.1:0").expect("a loopback port"),
+            answer,
+        )
+    }
+
+    /// [`crowd`] on a listener the test bound itself.
+    fn crowd_on(
+        l: TcpListener,
+        answer: impl Fn(&str) -> String + Send + Sync + 'static,
+    ) -> (String, mpsc::Receiver<String>, Ends) {
         let addr = l.local_addr().expect("its address").to_string();
         forget_controller(&addr);
         l.set_nonblocking(true).expect("non-blocking accept");
@@ -2632,6 +2659,95 @@ mod tests {
             "nobody pressed STOP"
         );
         stop(&addr).expect("the STOP is heard");
+    }
+
+    /// A rotctld that can go away and come back on its address. On Linux that is a loopback address
+    /// of its own, so no other test is given the port meanwhile.
+    fn one_that_goes_away() -> TcpListener {
+        let ip = if cfg!(target_os = "linux") {
+            "127.0.0.93"
+        } else {
+            "127.0.0.1"
+        };
+        TcpListener::bind((ip, 0)).expect("a loopback port")
+    }
+
+    /// End that rotctld, and come back once nothing answers there.
+    fn goes_away(addr: &str, end: Ends) {
+        drop(end);
+        while TcpStream::connect(addr).is_ok() {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    /// ⭐ rotctld goes away while a move the STOP overtook still waits in it, and the operator had
+    /// already asked for a new one. Nexus is done with both: nothing keeps trying while rotctld is
+    /// away, and nothing is sent when it is back. The old move was still waited for, or given up.
+    #[test]
+    fn nothing_is_sent_by_itself_once_a_rotctld_that_went_away_is_back() {
+        std::thread::scope(|s| {
+            for given_up in [false, true] {
+                s.spawn(move || {
+                    let gone = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+                    let ends = gone.clone();
+                    let l = one_that_goes_away();
+                    let at = l.local_addr().expect("its address");
+                    let (addr, rx, end) = crowd_on(l, move |cmd| {
+                        if cmd != "P 10.0 30.0" {
+                            return "RPRT 0\n".to_string();
+                        }
+                        while !ends.load(std::sync::atomic::Ordering::SeqCst) {
+                            std::thread::sleep(Duration::from_millis(1));
+                        }
+                        "HANGUP".to_string()
+                    });
+                    let to = addr.clone();
+                    let old = std::thread::spawn(move || point_azel(&to, 10.0, 30.0));
+                    assert_eq!(rx.recv().expect("the move"), "P 10.0 30.0\n");
+                    while given_up && !old.is_finished() {
+                        std::thread::sleep(Duration::from_millis(10));
+                    }
+                    stop(&addr).expect("RPRT 0");
+                    point_azel(&addr, 200.0, 30.0).expect("RPRT 0");
+                    goes_away(&addr, end);
+                    gone.store(true, std::sync::atomic::Ordering::SeqCst);
+                    // Each try finds nobody there, which is known at once.
+                    std::thread::sleep(Duration::from_secs(3));
+                    let ended = old.is_finished();
+                    let back = TcpListener::bind(at).expect("its own port");
+                    let (_addr, rx, _end) = crowd_on(back, |_| "RPRT 0\n".to_string());
+                    std::thread::sleep(Duration::from_millis(1_500));
+                    let sent = lines(&rx);
+                    assert!(
+                        ended && sent.is_empty(),
+                        "given up {given_up}: the old move ended {ended}, sent by itself: {sent:?}"
+                    );
+                });
+            }
+        });
+    }
+
+    /// A move goes again behind an overtaken one for a short while only. Later the mast is stopped:
+    /// it does not set off for something asked for long ago.
+    #[test]
+    fn an_old_move_is_not_sent_again_the_mast_is_stopped() {
+        for (age, last) in [(0, "P 200.0 30.0"), (AGAIN_FOR.as_secs(), "S")] {
+            let lock = Lock::default();
+            let rotctld = lock.clone();
+            let (addr, _rx, _end) = crowd(move |cmd| rotctld.answer(cmd));
+            let (old, mover) = on_its_way(&addr, &lock, 10.0);
+            stop(&addr).expect("RPRT 0");
+            let (new, newer) = on_its_way(&addr, &lock, 200.0);
+            lock.run(&new);
+            newer.join().expect("the new move").expect("RPRT 0");
+            if let Some(m) = order().link(&addr).last.as_mut() {
+                m.first -= Duration::from_secs(age);
+            }
+            lock.run(&old);
+            mover.join().expect("the old move").expect_err("stopped");
+            let ran = lock.ran();
+            assert_eq!(ran.last().map(String::as_str), Some(last), "{ran:?}");
+        }
     }
 
     /// A new move the rotator refuses leaves nothing to go to: the old one behind it is stopped.
