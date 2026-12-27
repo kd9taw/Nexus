@@ -758,6 +758,13 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         held to ui/probe/perf-baseline.json × its factor; frame intervals and long
                         tasks printed only; planted per-frame work must be caught
                         (ui/probe/perf-probe.mjs; PERF_RECORD=1, PERF_REPORT_ONLY=1)
+  --desktop reportcard  Station ▸ Report card in the real app at the CORE screens and the smallest
+                        window, both themes, four languages, and at the floor in all nine: what a
+                        press sends is on screen whole from the floor up, the button, every Open
+                        and Stop TX are on top, the limits and the credit stay with the figures,
+                        nothing scrolls sideways, and only the presses ask;
+                        a planted wide line, a covered button and text under the edge must be caught
+                        (ui/probe/reportcard-probe.mjs; it builds nothing; REPORTCARD_SHOTS=<dir>)
   --desktop logbook     the Logbook in the app's own wrapper at the CORE screens,
                         asserting the panel spans the window and the table the
                         panel, nothing scrolls sideways at the page, the default table fits,
@@ -785,7 +792,7 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
   radioframematrix topbarnow logwaiting analog boardeditlangs overflow seamdrag contestlog jtty atu profiles
   freestage space recallcard laptopfit firstrun freeboard tempotall contestsetup contestpick aprsmap voicenote clublog
   headheight contactcard satblur radioswitch activation spots rotor callcard
-  mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead cqdxmenu journeygrid needchip awardsstate wfpopout guided hiddenfeeds neededrows spotrev mapkeys spaceptt potastay owntag started updatebanner cardplace1 cardplace2 wxcards stripalarm globefills openwedges ftdial logmove)
+  mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead cqdxmenu journeygrid needchip awardsstate wfpopout guided hiddenfeeds neededrows spotrev mapkeys spaceptt potastay owntag started updatebanner cardplace1 cardplace2 wxcards stripalarm globefills openwedges reportcard ftdial logmove)
 
 # THE DEAL, BY NAME: one list of scenario names per shard of the desktop-probes CI job, which runs shard <n> with
 # --desktop-shard <n> <of>. <of> must be the number of lists (16), and ci.yml's matrix is 0..15; scripts/gates.test.mjs
@@ -905,6 +912,7 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
 # 52041100041):
 #    9 1382: openwedges 900, wheeltune 175, spotrev 166, txmeters 71, globefills 70
 #   15 1367: boardeditwide 751, alarmcell 575, activation 41
+# reportcard (2026-12-27) joined list 15, the lightest, at one local run's time (about six minutes).
 DESKTOP_SHARDS=(
   "radioframestage sstvlayout seamdrag besttimes rotor"
   "menustop1 rttyfit neededrows freestage jtty cardplace1 wxcards"
@@ -921,7 +929,7 @@ DESKTOP_SHARDS=(
   "overlaystop ftline guided logwaiting perf mapkeys ftdial"
   "radioframe simplestop wfpopout boardedit4k mail contestsetup"
   "stripfit radioframestagecw radioframematrix analog reportdialog voicenote"
-  "boardeditwide alarmcell activation"
+  "boardeditwide alarmcell activation reportcard"
 )
 
 SCENARIO='stream'
@@ -1038,6 +1046,7 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = atu ] && exec node "$ROOT/ui/probe/atu-probe.mjs"
   [ "$DESKTOP" = jtty ] && exec node "$ROOT/ui/probe/jtty-probe.mjs"
   [ "$DESKTOP" = mail ] && exec node "$ROOT/ui/probe/mail-probe.mjs"
+  [ "$DESKTOP" = reportcard ] && exec node "$ROOT/ui/probe/reportcard-probe.mjs"
   [ "$DESKTOP" = reportdialog ] && exec node "$ROOT/ui/probe/reportdialog-probe.mjs"
   [ "$DESKTOP" = waterfalls ] && exec node "$ROOT/ui/probe/waterfalls-probe.mjs"
   [ "$DESKTOP" = txmeters ] && exec node "$ROOT/ui/probe/txmeters-probe.mjs"

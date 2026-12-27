@@ -50,7 +50,7 @@ describe('the areas cover every section, once', () => {
     expect(areaById('hunt').sections).toEqual(['needed', 'spots', 'dxped', 'sats'])
     expect(areaById('log').sections).toEqual(['logbook', 'awards', 'stats'])
     expect(areaById('events').sections).toEqual(['fieldDay', 'pota'])
-    expect(areaById('station').sections).toEqual(['memories', 'program'])
+    expect(areaById('station').sections).toEqual(['memories', 'program', 'card'])
     expect(areaById('networks').sections).toEqual(['mail'])
     expect(areaOf('sats')).toBe('hunt')
     expect(areaOf('connect')).toBe('conditions')

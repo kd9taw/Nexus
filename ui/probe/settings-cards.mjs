@@ -1,6 +1,17 @@
 // Is every Settings card in one piece, and does what is pressed stay where it is? The questions, as code to run in the
 // page, asked by both engines: Chrome (probe/settings-probe.mjs) and WebKitGTK (linux-budget/cards.mjs), which tears
 // where Chrome does not.
+import { readFileSync } from 'node:fs'
+
+/** The pages of Settings in the order of the rail, by id, read from the app's own list, so that a page added there is looked
+ *  at here. `atRest` holds the rail drawn against it. */
+export const PAGES = [...(/^export const SETTINGS_TABS\b[^=]*= \[\n([\s\S]*?)^\]/m.exec(readFileSync(new URL('../src/settings/registry.ts', import.meta.url), 'utf8'))?.[1] ?? '')
+  .matchAll(/^ *\{ id: '(\w+)'/gm)].map((m) => m[1])
+/** Where the page of this id stands in the rail. */
+export const page = (id) => {
+  if (!PAGES.includes(id)) throw new Error(`Settings has no page ${id}; its pages: ${PAGES.join(', ') || 'none read'}`)
+  return PAGES.indexOf(id)
+}
 
 /** Shared by the two below. WebKitGTK also answers empty pieces, in the rows of columns above: only drawn ones count. */
 const DRAWN = `const drawn = (el) => [...el.getClientRects()].filter((r) => r.width > 0 && r.height > 0)
@@ -84,10 +95,12 @@ const RESTS = (i) => `(async () => { ${DRAWN}
  *  and go again some window must read as restless. */
 export async function atRest(open, red) {
   // Every page but Radio and Uploads: the status column beside those two puts their edges elsewhere.
-  const pages = [...Array(23).keys()].filter((i) => i !== 2 && i !== 16)
+  const pages = [...PAGES.keys()].filter((i) => i !== page('radio') && i !== page('uploads'))
   let looked = 0
   for (const [w, scale] of EDGES) {
     const { ask, resize, close } = await open([w, 1000], scale)
+    const drawn = +(await ask(`(async () => JSON.stringify(document.querySelectorAll('.settings-tabs [role=tab]').length))()`))
+    if (drawn !== PAGES.length) throw new Error(`the rail draws ${drawn} pages, src/settings/registry.ts names ${PAGES.length}: ${PAGES.join(', ')}`)
     const walk = async (i, found) => {
       await resize([w, 1000])
       const b = await ask(BETWEEN(i))
@@ -160,5 +173,5 @@ export const CROWD = `(() => { const s = document.createElement('style'); s.id =
 const LET_GO = `(() => { const s = document.createElement('style'); s.id = '__loose'
   s.textContent = '.settings-scroll { overflow-y: auto !important }'
   document.head.appendChild(s); return '1' })()`
-const CW = 7
+const CW = page('cw')
 export const TIGHTEN = `(() => { document.getElementById('__loose').remove(); return '1' })()`

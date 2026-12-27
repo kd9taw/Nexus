@@ -176,6 +176,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   answerRemoteAutostartOffer: 'outward',
   answerSavedKey: 'outward',
   applyConfirmationCheck: 'outward',
+  askOsnCard: 'outward', // one request to the Open Spotting Network for a station's report card
   applyLogFixes: 'outward',
   applyParkStates: 'outward',
   aprsArm: 'outward',
@@ -588,6 +589,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   getConfirmationDiagnostics: 'read',
   getConnectionLog: 'read',
   getOsnBands: 'read',
+  getOsnCardState: 'read',
   getOsnDxcc: 'read',
   getOsnFiguresState: 'read',
   getOsnNotices: 'read',
