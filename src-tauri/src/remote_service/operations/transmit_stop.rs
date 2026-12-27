@@ -571,6 +571,33 @@ mod tests {
         }
     }
 
+    /// Remote's Stop TX halts the mast, and ends a hand move somebody at the station has just asked
+    /// for: the mast does not start once the browser was told that everything is stopped.
+    #[cfg(feature = "radio")]
+    #[test]
+    fn a_remote_stop_ends_a_hand_move_that_waits_for_the_rotator() {
+        use crate::hand_move_stop_tests::{mast, turn};
+        let _alone = crate::sat_track_alone(); // a Stop disarms the satellite track
+        for during in ["S", "\\dump_state", "p"] {
+            for busy in [false, true] {
+                let m = mast(during, move |engine| {
+                    // The radio loop has the Engine: the Stop waits for it on its own thread.
+                    let held = busy.then(|| tempo_app::engine::engine_lock(engine));
+                    stop_station(engine);
+                    drop(held);
+                    // Its halt is on a thread of its own. The question is answered after it.
+                    std::thread::sleep(Duration::from_millis(300));
+                });
+                let e = turn(&m.engine, "bearing").expect_err("stopped");
+                assert!(e.contains("was stopped"), "{e}");
+                assert!(!m.turned(), "during {during}: {:?}", m.sent());
+                // CONTROL: the next press goes.
+                turn(&m.engine, "bearing").expect("RPRT 0");
+                assert!(m.turned());
+            }
+        }
+    }
+
     /// Remote's Stop that finds the Engine busy and waits for it is a press as well.
     #[test]
     fn a_remote_stop_that_waits_for_the_engine_is_a_press_too() {

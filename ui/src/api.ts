@@ -4908,10 +4908,14 @@ export async function probeCatPorts(radioId?: number): Promise<CatProbeResult> {
 
 /** Point the antenna rotator at an absolute azimuth (degrees) via rotctld. An az/el rotator's
  *  elevation stays where it is, unless `elDeg` gives the one to go with it (the Rotor pane, while
- *  an elevation it set is still on its way). Without it the call is exactly `{ azDeg }`, the only
- *  shape the Remote transport takes. */
-export async function pointRotator(azDeg: number, elDeg?: number): Promise<void> {
-  return invoke('point_rotator', elDeg === undefined ? { azDeg } : { azDeg, elDeg })
+ *  an elevation it set is still on its way). It ends whatever tracker has the mast and halts it
+ *  first, as one press; `keepArmed` leaves a pass that still waits for its AOS armed. */
+export async function pointRotator(azDeg: number, elDeg?: number, keepArmed?: boolean): Promise<void> {
+  return invoke('point_rotator', {
+    azDeg,
+    ...(elDeg === undefined ? {} : { elDeg }),
+    ...(keepArmed ? { keepArmed } : {}),
+  })
 }
 
 /** Point an az/el rotator at an elevation (degrees, inside the range its backend declares). The
@@ -4990,7 +4994,8 @@ export async function tciServerDisconnect(id: number): Promise<AppSnapshot> {
   return invoke<AppSnapshot>('tci_server_disconnect', { id })
 }
 
-/** Stop the rotator immediately (rotctld S). */
+/** Stop the rotator immediately (rotctld S), and whatever tracker has it. One press is this one
+ *  command: a second one behind it would be a later STOP, and end a move asked for in between. */
 export async function stopRotator(): Promise<void> {
   return invoke('stop_rotator')
 }

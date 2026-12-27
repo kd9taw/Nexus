@@ -1,68 +1,62 @@
 // @vitest-environment jsdom
 //
-// THE NEEDED BOARD'S ROTATOR GO ENDS WHATEVER TRACKER HELD THE MAST. A Moon follow (or a satellite
-// pass) left running after a manual turn keeps its badge and, once the Moon has moved past the
-// deadband, swings the antenna back minutes later. So Go stops the tracker first, as the Rotor
-// pane's own moves do, and only then turns the antenna — never the other way round, or the stop's
-// halt could land after the turn.
+// THE NEEDED BOARD'S ROTATOR GO IS ONE COMMAND. A Moon follow (or a satellite pass) left running after a
+// manual turn swings the antenna back minutes later, so the station ends whatever steers the mast as part
+// of the turn. Go must not do it first from here: it would wait for that answer, and a STOP pressed
+// anywhere during the wait would be older than the turn and not end it. It says that an ARMED pass, still
+// waiting for AOS, stays armed; the station's own tests hold both.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { NeededPanel } from './NeededPanel'
+import { pushToast } from '../toast'
 import { t } from '../i18n'
 
 vi.setConfig({ testTimeout: 15_000 })
 
-const order = vi.hoisted(() => [] as string[])
-const status = vi.hoisted(() => ({ sat: null as unknown, moon: null as unknown }))
+const api = vi.hoisted(() => ({
+  readRotator: vi.fn(async () => 120),
+  stopSatTrack: vi.fn(async () => {}),
+  pointRotator: vi.fn((..._a: unknown[]) => Promise.resolve()),
+}))
 vi.mock('../api', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  readRotator: vi.fn(async () => 120),
-  getSatTrackStatus: vi.fn(async () => status.sat),
-  getMoonStatus: vi.fn(async () => status.moon),
-  stopSatTrack: vi.fn(async () => {
-    order.push('stop')
-  }),
-  pointRotator: vi.fn(async (deg: number) => {
-    order.push(`point ${deg}`)
-  }),
+  ...api,
 }))
 vi.mock('../toast', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   pushToast: vi.fn(),
 }))
 
+const toast = vi.mocked(pushToast)
+
 beforeEach(() => {
-  order.length = 0
-  status.sat = null
-  status.moon = null
+  vi.clearAllMocks()
   localStorage.clear()
 })
 afterEach(cleanup)
 
-const go = async (deg: string) => {
+const go = (deg: string) => {
   const { container } = render(
     <NeededPanel alerts={[]} bandPlan={[]} selectedCall={null} onQsy={() => {}} onSelect={() => {}} onPoint={() => {}} />,
   )
+  const button = container.querySelector<HTMLButtonElement>('.np-rotator-go')!
+  expect(button.getAttribute('title')).toBe(t('needed.rotator.go.title'))
   fireEvent.change(container.querySelector<HTMLInputElement>('.np-rotator-input')!, { target: { value: deg } })
-  fireEvent.click(container.querySelector('.np-rotator-go')!)
-  await waitFor(() => expect(order.some((o) => o.startsWith('point'))).toBe(true))
-  expect(container.querySelector('.np-rotator-go')!.getAttribute('title')).toBe(t('needed.rotator.go.title'))
-  cleanup()
-  return [...order]
+  fireEvent.click(button)
 }
 
 describe('the Needed board rotator Go', () => {
-  it('a Moon follow, or a pass under way, is stopped first, then the antenna turns', async () => {
-    status.moon = { azDeg: 100, elDeg: 20, track: { state: 'following' }, window: null }
-    expect(await go('90')).toEqual(['stop', 'point 90'])
-    order.length = 0
-    status.moon = null
-    status.sat = { name: 'SO-50', state: 'tracking' }
-    expect(await go('45')).toEqual(['stop', 'point 45'])
+  it('the turn goes at the press, alone, and leaves an armed pass armed', async () => {
+    go('90')
+    // Not waited for: in the same tick as the click.
+    expect(api.pointRotator.mock.calls).toEqual([[90, undefined, true]])
+    expect(api.stopSatTrack).not.toHaveBeenCalled()
+    await waitFor(() => expect(toast).toHaveBeenCalledWith(t('needed.rotator.pointed', { deg: 90 }), 'success', 2500))
   })
 
-  it('an armed pass waiting for AOS stays armed: the rotor is yours for HF until then', async () => {
-    status.sat = { name: 'SO-50', state: 'armed' }
-    expect(await go('90')).toEqual(['point 90'])
+  it('a turn a STOP from somewhere else ended says so', async () => {
+    api.pointRotator.mockImplementationOnce(() => Promise.reject('the rotator was stopped'))
+    go('90')
+    await waitFor(() => expect(toast).toHaveBeenCalledWith('the rotator was stopped', 'error', 4000))
   })
 })

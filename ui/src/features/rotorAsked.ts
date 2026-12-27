@@ -1,12 +1,13 @@
 // Which of the rotator's hand moves and STOPs in this window came last.
 //
-// ⭐ A MOVE ASKED FOR BEFORE A STOP NEVER GOES AFTER IT. A hand move is two calls: the tracker that may be
-// steering the mast is stopped first, which waits for the rotator's answer, and only then is the point sent.
-// A STOP pressed during that wait used to be followed by the point. The station refuses a move that was
-// asked of it before a STOP, but it is only asked once the wait is over, so the wait is looked after here.
+// ⚠️ THIS DECIDES WHAT IS SAID, NEVER WHAT IS SENT. A STOP pressed anywhere (this window, another one, a
+// second computer, Stop TX on Nexus Remote) ends every move asked for before it, and only the station sees
+// them all: it takes the moment of a press when its command arrives. So a press must be ONE command.
+// A screen that first sends something else and waits for the answer makes its move younger than a STOP
+// pressed during that wait, and the antenna then starts after the STOP.
 //
-// A newer hand move takes the older one's place in the same way: each one stops the tracker first, and the
-// station reads that as a STOP to the move before it, which the operator must not be shown as a failure.
+// The station refuses such a move, and one a newer move has replaced, with the reason. In the window where
+// the operator pressed that STOP, or that newer move, they know: the refusal is no failure to show there.
 let last = 0
 
 /** The operator pressed a control that stops the rotator, or what steers it. */

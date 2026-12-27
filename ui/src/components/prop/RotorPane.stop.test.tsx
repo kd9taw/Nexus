@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 //
-// A MOVE ASKED FOR BEFORE A STOP NEVER GOES AFTER IT. Every hand move first stops the tracker that may be
-// steering the mast, and that answer can take seconds on a busy rotator. A STOP pressed in that wait used
-// to be followed by the move.
+// ONE PRESS IS ONE COMMAND, FOR A MOVE AND FOR A STOP. The station takes the moment of a press when its
+// command arrives, and a STOP ends what was asked for before it. Every hand move used to be two commands,
+// the tracker's stop and then the point, with a wait for the rotator between them: a STOP pressed in that
+// wait (another window, a second computer, Stop TX on Nexus Remote) was followed by the point.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor, act } from '@testing-library/react'
 import { RotorPane } from './RotorPane'
@@ -42,8 +43,9 @@ const FOLLOWING = {
   track: { state: 'following', elevation: true, azDeg: 100, elDeg: 30 },
 } as unknown as MoonStatus
 
-/** The tracker stops still waiting for the rotator, oldest first. */
+/** The moves still waiting for the station, oldest first. */
 let waiting: { ok: () => void; fail: (e: Error) => void }[] = []
+const wait = () => new Promise<never>((ok, fail) => waiting.push({ ok: ok as () => void, fail }))
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -52,9 +54,9 @@ beforeEach(() => {
   api.readRotatorState.mockImplementation(async () => G5500)
   api.getMoonStatus.mockImplementation(async () => null)
   api.getSatTrackStatus.mockImplementation(async () => null)
-  api.stopSatTrack.mockImplementation(
-    () => new Promise<void>((ok, fail) => waiting.push({ ok: () => ok(), fail })),
-  )
+  api.stopSatTrack.mockImplementation(async () => {})
+  for (const move of [api.pointRotator, api.pointRotatorElevation, api.pointRotatorAtCall])
+    move.mockImplementation(wait)
 })
 afterEach(cleanup)
 
@@ -70,85 +72,84 @@ const pane = async () => {
 const slew = (deg: string) => type(/azimuth to slew to/i, deg)
 const elevate = (deg: string) => type(t('rotor.pane.el.entry.aria', { min: 0, max: 180 }), deg)
 const stop = () => fireEvent.click(screen.getByTitle(t('rotor.pane.stop.title')))
-const answerAll = () =>
-  act(async () => {
-    waiting.splice(0).forEach((w) => w.ok())
-    await new Promise((r) => setTimeout(r, 20))
+/** Everything this window sent the rotator's way, in order. */
+const sent = () =>
+  Object.entries({
+    stopSatTrack: api.stopSatTrack,
+    stopRotator: api.stopRotator,
+    pointRotator: api.pointRotator,
+    pointRotatorElevation: api.pointRotatorElevation,
+    pointRotatorAtCall: api.pointRotatorAtCall,
   })
-const moves = () =>
-  [api.pointRotator, api.pointRotatorElevation, api.pointRotatorAtCall].flatMap((f) => f.mock.calls)
+    .flatMap(([name, f]) => f.mock.calls.map((args: unknown[], i: number) => ({ at: f.mock.invocationCallOrder[i], call: [name, ...args] })))
+    .sort((a, b) => a.at - b.at)
+    .map((s) => s.call)
+const settle = () => act(() => new Promise<void>((r) => setTimeout(r, 20)))
+const STOPPED = 'the rotator was stopped, so this move was given up'
 
-describe('a STOP pressed while a hand move waits for the tracker to stop', () => {
-  it('CONTROL: with no STOP the moves go', async () => {
+describe('one press is one command', () => {
+  it('a bearing, an elevation and a point at a call go at the press, with nothing before them', async () => {
     await pane()
     slew('200')
-    await answerAll()
-    expect(api.pointRotator).toHaveBeenCalledWith(200)
+    expect(sent()).toEqual([['pointRotator', 200]])
     elevate('60')
-    await answerAll()
-    expect(api.pointRotatorElevation.mock.calls[0][0]).toBe(60)
+    expect(sent()[1]).toEqual(['pointRotatorElevation', 60, 200])
+    rotorPointAt()('EC1DD', true)
+    expect(sent()[2]).toEqual(['pointRotatorAtCall', 'EC1DD', true])
+    await settle()
+    expect(sent()).toHaveLength(3)
   })
 
-  it('ends a bearing and an elevation', async () => {
+  it('■ STOP is one command, in the pane and on the strip', async () => {
     await pane()
-    for (const move of [() => slew('200'), () => elevate('60')]) {
-      move()
-      stop()
-      await answerAll()
-      expect(moves()).toEqual([])
-    }
-    expect(api.stopRotator).toHaveBeenCalledTimes(2)
-    expect(pushToast).not.toHaveBeenCalled()
+    stop()
+    await settle()
+    expect(sent()).toEqual([['stopRotator']])
+    cleanup()
+    vi.clearAllMocks()
+    render(<RotorStrip />)
+    fireEvent.click(await screen.findByTitle(t('rotor.strip.stop.title')))
+    await settle()
+    expect(sent()).toEqual([['stopRotator']])
   })
 
-  it('ends a point at a call, from the strip as well', async () => {
+  it('so is the chip that stops a track, and Stop following', async () => {
     api.getSatTrackStatus.mockImplementation(
       async () => ({ name: 'ISS', state: 'tracking', mode: 'rotor+doppler', dopplerDownlink: true }) as unknown as SatTrackStatus,
     )
-    // ■ on the strip, and the chip that stops the track: both stop the mast.
-    const controls = [
-      () => screen.findByTitle(t('rotor.strip.stop.title')),
-      () => {
-        // The chip stands in for the readout while the rotator reports no position.
-        api.readRotator.mockImplementation(() => Promise.reject(new Error('no position')))
-        return screen.findByLabelText(t('rotor.strip.trackStop.aria'))
-      },
-    ]
-    for (const control of controls) {
-      const found = control()
-      render(<RotorStrip />)
-      const button = await found
-      rotorPointAt()('EC1DD')
-      await waitFor(() => expect(waiting).toHaveLength(1))
-      fireEvent.click(button)
-      await answerAll()
-      expect(moves()).toEqual([])
-      cleanup()
-    }
-  })
-
-  it('so does the end of the Moon follow', async () => {
+    // The chip stands in for the readout while the rotator reports no position.
+    api.readRotator.mockImplementation(() => Promise.reject(new Error('no position')))
+    render(<RotorStrip />)
+    fireEvent.click(await screen.findByLabelText(t('rotor.strip.trackStop.aria')))
+    expect(sent()).toEqual([['stopSatTrack']])
+    cleanup()
+    vi.clearAllMocks()
+    api.getSatTrackStatus.mockImplementation(async () => null)
     api.getMoonStatus.mockImplementation(async () => FOLLOWING)
+    api.readRotator.mockImplementation(async () => 123)
     await pane()
-    const end = await screen.findByRole('button', { name: t('rotor.pane.moon.stop') })
-    slew('200')
-    fireEvent.click(end)
-    await answerAll()
-    expect(moves()).toEqual([])
+    fireEvent.click(await screen.findByRole('button', { name: t('rotor.pane.moon.stop') }))
+    expect(sent()).toEqual([['stopSatTrack']])
   })
 })
 
-describe('a newer hand move takes the older one’s place', () => {
-  it('only the newer is sent, and the older is no failure', async () => {
+describe('what the operator is told of a move the station gave up', () => {
+  it('nothing, where they pressed the STOP or a newer move themselves', async () => {
+    await pane()
+    for (const last of [stop, () => slew('90')]) {
+      slew('200')
+      last()
+      await act(async () => waiting.splice(0)[0].fail(new Error(STOPPED)))
+      await settle()
+      expect(pushToast).not.toHaveBeenCalled()
+    }
+  })
+
+  it('that it was stopped, where the STOP came from somewhere else', async () => {
     await pane()
     slew('200')
-    slew('90')
-    await act(async () => {
-      waiting[0].fail(new Error('the rotator was stopped after this move was asked for'))
-      waiting[1].ok()
-      await new Promise((r) => setTimeout(r, 20))
-    })
-    expect(api.pointRotator.mock.calls).toEqual([[90]])
-    expect(pushToast).not.toHaveBeenCalled()
+    await act(async () => waiting.splice(0)[0].fail(new Error(STOPPED)))
+    await settle()
+    expect(pushToast).toHaveBeenCalledWith(t('rotor.pane.slew.failed', { error: STOPPED }), 'error')
   })
 })

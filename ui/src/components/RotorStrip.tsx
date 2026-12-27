@@ -437,14 +437,10 @@ export function RotorStrip({ active = true, targetCall, onPointAt, onOpenSetting
         style={chipStyle}
         onClick={() => {
           rotorStopPressed()
-          // ALWAYS stop the track first (no-op when idle): the local satTrack
-          // poll is up to 2 s stale, and a bare rotor stop inside that window
-          // would be undone by the loop's next 3 s tick. Belt-and-braces halt.
-          stopSatTrack()
-            .then(() => {
-              setSatTrack(null)
-              return stopRotator()
-            })
+          // The station ends the track too, whatever the local satTrack poll (up to
+          // 2 s stale) says: a bare rotor stop would be undone by the loop's next 3 s tick.
+          stopRotator()
+            .then(() => setSatTrack(null))
             .catch((e) =>
               pushToast(
                 t('rotor.stop.failed', { error: e instanceof Error ? e.message : String(e) }),

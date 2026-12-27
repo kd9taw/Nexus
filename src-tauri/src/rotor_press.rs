@@ -1,0 +1,204 @@
+//! The moment of a press that moves or stops the rotator, taken when the press ARRIVES.
+//!
+//! ⭐ **THE STATION SETS THE MOMENT, ONCE, BEFORE ANYTHING WAITS.** A STOP ends every move asked for
+//! before it (`tempo_audio::rotator::AskedAt`), so the presses must be numbered in the order they
+//! came. A command cannot do that itself, not even on its first line: an async command is a task,
+//! and a busy computer starts it late (44 ms, measured with a thread per press at load 48). A STOP
+//! pressed 27 ms after a move then started first, the move got the later number, and the mast
+//! turned after the STOP.
+//!
+//! Tauri hands every command to the app's handler on the thread it arrives on, in order: from any
+//! window, and from a second computer (`command_dispatch::tauri_runner`). [`numbered`] takes the
+//! [`Press`] there; the command gets it as an argument, whenever its task starts.
+
+use std::collections::BTreeMap;
+use std::sync::Mutex;
+use tauri::ipc::{CommandArg, CommandItem, Invoke, InvokeError, InvokeMessage};
+use tauri::Runtime;
+
+/// The commands that take a [`Press`]. A test holds this list to their signatures.
+const PRESSES: [&str; 7] = [
+    "point_rotator",
+    "point_rotator_at_call",
+    "point_rotator_elevation",
+    "start_moon_track",
+    "start_sat_track",
+    "stop_rotator",
+    "stop_sat_track",
+];
+
+/// One press: its moment, which everything it does carries (every move of a tracker it starts
+/// included), and which tracker, if any, owned the mast then, so that a tracker is not started once
+/// a Stop, or a newer tracker, came after the press (`Press::claim`).
+#[derive(Clone, Copy)]
+pub(crate) struct Press {
+    pub(crate) gen: u64,
+    pub(crate) asked: tempo_audio::rotator::AskedAt,
+}
+
+impl Press {
+    pub(crate) fn now() -> Self {
+        // The generation first: a Stop between the two reads then moves it on, and nothing starts.
+        let gen = crate::SAT_TRACK_GEN.load(std::sync::atomic::Ordering::SeqCst);
+        Press {
+            gen,
+            asked: tempo_audio::rotator::asked_now(),
+        }
+    }
+}
+
+/// The presses whose command has not started yet, by [`key`].
+static ARRIVED: Mutex<BTreeMap<usize, Press>> = Mutex::new(BTreeMap::new());
+
+/// Which message this is: where the text of its command name lies. Tauri moves the message into the
+/// command's task, which leaves the text in place, and no two messages that exist have it in the
+/// same place. Every message looked up was entered on its own arrival, so an entry a failed command
+/// left behind is overwritten before its key can be asked for again.
+fn key<R: Runtime>(message: &InvokeMessage<R>) -> usize {
+    message.command().as_ptr() as usize
+}
+
+fn arrived() -> std::sync::MutexGuard<'static, BTreeMap<usize, Press>> {
+    ARRIVED.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The app's handler `commands`, with the [`Press`] of each of [`PRESSES`] taken as it arrives.
+pub(crate) fn numbered<R: Runtime>(
+    commands: Box<dyn Fn(Invoke<R>) -> bool + Send + Sync>,
+) -> Box<dyn Fn(Invoke<R>) -> bool + Send + Sync> {
+    Box::new(move |invoke: Invoke<R>| {
+        if PRESSES.contains(&invoke.message.command()) {
+            arrived().insert(key(&invoke.message), Press::now());
+        }
+        commands(invoke)
+    })
+}
+
+impl<'de, R: Runtime> CommandArg<'de, R> for Press {
+    fn from_command(command: CommandItem<'de, R>) -> Result<Self, InvokeError> {
+        let noted = arrived().remove(&key(command.message));
+        // A STOP never fails for want of its number: a later one ends more, never less. A move
+        // with a later number could follow a STOP, so it is refused.
+        let stop = command.message.command().starts_with("stop_");
+        noted
+            .or_else(|| stop.then(Press::now))
+            .ok_or_else(|| InvokeError::from("this command's arrival was not noted"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc;
+    use std::time::Duration;
+    use tauri::test::{mock_builder, mock_context, noop_assets, INVOKE_KEY};
+
+    /// Every command that takes a `Press` is numbered on arrival, and no other name is on the list.
+    #[test]
+    fn the_list_is_every_command_that_takes_a_press() {
+        let src = include_str!("lib.rs");
+        let mut takes: Vec<&str> = src
+            .split("#[tauri::command")
+            .skip(1)
+            .filter_map(|after| {
+                let (head, _) = after.split_once('{')?;
+                let (name, args) = head.split_once("fn ")?.1.split_once('(')?;
+                args.contains("press: Press").then_some(name)
+            })
+            .collect();
+        takes.sort_unstable();
+        assert_eq!(takes, PRESSES);
+        // …and what they do carries it: a moment read inside a command would be a later one.
+        assert!(!src.contains("let asked = tempo_audio::rotator::asked_now()"));
+        // …and the app's own handler is the one that numbers them.
+        let app = src.split_once("fn app_commands()").expect("app_commands").1;
+        let app = app.split_once("\n}\n").expect("its end").0;
+        assert!(app.contains("let commands = rotor_press::numbered(commands);"));
+    }
+
+    /// Holds a command's task back until the test lets it go: a busy computer.
+    static LATE: Mutex<Option<mpsc::Receiver<()>>> = Mutex::new(None);
+    /// Whether the press was older than the moment the test gave.
+    static OLDER: Mutex<Option<mpsc::Sender<Press>>> = Mutex::new(None);
+    struct Late;
+    impl<'de, R: Runtime> CommandArg<'de, R> for Late {
+        fn from_command(_: CommandItem<'de, R>) -> Result<Self, InvokeError> {
+            if let Some(go) = LATE.lock().unwrap().take() {
+                let _ = go.recv_timeout(Duration::from_secs(10));
+            }
+            Ok(Late)
+        }
+    }
+
+    #[tauri::command(async)]
+    fn stop_rotator(late: Late, press: Press) {
+        let Late = late;
+        if let Some(tell) = OLDER.lock().unwrap().as_ref() {
+            let _ = tell.send(press);
+        }
+    }
+
+    #[tauri::command(async)]
+    fn point_rotator(press: Press) {
+        let _ = press;
+    }
+
+    /// Without its number a STOP still runs, and a move does not.
+    #[test]
+    fn a_stop_never_fails_for_want_of_its_number() {
+        #[tauri::command(async)]
+        fn stop_sat_track(press: Press) {
+            let _ = press;
+        }
+        let app = mock_builder()
+            .invoke_handler(tauri::generate_handler![stop_sat_track, point_rotator])
+            .build(mock_context(noop_assets()))
+            .expect("a mock app");
+        let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .expect("a mock window");
+        for (cmd, runs) in [("stop_sat_track", true), ("point_rotator", false)] {
+            let answer = tauri::test::get_ipc_response(&window, request(cmd));
+            assert_eq!(answer.is_ok(), runs, "{cmd}: {answer:?}");
+        }
+    }
+
+    fn request(cmd: &str) -> tauri::webview::InvokeRequest {
+        tauri::webview::InvokeRequest {
+            cmd: cmd.into(),
+            callback: tauri::ipc::CallbackFn(0),
+            error: tauri::ipc::CallbackFn(1),
+            url: "tauri://localhost".parse().expect("the local origin"),
+            body: tauri::ipc::InvokeBody::default(),
+            headers: Default::default(),
+            invoke_key: INVOKE_KEY.to_string(),
+        }
+    }
+
+    /// Through Tauri itself: the press has the moment it arrived at, however late its task starts.
+    #[test]
+    fn a_press_is_numbered_when_it_arrives_not_when_its_command_starts() {
+        let app = mock_builder()
+            .invoke_handler(numbered(Box::new(tauri::generate_handler![stop_rotator])))
+            .build(mock_context(noop_assets()))
+            .expect("a mock app");
+        let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .expect("a mock window");
+        let (go, late) = mpsc::channel();
+        let (tell, told) = mpsc::channel();
+        *LATE.lock().unwrap() = Some(late);
+        *OLDER.lock().unwrap() = Some(tell);
+        let before = tempo_audio::rotator::asked_now();
+        window
+            .as_ref()
+            .clone()
+            .on_message(request("stop_rotator"), Box::new(|_, _, _, _, _| {}));
+        let after = tempo_audio::rotator::asked_now();
+        go.send(()).expect("the command waits");
+        let press = told
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the command ran");
+        assert!(before.is_before(press.asked) && press.asked.is_before(after));
+    }
+}
