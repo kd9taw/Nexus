@@ -320,6 +320,8 @@ const SHARED = [
   'nexus.dateFormat',
   // The scale digits' size (features/scaleDigits, #586): mirrored from settings as the date format is.
   'nexus.scaleDigitsPct',
+  // Zero the lower digits when a digit is stepped (features/zeroLowerDigits, #647): mirrored the same way.
+  'nexus.zeroLowerDigits',
   // "My bands" (features/myBands, #588): the station's hidden-bands list, mirrored from settings the same way.
   'nexus.hiddenBands',
   // …and the bands it added, mirrored beside it.
