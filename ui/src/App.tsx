@@ -82,7 +82,7 @@ import { setSwrCutoffMirror } from './swrCutoff'
 import { doubleBeep, processDecodes, setAlertSounds, txEarcon, type NeededAlert } from './alerts'
 import { useLogPromptSound } from './useLogPromptSound'
 import { useAlertClips } from './alertClips'
-import { openingToastSpec } from './openingAlert'
+import { openingToastSpec, openingsToAnnounce } from './openingAlert'
 import { announce } from './announce'
 import { Announcer } from './components/Announcer'
 import { ErrorBoundary } from './components/ErrorBoundary'
@@ -1259,8 +1259,8 @@ function App() {
   }, [snap?.logSaveTrouble])
 
 
-  // Per-(band,mode) last-alert time so a band coming alive toasts once, not every
-  // poll (defence in depth — the backend tracker already flags `isNew` once).
+  // The openings this window has announced, so a band coming alive toasts once, not every
+  // poll (openingAlert.ts `openingsToAnnounce`).
   const openingAlertRef = useRef<Map<string, number>>(new Map())
   // Latest MEASURED Kp, so the forecast watcher below can tell a heads-up from a
   // storm already in progress.
@@ -1411,12 +1411,7 @@ function App() {
           // Es/F2/aurora loud (rare + fleeting, aurora with operating guidance),
           // tropo an informative note (openingAlert.ts owns the tiering).
           const tnow = Date.now()
-          for (const o of p.openings) {
-            if (!o.isNew) continue
-            const key = `${o.band}|${o.mode}`
-            const last = openingAlertRef.current.get(key) ?? 0
-            if (tnow - last < OPENING_ALERT_COOLDOWN_MS) continue
-            openingAlertRef.current.set(key, tnow)
+          for (const o of openingsToAnnounce(p.openings, openingAlertRef.current, tnow, OPENING_ALERT_COOLDOWN_MS)) {
             const spec = openingToastSpec(o, resolveUnits(settingsRef.current?.units))
             if (spec.beepHz != null) doubleBeep(spec.beepHz)
             pushToast(spec.message, spec.kind, spec.ttlMs, spec.prominent ? { alert: true, prominent: true } : { alert: true })
