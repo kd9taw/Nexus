@@ -306,6 +306,8 @@ fn a_wait_asked_for_is_kept() {
         (429, Some(u64::MAX), MAX_RETRY_AFTER_S),
     ] {
         let desk = Desk::new();
+        // A card is held, so a band of it could be opened.
+        desk.press("Q0TEST", None);
         let state = desk.ask("Q0TEST", status(code, r#"{"why":"wait"}"#, named));
         assert_eq!(
             (state.outcome, state.until),
@@ -315,6 +317,7 @@ fn a_wait_asked_for_is_kept() {
         let steady = desk.start + Duration::from_secs(lasts - 1);
         let mut card = lock(&desk.card);
         assert!(card.begin("Q0TEST", None, steady).is_none());
+        assert!(card.begin("Q0TEST", Some("20m"), steady).is_none());
         assert_eq!(
             card.state(T + 31_536_000, steady).until,
             Some(T + 31_536_001)
@@ -322,8 +325,8 @@ fn a_wait_asked_for_is_kept() {
         drop(card);
         desk.now.set(T + lasts);
         assert_eq!(desk.state().until, None);
-        desk.ask("Q0TEST", ok(&card_for("Q0TEST")));
-        assert_eq!(desk.count(), 2, "{code}: over");
+        desk.open("Q0TEST", "20m", ok(&band_for("Q0TEST")));
+        assert_eq!(desk.count(), 3, "{code}: over, and the band is asked for");
     }
 }
 

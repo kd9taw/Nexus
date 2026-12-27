@@ -155,13 +155,17 @@ describe('only a press asks', () => {
     expect(station.asked[1], 'control: the box did hold the other one').toEqual(['Q1DX', null])
   })
 
-  it('a wait the server asked for keeps the button off until it is over, and nothing is asked then', async () => {
-    await show(st({ outcome: 'wait', until: READ + 90 }))
+  it('a wait the server asked for keeps the button and every Open off until it is over, and nothing is asked then', async () => {
+    await show(st({ outcome: 'wait', until: READ + 90, card: held(reply('card')) }))
     expect(button('Show my card').disabled).toBe(true)
+    await click(button('Open 20m'))
+    expect(station.asked, 'Open sends nothing during the wait').toEqual([])
     expect(page()).toContain('The server asks for a wait. You can press again at 14:03 UTC.')
     await act(async () => { vi.advanceTimersByTime(90_000) })
     expect(button('Show my card').disabled).toBe(false)
     expect(station.asked).toEqual([])
+    await click(button('Open 20m'))
+    expect(station.asked, 'control: after it, Open asks').toEqual([[ME, '20m']])
   })
 })
 
