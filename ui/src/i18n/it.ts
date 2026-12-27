@@ -396,6 +396,7 @@ export const IT: PartialCatalog = {
   "logPrompt.park.remove": "Registra senza questo parco o vetta",
   "logPrompt.widen.aria": "Allarga la richiesta di log",
   "logPrompt.widen.title": "Trascina per allargare la richiesta di log",
+  "logPrompt.move.title": "Trascina per spostare la richiesta di log. Doppio clic per rimetterla al suo posto.",
   "logPrompt.log": "Registra QSO",
   "status.newEntity.label": "Nuova entità (ATNO)",
   "status.newBand.label": "Nuova banda",

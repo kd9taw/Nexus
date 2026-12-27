@@ -383,6 +383,7 @@ export const ZH: PartialCatalog = {
   "logPrompt.park.remove": "记录时不带此公园或山峰",
   "logPrompt.widen.aria": "加宽记录提示",
   "logPrompt.widen.title": "拖动以加宽记录提示",
+  "logPrompt.move.title": "拖动以移动记录提示。双击可放回原位。",
   "logPrompt.log": "记录 QSO",
   "status.newEntity.label": "新实体（ATNO）",
   "status.newBand.label": "新波段",

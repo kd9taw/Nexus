@@ -3213,6 +3213,7 @@ export const EN = {
   'logPrompt.park.remove': 'Log without this park or summit',
   'logPrompt.widen.aria': 'Widen the log prompt',
   'logPrompt.widen.title': 'Drag to widen the log prompt',
+  'logPrompt.move.title': 'Drag to move the log prompt. Double-click to put it back.',
   'logPrompt.log': 'Log QSO',
 
   // ── Station roster (the Stations list and its cards) ────────────────────────────────
