@@ -59,7 +59,8 @@ if it is open when you close Nexus it comes back at the next start.
   change to a contact that was changed in the other window meanwhile, Nexus refuses it and says so.
 - Columns and saved filters are shared: a change in one window reaches the other. The search, the
   filter in use and the sort are each window's own.
-- **Log QSO** starts on the band, frequency and mode the radio is on when you press it.
+- **Log QSO** can stay open: its band, frequency and mode follow the radio until you type a call
+  (see [Add or edit a QSO by hand](#add-or-edit-a-qso-by-hand)).
 - `Esc` in this window does not stop a transmission. Use **Stop TX** in the main window.
 
 ### The table
@@ -260,7 +261,8 @@ or state from your current settings, since they may not be what you used then.
 Press **Log QSO** for the manual entry form; the button reads **Close** while the form is
 open. It seeds the draft from **what you were actually running**: log a contact from the
 [Phone cockpit](phone.md) and the draft says SSB, from [CW](cw.md) it says CW — no more
-accidental "FT8" voice contacts. **QRZ**, beside the call, looks the station up and fills in
+accidental "FT8" voice contacts. The band, frequency and mode follow the radio while the form is
+open, until you type a call or change one of the three yourself. **QRZ**, beside the call, looks the station up and fills in
 its name and grid. **Log** saves the contact. To change a contact you already have, press its
 **✎**: the same form opens on it, with **Save** in place of Log.
 

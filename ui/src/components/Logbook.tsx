@@ -395,6 +395,33 @@ function LogSub() {
   )
 }
 
+type RadioFields = Pick<DraftQso, 'band' | 'freq' | 'mode'>
+const sameRadio = (a: RadioFields, b: RadioFields) => a.band === b.band && a.freq === b.freq && a.mode === b.mode
+
+/** A new contact's form with nothing typed; its band, frequency and mode are the radio's. */
+const EMPTY_DRAFT: Omit<DraftQso, keyof RadioFields> = {
+  call: '',
+  grid: '',
+  rstSent: '',
+  rstRcvd: '',
+  name: '',
+  qth: '',
+  comment: '',
+  notes: '',
+  whenDate: '',
+  whenTime: '',
+  endTime: '',
+  state: '',
+  txPower: '',
+  parkTheirRef: '',
+  parkMyRef: '',
+  iota: '',
+  myGrid: '',
+  myRig: '',
+  qslSentVia: '',
+  qslCard: '',
+}
+
 export function Logbook({
   defaultBand,
   defaultFreqMhz,
@@ -426,31 +453,9 @@ export function Logbook({
   const sizeStatus = useLogStatus(LOG_SIZE)
   const sizeCurrent = sizeStatus === undefined || sizeStatus.state === 'current'
   const [showForm, setShowForm] = useState(false)
-  const [draft, setDraft] = useState<DraftQso>(() => ({
-    call: '',
-    grid: '',
-    band: defaultBand,
-    freq: defaultFreqMhz.toFixed(4),
-    mode: defaultMode,
-    rstSent: '',
-    rstRcvd: '',
-    name: '',
-    qth: '',
-    comment: '',
-    notes: '',
-    whenDate: '',
-    whenTime: '',
-    endTime: '',
-    state: '',
-    txPower: '',
-    parkTheirRef: '',
-    parkMyRef: '',
-    iota: '',
-    myGrid: '',
-    myRig: '',
-    qslSentVia: '',
-    qslCard: '',
-  }))
+  // What a new contact takes from the radio, as the boxes hold it.
+  const radioNow: RadioFields = { band: defaultBand, freq: defaultFreqMhz.toFixed(4), mode: defaultMode }
+  const [draft, setDraft] = useState<DraftQso>(() => ({ ...EMPTY_DRAFT, ...radioNow }))
   const [err, setErr] = useState<string | null>(null)
   // Operators present in the log (#25) — drives whether the per-operator export is offered.
   // Recomputed when the log size changes, which is when a new operator can first appear.
@@ -1042,8 +1047,6 @@ export function Logbook({
   // Open the form pre-filled to correct an existing entry (busted call, wrong band…).
   const startEdit = (q: LoggedQso, key: string, ref: RowRef | null) => {
     setErr(null)
-    // The form takes that contact's band, frequency and mode: the next new one takes the radio's (`openForm`).
-    seededFrom.current = ''
     setEditing({ key, row: q, ref })
     setDraft({
       call: q.call,
@@ -1097,23 +1100,37 @@ export function Logbook({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per handoff (`ts` is its nonce)
   }, [focusCall])
 
-  // A NEW CONTACT STARTS WHERE THE RADIO IS NOW. The Logbook in a window of its own stays open for hours while the
-  // radio moves, and the form kept the band, frequency and mode of when it opened: the contact went in the log on
-  // those. Taken up only where the radio has moved since they were last taken, so a band typed for a run of old
-  // contacts stays, and never over a contact being typed (its call is in the box).
-  const radioNow = `${defaultBand} ${defaultFreqMhz} ${defaultMode}`
-  const seededFrom = useRef(radioNow)
+  // A NEW CONTACT IS WHERE THE RADIO IS, UNTIL ITS CALL IS TYPED. The Logbook in a window of its own stays open for hours,
+  // its form too, while the radio moves; the form kept the band, frequency and mode of when it opened, and the contact
+  // went in the log on those. So the three follow the radio while the form is open for a new contact, and stand still
+  //   · from the first letter of the call: that contact is being made on what the boxes say. A call taken out to be typed
+  //     again leaves them as they are; only the radio's next move is followed;
+  //   · once one of the three is changed by hand (it is no longer what was taken from the radio): all three;
+  //   · always, for a contact being corrected.
+  // Pressing Log QSO with no call typed takes them where the radio has moved since they were last taken, so a band typed
+  // for a run of old contacts stays. The time is not held here: both boxes empty is the moment the contact is logged.
+  const taken = useRef(radioNow)
+  const takeRadio = () => {
+    taken.current = radioNow
+    setDraft((prev) => ({ ...prev, ...radioNow }))
+  }
+  useEffect(() => {
+    if (showForm && !editing && !draft.call.trim() && sameRadio(draft, taken.current)) takeRadio()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- on the radio's move only, never on a box's
+  }, [radioNow.band, radioNow.freq, radioNow.mode])
   const openForm = () => {
-    if (seededFrom.current !== radioNow && !draft.call.trim()) {
-      seededFrom.current = radioNow
-      setDraft((prev) => ({ ...prev, band: defaultBand, freq: defaultFreqMhz.toFixed(4), mode: defaultMode }))
-    }
+    if (!sameRadio(taken.current, radioNow) && !draft.call.trim()) takeRadio()
     setShowForm(true)
   }
   const cancelForm = () => {
     setShowForm(false)
     setEditing(null)
     setErr(null)
+    // A correction leaves nothing of its contact behind, saved or not: the next Log QSO is a new contact.
+    if (editing) {
+      taken.current = radioNow
+      setDraft({ ...EMPTY_DRAFT, ...radioNow })
+    }
   }
 
   // Manual (re-)push of one logged QSO to QRZ — the VERIFICATION path: push a
@@ -1173,10 +1190,10 @@ export function Logbook({
   // Remove the duplicate a missed replace created — permanent, and only ever the record QRZ
   // itself reported adding.
   const onCorrectQrzRecover = async () => {
-    if (!qrzFix) return
+    if (!qrzFix?.result) return
     setQrzFix({ ...qrzFix, phase: 'recovering' })
     try {
-      const said = await qrzCorrectUndoMiss()
+      const said = await qrzCorrectUndoMiss(qrzFix.result.message)
       setQrzFix({ ...qrzFix, phase: 'done', text: said, result: null })
       pushToast(said, 'success', 7000)
     } catch (e) {
@@ -2353,12 +2370,7 @@ export function Logbook({
         startEdit(answer.current.row, editing.key, { id: ref.id, editKey: answer.current.editKey })
         return
       }
-      if (answer.kind === 'gone') {
-        cancelForm()
-        return
-      }
       cancelForm()
-      setDraft((prev) => ({ ...prev, call: '', grid: '', rstSent: '', rstRcvd: '', name: '', qth: '', comment: '', notes: '', whenDate: '', whenTime: '', endTime: '', state: '', txPower: '', parkTheirRef: '', parkMyRef: '', iota: '', myGrid: '', myRig: '', qslSentVia: '', qslCard: '' }))
       return
     }
     const snap = await withErrorToast(() => logQso(record, undefined, iotaPrefill.taken), t('logbook.form.logFailed'))

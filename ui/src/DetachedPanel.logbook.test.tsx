@@ -36,11 +36,14 @@ vi.mock('./api', async (importOriginal) => {
     sharedLogOverview: vi.fn(async () => ({ role: 'own' })),
     setLogbookColumns: vi.fn(async () => {}),
     setLogbookFilters: vi.fn(async () => {}),
+    logQso: vi.fn(async () => ({})),
+    editQsoById: vi.fn(async () => ({ kind: 'applied', current: { row: CONTACT, editKey: 'k2' } })),
   }
 })
 vi.mock('./gpu', async (importOriginal) => ({ ...(await importOriginal<Record<string, unknown>>()), gpuCapableForGlobe: () => false }))
 
 import { DetachedPanel } from './DetachedPanel'
+import { Logbook } from './components/Logbook'
 import * as api from './api'
 import { APP_SNAPSHOT } from './appCockpits.testkit'
 import { columnName, LOG_COLUMNS } from './features/logColumns'
@@ -155,6 +158,141 @@ describe('the Logbook’s window', () => {
       .map(([n]) => n)
     expect(wrote).toEqual([])
     expect(document.querySelectorAll('.toast')).toHaveLength(0)
+  })
+})
+
+describe('Log QSO left open, a new contact', () => {
+  const CW40 = { operatingMode: 'cw', band: '40m', dialMhz: 7.025 }
+  const CW30 = { operatingMode: 'cw', band: '30m', dialMhz: 10.115 }
+  const type = (label: string, value: string) => fireEvent.change(field(label), { target: { value } })
+  const CALL = t('logbook.field.call.label')
+  /** Press Log; the contact handed to the log. */
+  const logged = async () => {
+    fireEvent.submit(document.querySelector('.logbook-form')!)
+    await settle()
+    const calls = vi.mocked(api.logQso).mock.calls
+    expect(calls).toHaveLength(1)
+    return calls[0][0]
+  }
+
+  it('follows the radio until a call is typed: the contact is logged on the band, frequency, mode and time of now', async () => {
+    await open()
+    pressForm('logbook.form.open')
+    expect(seeded()).toEqual(['20m', '14.0740', 'FT8'])
+    await radio(CW40)
+    expect(seeded()).toEqual(['40m', '7.0250', 'CW'])
+    // An hour later.
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 3_600_000)
+    type(CALL, 'K1ABC')
+    const at = Math.floor(Date.now() / 1000)
+    const q = await logged()
+    now.mockRestore()
+    expect([q.call, q.band, q.freqMhz, q.mode, q.whenUnix]).toEqual(['K1ABC', '40m', 7.025, 'CW', at])
+  })
+
+  it('in the main window’s Logbook too', async () => {
+    const at = (b: string, f: number, m: string) => <Logbook logTick={1} defaultBand={b} defaultFreqMhz={f} defaultMode={m} />
+    const r = render(at('20m', 14.074, 'FT8'))
+    await settle()
+    pressForm('logbook.form.open')
+    r.rerender(at('40m', 7.025, 'CW'))
+    expect(seeded()).toEqual(['40m', '7.0250', 'CW'])
+  })
+
+  it('stands still from the first letter of the call', async () => {
+    await open()
+    pressForm('logbook.form.open')
+    type(CALL, 'K')
+    await radio(CW40)
+    expect(seeded()).toEqual(['20m', '14.0740', 'FT8'])
+    type(CALL, 'K1ABC')
+    const q = await logged()
+    expect([q.call, q.band, q.freqMhz, q.mode]).toEqual(['K1ABC', '20m', 14.074, 'FT8'])
+  })
+
+  it('a call taken out to type it again keeps the contact’s band; the radio’s next move is followed', async () => {
+    await open()
+    pressForm('logbook.form.open')
+    type(CALL, 'K1ABX')
+    await radio(CW40)
+    type(CALL, '')
+    await settle()
+    expect(seeded()).toEqual(['20m', '14.0740', 'FT8'])
+    await radio(CW30)
+    expect(seeded()).toEqual(['30m', '10.1150', 'CW'])
+  })
+
+  it.each([
+    ['band', t('logbook.field.band.label'), '2m', ['2m', '14.0740', 'FT8']],
+    ['frequency', t('logbook.field.freq.label'), '14.0800', ['20m', '14.0800', 'FT8']],
+    ['mode', t('logbook.field.mode.label'), 'SSB', ['20m', '14.0740', 'SSB']],
+  ])('a %s set by hand holds all three; set back, the radio is followed again', async (_which, label, value, stands) => {
+    await open()
+    pressForm('logbook.form.open')
+    const was = field(label).value
+    type(label, value)
+    await radio(CW40)
+    expect(seeded()).toEqual(stands)
+    type(label, was)
+    await radio(CW30)
+    expect(seeded()).toEqual(['30m', '10.1150', 'CW'])
+  })
+
+  it('a radio that says the same again changes nothing, and one tuned off the bands leaves the band empty', async () => {
+    await open()
+    pressForm('logbook.form.open')
+    await radio({})
+    expect(seeded()).toEqual(['20m', '14.0740', 'FT8'])
+    await radio({ band: '', dialMhz: 5 })
+    expect(seeded()).toEqual(['', '5.0000', 'FT8'])
+    await radio(CW40)
+    expect(seeded()).toEqual(['40m', '7.0250', 'CW'])
+  })
+
+  /** The listed contact opened in the form, by its row's own button. */
+  const edit = async () => {
+    fireEvent.click(document.querySelector<HTMLElement>('.logbook-row:not(.head) .log-rowedit')!)
+    await settle()
+    expect(field(CALL).value).toBe('DL1ABC')
+  }
+
+  it('an old contact being corrected never follows the radio', async () => {
+    await open()
+    await edit()
+    await radio(CW40)
+    expect(seeded()).toEqual(['20m', '14.0740', 'FT8'])
+  })
+
+  it.each([
+    ['Close', () => pressForm('logbook.form.close')],
+    ['Esc', () => fireEvent.keyDown(field(CALL), { key: 'Escape' })],
+  ])('a correction left with %s, then Log QSO: an empty contact, on the radio’s band and today’s date', async (_how, leave) => {
+    await open()
+    await radio(CW40)
+    await edit()
+    type(t('logbook.field.comment.label'), 'not saved')
+    leave()
+    pressForm('logbook.form.open')
+    expect(seeded()).toEqual(['40m', '7.0250', 'CW'])
+    const texts = [...document.querySelectorAll<HTMLInputElement>('.logbook-form input:not([type="checkbox"]), .logbook-form textarea')]
+    expect(texts.length).toBeGreaterThan(12)
+    expect(texts.map((i) => i.value).filter(Boolean)).toEqual(['40m', '7.0250', 'CW'])
+    type(CALL, 'K1ABC')
+    const before = Math.floor(Date.now() / 1000)
+    const q = await logged()
+    expect([q.call, q.band, q.mode, q.comment]).toEqual(['K1ABC', '40m', 'CW', null])
+    expect(q.whenUnix).toBeGreaterThanOrEqual(before)
+  })
+
+  it('a correction saved, then Log QSO: on the radio’s band, not the corrected contact’s', async () => {
+    await open()
+    await radio(CW40)
+    await edit()
+    fireEvent.submit(document.querySelector('.logbook-form')!)
+    await settle()
+    expect(vi.mocked(api.editQsoById)).toHaveBeenCalledTimes(1)
+    pressForm('logbook.form.open')
+    expect([field(CALL).value, ...seeded()]).toEqual(['', '40m', '7.0250', 'CW'])
   })
 })
 
