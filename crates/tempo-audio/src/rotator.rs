@@ -1832,6 +1832,14 @@ mod tests {
         }
     }
 
+    /// A test's rotctld that did not take a STOP is about to go: the STOP that is tried again there
+    /// ends, as by a newer one. Its port can be another test's within those 5 s.
+    fn done_with(addr: &str) {
+        let mut order = order();
+        let now = order.next();
+        order.link(addr).stopped = now;
+    }
+
     /// Every way a STOP can come before the `P` of a hand move: pressed while `during` is being
     /// answered, which then ends as `then` says. Hands back what the move came to and every line.
     fn stop_during(during: &'static str, then: &'static str) -> (std::io::Result<()>, Vec<String>) {
@@ -3342,6 +3350,7 @@ mod tests {
                     "no STOP behind it: {l:?}"
                 );
             }
+            done_with(&addr);
         }
         println!("runs {runs}: written before STOP {moved}, given up {refused}");
         assert!(moved > 0 && refused > 0, "{runs} runs: {moved} / {refused}");
@@ -3370,6 +3379,7 @@ mod tests {
         // The stand-in really resets: twice in a row, that is the error.
         let (addr, _rx) = script(2, |_| "RESET".to_string());
         let e = stop(&addr).expect_err("dropped twice");
+        done_with(&addr);
         assert_eq!(e.kind(), std::io::ErrorKind::ConnectionReset, "{e}");
     }
 
@@ -3385,6 +3395,7 @@ mod tests {
         });
         let started = Instant::now();
         let e = stop(&addr).expect_err("no answer");
+        done_with(&addr);
         assert_eq!(e.kind(), std::io::ErrorKind::TimedOut, "{e}");
         // 4 s in all, plus one read window; a deadline of its own would make it 6 s.
         let took = started.elapsed();
@@ -3402,6 +3413,7 @@ mod tests {
             }
         });
         let e = stop(&addr).expect_err("dropped twice");
+        done_with(&addr);
         assert_eq!(e.kind(), std::io::ErrorKind::UnexpectedEof, "{e}");
     }
 

@@ -912,7 +912,7 @@ mod tests {
         assert!(e.to_string().contains("RPRT -5"), "{e}");
         // The command still went out: it is the confirmation that is missing.
         assert_eq!(pst.commands(), vec!["<PST><AZIMUTH>90</AZIMUTH></PST>"]);
-        let e = rotator::stop(&a).expect_err("an unconfirmed STOP is not a STOP");
+        let e = rotator::halt(&a).expect_err("an unconfirmed STOP is not a STOP");
         assert!(e.to_string().contains("RPRT -5"), "{e}");
     }
 
