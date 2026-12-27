@@ -2071,60 +2071,229 @@ fn a_stop_ends_the_wait_behind_a_voice_memory() {
     }
 }
 
-/// ⛔ A KEY WAITS TEN SECONDS AT THE MOST, whatever it waits for one after the other: a voice memory still
-/// playing, and then a radio that never answers about the tone. Pressed until a press is taken, as an
-/// operator does, and then held: it goes out within ten seconds of that press or not at all.
-#[test]
-fn a_key_behind_a_voice_memory_and_a_silent_radio_waits_ten_seconds_at_most() {
-    let scene = |plays_on: u64, command: bool, again: bool| {
-        let what = format!("plays on {plays_on}, command {command}, again {again}");
-        let mut s = Pass::new(FT991);
-        s.pick(SO50_FM, FM);
-        s.go(12);
-        s.engine.lock().unwrap().set_tx_enabled(true);
-        assert!(s.engine.lock().unwrap().request_voice_mem(1), "scene");
-        s.live_for(Duration::from_millis(200));
-        s.radio.lock().unwrap().fault = Some(("w OI", Fault::Held, usize::MAX));
-        if command {
-            s.pick_as_the_command(PO101, FM);
-        } else {
-            s.pick(PO101, FM);
-        }
-        let before = s.radio.lock().unwrap().keys.len();
-        let (began, mut taken) = (Instant::now(), None::<Instant>);
-        s.engine.lock().unwrap().set_ptt(true);
-        while began.elapsed().as_secs() < 24 && s.radio.lock().unwrap().keys.len() == before {
+/// What became of a press that was taken.
+struct Pressed {
+    /// The frequency and tone it went out on, and how long after the press.
+    key: Option<(u64, u32)>,
+    after: Duration,
+    /// Never keyed: transmit is off, and the screen says why.
+    dropped: bool,
+    /// What the radio was asked and told from the pick on.
+    wire: Vec<String>,
+}
+
+/// An FM bird picked while the radio plays a voice memory for `plays_on` ms more, with every line that
+/// starts with `mute` left unanswered for `mute_ms`. PTT, or Tune, is pressed until a press is taken, as
+/// an operator does, and then held until it keys or is dropped.
+fn pressed_behind_a_voice_memory(
+    tune: bool,
+    plays_on: u64,
+    mute: Option<&'static str>,
+    mute_ms: u64,
+) -> Pressed {
+    let mut s = Pass::new(FT991);
+    s.pick(SO50_FM, FM);
+    s.go(12);
+    s.engine.lock().unwrap().set_tx_enabled(true);
+    assert!(s.engine.lock().unwrap().request_voice_mem(1), "scene");
+    s.live_for(Duration::from_millis(200));
+    s.radio.lock().unwrap().fault = mute.map(|m| (m, Fault::Held, usize::MAX));
+    let from = s.sent();
+    s.pick_as_the_command(PO101, FM);
+    let before = s.radio.lock().unwrap().keys.len();
+    let (began, mut taken) = (Instant::now(), None::<Instant>);
+    while began.elapsed().as_secs() < 28 {
+        {
+            let mut r = s.radio.lock().unwrap();
             if began.elapsed().as_millis() >= plays_on.into() {
-                s.radio.lock().unwrap().sends_until = None;
+                r.sends_until = None;
             }
-            {
-                let mut e = s.engine.lock().unwrap();
-                if e.manual_ptt() {
-                    taken.get_or_insert_with(Instant::now);
+            if began.elapsed().as_millis() >= mute_ms.into() {
+                r.fault = None;
+            }
+        }
+        {
+            let mut e = s.engine.lock().unwrap();
+            let held = |e: &Engine| if tune { e.tuning() } else { e.manual_ptt() };
+            if !held(&e) {
+                if !e.tx_enabled() {
+                    break;
+                }
+                taken = None;
+                if tune {
+                    e.set_tune(true);
                 } else {
-                    taken = None;
-                    if again && e.tx_enabled() {
-                        e.set_ptt(true);
-                    }
+                    e.set_ptt(true);
+                }
+                if held(&e) {
+                    taken = Some(Instant::now());
                 }
             }
-            s.live_for(Duration::from_millis(20));
         }
-        let waited = taken.map(|t| t.elapsed().as_millis());
-        let keys = s.radio.lock().unwrap().keys[before..].to_vec();
-        assert!(
-            keys.is_empty() || waited < Some(10_300),
-            "{what}: {waited:?} ms"
-        );
-        assert!(keys.iter().all(|k| k.0 == PO101.1), "{what}: {keys:?}");
-    };
+        s.live_for(Duration::from_millis(20));
+        if s.radio.lock().unwrap().keys.len() > before {
+            break;
+        }
+    }
+    let after = taken.expect("scene: a press is taken").elapsed();
+    let key = s.radio.lock().unwrap().keys.get(before).copied();
+    s.live_for(Duration::from_millis(100));
+    let e = s.engine.lock().unwrap();
+    let said = e.snapshot().radio.audio_error;
+    let wire = s.log.lock().unwrap()[from..].to_vec();
+    Pressed {
+        key,
+        after,
+        dropped: key.is_none() && !e.tx_enabled() && said.is_some(),
+        wire,
+    }
+}
+
+/// ⛔ A KEY WAITS TEN SECONDS AT THE MOST, whatever it waits for one after the other: a voice memory still
+/// playing, the word that the radio is keyed, and a radio that never answers one of the questions.
+/// The press that was taken goes out within ten seconds, on the uplink, or never.
+#[test]
+fn a_key_behind_a_voice_memory_and_a_silent_radio_waits_ten_seconds_at_most() {
+    let (keyed, dropped) = (Mutex::new(0), Mutex::new(0));
     std::thread::scope(|t| {
-        for plays_on in [0, 500, 2_500, 4_500] {
-            for command in [false, true] {
-                for again in [false, true] {
-                    t.spawn(move || scene(plays_on, command, again));
+        for tune in [false, true] {
+            for mute in ["w TX", "w ", "w OI", "t"] {
+                for plays_on in [0, 2_500, 4_500, 6_000] {
+                    let (keyed, dropped) = (&keyed, &dropped);
+                    t.spawn(move || {
+                        let what = format!("tune {tune}, {mute:?} silent, plays on {plays_on}");
+                        let p = pressed_behind_a_voice_memory(tune, plays_on, Some(mute), u64::MAX);
+                        let (key, after) = (p.key, p.after);
+                        println!("{what}: {key:?} after {after:?}, dropped {}", p.dropped);
+                        if let Some((hz, _)) = key {
+                            assert_eq!(hz, PO101.1, "{what}");
+                            assert!(after < Duration::from_millis(10_300), "{what}: {after:?}");
+                            *keyed.lock().unwrap() += 1;
+                        } else {
+                            assert!(p.dropped, "{what}: neither keyed nor dropped and said");
+                            *dropped.lock().unwrap() += 1;
+                        }
+                    });
                 }
             }
         }
     });
+    // Both ends are seen, or the scene shows nothing.
+    let (keyed, dropped) = (*keyed.lock().unwrap(), *dropped.lock().unwrap());
+    assert!(
+        keyed >= 8 && dropped >= 4,
+        "{keyed} keyed, {dropped} dropped"
+    );
+}
+
+/// ⛔ EACH QUESTION THE LOOP ASKS THERE, LEFT UNANSWERED IN ITS TURN: for good, the press goes out within ten
+/// seconds or never; for a while, it goes out within them, on the uplink and with its tone.
+#[test]
+fn whichever_question_is_left_unanswered_a_key_comes_in_ten_seconds_with_the_tone() {
+    let right = Some((PO101.1, 1413));
+    let clean = pressed_behind_a_voice_memory(false, 3_000, None, 0);
+    assert_eq!(clean.key, right, "scene: {:?}", clean.wire);
+    let mut asks: Vec<&'static str> = Vec::new();
+    for line in clean.wire {
+        // Small letters read (`stop_` lines apart), capitals set.
+        if line.starts_with(|c: char| c.is_ascii_lowercase()) && !asks.contains(&line.as_str()) {
+            asks.push(line.leak());
+        }
+    }
+    for ask in ["f", "m", "t", "w TX;", "w IF;", "w OI;"] {
+        assert!(asks.contains(&ask), "scene: {ask} is asked: {asks:?}");
+    }
+    std::thread::scope(|t| {
+        for ask in asks {
+            t.spawn(move || {
+                let p = pressed_behind_a_voice_memory(false, 3_000, Some(ask), 2_500);
+                assert_eq!(p.key, right, "{ask:?}, for a while: {:?}", p.wire);
+                assert!(p.after < Duration::from_secs(10), "{ask:?}: {:?}", p.after);
+            });
+            t.spawn(move || {
+                let p = pressed_behind_a_voice_memory(false, 5_500, Some(ask), u64::MAX);
+                println!("{ask:?} for good: {:?} after {:?}", p.key, p.after);
+                match p.key {
+                    Some((hz, _)) => {
+                        assert_eq!(hz, PO101.1, "{ask:?}");
+                        assert!(
+                            p.after < Duration::from_millis(10_300),
+                            "{ask:?}: {:?}",
+                            p.after
+                        );
+                    }
+                    None => assert!(p.dropped, "{ask:?}: neither keyed nor dropped and said"),
+                }
+            });
+        }
+    });
+}
+
+/// ⛔ A press whose ten seconds are over never keys, though nothing keeps it back any more; the next one
+/// has ten seconds of its own, also where it came so fast that the loop never saw the first let go.
+#[test]
+fn a_press_out_of_time_is_dropped_and_the_next_one_counts_afresh() {
+    use tempo_app::engine::TxOwner;
+    for by in ["ptt", "tune", "computer's microphone"] {
+        for again in [false, true] {
+            let what = format!("{by}, again {again}");
+            let mut s = Pass::new(FT991);
+            {
+                let mut e = s.engine.lock().unwrap();
+                let mut to = e.settings().clone();
+                to.pc_mic = by == "computer's microphone";
+                to.pc_mic_device = "plughw:CARD=Headset,DEV=0".into();
+                e.apply_settings(to);
+            }
+            s.pick(PO101, FM);
+            s.go(12);
+            let tune = by == "tune";
+            let press = |s: &Pass, on: bool| {
+                let mut e = s.engine.lock().unwrap();
+                if tune {
+                    e.set_tune(on);
+                } else {
+                    e.set_ptt(on);
+                }
+            };
+            s.engine.lock().unwrap().set_tx_enabled(true);
+            press(&s, true);
+            // Seen by the loop, and kept back for ten seconds.
+            s.state.held_press = {
+                let e = s.engine.lock().unwrap();
+                let mic = e.pc_mic_source().map(|m| m.gen);
+                assert_eq!(mic.is_some(), by == "computer's microphone", "scene");
+                Some(if tune {
+                    (TxOwner::Tune, e.tune_presses())
+                } else {
+                    (TxOwner::ManualPtt, mic.unwrap_or(e.ptt_presses()))
+                })
+            };
+            s.state.key_counted_from = Instant::now().checked_sub(KEY_WAIT_MAX);
+            if again {
+                press(&s, false);
+                press(&s, true);
+            }
+            for _ in 0..4 {
+                s.backend
+                    .queue_pc_mic(vec![0.5; PC_MIC.samples(100) as usize]);
+                s.step();
+            }
+            let keys = s.radio.lock().unwrap().keys.clone();
+            let e = s.engine.lock().unwrap();
+            let said = e.snapshot().radio.audio_error.unwrap_or_default();
+            if again {
+                assert_eq!(keys, [(PO101.1, 1413)], "{what}: {said}");
+            } else {
+                assert_eq!(keys, [], "{what}");
+                assert!(!e.tx_enabled(), "{what}: transmit is off");
+                assert!(
+                    said.starts_with(
+                        "Not sent: the radio was not ready to transmit in 10 seconds."
+                    ),
+                    "{what}: {said}"
+                );
+            }
+        }
+    }
 }

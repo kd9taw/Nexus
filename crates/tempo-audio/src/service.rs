@@ -7318,6 +7318,13 @@ struct RadioLoop {
     /// Since when a key has been waiting for that answer, and whether the PTT line says so.
     key_waiting_since: Option<Instant>,
     key_wait_said: bool,
+    /// ⛔ From when the ten seconds of the key now due run ([`Self::count_the_key`]): one count for
+    /// all it waits for, one thing after another.
+    key_counted_from: Option<Instant>,
+    /// The press held and not on the air yet, by its number ([`Engine::ptt_presses`],
+    /// [`Engine::tune_presses`]), and when the loop last looked for one.
+    held_press: Option<(tempo_app::engine::TxOwner, u64)>,
+    press_looked_at: Option<Instant>,
     /// An FT period of this station's has just passed unkeyed for it: to be said.
     slot_key_waited: bool,
     /// ⛔ The radio has yet to report the RTTY mode, tones or frequency a key would go out on, or
@@ -7831,6 +7838,9 @@ impl RadioLoop {
             ptt_over_cat: false,
             key_waiting_since: None,
             key_wait_said: false,
+            key_counted_from: None,
+            held_press: None,
+            press_looked_at: None,
             slot_key_waited: false,
             rtty_key_waits: false,
             rtty_wait: None,
@@ -10004,13 +10014,13 @@ impl RadioLoop {
             self.key_waiting_since = None;
             return;
         }
-        if self
+        let counted = self.key_counted_from;
+        let since = *self
             .key_waiting_since
-            .get_or_insert_with(Instant::now)
-            .elapsed()
-            >= KEY_WAIT_MAX
-        {
-            self.key_waiting_since = None;
+            .get_or_insert_with(|| counted.unwrap_or_else(Instant::now));
+        self.key_counted_from = Some(since);
+        if since.elapsed() >= KEY_WAIT_MAX {
+            (self.key_waiting_since, self.key_counted_from) = (None, None);
             let why = if repeater_first {
                 "the repeater's shift and tone not taken"
             } else {
@@ -10029,6 +10039,49 @@ impl RadioLoop {
                 self.change_dropped = Some(PTT_UNCONFIRMED_DROPPED.1.to_string());
             }
         }
+    }
+
+    /// ⛔ ONE COUNT FOR ONE KEY, whatever it waits for one after the other: [`KEY_WAIT_MAX`] ends it, and
+    /// a moment in which nothing waits between two waits does not start it afresh. A press that is
+    /// held (PTT, Tune, the computer's or the Remote microphone) is counted from the last look before
+    /// it was seen, so never from later than the press; any other key from its first wait. The count
+    /// goes with the key: on the air, let go of, stopped, or another press.
+    ///
+    /// A press a stop overtook never keys ([`Self::ptt_waits_for_a_new_press`]) and is not counted.
+    fn count_the_key(&mut self, engine: &Arc<Mutex<Engine>>, now: f64) {
+        use tempo_app::engine::TxOwner;
+        let looked = self.press_looked_at.replace(Instant::now());
+        let on_air = self.holds_tx() || self.tuning_keyed || now < self.cw_keying_until;
+        let eng = engine_lock(engine);
+        let owner = eng.tx_owner().filter(|_| !on_air);
+        let ptt = eng.ptt_presses();
+        let press = if owner.is_none() {
+            None
+        } else if eng.tuning() {
+            Some((TxOwner::Tune, eng.tune_presses()))
+        } else if let Some(mic) = eng.pc_mic_source() {
+            Some((TxOwner::ManualPtt, mic.gen))
+        } else if eng.manual_ptt() && self.ptt_overtaken.is_none_or(|n| n != ptt) {
+            Some((TxOwner::ManualPtt, ptt))
+        } else {
+            (owner == Some(TxOwner::Mic)).then_some((TxOwner::Mic, 0))
+        };
+        if owner.is_none_or(|o| o == TxOwner::Slot) {
+            self.key_counted_from = None;
+        }
+        if press != self.held_press {
+            self.held_press = press;
+            self.key_counted_from = press.map(|_| looked.unwrap_or_else(Instant::now));
+        }
+    }
+
+    /// ⛔ The press held has waited [`KEY_WAIT_MAX`]: it never keys any more, whichever wait is
+    /// over by now ([`Self::settle_change_of_radio`] drops it).
+    fn press_too_old(&self) -> bool {
+        self.held_press.is_some()
+            && self
+                .key_counted_from
+                .is_some_and(|at| at.elapsed() >= KEY_WAIT_MAX)
     }
 
     /// ⛔ WHAT WAITS FOR A CHANGE OF RADIO WAITS NO LONGER THAN ANY OTHER KEY, AND IS SAID. The change
@@ -10071,6 +10124,7 @@ impl RadioLoop {
         let written = self.cur_dial == self.last_dial && self.cur_md == self.last_mode;
         self.change_open &= self.change_keeps_a_key() || !written;
         let kept = !on_air && self.change_keeps_a_key();
+        let too_old = self.press_too_old();
         let line = {
             let mut eng = engine_lock(engine);
             let asked = asked_to_transmit(&eng);
@@ -10078,6 +10132,10 @@ impl RadioLoop {
                 self.change_dropped = None;
             }
             let mut waits = None;
+            let max = KEY_WAIT_MAX.as_secs();
+            let mut dropped = None;
+            let not_ready =
+                too_old.then(|| format!("the radio was not ready to transmit in {max} seconds"));
             if self.cat_hold_active {
                 self.radio_wait = None;
                 if eng.key_waiting_beside_a_slot() {
@@ -10088,7 +10146,6 @@ impl RadioLoop {
                 || (eng.key_waiting_beside_a_slot() && (unsettled || kept))
             {
                 let to = radio_name(&eng, eng.settings().active_radio);
-                let max = KEY_WAIT_MAX.as_secs();
                 // Another change since: what is asked for now was asked after that one.
                 let switches = self.radio_switches;
                 self.radio_wait.take_if(|w| w.switches != switches);
@@ -10106,21 +10163,10 @@ impl RadioLoop {
                 } else if arrived && self.cat_ok == Some(false) {
                     Some(format!("{to} has no CAT connection"))
                 } else {
-                    None
+                    not_ready
                 };
-                if let Some(why) = why {
-                    tempo_core::applog::warn(
-                        "tx",
-                        &format!(
-                            "not keyed: {why}; what waited for it is dropped, transmit halted"
-                        ),
-                    );
-                    eng.halt_tx_for_a_wait_too_long();
-                    self.radio_wait = None;
-                    self.change_dropped = Some(format!(
-                        "Not sent: {why}. What was waiting for it is dropped and TX is off. Turn TX \
-                         on and send it again."
-                    ));
+                if why.is_some() {
+                    dropped = why;
                 } else if self.handoff_deferred {
                     waits = Some(format!(
                         "Your transmission waits for the change to {to}, {max} seconds at most."
@@ -10133,6 +10179,19 @@ impl RadioLoop {
                 }
             } else {
                 self.radio_wait = None;
+                dropped = not_ready;
+            }
+            if let Some(why) = dropped {
+                tempo_core::applog::warn(
+                    "tx",
+                    &format!("not keyed: {why}; what waited for it is dropped, transmit halted"),
+                );
+                eng.halt_tx_for_a_wait_too_long();
+                self.radio_wait = None;
+                self.change_dropped = Some(format!(
+                    "Not sent: {why}. What was waiting for it is dropped and TX is off. Turn TX \
+                     on and send it again."
+                ));
             }
             // The radio left may still be on the air: that comes first, and in its own kind.
             let left = self
@@ -11673,6 +11732,10 @@ impl RadioLoop {
     ) -> Result<(), KeptBack> {
         // The radio's own keyer is keyed over CAT whatever the PTT method is.
         let cat_cw = asked == KeyAsked::Cw && !engine_lock(engine).cw_soundcard();
+        // ⛔ Too late by now, for all that this very tick waited: the next one drops it.
+        if !rig.keyed && matches!(asked, KeyAsked::Ptt | KeyAsked::Tune) && self.press_too_old() {
+            return Err(KeptBack::Silent);
+        }
         if rig.keyed || !(self.ptt_over_cat || cat_cw) || !rig.last_unanswered() {
             return Ok(());
         }
@@ -20099,6 +20162,7 @@ impl RadioLoop {
         }
 
         // Everything from here on may key.
+        self.count_the_key(engine, now);
         self.settle_rtty_report(engine, rig);
         self.repeater_before_a_key(engine, rig, now, false);
         self.settle_smeter_reader(engine, rig, now, false);
@@ -24213,7 +24277,7 @@ impl RadioLoop {
         // The operator's Tune stays held engine-side and keys the moment it does. An
         // ALREADY-keyed tune is deliberately left alone: it falls through to the release
         // branch below, whose unkey must always run.
-        if is_tuning && !self.tuning_keyed && !self.may_key() {
+        if is_tuning && !self.tuning_keyed && (!self.may_key() || self.press_too_old()) {
             is_tuning = false;
         }
         // ⛔ …nor one keyed here run on for a Tune pressed for the radio just changed to: the release

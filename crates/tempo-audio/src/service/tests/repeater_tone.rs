@@ -1097,6 +1097,36 @@ fn a_key_that_waits_too_long_for_the_repeater_is_dropped() {
     }
 }
 
+/// ⛔ One count for all that a key waits for: a moment in which nothing waits does not start it afresh.
+/// So the ten seconds over, it is dropped at the next wait, and a press that is held never keys even
+/// where nothing is left to wait for.
+#[test]
+fn a_pause_between_two_waits_does_not_start_the_ten_seconds_again() {
+    for again in AGAIN.into_iter().filter(|a| *a != Again::Aprs) {
+        for ready in [false, true] {
+            if ready && matches!(again, Again::Voice | Again::Sstv) {
+                continue;
+            }
+            let what = format!("{again:?}, ready {ready}");
+            let s = Scene::new(3085, Takes::Icom, IC705);
+            let mut k = KeyedAgain::new(again, s, SAME_BAND);
+            k.run(2);
+            assert!(k.s.state.key_counted_from.is_some(), "{what}: counted");
+            k.s.state.key_waiting_since = None;
+            k.s.state.key_counted_from = Instant::now().checked_sub(KEY_WAIT_MAX);
+            if ready {
+                k.s.refuse(None);
+            }
+            k.run(1);
+            assert!(!k.s.engine.lock().unwrap().tx_enabled(), "{what}: dropped");
+            k.page = None;
+            k.s.refuse(None);
+            k.run(20);
+            assert_eq!(k.overs(), [], "{what}");
+        }
+    }
+}
+
 /// A voice memory plays on one press: one the radio must not key now is dropped and said, never
 /// kept. The radio's own keyer and tuner are behind the same door.
 #[test]
