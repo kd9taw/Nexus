@@ -248,7 +248,7 @@ TX▸ readout and the meters.*
 Left to right:
 
 - **TX Off / TX On** is a lamp here: it says whether transmit is switched on. On this screen PTT is what switches it on.
-- **Tune** keys a steady carrier for an antenna tuner or an amplifier, and stops itself on the tune watchdog. Click it again to stop. With a **Tune power** set (**Settings ▸ Power and safety ▸ Power**), a radio that cannot say its own power stays at the Tune power afterwards, and a line beside Tune says so. A radio whose power Nexus cannot set, one without CAT for example, is tuned at the power set on the radio, and a line says that too.
+- **Tune** keys a steady carrier for an antenna tuner or an amplifier, and stops itself on the tune watchdog. Click it again to stop. With a **Tune power** set (**Settings ▸ Power and safety ▸ Power**), a radio that cannot say its own power stays at the Tune power afterwards, and a line beside Tune says so. A radio whose power Nexus cannot set (one without CAT, through OmniRig, or with no power setting over CAT) is tuned at the power set on the radio, and a line says that too.
 - **ATU** appears where the radio reports a built-in tuner.
 - **Stop TX** stops whatever is going out. **Esc** does the same.
 - The state word says whether transmit is off, the rig is receiving, or it is **TRANSMITTING**.

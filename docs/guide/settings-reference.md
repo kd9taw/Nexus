@@ -829,24 +829,28 @@ What a transmission is sent with, whatever the mode.
   of the transmit power meter's scale, so a QRP set reads across the whole bar
   instead of sitting on the first mark. It is the radio's rating, not your power
   limit.
-- **Tune power (%)** — the power a tune-up keys at. Leave it empty and Nexus
-  never touches your power setting, which is the default behaviour. It can only
-  turn the rig **down**, never up: it keys at whichever is lower, this figure or
-  the power you are already running, so 50 % here while you run 25 % still tunes
-  at 25 %. On a 100 W rig, 10 % is about 10 W — enough for an antenna tuner, kind
-  to a loop. After the tune the radio gets back the power it was on. **With a Tune power
-  set, Nexus never keys a tune at a power it does not know.** Some radios cannot say what
-  power they are on, and Nexus may not know it yet: right after a start, after a change of
-  radio, or when the radio does not answer in time. Tune then goes out at the Tune power
-  itself (or at your power limit for the mode where that is lower), also if the radio was
-  on less. There is nothing to give back afterwards, so the radio stays at the Tune power,
-  and a line beside Tune says so until you set your RF power. A radio that refuses the power
-  or does not answer, or whose CAT connection is down, is not tuned, and Nexus says why.
-  **A radio whose power Nexus cannot set at all is tuned at the power set on the radio**,
-  whatever Tune power says, and a line beside Tune says so: one you use without CAT, or one
-  with no power setting over CAT, such as an FT-857. Turn the power down on the radio itself
-  before you press Tune. The **ATU** button is not affected: the tuner in the radio makes its
-  own carrier at its own level.
+- **Tune power (%)** — the power a tune-up keys at. Leave it empty and Nexus never touches your
+  power setting, which is the default behaviour. Where Nexus knows the power you are running, it
+  can only turn the rig **down**, never up: it keys at whichever is lower, this figure or the
+  power you are already running, so 50 % here while you run 25 % still tunes at 25 %. On a 100 W
+  rig, 10 % is about 10 W — enough for an antenna tuner, kind to a loop. After the tune the
+  radio gets back the power it was on. **Where Nexus can set the radio's power, the tune keys
+  only once the radio is on the Tune power or below.** (A Flex on Nexus's own connection tunes
+  at the tune power set in SmartSDR instead.) Some radios cannot say what power they are on, and
+  Nexus may not know it yet: right after a start, after a change of radio, band or mode, or when
+  the radio does not answer in time. Tune then goes out at the Tune power itself (or at your
+  power limit for the mode where that is lower), also if the radio was on less. There is nothing
+  to give back afterwards, so the radio stays at the Tune power, and a line beside Tune says so
+  until you set your RF power. A power read on one band or in one mode is never given back on
+  another. If you change the band during a tune and never set a power in Nexus, a radio with one
+  power for all bands stays at the Tune power too. A radio that refuses the power or does not
+  answer, or whose CAT connection is down, is not tuned, and Nexus says why. **A radio whose
+  power Nexus cannot set at all is tuned at the power set on the radio**, whatever Tune power
+  says, and a line beside Tune says so: one you use without CAT, any radio through OmniRig, or
+  one with no power setting over CAT, such as an FT-857. Turn the power down on the radio itself
+  before you press Tune. The same happens if you chose such a model for another radio, so check
+  that the model in Nexus is the radio you have. The **ATU** button is not affected: the tuner
+  in the radio makes its own carrier at its own level.
 - **Keep my RF power when the band or mode changes** — only for a Yaesu FT-991 or
   FT-991A, and off by default. This radio can bring back the power it last had on
   a band or in a mode. With this on, Nexus sends the power you set with the slider in

@@ -1,17 +1,42 @@
 import { t } from '../i18n'
 import type { RadioStatus } from '../types'
 
-/** Whether `RadioTuneNote` draws anything for this radio: the radio's own tune readouts, or a refused
- *  tune. FT's transmit strip ranks it among its notes by this. */
-export function tuneNoteShown(radio: RadioStatus): boolean {
-  return (
-    (radio.flexTune ?? radio.flexAtu?.tune) != null ||
-    !!radio.tuneToneRefused ||
-    !!radio.tuneOverRefused ||
-    radio.tuneLeftAtPct != null ||
-    !!radio.tunePowerNotSettable ||
-    radio.atuCarrierRefusedMhz != null
-  )
+/** What `RadioTuneNote` says of this radio, in order, each part under its key; empty where it draws nothing. FT's
+ *  transmit strip ranks it among its notes by this, and gives the whole of it on hover: its cell is one line. */
+export function tuneNoteWords(radio: RadioStatus): [string, string][] {
+  const atu = radio.flexAtu
+  const readouts = radio.flexTune ?? atu?.tune
+  const words: [string, string][] = []
+  const say = (key: string, text: string) => words.push([key, text])
+  const timeoutMs = readouts?.txTimeoutMs ?? 0
+  if (readouts?.powerPct != null) say('power', t('operate.strip.tune.radioPower', { pct: readouts.powerPct }))
+  if (readouts) say('timeout', timeoutMs > 0 ? timeoutWords(timeoutMs) : t('operate.strip.tune.noRadioTimeout'))
+  if (readouts && radio.flexTuneRefused) say('refused', t('operate.strip.tune.radioRefused'))
+  // Why Tune keys nothing, on any station: the licence refuses Nexus's own tone where it goes out,
+  // or a press came while a slot over was on the air with Split Operation on.
+  if (radio.tuneToneRefused) say('tone', t('operate.strip.tune.toneRefused'))
+  if (radio.tuneOverRefused) say('over', t('operate.strip.tune.overRefused'))
+  // Not a refusal: the last Tune went out, and the radio is still on its power.
+  if (radio.tuneLeftAtPct != null) say('left', t('operate.strip.tune.leftAt', { pct: radio.tuneLeftAtPct }))
+  // Nor this: it goes out, at a power Nexus has no say in.
+  if (radio.tunePowerNotSettable) say('own', t('operate.strip.tune.powerNotSettable'))
+  // #506: shown only while the current mode MAY key (engine: `tx_allowed()`), so it says the
+  // refusal is the ATU's tune carrier alone, never the over — and on a 60 m channel, where a
+  // carrier must sit on the centre, it says so: the line used to read like a licence refusal of FT8.
+  const mhz = radio.atuCarrierRefusedMhz
+  if (mhz != null) {
+    say(
+      'atu',
+      onSixtyChannel(mhz)
+        ? t('operate.strip.atu.carrierRefused60', { mhz: mhz.toFixed(4) })
+        : t('operate.strip.atu.carrierRefused', { mhz: mhz.toFixed(4) }),
+    )
+  }
+  if (readouts && radio.flexAtuRefused) say('atuRefused', t('operate.strip.atu.radioRefused'))
+  if (readouts && atu?.refused) say('cycle', atu.refused)
+  else if (readouts && atu?.status && atu.status !== 'NONE')
+    say('cycle', t('operate.strip.atu.radioStatus', { status: atu.status }))
+  return words
 }
 
 /**
@@ -38,52 +63,14 @@ export function tuneNoteShown(radio: RadioStatus): boolean {
  * Drawn AFTER a strip's controls, never between them: Tune, ATU and Stop TX keep their places.
  */
 export function RadioTuneNote({ radio }: { radio: RadioStatus }) {
-  const atu = radio.flexAtu
-  const readouts = radio.flexTune ?? atu?.tune
-  // Why Tune keys nothing, on any station: the licence refuses Nexus's own tone where it goes out,
-  // or a press came while a slot over was on the air with Split Operation on.
-  const tuneRefusals = [
-    radio.tuneToneRefused && <span key="tone">{t('operate.strip.tune.toneRefused')}</span>,
-    radio.tuneOverRefused && <span key="over">{t('operate.strip.tune.overRefused')}</span>,
-    // Not a refusal: the last Tune went out, and the radio is still on its power.
-    radio.tuneLeftAtPct != null && (
-      <span key="left">{t('operate.strip.tune.leftAt', { pct: radio.tuneLeftAtPct })}</span>
-    ),
-    // Nor this: it goes out, at a power Nexus has no say in.
-    radio.tunePowerNotSettable && (
-      <span key="own">{t('operate.strip.tune.powerNotSettable')}</span>
-    ),
-    // #506: shown only while the current mode MAY key (engine: `tx_allowed()`), so it says the
-    // refusal is the ATU's tune carrier alone, never the over — and on a 60 m channel, where a
-    // carrier must sit on the centre, it says so: the line used to read like a licence refusal of FT8.
-    radio.atuCarrierRefusedMhz != null && (
-      <span key="atu">
-        {onSixtyChannel(radio.atuCarrierRefusedMhz)
-          ? t('operate.strip.atu.carrierRefused60', { mhz: radio.atuCarrierRefusedMhz.toFixed(4) })
-          : t('operate.strip.atu.carrierRefused', { mhz: radio.atuCarrierRefusedMhz.toFixed(4) })}
-      </span>
-    ),
-  ].filter(Boolean)
-  if (!readouts) {
-    return tuneRefusals.length > 0 ? (
-      <span className="radio-tune-note warn" role="note">
-        {tuneRefusals}
-      </span>
-    ) : null
-  }
-  const timeoutMs = readouts.txTimeoutMs ?? 0
+  const words = tuneNoteWords(radio)
+  if (words.length === 0) return null
+  const readouts = radio.flexTune ?? radio.flexAtu?.tune
   return (
-    <span className={`radio-tune-note${timeoutMs > 0 ? '' : ' warn'}`} role="note">
-      {readouts.powerPct != null && <span>{t('operate.strip.tune.radioPower', { pct: readouts.powerPct })}</span>}
-      <span>{timeoutMs > 0 ? timeoutWords(timeoutMs) : t('operate.strip.tune.noRadioTimeout')}</span>
-      {radio.flexTuneRefused && <span>{t('operate.strip.tune.radioRefused')}</span>}
-      {tuneRefusals}
-      {radio.flexAtuRefused && <span>{t('operate.strip.atu.radioRefused')}</span>}
-      {atu?.refused ? (
-        <span>{atu.refused}</span>
-      ) : (
-        atu?.status && atu.status !== 'NONE' && <span>{t('operate.strip.atu.radioStatus', { status: atu.status })}</span>
-      )}
+    <span className={`radio-tune-note${(readouts?.txTimeoutMs ?? 0) > 0 ? '' : ' warn'}`} role="note">
+      {words.map(([key, text]) => (
+        <span key={key}>{text}</span>
+      ))}
     </span>
   )
 }
