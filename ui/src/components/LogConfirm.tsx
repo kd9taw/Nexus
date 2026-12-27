@@ -161,7 +161,7 @@ function movedPlace(b: HTMLElement, c: HTMLElement, cardW: number, at: Spot): Pl
  *
  * MEASURED AGAIN WHILE IT IS OPEN (2026-11-13), not only as it opens: when the window changes size, when a stop control
  * changes size, and when anything in the document changes outside the prompt (a cockpit going keyed or alarmed moves
- * its strip, and Stop TX with it; a stop appears; the font or the zoom changes). Once a frame at most, and never for
+ * its strip, and Stop TX with it; a stop appears; the font or the zoom changes). Once a frame at most for those, and never for
  * the prompt's own move, so a measure cannot set off another. The card is the same element throughout, so the box the
  * operator is typing in keeps the focus and the card its scroll.
  *
@@ -240,6 +240,10 @@ function useClearOfStops(backdrop: RefObject<HTMLDivElement | null>, card: RefOb
     const watch = () => {
       if (!ro) return
       const now = new Set<Element>([b, ...[...document.querySelectorAll(at ? TX_AVOID : STOP_CONTROL)].filter((e) => !c.contains(e))])
+      // Moved, it stands close to a surface, so also what can push one along: the boxes beside it, and round it, all the way
+      // up. A top bar that settled on one line lifted JTTY's strip under the card with the strip's own size unchanged and
+      // nothing in the document changed (measured in Chrome).
+      if (at) for (const s of [...now]) for (let e = s.parentElement; e && e !== document.body; e = e.parentElement) for (const beside of e.children) now.add(beside)
       for (const e of watched) if (!now.has(e)) {
         ro.unobserve(e)
         watched.delete(e)

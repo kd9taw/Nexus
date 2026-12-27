@@ -64,6 +64,8 @@ afterEach(() => {
 function Page() {
   return (
     <>
+      <div><div><div className="op-controls" data-box="cluster" /></div></div>
+      <div data-box="above" />
       <div className="cockpit-txstrip" data-box="strip"><button type="button" data-stop-control="stop-tx" data-box="stop">Stop TX</button></div>
       <div className="cockpit-txdock" data-box="dock"><button type="button" className="ph-ptt">PTT</button></div>
       <LogConfirm record={QSO} onConfirm={() => {}} onDiscard={() => {}} />
@@ -161,7 +163,12 @@ describe('the log prompt can be dragged', () => {
     expect(place()).toEqual([900, 8, 414])
   })
 
-  it('moves out of the way, before the next paint, when a surface that is no stop control changes size', () => {
+  // Sizes: the browser tells whoever watches that element, and nobody else. The place is read with no frame waited for.
+  it.each([
+    ['a surface that is no stop control and has none in it or beside it', 'cluster', { cluster: [800, 389, 1358, 420] }, [900, 428, 249]],
+    ['the strip Stop TX stands in', 'strip', { strip: [8, 300, 1358, 420] }, [900, 428, 249]],
+    ['what stands above the strip and pushes it down, its own size unchanged,', 'above', { strip: [8, 330, 1358, 411], stop: [290, 337, 386, 369] }, [900, 419, 258]],
+  ] as [string, string, Record<string, B>, number[]][])('moves out of the way before the next paint when %s changes size', (_, resized, to, stands) => {
     const observers: { seen: Set<Element>; fire: () => void }[] = []
     vi.stubGlobal('ResizeObserver', class {
       seen = new Set<Element>()
@@ -174,11 +181,10 @@ describe('the log prompt can be dragged', () => {
       localStorage.setItem(KEY, '900,389')
       open()
       expect(place()).toEqual([900, 389, 288])
-      // The strip grows and Stop TX in it does not. The browser tells whoever watches the strip, and nobody else.
-      boxes = { ...boxes, strip: [8, 300, 1358, 420] }
-      const strip = document.querySelector('.cockpit-txstrip')!
-      act(() => observers.filter((o) => o.seen.has(strip)).forEach((o) => o.fire()))
-      expect(place()).toEqual([900, 428, 249])
+      boxes = { ...boxes, ...to }
+      const e = document.querySelector(`[data-box="${resized}"]`)!
+      act(() => observers.filter((o) => o.seen.has(e)).forEach((o) => o.fire()))
+      expect(place()).toEqual(stands)
     } finally {
       cleanup()
       vi.unstubAllGlobals()
