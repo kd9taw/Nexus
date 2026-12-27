@@ -262,15 +262,52 @@ fn the_lock_begins_with_the_press_and_every_way_out_opens_it() {
     assert!(locked(&e));
 }
 
-/// Nexus's uplink never was on this radio (it is worked in its own satellite mode, by hand): no lock.
+/// ⛔ A new satellite whose uplink the radio never took is locked as one whose uplink is off again: not
+/// sent yet, refused, or lost with a change of radio. Not where Nexus cannot set it: the operator
+/// works the pass in the radio's own satellite mode, by hand; a correction asked for since, and SPLIT
+/// off, change nothing there, and the next pick asks anew.
 #[test]
-fn a_radio_that_never_took_the_uplink_is_not_locked() {
+fn an_uplink_the_radio_never_took_locks_unless_it_is_set_by_hand() {
+    for by_hand in [false, true] {
+        let mut e = sat_pass(3081, "general", "phone", RS44);
+        e.set_tx_enabled(true);
+        e.set_sat_pass_engaged(true);
+        assert!(locked(&e), "picked, not sent yet");
+        let up = e.split_tx_mhz().unwrap();
+        let _ = e.take_split_request();
+        if by_hand {
+            e.sat_uplink_is_by_hand(up + 0.005);
+            assert!(locked(&e), "of another split than the uplink");
+            e.sat_uplink_is_by_hand(up);
+        }
+        e.split_rejected(up);
+        assert_eq!(locked(&e), !by_hand, "refused");
+        e.sat_doppler_tick(5.0, 2_000_000, false);
+        assert_eq!(locked(&e), !by_hand, "the next correction on its way");
+        off(&mut e);
+        assert_eq!(locked(&e), !by_hand, "SPLIT off");
+        e.set_sat_transponder(Some(("RS-44|again".into(), 1, RS44)));
+        assert!(locked(&e), "picked again");
+    }
+}
+
+/// The radio changed between the pick and the uplink: it went to neither, and the one come back to is
+/// on the downlink. SPLIT on is the way out.
+#[test]
+fn a_change_of_radio_ahead_of_the_uplink_locks() {
     let mut e = sat_pass(3081, "general", "phone", RS44);
     e.set_tx_enabled(true);
     e.set_sat_pass_engaged(true);
-    let up = e.split_tx_mhz().unwrap();
-    let _ = e.take_split_request();
-    e.split_rejected(up);
+    let first = e.settings.active_radio;
+    let other = e.add_radio();
+    e.set_active_radio(other);
+    e.set_active_radio(first);
+    while e.take_split_request().is_some() {}
+    e.rig_split_cleared();
+    assert!(e.dial_on_sat_downlink(), "scene");
+    assert!(locked(&e));
+    e.request_operator_split(Some(435.652)).unwrap();
+    loop_applies_sat_split(&mut e, SatCatBackend::NativeCiv);
     assert!(!locked(&e));
 }
 

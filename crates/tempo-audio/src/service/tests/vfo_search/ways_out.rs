@@ -75,6 +75,21 @@ impl Session {
         }
     }
 
+    /// SPLIT on, as the words of a split off in a pass say. With the two VFOs changed over at the panel
+    /// before it, the split goes out on the wrong one, and the next read of the dial finds it, as after a
+    /// correction: for that one step, and no other, open off the dial judged is no fault here.
+    fn split_on_again(&mut self, way: &str, dice: &mut Dice) {
+        if way != "A/B at the panel in a pass" {
+            return self.order("SPLIT on", 0, dice);
+        }
+        let before = self.wrong.len();
+        self.order("SPLIT on", 1, dice);
+        let step = self.wrong.split_off(before);
+        self.wrong
+            .extend(step.into_iter().filter(|w| !w.starts_with("open on")));
+        self.open_wrong = 0;
+    }
+
     /// Run until transmit is open and stays so for two seconds.
     fn opens_within(&mut self, steps: usize) -> Option<usize> {
         let mut open = 0;
@@ -192,12 +207,14 @@ fn row(index: usize, way: &str, answers: (&str, Answers), waiting: (&str, &str))
                     let words = s.words();
                     if !opened && words.contains("Turn SPLIT on") {
                         how.push(format!("[{words}] SPLIT on"));
-                        s.order("SPLIT on", 0, &mut dice);
+                        s.split_on_again(way, &mut dice);
                         opened = s.opens_within(SELF_STEPS).is_some();
                     }
                     break;
                 }
-                let act = if words.contains("SPLIT off") {
+                let act = if words.contains("Turn SPLIT on") {
+                    "SPLIT on"
+                } else if words.contains("SPLIT off") {
                     "split off"
                 } else if words.contains("restart Nexus") {
                     "restart"
@@ -213,7 +230,11 @@ fn row(index: usize, way: &str, answers: (&str, Answers), waiting: (&str, &str))
                     }
                 }
                 how.push(format!("[{words}] {act}"));
-                s.order(act, 0, &mut dice);
+                if act == "SPLIT on" {
+                    s.split_on_again(way, &mut dice);
+                } else {
+                    s.order(act, 0, &mut dice);
+                }
                 if s.opens_within(SELF_STEPS).is_some() {
                     how.push("opens".into());
                     opened = true;

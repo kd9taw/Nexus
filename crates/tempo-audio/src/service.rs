@@ -19610,6 +19610,7 @@ impl RadioLoop {
                                     // state must not outlive the refusal.
                                     {
                                         let mut eng = engine_lock(engine);
+                                        eng.sat_uplink_is_by_hand(tx_mhz);
                                         eng.split_rejected(tx_mhz);
                                         eng.vfo_split_gone();
                                     }
@@ -19689,6 +19690,11 @@ impl RadioLoop {
                                                 if !keyed {
                                                     self.split_taken(&mut eng);
                                                 }
+                                            }
+                                        } else if self.cat_ok != Some(false) {
+                                            // No CAT: nothing was sent.
+                                            if let Some(mut eng) = self.engine_for_split(engine) {
+                                                eng.sat_uplink_is_by_hand(tx_mhz);
                                             }
                                         }
                                         format!("{SPLIT_ON_NOTE}{tx_mhz:.4} MHz ({vfo_name})")

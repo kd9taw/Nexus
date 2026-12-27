@@ -9033,9 +9033,9 @@ struct SatTune {
     /// [`Engine::sat_tx_mode`]; set and cleared on the terms of `uplink_cw` above — see
     /// [`Engine::set_sat_uplink_sideband`].
     uplink_sideband: Option<tempo_core::doppler::DownlinkClass>,
-    /// The radio that has taken this hold's uplink. Only there can the uplink be off the radio
-    /// again ([`Engine::downlink_locks_tx`]).
-    uplink_taken_by: Option<u32>,
+    /// The radio on which Nexus cannot set this hold's uplink, so that the operator does
+    /// ([`Engine::sat_uplink_is_by_hand`]). A pick, or an uplink the radio took, clears it.
+    uplink_by_hand_on: Option<u32>,
 }
 
 /// The most an amateur satellite's Doppler moves a frequency, as a part of it (8 km/s).
@@ -29191,12 +29191,6 @@ Pick the one you operate from on the Contests page in Settings.",
                     Some((pinned, tp)) if self.sat_pass_engaged && *pinned == index => *tp,
                     _ => t,
                 };
-                // Picked again while the downlink locks transmit: locked until the uplink is back.
-                let uplink_taken_by = self
-                    .sat_tune
-                    .as_ref()
-                    .and_then(|st| st.uplink_taken_by)
-                    .filter(|_| self.downlink_locks_tx());
                 self.sat_tune = Some(SatTune {
                     label: label.clone(),
                     index: Some(index),
@@ -29214,7 +29208,7 @@ Pick the one you operate from on the Contests page in Settings.",
                     // the downlink, so a pick that never states it changes nothing.
                     uplink_cw: false,
                     uplink_sideband: None,
-                    uplink_taken_by,
+                    uplink_by_hand_on: None,
                 });
                 // Remembered past this hold's release — see `sat_last_worked`.
                 self.sat_last_worked = self.sat_tune.clone();
@@ -30089,32 +30083,46 @@ Pick the one you operate from on the Contests page in Settings.",
     }
 
     /// ⛔ NEVER ON THE DOWNLINK: with a pass up whose uplink Nexus steers, and that uplink off the
-    /// radio again (SPLIT turned off, or a correction the radio refused), it would transmit on its
-    /// receive dial, the satellite's own downlink. Transmit is locked until a split is on the radio
-    /// once more. The next correction may be more than a minute away: it is written only when the
+    /// radio (SPLIT turned off, or an uplink the radio refused, did not answer or was never sent, as
+    /// after a change of radio), it would transmit on its receive dial, the satellite's own downlink.
+    /// Transmit is locked until a split is on the radio. The next correction may be more than a minute away: it is written only when the
     /// Doppler shift has moved on far enough, and SPLIT off does not tell it that the uplink is gone.
     ///
     /// EVERY LOCK HAS A WAY OUT: SPLIT on writes the uplink at once
     /// ([`Self::split_on_the_uplink`]); letting go of the satellite, Doppler correction off, the end
     /// of the pass or a dial off the downlink opens it too.
     ///
-    /// Not where Nexus's uplink never was on this radio: there the operator works the pass in the
-    /// radio's own satellite mode, or by hand. Nor into an over on VFO B, off the satellite: a correction
+    /// Not where Nexus cannot set the uplink on this radio ([`Self::sat_uplink_is_by_hand`]): there the
+    /// operator works the pass in the radio's own satellite mode, or by hand. Nor into an over on VFO B, off the satellite: a correction
     /// moves the dial shown to the downlink, and the radio only once the key is up
     /// ([`Self::over_on_b_ahead_of_a_split`]).
     fn downlink_locks_tx(&self) -> bool {
-        let taken = self
+        let by_hand = self
             .sat_tune
             .as_ref()
-            .is_some_and(|st| st.uplink_taken_by == Some(self.settings.active_radio));
+            .is_some_and(|st| st.uplink_by_hand_on == Some(self.settings.active_radio));
         // Split off is on its way: the radio's older word that it is split is spent.
         let going_off = self.split_dirty && self.split_tx_mhz.is_none();
-        taken
+        !by_hand
             && self.sat_pass_engaged
             && self.sat_doppler_legs().uplink
             && self.dial_on_sat_downlink()
             && !self.over_on_b_ahead_of_a_split()
             && (going_off || !matches!(self.tx_freq_verdict(), TxFreqVerdict::Split(_)))
+    }
+
+    /// The radio loop, about the uplink at `tx_mhz` it was to set: Nexus cannot on this radio. The
+    /// mapping chosen cannot carry it there, and nothing was sent; or the station has no CAT. The
+    /// operator sets the uplink, so [`Self::downlink_locks_tx`] knows nothing of where the radio
+    /// transmits. ⛔ Never for an uplink the RADIO refused or did not answer.
+    pub fn sat_uplink_is_by_hand(&mut self, tx_mhz: f64) {
+        let radio = self.settings.active_radio;
+        if !self.is_sat_uplink(tx_mhz) {
+            return;
+        }
+        if let Some(st) = self.sat_tune.as_mut() {
+            st.uplink_by_hand_on = Some(radio);
+        }
     }
 
     /// Is the dial on the held satellite's downlink, wherever in its passband and however far the
@@ -30231,9 +30239,8 @@ Pick the one you operate from on the Contests page in Settings.",
         // while the rig still transmits on this one ([`Self::sat_uplink_word`]).
         self.sat_uplink_acked_hz = self.sat_uplink_acked_for(tx_hz);
         if self.sat_uplink_acked_hz.is_some() {
-            let radio = self.settings.active_radio;
             if let Some(st) = self.sat_tune.as_mut() {
-                st.uplink_taken_by = Some(radio);
+                st.uplink_by_hand_on = None;
             }
         }
         self.split_unknown = false;

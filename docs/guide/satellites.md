@@ -134,7 +134,9 @@ steers the uplink, VFO B's digits and **SPLIT**'s **−** and **+** do not move 
 satellite's downlink, so Nexus locks transmit and says why; an over on the air ends. Turn it on
 again and Nexus sets the uplink as it is now, for where you are tuned in the passband. The lock
 opens when the radio has the uplink, and also when you let go of the satellite or turn Doppler
-correction off. Tuning the dial in Nexus rather than at the radio also turns the split off: press
+correction off. The same lock holds while the radio has not taken the uplink of a satellite you just
+picked; where Nexus cannot set the uplink on your radio and you do it by hand, nothing is locked.
+Tuning the dial in Nexus rather than at the radio also turns the split off: press
 **SPLIT**, or wait for the next correction.
 
 A radio that cannot receive the bird is never steered. When it is the station's
