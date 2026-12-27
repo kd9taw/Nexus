@@ -3116,8 +3116,9 @@ HF grids back.
 
 ### Alert sounds
 
-How the alert sounds and the cues play. A text at the top of the section, always shown, says when a
-sound can go out on the air; more of it is below. Whether an alert is on at all
+How the alert sounds and the cues play. A text at the top of the section, always shown, says that a
+sound can go out on the air; once a sound is set to a file or the voice, a second one says for how long
+and how often. More of it is below. Whether an alert is on at all
 stays with its own switch, under Alerts above; the TX / RX earcon, the decode tick, the CW turn
 sound and the log prompt sound have their switches here. Nothing here
 changes until you change it.

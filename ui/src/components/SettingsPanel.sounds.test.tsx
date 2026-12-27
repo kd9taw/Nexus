@@ -179,7 +179,18 @@ describe('the Alert sounds section in Settings (#637)', () => {
   it('says when a sound goes out on the air without a press on the "?", which the other text needs', async () => {
     await openSounds()
     expect(screen.getByText(/How the alert sounds and the cues play/).closest('[hidden]'), 'control: behind the "?"').not.toBeNull()
-    expect(screen.getByText(/can go out on the air through an open microphone/).closest('[hidden]')).toBeNull()
+    expect(screen.getByText(/Any sound here can go out on the air/).closest('[hidden]')).toBeNull()
+  })
+
+  it.each(['file', 'voice'])('says how long and how often on the air as soon as a sound is set to %s, before Save', async (choice) => {
+    await openSounds()
+    const more = () => screen.queryByText(/A file with pauses can key it again after each pause/)
+    expect(more()).toBeNull()
+    fireEvent.change(tone('CQ calls'), { target: { value: choice } })
+    expect(more()?.closest('[hidden]')).toBeNull()
+    expect(more()).not.toBeNull()
+    fireEvent.change(tone('CQ calls'), { target: { value: 'low' } })
+    expect(more()).toBeNull()
   })
 
   it('shows the sounds as they always were from a settings file that has never heard of them', async () => {

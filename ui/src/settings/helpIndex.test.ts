@@ -41,6 +41,7 @@ const ALWAYS_OPEN: readonly string[] = [
   'settings.js8.sound.device.hint',
   // An alert sound that an open microphone or VOX puts on the air.
   'settings.sounds.onAir',
+  'settings.sounds.ownOnAir',
   'settings.launchAtLogin.hint',
   'settings.dataFolder.note',
   'settings.dataFolder.restart',

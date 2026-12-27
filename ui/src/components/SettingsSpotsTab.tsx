@@ -155,6 +155,7 @@ export function SettingsAlerts({
   }
   // …and its own WAV file, a path on the station's disk: chosen at the station only.
   const soundFilesHere = !locked('soundFiles')
+  const ownSoundChosen = SOUND_IDS.some((id) => ['file', 'voice'].includes(soundChoiceOf(id, form.soundTones?.[id])))
   const updateSoundFile = (sound: SoundId, path: string) => {
     markDirty()
     setForm((prev) => prev && { ...prev, soundFiles: { ...(prev.soundFiles ?? {}), [sound]: path } })
@@ -551,8 +552,10 @@ export function SettingsAlerts({
           <SettingsSection id="alert-sounds" {...fold('alert-sounds')}>
             <legend>{t('settings.sounds.legend')}</legend>
             <Help k="settings.sounds.note" note />
-            {/* What goes out on the air is a warning: always on the page, never behind the "?". */}
-            <p className="settings-note" data-sounds-on-air="">{t('settings.sounds.onAir')}</p>
+            {/* What goes out on the air is a warning: on the page, never behind the "?". The longer one, how
+                long and how often, is about a file and the voice, and comes as soon as one is chosen. */}
+            <p className="settings-note">{t('settings.sounds.onAir')}</p>
+            {ownSoundChosen && <p className="settings-note">{t('settings.sounds.ownOnAir')}</p>}
             <SoundsOffNote />
             <div className="settings-grid">
               <SettingsField>
