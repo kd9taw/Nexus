@@ -1620,6 +1620,138 @@ fn a_feed_that_comes_or_goes_hides_no_opening_you_decode_yourself() {
     }
 }
 
+/// Nor does a feed that goes on reporting what it always did, thin or busy, there all along or back a
+/// moment ago: you are told as soon as you would be without it, and once.
+#[test]
+fn an_opening_only_you_hear_is_told_as_soon_as_without_a_feed() {
+    let twelve = Opening {
+        own: 12.0,
+        ..Opening::six(4.0)
+    };
+    let mut late = vec![];
+    for (what, there, lost) in [
+        ("never there", (9.0, 9.1), None),
+        ("there all along", (0.0, 9.0), None),
+        ("back after an hour", (0.0, 9.0), Some((2.83, 3.83))),
+        ("back after 20 minutes", (0.0, 9.0), Some((3.5, 3.83))),
+        ("came 45 minutes before", (3.25, 9.0), None),
+        ("came 15 minutes before", (3.75, 9.0), None),
+        ("went 15 minutes before", (0.0, 3.75), None),
+        ("comes meanwhile", (4.4, 9.0), None),
+        ("goes meanwhile", (0.0, 4.5), None),
+        (
+            "gone for 20 minutes meanwhile",
+            (0.0, 9.0),
+            Some((4.4, 4.75)),
+        ),
+    ] {
+        for level in [|_| 0.6, |_| 3.0, |_| 10.0] as [Level; 3] {
+            for seed in 1..=3 {
+                let said = Shack {
+                    region: vec![(Band::B20, steady), (Band::B6, level)],
+                    region_there: Some(there),
+                    lost,
+                    on: |_| (Band::B6, "FT8"),
+                    openings: vec![twelve],
+                    seed,
+                    ..Shack::default()
+                }
+                .run(7.0);
+                let six = |h: &f64| (4.0..4.2).contains(h);
+                let alerts: Vec<f64> = said.alerts().iter().map(|(_, h)| *h).collect();
+                if alerts.len() != 1 || !alerts.iter().all(six) {
+                    late.push(format!("{what}, {} a minute: {alerts:.2?}", level(0.0)));
+                }
+            }
+        }
+    }
+    assert!(late.is_empty(), "{late:#?}");
+}
+
+/// Whoever sees it first, you or the feed, one opening is told once, and what goes on is not told
+/// again when one of the two stops: the feed falls silent or is lost, or you leave the band.
+#[test]
+fn one_opening_is_told_once_whoever_sees_it_first() {
+    let mut wrong = vec![];
+    for (who, yours, theirs) in [
+        ("both at once", 4.0, 4.0),
+        ("you first", 4.0, 4.5),
+        ("the feed first", 4.5, 4.0),
+    ] {
+        for (what, mute, lost, left) in [
+            ("nothing changes", None, None, None),
+            ("the feed falls silent", Some((4.8, 5.5)), None, None),
+            ("the feed is lost", None, Some((4.8, 5.5)), None),
+            ("you leave the band", None, None, Some((4.8, Band::B20))),
+        ] {
+            for level in [|_| 0.6, |_| 3.0] as [Level; 2] {
+                let hears = |own, region, from: f64| Opening {
+                    own,
+                    region,
+                    minutes: (6.5 - from) * 60.0,
+                    ..Opening::six(from)
+                };
+                let said = Shack {
+                    region: vec![(Band::B20, steady), (Band::B6, level)],
+                    mute,
+                    lost,
+                    came: left,
+                    on: |_| (Band::B6, "FT8"),
+                    openings: vec![hears(12.0, 0.0, yours), hears(0.0, 12.0, theirs)],
+                    ..Shack::default()
+                }
+                .run(8.5);
+                let alerts = said.alerts();
+                if alerts.len() != 1 || !(4.0..4.35).contains(&alerts[0].1) {
+                    wrong.push(format!("{who}, {what}, {}: {alerts:.2?}", level(0.0)));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// The same with a feed so thin that it has silent spells by chance: that it was silent just as you
+/// heard the band open does not make its reports of the same opening another one, after you left.
+#[test]
+fn a_thin_feed_that_was_silent_as_it_opened_does_not_tell_it_again() {
+    for seed in 1..=8 {
+        let hears = |own, region, from| Opening {
+            own,
+            region,
+            minutes: 120.0,
+            ..Opening::six(from)
+        };
+        let said = Shack {
+            region: vec![(Band::B20, |_| 0.05)],
+            came: Some((4.45, Band::B40)),
+            on: |_| (Band::B6, "FT8"),
+            openings: vec![hears(12.0, 0.0, 4.0), hears(0.0, 6.0, 4.4)],
+            seed,
+            ..Shack::default()
+        }
+        .run(6.4);
+        assert_eq!(said.alerts().len(), 1, "seed {seed}: {:?}", said.alerts());
+    }
+}
+
+/// Two or three stations now and then beside a feed that always reports many are no opening, as
+/// without the feed.
+#[test]
+fn the_feeds_stations_make_no_opening_of_two_decodes_of_yours() {
+    for seed in 1..=4 {
+        let said = Shack {
+            region: vec![(Band::B15, steady), (Band::B20, steady)],
+            own: vec![(Band::B15, |h| if h >= 4.0 { 1.0 } else { 0.0 })],
+            on: |_| (Band::B15, "FT8"),
+            seed,
+            ..Shack::default()
+        }
+        .run(7.0);
+        assert_eq!(said.alerts(), vec![], "seed {seed}");
+    }
+}
+
 /// What only others hear is news once the feed has been there for three notes, or was before.
 #[test]
 fn an_opening_others_hear_is_news_three_quarters_of_an_hour_after_the_feed_came() {

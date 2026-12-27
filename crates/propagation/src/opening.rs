@@ -516,9 +516,9 @@ pub struct BandSignal {
     pub warm: bool,
     /// What this band's activity was judged against; `None` when its usual is not known. Then the
     /// band can be listed as open, but nobody can say that it has just opened.
-    pub usual: Option<Usual>,
-    /// The operator's receiver is on the band and hears no more there than it did before.
-    pub own_usual: bool,
+    pub usual: Option<Usuals>,
+    /// The operator's own decodes alone are such a rise.
+    pub own_rise: bool,
     /// A feed that was there earlier is down, or came back within the last short window: what
     /// is missing now says nothing about the band.
     pub feed_gap: bool,
@@ -628,11 +628,83 @@ impl Rates {
         let sorts = self.others.iter().zip(from);
         sorts.filter(|(_, there)| *there).map(|(n, _)| n).sum()
     }
+}
 
-    /// Own decodes risen over their own usual, held against it with `others` reports on both sides.
-    fn own_rise(self, own: Usual, others: f32, cfg: &OpeningConfig) -> Option<(f32, Usual)> {
-        let rate = own.rate + others;
-        (own.z(self.heard) >= cfg.z_open).then_some((self.heard + others, Usual { rate, ..own }))
+/// A band's usual by who hears it, each `None` where it is not known. Own decodes are held against
+/// own decodes and others' reports against others' reports, never the two together: the few stations
+/// of an opening you hear would be lost in the chance spread of a feed, and a feed that comes or goes
+/// would look like a change of the band.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Usuals {
+    own: Option<Usual>,
+    others: Option<Usual>,
+    /// The sorts of feed `others` is of.
+    from: [bool; 2],
+}
+
+impl Usuals {
+    /// How far the band is above what it was: the one of the two that is farther. Reports of the
+    /// operator's signal make no rise, but keep an opening going. Where nobody knows what the operator
+    /// heard before, own decodes count with the others' reports.
+    fn z(&self, r: Rates) -> f32 {
+        let mine = r.heard + r.heard_me;
+        let beside = if self.own.is_none() { mine } else { 0.0 };
+        let own = self.own.map(|u| u.z(mine));
+        let others = self.others.map(|u| u.z(r.others(self.from) + beside));
+        own.into_iter().chain(others).fold(f32::MIN, f32::max)
+    }
+
+    /// The usual figure of everything there is one of (spots/min).
+    fn rate(&self) -> f32 {
+        let both = self.own.into_iter().chain(self.others);
+        both.map(|u| u.rate).sum()
+    }
+}
+
+/// How a band stands against its usual now.
+#[derive(Clone, Copy)]
+struct Known {
+    usuals: Usuals,
+    /// How far the one of them that is farther above its usual is.
+    z: f32,
+    /// How far own decodes are above theirs.
+    own_z: f32,
+}
+
+impl Known {
+    /// `r` against these usuals. `None` when there is neither, or when what they cannot speak for is
+    /// more than either would allow (you came to the band, a feed came, you began to call): the band
+    /// may have been open all along.
+    fn of(
+        own: Option<Usual>,
+        others: Option<Usual>,
+        from: [bool; 2],
+        r: Rates,
+        f: &BandFeatures,
+        cfg: &OpeningConfig,
+    ) -> Option<Self> {
+        // A rise needs stations of its own: two chance reports are none because you hear many, and
+        // neither are two chance decodes because a feed reports many.
+        let (mut mine, mut theirs) = (f.clone(), f.clone());
+        (mine.unique_stations, mine.unique_near_rx) = (0, 0);
+        (mine.unique_near_dx_rx, mine.unique_near_short_dx_rx) = (0, 0);
+        (theirs.unique_far_tx, theirs.unique_far_rx) = (0, 0);
+        let all = f.evidence_is_fresh(cfg);
+        let stands =
+            |z: f32, alone: &BandFeatures| z < cfg.z_open || !all || alone.evidence_is_fresh(cfg);
+        let own_z = own.map(|u| u.z(r.heard)).filter(|z| stands(*z, &mine));
+        let others_z = others.map(|u| u.z(r.others(from)));
+        let others_z = others_z.filter(|z| stands(*z, &theirs));
+        let z = own_z.into_iter().chain(others_z).reduce(f32::max)?;
+        let not_said =
+            r.all() - own.map_or(0.0, |_| r.heard) - others.map_or(0.0, |_| r.others(from));
+        let fits = own.is_some_and(|u| u.z(r.heard + not_said) < cfg.z_open)
+            || others.is_some_and(|u| u.z(r.others(from) + not_said) < cfg.z_open);
+        (z >= cfg.z_open || fits).then_some(Self {
+            usuals: Usuals { own, others, from },
+            z,
+            own_z: own_z.unwrap_or(0.0),
+        })
     }
 }
 
@@ -690,7 +762,7 @@ struct Now {
 /// What an opening rose from.
 #[derive(Debug, Clone)]
 struct Before {
-    usual: Usual,
+    usual: Usuals,
     ears: Ears,
     /// The last time it was still that opening.
     at: i64,
@@ -1433,8 +1505,11 @@ pub fn classify_signal(bf: BandFeatures, wx: &SpaceWx, cfg: &OpeningConfig) -> B
         raw_open,
         rises: raw_open,
         warm,
-        usual: Some(usual),
-        own_usual: false,
+        usual: Some(Usuals {
+            own: Some(usual),
+            ..Usuals::default()
+        }),
+        own_rise: false,
         feed_gap: false,
         fresh: true,
         active: true,
@@ -1508,9 +1583,9 @@ struct OpeningState {
     /// The band's usual from before it opened: an open band is judged against that, so a long
     /// opening does not become its own normal. `None` = listed plainly as open: there is activity,
     /// and no telling whether it is more than usual.
-    usual: Option<Usual>,
-    /// Listed plainly, and seen at its usual since, by all there is or by the operator's receiver
-    /// alone, or listed for less than a short window: a rise from here on is an opening.
+    usual: Option<Usuals>,
+    /// Listed plainly, and seen at its usual since, or listed for less than a short window: a rise
+    /// from here on is an opening.
     settled: bool,
     /// Whether the openings log gets it: every opening, and what was already open at startup.
     journal: bool,
@@ -1790,24 +1865,9 @@ impl OpeningTracker {
         self.listening.as_ref().filter(|w| w.what.band == band)
     }
 
-    /// Does the operator's receiver hear no more far stations on the band than before, whatever the
-    /// feeds do?
-    fn own_usual(&self, s: &BandSignal, now: i64, cfg: &OpeningConfig) -> bool {
-        self.watched(s.band).is_some_and(|w| {
-            let same =
-                |n: &&Note| n.listening.as_ref() == Some(&w.what) && now - n.at >= cfg.short_w;
-            let notes = self.notes.iter().filter(same);
-            let heard: Vec<f32> = notes
-                .map(|n| n.counts.get(&s.band).map_or(0.0, |c| c.far.heard))
-                .collect();
-            let known = heard.len() >= OWN_NOTES || w.heard_nobody(now);
-            known && Usual::of(&heard, cfg).z(s.features.counts().far.heard) < cfg.z_close
-        })
-    }
-
-    /// What the band's stations, counted by `count`, are held against now, and their usual. `None`
-    /// when nothing says what it was like before; `early` takes the first few notes, or a time of
-    /// hearing nobody, for an answer.
+    /// How the band's stations, counted by `count`, stand against their usual. `None` when nothing
+    /// says what it was like before; `early` takes the first few notes, or a time of hearing nobody,
+    /// for an answer.
     #[allow(clippy::too_many_arguments)]
     fn known(
         &self,
@@ -1817,7 +1877,7 @@ impl OpeningTracker {
         now: i64,
         there: Now,
         cfg: &OpeningConfig,
-    ) -> Option<(f32, Usual)> {
+    ) -> Option<Known> {
         let r = count(&s.features.counts());
         let others = |r: Rates| r.others(there.from);
         let here = self.watched(s.band);
@@ -1856,45 +1916,12 @@ impl OpeningTracker {
                 && !(0..2).any(|k| sends[k] && n.reports[k] == 0)
         };
         let same_ears = |n: &&Note| here.is_some_and(|w| n.listening.as_ref() == Some(&w.what));
-        // Like with like: others' reports and own decodes together where the notes hold
-        // both, else others' reports.
-        past(
-            &|n| same_feeds(n) && same_ears(n),
-            &|r| others(r) + r.heard,
-            FEED_NOTES,
-        )
-        .map(|u| (others(r) + r.heard, u))
-        // Too few of those, as a feed came or was away, or you have just come: own decodes against
-        // own decodes alone. What others report beside them counts as usual.
-        .or_else(|| {
-            let own = past(&same_ears, &|r| r.heard, OWN_NOTES).or_else(|| {
-                here.is_some_and(|w| early && w.heard_nobody(now))
-                    .then(|| Usual::silence(cfg))
-            })?;
-            let earlier: Vec<f32> = self
-                .notes
-                .iter()
-                .filter(|n| now - n.at >= held_out && same_feeds(n))
-                .map(|n| others(of(n)))
-                .collect();
-            let beside = if earlier.is_empty() {
-                others(r)
-            } else {
-                median(&earlier)
-            };
-            r.own_rise(own, beside, cfg)
-        })
-        .or_else(|| {
-            let u = past(&same_feeds, &others, FEED_NOTES)?;
-            // Their rise needs their stations: two chance reports are none because you hear many.
-            let mut theirs = s.features.clone();
-            (theirs.unique_far_tx, theirs.unique_far_rx) = (0, 0);
-            let leans_on_mine = s.features.evidence_is_fresh(cfg) && !theirs.evidence_is_fresh(cfg);
-            (u.z(others(r)) < cfg.z_open || !leans_on_mine).then_some((others(r), u))
-        })
-        // More than usual only with the reports the notes cannot speak for (you came to
-        // the band, or began to call): it may have been open all along.
-        .filter(|(rate, u)| u.z(*rate) >= cfg.z_open || u.z(r.all()) < cfg.z_open)
+        let own = past(&same_ears, &|r| r.heard, OWN_NOTES).or_else(|| {
+            here.is_some_and(|w| early && w.heard_nobody(now))
+                .then(|| Usual::silence(cfg))
+        });
+        let feed = past(&same_feeds, &others, FEED_NOTES);
+        Known::of(own, feed, there.from, r, &s.features, cfg)
     }
 
     /// Judge every band against its own usual and note what it is doing now. [`detect`] measured
@@ -2012,20 +2039,16 @@ impl OpeningTracker {
                 let (far, every) = (known(|c| c.far, true), known(|c| c.every, false));
                 // Seen at its usual for a whole window since the sleep, a rise is news again. Under
                 // the exit figure: one that opened meanwhile dips below the enter figure by chance.
-                if far.is_some_and(|(rate, u)| u.z(rate) < cfg.z_close) && awake {
+                if far.is_some_and(|k| k.z < cfg.z_close) && awake {
                     self.unseen.remove(&s.band);
                 }
                 // Before that only what you hear yourself, on a band you heard to be empty.
                 let (known, every) = if self.unseen.contains(&s.band) {
                     let empty = self.watched(s.band).is_some_and(|w| w.heard_nobody(now));
                     let r = s.features.counts().far;
-                    let usual = Usual::silence(cfg);
-                    (
-                        empty
-                            .then(|| r.own_rise(usual, r.others(there.from), cfg))
-                            .flatten(),
-                        None,
-                    )
+                    let silence = empty.then(|| Usual::silence(cfg));
+                    let k = Known::of(silence, None, there.from, r, &s.features, cfg);
+                    (k.filter(|k| k.z >= cfg.z_open), None)
                 } else {
                     (far, every)
                 };
@@ -2033,25 +2056,25 @@ impl OpeningTracker {
                 let silence = Usual::silence(cfg);
                 let counts = s.features.counts();
                 let total = counts.every.all();
-                let busy = every.map_or(silence.z(total), |(rate, u)| u.z(rate));
+                let busy = every.map_or(silence.z(total), |k| k.z);
                 let st = self.states.get(&s.band).filter(|st| st.open);
                 let (base, z) = match (st.and_then(|st| st.usual), known) {
-                    (Some(before), _) => (before, before.z(counts.far.all())),
-                    (None, Some((rate, u))) => (u, u.z(rate)),
+                    (Some(before), _) => (before.rate(), before.z(counts.far)),
+                    (None, Some(k)) => (k.usuals.rate(), k.z),
                     // Not a measure of a rise: enough to be listed, no more.
-                    (None, None) => (silence, busy.min(cfg.z_open)),
+                    (None, None) => (silence.rate, busy.min(cfg.z_open)),
                 };
                 let mut f = s.features.clone();
-                f.rate_base = base.rate;
+                f.rate_base = base;
                 f.anomaly_z = z;
                 let mut out = classify_signal(f, wx, cfg);
-                out.usual = known.map(|(_, u)| u);
+                out.usual = known.map(|k| k.usuals);
                 out.rises = out.raw_open && known.is_some();
                 // Every station counts for the list, the near ones too.
                 if st.is_none_or(|st| st.usual.is_none()) {
                     out.raw_open |= busy >= cfg.z_open && s.features.evidence(cfg);
                 }
-                out.own_usual = self.own_usual(s, now, cfg);
+                out.own_rise = known.is_some_and(|k| k.own_z >= cfg.z_open);
                 out.feed_gap = feed_gap;
                 out.fresh = s.features.evidence_is_fresh(cfg);
                 out.active = silence.z(total) >= cfg.z_open && s.features.evidence(cfg);
@@ -2152,11 +2175,11 @@ impl OpeningTracker {
             if plain {
                 let just_listed = now - st.onset_time <= cfg.short_w;
                 st.settled |= usual.is_some() && (!rises || just_listed);
-                // Or a feed's first reports did, while the operator's own receiver heard nothing new.
-                st.settled |= sig.is_some_and(|s| s.own_usual);
             }
+            // Or it was a feed's first reports that listed it, and the operator's own decodes rise.
+            let settled = st.settled || sig.is_some_and(|s| s.own_rise);
             // Only a rise over a known usual counts, and one straight after another.
-            if usual.is_none() || (plain && !(rises && st.settled)) {
+            if usual.is_none() || (plain && !(rises && settled)) {
                 st.open_windows = 0;
             }
 
@@ -2249,8 +2272,7 @@ impl OpeningTracker {
             }
             self.before.retain(|_, b| now - b.at < cfg.base_w);
             let not_known = self.before.get(&band).is_some_and(|b| {
-                self.ears.lack_any_of(&b.ears)
-                    || b.usual.z(features.counts().far.all()) >= cfg.z_close
+                self.ears.lack_any_of(&b.ears) || b.usual.z(features.counts().far) >= cfg.z_close
             });
             if st.carried || eased {
                 let onset_known = st.onset_known && !eased;
@@ -2654,8 +2676,8 @@ mod tests {
             raw_open: true,
             rises: true,
             warm: true,
-            usual: Some(Usual::silence(&OpeningConfig::default())),
-            own_usual: false,
+            usual: Some(Usuals::default()),
+            own_rise: false,
             feed_gap: false,
             fresh: true,
             active: true,
@@ -2729,8 +2751,8 @@ mod tests {
             raw_open: false,
             rises: false,
             warm: false,
-            usual: Some(Usual::silence(&OpeningConfig::default())),
-            own_usual: false,
+            usual: Some(Usuals::default()),
+            own_rise: false,
             feed_gap: false,
             fresh: true,
             active: false,
@@ -3844,8 +3866,8 @@ mod tests {
             raw_open: true,
             rises: true,
             warm: false,
-            usual: Some(Usual::silence(&OpeningConfig::default())),
-            own_usual: false,
+            usual: Some(Usuals::default()),
+            own_rise: false,
             feed_gap: false,
             fresh: true,
             active: true,
