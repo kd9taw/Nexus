@@ -11,6 +11,15 @@ use std::time::Duration;
 /// When every test begins, a few hours after the examples' day ends.
 const T: u64 = 1_796_450_000;
 
+/// The examples are the network's own files, so the copy names where they came from and their licence.
+#[test]
+fn the_examples_name_their_source_and_licence() {
+    let from = example("_provenance");
+    for name in ["open-spotting-network", "Apache-2.0"] {
+        assert!(from.as_str().unwrap().contains(name), "{name}");
+    }
+}
+
 fn example(which: &str) -> Value {
     let all: Value =
         serde_json::from_str(include_str!("../../tests/fixtures/osn/card.json")).unwrap();
@@ -293,6 +302,7 @@ fn a_wait_asked_for_is_kept() {
         (429, Some(300), 300),
         (503, Some(300), 300),
         (429, None, WAIT_UNNAMED_S),
+        (429, Some(0), WAIT_UNNAMED_S),
         (429, Some(u64::MAX), MAX_RETRY_AFTER_S),
     ] {
         let desk = Desk::new();
@@ -314,6 +324,22 @@ fn a_wait_asked_for_is_kept() {
         assert_eq!(desk.state().until, None);
         desk.ask("Q0TEST", ok(&card_for("Q0TEST")));
         assert_eq!(desk.count(), 2, "{code}: over");
+    }
+}
+
+/// A wait of 0 seconds names no wait, so a 503 with one ends as a 503 without: the screen has words for
+/// it, and the press never looks ignored.
+#[test]
+fn a_503_that_asks_for_no_wait_is_told_as_one_that_names_none() {
+    for (body, outcome) in [
+        (r#"{"why":"no report cards yet"}"#, Outcome::NoCards),
+        ("", Outcome::NoAnswer),
+    ] {
+        let desk = Desk::new();
+        let state = desk.ask("Q0TEST", status(503, body, Some(0)));
+        assert_eq!((state.outcome, state.until), (outcome, None));
+        desk.ask("Q0TEST", ok(&card_for("Q0TEST")));
+        assert_eq!(desk.count(), 2, "the next press asks");
     }
 }
 

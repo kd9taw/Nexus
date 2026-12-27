@@ -1,5 +1,5 @@
 {
-  "_provenance": "The Open Spotting Network's two example replies for GET /v0/stations/{call}/card, copied unchanged from its public repository (https://github.com/kd9taw/open-spotting-network) at osnCommit: card is examples/v0/card-reply.json, band is examples/v0/card-band-reply.json. Q1DX is the examples' own callsign and belongs to nobody. Their shape is schema/v0/card-reply.schema.json there. Read by Nexus's tests alone.",
+  "_provenance": "The Open Spotting Network's two example replies for GET /v0/stations/{call}/card, copied unchanged from its public repository (https://github.com/kd9taw/open-spotting-network, Apache-2.0) at osnCommit: card is examples/v0/card-reply.json, band is examples/v0/card-band-reply.json. Q1DX is the examples' own callsign and belongs to nobody. Their shape is schema/v0/card-reply.schema.json there. Read by Nexus's tests alone.",
   "osnCommit": "e7af5aa60b635e17b0a8622c1b5f4da3bdf1e662",
   "card": {
     "v": 1,

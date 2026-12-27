@@ -269,6 +269,8 @@ impl Card {
         let Some(reply) = result else {
             return self.end(Outcome::NoAnswer);
         };
+        // A wait of 0 seconds names no wait.
+        let named = reply.retry_after.filter(|s| *s > 0);
         let outcome = match reply.status {
             200 => match parse(&request, &reply.body) {
                 Some(card) => self.take(
@@ -280,10 +282,8 @@ impl Card {
                 ),
                 None => Outcome::Unreadable,
             },
-            429 => self.wait(reply.retry_after.unwrap_or(WAIT_UNNAMED_S), steady),
-            503 if reply.retry_after.is_some() => {
-                self.wait(reply.retry_after.unwrap_or_default(), steady)
-            }
+            429 => self.wait(named.unwrap_or(WAIT_UNNAMED_S), steady),
+            503 if named.is_some() => self.wait(named.unwrap_or_default(), steady),
             status => {
                 let why = why(&reply.body);
                 // The status alone says what happened; the body may be missing, or not the server's own.
