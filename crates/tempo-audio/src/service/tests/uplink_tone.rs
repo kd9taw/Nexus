@@ -1955,3 +1955,176 @@ fn the_same_bird_on_a_new_link_is_copied_again() {
         s.works(SO50_FM, 670, 0, "the same bird on a new link");
     }
 }
+
+impl Pass {
+    /// The pick as the command makes it: it waits for the end of what the radio transmits.
+    fn pick_as_the_command(&mut self, (label, up, down): (&str, u64, u64), class: DownlinkClass) {
+        self.clock_ms += 10_000;
+        let pick = tempo_app::engine::SatPick {
+            label: format!("{label}|FM voice"),
+            index: 0,
+            transponder: Transponder::channel(up, down),
+            alt_uplinks: Vec::new(),
+            single_channel_fm: class.is_fm(),
+            uplink_cw: false,
+            uplink_sideband: None,
+            class,
+            seen: None,
+        };
+        let mut e = self.engine.lock().unwrap();
+        e.pick_sat(pick, self.clock_ms).expect("the pick");
+    }
+}
+
+/// ⛔ A BIRD WHOSE UPLINK THE RADIO NEVER TOOK, THEN SPLIT OFF: transmit is locked with the reason, and no PTT
+/// keys on the downlink. Lost behind the copy, with the question, or with split on; as the first bird
+/// and as the second.
+#[test]
+fn an_uplink_never_taken_and_then_split_off_is_locked() {
+    for first in [true, false] {
+        for (verb, n) in [("I", 30), ("w OI", usize::MAX), ("S 1", 30)] {
+            let what = format!("first {first}, lost {verb}");
+            let mut s = Pass::new(FT991);
+            if !first {
+                s.pick(SO50_FM, FM);
+                s.go(12);
+            }
+            {
+                let mut r = s.radio.lock().unwrap();
+                r.fault = Some((verb, Fault::LostNotTaken, n));
+                r.loses_the_uplink = 30;
+            }
+            s.pick(PO101, FM);
+            s.go(4);
+            s.engine
+                .lock()
+                .unwrap()
+                .request_operator_split(None)
+                .unwrap();
+            {
+                let mut r = s.radio.lock().unwrap();
+                (r.fault, r.loses_the_uplink) = (None, 0);
+            }
+            s.go(60);
+            s.engine.lock().unwrap().set_tx_enabled(true);
+            assert!(s.locked(), "{what}: {}", s.says());
+            let missing = s
+                .engine
+                .lock()
+                .unwrap()
+                .snapshot()
+                .radio
+                .tx_sat_uplink_missing;
+            assert!(missing, "{what}: the reason");
+            assert_eq!(s.over(6), None, "{what}: a key");
+        }
+    }
+}
+
+/// ⛔ THE WAIT BEHIND A VOICE MEMORY IS SECONDS, NOT ITS FIRST BLINK: a bird picked 300 ms after the memory's
+/// start asks the radio nothing before the memory is known to be over, or for five seconds. Asked
+/// sooner, a radio that leaves the question unanswered held up the stop for two.
+#[test]
+fn a_pick_just_behind_a_voice_memory_s_start_asks_nothing_yet() {
+    let mut s = Pass::new(FT991);
+    assert!(s.engine.lock().unwrap().request_voice_mem(1), "scene");
+    s.live_for(Duration::from_millis(300));
+    {
+        let mut r = s.radio.lock().unwrap();
+        assert!(r.sends_until.is_some(), "scene: it plays");
+        // It never says whether it transmits.
+        r.fault = Some(("t", Fault::LostNotTaken, usize::MAX));
+    }
+    let from = s.sent();
+    s.pick_as_the_command(SO50_FM, FM);
+    s.live_for(Duration::from_millis(3_500));
+    assert_eq!(s.asked(from), 0, "{:?}", s.wire(from));
+    assert_eq!(copies(&s.wire(from)), 0, "{:?}", s.wire(from));
+    s.radio.lock().unwrap().sends_until = None;
+    s.live(3);
+    assert!(copies(&s.wire(from)) > 0, "then it is: {:?}", s.wire(from));
+}
+
+/// ⛔ A STOP ENDS THAT WAIT: the memory it stopped plays no more, so the bird picked behind it is set up at
+/// once and not five seconds later.
+#[test]
+fn a_stop_ends_the_wait_behind_a_voice_memory() {
+    for halt in [false, true] {
+        let mut s = Pass::new(FT991);
+        assert!(s.engine.lock().unwrap().request_voice_mem(1), "scene");
+        s.live_for(Duration::from_millis(300));
+        assert!(s.state.voice_mem_played.is_some(), "scene");
+        {
+            let mut e = s.engine.lock().unwrap();
+            if halt {
+                e.halt_tx();
+            } else {
+                e.request_voice_mem_stop();
+            }
+        }
+        s.live_for(Duration::from_millis(300));
+        assert!(s.state.voice_mem_played.is_none(), "halt {halt}");
+        let from = s.sent();
+        s.pick_as_the_command(SO50_FM, FM);
+        s.live_for(Duration::from_millis(1_500));
+        assert!(copies(&s.wire(from)) > 0, "halt {halt}: {:?}", s.wire(from));
+    }
+}
+
+/// ⛔ A KEY WAITS TEN SECONDS AT THE MOST, whatever it waits for one after the other: a voice memory still
+/// playing, and then a radio that never answers about the tone. Pressed until a press is taken, as an
+/// operator does, and then held: it goes out within ten seconds of that press or not at all.
+#[test]
+fn a_key_behind_a_voice_memory_and_a_silent_radio_waits_ten_seconds_at_most() {
+    let scene = |plays_on: u64, command: bool, again: bool| {
+        let what = format!("plays on {plays_on}, command {command}, again {again}");
+        let mut s = Pass::new(FT991);
+        s.pick(SO50_FM, FM);
+        s.go(12);
+        s.engine.lock().unwrap().set_tx_enabled(true);
+        assert!(s.engine.lock().unwrap().request_voice_mem(1), "scene");
+        s.live_for(Duration::from_millis(200));
+        s.radio.lock().unwrap().fault = Some(("w OI", Fault::Held, usize::MAX));
+        if command {
+            s.pick_as_the_command(PO101, FM);
+        } else {
+            s.pick(PO101, FM);
+        }
+        let before = s.radio.lock().unwrap().keys.len();
+        let (began, mut taken) = (Instant::now(), None::<Instant>);
+        s.engine.lock().unwrap().set_ptt(true);
+        while began.elapsed().as_secs() < 24 && s.radio.lock().unwrap().keys.len() == before {
+            if began.elapsed().as_millis() >= plays_on.into() {
+                s.radio.lock().unwrap().sends_until = None;
+            }
+            {
+                let mut e = s.engine.lock().unwrap();
+                if e.manual_ptt() {
+                    taken.get_or_insert_with(Instant::now);
+                } else {
+                    taken = None;
+                    if again && e.tx_enabled() {
+                        e.set_ptt(true);
+                    }
+                }
+            }
+            s.live_for(Duration::from_millis(20));
+        }
+        let waited = taken.map(|t| t.elapsed().as_millis());
+        let keys = s.radio.lock().unwrap().keys[before..].to_vec();
+        assert!(
+            keys.is_empty() || waited < Some(10_300),
+            "{what}: {waited:?} ms"
+        );
+        assert!(keys.iter().all(|k| k.0 == PO101.1), "{what}: {keys:?}");
+    };
+    std::thread::scope(|t| {
+        for plays_on in [0, 500, 2_500, 4_500] {
+            for command in [false, true] {
+                for again in [false, true] {
+                    t.spawn(move || scene(plays_on, command, again));
+                }
+            }
+        }
+    });
+}

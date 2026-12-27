@@ -511,3 +511,17 @@ fn satellite_mode_by_hand_counts_for_that_radio_alone() {
         assert!(e.snapshot().radio.tx_sat_uplink_missing, "radio {to}");
     }
 }
+
+/// ⛔ A DEAD LINK IS NOT "NO RIG CONTROL": the radio is on the downlink, or on the last bird's uplink, and with
+/// the link down nobody can put it right.
+#[test]
+fn a_link_that_is_down_locks_as_a_live_one_does() {
+    for cat in [Some(false), None, Some(true)] {
+        let mut e = station(1035);
+        e.set_cat_status(cat, "no answer".into());
+        pick(&mut e, "BIRD", ISS);
+        shut_with_the_reason(&e, "picked");
+        e.sat_doppler_tick(3.0, 10_000, false);
+        shut_with_the_reason(&e, "a step later");
+    }
+}
