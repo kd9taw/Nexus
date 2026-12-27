@@ -31,6 +31,10 @@ struct Set {
     keyed: bool,
     /// It refuses every level write.
     refuse: bool,
+    /// It does not say whether it is keyed.
+    mute_about_the_key: bool,
+    /// The link is lost: nothing is answered.
+    dead: bool,
     /// Every line, and whether the radio was keyed when it came.
     log: Vec<(String, bool)>,
 }
@@ -76,6 +80,7 @@ impl Set {
         let voice = !self.mode.starts_with("CW") && !self.mode.starts_with("RTTY");
         match p.as_slice() {
             ["f"] => format!("{}\n", self.hz),
+            ["t"] if self.mute_about_the_key => "RPRT -5\n".to_string(),
             ["t"] => format!("{}\n", u8::from(self.keyed)),
             ["m"] => format!("{}\n2400\n", self.mode),
             ["T", on] => {
@@ -154,6 +159,9 @@ impl Scene {
                 let Ok(input) = out.try_clone() else { continue };
                 for line in BufReader::new(input).lines() {
                     let Ok(line) = line else { break };
+                    if served.lock().unwrap().dead {
+                        break;
+                    }
                     let reply = served.lock().unwrap().answer(line.trim());
                     if out.write_all(reply.as_bytes()).is_err() {
                         break;
@@ -290,6 +298,44 @@ impl Scene {
             .filter(|(l, _)| l.starts_with("L RFPOWER") || l.starts_with("L MICGAIN"))
             .cloned()
             .collect()
+    }
+    /// Tune at 10 %, as Settings has it.
+    fn tune_at_ten(&mut self) {
+        let mut e = self.eng();
+        let mut set = e.settings().clone();
+        set.tune_power_pct = Some(10);
+        e.apply_settings(set);
+        e.set_tx_enabled(true);
+    }
+    fn tune(&mut self) {
+        self.eng().set_tx_enabled(true);
+        self.eng().set_tune(true);
+        self.run(1_500.0);
+        assert!(self.radio().keyed, "premise: the tune is on the air");
+        assert_eq!(self.radio().power, 0.1, "premise: at the tune's power");
+        self.eng().set_tune(false);
+        self.run(4_000.0);
+    }
+    /// The operator's power limits for Phone and for the digital modes.
+    fn limits(&mut self, phone: Option<f32>, digital: Option<f32>) {
+        let mut e = self.eng();
+        let mut set = e.settings().clone();
+        set.max_power_phone = phone;
+        set.max_power_digital = digital;
+        e.apply_settings(set);
+    }
+    fn ft8_on_20m(&mut self) {
+        let mut e = self.eng();
+        e.set_operating_mode("digital", false);
+        e.set_tier(Tier::Ft8);
+        e.set_frequency(14.074, "20m", "USB");
+    }
+    /// ⛔ THE RULE: with the switch on, no power goes out above the one the operator set.
+    fn none_above(&self, set: f32, what: &str) {
+        for line in self.power_writes() {
+            let sent: f32 = line.rsplit(' ').next().unwrap().parse().unwrap();
+            assert!(sent <= set + 0.001, "{what}: {line}, where {set} was set");
+        }
     }
     fn none_into_a_key(&self) {
         let w = self.writes();
@@ -541,15 +587,19 @@ fn an_armed_slot_is_never_held_up() {
             if !armed {
                 s.eng().set_tx_enabled(true);
             }
+            let tick = std::time::Instant::now();
             s.run(50.0);
+            let took = tick.elapsed().as_secs_f64() * 1_000.0;
             let n = s.writes().len();
             if n > seen {
                 seen = n;
                 sent += 1;
+                // The loop goes by the moment of the write, this tick's real time included: a tick
+                // that begins 950 ms into the slot on a slow machine writes after 1,000.
                 let phase = s.t.rem_euclid(15_000.0);
                 assert!(
-                    (1_000.0..=11_000.0).contains(&phase),
-                    "start {start}: written {phase} ms into the slot: {:?}",
+                    phase + took > 1_000.0 && phase <= 11_000.0,
+                    "start {start}: written {phase} ms (and {took:.0}) into the slot: {:?}",
                     s.writes()
                 );
             }
@@ -979,7 +1029,455 @@ fn each_radio_has_its_own_switch() {
     s.eng().set_active_radio(0);
     s.state.reset_for_handoff();
     s.run(8_000.0);
+    // Its power went with the change of radio: set again, it holds.
+    s.set(0.5, 0.4);
     s.eng().set_frequency(18.130, "17m", "USB");
     s.run(6_000.0);
     assert_eq!(s.on_radio().0, 0.5, "radio A's is on: {:?}", s.writes());
+}
+
+// ⛔ WHAT IS HELD IS WHAT THE OPERATOR SET, FOR THIS RADIO, AND NOTHING ELSE. Too much power can
+// destroy an amplifier, and a held power is sent on every band. One test for each other road by
+// which a power gets into Nexus.
+
+/// A TUNE at reduced power gives the radio back what it was on, and that is never held: not where no
+/// power was ever set in Nexus, and not where the radio was on more than the operator set.
+#[test]
+fn a_tune_never_makes_a_power_to_hold() {
+    // Nothing ever set in Nexus.
+    let mut s = Scene::new(FT991);
+    s.tune_at_ten();
+    s.radio().power = 0.8;
+    s.radio().stack = vec![("40m", 0.2, 0.9)];
+    s.run(3_000.0);
+    s.tune();
+    assert_eq!(s.on_radio().0, 0.8, "back on the radio's own");
+    s.radio().log.clear();
+    s.eng().set_frequency(7.200, "40m", "LSB");
+    s.run(5_000.0);
+    assert_eq!(s.on_radio().0, 0.2, "never set: {:?}", s.power_writes());
+    assert_eq!(s.power_writes(), Vec::<String>::new(), "never set");
+
+    // 50 % set, and the switch turned on while the radio is on its own 100 %.
+    let mut s = Scene::switched_off(FT991);
+    s.eng().set_frequency(7.200, "40m", "LSB");
+    s.run(5_000.0);
+    s.keep_power(true);
+    s.tune_at_ten();
+    s.run(2_000.0);
+    s.tune();
+    s.eng().set_frequency(18.130, "17m", "USB");
+    s.run(5_000.0);
+    s.none_above(0.5, "turned on at 100 %");
+    assert!(s.on_radio().0 <= 0.5, "{:?}", s.power_writes());
+
+    // 50 % set, and a mode key at the radio, which brings 100 %, just before the tune.
+    for wait in [100.0, 400.0, 800.0, 1_600.0, 2_400.0] {
+        let mut s = Scene::with_levels(FT991);
+        s.tune_at_ten();
+        s.run(3_000.0);
+        s.radio().stack = vec![("FM", 1.0, 0.9), ("17m", 0.2, 0.2)];
+        s.radio().set_mode("FM");
+        s.run(wait);
+        s.tune();
+        s.none_above(0.5, "mode key");
+        s.eng().set_frequency(18.130, "17m", "USB");
+        s.run(5_000.0);
+        s.none_above(0.5, "mode key, then 17 m");
+        assert_eq!(s.on_radio().0, 0.5, "{wait} ms: {:?}", s.power_writes());
+    }
+}
+
+/// …and a knob turned DOWN at the radio comes back after a tune as it was, and stays the knob's.
+#[test]
+fn a_tune_gives_a_knob_turned_down_back() {
+    let mut s = Scene::with_levels(FT991);
+    s.tune_at_ten();
+    s.radio().stack.clear();
+    s.radio().power = 0.2;
+    s.run(8_000.0);
+    s.tune();
+    assert_eq!(s.on_radio().0, 0.2, "{:?}", s.power_writes());
+    s.radio().log.clear();
+    s.eng().set_frequency(7.200, "40m", "LSB");
+    s.run(5_000.0);
+    assert_eq!(s.power_writes(), Vec::<String>::new(), "the knob's");
+}
+
+/// A change of band during the tune: with nothing set, the last band's power is not put on this one.
+#[test]
+fn a_tune_ended_by_a_band_change_sends_no_power_of_the_last_band() {
+    for at_the_radio in [false, true] {
+        let mut s = Scene::new(FT991);
+        s.tune_at_ten();
+        s.radio().power = 0.8;
+        s.radio().stack = vec![("40m", 0.2, 0.9)];
+        s.run(3_000.0);
+        s.eng().set_tune(true);
+        s.run(1_500.0);
+        assert!(s.radio().keyed, "premise: tuning");
+        s.radio().log.clear();
+        if at_the_radio {
+            s.radio().tune(7_200_000);
+            s.eng().set_tune(false);
+        } else {
+            s.eng().set_frequency(7.200, "40m", "LSB");
+        }
+        s.run(6_000.0);
+        assert!(!s.radio().keyed, "premise: the tune is over");
+        assert_eq!(
+            s.on_radio().0,
+            0.2,
+            "at the radio {at_the_radio}: {:?}",
+            s.power_writes()
+        );
+    }
+}
+
+/// A MODE'S POWER LIMIT brings the radio to the operator's own power where that is lower, and never
+/// up to the limit; the next band gets the operator's too. FT8, Phone, and AM as shipped.
+#[test]
+fn a_limit_never_becomes_the_power_held() {
+    let then_17m = |s: &mut Scene, what: &str| {
+        s.none_above(0.1, what);
+        assert_eq!(s.on_radio().0, 0.1, "{what}: {:?}", s.power_writes());
+        let n = s.power_writes().len();
+        assert!(n <= 3, "{what}: no storm: {:?}", s.power_writes());
+        s.eng().set_frequency(18.100, "17m", "USB");
+        s.run(6_000.0);
+        s.none_above(0.1, what);
+        assert_eq!(s.on_radio().0, 0.1, "{what}, 17 m: {:?}", s.power_writes());
+    };
+    let mut s = Scene::with_levels(FT991);
+    s.limits(None, Some(0.5));
+    s.ft8_on_20m();
+    s.run(4_000.0);
+    s.eng().set_rf_power(0.1);
+    s.run(4_000.0);
+    s.radio().stack = vec![("40m", 1.0, 0.9), ("17m", 0.05, 0.2)];
+    s.radio().log.clear();
+    s.eng().set_frequency(7.074, "40m", "USB");
+    s.run(6_000.0);
+    then_17m(&mut s, "FT8");
+
+    let mut s = Scene::with_levels(FT991);
+    s.set(0.1, 0.4);
+    s.limits(Some(0.6), None);
+    s.run(1_000.0);
+    s.radio().stack = vec![("40m", 1.0, 0.9), ("17m", 0.05, 0.2)];
+    s.eng().set_frequency(7.200, "40m", "LSB");
+    s.run(6_000.0);
+    then_17m(&mut s, "Phone");
+
+    let mut s = Scene::with_levels(FT991);
+    s.set(0.1, 0.4);
+    s.radio().stack = vec![("AM", 1.0, 0.9), ("USB", 0.05, 0.2), ("17m", 0.05, 0.2)];
+    s.eng().request_sideband_override(Some("AM"));
+    s.run(6_000.0);
+    assert_eq!(s.radio().mode, "AM", "premise");
+    assert_eq!(s.on_radio().0, 0.1, "AM: {:?}", s.power_writes());
+    s.eng().request_sideband_override(None);
+    s.run(6_000.0);
+    then_17m(&mut s, "AM and back");
+}
+
+/// …and a power set above a mode's limit goes out as the limit there, and as set again outside it.
+#[test]
+fn a_limit_holds_over_a_higher_power_and_ends_with_its_mode() {
+    let mut s = Scene::with_levels(FT991);
+    s.set(0.8, 0.4);
+    s.limits(None, Some(0.5));
+    s.ft8_on_20m();
+    s.run(6_000.0);
+    s.none_above(0.5, "FT8");
+    assert_eq!(s.on_radio().0, 0.5, "FT8: {:?}", s.power_writes());
+    s.eng().set_operating_mode("phone", false);
+    s.run(6_000.0);
+    assert_eq!(s.on_radio().0, 0.8, "Phone: {:?}", s.power_writes());
+}
+
+/// WITH NOTHING SET IN NEXUS, entering a mode with a limit makes nothing to hold, sends nothing to a
+/// radio that is under it, and brings one that is over it down to it, there and only there.
+#[test]
+fn a_limit_with_no_power_set_only_ever_lowers() {
+    // Under the limit.
+    let mut s = Scene::new(FT991);
+    s.limits(None, Some(0.9));
+    s.radio().power = 0.8;
+    s.radio().stack = vec![("17m", 0.05, 0.2)];
+    s.run(3_000.0);
+    s.radio().log.clear();
+    s.eng().set_operating_mode("digital", false);
+    s.run(6_000.0);
+    s.eng().set_frequency(18.100, "17m", "USB");
+    s.run(6_000.0);
+    assert_eq!(s.power_writes(), Vec::<String>::new());
+    // Over it.
+    let mut s = Scene::new(FT991);
+    s.limits(None, Some(0.5));
+    s.radio().power = 1.0;
+    s.radio().stack = vec![("17m", 0.05, 0.2)];
+    s.run(3_000.0);
+    s.radio().log.clear();
+    s.eng().set_operating_mode("digital", false);
+    s.run(6_000.0);
+    assert_eq!(s.power_writes(), ["L RFPOWER 0.500"], "brought down, once");
+    s.eng().set_frequency(18.100, "17m", "USB");
+    s.run(6_000.0);
+    assert_eq!(s.power_writes().len(), 1, "17 m: {:?}", s.power_writes());
+    // Over it by the last reading, and brought far under it by that very change of mode.
+    let mut s = Scene::new(FT991);
+    s.limits(None, Some(0.5));
+    s.radio().power = 1.0;
+    s.radio().stack = vec![("PKTUSB", 0.1, 0.2)];
+    s.run(3_000.0);
+    s.radio().log.clear();
+    s.eng().set_operating_mode("digital", false);
+    s.run(6_000.0);
+    assert_eq!(s.radio().mode, "PKTUSB", "premise");
+    assert_eq!(s.on_radio().0, 0.1, "never up: {:?}", s.power_writes());
+}
+
+/// ANOTHER RADIO'S POWER is never sent to one with its switch on: not at the change of radio, not on
+/// the next band, and not after a change there and back. A power set after the change holds.
+#[test]
+fn another_radios_power_is_never_held() {
+    let mut s = Scene::with_levels(FT991);
+    s.set(0.9, 0.4);
+    let b = {
+        let mut e = s.eng();
+        let b = e.add_radio();
+        let mut p = serde_json::to_value(&e.settings().radios[0]).unwrap();
+        p["keepSetPower"] = serde_json::json!(true);
+        // The model first, then the switch, as an operator does.
+        for _ in 0..2 {
+            e.update_radio_profile(b, serde_json::from_value(p.clone()).unwrap())
+                .unwrap();
+        }
+        b
+    };
+    for id in [b, 0] {
+        s.radio().log.clear();
+        s.radio().power = 0.1;
+        s.radio().stack = vec![("40m", 0.1, 0.9), ("17m", 0.05, 0.9)];
+        s.eng().set_active_radio(id);
+        s.state.reset_for_handoff();
+        s.run(6_000.0);
+        assert!(
+            s.eng().settings().keep_set_power,
+            "premise: its switch is on"
+        );
+        assert_eq!(s.power_writes(), Vec::<String>::new(), "radio {id}");
+        s.eng().set_frequency(18.130, "17m", "USB");
+        s.run(6_000.0);
+        s.eng().set_frequency(7.200, "40m", "LSB");
+        s.run(6_000.0);
+        assert_eq!(s.power_writes(), Vec::<String>::new(), "radio {id}: bands");
+    }
+    s.set(0.6, 0.4);
+    s.eng().set_frequency(18.130, "17m", "USB");
+    s.run(6_000.0);
+    assert_eq!(s.on_radio().0, 0.6, "set on this radio: held");
+}
+
+/// ANOTHER PROGRAM may only lower the power: a held one comes down with it and stays down, and it
+/// makes none where the operator set none.
+#[test]
+fn another_program_lowers_a_held_power_and_makes_none() {
+    let mut s = Scene::with_levels(FT991);
+    s.eng().tci_set_drive(30).unwrap();
+    s.run(3_000.0);
+    assert_eq!(s.on_radio().0, 0.3);
+    s.eng().set_frequency(7.200, "40m", "LSB");
+    s.run(5_000.0);
+    assert_eq!(s.on_radio().0, 0.3, "{:?}", s.power_writes());
+
+    let mut s = Scene::new(FT991);
+    s.radio().power = 0.7;
+    s.radio().stack = vec![("40m", 0.2, 0.9)];
+    s.run(3_000.0);
+    s.eng().tci_set_drive(50).unwrap();
+    s.run(3_000.0);
+    assert_eq!(s.on_radio().0, 0.5, "it does lower the radio");
+    s.radio().log.clear();
+    s.eng().set_frequency(7.200, "40m", "LSB");
+    s.run(5_000.0);
+    assert_eq!(s.power_writes(), Vec::<String>::new(), "and is not held");
+}
+
+/// A LINK THAT WAS LOST: a slider value still waiting is dropped, with the switch off too, and what
+/// comes back gets no power set before. The next one set holds again.
+#[test]
+fn a_lost_link_drops_the_power_that_waited() {
+    for on in [true, false] {
+        for touched in [true, false] {
+            let mut s = Scene::with_levels(FT991);
+            s.keep_power(on);
+            s.run(1_500.0);
+            s.radio().log.clear();
+            s.radio().dead = true;
+            s.run(6_000.0);
+            if touched {
+                s.eng().set_rf_power(0.5);
+            }
+            s.run(6_000.0);
+            assert_eq!(s.state.cat_ok, Some(false), "premise: the link is down");
+            {
+                let mut r = s.radio();
+                r.tune(7_200_000);
+                r.power = 0.1;
+                r.dead = false;
+            }
+            s.run(40_000.0);
+            assert_eq!(s.state.cat_ok, Some(true), "premise: it is back");
+            assert_eq!(
+                s.power_writes(),
+                Vec::<String>::new(),
+                "on {on}, touched {touched}"
+            );
+            s.set(0.6, 0.4);
+            s.eng().set_frequency(18.130, "17m", "USB");
+            s.run(5_000.0);
+            assert_eq!(s.on_radio().0, if on { 0.6 } else { 0.3 }, "set again");
+        }
+    }
+}
+
+/// THE MICROPHONE GAIN IS FOR VOICE. In FT8, and in any DATA mode of the radio, nothing is sent; back
+/// in Phone it stands again.
+#[test]
+fn mic_gain_is_not_sent_in_a_data_mode() {
+    let mic = |s: &Scene| {
+        s.writes()
+            .into_iter()
+            .filter(|(l, _)| l.starts_with("L MICGAIN"))
+            .count()
+    };
+    let mut s = Scene::with_levels(FT991);
+    s.ft8_on_20m();
+    s.run(8_000.0);
+    assert_eq!(s.radio().mode, "PKTUSB", "premise");
+    s.eng().set_frequency(7.074, "40m", "USB");
+    s.run(8_000.0);
+    assert_eq!(mic(&s), 0, "FT8: {:?}", s.writes());
+    s.eng().set_operating_mode("phone", false);
+    s.run(6_000.0);
+    assert_eq!(s.on_radio().1, 0.4, "Phone again: {:?}", s.writes());
+    // A DATA mode picked at the radio.
+    let mut s = Scene::with_levels(FT991);
+    s.radio().set_mode("PKTUSB");
+    s.run(8_000.0);
+    assert_eq!(mic(&s), 0, "DATA at the radio: {:?}", s.writes());
+}
+
+/// ⛔ NO ANSWER TO "ARE YOU KEYED?" COUNTS AS KEYED: nothing is sent, however often it is asked.
+#[test]
+fn a_radio_that_does_not_say_whether_it_is_keyed_gets_nothing() {
+    let mut s = Scene::with_levels(FT991);
+    s.radio().mute_about_the_key = true;
+    let asked = |s: &Scene| s.radio().log.iter().filter(|(l, _)| l == "t").count();
+    let before = asked(&s);
+    s.eng().set_frequency(7.200, "40m", "LSB");
+    s.run(8_000.0);
+    assert!(asked(&s) > before, "premise: it was asked");
+    assert_eq!(s.writes(), vec![], "no answer is not a no");
+    // CONTROL: it says so again, and the next change is put right.
+    s.radio().mute_about_the_key = false;
+    s.eng().set_frequency(18.130, "17m", "USB");
+    s.run(5_000.0);
+    assert_eq!(s.on_radio(), (0.5, 0.4), "{:?}", s.writes());
+}
+
+/// THE SWITCH TURNED DURING A TUNE at reduced power, either way: the radio does not stay on the
+/// tune's power, and nothing else is sent.
+#[test]
+fn a_tune_ends_right_with_the_switch_turned_in_it() {
+    for on in [true, false] {
+        for power_set in [true, false] {
+            let mut s = Scene::new(FT991);
+            if power_set {
+                s.set(0.5, 0.4);
+            }
+            s.keep_power(!on);
+            s.tune_at_ten();
+            s.run(3_000.0);
+            let was = s.on_radio().0;
+            s.radio().log.clear();
+            s.eng().set_tune(true);
+            s.run(1_500.0);
+            assert_eq!(s.radio().power, 0.1, "premise: tuning");
+            s.keep_power(on);
+            s.run(500.0);
+            s.eng().set_tune(false);
+            s.run(4_000.0);
+            assert_eq!(
+                s.on_radio().0,
+                was,
+                "to {on}, set {power_set}: {:?}",
+                s.power_writes()
+            );
+            assert_eq!(s.power_writes().len(), 2, "{:?}", s.power_writes());
+        }
+    }
+}
+
+/// TURNING THE SWITCH OFF SENDS NOTHING either, where a mode's limit had the radio on less than was
+/// set, and where the radio is on a power of its own.
+#[test]
+fn turning_the_switch_off_sends_nothing() {
+    for after in [0.0, 50.0, 800.0, 5_000.0] {
+        let mut s = Scene::with_levels(FT991);
+        s.set(0.8, 0.4);
+        s.limits(None, Some(0.5));
+        s.ft8_on_20m();
+        s.run(6_000.0);
+        assert_eq!(s.on_radio().0, 0.5, "premise: at the limit");
+        s.radio().stack.clear();
+        s.eng().set_operating_mode("phone", false);
+        s.keep_power(false);
+        s.radio().log.clear();
+        s.run(6_000.0);
+        assert_eq!(s.power_writes(), Vec::<String>::new(), "limit");
+
+        let mut s = Scene::with_levels(FT991);
+        s.eng().set_frequency(18.130, "17m", "USB");
+        s.run(after);
+        s.keep_power(false);
+        s.radio().log.clear();
+        s.run(6_000.0);
+        assert_eq!(s.power_writes(), Vec::<String>::new(), "{after} ms");
+    }
+}
+
+/// SSTV'S OWN POWER FROM SETTINGS goes out with the picture, never above the power held, and is not
+/// what the next band gets.
+#[test]
+fn sstvs_own_power_is_not_held() {
+    let mut s = Scene::with_levels(FT991);
+    s.eng().set_rf_power_once(0.9);
+    s.run(3_000.0);
+    s.none_above(0.5, "above");
+    s.eng().set_rf_power_once(0.3);
+    s.run(3_000.0);
+    assert_eq!(s.on_radio().0, 0.3, "below: {:?}", s.power_writes());
+    s.eng().set_frequency(7.200, "40m", "LSB");
+    s.run(5_000.0);
+    assert_eq!(s.on_radio().0, 0.5, "the held one: {:?}", s.power_writes());
+}
+
+/// A CONNECTION OPENED ANEW: nothing set before goes to what answers there.
+#[test]
+fn a_connection_opened_anew_holds_nothing_set_before() {
+    let mut s = Scene::with_levels(FT991);
+    {
+        let mut e = s.eng();
+        let mut set = e.settings().clone();
+        set.baud = 9_600;
+        e.apply_settings(set);
+    }
+    s.run(6_000.0);
+    s.radio().log.clear();
+    s.eng().set_frequency(18.130, "17m", "USB");
+    s.run(5_000.0);
+    assert_eq!(s.on_radio(), (0.3, 0.4), "{:?}", s.writes());
 }

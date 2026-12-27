@@ -6378,6 +6378,9 @@ pub struct Engine {
     rf_power: Option<f32>,
     /// The power set since the radio loop last looked ([`Self::take_rf_power_asked`]).
     rf_power_asked: Option<f32>,
+    /// The power the OPERATOR set for the radio in use, and the count of radio changes it was set
+    /// under: gone with the next one ([`Self::held_rf_power`]).
+    rf_power_held: Option<(f32, u64)>,
     /// RF power as READ BACK from the rig (the knob's truth) — kept separate from
     /// the commanded `rf_power` so a 750 ms poll can never clobber a just-issued
     /// set that the radio loop hasn't applied yet.
@@ -9618,6 +9621,7 @@ impl Engine {
             page_stops: std::collections::HashMap::new(),
             rf_power: None,
             rf_power_asked: None,
+            rf_power_held: None,
             rig_rf_power: None,
             rig_rf_power_radio: None,
             rig_rf_power_floor_milli: None,
@@ -17073,14 +17077,83 @@ impl Engine {
                 .is_some_and(|m| m.eq_ignore_ascii_case("am"))
     }
 
+    ///
+    /// THE OPERATOR'S OWN SET, by a slider at the shack or in a browser, and so the one writer of
+    /// [`Self::held_rf_power`]. Anything else that sets a power has a road of its own below.
     pub fn set_rf_power(&mut self, frac: f32) {
+        self.set_rf_power_once(frac);
+        let radio = self.radio_switches();
+        self.rf_power_held = self.rf_power.map(|p| (p, radio));
+    }
+
+    /// A power for now that is not the slider's: SSTV's own from Settings, set as a picture goes
+    /// out. As [`Self::set_rf_power`], and never held.
+    pub fn set_rf_power_once(&mut self, frac: f32) {
+        self.carry_rf_power(frac);
+        self.rf_power_asked = self.rf_power;
+    }
+
+    /// The power another program set, which may only lower it ([`Self::tci_set_drive`]): a held
+    /// power comes down with it, and is neither raised nor made by it.
+    pub(crate) fn lower_rf_power(&mut self, frac: f32) {
+        self.set_rf_power_once(frac);
+        if let (Some((held, _)), Some(now)) = (&mut self.rf_power_held, self.rf_power) {
+            *held = held.min(now);
+        }
+    }
+
+    /// The power a Remote change of radio has just put on the radio: nobody set it now.
+    pub fn carry_rf_power(&mut self, frac: f32) {
         self.remote_actuation.revoke();
         // SAFETY CEILING: never command the rig above the current mode's per-mode cap (FT8/FT4/
         // RTTY duty-cycle protection). The single chokepoint — every power set, from any UI path,
         // passes through here — so the cap cannot be bypassed.
         let ceiling = self.active_power_ceiling();
         self.rf_power = Some(frac.clamp(0.0, ceiling));
-        self.rf_power_asked = self.rf_power;
+    }
+
+    /// The power to hold on a radio with `Settings::keep_set_power` on (#707): the one the operator
+    /// set for the radio in use, or the limit in force where that is lower.
+    ///
+    /// ⛔ A VALUE OF ITS OWN BESIDE `rf_power`, because it is sent on every band and too much of it
+    /// can destroy an amplifier. A Tune, a mode's limit, a reading and the radio before all write
+    /// `rf_power`; none of them writes this.
+    pub fn held_rf_power(&self) -> Option<f32> {
+        self.rf_power_held
+            .filter(|&(_, radio)| radio == self.radio_switches())
+            .map(|(p, _)| p.min(self.active_power_ceiling()))
+    }
+
+    /// The radio does not answer, or its connection was opened anew: which radio comes back, and on
+    /// what, is not known, so no power set before is sent to it.
+    pub fn forget_held_rf_power(&mut self) {
+        self.rf_power_held = None;
+        self.rf_power_asked = None;
+    }
+
+    /// For a radio whose set power is held, in place of [`Self::rf_power_to_command`]: the held
+    /// power, the limit in force, and what the radio last read. The commanded power becomes the
+    /// held one, so nothing that reads it goes by a limit's, a tune's or another radio's.
+    pub fn rf_power_to_hold(&mut self) -> (Option<f32>, f32, Option<f32>) {
+        self.rf_power = self.held_rf_power();
+        (
+            self.rf_power,
+            self.active_power_ceiling(),
+            self.rig_rf_power,
+        )
+    }
+
+    /// The level such a radio gets back after a tune at reduced power: what it `read` just before,
+    /// or the held power where that is lower, or where the reading may be the band stack's
+    /// (`unsettled`). A zero is not taken, as in [`Self::adopt_rig_power`].
+    pub fn level_after_a_tune(&self, read: Option<f32>, unsettled: bool) -> Option<f32> {
+        let read = read
+            .filter(|p| p.is_finite() && *p > ZERO_RF_POWER)
+            .map(|p| p.min(self.active_power_ceiling()));
+        match (self.held_rf_power(), read) {
+            (Some(held), Some(on)) if !unsettled => Some(held.min(on)),
+            (held, on) => held.or(on),
+        }
     }
 
     /// The power set since the last call, be it the one that already stood: a radio that brought a

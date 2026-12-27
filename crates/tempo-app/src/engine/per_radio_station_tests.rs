@@ -397,6 +397,67 @@ fn keeping_the_set_power_is_each_radios_own_and_never_starts_by_itself() {
     assert_eq!(on(&e), (false, false, false), "nor back by the old model");
 }
 
+/// ⛔ THE HELD POWER IS THE OPERATOR'S OWN SET, FOR THE RADIO IN USE (#707). Every other road writes
+/// the commanded power beside it: a tune's reading, a mode's limit on entry and over a reading, a
+/// Remote change of radio, SSTV's own power. Another program only lowers it. It goes with a change
+/// of radio, there and back too, and with a radio that does not answer.
+#[test]
+fn only_the_operators_own_set_is_held() {
+    let mut e = Engine::new("KD9TAW", "EN52", 0);
+    e.settings.ensure_radio_profiles();
+    let b = e.add_radio();
+    e.set_operating_mode("phone", false);
+    type Road = fn(&mut Engine);
+    let roads: [(&str, Road); 6] = [
+        ("a tune's reading", |e| {
+            assert!(e.adopt_rig_power(0.9));
+        }),
+        ("a radio over the limit", |e| {
+            e.settings.max_power_phone = Some(0.7);
+            e.observe_rig_power(1.0);
+            assert_eq!(e.rf_power_to_command(), Some((0.7, true)));
+            e.settings.max_power_phone = None;
+        }),
+        ("a mode's limit", |e| {
+            e.settings.max_power_digital = Some(0.8);
+            e.set_operating_mode("digital", false);
+            e.set_operating_mode("phone", false);
+        }),
+        ("a Remote change of radio", |e| e.carry_rf_power(0.9)),
+        ("SSTV's own", |e| e.set_rf_power_once(0.9)),
+        ("the loop", |e| {
+            e.rf_power_to_hold();
+        }),
+    ];
+    for (what, road) in roads {
+        e.forget_held_rf_power();
+        road(&mut e);
+        assert_eq!(e.held_rf_power(), None, "{what}: made none");
+        e.set_rf_power(0.3);
+        road(&mut e);
+        assert_eq!(e.held_rf_power(), Some(0.3), "{what}: moved none");
+    }
+    e.tci_set_drive(20).unwrap();
+    assert_eq!(e.held_rf_power(), Some(0.2), "a program lowers it");
+    assert!(e.tci_set_drive(50).is_err());
+    assert_eq!(e.held_rf_power(), Some(0.2), "and never raises it");
+
+    // Under the limit in force, and itself again outside it.
+    e.set_rf_power(0.6);
+    e.settings.max_power_phone = Some(0.4);
+    assert_eq!(e.held_rf_power(), Some(0.4));
+    e.settings.max_power_phone = None;
+    assert_eq!(e.held_rf_power(), Some(0.6));
+
+    e.set_active_radio(b);
+    assert_eq!(e.held_rf_power(), None, "radio B");
+    e.set_active_radio(0);
+    assert_eq!(e.held_rf_power(), None, "and back");
+    e.set_rf_power(0.6);
+    e.forget_held_rf_power();
+    assert_eq!((e.held_rf_power(), e.take_rf_power_asked()), (None, None));
+}
+
 /// ★ A KEYER PICKED IN THE CW COCKPIT SURVIVES THE NEXT SAVE. The cockpit's keyer pick writes the
 /// radio in use's keyer; the Settings form reads the radio's own (the read re-mirrors the active
 /// profile) and saves it back with whatever else it changed. Written to the flat field alone, the

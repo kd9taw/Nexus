@@ -4251,9 +4251,10 @@ export async function releaseStreamMic(): Promise<void> {
   await invoke<void>('release_stream_mic')
 }
 
-/** Set RF output power as a 0.0–1.0 fraction. */
-export async function setRfPower(power: number): Promise<AppSnapshot> {
-  return invoke<AppSnapshot>('set_rf_power', { power })
+/** Set RF output power as a 0.0–1.0 fraction. `once`: not from the power slider (SSTV's own power from Settings, as a
+ *  picture goes out), so it is never the power held on the next bands. */
+export async function setRfPower(power: number, once = false): Promise<AppSnapshot> {
+  return invoke<AppSnapshot>('set_rf_power', once ? { power, once } : { power })
 }
 
 /** Set mic gain as a 0.0–1.0 fraction. */

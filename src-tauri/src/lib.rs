@@ -36849,11 +36849,20 @@ fn release_stream_mic(state: State<'_, SharedEngine>) -> Result<(), String> {
     Ok(())
 }
 
-/// Set RF output power as a 0.0–1.0 fraction; the radio loop applies it to the rig.
+/// Set RF output power as a 0.0–1.0 fraction; the radio loop applies it to the rig. `once`: not the
+/// slider's, but SSTV's own power as a picture goes out, which is never held (#707).
 #[tauri::command(async)]
-fn set_rf_power(state: State<'_, SharedEngine>, power: f32) -> Result<AppSnapshot, String> {
+fn set_rf_power(
+    state: State<'_, SharedEngine>,
+    power: f32,
+    once: Option<bool>,
+) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
-    eng.set_rf_power(power);
+    if once == Some(true) {
+        eng.set_rf_power_once(power);
+    } else {
+        eng.set_rf_power(power);
+    }
     Ok(eng.snapshot())
 }
 

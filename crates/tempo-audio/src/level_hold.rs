@@ -52,6 +52,12 @@ impl LevelHold {
         };
     }
 
+    /// Nexus put the radio on `level`, which is not the one it holds: no hand moved it there.
+    pub(crate) fn put_at(&mut self, level: f32) {
+        self.settled = Some(level);
+        self.moved = None;
+    }
+
     /// Nexus leaves the level alone, whatever the radio does with it, until it next writes one of its
     /// own or reads its own back: what was waiting to go is dropped.
     pub(crate) fn stand_aside(&mut self) {

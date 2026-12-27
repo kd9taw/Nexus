@@ -466,6 +466,8 @@ impl Request {
                 engine
                     .rf_power
                     .filter(|_| mode_limit.is_none())
+                    // ⛔ Another radio's power never goes to one whose set power is held (#707).
+                    .filter(|_| self.retains_connection() || !self.settings().keep_set_power)
                     .map(|power| power.min(limit)),
             ),
             (RadioLevel::MicGain, engine.mic_gain),
@@ -1442,6 +1444,23 @@ mod tests {
         assert_eq!(configuration.power_limit, Some(0.4));
         assert_eq!(configuration.agc, Some(AgcSpeed::Slow));
         assert!(engine.agc_picked);
+        // ⛔ Not the power, to a radio that has its own set power held (#707).
+        let profile = |engine: &mut Engine, on| {
+            let radios = &mut engine.settings.radios;
+            radios
+                .iter_mut()
+                .find(|p| p.id == incoming)
+                .unwrap()
+                .keep_set_power = on;
+        };
+        profile(&mut engine, true);
+        let _completion = engine
+            .queue_remote_radio_selection(incoming, connection, permit(&authority))
+            .unwrap();
+        let held = engine.take_remote_radio_selection().unwrap();
+        let levels = held.configuration(&engine).unwrap().levels;
+        assert_eq!(levels, configuration.levels[1..], "all but the power");
+        profile(&mut engine, false);
         assert_eq!(engine.settings, before);
         assert_eq!(engine.rf_power(), Some(0.25));
         engine.set_agc("fast");

@@ -825,7 +825,7 @@ impl Engine {
     }
 
     /// `drive:0,<percent>` from a program: it may LOWER the power, never raise it,
-    /// through [`Self::set_rf_power`], so the operator's ceiling still holds. `Ok` with the power
+    /// through [`Self::lower_rf_power`], so the operator's ceiling still holds. `Ok` with the power
     /// now in force. The level it asks is judged against [`Self::tci_drive`]: above it, or with no
     /// power known to lower from, it is refused; at it, nothing is written.
     pub fn tci_set_drive(&mut self, percent: u32) -> Result<u32, Refusal> {
@@ -836,7 +836,7 @@ impl Engine {
             return Err(Refusal::Raise);
         }
         if percent < now {
-            self.set_rf_power(percent as f32 / 100.0);
+            self.lower_rf_power(percent as f32 / 100.0);
         }
         Ok(self.tci_drive().unwrap_or(percent))
     }
