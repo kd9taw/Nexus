@@ -165,6 +165,7 @@ const MIGRATED = [
   'features/widgets/conditions/ConditionsMapWidget.tsx',
   'components/connect/MapLayersMenu.tsx',
   'features/conditions/mapLayers.ts',
+  'features/layerNotes.ts',
   // FT's Needed on this band (features/widgets/ft/NeededBand): born migrated. The call, the grid, the entity,
   // the SNR and the need tags are data.
   'features/widgets/ft/NeededBand.tsx',

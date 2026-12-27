@@ -815,6 +815,14 @@
   font-size: calc(11px * var(--text-scale));
   color: var(--text-faint);
 }
+/* A layer that is on with nothing to draw says why on a line of its own, under its name and slider. */
+.map-bar-layer[data-note] {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+.map-bar-layer[data-note] > .map-bar-layer-why {
+  flex: 0 0 100%;
+}
 .map-bar-layer > input[type='range'] {
   width: 6em;
 }

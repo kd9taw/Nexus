@@ -28,6 +28,7 @@ import { useLogbookGlobe } from '../features/logbookGlobe'
 import { PaneSeam } from './PaneSeam'
 import { LOG_GLOBE_SPLIT_MAX, LOG_GLOBE_SPLIT_MIN } from '../features/paneSeam'
 import { emptyAnswer, type LogLocate, type LogPage, type LogQuestion } from '../features/logAnswers'
+import { publishStation, seatOf } from '../features/mapStation'
 import { DEFAULT_LOG_QUERY, defaultAsc, fmtUtc, logQueryKey, type LogQuery, type LogSortKey } from '../features/logQuery'
 import { failureToShow, logSource, useLogAnswer, useLogAnswers, useLogPages, useLogStatus } from '../features/logSource'
 import { askingForCall } from '../features/lotwNoCall'
@@ -674,6 +675,11 @@ export function Logbook({
   // THE DOCKED CARD (LogContactDock): the contact last focused in the table — by a click or the keys —
   // read whole beside it wherever the window has room for both (`dockShown`, below).
   const [docked, setDocked] = useState<{ q: LoggedQso; key: string; ref: RowRef | null } | null>(null)
+  // The contact being read is the station the maps follow (features/mapStation), until the Logbook closes.
+  const readCall = docked?.q.call
+  const readGrid = docked?.q.grid
+  useEffect(() => publishStation('log', seatOf(readCall, readGrid)), [readCall, readGrid])
+  useEffect(() => () => publishStation('log', null), [])
   // THE FULL CARD IN THE DOCK (`dockFull`): the card says while it holds unsaved typing, and the dock moves to
   // another contact only once the operator has said what becomes of it. `dockAsk` is the contact being asked
   // about (one question at a time); `dockKept` the one the operator said no for, so the focus coming back to its
