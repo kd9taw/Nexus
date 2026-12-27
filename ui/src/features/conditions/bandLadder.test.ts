@@ -41,6 +41,13 @@ describe('the band ladder', () => {
     expect(firstOpen(l)).toEqual({ band: '6m', way: 'es' })
   })
 
+  it('an opening whose stations have gone quiet is not called open here, where there is no room to say so', () => {
+    const quiet = (mode: string) => prop({ openings: [{ ...opening('6m', mode), standing: 'quiet' }] })
+    expect(bandLadder(quiet('Sporadic-E'), NOV, 'EN52')!['6m'].es).toEqual({ kind: 'offSeason' })
+    expect(unclassifiedOpening(quiet('Unknown'))).toBeNull()
+    expect(unclassifiedOpening(prop({ openings: [opening('6m', 'Unknown')] })), 'control').toBe('6m')
+  })
+
   it('sporadic-E without an opening: in season in the northern summer, out of season outside it', () => {
     expect(bandLadder(prop({}, JUN), JUN, 'EN52')!['6m'].es).toEqual({ kind: 'season' })
     expect(bandLadder(prop(), NOV, 'EN52')!['6m'].es).toEqual({ kind: 'offSeason' })

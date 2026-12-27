@@ -201,6 +201,14 @@ export interface OpeningView {
   /** The distance within which 8 of 10 of the stations behind the opening are: how far the maps draw
    *  it (features/openingWedges). Absent from an older station. */
   typicalKm?: number
+  /** When the band rose above its usual (Unix seconds); with the band it names the opening. Null for a
+   *  band listed as open without that being known; absent from an older station. */
+  openedUtc?: number | null
+  /** What can be said of a band that is only listed as open: null for an opening, absent from an older
+   *  station. `quiet`: the stations of either have been gone for up to ten minutes, and the row shows what
+   *  it last had. Every place that shows the band as open says it (openingAlert.ts `standingWords`), and
+   *  one with no room for the words does not call a quiet band open. */
+  standing?: 'unknown' | 'usual' | 'above' | 'quiet' | null
   probability: number
   stations: number
   confidence: string
@@ -212,7 +220,8 @@ export interface OpeningView {
   anomalyZ: number
   /** Seconds since onset (stamped by the tracker in the command layer). */
   onsetSecs: number
-  /** Just opened this poll — drives the one-shot alert. */
+  /** Opened within the last ten minutes (from an older station: at this poll). A window that alerts
+   *  announces each opening once (openingAlert.ts `openingsToAnnounce`). */
   isNew: boolean
   note: string
 }

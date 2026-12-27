@@ -22,7 +22,11 @@
 //            to 1366×768 at 175 %, the map's least height moves nothing: Stop TX, the strip and the dock stand where
 //            they stand with a map that asks for none, at the stock divider and with the divider at its least; on FT the
 //            divider is also dragged with the mouse, in edit mode.
-// CONTROLS: a strip pulled up over the map must be caught by KEYS, a hover 60 px off a station must miss it, and a map
+//   STATION  a contact with a station nobody spotted writes its call on Flat, Globe and Beam with its bearing in the corner,
+//            and goes when the contact ends; Only the station you work takes the four stations off the map and brings
+//            them back; in the open Layers menu and in the map's own panel each layer's reason stands inside its row, over
+//            no other words and no slider, in all nine languages at the floor.
+// CONTROLS: a reason pulled up over its row must be caught by STATION, a strip pulled up over the map must be caught by KEYS, a hover 60 px off a station must miss it, and a map
 // left at its bars' height in its panel must be caught by BOARDS, a least height put back in the head by HEAD.
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -51,6 +55,8 @@ export async function getKc2gMuf(): Promise<any> {
 const windows = new Set<(s: any) => void>()
 export function subscribeSnapshot(fn: (s: any) => void): () => void { windows.add(fn); setTimeout(() => fn({ ...snapshot })); return () => windows.delete(fn) }
 export async function selectPeer(peer: string | null): Promise<any> { snapshot.activePeer = peer; windows.forEach((fn) => fn({ ...snapshot })); return { ...snapshot } }
+// The FT contact, as the station would tell it.
+;(globalThis as any).__contact = (dxcall: string | null, dxgrid: string | null) => { snapshot.radio = { ...snapshot.radio, operatingMode: 'digital' } as any; snapshot.qso = dxcall ? ({ state: 'report', dxcall, dxgrid } as any) : null; windows.forEach((fn) => fn({ ...snapshot })) }
 export async function getOtaMapSpots(): Promise<any> { return [] }
 export async function getOtaSpots(): Promise<any> { return [] }
 export async function getOpeningsLog(): Promise<any> { return [] }
@@ -68,10 +74,11 @@ const SEEN = Object.fromEntries(['tempo-onboarded', 'nexus.features.wizardSeen',
   'nexus.shell.zoomResetDone', 'nexus-layout-offered', 'nexus.shell.osnSeen', 'nexus.shell.osnFiguresSeen', 'nexus.shell.osnHeardSeen'].map((k) => [k, '1']))
 // Every circle the map draws, as a point in the window: from the canvas's own transform and box, before any hit test.
 const RECORD = `(() => { const err = console.error; window.__errs = []; console.error = (...a) => { window.__errs.push(a.map(String).join(' ').slice(0, 400)); err(...a) }
-  const C = CanvasRenderingContext2D.prototype, arc = C.arc, clear = C.clearRect
+  const C = CanvasRenderingContext2D.prototype, arc = C.arc, clear = C.clearRect, fill = C.fillText
   const onMap = (c) => c?.parentElement?.classList.contains('map-canvas-wrap') && !c.hasAttribute('aria-hidden') && c.clientWidth > 0
-  window.__arcs = []
-  C.clearRect = function (...a) { if (onMap(this.canvas)) window.__arcs = []; return clear.apply(this, a) }
+  window.__arcs = []; window.__words = []
+  C.fillText = function (s, ...a) { if (onMap(this.canvas)) window.__words.push(String(s)); return fill.call(this, s, ...a) }
+  C.clearRect = function (...a) { if (onMap(this.canvas)) { window.__arcs = []; window.__words = [] } return clear.apply(this, a) }
   C.arc = function (x, y, r, ...a) { if (onMap(this.canvas)) { const p = this.getTransform().transformPoint(new DOMPoint(x, y)); window.__arcs.push([p.x / this.canvas.width, p.y / this.canvas.height]) } return arc.call(this, x, y, r, ...a) } })()`
 // A software renderer is refused the 3-D globe; the probe's Chrome has no other.
 const GPU = `(() => { for (const G of [WebGLRenderingContext, WebGL2RenderingContext]) { const get = G.prototype.getParameter; G.prototype.getParameter = function (p) { return p === 37446 ? 'ANGLE (probe)' : get.call(this, p) } } })()`
@@ -482,6 +489,97 @@ try {
     await shot(p, 'board-ft-3D')
     sayPanel('board ft 3-D', k)
     for (const x of judgePanel('board ft 3-D', k)) red(x)
+    await p.close()
+  })
+  // THE STATION YOU WORK: in English on the three maps, and the rows' reasons in every language.
+  const CONTACT = `document.querySelector('.map-path')?.textContent ?? ''`
+  const MENU = '.map-bar-layers-pop'
+  const box = (sel) => `(() => { const e = [...document.querySelectorAll('${sel}')].find((e) => e.getClientRects().length); if (!e) return null; const r = e.getBoundingClientRect(); return [r.x + Math.min(8, r.width / 2), r.y + r.height / 2] })()`
+  /** Each row that says why it draws nothing: its reason inside the row and the list, on nothing else of the row. */
+  const reasons = (p, row, why, list) => app.settle(p, `(() => {
+    const out = { said: 0, bad: [] }
+    const list = [...document.querySelectorAll('${list}')].find((e) => e.getClientRects().length).getBoundingClientRect()
+    for (const r of document.querySelectorAll('${row}')) {
+      const w = r.querySelector('${why}'); if (!w || !r.getClientRects().length || r.hasAttribute('data-unavailable')) continue
+      out.said++
+      const b = w.getBoundingClientRect(), o = r.getBoundingClientRect()
+      const name = w.textContent.slice(0, 40)
+      if (b.width < 20 || b.height < 6) out.bad.push(name + ': no room')
+      if (b.left < o.left - 1 || b.right > o.right + 1 || b.bottom > o.bottom + 1 || b.right > list.right + 1 || w.scrollWidth > w.clientWidth + 1 && w.clientWidth) out.bad.push(name + ': outside its row')
+      for (const x of r.querySelectorAll('label, input[type=range]')) { const q = x.getBoundingClientRect(); if (Math.min(q.right, b.right) - Math.max(q.left, b.left) > 1 && Math.min(q.bottom, b.bottom) - Math.max(q.top, b.top) > 1) out.bad.push(name + ': over ' + (x.textContent || 'the slider')) }
+    }
+    return out
+  })()`)
+  for (const lang of LOCALES) await part(`station ${lang}`, async () => {
+    const p = await open('connect', FLOOR, { 'nexus.locale': lang, 'nexus.connect.layersPanel.collapsed': '0' })
+    await pick(p, 2, 'world')
+    await until(p, 'Flat with its keys', keysReady('world'))
+    if (lang === 'en') for (const [name, n, kind] of MAPS) {
+      await pick(p, n, kind)
+      await until(p, `${name} with its keys`, keysReady(kind))
+      await p.evaluate(`window.__contact('DL1TST', 'JO31'); 1`)
+      await sleep(900)
+      const on = await p.evaluate(`({ words: window.__words.filter((w) => w === 'DL1TST').length, card: ${CONTACT} })`)
+      if (on.words !== 1) red(`station ${name}: the contact's call is written ${on.words} times on the map, expected once`)
+      if (!/DL1TST.*\d+°/.test(on.card)) red(`station ${name}: the corner reads "${on.card}", expected the contact and its bearing`)
+      await shot(p, `station-${name}`)
+      await p.evaluate(`window.__contact(null, null); 1`)
+      await sleep(900)
+      const off = await p.evaluate(`({ words: window.__words.filter((w) => w === 'DL1TST').length, card: ${CONTACT} })`)
+      if (off.words || off.card) red(`station ${name}: the contact ended and its line stayed`)
+      say(`station ${name}: ${on.card}`)
+    }
+    await click(p, await p.evaluate(box('.map-bar-layers button[aria-expanded]')))
+    await until(p, 'the Layers menu', `document.querySelector('${MENU}')`)
+    const menu = await reasons(p, '.map-bar-layer', '.map-bar-layer-why', MENU)
+    await shot(p, `menu-${lang}`)
+    if (!menu?.said) red(`station ${lang}: no layer in the menu says why it draws nothing`)
+    for (const x of menu?.bad ?? []) red(`station ${lang}, menu: ${x}`)
+    if (lang === 'en') {
+      await p.evaluate(`(() => { const s = document.createElement('style'); s.id = 'planted'; s.textContent = '.map-bar-layer[data-note] > .map-bar-layer-why { margin-top: -16px }'; document.head.appendChild(s); return 1 })()`)
+      if (!(await reasons(p, '.map-bar-layer', '.map-bar-layer-why', MENU))?.bad.length) red('CONTROL FAILED — a reason pulled up over its row was not caught')
+      else say('CONTROL — a reason pulled up over its row (caught)')
+      await p.evaluate(`document.getElementById('planted').remove(); 1`)
+      const n = async () => { await sleep(900); return p.evaluate('window.__arcs.length') }
+      await p.evaluate(`window.__contact('DL1TST', 'JO31'); 1`)
+      const all = await n()
+      const only = box('[data-layer="onlyStation"] input[type=checkbox]')
+      await p.evaluate(`document.querySelector('[data-layer="onlyStation"]')?.scrollIntoView({ block: 'nearest' }); 1`)
+      const at = await p.evaluate(only)
+      if (!at) red('station en: the menu has no Only the station you work')
+      else {
+        await click(p, at)
+        const one = await n()
+        const words = await p.evaluate(`window.__words.includes('DL1TST')`)
+        if (one > all - Object.keys(CALLS).length || !words) red(`station en: with Only the station you work on, ${one} circles of ${all} are drawn and the contact is ${words ? 'there' : 'gone'}`)
+        await shot(p, 'only-Beam-menu')
+        await click(p, await p.evaluate(only))
+        const back = await n()
+        if (back !== all) red(`station en: unticked, ${back} circles are drawn, ${all} before`)
+        say(`station en: ${all} circles, ${one} with Only the station you work, ${back} after`)
+        await click(p, await p.evaluate(only))
+        await p.call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+        await sleep(500)
+        await shot(p, 'only-Beam')
+        await p.evaluate(`window.__contact(null, null); 1`)
+        await sleep(600)
+        await shot(p, 'only-Beam-nobody')
+      }
+    }
+    await p.call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+    const panel = await reasons(p, '.map-layer', '.map-layer-note', '.map-layers')
+    await shot(p, `panel-${lang}`)
+    if (!panel?.said) red(`station ${lang}: no layer in the map's panel says why it draws nothing`)
+    for (const x of panel?.bad ?? []) red(`station ${lang}, panel: ${x}`)
+    say(`station ${lang}: ${menu?.said} reasons in the menu, ${panel?.said} in the panel`)
+    await p.close()
+  })
+  await part('station 3-D', async () => {
+    const p = await open('connect', FLOOR, {}, null, `${RECORD};${GPU}`)
+    await until(p, 'the 3-D globe', `document.querySelector('.globe3d-wrap canvas') || ([...document.querySelectorAll('.map-picker')].find((m) => m.getClientRects().length)?.children[1].click(), false)`)
+    await p.evaluate(`window.__contact('DL1TST', 'JO31'); 1`)
+    await sleep(3000)
+    await shot(p, 'station-3D')
     await p.close()
   })
   if (reds.length) code = 1

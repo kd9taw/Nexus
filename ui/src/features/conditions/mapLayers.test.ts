@@ -26,6 +26,11 @@ describe('the map bar’s layers', () => {
     expect(layerUnavailable(by('daynight'), true)).toBeNull()
   })
 
+  it('gives every layer a tip that says more than its name', () => {
+    for (const l of MAP_LAYERS) expect(l.tip().length, l.id).toBeGreaterThan(l.label().length)
+    expect(new Set(MAP_LAYERS.map((l) => l.tip())).size).toBe(MAP_LAYERS.length)
+  })
+
   it('every board pins known layers, at most six', () => {
     for (const id of [...CONDITIONS_BOARD_IDS, ...GALLERY_BOARD_IDS]) {
       const raw = conditionsFactoryBoard(id).settings?.[MAP_KEY]?.pins

@@ -4,6 +4,7 @@ import { Zap } from 'lucide-react'
 import type { OpeningView } from '../../types'
 import { modeClass } from './OpeningsLogPane'
 import { t } from '../../i18n'
+import { standingWords } from '../../openingAlert'
 import { fmtDistanceKm, useUnits } from '../../units'
 
 function agoLabel(secs: number): string {
@@ -30,6 +31,7 @@ export function OpeningStrip({
     <div className="opening-strips">
       {openings.map((o, i) => {
         const ago = agoLabel(o.onsetSecs)
+        const note = standingWords(o) ?? o.note
         return (
           <div
             className={`opening-strip${onBandClick ? ' is-clickable' : ''}`}
@@ -57,7 +59,7 @@ export function OpeningStrip({
                 opened: ago ? t('prop.opening.opened', { ago }) : '',
               })}
             </span>
-            {o.note && <span className="opening-note">{o.note}</span>}
+            {note && <span className="opening-note">{note}</span>}
           </div>
         )
       })}

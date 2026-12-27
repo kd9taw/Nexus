@@ -93,6 +93,13 @@ describe('the opening Basic lines', () => {
     expect(openingsLine(ctx('metric', { prop }))).toBe('6m OPEN SW — ~965 km, 5 stns.')
   })
 
+  it('a band that is only listed as open says so after either line', () => {
+    const listed = { openings: [{ ...opening(), standing: 'unknown' }] } as unknown as PaneContext['prop']
+    const words = 'Active; whether it is more than usual is not known.'
+    expect(openingsLine(ctx('metric', { prop: listed }))).toBe(`6m OPEN SW — ~965 km, 5 stns. ${words}`)
+    expect(esNowcastLine(ctx('metric', { prop: listed }))).toBe(`6m OPEN SW — ~965 km Sporadic-E, 5 stns. ${words}`)
+  })
+
   it('Es nowcast: the reach of the Es opening in the chosen unit', () => {
     expect(esNowcastLine(ctx('imperial', { prop }))).toBe('6m OPEN SW — ~600 mi Sporadic-E, 5 stns.')
     expect(esNowcastLine(ctx('metric', { prop }))).toBe('6m OPEN SW — ~965 km Sporadic-E, 5 stns.')

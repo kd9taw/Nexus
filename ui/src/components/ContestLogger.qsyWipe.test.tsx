@@ -57,8 +57,9 @@ const at = (dialMhz: number, rigKeyed = false, shared?: { rev: number; call: str
     ...(shared ? { contestEntry: { rev: shared.rev, contact: 0, call: shared.call, fields: {}, marks: null } } : {}),
   }) as unknown as AppSnapshot
 
-const entry = (snap: AppSnapshot, logger: boolean, satellite: string | null = null, dopplerTracking = false, fd = party()) => (
+const entry = (snap: AppSnapshot, logger: boolean, satellite: string | null = null, dopplerTracking = false, fd = party(), onEntryCall?: (call: string) => void) => (
   <ContestLargeEntry
+    onEntryCall={onEntryCall}
     snap={snap}
     fieldDay={fd}
     fdActive
@@ -84,6 +85,16 @@ beforeEach(() => {
 afterEach(() => {
   setQsyWipe(false)
   vi.useRealTimers()
+})
+
+it('the entry reports its call once it stands, for the maps, and withdraws it when it goes', async () => {
+  const heard = vi.fn()
+  const view = render(entry(at(14.025), false, null, false, party(), heard))
+  fireEvent.change(callBox(), { target: { value: 'K9AAA' } })
+  await wait(400)
+  expect(heard).toHaveBeenLastCalledWith('K9AAA')
+  view.unmount()
+  expect(heard).toHaveBeenLastCalledWith('')
 })
 
 describe('the QSY wipe on the Contest screen and in the logger window', () => {
