@@ -308,6 +308,25 @@ fn exchange(
     before_write: Option<BeforeWrite>,
     done: impl Fn(&str) -> bool,
 ) -> std::io::Result<String> {
+    exchange_kept(
+        addr,
+        line,
+        deadline_ms,
+        before_write,
+        &Cell::new(None),
+        done,
+    )
+}
+
+/// [`exchange`], leaving in `unanswered` the connection of a command that got no answer in time.
+fn exchange_kept(
+    addr: &str,
+    line: &str,
+    deadline_ms: u64,
+    before_write: Option<BeforeWrite>,
+    unanswered: &Cell<Option<TcpStream>>,
+    done: impl Fn(&str) -> bool,
+) -> std::io::Result<String> {
     let started = Instant::now();
     let mut deadline = None;
     let held = Cell::new(false);
@@ -328,10 +347,11 @@ fn exchange(
                     }
                 }
             };
-            (
-                wrote.and_then(|()| read_answer(s, line, by, deadline_ms, &done)),
-                true,
-            )
+            let result = wrote.and_then(|()| read_answer(&mut s, line, by, deadline_ms, &done));
+            if matches!(&result, Err(e) if e.kind() == std::io::ErrorKind::TimedOut) {
+                unanswered.set(Some(s));
+            }
+            (result, true)
         }
         Err(e) => (Err(e), false),
     };
@@ -373,7 +393,7 @@ fn is_drop(kind: std::io::ErrorKind) -> bool {
 /// [`exchange`] once the line is written: read the answer until `deadline` (`deadline_ms` is the
 /// same limit as the message gives it).
 fn read_answer(
-    mut s: TcpStream,
+    s: &mut TcpStream,
     line: &str,
     deadline: Instant,
     deadline_ms: u64,
@@ -429,9 +449,24 @@ fn read_answer(
 /// `RPRT -11` a function the backend does not implement, `RPRT -6` an I/O error on the serial
 /// link to the controller.
 fn command(addr: &str, line: &str, before_write: Option<BeforeWrite>) -> std::io::Result<()> {
-    let reply = exchange(addr, line, CMD_DEADLINE_MS, before_write, |text| {
-        whole(text, 1)
-    })?;
+    command_kept(addr, line, before_write, &Cell::new(None))
+}
+
+/// [`command`], with [`exchange_kept`]'s `unanswered`.
+fn command_kept(
+    addr: &str,
+    line: &str,
+    before_write: Option<BeforeWrite>,
+    unanswered: &Cell<Option<TcpStream>>,
+) -> std::io::Result<()> {
+    let reply = exchange_kept(
+        addr,
+        line,
+        CMD_DEADLINE_MS,
+        before_write,
+        unanswered,
+        |text| whole(text, 1),
+    )?;
     let rprt = reply
         .lines()
         .map(str::trim)
@@ -473,7 +508,8 @@ fn write_move(
     again: Option<u64>,
 ) -> (Option<u64>, std::io::Result<()>) {
     let written = Cell::new(None);
-    let result = command(
+    let unanswered = Cell::new(None);
+    let result = command_kept(
         addr,
         line,
         Some(&|order: &mut Order| {
@@ -491,12 +527,42 @@ fn write_move(
             written.set(Some(at));
             Ok(())
         }),
+        &unanswered,
     );
+    if let Some(s) = unanswered.take() {
+        listen_on(addr, asked, s);
+    }
     if written.get().is_none() || !order().stopped_since(addr, asked) {
         return (written.get(), result);
     }
     let result = settle(addr).and_then(|()| Err(std::io::Error::other(STOPPED)));
     (written.get(), result)
+}
+
+/// How long a move nobody answered in time is still listened for.
+const LATE_MOVE_FOR: Duration = Duration::from_secs(60);
+
+/// A move that got no answer in time can still wait in rotctld, behind the position reads of a slow
+/// controller, and run after a STOP that went out meanwhile (seen on 4.6.5: 3.8 s after the `S`,
+/// for a move given up before the STOP was pressed). rotctld answers it when it has run, so its
+/// connection `s` is listened on, on a thread of its own, and the mast is then put right behind it.
+///
+/// ⚠️ Nexus's half of the connection is closed first, as it always was at this point: a server that
+/// serves one connection at a time must not be kept from hearing the STOP.
+fn listen_on(addr: &str, asked: AskedAt, mut s: TcpStream) {
+    let _ = s.shutdown(std::net::Shutdown::Write);
+    let addr = addr.to_string();
+    let _ = std::thread::Builder::new()
+        .name("rotator-late-move".into())
+        .spawn(move || {
+            let by = Instant::now() + LATE_MOVE_FOR;
+            let heard = read_answer(&mut s, "P", by, 0, |text| whole(text, 1));
+            let never = matches!(&heard, Err(e) if e.kind() == std::io::ErrorKind::TimedOut);
+            drop(s);
+            if !never && order().stopped_since(&addr, asked) {
+                let _ = settle(&addr);
+            }
+        });
 }
 
 /// Behind a move that a STOP overtook: leave the mast as the operator last asked for it.
@@ -2445,6 +2511,65 @@ mod tests {
         lock.with(|s| s.hold_s = false);
         mover.join().expect("the old move").expect_err("stopped");
         assert_eq!(lock.ran().last(), Some(&new), "{:?}", lock.ran());
+    }
+
+    /// ⭐ A move Nexus gave up waiting for can still run in rotctld, long after: a STOP pressed since,
+    /// or while Nexus was still waiting, has its `S` behind it all the same.
+    #[test]
+    fn a_move_that_runs_long_after_it_was_given_up_is_stopped() {
+        std::thread::scope(|s| {
+            for stopped_first in [false, true] {
+                s.spawn(move || {
+                    let lock = Lock::default();
+                    let rotctld = lock.clone();
+                    let (addr, _rx, _end) = crowd(move |cmd| rotctld.answer(cmd));
+                    let (old, mover) = on_its_way(&addr, &lock, 10.0);
+                    if stopped_first {
+                        stop(&addr).expect("RPRT 0");
+                    }
+                    mover.join().expect("the move").expect_err("no answer");
+                    if !stopped_first {
+                        stop(&addr).expect("RPRT 0");
+                    }
+                    let before = lock.ran().len();
+                    lock.run(&old);
+                    lock.until(|s| s.ran.len() >= before + 2);
+                    let ran = lock.ran();
+                    assert_eq!(ran.last().map(String::as_str), Some("S"), "{ran:?}");
+                });
+            }
+        });
+    }
+
+    /// …and with no STOP nothing follows it, nor is a server that serves one connection at a time
+    /// kept from the next command.
+    #[test]
+    fn a_move_given_up_does_not_hold_its_connection() {
+        let l = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
+        let addr = l.local_addr().expect("its address").to_string();
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            for s in l.incoming() {
+                let mut s = std::io::BufReader::new(s.expect("a connection"));
+                let mut line = String::new();
+                // Says nothing to a move, and serves the next connection once this one has ended.
+                while s.read_line(&mut line).is_ok_and(|n| n > 0) {
+                    let _ = tx.send(line.trim().to_string());
+                    if line == "S\n" {
+                        let _ = s.get_mut().write_all(b"RPRT 0\n");
+                    }
+                    line.clear();
+                }
+            }
+        });
+        point_azel(&addr, 10.0, 30.0).expect_err("no answer");
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(
+            rx.try_iter().collect::<Vec<String>>(),
+            ["P 10.0 30.0"],
+            "nobody pressed STOP"
+        );
+        stop(&addr).expect("the STOP is heard");
     }
 
     /// A new move the rotator refuses leaves nothing to go to: the old one behind it is stopped.
