@@ -95,4 +95,19 @@ describe('the station the maps follow, as the main window tells it', () => {
     await typeIn('.jtty-host', 'M0NEW')
     await waitFor(() => expect(mapFollow().contact?.call).toBe('M0NEW'))
   })
+
+  it('is the call typed in the contest logger window, once it stands there', async () => {
+    const { APP_SNAPSHOT } = await import('./appCockpits.testkit')
+    const phone = { ...APP_SNAPSHOT, radio: { ...APP_SNAPSHOT.radio, operatingMode: 'phone' } }
+    now.snap = phone
+    window.location.hash = '#needed'
+    render(<App />)
+    await waitFor(() => expect(document.querySelector('.app.loading')).toBeNull())
+    expect(mapFollow().contact).toBeNull()
+    await act(async () => now.push({ ...phone, contestEntry: { rev: 1, contact: 0, call: 'n0c', fields: {}, marks: null } }))
+    expect(mapFollow().contact).toBeNull()
+    await waitFor(() => expect(mapFollow().contact?.call).toBe('N0C'))
+    await act(async () => now.push(phone))
+    await waitFor(() => expect(mapFollow().contact).toBeNull())
+  })
 })

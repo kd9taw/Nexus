@@ -302,6 +302,28 @@ describe('the 2-D Layers panel', () => {
     })
   }
 
+  it('an empty calendar of DXpeditions did not answer; one with none workable did', async () => {
+    const m = await map({ prop: PROP })
+    const box = m.row('dxped')!.querySelector<HTMLInputElement>('input[type=checkbox]')!
+    if (!box.checked) await act(async () => void fireEvent.click(box))
+    const said = () => m.row('dxped')!.querySelector('.map-layer-note')?.textContent
+    expect(said()).toBe(t('map.layer.why.noData'))
+    await m.again({ prop: { ...PROP, dxpeditions: { workableNow: [], active: [], upcoming: [{ call: 'VP8XYZ' }] } } as never })
+    expect(said()).toBe(t('map.layer.why.noDxped'))
+  })
+
+  it('a layer ticked again waits for its answer again', async () => {
+    vi.mocked(api.getOtaMapSpots).mockResolvedValue([])
+    const m = await map({ intent: 'pota' })
+    const said = () => m.row('ota')!.querySelector('.map-layer-note')?.textContent
+    expect(said()).toBe(t('map.layer.why.noParks'))
+    vi.mocked(api.getOtaMapSpots).mockReturnValue(new Promise(() => {}))
+    const box = m.row('ota')!.querySelector<HTMLInputElement>('input[type=checkbox]')!
+    await act(async () => void fireEvent.click(box))
+    await act(async () => void fireEvent.click(box))
+    expect(said()).toBe(t('map.layer.why.noData'))
+  })
+
   it('with every feed answering, an empty one is a fact', async () => {
     const m = await map({ prop: { ...PROP, spots: [] }, xrayLong: 1e-7 })
     const said = { liveSpots: 'noSpots', txPaths: 'notHeard', openings: 'noOpening', flare: 'noFlare' } as const
