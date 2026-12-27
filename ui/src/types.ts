@@ -2322,6 +2322,9 @@ export interface RadioStatus {
   txVfoAUnconfirmed?: boolean
   /** …or that it has not confirmed the split behind VFO A. */
   txSplitUnconfirmed?: boolean
+  /** The lock is an XIT Nexus only remembers from before a change of radio: the radio may have lost it, and
+   *  without it, or with another it may have, the next over is outside the licence. Absent when false. */
+  txXitRemembered?: boolean
   /** The licence lock is the data MODE alone: the same over in another mode would key. `rule`
    *  names why — wider than 2.8 kHz below 28.3 MHz, faster than 300 baud on 2200 m and 630 m, or
    *  MSK144's signal at its fixed 1500 Hz centre — and `mode` is the mode as picked ("Q65-30E").

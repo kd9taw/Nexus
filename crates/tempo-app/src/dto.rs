@@ -2369,6 +2369,12 @@ pub struct RadioStatus {
     /// that and never names the licence. Skipped when false.
     #[serde(default, skip_serializing_if = "is_false")]
     pub tx_on_downlink: bool,
+    /// The licence lock is an XIT Nexus only remembers from before a change of radio
+    /// (`Engine::remembered_xit_refused`): with the one shown the next over would be legal, and
+    /// without it, or with another the radio may have, not. `tx_allowed` is false with it, and the
+    /// cockpit says what helps. Skipped when false.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub tx_xit_remembered: bool,
     /// The licence lock is the data MODE alone, and the rule that refuses it
     /// (`Engine::data_mode_refusal`): the same over in another mode would key. `tx_allowed` is
     /// false with it, and the cockpit names the rule and the mode instead of "this frequency is
