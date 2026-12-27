@@ -800,7 +800,8 @@ fn or_again(
 }
 
 /// Send the `S` of a STOP again until the rotator takes it, or until one of these ends it:
-/// - ⏱ `until` is past: [`STOP_AGAIN_FOR`] after the STOP, and no `S` is written later;
+/// - ⏱ `until` is past: [`STOP_AGAIN_FOR`] after Nexus learned that the STOP was not taken, and no
+///   `S` is written later;
 /// - another STOP was pressed, which is tried on its own;
 /// - a newer move was WRITTEN, which is not this STOP's to end. One only asked for ends nothing: with
 ///   rotctld still away it fails as the STOP did, and the mast would go on turning from before.
