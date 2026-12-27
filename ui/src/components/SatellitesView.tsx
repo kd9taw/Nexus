@@ -61,6 +61,7 @@ import {
 } from '../api'
 import { patchPanelSettings } from '../settings/panelSettings'
 import { NEED_CHIP } from '../features/needVisuals'
+import { rotorStopPressed } from '../features/rotorAsked'
 import { SAT_VFO_MAPS, satVfoLabel, satVfoPair } from '../features/satVfo'
 import { isSatChased, satChaseKeys, satChasingSet, toggleSatChasing } from '../features/satChase'
 import { isGoneStatus, isInOrbitStatus, satBirdHealth, satExcludedHealth } from '../features/satHealth'
@@ -3012,6 +3013,7 @@ export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLog
       )
   }
   const disarmTrack = () => {
+    rotorStopPressed()
     stopSatTrack()
       .then(() => {
         setTrack(null)

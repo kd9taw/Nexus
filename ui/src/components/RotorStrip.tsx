@@ -29,6 +29,7 @@ import { magneticDeg } from '../grid'
 import { pushToast } from '../toast'
 import { t } from '../i18n'
 import { pollSingleFlight } from '../singleFlight'
+import { rotorStopPressed } from '../features/rotorAsked'
 import { CompassDial } from '../features/widgets/radio/CompassDial'
 
 /** The strip's annunciator plates — what the chip is, in the shortest form that fits a cockpit
@@ -257,6 +258,7 @@ export function RotorStrip({ active = true, targetCall, onPointAt, onOpenSetting
             style={chipStyle}
             aria-label={t('rotor.strip.trackStop.aria')}
             onClick={() => {
+              rotorStopPressed()
               stopSatTrack()
                 .then(() => setSatTrack(null))
                 .catch((e) =>
@@ -434,6 +436,7 @@ export function RotorStrip({ active = true, targetCall, onPointAt, onOpenSetting
         type="button"
         style={chipStyle}
         onClick={() => {
+          rotorStopPressed()
           // ALWAYS stop the track first (no-op when idle): the local satTrack
           // poll is up to 2 s stale, and a bare rotor stop inside that window
           // would be undone by the loop's next 3 s tick. Belt-and-braces halt.

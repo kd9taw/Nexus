@@ -27,6 +27,7 @@
 // lining the beam up for a pile-up had no way to tell. It now aims at the station's own grid or
 // callbook position when Nexus knows one, and the toast says which it got (`pointedTo`).
 import { getMoonStatus, getSatTrackStatus, pointRotatorAtCall, stopSatTrack } from '../api'
+import { rotorMoveAsked } from '../features/rotorAsked'
 import { pushToast } from '../toast'
 import { t } from '../i18n'
 import type { PointedAt } from '../types'
@@ -65,8 +66,10 @@ export async function stopSteeringTracker(): Promise<void> {
 /** The strip's `onPointAt` for a cockpit. */
 export function rotorPointAt(): (call: string, longPath?: boolean) => void {
   return (call, longPath = false) => {
+    const stands = rotorMoveAsked()
     stopSteeringTracker()
-      .then(() => pointRotatorAtCall(call, longPath))
+      // A STOP pressed meanwhile, or a newer move: nothing is sent, and there is nothing to report.
+      .then(() => (stands() ? pointRotatorAtCall(call, longPath) : Promise.reject()))
       .then((pointed: PointedAt | null | undefined) =>
         // A browser gets nothing back: the station resolves it.
         pushToast(
@@ -86,11 +89,12 @@ export function rotorPointAt(): (call: string, longPath?: boolean) => void {
           'info',
         ),
       )
-      .catch((e) =>
+      .catch((e) => {
+        if (!stands()) return
         pushToast(
           t('cw.rotator.failed', { error: e instanceof Error ? e.message : String(e) }),
           'error',
-        ),
-      )
+        )
+      })
   }
 }

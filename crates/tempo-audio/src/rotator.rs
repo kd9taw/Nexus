@@ -24,7 +24,8 @@
 //! ("An incomplete reply is an ERROR … so callers never treat a partial or timed-out answer as
 //! success") was the rule this module was missing.
 
-use std::collections::HashMap;
+use std::cell::Cell;
+use std::collections::{BTreeMap, HashMap};
 use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::sync::Mutex;
@@ -140,14 +141,56 @@ fn connect(addr: &str) -> std::io::Result<TcpStream> {
     Ok(s)
 }
 
-/// How many times [`stop`] has been called for the rotctld at each address, so that a move whose
-/// connection was dropped is never sent again behind a STOP ([`exchange`]).
-static STOPS: Mutex<Option<HashMap<String, u64>>> = Mutex::new(None);
-
-fn stops(addr: &str) -> u64 {
-    let map = STOPS.lock().unwrap_or_else(|e| e.into_inner());
-    map.as_ref().and_then(|m| m.get(addr).copied()).unwrap_or(0)
+/// In what order this Nexus stopped and moved each rotctld: one count, going up at every [`stop`]
+/// and every move written, and where in it the last of each stands per address.
+struct Order {
+    count: u64,
+    stopped: BTreeMap<String, u64>,
+    moved: BTreeMap<String, u64>,
 }
+
+static ORDER: Mutex<Order> = Mutex::new(Order {
+    count: 0,
+    stopped: BTreeMap::new(),
+    moved: BTreeMap::new(),
+});
+
+fn order() -> std::sync::MutexGuard<'static, Order> {
+    ORDER.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl Order {
+    fn next(&mut self) -> u64 {
+        self.count += 1;
+        self.count
+    }
+
+    fn stopped_since(&self, addr: &str, asked: AskedAt) -> bool {
+        self.stopped.get(addr).is_some_and(|at| *at > asked.0)
+    }
+}
+
+/// The moment a move was asked for, to be read ONCE, when the operator or a tracker asks
+/// ([`asked_now`]), and handed to every command that carries the move out.
+///
+/// ⭐ **A move asked for before a STOP is never written after it.** A hand move is up to three
+/// commands (`\dump_state`, `p`, `P`), and the first two can take seconds. A moment read afresh
+/// for the `P` is later than a STOP pressed meanwhile, and the mast then started after the STOP.
+#[derive(Clone, Copy, Debug)]
+pub struct AskedAt(u64);
+
+/// The moment of a move asked for now ([`AskedAt`]).
+pub fn asked_now() -> AskedAt {
+    AskedAt(order().count)
+}
+
+/// Why a move ended when the rotator was stopped after it was asked for.
+const STOPPED: &str = "the rotator was stopped after this move was asked for, so the move was \
+                       given up";
+
+/// Asked with [`ORDER`] held, right before the line is written, so no STOP can be counted between
+/// the look and the write. An `Err` is the exchange's result, and nothing is written.
+type BeforeWrite<'a> = &'a dyn Fn(&mut Order) -> std::io::Result<()>;
 
 /// Send `line` and read the daemon's answer to it, reading until the reply is COMPLETE rather
 /// than taking one gulp: rotctld can split a line across reads, and half of `RPRT 0` is not an
@@ -158,10 +201,15 @@ fn stops(addr: &str) -> u64 {
 /// line whatever was asked. Nothing at all by the deadline is an ERROR — never an empty string
 /// a caller might read as an ack.
 fn ask(addr: &str, line: &str, want_lines: usize, deadline_ms: u64) -> std::io::Result<String> {
-    exchange(addr, line, deadline_ms, |text| {
-        let complete = text.lines().filter(|l| !l.trim().is_empty()).count();
-        complete >= want_lines || text.lines().any(|l| l.trim_start().starts_with("RPRT"))
+    exchange(addr, line, deadline_ms, None, |text| {
+        whole(text, want_lines)
     })
+}
+
+/// [`ask`]'s rule for when a reply is whole.
+fn whole(text: &str, want_lines: usize) -> bool {
+    let complete = text.lines().filter(|l| !l.trim().is_empty()).count();
+    complete >= want_lines || text.lines().any(|l| l.trim_start().starts_with("RPRT"))
 }
 
 /// [`ask`] with its own rule for when a reply is whole: `done` is asked of everything read so
@@ -172,35 +220,59 @@ fn ask(addr: &str, line: &str, want_lines: usize, deadline_ms: u64) -> std::io::
 /// (4.6.5, and the bundled 4.7.1) closes a finished connection's socket three times over, and when
 /// the next connection has been given the same descriptor in between, the later closes land on
 /// that one: it is reset within a few milliseconds, on a link and a rotator with nothing wrong.
-/// Seen on 4.6.5 about once in 2,000 commands sent back to back on a busy computer. A refusal, a silence and a refused connection are not this and are never sent again. Every
-/// command here may be sent twice (a `P` names a place, not a step), except behind a [`stop`]:
-/// the resend would set the mast moving again after the operator stopped it. Both connections
-/// share one deadline for the answer.
+/// Seen on 4.6.5 about once in 2,000 commands sent back to back on a busy computer. A refusal, a
+/// silence and a refused connection are not this and are never sent again. Every command here may
+/// be sent twice (a `P` names a place, not a step), except behind a [`stop`]: the resend would set
+/// the mast moving again after the operator stopped it. `before_write` decides that, for the first
+/// try as for the second ([`send_move`]). Both connections share one deadline for the answer.
 fn exchange(
     addr: &str,
     line: &str,
     deadline_ms: u64,
+    before_write: Option<BeforeWrite>,
     done: impl Fn(&str) -> bool,
 ) -> std::io::Result<String> {
     let started = Instant::now();
-    let stops_before = stops(addr);
     let mut deadline = None;
+    let held = Cell::new(false);
     let mut attempt = || match connect(addr) {
-        Ok(s) => {
+        Ok(mut s) => {
             let by = *deadline
                 .get_or_insert_with(|| Instant::now() + Duration::from_millis(deadline_ms));
-            (converse(s, line, by, deadline_ms, &done), true)
+            let wrote = match before_write {
+                None => s.write_all(line.as_bytes()),
+                Some(look) => {
+                    let mut order = order();
+                    match look(&mut order) {
+                        Ok(()) => s.write_all(line.as_bytes()),
+                        Err(e) => {
+                            held.set(true);
+                            Err(e)
+                        }
+                    }
+                }
+            };
+            (
+                wrote.and_then(|()| read_answer(s, line, by, deadline_ms, &done)),
+                true,
+            )
         }
         Err(e) => (Err(e), false),
     };
     let (mut result, mut connected) = attempt();
-    let is_move = line.starts_with('P');
-    if connected && dropped(&result) && !(is_move && stops(addr) != stops_before) {
+    if connected && dropped(&result) {
         let again = attempt();
         // Dropped again, or nobody there now: the first answer says what happened.
         if again.1 && !dropped(&again.0) {
             (result, connected) = again;
+            if result.is_ok() {
+                watch::note_rescue(addr);
+            }
         }
+    }
+    // A command Nexus itself held back says nothing about the link.
+    if held.get() {
+        return result;
     }
     let heard = watch::heard(&result, connected, deadline_ms);
     watch::note(addr, line, heard, started.elapsed());
@@ -210,25 +282,27 @@ fn exchange(
 
 /// Did rotctld drop the connection, rather than answer, refuse or keep silent?
 fn dropped(result: &std::io::Result<String>) -> bool {
-    use std::io::ErrorKind::{BrokenPipe, ConnectionAborted, ConnectionReset, UnexpectedEof};
-    result.as_ref().is_err_and(|e| {
-        matches!(
-            e.kind(),
-            UnexpectedEof | ConnectionReset | ConnectionAborted | BrokenPipe
-        )
-    })
+    result.as_ref().is_err_and(|e| is_drop(e.kind()))
 }
 
-/// [`exchange`] once the connection is up: write the line, read the answer until `deadline`
-/// (`deadline_ms` is the same limit as the message gives it).
-fn converse(
+/// The ways a dropped connection reads: closed, or reset.
+fn is_drop(kind: std::io::ErrorKind) -> bool {
+    use std::io::ErrorKind::{BrokenPipe, ConnectionAborted, ConnectionReset, UnexpectedEof};
+    matches!(
+        kind,
+        UnexpectedEof | ConnectionReset | ConnectionAborted | BrokenPipe
+    )
+}
+
+/// [`exchange`] once the line is written: read the answer until `deadline` (`deadline_ms` is the
+/// same limit as the message gives it).
+fn read_answer(
     mut s: TcpStream,
     line: &str,
     deadline: Instant,
     deadline_ms: u64,
     done: impl Fn(&str) -> bool,
 ) -> std::io::Result<String> {
-    s.write_all(line.as_bytes())?;
     let mut out = Vec::with_capacity(64);
     let mut buf = [0u8; 256];
     loop {
@@ -278,8 +352,10 @@ fn converse(
 /// diagnosis: `RPRT -1` is an out-of-range bearing (a Green Heron refuses past 359.9°),
 /// `RPRT -11` a function the backend does not implement, `RPRT -6` an I/O error on the serial
 /// link to the controller.
-fn command(addr: &str, line: &str) -> std::io::Result<()> {
-    let reply = ask(addr, line, 1, CMD_DEADLINE_MS)?;
+fn command(addr: &str, line: &str, before_write: Option<BeforeWrite>) -> std::io::Result<()> {
+    let reply = exchange(addr, line, CMD_DEADLINE_MS, before_write, |text| {
+        whole(text, 1)
+    })?;
     let rprt = reply
         .lines()
         .map(str::trim)
@@ -298,6 +374,43 @@ fn command(addr: &str, line: &str) -> std::io::Result<()> {
         code: rprt_code(rprt),
         text: format!("the rotator refused {:?}: {rprt}", line.trim()),
     }))
+}
+
+/// Send a `P` that was asked for at `asked`, unless the rotator was stopped since.
+///
+/// ⚠️ **A STOP can overtake a move that is already written.** rotctld runs one command at a time
+/// and hands its lock to whichever client gets there first, so while a position read holds it, an
+/// `S` sent after a `P` can run before it, and the mast then starts after the STOP (rotctld 4.6.5
+/// on a GS-232B: 6 of 170 with the STOP pressed while the move waited). So when a STOP came after
+/// this move was written, the rotator is stopped once more behind it. A newer move is left alone:
+/// it was asked for after the STOP, and it has already replaced this one's target.
+fn send_move(addr: &str, line: &str, asked: AskedAt) -> std::io::Result<()> {
+    let written = Cell::new(None);
+    let result = command(
+        addr,
+        line,
+        Some(&|order: &mut Order| {
+            if order.stopped_since(addr, asked) {
+                return Err(std::io::Error::other(STOPPED));
+            }
+            let at = order.next();
+            order.moved.insert(addr.to_string(), at);
+            written.set(Some(at));
+            Ok(())
+        }),
+    );
+    if written.get().is_none() || !order().stopped_since(addr, asked) {
+        return result;
+    }
+    let newest = |order: &mut Order| {
+        if order.moved.get(addr).copied() == written.get() {
+            Ok(())
+        } else {
+            Err(std::io::Error::other(STOPPED))
+        }
+    };
+    command(addr, "S\n", Some(&newest))?;
+    Err(std::io::Error::other(STOPPED))
 }
 
 /// The number in an `RPRT <n>` line.
@@ -376,27 +489,43 @@ pub fn forget_controller(addr: &str) {
 
 /// Point the rotator at `az_deg` via rotctld at `addr` (host:port). `Ok` only on `RPRT 0`.
 pub fn point(addr: &str, az_deg: f64) -> std::io::Result<()> {
-    command(addr, &point_line(az_deg))
+    send_move(addr, &point_line(az_deg), asked_now())
 }
 
 /// Point the rotator at `az_deg`/`el_deg` via rotctld at `addr` (host:port). `Ok` only on
 /// `RPRT 0`. The az/el twin of [`point`] for satellite tracking on an elevation-capable rotor.
 pub fn point_azel(addr: &str, az_deg: f64, el_deg: f64) -> std::io::Result<()> {
-    command(addr, &point_line_azel(az_deg, el_deg))
+    point_azel_since(addr, asked_now(), az_deg, el_deg)
 }
 
-/// Stop rotation immediately (rotctld `S`). Checked like any other command: a backend that
+/// [`point_azel`] for a move asked for at `asked`: not sent when the rotator was stopped since.
+pub fn point_azel_since(
+    addr: &str,
+    asked: AskedAt,
+    az_deg: f64,
+    el_deg: f64,
+) -> std::io::Result<()> {
+    send_move(addr, &point_line_azel(az_deg, el_deg), asked)
+}
+
+/// Stop rotation immediately (rotctld `S`), because the operator asked for it: every move asked
+/// for before this is given up ([`AskedAt`]). Checked like any other command: a backend that
 /// refuses `S` used to report a successful STOP, which is the one answer a stop must never
 /// give — the operator walks away believing the mast is halted.
 pub fn stop(addr: &str) -> std::io::Result<()> {
-    // Counted BEFORE it is sent: a move that loses its connection from here on stays lost.
-    *STOPS
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .get_or_insert_with(HashMap::new)
-        .entry(addr.to_string())
-        .or_insert(0) += 1;
-    command(addr, "S\n")
+    // Counted BEFORE it is sent: from here on no move asked for earlier is written.
+    {
+        let mut order = order();
+        let at = order.next();
+        order.stopped.insert(addr.to_string(), at);
+    }
+    halt(addr)
+}
+
+/// The same `S` when nobody pressed STOP: a satellite pass halting its own mast at its end, before
+/// the park the operator configured. It gives up no move.
+pub fn halt(addr: &str) -> std::io::Result<()> {
+    command(addr, "S\n", None)
 }
 
 /// Read the rotator's position: `(azimuth, elevation)` in degrees, elevation `None` when the
@@ -425,13 +554,23 @@ pub fn read_position(addr: &str) -> std::io::Result<(f64, Option<f64>)> {
             };
             std::io::Error::new(
                 kind,
-                format!(
-                    "the rotator does not report its position: {:?}",
-                    reply.trim()
-                ),
+                Refused {
+                    code: rprt_code(reply.trim()),
+                    text: format!(
+                        "the rotator does not report its position: {:?}",
+                        reply.trim()
+                    ),
+                },
             )
         })?;
     Ok((az, nums.next().and_then(|l| l.parse::<f64>().ok())))
+}
+
+/// Did [`read_position`] fail on an ANSWER, rather than on silence, a dropped connection, or
+/// Hamlib's word that the controller did not answer it (`RPRT -5`, `RPRT -6`)?
+fn answered_without_position(e: &std::io::Error) -> bool {
+    use std::io::ErrorKind::{Other, Unsupported};
+    matches!(e.kind(), Unsupported | Other) && !matches!(refusal_code(e), Some(-5 | -6))
 }
 
 /// Current azimuth, or `None` on any failure — the polling surfaces show "—" rather than
@@ -559,9 +698,23 @@ fn dump_state_done(text: &str) -> bool {
 /// controller) answers late, and reading "no answer" as "no elevation axis" would send a G-5500
 /// the `P <az> 0` this module stopped sending. An unreachable daemon is an `Err` too.
 pub fn read_limits(addr: &str) -> std::io::Result<Option<Limits>> {
-    match exchange(addr, "\\dump_state\n", POLL_DEADLINE_MS, dump_state_done) {
+    match ask_limits(addr) {
+        Err(e) if is_drop(e.kind()) => Ok(None),
+        said => said,
+    }
+}
+
+/// [`read_limits`], with a hang-up still the `Err` it is: a rotctld that has declared before did
+/// not take it back by dropping a connection ([`declared_limits`]).
+fn ask_limits(addr: &str) -> std::io::Result<Option<Limits>> {
+    match exchange(
+        addr,
+        "\\dump_state\n",
+        POLL_DEADLINE_MS,
+        None,
+        dump_state_done,
+    ) {
         Ok(reply) => Ok(parse_limits(&reply)),
-        Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => Ok(None),
         Err(e) if e.kind() == std::io::ErrorKind::TimedOut => Err(std::io::Error::new(
             std::io::ErrorKind::TimedOut,
             format!(
@@ -585,10 +738,10 @@ pub fn read_limits(addr: &str) -> std::io::Result<Option<Limits>> {
 /// connection was hung up on. Hamlib's own rotctld answers from memory, without the serial line,
 /// so a declaration is never taken as the answer to come: it is asked on every poll as it always
 /// was, and a model changed in Settings is seen on the next poll. A rotctld that HAS declared and
-/// is then caught busy (another program's command on a slow controller) is answered with what it
-/// declared last, and asked again on the next poll; the timeout is not remembered. Only a server
-/// that declared nothing, or has never answered, is left alone this long, and
-/// [`forget_controller`] (a new rotctld on the address) forgets all of it at once.
+/// is then caught busy (another program's command on a slow controller), or drops the connection,
+/// is answered with what it declared last, and asked again on the next poll; that is not
+/// remembered. Only a server that declared nothing, or has never answered, is left alone this
+/// long, and [`forget_controller`] (a new rotctld on the address) forgets all of it at once.
 const UNDECLARED_FOR: Duration = Duration::from_secs(300);
 
 /// What [`declared_limits`] knows of the rotctld at one address.
@@ -606,9 +759,10 @@ static ASKED: Mutex<Option<HashMap<String, Asked>>> = Mutex::new(None);
 /// [`read_limits`], with what the rotctld at `addr` said before. A server that declared nothing,
 /// or has never answered, is not asked again for [`UNDECLARED_FOR`]: the remembered outcome is
 /// returned at once, in the same shape. A server that declared and then does not answer (a busy
-/// Hamlib rotctld) is answered with its last declaration, never with a timeout, so nothing is
-/// assumed about it ([`with_reported_elevation`]). What the Rotor pane's poll ([`latest_limits`]),
-/// a manual move ([`point_keeping`]) and the Moon follow ([`effective_limits`]) ask.
+/// Hamlib rotctld, or one that drops the connection) is answered with its last declaration, never
+/// with a timeout, so nothing is assumed about it ([`with_reported_elevation`]). What the Rotor
+/// pane's poll ([`latest_limits`]), a manual move ([`point_keeping`]) and the Moon follow
+/// ([`effective_limits`]) ask.
 pub fn declared_limits(addr: &str) -> std::io::Result<Option<Limits>> {
     let known = ASKED
         .lock()
@@ -622,13 +776,19 @@ pub fn declared_limits(addr: &str) -> std::io::Result<Option<Limits>> {
             };
         }
     }
-    let result = read_limits(addr);
+    let result = match (ask_limits(addr), &known) {
+        // Busy, or the connection dropped: it did not take back what it declared.
+        (Err(e), Some(Asked::Declared(l)))
+            if e.kind() == std::io::ErrorKind::TimedOut || is_drop(e.kind()) =>
+        {
+            return Ok(Some(*l));
+        }
+        (Err(e), _) if is_drop(e.kind()) => Ok(None),
+        (said, _) => said,
+    };
     let remember = match (&result, known) {
         (Ok(Some(l)), _) => Asked::Declared(*l),
         (Ok(None), _) => Asked::Undeclared(Instant::now(), None),
-        (Err(e), Some(Asked::Declared(l))) if e.kind() == std::io::ErrorKind::TimedOut => {
-            return Ok(Some(l));
-        }
         (Err(e), _) if e.kind() == std::io::ErrorKind::TimedOut => {
             Asked::Undeclared(Instant::now(), Some((e.kind(), e.to_string())))
         }
@@ -800,8 +960,19 @@ pub fn manual_line(
 /// its position first. A daemon that does not answer the question is sent nothing — unless its
 /// position read reports an elevation, which is then kept ([`with_reported_elevation`], #639).
 pub fn point_keeping(addr: &str, az: Option<f64>, el: Option<f64>) -> std::io::Result<()> {
+    point_keeping_since(addr, asked_now(), az, el)
+}
+
+/// [`point_keeping`] for a move asked for at `asked`: not sent when the rotator was stopped since,
+/// be it while one of the two questions was being answered.
+pub fn point_keeping_since(
+    addr: &str,
+    asked: AskedAt,
+    az: Option<f64>,
+    el: Option<f64>,
+) -> std::io::Result<()> {
     let line = keeping_line(declared_limits(addr), || read_position(addr), az, el)?;
-    command(addr, &line)
+    send_move(addr, &line, asked)
 }
 
 /// [`point_keeping`]'s decision without its transport: the line a manual move sends, given what
@@ -832,13 +1003,28 @@ pub fn keeping_line(
         }
         Err(e) if e.kind() != std::io::ErrorKind::TimedOut => return Err(e),
         // Declared nothing, or did not answer: the position read decides (#639). Two numbers are
-        // an az/el rotator, and its elevation is kept. Anything else leaves the move exactly as it
-        // was: a server that declared nothing is sent `P <az> 0`, and one that did not answer is
-        // sent nothing, because without a reported elevation there is none to keep and 0 would be
-        // a guess that lays an az/el mount on the horizon.
+        // an az/el rotator, and its elevation is kept. A server that declared nothing and ANSWERS
+        // that it has no elevation, or no position, to give is sent `P <az> 0`: a `P` cannot leave
+        // the elevation out, so it is the only line that turns an azimuth-only rotator there.
+        // Without an answer there is none to keep and 0 would be a guess that lays an az/el mount
+        // on the horizon, so nothing is sent. An azimuth-only rotator loses one press by that: the
+        // next one asks again.
         undeclared => match position() {
             Ok(at) => (with_reported_elevation(undeclared, at.1)?, Some(at)),
-            Err(_) => (undeclared?, None),
+            Err(e) => {
+                let declared = undeclared?;
+                if !answered_without_position(&e) {
+                    return Err(std::io::Error::new(
+                        e.kind(),
+                        format!(
+                            "Nexus could not find out whether this rotator has an elevation axis, \
+                             or where it points, so it did not move it: the move could have \
+                             lowered the antenna to the horizon. Try again ({e})"
+                        ),
+                    ));
+                }
+                (declared, None)
+            }
         },
     };
     manual_line(az, el, limits.as_ref(), at).map_err(std::io::Error::other)
@@ -1112,7 +1298,9 @@ mod tests {
     /// this client always sends) with `answer(command)`, handing back each line it was sent —
     /// recorded BEFORE the answer goes out, so a caller that has its reply finds its line here.
     /// An empty answer is silence: that socket stays open, unanswered, past the client's deadline.
-    /// `HANGUP` closes the connection without a word.
+    /// `HANGUP` closes the connection without a word, which reads as its end. `RESET` closes it
+    /// with the command still unread, which the kernel turns into a reset: how most of rotctld's
+    /// stray closes arrive.
     fn script(
         n: usize,
         answer: impl Fn(&str) -> String + Send + 'static,
@@ -1144,12 +1332,14 @@ mod tests {
                     continue;
                 };
                 let _ = s.set_nonblocking(false);
-                let mut line = String::new();
-                let mut reader = std::io::BufReader::new(s.try_clone().expect("clone"));
-                let _ = reader.read_line(&mut line);
+                let line = peek_line(&s);
                 let reply = answer(line.trim_end());
                 let _ = tx.send(line);
                 seen += 1;
+                if reply == "RESET" {
+                    continue;
+                }
+                let _ = std::io::BufReader::new(&s).read_line(&mut String::new());
                 if reply == "HANGUP" {
                     continue;
                 }
@@ -1161,6 +1351,97 @@ mod tests {
             std::thread::sleep(Duration::from_secs(3));
         });
         (addr, rx)
+    }
+
+    /// The one line a client sent, left unread in its socket.
+    fn peek_line(s: &TcpStream) -> String {
+        let mut buf = [0u8; 256];
+        loop {
+            let n = s.peek(&mut buf).unwrap_or(0);
+            if n == 0 || buf[..n].contains(&b'\n') {
+                return String::from_utf8_lossy(&buf[..n]).to_string();
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    /// A rotctld that serves every connection on a thread of its own, as Hamlib's does, until the
+    /// returned guard is dropped: `answer(command)` may block, and other commands go past it. Hands
+    /// back each line in the order it was read.
+    fn crowd(
+        answer: impl Fn(&str) -> String + Send + Sync + 'static,
+    ) -> (String, mpsc::Receiver<String>, Ends) {
+        let l = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
+        let addr = l.local_addr().expect("its address").to_string();
+        forget_controller(&addr);
+        l.set_nonblocking(true).expect("non-blocking accept");
+        let (tx, rx) = mpsc::channel();
+        let end = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (ended, answer) = (end.clone(), std::sync::Arc::new(answer));
+        std::thread::spawn(move || {
+            while !ended.load(std::sync::atomic::Ordering::SeqCst) {
+                let Ok((mut s, _)) = l.accept() else {
+                    std::thread::sleep(Duration::from_micros(200));
+                    continue;
+                };
+                let (tx, answer) = (tx.clone(), answer.clone());
+                std::thread::spawn(move || {
+                    let _ = s.set_nonblocking(false);
+                    let mut line = String::new();
+                    let _ = std::io::BufReader::new(&s).read_line(&mut line);
+                    let _ = tx.send(line.clone());
+                    let reply = answer(line.trim_end());
+                    if reply != "HANGUP" {
+                        let _ = s.write_all(reply.as_bytes());
+                    }
+                });
+            }
+        });
+        (addr, rx, Ends(end))
+    }
+
+    /// Ends a [`crowd`] when dropped.
+    struct Ends(std::sync::Arc<std::sync::atomic::AtomicBool>);
+    impl Drop for Ends {
+        fn drop(&mut self) {
+            self.0.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    /// Every way a STOP can come before the `P` of a hand move: pressed while `during` is being
+    /// answered, which then ends as `then` says. Hands back what the move came to and every line.
+    fn stop_during(during: &'static str, then: &'static str) -> (std::io::Result<()>, Vec<String>) {
+        let at = std::sync::Arc::new(std::sync::OnceLock::<String>::new());
+        let first = std::sync::atomic::AtomicBool::new(true);
+        let to = at.clone();
+        let (addr, rx, _end) = crowd(move |cmd| {
+            if cmd == during && first.swap(false, std::sync::atomic::Ordering::SeqCst) {
+                // Pressed, sent and answered, all while this question waits for its answer.
+                stop(to.get().expect("the address")).expect("RPRT 0");
+                if !then.is_empty() {
+                    return then.to_string();
+                }
+            }
+            g5500(cmd)
+        });
+        at.set(addr.clone()).expect("set once");
+        let went = point_keeping(&addr, Some(200.0), None);
+        std::thread::sleep(Duration::from_millis(100));
+        (went, lines(&rx))
+    }
+
+    #[test]
+    fn a_stop_while_a_hand_move_asks_its_questions_ends_the_move() {
+        for during in ["\\dump_state", "p"] {
+            for then in ["", "HANGUP"] {
+                let (went, l) = stop_during(during, then);
+                assert!(
+                    !l.iter().any(|x| x.starts_with('P')),
+                    "STOP during {during:?} ({then:?}), then the mast was moved: {l:?}"
+                );
+                assert!(went.is_err(), "the operator is told it did not go: {l:?}");
+            }
+        }
     }
 
     /// What real Hamlib backends answer `\dump_state` with, captured from rotctld 4.5.5 driving
@@ -1190,8 +1471,13 @@ mod tests {
         }
     }
 
+    /// Every command the stand-in was sent. A connection closed with nothing on it is a command
+    /// held back at the last moment (a move, by a STOP), not one that was sent.
     fn lines(rx: &mpsc::Receiver<String>) -> Vec<String> {
-        rx.try_iter().map(|l| l.trim_end().to_string()).collect()
+        rx.try_iter()
+            .map(|l| l.trim_end().to_string())
+            .filter(|l| !l.is_empty())
+            .collect()
     }
 
     #[test]
@@ -1684,16 +1970,17 @@ mod tests {
     fn a_move_whose_connection_dropped_is_not_sent_again_after_a_stop() {
         let at = std::sync::Arc::new(std::sync::OnceLock::<String>::new());
         let server_at = at.clone();
-        let (addr, rx) = script(3, move |cmd| {
+        let (addr, rx) = script(4, move |cmd| {
             if cmd == "S" {
                 return "RPRT 0\n".to_string();
             }
             // The operator presses STOP while this move is on the wire, then its connection drops.
             let addr = server_at.get().expect("the address").clone();
-            let before = stops(&addr);
+            let stopped = |addr: &str| order().stopped.get(addr).copied();
+            let before = stopped(&addr);
             let to = addr.clone();
             std::thread::spawn(move || stop(&to));
-            while stops(&addr) == before {
+            while stopped(&addr) == before {
                 std::thread::sleep(Duration::from_millis(1));
             }
             "HANGUP".to_string()
@@ -1701,6 +1988,265 @@ mod tests {
         at.set(addr.clone()).expect("set once");
         point_azel(&addr, 10.0, 30.0).expect_err("the move was lost, and STOP came after it");
         std::thread::sleep(Duration::from_millis(300));
-        assert_eq!(lines(&rx), ["P 10.0 30.0", "S"], "nothing moves after STOP");
+        // The second `S` follows the lost move, which rotctld may still have read.
+        assert_eq!(
+            lines(&rx),
+            ["P 10.0 30.0", "S", "S"],
+            "nothing moves after STOP"
+        );
+    }
+
+    #[test]
+    fn a_move_asked_for_before_a_stop_is_not_sent_and_one_asked_for_after_it_is() {
+        let (addr, rx, _end) = crowd(g5500);
+        let before = asked_now();
+        stop(&addr).expect("RPRT 0");
+        let e = point_azel_since(&addr, before, 10.0, 30.0).expect_err("given up");
+        assert!(e.to_string().contains("was stopped"), "{e}");
+        assert!(
+            !says_unsupported(&e),
+            "never taken for a refused elevation, which is followed by an azimuth move"
+        );
+        point_keeping_since(&addr, before, Some(10.0), None).expect_err("given up");
+        assert!(!lines(&rx).iter().any(|l| l.starts_with('P')));
+        point_azel_since(&addr, asked_now(), 20.0, 30.0).expect("a new move goes");
+        // A halt nobody pressed gives up no move, and a STOP elsewhere is not this rotator's.
+        let asked = asked_now();
+        halt(&addr).expect("RPRT 0");
+        let (other, _rx, _end2) = crowd(g5500);
+        stop(&other).expect("RPRT 0");
+        point_azel_since(&addr, asked, 30.0, 30.0).expect("still asked for");
+        let l = lines(&rx);
+        assert_eq!(l[l.len() - 3..], ["P 20.0 30.0", "S", "P 30.0 30.0"]);
+    }
+
+    #[test]
+    fn a_stop_that_overtakes_a_move_is_sent_again_behind_it() {
+        // rotctld holds the move back (its command lock), and lets the STOP past.
+        for newer in [false, true] {
+            let free = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let held = free.clone();
+            let (addr, rx, _end) = crowd(move |cmd| {
+                while cmd == "P 10.0 30.0" && !held.load(std::sync::atomic::Ordering::SeqCst) {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                "RPRT 0\n".to_string()
+            });
+            let to = addr.clone();
+            let mover = std::thread::spawn(move || point_azel(&to, 10.0, 30.0));
+            assert_eq!(rx.recv().expect("the move"), "P 10.0 30.0\n");
+            stop(&addr).expect("RPRT 0");
+            if newer {
+                // Asked for after the STOP: the old move must not take it down with it.
+                point_azel(&addr, 90.0, 30.0).expect("RPRT 0");
+            }
+            free.store(true, std::sync::atomic::Ordering::SeqCst);
+            mover
+                .join()
+                .expect("the mover")
+                .expect_err("the operator stopped it");
+            let want: &[&str] = if newer {
+                &["S", "P 90.0 30.0"]
+            } else {
+                &["S", "S"]
+            };
+            std::thread::sleep(Duration::from_millis(50));
+            assert_eq!(lines(&rx), want);
+        }
+    }
+
+    /// Hand moves of both kinds against a rotctld that drops a third of its connections and
+    /// answers the rest late, each with a STOP at a random moment. No `P` is WRITTEN once STOP is
+    /// counted, and whatever was already on its way has an `S` read after it.
+    #[test]
+    fn no_order_of_events_moves_the_mast_after_a_stop() {
+        let mut seed = 0x9e37_79b9_7f4a_7c15u64 ^ u64::from(std::process::id());
+        let mut rnd = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        let (mut runs, mut moved, mut refused) = (0, 0, 0);
+        let until = Instant::now() + Duration::from_secs(4);
+        while Instant::now() < until {
+            let dice = Mutex::new(rnd() | 1);
+            let (addr, rx, _end) = crowd(move |cmd| {
+                let n = {
+                    let mut d = dice.lock().expect("the dice");
+                    *d ^= *d << 13;
+                    *d ^= *d >> 7;
+                    *d ^= *d << 17;
+                    *d
+                };
+                std::thread::sleep(Duration::from_millis((n >> 8) % 6));
+                if n % 3 == 0 {
+                    return "HANGUP".to_string();
+                }
+                g5500(cmd)
+            });
+            let (keep, to, asked) = (rnd() % 2 == 0, addr.clone(), asked_now());
+            let mover = std::thread::spawn(move || {
+                if keep {
+                    point_keeping_since(&to, asked, Some(200.0), None)
+                } else {
+                    point_azel_since(&to, asked, 200.0, 30.0)
+                }
+            });
+            std::thread::sleep(Duration::from_micros(rnd() % 16_000));
+            let _ = stop(&addr);
+            let _ = mover.join().expect("the mover");
+            let (written, stopped) = {
+                let o = order();
+                (o.moved.get(&addr).copied(), o.stopped[&addr])
+            };
+            runs += 1;
+            match written {
+                Some(at) => {
+                    assert!(at < stopped, "a move was written after the STOP");
+                    moved += 1;
+                }
+                None => refused += 1,
+            }
+            std::thread::sleep(Duration::from_millis(3));
+            let l = lines(&rx);
+            if written.is_some() {
+                let last = l.iter().rposition(|x| x.starts_with('P')).unwrap_or(0);
+                assert!(
+                    l[last..].iter().any(|x| x == "S"),
+                    "no STOP behind it: {l:?}"
+                );
+            }
+        }
+        println!("runs {runs}: written before STOP {moved}, given up {refused}");
+        assert!(moved > 0 && refused > 0, "{runs} runs: {moved} / {refused}");
+    }
+
+    #[test]
+    fn a_reset_connection_is_asked_once_more_too() {
+        let resets = Mutex::new(Vec::<String>::new());
+        let (addr, rx) = script(6, move |cmd| {
+            let mut seen = resets.lock().expect("the list");
+            if !seen.iter().any(|c| c == cmd) {
+                seen.push(cmd.to_string());
+                return "RESET".to_string();
+            }
+            g5500(cmd)
+        });
+        point_azel(&addr, 10.0, 30.0).expect("the second connection's RPRT 0");
+        stop(&addr).expect("a STOP too");
+        read_position(&addr).expect("a position");
+        assert_eq!(
+            lines(&rx),
+            ["P 10.0 30.0", "P 10.0 30.0", "S", "S", "p", "p"]
+        );
+        // The stand-in really resets: twice in a row, that is the error.
+        let (addr, _rx) = script(2, |_| "RESET".to_string());
+        let e = stop(&addr).expect_err("dropped twice");
+        assert_eq!(e.kind(), std::io::ErrorKind::ConnectionReset, "{e}");
+    }
+
+    #[test]
+    fn the_second_connection_has_only_what_is_left_of_the_deadline() {
+        let first = std::sync::atomic::AtomicBool::new(true);
+        let (addr, _rx) = script(2, move |_| {
+            if first.swap(false, std::sync::atomic::Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(2_000));
+                return "HANGUP".to_string();
+            }
+            String::new()
+        });
+        let started = Instant::now();
+        let e = stop(&addr).expect_err("no answer");
+        assert_eq!(e.kind(), std::io::ErrorKind::TimedOut, "{e}");
+        // 4 s in all, plus one read window; a deadline of its own would make it 6 s.
+        let took = started.elapsed();
+        assert!(took < Duration::from_millis(5_500), "{took:?}");
+    }
+
+    #[test]
+    fn a_command_dropped_twice_reports_the_first_drop() {
+        let first = std::sync::atomic::AtomicBool::new(true);
+        let (addr, _rx) = script(2, move |_| {
+            if first.swap(false, std::sync::atomic::Ordering::SeqCst) {
+                "HANGUP".to_string()
+            } else {
+                "RESET".to_string()
+            }
+        });
+        let e = stop(&addr).expect_err("dropped twice");
+        assert_eq!(e.kind(), std::io::ErrorKind::UnexpectedEof, "{e}");
+    }
+
+    #[test]
+    fn a_rotator_that_declared_keeps_it_when_rotctld_drops_the_question() {
+        // It declared an elevation axis, then the question is dropped twice and the controller
+        // does not answer: `P 200.0 0` would lay the antenna on the horizon.
+        for drop in ["HANGUP", "RESET"] {
+            let asked = std::sync::atomic::AtomicUsize::new(0);
+            let (addr, rx) = script(5, move |cmd| match cmd {
+                "\\dump_state" if asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst) > 0 => {
+                    drop.to_string()
+                }
+                "p" => "RPRT -5\n".to_string(),
+                _ => g5500(cmd),
+            });
+            let declared = declared_limits(&addr).expect("declared");
+            assert_eq!(declared, parse_limits(GS232B_STATE));
+            point_keeping(&addr, Some(200.0), None).expect_err("the elevation is not known");
+            assert_eq!(declared_limits(&addr).expect("kept"), declared);
+            assert!(!lines(&rx).iter().any(|l| l.starts_with('P')), "{drop}");
+        }
+    }
+
+    #[test]
+    fn a_first_move_with_neither_axes_nor_position_known_sends_nothing_and_says_why() {
+        // Both questions lost: every way `p` can go unanswered.
+        for (dump, p) in [
+            ("HANGUP", "HANGUP"),
+            ("HANGUP", "RPRT -5\n"),
+            ("RPRT -4\n", "RPRT -6\n"),
+        ] {
+            let (addr, rx, _end) = crowd(move |cmd| {
+                match cmd {
+                    "\\dump_state" => dump,
+                    "p" => p,
+                    _ => "RPRT 0\n",
+                }
+                .to_string()
+            });
+            let e = point_keeping(&addr, Some(200.0), None).expect_err("nothing to go by");
+            assert!(e.to_string().contains("elevation axis"), "{e}");
+            assert!(!lines(&rx).iter().any(|l| l.starts_with('P')), "{dump} {p}");
+        }
+    }
+
+    #[test]
+    fn an_azimuth_only_rotator_still_turns_when_nothing_declares_it() {
+        // What it needs is `P <az> 0`: a `P` cannot leave the elevation out. It gets that line as
+        // soon as anything is ANSWERED: its axes, a bearing alone, or that it has no position.
+        for (dump, p) in [
+            (ROTOR_EZ_STATE, "HANGUP"),
+            (RT21_STATE, "RPRT -5\n"),
+            ("HANGUP", "200.000000\n0.000000\n"),
+            ("HANGUP", "RPRT -11\n"),
+            ("RPRT -4\n", "RPRT -4\n"),
+        ] {
+            let (addr, rx, _end) = crowd(move |cmd| {
+                match cmd {
+                    "\\dump_state" => dump,
+                    "p" => p,
+                    _ => "RPRT 0\n",
+                }
+                .to_string()
+            });
+            point_keeping(&addr, Some(200.0), None).expect("RPRT 0");
+            let l = lines(&rx);
+            let last = l.last().expect("a move");
+            assert!(
+                ["P 200.0 0", "P 200.0 0.0"].contains(&last.as_str()),
+                "{l:?}"
+            );
+        }
     }
 }

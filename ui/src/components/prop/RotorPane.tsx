@@ -89,6 +89,7 @@ import { t } from '../../i18n'
 import { zonePair, zoneRange } from '../../features/zoneTime'
 import { pollSingleFlight } from '../../singleFlight'
 import { follow, gap, pending, ROTATOR_POLL_MS, type Pending } from '../../features/rotorTargets'
+import { rotorMoveAsked, rotorStopPressed } from '../../features/rotorAsked'
 import { FRESH, observe, shown as liveView, type Liveness } from '../../features/rotorLiveness'
 import { fmtDistanceKm, useUnits } from '../../units'
 import { pointedTo, rotorPointAt } from '../rotorPointAt'
@@ -309,15 +310,18 @@ export function RotorPane({ entryCall = null, station = null }: { entryCall?: st
     // elevation where the rotator reports it.
     const withEl = pendingEl.current?.deg
     pendingAz.current = pending(d)
+    const stands = rotorMoveAsked()
     // ALWAYS stop the sat track first (no-op when idle): while a track owns the
     // rotor the loop re-commands az/el every 3 s, so a bare pointRotator would be
     // reverted within one tick. Halt the loop, then take the rotor manually.
     stopSatTrack()
       .then(() => {
         setSatTrack(null)
+        if (!stands()) return
         return withEl === undefined ? pointRotator(d) : pointRotator(d, withEl)
       })
       .catch((e) => {
+        if (!stands()) return
         pendingAz.current = null
         pushToast(
           t('rotor.pane.slew.failed', { error: e instanceof Error ? e.message : String(e) }),
@@ -338,12 +342,15 @@ export function RotorPane({ entryCall = null, station = null }: { entryCall?: st
     setTargetEl(e)
     const withAz = pendingAz.current?.deg
     pendingEl.current = pending(e)
+    const stands = rotorMoveAsked()
     stopSatTrack()
       .then(() => {
         setSatTrack(null)
+        if (!stands()) return
         return withAz === undefined ? pointRotatorElevation(e) : pointRotatorElevation(e, withAz)
       })
       .catch((err) => {
+        if (!stands()) return
         pendingEl.current = null
         pushToast(
           t('rotor.pane.slew.failed', { error: err instanceof Error ? err.message : String(err) }),
@@ -379,6 +386,7 @@ export function RotorPane({ entryCall = null, station = null }: { entryCall?: st
       )
   }
   const stopMoon = () => {
+    rotorStopPressed()
     stopSatTrack()
       .then(() => setMoon((m) => (m ? { ...m, track: null } : m)))
       .catch((e) =>
@@ -493,6 +501,7 @@ export function RotorPane({ entryCall = null, station = null }: { entryCall?: st
                 // pane sent before it may be handed over after it: the next move keeps both axes
                 // where they stopped.
                 pendingAz.current = pendingEl.current = null
+                rotorStopPressed()
                 // Stop the track first (no-op when idle): the satTrack poll is up to
                 // 2 s stale, and a bare rotor stop mid-pass would be undone by the
                 // loop's next 3 s tick. Belt-and-braces halt.
