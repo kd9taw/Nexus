@@ -6381,6 +6381,9 @@ pub struct Engine {
     /// The power the OPERATOR set for the radio in use, and the count of radio changes it was set
     /// under: gone with the next one ([`Self::held_rf_power`]).
     rf_power_held: Option<(f32, u64)>,
+    /// The radio in use is one changed to, and has not read its power out yet: until it has, a
+    /// mode's limit is not a reason to send it one ([`Self::note_radio_change`]).
+    rf_power_unread: bool,
     /// RF power as READ BACK from the rig (the knob's truth) — kept separate from
     /// the commanded `rf_power` so a 750 ms poll can never clobber a just-issued
     /// set that the radio loop hasn't applied yet.
@@ -9622,6 +9625,7 @@ impl Engine {
             rf_power: None,
             rf_power_asked: None,
             rf_power_held: None,
+            rf_power_unread: false,
             rig_rf_power: None,
             rig_rf_power_radio: None,
             rig_rf_power_floor_milli: None,
@@ -13849,7 +13853,9 @@ impl Engine {
         // exists for the new mode, command at most the cap — carrying the current level when it's
         // already under it. No cap ⇒ leave the commanded power untouched.
         let ceiling = self.active_power_ceiling();
-        if ceiling < 1.0 {
+        // ⛔ Not on a radio just changed to: it keeps its own power until the operator sets one,
+        // and one over the cap is brought down by its first reading (`Self::rf_power_to_command`).
+        if ceiling < 1.0 && !self.rf_power_unread {
             let cur = self.rf_power.or(self.rig_rf_power).unwrap_or(ceiling);
             self.rf_power = Some(cur.min(ceiling));
         }
@@ -15187,8 +15193,29 @@ impl Engine {
 
     /// Another radio is in use from here on: nothing more is keyed on the one before
     /// ([`StopTx::radio_left`]).
-    fn note_radio_change(&self) {
+    ///
+    /// ⛔ AND NO POWER IS SENT TO IT (operator, 2026-12-26). The power commanded and the power read
+    /// are the radio before's: sent on, 90 % set on a small radio went to one that stood at 10 %
+    /// with an amplifier behind it. The new radio keeps its own, the slider shows it once it is
+    /// read, and only the operator's own set, or a mode's limit it is over, sends one.
+    fn note_radio_change(&mut self) {
         self.stop_tx.counts.radio_changes.fetch_add(1, SeqCst);
+        self.rf_power = None;
+        self.rf_power_asked = None;
+        self.rf_power_held = None;
+        self.rig_rf_power = None;
+        self.rig_rf_power_radio = None;
+        self.rig_rf_power_floor_milli = None;
+        self.rf_power_unread = true;
+    }
+
+    /// The radio in use cannot read its power out. One changed to then gets the mode's limit, where
+    /// there is one: that it is over it can never be seen.
+    pub fn rf_power_cannot_be_read(&mut self) {
+        if std::mem::take(&mut self.rf_power_unread) && self.rf_power.is_none() {
+            let ceiling = self.active_power_ceiling();
+            self.rf_power = (ceiling < 1.0).then_some(ceiling);
+        }
     }
 
     /// Whether the split is unknown ([`Self::rig_split_unknown`]): the radio did not confirm a
@@ -17280,6 +17307,7 @@ impl Engine {
     pub fn observe_rig_power_read_from(&mut self, frac: f32, radio: Option<u32>) {
         if frac.is_finite() {
             self.rig_rf_power = Some(frac.clamp(0.0, 1.0));
+            self.rf_power_unread = false;
             self.rig_rf_power_radio = radio;
             // ONE line per transition — this runs every radio-loop tick, and a line per tick
             // would bury the log that the issue templates now ask reporters to attach. The

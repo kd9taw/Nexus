@@ -845,11 +845,10 @@ What a transmission is sent with, whatever the mode.
   And where the radio kept a lower power for a band, Nexus replaces it with yours, and
   that can overdrive the amplifier: leave the switch off unless the amplifier can take
   that power on every band. With it off, the radio's own power stands and Nexus shows
-  it, with two exceptions: when you enter a mode that has a power limit, Nexus sets the
-  radio to that limit, which can also raise it, or to the power you set where that is
-  lower; and when you change to this radio in Nexus, it is sent the power of the radio
-  before. Each radio has its own switch; a new radio, or one given another model,
-  starts with it off, and a restored backup never turns it on.
+  it, except that when you enter a mode that has a power limit, Nexus sets the radio to
+  that limit, which can also raise it, or to the power you set where that is lower.
+  Each radio has its own switch; a new radio, or one given another model, starts with it
+  off, and a restored backup never turns it on.
 
 ### Amplifier
 

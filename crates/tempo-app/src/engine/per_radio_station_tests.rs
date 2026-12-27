@@ -319,8 +319,8 @@ fn a_radio_without_caps_of_its_own_takes_the_stricter_never_uncapped() {
 
 /// ★ THE TRANSMIT CEILING IS THE RADIO IN USE'S. Radio A's digital cap is 80 %, radio B's 30 %:
 /// the `set_rf_power` chokepoint holds each radio to its own, and a level commanded on radio A is
-/// brought down to radio B's cap on the loop's next tick after a switch, before anything is keyed
-/// on B, even with nothing read back from B yet.
+/// never commanded to radio B. B is brought down to its own cap by its first reading, and one that
+/// cannot read its power out gets the cap itself.
 #[test]
 fn the_tx_power_ceiling_is_the_bound_radios_own_cap() {
     let mut e = Engine::new("KD9TAW", "EN52", 0);
@@ -340,13 +340,23 @@ fn the_tx_power_ceiling_is_the_bound_radios_own_cap() {
     assert_eq!(e.rf_power(), Some(0.8), "radio A: its own cap");
 
     // A's level, then a switch to B with nothing read back from B.
-    e.rig_rf_power = None;
+    e.observe_rig_power(0.8);
     e.set_active_radio(b);
+    assert_eq!((e.rf_power(), e.rig_rf_power), (None, None));
     assert_eq!(
         e.rf_power_to_command(),
-        Some((0.3, true)),
+        None,
         "radio A's 80 % is never commanded to radio B"
     );
+    e.set_operating_mode("digital", false);
+    assert_eq!(e.rf_power_to_command(), None, "nor a cap it may be under");
+    e.observe_rig_power(0.2);
+    assert_eq!(e.rf_power_to_command(), None, "under its cap: its own");
+    e.observe_rig_power(0.9);
+    assert_eq!(e.rf_power_to_command(), Some((0.3, true)), "over it");
+    e.set_active_radio(0);
+    e.rf_power_cannot_be_read();
+    assert_eq!(e.rf_power_to_command(), Some((0.8, false)), "never known");
 }
 
 /// ⛔ "KEEP MY RF POWER WHEN THE BAND OR MODE CHANGES" IS EACH RADIO'S OWN, AND NEVER GOES ON BY ITSELF

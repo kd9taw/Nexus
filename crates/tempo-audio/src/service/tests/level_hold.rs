@@ -33,6 +33,8 @@ struct Set {
     refuse: bool,
     /// It does not say whether it is keyed.
     mute_about_the_key: bool,
+    /// It cannot say what power it is on.
+    mute_about_its_power: bool,
     /// The link is lost: nothing is answered.
     dead: bool,
     /// Every line, and whether the radio was keyed when it came.
@@ -95,6 +97,7 @@ impl Set {
                 self.set_mode(mode);
                 ok
             }
+            ["l", "RFPOWER"] if self.mute_about_its_power => "RPRT -11\n".to_string(),
             ["l", "RFPOWER"] => {
                 self.read_level();
                 format!("{:.6}\n", self.power)
@@ -323,6 +326,22 @@ impl Scene {
         set.max_power_phone = phone;
         set.max_power_digital = digital;
         e.apply_settings(set);
+    }
+    /// A second radio of the same model beside this one, its switch off.
+    fn second_radio(&mut self) -> u32 {
+        let mut e = self.eng();
+        let b = e.add_radio();
+        let mut p = serde_json::to_value(&e.settings().radios[0]).unwrap();
+        p["keepSetPower"] = serde_json::json!(false);
+        e.update_radio_profile(b, serde_json::from_value(p).unwrap())
+            .unwrap();
+        b
+    }
+    /// As the loop hands over between two connected radios.
+    fn change_to(&mut self, id: u32) {
+        self.eng().set_active_radio(id);
+        self.state.give_back_after_a_tune(&mut self.rig);
+        self.state.reset_for_handoff();
     }
     fn ft8_on_20m(&mut self) {
         let mut e = self.eng();
@@ -1104,6 +1123,30 @@ fn a_tune_gives_a_knob_turned_down_back() {
     assert_eq!(s.power_writes(), Vec::<String>::new(), "the knob's");
 }
 
+/// A Tune power above the held one: the tune goes out at the held one, with the knob higher too.
+#[test]
+fn a_tune_is_never_above_the_power_held() {
+    let mut s = Scene::with_levels(FT991);
+    s.tune_at_ten();
+    {
+        let mut e = s.eng();
+        let mut set = e.settings().clone();
+        set.tune_power_pct = Some(60);
+        e.apply_settings(set);
+    }
+    s.radio().stack.clear();
+    s.radio().power = 0.8;
+    s.run(8_000.0);
+    s.radio().log.clear();
+    s.eng().set_tune(true);
+    s.run(1_500.0);
+    assert!(s.radio().keyed, "premise: tuning");
+    assert_eq!(s.radio().power, 0.5, "{:?}", s.power_writes());
+    s.eng().set_tune(false);
+    s.run(4_000.0);
+    s.none_above(0.5, "a tune at 60 %");
+}
+
 /// A change of band during the tune: with nothing set, the last band's power is not put on this one.
 #[test]
 fn a_tune_ended_by_a_band_change_sends_no_power_of_the_last_band() {
@@ -1363,6 +1406,20 @@ fn mic_gain_is_not_sent_in_a_data_mode() {
     s.eng().set_operating_mode("phone", false);
     s.run(6_000.0);
     assert_eq!(s.on_radio().1, 0.4, "Phone again: {:?}", s.writes());
+    // FT8 in plain USB, for an interface at the mic jack.
+    let mut s = Scene::with_levels(FT991);
+    {
+        let mut e = s.eng();
+        let mut set = e.settings().clone();
+        set.data_modes_plain_ssb = true;
+        e.apply_settings(set);
+    }
+    s.ft8_on_20m();
+    s.run(8_000.0);
+    assert_eq!(s.radio().mode, "USB", "premise");
+    s.eng().set_frequency(7.074, "40m", "USB");
+    s.run(8_000.0);
+    assert_eq!(mic(&s), 0, "FT8 in USB: {:?}", s.writes());
     // A DATA mode picked at the radio.
     let mut s = Scene::with_levels(FT991);
     s.radio().set_mode("PKTUSB");
@@ -1425,7 +1482,7 @@ fn a_tune_ends_right_with_the_switch_turned_in_it() {
 /// set, and where the radio is on a power of its own.
 #[test]
 fn turning_the_switch_off_sends_nothing() {
-    for after in [0.0, 50.0, 800.0, 5_000.0] {
+    for after in [0.0_f64, 50.0, 800.0, 5_000.0] {
         let mut s = Scene::with_levels(FT991);
         s.set(0.8, 0.4);
         s.limits(None, Some(0.5));
@@ -1434,6 +1491,7 @@ fn turning_the_switch_off_sends_nothing() {
         assert_eq!(s.on_radio().0, 0.5, "premise: at the limit");
         s.radio().stack.clear();
         s.eng().set_operating_mode("phone", false);
+        s.run(after.min(800.0));
         s.keep_power(false);
         s.radio().log.clear();
         s.run(6_000.0);
@@ -1480,4 +1538,109 @@ fn a_connection_opened_anew_holds_nothing_set_before() {
     s.eng().set_frequency(18.130, "17m", "USB");
     s.run(5_000.0);
     assert_eq!(s.on_radio(), (0.3, 0.4), "{:?}", s.writes());
+}
+
+// A CHANGE OF RADIO, every model (operator, 2026-12-26: "Send nothing").
+
+/// ⛔ THE RADIO CHANGED TO KEEPS ITS OWN POWER, and the slider shows it: nothing goes out, not at the
+/// change, not on the next bands, not there and back. The operator's next set does, also at the very
+/// value the radio before was sent last.
+#[test]
+fn a_change_of_radio_sends_no_power() {
+    for model in [FT991, 1042, 3073] {
+        let mut s = Scene::with_levels(model);
+        s.keep_power(false);
+        s.set(0.9, 0.4);
+        let b = s.second_radio();
+        s.radio().stack.clear();
+        for id in [b, 0] {
+            s.radio().power = 0.1;
+            s.radio().log.clear();
+            s.change_to(id);
+            assert_ne!(s.eng().snapshot().radio.rf_power, Some(0.9), "not shown");
+            s.run(6_000.0);
+            s.eng().set_frequency(7.200, "40m", "LSB");
+            s.run(4_000.0);
+            s.eng().set_frequency(14.250, "20m", "USB");
+            s.run(4_000.0);
+            assert_eq!(s.power_writes(), Vec::<String>::new(), "{model}, {id}");
+            assert_eq!(s.shown(), 0.1, "{model}, {id}: its own is shown");
+        }
+        s.eng().set_rf_power(0.9);
+        s.run(2_000.0);
+        assert_eq!(s.on_radio().0, 0.9, "{model}: the operator's own set");
+    }
+}
+
+/// THE MOST POWER FOR A MODE STILL APPLIES to it, and never raises it: a radio over the limit is
+/// brought down to it, one under it is left alone, also where the mode changes with the radio.
+#[test]
+fn a_change_of_radio_keeps_the_modes_limit() {
+    for (own, then) in [(1.0, 0.5), (0.1, 0.1)] {
+        for into_ft8_with_it in [false, true] {
+            let mut s = Scene::with_levels(1042);
+            s.limits(None, Some(0.5));
+            let b = s.second_radio();
+            s.radio().stack.clear();
+            if !into_ft8_with_it {
+                s.ft8_on_20m();
+            }
+            s.run(6_000.0);
+            s.radio().power = own;
+            s.radio().log.clear();
+            s.change_to(b);
+            if into_ft8_with_it {
+                s.eng().set_operating_mode("digital", false);
+            }
+            s.run(6_000.0);
+            let what = format!("on {own}, mode with it {into_ft8_with_it}");
+            assert_eq!(s.on_radio().0, then, "{what}: {:?}", s.power_writes());
+            if own < 0.5 {
+                assert_eq!(s.power_writes(), Vec::<String>::new(), "{what}");
+            }
+        }
+    }
+    // One that cannot say its power gets the limit itself, and nothing where there is none.
+    for (limit, then) in [(Some(0.5), 0.5), (None, 1.0)] {
+        let mut s = Scene::with_levels(1042);
+        s.limits(None, limit);
+        let b = s.second_radio();
+        s.ft8_on_20m();
+        s.run(6_000.0);
+        {
+            let mut r = s.radio();
+            r.mute_about_its_power = true;
+            r.power = 1.0;
+        }
+        s.change_to(b);
+        s.run(10_000.0);
+        assert_eq!(s.on_radio().0, then, "{limit:?}: {:?}", s.power_writes());
+    }
+}
+
+/// A RADIO LEFT DURING A TUNE at reduced power gets its own back as it is left: nothing sends it one
+/// when it is changed back to.
+#[test]
+fn a_radio_left_during_a_tune_is_not_left_on_its_power() {
+    for model in [FT991, 1042] {
+        let mut s = Scene::with_levels(model);
+        s.keep_power(false);
+        let b = s.second_radio();
+        s.tune_at_ten();
+        s.run(3_000.0);
+        s.eng().set_tune(true);
+        s.run(1_500.0);
+        assert_eq!(s.radio().power, 0.1, "premise: tuning");
+        s.eng().set_tune(false);
+        s.eng().set_active_radio(b);
+        // The hand-over itself, before the loop's next tick.
+        s.state.tuning_keyed = false;
+        s.rig.ptt(false).unwrap();
+        s.state.give_back_after_a_tune(&mut s.rig);
+        assert_eq!(s.on_radio().0, 0.5, "{model}");
+        s.state.reset_for_handoff();
+        s.radio().log.clear();
+        s.run(6_000.0);
+        assert_eq!(s.power_writes(), Vec::<String>::new(), "{model}: radio B");
+    }
 }
