@@ -784,10 +784,13 @@ fn stop_again(addr: &str, pressed: AskedAt, until: Instant) {
         let last = &order.link(addr).last;
         last.as_ref().is_some_and(|m| m.asked.press > pressed.press)
     };
+    let over = |order: &mut Order| {
+        let newer = order.link(addr).stopped > pressed.press;
+        newer || newer_move(order) || Instant::now() >= until
+    };
     let sent = Cell::new(false);
     let still = |order: &mut Order| {
-        let newer = order.link(addr).stopped > pressed.press;
-        if newer || newer_move(order) || Instant::now() >= until {
+        if over(order) {
             return Err(std::io::Error::other(REPLACED));
         }
         sent.set(true);
@@ -795,10 +798,14 @@ fn stop_again(addr: &str, pressed: AskedAt, until: Instant) {
     };
     loop {
         std::thread::sleep(STOP_AGAIN_EVERY);
+        // Asked here as well: with nobody there to connect to, `still` is never reached.
+        if over(&mut order()) {
+            return;
+        }
         sent.set(false);
         let said = command(addr, "S\n", Some(&still));
         if !sent.get() {
-            return;
+            continue;
         }
         if newer_move(&mut order()) {
             // Written while this `S` was on its way, which may have ended it.
@@ -3069,6 +3076,28 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         again.join().expect("it ended");
+    }
+
+    /// ⭐ The same with nobody there at all, so that each try is refused at once: the tries go on for
+    /// the whole time, and not a moment longer.
+    #[test]
+    fn a_stop_nobody_was_there_for_is_sent_when_rotctld_is_back_in_time() {
+        std::thread::scope(|s| {
+            for (away, want) in [(1_500, vec!["S"]), (5_500, vec![])] {
+                s.spawn(move || {
+                    let l = one_that_goes_away();
+                    let at = l.local_addr().expect("its address");
+                    let (addr, _rx, end) = crowd_on(l, g5500);
+                    goes_away(&addr, end);
+                    stop(&addr).expect_err("rotctld is away");
+                    std::thread::sleep(Duration::from_millis(away));
+                    let back = TcpListener::bind(at).expect("its own port");
+                    let (_addr, rx, _end) = crowd_on(back, g5500);
+                    std::thread::sleep(4 * STOP_AGAIN_EVERY);
+                    assert_eq!(lines(&rx), want, "away for {away} ms");
+                });
+            }
+        });
     }
 
     /// ⭐ …and a new move that failed too does not end it: nothing took the STOP's place, and the
