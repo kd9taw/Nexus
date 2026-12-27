@@ -865,7 +865,7 @@ export const ES: PartialCatalog = {
   "alerts.sound.noVoice": "Este ordenador no tiene ninguna voz para el idioma de Nexus, así que las alertas habladas suenan con el tono estándar. En Windows y macOS puedes añadir una voz en los ajustes de voz del sistema; en Linux, instala espeak-ng.",
   "alerts.sound.voiceFailed": "La voz de este ordenador no respondió, así que las alertas habladas suenan con el tono estándar.",
   "alerts.sound.heldOnAir": "No se reprodujo nada: el equipo está transmitiendo. Pulsa Prueba otra vez cuando esté recibiendo.",
-  "alerts.sound.heldOutput": "No se reprodujo nada: los sonidos de alerta están desactivados. La línea de arriba, en Sonidos de alerta, dice por qué.",
+  "alerts.sound.heldOutput": "No se reprodujo nada: los sonidos de alerta están desactivados. Una línea en Sonidos de alerta dice por qué.",
   "alerts.sound.noAnswer": "No se reprodujo todo: Nexus no recibió a tiempo la respuesta de que el equipo estaba recibiendo. Pulsa Prueba otra vez.",
   "alerts.sound.cutShort": "Un archivo de sonido o una alerta hablada se cortó, o en su lugar sonó el tono estándar o nada: Nexus no supo a tiempo que el equipo estaba recibiendo y que la salida de sonido estaba libre. Nexus lo dice una sola vez cada vez que se inicia.",
   "alerts.sound.driving": "Este ordenador controla una estación, y ahí las alertas suenan con el tono estándar.",

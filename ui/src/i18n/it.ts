@@ -439,7 +439,7 @@ export const IT: PartialCatalog = {
   "alerts.sound.noVoice": "Questo computer non ha una voce per la lingua di Nexus, quindi gli avvisi parlati suonano con il tono standard. Su Windows e macOS puoi aggiungere una voce nelle impostazioni vocali del sistema; su Linux installa espeak-ng.",
   "alerts.sound.voiceFailed": "La voce di questo computer non ha risposto, quindi gli avvisi parlati suonano con il tono standard.",
   "alerts.sound.heldOnAir": "Non è stato riprodotto nulla: la radio è in trasmissione. Premi di nuovo Prova quando è in ricezione.",
-  "alerts.sound.heldOutput": "Non è stato riprodotto nulla: i suoni di avviso sono spenti. La riga in cima a Suoni di avviso dice perché.",
+  "alerts.sound.heldOutput": "Non è stato riprodotto nulla: i suoni di avviso sono spenti. Una riga in Suoni di avviso dice perché.",
   "alerts.sound.noAnswer": "Non è stato riprodotto tutto: Nexus non ha ricevuto in tempo la risposta che la radio era in ricezione. Premi di nuovo Prova.",
   "alerts.sound.cutShort": "Un file audio o un avviso parlato è stato interrotto, oppure al suo posto è arrivato il tono standard o nulla: Nexus non ha saputo in tempo che la radio era in ricezione e che l’uscita audio era libera. Nexus lo dice una sola volta a ogni avvio.",
   "alerts.sound.driving": "Questo computer sta gestendo una stazione, e qui gli avvisi suonano con il tono standard.",

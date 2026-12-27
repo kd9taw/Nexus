@@ -6267,7 +6267,7 @@ export const DE: PartialCatalog = {
   "alerts.sound.noVoice": "Dieser Computer hat keine Stimme für die Sprache von Nexus, daher kommt bei gesprochenen Alarmen der Standardton. Unter Windows und macOS können Sie eine Stimme in den Spracheinstellungen des Systems hinzufügen; unter Linux installieren Sie espeak-ng.",
   "alerts.sound.voiceFailed": "Die Stimme dieses Computers hat nicht geantwortet, daher kommt bei gesprochenen Alarmen der Standardton.",
   "alerts.sound.heldOnAir": "Es wurde nichts abgespielt: Das Funkgerät sendet. Drücken Sie Test noch einmal, wenn es empfängt.",
-  "alerts.sound.heldOutput": "Es wurde nichts abgespielt: Die Alarmtöne sind aus. Warum, steht in der Zeile oben unter Alarmtöne.",
+  "alerts.sound.heldOutput": "Es wurde nichts abgespielt: Die Alarmtöne sind aus. Warum, steht in einer Zeile unter Alarmtöne.",
   "alerts.sound.noAnswer": "Es wurde nicht alles abgespielt: Nexus bekam nicht rechtzeitig die Antwort, dass das Funkgerät empfängt. Drücken Sie Test noch einmal.",
   "alerts.sound.cutShort": "Eine Tondatei oder ein gesprochener Alarm wurde abgebrochen, oder stattdessen kam der Standardton oder gar nichts: Nexus erfuhr nicht rechtzeitig, dass das Funkgerät empfängt und die Tonausgabe frei ist. Nexus sagt das einmal nach jedem Start.",
   "alerts.sound.driving": "Dieser Computer steuert eine Station, und dort kommt bei Alarmen der Standardton.",

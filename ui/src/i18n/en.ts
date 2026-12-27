@@ -5440,7 +5440,7 @@ export const EN = {
   'alerts.sound.noVoice': 'This computer has no voice for the language Nexus is set to, so spoken alerts play the standard tone. On Windows and macOS you can add a voice in the system’s speech settings; on Linux, install espeak-ng.',
   'alerts.sound.voiceFailed': 'This computer’s voice did not answer, so spoken alerts play the standard tone.',
   'alerts.sound.heldOnAir': 'Nothing was played: the radio is transmitting. Press Test again once it is receiving.',
-  'alerts.sound.heldOutput': 'Nothing was played: the alert sounds are off. The line at the top of Alert sounds says why.',
+  'alerts.sound.heldOutput': 'Nothing was played: the alert sounds are off. A line in Alert sounds says why.',
   'alerts.sound.noAnswer': 'Not all of it was played: Nexus got no answer in time that the radio was receiving. Press Test again.',
   'alerts.sound.cutShort': 'A sound file or spoken alert was cut short, or the standard tone or nothing played in its place: Nexus did not learn in time that the radio was receiving and the sound output was free. Nexus says this once each time it is started.',
   'alerts.sound.driving': 'This computer drives a station, and there the alerts play the standard tone.',

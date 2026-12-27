@@ -426,7 +426,7 @@ export const ZH: PartialCatalog = {
   "alerts.sound.noVoice": "这台电脑没有 Nexus 当前语言的语音，因此语音提醒改为播放标准音。在 Windows 和 macOS 上，可以在系统的语音设置中添加语音；在 Linux 上，请安装 espeak-ng。",
   "alerts.sound.voiceFailed": "这台电脑的语音没有响应，因此语音提醒改为播放标准音。",
   "alerts.sound.heldOnAir": "没有播放任何声音：电台正在发射。请在电台接收时再按一次测试。",
-  "alerts.sound.heldOutput": "没有播放任何声音：提醒音已关闭。原因见“提醒音”最上面的那一行。",
+  "alerts.sound.heldOutput": "没有播放任何声音：提醒音已关闭。原因见“提醒音”中的说明。",
   "alerts.sound.noAnswer": "没有全部播放：Nexus 未能及时得到电台正在接收的答复。请再按一次测试。",
   "alerts.sound.cutShort": "声音文件或语音提醒被中途切断，或改为播放标准音，或没有播放：Nexus 未能及时确认电台正在接收且声音输出可用。每次启动 Nexus 后只提示一次。",
   "alerts.sound.driving": "这台电脑正在控制某电台，因此提醒播放标准音。",

@@ -865,7 +865,7 @@ export const FR: PartialCatalog = {
   "alerts.sound.noVoice": "Cet ordinateur n’a pas de voix pour la langue de Nexus, les alertes parlées jouent donc la tonalité standard. Sous Windows et macOS, vous pouvez ajouter une voix dans les réglages vocaux du système ; sous Linux, installez espeak-ng.",
   "alerts.sound.voiceFailed": "La voix de cet ordinateur n’a pas répondu, les alertes parlées jouent donc la tonalité standard.",
   "alerts.sound.heldOnAir": "Rien n’a été joué : la radio est en émission. Appuyez de nouveau sur Test quand elle est en réception.",
-  "alerts.sound.heldOutput": "Rien n’a été joué : les sons d’alerte sont coupés. La ligne en haut de Sons d’alerte dit pourquoi.",
+  "alerts.sound.heldOutput": "Rien n’a été joué : les sons d’alerte sont coupés. Une ligne dans Sons d’alerte dit pourquoi.",
   "alerts.sound.noAnswer": "Tout n’a pas été joué : Nexus n’a pas reçu à temps la réponse que la radio était en réception. Appuyez de nouveau sur Test.",
   "alerts.sound.cutShort": "Un fichier son ou une alerte parlée a été coupé, ou bien la tonalité standard ou rien n’a été joué à sa place : Nexus n’a pas su à temps que la radio était en réception et que la sortie audio était libre. Nexus le dit une seule fois après chaque démarrage.",
   "alerts.sound.driving": "Cet ordinateur pilote une station ; les alertes y jouent la tonalité standard.",

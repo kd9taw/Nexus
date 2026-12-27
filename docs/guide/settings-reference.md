@@ -3117,8 +3117,8 @@ HF grids back.
 ### Alert sounds
 
 How the alert sounds and the cues play. A text at the top of the section, always shown, says that a
-sound can go out on the air; once a sound is set to a file or the voice, a second one says for how long
-and how often. More of it is below. Whether an alert is on at all
+sound can go out on the air; once a sound is set to a file or the voice, a second one, under the first
+such sound, says for how long and how often. More of it is below. Whether an alert is on at all
 stays with its own switch, under Alerts above; the TX / RX earcon, the decode tick, the CW turn
 sound and the log prompt sound have their switches here. Nothing here
 changes until you change it.
@@ -3182,7 +3182,9 @@ is not there while the sounds can play.
 
   A Bluetooth headset or speaker adds its own delay to each of these. Nexus knows a radio's sound
   output from the **Output Device (TX)** set for it. If the computer's default output is a radio's
-  sound card that is not set in Nexus, no sound is held back, and all of it goes to that radio.
+  sound card that is not set in Nexus, no sound is held back, and all of it goes to that radio. An
+  alert that sounds while you record a voice-keyer message through a microphone can be recorded with
+  it, and then goes out with every sending of that message.
 - **On VOX, a sound can key the radio by itself.** If your radio is on VOX and its microphone hears
   the computer's speakers, any alert sound can key it and go out on the air with nobody there. A
   standard beep does that too, as it always could. How long it is on the air, with the radio's own
