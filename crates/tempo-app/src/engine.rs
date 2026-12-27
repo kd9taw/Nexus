@@ -6392,6 +6392,9 @@ pub struct Engine {
     /// Desired RF output power as a 0.0–1.0 fraction; `None` = leave the rig's power
     /// alone. The radio loop applies it via `rig.set_power` when it changes.
     rf_power: Option<f32>,
+    /// `rf_power` is the radio's own level, read off it for a Tune, and nobody's set
+    /// ([`Self::adopt_rig_power`]): it stands only in the band and mode it was read in.
+    rf_power_own: bool,
     /// The power set since the radio loop last looked, and whether by the operator's slider
     /// ([`Self::take_rf_power_asked`]).
     rf_power_asked: Option<(f32, bool)>,
@@ -9655,6 +9658,7 @@ impl Engine {
             ptt_released: std::collections::HashMap::new(),
             page_stops: std::collections::HashMap::new(),
             rf_power: None,
+            rf_power_own: false,
             rf_power_asked: None,
             rf_power_held: None,
             rf_power_unread: false,
@@ -15225,7 +15229,7 @@ impl Engine {
     /// read, and only the operator's own set, or a mode's limit it is over, sends one.
     fn note_radio_change(&mut self) {
         self.stop_tx.counts.radio_changes.fetch_add(1, SeqCst);
-        self.rf_power = None;
+        self.forget_rf_power();
         self.rf_power_asked = None;
         self.rf_power_held = None;
         self.rig_rf_power = None;
@@ -15265,8 +15269,23 @@ impl Engine {
     /// (a radio that cannot report it, a read not answered, an answer of 0 %). There is nothing to
     /// give back after it, and a guess could be more than the radio was on: it stays there, and the
     /// screen says so (`RadioStatus::tune_left_at_pct`) until a power is set, or read as another.
+    ///
+    /// ⛔ The last reading is from before it, so it goes: a mode's limit under that reading would be
+    /// sent, and put the radio up to it.
     pub fn left_at_the_tune_power(&mut self, power: f32) {
         self.tune_left_at = Some(power);
+        self.rig_rf_power = None;
+    }
+
+    /// Nothing is commanded any more: the power there was is not known to be this radio's here.
+    pub fn forget_rf_power(&mut self) {
+        self.rf_power = None;
+        self.rf_power_own = false;
+    }
+
+    /// Whether the commanded power is the radio's own, read off it ([`Self::adopt_rig_power`]).
+    pub fn rf_power_is_the_radios_own(&self) -> bool {
+        self.rf_power_own
     }
 
     /// A Tune was keyed with a Tune power set, on a radio whose power Nexus cannot set: it has no CAT,
@@ -17197,6 +17216,7 @@ impl Engine {
         // passes through here — so the cap cannot be bypassed.
         let ceiling = self.active_power_ceiling();
         self.rf_power = Some(frac.clamp(0.0, ceiling));
+        self.rf_power_own = false;
         self.tune_left_at = None;
     }
 
@@ -17231,6 +17251,7 @@ impl Engine {
     /// the held one, so nothing that reads it goes by a limit's, a tune's or another radio's.
     pub fn rf_power_to_hold(&mut self) -> (Option<f32>, f32, f32) {
         self.rf_power = self.held_rf_power();
+        self.rf_power_own = false;
         if self.rf_power.is_some() {
             self.rf_power_at_most = None;
         }
@@ -17323,12 +17344,17 @@ impl Engine {
     /// the air" case this app already has a warning lane for ([`Self::tx_power_is_zero`]) — the
     /// answer to it is to TELL the operator, never to adopt it as their intent. Returns whether
     /// the level was taken, so the caller can decline to lower a rig it learned nothing about.
+    ///
+    /// ⛔ IT IS THE RADIO'S OWN FOR THIS BAND AND MODE, unless it is the power the operator set all
+    /// along: the caller forgets it where the radio leaves them ([`Self::rf_power_is_the_radios_own`]).
+    /// Kept, 90 % read on one band was given back on another, where the radio kept 30 %.
     pub fn adopt_rig_power(&mut self, frac: f32) -> bool {
         if !frac.is_finite() || frac <= ZERO_RF_POWER {
             return false;
         }
-        let ceiling = self.active_power_ceiling();
-        self.rf_power = Some(frac.clamp(0.0, ceiling));
+        let frac = frac.clamp(0.0, self.active_power_ceiling());
+        self.rf_power_own |= !self.rf_power.is_some_and(|set| (set - frac).abs() <= 0.02);
+        self.rf_power = Some(frac);
         true
     }
 

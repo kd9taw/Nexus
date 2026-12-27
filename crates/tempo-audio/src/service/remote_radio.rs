@@ -143,6 +143,7 @@ impl RadioLoop {
                     match level {
                         RadioLevel::Power => {
                             self.last_rf_power = Some(desired);
+                            self.power_known_at = Some(self.level_place());
                             self.rf_power_giveup = None;
                         }
                         RadioLevel::MicGain => {

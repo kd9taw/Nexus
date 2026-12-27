@@ -2482,3 +2482,380 @@ fn a_cold_change_of_radio_keeps_nothing_of_the_last_one() {
         assert_eq!(s.on_radio().0, 0.9, "{model}: {:?}", s.power_writes());
     }
 }
+
+// ⛔ A POWER READ FROM THE RADIO BELONGS TO THE BAND AND MODE IT WAS READ IN.
+
+/// How a radio that has said its power fails to say it at the next Tune.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Fails {
+    Silent,
+    TooLate,
+    Zero,
+    /// It stopped answering long before the change, so it is not asked any more.
+    LongSilent,
+}
+
+impl Scene {
+    fn tune_on(model: u32, on: bool, own: f32) -> Self {
+        let mut s = Scene::new(model);
+        s.keep_power(on);
+        s.tune_at_ten();
+        s.radio().stack.retain(|(name, ..)| *name != "FM");
+        s.radio().stack.push(("FM", 0.3, 0.2));
+        s.radio().power = own;
+        s.run(3_000.0);
+        assert_eq!(s.press_tune(), [0.1], "premise: tuned here");
+        assert_eq!(s.on_radio().0, own, "premise: and given back");
+        s
+    }
+    fn fails(&mut self, how: Fails) {
+        let mut r = self.radio();
+        r.mute_about_its_power = matches!(how, Fails::Silent | Fails::LongSilent);
+        r.says_zero = how == Fails::Zero;
+        r.slow_to_say = if how == Fails::TooLate { 1_400 } else { 0 };
+    }
+    /// To 17 m, or to FM, where the radio keeps 30 %.
+    fn elsewhere(&mut self, mode: bool) {
+        let mut e = self.eng();
+        if mode {
+            e.request_sideband_override(Some("FM"));
+        } else {
+            e.set_frequency(18.130, "17m", "USB");
+        }
+    }
+}
+
+/// THE REPORTED FAULT: 90 % on 20 m, 30 % on 17 m, a Tune on each, and the power not read at the
+/// second. It never leaves the radio on the first band's; it stays at the Tune power, and says so.
+#[test]
+fn no_tune_gives_back_the_power_of_another_band() {
+    no_tune_gives_back_the_power_of_elsewhere(false);
+}
+
+/// …and the same between two modes on one band.
+#[test]
+fn no_tune_gives_back_the_power_of_another_mode() {
+    no_tune_gives_back_the_power_of_elsewhere(true);
+}
+
+fn no_tune_gives_back_the_power_of_elsewhere(mode: bool) {
+    // `set`: the operator's own, on the band before.
+    for (model, set) in [(1042, false), (FT991, false), (1042, true), (FT991, true)] {
+        for (how, wait) in [
+            (Fails::Silent, 100.0),
+            (Fails::Silent, 500.0),
+            (Fails::TooLate, 100.0),
+            (Fails::Zero, 500.0),
+            (Fails::LongSilent, 500.0),
+        ] {
+            let what = format!("{model}, set {set}, {how:?}, mode {mode}, {wait} ms");
+            let mut s = Scene::tune_on(model, false, 0.9);
+            if set {
+                s.set(0.8, 0.4);
+            }
+            if how == Fails::LongSilent {
+                s.fails(how);
+                s.run(10_000.0);
+            }
+            s.fails(how);
+            s.elsewhere(mode);
+            s.run(wait);
+            assert_eq!(s.on_radio().0, 0.3, "premise, {what}: its own there");
+            assert_eq!(s.press_tune(), [0.1], "{what}");
+            assert_eq!(s.on_radio().0, 0.1, "{what}: {:?}", s.power_writes());
+            assert_eq!(s.said_left_at(), Some(10), "{what}");
+            // The operator's next set goes out, the value sent last too.
+            s.eng().set_rf_power(0.9);
+            s.run(3_000.0);
+            assert_eq!(s.on_radio().0, 0.9, "{what}: set again");
+            assert_eq!(s.said_left_at(), None, "{what}: said no more");
+        }
+    }
+}
+
+/// …with the switch on and nothing set, the same.
+#[test]
+fn no_tune_gives_back_another_bands_power_with_the_switch_on() {
+    let mut s = Scene::tune_on(FT991, true, 0.9);
+    s.fails(Fails::Silent);
+    s.elsewhere(false);
+    s.run(500.0);
+    assert_eq!(s.press_tune(), [0.1]);
+    assert_eq!(s.on_radio().0, 0.1, "{:?}", s.power_writes());
+    assert_eq!(s.said_left_at(), Some(10));
+}
+
+/// Read or set on the new band, it is known there: given back, the operator's own set too, and never
+/// above the last reading.
+#[test]
+fn a_power_read_or_set_on_the_new_band_is_given_back_there() {
+    for model in [1042, FT991] {
+        for set in [None, Some(0.6)] {
+            let mut s = Scene::tune_on(model, false, 0.9);
+            s.set(0.8, 0.4);
+            s.elsewhere(false);
+            s.run(5_000.0);
+            if let Some(p) = set {
+                s.eng().set_rf_power(p);
+                s.run(3_000.0);
+            }
+            s.fails(Fails::Silent);
+            assert_eq!(s.press_tune(), [0.1], "{model}, {set:?}");
+            let then = set.unwrap_or(0.3);
+            assert_eq!(
+                s.on_radio().0,
+                then,
+                "{model}, {set:?}: {:?}",
+                s.power_writes()
+            );
+            assert_eq!(s.said_left_at(), None, "{model}, {set:?}");
+        }
+    }
+}
+
+/// A radio that has never said its power: the operator's own set for it, on every band, as ever.
+#[test]
+fn a_radio_that_never_says_its_power_gets_the_operators_back_on_every_band() {
+    for (model, zero) in [(2031, false), (1042, false), (1042, true)] {
+        let mut s = Scene::just_started(model);
+        s.keep_power(false);
+        s.tune_at_ten();
+        s.fails(if zero { Fails::Zero } else { Fails::Silent });
+        s.run(6_000.0);
+        s.eng().set_rf_power(0.5);
+        s.run(3_000.0);
+        s.elsewhere(false);
+        s.run(500.0);
+        assert_eq!(s.press_tune(), [0.1], "{model}, {zero}");
+        assert_eq!(
+            s.on_radio().0,
+            0.5,
+            "{model}, {zero}: {:?}",
+            s.power_writes()
+        );
+        assert_eq!(s.said_left_at(), None, "{model}, {zero}");
+    }
+}
+
+/// THERE AND BACK, the radio silent since: its knob can have moved meanwhile.
+#[test]
+fn a_power_read_before_the_band_was_left_is_not_given_back_after_it() {
+    for model in [1042, FT991] {
+        let mut s = Scene::tune_on(model, false, 0.9);
+        s.fails(Fails::Silent);
+        s.radio().stack.clear();
+        s.elsewhere(false);
+        s.run(3_000.0);
+        s.radio().power = 0.3;
+        s.eng().set_frequency(14.250, "20m", "USB");
+        s.run(500.0);
+        assert_eq!(s.press_tune(), [0.1], "{model}");
+        assert_eq!(s.on_radio().0, 0.1, "{model}: {:?}", s.power_writes());
+        assert_eq!(s.said_left_at(), Some(10), "{model}");
+    }
+}
+
+/// THE BAND CHANGED WHILE THE TUNE IS ON THE AIR, in Nexus or on the radio: the first band's power is
+/// not put on the second. A radio with one power for all bands stays at the Tune power, and it is said.
+#[test]
+fn a_tune_ended_by_a_band_change_never_sends_the_radios_own_to_the_next() {
+    for model in [1042, 3073, FT991] {
+        for at_the_radio in [false, true] {
+            for its_own_there in [true, false] {
+                let what = format!("{model}, at the radio {at_the_radio}, {its_own_there}");
+                let mut s = Scene::tune_on(model, false, 0.9);
+                if !its_own_there {
+                    s.radio().stack.clear();
+                }
+                s.eng().set_tune(true);
+                s.run(1_500.0);
+                assert!(s.radio().keyed, "premise: tuning");
+                s.radio().log.clear();
+                if at_the_radio {
+                    s.radio().tune(18_130_000);
+                    s.eng().set_tune(false);
+                } else {
+                    s.elsewhere(false);
+                }
+                s.run(200.0);
+                let said = s.said_left_at();
+                s.run(6_000.0);
+                assert!(!s.radio().keyed, "premise: the tune is over");
+                let then = if its_own_there { 0.3 } else { 0.1 };
+                assert_eq!(s.on_radio().0, then, "{what}: {:?}", s.power_writes());
+                assert_eq!(s.power_writes(), Vec::<String>::new(), "{what}");
+                assert_eq!(said, Some(10), "{what}: said at once");
+                let still = (!its_own_there).then_some(10);
+                assert_eq!(s.said_left_at(), still, "{what}: until it reads its own");
+            }
+        }
+    }
+}
+
+/// …the operator's own set goes with them, as ever.
+#[test]
+fn a_tune_ended_by_a_band_change_gives_the_operators_own_set_back() {
+    for model in [1042, FT991] {
+        let mut s = Scene::tune_on(model, false, 0.9);
+        s.set(0.5, 0.4);
+        s.radio().stack.clear();
+        s.eng().set_tune(true);
+        s.run(1_500.0);
+        s.elsewhere(false);
+        s.run(6_000.0);
+        assert_eq!(s.on_radio().0, 0.5, "{model}: {:?}", s.power_writes());
+        assert_eq!(s.said_left_at(), None, "{model}");
+    }
+}
+
+/// THE LINK LOST, after a Tune or in one: what comes back may stand anywhere, and gets no power that
+/// was read before.
+#[test]
+fn a_lost_link_ends_the_power_read_from_the_radio() {
+    for model in [1042, FT991] {
+        for in_the_tune in [false, true] {
+            let mut s = Scene::tune_on(model, false, 0.9);
+            if in_the_tune {
+                s.eng().set_tune(true);
+                s.run(1_500.0);
+                s.radio().dead = true;
+                s.eng().set_tune(false);
+                s.run(8_000.0);
+                assert_eq!(s.state.cat_ok, Some(false), "premise: the link is down");
+                s.radio().dead = false;
+            } else {
+                s.lose_the_link();
+            }
+            s.fails(Fails::Silent);
+            {
+                let mut r = s.radio();
+                (r.power, r.keyed) = (0.3, false);
+                r.log.clear();
+            }
+            s.run(40_000.0);
+            let what = format!("{model}, in the tune {in_the_tune}");
+            assert_eq!(
+                s.power_writes(),
+                Vec::<String>::new(),
+                "{what}: at the return"
+            );
+            assert_eq!(s.press_tune(), [0.1], "{what}");
+            assert_eq!(s.on_radio().0, 0.1, "{what}: {:?}", s.power_writes());
+        }
+    }
+}
+
+/// ANOTHER PROGRAM MAY ONLY LOWER the power: against what the radio is on here, not on the band before.
+#[test]
+fn another_program_never_raises_a_radio_by_the_last_bands_power() {
+    for model in [1042, FT991] {
+        let mut s = Scene::tune_on(model, false, 0.9);
+        s.elsewhere(false);
+        s.run(5_000.0);
+        assert_eq!(s.on_radio().0, 0.3, "premise: its own there");
+        assert!(s.eng().tci_set_drive(80).is_err(), "{model}: above it");
+        s.run(3_000.0);
+        assert_eq!(s.on_radio().0, 0.3, "{model}: {:?}", s.power_writes());
+    }
+}
+
+/// A LIMIT NEVER RAISES A RADIO LEFT AT THE TUNE POWER, though it last read above that limit.
+#[test]
+fn a_limit_never_raises_a_radio_left_at_the_tune_power() {
+    for (model, on) in [(1042, false), (FT991, false), (FT991, true)] {
+        let mut s = Scene::tune_on(model, on, 0.9);
+        s.fails(Fails::Silent);
+        s.elsewhere(false);
+        s.run(500.0);
+        assert_eq!(s.press_tune(), [0.1], "{model}, {on}");
+        s.radio().stack.clear();
+        s.limits(Some(0.5), Some(0.5));
+        s.run(6_000.0);
+        s.ft8_on_20m();
+        s.run(6_000.0);
+        let w = s.power_writes();
+        assert_eq!(s.on_radio().0, 0.1, "{model}, {on}: {w:?}");
+    }
+}
+
+/// The switch turned off in a Tune, then the band changed: what the radio read on the first is still
+/// the radio's own there, and nobody's set.
+#[test]
+fn the_switch_turned_off_in_a_tune_makes_no_power_for_the_next_band() {
+    let mut s = Scene::tune_on(FT991, true, 0.9);
+    s.eng().set_tune(true);
+    s.run(1_000.0);
+    s.keep_power(false);
+    s.run(500.0);
+    assert!(s.radio().keyed, "premise: tuning");
+    s.radio().log.clear();
+    s.elsewhere(false);
+    s.run(6_000.0);
+    assert_eq!(s.on_radio().0, 0.3, "{:?}", s.power_writes());
+    assert_eq!(s.power_writes(), Vec::<String>::new());
+}
+
+/// A MODE KEY ON THE RADIO leaves the power behind as a change made in Nexus does.
+#[test]
+fn a_mode_key_on_the_radio_ends_the_power_read_before_it() {
+    for (model, set) in [(1042, false), (FT991, false), (1042, true)] {
+        let mut s = Scene::tune_on(model, false, 0.9);
+        if set {
+            s.set(0.8, 0.4);
+        }
+        s.fails(Fails::Silent);
+        s.radio().set_mode("FM");
+        s.run(10_000.0);
+        assert_eq!(s.press_tune(), [0.1], "{model}, {set}");
+        let w = s.power_writes();
+        assert_eq!(s.on_radio().0, 0.1, "{model}, {set}: {w:?}");
+        assert_eq!(s.said_left_at(), Some(10), "{model}, {set}");
+    }
+}
+
+/// With the switch on and nothing set, a band changed during the Tune is said too.
+#[test]
+fn a_tune_ended_by_a_band_change_is_said_with_the_switch_on() {
+    let mut s = Scene::tune_on(FT991, true, 0.9);
+    s.radio().stack.clear();
+    s.eng().set_tune(true);
+    s.run(1_500.0);
+    s.elsewhere(false);
+    s.run(6_000.0);
+    assert_eq!(s.on_radio().0, 0.1, "{:?}", s.power_writes());
+    assert_eq!(s.said_left_at(), Some(10));
+}
+
+/// THE RADIO CHANGED AND BACK in a Tune, or left after one, with the band changed as well: what it was
+/// on goes back only on the band it was read on.
+#[test]
+fn a_radio_left_and_changed_band_gets_no_power_of_the_other_band() {
+    for model in [1042, FT991] {
+        for back in [true, false] {
+            let mut s = Scene::tune_on(model, false, 0.9);
+            let a = s.eng().settings().active_radio;
+            let b = s.second_radio();
+            s.eng().set_tune(true);
+            s.run(1_500.0);
+            assert!(s.radio().keyed, "premise: tuning");
+            s.radio().log.clear();
+            if back {
+                s.eng().set_active_radio(b);
+                s.eng().set_active_radio(a);
+                s.elsewhere(false);
+                s.run(6_000.0);
+            } else {
+                // The hand-over itself, with the radio already on the new band.
+                s.eng().set_tune(false);
+                s.state.tuning_keyed = false;
+                s.rig.ptt(false).unwrap();
+                s.radio().tune(18_130_000);
+                s.state.last_dial = 18_130_000;
+                s.state.give_back_after_a_tune(&mut s.rig);
+            }
+            let w = s.power_writes();
+            assert_eq!(s.on_radio().0, 0.3, "{model}, back {back}: {w:?}");
+            assert_eq!(w, Vec::<String>::new(), "{model}, back {back}");
+        }
+    }
+}
