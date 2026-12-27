@@ -25,7 +25,7 @@
 //   7. NO OPEN SPOTTING NETWORK SWITCH WITHOUT WHAT IT SENDS. On Spots and alerts, from the floor up, as it ships and in use,
 //      and in German and Russian: every point of what is sent is in one column, and every switch of the section is
 //      under the last of them in that same column, never at the head of the next one with the points left behind. Its
-//      control: the box that keeps them together, dissolved, must be seen at 1920×1080.
+//      control: the switches pushed a page to the right must be seen at 1920×1080.
 //   8. EVERY "?" CAN BE PRESSED. At 1366×768 in English and German and at 390×844, on every tab: each help button is at least 24×24
 //      px, is what a press at its middle meets, and stands on none of its setting's own controls; the first one of the
 //      tab shows its help when pressed. "Always show help" can be pressed there and in a 390 px wide window, and with
@@ -49,6 +49,17 @@
 //      text sizes, with changes waiting on pages of three groups: no mark is cut or pushed out of the list of pages, the list
 //      goes no way sideways, and every answer of the search stands inside the window. Its controls: a mark pushed right and a
 //      list of answers moved right must be seen.
+//  14. EVERY CARD IS IN ONE PIECE, AND WHAT IS PRESSED STAYS WHERE IT IS (probe/settings-cards.mjs). On every page at the
+//      three sizes, with the help shut (English, French) and open (German): no card stands in two columns and its "?" stands
+//      in it. At the first two in English every "?" and Radio's split choice is pressed: nothing pressed leaves its
+//      place, no card is split by it. Its controls: the rules that hold a card whole taken away, and the page pushed
+//      down at every press, must be seen, and every card made to open a column must read as off the page.
+//      No card stands off the page either: not in two windows a third of a pixel too narrow for another column, nor on any
+//      page a quarter of one under each such width or narrowed past it after a press.
+//      And every page comes to rest: in windows where a scrollbar would take the width of a column, at the heights where
+//      that column decides whether the page needs one, no page changes its width or its columns in a second. Its control:
+//      the scrollbar let come and go must be seen. All of it is asked of WebKitGTK too, which tore cards where Chrome did
+//      not, by `scripts/webkit-probe`.
 //
 // THE CONTROL, run every time: a planted 4000 px element in the scroller must read as a sideways scroll, and a
 // search for a section must be able to fail (a label nobody has finds no hit); if either cannot fail the probe says
@@ -58,7 +69,8 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { startApp, sleep } from './realapp.mjs'
-import { BELOW_FLOOR, FHD, FLOOR, MID, QHD, UWQHD } from './sizes.mjs'
+import { CROWD, HAIR, LOOSEN, NARROW, SPLIT, TIGHTEN, atRest, pressAll } from './settings-cards.mjs'
+import { BELOW_FLOOR, FHD, FLOOR, MID, QHD, UWQHD, at } from './sizes.mjs'
 
 const SIZES = [FLOOR, FHD, UWQHD]
 const PIN = { 'nexus-ui-scale-mode': '100' }
@@ -254,6 +266,58 @@ try {
     await p.close()
   }
 
+  // ── 14. every card in one piece, what is pressed stays where it is, and every page comes to rest ──
+  await atRest(async ([w, h], scale) => {
+    const p = await openSettings(at(w, h, 100), { 'nexus-ui-scale-mode': scale })
+    if (!p) throw new Error(`Settings never drew at ${w}×${h}, scale ${scale}`)
+    return { ask: async (js) => JSON.parse(await p.evaluate(js)), resize: ([w, h]) => p.resize(at(w, h, 100)), close: p.close }
+  }, red)
+
+  let narrowed = 0
+  for (const size of SIZES) for (const [locale, help] of [['en', 'off'], ['fr', 'off'], ['de', 'on']]) {
+    const where = `${size.name} in ${locale}, help ${help === 'on' ? 'open' : 'shut'}`
+    const p = await openSettings(size, { 'nexus.locale': locale, 'nexus.settings.helpAlways': help })
+    if (!p) continue
+    const ask = async (js) => JSON.parse(await p.evaluate(js))
+    for (let i = 0; i < reg.SETTINGS_TABS.length; i++) {
+      const m = await ask(SPLIT(i))
+      if (!m.cards) never(`${where}: ${reg.SETTINGS_TABS[i].label} drew no card`)
+      if (m.split.length) red(`${where}, ${m.page}: split over two columns: ${m.split.join(', ')}`)
+      if (m.outside.length) red(`${where}, ${m.page}: off the page: ${m.outside.join(', ')}`)
+      if (m.stray.length) red(`${where}, ${m.page}: the "?" stands away from its card: ${m.stray.join(', ')}`)
+      if (help === 'off' && locale === 'en') {
+        const n = await ask(NARROW)
+        narrowed += n.tried
+        if (n.wrong.length) red(`${where}, ${m.page}: ${n.wrong.join('; ')}`)
+      }
+      if (locale !== 'en' || size === UWQHD) continue
+      const q = await pressAll(ask)
+      if (q.split.length) red(`${where}, ${m.page}: split over two columns by a press: ${q.split.join(', ')}`)
+      if (q.moved.length) red(`${where}, ${m.page}: left its place when pressed: ${q.moved.join('; ')}`)
+    }
+    if (size === FLOOR && locale === 'fr') {
+      await p.evaluate(LOOSEN)
+      if (!(await ask(SPLIT(2))).split.length) red('control: with the rules taken away no card of Radio read as split, so none could be seen')
+      await p.evaluate(TIGHTEN)
+      await p.evaluate(CROWD)
+      if (!(await ask(SPLIT(5))).outside.length) red('control: with every card at the head of a column none of FT8 read as off the page, so none could be seen')
+      await p.evaluate(TIGHTEN)
+      if (!(await pressAll(ask, true)).moved.length) red('control: with the page pushed down at every press nothing read as moved, so nothing could be seen to')
+    }
+    await p.close()
+  }
+
+  if (!narrowed) never('no page was narrowed past a column')
+  for (const [w, scale] of HAIR) {
+    const p = await openSettings(at(w, 1000, 100), { 'nexus-ui-scale-mode': scale })
+    if (!p) continue
+    for (let i = 0; i < reg.SETTINGS_TABS.length; i++) {
+      const m = JSON.parse(await p.evaluate(SPLIT(i)))
+      if (m.split.length + m.outside.length) red(`${w} px wide at scale ${scale}, ${m.page}: split or off the page: ${[...m.split, ...m.outside].join(', ')}`)
+    }
+    await p.close()
+  }
+
   // ── 4. the twenty-three tabs in every language ────────────────────────────────────────────────────
   for (const locale of LOCALES) {
     const p = await openSettings(SIZES[0], { 'nexus.locale': locale })
@@ -343,9 +407,9 @@ try {
       const bad = faults(m)
       if (bad.length) red(`${where}: ${bad.join('; ')}`)
       if (size === FHD && locale === 'en' && !osn) {
-        await p.evaluate(`(() => { const s = document.createElement('style'); s.textContent = '.osn-choice{display:contents!important}'; document.head.appendChild(s); return 1 })()`)
+        await p.evaluate(`(() => { const s = document.createElement('style'); s.textContent = '.osn-choice [role=switch]{transform:translateX(100vw)}'; document.head.appendChild(s); return 1 })()`)
         await sleep(600)
-        if (!faults(await p.evaluate(CONSENT)).length) red('control: with the box that holds them dissolved, no switch was seen apart from the points, so none could be')
+        if (!faults(await p.evaluate(CONSENT)).length) red('control: with the switches pushed a page to the right, none was seen apart from the points, so none could be')
       }
       await p.close()
     }
