@@ -392,6 +392,7 @@ describe('⛔ a sound engine that refuses never stops the snapshots', () => {
   it.each([
     ['the clip\'s buffer', { createBuffer: refuse }, [null]],
     ['the clip\'s start', { createBufferSource: () => ({ connect() {}, start: refuse, stop: refuse }) }, [null]],
+    ['the clip\'s stop time', { createBufferSource: () => ({ connect() {}, start() {}, stop: refuse }) }, [null]],
     ['the clip and the tone', { createBuffer: refuse, ...TONES }, []],
   ])('%s refused: every snapshot arrives, and the standard tone plays where it can', async (_what, engine, heard) => {
     await use(FILE)
@@ -424,11 +425,20 @@ describe('⛔ a sound engine that refuses never stops the snapshots', () => {
       expect(snapshots, 'the window stopped getting snapshots').toBeGreaterThanOrEqual(usual)
       expect(clips()).toEqual(heard)
       expect(thrown.length).toBe(heard.length ? 0 : 1)
-      expect(toasts.map((x) => x.message), 'the answers came in time').not.toContainEqual(expect.stringMatching(/did not learn in time/))
     } finally {
       guarded.mockRestore()
       for (const [, spy] of kept) spy.mockRestore()
     }
+  })
+
+  it('is not told as answers that came too late', async () => {
+    await use(FILE)
+    const told: string[] = []
+    const spy = vi.spyOn(FakeAudioContext.prototype, 'createBuffer').mockImplementation(refuse)
+    alerts.playClip(long(7, 8000), { instead: () => told.push('tone'), over: (whole) => told.push(`over ${whole}`), short: () => told.push('late') })
+    await vi.advanceTimersByTimeAsync(3000)
+    spy.mockRestore()
+    expect(told).toEqual(['over false', 'tone'])
   })
 })
 

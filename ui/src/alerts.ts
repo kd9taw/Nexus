@@ -436,24 +436,23 @@ function clipMayGoOn(): void {
   if (!t || !audioCtx || soundsHeldBy() !== null) return
   const clearSince = Math.min(airAskedAt, outputAskedAt)
   const now = performance.now()
-  if (!t.source) {
-    if (clearSince < t.askedAt) return
-    const lasts = (t.clip.samples.length / t.clip.rate) * 1000
-    t.endsAt = now + lasts
-    window.clearTimeout(t.limit)
-    // An output that never runs never ends its sounds.
-    t.limit = window.setTimeout(() => endTurn(t), lasts + 1000)
-    try {
+  if (!t.source && clearSince < t.askedAt) return
+  try {
+    if (!t.source) {
+      const lasts = (t.clip.samples.length / t.clip.rate) * 1000
+      t.endsAt = now + lasts
+      window.clearTimeout(t.limit)
+      // An output that never runs never ends its sounds.
+      t.limit = window.setTimeout(() => endTurn(t), lasts + 1000)
       t.source = clipSource(audioCtx, t)
-    } catch {
-      t.short = () => {} // the answers were in time
-      endTurn(t)
-      window.setTimeout(() => playInstead(t))
-      return
     }
+    t.stopsAt = clearSince + CLEAR_FOR_MS
+    t.source.stop(audioCtx.currentTime + Math.max(0, t.stopsAt - now) / 1000)
+  } catch {
+    t.short = () => {} // the answers were in time
+    endTurn(t)
+    window.setTimeout(() => playInstead(t))
   }
-  t.stopsAt = clearSince + CLEAR_FOR_MS
-  t.source.stop(audioCtx.currentTime + Math.max(0, t.stopsAt - now) / 1000)
 }
 
 function clipSource(ctx: AudioContext, t: ClipTurn): AudioBufferSourceNode {
