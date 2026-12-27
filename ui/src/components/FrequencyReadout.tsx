@@ -18,9 +18,9 @@ export const RECEIVER_NAME = { main: 'Main', sub: 'Sub' } as const
  * the same in every language, and it is paired with `aria-busy` for a reader that cannot see it. */
 const PENDING = '…'
 
-/** Format a dial frequency (MHz) for DISPLAY — 4 decimals (100 Hz resolution). */
+/** Format a dial frequency (MHz) for DISPLAY — 5 decimals (10 Hz resolution). */
 export function formatDialMhz(mhz: number): string {
-  return mhz.toFixed(4)
+  return mhz.toFixed(5)
 }
 /** "Essentially unchanged" tolerance for a committed edit (MHz) — 5 Hz. Skips a no-op QSY. */
 const UNCHANGED_EPS = 5e-6
@@ -35,10 +35,10 @@ export interface DialDigit {
 /**
  * Tag each digit of a formatted dial with its decade, read off the STRING'S OWN SHAPE.
  *
- * Never a fixed index: the integer part is 1 char on 160 m (`1.8340`) and 4 on 23 cm
- * (`1296.1740`), so "the 1 MHz digit is at index 1" is wrong on almost every band. The digit
+ * Never a fixed index: the integer part is 1 char on 160 m (`1.83400`) and 4 on 23 cm
+ * (`1296.17400`), so "the 1 MHz digit is at index 1" is wrong on almost every band. The digit
  * immediately left of the '.' is 10^6 Hz; each step left is one decade up, each step right of
- * the '.' one decade down. `formatDialMhz` is 4 decimals, so 10^2 (100 Hz) is the finest digit
+ * the '.' one decade down. `formatDialMhz` is 5 decimals, so 10^1 (10 Hz) is the finest digit
  * that exists.
  */
 export function dialDigits(text: string): DialDigit[] {
@@ -163,8 +163,7 @@ export function FrequencyReadout({
 
   const startEdit = () => {
     if (!canEdit) return
-    // Seed at 10 Hz (finer than the 100 Hz display) so re-committing an unchanged value doesn't
-    // round the rig off-frequency. From the number ON SCREEN, so opening the field never rewrites
+    // Seed at 10 Hz, as displayed. From the number ON SCREEN, so opening the field never rewrites
     // the digits the operator was looking at (identical to the dial wherever there is no
     // provisional value, which is everywhere but the remote main dial).
     setDraft(shown.toFixed(5))
@@ -197,9 +196,8 @@ export function FrequencyReadout({
     if (!canTuneDigits) return
     const hi = decades[0]
     const lo = decades[decades.length - 1]
-    // No selection yet ⇒ the finest digit shown (100 Hz — the display floor, and the strip's
-    // default step). The FIRST arrow only selects; it never also moves the selection.
-    const cur = selDecade == null ? lo : Math.min(hi, Math.max(lo, selDecade))
+    // No selection yet ⇒ the 100 Hz digit, the strip's default step. The FIRST arrow only selects; it never also moves the selection.
+    const cur = selDecade == null ? Math.max(lo, 2) : Math.min(hi, Math.max(lo, selDecade))
     if (key === 'ArrowLeft' || key === 'ArrowRight') {
       const next =
         selDecade == null ? cur : Math.min(hi, Math.max(lo, cur + (key === 'ArrowLeft' ? 1 : -1)))
