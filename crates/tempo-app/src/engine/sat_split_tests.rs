@@ -286,6 +286,12 @@ fn an_uplink_the_radio_never_took_locks_unless_it_is_set_by_hand() {
         assert_eq!(locked(&e), !by_hand, "the next correction on its way");
         off(&mut e);
         assert_eq!(locked(&e), !by_hand, "SPLIT off");
+        // Nexus can set it after all, with another mapping chosen: from the first one the radio takes on.
+        e.request_operator_split(Some(435.652)).unwrap();
+        loop_applies_sat_split(&mut e, SatCatBackend::NativeCiv);
+        assert!(!locked(&e), "on the uplink");
+        off(&mut e);
+        assert!(locked(&e), "SPLIT off once the radio took it");
         e.set_sat_transponder(Some(("RS-44|again".into(), 1, RS44)));
         assert!(locked(&e), "picked again");
     }
