@@ -97,11 +97,13 @@ CMake, the Rust build needs the native modem toolchain available. On
 Debian/Ubuntu (or WSL2):
 
 ```sh
-sudo apt install gfortran cmake ninja-build libfftw3-dev libboost-dev pkg-config
+sudo apt install gfortran cmake ninja-build libfftw3-dev libboost-dev pkg-config make patch
 ```
 
 You need **single-precision FFTW3** (libfftw3-single, included in
 `libfftw3-dev`), **Boost headers**, **CMake**, **Ninja**, and **gfortran**.
+**make** and **patch** are for the FreeDV library (`crates/freedv-sys`). It is built on x86-64 Linux
+only; on any other system Cargo shows a warning, leaves it out and builds the rest.
 
 > **That list runs the TESTS, not the app.** Building the desktop app needs the GTK/WebKit stack as
 > well (`libwebkit2gtk-4.1-dev` is the one people miss). The complete list, and the tests whose

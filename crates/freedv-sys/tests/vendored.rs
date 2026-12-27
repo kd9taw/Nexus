@@ -5,6 +5,14 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+#[cfg(all(
+    target_os = "linux",
+    target_arch = "x86_64",
+    target_env = "gnu",
+    not(freedv_built)
+))]
+compile_error!("the FreeDV library was left out where it must be built, so nothing here tests it");
+
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
@@ -168,10 +176,57 @@ fn reaching_all(lock: &str, wanted: &[&str]) -> Vec<String> {
         .collect()
 }
 
+/// Whether a crate links a library called something with "opus": it says so in its Cargo.toml
+/// (`links`) or its build script tells rustc to (`rustc-link-lib`).
+fn links_opus(links: &str, build_script: &str) -> bool {
+    let has = |text: &str| text.to_lowercase().contains("opus");
+    has(links)
+        || build_script
+            .lines()
+            .any(|l| l.contains("link-lib") && has(l))
+}
+
 /// Two copies of Opus with the same symbol names must never meet in one program: the linker would
-/// quietly take each function from whichever came first.
+/// quietly take each function from whichever came first. The other copy is known by the library it
+/// links, not by the crate's name. A crate that links it in neither of those two ways is not seen.
 #[test]
 fn nothing_depends_on_both_copies_of_opus() {
+    assert!(links_opus("libopus", ""));
+    assert!(links_opus(
+        "",
+        "println!(\"cargo:rustc-link-lib=static=opus\");"
+    ));
+    assert!(!links_opus("rade", "// Opus\n\"cargo:rustc-link-lib=m\""));
+    // Every package of the workspace, optional ones and other systems' included.
+    let out = Command::new(env!("CARGO"))
+        .args(["metadata", "--format-version=1", "--locked"])
+        .args(["--all-features", "--manifest-path"])
+        .arg(root().join("Cargo.toml"))
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let metadata: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let carriers: Vec<String> = metadata["packages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|p| {
+            let targets = p["targets"].as_array().unwrap();
+            let script = targets.iter().find(|t| t["kind"][0] == "custom-build");
+            let script = script.map_or(String::new(), |t| {
+                fs::read_to_string(t["src_path"].as_str().unwrap()).unwrap()
+            });
+            links_opus(p["links"].as_str().unwrap_or(""), &script)
+        })
+        .map(|p| p["name"].as_str().unwrap().to_string())
+        .filter(|name| name != "freedv-sys")
+        .collect();
+    assert!(carriers.contains(&"opusic-sys".to_string()), "{carriers:?}");
+
     let both = ["freedv-sys", "opusic-sys"];
     // The check itself can fail: a made-up program that reaches one directly and one through a crate.
     let mixed =
@@ -184,7 +239,10 @@ fn nothing_depends_on_both_copies_of_opus() {
     // And it can see both crates in the real file.
     assert!(!reaching_all(&workspace, &["freedv-sys"]).is_empty());
     assert!(reaching_all(&workspace, &["opusic-sys"]).contains(&"tempo-codec".to_string()));
-    assert_eq!(reaching_all(&workspace, &both), Vec::<String>::new());
+    for carrier in &carriers {
+        let both = ["freedv-sys", carrier.as_str()];
+        assert_eq!(reaching_all(&workspace, &both), Vec::<String>::new());
+    }
     // The desktop app's own lockfile: not this crate at all.
     assert_eq!(
         reaching_all(&read("src-tauri/Cargo.lock"), &["freedv-sys"]),

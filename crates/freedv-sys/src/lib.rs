@@ -10,7 +10,10 @@
 //!
 //! Every handle is used from one thread at a time, and the library allows one open `rade` context
 //! at a time (its header: "single context only in this version").
+//!
+//! Where the library is not built (see `build.rs`) this crate is empty.
 
+#![cfg(freedv_built)]
 #![allow(non_camel_case_types)]
 
 use std::os::raw::{c_char, c_int};
@@ -62,6 +65,11 @@ pub const RADE_MODE_V2: c_int = 0x10;
 pub const RADE_SPEECH_FRAME_SAMPLES: usize = 160;
 /// Floats per 10 ms speech frame, between the speech functions and the modem.
 pub const RADE_SPEECH_NB_FEATURES: usize = 36;
+/// Which of those floats is the pitch, the one number the speech decoder uses as a position in a
+/// buffer. A 40 ms modem frame has four, one in each speech frame.
+pub const RADE_SPEECH_PITCH: usize = 18;
+/// [`rade_speech_dec_frame`] holds the pitch to plus or minus this. Speech lies within about 1.5.
+pub const RADE_SPEECH_PITCH_LIMIT: f32 = 6.0;
 /// 48 kHz samples written per 16 kHz sample read.
 pub const RADE_BWE_OUTPUT_PER_INPUT: usize = 3;
 
@@ -89,6 +97,10 @@ extern "C" {
     /// How many samples the next `rade_rx` reads. It changes: ask before every call.
     pub fn rade_nin(r: *mut rade) -> c_int;
     /// Returns the number of floats written to `features_out`, or 0. `eoo_out` is null in V2.
+    ///
+    /// `has_eoo_out` is set to 1 when the end-of-over frame is seen and to 0 otherwise. **It can be
+    /// 1 several times for one over**: the receiver starts searching again after each, and two clean
+    /// overs have given 4. It says that an over ended; it does not count overs.
     pub fn rade_rx(
         r: *mut rade,
         features_out: *mut f32,
@@ -112,8 +124,6 @@ extern "C" {
     pub fn rade_speech_dec_open() -> *mut rade_speech_dec;
     pub fn rade_speech_dec_close(dec: *mut rade_speech_dec);
     pub fn rade_speech_dec_reset(dec: *mut rade_speech_dec);
-    /// Reads [`RADE_SPEECH_NB_FEATURES`], writes [`RADE_SPEECH_FRAME_SAMPLES`] nominally in ±1.
-    pub fn rade_speech_dec_frame(dec: *mut rade_speech_dec, features: *const f32, pcm: *mut f32);
 
     pub fn rade_bwe_open() -> *mut rade_bwe;
     pub fn rade_bwe_close(bwe: *mut rade_bwe);
@@ -125,4 +135,31 @@ extern "C" {
         n_in: c_int,
         out: *mut i16,
     ) -> c_int;
+}
+
+/// Reads [`RADE_SPEECH_NB_FEATURES`], writes [`RADE_SPEECH_FRAME_SAMPLES`] nominally in ±1.
+///
+/// The library's own function, with the pitch ([`RADE_SPEECH_PITCH`]) held to
+/// ±[`RADE_SPEECH_PITCH_LIMIT`] first, and to 0 when it is not a number. Opus makes a distance back
+/// into a buffer of it and does not check it: above about 7.5 it reads past the end.
+///
+/// # Safety
+/// `dec` is open, and the two pointers are good for the lengths above.
+pub unsafe fn rade_speech_dec_frame(
+    dec: *mut rade_speech_dec,
+    features: *const f32,
+    pcm: *mut f32,
+) {
+    extern "C" {
+        #[link_name = "rade_speech_dec_frame"]
+        fn unchecked(dec: *mut rade_speech_dec, features: *const f32, pcm: *mut f32);
+    }
+    let mut held = features.cast::<[f32; RADE_SPEECH_NB_FEATURES]>().read();
+    let pitch = &mut held[RADE_SPEECH_PITCH];
+    *pitch = if pitch.is_nan() {
+        0.0
+    } else {
+        pitch.clamp(-RADE_SPEECH_PITCH_LIMIT, RADE_SPEECH_PITCH_LIMIT)
+    };
+    unchecked(dec, held.as_ptr(), pcm);
 }

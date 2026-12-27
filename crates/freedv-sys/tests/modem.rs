@@ -1,4 +1,5 @@
 //! The built library: RADE V2 works end to end, and V1 is not in it.
+#![cfg(freedv_built)]
 
 use freedv_sys::*;
 use std::sync::{Mutex, MutexGuard};
@@ -203,6 +204,40 @@ fn widening_gives_48_khz_speech() {
         );
         rade_bwe_close(bwe);
     }
+}
+
+/// Speech for one pitch number: ten ordinary frames, then two frames of it, on a fresh decoder.
+fn spoken_at(pitch: f32) -> Vec<u32> {
+    let mut out = Vec::new();
+    unsafe {
+        let dec = rade_speech_dec_open();
+        for frame in 0..12 {
+            let mut features = [0f32; RADE_SPEECH_NB_FEATURES];
+            features[RADE_SPEECH_PITCH] = if frame < 10 { 0.2 } else { pitch };
+            let mut pcm = [0f32; RADE_SPEECH_FRAME_SAMPLES];
+            rade_speech_dec_frame(dec, features.as_ptr(), pcm.as_mut_ptr());
+            out.extend(pcm.map(f32::to_bits));
+        }
+        rade_speech_dec_close(dec);
+    }
+    out
+}
+
+/// Opus turns the pitch number into a distance back into a 256-sample buffer without checking it.
+/// Above about 7.5 it reads past the end, and a number that is no number has no distance at all.
+/// A sanitizer build (`CFLAGS=-fsanitize=bounds,float-cast-overflow`) shows the reads themselves.
+#[test]
+fn a_wild_pitch_number_never_reaches_the_library() {
+    let highest = spoken_at(RADE_SPEECH_PITCH_LIMIT);
+    let lowest = spoken_at(-RADE_SPEECH_PITCH_LIMIT);
+    for wild in [7.6, 9.0, 1e6, f32::INFINITY] {
+        assert!(spoken_at(wild) == highest, "{wild} was not held");
+        assert!(spoken_at(-wild) == lowest, "-{wild} was not held");
+    }
+    assert!(spoken_at(f32::NAN) == spoken_at(0.0), "NaN was not held");
+    // Everything a signal gives is passed on as it is: neighbours still sound different.
+    let near: Vec<_> = [-1.6, -1.4, 0.0, 1.2, 1.6].map(spoken_at).into();
+    assert!(near.windows(2).all(|w| w[0] != w[1]));
 }
 
 /// A caller that asks for V1 is told no. It does not get a modem with no weights.

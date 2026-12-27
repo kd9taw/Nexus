@@ -1,4 +1,5 @@
 //! The build takes Opus from `vendor/` and nowhere else, and refuses a changed copy.
+#![cfg(freedv_built)]
 
 use std::fs;
 use std::path::{Path, PathBuf};

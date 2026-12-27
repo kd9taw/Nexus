@@ -10,9 +10,13 @@
 //! (`opusic-sys`, through `tempo-codec`) has it off. Both define the same symbols, so no program
 //! may link both: `tests/vendored.rs` refuses a crate that depends on the two.
 //!
-//! Needs `cmake`, `make`, `sh`, `patch` and a C compiler. Set up for a native Linux build and for
-//! the Linux-to-Windows MinGW cross build. A native macOS or ARM Linux build takes the same path
-//! but has not been tried; any other cross build stops here with a message.
+//! Needs `cmake`, `make`, `sh`, `patch` and a C compiler.
+//!
+//! Built on x86-64 Linux, for itself and for Windows (MinGW). **Anywhere else the library is left
+//! out**: Cargo shows a warning, this crate is empty (`cfg(freedv_built)` is off), and the rest of
+//! the workspace builds.
+//! macOS, ARM Linux and Windows itself have not been tried (`vendor/README.md`). To try one, add it
+//! to the list in `main`.
 
 use std::env;
 use std::fs;
@@ -37,6 +41,21 @@ fn main() {
     }
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rustc-env=FREEDV_OPUS_SHA256={OPUS_SHA256}");
+    println!("cargo:rustc-check-cfg=cfg(freedv_built)");
+
+    let (host, target) = (env::var("HOST").unwrap(), env::var("TARGET").unwrap());
+    let tried = [
+        ("x86_64-unknown-linux-gnu", "x86_64-unknown-linux-gnu"),
+        ("x86_64-unknown-linux-gnu", "x86_64-pc-windows-gnu"),
+    ];
+    if !tried.contains(&(host.as_str(), target.as_str())) {
+        println!(
+            "cargo:warning=The FreeDV library is left out: building it on {host} for {target} has \
+             not been tried. The rest of Nexus does not need it. See vendor/README.md."
+        );
+        return;
+    }
+    println!("cargo:rustc-cfg=freedv_built");
 
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
     let (src, build) = (out.join("rade_c"), out.join("build"));
@@ -68,14 +87,11 @@ fn main() {
         &format!("-DOPUS_URL={}", opus.display()),
         &format!("-DOPUS_URL_HASH=SHA256={OPUS_SHA256}"),
     ]);
-    let (host, target) = (env::var("HOST").unwrap(), env::var("TARGET").unwrap());
     if target == "x86_64-pc-windows-gnu" && !cfg!(windows) {
         cfg.arg(format!(
             "-DCMAKE_TOOLCHAIN_FILE={}",
             src.join("cmake/toolchain-mingw64.cmake").display()
         ));
-    } else if target != host {
-        panic!("freedv-sys: no build of rade_c is set up from {host} to {target}");
     }
     run(&mut cfg);
     // The static library only. Upstream's shared librade is never built.
