@@ -588,8 +588,9 @@ fn listen_on(addr: &str, asked: AskedAt, mut s: TcpStream) {
 ///
 /// ⭐ **It ends, and leaves nothing to be sent later.** Each move is written again once at most. One
 /// that did not reach rotctld counts as not taken like one it refused: rotctld is away, and a move
-/// that waited for it to come back would turn the mast with nobody asking. Then the `S` is tried
-/// once, and that is the end. ⏱ It looks again only when a newer move was written meanwhile, and for
+/// that waited for it to come back would turn the mast with nobody asking. Then the `S` goes, and
+/// that is the end: one that was not taken is tried again for [`STOP_AGAIN_FOR`], and only while no
+/// newer move was written. ⏱ It looks again only when a newer move was written meanwhile, and for
 /// [`AGAIN_FOR`]. A newer STOP leaves no move that stands, so only an `S` follows it.
 fn settle(addr: &str) -> std::io::Result<()> {
     let until = Instant::now() + AGAIN_FOR;
@@ -619,7 +620,12 @@ fn settle(addr: &str) -> std::io::Result<()> {
         };
         let said = command(addr, "S\n", Some(&none_newer));
         if none_newer(&mut order()).is_ok() || Instant::now() >= until {
-            return said;
+            // Not taken, it leaves the old move running: tried again like the STOP it carries out.
+            let pressed = AskedAt {
+                press: order().link(addr).stopped,
+                step: None,
+            };
+            return or_again(addr, pressed, said);
         }
     }
 }
@@ -3030,6 +3036,29 @@ mod tests {
             let after = lines(&rx);
             assert!(sent.len() <= 2 && after.is_empty(), "{sent:?}, {after:?}");
         }
+    }
+
+    /// ⭐ The same for the `S` behind a move that the STOP overtook: rotctld took the STOP, ran the old
+    /// move after it, and is away just when that move is to be stopped.
+    #[test]
+    fn the_stop_behind_an_overtaken_move_is_sent_again_too() {
+        let lock = Lock::default();
+        let away = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (rotctld, now) = (lock.clone(), away.clone());
+        let (addr, _rx, _end) = crowd(move |cmd| {
+            if cmd == "S" && now.load(std::sync::atomic::Ordering::SeqCst) {
+                return "HANGUP".to_string();
+            }
+            rotctld.answer(cmd)
+        });
+        let (old, mover) = on_its_way(&addr, &lock, 10.0);
+        stop(&addr).expect("RPRT 0");
+        away.store(true, std::sync::atomic::Ordering::SeqCst);
+        lock.run(&old);
+        mover.join().expect("the old move").expect_err("stopped");
+        away.store(false, std::sync::atomic::Ordering::SeqCst);
+        std::thread::sleep(4 * STOP_AGAIN_EVERY);
+        assert_eq!(lock.ran(), ["S", old.as_str(), "S"]);
     }
 
     /// The thread that sends a STOP again ends soon after `what`.
