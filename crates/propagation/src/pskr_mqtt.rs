@@ -12,7 +12,9 @@
 //! **frequency is NOT in the topic** — it's payload-only):
 //! `pskr/filter/v2/{band}/{mode}/{txCall}/{rxCall}/{txGrid}/{rxGrid}/{txDxcc}/{rxDxcc}`
 //! A `/` in a callsign is written as `.` in the topic (DL1AA/P is `DL1AA.P`), in a subscription
-//! too; the payload's own `sc` (sender) and `rc` (receiver) keep the slash.
+//! too. A [`PathSpot`] keeps the topic's spelling, and its country is worked out from that: with the
+//! slash, the country rules would read an ending such as /SDR or /U as a place. Getting Out puts the
+//! slash back in the calls it names, and [`PathSpot::side`] knows the operator's own call either way.
 
 use crate::model::{Band, PathSpot};
 use std::collections::VecDeque;
@@ -276,21 +278,12 @@ pub fn parse_mqtt_report(topic: &str, now: i64) -> Option<PathSpot> {
 
 /// Parse a v2 report and enrich SNR + exact frequency from the JSON **payload** (the
 /// topic is band-level; `rp` = signal report in dB and `f` = Hz live only in the
-/// payload — verified against the official mqtt.pskreporter.info v2 feed). A call with a slash
-/// is read from the payload, where the topic has a dot for it; the payload's call is taken only
-/// when it is the topic's own, so a dot that stands for no slash stays. Falls back
+/// payload — verified against the official mqtt.pskreporter.info v2 feed). Falls back
 /// to the topic-derived fields when the payload is missing/unparseable, so a malformed
 /// payload never drops an otherwise-valid spot.
 pub fn parse_mqtt_report_payload(topic: &str, payload: &[u8], now: i64) -> Option<PathSpot> {
     let mut spot = parse_mqtt_report(topic, now)?;
     if let Ok(v) = serde_json::from_slice::<serde_json::Value>(payload) {
-        for (key, call) in [("sc", &mut spot.tx_call), ("rc", &mut spot.rx_call)] {
-            if let Some(c) = v.get(key).and_then(serde_json::Value::as_str) {
-                if topic_call(c) == *call {
-                    *call = c.to_ascii_uppercase();
-                }
-            }
-        }
         // `rp` (signal report, dB) — integer in practice; accept any JSON number.
         // Finite as an `f32`: a number past its range casts to infinity.
         if let Some(rp) = v.get("rp").and_then(serde_json::Value::as_f64) {
@@ -346,37 +339,41 @@ mod tests {
             ),
         )
     }
-    fn calls(topic: &str, payload: &str) -> (String, String) {
-        let s = parse_mqtt_report_payload(topic, payload.as_bytes(), 0).unwrap();
-        (s.tx_call, s.rx_call)
-    }
 
-    /// A call with a slash is read as its station signs it, at either end, so it is the same call
-    /// as in a decode, the log and the other spot sources.
+    /// The country of a slash call is worked out from the call as the topic writes it. With the slash
+    /// back, the country rules would read these endings as places: SDR as Sweden, RE and U as Russia,
+    /// one letter as none. Getting Out still shows each station as it signs.
     #[test]
-    fn a_call_with_a_slash_keeps_it() {
-        for (tx, rx) in [
-            ("I3AAA/B", "ON6AAA-BTL"),
-            ("KD9TAW", "DL1AA/P"),
-            ("F/M0AAA/P", "W1AW/7"),
+    fn a_slash_call_from_the_feed_keeps_its_country() {
+        for (call, country) in [
+            ("LA1AA/SDR", "Norway"),
+            ("F4AAA/SDR", "France"),
+            ("DL5AAA/SDR", "Fed. Rep. of Germany"),
+            ("HB9AAA/RE", "Switzerland"),
+            ("F4AAA/U", "France"),
+            ("KX4AA/T", "United States"),
+            ("IW5AAA/S", "Italy"),
+            ("OE3AAA/Q", "Austria"),
+            ("IZ3AAA/B", "Italy"),
+            ("VP2V/N3A", "British Virgin Islands"),
+            ("DL1AA/P", "Fed. Rep. of Germany"),
         ] {
-            let (topic, payload) = sent(tx, rx);
-            assert_eq!(calls(&topic, &payload), (tx.to_string(), rx.to_string()));
+            let read = |tx: &str, rx: &str| {
+                let (topic, payload) = sent(tx, rx);
+                parse_mqtt_report_payload(&topic, payload.as_bytes(), 1000).unwrap()
+            };
+            let (heard_me, sending) = (read("KD9TAW", call), read(call, "ON6AAA"));
+            for spot in [&heard_me, &sending] {
+                let map = crate::build_map_spots(1000, "KD9TAW", std::slice::from_ref(spot), 9);
+                assert_eq!(map[0].entity.as_deref(), Some(country), "{call}");
+            }
+            let near = crate::heard_near_me(&[sending], (51.5, 3.0));
+            let log = crate::LogNeeds::new();
+            let needs = crate::rank_needs(&near, &log, &log.slots());
+            assert_eq!(needs[0].entity, country, "{call}");
+            let out = crate::getting_out("KD9TAW", "EN52", &[heard_me], 1000, None);
+            assert_eq!((&*out.reports[0].call, &*out.marks[0].call), (call, call));
         }
-    }
-
-    /// Only the dot that stands for a slash is turned back. A dot the payload has too, a payload
-    /// that names no call and one that names another station leave the topic's call alone.
-    #[test]
-    fn a_dot_that_is_no_slash_stays() {
-        let topic = "pskr/filter/v2/20m/FT8/KD9TAW/SWL.FN11/EN52/FN11/291/291";
-        let read = |rc: &str| calls(topic, &format!(r#"{{"rp":-14,"sc":"KD9TAW"{rc}}}"#)).1;
-        assert_eq!(read(r#","rc":"SWL.FN11""#), "SWL.FN11");
-        assert_eq!(read(""), "SWL.FN11");
-        assert_eq!(read(r#","rc":7"#), "SWL.FN11");
-        assert_eq!(read(r#","rc":"DL1AA/P""#), "SWL.FN11");
-        // Positive control.
-        assert_eq!(read(r#","rc":"swl/fn11""#), "SWL/FN11");
     }
 
     /// An operator who signs with a slash asks for that one call as the feed writes it, both ways,

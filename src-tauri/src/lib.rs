@@ -55555,7 +55555,10 @@ async fn get_ota_spots(
         .map(|b| b.recent(now_unix(), 900))
         .unwrap_or_default()
         .iter()
-        .filter(|p| tempo_core::message::same_call(&p.tx_call, &mycall))
+        .filter(|p| {
+            tempo_core::message::same_call(&p.tx_call, &mycall)
+                || p.side(&mycall) == propagation::Side::HeardMe
+        })
         .map(|p| p.band.label().to_string())
         .collect();
     Ok(spots

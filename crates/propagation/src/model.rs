@@ -625,12 +625,17 @@ pub enum Side {
 }
 
 impl PathSpot {
-    /// Which side of this path the operator (`me`) is on.
+    /// Which side of this path the operator (`me`) is on. PSK Reporter's live feed writes the
+    /// slash in a call as a dot (`crate::pskr_mqtt`), so KD9TAW.P is KD9TAW/P.
     pub fn side(&self, me: &str) -> Side {
         let me = me.to_uppercase();
-        if self.tx_call.to_uppercase() == me {
+        let is_me = |call: &str| {
+            let call = call.to_uppercase();
+            call == me || (call.contains('.') && call.replace('.', "/") == me)
+        };
+        if is_me(&self.tx_call) {
             Side::HeardMe
-        } else if self.rx_call.to_uppercase() == me {
+        } else if is_me(&self.rx_call) {
             Side::IHeard
         } else {
             Side::Neither

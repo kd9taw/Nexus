@@ -85,7 +85,8 @@ pub fn getting_out(
         let Some(call) = s.far_call(me_call) else {
             continue;
         };
-        let call = call.to_uppercase();
+        // As the station signs: the live feed writes the slash as a dot, and no callsign has a dot.
+        let call = call.to_uppercase().replace('.', "/");
         if let Some(mode) = s.mode.as_deref().map(str::trim).filter(|m| !m.is_empty()) {
             let on = HeardMeOn {
                 call: call.clone(),
@@ -235,6 +236,23 @@ mod tests {
         let all = getting_out("KD9TAW", "EN52", &spots, NOW, None);
         assert_eq!(all.count, 3);
         assert_eq!(all.reports[0].call, "VK3AA");
+    }
+
+    /// The live feed spells DL1AA/P with a dot, another source with the slash: one station, shown as
+    /// it signs. DL1AA is another.
+    #[test]
+    fn a_slash_call_is_one_station_in_either_spelling() {
+        let spots = [
+            heard_me("DL1AA.P", "JN58", 60),
+            heard_me("DL1AA/P", "JN58", 90),
+            heard_me("DL1AA", "JN58", 30),
+        ];
+        let go = getting_out("KD9TAW", "EN52", &spots, NOW, None);
+        let mut calls: Vec<&str> = go.reports.iter().map(|r| r.call.as_str()).collect();
+        calls.sort_unstable();
+        assert_eq!(calls, ["DL1AA", "DL1AA/P"]);
+        let marked: Vec<&str> = go.marks.iter().map(|m| m.call.as_str()).collect();
+        assert_eq!(marked, ["DL1AA", "DL1AA/P"]);
     }
 
     #[test]
