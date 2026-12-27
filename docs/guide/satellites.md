@@ -170,7 +170,8 @@ on the dial: your next over goes out there, usually on the satellite's downlink,
 covers that frequency.
 
 If you switch split off on the radio itself, Nexus notices within a few seconds on radios that report
-it over CAT. An IC-910 does not, and nor do radios worked through OmniRig or TCI. There, turn SPLIT off
+it over CAT. It does not look while you transmit: an over or a CW message that is already on the air
+goes on to its end, on the downlink. An IC-910 does not report it, and nor do radios worked through OmniRig or TCI. There, turn SPLIT off
 in Nexus instead.
 
 **Setting the uplink on the radio yourself?** On an IC-9700 or IC-9100 in its satellite mode Nexus
@@ -506,9 +507,12 @@ handed to you, so the antenna stays where you left it.
   on VFO B before you transmit. Have the radio on a VFO, not on a memory
   channel: there nothing is copied, and the CAT line tells you to set the tone
   by hand. When the radio leaves Nexus's question unanswered, transmit waits
-  about two and a half seconds. If it never answers, you wait up to about
-  seven seconds at every new FM bird, and then the CAT line tells you to set
-  the tone by hand. An FT-991 keyed by RTS or DTR on its CAT port is not copied
+  about two and a half seconds. If it never answers, you can wait for most of
+  ten seconds at every new FM bird. Then the CAT line tells you to set the tone
+  by hand, and the next key goes out with the tone VFO B already had. (Right
+  after a voice memory that line may go on saying that the radio is keyed by
+  something else.) A PTT you hold meanwhile goes out within ten seconds of the
+  press, or is dropped: transmit goes off and the screen says why. An FT-991 keyed by RTS or DTR on its CAT port is not copied
   either: set the tone by hand there too.
 
 ### Where does the bird list come from, and what does a bird's status mean?
