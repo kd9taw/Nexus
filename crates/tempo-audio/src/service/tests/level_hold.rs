@@ -1658,3 +1658,28 @@ fn a_radio_left_during_a_tune_is_not_left_on_its_power() {
         assert_eq!(s.power_writes(), Vec::<String>::new(), "{model}: radio B");
     }
 }
+
+/// …and the radio changed and changed back during a tune, before the loop had left it: nothing is
+/// commanded any more, and it still comes off the tune's power.
+#[test]
+fn a_radio_changed_and_back_during_a_tune_is_not_left_on_its_power() {
+    for model in [FT991, 1042] {
+        let mut s = Scene::with_levels(model);
+        s.keep_power(false);
+        let a = s.eng().settings().active_radio;
+        let b = s.second_radio();
+        s.tune_at_ten();
+        s.run(3_000.0);
+        s.eng().set_tune(true);
+        s.run(1_500.0);
+        assert_eq!(s.radio().power, 0.1, "premise: tuning");
+        s.eng().set_active_radio(b);
+        s.eng().set_active_radio(a);
+        s.eng().set_tune(false);
+        assert_eq!(s.eng().rf_power(), None, "premise: nothing is commanded");
+        s.run(6_000.0);
+        assert!(!s.radio().keyed, "premise: the tune is over");
+        assert_eq!(s.on_radio().0, 0.5, "{model}: {:?}", s.power_writes());
+        s.none_into_a_key();
+    }
+}
