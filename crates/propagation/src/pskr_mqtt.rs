@@ -11,6 +11,8 @@
 //! 11 segments; trailing fields are ADIF **DXCC numbers**, NOT regions; the
 //! **frequency is NOT in the topic** — it's payload-only):
 //! `pskr/filter/v2/{band}/{mode}/{txCall}/{rxCall}/{txGrid}/{rxGrid}/{txDxcc}/{rxDxcc}`
+//! A `/` in a callsign is written as `.` in the topic (DL1AA/P is `DL1AA.P`), in a subscription
+//! too; the payload's own `sc` (sender) and `rc` (receiver) keep the slash.
 
 use crate::model::{Band, PathSpot};
 use std::collections::VecDeque;
@@ -90,9 +92,10 @@ pub const REGION_SPOT_CAP: usize = 60_000;
 
 /// MQTT topic filters for the operator's own paths: "who hears me" (we're the
 /// sender) and "who I hear" (we're the receiver). `#` matches the trailing topic
-/// levels so it's robust to PSK Reporter schema tweaks.
+/// levels so it's robust to PSK Reporter schema tweaks. A slash call is asked for as the feed
+/// writes it: with the slash it would be two topic levels, which no report matches.
 pub fn mqtt_topics(mycall: &str) -> Vec<String> {
-    let c = mycall.trim().to_ascii_uppercase();
+    let c = topic_call(mycall.trim());
     vec![
         format!("pskr/filter/v2/+/+/{c}/#"), // sender == me  → who heard me
         format!("pskr/filter/v2/+/+/+/{c}/#"), // receiver == me → who I hear
@@ -223,6 +226,11 @@ impl SeenReports {
     }
 }
 
+/// A callsign as the feed's topics write it.
+fn topic_call(call: &str) -> String {
+    call.to_ascii_uppercase().replace('/', ".")
+}
+
 fn non_empty(s: &str) -> Option<String> {
     let s = s.trim();
     if s.is_empty() {
@@ -268,12 +276,21 @@ pub fn parse_mqtt_report(topic: &str, now: i64) -> Option<PathSpot> {
 
 /// Parse a v2 report and enrich SNR + exact frequency from the JSON **payload** (the
 /// topic is band-level; `rp` = signal report in dB and `f` = Hz live only in the
-/// payload — verified against the official mqtt.pskreporter.info v2 feed). Falls back
+/// payload — verified against the official mqtt.pskreporter.info v2 feed). A call with a slash
+/// is read from the payload, where the topic has a dot for it; the payload's call is taken only
+/// when it is the topic's own, so a dot that stands for no slash stays. Falls back
 /// to the topic-derived fields when the payload is missing/unparseable, so a malformed
 /// payload never drops an otherwise-valid spot.
 pub fn parse_mqtt_report_payload(topic: &str, payload: &[u8], now: i64) -> Option<PathSpot> {
     let mut spot = parse_mqtt_report(topic, now)?;
     if let Ok(v) = serde_json::from_slice::<serde_json::Value>(payload) {
+        for (key, call) in [("sc", &mut spot.tx_call), ("rc", &mut spot.rx_call)] {
+            if let Some(c) = v.get(key).and_then(serde_json::Value::as_str) {
+                if topic_call(c) == *call {
+                    *call = c.to_ascii_uppercase();
+                }
+            }
+        }
         // `rp` (signal report, dB) — integer in practice; accept any JSON number.
         // Finite as an `f32`: a number past its range casts to infinity.
         if let Some(rp) = v.get("rp").and_then(serde_json::Value::as_f64) {
@@ -311,6 +328,83 @@ mod tests {
         let t = mqtt_topics("kd9taw");
         assert_eq!(t[0], "pskr/filter/v2/+/+/KD9TAW/#"); // who heard me (sender slot)
         assert_eq!(t[1], "pskr/filter/v2/+/+/+/KD9TAW/#"); // who I hear (receiver slot)
+    }
+
+    /// A report in the form the feed sent one with a slash call on 27 Dec 2026: the topic writes the
+    /// slash as a dot, the payload keeps it. The calls are made up (`tx`, `rx` as the payload spells
+    /// them) and the locators cut short.
+    fn sent(tx: &str, rx: &str) -> (String, String) {
+        let dotted = |c: &str| c.replace('/', ".");
+        (
+            format!(
+                "pskr/filter/v2/30m/CW/{}/{}/JN55/JO11/248/209",
+                dotted(tx),
+                dotted(rx)
+            ),
+            format!(
+                r#"{{"sq":76394270298,"f":10129500,"md":"CW","rp":3,"t":1798369599,"t_tx":1798369599,"sc":"{tx}","sl":"JN55","rc":"{rx}","rl":"JO11","sa":248,"ra":209,"b":"30m"}}"#
+            ),
+        )
+    }
+    fn calls(topic: &str, payload: &str) -> (String, String) {
+        let s = parse_mqtt_report_payload(topic, payload.as_bytes(), 0).unwrap();
+        (s.tx_call, s.rx_call)
+    }
+
+    /// A call with a slash is read as its station signs it, at either end, so it is the same call
+    /// as in a decode, the log and the other spot sources.
+    #[test]
+    fn a_call_with_a_slash_keeps_it() {
+        for (tx, rx) in [
+            ("I3AAA/B", "ON6AAA-BTL"),
+            ("KD9TAW", "DL1AA/P"),
+            ("F/M0AAA/P", "W1AW/7"),
+        ] {
+            let (topic, payload) = sent(tx, rx);
+            assert_eq!(calls(&topic, &payload), (tx.to_string(), rx.to_string()));
+        }
+    }
+
+    /// Only the dot that stands for a slash is turned back. A dot the payload has too, a payload
+    /// that names no call and one that names another station leave the topic's call alone.
+    #[test]
+    fn a_dot_that_is_no_slash_stays() {
+        let topic = "pskr/filter/v2/20m/FT8/KD9TAW/SWL.FN11/EN52/FN11/291/291";
+        let read = |rc: &str| calls(topic, &format!(r#"{{"rp":-14,"sc":"KD9TAW"{rc}}}"#)).1;
+        assert_eq!(read(r#","rc":"SWL.FN11""#), "SWL.FN11");
+        assert_eq!(read(""), "SWL.FN11");
+        assert_eq!(read(r#","rc":7"#), "SWL.FN11");
+        assert_eq!(read(r#","rc":"DL1AA/P""#), "SWL.FN11");
+        // Positive control.
+        assert_eq!(read(r#","rc":"swl/fn11""#), "SWL/FN11");
+    }
+
+    /// An operator who signs with a slash asks for that one call as the feed writes it, both ways,
+    /// and for nothing more: not the home call, not another portable one. Their reports then count
+    /// as theirs.
+    #[test]
+    fn an_operator_with_a_slash_gets_their_own_reports_and_no_others() {
+        let me = "kd9taw/p";
+        let filters = mqtt_topics(me);
+        assert_eq!(
+            filters,
+            [
+                "pskr/filter/v2/+/+/KD9TAW.P/#",
+                "pskr/filter/v2/+/+/+/KD9TAW.P/#"
+            ]
+        );
+        let delivered = |tx: &str, rx: &str| {
+            let (topic, _) = sent(tx, rx);
+            filters.iter().any(|f| filter_matches(f, &topic))
+        };
+        assert!(delivered("KD9TAW/P", "DL1AA") && delivered("DL1AA", "KD9TAW/P"));
+        assert!(!delivered("KD9TAW", "DL1AA") && !delivered("KD9TAW/7", "DL1AA"));
+        assert!(!delivered("KD9TAW", "P"));
+        let (topic, payload) = sent("KD9TAW/P", "DL1AA/P");
+        let spot = parse_mqtt_report_payload(&topic, payload.as_bytes(), 1000).unwrap();
+        let got = crate::getting_out(me, "EN52", &[spot], 1000, None);
+        assert_eq!(got.count, 1);
+        assert_eq!(got.marks[0].call, "DL1AA/P");
     }
 
     /// An MQTT topic filter applied as the broker applies it: `+` is one level, `#` the rest.
