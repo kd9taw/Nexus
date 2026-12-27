@@ -2981,7 +2981,15 @@ mod tests {
                 }
             });
             std::thread::sleep(Duration::from_micros(rnd() % 16_000));
-            let _ = stop(&addr);
+            // Counted and noted in one step. A press that is only counted has not reached the rotator
+            // yet, and a move written in that moment has the press's own `S` behind it.
+            let pressed = {
+                let mut order = order();
+                let press = order.next();
+                order.link(&addr).stopped = press;
+                AskedAt { press, step: None }
+            };
+            let _ = stop_since(&addr, pressed);
             let _ = mover.join().expect("the mover");
             let link = order().link(&addr).clone();
             let (stopped, written) = (link.stopped, link.moved().unwrap_or(0));
