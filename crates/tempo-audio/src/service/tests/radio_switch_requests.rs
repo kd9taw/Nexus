@@ -660,7 +660,7 @@ fn a_remembered_xit_waits_for_the_radios_ok() {
         s.a.held.lock().unwrap().answers = vec![(line, answer)];
         s.eng().request_xit(3_010);
         s.polls(2);
-        assert_eq!(s.key(false, 1_000.0).1, false, "{line}: {answer:?}");
+        assert!(!s.key(false, 1_000.0).1, "{line}: {answer:?}");
         s.a.held.lock().unwrap().answers.clear();
         s.polls(3);
         assert_eq!(s.key(false, 1_000.0), (None, false), "{line}: {answer:?}");
