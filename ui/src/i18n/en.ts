@@ -5377,6 +5377,7 @@ export const EN = {
   'alerts.say.logged': 'Logged',
   'alerts.say.receiving': 'Receiving',
   'alerts.sound.fileFailed': '{{file}} cannot be played ({{reason}}), so the standard tone plays instead. You can choose another file under Alert sounds.',
+  'alerts.sound.silent': 'nothing can be heard in its first 10 seconds',
   'alerts.sound.noVoice': 'This computer has no voice for the language Nexus is set to, so spoken alerts play the standard tone. On Windows and macOS you can add a voice in the system’s speech settings; on Linux, install espeak-ng.',
   'alerts.sound.voiceFailed': 'This computer’s voice did not answer, so spoken alerts play the standard tone.',
   'alerts.sound.heldOnAir': 'Nothing was played: the radio is transmitting. Press Test again once it is receiving.',
@@ -5424,7 +5425,8 @@ export const EN = {
   // ── Settings ▸ Spots & Alerts ▸ Alert sounds (#637) ──────────────────────────────────────
   // {{sound}} is the sound's own label from Alerts or Accessibility, already translated.
   'settings.sounds.legend': 'Alert sounds',
-  'settings.sounds.note': 'How the alert sounds and the cues play. A beep switched off here keeps its alert’s pop-up. A tone changes a sound’s pitch or character and keeps its pattern, so the sounds stay tellable apart. A sound can also play a WAV file of yours, or be spoken in your computer’s own voice. If your radio is on VOX and its microphone hears the speakers, any sound here can key it and go out on the air, with nobody there: a beep for up to half a second, a file or the voice for about 1.4 seconds, or to its end on a radio that does not report its key to Nexus. The radio’s VOX delay comes on top. Whether an alert is on at all is set under Alerts above; each cue has its switch here.',
+  'settings.sounds.note': 'How the alert sounds and the cues play. A beep switched off here keeps its alert’s pop-up. A tone changes a sound’s pitch or character and keeps its pattern, so the sounds stay tellable apart. A sound can also play a WAV file of yours, or be spoken in your computer’s own voice. Whether an alert is on at all is set under Alerts above; each cue has its switch here.',
+  'settings.sounds.onAir': 'These sounds can go out on the air through an open microphone. A file or the voice stops within about 0.4 seconds when Nexus keys the radio, or when the computer’s sound output becomes a radio’s. When you or another program key at the radio, it can go on for about 1.4 seconds, longer if the radio answers slowly. If the radio does not report its key to Nexus, a sound can also start during your over, plays to its end, up to 10 seconds, and is followed by the next one waiting. On VOX, with a microphone that hears the speakers, any sound here can key the radio by itself, with nobody there: a beep for up to half a second, a file or the voice for as long as after a key at the radio. A file with pauses can key it again after each pause, until the file ends. With the TX / RX earcon on and a VOX delay of about 0.8 seconds or more, the standard tone can key the radio over and over, also when you chose a file or the voice. The radio’s VOX delay and the delay of a Bluetooth speaker come on top. Nexus holds no sound back from a radio’s sound output that is not set in Nexus.',
   // The line the section shows while every sound is held for the output (alerts.ts setSoundsOutputRefused).
   // On Linux `linux` stands for every TX reason (no other output brings the sounds back there);
   // `unknown` is no answer yet and names no platform.

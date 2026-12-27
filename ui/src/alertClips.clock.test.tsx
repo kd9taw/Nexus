@@ -731,12 +731,20 @@ describe('⛔ beside a radio on VOX that hears the speakers', () => {
     expect(await over({ rigKeyed: true })).toBe('nothing')
     await pass(4000)
     expect(await over({ rigKeyed: true }), 'and only that once').toBe('tones')
+    // Keyed at the radio, and then by Nexus in the same over: it is Nexus's.
+    await pass(4000)
+    radio = { ...RX, rigKeyed: true }
+    await pass(1000)
+    expect(await over({ rigKeyed: true, txBusyReason: 'voice' }), 'taken over by Nexus').toBe('file')
   })
 })
 
-describe('a recording with nothing in it', () => {
-  it('is named, the standard tone plays, and Test says it too', async () => {
-    files = speech = () => Promise.resolve({ rate: 8000, samples: [] })
+describe('a recording with nothing to hear in it', () => {
+  for (const [what, samples] of [
+    ['no samples', []],
+    ['only silence', new Array(8000).fill(0)],
+  ] as const) it(`${what}: is named, the standard tone plays, and Test says it too`, async () => {
+    files = speech = () => Promise.resolve({ rate: 8000, samples: [...samples] })
     await use({ soundTones: { myCall: 'file', cq: 'voice' }, soundFiles: { myCall: '/s/empty.wav' } })
     expect(toasts.filter((x) => x.message.includes('empty.wav')).length).toBe(1)
     alert()
@@ -746,7 +754,7 @@ describe('a recording with nothing in it', () => {
     for (const x of [...toasts]) dismissToast(x.id)
     await testOwnSound('myCall', '/s/empty.wav', 1)
     await testOwnSound('cq', null, 1)
-    expect(toasts.map((x) => x.message).join()).toContain('empty.wav')
+    expect(toasts.map((x) => x.message).join()).toContain('empty.wav cannot be played (nothing can be heard in its first 10 seconds)')
     expect(toasts.length).toBe(2)
   })
 })

@@ -176,6 +176,12 @@ describe('the Alert sounds section in Settings (#637)', () => {
     for (const sound of [...CUES, ...ALERTS]) expect(section.contains(tone(sound)), sound).toBe(true)
   })
 
+  it('says when a sound goes out on the air without a press on the "?", which the other text needs', async () => {
+    await openSounds()
+    expect(screen.getByText(/How the alert sounds and the cues play/).closest('[hidden]'), 'control: behind the "?"').not.toBeNull()
+    expect(screen.getByText(/can go out on the air through an open microphone/).closest('[hidden]')).toBeNull()
+  })
+
   it('shows the sounds as they always were from a settings file that has never heard of them', async () => {
     await openSounds()
     expect(volume().value, 'an old settings file changed the volume').toBe('100')

@@ -432,7 +432,7 @@ describe('a screen reader is not told what Nexus has just said', () => {
   }
 })
 
-describe('a sound file plays at about the level of the beep', () => {
+describe('a sound file and the voice play at about the level of the beep', () => {
   const RATE = 48_000
   const file = (secs: number, at: (t: number) => number): SoundClip => ({
     rate: RATE,
@@ -460,17 +460,25 @@ describe('a sound file plays at about the level of the beep', () => {
     ['very quiet', file(2, (t) => 0.01 * sine(880, t)), 'as it is'],
     ['clipped', file(2, (t) => 8 * sine(880, t)), 'down'],
   ]
-  for (const [what, clip, how] of FILES6) {
-    it(what, async () => {
-      FILES['/s/level.wav'] = clip
-      await use({ soundTones: { myCall: 'file' }, soundFiles: { myCall: '/s/level.wav' } })
-      await alert('myCall')
-      const { level } = played[0]
-      const beside = loudest(clip.samples) + 20 * Math.log10(level) - loudest(beep.samples)
-      if (how === 'down') {
-        expect(level).toBeLessThan(1)
-        expect(Math.abs(beside), 'dB beside the beep').toBeLessThan(1)
-      } else expect(level).toBe(1)
-    })
+  for (const choice of ['file', 'voice']) {
+    for (const [what, clip, how] of FILES6) {
+      it(`${choice}: ${what}`, async () => {
+        FILES['/s/level.wav'] = clip
+        voice = () => Promise.resolve(clip)
+        await use({ soundTones: { myCall: choice }, soundFiles: { myCall: '/s/level.wav' } })
+        await alert('myCall')
+        // Said again, the words come from memory: at the same level.
+        played[0].end()
+        await alert('myCall')
+        expect(played.length).toBe(2)
+        for (const { level } of played) {
+          const beside = loudest(clip.samples) + 20 * Math.log10(level) - loudest(beep.samples)
+          if (how === 'down') {
+            expect(level).toBeLessThan(1)
+            expect(Math.abs(beside), 'dB beside the beep').toBeLessThan(1)
+          } else expect(level).toBe(1)
+        }
+      })
+    }
   }
 })

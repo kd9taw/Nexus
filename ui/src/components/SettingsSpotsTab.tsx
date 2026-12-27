@@ -551,6 +551,8 @@ export function SettingsAlerts({
           <SettingsSection id="alert-sounds" {...fold('alert-sounds')}>
             <legend>{t('settings.sounds.legend')}</legend>
             <Help k="settings.sounds.note" note />
+            {/* What goes out on the air is a warning: always on the page, never behind the "?". */}
+            <p className="settings-note" data-sounds-on-air="">{t('settings.sounds.onAir')}</p>
             <SoundsOffNote />
             <div className="settings-grid">
               <SettingsField>

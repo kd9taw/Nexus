@@ -138,9 +138,10 @@ const BEEP_LEVEL = 0.0677
 
 /**
  * How far to turn a recording down so that its loudest 50 ms are as strong as a beep's: a tone
- * recorded at full scale is 20 dB above it. A quieter one stays as it is, never raised. By the RMS and
- * not the peak, which says little about how loud a sound is: a click and a tone can share one. Read
- * once, when the file is made ready, so a sound starts no later for it.
+ * recorded at full scale is 20 dB above it, Windows' own voice about 10. A quieter one stays as it
+ * is, never raised. By the RMS and not the peak, which says little about how loud a sound is: a click
+ * and a tone can share one. Read once, when the file or the words are made ready, so a sound starts
+ * no later for it.
  */
 export function levelBesideBeep({ rate, samples }: SoundClip): number {
   const step = Math.max(1, Math.round(rate / 100))
@@ -247,7 +248,8 @@ function cutSounding(): void {
  * - after an over that was the radio's alone, the earcon is the built-in tone, never a clip;
  * - and nothing, where the radio was seen keyed while a clip sounded or within `CLIP_KEYED_MS` of
  *   its end: that over may be the clip's own, and a tone could make one more.
- * So a clip makes no more overs than the tone does (alertClips.clock.test.tsx). */
+ * So a clip without pauses makes no more overs than the tone does (alertClips.clock.test.tsx). One
+ * with pauses longer than the VOX delay can key the radio again after each, until it ends. */
 let overByNexus = false
 let overByClip = false
 let clipEndedAt = -Infinity

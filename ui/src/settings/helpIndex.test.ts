@@ -39,6 +39,8 @@ const ALWAYS_OPEN: readonly string[] = [
   'settings.confirmations.cloudlog.upload.hint',
   'settings.js8.api.hint',
   'settings.js8.sound.device.hint',
+  // An alert sound that an open microphone or VOX puts on the air.
+  'settings.sounds.onAir',
   'settings.launchAtLogin.hint',
   'settings.dataFolder.note',
   'settings.dataFolder.restart',
