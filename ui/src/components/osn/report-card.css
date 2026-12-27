@@ -5,7 +5,7 @@
    signs and the rows are one ink. */
 .layout.single > .panel.report-card {
   display: grid;
-  grid-template-columns: calc(440px * var(--text-scale)) minmax(0, 1fr);
+  grid-template-columns: calc(420px * var(--text-scale)) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   max-width: none;
   padding: 0;
@@ -50,6 +50,10 @@
 }
 .rc-show {
   font-weight: 600;
+}
+/* On one line in every language: a second one would push the end of what a press sends under the edge. */
+.rc-ask > .settings-linkbtn {
+  font-size: var(--fs-label);
 }
 .report-card :is(.rc-dim, .rc-note, small, label) {
   font-size: var(--fs-label);
