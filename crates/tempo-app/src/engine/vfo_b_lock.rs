@@ -270,8 +270,34 @@ impl Engine {
         }
     }
 
+    /// This radio is being left. An A/B press the radio loop has not taken is dropped, and its lock
+    /// with it. ⛔ One it has taken is on its way to this radio, which may have it: as unanswered, so
+    /// back on this radio transmit waits for the radio's word.
+    pub(super) fn drop_vfo_press(&mut self) {
+        if let Some(vfo_b) = self.vfo_select_out {
+            self.vfo_select_written(vfo_b, VfoSelect::Lost);
+        }
+        if !std::mem::take(&mut self.vfo_dirty) {
+            return;
+        }
+        match self.vfo_b_lock() {
+            Some(VfoBLock::Pressed) => self.set_vfo_b_lock(None),
+            // B pressed again with the radio on A already, its dial or split still to come.
+            Some(VfoBLock::Sent) if self.not_on_a() != Some(NotOnA::B) => {
+                self.set_vfo_b_lock(Some(VfoBLock::Leaving))
+            }
+            _ => {}
+        }
+    }
+
+    /// Was this radio on VFO B when it was last in use, as far as Nexus knows?
+    pub(super) fn left_on_vfo_b(&self) -> bool {
+        self.not_on_a() == Some(NotOnA::B) && !self.leaving_b()
+    }
+
     /// The radio loop wrote the VFO select, and `answer` came back.
     pub fn vfo_select_written(&mut self, vfo_b: bool, answer: VfoSelect) {
+        self.vfo_select_out = None;
         // A press since then is newer, and is written next.
         let a_next = self.vfo_dirty && !self.active_vfo_b;
         let b_next = self.vfo_dirty && self.active_vfo_b;

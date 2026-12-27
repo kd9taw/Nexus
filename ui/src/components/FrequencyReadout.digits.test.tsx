@@ -35,12 +35,12 @@ describe('dialDigits — the decade under the pointer', () => {
   it('maps every digit of a formatted dial, from 630 m to 3 cm', () => {
     // ONE row per integer-part length, because the length is exactly what a fixed index gets
     // wrong. `null` = not a digit (the decimal point) and is inert by construction.
-    expect(decadesOf(formatDialMhz(0.4742))).toEqual([6, null, 5, 4, 3, 2]) // 630 m
-    expect(decadesOf(formatDialMhz(1.834))).toEqual([6, null, 5, 4, 3, 2]) // 160 m
-    expect(decadesOf(formatDialMhz(14.074))).toEqual([7, 6, null, 5, 4, 3, 2]) // 20 m
-    expect(decadesOf(formatDialMhz(144.2))).toEqual([8, 7, 6, null, 5, 4, 3, 2]) // 2 m
-    expect(decadesOf(formatDialMhz(1296.174))).toEqual([9, 8, 7, 6, null, 5, 4, 3, 2]) // 23 cm
-    expect(decadesOf(formatDialMhz(10368.1))).toEqual([10, 9, 8, 7, 6, null, 5, 4, 3, 2]) // 3 cm
+    expect(decadesOf(formatDialMhz(0.4742))).toEqual([6, null, 5, 4, 3, 2, 1]) // 630 m
+    expect(decadesOf(formatDialMhz(1.834))).toEqual([6, null, 5, 4, 3, 2, 1]) // 160 m
+    expect(decadesOf(formatDialMhz(14.074))).toEqual([7, 6, null, 5, 4, 3, 2, 1]) // 20 m
+    expect(decadesOf(formatDialMhz(144.2))).toEqual([8, 7, 6, null, 5, 4, 3, 2, 1]) // 2 m
+    expect(decadesOf(formatDialMhz(1296.174))).toEqual([9, 8, 7, 6, null, 5, 4, 3, 2, 1]) // 23 cm
+    expect(decadesOf(formatDialMhz(10368.1))).toEqual([10, 9, 8, 7, 6, null, 5, 4, 3, 2, 1]) // 3 cm
   })
 
   it('keeps the characters, in order, so the rendered text is unchanged', () => {
@@ -61,12 +61,12 @@ describe('FrequencyReadout digit hit regions', () => {
 
   it('digitTune splits the number into one hit region per digit, carrying its decade', () => {
     const { container } = render(<FrequencyReadout dialMhz={14.074} digitTune />)
-    expect(decadeAttrs(container)).toEqual([7, 6, 5, 4, 3, 2])
+    expect(decadeAttrs(container)).toEqual([7, 6, 5, 4, 3, 2, 1])
     // The rendered text is byte-identical — splitting is a DOM change, not a display change.
-    expect(container.querySelector('.readout-val')?.textContent).toBe('14.0740')
+    expect(container.querySelector('.readout-val')?.textContent).toBe('14.07400')
     // The '.' is NOT a hit region and gets no wrapper: a bare text node, so wheeling the
     // separator falls through to whatever the parent does with a non-digit target.
-    expect(container.querySelectorAll('.readout-digit')).toHaveLength(6)
+    expect(container.querySelectorAll('.readout-digit')).toHaveLength(7)
   })
 
   it('WITHOUT digitTune the readout is the single text node it has always been', () => {
@@ -93,7 +93,7 @@ describe('the keyboard equivalent (a screen-reader user cannot hover-and-scroll)
   it('Left/Right select a digit and Up/Down step it by that decade', () => {
     const onTuneHz = vi.fn()
     render(<FrequencyReadout dialMhz={14.074} digitTune editable onCommit={vi.fn()} onTuneHz={onTuneHz} />)
-    // Nothing selected yet ⇒ the first spin takes the finest digit (100 Hz, the display floor).
+    // Nothing selected yet ⇒ the first spin takes the 100 Hz digit, as before the 10 Hz one existed.
     fireEvent.keyDown(readout(), { key: 'ArrowUp' })
     expect(onTuneHz).toHaveBeenLastCalledWith(100)
     // Left walks toward the more significant digits: 100 Hz → 1 kHz → 10 kHz.
@@ -101,13 +101,13 @@ describe('the keyboard equivalent (a screen-reader user cannot hover-and-scroll)
     fireEvent.keyDown(readout(), { key: 'ArrowLeft' })
     fireEvent.keyDown(readout(), { key: 'ArrowDown' })
     expect(onTuneHz).toHaveBeenLastCalledWith(-10_000)
-    // Right walks back down and stops at the finest digit rendered.
+    // Right walks back down and stops at the finest digit rendered, 10 Hz.
     for (let i = 0; i < 5; i++) fireEvent.keyDown(readout(), { key: 'ArrowRight' })
     fireEvent.keyDown(readout(), { key: 'ArrowUp' })
-    expect(onTuneHz).toHaveBeenLastCalledWith(100)
+    expect(onTuneHz).toHaveBeenLastCalledWith(10)
   })
 
-  it('selection clamps to the digits that EXIST on this band (10 MHz is the top of 14.0740)', () => {
+  it('selection clamps to the digits that EXIST on this band (10 MHz is the top of 14.07400)', () => {
     const onTuneHz = vi.fn()
     render(<FrequencyReadout dialMhz={14.074} digitTune editable onCommit={vi.fn()} onTuneHz={onTuneHz} />)
     for (let i = 0; i < 12; i++) fireEvent.keyDown(readout(), { key: 'ArrowLeft' })
@@ -240,6 +240,8 @@ describe('fldigi-style digit clicks', () => {
     expect(onTuneHz).toHaveBeenLastCalledWith(1_000_000)
     clickAt(at(container, 2), 0.9)
     expect(onTuneHz).toHaveBeenLastCalledWith(-100)
+    clickAt(at(container, 1), 0.2)
+    expect(onTuneHz).toHaveBeenLastCalledWith(10)
     // A digit click tunes; it never also opens the editor.
     expect(container.querySelector('input')).toBeNull()
   })

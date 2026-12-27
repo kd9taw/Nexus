@@ -149,7 +149,9 @@ describe('the cards: balanced columns in the one scroller', () => {
   it('the scroller is the one place that scrolls', () => {
     for (const tier of TIERS) {
       const c = chain(tier, SCROLL)
-      expect(value(c, 'overflow-y'), tier).toBe('auto')
+      // Always, not `auto`: a scrollbar that came with a longer page took the width of a column, which made the page
+      // short enough to do without it, and the page flickered between the two.
+      expect(value(c, 'overflow-y'), tier).toBe('scroll')
       expect(value(c, 'min-height'), tier).toBe('0')
     }
   })
@@ -188,53 +190,39 @@ describe('the cards: balanced columns in the one scroller', () => {
     }
   })
 
-  it('never splits a field, a note or a help line across two columns, even in a card that continues', () => {
-    const tall = el('fieldset', ['settings-section'], { id: 'settings-js8', 'data-cards': 'true' })
-    const card = el('div', ['settings-featgroup'], { 'data-tall': '' })
-    for (const tier of TIERS)
-      for (const piece of [el('label', ['settings-field']), el('div', ['settings-field']), el('p', ['settings-note']), el('span', ['settings-hint']), el('label', ['settings-toggle'])])
-        expect(value(chain(tier, SCROLL, CARDS, SLOT, tall, card, piece), 'break-inside'), `${tier} ${piece.classes[0]}`).toBe('avoid')
+  it('keeps a card in one piece whatever its height, in each of the three shapes a card has', () => {
+    // `data-tall` is the mark that used to let a tall card go on in the next column (Linux's engine tore it there).
+    const tall = { 'data-tall': '' }
+    const grouped = el('fieldset', ['settings-section'], { id: 'settings-js8', 'data-cards': 'true' })
+    for (const tier of TIERS) {
+      const whole = (...tail: El[]) => value(chain(tier, SCROLL, CARDS, SLOT, ...tail), 'break-inside')
+      expect(whole(el('fieldset', ['settings-section'], { id: 'settings-rig-more', ...tall })), tier).toBe('avoid')
+      expect(whole(grouped, el('div', ['settings-featgroup'], tall)), tier).toBe('avoid')
+      expect(whole(grouped, el('div', ['settings-subsections']), el('fieldset', ['settings-section'], { id: 'settings-ft8', ...tall })), tier).toBe('avoid')
+    }
   })
 
-  it('opens Station\'s Band & frequency card with no separator line, and closes a continuing card\'s border at the break', () => {
+  it('starts a column at the cards settings/cardColumns.ts marks, and holds nothing in place by itself', () => {
+    const start = { 'data-column-start': '' }
+    const grouped = el('fieldset', ['settings-section'], { id: 'settings-js8', 'data-cards': 'true' })
+    for (const tier of TIERS) {
+      expect(value(chain(tier, SCROLL, CARDS, SLOT, el('fieldset', ['settings-section'], start)), 'break-before'), tier).toBe('column')
+      expect(value(chain(tier, SCROLL, CARDS, SLOT, grouped, el('div', ['settings-featgroup'], start)), 'break-before'), tier).toBe('column')
+      expect(value(chain(tier, SCROLL, CARDS, SLOT, SECTION), 'break-before'), tier).not.toBe('column')
+      expect(value(chain(tier, SCROLL), 'overflow-anchor'), tier).toBe('none')
+    }
+  })
+
+  it('opens Station\'s Band & frequency card with no separator line', () => {
     const station = el('fieldset', ['settings-section'], { id: 'settings-operator-radio', 'data-cards': 'true' })
     const freq = chain('lg', SCROLL, CARDS, SLOT, station, el('fieldset', ['settings-fieldgroup']), el('div', ['settings-freq']))
     expect(value(freq, 'border-top', 'border')).toBe('none')
     expect(value(freq, 'padding-top')).toBe('0')
-    const tall = chain('lg', SCROLL, CARDS, SLOT, el('fieldset', ['settings-section'], { id: 'settings-alerts', 'data-tall': '' }))
-    expect(value(tall, 'box-decoration-break')).toBe('clone')
   })
 
-  it('never leaves a card\'s title or a section\'s heading alone at a column\'s foot', () => {
-    const tall = el('fieldset', ['settings-section'], { id: 'settings-js8', 'data-cards': 'true' })
-    const card = el('div', ['settings-featgroup'], { 'data-tall': '' })
-    const title = chain('md', SCROLL, CARDS, SLOT, tall, card, el('span', ['settings-featgroup-title']))
-    expect(value(title, 'break-after')).toBe('avoid')
-    expect(value(chain('md', SCROLL, CARDS, SLOT, tall, el('legend')), 'break-after')).toBe('avoid')
-  })
-
-  it('never leaves a card\'s description at a column\'s foot with its fields in the next (#612)', () => {
-    // A card that continues into the next column (data-tall) may break between its fields, but its
-    // heading and the note under it travel with the first field: at 1880×900 on Services the
-    // DXKeeper card's title and description stood alone at the foot of one column, every field in
-    // the next. The note is the card's own child in each of the three card shapes.
-    const plain = el('fieldset', ['settings-section'], { id: 'settings-dxkeeper', 'data-tall': '' })
+  it('never leaves a section\'s heading alone at a column\'s foot', () => {
     const grouped = el('fieldset', ['settings-section'], { id: 'settings-js8', 'data-cards': 'true' })
-    const card = el('div', ['settings-featgroup'], { 'data-tall': '' })
-    const subs = el('div', ['settings-subsections'])
-    const sub = el('fieldset', ['settings-section'], { id: 'settings-ft8', 'data-tall': '' })
-    const note = el('p', ['settings-note'])
-    for (const tier of TIERS) {
-      expect(value(chain(tier, SCROLL, CARDS, SLOT, plain, note), 'break-after'), `${tier} plain card`).toBe('avoid')
-      expect(value(chain(tier, SCROLL, CARDS, SLOT, grouped, card, note), 'break-after'), `${tier} group card`).toBe('avoid')
-      expect(value(chain(tier, SCROLL, CARDS, SLOT, grouped, subs, sub, note), 'break-after'), `${tier} sub-section card`).toBe('avoid')
-    }
-    // Not seen here: the rule's `:not(:last-child)`, the half that keeps a card's last note from
-    // holding it to the card after it. cssCascade's matcher takes a structural pseudo-class as a
-    // state the element is not in, so `:not(:last-child)` always matches in this test and a note
-    // that is its card's last child cannot be told apart. That half is unverified by this suite.
-    // Control: a note among a card's fields (inside its grid) is no description and may end a column.
-    expect(value(chain('lg', SCROLL, CARDS, SLOT, plain, el('div', ['settings-grid']), note), 'break-after')).not.toBe('avoid')
+    expect(value(chain('md', SCROLL, CARDS, SLOT, grouped, el('legend')), 'break-after')).toBe('avoid')
   })
 
   it('draws a disclosure\'s title neutral, the search results as wide as the box, and the Ctrl+K hint at 11 px', () => {
@@ -283,8 +271,7 @@ describe('the cards: balanced columns in the one scroller', () => {
   })
 
   it('spans the two tables across every column: Decode highlighting, Working Frequencies', () => {
-    // Alerts keeps to the columns: it is taller than a screen there, so it continues in the next
-    // column (data-tall) and balances, where spanning them all made Spots & Alerts longer than before.
+    // Alerts keeps to the columns: spanning them all made Spots & Alerts longer than before.
     for (const id of ['highlighting', 'working-frequencies']) {
       const c = chain('lg', SCROLL, CARDS, SLOT, el('fieldset', ['settings-section'], { id: `settings-${id}` }))
       expect(value(c, 'column-span'), id).toBe('all')
