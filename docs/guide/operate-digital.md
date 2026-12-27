@@ -351,7 +351,7 @@ size WSJT-X sends. JS8 spots by JS8Call's own rules ([JS8](js8.md)).
 With the **Open Spotting Network** on, Nexus takes part in an open research and data project
 that studies propagation, spotting activity and the chance that a call ends in a contact. The
 welcome screen offers it once (on a new install, a step after the setup wizard) with its box unticked; tick it there to take part, and left
-unticked nothing is sent. About once a minute
+unticked nothing is sent, except a callsign when you press for a [report card](report-card.md). About once a minute
 Nexus sends your callsign, four-character locator, band and mode and the callsigns you are
 decoding, and after each station you call at least twice it sends one record of how the call
 ended; your station power and antenna go from your settings, never asked again. With

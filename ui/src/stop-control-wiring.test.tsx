@@ -1277,10 +1277,10 @@ describe('every command this file sends exists in the Rust command surface', () 
 // ── the second row's Stop TX, where it is the only one ─────────────────────────────────────────
 //
 // Thirteen screens have no cockpit and so no TX strip: Connect, Needed, Spots, DXped, Logbook,
-// Awards, Stats, Field Day, POTA/SOTA, Memories, Program, Mail and Settings. On the twelve that are not
+// Awards, Stats, Field Day, POTA/SOTA, Memories, Program, the report card, Mail and Settings. On the thirteen that are not
 // Conditions the Stop TX is the shell's: the four transmit buttons at the right end of the bar's
 // second row (shell/ShellBars `chromeFor`), the same four the top bar carried, with the same
-// handlers. Here, with the real App: each of the twelve draws the row's Stop TX, enabled, and the
+// handlers. Here, with the real App: each of the thirteen draws the row's Stop TX, enabled, and the
 // press sends halt_tx, and its row is not marked an FT screen; Operate and Tempo, the two that are,
 // carry the mark and no transmit button in the chrome. The CSS half (no rule in any sheet hides the
 // four at any size) is shell/ShellBars.small.test.tsx; the geometry is the real-browser sweep's.
@@ -1289,12 +1289,12 @@ describe("the second row's Stop TX on every screen without a cockpit", () => {
   const BAR_STOP = sectionFeatures()
     .map((f) => f.id as View)
     // Conditions (code id 'connect') draws no top bar since 2026-10-01 — the operator's ruled exception, held in "Connect — no radio
-    // controls, and Esc stops" above: its stop is Esc. So the bar's Stop TX is on the other twelve.
+    // controls, and Esc stops" above: its stop is Esc. So the bar's Stop TX is on the other thirteen.
     .filter((v) => !COCKPITS.includes(v) && v !== 'connect')
 
-  it('control: the census is the twelve screens without a cockpit but Conditions, Field Day and Mail among them', () => {
+  it('control: the census is the thirteen screens without a cockpit but Conditions, Field Day and Mail among them', () => {
     expect([...BAR_STOP].sort()).toEqual([
-      'awards', 'dxped', 'fieldDay', 'logbook', 'mail', 'memories', 'needed', 'pota', 'program', 'settings', 'spots', 'stats',
+      'awards', 'card', 'dxped', 'fieldDay', 'logbook', 'mail', 'memories', 'needed', 'pota', 'program', 'settings', 'spots', 'stats',
     ])
   })
 

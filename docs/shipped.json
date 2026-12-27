@@ -96,6 +96,10 @@
       "label": "Repeaters"
     },
     {
+      "id": "card",
+      "label": "Report card"
+    },
+    {
       "id": "awards",
       "label": "Awards"
     },

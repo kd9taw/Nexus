@@ -575,7 +575,11 @@ for (const operationVersion of [2, 3, 4]) test(`actual cloud and native operatio
   for(let i=0;i<50;i++){const {status}=await probe.send({type:'status'});if(status.stationPermissions?.includes(device.deviceId))break;await delay(100)}
   let state=value(await allowed(()=>operation({type:'state'})));assert.equal(state.phase,'available','the approval allowed this browser')
   const restricted=await probe.send({type:'stationPermission',deviceId:device.deviceId,allow:false});assert.equal(restricted.ok,true,restricted.error)
-  state=value(await allowed(()=>operation({type:'state'})));assert.equal(state.phase,'localPermissionRequired');assert.equal((await operation({type:'acquire',stationBootId:state.stationBootId})).response.error,'localPermissionRequired')
+  state=value(await allowed(()=>operation({type:'state'})));assert.equal(state.phase,'localPermissionRequired')
+  // Busy comes before the permission check: the station's own tick can hold the authority's lock at that moment, and
+  // the acquire is then refused before anything is read or changed. Asked once more, exactly as it was, the answer
+  // must be the permission refusal and nothing else: a lease, or a second busy, fails here.
+  const denied=await allowed(()=>operation({type:'acquire',stationBootId:state.stationBootId}));assert.equal(denied.response.error,'localPermissionRequired',JSON.stringify(denied.response))
   await probe.send({type:'refresh'});const permission=await probe.send({type:'stationPermission',deviceId:device.deviceId,allow:true});assert.equal(permission.ok,true,permission.error);assert.deepEqual(permission.status.stationPermissions,[device.deviceId])
   state=value(await allowed(()=>operation({type:'acquire',stationBootId:state.stationBootId})));assert.equal(state.phase,'controlling');assert.equal(state.txArmed,false)
   const heartbeat=()=>allowed(()=>operation({type:'heartbeat',leaseId:state.leaseId}))
