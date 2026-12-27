@@ -2686,7 +2686,7 @@ const REFUSED_SPLIT_BEHIND_A: &str = "Not sent: Nexus is setting the split, and 
 const SAT_UPLINK_LOCKED: &str = "TX locked — this satellite's uplink is not set on the radio, so \
      you would transmit on another frequency. The CAT status or the satellite's line says why. Pick \
      the transponder again, let the satellite go, or change frequency. If you set the uplink on the \
-     radio yourself, turn the uplink mapping off.";
+     radio yourself, set the uplink mapping to downlink only.";
 const REFUSED_SAT_UPLINK: &str =
     "Not sent: this satellite's uplink is not set on the radio, so it \
      would have gone out on another frequency. The CAT status or the satellite's line says why.";

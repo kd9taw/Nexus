@@ -145,7 +145,16 @@ already working keeps, to the end of the pass, the frequencies the pass began wi
 radio, transmit locks: your next over would go out on another
 frequency. The CAT status or the satellite's line says why. You go on hearing the bird, and Doppler
 follows it. Pick the transponder again once the reason is gone, let the bird go (**None — leave the
-dial to me**), or change frequency, and transmit opens.
+dial to me**), or change frequency, and transmit opens. A small turn of the knob does not open it:
+you would still be beside the downlink. A split of your own does.
+
+**Setting the uplink on the radio yourself?** On an IC-9700 or IC-9100 in its satellite mode Nexus
+asks the radio and leaves transmit open. An IC-910, or an IC-905 through Hamlib, cannot be asked:
+set the uplink mapping to downlink only for that radio. Nexus then drives only the receive side, and
+transmit stays open.
+
+**Changing to another radio and back during a pass** sets the bird's uplink again, and transmit
+opens once the radio has taken it, normally within a second.
 
 **Pick a bird while you transmit and it waits.** Nexus sends the radio nothing of the new bird
 until you stop: your over goes on where it is, and the **Radio** line reads *waits until you stop
@@ -160,7 +169,9 @@ the new one. Nexus follows one pass at a time, so from there the old bird's Dopp
 rest of your over. The last pick wins. A change of mode, or opening the SSTV, JS8 or APRS screen,
 does not cancel it. **None — leave the dial to me** does, and it also lets go of the bird you are
 working, at once: there is no way to cancel only the one that waits. To stay with the bird you are
-working, pick its transponder again.
+working, pick its transponder again. If the radio stops answering while a bird waits, or Nexus
+stands still for more than 5 seconds, the waiting bird is dropped and a notice says so. A radio that
+always reports it is transmitting keeps the bird waiting for as long as it says so.
 
 Nexus can only wait for a key it can see: its own, and
 the radio's microphone or key where the radio reports over CAT that it is transmitting. On a radio

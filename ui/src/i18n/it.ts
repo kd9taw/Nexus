@@ -461,7 +461,7 @@ export const IT: PartialCatalog = {
   "txLock.vfoB": "TX bloccato: hai premuto B e la radio non ha confermato di trasmettere sul VFO B. Alcune radio non possono confermarlo. Premi A in Nexus per trasmettere sul VFO A.",
   "txLock.vfoA": "TX bloccato: Nexus sta portando la radio sul VFO A e la radio non lo ha ancora confermato. Se dura più di dieci secondi, seleziona il VFO A sulla radio stessa, poi riavvia Nexus.",
   "txLock.splitBehindA": "TX bloccato: Nexus sta impostando lo split e la radio non lo ha ancora confermato. Se dura più di dieci secondi, disattiva SPLIT in Nexus, oppure premi A in Nexus per impostare di nuovo lo split.",
-  "txLock.satUplink": "TX bloccato: l'uplink di questo satellite non è impostato sulla radio, quindi trasmetteresti su un'altra frequenza. Lo stato CAT o la riga del satellite dice perché. Scegli di nuovo il transponder, lascia il satellite o cambia frequenza.",
+  "txLock.satUplink": "TX bloccato: l'uplink di questo satellite non è impostato sulla radio, quindi trasmetteresti su un'altra frequenza. Lo stato CAT o la riga del satellite dice perché. Scegli di nuovo il transponder, lascia il satellite o cambia frequenza. Se imposti tu l'uplink sulla radio, metti la mappatura uplink su solo downlink.",
   "bandPicker.txLock.splitTitle": "TX bloccato: la tua frequenza di trasmissione split, {{tx}} MHz, è fuori dai privilegi della tua licenza. Ricevere su {{rx}} MHz va bene.",
   "bandPicker.txLock.title": "Questa frequenza/modo è fuori dai privilegi della tua licenza: la trasmissione è bloccata. Scegli una banda sopra, o cambia la classe di licenza in Impostazioni.",
   "bandPicker.txLock.usbOnlyTitle": "I 60 m consentono solo fonia USB: la trasmissione è bloccata. Scegli USB o AUTO.",
