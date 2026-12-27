@@ -45,8 +45,8 @@ const CASES = [
   [FLOOR, PIN, 'en', 'low'],
 ]
 
-// The band plan as the app ships FT8's, so the list is as long as an operator's; the stops counted; a snapshot that can
-// be pushed, so a transmission can start under an open menu.
+// The band plan as the app ships FT8's, so the list is as long as an operator's; the stops counted; a snapshot
+// pushed to a window as it opens (FT's own waits for one) and again when it changes, so a transmission can start under an open menu.
 const STUB = `
 const __PLAN = ([['160m', 1.84, 'HF'], ['80m', 3.573, 'HF'], ['60m', 5.3715, 'HF'], ['40m', 7.074, 'HF'], ['30m', 10.136, 'HF'], ['20m', 14.074, 'HF'], ['17m', 18.1, 'HF'], ['15m', 21.074, 'HF'], ['12m', 24.915, 'HF'], ['10m', 28.074, 'HF'], ['6m', 50.313, 'VHF'], ['4m', 70.154, 'VHF'], ['2m', 144.174, 'VHF'], ['70cm', 432.065, 'UHF'], ['33cm', 902.065, 'UHF'], ['23cm', 1296.174, 'UHF']] as [string, number, string][])
   .map(([band, dialMhz, group]) => ({ band, label: band.replace(/(c?m)$/, ' $1') + ' · FT8', dialMhz, mode: 'USB', group, note: '' }))
@@ -61,7 +61,7 @@ export async function pskStop(): Promise<any> { return __stop('pskStop', psk) }
 export async function jttyStop(): Promise<any> { return __stop('jttyStop', jtty) }
 const __subs: ((s: any) => void)[] = []
 ;(globalThis as any).__transmit = (on: boolean) => { snapshot.radio = { ...snapshot.radio, transmitting: on }; __subs.forEach((f) => f({ ...snapshot })); return __subs.length }
-export function subscribeSnapshot(fn: (s: any) => void): () => void { __subs.push(fn); return () => { const i = __subs.indexOf(fn); if (i >= 0) __subs.splice(i, 1) } }
+export function subscribeSnapshot(fn: (s: any) => void): () => void { __subs.push(fn); setTimeout(() => fn({ ...snapshot }), 0); return () => { const i = __subs.indexOf(fn); if (i >= 0) __subs.splice(i, 1) } }
 `
 
 const TRIGGER = `[...document.querySelectorAll('button.band-menu-trigger')].find((e) => e.getBoundingClientRect().width > 0 && e.closest('[hidden]') == null && !e.disabled)`
