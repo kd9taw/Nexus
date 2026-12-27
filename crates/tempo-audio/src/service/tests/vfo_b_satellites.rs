@@ -10,6 +10,8 @@ use super::*;
 use tempo_app::settings::SatVfoMap;
 use tempo_core::doppler::{DownlinkClass, Transponder};
 
+mod split_buttons;
+
 const RS44: Transponder = Transponder {
     uplink_centre_hz: 145_965_000,
     downlink_centre_hz: 435_640_000,

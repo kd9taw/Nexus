@@ -2547,7 +2547,7 @@ pub struct RadioStatus {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub split_waiting: Option<SplitWaiting>,
     /// That split is the uplink of a satellite pass, which Nexus steers: a step on a digit of VFO B
-    /// is refused (`Engine::step_operator_split`).
+    /// and a press of Split +/- are refused (`Engine::request_operator_split`).
     /// ABSENT otherwise, so every snapshot without it is byte-identical.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub split_uplink_steered: bool,

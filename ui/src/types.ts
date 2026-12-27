@@ -2426,7 +2426,7 @@ export interface RadioStatus {
   /** A split change the radio does not have yet: asked for while it transmits, and sent when it stops
    *  (`txMhz` null = split off). `splitTxMhz` is then still the split the radio has. Absent otherwise. */
   splitWaiting?: { txMhz: number | null } | null
-  /** That split is the uplink of a satellite pass, which Nexus steers: VFO B's digits do not step.
+  /** That split is the uplink of a satellite pass, which Nexus steers: neither VFO B's digits nor SPLIT − and + move it.
    *  Absent otherwise. */
   splitUplinkSteered?: boolean
   /** The radio's VFO B with split OFF, as the radio reports it: display only, never a TX frequency

@@ -2682,8 +2682,8 @@ const REFUSED_SPLIT_BEHIND_A: &str = "Not sent: Nexus is setting the split, and 
 /// ([`Engine::request_operator_split`]).
 pub const SPLIT_REFUSED_PRIVILEGES: &str =
     "Split not set: that transmit frequency is outside your license privileges.";
-/// A step on a digit of VFO B refused because Nexus steers that split
-/// ([`Engine::step_operator_split`]). A code: the panel says it in the operator's language.
+/// The operator's split press refused because Nexus steers that split
+/// ([`Engine::request_operator_split`]). A code: the screen says it in the operator's language.
 pub const SPLIT_STEERED: &str = "splitSteered";
 
 /// The acknowledged split the radio is on ([`Engine::split_standing`]): the TX dial, the receiver
@@ -15019,9 +15019,10 @@ impl Engine {
         self.split_sent = true;
     }
 
-    /// The operator's own split press (the cockpits' SPLIT and +/-): [`Self::request_split`],
-    /// except that a TX dial the licence would refuse is REFUSED here, and nothing is queued for
-    /// the radio. Clearing the split is never refused.
+    /// The operator's own split press (the cockpits' SPLIT and +/-, a digit of VFO B, Remote):
+    /// [`Self::request_split`], except that a TX dial the licence would refuse, and any while Nexus
+    /// steers the split for a satellite pass ([`Self::split_uplink_steered`]), is REFUSED here, and
+    /// nothing is queued for the radio. Clearing the split is never refused.
     ///
     /// ⛔ THE GATE USED TO SEE THIS PRESS ONLY AT THE NEXT KEY. Under a PTT already held, the
     /// radio loop writes a split request at once (it must, for a satellite uplink's Doppler), and
@@ -15029,8 +15030,18 @@ impl Engine {
     /// dial the gate judged the RX dial: a + past the band edge reached the transmitting radio,
     /// and the drop came a tick after the write. Refused at the press, it never gets that far;
     /// the loop's own check ([`Self::split_tx_allowed`]) covers every other source of a split.
+    ///
+    /// ⛔ AN UPLINK NEXUS STEERS IS NOT THE OPERATOR'S TO STEP. The +/- buttons count from the
+    /// receive dial, on a pass the bird's downlink: with 145.960 up and 435.640 down, one press asked
+    /// for 435.550, and the transmitter went to the downlink's band until the next correction. And the
+    /// uplink is known by its exact frequency ([`Self::sat_split_tx_vfo`],
+    /// [`Self::sat_tx_mode_for_split`]), so a digit's step of 10 Hz made it an ordinary split: on an
+    /// IC-9700 the transmitter went from the Sub VFO in LSB to VFO B in USB.
     pub fn request_operator_split(&mut self, tx_mhz: Option<f64>) -> Result<(), String> {
         if let Some(tx) = tx_mhz {
+            if self.split_uplink_steered() {
+                return Err(SPLIT_STEERED.to_string());
+            }
             if !self.split_tx_allowed(tx, crate::dualrx::ReceiverId::Main) {
                 return Err(SPLIT_REFUSED_PRIVILEGES.to_string());
             }
@@ -15044,21 +15055,6 @@ impl Engine {
             self.split_press = Some(SplitPress { on: None, before });
         }
         Ok(())
-    }
-
-    /// A step on a digit of VFO B: [`Self::request_operator_split`], except that it is REFUSED
-    /// while Nexus steers the split for a satellite pass ([`Self::split_uplink_steered`]).
-    ///
-    /// ⛔ THE UPLINK IS KNOWN BY ITS EXACT FREQUENCY ([`Self::sat_split_tx_vfo`],
-    /// [`Self::sat_tx_mode_for_split`]), so a step of 10 Hz made it an ordinary split: measured on an
-    /// IC-9700's pass, the transmitter went from the Sub VFO in LSB to VFO B in USB until the next
-    /// correction. A wheel over the digits does that by accident. The Split buttons go by
-    /// [`Self::request_operator_split`], unchanged.
-    pub fn step_operator_split(&mut self, tx_mhz: f64) -> Result<(), String> {
-        if self.split_uplink_steered() {
-            return Err(SPLIT_STEERED.to_string());
-        }
-        self.request_operator_split(Some(tx_mhz))
     }
 
     /// Is the split the uplink of a satellite pass, which Nexus steers? Asked of the legs the

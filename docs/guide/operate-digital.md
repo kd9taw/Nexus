@@ -43,7 +43,8 @@ at its right end, outside this picture.*
 - **FT8**, **FT4** and **FT2** pick the mode. **More modes** holds WSPR, Q65, MSK144, JT65,
   FST4, FST4W and the two Tempo tiers; the last one you used stays on the line as a button.
 - **A**, **B** and **⇄** choose and swap the VFOs. **SPLIT**, with its **−** and **+**, works
-  split, 1 kHz a step.
+  split, 1 kHz a step. During a satellite pass whose uplink Nexus steers, **−** and **+** change
+  nothing and say why.
 - **Fast / Norm / Deep** set the decode depth, **Rx** and **Tx** are the audio offsets in Hz,
   and **Decode** decodes the last period again (`F6`).
 

@@ -811,10 +811,6 @@ fn a_split_at_or_below_zero_is_refused_for_every_class() {
                 e.request_operator_split(Some(mhz)).is_err(),
                 "{class:?} {mhz}"
             );
-            assert!(
-                e.step_operator_split(mhz).is_err(),
-                "{class:?} {mhz} by digit"
-            );
             assert_eq!(e.split_tx_mhz(), None, "{class:?} {mhz}");
             assert_eq!(e.take_split_request(), None, "{class:?} {mhz}");
         }
@@ -827,11 +823,12 @@ fn a_split_at_or_below_zero_is_refused_for_every_class() {
     assert!(e.request_operator_split(Some(0.5)).is_ok());
 }
 
-/// ON A PASS WHOSE UPLINK NEXUS STEERS, A DIGIT OF VFO B DOES NOT STEP. The uplink is known by its
-/// exact frequency, so any other one is an ordinary split: 10 Hz took an IC-9700's transmitter from
-/// the Sub VFO in LSB to VFO B in USB, and nothing said so.
+/// ON A PASS WHOSE UPLINK NEXUS STEERS, NO PRESS MOVES IT: not a digit of VFO B, not Split +/-. The
+/// uplink is known by its exact frequency, so any other one is an ordinary split: 10 Hz took an
+/// IC-9700's transmitter from the Sub VFO in LSB to VFO B in USB, and nothing said so. The buttons
+/// count from the receive dial, so theirs landed on the downlink's band.
 #[test]
-fn a_digit_step_never_moves_an_uplink_nexus_steers() {
+fn no_press_moves_an_uplink_nexus_steers() {
     use super::tx_gate_table::{loop_applies_sat_split, sat_pass, RS44};
     let mut e = sat_pass(3081, "general", "phone", RS44);
     let on_the_uplink = |e: &Engine, when: &str| {
@@ -864,46 +861,51 @@ fn a_digit_step_never_moves_an_uplink_nexus_steers() {
             "{when}: the screen is told"
         );
         let up = e.split_tx_mhz().unwrap();
-        for hz in [10.0, -10.0, 1_000.0] {
+        let dial = e.settings.dial_mhz;
+        for tx in [up + 1e-5, up - 1e-5, up + 1e-3, dial - 0.09, dial + 0.006] {
             assert_eq!(
-                e.step_operator_split(up + hz / 1e6),
+                e.request_operator_split(Some(tx)),
                 Err(SPLIT_STEERED.to_string()),
-                "{when} {hz}"
+                "{when} {tx}"
             );
             assert_eq!(
                 e.take_split_request(),
                 None,
-                "{when} {hz}: nothing is queued"
+                "{when} {tx}: nothing is queued"
             );
             on_the_uplink(&e, when);
         }
     }
-    // Moved off the uplink during the pass by another control: Nexus still steers it, so still no step.
+    // Moved off the uplink during the pass by something else, even onto the downlink's band: Nexus
+    // still steers it, so still no press.
     let up = e.split_tx_mhz().unwrap();
-    assert!(
-        e.request_operator_split(Some(up + 0.001)).is_ok(),
-        "the Split buttons are as they were"
-    );
-    assert!(e.snapshot().radio.split_uplink_steered);
-    assert_eq!(e.step_operator_split(up), Err(SPLIT_STEERED.to_string()));
-    // Even onto another band, the downlink's.
-    assert!(e.request_operator_split(Some(435.64)).is_ok());
-    assert_eq!(e.step_operator_split(up), Err(SPLIT_STEERED.to_string()));
+    for off in [up + 0.001, 435.64] {
+        e.request_split(Some(off));
+        assert!(e.snapshot().radio.split_uplink_steered);
+        assert_eq!(
+            e.request_operator_split(Some(up)),
+            Err(SPLIT_STEERED.to_string())
+        );
+    }
+    // Split off is never refused.
+    assert_eq!(e.request_operator_split(None), Ok(()));
+    assert_eq!(e.take_split_request(), Some(None));
+    e.request_split(Some(up));
     // The hold given back: an ordinary split, and an ordinary step.
     e.set_sat_transponder(None);
     let _ = e.take_split_request();
     assert!(!e.snapshot().radio.split_uplink_steered);
-    assert!(e.step_operator_split(up).is_ok());
+    assert!(e.request_operator_split(Some(up)).is_ok());
 }
 
-/// The other direction: where Nexus does not steer the uplink, the digits step.
+/// The other direction: where Nexus does not steer the uplink, a press goes through.
 #[test]
-fn a_digit_step_goes_through_where_nexus_steers_no_uplink() {
+fn a_press_goes_through_where_nexus_steers_no_uplink() {
     use super::tx_gate_table::{sat_pass, RS44};
     let steps = |e: &mut Engine, tx: f64, what: &str| {
         let _ = e.take_split_request();
         assert!(!e.snapshot().radio.split_uplink_steered, "{what}");
-        assert_eq!(e.step_operator_split(tx), Ok(()), "{what}");
+        assert_eq!(e.request_operator_split(Some(tx)), Ok(()), "{what}");
         assert_eq!(e.take_split_request(), Some(Some(tx)), "{what}");
     };
     let mut e = station();

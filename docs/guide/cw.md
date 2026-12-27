@@ -76,8 +76,8 @@ and it says which.
 **In split, VFO B is where you transmit**, and its digits step like the main dial's: scroll
 one, or click its top half to go up and its bottom half to go down. Nexus refuses a
 frequency your licence does not allow, and nothing moves while you transmit. **−** and **+**
-go on from wherever VFO B is. During a satellite pass whose uplink Nexus steers, VFO B's
-digits do not step. With split off VFO B is only a reading.
+go on from wherever VFO B is. During a satellite pass whose uplink Nexus steers, neither
+VFO B's digits nor **−** and **+** move it, and they say why. With split off VFO B is only a reading.
 
 **The band display under each VFO** is the band's CW segment while that dial is in it, so
 the CW stations have the display's whole width. The CW stations the cluster has spotted

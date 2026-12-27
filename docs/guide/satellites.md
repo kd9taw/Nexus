@@ -127,7 +127,8 @@ Picking a row is what hands the dial to the pass.*
 Working a linear bird means chasing a station across the transponder, so turn
 the VFO and Nexus follows: it takes your new dial as your position in the
 passband and moves your uplink to match (mirrored, if the transponder inverts).
-Doppler keeps correcting around wherever you put yourself.
+Doppler keeps correcting around wherever you put yourself. While Nexus
+steers the uplink, VFO B's digits and **SPLIT**'s **−** and **+** do not move it, and say so.
 
 A radio that cannot receive the bird is never steered. When it is the station's
 only radio (an HF rig and a 70 cm bird, say), the pick says the radio doesn't

@@ -3,7 +3,8 @@
 // THE SPLIT BUTTONS AND VFO B'S DIGITS ON ONE SPLIT (#647). Both write the transmit dial, so each has to go on from
 // the split that is set, whoever set it: the other one, a spot, Remote or the radio. A button that went on from its own
 // old offset sent the transmitter back; a burst of digit steps that went on from its own old target did the same.
-// On a satellite pass Nexus steers that dial (`splitUplinkSteered`), and there the digits do not step at all.
+// On a satellite pass Nexus steers that dial (`splitUplinkSteered`), and there neither moves it. The buttons count from
+// the receive dial, the bird's downlink there: a press put the transmitter on the downlink's band.
 import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
@@ -31,7 +32,7 @@ function Host({ over = {}, sensitivity }: { over?: Partial<Radio>; sensitivity?:
   const onSnap = (s: AppSnapshot) => s && setRadio((r) => ({ ...r, ...s.radio }) as Radio)
   return (
     <>
-      <SplitControl snap={{ radio }} onSnap={onSnap} />
+      <SplitControl snap={{ radio }} onSnap={onSnap} onError={(m) => pushToast(m, 'error')} />
       <VfoBPanel radio={radio} splitMode="USB" onSnap={onSnap} wheelSensitivity={sensitivity}><i /></VfoBPanel>
     </>
   )
@@ -226,7 +227,7 @@ describe('where a step on VFO B starts and how far it goes', () => {
 })
 
 describe('a satellite pass: Nexus steers VFO B', () => {
-  const WHY = 'Nexus steers VFO B during the satellite pass, so its digits do not step.'
+  const WHY = 'Nexus steers VFO B during the satellite pass, so its digits and SPLIT − and + do not move it.'
   const PASS = { dialMhz: 435.64, band: '70cm', splitTxMhz: 145.96, splitUplinkSteered: true } as Partial<Radio>
   it.each<[string, () => void]>([
     ['a click', () => click(3, 'top')],
@@ -266,8 +267,73 @@ describe('a satellite pass: Nexus steers VFO B', () => {
     render(<Host />)
     click(3, 'top')
     await later()
-    expect(split.mock.calls[0]).toEqual([14.206, { byDigit: true }])
+    expect(sent()).toEqual([14_206_000])
     expect(vi.mocked(pushToast).mock.calls).toEqual([[WHY, 'error']])
+  })
+
+  const BIRDS: [string, Partial<Radio>][] = [
+    ['a two-band bird', PASS],
+    ['a same-band bird', { ...PASS, dialMhz: 145.8, band: '2m', splitTxMhz: 144.49 } as Partial<Radio>],
+    ['a bird waiting for an over to end', { ...PASS, splitTxMhz: null, splitWaiting: { txMhz: 145.96 } } as Partial<Radio>],
+  ]
+  it.each(BIRDS)('Split − and + send nothing and say why: %s', async (_name, bird) => {
+    render(<Host over={bird} />)
+    const at = readout()
+    for (const name of ['−', '+'] as const) {
+      vi.mocked(pushToast).mockClear()
+      press(name)
+      await later()
+      expect(split).not.toHaveBeenCalled()
+      expect(vi.mocked(pushToast).mock.calls).toEqual([[WHY, 'error']])
+      expect(readout()).toBe(at)
+      expect(screen.getByRole('button', { name }).getAttribute('title')).toBe(WHY)
+    }
+  })
+
+  it('with a split of the operator’s own standing before the pass, they send nothing either', async () => {
+    render(<Host />)
+    push(PASS)
+    press('+')
+    await later()
+    press('−')
+    await later()
+    expect(split).not.toHaveBeenCalled()
+    expect(pushToast).toHaveBeenCalledTimes(2)
+  })
+
+  it.each(BIRDS)('SPLIT itself still turns the split off: %s', async (_name, bird) => {
+    render(<Host over={bird} />)
+    press('SPLIT')
+    await later()
+    expect(split.mock.calls).toEqual([[null]])
+    expect(pushToast).not.toHaveBeenCalled()
+  })
+
+  it('a press on a screen that had not heard of the pass is refused by the station, in the same words', async () => {
+    split.mockRejectedValueOnce('splitSteered')
+    render(<Host />)
+    press('+')
+    await later()
+    expect(sent()).toEqual([14_206_000])
+    expect(vi.mocked(pushToast).mock.calls).toEqual([[WHY, 'error']])
+    expect(readout()).toBe('+5')
+  })
+
+  it('SPLIT turned off and on again asks for the uplink the pass had, not one of its start', async () => {
+    render(<Host over={PASS} />)
+    push({ dialMhz: 435.63712, splitTxMhz: 145.96104 })
+    push({ splitTxMhz: null, splitUplinkSteered: undefined })
+    press('SPLIT')
+    await later()
+    expect(sent()).toEqual([145_961_040])
+  })
+
+  it('the pass over, the buttons step again', async () => {
+    render(<Host over={PASS} />)
+    push({ dialMhz: 14.2, splitTxMhz: 14.205, splitUplinkSteered: undefined })
+    press('+')
+    await later()
+    expect(sent()).toEqual([14_206_000])
   })
 
   it('the pass over, the digits step again', async () => {

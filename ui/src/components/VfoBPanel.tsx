@@ -5,7 +5,7 @@
 // licence check, the VFO lock and the wait for an over to end are the station's, on that road. Nothing is sent while
 // anything is keyed (`wheelTuneOpen`, asked again as it is sent). It is no stop control and starts nothing.
 // ⛔ On a satellite pass whose uplink Nexus steers (`splitUplinkSteered`) the digits do not step, and say so: one step
-// would take the transmitter off the uplink's VFO and sideband. The station refuses such a step too (`byDigit`).
+// would take the transmitter off the uplink's VFO and sideband. The station refuses such a step too.
 // ⛔ It says that the rig transmits on VFO A only when the radio itself has just said so (`splitOff`): a split set at
 // the radio is one Nexus may not see.
 import { useRef, type ReactNode } from 'react'
@@ -19,6 +19,7 @@ import { zeroLowerDigits } from '../features/zeroLowerDigits'
 import { edgeMessage } from './CockpitHeader'
 import { FrequencyReadout, formatDialMhz } from './FrequencyReadout'
 import { RadioVfo } from './radioScreen'
+import { splitRefusal } from './SplitControl'
 
 // Fixed radio-face tokens, not prose.
 const VFO_B = 'VFO B'
@@ -29,11 +30,9 @@ const digitStep = (target: EventTarget | null) => {
   const decade = (target as Element | null)?.closest?.('[data-decade]')?.getAttribute('data-decade')
   return decade == null ? null : 10 ** Number(decade)
 }
-/** The station's word for a digit step it refused because it steers the uplink (`SPLIT_STEERED`, engine.rs). */
-const STEERED = 'splitSteered'
 const writeSplit = (mhz: number) =>
-  setSplit(mhz, { byDigit: true }).catch((e: unknown) => {
-    pushToast(e === STEERED ? t('radio.vfo.b.steered') : typeof e === 'string' && e ? e : t('phone.split.setFailed'), 'error')
+  setSplit(mhz).catch((e: unknown) => {
+    pushToast(splitRefusal(e), 'error')
     throw e
   })
 /** How long the reason a step does nothing stays up: a spin of the wheel says it once. */
