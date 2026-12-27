@@ -62,7 +62,7 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         every --desktop scenario of shard <n> of <of>, one after another,
                         exactly as the desktop-probes CI job runs them: a red does not stop
                         the rest, and the end names every red. Shard <n> is list <n> of
-                        DESKTOP_SHARDS, so <of> is its length (15); <of> 1 runs them all.
+                        DESKTOP_SHARDS, so <of> is its length (16); <of> 1 runs them all.
                         DESKTOP_PROBE_ARTIFACTS=<dir> keeps each red scenario's log and the
                         last picture of each of its pages there (a green one's are removed).
 
@@ -786,7 +786,7 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
   mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead cqdxmenu journeygrid needchip awardsstate wfpopout guided hiddenfeeds neededrows spotrev mapkeys spaceptt potastay owntag started updatebanner cardplace1 cardplace2 wxcards stripalarm globefills openwedges reportcard ftdial)
 
 # THE DEAL, BY NAME: one list of scenario names per shard of the desktop-probes CI job, which runs shard <n> with
-# --desktop-shard <n> <of>. <of> must be the number of lists (15), and ci.yml's matrix is 0..14; scripts/gates.test.mjs
+# --desktop-shard <n> <of>. <of> must be the number of lists (16), and ci.yml's matrix is 0..15; scripts/gates.test.mjs
 # holds the three equal and holds the lists to every name of DESKTOP_ALL exactly once. A new probe goes into the
 # lightest list by hand; nothing else moves. (Until 2026-12-03 the deal was DESKTOP_ALL's index % <of>, so a probe
 # inserted mid-list moved every later one to another shard, and the order had to be re-cut each time; at ten shards
@@ -895,7 +895,13 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
 # openwedges (2026-12-25) joined list 9 with it, at one local run's time under load (about twelve minutes with
 # the covered shares).
 # ftdial (2026-12-26) joined list 12, among the lightest, at one local run's time (under two minutes).
-# reportcard (2026-12-27) joined list 12 with it, at one local run's time (about six minutes).
+# Sixteen since 2026-12-27: in CI openwedges takes 859-900 s, so list 9 had grown to 2696-2722 s, and on a slower runner
+# (about an eighth slower) the job's 50-minute cap ended it in its last probe, with nothing red. List 9 is cut in two;
+# nothing else moved. Per list (s), by each probe's slowest time over three green CI runs (51962574130, 51997470012,
+# 52041100041):
+#    9 1382: openwedges 900, wheeltune 175, spotrev 166, txmeters 71, globefills 70
+#   15 1367: boardeditwide 751, alarmcell 575, activation 41
+# reportcard (2026-12-27) joined list 15, the lightest, at one local run's time (about six minutes).
 DESKTOP_SHARDS=(
   "radioframestage sstvlayout seamdrag besttimes rotor"
   "menustop1 rttyfit neededrows freestage jtty cardplace1 wxcards"
@@ -906,12 +912,13 @@ DESKTOP_SHARDS=(
   "stopvisible1 settings journeys profiles atu journeygrid"
   "toastcorner waterfalls header space aprsmap contactcard"
   "boardedit satstop logbook recallcard awardsstate owntag"
-  "boardeditwide alarmcell wheeltune txmeters activation spotrev globefills openwedges"
+  "wheeltune txmeters spotrev globefills openwedges"
   "boardsafety topbar areamenu cardcell needchip started"
   "digishell ftdock stopabove overflow radioswitch spaceptt potastay stripalarm"
-  "overlaystop ftline guided logwaiting perf mapkeys reportcard ftdial"
+  "overlaystop ftline guided logwaiting perf mapkeys ftdial"
   "radioframe simplestop wfpopout boardedit4k mail contestsetup"
   "stripfit radioframestagecw radioframematrix analog reportdialog voicenote"
+  "boardeditwide alarmcell activation reportcard"
 )
 
 SCENARIO='stream'

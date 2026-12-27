@@ -1235,6 +1235,8 @@ jobs:
   # 40-minute cap with nothing red, so the cap is 50: room for growth until the next re-deal by
   # CI times, which stays the real fix when shards drift past about 70 % of the cap (35 minutes).
   # Re-dealt the same day, with menustop and then shell run as two halves: about 55 % of the 50 minutes each.
+  # By 2026-12-26 shard 9 took 45 of the 50 minutes, and a slower runner was cancelled in its last probe, so its list
+  # is cut in two and there are sixteen; nothing else moved.
   desktop-probes:
     name: Desktop layout probes (shard ${{ matrix.shard }})
     runs-on: ubuntu-24.04
@@ -1242,7 +1244,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -1287,7 +1289,7 @@ jobs:
         run: |
           fc-match sans-serif
           fc-match monospace
-          scripts/browser-probe --desktop-shard ${{ matrix.shard }} 15
+          scripts/browser-probe --desktop-shard ${{ matrix.shard }} 16
       # Only on failure, as the browser sweep's: each red probe's log and the last picture of each of
       # its pages (a green probe's are removed as it passes).
       - name: The red probes' logs and pictures
@@ -1988,6 +1990,11 @@ jobs:
         run: npm --prefix ui ci
       - name: Processor time, pauses, page size and memory of FT and RTTY in WebKitGTK
         run: node ui/linux-budget/run.mjs --out "$RUNNER_TEMP/linux-budget"
+      # The layout check of the same engine: WebKitGTK tore the cards of Settings where Chrome, which every other layout
+      # check drives, did not. What it asks and its own controls: the head of ui/linux-budget/cards.mjs. Its pictures go
+      # into the folder uploaded below.
+      - name: No Settings card torn, moved or restless in WebKitGTK
+        run: scripts/webkit-probe --shots "$RUNNER_TEMP/linux-budget/settings-cards"
       # Always: the numbers of the green runs are what the limits are set from.
       - name: The pictures and numbers
         if: always()
