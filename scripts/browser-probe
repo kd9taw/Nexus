@@ -453,6 +453,11 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         place to the pixel; a head panel planted a line taller on the air must be caught.
                         And the receiver a radio names for the dial ("Sub") is drawn whole and moves nothing
                         (ui/probe/headheight-probe.mjs; it builds nothing)
+  --desktop ftdial      the frequency on FT8's radio line in the real app: 1366×768 in all nine languages, 1440×900,
+                        1920×1080, 2560×1440 and 910×512 in the two widest: read to 10 Hz, no smaller than its
+                        width class's size, no control of the line cut for it, and Stop TX standing where it
+                        stands with the digits taken out, at the Larger text size too; digits planted too tall
+                        and too wide must be caught (ui/probe/ftdial-probe.mjs; it builds nothing)
   --desktop simplestop  the Simple layout on every operating screen in the real app (FT, Tempo, Phone, CW, RTTY, PSK,
                         JTTY, SSTV, APRS, JS8) at 1280×720 and 1366×768, in every state, with every sheet open
                         (⋯ Radio, ⚙, the strip's ⋯, Tx ▴, Form ▴, the voice keyer, Filters, Set ▾): Stop TX whole,
@@ -776,7 +781,7 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
   radioframematrix topbarnow logwaiting analog boardeditlangs overflow seamdrag contestlog jtty atu profiles
   freestage space recallcard laptopfit firstrun freeboard tempotall contestsetup contestpick aprsmap voicenote clublog
   headheight contactcard satblur radioswitch activation spots rotor callcard
-  mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead cqdxmenu journeygrid needchip awardsstate wfpopout guided hiddenfeeds neededrows spotrev mapkeys spaceptt potastay owntag started updatebanner cardplace1 cardplace2 wxcards stripalarm globefills openwedges screenpopout)
+  mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead cqdxmenu journeygrid needchip awardsstate wfpopout guided hiddenfeeds neededrows spotrev mapkeys spaceptt potastay owntag started updatebanner cardplace1 cardplace2 wxcards stripalarm globefills openwedges ftdial screenpopout)
 
 # THE DEAL, BY NAME: one list of scenario names per shard of the desktop-probes CI job, which runs shard <n> with
 # --desktop-shard <n> <of>. <of> must be the number of lists (15), and ci.yml's matrix is 0..14; scripts/gates.test.mjs
@@ -887,7 +892,9 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
 # globefills (2026-12-25) joined list 9, among the lightest, at one local run's time (under three minutes).
 # openwedges (2026-12-25) joined list 9 with it, at one local run's time under load (about twelve minutes with
 # the covered shares).
-# screenpopout (2026-12-26) joined list 13, the lightest at 1600 s, at one local run's time (about a minute and a half).
+# ftdial (2026-12-26) joined list 12, among the lightest, at one local run's time (under two minutes).
+# screenpopout (2026-12-27) joined list 7, the lightest by its slowest of three CI runs (1559 s), at one local run's time (about
+# a minute and a half).
 DESKTOP_SHARDS=(
   "radioframestage sstvlayout seamdrag besttimes rotor"
   "menustop1 rttyfit neededrows freestage jtty cardplace1 wxcards"
@@ -896,13 +903,13 @@ DESKTOP_SHARDS=(
   "menustop2 topbarnow scopehead rosterdbl contestlog satblur"
   "shell2 opchip boardeditlangs radiosetup headheight spots updatebanner"
   "stopvisible1 settings journeys profiles atu journeygrid"
-  "toastcorner waterfalls header space aprsmap contactcard"
+  "toastcorner waterfalls header space aprsmap contactcard screenpopout"
   "boardedit satstop logbook recallcard awardsstate owntag"
   "boardeditwide alarmcell wheeltune txmeters activation spotrev globefills openwedges"
   "boardsafety topbar areamenu cardcell needchip started"
   "digishell ftdock stopabove overflow radioswitch spaceptt potastay stripalarm"
-  "overlaystop ftline guided logwaiting perf mapkeys"
-  "radioframe simplestop wfpopout boardedit4k mail contestsetup screenpopout"
+  "overlaystop ftline guided logwaiting perf mapkeys ftdial"
+  "radioframe simplestop wfpopout boardedit4k mail contestsetup"
   "stripfit radioframestagecw radioframematrix analog reportdialog voicenote"
 )
 
@@ -1062,6 +1069,7 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = freeboard ] && exec node "$ROOT/ui/probe/freeboard-probe.mjs"
   [ "$DESKTOP" = freestage ] && exec node "$ROOT/ui/probe/freestage-probe.mjs"
   [ "$DESKTOP" = headheight ] && exec node "$ROOT/ui/probe/headheight-probe.mjs"
+  [ "$DESKTOP" = ftdial ] && exec node "$ROOT/ui/probe/ftdial-probe.mjs"
   [ "$DESKTOP" = simplestop ] && exec node "$ROOT/ui/probe/simplestop-probe.mjs"
   [ "$DESKTOP" = cardcell ] && exec node "$ROOT/ui/probe/cardcell-probe.mjs"
   # ONE PROBE FILE, TWO RUNS, by board.

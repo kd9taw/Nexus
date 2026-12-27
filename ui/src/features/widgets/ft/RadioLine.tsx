@@ -18,8 +18,8 @@
 //     keys: on FT's Guided board only, ⋯ Radio's drawer holds ATU (the operator's pick, 2026-12-16), the strip's
 //     own button (components/OperateQsoStrip `FtAtuButton`) with the strip's handlers, which runs the rig's own
 //     tuner and its carrier exactly as it does in the strip. It stops nothing; Stop TX and Tune stay in the strip.
-//   · THE GUIDED BOARD SHOWS ONE BAND PICKER: the band menu without the band chip beside it (FrequencyControl
-//     `showBandTag`), which says the band the menu's button already says. Every other board: as it was.
+//   · THE LINE SHOWS ONE BAND PICKER: the band menu without the band chip beside it (FrequencyControl
+//     `showBandTag`), which says the band the menu's button already says. Its room is the dial's.
 //   · Outside an FT frame (a test host) it draws with no handlers: every control is there and moves nothing.
 //   · WHAT A ROW CLIPS, THE KEYBOARD CANNOT REACH (useClippedInert): a row that cannot hold its groups cuts
 //     them at its right end (radioLine.css, contract 1), and a control whose CENTRE is past the cut (more
@@ -656,7 +656,7 @@ export function RadioLineWidget({ settings }: CockpitWidgetProps) {
         variant="compact"
         showReadout={false}
         showModeToggle={false}
-        showBandTag={!frame.guided}
+        showBandTag={false}
         onSet={(mhz, b, mode) => frame.onSetFrequency?.(mhz, b, mode)}
       />
     </div>

@@ -8605,6 +8605,8 @@ export const EN = {
   'txLock.vfoB': 'TX locked — you pressed B, and the radio has not confirmed that it transmits on VFO B. Some radios cannot confirm it. Press A in Nexus to transmit on VFO A.',
   'txLock.vfoA': 'TX locked — Nexus is putting the radio on VFO A, and the radio has not confirmed it yet. If this lasts more than ten seconds, select VFO A on the radio itself, then restart Nexus.',
   'txLock.splitBehindA': 'TX locked — Nexus is setting the split, and the radio has not confirmed it yet. If this lasts more than ten seconds, turn SPLIT off in Nexus, or press A in Nexus to set the split again.',
+  // XIT left on, another radio used, and back: Nexus only remembers it. '+' and '−' are the buttons beside XIT.
+  'txLock.rememberedXit': 'TX locked — the radio may have lost the XIT you left on, and one of the two frequencies is outside your privileges. Press + or − beside XIT to resend it, or click XIT to turn it off.',
   'bandPicker.txLock.splitTitle':
     'TX locked — your split transmit frequency, {{tx}} MHz, is outside your license privileges. Receiving on {{rx}} MHz is fine.',
   'bandPicker.txLock.title':
@@ -8661,7 +8663,7 @@ export const EN = {
   'freq.readout.receiver.title': 'The radio’s {{receiver}} receiver is selected, and this is its frequency',
   'freq.readout.title.editable': 'Click to type a frequency (MHz), then press Enter. Esc cancels.',
   'freq.readout.title.digitTune':
-    'Scroll a digit, or click its top half to step it up and its bottom half to step it down (100 Hz … 10 MHz) · ←/→ pick a digit, ↑/↓ spin it · click MHz, or press Enter, to type a frequency',
+    'Scroll a digit, or click its top half to step it up and its bottom half to step it down (10 Hz … 10 MHz) · ←/→ pick a digit, ↑/↓ spin it · click MHz, or press Enter, to type a frequency',
   'freq.readout.announce.dial': '{{dial}} megahertz',
   'freq.readout.announce.digit': '{{step}} digit',
 
@@ -9215,7 +9217,7 @@ export const EN = {
   'settings.radios.bands.hint': 'Covers bands (for auto band-routing; none = covers all):',
   'settings.radios.add.action': '+ Add radio',
   'settings.radios.hint.multi':
-    "The connection and the sound below are those of “{{name}}”. Each radio has its OWN: click “Edit” on any radio to set it up WITHOUT changing the one you're operating on; “Make active” swaps your operating radio. These are one for all your radios: “Read the sub receiver”, “Wheel tuning sensitivity” and “Sharing port”. If a radio you are not using is on, Nexus listens to it: a new port, speed, model, PTT method or serial line setting can reconnect it at once. Choosing the transmit sound card of any radio drops messages waiting to go out.",
+    "The connection and the sound below are those of “{{name}}”. Each radio has its OWN: click “Edit” on any radio to set it up WITHOUT changing the one you're operating on; “Make active” swaps your operating radio. These are one for all your radios: “Read the sub receiver”, “Wheel tuning sensitivity”, “Zero the lower digits” and “Sharing port”. If a radio you are not using is on, Nexus listens to it: a new port, speed, model, PTT method or serial line setting can reconnect it at once. Choosing the transmit sound card of any radio drops messages waiting to go out.",
   'settings.radios.hint.single':
     'Run two rigs at once — e.g. an HF radio plus a VHF/UHF radio on a different antenna? Add a second radio; you can then Edit either one without interrupting the one you are operating on. Newcomers can ignore this.',
   // The accessible name is its own entry, not a slice of the hint below it: a hint is a whole
@@ -9539,6 +9541,9 @@ export const EN = {
   'settings.rigControl.wheel.aria': 'Mouse-wheel tuning sensitivity',
   'settings.rigControl.wheel.hint':
     'How far the dial moves per mouse-wheel notch. Lower it if a high-resolution or free-spin mouse tunes too far per flick; raise it to tune faster. Applies to the frequency readout and the Phone/CW scope wheel.',
+  'settings.rigControl.zeroLower.label': 'Zero the lower digits',
+  'settings.rigControl.zeroLower.hint':
+    'When you step a digit of the frequency by clicking, scrolling or the arrow keys, every digit after it becomes 0: 14.07412 with the 1 kHz digit stepped up becomes 14.07500, not 14.07512. Off, the digits after it stay as they are, except that the wheel goes to whole steps on the digit of the tuning step (100 Hz, or the step you chose on Phone and CW), as it always has.',
 
   // ── Settings ▸ Radio ▸ Rig & CAT ▸ Advanced ─────────────────────────────────────────
   'settings.rigControl.advanced.title': 'Advanced',

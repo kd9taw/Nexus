@@ -158,6 +158,10 @@ impl Engine {
         Ok(())
     }
 
+    pub(super) fn tx_bw_request_waits(&self) -> bool {
+        self.tx_extras.tx_bw_request.is_some()
+    }
+
     /// The pending pick, for the radio loop to write. Taken once.
     pub fn take_tx_bw_request(&mut self) -> Option<usize> {
         self.tx_extras.tx_bw_request.take()
