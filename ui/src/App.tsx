@@ -4297,8 +4297,9 @@ function App() {
             onPopOut={() => void openPanelWindow('logbook')}
             defaultBand={snap.radio.band}
             defaultFreqMhz={snap.radio.dialMhz}
-            // Seed manual entries from the mode the operator was ACTUALLY running (`handLogMode`).
-            defaultMode={handLogMode(lastOpModeRef.current, settings?.phoneMode, snap.link.tier)}
+            // Seed manual entries from the mode the operator was ACTUALLY running (`handLogMode`): in Phone the one
+            // Nexus has the radio in. The saved one stands in only for a station that does not say it.
+            defaultMode={handLogMode(lastOpModeRef.current, snap.radio.phoneMode || settings?.phoneMode, snap.link.tier)}
           />
         </main>
       )

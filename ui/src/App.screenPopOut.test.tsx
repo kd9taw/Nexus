@@ -73,6 +73,35 @@ describe('right-click on a screen’s button', () => {
     expect(onShow()).toBe('operate')
   })
 
+  it('the webview’s own menu does not open over it: the right-click and the menu keys are taken, on all three kinds of button', async () => {
+    await onFt()
+    // `fireEvent` answers false for an event a handler prevented.
+    const taken = (el: Element) => ({
+      click: !fireEvent.contextMenu(el),
+      menu: !fireEvent.keyDown(el, { key: 'ContextMenu' }),
+      f10: !fireEvent.keyDown(el, { key: 'F10', shiftKey: true }),
+    })
+    const all = { click: true, menu: true, f10: true }
+    expect(taken(area('log'))).toEqual(all)
+    await settle()
+    expect(taken(section('phone'))).toEqual(all)
+    await settle()
+    // The list goes at the first press, so each of its three is pressed on a list of its own.
+    for (const press of ['click', 'menu', 'f10'] as const) {
+      fireEvent.keyDown(area('hunt'), { key: 'ArrowDown' })
+      const item = await waitFor(() => {
+        const el = document.querySelector<HTMLButtonElement>('.shell-area-menu [data-section="dxped"]')
+        expect(el).toBeTruthy()
+        return el!
+      })
+      const went = press === 'click' ? fireEvent.contextMenu(item) : fireEvent.keyDown(item, press === 'menu' ? { key: 'ContextMenu' } : { key: 'F10', shiftKey: true })
+      expect(went, press).toBe(false)
+      await settle()
+    }
+    // Control: another key on the button is left alone.
+    expect(fireEvent.keyDown(area('log'), { key: 'a' })).toBe(true)
+  })
+
   it('a section’s button opens that section’s window, not the one on show', async () => {
     await onFt()
     fireEvent.click(area('hunt'))

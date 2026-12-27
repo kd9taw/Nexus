@@ -61,8 +61,8 @@ it comes back at the next start.
   change to a contact that was changed in the other window meanwhile, Nexus refuses it and says so.
 - Columns and saved filters are shared: a change in one window reaches the other. The search, the
   filter in use and the sort are each window's own.
-- **Log QSO** can stay open: its band, frequency and mode follow the radio until you type a call
-  or change one of the three yourself (see [Add or edit a QSO by hand](#add-or-edit-a-qso-by-hand)).
+- **Log QSO** can stay open: its band, its frequency and the mode Nexus has the radio in are
+  followed until you type a call or change one of the three yourself (see [Add or edit a QSO by hand](#add-or-edit-a-qso-by-hand)).
 - `Esc` in this window does not stop a transmission. Use **Stop TX** in the main window.
 
 ### The table
@@ -263,11 +263,16 @@ or state from your current settings, since they may not be what you used then.
 Press **Log QSO** for the manual entry form; the button reads **Close** while the form is
 open. It seeds the draft from **what you were actually running**: log a contact from the
 [Phone cockpit](phone.md) and the draft says SSB, from [CW](cw.md) it says CW — no more
-accidental "FT8" voice contacts. The band, frequency and mode follow the radio while the form is
-open, until you type a call or change one of the three yourself. What you type there stays for
+accidental "FT8" voice contacts. In Phone it is SSB, FM or AM, whichever Nexus has put the radio
+in: by the Mode panel, Settings, a memory, a repeater, a satellite or Remote, and SSB again when a
+band change ends FM. A mode you turn at the radio itself is not taken up, so change it in the
+**Mode** box. While the form is open, the band, frequency and mode are followed until you type a
+call or change one of the three yourself. What you type in those three stays for
 every contact you log after it, until you leave the Logbook or close its window. If you type a call,
 change band on the radio and then type another call over it, the contact is logged on the band the
-boxes still show. **QRZ**, beside the call, looks the station up and fills in
+boxes still show. In the main window's Logbook the section (Phone, CW and so on) is the one you last
+opened in that window, and a QPSK31 contact starts as PSK31; the Logbook's own window takes both
+from the radio's section now. **QRZ**, beside the call, looks the station up and fills in
 its name and grid. **Log** saves the contact. To change a contact you already have, press its
 **✎**: the same form opens on it, with **Save** in place of Log.
 

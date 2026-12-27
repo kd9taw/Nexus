@@ -413,8 +413,8 @@ describe('Log QSO: the band, frequency and mode in every state of the form', () 
   })
 })
 
-// BAND, FREQUENCY AND MODE OF ONE MOMENT. SSB or FM is a setting, and this window reads the settings only every 15 s, while the
-// band and the frequency come with every snapshot. So the snapshot carries the phone mode too: nowhere here does any time pass
+// BAND, FREQUENCY AND MODE OF ONE MOMENT. This window reads the settings only every 15 s, while the band and the frequency come
+// with every snapshot. So the snapshot carries the phone mode too, the one the radio is commanded (engine/mode_entry.rs): nowhere here does any time pass
 // between the change in the main window and the contact logged, and the settings still say the old mode.
 describe('SSB or FM changed in the main window', () => {
   type Phone = 'ssb' | 'fm'
@@ -459,6 +459,37 @@ describe('SSB or FM changed in the main window', () => {
     const now = [to[0], to[1].toFixed(4), BOX[into]]
     expect(seeded()).toEqual(now)
     expect(await logNow()).toEqual(now)
+  })
+
+  // What the status says for each way that leaves the saved phone mode as it was. Main's own form: App.logbookMode.test.tsx.
+  it.each([
+    ['FM in the Mode panel, or by Remote', 'ssb', { band: '2m', dialMhz: 144.3, phoneMode: 'fm', sidebandOverride: 'FM' }, ['2m', '144.3000', 'FM']],
+    ['AM in the Mode panel, or by Remote', 'ssb', { band: '2m', dialMhz: 144.3, phoneMode: 'am', sidebandOverride: 'AM' }, ['2m', '144.3000', 'AM']],
+    ['USB in the Mode panel while Settings say FM', 'fm', { band: '2m', dialMhz: 144.3, phoneMode: 'ssb', sidebandOverride: 'USB' }, ['2m', '144.3000', 'SSB']],
+    ['a repeater, then the band changed to 20 m', 'fm', { band: '20m', dialMhz: 14.25, phoneMode: 'ssb' }, ['20m', '14.2500', 'SSB']],
+    ['an FM channel kept from the SSTV screen', 'ssb', { band: '2m', dialMhz: 144.5, phoneMode: 'fm', fmChannel: true }, ['2m', '144.5000', 'FM']],
+  ].flatMap((way) => FORMS.map(([form, f]) => ({ what: way[0] as string, saved: way[1], over: way[2] as Record<string, unknown>, want: way[3], form, f }))))(
+    '$what, the form $form: logged as the radio is',
+    async ({ saved, over, want, f }) => {
+      feed.settings = { phoneMode: saved }
+      await open()
+      await phone(saved as Phone, '2m', 144.2)
+      f.before()
+      await radio({ operatingMode: 'phone', ...over })
+      f.after()
+      expect(seeded()).toEqual(want)
+      expect(await logNow()).toEqual(want)
+    },
+  )
+
+  it('a mode typed in the Mode box is never written over, whatever the radio does', async () => {
+    await open()
+    await phone('ssb', '2m', 144.3)
+    openForm()
+    fireEvent.change(field(t('logbook.field.mode.label')), { target: { value: 'DIGITALVOICE' } })
+    await phone('fm', '2m', 145.5)
+    await radio({ operatingMode: 'phone', phoneMode: 'am', sidebandOverride: 'AM', band: '2m', dialMhz: 144.4 })
+    expect((await logNow())[2]).toBe('DIGITALVOICE')
   })
 
   it('a call already typed keeps the mode it was typed on', async () => {

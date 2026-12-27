@@ -87,12 +87,14 @@ export function useLogbookColumns(
  *  contact must not start on the digital tier (that silently wrote "FT8" on phone contacts and corrupted awards).
  *
  *  'keyboard' is the PSK cockpit's section (rigModeForView.ts); missing here, a PSK31 contact came up as FT8 (#159).
- *  PSK31 is the sub-mode the cockpit opens on; a QPSK31 contact is one pick away in the Mode field, which is the same
- *  accuracy the phone branch offers between SSB and FM. */
+ *  PSK31 is the sub-mode the cockpit opens on; a QPSK31 contact is one pick away in the Mode field.
+ *
+ *  `phoneMode` is the status's (`RadioStatus.phoneMode`): SSB, FM or AM as Nexus has the radio. The saved setting
+ *  stands in only for a station too old to say it. */
 export function handLogMode(section: string | undefined, phoneMode: string | undefined, tier: string): string {
   switch (section) {
     case 'phone':
-      return phoneMode?.toLowerCase() === 'fm' ? 'FM' : 'SSB'
+      return phoneMode?.toLowerCase() === 'fm' ? 'FM' : phoneMode === 'am' ? 'AM' : 'SSB'
     case 'cw':
       return 'CW'
     case 'rtty':

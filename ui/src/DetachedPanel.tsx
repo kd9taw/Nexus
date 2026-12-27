@@ -894,8 +894,8 @@ function DetachedPanelBody({ panel }: { panel: string }) {
       )
     }
     const { operatingMode, keyboardMode } = snap.radio
-    // SSB or FM of the same snapshot as the band and the frequency: the settings here are up to 15 s old, or were never
-    // read. They stand in only for a station that does not say it.
+    // SSB, FM or AM of the same snapshot as the band and the frequency: the mode Nexus has the radio in, not the saved
+    // one. The settings stand in only for a station that does not say it.
     const phoneMode = snap.radio.phoneMode || settings?.phoneMode
     return (
       <DetachedShell>
