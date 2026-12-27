@@ -292,6 +292,13 @@ fn a_satellite_s_missing_uplink_is_told_ahead_of_it() {
     takes(&mut e);
     assert_eq!(e.standing_split().map(|s| s.0), Some(145_900_000));
     assert_eq!(says(&mut e), OPEN, "back on it, with its uplink");
+    // SPLIT off: on the downlink the XIT in doubt would refuse the over by itself.
+    e.request_operator_split(None).unwrap();
+    takes(&mut e);
+    assert_eq!(e.standing_split(), None, "scene");
+    missing(&mut e, "SPLIT off");
+    e.set_sat_transponder(None);
+    assert_eq!(says(&mut e), REMEMBERED, "let go: now it is the XIT's word");
 }
 
 fn rule(e: &mut Engine, band: &str, radio: u32) {

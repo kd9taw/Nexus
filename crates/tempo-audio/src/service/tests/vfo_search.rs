@@ -1380,6 +1380,53 @@ fn a_split_answered_under_the_radio_s_own_key_opens_nothing() {
     }
 }
 
+/// ⛔ THE HAND MIC DOWN WHILE A SATELLITE IS PICKED, AND PTT HELD IN NEXUS: up again, Nexus keys on the bird's
+/// uplink or not at all. The driver answered the split under that key, and the radio had not switched.
+#[test]
+fn a_bird_picked_under_the_hand_mic_is_never_keyed_on_its_downlink() {
+    let scene = |radio: Radio, down: usize, held: usize, tick: f64| {
+        let mut s = Session::new(radio);
+        let On::Hamlib(v, _) = &s.on else {
+            panic!("scene")
+        };
+        let v = Arc::clone(v);
+        s.tick_ms = tick;
+        v.lock().unwrap().mic = true;
+        s.go(down, |_| {});
+        let clock = s.clock_ms;
+        s.go(1, |e| {
+            e.set_sat_transponder(Some(("bird|t".into(), 0, ISS)));
+            e.sat_tune_nominal(FM_BIRD, clock);
+            e.set_sat_pass_engaged(true);
+        });
+        s.ptt = true;
+        s.play(&[("correction", 1), ("wait", held)]);
+        v.lock().unwrap().mic = false;
+        s.play(&[("wait", 20), ("correction", 20)]);
+        let keyed = v.lock().unwrap().keyed_hz.clone();
+        for hz in &keyed {
+            assert!(
+                hz.abs_diff(ISS.uplink_centre_hz) < 20_000,
+                "{radio:?} {down} {held} {tick}: keyed on {hz}: {:?}",
+                wire_of(&s)
+            );
+        }
+        keyed.len()
+    };
+    let keys: usize = std::thread::scope(|t| {
+        let radios = [1, 3, 5, 6, 7].map(|index| {
+            t.spawn(move || {
+                [(3, 30, 200.0), (1, 2, 200.0), (2, 8, 60.0)]
+                    .map(|(down, held, tick)| scene(RADIOS[index], down, held, tick))
+                    .iter()
+                    .sum::<usize>()
+            })
+        });
+        radios.into_iter().map(|r| r.join().unwrap()).sum()
+    });
+    assert!(keys > 0, "scene: none keyed");
+}
+
 /// A CW message asked for with the split: it waits for the lock to open, so the A select ahead of the
 /// split does not wait for it.
 #[test]
