@@ -453,6 +453,79 @@ fn split_switched_off_at_the_radio_shuts_transmit_where_it_can_be_read() {
     assert!(wrong.is_empty(), "{} wrong: {wrong:#?}", wrong.len());
 }
 
+/// ⛔ …AND "OFF" COUNTS ONLY AFTER AN "ON": a radio that never says it is in split does not tell, and its
+/// uplink is not taken for gone. (Nexus's own CI-V reads the radio itself.)
+#[test]
+fn a_radio_that_never_says_it_is_in_split_keeps_its_uplink() {
+    for scene in HAMLIB {
+        let mut p = Pass::new(scene);
+        p.radio(|v| v.denies_split = true);
+        p.pick();
+        p.doppler(1);
+        p.go(80, |_| {});
+        let up = p.transmits_on();
+        assert!(
+            up.abs_diff(p.scene.bird.uplink_centre_hz) <= DOPPLER_HZ,
+            "{scene:?}: scene"
+        );
+        assert_eq!(p.next_key(), Some(up), "{scene:?}");
+        assert!(p
+            .engine
+            .lock()
+            .unwrap()
+            .snapshot()
+            .radio
+            .split_tx_mhz
+            .is_some());
+    }
+}
+
+/// ⛔ AN OVER ON VFO B, AWAY FROM THE BIRD HELD, IS NEITHER CUT NOR MOVED by a Doppler step: the step waits for
+/// the key to go up, and the pass is worked again after it.
+#[test]
+fn a_doppler_step_leaves_an_over_on_vfo_b_alone() {
+    for scene in HAMLIB {
+        let mut p = Pass::new(scene);
+        p.pick();
+        p.doppler(1);
+        p.go(20, |e| e.set_frequency(146.52, "2m", "FM"));
+        p.go(20, |e| e.request_vfo(true));
+        p.engine.lock().unwrap().vfo_b_confirmed();
+        p.go(20, |e| e.set_frequency(146.58, "2m", "FM"));
+        p.go(5, |e| {
+            e.set_ptt(true);
+        });
+        let on = p.transmits_on();
+        assert_eq!(p.keyed_hz().last(), Some(&on), "{scene:?}: scene, keyed");
+        assert_eq!(p.engine.lock().unwrap().settings().dial_hz(), 146_580_000);
+        let (from, keys) = (p.wire().len(), p.keyed_hz().len());
+        p.doppler(4);
+        let sent = p.wire()[from..].to_vec();
+        assert!(
+            !sent.iter().any(|l| l.starts_with("T 0")),
+            "{scene:?}: cut {sent:?}"
+        );
+        let moved: Vec<_> = sent
+            .iter()
+            .filter(|l| ["S ", "I ", "F ", "V "].iter().any(|c| l.starts_with(c)))
+            .collect();
+        assert!(
+            moved.is_empty() && p.transmits_on() == on,
+            "{scene:?}: moved {moved:?}"
+        );
+        assert_eq!(p.keyed_hz().len(), keys, "{scene:?}: one over");
+        p.go(10, |e| {
+            e.set_ptt(false);
+        });
+        p.doppler(2);
+        let up = p.next_key().expect("keyed again");
+        assert!(
+            up.abs_diff(scene.bird.uplink_centre_hz) <= DOPPLER_HZ,
+            "{scene:?}: {up}"
+        );
+    }
+}
+
 /// A small turn of the knob is still on the bird: it does not open transmit beside its downlink. One
 /// away from the bird does.
 #[test]

@@ -112,6 +112,8 @@ struct Vfos {
     loses: u32,
     /// It answers nothing at all.
     dead: bool,
+    /// Asked whether it is in split it says no, always.
+    denies_split: bool,
     /// Satellite mode switched on at the radio by hand: it transmits on the Sub band, which is `b`,
     /// whatever its split says.
     satellite_mode: bool,
@@ -178,6 +180,7 @@ impl Vfos {
                 return Some(format!("{}\n", if self.told_b { self.b } else { self.a }));
             }
             ("v", None) => return Some(format!("VFO{}\n", if self.told_b { 'B' } else { 'A' })),
+            ("s", None) if self.denies_split => return Some("0\nVFOA\n".into()),
             ("s", None) => return Some(format!("{}\nVFOB\n", u8::from(self.split))),
             // Hamlib asks an IC-9100 and an IC-9700 (`16 5A`); its IC-910 and IC-905 drivers cannot.
             ("u", Some("SATMODE")) if matches!(self.model, 3044 | 3090) => {
@@ -264,6 +267,7 @@ impl Pass {
                 refuses_uplink: false,
                 loses: 0,
                 dead: false,
+                denies_split: false,
                 satellite_mode: false,
                 keyed: false,
                 key_known: false,

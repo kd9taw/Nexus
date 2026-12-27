@@ -248,6 +248,52 @@ fn the_vfo_lock_is_told_ahead_of_it() {
     assert!(r.tx_vfo_b_unconfirmed && !r.tx_xit_remembered);
 }
 
+/// A satellite whose uplink is not on the radio is told first too: the XIT opens nothing there. Back on
+/// a radio left with both, the uplink is asked for again, and with it on the radio the XIT is judged
+/// from it.
+#[test]
+fn a_satellite_s_missing_uplink_is_told_ahead_of_it() {
+    let bird = tempo_core::doppler::Transponder::channel(145_900_000, 144_098_000);
+    let (mut e, ids) = station(14.250);
+    e.confirm_sat_uplink(None, Some(crate::settings::SatVfoMap::ADownBUp));
+    e.set_frequency(144.098, "2m", "USB");
+    xit(&mut e, 3_000, Taken);
+    assert_eq!(says(&mut e), OPEN, "scene: 144.101");
+    away_and_back(&mut e, ids[1]);
+    assert_eq!(says(&mut e), REMEMBERED, "scene");
+    let missing = |e: &mut Engine, when: &str| {
+        assert_eq!(
+            e.other_dial_lock_text().as_deref(),
+            Some(SAT_UPLINK_LOCKED),
+            "{when}"
+        );
+        let r = e.snapshot().radio;
+        assert!(
+            r.tx_sat_uplink_missing && !r.tx_xit_remembered && !r.tx_allowed,
+            "{when}"
+        );
+    };
+    let takes = |e: &mut Engine| {
+        while let Some(asked) = e.take_split_request() {
+            match asked {
+                Some(mhz) => e.rig_split_applied((mhz * 1e6).round() as u64),
+                None => e.rig_split_cleared(),
+            }
+        }
+    };
+    e.set_sat_transponder(Some(("BIRD|t".into(), 0, bird)));
+    e.sat_tune_nominal(tempo_core::doppler::DownlinkClass::Usb, 1_000);
+    missing(&mut e, "picked");
+    takes(&mut e);
+    assert_eq!(e.standing_split().map(|s| s.0), Some(145_900_000));
+    assert_eq!(says(&mut e), OPEN, "145.900 and 145.903");
+    away_and_back(&mut e, ids[1]);
+    missing(&mut e, "back on it");
+    takes(&mut e);
+    assert_eq!(e.standing_split().map(|s| s.0), Some(145_900_000));
+    assert_eq!(says(&mut e), OPEN, "back on it, with its uplink");
+}
+
 fn rule(e: &mut Engine, band: &str, radio: u32) {
     e.set_routing_rules(vec![RoutingRule {
         bands: vec![band.into()],

@@ -114,15 +114,44 @@ fn a_new_satellite_whose_uplink_is_lost_never_opens_on_the_downlink() {
     assert!(bad.is_empty(), "{}:\n{}", bad.len(), bad.join("\n"));
 }
 
+/// Up on 70 cm and down on 2 m, which no A/B split of the Icoms with Main and Sub can be.
+const TWO_BANDS: Transponder = Transponder {
+    uplink_centre_hz: 435_300_000,
+    ..ISS
+};
+
+/// Radios that cannot carry "Main = downlink, Sub = uplink" are locked with it chosen, the right uplink set
+/// by hand or not, and "Downlink only" opens them.
+#[test]
+fn a_mapping_the_radio_cannot_carry_is_locked_with_a_way_out() {
+    // FT-991, TS-2000, FT-847, and an IC-905 behind Hamlib.
+    for model in [1035, 2014, 1001, 3090] {
+        let mut s = Session::new(Radio {
+            model,
+            civ: false,
+            map: SatVfoMap::MainDownSubUp,
+        });
+        let clock = s.clock_ms;
+        s.go(20, |e| {
+            e.set_sat_transponder(Some(("bird|t".into(), 0, TWO_BANDS)));
+            e.sat_tune_nominal(FM_BIRD, clock);
+            e.set_sat_pass_engaged(true);
+        });
+        assert!(!s.may_key(), "{model}");
+        let radio = s.engine.lock().unwrap().snapshot().radio;
+        assert!(radio.tx_sat_uplink_missing, "{model}");
+        s.go(20, |e| {
+            e.confirm_sat_uplink(None, Some(SatVfoMap::DownlinkOnly))
+        });
+        assert!(s.may_key(), "{model}: downlink only");
+    }
+}
+
 /// ⛔ Where Nexus cannot set the uplink of a radio it controls (an IC-910 on two bands) transmit is
 /// locked with the reason, and "Downlink only" opens it: the operator's uplink, set by hand, is then
 /// theirs. With no rig control nothing is locked. A link that is down is not "no rig control".
 #[test]
 fn an_uplink_nexus_cannot_set_is_locked_and_without_rig_control_it_is_not() {
-    const TWO_BANDS: Transponder = Transponder {
-        uplink_centre_hz: 435_300_000,
-        ..ISS
-    };
     for (what, locks) in [("two bands", true), ("link down", true), ("no CAT", false)] {
         let mut s = Session::new(RADIOS[if what == "two bands" { 2 } else { 6 }]);
         if what != "two bands" {

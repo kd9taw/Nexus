@@ -215,6 +215,7 @@ fn split_on_with_the_bird_held_is_its_uplink() {
     e.request_operator_split(None).unwrap();
     radio_takes(&mut e);
     e.request_operator_split(Some(436.8)).unwrap();
+    shut_with_the_reason(&e, "asked for, and not taken yet");
     let up = radio_takes(&mut e).expect("asked");
     assert!(up.abs_diff(stood) < 5, "{up} {stood}");
     assert!(e.tx_allowed());
@@ -276,6 +277,10 @@ fn a_key_that_is_not_on_the_downlink_stays_open() {
     e.set_frequency(145.825, "2m", "FM");
     radio_takes(&mut e);
     assert!(e.tx_allowed(), "the channel next to the downlink");
+    // 12.5 kHz below the downlink an FM signal still reaches into it.
+    e.set_frequency(145.7875, "2m", "FM");
+    radio_takes(&mut e);
+    shut_with_the_reason(&e, "the repeater output below the downlink");
 
     for (what, bird) in [
         (
@@ -438,5 +443,71 @@ fn a_licence_that_covers_the_uplink_after_all_shuts_until_it_is_set() {
             assert_eq!(radio_takes(&mut e), Some(144_050_000), "{what}");
             assert!(e.tx_allowed(), "{what}: on the uplink");
         }
+    }
+}
+
+/// ⛔ A PTT IN THE SAME INSTANT AS A PICK: the uplink of the bird before is still on the radio, and is no
+/// transmit frequency any more from the pick on.
+#[test]
+fn from_the_pick_on_the_uplink_of_the_bird_before_is_not_keyed() {
+    for engaged in [true, false] {
+        let mut e = on_the_uplink(SO50);
+        e.set_tx_enabled(true);
+        e.set_sat_pass_engaged(engaged);
+        pick(&mut e, "NEXT", ISS);
+        e.set_ptt(true);
+        assert!(
+            !e.manual_ptt(),
+            "engaged {engaged}: a key on SO-50's uplink"
+        );
+        shut_with_the_reason(&e, "picked");
+        while !e.tx_allowed() {
+            assert!(
+                e.split_request_pending(),
+                "engaged {engaged}: nothing is asked for"
+            );
+            radio_takes(&mut e);
+        }
+        assert_eq!(e.standing_split().expect("taken").0, ISS.uplink_centre_hz);
+        e.set_ptt(true);
+        assert!(e.manual_ptt(), "engaged {engaged}: control");
+    }
+}
+
+/// The pass over with the bird still picked, and no uplink on the radio: shut as before the pass. The end
+/// of the pass that Nexus makes at the horizon lets the bird go, and that opens it with no click.
+#[test]
+fn the_end_of_the_pass_opens_and_a_bird_still_picked_does_not() {
+    let mut e = on_the_uplink(ISS);
+    e.request_operator_split(None).unwrap();
+    radio_takes(&mut e);
+    e.set_sat_pass_engaged(false);
+    shut_with_the_reason(&e, "below the horizon, still picked");
+    e.end_sat_pass("BIRD");
+    radio_takes(&mut e);
+    assert!(e.tx_allowed(), "the end of the pass");
+    assert!(!e.snapshot().radio.tx_sat_uplink_missing);
+}
+
+/// ⛔ SET BY HAND AT ONE RADIO IS NOT SET AT ANOTHER: its satellite mode opens transmit there alone, and
+/// says nothing of the next radio, nor of the same one on the way back.
+#[test]
+fn satellite_mode_by_hand_counts_for_that_radio_alone() {
+    let mut e = station(3081);
+    let first = e.settings().active_radio;
+    let other = e.add_radio();
+    e.confirm_sat_uplink(Some(other), None);
+    pick(&mut e, "BIRD", ISS);
+    let _ = e.take_split_request();
+    e.split_rejected(ISS.uplink_centre_hz as f64 / 1e6);
+    e.observe_satellite_mode(true);
+    assert!(e.tx_allowed(), "scene: by hand at the first");
+    for to in [other, first] {
+        e.set_active_radio(to);
+        e.settings.rig_model = 3081;
+        e.set_frequency(145.8, "2m", "FM");
+        assert!(e.sat_doppler_legs().uplink, "scene");
+        assert!(!e.tx_allowed(), "radio {to}");
+        assert!(e.snapshot().radio.tx_sat_uplink_missing, "radio {to}");
     }
 }
