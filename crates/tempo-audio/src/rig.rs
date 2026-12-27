@@ -911,6 +911,34 @@ pub fn parse_dump_state_db_lists(reply: &str) -> Option<DbSteps> {
     })
 }
 
+/// What became of the power a carrier is about to be keyed at ([`Rig::set_power_taken`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PowerSet {
+    Taken,
+    /// The radio, or Hamlib for it, has no power setting: it stays on the power set on the radio.
+    NoSetting,
+}
+
+/// Whether a rigctld `\dump_state` lists the RF power among the levels that can be SET. `None` where
+/// the reply is not that dump, whole: the layout is [`parse_dump_state_db_lists`]'s, and the six
+/// capability masks (functions, levels and parameters, each to get and to set) are the only lines of
+/// it that are one hexadecimal number.
+pub fn parse_dump_state_sets_power(reply: &str) -> Option<bool> {
+    /// Hamlib's `RIG_LEVEL_RFPOWER`.
+    const RFPOWER: u64 = 1 << 12;
+    let mut lines = reply.lines().map(str::trim).filter(|l| !l.is_empty());
+    if !matches!(lines.next()?.parse::<u32>().ok()?, 0 | 1) {
+        return None;
+    }
+    let masks: Vec<u64> = lines
+        .filter_map(|l| u64::from_str_radix(l.strip_prefix("0x")?, 16).ok())
+        .collect();
+    let [_, _, _, set_level, _, _, ..] = masks[..] else {
+        return None;
+    };
+    Some(set_level & RFPOWER != 0)
+}
+
 /// Whether `hz` falls inside any of `ranges`. `ranges` empty is caller-checked, not handled here.
 pub fn ranges_cover(ranges: &[(u64, u64)], hz: u64) -> bool {
     ranges.iter().any(|(lo, hi)| (*lo..=*hi).contains(&hz))
@@ -4288,9 +4316,15 @@ impl Rig {
         ))
     }
 
-    /// [`Self::set_power`] for a carrier about to be keyed at it: `Ok` only once the radio has said it
-    /// took it. No CAT control, and an answer with nothing in it, are no such word.
-    pub fn set_power_taken(&mut self, frac: f32) -> std::io::Result<()> {
+    /// [`Self::set_power`] for a carrier about to be keyed at it: [`PowerSet::Taken`] only once the
+    /// radio has said it took it. No CAT control, and an answer with nothing in it, are no such word.
+    ///
+    /// ⛔ [`PowerSet::NoSetting`] takes two statements: the set is not available, and the list of what
+    /// can be set, asked right then, does not name the power. Neither will do alone. Hamlib answers
+    /// "not available" for some radios whose power it lists (measured on 4.6.5), and Nexus's own
+    /// daemons list no level at all, though they set the power. Any other refusal, no answer, or a
+    /// list that cannot be read, is an `Err`.
+    pub fn set_power_taken(&mut self, frac: f32) -> std::io::Result<PowerSet> {
         if self.control.is_none() {
             return Err(std::io::Error::other("not a CAT rig"));
         }
@@ -4300,7 +4334,14 @@ impl Rig {
         if reply.trim().is_empty() {
             return Err(std::io::Error::other("no answer"));
         }
-        Self::cat_reply(&line, &reply)
+        if matches!(rprt_code(&reply), Some(-4 | -11)) {
+            // ENIMPL, ENAVAIL
+            let list = self.command_multiline("\\dump_state\n")?;
+            if parse_dump_state_sets_power(&list) == Some(false) {
+                return Ok(PowerSet::NoSetting);
+            }
+        }
+        Self::cat_reply(&line, &reply).map(|()| PowerSet::Taken)
     }
     /// Set mic gain as a 0.0–1.0 fraction (Hamlib `MICGAIN`).
     pub fn set_mic_gain(&mut self, frac: f32) -> std::io::Result<()> {
@@ -7256,6 +7297,26 @@ pub(crate) mod tests {
             "the APRS channel is covered"
         );
         assert!(!ranges_cover(&r2, 14_074_000), "…but 20 m is not");
+    }
+
+    /// Whether the power can be set, off the same dump: replies of Hamlib's own `rigctld` for a radio
+    /// with the setting (4.5.5) and one without (an FT-857, 4.6.5). A dump that ends early, or is no
+    /// dump, says neither.
+    #[test]
+    fn dump_state_says_whether_the_power_can_be_set() {
+        let has = include_str!("../tests/fixtures/dump_state_ic7300.txt");
+        let has_none = include_str!("../tests/fixtures/dump_state_ft857.txt");
+        assert_eq!(parse_dump_state_sets_power(has), Some(true));
+        assert_eq!(parse_dump_state_sets_power(has_none), Some(false));
+        let to_the_last_mask = has_none.rfind("\n0x").unwrap();
+        for unknown in [&has_none[..to_the_last_mask], "", "RPRT -11\n"] {
+            assert_eq!(parse_dump_state_sets_power(unknown), None, "{unknown:?}");
+        }
+        assert_eq!(
+            parse_dump_state_sets_power(&has_none.replacen('1', "9", 1)),
+            None,
+            "a layout not known"
+        );
     }
 
     /// ⭐ THE ATTENUATOR AND PREAMP STEP LISTS COME OFF THE SAME `\dump_state` REPLY, and

@@ -575,6 +575,38 @@ fn where_a_tune_left_the_radio_is_said_until_it_is_known_better() {
     assert_eq!(e.snapshot().radio.tune_left_at_pct, None, "while tuning");
 }
 
+/// THAT A TUNE WENT OUT AT THE POWER SET ON THE RADIO IS SAID while it is on, however long, and for some
+/// seconds from its key where it was a short one (#707); a new press, and another radio, end it.
+#[test]
+fn a_tune_at_the_radios_own_power_is_said_during_it_and_a_little_after() {
+    let mut e = Engine::new("KD9TAW", "EN52", 0);
+    e.settings.ensure_radio_profiles();
+    e.add_radio();
+    e.set_license_class("extra");
+    e.set_operating_mode("phone", false);
+    e.set_frequency(14.250, "20m", "USB");
+    let said = |e: &Engine| e.snapshot().radio.tune_power_not_settable;
+    assert!(!said(&e), "CONTROL");
+    e.set_tune(true);
+    assert!(e.tuning(), "premise");
+    e.tuned_at_the_radios_own_power();
+    assert!(said(&e), "during it");
+    e.set_tune(false);
+    assert!(said(&e), "a short one, still readable");
+    e.set_tune(true);
+    assert!(!said(&e), "a new press answers anew");
+
+    let long_ago = Instant::now().checked_sub(Duration::from_secs(TUNED_UNSET_SECS + 1));
+    e.tuned_unset_at = Some(long_ago.expect("the clock is that old"));
+    assert!(said(&e), "a long tune, to its end");
+    e.set_tune(false);
+    assert!(!said(&e), "and no longer");
+
+    e.tuned_at_the_radios_own_power();
+    e.set_active_radio(1);
+    assert!(!said(&e), "another radio");
+}
+
 /// ★ A KEYER PICKED IN THE CW COCKPIT SURVIVES THE NEXT SAVE. The cockpit's keyer pick writes the
 /// radio in use's keyer; the Settings form reads the radio's own (the read re-mirrors the active
 /// profile) and saves it back with whatever else it changed. Written to the flat field alone, the

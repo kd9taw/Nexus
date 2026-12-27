@@ -2196,6 +2196,10 @@ export interface RadioStatus {
   /** The Tune power (percent) a Tune left the radio on, because its own power was not known and so
    * could not be given back: shown beside Tune until a power is set. Absent otherwise. */
   tuneLeftAtPct?: number | null
+  /** The Tune now on, or one of the last seconds, went out at the power set on the radio though a
+   * Tune power is set: Nexus cannot set this radio's (no CAT, or the radio has no power setting).
+   * Shown beside Tune. Absent when false. */
+  tunePowerNotSettable?: boolean
   /** The radio reports a tuner, and the licence refuses its own ATU carrier at the transmit dial
    * (this MHz) though it allows the section's emission: an ATU press keys nothing, and the note
    * beside it says why. Absent otherwise. */

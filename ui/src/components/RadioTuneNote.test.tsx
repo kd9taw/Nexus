@@ -105,6 +105,18 @@ describe('the note beside Tune', () => {
     expect(tuneNoteShown(radio({}))).toBe(false)
   })
 
+  it('says that a Tune goes out at the power set on a radio whose power Nexus cannot set', () => {
+    render(<RadioTuneNote radio={radio({ tunePowerNotSettable: true })} />)
+    const el = screen.getByRole('note')
+    expect(el.textContent).toBe(
+      "Nexus cannot set this radio's power: Tune goes out at the power set on the radio.",
+    )
+    expect(el.classList.contains('warn')).toBe(true)
+    cleanup()
+    expect(note(radio({ tunePowerNotSettable: false }))).toBeNull()
+    expect(tuneNoteShown(radio({ tunePowerNotSettable: true }))).toBe(true)
+  })
+
   it('says why Tune keys nothing when the licence refuses the radio’s carrier here', () => {
     expect(
       note(radio({ flexTune: { powerPct: 10, txTimeoutMs: 30_000 }, flexTuneRefused: true })),

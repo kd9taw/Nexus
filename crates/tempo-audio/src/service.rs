@@ -24681,7 +24681,13 @@ impl RadioLoop {
                     d.set_scope_enabled(false);
                     d.set_data_mode(true);
                 }
-                if let Some(p) = tune_power.filter(|_| split_ready.is_ok()) {
+                // ⛔ A radio whose power Nexus can never set is tuned at the one set on the radio, and
+                // the screen says so: set up without CAT, or without a power setting by its own word
+                // or Hamlib's ([`crate::rig::Rig::set_power_taken`]). One set up with CAT whose link is
+                // down is neither.
+                let mut at_its_own =
+                    tune_power.is_some() && !rig.has_control() && !self.applied.cat_available();
+                if let Some(p) = tune_power.filter(|_| split_ready.is_ok() && !at_its_own) {
                     let after = match level {
                         Some(_) => "operator level restored after",
                         None => "the radio's own is not known, so it stays there after",
@@ -24700,37 +24706,45 @@ impl RadioLoop {
                     // ⛔ TAKEN, not only sent: a radio that did not take it is on a power of its own.
                     // Only one that has just read at or below the Tune power is tuned all the same.
                     let taken = rig.set_power_taken(p);
+                    at_its_own = matches!(taken, Ok(crate::rig::PowerSet::NoSetting));
                     match &taken {
-                        Ok(()) if level.is_none() => {
+                        Ok(_) if at_its_own => {}
+                        Ok(_) if level.is_none() => {
                             if let Some(mut e) = self.engine_for_answer(engine) {
                                 e.left_at_the_tune_power(p);
                             }
                         }
-                        Ok(()) => {}
+                        Ok(_) => {}
                         Err(_) if read.is_some_and(|on| on > ZERO_RF_POWER && on <= p) => {}
                         Err(e) => {
                             split_ready = Err(self.tune_power_not_taken(engine, rig, p, e));
                         }
                     }
-                    // THE RESTORE, and it is STRUCTURAL rather than a saved value. Forgetting
-                    // what we last commanded means the RF-power block above re-commands the
-                    // operator's own level — through its normal retry / give-up / status
-                    // machinery — on the first tick after `tuning_keyed` goes false. That covers
-                    // EVERY exit path, including the four that clear `tuning_keyed` without ever
-                    // reaching the release branch below: a CAT-transport rebuild, an audio
-                    // rebuild, a dual-radio handoff, and the Test-CAT port hold. The release
-                    // branch and the MAX_TUNE_MS auto-stop are simply two more of them.
-                    self.last_rf_power = None;
-                    // …and the level itself, for where nothing is commanded by then: a radio whose
-                    // set power is held (`Self::held_power_due`), and a radio being left.
-                    self.after_tune = level.map(|level| AfterTune {
-                        level,
-                        tuned: p,
-                        at: self.level_place(),
-                    });
-                    // …and a give-up recorded against the TUNE level must not be mistaken for a
-                    // refusal of the operator's, which is a different value.
-                    self.rf_power_giveup = None;
+                    // ⛔ Let go of while the radio was asked: nothing keys.
+                    if split_ready.is_ok() && !engine_lock(engine).tuning() {
+                        split_ready = Err(LET_GO.to_string());
+                    }
+                    if !at_its_own {
+                        // THE RESTORE, and it is STRUCTURAL rather than a saved value. Forgetting
+                        // what we last commanded means the RF-power block above re-commands the
+                        // operator's own level — through its normal retry / give-up / status
+                        // machinery — on the first tick after `tuning_keyed` goes false. That covers
+                        // EVERY exit path, including the four that clear `tuning_keyed` without ever
+                        // reaching the release branch below: a CAT-transport rebuild, an audio
+                        // rebuild, a dual-radio handoff, and the Test-CAT port hold. The release
+                        // branch and the MAX_TUNE_MS auto-stop are simply two more of them.
+                        self.last_rf_power = None;
+                        // …and the level itself, for where nothing is commanded by then: a radio whose
+                        // set power is held (`Self::held_power_due`), and a radio being left.
+                        self.after_tune = level.map(|level| AfterTune {
+                            level,
+                            tuned: p,
+                            at: self.level_place(),
+                        });
+                        // …and a give-up recorded against the TUNE level must not be mistaken for a
+                        // refusal of the operator's, which is a different value.
+                        self.rf_power_giveup = None;
+                    }
                 }
                 self.ensure_commanded(rig); // read-only launch: assert before key
                 self.publish_tx_intent_now(); // before keying — the fail-safe must already know
@@ -24787,6 +24801,15 @@ impl RadioLoop {
                         KeyUp::Keyed | KeyUp::Held => None,
                     }
                 };
+                if at_its_own && refused.is_none() {
+                    tempo_core::applog::info(
+                        "cat",
+                        "tune goes out at the power set on the radio: Nexus cannot set this one's",
+                    );
+                    if let Some(mut e) = self.engine_for_answer(engine) {
+                        e.tuned_at_the_radios_own_power();
+                    }
+                }
                 // The amplifier TX delay, ahead of a carrier Nexus plays (never one the radio makes
                 // itself, which is on the air from its own key): counted into the queue, so the
                 // top-up below lets the silence drain before it queues any carrier.

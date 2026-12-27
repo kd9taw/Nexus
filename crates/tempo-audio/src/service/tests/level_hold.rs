@@ -12,6 +12,7 @@
 //! (`Settings::keep_set_power`), which ships off. The scenes have it on; the tests from
 //! `switched_off_no_power_is_ever_sent_again` down are about it off, and about turning it.
 
+use super::cw_stop::step;
 use super::*;
 
 /// The stand-in's state: what the radio is on, and what its band stack puts back.
@@ -31,6 +32,9 @@ struct Set {
     keyed: bool,
     /// It refuses every level write.
     refuse: bool,
+    /// It has no power setting (or says so): the answer to a power sent, and whether its list of
+    /// what it can set names one (`None`: it gives no list).
+    no_power_setting: Option<(&'static str, Option<bool>)>,
     /// It does not say whether it is keyed.
     mute_about_the_key: bool,
     /// It cannot say what power it is on.
@@ -122,6 +126,17 @@ impl Set {
             // Hamlib's driver for this radio asks nothing in CW and RTTY and answers 0.
             ["l", "MICGAIN"] => format!("{:.6}\n", if voice { self.mic } else { 0.0 }),
             ["L", ..] if self.refuse => "RPRT -9\n".to_string(),
+            ["L", "RFPOWER", _] if self.no_power_setting.is_some() => {
+                format!("{}\n", self.no_power_setting.unwrap().0)
+            }
+            ["\\dump_state"] if matches!(self.no_power_setting, Some((_, Some(_)))) => {
+                let lists = matches!(self.no_power_setting, Some((_, Some(true))));
+                let sets = if lists { "0x1000" } else { "0x4000" };
+                format!(
+                    "1\n1\n0\n30000 60000000 0x1ff -1 -1 0x3 0x3\n0 0 0 0 0 0 0\n0 0 0 0 0 0 0\n\
+                     0 0\n0 0\n0\n0\n0\n0\n\n\n0x0\n0x0\n0x1000\n{sets}\n0x0\n0x0\n"
+                )
+            }
             ["L", "RFPOWER", v] => {
                 self.power = v.parse::<f32>().unwrap().min(self.most);
                 ok
@@ -420,6 +435,11 @@ impl Scene {
     fn said_left_at(&self) -> Option<u64> {
         let radio = serde_json::to_value(self.eng().snapshot().radio).unwrap();
         radio["tuneLeftAtPct"].as_u64()
+    }
+    /// Whether the screen says that Nexus cannot set this radio's power.
+    fn said_not_settable(&self) -> bool {
+        let radio = serde_json::to_value(self.eng().snapshot().radio).unwrap();
+        radio["tunePowerNotSettable"] == true
     }
     fn ft8_on_20m(&mut self) {
         let mut e = self.eng();
@@ -1765,6 +1785,11 @@ enum Says {
     ItsAndRefuses,
     NothingAndRefuses,
     ZeroAndRefuses,
+    /// …it has no power setting: the set is not available, and its list names none.
+    ItsAndHasNone,
+    NothingAndHasNone,
+    /// …the set is not available, but its list names one: nobody can tell.
+    ItsAndContradicts,
 }
 /// When Tune is pressed.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1788,11 +1813,20 @@ fn no_tune_is_keyed_at_a_level_above_the_tune_power_or_unknown() {
             ItsAndRefuses,
             NothingAndRefuses,
             ZeroAndRefuses,
+            ItsAndHasNone,
+            NothingAndHasNone,
+            ItsAndContradicts,
         ] {
             for when in [Standing, ChangedCold, ChangedWarm, Started, Reconnected] {
                 for wait in [100.0, 10_000.0] {
                     if when == Reconnected && wait < 1_000.0 {
                         continue; // the link is not back yet
+                    }
+                    // What a radio can set is asked the same way on every model: two of them do.
+                    let of_what_it_can_set =
+                        matches!(says, ItsAndHasNone | NothingAndHasNone | ItsAndContradicts);
+                    if of_what_it_can_set && !matches!((model, on), (FT991, true) | (1042, _)) {
+                        continue;
                     }
                     let what = format!("{model}, switch {on}, {says:?}, {when:?}, {wait} ms");
                     let mut s = if when == Started {
@@ -1810,10 +1844,16 @@ fn no_tune_is_keyed_at_a_level_above_the_tune_power_or_unknown() {
                         let mut r = s.radio();
                         r.stack.clear();
                         r.power = 0.8;
-                        r.mute_about_its_power = matches!(says, Nothing | NothingAndRefuses);
+                        r.mute_about_its_power =
+                            matches!(says, Nothing | NothingAndRefuses | NothingAndHasNone);
                         r.says_zero = matches!(says, Zero | ZeroAndRefuses);
                         r.refuse =
                             matches!(says, ItsAndRefuses | NothingAndRefuses | ZeroAndRefuses);
+                        r.no_power_setting = match says {
+                            ItsAndHasNone | NothingAndHasNone => Some(("RPRT -11", Some(false))),
+                            ItsAndContradicts => Some(("RPRT -11", Some(true))),
+                            _ => None,
+                        };
                     }
                     match when {
                         Standing | Started => {}
@@ -1824,7 +1864,20 @@ fn no_tune_is_keyed_at_a_level_above_the_tune_power_or_unknown() {
                     s.run(wait);
                     let before = s.on_radio().0;
                     let keyed_at = s.press_tune();
-                    if matches!(says, ItsAndRefuses | NothingAndRefuses | ZeroAndRefuses) {
+                    let has_none = matches!(says, ItsAndHasNone | NothingAndHasNone);
+                    assert_eq!(s.said_not_settable(), has_none, "{what}: the notice");
+                    if has_none {
+                        // As with no Tune power set, but said: nothing Nexus sends changes its power.
+                        assert_eq!(keyed_at, [before], "{what}: {:?}", s.power_writes());
+                        assert_eq!(s.on_radio().0, before, "{what}, after");
+                        assert_eq!(s.said_left_at(), None, "{what}");
+                        s.none_into_a_key();
+                        continue;
+                    }
+                    if matches!(
+                        says,
+                        ItsAndRefuses | NothingAndRefuses | ZeroAndRefuses | ItsAndContradicts
+                    ) {
                         assert_eq!(keyed_at, [0.0; 0], "{what}: not taken, not keyed");
                         let e = s.eng().snapshot().radio.audio_error.unwrap_or_default();
                         // (Right after a change the sound card's own line is up: no samples come here.)
@@ -1873,6 +1926,146 @@ fn a_radio_known_to_be_below_the_tune_power_is_tuned_though_it_takes_none() {
     }
     s.run(3_000.0);
     assert_eq!(s.press_tune(), [0.05]);
+}
+
+/// What makes a radio one without a power setting: it says so of the set, and its list of what it can
+/// set, asked then, names none. One without the other, or any other answer, is no Tune.
+#[test]
+fn a_radio_is_without_a_power_setting_only_on_both_its_words() {
+    for (answer, lists, tunes) in [
+        ("RPRT -11", Some(false), true),
+        ("RPRT -4", Some(false), true),
+        ("RPRT -11", Some(true), false),
+        ("RPRT -4", Some(true), false),
+        ("RPRT -11", None, false),
+        ("RPRT -9", Some(false), false),
+        ("RPRT -5", Some(false), false),
+        ("RPRT -1", Some(false), false),
+        ("", Some(false), false),
+    ] {
+        let what = format!("{answer:?}, lists it: {lists:?}");
+        let mut s = Scene::new(1042);
+        s.tune_at_ten();
+        s.radio().no_power_setting = Some((answer, lists));
+        s.run(3_000.0);
+        let before = s.on_radio().0;
+        let keyed_at = s.press_tune();
+        assert_eq!(keyed_at, vec![before; usize::from(tunes)], "{what}");
+        assert_eq!(s.said_not_settable(), tunes, "{what}");
+    }
+}
+
+/// Nothing is remembered of it: after a reconnect the radio there is asked anew, either way round.
+#[test]
+fn a_radio_changed_over_a_reconnect_is_asked_anew() {
+    let none = Some(("RPRT -11", Some(false)));
+    let mut s = Scene::new(1042);
+    s.tune_at_ten();
+    s.radio().no_power_setting = none;
+    s.run(3_000.0);
+    let before = s.on_radio().0;
+    assert_eq!(s.press_tune(), [before], "it has none");
+    assert!(s.said_not_settable());
+
+    s.lose_the_link();
+    s.radio().no_power_setting = None;
+    s.radio().refuse = true;
+    s.run(10_000.0);
+    assert_eq!(s.press_tune(), [0.0; 0], "it has one, and refuses");
+    assert!(!s.said_not_settable(), "not said of a refusal");
+
+    s.lose_the_link();
+    s.radio().refuse = false;
+    s.radio().no_power_setting = none;
+    s.run(10_000.0);
+    let before = s.on_radio().0;
+    assert_eq!(s.press_tune(), [before], "it has none again");
+    assert!(s.said_not_settable());
+
+    s.lose_the_link();
+    s.radio().no_power_setting = None;
+    s.run(10_000.0);
+    assert_eq!(s.press_tune(), [0.1], "it takes the Tune power");
+    assert!(!s.said_not_settable());
+}
+
+/// Stop TX, or Tune let go of, while the radio's list is read: nothing is keyed after it.
+#[test]
+fn a_tune_stopped_while_the_list_is_read_is_not_keyed() {
+    for stop in [true, false] {
+        let mut s = Scene::new(1042);
+        s.tune_at_ten();
+        s.radio().no_power_setting = Some(("RPRT -11", Some(false)));
+        s.run(3_000.0);
+        s.radio().carriers.clear();
+        s.radio().log.clear();
+        s.eng().set_tune(true);
+        let (engine, radio) = (Arc::clone(&s.engine), Arc::clone(&s.radio));
+        let stopper = std::thread::spawn(move || {
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            while !(radio.lock().unwrap().log.iter()).any(|(l, _)| l == "\\dump_state") {
+                assert!(std::time::Instant::now() < until, "premise: it is asked");
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            let mut e = engine.lock().unwrap();
+            if stop {
+                e.halt_tx();
+            } else {
+                e.set_tune(false);
+            }
+        });
+        s.run(1_500.0);
+        stopper.join().unwrap();
+        assert_eq!(s.radio().carriers, [0.0; 0], "stop {stop}");
+        assert!(!s.said_not_settable(), "stop {stop}");
+    }
+}
+
+/// NO CAT AT ALL (a radio keyed by VOX, or on a keying line alone): Tune goes out, and the screen says
+/// at what power. A radio set up with CAT whose connection is down is not one of these: it may have a
+/// power setting, and what it is on is not known.
+#[test]
+fn a_radio_without_cat_is_tuned_and_the_screen_says_at_what_power() {
+    for (model, tunes) in [(0, true), (1042, false)] {
+        for tune_power in [Some(10), None] {
+            let engine = Arc::new(Mutex::new(Engine::new("W9XYZ", "EN37", 0)));
+            {
+                let mut e = engine.lock().unwrap();
+                let mut s = e.settings().clone();
+                s.rig_model = model;
+                s.ptt_method = "vox".into();
+                s.tune_power_pct = tune_power;
+                e.apply_settings(s);
+                e.set_license_class("extra");
+                e.set_operating_mode("phone", false);
+                e.set_frequency(14.250, "20m", "USB");
+            }
+            let mut state = loop_state_for(&engine);
+            state.applied = Transport::from_settings(engine.lock().unwrap().settings());
+            let (mut rig, mut backend) = (Rig::vox(), MockBackend::new());
+            let mut t = 1_000.0;
+            let mut run = |n: u32| {
+                for _ in 0..n {
+                    t += 50.0;
+                    step(&mut state, &engine, &mut backend, &mut rig, t);
+                }
+                !std::mem::take(&mut backend.played).is_empty()
+            };
+            run(4);
+            let said = || {
+                let radio = engine.lock().unwrap().snapshot().radio;
+                serde_json::to_value(radio).unwrap()["tunePowerNotSettable"] == true
+            };
+            assert!(!said(), "not before a Tune");
+            engine.lock().unwrap().set_tune(true);
+            let on_the_air = tunes || tune_power.is_none();
+            assert_eq!(run(6), on_the_air, "{model}, {tune_power:?}");
+            assert_eq!(said(), tunes && tune_power.is_some(), "{model}");
+            engine.lock().unwrap().set_tune(false);
+            run(2);
+            assert!(!run(10), "let go of");
+        }
+    }
 }
 
 /// THE POWER READ TOO LATE, after the loop has given up on the answer: as one that cannot be read.
@@ -2074,7 +2267,12 @@ fn a_power_is_taken_only_on_the_radios_word() {
         });
         let mut rig = Rig::rigctld(&addr);
         rig.set_slow_transport(false);
-        assert_eq!(rig.set_power_taken(0.1).is_ok(), taken, "{answer:?}");
+        let word = rig.set_power_taken(0.1).ok();
+        assert_eq!(
+            word,
+            taken.then_some(crate::rig::PowerSet::Taken),
+            "{answer:?}"
+        );
     }
     assert!(Rig::vox().set_power_taken(0.1).is_err(), "no CAT control");
 }

@@ -6408,6 +6408,9 @@ pub struct Engine {
     /// The Tune power a Tune left the radio on, there being no level known to give back
     /// ([`Self::left_at_the_tune_power`]).
     tune_left_at: Option<f32>,
+    /// When a Tune last went out at the power set on the radio, one Nexus cannot set
+    /// ([`Self::tuned_at_the_radios_own_power`]).
+    tuned_unset_at: Option<Instant>,
     /// RF power as READ BACK from the rig (the knob's truth) — kept separate from
     /// the commanded `rf_power` so a 750 ms poll can never clobber a just-issued
     /// set that the radio loop hasn't applied yet.
@@ -8051,6 +8054,9 @@ pub const TUNE_TONE_HZ: f32 = 1500.0;
 /// The longest a refused Tune press during a slot over is shown beside Tune (seconds): an FT8
 /// period. The note goes sooner, with the over ([`Engine::set_tune_for`]).
 const TUNE_OVER_REFUSED_SECS: u64 = 15;
+/// How long, from its key, a Tune shorter than this is said to have gone out at the power set on the
+/// radio (seconds); a longer one for as long as it lasts ([`Engine::tuned_at_the_radios_own_power`]).
+const TUNED_UNSET_SECS: u64 = 15;
 /// Why an ATU press keys nothing while Nexus's own Flex client runs the radio's ATU and the
 /// licence allows the section's emission but not CW where the radio transmits
 /// ([`Engine::atu_tune_gate`]).
@@ -9654,6 +9660,7 @@ impl Engine {
             rf_power_unread: false,
             rf_power_at_most: None,
             tune_left_at: None,
+            tuned_unset_at: None,
             rig_rf_power: None,
             rig_rf_power_radio: None,
             rig_rf_power_floor_milli: None,
@@ -15227,6 +15234,7 @@ impl Engine {
         self.rf_power_unread = true;
         self.rf_power_at_most = None;
         self.tune_left_at = None;
+        self.tuned_unset_at = None;
     }
 
     /// The power to go on with under a mode's limit of `ceiling`: the one commanded, read, or left
@@ -15259,6 +15267,13 @@ impl Engine {
     /// screen says so (`RadioStatus::tune_left_at_pct`) until a power is set, or read as another.
     pub fn left_at_the_tune_power(&mut self, power: f32) {
         self.tune_left_at = Some(power);
+    }
+
+    /// A Tune was keyed with a Tune power set, on a radio whose power Nexus cannot set: it has no CAT,
+    /// or no power setting. It went out at the power set on the radio, and the screen says so
+    /// (`RadioStatus::tune_power_not_settable`).
+    pub fn tuned_at_the_radios_own_power(&mut self) {
+        self.tuned_unset_at = Some(Instant::now());
     }
 
     /// Whether the split is unknown ([`Self::rig_split_unknown`]): the radio did not confirm a
@@ -31321,6 +31336,7 @@ Pick the one you operate from on the Contests page in Settings.",
         self.osn_heard_tune(was_tuning);
         if on {
             self.tune_over_refused_at = None; // a press that got past the over answers anew
+            self.tuned_unset_at = None;
         }
         if on && !self.tuning && self.tx_allowed() && !self.tune_tone_allowed() {
             // The cockpit says so beside Tune for as long as it holds (`tune_tone_refused`).
@@ -39218,6 +39234,9 @@ contact yourself."
             .tune_left_at
             .filter(|_| !self.tuning)
             .map(|p| (p * 100.0).round() as u8);
+        s.radio.tune_power_not_settable = self
+            .tuned_unset_at
+            .is_some_and(|at| self.tuning || at.elapsed() < Duration::from_secs(TUNED_UNSET_SECS));
         s.radio.tx_power_zero = self.tx_power_is_zero();
         s.radio.mic_gain = self.rig_mic_gain.or(self.mic_gain);
         s.radio.nr_level = self.rig_nr_level.or(self.nr_level);

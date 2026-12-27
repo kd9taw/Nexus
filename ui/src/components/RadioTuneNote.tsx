@@ -9,6 +9,7 @@ export function tuneNoteShown(radio: RadioStatus): boolean {
     !!radio.tuneToneRefused ||
     !!radio.tuneOverRefused ||
     radio.tuneLeftAtPct != null ||
+    !!radio.tunePowerNotSettable ||
     radio.atuCarrierRefusedMhz != null
   )
 }
@@ -29,7 +30,8 @@ export function tuneNoteShown(radio: RadioStatus): boolean {
  * Operation on (`tuneOverRefused`); and why an ATU press keys nothing when the licence refuses the
  * radio's own ATU carrier at the dial on any CAT path (`atuCarrierRefusedMhz`); otherwise nothing.
  * And the Tune power a Tune left the radio on where its own could not be given back
- * (`tuneLeftAtPct`).
+ * (`tuneLeftAtPct`), or that a Tune went out at the power set on the radio, one Nexus cannot set
+ * (`tunePowerNotSettable`).
  * All of these show beside the Flex readouts too, since a Flex running only its ATU natively still
  * tunes with Nexus's tone and still runs the CAT path's ATU judgement.
  *
@@ -46,6 +48,10 @@ export function RadioTuneNote({ radio }: { radio: RadioStatus }) {
     // Not a refusal: the last Tune went out, and the radio is still on its power.
     radio.tuneLeftAtPct != null && (
       <span key="left">{t('operate.strip.tune.leftAt', { pct: radio.tuneLeftAtPct })}</span>
+    ),
+    // Nor this: it goes out, at a power Nexus has no say in.
+    radio.tunePowerNotSettable && (
+      <span key="own">{t('operate.strip.tune.powerNotSettable')}</span>
     ),
     // #506: shown only while the current mode MAY key (engine: `tx_allowed()`), so it says the
     // refusal is the ATU's tune carrier alone, never the over — and on a 60 m channel, where a

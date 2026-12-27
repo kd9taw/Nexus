@@ -689,7 +689,12 @@ fn a_tune_outside_cw_says_nothing_about_cw() {
 #[cfg(all(target_os = "linux", feature = "serial"))]
 #[test]
 fn a_winkeyer_tune_goes_out_at_the_tune_power_or_not_at_all() {
-    for takes in [true, false] {
+    // …except on a radio with no power setting to send one to: its set is not available, and its list
+    // names none.
+    const LIST: &str = "1\n1\n0\n0 0 0 0 0 0 0\n0 0 0 0 0 0 0\n0 0\n0 0\n0\n0\n0\n0\n0\n0\n\
+                        0x0\n0x0\n0x0\n0x0\n0x0\n0x0\n";
+    for answer in [None, Some("RPRT -9\n"), Some("RPRT -11\n")] {
+        let takes = answer.is_none();
         let wire = winkeyer::Wire::new();
         let port = wire.port.clone();
         let engine = tune_engine("winkeyer", move |s| {
@@ -698,7 +703,8 @@ fn a_winkeyer_tune_goes_out_at_the_tune_power_or_not_at_all() {
         });
         let (addr, log) = logging_rigctld(move |l| match l {
             "l RFPOWER" => Some("RPRT -11\n".to_string()),
-            _ if l.starts_with("L RFPOWER") && !takes => Some("RPRT -9\n".to_string()),
+            "\\dump_state" => Some(LIST.to_string()),
+            _ if l.starts_with("L RFPOWER") => answer.map(str::to_string),
             _ => None,
         });
         let (mut state, mut rig) = (loop_state_for(&engine), Rig::rigctld(&addr));
@@ -724,7 +730,9 @@ fn a_winkeyer_tune_goes_out_at_the_tune_power_or_not_at_all() {
             );
             assert!(down, "premise: the keyer keys the carrier");
         } else {
-            assert!(at("T 1").is_none() && !down, "not keyed: {lines:?}");
+            let has_none = answer == Some("RPRT -11\n");
+            let keyed = at("T 1").is_some();
+            assert_eq!((keyed, down), (has_none, has_none), "{answer:?}: {lines:?}");
         }
     }
 }

@@ -3663,7 +3663,8 @@ pub struct Settings {
     ///
     /// ⛔ Where the radio's own level is NOT KNOWN there is no lower of the two: this value goes out
     /// (under that ceiling), taken by the radio before the key or no tune, and the radio stays on it
-    /// (#707, `Engine::left_at_the_tune_power`).
+    /// (#707, `Engine::left_at_the_tune_power`). A radio whose power Nexus can never set, with no CAT
+    /// or no power setting, is tuned at its own (`Engine::tuned_at_the_radios_own_power`).
     #[serde(default)]
     pub tune_power_pct: Option<u8>,
     /// WSJT-X Split Operation (Settings ▸ Radio): keep the TRANSMITTED audio in
