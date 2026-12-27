@@ -85,7 +85,7 @@ describe('which areas have a list', () => {
   })
 
   it('an area left with one section by Features has no list: there is nothing to choose', () => {
-    const b = bars('logbook', { enabled: { ...ALL_ON, program: false } })
+    const b = bars('logbook', { enabled: { ...ALL_ON, program: false, card: false } })
     expect(b.area('station').getAttribute('aria-haspopup')).toBeNull()
     rest(b.area('station'))
     expect(b.menu()).toBeNull()

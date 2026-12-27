@@ -45,6 +45,7 @@ pub mod logwrite;
 pub mod mic;
 pub mod needed_alert;
 pub mod osn;
+pub mod osn_card;
 pub mod osn_figures;
 pub mod osn_heard;
 pub mod osn_outbox;

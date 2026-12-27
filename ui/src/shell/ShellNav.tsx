@@ -41,6 +41,7 @@ import {
   BarChart3,
   Zap,
   Cable,
+  ClipboardList,
   Bookmark,
   Settings,
   Type,
@@ -264,6 +265,7 @@ export const ITEMS: Item[] = [
   },
   item({ id: 'memories', icon: Bookmark, labelKey: 'nav.memories.label', titleKey: 'nav.memories.title' }),
   item({ id: 'program', icon: Cable, labelKey: 'nav.program.label', titleKey: 'nav.program.title' }),
+  item({ id: 'card', icon: ClipboardList, labelKey: 'nav.card.label', titleKey: 'nav.card.title' }),
 ]
 
 // Roam is no longer a rail section — it lives INSIDE the Tempo cockpit

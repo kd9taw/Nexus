@@ -175,6 +175,7 @@ import { hasSpotFeed } from './features/dxpedBoard'
 import { SatellitesView } from './components/SatellitesView'
 import { ENTRY_SETTLE_MS } from './components/LogEntry'
 import { RadioProgView } from './components/RadioProgView'
+import { ReportCardView } from './components/osn/ReportCardView'
 import { MemoriesView } from './components/MemoriesView'
 import { ConditionsScreen } from './components/ConditionsScreen'
 import {
@@ -4624,6 +4625,13 @@ function App() {
       workspace = (
         <main className="layout single">
           <RadioProgView myGrid={settings?.mygrid ?? ''} catOk={snap.radio.catOk === true} onOpenSettings={openSettingsAt} />
+        </main>
+      )
+      break
+    case 'card':
+      workspace = (
+        <main className="layout single">
+          <ReportCardView mycall={settings?.mycall ?? ''} />
         </main>
       )
       break
