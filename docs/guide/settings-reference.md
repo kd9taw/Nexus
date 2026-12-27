@@ -830,15 +830,26 @@ What a transmission is sent with, whatever the mode.
   to a loop.
 - **Keep my RF power when the band or mode changes** — only for a Yaesu FT-991 or
   FT-991A, and off by default. This radio can bring back the power it last had on
-  a band or in a mode. With this on, Nexus sends the power you set in Nexus again,
-  about a second after the change and never while you transmit. Turning it on sends
-  nothing: if the radio is on another power at that moment, set the power once in
-  Nexus, and it holds from then on. With it off, the radio's own power stands and
-  Nexus shows it. **With an amplifier,** leave it off unless the amplifier can take
-  that power on every band: where the radio kept a lower power for a band, Nexus
-  replaces it with the one you set, and that can overdrive the amplifier. Each radio
-  has its own switch; a new radio, or one given another model, starts with it off,
-  and a restored backup never turns it on.
+  a band or in a mode. With this on, Nexus sends the power you set with the slider in
+  Nexus again, or your power limit for the mode where that is lower, about a second
+  after the change and never while you transmit. It never sends more than you set for
+  this radio. A Tune at the Tune power gives the radio back what it was on just
+  before, or your power where that is lower; another program can lower your power, and
+  it then stays lower, but cannot raise it. Turning the switch on sends nothing: if the
+  radio is on another power at that moment, set the power once in Nexus, and it holds
+  from then on. Do the same after Nexus starts, after you change radio in Nexus and
+  after the connection to the radio was lost: until then the radio's own power stands,
+  and a power limit only ever brings it down. **This does not protect an amplifier.**
+  For about a second after a change, and in an FT8 or FT4 period that starts right
+  after it, the radio transmits with its own power, which can be higher than yours.
+  And where the radio kept a lower power for a band, Nexus replaces it with yours, and
+  that can overdrive the amplifier: leave the switch off unless the amplifier can take
+  that power on every band. With it off, the radio's own power stands and Nexus shows
+  it, with two exceptions: when you enter a mode that has a power limit, Nexus sets the
+  radio to that limit, which can also raise it, or to the power you set where that is
+  lower; and when you change to this radio in Nexus, it is sent the power of the radio
+  before. Each radio has its own switch; a new radio, or one given another model,
+  starts with it off, and a restored backup never turns it on.
 
 ### Amplifier
 

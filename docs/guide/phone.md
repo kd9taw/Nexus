@@ -205,9 +205,10 @@ never while you transmit; the same button as beside COMP in the transmit strip) 
 monitor level. The RF power slider follows the rig: turn the rig's power knob and the
 slider tracks it, and your drags win while you are dragging. A Yaesu FT-991 or FT-991A can bring
 back an old power and mic gain when the band or the mode changes. Nexus then sends the mic gain you
-set in Nexus again, about a second later and never while you transmit. The power stays the radio's
-own, and the slider shows it, unless you turn on **Settings ▸ Power and safety ▸ Power ▸ Keep my RF
-power when the band or mode changes** (off by default; read its line about amplifiers first). A
+set in Nexus again in a voice mode, about a second later and never while you transmit. The power
+stays the radio's own, and the slider shows it, unless you turn on **Settings ▸ Power and safety ▸
+Power ▸ Keep my RF power when the band or mode changes** (off by default). It does not protect an
+amplifier: until Nexus has sent yours, the radio transmits with its own power, which can be higher. A
 level you turned on the radio itself is left alone until you move the slider in Nexus. Both panels
 only ever offer
 what your radio reports. What it does not is named in one line at the foot, "Not on this
