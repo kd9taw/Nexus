@@ -393,6 +393,7 @@ export const RU: PartialCatalog = {
   "logPrompt.park.remove": "Записать без этого парка или вершины",
   "logPrompt.widen.aria": "Расширить окно записи в журнал",
   "logPrompt.widen.title": "Перетащите, чтобы расширить окно записи в журнал",
+  "logPrompt.move.title": "Перетащите, чтобы переместить окно записи в журнал. Двойной щелчок вернёт его на место.",
   "logPrompt.log": "Записать QSO",
   "status.newEntity.label": "Новая территория (ATNO)",
   "status.newBand.label": "Новый диапазон",
