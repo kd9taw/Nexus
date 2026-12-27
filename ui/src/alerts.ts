@@ -29,9 +29,10 @@ import { pushToast, readToast } from './toast'
 import { announce } from './announce'
 import { t } from './i18n'
 
-/** Test seam: forget the decode memory so a case starts from nothing. */
+/** Test seam: forget the decode memory, and what was said once, so a case starts from nothing. */
 export function __resetAlertsForTest(): void {
   seenDecodes.clear()
+  shortTold = false
 }
 // Every decode key ever seen (not just alert-worthy) — drives the batch
 // freshness check for the decode tick + screen-reader batch summaries.
@@ -266,7 +267,7 @@ export function setOwnClips(clips: typeof ownClips): void {
   ownClips = clips
 }
 
-/** ⛔ NO LONG SOUND WITHOUT A FRESH ANSWER. A beep is over in a quarter of a second, so the holds may
+/** ⛔ NO LONG SOUND WITHOUT A FRESH ANSWER. A beep is over in half a second at most, so the holds may
  * be a little late for it. A file or a voice lasts for seconds, and goes on only while the station
  * keeps saying it may: every clip carries its own stop time, `CLEAR_FOR_MS` after the moment the
  * newest good answers to BOTH holds were asked for, and only newer good answers move it on. The
@@ -274,9 +275,17 @@ export function setOwnClips(clips: typeof ownClips): void {
  * to run for the sound to end: a check that hangs, a slowed or stopped timer in a hidden window
  * and a sleeping computer all end it. While a clip is wanted both questions are asked every
  * `LOOK_EVERY_MS`, never two of one kind at once (`setHoldsAsk`). A clip with no answers of its own
- * after `CLEAR_FOR_MS` does not start: the standard tone plays in its place. */
+ * after `CLEAR_FOR_MS` does not start: the standard tone plays in its place, if the newest "not on
+ * the air" was asked for within `BEEP_CLEAR_FOR_MS`, and else nothing.
+ *
+ * ⚠️ A fresh answer is no better than what the station knows. It knows a key Nexus makes at once, but
+ * the radio's own (microphone, foot switch, VOX, another program) only from asking the radio, once a
+ * second: a clip can go on for about 1.4 s after one, and to its end where the radio does not say. */
 export const CLEAR_FOR_MS = 400
 const LOOK_EVERY_MS = 200
+/** How old the "not on the air" a plain beep starts on is at most, while the station answers: the
+ * snapshot is asked for this often (`subscribeSnapshot`). */
+const BEEP_CLEAR_FOR_MS = 300
 
 /** When the newest answer to each hold was asked for. */
 let airAskedAt = -Infinity
@@ -299,6 +308,8 @@ interface ClipTurn {
   instead: () => void
   /** Told once the clip is over, and whether all of it was heard. */
   over: Array<(whole: boolean) => void>
+  /** Told when the answers came too late for all of it; not when a hold cut it. */
+  short: () => void
   askedAt: number
   source: AudioBufferSourceNode | null
   /** When it plays out, and the stop time it carries now. */
@@ -315,6 +326,7 @@ export interface ClipOptions {
   volume?: number
   instead?: () => void
   over?: (whole: boolean) => void
+  short?: () => void
 }
 
 /**
@@ -323,7 +335,7 @@ export interface ClipOptions {
  * The volume scales it, never past full scale. Returns whether `over` will be called: not when
  * nothing plays, nor when the output is not running yet and nobody can say when it will.
  */
-export function playClip(clip: SoundClip, { volume = sounds.volume, instead = () => {}, over }: ClipOptions = {}): boolean {
+export function playClip(clip: SoundClip, { volume = sounds.volume, instead = () => {}, over, short = () => {} }: ClipOptions = {}): boolean {
   if (soundsHeldBy() !== null) return false
   let peak = 1
   for (const s of clip.samples) peak = Math.max(peak, Math.abs(s))
@@ -336,7 +348,7 @@ export function playClip(clip: SoundClip, { volume = sounds.volume, instead = ()
   if (same) {
     same.over.push(...told)
   } else {
-    const mine: ClipTurn = { clip, level, instead, over: told, askedAt: 0, source: null, endsAt: 0, stopsAt: 0 }
+    const mine: ClipTurn = { clip, level, instead, over: told, short, askedAt: 0, source: null, endsAt: 0, stopsAt: 0 }
     if (turn) turnsNext.push(mine)
     else begin(mine)
   }
@@ -348,7 +360,7 @@ function begin(t: ClipTurn): void {
   t.askedAt = performance.now()
   t.limit = window.setTimeout(() => {
     endTurn(t)
-    t.instead()
+    if (performance.now() - airAskedAt <= BEEP_CLEAR_FOR_MS) t.instead()
   }, CLEAR_FOR_MS)
   const look = () => {
     t.look = window.setTimeout(look, LOOK_EVERY_MS)
@@ -395,7 +407,9 @@ function clipSource(ctx: AudioContext, t: ClipTurn): AudioBufferSourceNode {
 function endTurn(t: ClipTurn): void {
   if (turn !== t) return
   turn = null
-  finish(t, t.source !== null && t.stopsAt >= t.endsAt)
+  const whole = t.source !== null && t.stopsAt >= t.endsAt
+  finish(t, whole)
+  if (!whole) t.short()
   const next = turnsNext.shift()
   if (next) begin(next)
 }
@@ -411,6 +425,15 @@ function finish(t: ClipTurn, whole: boolean): void {
   for (const over of t.over) over(whole)
 }
 
+/** Whether the operator was told that an alert's clip was cut short or did not play. */
+let shortTold = false
+/** Say so once in a run, where Settings' Test says it: an alert's own pop-up is enough after that. */
+function tellShort(): void {
+  if (shortTold) return
+  shortTold = true
+  pushToast(t('alerts.sound.cutShort'), 'info', 12_000)
+}
+
 /** Play the operator's own choice for a sound, a file or the event's words, else its built-in
  * tone. Returns whether words are on their way, and then tells `over` once they are over and
  * whether they were said to the end: what a screen reader still has to say waits for it, so that
@@ -422,7 +445,7 @@ function play(id: SoundId, words: SpokenWords | null, tone: () => void, over?: (
     tone()
     return false
   }
-  return playClip(clip, { instead: tone, over: choice === 'voice' ? over : undefined })
+  return playClip(clip, { instead: tone, over: choice === 'voice' ? over : undefined, short: tellShort })
 }
 
 /** `unsaid` for words that were not said to the end, unless a key-down cut them: the radio is not

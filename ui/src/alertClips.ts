@@ -1,7 +1,7 @@
 // The operator's own WAV files and the spoken words of the alert sounds (#637), made ready before
 // an alert needs them: the station reads and checks a file, this computer's own voice speaks the
 // words, and both come back as samples that alerts.ts plays under the holds its beeps have. An
-// alert never waits: what is not ready, or cannot be played, sounds as the standard tone.
+// alert never waits for that: what is not ready, or cannot be played, sounds as the standard tone.
 //
 // What cannot be played is said once, in words, when Nexus finds out: as it starts, or as Settings
 // are saved. A file is held as it was read then, so one moved while Nexus runs plays on, and is

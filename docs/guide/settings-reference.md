@@ -3153,21 +3153,31 @@ is not there while the sounds can play.
   a message says so and the standard tone plays. The same goes for a computer with no voice for
   the language: Windows and macOS can add one in their speech settings, and on Linux install
   `espeak-ng`.
-- Your files and the voice follow **Volume**. Neither starts while you transmit, or while the
-  computer's default output may be a radio's transmit audio. While one plays, Nexus asks about
-  both five times a second, and the sound ends by itself at most 0.4 seconds after the last good
-  answer was asked for. So one can go on for up to 0.4 seconds after you key, or after the
-  computer's default output becomes the radio's; a standard beep lasts about a quarter of a
-  second. If the answers are slow, as they can be behind a slow CAT connection, the sound is cut
-  short, or the standard tone plays in its place.
-- On a computer driving a station, the standard tone plays for both. That computer only has the
-  last news the station sent, so it cannot ask again in time.
+- Your files and the voice follow **Volume**. Just before one starts Nexus checks two things: that
+  it does not see the radio transmitting, and that the computer's default output is not, and
+  cannot be, a radio's transmit audio. While one plays it goes on checking, about five times a
+  second. How long a sound can go on after you key depends on what keys the radio:
+    - **Nexus keys it**, or the computer's default output becomes a radio's: at most about 0.4
+      seconds. A single standard beep lasts about a quarter of a second.
+    - **You key at the radio** (microphone, foot switch, VOX, the radio's own tuner) or another
+      program keys it: about 1.4 seconds, because Nexus asks the radio whether it is keyed only
+      about once a second. It is longer if the radio answers slowly.
+    - **The radio does not tell Nexus that it is keyed**, for example one without a CAT connection,
+      or a second radio you are not using in Nexus: the sound plays to its end, up to 10 seconds.
+
+  A Bluetooth headset or speaker adds its own delay to each of these.
+- If the checks are answered too slowly, as they can be on a busy computer, the sound is cut
+  short, or the standard tone or nothing plays in its place. The first time this happens after
+  Nexus is started, a message says so.
+- On a computer driving a station, both play the standard tone instead, and each menu says so. That
+  computer only has the last news the station sent, so it cannot ask again in time.
 - **TX / RX earcon** — "A falling tone when you unkey: know by ear that an over has
-  ended. Nexus plays no sound while you transmit, so none can go out on the air."
+  ended. Nexus starts no sound while it sees the radio transmitting, so that none goes out on
+  the air."
 - **Decode-batch tick** — "A soft tick each cycle new signals are decoded — the
   band's rhythm, eyes-free."
 - **CW turn sound** — "A short rising chirp when the CW turn cue says it is your
-  turn to send. Never while you transmit." Off as it comes. The cue itself is on
+  turn to send. It does not start while Nexus sees the radio transmitting." Off as it comes. The cue itself is on
   the CW screen ([Turn cue](cw.md#turn-cue)).
 - **Log prompt sound** — "A short falling two-tone when a finished contact asks to
   be logged, or when Auto-log logs one for you." Off as it comes. It sounds once

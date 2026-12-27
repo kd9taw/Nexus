@@ -7554,6 +7554,7 @@ export function SettingsPanel({
               update={update}
               locked={locked}
               setAtStation={setAtStation}
+              driving={driving}
               alertEntityFilter={alertEntityFilter}
               setAlertEntityFilter={setAlertEntityFilter}
               alertEntityMatches={alertEntityMatches}

@@ -246,7 +246,7 @@ describe('the operator\'s own file and the spoken words', () => {
   })
 })
 
-describe('⛔ no file and no word goes into a transmission', () => {
+describe('⛔ no file and no word plays while Nexus sees the radio transmitting', () => {
   const KEYED: Array<[string, Record<string, unknown>]> = [
     ['an FT over', { ...RX, transmitting: true }],
     ['a voice, CW, tune, RTTY, PSK or SSTV over', { ...RX, txBusyReason: 'voice' }],
@@ -314,7 +314,7 @@ describe('⛔ no file and no word goes into a transmission', () => {
     await testOwnSound('myCall', '/s/call.wav', 1)
     expect(played).toEqual([])
     const said = toasts.map((x) => x.message)
-    expect(said.filter((m) => m.includes('while you transmit')).length).toBe(2)
+    expect(said.filter((m) => m.includes('the radio is transmitting')).length).toBe(2)
     expect(said.filter((m) => m.includes('the alert sounds are off')).length).toBe(1)
     alerts.setSoundsOutputRefused(null)
     await testOwnSound('myCall', '/s/call.wav', 0.25)

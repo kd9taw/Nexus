@@ -2,8 +2,8 @@
 //!
 //! ⛔ NOTHING HERE OPENS A SOUND DEVICE. The system is asked to speak into memory or a file, and the
 //! samples go to the window, which plays them where it plays its beeps (`ui/src/alerts.ts`): held
-//! while the radio is on the air, cut at key-down, and held while this computer's default output is
-//! or may be a TX audio device. A system voice left to play by itself follows none of that, and the
+//! while Nexus sees the radio on the air, cut when it sees a key, and held while this computer's
+//! default output is or may be a TX audio device. A system voice left to play by itself follows none of that, and the
 //! system's own speech settings can point it at any sound card, the radio's included.
 //!
 //! What speaks, all of it offline and already on the computer:

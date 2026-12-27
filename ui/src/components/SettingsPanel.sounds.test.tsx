@@ -279,6 +279,29 @@ describe('the Alert sounds section in Settings (#637)', () => {
     expect([option('file').disabled, option('voice').disabled]).toEqual([true, false])
   })
 
+  // Spoken or a file there is the standard tone (alertClips.ts), so the menu says it over the two, before one is
+  // chosen, and a line under the menu while one is.
+  it('the menu says that a file and the voice play the standard tone on a computer driving a station', async () => {
+    const HERE = 'Plays the standard tone on this computer'
+    const under = (sound: string) =>
+      Array.from(tone(sound).querySelectorAll('optgroup')).map((g) => [g.label, ...Array.from(g.querySelectorAll('option')).map((o) => o.value)])
+    const line = (sound: string) => tone(sound).closest('.settings-field')!.querySelector('[data-standard-here]')?.textContent ?? null
+    stored = { soundTones: { cq: 'voice' } }
+    await openSounds()
+    expect([under('CQ calls'), line('CQ calls')], 'at the station').toEqual([[], null])
+    cleanup()
+    api.get('clientStatus').mockImplementation(() => Promise.resolve({ station: 'shack', phase: 'live', reason: null } as never))
+    stored = { stationOnlySettings: ['soundFiles'], soundTones: { cq: 'voice', decodeTick: 'file' } }
+    await openSounds()
+    await waitFor(() => expect(line('CQ calls')).toBe(HERE))
+    expect(line('Decode-batch tick')).toBe(HERE)
+    expect(line('My call'), 'not of a built-in tone').toBeNull()
+    for (const sound of [...ALERTS, ...CUES]) {
+      expect(under(sound), sound).toEqual([[HERE, 'file', ...(sound === 'Decode-batch tick' ? [] : ['voice'])]])
+    }
+    expect(tone('CQ calls').selectedOptions[0].text).toBe('Spoken')
+  })
+
   it('shows what a settings file stores, and keeps an entry it does not know', async () => {
     stored = {
       soundVolumePct: 150,

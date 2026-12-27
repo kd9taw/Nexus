@@ -97,7 +97,7 @@ let output: () => Promise<string | null>
 let snapshotMs = 0
 /** How long an answer already given is on its way: it says how things were when it was asked. */
 let onItsWay = 0
-let driven: object | null = null
+let driven: object | null | Error = null
 let asked: string[] = []
 let speech: (words: string) => Promise<alerts.SoundClip>
 let files: (path: string) => Promise<alerts.SoundClip>
@@ -105,7 +105,7 @@ const seconds = (n: number): alerts.SoundClip => ({ rate: 8000, samples: new Arr
 const later = <T,>(ms: number, value: () => T) => new Promise<T>((r) => setTimeout(() => r(value()), ms))
 const bridge = (cmd: string, args?: { words?: string; file?: string }) => {
   asked.push(cmd)
-  if (cmd === 'client_status') return Promise.resolve(driven)
+  if (cmd === 'client_status') return driven instanceof Error ? Promise.reject(driven) : Promise.resolve(driven)
   if (cmd === 'alert_sound_samples') return files(args!.file!)
   if (cmd === 'alert_speech_samples') return speech(args!.words!)
   if (onItsWay && cmd === 'ui_sounds_refused') return output().then((why) => later(onItsWay, () => why))
@@ -129,6 +129,7 @@ beforeEach(() => {
   snapshotMs = 0
   onItsWay = 0
   driven = null
+  alerts.__resetAlertsForTest()
   output = () => Promise.resolve(null)
   speech = () => Promise.resolve(seconds(10))
   files = () => Promise.resolve(seconds(10))
@@ -178,7 +179,7 @@ describe('⛔ a file or a voice ends within 400 ms of the last good answer', () 
     ['the output check fails', () => (output = () => Promise.reject(new Error('gone')))],
     ['key-down', () => (radio = { ...RX, transmitting: true })],
     ['key-down by a voice, CW or tune over', () => (radio = { ...RX, txBusyReason: 'voice' })],
-    ['key-down at the rig', () => (radio = { ...RX, rigKeyed: true })],
+    ['the radio\'s own key, from when the snapshot says so', () => (radio = { ...RX, rigKeyed: true })],
     ['key-down with the snapshot held 2.5 s behind a slow CAT', () => ((snapshotMs = 2500), (radio = { ...RX, transmitting: true }))],
     ['key-down with a snapshot that never answers', () => ((snapshotMs = 1e9), (radio = { ...RX, transmitting: true }))],
   ]
@@ -278,23 +279,165 @@ describe('⛔ a file or a voice ends within 400 ms of the last good answer', () 
       expect(times('get_snapshot')).toBeLessThanOrEqual(34)
     })
 
-    it(`${choice}: with no answer to start on, the standard tone plays in its place, and the clip never`, async () => {
+    // The radio is asked for its own key once a second (the radio loop's RIG_PTT_POLL_MS), so the
+    // snapshot says it up to a second late: what the guide gives as about 1.4 seconds.
+    it(`${choice}: keyed at the radio itself it goes on for at most a second more, and to its end where the radio does not tell`, async () => {
+      let worst = 0
+      for (let since = 0; since < 1000; since += 90) {
+        await use(doc)
+        sources = []
+        alert()
+        await pass(1000)
+        const then = engineMs()
+        setTimeout(() => (radio = { ...RX, rigKeyed: true }), 1000 - since)
+        await pass(3000)
+        worst = Math.max(worst, soundsAfter(then))
+        radio = { ...RX }
+        cleanup()
+        for (const stop of off.splice(1)) stop()
+      }
+      expect(worst).toBeLessThanOrEqual(1000 + alerts.CLEAR_FOR_MS)
+      expect(worst, 'and not within the 400 ms of a key Nexus makes').toBeGreaterThan(alerts.CLEAR_FOR_MS)
       await use(doc)
-      snapshotMs = 1e9
+      sources = []
+      alert()
+      await pass(12_000) // the radio is keyed all along, and nothing says so
+      expect(clips().map((s) => Math.round(s.until - s.from))).toEqual([10_000])
+    })
+
+    it(`${choice}: with no answer about the output to start on, the standard tone plays in its place, and the clip never`, async () => {
+      await use(doc)
+      output = () => new Promise(() => {})
       alert()
       await pass(12_000)
       expect(clips()).toEqual([])
       expect(sources.map((s) => Math.round(s.until - s.from))).toEqual([240])
     })
 
-    it(`${choice}: a computer driving a station, which cannot ask, plays the standard tone`, async () => {
-      driven = {}
+    it(`${choice}: with no answer whether the radio is on the air, nothing plays in its place either`, async () => {
       await use(doc)
+      snapshotMs = 1e9
+      alert()
+      await pass(12_000)
+      expect(sources).toEqual([])
+    })
+
+    it(`${choice}: nothing starts after a key-down that a slow answer hides, as no plain beep does`, async () => {
+      const begun: Record<string, number> = {}
+      for (const [what, sound] of [['chosen', doc], ['plain beep', {}]] as const) {
+        begun[what] = 0
+        for (let after = 10; after <= 600; after += 10) {
+          await use(sound)
+          sources = []
+          snapshotMs = 2500
+          alert()
+          await pass(after)
+          radio = { ...RX, transmitting: true }
+          const key = engineMs()
+          await pass(4000)
+          if (sources.some((s) => s.from >= key)) begun[what]++
+          radio = { ...RX }
+          snapshotMs = 0
+          await pass(3000)
+          cleanup()
+          for (const stop of off.splice(1)) stop()
+        }
+      }
+      expect(begun).toEqual({ chosen: 0, 'plain beep': 0 })
+    })
+
+    it(`${choice}: after an output check that failed, neither it nor a tone starts`, async () => {
+      await use(doc)
+      output = () => Promise.reject(new Error('gone'))
+      await pass(5000) // the check made every five seconds
+      alert()
+      await pass(2000)
+      expect(sources).toEqual([])
+      output = () => Promise.resolve(null)
+      await pass(5000)
       alert()
       await pass(1000)
-      expect(clips()).toEqual([])
-      expect(sources.length).toBe(1)
-      expect(asked.filter((x) => x.startsWith('alert_'))).toEqual([])
+      expect(clips().length, 'control: allowed again').toBe(1)
+    })
+
+    for (const [what, answer] of [
+      ['drives a station, and cannot ask it', {}],
+      ['does not say whether it drives a station', new Error('no answer')],
+    ] as const) {
+      it(`${choice}: a computer that ${what}, plays the standard tone`, async () => {
+        driven = answer
+        await use(doc)
+        alert()
+        await pass(1000)
+        expect(clips()).toEqual([])
+        expect(sources.length).toBe(1)
+        expect(asked.filter((x) => x.startsWith('alert_'))).toEqual([])
+      })
+    }
+
+    describe(`${choice} that the station's answers cut short or kept from playing`, () => {
+      let said: string[]
+      const listen = () => {
+        const ids = new Set<number>()
+        said = []
+        off.push(
+          subscribeToasts((all) => {
+            for (const x of all) if (x.message.includes('says this once') && !ids.has(x.id)) (ids.add(x.id), said.push(x.message))
+          }),
+        )
+      }
+      const cutShort = async () => {
+        alert()
+        await pass(1000)
+        snapshotMs = 1e9
+        await pass(1000)
+      }
+      const answerAgain = async () => {
+        snapshotMs = 0
+        output = () => Promise.resolve(null)
+        cleanup()
+        for (const stop of off.splice(1)) stop()
+        await use(doc)
+        listen()
+      }
+
+      it('is said once in all, cut short or replaced', async () => {
+        await use(doc)
+        listen()
+        await cutShort()
+        expect(said.length).toBe(1)
+        await answerAgain()
+        await cutShort()
+        await answerAgain()
+        output = () => new Promise(() => {})
+        alert()
+        await pass(1000)
+        expect(said, 'a second time').toEqual([])
+      })
+
+      it('is said when the standard tone came in its place', async () => {
+        await use(doc)
+        listen()
+        output = () => new Promise(() => {})
+        alert()
+        await pass(1000)
+        expect(sources.length, 'control: the tone').toBe(1)
+        expect(said.length).toBe(1)
+      })
+
+      it('is not said of one that played to its end, nor of one a key-down cut', async () => {
+        await use(doc)
+        listen()
+        alert()
+        await pass(11_000)
+        alert()
+        await pass(1000)
+        radio = { ...RX, transmitting: true }
+        await pass(1000)
+        expect(clips().length, 'control').toBe(2)
+        expect(soundsAfter(engineMs())).toBe(0)
+        expect(said).toEqual([])
+      })
     })
   }
 
@@ -308,6 +451,7 @@ describe('⛔ a file or a voice ends within 400 ms of the last good answer', () 
     await pass(1000)
     expect(soundsAfter(then)).toBeLessThanOrEqual(alerts.CLEAR_FOR_MS)
     expect(toasts.map((x) => x.message).join()).toContain('Not all of it was played')
+    expect(toasts.map((x) => x.message).join(), 'the line about a real alert').not.toContain('says this once')
     driven = {}
     await testOwnSound('myCall', null, 1)
     expect(toasts.map((x) => x.message).join()).toContain('This computer drives a station')

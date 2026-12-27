@@ -6,7 +6,7 @@
 import type { Settings } from '../types'
 import { SettingsSection } from './SettingsSection'
 import { popupCornerOf } from '../features/popupCorner'
-import { canSpeak, SOUND_CHOICES, SOUND_IDS, SOUND_VOLUME_MAX_PCT, soundChoiceOf, soundVolumePctOf } from '../alerts'
+import { canSpeak, SOUND_IDS, SOUND_TONES, SOUND_VOLUME_MAX_PCT, soundChoiceOf, soundVolumePctOf } from '../alerts'
 import type { SoundChoice, SoundId } from '../alerts'
 import { testOwnSound } from '../alertClips'
 import { pickJs8SoundFile } from '../api'
@@ -119,6 +119,8 @@ interface SettingsAlertsProps {
   update: (key: FieldKey, raw: string) => void
   locked: (key: FieldKey) => boolean
   setAtStation: (key: FieldKey) => React.ReactNode
+  /** This computer drives a station: a file and the voice play the standard tone here (alertClips.ts). */
+  driving: boolean
   alertEntityFilter: string
   setAlertEntityFilter: React.Dispatch<React.SetStateAction<string>>
   alertEntityMatches: string[]
@@ -134,6 +136,7 @@ export function SettingsAlerts({
   update,
   locked,
   setAtStation,
+  driving,
   alertEntityFilter,
   setAlertEntityFilter,
   alertEntityMatches,
@@ -596,6 +599,12 @@ export function SettingsAlerts({
                 const label = t('settings.sounds.tone.label', { sound: name })
                 const choice = soundChoiceOf(sound, form.soundTones?.[sound])
                 const file = form.soundFiles?.[sound] || null
+                const own: SoundChoice[] = canSpeak(sound) ? ['file', 'voice'] : ['file']
+                const option = (tone: SoundChoice) => (
+                  <option key={tone} value={tone} disabled={tone === 'file' && !soundFilesHere}>
+                    {toneName(tone)}
+                  </option>
+                )
                 return (
                   <div className="settings-field" key={sound}>
                     <label className="settings-inline-label">
@@ -606,13 +615,13 @@ export function SettingsAlerts({
                         aria-label={label}
                         onChange={(e) => updateSoundTone(sound, soundChoiceOf(sound, e.target.value))}
                       >
-                        {SOUND_CHOICES.filter((tone) => tone !== 'voice' || canSpeak(sound)).map((tone) => (
-                          <option key={tone} value={tone} disabled={tone === 'file' && !soundFilesHere}>
-                            {toneName(tone)}
-                          </option>
-                        ))}
+                        {SOUND_TONES.map(option)}
+                        {driving ? <optgroup label={t('settings.sounds.tone.standardHere')}>{own.map(option)}</optgroup> : own.map(option)}
                       </select>
                     </label>
+                    {driving && (choice === 'file' || choice === 'voice') && (
+                      <span className="settings-hint" data-standard-here="">{t('settings.sounds.tone.standardHere')}</span>
+                    )}
                     {(choice === 'voice' || (choice === 'file' && soundFilesHere)) && (
                       <span className="js8-sound-file">
                         {choice === 'file' && (
