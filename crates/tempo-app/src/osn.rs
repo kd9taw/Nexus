@@ -969,6 +969,20 @@ impl Osn {
         }
     }
 
+    /// [`Self::on_heard_done`], with no proof that the radio's sound came in for the period: it is
+    /// sent only when something was decoded in it.
+    pub fn on_heard_done_without_sound(
+        &mut self,
+        t_half: u64,
+        band: &str,
+        dial_hz: u64,
+        mode: &str,
+    ) {
+        if let Some((b, _)) = self.heard_builder.as_mut() {
+            b.finished_without_sound(t_half, band, dial_hz, mode);
+        }
+    }
+
     /// A pass of the period that starts at `t_half` was decoded from audio received while the
     /// dial moved: the period is never sent.
     pub fn on_heard_dial_moved(&mut self, t_half: u64, band: &str, mode: &str) {

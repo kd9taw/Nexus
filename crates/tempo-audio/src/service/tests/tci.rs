@@ -996,12 +996,21 @@ fn receive_audio_that_stops_falls_back_to_the_sound_card_and_says_why() {
     s.run_until("TCI audio never became the receive source", |s| {
         s.state.tci_rx.is_some()
     });
+    assert!(
+        !s.state.audio_source_unknown(),
+        "control: the radio's own audio"
+    );
     let deadline = Instant::now() + DAX_STARVE_AFTER + WAIT;
     while s.state.tci_rx.is_some() {
         assert!(Instant::now() < deadline, "the floor never gave up on it");
         s.run(100);
     }
     s.run(100);
+    assert!(
+        s.state.audio_source_unknown(),
+        "what is on the card is not known to be the radio: a period with nothing in it is not told \
+         as a quiet band"
+    );
     assert!(
         s.state
             .rx_tap

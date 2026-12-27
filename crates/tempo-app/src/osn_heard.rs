@@ -15,7 +15,11 @@
 //!   then was never told ([`HeardBuilder::new`]).
 //! - **A period is claimed only with evidence.** A listening period goes once the decoder's full
 //!   pass of it was folded ([`HeardBuilder::finished`]): `dec` holds what it decoded, an empty
-//!   list when it found nothing. A period the operator transmitted in goes as `tx: true`, with
+//!   list when it found nothing. An empty one goes only with proof that the radio's sound came in
+//!   for (nearly) all of it ([`sound_throughout`], and a radio not known to be gone); without it
+//!   the period is left out ([`HeardBuilder::finished_without_sound`]): a decoder given a
+//!   switched-off radio's silence finds nothing too, and that says nothing about the band. One with
+//!   decodes is its own proof and always goes. A period the operator transmitted in goes as `tx: true`, with
 //!   what Nexus knows of the over ([`tx_slot`]): its audio offset as the operator set it, the
 //!   power it went out at only where the operator entered the radio's rating ([`TxPower`]), and
 //!   the message itself with every
@@ -129,6 +133,39 @@ const BANDS: [(&str, u64, u64); 16] = [
     ("70cm", 420_000, 450_000),
     ("23cm", 1_240_000, 1_300_000),
 ];
+
+/// [`sound_throughout`] judges the audio this many samples at a time: 0.1 s at 12 kHz.
+const SOUND_BLOCK: usize = 1_200;
+/// How much of a period's audio, in percent, must be sound. FT8's full pass runs at 13.824 s of the
+/// 15 s at the earliest, the rest of its frame zeros, and the radio loop lets a pass run with up to
+/// 1 s of samples not in yet: 85 % is what is left, and of FT4's 6.048 s all but 0.9 s.
+const SOUND_PERCENT: usize = 85;
+
+/// Whether sound came in for (nearly) all of `frame`, a period's audio as its decode pass was given
+/// it: neither digital silence nor a frozen value. Read at the 16 bits the decoder reads
+/// ([`tempo_core::channel::capture_to_i16`]). A stretch that moves by a single step there is
+/// rounding, not sound: a constant, or a sound card's own noise under one step, which is what a
+/// switched-off radio leaves (a squelched IC-9700's measured a third of a step). A constant comes
+/// out of the resampler with a ripple of a quarter percent, so half a percent of the level is
+/// nothing either.
+///
+/// Deliberately NO test of loudness above that: FT8 still decodes from a band under one step RMS,
+/// so any louder limit would drop a band that is only quiet.
+pub fn sound_throughout(frame: &[f32]) -> bool {
+    let moves = |block: &[f32]| {
+        let (lo, hi) = block
+            .iter()
+            .map(|x| (x * 32_767.0).round())
+            .fold((f32::MAX, f32::MIN), |(lo, hi), x| (lo.min(x), hi.max(x)));
+        hi - lo > (0.005 * hi.abs().max(lo.abs())).max(1.0)
+    };
+    let sound: usize = frame
+        .chunks(SOUND_BLOCK)
+        .filter(|b| moves(b))
+        .map(<[f32]>::len)
+        .sum();
+    !frame.is_empty() && sound * 100 >= frame.len() * SOUND_PERCENT
+}
 
 /// `band` as the server names it, with its edges in kHz.
 fn band_named(band: &str) -> Option<(&'static str, u64, u64)> {
@@ -422,7 +459,7 @@ struct Slot {
     dec: Vec<HeardDecode>,
     /// Each different over handed to the radio in the period; empty: not transmitting.
     tx: Vec<TxFacts>,
-    /// The decoder's full pass of the period was folded.
+    /// The decoder's full pass of the period was folded, and says something of the band.
     done: bool,
     /// Settled: given to a batch, or deleted unsent ([`HeardBuilder::forget_unsent`]). Later
     /// evidence for the period is dropped, so it is never sent (again).
@@ -534,6 +571,14 @@ impl HeardBuilder {
     pub fn finished(&mut self, t_half: u64, band: &str, dial_hz: u64, mode: &str) {
         if let Some(slot) = self.slot(t_half, band, Some(dial_hz), mode) {
             slot.done = true;
+        }
+    }
+
+    /// [`Self::finished`], with no proof that the radio's sound came in for the period: it is sent
+    /// only when something was decoded in it.
+    pub fn finished_without_sound(&mut self, t_half: u64, band: &str, dial_hz: u64, mode: &str) {
+        if let Some(slot) = self.slot(t_half, band, Some(dial_hz), mode) {
+            slot.done |= !slot.dec.is_empty();
         }
     }
 

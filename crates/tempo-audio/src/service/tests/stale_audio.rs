@@ -24,7 +24,7 @@ const TICK: f64 = 100.0;
 const CHUNK: usize = 1_200;
 
 /// One period of real FT8 off the air: 15 s at 12 kHz.
-fn fixture() -> Vec<f32> {
+pub(super) fn fixture() -> Vec<f32> {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../ft8/tests/fixtures/ft8_sample.wav"

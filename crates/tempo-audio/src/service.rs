@@ -14384,6 +14384,15 @@ impl RadioLoop {
         false
     }
 
+    /// Whether the audio in the ring is not known to be the radio's: its CAT has stopped answering
+    /// (a radio switched off, its sound card still running on USB power, noise and all), or its own
+    /// audio (Flex native, TCI) stopped and the sound card, whatever is on it, stands in. It is
+    /// decoded as ever; only a period with nothing in it is not told to the Open Spotting Network
+    /// ([`DecodeJob::with_source_unknown`]). A radio without CAT is not in question.
+    fn audio_source_unknown(&self) -> bool {
+        self.cat_ok == Some(false) || self.flex_client_audio_failed || self.tci_rx_failed.is_some()
+    }
+
     /// One radio-loop iteration: fold captured audio in, apply live reconfig
     /// (re-open the rig/sound card via the injected closures on a Settings
     /// change), drop the TX tail, run the slot (TX keying / RX decode), emit
@@ -25563,6 +25572,9 @@ impl RadioLoop {
                     // block: an early one publishes its spots there, a full one is kept for its
                     // boundary.
                     let mut job = eng.build_decode_job(frame, slot + 1, pass);
+                    if self.audio_source_unknown() {
+                        job = job.with_source_unknown();
+                    }
                     // MSK144: only the audio the last pass of this period had not heard in full.
                     if tier_now == Tier::Msk144 {
                         job = job.with_decode_from(self.msk_early.dispatch(
@@ -25757,6 +25769,11 @@ impl RadioLoop {
                     // Nothing about the job changes.
                     let job = eng.build_decode_job(frame, slot, DecodePass::Boundary);
                     let job = if keyed_first { job } else { job.deferred() };
+                    let job = if self.audio_source_unknown() {
+                        job.with_source_unknown()
+                    } else {
+                        job
+                    };
                     // MSK144: as its early passes do, only what the period's last one had not
                     // heard in full; the frame's place in the ring was taken with it, before the
                     // key above could clear the ring (`MskEarly::decode_from`).
@@ -29999,6 +30016,7 @@ mod tests {
     mod msk144_live;
     mod omnirig_coverage;
     mod omnirig_split;
+    mod osn_periods;
     mod pc_mic;
     mod po_derived;
     mod psk63_keying;

@@ -197,6 +197,7 @@ fn a_band_change_drops_a_streamed_decode_and_writes_its_period_once() {
         tier: Tier::Ft8,
         period_secs: 15.0,
         dial_held: true,
+        sound: true,
     });
     e.set_frequency(21.074, "15m", "USB");
     assert_eq!(e.apply_streamed_decode(late), 0, "built before the change");
