@@ -14,6 +14,7 @@ import { T } from '../i18n/T'
 import type { MessageKey } from '../i18n'
 import type { ProfileId } from '../features/profiles'
 import type { FeatureId, View } from '../features/registry'
+import { CopyUsbDetails, detectedName, detectedPair, detectedRows, detectedSide, isLikeness, offersCat } from './detectedRigs'
 import type { AudioDevices, CatTestResult, DetectedRig, ExperienceLevel, ImportStats, Settings } from '../types'
 import { EXPERIENCE_LEVELS, featurePreset, finishDefaults } from '../settings/experience'
 import {
@@ -1166,37 +1167,47 @@ export function SetupWizard({ settings, radio, onApply, onTestCat, onProveTx, on
                 <span className="wizard-field-hint">{t('setup.rig.detect.tci.via')}</span>
               </button>
             )}
-            {(detected ?? []).map((r) => (
-              <button
-                key={r.portName}
-                type="button"
-                className={`wizard-detect-row${serialPort === r.portName ? ' sel' : ''}`}
-                onClick={() => applyDetected(r)}
-              >
-                <T
-                  k="setup.rig.detect.rig.row"
-                  tags={{ b: <b /> }}
-                  vals={{
-                    radio:
-                      r.suggestedModelName ??
-                      r.product ??
-                      t('settings.rigControl.detect.unknownRadio'),
-                    port: r.portName,
-                  }}
-                />
-                <span className="wizard-field-hint">
-                  {' '}
-                  · {r.chip}
-                  {/* Dual-UART Icoms: two rows say the same rig — tag the CI-V side. The two
-                      clauses are the panel's own, shared so the two surfaces cannot drift. */}
-                  {r.civSide === true
-                    ? t('settings.rigControl.detect.civ.isCiv')
-                    : r.civSide === false
-                      ? t('settings.rigControl.detect.civ.notCiv')
-                      : ''}
-                </span>
-              </button>
-            ))}
+            {detectedRows(detected ?? []).map((r) => {
+              const pair = detectedPair(r)
+              const words = (
+                <>
+                  {pair ? (
+                    <b>{detectedName(r)}</b>
+                  ) : (
+                    <T
+                      k="setup.rig.detect.rig.row"
+                      tags={{ b: <b /> }}
+                      vals={{ radio: detectedName(r), port: r.portName }}
+                    />
+                  )}
+                  <span className="wizard-field-hint">
+                    {' '}
+                    · {pair ? `${pair} · ${r.chip}` : `${r.chip}${detectedSide(r)}`}
+                  </span>
+                  {isLikeness(r) ? (
+                    <span className="wizard-field-hint wizard-detect-note">
+                      {t('settings.rigControl.detect.looksLike.hint')}
+                    </span>
+                  ) : null}
+                </>
+              )
+              // A radio's second port is shown, so nobody wonders where it went, and is no button.
+              return offersCat(r) ? (
+                <button
+                  key={r.portName}
+                  type="button"
+                  className={`wizard-detect-row${serialPort === r.portName ? ' sel' : ''}`}
+                  onClick={() => applyDetected(r)}
+                >
+                  {words}
+                </button>
+              ) : (
+                <div key={r.portName} className="wizard-detect-row other">
+                  {words}
+                </div>
+              )
+            })}
+            <CopyUsbDetails rigs={detected ?? []} buttonClass="wizard-btn" hintClass="wizard-field-hint" />
             {flexNote && <span className="wizard-field-hint">{flexNote}</span>}
             {rigConn === 'serial' && serialPort && (
               <span className="wizard-field-hint">

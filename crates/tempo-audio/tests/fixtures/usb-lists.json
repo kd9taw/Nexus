@@ -1,0 +1,2077 @@
+[
+ {
+  "id": "IC-7300",
+  "system": "Linux",
+  "sure": "source",
+  "from": "the plan: an IC-7300 listed on Linux; the other systems by the same number",
+  "ports": [
+   {
+    "name": "/dev/ttyUSB0",
+    "vid": 4292,
+    "pid": 60000,
+    "product": "CP2102 USB to UART Bridge Controller",
+    "maker": "Silicon Labs",
+    "serial": "IC-7300_02012345",
+    "iface": 0
+   }
+  ],
+  "rows": [
+   {
+    "port": "/dev/ttyUSB0",
+    "model": 3073
+   }
+  ],
+  "says": [
+   "Icom IC-7300 | /dev/ttyUSB0"
+  ]
+ },
+ {
+  "id": "IC-7300",
+  "system": "macOS",
+  "sure": "assumed",
+  "from": "the plan: an IC-7300 listed on Linux; the other systems by the same number",
+  "ports": [
+   {
+    "name": "/dev/cu.usbserial-1410",
+    "vid": 4292,
+    "pid": 60000,
+    "product": "CP2102 USB to UART Bridge Controller",
+    "maker": "Silicon Labs",
+    "serial": "IC-7300 02012345",
+    "iface": 0
+   }
+  ],
+  "rows": [
+   {
+    "port": "/dev/cu.usbserial-1410",
+    "model": 3073
+   }
+  ],
+  "says": [
+   "Icom IC-7300 | /dev/cu.usbserial-1410"
+  ]
+ },
+ {
+  "id": "IC-7300",
+  "system": "Windows",
+  "sure": "assumed",
+  "from": "the plan: an IC-7300 listed on Linux; the other systems by the same number",
+  "ports": [
+   {
+    "name": "COM3",
+    "vid": 4292,
+    "pid": 60000,
+    "product": "Silicon Labs CP210x USB to UART Bridge (COM3)",
+    "maker": "Silicon Labs",
+    "serial": "IC-7300_02012345"
+   }
+  ],
+  "rows": [
+   {
+    "port": "COM3",
+    "model": 3073
+   }
+  ],
+  "says": [
+   "Icom IC-7300 | COM3"
+  ]
+ },
+ {
+  "id": "FTDX10, FT-991A, FTDX101, FT-710, FTX-1 or FT-891",
+  "system": "Windows",
+  "sure": "source",
+  "from": "the Yaesu manuals: Enhanced is CAT, Standard is TX control; the chip numbers its Enhanced port 0",
+  "ports": [
+   {
+    "name": "COM5",
+    "vid": 4292,
+    "pid": 60016,
+    "product": "Silicon Labs Dual CP2105 USB to UART Bridge: Enhanced COM Port (COM5)",
+    "maker": "Silicon Labs",
+    "serial": "00A5B1C2",
+    "iface": 0
+   },
+   {
+    "name": "COM6",
+    "vid": 4292,
+    "pid": 60016,
+    "product": "Silicon Labs Dual CP2105 USB to UART Bridge: Standard COM Port (COM6)",
+    "maker": "Silicon Labs",
+    "serial": "00A5B1C2",
+    "iface": 1
+   }
+  ],
+  "rows": [
+   {
+    "port": "COM5",
+    "looksLike": [
+     "Yaesu"
+    ],
+    "cat": true,
+    "pair": "COM6",
+    "keys": true
+   },
+   {
+    "port": "COM6",
+    "looksLike": [
+     "Yaesu"
+    ],
+    "cat": false,
+    "pair": "COM5",
+    "keys": true
+   }
+  ],
+  "says": [
+   "Looks like a Yaesu, model not known | COM5 is CAT, COM6 is keying"
+  ]
+ },
+ {
+  "id": "FTDX10, FT-991A, FTDX101, FT-710, FTX-1 or FT-891",
+  "system": "Linux",
+  "sure": "source",
+  "from": "the Yaesu manuals: Enhanced is CAT, Standard is TX control; the chip numbers its Enhanced port 0",
+  "ports": [
+   {
+    "name": "/dev/ttyUSB0",
+    "vid": 4292,
+    "pid": 60016,
+    "product": "CP2105 Dual USB to UART Bridge Controller",
+    "maker": "Silicon Labs",
+    "serial": "00A5B1C2",
+    "iface": 0
+   },
+   {
+    "name": "/dev/ttyUSB1",
+    "vid": 4292,
+    "pid": 60016,
+    "product": "CP2105 Dual USB to UART Bridge Controller",
+    "maker": "Silicon Labs",
+    "serial": "00A5B1C2",
+    "iface": 1
+   }
+  ],
+  "rows": [
+   {
+    "port": "/dev/ttyUSB0",
+    "looksLike": [
+     "Yaesu"
+    ],
+    "cat": true,
+    "pair": "/dev/ttyUSB1",
+    "keys": true
+   },
+   {
+    "port": "/dev/ttyUSB1",
+    "looksLike": [
+     "Yaesu"
+    ],
+    "cat": false,
+    "pair": "/dev/ttyUSB0",
+    "keys": true
+   }
+  ],
+  "says": [
+   "Looks like a Yaesu, model not known | /dev/ttyUSB0 is CAT, /dev/ttyUSB1 is keying"
+  ]
+ },
+ {
+  "id": "FTDX10, FT-991A, FTDX101, FT-710, FTX-1 or FT-891",
+  "system": "macOS",
+  "sure": "assumed",
+  "from": "the Yaesu manuals: Enhanced is CAT, Standard is TX control; the chip numbers its Enhanced port 0",
+  "ports": [
+   {
+    "name": "/dev/cu.usbserial-00A5B1C20",
+    "vid": 4292,
+    "pid": 60016,
+    "product": "CP2105 Dual USB to UART Bridge Controller",
+    "maker": "Silicon Labs",
+    "serial": "00A5B1C2",
+    "iface": 0
+   },
+   {
+    "name": "/dev/cu.usbserial-00A5B1C21",
+    "vid": 4292,
+    "pid": 60016,
+    "product": "CP2105 Dual USB to UART Bridge Controller",
+    "maker": "Silicon Labs",
+    "serial": "00A5B1C2",
+    "iface": 1
+   }
+  ],
+  "rows": [
+   {
+    "port": "/dev/cu.usbserial-00A5B1C20",
+    "looksLike": [
+     "Yaesu"
+    ],
+    "cat": true,
+    "pair": "/dev/cu.usbserial-00A5B1C21",
+    "keys": true
+   },
+   {
+    "port": "/dev/cu.usbserial-00A5B1C21",
+    "looksLike": [
+     "Yaesu"
+    ],
+    "cat": false,
+    "pair": "/dev/cu.usbserial-00A5B1C20",
+    "keys": true
+   }
+  ],
+  "says": [
+   "Looks like a Yaesu, model not known | /dev/cu.usbserial-00A5B1C20 is CAT, /dev/cu.usbserial-00A5B1C21 is keying"
+  ]
+ },
+ {
+  "id": "two equal Yaesu radios",
+  "system": "Linux",
+  "sure": "source",
+  "from": "as above, twice",
+  "ports": [
+   {
+    "name": "/dev/ttyUSB0",
+    "vid": 4292,
+    "pid": 60016,
+    "product": "CP2105 Dual USB to UART Bridge Controller",
+    "maker": "Silicon Labs",
+    "serial": "00A5B1C2",
+    "iface": 0
+   },
+   {
+    "name": "/dev/ttyUSB1",
+    "vid": 4292,
+    "pid": 60016,
+    "product": "CP2105 Dual USB to UART Bridge Controller",
+    "maker": "Silicon Labs",
+    "serial": "00A5B1C2",
+    "iface": 1
+   },
+   {
+    "name": "/dev/ttyUSB2",
+    "vid": 4292,
+    "pid": 60016,
+    "product": "CP2105 Dual USB to UART Bridge Controller",
+    "maker": "Silicon Labs",
+    "serial": "00B7D3E4",
+    "iface": 0
+   },
+   {
+    "name": "/dev/ttyUSB3",
+    "vid": 4292,
+    "pid": 60016,
+    "product": "CP2105 Dual USB to UART Bridge Controller",
+    "maker": "Silicon Labs",
+    "serial": "00B7D3E4",
+    "iface": 1
+   }
+  ],
+  "rows": [
+   {
+    "port": "/dev/ttyUSB0",
+    "looksLike": [
+     "Yaesu"
+    ],
+    "cat": true,
+    "pair": "/dev/ttyUSB1",
+    "keys": true
+   },
+   {
+    "port": "/dev/ttyUSB1",
+    "looksLike": [
+     "Yaesu"
+    ],
+    "cat": false,
+    "pair": "/dev/ttyUSB0",
+    "keys": true
+   },
+   {
+    "port": "/dev/ttyUSB2",
+    "looksLike": [
+     "Yaesu"
+    ],
+    "cat": true,
+    "pair": "/dev/ttyUSB3",
+    "keys": true
+   },
+   {
+    "port": "/dev/ttyUSB3",
+    "looksLike": [
+     "Yaesu"
+    ],
+    "cat": false,
+    "pair": "/dev/ttyUSB2",
+    "keys": true
+   }
+  ],
+  "says": [
+   "Looks like a Yaesu, model not known | /dev/ttyUSB0 is CAT, /dev/ttyUSB1 is keying",
+   "Looks like a Yaesu, model not known | /dev/ttyUSB2 is CAT, /dev/ttyUSB3 is keying"
+  ]
+ },
+ {
+  "id": "two equal radios with a copied serial number",
+  "system": "Linux",
+  "sure": "assumed",
+  "from": "copied and missing serial numbers are common on cables; not seen on a radio",
+  "ports": [
+   {
+    "name": "/dev/ttyUSB0",
+    "vid": 4292,
+    "pid": 60016,
+    "product": "CP2105 Dual USB to UART Bridge Controller",
+    "maker": "Silicon Labs",
+    "serial": "00A5B1C2",
+    "iface": 0
+   },
+   {
+    "name": "/dev/ttyUSB1",
+    "vid": 4292,
+    "pid": 60016,
+    "product": "CP2105 Dual USB to UART Bridge Controller",
+    "maker": "Silicon Labs",
+    "serial": "00A5B1C2",
+    "iface": 1
+   },
+   {
+    "name": "/dev/ttyUSB2",
+    "vid": 4292,
+    "pid": 60016,
+    "product": "CP2105 Dual USB to UART Bridge Controller",
+    "maker": "Silicon Labs",
+    "serial": "00A5B1C2",
+    "iface": 0
+   },
+   {
+    "name": "/dev/ttyUSB3",
+    "vid": 4292,
+    "pid": 60016,
+    "product": "CP2105 Dual USB to UART Bridge Controller",
+    "maker": "Silicon Labs",
+    "serial": "00A5B1C2",
+    "iface": 1
+   }
+  ],
+  "rows": [
+   {
+    "port": "/dev/ttyUSB0",
+    "looksLike": [
+     "Yaesu"
+    ],
+    "cat": true,
+    "keys": true
+   },
+   {
+    "port": "/dev/ttyUSB1",
+    "looksLike": [
+     "Yaesu"
+    ],
+    "cat": false,
+    "keys": true
+   },
+   {
+    "port": "/dev/ttyUSB2",
+    "looksLike": [
+     "Yaesu"
+    ],
+    "cat": true,
+    "keys": true
+   },
+   {
+    "port": "/dev/ttyUSB3",
+    "looksLike": [
+     "Yaesu"
+    ],
+    "cat": false,
+    "keys": true
+   }
+  ],
+  "says": [
+   "Looks like a Yaesu, model not known | /dev/ttyUSB0 · CAT port, use this one",
+   "Looks like a Yaesu, model not known | /dev/ttyUSB1 · second port, not for CAT",
+   "Looks like a Yaesu, model not known | /dev/ttyUSB2 · CAT port, use this one",
+   "Looks like a Yaesu, model not known | /dev/ttyUSB3 · second port, not for CAT"
+  ]
+ },
+ {
+  "id": "two equal radios without a serial number",
+  "system": "Linux",
+  "sure": "assumed",
+  "from": "copied and missing serial numbers are common on cables; not seen on a radio",
+  "ports": [
+   {
+    "name": "/dev/ttyUSB0",
+    "vid": 4292,
+    "pid": 60016,
+    "product": "CP2105 Dual USB to UART Bridge Controller",
+    "maker": "Silicon Labs",
+    "serial": "",
+    "iface": 0
+   },
+   {
+    "name": "/dev/ttyUSB1",
+    "vid": 4292,
+    "pid": 60016,
+    "product": "CP2105 Dual USB to UART Bridge Controller",
+    "maker": "Silicon Labs",
+    "serial": "",
+    "iface": 1
+   },
+   {
+    "name": "/dev/ttyUSB2",
+    "vid": 4292,
+    "pid": 60016,
+    "product": "CP2105 Dual USB to UART Bridge Controller",
+    "maker": "Silicon Labs",
+    "serial": "",
+    "iface": 0
+   },
+   {
+    "name": "/dev/ttyUSB3",
+    "vid": 4292,
+    "pid": 60016,
+    "product": "CP2105 Dual USB to UART Bridge Controller",
+    "maker": "Silicon Labs",
+    "serial": "",
+    "iface": 1
+   }
+  ],
+  "rows": [
+   {
+    "port": "/dev/ttyUSB0",
+    "looksLike": [
+     "Yaesu"
+    ],
+    "cat": true,
+    "keys": true
+   },
+   {
+    "port": "/dev/ttyUSB1",
+    "looksLike": [
+     "Yaesu"
+    ],
+    "cat": false,
+    "keys": true
+   },
+   {
+    "port": "/dev/ttyUSB2",
+    "looksLike": [
+     "Yaesu"
+    ],
+    "cat": true,
+    "keys": true
+   },
+   {
+    "port": "/dev/ttyUSB3",
+    "looksLike": [
+     "Yaesu"
+    ],
+    "cat": false,
+    "keys": true
+   }
+  ],
+  "says": [
+   "Looks like a Yaesu, model not known | /dev/ttyUSB0 · CAT port, use this one",
+   "Looks like a Yaesu, model not known | /dev/ttyUSB1 · second port, not for CAT",
+   "Looks like a Yaesu, model not known | /dev/ttyUSB2 · CAT port, use this one",
+   "Looks like a Yaesu, model not known | /dev/ttyUSB3 · second port, not for CAT"
+  ]
+ },
+ {
+  "id": "a two-port radio without a serial number",
+  "system": "Windows",
+  "sure": "assumed",
+  "from": "Windows makes up a short stand-in number",
+  "ports": [
+   {
+    "name": "COM5",
+    "vid": 4292,
+    "pid": 60016,
+    "product": "Silicon Labs Dual CP2105 USB to UART Bridge: Enhanced COM Port (COM5)",
+    "maker": "Silicon Labs",
+    "serial": "6",
+    "iface": 0
+   },
+   {
+    "name": "COM6",
+    "vid": 4292,
+    "pid": 60016,
+    "product": "Silicon Labs Dual CP2105 USB to UART Bridge: Standard COM Port (COM6)",
+    "maker": "Silicon Labs",
+    "serial": "6",
+    "iface": 1
+   }
+  ],
+  "rows": [
+   {
+    "port": "COM5",
+    "looksLike": [
+     "Yaesu"
+    ],
+    "cat": true,
+    "pair": "COM6",
+    "keys": true
+   },
+   {
+    "port": "COM6",
+    "looksLike": [
+     "Yaesu"
+    ],
+    "cat": false,
+    "pair": "COM5",
+    "keys": true
+   }
+  ],
+  "says": [
+   "Looks like a Yaesu, model not known | COM5 is CAT, COM6 is keying"
+  ]
+ },
+ {
+  "id": "only the second port of a pair",
+  "system": "Windows",
+  "sure": "source",
+  "from": "as the Yaesu rows",
+  "ports": [
+   {
+    "name": "COM6",
+    "vid": 4292,
+    "pid": 60016,
+    "product": "Silicon Labs Dual CP2105 USB to UART Bridge: Standard COM Port (COM6)",
+    "maker": "Silicon Labs",
+    "serial": "00A5B1C2",
+    "iface": 1
+   }
+  ],
+  "rows": [
+   {
+    "port": "COM6",
+    "looksLike": [
+     "Yaesu"
+    ],
+    "cat": false,
+    "keys": true
+   }
+  ],
+  "says": [
+   "Looks like a Yaesu, model not known | COM6 · second port, not for CAT"
+  ]
+ },
+ {
+  "id": "Xiegu X6100 or X6200",
+  "system": "Windows",
+  "sure": "source",
+  "from": "this tree: CAT answers on the -B port",
+  "ports": [
+   {
+    "name": "COM6",
+    "vid": 6790,
+    "pid": 21970,
+    "product": "USB-Enhanced-SERIAL-A CH342 (COM6)",
+    "maker": "wch.cn",
+    "serial": "5A12345678",
+    "iface": 0
+   },
+   {
+    "name": "COM7",
+    "vid": 6790,
+    "pid": 21970,
+    "product": "USB-Enhanced-SERIAL-B CH342 (COM7)",
+    "maker": "wch.cn",
+    "serial": "5A12345678",
+    "iface": 2
+   }
+  ],
+  "rows": [
+   {
+    "port": "COM6",
+    "looksLike": [
+     "Xiegu X6100",
+     "Xiegu X6200"
+    ],
+    "cat": false,
+    "pair": "COM7"
+   },
+   {
+    "port": "COM7",
+    "looksLike": [
+     "Xiegu X6100",
+     "Xiegu X6200"
+    ],
+    "cat": true,
+    "pair": "COM6"
+   }
+  ],
+  "says": [
+   "Looks like a Xiegu X6100 / Xiegu X6200, model not known | COM7 is CAT, COM6 is its second port"
+  ]
+ },
+ {
+  "id": "IC-7200",
+  "system": "Linux",
+  "sure": "source",
+  "from": "a listing its owner published, on one system",
+  "ports": [
+   {
+    "name": "/dev/ttyUSB0",
+    "vid": 4292,
+    "pid": 60000,
+    "product": "CP2102 USB to UART Bridge Controller",
+    "maker": "Silicon Labs",
+    "serial": "IC-7200_02012345",
+    "iface": 0
+   }
+  ],
+  "rows": [
+   {
+    "port": "/dev/ttyUSB0",
+    "model": 3061
+   }
+  ],
+  "says": [
+   "Icom IC-7200 | /dev/ttyUSB0"
+  ]
+ },
+ {
+  "id": "IC-7200",
+  "system": "macOS",
+  "sure": "assumed",
+  "from": "a listing its owner published, on one system",
+  "ports": [
+   {
+    "name": "/dev/cu.usbserial-1410",
+    "vid": 4292,
+    "pid": 60000,
+    "product": "CP2102 USB to UART Bridge Controller",
+    "maker": "Silicon Labs",
+    "serial": "IC-7200 02012345",
+    "iface": 0
+   }
+  ],
+  "rows": [
+   {
+    "port": "/dev/cu.usbserial-1410",
+    "model": 3061
+   }
+  ],
+  "says": [
+   "Icom IC-7200 | /dev/cu.usbserial-1410"
+  ]
+ },
+ {
+  "id": "IC-7200",
+  "system": "Windows",
+  "sure": "assumed",
+  "from": "a listing its owner published, on one system",
+  "ports": [
+   {
+    "name": "COM3",
+    "vid": 4292,
+    "pid": 60000,
+    "product": "Silicon Labs CP210x USB to UART Bridge (COM3)",
+    "maker": "Silicon Labs",
+    "serial": "IC-7200_02012345"
+   }
+  ],
+  "rows": [
+   {
+    "port": "COM3",
+    "model": 3061
+   }
+  ],
+  "says": [
+   "Icom IC-7200 | COM3"
+  ]
+ },
+ {
+  "id": "IC-7410",
+  "system": "Linux",
+  "sure": "assumed",
+  "from": "a listing its owner published, on one system",
+  "ports": [
+   {
+    "name": "/dev/ttyUSB0",
+    "vid": 4292,
+    "pid": 60000,
+    "product": "CP2102 USB to UART Bridge Controller",
+    "maker": "Silicon Labs",
+    "serial": "IC-7410_02012345",
+    "iface": 0
+   }
+  ],
+  "rows": [
+   {
+    "port": "/dev/ttyUSB0",
+    "device": "Icom IC-7410"
+   }
+  ],
+  "says": [
+   "Icom IC-7410 | /dev/ttyUSB0"
+  ]
+ },
+ {
+  "id": "IC-7410",
+  "system": "macOS",
+  "sure": "assumed",
+  "from": "a listing its owner published, on one system",
+  "ports": [
+   {
+    "name": "/dev/cu.usbserial-1410",
+    "vid": 4292,
+    "pid": 60000,
+    "product": "CP2102 USB to UART Bridge Controller",
+    "maker": "Silicon Labs",
+    "serial": "IC-7410 02012345",
+    "iface": 0
+   }
+  ],
+  "rows": [
+   {
+    "port": "/dev/cu.usbserial-1410",
+    "device": "Icom IC-7410"
+   }
+  ],
+  "says": [
+   "Icom IC-7410 | /dev/cu.usbserial-1410"
+  ]
+ },
+ {
+  "id": "IC-7410",
+  "system": "Windows",
+  "sure": "assumed",
+  "from": "a listing its owner published, on one system",
+  "ports": [
+   {
+    "name": "COM3",
+    "vid": 4292,
+    "pid": 60000,
+    "product": "Silicon Labs CP210x USB to UART Bridge (COM3)",
+    "maker": "Silicon Labs",
+    "serial": "IC-7410_02012345"
+   }
+  ],
+  "rows": [
+   {
+    "port": "COM3",
+    "device": "Icom IC-7410"
+   }
+  ],
+  "says": [
+   "Icom IC-7410 | COM3"
+  ]
+ },
+ {
+  "id": "IC-7600",
+  "system": "Linux",
+  "sure": "assumed",
+  "from": "a listing its owner published, on one system",
+  "ports": [
+   {
+    "name": "/dev/ttyUSB0",
+    "vid": 4292,
+    "pid": 60000,
+    "product": "CP2102 USB to UART Bridge Controller",
+    "maker": "Silicon Labs",
+    "serial": "IC-7600_02012345",
+    "iface": 0
+   }
+  ],
+  "rows": [
+   {
+    "port": "/dev/ttyUSB0",
+    "device": "Icom IC-7600"
+   }
+  ],
+  "says": [
+   "Icom IC-7600 | /dev/ttyUSB0"
+  ]
+ },
+ {
+  "id": "IC-7600",
+  "system": "macOS",
+  "sure": "assumed",
+  "from": "a listing its owner published, on one system",
+  "ports": [
+   {
+    "name": "/dev/cu.usbserial-1410",
+    "vid": 4292,
+    "pid": 60000,
+    "product": "CP2102 USB to UART Bridge Controller",
+    "maker": "Silicon Labs",
+    "serial": "IC-7600 02012345",
+    "iface": 0
+   }
+  ],
+  "rows": [
+   {
+    "port": "/dev/cu.usbserial-1410",
+    "device": "Icom IC-7600"
+   }
+  ],
+  "says": [
+   "Icom IC-7600 | /dev/cu.usbserial-1410"
+  ]
+ },
+ {
+  "id": "IC-7600",
+  "system": "Windows",
+  "sure": "assumed",
+  "from": "a listing its owner published, on one system",
+  "ports": [
+   {
+    "name": "COM3",
+    "vid": 4292,
+    "pid": 60000,
+    "product": "Silicon Labs CP210x USB to UART Bridge (COM3)",
+    "maker": "Silicon Labs",
+    "serial": "IC-7600_02012345"
+   }
+  ],
+  "rows": [
+   {
+    "port": "COM3",
+    "device": "Icom IC-7600"
+   }
+  ],
+  "says": [
+   "Icom IC-7600 | COM3"
+  ]
+ },
+ {
+  "id": "IC-7610",
+  "system": "Linux",
+  "sure": "source",
+  "from": "two one-port chips, each with the name, the number and a letter",
+  "ports": [
+   {
+    "name": "/dev/ttyUSB0",
+    "vid": 4292,
+    "pid": 60000,
+    "product": "CP2102 USB to UART Bridge Controller",
+    "maker": "Silicon Labs",
+    "serial": "IC-7610_13001234_A",
+    "iface": 0
+   },
+   {
+    "name": "/dev/ttyUSB1",
+    "vid": 4292,
+    "pid": 60000,
+    "product": "CP2102 USB to UART Bridge Controller",
+    "maker": "Silicon Labs",
+    "serial": "IC-7610_13001234_B",
+    "iface": 0
+   }
+  ],
+  "rows": [
+   {
+    "port": "/dev/ttyUSB0",
+    "cat": true,
+    "pair": "/dev/ttyUSB1",
+    "model": 3078
+   },
+   {
+    "port": "/dev/ttyUSB1",
+    "cat": false,
+    "pair": "/dev/ttyUSB0",
+    "model": 3078
+   }
+  ],
+  "says": [
+   "Icom IC-7610 | /dev/ttyUSB0 is CAT, /dev/ttyUSB1 is its second port"
+  ]
+ },
+ {
+  "id": "IC-7610",
+  "system": "macOS",
+  "sure": "assumed",
+  "from": "two one-port chips, each with the name, the number and a letter",
+  "ports": [
+   {
+    "name": "/dev/cu.usbserial-1410",
+    "vid": 4292,
+    "pid": 60000,
+    "product": "CP2102 USB to UART Bridge Controller",
+    "maker": "Silicon Labs",
+    "serial": "IC-7610 13001234 A",
+    "iface": 0
+   },
+   {
+    "name": "/dev/cu.usbserial-1420",
+    "vid": 4292,
+    "pid": 60000,
+    "product": "CP2102 USB to UART Bridge Controller",
+    "maker": "Silicon Labs",
+    "serial": "IC-7610 13001234 B",
+    "iface": 0
+   }
+  ],
+  "rows": [
+   {
+    "port": "/dev/cu.usbserial-1410",
+    "cat": true,
+    "pair": "/dev/cu.usbserial-1420",
+    "model": 3078
+   },
+   {
+    "port": "/dev/cu.usbserial-1420",
+    "cat": false,
+    "pair": "/dev/cu.usbserial-1410",
+    "model": 3078
+   }
+  ],
+  "says": [
+   "Icom IC-7610 | /dev/cu.usbserial-1410 is CAT, /dev/cu.usbserial-1420 is its second port"
+  ]
+ },
+ {
+  "id": "IC-7610",
+  "system": "Windows",
+  "sure": "assumed",
+  "from": "two one-port chips, each with the name, the number and a letter",
+  "ports": [
+   {
+    "name": "COM3",
+    "vid": 4292,
+    "pid": 60000,
+    "product": "Silicon Labs CP210x USB to UART Bridge (COM3)",
+    "maker": "Silicon Labs",
+    "serial": "IC-7610_13001234_A"
+   },
+   {
+    "name": "COM4",
+    "vid": 4292,
+    "pid": 60000,
+    "product": "Silicon Labs CP210x USB to UART Bridge (COM4)",
+    "maker": "Silicon Labs",
+    "serial": "IC-7610_13001234_B"
+   }
+  ],
+  "rows": [
+   {
+    "port": "COM3",
+    "cat": true,
+    "pair": "COM4",
+    "model": 3078
+   },
+   {
+    "port": "COM4",
+    "cat": false,
+    "pair": "COM3",
+    "model": 3078
+   }
+  ],
+  "says": [
+   "Icom IC-7610 | COM3 is CAT, COM4 is its second port"
+  ]
+ },
+ {
+  "id": "IC-9700",
+  "system": "Linux",
+  "sure": "source",
+  "from": "two one-port chips, each with the name, the number and a letter",
+  "ports": [
+   {
+    "name": "/dev/ttyUSB0",
+    "vid": 4292,
+    "pid": 60000,
+    "product": "CP2102 USB to UART Bridge Controller",
+    "maker": "Silicon Labs",
+    "serial": "IC-9700_13001234_A",
+    "iface": 0
+   },
+   {
+    "name": "/dev/ttyUSB1",
+    "vid": 4292,
+    "pid": 60000,
+    "product": "CP2102 USB to UART Bridge Controller",
+    "maker": "Silicon Labs",
+    "serial": "IC-9700_13001234_B",
+    "iface": 0
+   }
+  ],
+  "rows": [
+   {
+    "port": "/dev/ttyUSB0",
+    "cat": true,
+    "pair": "/dev/ttyUSB1",
+    "model": 3081
+   },
+   {
+    "port": "/dev/ttyUSB1",
+    "cat": false,
+    "pair": "/dev/ttyUSB0",
+    "model": 3081
+   }
+  ],
+  "says": [
+   "Icom IC-9700 | /dev/ttyUSB0 is CAT, /dev/ttyUSB1 is its second port"
+  ]
+ },
+ {
+  "id": "IC-9700",
+  "system": "macOS",
+  "sure": "assumed",
+  "from": "two one-port chips, each with the name, the number and a letter",
+  "ports": [
+   {
+    "name": "/dev/cu.usbserial-1410",
+    "vid": 4292,
+    "pid": 60000,
+    "product": "CP2102 USB to UART Bridge Controller",
+    "maker": "Silicon Labs",
+    "serial": "IC-9700 13001234 A",
+    "iface": 0
+   },
+   {
+    "name": "/dev/cu.usbserial-1420",
+    "vid": 4292,
+    "pid": 60000,
+    "product": "CP2102 USB to UART Bridge Controller",
+    "maker": "Silicon Labs",
+    "serial": "IC-9700 13001234 B",
+    "iface": 0
+   }
+  ],
+  "rows": [
+   {
+    "port": "/dev/cu.usbserial-1410",
+    "cat": true,
+    "pair": "/dev/cu.usbserial-1420",
+    "model": 3081
+   },
+   {
+    "port": "/dev/cu.usbserial-1420",
+    "cat": false,
+    "pair": "/dev/cu.usbserial-1410",
+    "model": 3081
+   }
+  ],
+  "says": [
+   "Icom IC-9700 | /dev/cu.usbserial-1410 is CAT, /dev/cu.usbserial-1420 is its second port"
+  ]
+ },
+ {
+  "id": "IC-9700",
+  "system": "Windows",
+  "sure": "assumed",
+  "from": "two one-port chips, each with the name, the number and a letter",
+  "ports": [
+   {
+    "name": "COM3",
+    "vid": 4292,
+    "pid": 60000,
+    "product": "Silicon Labs CP210x USB to UART Bridge (COM3)",
+    "maker": "Silicon Labs",
+    "serial": "IC-9700_13001234_A"
+   },
+   {
+    "name": "COM4",
+    "vid": 4292,
+    "pid": 60000,
+    "product": "Silicon Labs CP210x USB to UART Bridge (COM4)",
+    "maker": "Silicon Labs",
+    "serial": "IC-9700_13001234_B"
+   }
+  ],
+  "rows": [
+   {
+    "port": "COM3",
+    "cat": true,
+    "pair": "COM4",
+    "model": 3081
+   },
+   {
+    "port": "COM4",
+    "cat": false,
+    "pair": "COM3",
+    "model": 3081
+   }
+  ],
+  "says": [
+   "Icom IC-9700 | COM3 is CAT, COM4 is its second port"
+  ]
+ },
+ {
+  "id": "IC-7100",
+  "system": "Linux",
+  "sure": "source",
+  "from": "two one-port chips, each with the name, the number and a letter",
+  "ports": [
+   {
+    "name": "/dev/ttyUSB0",
+    "vid": 4292,
+    "pid": 60000,
+    "product": "CP2102 USB to UART Bridge Controller",
+    "maker": "Silicon Labs",
+    "serial": "IC-7100_13001234_A",
+    "iface": 0
+   },
+   {
+    "name": "/dev/ttyUSB1",
+    "vid": 4292,
+    "pid": 60000,
+    "product": "CP2102 USB to UART Bridge Controller",
+    "maker": "Silicon Labs",
+    "serial": "IC-7100_13001234_B",
+    "iface": 0
+   }
+  ],
+  "rows": [
+   {
+    "port": "/dev/ttyUSB0",
+    "cat": true,
+    "pair": "/dev/ttyUSB1",
+    "model": 3070
+   },
+   {
+    "port": "/dev/ttyUSB1",
+    "cat": false,
+    "pair": "/dev/ttyUSB0",
+    "model": 3070
+   }
+  ],
+  "says": [
+   "Icom IC-7100 | /dev/ttyUSB0 is CAT, /dev/ttyUSB1 is its second port"
+  ]
+ },
+ {
+  "id": "IC-7100",
+  "system": "macOS",
+  "sure": "assumed",
+  "from": "two one-port chips, each with the name, the number and a letter",
+  "ports": [
+   {
+    "name": "/dev/cu.usbserial-1410",
+    "vid": 4292,
+    "pid": 60000,
+    "product": "CP2102 USB to UART Bridge Controller",
+    "maker": "Silicon Labs",
+    "serial": "IC-7100 13001234 A",
+    "iface": 0
+   },
+   {
+    "name": "/dev/cu.usbserial-1420",
+    "vid": 4292,
+    "pid": 60000,
+    "product": "CP2102 USB to UART Bridge Controller",
+    "maker": "Silicon Labs",
+    "serial": "IC-7100 13001234 B",
+    "iface": 0
+   }
+  ],
+  "rows": [
+   {
+    "port": "/dev/cu.usbserial-1410",
+    "cat": true,
+    "pair": "/dev/cu.usbserial-1420",
+    "model": 3070
+   },
+   {
+    "port": "/dev/cu.usbserial-1420",
+    "cat": false,
+    "pair": "/dev/cu.usbserial-1410",
+    "model": 3070
+   }
+  ],
+  "says": [
+   "Icom IC-7100 | /dev/cu.usbserial-1410 is CAT, /dev/cu.usbserial-1420 is its second port"
+  ]
+ },
+ {
+  "id": "IC-7100",
+  "system": "Windows",
+  "sure": "assumed",
+  "from": "two one-port chips, each with the name, the number and a letter",
+  "ports": [
+   {
+    "name": "COM3",
+    "vid": 4292,
+    "pid": 60000,
+    "product": "Silicon Labs CP210x USB to UART Bridge (COM3)",
+    "maker": "Silicon Labs",
+    "serial": "IC-7100_13001234_A"
+   },
+   {
+    "name": "COM4",
+    "vid": 4292,
+    "pid": 60000,
+    "product": "Silicon Labs CP210x USB to UART Bridge (COM4)",
+    "maker": "Silicon Labs",
+    "serial": "IC-7100_13001234_B"
+   }
+  ],
+  "rows": [
+   {
+    "port": "COM3",
+    "cat": true,
+    "pair": "COM4",
+    "model": 3070
+   },
+   {
+    "port": "COM4",
+    "cat": false,
+    "pair": "COM3",
+    "model": 3070
+   }
+  ],
+  "says": [
+   "Icom IC-7100 | COM3 is CAT, COM4 is its second port"
+  ]
+ },
+ {
+  "id": "IC-9100",
+  "system": "Linux",
+  "sure": "assumed",
+  "from": "two one-port chips, each with the name, the number and a letter",
+  "ports": [
+   {
+    "name": "/dev/ttyUSB0",
+    "vid": 4292,
+    "pid": 60000,
+    "product": "CP2102 USB to UART Bridge Controller",
+    "maker": "Silicon Labs",
+    "serial": "IC-9100_13001234_A",
+    "iface": 0
+   },
+   {
+    "name": "/dev/ttyUSB1",
+    "vid": 4292,
+    "pid": 60000,
+    "product": "CP2102 USB to UART Bridge Controller",
+    "maker": "Silicon Labs",
+    "serial": "IC-9100_13001234_B",
+    "iface": 0
+   }
+  ],
+  "rows": [
+   {
+    "port": "/dev/ttyUSB0",
+    "cat": true,
+    "pair": "/dev/ttyUSB1",
+    "device": "Icom IC-9100"
+   },
+   {
+    "port": "/dev/ttyUSB1",
+    "cat": false,
+    "pair": "/dev/ttyUSB0",
+    "device": "Icom IC-9100"
+   }
+  ],
+  "says": [
+   "Icom IC-9100 | /dev/ttyUSB0 is CAT, /dev/ttyUSB1 is its second port"
+  ]
+ },
+ {
+  "id": "IC-9100",
+  "system": "macOS",
+  "sure": "assumed",
+  "from": "two one-port chips, each with the name, the number and a letter",
+  "ports": [
+   {
+    "name": "/dev/cu.usbserial-1410",
+    "vid": 4292,
+    "pid": 60000,
+    "product": "CP2102 USB to UART Bridge Controller",
+    "maker": "Silicon Labs",
+    "serial": "IC-9100 13001234 A",
+    "iface": 0
+   },
+   {
+    "name": "/dev/cu.usbserial-1420",
+    "vid": 4292,
+    "pid": 60000,
+    "product": "CP2102 USB to UART Bridge Controller",
+    "maker": "Silicon Labs",
+    "serial": "IC-9100 13001234 B",
+    "iface": 0
+   }
+  ],
+  "rows": [
+   {
+    "port": "/dev/cu.usbserial-1410",
+    "cat": true,
+    "pair": "/dev/cu.usbserial-1420",
+    "device": "Icom IC-9100"
+   },
+   {
+    "port": "/dev/cu.usbserial-1420",
+    "cat": false,
+    "pair": "/dev/cu.usbserial-1410",
+    "device": "Icom IC-9100"
+   }
+  ],
+  "says": [
+   "Icom IC-9100 | /dev/cu.usbserial-1410 is CAT, /dev/cu.usbserial-1420 is its second port"
+  ]
+ },
+ {
+  "id": "IC-9100",
+  "system": "Windows",
+  "sure": "assumed",
+  "from": "two one-port chips, each with the name, the number and a letter",
+  "ports": [
+   {
+    "name": "COM3",
+    "vid": 4292,
+    "pid": 60000,
+    "product": "Silicon Labs CP210x USB to UART Bridge (COM3)",
+    "maker": "Silicon Labs",
+    "serial": "IC-9100_13001234_A"
+   },
+   {
+    "name": "COM4",
+    "vid": 4292,
+    "pid": 60000,
+    "product": "Silicon Labs CP210x USB to UART Bridge (COM4)",
+    "maker": "Silicon Labs",
+    "serial": "IC-9100_13001234_B"
+   }
+  ],
+  "rows": [
+   {
+    "port": "COM3",
+    "cat": true,
+    "pair": "COM4",
+    "device": "Icom IC-9100"
+   },
+   {
+    "port": "COM4",
+    "cat": false,
+    "pair": "COM3",
+    "device": "Icom IC-9100"
+   }
+  ],
+  "says": [
+   "Icom IC-9100 | COM3 is CAT, COM4 is its second port"
+  ]
+ },
+ {
+  "id": "IC-705",
+  "system": "Linux",
+  "sure": "source",
+  "from": "its own USB number and name; port A is interface 0, port B interface 2",
+  "ports": [
+   {
+    "name": "/dev/ttyACM0",
+    "vid": 3110,
+    "pid": 54,
+    "product": "IC-705",
+    "maker": "Icom Inc.",
+    "serial": "12001234",
+    "iface": 0
+   },
+   {
+    "name": "/dev/ttyACM1",
+    "vid": 3110,
+    "pid": 54,
+    "product": "IC-705",
+    "maker": "Icom Inc.",
+    "serial": "12001234",
+    "iface": 2
+   }
+  ],
+  "rows": [
+   {
+    "port": "/dev/ttyACM0",
+    "model": 3085,
+    "cat": true,
+    "pair": "/dev/ttyACM1"
+   },
+   {
+    "port": "/dev/ttyACM1",
+    "model": 3085,
+    "cat": false,
+    "pair": "/dev/ttyACM0"
+   }
+  ],
+  "says": [
+   "Icom IC-705 | /dev/ttyACM0 is CAT, /dev/ttyACM1 is its second port"
+  ]
+ },
+ {
+  "id": "IC-705",
+  "system": "macOS",
+  "sure": "assumed",
+  "from": "its own USB number and name; port A is interface 0, port B interface 2",
+  "ports": [
+   {
+    "name": "/dev/cu.usbmodem1201",
+    "vid": 3110,
+    "pid": 54,
+    "product": "IC-705",
+    "maker": "Icom Inc.",
+    "serial": "12001234",
+    "iface": 0
+   },
+   {
+    "name": "/dev/cu.usbmodem1203",
+    "vid": 3110,
+    "pid": 54,
+    "product": "IC-705",
+    "maker": "Icom Inc.",
+    "serial": "12001234",
+    "iface": 2
+   }
+  ],
+  "rows": [
+   {
+    "port": "/dev/cu.usbmodem1201",
+    "model": 3085,
+    "cat": true,
+    "pair": "/dev/cu.usbmodem1203"
+   },
+   {
+    "port": "/dev/cu.usbmodem1203",
+    "model": 3085,
+    "cat": false,
+    "pair": "/dev/cu.usbmodem1201"
+   }
+  ],
+  "says": [
+   "Icom IC-705 | /dev/cu.usbmodem1201 is CAT, /dev/cu.usbmodem1203 is its second port"
+  ]
+ },
+ {
+  "id": "IC-705",
+  "system": "Windows",
+  "sure": "assumed",
+  "from": "its own USB number and name; port A is interface 0, port B interface 2",
+  "ports": [
+   {
+    "name": "COM3",
+    "vid": 3110,
+    "pid": 54,
+    "product": "IC-705 Serial Port A (CI-V) (COM3)",
+    "maker": "Icom Inc.",
+    "serial": "12001234",
+    "iface": 0
+   },
+   {
+    "name": "COM4",
+    "vid": 3110,
+    "pid": 54,
+    "product": "IC-705 Serial Port B (COM4)",
+    "maker": "Icom Inc.",
+    "serial": "12001234",
+    "iface": 2
+   }
+  ],
+  "rows": [
+   {
+    "port": "COM3",
+    "model": 3085,
+    "cat": true,
+    "pair": "COM4"
+   },
+   {
+    "port": "COM4",
+    "model": 3085,
+    "cat": false,
+    "pair": "COM3"
+   }
+  ],
+  "says": [
+   "Icom IC-705 | COM3 is CAT, COM4 is its second port"
+  ]
+ },
+ {
+  "id": "IC-7300MK2",
+  "system": "Linux",
+  "sure": "source",
+  "from": "its own USB number and name; port A is interface 0, port B interface 2",
+  "ports": [
+   {
+    "name": "/dev/ttyACM0",
+    "vid": 3110,
+    "pid": 82,
+    "product": "IC-7300MK2",
+    "maker": "Icom Inc.",
+    "serial": "12001234",
+    "iface": 0
+   },
+   {
+    "name": "/dev/ttyACM1",
+    "vid": 3110,
+    "pid": 82,
+    "product": "IC-7300MK2",
+    "maker": "Icom Inc.",
+    "serial": "12001234",
+    "iface": 2
+   }
+  ],
+  "rows": [
+   {
+    "port": "/dev/ttyACM0",
+    "model": 3094,
+    "cat": true,
+    "pair": "/dev/ttyACM1"
+   },
+   {
+    "port": "/dev/ttyACM1",
+    "model": 3094,
+    "cat": false,
+    "pair": "/dev/ttyACM0"
+   }
+  ],
+  "says": [
+   "Icom IC-7300MKII | /dev/ttyACM0 is CAT, /dev/ttyACM1 is its second port"
+  ]
+ },
+ {
+  "id": "IC-7300MK2",
+  "system": "macOS",
+  "sure": "assumed",
+  "from": "its own USB number and name; port A is interface 0, port B interface 2",
+  "ports": [
+   {
+    "name": "/dev/cu.usbmodem1201",
+    "vid": 3110,
+    "pid": 82,
+    "product": "IC-7300MK2",
+    "maker": "Icom Inc.",
+    "serial": "12001234",
+    "iface": 0
+   },
+   {
+    "name": "/dev/cu.usbmodem1203",
+    "vid": 3110,
+    "pid": 82,
+    "product": "IC-7300MK2",
+    "maker": "Icom Inc.",
+    "serial": "12001234",
+    "iface": 2
+   }
+  ],
+  "rows": [
+   {
+    "port": "/dev/cu.usbmodem1201",
+    "model": 3094,
+    "cat": true,
+    "pair": "/dev/cu.usbmodem1203"
+   },
+   {
+    "port": "/dev/cu.usbmodem1203",
+    "model": 3094,
+    "cat": false,
+    "pair": "/dev/cu.usbmodem1201"
+   }
+  ],
+  "says": [
+   "Icom IC-7300MKII | /dev/cu.usbmodem1201 is CAT, /dev/cu.usbmodem1203 is its second port"
+  ]
+ },
+ {
+  "id": "IC-7300MK2",
+  "system": "Windows",
+  "sure": "assumed",
+  "from": "its own USB number and name; port A is interface 0, port B interface 2",
+  "ports": [
+   {
+    "name": "COM3",
+    "vid": 3110,
+    "pid": 82,
+    "product": "IC-7300MK2 Serial Port A (CI-V) (COM3)",
+    "maker": "Icom Inc.",
+    "serial": "12001234",
+    "iface": 0
+   },
+   {
+    "name": "COM4",
+    "vid": 3110,
+    "pid": 82,
+    "product": "IC-7300MK2 Serial Port B (COM4)",
+    "maker": "Icom Inc.",
+    "serial": "12001234",
+    "iface": 2
+   }
+  ],
+  "rows": [
+   {
+    "port": "COM3",
+    "model": 3094,
+    "cat": true,
+    "pair": "COM4"
+   },
+   {
+    "port": "COM4",
+    "model": 3094,
+    "cat": false,
+    "pair": "COM3"
+   }
+  ],
+  "says": [
+   "Icom IC-7300MKII | COM3 is CAT, COM4 is its second port"
+  ]
+ },
+ {
+  "id": "IC-905",
+  "system": "Windows",
+  "sure": "source",
+  "from": "the names its maker's driver gives; its USB number is not known, so 0 stands here",
+  "ports": [
+   {
+    "name": "COM3",
+    "vid": 3110,
+    "pid": 0,
+    "product": "IC-905 Serial Port A (CI-V) (COM3)",
+    "maker": "Icom Inc.",
+    "serial": "12001234",
+    "iface": 0
+   },
+   {
+    "name": "COM4",
+    "vid": 3110,
+    "pid": 0,
+    "product": "IC-905 Serial Port B (COM4)",
+    "maker": "Icom Inc.",
+    "serial": "12001234",
+    "iface": 2
+   }
+  ],
+  "rows": [
+   {
+    "port": "COM3",
+    "model": 3090,
+    "cat": true,
+    "pair": "COM4"
+   },
+   {
+    "port": "COM4",
+    "model": 3090,
+    "cat": false,
+    "pair": "COM3"
+   }
+  ],
+  "says": [
+   "Icom IC-905 | COM3 is CAT, COM4 is its second port"
+  ]
+ },
+ {
+  "id": "ID-52",
+  "system": "Windows",
+  "sure": "source",
+  "from": "a listing its owner published",
+  "ports": [
+   {
+    "name": "COM3",
+    "vid": 3110,
+    "pid": 58,
+    "product": "ID-52 Serial Port (COM3)",
+    "maker": "Icom Inc.",
+    "serial": "12001234"
+   }
+  ],
+  "rows": [
+   {
+    "port": "COM3",
+    "device": "Icom ID-52"
+   }
+  ],
+  "says": [
+   "Icom ID-52 | COM3"
+  ]
+ },
+ {
+  "id": "an IC-9700 and an IC-7300 on one hub",
+  "system": "Linux",
+  "sure": "assumed",
+  "from": "as each alone; a hub has no serial port, so it is not in the list",
+  "ports": [
+   {
+    "name": "/dev/ttyUSB0",
+    "vid": 4292,
+    "pid": 60000,
+    "product": "CP2102 USB to UART Bridge Controller",
+    "maker": "Silicon Labs",
+    "serial": "IC-9700_13001234_A",
+    "iface": 0
+   },
+   {
+    "name": "/dev/ttyUSB1",
+    "vid": 4292,
+    "pid": 60000,
+    "product": "CP2102 USB to UART Bridge Controller",
+    "maker": "Silicon Labs",
+    "serial": "IC-9700_13001234_B",
+    "iface": 0
+   },
+   {
+    "name": "/dev/ttyUSB2",
+    "vid": 4292,
+    "pid": 60000,
+    "product": "CP2102 USB to UART Bridge Controller",
+    "maker": "Silicon Labs",
+    "serial": "IC-7300_02012345",
+    "iface": 0
+   }
+  ],
+  "rows": [
+   {
+    "port": "/dev/ttyUSB0",
+    "model": 3081,
+    "cat": true,
+    "pair": "/dev/ttyUSB1"
+   },
+   {
+    "port": "/dev/ttyUSB1",
+    "model": 3081,
+    "cat": false,
+    "pair": "/dev/ttyUSB0"
+   },
+   {
+    "port": "/dev/ttyUSB2",
+    "model": 3073
+   }
+  ],
+  "says": [
+   "Icom IC-9700 | /dev/ttyUSB0 is CAT, /dev/ttyUSB1 is its second port",
+   "Icom IC-7300 | /dev/ttyUSB2"
+  ]
+ },
+ {
+  "id": "two IC-7300s",
+  "system": "Linux",
+  "sure": "assumed",
+  "from": "as one, twice",
+  "ports": [
+   {
+    "name": "/dev/ttyUSB0",
+    "vid": 4292,
+    "pid": 60000,
+    "product": "CP2102 USB to UART Bridge Controller",
+    "maker": "Silicon Labs",
+    "serial": "IC-7300_02012345",
+    "iface": 0
+   },
+   {
+    "name": "/dev/ttyUSB1",
+    "vid": 4292,
+    "pid": 60000,
+    "product": "CP2102 USB to UART Bridge Controller",
+    "maker": "Silicon Labs",
+    "serial": "IC-7300_02054321",
+    "iface": 0
+   }
+  ],
+  "rows": [
+   {
+    "port": "/dev/ttyUSB0",
+    "model": 3073
+   },
+   {
+    "port": "/dev/ttyUSB1",
+    "model": 3073
+   }
+  ],
+  "says": [
+   "Icom IC-7300 | /dev/ttyUSB0",
+   "Icom IC-7300 | /dev/ttyUSB1"
+  ]
+ },
+ {
+  "id": "QMX",
+  "system": "Linux",
+  "sure": "source",
+  "from": "this tree",
+  "ports": [
+   {
+    "name": "/dev/ttyACM0",
+    "vid": 1155,
+    "pid": 41804,
+    "product": "QMX Transceiver",
+    "maker": "QRP Labs",
+    "serial": "",
+    "iface": 0
+   }
+  ],
+  "rows": [
+   {
+    "port": "/dev/ttyACM0",
+    "model": 2057
+   }
+  ],
+  "says": [
+   "QRP Labs QMX | /dev/ttyACM0"
+  ]
+ },
+ {
+  "id": "Digirig Mobile that shows only its chip",
+  "system": "Linux",
+  "sure": "source",
+  "from": "this tree",
+  "ports": [
+   {
+    "name": "/dev/ttyUSB0",
+    "vid": 4292,
+    "pid": 60000,
+    "product": "CP2102 USB to UART Bridge Controller",
+    "maker": "Silicon Labs",
+    "serial": "0001",
+    "iface": 0
+   }
+  ],
+  "rows": [
+   {
+    "port": "/dev/ttyUSB0",
+    "unknown": true
+   }
+  ],
+  "says": [
+   "USB serial port: a radio, a cable or something else | /dev/ttyUSB0"
+  ]
+ },
+ {
+  "id": "a bare CP2102 cable",
+  "system": "Windows",
+  "sure": "source",
+  "from": "this tree",
+  "ports": [
+   {
+    "name": "COM8",
+    "vid": 4292,
+    "pid": 60000,
+    "product": "Silicon Labs CP210x USB to UART Bridge (COM8)",
+    "maker": "Silicon Labs",
+    "serial": "0001"
+   }
+  ],
+  "rows": [
+   {
+    "port": "COM8",
+    "unknown": true
+   }
+  ],
+  "says": [
+   "USB serial port: a radio, a cable or something else | COM8"
+  ]
+ },
+ {
+  "id": "TS-590SG",
+  "system": "Linux",
+  "sure": "source",
+  "from": "a listing its owner published",
+  "ports": [
+   {
+    "name": "/dev/ttyUSB0",
+    "vid": 4292,
+    "pid": 60000,
+    "product": "CP2102 USB to UART Bridge Controller",
+    "maker": "Silicon Labs",
+    "serial": "8A3F",
+    "iface": 0
+   }
+  ],
+  "rows": [
+   {
+    "port": "/dev/ttyUSB0",
+    "unknown": true
+   }
+  ],
+  "says": [
+   "USB serial port: a radio, a cable or something else | /dev/ttyUSB0"
+  ]
+ },
+ {
+  "id": "K3S, KX3 or KX2",
+  "system": "Linux",
+  "sure": "source",
+  "from": "listings their owners published",
+  "ports": [
+   {
+    "name": "/dev/ttyUSB0",
+    "vid": 1027,
+    "pid": 24577,
+    "product": "FT232R USB UART",
+    "maker": "FTDI",
+    "serial": "A1B2C3D4",
+    "iface": 0
+   }
+  ],
+  "rows": [
+   {
+    "port": "/dev/ttyUSB0",
+    "unknown": true
+   }
+  ],
+  "says": [
+   "USB serial port: a radio, a cable or something else | /dev/ttyUSB0"
+  ]
+ },
+ {
+  "id": "(tr)uSDX or FX-4CR",
+  "system": "Windows",
+  "sure": "source",
+  "from": "listings their owners published",
+  "ports": [
+   {
+    "name": "COM9",
+    "vid": 6790,
+    "pid": 29987,
+    "product": "USB-SERIAL CH340 (COM9)",
+    "maker": "wch.cn",
+    "serial": ""
+   }
+  ],
+  "rows": [
+   {
+    "port": "COM9",
+    "unknown": true
+   }
+  ],
+  "says": [
+   "USB serial port: a radio, a cable or something else | COM9"
+  ]
+ },
+ {
+  "id": "a TS-590SG",
+  "system": "Windows",
+  "sure": "assumed",
+  "from": "as on Linux",
+  "ports": [
+   {
+    "name": "COM4",
+    "vid": 4292,
+    "pid": 60000,
+    "product": "Silicon Labs CP210x USB to UART Bridge (COM4)",
+    "maker": "Silicon Labs",
+    "serial": "6"
+   }
+  ],
+  "rows": [
+   {
+    "port": "COM4",
+    "unknown": true
+   }
+  ],
+  "says": [
+   "USB serial port: a radio, a cable or something else | COM4"
+  ]
+ },
+ {
+  "id": "an FTDI cable whose serial number spells a model",
+  "system": "Linux",
+  "sure": "assumed",
+  "from": "FTDI numbers are FT and six characters",
+  "ports": [
+   {
+    "name": "/dev/ttyUSB0",
+    "vid": 1027,
+    "pid": 24577,
+    "product": "FT232R USB UART",
+    "maker": "FTDI",
+    "serial": "FT891AB2",
+    "iface": 0
+   }
+  ],
+  "rows": [
+   {
+    "port": "/dev/ttyUSB0",
+    "unknown": true
+   }
+  ],
+  "says": [
+   "USB serial port: a radio, a cable or something else | /dev/ttyUSB0"
+  ]
+ },
+ {
+  "id": "a CH340 cable",
+  "system": "Linux",
+  "sure": "source",
+  "from": "this tree",
+  "ports": [
+   {
+    "name": "/dev/ttyUSB0",
+    "vid": 6790,
+    "pid": 29987,
+    "product": "USB Serial",
+    "maker": "QinHeng Electronics",
+    "serial": "",
+    "iface": 0
+   }
+  ],
+  "rows": [
+   {
+    "port": "/dev/ttyUSB0",
+    "unknown": true
+   }
+  ],
+  "says": [
+   "USB serial port: a radio, a cable or something else | /dev/ttyUSB0"
+  ]
+ },
+ {
+  "id": "Digirig that names itself",
+  "system": "Linux",
+  "sure": "source",
+  "from": "this tree",
+  "ports": [
+   {
+    "name": "/dev/ttyUSB0",
+    "vid": 4292,
+    "pid": 60000,
+    "product": "Digirig Mobile",
+    "maker": "Digirig",
+    "serial": "",
+    "iface": 0
+   }
+  ],
+  "rows": [
+   {
+    "port": "/dev/ttyUSB0",
+    "interface": "Digirig Mobile"
+   }
+  ],
+  "says": [
+   "Digirig Mobile | /dev/ttyUSB0"
+  ]
+ },
+ {
+  "id": "an Arduino",
+  "system": "Linux",
+  "sure": "assumed",
+  "from": "its maker's own USB number",
+  "ports": [
+   {
+    "name": "/dev/ttyACM0",
+    "vid": 9025,
+    "pid": 67,
+    "product": "Arduino Uno",
+    "maker": "Arduino",
+    "serial": "7583",
+    "iface": 0
+   }
+  ],
+  "rows": [
+   {
+    "port": "/dev/ttyACM0"
+   }
+  ],
+  "says": [
+   "Arduino Uno | /dev/ttyACM0"
+  ]
+ },
+ {
+  "id": "a phone",
+  "system": "Linux",
+  "sure": "assumed",
+  "from": "a phone in modem mode",
+  "ports": [
+   {
+    "name": "/dev/ttyACM0",
+    "vid": 1256,
+    "pid": 26720,
+    "product": "SAMSUNG_Android",
+    "maker": "SAMSUNG",
+    "serial": "R58M12ABCDE",
+    "iface": 1
+   }
+  ],
+  "rows": [
+   {
+    "port": "/dev/ttyACM0"
+   }
+  ],
+  "says": [
+   "SAMSUNG_Android | /dev/ttyACM0"
+  ]
+ }
+]

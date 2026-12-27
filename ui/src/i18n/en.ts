@@ -9413,8 +9413,18 @@ export const EN = {
   'settings.rigControl.detect.flex.meta':
     '{{ip}} · via SmartSDR CAT on this PC (slice A, TCP 5002)',
   'settings.rigControl.detect.unknownRadio': 'Unknown radio',
-  'settings.rigControl.detect.civ.isCiv': ' · CI-V port — use this one',
-  'settings.rigControl.detect.civ.notCiv': ' · second port, not CI-V',
+  'settings.rigControl.detect.civ.isCiv': ' · CAT port, use this one',
+  'settings.rigControl.detect.civ.notCiv': ' · second port, not for CAT',
+  'settings.rigControl.detect.known': 'Your {{radio}}',
+  'settings.rigControl.detect.looksLike': 'Looks like a {{radio}}, model not known',
+  'settings.rigControl.detect.looksLike.hint': 'Other makers use the same USB chip. Pick your model below.',
+  'settings.rigControl.detect.anySerial': 'USB serial port: a radio, a cable or something else',
+  'settings.rigControl.detect.pair.keying': '{{cat}} is CAT, {{other}} is keying',
+  'settings.rigControl.detect.pair.second': '{{cat}} is CAT, {{other}} is its second port',
+  'settings.rigControl.detect.copy': 'Copy USB details',
+  'settings.rigControl.detect.copy.hint': 'Copies the USB names and numbers of these devices, and the model an Icom writes in its serial number. Not the serial number, your callsign or any port or file path.',
+  'settings.rigControl.detect.copy.done': 'USB details copied.',
+  'settings.rigControl.detect.copy.failed': 'Could not copy the USB details.',
   'settings.rigControl.detect.interface':
     'This is an interface cable, not a radio — pick your rig in <em>Rig Model</em> below. {{note}}',
   'settings.rigControl.detect.noModel':

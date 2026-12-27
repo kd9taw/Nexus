@@ -199,11 +199,18 @@ Open. No other national band plans are modelled.
 
 Click **Detect** in [Settings ▸ Radio ▸ Rig & CAT](https://github.com/kd9taw/Nexus/blob/main/docs/guide/settings-reference.md#rig--cat). Nexus reads
 USB descriptors: if the bridge-chip vendor ID matches Silicon Labs CP210x, FTDI, WCH CH340, or
-Prolific PL2303, it gives an OS-aware driver hint. If the USB product string matches a known
-model name (e.g. `IC-7300`), it fills in the Hamlib model. It also tries to pair the audio codec
+Prolific PL2303, it gives an OS-aware driver hint. If the radio names itself over USB (`IC-705`,
+`QMX`, or an Icom such as the IC-7300 that writes its model in its USB serial number), it fills in
+the Hamlib model. A radio you have already set up is listed under your own name for it. Two serial
+ports on one Silicon Labs chip are listed as "Looks like a Yaesu", with which port is CAT and which
+one is keying: the model is not known, so you pick it. Detect opens no port and sends nothing. It also tries to pair the audio codec
 by matching USB product strings, falling back to any device whose name contains `USB Audio` or
 `USB Codec`. On a generic cable (e.g. a CH340 cable reporting only "USB Serial") you get the
 serial port and audio suggestion but must pick the rig model yourself.
+
+**Copy USB details**, under the list, copies what USB says about these devices: names and numbers
+only, and the model an Icom writes in its serial number. The serial number, your callsign and any
+port or file path are left out.
 
 ### Can I share the radio with WSJT-X while running Nexus?
 

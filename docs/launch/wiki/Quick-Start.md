@@ -108,10 +108,14 @@ rigs, for FlexRadios on your network and for an SDR program's TCI server on this
 computer. What you see depends on the radio:
 
 - **A named USB rig** (Icom IC-705 / IC-7300 class, and other radios that report
-  their model in the USB descriptor) shows up as a row like *"IC-7300 on COM4"* —
+  their model over USB) shows up as a row like *"Icom IC-7300 on COM4"* —
   one click fills the Hamlib model, serial port, and paired audio device together.
+- **A Yaesu with two ports** (FTDX10, FT-991A, FT-710 class) shows as *"Looks like a
+  Yaesu, model not known"* with *"COM5 is CAT, COM6 is keying"*. One click takes
+  the CAT port; pick the model from the dropdown.
 - **A bridge-chip cable** (CH340, FTDI, CP210x, or Prolific reporting only "USB
-  Serial") can't tell Nexus what radio is on the far end. The row fills the port
+  Serial") can't tell Nexus what radio is on the far end, or whether it is a radio
+  at all, and the row says so. It fills the port
   and audio and names the chip, but leaves the **model blank** — pick your rig
   from the dropdown. If Windows is missing the chip's driver, Nexus shows the
   download link.

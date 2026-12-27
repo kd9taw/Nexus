@@ -30079,6 +30079,14 @@ button.sat-chip:disabled {
 .wizard-detect-row.sel {
   border-color: var(--accent);
 }
+/* A radio's second port: shown, not a button. */
+.wizard-detect-row.other {
+  background: none;
+  cursor: default;
+}
+.wizard-detect-note {
+  display: block;
+}
 
 /* --- AI CW decoder (beta) panel: styled like the DECODE panel it sits beside. --- */
 .cw-ai-beta {

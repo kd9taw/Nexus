@@ -7,6 +7,7 @@ import { JS8_UNJOINABLE_GROUPS } from '../js8Vocab'
 import { js8CqTextRefused } from '../js8Compose'
 import { confirmDialog } from '../confirm'
 import { DraftNumberInput } from './DraftNumberInput'
+import { CopyUsbDetails, detectedName, detectedPair, detectedRows, detectedSide, isLikeness, offersCat } from './detectedRigs'
 import { JtdxDecoderFields } from './JtdxDecoderFields'
 import { checkRigForm, blocks, netRigctlSerialPort, dataModePickerShown, APRS_DATA_FM_MODELS, ICOM_LAN_MODELS, NATIVE_CIV_MODELS, NO_CAT_PTT_TRANSCEIVERS, nativeCivBlockedReason, civAddrFieldShown, parseCivAddr, type RigCheck } from '../rigFormChecks'
 import {
@@ -5031,23 +5032,16 @@ export function SettingsPanel({
                         </button>
                       </li>
                     ))}
-                    {detected.map((r, i) => (
+                    {detectedRows(detected).map((r, i) => (
                       <li className="rig-detect" key={`${r.portName}-${i}`}>
                         <div className="rig-detect-main">
                           <span className="rig-detect-name">
-                            {r.interfaceName ??
-                              r.suggestedModelName ??
-                              (r.product || t('settings.rigControl.detect.unknownRadio'))}
+                            {detectedName(r)}
                           </span>
                           <span className="rig-detect-meta">
-                            {r.portName} · {r.chip}
-                            {/* Dual-UART Icoms (IC-7610/9700) show up as TWO rows that both
-                                say the rig's name — the A/B tag is the only tie-breaker. */}
-                            {r.civSide === true
-                              ? t('settings.rigControl.detect.civ.isCiv')
-                              : r.civSide === false
-                                ? t('settings.rigControl.detect.civ.notCiv')
-                                : ''}
+                            {/* A radio with two ports is one row that says which is which. */}
+                            {detectedPair(r) ?? r.portName} · {r.chip}
+                            {detectedPair(r) ? '' : detectedSide(r)}
                             {/* The suggestion is a device NAME (that is what gets stored);
                                 show its human label so the Linux row reads
                                 "USB AUDIO CODEC", not "plughw:CARD=CODEC,DEV=0". */}
@@ -5070,7 +5064,12 @@ export function SettingsPanel({
                               />
                             </span>
                           )}
-                          {!r.suggestedModel && !r.interfaceName && (
+                          {isLikeness(r) ? (
+                            <span className="rig-detect-interface">
+                              {t('settings.rigControl.detect.looksLike.hint')}
+                            </span>
+                          ) : null}
+                          {!r.suggestedModel && !r.interfaceName && offersCat(r) && !isLikeness(r) && (
                             <span className="rig-detect-nomodel">
                               <T k="settings.rigControl.detect.noModel" tags={{ em: <em /> }} />
                             </span>
@@ -5089,13 +5088,17 @@ export function SettingsPanel({
                             </span>
                           )}
                         </div>
-                        <button type="button" className="settings-save" onClick={() => applyDetectedRig(r)}>
-                          {t('settings.rigControl.detect.use')}
-                        </button>
+                        {/* A second port never answers CAT, so it is not offered. */}
+                        {offersCat(r) && (
+                          <button type="button" className="settings-save" onClick={() => applyDetectedRig(r)}>
+                            {t('settings.rigControl.detect.use')}
+                          </button>
+                        )}
                       </li>
                     ))}
                   </ul>
                 )}
+                <CopyUsbDetails rigs={detected} buttonClass="settings-refresh" hintClass="settings-hint" />
                 <Help k="settings.rigControl.detect.hint" />
               </SettingsField>
 
