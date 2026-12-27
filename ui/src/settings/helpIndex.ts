@@ -252,6 +252,7 @@ export const HELP_INDEX: readonly HelpEntry[] = [
   { name: 'settings.rigControl.split.hint', at: 'rig-more', label: 'settings.rigControl.split.label' },
   { name: 'settings.rigControl.subRead.hint', at: 'rig-more', label: 'settings.rigControl.subRead.label' },
   { name: 'settings.rigControl.wheel.hint', at: 'rig-more', label: 'settings.rigControl.wheel.label' },
+  { name: 'settings.rigControl.zeroLower.hint', at: 'rig-more', label: 'settings.rigControl.zeroLower.label' },
   { name: 'settings.rigControl.icomNative.icomlan', at: 'rig-advanced', label: 'settings.rigControl.icomNative.label' },
   { name: 'settings.rigControl.icomNative.hint', at: 'rig-advanced', label: 'settings.rigControl.icomNative.label' },
   { name: 'settings.rigControl.civAddr.hint', at: 'rig-advanced', label: 'settings.rigControl.civAddr.label' },

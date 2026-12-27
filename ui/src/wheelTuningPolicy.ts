@@ -35,6 +35,13 @@ export function clampWheelTarget(hz: number, fromHz: number, committedHz: number
   return { hz: edge, hitEdge: true }
 }
 
+/** The dial with every digit below the one worth `stepHz` at 0 (Settings ▸ Zero the lower digits), taken from the
+ * digits on screen, which end at 10 Hz: 14.074996 reads 14.07500. Integer Hz in, integer Hz out. */
+export function withLowerDigitsZero(hz: number, stepHz: number): number {
+  const shown = Math.round(hz / 10) * 10
+  return shown - (shown % stepHz)
+}
+
 /** #273 — move `steps` whole steps of `stepHz` from `fromHz`, the FIRST one landing on the step
  * grid, the way a rig's VFO rounds on its first click. From 14.110.250 at 1 kHz: +1 → 14.111.000,
  * −1 → 14.110.000, +10 → 14.120.000 (rounded, then nine more). A dial already on the grid moves

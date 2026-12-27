@@ -37,6 +37,7 @@ not_transmitting! {
     date_format,
     scale_digits_pct,
     wheel_tune_sensitivity,
+    zero_lower_digits,
     announce_verbosity,
     alternate_erase_button,
     erase_decodes_after_band_change,

@@ -87,7 +87,9 @@ panel of its own in ⊞ Panels.
 **VFO A** is the dial. Nexus keeps reading the radio, so spin the rig's knob and the
 frequency follows. To tune from the screen, scroll over a digit, click its top
 half to step it up or its bottom half to step it down, or click **MHz** (or press Enter)
-and type a frequency. The band button beside it opens the band menu. **VFO B** shows where
+and type a frequency. The last digit is 10 Hz. **Zero the lower digits**, in Settings ▸ Radio ▸
+More radio settings, also sets the digits to the right of the one you step to zero; it is off
+until you turn it on. The band button beside it opens the band menu. **VFO B** shows where
 the rig transmits when you work split. With split off it shows the frequency VFO B is set to on
 an Icom with **Native Icom CI-V (early access)** turned on (Settings ▸ Radio ▸ More radio settings ▸
 Advanced; it is off by default) or on the Icom network connection, on an SDR program over TCI, and the Sub receiver on
@@ -115,9 +117,16 @@ each spotted SSB station. The calls are placeholders.*
 
 **The tuning row.** **◄◄ ◄ ► ►►** step the dial, by the step in the menu beside them and
 by ten times it. **A**, **B** and **⇄** pick and swap the VFOs. **RIT** and **XIT** have
-**−** and **+**; click the name to clear one. **MEM** recalls your starred
-[Memories](memories.md): **＋** saves the frequency you are on and **≡** opens the
-Memories screen. **📢** spots a callsign to the DX cluster. **● REC** records the received
+**−** and **+**; click the name to clear one. With more than one radio, each keeps its own
+RIT and XIT, and they are shown again when you come back to it. Nexus shows only what it set
+itself since it started: one turned at the radio's own knob is not seen, and Nexus can show an
+XIT the radio has lost, for example because it was switched off and on. So after you come back
+to a radio you left with XIT on, transmit opens only where you may transmit both with that XIT
+and without it. If it is locked, press **−** or **+** beside **XIT** to send it again, or click
+**XIT** to turn it off. After any press of XIT, wait a second before you key: an over started at
+once can go out off frequency by the XIT amount. **MEM** recalls your starred
+[Memories](memories.md): **＋** saves the frequency you are on and **≡** opens the Memories
+screen. **📢** spots a callsign to the DX cluster. **● REC** records the received
 audio (see [Record a QSO](#record-a-qso)).
 
 **The scope** is a fast display split into a trace and a scrolling waterfall. With a radio

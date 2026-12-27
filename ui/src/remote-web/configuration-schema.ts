@@ -278,6 +278,7 @@ export const SETTINGS_KEYS = [
   'alertContinents',
   'alertEntities',
   'wheelTuneSensitivity',
+  'zeroLowerDigits',
   'announceVerbosity',
   'soundTxState',
   'soundDecodeTick',
@@ -410,6 +411,8 @@ export const NEWER_SETTINGS = {
   dateFormat: '',
   // …and one that predates the scale digits' size draws them at the size UI scale gives: 100 %.
   scaleDigitsPct: 100,
+  // …and one that predates zeroing the lower digits leaves them: that setting off.
+  zeroLowerDigits: false,
   // …and one that predates "my bands" hides no band.
   hiddenBands: [],
   // …and one that predates added bands adds none.
@@ -759,6 +762,7 @@ export const SETTINGS_SHAPES = {
   "alertContinents": "array",
   "alertEntities": "array",
   "wheelTuneSensitivity": "number",
+  "zeroLowerDigits": "boolean",
   "announceVerbosity": "string",
   "soundTxState": "boolean",
   "soundDecodeTick": "boolean",

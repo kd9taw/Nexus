@@ -513,7 +513,7 @@ impl Engine {
                 both_sides(emission) && both_sides(emission - xit)
             } else {
                 both_sides(emission)
-            };
+            } && (self.xit_instead_mhz().iter()).all(|other| both_sides(emission + other));
         TxSourceVerdict {
             source: ReceiverId::Sub,
             emission_mhz: emission,
@@ -636,6 +636,33 @@ mod tests {
 
     fn near(a: Option<f64>, b: f64) -> bool {
         a.is_some_and(|a| (a - b).abs() < 1e-9)
+    }
+
+    /// On the Sub with no uplink word commanded, both sides of the carrier are judged at every XIT the
+    /// radio may still have from before a change of radio.
+    #[test]
+    fn a_sub_uplink_of_unknown_side_is_judged_with_a_remembered_xit() {
+        for remembered in [false, true] {
+            let tp = tempo_core::doppler::Transponder {
+                uplink_centre_hz: 144_103_500,
+                downlink_centre_hz: 435_640_000,
+                ..VV_BIRD
+            };
+            let mut e = sat_pass(3090, "general", "digital", tp);
+            let rode = loop_applies_sat_split(&mut e, SatCatBackend::NativeCiv);
+            assert_eq!(rode, Some("Sub"), "scene");
+            e.request_sideband_override(Some("USB"));
+            e.request_xit(-3_000);
+            assert_eq!(e.take_xit_apply(), Some(-3_000));
+            e.xit_written(-3_000, crate::engine::XitAnswer::Taken);
+            if remembered {
+                e.take_up_clarifiers();
+            }
+            e.request_xit(0);
+            assert!(e.tx_frequency_allowed(), "scene: above the carrier");
+            // 144.1005 with the XIT: the lower side reaches the CW-only segment.
+            assert_eq!(e.tx_allowed(), !remembered);
+        }
     }
 
     /// D2 + D7 — the receiver set comes from the capability table: which receivers exist, and
