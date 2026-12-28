@@ -928,7 +928,7 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
 # reportcard (2026-12-27) joined list 15, the lightest, at one local run's time (about six minutes).
 # screenpopout (2026-12-27) joined list 9, the lightest in CI that day (1489 s with setup), at one local run's time (about a
 # minute and a half).
-# bandmenu (2026-12-27) joined list 9 as well (1542 s with screenpopout and setup), at one local run's time under load (about eight minutes).
+# bandmenu (2026-12-27) joined list 9 as well (1542 s with screenpopout and setup), at one local run's time under load (about eleven minutes with its grid of presses).
 DESKTOP_SHARDS=(
   "radioframestage sstvlayout seamdrag besttimes rotor"
   "menustop1 rttyfit neededrows freestage jtty cardplace1 wxcards"
