@@ -5720,11 +5720,13 @@ pub(crate) mod tests {
                 .any(|l| l.contains("PTT on via VOX (CAT keying with no CAT link; nothing sent)")),
             "{captured:#?}"
         );
+        // A line that names no port may be this one's too: only another radio's port clears a line.
         assert!(
-            !mine
+            !captured
                 .iter()
+                .filter(|l| l.contains(&link) || !l.contains("s :"))
                 .any(|l| l.contains("W1AW") || l.contains("KY") || l.contains("0570000")),
-            "the trace wrote a callsign, keyer text or a raw value: {mine:#?}"
+            "the trace wrote a callsign, keyer text or a raw value: {captured:#?}"
         );
     }
 
