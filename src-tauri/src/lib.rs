@@ -754,8 +754,8 @@ type AuroraCache = Arc<Mutex<Option<(std::time::Instant, propagation::live::auro
 type Kc2gCache = Arc<Mutex<Kc2gHeld>>;
 #[derive(Default)]
 struct Kc2gHeld {
-    /// When KC2G was last asked, answered or not (unix seconds).
-    asked: Option<i64>,
+    /// When KC2G was last asked (unix seconds), and how long to wait from then.
+    asked: Option<(i64, i64)>,
     /// The last good set, and when it was fetched.
     set: Option<(i64, Vec<propagation::MufStation>)>,
 }
@@ -21499,8 +21499,8 @@ async fn get_solar_indices(
 }
 
 /// Real-time KC2G ionosonde MUF/foF2 station fixes for the Connect map's MUF
-/// overlay: [`kc2g_kept`], so never more than one request in [`KC2G_ASK_SECS`]
-/// however many windows, maps and Remote pages ask.
+/// overlay: [`kc2g_kept`], so one request every [`KC2G_ASK_SECS`] serves all the
+/// windows, maps and Remote pages that ask.
 #[tauri::command]
 async fn get_kc2g_muf(cache: State<'_, Kc2gCache>) -> Result<Vec<propagation::MufStation>, String> {
     let cache = cache.inner().clone();
@@ -21513,13 +21513,15 @@ async fn get_kc2g_muf(cache: State<'_, Kc2gCache>) -> Result<Vec<propagation::Mu
     .map_err(|e| e.to_string())
 }
 
-/// How long Nexus waits between two requests to KC2G, a volunteer's server: 15 minutes, whether
-/// the last one was answered or not.
+/// How long Nexus waits after KC2G, a volunteer's server, has answered before it asks again.
 const KC2G_ASK_SECS: i64 = 900;
+/// And after a request that failed: sooner, since Nexus often starts before the network is up, but
+/// never at once.
+const KC2G_RETRY_SECS: i64 = 300;
 
 /// The ionosonde stations Nexus holds, asked of KC2G first (`fetch`) when the last request is
-/// [`KC2G_ASK_SECS`] old or there was none. A failed request counts as one and keeps the last good
-/// set; empty if there never was one (never fabricated).
+/// [`KC2G_ASK_SECS`] old ([`KC2G_RETRY_SECS`] if it failed) or there was none. A failed request
+/// keeps the last good set; empty if there never was one (never fabricated).
 ///
 /// The lock is held through the request, so callers that arrive together share its answer. Every
 /// station's age was measured when its set was fetched, so what is handed out is older by the time
@@ -21536,10 +21538,11 @@ fn kc2g_kept(
     let at = now();
     if held
         .asked
-        .is_none_or(|asked| (at - asked).abs() >= KC2G_ASK_SECS)
+        .is_none_or(|(asked, wait)| (at - asked).abs() >= wait)
     {
-        held.asked = Some(at);
+        held.asked = Some((at, KC2G_RETRY_SECS));
         if let Ok(v) = fetch() {
+            held.asked = Some((at, KC2G_ASK_SECS));
             held.set = Some((now(), v));
         }
     }
@@ -75325,16 +75328,31 @@ mod tests {
         );
     }
 
-    /// A request that failed is not repeated for fifteen minutes either: with nothing held the
-    /// answer is empty, else it is the last good set, grown older.
+    /// A request that failed is repeated after five minutes, not at once and not after fifteen
+    /// (Nexus often starts before the network is up): with nothing held the answer is empty, else
+    /// it is the last good set, grown older. A good answer brings the fifteen minutes back.
     #[test]
     fn a_kc2g_server_that_does_not_answer_is_not_asked_again_at_once() {
         assert_eq!(
-            kc2g_calls(&[(0, false), (30, true), (899, true), (900, true)]),
-            [(None, 1), (None, 1), (None, 1), (Some(60), 2)]
+            kc2g_calls(&[
+                (0, false),
+                (299, true),
+                (300, false),
+                (599, true),
+                (600, true),
+                (900, true)
+            ]),
+            [
+                (None, 1),
+                (None, 1),
+                (None, 2),
+                (None, 2),
+                (Some(60), 3),
+                (Some(360), 3)
+            ]
         );
         assert_eq!(
-            kc2g_calls(&[(0, true), (900, false), (930, true), (1800, true)]),
+            kc2g_calls(&[(0, true), (900, false), (930, true), (1200, true)]),
             [(Some(60), 1), (Some(960), 2), (Some(990), 2), (Some(60), 3)]
         );
     }
