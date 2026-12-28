@@ -773,6 +773,10 @@ describe('⛔ beside a radio on VOX that hears the speakers', () => {
     expect(await over({ rigKeyed: true }), 'an alert just before it').toBe(0)
     await pass(3000)
     expect(await over({ rigKeyed: true }), 'three seconds on').toBe(2)
+    // The 3 seconds from below: a radio that tells of its key late is still inside them.
+    alert()
+    await pass(2600)
+    expect(await over({ rigKeyed: true }), 'just under three seconds on').toBe(0)
   })
 })
 

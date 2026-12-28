@@ -3195,8 +3195,16 @@ is not there while the sounds can play.
     | The radio reports its key to Nexus | a quarter to half a second | about 1.4 seconds, longer if the radio answers slowly |
     | The radio does not report it | a quarter to half a second | to its end, up to 10 seconds, and several alerts one after another |
 
-  After that over the TX / RX earcon stays silent, so one sound does not start over after over. These
-  can still key the radio more than once:
+  After that over the TX / RX earcon stays silent, so most sounds key the radio only once. **Two things
+  can still key it over and over, without end, with nobody there:**
+    - **A radio that is slow to report its key.** If it takes about 2 seconds or more to tell Nexus
+      that it is keyed, Nexus can learn of the over too late to leave the earcon out. The earcon then
+      keys the radio again, and so on, for as long as the TX / RX earcon is on.
+    - **A screen reader that speaks through the speakers.** Nexus has it say "Transmitting" and
+      "Receiving" each time the radio changes over, also with every alert sound switched off. On a
+      radio that reports its key, those words can key it again each time.
+
+  These can key the radio more than once, and then end:
     - **A file with pauses in it** can key the radio again after each pause that is longer than the VOX
       delay, until the file ends: in a simulation, up to 20 times for one file of 10 seconds. This
       happens whether or not the radio reports its key, because overs that short can end before Nexus
@@ -3205,8 +3213,6 @@ is not there while the sounds can play.
       seconds for up to a minute, and each one can key the radio.
     - **A JS8 sound** (Settings ▸ JS8 ▸ Sounds) is not an alert sound, so the earcon still plays after
       an over it keyed, and can key the radio once more.
-    - **A radio that answers very slowly**, about 2 seconds or more after Nexus asks for its key: Nexus
-      can then learn of the over too late to leave the earcon out, and it can key the radio again.
 
   To avoid all of this, use headphones, or turn VOX off when you do not need it.
 - If the checks are answered too slowly, as they can be on a busy computer, the sound is cut
@@ -3218,10 +3224,13 @@ is not there while the sounds can play.
   ended. Nexus starts no sound while it sees the radio transmitting. A file or the voice plays
   only after an over that Nexus keyed; after one you key at the radio itself you hear the standard
   tone, or nothing if you keyed it within about 3 seconds of any alert sound, this one included."
-  That way a sound that keyed the radio through VOX does not start the next one. Nexus cannot tell
+  That way a sound that keyed the radio through VOX does not start the next one, unless the radio is
+  slow to report its key, as above. Nexus cannot tell
   such an over from one you key yourself, so in quick exchanges with a foot switch or a paddle at
   the radio some of your overs end without the tone, also when VOX is off. An over that Nexus keyed
-  always ends with it, and no other alert is left out.
+  still ends with it, and no other alert is left out. A file or the voice, though, is not heard when
+  the radio is keyed again within about 0.6 seconds of such an over, because Nexus first checks that
+  the radio is off the air.
 - **Decode-batch tick** — "A soft tick each cycle new signals are decoded — the
   band's rhythm, eyes-free."
 - **CW turn sound** — "A short rising chirp when the CW turn cue says it is your
