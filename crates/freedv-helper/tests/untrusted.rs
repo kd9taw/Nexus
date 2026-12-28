@@ -56,6 +56,78 @@ fn it_wants_one_greeting_first_and_in_its_own_version() {
     let [a, b] = VERSION.to_le_bytes();
     widening.send(HELLO, &[a, b, 2]);
     is_fatal(widening, "widening");
+    // Our own version with something missing or added is no HELLO of ours.
+    for wrong in [&[a, b][..], &[a, b, 0, 0]] {
+        let mut h = Helper::silent();
+        h.send(HELLO, wrong);
+        is_fatal(h, "widening");
+    }
+}
+
+/// A later version may say more in its HELLO, or less. It is told which version this is.
+#[test]
+fn a_greeting_of_another_version_is_told_so_whatever_its_length() {
+    let [a, b] = (VERSION + 1).to_le_bytes();
+    for length in [2, 4, 40, MAX_PAYLOAD] {
+        let mut hello = vec![9; length];
+        hello[..2].copy_from_slice(&[a, b]);
+        let mut h = Helper::silent();
+        h.send(HELLO, &hello);
+        let words = format!("version {} asked for, this is {VERSION}", VERSION + 1);
+        is_fatal(h, &words);
+    }
+}
+
+/// Byte for byte as the tables in the header of `protocol.rs` have it.
+#[test]
+fn the_answers_are_laid_out_as_the_header_says() {
+    let ready = Ready {
+        protocol: 0x0201,
+        library: (3, 4),
+        callsign: true,
+        speech_rate: 48_000,
+        program: "1.2".into(),
+    };
+    let bytes = [&[1, 2, 3, 4, 1, 0x80, 0xbb, 0, 0][..], b"1.2"].concat();
+    assert_eq!(ready.encode(), bytes);
+    assert_eq!(Ready::decode(&bytes), Some(ready));
+
+    let status = Status {
+        in_sync: false,
+        over_ended: false,
+        call_uncertain: false,
+        mistuned: -1,
+        snr_db: 1.0,
+        offset_hz: -2.0,
+    };
+    let bytes = |flags| vec![flags, 0xff, 0, 0, 0x80, 0x3f, 0, 0, 0, 0xc0];
+    let all = [
+        (
+            1,
+            Status {
+                in_sync: true,
+                ..status
+            },
+        ),
+        (
+            2,
+            Status {
+                over_ended: true,
+                ..status
+            },
+        ),
+        (
+            4,
+            Status {
+                call_uncertain: true,
+                ..status
+            },
+        ),
+    ];
+    for (flags, status) in all {
+        assert_eq!(status.encode(), bytes(flags));
+        assert_eq!(Status::decode(&bytes(flags)), Some(status));
+    }
 }
 
 /// What it says it is, in the greeting and on the command line, where it also starts nothing.
@@ -295,6 +367,21 @@ fn late_audio_is_thrown_away_and_counted() {
     end_of(&mut child);
 }
 
+/// Too many frames at once: the audio of both directions goes, also speech that is not late.
+#[test]
+fn too_many_frames_cost_the_audio_of_both_directions() {
+    let (mut h, _) = Helper::ready(false);
+    h.send(TX_BEGIN, b"W1AW");
+    let speech = frame(TX_SPEECH, 1, &[0; SPEECH_SAMPLES * 2]);
+    let tiny = frame(RX_AUDIO, 2, &[0; 2]);
+    // In one write, so that they come faster than speech can be worked on.
+    h.raw(&[speech.repeat(20), tiny.repeat(400)].concat());
+    let (said, lost) = h.settle();
+    let answered = said.iter().filter(|f| f.kind == TX_MODEM).count() as u32;
+    assert_eq!(answered + lost[1], 20);
+    assert!(lost[1] > 0 && lost[0] > 0, "{lost:?}");
+}
+
 /// Two hundred megabytes of audio with nobody reading take it nowhere, and a flood of frames that
 /// cannot be thrown away ends it.
 #[cfg(target_os = "linux")]
@@ -329,18 +416,61 @@ fn a_flood_does_not_fill_the_memory() {
     assert_eq!(end_of(&mut child).code(), Some(2));
 }
 
-/// Its stderr is for a person to read. Two lines an over and no more, whatever the audio.
+/// Nobody reads its stderr. It says nothing there, however many overs and changes of frequency, so
+/// it never gets stuck on it. And its stdout is read, so every frame is answered.
 #[test]
-fn it_says_little_on_stderr() {
+fn it_is_silent_on_stderr_and_needs_nobody_there() {
     let mut quiet = command();
     quiet.stderr(Stdio::piped());
     let mut h = Helper::from(quiet);
-    h.greet(false);
+    h.greet(true);
     let stderr = h.child.stderr.take().unwrap();
     let air = h.over("W1AW", &speech(4));
     h.hear(&air);
-    h.over("W1AW", &[]);
-    h.close();
-    let text = std::io::read_to_string(stderr).unwrap();
-    assert!(text.lines().count() <= 6, "{text}");
+    // rade_c has 107 bytes to say each time it opens a modem, and a pipe holds 64 kB.
+    for n in 0..1_000 {
+        if n % 2 == 0 {
+            h.send(RX_RESET, &[]);
+        } else {
+            h.over("W1AW", &[]);
+        }
+        h.settle();
+    }
+    let (took, status) = h.close();
+    assert_eq!(status.code(), Some(0));
+    assert!(took < AT_ONCE, "{took:?}");
+    assert_eq!(std::io::read_to_string(stderr).unwrap(), "");
+}
+
+/// Neither its stderr nor its stdout has any room, and the first over is running.
+#[test]
+fn closing_stdin_ends_it_at_once_when_both_pipes_are_full() {
+    let mut best = Duration::MAX;
+    for _ in 0..4 {
+        let (_unread, stderr) = full_pipe();
+        let mut child = command().stderr(stderr).spawn().unwrap();
+        let mut stdin = child.stdin.take().unwrap();
+        stdin.write_all(&frame(HELLO, 0, &hello(true))).unwrap();
+        stdin.write_all(&frame(TX_BEGIN, 1, b"W1AW")).unwrap();
+        for n in 0..200 {
+            let speech = frame(TX_SPEECH, n, &[0; SPEECH_SAMPLES * 2]);
+            stdin.write_all(&speech).unwrap();
+            // Slow enough that few are thrown away: the answers must fill the pipe.
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let start = Instant::now();
+        drop(stdin);
+        assert_eq!(end_of(&mut child).code(), Some(0));
+        best = best.min(start.elapsed());
+        let mut unread = Vec::new();
+        let mut stdout = child.stdout.take().unwrap();
+        stdout.read_to_end(&mut unread).unwrap();
+        let full = if cfg!(target_os = "linux") {
+            60_000
+        } else {
+            4_000
+        };
+        assert!(unread.len() >= full, "only {} bytes", unread.len());
+    }
+    assert!(best < AT_ONCE, "{best:?}");
 }

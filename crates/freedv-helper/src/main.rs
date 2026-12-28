@@ -21,6 +21,10 @@ mod callsign;
 #[path = "no_callsign.rs"]
 mod callsign;
 #[cfg(freedv_built)]
+mod doubt;
+#[cfg(freedv_built)]
+mod end;
+#[cfg(freedv_built)]
 mod inbox;
 #[cfg(freedv_built)]
 mod modem;

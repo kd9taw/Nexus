@@ -5,6 +5,7 @@
 //! stuck on a stdout that nobody reads. The price is that something must give when too much comes:
 //! see "Too slow, too much, wrong" in [`crate::protocol`].
 
+use crate::end::end;
 use crate::protocol::*;
 use std::collections::VecDeque;
 use std::io::{self, Read};
@@ -15,7 +16,7 @@ const MAX_WAIT_MS: usize = 1_000;
 
 /// A frame from Nexus, its length checked and nothing else.
 pub enum Message {
-    Hello { protocol: u16, widening: u8 },
+    Hello { protocol: u16, rest: Vec<u8> },
     RxAudio(Vec<i16>),
     RxReset,
     TxBegin(Vec<u8>),
@@ -32,9 +33,9 @@ impl Message {
     /// `payload` has a length [`to_program`] allows for `kind`.
     fn new(kind: u8, payload: Vec<u8>) -> Self {
         match (kind, &payload[..]) {
-            (HELLO, &[a, b, widening]) => Self::Hello {
+            (HELLO, &[a, b, ref rest @ ..]) => Self::Hello {
                 protocol: u16::from_le_bytes([a, b]),
-                widening,
+                rest: rest.to_vec(),
             },
             (RX_AUDIO, audio) => Self::RxAudio(to_samples(audio)),
             (TX_BEGIN, _) => Self::TxBegin(payload),
@@ -130,7 +131,7 @@ impl Inbox {
                 // The working thread says so and ends the program, unless nobody reads its stdout.
                 let _ = io::copy(&mut stdin, &mut io::sink());
             }
-            std::process::exit(0);
+            end(0);
         });
         inbox
     }

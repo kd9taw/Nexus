@@ -18,7 +18,7 @@
 //!
 //! | Type | Payload | Answer |
 //! |---|---|---|
-//! | [`HELLO`], first and once | protocol version `u16`, widening `u8` (1 = speech at 48 kHz, 0 = at 16) | one [`READY`] |
+//! | [`HELLO`], first and once | protocol version `u16`, widening `u8` (1 = speech at 48 kHz, 0 = at 16). Every version starts with the first two bytes, whatever follows: another version is told so in the [`FATAL`] | one [`READY`] |
 //! | [`RX_AUDIO`] | 1 to 2048 samples from the radio at 8 kHz | any [`RX_SPEECH`], at most one [`RX_HEARD`], then exactly one [`RX_STATUS`]. During an over of our own: none, it is thrown away |
 //! | [`RX_RESET`] | none | none. Forget the station: after a change of frequency. Not needed after an over of our own |
 //! | [`TX_BEGIN`] | the callsign, 1 to 32 of `0-9 A-Z /` | none, or [`REFUSED`] |
@@ -30,10 +30,10 @@
 //!
 //! | Type | Payload |
 //! |---|---|
-//! | [`READY`] | [`Ready`] |
-//! | [`RX_STATUS`] | [`Status`] |
+//! | [`READY`] | 9 bytes and a text, see below |
+//! | [`RX_STATUS`] | 10 bytes, see below |
 //! | [`RX_SPEECH`] | 40 ms of decoded speech, 640 samples at 16 kHz or 1920 at 48 (see [`Ready::speech_rate`]) |
-//! | [`RX_HEARD`] | a text heard under the signal, 1 to 32 of `0-9 A-Z /`. **Nobody has checked it.** Noise makes one up about once an hour, and it looks like a callsign. It comes again for as long as the station sends |
+//! | [`RX_HEARD`] | a text heard under the signal, 1 to 32 of `0-9 A-Z /`. **Nobody has checked it**, and it can be the call of the station before: see "Whose call it is". It comes again about every 4.5 s for as long as a station sends |
 //! | [`TX_MODEM`] | 320 samples at 8 kHz, 40 ms to put on the air |
 //! | [`TX_EOO`] | 960 samples at 8 kHz, the end-of-over signal |
 //! | [`REFUSED`] | one byte: [`BAD_CALL`], [`NO_OVER`] or [`OVER_RUNNING`] |
@@ -42,20 +42,89 @@
 //!
 //! Nothing is ever sent that does not answer a frame, [`FATAL`] apart.
 //!
+//! | [`READY`], bytes | What |
+//! |---|---|
+//! | 0..2 | protocol version, `u16` |
+//! | 2, 3 | the RADE library's version, major and minor |
+//! | 4 | 1: callsigns are sent and heard. 0: they are not |
+//! | 5..9 | samples a second in [`RX_SPEECH`], `u32` |
+//! | 9.. | the program's own version, text |
+//!
+//! | [`RX_STATUS`], bytes | What |
+//! |---|---|
+//! | 0 | bit 0: in sync. Bit 1: the over has ended. Bit 2: call uncertain. The others are 0; ignore them |
+//! | 1 | `i8`, tuning: +1 the signal is too high to sync, -1 too low, 0 no hint |
+//! | 2..6 | signal to noise in 3 kHz, dB, `f32` |
+//! | 6..10 | Hz from where the signal should be, `f32` |
+//!
+//! [`Ready`] and [`Status`] say more about each.
+//!
+//! # Whose call it is
+//!
+//! * Noise makes up a text about once an hour, and it looks like a callsign.
+//! * **It can be the call of the station before.** This is how the FreeDV library works. When the
+//!   end-of-over signal of one station is not heard, and the next starts within about 1.7 s at nearly
+//!   the same frequency, [`Status::in_sync`] can stay on right through. The first call then comes once
+//!   or twice more, up to 8.4 s into the second station's over; the right one comes after about 5.4 s.
+//!   Measured with the end lost: in 10 of 24 pairs of stations on the same frequency, 8 of 24 at 3 Hz
+//!   apart, 2 of 24 at up to 40 Hz. With the end heard: in none of 72. Ends are often lost on weak
+//!   signals: 1 of 11 at 0 dB, 6 of 11 at -2 dB.
+//! * So `in_sync` staying on does not mean that it is the same station.
+//! * [`Status::call_uncertain`] is set for 12 s when the signal was away for a moment, or its timing
+//!   jumped, with `in_sync` still on. A text in the same answer, and one from before, may then be the
+//!   station before's. Measured on runs that its limits were not chosen by: it was set for 97 of 111
+//!   such wrong calls. **So a call without it can still be wrong**: the others came when the second
+//!   station started within 0.4 s and nearly in step. It was set for none of 832 calls with the end
+//!   heard, nor for any of 104 calls of one steady station down to -4 dB. One station that fades sets
+//!   it too, often on a poor path: it means "cannot tell", never "wrong".
+//!
 //! # Too slow, too much, wrong
 //!
 //! * At most one second of audio waits in each direction. When more comes, all that waits in that
 //!   direction is thrown away and counted in [`PONG`], and the newest is kept: late sound is no use.
 //!   A frame thrown away gets no answer.
+//! * At most [`MAX_WAITING`] frames wait, of all types together. When one more comes, **all the audio
+//!   that waits is thrown away in both directions** and counted, so many tiny frames from the radio
+//!   also cost the speech of an over. If [`MAX_WAITING`] still wait after that: [`FATAL`].
 //! * A frame of an unknown type, of a length its type cannot have, or with byte 1 not 0, a second
-//!   [`HELLO`], another protocol version, or more than [`MAX_WAITING`] frames waiting:
-//!   [`FATAL`], and exit code 2. What came before the bad frame is answered first.
+//!   [`HELLO`], or another protocol version: [`FATAL`]. What came before the bad frame is answered
+//!   first.
+//! * After [`FATAL`] the exit code is 2.
 //!
 //! # The end
 //!
 //! Closing the program's stdin ends it, at once, whatever it is doing and whether or not anybody
-//! reads its stdout. That is the only way to stop it politely and it needs no answer. It also means
-//! that the program cannot outlive Nexus.
+//! reads its stdout or its stderr. That is the only way to stop it politely and it needs no answer.
+//! It also means that the program cannot outlive Nexus. (On Windows this is compiled and not yet run.)
+//!
+//! # Stderr
+//!
+//! A working program writes nothing there, however long it runs. What comes is for a person: the
+//! words of a crash, or of a wrong argument. Nobody has to read it: the program then ends within a
+//! second all the same.
+//!
+//! # Rules for the side that starts it
+//!
+//! The program has no clock and knows no radio.
+//!
+//! 1. **Every deadline is yours**: how long to wait for an answer, the transmit watchdog, and how long
+//!    to hold the transmitter for the last audio.
+//! 2. **Match answers by sequence number.** Drop one that is late or belongs to an over before.
+//! 3. **There is no abort.** To stop transmitting, stop playing what comes back: then send [`TX_END`]
+//!    and drop every answer up to its [`TX_EOO`], or close stdin. Up to one second of speech that
+//!    already waits is answered first.
+//! 4. **An over lasts until [`TX_END`].** Until then [`RX_AUDIO`] gets no answer, so a forgotten
+//!    [`TX_END`] is a receiver that stays silent.
+//! 5. Do not wait for an answer that may never come: a frame thrown away has none, and only [`PONG`]
+//!    counts it.
+//! 6. Send radio audio in pieces of 20 or 40 ms, and none during an over.
+//! 7. Send speech as it is spoken. After a stall of more than a second, all that waits goes at once,
+//!    and the over has a hole.
+//! 8. **Silence sent as speech is a signal of full strength**, about as strong as a voice.
+//! 9. Show a station by [`Status::in_sync`], not by [`Status::over_ended`], which often never comes.
+//!    After an end that was not heard, `in_sync` stays on for another 1.6 to 1.9 s.
+//! 10. Show a call as heard, with its age, and take it away when `in_sync` goes off. Do not log or
+//!     report it unless something else agrees.
 
 // Each side writes one direction and reads the other.
 #![allow(dead_code)]
@@ -130,7 +199,8 @@ pub fn header(
 /// May a frame to the program have this type and payload length?
 pub fn to_program(kind: u8, length: usize) -> bool {
     match kind {
-        HELLO => length == 3,
+        // The version comes first, in every version. What follows is looked at only in our own.
+        HELLO => length >= 2,
         RX_AUDIO => length > 0 && length.is_multiple_of(2),
         // Any length: a wrong callsign is refused, not fatal.
         TX_BEGIN => true,
@@ -225,6 +295,9 @@ pub struct Status {
     pub over_ended: bool,
     /// +1: the signal is too high in audio frequency to sync. -1: too low. 0: no hint.
     pub mistuned: i8,
+    /// A text heard now, or shown from before, can be the call of the station before. See "Whose call
+    /// it is" at the top of this file.
+    pub call_uncertain: bool,
     /// Signal to noise in 3 kHz, in dB. 0 when not in sync.
     pub snr_db: f32,
     /// Hz from where the signal should be. 0 when not in sync.
@@ -236,7 +309,9 @@ impl Status {
 
     pub fn encode(&self) -> Vec<u8> {
         let mut out = vec![
-            u8::from(self.in_sync) | u8::from(self.over_ended) << 1,
+            u8::from(self.in_sync)
+                | u8::from(self.over_ended) << 1
+                | u8::from(self.call_uncertain) << 2,
             self.mistuned as u8,
         ];
         out.extend(self.snr_db.to_le_bytes());
@@ -249,6 +324,7 @@ impl Status {
         Some(Self {
             in_sync: b[0] & 1 != 0,
             over_ended: b[0] & 2 != 0,
+            call_uncertain: b[0] & 4 != 0,
             mistuned: b[1] as i8,
             snr_db: f32::from_le_bytes([b[2], b[3], b[4], b[5]]),
             offset_hz: f32::from_le_bytes([b[6], b[7], b[8], b[9]]),

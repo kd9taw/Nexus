@@ -35,6 +35,21 @@ pub struct rade {
     _private: [u8; 0],
 }
 
+/// Where the receiver stands, from [`rade_get_stats`].
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct rade_stats {
+    pub sync: c_int,
+    /// Where in a stretch of 160 samples the signal's symbols start: as the receiver follows it, and
+    /// as the last moments alone say.
+    pub delta_hat: f32,
+    pub delta_hat_g: f32,
+    pub freq_offset: f32,
+    pub gain: f32,
+    /// The same as [`rade_snrdB_3k_est`].
+    pub snr_est: f32,
+}
+
 /// Speech to features. Opaque.
 #[repr(C)]
 pub struct rade_speech_enc {
@@ -79,7 +94,8 @@ pub const RADE_BWE_OUTPUT_PER_INPUT: usize = 3;
 extern "C" {
     pub fn rade_initialize();
     pub fn rade_finalize();
-    /// `model_file` is ignored but is printed, so it must be a valid C string. Null on failure.
+    /// `model_file` is ignored. Null on failure. What upstream prints on stderr here, and anywhere
+    /// else in this library, is left out when it is built (`quiet/quiet.h`).
     pub fn rade_open(model_file: *mut c_char, flags: c_int) -> *mut rade;
     pub fn rade_close(r: *mut rade);
     pub fn rade_version() -> c_int;
@@ -117,6 +133,7 @@ extern "C" {
     pub fn rade_snrdB_3k_est(r: *mut rade) -> f32;
     /// +1 when the signal is too high in audio frequency to sync, -1 too low, 0 otherwise.
     pub fn rade_mistune(r: *mut rade) -> c_int;
+    pub fn rade_get_stats(r: *mut rade, stats: *mut rade_stats);
 
     pub fn rade_speech_enc_open() -> *mut rade_speech_enc;
     pub fn rade_speech_enc_close(enc: *mut rade_speech_enc);
