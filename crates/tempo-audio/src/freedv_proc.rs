@@ -354,7 +354,10 @@ impl FreedvProc {
     /// There is nothing faster: whoever has to stop at once calls this and throws away what comes.
     ///
     /// [`NotSent::Behind`] leaves the over open and the receiver silent. Ask again, or drop this. A
-    /// new one counts its tries from the beginning, so do not make that a habit. The last audio takes 120 ms to play: hold the transmitter for it.
+    /// new one counts its tries from the beginning, so do not make that a habit.
+    ///
+    /// Take the end-of-over signal before this is dropped: a program that is closed answers no more.
+    /// The last audio takes 120 ms to play: hold the transmitter for it.
     pub fn tx_end(&self) -> Result<u32, NotSent> {
         let mut s = self.shared.lock();
         let asked = s.in_over(TX_END, &[])?;

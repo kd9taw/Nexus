@@ -743,6 +743,29 @@ mod unix {
         }
     }
 
+    /// What it says counts, not the code it ends with, which can be 0 or 2 then. Without a word 2 is
+    /// what the stand-in says that is built where FreeDV is left out.
+    #[test]
+    fn a_fatal_problem_is_reported_whatever_the_exit_code() {
+        for greet in ["", GREET] {
+            for code in [0, 2] {
+                let script = format!(r"{greet}; printf '\211\0\2\0\0\0\0\0oh'; exit {code}");
+                let script = script.trim_start_matches("; ");
+                let it = StandIn::new(&format!("fatal-{code}-{}", greet.len()), script, quiet());
+                let report = wait_for("its end", || {
+                    let r = it.proc().report();
+                    (!matches!(r.helper, Helper::Starting | Helper::Ready)).then_some(r)
+                });
+                let got = (report.helper, report.stopped, report.last_words.as_str());
+                assert_eq!(
+                    got,
+                    (Helper::Restarting, Some(Stopped::Fatal), "oh"),
+                    "{code}"
+                );
+            }
+        }
+    }
+
     /// A program of its own holds its pipes, so that they tell nothing. It is asked for a sign of life
     /// once an hour here, so only a look at the program itself can show it.
     #[test]
