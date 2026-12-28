@@ -34,6 +34,10 @@ struct Locked {
     speaking: Arc<AtomicBool>,
     answer: Arc<AtomicBool>,
     said: Said,
+    /// The longest the screen went between an answer and its next re-assertion, and the longest its
+    /// microphone went between two passes: both the test's own threads, neither Nexus's.
+    paused: Arc<Mutex<Duration>>,
+    unspoken: Arc<Mutex<Duration>>,
     ticks: Ticks,
     _listening: watch::Sender<bool>,
 }
@@ -136,18 +140,24 @@ impl Locked {
             ask(&s.main, "set_tx_enabled", json!({ "enabled": true }))
                 == Ok(json!({ "ran": "set_tx_enabled" }))
         });
-        let speaking = speak(&headset);
+        let (speaking, unspoken) = speak(&headset);
         let answer = Arc::new(AtomicBool::new(false));
         let said: Said = Arc::default();
+        let paused = Arc::new(Mutex::new(Duration::ZERO));
         {
-            let (main, done, answer, said) = (
+            let (main, done, answer, said, paused) = (
                 s.main.clone(),
                 done.clone(),
                 answer.clone(),
                 Arc::clone(&said),
+                Arc::clone(&paused),
             );
             std::thread::spawn(move || {
                 while !done.load(Ordering::SeqCst) {
+                    if let Some(&(last, _)) = lock_of(&said).last() {
+                        let mut paused = lock_of(&paused);
+                        *paused = paused.max(last.elapsed());
+                    }
                     let still = answer.swap(false, Ordering::SeqCst);
                     let answered = ask(&main, "hold_ptt_lock", json!({ "stillTalking": still }));
                     lock_of(&said).push((Instant::now(), answered));
@@ -167,6 +177,8 @@ impl Locked {
             speaking,
             answer,
             said,
+            paused,
+            unspoken,
             ticks,
             _listening: listening,
         };
@@ -181,6 +193,17 @@ impl Locked {
         let ticks = self.ticks.lock().unwrap();
         let since: Vec<_> = ticks.iter().filter(|(at, ..)| *at >= from).collect();
         since.len() > 10 && since.iter().all(|&&(_, armed, keyed)| armed && keyed)
+    }
+
+    /// ⛔ The test's own part of keeping the Lock on: never [`PRESS_GAP`] without a re-assertion, nor
+    /// without its voice. Where the PC kept it from that, it says so, and fails all the same.
+    fn never_held_up(&self) {
+        let (paused, unspoken) = (*lock_of(&self.paused), *lock_of(&self.unspoken));
+        assert!(
+            paused < PRESS_GAP && unspoken < PRESS_GAP,
+            "the test itself was held: its screen for {paused:?}, its microphone for {unspoken:?}, \
+             and the over ends after {PRESS_GAP:?} without either"
+        );
     }
 
     /// When the over first came off the air at the shack after `from`.
@@ -254,14 +277,22 @@ fn within(what: &str, mut done: impl FnMut() -> bool) {
 /// pass the scheduler holds up catches up as a capture buffer would. Handing over 10 ms a pass fell
 /// behind real time by every late wake-up (0.13 to 0.62 s on a loaded box, measured 2026-10-19),
 /// and audio later than the station's lead-in is dropped at both ends, so the over ended at its
-/// 200 ms gap before the guard under test.
-fn speak(headset: &Arc<tempo_client::audio_road::StandIn>) -> Arc<AtomicBool> {
+/// 200 ms gap before the guard under test. With it, the longest it went between two passes.
+fn speak(
+    headset: &Arc<tempo_client::audio_road::StandIn>,
+) -> (Arc<AtomicBool>, Arc<Mutex<Duration>>) {
     let speaking = Arc::new(AtomicBool::new(true));
-    let (rings, on) = (headset.rings.clone(), speaking.clone());
+    let unspoken = Arc::new(Mutex::new(Duration::ZERO));
+    let (rings, on, longest) = (headset.rings.clone(), speaking.clone(), unspoken.clone());
     std::thread::spawn(move || {
         let began = Instant::now();
         let mut n = 0usize;
+        let mut last = began;
         while on.load(Ordering::SeqCst) {
+            let since = std::mem::replace(&mut last, Instant::now()).elapsed();
+            let mut longest = lock_of(&longest);
+            *longest = longest.max(since);
+            drop(longest);
             let due = (began.elapsed().as_micros() * 48_000 / 1_000_000) as usize;
             rings.captured((n..due).map(|i| {
                 let t = i as f32 / 48_000.0;
@@ -271,7 +302,7 @@ fn speak(headset: &Arc<tempo_client::audio_road::StandIn>) -> Arc<AtomicBool> {
             std::thread::sleep(Duration::from_millis(10));
         }
     });
-    speaking
+    (speaking, unspoken)
 }
 
 /// The end of each Lock: Stop pressed on the screen (by both roads, as the button sends it), the
@@ -292,6 +323,7 @@ fn a_lock_from_afar_keys_by_its_voice_and_each_guard_ends_it() {
         let t = Locked::on(&r, &format!("lock-{end}"));
         let keyed = Instant::now();
         std::thread::sleep(Duration::from_millis(1000));
+        t.never_held_up();
         assert!(
             t.keyed_throughout(keyed),
             "{end}: CONTROL, keyed by its voice"
@@ -339,7 +371,7 @@ fn a_lock_from_afar_keys_by_its_voice_and_each_guard_ends_it() {
             off.duration_since(ended)
         );
         // For the gap, the voice back: it keys nothing.
-        let again = (end == "gap").then(|| speak(&t.headset));
+        let again = (end == "gap").then(|| speak(&t.headset).0);
         std::thread::sleep(Duration::from_millis(800));
         if let Some(again) = again {
             again.store(false, Ordering::SeqCst);
@@ -381,20 +413,39 @@ fn an_answered_lock_from_afar_stays_on_past_its_first_cap() {
     let _record = on_the_engine(&mut r, gate(false));
     let t = Locked::on(&r, "lock-answered");
     let pressed = lock_of(&t.said).first().unwrap().0;
+    // Nexus's own microphone sender is a thread of this process too: when a frame last came in, and
+    // the longest without one, for the words of a failure.
+    let mut frames = (0, Instant::now(), Duration::ZERO);
+    let mut hear = || {
+        let n = r.counts().mic_read.load(Ordering::SeqCst);
+        frames.2 = frames.2.max(frames.1.elapsed());
+        if n != frames.0 {
+            frames = (n, Instant::now(), frames.2);
+        }
+        frames.2
+    };
     within("asked", || {
+        hear();
         lock_of(&t.said)
             .last()
             .is_some_and(|(_, said)| said.as_ref().is_ok_and(|said| said["ask"] == true))
     });
     t.answer.store(true, Ordering::SeqCst);
-    within("answered", || !t.answer.load(Ordering::SeqCst));
+    within("answered", || {
+        hear();
+        !t.answer.load(Ordering::SeqCst)
+    });
     let answered = Instant::now();
     while pressed.elapsed() < CAP + Duration::from_millis(700) {
+        hear();
         std::thread::sleep(Duration::from_millis(20));
     }
+    t.never_held_up();
     assert!(
         t.keyed_throughout(pressed + CAP - Duration::from_millis(300)),
-        "on the air past the first cap: {}",
+        "on the air past the first cap (at most {:?} without a frame from the microphone sender, a \
+         thread of this process; the over ends after {PRESS_GAP:?}): {}",
+        hear(),
         t.story(pressed)
     );
     within("capped a cap after the answer", || {

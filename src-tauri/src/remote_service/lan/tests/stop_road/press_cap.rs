@@ -197,9 +197,10 @@ fn let_go(press: u64) -> Down {
     }
 }
 
-/// `run` keyed within half a second of `first`, the first hold of its press, and came off the air
-/// at its cap from that hold: no sooner, and within [`PAST_CAP`] after it.
-fn ends_at_its_cap(run: &Run, first: Instant, what: &str) {
+/// `run` keyed within half a second of the first of `holds`, its press's, and came off the air at
+/// its cap from that hold: no sooner, and within [`PAST_CAP`] after it.
+fn ends_at_its_cap(run: &Run, holds: &[Instant], what: &str) {
+    let first = holds[0];
     assert!(
         run.on >= first && run.on < first + Duration::from_millis(500),
         "{what}: keyed {:?} after its first hold",
@@ -212,6 +213,7 @@ fn ends_at_its_cap(run: &Run, first: Instant, what: &str) {
         "measured: {what} came off the air {:?} after its first hold; the cap is {CAP:?}",
         off.saturating_duration_since(first)
     );
+    never_held_up(holds, off);
     assert!(off >= first + CAP, "{what}: ended before its cap");
     assert!(
         off < first + CAP + PAST_CAP,
@@ -245,7 +247,7 @@ async fn a_press_cap_counts_from_its_first_hold_however_often_presence_is_renewe
     let first = holds[0];
     let runs = runs(&ticks);
     assert_eq!(runs.len(), 1, "on the air once: {runs:?}");
-    ends_at_its_cap(&runs[0], first, "the press");
+    ends_at_its_cap(&runs[0], &holds, "the press");
     let off = runs[0].off.unwrap();
     let renewals = heard.renewals();
     assert!(
@@ -318,7 +320,7 @@ async fn a_capped_press_held_again_or_released_and_held_again_never_keys_again()
         .unwrap();
     let runs = runs(&ticks);
     assert_eq!(runs.len(), 1, "on the air again after its cap: {runs:?}");
-    ends_at_its_cap(&runs[0], holds[0], "the press");
+    ends_at_its_cap(&runs[0], &holds, "the press");
     assert!(runs[0].off.unwrap() < capped, "premise: capped before");
     assert_eq!(
         r.counts().mic_taken.load(Ordering::SeqCst),
@@ -374,6 +376,7 @@ async fn a_reconnect_mid_press_ends_its_over_and_the_next_one_has_its_own_cap() 
     let radio = ticking_epochs(&r, done.clone());
     let mut encoder = MicEncoder::new().unwrap();
     let (before, _) = held(&mut first, &mut encoder, 9, 1, 30, 5).await;
+    never_held_up(&before, Instant::now());
     assert!(
         r.s.shared.engine.lock().unwrap().mic_keyed(),
         "premise: on the air"
@@ -423,7 +426,7 @@ async fn a_reconnect_mid_press_ends_its_over_and_the_next_one_has_its_own_cap() 
         runs[1].on >= after[0],
         "on the air before the new connection's press"
     );
-    ends_at_its_cap(&runs[1], after[0], "the press on the new road");
+    ends_at_its_cap(&runs[1], &after, "the press on the new road");
     assert_ne!(
         runs[0].epochs, runs[1].epochs,
         "the press on the new road carried the first over on"
@@ -462,8 +465,8 @@ async fn after_its_cap_a_new_press_is_a_new_over_and_over_a_live_one_carries_it_
         .unwrap();
     let runs = runs(&ticks);
     assert_eq!(runs.len(), 3, "three overs: {runs:?}");
-    ends_at_its_cap(&runs[0], capped[0], "the first press");
-    ends_at_its_cap(&runs[1], next[0], "the press after its cap");
+    ends_at_its_cap(&runs[0], &capped, "the first press");
+    ends_at_its_cap(&runs[1], &next, "the press after its cap");
     assert!(
         runs[0].epochs.len() == 1 && runs[1].epochs.len() == 1,
         "an over dropped under its press: {runs:?}"
