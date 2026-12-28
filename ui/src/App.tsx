@@ -19,7 +19,6 @@ import {
   getBandPlan,
   getFdRuleset,
   getSettings,
-  setLogbookColumns,
   logOperators,
   getSnapshot,
   type FdRulesetDto,
@@ -81,6 +80,7 @@ import { setAddedBandsMirror, setHiddenBandsMirror, setRigBand } from './feature
 import { setSwrCutoffMirror } from './swrCutoff'
 import { doubleBeep, processDecodes, setAlertSounds, txEarcon, type NeededAlert } from './alerts'
 import { useLogPromptSound } from './useLogPromptSound'
+import { useAlertClips } from './alertClips'
 import { openingToastSpec, openingsToAnnounce } from './openingAlert'
 import { announce } from './announce'
 import { Announcer } from './components/Announcer'
@@ -101,9 +101,9 @@ import { screenWorkArea, suggestedLayout, switchLayout, useLayout, type Layout }
 import { layoutLockReason } from './shell/LayoutSwitch'
 import { COCKPITS } from './shell/screenChrome'
 import { useLayoutOffer } from './useLayoutOffer'
-import { DEFAULT_LOG_COLUMNS } from './features/logColumns'
 import { lotwSetUp } from './features/lotwSetUp'
-import { readSimpleLogColumns, writeSimpleLogColumns } from './features/simpleLogColumns'
+import { handLogMode, useLogbookColumns } from './features/logbookHost'
+import { popOutScreen } from './features/popOutScreens'
 import { useBelowFloorHint } from './useBelowFloorHint'
 import { useViewport, useViewportClass, viewportAtLeast } from './useViewport'
 import { useDensity } from './useDensity'
@@ -493,9 +493,8 @@ function App() {
   // whether to keep that. See useScaleFitNotice.ts.
   const scaleFitTold = useScaleFitNotice(scaleFitOffer, setScaleFitRule, welcomeAt)
   // THE LAYOUT, Full or Simple (features/layout): one word per computer. What each layout keeps for itself is read
-  // where it is used (the boards' places, the UI scale's choice, the Logbook's columns below).
+  // where it is used (the boards' places, the UI scale's choice, the Logbook's columns).
   const layout = useLayout()
-  const [simpleLogColumns, setSimpleLogColumns] = useState(readSimpleLogColumns)
   /** A layout picked outside the bar's switch (the wizard, the small-screen offer): refused on the air, with why. */
   const pickLayout = useCallback((next: Layout) => {
     const res = switchLayout(next)
@@ -1687,6 +1686,7 @@ function App() {
   // Declared here (rather than beside bandPlan below) because the need gate reads it: the
   // band scopes live in settings and everything derived from `needAlerts` sits right below.
   const [settings, setSettings] = useState<Settings | null>(null)
+  const logbookColumns = useLogbookColumns(settings, setSettings)
   // #391: the corner pop-ups follow the setting. A settings file without it keeps them on, as they
   // always were.
   useEffect(() => {
@@ -1701,6 +1701,8 @@ function App() {
   useEffect(() => {
     setAlertSounds(settings)
   }, [settings])
+  // …and the operator's own files and the spoken words are made ready before an alert needs them.
+  useAlertClips(settings)
   // #445: and which corner they stand in. Absent, or a corner this build does not know, is bottom right.
   useEffect(() => {
     setPopupCorner(settings?.popupCorner)
@@ -3689,9 +3691,10 @@ function App() {
   useEffect(() => {
     if (!snap) return
     if (prevTxRef.current !== null && prevTxRef.current !== txNow) {
-      announce(txNow ? t('shell.tx.announce.on') : t('shell.tx.announce.off'), { assertive: true })
       // Only the unkey half: at key-down the radio is on the air, where no beep plays (alerts.ts).
-      if (settings?.soundTxState && !txNow) txEarcon(false)
+      const say = () => announce(txNow ? t('shell.tx.announce.on') : t('shell.tx.announce.off'), { assertive: true })
+      // Said aloud by Nexus, it is not said by a screen reader as well.
+      if (!(settings?.soundTxState && !txNow && txEarcon(false, say))) say()
     }
     prevTxRef.current = txNow
   }, [snap, txNow, settings?.soundTxState])
@@ -4272,7 +4275,7 @@ function App() {
                 onOperatorFocused={() => setOperatorAsk(0)}
                 operatorBoxAbove={snap.fieldDay != null}
                 entryAbove={snap.fieldDay != null}
-                onPopOut={contestScreen.popOut}
+                onPopOut={() => void contestScreen.popOut().catch(() => {})}
                 onWorkIn={handleView}
               />
             )}
@@ -4292,48 +4295,15 @@ function App() {
             lotwSetUp={settings ? lotwSetUp(settings) : undefined}
             onOpenSettings={openSettingsAt}
             // The column choice lives in settings.json, saved through its one writer: a settings
-            // save from an older copy keeps the live one (`set_logbook_columns`).
-            // Simple keeps its own choice, on this computer (features/simpleLogColumns): Full's is not read
-            // or written while Simple is on. `columnsOf` tells the table whose it shows; the Logbook is not
-            // remounted by a switch, so a contact being typed and the search stay.
-            columnsOf={layout}
-            columns={layout === 'simple' ? simpleLogColumns : settings?.logbookColumns}
-            onColumnsChange={(logbookColumns) => {
-              if (layout === 'simple') {
-                setSimpleLogColumns(logbookColumns ?? DEFAULT_LOG_COLUMNS)
-                writeSimpleLogColumns(logbookColumns)
-                return
-              }
-              setSettings((prev) => (prev ? { ...prev, logbookColumns } : prev))
-              void withErrorToast(() => setLogbookColumns(logbookColumns), t('logbook.columns.saveFailed'))
-            }}
+            // save from an older copy keeps the live one (`set_logbook_columns`). Shared with the
+            // Logbook's own window (features/logbookHost).
+            {...logbookColumns}
+            onPopOut={() => void openPanelWindow('logbook')}
             defaultBand={snap.radio.band}
             defaultFreqMhz={snap.radio.dialMhz}
-            // Seed manual entries from the mode the operator was ACTUALLY running —
-            // a hand-logged SSB/CW QSO must not default to the digital codec tier
-            // (that silently wrote "FT8" on phone contacts and corrupted awards).
-            //
-            // 'keyboard' is the PSK cockpit's rig mode (rigModeForView.ts) and it was
-            // missing here, so it fell through the same hole phone once did: a PSK31
-            // contact hand-logged after the cockpit visit came up pre-filled FT8 (#159,
-            // the third of that report's three defects). PSK31 is the sub-mode the cockpit
-            // opens on; a QPSK31 contact is one pick away in the Mode field, which is the
-            // same accuracy the phone branch offers between SSB and FM.
-            defaultMode={
-              lastOpModeRef.current === 'phone'
-                ? settings?.phoneMode?.toLowerCase() === 'fm'
-                  ? 'FM'
-                  : 'SSB'
-                : lastOpModeRef.current === 'cw'
-                  ? 'CW'
-                  : lastOpModeRef.current === 'rtty'
-                    ? 'RTTY'
-                    : lastOpModeRef.current === 'keyboard'
-                      ? 'PSK31'
-                      : lastOpModeRef.current === 'jtty'
-                        ? 'JTTY'
-                        : snap.link.tier
-            }
+            // Seed manual entries from the mode the operator was ACTUALLY running (`handLogMode`): in Phone the one
+            // Nexus has the radio in. The saved one stands in only for a station that does not say it.
+            defaultMode={handLogMode(lastOpModeRef.current, snap.radio.phoneMode || settings?.phoneMode, snap.link.tier)}
           />
         </main>
       )
@@ -4773,6 +4743,7 @@ function App() {
     // to be reachable only from inside ContestView once sync was already on, which is exactly why
     // nobody found it.
     onClubBoard: () => void openPanelWindow('fdclub'),
+    onPopOut: (view, screen) => void popOutScreen(view, screen, contestScreen.popOut),
     fdActive,
     // The Contest section's tooltip names the picked contest; a blank pick is ARRL Field Day, as it
     // is to the engine.

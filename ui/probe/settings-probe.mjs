@@ -61,6 +61,17 @@
 //      the scrollbar let come and go must be seen. All of it is asked of WebKitGTK too, which tore cards where Chrome did
 //      not, by `scripts/webkit-probe`.
 //
+//  15. A SOUND FILE AND THE VOICE SAY WHAT THEY PLAY WHERE A STATION IS DRIVEN FROM. There both are the standard tone, and
+//      under each menu of Alert sounds that is set to one a line says so. At 1366×768 in all nine languages, and with
+//      Larger text: the line stands whole in its card and in the window, right under its menu, with nothing over it. Its
+//      control: the line held to 80 px on one row must read as cut.
+//
+//  16. CHOOSING A SOUND FILE OR THE VOICE SHOWS ITS WARNING WHERE THE OPERATOR LOOKS. The page saves at once, so the long
+//      text on when a sound goes on the air must be in view as the choice is made. At 1366×768, in English, German and
+//      Russian, normal and Larger, each menu of Alert sounds in the middle of the view and set by a real key: the menu does
+//      not move, and the text starts right under it with its first line in view and nothing over it. Its control: the text
+//      put at the head of the section as well must read as a menu that moved.
+//
 // THE CONTROL, run every time: a planted 4000 px element in the scroller must read as a sideways scroll, and a
 // search for a section must be able to fail (a label nobody has finds no hit); if either cannot fail the probe says
 // so instead of passing.
@@ -88,7 +99,10 @@ const never = (msg) => { console.error(`settings-probe: ${msg}`); code = 2 }
 const BASELINE = JSON.parse(await readFile(new URL('./settings-baseline.json', import.meta.url), 'utf8'))
 // The station's Open Spotting Network settings as the page's storage says (`probe.osn`, JSON); else the stub's own.
 const app = await startApp('settings', {
-  stub: `// Two sound cards, so a sound device can be changed.
+  stub: `// Driving a station, when the page's storage says so.
+export function isTauri(): boolean { return !!localStorage.getItem('probe.driving') }
+export async function clientStatus(): Promise<any> { return localStorage.getItem('probe.driving') ? { station: 'shack', phase: 'live', reason: null } : null }
+// Two sound cards, so a sound device can be changed.
 export async function getAudioDevices(): Promise<any> { const d = (name: string) => ({ name, label: name }); const two = ['USB Audio CODEC', 'Second sound card'].map(d); return { input: two, output: two } }
 export async function getSettings(): Promise<any> { const osn = localStorage.getItem('probe.osn'), own = localStorage.getItem('probe.settings'); return { ...settingsFixture, ...(osn && { osn: JSON.parse(osn) }), ...(own && JSON.parse(own)), ...(localStorage.getItem('probe.tworadios') && { activeRadio: 0, radios: [0, 1].map((id) => ({ ...settingsFixture, id, name: 'Radio ' + id, bands: [] })), routingRules: [] }) } }
 // The automatic log copy with everything it can say: on, a long folder, a failed copy, a kept one, a missing one and refused contacts.
@@ -725,6 +739,97 @@ try {
           await p.evaluate(`document.getElementById('probe-push').remove(); 1`)
         }
         await p.evaluate(`(() => { const e = document.querySelector('.settings-search-input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, ''); e.dispatchEvent(new Event('input', { bubbles: true })); e.blur(); return 1 })()`)
+      }
+      await p.close()
+    }
+  }
+
+  // 15. The menus of Alert sounds on a computer driving a station.
+  {
+    const OWN = `(() => [...document.querySelectorAll('.alert-sound-menu')].filter((m) => m.value === 'file' || m.value === 'voice').map((m) => {
+      const line = m.closest('.settings-field').querySelector('[data-standard-here]')
+      if (!line) return { text: null }
+      line.scrollIntoView({ block: 'center' })
+      const r = line.getBoundingClientRect(), card = m.closest('.settings-field').getBoundingClientRect(), menu = m.getBoundingClientRect()
+      const words = document.createRange(); words.selectNodeContents(line)
+      const rects = [...words.getClientRects()], over = (q) => { const e = document.elementFromPoint(q.x + q.width / 2, q.y + q.height / 2); return !e || !line.contains(e) }
+      return { text: line.textContent, whole: rects.length > 0 && rects.every((q) => q.left >= r.left - 1 && q.right <= r.right + 1 && q.top >= r.top - 2 && q.bottom <= r.bottom + 2),
+        inCard: r.left >= card.left - 1 && r.right <= card.right + 1 && r.bottom <= card.bottom + 1 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight,
+        under: Math.round(r.top - menu.bottom), covered: rects.some(over) }
+    }))()`
+    const bad = (m, here) => m.text !== here || !m.whole || !m.inCard || m.under < -1 || m.under > 40 || m.covered
+    const sounds = ['txState', 'decodeTick', 'cwTurn', 'logPrompt', 'myCall', 'newOne', 'cq', 'pota']
+    const soundTones = Object.fromEntries(sounds.map((id, i) => [id, i % 2 ? 'file' : 'voice']))
+    for (const locale of LOCALES) {
+      const here = (await app.server.ssrLoadModule(`/src/i18n/${locale}.ts`))[locale === 'zh-hant' ? 'ZH_HANT' : locale.toUpperCase()]['settings.sounds.tone.standardHere']
+      const p = await openSettings(FLOOR, { 'nexus.locale': locale, 'probe.driving': '1', 'probe.settings': JSON.stringify({ soundTones, stationOnlySettings: ['soundFiles'] }) })
+      if (!p) continue
+      await p.evaluate(`document.querySelector('.settings-tab[data-page=spots]').click(); 1`); await sleep(400)
+      await p.evaluate(`document.querySelectorAll('.settings-scroll .settings-group-toggle[aria-expanded=false]').forEach((x) => x.click()); 1`); await sleep(200)
+      for (const text of ['', 'larger']) {
+        const where = `${locale}${text && ', larger text'} at ${FLOOR.name}, driving a station`
+        await p.evaluate(`(() => { ${text ? `document.documentElement.dataset.textSize = '${text}'` : ''}; window.dispatchEvent(new Event('resize')); return 1 })()`); await sleep(400)
+        const menus = await p.evaluate(OWN)
+        if (menus.length !== sounds.length) red(`${where}: ${menus.length} menus set to a file or the voice, not ${sounds.length}`)
+        for (const m of menus) if (bad(m, here)) red(`${where}: the line under a menu of Alert sounds: ${JSON.stringify(m)}`)
+        if (process.env.SETTINGS_SHOTS) {
+          const { data } = await p.call('Page.captureScreenshot', { format: 'png' })
+          await writeFile(join(process.env.SETTINGS_SHOTS, `settings-alert-sounds-driving-${locale}-${text || 'normal'}.png`), Buffer.from(data, 'base64'))
+        }
+      }
+      if (locale === 'en') {
+        await p.evaluate(`document.querySelectorAll('[data-standard-here]').forEach((m) => { m.style.cssText = 'width:80px;white-space:nowrap;overflow:hidden' }); 1`)
+        if ((await p.evaluate(OWN)).some((m) => !bad(m, here))) red('control: a line held to 80 px did not read as cut')
+      }
+      await p.close()
+    }
+  }
+
+  // 16. The long warning of Alert sounds, as a menu is set to a file or the voice.
+  {
+    for (const locale of ['en', 'de', 'ru']) {
+      const words = (await app.server.ssrLoadModule(`/src/i18n/${locale}.ts`))[locale.toUpperCase()]['settings.sounds.ownOnAir']
+      const p = await openSettings(FLOOR, { 'nexus.locale': locale, 'probe.settings': JSON.stringify({ soundTones: {}, soundFiles: {} }) })
+      if (!p) continue
+      const key = async (name, code) => { for (const type of ['keyDown', 'keyUp']) await p.call('Input.dispatchKeyEvent', { type, key: name, code: name, windowsVirtualKeyCode: code }); await sleep(300) }
+      await p.evaluate(`document.querySelector('.settings-tab[data-page=spots]').click(); 1`); await sleep(400)
+      await p.evaluate(`document.querySelectorAll('.settings-scroll .settings-group-toggle[aria-expanded=false]').forEach((x) => x.click()); 1`); await sleep(200)
+      for (const text of ['', 'larger']) {
+        await p.evaluate(`(() => { ${text ? `document.documentElement.dataset.textSize = '${text}'` : ''}; window.dispatchEvent(new Event('resize')); return 1 })()`); await sleep(400)
+        const count = await p.evaluate(`document.querySelectorAll('.alert-sound-menu').length`)
+        if (count !== 8) red(`${locale}: ${count} menus in Alert sounds, not 8`)
+        for (let i = 0; i < count; i++) {
+          const where = `${locale}${text && ', larger text'} at ${FLOOR.name}, menu ${i + 1} of Alert sounds`
+          const LOOK = `(() => {
+            const menu = document.querySelectorAll('.alert-sound-menu')[${i}], view = document.querySelector('.settings-scroll').getBoundingClientRect(), m = menu.getBoundingClientRect()
+            const out = { choice: menu.value, menuTop: Math.round(m.top - view.top), menuInView: m.top >= view.top && m.bottom <= view.bottom, warning: null }
+            const note = [...document.querySelectorAll('#settings-alert-sounds p')].find((n) => n.textContent === ${JSON.stringify(words)})
+            if (!note) return out
+            const all = document.createRange(); all.selectNodeContents(note)
+            const line = all.getClientRects()[0], r = note.getBoundingClientRect(), e = document.elementFromPoint(line.x + 20, line.y + line.height / 2)
+            const seen = Math.min(view.bottom, r.bottom) - Math.max(view.top, r.top)
+            out.warning = { under: Math.round(line.top - m.bottom), firstLineInView: line.top >= view.top && line.bottom <= view.bottom, covered: !e || !note.contains(e), seen: Math.round(Math.max(0, seen)), tall: Math.round(r.height), sideways: note.scrollWidth - note.clientWidth }
+            return out })()`
+          const bad = (before, m) => !before.menuInView || before.warning || !['file', 'voice'].includes(m.choice) || Math.abs(m.menuTop - before.menuTop) > 1 || !m.menuInView
+            || !m.warning || m.warning.under < 0 || m.warning.under > 100 || !m.warning.firstLineInView || m.warning.covered || m.warning.sideways > 1
+          await p.evaluate(`(() => { const m = document.querySelectorAll('.alert-sound-menu')[${i}]; m.scrollIntoView({ block: 'center' }); m.focus({ preventScroll: true }); return 1 })()`); await sleep(200)
+          const before = await p.evaluate(LOOK)
+          await key('End', 35) // the last choice: the voice, or the file for the decode tick, which has none
+          const after = await p.evaluate(LOOK)
+          if (bad(before, after)) red(`${where}: the menu moved ${after.menuTop - before.menuTop} px; before ${JSON.stringify(before)}, chosen ${JSON.stringify(after)}`)
+          if (process.env.SETTINGS_SHOTS) {
+            console.log(`settings-probe: ${where}: moved ${after.menuTop - before.menuTop} px, warning ${JSON.stringify(after.warning)}`)
+            const { data } = await p.call('Page.captureScreenshot', { format: 'png' })
+            await writeFile(join(process.env.SETTINGS_SHOTS, `settings-alert-sounds-chosen-${locale}-${text || 'normal'}-${i + 1}.png`), Buffer.from(data, 'base64'))
+          }
+          if (locale === 'en' && i === 4) {
+            await p.evaluate(`(() => { const c = document.createElement('p'); c.id = 'probe-planted'; c.className = 'settings-note'; c.textContent = ${JSON.stringify(words)}; document.querySelector('#settings-alert-sounds .settings-grid').before(c); return 1 })()`); await sleep(200)
+            const planted = await p.evaluate(LOOK)
+            if (Math.abs(planted.menuTop - before.menuTop) <= 1 || !bad(before, planted)) red(`control: with the text at the head of the section nothing read as moved: ${JSON.stringify(planted)}`)
+            await p.evaluate(`document.getElementById('probe-planted').remove(); 1`)
+          }
+          await key('Home', 36)
+        }
       }
       await p.close()
     }

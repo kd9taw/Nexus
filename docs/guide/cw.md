@@ -248,7 +248,8 @@ unassisted contest entry (no CW decoder output shows there). To hide it for good
 **Turn Cue** in ⊞ Panels. A screen reader hears "Your turn" and "Hold" once per over through the
 announcements in **Settings ▸ Look ▸ Screen reader** ("Not sure" and "No reply"
 only at the fullest setting). There is a sound too, off until you turn on **CW turn sound** in
-**Settings ▸ Spots and alerts ▸ Alert sounds**: a short rising chirp, never while you transmit.
+**Settings ▸ Spots and alerts ▸ Alert sounds**: a short rising chirp, which
+does not start while Nexus sees the radio transmitting.
 
 **Timing.** The AI decoder's copy lands about a second after a letter is sent, so the cue comes about
 a second after the other station stops. That is in time for a ragchew or an answer to a CQ, tight

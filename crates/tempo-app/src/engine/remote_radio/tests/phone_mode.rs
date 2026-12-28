@@ -28,6 +28,7 @@ fn remote_phone_am_pick_uses_the_native_am_ceiling_and_keeps_lower_power() {
         s.sample(7_220_000, "AM");
         assert!(request.commit_readback(&mut s.engine, Some(limit)));
         assert_eq!(s.engine.rf_power(), Some(limit));
+        assert_eq!(s.engine.snapshot().radio.phone_mode, "am");
         assert!(!s.engine.tx_enabled());
         assert!(!s.engine.take_immediate_retune());
         assert_eq!(
@@ -207,6 +208,11 @@ fn remote_phone_fm_requires_repeater_readback_and_binds_saved_configuration() {
         assert_eq!(
             s.engine.sideband_override.as_deref(),
             (failure == "none").then_some("FM")
+        );
+        assert_eq!(
+            s.engine.snapshot().radio.phone_mode,
+            if failure == "none" { "fm" } else { "ssb" },
+            "what a contact logged by hand starts on"
         );
         assert!(!s.engine.tx_enabled());
         assert!(!s.engine.take_immediate_retune());

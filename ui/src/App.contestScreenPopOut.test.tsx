@@ -349,6 +349,17 @@ describe('the main window’s Contest screen: the lower section pops out', () =>
     expect(host.querySelector('.contest-logger-recent')!.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
+  it('a right-click on the Contest button is this same Pop out: the main screen says where the section went', async () => {
+    const host = await mountContestScreen()
+    const button = document.querySelector<HTMLElement>('.shell-section[data-section="fieldDay"]') ?? document.querySelector<HTMLElement>('.shell-area[aria-current="page"]')
+    expect(button, 'control: the Contest screen has a button').toBeTruthy()
+    const from = mark()
+    fireEvent.contextMenu(button!)
+    await waitFor(() => expect(awayLine(host), 'the main screen never said the section is in its own window').not.toBeNull())
+    expect(sentSince(from, 'open_panel_window')).toEqual([{ panel: 'contestscreen' }])
+    expect(keyingSince(from)).toEqual([])
+  })
+
   it('Bring it back closes the window and puts the section back', async () => {
     const host = await mountContestScreen()
     await popOut(host)

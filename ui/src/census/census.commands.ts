@@ -94,6 +94,8 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   jttyStop: 'hardware',
   pickBand: 'hardware',
   playJs8SoundHere: 'hardware',
+  alertSoundSamples: 'hardware',
+  alertSpeechSamples: 'hardware',
   pointRotator: 'hardware',
   pointRotatorAtCall: 'hardware',
   pointRotatorElevation: 'hardware',

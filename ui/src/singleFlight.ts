@@ -125,6 +125,8 @@ export class SingleFlightLatch {
  * presumed lost once it has missed four of its own ticks: at a 15 s cadence a 10 s limit would
  * give up the stalled call at every tick, and the poll would stack exactly as fast as it did on a
  * bare interval.
+ *
+ * The stop function's `now` polls at once, out of turn, unless the last call is still out.
  */
 export function pollSingleFlight(
   label: string,
@@ -134,7 +136,7 @@ export function pollSingleFlight(
     leading = true,
     stuckMs = Math.max(POLL_STUCK_MS, 4 * everyMs),
   }: { leading?: boolean; stuckMs?: number } = {},
-): () => void {
+): (() => void) & { now: () => void } {
   const latch = new SingleFlightLatch(label, stuckMs)
   let stopped = false
   const tick = () => {
@@ -153,8 +155,9 @@ export function pollSingleFlight(
   }
   if (leading) tick()
   const id = window.setInterval(tick, everyMs)
-  return () => {
+  const stop = () => {
     stopped = true
     window.clearInterval(id)
   }
+  return Object.assign(stop, { now: tick })
 }

@@ -44,8 +44,8 @@ import {
   HIDEABLE_NEED_TYPES,
   type HideableNeedType,
 } from '../neededFilters'
+import { rotorMoveAsked } from '../features/rotorAsked'
 import { pointRotator, readRotator, openQrzPage } from '../api'
-import { stopSteeringTracker } from './rotorPointAt'
 import { t } from '../i18n'
 import { countByBand, hiddenBandRows, useMyBands } from '../features/myBands'
 import { BandFilterChips } from './BandFilterChips'
@@ -105,14 +105,14 @@ function RotatorWidget() {
     if (!Number.isFinite(deg)) return
     const norm = ((deg % 360) + 360) % 360
     setBusy(true)
+    const stands = rotorMoveAsked()
     try {
-      // A manual turn ends the tracker steering the mast (a Moon follow, a pass under way) first;
-      // otherwise the tracker turns it back. An armed pass waiting for AOS stays armed.
-      await stopSteeringTracker()
-      await pointRotator(norm)
+      // The station ends the tracker steering the mast (a Moon follow, a pass under way) as part of
+      // the move, or it would turn it back. An armed pass waiting for AOS stays armed.
+      await pointRotator(norm, undefined, true)
       pushToast(t('needed.rotator.pointed', { deg: Math.round(norm) }), 'success', 2500)
     } catch (e) {
-      pushToast(typeof e === 'string' ? e : t('needed.rotator.failed'), 'error', 4000)
+      if (stands()) pushToast(typeof e === 'string' ? e : t('needed.rotator.failed'), 'error', 4000)
     } finally {
       setBusy(false)
     }

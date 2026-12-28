@@ -115,7 +115,7 @@ export function js8SoundFileName(path: string): string {
 
 /** Why a file did not play, in the operator's words: Rust's refusal by name
  *  (`src-tauri/src/js8_sounds.rs` `SoundRefusal`). */
-function whyNot(reason: unknown): string {
+export function whyNot(reason: unknown): string {
   switch (reason) {
     case 'missing':
       return t('js8.sound.file.missing')

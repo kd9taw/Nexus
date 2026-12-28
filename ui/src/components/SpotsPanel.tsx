@@ -203,7 +203,7 @@ function viewEntries(): Record<string, string> {
 
 /** The press, before it asks for the window: hand the view's filters over. An earlier press's record goes
  *  first, so a record this press cannot store never leaves an older one in its place. */
-function handOffFilters(): void {
+export function handOffFilters(): void {
   try {
     const filters = viewEntries()
     const remembered = REMEMBERED_FILTERS.map((key) => [key, surfaceGet(key)] as const)
