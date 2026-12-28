@@ -9,8 +9,10 @@
 //! one file installed.
 
 use serde_json::{json, Value};
-use tempo_app::engine::Engine;
+use std::sync::Mutex;
+use tempo_app::engine::{contest_unmerged, Engine};
 use tempo_app::fd_scoreboard::{build_data_core, build_meta};
+use tempo_app::test_util::StoredLog;
 use tempo_core::contest::{ContestSession, StationData};
 use tempo_core::fd_rules::{self, LiveInstall};
 use tempo_core::fieldday::FieldDayLog;
@@ -88,6 +90,134 @@ fn reopened(dir: &std::path::Path, event: &str) -> (u32, String) {
     (e.fd_score().expect("a contest").0, year)
 }
 
+/// A contest session opened while `event`'s older set was the one in use, on `year`'s (Contest mode
+/// opened more than thirty days ahead and left open), worked under the newer: `host` hosts a club.
+/// It keeps its contacts, score, dupes and file through Call CQ, S&P and a laptop's file.
+fn begun_on_the_older_set(mut e: Engine, dir: &std::path::Path, event: &str, year: u64) {
+    let id = if event.is_empty() { "arrlfd" } else { event };
+    for call in ["K1ABC", "K2ABC", "K3ABC"] {
+        let logged = e.contest_log_manual(call, &fields(event), "CW", None);
+        assert_eq!(logged, Ok(true));
+    }
+    let said = |e: &Engine| {
+        let file = e.export_log("cabrillo").expect("exports");
+        let qsos = file.lines().filter(|l| l.starts_with("QSO:")).count();
+        (e.fd_score().unwrap().0, qsos, file)
+    };
+    let before = said(&e);
+    assert_eq!((before.0, before.1), (6, 3), "{id}: the older set's points");
+    assert!(
+        before.2.contains(&format!("X-NEXUS-RULES-YEAR: {year}")),
+        "PREMISE: {id} is on the older set"
+    );
+    for (mode, press) in [("fieldday-run", "Call CQ"), ("fieldday-sp", "S&P")] {
+        e.set_mode(mode).expect(press);
+        assert_eq!(said(&e), before, "{id}: after {press}");
+        let kept = serde_json::to_value(e.snapshot().field_day).unwrap();
+        assert_eq!(kept["keptOut"], Value::Null, "{id}: after {press}");
+    }
+    // One worked before is still a dupe: it earns nothing.
+    e.contest_log_manual("K1ABC", &fields(event), "CW", None)
+        .expect("logged");
+    assert_eq!(e.fd_score().unwrap().0, 6, "{id}: a dupe is known");
+
+    // The laptop opened later, on the newer set: the host takes its file whole.
+    let laptop = dir.join("laptop");
+    std::fs::create_dir_all(&laptop).unwrap();
+    let mut other = engine(&laptop, event);
+    for call in ["N1ABC", "N2ABC", "N3ABC"] {
+        let logged = other.contest_log_manual(call, &fields(event), "CW", None);
+        assert_eq!(logged, Ok(true));
+    }
+    let file = other.field_day_log_adif().expect("the laptop's file");
+    let took = e.fd_club_import(&file, "bbbb0001").expect("imports");
+    assert_eq!((took.added, took.other_running), (3, 0), "{id}: {took:?}");
+}
+
+/// The contest journal of a station that never merged `event`'s last two years, `(set, when)`: two
+/// contacts of each, as the session of that year left them.
+fn never_merged(event: &str, years: [(u64, u64); 2]) -> String {
+    let station = StationData {
+        contest_qth_state: "IL".into(),
+        mycall: "W9XYZ".into(),
+        ..Default::default()
+    };
+    let mut text = String::new();
+    for ((year, when), calls) in years
+        .into_iter()
+        .zip([["K1OLD", "K2OLD"], ["K1NEW", "K2NEW"]])
+    {
+        let rs = fd_rules::ruleset_by_id(event, year as u16).unwrap();
+        assert_eq!(rs.rules_year, year as u16, "PREMISE: {event} has its set");
+        let session = ContestSession::for_ruleset(rs, &station).unwrap();
+        let mut log = FieldDayLog::new("W9XYZ", session, "20m");
+        // The newer year's exchange has no RST.
+        let rx: Vec<(String, String)> = [("RST", "579"), ("QTH", "DAL")]
+            .into_iter()
+            .filter(|(k, _)| rs.exchange.fields.iter().any(|f| f.key == *k))
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
+        for (call, at) in calls.into_iter().zip([when, when + 60]) {
+            assert!(log.log_fields_at(call, &rx, "CW", "", 0, at));
+        }
+        let journal = log.journal_adif();
+        let rows = journal.find("<EOH>").unwrap() + 5;
+        text += if text.is_empty() {
+            &journal
+        } else {
+            &journal[rows..]
+        };
+    }
+    text
+}
+
+/// The contest screen of another contest offers the four of `event`, one press merges each year's
+/// by that year's rules, and a second press merges nothing. With `too_new`, whose newer set this
+/// build will not enter, the press is refused whole, and the four stay as they were.
+fn merged_in_one_press(dir: &std::path::Path, event: &str, too_new: bool) {
+    let e = Mutex::new(engine(dir, "tnqp"));
+    let offered = || -> Vec<(String, usize)> {
+        let offer = contest_unmerged::unmerged(&e).expect("the contest runs");
+        offer
+            .iter()
+            .map(|u| (u.event.to_string(), u.count))
+            .collect()
+    };
+    let press = || {
+        contest_unmerged::merge_unmerged(&e, event)
+            .0
+            .map(|r| (r.added(), r.already, r.refused))
+    };
+    let in_the_logbook = || -> Vec<(String, Option<String>)> {
+        let log = e.lock().unwrap().stored_log();
+        log.iter()
+            .map(|r| (r.call.clone(), r.rst_rcvd.clone()))
+            .collect()
+    };
+    assert_eq!(offered(), [(event.to_string(), 4)]);
+    if too_new {
+        for _ in 0..2 {
+            let why = press().expect_err("the newer year is not read back");
+            assert!(why.contains("needs Nexus 99.0.0"), "{why}");
+            assert_eq!(in_the_logbook(), [], "nothing is written by half");
+            assert_eq!(offered(), [(event.to_string(), 4)], "and nothing is lost");
+        }
+        return;
+    }
+    assert_eq!(press(), Ok((4, 0, 0)), "the count told is the count merged");
+    let told = |call: &str, rst: Option<&str>| (call.to_string(), rst.map(str::to_string));
+    let merged = [
+        told("K1OLD", Some("579")),
+        told("K2OLD", Some("579")),
+        told("K1NEW", None),
+        told("K2NEW", None),
+    ];
+    assert_eq!(in_the_logbook(), merged, "each year's exchange whole");
+    assert_eq!(offered(), [], "nothing left to offer");
+    assert_eq!(press(), Ok((0, 0, 0)), "a second press");
+    assert_eq!(in_the_logbook(), merged, "merges nothing twice");
+}
+
 #[test]
 fn a_contest_is_scored_by_the_rules_of_the_year_it_starts_in() {
     let dir = std::env::temp_dir().join(format!("nexus-rules-year-{}", std::process::id()));
@@ -103,10 +233,58 @@ fn a_contest_is_scored_by_the_rules_of_the_year_it_starts_in() {
     let old = year(past);
     let runs = [(old, past), (old + 1, past + 365 * DAY)];
     two_sets(&mut v, "tnqp", old, &runs);
-    assert!(matches!(
-        fd_rules::install_live(&v.to_string(), &[]),
-        Ok(LiveInstall::Installed { .. })
-    ));
+    // Two that ran forty days ago and the year before, each year by its own set. The newer has no
+    // RST; and the second's newer asks for a newer Nexus.
+    let last = past - 365 * DAY;
+    fd_rules::set_running_build("1.27.0");
+    for event in ["ohqp", "txqp"] {
+        two_sets(&mut v, event, old - 1, &[(old - 1, last), (old, past)]);
+        let newer = v["rulesets"].as_array_mut().unwrap().last_mut().unwrap();
+        let no_rst = |list: &mut Value| list.as_array_mut().unwrap().retain(|k| k != "RST");
+        let fields = newer["exchange"]["fields"].as_array_mut().unwrap();
+        fields.retain(|f| f["key"] != "RST");
+        for role in newer["exchange"]["roles"].as_array_mut().unwrap() {
+            no_rst(&mut role["sends"]);
+            no_rst(&mut role["receives"]);
+        }
+        if event == "txqp" {
+            newer["meta"]["since_build"] = "99.0.0".into();
+        }
+    }
+
+    // First the same file without the newer sets of the two that start in six days, as it was
+    // when their contest screens were opened; then the whole one.
+    let mut first = v.clone();
+    first["generated"] = "2098-01-01T00:00:00Z".into();
+    first["rulesets"].as_array_mut().unwrap().retain(|r| {
+        !(["ilqp", "arrlfd"].iter().any(|e| r["event"] == *e) && r["rules_year"] == year(soon))
+    });
+    let install = |v: &Value| {
+        assert!(matches!(
+            fd_rules::install_live(&v.to_string(), &[]),
+            Ok(LiveInstall::Installed { .. })
+        ));
+    };
+    install(&first);
+    let begun = dir.join("begun");
+    std::fs::create_dir_all(&begun).unwrap();
+    let begun_sessions = ["ilqp", ""].map(|event| {
+        let mut e = engine(&begun, event);
+        e.fd_host_start(begun.join(format!("club-{event}.jsonl")))
+            .expect("the club starts");
+        (event, e)
+    });
+    install(&v);
+    for (event, e) in begun_sessions {
+        begun_on_the_older_set(e, &begun, event, year(soon) - 1);
+    }
+    for (event, too_new) in [("ohqp", false), ("txqp", true)] {
+        let d = dir.join(event);
+        std::fs::create_dir_all(&d).unwrap();
+        let journal = never_merged(event, [(old - 1, last + 600), (old, past + 600)]);
+        std::fs::write(d.join("journal-tnqp.adi"), journal).unwrap();
+        merged_in_one_press(&d, event, too_new);
+    }
 
     // The setup week: "" is ARRL Field Day, as a station that never picked a contest has it.
     for (event, id) in [("ilqp", "ilqp"), ("", "arrlfd")] {

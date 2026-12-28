@@ -1,6 +1,6 @@
 //! ⭐ **Which year's rules a contest is run and scored by** (`fd_rules::ruleset_at`), when the rules
 //! file holds two years of it: the year the contest STARTS in, else the newest older set. At fixed
-//! times, over New Year. And what follows for a log: a contact of another year's rules is kept out
+//! times, over New Year. And what follows for a log: a contact of an older year's rules is kept out
 //! of it, whole.
 //!
 //! Own process, because the live layer is process-wide; one `#[test]`, because it installs once.
@@ -182,4 +182,23 @@ fn a_contest_is_run_by_the_rules_of_the_year_it_starts_in() {
     let mut back = log_of("ilqp", 2026);
     back.restore_journal(&kept, 0, NEW_YEAR + 2 * HOUR);
     assert_eq!((back.qsos().len(), points(&back)), (2, 4), "kept whole");
+
+    // A session on the older set in the next year's contest: Contest mode opened more than thirty
+    // days ahead and left open. It reads the journal again at each Call CQ and S&P, and keeps
+    // every contact of its own running, on the set it was opened with.
+    let contest = over + 364 * DAY;
+    let mut open = log_of("ilqp", at("ilqp", contest - 40 * DAY));
+    assert_eq!(open.ruleset().rules_year, 2026, "PREMISE: the older set");
+    work(&mut open, "K1ABC", contest + HOUR);
+    work(&mut open, "K2ABC", contest + 2 * HOUR);
+    assert_eq!(at("ilqp", contest + HOUR), 2027, "PREMISE: the newer year");
+    let mut again = log_of("ilqp", 2026);
+    again.restore_journal(&open.journal_adif(), 0, contest + 3 * HOUR);
+    assert_eq!(
+        (again.qsos().len(), points(&again), again.held()),
+        (2, 4, (0, 0)),
+        "a session begun keeps its contacts"
+    );
+    work(&mut again, "K1ABC", contest + 4 * HOUR);
+    assert_eq!(points(&again), 4, "and knows its dupes");
 }

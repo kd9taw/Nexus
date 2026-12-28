@@ -843,11 +843,12 @@ impl FdRuleset {
     }
 
     /// Whether a contact logged at `unix` belongs in a log of running `running` under these
-    /// rules: it was logged in that running ([`running_of`](Self::running_of)), and it is scored
-    /// by this set and not by another year's ([`ruleset_at`]).
+    /// rules: it was logged in that running ([`running_of`](Self::running_of)), and not under an
+    /// older year's set ([`ruleset_at`]). A session begun keeps its set, so one opened long before
+    /// its contest is on an older set than its own contacts' year, and they are still its own.
     pub fn holds(&self, unix: u64, running: u16) -> bool {
         self.running_of(unix) == running
-            && ruleset_at(self.event, unix).is_none_or(|r| r.rules_year == self.rules_year)
+            && ruleset_at(self.event, unix).is_none_or(|r| r.rules_year >= self.rules_year)
     }
 
     /// ⭐ **Which running of this contest a moment belongs to** — the year of the latest

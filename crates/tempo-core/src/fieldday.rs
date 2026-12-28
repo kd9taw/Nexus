@@ -3131,14 +3131,17 @@ impl FieldDayLog {
             .collect()
     }
 
-    /// The rules the latest contact of contest `event` kept past the window ([`aged`](Self::aged))
-    /// was made under, for the session those contacts are read back in.
-    pub fn aged_rules(&self, event: &str) -> Option<&'static crate::fd_rules::FdRuleset> {
-        self.aged_contacts("")
-            .into_iter()
-            .filter(|c| c.rules.is_some_and(|rs| rs.event == event))
-            .max_by_key(|c| c.when_unix)
-            .and_then(|c| c.rules)
+    /// Every year's rules the contacts of contest `event` kept past the window
+    /// ([`aged`](Self::aged)) were made under, the oldest first: each year's contacts are read back
+    /// in a session of their own.
+    pub fn aged_rules(&self, event: &str) -> Vec<&'static crate::fd_rules::FdRuleset> {
+        let aged = self.aged_contacts("").into_iter();
+        let mut sets: Vec<_> = aged
+            .filter_map(|c| c.rules.filter(|rs| rs.event == event))
+            .collect();
+        sets.sort_by_key(|rs| rs.rules_year);
+        sets.dedup_by_key(|rs| rs.rules_year);
+        sets
     }
 
     /// The contacts the journal keeps past its window at `at` in
