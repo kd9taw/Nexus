@@ -72,6 +72,10 @@
 //      not move, and the text starts right under it with its first line in view and nothing over it. Its control: the text
 //      put at the head of the section as well must read as a menu that moved.
 //
+//  17. A MINUS TYPED IN THE ROTATOR'S NUMBERS STAYS. With real keys at 1920×1080: -1.5 in each calibration box and 0.5 in each
+//      tolerance box are saved as typed, and a lone "-" is not saved. Its control: a box that turns empty into 0 while it is
+//      typed in must be seen to lose the minus.
+//
 // THE CONTROL, run every time: a planted 4000 px element in the scroller must read as a sideways scroll, and a
 // search for a section must be able to fail (a label nobody has finds no hit); if either cannot fail the probe says
 // so instead of passing.
@@ -831,6 +835,30 @@ try {
           await key('Home', 36)
         }
       }
+      await p.close()
+    }
+  }
+
+  // 17. The rotator's numbers, typed.
+  {
+    for (const [label, text, says] of [['Azimuth calibration trim', '-1.5'], ['Elevation calibration trim', '-1.5'], ['Azimuth tolerance', '0.5'], ['Elevation tolerance', '0.5'],
+      ['Azimuth calibration trim', '-', 'Not saved'], ['Azimuth calibration trim', '-5', 'control']]) {
+      const p = await openSettings(FHD, { 'probe.settings': JSON.stringify({ rotatorHost: '127.0.0.1:4533', rotCalAzDeg: 3 }) })
+      if (!p) continue
+      const box = `document.querySelector('[aria-label="${label} (degrees)"]')`
+      await p.evaluate(`document.querySelector('.settings-tab[data-page=antenna]').click(); 1`); await sleep(400)
+      await p.evaluate(`document.querySelector('.settings-settled[data-group=rotator] button').click(); 1`); await sleep(300)
+      await p.evaluate(`(() => { const e = ${box}; e.scrollIntoView({ block: 'center' }); e.focus(); e.select()
+        if (${says === 'control'}) e.addEventListener('input', () => { if (e.value === '') Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, '0') })
+        return 1 })()`)
+      for (const [key, code] of [...[...text].map((c) => [c, { '-': 189, '.': 190 }[c] ?? c.charCodeAt(0)]), ['Tab', 9]]) {
+        for (const type of ['keyDown', 'keyUp']) await p.call('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: code, ...(type === 'keyDown' && key !== 'Tab' ? { text: key } : {}) })
+        await sleep(60)
+      }
+      await sleep(500)
+      const line = await p.evaluate(`(document.querySelector('.settings-panel').innerText.match(/^\\s*(?:Saved:|Not saved).*$/m) ?? [''])[0].trim()`)
+      const kept = says === 'Not saved' ? line.startsWith(says) : line.endsWith(` is now ${text}.`)
+      if (says === 'control' ? kept || !line.endsWith(' is now 5.') : !kept) red(`${says === 'control' ? 'control: ' : ''}"${text}" typed in ${label}: ${JSON.stringify(line)}`)
       await p.close()
     }
   }
