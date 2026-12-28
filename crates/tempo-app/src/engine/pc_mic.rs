@@ -109,7 +109,7 @@ pub(crate) struct PcMicState {
     on_dax: bool,
     /// When the over armed (the press): a release of an over that never keyed says why only when
     /// PTT was held [`SILENT_PRESS`] or more.
-    armed_at: Option<Instant>,
+    pub(super) armed_at: Option<Instant>,
     /// What this over has handed the transmitter: samples, and the loudest of them (full scale 1.0),
     /// for the diagnostic log's line at its end. A "PTT keys but no audio goes out" report reads
     /// there whether any voice reached the sound card, and how loud.
@@ -495,6 +495,13 @@ impl Engine {
     /// Take + reset the one-shot abort (the loop flushes the output and unkeys).
     pub fn take_pc_mic_abort(&mut self) -> bool {
         std::mem::take(&mut self.pc_mic.abort)
+    }
+
+    /// The press of an over armed and not keyed yet: its number, and when it was made.
+    pub(super) fn pc_mic_pressed(&self) -> Option<(u64, Instant)> {
+        let over = &self.pc_mic.over;
+        let at = (self.pc_mic.armed_at).filter(|_| over.active() && !over.keyed());
+        at.map(|at| (self.pc_mic.gen, at))
     }
 
     /// The capture the radio loop must hold open: `Some` exactly while an over is armed or keyed.

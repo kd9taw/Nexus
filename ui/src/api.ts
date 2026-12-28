@@ -4065,9 +4065,11 @@ export async function workSpot(
 }
 
 /** Set (`txMhz`) or clear (`null`) manual rig split — the TX dial when working split
- * (e.g. "up 5"). `null` returns to simplex. The radio loop applies it to the rig. */
-export async function setSplit(txMhz: number | null): Promise<AppSnapshot> {
-  return invoke<AppSnapshot>('set_split', { txMhz })
+ * (e.g. "up 5"). `null` returns to simplex. The radio loop applies it to the rig. `step`: SPLIT − or +
+ * ('button') or a digit of VFO B ('digit') moves a split that stands. Without it this is SPLIT itself, which
+ * with a satellite held is its uplink, whatever `txMhz` says. */
+export async function setSplit(txMhz: number | null, step?: 'button' | 'digit'): Promise<AppSnapshot> {
+  return invoke<AppSnapshot>('set_split', step ? { txMhz, step } : { txMhz })
 }
 
 /** Set ('USB'|'LSB'|'FM') or clear (null = AUTO) the transient Phone mode override. The radio
@@ -7002,6 +7004,8 @@ export type PttRefusal =
   | 'vfoB'
   | 'vfoA'
   | 'splitBehindA'
+  | 'satUplink'
+  | 'satUplinkRefused'
   | 'tuning'
   | 'otherOwner'
   | 'clockRepair'

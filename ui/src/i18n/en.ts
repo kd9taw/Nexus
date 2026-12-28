@@ -7798,6 +7798,7 @@ export const EN = {
   'sat.binding.thisRadio': 'this radio',
   'sat.binding.legs': ' — {{legs}} MHz{{note}}',
   'sat.binding.note': ' — {{note}}',
+  'sat.binding.waits': 'waits until you stop transmitting',
   'sat.binding.pegged': '🔒 pinned',
   'sat.binding.unpegged': '🔓 pin this radio',
   'sat.binding.pegged.title':
@@ -8026,6 +8027,8 @@ export const EN = {
   'sat.toast.transponder.cleared': 'Transponder cleared — the dial is yours',
   'sat.toast.transponder.working': 'Working {{name}} {{label}}{{auto}}',
   'sat.toast.transponder.working.auto': ' (picked for you — change below)',
+  'sat.toast.transponder.waits':
+    '{{name}} {{label}} waits until you stop transmitting. The radio is tuned to it then.',
   'sat.toast.transponder.failed': 'Transponder not selected: {{error}}',
   'sat.toast.doppler.failed': 'Doppler setting: {{error}}',
   'sat.toast.peg.failed': 'Peg-lock: {{error}}',
@@ -8700,6 +8703,8 @@ export const EN = {
   'txLock.splitBehindA': 'TX locked — Nexus is setting the split, and the radio has not confirmed it yet. If this lasts more than ten seconds, turn SPLIT off in Nexus, or press A in Nexus to set the split again.',
   // XIT left on, another radio used, and back: Nexus only remembers it. '+' and '−' are the buttons beside XIT.
   'txLock.rememberedXit': 'TX locked — the radio may have lost the XIT you left on, and one of the two frequencies is outside your privileges. Press + or − beside XIT to resend it, or click XIT to turn it off.',
+  'txLock.satUplink': "TX locked — this satellite's uplink is not set on the radio, so you would transmit on the wrong frequency, usually its downlink. Turn SPLIT on to set the uplink, let the satellite go, or tune away from it. If you set the uplink on the radio yourself, set VFO mapping to “Downlink only”. That applies to all your radios.",
+  'txLock.satUplinkRefused': "TX locked — the radio did not take this satellite's uplink, so you would transmit on the wrong frequency, usually its downlink. Let the satellite go, or tune away from it. SPLIT on only tries the uplink again. If you set the uplink on the radio yourself, set VFO mapping to “Downlink only”. That applies to all your radios. If transmit stays locked then, read the CAT status.",
   'bandPicker.txLock.splitTitle':
     'TX locked — your split transmit frequency, {{tx}} MHz, is outside your license privileges. Receiving on {{rx}} MHz is fine.',
   'bandPicker.txLock.title':
@@ -9662,6 +9667,9 @@ export const EN = {
   // Sent exactly so by the backend (the same file, SPLIT_OFF_UNCONFIRMED).
   'settings.rigControl.splitOffUnconfirmed':
     'The radio did not confirm split OFF, so transmit is held until it does: change frequency, or turn SPLIT on and off, to send it again.',
+  // An FM satellite's tone, where the radio has no way for Nexus to put it on the VFO that transmits.
+  'settings.rigControl.satToneByHand':
+    "Nexus could not put this satellite's {{tone}} Hz tone on the uplink VFO: set it there by hand.",
   'settings.rigControl.serialHandshake.rtsKeys':
     "RTS keys your transmitter on this port, so Serial handshake can't be Hardware — set it to Auto or None.",
   // The launch Nexus refuses when this Hamlib cannot confirm the RTS/DTR holds: the backend sends
@@ -15676,6 +15684,7 @@ export const EN = {
   'phone.split.offset.title': 'TX offset from your RX dial (kHz)',
   'phone.split.waiting.title': 'Not on the radio yet: this split change is sent when the radio stops transmitting.',
   'phone.split.setFailed': 'Could not set split',
+  'phone.split.noUplink': 'Split not set: Nexus knows no uplink for this satellite channel, and this split would be on its downlink.',
   'phone.split.clearFailed': 'Could not clear split',
   'phone.noCat.label': '⚠ no rig control',
   'phone.noCat.title':
@@ -18450,6 +18459,7 @@ export const EN = {
   'radio.vfo.b.notYet': 'Not read yet',
   'radio.vfo.b.noCat': 'No CAT connection',
   'radio.vfo.b.inUse': 'The radio is on VFO B',
+  'radio.vfo.b.steered': 'Nexus steers VFO B for the satellite you picked, so its digits and SPLIT − and + do not move it.',
   'radio.levels.receive': 'Receive',
   'radio.levels.receive.aria': 'Receive levels',
   'radio.levels.transmit': 'Transmit',

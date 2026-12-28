@@ -279,6 +279,11 @@ impl Station {
 
     /// …the open taking `took` ms of the tick, on the test's clock.
     fn tick_opening_in(&mut self, opens: Option<&str>, took: u64) {
+        self.tick_opening_with(opens, took, || {});
+    }
+
+    /// …and `meanwhile` happens as the port has come open.
+    fn tick_opening_with(&mut self, opens: Option<&str>, took: u64, meanwhile: impl Fn()) {
         self.now += 20.0;
         let into_tick = self.state.tick_ms.clone();
         let pending = std::sync::atomic::AtomicBool::new(false);
@@ -293,6 +298,7 @@ impl Station {
         );
         let mut reopen = |_: &Transport, _: bool| {
             into_tick.store(took, std::sync::atomic::Ordering::SeqCst);
+            meanwhile();
             match opens {
                 Some(addr) => (
                     Rig::with_control(Some(addr.to_string()), PttMode::Cat),
@@ -860,14 +866,17 @@ fn an_icom_left_in_satellite_mode_is_taken_out_of_it_on_the_way_back() {
             // The split off this switch owes goes to the other radio, which takes it.
             assert_eq!(e.take_split_request(), Some(None));
             e.rig_split_cleared();
+            // (With the bird still held its uplink is asked for again behind the split off:
+            // `vfo_b_satellites::not_confirmed`.)
+            e.set_sat_transponder(None);
             e.set_active_radio(here);
         }
     });
     let r = regs.lock().unwrap();
     assert!(!r.satmode, "out of satellite mode");
     assert!(
-        !r.log.iter().any(|(cmd, _)| *cmd == 0x0F),
-        "never 0F at a radio in satellite mode"
+        !r.log.iter().any(|(cmd, d)| *cmd == 0x0F && !d.is_empty()),
+        "never a 0F write at a radio in satellite mode"
     );
     let e = engine.lock().unwrap();
     assert!(!e.split_unknown(), "confirmed");

@@ -149,6 +149,15 @@ describe('the logger window while the engine holds a bird', () => {
     expect(entry().textContent).not.toContain('SO-50')
   })
 
+  it('goes on naming the bird the over is on while another one, picked meanwhile, waits', async () => {
+    held = { ...SO50, binding: { waits: true }, working: 'AO-91' }
+    await mountLogger()
+    expect(satLine()).toBe(t('contestLogger.satellite.note', { bird: 'AO-91' }))
+    held = { ...SO50, binding: { waits: true }, working: null }
+    await nextRead()
+    expect(satLine(), 'no bird held yet').toBeNull()
+  })
+
   it('control: with nothing held there is no line, and the log line is on screen', async () => {
     await mountLogger()
     await nextRead()

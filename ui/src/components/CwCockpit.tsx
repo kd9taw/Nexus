@@ -3431,7 +3431,7 @@ export function CwCockpit({
     </RadioVfo>
   )
   const vfoBPane = framed && (
-    <VfoBPanel radio={snap.radio} splitMode={CW}>
+    <VfoBPanel radio={snap.radio} splitMode={CW} onSnap={onSnap} wheelSensitivity={wheelSensitivity}>
       <VfoBandActivity radio={snap.radio} spotMode="CW" sub markers={hasBandPane} spots={spots ?? []} tciSpots={tciSpots} onTciSpot={onTciSpot} fieldDay={fieldDay} needByCall={needByCall} typeByCall={typeByCall} onWorkSpot={onWorkSpot} />
     </VfoBPanel>
   )

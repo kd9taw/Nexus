@@ -15,6 +15,8 @@
 use super::*;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
+mod held_press;
+
 /// The lines of `rigctl -m <model> -u` (Hamlib 4.7.1) this turns on, verbatim (line ends aside).
 const IC705: &str = "Caps dump for model: 3085\nModel name:\tIC-705\nMfg name:\tIcom\n\
     Can get VFO:\tN\n\
@@ -1086,6 +1088,10 @@ fn a_key_that_waits_too_long_for_the_repeater_is_dropped() {
         let long_ago = Instant::now().checked_sub(KEY_WAIT_MAX);
         assert!(k.s.state.key_waiting_since.is_some(), "{again:?}: counted");
         k.s.state.key_waiting_since = long_ago;
+        k.s.engine
+            .lock()
+            .unwrap()
+            .age_held_presses_for_test(KEY_WAIT_MAX + Duration::from_secs(1));
         k.run(1);
         assert!(!k.s.engine.lock().unwrap().tx_enabled(), "{again:?}");
         assert!(k.said(), "{again:?}: the line stands while it is so");
@@ -1094,6 +1100,44 @@ fn a_key_that_waits_too_long_for_the_repeater_is_dropped() {
         k.run(20);
         assert_eq!(k.overs(), [], "{again:?}");
         assert!(!k.said(), "{again:?}: and goes with it");
+    }
+}
+
+/// ⛔ One count for all that a key waits for: a moment in which nothing waits does not start it afresh.
+/// So the ten seconds over, it is dropped at the next wait, and a press that is held never keys even
+/// where nothing is left to wait for.
+#[test]
+fn a_pause_between_two_waits_does_not_start_the_ten_seconds_again() {
+    for again in AGAIN.into_iter().filter(|a| *a != Again::Aprs) {
+        for ready in [false, true] {
+            if ready && matches!(again, Again::Voice | Again::Sstv) {
+                continue;
+            }
+            let what = format!("{again:?}, ready {ready}");
+            let s = Scene::new(3085, Takes::Icom, IC705);
+            let mut k = KeyedAgain::new(again, s, SAME_BAND);
+            k.run(2);
+            // A press that is held is looked at once more right before its key, and only that.
+            let held = !matches!(again, Again::Voice | Again::Sstv);
+            assert_eq!(!k.s.state.waiting_presses.is_empty(), held, "{what}");
+            assert_eq!(k.s.state.key_counted_from.is_none(), held, "{what}");
+            k.s.state.key_waiting_since = None;
+            if held {
+                let mut e = k.s.engine.lock().unwrap();
+                e.age_held_presses_for_test(KEY_WAIT_MAX + Duration::from_secs(1));
+            } else {
+                k.s.state.key_counted_from = Instant::now().checked_sub(KEY_WAIT_MAX);
+            }
+            if ready {
+                k.s.refuse(None);
+            }
+            k.run(1);
+            assert!(!k.s.engine.lock().unwrap().tx_enabled(), "{what}: dropped");
+            k.page = None;
+            k.s.refuse(None);
+            k.run(20);
+            assert_eq!(k.overs(), [], "{what}");
+        }
     }
 }
 

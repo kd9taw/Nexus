@@ -56,6 +56,7 @@ mod remote_radio;
 mod remote_selection;
 mod repeat_guard;
 mod selection_connection;
+mod uplink_tone;
 mod vfo_confirm;
 use monitor_claims::{RadioClaim, RadioClaims};
 
@@ -102,11 +103,9 @@ const SPLIT_KEYED_OUTSIDE_PRIVILEGES: &str =
 /// changed by it.
 ///
 /// Why it is said at all: the tone goes out as one `C` with no VFO, so it lands on the receive
-/// VFO. Some radios (an FT-991 through Hamlib) get the tone onto the uplink VFO only by the VFO
-/// copy inside the split's TX-mode write, and that write is sent once per mode answer (and Hamlib
-/// caches it too), so a bird whose tone differs from the last one's, held with the split already
-/// standing, can leave the uplink VFO on the old tone. Nexus cannot reach that register on every
-/// radio, so it says so, for every radio, rather than branch per model.
+/// VFO. An FT-991 gets it to the uplink VFO by a copy behind it (`uplink_tone.rs`), and is still asked
+/// to check until an owner has seen it there. Any other radio is told to set it by hand
+/// ([`uplink_tone::SAT_TONE_BY_HAND`]), and this stands where it is not known which radio it is.
 ///
 /// ⚠️ The UI matches these exact sentences to show them in the operator's language
 /// (`ui/src/features/catDetail.ts`, whose test reads these constants) — change both together.
@@ -5358,6 +5357,10 @@ const CW_RADIO_SILENT: &str = "The radio did not answer, so the CW message was d
 /// short enough that one switched back on later never transmits on a press long forgotten.
 const KEY_WAIT_MAX: Duration = Duration::from_secs(10);
 
+/// Longer than this since its last look, the loop stood still, and cannot say what kept a key back
+/// meanwhile ([`RadioLoop::count_the_key`]).
+const LOOP_STOOD_STILL: Duration = Duration::from_secs(1);
+
 /// How long a key waits for a split change to settle with the radio before the screen says so: it is
 /// a pass or two on a radio that answers.
 const SPLIT_WAIT_SAID_AFTER: Duration = Duration::from_secs(1);
@@ -5366,10 +5369,20 @@ const SPLIT_WAIT_SAID_AFTER: Duration = Duration::from_secs(1);
 const CAT_TEST_DROPPED: &str = "Not sent: Nexus was testing the CAT link. Send it again when the \
                                 test is over.";
 
+/// The line for what waited for the radio and was dropped.
+fn not_sent(why: &str) -> String {
+    format!(
+        "Not sent: {why}. What was waiting for it is dropped and TX is off. Turn TX on and send it \
+         again."
+    )
+}
+
 /// A key kept from the radio in use, from its first pass to the one that lets it through
 /// ([`RadioLoop::settle_change_of_radio`]).
 struct RadioWait {
     since: Instant,
+    /// When the loop first saw it, by the real clock.
+    made: Instant,
     /// [`Engine::radio_switches`]: what is asked for after another change waits afresh.
     switches: u64,
 }
@@ -6885,6 +6898,9 @@ struct RadioLoop {
     /// (`\dump_caps` is a long reply and the answer cannot change while the rig is the same
     /// rig). `None` = not yet asked.
     split_detect: Option<crate::baud_ladder::SplitDetect>,
+    /// The radio has said, since it was opened, that it is in split on a satellite's uplink, so its
+    /// "off" is news ([`Self::watch_the_sat_uplink`]).
+    sat_uplink_read_on: bool,
     /// The rig's declared RF-power floor, in thousandths — asked for at most ONCE per
     /// connection, and only after a reading already looks like zero. `Some(None)` records that
     /// we asked and the rig had no answer, so a rig that publishes no RFPOWER is not re-asked
@@ -6912,6 +6928,11 @@ struct RadioLoop {
     vfo_select_unread: Option<bool>,
     /// Whether the radio says that it transmits on VFO B, asked after a B press.
     vfo_confirm: vfo_confirm::VfoConfirm,
+    /// An FM satellite's tone on the VFO that transmits.
+    uplink_tone: uplink_tone::UplinkTone,
+    /// The level pushes stood down in the last tick, the line held for an unanswered question
+    /// ([`Rig::line_is_held`]): what was set in that time is still to go out, ahead of any key.
+    levels_due: bool,
     /// The receiver the radio says is selected. Reset with [`Self::vfo_read_native`].
     receiver: receiver_follow::ReceiverFollow,
     /// Last time we ran the FULL rig read-back (dial + RF power + S-meter + mode + funcs), ms.
@@ -6961,6 +6982,16 @@ struct RadioLoop {
     /// selected ahead of it; `Engine::hold_split_changes`), as of the top of this tick; and whether
     /// the transmission is a CW message of Nexus's own, whose next word still goes out first.
     split_waits: bool,
+    /// A picked bird waits for the radio to stop transmitting ([`RadioLoop::hold_sat_picks`]).
+    pick_waits: bool,
+    /// From when (loop clock, ms) the radio may be asked for its satellite mode again
+    /// ([`Self::ask_satellite_mode`]).
+    satellite_mode_at: f64,
+    /// The radio is on the air by its own keyer or VOX, for an over of Nexus's. (As the last step
+    /// began, as the next.)
+    keyed_by_itself: bool,
+    /// …and until when, once that over has ended, it may go on transmitting: its hang time.
+    hangs_until: f64,
     split_waits_for_cw: bool,
     /// Every split change waits for the radio to stop transmitting, as of the top of this tick
     /// ([`Self::split_waits`], `Engine::hold_split_changes`): the owed split off's resend waits with
@@ -7304,6 +7335,20 @@ struct RadioLoop {
     /// Since when a key has been waiting for that answer, and whether the PTT line says so.
     key_waiting_since: Option<Instant>,
     key_wait_said: bool,
+    /// ⛔ From when the ten seconds of a key now due that is no press held run
+    /// ([`Self::count_the_key`]): one count for all it waits for, one thing after another.
+    key_counted_from: Option<Instant>,
+    /// …and whose key that is.
+    key_counted_for: Option<tempo_app::engine::TxOwner>,
+    /// The presses held that have not gone out yet, each with the time the radio was ready and only
+    /// its sound was missing; and when the loop last looked.
+    waiting_presses: Vec<(tempo_app::engine::HeldPress, Duration)>,
+    press_looked_at: Option<Instant>,
+    /// The PTT press last applied, by its number: it has had its key, or its refusal.
+    ptt_went_out: Option<u64>,
+    /// ⛔ When a tone that a key may wait for was left to the operator: what was asked for before that is
+    /// dropped, for the uplink VFO may still have the last bird's.
+    tone_missed: Option<Instant>,
     /// An FT period of this station's has just passed unkeyed for it: to be said.
     slot_key_waited: bool,
     /// ⛔ The radio has yet to report the RTTY mode, tones or frequency a key would go out on, or
@@ -7750,9 +7795,12 @@ impl RadioLoop {
             rig_split_restore: None,
             rig_split_put_back: None,
             split_detect: None,
+            sat_uplink_read_on: false,
             rfpower_floor: None,
             vfo_read_native: None,
             vfo_confirm: Default::default(),
+            uplink_tone: Default::default(),
+            levels_due: false,
             if_shift_caps: None,
             contour_caps: None,
             vfo_b: Default::default(),
@@ -7767,6 +7815,10 @@ impl RadioLoop {
             split_inferred_keyed: false,
             split_write_pending: false,
             split_waits: false,
+            pick_waits: false,
+            satellite_mode_at: 0.0,
+            keyed_by_itself: false,
+            hangs_until: 0.0,
             split_waits_for_cw: false,
             hold_split: false,
             retune_held: false,
@@ -7810,6 +7862,12 @@ impl RadioLoop {
             ptt_over_cat: false,
             key_waiting_since: None,
             key_wait_said: false,
+            key_counted_from: None,
+            key_counted_for: None,
+            waiting_presses: Vec::new(),
+            press_looked_at: None,
+            ptt_went_out: None,
+            tone_missed: None,
             slot_key_waited: false,
             rtty_key_waits: false,
             rtty_wait: None,
@@ -8213,7 +8271,15 @@ impl RadioLoop {
         // in satellite mode would strand it there).
         // A link that cannot control split at all (`RPRT -11`/`-4`) has no
         // split to leave: that is simplex, as WSJT-X takes it.
-        let cleared = if self.split_on_sub {
+        // ⛔ …and on Nexus's own CI-V so is one in doubt: a new connection to a radio left in it
+        // knows of no satellite mode, and `0F 00` alone leaves it on, keying on the old uplink.
+        let on_sub = self.split_on_sub
+            || (engine_lock(engine).split_unknown()
+                && self
+                    .rigctld_proc
+                    .as_ref()
+                    .is_some_and(|d| d.native().is_some()));
+        let cleared = if on_sub {
             rig.set_split(false, "Sub").is_ok()
         } else {
             rig.set_split_where_available(false, "VFOA").is_ok()
@@ -8237,7 +8303,10 @@ impl RadioLoop {
         if cleared {
             self.refused_split_off_at = None;
             self.engine_for_split(engine)?.rig_split_cleared();
-        } else if !self.split_on_sub {
+        } else if self.split_on_sub {
+            // It transmits on that uplink still.
+            self.engine_for_split(engine)?.rig_split_unknown();
+        } else {
             // ⛔ A LOST OR REFUSED `S 0` IS NOT SIMPLEX. The radio may still
             // be split, on a TX frequency nothing now vouches for: the split
             // is UNKNOWN, and the gate refuses until a write settles it
@@ -8294,8 +8363,17 @@ impl RadioLoop {
             eng.split_rejected(tx_mhz);
             eng.split_may_stand();
             if uplink {
-                if standing.is_some_and(|(_, uplink)| uplink) {
-                    return None;
+                // A step of the uplink that stands. Another bird's, still on the radio, is not one.
+                if let Some((hz, _)) = eng.standing_split() {
+                    let what = if silent {
+                        "the radio did not answer the new uplink"
+                    } else {
+                        "rig rejected split at the new uplink"
+                    };
+                    return Some(format!(
+                        "{what} — TX stays on {:.4} MHz until the next Doppler step",
+                        hz as f64 / 1e6
+                    ));
                 }
                 eng.rig_split_unknown();
                 return Some(REFUSED_SAT_UPLINK.to_string());
@@ -9927,6 +10005,7 @@ impl RadioLoop {
             } else {
                 rig.silent_for_a_key(due, KEY_ASK_EVERY)
             };
+            silent |= self.levels_due;
             waiting = silent && due;
         }
         self.cat_key_waits = self.slot_waits || silent;
@@ -9963,13 +10042,20 @@ impl RadioLoop {
             self.key_waiting_since = None;
             return;
         }
-        if self
-            .key_waiting_since
-            .get_or_insert_with(Instant::now)
-            .elapsed()
-            >= KEY_WAIT_MAX
-        {
-            self.key_waiting_since = None;
+        let since = if let Some(pressed) = self.pressed_since() {
+            self.key_waiting_since = Some(pressed);
+            pressed
+        } else {
+            let counted = self.key_counted_from;
+            let since = *self
+                .key_waiting_since
+                .get_or_insert_with(|| counted.unwrap_or_else(Instant::now));
+            self.key_counted_from = Some(since);
+            since
+        };
+        if since.elapsed() >= KEY_WAIT_MAX {
+            (self.key_waiting_since, self.key_counted_from) = (None, None);
+            self.waiting_presses.clear();
             let why = if repeater_first {
                 "the repeater's shift and tone not taken"
             } else {
@@ -9986,8 +10072,99 @@ impl RadioLoop {
             // repeater's line speaks of now, and goes when the radio takes the shift.
             if !repeater_first {
                 self.change_dropped = Some(PTT_UNCONFIRMED_DROPPED.1.to_string());
+            } else if !self.repeater_due {
+                // A satellite's tone may be given up a moment later, and that line with it.
+                let max = KEY_WAIT_MAX.as_secs();
+                let why = format!("the radio was not ready to transmit in {max} seconds");
+                self.change_dropped = Some(not_sent(&why));
             }
         }
+    }
+
+    /// ⛔ ONE COUNT FOR ONE KEY, whatever it waits for one after the other: [`KEY_WAIT_MAX`] ends it, and
+    /// a moment in which nothing waits between two waits does not start it afresh.
+    ///
+    /// ⛔ THE COUNT OF A PRESS THAT IS HELD (PTT, Tune, a microphone's or a program's over) RUNS FROM THE
+    /// PRESS ITSELF, as the engine took it ([`Engine::held_presses`]): not from the loop's look at it,
+    /// which a standstill makes late, and not from a lock that opens again over it. It ends when the
+    /// press is let go of or stopped, or has had its key.
+    ///
+    /// A microphone's over goes out with its sound: while the radio is ready and only that is
+    /// missing, its count stands still. Not for a loop that stood still, which does not know.
+    ///
+    /// A message queued to go out by itself (the voice keyer's, CW, a picture) is counted from the
+    /// loop's first look at it, whatever keeps it. Any other key (continuous RTTY or PSK, which may
+    /// have nothing to send for minutes) from its first wait, and only while the radio keeps it.
+    ///
+    /// A press a stop overtook never keys ([`Self::ptt_waits_for_a_new_press`]) and is not counted.
+    fn count_the_key(&mut self, engine: &Arc<Mutex<Engine>>, now: f64) {
+        use tempo_app::engine::TxOwner;
+        let since_last_look = (self.press_looked_at.replace(Instant::now()))
+            .map(|at| at.elapsed())
+            .filter(|gap| *gap < LOOP_STOOD_STILL);
+        let ready = self.may_key() && !self.stream_waits();
+        let no_wait = since_last_look.filter(|_| ready).unwrap_or_default();
+        let on_air = self.on_the_air(now);
+        let eng = engine_lock(engine);
+        let waiting: Vec<_> = (eng.held_presses())
+            .filter(|p| match p.key {
+                KeyAsked::Ptt => ![self.ptt_went_out, self.ptt_overtaken].contains(&Some(p.nth)),
+                KeyAsked::Tune => self.tune_press != p.nth,
+                _ => true,
+            })
+            .map(|p| {
+                let seen = self.waiting_presses.iter().find(|(was, _)| *was == p);
+                let by_sound = !matches!(p.key, KeyAsked::Ptt | KeyAsked::Tune);
+                let more = if by_sound { no_wait } else { Duration::ZERO };
+                (p, seen.map_or(Duration::ZERO, |(_, silent)| *silent + more))
+            })
+            .collect();
+        if waiting.is_empty() && !self.waiting_presses.is_empty() {
+            self.key_waiting_since = None;
+        }
+        self.waiting_presses = waiting;
+        let owner = eng.tx_owner().filter(|_| !on_air);
+        if owner.is_none_or(|o| o == TxOwner::Slot) || owner != self.key_counted_for {
+            self.key_counted_from = None;
+        }
+        self.key_counted_for = owner;
+        if self.message_queued() {
+            self.key_counted_from.get_or_insert_with(Instant::now);
+        } else {
+            self.key_counted_from = self.key_counted_from.map(|at| at + no_wait);
+        }
+    }
+
+    /// What is counted beside the presses is a message that goes out by itself.
+    fn message_queued(&self) -> bool {
+        use tempo_app::engine::TxOwner::{Cw, Sstv, Voice};
+        matches!(self.key_counted_for, Some(Voice | Cw | Sstv))
+    }
+
+    /// ⛔ That message has waited [`KEY_WAIT_MAX`], as [`Self::press_too_old`] has it of a press.
+    fn message_too_old(&self) -> bool {
+        self.message_queued()
+            && self
+                .key_counted_from
+                .is_some_and(|at| at.elapsed() >= KEY_WAIT_MAX)
+    }
+
+    /// Something of this loop's is on the air: what is held meanwhile has its turn after it.
+    fn on_the_air(&self, now: f64) -> bool {
+        self.holds_tx() || self.tuning_keyed || now < self.cw_keying_until
+    }
+
+    /// From when the count of the oldest press runs that is held and has not gone out.
+    fn pressed_since(&self) -> Option<Instant> {
+        let from = |(p, silent): &(tempo_app::engine::HeldPress, Duration)| p.at + *silent;
+        self.waiting_presses.iter().map(from).min()
+    }
+
+    /// ⛔ A press held has waited [`KEY_WAIT_MAX`]: it never keys any more, whichever wait is over by
+    /// now ([`Self::settle_change_of_radio`] drops it).
+    fn press_too_old(&self) -> bool {
+        self.pressed_since()
+            .is_some_and(|at| at.elapsed() >= KEY_WAIT_MAX)
     }
 
     /// ⛔ WHAT WAITS FOR A CHANGE OF RADIO WAITS NO LONGER THAN ANY OTHER KEY, AND IS SAID. The change
@@ -9995,8 +10172,8 @@ impl RadioLoop {
     /// new one is in use elsewhere, and what was asked for the new radio waits with it, on every
     /// road, an armed transmit of the slot modes included. After [`KEY_WAIT_MAX`] it is dropped and
     /// transmit halted: the new radio never transmits on a press long forgotten. So it is on the
-    /// tick the change ends, if the change took that long inside that one tick (`began`, a
-    /// connection slow to open).
+    /// tick the change ends, if the change took that long inside that one tick (`began`, by the
+    /// loop's clock and by the real one: a connection slow to open).
     ///
     /// ⛔ And it is dropped when the new radio came up with no CAT though it is set up for it: the
     /// over would be played into its sound card, on a frequency Nexus never set.
@@ -10017,26 +10194,52 @@ impl RadioLoop {
         engine: &Arc<Mutex<Engine>>,
         rig: &Rig,
         now: f64,
-        began: Instant,
+        (began, tick_began): (Instant, Instant),
     ) {
         let changing = self.waits_for_the_new_radio();
         let arrived = std::mem::take(&mut self.changed_over);
         self.changed_now = false;
         let clock = self.mono_now(now);
-        let on_air = self.holds_tx() || self.tuning_keyed || now < self.cw_keying_until;
+        let on_air = self.on_the_air(now);
         let unsettled = !on_air && self.split_unsettled();
         self.change_open |= changing || arrived;
         // A dial or mode still to be written may be held in its turn: not over before it is there.
         let written = self.cur_dial == self.last_dial && self.cur_md == self.last_mode;
         self.change_open &= self.change_keeps_a_key() || !written;
         let kept = !on_air && self.change_keeps_a_key();
+        let message_too_old = self.message_too_old();
+        let too_old = !on_air && (self.press_too_old() || message_too_old);
+        let pressed_at = self.waiting_presses.iter().map(|(p, _)| p.at).min();
+        let tone_missed = self.tone_missed.take_if(|_| !on_air);
         let line = {
             let mut eng = engine_lock(engine);
+            let tone_missed = tone_missed.filter(|&missed| {
+                pressed_at.map_or(eng.key_waiting_beside_a_slot(), |at| at < missed)
+            });
             let asked = asked_to_transmit(&eng);
             if asked || (eng.tx_enabled() && !self.cat_hold_active) {
                 self.change_dropped = None;
             }
             let mut waits = None;
+            let max = KEY_WAIT_MAX.as_secs();
+            let mut dropped = None;
+            // Held under a lock, it is there and the engine reads it as let go of.
+            let locked = self.waiting_presses.iter().any(|(p, _)| match p.key {
+                KeyAsked::Ptt => !eng.manual_ptt(),
+                KeyAsked::Tune => !eng.tuning(),
+                _ => false,
+            }) || (message_too_old && !eng.tx_allowed());
+            let not_ready = if tone_missed.is_some() {
+                Some("Nexus could not set the tone on the satellite's uplink".to_string())
+            } else {
+                too_old.then(|| {
+                    if locked {
+                        format!("transmit was still locked after {max} seconds")
+                    } else {
+                        format!("the radio was not ready to transmit in {max} seconds")
+                    }
+                })
+            };
             if self.cat_hold_active {
                 self.radio_wait = None;
                 if eng.key_waiting_beside_a_slot() {
@@ -10047,13 +10250,21 @@ impl RadioLoop {
                 || (eng.key_waiting_beside_a_slot() && (unsettled || kept))
             {
                 let to = radio_name(&eng, eng.settings().active_radio);
-                let max = KEY_WAIT_MAX.as_secs();
                 // Another change since: what is asked for now was asked after that one.
                 let switches = self.radio_switches;
                 self.radio_wait.take_if(|w| w.switches != switches);
-                let wait = self.radio_wait.get_or_insert(RadioWait {
-                    since: began,
-                    switches,
+                // ⛔ A press made since is not as old as the wait, nor as a tick that took long.
+                let pressed = pressed_at.filter(|_| !eng.slot_tx_armed());
+                self.radio_wait
+                    .take_if(|w| pressed.is_some_and(|at| at > w.made));
+                let wait = self.radio_wait.get_or_insert_with(|| {
+                    let in_this_tick = pressed.filter(|at| *at > tick_began);
+                    let held = in_this_tick.and_then(|at| clock.checked_sub(at.elapsed()));
+                    RadioWait {
+                        since: held.map_or(began, |at| at.max(began)),
+                        made: Instant::now(),
+                        switches,
+                    }
                 });
                 let waited = clock.saturating_duration_since(wait.since);
                 let why = if waited >= KEY_WAIT_MAX {
@@ -10065,21 +10276,10 @@ impl RadioLoop {
                 } else if arrived && self.cat_ok == Some(false) {
                     Some(format!("{to} has no CAT connection"))
                 } else {
-                    None
+                    not_ready
                 };
-                if let Some(why) = why {
-                    tempo_core::applog::warn(
-                        "tx",
-                        &format!(
-                            "not keyed: {why}; what waited for it is dropped, transmit halted"
-                        ),
-                    );
-                    eng.halt_tx_for_a_wait_too_long();
-                    self.radio_wait = None;
-                    self.change_dropped = Some(format!(
-                        "Not sent: {why}. What was waiting for it is dropped and TX is off. Turn TX \
-                         on and send it again."
-                    ));
+                if why.is_some() {
+                    dropped = why;
                 } else if self.handoff_deferred {
                     waits = Some(format!(
                         "Your transmission waits for the change to {to}, {max} seconds at most."
@@ -10092,6 +10292,16 @@ impl RadioLoop {
                 }
             } else {
                 self.radio_wait = None;
+                dropped = not_ready;
+            }
+            if let Some(why) = dropped {
+                tempo_core::applog::warn(
+                    "tx",
+                    &format!("not keyed: {why}; what waited for it is dropped, transmit halted"),
+                );
+                eng.halt_tx_for_a_wait_too_long();
+                self.radio_wait = None;
+                self.change_dropped = Some(not_sent(&why));
             }
             // The radio left may still be on the air: that comes first, and in its own kind.
             let left = self
@@ -11623,7 +11833,8 @@ impl RadioLoop {
     /// it: let go of or stopped meanwhile, it keys nothing, and that comes first, whatever the radio
     /// did. ⛔ A stop is asked for by itself ([`Rig::overtaken`]): the engine may hold a newer send by
     /// now, which is not this one. Nothing is asked, or looked at twice, where the radio has
-    /// answered, nor under a key already down.
+    /// answered, nor under a key already down. Whatever was asked, a held press out of its ten
+    /// seconds by now ([`Self::press_too_old`]) keys nothing.
     fn ask_before_key(
         &self,
         engine: &Arc<Mutex<Engine>>,
@@ -11632,17 +11843,25 @@ impl RadioLoop {
     ) -> Result<(), KeptBack> {
         // The radio's own keyer is keyed over CAT whatever the PTT method is.
         let cat_cw = asked == KeyAsked::Cw && !engine_lock(engine).cw_soundcard();
-        if rig.keyed || !(self.ptt_over_cat || cat_cw) || !rig.last_unanswered() {
+        if rig.keyed {
             return Ok(());
         }
-        let silent = rig.still_silent();
-        if rig.overtaken() || !engine_lock(engine).still_asked(asked) {
-            Err(KeptBack::LetGo)
-        } else if silent {
-            Err(KeptBack::Silent)
-        } else {
-            Ok(())
+        if (self.ptt_over_cat || cat_cw) && rig.last_unanswered() {
+            let silent = rig.still_silent();
+            if rig.overtaken() || !engine_lock(engine).still_asked(asked) {
+                return Err(KeptBack::LetGo);
+            }
+            if silent {
+                return Err(KeptBack::Silent);
+            }
         }
+        // ⛔ Too late by now, for all that this very tick waited: the next one drops it.
+        let held = self.waiting_presses.iter().any(|(p, _)| p.key == asked);
+        let queued = matches!(asked, KeyAsked::Voice | KeyAsked::Cw | KeyAsked::Sstv);
+        if (held && self.press_too_old()) || (queued && self.message_too_old()) {
+            return Err(KeptBack::Silent);
+        }
+        Ok(())
     }
 
     /// The amplifier TX delay for an over this tick just keyed through [`Self::key_over`] or
@@ -12309,7 +12528,17 @@ impl RadioLoop {
     /// ⛔ …nor while the repeater's shift and tone are still to be taken ([`Self::repeater_first`]).
     fn may_key(&self) -> bool {
         let smeter_waits = self.cat_key_waits && self.ptt_over_cat;
-        self.owns_the_radio() && !smeter_waits && !self.rtty_key_waits && !self.repeater_first()
+        self.owns_the_radio()
+            && !smeter_waits
+            && !self.rtty_key_waits
+            && !self.repeater_first()
+            && !self.tone_just_missed()
+    }
+
+    /// ⛔ A satellite's tone was left to the operator, and what waited for it is not dropped yet
+    /// ([`Self::settle_change_of_radio`]): it does not go out with the last bird's.
+    fn tone_just_missed(&self) -> bool {
+        self.tone_missed.is_some() && !self.holds_tx() && !self.tuning_keyed
     }
 
     /// [`Self::may_key`] for a slot over (FT, JS8): of what the radio leaves unanswered only the
@@ -12322,7 +12551,10 @@ impl RadioLoop {
     /// [`Self::may_key`] for what the radio keys on a CAT command of its own (its keyer, its tuner,
     /// its voice memories), whatever line the PTT is on.
     fn may_key_by_command(&self) -> bool {
-        self.owns_the_radio() && !self.cat_key_waits && !self.repeater_first()
+        self.owns_the_radio()
+            && !self.cat_key_waits
+            && !self.repeater_first()
+            && !self.tone_just_missed()
     }
 
     /// ⛔ THE REPEATER GOES OUT BEFORE THE NEXT KEY: while the radio does not hold the one Nexus shows
@@ -12331,7 +12563,10 @@ impl RadioLoop {
     /// at once, taken back by letting go or any stop, dropped after [`KEY_WAIT_MAX`]). Never under a
     /// transmission of ours in progress.
     fn repeater_first(&self) -> bool {
-        self.repeater_due && self.owns_the_radio() && !self.holds_tx() && !self.tuning_keyed
+        (self.repeater_due || self.uplink_tone_waits())
+            && self.owns_the_radio()
+            && !self.holds_tx()
+            && !self.tuning_keyed
     }
 
     /// ⭐ THE ONE PLACE THAT SAYS WHETHER THE RADIO HOLDS THE REPEATER NEXUS SHOWS: `fm` on `dial` in
@@ -12466,6 +12701,7 @@ impl RadioLoop {
     /// Another link, or the same one answering again: what the last one was told of a repeater
     /// proves nothing about the radio now.
     fn forget_repeater(&mut self) {
+        self.uplink_tone.forget();
         self.last_fm = None;
         self.fm_push_misses = 0;
         self.fm_push_missed = None;
@@ -12515,7 +12751,7 @@ impl RadioLoop {
         }
         // The tone the radio had from Nexus before this push: none known on the first push of an FM
         // stretch, which is the hold whose split (and its TX-mode write) is still to come.
-        let tone_was = self.last_fm.as_ref().map(|f| f.2);
+        let tone_was = (self.last_fm.as_ref().map(|f| f.2)).or(self.uplink_tone.had());
         let told = if self.last_fm.as_ref() == Some(&fm) {
             // The same repeater settings on another dial, on the radio that drops its tone there:
             // the switch alone.
@@ -12535,6 +12771,7 @@ impl RadioLoop {
             // changes.
             engine_lock(engine).note_sat_tone_changed(tone_was, fm.2, sat_split_tone_note(fm.2));
             self.last_fm = Some(fm);
+            self.uplink_tone.sent_to_receive();
             self.fm_push_misses = 0;
             self.fm_push_missed = None;
             // Only a push the rig TOOK is evidence the link is alive: `retuned` promotes `cat_ok` to
@@ -12632,6 +12869,7 @@ impl RadioLoop {
             && !self.radio_left()
             && !self.retune_held
             && !self.split_waits_for_a_key_up()
+            && !self.pick_waits_for_a_key_up()
             && self.split_written_unread.is_none()
     }
 
@@ -12691,6 +12929,51 @@ impl RadioLoop {
                 || self.tuning_keyed
                 || self.voice_until_ms.is_some()
                 || self.split_waits_for_cw)
+    }
+
+    /// ⭐ A bird picked while the radio transmits waits for the key to go up, on every radio
+    /// (`tempo_app` `engine/sat_pick.rs`). Told as each step begins, so that a pick made now is taken
+    /// by the step whole, as one made between two steps is.
+    fn hold_sat_picks(&mut self, engine: &Arc<Mutex<Engine>>, rig: &Rig, now: f64) {
+        let mut eng = engine_lock(engine);
+        if self.cat_link_down() {
+            eng.drop_sat_pick(tempo_app::engine::SAT_PICK_CAT_WENT_DOWN);
+        }
+        // ⛔ BEHIND A CW WORD OR AUDIO UNDER VOX THE RADIO UNKEYS ITSELF, a hang time later, and not
+        // every radio says when. (Under a PTT of Nexus's the release is the end.)
+        let over = self.holds_tx()
+            || self.tuning_keyed
+            || self.voice_until_ms.is_some()
+            || self.flex_voice_until_ms.is_some()
+            || self.voice_tee_until_ms.is_some();
+        let cw = now < self.cw_keying_until
+            || (eng.cw_sending() && now < self.cw_keying_until + CW_WORD_GAP_MS);
+        let by_itself = if over {
+            matches!(rig.ptt_mode(), PttMode::Vox)
+        } else {
+            cw
+        };
+        if std::mem::replace(&mut self.keyed_by_itself, by_itself) && !by_itself {
+            self.hangs_until = now + CW_HANG_MS;
+        }
+        let keyed = !self.may_move_the_vfo(&eng, now)
+            || rig.keyed
+            || self.atu_cycle_left(now).is_some()
+            || now < self.hangs_until;
+        eng.hold_sat_picks(keyed, now.max(0.0) as u64);
+        self.pick_waits = eng.sat_pick_waiting().is_some();
+    }
+
+    /// …and once it is up the pick is made on the next step, or behind the radio's own hang time,
+    /// ahead of any new key. The transmission it waits for is never cut short by it.
+    fn pick_waits_for_a_key_up(&self) -> bool {
+        self.pick_waits
+            && !(self.holds_tx()
+                || self.tuning_keyed
+                || self.voice_until_ms.is_some()
+                || self.flex_voice_until_ms.is_some()
+                || self.voice_tee_until_ms.is_some()
+                || self.keyed_by_itself)
     }
 
     /// The monotonic clock the microphone's timing is measured on (see `mono_origin`).
@@ -13566,15 +13849,50 @@ impl RadioLoop {
     /// Whether the rig's split can be read natively ([`crate::baud_ladder::SplitDetect::Native`]),
     /// as [`Self::radio_reads_split_off`] needs it.
     fn split_reads_natively(&mut self, rig: &mut Rig) -> bool {
-        use crate::baud_ladder::SplitDetect;
-        let detect = match self.split_detect {
+        self.split_detection(rig) == crate::baud_ladder::SplitDetect::Native
+    }
+
+    /// How the rig's split can be read, asked of it once per connection.
+    fn split_detection(&mut self, rig: &mut Rig) -> crate::baud_ladder::SplitDetect {
+        match self.split_detect {
             Some(detect) => detect,
             None => match rig.read_split_capability() {
                 Some(detect) => *self.split_detect.insert(detect),
-                None => SplitDetect::Absent,
+                None => crate::baud_ladder::SplitDetect::Absent,
             },
+        }
+    }
+
+    /// ⛔ IS THE SATELLITE'S UPLINK STILL ON THE RADIO? Split switched off at its panel puts the next key on
+    /// the bird's downlink, and nothing else says so. Asked on the split read's own turn, with nothing
+    /// keyed, on every radio that can say whether it is in split; its split FREQUENCY, which some
+    /// answer by moving a VFO, is never asked. Nexus's own CI-V reads the radio and not its note.
+    ///
+    /// Behind Hamlib only an "off" after an "on" on this connection counts: a radio that never says
+    /// "on" does not tell. A radio that has no such read (an IC-910, OmniRig, a TCI program) goes
+    /// unwatched.
+    fn watch_the_sat_uplink(&mut self, engine: &Arc<Mutex<Engine>>, rig: &mut Rig) {
+        let native = self.rigctld_proc.as_ref().and_then(CatDaemon::native);
+        let own_civ = native.is_some();
+        let on = match native {
+            Some(_) if self.split_on_sub => rig.read_func("SATMODE"),
+            Some(civ) => civ.read_split(),
+            None => {
+                if self.split_detection(rig) == crate::baud_ladder::SplitDetect::Absent {
+                    return;
+                }
+                rig.read_split().map(|(on, _)| on)
+            }
         };
-        detect == SplitDetect::Native
+        match on {
+            Some(true) => self.sat_uplink_read_on = true,
+            Some(false) if own_civ || self.sat_uplink_read_on => {
+                if let Some(mut eng) = self.engine_for_split(engine) {
+                    eng.sat_uplink_gone();
+                }
+            }
+            _ => {}
+        }
     }
 
     /// Nexus stopping: flush the queued audio, unkey through the still-alive rig, then let go of a
@@ -14315,11 +14633,13 @@ impl RadioLoop {
         self.forget_keys_sent();
         self.vfo_read_native = None; // the new rig answers `v` or not on its own account
         self.vfo_confirm.new_radio();
+        self.uplink_tone = Default::default();
         self.if_shift_caps = None; // …and has a shift or not on its own account
         self.contour_caps = None; // …and a contour
         self.vfo_b = Default::default();
         self.receiver.forget_radio();
         self.split_detect = None; // …and its split read is native or not on its own account
+        self.sat_uplink_read_on = false;
         self.level_supported = [None; N_LEVELS];
         self.level_misses = [0; N_LEVELS];
         self.tx_meter_supported = [None; N_TX_METERS];
@@ -14495,6 +14815,7 @@ impl RadioLoop {
         let now = now - self.clock_offset_ms as f64;
         // The same instant on the steered clock, for the holds counted from a key later in the tick.
         let tick_mono = self.mono_now(now);
+        let tick_began = Instant::now();
 
         // Anything the last tick, or the operator since, has set going stops the S-meter's own
         // reader before this tick does any of its work.
@@ -14510,6 +14831,7 @@ impl RadioLoop {
         // Remote TX expiry is station-owned and does not depend on the host
         // receiving another socket message. Native operation has no permit.
         engine_lock(engine).poll_remote_transmit(self.mono_now(now));
+        self.hold_sat_picks(engine, rig, now);
         self.split_off_watch(engine, rig);
 
         // Continuously fold captured audio into the rolling RX window. Always drain the soundcard
@@ -14796,8 +15118,12 @@ impl RadioLoop {
             // retuning here drives the old rig with the new radio's settings (the 2026-07-11
             // "pill says Icom, CAT still controls the Yaesu" regression). The one-shot flags
             // stay queued (consume-only-when-acting) and apply after the handoff lands.
-            let can_retune =
-                self.tx_until_ms.is_none() && !self.tuning_keyed && !self.handoff_deferred;
+            // …and not while rigctld holds the line for a question the radio left unanswered: it all
+            // stays queued until the line is free ([`Rig::line_is_held`]).
+            let can_retune = self.tx_until_ms.is_none()
+                && !self.tuning_keyed
+                && !self.handoff_deferred
+                && !rig.line_is_held();
             // ⚠️ THE DIAL, additionally, never while the rig is KEYED BY THE OPERATOR — the
             // WRITE half of the V/V pass bug the `rig_keyed` read guards above close (field
             // report, 2026-08-16, IC-9700). `set_freq` addresses the rig's SELECTED VFO, and
@@ -14935,7 +15261,11 @@ impl RadioLoop {
                         || self.operator_keyed()))
                     || (rig.has_control()
                         && !self.may_move_the_vfo(&eng, now)
-                        && eng.split_change_needs_vfo_a(own_civ.is_some()));
+                        && eng.split_change_needs_vfo_a(own_civ.is_some()))
+                    // …and the end of a satellite's uplink, and a bird's first one.
+                    || (rig.has_control()
+                        && (rig.keyed || !self.may_move_the_vfo(&eng, now))
+                        && eng.sat_split_waits_for_a_key_up());
                 eng.hold_split_changes(hold_split);
                 self.hold_split = hold_split;
                 self.split_write_pending = eng.split_request_pending();
@@ -15046,7 +15376,8 @@ impl RadioLoop {
             // dial push waits on it (`can_push_dial`), and a key of Nexus's in that window went
             // out on the old dial with the licence gate judging the new one.
             let retune_held = (self.radio_keyed_at_the_radio() || self.operator_keyed())
-                && ((self.split_write_pending && !self.split_waits_for_cw)
+                && (self.pick_waits
+                    || (self.split_write_pending && !self.split_waits_for_cw)
                     || (dial != 0 && dial != self.last_dial)
                     || (!md.trim().is_empty() && md != self.last_mode));
             self.retune_held = retune_held;
@@ -15569,6 +15900,7 @@ impl RadioLoop {
                 // A new link asks again whether the radio's split read is native: the last radio's
                 // answer would let a cache stub's "off" free a release owed on this one.
                 self.split_detect = None;
+                self.sat_uplink_read_on = false;
                 self.rigctld_proc = proc;
                 // The Flex client that came up, or did not, decides whether RTTY runs in the
                 // radio's own mode: the word this tick commands is asked again when it does.
@@ -15695,6 +16027,7 @@ impl RadioLoop {
                 // would dress this one's cached VFO up as a reading.
                 self.vfo_read_native = None;
                 self.vfo_confirm.new_link();
+                self.uplink_tone.new_link();
                 self.if_shift_caps = None;
                 self.contour_caps = None;
                 self.vfo_b = Default::default();
@@ -17038,6 +17371,7 @@ impl RadioLoop {
             //
             // WHEN it goes out, and what makes the radio not hold it any more, is one question with
             // one answer: `repeater_now`.
+            self.look_at_the_uplink(engine, rig);
             retuned |= can_retune && self.push_repeater(engine, rig, now);
             if !mode_is_fm_family(&md) {
                 self.forget_repeater();
@@ -17129,6 +17463,7 @@ impl RadioLoop {
                     self.vfo_b = Default::default();
                     self.receiver.forget();
                     self.split_detect = None;
+                    self.sat_uplink_read_on = false;
                     self.level_supported = [None; N_LEVELS];
                     self.level_misses = [0; N_LEVELS];
                     self.tx_meter_supported = [None; N_TX_METERS];
@@ -17200,6 +17535,7 @@ impl RadioLoop {
                 // implemented as a permanent latch it left a recovered link dead for the session.
                 && (self.cat_ok != Some(false) || now >= self.cat_retry_at)
                 && now - self.last_rig_poll >= RIG_POLL_MS
+                && !rig.line_is_held()
                 // …and not while Nexus's own CW is sending (`cw_keying`, above). What this block
                 // drains for the operator (a DSP switch, the filter width, RIT/XIT, the VFO, the
                 // ATU press) waits with it, until the message ends, as it waits through an over.
@@ -17335,6 +17671,7 @@ impl RadioLoop {
                             self.receiver.forget();
                             self.ask_which_vfo_again();
                             self.split_detect = None;
+                            self.sat_uplink_read_on = false;
                             self.level_supported = [None; N_LEVELS];
                             self.level_misses = [0; N_LEVELS];
                             self.tx_meter_supported = [None; N_TX_METERS];
@@ -18280,12 +18617,17 @@ impl RadioLoop {
                         if self.rig_poll_ticks.is_multiple_of(4) {
                             self.read_turns.owe(HeavyRead::Split);
                         }
-                        if (wants_rig_split || can_ask)
+                        let sat_uplink = engine_lock(engine).sat_uplink_to_watch();
+                        let split_turn = (wants_rig_split || can_ask || sat_uplink)
                             && !self.audio_rig_split
                             // An owed release: the split the radio reports is Nexus's own.
                             && !rig.split_release_pending
-                            && self.read_turns.take_owed(HeavyRead::Split, have_budget())
-                        {
+                            && self.read_turns.take_owed(HeavyRead::Split, have_budget());
+                        let own_civ = self.rigctld_proc.as_ref().and_then(CatDaemon::native);
+                        if split_turn && sat_uplink && (own_civ.is_some() || !can_ask) {
+                            self.watch_the_sat_uplink(engine, rig);
+                        }
+                        if split_turn && (wants_rig_split || can_ask) {
                             // `TX` is the transmit VFO Nexus's own Flex client names for the split
                             // it is still taking down: never the operator's.
                             if let Some((on, vfo)) =
@@ -19015,6 +19357,7 @@ impl RadioLoop {
                         && !self.split_inferred_keyed
                         && !self.sat_pass_engaged))
                 && self.cat_ok != Some(false)
+                && !rig.line_is_held()
                 && self.freq_misses == 0
             // a heavy-poll miss pauses fast reads until it recovers
             {
@@ -19496,6 +19839,9 @@ impl RadioLoop {
             {
                 split_req = Some(None);
             }
+            if can_retune && split_req.is_none() {
+                split_req = self.ask_for_the_uplink_again(engine, rig, now);
+            }
             // A mode a keyed press owes VFO B goes out on the first unkeyed tick. A split press this
             // tick does its own write below; the split going off drops it there.
             if can_retune && split_req.is_none() && self.operator_split_mode_owed.is_some() {
@@ -19574,16 +19920,7 @@ impl RadioLoop {
                             // `;`, which also keeps the engine lock off the CAT
                             // round-trips below — the loop's own
                             // lock-scoped-then-I/O discipline.
-                            let cat_backend = if self
-                                .rigctld_proc
-                                .as_ref()
-                                .and_then(CatDaemon::native)
-                                .is_some()
-                            {
-                                SatCatBackend::NativeCiv
-                            } else {
-                                SatCatBackend::Hamlib
-                            };
+                            let cat_backend = self.sat_cat_backend();
                             // ⛔ NEVER A SPLIT OUTSIDE THE LICENCE INTO A KEYED RADIO. Under a
                             // held PTT (or the front panel's, or a CW message the rig is
                             // sending) this write goes out at once, and the request it serves
@@ -19631,9 +19968,11 @@ impl RadioLoop {
                                 }
                                 Err((reason, false)) => {
                                     nexus_refused = Some(reason.clone());
+                                    self.satellite_mode_at = 0.0;
                                     // The mapping itself is undrivable: nothing
                                     // was (or will be) sent, and the desired
                                     // state must not outlive the refusal.
+                                    // A satellite's uplink holds transmit from here on.
                                     {
                                         let mut eng = engine_lock(engine);
                                         eng.split_rejected(tx_mhz);
@@ -19656,7 +19995,15 @@ impl RadioLoop {
                                     let split_may_stand = on
                                         .as_ref()
                                         .map_or_else(|e| !never_reached_the_radio(e), |()| true);
-                                    let set = on.and_then(|()| rig.set_split_freq(tx_hz));
+                                    let split_silent = on.as_ref().err().map(is_link_fault);
+                                    // An FM satellite's tone, from VFO A to VFO B, with the uplink.
+                                    let copied = on.is_ok()
+                                        && tx_vfo == "VFOB"
+                                        && self
+                                            .copy_the_tone_to_the_uplink(engine, rig, tx_hz, now);
+                                    let set = on.and_then(|()| {
+                                        self.write_split_freq(engine, rig, tx_hz, now)
+                                    });
                                     // On a Hamlib newcat Yaesu, VFO B written by the radio's own
                                     // `FB` too: Hamlib 4.7.1 may take the `I` and send nothing
                                     // ([`newcat_split_tx_write`]). Only behind Hamlib (Nexus's
@@ -19726,6 +20073,22 @@ impl RadioLoop {
                                         let standing = engine_lock(engine).standing_split();
                                         let told = if split_may_stand || standing.is_some() {
                                             let keyed = keyed || rig.keyed;
+                                            // The split itself refused: not even the uplink that
+                                            // stood is there for certain (satellite mode switched
+                                            // off at the radio answers so). Nor where a pick's was
+                                            // not answered: the pick wrote the dial too, and A/B
+                                            // may have been pressed at the radio since the last
+                                            // read. A step not answered leaves it.
+                                            if let (Some(silent), Some(mut eng)) =
+                                                (split_silent, self.engine_for_split(engine))
+                                            {
+                                                if eng.sat_uplink_acked_for(tx_hz).is_some()
+                                                    && (!silent
+                                                        || eng.sat_pick_awaits_uplink(tx_hz))
+                                                {
+                                                    eng.rig_split_unknown();
+                                                }
+                                            }
                                             self.settle_refused_split(
                                                 engine, rig, tx_mhz, silent, keyed, now,
                                             )
@@ -19808,6 +20171,13 @@ impl RadioLoop {
                                                         ),
                                                     });
                                                     self.last_split_mode = want_md.clone();
+                                                    if self.uplink_mode_written(
+                                                        engine, copied, &sent, now,
+                                                    ) {
+                                                        self.last_split_mode = None;
+                                                        retune_note =
+                                                            Some(REFUSED_SAT_UPLINK.to_string());
+                                                    }
                                                 }
                                                 // Nothing holds the TX mode any more (transponder
                                                 // released / LOS). We stop writing it and
@@ -19816,6 +20186,12 @@ impl RadioLoop {
                                                 // rather than restoring where it used to be.
                                                 None => self.last_split_mode = None,
                                             }
+                                        }
+                                        self.take_the_tone_off_receive(rig, now);
+                                        if rig.has_control()
+                                            && want_md.as_deref().is_some_and(mode_is_fm_family)
+                                        {
+                                            self.say_what_the_uplink_did_not_get(engine);
                                         }
                                     }
                                 }
@@ -19894,6 +20270,7 @@ impl RadioLoop {
                 retune_note = Some(note);
             }
             self.note_split_reselected_vfo_a(engine, rig);
+            self.ask_satellite_mode(engine, rig, now);
 
             // Surface the mode-set outcome to the CAT status so the operator can SEE the mode
             // the rig was commanded into (and any rejection) — emitted only on a real change
@@ -19936,10 +20313,11 @@ impl RadioLoop {
         }
 
         // Everything from here on may key.
+        self.count_the_key(engine, now);
         self.settle_rtty_report(engine, rig);
         self.repeater_before_a_key(engine, rig, now, false);
         self.settle_smeter_reader(engine, rig, now, false);
-        self.settle_change_of_radio(engine, rig, now, tick_mono);
+        self.settle_change_of_radio(engine, rig, now, (tick_mono, tick_began));
 
         // CW keying: feed the rig ONE WORD AT A TIME, paced so at most one word is ever in
         // the rig's keyer buffer. That is what lets Stop TX actually interrupt a long macro:
@@ -22540,17 +22918,22 @@ impl RadioLoop {
 
         // Manual PTT (live phone) + RF power — applied via the rig on change. Only the
         // Phone section drives these (the FT8 TX path is idle there), so no PTT clash.
-        {
+        'levels: {
             let (held, press, again, power, split_first) = {
                 let mut eng = engine_lock(engine);
                 eng.note_stops();
                 // ⛔ One held once another radio is in use is for that one: here it reads as let go of.
                 let ptt = eng.manual_ptt() && !self.radio_left();
+                // ⛔ An over a lock cuts is over: held on, it does not key again when the lock opens.
+                let press = eng.ptt_presses();
+                if !eng.manual_ptt() && !self.radio_left() && self.ptt_went_out == Some(press) {
+                    eng.end_cut_ptt(press);
+                }
                 // A split asked for since this tick began goes out first: the press waits a tick.
                 let split_first = self.applied.is_omnirig() && eng.split_request_pending();
                 (
                     ptt,
-                    eng.ptt_presses(),
+                    press,
                     eng.ptt_must_be_pressed_again(),
                     eng.rf_power_to_command(),
                     split_first,
@@ -22679,6 +23062,9 @@ impl RadioLoop {
                 // one, so it is not answered here and keys there.
                 let left = ptt && keyed.is_err() && rig.radio_left();
                 self.manual_ptt_applied = ptt && !left;
+                if self.manual_ptt_applied {
+                    self.ptt_went_out = Some(press);
+                }
                 self.manual_ptt_refused = refused && !left;
                 if stopped && !left {
                     self.ptt_overtaken = Some(press);
@@ -22694,6 +23080,13 @@ impl RadioLoop {
             // so a level changed INSIDE the switch's window is written to it. The switch itself
             // changes no commanded level, and `reset_for_handoff` has every level pushed to the
             // incoming radio on the tick after.
+            //
+            // ⛔ BUT NONE WHILE THE LINE IS HELD ([`Rig::line_is_held`]). A line refused there would be
+            // given up as one the radio refused, and never sent again, with the slider showing it.
+            self.levels_due = rig.line_is_held();
+            if self.levels_due {
+                break 'levels;
+            }
             if let Some((p, force)) = power {
                 // Command on change OR when the cap must be re-asserted (`force`): a manual
                 // knob-up past the ceiling is pulled back down even though our target is unchanged.
@@ -23381,7 +23774,12 @@ impl RadioLoop {
                             engine_lock(engine).forget_ptt_read();
                             if self.rig_keyed {
                                 self.rig_keyed = false;
-                                engine_lock(engine).observe_rig_ptt(false);
+                                {
+                                    // Not a key that went up: a bird waiting for that is not made.
+                                    let mut eng = engine_lock(engine);
+                                    eng.observe_rig_ptt(false);
+                                    eng.drop_sat_pick(tempo_app::engine::SAT_PICK_CAT_WENT_DOWN);
+                                }
                                 self.log_foreign_ptt(
                                     false,
                                     now,
@@ -24022,6 +24420,9 @@ impl RadioLoop {
         let tune_press = eng.tune_presses();
         if self.tuning_keyed && self.tune_press != tune_press {
             is_tuning = false;
+        } else if self.tuning_keyed && !is_tuning && !self.radio_left() {
+            // ⛔ A lock cut it: held on, it does not key again when the lock opens.
+            eng.end_tune(tune_press);
         }
         // Operator-configurable auto-release (WSJT-X "Tune after t s"), floored at 1 s and
         // CLAMPED to the MAX_TUNE_MS hard ceiling.
@@ -30085,6 +30486,7 @@ mod tests {
     mod udp_status_mode;
     mod unkey_unconfirmed;
     mod update_waits;
+    mod uplink_tone;
     mod vfo_b;
     mod vfo_b_confirmed;
     mod vfo_b_satellites;
