@@ -281,7 +281,7 @@ ClubLog, eQSL, and HRDLog.net).
 | N3FJP contact push | Nexus → N3FJP | `:1100` (TCP) | `n3fjp_host` / `n3fjp_port` | no |
 | HRD Logbook forwarding | Nexus → HRD | `127.0.0.1:2333` (UDP) | `hrd_logging` / `hrd_udp_addr` | no |
 | PSK Reporter | Nexus → PSKR | `report.pskreporter.info:4739` (UDP) | `pskreporter` | **yes** |
-| DX cluster / RBN | node → Nexus | two of eight built-in nodes (Telnet) | `cluster_nodes_auto` / `cluster_hosts` | **yes** |
+| DX cluster / RBN | node → Nexus | two of nine built-in nodes (Telnet) | `cluster_nodes_auto` / `cluster_hosts` | **yes** |
 
 ## Logbook format
 
