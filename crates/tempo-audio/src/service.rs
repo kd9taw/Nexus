@@ -12546,7 +12546,9 @@ impl RadioLoop {
         // does not answer while it answers a read is refused like any other, or a radio without the
         // command would never be let go of.
         if told == RepeaterPush::Silent && rig.read_freq().is_err() {
-            self.freq_misses = self.freq_misses.saturating_add(1);
+            if !rig.cut_for_a_stop() {
+                self.freq_misses = self.freq_misses.saturating_add(1);
+            }
             return false;
         }
         if self.fm_push_missed.as_ref() != Some(&fm) {
@@ -13653,6 +13655,15 @@ impl RadioLoop {
     ) {
         crate::civ::diag::note(note);
         let _ = self.key_up_tune_keyer(); // #500: a tune's keyer, before the unkey
+                                          // …and a keyer still sending CW: the halt that follows ends its word, but only once the link
+                                          // is open again, which can take seconds.
+        #[cfg(feature = "serial")]
+        {
+            if let Some((_, _, sk)) = self.serial_keyer.as_ref() {
+                sk.clear();
+            }
+            self.stop_winkeyer();
+        }
         backend.flush_output();
         let _ = rig.ptt(false);
         self.tx_until_ms = None;
@@ -13885,7 +13896,7 @@ impl RadioLoop {
                 // for the session: every recovery site forgives it (`on_cat_link_back`), and so
                 // does the operator's next retune. The try that spends the budget picks the words.
                 let silent = is_link_fault(&e);
-                if silent && rig.has_control() {
+                if silent && rig.has_control() && !rig.cut_for_a_stop() {
                     self.freq_misses = self.freq_misses.saturating_add(1);
                 }
                 // OmniRig's own reason for a refused dial (#161: the rig file has no command for
@@ -14126,6 +14137,7 @@ impl RadioLoop {
         // a Remote selection confirms it idle), and a monitor never keys: its keying port goes
         // now, so the pool never holds one — another radio may key on that same port.
         old_rig.release_ptt_port();
+        old_rig.begin_pass(false); // no over of Nexus's on it, so no stop ends its waits
         let old_proc = self.rigctld_proc.take();
         // Watched from here on: its keys are another program's, and no change of radio is theirs.
         if let Some(stop) = &self.radio_stops {
@@ -14473,6 +14485,9 @@ impl RadioLoop {
         let now = now - self.clock_offset_ms as f64;
         // The same instant on the steered clock, for the holds counted from a key later in the tick.
         let tick_mono = self.mono_now(now);
+
+        // From here on a stop does not wait for a radio that does not answer (`rig::StopWait`).
+        rig.begin_pass(rig.keyed || self.station_keyed(now) || now < self.cw_busy_until);
 
         // Anything the last tick, or the operator since, has set going stops the S-meter's own
         // reader before this tick does any of its work.
@@ -16884,7 +16899,7 @@ impl RadioLoop {
                                 // retrying THIS mode so we don't spam the CAT link every loop. A
                                 // later section change to a different mode still tries (md flips),
                                 // and once any mode sticks the give-up is cleared.
-                                if is_link_fault(&e) && rig.has_control() {
+                                if is_link_fault(&e) && rig.has_control() && !rig.cut_for_a_stop() {
                                     self.freq_misses = self.freq_misses.saturating_add(1);
                                 }
                                 self.mode_fail_count += 1;
@@ -18844,7 +18859,8 @@ impl RadioLoop {
                         );
                         // reply cut off by the short serial deadline must not permanently kill
                         // read-back. A VOX/serial rig errors instantly + meaninglessly: never counts.
-                        if rig.has_control() {
+                        // Nor does a read a stop did not wait for (`Rig::cut_for_a_stop`).
+                        if rig.has_control() && !rig.cut_for_a_stop() {
                             self.freq_misses = self.freq_misses.saturating_add(1);
                         }
                         if rig.has_control() && self.freq_misses >= FREQ_MISS_LIMIT {
@@ -20288,6 +20304,7 @@ impl RadioLoop {
                             self.cw_busy_until = 0.0;
                         } else if wk.send(&text).is_ok() {
                             self.winkeyer_ends = Some(ends);
+                            rig.over_begins();
                             self.cw_keying_until = self.cw_busy_until;
                         } else {
                             // Part of it may have gone out.
@@ -20314,6 +20331,7 @@ impl RadioLoop {
                                 self.cw_busy_until = 0.0;
                             } else {
                                 sk.send(&text, wpm);
+                                rig.over_begins();
                                 self.cw_keying_until = self.cw_busy_until;
                             }
                         }
@@ -20444,6 +20462,7 @@ impl RadioLoop {
                             None => rig.send_morse(&text).err(),
                         };
                         if cw_err.is_none() {
+                            rig.over_begins();
                             self.cw_keying_until = self.cw_busy_until;
                             // A new transmission, as a new key is ([`Self::note_key_sent`]): the
                             // radio on the air from here on is this word, also where its keyer is
@@ -24536,6 +24555,9 @@ impl RadioLoop {
                 eng.halt_tx_for_failed_unkey(&why);
             }
         }
+
+        // Every place that carries out a stop is behind us in this pass (`rig::StopWait`).
+        rig.stops_carried_out();
 
         // IDLE SELF-HEAL (TX safety): the loop believes the radio should be receiving,
         // but the fail-safe keyed flag says a previous unkey never succeeded (wedged
@@ -30031,6 +30053,8 @@ mod tests {
     mod stop_during_build;
     mod stop_ends_what_it_sees;
     mod stop_order;
+    #[cfg(all(target_os = "linux", feature = "serial"))]
+    mod stop_radio_gone;
     mod tci;
     mod tci_cw;
     mod tci_pan;

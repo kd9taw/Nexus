@@ -1001,3 +1001,44 @@ fn a_stop_overtakes_a_key_until_the_engine_has_acted_on_it() {
     e.note_stops();
     assert!(!stop.overtook());
 }
+
+/// ⛔ EVERY END OF AN OVER IS COUNTED for the radio loop's waits ([`StopTx::ends`]), so a radio that
+/// does not answer holds none of them up. Only Stop TX and TX Off count for the last look before a
+/// key: PTT let go is no Stop TX.
+#[test]
+fn every_end_of_an_over_is_counted_for_a_wait_on_the_radio() {
+    type End = (&'static str, fn(&mut Engine), bool);
+    let ends: [End; 11] = [
+        ("Stop TX", |e| e.halt_tx(), true),
+        ("TX Off", |e| e.set_tx_enabled_by_operator(false), true),
+        ("PTT let go", |e| e.set_ptt(false), false),
+        (
+            "a program's PTT let go",
+            |e| assert!(e.broker_ptt(false)),
+            false,
+        ),
+        ("CW", |e| e.stop_cw(), false),
+        ("the voice keyer", |e| e.stop_voice(), false),
+        ("RTTY", |e| e.rtty_stop(), false),
+        ("PSK", |e| e.psk_stop(), false),
+        ("SSTV", |e| e.sstv_stop(), false),
+        ("Tune off", |e| e.set_tune(false), false),
+        (
+            "the TX watchdog",
+            |e| e.note_tx_watchdog_trip("a test"),
+            false,
+        ),
+    ];
+    for (what, end, stops_a_key) in ends {
+        let mut e = station();
+        e.set_operating_mode("phone", false); // in Digital the end of a tune halts TX as well
+        e.tuning = true;
+        let stop = e.stop_tx_handle();
+        stop.note();
+        let before = stop.ends();
+        end(&mut e);
+        assert!(stop.ends() > before, "{what}: not counted");
+        assert_eq!(stop.ends(), stop.ends_heard(), "{what}: never carried out");
+        assert_eq!(stop.overtook(), stops_a_key, "{what}: the last look");
+    }
+}

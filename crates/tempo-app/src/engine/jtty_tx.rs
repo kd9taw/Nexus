@@ -1388,6 +1388,7 @@ impl Engine {
         }
         self.jtty_tx.gen = self.jtty_tx.gen.wrapping_add(1);
         if was {
+            self.stop_tx.cut();
             tempo_core::applog::info("tx", &format!("JTTY stopped: {why}"));
             self.jtty_tx.stopped = true;
             self.jtty_tx.notice = Some(why.to_string());

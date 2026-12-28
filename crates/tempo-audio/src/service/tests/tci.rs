@@ -2807,3 +2807,30 @@ fn another_keying_line_does_not_answer_for_an_sdr_program_let_go_of_keyed() {
         );
     }
 }
+
+/// The measurement for Stop TX with the SDR program lost under a message, and with one that never
+/// confirms the unkey.
+#[cfg(all(target_os = "linux", feature = "serial"))]
+#[test]
+#[ignore = "a measurement of minutes, run by hand"]
+fn measure_every_way_the_tci_client_is_gone() {
+    use super::stop_radio_gone::{client_lost_under_a_message, measure_client_lost};
+    for stuck in [false, true] {
+        measure_client_lost(&format!("TCI stuck={stuck}"), |after| {
+            let faults = stuck.then_some(Fault::StuckTrx);
+            // The message on the sound card: the program's own microphone input.
+            let mut s = TciScene::new(faults, patient(), |e| {
+                let mut on = e.settings().clone();
+                on.tci_audio = false;
+                e.apply_settings(on);
+            });
+            let mut sim = Some(s.sim);
+            let gone = || {
+                if !stuck {
+                    sim.take();
+                }
+            };
+            client_lost_under_a_message(&s.engine, &mut s.state, &mut s.rig, gone, after)
+        });
+    }
+}
