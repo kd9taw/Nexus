@@ -6,7 +6,8 @@
 // And draw the time through the OS locale and a 12-hour PC shows 00:58 as "12:58 AM" (#280).
 // These pin the conversion, on the module both forms use (this file used to test copies).
 import { describe, it, expect } from 'vitest'
-import { parseUtcDate, parseUtcTime, utcDate, utcDateTimeToUnix, utcTime } from './utcLog'
+import { parseUtcDate, parseUtcTime, readUtcDate, showUtcDate, utcDate, utcDateTimeToUnix, utcTime } from './utcLog'
+import { DATE_FORMATS } from './dateFormat'
 
 const at = (y: number, mo: number, d: number, h: number, m: number, s = 0) =>
   Math.floor(Date.UTC(y, mo - 1, d, h, m, s) / 1000)
@@ -83,6 +84,41 @@ describe('the 24-hour UTC time box', () => {
     for (const bad of ['25:00', '24:00', '12:60', '12:58:60', '1:5', '12:58 AM', '12:58pm', '0058', '12', '']) {
       expect(parseUtcTime(bad), bad).toBeNull()
       expect(utcDateTimeToUnix('2026-09-14', bad), bad).toBeNull()
+    }
+  })
+})
+
+describe('a date typed and shown in the order chosen in Settings (#766)', () => {
+  it.each(DATE_FORMATS)('%s: every day of four years reads back as itself, at both ends of its UTC day', (fmt) => {
+    let days = 0
+    for (let ms = Date.UTC(2025, 0, 1); ms < Date.UTC(2029, 0, 1); ms += 86_400_000, days++) {
+      const iso = utcDate(ms / 1000)
+      expect(readUtcDate(showUtcDate(iso, fmt), fmt)).toBe(iso)
+      expect(utcDate(utcDateTimeToUnix(iso, '00:00')!)).toBe(iso)
+      expect(utcDate(utcDateTimeToUnix(iso, '23:59:59')!)).toBe(iso)
+    }
+    expect(days).toBe(1461) // 2028 is a leap year: its 29 February is one of them
+  })
+
+  it('reads an ambiguous date by the chosen order only, and not at all where that order is ISO', () => {
+    expect(readUtcDate('03-04-2026', 'dmy')).toBe('2026-04-03')
+    expect(readUtcDate('03-04-2026', 'mdy')).toBe('2026-03-04')
+    expect(readUtcDate('03-04-2026', 'iso')).toBeNull()
+    expect(readUtcDate('03-04-2026', 'auto')).toBeNull()
+  })
+
+  it('takes a year-first date in every order: it can be one day only', () => {
+    for (const fmt of DATE_FORMATS) expect(readUtcDate('2026-04-03', fmt), fmt).toBe('2026-04-03')
+    expect(showUtcDate('2026-04-03', 'dmy')).toBe('03-04-2026')
+  })
+
+  it('never swaps day and month to make a date fit, and refuses what is not a whole date', () => {
+    expect(readUtcDate('25-04-2026', 'mdy')).toBeNull()
+    expect(readUtcDate('04-25-2026', 'dmy')).toBeNull()
+    expect(readUtcDate('29-02-2028', 'dmy')).toBe('2028-02-29')
+    for (const bad of ['29-02-2026', '31-04-2026', '00-04-2026', '3-4-2026', '03-04-26', '03-04-202', '03/04/2026', '03042026', '']) {
+      expect(readUtcDate(bad, 'dmy'), bad).toBeNull()
+      expect(showUtcDate(bad, 'dmy'), bad).toBe(bad)
     }
   })
 })

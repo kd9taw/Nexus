@@ -285,7 +285,11 @@ its name and grid. **Log** saves the contact. To change a contact you already ha
 ![The manual entry form, open under the toolbar.](../img/manual/logbook-entry-form.webp)
 *The manual entry form in Nexus 1.26.0-beta.7. The band, frequency and mode are the radio's; every other box is empty.*
 
-The date and time boxes take UTC, and a blank time stamps the contact now. Once a time is
+The date and time boxes take UTC, and a blank time stamps the contact now. The date is typed in
+the order **Settings ▸ Look ▸ Workspace ▸ Date format** says, which the empty box shows:
+DD-MM-YYYY, MM-DD-YYYY, or YYYY-MM-DD with ISO and Automatic. 03-04-2026 is 3 April in the first
+and 4 March in the second; a date with the year first is taken in all of them, and one that does not exist in
+the chosen order is refused, never turned round. Once a time is
 typed, a line under the box reads the same moment on this computer's clock. **End (UTC)** is
 when the contact ended (ADIF TIME_OFF).
 

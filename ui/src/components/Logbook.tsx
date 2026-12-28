@@ -36,9 +36,10 @@ import { LOTW_SKIP_TOAST_MS, lotwSkipNote } from '../features/lotwSkips'
 import { lotwOneRefusal } from '../features/lotwBacklog'
 import { LOTW_SETTINGS_TARGET } from '../features/lotwSetUp'
 import { sayExportLacks } from '../features/exportLacks'
-import { UTC_DATE_FORMAT, UTC_TIME_FORMATS, parseUtcDate, parseUtcTime, utcDate, utcDateTimeToUnix, utcTime } from '../features/utcLog'
+import { UTC_TIME_FORMATS, parseUtcDate, parseUtcTime, utcDate, utcDatePattern, utcDateTimeToUnix, utcTime } from '../features/utcLog'
 import { logEchoUnix, logEndEchoUnix } from '../features/localEcho'
 import { LocalEcho } from './LocalEcho'
+import { UtcDateInput } from './UtcDateInput'
 import { SpotDialog } from './SpotDialog'
 import { QslCardsToSend } from './QslCardsToSend'
 import { cardQueued } from '../features/qslLabels'
@@ -143,7 +144,7 @@ import { callCardTrigger, qrzPageOf } from './CallCard'
 import { IotaCell, IotaIslandPick, IotaPrefillSource, IotaReferenceNote, useIotaIslandPick, useIotaPrefill } from './Iota'
 import { IOTA_ISLAND_TAG, normalizeIota, withIotaIsland } from '../features/iotaGroups'
 import type { FieldEdit, QrzCorrectResult, QsoEdit, RowAnswer, RowRef } from '../api'
-import { displayUtcDay } from '../features/dateFormat'
+import { displayUtcDay, useDateFormat } from '../features/dateFormat'
 
 interface Props {
   /** Default band / freq / mode for new manual entries (from the radio). */
@@ -1011,6 +1012,8 @@ export function Logbook({
       byHand.current = { band: draft.band, freq: draft.freq, mode: draft.mode, [k]: v }
     }
   }
+  /** What the date boxes ask for, as their refusals name it. */
+  const datePattern = utcDatePattern(useDateFormat())
   // Marks the time box while what is in it is not a 24-hour UTC time; saving then refuses.
   const whenTimeBad = draft.whenTime.trim() !== '' && parseUtcTime(draft.whenTime) === null
   // The same for the date box — a day that does not exist (2026-02-30) is refused, not rolled
@@ -2267,7 +2270,7 @@ export function Logbook({
     const whenTyped = draft.whenDate.trim() !== '' || draft.whenTime.trim() !== ''
     const when = whenTyped ? utcDateTimeToUnix(draft.whenDate, draft.whenTime) : null
     if (whenTyped && when === null) {
-      setErr(t('logbook.form.whenInvalid', { date: UTC_DATE_FORMAT, ...UTC_TIME_FORMATS }))
+      setErr(t('logbook.form.whenInvalid', { date: datePattern, ...UTC_TIME_FORMATS }))
       return
     }
     if (endTimeBad) {
@@ -2814,27 +2817,19 @@ export function Logbook({
               uploaded log is the worse failure. */}
           <label className="log-export-range" title={t('logbook.export.from.title')}>
             <span>{t('logbook.export.from.label')}</span>
-            <input
+            <UtcDateInput
               className={`settings-input mono log-export-date${exportFromBad ? ' invalid' : ''}`}
               value={exportFrom}
-              onChange={(e) => setExportFrom(e.target.value)}
-              placeholder={UTC_DATE_FORMAT}
-              maxLength={10}
-              spellCheck={false}
-              autoComplete="off"
+              onChange={setExportFrom}
               aria-invalid={exportFromBad}
             />
           </label>
           <label className="log-export-range" title={t('logbook.export.to.title')}>
             <span>{t('logbook.export.to.label')}</span>
-            <input
+            <UtcDateInput
               className={`settings-input mono log-export-date${exportToBad ? ' invalid' : ''}`}
               value={exportTo}
-              onChange={(e) => setExportTo(e.target.value)}
-              placeholder={UTC_DATE_FORMAT}
-              maxLength={10}
-              spellCheck={false}
-              autoComplete="off"
+              onChange={setExportTo}
               aria-invalid={exportToBad}
             />
           </label>
@@ -2881,7 +2876,7 @@ export function Logbook({
             }
             title={
               exportRangeBad
-                ? t('logbook.export.rangeInvalid', { date: UTC_DATE_FORMAT })
+                ? t('logbook.export.rangeInvalid', { date: datePattern })
                 : exportMadeAs
                   ? t('logbook.export.narrowed.title')
                 : exportFrom || exportTo
@@ -2939,7 +2934,7 @@ export function Logbook({
             }
             title={
               exportRangeBad
-                ? t('logbook.export.rangeInvalid', { date: UTC_DATE_FORMAT })
+                ? t('logbook.export.rangeInvalid', { date: datePattern })
                 : exportMadeAs
                   ? t('logbook.export.narrowed.title')
                 : exportFrom || exportTo
@@ -3478,14 +3473,10 @@ export function Logbook({
               {/* UTC as typed, beside the time and for the same reason (#280): a native date
                   control is drawn in the OS locale and its "Today" fills the LOCAL date, which
                   after 0000Z west of Greenwich is the previous UTC day. */}
-              <input
+              <UtcDateInput
                 className={`settings-input mono logbook-when${whenDateBad ? ' invalid' : ''}`}
                 value={draft.whenDate}
-                onChange={(e) => setField('whenDate', e.target.value)}
-                placeholder={UTC_DATE_FORMAT}
-                maxLength={10}
-                spellCheck={false}
-                autoComplete="off"
+                onChange={(v) => setField('whenDate', v)}
                 aria-invalid={whenDateBad}
                 title={t('logbook.field.when.title')}
               />
