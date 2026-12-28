@@ -95,7 +95,8 @@ the port and **Find TCI server**.
 
 Every Nexus transmit safeguard applies on this connection as on any other: TX
 must be on, **Stop TX** ends what is on the air at once, and your licence and
-power limits hold. Transmitting has been tried against a simulated SDR program
+power limits hold. If Nexus cannot see the program end a transmission, it closes
+the connection and tells you to check the radio. Transmitting has been tried against a simulated SDR program
 only, so try it into a dummy load first.
 
 - **PTT** on the Phone screen keys the program's own microphone.

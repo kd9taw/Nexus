@@ -1992,6 +1992,75 @@ fn a_session_whose_driver_dies_ends_its_watcher() {
     }
 }
 
+/// Streams that hold the session's thread in the next receive block while the flag is up.
+struct Holding(Arc<AtomicBool>);
+
+impl Streams for Holding {
+    fn receive(&mut self, _block: &tempo_net::tci::frame::Block<'_>) {
+        while self.0.load(Ordering::Relaxed) {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+}
+
+/// ⛔ A SESSION THREAD THAT IS HELD KEEPS NO KEY UP: letting go of PTT and Stop TX both ask `T 0` here,
+/// and the stop reaches the SDR program without that thread. Held for good, the operator is told, the
+/// daemon goes without waiting for it, and the next session stops the key first and keys nothing.
+#[test]
+fn a_held_session_thread_keeps_no_key_up_and_the_operator_is_told() {
+    let sim = esdr3([]);
+    registry::forget(key_of(&sim));
+    let held = Arc::new(AtomicBool::new(false));
+    let d = TciDaemon::start_with(
+        &target(&sim),
+        Box::new(Holding(held.clone())),
+        Options::default(),
+    )
+    .expect("the daemon starts");
+    let key = d.key();
+    let mut c = Client::connect(&d);
+    wait_audio(&d);
+    assert_eq!(c.ask("M USB 0", 1), "RPRT 0\n");
+    assert_eq!(c.ask("T 1", 1), "RPRT 0\n");
+    wait_log(&sim, "the key", |log| keys(log).len() == 1);
+    held.store(true, Ordering::Relaxed);
+    std::thread::sleep(Duration::from_millis(300));
+    let asked = Instant::now();
+    writeln!(c.writer, "T 0").unwrap();
+    wait_log(&sim, "the unkey", |log| unkeys(log) == 1);
+    let off = asked.elapsed();
+    assert!(
+        off < Duration::from_millis(850),
+        "off the air after {off:?}"
+    );
+    let mut answer = String::new();
+    c.reader.read_line(&mut answer).expect("an answer");
+    assert_ne!(answer, "RPRT 0\n", "not seen to have stopped");
+    assert!(!d.is_alive());
+    assert_eq!(d.alarm().as_deref(), Some(UNKEY_ALARM));
+    let ours = OurKey {
+        trx: trx0(),
+        kind: TxStart::Microphone,
+    };
+    assert_eq!(registry::carried(key), Some(ours));
+    drop(c);
+    let dropped = Instant::now();
+    drop(d);
+    let took = dropped.elapsed();
+    assert!(took < Duration::from_secs(2), "the teardown took {took:?}");
+    until("the ladder's wait", || {
+        registry::retry_in(key, now_ms()).is_none()
+    });
+    let d = start(&target(&sim), Options::default());
+    wait_unkeyed(&d);
+    // The old thread goes on now, and nothing of it goes out.
+    held.store(false, Ordering::Relaxed);
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(sim.commands_from(1)[0], "trx:0,false", "the stop first");
+    assert_eq!(keys(&sim.log()).len(), 1, "nothing keyed again");
+    assert!(d.is_alive());
+}
+
 // ── The second transceiver as the Sub (the dual-receiver read-back) ─────────────────────────
 
 /// ⭐ A PROGRAM WITH TWO TRANSCEIVERS: the one this daemon does not serve is the Sub, read from

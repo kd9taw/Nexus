@@ -1678,6 +1678,7 @@ fn shared_for(s: &Session) -> Shared {
         changed: Condvar::new(),
         on_air: AtomicBool::new(false),
         audio_over: AtomicBool::new(false),
+        given_up: AtomicBool::new(false),
     }
 }
 

@@ -1173,3 +1173,316 @@ mod held {
         }
     }
 }
+
+/// ⛔ A PROGRAM THAT CANNOT READ NEXUS'S STOP WHILE NEXUS DOES NOT READ IT: it sends and reads on one
+/// thread, so with what it sends unread it is stuck in its own send. Nexus's session thread is held
+/// here in the middle of an over; the stop must reach the program all the same.
+mod unread {
+    use super::*;
+
+    /// How a program goes on once it is keyed.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum Program {
+        /// Sends all it can, waiting in the send, and reads in between.
+        Blocks,
+        /// Sends little, so it always gets back to reading.
+        Reads,
+        /// Soon after its key, reads nothing more and sends nothing.
+        Hangs,
+    }
+
+    /// What holds Nexus's session thread: each receive block for so long, or a flag for good.
+    struct Held {
+        flag: Arc<AtomicBool>,
+        each_block: Duration,
+    }
+
+    impl Streams for Held {
+        fn receive(&mut self, _: &Block<'_>) {
+            while self.flag.load(Ordering::SeqCst) {
+                thread::sleep(Duration::from_millis(2));
+            }
+            thread::sleep(self.each_block);
+        }
+    }
+
+    /// What the program did, by the clock.
+    #[derive(Default)]
+    struct Seen {
+        keyed: Option<Instant>,
+        unkeyed: Option<Instant>,
+        gone: bool,
+        keys: usize,
+    }
+
+    /// A program that keys and unkeys as it reads, answering each, on every connection made to it, and
+    /// stays keyed when its client goes.
+    fn program(how: Program) -> (SocketAddr, Arc<Mutex<Seen>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("a free port");
+        let addr = listener.local_addr().expect("its address");
+        let seen = Arc::new(Mutex::new(Seen::default()));
+        let told = Arc::clone(&seen);
+        thread::spawn(move || {
+            while let Ok((tcp, _)) = listener.accept() {
+                let small = socket2::SockRef::from(&tcp);
+                small
+                    .set_send_buffer_size(32 * 1024)
+                    .expect("a small buffer");
+                let Ok(ws) = tungstenite::accept(tcp) else {
+                    return;
+                };
+                one_client(ws, how, &told);
+                lock(&told).gone = true;
+            }
+        });
+        (addr, seen)
+    }
+
+    fn one_client(mut ws: WebSocket<TcpStream>, how: Program, seen: &Mutex<Seen>) {
+        if ws.send(Message::text(READY)).is_err() {
+            return;
+        }
+        let gap = Some(Duration::from_millis(1));
+        ws.get_ref().set_read_timeout(gap).expect("a timeout");
+        loop {
+            let mut over = lock(seen).keyed.is_some() && lock(seen).unkeyed.is_none();
+            match ws.read() {
+                Ok(Message::Text(text)) => {
+                    let echo = match text.as_str() {
+                        "audio_start:0;" => "audio_start:0;",
+                        on @ ("trx:0,true,tci;" | "trx:0,true;" | "tune:0,true;") => {
+                            let mut seen = lock(seen);
+                            (seen.keyed, seen.unkeyed) = (Some(Instant::now()), None);
+                            seen.keys += 1;
+                            over = true;
+                            on
+                        }
+                        off @ ("trx:0,false;" | "tune:0,false;") => {
+                            lock(seen).unkeyed.get_or_insert_with(Instant::now);
+                            off
+                        }
+                        _ => continue,
+                    };
+                    if ws.send(Message::text(echo)).is_err() {
+                        return;
+                    }
+                }
+                Ok(Message::Close(_)) => return,
+                Ok(_) => {}
+                Err(tungstenite::Error::Io(e)) if retryable(&e) => {}
+                Err(_) => return,
+            }
+            // Late enough that Nexus's thread is held in a block of it.
+            let stuck = over
+                && lock(seen)
+                    .keyed
+                    .is_some_and(|at| at.elapsed() > Duration::from_millis(300));
+            let blocks = match how {
+                Program::Blocks if over => 40,
+                Program::Hangs if stuck => {
+                    thread::sleep(Duration::from_secs(8));
+                    return;
+                }
+                _ => 1,
+            };
+            for _ in 0..blocks {
+                if ws.send(Message::binary(rx_block())).is_err() {
+                    return;
+                }
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// Nexus keyed by `kind`, its session thread held from then on until the flag is let go.
+    fn keyed_and_held(
+        how: Program,
+        kind: TxStart,
+    ) -> (
+        Arc<Connection>,
+        Arc<Mutex<Seen>>,
+        Arc<AtomicBool>,
+        SocketAddr,
+    ) {
+        let (addr, seen) = program(how);
+        let flag = Arc::new(AtomicBool::new(false));
+        let streams = Held {
+            flag: Arc::clone(&flag),
+            each_block: Duration::ZERO,
+        };
+        let conn =
+            Connection::connect(addr, Config::new(trx0()), Box::new(streams)).expect("connected");
+        assert!(conn.wait_until(WAIT, |s| s.rx_audio_fresh
+            && s.model.trx(trx0()).audio.is_true()));
+        conn.key(kind).expect("admitted");
+        let until = Instant::now() + WAIT;
+        while lock(&seen).keyed.is_none() {
+            assert!(Instant::now() < until, "never keyed");
+            thread::sleep(Duration::from_millis(1));
+        }
+        flag.store(true, Ordering::SeqCst);
+        (Arc::new(conn), seen, flag, addr)
+    }
+
+    /// How long after `from` the program unkeyed, waiting up to `limit`.
+    fn off_after(seen: &Mutex<Seen>, from: Instant, limit: Duration) -> Option<Duration> {
+        while from.elapsed() < limit {
+            if let Some(at) = lock(seen).unkeyed {
+                return Some(at.saturating_duration_since(from));
+            }
+            thread::sleep(Duration::from_millis(2));
+        }
+        None
+    }
+
+    /// Lets the session's thread go when dropped, so that a failure is reported.
+    struct LetGo(Arc<AtomicBool>);
+
+    impl Drop for LetGo {
+        fn drop(&mut self) {
+            self.0.store(false, Ordering::SeqCst);
+        }
+    }
+
+    const LIMIT: Duration = Duration::from_secs(6);
+    /// A margin for a loaded box.
+    const LATE: Duration = Duration::from_millis(600);
+
+    /// By the guard's clock alone: nobody asks for a stop.
+    #[test]
+    fn the_guards_stop_is_read_by_a_program_stuck_in_its_send() {
+        for how in [Program::Reads, Program::Blocks] {
+            let (conn, seen, flag, _) = keyed_and_held(how, TxStart::Audio);
+            let go = LetGo(flag);
+            let from = lock(&seen).keyed.expect("keyed");
+            let took = off_after(&seen, from, LIMIT);
+            println!("TABLE guard {how:?}: off after {took:?}");
+            let limit = Duration::from_millis(CHRONO_LIMIT_MS) + LATE;
+            assert!(took.is_some_and(|t| t < limit), "{how:?}: {took:?}");
+            // Let go in time, the connection is whole and nothing it sent is lost.
+            drop(go);
+            let events = expect(&conn, "the unkey's report", |e| *e == Event::Unkeyed);
+            assert!(events.iter().any(|e| matches!(e, Event::Halted(_))));
+            assert_eq!(
+                conn.read(|s| (s.phase, s.frames.refused)),
+                (Phase::Ready, 0)
+            );
+            assert!(!lock(&seen).gone, "{how:?}: the connection was lost");
+        }
+    }
+
+    /// Stop TX, letting go of PTT, the tune hold and the watchdogs all come as this one request.
+    #[test]
+    fn a_stop_asked_for_does_not_wait_for_the_held_thread() {
+        for how in [Program::Reads, Program::Blocks] {
+            for kind in [TxStart::Audio, TxStart::Microphone, TxStart::Tune] {
+                let (conn, seen, flag, _) = keyed_and_held(how, kind);
+                let go = LetGo(flag);
+                // Long enough for a program that blocks to be stuck, short of the guard's own limit.
+                thread::sleep(Duration::from_millis(700));
+                let asked = Instant::now();
+                let caller = Arc::clone(&conn);
+                let caller = thread::spawn(move || caller.end_ours());
+                let took = off_after(&seen, asked, LIMIT);
+                println!("TABLE stop {how:?} {kind:?}: off after {took:?}");
+                assert!(
+                    took.is_some_and(|t| t < Duration::from_millis(250) + LATE),
+                    "{how:?} {kind:?}: {took:?}"
+                );
+                drop(go);
+                assert!(matches!(caller.join(), Ok(StopOutcome::Sent(_))));
+                expect(&conn, "the unkey's report", |e| *e == Event::Unkeyed);
+                assert!(
+                    !lock(&seen).gone,
+                    "{how:?} {kind:?}: the connection was lost"
+                );
+            }
+        }
+    }
+
+    /// Held for good: the operator is told, whoever waits on the thread goes on, and the next session
+    /// stops the key first and never keys.
+    #[test]
+    fn a_thread_held_for_good_is_closed_and_the_operator_told() {
+        for how in [Program::Blocks, Program::Hangs] {
+            let (conn, seen, flag, addr) = keyed_and_held(how, TxStart::Audio);
+            let go = LetGo(flag);
+            let owed = OurKey {
+                trx: trx0(),
+                kind: TxStart::Audio,
+            };
+            let told = within("the operator's word", Duration::from_secs(9), {
+                let conn = Arc::clone(&conn);
+                move || {
+                    let mut events = Vec::new();
+                    while let Ok(event) = conn.recv_event(Duration::from_secs(8)) {
+                        events.push(event);
+                    }
+                    events
+                }
+            });
+            println!("TABLE told {how:?}: after {:?}", told.1);
+            let ends: Vec<_> = told
+                .0
+                .into_iter()
+                .filter(|e| !matches!(e, Event::Ready { .. } | Event::KeyConfirmed(_)))
+                .collect();
+            assert!(
+                matches!(&ends[..], [
+                    Event::Halted(Halt::NoChrono),
+                    Event::UnkeyUnconfirmed,
+                    Event::Closed { end: End::UnkeyUnconfirmed, carried: Some(k) },
+                ] if *k == owed),
+                "{how:?}: {ends:?}"
+            );
+            assert_eq!(
+                conn.read(|s| (s.phase, s.keyed)),
+                (Phase::Closed, Some(owed))
+            );
+            assert!(conn.ours_on_air() && !conn.audio_over_open());
+            let asker = Arc::clone(&conn);
+            let (stopped, _) = within("a stop", WAIT, move || asker.end_ours());
+            assert_eq!(stopped, StopOutcome::NotConnected);
+            let conn = Arc::into_inner(conn).expect("the last handle");
+            within("the close", WAIT, move || conn.close());
+            if how == Program::Blocks {
+                let config = Config {
+                    carried: Some(owed),
+                    ..Config::new(trx0())
+                };
+                let next = connect(addr, config);
+                expect(&next, "the unkey's report", |e| *e == Event::Unkeyed);
+                // The old thread goes on now: nothing of it reaches the program or the new session.
+                drop(go);
+                thread::sleep(Duration::from_millis(500));
+                assert_eq!(lock(&seen).keys, 1, "keyed again");
+                assert_eq!(next.read(|s| s.phase), Phase::Ready);
+            }
+        }
+    }
+
+    /// Our own reading slow, not held: every receive block takes longer than a turn may.
+    #[test]
+    fn a_slow_session_thread_does_not_keep_the_stop_from_a_program_stuck_in_its_send() {
+        let (addr, seen) = program(Program::Blocks);
+        let streams = Held {
+            flag: Arc::default(),
+            each_block: Duration::from_millis(320),
+        };
+        let config = Config::new(trx0());
+        let conn = Connection::connect(addr, config, Box::new(streams)).expect("connected");
+        assert!(conn.wait_until(WAIT, |s| s.rx_audio_fresh
+            && s.model.trx(trx0()).audio.is_true()));
+        conn.key(TxStart::Audio).expect("admitted");
+        let until = Instant::now() + WAIT;
+        while lock(&seen).keyed.is_none() {
+            assert!(Instant::now() < until, "never keyed");
+            thread::sleep(Duration::from_millis(1));
+        }
+        let from = lock(&seen).keyed.expect("keyed");
+        let took = off_after(&seen, from, LIMIT);
+        println!("TABLE slow: off after {took:?}");
+        let limit = Duration::from_millis(CHRONO_LIMIT_MS + 320) + LATE;
+        assert!(took.is_some_and(|t| t < limit), "{took:?}");
+    }
+}
