@@ -182,10 +182,9 @@ pub fn session_of(engine: &Engine, now_unix: u64) -> Option<String> {
     }
     let event = s.fd_event.trim();
     let event = if event.is_empty() { "arrlfd" } else { event };
-    let start =
-        tempo_core::fd_rules::ruleset_by_id(event, tempo_core::fd_rules::CURRENT_RULES_YEAR)
-            .map(|rs| rs.next_or_running(now_unix).start_unix)
-            .unwrap_or(0);
+    let start = tempo_core::fd_rules::ruleset_at(event, now_unix)
+        .map(|rs| rs.next_or_running(now_unix).start_unix)
+        .unwrap_or(0);
     Some(format!("{event}@{start}"))
 }
 

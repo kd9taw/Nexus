@@ -92,28 +92,39 @@ impl Engine {
         if !self.station.unchanged_at_all_since(plan) {
             return Ok(None);
         }
-        let session = if station.log.ruleset().event == event {
-            station.log.session.clone()
-        } else {
-            let rs = tempo_core::fd_rules::ruleset_by_id(
+        let own = station.log.ruleset();
+        // Each year's by the rules of that year, which this session's need not be. Every year is
+        // planned before anything is written, so one that is refused leaves none half merged.
+        let mut sets = station.log.aged_rules(event);
+        if sets.is_empty() {
+            sets.extend(tempo_core::fd_rules::ruleset_now(event));
+        }
+        if sets.is_empty() {
+            return Err(format!("{event} is not a contest this build's rules hold."));
+        }
+        let mut report = MergeReport::default();
+        for rs in sets {
+            let session = if (rs.event, rs.rules_year) == (own.event, own.rules_year) {
+                station.log.session.clone()
+            } else {
+                // A contest this build is too old for is not entered, so it is not read back here
+                // either, and in the same words.
+                if let Some(why) = crate::contest_table::needs_newer(rs) {
+                    return Err(why);
+                }
+                ContestSession::for_ruleset(rs, &self.contest_station_data())?
+            };
+            let year = tempo_core::contest::plan_aged_merge(
+                &station.log,
                 event,
-                tempo_core::fd_rules::CURRENT_RULES_YEAR,
-            )
-            .ok_or_else(|| format!("{event} is not a contest this build's rules hold."))?;
-            // A contest this build is too old for is not entered, so it is not read back here
-            // either, and in the same words.
-            if let Some(why) = crate::contest_table::needs_newer(rs) {
-                return Err(why);
-            }
-            ContestSession::for_ruleset(rs, &self.contest_station_data())?
-        };
-        let mut report = tempo_core::contest::plan_aged_merge(
-            &station.log,
-            event,
-            &session,
-            &self.settings.fd_position_id,
-            seen,
-        );
+                &session,
+                &self.settings.fd_position_id,
+                seen.clone(),
+            );
+            report.written.extend(year.written);
+            report.already += year.already;
+            report.refused += year.refused;
+        }
         if !report.written.is_empty() {
             // Filled and appended as the end-of-contest merge's are (`fd_merge_planned`).
             let (country, number, state) = (

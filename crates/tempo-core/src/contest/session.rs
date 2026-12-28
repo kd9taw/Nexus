@@ -428,6 +428,14 @@ impl ContestSession {
         self
     }
 
+    /// This session under the rules of `year` — for a Field Day session, which
+    /// [`field_day`](Self::field_day) builds knowing no date
+    /// ([`ruleset_at`](crate::fd_rules::ruleset_at) picks the year).
+    pub fn with_rules_year(mut self, year: u16) -> Self {
+        self.rules_year = year;
+        self
+    }
+
     /// ⭐ **A session for ANY shipped ruleset** — the constructor that makes a contest
     /// other than Field Day reachable at all.
     ///

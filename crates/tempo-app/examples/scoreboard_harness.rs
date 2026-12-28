@@ -159,6 +159,7 @@ fn ilqp(page: &'static str) -> Frozen {
         },
     );
     let d = FdBoardData {
+        rules_year: fd_rules::CURRENT_RULES_YEAR,
         call: "W9XYZ".into(),
         power_mult: 1,
         positions: tents(now),
@@ -208,6 +209,7 @@ fn field_day(event: FdEvent, page: &'static str) -> Frozen {
         });
     }
     let d = FdBoardData {
+        rules_year: fd_rules::CURRENT_RULES_YEAR,
         event,
         call: "W9XYZ".into(),
         class: if event == FdEvent::ArrlFd { "4A" } else { "4O" }.into(),
