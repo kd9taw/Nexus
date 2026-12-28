@@ -817,6 +817,21 @@ fn a_follower_without_a_reachable_relay_knocks_once_per_retry() {
     drop(held);
 }
 
+/// From here on the lock file cannot be opened: a folder is where it was. ⚠️ Put there in one step, a
+/// link to a folder renamed onto the file. Removed first and the folder made after it, a follower's
+/// retry in between made a new lock file, which nobody held, and took the lease with it.
+#[cfg(unix)]
+fn break_the_lock(dir: &Path, key: &str) {
+    let folder = dir.join("not a lock");
+    let link = dir.join("link to it");
+    std::fs::create_dir(&folder).unwrap();
+    std::os::unix::fs::symlink(&folder, &link).unwrap();
+    std::fs::rename(&link, lock_path(dir, key)).unwrap();
+    let Lease::Broken(_) = try_lease(dir, key) else {
+        panic!("premise: the lock can still be opened");
+    };
+}
+
 /// A lock error in a window that already follows never puts it on the air beside the holder.
 #[cfg(unix)]
 #[test]
@@ -840,8 +855,7 @@ fn a_follower_never_logs_in_beside_a_held_lease_on_a_lock_error() {
     let b = Window::open(&dir, "W1AW", &[&n]);
     assert_eq!(b.claim, Claim::Follow);
     // The lock file can no longer be opened (a folder where it was), while the lease stays held.
-    std::fs::remove_file(lock_path(&dir, "W1AW")).unwrap();
-    std::fs::create_dir(lock_path(&dir, "W1AW")).unwrap();
+    break_the_lock(&dir, "W1AW");
     std::thread::sleep(RETRY * 2 + Duration::from_secs(1));
     assert_eq!(n.logins.load(Ordering::SeqCst), 0, "no second login");
     assert!(b.share.following().is_some(), "it still follows");
@@ -863,8 +877,7 @@ fn a_follower_whose_lock_stays_broken_logs_in_once_the_holder_is_gone() {
     assert!(until(Duration::from_secs(10), || following_connected(&b)));
     // The lock file can no longer be opened (a folder where it was); then the holder goes, and
     // its relay file with it.
-    std::fs::remove_file(lock_path(&dir, "W1AW")).unwrap();
-    std::fs::create_dir(lock_path(&dir, "W1AW")).unwrap();
+    break_the_lock(&dir, "W1AW");
     a.close();
     assert!(!relay_path(&dir, "W1AW").exists());
     assert!(
@@ -892,8 +905,7 @@ fn a_live_holder_keeps_its_follower_through_a_lock_that_stays_broken() {
     let a = Window::open(&dir, "W1AW", &[&n]);
     let b = Window::open(&dir, "W1AW", &[&n]);
     assert!(until(Duration::from_secs(10), || following_connected(&b)));
-    std::fs::remove_file(lock_path(&dir, "W1AW")).unwrap();
-    std::fs::create_dir(lock_path(&dir, "W1AW")).unwrap();
+    break_the_lock(&dir, "W1AW");
     // End the follower's session every retry (it stops wanting the cluster for a moment), so it
     // goes back to the broken lock each time: more tries than it takes to fail open.
     for _ in 0..BROKEN_LOCK_TRIES + 2 {

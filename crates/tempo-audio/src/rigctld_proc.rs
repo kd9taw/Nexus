@@ -4222,6 +4222,7 @@ mod tests {
                 pid: 0xEA60,
                 product: "Digirig Mobile".into(),
                 manufacturer: "Silicon Labs".into(),
+                ..Default::default()
             },
             UsbPort {
                 port_name: "COM5".into(),
@@ -4229,6 +4230,7 @@ mod tests {
                 pid: 0xEA60,
                 product: "FTDX10".into(),
                 manufacturer: "Yaesu".into(),
+                ..Default::default()
             },
         ];
         assert!(crate::usbrig::keying_interface_in(&ports, "COM7"));
@@ -4271,6 +4273,7 @@ mod tests {
                 pid: 0xEA60,
                 product: "Digirig Mobile".into(),
                 manufacturer: "Silicon Labs".into(),
+                ..Default::default()
             },
             UsbPort {
                 port_name: at("ttyUSB1"),
@@ -4278,6 +4281,7 @@ mod tests {
                 pid: 0xEA60,
                 product: "FTDX10".into(),
                 manufacturer: "Yaesu".into(),
+                ..Default::default()
             },
         ];
         let digirig = at("by-id/usb-Digirig-if00-port0");

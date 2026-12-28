@@ -1587,7 +1587,7 @@ impl Engine {
             tempo_core::applog::info(
                 "tx",
                 &format!(
-                    "JS8 {:?} frame not keyed: {f0} Hz is outside the licence's privileges: {}",
+                    "JS8 {:?} frame not keyed: {f0} Hz is outside the license's privileges: {}",
                     tf.origin, tf.display
                 ),
             );

@@ -88,7 +88,7 @@ Ctrl+Shift+1 before you next operate.
 |---|---|---|
 | The tabs of Settings | Across the top, on two lines | One list down the left side, in four groups |
 | The settings of the digital modes | One tab, named Digital | Six tabs: FT8 and FT4, RTTY and PSK, JS8, SSTV, APRS and Weak signal |
-| Your callsign, grid and licence | Station | **You** |
+| Your callsign, grid and license | Station | **You** |
 | The receive audio on this computer, and the computer's microphone | Radio | The foot of **Radio**, under **This computer** |
 | Tx Watchdog, Tune power, station power, the power caps, the amplifier, and who may key the radio | FT8 / FT4 and Radio | **Power and safety** |
 | The rotator | Radio | **Antenna and rotator** |

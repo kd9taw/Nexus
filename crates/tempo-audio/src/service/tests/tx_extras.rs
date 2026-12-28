@@ -39,7 +39,7 @@ type Log = Arc<Mutex<Vec<(Instant, String)>>>;
 
 fn fake_rigctld(radio: Arc<Mutex<Radio>>, keyed: Arc<AtomicBool>) -> (String, Log) {
     use std::io::{BufRead, BufReader, Write};
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let listener = crate::stand_in::listen();
     let addr = format!("127.0.0.1:{}", listener.local_addr().unwrap().port());
     let log: Log = Arc::new(Mutex::new(Vec::new()));
     // rigctld serves each client on its own thread, but there is ONE radio port behind them.

@@ -60,6 +60,7 @@ impl Engine {
         if self.tx_watchdog {
             return;
         }
+        self.stop_tx.cut();
         let line = format!(
             "TX watchdog tripped: {what} (limit {} min since the last operator action) — \
              transmit disarmed",

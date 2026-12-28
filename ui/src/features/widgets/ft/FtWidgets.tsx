@@ -48,6 +48,8 @@ import { useFrameInfo } from '../../boards/BoardFrame'
 import { toolHomes, waterfallHasBar } from './toolHomes'
 import { DecodeTools } from './RadioLine'
 import { boardFormOf, formOf } from '../formOption'
+import { DECODE_OPTIONS } from '../palette'
+import { clampOptions, type BoardSettings } from '../../boards/boardSchema'
 import { useFrameSheets } from '../../boards/frameSheets'
 import { SheetButton, useSheetDomId, useSheetOwner } from '../../../components/FrameSheet'
 import type { QsoStatus } from '../../../types'
@@ -137,6 +139,12 @@ function useDecodeShared() {
   return { d, shared }
 }
 
+/** The text size and bold a board stores for a decode window, held to their declaration as `formOf` holds the form. */
+function rowText(settings: BoardSettings | undefined): { textScale?: number; bold?: boolean } {
+  const { textScale, bold } = clampOptions(settings ?? {}, DECODE_OPTIONS)
+  return { textScale: textScale as number | undefined, bold: bold as boolean | undefined }
+}
+
 /** Band Activity: every decode of the band, newest period first or last as the operator sorts it. */
 export function BandActivityWidget({ settings }: CockpitWidgetProps) {
   const { d, shared } = useDecodeShared()
@@ -168,6 +176,7 @@ export function BandActivityWidget({ settings }: CockpitWidgetProps) {
       {...frame.eraseProps?.('band')}
       clearTick={d.clearTick + keyErased}
       oneLine={formOf('bandActivity', settings) === 'compact'}
+      {...rowText(settings)}
     />
   )
 }
@@ -199,6 +208,7 @@ export function RxFrequencyWidget({ settings }: CockpitWidgetProps) {
       hideExcludedCountries={false}
       compact
       oneLine={formOf('rxfreq', settings) === 'compact'}
+      {...rowText(settings)}
       title={t('operate.decodes.rxFreq.title', { hz: Math.round(d.rxOffsetHz) })}
     />
   )

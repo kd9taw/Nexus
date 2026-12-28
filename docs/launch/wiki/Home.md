@@ -97,7 +97,7 @@ finds your radio over USB or the network (FlexRadio included), fills in CAT and
 audio, pairs the sound device, and imports your existing ADIF log.
 Around fifty rigs are curated out of the box, from the IC-9700 up to 23 cm to the
 Xiegu G90, with Hamlib bundled. Digirig and RIGblaster interfaces are recognised
-by name. Your licence class becomes a hard transmit lockout in every keying path,
+by name. Your license class becomes a hard transmit lockout in every keying path,
 and opening the app never touches your rig.
 
 **Fifteen modes, all of them transmitting.** FT8 and FT4 with a sequencer built

@@ -23,7 +23,7 @@ impl Radio {
     /// [`Radio::start`] for a radio that still reports transmit for `hang` after its `T 0` (VOX or
     /// break-in hang, a slow changeover).
     fn start_with_hang(hang: Duration) -> Radio {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = listener.local_addr().unwrap().to_string();
         let keyed = Arc::new(AtomicBool::new(false));
         let log = Arc::new(Mutex::new(Vec::<String>::new()));

@@ -4804,6 +4804,8 @@ struct StopCounts {
     tx_offs: std::sync::atomic::AtomicU64,
     tx_offs_heard: std::sync::atomic::AtomicU64,
     noted: std::sync::atomic::AtomicU64,
+    /// The other ends of an over ([`StopTx::cut`]).
+    cuts: std::sync::atomic::AtomicU64,
     /// How many times the radio in use has changed ([`Engine::radio_switches`]).
     radio_changes: std::sync::atomic::AtomicU64,
 }
@@ -4858,6 +4860,26 @@ impl StopTx {
     fn tx_off_heard(&self) {
         let offs = self.counts.tx_offs.load(SeqCst);
         self.counts.tx_offs_heard.store(offs, SeqCst);
+    }
+
+    /// Count another end of an over, by the engine as it ends it: PTT let go, a screen's own Stop,
+    /// Tune off, the TX watchdog. Counted only for a wait on the radio ([`Self::ends`]): it is no
+    /// Stop TX, and the last look before a key ([`Self::overtook`]) does not ask it.
+    fn cut(&self) {
+        self.counts.cuts.fetch_add(1, SeqCst);
+    }
+
+    /// How many ends of an over so far, of every kind, acted on or not. While it differs from
+    /// [`Self::ends_heard`] as the radio loop last carried them out, the loop owes a stop.
+    pub fn ends(&self) -> u64 {
+        self.presses() + self.counts.tx_offs.load(SeqCst) + self.counts.cuts.load(SeqCst)
+    }
+
+    /// How many of them the engine has acted on.
+    pub fn ends_heard(&self) -> u64 {
+        self.counts.presses_heard.load(SeqCst)
+            + self.counts.tx_offs_heard.load(SeqCst)
+            + self.counts.cuts.load(SeqCst)
     }
 
     /// The radio loop takes what it will key now, with the engine locked: whatever stop the engine
@@ -6234,6 +6256,8 @@ pub struct Engine {
     /// The VFO no longer is — see [`Engine::observed_vfo`].
     rit_hz: i32,
     xit_hz: i32,
+    /// The radio left with a VOX off not sent yet ([`Self::take_vox_off_of`]).
+    vox_off_of: Option<u32>,
     /// The RIT and XIT each radio was sent, for when it is in use again ([`radio_requests`]).
     clarifiers: std::collections::BTreeMap<u32, radio_requests::Clarifiers>,
     /// The VFO Nexus last COMMANDED (false = A, true = B). Kept separate from what the rig
@@ -6702,6 +6726,16 @@ pub struct Engine {
     /// Pending IF shift (Hz) from the UI, with what it was asked for, exactly like
     /// [`Self::pending_passband`]: dropped when the radio, section or mode changes.
     pending_if_shift: Option<(i32, PassbandContext)>,
+    /// Where the radio's MANUAL NOTCH sits, as the POSITION of its notch knob (0.0 fully
+    /// counterclockwise, 1.0 fully clockwise): the last reading, or the position just asked for.
+    /// An Icom reports this and no frequency; a radio that reports the frequency in Hz never sets
+    /// it. `None` = not reported on this link: no control, and nothing is sent.
+    rig_notch_pos: Option<f32>,
+    /// The position as the radio last REPORTED it, never one asked for.
+    rig_notch_pos_read: Option<f32>,
+    /// Pending notch position from the UI, with what it was asked for: sent once, and dropped
+    /// like [`Self::pending_if_shift`] when the radio, section or mode changes.
+    pending_notch_pos: Option<(f32, PassbandContext)>,
     /// The contour this radio declared (#696): its frequency and level ranges, each `None` where
     /// the radio gave that part no range. `None` = no contour on this link: no control, and
     /// nothing read or sent.
@@ -9643,6 +9677,7 @@ impl Engine {
             program_voice_mem_sent: false,
             rit_hz: 0,
             xit_hz: 0,
+            vox_off_of: None,
             clarifiers: std::collections::BTreeMap::new(),
             active_vfo_b: false,
             observed_vfo: None,
@@ -9772,6 +9807,9 @@ impl Engine {
             rig_if_shift_read: None,
             rig_if_shift_range: None,
             pending_if_shift: None,
+            rig_notch_pos: None,
+            rig_notch_pos_read: None,
+            pending_notch_pos: None,
             rig_contour_caps: None,
             rig_contour_read: ContourValues::default(),
             pending_contour: None,
@@ -11570,10 +11608,7 @@ impl Engine {
         if !self.settings.fd_active {
             return None;
         }
-        let rs = tempo_core::fd_rules::ruleset_by_id(
-            self.settings.fd_event.trim(),
-            tempo_core::fd_rules::CURRENT_RULES_YEAR,
-        )?;
+        let rs = tempo_core::fd_rules::ruleset_at(self.settings.fd_event.trim(), now)?;
         if !rs.assistance.spots_rf_only {
             return None;
         }
@@ -11767,6 +11802,10 @@ impl Engine {
         // Its RIT and XIT as it was left with them, 0 on one Nexus has sent none. ⛔ Never the
         // outgoing radio's: XIT is in the frequency the licence gate judges.
         self.take_up_clarifiers();
+        // …and a VOX off the loop had no time to send it before it was left.
+        if self.take_vox_off_of(id) {
+            self.request_rig_func("vox", false);
+        }
         // …and its VFO: a reading was the other radio's.
         self.observed_vfo = None;
         self.active_vfo_b = self.left_on_vfo_b();
@@ -14415,8 +14454,16 @@ impl Engine {
     pub fn take_rit_apply(&mut self) -> Option<i32> {
         self.rit_dirty.then(|| {
             self.rit_dirty = false;
-            self.clarifiers_sent().rit_hz = self.rit_hz;
-            self.rit_hz
+            let (rit, xit) = (self.rit_hz, self.xit_hz_effective());
+            let sent = self.clarifiers_sent();
+            sent.rit_hz = rit;
+            // ⛔ Most radios keep one offset for RIT and XIT: this one may be the XIT's from now on. RIT
+            // off clears it, so the XIT is sent again; beside a RIT the radio may have either.
+            if xit != 0 && rit != 0 {
+                sent.xit_unanswered.extend([rit, xit]);
+            }
+            self.xit_dirty |= xit != 0 && rit == 0;
+            rit
         })
     }
     /// Does the ACTIVE radio have XIT at all ([`crate::settings::rig_has_xit`])? The IC-9700
@@ -16597,6 +16644,7 @@ impl Engine {
     /// Abort CW in progress: the radio loop stops the rig and the queue is cleared.
     pub fn stop_cw(&mut self) {
         self.stop_from_a_screen = true;
+        self.stop_tx.cut();
         self.cw_queue.clear();
         self.cw_abort = true;
         // The word is cut, so it no longer owns the transmitter.
@@ -16654,7 +16702,7 @@ impl Engine {
             ))
         } else if !self.tx_allowed_as(crate::settings::OperatingMode::Cw) {
             Some((
-                "where it would go is outside the licence's CW privileges",
+                "where it would go is outside the license's CW privileges",
                 CW_REFUSED_CW_PRIVILEGES,
             ))
         } else {
@@ -16851,6 +16899,7 @@ impl Engine {
             self.ptt_down = false;
             self.ptt_dropped = None;
             self.release_pc_mic();
+            self.stop_tx.cut();
         } else if self.pc_mic_wanted() && !self.manual_ptt {
             if self.arm_pc_mic() {
                 self.ptt_down = true;
@@ -17027,6 +17076,7 @@ impl Engine {
     pub fn broker_ptt(&mut self, on: bool) -> bool {
         if !on {
             self.broker_ptt = false;
+            self.stop_tx.cut();
             return true; // un-key always succeeds
         }
         if !self.program_may_key() {
@@ -18672,6 +18722,18 @@ impl Engine {
                 ),
             );
         }
+        // ⛔ AND THE NOTCH'S POSITION, by the same rule; the radio's last reading shows again.
+        if let Some((_, asked)) = self.pending_notch_pos.take_if(|(_, asked)| *asked != now) {
+            self.rig_notch_pos = self.rig_notch_pos_read;
+            tempo_core::applog::info(
+                "cat",
+                &format!(
+                    "a notch position asked for in {:?} ({}) was not sent: the radio or its mode \
+                     changed first",
+                    asked.section, asked.mode
+                ),
+            );
+        }
         // ⛔ AND THE CONTOUR, by the shift's rule (#696). Its parts leave the screen with it, and
         // the radio's last reading shows again.
         if let Some((_, asked)) = self.pending_contour.take_if(|(_, asked)| *asked != now) {
@@ -18762,6 +18824,53 @@ impl Engine {
     /// Is an IF shift waiting for the radio loop? The loop owes the mode read its write rides on.
     pub fn if_shift_request_pending(&self) -> bool {
         self.pending_if_shift.is_some()
+    }
+
+    /// Adopt the radio's manual-notch position. Not on the screen while one waits to be sent: that
+    /// reading is from before it.
+    pub fn observe_rig_notch_pos(&mut self, pos: f32) {
+        if !pos.is_finite() {
+            return;
+        }
+        let pos = pos.clamp(0.0, 1.0);
+        self.rig_notch_pos_read = Some(pos);
+        if self.pending_notch_pos.is_none() {
+            self.rig_notch_pos = Some(pos);
+        }
+    }
+
+    /// The radio on this link reports no manual-notch position (or has not yet): no control, and
+    /// one still waiting is dropped.
+    pub fn forget_rig_notch_pos(&mut self) {
+        self.rig_notch_pos = None;
+        self.rig_notch_pos_read = None;
+        self.pending_notch_pos = None;
+    }
+
+    /// Queue a manual-notch position (0.0 to 1.0) from the UI and show it at once; the next
+    /// reading confirms it. False, and nothing queued, on a radio that has reported none.
+    pub fn request_notch_pos(&mut self, pos: f32) -> bool {
+        if self.rig_notch_pos_read.is_none() || !pos.is_finite() {
+            return false;
+        }
+        self.remote_actuation.revoke();
+        let pos = pos.clamp(0.0, 1.0);
+        self.pending_notch_pos = Some((pos, self.passband_context()));
+        self.rig_notch_pos = Some(pos);
+        true
+    }
+
+    /// Drain a pending notch position for the radio loop. One whose radio, section or mode
+    /// changed is dropped first.
+    pub fn take_notch_pos_request(&mut self) -> Option<f32> {
+        self.drop_stale_passband_request();
+        self.pending_notch_pos.take().map(|(pos, _)| pos)
+    }
+
+    /// Is a notch position waiting for the radio loop? The loop owes the mode read its write
+    /// rides on.
+    pub fn notch_pos_request_pending(&self) -> bool {
+        self.pending_notch_pos.is_some()
     }
 
     /// The contour this radio declared, adopted from the radio loop's capability read every heavy
@@ -19065,7 +19174,7 @@ impl Engine {
         if !self.voice_allowed() {
             tempo_core::applog::info(
                 "tx",
-                "voice-keyer message refused: a voice is outside the licence's phone privileges here",
+                "voice-keyer message refused: a voice is outside the license's phone privileges here",
             );
             return Err(VOICE_OUTSIDE_PHONE.to_string());
         }
@@ -19141,7 +19250,7 @@ impl Engine {
         } else if !self.tx_allowed() {
             Some(self.refused_dial_log())
         } else if !self.voice_allowed() {
-            Some("a voice is outside the licence's phone privileges here")
+            Some("a voice is outside the license's phone privileges here")
         } else if self.pc_mic_armed() {
             // The operator's PTT on the computer's microphone, pressed after the message was
             // queued and before this tick (the press is refused while a message is pending, so
@@ -19206,6 +19315,7 @@ impl Engine {
     /// Abort voice playback in progress: drop any pending message + raise the one-shot
     /// abort flag so the loop flushes the output ring and unkeys.
     pub fn stop_voice(&mut self) {
+        self.stop_tx.cut();
         self.voice_tx = None;
         self.voice_dax = None;
         self.voice_abort = true;
@@ -20616,8 +20726,8 @@ impl Engine {
         &self,
     ) -> Result<&'static tempo_core::fd_rules::FdRuleset, crate::fdevent::ClubRefusal> {
         let id = self.fd_club_contest();
-        let rs = tempo_core::fd_rules::ruleset_by_id(&id, tempo_core::fd_rules::CURRENT_RULES_YEAR)
-            .ok_or(crate::fdevent::ClubRefusal::NoRuleset)?;
+        let rs =
+            tempo_core::fd_rules::ruleset_now(&id).ok_or(crate::fdevent::ClubRefusal::NoRuleset)?;
         if rs.too_new().is_some() {
             return Err(crate::fdevent::ClubRefusal::NeedsNewer);
         }
@@ -20647,11 +20757,13 @@ impl Engine {
                 &self.settings.fd_class,
                 &self.settings.fd_section,
             )
+            .with_rules_year(club.rules_year)
             .with_category_power(&self.settings.contest_category_power));
         }
         if let Mode::FieldDay { station, .. } = &self.mode {
-            if station.log.session.event_id == club.event_id {
-                return Ok(station.log.session.clone());
+            let live = &station.log.session;
+            if (&live.event_id, live.rules_year) == (&club.event_id, club.rules_year) {
+                return Ok(live.clone());
             }
         }
         ContestSession::for_ruleset(club.ruleset(), &self.contest_station_data())
@@ -20740,11 +20852,8 @@ impl Engine {
         let rs = self.club_sync_refusal_reason().map_err(|why| {
             // A contest this build is too old for is refused in the words `set_mode` uses,
             // which name the contest and the version to update to.
-            let needs_newer = tempo_core::fd_rules::ruleset_by_id(
-                &self.fd_club_contest(),
-                tempo_core::fd_rules::CURRENT_RULES_YEAR,
-            )
-            .and_then(crate::contest_table::needs_newer);
+            let needs_newer = tempo_core::fd_rules::ruleset_now(&self.fd_club_contest())
+                .and_then(crate::contest_table::needs_newer);
             std::io::Error::other(match (why, needs_newer) {
                 (crate::fdevent::ClubRefusal::NeedsNewer, Some(sentence)) => sentence,
                 _ => format!(
@@ -21662,6 +21771,7 @@ impl Engine {
         };
         Some(crate::fd_scoreboard::FdBoardData {
             event: club.event,
+            rules_year: club.rules_year,
             call: self.fd_club_call(),
             class: self.settings.fd_class.clone(),
             section: self.settings.fd_section.clone(),
@@ -22008,13 +22118,10 @@ impl Engine {
     pub fn fd_position_role(&self) -> String {
         match &self.mode {
             Mode::FieldDay { station, .. } => station.log.session.role().id.to_string(),
-            _ => tempo_core::fd_rules::ruleset_by_id(
-                &self.fd_club_contest(),
-                tempo_core::fd_rules::CURRENT_RULES_YEAR,
-            )
-            .and_then(|rs| ContestSession::for_ruleset(rs, &self.contest_station_data()).ok())
-            .map(|session| session.role().id.to_string())
-            .unwrap_or_default(),
+            _ => tempo_core::fd_rules::ruleset_now(&self.fd_club_contest())
+                .and_then(|rs| ContestSession::for_ruleset(rs, &self.contest_station_data()).ok())
+                .map(|session| session.role().id.to_string())
+                .unwrap_or_default(),
         }
     }
 
@@ -23035,6 +23142,14 @@ impl Engine {
         } else {
             (self.settings.dial_mhz * 1e6) as i64
         };
+        // …and the dial, standing in for a contact logged on its band alone, says nothing of one on a
+        // band that is neither of the bird's two.
+        let t = &st.transponder;
+        let legs = [t.downlink_centre_hz, t.uplink_centre_hz]
+            .map(|hz| crate::bandplan::band_for_dial(hz as f64 / 1e6));
+        if rx_mhz <= 0.0 && !legs.contains(&Some(rec.band.as_str())) {
+            return;
+        }
         let centre = st.transponder.downlink_centre_hz as i64;
         let guard = st.transponder.half_width_hz as i64 + 20_000;
         if centre > 0 && (f_hz - centre).abs() <= guard {
@@ -24515,10 +24630,8 @@ Pick the one you operate from on the Contests page in Settings.",
                 // installed was deleted, or its file could not be read; running it as Field
                 // Day would send a class and section the operator never meant to send, and
                 // log them under Field Day's token.
-                let mut s = match tempo_core::fd_rules::ruleset_by_id(
-                    self.settings.fd_event.trim(),
-                    tempo_core::fd_rules::CURRENT_RULES_YEAR,
-                ) {
+                let picked = self.settings.fd_event.trim();
+                let mut s = match tempo_core::fd_rules::ruleset_now(picked) {
                     // ⚠️ **A contest this build is too old for REFUSES** (its rules-file `meta`
                     // names a newer `since_build`): it may lean on a building block this build
                     // lacks, and half-running it is worse than the picker's greyed row.
@@ -24531,11 +24644,15 @@ Pick the one you operate from on the Contests page in Settings.",
                             &self.settings.fd_event,
                         ));
                     }
-                    None => ContestSession::field_day(
-                        tempo_core::fieldday::FdEvent::from_code(&self.settings.fd_event),
-                        &self.settings.fd_class,
-                        &self.settings.fd_section,
-                    ),
+                    None => {
+                        let event = tempo_core::fieldday::FdEvent::from_code(picked);
+                        let (class, section) = (&self.settings.fd_class, &self.settings.fd_section);
+                        let s = ContestSession::field_day(event, class, section);
+                        match tempo_core::fd_rules::ruleset_now(event.code()) {
+                            Some(rs) => s.with_rules_year(rs.rules_year),
+                            None => s,
+                        }
+                    }
                 };
                 // ⭐ WHEN THIS SESSION BEGAN — the bound the session-scoped B4 sweep
                 // reads (§3.1). A session left at `start_unix: 0` is not bounded at
@@ -25584,14 +25701,10 @@ Pick the one you operate from on the Contests page in Settings.",
         let ruleset = match &self.mode {
             Mode::FieldDay { station, .. } => station.log.ruleset(),
             _ => {
-                let year = tempo_core::fd_rules::CURRENT_RULES_YEAR;
-                tempo_core::fd_rules::ruleset_by_id(self.settings.fd_event.trim(), year)
-                    .unwrap_or_else(|| {
-                        tempo_core::fd_rules::ruleset(
-                            tempo_core::fieldday::FdEvent::from_code(&self.settings.fd_event),
-                            year,
-                        )
-                    })
+                let picked = self.settings.fd_event.trim();
+                let field_day = tempo_core::fieldday::FdEvent::from_code(picked).code();
+                tempo_core::fd_rules::ruleset_now(picked)
+                    .or_else(|| tempo_core::fd_rules::ruleset_now(field_day))?
             }
         };
         let mode = self.adif_mode_for_tier();
@@ -25613,10 +25726,7 @@ Pick the one you operate from on the Contests page in Settings.",
         if let Mode::FieldDay { station, .. } = &self.mode {
             return messages.exchange_refusal(&station.log.session, mygrid);
         }
-        let ruleset = tempo_core::fd_rules::ruleset_by_id(
-            self.settings.fd_event.trim(),
-            tempo_core::fd_rules::CURRENT_RULES_YEAR,
-        )?;
+        let ruleset = tempo_core::fd_rules::ruleset_now(self.settings.fd_event.trim())?;
         let session = ContestSession::for_ruleset(ruleset, &self.contest_station_data()).ok()?;
         messages.exchange_refusal(&session, mygrid)
     }
@@ -30121,7 +30231,7 @@ Pick the one you operate from on the Contests page in Settings.",
     /// [`Self::dial_lock_log`], else the licence, for the log line of a refused transmission.
     fn refused_dial_log(&self) -> &'static str {
         self.dial_lock_log()
-            .unwrap_or("the dial is outside the licence's privileges")
+            .unwrap_or("the dial is outside the license's privileges")
     }
 
     /// The radio loop's word, every tick, on whether a key Nexus applies (its own over, tune or
@@ -31346,6 +31456,9 @@ Pick the one you operate from on the Contests page in Settings.",
         // Tune is the one keying path that bypasses poll_tx (the loop keys PTT directly), so
         // the privilege lockout must gate it here: never arm a tune carrier outside privileges.
         self.tuning = on && self.tune_allowed();
+        if was_tuning && !self.tuning {
+            self.stop_tx.cut();
+        }
         if self.tuning && !was_tuning {
             self.tune_presses += 1;
         }
@@ -31357,7 +31470,7 @@ Pick the one you operate from on the Contests page in Settings.",
             // The cockpit says so beside Tune for as long as it holds (`tune_tone_refused`).
             tempo_core::applog::info(
                 "tx",
-                "tune not keyed: its tone would go out outside the licence's privileges",
+                "tune not keyed: its tone would go out outside the license's privileges",
             );
         }
         self.note_tci_tune(program);
@@ -32682,7 +32795,7 @@ Pick the one you operate from on the Contests page in Settings.",
             crate::settings::OperatingMode::Phone,
         ) {
             return Err(format!(
-                "That machine's input is {input_mhz:.4} MHz, which is outside your licence \
+                "That machine's input is {input_mhz:.4} MHz, which is outside your license \
                  privileges — you'd be transmitting there, not on {output_mhz:.4}."
             ));
         }
@@ -33560,6 +33673,7 @@ Pick the one you operate from on the Contests page in Settings.",
     /// button (`halt_tx` also does this).
     pub fn psk_stop(&mut self) {
         self.stop_from_a_screen = true;
+        self.stop_tx.cut();
         self.psk_queue.clear();
         self.psk_abort = true;
         // …and the PTT tail past psk_busy_until (see rtty_stop).
@@ -34138,6 +34252,7 @@ Pick the one you operate from on the Contests page in Settings.",
     /// is the run.
     pub fn rtty_stop(&mut self) {
         self.stop_from_a_screen = true;
+        self.stop_tx.cut();
         self.rtty_queue.clear();
         self.rtty_abort = true;
         // …and the PTT tail past rtty_busy_until (see stop_cw).
@@ -35676,6 +35791,7 @@ contact yourself."
     /// (the cockpit's Stop button; `halt_tx` and TX-disarm route here too).
     pub fn sstv_stop(&mut self) {
         self.stop_from_a_screen = true;
+        self.stop_tx.cut();
         self.sstv_tx = None;
         self.sstv_abort = true;
         self.sstv_tx_mode = None;
@@ -36730,7 +36846,7 @@ contact yourself."
                 && self.outside_key_allowed())
         {
             self.broker_ptt = false;
-            let why = self.dial_lock_log().unwrap_or("outside the licence");
+            let why = self.dial_lock_log().unwrap_or("outside the license");
             tempo_core::applog::info(
                 "tx",
                 &format!("A CAT broker client's key ended: {why}; the program must key again"),
@@ -39323,6 +39439,7 @@ contact yourself."
         s.radio.filter_width_hz = self.rig_passband;
         s.radio.if_shift_hz = self.rig_if_shift_hz;
         s.radio.if_shift_range = self.rig_if_shift_range;
+        s.radio.notch_pos = self.rig_notch_pos;
         s.radio.contour = self.contour_status();
         s.radio.rit_hz = self.rit_hz;
         s.radio.xit_hz = self.xit_hz_effective();
@@ -85638,6 +85755,54 @@ mod tests {
         assert_eq!(e2.stored_log()[0].sat_name.as_deref(), Some("AO-91"));
     }
 
+    /// A contact logged on its band alone has no frequency, and the dial stands in for it: a contact on
+    /// 80 m, written up with the radio still on SO-50's downlink, went into the log as one through SO-50.
+    /// The dial says nothing of a contact on a band the bird does not use; on either of its two it does.
+    #[test]
+    fn a_band_alone_that_is_not_the_birds_is_no_satellite_contact() {
+        let logged = |after_los: bool, band: &str, freq_mhz: f64| {
+            let mut e = Engine::new("KD9TAW", "EN52", 0);
+            e.set_sat_transponder(Some((
+                "SAUDISAT 1C (SO-50)|FM Voice Repeater".into(),
+                0,
+                tempo_core::doppler::Transponder::channel(145_850_000, 436_795_000),
+            )));
+            if after_los {
+                e.set_sat_transponder(None);
+            }
+            e.settings.dial_mhz = 436.795;
+            let mut rec = qrec("W1AW", band);
+            rec.freq_mhz = freq_mhz;
+            e.log_qso(rec);
+            let r = e.stored_log()[0].as_ref().clone();
+            (r.prop_mode, r.sat_name, r.band, r.freq_mhz, r.freq_rx_mhz)
+        };
+        let sat = || (Some("SAT".to_string()), Some("SO-50".to_string()));
+        for after_los in [false, true] {
+            for band in ["80m", "20m", "6m", "23cm"] {
+                assert_eq!(
+                    logged(after_los, band, 0.0),
+                    (None, None, band.to_string(), 0.0, None),
+                    "{band}, after LOS: {after_los}"
+                );
+            }
+            // The downlink's band, however it is written, and the uplink's.
+            for (typed, band) in [("70cm", "70cm"), (" 70CM", "70cm"), ("2m", "2m")] {
+                let (prop, name, held, ..) = logged(after_los, typed, 0.0);
+                assert_eq!((prop, name), sat(), "{typed}, after LOS: {after_los}");
+                assert_eq!(held, band);
+            }
+            // With its frequency: both legs, cross-band, as ever.
+            let (prop, name, band, up, down) = logged(after_los, "70cm", 436.795);
+            assert_eq!((prop, name), sat(), "after LOS: {after_los}");
+            assert_eq!((band.as_str(), down), ("70cm", Some(436.795)));
+            assert!((up - 145.85).abs() < 1e-9, "FREQ is the uplink: {up}");
+            // Its frequency alone is enough, where nothing named the band.
+            let (prop, name, ..) = logged(after_los, "", 436.795);
+            assert_eq!((prop, name), sat(), "after LOS: {after_los}");
+        }
+    }
+
     /// The designator resolver, against the real catalog shapes.
     #[test]
     fn sat_designator_recognises_lotw_shapes_and_nothing_else() {
@@ -96926,10 +97091,20 @@ mod logged_frequency_tests {
                     })
                 });
             }
-            log_one(&mut e, &c);
             e
         };
-        let (plain, graded) = (station(false), station(true));
+        // Each is logged by the computer's clock, to the second: a pair that a second came between is
+        // logged again, so that everything can be compared, the time too.
+        let pair = || {
+            let (mut plain, mut graded) = (station(false), station(true));
+            log_one(&mut plain, &c);
+            log_one(&mut graded, &c);
+            (plain, graded)
+        };
+        let (plain, graded) = (0..10)
+            .map(|_| pair())
+            .find(|(p, g)| last_row(p).when_unix == last_row(g).when_unix)
+            .expect("both logged in one second, in one of ten tries");
         let whole = |e: &Engine| {
             e.export_log("cabrillo")
                 .expect("a Cabrillo entry")

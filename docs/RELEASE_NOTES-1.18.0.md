@@ -735,7 +735,7 @@ If you never turn Contest mode on, these are the differences you will meet.
   yet checked on a radio.
 - **No guessed frequency range.** Native CI-V, OmniRig and the Flex native client no longer refuse a
   frequency from a range Nexus guessed: the radio answers for itself, so an IC-905 can take a QO-100
-  downlink, and an IC-7300 or a FLEX-6400 asked for 2 m says the radio refused it. Your licence
+  downlink, and an IC-7300 or a FLEX-6400 asked for 2 m says the radio refused it. Your license
   privileges are still checked. Not yet checked on a radio.
 - **IC-905 on 10 GHz:** the dial, a QSY, the log (3 cm) and the panadapter are on the frequency the
   radio is on. Not yet tried on an IC-905 on 10 GHz.

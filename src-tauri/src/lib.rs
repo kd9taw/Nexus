@@ -41,6 +41,8 @@ mod aprs_iss_doppler;
 /// `get_arrival_outlook`: NOAA's watch, forecast days, model run and L1 wind, each kept and
 /// backed off on its own.
 mod arrival_outlook;
+/// A window that asks before it closes: the Logbook's own, holding something typed and not saved.
+mod ask_before_close;
 /// A radio window's changes for the station's main `settings.json`, handed to its writer's thread.
 mod base_file;
 #[cfg(test)]
@@ -16093,8 +16095,8 @@ struct ContestPlace {
 /// scorer does not count. Read-only, and per keystroke.
 #[tauri::command]
 fn contest_place(call: String, event: String) -> Option<ContestPlace> {
-    let wae = tempo_core::fd_rules::ruleset_by_id(&event, tempo_core::fd_rules::CURRENT_RULES_YEAR)
-        .is_some_and(|rs| rs.scoring.counts_wae_areas());
+    let wae =
+        tempo_core::fd_rules::ruleset_now(&event).is_some_and(|rs| rs.scoring.counts_wae_areas());
     contest_place_call(&call).map(|l| ContestPlace {
         entity: tempo_core::contest::counted_country(l.entity, wae),
         cq_zone: l.cq_zone,
@@ -16116,8 +16118,8 @@ struct ContestStatsPlace {
 /// the country file cannot place it. Read-only and local — the country file, nothing else.
 #[tauri::command]
 fn contest_stats_places(calls: Vec<String>, event: String) -> Vec<Option<ContestStatsPlace>> {
-    let wae = tempo_core::fd_rules::ruleset_by_id(&event, tempo_core::fd_rules::CURRENT_RULES_YEAR)
-        .is_some_and(|rs| rs.scoring.counts_wae_areas());
+    let wae =
+        tempo_core::fd_rules::ruleset_now(&event).is_some_and(|rs| rs.scoring.counts_wae_areas());
     calls
         .iter()
         .map(|call| {
@@ -16479,11 +16481,11 @@ fn fd_ruleset_dto(fd_event: &str) -> FdRulesetDto {
     // (`problem`), and no Field Day facts — the setup's start blocker reads `problem`.
     let event = tempo_core::fieldday::FdEvent::from_code(fd_event);
     let id = fd_event.trim();
-    let found = tempo_core::fd_rules::ruleset_by_id(id, tempo_core::fd_rules::CURRENT_RULES_YEAR);
+    let found = tempo_core::fd_rules::ruleset_now(id);
     let missing_custom = found.is_none() && tempo_app::custom_contests::is_custom_id(id);
-    let rs = found.unwrap_or_else(|| {
-        tempo_core::fd_rules::ruleset(event, tempo_core::fd_rules::CURRENT_RULES_YEAR)
-    });
+    let rs = found
+        .or_else(|| tempo_core::fd_rules::ruleset_now(event.code()))
+        .expect("every rules file holds both Field Days");
     if missing_custom {
         return FdRulesetDto {
             event: id.to_string(),
@@ -16719,9 +16721,7 @@ fn contest_windows() -> Vec<ContestWindowDto> {
 fn contest_windows_at(now: u64) -> Vec<ContestWindowDto> {
     tempo_core::fd_rules::ruleset_ids()
         .into_iter()
-        .filter_map(|id| {
-            tempo_core::fd_rules::ruleset_by_id(id, tempo_core::fd_rules::CURRENT_RULES_YEAR)
-        })
+        .filter_map(|id| tempo_core::fd_rules::ruleset_at(id, now))
         .map(|rs| {
             let w = rs.next_or_running(now);
             ContestWindowDto {
@@ -16747,10 +16747,7 @@ fn fd_ruleset_preview_of(settings: &Settings) -> FdRulesetDto {
     // same station data, so what Settings shows is what will go on the air — a second
     // derivation here is exactly how the preview would come to reassure an operator
     // about a role they are not in.
-    if let Some(rs) = tempo_core::fd_rules::ruleset_by_id(
-        dto.event.as_str(),
-        tempo_core::fd_rules::CURRENT_RULES_YEAR,
-    ) {
+    if let Some(rs) = tempo_core::fd_rules::ruleset_now(dto.event.as_str()) {
         // The sponsor's entry classes, for the ENTRY-CLASS picker beside the category axes.
         dto.entry_classes = rs.entry_classes.iter().map(|c| c.to_string()).collect();
         // …and the declarations its template names, each offered only where it is written.
@@ -28893,27 +28890,52 @@ struct DetectedRigDto {
     interface_shares_cat_port: Option<bool>,
     /// One plain sentence about this interface for the operator.
     interface_note: Option<String>,
-    /// Dual-UART rigs (IC-7610/9700): `true` = this is the CI-V/CAT side of the pair,
-    /// `false` = the second port that never answers CI-V, `null` = single-port/unknown.
-    /// Breaks the tie between two detect rows that otherwise both say "Icom IC-7610".
+    /// Two-port rigs: `true` = this is the CI-V/CAT side of the pair, `false` = the second port
+    /// that never answers CAT, `null` = single-port/unknown. Breaks the tie between two detect
+    /// rows that otherwise both say "Icom IC-7610".
     civ_side: Option<bool>,
+    /// The other port of the same radio, when that is certain.
+    pair_port: Option<String>,
+    /// The second port of this radio keys the transmitter.
+    second_keys: bool,
+    /// The name of the radio already set up on this device (its CAT port).
+    known_radio: Option<String>,
+    /// The device's own name when Nexus has no model for it ("Icom IC-R8600").
+    device_name: Option<String>,
+    /// Whose radio it looks like when USB does not name the model. Never a model to fill in.
+    looks_like: Vec<String>,
+    /// Only a bridge chip shows: a radio, a cable or something else.
+    purpose_unknown: bool,
+    /// The USB facts of this port in one line, for the copy button
+    /// (`tempo_audio::usbrig::usb_report`: no serial number, callsign or path).
+    usb_report: String,
 }
 
 /// Zero-config station setup: enumerate connected USB radios and resolve each to a
-/// suggested Hamlib model (from the USB product string), bridge-chip + OS-aware
-/// driver guidance, and a paired sound device. Empty without the `radio` feature.
-/// The operator one-click-applies a result (fills rig model + port + audio).
-#[tauri::command]
-async fn detect_rigs() -> Vec<DetectedRigDto> {
+/// suggested Hamlib model (from what USB says, or the radio already set up on that device),
+/// bridge-chip + OS-aware driver guidance, and a paired sound device. Empty without the `radio`
+/// feature. Opens no port. The operator one-click-applies a result (fills rig model + port +
+/// audio).
+#[tauri::command(async)]
+fn detect_rigs(state: State<'_, SharedEngine>) -> Vec<DetectedRigDto> {
     #[cfg(feature = "radio")]
     {
+        // Read before the lock is taken: the enumeration reads the system's USB devices.
+        let present = tempo_audio::ports::present_ports();
         use tempo_audio::usbrig::UsbSerialChip;
         let ports = tempo_audio::ports::available_usb_ports();
         let (audio_in, audio_out) = tempo_audio::device::available_devices();
         let os = tempo_audio::usbrig::current_os();
+        let settings = engine_lock(&state).settings().clone();
         tempo_audio::usbrig::detect_rigs(&ports, &audio_in, &audio_out, os)
             .into_iter()
-            .map(|r| {
+            .zip(&ports)
+            .map(|(r, port)| {
+                let known = settings.radio_on(&port.port_name, r.suggested_model, &present);
+                // What the operator set up fills in a model USB does not name.
+                let known_model = known
+                    .filter(|k| k.rig_model > 0 && r.suggested_model.is_none())
+                    .map(|k| (k.rig_model, k.rig_model_name.clone()));
                 let chip = match (&r.driver, r.chip) {
                     (Some(d), _) => d.chip.to_string(),
                     (None, UsbSerialChip::Other) => "USB (native)".to_string(),
@@ -28925,8 +28947,11 @@ async fn detect_rigs() -> Vec<DetectedRigDto> {
                     pid: r.pid,
                     product: r.product,
                     manufacturer: r.manufacturer,
-                    suggested_model: r.suggested_model,
-                    suggested_model_name: r.suggested_model_name.map(|s| s.to_string()),
+                    suggested_model: r.suggested_model.or(known_model.as_ref().map(|(m, _)| *m)),
+                    suggested_model_name: r
+                        .suggested_model_name
+                        .map(|s| s.to_string())
+                        .or(known_model.map(|(_, name)| name)),
                     chip,
                     driver_note: r.driver.as_ref().map(|d| d.note.to_string()),
                     driver_url: r
@@ -28942,12 +28967,20 @@ async fn detect_rigs() -> Vec<DetectedRigDto> {
                     interface_shares_cat_port: r.interface.and_then(|i| i.shares_cat_port),
                     interface_note: r.interface.map(|i| i.note.to_string()),
                     civ_side: r.civ_side,
+                    pair_port: r.pair_port,
+                    second_keys: r.second_keys,
+                    known_radio: known.map(|k| k.name.clone()),
+                    device_name: r.device_name,
+                    looks_like: r.looks_like,
+                    purpose_unknown: r.purpose_unknown,
+                    usb_report: tempo_audio::usbrig::usb_report(port, &settings.mycall),
                 }
             })
             .collect()
     }
     #[cfg(not(feature = "radio"))]
     {
+        let _ = state;
         Vec::new()
     }
 }
@@ -37640,6 +37673,16 @@ fn set_filter_width(state: State<'_, SharedEngine>, hz: u32) -> Result<AppSnapsh
 fn set_if_shift(state: State<'_, SharedEngine>, hz: i32) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
     eng.request_if_shift(hz);
+    Ok(eng.snapshot())
+}
+
+/// Set the manual notch's position, 0.0 to 1.0 across the radio's notch knob, on a radio that
+/// reports a position and no frequency (an Icom); the radio loop sends it once, at receive time.
+/// On a radio that has reported none nothing is queued.
+#[tauri::command(async)]
+fn set_notch_pos(state: State<'_, SharedEngine>, pos: f32) -> Result<AppSnapshot, String> {
+    let mut eng = engine_lock(&state);
+    eng.request_notch_pos(pos);
     Ok(eng.snapshot())
 }
 
@@ -65847,6 +65890,7 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         start_freedv_again,
         set_filter_width,
         set_if_shift,
+        set_notch_pos,
         set_contour,
         set_contour_freq,
         set_contour_level,
@@ -65975,6 +66019,7 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         call_station,
         open_panel_window,
         close_panel_window,
+        ask_before_close::window_unsaved,
         dock_bandmap_window,
         window_state::get_window_behind,
         window_state::set_window_behind,
@@ -66284,6 +66329,7 @@ fn build_app(d: BuildDeps) -> tauri::Result<tauri::App> {
         .manage(d.fd_board)
         .manage(d.connect_web)
         .manage(remote_window::LanOrigin::default())
+        .manage(ask_before_close::Unsaved::default())
         .manage(SharedOpeningTracker::default())
         .manage(SharedWxHistory::default())
         .manage(SolarIndicesCache::default())
@@ -66451,6 +66497,7 @@ fn build_app(d: BuildDeps) -> tauri::Result<tauri::App> {
                     // The pop-outs open now are the ones to reopen at the next start: taken
                     // BEFORE the closes below, which are the quit's, not the operator's.
                     window_state::note_quit(app);
+                    ask_before_close::let_all_go(app);
                     for (label, w) in app.webview_windows() {
                         if label != "main" {
                             capture_bandmap_window(&w);

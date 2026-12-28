@@ -5,6 +5,7 @@
 //!
 //! * Asked of the radio being left and still waiting: dropped at the switch
 //!   ([`Engine::drop_radio_requests`]), and the screen no longer shows it as set.
+//!   A VOX off alone still goes to the radio being left ([`Engine::take_vox_off_of`]).
 //! * Asked of the radio switched to while the loop still has the other one in hand: it waits. The
 //!   loop takes a request only while the radio in use is the one it holds.
 //! * Remote refuses to switch while one waits. It asks the same list
@@ -48,6 +49,8 @@ pub enum XitAnswer {
     Taken,
     /// Not sent, or the radio's "no" to the whole of it: its XIT is what it was.
     Refused,
+    /// The amount refused, and XIT switched off again.
+    RefusedNowOff,
     /// No answer, or only a part of it taken.
     Lost,
 }
@@ -87,8 +90,8 @@ impl Engine {
     pub fn xit_written(&mut self, hz: i32, answer: XitAnswer) {
         let sent = self.clarifiers_sent();
         match answer {
-            XitAnswer::Taken => {
-                sent.xit_taken = hz;
+            XitAnswer::Taken | XitAnswer::RefusedNowOff => {
+                sent.xit_taken = if answer == XitAnswer::Taken { hz } else { 0 };
                 sent.xit_unanswered.clear();
                 sent.xit_remembered = false;
             }
@@ -97,22 +100,38 @@ impl Engine {
             }
             XitAnswer::Lost => {}
         }
+        if matches!(answer, XitAnswer::Refused | XitAnswer::RefusedNowOff) {
+            let has = *sent.xit_unanswered.last().unwrap_or(&sent.xit_taken);
+            if !self.xit_dirty {
+                self.xit_hz = has;
+            }
+            let line = format!("The radio did not take XIT {hz:+} Hz. Its XIT is {has} Hz.");
+            self.set_cat_status(self.cat_status.0, line);
+        }
     }
 
-    /// How far beside the frequency shown the radio may transmit, in MHz, because its XIT is only
-    /// remembered: one for no XIT, and one for each other it may have. Empty when it has taken an XIT
-    /// since it is in use, or was left without one.
+    /// Was VOX switched off on `radio` just before it was left, and not sent? Asked once, by the
+    /// hand-over: a radio left on VOX transmits by itself.
+    pub fn take_vox_off_of(&mut self, radio: u32) -> bool {
+        self.vox_off_of.take_if(|r| *r == radio).is_some()
+    }
+
+    /// How far beside the frequency shown the radio may transmit, in MHz: one for each other XIT it may
+    /// have. ⛔ That is the one it took last and those it has not answered since, and none at all where
+    /// its XIT is only remembered. Empty when it has taken the one shown since it is in use.
     pub(super) fn xit_instead_mhz(&self) -> Vec<f64> {
         let Some(c) = self
             .clarifiers
             .get(&self.settings.active_radio)
-            .filter(|c| c.xit_remembered && c.model == self.settings.rig_model)
+            .filter(|c| c.xit_remembered || !c.xit_unanswered.is_empty())
+            .filter(|c| c.model == self.settings.rig_model)
             .filter(|_| self.xit_supported())
         else {
             return Vec::new();
         };
-        [0, c.xit_taken]
-            .iter()
+        let none = c.xit_remembered.then_some(&0);
+        none.into_iter()
+            .chain([&c.xit_taken])
             .chain(&c.xit_unanswered)
             .filter(|&&hz| hz != self.xit_hz)
             .map(|&hz| f64::from(hz - self.xit_hz) / 1e6)
@@ -127,6 +146,7 @@ impl Engine {
             || self.pending_func.iter().any(Option::is_some)
             || self.pending_passband.is_some()
             || self.pending_if_shift.is_some()
+            || self.pending_notch_pos.is_some()
             || self.pending_contour.is_some()
             || self.pending_atu_tune.is_some()
             || self.pending_atu_bypass.is_some()
@@ -148,6 +168,10 @@ impl Engine {
         }
         self.rit_dirty = false;
         self.xit_dirty = false;
+        let vox_off = super::func_index("vox").is_some_and(|i| self.pending_func[i] == Some(false));
+        if vox_off {
+            self.vox_off_of = Some(self.settings.active_radio);
+        }
         self.drop_vfo_press();
         for (asked, shown) in std::mem::take(&mut self.pending_func)
             .into_iter()
@@ -163,6 +187,7 @@ impl Engine {
         if self.pending_if_shift.take().is_some() {
             self.rig_if_shift_hz = None;
         }
+        self.forget_rig_notch_pos();
         self.pending_contour = None;
         self.pending_atu_tune = None;
         self.pending_atu_bypass = None;
@@ -200,7 +225,7 @@ mod tests {
     type Ask = (&'static str, fn(&mut Engine));
 
     /// Every request the loop takes on a poll.
-    const ASKS: [Ask; 16] = [
+    const ASKS: [Ask; 17] = [
         ("RIT", |e| e.request_rit(100)),
         ("XIT", |e| e.request_xit(100)),
         ("VFO", |e| e.request_vfo(true)),
@@ -215,6 +240,10 @@ mod tests {
                 step_hz: 20,
             }));
             assert!(e.request_if_shift(400));
+        }),
+        ("notch position", |e| {
+            e.observe_rig_notch_pos(0.5);
+            assert!(e.request_notch_pos(0.25));
         }),
         ("contour", |e| {
             e.observe_rig_contour_caps(Some(crate::dto::ContourCaps {
@@ -260,6 +289,20 @@ mod tests {
             assert!(!e.radio_request_waits(), "{name}: came back");
             assert!(e.tx_allowed(), "{name}: a press nobody sent locks nothing");
         }
+    }
+
+    /// #768: where one radio's notch knob stands says nothing about the next radio's. The switch
+    /// forgets it, so nothing is shown and nothing can be asked for until that radio has answered.
+    #[test]
+    fn a_notch_position_is_not_carried_to_the_next_radio() {
+        let (mut e, other) = two_radios(3078);
+        assert!(!e.request_notch_pos(0.25), "not reported yet");
+        e.observe_rig_notch_pos(0.5);
+        assert_eq!(e.snapshot().radio.notch_pos, Some(0.5));
+        e.set_active_radio(other);
+        assert_eq!(e.snapshot().radio.notch_pos, None);
+        assert!(!e.request_notch_pos(0.25));
+        assert_eq!(e.take_notch_pos_request(), None);
     }
 
     /// What was asked for and not sent is not shown as set.

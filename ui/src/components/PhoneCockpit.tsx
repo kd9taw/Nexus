@@ -116,6 +116,7 @@ import {
   setNrLevel,
   setCompLevel,
   setNotchFreq,
+  setNotchPos,
   setAfGain,
   setRfGain,
   setSquelch,
@@ -259,6 +260,8 @@ function phoneAdifMode(mode: string): 'SSB' | 'FM' | 'AM' | null {
 const FILTER_STEP_HZ = PASSBAND_LIMITS.phone.stepHz
 /** The manual notch's range, the engine's own. */
 const NOTCH_HZ = { min: 300, max: 3400 }
+/** The last of a notch knob's positions, 0 to 255 (Icom's `14 0D`). */
+const NOTCH_STEPS = 255
 /** A typed notch frequency stands this long; then the number is the radio's own report again. */
 const NOTCH_SETTLE_MS = 10_000
 
@@ -958,6 +961,24 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
     window.clearTimeout(notchSettle.current)
     setNotchHz(hz)
     void setNotchFreq(hz).catch(error => pushToast(String(error), 'error'))
+  }
+  // …OR ITS POSITION, on a radio that reports no frequency for it (every Icom, #768). In the radio's own 256 steps,
+  // and mirrored to the step: a whole percent would skip over a whistle.
+  const [notchStep, setNotchStep] = useState(128)
+  const readNotchStep = snap.radio.notchPos == null ? null : Math.round(snap.radio.notchPos * NOTCH_STEPS)
+  const notchStepRead = useRef(readNotchStep)
+  notchStepRead.current = readNotchStep
+  useEffect(() => {
+    if (readNotchStep != null && !notchDragging.current) setNotchStep(readNotchStep)
+  }, [readNotchStep])
+  const changeNotchStep = (step: number) => {
+    setNotchStep(step)
+    void setNotchPos(step / NOTCH_STEPS)
+      .then((s) => s && onSnap?.(s))
+      .catch((error) => {
+        if (notchStepRead.current != null) setNotchStep(notchStepRead.current)
+        pushToast(String(error), 'error')
+      })
   }
   // The three analog levels, each the same shape as NR/COMP above: mirror the rig's own
   // value so the slider shows where the knob really is, and never fight an in-flight drag.
@@ -2177,7 +2198,9 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
     catOk,
     // The STICKY answer, never the raw `!= null` — a QSY blanks every reading, and the
     // registry must never read that flicker as a radio losing a feature.
-    reported: (c: RigControl) => (c.field ? reports(c.field) : false),
+    // A notch POSITION counts only beside a notch switch: by Xiegu's table a G90 has no notch and still answers 0 for one (#768).
+    reported: (c: RigControl) =>
+      (c.field ? reports(c.field) : false) || (c.altField ? reports(c.altField) && (reports('notch') || reports('manualNotch')) : false),
     mode: commandedMode,
     // ⭐ THE FIRST CAPS THE REGISTRY HAS EVER BEEN GIVEN (2026-09-22), and only the half the
     // backend actually ships: `attStepsDb` / `preampStepsDb`, the pads and preamps this
@@ -2905,6 +2928,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
             )}
     </>
   )
+  const notchPosText = dead('NOTCHF') || readNotchStep == null ? '—' : `${Math.round((notchStep / NOTCH_STEPS) * 100)}%`
   // The DSP: the blanker, noise reduction and its level, the notches and the notch frequency, AGC.
   const rxDsp = (
     <>
@@ -2942,14 +2966,34 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
             {/* #95: WHERE the manual notch sits. Hz, not a percentage — you are placing it on
                 a tone you can hear.
 
-                ⭐ ITS REASON NAMES THE BACKEND, NOT THE RADIO, and the difference is the
-                whole point of saying anything: Hamlib's Icom backend exposes no NOTCHF for
-                ANY natively-driven model, so on those rigs the notch is real and reachable
-                from the radio's own knob while the FREQUENCY is simply not on the wire. A
-                reason that said "your radio does not have this" would be false about the
-                radio, and the operator would go looking for a fault that is not there. */}
+                ⭐ OR AS A POSITION (#768). No Icom gives a figure in Hz for its notch, over Hamlib or
+                over Nexus's own CI-V; it gives where the knob stands. So the row is the knob, and
+                claims no frequency. */}
             {show('NOTCHF') && (
             <div className="ph-chain-item" data-chain="NOTCHF">
+              {reports('notchPos') ? (
+              <label className="ph-dsplev" title={t('phone.rxDsp.notchPos.title')}>
+                <span>{NOTCH}</span>
+                <WheelRange wheelStep={1} disabled={dead('NOTCHF')}
+                  aria-describedby={describedBy('rx')}
+                  type="range"
+                  min={0}
+                  max={NOTCH_STEPS}
+                  step={1}
+                  value={notchStep}
+                  onChange={(e) => changeNotchStep(Number(e.target.value))}
+                  onPointerDown={() => {
+                    notchDragging.current = true
+                  }}
+                  onPointerUp={() => {
+                    notchDragging.current = false
+                  }}
+                  aria-label={t('phone.rxDsp.notchPos.aria')}
+                  aria-valuetext={notchPosText}
+                />
+                <span className="ph-power-val">{notchPosText}</span>
+              </label>
+              ) : (
               <label className="ph-dsplev" title={t('phone.rxDsp.notchFreq.title')}>
                 <span>{NOTCH}</span>
                 <WheelRange wheelStep={10} disabled={dead('NOTCHF')}
@@ -2984,6 +3028,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
                   />
                 </span>
               </label>
+              )}
               {causeFor(control_('NOTCHF'), chainState) === 'notOnMode' && (
                 <Unavailable mark={commandedMode} title={t('phone.unavail.notOnMode', { plate: NOTCH, mode: commandedMode })} />
               )}

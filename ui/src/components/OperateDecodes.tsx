@@ -3,7 +3,7 @@
 // DT in seconds, the audio offset in Hz, the UTC stamp, the band, the tier and the country.
 // So do the TOKENS the pane is built out of — gathered in DECODE_TOKENS below so a translator
 // can see the whole set at once. What moved is the prose around them.
-import { Fragment, memo, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { type CSSProperties, Fragment, memo, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { getLocale, t } from '../i18n'
 import { PaneCloseButton } from './panes/PaneCloseButton'
 import { useRovingList } from '../useRovingList'
@@ -152,6 +152,10 @@ interface Props {
    *  behind its Filters button (the fold a short pane already has), and the search box inside that fold; rows at
    *  the Simple layout's size. No control is added or removed: each is one press on Filters away at most. */
   oneLine?: boolean
+  /** THE PLACEMENT'S TEXT SIZE, a factor on the app's Text size (1 = the app's), and whether its messages are bold
+   *  (features/widgets/palette `DECODE_OPTIONS`). They reach the list; the pane's head keeps its size. */
+  textScale?: number
+  bold?: boolean
   /** Header title (default "Band Activity"). */
   title?: string
   /** THE PANE'S OWN ✕ (panelHost.closeProps) — the SAME setPanelState the ⊞ Panels tick
@@ -317,6 +321,8 @@ export function OperateDecodes({
   lockedFilter,
   compact = false,
   oneLine = false,
+  textScale = 1,
+  bold = false,
   // A DEFAULT PARAMETER, so the lookup happens on every render rather than at import — a
   // module-level constant would freeze whichever locale loaded this file first.
   title = t('operate.decodes.title'),
@@ -652,9 +658,12 @@ export function OperateDecodes({
   // EMPTY, THERE IS NOTHING TO FOLLOW: the list holds only its "No decodes yet" block, and in a list
   // shorter than the block a pin to the bottom scrolled the heading out of view. It stands at its top
   // until the first row, and reading down the block is not "reviewing" (the scroller's `onScroll`).
+  // A new text size is new content too: every row's height changes, and a list that follows goes on following.
+  const ownText = textScale !== 1
+  const content = useMemo(() => ({ drawn, textScale }), [drawn, textScale])
   const { ref: scrollRef, pinned, onScroll, repin } = usePinnedScroll<HTMLDivElement>(
     newestTop || shown.length === 0 ? 'top' : 'bottom',
-    drawn,
+    content,
   )
   // A list that shrinks clamps its offset, and that scroll event is what re-pins a reader. Empty, the
   // scroller takes no scroll events (above), so "reviewing" ends here instead; otherwise a filter or an
@@ -945,7 +954,7 @@ export function OperateDecodes({
   )
 
   return (
-    <section ref={paneRef} className={`operate-decodes${compact ? ' compact' : ''}`} data-form={oneLine ? 'compact' : undefined}>
+    <section ref={paneRef} className={`operate-decodes${compact ? ' compact' : ''}`} data-form={oneLine ? 'compact' : undefined} data-own-text={ownText ? '' : undefined} data-bold={bold ? '' : undefined}>
       <div className="od-head" data-pane-grip={grip}>
         {/* Title + ✕ on one line, so the close button sits at the pane's top-right in BOTH
             head layouts — the full head is a flex COLUMN (title over the filter row) and a
@@ -1068,6 +1077,7 @@ export function OperateDecodes({
         role="listbox"
         aria-label={t('operate.decodes.list.aria')}
         ref={scrollRef}
+        style={ownText ? ({ '--box-text-scale': textScale } as CSSProperties) : undefined}
         onScroll={shown.length > 0 ? onScroll : undefined}
         onKeyDown={roving.containerProps.onKeyDown}
         {...firstClick.containerProps}
@@ -1192,6 +1202,7 @@ export function OperateDecodes({
                 myGrid={myGrid}
                 centroids={centroids}
                 locale={locale}
+                ownText={ownText}
                 actions={rowActions}
                 watchColor={watchOf({ call: d.from, entity: d.country, grid: d.grid })?.color}
                 menuOpen={menu?.id === d.id}
@@ -1240,6 +1251,8 @@ interface DecodeRowViewProps {
   needScopes: NeedBandScopes | undefined
   myGrid: string
   centroids: ReadonlyMap<string, LatLon> | null
+  /** The list has a text size of its own: the message is its own element, so that it can wrap (styles.css). */
+  ownText: boolean
   /** Not read: a locale switch must redraw rows whose data did not change. */
   locale: string
   actions: RowActions
@@ -1283,6 +1296,7 @@ const DecodeRowView = memo(function DecodeRowView({
   needScopes,
   myGrid,
   centroids,
+  ownText,
   actions,
   watchColor,
   menuOpen,
@@ -1408,7 +1422,7 @@ const DecodeRowView = memo(function DecodeRowView({
           )}
           {/* A kept row's message is its own element, so it can recede while the row's band · mode
               tag stands at full strength (an opacity on the row would dim the tag with it). */}
-          {d.heard ? <span className="decode-msg-text">{d.message}</span> : d.message}
+          {d.heard || ownText ? <span className="decode-msg-text">{d.message}</span> : d.message}
           {/* WSJT-X AP / low-confidence markers: dim trailing annotations.
               Both can appear on the same decode (AP-assisted but uncertain). */}
           {(d.lowConf || d.ap || d.unchecked) && (

@@ -197,7 +197,7 @@ impl Engine {
         } else if let Some(why) = self.dial_lock_log() {
             Some(why)
         } else if !self.tx_allowed() {
-            Some("transmit is not allowed here (licence or connection)")
+            Some("transmit is not allowed here (license or connection)")
         } else if self.tuning {
             Some("a tune is running")
         } else if self.clock_repair_holds_tx() {

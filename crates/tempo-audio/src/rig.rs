@@ -178,6 +178,32 @@ fn connect_cat(addr: &str) -> std::io::Result<TcpStream> {
     Err(connect_cat_failure(addr, last))
 }
 
+/// [`connect_cat`], given up once a stop has come and it has taken [`STOP_WAITS_AT_MOST`]
+/// ([`StopWait`]). A connection made after that is closed unused.
+fn connect_cat_watching(addr: &str, watch: &StopWatch) -> std::io::Result<TcpStream> {
+    let (made, connection) = std::sync::mpsc::channel();
+    let began = std::time::Instant::now();
+    let at = addr.to_string();
+    std::thread::Builder::new()
+        .name("nexus-cat-connect".into())
+        .spawn(move || {
+            let _ = made.send(connect_cat(&at));
+        })?;
+    loop {
+        match connection.recv_timeout(STOP_LOOK) {
+            Ok(result) => return result,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                if began.elapsed() >= STOP_WAITS_AT_MOST && watch.stop_came() {
+                    return Err(stop_goes_first());
+                }
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                return Err(std::io::Error::other("the CAT connect ended unfinished"));
+            }
+        }
+    }
+}
+
 /// The error [`connect_cat`] returns after every address failed with `last` (`None`: the address
 /// resolved to none). A connect nobody answered carries the [`NotReachable`] marker.
 pub(crate) fn connect_cat_failure(addr: &str, last: Option<std::io::Error>) -> std::io::Error {
@@ -626,6 +652,10 @@ pub fn rit_line(hz: i32) -> String {
 pub fn xit_line(hz: i32) -> String {
     format!("Z {hz}\n")
 }
+/// Hamlib's level for a manual notch that is a knob POSITION and not a frequency: every Icom's
+/// (4.7.1 `rigs/icom/ic7300.c` `IC7300_LEVELS`), and no radio's that has `NOTCHF`.
+pub const NOTCH_POS: &str = "NOTCHF_RAW";
+
 /// The contour's three extra-level names, as Hamlib's Yaesu backend declares them (`newcat.c`'s
 /// `TOK_CONTOUR*`); offered only where `\dump_caps` lists them ([`crate::baud_ladder::ContourCaps`]).
 pub const CONTOUR: &str = "CONTOUR";
@@ -1129,6 +1159,8 @@ pub struct Rig {
     cw_stop_again: Option<(std::time::Instant, &'static [&'static str])>,
     /// The engine's stops, for the last look before a key ([`Self::set_stop_tx`]).
     stop_tx: Option<tempo_app::engine::StopTx>,
+    /// How a stop ends this rig's wait for a radio that does not answer.
+    stop_wait: StopWait,
     /// The radio's split is settled OFF through this connection: Nexus's own split release was
     /// taken or read off, or a link with no split to turn off said so, or, for Split Operation
     /// Fake It on the digital screens, its split read said off or could not be read at all
@@ -1276,6 +1308,10 @@ pub struct Rig {
     /// eleven steps (#633; [`crate::civ::commands::comp_level_from_read`]), so every `l COMP` it
     /// reads is turned into the step there ([`Self::level_as_read`]). Set where the link is opened.
     comp_level_in_civ_steps: bool,
+    /// The CI-V address the radio's DATA flag is sent to raw ([`Self::set_civ_data_flag`]), and how
+    /// many times in a row it was not taken ([`Self::write_data_flag`]).
+    civ_data_flag: Option<u8>,
+    civ_data_missed: u8,
     #[cfg(test)]
     before_remote_write: Option<Box<dyn FnOnce() + Send>>,
     /// A test's own reply deadline (ms) in place of the transport's 700 ms / 2.5 s, for a scene
@@ -1289,6 +1325,79 @@ pub struct Rig {
     /// A test's radio that confirms split off on every connection ([`Self::rigctld_split_off`]).
     #[cfg(test)]
     pub(crate) test_split_off_on_connect: bool,
+}
+
+/// ⛔ A STOP NEVER WAITS FOR A RADIO THAT DOES NOT ANSWER. The radio loop asks the radio things
+/// during an over (its meters, its dial), and the same thread cuts the sound, drops a keying line
+/// and sends the unkey. A radio that had gone held every one of them for the question's whole
+/// deadline, and for the next question's after it, with the queued sound still playing and the line
+/// still up.
+///
+/// So while an over may be on the air, a question that has had no answer for
+/// [`STOP_WAITS_AT_MOST`] ends its wait once a stop has come ([`tempo_app::engine::StopTx::ends`]),
+/// and no other question is sent until the loop has carried that stop out
+/// ([`Rig::stops_carried_out`]). The question ends as at its own deadline, only sooner: its
+/// connection is given up, and the unkey goes out at once on a new one. Not where the radio's last
+/// answer was slow too: rigctld asks a radio its frequency for each new connection before it takes
+/// a line, one more slow answer ahead of the unkey. There the connection stays, the answer is owed
+/// as a late key's is ([`Rig::command_lines`]), and the unkey goes out right behind the question.
+/// Only once: an unkey not answered there gives that connection up, and so does the next question
+/// that waits its whole time for the owed answer. And not on a link that is asked nothing while it
+/// owes an answer ([`Rig::set_unkey_retried`]).
+///
+/// Never ended: a key, an unkey, or the stop of the radio's own keyer. Nor is any wait shortened
+/// with no stop to carry out, and a radio that answers sooner than that sees no difference.
+#[derive(Default)]
+struct StopWait {
+    /// An over may be on the air.
+    on_air: bool,
+    /// The ends of an over the loop has carried out…
+    carried: u64,
+    /// …and those the engine had acted on as this pass began.
+    this_pass: u64,
+    /// A question's wait has been ended for a stop not carried out yet.
+    cut: bool,
+    /// Until when that question would have waited: its radio may be only slow, so the unkey after
+    /// it waits that much longer for its own answer ([`Rig::command_lines`]).
+    would_have_waited: Option<std::time::Instant>,
+    /// How long the radio's last answer took: a radio slow at every one is not gone.
+    answered_in: Duration,
+    /// So the connection of a cut question was kept, its answer owed, and no key written since.
+    kept: bool,
+}
+
+/// How long a question goes on waiting for the radio with a stop to carry out ([`StopWait`]).
+const STOP_WAITS_AT_MOST: Duration = Duration::from_millis(250);
+/// How often a wait looks for a stop.
+const STOP_LOOK: Duration = Duration::from_millis(20);
+
+/// A stop to look for from inside a wait ([`Rig::stop_watch`]).
+struct StopWatch {
+    stop: tempo_app::engine::StopTx,
+    carried: u64,
+}
+
+impl StopWatch {
+    fn stop_came(&self) -> bool {
+        self.stop.ends() != self.carried
+    }
+}
+
+/// How long one read of a wait may take: `ms`, or no longer than between two looks for a stop.
+fn read_slice(watch: Option<&StopWatch>, ms: u64) -> Duration {
+    let ms = Duration::from_millis(ms);
+    watch.map_or(ms, |_| ms.min(STOP_LOOK))
+}
+
+/// The error of a question a stop did not wait for: no answer in time, sooner.
+fn stop_goes_first() -> std::io::Error {
+    std::io::Error::new(
+        std::io::ErrorKind::TimedOut,
+        NoAnswerInTime {
+            words: "the radio had not answered, and a stop goes first".into(),
+            hamlib: false,
+        },
+    )
 }
 
 /// The owed answers one command reads ([`Rig::command_lines`]): how many are still owed, the bytes
@@ -1601,6 +1710,7 @@ impl Rig {
             split_confirmed: None,
             cw_stop_again: None,
             stop_tx: None,
+            stop_wait: StopWait::default(),
             split_off_confirmed: false,
             split_unreadable: false,
             slow_transport: false,
@@ -1650,6 +1760,8 @@ impl Rig {
             command_25_asked: 0,
             command_25_echoed: false,
             comp_level_in_civ_steps: false,
+            civ_data_flag: None,
+            civ_data_missed: 0,
             #[cfg(test)]
             before_remote_write: None,
             #[cfg(test)]
@@ -1786,6 +1898,11 @@ impl Rig {
     pub fn set_comp_level_in_civ_steps(&mut self, steps: bool) {
         self.comp_level_in_civ_steps = steps;
     }
+    /// Name this link as one to a radio with a DATA flag (Icom's `1A 06`) that its Hamlib driver
+    /// does not send, at this CI-V address: Nexus sends it behind every mode.
+    pub fn set_civ_data_flag(&mut self, addr: Option<u8>) {
+        self.civ_data_flag = addr;
+    }
     /// A level `name` read off this link as `value`, on the scale the operator sees: on a link
     /// that reads COMP in Icom's steps ([`Self::set_comp_level_in_civ_steps`]), the step its byte
     /// falls in; every other level, and COMP on every other link, as read. THE one place a COMP
@@ -1863,7 +1980,50 @@ impl Rig {
     }
     /// The engine's stops ([`tempo_app::engine::StopTx`]), from the radio loop once a pass.
     pub fn set_stop_tx(&mut self, stop: tempo_app::engine::StopTx) {
+        if self.stop_tx.is_none() {
+            // What ended before this link had the engine's stops is not this link's to carry out.
+            self.stop_wait.carried = stop.ends_heard();
+            self.stop_wait.this_pass = self.stop_wait.carried;
+        }
         self.stop_tx = Some(stop);
+    }
+    /// The radio loop begins a pass. `on_air`: an over of Nexus's, however it is keyed, may be on
+    /// the air ([`StopWait`]).
+    #[cfg_attr(not(feature = "device"), allow(dead_code))] // the radio loop (service.rs, device)
+    pub(crate) fn begin_pass(&mut self, on_air: bool) {
+        self.stop_wait.on_air = on_air;
+        if let Some(stop) = &self.stop_tx {
+            self.stop_wait.this_pass = stop.ends_heard();
+        }
+    }
+    /// An over goes on the air in this pass, by a road that is not [`Self::ptt`].
+    #[cfg_attr(not(feature = "device"), allow(dead_code))] // the radio loop (service.rs, device)
+    pub(crate) fn over_begins(&mut self) {
+        self.stop_wait.on_air = true;
+    }
+    /// The pass has gone past every place a stop is carried out: those the engine had acted on as it
+    /// began are done, and the radio may be asked things again.
+    #[cfg_attr(not(feature = "device"), allow(dead_code))] // the radio loop (service.rs, device)
+    pub(crate) fn stops_carried_out(&mut self) {
+        self.stop_wait.carried = self.stop_wait.this_pass;
+        // (One that came since is the next pass's, and no question goes out ahead of it.)
+        self.stop_wait.cut &= self
+            .stop_tx
+            .as_ref()
+            .is_some_and(|stop| stop.ends() != self.stop_wait.carried);
+    }
+    /// Whether a stop has cut a question short, and keeps the ones after it from the radio until it
+    /// is carried out. Their errors say nothing of the link: they are no CAT misses, or a stop
+    /// would mark a radio that is only slow as down.
+    #[cfg_attr(not(feature = "device"), allow(dead_code))] // the radio loop (service.rs, device)
+    pub(crate) fn cut_for_a_stop(&self) -> bool {
+        self.stop_wait.cut
+    }
+    /// The stop a question must not hold up, if one could come now ([`StopWait`]).
+    fn stop_watch(&self) -> Option<StopWatch> {
+        let stop = self.stop_tx.clone()?;
+        let carried = self.stop_wait.carried;
+        self.stop_wait.on_air.then_some(StopWatch { stop, carried })
     }
     /// ⛔ The last look before a key, and before every command the radio keys itself on (its keyer, its
     /// voice memories, its tuner): `Err` once Stop TX or TX Off has overtaken it, or once another
@@ -1933,13 +2093,26 @@ impl Rig {
     }
 
     fn ensure_connected(&mut self) -> std::io::Result<&mut TcpStream> {
+        self.connected(None)
+    }
+
+    /// [`Self::ensure_connected`], for a line a stop need not wait for if `watch` is set.
+    fn connected(&mut self, watch: Option<&StopWatch>) -> std::io::Result<&mut TcpStream> {
         if self.stream.is_none() {
             self.owed_replies = 0; // owed on a connection that is gone
             self.owed_since = None;
             self.owed_keys.clear();
             self.owed_buf.clear();
             if let Some(addr) = &self.control {
-                let s = connect_cat(addr)?;
+                let s = match watch {
+                    Some(watch) => connect_cat_watching(addr, watch).inspect_err(|e| {
+                        if deadline_passed(e) {
+                            self.stop_wait.cut = true;
+                            self.stop_wait.would_have_waited = Some(std::time::Instant::now());
+                        }
+                    })?,
+                    None => connect_cat(addr)?,
+                };
                 s.set_read_timeout(Some(Duration::from_millis(SOCKET_READ_TIMEOUT_MS)))?;
                 s.set_write_timeout(Some(Duration::from_millis(500)))?;
                 self.stream = Some(s);
@@ -2230,6 +2403,21 @@ impl Rig {
             return Err(std::io::Error::new(std::io::ErrorKind::Unsupported, why));
         }
         self.give_up_a_stale_debt();
+        // Only a question's wait is ended by a stop, never an ordered line's ([`StopWait`]).
+        let watch = self.stop_watch().filter(|_| !ordered);
+        let mut deadline_ms = deadline_ms;
+        if ordered {
+            // After a question a stop did not wait for: as long again as that one had left, and
+            // never more than a key line's own wait, for the engine's lock may be held here.
+            if let Some(until) = self.stop_wait.would_have_waited.take() {
+                let left = until.saturating_duration_since(std::time::Instant::now());
+                let left = (left.as_millis() as u64).min(PTT_DEADLINE_MS);
+                deadline_ms = deadline_ms.map(|ms| ms + left);
+            }
+        }
+        if self.stop_wait.cut && watch.as_ref().is_some_and(StopWatch::stop_came) {
+            return Err(stop_goes_first()); // nothing sent
+        }
         if !ordered {
             let window = deadline_ms.unwrap_or(self.transport_deadline_ms());
             // ⚠️ Owing only releases on a link whose daemon retries an unanswered unkey: that
@@ -2241,7 +2429,7 @@ impl Rig {
             } else {
                 window
             };
-            self.settle_owed(window)?;
+            self.settle_owed(window, watch.as_ref())?;
         }
         // Only a key line moves `owed_key_down`: a stop keys nothing.
         let key_down = match line.trim() {
@@ -2252,6 +2440,7 @@ impl Rig {
         // A key written now is what the radio holds next, whatever an earlier release answers.
         if key_down == Some(true) {
             self.owed_release = false;
+            self.stop_wait.kept = false; // a late key keeps its connection, whatever is owed ahead
         }
         let mut read = OwedRead {
             count: std::mem::take(&mut self.owed_replies),
@@ -2267,6 +2456,7 @@ impl Rig {
             expected_lines,
             end_by_deadline,
             &mut read,
+            watch.as_ref(),
         );
         // The CAT trace, once the exchange is over: nothing is added before the write or between
         // the write and its reply.
@@ -2286,6 +2476,7 @@ impl Rig {
         }
         match result {
             Ok(reply) => {
+                self.stop_wait.answered_in = sent.elapsed();
                 if let Some(gate) = self.smeter_gate.as_ref().filter(|_| radio_answered(&reply)) {
                     gate.heard(sent);
                 }
@@ -2299,7 +2490,14 @@ impl Rig {
                 }
                 Ok(reply)
             }
-            Err(e) if ordered && deadline_passed(&e) && self.stream.is_some() => {
+            // (Not where it would stay behind a question a stop cut short: that connection may be
+            // dead and a new one not, so the next unkey opens one.)
+            Err(e)
+                if ordered
+                    && deadline_passed(&e)
+                    && self.stream.is_some()
+                    && !std::mem::take(&mut self.stop_wait.kept) =>
+            {
                 if crate::civ::diag::is_enabled() {
                     crate::civ::diag::note(&format!(
                         "Rig: rigctld cmd {:?} not answered in time ({e}) → connection kept, {} answer(s) owed (keyed={})",
@@ -2329,6 +2527,18 @@ impl Rig {
                 self.owed_replies = owed + 1;
                 Err(e)
             }
+            // A question a stop did not wait for, on a radio slow at every one ([`StopWait`]).
+            Err(e)
+                if self.stop_wait.would_have_waited.is_some()
+                    && self.stop_wait.answered_in >= STOP_WAITS_AT_MOST / 2
+                    && expected_lines == 1
+                    && !self.unkey_retried =>
+            {
+                self.stop_wait.kept = true;
+                self.owed_replies = owed + 1;
+                self.owed_since.get_or_insert_with(std::time::Instant::now);
+                Err(e)
+            }
             Err(e) => {
                 // Diagnostic: dropping the rigctld connection is what triggers the daemon's
                 // disconnect fail-safe unkey. Log WHICH command failed and why (keyed = mid-TX,
@@ -2340,7 +2550,8 @@ impl Rig {
                         self.keyed
                     ));
                 }
-                self.silent |= deadline_passed(&e);
+                // (A question a stop did not wait for says nothing: its radio may be only slow.)
+                self.silent |= deadline_passed(&e) && self.stop_wait.would_have_waited.is_none();
                 self.drop_connection(); // force a clean reconnect on the next call
                 Err(e)
             }
@@ -2584,13 +2795,18 @@ impl Rig {
         }
     }
 
-    fn settle_owed(&mut self, deadline_ms: u64) -> std::io::Result<()> {
+    fn settle_owed(&mut self, deadline_ms: u64, watch: Option<&StopWatch>) -> std::io::Result<()> {
         if self.owed_replies == 0 {
             return Ok(());
         }
-        let deadline = std::time::Instant::now() + Duration::from_millis(deadline_ms);
+        let began = std::time::Instant::now();
+        let deadline = began + Duration::from_millis(deadline_ms);
         let mut buf = [0u8; 256];
         while self.owed_replies > 0 {
+            if watch.is_some_and(|w| began.elapsed() >= STOP_WAITS_AT_MOST && w.stop_came()) {
+                self.stop_wait.cut = true;
+                return Err(stop_goes_first()); // nothing sent
+            }
             let Some(stream) = self.stream.as_mut() else {
                 self.owed_replies = 0;
                 self.owed_since = None;
@@ -2604,6 +2820,11 @@ impl Rig {
                 if self.take_owed_answers_already_in()? {
                     continue;
                 }
+                // A question a stop cut, never answered: this connection may owe for good.
+                if self.stop_wait.kept && self.owed_keys.is_empty() {
+                    self.stop_wait.kept = false;
+                    self.drop_connection();
+                }
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::TimedOut,
                     NoAnswerInTime {
@@ -2615,7 +2836,7 @@ impl Rig {
                 ));
             }
             let read = stream
-                .set_read_timeout(Some(left.min(Duration::from_millis(500))))
+                .set_read_timeout(Some(left.min(read_slice(watch, 500))))
                 .and_then(|()| stream.read(&mut buf));
             let failed = match read {
                 Ok(0) => std::io::Error::new(
@@ -2644,6 +2865,7 @@ impl Rig {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn command_inner(
         &mut self,
         line: &str,
@@ -2652,6 +2874,7 @@ impl Rig {
         expected_lines: usize,
         end_by_deadline: bool,
         owed: &mut OwedRead,
+        watch: Option<&StopWatch>,
     ) -> std::io::Result<String> {
         if let Some(permission) = permission {
             permission
@@ -2673,7 +2896,13 @@ impl Rig {
             owed.count = 0;
             owed.pending.clear();
         }
-        let stream = self.ensure_connected()?;
+        self.stop_wait.would_have_waited = None;
+        self.connected(watch)?;
+        let stop_wait = &mut self.stop_wait;
+        let stream = self
+            .stream
+            .as_mut()
+            .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotConnected))?;
         // Discard any STALE bytes left in the socket by a prior MULTI-LINE reply — `m` (get_mode)
         // returns the mode line AND a passband line, and on a networked chain the 2nd line can
         // arrive AFTER we already returned the 1st. A lingering byte would be read as THIS
@@ -2691,7 +2920,7 @@ impl Rig {
             stream.set_nonblocking(false)?;
         }
         // restore blocking-with-timeout
-        stream.set_read_timeout(Some(Duration::from_millis(SOCKET_READ_TIMEOUT_MS)))?;
+        stream.set_read_timeout(Some(read_slice(watch, SOCKET_READ_TIMEOUT_MS)))?;
         #[cfg(test)]
         if let Some(before_write) = before_write {
             before_write();
@@ -2716,7 +2945,9 @@ impl Rig {
         // tightly (it can't hold the radio loop / fast dial poll), while a
         // network chain keeps the long 2.5 s window for legitimately slow replies.
         let deadline_ms = deadline_override.unwrap_or(fallback_deadline_ms);
-        let deadline = std::time::Instant::now() + Duration::from_millis(deadline_ms);
+        let asked = std::time::Instant::now();
+        let deadline = asked + Duration::from_millis(deadline_ms);
+        let mut window_from = asked;
         // For a multi-line verb: once the FIRST line is in but the rest is not, how long the
         // straggler gets. Short because it is measuring one more segment on a link that has
         // already answered, not the rig's thinking time — and because the fallback below is
@@ -2746,6 +2977,14 @@ impl Rig {
             )
         };
         let partial = loop {
+            // Nothing of this answer in yet, and a stop to carry out: the stop goes first.
+            if tail_deadline.is_none()
+                && watch.is_some_and(|w| asked.elapsed() >= STOP_WAITS_AT_MOST && w.stop_came())
+            {
+                stop_wait.cut = true;
+                stop_wait.would_have_waited = Some(deadline);
+                return Err(stop_goes_first());
+            }
             // A read that must end by its deadline waits only for what is left of it.
             if end_by_deadline {
                 let left = deadline.saturating_duration_since(std::time::Instant::now());
@@ -2762,7 +3001,7 @@ impl Rig {
                 } else {
                     500
                 };
-                stream.set_read_timeout(Some(left.min(Duration::from_millis(window))))?;
+                stream.set_read_timeout(Some(left.min(read_slice(watch, window))))?;
             }
             match stream.read(&mut buf) {
                 Ok(0) => {
@@ -2806,6 +3045,18 @@ impl Rig {
                         return Ok(String::from_utf8_lossy(out).to_string());
                     }
                 }
+                // Looking for a stop shortens no wait: the deadline is asked where a read of the
+                // whole window would have ended.
+                Err(ref e)
+                    if read_should_retry(e.kind())
+                        && watch.is_some()
+                        && !end_by_deadline
+                        && tail_deadline.is_none()
+                        && window_from.elapsed()
+                            < Duration::from_millis(SOCKET_READ_TIMEOUT_MS) =>
+                {
+                    continue;
+                }
                 Err(ref e) if read_should_retry(e.kind()) => {} // nothing read — wait out the deadline
                 Err(e) => return Err(e), // hard error — caller drops the stream
             }
@@ -2821,6 +3072,7 @@ impl Rig {
                 }
                 return Err(too_late(out));
             }
+            window_from = std::time::Instant::now();
         };
         // ⚠️ THE REPLY IS SALVAGEABLE; THE CONNECTION IS NOT. The line we stopped waiting for is
         // still in flight, and the pre-command drain above is NON-BLOCKING — it discards only
@@ -2845,7 +3097,7 @@ impl Rig {
     fn command_multiline(&mut self, line: &str) -> std::io::Result<String> {
         // A late key's owed answer is read first, as for every other command (`command_lines`).
         let began = std::time::Instant::now();
-        let result = (self.settle_owed(2_000)).and_then(|()| {
+        let result = (self.settle_owed(2_000, None)).and_then(|()| {
             self.command_multiline_inner(line).inspect_err(|_| {
                 self.drop_connection(); // force a clean reconnect on the next call
             })
@@ -3069,6 +3321,7 @@ impl Rig {
         }
         if on {
             self.owe_unkey();
+            self.stop_wait.on_air = true;
         }
         let result = match &self.ptt_mode {
             PttMode::Vox => Ok(()),
@@ -3369,10 +3622,46 @@ impl Rig {
         }
         let reply = reply?;
         if reply_ok(&reply) || (permission.is_none() && reply.is_empty()) {
-            Ok(())
+            self.write_data_flag(mode, permission)
         } else {
             Err(rprt_error("mode", &reply))
         }
+    }
+
+    /// Behind a mode the radio took: its DATA flag, on for a data mode and off for voice, where
+    /// Hamlib does not send it ([`Self::set_civ_data_flag`]). Never while keyed.
+    ///
+    /// Not taken, it is asked once more at once, because a band change on the FT screens does not
+    /// look at what its second mode write answered. Each time not taken changes the length asked
+    /// for: 14 bytes are the question's echo and the answer, 6 the answer alone, on a cable that
+    /// hides the echo, and a length too long waits out Hamlib's timeout (2 s). Not taken 6 times in
+    /// a row, it is never sent again on this link: the radio is driven as Hamlib drives it.
+    fn write_data_flag(
+        &mut self,
+        mode: &str,
+        permission: Option<&WritePermission>,
+    ) -> std::io::Result<()> {
+        let data = mode.starts_with("PKT");
+        let has_flag = data || matches!(mode, "USB" | "LSB" | "AM" | "FM");
+        let Some(addr) = self
+            .civ_data_flag
+            .filter(|_| has_flag && !self.keyed && self.civ_data_missed < 6)
+        else {
+            return Ok(());
+        };
+        for _ in 0..2 {
+            let until = [14, 6][usize::from(self.civ_data_missed % 2)];
+            let on = u8::from(data);
+            let line = format!("+\\send_raw {until} xfe:xfe:x{addr:02x}:xe0:x1a:x06:x0{on}:xfd\n");
+            let reply = self.command_lines(&line, Some(2_500), permission, 3, true, false);
+            if reply.as_ref().is_ok_and(|reply| reply.contains("0xfb")) {
+                self.civ_data_missed %= 2; // the length that fits stays
+                return Ok(());
+            }
+            self.civ_data_missed += 1;
+            reply?;
+        }
+        Err(std::io::ErrorKind::TimedOut.into())
     }
 
     /// Apply FM repeater settings: shift direction (`R`), offset magnitude (`O`), and
@@ -4263,22 +4552,32 @@ impl Rig {
         Some(crate::baud_ladder::parse_caps(&reply))
     }
     /// Set RIT (receive incremental tuning) offset in Hz; enabling RIT first (0 = off).
-    pub fn set_rit(&mut self, hz: i32) -> std::io::Result<()> {
-        self.cat(&func_line("RIT", u8::from(hz != 0)))?;
-        self.cat(&rit_line(hz))
+    pub fn set_rit(&mut self, hz: i32) -> std::io::Result<i32> {
+        self.set_offset("RIT", rit_line, hz)
     }
-    /// Set XIT (transmit incremental tuning) offset in Hz (0 = off). An error of kind `Other` is the
-    /// radio's "no" to the whole of it. Where it took the switch and not the offset, the kind is
-    /// `InvalidData`: XIT may be on with an old offset.
-    pub fn set_xit(&mut self, hz: i32) -> std::io::Result<()> {
-        self.cat(&func_line("XIT", u8::from(hz != 0)))?;
-        self.cat(&xit_line(hz)).map_err(|e| {
-            if e.kind() == std::io::ErrorKind::Other {
-                std::io::Error::new(std::io::ErrorKind::InvalidData, e)
-            } else {
-                e
-            }
-        })
+    /// Set XIT (transmit incremental tuning) offset in Hz (0 = off).
+    pub fn set_xit(&mut self, hz: i32) -> std::io::Result<i32> {
+        self.set_offset("XIT", xit_line, hz)
+    }
+    /// An offset's two lines, its switch and its amount, and the offset the radio has after them. ⛔
+    /// Switched on with the amount refused, as an FT-991A does through Hamlib, it would stand by
+    /// whatever amount the radio still had: it is switched off again. An error of kind `Other` is the
+    /// radio's "no" to the whole of it; after any other the radio may have the new one.
+    fn set_offset(
+        &mut self,
+        which: &str,
+        line: fn(i32) -> String,
+        hz: i32,
+    ) -> std::io::Result<i32> {
+        self.cat(&func_line(which, u8::from(hz != 0)))?;
+        match self.cat(&line(hz)) {
+            _ if hz == 0 => Ok(0), // switched off is off
+            Err(e) if e.kind() == std::io::ErrorKind::Other => self
+                .cat(&func_line(which, 0))
+                .map(|()| 0)
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e)),
+            answer => answer.map(|()| hz),
+        }
     }
     /// Set RF output power as a 0.0–1.0 fraction (Hamlib `RFPOWER`).
     pub fn set_power(&mut self, frac: f32) -> std::io::Result<()> {
@@ -4320,6 +4619,18 @@ impl Rig {
         self.cat(&level_line(
             "NOTCHF",
             &format!("{}", hz.max(0.0).round() as i32),
+        ))
+    }
+    /// Set the manual notch's POSITION (Hamlib `NOTCHF_RAW`, 0.0–1.0 across the notch knob), on a
+    /// radio that has no `NOTCHF` in Hz. The radio counts 256 positions (Icom's `14 0D`, 0000 to
+    /// 0255) and Hamlib cuts `value * 255` down to a whole one, so a plain fraction can land one
+    /// position low; a quarter of a position on top lands on the one asked for either way it is
+    /// rounded.
+    pub fn set_notch_pos(&mut self, pos: f32) -> std::io::Result<()> {
+        let step = f64::from(pos.clamp(0.0, 1.0) * 255.0).round();
+        self.cat(&level_line(
+            NOTCH_POS,
+            &format!("{:.5}", ((step + 0.25) / 255.0).min(1.0)),
         ))
     }
     /// Set the IF SHIFT in signed Hz (Hamlib level `IF`). Not a 0.0–1.0 level, for the reason
@@ -5106,7 +5417,7 @@ pub(crate) mod tests {
     fn mock_rigctld(
         reply: impl Fn(&str) -> String + Send + 'static,
     ) -> (String, Arc<Mutex<Vec<String>>>) {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = listener.local_addr().unwrap().to_string();
         let log = Arc::new(Mutex::new(Vec::<String>::new()));
         let log_w = log.clone();
@@ -5290,7 +5601,7 @@ pub(crate) mod tests {
     /// A rigctld that keeps every byte it was sent, in order, over every connection: `f` answers
     /// a dial, `t` not keyed, everything else `RPRT 0`.
     fn mock_rigctld_bytes() -> (String, Arc<Mutex<Vec<u8>>>) {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = listener.local_addr().unwrap().to_string();
         let bytes = Arc::new(Mutex::new(Vec::<u8>::new()));
         let bytes_w = bytes.clone();
@@ -5421,7 +5732,7 @@ pub(crate) mod tests {
         gap_ms: u64,
         reply: impl Fn(&str) -> String + Send + Sync + 'static,
     ) -> (String, Arc<Mutex<Vec<String>>>) {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = listener.local_addr().unwrap().to_string();
         let log = Arc::new(Mutex::new(Vec::<String>::new()));
         let log_w = log.clone();
@@ -5644,7 +5955,7 @@ pub(crate) mod tests {
     /// state or a level just as readily as the real answer would.
     #[test]
     fn a_dump_that_outlasts_its_deadline_does_not_answer_the_next_command() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = listener.local_addr().unwrap().to_string();
         std::thread::spawn(move || {
             // One thread per connection, for the reason `mock_rigctld_split` spells out: the
@@ -5835,7 +6146,7 @@ pub(crate) mod tests {
         delay: Option<Duration>,
         reply: impl Fn(&str) -> String + Send + 'static,
     ) -> String {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = listener.local_addr().unwrap().to_string();
         std::thread::spawn(move || {
             for stream in listener.incoming() {
@@ -5961,7 +6272,7 @@ pub(crate) mod tests {
         // `a_late_key_reply_is_consumed_never_read_as_the_next_answer`.
         use std::io::{Read as _, Write as _};
         use std::sync::atomic::{AtomicUsize, Ordering};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = listener.local_addr().unwrap();
         let n = Arc::new(AtomicUsize::new(0));
         std::thread::spawn(move || {
@@ -6010,7 +6321,7 @@ pub(crate) mod tests {
         answer: impl Fn(&str) -> Option<(Duration, String)> + Send + Sync + 'static,
     ) -> (String, Arc<Mutex<CarriedOut>>) {
         use std::io::BufRead;
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = listener.local_addr().unwrap().to_string();
         let log = Arc::new(Mutex::new(Vec::<(usize, String)>::new()));
         let log_w = log.clone();
@@ -6295,7 +6606,7 @@ pub(crate) mod tests {
     /// connection is not kept past a dump, so the next command reads its own answer.
     #[test]
     fn a_dump_cut_short_by_a_network_gap_never_answers_the_next_command() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = listener.local_addr().unwrap().to_string();
         std::thread::spawn(move || {
             for stream in listener.incoming() {
@@ -6377,7 +6688,7 @@ pub(crate) mod tests {
     #[test]
     fn a_dead_socket_after_a_late_key_still_unkeys_until_confirmed() {
         use std::sync::atomic::{AtomicUsize, Ordering};
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = listener.local_addr().unwrap().to_string();
         let conns = Arc::new(AtomicUsize::new(0));
         let conns_w = conns.clone();
@@ -6549,7 +6860,7 @@ pub(crate) mod tests {
     #[test]
     fn a_key_down_owed_on_a_broken_connection_does_not_hold_the_next_one() {
         use std::sync::atomic::{AtomicUsize, Ordering};
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = listener.local_addr().unwrap().to_string();
         let log = Arc::new(Mutex::new(Vec::<(usize, String)>::new()));
         let log_w = log.clone();
@@ -6617,7 +6928,7 @@ pub(crate) mod tests {
     /// passes, unread; the peer must see the connection end, never reset.
     #[test]
     fn a_given_up_connection_is_closed_in_order_with_its_late_answers_read() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = listener.local_addr().unwrap().to_string();
         let (ended_tx, ended_rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {

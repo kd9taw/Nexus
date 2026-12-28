@@ -13,8 +13,8 @@
 //     is read (features/boards/boardSchema), so a key no entry declares is dropped and a value out of range is brought
 //     in. Only an option declared `portable` is written to an exported file.
 //   · THE TEXT SIZE IS THE BOXES' OWN (80 to 160 %, the A− / A+ of a Conditions box): offered on the widgets drawn in
-//     the shared box frame, which is what reads it (features/widgets/WidgetView). A cockpit's own pane draws its own
-//     words and declares no option until it has one that works.
+//     the shared box frame, which is what reads it (features/widgets/WidgetView), and on the two decode windows, whose
+//     lists read it. Any other pane of a cockpit draws its own words and declares no option until it has one that works.
 //   · WHAT A SCREEN ALREADY STORES ON ITS BOARDS IS DECLARED HERE TOO, or the gate would drop it: a Conditions box's
 //     tabs and the tab it opens on, the Conditions map's goal and pinned layers. Those have no name and are not in a
 //     panel's ⚙: their screen sets them.
@@ -65,8 +65,12 @@ export const FORM_OPTIONS: readonly WidgetOption[] = Object.freeze([FORM_OPTION]
 /** The panels that declare it. (The POTA/SOTA hunt joins with its Simple screen.) */
 export const FORM_WIDGETS: readonly string[] = ['radioLine', 'waterfall', 'radioScope', 'bandActivity', 'rxfreq', 'spots']
 
+/** The two decode windows' (Band Activity, Rx Frequency): their form, the text size of their rows, and bold messages. */
+const BOLD_OPTION: WidgetOption = Object.freeze({ key: 'bold', kind: 'bool', default: false, portable: true, label: () => t('palette.option.bold') })
+export const DECODE_OPTIONS: readonly WidgetOption[] = Object.freeze([FORM_OPTION, TEXT_SIZE_OPTION, BOLD_OPTION])
+
 /** The options of the cockpit-list entries that declare any, by id; every other one declares none. */
-export const OWN_OPTIONS: Readonly<Record<string, readonly WidgetOption[]>> = { conditionsMap: MAP_OPTIONS, ...Object.fromEntries(FORM_WIDGETS.map((id) => [id, FORM_OPTIONS])) }
+export const OWN_OPTIONS: Readonly<Record<string, readonly WidgetOption[]>> = { conditionsMap: MAP_OPTIONS, ...Object.fromEntries(FORM_WIDGETS.map((id) => [id, FORM_OPTIONS])), bandActivity: DECODE_OPTIONS, rxfreq: DECODE_OPTIONS }
 
 export interface PaletteRow {
   readonly group: WidgetGroup

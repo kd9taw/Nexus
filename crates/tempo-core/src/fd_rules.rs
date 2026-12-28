@@ -64,10 +64,14 @@ pub mod custom;
 /// what [`ruleset`] activates when nothing (valid) was installed.
 const SEED: &str = include_str!("fd_rules.seed.json");
 
-/// The rules year this build targets. Only 2026 rulesets exist today, so
-/// [`ruleset`] selects purely on the event; the year is carried for the
-/// forthcoming multi-year table and to stamp exports.
+/// The rules year this build was written for: the stamp of a contest that has one set whatever
+/// the year (an operator's own, [`custom`]). ⚠️ **Never what a contest is scored by**: a rules
+/// file may hold two years of it, and [`ruleset_at`] picks by the contest's own start.
 pub const CURRENT_RULES_YEAR: u16 = 2026;
+/// How long before a contest starts it is set up and scored by its own year's rules
+/// ([`ruleset_at`]): thirty days. Until then the contest opened is last year's, whose log is
+/// still exported and looked at.
+pub const RULES_LEAD_SECS: u64 = 30 * 24 * 3600;
 /// How long before a contest starts its running's day begins ([`FdRuleset::running_of`]):
 /// a day. The morning a club sets up on is inside it, and a rehearsal on an earlier day is
 /// not.
@@ -827,6 +831,26 @@ impl FdRuleset {
         )
     }
 
+    /// [`event_window`](Self::event_window) by the rules of `year` itself, when the file holds a
+    /// set for it: a sponsor who moves a contest says so in the new year's rules.
+    fn window_in(&self, year: u16) -> EventWindow {
+        all_rulesets()
+            .iter()
+            .filter(|r| r.event == self.event && r.rules_year <= year)
+            .max_by_key(|r| r.rules_year)
+            .filter(|r| r.rules_year != self.rules_year)
+            .map_or_else(|| self.event_window(year), |r| r.event_window(year))
+    }
+
+    /// Whether a contact logged at `unix` belongs in a log of running `running` under these
+    /// rules: it was logged in that running ([`running_of`](Self::running_of)), and not under an
+    /// older year's set ([`ruleset_at`]). A session begun keeps its set, so one opened long before
+    /// its contest is on an older set than its own contacts' year, and they are still its own.
+    pub fn holds(&self, unix: u64, running: u16) -> bool {
+        self.running_of(unix) == running
+            && ruleset_at(self.event, unix).is_none_or(|r| r.rules_year >= self.rules_year)
+    }
+
     /// ⭐ **Which running of this contest a moment belongs to** — the year of the latest
     /// running whose DAY has begun by `unix`. A running's day begins
     /// [`RUNNING_DAY_LEAD_SECS`] before the contest starts, and lasts until the next
@@ -839,7 +863,7 @@ impl FdRuleset {
     pub fn running_of(&self, unix: u64) -> u16 {
         let year = civil_year_of_unix(unix);
         let day_begins = |y: u16| {
-            self.event_window(y)
+            self.window_in(y)
                 .start_unix
                 .saturating_sub(RUNNING_DAY_LEAD_SECS)
         };
@@ -852,15 +876,14 @@ impl FdRuleset {
 
     /// The currently-running occurrence if `now` is inside one, else the next
     /// one — what the banner/countdown DTO carries (the TS date math this
-    /// replaces hardcoded a 24 h duration and dropped WFD's final six hours).
+    /// replaces hardcoded a 24 h duration and dropped WFD's final six hours). One begun on
+    /// 31 December still runs on 1 January.
     pub fn next_or_running(&self, now_unix: u64) -> EventWindow {
         let year = civil_year_of_unix(now_unix);
-        let w = self.event_window(year);
-        if now_unix < w.end_unix {
-            w
-        } else {
-            self.event_window(year + 1)
-        }
+        (year.saturating_sub(1).max(1970)..=year)
+            .map(|y| self.window_in(y))
+            .find(|w| now_unix < w.end_unix)
+            .unwrap_or_else(|| self.window_in(year + 1))
     }
 
     /// ⭐ **The slots whose sent value the operator types for this contest** — every slot a role
@@ -935,8 +958,8 @@ pub fn ruleset_ids() -> Vec<&'static str> {
     ids
 }
 
-/// ⭐ **Every contest the rules in use offer, one ruleset each** — the active one by year
-/// ([`ruleset_by_id`] at [`CURRENT_RULES_YEAR`]), in the file's order. The rules in use are a file
+/// ⭐ **Every contest the rules in use offer, one ruleset each** — the one in use now
+/// ([`ruleset_now`]), in the file's order. The rules in use are a file
 /// [`install_live`] put in use while the app runs, else the table it started with
 /// ([`all_rulesets`]). The operator's own contests are not here ([`custom_defs`]). What the contest
 /// picker lists.
@@ -944,7 +967,7 @@ pub fn rulesets() -> Vec<&'static FdRuleset> {
     let mut out: Vec<&'static FdRuleset> = Vec::new();
     for r in all_rulesets() {
         if !out.iter().any(|o| o.event == r.event) {
-            if let Some(rs) = ruleset_by_id(r.event, CURRENT_RULES_YEAR) {
+            if let Some(rs) = ruleset_now(r.event) {
                 out.push(rs);
             }
         }
@@ -1016,8 +1039,33 @@ pub fn remove_custom(id: &str) -> bool {
     layer.len() != before
 }
 
+/// ⭐ **The rules contest `event_id` is run and scored by at `when_unix`** — the one choice of a
+/// set by time, for every contest: the set of the UTC year the contest STARTS in, else the newest
+/// older one ([`ruleset_by_id`]).
+///
+/// The contest at `when_unix` is the latest one that starts within [`RULES_LEAD_SECS`] of it: its
+/// setup, the contest itself (over New Year too, whose start is in the old year), and the months
+/// after it its log is exported in. A session keeps the `rules_year` it was given here, so a
+/// contest begun keeps its set to the end, and a restart inside it gives the same one.
+pub fn ruleset_at(event_id: &str, when_unix: u64) -> Option<&'static FdRuleset> {
+    let year = civil_year_of_unix(when_unix);
+    [year + 1, year]
+        .into_iter()
+        .find_map(|y| {
+            ruleset_by_id(event_id, y).filter(|rs| {
+                rs.event_window(y).start_unix <= when_unix.saturating_add(RULES_LEAD_SECS)
+            })
+        })
+        .or_else(|| ruleset_by_id(event_id, year - 1))
+}
+
+/// [`ruleset_at`] by this computer's clock.
+pub fn ruleset_now(event_id: &str) -> Option<&'static FdRuleset> {
+    ruleset_at(event_id, (crate::timing::now_unix_ms() / 1000.0) as u64)
+}
+
 /// The active ruleset for an event + year: the newest `rules_year` ≤ `year`,
-/// falling back to the newest available (only 2026 rulesets ship today).
+/// falling back to the newest available.
 /// Reads the loaded table — the bundled seed, or a file [`install_from`]
 /// activated at startup.
 pub fn ruleset(event: FdEvent, year: u16) -> &'static FdRuleset {
@@ -1653,8 +1701,13 @@ pub fn active_rules_years() -> (u16, u16) {
 pub fn next_rules_year(now_unix: u64) -> u16 {
     rulesets()
         .into_iter()
-        .min_by_key(|r| (r.next_or_running(now_unix).start_unix, r.rules_year))
-        .map_or(CURRENT_RULES_YEAR, |r| r.rules_year)
+        .filter_map(|r| {
+            let start = r.next_or_running(now_unix).start_unix;
+            let its = ruleset_by_id(r.event, civil_year_of_unix(start))?;
+            Some((start, its.rules_year))
+        })
+        .min()
+        .map_or(CURRENT_RULES_YEAR, |(_, year)| year)
 }
 
 // ---- serde specs + structural validation ----------------------------------

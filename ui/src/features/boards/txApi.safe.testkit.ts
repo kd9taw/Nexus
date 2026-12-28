@@ -101,7 +101,7 @@ export const API_NOT_TRANSMIT: readonly string[] = [
   'setFdOperator', 'setFdRulesAutoCheck', 'setFilterWidth', 'setFlexPanRef', 'setFlexPanSpan', 'setFreedvHearBand', 'setFreedvSquelch', 'setFrequency', 'setHamqthPassword',
   'setHrdlogCode', 'setHuntTarget', 'setIcomLanPassword', 'setIfShift', 'setIotaListEnabled', 'setLaunchAtLogin', 'setUseGraphicsCard', 'setLogFormGrid',
   'setLogbookColumns', 'setLogbookFilters', 'setLotwPassword', 'setMode', 'setMonitorGain', 'setMsk144Ftol',
-  'setNotchFreq', 'setNrLevel', 'setOperatingMode', 'setPegLock', 'setPounceSpotterFilter', 'setPreampDb',
+  'setNotchFreq', 'setNotchPos', 'setNrLevel', 'setOperatingMode', 'setPegLock', 'setPounceSpotterFilter', 'setPreampDb',
   'setQrzPassword', 'setRadioBands', 'setRadioEnabled', 'setRadioSwitchPolicy', 'setRepeaterbookToken', 'setRfGain',
   'setRit', 'setRoutingRules', 'setRxGain', 'setRxOffset', 'setSatTagById', 'setSatTransponder', 'setScopeFixed',
   'setScopeRef', 'setScopeSpan', 'setSidebandOverride', 'setSlice', 'setSource', 'setSquelch', 'setSubLevel',
@@ -114,7 +114,7 @@ export const API_NOT_TRANSMIT: readonly string[] = [
   'syncLotwReport', 'syncQrz', 'tciProbe', 'testCat', 'testRadioCat', 'uiStateLoad',
   'uiStateSave', 'undoHistoryRun', 'undoQsoChange', 'undoableHistoryRuns', 'updateInstallBlock',
   'updateRoute', 'uploadBacklog', 'uploadLotwReport', 'uploadLotwReportByIds',
-  'useSingleRadio', 'webviewProbe', 'windowsMovedToThisScreen', 'windowsToReopen', 'workSpot', 'workSpotRecall', 'wrlPushQso',
+  'useSingleRadio', 'webviewProbe', 'windowUnsaved', 'windowsMovedToThisScreen', 'windowsToReopen', 'workSpot', 'workSpotRecall', 'wrlPushQso',
   // Winlink mail over the internet: TCP to the Winlink server, no radio, no audio device, no transmit path. The
   // connect opens a mail session over the network; a radio (modem) session is not in the api module.
   'clearWinlinkPassword', 'setWinlinkPassword', 'winlinkCancel', 'winlinkCompose', 'winlinkConnect',

@@ -374,7 +374,7 @@ impl RadioLoop {
         expected: &Position,
     ) -> Result<(), Reason> {
         let read = self.remote_read(engine).ok_or(Reason::ContextChanged)?;
-        let actual = rig.remote_idle_position(request.permission())?;
+        let actual = rig.remote_idle_position_as(expected.mode(), request.permission())?;
         let mut eng = engine_lock(engine);
         eng.remote_observe_cat(Some(&read), Some(true));
         eng.remote_observe_dial(Some(&read), Some(actual.position().dial_hz()));

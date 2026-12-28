@@ -148,7 +148,7 @@ area above the strip is.
 ### A panel's buttons: ⚙, ⋯ and ✕
 
 - **⚙**, where a panel has one, holds that panel's own options. Band Activity offers **Form: full**
-  and **Form: compact**, for example.
+  and **Form: compact**, the **Text size** of its decodes and **Bold**, for example.
 - **⋯** lists everything a drag can do, for the keyboard, a high zoom or an unsteady hand:
   **Move…** (pick the panel up and choose a place with the arrow keys), **Swap with ▸** (the
   other panels, by name), **Size…** and **Remove**.

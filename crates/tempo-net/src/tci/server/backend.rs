@@ -180,7 +180,7 @@ impl Refusal {
                 "Nexus cannot transmit RADEV2 yet: pick another mode in Phone to transmit"
             }
             Refusal::RadioMic => "the radio takes its transmit audio from its own microphone",
-            Refusal::Licence => "outside the licence",
+            Refusal::Licence => "outside the license",
             Refusal::OnMemory => {
                 "the radio is on a memory channel, and Nexus cannot tell which frequency it \
                  transmits on there: press V/M on the radio"

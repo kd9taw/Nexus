@@ -5,7 +5,7 @@
 // here behind a save that is still being written, with its box or switch changed after the press: the station gets what
 // was pressed, and what was changed since waits and is shown. Stand-ins only.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, cleanup, fireEvent, act } from '@testing-library/react'
+import { render, cleanup, fireEvent, act, waitFor } from '@testing-library/react'
 import { findPageRow } from './settingsPages.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import { pushToast } from '../toast'
@@ -921,7 +921,9 @@ describe('a list pressed twice before the first press is answered', () => {
     await rules()
     fireEvent.click(chip(within, '20m'))
     fireEvent.click(chip(within, '40m'))
-    await wait(150)
+    // Until the station has both, however long the two saves take here; then what the page makes of the answers.
+    await waitFor(() => expect(kept()).toEqual(['20m', '40m']), { timeout: 10_000 })
+    await turns()
     expect(api.get(cmd)).toHaveBeenCalledTimes(2)
     expect(kept()).toEqual(['20m', '40m'])
     expect([chip(within, '20m'), chip(within, '40m')].map((b) => b.getAttribute('aria-pressed'))).toEqual(['true', 'true'])
@@ -932,7 +934,8 @@ describe('a list pressed twice before the first press is answered', () => {
     api.get('setRadioBands').mockRejectedValue('the disk is full')
     await rules()
     fireEvent.click(chip('.radio-band-coverage', '20m'))
-    await wait(150)
+    await waitFor(() => expect(said().join()).toContain('the disk is full'), { timeout: 10_000 })
+    await turns()
     expect(chip('.radio-band-coverage', '20m').getAttribute('aria-pressed')).toBe('false')
     expect(said().join()).toContain('the disk is full')
   })

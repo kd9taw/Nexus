@@ -179,16 +179,16 @@ describe('the edit form', () => {
     const edits = screen.getAllByRole('button', { name: t('logbook.row.edit', { call: 'SP9XYZ' }) })
     fireEvent.click(edits[0])
     const label = await screen.findByText(t('contactCard.band.rx'), { selector: '.logbook-field > span' })
-    const input = label.parentElement!.querySelector('input')!
-    expect(input.value).toBe('3cm')
-    expect(input.title).toBe(t('contactCard.band.rxTitle', { tx: '13cm', rx: '3cm' }))
+    const list = label.parentElement!.querySelector('select')!
+    expect(list.value).toBe('3cm')
+    expect(list.title).toBe(t('contactCard.band.rxTitle', { tx: '13cm', rx: '3cm' }))
   })
 
   it('CONTROL: a one-band row', async () => {
     await mounted()
     fireEvent.click(screen.getByRole('button', { name: t('logbook.row.edit', { call: 'DL1ABC' }) }))
     const label = await screen.findByText(t('logbook.field.band.label'), { selector: '.logbook-field > span' })
-    expect(label.parentElement!.querySelector('input')!.value).toBe('20m')
+    expect(label.parentElement!.querySelector('select')!.value).toBe('20m')
     expect(screen.queryByText(t('contactCard.band.rx'))).toBeNull()
   })
 })

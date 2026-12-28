@@ -180,7 +180,7 @@ does not strand you on a stale versioned path.
 
 ## Hamlib is not in the repo either
 
-`src-tauri/resources/hamlib/` holds only Hamlib's five tracked licence texts; the binaries are
+`src-tauri/resources/hamlib/` holds only Hamlib's five tracked license texts; the binaries are
 gitignored and staged by `scripts/fetch-hamlib-unix.sh`, which builds Hamlib 4.7.1 from source
 and sets the loader path so the staged programs find their own `libhamlib` inside the bundle.
 On macOS it builds libusb from source as well, builds both for the minimum macOS above, and ends
@@ -188,7 +188,7 @@ with `scripts/check-macho-bundle.mjs` over what it staged (so it needs `node` an
 
 **On macOS nothing makes you run it.** `src-tauri/build.rs` has a bundled-Hamlib presence gate,
 but it is Windows-targets-only by design, and the Tauri bundle glob `resources/hamlib/*` still
-matches the licence texts — so a `cargo tauri build` produces a green `.app` containing a hamlib
+matches the license texts — so a `cargo tauri build` produces a green `.app` containing a hamlib
 directory with no Hamlib in it. Every Hamlib-backed rig is then CAT-dead while a native CI-V
 Icom works perfectly, which is indistinguishable from a code regression. If you are building a
 bundle you will actually operate with, run it first:

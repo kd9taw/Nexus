@@ -5645,7 +5645,7 @@ impl Forgotten {
         for (key, v) in choices {
             parts.push(if *key == "licenseClass" {
                 format!(
-                    "licenseClass={} (the licence class is now Open: band limits and the station \
+                    "licenseClass={} (the license class is now Open: band limits and the station \
                      profile call check are off until it is picked again)",
                     shown(v)
                 )
@@ -10091,7 +10091,7 @@ impl Settings {
         if older != s.license_class {
             s.unknown.insert(
                 LICENSE_CLASS_EXACT_KEY.to_string(),
-                serde_json::to_value(s.license_class).expect("a licence class serializes"),
+                serde_json::to_value(s.license_class).expect("a license class serializes"),
             );
             s.license_class = older;
         }
@@ -19469,7 +19469,7 @@ mod tests {
         assert!(
             said.starts_with(
                 "settings: values from a newer Nexus were reset to defaults: licenseClass=\"xyz\" \
-                 (the licence class is now Open"
+                 (the license class is now Open"
             ),
             "{said}"
         );

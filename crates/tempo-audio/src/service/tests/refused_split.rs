@@ -105,7 +105,7 @@ impl Scene {
         };
         knob(&mut radio);
         let radio = Arc::new(Mutex::new(radio));
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = listener.local_addr().unwrap().to_string();
         let served = radio.clone();
         std::thread::spawn(move || {

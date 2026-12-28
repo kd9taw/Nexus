@@ -138,7 +138,7 @@ the line to change.
 
 ### Transmit safety
 
-Your licence class, power ceilings, high-SWR stop, Tune timeout and TX watchdog as they
+Your license class, power ceilings, high-SWR stop, Tune timeout and TX watchdog as they
 are saved now. **Change in Power and safety** opens them.
 
 ### Also checked
@@ -150,7 +150,7 @@ reception reports are switched on, and Remote.
 
 ## You
 
-Your callsign and grid, your licence, and where you start.
+Your callsign and grid, your license, and where you start.
 
 ### Operator & Radio
 
@@ -212,7 +212,7 @@ Your callsign and grid, your licence, and where you start.
   **Hide**, or **Show all bands** to bring every band back. The last band left in
   a place cannot be hidden, and a place where every band is hidden says
   **All bands hidden** with a **Show all bands** button. From a computer driving
-  the station this row is set at the station. It saves when you change it. This is not your licence class: a band your licence
+  the station this row is set at the station. It saves when you change it. This is not your license class: a band your license
   does not cover is still shown dimmed, and hiding a band changes nothing about
   transmitting.
 - **Units** — Automatic (from your system), Metric (km, °C) or Imperial (mi, °F).
@@ -226,7 +226,7 @@ Your callsign and grid, your licence, and where you start.
   it by itself, and Stop goes back. New contacts carry the profile's details
   where they are blank, and contacts already in your log never change. A
   profile's callsign is your own call or a portable form of it (/P): another
-  licensee's call, such as a club call, does not transmit while a licence class
+  licensee's call, such as a club call, does not transmit while a license class
   is set, because Nexus does not guess its privileges. **Antenna type** (Not
   set, Dipole or inverted V, Vertical or ground plane, Yagi or other beam, Loop,
   End-fed wire, Magnetic loop, Other) is optional and is used only for the
@@ -426,9 +426,24 @@ Its split, its scope source and **Receive audio on this computer** reach no radi
   (fills model, port, sound device) AND FlexRadios on the network (fills the
   SmartSDR CAT config)." Check what it filled, then press **Apply and test**. Each hit gets a **Use this** button.
   The list is honest about what it found: a recognised interface cable says so
-  and tells you to pick the rig yourself; a generic USB bridge chip says the port
-  is right but the model isn't known; a missing Windows driver links the driver.
-  Dual-UART Icoms show two rows and the CI-V one is tagged.
+  and tells you to pick the rig yourself; a cable that shows only its bridge chip
+  is called a USB serial port, because it could be a radio or anything else; a
+  missing Windows driver links the driver. A radio with two ports is one row that
+  says which is which ("COM5 is CAT, COM6 is keying"). Yaesu's two-port radios
+  show no model over USB, so theirs reads "Looks like a Yaesu, model not known":
+  pick yours in **Rig Model**, also when it is another make. A radio you have
+  already set up has your own name for it. When the model isn't known, **Use this**
+  fills in the port, clears the model and speed of a radio you had on another port,
+  and opens nothing: pick your model, then press **Apply and test** (**Apply** for
+  a radio that is not in use). The keying goes to CAT too, for every radio you
+  choose here in place of one on another port, so the old radio's keying port is
+  not opened; the page says what it was before. If you key through a cable of its
+  own, choose RTS or DTR again in **PTT Method** and check **PTT Serial Port**.
+  Until you apply, the radio you had stays as it was, and **Discard** brings it
+  back.
+- **Copy USB details** — copies the USB names and numbers of the devices listed,
+  and the model an Icom writes in its serial number. Not the serial number, your
+  callsign or any port or file path. Nothing is sent anywhere.
 - **Rig Model** — "Hamlib rig model." A curated ~50-rig list by default; tick
   **Show all models** for the full Hamlib catalog, or type a model number
   directly ("Hamlib may still support it even without a friendly name here").
@@ -585,7 +600,7 @@ frequency, with the dial, the passband and spots drawn on it as usual.
   = stock WSJT-X default."
 - **Follow the radio's split** — off by default. Turn it on and Nexus reads the
   radio's own split, so a split you set at the radio is the one it checks your
-  licence privileges against; if the radio says it is split but not where it
+  license privileges against; if the radio says it is split but not where it
   transmits, Nexus will not transmit. Nexus first asks each radio whether its
   split can be read without moving it, and never asks one that cannot. On a memory
   channel some radios, such as the FT-991A, do not say where they transmit: transmit then
@@ -623,7 +638,8 @@ frequency, with the dial, the passband and spots drawn on it as usual.
   the USB codec reaches the transmitter. With this on, Nexus uses plain USB or LSB
   for those modes instead, and stays there through band changes and when you call a
   station. It is also right when your transmit audio goes in the microphone path
-  (some RIGblaster models), or when you simply prefer plain USB and your rig is set
+  (some RIGblaster models, or a sound card on the MIC jack of an Icom IC-746PRO,
+  which does not listen to that jack in USB-D), or when you simply prefer plain USB and your rig is set
   to send its USB-codec audio in SSB, which is one menu item on many modern rigs.
   Either way the rig has to transmit that audio in plain SSB. On a rig whose codec
   feeds only the data port, plain SSB takes audio from the mic and the radio
@@ -657,7 +673,7 @@ frequency, with the dial, the passband and spots drawn on it as usual.
   the client Nexus does not send CW through the radio's keyer, tune with the
   radio's own carrier or run its ATU until a tester has checked each on a real
   radio; this switch lets it do all three on that radio before then. Every
-  other check still applies, the TX-enable latch, your licence privileges and
+  other check still applies, the TX-enable latch, your license privileges and
   the TX watchdog among them. **Not yet checked on a real Flex**: try them into
   a dummy load first. Press **Apply and test**; Nexus reconnects to the radio. It changes
   only at the shack, never through the Remote stream.
@@ -707,7 +723,7 @@ the computer and Hamlib, and no setting prevents it.
 No profile is "in use" and none loads at start: Nexus runs on your saved settings.
 **Save current as** stores your saved settings under a name (not a change that is
 still waiting for **Apply** or its own **Save**); **Load** puts one back at once (it never changes your
-call, licence or radio list).
+call, license or radio list).
 
 ### This computer: microphone and headphones
 
@@ -1403,7 +1419,7 @@ from the [PSK cockpit](psk.md), and its dock carries the macros, the continuous-
 and its own Stop. An over is capped at 500 characters — about two to three
 minutes of air time, so a single message can never key past the default TX
 watchdog on its own — and every send is refused up front, with a reason, if TX is
-not armed, the dial is outside your licence privileges, another section owns the
+not armed, the dial is outside your license privileges, another section owns the
 rig, or a tune carrier is up.
 
 (The PSK entry in the Features list still ends "(receive)". That wording is stale —
@@ -2364,7 +2380,9 @@ picked.
 
 - The first line says which year's rules and which data date are in use. It names
   two years, such as "2026–2027 rules", while some sponsors have published next
-  year's rules and others have not. Under it, when
+  year's rules and others have not. A contest is run and scored by the rules of
+  the year it starts in, from 30 days before its start; with none for that year,
+  by the newest older ones. Under it, when
   they apply: what the last check found (the rules were current, a newer file was
   put in use, a newer file waits for the contest you are running, or a file was
   refused and why, or a newer file that could not be saved on this computer),
@@ -2961,7 +2979,7 @@ log it. QRZ is asked first, then HamQTH, then callook.info.
 
 **Callbook cache**
 
-- **Also ask callook.info** — free, no account: US licences only, asked after QRZ
+- **Also ask callook.info** — free, no account: US licenses only, asked after QRZ
   and HamQTH. Only the callsign is sent. On by default.
 - **Keep answers for (days)** — a call looked up within this many days is answered
   from this computer without asking the callbook again (30 by default). Offline, a
@@ -3083,7 +3101,7 @@ a new one is genuinely an event.
   have not worked (any band or mode, as the US Counties award counts). The county comes from a
   callbook lookup you already made for that call; the board never looks a call up. A mobile
   or portable call (W9ABC/M, /P, KL7/W9ABC) gets no chip, because the callbook gives the
-  licence address, not where the station is now. Off by default. A chip only, like the two
+  license address, not where the station is now. Off by default. A chip only, like the two
   above.
 - **New DXCC and grid alerts** — the sound and the pop-up when you decode a new
   DXCC, a new grid or a rare grid 💎 on a band its menu allows. On by default. Off
@@ -3947,7 +3965,7 @@ remembered per computer, like the theme.
   standard), Blue or Violet.
 - **Readout** — the frequency digits and other readouts. Cyan (the standard),
   Amber, Green or Violet. The digits still turn red when the dial is outside
-  your licence privileges, whichever colour you pick.
+  your license privileges, whichever colour you pick.
 - **OK / green** — good signal, RX, confirmed. Green (the standard), Teal or
   Mint. Teal sits further from the reds, which helps with red-green colour
   blindness.

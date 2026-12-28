@@ -543,6 +543,20 @@ pub const LVL_COMP: u8 = 0x0E;
 /// to. The two are adjacent knobs on the front panel and adjacent bytes on the bus.
 pub const LVL_MONITOR_GAIN: u8 = 0x15;
 
+/// THE MANUAL NOTCH'S POSITION: `14 0D`, "[NOTCH] position", 0000 to 0255 (IC-7300 Full Manual,
+/// command table; the IC-9700's guide adds "0000=max. counterclockwise, 0128=center, 0255=max.
+/// clockwise"). Hamlib's `NOTCHF_RAW`, the byte over 255.
+///
+/// ⚠️ A POSITION AND NOT A FREQUENCY: Icom gives no figure in Hz for it, so none is claimed. And not
+/// a [`level_sub`] entry, whose percent path reaches 101 of the 256 positions: too coarse to null
+/// a tone with ([`set_notch_pos`]).
+pub const LVL_NOTCH_POS: u8 = 0x0D;
+/// Set the manual notch's position, 0 to 255.
+pub fn set_notch_pos(radio: u8, pos: u8) -> Frame {
+    let [hi, lo] = level_to_bcd2(u16::from(pos));
+    Frame::command(radio, 0x14, &[LVL_NOTCH_POS, hi, lo])
+}
+
 /// Hamlib level token → its `0x14` sub-command, for the fractional 0..1 levels the generic
 /// [`set_dsp_level`] / [`read_dsp_level`] pair serves. One table shared by the broker's
 /// getter and setter so the two cannot disagree — exactly what [`func_sub`] does for the
@@ -556,8 +570,9 @@ pub const LVL_MONITOR_GAIN: u8 = 0x15;
 /// is Hz. An entry here would clamp every notch frequency above 100 Hz to full scale and
 /// park the notch at the end of its range for every operator, silently. Nor is one needed
 /// for parity: Hamlib 4.5.5's own Icom backend has no `NOTCHF` for ANY rig Nexus drives
-/// natively — it carries `NOTCHF_RAW` (`14 0D`), a raw 0..255 notch POSITION — so a
-/// Hamlib-served IC-7300 answers `NOTCHF` "not available" exactly as this daemon does.
+/// natively — it carries `NOTCHF_RAW` (`14 0D`), a raw 0..255 notch POSITION, which this
+/// daemon serves too ([`LVL_NOTCH_POS`]) — so a Hamlib-served IC-7300 answers `NOTCHF` "not
+/// available" exactly as this daemon does.
 /// Serving it in Hz needs the rig's Hz↔position curve, which is a bench measurement.
 pub fn level_sub(token: &str) -> Option<u8> {
     Some(match token {

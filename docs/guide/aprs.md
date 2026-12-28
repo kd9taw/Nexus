@@ -321,7 +321,7 @@ The RF-readiness checklist, in order — each line is a thing you can read off t
 
 Transmit is its own question and the same rule holds. **TX On** is an arm latch — it says you
 have allowed the section to key, not that a beacon will land on the APRS channel. The gate a
-beacon passes is TX enabled, the dial inside your licence privileges, and nothing else holding
+beacon passes is TX enabled, the dial inside your license privileges, and nothing else holding
 the transmitter; **it does not check that the rig is on 144.390 in FM.** With TX on and the
 dial parked on 40 m, **Send beacon** renders AFSK-1200 and keys it there. Confirm the dial
 first — step 2 above — every time.
@@ -410,7 +410,7 @@ and nothing was uploaded to make this picture — the figures are a fixture.*
   so it is usually over before you can reach the button: decide before you
   press Send.
 - **The send gate does not check the dial.** A beacon or a message is refused when TX is off,
-  when the dial is outside your licence privileges, or when something else holds the
+  when the dial is outside your license privileges, or when something else holds the
   transmitter — and that is the whole list. It is not checked against the APRS channel or
   against FM, so with TX on and the rig on an HF SSB dial, **Send beacon** keys AFSK-1200
   there. The auto-tune on entering the section *is* capability-gated and refuses a radio that

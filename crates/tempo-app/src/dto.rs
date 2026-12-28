@@ -2284,6 +2284,11 @@ pub struct RadioStatus {
     /// link, and the UI draws no control.
     #[serde(default)]
     pub if_shift_range: Option<IfShiftRange>,
+    /// Where the MANUAL NOTCH sits as a POSITION, 0.0 to 1.0 across the radio's notch knob, on a
+    /// radio that reports no frequency for it (an Icom): read back, or the one just asked for.
+    /// `None` = not reported; [`Self::notch_freq_hz`] is the other radios' answer.
+    #[serde(default)]
+    pub notch_pos: Option<f32>,
     /// The radio's CONTOUR (#696). `None` = it declared none on this link, and the UI draws no
     /// control.
     #[serde(default)]

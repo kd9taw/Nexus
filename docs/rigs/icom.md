@@ -1,8 +1,9 @@
 # Icom Setup
 
 Icom rigs connect over **Serial (USB / COM)** and speak Icom's CI-V protocol,
-which Hamlib handles. Modern Icoms report their model name in the USB product
-string, so **Detect my radio** usually identifies the exact radio in one scan.
+which Hamlib handles. Modern Icoms give their model name over USB, as the product
+name or at the start of the USB serial number, so **Detect my radio** usually
+identifies the exact radio in one scan.
 The six with a network port built in can also connect over your LAN or Wi-Fi
 (Beta, receive and control only): see [below](#nexuss-own-network-connection-beta).
 
@@ -183,6 +184,12 @@ scheduler and rotor tracking do the pointing.
 
 - **Digital (FT8/FT4/TempoFast/TempoDeep)** → **USB-D** (Icom's data submode, Hamlib
   `PKTUSB`), opened to a wide data passband so decodes aren't clipped.
+  - **IC-746PRO (IC-7400):** Hamlib has no data mode for this radio, so Nexus switches USB-D on for
+    the digital modes and off for Phone itself, with Icom's own command. Nexus does not read it back:
+    look for the D on the radio's display. In USB-D the radio takes its transmit audio from the
+    ACC(1) socket and not from the MIC jack. If your sound card feeds the **MIC jack**, the radio
+    keys and sends nothing: turn on **Data modes use plain SSB** (Settings ▸ Radio, under Advanced). With
+    **Split operation** on **Rig**, VFO B still transmits in plain USB.
 - **Phone (SSB)** → **USB** above 10 MHz, **LSB** below.
 - **CW** → **CW** on the CAT keyer (the rig generates Morse); **USB/LSB** on the
   soundcard keyer. Nexus sets this on section entry — no manual mode change.

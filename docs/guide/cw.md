@@ -4,7 +4,7 @@ The CW screen is a casual, ragchew CW station in software. It is deliberately sc
 key every message yourself, and there is no auto-sequencing. What it gives you is a
 keyboard keyer with F-key macros, a live CW decoder so you can read the other station,
 on-the-fly speed control, a zero-beat scope and light, the band's spotted stations on the
-dial, and your licence privileges enforced. You can call CQ and hold a conversation
+dial, and your license privileges enforced. You can call CQ and hold a conversation
 without a paddle, and without copying by ear if you'd rather not.
 
 CW ships enabled — the wizard turns everything on; there is no mode picker to
@@ -100,7 +100,7 @@ the passband, [ and ] narrow and widen the filter, and ↑ and ↓ scroll back w
 
 CW spots on your band are tagged on the scope where they are, faded by age; a spot on
 your pitch line is zero-beat. Click a tag to work the station. The scope also tints the
-frequencies your licence class may not send CW on; the transmit lock still decides.
+frequencies your license class may not send CW on; the transmit lock still decides.
 
 ![The CW scope with the zero-beat light on, a spotted station tagged and the filter shaded.](../img/manual/cw-scope.webp)
 
@@ -446,12 +446,16 @@ leaving you guessing:
    the F-keys then stay on that call until you log it, clear it, enter another or change band.
 4. Run **`F3`** (report + name) → **`F4`** (73) as the QSO progresses. You send each
    over — nothing fires automatically.
+   A key sends to the call in His call. If the station could not take that call, as when the
+   connection drops while you operate from a second computer, nothing is sent and Nexus says so:
+   press the key again.
 5. **`Esc`** aborts keying: it clears the queue and stops the rig at once. On a Flex through
    SmartSDR CAT the radio may finish the word it is sending; choose the WinKeyer keyer or
    the Flex native client for a stop that cuts mid-word. **Stop TX**
    in the transmit strip does the same.
 6. Press **Log** in the log line. The decoder's copy of their call, report and name is
-   already in it.
+   already in it. If you change band before logging, the contact is set aside; **Restore** puts it
+   back in the log line and in His call, over whatever call stands there by then.
 
 To send something no key holds, type it into the send line and press Enter.
 
@@ -498,7 +502,7 @@ for your first over. The log line pre-fills **599**.
   the log and no speed, and the Decode and Copilot panels say why. CW speed match
   sends at your own speed. Ending the entry brings the decoder back as you had it.
 
-The licence-class gate blocks keying outside your segment — including the
+The license-class gate blocks keying outside your segment — including the
 Technician CW-only segments on 80/40/15 m. Set your class in
 [Settings ▸ You](settings-reference.md#you).
 

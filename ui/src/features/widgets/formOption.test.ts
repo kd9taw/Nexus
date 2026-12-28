@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { boardFormOf, clampForm, formOf } from './formOption'
-import { FORM_OPTION, FORM_OPTIONS, FORM_WIDGETS } from './palette'
+import { DECODE_OPTIONS, FORM_OPTION, FORM_OPTIONS, FORM_WIDGETS } from './palette'
 import { WIDGETS, boardSpecOf } from './registry'
 import { factoryBoardsFor } from './factoryBoards'
 import { FT_CLASSIC_BOARD, FT_ROSTER_BOARD, FT_SIMPLE_BOARD } from './ft/ftBoards'
@@ -19,9 +19,10 @@ describe('the declaration', () => {
   it('exactly the six panels declare it, each as the one constant', () => {
     const declaring = WIDGETS.filter((w) => w.options.some((o) => o.key === 'form'))
     expect(declaring.map((w) => w.id).sort()).toEqual([...FORM_WIDGETS].sort())
-    for (const w of declaring) expect(w.options, w.id).toBe(FORM_OPTIONS)
+    const decodes = ['bandActivity', 'rxfreq'] // …which declare their rows' text beside it (ft/decodeText.test.tsx)
+    for (const w of declaring) expect(w.options, w.id).toBe(decodes.includes(w.id) ? DECODE_OPTIONS : FORM_OPTIONS)
     // …and the board engine is handed it, so the gate clamps by it.
-    for (const w of declaring) expect(boardSpecOf(w).options, w.id).toEqual([{ key: 'form', kind: 'choice', default: 'full', choices: ['full', 'compact'], portable: true }])
+    for (const w of declaring) expect(boardSpecOf(w).options!.filter((o) => decodes.includes(w.id) ? o.key === 'form' : true), w.id).toEqual([{ key: 'form', kind: 'choice', default: 'full', choices: ['full', 'compact'], portable: true }])
   })
 
   it('no panel that declares it may start a transmission by its form: it is display only on every one (two of them are senders by their rows, never by this)', () => {

@@ -2325,3 +2325,48 @@ fn a_selection_ends_the_outgoing_radios_unkey_episode() {
     assert!(!s.state.unkey_owed_said);
     assert_eq!(engine_lock(&s.engine).audio_error_kind(), None);
 }
+
+/// A CHANGE OF RADIO FROM REMOTE, AWAY FROM AN IC-746PRO ON FT8 AND BACK TO IT. Hamlib reads its
+/// `PKTUSB` as `USB`; the radio left is still unkeyed and the one arriving is still put on FT8, and
+/// Nexus holds its mode as `PKTUSB`. CONTROL: the same radio really in LSB is left alone, refused.
+#[test]
+fn a_remote_selection_leaves_an_ic746pro_on_ft8_and_comes_back_to_it() {
+    let _station = selection_test_lock();
+    for (reads, applied) in [("USB", true), ("LSB", false)] {
+        let ic746pro = retuning_peer(14_074_000, reads, crate::rig::remote_tests::plain_reading);
+        let other = retuning_peer(7_074_000, "PKTUSB", |_, _| None);
+        let mut s = configured_station(&ic746pro, |settings| settings.radios[0].rig_model = 3046);
+        s.state.applied = Transport::from_settings(engine_lock(&s.engine).settings());
+        assert_eq!(s.state.applied.rig_model, 3046, "premise");
+        let _ = probe_cat(&mut s.rig, &s.state.applied);
+        let pool = Arc::new(MonitorConnections::new(vec![connection(&s, &other)]));
+        let select = |s: &mut Station, id| {
+            let warm = |_: &Transport| panic!("both radios are connected");
+            let receipt = apply_gesture(s, &pool, |s| queue(s, id), warm);
+            let done = matches!(receipt.outcome(), Outcome::Applied { .. });
+            assert_eq!(
+                done,
+                applied,
+                "{reads}, radio {id}: {:?}",
+                receipt.outcome()
+            );
+        };
+        select(&mut s, 1);
+        if !applied {
+            assert!(writes(&ic746pro).is_empty() && writes(&other).is_empty());
+            continue;
+        }
+        assert_eq!(s.state.remote_radio_id, Some(1));
+        s.step();
+        s.read_now();
+        ic746pro.lines.lock().unwrap().clear();
+        select(&mut s, 0);
+        assert_eq!(s.state.remote_radio_id, Some(0));
+        assert_eq!(s.state.last_mode, "PKTUSB");
+        assert_eq!(s.state.last_dial, 14_074_000);
+        let lines = ic746pro.lines.lock().unwrap();
+        let mode = lines.iter().position(|l| l.starts_with("M PKTUSB"));
+        let flag = lines.iter().position(|l| l.ends_with(":x1a:x06:x01:xfd"));
+        assert!(mode.is_some() && mode < flag, "USB-D: {lines:?}");
+    }
+}

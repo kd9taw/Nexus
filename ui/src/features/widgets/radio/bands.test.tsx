@@ -74,7 +74,7 @@ describe('the band buttons', () => {
     const off = container.querySelector('[data-band="60m"]')!
     expect(off.tagName).toBe('SPAN')
     expect(off.hasAttribute('data-off')).toBe(true)
-    expect(off.getAttribute('title')).toMatch(/licence/)
+    expect(off.getAttribute('title')).toMatch(/license/)
     fireEvent.click(off)
     expect(pick).not.toHaveBeenCalled()
     expect(container.querySelector('[data-band="40m"]')!.tagName).toBe('BUTTON')

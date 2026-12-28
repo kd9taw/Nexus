@@ -716,6 +716,17 @@ mod tests {
     struct FakePst {
         port: u16,
         heard: mpsc::Receiver<String>,
+        over: Arc<AtomicBool>,
+    }
+
+    /// It ends with the test that holds it: a datagram brings its thread out of `recv_from`.
+    impl Drop for FakePst {
+        fn drop(&mut self) {
+            self.over.store(true, Ordering::SeqCst);
+            if let Ok(sock) = UdpSocket::bind("127.0.0.1:0") {
+                let _ = sock.send_to(b"over", ("127.0.0.1", self.port));
+            }
+        }
     }
 
     fn fake(answer: Option<&'static str>) -> (FakePst, PstRotatorLink) {
@@ -764,9 +775,14 @@ mod tests {
             // port is an ephemeral one any process on this machine may still be sending to, and
             // a stray datagram heard as the link's would fail a test that nothing was sent.
             let link_at = SocketAddr::from((Ipv4Addr::LOCALHOST, port + 1));
+            let over = Arc::new(AtomicBool::new(false));
+            let ended = Arc::clone(&over);
             std::thread::spawn(move || {
                 let mut buf = [0u8; 512];
                 while let Ok((n, from)) = sock.recv_from(&mut buf) {
+                    if ended.load(Ordering::SeqCst) {
+                        return;
+                    }
                     if from != link_at {
                         continue;
                     }
@@ -794,7 +810,7 @@ mod tests {
                     }
                 }
             });
-            return (FakePst { port, heard }, link);
+            return (FakePst { port, heard, over }, link);
         }
         panic!("no loopback port pair free");
     }

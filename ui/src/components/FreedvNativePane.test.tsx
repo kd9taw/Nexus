@@ -56,7 +56,7 @@ describe('each state says its sentence, with at most one button', () => {
     ['transmitting', 'Transmitting 0:07', 'sent ✓', []],
     ['over too short', 'Listening. No RADEV2 signal.', 'That over was too short to carry your call. Say it by voice.', []],
     ['refused: not yet', 'Listening. No RADEV2 signal.', null, []],
-    ['refused: licence', 'Listening. No RADEV2 signal.', 'Cannot transmit: outside your licence for voice on this frequency.', []],
+    ['refused: licence', 'Listening. No RADEV2 signal.', 'Cannot transmit: outside your license for voice on this frequency.', []],
     ['refused: TX off', 'Listening. No RADEV2 signal.', 'Cannot transmit: TX is off.', []],
     ['refused: no call', 'Listening. No RADEV2 signal.', 'Cannot transmit: set your callsign in Settings first. RADEV2 sends it with your voice.', []],
     ['refused: not running', 'Listening. No RADEV2 signal.', 'Cannot transmit: RADEV2 is not running.', []],
@@ -205,7 +205,7 @@ describe('tuning and receive settings', () => {
     expect(asked.onTune).toHaveBeenCalledWith(14.24)
     const shut = screen.getByRole('button', { name: '5.4035' }) as HTMLButtonElement
     expect(shut.disabled).toBe(true)
-    expect(shut.title).toBe('Your licence does not cover this channel')
+    expect(shut.title).toBe('Your license does not cover this channel')
   })
 
   it('the squelch slider’s foot is Off, and off it can be set again', () => {
