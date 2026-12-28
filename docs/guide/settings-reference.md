@@ -2926,11 +2926,11 @@ Contacts waiting to go out survive with the switch off, up to the most recent
 **RepeaterBook**
 
 - **RepeaterBook API token** — optional. "Without a token the **Repeaters** section
-  uses the open hearham.com directory. Add a personal token (from your
-  RepeaterBook account's **API Apps** page) to pull from RepeaterBook.com under
-  your own account instead." Shared RepeaterBook access for every Nexus user is
-  pending RepeaterBook's approval; if RepeaterBook is unreachable, Repeaters falls
-  back to hearham.com.
+  uses the open hearham.com directory. A personal token from your RepeaterBook
+  account's **API Apps** page, once RepeaterBook lists Nexus there, also brings in
+  repeaters from RepeaterBook.com under your own account." Nexus's request to
+  RepeaterBook to be listed is still open. If RepeaterBook is unreachable, Repeaters
+  falls back to hearham.com.
 
 **Cloudlog / Wavelog**
 

@@ -104,10 +104,10 @@ describe('a state the search never heard from', () => {
   })
 
   // Every state refused and nothing from hearham either: the area is not known to be empty.
-  it.each([false, true])('with nothing to show, stands in the list\'s place, never "No repeaters" (route: %s)', async (route) => {
+  it('with nothing to show, stands in the list\'s place, never "No repeaters"', async () => {
     const words = async (missing: string[], over: Partial<RepeaterSearchResult> = {}) => {
       cleanup()
-      repeaterSearch.mockResolvedValue({ ...result(missing), rows: [], route, ...over })
+      repeaterSearch.mockResolvedValue({ ...result(missing), rows: [], ...over })
       render(<RadioProgView myGrid="FN31" />)
       fireEvent.click(screen.getByRole('button', { name: /fetch/i }))
       return waitFor(() => {

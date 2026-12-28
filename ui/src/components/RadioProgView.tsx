@@ -600,7 +600,7 @@ export function RadioProgView({ myGrid, catOk = false, onOpenSettings }: Props) 
 
   /** Manual channel entry (operator ask, 2026-08-16): the directory is a FEED, and a repeater
    * it has wrong or missing must be enterable by hand — HearHam's coverage is thin in places
-   * and the shared RepeaterBook path is still pending approval. */
+   * and RepeaterBook's list needs a token of the operator's own. */
   const addManual = () => {
     const freq = window.prompt(t('program.manual.freq', { example: EXAMPLE_FREQ_MHZ }))
     if (!freq) return
@@ -1245,19 +1245,28 @@ export function RadioProgView({ myGrid, catOk = false, onOpenSettings }: Props) 
           )}
           {result?.coverageGap && (
             <div className="rp-note" role="status">
-              <T
-                k="program.coverageGap"
-                tags={{
-                  b: <strong />,
-                  // The RepeaterBook token's place in Settings (#358), which opens it when it can.
-                  link: onOpenSettings ? (
-                    <button type="button" className="settings-linkbtn" onClick={() => onOpenSettings('confirmations')} />
-                  ) : (
-                    <strong />
-                  ),
-                }}
-                vals={{ source: SOURCE_HEARHAM, band: result.coverageGap }}
-              />
+              {/* On a route no token fills the gap: RepeaterBook is not part of it. */}
+              {result.route ? (
+                <T
+                  k="program.coverageGap.route"
+                  tags={{ b: <strong /> }}
+                  vals={{ source: SOURCE_HEARHAM, band: result.coverageGap }}
+                />
+              ) : (
+                <T
+                  k="program.coverageGap"
+                  tags={{
+                    b: <strong />,
+                    // The RepeaterBook token's place in Settings (#358), which opens it when it can.
+                    link: onOpenSettings ? (
+                      <button type="button" className="settings-linkbtn" onClick={() => onOpenSettings('confirmations')} />
+                    ) : (
+                      <strong />
+                    ),
+                  }}
+                  vals={{ source: SOURCE_HEARHAM, band: result.coverageGap }}
+                />
+              )}
             </div>
           )}
           {/* A state the search planned but never heard from. Said out loud, because a
@@ -1295,18 +1304,14 @@ export function RadioProgView({ myGrid, catOk = false, onOpenSettings }: Props) 
               />
             </div>
           )}
-          {/* A route asks RepeaterBook about the first 14 states it reaches, so the states past them
-              are named rather than left to read as empty. */}
-          {result?.rbBeyond && result.rbBeyond.length > 0 && (
+          {/* RepeaterBook has a route search of its own, so a route here shows nothing of it and says
+              where to look instead. */}
+          {result?.rbRouteSearch && (
             <div className="rp-note" role="status">
               <T
-                k="program.route.rbBeyond"
-                tags={{ b: <strong /> }}
-                vals={{
-                  rb: SOURCE_REPEATERBOOK,
-                  hearham: SOURCE_HEARHAM,
-                  states: result.rbBeyond.join(', '),
-                }}
+                k="program.route.rbSearch"
+                tags={{ link: <a href={DIRECTORY.repeaterbook.href} target="_blank" rel="noreferrer" /> }}
+                vals={{ rb: SOURCE_REPEATERBOOK }}
               />
             </div>
           )}
