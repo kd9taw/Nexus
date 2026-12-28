@@ -2782,7 +2782,7 @@ export const JA: PartialCatalog = {
   "map.street.sheet.measure.resume": "{{done}} はダウンロード済みです。そこから再開します。",
   "map.street.sheet.measure.installed": "この地図はすでにこのコンピューターにあります。",
   "map.street.sheet.measure.noSpace": "空き容量が足りません。ダウンロードの2倍にあたる {{need}} が必要ですが、空きは {{free}} です。",
-  "map.street.sheet.credit": "<osm>{{osm}}</osm> の協力者。地図データは Open Database Licence (ODbL) で提供されています。",
+  "map.street.sheet.credit": "<osm>{{osm}}</osm> の協力者。地図データは Open Database License (ODbL) で提供されています。",
   "map.street.sheet.download": "ダウンロード",
   "map.street.sheet.cancel": "キャンセル",
   "map.street.sheet.close": "閉じる",

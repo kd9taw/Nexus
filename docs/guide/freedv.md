@@ -25,7 +25,7 @@ In FreeDV 3.0, open **Settings ▸ Edit Settings…** and its **Radio** tab. In 
   **Settings ▸ Other programs ▸ Programs that use this radio (rigctld)**
   (`127.0.0.1:4532` unless you changed the sharing port).
 - **PTT uses:** pick **CAT**. Then FreeDV's key goes through Nexus, and every Nexus transmit guard
-  still applies: Enable TX, your licence class and Stop. Nexus's **Other programs may key transmit**
+  still applies: Enable TX, your license class and Stop. Nexus's **Other programs may key transmit**
   switch (same section, on by default) must stay on.
 
 **Do not use VOX or a serial PTT line (RTS/DTR) for FreeDV.** Both key the radio behind Nexus's
@@ -39,8 +39,8 @@ yet put a time limit on a key held by a sharing program.
 
 Run FreeDV with Nexus in the **Phone** section, not Digital:
 
-- FreeDV is digital *voice*, so it is phone under the rules. In Digital, Nexus's licence gate
-  judges a data emission, and with a US licence class set it refuses 14.236 MHz, which is
+- FreeDV is digital *voice*, so it is phone under the rules. In Digital, Nexus's license gate
+  judges a data emission, and with a US license class set it refuses 14.236 MHz, which is
   outside the 20 m data segment.
 - In Phone, Nexus keeps the radio in plain USB or LSB, and it refuses a sharing program's request
   to switch the radio to its data mode (DIGU/DIGL, PKTUSB/PKTLSB). FreeDV asks for the data mode
@@ -196,7 +196,7 @@ Below 10 MHz the two versions show different dials for the same place: 3.0 uses 
 | 10 m | 28.330, 28.720 | the same, USB | US: Nexus refuses a Novice or Technician here |
 
 **Outside the US, check the band edge yourself.** FreeDV's list is the same all over the world, and
-the bands are not. With **Outside the US** as your licence, Nexus does not stop you from transmitting
+the bands are not. With **Outside the US** as your license, Nexus does not stop you from transmitting
 outside your band. The table names the channels that are outside the band in a whole region:
 
 - **Region 1** is Europe, Africa, the Middle East and northern Asia. There 80 m is 3.500 to 3.800,

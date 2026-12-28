@@ -4803,7 +4803,7 @@ export const ES: PartialCatalog = {
   "map.street.sheet.measure.resume": "Ya hay {{done}} descargados y la descarga continúa desde ahí.",
   "map.street.sheet.measure.installed": "Este mapa ya está en este ordenador.",
   "map.street.sheet.measure.noSpace": "No hay espacio libre suficiente: hacen falta {{need}} libres, el doble de la descarga, y hay {{free}}.",
-  "map.street.sheet.credit": "Colaboradores de <osm>{{osm}}</osm>. Los datos del mapa están bajo la Open Database Licence (ODbL).",
+  "map.street.sheet.credit": "Colaboradores de <osm>{{osm}}</osm>. Los datos del mapa están bajo la Open Database License (ODbL).",
   "map.street.sheet.download": "Descargar",
   "map.street.sheet.cancel": "Cancelar",
   "map.street.sheet.close": "Cerrar",

@@ -138,7 +138,7 @@ transmissions still applies:
 - **Stop TX** ends what a program is transmitting, and holds: no program can
   transmit again until you turn TX on yourself. A band or radio change holds
   programs the same way.
-- Your licence privileges and your power limits apply to programs too. For a
+- Your license privileges and your power limits apply to programs too. For a
   program's own audio Nexus cannot know where in the passband the program
   puts its signal, so it checks the whole passband against your privileges.
 - One transmitter: while a program transmits, Nexus's own transmissions wait,

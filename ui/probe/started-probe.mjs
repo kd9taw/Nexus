@@ -135,12 +135,15 @@ async function run(c) {
     const open = await read()
     stops('form open', open)
     marks('form open', open, { start: false })
+    // The page itself notes each ring that starts, from before the press: it lasts 0.7 s, and a look at one moment
+    // comes before it or after it on a busy computer.
+    await p.evaluate(`globalThis.__rings = 0; document.addEventListener('animationstart', (e) => { if (e.animationName === 'le-start-ring' && e.target.matches('.le-start')) globalThis.__rings++ }, true); 1`)
     await press('.le-start', 60)
     const pressed = await read()
     const startUnix = Math.floor(Date.now() / 1000)
     stops('Start just pressed', pressed)
-    if (!pressed.start.ring) bad('RING: Start was pressed and no ring ran')
     await sleep(1100)
+    if (!(await p.evaluate('globalThis.__rings'))) bad('RING: Start was pressed and no ring ran')
     const started = await read()
     stops('started', started)
     marks('started', started, { start: true, dots: '' })

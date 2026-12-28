@@ -22,7 +22,7 @@ of transmit-path checks that were judging the wrong frequency now judge the righ
   hand without waiting for a header.
 - **The band dropdown shows how each band is doing** — a coloured dot and a word, from the same
   source as the band-conditions strip, in every cockpit.
-- **Transmit-path checks judge the right frequency.** XIT is counted in the licence check, an FM
+- **Transmit-path checks judge the right frequency.** XIT is counted in the license check, an FM
   repeater is checked at the machine's *input*, and XIT and VFO changes are held back while the
   radio is transmitting.
 - **Two Nexus builds on one computer no longer erase each other's settings.** If you run a tester
@@ -57,7 +57,7 @@ its own bench.
   Needed, map and DXpedition boards are clickable and now include FT8 and FT4 as well as CW and
   Phone. The AI CW decoder can be switched on and off and an FT8 or FT4 period re-decoded. The rig's
   scope span, reference and position can be set. An FM repeater can be tuned from the hosted Program
-  list — licence-checked at the machine's *input*, exactly as at the shack — the APRS channel set
+  list — license-checked at the machine's *input*, exactly as at the shack — the APRS channel set
   from the APRS board, and a stored memory recalled from Memories. **Every one of these needs station
   control, and every one is still refused while the rig is keyed.**
 
@@ -80,7 +80,7 @@ its own bench.
 
   **Settings and housekeeping.** A safe subset of operating preferences, Units among them, can be
   changed from the hosted Settings page rather than only read. A received SSTV picture can be saved
-  to the browser. Credentials, licence class and audio or CAT device configuration are deliberately
+  to the browser. Credentials, license class and audio or CAT device configuration are deliberately
   not there and never will be.
 
 - **A browser approval renews while you use it, up to 90 days from the shack approval.** An approval
@@ -464,7 +464,7 @@ its own bench.
 - **Two Nexus instances saving settings at the same moment can no longer corrupt the file.** Both
   wrote through the same scratch file, so their writes could land on top of each other and publish a
   half-and-half settings file. Nexus reads that as damaged, sets it aside and starts from defaults —
-  which means your callsign, your radios and your licence class all reset. Each instance now uses its
+  which means your callsign, your radios and your license class all reset. Each instance now uses its
   own scratch file; whichever saves last wins, whole and intact.
 
 - **A logbook rewrite survives a power cut.** Rewriting `log.adi` (after a confirmation merge, a
@@ -612,7 +612,7 @@ its own bench.
   second and a half for the link and then reports "Not sent" rather than arriving late, and Stop TX
   is still always live.
 
-- **XIT is counted when Nexus checks your licence privileges.** The key-time check judged the dial
+- **XIT is counted when Nexus checks your license privileges.** The key-time check judged the dial
   (and a confirmed split) and stopped there, so an XIT offset big enough to carry the transmitter
   out of your segment still keyed. It is now judged at the frequency XIT actually transmits on, in
   both directions: an offset that moves you out of privileges locks transmit, and one that moves
@@ -622,7 +622,7 @@ its own bench.
   offset **it** set: one dialled on the radio's own clarifier knob is invisible to the check.
 
 - **Tuning an FM repeater checks your privileges at the machine's input.** A repeater is worked on
-  its input, and nothing was asking whether you may key there — the licence check that follows
+  its input, and nothing was asking whether you may key there — the license check that follows
   looks at the dial, which is the machine's *output*. A machine whose input falls outside your
   privileges is now refused, and the message names the input frequency. The check is on the input
   carrier: a machine whose input sits within a few kHz of a segment edge is still your call.

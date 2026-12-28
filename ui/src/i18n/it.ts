@@ -4764,7 +4764,7 @@ export const IT: PartialCatalog = {
   "map.street.sheet.measure.resume": "{{done}} sono già scaricati e il download riprende da lì.",
   "map.street.sheet.measure.installed": "Questa mappa è già su questo computer.",
   "map.street.sheet.measure.noSpace": "Spazio libero insufficiente: servono {{need}} liberi, il doppio del download, e ce ne sono {{free}}.",
-  "map.street.sheet.credit": "Collaboratori di <osm>{{osm}}</osm>. I dati della mappa sono sotto licenza Open Database Licence (ODbL).",
+  "map.street.sheet.credit": "Collaboratori di <osm>{{osm}}</osm>. I dati della mappa sono sotto licenza Open Database License (ODbL).",
   "map.street.sheet.download": "Scarica",
   "map.street.sheet.cancel": "Annulla",
   "map.street.sheet.close": "Chiudi",

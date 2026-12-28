@@ -72,6 +72,10 @@
 //      not move, and the text starts right under it with its first line in view and nothing over it. Its control: the text
 //      put at the head of the section as well must read as a menu that moved.
 //
+//  17. A MINUS TYPED IN THE ROTATOR'S NUMBERS STAYS. With real keys at 1920×1080: -1.5 in each calibration box and 0.5 in each
+//      tolerance box are saved as typed, and a lone "-" is not saved. Its control: a box that turns empty into 0 while it is
+//      typed in must be seen to lose the minus.
+//
 // THE CONTROL, run every time: a planted 4000 px element in the scroller must read as a sideways scroll, and a
 // search for a section must be able to fail (a label nobody has finds no hit); if either cannot fail the probe says
 // so instead of passing.
@@ -105,6 +109,9 @@ export async function clientStatus(): Promise<any> { return localStorage.getItem
 // Two sound cards, so a sound device can be changed.
 export async function getAudioDevices(): Promise<any> { const d = (name: string) => ({ name, label: name }); const two = ['USB Audio CODEC', 'Second sound card'].map(d); return { input: two, output: two } }
 export async function getSettings(): Promise<any> { const osn = localStorage.getItem('probe.osn'), own = localStorage.getItem('probe.settings'); return { ...settingsFixture, ...(osn && { osn: JSON.parse(osn) }), ...(own && JSON.parse(own)), ...(localStorage.getItem('probe.tworadios') && { activeRadio: 0, radios: [0, 1].map((id) => ({ ...settingsFixture, id, name: 'Radio ' + id, bands: [] })), routingRules: [] }) } }
+// The contest rules of last year and no check in the last seven days, whatever today is: the page with its
+// "check for updates" reminder, which it draws by the calendar and is longest with.
+export async function getFdRulesStatus(): Promise<any> { return { rulesYear: new Date().getUTCFullYear() - 1, activeGenerated: '2026-05-01', installedGenerated: '2026-05-01', fetchedAt: 1795000000, keyed: true, autoCheck: true } }
 // The automatic log copy with everything it can say: on, a long folder, a failed copy, a kept one, a missing one and refused contacts.
 const LOG_COPY = 'C:\\\\Users\\\\Operator\\\\OneDrive\\\\Documents\\\\Amateur radio\\\\Automatic_log_copies_of_the_station_in_the_shack'
 export async function getLogCopy(): Promise<any> { return { on: true, folder: LOG_COPY, last: { at: 1787000000, contacts: 12345, path: LOG_COPY + '\\\\Nexus log W9XYZ 3f9a1c.adi' }, failed: { at: 1787000600, why: 'folderGone', detail: '' }, kept: { at: 1786000000, had: 12345, has: 3, path: LOG_COPY + '\\\\Nexus log W9XYZ 3f9a1c kept 2026-08-06 0706.adi' }, missing: { at: 1786500000, path: LOG_COPY + '\\\\Nexus log W9XYZ 3f9a1c.adi' }, held: 2 } }`,
@@ -268,6 +275,8 @@ try {
       const m = await p.evaluate(`(() => { const sc = document.querySelector('.settings-scroll'), rail = document.querySelector('.settings-tabs')
         return { sideways: sc.scrollWidth - sc.clientWidth, railSideways: rail.scrollWidth - rail.clientWidth, railDown: rail.scrollHeight - rail.clientHeight, screens: Math.round(100 * sc.scrollHeight / sc.clientHeight) / 100 } })()`)
       record.sizes[key][tabs[i]] = m.screens
+      if (tabs[i] === tabLabel('contesting') && !(await p.evaluate(`document.querySelector('.settings-scroll').textContent.includes('Rules data is from')`)))
+        red(`${key} ${tabs[i]}: no reminder to check the contest rules, so the page is measured without it`)
       const was = BASELINE.screens[key]?.[tabs[i]]
       if (was === undefined) red(`${key} ${tabs[i]}: not in probe/settings-baseline.json, so its length is held to nothing`)
       else if (m.screens > was + 0.05) red(`${key} ${tabs[i]}: scrolls ${m.screens} screens, ${was} when recorded`)
@@ -831,6 +840,30 @@ try {
           await key('Home', 36)
         }
       }
+      await p.close()
+    }
+  }
+
+  // 17. The rotator's numbers, typed.
+  {
+    for (const [label, text, says] of [['Azimuth calibration trim', '-1.5'], ['Elevation calibration trim', '-1.5'], ['Azimuth tolerance', '0.5'], ['Elevation tolerance', '0.5'],
+      ['Azimuth calibration trim', '-', 'Not saved'], ['Azimuth calibration trim', '-5', 'control']]) {
+      const p = await openSettings(FHD, { 'probe.settings': JSON.stringify({ rotatorHost: '127.0.0.1:4533', rotCalAzDeg: 3 }) })
+      if (!p) continue
+      const box = `document.querySelector('[aria-label="${label} (degrees)"]')`
+      await p.evaluate(`document.querySelector('.settings-tab[data-page=antenna]').click(); 1`); await sleep(400)
+      await p.evaluate(`document.querySelector('.settings-settled[data-group=rotator] button').click(); 1`); await sleep(300)
+      await p.evaluate(`(() => { const e = ${box}; e.scrollIntoView({ block: 'center' }); e.focus(); e.select()
+        if (${says === 'control'}) e.addEventListener('input', () => { if (e.value === '') Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, '0') })
+        return 1 })()`)
+      for (const [key, code] of [...[...text].map((c) => [c, { '-': 189, '.': 190 }[c] ?? c.charCodeAt(0)]), ['Tab', 9]]) {
+        for (const type of ['keyDown', 'keyUp']) await p.call('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: code, ...(type === 'keyDown' && key !== 'Tab' ? { text: key } : {}) })
+        await sleep(60)
+      }
+      await sleep(500)
+      const line = await p.evaluate(`(document.querySelector('.settings-panel').innerText.match(/^\\s*(?:Saved:|Not saved).*$/m) ?? [''])[0].trim()`)
+      const kept = says === 'Not saved' ? line.startsWith(says) : line.endsWith(` is now ${text}.`)
+      if (says === 'control' ? kept || !line.endsWith(' is now 5.') : !kept) red(`${says === 'control' ? 'control: ' : ''}"${text}" typed in ${label}: ${JSON.stringify(line)}`)
       await p.close()
     }
   }

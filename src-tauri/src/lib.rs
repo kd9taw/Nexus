@@ -16095,8 +16095,8 @@ struct ContestPlace {
 /// scorer does not count. Read-only, and per keystroke.
 #[tauri::command]
 fn contest_place(call: String, event: String) -> Option<ContestPlace> {
-    let wae = tempo_core::fd_rules::ruleset_by_id(&event, tempo_core::fd_rules::CURRENT_RULES_YEAR)
-        .is_some_and(|rs| rs.scoring.counts_wae_areas());
+    let wae =
+        tempo_core::fd_rules::ruleset_now(&event).is_some_and(|rs| rs.scoring.counts_wae_areas());
     contest_place_call(&call).map(|l| ContestPlace {
         entity: tempo_core::contest::counted_country(l.entity, wae),
         cq_zone: l.cq_zone,
@@ -16118,8 +16118,8 @@ struct ContestStatsPlace {
 /// the country file cannot place it. Read-only and local — the country file, nothing else.
 #[tauri::command]
 fn contest_stats_places(calls: Vec<String>, event: String) -> Vec<Option<ContestStatsPlace>> {
-    let wae = tempo_core::fd_rules::ruleset_by_id(&event, tempo_core::fd_rules::CURRENT_RULES_YEAR)
-        .is_some_and(|rs| rs.scoring.counts_wae_areas());
+    let wae =
+        tempo_core::fd_rules::ruleset_now(&event).is_some_and(|rs| rs.scoring.counts_wae_areas());
     calls
         .iter()
         .map(|call| {
@@ -16481,11 +16481,11 @@ fn fd_ruleset_dto(fd_event: &str) -> FdRulesetDto {
     // (`problem`), and no Field Day facts — the setup's start blocker reads `problem`.
     let event = tempo_core::fieldday::FdEvent::from_code(fd_event);
     let id = fd_event.trim();
-    let found = tempo_core::fd_rules::ruleset_by_id(id, tempo_core::fd_rules::CURRENT_RULES_YEAR);
+    let found = tempo_core::fd_rules::ruleset_now(id);
     let missing_custom = found.is_none() && tempo_app::custom_contests::is_custom_id(id);
-    let rs = found.unwrap_or_else(|| {
-        tempo_core::fd_rules::ruleset(event, tempo_core::fd_rules::CURRENT_RULES_YEAR)
-    });
+    let rs = found
+        .or_else(|| tempo_core::fd_rules::ruleset_now(event.code()))
+        .expect("every rules file holds both Field Days");
     if missing_custom {
         return FdRulesetDto {
             event: id.to_string(),
@@ -16721,9 +16721,7 @@ fn contest_windows() -> Vec<ContestWindowDto> {
 fn contest_windows_at(now: u64) -> Vec<ContestWindowDto> {
     tempo_core::fd_rules::ruleset_ids()
         .into_iter()
-        .filter_map(|id| {
-            tempo_core::fd_rules::ruleset_by_id(id, tempo_core::fd_rules::CURRENT_RULES_YEAR)
-        })
+        .filter_map(|id| tempo_core::fd_rules::ruleset_at(id, now))
         .map(|rs| {
             let w = rs.next_or_running(now);
             ContestWindowDto {
@@ -16749,10 +16747,7 @@ fn fd_ruleset_preview_of(settings: &Settings) -> FdRulesetDto {
     // same station data, so what Settings shows is what will go on the air — a second
     // derivation here is exactly how the preview would come to reassure an operator
     // about a role they are not in.
-    if let Some(rs) = tempo_core::fd_rules::ruleset_by_id(
-        dto.event.as_str(),
-        tempo_core::fd_rules::CURRENT_RULES_YEAR,
-    ) {
+    if let Some(rs) = tempo_core::fd_rules::ruleset_now(dto.event.as_str()) {
         // The sponsor's entry classes, for the ENTRY-CLASS picker beside the category axes.
         dto.entry_classes = rs.entry_classes.iter().map(|c| c.to_string()).collect();
         // …and the declarations its template names, each offered only where it is written.

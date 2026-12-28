@@ -164,10 +164,10 @@ gets through. To go back, set Settings ▸ Services ▸ Prediction engine to the
 - **Rotators:** PstRotator moves the elevation again on satellite and Moon tracks (PstRotatorAz stays azimuth only), and a high
   satellite pass no longer lays an az/el antenna on the horizon when the rotator refuses an elevation.
 
-## Licence checks and bands
+## License checks and bands
 
 - **MSK144 is judged where it transmits,** 1000 to 2000 Hz above the dial, so it can no longer slip into a CW-only
-  segment. For US licence classes, Q65-30E and Q65-15D are refused below 28.3 MHz, and MSK144 on 2200 m and 630 m. Nothing
+  segment. For US license classes, Q65-30E and Q65-15D are refused below 28.3 MHz, and MSK144 on 2200 m and 630 m. Nothing
   is allowed that was refused before.
 - **A band no longer opens on its own edge.** 3 cm and 13 cm open on the QO-100 narrowband transponder with the Open
   class, and on the calling frequency with a US class; a radio that transmits on 3 cm itself opens on 10368.100. US
@@ -180,7 +180,7 @@ gets through. To go back, set Settings ▸ Services ▸ Prediction engine to the
 - **Best times to work a station.** On Conditions, or from the right-click menu on a call almost anywhere, Nexus says
   whether you can work it now and on which band, the next good windows over the coming day in UTC and your time, and
   which days this week a Kp forecast reaches the path. It says what the answer rests on, never gives a percentage, skips
-  bands your licence keeps you off, and gives no answer under 300 km.
+  bands your license keeps you off, and gives no answer under 300 km.
 - **P.533 is the default prediction engine,** lowered by the same storm penalty during a geomagnetic storm, and it says
   which power it assumed. Live spots still win over any model. Predictions run below normal priority, so decoding comes
   first.

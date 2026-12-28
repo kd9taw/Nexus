@@ -123,7 +123,7 @@ export const EN = {
   "remote.landing.safety.approve": "A browser that signs in over the internet cannot transmit until you approve it at the shack.",
   "remote.landing.safety.stop": "{{stop}} stays on screen and is never held. Esc over the stream stops a transmission too.",
   "remote.landing.safety.drop": "If this browser’s connection drops, the station stops transmitting within 5 seconds.",
-  "remote.landing.safety.licence": "Nexus at the shack checks the licence class set there, whoever is operating.",
+  "remote.landing.safety.licence": "Nexus at the shack checks the license class set there, whoever is operating.",
   "remote.landing.help.title": "Help and feedback",
   "remote.landing.help.email": "Email <mail>{{email}}</mail>, or ask in the <chat>Discord beta channel</chat>. Say what you saw, what rig, and whether you were in a browser or on a second PC.",
   "remote.landing.help.log": "Attach <code>{{file}}</code> from the shack PC. On Windows it is in <code>{{folder}}</code>.",
@@ -213,7 +213,7 @@ export const EN = {
   "remote.useDifferentAccount": "Use a different account",
   "remote.trialActiveElsewhere": "This email address already has a Remote trial running under a different sign-in, such as Google instead of a password. Sign out, then sign in the way you did the first time.",
   "remote.trialDomainLimit": "Your email address's domain has already started as many Remote trials this month as one domain may. Sign in with an address at another provider, or subscribe.",
-  "remote.trialCallsignNeeded": "A Remote trial is for a US amateur licence. At the shack, set your station's US callsign in Settings ▸ You (Settings ▸ Station in Nexus 1.26 and older), update Nexus if it asks, and sign the station in again.",
+  "remote.trialCallsignNeeded": "A Remote trial is for a US amateur license. At the shack, set your station's US callsign in Settings ▸ You (Settings ▸ Station in Nexus 1.26 and older), update Nexus if it asks, and sign the station in again.",
   "remote.tryLater": "Too many tries. Wait up to ten minutes, then try again.",
   "remote.stationOffline": "That station is not reachable. Check that Nexus is running at the shack, that Remote is on there (Settings → Remote), and that the computer is awake and online.",
   "remote.sessionEnded": "Remote access to this station ended, so this browser was disconnected. Check your trial and your stations below.",
@@ -406,9 +406,9 @@ export const EN = {
   "remote.nativeTrialEnded": "Your Remote trial has ended, so this station could not be added to the account. Your radio, your log and your settings are untouched.",
   "remote.nativeTrialDisabled": "Remote access for this account has been switched off, so this station could not be added to it. This is not the trial running out. Your radio, your log and your settings are untouched.",
   "remote.nativeCallsignInvalid": "A Remote trial is one per callsign, so set your station callsign in Settings ▸ You first, then pair this station again. Your radio, your log and your settings are untouched.",
-  "remote.nativeCallsignNotLicensed": "The callsign in Settings ▸ You is not an active US licence in the FCC's licence list, so this station could not be added. Check it for a typo. A new licence takes about a day to appear there. Your radio, your log and your settings are untouched.",
+  "remote.nativeCallsignNotLicensed": "The callsign in Settings ▸ You is not an active US license in the FCC's license list, so this station could not be added. Check it for a typo. A new license takes about a day to appear there. Your radio, your log and your settings are untouched.",
   "remote.nativeTrialDomainLimit": "Your email address's domain has already started as many Remote trials this month as one domain may, so this station could not be added with a trial. Sign in with an address at another provider, or subscribe. Your radio, your log and your settings are untouched.",
-  "remote.nativeTrialUsedByCallsign": "This callsign has already had a Remote trial under another account, so this station could not be added. If this is your callsign, write to support from the email address on your licence. Your radio, your log and your settings are untouched.",
+  "remote.nativeTrialUsedByCallsign": "This callsign has already had a Remote trial under another account, so this station could not be added. If this is your callsign, write to support from the email address on your license. Your radio, your log and your settings are untouched.",
   "remote.nativeTrialUsedOnThisPc": "This computer has already had a Remote trial under another account, so this station could not be added. Your radio, your log and your settings are untouched.",
   "remote.nativeUpdateRequired": "Adding a station to Remote needs a newer Nexus. Update Nexus, then pair this station again. Your radio, your log and your settings are untouched.",
   "remote.nativeTrialActiveElsewhere": "This email address already has a Remote trial running under a different sign-in, such as Google instead of a password, so this station could not be added. In your browser, sign out, sign in the way you did the first time, then pair this station again. Your radio, your log and your settings are untouched.",
@@ -767,7 +767,7 @@ export const EN = {
   "client.over.noWord": "No word from the station: your over may have ended.",
   "client.ptt.refusal.notPhone": "The station isn't in a phone mode.",
   "client.ptt.refusal.txDisabled": "Transmit isn't switched on at the station.",
-  "client.ptt.refusal.outsideLicence": "This frequency is outside your licence.",
+  "client.ptt.refusal.outsideLicence": "This frequency is outside your license.",
   "client.ptt.refusal.tuning": "The station is tuning.",
   "client.ptt.refusal.otherOwner": "Another device is holding the transmitter.",
   "client.ptt.refusal.clockRepair": "The station is fixing its clock.",
@@ -1500,7 +1500,7 @@ export const EN = {
     'List the park and summit contacts whose state is not their park’s, and correct the ones you tick',
   'logbook.parkStates.title': 'Check park states',
   'logbook.parkStates.intro':
-    'These park and summit contacts hold a state other than the one their park or summit is in, or none: Nexus used to log the activator’s home state, from their licence or their callbook entry. Tick the ones to change. Nothing changes until you press the button, and nothing is uploaded again. A confirmed contact starts unticked.',
+    'These park and summit contacts hold a state other than the one their park or summit is in, or none: Nexus used to log the activator’s home state, from their license or their callbook entry. Tick the ones to change. Nothing changes until you press the button, and nothing is uploaded again. A confirmed contact starts unticked.',
   'logbook.parkStates.reading': 'Reading your log…',
   'logbook.parkStates.none':
     'Every park and summit contact Nexus can place holds its park’s state.',
@@ -3836,7 +3836,7 @@ export const EN = {
   // that does not say where its state came from. A row that does gets one of the three after it.
   'need.chip.newState.title': 'New US state on this band',
   'need.chip.newState.title.park': 'New US state on this band — the state the park or summit is in',
-  'need.chip.newState.title.license': "New US state on this band — from the station's licence",
+  'need.chip.newState.title.license': "New US state on this band — from the station's license",
   'need.chip.newState.title.grid': "New US state on this band — a best guess from the station's grid square",
   'need.chip.wpx.title': 'New WPX prefix {{prefix}} on {{band}} {{mode}}',
   'need.chip.wae.title': 'New WAE country {{country}} on {{band}} {{mode}}',
@@ -4079,7 +4079,7 @@ export const EN = {
   'map.street.sheet.measure.resume': '{{done}} is already downloaded, and the download resumes from there.',
   'map.street.sheet.measure.installed': 'This map is already on this computer.',
   'map.street.sheet.measure.noSpace': 'Not enough free space: this needs {{need}} free, twice the download, and {{free}} is free.',
-  'map.street.sheet.credit': '<osm>{{osm}}</osm> contributors. The map data is under the Open Database Licence (ODbL).',
+  'map.street.sheet.credit': '<osm>{{osm}}</osm> contributors. The map data is under the Open Database License (ODbL).',
   'map.street.sheet.download': 'Download',
   'map.street.sheet.cancel': 'Cancel',
   'map.street.sheet.close': 'Close',
@@ -5703,7 +5703,7 @@ export const EN = {
   'callCard.bestTimes.title': 'When and on which band to work {{call}}',
   'bestTimes.basis.callbookBase': 'From your grid {{mine}} to their grid {{grid}}, the callbook\'s address for {{base}}, the home call. They may be elsewhere.',
   'bestTimes.basis.homeElsewhere': 'The callbook has only {{base}}\'s home address, in another country, so it is not used.',
-  'bestTimes.next.noTxBand': 'Your licence has no band to transmit {{mode}} on, so there is nothing to suggest.',
+  'bestTimes.next.noTxBand': 'Your license has no band to transmit {{mode}} on, so there is nothing to suggest.',
   'callMenu.bestTimes': 'Best times',
   // Right-click over highlighted text or in a text box (TextMenu).
   'textMenu.cut': 'Cut',
@@ -5777,7 +5777,7 @@ export const EN = {
   'bestTimes.chart.cell': '{{band}} at {{time}}: {{text}}',
   'bestTimes.chart.short': 'short path',
   'bestTimes.chart.long': 'long path',
-  'bestTimes.chart.unlicensed': 'not on your licence',
+  'bestTimes.chart.unlicensed': 'not on your license',
   'bestTimes.chart.legend': 'Words for the mode chosen, a monthly median: a typical day, not today.',
   'bestTimes.word.closed': 'Closed',
   'bestTimes.word.marginal': 'Marginal',
@@ -8713,7 +8713,7 @@ export const EN = {
   // The amber band-plan chip: advice, never a block. `{{band}}` is a band name ("30m").
   'bandPicker.planAdvice.label': 'Outside band plan',
   'bandPicker.planAdvice.title':
-    'Phone here on {{band}} is outside the usual band plan: every IARU region keeps this part of the band for CW and data. Nexus does not block it — your licence and your country’s band plan decide.',
+    'Phone here on {{band}} is outside the usual band plan: every IARU region keeps this part of the band for CW and data. Nexus does not block it — your license and your country’s band plan decide.',
   // The band picker's last row: opens the Satellites screen on QO-100 (it tunes nothing itself).
   'bandPicker.qo100.label': 'QO-100 satellite',
   'bandPicker.qo100.title':
@@ -8743,7 +8743,7 @@ export const EN = {
   'dash.behind.failed': 'Could not change whether this window stays behind',
   'freq.channel.rxOnly': 'receive only',
   'freq.channel.rxOnly.title':
-    'Your licence class has no transmit privileges on this band. You can tune here and listen; transmitting will be refused.',
+    'Your license class has no transmit privileges on this band. You can tune here and listen; transmitting will be refused.',
   'freq.channel.custom': '{{band}} (custom)',
   'freq.channel.custom.title': 'The dial is not on a listed channel for this mode. Pick a channel from this menu, or click the large MHz frequency, type a new one and press Enter.',
   'freq.dial.label': 'Dial (MHz)',
@@ -8980,7 +8980,7 @@ export const EN = {
   'settings.home.antenna.silent': 'The rotator does not answer',
   'settings.home.antenna.answers': 'The rotator answers',
   'settings.home.safety.legend': 'Transmit safety',
-  'settings.home.safety.licence': 'Licence',
+  'settings.home.safety.licence': 'License',
   'settings.home.safety.maxPower': 'Max power',
   'settings.home.safety.swrStop': 'Stop on high SWR',
   'settings.home.safety.tuneTimeout': 'Tune timeout',
@@ -9640,7 +9640,7 @@ export const EN = {
   // catalogs; the help says what the switch does, when it holds transmit, and which radio it never asks.
   'settings.rigControl.splitDetect.label': "Follow the radio's split",
   'settings.rigControl.splitDetect.hint':
-    'Nexus reads the radio’s split, so a split you set at the radio is the one it checks your licence privileges against; if the radio says it is split but not where it transmits, Nexus will not transmit. A radio whose split can only be read by moving it is never asked. On a memory channel some radios, such as the FT-991A, do not say where they transmit: transmit then stays locked until you press V/M on the radio to go back to a VFO, or turn this off. Off by default.',
+    'Nexus reads the radio’s split, so a split you set at the radio is the one it checks your license privileges against; if the radio says it is split but not where it transmits, Nexus will not transmit. A radio whose split can only be read by moving it is never asked. On a memory channel some radios, such as the FT-991A, do not say where they transmit: transmit then stays locked until you press V/M on the radio to go back to a VFO, or turn this off. Off by default.',
 
   // The multiplier beside this label (×1.00) is a number and is rendered by the panel.
   'settings.rigControl.wheel.label': 'Wheel tuning sensitivity',
@@ -10156,7 +10156,7 @@ export const EN = {
   'setup.about.title': 'How much have you done?',
   'setup.about.sub': 'Your answer sets which screens start on, how much of Settings opens at first and what the last step offers. Change it any time in Settings ▸ You. Every feature stays in Settings and its search, whatever you pick.',
   'setup.about.newToHobby': 'New to the hobby',
-  'setup.about.newToHobby.blurb': 'A new licence, or one on the way. Nexus starts with FT8, the log and the maps, and walks you through your first contact.',
+  'setup.about.newToHobby.blurb': 'A new license, or one on the way. Nexus starts with FT8, the log and the maps, and walks you through your first contact.',
   'setup.about.newToDigital': 'New to digital',
   'setup.about.newToDigital.blurb': 'You work phone or CW and are new to FT8 and the other digital modes. The Phone and CW screens stay on.',
   'setup.about.experienced': 'Experienced',
@@ -10199,7 +10199,7 @@ export const EN = {
   'settings.stationProfiles.atStation': 'Set at the station.',
   'settings.stationProfiles.name': 'Name',
   'settings.stationProfiles.call': 'Callsign',
-  'settings.stationProfiles.call.hint': 'Your own call, or a portable form of it (/P). Another licensee\'s call, such as a club call, will not transmit while a licence class is set: Nexus does not guess its privileges.',
+  'settings.stationProfiles.call.hint': 'Your own call, or a portable form of it (/P). Another licensee\'s call, such as a club call, will not transmit while a license class is set: Nexus does not guess its privileges.',
   'settings.stationProfiles.grid': 'Grid',
   'settings.stationProfiles.state': 'State',
   'settings.stationProfiles.county': 'County',
@@ -10568,7 +10568,7 @@ export const EN = {
     'WSJT-X, JTDX and MSHV look for 40001. A second Nexus window uses the next port, and the address above always shows the one in use. Change it only if another program on this computer already has it.',
   'settings.transmit.tciServer.tx.label': 'Programs on TCI may transmit',
   'settings.transmit.tciServer.tx.hint':
-    "Off: programs tune and read but never transmit. On: a program may key the radio with its own audio or the radio's microphone while Nexus is on its Phone screen, send CW macros on the CW screen, and Tune. Its own audio goes out only once it has asked for a voice mode (USB, LSB, AM or FM). WSJT-X and JTDX ask for a mode only when it differs from Nexus's, so set to USB while Nexus is already in USB they ask for nothing and are refused. Every Nexus transmit safeguard still applies: TX must be on in Nexus, Stop TX wins and holds, and nothing goes past your licence or your power limits. A program never turns TX on. Set at the station only.",
+    "Off: programs tune and read but never transmit. On: a program may key the radio with its own audio or the radio's microphone while Nexus is on its Phone screen, send CW macros on the CW screen, and Tune. Its own audio goes out only once it has asked for a voice mode (USB, LSB, AM or FM). WSJT-X and JTDX ask for a mode only when it differs from Nexus's, so set to USB while Nexus is already in USB they ask for nothing and are refused. Every Nexus transmit safeguard still applies: TX must be on in Nexus, Stop TX wins and holds, and nothing goes past your license or your power limits. A program never turns TX on. Set at the station only.",
   // ⛔ Said beside the transmit switch, at the station and from afar alike: the engine refuses a
   // program's digital overs until the delay Nexus adds to their timing is measured.
   'settings.transmit.tciServer.tx.slotTimed':
@@ -12034,7 +12034,7 @@ export const EN = {
   'settings.confirmations.hamqth.credit': 'Data provided by HamQTH.com.',
   'settings.confirmations.callbookCache.title': 'Callbook cache',
   'settings.confirmations.callbookCache.callook.label': 'Also ask callook.info',
-  'settings.confirmations.callbookCache.callook.hint': 'Free, no account: US licences only, asked after QRZ and HamQTH. Only the callsign is sent.',
+  'settings.confirmations.callbookCache.callook.hint': 'Free, no account: US licenses only, asked after QRZ and HamQTH. Only the callsign is sent.',
   'settings.confirmations.callbookCache.days.label': 'Keep answers for (days)',
   'settings.confirmations.callbookCache.days.hint': 'A call looked up within this many days is answered from this computer without asking the callbook again. Offline, a kept answer is used at any age.',
   'settings.confirmations.callbookCache.pace.label': 'Update from callbook: seconds between lookups',
@@ -16166,7 +16166,7 @@ export const EN = {
   'shell.lane.pcMic.loopback':
     'the chosen microphone is a loopback or a virtual cable, which carries what this computer plays, Nexus\'s own transmit audio included, so nothing was sent. Choose your microphone in Settings ▸ Radio ▸ Computer microphone (Phone).',
   'shell.lane.pcMic.gateDown':
-    'transmit stopped being allowed during the over (TX off, outside your licence, a tune, leaving Phone, or another radio, microphone or audio route), so Nexus unkeyed the radio.',
+    'transmit stopped being allowed during the over (TX off, outside your license, a tune, leaving Phone, or another radio, microphone or audio route), so Nexus unkeyed the radio.',
   'shell.lane.pcMic.interrupted':
     'the radio was unkeyed or taken over during the over (a radio switch, a CAT hold, or an unkey from elsewhere), so Nexus ended it. Press PTT again.',
   'shell.lane.pcMic.keyRefused':
@@ -17970,7 +17970,7 @@ export const EN = {
   'radioWidgets.plan.title': 'Band plan',
   'radioWidgets.plan.data': 'DATA',
   'radioWidgets.plan.phone': 'PHONE',
-  'radioWidgets.plan.hatched': 'Outside your licence privileges for this mode',
+  'radioWidgets.plan.hatched': 'Outside your license privileges for this mode',
   'radioWidgets.plan.none': 'No band plan for this band',
   'radioWidgets.bands.title': 'Bands',
   'radioWidgets.bands.aria': 'Bands, tinted by the forecast',
@@ -18499,7 +18499,7 @@ export const EN = {
   'radio.dock.form.startedTitle': 'Contact with {{call}} started {{time}} UTC, not logged yet. Open the full log form',
   'frame.waiting.started': '{{call}} is waiting in {{screen}}: started {{time}} UTC, not logged yet',
   'frame.waiting.plain': '{{call}} is waiting in {{screen}}, not logged yet',
-  'radioWidgets.bands.notLicensed': 'not in your licence’s plan for this mode',
+  'radioWidgets.bands.notLicensed': 'not in your license’s plan for this mode',
   // The board control (components/BoardControl): which board a screen shows, and what is done to a board.
   'boards.control.aria': 'Boards',
   'boards.menu.button': 'Boards',

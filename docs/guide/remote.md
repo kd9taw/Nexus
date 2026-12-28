@@ -304,7 +304,7 @@ For a stuck transmission, see [Scenarios & troubleshooting](scenarios.md).
 - **A new PC cannot be added by signing in while the shack has no internet.** Approving it needs
   the Nexus Remote service; pair it with a code instead. A PC already on the station's network
   keeps working.
-- **The station's licence class is the one checked.** Nexus at the shack applies the licence
+- **The station's license class is the one checked.** Nexus at the shack applies the license
   class set there, not a guest's. Someone you invite to operate transmits under your callsign.
 - **A PC added by signing in needs the Nexus Remote service every 30 days** to stay on the
   station's network. If the service cannot be reached, pair that PC again with a code.

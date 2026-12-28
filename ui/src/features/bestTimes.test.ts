@@ -176,7 +176,7 @@ describe('the answer', () => {
 
   it('blames the licence, not the path, when the licence has no transmit band in the mode', () => {
     expect(noWindowLine(view({ answer: answer({ windows: [], now: { kind: 'notNow', allDay: false }, noTxBand: true, mode: 'SSB' }) }))).toBe(
-      'Your licence has no band to transmit SSB on, so there is nothing to suggest.',
+      'Your license has no band to transmit SSB on, so there is nothing to suggest.',
     )
   })
 

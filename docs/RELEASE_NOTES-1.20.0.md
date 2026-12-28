@@ -149,7 +149,7 @@ and Native Icom CI-V always tells the radio to stop transmitting as it closes.
 - **Nexus Remote from a second PC: both PCs must run the same version.** Update the shack first, or both together.
 - **A PC added by signing in waits for Approve at the shack** before it uses the internet road. Check the key it
   shows against the one at the shack.
-- **Settings driven from afar:** the transmit limits and safety stops, the PTT and keying lines, the licence class,
+- **Settings driven from afar:** the transmit limits and safety stops, the PTT and keying lines, the license class,
   the TQSL path, the logging-service keys and the addresses they are sent to are greyed out there and say "Set at
   the station". Change them at the station.
 - **The logging-service key in Settings shows as dots** until you press Reveal.
@@ -479,7 +479,7 @@ FT1, DX1 or FT2 in any contest.
   tuned a repeater, 145.800 and 144.500 MHz FM used that repeater's offset and tone, so on 144.500 the radio was set
   to transmit on 143.900 MHz, outside the 2 m band. These channels are simplex with no tone now, as APRS is.
 - **Moving from SSTV to Phone no longer retunes the radio.** Phone stays on the SSTV frequency until you move it,
-  unless your licence may not use it for phone.
+  unless your license may not use it for phone.
 - **On a 2 m FM SSTV channel, Phone keeps the radio in FM**, and its AUTO mode button reads FM, until you move off the
   channel or pick a mode.
 - **With two radios, an FM channel picked on the SSTV screen goes to your FM radio**, and a frequency you pick right
@@ -550,7 +550,7 @@ FT1, DX1 or FT2 in any contest.
 
 - **Settings driven from afar show which settings only the station can change**, greyed out with "Set at the station":
   the transmit limits and safety stops, the switches that let other programs or a browser transmit, the PTT method,
-  port and lines, the CW and RTTY keying lines, the Flex client's Beta switch, the licence class, the TQSL path, the
+  port and lines, the CW and RTTY keying lines, the Flex client's Beta switch, the license class, the TQSL path, the
   logging-service keys and the addresses they are sent to.
 - **A config profile saved from afar no longer carries those settings** into the station.
 - **A save of Settings or of a profile from afar keeps the station's own value of every setting only the station

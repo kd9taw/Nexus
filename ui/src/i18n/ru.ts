@@ -5023,7 +5023,7 @@ export const RU: PartialCatalog = {
   "map.street.sheet.measure.resume": "{{done}} уже скачано, скачивание продолжится с этого места.",
   "map.street.sheet.measure.installed": "Эта карта уже находится на этом компьютере.",
   "map.street.sheet.measure.noSpace": "Недостаточно свободного места: требуется {{need}} свободного, это вдвое больше размера загрузки, а свободно {{free}}.",
-  "map.street.sheet.credit": "Участники <osm>{{osm}}</osm>. Данные карты распространяются по лицензии Open Database Licence (ODbL).",
+  "map.street.sheet.credit": "Участники <osm>{{osm}}</osm>. Данные карты распространяются по лицензии Open Database License (ODbL).",
   "map.street.sheet.download": "Скачать",
   "map.street.sheet.cancel": "Отмена",
   "map.street.sheet.close": "Закрыть",

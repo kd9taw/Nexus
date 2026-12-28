@@ -159,7 +159,9 @@ impl Rig {
             if self.keyed {
                 return Err(Reason::StationBusy);
             }
-            if self.remote_reported_position(permission)? != expected_position {
+            if self.remote_reported_position(expected_position.mode(), permission)?
+                != expected_position
+            {
                 return Err(Reason::ContextChanged);
             }
             self.remote_require_idle(permission)?;
@@ -206,7 +208,9 @@ impl Rig {
                 if !needed {
                     continue;
                 }
-                if self.remote_reported_position(permission)? != expected_position {
+                if self.remote_reported_position(expected_position.mode(), permission)?
+                    != expected_position
+                {
                     return Err(Reason::ContextChanged);
                 }
                 self.remote_require_idle(permission)?;
@@ -231,7 +235,7 @@ impl Rig {
             if actual != expected {
                 return Err(Reason::HardwareUnconfirmed);
             }
-            let position = self.remote_reported_position(permission)?;
+            let position = self.remote_reported_position(expected_position.mode(), permission)?;
             if position != expected_position {
                 return Err(Reason::HardwareUnconfirmed);
             }

@@ -1,5 +1,5 @@
 {
-  "recorded": "the 23 pages as they first stood, with every section open; again for Radio once it held each radio's sound and the microphone and headphones, and for JS8, Weak signal, Spots and alerts and Nexus itself once each page began with what it was under; and for the pages that got longer once every card was kept in one column (it was split over two before)",
+  "recorded": "the 23 pages as they first stood, with every section open; again for Radio once it held each radio's sound and the microphone and headphones, and for JS8, Weak signal, Spots and alerts and Nexus itself once each page began with what it was under; and for the pages that got longer once every card was kept in one column (it was split over two before); and for Contests with its reminder to check the contest rules, which it draws by the calendar",
   "screens": {
     "1366x768": {
       "My station": 1.22,
@@ -16,7 +16,7 @@
       "APRS": 1.28,
       "Weak signal": 1.73,
       "Satellites": 1,
-      "Contests": 4.27,
+      "Contests": 4.31,
       "Logbook": 2,
       "Uploads and lookups": 1.62,
       "Spots and alerts": 4.59,
@@ -41,7 +41,7 @@
       "APRS": 1,
       "Weak signal": 1,
       "Satellites": 1,
-      "Contests": 1.61,
+      "Contests": 1.64,
       "Logbook": 1.02,
       "Uploads and lookups": 1,
       "Spots and alerts": 2.44,
@@ -66,7 +66,7 @@
       "APRS": 1,
       "Weak signal": 1,
       "Satellites": 1,
-      "Contests": 1,
+      "Contests": 1.03,
       "Logbook": 1,
       "Uploads and lookups": 1,
       "Spots and alerts": 1,

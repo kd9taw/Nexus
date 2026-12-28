@@ -86,7 +86,7 @@ describe('the Best times box', () => {
     const titles = [...c.container.querySelectorAll('.pd-cell')].map((e) => e.getAttribute('title') ?? '')
     expect(titles.length).toBe(48)
     expect(titles.every((x) => !/\d+\s*%/.test(x))).toBe(true)
-    expect(titles.some((x) => /not on your licence/.test(x))).toBe(true)
+    expect(titles.some((x) => /not on your license/.test(x))).toBe(true)
   })
 
   it('has no control that transmits, tunes or works the station', async () => {

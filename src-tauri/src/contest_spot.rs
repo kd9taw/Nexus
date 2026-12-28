@@ -168,8 +168,7 @@ fn station_spot(eng: &Engine, button: Button, confirmed: bool) -> Result<(String
     crate::internet_spot_allowed(eng)?;
     let event = s.fd_event.trim();
     let event = if event.is_empty() { "arrlfd" } else { event };
-    let rules =
-        tempo_core::fd_rules::ruleset_by_id(event, tempo_core::fd_rules::CURRENT_RULES_YEAR);
+    let rules = tempo_core::fd_rules::ruleset_now(event);
     if rules.is_some_and(|rs| !rs.assistance.spotting_allowed) {
         return Err(NOT_ALLOWED.into());
     }
