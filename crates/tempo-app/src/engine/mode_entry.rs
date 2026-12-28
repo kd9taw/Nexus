@@ -473,6 +473,151 @@ mod tests {
         }
     }
 
+    /// ⭐ OUTSIDE PHONE THE STATUS NAMES THE VOICE MODE THE RADIO IS HELD IN. The Repeaters, Satellites
+    /// and APRS screens put the radio on FM or a plain sideband and enter no section, so a contact
+    /// logged by hand there went in as FT8, CW or whatever was operated before. Every section, every
+    /// hold, with the word the radio is commanded beside what the log form is told.
+    #[test]
+    fn outside_phone_the_status_names_the_voice_mode_the_radio_is_held_in() {
+        use tempo_core::doppler::{DownlinkClass, Transponder};
+        fn is(e: &Engine, what: &str, radio: &str, held: &str) {
+            assert_eq!(e.rig_mode_effective(), radio, "{what}: the radio");
+            assert_eq!(
+                e.snapshot().radio.held_voice_mode,
+                held,
+                "{what}: the log form"
+            );
+        }
+        fn pick(e: &mut Engine, class: DownlinkClass) {
+            let t = Transponder::channel(145_850_000, 436_795_000);
+            e.set_sat_transponder(Some(("a bird".into(), 0, t)));
+            e.sat_tune_nominal(class, 1_000_000);
+        }
+        // Section, and the word it commands by itself on 20 m.
+        for (section, own) in [
+            ("digital", "PKTUSB"),
+            ("cw", "CW"),
+            ("rtty", "PKTLSB"),
+            ("keyboard", "PKTUSB"),
+            ("jtty", "PKTUSB"),
+            ("phone", "USB"),
+        ] {
+            // In Phone the status's phone mode answers, and this one stays empty.
+            let held = |mode: &'static str| if section == "phone" { "" } else { mode };
+            let on = || {
+                let mut e = station();
+                e.set_operating_mode(section, false);
+                e
+            };
+            is(&on(), &format!("{section}, nothing held"), own, "");
+
+            // A repeater, then each way back to the section's mode.
+            let repeater = || {
+                let mut e = on();
+                e.repeater_tune(146.94, "minus", 0, 0.0).unwrap();
+                is(&e, &format!("a repeater after {section}"), "FM", held("fm"));
+                e
+            };
+            let mut e = repeater();
+            e.set_frequency(14.25, "20m", "USB");
+            is(&e, &format!("{section}: a QSY off the repeater"), own, "");
+            let mut e = repeater();
+            e.set_operating_mode("digital", false);
+            is(&e, &format!("{section}: FT8 opened on it"), "PKTUSB", "");
+
+            let mut e = on();
+            e.aprs_tune(144.39).unwrap();
+            is(&e, &format!("APRS after {section}"), "FM", held("fm"));
+            e.set_operating_mode("digital", false);
+            is(&e, &format!("{section}: FT8 after APRS"), "PKTUSB", "");
+
+            // Birds on the Satellites screen. CW is worked in CW through a linear one.
+            for (class, word) in [
+                (DownlinkClass::Fm, "FM"),
+                (DownlinkClass::Usb, "USB"),
+                (DownlinkClass::Lsb, "LSB"),
+            ] {
+                let what = format!("{class:?} bird, Satellites screen after {section}");
+                let (word, mode) = match (section, class) {
+                    (_, DownlinkClass::Fm) => (word, "fm"),
+                    ("cw", _) => ("CW", ""),
+                    _ => (word, "ssb"),
+                };
+                let mut e = on();
+                pick(&mut e, class);
+                e.set_sat_screen_shown();
+                is(&e, &what, word, held(mode));
+                // A linear bird released: the section's own mode. FM stays, on the radio and here.
+                e.set_sat_transponder(None);
+                if !class.is_fm() {
+                    assert_eq!(e.snapshot().radio.held_voice_mode, "", "{what}, released");
+                } else {
+                    is(&e, &format!("{what}, released"), "FM", held("fm"));
+                }
+            }
+        }
+    }
+
+    /// …and never by the radio's word alone: digital modes on a plain sideband stay what they are, on
+    /// the bands and through a bird from their own screen, and the screen opened last decides.
+    #[test]
+    fn a_digital_mode_on_a_plain_sideband_is_never_called_voice() {
+        use tempo_core::doppler::{DownlinkClass, Transponder};
+        let held = |e: &Engine| e.snapshot().radio.held_voice_mode;
+        let pick = |e: &mut Engine, class| {
+            let t = Transponder::channel(145_850_000, 436_795_000);
+            e.set_sat_transponder(Some(("a bird".into(), 0, t)));
+            e.sat_tune_nominal(class, 1_000_000);
+        };
+        let plain = || {
+            let mut e = station();
+            e.set_operating_mode("digital", false);
+            e.settings.data_modes_plain_ssb = true;
+            e
+        };
+        let mut e = plain();
+        assert_eq!(e.rig_mode_effective(), "USB", "control: plain SSB");
+        assert_eq!(held(&e), "", "FT8 on the bands");
+        e.set_sat_screen_shown();
+        assert_eq!(held(&e), "", "the Satellites screen, no bird held");
+
+        // A linear bird from the FT screen, picked in the Satellites window of its own.
+        let mut e = plain();
+        pick(&mut e, DownlinkClass::Usb);
+        e.settings.data_modes_plain_ssb = true;
+        assert_eq!(e.rig_mode_effective(), "USB", "control: plain SSB");
+        assert_eq!(held(&e), "", "FT8 through a linear bird");
+        e.set_sat_screen_shown();
+        assert_eq!(held(&e), "ssb", "worked by voice on the Satellites screen");
+        e.set_operating_mode("digital", false);
+        assert_eq!(
+            held(&e),
+            "",
+            "the FT screen opened with the bird still held"
+        );
+
+        // An FM bird has the radio on FM wherever it was picked, until an operating screen is opened.
+        let mut e = plain();
+        pick(&mut e, DownlinkClass::Fm);
+        assert_eq!(held(&e), "fm", "picked in the Satellites window of its own");
+        e.set_operating_mode("digital", false);
+        assert_eq!(e.rig_mode_effective(), "FM", "control: the bird is held");
+        assert_eq!(held(&e), "", "the FT screen opened after the pick");
+        e.set_sat_screen_shown();
+        assert_eq!(held(&e), "fm", "back on the Satellites screen");
+
+        // CW up over an FM downlink is a CW contact; after FT8 the radio is on FM both ways.
+        for (section, want) in [("cw", ""), ("digital", "fm")] {
+            let mut e = station();
+            e.set_operating_mode(section, false);
+            pick(&mut e, DownlinkClass::Fm);
+            e.set_sat_uplink_cw(true);
+            e.set_sat_screen_shown();
+            assert_eq!(e.rig_mode_effective(), "FM", "{section}: the downlink");
+            assert_eq!(held(&e), want, "{section}, a CW uplink");
+        }
+    }
+
     /// A mode turned at the radio itself is read back and shown, and is not taken up: Nexus still
     /// commands its own, and that is the one the log form gets.
     #[test]
@@ -492,8 +637,10 @@ mod tests {
     fn a_status_without_the_phone_mode_reads_as_not_said() {
         let mut v = serde_json::to_value(station().snapshot().radio).unwrap();
         assert!(v.as_object_mut().unwrap().remove("phoneMode").is_some());
+        assert!(v.as_object_mut().unwrap().remove("heldVoiceMode").is_some());
         let radio: crate::dto::RadioStatus = serde_json::from_value(v).unwrap();
         assert_eq!(radio.phone_mode, "");
+        assert_eq!(radio.held_voice_mode, "");
     }
 
     /// JTTY keeps no dial memory, and above all never writes a JTTY dial into PSK's: both modems

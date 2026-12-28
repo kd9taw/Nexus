@@ -4299,8 +4299,9 @@ function App() {
             defaultBand={snap.radio.band}
             defaultFreqMhz={snap.radio.dialMhz}
             // Seed manual entries from the mode the operator was ACTUALLY running (`handLogMode`): in Phone the one
-            // Nexus has the radio in. The saved one stands in only for a station that does not say it.
-            defaultMode={handLogMode(lastOpModeRef.current, snap.radio.phoneMode || settings?.phoneMode, snap.link.tier)}
+            // Nexus has the radio in, and before any section the voice mode a repeater, a bird or APRS holds it in.
+            // The saved one stands in only for a station that does not say it.
+            defaultMode={handLogMode(lastOpModeRef.current, snap.radio.phoneMode || settings?.phoneMode, snap.link.tier, snap.radio.heldVoiceMode)}
           />
         </main>
       )

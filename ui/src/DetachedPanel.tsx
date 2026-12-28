@@ -104,7 +104,7 @@ import { sameCall } from './callsign'
 import { MemoriesView } from './components/MemoriesView'
 import { Logbook } from './components/Logbook'
 import { Announcer } from './components/Announcer'
-import { handLogMode, useLogbookColumns } from './features/logbookHost'
+import { radioLogMode, useLogbookColumns } from './features/logbookHost'
 import { logSaveLane, logWaitsLane } from './features/logSave'
 import { setStatus } from './status'
 import { NeededPanel } from './components/NeededPanel'
@@ -893,10 +893,6 @@ function DetachedPanelBody({ panel }: { panel: string }) {
         </DetachedShell>
       )
     }
-    const { operatingMode, keyboardMode } = snap.radio
-    // SSB, FM or AM of the same snapshot as the band and the frequency: the mode Nexus has the radio in, not the saved
-    // one. The settings stand in only for a station that does not say it.
-    const phoneMode = snap.radio.phoneMode || settings?.phoneMode
     return (
       <DetachedShell>
         <main className="layout single">
@@ -906,8 +902,9 @@ function DetachedPanelBody({ panel }: { panel: string }) {
             {...logbookColumns}
             defaultBand={snap.radio.band}
             defaultFreqMhz={snap.radio.dialMhz}
-            // The section the radio is in; the Keyboard section names its own mode (PSK31, QPSK31, JTTY).
-            defaultMode={(operatingMode === 'keyboard' && keyboardMode) || handLogMode(operatingMode, phoneMode, snap.link.tier)}
+            // Of the same snapshot as the band and the frequency: the mode Nexus has the radio in, not the saved one.
+            // The settings stand in only for a station that does not say it.
+            defaultMode={radioLogMode(snap.radio, snap.link.tier, settings?.phoneMode)}
           />
         </main>
         {/* This document's screen-reader voice, for a column moved from the keyboard. */}

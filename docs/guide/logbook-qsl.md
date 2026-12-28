@@ -266,8 +266,11 @@ open. It seeds the draft from **what you were actually running**: log a contact 
 accidental "FT8" voice contacts. In Phone it is SSB, FM or AM, whichever Nexus has put the radio
 in: by the Mode panel, Settings, a memory, a repeater, a satellite or Remote, and SSB again when a
 band change ends FM. A mode you turn at the radio itself is not taken up, so change it in the
-**Mode** box. Do the same when you tune a repeater, or work a satellite by voice, straight from FT8, CW
-or another mode without opening Phone: the form then still starts on that other mode. While the form is open, the band, frequency and mode are followed until you type a
+**Mode** box. A repeater you tune on the Repeaters screen, a satellite you work by voice on the
+Satellites screen, and APRS put the radio on FM or SSB without opening Phone, so the form starts on
+FM or SSB there too, also when you come straight from FT8, CW or another mode. After CW a linear
+satellite stays CW. The form goes back to the other mode when you open its screen again or tune
+away. While the form is open, the band, frequency and mode are followed until you type a
 call or change one of the three yourself. What you type in those three stays for
 every contact you log after it, until you leave the Logbook or close its window. If you type a call,
 change band on the radio and then type another call over it, the contact is logged on the band the

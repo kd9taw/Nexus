@@ -482,6 +482,34 @@ describe('SSB or FM changed in the main window', () => {
     },
   )
 
+  // The Repeaters, Satellites and APRS screens enter no section: the status names the voice mode they hold the radio in.
+  const HELD: [string, Record<string, unknown>, string][] = [
+    ['a repeater or an FM bird', { heldVoiceMode: 'fm' }, 'FM'],
+    ['a linear bird by voice', { heldVoiceMode: 'ssb' }, 'SSB'],
+  ]
+  const SECTIONS: [string, Record<string, unknown>, string][] = [
+    ['FT8', { operatingMode: 'digital' }, 'FT8'],
+    ['CW', { operatingMode: 'cw' }, 'CW'],
+    ['RTTY', { operatingMode: 'rtty' }, 'RTTY'],
+    ['PSK', { operatingMode: 'keyboard', keyboardMode: 'QPSK31' }, 'QPSK31'],
+    ['JTTY', { operatingMode: 'keyboard', keyboardMode: 'JTTY' }, 'JTTY'],
+  ]
+  it.each(SECTIONS.flatMap(([after, section, own]) => HELD.flatMap(([what, hold, want]) => FORMS.map(([form, f]) => ({ after, section, own, what, hold, want, form, f })))))(
+    '$what after $after, the form $form: $want, and $own again when the hold ends',
+    async ({ section, own, hold, want, f }) => {
+      await open()
+      await radio({ ...section, heldVoiceMode: '', band: '20m', dialMhz: 14.074 })
+      f.before()
+      await radio({ ...section, ...hold, band: '2m', dialMhz: 146.94 })
+      f.after()
+      expect(seeded()).toEqual(['2m', '146.9400', want])
+      await radio({ ...section, heldVoiceMode: '', band: '20m', dialMhz: 14.074 })
+      expect(seeded()).toEqual(['20m', '14.0740', own])
+      await radio({ ...section, ...hold, band: '2m', dialMhz: 146.94 })
+      expect(await logNow()).toEqual(['2m', '146.9400', want])
+    },
+  )
+
   it('a mode typed in the Mode box is never written over, whatever the radio does', async () => {
     await open()
     await phone('ssb', '2m', 144.3)
@@ -489,6 +517,7 @@ describe('SSB or FM changed in the main window', () => {
     fireEvent.change(field(t('logbook.field.mode.label')), { target: { value: 'DIGITALVOICE' } })
     await phone('fm', '2m', 145.5)
     await radio({ operatingMode: 'phone', phoneMode: 'am', sidebandOverride: 'AM', band: '2m', dialMhz: 144.4 })
+    await radio({ operatingMode: 'digital', heldVoiceMode: 'fm', band: '2m', dialMhz: 146.94 })
     expect((await logNow())[2]).toBe('DIGITALVOICE')
   })
 

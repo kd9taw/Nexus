@@ -646,6 +646,22 @@ describe('Satellites — logging the contact you just made', () => {
     expect((await logCall('W1AW')).mode).toBe('FM')
   })
 
+  it.each([
+    ['an FM bird after FT8', { operatingMode: 'digital', sideband: 'FM', heldVoiceMode: 'fm' }, 'FM'],
+    ['a linear bird by voice after FT8', { operatingMode: 'digital', heldVoiceMode: 'ssb' }, 'SSB'],
+    ['FT8 through a bird from the FT screen', { operatingMode: 'digital', heldVoiceMode: '' }, 'FT8'],
+    ['a linear bird by voice after RTTY', { operatingMode: 'rtty', heldVoiceMode: 'ssb' }, 'SSB'],
+    ['an FM bird after PSK', { operatingMode: 'keyboard', keyboardMode: 'PSK31', sideband: 'FM', heldVoiceMode: 'fm' }, 'FM'],
+    ['a linear bird after CW, the radio on CW', { operatingMode: 'cw', heldVoiceMode: '' }, 'CW'],
+    ['an FM bird after CW', { operatingMode: 'cw', sideband: 'FM', heldVoiceMode: 'fm' }, 'FM'],
+    ['an FM bird in Phone', { operatingMode: 'phone', sideband: 'FM', phoneMode: 'fm', heldVoiceMode: '' }, 'FM'],
+    ['AM picked in Phone', { operatingMode: 'phone', phoneMode: 'am', heldVoiceMode: '' }, 'AM'],
+  ])('starts on the mode the radio is in: %s', async (_what, radio, want) => {
+    render(<SatellitesView focusSat="RS-44" snap={snap(radio, { link: { tier: 'FT8' } })} />)
+    const rec = await logCall('W1AW')
+    expect([rec.mode, rec.rstSent]).toEqual([want, want === 'CW' ? '599' : '59'])
+  })
+
   it("the override's mode picker covers FT8/FT4 and no other digital tier", async () => {
     // ⚠️ THE WORKAROUND, MEASURED. The CHANGELOG and the guide send an operator
     // on a data mode to "Log a contact from another radio and pick the mode by

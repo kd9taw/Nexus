@@ -110,6 +110,36 @@ describe('the main window’s Log QSO form', () => {
     },
   )
 
+  // The Repeaters, Satellites and APRS screens enter no section, so the section is the one operated before them.
+  it.each([
+    ['FT8', null, 'digital', 'FT8'],
+    ['CW', 'CW', 'cw', 'CW'],
+  ].flatMap(([after, nav, section, own]) => [['fm', 'FM'], ['ssb', 'SSB']].map(([held, want]) => ({ after, nav, section, own, held, want }))))(
+    'after $after, held in $held by a repeater, a bird or APRS: logged as $want, and $after again when it ends',
+    async ({ nav, section, own, held, want }) => {
+      feed.saved = 'ssb'
+      localStorage.setItem('nexus.workspace', 'dx')
+      window.location.hash = '#operate'
+      render(<App />)
+      await waitFor(() => expect(document.querySelector('.app.loading')).toBeNull(), { timeout: 20_000 })
+      await settle()
+      if (nav) pressNav(nav)
+      await settle()
+      pressNav('Logbook')
+      await settle()
+      openForm()
+      await radio({ operatingMode: section, band: '20m', dialMhz: 14.074, phoneMode: 'ssb', heldVoiceMode: '' })
+      expect(field(MODE).value, 'control: nothing held').toBe(own)
+      await radio({ operatingMode: section, band: '2m', dialMhz: 146.94, phoneMode: 'ssb', heldVoiceMode: held })
+      expect(field(MODE).value).toBe(want)
+      await radio({ operatingMode: section, band: '20m', dialMhz: 14.074, phoneMode: 'ssb', heldVoiceMode: '' })
+      expect(field(MODE).value, 'the hold ended').toBe(own)
+      await radio({ operatingMode: section, band: '2m', dialMhz: 146.94, phoneMode: 'ssb', heldVoiceMode: held })
+      fireEvent.change(field(CALL), { target: { value: 'K1ABC' } })
+      expect(await logged()).toEqual(['2m', 146.94, want])
+    },
+  )
+
   it('a mode typed in the Mode box is never written over, whatever the radio does', async () => {
     await onTheLogbook('ssb')
     openForm()

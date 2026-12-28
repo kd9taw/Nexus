@@ -6043,6 +6043,11 @@ pub struct Engine {
     /// Entering a digital cockpit with the bird still held clears it, and the section's form
     /// comes back with it: FT8 through a transponder is still sent in the DATA submode.
     sat_screen_voice: bool,
+    /// The held bird was picked AFTER the section in force was entered (a Satellites window of its
+    /// own picks one without `sat_screen_voice`). Set with `sat_mode`, cleared when any section is
+    /// entered. DISPLAY ONLY: read by [`Engine::held_voice_mode`] and by nothing that commands,
+    /// keys or tunes.
+    sat_since_section: bool,
     /// Desired rig SPLIT state: `Some(tx_dial_mhz)` = split on with that TX dial;
     /// `None` = simplex. Set by work_spot (pile-up "UP n" spots) and cleared by any
     /// plain QSY/work; the loop applies it via `split_dirty` (one-shot).
@@ -9555,6 +9560,7 @@ impl Engine {
             split_keyed_legs: (0, 0),
             sat_mode_released: false,
             sat_screen_voice: false,
+            sat_since_section: false,
             split_tx_mhz: None,
             tx_split_confirmed_hz: None,
             split_tx_on_vfo_a_hz: None,
@@ -13740,6 +13746,7 @@ impl Engine {
         // where the operator is working now, so its form applies to a bird still held
         // (`sat_screen_voice`).
         self.sat_screen_voice = false;
+        self.sat_since_section = false;
         let keeps_fm_channel = entry.mode == OperatingMode::Phone
             && (entry.kept_dial || self.fm_channel_kept)
             && self.fm_channel
@@ -17073,7 +17080,8 @@ impl Engine {
     ///
     /// AM is asked of the pick, not of the word: while an image is being sent the word is a DATA
     /// one, and the operator's voice mode is still AM. Outside Phone it is the saved mode, which
-    /// nothing reads there. DISPLAY ONLY: nothing that commands or keys the radio asks this.
+    /// nothing reads there: [`Self::held_voice_mode`] answers for the other sections. DISPLAY ONLY:
+    /// nothing that commands or keys the radio asks this.
     fn phone_log_mode(&self) -> String {
         if self.settings.operating_mode != crate::settings::OperatingMode::Phone {
             return self.settings.phone_mode.clone();
@@ -17086,6 +17094,43 @@ impl Engine {
             "ssb"
         }
         .to_string()
+    }
+
+    /// The VOICE mode something other than the section holds the radio in, outside Phone: "fm",
+    /// "ssb", or empty while the section's own mode stands (`RadioStatus::held_voice_mode`). A
+    /// repeater tuned on the Repeaters screen, a bird worked on the Satellites screen and APRS put
+    /// the radio on FM or a plain sideband and enter no section, so a contact logged by hand there
+    /// started on FT8, CW or whatever was operated before.
+    ///
+    /// It asks WHO holds the radio, and the commanded word only after that. The word alone cannot
+    /// say it: with "Data modes use plain SSB" real FT8 is on plain USB, and so is FT8 through a
+    /// linear bird from the FT screen.
+    ///
+    /// It ends with the hold (a QSY, a radio switch, a linear bird released) and when an operating
+    /// section is entered, an FM bird still held included: the section entered last is what is
+    /// worked now. CW stays CW on a linear bird, and on a bird whose uplink takes CW (KOSEN-1).
+    /// DISPLAY ONLY, as [`Self::phone_log_mode`].
+    fn held_voice_mode(&self) -> &'static str {
+        use crate::settings::OperatingMode;
+        if self.settings.operating_mode == OperatingMode::Phone {
+            return "";
+        }
+        let word = self.rig_mode_effective();
+        if matches!(word.as_str(), "FM" | "PKTFM") {
+            let cw_up = self.settings.operating_mode == OperatingMode::Cw
+                && self.sat_tune.as_ref().is_some_and(|st| st.uplink_cw);
+            let bird = self.sat_fm() && (self.sat_screen_voice || self.sat_since_section) && !cw_up;
+            if self.aprs_fm || self.fm_channel || bird {
+                return "fm";
+            }
+        } else if self.sat_screen_voice
+            && self.sat_linear_mode().is_some()
+            && self.settings.dial_mhz >= 29.0
+            && matches!(word.as_str(), "USB" | "LSB")
+        {
+            return "ssb";
+        }
+        ""
     }
 
     pub fn set_rf_power(&mut self, frac: f32) {
@@ -29595,6 +29640,7 @@ Pick the one you operate from on the Contests page in Settings.",
             // no handoff, and putting a rig we were never handed into a mode
             // would be moving a radio nobody gave us.
             self.sat_mode = Some(class);
+            self.sat_since_section = true;
             self.mark_sat_left_at();
             // …and DROP a transient Phone mode pick, for the same reason
             // `tune_dial` drops it across a band change: it describes the
@@ -38987,6 +39033,7 @@ contact yourself."
         .to_string();
         s.radio.keyboard_mode = self.keyboard_mode_name().to_string();
         s.radio.phone_mode = self.phone_log_mode();
+        s.radio.held_voice_mode = self.held_voice_mode().to_string();
         s.radio.cw_wpm = self.settings.cw_wpm;
         s.radio.split_tx_mhz = self.split_tx_mhz;
         s.radio.split_waiting = self

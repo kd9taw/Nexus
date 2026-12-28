@@ -9,7 +9,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { getSettings, setLogbookColumns } from '../api'
 import { t } from '../i18n'
 import { withErrorToast } from '../toast'
-import type { Settings } from '../types'
+import type { AppSnapshot, Settings } from '../types'
 import { useLayout } from './layout'
 import { DEFAULT_LOG_COLUMNS, type LogColumnsSaved } from './logColumns'
 import { SIMPLE_LOG_COLUMNS_KEY, readSimpleLogColumns, writeSimpleLogColumns } from './simpleLogColumns'
@@ -83,6 +83,9 @@ export function useLogbookColumns(
   return { columnsOf: `${layout}.${taken}`, columns: layout === 'simple' ? simple : settings?.logbookColumns, onColumnsChange }
 }
 
+const voiceMode = (mode: string | undefined): string =>
+  mode?.toLowerCase() === 'fm' ? 'FM' : mode?.toLowerCase() === 'am' ? 'AM' : 'SSB'
+
 /** The mode a contact typed by hand starts on, from the section the radio was last operated in: a hand-logged SSB or CW
  *  contact must not start on the digital tier (that silently wrote "FT8" on phone contacts and corrupted awards).
  *
@@ -90,11 +93,15 @@ export function useLogbookColumns(
  *  PSK31 is the sub-mode the cockpit opens on; a QPSK31 contact is one pick away in the Mode field.
  *
  *  `phoneMode` is the status's (`RadioStatus.phoneMode`): SSB, FM or AM as Nexus has the radio. The saved setting
- *  stands in only for a station too old to say it. */
-export function handLogMode(section: string | undefined, phoneMode: string | undefined, tier: string): string {
+ *  stands in only for a station too old to say it.
+ *
+ *  `held` is the status's too (`RadioStatus.heldVoiceMode`) and comes first: a repeater, a bird worked by voice or APRS
+ *  has the radio on FM or SSB while the section is still the one operated before. */
+export function handLogMode(section: string | undefined, phoneMode: string | undefined, tier: string, held?: string): string {
+  if (held) return voiceMode(held)
   switch (section) {
     case 'phone':
-      return phoneMode?.toLowerCase() === 'fm' ? 'FM' : phoneMode === 'am' ? 'AM' : 'SSB'
+      return voiceMode(phoneMode)
     case 'cw':
       return 'CW'
     case 'rtty':
@@ -106,4 +113,12 @@ export function handLogMode(section: string | undefined, phoneMode: string | und
     default:
       return tier
   }
+}
+
+/** [`handLogMode`] for the section the RADIO is in, which the Keyboard section's own mode names (PSK31, QPSK31, JTTY):
+ *  the Logbook's own window and the Satellites screen's log strip. */
+export function radioLogMode(radio: AppSnapshot['radio'], tier: string, savedPhoneMode?: string): string {
+  const { operatingMode, keyboardMode, phoneMode, heldVoiceMode } = radio
+  if (!heldVoiceMode && operatingMode === 'keyboard' && keyboardMode) return keyboardMode
+  return handLogMode(operatingMode, phoneMode || savedPhoneMode, tier, heldVoiceMode)
 }

@@ -73,6 +73,7 @@ import {
   type SatSeedRecord,
 } from '../features/satSeed'
 import { SAT_ICON_RECTS, SAT_ICON_TILT_DEG } from '../features/satIcon'
+import { radioLogMode } from '../features/logbookHost'
 import { satAlarmMap, toggleSatAlarm, setSatAlarmLead } from '../features/satAlarm'
 import {
   isWorkableTp,
@@ -193,17 +194,20 @@ const TP_ALIVE_CAP = 4
  * voice pass worked from the Phone cockpit as FT8. Only the digital section
  * says the operator is actually working the tier.
  *
- * Pinned by `records the tier's mode on a digital section` in
- * SatellitesView.logentry.test.tsx. */
-function adifModeFromStation(
-  sideband: string | null | undefined,
-  tier?: string | null,
-  operatingMode?: string | null,
-): string {
-  if ((operatingMode ?? '') === 'digital' && tier && tier.trim() !== '') {
+ * ⭐ AND THE SECTION IS NOT THE WHOLE ANSWER HERE: this screen enters none, so
+ * after FT8 a bird worked by voice was logged as FT8. The station says when a
+ * voice mode is held over the section (`heldVoiceMode`), and the strip then
+ * answers as Log QSO in the Logbook does, through the same function
+ * (`radioLogMode`). The folding above is for a station too old to say it.
+ *
+ * Pinned by `records the tier's mode on a digital section` and `starts on the
+ * mode the radio is in` in SatellitesView.logentry.test.tsx. */
+function adifModeFromStation(radio?: AppSnapshot['radio'], tier?: string | null): string {
+  if (radio && radio.heldVoiceMode !== undefined) return radioLogMode(radio, tier ?? '')
+  if (radio?.operatingMode === 'digital' && tier && tier.trim() !== '') {
     return tier.trim()
   }
-  const m = (sideband ?? '').trim().toUpperCase()
+  const m = (radio?.sideband ?? '').trim().toUpperCase()
   if (m === 'FM') return 'FM'
   if (m === 'CW') return 'CW'
   if (m === 'AM') return 'AM'
@@ -2970,11 +2974,7 @@ export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLog
   const heldSimplex = !!(detail != null && binding?.simplex && tuned?.name === detail.name)
   // The ADIF mode the section's log strip records a contact as, and the report
   // format that follows from it. Station state only — see adifModeFromStation.
-  const logMode = adifModeFromStation(
-    snap?.radio.sideband,
-    snap?.link.tier,
-    snap?.radio.operatingMode,
-  )
+  const logMode = adifModeFromStation(snap?.radio, snap?.link.tier)
   // The RECORD's shape — an inverting LSB/USB pair (`isSidebandSwap`), or a CW
   // uplink over a downlink the ENGINE classed FM (KOSEN-1: `upIsCw` + the
   // binding, gated on the hold being THIS bird exactly as `heldSimplex` is) —
