@@ -849,6 +849,126 @@ mod tests {
         is(&e, "CW keyed by the radio", "cw", false);
     }
 
+    /// What the log form and the strip are told of a bird worked by voice after `section`'s screen was
+    /// opened with it held: `held_log_mode` and `sat_section_mode`.
+    fn log_words(e: &Engine) -> (String, bool) {
+        let r = e.snapshot().radio;
+        (r.held_log_mode, r.sat_section_mode)
+    }
+
+    /// The bird held and tuned on the Satellites screen, `section`'s screen opened, and back.
+    fn worked_on_its_screen(section: &str, class: tempo_core::doppler::DownlinkClass) -> Engine {
+        let mut e = station();
+        e.settings.cw_keyer = crate::settings::CwKeyerBackend::Soundcard;
+        e.set_sat_screen_shown(None);
+        lock_on(&mut e, class);
+        e.set_operating_mode(section, false);
+        e.set_sat_screen_shown(None);
+        assert_eq!(
+            log_words(&e),
+            (String::new(), true),
+            "control, {section} {class:?}: its screen, and back"
+        );
+        e
+    }
+
+    /// Lock on, and a click on the same transponder: the same pick.
+    fn lock_on(e: &mut Engine, class: tempo_core::doppler::DownlinkClass) {
+        let t = tempo_core::doppler::Transponder::channel(145_850_000, 436_795_000);
+        e.set_sat_transponder(Some(("a bird".into(), 0, t)));
+        e.sat_tune_nominal(class, 1_000_000);
+    }
+
+    const OWN_MODES: [&str; 4] = ["cw", "rtty", "keyboard", "jtty"];
+    const BIRDS: [(tempo_core::doppler::DownlinkClass, &str); 3] = [
+        (tempo_core::doppler::DownlinkClass::Usb, "ssb"),
+        (tempo_core::doppler::DownlinkClass::Lsb, "ssb"),
+        (tempo_core::doppler::DownlinkClass::Fm, "fm"),
+    ];
+
+    /// ⭐ THE BIRD PICKED AHEAD OF ITS PASS, CW OR DATA ON 20 M MEANWHILE, THEN LOCK ON. That brings the
+    /// radio back to the bird, a new start: a voice contact after it was logged in the mode of 20 m.
+    #[test]
+    fn lock_on_after_nexus_tuned_the_radio_away_starts_on_the_birds_voice_mode() {
+        for section in OWN_MODES {
+            for (class, voice) in BIRDS {
+                let mut e = worked_on_its_screen(section, class);
+                e.set_operating_mode(section, false);
+                e.set_frequency(14.030, "20m", "USB");
+                e.set_sat_screen_shown(None);
+                lock_on(&mut e, class);
+                let want = (voice.to_string(), false);
+                assert_eq!(log_words(&e), want, "{section} {class:?}: Lock on");
+                e.set_sat_transponder(None);
+                assert_eq!(log_words(&e), want, "{section} {class:?}: the pass over");
+            }
+        }
+    }
+
+    /// ⭐ KEYED AT THE RADIO ON THE SATELLITES SCREEN IS A CONTACT BY VOICE. After one worked on the CW,
+    /// RTTY, PSK or JTTY screen, every later voice contact of the pass was logged in that mode.
+    #[test]
+    fn the_radios_own_ptt_on_the_satellites_screen_says_voice() {
+        for section in OWN_MODES {
+            for (class, voice) in BIRDS {
+                let at = |step: &str| format!("{section} {class:?}: {step}");
+                let (own, by_voice) = ((String::new(), true), (voice.to_string(), false));
+                let mut e = worked_on_its_screen(section, class);
+                e.observe_rig_ptt(false);
+                assert_eq!(
+                    log_words(&e),
+                    own,
+                    "{}",
+                    at("the radio says it is not keyed")
+                );
+                // The first read after an over of Nexus's own can still say keyed.
+                e.observe_loop_keyed(true);
+                e.observe_rig_ptt(true);
+                e.observe_loop_keyed(false);
+                e.observe_rig_ptt(true);
+                e.observe_rig_ptt(false);
+                assert_eq!(log_words(&e), own, "{}", at("the end of Nexus's own over"));
+
+                e.observe_rig_ptt(true);
+                assert_eq!(log_words(&e), by_voice, "{}", at("the mic"));
+                e.observe_rig_ptt(false);
+                assert_eq!(log_words(&e), by_voice, "{}", at("the mic let go"));
+
+                // The next one in the section's mode is that mode's again, keyed at the radio or not.
+                e.set_operating_mode(section, false);
+                e.observe_rig_ptt(true);
+                e.observe_rig_ptt(false);
+                e.set_sat_screen_shown(None);
+                assert_eq!(log_words(&e), own, "{}", at("its screen again"));
+            }
+        }
+        // With no bird held the radio's PTT says nothing about one.
+        let mut e = station();
+        e.set_operating_mode("rtty", false);
+        e.set_sat_screen_shown(None);
+        e.observe_rig_ptt(true);
+        assert_eq!(log_words(&e), (String::new(), false), "no bird");
+    }
+
+    /// ⭐ A SATELLITES WINDOW OF ITS OWN, DOPPLER CORRECTION OFF, the main window on CW or data: Nexus tunes
+    /// nothing for the bird, so it is worked by voice for all it knows, as on the Satellites screen.
+    #[test]
+    fn a_bird_nexus_does_not_tune_picked_in_its_own_window_is_not_the_sections() {
+        for section in OWN_MODES {
+            let mut e = station();
+            e.set_operating_mode(section, false);
+            let t = tempo_core::doppler::Transponder::channel(145_850_000, 436_795_000);
+            e.set_sat_transponder(Some(("a bird".into(), 0, t)));
+            assert_eq!(log_words(&e), (String::new(), false), "{section}: picked");
+            e.set_operating_mode(section, false);
+            assert_eq!(
+                log_words(&e),
+                (String::new(), true),
+                "{section}: its screen opened"
+            );
+        }
+    }
+
     /// Another radio is another contact: the word the pass left does not go with the switch.
     #[test]
     fn a_radio_switch_ends_the_mode_a_pass_left() {

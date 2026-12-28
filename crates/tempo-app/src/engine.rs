@@ -6083,9 +6083,11 @@ pub struct Engine {
     /// comes back with it: FT8 through a transponder is still sent in the DATA submode.
     sat_screen_voice: bool,
     /// The held bird was picked AFTER the section in force was entered (a Satellites window of its
-    /// own picks one without `sat_screen_voice`). Set by a pick of another transponder than the one
-    /// held, cleared when any section is entered. DISPLAY ONLY: read by [`Engine::held_log_mode`]
-    /// and by nothing that commands, keys or tunes.
+    /// own picks one without `sat_screen_voice`), or worked by voice since. Set by a pick of another
+    /// transponder than the one held, by any pick after Nexus tuned the radio away, and by the
+    /// radio's own PTT on the Satellites screen; cleared when any section is entered. DISPLAY ONLY:
+    /// read by [`Engine::held_log_mode`] and [`Engine::sat_section_mode`], and by nothing that
+    /// commands, keys or tunes.
     sat_since_section: bool,
     /// What a contact logged by hand starts on after the bird is RELEASED ([`Engine::held_log_mode`]):
     /// the word it started on while the bird was held, "" for the section's own mode, and
@@ -17214,7 +17216,8 @@ impl Engine {
         if self.sat_tune.is_none() {
             return self.sat_released_log_mode == Some(SECTIONS_OWN);
         }
-        let picked_here = self.sat_screen_voice && self.sat_since_section;
+        let picked_here =
+            self.sat_since_section && (self.sat_screen_voice || self.sat_mode.is_none());
         !picked_here && self.held_log_mode().is_empty()
     }
 
@@ -17752,13 +17755,20 @@ impl Engine {
     /// them still shows those. The poll reads these ONLY while keyed, mirroring the S-meter.
     /// The rig's OWN PTT, as read back over CAT (#57): TRUE means the transmitter is keyed
     /// by something that is not Nexus — mic PTT, a straight key at the radio.
-    /// It feeds the cockpit TX badge/meters and cancels pending amplifier/radio
-    /// changes. It never keys the radio or changes FT sequencing/arming.
+    /// It feeds the cockpit TX badge/meters, cancels pending amplifier/radio
+    /// changes and tells the log form that a bird is worked by voice
+    /// (`sat_since_section`). It never keys the radio or changes FT sequencing/arming.
     pub fn observe_rig_ptt(&mut self, on: bool) {
         if on && !self.rig_keyed {
             // Cancel pending hardware changes; this does not change TX timing,
             // the arming latch, or the transmitter's sequence generation.
             self.remote_actuation.revoke();
+            // On the Satellites screen it is the operator's own microphone, so the bird is worked by
+            // voice again after a contact on another screen. Not the end of Nexus's own over, which
+            // the loop still counts as keyed. For the log form only.
+            if self.sat_screen_voice && self.sat_tune.is_some() && !self.loop_keyed {
+                self.sat_since_section = true;
+            }
         }
         self.rig_keyed = on;
     }
@@ -29142,12 +29152,14 @@ Pick the one you operate from on the Contests page in Settings.",
         // outgoing pick. The command layer re-states it for the new one.
         self.sat_alt_uplinks.clear();
         // The tone note is about the hold it was said for: released or changed, it is over.
-        if self.sat_tune.as_ref().map(|st| &st.label) != tp.as_ref().map(|(label, ..)| label) {
+        let another = self.sat_tune.as_ref().map(|st| &st.label) != tp.as_ref().map(|(l, ..)| l);
+        if another {
             self.sat_tone_note = None;
-            // Lock on picks the held transponder again: the contact made on it stays what it was.
-            if tp.is_some() {
-                self.sat_since_section = true;
-            }
+        }
+        // Lock on picks the held transponder again: the contact made on it stays what it was, unless
+        // Nexus tuned the radio away since. Then it is a new start.
+        if tp.is_some() && (another || self.sat_mode.is_none()) {
+            self.sat_since_section = true;
         }
         match tp {
             Some((label, index, t)) => {

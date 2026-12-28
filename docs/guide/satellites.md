@@ -287,9 +287,15 @@ Pick the bird, open the screen, work the station and come back here: the strip
 says the screen's mode with report 599, during the pass and after it, as **Log
 QSO** in the Logbook does. Pick the next bird, or tune away in Nexus, and that is
 over. It is over too if you open an operating screen after the pass: log the
-contact first. If you opened one of these screens during the pass and then work
-a station by voice from here, the strip still says that screen's mode: open
-Phone for it, or set the mode under **Log a contact from another radio**.
+contact first.
+
+**The next contact by voice is SSB or FM again.** Nexus knows it from the
+radio's own PTT: press the microphone here, on the Satellites screen, before you
+type the call. **Lock on** after you worked another band in between starts on SSB
+or FM too, so log the older contact first. If your radio does not report its PTT
+to Nexus, the strip stays on the mode of the CW, RTTY, PSK or JTTY screen you
+opened after you picked the bird: open Phone for a voice contact, or set the mode
+under **Log a contact from another radio**.
 
 **Your satellite grids land where they belong.** A tagged pass contact counts
 toward the **Satellite VUCC** totals on the Awards screen and the satellite
