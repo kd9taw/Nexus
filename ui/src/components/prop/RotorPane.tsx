@@ -48,8 +48,8 @@
 // Moon stands from the station (`moon_status`: topocentric, parallax included, no refraction) and
 // offers Follow the Moon, which turns the rotator after it — the elevation too where the backend
 // declares one — and holds the antenna while the Moon is below the horizon. It is one tracker with
-// the satellite pass: arming a pass ends it, it disarms a live pass, and stopSatTrack (Stop following,
-// ■ STOP and every manual move here) ends it. Beside a cockpit whose call's grid the station knows,
+// the satellite pass: arming a pass ends it, it disarms a live pass, and stopSatTrack (Stop following),
+// ■ STOP and every manual move here end it, the last two at the station. Beside a cockpit whose call's grid the station knows,
 // the line also gives the next EME window with that station (the Moon above the horizon at both
 // ends). Rotators only: nothing here keys, tunes or corrects Doppler.
 //
@@ -89,6 +89,7 @@ import { t } from '../../i18n'
 import { zonePair, zoneRange } from '../../features/zoneTime'
 import { pollSingleFlight } from '../../singleFlight'
 import { follow, gap, pending, ROTATOR_POLL_MS, type Pending } from '../../features/rotorTargets'
+import { rotorMoveAsked, rotorStopPressed } from '../../features/rotorAsked'
 import { FRESH, observe, shown as liveView, type Liveness } from '../../features/rotorLiveness'
 import { fmtDistanceKm, useUnits } from '../../units'
 import { pointedTo, rotorPointAt } from '../rotorPointAt'
@@ -309,15 +310,14 @@ export function RotorPane({ entryCall = null, station = null }: { entryCall?: st
     // elevation where the rotator reports it.
     const withEl = pendingEl.current?.deg
     pendingAz.current = pending(d)
-    // ALWAYS stop the sat track first (no-op when idle): while a track owns the
-    // rotor the loop re-commands az/el every 3 s, so a bare pointRotator would be
-    // reverted within one tick. Halt the loop, then take the rotor manually.
-    stopSatTrack()
-      .then(() => {
-        setSatTrack(null)
-        return withEl === undefined ? pointRotator(d) : pointRotator(d, withEl)
-      })
+    const stands = rotorMoveAsked()
+    // One command: the station ends whatever track owns the rotor (a pass or a Moon follow, which
+    // would turn it back), halts it and turns it. Never two from here: a STOP pressed anywhere
+    // between them would be older than the second (features/rotorAsked).
+    ;(withEl === undefined ? pointRotator(d) : pointRotator(d, withEl))
+      .then(() => setSatTrack(null))
       .catch((e) => {
+        if (!stands()) return
         pendingAz.current = null
         pushToast(
           t('rotor.pane.slew.failed', { error: e instanceof Error ? e.message : String(e) }),
@@ -338,12 +338,11 @@ export function RotorPane({ entryCall = null, station = null }: { entryCall?: st
     setTargetEl(e)
     const withAz = pendingAz.current?.deg
     pendingEl.current = pending(e)
-    stopSatTrack()
-      .then(() => {
-        setSatTrack(null)
-        return withAz === undefined ? pointRotatorElevation(e) : pointRotatorElevation(e, withAz)
-      })
+    const stands = rotorMoveAsked()
+    ;(withAz === undefined ? pointRotatorElevation(e) : pointRotatorElevation(e, withAz))
+      .then(() => setSatTrack(null))
       .catch((err) => {
+        if (!stands()) return
         pendingEl.current = null
         pushToast(
           t('rotor.pane.slew.failed', { error: err instanceof Error ? err.message : String(err) }),
@@ -366,8 +365,8 @@ export function RotorPane({ entryCall = null, station = null }: { entryCall?: st
   const off = toward != null && az != null ? gap(Math.round(az), Math.round(toward) % 360, true) : null
 
   // FOLLOW THE MOON: the mast goes where the Moon is from now on, so nothing this pane sent before may
-  // be handed over after it. It ends with the one Stop every tracker answers to (stopSatTrack), which
-  // a manual move and ■ STOP call first, and when a satellite pass is armed.
+  // be handed over after it. It ends with the one Stop every tracker answers to (stopSatTrack), with a
+  // manual move or ■ STOP (the station ends it as part of either), and when a satellite pass is armed.
   const followMoon = () => {
     pendingAz.current = pendingEl.current = null
     setTarget(null)
@@ -379,6 +378,7 @@ export function RotorPane({ entryCall = null, station = null }: { entryCall?: st
       )
   }
   const stopMoon = () => {
+    rotorStopPressed()
     stopSatTrack()
       .then(() => setMoon((m) => (m ? { ...m, track: null } : m)))
       .catch((e) =>
@@ -493,15 +493,12 @@ export function RotorPane({ entryCall = null, station = null }: { entryCall?: st
                 // pane sent before it may be handed over after it: the next move keeps both axes
                 // where they stopped.
                 pendingAz.current = pendingEl.current = null
-                // Stop the track first (no-op when idle): the satTrack poll is up to
-                // 2 s stale, and a bare rotor stop mid-pass would be undone by the
-                // loop's next 3 s tick. Belt-and-braces halt.
-                stopSatTrack()
+                rotorStopPressed()
+                // The station ends the track too, whatever the satTrack poll (up to 2 s stale)
+                // says here: a bare rotor stop mid-pass would be undone by the next 3 s tick.
+                stopRotator()
                   .then(() => {
                     setSatTrack(null)
-                    return stopRotator()
-                  })
-                  .then(() => {
                     // Stopped, so heading nowhere: what it was sent to is no longer on its way.
                     // Not before the rotator answers — a stop that failed may leave it moving.
                     setTarget(null)

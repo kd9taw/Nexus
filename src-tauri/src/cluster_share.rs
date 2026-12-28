@@ -326,7 +326,7 @@ fn try_lease(dir: &Path, key: &str) -> Lease {
 }
 
 /// 32 random bytes as hex, or `None` when the operating system gives none.
-fn random_hex() -> Option<String> {
+pub(crate) fn random_hex() -> Option<String> {
     use ring::rand::SecureRandom;
     let mut bytes = [0u8; 32];
     ring::rand::SystemRandom::new().fill(&mut bytes).ok()?;

@@ -25,6 +25,6 @@ export function useLogPromptSound(prompt: object | null | undefined, autoLoggedT
     if (autoLoggedTick === undefined) return
     const was = tick.current
     tick.current = autoLoggedTick
-    if (on && was !== null && was !== autoLoggedTick) logPromptEarcon()
+    if (on && was !== null && was !== autoLoggedTick) logPromptEarcon(true)
   }, [autoLoggedTick, on])
 }

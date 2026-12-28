@@ -2055,6 +2055,10 @@ export interface RadioStatus {
    * section alone cannot say which is on the air. Read it while `operatingMode` is 'keyboard'.
    * Absent from a station older than it. */
   keyboardMode?: string
+  /** The phone mode Nexus has the radio in ('ssb' | 'fm' | 'am'), of the same moment as the dial above. Not the
+   * saved `Settings.phoneMode`, which a pick in the Mode panel leaves as it was. Read it while `operatingMode`
+   * is 'phone'. Absent from a station older than it. */
+  phoneMode?: string
   /** The rig keyed by something that is NOT Nexus (mic PTT / straight key), read back
    * over CAT (#57). Display-only — the TX badge and meter pane light for it. */
   rigKeyed?: boolean
@@ -6884,6 +6888,10 @@ export interface Settings {
   /** #637: the tone chosen per sound, keyed by `SOUND_IDS` with a value from `SOUND_TONES`
    *  (alerts.ts). A sound not in it, or a tone this build does not know, plays the standard tone. */
   soundTones?: Record<string, string>
+  /** The operator's own WAV file for an alert sound or cue (#637), by the sound's name; it plays
+   *  while that sound's `soundTones` entry is `file`. Paths on this computer: the Remote page and a
+   *  computer driving the station never have them. */
+  soundFiles?: Record<string, string>
   /** #637: whether someone calling you beeps as well as popping up. Absent is on, as it always
    *  was; the alert itself is `alertMyCall`. */
   alertMyCallSound?: boolean
