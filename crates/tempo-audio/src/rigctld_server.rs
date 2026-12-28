@@ -3050,7 +3050,7 @@ pub(crate) mod tests {
     /// then answer nothing that isn't `;`-framed (`\chk_vfo\n` carries no `;`, so
     /// `ParseReceiveBuffer` discards it and never replies). Returns its address.
     fn fake_thetis() -> String {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = listener.local_addr().unwrap().to_string();
         std::thread::spawn(move || {
             for stream in listener.incoming().take(4) {

@@ -163,7 +163,7 @@ fn the_tci_fields_rebuild_only_the_tci_connection() {
 #[test]
 fn the_tci_client_never_dials_nexus_own_tci_server() {
     // What listens on "Nexus's own TCI server" port: count who connects.
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let listener = crate::stand_in::listen();
     let port = listener.local_addr().unwrap().port();
     let accepted = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     {
@@ -2507,7 +2507,7 @@ fn an_unconfirmed_unkey_outlives_a_reopen_that_fails() {
 /// it was sent: a new channel the post-rebuild unkey does not land on.
 fn refusing_unkey_rigctld() -> (String, Arc<Mutex<Vec<String>>>) {
     use std::io::{BufRead, BufReader, Write};
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let listener = crate::stand_in::listen();
     let addr = format!("127.0.0.1:{}", listener.local_addr().unwrap().port());
     let log = Arc::new(Mutex::new(Vec::<String>::new()));
     let log2 = log.clone();

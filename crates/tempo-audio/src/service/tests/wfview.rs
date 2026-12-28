@@ -78,6 +78,7 @@ impl FakeWfview {
             bytes: 0,
         }));
         let shared = radio.clone();
+        let listener = crate::stand_in::over(listener);
         std::thread::spawn(move || {
             for stream in listener.incoming() {
                 let Ok(stream) = stream else { return };
@@ -1612,7 +1613,7 @@ fn a_monitor_starts_its_own_rigctld_where_the_network_address_is_not_a_rigctld()
     if !hamlib_rigctld_here() {
         return;
     }
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let listener = crate::stand_in::listen();
     let addr = listener.local_addr().unwrap().to_string();
     let taken = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let count = taken.clone();

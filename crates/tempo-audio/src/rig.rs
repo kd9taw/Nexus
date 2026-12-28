@@ -5106,7 +5106,7 @@ pub(crate) mod tests {
     fn mock_rigctld(
         reply: impl Fn(&str) -> String + Send + 'static,
     ) -> (String, Arc<Mutex<Vec<String>>>) {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = listener.local_addr().unwrap().to_string();
         let log = Arc::new(Mutex::new(Vec::<String>::new()));
         let log_w = log.clone();
@@ -5290,7 +5290,7 @@ pub(crate) mod tests {
     /// A rigctld that keeps every byte it was sent, in order, over every connection: `f` answers
     /// a dial, `t` not keyed, everything else `RPRT 0`.
     fn mock_rigctld_bytes() -> (String, Arc<Mutex<Vec<u8>>>) {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = listener.local_addr().unwrap().to_string();
         let bytes = Arc::new(Mutex::new(Vec::<u8>::new()));
         let bytes_w = bytes.clone();
@@ -5421,7 +5421,7 @@ pub(crate) mod tests {
         gap_ms: u64,
         reply: impl Fn(&str) -> String + Send + Sync + 'static,
     ) -> (String, Arc<Mutex<Vec<String>>>) {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = listener.local_addr().unwrap().to_string();
         let log = Arc::new(Mutex::new(Vec::<String>::new()));
         let log_w = log.clone();
@@ -5644,7 +5644,7 @@ pub(crate) mod tests {
     /// state or a level just as readily as the real answer would.
     #[test]
     fn a_dump_that_outlasts_its_deadline_does_not_answer_the_next_command() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = listener.local_addr().unwrap().to_string();
         std::thread::spawn(move || {
             // One thread per connection, for the reason `mock_rigctld_split` spells out: the
@@ -5835,7 +5835,7 @@ pub(crate) mod tests {
         delay: Option<Duration>,
         reply: impl Fn(&str) -> String + Send + 'static,
     ) -> String {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = listener.local_addr().unwrap().to_string();
         std::thread::spawn(move || {
             for stream in listener.incoming() {
@@ -5961,7 +5961,7 @@ pub(crate) mod tests {
         // `a_late_key_reply_is_consumed_never_read_as_the_next_answer`.
         use std::io::{Read as _, Write as _};
         use std::sync::atomic::{AtomicUsize, Ordering};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = listener.local_addr().unwrap();
         let n = Arc::new(AtomicUsize::new(0));
         std::thread::spawn(move || {
@@ -6010,7 +6010,7 @@ pub(crate) mod tests {
         answer: impl Fn(&str) -> Option<(Duration, String)> + Send + Sync + 'static,
     ) -> (String, Arc<Mutex<CarriedOut>>) {
         use std::io::BufRead;
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = listener.local_addr().unwrap().to_string();
         let log = Arc::new(Mutex::new(Vec::<(usize, String)>::new()));
         let log_w = log.clone();
@@ -6295,7 +6295,7 @@ pub(crate) mod tests {
     /// connection is not kept past a dump, so the next command reads its own answer.
     #[test]
     fn a_dump_cut_short_by_a_network_gap_never_answers_the_next_command() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = listener.local_addr().unwrap().to_string();
         std::thread::spawn(move || {
             for stream in listener.incoming() {
@@ -6377,7 +6377,7 @@ pub(crate) mod tests {
     #[test]
     fn a_dead_socket_after_a_late_key_still_unkeys_until_confirmed() {
         use std::sync::atomic::{AtomicUsize, Ordering};
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = listener.local_addr().unwrap().to_string();
         let conns = Arc::new(AtomicUsize::new(0));
         let conns_w = conns.clone();
@@ -6549,7 +6549,7 @@ pub(crate) mod tests {
     #[test]
     fn a_key_down_owed_on_a_broken_connection_does_not_hold_the_next_one() {
         use std::sync::atomic::{AtomicUsize, Ordering};
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = listener.local_addr().unwrap().to_string();
         let log = Arc::new(Mutex::new(Vec::<(usize, String)>::new()));
         let log_w = log.clone();
@@ -6617,7 +6617,7 @@ pub(crate) mod tests {
     /// passes, unread; the peer must see the connection end, never reset.
     #[test]
     fn a_given_up_connection_is_closed_in_order_with_its_late_answers_read() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = listener.local_addr().unwrap().to_string();
         let (ended_tx, ended_rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {

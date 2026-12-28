@@ -76,7 +76,7 @@ impl FakeRigctld {
     ) -> Self {
         use std::io::{BufRead, BufReader, Write};
         use std::sync::atomic::{AtomicBool, Ordering};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = format!("127.0.0.1:{}", listener.local_addr().unwrap().port());
         let log = Arc::new(Mutex::new(Vec::<(Instant, String)>::new()));
         let mic = Arc::new(AtomicBool::new(false));
@@ -952,7 +952,7 @@ fn every_other_radios_alc_still_reads_through_hamlib() {
 /// A rigctld whose radio answers every line with `RM4064;` (and the NUL), but only after `late`.
 fn late_rm4_rigctld(late: std::time::Duration) -> String {
     use std::io::{BufRead, BufReader, Write};
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let listener = crate::stand_in::listen();
     let addr = format!("127.0.0.1:{}", listener.local_addr().unwrap().port());
     std::thread::spawn(move || {
         for stream in listener.incoming() {
