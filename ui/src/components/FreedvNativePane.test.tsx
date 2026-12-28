@@ -35,27 +35,27 @@ afterEach(cleanup)
 
 describe('each state says its sentence, with at most one button', () => {
   it.each<[string, string, string | null, string[]]>([
-    ['starting', 'Starting FreeDV…', null, []],
-    ['listening', 'Listening. No FreeDV signal.', null, []],
-    ['mistuned', 'Listening. No FreeDV signal.', 'signal above: tune up', []],
+    ['starting', 'Starting RADEV2…', null, []],
+    ['listening', 'Listening. No RADEV2 signal.', null, []],
+    ['mistuned', 'Listening. No RADEV2 signal.', 'signal above: tune up', []],
     ['in sync', 'Receiving', '35 Hz low', []],
     ['call heard', 'Receiving', '+8 dB', ['Put in log']],
     ['over ended', 'K1ABC finished. Your turn.', null, []],
     ['squelched', 'Receiving, below your squelch: silent', '−1 dB', []],
     ['hearing the band', 'Receiving', 'on frequency', []],
-    ['speaker off', 'Receiving', 'Receive audio to your speaker is off, so FreeDV is silent.', ['Turn it on']],
-    ['no microphone', 'Listening. No FreeDV signal.', 'No computer microphone is chosen. You can listen, not talk.', ['Choose microphone']],
-    ['helper stopped', 'FreeDV stopped. Starting again in 5 s (try 2 of 3).', 'No FreeDV receive or transmit until it is back.', []],
-    ['given up', 'FreeDV stopped 3 times and stays off.', 'Its last words: “bad frame: type 0x40”. SSB still works: pick USB.', ['Start again']],
-    ['not in this build', 'FreeDV is not part of this build of Nexus.', 'SSB, FM and AM work as always.', []],
-    ['too slow', 'Listening. No FreeDV signal.', 'This computer is not keeping up with FreeDV: 14 gaps in the last minute.', []],
+    ['speaker off', 'Receiving', 'Receive audio to your speaker is off, so RADEV2 is silent.', ['Turn it on']],
+    ['no microphone', 'Listening. No RADEV2 signal.', 'No computer microphone is chosen. You can listen, not talk.', ['Choose microphone']],
+    ['helper stopped', 'RADEV2 stopped. Starting again in 5 s (try 2 of 3).', 'No RADEV2 receive or transmit until it is back.', []],
+    ['given up', 'RADEV2 stopped 3 times and stays off.', 'Its last words: “bad frame: type 0x40”. SSB still works: pick USB.', ['Start again']],
+    ['not in this build', 'RADEV2 is not part of this build of Nexus.', 'SSB, FM and AM work as always.', []],
+    ['too slow', 'Listening. No RADEV2 signal.', 'This computer is not keeping up with RADEV2: 14 gaps in the last minute.', []],
     ['first seconds of an over', 'Transmitting 0:02', 'goes out after 3 more s of talking', []],
     ['transmitting', 'Transmitting 0:07', 'sent ✓', []],
-    ['over too short', 'Listening. No FreeDV signal.', 'That over was too short to carry your call. Say it by voice.', []],
-    ['refused: licence', 'Listening. No FreeDV signal.', 'Cannot transmit: outside your licence for voice on this frequency.', []],
-    ['refused: TX off', 'Listening. No FreeDV signal.', 'Cannot transmit: TX is off.', []],
-    ['refused: no call', 'Listening. No FreeDV signal.', 'Cannot transmit: set your callsign in Settings first. FreeDV sends it with your voice.', []],
-    ['refused: not running', 'Listening. No FreeDV signal.', 'Cannot transmit: FreeDV is not running.', []],
+    ['over too short', 'Listening. No RADEV2 signal.', 'That over was too short to carry your call. Say it by voice.', []],
+    ['refused: licence', 'Listening. No RADEV2 signal.', 'Cannot transmit: outside your licence for voice on this frequency.', []],
+    ['refused: TX off', 'Listening. No RADEV2 signal.', 'Cannot transmit: TX is off.', []],
+    ['refused: no call', 'Listening. No RADEV2 signal.', 'Cannot transmit: set your callsign in Settings first. RADEV2 sends it with your voice.', []],
+    ['refused: not running', 'Listening. No RADEV2 signal.', 'Cannot transmit: RADEV2 is not running.', []],
   ])('%s', (name, line, more, buttons) => {
     draw(STATES[name])
     expect(status()).toBe(line)
@@ -76,7 +76,7 @@ describe('each state says its sentence, with at most one button', () => {
 
   it('your-turn and the short-over note go by themselves', () => {
     draw({ overEndedUnix: NOW - 4, overEndedCall: 'K1ABC', shortOverUnix: NOW - 6 })
-    expect(status()).toBe('Listening. No FreeDV signal.')
+    expect(status()).toBe('Listening. No RADEV2 signal.')
     expect(document.querySelector('[data-notice]')).toBeNull()
   })
 

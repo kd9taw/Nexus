@@ -155,7 +155,7 @@ describe.each([false, true])('without FreeDV in the station the Phone screen is 
     const was = html(plain.container)
     // Five modes in the group's own class, and FreeDV nowhere: the comparisons below hold the other cases to this one.
     expect([...plain.container.querySelectorAll('.ph-mode-pick')].map((g) => [g.className, g.children.length])).toEqual([['ph-mode-pick', 5]])
-    expect(plain.container.textContent).not.toContain('FreeDV')
+    expect(plain.container.textContent).not.toMatch(/FreeDV|RADEV2/)
     cleanup()
     localStorage.clear()
     for (const props of [{ native: null }, { native: {}, asks: null }] as Shown[]) {
@@ -170,7 +170,7 @@ describe.each([false, true])('without FreeDV in the station the Phone screen is 
     cleanup()
     localStorage.clear()
     const remote = render(<Live framed={framed} native={{}} offered={false} />)
-    expect(remote.container.textContent).not.toContain('FreeDV')
+    expect(remote.container.textContent).not.toMatch(/FreeDV|RADEV2/)
   })
 })
 
@@ -199,12 +199,12 @@ describe.each([false, true])('FreeDV as a mode (board frame: %s)', (framed) => {
   it('closed there it stays closed, ⊞ Panels brings it back, and neither writes the Panels record', () => {
     const rendered = render(<Live framed={framed} native={{}} />)
     const before = localStorage.getItem(PHONE_KEY)
-    fireEvent.click(within(pane()!).getByRole('button', { name: 'Hide FreeDV' }))
+    fireEvent.click(within(pane()!).getByRole('button', { name: 'Hide RADEV2' }))
     expect(pane()).toBeNull()
     rendered.unmount()
     render(<Live framed={framed} native={{}} />)
     expect(pane(), 'closed is remembered').toBeNull()
-    const box = within(openMenu()).getByRole('checkbox', { name: /^FreeDV$/ }) as HTMLInputElement
+    const box = within(openMenu()).getByRole('checkbox', { name: /^RADEV2$/ }) as HTMLInputElement
     expect(box.checked).toBe(false)
     fireEvent.click(box)
     expect(nativePane()).not.toBeNull()
@@ -249,11 +249,22 @@ describe('the mode button, the tag and the scope', () => {
   it('six buttons; FreeDV asks for it and is the one lit once it is the mode', () => {
     const rendered = render(<Live native={{ selected: false }} />)
     expect([...document.querySelectorAll('.ph-mode-six .ph-mode-btn')]).toHaveLength(6)
-    fireEvent.click(modeButton('FreeDV'))
+    fireEvent.click(modeButton('RADEV2'))
     expect(actions.select).toHaveBeenCalledWith(true)
     rendered.rerender(<Live native={{}} />)
-    expect([...document.querySelectorAll('.ph-mode-six .ph-mode-btn.active')].map((b) => b.textContent)).toEqual(['FreeDV'])
-    expect(document.querySelector('.radio-vfo-tag')?.textContent ?? 'FreeDV').toBe('FreeDV')
+    expect([...document.querySelectorAll('.ph-mode-six .ph-mode-btn.active')].map((b) => b.textContent)).toEqual(['RADEV2'])
+  })
+
+  it('the pane is named RADEV2 with FreeDV digital voice after it, its tab and ⊞ entry RADEV2; the log keeps FREEDV', () => {
+    render(<Live framed native={{}} />)
+    expect(pane()!.getAttribute('aria-label')).toBe('RADEV2 · FreeDV digital voice')
+    expect([...pane()!.querySelectorAll('.pane-title > span')].map((e) => e.textContent)).toEqual(['RADEV2', '· FreeDV digital voice'])
+    expect(within(openMenu()).getByRole('checkbox', { name: 'RADEV2' })).toBeTruthy()
+    expect(document.querySelector('.radio-vfo-tag')!.textContent).toBe('RADEV2')
+    expect(log()).toBe('|FREEDV')
+    // Nothing else on the screen calls the mode FreeDV.
+    const left = [...document.querySelectorAll('button, option, .radio-vfo-tag, [role="tab"], [role="status"]')].filter((e) => /FreeDV/.test(e.textContent ?? ''))
+    expect(left.map((e) => e.textContent)).toEqual([])
   })
 
   it('another mode leaves FreeDV first, then asks for that mode', async () => {
@@ -276,9 +287,9 @@ describe('the mode button, the tag and the scope', () => {
 
   it('in a build without FreeDV the button is gray and says why', () => {
     render(<Live native={{ selected: false, helper: 'absent' }} />)
-    const b = modeButton('FreeDV')
+    const b = modeButton('RADEV2')
     expect(b.disabled).toBe(true)
-    expect(b.title).toBe('FreeDV is not part of this build of Nexus.')
+    expect(b.title).toBe('RADEV2 is not part of this build of Nexus.')
   })
 
   it('the radio on the DATA side of upper sideband is no mode mismatch in FreeDV; lower sideband is', () => {

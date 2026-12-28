@@ -4,7 +4,7 @@
 // Tune or the scope, or put a sixth mode button outside its group. The station does not answer FreeDV yet, so the app
 // draws none of it; the probe serves the REAL app with that answer made up (components/freedvNative.testkit.ts) and
 // the app's empty `FREEDV_ACTIONS` filled with ones that change only the made-up answer.
-//   (a) NOTHING MOVES: a real click on FreeDV, and PTT, Lock, Stop TX, Tune, the transmit strip, the dock and the
+//   (a) NOTHING MOVES: a real click on RADEV2 (its mode button), and PTT, Lock, Stop TX, Tune, the transmit strip, the dock and the
 //       scope's picture keep their boxes, SSB against FreeDV; and against an over on the air in each. A window shorter
 //       than its board scrolls, so the boxes are read from the board's own top there.
 //   (b) THE PANE IS THERE, in front, with its status line in view.
@@ -13,9 +13,10 @@
 //   (d) NO LABEL IS CUT OR LAID OVER ANOTHER in the pane, in every language, and nothing in it runs past its sides.
 //       With Larger text at 1366×768, where the board shows one line of the pane, the status and the signal are both
 //       whole on screen, in every language (above the parked dock, not only inside the pane).
+//       The pane's title keeps RADEV2; the rest of it is whole or not drawn.
 //   (e) STOP TX is the topmost thing where it is drawn, in FreeDV, at every size.
 // THE CONTROLS, run every time: a dock made one line taller in FreeDV must be caught by (a), the mode group made to
-// hold its six in one line by (c), and a label held to 3em by (d).
+// hold its six in one line by (c), a label held to 3em by (d), and a title that cannot drop its rest by (d).
 //
 // FREEDV_SHOTS=<dir> also writes the pictures a reader looks at (and FREEDV_SHOTS_ONLY=1 writes only those).
 //
@@ -89,7 +90,11 @@ const PANE = `(() => {
     const p = textBox(a), q = textBox(b)
     if (Math.min(p.right, q.right) - Math.max(p.left, q.left) > 1 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 2) over.push(name(a) + ' × ' + name(b))
   }
-  return { status: whole(root.querySelector('.fdv-status')), signal: whole(root.querySelector('[role="meter"]')), cut, over, wide: root.scrollWidth > root.clientWidth + 1, body: Math.round(body.height), need: root.scrollHeight }
+  // The pane's title: the mode's name whole, and the rest of it whole or not on screen at all.
+  const long = root.closest('.pane-frame').querySelector('.pane-title-long'), lr = long.getBoundingClientRect(), more = long.lastElementChild.getBoundingClientRect(), nm = long.firstElementChild.getBoundingClientRect()
+  const more2 = more.top >= lr.bottom - 1 ? 'gone' : more.right <= lr.right + 0.5 ? 'whole' : 'CUT'
+  const title = nm.right <= lr.right + 0.5 && nm.bottom <= lr.bottom + 1 && long.firstElementChild.textContent === 'RADEV2' ? more2 : 'NAME CUT'
+  return { title, status: whole(root.querySelector('.fdv-status')), signal: whole(root.querySelector('[role="meter"]')), cut, over, wide: root.scrollWidth > root.clientWidth + 1, body: Math.round(body.height), need: root.scrollHeight }
 })()`
 const MODES = `(() => {
   const g = document.querySelector('.ph-mode-six')
@@ -128,16 +133,16 @@ try {
       const tag = `${css(size)} text ${text}`
       const p = await open(size, { freedv: native('call heard', { selected: false }), text })
       const ssb = await app.settle(p, READ)
-      const pressed = await press(p, 'FreeDV')
-      check(pressed, `${tag}: the FreeDV button takes the press`)
+      const pressed = await press(p, 'RADEV2')
+      check(pressed, `${tag}: the RADEV2 button takes the press`)
       const pane = await app.settle(p, PANE)
       const fdv = await app.settle(p, READ)
       check(moved(ssb, fdv).length === 0, `${tag}: nothing moved`, moved(ssb, fdv).join('; '))
       const m = await p.evaluate(MODES)
       check(m && m.n === 6 && m.bad.length === 0 && !m.side, `${tag}: six mode buttons inside their group (${m?.rows} row(s))`, JSON.stringify(m))
-      check(pane && pane.cut.length === 0 && pane.over.length === 0 && !pane.wide, `${tag}: no label cut`, JSON.stringify(pane))
+      check(pane && pane.cut.length === 0 && pane.over.length === 0 && !pane.wide && !/CUT/.test(pane.title), `${tag}: no label cut`, JSON.stringify(pane))
       if (size !== BELOW_FLOOR) check(pane?.status, `${tag}: the status line is in view`)
-      console.log(`       ${tag}: status ${pane?.status ? 'whole' : 'not in view'}, signal ${pane?.signal ? 'whole' : 'not in view'}; pane ${pane?.body} px of ${pane?.need}`)
+      console.log(`       ${tag}: title's rest ${pane?.title}; status ${pane?.status ? 'whole' : 'not in view'}, signal ${pane?.signal ? 'whole' : 'not in view'}; pane ${pane?.body} px of ${pane?.need}`)
       check(await p.evaluate(STOP), `${tag}: Stop TX is topmost and live`)
       await p.close()
     }), 3)
@@ -158,7 +163,7 @@ try {
         await p.evaluate(`localStorage.setItem('probe.freedv', ${JSON.stringify(JSON.stringify(native(name)))})`)
         await sleep(1200)
         const m = await app.settle(p, PANE)
-        check(m && m.cut.length === 0 && m.over.length === 0 && !m.wide, `${locale}: ${name}`, JSON.stringify(m))
+        check(m && m.cut.length === 0 && m.over.length === 0 && !m.wide && !/CUT/.test(m.title), `${locale}: ${name}`, JSON.stringify(m))
       }
       const six = await p.evaluate(MODES)
       check(six && six.n === 6 && six.bad.length === 0 && !six.side, `${locale}: the mode buttons`, JSON.stringify(six))
@@ -169,7 +174,7 @@ try {
     await pool(LOCALES.map((locale) => async () => {
       const p = await open(FLOOR, { freedv: native('call heard'), locale, text: 'larger' })
       const m = await app.settle(p, PANE)
-      check(m && m.status && m.signal && m.cut.length === 0 && m.over.length === 0, `${locale}: a call heard`, JSON.stringify(m))
+      check(m && m.status && m.signal && !/CUT/.test(m.title) && m.cut.length === 0 && m.over.length === 0, `${locale}: a call heard`, JSON.stringify(m))
       await p.close()
     }), 3)
 
@@ -184,6 +189,8 @@ try {
     check(m.side || m.bad.length > 0, 'control: six buttons held in one line are caught by (c)')
     await plant('.fdv-status * { max-width: 3em !important; white-space: nowrap !important; overflow: hidden !important }')
     check((await app.settle(c, PANE)).cut.length > 0, 'control: a cut label is caught by (d)')
+    await plant('.pane-title-long { flex: none !important; flex-wrap: nowrap !important; width: 9em !important }')
+    check(/CUT/.test((await app.settle(c, PANE)).title), 'control: a title cut through is caught by (d)')
     await c.close()
   }
 

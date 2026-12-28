@@ -2567,6 +2567,22 @@ button.nb-chip:hover {
   letter-spacing: var(--label-tracking, 0.04em);
   color: var(--label-color, var(--text-dim));
 }
+/* A title with more to it: one line high, and what does not fit beside the name wraps out of it, so the rest of the
+   name is there whole or not at all and the name itself is never cut. */
+.pane-title-long {
+  display: flex;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  gap: 0 0.4em;
+  min-width: 0;
+  height: 1.4em;
+  line-height: 1.4;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.pane-title-long > :first-child {
+  flex: none;
+}
 /* A SLOT'S TABS (several panes in one slot, features/connectConfig `tabs`): in the title's place and in
    its face, one button per pane, the shown one in ink over an accent rule. A narrow slot's tabs WRAP
    onto a second line rather than clip or scroll sideways, so every pane in the slot stays one click

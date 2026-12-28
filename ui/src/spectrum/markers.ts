@@ -275,7 +275,7 @@ export interface FreedvMark {
   hi: number
   signal: number | null
 }
-const FREEDV_PLATE = 'FREEDV'
+const FREEDV_PLATE = 'RADEV2'
 
 /** Draw FreeDV's band: a light fill between dashed edges, a line at its middle, its name, and a pointer at the top
  *  where the signal heard has its own middle. `text` is the plates' unit, `scale` the graphics'. */

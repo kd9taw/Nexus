@@ -26,6 +26,10 @@ export interface FreedvActions {
   startAgain: () => Promise<AppSnapshot | void>
 }
 
+/** The mode's name on the screen, a token: the FreeDV team's name for the signal. "FreeDV" is their own program, and
+ *  the log's name for the mode. */
+export const RADEV2 = 'RADEV2'
+
 /** FreeDV's signal in the audio: 1.5 kHz wide about 1500 Hz. */
 export const FREEDV_BAND = { loHz: 750, centreHz: 1500, hiHz: 2250 } as const
 /** The Signal bar's ends, in dB. */
