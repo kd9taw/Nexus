@@ -258,11 +258,10 @@ done
 appimage=$(find "$REPO/src-tauri/target/release/bundle/appimage" -name '*.AppImage' -print -quit \
   2>/dev/null || true)
 # The FreeDV helper is looked up in the finished packages themselves, and started from them.
-freedv_in() { bash "$REPO/scripts/check-freedv-package.sh" "$1" "$REPO/src-tauri/resources/freedv/nexus-freedv"; }
 deb=$(ls -t "$REPO/src-tauri/target/release/bundle/deb"/*.deb | head -1)
 debdir=$(mktemp -d)
 dpkg-deb -x "$deb" "$debdir" || die "could not unpack the .deb"
-freedv_in "$debdir"
+bash "$REPO/scripts/check-freedv-package.sh" "$debdir" "$REPO/src-tauri/resources/freedv/nexus-freedv"
 rm -rf "$debdir"
 if [ -z "$appimage" ]; then
   ok "no AppImage in this bundle set (.deb-only build) — nothing to repack or sign"
@@ -453,7 +452,8 @@ else
 fi
 rm -rf "$work/squashfs-root"
 ( cd "$work" && "$appimage" --appimage-extract >/dev/null ) || die "could not unpack the finished AppImage"
-freedv_in "$work/squashfs-root"
+# Not compared with the built one: linuxdeploy writes a library path into every program it packs.
+bash "$REPO/scripts/check-freedv-package.sh" "$work/squashfs-root"
 rm -rf "$work"
 
 # --- Sign, now that the bytes are final ---------------------------------------------------------

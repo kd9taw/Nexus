@@ -6,7 +6,8 @@
 #
 # In an unpacked package: exactly one, where Nexus looks for it (resources/freedv/), with the license
 # texts of licenses/freedv/ beside it, and byte for byte the one that was built, where that is given
-# (not on macOS, where signing changes it). Of the program: its size, the libraries it loads, and,
+# (not for macOS, where signing changes it, nor for an AppImage, whose tool writes a library path into
+# it). Of the program: its size, the libraries it loads, and,
 # where this machine can run it, its own word on its version and its answer to Nexus's first message.
 # A Windows program is started only on Windows.
 #

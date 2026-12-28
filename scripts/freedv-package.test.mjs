@@ -137,8 +137,11 @@ test('each build script stages the helper before the bundler runs, and looks in 
     assert.ok(stages > 0 && bundles > stages, `${file} does not stage it before it bundles`);
     if (looksAfter) assert.ok(text.lastIndexOf('check-freedv-package.sh') > bundles, `${file} does not look in the package`);
   }
-  // Both packages of the Linux build: the .deb and the finished AppImage.
-  assert.equal(code('scripts/build-linux.sh').match(/^\s*freedv_in "/gm).length, 2);
+  // Both packages of the Linux build: the .deb and the finished AppImage. In the AppImage the program
+  // is not byte for byte the built one: linuxdeploy writes a library path into it.
+  const linux = code('scripts/build-linux.sh');
+  assert.match(linux, /check-freedv-package\.sh" "\$debdir" "\$REPO\/src-tauri\/resources\/freedv\/nexus-freedv"\n/);
+  assert.match(linux, /check-freedv-package\.sh" "\$work\/squashfs-root"\n/);
   // The Raspberry Pi's come out of the same script.
   assert.match(code('scripts/Dockerfile.pi'), /\.\/scripts\/build-linux\.sh/);
   assert.match(code('scripts/deb-install-test.sh'), /"\$freedv" --version/);
