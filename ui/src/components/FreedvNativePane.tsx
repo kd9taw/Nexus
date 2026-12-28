@@ -88,6 +88,7 @@ function statusWords(n: FreedvNative, status: FreedvStatusKind, now: number): st
 /** Why FreeDV cannot transmit, in words: the pane's notice, and the Phone screen's message on a press of PTT. */
 export function refusalWords(why: NonNullable<FreedvNative['refusal']>): string {
   switch (why) {
+    case 'notYet': return t('client.refused.transmitNotYet')
     case 'licence': return t('phone.freedvNative.refusal.licence')
     case 'txOff': return t('phone.freedvNative.refusal.txOff')
     case 'noCall': return t('phone.freedvNative.refusal.noCall')

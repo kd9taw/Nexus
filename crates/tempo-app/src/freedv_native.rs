@@ -80,7 +80,8 @@ pub struct FreedvNativeDto {
     pub over_start_unix: Option<i64>,
     pub call_sent: bool,
     pub short_over_unix: Option<i64>,
-    pub refusal: Option<String>,
+    /// Why a press of PTT is refused now, whatever the licence says.
+    pub refusal: Option<FreedvTxRefusal>,
     /// The FreeDV channels of the band in use. Empty until the band plan has them.
     pub channels: Vec<FreedvChannelDto>,
 }
@@ -90,6 +91,19 @@ pub struct FreedvNativeDto {
 pub enum FreedvTxState {
     #[default]
     Idle,
+}
+
+/// Why a press of PTT is refused in FreeDV. The words are the screen's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FreedvTxRefusal {
+    /// This Nexus cannot transmit FreeDV yet. The only one so far.
+    NotYet,
+    Licence,
+    TxOff,
+    NoCall,
+    NotRunning,
+    NoMic,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -232,7 +246,11 @@ impl Link {
     }
 
     /// For the snapshot. `None`: this station runs no receive thread for it.
-    pub(crate) fn dto(&self, speaker_on: bool) -> Option<FreedvNativeDto> {
+    pub(crate) fn dto(
+        &self,
+        speaker_on: bool,
+        refusal: Option<FreedvTxRefusal>,
+    ) -> Option<FreedvNativeDto> {
         let s = self.lock();
         s.provided.then(|| FreedvNativeDto {
             selected: self.selected(),
@@ -240,6 +258,7 @@ impl Link {
             hear_band: s.want.hear_band,
             speaker_on,
             mic_ok: true,
+            refusal,
             ..s.shown.clone()
         })
     }

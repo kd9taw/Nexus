@@ -66,6 +66,7 @@ export const freedvStates = (now: number): Record<string, Partial<FreedvNative>>
   'first seconds of an over': { txState: 'onAir', overStartUnix: now - 2, heard: HEARD(now) },
   transmitting: { txState: 'onAir', overStartUnix: now - 7, callSent: true, heard: HEARD(now) },
   'over too short': { shortOverUnix: now - 1 },
+  'refused: not yet': { refusal: 'notYet' },
   'refused: licence': { refusal: 'licence' },
   'refused: TX off': { refusal: 'txOff' },
   'refused: no call': { refusal: 'noCall' },

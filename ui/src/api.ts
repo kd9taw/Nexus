@@ -6998,6 +6998,7 @@ export type PttRefusal =
   | 'notPhone'
   | 'txDisabled'
   | 'outsideLicence'
+  | 'freedvNotYet'
   | 'onMemory'
   | 'vfoB'
   | 'vfoA'

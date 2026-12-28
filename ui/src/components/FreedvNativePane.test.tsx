@@ -54,6 +54,7 @@ describe('each state says its sentence, with at most one button', () => {
     ['first seconds of an over', 'Transmitting 0:02', 'goes out after 3 more s of talking', []],
     ['transmitting', 'Transmitting 0:07', 'sent ✓', []],
     ['over too short', 'Listening. No RADEV2 signal.', 'That over was too short to carry your call. Say it by voice.', []],
+    ['refused: not yet', 'Listening. No RADEV2 signal.', 'That transmission is not available from this computer yet.', []],
     ['refused: licence', 'Listening. No RADEV2 signal.', 'Cannot transmit: outside your licence for voice on this frequency.', []],
     ['refused: TX off', 'Listening. No RADEV2 signal.', 'Cannot transmit: TX is off.', []],
     ['refused: no call', 'Listening. No RADEV2 signal.', 'Cannot transmit: set your callsign in Settings first. RADEV2 sends it with your voice.', []],
@@ -66,7 +67,7 @@ describe('each state says its sentence, with at most one button', () => {
   })
 
   it('the table above covers every state of the kit', () => {
-    expect(Object.keys(STATES)).toHaveLength(23)
+    expect(Object.keys(STATES)).toHaveLength(24)
   })
 
   it('a notice stands directly under the status line, at most two, what stops a transmission first', () => {

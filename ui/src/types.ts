@@ -7709,8 +7709,8 @@ export interface FreedvNative {
   callSent: boolean
   /** When an over ended before it had carried the call. */
   shortOverUnix: number | null
-  /** Why FreeDV cannot transmit now. */
-  refusal: 'licence' | 'txOff' | 'noCall' | 'notRunning' | 'noMic' | null
+  /** Why FreeDV cannot transmit now. `notYet`: this Nexus only receives it. */
+  refusal: 'notYet' | 'licence' | 'txOff' | 'noCall' | 'notRunning' | 'noMic' | null
   /** The FreeDV channels of the band the dial is on. `allowed`: the licence covers the channel. */
   channels: { mhz: number; allowed: boolean }[]
 }

@@ -406,6 +406,7 @@ describe('RADEV2 is the mode and its panel is not on the board: one line with a 
     showBoard('phone', SIMPLE)
     expect(talk({ refusal: 'noMic' })).toEqual({ said: ['Cannot transmit: no microphone.'], asked: [true] })
     expect(talk({ refusal: 'notRunning' }).said).toEqual(['Cannot transmit: RADEV2 is not running.'])
+    expect(talk({ refusal: 'notYet' })).toEqual({ said: ['That transmission is not available from this computer yet.'], asked: [true] })
     expect(talk({ refusal: null }), 'nothing refused').toEqual({ said: [], asked: [true] })
     expect(talk({ refusal: 'noMic', selected: false }).said, 'SSB').toEqual([])
     // And where the pane is on the board: it may be a tab behind another.

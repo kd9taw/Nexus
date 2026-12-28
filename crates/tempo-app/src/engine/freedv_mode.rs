@@ -1,11 +1,17 @@
 //! FreeDV inside Nexus as Phone's mode: what the operator picks, RECEIVE ONLY. The sound goes past
-//! the engine ([`crate::freedv_native`]); nothing here arms, keys or stops a transmission.
+//! the engine ([`crate::freedv_native`]).
+//!
+//! ⛔ While it is the mode nothing but Tune keys the radio ([`Engine::freedv_tx_refusal`]): the radio
+//! is on USB, and any key would send plain USB voice. What is on the air at the pick ends. A release
+//! and every stop are never asked about it.
 //!
 //! While it is the mode the radio is on USB, on every band, by the same transient pick a press on
 //! USB makes ([`Engine::request_sideband_override`]), so the licence rules and the radio both see
-//! what is really set. Any other pick of a mode ends it. A change of band or radio does not.
+//! what is really set. Any other pick of a mode ends it, and so does a tune to where the radio is
+//! put in FM. A change of band or radio does not.
 
-use super::Engine;
+use super::{Engine, TxOwner};
+use crate::freedv_native::FreedvTxRefusal;
 use crate::settings::OperatingMode;
 
 /// The squelch may be set between these, in dB.
@@ -24,7 +30,11 @@ impl Engine {
         }
         if on {
             self.request_sideband_override(Some("USB"));
+            // An FM channel's hold is stronger than a pick (`rig_mode_effective`).
+            self.fm_channel = false;
+            self.fm_channel_kept = false;
             self.freedv_native.select(true);
+            self.end_keys_for_freedv();
             self.freedv_tick();
         } else {
             self.request_sideband_override(None);
@@ -49,10 +59,51 @@ impl Engine {
         self.freedv_native.ask_to_start_again();
     }
 
-    /// The sideband Phone goes to when the pick of one ends with a change of band or radio: none, the
-    /// band's own, but USB in FreeDV.
-    pub(super) fn sideband_after_a_change(&self) -> Option<String> {
+    /// Why nothing but Tune may key the radio, while FreeDV is the mode of the Phone section. A term
+    /// of [`Engine::tx_allowed`], so every way of keying asks it, at the press and on every tick.
+    pub(super) fn freedv_tx_refusal(&self) -> Option<FreedvTxRefusal> {
+        (self.settings.operating_mode == OperatingMode::Phone && self.freedv_native.selected())
+            .then_some(FreedvTxRefusal::NotYet)
+    }
+
+    /// FreeDV is the mode from now: what holds the transmitter ends, so that it does not key again
+    /// when FreeDV is left, and so does a voice memory a program had the radio play. Not a Tune.
+    pub(super) fn end_keys_for_freedv(&mut self) {
+        if self.freedv_tx_refusal().is_none() {
+            return;
+        }
+        // The PTTs by themselves: Tune hides them from the arbiter.
+        let held = self.manual_ptt || self.broker_ptt;
+        if held || self.tx_owner().is_some_and(|o| o != TxOwner::Tune) {
+            self.halt_tx_for_context_change("RADEV2 picked");
+        }
+        if std::mem::take(&mut self.program_voice_mem_sent) {
+            self.voice_mem_halt = true;
+        }
+    }
+
+    /// The sideband Phone goes to when the pick of one ends with a change of band or radio, to
+    /// `dial_mhz`: none, the band's own, but USB in FreeDV. Where Phone is in FM, FreeDV ends.
+    pub(super) fn sideband_after_a_change(&mut self, dial_mhz: f64) -> Option<String> {
+        if self.settings.phone_fm_at(dial_mhz) {
+            self.end_freedv_for_fm();
+        }
         self.freedv_native.selected().then(|| "USB".to_string())
+    }
+
+    /// The dial goes to `dial_mhz` in the same band: FreeDV ends there too when Phone comes into FM.
+    pub(super) fn freedv_moves_within_the_band(&mut self, dial_mhz: f64) {
+        let fm = |mhz| self.settings.phone_fm_at(mhz);
+        if fm(dial_mhz) && !fm(self.settings.dial_mhz) {
+            self.end_freedv_for_fm();
+        }
+    }
+
+    /// The radio goes to FM, where there is no FreeDV.
+    pub(super) fn end_freedv_for_fm(&mut self) {
+        if self.freedv_native.selected() {
+            self.drop_phone_mode_pick();
+        }
     }
 
     /// Something else is worked now, in its own mode: the operator's pick for Phone ends, and FreeDV.
@@ -137,13 +188,19 @@ mod tests {
         assert_eq!(e.rig_mode_effective(), "LSB", "the band's own again");
 
         type End = fn(&mut Engine);
-        let ends: [(&str, End); 6] = [
+        let ends: [(&str, End); 7] = [
             ("USB", |e| e.request_sideband_override(Some("USB"))),
             ("LSB", |e| e.request_sideband_override(Some("LSB"))),
             ("AM", |e| e.request_sideband_override(Some("AM"))),
             ("automatic", |e| e.request_sideband_override(None)),
             ("a spot", |e| e.work_spot("phone", 7.2, "40m")),
             ("SSTV", |e| e.sstv_tune(7.171, "40m", "LSB")),
+            // On the same band, and last: it leaves Phone in FM.
+            ("a repeater", |e| {
+                e.set_frequency(144.24, "2m", "USB");
+                assert!(shown(e).selected);
+                e.repeater_tune(146.94, "minus", 600_000, 100.0).unwrap();
+            }),
         ];
         for (what, end) in ends {
             e.select_freedv(true);
@@ -175,6 +232,12 @@ mod tests {
         e.set_aprs_on_air(false);
         e.freedv_tick();
         assert!(!e.freedv_native.want().own_tx);
+        // What the radio still gives of an over of our own just after it.
+        for (until, own) in [(u64::MAX, true), (0, false)] {
+            e.own_tx_rx_quiet_until_ms = until;
+            e.freedv_tick();
+            assert_eq!(e.freedv_native.want().own_tx, own);
+        }
 
         e.sstv_screen = true;
         e.freedv_tick();

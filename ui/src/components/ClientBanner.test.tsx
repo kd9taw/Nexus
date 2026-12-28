@@ -552,6 +552,7 @@ describe('why a PTT press here did not key the station (the client-status refusa
       ['notPhone', EN['client.ptt.refusal.notPhone']],
       ['txDisabled', EN['client.ptt.refusal.txDisabled']],
       ['outsideLicence', EN['client.ptt.refusal.outsideLicence']],
+      ['freedvNotYet', EN['client.refused.transmitNotYet']],
       ['onMemory', EN['txLock.onMemory']],
       ['vfoB', EN['txLock.vfoB']],
       ['vfoA', EN['txLock.vfoA']],

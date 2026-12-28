@@ -10469,6 +10469,11 @@ impl Settings {
         self.rig_mode_at(self.dial_mhz, &self.sideband)
     }
 
+    /// The station's Phone mode is FM, and `dial_mhz` is where FM is used ([`Self::rig_mode_at`]).
+    pub(crate) fn phone_fm_at(&self, dial_mhz: f64) -> bool {
+        self.phone_mode.eq_ignore_ascii_case("fm") && dial_mhz >= 29.0
+    }
+
     /// Resolve the existing section policy for a proposed dial without changing
     /// settings. Remote preparation and the native loop share this decision.
     pub(crate) fn rig_mode_at(&self, dial_mhz: f64, sideband: &str) -> String {
@@ -10487,10 +10492,7 @@ impl Settings {
         // is the same "force the correct thing for this band" rule the sideband
         // convention below already applies. Pinned by
         // `fm_does_not_follow_the_operator_down_to_hf`.
-        if self.operating_mode == OperatingMode::Phone
-            && self.phone_mode.eq_ignore_ascii_case("fm")
-            && dial_mhz >= 29.0
-        {
+        if self.operating_mode == OperatingMode::Phone && self.phone_fm_at(dial_mhz) {
             return "FM".to_string(); // FM voice (10 m FM segment, VHF/UHF simplex + repeaters)
         }
         // WHICH SIDE the section policy below works on. Two different questions,

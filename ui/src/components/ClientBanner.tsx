@@ -133,6 +133,7 @@ function refusalLine(refusal: PttRefusal): string {
     case 'notPhone': return t('client.ptt.refusal.notPhone')
     case 'txDisabled': return t('client.ptt.refusal.txDisabled')
     case 'outsideLicence': return t('client.ptt.refusal.outsideLicence')
+    case 'freedvNotYet': return t('client.refused.transmitNotYet')
     case 'onMemory': return t('txLock.onMemory')
     case 'vfoB': return t('txLock.vfoB')
     case 'vfoA': return t('txLock.vfoA')
