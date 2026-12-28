@@ -24,7 +24,7 @@ In FreeDV 3.0, open **Settings ▸ Edit Settings…** and its **Radio** tab. In 
 - **Serial Device (or hostname:port):** type the address shown in Nexus under
   **Settings ▸ Other programs ▸ Programs that use this radio (rigctld)**
   (`127.0.0.1:4532` unless you changed the sharing port).
-- **PTT: via CAT (Hamlib).** Then FreeDV's key goes through Nexus, and every Nexus transmit guard
+- **PTT uses:** pick **CAT**. Then FreeDV's key goes through Nexus, and every Nexus transmit guard
   still applies: Enable TX, your licence class and Stop. Nexus's **Other programs may key transmit**
   switch (same section, on by default) must stay on.
 
@@ -63,7 +63,8 @@ the radio in LSB there and refuses FreeDV's request for USB. In this order:
 
 1. Go to the band in Nexus.
 2. On the Phone screen, pick **USB** in the mode buttons instead of **AUTO**.
-3. Press **Start** in FreeDV.
+3. Press **Start** in FreeDV. FreeDV then moves the radio to the frequency it last used: if that is
+   on another band, go back to your band and pick **USB** again.
 
 The pick lasts until you change bands, and also ends if you switch radios or click a spot. Pick USB
 again each time you come to one of these bands, also when you picked the band in FreeDV. **Check
@@ -175,17 +176,17 @@ The list is this session's only; Nexus does not keep it.
 
 ## 7. Where FreeDV is: the channels
 
-These are the frequencies FreeDV's own app lists as where FreeDV stations are, as the dial reads.
+These are the HF frequencies FreeDV's own app lists as where FreeDV stations are, as the dial reads.
 Below 10 MHz the two versions show different dials for the same place: 3.0 uses USB, so its dial is
 3 kHz lower than the LSB dial of 2.4. The signal is centred 1.5 kHz from either.
 
 | Band | FreeDV 3.0, USB | FreeDV 2.4 | Note |
 |---|---|---|---|
-| 160 m | 1.867 | 1.870 LSB | |
+| 160 m | 1.867 | 1.870 LSB | Europe, Africa and the rest of Region 1: only if your country allows 160 m above 1.850 |
 | 80 m | 3.622, 3.640, 3.690, 3.694 | 3.625, 3.643, 3.693, 3.697 LSB | US: Extra class only |
-| 80 m | 3.800 | 3.803 LSB | US: Advanced and Extra; with 2.4 also General |
-| 60 m | 5.4035 | 5.4035 USB | the US channel centred on 5405.0 kHz |
-| 60 m | 5.3685 | 5.3685 USB | not a US channel; 60 m differs by country |
+| 80 m | 3.800 | 3.803 LSB | **Not in Europe, Africa and the rest of Region 1: 80 m ends at 3.800 there, and this signal is above it, with 3.0 and with 2.4.** US: Advanced and Extra; with 2.4 also General |
+| 60 m | 5.4035 | 5.4035 USB | the US channel centred on 5405.0 kHz; above the worldwide 60 m band |
+| 60 m | 5.3685 | 5.3685 USB | not a US channel; above the worldwide 60 m band |
 | 40 m | 7.174 | 7.177 LSB | US: Advanced and Extra; Nexus refuses a General here |
 | 40 m | 7.194 | 7.197 LSB | US: General, Advanced and Extra |
 | 20 m | **14.236**, 14.240 | the same, USB | 14.236 is FreeDV's 20 m centre |
@@ -193,6 +194,18 @@ Below 10 MHz the two versions show different dials for the same place: 3.0 uses 
 | 15 m | 21.313 | the same, USB | |
 | 12 m | 24.933 | the same, USB | |
 | 10 m | 28.330, 28.720 | the same, USB | US: Nexus refuses a Novice or Technician here |
+
+**Outside the US, check the band edge yourself.** FreeDV's list is the same all over the world, and
+the bands are not. With **Outside the US** as your licence, Nexus does not stop you from transmitting
+outside your band. The table names the channels that are outside the band in a whole region:
+
+- **Region 1** is Europe, Africa, the Middle East and northern Asia. There 80 m is 3.500 to 3.800,
+  and the international 160 m band is 1.810 to 1.850. Some countries allow 160 m up to 2.000.
+- **60 m** is 5.3515 to 5.3665 in most of the world. Both FreeDV channels are above that, so use one
+  only if your country allows that frequency.
+
+The other channels are inside the band in all three regions, but your own country's rules can be
+narrower.
 
 **With a US General class set in Nexus,** FreeDV 3.0 can transmit on 40 m at 7.194, not at 7.174, and
 on none of the 80 m channels. Phone for a General begins at 7.175 and at 3.800. Nexus cannot hear

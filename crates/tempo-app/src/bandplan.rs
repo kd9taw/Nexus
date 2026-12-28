@@ -357,7 +357,15 @@ pub fn sstv_band_plan() -> Vec<BandChannel> {
 /// phone segment, and the gate refuses a US General on 3.800 and 7.174 too, whose dials stand at and
 /// below a General phone edge; their notes say so.
 ///
-/// ⚠️ 60 m DIFFERS BY COUNTRY, and this is the one place the list does. 5.4035 is the US channel
+/// ⚠️ FreeDV's list is one list for the whole world, and four of its channels are outside the band
+/// somewhere (ITU Radio Regulations Article 5, the IARU's "Amateur and Amateur-Satellite Service
+/// Spectrum" table). In IARU Region 1 (Europe, Africa, the Middle East and northern Asia) 80 m ends
+/// at 3.800, so the signal of the 3.800 channel is above the band, and the 160 m allocation is
+/// 1.810-1.850, so 1.867 is there only by a country's own rules. Both 60 m channels are above the
+/// worldwide 5351.5-5366.5 kHz segment, in every region. Their notes say so, and
+/// `freedv_channels_outside_a_regions_band_say_so` works them all out.
+///
+/// ⚠️ 60 m DIFFERS BY COUNTRY, and what a US station is offered follows it. 5.4035 is the US channel
 /// centred on 5405.0 kHz (dial = centre − 1.5 kHz). 5.3685 is in neither a US channel nor the US
 /// 5351.5–5366.5 kHz segment, so a US station (`us_station`, from [`is_us_callsign`]) is not
 /// offered it; everyone else gets both, with a note to check their own band plan.
@@ -369,7 +377,15 @@ pub fn freedv_band_plan(us_station: bool) -> Vec<BandChannel> {
     let extra =
         "a FreeDV channel (FreeDV's own frequency list) - US Extra class only (phone below 3.700)";
     let mut plan = vec![
-        ch("160m", "HF", 1.867, "USB", "160 m · FreeDV", n),
+        ch(
+            "160m",
+            "HF",
+            1.867,
+            "USB",
+            "160 m · FreeDV",
+            "a FreeDV channel (FreeDV's own frequency list) - in Europe, Africa and the rest of IARU \
+             Region 1 only where your country allows 160 m above 1.850",
+        ),
         ch("80m", "HF", 3.622, "USB", "80 m · FreeDV 3.622", extra),
         ch("80m-2", "HF", 3.640, "USB", "80 m · FreeDV 3.640", extra),
         ch("80m-3", "HF", 3.690, "USB", "80 m · FreeDV 3.690", extra),
@@ -383,8 +399,9 @@ pub fn freedv_band_plan(us_station: bool) -> Vec<BandChannel> {
             3.800,
             "USB",
             "80 m · FreeDV 3.800",
-            "a FreeDV channel (FreeDV's own frequency list) - not for a US General: Nexus also \
-             judges the LSB side, which reaches below 3.800",
+            "a FreeDV channel (FreeDV's own frequency list) - not in Europe, Africa or the rest of \
+             IARU Region 1: 80 m ends at 3.800 there and this signal is above it; not for a US \
+             General: Nexus also judges the LSB side, which reaches below 3.800",
         ),
         ch(
             "60m",
@@ -393,7 +410,8 @@ pub fn freedv_band_plan(us_station: bool) -> Vec<BandChannel> {
             "USB",
             "60 m · FreeDV 5.4035",
             "a FreeDV channel (FreeDV's own frequency list) - the US channel centred on 5405.0 kHz; \
-             60 m is USB, and differs country to country - check your own band plan",
+             above the worldwide 60 m band (5.3515-5.3665), and 60 m differs country to country - \
+             check your own band plan; 60 m is USB",
         ),
         ch(
             "60m-2",
@@ -401,8 +419,9 @@ pub fn freedv_band_plan(us_station: bool) -> Vec<BandChannel> {
             5.3685,
             "USB",
             "60 m · FreeDV 5.3685",
-            "a FreeDV channel (FreeDV's own frequency list) - not a US channel; 60 m is USB, and \
-             differs country to country - check your own band plan",
+            "a FreeDV channel (FreeDV's own frequency list) - not a US channel; above the \
+             worldwide 60 m band (5.3515-5.3665), and 60 m differs country to country - check your \
+             own band plan; 60 m is USB",
         ),
         // ⚠️ US General phone begins at 7.175, 1 kHz above this dial. The gate does not know where in
         // the sideband a program puts its audio, so it judges from the dial up and refuses a
@@ -1866,6 +1885,66 @@ mod tests {
                 c.note
             );
         }
+    }
+
+    /// FreeDV's list is the same all over the world, and the amateur bands are not. Each channel's
+    /// signal (0.8 to 2.3 kHz above the dial) is held against the amateur allocation of the three
+    /// regions (ITU Radio Regulations Article 5, as the IARU's "Amateur and Amateur-Satellite
+    /// Service Spectrum" of January 2020 prints it), and one outside it names the region.
+    #[test]
+    fn freedv_channels_outside_a_regions_band_say_so() {
+        // Band, then Region 1, 2 and 3 in kHz.
+        let same = |lo: f64, hi: f64| [(lo, hi); 3];
+        let bands = [
+            (
+                "160m",
+                [(1810.0, 1850.0), (1800.0, 2000.0), (1800.0, 2000.0)],
+            ),
+            (
+                "80m",
+                [(3500.0, 3800.0), (3500.0, 4000.0), (3500.0, 3900.0)],
+            ),
+            ("60m", same(5351.5, 5366.5)),
+            (
+                "40m",
+                [(7000.0, 7200.0), (7000.0, 7300.0), (7000.0, 7200.0)],
+            ),
+            ("20m", same(14000.0, 14350.0)),
+            ("17m", same(18068.0, 18168.0)),
+            ("15m", same(21000.0, 21450.0)),
+            ("12m", same(24890.0, 24990.0)),
+            ("10m", same(28000.0, 29700.0)),
+        ];
+        let mut outside = Vec::new();
+        for c in freedv_band_plan(false) {
+            let name = c.band.split('-').next().unwrap();
+            let (_, regions) = bands.iter().find(|(b, _)| *b == name).expect("a band");
+            let khz = c.dial_mhz * 1000.0;
+            let out: Vec<usize> = (1..=3)
+                .filter(|r| {
+                    let (lo, hi) = regions[r - 1];
+                    khz + 0.8 < lo || khz + 2.3 > hi
+                })
+                .collect();
+            let says = match out.as_slice() {
+                [] => !c.note.contains("Region") && !c.note.contains("worldwide"),
+                [1] => c.note.contains("Europe, Africa") && c.note.contains("Region 1"),
+                _ => c.note.contains("above the worldwide 60 m band"),
+            };
+            assert!(says, "{} is outside {out:?}: {}", c.dial_mhz, c.note);
+            if !out.is_empty() {
+                outside.push((c.dial_mhz, out));
+            }
+        }
+        assert_eq!(
+            outside,
+            [
+                (1.867, vec![1]),
+                (3.800, vec![1]),
+                (5.4035, vec![1, 2, 3]),
+                (5.3685, vec![1, 2, 3]),
+            ]
+        );
     }
 
     /// 14.236 stays an SSTV channel (images are sent there), and its note says it is FreeDV's
