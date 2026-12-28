@@ -96848,10 +96848,20 @@ mod logged_frequency_tests {
                     })
                 });
             }
-            log_one(&mut e, &c);
             e
         };
-        let (plain, graded) = (station(false), station(true));
+        // Each is logged by the computer's clock, to the second: a pair that a second came between is
+        // logged again, so that everything can be compared, the time too.
+        let pair = || {
+            let (mut plain, mut graded) = (station(false), station(true));
+            log_one(&mut plain, &c);
+            log_one(&mut graded, &c);
+            (plain, graded)
+        };
+        let (plain, graded) = (0..10)
+            .map(|_| pair())
+            .find(|(p, g)| last_row(p).when_unix == last_row(g).when_unix)
+            .expect("both logged in one second, in one of ten tries");
         let whole = |e: &Engine| {
             e.export_log("cabrillo")
                 .expect("a Cabrillo entry")
