@@ -464,7 +464,9 @@ const MIGRATED = [
   'components/osn/OsnBandsPane.tsx',
   'components/osn/OsnDxccPane.tsx',
   'components/osn/OsnReachPane.tsx',
+  'components/osn/ReportCardView.tsx',
   'features/osnFigures.ts',
+  'features/osnCard.ts',
   'components/BestTimesCard.tsx',
   // The flare / proton overlay on a path and the outlook's "now" line (solar paths and outlook).
   'features/pathNow.ts',
@@ -1096,6 +1098,9 @@ const MIGRATED = [
   'features/widgets/radio/radioBoards.tsx',
   'components/radioScreen.tsx',
   'components/VfoBPanel.tsx',
+  // A screen in a window of its own, and what a window that shows the Logbook holds for it.
+  'features/popOutScreens.ts',
+  'features/logbookHost.ts',
 ]
 
 /**

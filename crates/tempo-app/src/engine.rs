@@ -17181,7 +17181,29 @@ impl Engine {
                 .is_some_and(|m| m.eq_ignore_ascii_case("am"))
     }
 
+    /// The phone mode a contact logged by hand starts on: "fm", "am" or "ssb", for the status
+    /// (`RadioStatus::phone_mode`). In Phone it is what the radio is COMMANDED
+    /// ([`Self::rig_mode_effective`]), not the saved `phone_mode`: a pick in the Mode panel, the
+    /// 29 MHz floor, a held FM channel and a satellite all leave that one as it was. A mode turned
+    /// at the radio itself is not taken up here, as it is nowhere else.
     ///
+    /// AM is asked of the pick, not of the word: while an image is being sent the word is a DATA
+    /// one, and the operator's voice mode is still AM. Outside Phone it is the saved mode, which
+    /// nothing reads there. DISPLAY ONLY: nothing that commands or keys the radio asks this.
+    fn phone_log_mode(&self) -> String {
+        if self.settings.operating_mode != crate::settings::OperatingMode::Phone {
+            return self.settings.phone_mode.clone();
+        }
+        if matches!(self.rig_mode_effective().as_str(), "FM" | "PKTFM") {
+            "fm"
+        } else if self.am_in_force() {
+            "am"
+        } else {
+            "ssb"
+        }
+        .to_string()
+    }
+
     /// THE OPERATOR'S OWN SET, by a slider at the shack or in a browser, and so the one writer of
     /// [`Self::held_rf_power`]. Anything else that sets a power has a road of its own below.
     pub fn set_rf_power(&mut self, frac: f32) {
@@ -39183,6 +39205,7 @@ contact yourself."
         }
         .to_string();
         s.radio.keyboard_mode = self.keyboard_mode_name().to_string();
+        s.radio.phone_mode = self.phone_log_mode();
         s.radio.cw_wpm = self.settings.cw_wpm;
         s.radio.split_tx_mhz = self.split_tx_mhz;
         s.radio.split_waiting = self

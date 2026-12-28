@@ -45,9 +45,25 @@ A click on a group opens its buttons on a line under the toolbar; a second click
 | **Import** | **Import ADIF** (an ADIF, ADX or Cabrillo file; you see what the file holds before anything is written), **Sync confirmations** (a report you downloaded from the LoTW website) and **Import POTA** (a pota.app export; it adds park references to contacts you already have and never adds a contact) |
 | **Export** | The **from** and **to** dates, the **made as** and **ADIF for** pickers, **Export ADIF**, **Export selected** and **Export CSV**. When the log holds a park or summit activation, a picker for it and **Export activation**; when it holds contacts by more than one operator, **Export per operator** |
 | **Sync** | **Download confirmations** (LoTW and eQSL, whichever you have set up), **Fetch LoTW**, **Sync QRZ**, **Check confirmations** and **Mark on LoTW**. Two more appear only when there is something for them: **Check eQSL sent marks** and **Fix satellite uploads** |
-| **Tools** | **Check park states**, **Cards to send**, **Recently deleted**, **Clean up**, **Update from callbook** and **Purge log** |
+| **Tools** | **⧉ Pop out** (the Logbook in a window of its own), **Check park states**, **Cards to send**, **Recently deleted**, **Clean up**, **Update from callbook** and **Purge log** |
 
 Every exported file is saved in your Downloads folder.
+
+### The Logbook in a window of its own
+
+**Tools ▸ ⧉ Pop out** opens the Logbook in its own window, on a second monitor if you like. So does a
+right-click on **Logbook** in the list that opens under **Log** in the top bar. A right-click on
+**Log** itself opens the section you last used there; after Awards or Stats, Nexus says that
+screen has no window. The window opens where you last put it, and if it is open when you close Nexus
+it comes back at the next start.
+
+- Both windows show the same log, and a contact logged in either appears in both. If you save a
+  change to a contact that was changed in the other window meanwhile, Nexus refuses it and says so.
+- Columns and saved filters are shared: a change in one window reaches the other. The search, the
+  filter in use and the sort are each window's own.
+- **Log QSO** can stay open: its band, its frequency and its mode are
+  followed until you type a call or change one of the three yourself (see [Add or edit a QSO by hand](#add-or-edit-a-qso-by-hand)).
+- `Esc` in this window does not stop a transmission. Use **Stop TX** in the main window.
 
 ### The table
 
@@ -247,7 +263,17 @@ or state from your current settings, since they may not be what you used then.
 Press **Log QSO** for the manual entry form; the button reads **Close** while the form is
 open. It seeds the draft from **what you were actually running**: log a contact from the
 [Phone cockpit](phone.md) and the draft says SSB, from [CW](cw.md) it says CW — no more
-accidental "FT8" voice contacts. **QRZ**, beside the call, looks the station up and fills in
+accidental "FT8" voice contacts. In Phone it is SSB, FM or AM, whichever Nexus has put the radio
+in: by the Mode panel, Settings, a memory, a repeater, a satellite or Remote, and SSB again when a
+band change ends FM. A mode you turn at the radio itself is not taken up, so change it in the
+**Mode** box. Do the same when you tune a repeater, or work a satellite by voice, straight from FT8, CW
+or another mode without opening Phone: the form then still starts on that other mode. While the form is open, the band, frequency and mode are followed until you type a
+call or change one of the three yourself. What you type in those three stays for
+every contact you log after it, until you leave the Logbook or close its window. If you type a call,
+change band on the radio and then type another call over it, the contact is logged on the band the
+boxes still show. In the main window's Logbook the section (Phone, CW and so on) is the one you last
+opened in that window, and a QPSK31 contact starts as PSK31; the Logbook's own window takes both
+from the radio's section now. **QRZ**, beside the call, looks the station up and fills in
 its name and grid. **Log** saves the contact. To change a contact you already have, press its
 **✎**: the same form opens on it, with **Save** in place of Log.
 

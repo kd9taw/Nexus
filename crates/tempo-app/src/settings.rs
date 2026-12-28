@@ -8536,13 +8536,18 @@ impl Settings {
     /// ([`OsnSettings::consented`]): nothing leaves before that, whatever the switches say.
     pub fn osn_switches(&self, contest_session: bool) -> crate::osn::Switches {
         let identified = crate::osn::my_identity(&self.mycall, &self.mygrid).is_some();
-        let contest = self.fd_active || contest_session || self.unassisted_mode;
-        let allowed = identified && !contest && self.osn.consented;
+        let allowed = identified && !self.osn_contest(contest_session) && self.osn.consented;
         crate::osn::Switches {
             take_part: allowed && self.osn.take_part,
             show_scores: allowed && self.osn.show_scores,
             heard: allowed && self.osn.take_part && self.osn.send_heard,
         }
+    }
+
+    /// A contest, Field Day or an Unassisted entry is on, as [`Self::osn_switches`] says: nothing goes
+    /// to the Open Spotting Network then, a report card the operator presses for included.
+    pub fn osn_contest(&self, contest_session: bool) -> bool {
+        self.fd_active || contest_session || self.unassisted_mode
     }
 
     /// ⛔ Whether the Open Spotting Network's band figures may be asked for: the ONE function that

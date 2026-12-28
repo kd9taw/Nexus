@@ -45,6 +45,7 @@ pub mod logwrite;
 pub mod mic;
 pub mod needed_alert;
 pub mod osn;
+pub mod osn_card;
 pub mod osn_figures;
 pub mod osn_heard;
 pub mod osn_outbox;
@@ -312,6 +313,8 @@ impl AppState {
                 operating_mode: "digital".to_string(),
                 // The engine fills it from the Keyboard section's modem every snapshot.
                 keyboard_mode: String::new(),
+                // …and this one from the mode it commands in Phone.
+                phone_mode: String::new(),
                 rig_keyed: false,
                 hrd_link_up: None,
                 hrd_queued: 0,

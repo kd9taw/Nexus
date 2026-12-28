@@ -45,15 +45,16 @@ fn shared() -> &'static Mutex<Figures> {
 
 /// The real GET. Its client is built on first use, so a run that never asks never makes one. It
 /// follows no redirect (one comes back as the reply, a refusal), keeps no cookie and no copy of an
-/// answer, and asks for a compressed one.
-struct Http {
+/// answer, and asks for a compressed one. The report card's requests go through it too
+/// ([`crate::osn_card`]).
+pub(crate) struct Http {
     /// What a whole request may take, its reply included.
     limit: Duration,
     client: OnceLock<Result<reqwest::blocking::Client, String>>,
 }
 
 impl Http {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::within(Duration::from_secs(REQUEST_TIMEOUT_S))
     }
 
@@ -62,6 +63,12 @@ impl Http {
             limit,
             client: OnceLock::new(),
         }
+    }
+
+    /// Whether a request was ever made ready.
+    #[cfg(test)]
+    pub(crate) fn made(&self) -> bool {
+        self.client.get().is_some()
     }
 
     fn client(&self) -> Result<&reqwest::blocking::Client, String> {
@@ -81,7 +88,10 @@ impl Http {
 }
 
 impl Getter for Http {
+    /// ⛔ A test build asks a stand-in on this machine and no other server.
     fn get(&self, _: Leave, url: &str) -> Result<Reply, String> {
+        #[cfg(test)]
+        assert!(url.starts_with("http://127."), "a test asked a server");
         // The limit set on the request, not only on the client: the client's starts afresh at each
         // read of the body, so a server that trickles its reply would hold the request for as long
         // as it liked. The request's own counts from the start to the last byte.
@@ -236,4 +246,4 @@ pub fn osn_notices(after: u64) -> Vec<Notice> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

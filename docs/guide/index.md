@@ -132,7 +132,7 @@ operating screen is drawn the same way: the radio at the top, the transmit strip
 under it, your panels in the middle, the dock at the foot. [Coming from 1.25](whats-moved.md#the-frame-on-every-screen)
 has the table of which section is in which area.
 
-Fourteen panels tear off into their own OS window — see
+Sixteen panels tear off into their own OS window — see
 [Windows you can tear off](#windows-you-can-tear-off) below.
 
 ## The sections
@@ -166,6 +166,8 @@ Fourteen panels tear off into their own OS window — see
 - **[Memories](memories.md)** — the saved-channel bank behind the cockpit MEM
   strip: one click tunes the rig, applies the shift and tone, and opens the
   cockpit that mode belongs in.
+- **[Report card](report-card.md)** — how strongly your station is heard and how well it
+  hears, band by band, asked for only when you press.
 - **[Tempo chat (TempoFast/TempoDeep)](operate-digital.md#the-tempo-chat-layer-tempofasttempodeep)** — the
   original weak-signal chat tiers, covered at the end of the Operate guide.
 
@@ -350,13 +352,18 @@ the middle of a contact. With Alt, Ctrl or Cmd held a key is left to the system.
 
 ## Windows you can tear off
 
-Fifteen panels open in their own OS window for a multi-monitor shack. The
+Sixteen panels open in their own OS window for a multi-monitor shack. The
 control sits on the panel's own header — **⧉ Pop out** in most places, **↗ Pop out**
 on Memories, **⧉ Pop out board** on the club band board, and a bare **⧉**
 on Operate and Satellites. Where a panel has no such control, it does not
-detach, and **most sections do not**: there is no pop-out for the logbook,
-awards, stats, Repeaters, Settings, chat, or the Phone, CW, RTTY, PSK,
-SSTV, APRS and JS8 cockpits.
+detach, and **most sections do not**: there is no pop-out for awards, stats,
+Repeaters, Settings, chat, or the Phone, CW, RTTY, PSK, SSTV, APRS and JS8 cockpits.
+
+**Or right-click a screen's button**, without leaving the screen you are on: its area or its
+section in the two rows at the top, or its line in an area's quick list. The screen opens in its
+own window, the same one its ⧉ opens. An area's button opens the section a click on it would
+have taken you to. From the keyboard, press the Menu key or `Shift+F10` on the button. A screen
+with no window of its own says so and nothing opens.
 
 | Panel | Control | Notes |
 |---|---|---|
@@ -368,6 +375,7 @@ SSTV, APRS and JS8 cockpits.
 | Spots board | ⧉ Pop out, Spots header | Its filters are its own and last while the window is open: it starts on the Spots view's filters as they are when you press Pop out. |
 | DXpeditions | ⧉ Pop out, DXpeditions header | |
 | Satellites | ⧉ in the Satellites header | |
+| Logbook | **Tools ▸ ⧉ Pop out**, Logbook toolbar | The whole Logbook, editing included. Both windows show the same log. [More](logbook-qsl.md#the-logbook-in-a-window-of-its-own) |
 | Memories | ↗ Pop out, Memories toolbar | |
 | POTA / SOTA | POTA/SOTA header | |
 | Contest scoreboard | ⧉ Pop out, over the Contest screen's score tiles | |
