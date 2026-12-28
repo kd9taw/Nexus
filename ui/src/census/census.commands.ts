@@ -120,6 +120,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   setFlexPanSpan: 'hardware',
   setFrequency: 'hardware',
   setIfShift: 'hardware',
+  setNotchPos: 'hardware',
   setContour: 'hardware',
   setContourFreq: 'hardware',
   setContourLevel: 'hardware',

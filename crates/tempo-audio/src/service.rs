@@ -1534,6 +1534,7 @@ enum HeavyRead {
     MicGain,
     Comp,
     NotchF,
+    NotchPos,
     IfShift,
     Contour,
     ContourFreq,
@@ -2858,10 +2859,13 @@ const LVL_IF_SHIFT: usize = 12;
 const LVL_CONTOUR: usize = 13;
 const LVL_CONTOUR_FREQ: usize = 14;
 const LVL_CONTOUR_LEVEL: usize = 15;
+/// THE MANUAL NOTCH'S POSITION, a 0..1 fraction of the notch knob: what an Icom reports in place
+/// of [`LVL_NOTCHF`]. Asked only of a radio that has refused the frequency.
+const LVL_NOTCH_POS: usize = 16;
 /// Per-level slot count, derived from the highest index above for the same reason
 /// [`N_FUNCS`] is derived — these arrays grew from 4 to 6 in the same change, and from 6 to
 /// 9 when the analog levels landed.
-const N_LEVELS: usize = LVL_CONTOUR_LEVEL + 1;
+const N_LEVELS: usize = LVL_NOTCH_POS + 1;
 /// ⚠️ AND THE DERIVATION IS HELD DOWN AT COMPILE TIME. "Highest index plus one" is only
 /// correct while the reader knows which index is highest, and the crash [`N_FUNCS`] documents
 /// came from exactly that kind of by-hand agreement: an array index is a RUNTIME bound, so a
@@ -2883,7 +2887,8 @@ const _: () = assert!(
         && LVL_IF_SHIFT < N_LEVELS
         && LVL_CONTOUR < N_LEVELS
         && LVL_CONTOUR_FREQ < N_LEVELS
-        && LVL_CONTOUR_LEVEL < N_LEVELS,
+        && LVL_CONTOUR_LEVEL < N_LEVELS
+        && LVL_NOTCH_POS < N_LEVELS,
     "a level index is outside the derived slot count — widen N_LEVELS"
 );
 
@@ -17635,6 +17640,34 @@ impl RadioLoop {
                                 ok,
                             );
                         }
+                        // WHERE THE NOTCH SITS, on a radio that has no frequency for it (#768):
+                        // an Icom answers a knob position (`NOTCHF_RAW`) and refuses `NOTCHF`. So
+                        // the position is asked for only once the frequency has been refused, and
+                        // no radio that reports Hz is asked anything new. Hamlib refuses a level
+                        // its driver does not have without asking the radio.
+                        if self.level_supported[LVL_NOTCHF] == Some(false)
+                            && self.level_supported[LVL_NOTCH_POS] != Some(false)
+                            && !self.station_keyed(now)
+                            && self.read_turns.take(HeavyRead::NotchPos, have_budget())
+                        {
+                            let read = rig.read_level(crate::rig::NOTCH_POS).ok();
+                            if let Some(pos) = read {
+                                if let Some(mut eng) = self.engine_for_answer(engine) {
+                                    eng.observe_rig_notch_pos(pos);
+                                }
+                            }
+                            note_ext_read(
+                                &mut self.level_supported[LVL_NOTCH_POS],
+                                &mut self.level_misses[LVL_NOTCH_POS],
+                                read.is_some(),
+                            );
+                        }
+                        // A radio (or a new link) that has not answered one has none to show.
+                        if self.level_supported[LVL_NOTCH_POS] != Some(true) {
+                            if let Some(mut eng) = self.engine_for_answer(engine) {
+                                eng.forget_rig_notch_pos();
+                            }
+                        }
                         // THE IF SHIFT: the range this radio declared goes to the engine every
                         // poll (a new radio's, or none, within one), and the shift is read only
                         // from a radio that declared it — signed Hz, so the raw reader.
@@ -17947,6 +17980,7 @@ impl RadioLoop {
                             let eng = engine_lock(engine);
                             eng.passband_request_pending()
                                 || eng.if_shift_request_pending()
+                                || eng.notch_pos_request_pending()
                                 || eng.contour_request_pending()
                         } {
                             self.read_turns.owe(HeavyRead::Mode);
@@ -18193,6 +18227,27 @@ impl RadioLoop {
                                             &format!("an IF shift of {hz} Hz was not set: {why}"),
                                         );
                                         engine_lock(engine).if_shift_not_taken();
+                                    }
+                                }
+                                // THE NOTCH'S POSITION (#768), on the shift's path: once, at
+                                // receive time, and only one asked for in what THIS tick
+                                // commanded. Never re-sent, so a new link or another radio keeps
+                                // its own; refused, the next reading puts the radio's own back.
+                                let notch_req = {
+                                    self.engine_for_answer(engine)
+                                        .filter(|eng| {
+                                            !keyed && eng.passband_context() == width_context
+                                        })
+                                        .and_then(|mut eng| eng.take_notch_pos_request())
+                                };
+                                if let Some(pos) = notch_req {
+                                    if let Err(e) = rig.set_notch_pos(pos) {
+                                        tempo_core::applog::info(
+                                            "cat",
+                                            &format!(
+                                                "the radio did not take the notch position ({e})"
+                                            ),
+                                        );
                                     }
                                 }
                                 // THE CONTOUR (#696), by the shift's rules and on its path: the
@@ -30033,6 +30088,7 @@ mod tests {
     mod left_in_split;
     mod meter_deadline;
     mod msk144_live;
+    mod notch_pos;
     mod omnirig_coverage;
     mod omnirig_split;
     mod osn_periods;
@@ -32539,6 +32595,7 @@ mod tests {
             ("CONTOUR", LVL_CONTOUR),
             ("CONTOUR_FREQ", LVL_CONTOUR_FREQ),
             ("CONTOUR_LEVEL", LVL_CONTOUR_LEVEL),
+            ("NOTCHF_RAW", LVL_NOTCH_POS),
         ] {
             assert!(idx < st.level_supported.len(), "level_supported {name}");
             assert!(idx < st.level_misses.len(), "level_misses {name}");
