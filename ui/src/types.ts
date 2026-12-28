@@ -671,11 +671,23 @@ export interface HeardMe {
   octant: string
   ageSecs: number
 }
+/** One receiver's newest report of the operator on one band in one mode. */
+export interface HeardMeOn {
+  call: string
+  band: string
+  mode: string
+  /** When the report reached Nexus (Unix seconds), not when they heard the operator. */
+  time: number
+  snr: number | null
+}
 /** "Am I getting out?" — who is hearing the operator now (observed). */
 export interface GettingOut {
   count: number
   maxKm: number
   reports: HeardMe[]
+  /** The same reports, the newest per station, band and mode: what a decode or roster row is marked
+   *  with (features/heardMe). Absent from an older station. */
+  marks?: HeardMeOn[]
 }
 /** One OVATION aurora-oval sample (probability 0..100 %) for the map overlay. */
 export interface AuroraPoint {

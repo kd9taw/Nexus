@@ -42771,8 +42771,8 @@ fn read_need_alerts(
     }
     // Never alert on the operator's own call (their PSKR "heard me" echoes can
     // otherwise surface it as a phantom row).
-    let me_up = snap.mycall.to_uppercase();
-    alerts.retain(|a| a.call != me_up);
+    let is_me = |call: &str| propagation::model::is_own_call(call, &snap.mycall);
+    alerts.retain(|a| !is_me(&a.call));
     // DXpedition tagging: a heard call that belongs to an ACTIVE announced
     // expedition gets the Dxped chip + a priority nudge — limited-time windows
     // must be findable at a glance on the board. APPENDED (never tags[0]) so the
@@ -42905,7 +42905,7 @@ fn read_need_alerts(
             ) else {
                 continue;
             };
-            if alert.call == me_up {
+            if is_me(&alert.call) {
                 continue; // never chase yourself
             }
             // THE SAME RULING as the decoration pass above, and it has to be applied here rather
@@ -42951,7 +42951,7 @@ fn read_need_alerts(
         //     the board already keeps them.
         for h in &heard {
             let call = h.call.to_ascii_uppercase();
-            if call == me_up || alerts.iter().any(|a| a.call == call && a.band == h.band) {
+            if is_me(&call) || alerts.iter().any(|a| a.call == call && a.band == h.band) {
                 continue;
             }
             let entity = propagation::dxcc::resolve(&call).map(|i| i.entity);
@@ -56237,7 +56237,10 @@ async fn get_ota_spots(
         .map(|b| b.recent(now_unix(), 900))
         .unwrap_or_default()
         .iter()
-        .filter(|p| tempo_core::message::same_call(&p.tx_call, &mycall))
+        .filter(|p| {
+            tempo_core::message::same_call(&p.tx_call, &mycall)
+                || p.side(&mycall) == propagation::Side::HeardMe
+        })
         .map(|p| p.band.label().to_string())
         .collect();
     Ok(spots
@@ -84304,6 +84307,63 @@ mod tests {
                     .collect(),
             );
             self
+        }
+    }
+
+    /// The operator's own call is never a need, not even on the watch list: signed with a slash, the
+    /// live feed writes it with a dot.
+    #[test]
+    fn the_operators_own_call_is_no_need_in_either_spelling() {
+        use tempo_app::watchlist::WatchKind::Call;
+        for (me, own) in [
+            ("KD9TAW", "KD9TAW"),
+            ("KD9TAW/P", "KD9TAW/P"),
+            ("KD9TAW/P", "KD9TAW.P"),
+            ("VE3/KD9TAW", "VE3.KD9TAW"),
+        ] {
+            let mut engine = tempo_app::engine::Engine::new(me, "EN52", 0);
+            engine.set_license_class("extra");
+            let station = BoardStation::on_the_air(engine, &[], &[]);
+            for tx in [own, "DL1XX"] {
+                station.live.lock().unwrap().push(propagation::PathSpot {
+                    time: crate::now_unix() - 60,
+                    tx_call: tx.into(),
+                    tx_grid: None,
+                    rx_call: "W9NEAR".into(),
+                    rx_grid: Some("EN53".into()),
+                    band: propagation::Band::B30,
+                    mode: Some("FT8".into()),
+                    snr: Some(-9.0),
+                    freq_mhz: None,
+                });
+            }
+            let calls = |board: Vec<propagation::NeedAlert>| {
+                board.into_iter().map(|a| a.call).collect::<Vec<_>>()
+            };
+            assert_eq!(calls(station.board()), ["DL1XX"], "{me} as {own}");
+            station.watching(&[(Call, own)]);
+            assert_eq!(calls(station.board()), ["DL1XX"], "{me} as {own}, watched");
+        }
+    }
+
+    /// Nor is the operator's own activation, whichever way its feed spells the call.
+    #[test]
+    fn the_operators_own_activation_is_no_need_in_either_spelling() {
+        for (me, own) in [
+            ("KD9TAW", "KD9TAW"),
+            ("KD9TAW/P", "KD9TAW/P"),
+            ("KD9TAW/P", "KD9TAW.P"),
+            ("VE3/KD9TAW", "VE3.KD9TAW"),
+        ] {
+            let mut engine = tempo_app::engine::Engine::new(me, "EN52", 0);
+            engine.set_license_class("extra");
+            let feed = [
+                live_spot("POTA", own, "US-0001", 60),
+                live_spot("POTA", "W9XYZ", "US-0002", 60),
+            ];
+            let board = needed_board_for(engine, &[], &[("POTA", &feed)]);
+            let calls: Vec<&str> = board.iter().map(|a| a.call.as_str()).collect();
+            assert_eq!(calls, ["W9XYZ"], "{me} as {own}");
         }
     }
 

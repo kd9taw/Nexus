@@ -13855,9 +13855,9 @@ export const EN = {
   'operate.decodes.period.heard.aria': 'Period {{time}} UTC, heard on {{band}} {{mode}} before the change',
   'operate.decodes.row.heard.title': 'Heard on {{band}} {{mode}} before the band or mode change. Shown only: it cannot be worked from here.',
 
-  // A row, read aloud. Everything in it is data; the two optional clauses are interpolated
+  // A row, read aloud. Everything in it is data; the optional clauses are interpolated
   // whole, each carrying its own separator, so no language is served four fragments.
-  'operate.decodes.row.aria': '{{call}}, {{snr}} dB, {{hz}} hertz, {{message}}{{country}}{{azimuth}}',
+  'operate.decodes.row.aria': '{{call}}, {{snr}} dB, {{hz}} hertz, {{message}}{{country}}{{azimuth}}{{heardMe}}',
   'operate.decodes.row.aria.country': ', {{country}}',
   'operate.decodes.row.aria.azimuth': ', {{deg}} degrees',
   'operate.decodes.row.aria.azimuth.approx': ', about {{deg}} degrees',
@@ -13931,10 +13931,10 @@ export const EN = {
   'operate.roster.col.age': 'Age',
 
   'operate.roster.empty': 'No stations heard yet — decoded stations appear here as they arrive.',
-  // The row, read aloud — six optional clauses, each interpolated whole with its own
+  // The row, read aloud — seven optional clauses, each interpolated whole with its own
   // separator. `{{need}}` is a need TAG (NewMode, Confirm…), a token like a band name; the
   // watch clause's `{{what}}` is the watch-list entry that matched, as on the WATCH tile.
-  'operate.roster.row.aria': '{{call}}{{grid}}{{park}}{{need}}{{watch}}{{worked}}{{working}}',
+  'operate.roster.row.aria': '{{call}}{{grid}}{{park}}{{need}}{{watch}}{{worked}}{{working}}{{heardMe}}',
   'operate.roster.row.aria.grid': ', grid {{grid}}',
   'operate.roster.row.aria.park': ', at {{park}}',
   'operate.roster.row.aria.need': ', needed {{need}}',
@@ -13943,6 +13943,17 @@ export const EN = {
   'operate.roster.row.aria.working': ', working now',
   'operate.roster.row.work.title': 'Double-click to work {{call}}',
   'operate.roster.lotw.title': 'Uploads to LoTW — this contact should confirm',
+  // #714 — the H mark in Band Activity and the Call Roster: this station's own reception report of
+  // the operator. {{snr}} is the signed dB it reported, {{time}} (HH:MM) when the report reached Nexus:
+  // often a minute or more after the station heard the operator, so it must not read as the time of hearing.
+  // The last sentence matters: most stations never report, so a missing mark must not read as "does
+  // not hear you".
+  'operate.heardMe.title':
+    'Reported hearing you on {{band}} in {{mode}}, at {{snr}} dB. Report received at {{time}} UTC. No mark on a station only means no report, not that it can’t hear you.',
+  'operate.heardMe.title.noSnr':
+    'Reported hearing you on {{band}} in {{mode}}. Report received at {{time}} UTC. No mark on a station only means no report, not that it can’t hear you.',
+  // A clause of the row read aloud, with its own separator, in both panes.
+  'operate.heardMe.aria': ', reported hearing you, report received at {{time}} UTC',
   'operate.roster.calling.title': 'Working {{call}}',
   'operate.roster.calling.cq.title': 'Calling CQ — not in a QSO',
   'operate.roster.calling.cqDir.title':
