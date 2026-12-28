@@ -6250,6 +6250,8 @@ pub struct Engine {
     /// The VFO no longer is — see [`Engine::observed_vfo`].
     rit_hz: i32,
     xit_hz: i32,
+    /// The radio left with a VOX off not sent yet ([`Self::take_vox_off_of`]).
+    vox_off_of: Option<u32>,
     /// The RIT and XIT each radio was sent, for when it is in use again ([`radio_requests`]).
     clarifiers: std::collections::BTreeMap<u32, radio_requests::Clarifiers>,
     /// The VFO Nexus last COMMANDED (false = A, true = B). Kept separate from what the rig
@@ -9667,6 +9669,7 @@ impl Engine {
             program_voice_mem_sent: false,
             rit_hz: 0,
             xit_hz: 0,
+            vox_off_of: None,
             clarifiers: std::collections::BTreeMap::new(),
             active_vfo_b: false,
             observed_vfo: None,
@@ -11793,6 +11796,10 @@ impl Engine {
         // Its RIT and XIT as it was left with them, 0 on one Nexus has sent none. ⛔ Never the
         // outgoing radio's: XIT is in the frequency the licence gate judges.
         self.take_up_clarifiers();
+        // …and a VOX off the loop had no time to send it before it was left.
+        if self.take_vox_off_of(id) {
+            self.request_rig_func("vox", false);
+        }
         // …and its VFO: a reading was the other radio's.
         self.observed_vfo = None;
         self.active_vfo_b = self.left_on_vfo_b();
@@ -14434,8 +14441,16 @@ impl Engine {
     pub fn take_rit_apply(&mut self) -> Option<i32> {
         self.rit_dirty.then(|| {
             self.rit_dirty = false;
-            self.clarifiers_sent().rit_hz = self.rit_hz;
-            self.rit_hz
+            let (rit, xit) = (self.rit_hz, self.xit_hz_effective());
+            let sent = self.clarifiers_sent();
+            sent.rit_hz = rit;
+            // ⛔ Most radios keep one offset for RIT and XIT: this one may be the XIT's from now on. RIT
+            // off clears it, so the XIT is sent again; beside a RIT the radio may have either.
+            if xit != 0 && rit != 0 {
+                sent.xit_unanswered.extend([rit, xit]);
+            }
+            self.xit_dirty |= xit != 0 && rit == 0;
+            rit
         })
     }
     /// Does the ACTIVE radio have XIT at all ([`crate::settings::rig_has_xit`])? The IC-9700

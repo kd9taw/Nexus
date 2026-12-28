@@ -4505,22 +4505,32 @@ impl Rig {
         Some(crate::baud_ladder::parse_caps(&reply))
     }
     /// Set RIT (receive incremental tuning) offset in Hz; enabling RIT first (0 = off).
-    pub fn set_rit(&mut self, hz: i32) -> std::io::Result<()> {
-        self.cat(&func_line("RIT", u8::from(hz != 0)))?;
-        self.cat(&rit_line(hz))
+    pub fn set_rit(&mut self, hz: i32) -> std::io::Result<i32> {
+        self.set_offset("RIT", rit_line, hz)
     }
-    /// Set XIT (transmit incremental tuning) offset in Hz (0 = off). An error of kind `Other` is the
-    /// radio's "no" to the whole of it. Where it took the switch and not the offset, the kind is
-    /// `InvalidData`: XIT may be on with an old offset.
-    pub fn set_xit(&mut self, hz: i32) -> std::io::Result<()> {
-        self.cat(&func_line("XIT", u8::from(hz != 0)))?;
-        self.cat(&xit_line(hz)).map_err(|e| {
-            if e.kind() == std::io::ErrorKind::Other {
-                std::io::Error::new(std::io::ErrorKind::InvalidData, e)
-            } else {
-                e
-            }
-        })
+    /// Set XIT (transmit incremental tuning) offset in Hz (0 = off).
+    pub fn set_xit(&mut self, hz: i32) -> std::io::Result<i32> {
+        self.set_offset("XIT", xit_line, hz)
+    }
+    /// An offset's two lines, its switch and its amount, and the offset the radio has after them. ⛔
+    /// Switched on with the amount refused, as an FT-991A does through Hamlib, it would stand by
+    /// whatever amount the radio still had: it is switched off again. An error of kind `Other` is the
+    /// radio's "no" to the whole of it; after any other the radio may have the new one.
+    fn set_offset(
+        &mut self,
+        which: &str,
+        line: fn(i32) -> String,
+        hz: i32,
+    ) -> std::io::Result<i32> {
+        self.cat(&func_line(which, u8::from(hz != 0)))?;
+        match self.cat(&line(hz)) {
+            _ if hz == 0 => Ok(0), // switched off is off
+            Err(e) if e.kind() == std::io::ErrorKind::Other => self
+                .cat(&func_line(which, 0))
+                .map(|()| 0)
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e)),
+            answer => answer.map(|()| hz),
+        }
     }
     /// Set RF output power as a 0.0–1.0 fraction (Hamlib `RFPOWER`).
     pub fn set_power(&mut self, frac: f32) -> std::io::Result<()> {

@@ -4891,6 +4891,11 @@ fn handoff_if_switched<B: AudioBackend>(
         // radio or end its wait: they are all carried out above (`rig::StopWait`).
         rig.begin_pass(false);
         let _ = state.stop_voice_mem_on(engine, rig, *last_active);
+        // …and a VOX off not sent yet: left on VOX, that radio transmits by itself. Last, behind
+        // every stop: a silent radio's answer is waited for.
+        if engine_lock(engine).take_vox_off_of(*last_active) {
+            let _ = rig.set_func("VOX", false);
+        }
     }
     // ⚠️ NEVER SWAP A STILL-KEYED RIG INTO THE BACKGROUND. The unkey above is one best-effort try,
     // and `Rig::ptt` clears `keyed` only on a SUCCESSFUL unkey — so `rig.keyed` still true here
@@ -5631,7 +5636,7 @@ const PTT_SUB_STRANDED: (AudioErrorKind, &str) = (
 );
 
 /// How long after one CW word has ended the next of the same message may start (ms), for a split
-/// change that waits for the message to end.
+/// or XIT change that waits for the message to end.
 const CW_WORD_GAP_MS: f64 = 1_000.0;
 
 /// Why a key is refused when OmniRig did not take the split again before it
@@ -12611,6 +12616,17 @@ impl RadioLoop {
         now: f64,
         pressed: bool,
     ) {
+        // ⛔ …and an XIT asked for since the last poll goes out first, as it is judged already.
+        if self.owns_the_radio()
+            && rig.has_control()
+            && !self.cat_link_down()
+            && !rig.keyed
+            && !self.station_keyed(now)
+            // …nor between two words of a CW message: it is one transmission, as in the poll.
+            && (now >= self.cw_keying_until + CW_WORD_GAP_MS || !engine_lock(engine).cw_sending())
+        {
+            self.write_xit(engine, rig);
+        }
         let (dial, md, fm, wanted) = {
             let eng = engine_lock(engine);
             (
@@ -12645,6 +12661,26 @@ impl RadioLoop {
         }
         self.repeater_due = self.repeater_now(rig, dial, &md, &fm) != RepeaterNow::Settled;
         self.tell_what_the_radio_holds(engine, rig, dial, &md, &fm);
+    }
+
+    /// Send the XIT the operator asked for, if any, and hand the engine the radio's answer. ⛔ Never to
+    /// a keyed radio: it moves the transmitter.
+    fn write_xit(&self, engine: &Arc<Mutex<Engine>>, rig: &mut Rig) {
+        let Some(hz) = self
+            .engine_for_answer(engine)
+            .and_then(|mut e| e.take_xit_apply())
+        else {
+            return;
+        };
+        let answer = match rig.set_xit(hz) {
+            Ok(has) if has == hz => XitAnswer::Taken,
+            Ok(_) => XitAnswer::RefusedNowOff,
+            Err(e) if is_link_fault(&e) || e.kind() != std::io::ErrorKind::Other => XitAnswer::Lost,
+            Err(_) => XitAnswer::Refused,
+        };
+        if let Some(mut eng) = self.engine_for_answer(engine) {
+            eng.xit_written(hz, answer);
+        }
     }
 
     /// [`Self::may_key`] apart from those two waits.
@@ -18758,24 +18794,7 @@ impl RadioLoop {
                             if let Some(mut eng) = self.engine_for_answer(engine) {
                                 self.select_a_again(&mut eng, now);
                             }
-                            if let Some(hz) = self
-                                .engine_for_answer(engine)
-                                .and_then(|mut e| e.take_xit_apply())
-                            {
-                                let answer = match rig.set_xit(hz) {
-                                    Ok(()) => XitAnswer::Taken,
-                                    Err(e)
-                                        if is_link_fault(&e)
-                                            || e.kind() != std::io::ErrorKind::Other =>
-                                    {
-                                        XitAnswer::Lost
-                                    }
-                                    Err(_) => XitAnswer::Refused,
-                                };
-                                if let Some(mut eng) = self.engine_for_answer(engine) {
-                                    eng.xit_written(hz, answer);
-                                }
-                            }
+                            self.write_xit(engine, rig);
                             if let Some(vfo_b) = self
                                 .engine_for_answer(engine)
                                 .and_then(|mut e| e.take_vfo_apply())

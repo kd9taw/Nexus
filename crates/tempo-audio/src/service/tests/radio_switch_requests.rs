@@ -7,6 +7,8 @@
 use super::*;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 
+mod xit_before_a_key;
+
 type Hook = (String, Box<dyn FnOnce() + Send>);
 
 #[derive(Default, Debug)]
@@ -18,6 +20,9 @@ struct Held {
     rit: i64,
     split: bool,
     mic_keyed: bool,
+    vox: bool,
+    /// RIT and XIT are one offset, as on a Yaesu, a Kenwood and an Icom.
+    one_offset: bool,
     /// The lines that start so get this answer instead, and change nothing. "" closes the link.
     answers: Vec<(&'static str, &'static str)>,
     /// Where the radio was at each `T 1`.
@@ -103,16 +108,23 @@ fn radio(model: u32, a: i64, b: i64) -> Radio {
                                 "V" => h.b = arg == "VFOB",
                                 "I" => h.vfo[1 - cur] = num(arg),
                                 "S" => h.split = arg.starts_with('1'),
+                                "Z" | "J" if h.one_offset => {
+                                    (h.xit, h.rit) = (num(arg), num(arg));
+                                }
                                 "Z" => h.xit = num(arg),
                                 "J" => h.rit = num(arg),
+                                "U" if arg.starts_with("VOX") => h.vox = arg.ends_with('1'),
                                 "U" if arg.starts_with("XIT") => h.xit_on = arg.ends_with('1'),
-                                "T" if arg != "0" => {
+                                "T" | "b" if arg != "0" => {
                                     let tx = h.tx();
                                     h.keyed_on.push(tx);
                                 }
                                 _ => {}
                             }
-                            "RPRT 0\n".into()
+                            match c {
+                                "u" => format!("{}\n", u8::from(arg == "VOX" && h.vox)),
+                                _ => "RPRT 0\n".into(),
+                            }
                         }
                     };
                     drop(h);
@@ -702,21 +714,27 @@ fn an_xit_the_radio_refused_is_not_remembered() {
     assert_eq!(s.key(false, 1_000.0), (Some(14_346_000), true));
 }
 
-/// It took the switch and refused the offset: XIT may be on, so it is judged as if it were.
+/// It took the switch and refused the offset: XIT is switched off again. ⛔ Where it refuses that too,
+/// XIT may be on, so it is judged as if it were.
 #[test]
-fn an_xit_taken_in_part_is_remembered() {
-    let mut s = Scene::new();
-    s.eng().set_frequency(14.346, "20m", "USB");
-    s.a.held.lock().unwrap().answers = vec![("Z ", "RPRT -9\n")];
-    s.eng().request_xit(5_000);
-    s.polls(3);
-    assert!(s.a.held.lock().unwrap().xit_on, "premise");
-    s.to(s.b_id);
-    s.polls(4);
-    s.to(0);
-    s.polls(5);
-    assert_eq!(s.eng().snapshot().radio.xit_hz, 5_000);
-    assert_eq!(s.key(false, 1_000.0), (None, false));
+fn an_xit_taken_in_part_is_switched_off_or_remembered() {
+    for (off, shown, key) in [
+        (None, 0, (Some(14_346_000), true)),
+        (Some(("U XIT 0", "RPRT -9\n")), 5_000, (None, false)),
+    ] {
+        let mut s = Scene::new();
+        s.eng().set_frequency(14.346, "20m", "USB");
+        s.a.held.lock().unwrap().answers = [("Z ", "RPRT -9\n")].into_iter().chain(off).collect();
+        s.eng().request_xit(5_000);
+        s.polls(3);
+        assert_eq!(s.a.held.lock().unwrap().xit_on, off.is_some(), "premise");
+        s.to(s.b_id);
+        s.polls(4);
+        s.to(0);
+        s.polls(5);
+        assert_eq!(s.eng().snapshot().radio.xit_hz, shown);
+        assert_eq!(s.key(false, 1_000.0), key);
+    }
 }
 
 /// The radio changes while the old one is answering its XIT: that answer is not the new one's.

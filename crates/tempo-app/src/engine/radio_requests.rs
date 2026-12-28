@@ -5,6 +5,7 @@
 //!
 //! * Asked of the radio being left and still waiting: dropped at the switch
 //!   ([`Engine::drop_radio_requests`]), and the screen no longer shows it as set.
+//!   A VOX off alone still goes to the radio being left ([`Engine::take_vox_off_of`]).
 //! * Asked of the radio switched to while the loop still has the other one in hand: it waits. The
 //!   loop takes a request only while the radio in use is the one it holds.
 //! * Remote refuses to switch while one waits. It asks the same list
@@ -48,6 +49,8 @@ pub enum XitAnswer {
     Taken,
     /// Not sent, or the radio's "no" to the whole of it: its XIT is what it was.
     Refused,
+    /// The amount refused, and XIT switched off again.
+    RefusedNowOff,
     /// No answer, or only a part of it taken.
     Lost,
 }
@@ -87,8 +90,8 @@ impl Engine {
     pub fn xit_written(&mut self, hz: i32, answer: XitAnswer) {
         let sent = self.clarifiers_sent();
         match answer {
-            XitAnswer::Taken => {
-                sent.xit_taken = hz;
+            XitAnswer::Taken | XitAnswer::RefusedNowOff => {
+                sent.xit_taken = if answer == XitAnswer::Taken { hz } else { 0 };
                 sent.xit_unanswered.clear();
                 sent.xit_remembered = false;
             }
@@ -97,22 +100,38 @@ impl Engine {
             }
             XitAnswer::Lost => {}
         }
+        if matches!(answer, XitAnswer::Refused | XitAnswer::RefusedNowOff) {
+            let has = *sent.xit_unanswered.last().unwrap_or(&sent.xit_taken);
+            if !self.xit_dirty {
+                self.xit_hz = has;
+            }
+            let line = format!("The radio did not take XIT {hz:+} Hz. Its XIT is {has} Hz.");
+            self.set_cat_status(self.cat_status.0, line);
+        }
     }
 
-    /// How far beside the frequency shown the radio may transmit, in MHz, because its XIT is only
-    /// remembered: one for no XIT, and one for each other it may have. Empty when it has taken an XIT
-    /// since it is in use, or was left without one.
+    /// Was VOX switched off on `radio` just before it was left, and not sent? Asked once, by the
+    /// hand-over: a radio left on VOX transmits by itself.
+    pub fn take_vox_off_of(&mut self, radio: u32) -> bool {
+        self.vox_off_of.take_if(|r| *r == radio).is_some()
+    }
+
+    /// How far beside the frequency shown the radio may transmit, in MHz: one for each other XIT it may
+    /// have. ⛔ That is the one it took last and those it has not answered since, and none at all where
+    /// its XIT is only remembered. Empty when it has taken the one shown since it is in use.
     pub(super) fn xit_instead_mhz(&self) -> Vec<f64> {
         let Some(c) = self
             .clarifiers
             .get(&self.settings.active_radio)
-            .filter(|c| c.xit_remembered && c.model == self.settings.rig_model)
+            .filter(|c| c.xit_remembered || !c.xit_unanswered.is_empty())
+            .filter(|c| c.model == self.settings.rig_model)
             .filter(|_| self.xit_supported())
         else {
             return Vec::new();
         };
-        [0, c.xit_taken]
-            .iter()
+        let none = c.xit_remembered.then_some(&0);
+        none.into_iter()
+            .chain([&c.xit_taken])
             .chain(&c.xit_unanswered)
             .filter(|&&hz| hz != self.xit_hz)
             .map(|&hz| f64::from(hz - self.xit_hz) / 1e6)
@@ -149,6 +168,10 @@ impl Engine {
         }
         self.rit_dirty = false;
         self.xit_dirty = false;
+        let vox_off = super::func_index("vox").is_some_and(|i| self.pending_func[i] == Some(false));
+        if vox_off {
+            self.vox_off_of = Some(self.settings.active_radio);
+        }
         self.drop_vfo_press();
         for (asked, shown) in std::mem::take(&mut self.pending_func)
             .into_iter()
