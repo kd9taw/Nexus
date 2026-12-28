@@ -8,7 +8,7 @@
 //   · NOTHING HERE TRANSMITS OR STOPS. `FreedvActions` holds no such request: PTT, Tune and Stop TX are the
 //     dock's and the TX strip's own, on their own commands.
 import { useState } from 'react'
-import type { AppSnapshot, FreedvNative } from '../types'
+import type { AppSnapshot, FreedvNative, FreedvNativeHeard } from '../types'
 import { surfaceGet, surfaceSet } from './windowScope'
 
 /** What the screen asks of the station. Each answers with a fresh snapshot where the command has one, and rejects
@@ -45,17 +45,22 @@ export const SHORT_OVER_SECS = 5
 /** The talking time after which the over has carried the call: 112 modem frames of 40 ms. */
 export const CALL_SECS = 4.48
 
-export type FreedvStatusKind = 'absent' | 'gaveUp' | 'restarting' | 'starting' | 'transmitting' | 'receiving' | 'squelched' | 'overEnded' | 'listening'
+export type FreedvStatusKind = 'absent' | 'gaveUp' | 'restarting' | 'starting' | 'transmitting' | 'receiving' | 'squelched' | 'overEnded' | 'notAnswering' | 'listening'
 
-/** The one state the status line says. The helper's own state wins: with it down nothing else is true. */
+/** The one state the status line says. The helper's own state wins: with it down nothing else is true. One that has
+ *  gone quiet has no sync and no call, whatever its last status said; an over still says it is on the air. */
 export function freedvStatus(n: FreedvNative, nowUnix: number): FreedvStatusKind {
   if (n.helper === 'absent' || n.helper === 'gaveUp' || n.helper === 'restarting') return n.helper
-  if (n.helper !== 'ready') return 'starting'
+  if (n.helper !== 'ready' && n.helper !== 'notAnswering') return 'starting'
   if (n.txState === 'onAir' || n.txState === 'tail') return 'transmitting'
+  if (n.helper === 'notAnswering') return 'notAnswering'
   if (n.inSync) return n.squelchOpen ? 'receiving' : 'squelched'
   if (n.overEndedUnix != null && nowUnix - n.overEndedUnix < OVER_ENDED_SECS) return 'overEnded'
   return 'listening'
 }
+
+/** A call the operator should not trust yet: heard one time, or only ever with the program's own doubt. */
+export const heardOnce = (h: FreedvNativeHeard): boolean => h.times < 2 || h.uncertain
 
 export type FreedvNoticeKind = 'refusal' | 'shortOver' | 'mic' | 'speaker' | 'slow'
 

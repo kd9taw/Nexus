@@ -40,13 +40,15 @@ describe('each state says its sentence, with at most one button', () => {
     ['mistuned', 'Listening. No RADEV2 signal.', 'signal above: tune up', []],
     ['in sync', 'Receiving', '35 Hz low', []],
     ['call heard', 'Receiving', '+8 dB', ['Put in log']],
+    ['call uncertain', 'Receiving', 'heard once', ['Put in log']],
     ['over ended', 'K1ABC finished. Your turn.', null, []],
     ['squelched', 'Receiving, below your squelch: silent', '−1 dB', []],
     ['hearing the band', 'Receiving', 'on frequency', []],
     ['speaker off', 'Receiving', 'Receive audio to your speaker is off, so RADEV2 is silent.', ['Turn it on']],
     ['no microphone', 'Listening. No RADEV2 signal.', 'No computer microphone is chosen. You can listen, not talk.', ['Choose microphone']],
-    ['helper stopped', 'RADEV2 stopped. Starting again in 5 s (try 2 of 3).', 'No RADEV2 receive or transmit until it is back.', []],
-    ['given up', 'RADEV2 stopped 3 times and stays off.', 'Its last words: “bad frame: type 0x40”. SSB still works: pick USB.', ['Start again']],
+    ['helper stopped', 'FreeDV stopped. Starting again in 5 s (try 2 of 3).', 'No RADEV2 receive or transmit until it is back.', []],
+    ['not answering', 'FreeDV is not answering.', null, []],
+    ['given up', 'FreeDV did not come back after 3 tries and stays off.', 'Its last words: “bad frame: type 0x40”. SSB still works: pick USB.', ['Start again']],
     ['not in this build', 'RADEV2 is not part of this build of Nexus.', 'SSB, FM and AM work as always.', []],
     ['too slow', 'Listening. No RADEV2 signal.', 'This computer is not keeping up with RADEV2: 14 gaps in the last minute.', []],
     ['first seconds of an over', 'Transmitting 0:02', 'goes out after 3 more s of talking', []],
@@ -64,7 +66,7 @@ describe('each state says its sentence, with at most one button', () => {
   })
 
   it('the table above covers every state of the kit', () => {
-    expect(Object.keys(STATES)).toHaveLength(21)
+    expect(Object.keys(STATES)).toHaveLength(23)
   })
 
   it('a notice stands directly under the status line, at most two, what stops a transmission first', () => {
@@ -80,6 +82,18 @@ describe('each state says its sentence, with at most one button', () => {
     expect(document.querySelector('[data-notice]')).toBeNull()
   })
 
+  it('a program that has gone quiet shows no sync: no call, no signal, nothing to centre, whatever its last status said', () => {
+    draw(STATES['not answering'])
+    expect(document.querySelector('.fdv-call')).toBeNull()
+    expect(screen.getByRole('meter').getAttribute('aria-valuetext')).toBe('—')
+    expect((screen.getByRole('button', { name: 'Centre' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('gone quiet during an over, the line still says Transmitting', () => {
+    draw({ ...STATES.transmitting, helper: 'notAnswering' })
+    expect(status()).toBe('Transmitting 0:07')
+  })
+
   it('signal, tuning and the channels are not drawn during an over', () => {
     draw(STATES.transmitting)
     expect(screen.queryByRole('meter')).toBeNull()
@@ -93,6 +107,19 @@ describe('the calls heard', () => {
     const rows = within(screen.getByRole('list')).getAllByRole('listitem')
     expect(rows.map((r) => r.textContent)).toEqual(['K1ABC+8 dBnow', 'VE3XYZ+3 dB6 min', 'G0ABC−1 dB14 minheard once', 'W7XYZ+12 dB31 min'])
     expect(rows.map((r) => r.hasAttribute('data-once'))).toEqual([false, false, true, false])
+  })
+
+  it('a call the program doubts counts as heard once, however often, until it is heard without the mark', () => {
+    const row = (over: object) => {
+      draw({ heard: [{ call: 'K1ABC', snrDb: 8, lastUnix: NOW, times: 3, uncertain: true, frequencyHz: null, ...over }] })
+      const li = within(screen.getByRole('list')).getByRole('listitem')
+      const said = [li.hasAttribute('data-once'), /heard once/.test(li.textContent ?? '')]
+      cleanup()
+      return said
+    }
+    expect(row({})).toEqual([true, true])
+    expect(row({ uncertain: false })).toEqual([false, false])
+    expect(row({ times: 1, uncertain: false })).toEqual([true, true])
   })
 
   it('a click on a call, or Put in log beside the live one, hands the call over and asks nothing else', () => {

@@ -14,7 +14,7 @@
 // FreeDV, callsigns, frequencies, Hz and dB are invariant tokens; numbers go through `invariantNumber`.
 import { useEffect, useState } from 'react'
 import { invariantNumber, t } from '../i18n'
-import { CALL_SECS, SNR_MAX, SNR_MIN, SQUELCH_MAX, SQUELCH_MIN, freedvNotices, freedvStatus, type FreedvNoticeKind, type FreedvStatusKind } from '../features/freedvNative'
+import { CALL_SECS, SNR_MAX, SNR_MIN, SQUELCH_MAX, SQUELCH_MIN, freedvNotices, freedvStatus, heardOnce, type FreedvNoticeKind, type FreedvStatusKind } from '../features/freedvNative'
 import type { FreedvNative, FreedvState } from '../types'
 import { FreedvPane } from './FreedvPane'
 
@@ -80,6 +80,7 @@ function statusWords(n: FreedvNative, status: FreedvStatusKind, now: number): st
     case 'receiving': return t('phone.freedvNative.receiving')
     case 'squelched': return t('phone.freedvNative.squelched')
     case 'overEnded': return n.overEndedCall ? t('phone.freedvNative.overEnded', { call: n.overEndedCall }) : t('phone.freedvNative.overEnded.noCall')
+    case 'notAnswering': return t('phone.freedvNative.notAnswering')
     case 'listening': return t('phone.freedvNative.listening')
   }
 }
@@ -249,11 +250,11 @@ export function FreedvNativePane({ native: n, mycall, dialMhz, canTune, onTune, 
             ) : (
               <ul className="freedv-calls" aria-label={t('phone.freedvNative.heard')}>
                 {n.heard.map((h) => (
-                  <li key={h.call} data-once={h.times < 2 ? '' : undefined}>
+                  <li key={h.call} data-once={heardOnce(h) ? '' : undefined}>
                     <button type="button" className="fdv-heard-call mono" title={t('phone.freedv.heard.pick', { call: h.call })} onClick={() => onPickCall(h.call)}>{h.call}</button>
                     <span className="mono dim">{db(h.snrDb)}</span>
                     <span className="dim">{ago(now - h.lastUnix)}</span>
-                    {h.times < 2 && <span className="dim fdv-once" title={t('phone.freedvNative.heard.once.title')}>{t('phone.freedvNative.heard.once')}</span>}
+                    {heardOnce(h) && <span className="dim fdv-once" title={t('phone.freedvNative.heard.once.title')}>{t('phone.freedvNative.heard.once')}</span>}
                   </li>
                 ))}
               </ul>

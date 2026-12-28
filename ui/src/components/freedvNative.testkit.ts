@@ -3,10 +3,10 @@
 import type { FreedvNative, FreedvNativeHeard } from '../types'
 
 export const HEARD = (now: number): FreedvNativeHeard[] => [
-  { call: 'K1ABC', snrDb: 8, lastUnix: now - 5, times: 6, frequencyHz: 14_236_000 },
-  { call: 'VE3XYZ', snrDb: 3, lastUnix: now - 370, times: 2, frequencyHz: 14_236_000 },
-  { call: 'G0ABC', snrDb: -1, lastUnix: now - 850, times: 1, frequencyHz: 14_236_000 },
-  { call: 'W7XYZ', snrDb: 12, lastUnix: now - 1900, times: 9, frequencyHz: 14_236_000 },
+  { call: 'K1ABC', snrDb: 8, lastUnix: now - 5, times: 6, uncertain: false, frequencyHz: 14_236_000 },
+  { call: 'VE3XYZ', snrDb: 3, lastUnix: now - 370, times: 2, uncertain: false, frequencyHz: 14_236_000 },
+  { call: 'G0ABC', snrDb: -1, lastUnix: now - 850, times: 1, uncertain: false, frequencyHz: 14_236_000 },
+  { call: 'W7XYZ', snrDb: 12, lastUnix: now - 1900, times: 9, uncertain: false, frequencyHz: 14_236_000 },
 ]
 
 /** FreeDV is the mode, its program runs and no signal is there. */
@@ -51,12 +51,15 @@ export const freedvStates = (now: number): Record<string, Partial<FreedvNative>>
   mistuned: { mistuned: 1 },
   'in sync': { ...sync },
   'call heard': { ...sync, liveCall: 'K1ABC', heard: HEARD(now) },
+  'call uncertain': { ...sync, liveCall: 'K1ABC', heard: HEARD(now).map((h) => (h.call === 'K1ABC' ? { ...h, times: 3, uncertain: true } : h)) },
   'over ended': { overEndedUnix: now - 1, overEndedCall: 'K1ABC', heard: HEARD(now) },
   squelched: { ...sync, squelchOpen: false, snrDb: -1, offsetHz: 10, squelchDb: 4 },
   'hearing the band': { ...sync, offsetHz: 0, hearBand: true, squelchDb: null },
   'speaker off': { ...sync, speakerOn: false },
   'no microphone': { micOk: false, refusal: 'noMic' },
   'helper stopped': { helper: 'restarting', retryInSecs: 5, attempt: 2 },
+  // The last status said a signal in sync with a call: none of it may be shown.
+  'not answering': { ...sync, helper: 'notAnswering', liveCall: 'K1ABC', heard: HEARD(now) },
   'given up': { helper: 'gaveUp', lastWords: 'bad frame: type 0x40' },
   'not in this build': { helper: 'absent', heard: [] },
   'too slow': { gapsLastMinute: 14 },

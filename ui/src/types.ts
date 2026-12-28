@@ -7634,8 +7634,9 @@ export interface AppSnapshot {
 export interface FreedvNative {
   /** FreeDV is Phone's mode now. */
   selected: boolean
-  /** The FreeDV program Nexus runs: `absent` = not in this build. */
-  helper: 'off' | 'starting' | 'ready' | 'restarting' | 'gaveUp' | 'absent'
+  /** The FreeDV program Nexus runs: `notAnswering` = it runs, but no status came for 1 s while it was given audio;
+   *  `gaveUp` = it did not come back after 3 tries; `absent` = not in this build. */
+  helper: 'off' | 'starting' | 'ready' | 'notAnswering' | 'restarting' | 'gaveUp' | 'absent'
   /** While `restarting`: seconds to the next try, and which try it is (1 to 3). */
   retryInSecs: number | null
   attempt: number | null
@@ -7686,6 +7687,9 @@ export interface FreedvNativeHeard {
   lastUnix: number
   /** How many times it was heard: noise can look like a call, once. */
   times: number
+  /** So far it was only heard with the program's own doubt about the call: it counts as heard once, however often,
+   *  until it is heard again without that mark. */
+  uncertain: boolean
   frequencyHz: number | null
 }
 

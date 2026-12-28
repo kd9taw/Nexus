@@ -24757,6 +24757,7 @@ button.cq-skiptx1.on {
   background: var(--state-bad);
 }
 [data-status='restarting'] .fdv-dot,
+[data-status='notAnswering'] .fdv-dot,
 [data-status='starting'] .fdv-dot {
   background: var(--state-warn);
 }
