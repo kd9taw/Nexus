@@ -336,7 +336,7 @@ fn it_is_found_where_each_package_puts_it() {
             "Contents/Resources/resources/freedv/nexus-freedv",
         ),
     ] {
-        let root = folder("bundled").join(exe.replace('/', "-"));
+        let root = folder(&exe.replace('/', "-"));
         let (exe, place) = (root.join(exe), root.join(place));
         let dir = exe.parent().unwrap();
         std::fs::create_dir_all(dir).unwrap();
@@ -743,7 +743,7 @@ mod unix {
     #[test]
     fn without_the_program_there_is_no_freedv_and_no_error_loop() {
         let restart = [Duration::from_millis(1); 3];
-        let missing = folder("missing").join("nexus-freedv");
+        let missing = std::env::temp_dir().join("no-such-folder/nexus-freedv");
         let launch = Launch {
             program: Some(missing),
             args: vec![],
