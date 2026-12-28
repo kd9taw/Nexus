@@ -1160,15 +1160,19 @@ fn a_dropped_fm_channel_leaves_nothing_behind_not_even_for_the_next_key() {
     }
 }
 
-/// The machine the operator was on before comes back, not a blank.
+/// The machine the operator was on before comes back, not a blank. Set by hand, for the receiver
+/// gone to is on another band, where a memory's shift ends. That receiver, which has a shift of its
+/// own, is told the one shown; nothing of the picks is sent.
 #[test]
 fn a_dropped_repeater_puts_the_one_before_it_back() {
     let mut s = Scene::two_receivers();
-    s.engine
-        .lock()
-        .unwrap()
-        .repeater_tune(145.310, "plus", 500_000, 88.5)
-        .unwrap();
+    {
+        let mut e = s.engine.lock().unwrap();
+        e.repeater_tune(145.310, "plus", 500_000, 88.5).unwrap();
+        let mut set = e.settings().clone();
+        set.rptr_memory_mhz = 0.0;
+        e.apply_settings(set);
+    }
     s.run_ms(1_000);
     s.run_past_a_read_of_the_vfo();
     let was = fm_settings(&s.engine.lock().unwrap());
@@ -1186,7 +1190,7 @@ fn a_dropped_repeater_puts_the_one_before_it_back() {
     assert_eq!(fm_settings(&e), was);
     assert_eq!(e.fm_repeater_config(), held);
     drop(e);
-    assert!(s.writes().is_empty(), "{:?}", s.writes());
+    assert_eq!(s.writes(), ["R +", "O 500000", "C 885"]);
 }
 
 // ---- 9. A radio that does not say ----------------------------------------------------------------

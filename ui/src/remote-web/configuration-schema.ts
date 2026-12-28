@@ -45,6 +45,8 @@ export const SETTINGS_KEYS = [
   'js8ResetActivity',
   'js8PaneStyle',
   'rptrOffsetOverrideHz',
+  'rptrMemoryMhz',
+  'rptrLeft',
   'fdActive',
   'fdClass',
   'fdEvent',
@@ -439,6 +441,9 @@ export const NEWER_SETTINGS = {
   // A station that predates "Erase decodes after band change" emptied its decode panes on every
   // band change: that setting on.
   eraseDecodesAfterBandChange: true,
+  // …and one that predates where a repeater's shift came from keeps it on every band, as one set by hand.
+  rptrMemoryMhz: 0,
+  rptrLeft: [],
 } as const
 /** The per-radio withheld list, mirroring Rust RADIO_WITHHELD_KEYS. Empty today by design: it
  *  exists so the first per-radio credential has somewhere to go that is not the wire, and so the
@@ -526,6 +531,8 @@ export const SETTINGS_SHAPES = {
   "js8ResetActivity": "boolean",
   "js8PaneStyle": "object",
   "rptrOffsetOverrideHz": "number",
+  "rptrMemoryMhz": "number",
+  "rptrLeft": "array",
   "fdActive": "boolean",
   "fdClass": "string",
   "fdEvent": "string",

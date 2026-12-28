@@ -15,6 +15,9 @@
 use super::*;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
+/// The band, the receiver or the radio changed on a repeater.
+mod band_change;
+
 /// The lines of `rigctl -m <model> -u` (Hamlib 4.7.1) this turns on, verbatim (line ends aside).
 const IC705: &str = "Caps dump for model: 3085\nModel name:\tIC-705\nMfg name:\tIcom\n\
     Can get VFO:\tN\n\
@@ -34,6 +37,13 @@ const TS590SG: &str = "Caps dump for model: 2037\nModel name:\tTS-590SG\nMfg nam
 const FT991: &str = "Caps dump for model: 1035\nModel name:\tFT-991\nMfg name:\tYaesu\n\
     Can get VFO:\tN\n\
     Set functions: NB COMP VOX TONE TSQL FBKIN ANF NR APF MON MN LOCK RIT TUNER XIT CSQL \n";
+/// Two radios with a second receiver that Hamlib reads the receiver in use from: by name, and as VFO B.
+const FTX1: &str = "Caps dump for model: 1051\nModel name:\tFTX-1\nMfg name:\tYaesu\n\
+    Can set VFO:\tY\nCan get VFO:\tY\nCan get Split VFO:\tY\n\
+    Set functions: NB COMP VOX TONE TSQL FBKIN ANF NR LOCK TUNER \n";
+const FT450: &str = "Caps dump for model: 1027\nModel name:\tFT-450\nMfg name:\tYaesu\n\
+    Can set VFO:\tY\nCan get VFO:\tY\nCan get Split VFO:\tY\n\
+    Set functions: NB COMP VOX TONE TSQL FBKIN ANF NR LOCK TUNER \n";
 /// Nexus's own CI-V daemon's answer to `\dump_caps`.
 const NEXUS_CIV: &str = "RPRT -11\n";
 
@@ -59,6 +69,35 @@ struct Heard {
     tone_on: bool,
     /// What each key-down went out on: dial, shift, offset, and the tone sent (0 = none).
     overs: Vec<(u64, String, String, u32)>,
+    /// The second receiver is in use. The other one keeps a dial, mode, shift, offset and tone.
+    second: bool,
+    other: OneReceiver,
+    split: bool,
+}
+
+#[derive(Default)]
+struct OneReceiver {
+    dial: u64,
+    mode: String,
+    shift: String,
+    offset: String,
+    tone_tenths: u32,
+    tone_on: bool,
+}
+
+impl Heard {
+    /// The radio is put on its second receiver, or on its first.
+    fn press(&mut self, second: bool) {
+        use std::mem::swap;
+        if std::mem::replace(&mut self.second, second) != second {
+            swap(&mut self.dial, &mut self.other.dial);
+            swap(&mut self.mode, &mut self.other.mode);
+            swap(&mut self.shift, &mut self.other.shift);
+            swap(&mut self.offset, &mut self.other.offset);
+            swap(&mut self.tone_tenths, &mut self.other.tone_tenths);
+            swap(&mut self.tone_on, &mut self.other.tone_on);
+        }
+    }
 }
 
 /// A radio behind a `rigctld`: keeps what it is told, and answers `RPRT -9` to a line starting with
@@ -100,6 +139,11 @@ fn radio(takes: Takes, caps: &'static str) -> Radio {
         (h.dial, h.mode) = (145_310_000, "FM".to_string());
     }
     let drops_tone = caps.contains("model: 3085\n");
+    let names = match caps {
+        FTX1 => Some(["Main", "Sub"]),
+        FT450 => Some(["VFOA", "VFOB"]),
+        _ => None,
+    };
     // A new connection is answered while the old one is still open, as by a `rigctld`; the radio behind
     // them does one thing at a time.
     let radio = Mutex::new(());
@@ -146,6 +190,12 @@ fn radio(takes: Takes, caps: &'static str) -> Radio {
                         h.shift = s.to_string();
                         ok
                     }
+                    // The FTX-1's offset menus, in steps of 50 kHz.
+                    ("W", menu) if menu.starts_with("EX01031") => {
+                        let steps: u64 = menu[8..12].parse().unwrap();
+                        h.offset = (steps * 50_000).to_string();
+                        format!("{}\n", menu.split(' ').next().unwrap())
+                    }
                     ("O", hz) => {
                         h.offset = hz.to_string();
                         ok
@@ -162,6 +212,35 @@ fn radio(takes: Takes, caps: &'static str) -> Radio {
                         h.tone_on = f == "TONE 1";
                         ok
                     }
+                    ("X", m) if names.is_some() => {
+                        h.other.mode = m.split(' ').next().unwrap().to_string();
+                        ok
+                    }
+                    ("S", on) if names.is_some() => {
+                        h.split = on.starts_with('1');
+                        ok
+                    }
+                    ("I", hz) if names.is_some() => {
+                        h.other.dial = hz.parse().unwrap();
+                        ok
+                    }
+                    ("V", vfo) if names.is_some() || h.other.dial != 0 => {
+                        h.press(vfo == "VFOB");
+                        ok
+                    }
+                    ("v", _) if names.is_some() => {
+                        format!("{}\n", names.unwrap()[usize::from(h.second)])
+                    }
+                    ("s", _) if names.is_some() || h.other.dial != 0 => {
+                        let split = u8::from(h.split);
+                        let names = names.unwrap_or(["VFOA", "VFOB"]);
+                        format!("{split}\n{}\n", names[usize::from(h.second)])
+                    }
+                    ("+\\get_vfo_info", who) if names.is_some() => format!(
+                        "get_vfo_info: {who}\nFreq: {}\nMode: FM\nWidth: 0\nSplit: {}\nSatMode: 0\nRPRT 0\n",
+                        if (who == "Sub") == h.second { h.dial } else { h.other.dial },
+                        u8::from(h.split)
+                    ),
                     ("l" | "u" | "s" | "v", _) => "RPRT -11\n".to_string(),
                     _ => ok,
                 };
@@ -2128,21 +2207,34 @@ impl Scene {
         self.engine.lock().unwrap().set_ptt(false);
         self.steps_of(4, 20.0);
     }
-    /// Where the radio itself transmits, by its dial, mode, shift and offset.
     fn radio_transmits_on(&self) -> f64 {
-        let h = self.radio.heard.lock().unwrap();
-        let sign = match h.shift.as_str() {
+        self.radio.transmits_on()
+    }
+}
+
+impl Radio {
+    /// Where the radio itself transmits, by its dial, mode, shift and offset. In split those are the
+    /// other receiver's.
+    fn transmits_on(&self) -> f64 {
+        let h = self.heard.lock().unwrap();
+        let o = &h.other;
+        let (dial, mode, shift, offset) = if h.split {
+            (o.dial, &o.mode, &o.shift, &o.offset)
+        } else {
+            (h.dial, &h.mode, &h.shift, &h.offset)
+        };
+        let sign = match shift.as_str() {
             "-" => -1.0,
             "+" => 1.0,
             _ => 0.0,
         };
-        let offset = h.offset.parse::<f64>().unwrap_or(0.0);
-        let shift = if h.mode.contains("FM") {
+        let offset = offset.parse::<f64>().unwrap_or(0.0);
+        let shift = if mode.contains("FM") {
             sign * offset
         } else {
             0.0
         };
-        (h.dial as f64 + shift) / 1e6
+        (dial as f64 + shift) / 1e6
     }
 }
 

@@ -2325,3 +2325,54 @@ fn a_selection_ends_the_outgoing_radios_unkey_episode() {
     assert!(!s.state.unkey_owed_said);
     assert_eq!(engine_lock(&s.engine).audio_error_kind(), None);
 }
+
+/// ⛔ Another band's shift and tone are held back on the radio selected: it is told no shift and no
+/// tone, and nothing of the repeater again after it.
+#[test]
+fn a_radio_selected_on_another_band_is_told_no_shift() {
+    let _station = selection_test_lock();
+    let outgoing = retuning_peer(146_940_000, "FM", |_, _| None);
+    let held = Mutex::new(("None".to_string(), "0".to_string(), "0".to_string()));
+    let incoming = retuning_peer(446_500_000, "FM", move |line, _| {
+        let mut held = held.lock().unwrap();
+        let at = match line.chars().next()? {
+            'r' | 'R' => &mut held.0,
+            'o' | 'O' => &mut held.1,
+            'c' | 'C' => &mut held.2,
+            _ => return None,
+        };
+        match line.split_once(' ') {
+            Some((_, value)) => *at = value.into(),
+            None => return Some(format!("{at}\n")),
+        }
+        Some("RPRT 0\n".into())
+    });
+    let mut s = configured_station(&outgoing, |settings| {
+        settings.operating_mode = tempo_app::settings::OperatingMode::Phone;
+        settings.phone_mode = "FM".into();
+        (settings.dial_mhz, settings.band) = (146.94, "2m".into());
+        settings.rptr_shift = "minus".into();
+        settings.rptr_offset_override_hz = 600_000;
+        settings.ctcss_tone_hz = 103.5;
+        settings.rptr_memory_mhz = 146.94;
+        settings.radios[1].last_dial_mhz = 446.0;
+        settings.radios[1].last_band = "70cm".into();
+    });
+    let pool = Arc::new(MonitorConnections::new(vec![connection(&s, &incoming)]));
+    let receipt = apply_gesture(
+        &mut s,
+        &pool,
+        |s| queue(s, 1),
+        |_| panic!("warm radio must be reused"),
+    );
+    let evidence = Evidence::RadioReadback;
+    assert_eq!(receipt.outcome(), Outcome::Applied { evidence });
+    s.step();
+    s.step();
+    let lines = incoming.lines.lock().unwrap();
+    let told: Vec<_> = lines
+        .iter()
+        .filter(|l| ["R ", "O ", "C "].iter().any(|p| l.starts_with(p)))
+        .collect();
+    assert_eq!(told, ["O 5000000"], "it was on no shift and no tone");
+}

@@ -137,6 +137,8 @@ export const SETTING_PLACES: Record<keyof Settings, Place | 'yours' | 'kept'> = 
   js8ApiTcpAccept: at('js8', 'settings.js8.api.tcpAccept.label'),
   js8ApiUdpAccept: at('js8', 'settings.js8.api.udpAccept.label'),
   rptrOffsetOverrideHz: 'kept',
+  rptrMemoryMhz: 'kept',
+  rptrLeft: 'kept',
   fdClass: 'yours',
   fdSection: 'yours',
   fdOperator: 'yours',

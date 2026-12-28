@@ -6118,6 +6118,11 @@ export interface Settings {
   /** FM repeater offset override in Hz (0 = band convention). Set by the
    * Program section's tune-now for odd-split machines. */
   rptrOffsetOverrideHz?: number
+  /** Receive frequency (MHz) of the memory or repeater the shift, offset and tone came from: they end
+   * with its band. 0 = set by hand, and they stand on every band. */
+  rptrMemoryMhz?: number
+  /** The last repeaters left, the engine's own: a save from a screen does not change them. */
+  rptrLeft?: unknown[]
   fdClass: string
   fdSection: string
   /** The current operator at the key (call/initials) — FD rotates ops, so this

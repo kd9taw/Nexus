@@ -3410,6 +3410,16 @@ impl Rig {
             .and(|| self.set_repeater_tone(tone_hz))
     }
 
+    /// Nexus is about to leave the VFO in use, with the shift it sent there: take that off, so that no VFO
+    /// not in use keeps one. `false` = the radio has none from Nexus, and nothing was sent.
+    pub fn take_shift_off(&mut self) -> bool {
+        let shifted = self.held.sign.all().any(|sign| *sign != 0);
+        if shifted {
+            RepeaterPush::of(self.cat(&rptr_shift_line("simplex"))).leaves(&mut self.held.sign, 0);
+        }
+        shifted
+    }
+
     /// [`Self::push_fm_repeater`]: did the radio take all of it?
     pub fn set_fm_repeater(&mut self, shift: &str, offset_hz: i64, tone_hz: f32) -> bool {
         self.push_fm_repeater(shift, offset_hz, tone_hz) == RepeaterPush::Taken

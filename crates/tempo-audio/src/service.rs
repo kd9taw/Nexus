@@ -12584,15 +12584,20 @@ impl RadioLoop {
         now: f64,
         pressed: bool,
     ) {
-        let (dial, md, fm, wanted) = {
-            let eng = engine_lock(engine);
+        let (dial, md, fm, wanted, another_receiver) = {
+            let mut eng = engine_lock(engine);
             (
                 eng.settings().dial_hz(),
                 eng.rig_mode_effective(),
                 eng.fm_repeater_config(),
                 pressed || eng.key_waiting(),
+                eng.take_repeater_receiver_changed(),
             )
         };
+        // Each has a shift and tone of its own in the radio. A satellite pass drives its own two.
+        if another_receiver && !self.sat_pass_engaged {
+            self.forget_repeater();
+        }
         if !wanted && !self.holds_tx() && !self.tuning_keyed {
             self.fm_mode_refused = false; // the next key tries the mode once more
         }
@@ -18670,6 +18675,9 @@ impl RadioLoop {
                             {
                                 // Every split command sent so far went out before this select.
                                 self.note_split_reselected_vfo_a(engine, rig);
+                                if mode_is_fm_family(&self.last_mode) && rig.take_shift_off() {
+                                    self.forget_repeater();
+                                }
                                 let answer = self.select_vfo(rig, vfo_b);
                                 // The answer came this long after `now`, the tick's own clock.
                                 let at = now + poll_started.elapsed().as_secs_f64() * 1000.0;

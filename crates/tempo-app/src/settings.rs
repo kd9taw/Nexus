@@ -1803,6 +1803,15 @@ pub struct Settings {
     /// odd-split machines (e.g. +1 MHz on 2 m) key the right input.
     #[serde(default)]
     pub rptr_offset_override_hz: i64,
+    /// The receive frequency (MHz) of the memory or repeater the shift, offset and tone above came
+    /// from: they count on its band only ([`Self::fm_repeater`]). 0 = set by hand in Settings, where
+    /// they stand on every band. Below 0 = the last memory was left, and nothing is in force.
+    #[serde(default)]
+    pub rptr_memory_mhz: f64,
+    /// The last repeaters left, for their frequency to have them again. The engine's own: a save from a
+    /// screen does not change them.
+    #[serde(default)]
+    pub rptr_left: Vec<crate::engine::LeftRepeater>,
     /// Field Day MASTER SWITCH — the single source of truth for whether Field
     /// Day mode is engaged (spec §1.1). Persisted so it survives restarts
     /// mid-contest, but set true ONLY by the operator's explicit toggle: NO code
@@ -7891,7 +7900,9 @@ impl Default for Settings {
             js8_api_tcp_accept: false,
             js8_api_udp_accept: false,
             rptr_offset_override_hz: 0, // 0 = band-convention offset
-            fd_active: false,           // never auto-enabled — only the operator's toggle sets this
+            rptr_memory_mhz: 0.0,       // 0 = set by hand
+            rptr_left: Vec::new(),
+            fd_active: false, // never auto-enabled — only the operator's toggle sets this
             fd_class: String::new(),
             fd_event: String::new(),                  // "" = arrlfd
             contest_category_operator: String::new(), // "" = SINGLE-OP, the honest default
@@ -10247,6 +10258,28 @@ impl Settings {
             return self.rptr_offset_override_hz;
         }
         rptr_offset_for_dial(self.dial_mhz)
+    }
+
+    /// The shift, offset (Hz) and tone (Hz) in force on the dial: simplex with no tone while it is on
+    /// another band than the memory they came from (its tune failed, or is still to come). Off the ham
+    /// bands is a listen, not another band.
+    pub fn fm_repeater(&self) -> (String, i64, f32) {
+        let band = crate::bandplan::band_for_dial;
+        let elsewhere = self.rptr_memory_mhz > 0.0
+            && band(self.dial_mhz).is_some_and(|here| band(self.rptr_memory_mhz) != Some(here));
+        if elsewhere {
+            return ("simplex".into(), rptr_offset_for_dial(self.dial_mhz), 0.0);
+        }
+        (
+            self.rptr_shift.clone(),
+            self.rptr_offset_hz(),
+            self.ctcss_tone_hz,
+        )
+    }
+
+    /// Is a shift or a tone set, by a memory or by hand?
+    pub(crate) fn repeater_is_set(&self) -> bool {
+        rptr_shift_sign(&self.rptr_shift) != 0 || self.ctcss_tone_hz > 0.0
     }
 
     /// The RF-power ceiling (0.0–1.0) for the CURRENT operating mode, or 1.0 (uncapped) when the

@@ -424,6 +424,18 @@ channel with a tone), it switches the radio's repeater tone and tone squelch off
 set by hand included. A few radios have no tone switch Nexus can reach through
 Hamlib (the TS-480 and TS-590, for example); there you switch the tone at the radio.
 
+The shift and tone of a memory, or of a repeater you tuned on the Repeaters screen, stay while you
+tune within its band. They end when you go to another band, and when you change to the other receiver
+(Main or Sub, VFO A or B) or to another radio, which transmits on its own dial. Go back to the frequency
+you left, and they are there again: Nexus remembers the last few repeaters you used, by their
+frequency. A shift or tone you set yourself in Settings, with no memory
+in use, stays on every band and every receiver.
+
+Some things Nexus cannot follow. Many radios do not say that you pressed A/B at the radio, and to Nexus
+that looks like the tuning knob: between two VFOs in the same band, the shift on the screen then stays, so
+look at **TX▸** before you transmit, press A/B in Nexus instead, or recall the memory. Nexus also does not
+see a repeater shift you set at the radio itself, or one from the radio's own memories.
+
 The shift and tone follow the repeater's frequency. Pick another repeater while you are
 transmitting and it reaches the radio when you stop. If the radio does not take the
 frequency, it stays on the one it had. Nexus then shows that one, the CAT line says so, and the
