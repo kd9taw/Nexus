@@ -819,8 +819,7 @@ impl Engine {
     /// The power in force, in percent: what Nexus commands, else what the rig reports; `None`
     /// before either is known.
     pub fn tci_drive(&self) -> Option<u32> {
-        self.rf_power
-            .or(self.rig_rf_power)
+        self.effective_rf_power()
             .map(|p| (p * 100.0).round() as u32)
     }
 

@@ -843,8 +843,8 @@ What a transmission is sent with, whatever the mode.
   to give back afterwards, so the radio stays at the Tune power, and a line beside Tune says so
   until you set your RF power. A power read on one band or in one mode is never given back on
   another, and neither is the one you set there, if the radio normally says its power but has not
-  since the change, and misses two questions in a row as you press Tune (with **Keep my RF power**
-  on, yours is given back). If you change the band during a tune and never set a power in Nexus, a radio with one
+  since the change, and does not answer as you press Tune (with **Keep my RF power** on, yours is
+  given back). If you change the band during a tune and never set a power in Nexus, a radio with one
   power for all bands stays at the Tune power too. A radio that refuses the power or does not
   answer, or whose CAT connection is down, is not tuned, and Nexus says why. **A radio whose
   power Nexus cannot set at all is tuned at the power set on the radio**, whatever Tune power
@@ -857,15 +857,15 @@ What a transmission is sent with, whatever the mode.
   FT-991A, and off by default. This radio can bring back the power it last had on
   a band or in a mode. With this on, Nexus sends the power you set with the slider in
   Nexus again, or your power limit for the mode where that is lower, about a second
-  after the change and never while you transmit. It never sends more than you set for
-  this radio. A Tune at the Tune power gives the radio back what it was on just
+  after the change and never while you transmit. It never holds more than you set for
+  this radio; SSTV's own power, if you set one, still goes out with a picture. A Tune at the Tune power gives the radio back what it was on just
   before, or your power where that is lower; another program can lower your power, and
   it then stays lower, but cannot raise it. Turning the switch on sends nothing: if the
   radio is on another power at that moment, set the power once in Nexus, and it holds
   from then on. Do the same after Nexus starts, after you change radio in Nexus and
   after the connection to the radio was lost: until then the radio's own power stands,
-  and a power limit only ever brings it down, never to more than you had set. A power you
-  set while the radio does not answer is not sent later. **This does not protect an amplifier.**
+  and a power limit brings it down to that limit. A power you set while the radio does not
+  answer is not sent later. **This does not protect an amplifier.**
   For about a second after a change, and in an FT8 or FT4 period that starts right
   after it, the radio transmits with its own power, which can be higher than yours.
   And where the radio kept a lower power for a band, Nexus replaces it with yours, and

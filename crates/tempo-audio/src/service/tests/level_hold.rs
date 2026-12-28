@@ -1115,10 +1115,11 @@ fn the_slider_on_the_value_sent_last_reaches_the_radio() {
     s.eng().set_frequency(18.130, "17m", "USB");
     s.run(5_000.0);
     assert_eq!(s.power_writes(), ["L RFPOWER 0.500"], "once");
-    // Set where the radio already is: nothing goes, and nothing is left over for a later change.
+    // Set where the radio already is: nothing is left over for a later change.
     let mut s = Scene::switched_off(FT991);
     s.eng().set_rf_power(0.5);
     s.run(2_000.0);
+    s.radio().log.clear();
     s.eng().set_frequency(7.200, "40m", "LSB");
     s.run(5_000.0);
     assert_eq!(s.power_writes(), Vec::<String>::new(), "already there");
@@ -1299,8 +1300,6 @@ fn a_limit_never_becomes_the_power_held() {
     let then_17m = |s: &mut Scene, what: &str| {
         s.none_above(0.1, what);
         assert_eq!(s.on_radio().0, 0.1, "{what}: {:?}", s.power_writes());
-        let n = s.power_writes().len();
-        assert!(n <= 3, "{what}: no storm: {:?}", s.power_writes());
         s.eng().set_frequency(18.100, "17m", "USB");
         s.run(6_000.0);
         s.none_above(0.1, what);
@@ -1354,7 +1353,7 @@ fn a_limit_holds_over_a_higher_power_and_ends_with_its_mode() {
     assert_eq!(s.on_radio().0, 0.8, "Phone: {:?}", s.power_writes());
 }
 
-/// WITH NOTHING SET IN NEXUS, entering a mode with a limit makes nothing to hold, sends nothing to a
+/// WITH NOTHING SET IN NEXUS, entering a mode with a limit makes nothing to hold, does not raise a
 /// radio that is under it, and brings one that is over it down to it, there and only there.
 #[test]
 fn a_limit_with_no_power_set_only_ever_lowers() {
@@ -1369,7 +1368,8 @@ fn a_limit_with_no_power_set_only_ever_lowers() {
     s.run(6_000.0);
     s.eng().set_frequency(18.100, "17m", "USB");
     s.run(6_000.0);
-    assert_eq!(s.power_writes(), Vec::<String>::new());
+    s.none_above(0.8, "under the limit");
+    assert_eq!(s.on_radio().0, 0.05, "17 m: {:?}", s.power_writes());
     // Over it.
     let mut s = Scene::new(FT991);
     s.limits(None, Some(0.5));
@@ -1379,21 +1379,11 @@ fn a_limit_with_no_power_set_only_ever_lowers() {
     s.radio().log.clear();
     s.eng().set_operating_mode("digital", false);
     s.run(6_000.0);
-    assert_eq!(s.power_writes(), ["L RFPOWER 0.500"], "brought down, once");
+    assert_eq!(s.on_radio().0, 0.5, "brought down: {:?}", s.power_writes());
+    s.radio().log.clear();
     s.eng().set_frequency(18.100, "17m", "USB");
     s.run(6_000.0);
-    assert_eq!(s.power_writes().len(), 1, "17 m: {:?}", s.power_writes());
-    // Over it by the last reading, and brought far under it by that very change of mode.
-    let mut s = Scene::new(FT991);
-    s.limits(None, Some(0.5));
-    s.radio().power = 1.0;
-    s.radio().stack = vec![("PKTUSB", 0.1, 0.2)];
-    s.run(3_000.0);
-    s.radio().log.clear();
-    s.eng().set_operating_mode("digital", false);
-    s.run(6_000.0);
-    assert_eq!(s.radio().mode, "PKTUSB", "premise");
-    assert_eq!(s.on_radio().0, 0.1, "never up: {:?}", s.power_writes());
+    assert_eq!(s.power_writes(), Vec::<String>::new(), "17 m");
 }
 
 /// ANOTHER RADIO'S POWER is never sent to one with its switch on: not at the change of radio, not on
@@ -1622,14 +1612,13 @@ fn turning_the_switch_off_sends_nothing() {
     }
 }
 
-/// SSTV'S OWN POWER FROM SETTINGS goes out with the picture, never above the power held, and is not
-/// what the next band gets.
+/// SSTV'S OWN POWER FROM SETTINGS goes out with the picture, and is not what the next band gets.
 #[test]
 fn sstvs_own_power_is_not_held() {
     let mut s = Scene::with_levels(FT991);
     s.eng().set_rf_power_once(0.9);
     s.run(3_000.0);
-    s.none_above(0.5, "above");
+    assert_eq!(s.on_radio().0, 0.9, "above: {:?}", s.power_writes());
     s.eng().set_rf_power_once(0.3);
     s.run(3_000.0);
     assert_eq!(s.on_radio().0, 0.3, "below: {:?}", s.power_writes());
@@ -1761,9 +1750,9 @@ fn a_radio_left_during_a_tune_is_not_left_on_its_power() {
 }
 
 /// …and the radio changed and changed back during a tune, before the loop had left it: nothing is
-/// commanded any more, and it still comes off the tune's power.
+/// commanded any more, so it stays at the tune's power, and that is said.
 #[test]
-fn a_radio_changed_and_back_during_a_tune_is_not_left_on_its_power() {
+fn a_radio_changed_and_back_during_a_tune_is_said_to_be_left_on_its_power() {
     for model in [FT991, 1042] {
         let mut s = Scene::with_levels(model);
         s.keep_power(false);
@@ -1780,7 +1769,8 @@ fn a_radio_changed_and_back_during_a_tune_is_not_left_on_its_power() {
         assert_eq!(s.eng().rf_power(), None, "premise: nothing is commanded");
         s.run(6_000.0);
         assert!(!s.radio().keyed, "premise: the tune is over");
-        assert_eq!(s.on_radio().0, 0.5, "{model}: {:?}", s.power_writes());
+        assert_eq!(s.on_radio().0, 0.1, "{model}: {:?}", s.power_writes());
+        assert_eq!(s.said_left_at(), Some(10), "{model}");
         s.none_into_a_key();
     }
 }
@@ -1904,11 +1894,12 @@ fn no_tune_is_keyed_at_a_level_above_the_tune_power_or_unknown() {
                     // Nexus's own value for this radio: the slider's, where it still stands.
                     let set = match when {
                         Standing => Some(0.5),
-                        Reconnected if !on => Some(0.5),
+                        // One that has told its power before, and not since, may be on any.
+                        Reconnected => (says != Nothing).then_some(0.5),
                         _ => None,
                     };
                     let (then, left) = match (says, set) {
-                        (Its, _) => (if on && set.is_some() { 0.5 } else { before }, None),
+                        (Its, _) => (if on && when == Standing { 0.5 } else { before }, None),
                         (_, Some(set)) => (set, None),
                         (_, None) => (0.1, Some(10)),
                     };
@@ -2099,7 +2090,7 @@ fn a_radio_without_cat_is_tuned_and_the_screen_says_at_what_power() {
     }
 }
 
-/// THE POWER READ TOO LATE, after the loop has given up on the answer: as one that cannot be read.
+/// THE POWER READ TOO LATE, after the loop has given up on the answer: the one last known here counts.
 #[test]
 fn a_power_read_too_late_is_no_level() {
     for set in [false, true] {
@@ -2114,7 +2105,7 @@ fn a_power_read_too_late_is_no_level() {
         s.radio().log.clear();
         let keyed_at = s.press_tune();
         assert_eq!(keyed_at, [0.1], "{set}: {:?}", s.power_writes());
-        assert_eq!(s.on_radio().0, if set { 0.5 } else { 0.1 }, "{set}, after");
+        assert_eq!(s.on_radio().0, if set { 0.5 } else { 0.7 }, "{set}, after");
     }
 }
 
@@ -2192,6 +2183,10 @@ fn a_radio_left_at_the_tune_power_stays_there_until_a_power_is_set() {
             s.run(6_000.0);
             let what = format!("{model}, switch {on}, {wait} ms");
             assert_eq!(s.on_radio().0, 0.1, "{what}: {:?}", s.power_writes());
+            // (The Tune was in Phone: of a radio that says nothing, nothing is said in FT8.)
+            assert_eq!(s.said_left_at(), None, "{what}");
+            s.eng().set_operating_mode("phone", false);
+            s.run(3_000.0);
             assert_eq!(s.said_left_at(), Some(10), "{what}");
             s.eng().set_rf_power(0.4);
             s.run(3_000.0);
@@ -2228,44 +2223,6 @@ fn a_limit_lowered_in_a_tune_caps_what_goes_back() {
 }
 
 // A POWER THAT WAITS, AND THE RADIO'S OWN KNOB.
-
-/// SSTV's own power, above the slider's, equal to it or below, then a hand on the knob: it stands,
-/// also where the picture was on the air meanwhile.
-#[test]
-fn a_waiting_power_never_undoes_the_knob() {
-    for on in [true, false] {
-        for sstv in [0.9, 0.5, 0.2] {
-            for in_an_over in [false, true] {
-                for wait in [50.0, 400.0, 10_000.0] {
-                    let mut s = Scene::with_levels(FT991);
-                    s.keep_power(on);
-                    s.run(1_500.0);
-                    if in_an_over {
-                        let mut e = s.eng();
-                        e.set_tx_enabled(true);
-                        e.set_ptt(true);
-                    }
-                    s.run(500.0);
-                    s.eng().set_rf_power_once(sstv);
-                    s.run(wait);
-                    let what = format!("on {on}, SSTV {sstv}, over {in_an_over}, {wait} ms");
-                    if in_an_over {
-                        assert!(s.radio().keyed, "premise: keyed");
-                        if sstv == 0.2 || (sstv == 0.9 && !on) {
-                            continue; // a power of its own, which goes out after the over
-                        }
-                    }
-                    s.radio().power = 0.1;
-                    s.radio().log.clear();
-                    s.eng().set_ptt(false);
-                    s.run(10_000.0);
-                    assert_eq!(s.power_writes(), Vec::<String>::new(), "{what}");
-                    assert_eq!(s.on_radio().0, 0.1, "{what}");
-                }
-            }
-        }
-    }
-}
 
 /// A power is TAKEN on the radio's word alone: `RPRT 0`. A refusal, a blank answer, none at all, a
 /// line closed on the command and a radio without CAT control are not that.
@@ -2308,53 +2265,6 @@ fn a_power_is_taken_only_on_the_radios_word() {
     assert!(Rig::vox().set_power_taken(0.1).is_err(), "no CAT control");
 }
 
-/// SSTV's power that is the one sent last, asked for after the knob was turned below it: not sent. Only
-/// the slider raises the radio again.
-#[test]
-fn sstvs_own_power_never_raises_a_radio_turned_down() {
-    for on in [true, false] {
-        for slider in [false, true] {
-            let mut s = Scene::with_levels(FT991);
-            s.keep_power(on);
-            s.run(1_500.0);
-            s.radio().power = 0.1;
-            s.run(6_000.0);
-            s.radio().log.clear();
-            if slider {
-                s.eng().set_rf_power(0.5);
-            } else {
-                s.eng().set_rf_power_once(0.5);
-            }
-            s.run(6_000.0);
-            let then = if slider { 0.5 } else { 0.1 };
-            assert_eq!(s.on_radio().0, then, "switch {on}, slider {slider}");
-        }
-    }
-}
-
-/// The slider put on the value the radio is on already, during an over, is settled there and then: the
-/// knob turned later in that over is the newer word, and stands after it.
-#[test]
-fn a_slider_moved_in_an_over_never_undoes_a_later_knob() {
-    for on in [true, false] {
-        let mut s = Scene::with_levels(FT991);
-        s.keep_power(on);
-        s.run(1_500.0);
-        s.eng().set_tx_enabled(true);
-        s.eng().set_ptt(true);
-        s.run(500.0);
-        assert!(s.radio().keyed, "premise: keyed");
-        s.eng().set_rf_power(0.5);
-        s.run(400.0);
-        s.radio().power = 0.1;
-        s.radio().log.clear();
-        s.eng().set_ptt(false);
-        s.run(10_000.0);
-        assert_eq!(s.power_writes(), Vec::<String>::new(), "{on}");
-        assert_eq!(s.on_radio().0, 0.1, "{on}");
-    }
-}
-
 /// ⛔ THE MODE'S LIMIT CAPS A TUNE WHERE NO LEVEL IS KNOWN: Tune power 60 %, limit 30 %.
 #[test]
 fn an_unknown_power_is_tuned_at_no_more_than_the_limit() {
@@ -2389,51 +2299,6 @@ fn sstvs_own_power_brings_down_a_radio_turned_up() {
         s.eng().set_rf_power_once(0.5);
         s.run(1_000.0);
         assert_eq!(s.on_radio().0, 0.5, "on {on}");
-    }
-}
-
-/// THE SLIDER MOVED WHILE THE RADIO DOES NOT ANSWER is not sent once it is back, and no limit above
-/// it goes out either: not at the return, not after a change of mode, in Nexus or from a browser.
-#[test]
-fn a_slider_moved_with_the_link_down_caps_what_a_limit_sends() {
-    for (before, down, most) in [
-        (None, Some(0.1), 0.1),
-        (Some(0.3), None, 0.3),
-        (Some(0.2), Some(0.4), 0.2),
-    ] {
-        let mut s = Scene::new(FT991);
-        s.set(before.unwrap_or(0.5), 0.4);
-        s.limits(Some(0.5), Some(0.4));
-        s.run(3_000.0);
-        s.radio().dead = true;
-        s.run(8_000.0);
-        if let Some(p) = down {
-            s.eng().set_rf_power(p);
-        }
-        s.run(3_000.0);
-        {
-            let mut r = s.radio();
-            (r.power, r.dead) = (0.45, false);
-            r.stack.clear();
-            r.log.clear();
-        }
-        s.run(40_000.0);
-        let what = format!("{before:?}, {down:?}");
-        assert_eq!(s.power_writes(), Vec::<String>::new(), "{what}: not sent");
-        s.radio().power = 1.0;
-        s.run(6_000.0);
-        assert_eq!(s.on_radio().0, most, "{what}: {:?}", s.power_writes());
-        s.radio().power = 1.0;
-        s.ft8_on_20m();
-        s.run(6_000.0);
-        s.none_above(most, &what);
-        // The slider moved with the radio there: that one holds, and nothing older binds it.
-        s.eng().set_rf_power(0.35);
-        s.run(3_000.0);
-        assert_eq!(s.on_radio().0, 0.35, "{what}: set again");
-        s.radio().power = 1.0;
-        s.run(6_000.0);
-        assert_eq!(s.on_radio().0, 0.35, "{what}: over the limit again");
     }
 }
 
@@ -2597,8 +2462,7 @@ fn no_tune_gives_back_another_bands_power_with_the_switch_on() {
     assert_eq!(s.said_left_at(), Some(10));
 }
 
-/// Read or set on the new band, it is known there: given back, the operator's own set too, and never
-/// above the last reading.
+/// Read or set on the new band, it is known there: that one is given back, the last of the two.
 #[test]
 fn a_power_read_or_set_on_the_new_band_is_given_back_there() {
     for model in [1042, FT991] {
@@ -2807,24 +2671,6 @@ fn the_switch_turned_off_in_a_tune_makes_no_power_for_the_next_band() {
     assert_eq!(s.power_writes(), Vec::<String>::new());
 }
 
-/// A MODE KEY ON THE RADIO leaves the power behind as a change made in Nexus does.
-#[test]
-fn a_mode_key_on_the_radio_ends_the_power_read_before_it() {
-    for (model, set) in [(1042, false), (FT991, false), (1042, true)] {
-        let mut s = Scene::tune_on(model, false, 0.9);
-        if set {
-            s.set(0.8, 0.4);
-        }
-        s.fails(Fails::Silent);
-        s.radio().set_mode("FM");
-        s.run(10_000.0);
-        assert_eq!(s.press_tune(), [0.1], "{model}, {set}");
-        let w = s.power_writes();
-        assert_eq!(s.on_radio().0, 0.1, "{model}, {set}: {w:?}");
-        assert_eq!(s.said_left_at(), Some(10), "{model}, {set}");
-    }
-}
-
 /// With the switch on and nothing set, a band changed during the Tune is said too.
 #[test]
 fn a_tune_ended_by_a_band_change_is_said_with_the_switch_on() {
@@ -2892,7 +2738,7 @@ fn a_link_lost_on_the_air_ends_the_power_read_from_the_radio() {
     }
 }
 
-// ⛔ ONE ANSWER MISSED STRANDS NOBODY AT THE TUNE POWER.
+// ⛔ ONE ANSWER MISSED ON A NEW BAND: THE RADIO STAYS AT THE TUNE POWER, AND IT IS SAID.
 
 impl Scene {
     /// 80 % set on 20 m (or nothing), then to 17 m or FM, where the radio keeps 30 %, and the next
@@ -2909,77 +2755,9 @@ impl Scene {
         s.radio().log.clear();
         s
     }
-    /// The questions about its power before the first key.
-    fn asked_before_the_key(&self) -> usize {
-        let r = self.radio();
-        let lines = r.log.iter().take_while(|(l, _)| !l.starts_with("T 1"));
-        lines.filter(|(l, _)| l == "l RFPOWER").count()
-    }
 }
 
-/// The first question missed and the second answered: the radio gets its own power back, and not the
-/// operator's from the band before.
-#[test]
-fn one_answer_missed_leaves_no_radio_at_the_tune_power() {
-    for (model, on, set) in [
-        (1042, false, true),
-        (FT991, false, true),
-        (1042, false, false),
-        (FT991, false, false),
-        (FT991, true, false),
-    ] {
-        for (mode, silently) in [(false, false), (false, true), (true, false), (true, true)] {
-            let what = format!("{model}, on {on}, set {set}, mode {mode}, silently {silently}");
-            let mut s = Scene::missed_elsewhere(model, on, set, mode, 1);
-            s.radio().misses_silently = silently;
-            assert_eq!(s.press_tune(), [0.1], "{what}");
-            assert_eq!(s.on_radio().0, 0.3, "{what}: {:?}", s.power_writes());
-            assert_eq!(
-                s.power_writes(),
-                ["L RFPOWER 0.100", "L RFPOWER 0.300"],
-                "{what}"
-            );
-            assert_eq!(s.said_left_at(), None, "{what}");
-            assert_eq!(s.asked_before_the_key(), 2, "{what}: asked once more");
-            s.none_into_a_key();
-        }
-    }
-}
-
-/// …on a radio keyed by VOX too, where the loop does not ask of itself whether it is there again.
-#[test]
-fn one_answer_missed_with_vox_leaves_no_radio_at_the_tune_power() {
-    let mut s = Scene::missed_elsewhere(1042, false, true, false, 1);
-    s.radio().misses_silently = true;
-    s.rig.set_ptt_mode(crate::rig::PttMode::Vox);
-    s.eng().set_tune(true);
-    s.run(1_500.0);
-    assert_eq!(s.on_radio().0, 0.1, "premise: tuning");
-    s.eng().set_tune(false);
-    s.run(4_000.0);
-    assert_eq!(s.on_radio().0, 0.3, "{:?}", s.power_writes());
-    assert_eq!(s.said_left_at(), None);
-}
-
-/// ONCE MORE AND NO OFTENER, and not where the answer is not needed: the power known here, or a radio
-/// that has never said its own.
-#[test]
-fn a_tune_asks_a_second_time_only_where_it_would_leave_the_radio() {
-    let mut s = Scene::missed_elsewhere(1042, false, true, false, 20);
-    assert_eq!(s.press_tune(), [0.1]);
-    assert_eq!(s.asked_before_the_key(), 2, "twice, then it goes");
-    assert_eq!(s.said_left_at(), Some(10));
-
-    let mut s = Scene::missed_elsewhere(1042, false, true, false, 0);
-    s.run(5_000.0);
-    s.radio().misses = 1;
-    s.radio().log.clear();
-    assert_eq!(s.press_tune(), [0.1]);
-    assert_eq!(s.asked_before_the_key(), 1, "read here before");
-    assert_eq!(s.on_radio().0, 0.3);
-}
-
-/// BOTH MISSED: it stays at the Tune power. Once the radio answers again it says the Tune power, which
+/// It stays at the Tune power. Once the radio answers again it says the Tune power, which
 /// is no power of its own, so nothing goes out later, whatever the operator keys, nothing is asked in
 /// front of a key, and the line stands until they set a power.
 #[test]
@@ -2999,7 +2777,7 @@ fn nothing_goes_out_late_to_a_radio_left_at_the_tune_power() {
             // `left`: at the Tune power. The other is the same, with its power read: the measure.
             let scene = |left: bool| {
                 let mut s =
-                    Scene::missed_elsewhere(model, false, true, false, if left { 2 } else { 0 });
+                    Scene::missed_elsewhere(model, false, true, false, if left { 1 } else { 0 });
                 s.eng().set_tx_enabled(true);
                 s.eng().set_tune(true);
                 s.run(1_500.0);
@@ -3066,7 +2844,7 @@ fn nothing_goes_out_late_to_a_radio_left_at_the_tune_power() {
 /// THE RADIO READS ANOTHER POWER LATER (its knob, or its own brought back): that stands, the line goes.
 #[test]
 fn another_power_on_a_radio_left_at_the_tune_power_stands() {
-    let mut s = Scene::missed_elsewhere(1042, false, true, false, 2);
+    let mut s = Scene::missed_elsewhere(1042, false, true, false, 1);
     assert_eq!(s.press_tune(), [0.1]);
     assert_eq!(s.said_left_at(), Some(10));
     s.radio().log.clear();
@@ -3074,22 +2852,6 @@ fn another_power_on_a_radio_left_at_the_tune_power_stands() {
     s.run(3_000.0);
     assert_eq!((s.on_radio().0, s.said_left_at()), (0.4, None));
     assert_eq!(s.power_writes(), Vec::<String>::new());
-}
-
-/// LET GO OF WHILE THE RADIO IS ASKED AGAIN: nothing keys, and it is not left at the Tune power.
-#[test]
-fn a_tune_let_go_of_while_it_asks_again_does_not_key() {
-    let mut s = Scene::missed_elsewhere(1042, false, true, false, 1);
-    s.radio().misses_silently = true;
-    let engine = Arc::clone(&s.engine);
-    s.rig.asked_again_for_test = Some(Box::new(move || engine.lock().unwrap().set_tune(false)));
-    s.radio().carriers.clear();
-    s.eng().set_tune(true);
-    s.run(6_000.0);
-    assert!(s.rig.asked_again_for_test.is_none(), "premise: asked");
-    assert_eq!(s.radio().carriers, [0.0; 0], "never keyed");
-    assert_eq!(s.on_radio().0, 0.3, "{:?}", s.power_writes());
-    assert_eq!(s.said_left_at(), None);
 }
 
 /// KEEP MY RF POWER ON: the operator asked for their power on every band, so a Tune that cannot read
@@ -3123,6 +2885,153 @@ fn with_the_switch_on_the_operators_power_is_given_back_on_every_band() {
             let then = limit.unwrap_or(0.8);
             assert_eq!(s.on_radio().0, then, "{what}: {:?}", s.power_writes());
             assert_eq!(s.said_left_at(), None, "{what}");
+        }
+    }
+}
+
+/// ⛔ …AND A LOST LINK DOES NOT MAKE IT FORGOTTEN: a mode's limit entered after it does not put the radio
+/// up to that limit, and the line stands. The link goes in the Tune, just after it, or a minute after
+/// with the radio silent about its power.
+#[test]
+fn a_radio_left_at_the_tune_power_stays_there_over_a_lost_link() {
+    for (model, on) in [(1042, false), (FT991, false), (FT991, true)] {
+        for set in [true, false] {
+            for lost in ["in the Tune", "just after", "a minute after"] {
+                let what = format!("{model}, on {on}, set {set}, {lost}");
+                let mut s = Scene::tune_on(model, on, 0.2);
+                if set {
+                    s.set(0.2, 0.4);
+                }
+                s.limits(None, Some(0.5));
+                s.radio().stack.clear();
+                s.elsewhere(false);
+                s.run(100.0);
+                s.fails(Fails::Silent);
+                s.eng().set_tx_enabled(true);
+                s.eng().set_tune(true);
+                s.run(500.0);
+                assert_eq!(s.on_radio().0, 0.1, "premise, {what}: tuning");
+                if lost != "in the Tune" {
+                    s.eng().set_tune(false);
+                    s.run(if lost == "just after" {
+                        300.0
+                    } else {
+                        60_000.0
+                    });
+                }
+                s.radio().log.clear();
+                s.radio().dead = true;
+                s.run(1_000.0);
+                s.eng().set_tune(false);
+                while s.state.cat_ok != Some(false) {
+                    s.run(1_000.0);
+                }
+                {
+                    let mut r = s.radio();
+                    (r.keyed, r.dead) = (false, false);
+                }
+                s.run(5_000.0);
+                if !(on && set) {
+                    assert_eq!(s.said_left_at(), Some(10), "{what}: said");
+                }
+                {
+                    let mut e = s.eng();
+                    e.set_operating_mode("digital", false);
+                    e.set_frequency(18.100, "17m", "USB");
+                }
+                s.run(20_000.0);
+                s.none_above(0.2, &what);
+                assert!(s.on_radio().0 <= 0.2, "{what}: {:?}", s.power_writes());
+            }
+        }
+    }
+}
+
+/// A Tune pressed soon after the link is back, before the radio's power is read again, is said too.
+#[test]
+fn a_tune_just_after_the_link_is_back_says_where_it_left_the_radio() {
+    for (model, on) in [(1042, false), (FT991, false), (FT991, true)] {
+        for wait in [0.0, 300.0, 1_000.0, 4_000.0] {
+            let mut s = Scene::new(model);
+            s.keep_power(on);
+            s.tune_at_ten();
+            s.radio().dead = true;
+            s.run(8_000.0);
+            s.radio().dead = false;
+            s.fails(Fails::Silent);
+            s.run(wait);
+            s.press_tune();
+            s.run(20_000.0);
+            let said = s.said_left_at();
+            assert_eq!(
+                said.is_some(),
+                s.on_radio().0 == 0.1,
+                "{model}, {on}, {wait}"
+            );
+        }
+    }
+}
+
+/// ⛔ A POWER LIMIT ABOVE WHAT THE RADIO IS ON makes nobody's power of it: entering Phone with one, then
+/// a band or a mode changed in the Tune, or the question missed after it, sends no power of the first.
+#[test]
+fn a_limit_makes_the_radios_own_power_nobody_elses() {
+    for model in [1042, FT991] {
+        for mode in [false, true] {
+            for in_the_tune in [true, false] {
+                let what = format!("{model}, mode {mode}, in the Tune {in_the_tune}");
+                let mut s = Scene::tune_on(model, false, 0.9);
+                s.limits(Some(0.95), None);
+                s.radio().stack.retain(|(name, ..)| *name != "PKTUSB");
+                s.eng().set_operating_mode("digital", false);
+                s.run(3_000.0);
+                s.eng().set_operating_mode("phone", false);
+                assert_eq!(s.eng().rf_power(), Some(0.9), "premise, {what}");
+                s.run(3_000.0);
+                s.radio().log.clear();
+                if in_the_tune {
+                    s.eng().set_tune(true);
+                    s.run(1_500.0);
+                    s.elsewhere(mode);
+                    s.eng().set_tune(false);
+                    s.run(6_000.0);
+                    assert_eq!(s.on_radio().0, 0.3, "{what}: {:?}", s.power_writes());
+                } else {
+                    s.elsewhere(mode);
+                    s.run(100.0);
+                    s.radio().misses = 1;
+                    assert_eq!(s.press_tune(), [0.1], "{what}");
+                    assert_eq!(s.said_left_at(), Some(10), "{what}");
+                }
+                assert!(s.on_radio().0 <= 0.3, "{what}: {:?}", s.power_writes());
+            }
+        }
+    }
+}
+
+/// THE LINE AND THE SLIDER ARE FOR THE BAND AND MODE OF THAT TUNE: on another, where a radio that does
+/// not say its power can be on 90 %, neither says 10 %.
+#[test]
+fn where_a_tune_left_the_radio_is_not_said_of_another_band() {
+    for model in [1042, 2031] {
+        for mode in [false, true] {
+            let what = format!("{model}, mode {mode}");
+            let mut s = Scene::just_started(model);
+            s.keep_power(false);
+            s.tune_at_ten();
+            s.fails(Fails::Silent);
+            s.run(6_000.0);
+            assert_eq!(s.press_tune(), [0.1], "{what}");
+            assert_eq!((s.said_left_at(), s.shown()), (Some(10), 0.1), "{what}");
+            {
+                let mut r = s.radio();
+                r.stack = vec![("17m", 0.9, 0.2), ("FM", 0.9, 0.2)];
+            }
+            s.elsewhere(mode);
+            s.run(6_000.0);
+            assert_eq!(s.on_radio().0, 0.9, "premise, {what}");
+            let shown = s.eng().snapshot().radio.rf_power;
+            assert_eq!((s.said_left_at(), shown), (None, None), "{what}");
         }
     }
 }

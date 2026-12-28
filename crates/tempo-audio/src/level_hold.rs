@@ -43,19 +43,19 @@ pub(crate) struct LevelHold {
 }
 
 impl LevelHold {
-    /// Nexus wrote a level of its own and the radio took it.
-    pub(crate) fn written(&mut self) {
+    /// Nexus wrote `level` and the radio took it. Another than the one it holds (`want`) is where it
+    /// settled: no hand moved it there.
+    pub(crate) fn written(&mut self, level: f32, want: Option<f32>) {
+        if want != Some(level) {
+            self.settled = Some(level);
+            self.moved = None;
+            return;
+        }
         let judge = self.judge;
         *self = Self {
             judge,
             ..Self::default()
         };
-    }
-
-    /// Nexus put the radio on `level`, which is not the one it holds: no hand moved it there.
-    pub(crate) fn put_at(&mut self, level: f32) {
-        self.settled = Some(level);
-        self.moved = None;
     }
 
     /// Nexus leaves the level alone, whatever the radio does with it, until it next writes one of its
@@ -132,11 +132,6 @@ impl LevelHold {
             self.judge = self.judge.max(1);
         }
     }
-
-    /// The radio's level may still be the band stack's: not one to take for the operator's.
-    pub(crate) fn unsettled(&self) -> bool {
-        self.judge > 0 || self.again
-    }
 }
 
 #[cfg(test)]
@@ -146,7 +141,7 @@ mod tests {
     /// On Nexus's level, 0.5, and read so.
     fn held() -> LevelHold {
         let mut h = LevelHold::default();
-        h.written();
+        h.written(0.5, Some(0.5));
         h.read(0.5, 0.5, 1);
         h
     }
@@ -160,7 +155,7 @@ mod tests {
             h.mode_stands(poll);
             assert!(!h.again(), "poll {poll}");
         }
-        assert!(!h.unsettled());
+        assert_eq!(h.judge, 0);
     }
 
     #[test]
@@ -205,7 +200,7 @@ mod tests {
             change(&mut h);
             h.read(1.0, 0.5, 5);
             assert!(!h.again(), "the knob's");
-            h.written();
+            h.written(0.5, Some(0.5));
             change(&mut h);
             h.read(1.0, 0.5, 6);
             assert!(h.again(), "Nexus's again");
@@ -228,7 +223,7 @@ mod tests {
         h.read(1.0, 0.5, 2);
         h.read(1.0, 0.5, 3);
         h.keyed();
-        assert!(!h.again() && h.unsettled());
+        assert!(!h.again() && h.judge > 0);
         h.read(1.0, 0.5, 4);
         assert!(h.again());
     }
