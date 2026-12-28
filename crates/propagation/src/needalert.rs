@@ -4221,6 +4221,27 @@ mod tests {
         assert_eq!(state(&n, &[], "20m"), None);
     }
 
+    /// Each of the fifty states is a New state need for a station the licence index places there,
+    /// Rhode Island and Delaware too, which no grid ever names (`gridstate`): the index, the state
+    /// list and the scorer have to agree on all fifty.
+    #[test]
+    fn every_state_can_be_a_new_state_from_the_licence() {
+        let mut n = LogNeeds::new();
+        n.add("W1AW", "20m", "SSB", None, None, true);
+        for (i, st) in crate::awards::WAS_STATES.into_iter().enumerate() {
+            let index = crate::fccstate::build_index(&[("W1XY".into(), i as u8 + 1)]);
+            let placed = crate::fccstate::FccStates::load(index)
+                .unwrap()
+                .state_for_call("W1XY");
+            assert_eq!(placed, Some(st));
+            let a = score_slots("W1XY", "20m", "SSB", None, placed, &n, &n.slots());
+            assert!(
+                a.is_some_and(|a| a.tags.contains(&NeedTag::NewState)),
+                "{st} never worked, and not needed"
+            );
+        }
+    }
+
     #[test]
     fn needed_us_state_produces_a_new_state_tag() {
         // A US station in a never-worked state (resolved via a callsign lookup) surfaces
