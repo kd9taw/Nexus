@@ -2,7 +2,8 @@
 //! nothing. "Decoded, and found nothing" is a statement about the band, and a decoder given a
 //! switched-off radio's silence finds nothing just as surely as on a dead band.
 //!
-//! These drive the real `RadioLoop::step` with the real decoder, every scene in FT8 and in FT4
+//! These drive the real `RadioLoop::step` with the real decoder, every scene in FT8 with the
+//! standard and the JTDX-style decoder (each has its own moment for the full pass) and in FT4
 //! (whose only pass runs at 6.048 s of the 7.5 s and leaves a fifth of its frame empty), over a
 //! sound card that delivers what each scene says, through the capture path's own fold and
 //! resampler, and read what the heard record would send ([`tempo_app::osn_heard`]). No request is
@@ -11,6 +12,7 @@
 use super::ft_midover::HeldWorker;
 use super::*;
 use tempo_app::osn::{Context, Osn, Switches};
+use tempo_app::settings::DecoderStyle;
 
 /// A period start on the wall clock (a multiple of 15 s).
 const T0: f64 = 1_800_000_000_000.0;
@@ -24,10 +26,11 @@ const SAMPLES: usize = PERIODS * 180_000;
 /// One step of a 16-bit sound card.
 const LSB: f32 = 1.0 / 32_768.0;
 
-/// The two modes the record knows, and the moments of the period the scenes are made of.
+/// The two modes the record knows, FT8 with each of its decoders, and the moments of the period the scenes are made of.
 #[derive(Clone, Copy)]
 struct Mode {
     tier: Tier,
+    style: DecoderStyle,
     name: &'static str,
     dial_mhz: f64,
     /// The period, in ms.
@@ -40,14 +43,21 @@ struct Mode {
 
 const FT8: Mode = Mode {
     tier: Tier::Ft8,
+    style: DecoderStyle::Standard,
     name: "FT8",
     dial_mhz: 14.074,
     period: 15_000.0,
     cut: 10_000.0,
     faint: 1e-3,
 };
+const FT8_JTDX: Mode = Mode {
+    style: DecoderStyle::Jtdx,
+    name: "FT8 JTDX-style",
+    ..FT8
+};
 const FT4: Mode = Mode {
     tier: Tier::Ft4,
+    style: DecoderStyle::Standard,
     name: "FT4",
     dial_mhz: 14.080,
     period: 7_500.0,
@@ -122,6 +132,17 @@ fn all_of_it(_: Mode, _: usize, _: f64, due: &[f32]) -> Vec<f32> {
     due.to_vec()
 }
 
+/// What the radio's CAT goes over.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Link {
+    /// A serial port, through Nexus's own rigctld.
+    Serial,
+    /// Nexus's own client on a FlexRadio.
+    Flex,
+    /// An SDR program's TCI server.
+    Tci,
+}
+
 /// The radio's connection as the scene has it set up, and what becomes of it.
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Cat {
@@ -132,7 +153,9 @@ enum Cat {
     /// CAT keying picked with no rig model.
     NoModel,
     /// CAT that never answered, from the start on.
-    NeverAnswered,
+    NeverAnswered(Link),
+    /// CAT that answers for the first time 1 s into period 2, the radio switched on then.
+    AnswersLater(Link),
     /// CAT that answers until the radio is switched off, 2 s into the run.
     Dropped,
     /// The same, and the reopen can only key the cable on the port (`open_serial_ptt`), whose line
@@ -171,12 +194,17 @@ fn told(scene: &Scene) -> Told {
         call: "W9XYZ".into(),
         grid: "EN37".into(),
         band: Some("20m".into()),
-        mode: mode.name.into(),
+        mode: match mode.tier {
+            Tier::Ft4 => "FT4",
+            _ => "FT8",
+        }
+        .into(),
         ..Context::default()
     });
     {
         let mut e = engine.lock().unwrap();
         let mut st = e.settings().clone();
+        st.ft8_decoder = mode.style;
         match cat {
             Cat::None => {}
             Cat::KeyingPortGone => {
@@ -184,7 +212,24 @@ fn told(scene: &Scene) -> Told {
                 st.serial_port = "/dev/nexus-no-such-port".into();
             }
             Cat::NoModel => st.ptt_method = "cat".into(),
-            Cat::NeverAnswered | Cat::Dropped | Cat::DroppedKeysAlone => {
+            Cat::NeverAnswered(Link::Flex) | Cat::AnswersLater(Link::Flex) => {
+                st.ptt_method = "cat".into();
+                st.rig_model = 2036;
+                st.rig_conn = "network".into();
+                st.rig_addr = "127.0.0.1:5002".into();
+                st.flex_native_cat = true;
+                st.flex_radio_ip = "127.0.0.1".into();
+            }
+            Cat::NeverAnswered(Link::Tci) | Cat::AnswersLater(Link::Tci) => {
+                st.ptt_method = "cat".into();
+                st.rig_model = 7;
+                st.rig_conn = "tci".into();
+                st.tci_host = "127.0.0.1".into();
+            }
+            Cat::NeverAnswered(Link::Serial)
+            | Cat::AnswersLater(Link::Serial)
+            | Cat::Dropped
+            | Cat::DroppedKeysAlone => {
                 st.ptt_method = "cat".into();
                 st.rig_model = 1035;
                 // A port that is there, or the loop waits for it to come back before it reopens.
@@ -199,9 +244,10 @@ fn told(scene: &Scene) -> Told {
     let mut backend = MockBackend::new();
     let mut state = loop_state();
     let worker = HeldWorker::install(&mut state);
-    let on = Arc::new(std::sync::atomic::AtomicBool::new(
-        cat != Cat::NeverAnswered,
-    ));
+    let on = Arc::new(std::sync::atomic::AtomicBool::new(!matches!(
+        cat,
+        Cat::NeverAnswered(_) | Cat::AnswersLater(_)
+    )));
     let (radio, _) = switchable_rigctld(on.clone(), (mode.dial_mhz * 1e6).round() as u64);
     let on_air = on.clone();
     let mut reopen_rig = move |t: &Transport, coexist: bool| -> RigOpen {
@@ -225,6 +271,11 @@ fn told(scene: &Scene) -> Told {
         let (p, into) = ((ms / mode.period) as usize, ms % mode.period);
         if ms == 2_000.0 && matches!(cat, Cat::Dropped | Cat::DroppedKeysAlone) {
             on.store(false, std::sync::atomic::Ordering::SeqCst);
+        }
+        // Switched on, and read at the next poll without waiting the retry's back-off out.
+        if ms == 2.0 * mode.period + 1_000.0 && matches!(cat, Cat::AnswersLater(_)) {
+            on.store(true, std::sync::atomic::Ordering::SeqCst);
+            state.cat_retry_at = 0.0;
         }
         // The reopen a long enough silence earns, without waiting that silence out.
         if ms == 6_000.0 && cat == Cat::DroppedKeysAlone {
@@ -337,7 +388,7 @@ fn wrong(scenes: Vec<Scene>, want: impl Fn(&Option<usize>) -> bool) -> Vec<Strin
         );
         let cat_ok = match s.cat {
             Cat::None => None,
-            Cat::DroppedKeysAlone => Some(true),
+            Cat::DroppedKeysAlone | Cat::AnswersLater(_) => Some(true),
             _ => Some(false),
         };
         assert_eq!(t.cat_ok, cat_ok, "{}: premise", s.name);
@@ -412,6 +463,16 @@ fn without_the_radios_sound(mode: Mode) {
             ..cat(Cat::Dropped, "the same, decoded at the boundary")
         },
         cat(Cat::DroppedKeysAlone, "CAT dropped, the cable still keys"),
+        cat(Cat::NeverAnswered(Link::Serial), "CAT never answered"),
+        Scene {
+            busy: true,
+            ..cat(
+                Cat::NeverAnswered(Link::Serial),
+                "the same, decoded at the boundary",
+            )
+        },
+        cat(Cat::NeverAnswered(Link::Flex), "a Flex never answered"),
+        cat(Cat::NeverAnswered(Link::Tci), "TCI never answered"),
     ];
     let wrong = wrong(scenes, Option::is_none);
     assert!(wrong.is_empty(), "told as a quiet band: {wrong:#?}");
@@ -423,13 +484,17 @@ fn an_ft8_period_without_the_radios_sound_is_not_told() {
 }
 
 #[test]
+fn a_jtdx_style_ft8_period_without_the_radios_sound_is_not_told() {
+    without_the_radios_sound(FT8_JTDX);
+}
+
+#[test]
 fn an_ft4_period_without_the_radios_sound_is_not_told() {
     without_the_radios_sound(FT4);
 }
 
 /// A QUIET BAND IS STILL TOLD, down to half a step of the card's 16 bits, on one side of a stereo
-/// card, on a card with a DC offset, with a short dropout, and on a radio whose CAT never worked
-/// or was never set up: only CAT that answered can have dropped.
+/// card, on a card with a DC offset, with a short dropout, and on a radio with no CAT set up.
 fn a_quiet_band(mode: Mode) {
     let mut d = Dice(13);
     let left = card(48_000, |_| (d.noise() * 3.0 * LSB, 0.0));
@@ -468,7 +533,6 @@ fn a_quiet_band(mode: Mode) {
         },
         cat(Cat::KeyingPortGone, "no CAT, the keying port gone"),
         cat(Cat::NoModel, "CAT keying with no radio model"),
-        cat(Cat::NeverAnswered, "CAT that never answered"),
     ];
     let wrong = wrong(scenes, |n| *n == Some(0));
     assert!(wrong.is_empty(), "a quiet band not told as one: {wrong:#?}");
@@ -480,12 +544,38 @@ fn a_quiet_ft8_band_is_told_as_one() {
 }
 
 #[test]
+fn a_quiet_jtdx_style_ft8_band_is_told_as_one() {
+    a_quiet_band(FT8_JTDX);
+}
+
+#[test]
 fn a_quiet_ft4_band_is_told_as_one() {
     a_quiet_band(FT4);
 }
 
+/// CAT ANSWERS FOR THE FIRST TIME WHILE NEXUS RUNS: a quiet band is told from then on, and not
+/// before.
+#[test]
+fn a_quiet_band_is_told_once_cat_answers() {
+    let mut wrong = Vec::new();
+    for mode in [FT8, FT8_JTDX, FT4] {
+        for link in [Link::Serial, Link::Flex, Link::Tci] {
+            let t = told(&Scene {
+                cat: Cat::AnswersLater(link),
+                ..scene(mode, "CAT answers later", band(3.0), all_of_it)
+            });
+            println!("{} {link:?} | told {:?}", mode.name, t.decodes());
+            assert_eq!(t.cat_ok, Some(true), "{link:?}: premise");
+            if t.decodes() != [None, Some(0), Some(0)] {
+                wrong.push(format!("{} {link:?}: {:?}", mode.name, t.decodes()));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
 /// A PERIOD WITH DECODES ALWAYS GOES: at a level where only a few steps of the 16 bits move, which
-/// is why no limit on loudness is used, and with the radio's CAT dropped. (6 dB lower still, at 0.3
+/// is why no limit on loudness is used, and with the radio's CAT dropped or never answered. (6 dB lower still, at 0.3
 /// of a step RMS, the FT8 decoder finds none of them: what the rule leaves out is quieter than
 /// that.)
 fn with_decodes(mode: Mode) {
@@ -506,6 +596,15 @@ fn with_decodes(mode: Mode) {
                 all_of_it,
             )
         },
+        Scene {
+            cat: Cat::NeverAnswered(Link::Serial),
+            ..scene(
+                mode,
+                "stations, CAT never answered",
+                stations(mode, 1.0),
+                all_of_it,
+            )
+        },
     ];
     let wrong = wrong(scenes, |n| n.is_some_and(|n| n > 0));
     assert!(
@@ -520,13 +619,19 @@ fn an_ft8_period_with_decodes_is_always_told() {
 }
 
 #[test]
+fn a_jtdx_style_ft8_period_with_decodes_is_always_told() {
+    with_decodes(FT8_JTDX);
+}
+
+#[test]
 fn an_ft4_period_with_decodes_is_always_told() {
     with_decodes(FT4);
 }
 
-/// ONLY CAT THAT ANSWERED ON THIS CONNECTION CAN HAVE DROPPED: a radio that did not answer yet
-/// after the operator changed the connection, or switched to it, is not the one that answered
-/// before. CONTROL: a reopen of the same connection, as a silent link earns, forgets nothing.
+/// EACH CONNECTION'S CAT ANSWERS FOR ITSELF: after the operator changed the connection, or switched
+/// to another radio, the answers of the one before say nothing of this one. CONTROL: a reopen of the
+/// same connection, as a silent link earns, forgets nothing; and a radio with no CAT set up is
+/// never held to have lost it.
 #[test]
 fn another_connections_cat_answer_is_not_this_ones() {
     let engine = wsjt_engine(Tier::Ft8);
@@ -574,13 +679,21 @@ fn another_connections_cat_answer_is_not_this_ones() {
         state.cat_dead_probes < CAT_DEAD_PROBES_BEFORE_REBUILD,
         "premise: it was reopened"
     );
+    assert!(state.cat_answered, "the same connection has answered");
     set(3073);
-    assert!(!run(&mut state, 15_000.0), "another radio, never answered");
-    assert_eq!(state.cat_ok, Some(false), "premise: its CAT is down");
-    state.cat_answered = true;
+    let unknown = run(&mut state, 15_000.0);
+    assert!(!state.cat_answered, "another connection has not");
+    assert!(unknown, "another radio, never answered");
+    on.store(true, std::sync::atomic::Ordering::SeqCst);
+    state.cat_retry_at = 0.0;
+    assert!(!run(&mut state, 20_000.0), "it answers");
     state.reset_for_handoff();
     assert!(
         !state.cat_answered,
         "a radio switched to has answered nothing"
     );
+    on.store(false, std::sync::atomic::Ordering::SeqCst);
+    assert!(run(&mut state, 25_000.0), "nor does it answer");
+    set(0);
+    assert!(!run(&mut state, 30_000.0), "a radio with no CAT set up");
 }

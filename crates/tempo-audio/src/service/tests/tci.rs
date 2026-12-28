@@ -993,8 +993,12 @@ fn receive_audio_that_stops_falls_back_to_the_sound_card_and_says_why() {
         waits(),
         listen,
     );
+    assert!(
+        s.state.audio_source_unknown(&s.rig),
+        "launched, and the radio has answered nothing yet"
+    );
     s.run_until("TCI audio never became the receive source", |s| {
-        s.state.tci_rx.is_some()
+        s.state.tci_rx.is_some() && s.state.cat_answered
     });
     assert!(
         !s.state.audio_source_unknown(&s.rig),

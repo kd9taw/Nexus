@@ -7085,7 +7085,7 @@ struct RadioLoop {
     /// so we skip the read-back poll to avoid blocking the loop on a dead read every cycle.
     cat_ok: Option<bool>,
     /// The radio's CAT has answered a dial read on this connection, as the operator has it set up:
-    /// only then can it have dropped ([`Self::audio_source_unknown`]).
+    /// until then nothing says the radio is on ([`Self::audio_source_unknown`]).
     cat_answered: bool,
     /// When (ms, loop clock) a tripped CAT breaker may try ONE probe read again.
     ///
@@ -14389,21 +14389,21 @@ impl RadioLoop {
         false
     }
 
-    /// Whether the audio in the ring is not known to be the radio's: its CAT answered and has
-    /// stopped (a radio switched off, its sound card still running on USB power, noise and all), or
-    /// its own audio (Flex native, TCI) stopped and the sound card, whatever is on it, stands in. It
-    /// is decoded as ever; only a period with nothing in it is not told to the Open Spotting Network
+    /// Whether the audio in the ring is not known to be the radio's: it has CAT set up that does
+    /// not answer, or has not answered yet on this connection (a radio switched off, its sound card
+    /// still running on USB power, noise and all), or its own audio (Flex native, TCI) stopped and
+    /// the sound card, whatever is on it, stands in. It is decoded as ever; only a period with
+    /// nothing in it is not told to the Open Spotting Network
     /// ([`DecodeJob::with_source_unknown`]).
     ///
-    /// `cat_ok` alone does not say CAT dropped: it is the keying's health too, false for a radio
+    /// `cat_ok` alone does not say CAT is silent: it is the keying's health too, false for a radio
     /// with no CAT whose RTS or DTR port will not open (`probe_serial`), and true for one whose CAT
     /// is gone while the cable on its port still keys (`open_serial_ptt`), which leaves `rig` no
-    /// CAT channel. And CAT that never answered on this connection has not dropped.
+    /// CAT channel. And it is `None` from a launch or a handoff until the polls have missed.
     fn audio_source_unknown(&self, rig: &Rig) -> bool {
-        let cat_dropped = self.applied.cat_available()
-            && self.cat_answered
-            && (self.cat_ok == Some(false) || !rig.has_control());
-        cat_dropped || self.flex_client_audio_failed || self.tci_rx_failed.is_some()
+        let cat_silent = self.applied.cat_available()
+            && (!self.cat_answered || self.cat_ok == Some(false) || !rig.has_control());
+        cat_silent || self.flex_client_audio_failed || self.tci_rx_failed.is_some()
     }
 
     /// One radio-loop iteration: fold captured audio in, apply live reconfig
