@@ -2471,6 +2471,8 @@ export function Logbook({
       const logged = (d: DraftQso): DraftQso => ({ ...d, call: '', grid: '', rstSent: '', rstRcvd: '', name: '', qth: '', comment: '', notes: '', whenDate: '', whenTime: '', endTime: '', state: '', txPower: '', iota: '', myGrid: '', myRig: '' })
       setDraft(logged)
       setUntyped(logged(draft))
+      // The next contact is on this frequency only while it is on this band.
+      freqTyped.current = false
       // QRZ/ClubLog/eQSL auto-upload happens in the BACKEND log funnel now
       // (every log path, the engine auto-log included); outcomes toast via the
       // snapshot uploadTick.

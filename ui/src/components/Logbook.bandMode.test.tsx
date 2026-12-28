@@ -213,6 +213,51 @@ describe('a band and a frequency that do not fit', () => {
   })
 })
 
+// Band and frequency stay in the form for a run of contacts typed in from paper. A frequency typed for one of them is
+// the next one's only while its band is.
+describe('the next contact after a typed frequency', () => {
+  const openAgain = async () => {
+    await waitFor(() => expect(document.querySelector('.logbook-form')).toBeNull())
+    fireEvent.click(within(document.body).getByRole('button', { name: t('logbook.form.open') }))
+    await waitFor(() => expect(document.querySelector('.logbook-form')).not.toBeNull())
+    return document.querySelector('.logbook-form') as HTMLElement
+  }
+  const logOn80 = async () => {
+    const form = await openForm()
+    pickBand(form, '80m')
+    typeFreq(form, '3.65')
+    expect(await loggedAs(form)).toEqual(['80m', 3.65])
+    vi.mocked(api.logQso).mockClear()
+    return openAgain()
+  }
+
+  it('on another band does not take it', async () => {
+    const form = await logOn80()
+    pickBand(form, '40m')
+    expect([freq(form).value, misfit(form)]).toEqual(['', null])
+    expect(await loggedAs(form)).toEqual(['40m', 0])
+  })
+
+  it('on the same band keeps it', async () => {
+    const form = await logOn80()
+    expect([box(form, BAND).value, freq(form).value]).toEqual(['80m', '3.65'])
+    expect(await loggedAs(form)).toEqual(['80m', 3.65])
+  })
+
+  it('a band picked for a new contact stays without a frequency while another contact is corrected', async () => {
+    let form = await openForm()
+    pickBand(form, '80m')
+    press(form, new RegExp(`^${t('logbook.form.cancel')}$`))
+    fireEvent.click(within(document.body).getByRole('button', { name: 'Edit VE3ABC' }))
+    await waitFor(() => expect(document.querySelector('.logbook-form')).not.toBeNull())
+    form = document.querySelector('.logbook-form') as HTMLElement
+    expect(box(form, BAND).value, 'fixture: the other contact').toBe('3cm')
+    press(form, /save/i)
+    form = await openAgain()
+    expect([box(form, BAND).value, freq(form).value]).toEqual(['80m', ''])
+  })
+})
+
 // The box shows a frequency to 100 Hz, and Save sent what the box showed.
 describe('a box left as it opened saves the contact’s own value', () => {
   const OWN = {
@@ -241,6 +286,17 @@ describe('a box left as it opened saves the contact’s own value', () => {
     const form = await openForm({ press: EDIT, stored: OWN })
     typeFreq(form, '14.0772')
     expect(await saved(form)).toMatchObject({ ...OWN, freqMhz: 14.0772 })
+  })
+
+  it('the contact’s new frequency, where it was changed elsewhere while the form was open', async () => {
+    const form = await openForm({ press: EDIT, stored: OWN })
+    const current = { row: { ...RARE, ...OWN, band: '40m', freqMhz: 7.012345 }, editKey: 'k2' }
+    vi.mocked(api.editQsoById).mockResolvedValueOnce({ kind: 'changed', current } as never)
+    press(form, /save/i)
+    await waitFor(() => expect(freq(form).value).toBe('7.0123'))
+    press(form, /save/i)
+    await waitFor(() => expect(api.editQsoById).toHaveBeenCalledTimes(2))
+    expect(vi.mocked(api.editQsoById).mock.calls[1][1]).toMatchObject({ band: '40m', freqMhz: 7.012345 })
   })
 
   it('CONTROL: an end time follows a contact moved to another day', async () => {
