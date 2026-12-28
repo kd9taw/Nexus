@@ -3684,7 +3684,7 @@ export const EN = {
   'needed.search.placeholder': 'Search call · entity · mode · band · freq…  (PA* works)',
   'needed.search.label': 'Search needs',
   'needed.filters.states.aria': 'US states shown',
-  'needed.filter.state.title': 'Show only {{state}} needs',
+  'needed.filter.states.title': 'States of the stations on the board now.',
   'needed.filter.privileges.title':
     'Hide the needs you may not transmit to under your license class (Settings ▸ You). Spotted and decoded needs are already limited to your privileges, so this mostly hides park and summit activations. Open class hides nothing.',
   'needed.filter.local.title':

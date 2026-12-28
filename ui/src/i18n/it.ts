@@ -2768,7 +2768,7 @@ export const IT: PartialCatalog = {
   "needed.search.placeholder": "Cerca nominativo · entità · modo · banda · freq.…  (PA* funziona)",
   "needed.search.label": "Cerca nei mancanti",
   "needed.filters.states.aria": "Stati USA mostrati",
-  "needed.filter.state.title": "Mostra solo i mancanti di {{state}}",
+  "needed.filter.states.title": "Stati delle stazioni ora sul tabellone.",
   "needed.filter.privileges.title": "Nascondi i mancanti su cui non puoi trasmettere con la tua classe di licenza (Impostazioni ▸ Tu). Gli spot e le decodifiche mancanti sono già limitati ai tuoi privilegi, quindi questo nasconde soprattutto le attivazioni di parchi e vette. La classe Open non nasconde nulla.",
   "needed.filter.local.title": "Mancanti elenca solo gli spot ricevuti nel tuo continente, quindi qui non è un interruttore: uno spot di cluster o skimmer diventa mancante solo quando qualcuno nel tuo continente l'ha ricevuto (in VHF, due ricevitori vicini a te). Finché il tuo nominativo non è impostato in Impostazioni ▸ Tu, Nexus non può conoscere il tuo continente e lascia passare quegli spot. I rapporti di ricezione contano se vengono da ricevitori vicini a te o da dove si riceve il tuo segnale, e le tue decodifiche contano come ricevute qui. Le attivazioni di parchi e vette compaiono come le pubblicano i rispettivi programmi. Per il flusso mondiale usa il tabellone Spot.",
   "needed.popOut.label": "⧉ Sgancia",
