@@ -2364,7 +2364,9 @@ picked.
 
 - The first line says which year's rules and which data date are in use. It names
   two years, such as "2026–2027 rules", while some sponsors have published next
-  year's rules and others have not. Under it, when
+  year's rules and others have not. A contest is run and scored by the rules of
+  the year it starts in, from 30 days before its start; with none for that year,
+  by the newest older ones. Under it, when
   they apply: what the last check found (the rules were current, a newer file was
   put in use, a newer file waits for the contest you are running, or a file was
   refused and why, or a newer file that could not be saved on this computer),

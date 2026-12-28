@@ -1278,9 +1278,7 @@ impl FieldDayLog {
     /// panicking if that ever became false.
     pub fn ruleset(&self) -> &'static crate::fd_rules::FdRuleset {
         crate::fd_rules::ruleset_by_id(&self.session.event_id, self.session.rules_year)
-            .unwrap_or_else(|| {
-                crate::fd_rules::ruleset(self.event, crate::fd_rules::CURRENT_RULES_YEAR)
-            })
+            .unwrap_or_else(|| crate::fd_rules::ruleset(self.event, self.session.rules_year))
     }
 
     /// The dupe key this log's ruleset declares, as data.
@@ -3055,7 +3053,9 @@ impl FieldDayLog {
         if !contest.is_empty() && !contest.eq_ignore_ascii_case(self.session.contest_id.trim()) {
             return Some(Held::OtherContest);
         }
-        (self.ruleset().running_of(record_when(f)) != running).then_some(Held::OtherRunning)
+        // …or one scored by another year's rules: this log would score it by the wrong set, and
+        // write it back in the wrong exchange.
+        (!self.ruleset().holds(record_when(f), running)).then_some(Held::OtherRunning)
     }
 
     /// Keep a journal record out of this log, and keep it.
@@ -3112,13 +3112,13 @@ impl FieldDayLog {
                     || a.contest_id
                         .eq_ignore_ascii_case(self.session.contest_id.trim());
                 let contest = if ours {
-                    Some((self.session.contest_id.as_str(), self.ruleset()))
+                    let own = self.ruleset();
+                    let rs = crate::fd_rules::ruleset_at(own.event, a.when_unix).unwrap_or(own);
+                    Some((self.session.contest_id.as_str(), rs))
                 } else {
-                    crate::fd_rules::ruleset_by_contest_id(
-                        &a.contest_id,
-                        crate::fd_rules::CURRENT_RULES_YEAR,
-                    )
-                    .map(|rs| (rs.contest_id, rs))
+                    crate::fd_rules::ruleset_by_contest_id(&a.contest_id, u16::MAX)
+                        .and_then(|rs| crate::fd_rules::ruleset_at(rs.event, a.when_unix))
+                        .map(|rs| (rs.contest_id, rs))
                 };
                 AgedContact {
                     rules: contest.map(|(_, rs)| rs),
@@ -3129,6 +3129,16 @@ impl FieldDayLog {
                 }
             })
             .collect()
+    }
+
+    /// The rules the latest contact of contest `event` kept past the window ([`aged`](Self::aged))
+    /// was made under, for the session those contacts are read back in.
+    pub fn aged_rules(&self, event: &str) -> Option<&'static crate::fd_rules::FdRuleset> {
+        self.aged_contacts("")
+            .into_iter()
+            .filter(|c| c.rules.is_some_and(|rs| rs.event == event))
+            .max_by_key(|c| c.when_unix)
+            .and_then(|c| c.rules)
     }
 
     /// The contacts the journal keeps past its window at `at` in

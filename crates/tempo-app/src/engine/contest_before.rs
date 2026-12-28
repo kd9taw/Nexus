@@ -61,7 +61,7 @@ fn now() -> u64 {
 /// running ends, by the rules data's dates; the blank default, spaces too, is ARRL Field Day.
 fn pick_counts(s: &Settings, now: u64) -> bool {
     let id = crate::fdevent::canonical_contest(&s.fd_event);
-    fd_rules::ruleset_by_id(&id, fd_rules::CURRENT_RULES_YEAR).is_some_and(|rs| {
+    fd_rules::ruleset_at(&id, now).is_some_and(|rs| {
         // The running under way, or else the next: either way `now` is before its end.
         now.saturating_add(PICK_LEAD_SECS) >= rs.next_or_running(now).start_unix
     })

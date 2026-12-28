@@ -92,14 +92,14 @@ impl Engine {
         if !self.station.unchanged_at_all_since(plan) {
             return Ok(None);
         }
-        let session = if station.log.ruleset().event == event {
+        let own = station.log.ruleset();
+        // By the rules of the year they were made in, which this session's need not be.
+        let rs = (station.log.aged_rules(event))
+            .or_else(|| tempo_core::fd_rules::ruleset_now(event))
+            .ok_or_else(|| format!("{event} is not a contest this build's rules hold."))?;
+        let session = if (rs.event, rs.rules_year) == (own.event, own.rules_year) {
             station.log.session.clone()
         } else {
-            let rs = tempo_core::fd_rules::ruleset_by_id(
-                event,
-                tempo_core::fd_rules::CURRENT_RULES_YEAR,
-            )
-            .ok_or_else(|| format!("{event} is not a contest this build's rules hold."))?;
             // A contest this build is too old for is not entered, so it is not read back here
             // either, and in the same words.
             if let Some(why) = crate::contest_table::needs_newer(rs) {

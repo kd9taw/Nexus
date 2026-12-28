@@ -11561,10 +11561,7 @@ impl Engine {
         if !self.settings.fd_active {
             return None;
         }
-        let rs = tempo_core::fd_rules::ruleset_by_id(
-            self.settings.fd_event.trim(),
-            tempo_core::fd_rules::CURRENT_RULES_YEAR,
-        )?;
+        let rs = tempo_core::fd_rules::ruleset_at(self.settings.fd_event.trim(), now)?;
         if !rs.assistance.spots_rf_only {
             return None;
         }
@@ -20600,8 +20597,8 @@ impl Engine {
         &self,
     ) -> Result<&'static tempo_core::fd_rules::FdRuleset, crate::fdevent::ClubRefusal> {
         let id = self.fd_club_contest();
-        let rs = tempo_core::fd_rules::ruleset_by_id(&id, tempo_core::fd_rules::CURRENT_RULES_YEAR)
-            .ok_or(crate::fdevent::ClubRefusal::NoRuleset)?;
+        let rs =
+            tempo_core::fd_rules::ruleset_now(&id).ok_or(crate::fdevent::ClubRefusal::NoRuleset)?;
         if rs.too_new().is_some() {
             return Err(crate::fdevent::ClubRefusal::NeedsNewer);
         }
@@ -20631,11 +20628,13 @@ impl Engine {
                 &self.settings.fd_class,
                 &self.settings.fd_section,
             )
+            .with_rules_year(club.rules_year)
             .with_category_power(&self.settings.contest_category_power));
         }
         if let Mode::FieldDay { station, .. } = &self.mode {
-            if station.log.session.event_id == club.event_id {
-                return Ok(station.log.session.clone());
+            let live = &station.log.session;
+            if (&live.event_id, live.rules_year) == (&club.event_id, club.rules_year) {
+                return Ok(live.clone());
             }
         }
         ContestSession::for_ruleset(club.ruleset(), &self.contest_station_data())
@@ -20724,11 +20723,8 @@ impl Engine {
         let rs = self.club_sync_refusal_reason().map_err(|why| {
             // A contest this build is too old for is refused in the words `set_mode` uses,
             // which name the contest and the version to update to.
-            let needs_newer = tempo_core::fd_rules::ruleset_by_id(
-                &self.fd_club_contest(),
-                tempo_core::fd_rules::CURRENT_RULES_YEAR,
-            )
-            .and_then(crate::contest_table::needs_newer);
+            let needs_newer = tempo_core::fd_rules::ruleset_now(&self.fd_club_contest())
+                .and_then(crate::contest_table::needs_newer);
             std::io::Error::other(match (why, needs_newer) {
                 (crate::fdevent::ClubRefusal::NeedsNewer, Some(sentence)) => sentence,
                 _ => format!(
@@ -21646,6 +21642,7 @@ impl Engine {
         };
         Some(crate::fd_scoreboard::FdBoardData {
             event: club.event,
+            rules_year: club.rules_year,
             call: self.fd_club_call(),
             class: self.settings.fd_class.clone(),
             section: self.settings.fd_section.clone(),
@@ -21992,13 +21989,10 @@ impl Engine {
     pub fn fd_position_role(&self) -> String {
         match &self.mode {
             Mode::FieldDay { station, .. } => station.log.session.role().id.to_string(),
-            _ => tempo_core::fd_rules::ruleset_by_id(
-                &self.fd_club_contest(),
-                tempo_core::fd_rules::CURRENT_RULES_YEAR,
-            )
-            .and_then(|rs| ContestSession::for_ruleset(rs, &self.contest_station_data()).ok())
-            .map(|session| session.role().id.to_string())
-            .unwrap_or_default(),
+            _ => tempo_core::fd_rules::ruleset_now(&self.fd_club_contest())
+                .and_then(|rs| ContestSession::for_ruleset(rs, &self.contest_station_data()).ok())
+                .map(|session| session.role().id.to_string())
+                .unwrap_or_default(),
         }
     }
 
@@ -24499,10 +24493,8 @@ Pick the one you operate from on the Contests page in Settings.",
                 // installed was deleted, or its file could not be read; running it as Field
                 // Day would send a class and section the operator never meant to send, and
                 // log them under Field Day's token.
-                let mut s = match tempo_core::fd_rules::ruleset_by_id(
-                    self.settings.fd_event.trim(),
-                    tempo_core::fd_rules::CURRENT_RULES_YEAR,
-                ) {
+                let picked = self.settings.fd_event.trim();
+                let mut s = match tempo_core::fd_rules::ruleset_now(picked) {
                     // ⚠️ **A contest this build is too old for REFUSES** (its rules-file `meta`
                     // names a newer `since_build`): it may lean on a building block this build
                     // lacks, and half-running it is worse than the picker's greyed row.
@@ -24515,11 +24507,15 @@ Pick the one you operate from on the Contests page in Settings.",
                             &self.settings.fd_event,
                         ));
                     }
-                    None => ContestSession::field_day(
-                        tempo_core::fieldday::FdEvent::from_code(&self.settings.fd_event),
-                        &self.settings.fd_class,
-                        &self.settings.fd_section,
-                    ),
+                    None => {
+                        let event = tempo_core::fieldday::FdEvent::from_code(picked);
+                        let (class, section) = (&self.settings.fd_class, &self.settings.fd_section);
+                        let s = ContestSession::field_day(event, class, section);
+                        match tempo_core::fd_rules::ruleset_now(event.code()) {
+                            Some(rs) => s.with_rules_year(rs.rules_year),
+                            None => s,
+                        }
+                    }
                 };
                 // ⭐ WHEN THIS SESSION BEGAN — the bound the session-scoped B4 sweep
                 // reads (§3.1). A session left at `start_unix: 0` is not bounded at
@@ -25568,14 +25564,10 @@ Pick the one you operate from on the Contests page in Settings.",
         let ruleset = match &self.mode {
             Mode::FieldDay { station, .. } => station.log.ruleset(),
             _ => {
-                let year = tempo_core::fd_rules::CURRENT_RULES_YEAR;
-                tempo_core::fd_rules::ruleset_by_id(self.settings.fd_event.trim(), year)
-                    .unwrap_or_else(|| {
-                        tempo_core::fd_rules::ruleset(
-                            tempo_core::fieldday::FdEvent::from_code(&self.settings.fd_event),
-                            year,
-                        )
-                    })
+                let picked = self.settings.fd_event.trim();
+                let field_day = tempo_core::fieldday::FdEvent::from_code(picked).code();
+                tempo_core::fd_rules::ruleset_now(picked)
+                    .or_else(|| tempo_core::fd_rules::ruleset_now(field_day))?
             }
         };
         let mode = self.adif_mode_for_tier();
@@ -25597,10 +25589,7 @@ Pick the one you operate from on the Contests page in Settings.",
         if let Mode::FieldDay { station, .. } = &self.mode {
             return messages.exchange_refusal(&station.log.session, mygrid);
         }
-        let ruleset = tempo_core::fd_rules::ruleset_by_id(
-            self.settings.fd_event.trim(),
-            tempo_core::fd_rules::CURRENT_RULES_YEAR,
-        )?;
+        let ruleset = tempo_core::fd_rules::ruleset_now(self.settings.fd_event.trim())?;
         let session = ContestSession::for_ruleset(ruleset, &self.contest_station_data()).ok()?;
         messages.exchange_refusal(&session, mygrid)
     }
