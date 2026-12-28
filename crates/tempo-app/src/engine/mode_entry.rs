@@ -709,6 +709,50 @@ mod tests {
         assert_eq!(held(&e), "ssb", "the sound card keyer, the pass over");
     }
 
+    /// ⭐ A CONTACT WORKED ON A MODE'S OWN SCREEN IS THAT MODE'S. The bird is picked, the CW, RTTY, PSK
+    /// or JTTY screen opened and the station worked there; back on the Satellites screen the form said
+    /// SSB or FM for it, during the pass and after it. The next bird picked is worked by voice again.
+    #[test]
+    fn a_contact_made_on_the_modes_own_screen_through_a_bird_keeps_that_mode() {
+        use crate::settings::CwKeyerBackend;
+        use tempo_core::doppler::{DownlinkClass, Transponder};
+        let held = |e: &Engine| e.snapshot().radio.held_log_mode;
+        let pick = |e: &mut Engine, label: &str, class| {
+            let t = Transponder::channel(145_850_000, 436_795_000);
+            e.set_sat_transponder(Some((label.into(), 0, t)));
+            e.sat_tune_nominal(class, 1_000_000);
+        };
+        let mut wrong = Vec::new();
+        for section in ["cw", "rtty", "keyboard", "jtty"] {
+            for (class, voice) in [
+                (DownlinkClass::Usb, "ssb"),
+                (DownlinkClass::Lsb, "ssb"),
+                (DownlinkClass::Fm, "fm"),
+            ] {
+                let mut e = station();
+                e.settings.cw_keyer = CwKeyerBackend::Soundcard;
+                e.set_operating_mode(section, false);
+                e.set_sat_screen_shown(None);
+                pick(&mut e, "a bird", class);
+                assert_eq!(held(&e), voice, "control, {section} {class:?}: picked");
+                e.set_operating_mode(section, false);
+                assert_eq!(held(&e), "", "control, {section} {class:?}: its screen");
+                e.set_sat_screen_shown(None);
+                let during = held(&e);
+                e.set_sat_transponder(None);
+                let after = held(&e);
+                if (during.as_str(), after.as_str()) != ("", "") {
+                    wrong.push(format!(
+                        "{section} {class:?}: during '{during}', after '{after}'"
+                    ));
+                }
+                pick(&mut e, "the next bird", class);
+                assert_eq!(held(&e), voice, "{section} {class:?}: the next bird");
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
     /// Another radio is another contact: the word the pass left does not go with the switch.
     #[test]
     fn a_radio_switch_ends_the_mode_a_pass_left() {

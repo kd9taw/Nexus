@@ -17125,6 +17125,11 @@ impl Engine {
     /// CW after CW: through a linear bird where the radio itself is on CW (with the sound card keyer
     /// it is on a sideband, and on the Satellites screen that is voice), and on a bird whose uplink
     /// takes CW over an FM downlink (KOSEN-1). DISPLAY ONLY, as [`Self::phone_log_mode`].
+    ///
+    /// A bird is worked by voice on the Satellites screen if it was picked after the section was
+    /// entered. CW, RTTY, PSK or JTTY opened with the bird up is what the contact is made in, also
+    /// back on the Satellites screen. FT8 and the other digital modes log their own contacts, so
+    /// after them the screen says voice either way.
     fn held_log_mode(&self) -> &'static str {
         use crate::settings::OperatingMode;
         if self.settings.operating_mode == OperatingMode::Phone || self.settings.dial_mhz < 29.0 {
@@ -17135,13 +17140,15 @@ impl Engine {
                 return kept;
             }
         }
+        let by_voice = self.sat_screen_voice
+            && (self.sat_since_section || self.settings.operating_mode == OperatingMode::Digital);
         let cw = self.settings.operating_mode == OperatingMode::Cw;
         let word = self.rig_mode_effective();
         if matches!(word.as_str(), "FM" | "PKTFM") {
             if cw && self.sat_fm() && self.sat_tune.as_ref().is_some_and(|st| st.uplink_cw) {
                 return "cw";
             }
-            let bird = self.sat_fm() && (self.sat_screen_voice || self.sat_since_section);
+            let bird = self.sat_fm() && (by_voice || self.sat_since_section);
             if self.aprs_fm || self.fm_channel || bird {
                 return "fm";
             }
@@ -17149,7 +17156,7 @@ impl Engine {
             if cw && matches!(word.as_str(), "CW" | "CWR") {
                 return "cw";
             }
-            if self.sat_screen_voice && matches!(word.as_str(), "USB" | "LSB") {
+            if by_voice && matches!(word.as_str(), "USB" | "LSB") {
                 return "ssb";
             }
         }
