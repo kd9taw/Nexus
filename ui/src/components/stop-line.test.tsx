@@ -129,6 +129,9 @@ import {
   panelsWith,
   phone,
   phoneDual,
+  phoneFreedv,
+  phoneFreedvFramed,
+  phoneFramed,
   psk,
   rtty,
   settle,
@@ -291,6 +294,27 @@ describe('the stop line, computed against the real cockpits', () => {
       expect(document.querySelector('[data-receiver="sub"]'), `${c.cockpit}: no SUB row`).not.toBeNull()
       cleanup()
     }
+  })
+
+  // The sweeps above compare a cockpit with itself. FreeDV is also held to SSB: with every panel shown, each stop control
+  // stands as it does in SSB, and no hide can loosen that (the same comparison, run by run, above).
+  it.each([
+    [phone, phoneFreedv],
+    [phoneFramed, phoneFreedvFramed],
+  ] as Array<[Case<any>, Case<any>]>)('Phone in FreeDV has every stop control of Phone in SSB, no more disabled, and really draws its pane', async (ssb, freedv) => {
+    const read = async (c: Case<any>) => {
+      c.render(panelsWith<string>([]))
+      await settle()
+      const on = stopsOnScreen(c.stopControls)
+      const out = c.stopControls.map(([label]) => [label, on.get(label)!.map((e) => e.disabled)])
+      const pane = document.querySelectorAll('[data-testid="freedv-native"]').length
+      cleanup()
+      return { out, pane }
+    }
+    const a = await read(ssb)
+    const b = await read(freedv)
+    expect(b.out).toEqual(a.out)
+    expect([a.pane, b.pane]).toEqual([0, 1])
   })
 
   it('Phone’s and CW’s two feeds are on screen with nothing hidden — else hiding them would sweep nothing', async () => {

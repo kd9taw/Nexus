@@ -66,6 +66,7 @@ import { ALARM_CELL_VIEWS } from './features/alarmCellViews'
 import { keptFileMessage } from './features/keptFiles'
 import { intakeToast } from './features/logIntake'
 import { flexVoiceNeedsDax } from './features/flexDaxNote'
+import { FREEDV_ACTIONS } from './features/freedvActions'
 import { phoneTuneNeedsRearSource } from './features/yaesuTuneNote'
 import { useActivationNotices } from './useActivationNotices'
 import { useCrashReportNotice } from './useCrashReportNotice'
@@ -4145,6 +4146,7 @@ function App() {
       pendingWork={pendingWork?.view === 'phone' ? pendingWork : null}
       // FreeDV's listeners are the station computer's own, and this is its window.
       freedvPane
+      freedvActions={FREEDV_ACTIONS}
       onConsumeWork={() => setPendingWork(null)}
       onSnap={setSnap}
       fieldDay={snap.fieldDay}

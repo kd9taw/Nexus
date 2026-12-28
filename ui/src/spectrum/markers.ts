@@ -268,6 +268,51 @@ export function drawPassband(
   }
 }
 
+/** FreeDV's band on the scope: its edges and its middle, in axis Hz, and in sync the middle of the signal heard. */
+export interface FreedvMark {
+  lo: number
+  centre: number
+  hi: number
+  signal: number | null
+}
+const FREEDV_PLATE = 'FREEDV'
+
+/** Draw FreeDV's band: a light fill between dashed edges, a line at its middle, its name, and a pointer at the top
+ *  where the signal heard has its own middle. `text` is the plates' unit, `scale` the graphics'. */
+export function drawFreedv(ctx: CanvasRenderingContext2D, x: (axisHz: number) => number, heightPx: number, m: FreedvMark, scale: number, text: number): void {
+  const rgb = '125, 211, 252'
+  const l = Math.round(Math.min(x(m.lo), x(m.hi)))
+  const r = Math.round(Math.max(x(m.lo), x(m.hi)))
+  ctx.fillStyle = `rgba(${rgb}, 0.07)`
+  ctx.fillRect(l, 0, Math.max(1, r - l), heightPx)
+  const line = (at: number, alpha: number) => {
+    ctx.strokeStyle = `rgba(${rgb}, ${alpha})`
+    ctx.beginPath()
+    ctx.moveTo(at, 0)
+    ctx.lineTo(at, heightPx)
+    ctx.stroke()
+  }
+  ctx.lineWidth = Math.max(1, scale)
+  ctx.setLineDash([3 * scale, 3 * scale])
+  line(l, 1)
+  line(r, 1)
+  ctx.setLineDash([])
+  line(Math.round(x(m.centre)), 0.7)
+  ctx.fillStyle = `rgba(${rgb}, 1)`
+  ctx.font = `700 ${Math.max(8, Math.round(10 * text))}px system-ui, sans-serif`
+  ctx.textAlign = 'left'
+  ctx.textBaseline = 'top'
+  ctx.fillText(FREEDV_PLATE, l + 4 * text, 2 * text)
+  if (m.signal == null) return
+  const at = x(m.signal)
+  ctx.fillStyle = 'rgb(250, 204, 21)'
+  ctx.beginPath()
+  ctx.moveTo(at - 5 * scale, 0)
+  ctx.lineTo(at + 5 * scale, 0)
+  ctx.lineTo(at, 8 * scale)
+  ctx.fill()
+}
+
 /** Draw the manual notch as a narrow band through the whole picture, trace and waterfall. */
 export function drawNotch(ctx: CanvasRenderingContext2D, xPx: number, heightPx: number, scale: number): void {
   const w = Math.max(2, 3 * scale)

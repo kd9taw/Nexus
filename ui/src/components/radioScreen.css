@@ -376,6 +376,26 @@
 .radio-arranged[data-arranged='strip'] .ph-mode-btn:first-child {
   grid-column: span 2;
 }
+/* SIX MODES, where the station has FreeDV: in the Strip one row at the words' own shares; where the pane is too narrow
+   for the words at the Text size in use, two rows of three, never a row that is cut or scrolls sideways. Asked of the
+   pane's own width, in rem, which follows Text size. In two rows the first column is never narrower than AUTO's word. */
+.pane-frame[data-pane='modeGrid'] .ph-mode-pick.ph-mode-six {
+  grid-template-columns: minmax(min-content, 1fr) repeat(2, minmax(0, 1fr));
+}
+.pane-frame[data-pane='modeGrid'] > .pane-body:has(.ph-mode-six) {
+  container-type: inline-size;
+}
+.radio-arranged[data-arranged='strip'] .ph-mode-pick.ph-mode-six {
+  grid-template-columns: 1.9fr 1fr 1fr 0.8fr 0.8fr 1.6fr;
+}
+.radio-arranged[data-arranged='strip'] .ph-mode-six > .ph-mode-btn:first-child {
+  grid-column: auto;
+}
+@container (max-width: 16rem) {
+  .radio-arranged[data-arranged='strip'] .ph-mode-pick.ph-mode-six {
+    grid-template-columns: minmax(min-content, 1fr) repeat(2, minmax(0, 1fr));
+  }
+}
 /* …and neither pane draws its title bar there: band then mode read as one block, top left (each pane keeps its
    name for a screen reader). */
 .pane-frame:has(> .pane-body > .radio-arranged[data-arranged='strip']) > .pane-head {
