@@ -39,6 +39,8 @@ const engine = vi.hoisted(() => {
     refused: 0,
     /** The commands that had to wait for the lock. */
     waits: [] as string[],
+    /** This screen drives a station from another computer. */
+    afar: false,
     /** What the operator was told of a send that failed. */
     told: [] as string[],
     expand: (text: string) =>
@@ -99,6 +101,10 @@ vi.mock('../api', async (importOriginal) => {
     searchParks: vi.fn(async () => []),
   }
 })
+vi.mock('../features/durableStore', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  drivesAnotherStation: () => engine.afar,
+}))
 vi.mock('../toast', () => ({
   pushToast: vi.fn(),
   withErrorToast: vi.fn(async (fn: () => Promise<unknown>, words: string) =>
@@ -182,6 +188,7 @@ beforeEach(() => {
   localStorage.clear()
   engine.contest = false
   Object.assign(engine, { peer: null, keyed: [], guess: null, chips: [], busyUntil: 0, overtake: false, refuse: null, linkDown: false, refused: 0, waits: [], told: [] })
+  engine.afar = false
   globalThis.ResizeObserver = class {
     observe() {}
     disconnect() {}
@@ -225,6 +232,7 @@ const roads: Record<string, { go: () => Promise<unknown> | void; how?: 'click' }
 for (const [engineIs, before] of [
   ['the engine free', () => {}],
   ['the engine held, commands in the order they came', () => void busyFor(600)],
+  ['the engine held, the send let in first', () => { busyFor(600); engine.overtake = true }],
 ] as const)
   describe(`the call shown is the call F2 keys: ${engineIs}`, () => {
     for (const [name, road] of Object.entries(roads))
@@ -265,7 +273,7 @@ describe('orders around a message', () => {
     set(line(), 'K9AA')
     same('after Log', await press(), 'K9AA')
   })
-  for (const wait of [1000, 300])
+  for (const wait of [1000, 300, 150, 60])
     it(`F2, Clear ${wait} ms later, F2 at once: nothing is shown, so no call is keyed`, async () => {
       render(<Host />)
       await settle()
@@ -303,6 +311,124 @@ describe('another window (or the map) picks a station', () => {
     engine.peer = 'G4ZZZ'
     await settle()
     same('other window', await press(), 'G4ZZZ')
+  })
+  it('it picks the station worked before, inside the poll after F2', async () => {
+    await onOldStation()
+    set(line(), 'K9AA')
+    fireEvent.keyDown(window, { key: 'F2' })
+    await pass(10)
+    expect(engine.keyed[engine.keyed.length - 1], 'the scene: F2 went out').toBe(F2('K9AA'))
+    engine.peer = 'W1OLD'
+    await settle()
+    const p = await press()
+    expect(p.keyed).toBe(F2(p.his))
+  })
+})
+describe('driving the station from another computer: the pick is refused, the send is taken', () => {
+  it('F2 does not key the station before', async () => {
+    await onOldStation()
+    set(line(), 'K9AA')
+    engine.refuse = 'nexusClient:busy'
+    const n = engine.keyed.length
+    fireEvent.keyDown(window, { key: 'F2' })
+    await pass(3500)
+    expect(engine.refused, 'the scene: the engine refused the pick').toBeGreaterThan(0)
+    const first = engine.keyed.slice(n)
+    engine.refuse = null
+    await settle()
+    const shown = hisCall().value
+    fireEvent.keyDown(window, { key: 'F2' })
+    await pass(3500)
+    expect(first.filter((k) => k.startsWith('W1OLD'))).toEqual([])
+    expect(engine.keyed[engine.keyed.length - 1]).toBe(F2(shown))
+  })
+})
+
+describe('driving the station from another computer: the link is gone at the press and comes back', () => {
+  it('nothing goes out; F2 again has the call shown', async () => {
+    await onOldStation()
+    set(line(), 'K9AA')
+    engine.linkDown = true
+    const n = engine.keyed.length
+    fireEvent.keyDown(window, { key: 'F2' })
+    await pass(3500)
+    expect([engine.refused, engine.keyed.length], 'the scene: the pick failed and nothing was sent').toEqual([1, n])
+    engine.linkDown = false
+    await settle()
+    same('link back, F2 again', await press(), 'K9AA')
+  })
+})
+
+describe('a send that waits for the engine to take the call', () => {
+  /** F2 on a call just typed, while the engine is held. */
+  const waiting = async () => {
+    await onOldStation()
+    set(line(), 'K9AA')
+    busyFor(600)
+    fireEvent.keyDown(window, { key: 'F2' })
+    await pass(100)
+    expect(engine.waits, 'the scene: the pick waits for the engine').toContain('select_peer')
+    return engine.keyed.length
+  }
+  const stops: Record<string, () => void> = {
+    Esc: () => void fireEvent.keyDown(window, { key: 'Escape' }),
+    'Stop TX': () => void fireEvent.click(screen.getByRole('button', { name: /stop tx/i })),
+    'Esc with a key’s editor open': () => {
+      fireEvent.keyDown(window, { key: 'F3', ctrlKey: true, shiftKey: true })
+      expect(document.querySelector('.rtty-macro-editor'), 'the scene: the editor is open').not.toBeNull()
+      fireEvent.keyDown(window, { key: 'Escape' })
+    },
+    'TX Off, on a computer driving the station': () => void fireEvent.click(screen.getByRole('button', { name: /^tx on/i })),
+  }
+  for (const [name, stop] of Object.entries(stops))
+    it(`${name} goes at once and ends it: the message never keys, and the next F2 does`, async () => {
+      engine.afar = name.startsWith('TX Off')
+      const n = await waiting()
+      stop()
+      const asked = vi.mocked(name.startsWith('TX Off') ? api.setTxEnabled : api.stopCw)
+      expect(asked, 'the stop waits for nothing').toHaveBeenCalledTimes(1)
+      await pass(3500)
+      expect(engine.keyed.slice(n)).toEqual([])
+      same('after the stop', await press(), 'K9AA')
+    })
+  it('back to the station before, its spot clicked before the cockpit has heard of the new one: F2 waits for the pick', async () => {
+    await onOldStation()
+    await settle()
+    set(line(), 'K9AA')
+    fireEvent.keyDown(window, { key: 'F2' })
+    await pass(10)
+    expect(engine.keyed[engine.keyed.length - 1], 'the scene: K9AA went out').toBe(F2('K9AA'))
+    busyFor(600)
+    engine.overtake = true
+    act(() => app.spot('W1OLD'))
+    await pass(20)
+    same('back to W1OLD', await press(), 'W1OLD')
+  })
+  it('a call the engine did not take: nothing goes out, and the operator is told', async () => {
+    await onOldStation()
+    engine.chips = ['K9AA']
+    await settle()
+    engine.refuse = 'nexusClient:busy'
+    fireEvent.click(chip('K9AA'))
+    await settle()
+    const n = engine.keyed.length
+    fireEvent.keyDown(window, { key: 'F2' })
+    await pass(3500)
+    expect(hisCall().value).toBe('K9AA')
+    expect(engine.keyed.slice(n)).toEqual([])
+    expect(engine.told).toEqual([`${EN['cw.send.failed']}: nexusClient:busy`])
+  })
+  it('sent to the station already handed over, nothing is asked and nothing waits: 200 sends', async () => {
+    await onOldStation()
+    await settle()
+    vi.mocked(api.selectPeer).mockClear()
+    for (let i = 0; i < 200; i++) {
+      const n = engine.keyed.length
+      fireEvent.keyDown(window, { key: 'F2' })
+      await act(async () => void (await Promise.resolve()))
+      expect(engine.keyed.slice(n), `send ${i + 1}, with no time passed`).toEqual([F2('W1OLD')])
+    }
+    expect(api.selectPeer).not.toHaveBeenCalled()
   })
 })
 
