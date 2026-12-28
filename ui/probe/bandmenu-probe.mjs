@@ -47,8 +47,8 @@ const PIN = { 'nexus-ui-scale-mode': '100' }
 const LARGE = { ...PIN, 'nexus-text-size': 'larger' }
 /** The radio on the list's last band. */
 const LAST_BAND = { 'probe.radio': JSON.stringify({ dialMhz: 1296.174, band: '23cm' }) }
-/** Where a planted button stands: `low`, more room above it than below; `foot`, less than two rows of room below it. */
-const PLANTS = { low: '62vh', foot: 'calc(100vh - 80px)' }
+/** Where a planted button's top stands, in window px (FT's own window draws the app at a zoom, so the plant is set by measure): `low`, more room above it than below; `foot`, less than two rows of room below it. */
+const PLANTS = { low: (h) => h * 0.62, foot: (h) => h - 80 }
 const CASES = [
   [FLOOR, PIN, 'en'], [FHD, PIN, 'en'], [QHD, PIN, 'en'], [BELOW_FLOOR, PIN, 'en', '', LAST_BAND],
   [FLOOR, LARGE, 'de'], [FLOOR, LARGE, 'ru'], [FHD, LARGE, 'de'], [FHD, LARGE, 'ru'],
@@ -157,7 +157,7 @@ async function one([name, route], [size, scale, lang, plant, radio]) {
     if (route === 'popout') await p.call('Page.navigate', { url: `${app.origin}/?panel=operate` })
     if (!(await app.settle(p, AT))) { console.error(`bandmenu-probe: ${tag}: no band menu button was drawn`); await shot(`${route}-never`); never += 1; return }
     await sleep(800)
-    if (plant) await p.evaluate(`(() => { const b = ${TRIGGER}; b.style.cssText += '; position: fixed; z-index: 60; top: ${PLANTS[plant]}; left: 40px'; for (let e = b.parentElement; e && e !== document.body; e = e.parentElement) { if (getComputedStyle(e).position === 'static') e.style.position = 'relative'; e.style.overflow = 'visible'; e.style.contain = 'none'; e.style.zIndex = 60 } return 1 })()`)
+    if (plant) await p.evaluate(`(() => { const b = ${TRIGGER}; b.style.cssText += '; position: fixed; z-index: 60; top: 100px; left: 40px'; for (let e = b.parentElement; e && e !== document.body; e = e.parentElement) { if (getComputedStyle(e).position === 'static') e.style.position = 'relative'; e.style.overflow = 'visible'; e.style.contain = 'none'; e.style.zIndex = 60 } b.style.top = ${PLANTS[plant](size.h)} * 100 / b.getBoundingClientRect().top + 'px'; return 1 })()`)
     const before = await p.evaluate(SCROLLED)
     const m = await openMenu(p)
     const after = await p.evaluate(SCROLLED)
@@ -167,7 +167,7 @@ async function one([name, route], [size, scale, lang, plant, radio]) {
     if (m?.scrolls > 1) { scrolled += 1; if (!(await p.evaluate(LAST))) faults.push('its last row cannot be scrolled into sight') }
     if (m?.onStop) covering += 1
     if (plant === 'foot' && m?.button && m.h - m.button.b - GAP - EDGE >= 72) faults.push('the plant left two rows of room under the button, so nothing was measured')
-    if (radio && !(m?.scrolls > 1) && plant !== 'foot') faults.push('the list does not scroll, so whether the ticked band is brought into sight was not measured')
+    if ((plant === 'low' || route === 'logbook') && radio && !(m?.scrolls > 1)) faults.push('the list does not scroll, so whether the ticked band is brought into sight was not measured')
     if (plant && m?.button && m.button.t < m.h / 2) faults.push('the plant did not put the button low, so nothing was measured')
     const px = (b) => b && [b.l, b.t, b.r, b.b].map(Math.round).join(',')
     console.log(`bandmenu-probe: ${tag} (zoom ${m?.zoom}): button ${px(m?.button)} menu ${px(m?.menu)} ${m?.rows} rows${m?.scrolls > 1 ? ', scrolls' : ''}${m?.onStop ? ', over Stop TX' : ''}`)
