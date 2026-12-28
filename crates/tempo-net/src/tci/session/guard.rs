@@ -22,9 +22,6 @@
 //!   when it goes on: nothing is lost, and the connection stays whole.
 //! - ⛔ A STOP SOMEBODY ASKED FOR WAITS FOR THE SESSION'S THREAD NO LONGER THAN [`STOP_TAKEN`]
 //!   ([`Line::owe`]): then the guard writes it.
-//! - A thread that takes no turn for [`HELD_FOR_GOOD`] with a stop of ours due or out is given up: the
-//!   guard closes the connection and says so in the session's place ([`Line::guard`]'s answer). What a
-//!   program does when its client goes is its own affair, so that close is never what ends an over.
 //! - The session learns of it at its next turn ([`Line::take_ended`]), sends its own stops and says
 //!   why. When the connection went first it only says why, before the session's end.
 
@@ -50,13 +47,8 @@ const STOP_TAKEN: Duration = Duration::from_millis(250);
 /// A turn of the session's thread this long ago, with a stop due or out: the guard reads for it.
 const TURN_LATE: Duration = Duration::from_millis(250);
 
-/// How long the session's thread may take no turn while a stop of ours is due or out, in the guard's
-/// own time ([`Patience`]), before the connection is given up: longer than one message may take to
-/// write ([`WRITE_TIMEOUT`]), so a write that is only slow ends by its own rule.
-const HELD_FOR_GOOD: Duration = Duration::from_millis(3_000);
-
-/// The most the guard keeps for the session: many seconds of what any program sends. Past it the
-/// connection is given up.
+/// The most the guard keeps for the session: many seconds of what any program sends. Past it the guard
+/// reads no more until the session has taken what there is.
 const KEPT_MAX: usize = 32 << 20;
 
 /// The most the guard reads at one look, so that it keeps the line for a moment only.
@@ -91,15 +83,12 @@ struct State {
     wait: Option<Wait>,
     /// The guard ended the over, and the session has not taken note of it yet.
     ended: bool,
-    /// Why it did, for whoever says it.
-    why: Option<Halt>,
     /// The key of ours that may be on the air, as the session last said or is about to write.
     key: Option<OurKey>,
     /// A stop of the session's has gone out for it.
     stopped: bool,
     owed: Option<Owed>,
-    /// The session's turns so far, and when the last one was.
-    turns: u64,
+    /// When the session's last turn was.
     turned: Instant,
     /// The session is in a read of the socket.
     reading: bool,
@@ -107,8 +96,6 @@ struct State {
     kept: VecDeque<u8>,
     /// The server's end is closed or broken: the session will read so itself.
     dry: bool,
-    /// The guard gave the connection up.
-    cut: bool,
 }
 
 /// A stop somebody asked for that the session has not written yet.
@@ -117,13 +104,6 @@ struct Owed {
     stops: Vec<Stop>,
     /// The guard has written it.
     sent: bool,
-}
-
-/// A connection the guard gave up, for the session's last word.
-pub(super) struct Cut {
-    /// Why the guard ended the over, when the session never took note of it.
-    pub(super) halted: Option<Halt>,
-    pub(super) key: OurKey,
 }
 
 impl Line {
@@ -135,28 +115,22 @@ impl Line {
                 partway: false,
                 wait: None,
                 ended: false,
-                why: None,
                 key: None,
                 stopped: false,
                 owed: None,
-                turns: 0,
                 turned: Instant::now(),
                 reading: false,
                 kept: VecDeque::new(),
                 dry: false,
-                cut: false,
             }),
             changed: Condvar::new(),
         })
     }
 
     /// The session starts a write of the socket. Its timeout is set after this: the guard's own
-    /// write sets the same socket's. An error once the guard gave the connection up.
-    pub(super) fn write_begins(&self) -> io::Result<()> {
-        let mut state = lock(&self.state);
-        state.usable()?;
-        state.writing = true;
-        Ok(())
+    /// write sets the same socket's.
+    pub(super) fn write_begins(&self) {
+        lock(&self.state).writing = true;
     }
 
     /// That write is over, and took `taken` of its bytes (`None`: it failed and took none). The
@@ -171,24 +145,23 @@ impl Line {
     }
 
     /// The session starts a read of the socket: what the guard read for it comes first, and is all this
-    /// read gives (`Some`). An error once the guard gave the connection up.
-    pub(super) fn read_begins(&self, buf: &mut [u8]) -> io::Result<Option<usize>> {
+    /// read gives (`Some`).
+    pub(super) fn read_begins(&self, buf: &mut [u8]) -> Option<usize> {
         let mut state = lock(&self.state);
-        state.usable()?;
-        if state.kept.is_empty() {
-            state.reading = true;
-            return Ok(None);
+        state.reading = state.kept.is_empty();
+        if state.reading {
+            return None;
         }
-        state.kept.read(buf).map(Some)
+        let read = state.kept.read(buf).ok();
+        if state.kept.is_empty() {
+            // Not kept for the rest of the connection: it can have grown to many megabytes.
+            state.kept = VecDeque::new();
+        }
+        read
     }
 
     pub(super) fn read_ended(&self) {
         lock(&self.state).reading = false;
-    }
-
-    /// Whether the guard gave the connection up.
-    pub(super) fn is_cut(&self) -> bool {
-        lock(&self.state).cut
     }
 
     /// The session is about to write a key.
@@ -210,7 +183,6 @@ impl Line {
     pub(super) fn turn(&self, key: Option<OurKey>, stopped: bool, wait: Option<Wait>) {
         {
             let mut state = lock(&self.state);
-            state.turns += 1;
             state.turned = Instant::now();
             (state.key, state.stopped) = (key, stopped);
             if state.pressing() {
@@ -284,11 +256,10 @@ impl Line {
         self.state.try_lock().is_err()
     }
 
-    /// The guard's thread, until [`Self::closed`], or until it gives the connection up.
-    pub(super) fn guard(&self, to_send: &ToSend) -> Option<Cut> {
+    /// The guard's thread, until [`Self::closed`].
+    pub(super) fn guard(&self, to_send: &ToSend) {
         let limit = Duration::from_millis(CHRONO_LIMIT_MS);
         let mut patience = Patience::default();
-        let mut held = Patience::default();
         let mut state = lock(&self.state);
         while state.tcp.is_some() {
             let mut look = None;
@@ -302,10 +273,10 @@ impl Line {
                     Some(LOOK_AGAIN)
                 } else {
                     state.relieve();
-                    if state.busy() && patience.lasts(wait, Instant::now(), PARTWAY_GRACE) {
+                    if state.busy() && patience.lasts(wait, Instant::now()) {
                         Some(LOOK_AGAIN)
                     } else {
-                        state.end(wait);
+                        state.end(wait.trx);
                         continue;
                     }
                 };
@@ -330,14 +301,7 @@ impl Line {
             // The stop the server has not been seen to take, and the thread that would see it.
             if state.pressing() {
                 state.relieve();
-                let turns = state.turns;
-                if !held.lasts(turns, Instant::now(), HELD_FOR_GOOD) || state.kept.len() > KEPT_MAX
-                {
-                    return state.give_up();
-                }
                 look = Some(look.map_or(LOOK_AGAIN, |l| l.min(LOOK_AGAIN)));
-            } else {
-                held = Patience::default();
             }
             state = match look {
                 None => self.changed.wait(state).unwrap_or_else(|e| e.into_inner()),
@@ -349,35 +313,24 @@ impl Line {
                 }
             };
         }
-        None
     }
 }
 
-/// How long the guard has waited for one thing: a message of the session's that is part way out, for one
-/// wait, or a turn of the session's thread.
+/// How long the guard has waited for a message of the session's that is part way out, for one wait.
 ///
 /// ⛔ IT COUNTS THE GUARD'S OWN TURNS, from the first that found the line busy, and one it was held in
 /// as at most [`TURN_COUNTS_MS`]. Counted by the clock, or from the last request, a time in which all
 /// of Nexus stood still used it up, and the connection was closed under the session's own stop.
-struct Patience<T> {
-    of: Option<T>,
+#[derive(Default)]
+struct Patience {
+    of: Option<Wait>,
     last: Option<Instant>,
     spent: Duration,
 }
 
-impl<T> Default for Patience<T> {
-    fn default() -> Self {
-        Patience {
-            of: None,
-            last: None,
-            spent: Duration::ZERO,
-        }
-    }
-}
-
-impl<T: Copy + PartialEq> Patience<T> {
-    /// Another turn at `now` that still waits for `wait`: whether to wait on, up to `most`.
-    fn lasts(&mut self, wait: T, now: Instant, most: Duration) -> bool {
+impl Patience {
+    /// Another turn at `now` that finds the line busy past `wait`'s limit: whether to wait on.
+    fn lasts(&mut self, wait: Wait, now: Instant) -> bool {
         match self.last.replace(now) {
             Some(last) if self.of == Some(wait) => {
                 let turn = now.saturating_duration_since(last);
@@ -385,22 +338,11 @@ impl<T: Copy + PartialEq> Patience<T> {
             }
             _ => (self.of, self.spent) = (Some(wait), Duration::ZERO),
         }
-        self.spent < most
+        self.spent < PARTWAY_GRACE
     }
 }
 
 impl State {
-    /// An error once the guard gave the connection up.
-    fn usable(&self) -> io::Result<()> {
-        if self.cut {
-            return Err(io::Error::new(
-                ErrorKind::ConnectionAborted,
-                "the guard gave the connection up",
-            ));
-        }
-        Ok(())
-    }
-
     /// A message of the session's is on its way out, or part way.
     fn busy(&self) -> bool {
         self.writing || self.partway
@@ -427,7 +369,7 @@ impl State {
         let _ = tcp.set_read_timeout(Some(Duration::from_millis(1)));
         let mut buf = vec![0; 1 << 16];
         let mut came = 0;
-        while came < RELIEF_MAX {
+        while came < RELIEF_MAX && self.kept.len() < KEPT_MAX {
             match tcp.read(&mut buf) {
                 Ok(0) => {
                     self.dry = true;
@@ -446,15 +388,10 @@ impl State {
     }
 
     /// End the over: its stop, or the connection when no stop can go out.
-    fn end(&mut self, wait: Wait) {
+    fn end(&mut self, trx: Trx) {
         self.wait = None;
         self.ended = true;
-        self.why = Some(if wait.asked {
-            Halt::StoppedAsking
-        } else {
-            Halt::NoChrono
-        });
-        let sent = !self.busy() && self.write(&[Stop::Trx(wait.trx)]).is_ok_and(|all| all);
+        let sent = !self.busy() && self.write(&[Stop::Trx(trx)]).is_ok_and(|all| all);
         if let Some(tcp) = self.tcp.as_ref().filter(|_| !sent) {
             let _ = tcp.shutdown(std::net::Shutdown::Both);
         }
@@ -495,18 +432,6 @@ impl State {
             written = write(left.max(STOP_AGAIN));
         }
         written.map(|n| n == text.len())
-    }
-
-    /// Close the connection of a session whose thread is held for good. Nothing of it goes out any more.
-    fn give_up(&mut self) -> Option<Cut> {
-        self.cut = true;
-        self.wait = None;
-        self.kept = VecDeque::new();
-        if let Some(tcp) = self.tcp.take() {
-            let _ = tcp.shutdown(std::net::Shutdown::Both);
-        }
-        let halted = self.why.take().filter(|_| self.ended);
-        self.key.map(|key| Cut { halted, key })
     }
 }
 
@@ -612,7 +537,7 @@ mod tests {
         let begun = |partway: bool| {
             let (line, theirs) = guarded(Duration::ZERO, false, true);
             line.set(None);
-            line.write_begins().expect("open");
+            line.write_begins();
             if partway {
                 line.write_ended(Some(3), 10);
             }
@@ -655,7 +580,7 @@ mod tests {
         for held in [0, 900, 1_100, 3_000, 60_000] {
             let (line, mut theirs) = guarded(Duration::ZERO, false, true);
             line.set(None);
-            line.write_begins().expect("open");
+            line.write_begins();
             past_by(&line, Duration::from_millis(held));
             let sent = read(&mut theirs, QUIET);
             assert_eq!(sent, (Vec::new(), false), "{held} ms past the limit");
@@ -678,22 +603,16 @@ mod tests {
         let at = |ms: u64| start + Duration::from_millis(ms);
         let mut patience = Patience::default();
         let first = wait(at(0));
-        assert!(
-            patience.lasts(first, at(5_000), PARTWAY_GRACE),
-            "its first look"
-        );
-        assert!(patience.lasts(first, at(5_020), PARTWAY_GRACE));
-        assert!(
-            patience.lasts(first, at(65_020), PARTWAY_GRACE),
-            "held a minute"
-        );
+        assert!(patience.lasts(first, at(5_000)), "its first look");
+        assert!(patience.lasts(first, at(5_020)));
+        assert!(patience.lasts(first, at(65_020)), "held a minute");
         // Its own turns end it: 120 ms so far, and 20 ms a look from here.
         let looks = (1..200u64)
-            .take_while(|n| patience.lasts(first, at(65_020 + 20 * n), PARTWAY_GRACE))
+            .take_while(|n| patience.lasts(first, at(65_020 + 20 * n)))
             .count();
         assert_eq!(looks, 43, "about a second of its own time");
         assert!(
-            patience.lasts(wait(at(70_000)), at(75_000), PARTWAY_GRACE),
+            patience.lasts(wait(at(70_000)), at(75_000)),
             "a later wait begins anew"
         );
     }
@@ -706,7 +625,7 @@ mod tests {
             let (line, mut theirs) = guarded(Duration::ZERO, false, true);
             line.set(None);
             line.write_ended(Some(if partway { 3 } else { 10 }), 10);
-            line.write_begins().expect("open");
+            line.write_begins();
             line.write_ended(None, 10);
             past_by(&line, Duration::ZERO);
             let (sent, over) = read(&mut theirs, WAIT);
@@ -748,7 +667,7 @@ mod tests {
         ours.set_read_timeout(Some(WAIT)).expect("a timeout");
         let mut kept = 0;
         while got.len() < SENT + 5 {
-            let n = match line.read_begins(&mut buf).expect("open") {
+            let n = match line.read_begins(&mut buf) {
                 Some(n) => {
                     kept += n;
                     n
@@ -765,6 +684,74 @@ mod tests {
         let (first, rest) = got.split_at(SENT);
         assert!(first.iter().enumerate().all(|(at, b)| *b == byte(at)));
         assert_eq!(rest, b"after");
+    }
+
+    /// ⛔ WHAT THE GUARD KEEPS HAS AN END, and reaching it loses nothing and closes nothing: a server that
+    /// sends without end has read its stop long before, then waits in its send until the session goes on,
+    /// and the session is given every byte in order. What was kept is let go once it was given.
+    #[test]
+    fn past_the_most_it_keeps_the_guard_reads_no_more_and_nothing_is_lost() {
+        const SENT: usize = KEPT_MAX + (24 << 20);
+        let (line, mut theirs) = guarded(Duration::ZERO, false, true);
+        let mut ours = {
+            let state = lock(&line.state);
+            let tcp = state.tcp.as_ref().expect("open");
+            tcp.try_clone().expect("a clone")
+        };
+        let trx = Trx::new(0).expect("trx 0");
+        let kind = TxStart::Microphone;
+        line.turn(Some(OurKey { trx, kind }), false, None);
+        line.owe(None, trx);
+        let (sent, over) = read(&mut theirs, WAIT);
+        assert!(!sent.is_empty() && !over, "the stop first");
+        let byte = |at: usize| (at % 251) as u8;
+        let mut server = theirs.try_clone().expect("a clone");
+        let sending = std::thread::spawn(move || {
+            let all: Vec<u8> = (0..SENT).map(byte).collect();
+            server.write_all(&all).expect("all of it");
+        });
+        let kept = || lock(&line.state).kept.len();
+        let until = Instant::now() + WAIT;
+        while kept() < KEPT_MAX {
+            assert!(Instant::now() < until, "kept only {}", kept());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        std::thread::sleep(QUIET);
+        assert!(kept() <= KEPT_MAX + (1 << 16), "kept {}", kept());
+        assert!(!sending.is_finished(), "premise: more to send than is kept");
+        assert_eq!(
+            read(&mut theirs, QUIET),
+            (Vec::new(), false),
+            "open, one stop"
+        );
+        let (mut at, mut buf) = (0, vec![0; 1 << 16]);
+        ours.set_read_timeout(Some(WAIT)).expect("a timeout");
+        while at < SENT {
+            let n = line.read_begins(&mut buf).unwrap_or_else(|| {
+                let n = ours.read(&mut buf).expect("more");
+                line.read_ended();
+                n
+            });
+            assert!(buf[..n].iter().zip(at..).all(|(b, at)| *b == byte(at)));
+            at += n;
+        }
+        assert!(sending.join().is_ok());
+        assert_eq!(lock(&line.state).kept.capacity(), 0, "let go");
+    }
+
+    /// ⛔ A STOP ASKED FOR BEHIND A KEY THAT HAS NOT GONE OUT YET IS OWED FOR THAT KEY TOO: the guard sent
+    /// it while the session's thread was held, the thread then wrote the key, and was held again before it
+    /// came to the stop.
+    #[test]
+    fn a_key_written_after_the_guards_stop_gets_a_stop_of_its_own() {
+        let (line, mut theirs) = guarded(Duration::ZERO, false, true);
+        line.set(None);
+        let trx = Trx::new(0).expect("trx 0");
+        line.owe(None, trx);
+        assert!(!read(&mut theirs, WAIT).0.is_empty(), "the first");
+        let kind = TxStart::Microphone;
+        line.keying(OurKey { trx, kind }, None);
+        assert!(!read(&mut theirs, WAIT).0.is_empty(), "the key's own");
     }
 
     #[test]

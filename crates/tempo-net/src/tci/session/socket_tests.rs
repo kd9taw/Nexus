@@ -1172,6 +1172,85 @@ mod held {
             }
         }
     }
+
+    /// A server that echoes a key at once and reports its end `late` after the stop.
+    fn confirms_late(late: Duration) -> impl FnOnce(Peer) + Send + 'static {
+        move |mut peer| {
+            if !peer.send(READY) {
+                return;
+            }
+            let (mut read, mut due) = (0, None);
+            while peer.send("rx_smeter:0,0,-100;") && peer.listen(Duration::from_millis(10)) {
+                let new = lock(&peer.heard).split_off(read);
+                read += new.len();
+                lock(&peer.heard).extend(new.iter().cloned());
+                for text in new {
+                    match text.as_str() {
+                        "trx:0,true;" | "tune:0,true;" => {
+                            peer.send(&text);
+                        }
+                        "trx:0,false;" | "tune:0,false;" => {
+                            due.get_or_insert(Instant::now() + late);
+                        }
+                        _ => {}
+                    }
+                }
+                if due.is_some_and(|at| Instant::now() >= at) {
+                    due = None;
+                    peer.send("tune:0,false;trx:0,false;");
+                }
+            }
+        }
+    }
+
+    /// ⛔ EVERY CLOSE WHILE KEYED STOPS THE OVER, and says so once: the guard sends no second stop while
+    /// the session waits for a report that takes its time. With the session's thread held the guard's
+    /// stop goes out in its place, and the session's own follows.
+    #[test]
+    fn a_close_while_keyed_sends_its_stop_and_one_is_enough() {
+        #[derive(Clone, Copy, Debug, PartialEq)]
+        enum Thread {
+            Free,
+            /// In a read as the close is asked for.
+            Held,
+            /// The same, and the stop was asked for before the close. (Nothing else can be under way: a
+            /// close needs the connection to itself, so every key asked for has been answered.)
+            HeldAndAsked,
+        }
+        use Thread::*;
+        for (kind, stop) in [
+            (TxStart::Microphone, "trx:0,false;"),
+            (TxStart::Tune, "tune:0,false;"),
+        ] {
+            for thread in [Free, Held, HeldAndAsked] {
+                let what = format!("{kind:?} {thread:?}");
+                let (addr, heard) = scripted(confirms_late(Duration::from_millis(600)));
+                let (conn, hold) = holdable(addr, Config::new(trx0()), Box::new(NoStreams));
+                assert!(conn.wait_until(WAIT, |s| s.phase == Phase::Ready), "{what}");
+                let long = Duration::from_millis(900);
+                conn.key(kind).expect("admitted");
+                if thread != Free {
+                    hold.set(Place::BeforeRead, long);
+                    while !hold.taken() {
+                        thread::yield_now();
+                    }
+                }
+                let asked = Instant::now();
+                if thread == HeldAndAsked {
+                    conn.end_ours();
+                }
+                conn.close();
+                assert!(reached(&heard, stop, 1), "{what}: no stop");
+                assert!(asked.elapsed() < WAIT, "{what}");
+                let heard = lock(&heard);
+                let key = heard.iter().rposition(|t| t.ends_with("0,true;"));
+                let after = &heard[key.expect("keyed")..];
+                let stops = after.iter().filter(|t| *t == stop).count();
+                assert!(stops >= 1, "{what}: {after:?}");
+                assert!(thread != Free || stops == 1, "{what}: {after:?}");
+            }
+        }
+    }
 }
 
 /// ⛔ A PROGRAM THAT CANNOT READ NEXUS'S STOP WHILE NEXUS DOES NOT READ IT: it sends and reads on one
@@ -1189,6 +1268,8 @@ mod unread {
         Reads,
         /// Soon after its key, reads nothing more and sends nothing.
         Hangs,
+        /// Reads, and never reports that it unkeyed.
+        Mute,
     }
 
     /// What holds Nexus's session thread: each receive block for so long, or a flag for good.
@@ -1213,6 +1294,7 @@ mod unread {
         unkeyed: Option<Instant>,
         gone: bool,
         keys: usize,
+        stops: usize,
     }
 
     /// A program that keys and unkeys as it reads, answering each, on every connection made to it, and
@@ -1258,7 +1340,12 @@ mod unread {
                             on
                         }
                         off @ ("trx:0,false;" | "tune:0,false;") => {
-                            lock(seen).unkeyed.get_or_insert_with(Instant::now);
+                            let mut seen = lock(seen);
+                            seen.stops += 1;
+                            seen.unkeyed.get_or_insert_with(Instant::now);
+                            if how == Program::Mute {
+                                continue;
+                            }
                             off
                         }
                         _ => continue,
@@ -1348,6 +1435,7 @@ mod unread {
     const LIMIT: Duration = Duration::from_secs(6);
     /// A margin for a loaded box.
     const LATE: Duration = Duration::from_millis(600);
+    const QUIET: Duration = Duration::from_millis(300);
 
     /// By the guard's clock alone: nobody asks for a stop.
     #[test]
@@ -1401,65 +1489,81 @@ mod unread {
         }
     }
 
-    /// Held for good: the operator is told, whoever waits on the thread goes on, and the next session
-    /// stops the key first and never keys.
+    /// ⛔ NEVER A STOP WITHOUT AN ANSWER AND WITHOUT A WORD: the program reports no unkey. The operator is
+    /// told as soon as Nexus's thread goes on, and the next session stops the key first and never keys.
     #[test]
-    fn a_thread_held_for_good_is_closed_and_the_operator_told() {
-        for how in [Program::Blocks, Program::Hangs] {
+    fn a_stop_the_program_never_confirms_is_told_when_the_thread_goes_on() {
+        for how in [Program::Mute, Program::Hangs] {
             let (conn, seen, flag, addr) = keyed_and_held(how, TxStart::Audio);
             let go = LetGo(flag);
             let owed = OurKey {
                 trx: trx0(),
                 kind: TxStart::Audio,
             };
-            let told = within("the operator's word", Duration::from_secs(9), {
-                let conn = Arc::clone(&conn);
-                move || {
-                    let mut events = Vec::new();
-                    while let Ok(event) = conn.recv_event(Duration::from_secs(8)) {
-                        events.push(event);
-                    }
-                    events
-                }
-            });
-            println!("TABLE told {how:?}: after {:?}", told.1);
-            let ends: Vec<_> = told
-                .0
-                .into_iter()
-                .filter(|e| !matches!(e, Event::Ready { .. } | Event::KeyConfirmed(_)))
-                .collect();
+            thread::sleep(Duration::from_millis(700));
+            let asker = Arc::clone(&conn);
+            let asker = thread::spawn(move || asker.end_ours());
+            thread::sleep(Duration::from_millis(1_800));
+            drop(go);
+            // One that says nothing at all is a dead link, which takes longer to call.
+            let limit = match how {
+                Program::Hangs => STALE_MS,
+                _ => UNKEY_DEADLINE_MS,
+            };
             assert!(
-                matches!(&ends[..], [
-                    Event::Halted(Halt::NoChrono),
-                    Event::UnkeyUnconfirmed,
-                    Event::Closed { end: End::UnkeyUnconfirmed, carried: Some(k) },
-                ] if *k == owed),
+                conn.wait_until(Duration::from_millis(limit) + 2 * LATE, |s| s.phase
+                    == Phase::Closed),
+                "{how:?}: never told"
+            );
+            let ends: Vec<_> = std::iter::from_fn(|| conn.next_event(QUIET)).collect();
+            assert!(
+                matches!(ends.last(), Some(Event::Closed { carried: Some(k), .. }) if *k == owed),
                 "{how:?}: {ends:?}"
             );
-            assert_eq!(
-                conn.read(|s| (s.phase, s.keyed)),
-                (Phase::Closed, Some(owed))
-            );
-            assert!(conn.ours_on_air() && !conn.audio_over_open());
-            let asker = Arc::clone(&conn);
-            let (stopped, _) = within("a stop", WAIT, move || asker.end_ours());
-            assert_eq!(stopped, StopOutcome::NotConnected);
-            let conn = Arc::into_inner(conn).expect("the last handle");
-            within("the close", WAIT, move || conn.close());
-            if how == Program::Blocks {
+            if how == Program::Mute {
+                assert!(ends.contains(&Event::UnkeyUnconfirmed), "{ends:?}");
+            }
+            assert!(asker.join().is_ok() && conn.ours_on_air());
+            if how == Program::Mute {
                 let config = Config {
                     carried: Some(owed),
                     ..Config::new(trx0())
                 };
+                let stops = lock(&seen).stops;
                 let next = connect(addr, config);
-                expect(&next, "the unkey's report", |e| *e == Event::Unkeyed);
-                // The old thread goes on now: nothing of it reaches the program or the new session.
-                drop(go);
-                thread::sleep(Duration::from_millis(500));
+                assert!(next.wait_until(WAIT, |s| s.phase == Phase::Ready));
+                let until = Instant::now() + WAIT;
+                while lock(&seen).stops == stops {
+                    assert!(Instant::now() < until, "the next session sent no stop");
+                    thread::sleep(Duration::from_millis(1));
+                }
+                thread::sleep(QUIET);
                 assert_eq!(lock(&seen).keys, 1, "keyed again");
-                assert_eq!(next.read(|s| s.phase), Phase::Ready);
             }
         }
+    }
+
+    /// A hold of four seconds costs no connection and raises no alarm when the program read the stop.
+    #[test]
+    fn a_long_hold_keeps_a_connection_whose_program_read_the_stop() {
+        let (conn, seen, flag, _) = keyed_and_held(Program::Blocks, TxStart::Microphone);
+        let go = LetGo(flag);
+        // The thread is held before the stop is asked for.
+        thread::sleep(QUIET);
+        let asker = Arc::clone(&conn);
+        let asker = thread::spawn(move || asker.end_ours());
+        thread::sleep(Duration::from_secs(4));
+        assert!(lock(&seen).unkeyed.is_some(), "still on the air");
+        drop(go);
+        assert!(matches!(asker.join(), Ok(StopOutcome::Sent(_))));
+        let seen_by_us = expect(&conn, "the unkey's report", |e| *e == Event::Unkeyed);
+        assert!(!seen_by_us.contains(&Event::UnkeyUnconfirmed));
+        thread::sleep(Duration::from_millis(300));
+        assert_eq!(
+            conn.read(|s| (s.phase, s.frames.refused)),
+            (Phase::Ready, 0)
+        );
+        assert!(!lock(&seen).gone, "the connection was lost");
     }
 
     /// Our own reading slow, not held: every receive block takes longer than a turn may.

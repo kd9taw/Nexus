@@ -1615,25 +1615,6 @@ struct Shared {
     on_air: AtomicBool,
     /// An over of ours that takes Nexus's audio is open, and the session is not closed.
     audio_over: AtomicBool,
-    /// The guard gave the connection up: the session's thread is held, and nobody waits for it.
-    given_up: AtomicBool,
-}
-
-/// Where the session's events go. The last one ([`Event::Closed`]) closes the way out, whoever says it:
-/// the session, or its guard in its place.
-struct Voice(Mutex<Option<Sender<Event>>>);
-
-impl Voice {
-    fn say(&self, event: Event) {
-        let mut events = lock(&self.0);
-        let last = matches!(event, Event::Closed { .. });
-        if let Some(events) = events.as_ref() {
-            let _ = events.send(event);
-        }
-        if last {
-            *events = None;
-        }
-    }
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -1815,7 +1796,7 @@ impl Read for Socket {
             return Err(io::Error::new(ErrorKind::TimedOut, "the read's time is up"));
         }
         // What the guard read while this thread was held comes first.
-        let read = match self.line.read_begins(buf)? {
+        let read = match self.line.read_begins(buf) {
             Some(kept) => kept,
             None => {
                 let read = self
@@ -1850,7 +1831,7 @@ impl Write for Socket {
                 left = LATE_WRITE;
                 self.deadline = Instant::now() + left;
             }
-            self.line.write_begins()?;
+            self.line.write_begins();
             #[cfg(test)]
             self.held(|place| place == Place::InWrite);
             let written = self
@@ -1893,9 +1874,6 @@ pub struct Connection {
     trx: Trx,
     thread: Option<JoinHandle<()>>,
 }
-
-/// How often whoever waits for the session's thread looks whether the guard gave it up.
-const GIVEN_UP_LOOK: Duration = Duration::from_millis(20);
 
 impl Connection {
     /// Open TCP to the server at `addr`, make the WebSocket handshake, and start the session.
@@ -1943,25 +1921,16 @@ impl Connection {
         let to_send = streams.to_send();
         session.to_send = Arc::clone(&to_send);
         let line = Arc::clone(&ws.get_ref().line);
-        let event_tx = Arc::new(Voice(Mutex::new(Some(event_tx))));
+        let watched = Arc::clone(&line);
+        std::thread::Builder::new()
+            .name("tci-guard".into())
+            .spawn(move || watched.guard(&to_send))?;
         let shared = Arc::new(Shared {
             snapshot: Mutex::new(session.snapshot()),
             changed: Condvar::new(),
             on_air: AtomicBool::new(session.ours_on_air()),
             audio_over: AtomicBool::new(false),
-            given_up: AtomicBool::new(false),
         });
-        {
-            let (line, shared) = (Arc::clone(&line), Arc::clone(&shared));
-            let events = Arc::clone(&event_tx);
-            std::thread::Builder::new()
-                .name("tci-guard".into())
-                .spawn(move || {
-                    if let Some(cut) = line.guard(&to_send) {
-                        given_up(cut, &shared, &events);
-                    }
-                })?;
-        }
         let thread = {
             let shared = Arc::clone(&shared);
             std::thread::Builder::new()
@@ -2000,7 +1969,7 @@ impl Connection {
         self.requests
             .send(Request::Send(command, tx))
             .map_err(|_| SendError::Closed)?;
-        self.answered(&rx).unwrap_or(Err(SendError::Closed))
+        rx.recv().unwrap_or(Err(SendError::Closed))
     }
 
     /// Key the transmitter (admission decides). `Err(None)` when the session is gone.
@@ -2021,7 +1990,7 @@ impl Connection {
         self.requests
             .send(Request::Key(start, stopped, tx))
             .map_err(|_| None)?;
-        self.answered(&rx).ok_or(None)?.map_err(Some)
+        rx.recv().map_err(|_| None)?.map_err(Some)
     }
 
     /// Send a stop. Never gated.
@@ -2031,7 +2000,7 @@ impl Connection {
         if self.requests.send(Request::Stop(stop, tx)).is_err() {
             return StopOutcome::NotConnected;
         }
-        self.answered(&rx).unwrap_or(StopOutcome::NotConnected)
+        rx.recv().unwrap_or(StopOutcome::NotConnected)
     }
 
     /// End everything of ours ([`Session::end_ours`]): rigctld's `T 0`. Never gated.
@@ -2041,29 +2010,14 @@ impl Connection {
         if self.requests.send(Request::EndOurs(tx)).is_err() {
             return StopOutcome::NotConnected;
         }
-        self.answered(&rx).unwrap_or(StopOutcome::NotConnected)
+        rx.recv().unwrap_or(StopOutcome::NotConnected)
     }
 
     /// Hand this transceiver's IQ blocks to `tap` from the next block on, or stop handing them
     /// ([`Session::set_iq_tap`]). `false` when the session has ended.
     pub fn set_iq_tap(&self, tap: Option<Arc<dyn IqTap>>) -> bool {
         let (tx, rx) = mpsc::channel();
-        self.requests.send(Request::IqTap(tap, tx)).is_ok() && self.answered(&rx).is_some()
-    }
-
-    /// The session's answer to a request; `None` when it is gone, or the guard gave its thread up.
-    fn answered<T>(&self, answer: &Receiver<T>) -> Option<T> {
-        loop {
-            match answer.recv_timeout(GIVEN_UP_LOOK) {
-                Ok(answer) => return Some(answer),
-                Err(mpsc::RecvTimeoutError::Disconnected) => return None,
-                Err(mpsc::RecvTimeoutError::Timeout) => {
-                    if self.shared.given_up.load(Ordering::Acquire) {
-                        return None;
-                    }
-                }
-            }
-        }
+        self.requests.send(Request::IqTap(tap, tx)).is_ok() && rx.recv().is_ok()
     }
 
     /// Whether a key of ours may be on the air, as the last published state says, without copying
@@ -2142,13 +2096,6 @@ impl Connection {
         }
         let _ = self.requests.send(Request::Close);
         if let Some(thread) = self.thread.take() {
-            // A thread the guard gave up is left behind: its socket is closed, and it writes no more.
-            while self.ours_on_air() && !thread.is_finished() {
-                if self.shared.given_up.load(Ordering::Acquire) {
-                    return;
-                }
-                std::thread::sleep(Duration::from_millis(1));
-            }
             let _ = thread.join();
         }
     }
@@ -2173,15 +2120,12 @@ fn drive(
     mut streams: Box<dyn Streams>,
     epoch: Instant,
     requests: Receiver<Request>,
-    events: &Voice,
+    events: &Sender<Event>,
     shared: &Shared,
 ) {
     let now = || u64::try_from(epoch.elapsed().as_millis()).unwrap_or(u64::MAX);
     let line = Arc::clone(&ws.get_ref().line);
     loop {
-        if line.is_cut() {
-            session.transport_closed(now());
-        }
         // An over the guard ended while this thread was held, before anything asks about it.
         if line.take_ended() {
             session.halt_unasked(&mut WsOut(ws), now());
@@ -2229,6 +2173,7 @@ fn drive(
                 }
                 Ok(Request::Close) | Err(TryRecvError::Disconnected) => {
                     session.close(&mut out, now());
+                    line.paid();
                     break;
                 }
                 Err(TryRecvError::Empty) => break,
@@ -2277,12 +2222,9 @@ fn drive(
         // Before the publish, which a reader of the state can keep waiting.
         let (key, stopped) = session.our_key();
         line.turn(key, stopped, session.unanswered(epoch));
-        if line.is_cut() {
-            session.transport_closed(now());
-        }
         publish(session, shared);
         for event in session.take_events() {
-            events.say(event);
+            let _ = events.send(event);
         }
         if session.is_closed() {
             break;
@@ -2355,29 +2297,6 @@ fn died(ws: &mut WebSocket<Socket>, session: &mut Session, epoch: Instant, share
     shared.audio_over.store(false, Ordering::Release);
     shared.changed.notify_all();
     let _ = std::panic::catch_unwind(AssertUnwindSafe(|| drain(ws)));
-}
-
-/// The guard gave the connection up with a key of ours possibly on the air: say in the session's place
-/// what it would have said, and let go whoever waits for its thread. The state first, as [`publish`]
-/// does. The key is carried, and the next session stops it first.
-fn given_up(cut: guard::Cut, shared: &Shared, events: &Voice) {
-    let mut published = lock(&shared.snapshot);
-    published.phase = Phase::Closed;
-    published.keyed = Some(cut.key);
-    published.over_open = false;
-    drop(published);
-    shared.on_air.store(true, Ordering::Release);
-    shared.audio_over.store(false, Ordering::Release);
-    shared.given_up.store(true, Ordering::Release);
-    shared.changed.notify_all();
-    if let Some(halt) = cut.halted {
-        events.say(Event::Halted(halt));
-    }
-    events.say(Event::UnkeyUnconfirmed);
-    events.say(Event::Closed {
-        end: End::UnkeyUnconfirmed,
-        carried: Some(cut.key),
-    });
 }
 
 /// Store the session's state for [`Connection::snapshot`] and wake [`Connection::wait_until`].
