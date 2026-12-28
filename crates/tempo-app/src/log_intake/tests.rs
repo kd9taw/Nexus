@@ -1176,6 +1176,57 @@ fn a_freedv_contact_refused_once_is_not_logged_by_its_second_datagram() {
     }
 }
 
+/// A contact whose QSO Logged could not be written (here the log changed under every plan of it) is
+/// not decided: its Logged ADIF is taken, so the contact is not lost with the first datagram.
+#[test]
+fn a_freedv_contact_that_failed_to_be_written_is_logged_by_its_second_datagram() {
+    let e = Arc::new(Mutex::new(Engine::new("K2DEF", "FN31", 0)));
+    let (note, lines) = lines_note();
+    let mut gate = Gate::new();
+    let from: SocketAddr = "127.0.0.1:50000".parse().unwrap();
+    let [five, twelve] = freedv3_pair("K2DEF", "W5FDV", WHEN);
+    let other_writer = {
+        let (e, mut days) = (Arc::clone(&e), 0u64);
+        move || {
+            days += 1;
+            let older = crate::logstore::tests::qso("W5FDV", WHEN as u64 - days * 86_400);
+            engine_lock(&e).log_qso(older);
+        }
+    };
+    crate::logwrite::tests::racing(other_writer, || {
+        take_datagram(&e, &five, from, &mut gate, &note, &note)
+    });
+    let freedv_rows = || {
+        let log = e.stored_log();
+        log.iter().filter(|r| r.mode == "FREEDV").count()
+    };
+    assert_eq!(freedv_rows(), 0, "premise: the first was not written");
+    let said = lines.lock().unwrap().clone();
+    assert!(
+        matches!(said.as_slice(), [(level, line)]
+            if level == "error" && line.contains("W5FDV") && line.contains("not imported")),
+        "{said:?}"
+    );
+
+    take_datagram(&e, &twelve, from, &mut gate, &note, &note);
+    assert_eq!(freedv_rows(), 1, "{:?}", lines.lock().unwrap());
+}
+
+/// Only FreeDV's own Logged ADIF is its second datagram: another program's, for the station FreeDV
+/// logged a moment before, is a contact of its own.
+#[test]
+fn another_programs_logged_adif_right_after_freedvs_contact_is_logged() {
+    let mut st = one_log();
+    let [five, twelve] = freedv3_pair("K2DEF", "W5FDV", WHEN);
+    st.send(&five);
+    st.send(&encode_logged_adif("WSJT-X", &ft8_at("W5FDV", WHEN)));
+    st.send(&twelve);
+    let mut modes: Vec<_> = st.e.stored_log().iter().map(|r| r.mode.clone()).collect();
+    modes.sort();
+    assert_eq!(modes, ["FREEDV", "FT8"], "{:?}", st.lines());
+    assert_eq!(engine_lock(&st.e).take_pending_uploads().len(), 2);
+}
+
 /// CONTROLS on the pair: a Logged ADIF whose QSO Logged never came is logged by itself, and the
 /// next contact's pair is its own.
 #[test]

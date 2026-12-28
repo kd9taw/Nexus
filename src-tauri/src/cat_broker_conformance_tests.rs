@@ -576,6 +576,9 @@ fn serve_the_cat_broker_for_a_recording_session() {
 /// screen on AUTO is LSB and refuses the program's USB; with USB picked there it is granted, stays
 /// through a retune within the band, and ends with a band change. 60 m and 20 m need no pick, and
 /// the data mode is refused either way.
+///
+/// This is today's behaviour, written down for the guide's FreeDV page, not a safety rule: if it is
+/// changed on purpose, change this test and that page together.
 #[test]
 fn a_programs_usb_below_10_mhz_in_phone_needs_the_phone_screens_usb_pick() {
     let shared: SharedEngine = Arc::new(std::sync::Mutex::new(
