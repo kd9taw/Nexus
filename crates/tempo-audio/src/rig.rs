@@ -3461,7 +3461,14 @@ impl Rig {
     pub fn take_shift_off(&mut self) -> bool {
         let shifted = self.held.sign.all().any(|sign| *sign != 0);
         if shifted {
-            RepeaterPush::of(self.cat(&rptr_shift_line("simplex"))).leaves(&mut self.held.sign, 0);
+            let mut off = || {
+                RepeaterPush::of(self.cat(&rptr_shift_line("simplex")))
+                    .leaves(&mut self.held.sign, 0)
+            };
+            // Once more where the radio gave no answer: the VFO left would keep the shift.
+            if off() == RepeaterPush::Silent {
+                off();
+            }
         }
         shifted
     }

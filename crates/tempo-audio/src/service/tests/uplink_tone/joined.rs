@@ -5,6 +5,7 @@
 
 use super::*;
 
+const FTDX10: u32 = 1042;
 const LINEAR: DownlinkClass = DownlinkClass::Usb;
 const RS44: (&str, u64, u64) = ("RS-44", 145_965_000, 435_640_000);
 /// Hz and tenths of Hz.
@@ -132,6 +133,69 @@ fn a_repeater_a_bird_and_the_repeater_again() {
                 assert_eq!(on, Some((446_000_000, 0, 0)), "{what}: and then a channel");
                 nothing_went_into_a_key(&s, &what);
             }
+        }
+    }
+}
+
+/// ⛔ THE SHIFT IS OFF THE VFO LEFT ALSO WHERE THE RADIO GIVES THAT LINE NO ANSWER, taken or not: it is sent once
+/// more. A satellite, SPLIT in FM, and A pressed in Nexus; the next key is on the frequency shown.
+#[test]
+fn a_shift_off_with_no_answer_is_sent_once_more() {
+    for model in [FT991, IC705, FTDX10] {
+        for act in ["bird", "SPLIT", "A"] {
+            for lost in [Fault::LostNotTaken, Fault::LostTaken] {
+                let what = format!("{model}, {act}, {lost:?}");
+                let mut s = Pass::new(model);
+                on_the_repeater(&mut s, true);
+                radio(&s).fault = Some(("R None", lost, 1));
+                match act {
+                    "bird" => s.pick(SO50_FM, FM),
+                    "SPLIT" => s.engine.lock().unwrap().request_split(Some(147.06)),
+                    _ => s.engine.lock().unwrap().request_vfo(false),
+                }
+                s.go(40);
+                assert_eq!(radio(&s).fault.unwrap().2, 0, "scene: {what}: one lost");
+                let left = {
+                    let r = radio(&s);
+                    (r.b.sign, r.on_b)
+                };
+                assert_eq!(left, (0, false), "{what}");
+                let hz = match act {
+                    "bird" => SO50_FM.1,
+                    "SPLIT" => 147_060_000,
+                    _ => continue,
+                };
+                let on = keyed(&mut s, false).map(|k| (k.0, k.2));
+                assert_eq!(on, Some((hz, 0)), "{what}: {}", s.says());
+                nothing_went_into_a_key(&s, &what);
+            }
+        }
+    }
+}
+
+/// …ONCE, AND ONLY WITH NO ANSWER: a radio that refuses it is not asked again, and a dead one is asked twice,
+/// goes on to the select, and nothing keys.
+#[test]
+fn a_shift_off_is_sent_no_third_time_and_not_again_when_refused() {
+    for (dead, times) in [(false, 1), (true, 2)] {
+        let mut s = Pass::new(IC705);
+        on_the_repeater(&mut s, true);
+        let from = s.sent();
+        if dead {
+            radio(&s).silent = true;
+        } else {
+            radio(&s).fault = Some(("R None", Fault::Refused, 1));
+        }
+        s.pick(SO50_FM, FM);
+        press(&s, false, true);
+        s.step();
+        let log = s.log.lock().unwrap()[from..].to_vec();
+        let select = log.iter().position(|l| l == "V VFOA").expect("the select");
+        let off = log[..select].iter().filter(|l| *l == "R None").count();
+        assert_eq!(off, times, "dead {dead}: {log:?}");
+        if dead {
+            s.go(60);
+            assert!(radio(&s).keys.is_empty(), "keyed: {:?}", s.wire(from));
         }
     }
 }
