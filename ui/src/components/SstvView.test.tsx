@@ -369,7 +369,7 @@ describe('SstvView TX panel', () => {
     expect(setOperatingMode).not.toHaveBeenCalled()
     // …and nothing ELSE about the send sequence changed: the drive is still applied, and
     // still before the send.
-    expect(setRfPower).toHaveBeenCalledWith(0.4)
+    expect(setRfPower).toHaveBeenCalledWith(0.4, true)
     expect(setRfPower.mock.invocationCallOrder[0]).toBeLessThan(
       sstvSend.mock.invocationCallOrder[0],
     )
@@ -447,7 +447,7 @@ describe('SstvView TX panel', () => {
     const send = await loadPicture()
     fireEvent.click(send)
     await waitFor(() => expect(sstvSend).toHaveBeenCalled())
-    expect(setRfPower).toHaveBeenCalledWith(0.4)
+    expect(setRfPower).toHaveBeenCalledWith(0.4, true)
     // AFTER set_operating_mode (which re-applies the mode's power ceiling), BEFORE the send.
     expect(setOperatingMode.mock.invocationCallOrder[0]).toBeLessThan(
       setRfPower.mock.invocationCallOrder[0],

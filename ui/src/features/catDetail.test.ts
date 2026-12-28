@@ -253,6 +253,36 @@ describe('a tone changed under a satellite split, in the CAT status', () => {
   })
 })
 
+describe('a satellite tone left to the operator, in the CAT status', () => {
+  const KEY = 'settings.rigControl.satToneByHand'
+  const sent = EN[KEY].split('{{tone}}').join('67.0')
+
+  it('is the exact sentence the backend sends', () => {
+    const rust = read('../../../crates/tempo-audio/src/service/uplink_tone.rs')
+    const m = rust.match(/const SAT_TONE_BY_HAND: &str =\s*"([^"]*)";/)
+    expect(m?.[1].replace(/\\\n\s+/g, '')).toBe(EN[KEY])
+  })
+
+  it.each([
+    ['de', DE],
+    ['es', ES],
+    ['fr', FR],
+    ['it', IT],
+    ['ja', JA],
+    ['ru', RU],
+    ['zh', ZH],
+    ['zh-hant', ZH_HANT],
+  ] as const)('%s: translated, with the tone, and what follows is kept', (lang, cat) => {
+    const words = String((cat as Record<string, unknown>)[KEY])
+    expect(words).not.toBe(EN[KEY])
+    expect(words).toContain('{{tone}}')
+    installCatalog(lang, cat)
+    setLocale(lang)
+    const rest = 'split ON — TX 145.8500 MHz (VFO B)'
+    expect(catDetailText(`${sent} ${rest}`)).toBe(`${words.split('{{tone}}').join('67.0')} ${rest}`)
+  })
+})
+
 describe('transmit held for a split off the radio did not confirm, in the CAT status', () => {
   const KEY = 'settings.rigControl.splitOffUnconfirmed'
 

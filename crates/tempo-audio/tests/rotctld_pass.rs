@@ -197,22 +197,25 @@ fn send(addr: &str, step: RotStep) -> RotOutcome {
             // Azimuth alone, keeping the elevation on a mount that declares one: `P <az> 0`
             // would lay an az/el antenna on the horizon.
             Err(e) if tempo_audio::rotator::says_unsupported(&e) => {
-                if tempo_audio::rotator::point_keeping(addr, Some(az), None).is_ok() {
-                    RotOutcome::AzOnly
-                } else {
-                    RotOutcome::Failed
-                }
+                azimuth_alone(addr, az, RotOutcome::AzOnly)
             }
-            Err(_) => RotOutcome::Failed,
+            Err(e) => failed(&format!("azel {az} {el}"), &e),
         },
-        RotStep::PointAz { az } => {
-            if tempo_audio::rotator::point_keeping(addr, Some(az), None).is_ok() {
-                RotOutcome::AzOk
-            } else {
-                RotOutcome::Failed
-            }
-        }
+        RotStep::PointAz { az } => azimuth_alone(addr, az, RotOutcome::AzOk),
     }
+}
+
+fn azimuth_alone(addr: &str, az: f64, taken: RotOutcome) -> RotOutcome {
+    match tempo_audio::rotator::point_keeping(addr, Some(az), None) {
+        Ok(_) => taken,
+        Err(e) => failed(&format!("az {az}"), &e),
+    }
+}
+
+/// A failed command says how it failed: a connection the daemon dropped is not a timeout, nor its refusal.
+fn failed(asked: &str, e: &std::io::Error) -> RotOutcome {
+    eprintln!("rotator: {asked}: {:?}: {e}", e.kind());
+    RotOutcome::Failed
 }
 
 #[test]

@@ -190,6 +190,27 @@ describe('a split pressed on, dropped because the receiver changed at the radio'
   })
 })
 
+describe('a satellite picked while transmitting, refused once the key went up', () => {
+  it('is said once on whatever screen is open, with the reason, and not again by a window opened later', async () => {
+    const refused = (n: number, why: string) => ({ ...base, radio: { ...base.radio, satPickRefusedTick: n, satPickRefused: why } })
+    state.snap = refused(1, 'ISS FM voice: earlier')
+    await openApp()
+    expect(toasts).toHaveLength(0)
+    act(() => state.push?.(refused(2, 'SO-50 FM voice: no 70 cm here')))
+    act(() => state.push?.(refused(2, 'SO-50 FM voice: no 70 cm here')))
+    expect(toasts.map((x) => x.message)).toEqual([
+      t('sat.toast.transponder.failed', { error: 'SO-50 FM voice: no 70 cm here' }),
+    ])
+  })
+
+  it('is said the first time too, in a window whose radio had refused none', async () => {
+    state.snap = base
+    await openApp()
+    act(() => state.push?.({ ...base, radio: { ...base.radio, satPickRefusedTick: 1, satPickRefused: 'ISS: no' } }))
+    expect(toasts.map((x) => x.message)).toEqual([t('sat.toast.transponder.failed', { error: 'ISS: no' })])
+  })
+})
+
 describe('the main window names the receiver it shows with each retune', () => {
   it('follows the snapshot it draws', async () => {
     state.snap = on('main')

@@ -7801,6 +7801,7 @@ export const EN = {
   'sat.binding.thisRadio': 'this radio',
   'sat.binding.legs': ' — {{legs}} MHz{{note}}',
   'sat.binding.note': ' — {{note}}',
+  'sat.binding.waits': 'waits until you stop transmitting',
   'sat.binding.pegged': '🔒 pinned',
   'sat.binding.unpegged': '🔓 pin this radio',
   'sat.binding.pegged.title':
@@ -8029,6 +8030,8 @@ export const EN = {
   'sat.toast.transponder.cleared': 'Transponder cleared — the dial is yours',
   'sat.toast.transponder.working': 'Working {{name}} {{label}}{{auto}}',
   'sat.toast.transponder.working.auto': ' (picked for you — change below)',
+  'sat.toast.transponder.waits':
+    '{{name}} {{label}} waits until you stop transmitting. The radio is tuned to it then.',
   'sat.toast.transponder.failed': 'Transponder not selected: {{error}}',
   'sat.toast.doppler.failed': 'Doppler setting: {{error}}',
   'sat.toast.peg.failed': 'Peg-lock: {{error}}',
@@ -8706,6 +8709,8 @@ export const EN = {
   'txLock.splitBehindA': 'TX locked — Nexus is setting the split, and the radio has not confirmed it yet. If this lasts more than ten seconds, turn SPLIT off in Nexus, or press A in Nexus to set the split again.',
   // XIT left on, another radio used, and back: Nexus only remembers it. '+' and '−' are the buttons beside XIT.
   'txLock.rememberedXit': 'TX locked — the radio may have lost the XIT you left on, and one of the two frequencies is outside your privileges. Press + or − beside XIT to resend it, or click XIT to turn it off.',
+  'txLock.satUplink': "TX locked — this satellite's uplink is not set on the radio, so you would transmit on the wrong frequency, usually its downlink. Turn SPLIT on to set the uplink, let the satellite go, or tune away from it. If you set the uplink on the radio yourself, set VFO mapping to “Downlink only”. That applies to all your radios.",
+  'txLock.satUplinkRefused': "TX locked — the radio did not take this satellite's uplink, so you would transmit on the wrong frequency, usually its downlink. Let the satellite go, or tune away from it. SPLIT on only tries the uplink again. If you set the uplink on the radio yourself, set VFO mapping to “Downlink only”. That applies to all your radios. If transmit stays locked then, read the CAT status.",
   'bandPicker.txLock.splitTitle':
     'TX locked — your split transmit frequency, {{tx}} MHz, is outside your license privileges. Receiving on {{rx}} MHz is fine.',
   'bandPicker.txLock.title':
@@ -9678,6 +9683,9 @@ export const EN = {
   // Sent exactly so by the backend (the same file, SPLIT_OFF_UNCONFIRMED).
   'settings.rigControl.splitOffUnconfirmed':
     'The radio did not confirm split OFF, so transmit is held until it does: change frequency, or turn SPLIT on and off, to send it again.',
+  // An FM satellite's tone, where the radio has no way for Nexus to put it on the VFO that transmits.
+  'settings.rigControl.satToneByHand':
+    "Nexus could not put this satellite's {{tone}} Hz tone on the uplink VFO: set it there by hand.",
   'settings.rigControl.serialHandshake.rtsKeys':
     "RTS keys your transmitter on this port, so Serial handshake can't be Hardware — set it to Auto or None.",
   // The launch Nexus refuses when this Hamlib cannot confirm the RTS/DTR holds: the backend sends
@@ -9694,9 +9702,12 @@ export const EN = {
   'settings.rigControl.subRead.label': 'Read the sub receiver',
   'settings.rigControl.subRead.hint':
     "For a radio with a second receiver. On request only (the default): an IC-9700's sub receiver is read only when you press Read on its SUB row, because each read briefly switches the radio to the sub band and back. Slowly: it is also read every few seconds while the dial is still, and the front panel flicks to the sub band and back each time. Off: Nexus never reads the sub receiver. A radio that reads its sub receiver without switching to it, such as the IC-7610, is read continuously unless this is Off.",
+  'settings.power.keepSet.label': "Keep my RF power when the band or mode changes",
+  'settings.power.keepSet.hint': "For this radio. An FT-991 or FT-991A can bring back the power it last had on a band or in a mode. With this on, Nexus sends the power you set with the slider in Nexus again, or your power limit where that is lower, about a second after the change and never while you transmit. Turning it on sends nothing. After a start, a change of radio or a lost connection, set the power once in Nexus; until then the radio's own stands. With this off, the radio's own power stands and Nexus shows it, except that Nexus brings the radio down to your power limit when you enter a mode that has one.",
+  'settings.power.keepSet.amplifier': "This does not protect an amplifier. For about a second after a change, and in an FT8 or FT4 period that starts right after it, the radio transmits with its own power, which can be higher than yours. And where the radio kept a lower power for a band, Nexus replaces it with yours, and that can overdrive the amplifier. Leave this off unless the amplifier can take that power on every band.",
   'settings.digital.tunePower.label': 'Tune power (%)',
   'settings.digital.tunePower.hint':
-    "The power a tune-up keys at — leave it empty and Nexus never touches your power, which is what it does today. It can only turn the rig DOWN, never up: it keys at whichever is lower, this or the power you are already running, so 50 % here while you run 25 % still tunes at 25 %. On a 100 W rig, 10 % is about 10 W — enough for an antenna tuner, kind to a loop.",
+    "The power a tune-up keys at. Leave it empty and Nexus never touches your power. Tune goes out at this or at the power you are running, whichever is lower. Where Nexus does not know that one, the radio stays on this one (a line beside Tune says so). It does nothing on a radio whose power Nexus cannot set. On a 100 W rig, 10 % is about 10 W.",
   'settings.digital.tunePower.flexHint':
     "With the Flex native client, Tune is the radio's own carrier at the tune power set in SmartSDR ({{pct}} % now). Nexus writes no power for it, so this setting does not apply there.",
   'settings.digital.tunePower.flexHintNoValue':
@@ -13704,6 +13715,10 @@ export const EN = {
     "The radio's transmit timeout is off. If Nexus or the network fails during a tune, nothing will end the carrier. Set a transmit timeout in SmartSDR.",
   'operate.strip.tune.radioRefused':
     "Tune keys nothing here: the radio's own carrier would be outside your CW privileges on this frequency.",
+  'operate.strip.tune.leftAt':
+    'Tune left the radio at {{pct}} %: set your RF power',
+  'operate.strip.tune.powerNotSettable':
+    "Tune goes out at the radio's own power: Nexus cannot set it",
   'operate.strip.tune.overRefused':
     "Tune keys nothing while a transmit period is on the air with Split Operation on: the radio may be transmitting from a moved frequency. Press Tune again after it.",
   'operate.strip.tune.toneRefused':
@@ -15695,6 +15710,7 @@ export const EN = {
   'phone.split.offset.title': 'TX offset from your RX dial (kHz)',
   'phone.split.waiting.title': 'Not on the radio yet: this split change is sent when the radio stops transmitting.',
   'phone.split.setFailed': 'Could not set split',
+  'phone.split.noUplink': 'Split not set: Nexus knows no uplink for this satellite channel, and this split would be on its downlink.',
   'phone.split.clearFailed': 'Could not clear split',
   'phone.noCat.label': '⚠ no rig control',
   'phone.noCat.title':
@@ -18473,6 +18489,7 @@ export const EN = {
   'radio.vfo.b.notYet': 'Not read yet',
   'radio.vfo.b.noCat': 'No CAT connection',
   'radio.vfo.b.inUse': 'The radio is on VFO B',
+  'radio.vfo.b.steered': 'Nexus steers VFO B for the satellite you picked, so its digits and SPLIT − and + do not move it.',
   'radio.levels.receive': 'Receive',
   'radio.levels.receive.aria': 'Receive levels',
   'radio.levels.transmit': 'Transmit',

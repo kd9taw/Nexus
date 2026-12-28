@@ -62,6 +62,8 @@ enum Phase {
 
 struct Press {
     id: String,
+    /// When its first hold arrived.
+    since: Instant,
     deadline: Instant,
     phase: Phase,
     /// Set by a release or by the stream ending: the next tick ends the press with this reason.
@@ -122,6 +124,7 @@ impl PttHold {
         let Some(press) = s.press.as_mut() else {
             s.press = Some(Press {
                 id: id.to_string(),
+                since: now,
                 deadline,
                 phase: Phase::Pending,
                 ending: None,
@@ -143,6 +146,7 @@ impl PttHold {
         // both every radio tick. Anything else is replaced and decided afresh.
         let old = std::mem::replace(&mut press.id, id.to_string());
         let was = press.phase;
+        press.since = now;
         press.deadline = deadline;
         press.ending = None;
         if was != Phase::Keyed {
@@ -197,6 +201,18 @@ impl PttHold {
             .partition(|report| mine(&report.hold_id));
         s.reports = kept;
         taken.into()
+    }
+
+    /// When the first hold of the press in force arrived.
+    pub fn pressed_at(&self) -> Option<Instant> {
+        self.state().press.as_ref().map(|p| p.since)
+    }
+
+    #[cfg(any(test, feature = "test-util"))]
+    pub fn age_for_test(&self, by: std::time::Duration) {
+        if let Some(p) = &mut self.state().press {
+            p.since = p.since.checked_sub(by).expect("the clock goes back so far");
+        }
     }
 
     /// True while a press is keyed.

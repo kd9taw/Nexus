@@ -2326,6 +2326,13 @@ pub struct RadioStatus {
     /// ([`crate::engine::Engine::drop_split_press`]). ABSENT while none has been.
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub split_dropped_tick: u32,
+    /// Goes up each time a satellite picked while the radio transmitted was refused once the key went
+    /// up ([`crate::engine::Engine::hold_sat_picks`]). ABSENT while none has been.
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub sat_pick_refused_tick: u32,
+    /// …the last one, and why.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sat_pick_refused: Option<String>,
     /// RX input audio level (0.0–1.0), a decaying peak meter for the UI.
     #[serde(default)]
     pub rx_level: f32,
@@ -2389,6 +2396,14 @@ pub struct RadioStatus {
     /// …or that it has not confirmed the split behind VFO A. Skipped when false.
     #[serde(default, skip_serializing_if = "is_false")]
     pub tx_split_unconfirmed: bool,
+    /// …or that the uplink of the satellite held is not set on the radio, so a key would go out on
+    /// another frequency. The CAT status or the satellite's line says why. Skipped when false.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub tx_sat_uplink_missing: bool,
+    /// Beside it: the radio, or Nexus for it, refused that uplink, so SPLIT on is no way out. Skipped
+    /// when false.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub tx_sat_uplink_refused: bool,
     /// The licence lock is an XIT Nexus only remembers from before a change of radio
     /// (`Engine::remembered_xit_refused`): with the one shown the next over would be legal, and
     /// without it, or with another the radio may have, not. `tx_allowed` is false with it, and the
@@ -2577,6 +2592,11 @@ pub struct RadioStatus {
     /// ABSENT otherwise, so every snapshot without it is byte-identical.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub split_waiting: Option<SplitWaiting>,
+    /// That split is the uplink of a satellite pass, which Nexus steers: a step on a digit of VFO B
+    /// and a press of Split +/- are refused (`Engine::request_operator_split`).
+    /// ABSENT otherwise, so every snapshot without it is byte-identical.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub split_uplink_steered: bool,
     /// The radio's VFO B while split is OFF, as the radio reports it (display only:
     /// [`Self::split_tx_mhz`] alone names a split TX dial).
     /// ABSENT until there is something to say, so every snapshot without it is byte-identical.
@@ -2814,6 +2834,16 @@ pub struct RadioStatus {
     /// rest of that over's period (`Engine::set_tune_for`). Absent when false.
     #[serde(default, skip_serializing_if = "is_false")]
     pub tune_over_refused: bool,
+    /// The Tune power, in percent, a Tune left the radio on because its own power was not known and
+    /// so could not be given back (`Engine::left_at_the_tune_power`): shown beside Tune until a power
+    /// is set. Absent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tune_left_at_pct: Option<u8>,
+    /// The Tune now on, or one of the last seconds, went out at the power set on the radio though a
+    /// Tune power is set: Nexus cannot set this radio's (`Engine::tuned_at_the_radios_own_power`).
+    /// Shown beside Tune. Absent when false.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub tune_power_not_settable: bool,
     /// While the radio reports a tuner and the licence refuses the radio's own ATU carrier at the
     /// transmit dial (this MHz) though it allows the section's emission (`Engine::atu_tune_gate`):
     /// an ATU press keys nothing, and the note beside the ATU says why. Absent otherwise.

@@ -137,6 +137,8 @@ export const SETTING_PLACES: Record<keyof Settings, Place | 'yours' | 'kept'> = 
   js8ApiTcpAccept: at('js8', 'settings.js8.api.tcpAccept.label'),
   js8ApiUdpAccept: at('js8', 'settings.js8.api.udpAccept.label'),
   rptrOffsetOverrideHz: 'kept',
+  rptrMemoryMhz: 'kept',
+  rptrLeft: 'kept',
   fdClass: 'yours',
   fdSection: 'yours',
   fdOperator: 'yours',
@@ -249,6 +251,7 @@ export const SETTING_PLACES: Record<keyof Settings, Place | 'yours' | 'kept'> = 
   logSpaceWeather: at('logbook-display', 'settings.integrations.logSpaceWeather.label'),
   units: at('operator-radio', 'settings.digital.units.label', { auto: 'settings.digital.units.auto', metric: 'settings.digital.units.metric', imperial: 'settings.digital.units.imperial' }),
   tunePowerPct: at('power', 'settings.digital.tunePower.label'),
+  keepSetPower: at('power', 'settings.power.keepSet.label'),
   swrStopEnabled: at('transmit-limits', 'settings.transmit.swrStop.label'),
   swrStopThreshold: at('transmit-limits', 'settings.transmit.swrStop.label'),
   parsecPresenceStop: at('transmit-limits', 'settings.transmit.parsecStop.label'),
@@ -503,7 +506,7 @@ export const SETTING_PLACES: Record<keyof Settings, Place | 'yours' | 'kept'> = 
  *  itself or from another program, what goes out to the internet, and a sound level: each is set where its whole line and
  *  its warnings are, never from a list. (The values with a Save of their own are in `SAFETY`, howSaves.ts.) */
 export const NOT_FROM_THE_LIST: ReadonlySet<keyof Settings> = new Set<keyof Settings>([
-  'swrStopEnabled', 'bandEdgeTones', 'parsecPresenceStop', 'tunePowerPct', 'sstvTxPowerPct', 'txLevel', 'rxGain',
+  'swrStopEnabled', 'bandEdgeTones', 'parsecPresenceStop', 'tunePowerPct', 'keepSetPower', 'sstvTxPowerPct', 'txLevel', 'rxGain',
   'catBroker', 'catBrokerPtt', 'tciServer', 'tciServerTx', 'tciServerCw', 'wsjtxUdp', 'wsjtxUdpAcceptOtherComputers', 'js8ApiTcp', 'js8ApiUdp',
   'js8ApiTcpAccept', 'js8ApiUdpAccept', 'connectWeb', 'remoteStream', 'fdHostEnable', 'logIntakeLan',
   'disableTxAfter73', 'doubleClickSetsTx', 'txEven', 'cqMaxCalls', 'cqPauseSecs', 'cqStallOvers', 'chatMaxCycles', 'chatImplicitAck', 'bestCaller', 'bestCallerMinSnr',

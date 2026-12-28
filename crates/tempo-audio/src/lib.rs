@@ -99,6 +99,9 @@ mod js8_slot;
 /// `jtty_rx` driver. RX ONLY — no TX path.
 #[cfg(feature = "device")]
 pub mod jttyrx;
+/// Whether a level Nexus set still stands on a radio that puts old ones back.
+#[cfg(feature = "device")]
+mod level_hold;
 pub mod monitor;
 /// Notification sounds on an output the operator picks, never on a device the station transmits
 /// from (VOX safety). The guard and the tones are pure; the output is behind `device`.

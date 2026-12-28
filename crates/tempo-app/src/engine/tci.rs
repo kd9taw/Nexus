@@ -137,8 +137,17 @@ struct Key {
     mic: bool,
     /// Unix ms of the admission: a microphone key's ceiling counts from it.
     since_ms: u64,
+    /// The same moment, for the time it may wait for the radio ([`Engine::held_presses`]).
+    pressed_at: Instant,
     /// The section it was admitted in: a change ends it.
     section: OperatingMode,
+}
+
+#[cfg(any(test, feature = "test-util"))]
+impl TciState {
+    pub(super) fn age_key_for_test(&mut self, back: impl Fn(&mut Instant)) {
+        self.key.iter_mut().for_each(|k| back(&mut k.pressed_at));
+    }
 }
 
 /// What a program's last `modulation:` asked, as its audio overs are judged.
@@ -382,6 +391,7 @@ impl Engine {
             program,
             mic: ask == Ask::Mic,
             since_ms: now_unix_millis(),
+            pressed_at: Instant::now(),
             section: self.settings.operating_mode,
         });
         if ask == Ask::Mic {
@@ -573,13 +583,14 @@ impl Engine {
         }
     }
 
-    /// The licence's refusal of a program's key, or that the VFO or split asked for is not confirmed or
-    /// the radio is on a memory channel.
+    /// The licence's refusal of a program's key, or that the VFO or split asked for is not confirmed,
+    /// the radio is on a memory channel, or a satellite's uplink is not on it.
     fn tci_licence_refusal(&self) -> Refusal {
         match self.tx_dial_unknown() {
             Some(TxDialUnknown::VfoB) => Refusal::VfoB,
             Some(TxDialUnknown::VfoA | TxDialUnknown::SplitBehindA) => Refusal::VfoA,
             Some(TxDialUnknown::MemoryChannel) => Refusal::OnMemory,
+            Some(TxDialUnknown::SatUplink | TxDialUnknown::SatUplinkRefused) => Refusal::SatUplink,
             None => Refusal::Licence,
         }
     }
@@ -603,6 +614,11 @@ impl Engine {
     /// microphone held for it ([`super::TxOwner::Tci`]).
     pub(super) fn tci_holds_tx(&self) -> bool {
         self.tci.key.is_some() || self.tci.over.active()
+    }
+
+    /// The key a program holds: the radio's microphone or else its own audio, and when it was given.
+    pub(super) fn tci_pressed(&self) -> Option<(bool, Instant)> {
+        self.tci.key.map(|k| (k.mic, k.pressed_at))
     }
 
     /// A program's microphone key keys the radio now, read by [`Self::manual_ptt`]: masked on read
@@ -819,13 +835,12 @@ impl Engine {
     /// The power in force, in percent: what Nexus commands, else what the rig reports; `None`
     /// before either is known.
     pub fn tci_drive(&self) -> Option<u32> {
-        self.rf_power
-            .or(self.rig_rf_power)
+        self.effective_rf_power()
             .map(|p| (p * 100.0).round() as u32)
     }
 
     /// `drive:0,<percent>` from a program: it may LOWER the power, never raise it,
-    /// through [`Self::set_rf_power`], so the operator's ceiling still holds. `Ok` with the power
+    /// through [`Self::lower_rf_power`], so the operator's ceiling still holds. `Ok` with the power
     /// now in force. The level it asks is judged against [`Self::tci_drive`]: above it, or with no
     /// power known to lower from, it is refused; at it, nothing is written.
     pub fn tci_set_drive(&mut self, percent: u32) -> Result<u32, Refusal> {
@@ -836,7 +851,7 @@ impl Engine {
             return Err(Refusal::Raise);
         }
         if percent < now {
-            self.set_rf_power(percent as f32 / 100.0);
+            self.lower_rf_power(percent as f32 / 100.0);
         }
         Ok(self.tci_drive().unwrap_or(percent))
     }
@@ -1130,6 +1145,24 @@ mod tests {
                 on_memory,
                 Try::Tune,
                 Err(Refusal::OnMemory),
+            ),
+            (
+                "an over on a satellite's downlink",
+                super::super::sat_split_tests::on_a_downlink,
+                Try::Over(true),
+                Err(Refusal::SatUplink),
+            ),
+            (
+                "the microphone on a satellite's downlink",
+                super::super::sat_split_tests::on_a_downlink,
+                Try::Mic,
+                Err(Refusal::SatUplink),
+            ),
+            (
+                "Tune on a satellite's downlink",
+                super::super::sat_split_tests::on_a_downlink,
+                Try::Tune,
+                Err(Refusal::SatUplink),
             ),
             (
                 "an over with B pressed and not confirmed",
@@ -2342,6 +2375,7 @@ mod tests {
             program: P1,
             mic: false,
             since_ms: now_unix_millis(),
+            pressed_at: Instant::now(),
             section: OperatingMode::Digital,
         });
         assert!(e.tci.over.arm());

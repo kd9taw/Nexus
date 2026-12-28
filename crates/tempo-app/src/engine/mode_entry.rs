@@ -40,7 +40,7 @@ impl Engine {
         // JTTY keeps no dial memory: it lands on WSJT-X's JTTY frequency for the band, as
         // WSJT-X does when the mode or band changes (see `jtty_channel`).
         if modem == Some(KeyboardModem::Jtty) {
-            let frequency = (follow_frequency && self.sat_dial_owner.is_none())
+            let frequency = (follow_frequency && !self.a_bird_owns_the_dial())
                 .then(|| self.jtty_channel(&self.settings.band))
                 .flatten();
             return ModeEntry {
@@ -50,7 +50,7 @@ impl Engine {
                 kept_dial: false,
             };
         }
-        let frequency = if follow_frequency && self.sat_dial_owner.is_none() {
+        let frequency = if follow_frequency && !self.a_bird_owns_the_dial() {
             let band = &self.settings.band;
             // The setter banks the outgoing residency before restoring a cell.
             // On same-mode entry that would replace the cell being read. Peek

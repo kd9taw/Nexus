@@ -359,12 +359,7 @@ impl Engine {
         } else {
             projected.rf_power_ceiling()
         };
-        let power_limit = (ceiling < 1.0).then(|| {
-            self.rf_power
-                .or(self.rig_rf_power)
-                .unwrap_or(ceiling)
-                .min(ceiling)
-        });
+        let power_limit = (ceiling < 1.0).then(|| self.rf_power_under(ceiling));
         if power_limit.is_some_and(|p| !p.is_finite() || !(0.0..=1.0).contains(&p)) {
             return Err(Reason::ReadingUnavailable);
         }
@@ -495,12 +490,7 @@ impl Engine {
         let follow_frequency = plan.follow_frequency;
         let projected = plan.selection.settings();
         let ceiling = projected.rf_power_ceiling();
-        let power_limit = (ceiling < 1.0).then(|| {
-            self.rf_power
-                .or(self.rig_rf_power)
-                .unwrap_or(ceiling)
-                .min(ceiling)
-        });
+        let power_limit = (ceiling < 1.0).then(|| self.rf_power_under(ceiling));
         if power_limit.is_some_and(|p| !p.is_finite() || !(0.0..=1.0).contains(&p)) {
             return Err(Reason::ReadingUnavailable);
         }
@@ -648,13 +638,7 @@ impl Engine {
         if !matches!(mode, "FM" | "PKTFM") {
             return None;
         }
-        let mut target = self.settings.clone();
-        target.dial_mhz = hz as f64 / 1e6;
-        Some((
-            target.rptr_shift.clone(),
-            target.rptr_offset_hz(),
-            target.ctcss_tone_hz,
-        ))
+        Some(self.repeater_after_tune(hz as f64 / 1e6))
     }
 
     /// Only the active radio worker consumes this slot, before its settings
@@ -1136,9 +1120,11 @@ impl Request {
                     engine.settings.phone_mode = phone_mode;
                 }
                 if let Some((shift, offset, tone)) = fm {
+                    engine.repeater_replaced();
                     engine.settings.rptr_shift = shift;
                     engine.settings.rptr_offset_override_hz = offset;
                     engine.settings.ctcss_tone_hz = tone;
+                    engine.settings.rptr_memory_mhz = self.target_hz as f64 / 1e6;
                 }
                 engine.work_spot_split_with_arming(
                     &section,

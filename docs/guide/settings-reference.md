@@ -782,7 +782,12 @@ settings.
   CW and Digital; blank = full power. FT8/FT4/RTTY run ~100% duty cycle, so
   capping Digital (e.g. 30%) protects your finals and any amplifier. The rig is
   brought down to the cap the moment you enter a capped mode, not only when you
-  touch the power slider.
+  touch the power slider. A radio you turned down below the cap at its own knob stays
+  there; one that cannot say its power is set to the cap, or to your slider where that is
+  lower. When you change to another radio in Nexus, that radio is brought
+  down once Nexus has read its power; one that cannot say its power (a TS-590S, a TS-2000 or
+  a K2, for example) is sent nothing until you move the slider, or choose a mode more than a
+  few seconds after the change. So set its power before you transmit.
 - **Stop transmitting when SWR is high** — off by default. When it is on, two
   readings in a row above the threshold (2.5:1 unless you change it) stop the
   transmission exactly as **Stop TX** does, and Nexus tells you why. It never
@@ -845,12 +850,53 @@ What a transmission is sent with, whatever the mode.
   of the transmit power meter's scale, so a QRP set reads across the whole bar
   instead of sitting on the first mark. It is the radio's rating, not your power
   limit.
-- **Tune power (%)** — the power a tune-up keys at. Leave it empty and Nexus
-  never touches your power setting, which is the default behaviour. It can only
-  turn the rig **down**, never up: it keys at whichever is lower, this figure or
-  the power you are already running, so 50 % here while you run 25 % still tunes
-  at 25 %. On a 100 W rig, 10 % is about 10 W — enough for an antenna tuner, kind
-  to a loop.
+- **Tune power (%)** — the power a tune-up keys at. Leave it empty and Nexus never touches your
+  power setting, which is the default behaviour. Where Nexus knows the power you are running, it
+  can only turn the rig **down**, never up: it keys at whichever is lower, this figure or the
+  power you are already running, so 50 % here while you run 25 % still tunes at 25 %. On a 100 W
+  rig, 10 % is about 10 W — enough for an antenna tuner, kind to a loop. After the tune the
+  radio gets back the power it was on. **Where Nexus can set the radio's power, the tune keys
+  only once the radio is on the Tune power or below.** (A Flex on Nexus's own connection tunes
+  at the tune power set in SmartSDR instead.) Some radios cannot say what power they are on, and
+  Nexus may not know it yet: right after a start, after a change of radio, band or mode, or when
+  the radio does not answer in time. Tune then goes out at the Tune power itself (or at your
+  power limit for the mode where that is lower), also if the radio was on less. There is nothing
+  to give back afterwards, so the radio stays at the Tune power, and a line beside Tune says so
+  until you set your RF power. A power read on one band or in one mode is never given back on
+  another, and neither is the one you set there, if the radio normally says its power but has not
+  since the change, and does not answer as you press Tune (with **Keep my RF power** on, yours is
+  given back). If you change the band during a tune and never set a power in Nexus, a radio with one
+  power for all bands stays at the Tune power too. A radio that refuses the power or does not
+  answer, or whose CAT connection is down, is not tuned, and Nexus says why. **A radio whose
+  power Nexus cannot set at all is tuned at the power set on the radio**, whatever Tune power
+  says, and a line beside Tune says so: one you use without CAT, any radio through OmniRig, or
+  one with no power setting over CAT, such as an FT-857. Turn the power down on the radio itself
+  before you press Tune. The same happens if you chose such a model for another radio, so check
+  that the model in Nexus is the radio you have. The **ATU** button is not affected: the tuner
+  in the radio makes its own carrier at its own level.
+- **Keep my RF power when the band or mode changes** — only for a Yaesu FT-991 or
+  FT-991A, and off by default. This radio can bring back the power it last had on
+  a band or in a mode. With this on, Nexus sends the power you set with the slider in
+  Nexus again, or your power limit for the mode where that is lower, about a second
+  after the change and never while you transmit. It never holds more than you set for
+  this radio; SSTV's own power, if you set one, still goes out with a picture. A Tune at the Tune power gives the radio back what it was on just
+  before, or your power where that is lower; another program can lower your power, and
+  it then stays lower, but cannot raise it. Turning the switch on sends nothing: if the
+  radio is on another power at that moment, set the power once in Nexus, and it holds
+  from then on. Do the same after Nexus starts, after you change radio in Nexus and
+  after the connection to the radio was lost: until then the radio's own power stands,
+  and a power limit brings it down to that limit. If you move the slider to another value
+  while the radio does not answer, that power is sent once when it answers again, and is
+  not held. **This does not protect an amplifier.**
+  For about a second after a change, and in an FT8 or FT4 period that starts right
+  after it, the radio transmits with its own power, which can be higher than yours.
+  And where the radio kept a lower power for a band, Nexus replaces it with yours, and
+  that can overdrive the amplifier: leave the switch off unless the amplifier can take
+  that power on every band. With it off, the radio's own power stands and Nexus shows
+  it, except that when you enter a mode that has a power limit, Nexus brings the
+  radio down to that limit, or to the power you set where that is lower.
+  Each radio has its own switch; a new radio, or one given another model, starts with it
+  off, and a restored backup never turns it on.
 
 ### Amplifier
 

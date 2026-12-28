@@ -127,7 +127,17 @@ Picking a row is what hands the dial to the pass.*
 Working a linear bird means chasing a station across the transponder, so turn
 the VFO and Nexus follows: it takes your new dial as your position in the
 passband and moves your uplink to match (mirrored, if the transponder inverts).
-Doppler keeps correcting around wherever you put yourself.
+Doppler keeps correcting around wherever you put yourself. While Nexus
+steers the uplink, VFO B's digits and **SPLIT**'s **−** and **+** do not move it, and say so.
+
+**SPLIT** itself still works. Turn it off and Nexus locks transmit, because your radio would transmit
+on the satellite's downlink. Turn it off while you hold PTT and your over normally goes on, on the
+uplink, until you let go; transmit locks after it. From Nexus Remote or a second computer such an over
+can end at once. Turn it on again and Nexus sets the uplink as it
+is now, for where you are tuned in the passband. "No uplink, no transmit" below says what else opens
+the lock. Tuning the dial in Nexus rather than at the radio also turns the split off: press **SPLIT**,
+or wait a few seconds for the next correction, which sets the uplink again. Tune in Nexus while
+you hold PTT and your over ends at once: let go, and press again when the lock is gone.
 
 A radio that cannot receive the bird is never steered. When it is the station's
 only radio (an HF rig and a 70 cm bird, say), the pick says the radio doesn't
@@ -136,6 +146,69 @@ nothing had been picked. With a second radio enabled the bird is held as before;
 Doppler leaves the HF rig alone for the whole pass and works it on the radio that
 covers the bird. A radio whose coverage Nexus has not read yet is treated as able
 to receive the bird.
+
+**Pick another bird during a pass and you work that one.** Its downlink, mode and uplink replace
+the old bird's, by a click on its transponder or by **Work this pass**. Only the transponder you are
+already working keeps, to the end of the pass, the frequencies the pass began with.
+
+**No uplink, no transmit.** While a satellite is picked and the radio is on its downlink, or near it,
+Nexus transmits only once the radio has taken the uplink. Whatever took the uplink off the radio
+(it was refused, you turned SPLIT off, or you tuned by hand), transmit
+locks and says so: your next over would go out on the wrong frequency, usually the satellite's own
+downlink. You go on hearing the bird, and Doppler follows it. "Near" is about 24 kHz on 2 m and 32 kHz
+on 70 cm, on top of the transponder's passband.
+
+To open transmit again:
+
+- **Turn SPLIT on.** With a satellite picked, SPLIT is its uplink, corrected for Doppler as it is now.
+  The next Doppler step asks for the uplink too. Doppler only runs while the pass is up.
+- **Let the bird go** (**None — leave the dial to me**), or tune away from it.
+- **Turn Doppler correction off**, or set **VFO mapping** to "Downlink only": the uplink is yours then.
+
+The end of the pass opens it as well. If the radio **refused** the uplink, **SPLIT** on only tries it
+again, and the words on the screen name the other ways out. A radio that takes no split command at all
+stays locked after them, until it confirms that its split is off: the CAT status says so. An uplink
+outside your license does not lock transmit. Nexus never asks the radio for it, says so, and leaves you
+on the dial: your next over goes out there, usually on the satellite's downlink, if your license
+covers that frequency.
+
+If you switch split off on the radio itself, Nexus notices within a few seconds on radios that report
+it over CAT. It does not look while you transmit: an over or a CW message that is already on the air
+goes on to its end, on the downlink. An IC-910 does not report it, and nor do radios worked through OmniRig or TCI. There, turn SPLIT off
+in Nexus instead.
+
+**Setting the uplink on the radio yourself?** On an IC-9700 or IC-9100 in its satellite mode Nexus
+asks the radio and leaves transmit open. An IC-910, or an IC-905 through Hamlib, cannot be asked,
+and an FT-991, TS-2000 or FT-847 cannot carry the VFO mapping "Main = downlink, Sub = uplink": set
+**VFO mapping** to "Downlink only". Nexus then drives only the receive side, and transmit stays
+open. There is one VFO mapping for the whole station, so this also stops Nexus setting the uplink on
+your other radios until you change it back.
+
+**Changing to another radio and back during a pass** sets the bird's uplink again, and transmit
+opens once the radio has taken it, normally within a second.
+
+**Pick a bird while you transmit and it waits.** Nexus sends the radio nothing of the new bird
+until you stop: your over goes on where it is, and the **Radio** line reads *waits until you stop
+transmitting*. When the key goes up, the downlink, the mode and the uplink go out together, ahead of
+your next key. After a CW message, and after an over keyed by VOX, that is one second later, because
+the radio holds its own transmitter on a little longer; a radio set to a longer hang time that does
+not report it over CAT is not waited for. If the radio turns out not to cover the new bird, a notice
+says so.
+
+Until then Doppler keeps correcting the bird you are working, unless you press **Work this pass** on
+the new one. Nexus follows one pass at a time, so from there the old bird's Doppler stops for the
+rest of your over. The last pick wins. A change of mode, or opening the SSTV, JS8 or APRS screen,
+does not cancel it. **None — leave the dial to me** does, and it also lets go of the bird you are
+working, at once: there is no way to cancel only the one that waits. To stay with the bird you are
+working, pick its transponder again. If the radio stops answering while a bird waits, or Nexus
+stands still for more than 5 seconds, the waiting bird is dropped and a notice says so. A radio that
+always reports it is transmitting keeps the bird waiting for as long as it says so.
+
+Nexus can only wait for a key it can see: its own, and
+the radio's microphone or key where the radio reports over CAT that it is transmitting. On a radio
+that does not report it (one keyed through an RTS or DTR line that Nexus does not drive, for
+example), and for about a second after you press the microphone, a pick still goes out at once, so
+pick between overs there.
 
 ![The Frequencies and Transponder box during a pass. Frequencies: a Doppler block naming Mode V/U Linear Transponder, INVERTING, with downlink 435.85650 MHz −6.90 kHz and uplink 145.94240 MHz +2.30 kHz, and a Passband block reading "inverting — tune up, transmit down" over two bars on a ±50 kHz scale with the downlink and uplink markers. Transponder: the chooser with the linear transponder picked, and two notes under it.](../img/manual/satellites-doppler-passband.webp)
 
@@ -452,6 +525,28 @@ handed to you, so the antenna stays where you left it.
   (elevation is followed through the pass; an azimuth-only rotator is detected
   automatically and driven in azimuth alone); test it with the Dummy model
   before you trust it on real hardware.
+- **The tone of an FM bird goes to the receive VFO on most radios.** With the
+  uplink on VFO B or the Sub, set the bird's CTCSS tone there by hand; the CAT
+  line says so and names the tone. On an **FT-991** Nexus copies VFO A, with
+  the tone in it, to VFO B at each FM bird you pick, which overwrites what VFO
+  B held. That has not been confirmed on a real radio yet, so check the tone
+  on VFO B before you transmit. Have the radio on a VFO, not on a memory
+  channel: there nothing is copied, and the CAT line tells you to set the tone
+  by hand. When the radio leaves Nexus's question unanswered, transmit waits
+  about two and a half seconds. If it never answers, you can wait for most of
+  ten seconds at every new FM bird. Then the CAT line tells you to set the tone
+  by hand. (Right after a voice memory that line may go on saying that the
+  radio is keyed by something else.) A PTT you hold meanwhile never goes out
+  with the last bird's tone: it is dropped, transmit goes off and the screen
+  says why. Set the tone on VFO B, turn TX on and press again; that press goes
+  out with the tone VFO B has then. Otherwise a PTT you hold goes out within
+  ten seconds of the press, or is dropped in the same way. An FT-991 keyed by
+  RTS or DTR on its CAT port is not copied either: set the tone by hand there
+  too.
+- **An over that a lock cuts needs a new press.** If transmit locks while you
+  are on the air (the uplink is lost, for instance), the over ends. When the
+  lock opens, a PTT or Tune you still hold does not key again: let go and press
+  again.
 
 ### Where does the bird list come from, and what does a bird's status mean?
 
