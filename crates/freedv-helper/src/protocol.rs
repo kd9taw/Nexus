@@ -89,7 +89,8 @@
 //! * A frame of an unknown type, of a length its type cannot have, or with byte 1 not 0, a second
 //!   [`HELLO`], or another protocol version: [`FATAL`]. What came before the bad frame is answered
 //!   first.
-//! * After [`FATAL`] the exit code is 2.
+//! * [`FATAL`] itself says that it failed. Do not go by the exit code: it is 2 after that, but 0 when
+//!   stdin is closed at that moment.
 //!
 //! # The end
 //!
@@ -112,7 +113,9 @@
 //! 2. **Match answers by sequence number.** Drop one that is late or belongs to an over before.
 //! 3. **There is no abort.** To stop transmitting, stop playing what comes back: then send [`TX_END`]
 //!    and drop every answer up to its [`TX_EOO`], or close stdin. Up to one second of speech that
-//!    already waits is answered first.
+//!    already waits is answered first. To end an over as it should be, wait for the [`TX_EOO`] and only
+//!    then close stdin: what still waits when it closes is not answered, and the last frame may come
+//!    only in part.
 //! 4. **An over lasts until [`TX_END`].** Until then [`RX_AUDIO`] gets no answer, so a forgotten
 //!    [`TX_END`] is a receiver that stays silent.
 //! 5. Do not wait for an answer that may never come: a frame thrown away has none, and only [`PONG`]
@@ -124,7 +127,8 @@
 //! 9. Show a station by [`Status::in_sync`], not by [`Status::over_ended`], which often never comes.
 //!    After an end that was not heard, `in_sync` stays on for another 1.6 to 1.9 s.
 //! 10. Show a call as heard, with its age, and take it away when `in_sync` goes off. Do not log or
-//!     report it unless something else agrees.
+//!     report it unless something else agrees. The doubt outlasts [`Status::call_uncertain`]: when
+//!     that goes off, a call that was in doubt still is, until it is heard again without it.
 
 // Each side writes one direction and reads the other.
 #![allow(dead_code)]
