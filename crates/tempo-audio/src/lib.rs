@@ -80,6 +80,8 @@ pub mod flex;
 #[cfg(feature = "device")]
 pub mod flexspectrum;
 pub mod frames;
+/// Starts, watches and ends the program that runs FreeDV's modem. Cannot key anything.
+pub mod freedv_proc;
 /// The Sub receiver of a dual-receiver radio on the Hamlib path (the FTDX101 and the TS-990S),
 /// through `rigctld`'s raw CAT pass-through.
 pub mod hamlib_sub;
