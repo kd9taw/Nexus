@@ -910,14 +910,17 @@ fn cut_a_question(s: &mut Scene, act: impl FnOnce(&mut Engine) + Send + 'static)
 /// with the questions, and forgotten: the radio played on to the memory's end.
 #[test]
 fn a_voice_memory_of_the_radio_is_stopped_also_after_a_question_cut_short() {
-    let presses: [(&str, fn(&mut Engine)); 2] = [
-        ("Stop TX", |e| e.halt_tx()),
-        ("the logger", |e| {
-            e.broker_ptt(false);
-            e.request_voice_mem_stop();
-        }),
-    ];
-    for (who, act) in presses {
+    fn stop_tx(e: &mut Engine) {
+        e.halt_tx();
+    }
+    fn logger(e: &mut Engine) {
+        e.broker_ptt(false);
+        e.request_voice_mem_stop();
+    }
+    for (who, act) in [
+        ("Stop TX", stop_tx as fn(&mut Engine)),
+        ("the logger", logger),
+    ] {
         let mut s = Scene::new(false, Key::Cat, Over::Ptt);
         assert!(s.engine.lock().unwrap().request_voice_mem(1), "premise");
         s.run(3_000, |s| s.state.rig_keyed);
