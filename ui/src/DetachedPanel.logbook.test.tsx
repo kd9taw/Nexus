@@ -482,10 +482,11 @@ describe('SSB or FM changed in the main window', () => {
     },
   )
 
-  // The Repeaters, Satellites and APRS screens enter no section: the status names the voice mode they hold the radio in.
+  // The Repeaters, Satellites and APRS screens enter no section: the status names the mode they hold the radio in.
   const HELD: [string, Record<string, unknown>, string][] = [
-    ['a repeater or an FM bird', { heldVoiceMode: 'fm' }, 'FM'],
-    ['a linear bird by voice', { heldVoiceMode: 'ssb' }, 'SSB'],
+    ['a repeater or an FM bird', { heldLogMode: 'fm' }, 'FM'],
+    ['a linear bird by voice', { heldLogMode: 'ssb' }, 'SSB'],
+    ['a bird worked in CW', { heldLogMode: 'cw' }, 'CW'],
   ]
   const SECTIONS: [string, Record<string, unknown>, string][] = [
     ['FT8', { operatingMode: 'digital' }, 'FT8'],
@@ -498,15 +499,27 @@ describe('SSB or FM changed in the main window', () => {
     '$what after $after, the form $form: $want, and $own again when the hold ends',
     async ({ section, own, hold, want, f }) => {
       await open()
-      await radio({ ...section, heldVoiceMode: '', band: '20m', dialMhz: 14.074 })
+      await radio({ ...section, heldLogMode: '', band: '20m', dialMhz: 14.074 })
       f.before()
       await radio({ ...section, ...hold, band: '2m', dialMhz: 146.94 })
       f.after()
       expect(seeded()).toEqual(['2m', '146.9400', want])
-      await radio({ ...section, heldVoiceMode: '', band: '20m', dialMhz: 14.074 })
+      await radio({ ...section, heldLogMode: '', band: '20m', dialMhz: 14.074 })
       expect(seeded()).toEqual(['20m', '14.0740', own])
       await radio({ ...section, ...hold, band: '2m', dialMhz: 146.94 })
       expect(await logNow()).toEqual(['2m', '146.9400', want])
+    },
+  )
+
+  it.each(SECTIONS.flatMap(([after, section]) => HELD.map(([what, hold, want]) => ({ after, section, what, hold, want }))))(
+    '$what after $after, a call typed, then the hold ends: $want',
+    async ({ section, hold, want }) => {
+      await open()
+      openForm()
+      await radio({ ...section, ...hold, band: '70cm', dialMhz: 436.795 })
+      fireEvent.change(field(CALL), { target: { value: 'K1ABC' } })
+      await radio({ ...section, heldLogMode: '', band: '20m', dialMhz: 14.074 })
+      expect(await logNow()).toEqual(['70cm', '436.7950', want])
     },
   )
 
@@ -517,7 +530,7 @@ describe('SSB or FM changed in the main window', () => {
     fireEvent.change(field(t('logbook.field.mode.label')), { target: { value: 'DIGITALVOICE' } })
     await phone('fm', '2m', 145.5)
     await radio({ operatingMode: 'phone', phoneMode: 'am', sidebandOverride: 'AM', band: '2m', dialMhz: 144.4 })
-    await radio({ operatingMode: 'digital', heldVoiceMode: 'fm', band: '2m', dialMhz: 146.94 })
+    await radio({ operatingMode: 'digital', heldLogMode: 'fm', band: '2m', dialMhz: 146.94 })
     expect((await logNow())[2]).toBe('DIGITALVOICE')
   })
 

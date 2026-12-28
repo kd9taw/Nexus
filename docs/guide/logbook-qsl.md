@@ -268,10 +268,12 @@ in: by the Mode panel, Settings, a memory, a repeater, a satellite or Remote, an
 band change ends FM. A mode you turn at the radio itself is not taken up, so change it in the
 **Mode** box. A repeater you tune on the Repeaters screen, a satellite you work by voice on the
 Satellites screen, and APRS put the radio on FM or SSB without opening Phone, so the form starts on
-FM or SSB there too, also when you come straight from FT8, CW or another mode. After CW a linear
-satellite stays CW. The form goes back to the other mode when you open its screen again or tune
-away. While the form is open, the band, frequency and mode are followed until you type a
-call or change one of the three yourself. What you type in those three stays for
+FM or SSB there too, also when you come straight from FT8, CW or another mode. After CW, a linear
+satellite is CW if the radio keys the CW itself; with the sound card keyer the radio is on a
+sideband there, and the form says SSB. The form stays on the satellite's mode when the pass is over,
+so you can log it then. It goes back to the other mode when you open that mode's screen, tune away
+in Nexus, switch radios or turn the radio below 29 MHz. While the form is open, the band, frequency
+and mode are followed until you type a call or change one of the three yourself. What you type in those three stays for
 every contact you log after it, until you leave the Logbook or close its window. If you type a call,
 change band on the radio and then type another call over it, the contact is logged on the band the
 boxes still show. In the main window's Logbook the section (Phone, CW and so on) is the one you last

@@ -119,7 +119,7 @@ import { sectionFeatures, featureById, type FeatureId } from './features/registr
 import { resolveBootView, coerceArea } from './features/bootView'
 import { visibleNeeds, boardNeeds, workTarget, modeClassOf, topNeedByCall, alertsByCall, activityTypeByCall, ownScreen, workTier, pskSubmode, workHintView, WORK_SECTION, spotNeed, type OwnScreen } from './features/needs'
 import { OPERATE_PANELS, CW_PANELS, PHONE_PANELS, PSK_PANELS, JTTY_PANELS, RTTY_PANELS, SSTV_PANELS, JS8_PANELS, boxEntries, ownShown, usePanelLayout, type PanelLayoutApi, type PanelVocabulary } from './features/panelState'
-import { surfaceGet, surfaceSet } from './features/windowScope'
+import { surfaceGet, surfaceHasOwn, surfaceSet } from './features/windowScope'
 import { ARRIVAL_OUTLOOK, DXPED_WINDOWS, KP_FORECAST, XRAY_NOW, watchFeed } from './features/connectFeeds'
 import { DASH_RAIL_FOLDS, DASH_SLOT_IDS, isDashRailSection, railOnScreen, useDashRailSections, type DashRailSection, type DashSlotId } from './features/dashRail'
 import { sharedPaneById, sharedPaneOf } from './features/sharedPanes'
@@ -715,6 +715,14 @@ function App() {
   useEffect(() => {
     surfaceSet('nexus.view', view)
   }, [view])
+  // …and beside it the mode a satellite left the log forms on (`heldLogMode`), which the station forgets as the app
+  // closes. Handed back by the Satellites screen the app opens on again (below). This window's own only: another window's
+  // satellite was on another radio.
+  const [keptSatLogMode] = useState(() => (surfaceHasOwn('nexus.satLogMode') ? surfaceGet('nexus.satLogMode') : null))
+  const heldLogMode = snap?.radio.heldLogMode
+  useEffect(() => {
+    if (heldLogMode !== undefined) surfaceSet('nexus.satLogMode', heldLogMode)
+  }, [heldLogMode])
 
   useEffect(() => {
     // ── LAUNCH IS A READ-ONLY ACT ──────────────────────────────────────────────────
@@ -734,7 +742,7 @@ function App() {
     // there is the last one entered — FT8's Digital, often — and a held bird's sideband went out
     // DATA-USB, deaf to the microphone. Told on entry, launch included (it moves nothing by
     // itself); the next section entered takes its own form back.
-    if (view === 'sats') void satScreenShown().catch(() => {})
+    if (view === 'sats') void satScreenShown(didMountOpMode.current ? null : keptSatLogMode).catch(() => {})
     if (!didMountOpMode.current) {
       didMountOpMode.current = true
       return
@@ -4303,9 +4311,10 @@ function App() {
             defaultBand={snap.radio.band}
             defaultFreqMhz={snap.radio.dialMhz}
             // Seed manual entries from the mode the operator was ACTUALLY running (`handLogMode`): in Phone the one
-            // Nexus has the radio in, and before any section the voice mode a repeater, a bird or APRS holds it in.
-            // The saved one stands in only for a station that does not say it.
-            defaultMode={handLogMode(lastOpModeRef.current, snap.radio.phoneMode || settings?.phoneMode, snap.link.tier, snap.radio.heldVoiceMode)}
+            // Nexus has the radio in, and before any section the mode a repeater, a bird or APRS holds it in.
+            // The saved one stands in only for a station that does not say it. A channel picked on the SSTV screen
+            // enters Phone at the station and no section here, so the station's Phone comes before this window's last.
+            defaultMode={handLogMode(snap.radio.operatingMode === 'phone' ? 'phone' : lastOpModeRef.current, snap.radio.phoneMode || settings?.phoneMode, snap.link.tier, snap.radio.heldLogMode)}
           />
         </main>
       )

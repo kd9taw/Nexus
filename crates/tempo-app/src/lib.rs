@@ -313,7 +313,7 @@ impl AppState {
                 keyboard_mode: String::new(),
                 // …and this one from the mode it commands in Phone.
                 phone_mode: String::new(),
-                held_voice_mode: String::new(),
+                held_log_mode: String::new(),
                 rig_keyed: false,
                 hrd_link_up: None,
                 hrd_queued: 0,

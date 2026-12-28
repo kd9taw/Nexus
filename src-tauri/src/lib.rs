@@ -19186,10 +19186,10 @@ async fn set_sat_transponder(
 
 /// The main window entered the Satellites screen (#725): a bird held there is worked by hand, so
 /// its sideband is commanded plain until an operating section is entered. Moves no dial and keys
-/// nothing — see [`tempo_app::engine::Engine::set_sat_screen_shown`].
+/// nothing — see [`tempo_app::engine::Engine::set_sat_screen_shown`], which says what `kept` is.
 #[tauri::command(async)]
-fn sat_screen_shown(state: State<'_, SharedEngine>) {
-    engine_lock(&state).set_sat_screen_shown();
+fn sat_screen_shown(state: State<'_, SharedEngine>, kept: Option<String>) {
+    engine_lock(&state).set_sat_screen_shown(kept.as_deref());
 }
 
 /// The pick itself, with no Tauri in it, so a Remote browser's transponder card and its lock-on
@@ -76094,7 +76094,7 @@ mod tests {
         let shared = sat_pick_station("digital");
         super::hold_sat_row(&shared, "HADES-L", &[&rows[0]], 0, None).expect("the pick lands");
         let mut e = engine_lock(&shared);
-        e.set_sat_screen_shown();
+        e.set_sat_screen_shown(None);
         assert_eq!(
             e.rig_mode_effective(),
             "FM",
@@ -76116,7 +76116,7 @@ mod tests {
             Some("PKTLSB"),
             "precondition: the RTTY section's own word is on the other side"
         );
-        e.set_sat_screen_shown();
+        e.set_sat_screen_shown(None);
         assert_eq!(e.rig_mode_effective(), "FM", "after RTTY: the downlink");
         assert_eq!(
             e.sat_tx_mode().as_deref(),

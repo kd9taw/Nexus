@@ -128,17 +128,40 @@ describe('the main window’s Log QSO form', () => {
       pressNav('Logbook')
       await settle()
       openForm()
-      await radio({ operatingMode: section, band: '20m', dialMhz: 14.074, phoneMode: 'ssb', heldVoiceMode: '' })
+      await radio({ operatingMode: section, band: '20m', dialMhz: 14.074, phoneMode: 'ssb', heldLogMode: '' })
       expect(field(MODE).value, 'control: nothing held').toBe(own)
-      await radio({ operatingMode: section, band: '2m', dialMhz: 146.94, phoneMode: 'ssb', heldVoiceMode: held })
+      await radio({ operatingMode: section, band: '2m', dialMhz: 146.94, phoneMode: 'ssb', heldLogMode: held })
       expect(field(MODE).value).toBe(want)
-      await radio({ operatingMode: section, band: '20m', dialMhz: 14.074, phoneMode: 'ssb', heldVoiceMode: '' })
+      await radio({ operatingMode: section, band: '20m', dialMhz: 14.074, phoneMode: 'ssb', heldLogMode: '' })
       expect(field(MODE).value, 'the hold ended').toBe(own)
-      await radio({ operatingMode: section, band: '2m', dialMhz: 146.94, phoneMode: 'ssb', heldVoiceMode: held })
+      await radio({ operatingMode: section, band: '2m', dialMhz: 146.94, phoneMode: 'ssb', heldLogMode: held })
       fireEvent.change(field(CALL), { target: { value: 'K1ABC' } })
       expect(await logged()).toEqual(['2m', 146.94, want])
     },
   )
+
+  it.each([['fm', 'FM'], ['ssb', 'SSB'], ['cw', 'CW']])('a call typed with the radio held in %s, then the hold ends: %s', async (held, want) => {
+    await onTheLogbook('ssb')
+    openForm()
+    await radio({ operatingMode: 'digital', band: '70cm', dialMhz: 436.795, heldLogMode: held })
+    fireEvent.change(field(CALL), { target: { value: 'K1ABC' } })
+    await radio({ operatingMode: 'digital', band: '20m', dialMhz: 14.074, heldLogMode: '' })
+    expect(await logged()).toEqual(['70cm', 436.795, want])
+  })
+
+  // FT8, then a channel picked on the SSTV screen (the station enters Phone, this window no section), then Repeaters.
+  it.each([['fm', 'FM', 146.94], ['ssb', 'SSB', 144.23]])('the station in Phone, this window last on FT8, the radio on %s: %s', async (phoneMode, want, dialMhz) => {
+    localStorage.setItem('nexus.workspace', 'dx')
+    window.location.hash = '#operate'
+    render(<App />)
+    await waitFor(() => expect(document.querySelector('.app.loading')).toBeNull(), { timeout: 20_000 })
+    await settle()
+    pressNav('Logbook')
+    await settle()
+    await radio({ operatingMode: 'phone', band: '2m', dialMhz, phoneMode, heldLogMode: '' })
+    openForm()
+    expect(field(MODE).value).toBe(want)
+  })
 
   it('a mode typed in the Mode box is never written over, whatever the radio does', async () => {
     await onTheLogbook('ssb')

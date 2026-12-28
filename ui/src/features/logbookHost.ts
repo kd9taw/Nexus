@@ -86,6 +86,9 @@ export function useLogbookColumns(
 const voiceMode = (mode: string | undefined): string =>
   mode?.toLowerCase() === 'fm' ? 'FM' : mode?.toLowerCase() === 'am' ? 'AM' : 'SSB'
 
+/** `RadioStatus.heldLogMode` as the log writes it. */
+const heldMode = (held: string): string => (held === 'cw' ? 'CW' : voiceMode(held))
+
 /** The mode a contact typed by hand starts on, from the section the radio was last operated in: a hand-logged SSB or CW
  *  contact must not start on the digital tier (that silently wrote "FT8" on phone contacts and corrupted awards).
  *
@@ -95,10 +98,10 @@ const voiceMode = (mode: string | undefined): string =>
  *  `phoneMode` is the status's (`RadioStatus.phoneMode`): SSB, FM or AM as Nexus has the radio. The saved setting
  *  stands in only for a station too old to say it.
  *
- *  `held` is the status's too (`RadioStatus.heldVoiceMode`) and comes first: a repeater, a bird worked by voice or APRS
- *  has the radio on FM or SSB while the section is still the one operated before. */
+ *  `held` is the status's too (`RadioStatus.heldLogMode`) and comes first: a repeater, a bird or APRS has the radio, or
+ *  a bird had it until its pass ended, while the section is still the one operated before. */
 export function handLogMode(section: string | undefined, phoneMode: string | undefined, tier: string, held?: string): string {
-  if (held) return voiceMode(held)
+  if (held) return heldMode(held)
   switch (section) {
     case 'phone':
       return voiceMode(phoneMode)
@@ -118,7 +121,7 @@ export function handLogMode(section: string | undefined, phoneMode: string | und
 /** [`handLogMode`] for the section the RADIO is in, which the Keyboard section's own mode names (PSK31, QPSK31, JTTY):
  *  the Logbook's own window and the Satellites screen's log strip. */
 export function radioLogMode(radio: AppSnapshot['radio'], tier: string, savedPhoneMode?: string): string {
-  const { operatingMode, keyboardMode, phoneMode, heldVoiceMode } = radio
-  if (!heldVoiceMode && operatingMode === 'keyboard' && keyboardMode) return keyboardMode
-  return handLogMode(operatingMode, phoneMode || savedPhoneMode, tier, heldVoiceMode)
+  const { operatingMode, keyboardMode, phoneMode, heldLogMode } = radio
+  if (!heldLogMode && operatingMode === 'keyboard' && keyboardMode) return keyboardMode
+  return handLogMode(operatingMode, phoneMode || savedPhoneMode, tier, heldLogMode)
 }
