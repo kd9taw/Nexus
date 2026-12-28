@@ -2658,7 +2658,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
             onHearBand={(on) => askFreedv((a) => a.setHearBand(on))}
             onSpeakerOn={() => askFreedv((a) => a.turnSpeakerOn())}
             onStartAgain={() => askFreedv((a) => a.startAgain())}
-            onChooseMicrophone={onOpenSettings ? () => onOpenSettings('audio--computer-microphone-phone') : undefined}
+            onChooseMicrophone={onOpenSettings ? () => onOpenSettings('computer-microphone') : undefined}
             listener={snap.freedv}
           />
         ) : (
