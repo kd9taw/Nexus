@@ -545,6 +545,8 @@ export function SettingsRotatorAmpLimits({
                 <span className="settings-hint">{t('settings.rotator.postPass.hint')}</span>
               </label>
 
+              {/* In the four boxes below, an empty box or a lone "-" is NaN, never 0: a 0 written back into the box takes
+                  the minus away from the number being typed. `required` keeps an empty one from being saved. */}
               <SettingsField as="div">
                 <span className="settings-label">{t('settings.rotator.tolerance.label')}</span>
                 <div className="settings-inline-pair">
@@ -552,24 +554,22 @@ export function SettingsRotatorAmpLimits({
                     className="settings-input"
                     type="number"
                     min="0"
+                    step="any"
+                    required
                     inputMode="decimal"
-                    value={form.rotTolAzDeg ?? 2}
-                    onChange={(e) => {
-                      const n = Number(e.target.value)
-                      if (!Number.isNaN(n)) updateNum('rotTolAzDeg', n)
-                    }}
+                    value={Number.isNaN(form.rotTolAzDeg) ? '' : form.rotTolAzDeg ?? 2}
+                    onChange={(e) => updateNum('rotTolAzDeg', e.target.valueAsNumber)}
                     aria-label={t('settings.rotator.tolerance.az.aria')}
                   />
                   <input
                     className="settings-input"
                     type="number"
                     min="0"
+                    step="any"
+                    required
                     inputMode="decimal"
-                    value={form.rotTolElDeg ?? 2}
-                    onChange={(e) => {
-                      const n = Number(e.target.value)
-                      if (!Number.isNaN(n)) updateNum('rotTolElDeg', n)
-                    }}
+                    value={Number.isNaN(form.rotTolElDeg) ? '' : form.rotTolElDeg ?? 2}
+                    onChange={(e) => updateNum('rotTolElDeg', e.target.valueAsNumber)}
                     aria-label={t('settings.rotator.tolerance.el.aria')}
                   />
                 </div>
@@ -582,23 +582,21 @@ export function SettingsRotatorAmpLimits({
                   <input
                     className="settings-input"
                     type="number"
+                    step="any"
+                    required
                     inputMode="decimal"
-                    value={form.rotCalAzDeg ?? 0}
-                    onChange={(e) => {
-                      const n = Number(e.target.value)
-                      if (!Number.isNaN(n)) updateNum('rotCalAzDeg', n)
-                    }}
+                    value={Number.isNaN(form.rotCalAzDeg) ? '' : form.rotCalAzDeg ?? 0}
+                    onChange={(e) => updateNum('rotCalAzDeg', e.target.valueAsNumber)}
                     aria-label={t('settings.rotator.calibration.az.aria')}
                   />
                   <input
                     className="settings-input"
                     type="number"
+                    step="any"
+                    required
                     inputMode="decimal"
-                    value={form.rotCalElDeg ?? 0}
-                    onChange={(e) => {
-                      const n = Number(e.target.value)
-                      if (!Number.isNaN(n)) updateNum('rotCalElDeg', n)
-                    }}
+                    value={Number.isNaN(form.rotCalElDeg) ? '' : form.rotCalElDeg ?? 0}
+                    onChange={(e) => updateNum('rotCalElDeg', e.target.valueAsNumber)}
                     aria-label={t('settings.rotator.calibration.el.aria')}
                   />
                 </div>
