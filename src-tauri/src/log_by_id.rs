@@ -545,6 +545,9 @@ pub(crate) fn locate(engine: &Engine, row: &RowRef) -> Option<RecordId> {
 mod find_tests;
 
 #[cfg(test)]
+mod two_windows_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::durable_command_tests::engine_on_store;

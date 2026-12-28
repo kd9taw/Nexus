@@ -6,6 +6,7 @@
 import type { Settings } from '../types'
 import { SettingsSection } from './SettingsSection'
 import { pushToast, withErrorToast } from '../toast'
+import { announceLogbookChanged } from '../features/logbookHost'
 import { t } from '../i18n'
 import {
   clearHamqthPassword,
@@ -130,7 +131,7 @@ export function SettingsLogbookTab({
     forgetLegacyMoreColumns()
     setForm((prev) => (prev ? { ...prev, logbookColumns: null } : prev))
     if (savedRef.current) savedRef.current = { ...savedRef.current, logbookColumns: null }
-    void withErrorToast(() => setLogbookColumns(null), t('logbook.columns.saveFailed')).then(() => onSaved?.())
+    void withErrorToast(() => setLogbookColumns(null).then(announceLogbookChanged), t('logbook.columns.saveFailed')).then(() => onSaved?.())
   }
 
   const onSaveQrzPassword = async () => {
