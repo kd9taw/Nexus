@@ -995,7 +995,9 @@ fn the_mic_on_the_satellites_screen_logs_voice_and_the_end_of_a_cw_over_does_not
                 e.set_sat_screen_shown(None);
             });
             p.pick();
-            p.go(4, |e| e.set_operating_mode("cw", false));
+            // (This FT-991 answers none of the questions ahead of an FM bird's tone: a key waits until
+            // Nexus has asked three times.)
+            p.go(40, |e| e.set_operating_mode("cw", false));
 
             v.lock().unwrap().tail = 6;
             let before = p.keyed_hz().len();
