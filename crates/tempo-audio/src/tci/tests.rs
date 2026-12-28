@@ -2003,6 +2003,15 @@ impl Streams for Holding {
     }
 }
 
+/// Lets the held thread go as the test ends, so that a failure does not wait for it.
+struct LetGo(Arc<AtomicBool>);
+
+impl Drop for LetGo {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Relaxed);
+    }
+}
+
 /// ⛔ A SESSION THREAD THAT IS HELD KEEPS NO KEY UP: letting go of PTT and Stop TX both ask `T 0` here,
 /// and the stop reaches the SDR program without that thread. Held for good, the operator is told, the
 /// daemon goes without waiting for it, and the next session stops the key first and keys nothing.
@@ -2018,6 +2027,7 @@ fn a_held_session_thread_keeps_no_key_up_and_the_operator_is_told() {
     )
     .expect("the daemon starts");
     let key = d.key();
+    let _let_go = LetGo(held.clone());
     let mut c = Client::connect(&d);
     wait_audio(&d);
     assert_eq!(c.ask("M USB 0", 1), "RPRT 0\n");
