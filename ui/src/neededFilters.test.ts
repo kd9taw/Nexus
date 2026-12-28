@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   filterAlerts,
   ageLabel,
@@ -184,7 +184,14 @@ describe('filterAlerts — AND composition', () => {
 })
 
 describe('ageLabel', () => {
-  const now = Math.floor(Date.now() / 1000)
+  // The clock stands still: taken once as the file loads, `now` was a minute old by the last of these on a slow machine.
+  const now = Date.UTC(2026, 11, 9, 12) / 1000
+  beforeEach(() => {
+    vi.useFakeTimers({ now: now * 1000, toFake: ['Date'] })
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
   it('null admittedAt → null', () => expect(ageLabel(null)).toBeNull())
   it('undefined admittedAt → null', () => expect(ageLabel(undefined)).toBeNull())
   it('just now (< 90 s)', () => expect(ageLabel(now - 30)).toBe('just now'))

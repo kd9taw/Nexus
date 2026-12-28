@@ -23,13 +23,13 @@ const T: u64 = 1_797_300_000;
 
 /// One request as the stand-in saw it: its request line, and its headers (lower-case names).
 #[derive(Debug, Clone)]
-struct Seen {
-    line: String,
-    headers: Vec<(String, String)>,
+pub(crate) struct Seen {
+    pub(crate) line: String,
+    pub(crate) headers: Vec<(String, String)>,
 }
 
 /// A whole HTTP reply.
-fn http(status: u16, headers: &str, body: &[u8]) -> Vec<u8> {
+pub(crate) fn http(status: u16, headers: &str, body: &[u8]) -> Vec<u8> {
     let mut reply = format!(
         "HTTP/1.1 {status} X\r\n{headers}content-length: {}\r\nconnection: close\r\n\r\n",
         body.len()
@@ -41,7 +41,7 @@ fn http(status: u16, headers: &str, body: &[u8]) -> Vec<u8> {
 
 /// A stand-in that answers each request with the next of `replies`, and refuses the connection
 /// after the last.
-fn server(replies: Vec<Vec<u8>>) -> (String, Arc<Mutex<Vec<Seen>>>) {
+pub(crate) fn server(replies: Vec<Vec<u8>>) -> (String, Arc<Mutex<Vec<Seen>>>) {
     let listener = TcpListener::bind((HERE, 0)).unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let seen = Arc::new(Mutex::new(Vec::new()));
@@ -78,14 +78,14 @@ fn got(http: &Http, url: &str) -> Result<Reply, String> {
     .unwrap()
 }
 
-fn lines(seen: &Mutex<Vec<Seen>>) -> Vec<String> {
+pub(crate) fn lines(seen: &Mutex<Vec<Seen>>) -> Vec<String> {
     let seen = seen.lock().unwrap();
     seen.iter().map(|s| s.line.clone()).collect()
 }
 
 /// `parts` as a gzip file: each part's bytes, then its last byte again `258 * more` times. Written
 /// here, in DEFLATE's fixed codes (RFC 1951, 3.2.6), because the app itself only ever unpacks.
-fn gzip(parts: &[(&[u8], usize)]) -> Vec<u8> {
+pub(crate) fn gzip(parts: &[(&[u8], usize)]) -> Vec<u8> {
     let mut out = vec![0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 255];
     let (mut held, mut count) = (0u64, 0u32);
     let mut put = |value: u32, bits: u32, out: &mut Vec<u8>| {

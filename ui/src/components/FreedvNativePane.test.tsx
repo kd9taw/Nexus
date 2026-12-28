@@ -1,0 +1,192 @@
+// @vitest-environment jsdom
+//
+// The FreeDV pane while FreeDV is Phone's mode, by what the operator reads in each state and what a click asks for.
+import { describe, it, expect, vi, afterEach } from 'vitest'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { FreedvNativePane, type FreedvNativePaneProps } from './FreedvNativePane'
+import { freedvStates, idleFreedv } from './freedvNative.testkit'
+import { analogOffences } from '../analogFaces'
+import type { FreedvNative } from '../types'
+
+vi.mock('../api', () => ({ getSettings: vi.fn(async () => ({})), setSettings: vi.fn(async () => ({})) }))
+
+const NOW = 1_798_000_000
+const STATES = freedvStates(NOW)
+
+function draw(over: Partial<FreedvNative>, props: Partial<FreedvNativePaneProps> = {}) {
+  const asked = {
+    onTune: vi.fn(),
+    onPickCall: vi.fn(),
+    onSquelch: vi.fn(),
+    onHearBand: vi.fn(),
+    onSpeakerOn: vi.fn(),
+    onStartAgain: vi.fn(),
+    onChooseMicrophone: vi.fn(),
+  }
+  const view = render(<FreedvNativePane native={{ ...idleFreedv(NOW), ...over }} mycall="KD9TAW" dialMhz={14.236} canTune nowUnix={NOW} {...asked} {...props} />)
+  return { ...asked, ...view }
+}
+const status = () => document.querySelector('.fdv-status [role="status"]')?.textContent
+const text = () => screen.getByTestId('freedv-native').textContent ?? ''
+/** The buttons of the status line and the notices: the ones a state itself brings. */
+const stateButtons = () => [...document.querySelectorAll('.fdv-status button, .freedv-notice button')].map((b) => b.textContent)
+
+afterEach(cleanup)
+
+describe('each state says its sentence, with at most one button', () => {
+  it.each<[string, string, string | null, string[]]>([
+    ['starting', 'Starting RADEV2…', null, []],
+    ['listening', 'Listening. No RADEV2 signal.', null, []],
+    ['mistuned', 'Listening. No RADEV2 signal.', 'signal above: tune up', []],
+    ['in sync', 'Receiving', '35 Hz low', []],
+    ['call heard', 'Receiving', '+8 dB', ['Put in log']],
+    ['call uncertain', 'Receiving', 'heard once', ['Put in log']],
+    ['over ended', 'K1ABC finished. Your turn.', null, []],
+    ['squelched', 'Receiving, below your squelch: silent', '−1 dB', []],
+    ['hearing the band', 'Receiving', 'on frequency', []],
+    ['speaker off', 'Receiving', 'Receive audio to your speaker is off, so RADEV2 is silent.', ['Turn it on']],
+    ['no microphone', 'Listening. No RADEV2 signal.', 'No computer microphone is chosen. You can listen, not talk.', ['Choose microphone']],
+    ['helper stopped', 'FreeDV stopped. Starting again in 5 s (try 2 of 3).', 'No RADEV2 receive or transmit until it is back.', []],
+    ['not answering', 'FreeDV is not answering.', null, []],
+    ['given up', 'FreeDV did not come back after 3 tries and stays off.', 'Its last words: “bad frame: type 0x40”. SSB still works: pick USB.', ['Start again']],
+    ['not in this build', 'RADEV2 is not part of this build of Nexus.', 'SSB, FM and AM work as always.', []],
+    ['too slow', 'Listening. No RADEV2 signal.', 'This computer is not keeping up with RADEV2: 14 gaps in the last minute.', []],
+    ['first seconds of an over', 'Transmitting 0:02', 'goes out after 3 more s of talking', []],
+    ['transmitting', 'Transmitting 0:07', 'sent ✓', []],
+    ['over too short', 'Listening. No RADEV2 signal.', 'That over was too short to carry your call. Say it by voice.', []],
+    ['refused: licence', 'Listening. No RADEV2 signal.', 'Cannot transmit: outside your licence for voice on this frequency.', []],
+    ['refused: TX off', 'Listening. No RADEV2 signal.', 'Cannot transmit: TX is off.', []],
+    ['refused: no call', 'Listening. No RADEV2 signal.', 'Cannot transmit: set your callsign in Settings first. RADEV2 sends it with your voice.', []],
+    ['refused: not running', 'Listening. No RADEV2 signal.', 'Cannot transmit: RADEV2 is not running.', []],
+  ])('%s', (name, line, more, buttons) => {
+    draw(STATES[name])
+    expect(status()).toBe(line)
+    if (more) expect(text()).toContain(more)
+    expect(stateButtons()).toEqual(buttons)
+  })
+
+  it('the table above covers every state of the kit', () => {
+    expect(Object.keys(STATES)).toHaveLength(23)
+  })
+
+  it('a notice stands directly under the status line, at most two, what stops a transmission first', () => {
+    draw({ refusal: 'txOff', speakerOn: false, micOk: false, gapsLastMinute: 3 })
+    const main = document.querySelector('.fdv-main')!
+    expect([...main.children].slice(0, 3).map((e) => e.getAttribute('data-notice') ?? e.className)).toEqual(['fdv-status', 'refusal', 'mic'])
+    expect(document.querySelectorAll('[data-notice]')).toHaveLength(2)
+  })
+
+  it('your-turn and the short-over note go by themselves', () => {
+    draw({ overEndedUnix: NOW - 4, overEndedCall: 'K1ABC', shortOverUnix: NOW - 6 })
+    expect(status()).toBe('Listening. No RADEV2 signal.')
+    expect(document.querySelector('[data-notice]')).toBeNull()
+  })
+
+  it('a program that has gone quiet shows no sync: no call, no signal, nothing to centre, whatever its last status said', () => {
+    draw(STATES['not answering'])
+    expect(document.querySelector('.fdv-call')).toBeNull()
+    expect(screen.getByRole('meter').getAttribute('aria-valuetext')).toBe('—')
+    expect((screen.getByRole('button', { name: 'Centre' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('gone quiet during an over, the line still says Transmitting', () => {
+    draw({ ...STATES.transmitting, helper: 'notAnswering' })
+    expect(status()).toBe('Transmitting 0:07')
+  })
+
+  it('signal, tuning and the channels are not drawn during an over', () => {
+    draw(STATES.transmitting)
+    expect(screen.queryByRole('meter')).toBeNull()
+    expect(screen.queryByRole('button', { name: '14.236' })).toBeNull()
+  })
+})
+
+describe('the calls heard', () => {
+  it('a call heard once is shown at once, marked; from the second hearing it is not', () => {
+    draw({ ...STATES['call heard'] })
+    const rows = within(screen.getByRole('list')).getAllByRole('listitem')
+    expect(rows.map((r) => r.textContent)).toEqual(['K1ABC+8 dBnow', 'VE3XYZ+3 dB6 min', 'G0ABC−1 dB14 minheard once', 'W7XYZ+12 dB31 min'])
+    expect(rows.map((r) => r.hasAttribute('data-once'))).toEqual([false, false, true, false])
+  })
+
+  it('a call the program doubts counts as heard once, however often, until it is heard without the mark', () => {
+    const row = (over: object) => {
+      draw({ heard: [{ call: 'K1ABC', snrDb: 8, lastUnix: NOW, times: 3, uncertain: true, frequencyHz: null, ...over }] })
+      const li = within(screen.getByRole('list')).getByRole('listitem')
+      const said = [li.hasAttribute('data-once'), /heard once/.test(li.textContent ?? '')]
+      cleanup()
+      return said
+    }
+    expect(row({})).toEqual([true, true])
+    expect(row({ uncertain: false })).toEqual([false, false])
+    expect(row({ times: 1, uncertain: false })).toEqual([true, true])
+  })
+
+  it('a click on a call, or Put in log beside the live one, hands the call over and asks nothing else', () => {
+    const asked = draw({ ...STATES['call heard'] })
+    fireEvent.click(screen.getByRole('button', { name: 'G0ABC' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Put in log' }))
+    expect(asked.onPickCall.mock.calls).toEqual([['G0ABC'], ['K1ABC']])
+    for (const [name, f] of Object.entries(asked)) if (name !== 'onPickCall' && vi.isMockFunction(f)) expect(f, name).not.toHaveBeenCalled()
+  })
+
+  it('there is no way here to write the signal as the report', () => {
+    draw({ ...STATES['call heard'] })
+    expect(screen.queryByRole('button', { name: /report/i })).toBeNull()
+  })
+})
+
+describe('tuning and receive settings', () => {
+  it('Centre moves the dial by the offset, the way the signal lies', () => {
+    const low = draw({ inSync: true, squelchOpen: true, snrDb: 5, offsetHz: -35 })
+    fireEvent.click(screen.getByRole('button', { name: 'Centre' }))
+    expect(low.onTune).toHaveBeenCalledWith(14.235965)
+    cleanup()
+    const high = draw({ inSync: true, squelchOpen: true, snrDb: 5, offsetHz: 40 })
+    fireEvent.click(screen.getByRole('button', { name: 'Centre' }))
+    expect(high.onTune).toHaveBeenCalledWith(14.23604)
+  })
+
+  it('Centre is dead with no signal in sync, and on frequency', () => {
+    draw({})
+    expect((screen.getByRole('button', { name: 'Centre' }) as HTMLButtonElement).disabled).toBe(true)
+    cleanup()
+    draw(STATES['hearing the band'])
+    expect((screen.getByRole('button', { name: 'Centre' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('the dial’s channel is marked, another tunes, one outside the licence is dead and says why', () => {
+    const asked = draw({ channels: [{ mhz: 14.236, allowed: true }, { mhz: 14.24, allowed: true }, { mhz: 5.4035, allowed: false }] })
+    expect(screen.getByRole('button', { name: '14.236' }).getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(screen.getByRole('button', { name: '14.240' }))
+    expect(asked.onTune).toHaveBeenCalledWith(14.24)
+    const shut = screen.getByRole('button', { name: '5.4035' }) as HTMLButtonElement
+    expect(shut.disabled).toBe(true)
+    expect(shut.title).toBe('Your licence does not cover this channel')
+  })
+
+  it('the squelch slider’s foot is Off, and off it can be set again', () => {
+    const asked = draw({ squelchDb: null })
+    const slider = screen.getByRole('slider', { name: /Squelch/ })
+    expect(slider.getAttribute('aria-valuetext')).toBe('Off')
+    fireEvent.change(slider, { target: { value: '3' } })
+    fireEvent.change(slider, { target: { value: '-6' } })
+    expect(asked.onSquelch.mock.calls).toEqual([[3], [null]])
+  })
+
+  it('Voice and Band say which is heard and ask for the other', () => {
+    const asked = draw({})
+    expect(screen.getByRole('button', { name: 'Voice' }).getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(screen.getByRole('button', { name: 'Band' }))
+    expect(asked.onHearBand).toHaveBeenCalledWith(true)
+  })
+})
+
+it('no needle, dial or segment digit in any state', () => {
+  for (const over of Object.values(STATES)) {
+    draw(over)
+    expect(analogOffences(document)).toEqual([])
+    expect(document.querySelector('svg, canvas, [class*="needle"], [class*="seg7"], [class*="dial"]')).toBeNull()
+    cleanup()
+  }
+})

@@ -464,7 +464,9 @@ const MIGRATED = [
   'components/osn/OsnBandsPane.tsx',
   'components/osn/OsnDxccPane.tsx',
   'components/osn/OsnReachPane.tsx',
+  'components/osn/ReportCardView.tsx',
   'features/osnFigures.ts',
+  'features/osnCard.ts',
   'components/BestTimesCard.tsx',
   // The flare / proton overlay on a path and the outlook's "now" line (solar paths and outlook).
   'features/pathNow.ts',
@@ -491,6 +493,8 @@ const MIGRATED = [
   // The Phone FreeDV pane (2026-10-14) — born migrated: calls, mode names, SNRs, frequencies and the
   // address are tokens.
   'components/FreedvPane.tsx',
+  // …and FreeDV inside Nexus (born migrated, the same tokens).
+  'components/FreedvNativePane.tsx',
   'components/SpotDialog.tsx',
   'components/ParkStateReview.tsx',
   // Check confirmations (2026-10-07) — born migrated: LoTW, calls, bands, modes and credit codes

@@ -360,6 +360,23 @@
   border-radius: var(--radius-pill, var(--radius-sm));
   border: 0;
 }
+/* RADEV2 is the mode and its pane is not on the board: the line before ⊞ Panels in the shell's second row, one piece. */
+.freedv-hidden-line {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  white-space: nowrap;
+  color: var(--text);
+  font-size: calc(12px * var(--text-scale));
+}
+/* Where the row has folded all it can (Larger text at 1366 px), its words stand in two lines inside the row's one, so the
+   row takes no second line and nothing under it moves. */
+.shell-row[data-boards-folded] .freedv-hidden-line > span {
+  max-width: 10.5em;
+  white-space: normal;
+  font-size: calc(11px * var(--text-scale));
+  line-height: 1.05;
+}
 /* In the Strip's row the band grid is six cells across and the modes one row, so band and mode together are no
    taller than the dials beside them. */
 .radio-arranged {
@@ -375,6 +392,28 @@
 }
 .radio-arranged[data-arranged='strip'] .ph-mode-btn:first-child {
   grid-column: span 2;
+}
+/* SIX MODES, where the station has RADEV2: in the Strip one row, each button as wide as its word and a share of the
+   rest, set closer than the five are, or the words do not fit at 1366; where the pane is too narrow for them at the
+   Text size in use, two rows of three, never a row that is cut or scrolls sideways. Asked of the pane's own width, in
+   rem, which follows Text size. In two rows no column is narrower than its word. */
+.pane-frame[data-pane='modeGrid'] .ph-mode-pick.ph-mode-six {
+  grid-template-columns: repeat(3, minmax(min-content, 1fr));
+}
+.pane-frame[data-pane='modeGrid'] > .pane-body:has(.ph-mode-six) {
+  container-type: inline-size;
+}
+.radio-arranged[data-arranged='strip'] .ph-mode-pick.ph-mode-six {
+  grid-template-columns: repeat(6, auto);
+  column-gap: 0.1em;
+}
+.radio-arranged[data-arranged='strip'] .ph-mode-six > .ph-mode-btn:first-child {
+  grid-column: auto;
+}
+@container (max-width: 16rem) {
+  .radio-arranged[data-arranged='strip'] .ph-mode-pick.ph-mode-six {
+    grid-template-columns: repeat(3, minmax(min-content, 1fr));
+  }
 }
 /* …and neither pane draws its title bar there: band then mode read as one block, top left (each pane keeps its
    name for a screen reader). */

@@ -63,6 +63,7 @@ import {
   MARK_RGB,
   PASSBAND_LIMITS,
   clampPassband,
+  drawFreedv,
   drawNotch,
   drawPassband,
   edgeNear,
@@ -267,6 +268,9 @@ interface Props {
   /** The MANUAL notch's audio frequency (Hz), passed only while CAT reports the notch on: drawn as
    *  a band through the picture. Absent = no notch mark. */
   notchHz?: number | null
+  /** FreeDV is Phone's mode: its band is marked, in audio Hz, with the middle of the signal in sync (null out of
+   *  sync). Absent: no mark. */
+  freedv?: { loHz: number; centreHz: number; hiHz: number; signalHz: number | null } | null
   /** A SECOND receiver's marker — the Sub of a dual-receiver radio: its dial, mode and reported
    *  width (null = unknown), drawn in its own colour on an RF row while its dial is in view, never
    *  grabbable, and DISPLAY ONLY: a click on it tunes nothing. ⚠️ PER HOST (dual-receiver ruling
@@ -397,6 +401,7 @@ export function PhoneScope({
   passbandHz = null,
   onPassband,
   notchHz = null,
+  freedv = null,
   subReceiver = null,
   pitchHz = 600,
   cwPitchRefDial = true,
@@ -505,6 +510,7 @@ export function PhoneScope({
   const passbandRef = useRef(passbandHz)
   const onPassbandRef = useRef(onPassband)
   const notchRef = useRef(notchHz)
+  const freedvRef = useRef(freedv)
   const subRef = useRef(subReceiver)
   const cockpitRef = useRef(cockpit)
   const onSpotRef = useRef(onSpot)
@@ -608,6 +614,7 @@ export function PhoneScope({
   passbandRef.current = passbandHz
   onPassbandRef.current = onPassband
   notchRef.current = notchHz
+  freedvRef.current = freedv
   subRef.current = subReceiver
   cockpitRef.current = cockpit
   onSpotRef.current = onSpot
@@ -1167,7 +1174,7 @@ export function PhoneScope({
       const key = [devW, devH, scaleY, textScale, scaleDigitsRef.current, dssRef.current, newest?.src ?? null, view.loHz, view.hiHz,
         view.markerAtHz, carrierCenteredRef.current, sidebandRef.current, dialRef.current, pitchRef.current,
         cwPitchRefRef.current, sub ? `${sub.dialHz}/${sub.sideband}/${sub.widthHz}` : '-', shownWidth(),
-        canEditPassband(), notchRef.current, `${themeRef.current}|${nightRef.current}|${skinRef.current}`].join('|')
+        canEditPassband(), notchRef.current, freedvRef.current ? `${freedvRef.current.loHz}/${freedvRef.current.hiHz}/${freedvRef.current.signalHz}` : '-', `${themeRef.current}|${nightRef.current}|${skinRef.current}`].join('|')
       if (key === marksKey) return
       marksKey = key
       drawOverlay()
@@ -1230,6 +1237,14 @@ export function PhoneScope({
       const notchAudio = notchRef.current
       const notchAt = notchAudio != null ? notchOnAxis(axis, notchAudio) : null
       if (notchAt != null && notchAt > lo && notchAt < hi) drawNotch(ctx, xOf(notchAt), devH, scaleY)
+      // FreeDV's band, placed on the axis as the notch is: audio Hz on the sideband in use.
+      const fdv = freedvRef.current
+      if (fdv) {
+        const [flo, fmid, fhi] = [fdv.loHz, fdv.centreHz, fdv.hiHz].map((hz) => notchOnAxis(axis, hz))
+        if (flo != null && fmid != null && fhi != null) {
+          drawFreedv(ctx, xOf, devH, { lo: flo, centre: fmid, hi: fhi, signal: fdv.signalHz != null ? notchOnAxis(axis, fdv.signalHz) : null }, scaleY, textPx)
+        }
+      }
 
       // ---- Carrier line (Phone): the DIAL, at the 1/9 mark (USB) or the 8/9 mark (LSB) ----
       //
@@ -2112,7 +2127,7 @@ export function PhoneScope({
   // A mark's props changing between two sweeps (or while paused) redraws the marks now.
   useEffect(() => {
     overlayRef.current?.()
-  }, [passbandHz, notchHz, subReceiver, onPassband, interactive])
+  }, [passbandHz, notchHz, freedv?.signalHz, freedv != null, subReceiver, onPassband, interactive])
 
   // Real CAT S-meter (dB rel S9). Absent when the rig doesn't report STRENGTH, or during
   // TX (STRENGTH is RX-only) → the meter reads "—" rather than faking a level.

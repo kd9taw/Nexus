@@ -278,8 +278,9 @@ Contact. A line under an entry says
 what you would want to know before you tick: that your radio is not streaming its own
 scope, say, or that the TX meters read only on transmit. **Undo last change** and
 **Reset layout** are at the foot of the menu. A panel's own **✕** hides it, and the tick in ⊞
-Panels brings it back. Each panel keeps its own filters, apart from the Spots and Needed
-screens'.
+Panels brings it back. While RADEV2 is the mode and its panel is not on your board, the line
+**RADEV2 panel is hidden** stands beside ⊞ Panels, and its **Show** button adds the panel. Each
+panel keeps its own filters, apart from the Spots and Needed screens'.
 
 ![The ⊞ Panels menu on the Phone screen.](../img/manual/phone-panels-menu.webp)
 

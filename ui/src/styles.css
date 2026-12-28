@@ -2567,6 +2567,22 @@ button.nb-chip:hover {
   letter-spacing: var(--label-tracking, 0.04em);
   color: var(--label-color, var(--text-dim));
 }
+/* A title with more to it: one line high, and what does not fit beside the name wraps out of it, so the rest of the
+   name is there whole or not at all and the name itself is never cut. */
+.pane-title-long {
+  display: flex;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  gap: 0 0.4em;
+  min-width: 0;
+  height: 1.4em;
+  line-height: 1.4;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.pane-title-long > :first-child {
+  flex: none;
+}
 /* A SLOT'S TABS (several panes in one slot, features/connectConfig `tabs`): in the title's place and in
    its face, one button per pane, the shown one in ink over an accent rule. A narrow slot's tabs WRAP
    onto a second line rather than clip or scroll sideways, so every pane in the slot stays one click
@@ -24658,6 +24674,203 @@ button.cq-skiptx1.on {
 }
 .freedv-notice {
   color: var(--state-warn);
+}
+/* …and the pane while FreeDV is Phone's mode (components/FreedvNativePane): plain rows, a number and a flat bar. The
+   pane body is its one scroller. In a wide pane the calls heard stand beside the readouts, asked of the pane's own
+   width. Every row wraps, so a long word in one language takes a second line and is never cut. */
+.freedv-native {
+  flex: none;
+  container-type: inline-size;
+  font-size: calc(12px * var(--text-scale));
+}
+.freedv-native p {
+  margin: 0;
+}
+.fdv {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.fdv-main,
+.fdv-heardbox {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.fdv-heardbox {
+  border-top: 1px solid var(--border-soft);
+  padding-top: 4px;
+}
+@container (min-width: 520px) {
+  .fdv {
+    flex-direction: row;
+  }
+  .fdv-main {
+    flex: 1.3 1 0;
+  }
+  .fdv-heardbox {
+    flex: 1 1 0;
+    border-top: 0;
+    border-left: 1px solid var(--border-soft);
+    padding: 0 0 0 var(--space-3);
+  }
+}
+.fdv-status,
+.fdv-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px var(--space-2);
+}
+/* A sentence longer than the line wraps beside the dot, and never goes under it. */
+.fdv-status > strong {
+  max-width: calc(100% - 10px - var(--space-2));
+}
+/* Larger text on a laptop: the board has room for one line of this pane, and the signal must be seen with the status.
+   It stands on the status line there, without its label (the bar keeps its name for a screen reader), and goes under
+   it only where a long status leaves no room. A notice keeps its place directly under the status, above the signal. */
+[data-viewport='md'][data-text-size='larger'] .fdv-main:not(:has(> .freedv-notice)) {
+  flex-flow: row wrap;
+  align-items: center;
+}
+[data-viewport='md'][data-text-size='larger'] .fdv-main:not(:has(> .freedv-notice)) > * {
+  flex: 1 1 100%;
+}
+[data-viewport='md'][data-text-size='larger'] .fdv-main:not(:has(> .freedv-notice)) > .fdv-status {
+  flex: 0 1 auto;
+}
+[data-viewport='md'][data-text-size='larger'] .fdv-main:not(:has(> .freedv-notice)) > .fdv-signal {
+  flex: 1 1 6em;
+  flex-wrap: nowrap;
+}
+[data-viewport='md'][data-text-size='larger'] .fdv-main:not(:has(> .freedv-notice)) > .fdv-signal > .fdv-lbl {
+  display: none;
+}
+.fdv-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--state-pending);
+}
+[data-status='receiving'] .fdv-dot {
+  background: var(--state-good);
+}
+[data-status='transmitting'] .fdv-dot {
+  background: var(--state-bad);
+}
+[data-status='restarting'] .fdv-dot,
+[data-status='notAnswering'] .fdv-dot,
+[data-status='starting'] .fdv-dot {
+  background: var(--state-warn);
+}
+/* Down for good: a ring, so it is a shape as well as a colour. */
+[data-status='gaveUp'] .fdv-dot,
+[data-status='absent'] .fdv-dot {
+  background: transparent;
+  border: 2px solid var(--state-warn);
+}
+.fdv-call {
+  font-size: 1.25em;
+  font-weight: 700;
+  color: var(--accent);
+}
+.fdv-lbl {
+  color: var(--text-dim);
+  font-size: 0.82em;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.fdv-val {
+  font-weight: 700;
+  white-space: nowrap;
+}
+.fdv-small {
+  font-size: 0.92em;
+}
+.fdv-ok {
+  color: var(--state-good);
+  font-weight: 700;
+}
+.fdv-bar {
+  position: relative;
+  flex: 1 1 60px;
+  min-width: 40px;
+  height: 8px;
+  border: 1px solid var(--border-soft);
+  border-radius: 4px;
+  background: var(--bg-elev-2);
+  overflow: hidden;
+}
+.fdv-bar > i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--state-good);
+}
+/* The squelch, marked on the signal's own bar. */
+.fdv-bar > b {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--text);
+}
+.fdv-chans {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-left: auto;
+}
+.freedv-native .np-chip:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.freedv-native .np-chip.fdv-on {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.fdv-squelch {
+  display: flex;
+  flex: 1 0 auto;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 100%;
+}
+.fdv-squelch > input {
+  flex: 1 1 70px;
+  width: 70px;
+  min-width: 50px;
+}
+.fdv-hear {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.fdv-hear > .ph-mode-btn {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.fdv-heard-call {
+  padding: 1px var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elev-2);
+  color: var(--text);
+  cursor: pointer;
+}
+.fdv-heard-call:hover {
+  border-color: var(--accent);
+}
+/* Heard once: dimmed, and it says so. */
+[data-once] > .fdv-heard-call {
+  color: var(--text-dim);
+  border-style: dashed;
+  background: transparent;
+}
+.fdv-once {
+  font-style: italic;
 }
 /* ── THE TWO BOARDS AS PHONE AND CW PANES (#345) ──────────────────────────────────────────
    The Spots and Needed boards render inside a CockpitPaneFrame on the Phone and CW cockpits, as

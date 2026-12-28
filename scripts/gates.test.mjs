@@ -1483,14 +1483,24 @@ test('a slow reader gets what a run printed before it crashed, and exit 1', asyn
 
 test('a slow reader gets what a run printed before a signal, and nothing runs after it', async () => {
   const mark = path.join(tmp, 'slow-signal-flooded');
-  const file = scratch('slow-signal.yml', `${floodGate([`touch '${mark}'`, 'sleep 60'])}      - name: second gate\n        run: echo never\n`);
+  const told = path.join(tmp, 'slow-signal-told');
+  // A signal to the whole group can end the step before the script has read its own, and the script then rightly goes on
+  // to the next gate for a moment. So the script is signalled first, and the group once the step, which outlives one
+  // signal, has been told by the script: from there on nothing may start.
+  const step = [`trap "trap - TERM; touch '${told}'" TERM`, `touch '${mark}'`, 'for i in $(seq 600); do sleep 0.1; done'];
+  const file = scratch('slow-signal.yml', `${floodGate(step)}      - name: second gate\n        run: echo never\n`);
   const r = await slowlyRead(['--workflow', file], {
     started: async (child) => {
-      const deadline = Date.now() + 30_000;
-      while (!fs.existsSync(mark)) {
-        assert.ok(Date.now() < deadline, 'the step never finished printing');
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      }
+      const seen = async (what, why) => {
+        const deadline = Date.now() + 30_000;
+        while (!fs.existsSync(what)) {
+          assert.ok(Date.now() < deadline, why);
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+      };
+      await seen(mark, 'the step never finished printing');
+      process.kill(child.pid, 'SIGTERM');
+      await seen(told, 'the script never passed the signal on to its step');
       process.kill(-child.pid, 'SIGTERM');
     },
   });

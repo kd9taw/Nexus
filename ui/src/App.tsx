@@ -66,6 +66,7 @@ import { ALARM_CELL_VIEWS } from './features/alarmCellViews'
 import { keptFileMessage } from './features/keptFiles'
 import { intakeToast } from './features/logIntake'
 import { flexVoiceNeedsDax } from './features/flexDaxNote'
+import { FREEDV_ACTIONS } from './features/freedvActions'
 import { phoneTuneNeedsRearSource } from './features/yaesuTuneNote'
 import { useActivationNotices } from './useActivationNotices'
 import { useCrashReportNotice } from './useCrashReportNotice'
@@ -176,6 +177,7 @@ import { hasSpotFeed } from './features/dxpedBoard'
 import { SatellitesView } from './components/SatellitesView'
 import { ENTRY_SETTLE_MS } from './components/LogEntry'
 import { RadioProgView } from './components/RadioProgView'
+import { ReportCardView } from './components/osn/ReportCardView'
 import { MemoriesView } from './components/MemoriesView'
 import { ConditionsScreen } from './components/ConditionsScreen'
 import {
@@ -4144,6 +4146,7 @@ function App() {
       pendingWork={pendingWork?.view === 'phone' ? pendingWork : null}
       // FreeDV's listeners are the station computer's own, and this is its window.
       freedvPane
+      freedvActions={FREEDV_ACTIONS}
       onConsumeWork={() => setPendingWork(null)}
       onSnap={setSnap}
       fieldDay={snap.fieldDay}
@@ -4658,6 +4661,13 @@ function App() {
       workspace = (
         <main className="layout single">
           <RadioProgView myGrid={settings?.mygrid ?? ''} catOk={snap.radio.catOk === true} onOpenSettings={openSettingsAt} />
+        </main>
+      )
+      break
+    case 'card':
+      workspace = (
+        <main className="layout single">
+          <ReportCardView mycall={settings?.mycall ?? ''} />
         </main>
       )
       break

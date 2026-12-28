@@ -74,7 +74,7 @@ if (LOWER && (!RECORD || LOWER_REASON.trim().length < 10)) {
 const ALL_VIEWS = [
   ['operate', 'digital'], ['chat', 'digital'], ['rtty', 'digital'], ['psk', 'digital'], ['jtty', 'digital'], ['js8', 'digital'],
   ['sstv', 'digital'], ['aprs', 'digital'], ['phone', 'voice'], ['cw', 'voice'],
-  ['connect', 'other'], ['needed', 'other'], ['spots', 'other'], ['dxped', 'other'], ['logbook', 'other'], ['stats', 'other'], ['fieldDay', 'other'], ['pota', 'other'], ['memories', 'other'], ['program', 'other'],
+  ['connect', 'other'], ['needed', 'other'], ['spots', 'other'], ['dxped', 'other'], ['logbook', 'other'], ['stats', 'other'], ['fieldDay', 'other'], ['pota', 'other'], ['memories', 'other'], ['program', 'other'], ['card', 'other'],
   ['sats', 'other'], ['awards', 'other'], ['settings', 'other'],
 ]
 const VIEWS = process.env.SPACE_VIEWS ? ALL_VIEWS.filter(([v]) => process.env.SPACE_VIEWS.split(',').includes(v)) : ALL_VIEWS
