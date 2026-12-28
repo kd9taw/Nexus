@@ -3,8 +3,9 @@
 // end of the Near row, then from one place to another, given the way the origin is, the machines
 // within a corridor (25 mi by default, in the radius chips' style) of the straight line between them,
 // in the order the route passes them, added to the channel list in that order and exported as one
-// list. On a long route the panel names the RepeaterBook states and RSGB squares the search did not
-// ask about.
+// list. On a long route the panel names the RSGB squares the search did not ask about, and on a route
+// in the US it points to RepeaterBook's own route search, since a route here shows nothing of
+// RepeaterBook.
 //
 // Every case is a PAIR: the route behaviour appears on a route AND stays away from a radius search,
 // so a panel that always shows it, or never does, cannot pass.
@@ -66,7 +67,6 @@ const routeResult = (over: Partial<RepeaterSearchResult> = {}): RepeaterSearchRe
   missingStates: [],
   rsgbUnavailable: false,
   rsgbBeyond: [],
-  rbBeyond: [],
   rows: [machine('W9AAA', 146.94, '1', 20, 12), machine('W9BBB', 147.18, '2', 2, 80), machine('W9CCC', 147.27, '3', 10, 150)],
   ...over,
 })
@@ -191,16 +191,30 @@ describe('Program, along a route', () => {
     )
   })
 
-  it('names the states and squares a long route did not ask about, in words for a route', async () => {
-    await fetched(routeResult({ rbBeyond: ['CO', 'NM', 'CA'], rsgbBeyond: ['IO95', 'IO86'] }))
-    expect(notes()).toContain(
-      plain(t('program.route.rbBeyond', { rb: 'RepeaterBook', hearham: 'hearham', states: 'CO, NM, CA' })),
-    )
+  it("points a US route to RepeaterBook's own route search, once, with a link to its site", async () => {
+    await fetched(routeResult({ rbRouteSearch: true }))
+    expect(notes()).toEqual([
+      'A route list holds nothing from RepeaterBook, which offers its own route search at RepeaterBook.com.',
+    ])
+    const link = document.querySelector<HTMLAnchorElement>('.rp-note a')!
+    // An external link in a new tab is what the app hands to the browser (externalLinks.ts).
+    expect([link.href, link.target]).toEqual(['https://www.repeaterbook.com/', '_blank'])
+    cleanup()
+    // CONTROL: neither on a route outside the US nor around a place.
+    await fetched(routeResult())
+    expect(notes()).toEqual([])
+    cleanup()
+    await fetched(radiusResult({ rbRouteSearch: false }), false)
+    expect(notes()).toEqual([])
+  })
+
+  it('names the squares a long route did not ask about, in words for a route', async () => {
+    await fetched(routeResult({ rsgbBeyond: ['IO95', 'IO86'] }))
     expect(notes()).toContain(
       plain(t('program.rsgb.beyond.route', { rsgb: 'RSGB', hearham: 'hearham', squares: 'IO95, IO86' })),
     )
     cleanup()
-    // CONTROL: a radius search's squares in the radius words, and no states note without states.
+    // CONTROL: a radius search's squares in the radius words.
     await fetched(radiusResult({ rsgbBeyond: ['IO95'] }), false)
     expect(notes()).toEqual([plain(t('program.rsgb.beyond', { rsgb: 'RSGB', hearham: 'hearham', squares: 'IO95' }))])
   })

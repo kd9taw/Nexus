@@ -342,9 +342,9 @@ still says what a thing does *not* do, and so does every entry in the changelog.
   Field Day and NA VHF Contest messages), the **Fox role** (running a
   DXpedition end), **transmit-side iGating** (deliberately never, since it means a radio keying up
   unattended), and programming DMR / D-STAR / Fusion repeaters (they are listed with badges so you
-  know they're there). Shared RepeaterBook access for every user, with no token to set up, is
-  pending RepeaterBook's approval; until then Repeaters uses the open hearham.com directory by default
-  and your own RepeaterBook token if you add one.
+  know they're there). Repeaters uses the open hearham.com directory by default. A personal token from
+  your RepeaterBook account's API Apps page, once RepeaterBook lists Nexus there, also brings in
+  repeaters from RepeaterBook.com around a place in the US; Nexus's request to be listed is still open.
 
 ## Architecture
 

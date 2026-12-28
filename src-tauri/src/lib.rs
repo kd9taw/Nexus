@@ -58404,8 +58404,8 @@ async fn download_parks(parks: State<'_, SharedParks>) -> Result<usize, String> 
 // repeaterbook, hearham, geocode}. This shell owns: the RepeaterBook token (OS keychain), the
 // per-user disk cache with TTL (compliance: per-user, on-demand, never bundled/redistributed),
 // per-query fetch throttling, which directories a search reads (RSGB for a UK origin,
-// RepeaterBook for a US one, hearham always; merged into one row per machine) and their
-// fallbacks, and the saved programming projects in radioprog.json beside settings.json.
+// RepeaterBook around a US one with a token, hearham always; merged into one row per machine) and
+// their fallbacks, and the saved programming projects in radioprog.json beside settings.json.
 
 /// Saved programming projects (channel lists) — sidecar file so hours of curation survive webview
 /// storage clears and stay reachable for future direct-programming paths.
@@ -58585,13 +58585,14 @@ struct RepeaterSearchResult {
     /// A major band this source lists nothing on here, when it lists something —
     /// hearham has real holes in rural country (no 2 m at all around Bozeman MT),
     /// and a channel list missing a whole band reads as complete when it isn't.
-    /// Only set when the list is hearham's alone, where adding a RepeaterBook token is the fix.
+    /// Only set when the list is hearham's alone. Around a place a RepeaterBook token can fill it;
+    /// along a route it cannot, and the panel does not say so there.
     coverage_gap: Option<&'static str>,
     /// States this search PLANNED to read but heard nothing from (2-letter codes), so
     /// a short list can say which directory is absent instead of reading as "there are
     /// no repeaters near you" (#241): all of them when RepeaterBook refused the operator's own
-    /// token or did not answer. Empty on a complete search, and with no token and nothing from
-    /// RepeaterBook, when the list is hearham's.
+    /// token or did not answer. Empty on a complete search, and with no token or on a route, when
+    /// RepeaterBook is not asked.
     missing_states: Vec<String>,
     /// A UK origin whose RSGB list could not be read (a failure, or a payload in a shape this
     /// build cannot read: the endpoint is a BETA). The rows are hearham's alone, and the panel
@@ -58600,10 +58601,9 @@ struct RepeaterSearchResult {
     /// Locator squares the radius reaches that RSGB was not asked about (at most nine are, per
     /// search), so the rows there are hearham's alone.
     rsgb_beyond: Vec<String>,
-    /// States a route's corridor crosses that RepeaterBook was not asked about (2-letter codes):
-    /// a route asks about the first `RB_STATES_PER_SEARCH` it reaches. Empty on a radius search,
-    /// and when RepeaterBook answered nothing.
-    rb_beyond: Vec<String>,
+    /// A route with an end in the US: the panel points to RepeaterBook's own route search, since
+    /// a route shows nothing of RepeaterBook here.
+    rb_route_search: bool,
     /// The hearham list could not be read for this search (its fetch failed with no list on this
     /// PC, or it sent something that is not the list) while another directory answered: the rows
     /// are that directory's alone, and the panel says so. With no other directory the search is an
@@ -58627,8 +58627,6 @@ trait RepeaterDirectories {
     fn rb_waits(&self, now: i64) -> bool;
     /// RepeaterBook refused, or does not answer ([`rb_stop`], from the moment it did).
     fn rb_stop(&self, why: &RbFailure);
-    /// One state's export through the Nexus proxy (no token on this side).
-    fn repeaterbook_proxy(&self, state_id: &str) -> Result<String, RbFailure>;
     /// One state's export straight from RepeaterBook, under the operator's own token.
     fn repeaterbook(&self, token: &str, state_id: &str) -> Result<String, RbFailure>;
     fn rsgb(&self, square: &str) -> Result<String, String>;
@@ -58641,8 +58639,8 @@ struct LiveDirectories;
 
 impl RepeaterDirectories for LiveDirectories {
     fn token(&self) -> String {
-        // No token to send — none stored, or a keyring locked or not running — searches through
-        // the Nexus proxy, exactly as with none: the search still answers, and nothing is written.
+        // No token to send — none stored, or a keyring locked or not running — searches without
+        // RepeaterBook: the search still answers, and nothing is written.
         repeaterbook_keychain()
             .ok()
             .and_then(|e| stored_secret(&e, "").ok())
@@ -58662,9 +58660,6 @@ impl RepeaterDirectories for LiveDirectories {
     }
     fn rb_stop(&self, why: &RbFailure) {
         with_directory_tries(|t| rb_stop(t, why, now_unix()))
-    }
-    fn repeaterbook_proxy(&self, state_id: &str) -> Result<String, RbFailure> {
-        propagation::live::repeaterbook::fetch_state_proxy(state_id)
     }
     fn repeaterbook(&self, token: &str, state_id: &str) -> Result<String, RbFailure> {
         propagation::live::repeaterbook::fetch_state(token, state_id)
@@ -58699,21 +58694,20 @@ fn search_rows(machines: Vec<propagation::repeaters::Machine>) -> Vec<RepeaterSe
 ///   each cached 7d on this PC behind the per-query retry throttle. Any square that yields
 ///   nothing, or a payload in a shape this build cannot read, drops the RSGB list for this
 ///   search: the rows are hearham's alone and `rsgb_unavailable` says so.
-/// - **RepeaterBook** (US origins): state exports — through the operator's own token when one
-///   is stored, else through the Nexus proxy (rb.hamradiotools.io, the centralized model: the
-///   app token lives server-side only). Cached TTL 7d, per-state throttle, stale cache on
-///   failure/429; a refusal or two failures running end the requests, for every state ([`rb_stop`]).
+/// - **RepeaterBook** (US origins, around a place, with the operator's own token stored): state
+///   exports under that token; without one nobody is asked. Cached TTL 7d, per-state throttle,
+///   stale cache on failure/429; a refusal or two failures running end the requests, for every
+///   state ([`rb_stop`]).
 ///   Its rows stay on this PC: they reach this panel and nothing else.
 /// - **hearham**: every search (one global feed, cached 7d), the floor under the others. Only a
 ///   payload that reads as its list is cached ([`hearham_list`]); when it cannot be read while
 ///   another directory answered, `hearham_unavailable` says so.
 ///
 /// **A route** (`to_lat`/`to_lon` given): the machines within `radius_km` of the line from the
-/// origin to there, in order along it (propagation::repeaters::merge_route). It asks each
-/// directory about what the corridor crosses, in route order and through the same cache and retry
-/// throttle as a radius search: the RepeaterBook states it reaches first
-/// (`RB_STATES_PER_SEARCH` at most) and the nine RSGB squares it reaches first; the rest are named
-/// in the result.
+/// origin to there, in order along it (propagation::repeaters::merge_route). It asks hearham, and
+/// RSGB about the nine squares the corridor reaches first, through the same cache and retry
+/// throttle as a radius search; the rest are named in the result. It neither asks RepeaterBook nor
+/// reads what is cached of it: RepeaterBook has a route search of its own.
 ///
 /// All network + parsing off the main thread.
 #[tauri::command]
@@ -58754,13 +58748,16 @@ fn search_directories(
         corridor_km: radius,
     });
     let token = dirs.token();
-    let (states, mut rb_beyond) = match &route {
-        Some(r) => {
-            let plan = rpt::plan_route_states(r);
-            (plan.ask, plan.beyond)
-        }
-        None => (rpt::plan_states(origin, radius), Vec::new()),
+    let states = if route.is_none() && !token.is_empty() {
+        rpt::plan_states(origin, radius)
+    } else {
+        Vec::new()
     };
+    let rb_route_search = to.is_some_and(|to| {
+        [origin, to]
+            .iter()
+            .any(|&end| !rpt::plan_states(end, radius).is_empty())
+    });
     let mut lists: Vec<ListStamp> = Vec::new();
     let mut missing_states = Vec::new();
 
@@ -58787,14 +58784,7 @@ fn search_directories(
                     .as_ref()
                     .map(|c| (c.body.clone(), c.fetched_utc, false))
             } else if failures < 2 && dirs.may_fetch(st, now) {
-                // A stored personal token goes straight to RepeaterBook; otherwise the
-                // Nexus proxy (which holds the app token server-side + an edge cache).
-                let fetched = if token.is_empty() {
-                    dirs.repeaterbook_proxy(st)
-                } else {
-                    dirs.repeaterbook(&token, st)
-                };
-                match fetched {
+                match dirs.repeaterbook(&token, st) {
                     Ok(b) => {
                         dirs.store(&cache_name, &b);
                         failures = 0;
@@ -58807,12 +58797,10 @@ fn search_directories(
                         } else {
                             2
                         };
-                        // Without a token it was the Nexus proxy that failed, and the first
-                        // token added after that is not to wait.
-                        if failures >= 2 && !token.is_empty() {
+                        if failures >= 2 {
                             dirs.rb_stop(&e);
                         }
-                        // Failure/429/dormant proxy → serve whatever cache exists, stale.
+                        // Failure/429 → serve whatever cache exists, stale.
                         cached
                             .as_ref()
                             .map(|c| (c.body.clone(), c.fetched_utc, true))
@@ -58841,23 +58829,13 @@ fn search_directories(
                 fetched_utc: cov.oldest_utc,
                 stale: cov.stale,
             });
-            missing_states = cov.missing;
             rb_records = cov.records;
-        } else {
-            // No RepeaterBook list at all, so nothing to say about the states it was not
-            // asked about.
-            rb_beyond.clear();
-            // The operator's own token was to read them, so the panel names them. Without one the
-            // list is hearham's, as it says.
-            if !token.is_empty() {
-                missing_states = cov.missing;
-            }
-            if !last_err.is_empty() {
-                // Every state failed with no cache (e.g. the proxy is dormant pre-approval):
-                // hearham carries the search; log the RB reason for the Connections panel.
-                conn_log("RepeaterBook", "info", &last_err);
-            }
+        } else if !last_err.is_empty() {
+            // Every state failed with no cache: hearham carries the search; log the RB reason
+            // for the Connections panel.
+            conn_log("RepeaterBook", "info", &last_err);
         }
+        missing_states = cov.missing;
     }
 
     // RSGB: the UK coordinator's list, one square at a time. A payload that does not read
@@ -58959,7 +58937,7 @@ fn search_directories(
             plan.beyond
         },
         rsgb_unavailable,
-        rb_beyond,
+        rb_route_search,
         hearham_unavailable,
         rows: search_rows(machines),
     })
@@ -59198,6 +59176,9 @@ mod repeater_search_tests {
     /// Real hearham rows around Manchester, for the UK path.
     const HEARHAM_MANCHESTER: &str =
         include_str!("../../crates/propagation/tests/fixtures/hearham_uk_sample.json");
+    /// Real RSGB listings, for the same.
+    const RSGB_LIST: &str =
+        include_str!("../../crates/propagation/tests/fixtures/rsgb_locator_sample.json");
     const NOW: i64 = 1_800_000_000;
     const DAY: i64 = 24 * 3600;
     const EN52: (f64, f64) = (42.5, -89.0);
@@ -59223,7 +59204,6 @@ mod repeater_search_tests {
         first: RefCell<Option<RbFailure>>,
         /// The states RepeaterBook never answers for, whatever `repeaterbook` says.
         down: &'static [&'static str],
-        proxy: Result<String, RbFailure>,
         rsgb: Result<String, String>,
         /// Every directory query fetched, in order.
         fetched: RefCell<Vec<String>>,
@@ -59233,8 +59213,7 @@ mod repeater_search_tests {
     }
 
     impl Fixture {
-        /// No token, an empty cache, and hearham answering `hearham`; RepeaterBook's proxy as this
-        /// build has it (no client key), RSGB not reachable.
+        /// No token, an empty cache, and hearham answering `hearham`; RSGB not reachable.
         fn new(hearham: Result<&str, &str>) -> Self {
             Fixture {
                 token: String::new(),
@@ -59243,7 +59222,6 @@ mod repeater_search_tests {
                 repeaterbook: Err(other("RepeaterBook: not asked in this test")),
                 first: RefCell::new(None),
                 down: &[],
-                proxy: Err(other("RepeaterBook: this build has no proxy client key")),
                 rsgb: Err("RSGB: not reachable in this test".into()),
                 fetched: RefCell::new(Vec::new()),
                 tries: RefCell::new(DirectoryTries::new()),
@@ -59312,10 +59290,6 @@ mod repeater_search_tests {
         fn rb_stop(&self, why: &RbFailure) {
             rb_stop(&mut self.tries.borrow_mut(), why, self.now.get())
         }
-        fn repeaterbook_proxy(&self, state_id: &str) -> Result<String, RbFailure> {
-            self.fetched.borrow_mut().push(format!("proxy {state_id}"));
-            self.proxy.clone()
-        }
         fn repeaterbook(&self, token: &str, state_id: &str) -> Result<String, RbFailure> {
             assert_eq!(token, self.token, "the stored token, as stored");
             self.fetched.borrow_mut().push(format!("rb {state_id}"));
@@ -59364,8 +59338,71 @@ mod repeater_search_tests {
         assert_eq!(lists(&r), [("hearham".to_string(), false)]);
         assert_ne!(r["hearhamUnavailable"], true);
         assert_eq!(pc.stored("hearham.json").as_deref(), Some(HEARHAM_EN52));
-        // The planned states went to the proxy, which this build cannot use; hearham carried it.
-        assert!(pc.fetched.borrow().iter().any(|q| q.starts_with("proxy ")));
+    }
+
+    /// No token: hearham is all a US search asks and shows, on a PC that holds state files from a
+    /// token it had before too.
+    #[test]
+    fn without_a_token_only_hearham_is_asked() {
+        let new = Fixture::new(Ok(HEARHAM_EN52));
+        let had = Fixture::new(Ok(HEARHAM_EN52))
+            .cache("rb_55.json", DAY, RB_EXPORT)
+            .cache("rb_17.json", 8 * DAY, RB_EXPORT);
+        for (what, pc) in [("no state files", new), ("state files", had)] {
+            let r = pc.search(EN52).expect("a search");
+            assert_eq!(*pc.fetched.borrow(), ["hearham"], "{what}");
+            assert_eq!(lists(&r), [("hearham".to_string(), false)], "{what}");
+            assert_eq!(rows(&r), EN52_MACHINES, "{what}");
+        }
+    }
+
+    /// RepeaterBook has a route search of its own: with a token too, a route here asks it for
+    /// nothing and shows nothing of it, whatever state files the PC holds. The result is the one a
+    /// PC without a token gets.
+    #[test]
+    fn a_route_asks_repeaterbook_for_nothing_and_shows_nothing_of_it() {
+        const MADISON: (f64, f64) = (43.07, -89.40);
+        let none = Fixture::new(Ok(HEARHAM_EN52));
+        let without = none.route(EN52, Some(MADISON)).expect("no token");
+        assert!(rows(&without) > 0);
+        for age in [None, Some(DAY), Some(8 * DAY)] {
+            let mut pc = Fixture::with_token(Ok(RB_EXPORT.into()));
+            if let Some(age) = age {
+                pc = pc
+                    .cache("rb_55.json", age, RB_EXPORT)
+                    .cache("rb_17.json", age, RB_EXPORT);
+            }
+            let r = pc.route(EN52, Some(MADISON)).expect("a route");
+            assert_eq!(*pc.fetched.borrow(), ["hearham"], "{age:?}");
+            assert_eq!(r, without, "{age:?}");
+            // CONTROL: around the same place its rows are there.
+            let around = pc.search(EN52).expect("a search");
+            assert_eq!(lists(&around)[0].0, "repeaterbook", "{age:?}");
+            assert_eq!(around["rbRouteSearch"], false);
+        }
+        assert_eq!(without["rbRouteSearch"], true);
+    }
+
+    /// A UK route keeps the coordinator's list beside hearham's, token or not, and says nothing
+    /// of RepeaterBook, which Nexus asks about US states alone.
+    #[test]
+    fn a_uk_route_still_reads_rsgb_and_hearham() {
+        const LEEDS: (f64, f64) = (53.80, -1.55);
+        let mut seen = Vec::new();
+        for token in ["", "rbuapp_test"] {
+            let mut pc = Fixture::new(Ok(HEARHAM_MANCHESTER));
+            pc.token = token.into();
+            pc.rsgb = Ok(RSGB_LIST.into());
+            let r = pc.route(IO83, Some(LEEDS)).expect("a route");
+            assert_eq!(
+                lists(&r),
+                [("rsgb".to_string(), false), ("hearham".to_string(), false)]
+            );
+            assert!(rows(&r) > 0);
+            assert_eq!(r["rbRouteSearch"], false);
+            seen.push((r, pc.fetched.take()));
+        }
+        assert_eq!(seen[0], seen[1]);
     }
 
     /// THE REPORT (2026-10-02): a list on this PC that is not hearham's list, an error page some
@@ -59420,9 +59457,8 @@ mod repeater_search_tests {
         }
     }
 
-    /// The RepeaterBook paths: no token (the proxy, which this build cannot use) and a stored
-    /// token RepeaterBook refuses both fall back to hearham's machines; a token that works merges
-    /// its rows with hearham's, one row per machine.
+    /// No token and a stored token RepeaterBook refuses both leave hearham's machines; a token
+    /// that works merges its rows with hearham's, one row per machine.
     #[test]
     fn every_repeaterbook_path_still_lists_hearhams_machines() {
         let none = Fixture::new(Ok(HEARHAM_EN52));
@@ -59441,11 +59477,6 @@ mod repeater_search_tests {
             .borrow()
             .iter()
             .any(|q| q.starts_with("rb ")));
-        assert!(!refused
-            .fetched
-            .borrow()
-            .iter()
-            .any(|q| q.starts_with("proxy ")));
 
         let mut works = Fixture::new(Ok(HEARHAM_EN52));
         works.token = "rbuapp_works".into();
@@ -59456,6 +59487,7 @@ mod repeater_search_tests {
             EN52_MACHINES + 4,
             "hearham's 25 and RepeaterBook's own 4"
         );
+        assert_eq!(*works.fetched.borrow(), ["rb 55", "rb 17", "hearham"]);
         assert_eq!(
             lists(&r),
             [
@@ -59469,7 +59501,8 @@ mod repeater_search_tests {
     /// The first row of [`HEARHAM_EN52`], alone.
     const ONE_ON_70CM: &str = r#"[{"id": 535, "callsign": "W9DXN", "latitude": 41.8875, "longitude": -89.4261, "city": "Dixon, IL USA", "group": "IRLP", "internet_node": "4350", "mode": "FM", "encode": "114.80", "decode": "114.80", "frequency": 444800000, "offset": 5000000, "description": "", "power": "unknown", "operational": 1, "restriction": ""}]"#;
     const BOSTON: (f64, f64) = (42.36, -71.06);
-    const ORLANDO: (f64, f64) = (28.54, -81.38);
+    /// The states a search around Boston asks for, in its order.
+    const BOSTON_STATES: usize = 4;
     const TOKEN_REJECTED: RbFailure = RbFailure::Refused("RepeaterBook: token rejected");
     fn timed_out() -> RbFailure {
         other("RepeaterBook: request timed out — try again shortly")
@@ -59482,10 +59515,10 @@ mod repeater_search_tests {
     fn a_refusal_ends_the_requests_of_this_search_and_the_next() {
         for why in [RbFailure::RateLimited(0), TOKEN_REJECTED] {
             let pc = Fixture::with_token(Err(why.clone()));
-            pc.route(BOSTON, Some(ORLANDO)).expect("a route");
+            pc.search(BOSTON).expect("a search");
             assert_eq!(pc.asked(), 1, "{why}: the search goes on asking");
             pc.now.set(NOW + RB_STATE_THROTTLE_SECS - 1);
-            pc.route(BOSTON, Some(ORLANDO)).expect("the route again");
+            pc.search(BOSTON).expect("the search again");
             pc.search(EN52).expect("another place");
             assert_eq!(pc.asked(), 1, "{why}: a later search asks within the wait");
             // CONTROL: after the wait it is asked again.
@@ -59511,18 +59544,22 @@ mod repeater_search_tests {
     }
 
     /// One state's passing error costs that state alone. A second is RepeaterBook not answering:
-    /// at 30 s a state, a route of 14 would wait for seven minutes.
+    /// at 30 s a state, the others would hold the search up for minutes.
     #[test]
     fn one_timeout_costs_one_state_and_a_second_ends_the_requests() {
         let mut pc = Fixture::with_token(Ok(RB_EXPORT.into()));
         pc.first = RefCell::new(Some(timed_out()));
-        let r = pc.route(BOSTON, Some(ORLANDO)).expect("a route");
-        assert_eq!(pc.asked(), 14, "the other states are still asked");
+        let r = pc.search(BOSTON).expect("a search");
+        assert_eq!(
+            pc.asked(),
+            BOSTON_STATES,
+            "the other states are still asked"
+        );
         assert_eq!(r["missingStates"].as_array().map(Vec::len), Some(1));
 
         let pc = Fixture::with_token(Err(timed_out()));
-        pc.route(BOSTON, Some(ORLANDO)).expect("a route");
-        pc.route(BOSTON, Some(ORLANDO)).expect("the route again");
+        pc.search(BOSTON).expect("a search");
+        pc.search(BOSTON).expect("the search again");
         assert_eq!(pc.asked(), 2);
     }
 
@@ -59564,7 +59601,7 @@ mod repeater_search_tests {
         }
     }
 
-    /// Two states RepeaterBook always fails for cost those two and not the twelve others: a state
+    /// Two states RepeaterBook always fails for cost those two and not the others: a state
     /// that answered in between says that it does answer.
     #[test]
     fn two_states_always_down_do_not_keep_the_others_away() {
@@ -59572,20 +59609,19 @@ mod repeater_search_tests {
         pc.down = &["25", "44"];
         for i in 0..10 {
             pc.now.set(NOW + i * 1000);
-            let r = pc.route(BOSTON, Some(ORLANDO)).expect("a route");
+            let r = pc.search(BOSTON).expect("a search");
             assert_eq!(r["missingStates"], serde_json::json!(["MA", "RI"]), "{i}");
         }
     }
 
-    /// Without a token the Nexus proxy is asked, and its failures say nothing about RepeaterBook:
-    /// a first token added after such a search does not wait.
+    /// A search without a token leaves no wait behind: a first token added after it is used at once.
     #[test]
-    fn a_first_token_does_not_wait_for_the_proxys_failures() {
+    fn a_first_token_does_not_wait() {
         let mut pc = Fixture::new(Ok(HEARHAM_EN52));
         pc.search(EN52).expect("a search without a token");
         pc.token = "rbuapp_test".into();
         pc.repeaterbook = Ok(RB_EXPORT.into());
-        let r = pc.search(BOSTON).expect("another place, with the token");
+        let r = pc.search(EN52).expect("the same place, with the token");
         assert!(pc.asked() > 0, "RepeaterBook is not asked");
         assert_eq!(r["missingStates"], serde_json::json!([]));
     }
@@ -59606,8 +59642,8 @@ mod repeater_search_tests {
                 assert_eq!(rows(&r), 1);
                 assert_eq!(r["coverageGap"], serde_json::Value::Null, "{why}");
             }
-            let r = pc.route(BOSTON, Some(ORLANDO)).expect("a route");
-            assert_eq!(named(&r), 14, "{why}");
+            let r = pc.search(BOSTON).expect("another place");
+            assert_eq!(named(&r), BOSTON_STATES, "{why}");
         }
         let none = Fixture::new(Ok(ONE_ON_70CM));
         let r = none.search(EN52).expect("no token");

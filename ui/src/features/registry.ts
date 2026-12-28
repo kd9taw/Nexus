@@ -468,9 +468,8 @@ export const FEATURES: FeatureDef[] = [
     intents: ['casual', 'pota', 'vhf'],
     view: 'program',
     // global (no workspace) — a programming workbench, never touches the rig on entry.
-    // On by default: it works today on the open hearham.com repeater data (no key), so
-    // it no longer waits on RepeaterBook approval — the RB proxy is a data-quality
-    // upgrade that layers in transparently when activated, not a gate on shipping this.
+    // On by default: it works on the open hearham.com repeater data, with no key. A
+    // RepeaterBook token of the operator's own adds to that data; nothing waits on one.
     oneLineKey: 'features.program.oneLine',
   }),
   feature({

@@ -8362,7 +8362,10 @@ export const EN = {
   'program.age.days': '{{days}}d ago',
   // `{{source}}` is the directory's own name and `{{band}}` a band name — both tokens.
   'program.coverageGap':
-    '{{source}} lists no <b>{{band}}</b> repeaters here, which is unusual for an area that has any — its rural coverage is patchy, so this list is probably missing machines. Adding a RepeaterBook API token in <link>Settings ▸ Uploads and lookups ▸ Confirmations</link> fills the gap.',
+    '{{source}} lists no <b>{{band}}</b> repeaters here, which is unusual for an area that has any — its rural coverage is patchy, so this list is probably missing machines. A RepeaterBook API token of your own in <link>Settings ▸ Uploads and lookups ▸ Confirmations</link> can fill the gap once RepeaterBook lists Nexus on your account\'s API Apps page.',
+  // The same on a route, where a token changes nothing.
+  'program.coverageGap.route':
+    '{{source}} lists no <b>{{band}}</b> repeaters here, which is unusual for an area that has any — its rural coverage is patchy, so this list is probably missing machines.',
 
   // `{{states}}` is a list of 2-letter state codes — tokens, never translated.
   'program.missingStates':
@@ -8381,10 +8384,10 @@ export const EN = {
     "{{rsgb}} is asked about the locator squares nearest you, not every one this radius reaches, so the machines in <b>{{squares}}</b> are {{hearham}}'s alone.",
   'program.rsgb.beyond.route':
     "{{rsgb}} is asked about the locator squares at the start of this route, not every one it crosses, so the machines in <b>{{squares}}</b> are {{hearham}}'s alone.",
-  // A route asks RepeaterBook about 14 states at most. `{{rb}}` and `{{hearham}}` are the two
-  // directories' own names and `{{states}}` a list of 2-letter state codes: tokens.
-  'program.route.rbBeyond':
-    "{{rb}} is asked about the states at the start of this route, not every one it crosses, so the machines in <b>{{states}}</b> are {{hearham}}'s alone. Search the rest of the trip as a route of its own.",
+  // RepeaterBook has a route search of its own, so a route here asks it for nothing. `{{rb}}` is the
+  // directory's own name (a token), and the link is its site.
+  'program.route.rbSearch':
+    'A route list holds nothing from {{rb}}, which offers its own route search at <link>RepeaterBook.com</link>.',
 
   // The saved-projects file Program could not read. `{{path}}` is a file path on the operator's
   // computer — a token, never translated. "Repeaters" in the second is this section's own name.
@@ -12113,7 +12116,7 @@ export const EN = {
   'settings.confirmations.repeaterbook.token.forget.title':
     'Remove the stored RepeaterBook token from the system keychain',
   'settings.confirmations.repeaterbook.token.hint':
-    "Optional. Without a token the <b>Repeaters</b> section uses the open hearham.com directory. Add a personal token (from your RepeaterBook account's <b>API Apps</b> page) to pull from RepeaterBook.com under your own account instead. Stored in the OS keychain. Shared RepeaterBook access for every Nexus user is pending RepeaterBook's approval; if RepeaterBook is unreachable, Repeaters falls back to hearham.com.",
+    "Optional. Without a token the <b>Repeaters</b> section uses the open hearham.com directory. A personal token from your RepeaterBook account's <b>API Apps</b> page, once RepeaterBook lists Nexus there, also brings in repeaters from RepeaterBook.com under your own account. Stored in the OS keychain. If RepeaterBook is unreachable, Repeaters falls back to hearham.com.",
 
   'settings.confirmations.cloudlog.note':
     'Auto-forward each logged QSO to your self-hosted <b>Cloudlog</b> or <b>Wavelog</b> logbook (HTTP). The API key is a per-instance token for your own server — enter it, your station-profile id, and turn on the toggle.',

@@ -31,8 +31,8 @@ const GAP: RepeaterSearchResult = {
   coverageGap: '2m', missingStates: [], rsgbUnavailable: false, rsgbBeyond: [], rows: [],
 }
 
-async function showGap(onOpenSettings?: (where: string) => void) {
-  repeaterSearch.mockResolvedValue(GAP)
+async function showGap(onOpenSettings?: (where: string) => void, over: Partial<RepeaterSearchResult> = {}) {
+  repeaterSearch.mockResolvedValue({ ...GAP, ...over })
   render(<RadioProgView myGrid="EN52" onOpenSettings={onOpenSettings} />)
   fireEvent.click(screen.getByRole('button', { name: t('program.fetch.label') }))
   await waitFor(() => expect(document.querySelector('.rp-note')).toBeTruthy())
@@ -73,6 +73,14 @@ describe('the coverage-gap note points at the RepeaterBook token (#358)', () => 
       tab: 'uploads',
       section: 'confirmations',
     })
+  })
+
+  // A route asks RepeaterBook for nothing, so a token would not fill the gap there.
+  it('on a route it names the band and sends nobody to the token', async () => {
+    const note = await showGap(vi.fn(), { route: true })
+    expect(note.textContent).toContain('hearham lists no 2m repeaters')
+    expect(note.textContent).not.toMatch(/token|RepeaterBook/)
+    expect(note.querySelector('button')).toBeNull()
   })
 
   it('with nowhere to open it, the place is plain bold text', async () => {
