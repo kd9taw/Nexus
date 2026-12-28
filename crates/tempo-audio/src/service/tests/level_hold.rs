@@ -2374,6 +2374,12 @@ enum Fails {
 
 impl Scene {
     fn tune_on(model: u32, on: bool, own: f32) -> Self {
+        let mut s = Scene::before_a_tune(model, on, own);
+        assert_eq!(s.press_tune(), [0.1], "premise: tuned here");
+        assert_eq!(s.on_radio().0, own, "premise: and given back");
+        s
+    }
+    fn before_a_tune(model: u32, on: bool, own: f32) -> Self {
         let mut s = Scene::new(model);
         s.keep_power(on);
         s.tune_at_ten();
@@ -2381,8 +2387,6 @@ impl Scene {
         s.radio().stack.push(("FM", 0.3, 0.2));
         s.radio().power = own;
         s.run(3_000.0);
-        assert_eq!(s.press_tune(), [0.1], "premise: tuned here");
-        assert_eq!(s.on_radio().0, own, "premise: and given back");
         s
     }
     fn fails(&mut self, how: Fails) {
@@ -2980,7 +2984,8 @@ fn a_limit_makes_the_radios_own_power_nobody_elses() {
         for mode in [false, true] {
             for in_the_tune in [true, false] {
                 let what = format!("{model}, mode {mode}, in the Tune {in_the_tune}");
-                let mut s = Scene::tune_on(model, false, 0.9);
+                let mut s = Scene::before_a_tune(model, false, 0.9);
+                assert_eq!(s.eng().rf_power(), None, "premise, {what}");
                 s.limits(Some(0.95), None);
                 s.radio().stack.retain(|(name, ..)| *name != "PKTUSB");
                 s.eng().set_operating_mode("digital", false);
