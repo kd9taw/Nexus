@@ -26,6 +26,11 @@ const IC705: &str = "Caps dump for model: 3085\nModel name:\tIC-705\nMfg name:\t
 const IC7100: &str = "Caps dump for model: 3070\nModel name:\tIC-7100\nMfg name:\tIcom\n\
     Can get VFO:\tN\n\
     Set functions: NB COMP VOX TONE TSQL FBKIN ANF NR MN LOCK VSC AFC SCOPE RESUME TUNER \n";
+/// Its lines in Hamlib 4.6.5.
+const IC9700: &str = "Caps dump for model: 3081\nModel name:\tIC-9700\nMfg name:\tIcom\n\
+    Can get VFO:\tN\n\
+    Set functions: NB COMP VOX TONE TSQL SBKIN FBKIN ANF NR MON MN LOCK RIT AFC SATMODE SCOPE \
+    DUAL_WATCH TRANSCEIVE SPECTRUM SPECTRUM_HOLD SEND_MORSE SEND_VOICE_MEM OVF_STATUS \n";
 const TS2000: &str = "Caps dump for model: 2014\nModel name:\tTS-2000\nMfg name:\tKenwood\n\
     Can get VFO:\tN\n\
     Set functions: NB COMP VOX TONE TSQL FBKIN ANF NR MON LOCK BC RIT TUNER XIT BC2 \n";
@@ -241,6 +246,8 @@ fn radio(takes: Takes, caps: &'static str) -> Radio {
                         if (who == "Sub") == h.second { h.dial } else { h.other.dial },
                         u8::from(h.split)
                     ),
+                    // An IC-9700 is asked, before VFO B may key, whether it is in satellite mode.
+                    ("u", "SATMODE") if caps == IC9700 => "0\n".to_string(),
                     ("l" | "u" | "s" | "v", _) => "RPRT -11\n".to_string(),
                     _ => ok,
                 };
@@ -1570,8 +1577,8 @@ fn a_link_that_was_down_is_sent_the_repeater_again() {
 }
 
 /// ⛔ A frequency the radio never took, refused or not answered, leaves it on the dial it had, which
-/// Nexus then shows and the CAT line says. The shift and tone shown go out there, so that the radio
-/// transmits as shown, and no key is held up.
+/// Nexus then shows and the CAT line says. That dial is the repeater's that was left, which has its own
+/// shift and tone there again, so that the radio transmits as shown, and no key is held up.
 #[test]
 fn a_frequency_given_up_leaves_the_shift_and_tone_shown_on_the_dial_the_radio_stayed_on() {
     for (what, model, takes, caps) in RADIOS {
@@ -1602,8 +1609,9 @@ fn a_frequency_given_up_leaves_the_shift_and_tone_shown_on_the_dial_the_radio_st
             s.engine.lock().unwrap().set_tx_enabled(true);
             s.engine.lock().unwrap().set_ptt(true);
             s.steps_of(3, 20.0);
-            let here = (FIRST.0, SAME_BAND.1, SAME_BAND.2, SAME_BAND.3);
-            assert_eq!(first_over(&s, 0), Some(over_on(here)), "{what}");
+            assert_eq!(first_over(&s, 0), Some(over_on(FIRST)), "{what}");
+            let shown = s.transmits_on().0;
+            assert!((shown - 144.710).abs() < 1e-6, "{what}: shows {shown}");
             // Picked again, it goes out whole.
             s.engine.lock().unwrap().set_ptt(false);
             s.steps(2);
@@ -2041,11 +2049,12 @@ fn the_screen_is_told_where_a_repeater_the_radio_did_not_take_transmits() {
         s.steps(4);
         assert_eq!(said(&s), (None, 144.710), "{what}: the radio holds it");
 
-        // The frequency refused: the shift shown, on the dial shown.
+        // The frequency refused: still on the first repeater's dial, with that one's own shift.
         s.refuse(Some("F "));
         s.pick(SAME_BAND);
         s.steps_of(8, 20.0);
-        assert_eq!(said(&s), (None, 145.910), "{what}: the frequency");
+        assert_eq!(said(&s), (None, 144.710), "{what}: the frequency");
+        assert!((s.radio_transmits_on() - 144.710).abs() < 1e-6, "{what}");
 
         // Taken after all.
         s.refuse(None);

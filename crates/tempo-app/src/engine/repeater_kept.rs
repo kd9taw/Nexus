@@ -4,8 +4,8 @@
 //! Settings hold the one in force ([`Settings::rptr_memory_mhz`]). It stands while the dial moves within
 //! the band. Another band, another receiver or VFO, or another radio ends it, and it is kept
 //! ([`Settings::rptr_left`]) with the dial it was left on: back on exactly that frequency, it is in force
-//! again. The knob within a band picks
-//! none up, or turning past an old repeater would put its offset on.
+//! again. The knob turned past it within a band picks none up, or an old repeater would put its offset on.
+//! One jump onto it does: that is A or B at a radio that does not tell of it.
 //!
 //! So nothing here asks which receiver a dial is of, which many radios do not say. One set by hand in
 //! Settings is no frequency's, and stands everywhere.
@@ -90,7 +90,8 @@ impl KeptRepeaters {
             |left: &&LeftRepeater| same(left.0, to) && (how != Moved::Tuned || same(left.1, to));
         let own = s.rptr_left.iter().find(is).cloned();
         let stays = match how {
-            Moved::Knob => !crosses,
+            // Read more than 50 kHz away and then exactly there: a VFO key at the radio, not its knob.
+            Moved::Knob => !crosses && (own.is_none() || (to - from).abs() < 0.050_001),
             Moved::Tuned => !crosses && own.is_none(),
             Moved::Receiver => false,
         };

@@ -469,12 +469,53 @@ fn the_knob_within_a_band_picks_up_no_repeater() {
     let mut e = station();
     recall_the_machine(&mut e);
     recall(&mut e, 145.5, "simplex", 0, 0.0);
-    e.observe_rig_freq(146_940_000);
-    assert_eq!(e.fm_repeater_config().0, "simplex");
+    for khz in (146_900..=147_000).step_by(5) {
+        e.observe_rig_freq(khz * 1_000);
+        assert_eq!(e.fm_repeater_config().0, "simplex", "{khz}");
+    }
+    for khz in [146_990, 146_940, 146_890, 146_940] {
+        e.observe_rig_freq(khz * 1_000);
+        assert_eq!(e.fm_repeater_config().0, "simplex", "a step of 50 kHz");
+    }
     // Tuned there in Nexus, it is that repeater.
     e.set_frequency(145.6, "2m", "FM");
     e.set_frequency(MACHINE, "2m", "FM");
     assert_eq!(e.fm_repeater_config(), machine());
+}
+
+/// ⛔ One read that jumps exactly onto the frequency of a repeater left behind is A or B at a radio that
+/// does not tell of it, or that frequency typed there: the repeater is in force again.
+#[test]
+fn a_jump_onto_a_repeaters_frequency_brings_it_back() {
+    for from in [146.52, 145.5, 146.889] {
+        let mut e = station();
+        recall_the_machine(&mut e);
+        recall(&mut e, from, "simplex", 0, 0.0);
+        e.observe_rig_freq(146_939_000);
+        assert_eq!(e.fm_repeater_config().0, "simplex", "{from}: beside it");
+        read(&mut e, from);
+        e.observe_rig_freq(146_940_000);
+        assert_eq!(e.fm_repeater_config(), machine(), "{from}");
+        // …and one onto a simplex memory ends it.
+        read(&mut e, from);
+        assert_eq!(e.fm_repeater_config().0, "simplex", "{from}: back");
+    }
+}
+
+/// ⛔ The other receiver was turned off its memory, and A or B is pressed at a radio that names the
+/// one in use only after its dial was read: that second word changes nothing.
+#[test]
+fn a_press_told_after_the_jump_leaves_the_repeater_in_force() {
+    for (way, press) in PRESSES {
+        let mut e = first_receiver_on_the_machine(way);
+        press(&mut e, true, 146.52);
+        recall(&mut e, 146.52, "simplex", 0, 0.0);
+        read(&mut e, 146.55);
+        press(&mut e, false, MACHINE);
+        assert_eq!(e.fm_repeater_config(), machine(), "{way}");
+        press(&mut e, true, 146.55);
+        assert_eq!(e.fm_repeater_config().0, "simplex", "{way}: and back");
+    }
 }
 
 type Press = fn(&mut Engine, bool, f64);

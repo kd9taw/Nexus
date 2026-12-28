@@ -704,20 +704,27 @@ fn a_vfo_pressed_in_nexus_after_one_the_radio_did_not_name_is_keyed_where_shown(
 }
 
 /// ⛔ B is pressed in Nexus: the VFO left behind keeps no shift. A radio that never names its VFO would go
-/// out with it unseen, once A is pressed at the radio and its dial read as the knob's.
+/// out with it unseen, where A is pressed at the radio and turned before its dial is read. Read on the
+/// repeater's own frequency, A has the repeater again: shift and tone go out before the key.
 #[test]
 fn the_vfo_left_behind_in_nexus_keeps_no_shift() {
-    let mut s = with_two_receivers(("IC-705", 3085, Takes::Icom, IC705), 146.520);
-    let mark = s.mark();
-    s.press(true, false);
-    {
-        let h = s.radio.heard.lock().unwrap();
-        assert_eq!(h.other.shift, "None");
-        let at = |line: &str| h.lines[mark..].iter().position(|l| l == line);
-        assert!(at("R None").unwrap() < at("V VFOB").unwrap());
+    for at in [
+        ("IC-705", 3085, Takes::Icom, IC705),
+        ("IC-7100", 3070, Takes::Icom, IC7100),
+        ("IC-9700", 3081, Takes::Icom, IC9700),
+    ] {
+        let what = at.0;
+        let mut s = with_two_receivers(at, 146.520);
+        let mark = s.mark();
+        s.press(true, false);
+        {
+            let h = s.radio.heard.lock().unwrap();
+            assert_eq!(h.other.shift, "None", "{what}");
+            let at = |line: &str| h.lines[mark..].iter().position(|l| l == line);
+            assert!(at("R None").unwrap() < at("V VFOB").unwrap(), "{what}");
+        }
+        s.keys_as_shown(146.520, None, &format!("{what}, VFO B"));
+        s.press(false, true);
+        s.keys_as_shown(144.710, Some(1035), &format!("{what}, A at the radio"));
     }
-    s.keys_as_shown(146.520, None, "VFO B");
-    s.press(false, true);
-    s.keys_on_mhz(145.310, "VFO A, pressed at the radio");
-    s.shows_where_the_radio_transmits("VFO A, pressed at the radio");
 }
