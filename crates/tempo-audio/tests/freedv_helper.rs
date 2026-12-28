@@ -136,7 +136,10 @@ fn the_real_program_works_comes_back_and_goes() {
                     assert_eq!(a.asked, asked);
                     match a.what {
                         Received::Speech(s) => spoken += s.len(),
-                        Received::Heard(call) => heard.push(call),
+                        Received::Heard { text, uncertain } => {
+                            assert!(!uncertain, "a steady signal");
+                            heard.push(text);
+                        }
                         Received::Status(s) => {
                             done = true;
                             in_sync += usize::from(s.in_sync);
@@ -154,9 +157,36 @@ fn the_real_program_works_comes_back_and_goes() {
     assert!(heard.iter().all(|c| c == "KH8/W1AW"), "{heard:?}");
     assert_eq!(p.report().lost, [0, 0]);
 
+    // The station fades in the middle, for 0.1 to 3 s. That is nothing the program is ended for, and
+    // what is said about the call comes through.
+    let first = pid().expect("no program of ours");
+    let mut marked = 0;
+    for tenths in [1, 2, 4, 5, 10, 20, 30] {
+        let mut fading = [&air[..], &air[..]].concat();
+        fading[32_000..32_000 + tenths * 800].fill(0);
+        p.rx_reset().unwrap();
+        for some in fading.chunks(MODEM_SAMPLES) {
+            let sent = p.rx_audio(some);
+            let asked = sent.unwrap_or_else(|e| panic!("{e:?}, {tenths}: {:?}", p.report()));
+            let mut done = false;
+            wait_for("the status", || {
+                for a in p.take_received() {
+                    if let Received::Status(s) = a.what {
+                        done |= a.asked == asked;
+                        marked += usize::from(s.call_uncertain);
+                    }
+                }
+                let r = p.report();
+                assert_eq!(r.helper, Helper::Ready, "{tenths} tenths: {r:?}");
+                done.then_some(())
+            });
+        }
+    }
+    assert!(marked > 0, "no fade was one, so this proves nothing");
+    assert_eq!(pid(), Some(first), "it was started again");
+
     // A long day: 1,000 changes of frequency and 1,000 overs. The library says something on stderr
     // at each of them, and that must neither stop the program nor get it ended.
-    let first = pid().expect("no program of ours");
     for _ in 0..1_000 {
         p.rx_reset().unwrap();
         let asked = p.rx_audio(&[0; MODEM_SAMPLES]).unwrap();

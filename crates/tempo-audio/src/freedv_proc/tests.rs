@@ -31,23 +31,16 @@ mod answers {
     /// A program that is ready, without the program.
     fn ready(widening: bool) -> (State, Receiver<Vec<u8>>) {
         let mut s = State::new(TIMES);
-        let (stdin, frames) = channel();
-        s.run = Some(Run {
-            number: 0,
-            stdin,
-            unanswered: VecDeque::new(),
-            ready: None,
-            widening,
-            spoke: false,
-            asked: Some(0),
-            over: false,
-            rx_from: 0,
-            tx_from: 0,
-            credit: MODEM_SAMPLES,
-        });
+        let frames = started(&mut s, widening);
+        (s, frames)
+    }
+
+    fn started(s: &mut State, widening: bool) -> Receiver<Vec<u8>> {
+        let (run, frames) = Run::new(0, widening);
+        s.run = Some(run);
         let hello = s.send(HELLO, &[1, 0, 0]).unwrap();
         s.answer(READY, hello, &about(widening).encode()).unwrap();
-        (s, frames)
+        frames
     }
 
     fn about(widening: bool) -> Ready {
@@ -105,7 +98,6 @@ mod answers {
             ),
             (RX_AUDIO, &SILENCE, &[(RX_HEARD, b"W1AW\n")]),
             (RX_AUDIO, &SILENCE, &[(RX_SPEECH, &wide)]),
-            (RX_AUDIO, &SILENCE, &[(RX_STATUS, &with(0, 4))]),
             (RX_AUDIO, &SILENCE, &[(RX_STATUS, &with(1, 2))]),
             (RX_AUDIO, &SILENCE, &[(RX_STATUS, &not_a_number)]),
             (RX_AUDIO, &SILENCE, &[(RX_STATUS, &infinite)]),
@@ -199,9 +191,10 @@ mod answers {
     /// the receiver still held. A frame of silence that brings a minute of speech is a flood.
     #[test]
     fn speech_is_bounded_by_the_audio_sent() {
-        let (mut s, _frames) = ready(false);
+        let (mut s, sent) = ready(false);
         let mut frames = 0;
         for _ in 0..1_000 {
+            sent.try_iter().for_each(drop);
             let asked = s.send(RX_AUDIO, &SILENCE).unwrap();
             // At the pace of the radio, for ever.
             s.answer(RX_SPEECH, asked, &SPEECH).unwrap();
@@ -218,10 +211,11 @@ mod answers {
     /// Nobody takes them: the newest are kept.
     #[test]
     fn answers_nobody_takes_do_not_pile_up() {
-        let (mut s, _frames) = ready(false);
+        let (mut s, frames) = ready(false);
         s.run.as_mut().unwrap().over = true;
         let mut asked = 0;
         for _ in 0..MAX_KEPT + 50 {
+            frames.try_iter().for_each(drop);
             asked = s.send(TX_SPEECH, &SPEECH).unwrap();
             s.answer(TX_MODEM, asked, &SILENCE).unwrap();
         }
@@ -232,6 +226,11 @@ mod answers {
     fn proc(state: State) -> FreedvProc {
         FreedvProc {
             shared: Arc::new(Shared {
+                launch: Launch {
+                    program: Some("/no such folder/nexus-freedv".into()),
+                    args: vec![],
+                    widening: false,
+                },
                 state: Mutex::new(state),
                 changed: Condvar::new(),
             }),
@@ -314,6 +313,218 @@ mod answers {
         assert_eq!(kinds, [HELLO, TX_BEGIN, TX_SPEECH, TX_END, RX_AUDIO]);
     }
 
+    /// A later program may say more than this Nexus knows. What it says about the call goes with the
+    /// call, which comes before the status that tells it.
+    #[test]
+    fn unknown_bits_are_ignored_and_an_uncertain_call_is_marked() {
+        for first in 0..=u8::MAX {
+            let (mut s, _frames) = ready(false);
+            let asked = s.send(RX_AUDIO, &SILENCE).unwrap();
+            s.answer(RX_HEARD, asked, b"W1AW").unwrap();
+            let mut said = status();
+            said[0] = first;
+            s.answer(RX_STATUS, asked, &said).unwrap();
+            let uncertain = first & 4 != 0;
+            let heard = Received::Heard {
+                text: "W1AW".into(),
+                uncertain,
+            };
+            let status = Received::Status(Status {
+                in_sync: first & 1 != 0,
+                over_ended: first & 2 != 0,
+                call_uncertain: uncertain,
+                ..Status::default()
+            });
+            let got: Vec<Received> = s.received.drain(..).map(|a| a.what).collect();
+            assert_eq!(got, [heard, status], "{first:#010b}");
+        }
+    }
+
+    /// Finite, and still nothing a screen should show.
+    #[test]
+    fn wild_numbers_are_brought_into_range() {
+        for (snr_db, offset_hz, shown) in [
+            (3e38, -3e38, (99.0, -4_000.0)),
+            (-3e38, 3e38, (-99.0, 4_000.0)),
+            (-7.5, 12.5, (-7.5, 12.5)),
+        ] {
+            let (mut s, _frames) = ready(false);
+            let asked = s.send(RX_AUDIO, &SILENCE).unwrap();
+            let said = Status {
+                snr_db,
+                offset_hz,
+                ..Status::default()
+            };
+            s.answer(RX_STATUS, asked, &said.encode()).unwrap();
+            let Received::Status(got) = s.received[0].what else {
+                panic!("{:?}", s.received);
+            };
+            assert_eq!((got.snr_db, got.offset_hz), shown);
+        }
+    }
+
+    /// It answers without reading, so nothing is without an answer while its pipe stands still.
+    #[test]
+    fn what_waits_for_the_pipe_is_bounded() {
+        let (mut s, frames) = ready(false);
+        let mut sent = 0;
+        while let Ok(asked) = s.send(RX_AUDIO, &SILENCE) {
+            s.answer(RX_STATUS, asked, &status()).unwrap();
+            sent += 1;
+            assert!(sent <= MAX_WAITING, "no end to it");
+        }
+        assert_eq!(s.send(RX_AUDIO, &SILENCE), Err(NotSent::Behind));
+        assert!(s.run.as_ref().unwrap().unanswered.is_empty());
+        frames.try_iter().for_each(drop);
+        s.send(RX_AUDIO, &SILENCE).unwrap();
+    }
+
+    /// As many frames as may wait, and it is still asked for a sign of life: one that works answers
+    /// and is left alone, one that does not is found out.
+    #[test]
+    fn it_is_asked_also_when_it_is_far_behind() {
+        for works in [true, false] {
+            let (mut s, frames) = ready(false);
+            while s.send(TX_BEGIN, b"W1AW").is_ok() {}
+            s.tick();
+            let last = frames.try_iter().last().unwrap();
+            assert_eq!(last[0], PING);
+            if works {
+                s.answer(PONG, s.sequence, &[0; 8]).unwrap();
+            }
+            for _ in 0..TIMES.answer_ticks {
+                s.tick();
+            }
+            assert_eq!(s.run.is_some(), works);
+        }
+    }
+
+    /// Too far behind to be told of a change of frequency: what waits and what still comes belong to
+    /// the old one all the same.
+    #[test]
+    fn a_reset_that_is_refused_still_drops_the_old_answers() {
+        let (s, _frames) = ready(false);
+        let p = proc(s);
+        let taken = p.rx_audio(&[0; 80]).unwrap();
+        let late = p.rx_audio(&[0; 80]).unwrap();
+        let mut s = p.shared.lock();
+        s.answer(RX_STATUS, taken, &status()).unwrap();
+        while s.send(PING, &[]).is_ok() && s.run.as_ref().unwrap().unanswered.len() < MAX_UNANSWERED
+        {
+        }
+        drop(s);
+        assert_eq!(p.rx_reset(), Err(NotSent::Behind));
+        assert_eq!(p.take_received(), []);
+        p.shared.lock().answer(RX_STATUS, late, &status()).unwrap();
+        assert_eq!(p.take_received(), []);
+    }
+
+    /// How a program stops, and which try comes after it (0: none, it stays off). The three
+    /// sentences at [`State::fail`], one case or more for each.
+    #[test]
+    fn it_goes_off_when_it_dies_in_every_over_and_not_when_it_dies_once_a_day() {
+        // Long after it was ready, or soon.
+        for (long, how, tries) in [
+            // At once, again and again.
+            (false, "rrrr", [1, 2, 3, 0]),
+            (false, "oooo", [1, 2, 3, 0]),
+            // Once a day while it receives.
+            (true, "rrrr", [1, 1, 1, 1]),
+            // In every over, or before the last audio of every over, however far apart they are.
+            (true, "oooo", [1, 2, 3, 0]),
+            (true, "eeee", [1, 2, 3, 0]),
+            // Once a day in an over, after others that were carried to their end.
+            (true, "cccc", [1, 1, 1, 1]),
+            (true, "oocr", [1, 2, 1, 1]),
+        ] {
+            let mut s = State::new(TIMES);
+            s.times.healthy = Duration::from_secs(if long { 0 } else { 3_600 });
+            let p = proc(s);
+            let mut got = Vec::new();
+            for c in how.chars() {
+                let _frames = started(&mut p.shared.lock(), false);
+                if c == 'c' {
+                    p.tx_begin("W1AW").unwrap();
+                    let end = p.tx_end().unwrap();
+                    p.shared.lock().answer(TX_EOO, end, &EOO).unwrap();
+                }
+                if c != 'r' {
+                    p.tx_begin("W1AW").unwrap();
+                }
+                if c == 'e' {
+                    p.tx_end().unwrap();
+                }
+                p.shared.lock().fail(Stopped::Ended, "");
+                let r = p.report();
+                assert_eq!((r.tries, r.attempt > 0), (3, true));
+                got.push(if r.helper == Helper::GaveUp {
+                    assert_eq!(r.attempt, r.tries, "what the screen says of it");
+                    0
+                } else {
+                    r.attempt
+                });
+            }
+            assert_eq!(got, tries, "{how} long {long}");
+        }
+        // The days on which it only receives do not make the overs forgotten.
+        let mut s = State::new(TIMES);
+        s.times.healthy = Duration::ZERO;
+        let p = proc(s);
+        for c in "orororo".chars() {
+            assert_ne!(p.report().helper, Helper::GaveUp);
+            let _frames = started(&mut p.shared.lock(), false);
+            if c == 'o' {
+                p.tx_begin("W1AW").unwrap();
+            }
+            p.shared.lock().fail(Stopped::Ended, "");
+        }
+        assert_eq!(p.report().helper, Helper::GaveUp);
+        // And whoever asks for a new start gets all the tries again.
+        p.start_again();
+        let _frames = started(&mut p.shared.lock(), false);
+        p.tx_begin("W1AW").unwrap();
+        p.shared.lock().fail(Stopped::Ended, "");
+        assert_eq!(p.report().attempt, 1);
+    }
+
+    /// The reason is there before the program can notice that nobody reads its stderr any more. It
+    /// ends of that, and the end would be taken for the reason.
+    #[test]
+    fn too_much_on_stderr_is_reported_before_the_pipe_closes() {
+        struct Flood(Arc<Shared>);
+        impl Read for Flood {
+            fn read(&mut self, to: &mut [u8]) -> std::io::Result<usize> {
+                to.fill(b'\n');
+                Ok(to.len())
+            }
+        }
+        impl Drop for Flood {
+            fn drop(&mut self) {
+                self.0.fail(0, Stopped::Ended, "");
+            }
+        }
+        let (s, _frames) = ready(false);
+        let p = proc(s);
+        let flood = Flood(p.shared.clone());
+        watch_stderr(flood, &p.shared, 0, &Mutex::new(Said::default()));
+        assert_eq!(p.report().stopped, Some(Stopped::Wrong));
+    }
+
+    /// The system refused the thread that starts the program. Asked again, it is made.
+    #[test]
+    fn starting_again_works_without_a_supervisor() {
+        let mut s = State::new(TIMES);
+        s.helper = Helper::GaveUp;
+        let p = proc(s);
+        p.start_again();
+        let start = Instant::now();
+        while p.report().helper == Helper::Starting {
+            assert!(start.elapsed() < Duration::from_secs(60), "for ever");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(p.report().helper, Helper::Absent);
+    }
+
     /// Text for the screen is one short line, whatever was sent.
     #[test]
     fn words_are_made_fit_to_show() {
@@ -377,6 +588,7 @@ fn it_uses_nothing_that_could_key_a_radio() {
     let expected = [
         "crate::proc_util::assign_kill_on_close_job",
         "crate::proc_util::bundled_candidates",
+        "crate::proc_util::child_has_ended",
         "crate::proc_util::orphan_ledger::forget",
         "crate::proc_util::orphan_ledger::record",
         "tempo_core::applog::info",
@@ -529,6 +741,20 @@ mod unix {
             it.all_gone();
             assert_eq!(it.pids().len(), 1, "{name}");
         }
+    }
+
+    /// A program of its own holds its pipes, so that they tell nothing. It is asked for a sign of life
+    /// once an hour here, so only a look at the program itself can show it.
+    #[test]
+    fn an_exit_is_noticed_although_a_child_holds_the_pipes() {
+        let script = format!("{GREET}; sleep 30 & exit 3");
+        let it = StandIn::new("child", &script, quiet());
+        it.until(Helper::Ready);
+        let start = Instant::now();
+        let report = it.until(Helper::Restarting);
+        assert_eq!(report.stopped, Some(Stopped::Ended));
+        let took = start.elapsed();
+        assert!(took < Duration::from_secs(15), "{took:?}, by the child");
     }
 
     /// Before it is greeted as well as after, and while the caller has sent it nothing.
@@ -755,6 +981,23 @@ mod unix {
         });
         assert_eq!((report.helper, report.attempt), (Helper::Absent, 0));
 
+        // The system says "not found" of this one too: what it needs to run is missing.
+        let dir = folder("no-loader");
+        let there = dir.join(NAME);
+        write_program(&there, "#!/no/such/loader\n");
+        let launch = Launch {
+            program: Some(there),
+            args: vec![],
+            widening: false,
+        };
+        let proc = FreedvProc::with(launch, Times { restart, ..quiet() });
+        let report = wait_for("its failure", || {
+            Some(proc.report()).filter(|r| r.helper == Helper::GaveUp)
+        });
+        assert_eq!(report.stopped, Some(Stopped::NotStarted));
+        assert!(!report.last_words.is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
+
         let left_out = "echo 'built without the FreeDV library' >&2; exit 2";
         let it = StandIn::new("left-out", left_out, Times { restart, ..quiet() });
         let report = it.until(Helper::Absent);
@@ -836,12 +1079,25 @@ mod unix {
         assert_eq!(std::fs::read_link(of.join("cwd")).unwrap(), Path::new("/"));
     }
 
-    /// Set for the two tests below when they play Nexus: the folder to work in.
+    /// Written by a shell of its own: a program another test is starting could otherwise hold the
+    /// file open for writing, and then the system does not start it.
+    fn write_program(at: &Path, script: &str) {
+        let write = r#"printf %s "$1" > "$2" && chmod 755 "$2""#;
+        let status = tempo_core::process::command("/bin/sh")
+            .args(["-c", write, "sh", script])
+            .arg(at)
+            .status();
+        assert!(status.unwrap().success());
+    }
+
+    /// Set for the two tests below when they play Nexus: the folder to work in, and how many
+    /// milliseconds after FreeDV was closed it quits.
     const PLAY: &str = "NEXUS_FREEDV_TEST_FOLDER";
+    const QUIT: &str = "NEXUS_FREEDV_TEST_QUIT";
 
     #[test]
-    #[ignore = "plays the Nexus that is killed, for the test below"]
-    fn play_a_nexus_that_is_killed() {
+    #[ignore = "plays the Nexus that is killed or quits, for the test below"]
+    fn play_a_nexus_that_goes() {
         let Some(dir) = std::env::var_os(PLAY).map(PathBuf::from) else {
             return;
         };
@@ -856,6 +1112,12 @@ mod unix {
             (proc.report().helper == Helper::Ready).then_some(())
         });
         std::fs::write(dir.join("ready"), "").unwrap();
+        if let Ok(ms) = std::env::var(QUIT) {
+            drop(proc);
+            std::thread::sleep(Duration::from_millis(ms.parse().unwrap()));
+            crate::proc_util::kill_leftover_daemons();
+            std::process::exit(0);
+        }
         std::thread::sleep(PATIENCE * 2);
     }
 
@@ -867,50 +1129,74 @@ mod unix {
         }
     }
 
-    /// Nexus is killed and can end nothing any more. A program that works ends with its stdin
-    /// (`tests/freedv_helper.rs`). One that is stuck lives on, and the next Nexus ends it.
+    /// One that works ends with its stdin (`tests/freedv_helper.rs`). This one is stuck: it reads
+    /// nothing and does not end when it is asked to. Nexus is killed, or FreeDV is closed and Nexus
+    /// quits before, while and after it is waited for: whatever is left of it, the next Nexus ends.
     #[test]
     fn a_stuck_one_does_not_outlive_nexus_for_long() {
-        let dir = folder("orphan");
-        // Written by a shell of its own: a program another test is starting could otherwise hold
-        // the file open for writing, and then the system does not start it.
-        let script = format!(
-            "#!/bin/sh\necho $$ >> {}/pids\n{GREET}\nwhile :; do sleep 0.1; done\n",
-            dir.display()
-        );
-        let status = tempo_core::process::command("/bin/sh")
-            .args([
-                "-c",
-                r#"printf %s "$1" > "$2" && chmod 755 "$2""#,
-                "sh",
-                &script,
-            ])
-            .arg(dir.join(NAME))
-            .status()
-            .unwrap();
-        assert!(status.success());
-        let play = |test: &str| {
-            tempo_core::process::command(std::env::current_exe().unwrap())
-                .args(["--ignored", "--exact"])
-                .arg(format!("freedv_proc::tests::unix::{test}"))
-                .env(PLAY, &dir)
+        for quit in [None, Some(0), Some(50), Some(300), Some(600), Some(3_000)] {
+            let dir = folder(&format!("orphan-{quit:?}"));
+            let pids_file = dir.join("pids");
+            let script = format!(
+                "#!/bin/sh\ntrap '' TERM\necho $$ >> '{}'\n{GREET}\nwhile :; do sleep 0.1; done\n",
+                pids_file.display()
+            );
+            write_program(&dir.join(NAME), &script);
+            let play = |test: &str| {
+                let mut nexus = tempo_core::process::command(std::env::current_exe().unwrap());
+                if let Some(ms) = quit {
+                    nexus.env(QUIT, ms.to_string());
+                }
+                nexus
+                    .args(["--ignored", "--exact"])
+                    .arg(format!("freedv_proc::tests::unix::{test}"))
+                    .env(PLAY, &dir)
+                    .stdout(Stdio::null())
+                    .spawn()
+                    .unwrap()
+            };
+            let mut nexus = play("play_a_nexus_that_goes");
+            wait_for("the first Nexus", || {
+                dir.join("ready").exists().then_some(())
+            });
+            let [pid] = pids(&dir)[..] else {
+                panic!("{:?}", pids(&dir));
+            };
+            if quit.is_none() {
+                assert!(play("play_the_next_nexus").wait().unwrap().success());
+                assert!(alive(pid), "a second Nexus ended the program of the first");
+                nexus.kill().unwrap();
+            }
+            nexus.wait().unwrap();
+            if quit.is_none() {
+                std::thread::sleep(Duration::from_millis(300));
+                assert!(alive(pid), "it was not stuck, so this proves nothing");
+            }
+            // Long after closing it is gone and off the ledger: nothing is left to the next Nexus.
+            if quit == Some(3_000) {
+                assert!(!alive(pid), "it was never ended");
+                assert!(!dir.join(format!("ledger/{pid}.pid")).exists());
+            }
+            // A record whose number has gone to a program that is not ours.
+            let mut other = tempo_core::process::command("sleep")
+                .arg("600")
                 .stdout(Stdio::null())
+                .stderr(Stdio::null())
                 .spawn()
-                .unwrap()
-        };
-        let mut nexus = play("play_a_nexus_that_is_killed");
-        wait_for("the first Nexus", || {
-            dir.join("ready").exists().then_some(())
-        });
-        nexus.kill().unwrap();
-        nexus.wait().unwrap();
-        let [pid] = pids(&dir)[..] else {
-            panic!("{:?}", pids(&dir));
-        };
-        std::thread::sleep(Duration::from_millis(300));
-        assert!(alive(pid), "it was not stuck, so this proves nothing");
-        assert!(play("play_the_next_nexus").wait().unwrap().success());
-        wait_for("its end", || (!alive(pid)).then_some(()));
-        std::fs::remove_dir_all(&dir).unwrap();
+                .unwrap();
+            let record = dir.join(format!("ledger/{}.pid", other.id()));
+            std::fs::write(&record, format!("{} {NAME}", nexus.id())).unwrap();
+
+            assert!(play("play_the_next_nexus").wait().unwrap().success());
+            wait_for(&format!("its end, {quit:?}"), || {
+                (!alive(pid)).then_some(())
+            });
+            assert!(other.try_wait().unwrap().is_none(), "it ended another's");
+            other.kill().unwrap();
+            other.wait().unwrap();
+            let left = std::fs::read_dir(dir.join("ledger")).unwrap().count();
+            assert_eq!(left, 0, "records left, {quit:?}");
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
     }
 }

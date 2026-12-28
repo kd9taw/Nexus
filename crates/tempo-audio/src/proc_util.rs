@@ -356,6 +356,29 @@ pub fn assign_kill_on_close_job(child: &std::process::Child) -> isize {
     }
 }
 
+/// Has this child of ours ended? With `wait`: wait until it has. Unlike `Child::try_wait` and `wait`
+/// this leaves it a zombie, so its number stays its own until one of those is called, and may still
+/// stand in the [`orphan_ledger`]. For a child that has not been waited for; `true` when there is none.
+#[cfg(unix)]
+pub(crate) fn child_has_ended(pid: u32, wait: bool) -> bool {
+    let options = libc::WEXITED | libc::WNOWAIT | if wait { 0 } else { libc::WNOHANG };
+    loop {
+        // SAFETY: an all-zero siginfo_t is a valid one, and it outlives the call that fills it.
+        let (done, info) = unsafe {
+            let mut info: libc::siginfo_t = std::mem::zeroed();
+            let done = libc::waitid(libc::P_PID, pid as libc::id_t, &mut info, options);
+            (done, info)
+        };
+        if done == 0 {
+            // Left at 0 when it is still running.
+            return info.si_signo != 0;
+        }
+        if std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
+            return true;
+        }
+    }
+}
+
 /// Startup half of the Unix orphan guarantee: remember where the PID ledger lives and kill
 /// any rigctld/rotctld a PREVIOUS, now-dead Nexus left running (see [`orphan_ledger`]).
 /// Call once, before the first daemon spawn, so a stale daemon's serial/TCP ports are free
