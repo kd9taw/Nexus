@@ -179,6 +179,8 @@ interface Props {
   /** Opens Settings at a deep-link target (settings/registry). Absent where there is no Settings
    *  to open, and the LoTW signpost is not drawn. */
   onOpenSettings?: (where: string) => void
+  /** Open the Logbook in a window of its own. Absent in that window, and where there are no windows. */
+  onPopOut?: () => void
 }
 
 interface DraftQso {
@@ -394,6 +396,32 @@ function LogSub() {
   )
 }
 
+type RadioFields = Pick<DraftQso, 'band' | 'freq' | 'mode'>
+
+/** A new contact's form with nothing typed; its band, frequency and mode are the radio's. */
+const EMPTY_DRAFT: Omit<DraftQso, keyof RadioFields> = {
+  call: '',
+  grid: '',
+  rstSent: '',
+  rstRcvd: '',
+  name: '',
+  qth: '',
+  comment: '',
+  notes: '',
+  whenDate: '',
+  whenTime: '',
+  endTime: '',
+  state: '',
+  txPower: '',
+  parkTheirRef: '',
+  parkMyRef: '',
+  iota: '',
+  myGrid: '',
+  myRig: '',
+  qslSentVia: '',
+  qslCard: '',
+}
+
 export function Logbook({
   defaultBand,
   defaultFreqMhz,
@@ -407,6 +435,7 @@ export function Logbook({
   activation,
   lotwSetUp,
   onOpenSettings,
+  onPopOut,
 }: Props) {
   // The desktop asks `LogSource` for the pages of the list it shows (below, after the sort and
   // search state they are cut by). The source follows `logTick`, so the list moves when the log
@@ -424,31 +453,11 @@ export function Logbook({
   const sizeStatus = useLogStatus(LOG_SIZE)
   const sizeCurrent = sizeStatus === undefined || sizeStatus.state === 'current'
   const [showForm, setShowForm] = useState(false)
-  const [draft, setDraft] = useState<DraftQso>(() => ({
-    call: '',
-    grid: '',
-    band: defaultBand,
-    freq: defaultFreqMhz.toFixed(4),
-    mode: defaultMode,
-    rstSent: '',
-    rstRcvd: '',
-    name: '',
-    qth: '',
-    comment: '',
-    notes: '',
-    whenDate: '',
-    whenTime: '',
-    endTime: '',
-    state: '',
-    txPower: '',
-    parkTheirRef: '',
-    parkMyRef: '',
-    iota: '',
-    myGrid: '',
-    myRig: '',
-    qslSentVia: '',
-    qslCard: '',
-  }))
+  // What a new contact takes from the radio, as the boxes hold it.
+  const radioNow: RadioFields = { band: defaultBand, freq: defaultFreqMhz.toFixed(4), mode: defaultMode }
+  const [draft, setDraft] = useState<DraftQso>(() => ({ ...EMPTY_DRAFT, ...radioNow }))
+  // The three as they stand in a new contact's form since one of them was changed by hand; null until then.
+  const byHand = useRef<RadioFields | null>(null)
   const [err, setErr] = useState<string | null>(null)
   // Operators present in the log (#25) — drives whether the per-operator export is offered.
   // Recomputed when the log size changes, which is when a new operator can first appear.
@@ -993,6 +1002,9 @@ export function Logbook({
   const setField = (k: keyof DraftQso, v: string) => {
     setErr(null)
     setDraft((prev) => ({ ...prev, [k]: v }))
+    if (!editing && (k === 'band' || k === 'freq' || k === 'mode')) {
+      byHand.current = { band: draft.band, freq: draft.freq, mode: draft.mode, [k]: v }
+    }
   }
   // Marks the time box while what is in it is not a 24-hour UTC time; saving then refuses.
   const whenTimeBad = draft.whenTime.trim() !== '' && parseUtcTime(draft.whenTime) === null
@@ -1098,10 +1110,34 @@ export function Logbook({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per handoff (`ts` is its nonce)
   }, [focusCall])
 
+  // A NEW CONTACT IS WHERE THE RADIO IS, UNTIL ITS CALL IS TYPED. The Logbook in a window of its own stays open for hours,
+  // its form too, while the radio moves; the form kept the band, frequency and mode of when it opened, and the contact
+  // went in the log on those. So the three follow the radio while the form is open for a new contact, and stand still
+  //   · from the first letter of the call: that contact is being made on what the boxes say. A call taken out to be typed
+  //     again leaves them as they are; only the radio's next move is followed;
+  //   · once one of the three is changed by hand: all three, for as long as this Logbook is on screen. A run of old
+  //     contacts stays on the band typed for it, over every contact logged, the form closed and opened, and one of them
+  //     corrected on the way. What was changed is remembered (`byHand`), not told from the values: a band typed back to
+  //     the radio's was typed too;
+  //   · always, for a contact being corrected.
+  // The time is not held here: both boxes empty is the moment the contact is logged.
+  const follow = () => {
+    if (!editing && !byHand.current && !draft.call.trim()) setDraft((prev) => ({ ...prev, ...radioNow }))
+  }
+  useEffect(() => {
+    if (showForm) follow()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- on the radio's move only, never on a box's
+  }, [radioNow.band, radioNow.freq, radioNow.mode])
+  const openForm = () => {
+    follow()
+    setShowForm(true)
+  }
   const cancelForm = () => {
     setShowForm(false)
     setEditing(null)
     setErr(null)
+    // A correction leaves nothing of its contact behind, saved or not: the next Log QSO is a new contact.
+    if (editing) setDraft({ ...EMPTY_DRAFT, ...(byHand.current ?? radioNow) })
   }
 
   // Manual (re-)push of one logged QSO to QRZ — the VERIFICATION path: push a
@@ -1161,10 +1197,10 @@ export function Logbook({
   // Remove the duplicate a missed replace created — permanent, and only ever the record QRZ
   // itself reported adding.
   const onCorrectQrzRecover = async () => {
-    if (!qrzFix) return
+    if (!qrzFix?.result) return
     setQrzFix({ ...qrzFix, phase: 'recovering' })
     try {
-      const said = await qrzCorrectUndoMiss()
+      const said = await qrzCorrectUndoMiss(qrzFix.result.message)
       setQrzFix({ ...qrzFix, phase: 'done', text: said, result: null })
       pushToast(said, 'success', 7000)
     } catch (e) {
@@ -2341,12 +2377,7 @@ export function Logbook({
         startEdit(answer.current.row, editing.key, { id: ref.id, editKey: answer.current.editKey })
         return
       }
-      if (answer.kind === 'gone') {
-        cancelForm()
-        return
-      }
       cancelForm()
-      setDraft((prev) => ({ ...prev, call: '', grid: '', rstSent: '', rstRcvd: '', name: '', qth: '', comment: '', notes: '', whenDate: '', whenTime: '', endTime: '', state: '', txPower: '', parkTheirRef: '', parkMyRef: '', iota: '', myGrid: '', myRig: '', qslSentVia: '', qslCard: '' }))
       return
     }
     const snap = await withErrorToast(() => logQso(record, undefined, iotaPrefill.taken), t('logbook.form.logFailed'))
@@ -3104,6 +3135,12 @@ export function Logbook({
         )}
         {tray === 'tools' && (
           <>
+          {/* In the tray, not on the toolbar: even the glyph alone put the Spanish toolbar on a second line at 1366 px. */}
+          {onPopOut && (
+            <button type="button" className="export-btn log-popout" onClick={onPopOut} title={t('logbook.popOut.title')}>
+              {t('logbook.popOut.label')}
+            </button>
+          )}
           <button
             type="button"
             className="export-btn"
@@ -3311,7 +3348,7 @@ export function Logbook({
             <button
               type="button"
               className="export-btn"
-              onClick={() => (showForm ? cancelForm() : setShowForm(true))}
+              onClick={() => (showForm ? cancelForm() : openForm())}
             >
               {showForm ? t('logbook.form.close') : t('logbook.form.open')}
             </button>

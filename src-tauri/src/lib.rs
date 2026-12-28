@@ -38124,6 +38124,8 @@ fn panel_default_inner(slug: &str) -> (f64, f64) {
         // The Spots board: its nine columns need 740 CSS px (`PANEL_NATURAL`), so it opens wider
         // than the generic 760, leaving the comment column room, at the generic height.
         "spots" => (960.0, 660.0),
+        // The Logbook: its toolbar on one line (English, from 1240 wide) over a screenful of contacts.
+        "logbook" => (1280.0, 720.0),
         "waterfall" => (900.0, 300.0), // a wide, short monitoring strip
         // The received-picture viewer. Opens big enough to show the widest raster Nexus
         // decodes (PD-290 is 800×616) at 1:1 with its details strip beside the picture,
@@ -38212,6 +38214,7 @@ async fn open_panel_window(
         "dxped" => "Nexus — DXpeditions".to_string(),
         "needed" => "Nexus — Needed".to_string(),
         "spots" => "Nexus — Spots".to_string(),
+        "logbook" => "Nexus — Logbook".to_string(),
         "operate" => "Nexus — Operate".to_string(),
         // The contest screen's scoreboard, for whichever contest is picked.
         "fieldday" => "Nexus — Contest".to_string(),
@@ -52145,8 +52148,12 @@ fn qrz_push_qso_impl(
 /// opens, and still names only the one record QRZ reported adding. If the key was cleared, the
 /// delete is refused before anything is sent, never sent with the station-wide key, and the
 /// authority stays for another go.
-static QRZ_CORRECT_MISS: std::sync::Mutex<Option<(tempo_core::qrz::QrzMissRecovery, String)>> =
-    std::sync::Mutex::new(None);
+///
+/// One for each miss, under the message that reported it: that message names the record and its
+/// QRZ log id, so two windows that each hold a miss each remove the one they show.
+static QRZ_CORRECT_MISS: std::sync::Mutex<
+    std::collections::BTreeMap<String, (tempo_core::qrz::QrzMissRecovery, String)>,
+> = std::sync::Mutex::new(std::collections::BTreeMap::new());
 
 /// No key for the correction, in the same sentence the push path uses.
 const QRZ_CORRECT_NO_KEY: &str =
@@ -52250,8 +52257,12 @@ fn qrz_correct_apply_with(
     let mut can_recover = false;
     if let tempo_core::qrz_correct::Outcome::MissedAndDuplicated { recovery, .. } = &outcome {
         can_recover = recovery.is_some();
-        *QRZ_CORRECT_MISS.lock().unwrap_or_else(|e| e.into_inner()) =
-            recovery.clone().map(|r| (r, user));
+        if let Some(r) = recovery.clone() {
+            QRZ_CORRECT_MISS
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(message.clone(), (r, user));
+        }
     }
     // The sentence has already been through `scrub_key`, so it is safe to keep.
     let level = if outcome.is_success() {
@@ -52271,11 +52282,12 @@ fn qrz_correct_apply_with(
 /// to QRZ**, and it can only ever name the record QRZ itself reported adding in this session.
 ///
 /// QRZ's delete is permanent and has no undo, so the authority is consumed: a second press finds
-/// the slot empty and refuses rather than aiming at whatever is there now.
+/// nothing under its message and refuses rather than aiming at another miss.
 #[tauri::command]
-async fn qrz_correct_undo_miss() -> Result<String, String> {
+async fn qrz_correct_undo_miss(message: String) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
         qrz_correct_undo_miss_with(
+            &message,
             &read_keychain_secret,
             &propagation::live::qrz::LogbookApi {
                 app_version: env!("CARGO_PKG_VERSION"),
@@ -52287,15 +52299,16 @@ async fn qrz_correct_undo_miss() -> Result<String, String> {
 }
 
 /// [`qrz_correct_undo_miss`]'s body, with the keychain reached through `read` and QRZ through
-/// `qrz`.
+/// `qrz`. `message` is the one [`qrz_correct_apply_with`] reported the miss with.
 fn qrz_correct_undo_miss_with(
+    message: &str,
     read: &dyn Fn(&str) -> Result<Option<String>, String>,
     qrz: &dyn tempo_core::qrz_correct::QrzLogbook,
 ) -> Result<String, String> {
     let (recovery, user) = QRZ_CORRECT_MISS
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .take()
+        .remove(message)
         .ok_or_else(|| {
             "There is no duplicate for Nexus to remove. Nexus can only delete a record QRZ \
              reported adding during this session; anything else has to be removed in the QRZ \
@@ -52306,7 +52319,10 @@ fn qrz_correct_undo_miss_with(
         Ok(key) => key,
         Err(e) => {
             // Nothing was sent: the duplicate is still there, so keep the authority.
-            *QRZ_CORRECT_MISS.lock().unwrap_or_else(|e| e.into_inner()) = Some((recovery, user));
+            QRZ_CORRECT_MISS
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(message.to_string(), (recovery, user));
             return Err(e);
         }
     };
@@ -52319,7 +52335,10 @@ fn qrz_correct_undo_miss_with(
         Err(msg) => {
             // The delete did not happen, so put the authority back — the duplicate is still
             // there and the operator will want another go.
-            *QRZ_CORRECT_MISS.lock().unwrap_or_else(|e| e.into_inner()) = Some((recovery, user));
+            QRZ_CORRECT_MISS
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(message.to_string(), (recovery, user));
             conn_log("QRZ Logbook", "error", msg.clone());
             Err(msg)
         }
@@ -67845,6 +67864,27 @@ mod tests {
             crate::panel_default_inner("")
         );
         assert_ne!(crate::panel_min_inner("spots"), crate::panel_min_inner(""));
+    }
+
+    /// The Logbook's window (`?panel=logbook`): its own name in the title bar and the taskbar, and it
+    /// opens wide enough for its toolbar. It drags down to the generic smallest size, where the page
+    /// scales itself to fit.
+    #[test]
+    fn the_logbook_window_has_its_own_title_and_opening_size() {
+        let src = include_str!("lib.rs");
+        let start = src
+            .find("\nasync fn open_panel_window(")
+            .expect("open_panel_window is defined");
+        let rest = &src[start + 1..];
+        let open = &rest[..rest.find("\n}\n").expect("the end of the function")];
+        assert!(
+            open.contains("\"logbook\" => \"Nexus — Logbook\".to_string(),"),
+            "the Logbook window says what it is in its title bar"
+        );
+        assert_ne!(
+            crate::panel_default_inner("logbook"),
+            crate::panel_default_inner("")
+        );
     }
 
     /// ⭐ Removing the newest contest contact, clearing every one, and editing one, reach the app
@@ -90918,9 +90958,12 @@ mod qrz_profile_key_tests {
         fn delete_missed_replace(
             &self,
             key: &str,
-            _recovery: &tempo_core::qrz::QrzMissRecovery,
+            recovery: &tempo_core::qrz::QrzMissRecovery,
         ) -> Result<String, String> {
             self.sent.borrow_mut().push(("delete", key.to_string()));
+            self.sent
+                .borrow_mut()
+                .push(("deleted", recovery.logid().to_string()));
             Ok("RESULT=OK&COUNT=1".into())
         }
     }
@@ -90956,16 +90999,16 @@ mod qrz_profile_key_tests {
             .switch_station_profile(HOME_STATION_PROFILE)
             .unwrap();
 
-        assert!(qrz_correct_undo_miss_with(&keychain(&[]), &qrz).is_err());
+        assert!(qrz_correct_undo_miss_with(&replaced.message, &keychain(&[]), &qrz).is_err());
         assert!(qrz.keys("delete").is_empty(), "no key: nothing is sent");
         let station_only = keychain(&[(QRZ_LOGBOOK_KEYCHAIN_USER, STATION_KEY)]);
-        assert!(qrz_correct_undo_miss_with(&station_only, &qrz).is_err());
+        assert!(qrz_correct_undo_miss_with(&replaced.message, &station_only, &qrz).is_err());
         assert!(
             qrz.keys("delete").is_empty(),
             "the park key gone: never sent with the station key"
         );
 
-        qrz_correct_undo_miss_with(&keys, &qrz).expect("the authority was kept");
+        qrz_correct_undo_miss_with(&replaced.message, &keys, &qrz).expect("the authority was kept");
         assert_eq!(qrz.keys("replace"), vec![PARK_KEY.to_string()]);
         assert_eq!(
             qrz.keys("delete"),
@@ -90973,10 +91016,51 @@ mod qrz_profile_key_tests {
             "on Home, the delete still goes into the park call's book"
         );
         assert!(
-            qrz_correct_undo_miss_with(&keys, &qrz).is_err(),
+            qrz_correct_undo_miss_with(&replaced.message, &keys, &qrz).is_err(),
             "the authority is used up"
         );
         assert_eq!(qrz.keys("delete").len(), 1);
+    }
+
+    /// ⭐ Two windows each hold a missed correction: "Delete the duplicate" in either removes the
+    /// record its own message names, whichever was reported last, and a second press removes none.
+    #[test]
+    fn two_missed_replaces_each_remove_their_own_duplicate() {
+        let (engine, park) = station_with_a_park_profile();
+        let keys = every_key(&park);
+        engine_lock(&engine).switch_station_profile(&park).unwrap();
+        let miss = |call: &str, logid: &str| {
+            let mut rec = logged_under(Some("KD9TAW/P"));
+            rec.call = call.into();
+            rec.mode = "USB".into();
+            rec.freq_mhz = 14.250;
+            let copy = format!(
+                "&lt;CALL:{}&gt;{call}&lt;BAND:3&gt;20m&lt;MODE:3&gt;SSB&lt;QSO_DATE:8&gt;20260925\
+                 &lt;TIME_ON:6&gt;120000&lt;STATION_CALLSIGN:8&gt;KD9TAW/P&lt;EOR&gt;\n",
+                call.len()
+            );
+            let qrz = RecordingQrz {
+                fetch: format!("RESULT=OK&COUNT=1&ADIF={copy}"),
+                insert: format!("RESULT=OK&COUNT=1&LOGID={logid}"),
+                sent: RefCell::new(Vec::new()),
+            };
+            let said = qrz_correct_apply_with(&engine, LoggedQso::from(rec), 1, &keys, &qrz)
+                .expect("the replace runs");
+            assert!(said.can_recover, "{}", said.message);
+            (said.message, qrz)
+        };
+        let (first, qrz) = miss("W1AW", "130877801");
+        let (second, _) = miss("K1ABC", "130877802");
+
+        let removed = qrz_correct_undo_miss_with(&first, &keys, &qrz).expect("the first window's");
+        assert!(removed.contains("W1AW"), "{removed}");
+        assert_eq!(qrz.keys("deleted"), vec!["130877801".to_string()]);
+        assert!(qrz_correct_undo_miss_with(&first, &keys, &qrz).is_err());
+        assert_eq!(qrz.keys("deleted").len(), 1, "a second press removes none");
+
+        qrz_correct_undo_miss_with(&second, &keys, &qrz)
+            .expect("the second window's is still held");
+        assert_eq!(qrz.keys("deleted")[1], "130877802");
     }
 
     /// Two profiles with the same call: the one the station is on goes first when it has that

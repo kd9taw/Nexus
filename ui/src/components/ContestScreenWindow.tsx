@@ -127,7 +127,7 @@ export function ContestScreenWindow({
  */
 export function useContestScreenWindow(onSettingsSaved: () => void): {
   out: boolean
-  popOut: () => void
+  popOut: () => Promise<void>
   bringBack: () => void
 } {
   const [out, setOut] = useState(false)
@@ -156,12 +156,7 @@ export function useContestScreenWindow(onSettingsSaved: () => void): {
     window.addEventListener('storage', onStorage)
     return () => window.removeEventListener('storage', onStorage)
   }, [])
-  const popOut = useCallback(() => {
-    openPanelWindow('contestscreen').then(
-      () => setOut(true),
-      () => {},
-    )
-  }, [])
+  const popOut = useCallback(() => openPanelWindow('contestscreen').then(() => setOut(true)), [])
   const bringBack = useCallback(() => {
     setOut(false)
     void closePanelWindow('contestscreen').catch(() => {})

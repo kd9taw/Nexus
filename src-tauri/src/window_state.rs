@@ -1290,6 +1290,7 @@ mod tests {
             "dxped",
             "sats",
             "memories",
+            "logbook",
             "pota",
             "activation",
             "fieldday",
@@ -1706,6 +1707,7 @@ mod tests {
         for name in [
             "needed",
             "spots",
+            "logbook",
             "connect",
             "operate",
             "operatemap",

@@ -19,6 +19,8 @@
 //   · SATELLITES TAKES ITS OWN PLACE IN THE BAR THE MOMENT A SATELLITE IS STARRED (areas.ts says why and
 //     when): both navs hear the star, read the areas and the saved order again, and draw the bar with
 //     Satellites after Hunt. Until then it is in Hunt's row and list, as it always was.
+//   · A RIGHT-CLICK ON ANY OF THESE BUTTONS OPENS ITS SCREEN IN A WINDOW OF ITS OWN, and the screen on show
+//     stays (`popOutOn`; the Menu key and Shift+F10 on the button do the same).
 //   · A CONTACT LEFT IN A LOG LINE IS MARKED ON THE WAY BACK TO IT (#737): a dot on the tab of the screen that holds it,
 //     and on its area's button from another area. The screen on show has none: its own log line says it.
 import type { OpMode, Tier } from '../types'
@@ -80,6 +82,7 @@ import {
 import { useLastSections } from './shellPrefs'
 import { AreaMenu, useAreaMenus } from './AreaMenu'
 import { useWaitingContacts } from '../features/logDraft'
+import { isMenuKey } from '../components/CallRowMenu'
 
 // ⚠️ THIS FILE IS ON THE MIGRATED LIST (i18n/hardcoded-strings.test.ts). Every button's
 // TOOLTIP is prose and lives in the catalog. Its LABEL is prose only where the section is
@@ -321,6 +324,30 @@ export function sectionWords(view: View, contest?: string): { label: string; tit
   return { label: it.label, title: view === 'fieldDay' && contest ? t('nav.fieldDay.title', { contest }) : it.title }
 }
 
+// ── a screen in a window of its own ──────────────────────────────────────────────────────────────
+type PopOutProps = Pick<ButtonHTMLAttributes<HTMLButtonElement>, 'onContextMenu' | 'onKeyDown'>
+/** A RIGHT-CLICK ON A SCREEN'S BUTTON OPENS THE SCREEN IN A WINDOW OF ITS OWN, and so do the Menu key and Shift+F10 on
+ *  it; the screen on show stays (features/popOutScreens has the rest: a screen with no window says so). `before` runs
+ *  as it opens. No menu is drawn, so nothing is laid over a stop control. */
+export function popOutOn(onPopOut: ((view: View, screen: string) => void) | undefined, view: View | null, before?: () => void): PopOutProps {
+  if (!onPopOut || !view) return {}
+  const open = () => {
+    before?.()
+    onPopOut(view, sectionWords(view).label)
+  }
+  return {
+    onContextMenu: (e) => {
+      e.preventDefault()
+      open()
+    },
+    onKeyDown: (e) => {
+      if (!isMenuKey(e)) return
+      e.preventDefault()
+      open()
+    },
+  }
+}
+
 // ── the contacts waiting in a log line ───────────────────────────────────────────────────────────
 /** The screens whose log line keeps its contact while they are away, and the key each keeps it under (`LogEntry` `draft`). */
 const KEEPS_CONTACT: Partial<Record<View, string>> = { phone: 'phone', cw: 'cw', sats: 'sats' }
@@ -482,12 +509,24 @@ export function AreaNav() {
           const title = reserved ? t('frame.networks.soon') : (single ?? `${label} — ${on.map((v) => sectionWords(v).label).join(' · ')}`)
           const dragProps = drag.props(area.id)
           const isOpen = menus.open?.area === area.id
+          const trigger = hasMenu ? menus.trigger(area.id) : undefined
+          // The window of the screen a press on it opens: for the area on show, the screen on show.
+          const popOut = popOutOn(c.onPopOut, target, menus.close)
           const button = (
             <button
               key={area.id}
               type="button"
               {...dragProps}
-              {...(hasMenu ? menus.trigger(area.id) : {})}
+              {...trigger}
+              onContextMenu={(e) => {
+                // A finger held on an area with a list opens the list, and its right-click event is that press's.
+                if (hasMenu && ((e.nativeEvent as PointerEvent).pointerType === 'touch' || menus.longPressed())) e.preventDefault()
+                else popOut.onContextMenu?.(e)
+              }}
+              onKeyDown={(e) => {
+                trigger?.onKeyDown?.(e)
+                popOut.onKeyDown?.(e)
+              }}
               // A drag is not a rest: the list is put away as the drag begins.
               onDragStart={(e) => {
                 menus.close()
@@ -539,6 +578,7 @@ export function AreaNav() {
             how={menus.open.how}
             anchor={buttons.current.get(openArea.id) ?? null}
             onGo={(view) => openSection(c, view)}
+            popOutOn={(view, before) => popOutOn(c.onPopOut, view, before)}
             onClose={menus.close}
             onPointerEnter={menus.keep}
             onPointerLeave={menus.leave}
@@ -590,6 +630,7 @@ export function SectionNav({ over }: { over?: ReactNode }) {
                   aria-current={active ? 'page' : undefined}
                   aria-label={title}
                   onClick={() => openSection(c, view)}
+                  {...popOutOn(c.onPopOut, view)}
                   {...unseen}
                 >
                   {label}
