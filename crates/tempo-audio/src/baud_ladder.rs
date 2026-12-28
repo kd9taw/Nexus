@@ -2148,6 +2148,7 @@ mod tests {
     /// The sweep behind Test CAT stays on the port it was given: every rung's command names that
     /// port and no other, whichever line keys.
     #[test]
+    #[cfg(feature = "serial")]
     fn every_rung_names_the_chosen_port_and_no_other() {
         use crate::rig::SerialLine;
         for keying in [None, Some(SerialLine::Rts), Some(SerialLine::Dtr)] {
