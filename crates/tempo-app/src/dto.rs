@@ -2029,6 +2029,12 @@ pub struct RadioStatus {
     /// station older than this field. Display only: nothing commands the radio from it.
     #[serde(default)]
     pub held_log_mode: String,
+    /// A satellite's contact was made in the section's own mode (`Engine::sat_section_mode`): its
+    /// screen was opened with the bird held. Stays after the pass. The Satellites screen's log strip
+    /// reads it, to which an empty `held_log_mode` says only that nothing is known. False from a
+    /// station older than this field. Display only.
+    #[serde(default)]
+    pub sat_section_mode: bool,
     /// The rig keyed by something that is NOT Nexus (mic PTT / straight key), read back
     /// over CAT (#57). Display-only — feeds the TX badge and the meter pane.
     #[serde(default)]
