@@ -2280,6 +2280,9 @@ export interface RadioStatus {
   ifShiftHz?: number | null
   /** The IF shift range and step this radio declared. null/absent = no shift on this radio: no control. */
   ifShiftRange?: { minHz: number; maxHz: number; stepHz: number } | null
+  /** Where the MANUAL notch sits as a POSITION, 0.0 to 1.0 across the radio's notch knob, on a radio that reports no
+   *  frequency for it (an Icom, #768): read back, or the one just asked for. null/absent = not reported. */
+  notchPos?: number | null
   /** The radio's CONTOUR (#696), on a radio that declared one over CAT; null/absent = none on this radio: no control.
    *  Each number is what the radio reports (or the one just asked for), null until read; a range that is null means
    *  the radio declared no range for that number, so it is not offered. */

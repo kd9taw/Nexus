@@ -104,6 +104,7 @@
     "nextSlotMs": null,
     "notch": null,
     "notchFreqHz": null,
+    "notchPos": null,
     "nr": null,
     "nrLevel": null,
     "operatingMode": "digital",
