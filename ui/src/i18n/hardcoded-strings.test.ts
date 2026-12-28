@@ -1100,6 +1100,9 @@ const MIGRATED = [
   'features/widgets/radio/radioBoards.tsx',
   'components/radioScreen.tsx',
   'components/VfoBPanel.tsx',
+  // A screen in a window of its own, and what a window that shows the Logbook holds for it.
+  'features/popOutScreens.ts',
+  'features/logbookHost.ts',
 ]
 
 /**

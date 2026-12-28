@@ -106,6 +106,7 @@
     "nr": null,
     "nrLevel": null,
     "operatingMode": "digital",
+    "phoneMode": "ssb",
     "phoneSegHi": null,
     "phoneSegLo": null,
     "preampDb": null,
