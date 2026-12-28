@@ -1408,6 +1408,7 @@ fn freedv_has_the_headphones_of_a_flex() {
         s.backend.monitor.queued() > 0
     });
     super::tci::freedv_picked(&s.engine, &mut s.state);
+    super::tci::freedv_waits_for_the_headphones(&s.engine, &mut s.state, &s.backend);
     s.run(200);
     let _ = drain_monitor(&s);
     s.run(1_000);

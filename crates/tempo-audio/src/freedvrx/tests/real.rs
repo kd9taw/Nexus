@@ -1,5 +1,8 @@
 //! With the real program and the real thread, at the speed of a radio: what a station sends comes out
 //! of the speaker, and nothing of it stays when FreeDV is left.
+//!
+//! Other tests of this process run a receive thread too, and only this one's count. A busy computer
+//! may stand still for a second: what a station has to say is waited for, never a moment for it set.
 
 use super::*;
 use crate::freedv_proc::protocol::SPEECH_SAMPLES;
@@ -34,7 +37,14 @@ fn program() -> PathBuf {
 
 static PROGRAM: OnceLock<PathBuf> = OnceLock::new();
 
+/// The threads that asked for a program here.
+static MINE: Mutex<Vec<std::ffi::OsString>> = Mutex::new(Vec::new());
+
 fn start() -> FreedvProc {
+    // Linux names the thread that reads this: "<process>/task/<thread>".
+    let me = std::fs::read_link("/proc/thread-self").unwrap();
+    let me = me.file_name().unwrap().to_owned();
+    MINE.lock().unwrap().push(me);
     FreedvProc::start_program(PROGRAM.get().unwrap().clone(), true)
 }
 
@@ -52,10 +62,24 @@ fn programs() -> usize {
     stats.count()
 }
 
+/// The receive threads of this test that still run.
 fn threads() -> usize {
-    let all = std::fs::read_dir("/proc/self/task").unwrap().flatten();
-    let names = all.filter_map(|t| std::fs::read_to_string(t.path().join("comm")).ok());
+    let mine = MINE.lock().unwrap();
+    let name = |t: &std::ffi::OsString| {
+        let at = std::path::Path::new("/proc/self/task").join(t);
+        std::fs::read_to_string(at.join("comm")).ok()
+    };
+    let names = mine.iter().filter_map(name);
     names.filter(|n| n.trim() == "freedv-rx").count()
+}
+
+/// The program and the thread go in their own time.
+fn all_gone() {
+    let start = Instant::now();
+    while (programs(), threads()) != (0, 0) {
+        assert!(start.elapsed() < PATIENCE, "left behind");
+        std::thread::sleep(Duration::from_millis(5));
+    }
 }
 
 /// Speech at 16 kHz: a recording (16-bit mono, no header), or voiced "syllables", a 120 Hz pulse train
@@ -171,12 +195,17 @@ impl Shack {
         self.engine.snapshot().freedv_native.unwrap()
     }
 
-    /// A station calls until this is so, for one over at most.
-    fn station(&mut self, what: &str, over: &[f32], done: impl Fn(&FreedvNativeDto) -> bool) {
-        for some in over.chunks(CARD_TICK * 10) {
+    /// A station calls until this is so, for one over at most. What is left of the over.
+    fn station<'a>(
+        &mut self,
+        what: &str,
+        over: &'a [f32],
+        done: impl Fn(&FreedvNativeDto) -> bool,
+    ) -> &'a [f32] {
+        for (i, some) in over.chunks(CARD_TICK * 10).enumerate() {
             self.hear(some);
             if done(&self.shown()) {
-                return;
+                return &over[(i * CARD_TICK * 10 + some.len())..];
             }
         }
         panic!("{what}: {:?}", self.shown());
@@ -219,8 +248,9 @@ fn a_station_comes_out_of_the_speaker_and_nothing_stays_behind() {
     if !cfg!(all(target_arch = "x86_64", target_env = "gnu")) {
         return;
     }
-    let over = station("W1AW", &speech(12));
-    assert_eq!((programs(), threads()), (0, 0));
+    // Long enough for the call to be heard twice again after a stall.
+    let over = station("W1AW", &speech(20));
+    all_gone();
 
     let mut s = Shack::new();
     // Not picked: the radio's own sound, no thread, no program, and no copy of the audio is made.
@@ -240,10 +270,22 @@ fn a_station_comes_out_of_the_speaker_and_nothing_stays_behind() {
     let shown = s.shown();
     assert!(shown.selected && !shown.in_sync && shown.heard.is_empty());
 
-    // Somebody there.
+    // Somebody there. A stall near the end of the over costs the call: then the station calls again.
     let before_the_end = over.len() - CARD_RATE as usize / 2;
-    let heard = s.hear(&over[..before_the_end]);
-    let shown = s.shown();
+    let mut overs = 0;
+    let (heard, shown, after) = loop {
+        let heard = s.hear(&over[..before_the_end]);
+        let shown = s.shown();
+        s.hear(&over[before_the_end..]);
+        s.quiet(1_500);
+        let after = s.shown();
+        overs += 1;
+        let all = shown.live_call_sure && after.over_ended_call.is_some();
+        if (all && voice(&heard) > 0.85) || overs == 3 {
+            break (heard, shown, after);
+        }
+        eprintln!("the station calls again: {shown:?}, then {after:?}");
+    };
     assert!(voice(&heard) > 0.85, "{} of it", voice(&heard));
     assert!(shown.in_sync && shown.squelch_open && shown.live_call_sure);
     assert_eq!(shown.live_call.as_deref(), Some("W1AW"));
@@ -253,25 +295,25 @@ fn a_station_comes_out_of_the_speaker_and_nothing_stays_behind() {
     assert!(row.times >= 2);
     assert_eq!(row.frequency_hz, Some(14_236_000));
 
-    s.hear(&over[before_the_end..]);
-    s.quiet(1_500);
-    let shown = s.shown();
-    assert!(!shown.in_sync && shown.live_call.is_none());
-    assert!(shown.over_ended_unix.is_some());
-    assert_eq!(shown.over_ended_call.as_deref(), Some("W1AW"));
+    assert!(!after.in_sync && after.live_call.is_none());
+    assert!(after.over_ended_unix.is_some());
+    assert_eq!(after.over_ended_call.as_deref(), Some("W1AW"));
     assert!(is_silent(&s.quiet(500)));
 
     // The band as it is, while the station is followed all the same, and back.
     let two = CARD_RATE as usize * 2;
-    s.hear(&over[..two]);
-    assert!(s.shown().in_sync);
+    let rest = s.station("a station", &over, |s| s.in_sync);
     s.engine.set_freedv_hear_band(true);
-    s.hear(&over[two..two + CARD_TICK * 5]);
-    assert!(is_band(&s.hear(&over[two + CARD_TICK * 5..two * 2])));
-    assert!(s.shown().in_sync, "it is still followed");
+    s.hear(&rest[..CARD_TICK * 5]);
+    let rest = &rest[CARD_TICK * 5..];
+    assert!(is_band(&s.hear(&rest[..two])));
+    let rest = s.station("it is still followed", &rest[two..], |s| s.in_sync);
     s.engine.set_freedv_hear_band(false);
-    s.hear(&over[two * 2..two * 2 + CARD_TICK * 10]);
-    assert!(voice(&s.hear(&over[two * 2 + CARD_TICK * 10..two * 3])) > 0.7);
+    let mut half_seconds = rest.chunks(CARD_TICK * 25);
+    assert!(
+        half_seconds.any(|some| voice(&s.hear(some)) == 1.0),
+        "the voice did not come back"
+    );
 
     // Another frequency: the station and its call are gone at once, and what follows is a new one.
     // The same for another radio's sound card, and for a transmission of our own.
@@ -285,7 +327,7 @@ fn a_station_comes_out_of_the_speaker_and_nothing_stays_behind() {
     ];
     for (what, change) in gone {
         s.quiet(2_500);
-        s.station(what, &over, |s| s.in_sync && s.live_call.is_some());
+        let _ = s.station(what, &over, |s| s.in_sync && s.live_call.is_some());
         change(&mut s);
         s.quiet(200);
         let shown = s.shown();
@@ -293,14 +335,13 @@ fn a_station_comes_out_of_the_speaker_and_nothing_stays_behind() {
             !shown.in_sync && shown.live_call.is_none(),
             "{what}: {shown:?}"
         );
-        assert_eq!(shown.helper, FreedvHelper::Ready, "{what}");
+        s.until(what, |s| s.shown().helper == FreedvHelper::Ready);
         let after = s.hear(&over[..CARD_RATE as usize]);
         if what == "on the air" {
             assert!(is_silent(&after) && !s.shown().in_sync, "{what}");
             s.engine.set_aprs_on_air(false);
         } else {
-            s.hear(&over[CARD_RATE as usize..two]);
-            assert!(s.shown().in_sync, "{what}");
+            let _ = s.station(what, &over[CARD_RATE as usize..], |s| s.in_sync);
         }
     }
 
@@ -313,8 +354,7 @@ fn a_station_comes_out_of_the_speaker_and_nothing_stays_behind() {
     s.engine.set_operating_mode("phone", false);
     s.engine.set_frequency(14.236, "20m", "USB");
     s.quiet(300);
-    s.hear(&over[..two]);
-    assert!(s.shown().in_sync);
+    let _ = s.station("back in Phone", &over, |s| s.in_sync);
 
     // None of these changes counts as a computer that does not keep up. A busy one may have one gap.
     assert!(s.shown().gaps_last_minute < 2, "{:?}", s.shown());
@@ -335,14 +375,15 @@ fn a_station_comes_out_of_the_speaker_and_nothing_stays_behind() {
 
     // It dies: said at once, silence, and it comes back.
     signal("-9");
-    s.quiet(300);
+    s.until("its end", |s| s.shown().helper != FreedvHelper::Ready);
     let shown = s.shown();
     assert_eq!(shown.helper, FreedvHelper::Restarting);
-    assert_eq!((shown.in_sync, shown.attempt), (false, Some(1)));
+    // The first try, or the second when a stall came on top of the hang.
+    assert!(!shown.in_sync && shown.attempt.is_some(), "{shown:?}");
+    s.quiet(300);
     assert!(is_silent(&s.hear(&over[..CARD_TICK * 10])));
     s.until("its return", |s| s.shown().helper == FreedvHelper::Ready);
-    s.hear(&over[..two]);
-    assert!(s.shown().in_sync);
+    let _ = s.station("after its return", &over, |s| s.in_sync);
 
     // Another mode: all of it goes, and the calls heard stay for the next time.
     s.engine.request_sideband_override(Some("USB"));
@@ -359,9 +400,5 @@ fn a_station_comes_out_of_the_speaker_and_nothing_stays_behind() {
     s.engine.select_freedv(true);
     s.until("ready", |s| s.shown().helper == FreedvHelper::Ready);
     drop(s);
-    let start = Instant::now();
-    while (programs(), threads()) != (0, 0) {
-        assert!(start.elapsed() < PATIENCE, "left behind");
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    all_gone();
 }

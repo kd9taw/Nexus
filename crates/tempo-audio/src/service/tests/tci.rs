@@ -914,7 +914,17 @@ fn tci_audio_takes_the_monitor_back_from_a_source_that_switched_it_off() {
 /// FreeDV with a program that never answers, so that nothing but who has the headphones is seen.
 #[cfg(unix)]
 pub(super) fn freedv_picked(engine: &Arc<Mutex<Engine>>, state: &mut RadioLoop) {
-    let start = || crate::freedv_proc::FreedvProc::start_program("/bin/cat".into(), true);
+    freedv_picked_with(engine, state, || {
+        crate::freedv_proc::FreedvProc::start_program("/bin/cat".into(), true)
+    });
+}
+
+#[cfg(unix)]
+fn freedv_picked_with(
+    engine: &Arc<Mutex<Engine>>,
+    state: &mut RadioLoop,
+    start: fn() -> crate::freedv_proc::FreedvProc,
+) {
     let mut e = engine.lock().unwrap();
     let link = e.freedv_link();
     link.provide(true);
@@ -922,6 +932,27 @@ pub(super) fn freedv_picked(engine: &Arc<Mutex<Engine>>, state: &mut RadioLoop) 
     state.freedv = Some(freedv);
     e.set_operating_mode("phone", false);
     e.select_freedv(true);
+}
+
+/// FreeDV asks for the headphones, and does not take them before the other source has let go.
+#[cfg(unix)]
+pub(super) fn freedv_waits_for_the_headphones<B: AudioBackend>(
+    engine: &Arc<Mutex<Engine>>,
+    state: &mut RadioLoop,
+    backend: &B,
+) {
+    let monitor = backend.monitor_feed().unwrap();
+    engine.lock().unwrap().freedv_tick();
+    let link = engine.lock().unwrap().freedv_link();
+    let start = Instant::now();
+    while !link.wants_speaker() {
+        assert!(start.elapsed() < Duration::from_secs(60), "never asked");
+        state.reconcile_freedv(engine, backend);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    monitor.set_active(false);
+    state.reconcile_freedv(engine, backend);
+    assert!(!monitor.is_active(), "two sources");
 }
 
 /// ⭐ FREEDV TAKES THE HEADPHONES FROM TCI AUDIO AND GIVES THEM BACK, and nothing else changes: the
@@ -938,6 +969,7 @@ fn freedv_has_the_headphones_and_tci_audio_stays_the_source() {
         Arc::ptr_eq(&rx.ring, &ring) && s.state.rx_tap.freedv_audio().source() == source
     };
     freedv_picked(&s.engine, &mut s.state);
+    freedv_waits_for_the_headphones(&s.engine, &mut s.state, &s.card);
     s.run(200);
     let _ = drain(&s.card.monitor);
     s.run(1_000);
@@ -960,6 +992,58 @@ fn freedv_has_the_headphones_and_tci_audio_stays_the_source() {
     s.run(1_000);
     assert!(s.card.monitor.is_active() && s.card.monitor.queued() > 0);
     assert!(same(&s), "the receive path was built again");
+}
+
+/// ⛔ IN FREEDV NOTHING BUT TUNE KEYS THE RADIO, read off the wire: a key held when FreeDV is picked
+/// goes up, no press after it goes out, and Stop TX and the end of a Tune do, with a FreeDV program
+/// that never answers and with one that has ended.
+#[cfg(unix)]
+#[test]
+fn in_freedv_only_a_tune_goes_out_and_every_stop_does() {
+    use crate::freedv_proc::FreedvProc;
+    let programs: [fn() -> FreedvProc; 2] = [
+        || FreedvProc::start_program("/bin/cat".into(), true),
+        || FreedvProc::start_program("/bin/false".into(), true),
+    ];
+    for start in programs {
+        let mut s = TciScene::new([], waits(), phone);
+        s.run_until("TCI audio never became the receive source", |s| {
+            s.state.tci_rx.is_some()
+        });
+        let count = |s: &TciScene, what: &str| {
+            let all = s.sim.commands_from(0);
+            all.iter().filter(|c| c.starts_with(what)).count()
+        };
+        s.engine().set_ptt(true);
+        s.run_until("PTT never keyed", |s| count(s, "trx:0,true") == 1);
+        let offs = count(&s, "trx:0,false");
+        freedv_picked_with(&s.engine, &mut s.state, start);
+        s.run_until("the key held stayed down", |s| {
+            count(s, "trx:0,false") > offs
+        });
+
+        s.engine().set_ptt(true);
+        s.run(300);
+        assert!(s.engine().send_voice(vec![0.3; 12_000]).is_err());
+        s.run(300);
+        s.engine().set_ptt(false);
+
+        let stops: [fn(&mut Engine); 2] = [|e| e.set_tune(false), Engine::halt_tx];
+        for stop in stops {
+            let (ons, offs) = (count(&s, "tune:0,true"), count(&s, "tune:0,false"));
+            s.engine().set_tune(true);
+            s.run_until("Tune never keyed", |s| count(s, "tune:0,true") > ons);
+            stop(&mut s.engine());
+            s.run_until("Tune was not stopped", |s| count(s, "tune:0,false") > offs);
+        }
+        // Left: nothing comes back, and a new press keys.
+        s.engine().set_tx_enabled_by_operator(true);
+        s.engine().select_freedv(false);
+        s.run(300);
+        assert_eq!(count(&s, "trx:0,true"), 1, "{:?}", s.sim.commands_from(0));
+        s.engine().set_ptt(true);
+        s.run_until("PTT never keyed again", |s| count(s, "trx:0,true") == 2);
+    }
 }
 
 /// Whether a TCI session the loop let go of, `left`, still writes into the monitor once its feed is

@@ -119,6 +119,11 @@ fn only_a_station_above_the_squelch_is_played() {
     h.want.squelch_db = Some(10.5);
     assert_eq!(h.next(SYNC, None), 1, "it was open: no chatter");
     assert_eq!(h.next(NONE, None), 0, "the station has gone");
+    // Speech whose own status never came: the one that did says nothing of it.
+    h.want.squelch_db = None;
+    h.next(SYNC, None);
+    h.take(Received::Speech(vec![1; 1_920]));
+    assert_eq!(h.next(SYNC, None), 1, "only its own");
     // During an over of our own answers to audio from before it still come.
     h.next(SYNC, None);
     h.want.own_tx = true;
@@ -463,6 +468,84 @@ fn the_speaker_has_one_source_at_a_time() {
     rx.tick(None, true);
     assert!(!rx.has_speaker() && !other.feed.is_active());
     assert!(speaker.lock().unwrap().is_none());
+}
+
+/// The receiver with a program that is ready, and a monitor at `rate`.
+fn receiver(rate: u32) -> (Receiver, MonitorFeed) {
+    let feed = MonitorFeed::new(rate, Arc::new(AtomicBool::new(true)), Arc::default());
+    feed.set_active(true);
+    let speaker = Arc::new(Mutex::new(Some(feed.clone())));
+    let proc = crate::freedv_proc::tests::answers::ready_program();
+    let audio = RxTap::new().freedv_audio();
+    let rx = Receiver::new(proc, engine().freedv_link(), audio, speaker);
+    (rx, feed)
+}
+
+/// Speech keeps its sibilants: it is not cut where the decoders' audio is.
+#[test]
+fn the_voice_is_played_at_its_full_width() {
+    let (mut rx, feed) = receiver(44_100);
+    let tone = |n: usize| (n as f32 * std::f32::consts::TAU * 8_000.0 / 48_000.0).sin();
+    let voice: Vec<i16> = (0..9_600).map(|n| (tone(n) * 16_384.0) as i16).collect();
+    rx.play(&voice);
+    let mut s = Speaker::new();
+    (s.playout, s.feed) = (Playout::new(44_100, 44_100), feed);
+    let mut heard = Vec::new();
+    for _ in 0..8 {
+        heard.extend(s.heard());
+    }
+    let loudest = heard.iter().fold(0f32, |m, x| m.max(x.abs()));
+    assert!(loudest > 0.4, "8 kHz comes out at {loudest}");
+}
+
+#[test]
+fn nothing_is_kept_for_a_speaker_that_is_off_or_muted() {
+    let (on, mute) = (
+        Arc::new(AtomicBool::new(true)),
+        Arc::new(AtomicBool::new(false)),
+    );
+    let (mut rx, _) = receiver(48_000);
+    let feed = MonitorFeed::new(48_000, on.clone(), mute.clone());
+    feed.set_active(true);
+    *rx.speaker.lock().unwrap() = Some(feed.clone());
+    for (is_on, is_mute, kept) in [(false, false, 0), (true, true, 0), (true, false, 1_920)] {
+        on.store(is_on, Ordering::Relaxed);
+        mute.store(is_mute, Ordering::Relaxed);
+        rx.play(&[8_000; 1_920]);
+        assert_eq!(feed.queued(), kept, "on {is_on}, muted {is_mute}");
+    }
+}
+
+/// Tuned away, the station before is not heard to its end.
+#[test]
+fn a_voice_on_its_way_to_the_speaker_goes_with_its_station() {
+    for tuned in [false, true] {
+        let (mut rx, feed) = receiver(CARD_RATE);
+        let mut s = Speaker::new();
+        s.feed = feed;
+        rx.play(&[16_384; 9_600]);
+        if tuned {
+            rx.forget();
+        }
+        let heard: Vec<f32> = (0..5).flat_map(|_| s.heard()).collect();
+        assert_eq!(heard.contains(&0.5), !tuned, "tuned {tuned}");
+    }
+}
+
+/// A Flex's own audio reaches the receiver, its samples and not only that it is there.
+#[test]
+fn a_flex_is_heard() {
+    let tap = RxTap::new();
+    let sound = [0.25f32; 240];
+    tap.publish_dax(12_000, Some(&sound));
+    let feed = tap.freedv_audio();
+    let reader = feed.subscribe(feed.source().unwrap()).unwrap();
+    // The first one after a reader has come only starts the copy.
+    for _ in 0..2 {
+        tap.publish_dax(12_000, Some(&sound));
+    }
+    let block = reader.read(Instant::now()).unwrap().expect("no audio");
+    assert_eq!(*block.samples, sound);
 }
 
 #[cfg(target_os = "linux")]

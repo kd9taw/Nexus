@@ -1167,4 +1167,4 @@ fn bundled_in(dir: &Path, exe_name: &str) -> Option<PathBuf> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

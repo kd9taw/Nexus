@@ -25,7 +25,7 @@ fn it_waits_1_5_and_30_seconds_and_no_more_often() {
     assert_eq!(longest, Duration::from_secs(6), "the module header says so");
 }
 
-mod answers {
+pub(crate) mod answers {
     use super::*;
 
     /// A program that is ready, without the program.
@@ -235,6 +235,11 @@ mod answers {
                 changed: Condvar::new(),
             }),
         }
+    }
+
+    /// A program that is ready, with speech at 48 kHz, and never says anything.
+    pub(crate) fn ready_program() -> FreedvProc {
+        proc(ready(true).0)
     }
 
     /// What was still on its way when an over ended or the radio was tuned belongs to the past.
