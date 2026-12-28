@@ -9,7 +9,8 @@
 //   FOLLOWS   the newest row is in view after each period, and right after the size changes;
 //   THE ROW   a real double-click on a row works the station of that row;
 //   THE FRAME TX On/Off, Tune and Stop TX stand where they stood with nothing set, Stop TX topmost;
-//   300 ROWS  a period added to a full list at 160 % draws in at most twice the time the standard size takes, plus 50 ms;
+//   300 ROWS  a period added to a full list at 160 % draws in at most twice the time the standard size takes, plus 50 ms
+//             (a ceiling; that only the new rows are built is counted in OperateDecodes.renderCost.test.tsx);
 //   BY HAND   Arrange, Band Activity's ⚙, three times larger, Bold, Done: that list alone changes, and a reload keeps it.
 // CONTROLS: a message held to one line, and columns left at their standard width, must be caught.
 import { startApp, sleep } from './realapp.mjs'
