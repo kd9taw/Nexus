@@ -310,6 +310,36 @@ fn a_release_and_a_stop_are_never_refused_in_freedv() {
     }
 }
 
+/// ⛔ Whatever its program does, given up included, where the radio's plain sound is in the speaker
+/// again: no way of keying is let through, and a pick of another mode lets PTT key at once.
+#[test]
+fn whatever_the_program_does_a_key_is_refused_until_freedv_is_left() {
+    use crate::freedv_native::{FreedvHelper::*, FreedvNativeDto};
+    for helper in [Starting, Ready, NotAnswering, Restarting, GaveUp, Absent] {
+        let show = |e: &mut Engine| {
+            e.select_freedv(true);
+            e.freedv_link().show(FreedvNativeDto {
+                helper,
+                ..Default::default()
+            });
+            e.freedv_tick();
+        };
+        for road in ROADS.iter().filter(|r| r.what != TUNE) {
+            let mut e = station(road.set);
+            show(&mut e);
+            assert!(!(road.key)(&mut e), "{helper:?}: {}", road.what);
+            assert!(!anything_keys(&mut e), "{helper:?}: {}", road.what);
+        }
+        let mut e = station(|_| ());
+        show(&mut e);
+        let shown = e.snapshot().freedv_native.unwrap();
+        assert_eq!(shown.refusal, Some(FreedvTxRefusal::NotYet), "{helper:?}");
+        e.request_sideband_override(Some("LSB"));
+        e.set_ptt(true);
+        assert!(e.manual_ptt(), "{helper:?}: LSB keys at once");
+    }
+}
+
 /// FreeDV stays Phone's mode while another section is worked: that section keys as ever, and what
 /// it holds ends at the way back.
 #[test]

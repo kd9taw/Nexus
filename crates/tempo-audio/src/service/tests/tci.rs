@@ -994,6 +994,54 @@ fn freedv_has_the_headphones_and_tci_audio_stays_the_source() {
     assert!(same(&s), "the receive path was built again");
 }
 
+/// ⛔ FREEDV'S PROGRAM GIVES UP: the radio's plain sound is in the headphones again by itself, not while
+/// the radio is keyed, and the radio is still not keyed in FreeDV, by anybody. A Tune is, and stops.
+#[cfg(unix)]
+#[test]
+fn a_program_that_gave_up_gives_the_sound_back_and_not_the_key() {
+    use tempo_app::freedv_native::FreedvHelper;
+    let mut s = tci_audio_on_the_monitor();
+    // Where voice is allowed.
+    phone(&mut s.engine());
+    let count = |s: &TciScene, what: &str| {
+        let all = s.sim.commands_from(0);
+        all.iter().filter(|c| c.starts_with(what)).count()
+    };
+    freedv_picked_with(
+        &s.engine,
+        &mut s.state,
+        crate::freedv_proc::tests::answers::broken_program,
+    );
+    let shown = |s: &TciScene| s.engine().snapshot().freedv_native.unwrap();
+    // On the air as it gives up, and once more after it: nothing is heard before the end of it.
+    for tune in 1..=2 {
+        let offs = count(&s, "tune:0,false");
+        s.engine().set_tune(true);
+        s.run_until("Tune never keyed", |s| count(s, "tune:0,true") == tune);
+        s.run_until("it never gave up", |s| {
+            shown(s).helper == FreedvHelper::GaveUp
+        });
+        s.run(300);
+        let _ = drain(&s.card.monitor);
+        s.run(500);
+        assert_eq!(s.card.monitor.queued(), 0, "heard while the radio is keyed");
+        s.engine().set_tune(false);
+        s.run_until("Tune was not stopped", |s| count(s, "tune:0,false") > offs);
+        s.run_until("the plain sound never came back", |s| {
+            s.card.monitor.is_active() && s.card.monitor.queued() > 0
+        });
+        assert!(shown(&s).selected && shown(&s).helper == FreedvHelper::GaveUp);
+    }
+
+    s.engine().set_ptt(true);
+    s.run(300);
+    assert!(s.engine().send_voice(vec![0.3; 12_000]).is_err());
+    assert!(!s.engine().broker_ptt(true));
+    s.run(300);
+    assert_eq!(count(&s, "trx:0,true"), 0, "{:?}", s.sim.commands_from(0));
+    s.engine().set_ptt(false);
+}
+
 /// ⛔ IN FREEDV NOTHING BUT TUNE KEYS THE RADIO, read off the wire: a key held when FreeDV is picked
 /// goes up, no press after it goes out, and Stop TX and the end of a Tune do, with a FreeDV program
 /// that never answers and with one that has ended.

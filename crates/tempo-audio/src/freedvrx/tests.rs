@@ -470,6 +470,34 @@ fn the_speaker_has_one_source_at_a_time() {
     assert!(speaker.lock().unwrap().is_none());
 }
 
+/// Given up, FreeDV lets go of the speaker by itself and the sound card's own sound is heard; started
+/// again, it takes the speaker back.
+#[test]
+fn the_plain_sound_comes_back_when_the_program_has_given_up() {
+    let mut e = engine();
+    let link = e.freedv_link();
+    let mut s = Speaker::new();
+    let mut rx = FreedvRx::with(link.clone(), RxTap::new().freedv_audio(), || unreachable!());
+    rx.thread = Some(std::thread::spawn(|| {
+        std::thread::sleep(Duration::from_secs(5));
+    }));
+    e.select_freedv(true);
+    let mut now = |helper| {
+        link.show(FreedvNativeDto {
+            helper,
+            ..Default::default()
+        });
+        for _ in 0..3 {
+            rx.tick(Some(s.feed.clone()), true);
+        }
+        s.heard();
+        s.heard()
+    };
+    assert!(is_silent(&now(FreedvHelper::Restarting)));
+    assert!(is_band(&now(FreedvHelper::GaveUp)), "the band again");
+    assert!(is_silent(&now(FreedvHelper::Starting)), "started again");
+}
+
 /// The receiver with a program that is ready, and a monitor at `rate`.
 fn receiver(rate: u32) -> (Receiver, MonitorFeed) {
     let feed = MonitorFeed::new(rate, Arc::new(AtomicBool::new(true)), Arc::default());

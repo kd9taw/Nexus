@@ -29,6 +29,7 @@ pub enum FreedvHelper {
     /// It runs, and did not answer for a second while it was given audio.
     NotAnswering,
     Restarting,
+    /// It stays off until the operator starts it again. The radio's plain sound is back meanwhile.
     GaveUp,
     /// Not in this build of Nexus.
     Absent,
@@ -216,12 +217,17 @@ impl Link {
     }
 
     /// Whether decoded speech, or silence, takes the place of the radio's sound in the speaker. Not
-    /// in a build without FreeDV, which would only be silent.
+    /// in a build without FreeDV, nor once its program has given up, which would only be silent; but
+    /// then the radio's sound does not come back during a transmission of our own.
     pub fn wants_speaker(&self) -> bool {
-        let absent = |s: &State| s.shown.helper == FreedvHelper::Absent;
         self.selected() && {
             let s = self.lock();
-            s.want.listen && !s.want.hear_band && !absent(&s)
+            let for_good = match s.shown.helper {
+                FreedvHelper::Absent => true,
+                FreedvHelper::GaveUp => !s.want.own_tx,
+                _ => false,
+            };
+            s.want.listen && !s.want.hear_band && !for_good
         }
     }
 

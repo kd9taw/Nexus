@@ -360,6 +360,31 @@ mod tests {
         assert_eq!(shown(&e).helper, FreedvHelper::Absent);
     }
 
+    /// The operator's decision: silence is for a program that comes back. One that has given up
+    /// gives the radio's plain sound back by itself, and the screen still says that it gave up.
+    #[test]
+    fn the_radios_plain_sound_is_back_once_the_program_has_given_up() {
+        use FreedvHelper::*;
+        let mut e = on_phone(14.236, "20m");
+        e.select_freedv(true);
+        for (helper, silent) in [
+            (Starting, true),
+            (Ready, true),
+            (NotAnswering, true),
+            (Restarting, true),
+            (GaveUp, false),
+            (Starting, true),
+        ] {
+            e.freedv_native.show(FreedvNativeDto {
+                helper,
+                ..Default::default()
+            });
+            assert_eq!(e.freedv_native.wants_speaker(), silent, "{helper:?}");
+            assert_eq!(shown(&e).helper, helper);
+            assert!(shown(&e).selected, "{helper:?}");
+        }
+    }
+
     #[test]
     fn the_modem_takes_one_thread_from_the_decoder_only_while_it_works() {
         let mut e = on_phone(14.236, "20m");

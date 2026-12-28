@@ -242,6 +242,18 @@ pub(crate) mod answers {
         proc(ready(true).0)
     }
 
+    /// A program that ends at once, every time, and is given up within a second.
+    #[cfg(unix)]
+    pub(crate) fn broken_program() -> FreedvProc {
+        let launch = Launch {
+            program: Some("/bin/false".into()),
+            args: Vec::new(),
+            widening: true,
+        };
+        let restart = [Duration::from_millis(100); 3];
+        FreedvProc::with(launch, Times { restart, ..TIMES })
+    }
+
     /// What was still on its way when an over ended or the radio was tuned belongs to the past.
     #[test]
     fn answers_from_before_a_new_over_or_a_reset_are_not_handed_on() {
