@@ -18,15 +18,23 @@
 // checked row and the rows of the band the radio is on never are. A menu left with no row says
 // "All bands hidden" and offers Show all bands as its one item.
 //
-// OVER THE STOPS, IN FT'S RADIO LINE ONLY (`overStops`): the band menu FT's radio line opens drops straight below its
-// button and may be drawn over Stop TX while it is open, by the operator's ruling (ui/MenuParts.tsx, its header). Every
-// other band menu keeps clear of the stop controls.
+// STRAIGHT BELOW ITS BUTTON, ON EVERY SCREEN (`overStops`): the band menu may be drawn over Stop TX while it is open, by
+// the operator's ruling (ui/MenuParts.tsx, its header); Esc or a press outside closes it. A list longer than the room
+// under its button scrolls inside itself. Radix would open it above the button instead where there is more room there
+// (a radio line moved low on its board), so the list is capped to the room below as it opens; only where less than
+// about two rows would be left (`LEAST_PX`) is Radix's choice kept: above the button, with all the height there.
+//
+// A list that has to scroll opens with its ticked row in sight (`bringTickedIntoSight`): its own scrollTop alone moves.
+//
+// A PRESS ON A HEADING, THE NOTE OR A GAP CLOSES THE LIST and picks nothing. The list may stand over Stop TX, and a press
+// aimed there that lands between the rows would otherwise do nothing, however often: now the next one reaches Stop TX.
+// For the same reason the list draws NO SCROLL BAR (styles.css, `.band-menu`): a press on one reaches no handler here.
 //
 // Nothing on this surface keys, unkeys or stops a transmission: a pick is a band QSY exactly as
 // the select it replaces sent (BandPicker → `pickBand`, FrequencyControl → `onSet`).
 import * as RM from '@radix-ui/react-dropdown-menu'
 import { MenuContent, MenuRoot } from './ui/MenuParts'
-import { Fragment, useState, type CSSProperties, type ReactNode } from 'react'
+import { Fragment, useCallback, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { useBandConditions } from '../bandConditions'
 import { showAllBands, useMyBands } from '../features/myBands'
 import { pushToast } from '../toast'
@@ -56,12 +64,46 @@ interface Props {
   title?: string
   /** A line at the top of the menu, above the channels (what "(custom)" means). */
   note?: string
-  /** FT's radio line alone: the menu opens over the stop controls instead of keeping clear of them (MenuParts.tsx). */
-  overStops?: boolean
 }
 
-export function BandMenu({ items, value, onPick, disabled = false, triggerLabel, triggerClassName, triggerStyle, ariaLabel, title, note, overStops }: Props) {
+/** The menu's gap to its button, and its distance from the window's edge. */
+const GAP_PX = 4
+const EDGE_PX = 8
+/** The shortest list worth opening below the button: about two rows. */
+const LEAST_PX = 72
+
+/** Scrolls the list that holds `body` to its ticked row, once: the first time it is shorter than its rows (Radix sizes it
+ *  after it mounts). Returns the cleanup. */
+function bringTickedIntoSight(body: HTMLElement): () => void {
+  const list = body.parentElement
+  if (!list || typeof ResizeObserver === 'undefined') return () => {}
+  const sized = new ResizeObserver(() => {
+    if (list.scrollHeight <= list.clientHeight) return
+    sized.disconnect()
+    const past = (list.querySelector('[aria-checked="true"]')?.getBoundingClientRect().bottom ?? 0) - list.getBoundingClientRect().bottom
+    if (past > 0) list.scrollTop += past + GAP_PX
+  })
+  sized.observe(list)
+  return () => sized.disconnect()
+}
+
+export function BandMenu({ items, value, onPick, disabled = false, triggerLabel, triggerClassName, triggerStyle, ariaLabel, title, note }: Props) {
   const [open, setOpen] = useState(false)
+  const trigger = useRef<HTMLButtonElement>(null)
+  /** The room under the button as the menu opened, in window px; null where it is too little to open there. */
+  const [room, setRoom] = useState<number | null>(null)
+  const onOpenChange = (next: boolean) => {
+    if (next && trigger.current) {
+      const below = window.innerHeight - trigger.current.getBoundingClientRect().bottom - GAP_PX - EDGE_PX
+      setRoom(below < LEAST_PX ? null : Math.floor(below))
+    }
+    setOpen(next)
+  }
+  const unwatch = useRef<(() => void) | null>(null)
+  const bodyRef = useCallback((body: HTMLDivElement | null) => {
+    unwatch.current?.()
+    unwatch.current = body && bringTickedIntoSight(body)
+  }, [])
   const condition = useBandConditions()
   const my = useMyBands()
 
@@ -74,17 +116,27 @@ export function BandMenu({ items, value, onPick, disabled = false, triggerLabel,
   }
 
   return (
-    <MenuRoot open={open && !disabled} onOpenChange={setOpen}>
+    <MenuRoot open={open && !disabled} onOpenChange={onOpenChange}>
       <RM.Trigger asChild disabled={disabled}>
-        <button type="button" className={`band-menu-trigger ${triggerClassName}`} style={triggerStyle} aria-label={ariaLabel} title={title} disabled={disabled}>
+        <button ref={trigger} type="button" className={`band-menu-trigger ${triggerClassName}`} style={triggerStyle} aria-label={ariaLabel} title={title} disabled={disabled}>
           <span className="band-menu-value">{triggerLabel}</span>
           <span className="band-menu-caret" aria-hidden="true" />
         </button>
       </RM.Trigger>
       <RM.Portal>
-        <MenuContent className="ui-menu band-menu" align="start" sideOffset={4} collisionPadding={8} overStops={overStops}>
+        <MenuContent
+          className="ui-menu band-menu"
+          align="start"
+          sideOffset={GAP_PX}
+          collisionPadding={EDGE_PX}
+          overStops
+          style={room == null ? undefined : ({ '--band-menu-room': `${room}px` } as CSSProperties)}
+          onClick={(e) => {
+            if (!(e.target as Element).closest('[role^="menuitem"]')) setOpen(false)
+          }}
+        >
           {/* The portal escapes `.app`'s zoom; re-apply it (Menu.tsx / Tooltip.tsx). */}
-          <div style={{ zoom: 'var(--ui-zoom, 1)' }}>
+          <div ref={bodyRef} style={{ zoom: 'var(--ui-zoom, 1)' }}>
             {note && <RM.Label className="band-menu-note">{note}</RM.Label>}
             {groups.length === 0 && items.length > 0 && (
               <>
