@@ -1999,6 +1999,9 @@ export const EN = {
   // The hand-log form. Its boxes show no sample values; the hints that are words are here.
   'logbook.popOut.label': '⧉ Pop out',
   'logbook.popOut.title': "Open the Logbook in its own window. A right-click on a screen's button at the top opens that screen's window too, without leaving the one you are on.",
+  'logbook.closeWindow.title': 'Close the Logbook without saving?',
+  'logbook.closeWindow.body': 'What you typed in this window is not in the log. If you close it now, it is lost.',
+  'logbook.closeWindow.confirm': 'Discard and close',
   'logbook.form.open': 'Log QSO',
   'logbook.form.close': 'Close',
   'logbook.field.call.label': 'Call',

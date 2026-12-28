@@ -65,6 +65,14 @@ const heardFromAnotherWindow = async (key: string) => {
 const radio = (over: Record<string, unknown>, rest: Record<string, unknown> = {}) =>
   act(async () => feed.push!({ ...APP_SNAPSHOT, logTick: 1, ...rest, radio: { ...APP_SNAPSHOT.radio, ...over } } as unknown as AppSnapshot))
 const field = (label: string) => screen.getByLabelText(label) as HTMLInputElement
+/** A mode the list does not hold, typed as an operator does: Other…, the mode, Enter. */
+const typeMode = (mode: string) => {
+  const label = t('logbook.field.mode.label')
+  fireEvent.change(field(label), { target: { value: '__other__' } })
+  fireEvent.change(field(label), { target: { value: mode } })
+  fireEvent.keyDown(field(label), { key: 'Enter' })
+  fireEvent.blur(field(label))
+}
 const seeded = () => [field(t('logbook.field.band.label')).value, field(t('logbook.field.freq.label')).value, field(t('logbook.field.mode.label')).value]
 const pressForm = (label: 'logbook.form.open' | 'logbook.form.close') => fireEvent.click(screen.getByRole('button', { name: t(label) }))
 const headed = (name: string) => [...document.querySelectorAll('.logbook-row.head [role="columnheader"]')].some((h) => h.textContent?.includes(name))
@@ -225,11 +233,12 @@ describe('Log QSO left open, a new contact', () => {
     expect(seeded()).toEqual(['30m', '10.1150', 'CW'])
   })
 
+  // The band's own rows: 2 m does not hold the radio's 14.0740, which nobody typed, so the box is emptied and stays so.
   it.each([
-    ['band', t('logbook.field.band.label'), '2m', ['2m', '14.0740', 'FT8']],
-    ['frequency', t('logbook.field.freq.label'), '14.0800', ['20m', '14.0800', 'FT8']],
-    ['mode', t('logbook.field.mode.label'), 'SSB', ['20m', '14.0740', 'SSB']],
-  ])('a %s set by hand holds all three, and set back to what the radio had it is still the hand’s', async (_which, label, value, stands) => {
+    ['band', t('logbook.field.band.label'), '2m', ['2m', '', 'FT8'], ['20m', '', 'FT8']],
+    ['frequency', t('logbook.field.freq.label'), '14.0800', ['20m', '14.0800', 'FT8'], ['20m', '14.0740', 'FT8']],
+    ['mode', t('logbook.field.mode.label'), 'SSB', ['20m', '14.0740', 'SSB'], ['20m', '14.0740', 'FT8']],
+  ])('a %s set by hand holds all three, and set back to what the radio had it is still the hand’s', async (_which, label, value, stands, back) => {
     await open()
     pressForm('logbook.form.open')
     const was = field(label).value
@@ -238,7 +247,7 @@ describe('Log QSO left open, a new contact', () => {
     expect(seeded()).toEqual(stands)
     type(label, was)
     await radio(CW30)
-    expect(seeded()).toEqual(['20m', '14.0740', 'FT8'])
+    expect(seeded()).toEqual(back)
   })
 
   it('a radio that says the same again changes nothing, and one tuned off the bands leaves the band empty', async () => {
@@ -285,7 +294,7 @@ describe('Log QSO left open, a new contact', () => {
     leave()
     pressForm('logbook.form.open')
     expect(seeded()).toEqual(['40m', '7.0250', 'CW'])
-    const texts = [...document.querySelectorAll<HTMLInputElement>('.logbook-form input:not([type="checkbox"]), .logbook-form textarea')]
+    const texts = [...document.querySelectorAll<HTMLInputElement>('.logbook-form input:not([type="checkbox"]), .logbook-form select, .logbook-form textarea')]
     expect(texts.length).toBeGreaterThan(12)
     expect(texts.map((i) => i.value).filter(Boolean)).toEqual(['40m', '7.0250', 'CW'])
     type(CALL, 'K1ABC')
@@ -530,7 +539,7 @@ describe('SSB or FM changed in the main window', () => {
     await open()
     await phone('ssb', '2m', 144.3)
     openForm()
-    fireEvent.change(field(t('logbook.field.mode.label')), { target: { value: 'DIGITALVOICE' } })
+    typeMode('DIGITALVOICE')
     await phone('fm', '2m', 145.5)
     await radio({ operatingMode: 'phone', phoneMode: 'am', sidebandOverride: 'AM', band: '2m', dialMhz: 144.4 })
     await radio({ operatingMode: 'digital', heldLogMode: 'fm', band: '2m', dialMhz: 146.94 })

@@ -255,6 +255,18 @@ describe('LogEntry standard variant — other-radio override (band/freq/mode/UTC
     expect(rec.freqMhz).not.toBe(14.2)
   })
 
+  it('4 m is a band of the list: picked, it fills a 4 m frequency, and a 4 m frequency typed picks it', () => {
+    renderStd()
+    fireEvent.click(overrideToggle())
+    const band = screen.getByLabelText('Band') as HTMLSelectElement
+    const freq = screen.getByLabelText('Freq (MHz)') as HTMLInputElement
+    fireEvent.change(band, { target: { value: '4m' } })
+    expect([band.value, freq.value]).toEqual(['4m', '70.2'])
+    fireEvent.change(freq, { target: { value: '14.1' } })
+    fireEvent.change(freq, { target: { value: '70.154' } })
+    expect(band.value).toBe('4m')
+  })
+
   it('picking a band fills a consistent in-band frequency (never "2m band / 14.2 MHz")', () => {
     renderStd()
     fireEvent.click(overrideToggle())
