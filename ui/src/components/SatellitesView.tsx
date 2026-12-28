@@ -204,7 +204,9 @@ const TP_ALIVE_CAP = 4
  *
  * ⚠️ With nothing held, RTTY, PSK, JTTY and CW are an OLDER screen's section,
  * never this contact's: a bird Nexus moves no dial for is worked by voice for
- * all this strip knows, so the folding below answers, not the section.
+ * all this strip knows, so the folding below answers, not the section. Unless
+ * the station says the contact is the section's (`satSectionMode`): its screen
+ * was opened with the bird held.
  *
  * Pinned by `records the tier's mode on a digital section` and `starts on the
  * mode the radio is in` in SatellitesView.logentry.test.tsx. */
@@ -215,6 +217,7 @@ function adifModeFromStation(radio?: AppSnapshot['radio'], tier?: string | null)
   if (radio?.operatingMode === 'digital' && tier && tier.trim() !== '') {
     return tier.trim()
   }
+  if (radio?.satSectionMode) return radioLogMode(radio, tier ?? '')
   const m = (radio?.sideband ?? '').trim().toUpperCase()
   if (m === 'FM') return 'FM'
   if (m === 'CW') return 'CW'
@@ -4466,7 +4469,7 @@ export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLog
             onCallTyped={setCallTyped}
             snap={snap}
             mode={logMode}
-            defaultRst={logMode === 'CW' ? '599' : '59'}
+            defaultRst={/^(CW|RTTY|Q?PSK|JTTY)/.test(logMode) ? '599' : '59'}
             exchange="satellite"
             fieldDay={snap.fieldDay}
             {...fdClassForLogMode(logMode)}

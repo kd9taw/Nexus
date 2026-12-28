@@ -5078,6 +5078,9 @@ pub fn shift_refused_by_data_mode<'a>(
         .or_else(|| width_refused_by_data_mode(asked, reported))
 }
 
+/// `Engine::sat_released_log_mode` for a contact made through the bird in the section's own mode.
+const SECTIONS_OWN: &str = "section";
+
 pub struct Engine {
     pub app: AppState,
     settings: Settings,
@@ -6080,12 +6083,15 @@ pub struct Engine {
     /// comes back with it: FT8 through a transponder is still sent in the DATA submode.
     sat_screen_voice: bool,
     /// The held bird was picked AFTER the section in force was entered (a Satellites window of its
-    /// own picks one without `sat_screen_voice`). Set with `sat_mode`, cleared when any section is
-    /// entered. DISPLAY ONLY: read by [`Engine::held_log_mode`] and by nothing that commands,
-    /// keys or tunes.
+    /// own picks one without `sat_screen_voice`), or worked by voice since. Set by a pick of another
+    /// transponder than the one held, by any pick after Nexus tuned the radio away, and by the
+    /// radio's own PTT on the Satellites screen; cleared when any section is entered. DISPLAY ONLY:
+    /// read by [`Engine::held_log_mode`] and [`Engine::sat_section_mode`], and by nothing that
+    /// commands, keys or tunes.
     sat_since_section: bool,
     /// What a contact logged by hand starts on after the bird is RELEASED ([`Engine::held_log_mode`]):
-    /// the word it started on while the bird was held, "" for the section's own mode. The contact is
+    /// the word it started on while the bird was held, "" for the section's own mode, and
+    /// [`SECTIONS_OWN`] for that mode on a contact made through the bird. The contact is
     /// written up when the bird has set, and by then the hold that said it is gone. Ends with
     /// `sat_mode` (Nexus moves the dial, the radio is switched) and when any section is entered; the
     /// next release replaces it. `None` until one of these has happened since launch: only as long as
@@ -17172,7 +17178,10 @@ impl Engine {
             return "";
         }
         if self.sat_tune.is_none() {
-            if let Some(kept) = self.sat_released_log_mode.filter(|m| !m.is_empty()) {
+            if let Some(kept) = self
+                .sat_released_log_mode
+                .filter(|m| !m.is_empty() && *m != SECTIONS_OWN)
+            {
                 return kept;
             }
         }
@@ -17197,6 +17206,19 @@ impl Engine {
             }
         }
         ""
+    }
+
+    /// Was a satellite's contact made in the section's own mode (`RadioStatus::sat_section_mode`)?
+    /// Its screen was opened with the bird held; it stays so after the pass. An empty
+    /// [`Self::held_log_mode`] does not say it: with no bird, and with one Nexus tunes nothing for,
+    /// it is empty too, and the section one opened before. DISPLAY ONLY, as [`Self::held_log_mode`].
+    fn sat_section_mode(&self) -> bool {
+        if self.sat_tune.is_none() {
+            return self.sat_released_log_mode == Some(SECTIONS_OWN);
+        }
+        let picked_here =
+            self.sat_since_section && (self.sat_screen_voice || self.sat_mode.is_none());
+        !picked_here && self.held_log_mode().is_empty()
     }
 
     pub fn set_rf_power(&mut self, frac: f32) {
@@ -17733,13 +17755,20 @@ impl Engine {
     /// them still shows those. The poll reads these ONLY while keyed, mirroring the S-meter.
     /// The rig's OWN PTT, as read back over CAT (#57): TRUE means the transmitter is keyed
     /// by something that is not Nexus — mic PTT, a straight key at the radio.
-    /// It feeds the cockpit TX badge/meters and cancels pending amplifier/radio
-    /// changes. It never keys the radio or changes FT sequencing/arming.
+    /// It feeds the cockpit TX badge/meters, cancels pending amplifier/radio
+    /// changes and tells the log form that a bird is worked by voice
+    /// (`sat_since_section`). It never keys the radio or changes FT sequencing/arming.
     pub fn observe_rig_ptt(&mut self, on: bool) {
         if on && !self.rig_keyed {
             // Cancel pending hardware changes; this does not change TX timing,
             // the arming latch, or the transmitter's sequence generation.
             self.remote_actuation.revoke();
+            // On the Satellites screen it is the operator's own microphone, so the bird is worked by
+            // voice again after a contact on another screen. Not the end of Nexus's own over, which
+            // the loop still counts as keyed. For the log form only.
+            if self.sat_screen_voice && self.sat_tune.is_some() && !self.loop_keyed {
+                self.sat_since_section = true;
+            }
         }
         self.rig_keyed = on;
     }
@@ -29123,8 +29152,14 @@ Pick the one you operate from on the Contests page in Settings.",
         // outgoing pick. The command layer re-states it for the new one.
         self.sat_alt_uplinks.clear();
         // The tone note is about the hold it was said for: released or changed, it is over.
-        if self.sat_tune.as_ref().map(|st| &st.label) != tp.as_ref().map(|(label, ..)| label) {
+        let another = self.sat_tune.as_ref().map(|st| &st.label) != tp.as_ref().map(|(l, ..)| l);
+        if another {
             self.sat_tone_note = None;
+        }
+        // Lock on picks the held transponder again: the contact made on it stays what it was, unless
+        // Nexus tuned the radio away since. Then it is a new start.
+        if tp.is_some() && (another || self.sat_mode.is_none()) {
+            self.sat_since_section = true;
         }
         match tp {
             Some((label, index, t)) => {
@@ -29176,7 +29211,11 @@ Pick the one you operate from on the Contests page in Settings.",
             None => {
                 // Asked while the bird is still held: the log form stays on this word after it.
                 if self.sat_tune.is_some() {
-                    self.sat_released_log_mode = Some(self.held_log_mode());
+                    self.sat_released_log_mode = Some(if self.sat_section_mode() {
+                        SECTIONS_OWN
+                    } else {
+                        self.held_log_mode()
+                    });
                 }
                 self.sat_tune = None;
                 self.set_sat_dial_owner(None);
@@ -29723,7 +29762,6 @@ Pick the one you operate from on the Contests page in Settings.",
             // no handoff, and putting a rig we were never handed into a mode
             // would be moving a radio nobody gave us.
             self.sat_mode = Some(class);
-            self.sat_since_section = true;
             self.mark_sat_left_at();
             // …and DROP a transient Phone mode pick, for the same reason
             // `tune_dial` drops it across a band change: it describes the
@@ -39117,6 +39155,7 @@ contact yourself."
         s.radio.keyboard_mode = self.keyboard_mode_name().to_string();
         s.radio.phone_mode = self.phone_log_mode();
         s.radio.held_log_mode = self.held_log_mode().to_string();
+        s.radio.sat_section_mode = self.sat_section_mode();
         s.radio.cw_wpm = self.settings.cw_wpm;
         s.radio.split_tx_mhz = self.split_tx_mhz;
         s.radio.split_waiting = self

@@ -661,10 +661,20 @@ describe('Satellites — logging the contact you just made', () => {
     ['an FM bird after CW', { operatingMode: 'cw', sideband: 'FM', heldLogMode: 'fm' }, 'FM'],
     ['an FM bird in Phone', { operatingMode: 'phone', sideband: 'FM', phoneMode: 'fm', heldLogMode: '' }, 'FM'],
     ['AM picked in Phone', { operatingMode: 'phone', phoneMode: 'am', heldLogMode: '' }, 'AM'],
+    // Worked on the mode's own screen with the bird held: the station says the contact is the section's.
+    ['sound card CW through a linear bird', { operatingMode: 'cw', heldLogMode: '', satSectionMode: true }, 'CW'],
+    ['RTTY through a linear bird', { operatingMode: 'rtty', heldLogMode: '', satSectionMode: true }, 'RTTY'],
+    ['RTTY through an FM bird', { operatingMode: 'rtty', sideband: 'FM', heldLogMode: '', satSectionMode: true }, 'RTTY'],
+    ['PSK through a bird', { operatingMode: 'keyboard', keyboardMode: 'PSK31', heldLogMode: '', satSectionMode: true }, 'PSK31'],
+    ['QPSK through a bird', { operatingMode: 'keyboard', keyboardMode: 'QPSK31', heldLogMode: '', satSectionMode: true }, 'QPSK31'],
+    ['JTTY through a bird', { operatingMode: 'keyboard', keyboardMode: 'JTTY', heldLogMode: '', satSectionMode: true }, 'JTTY'],
+    ['FT8 through a bird, the station says the same', { operatingMode: 'digital', heldLogMode: '', satSectionMode: true }, 'FT8'],
+    ['the next bird, by voice after RTTY', { operatingMode: 'rtty', heldLogMode: 'ssb', satSectionMode: false }, 'SSB'],
   ])('starts on the mode the radio is in: %s', async (_what, radio, want) => {
     render(<SatellitesView focusSat="RS-44" snap={snap(radio, { link: { tier: 'FT8' } })} />)
     const rec = await logCall('W1AW')
-    expect([rec.mode, rec.rstSent]).toEqual([want, want === 'CW' ? '599' : '59'])
+    const rst = ['SSB', 'FM', 'AM', 'FT8'].includes(want) ? '59' : '599'
+    expect([rec.mode, rec.rstSent, rec.rstRcvd]).toEqual([want, rst, rst])
   })
 
   // THE CONTACT WAS MADE IN THE MODE THE STRIP SHOWED AS THE CALL WAS TYPED. What ends after that (the pass, the
@@ -741,6 +751,16 @@ describe('Satellites — logging the contact you just made', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Log FD' })) })
     await waitFor(() => expect(api.contestLogSatellite).toHaveBeenCalled())
     expect(lastContestArgs()[2]).toBe('PH')
+  })
+
+  it('in Field Day a RTTY contact through a bird is digital, and RTTY by name', async () => {
+    render(strip({ operatingMode: 'rtty', heldLogMode: '', satSectionMode: true }, { fieldDay: fieldDay() }))
+    fireEvent.change(await screen.findByLabelText(/^Call/, { selector: 'input.le-fd-input-call' }), { target: { value: 'W1AW' } })
+    fireEvent.change(screen.getByLabelText(/^Class/), { target: { value: '1D' } })
+    fireEvent.change(screen.getByLabelText(/^Section/), { target: { value: 'IL' } })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Log FD' })) })
+    await waitFor(() => expect(api.contestLogSatellite).toHaveBeenCalled())
+    expect(lastContestArgs().slice(2, 4)).toEqual(['DIG', 'RTTY'])
   })
 
   it("the override's mode picker covers FT8/FT4 and no other digital tier", async () => {
