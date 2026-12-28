@@ -436,6 +436,8 @@ mod answers {
             // Once a day in an over, after others that were carried to their end.
             (true, "cccc", [1, 1, 1, 1]),
             (true, "oocr", [1, 2, 1, 1]),
+            // The end of every over left without an answer, and the next question answered.
+            (true, "ssss", [1, 2, 3, 0]),
         ] {
             let mut s = State::new(TIMES);
             s.times.healthy = Duration::from_secs(if long { 0 } else { 3_600 });
@@ -451,10 +453,16 @@ mod answers {
                 if c != 'r' {
                     p.tx_begin("W1AW").unwrap();
                 }
-                if c == 'e' {
+                if matches!(c, 'e' | 's') {
                     p.tx_end().unwrap();
                 }
-                p.shared.lock().fail(Stopped::Ended, "");
+                let mut problem = String::new();
+                if c == 's' {
+                    let mut s = p.shared.lock();
+                    let ping = s.send(PING, &[]).unwrap();
+                    problem = s.answer(PONG, ping, &[0; 8]).unwrap_err();
+                }
+                p.shared.lock().fail(Stopped::Ended, &problem);
                 let r = p.report();
                 assert_eq!((r.tries, r.attempt > 0), (3, true));
                 got.push(if r.helper == Helper::GaveUp {
@@ -666,6 +674,21 @@ mod unix {
             if !std::thread::panicking() {
                 self.all_gone();
                 std::fs::remove_dir_all(&self.dir).unwrap();
+            }
+        }
+    }
+
+    /// Ends every program that wrote its number to `pids` here when the test is red. When it is green
+    /// they have gone, and their numbers may be another's.
+    struct EndThem<'a>(&'a Path);
+
+    impl Drop for EndThem<'_> {
+        fn drop(&mut self) {
+            if std::thread::panicking() {
+                for pid in pids(self.0) {
+                    // SAFETY: a stand-in this test started, which ends by itself after a minute.
+                    unsafe { libc::kill(pid, libc::SIGKILL) };
+                }
             }
         }
     }
@@ -1152,6 +1175,9 @@ mod unix {
         }
     }
 
+    /// Shell for being stuck: a minute at most, or it would outlive a test that is cut off.
+    const STUCK: &str = "i=0; while [ $i -lt 600 ]; do sleep 0.1; i=$((i+1)); done";
+
     /// One that works ends with its stdin (`tests/freedv_helper.rs`). This one is stuck: it reads
     /// nothing and does not end when it is asked to. Nexus is killed, or FreeDV is closed and Nexus
     /// quits before, while and after it is waited for: whatever is left of it, the next Nexus ends.
@@ -1161,10 +1187,11 @@ mod unix {
             let dir = folder(&format!("orphan-{quit:?}"));
             let pids_file = dir.join("pids");
             let script = format!(
-                "#!/bin/sh\ntrap '' TERM\necho $$ >> '{}'\n{GREET}\nwhile :; do sleep 0.1; done\n",
+                "#!/bin/sh\ntrap '' TERM\necho $$ >> '{}'\n{GREET}\n{STUCK}\n",
                 pids_file.display()
             );
             write_program(&dir.join(NAME), &script);
+            let _end = EndThem(&dir);
             let play = |test: &str| {
                 let mut nexus = tempo_core::process::command(std::env::current_exe().unwrap());
                 if let Some(ms) = quit {

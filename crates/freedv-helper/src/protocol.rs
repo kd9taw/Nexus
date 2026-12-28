@@ -127,8 +127,10 @@
 //! 9. Show a station by [`Status::in_sync`], not by [`Status::over_ended`], which often never comes.
 //!    After an end that was not heard, `in_sync` stays on for another 1.6 to 1.9 s.
 //! 10. Show a call as heard, with its age, and take it away when `in_sync` goes off. Do not log or
-//!     report it unless something else agrees. The doubt outlasts [`Status::call_uncertain`]: when
-//!     that goes off, a call that was in doubt still is, until it is heard again without it.
+//!     report it unless something else agrees. The doubt outlasts [`Status::call_uncertain`],
+//!     which goes off after 12 s although nobody was heard again. Show a call as "heard once" until the
+//!     same call was heard twice in answers without it, counted from when `in_sync` came on or
+//!     `call_uncertain` was last on, whichever is later.
 
 // Each side writes one direction and reads the other.
 #![allow(dead_code)]

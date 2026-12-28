@@ -157,8 +157,8 @@ pub enum Received {
     /// Heard under the signal. **Nobody has checked it**, and it can be the call of the station
     /// before, also when [`Status::in_sync`] never went off. `uncertain` is the
     /// [`Status::call_uncertain`] of the same answer. A later status that has it speaks of this text
-    /// as well, and when that goes off again the doubt stays: only the same call, heard again without
-    /// it, takes that away.
+    /// as well, and when that goes off again the doubt stays: only the same call, heard twice without
+    /// it, takes that away. See rule 10 in [`protocol`].
     Heard { text: String, uncertain: bool },
     /// The last answer to each frame.
     Status(Status),
@@ -700,13 +700,13 @@ impl State {
             return wrong("answers nothing");
         }
         // What was sent before it gets no answer any more, and that is right for some only.
+        // Refused before it is taken off the list: [`State::fail`] looks for a [`TX_END`] there.
         while run.unanswered[0].sequence != sequence {
-            let passed = run.unanswered.pop_front();
-            if !passed.is_some_and(|s| {
-                !s.begun && matches!(s.kind, RX_AUDIO | RX_RESET | TX_BEGIN | TX_SPEECH)
-            }) {
+            let passed = &run.unanswered[0];
+            if passed.begun || !matches!(passed.kind, RX_AUDIO | RX_RESET | TX_BEGIN | TX_SPEECH) {
                 return wrong("came too early");
             }
+            run.unanswered.pop_front();
         }
         let sent = &mut run.unanswered[0];
         let fits = match sent.kind {
