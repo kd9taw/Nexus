@@ -7,7 +7,7 @@ import { JS8_UNJOINABLE_GROUPS } from '../js8Vocab'
 import { js8CqTextRefused } from '../js8Compose'
 import { confirmDialog } from '../confirm'
 import { DraftNumberInput } from './DraftNumberInput'
-import { asksForModel, CopyUsbDetails, detectedName, detectedPair, detectedRows, detectedSide, fromAnotherRadio, isLikeness, NEW_RADIO_BAUD, offersCat, useDetectedPick } from './detectedRigs'
+import { asksForModel, CopyUsbDetails, detectedName, detectedPair, detectedRows, detectedSide, fromAnotherRadio, isLikeness, keyedElsewhere, NEW_RADIO_BAUD, offersCat, useDetectedPick } from './detectedRigs'
 import { JtdxDecoderFields } from './JtdxDecoderFields'
 import { checkRigForm, blocks, netRigctlSerialPort, dataModePickerShown, APRS_DATA_FM_MODELS, ICOM_LAN_MODELS, NATIVE_CIV_MODELS, NO_CAT_PTT_TRANSCEIVERS, nativeCivBlockedReason, civAddrFieldShown, parseCivAddr, type RigCheck } from '../rigFormChecks'
 import {
@@ -2693,7 +2693,7 @@ export function SettingsPanel({
       // So does its connection, and what keyed it (`fromAnotherRadio`). A page with no radio yet
       // stands on VOX, which would leave the new one not keyed at all.
       ...(radio ? { rigConn: 'serial' } : {}),
-      ...(another || (radio && !form.rigModel && form.pttMethod === 'vox') ? { pttMethod: 'cat' } : {}),
+      ...(another || (radio && (keyedElsewhere(r.portName, form) || (!form.rigModel && form.pttMethod === 'vox'))) ? { pttMethod: 'cat' } : {}),
       serialPort: r.portName,
       // Pair RX from the capture list, TX from the OUTPUT list — the rig's CODEC enumerates under
       // different names per direction on Windows, so reusing the input name for audioOut sent TX

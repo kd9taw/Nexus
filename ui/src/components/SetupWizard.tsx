@@ -14,7 +14,7 @@ import { T } from '../i18n/T'
 import type { MessageKey } from '../i18n'
 import type { ProfileId } from '../features/profiles'
 import type { FeatureId, View } from '../features/registry'
-import { asksForModel, CopyUsbDetails, detectedName, detectedPair, detectedRows, detectedSide, fromAnotherRadio, isLikeness, NEW_RADIO_BAUD, offersCat, useDetectedPick } from './detectedRigs'
+import { asksForModel, CopyUsbDetails, detectedName, detectedPair, detectedRows, detectedSide, fromAnotherRadio, isLikeness, keyedElsewhere, NEW_RADIO_BAUD, offersCat, useDetectedPick } from './detectedRigs'
 import type { AudioDevices, CatTestResult, DetectedRig, ExperienceLevel, ImportStats, Settings } from '../types'
 import { EXPERIENCE_LEVELS, featurePreset, finishDefaults } from '../settings/experience'
 import {
@@ -816,6 +816,7 @@ export function SetupWizard({ settings, radio, onApply, onTestCat, onProveTx, on
       setKeyingPicked(false)
       setReplaced(true)
     } else if (r.interfacePttMethod) setPttMethod(r.interfacePttMethod)
+    else if (keyedElsewhere(r.portName, { serialPort, pttMethod, pttSerialPort })) setPttMethod('cat')
     else if (catKeys && pttMethod === 'vox') setPttMethod('cat')
     // RX from the capture list, TX from the OUTPUT list — the rig's CODEC enumerates under
     // different input/output names on Windows, so reusing the input name for audioOut sent TX

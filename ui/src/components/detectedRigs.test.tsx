@@ -365,6 +365,8 @@ const STARTS: [name: string, on: Record<string, unknown>, before: string | null]
   ['a radio keyed over CAT', { ...OLD, pttMethod: 'cat', pttSerialPort: '' }, null],
   ['a radio keyed over CAT, COM12 left in the box', { ...OLD, pttMethod: 'cat', pttSerialPort: 'COM12' }, null],
   ['a radio on VOX', { ...OLD, pttMethod: 'vox', pttSerialPort: '' }, 'VOX (no keying)'],
+  ['a radio without CAT, keyed by RTS on COM12', { pttMethod: 'rts', pttSerialPort: 'COM12' }, 'Serial RTS'],
+  ['a radio without CAT, keyed by DTR on COM12', { pttMethod: 'dtr', pttSerialPort: 'COM12' }, 'Serial DTR'],
 ]
 /** The serial ports a radio with these settings has opened: its CAT port, and a keying line's own. */
 const opened = (s: Record<string, unknown>) =>
@@ -451,6 +453,35 @@ describe('what keys the radio that a click brings in', () => {
       expect(opened(saved)).toEqual([found[0].portName])
     })
 
+    it(`${where}: a radio USB names takes off the line of a radio without CAT`, async () => {
+      list('IC-7300')
+      const on = { pttMethod: 'rts', pttSerialPort: 'COM12' }
+      const [row] = await (await s.open(on))()
+      s.click(row)
+      expect(screen.getAllByText(NOW_CAT).map(flat)).toEqual(['Keying now goes over CAT. Before: Serial RTS.'])
+      nothingDone()
+      const saved = await s.test(on)
+      expect([saved.rigModel, saved.pttMethod]).toEqual([3073, 'cat'])
+      expect(opened(saved)).toEqual([found[0].portName])
+    })
+
+    it(`${where}: CONTROL: with no CAT port saved, a line on the clicked port itself stays`, async () => {
+      for (const line of ['COM5', '']) {
+        list('FTDX10')
+        const on = { pttMethod: 'rts', pttSerialPort: line }
+        const [row] = await (await s.open(on))()
+        s.click(row)
+        await pick('1042')
+        expect(screen.queryByText(NOW_CAT), line).toBeNull()
+        const saved = await s.test(on)
+        expect([saved.pttMethod, saved.pttSerialPort], line).toEqual(['rts', line])
+        expect(opened(saved), line).toEqual(['COM5'])
+        cleanup()
+        onTestCat.mockClear()
+        api.get('testCat').mockClear()
+      }
+    })
+
     it(`${where}: CONTROL: the radio already set up on that port keeps its own keying line`, async () => {
       list('FTDX10')
       const on = { ...OLD, serialPort: 'COM5', rigModel: 1042, rigModelName: 'Yaesu FTDX10', pttMethod: 'rts', pttSerialPort: 'COM6' }
@@ -485,6 +516,21 @@ describe('what keys the radio that a click brings in', () => {
     expect(ptt().value).toBe('dtr')
     expect((document.querySelector('[data-setting=pttSerialPort]') as HTMLInputElement).value).toBe('COM12')
     expect(screen.queryByText(NOW_CAT)).toBeNull()
+  })
+
+  it('Settings: a station keyed through a cable of its own is told, and can pick that line back', async () => {
+    list('FTDX10')
+    const on = { pttMethod: 'rts', pttSerialPort: 'COM12' }
+    const [row] = await (await openSettings(on))()
+    SCREENS.Settings.click(row)
+    expect(screen.getByText('Keying now goes over CAT. Before: Serial RTS.')).toBeTruthy()
+    await waitFor(() => expect(within(SCREENS.Settings.models()).getByText(/FTDX10/)).toBeTruthy())
+    fireEvent.change(SCREENS.Settings.models(), { target: { value: '1042' } })
+    fireEvent.change(screen.getByRole('combobox', { name: 'PTT Method' }), { target: { value: 'rts' } })
+    expect(screen.queryByText(NOW_CAT)).toBeNull()
+    SCREENS.Settings.click(row)
+    const saved = await SCREENS.Settings.test(on)
+    expect([saved.serialPort, saved.rigModel, saved.pttMethod, saved.pttSerialPort]).toEqual(['COM5', 1042, 'rts', 'COM12'])
   })
 
   it('the Setup wizard: a radio CAT cannot key asks how it is keyed, and never takes the old radio’s line', async () => {

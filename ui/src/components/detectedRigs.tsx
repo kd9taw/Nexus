@@ -61,6 +61,10 @@ export function fromAnotherRadio(port: string, page: { rigConn?: string; serialP
   return page.serialPort !== '' && page.serialPort !== port
 }
 
+/** A page with no CAT port, keyed by RTS or DTR on a port of its own: the line of a radio that had no CAT. */
+export const keyedElsewhere = (port: string, page: { serialPort: string; pttMethod?: string; pttSerialPort?: string }): boolean =>
+  page.serialPort === '' && (page.pttMethod === 'rts' || page.pttMethod === 'dtr') && !!page.pttSerialPort && page.pttSerialPort !== port
+
 const PTT_WORDS: Record<string, () => string> = {
   rts: () => t('settings.rigControl.ptt.rts'),
   dtr: () => t('settings.rigControl.ptt.dtr'),
