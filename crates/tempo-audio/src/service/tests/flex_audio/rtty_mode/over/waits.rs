@@ -128,36 +128,55 @@ const HELD_BACK_AT_MOST: Duration = Duration::from_millis(300);
 /// What the radio's report left Nexus to do with a key.
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Due {
-    /// The report was in before Nexus had looked at the end of its wait: the key goes out.
+    /// The report was in before Nexus gave up its wait: the key goes out.
     Key,
-    /// Nexus looked after the end of its wait and the report was not in: the key is refused.
+    /// Nexus gave up its wait, and the report was not in: the key is refused.
     Refusal,
-    /// One pass began before the end of the wait and ended after it: this press tells nothing.
+    /// One pass of the loop took as long as the whole wait, the report came in during the pass that
+    /// gave up, or neither came: this press tells nothing.
     Untold,
 }
 
 /// Runs the loop for `ms` after a press, as [`FlexScene::run`] does, and tells what was due by what
 /// the client had been told at each pass, not by the time the report was meant to take.
+///
+/// ⛔ When Nexus began its wait and whether it still waits are read from the loop, so that a slow pass
+/// is told from a wrong wait; how long it may last is not: a wait given up early, and one still going
+/// on past [`HELD_BACK_AT_MOST`], are reds here.
 fn run_and_judge(s: &mut FlexScene, what: Press, mhz: f64, pressed: Instant, ms: u64) -> Due {
     let wait = HELD_BACK_AT_MOST;
     // Nexus's wait starts between the press and the end of the first pass.
     let mut started = None;
-    let mut last_pass_ended = pressed;
     let mut due = None;
-    let end = Instant::now() + Duration::from_millis(ms);
+    let end = pressed + Duration::from_millis(ms);
     while Instant::now() < end {
         let (began, was_in) = (Instant::now(), reported(s, what, mhz));
         s.step(now_unix_ms());
+        let ended = Instant::now();
         if due.is_none() {
-            if was_in {
-                let looked = last_pass_ended - pressed >= wait;
-                due = Some(if looked { Due::Untold } else { Due::Key });
-            } else if started.is_some_and(|t| began - t >= wait) && !reported(s, what, mhz) {
-                due = Some(Due::Refusal);
+            let since = s.state.rtty_wait.as_ref().map(|w| w.since);
+            if ended - began >= wait {
+                due = Some(Due::Untold);
+            } else if was_in {
+                due = Some(Due::Key);
+            } else if let (Some(since), false) = (since, s.state.rtty_key_waits) {
+                assert!(
+                    ended - since >= wait,
+                    "{what:?}: the wait for the report given up after {:?}",
+                    ended - since
+                );
+                let came = reported(s, what, mhz);
+                due = Some(if came { Due::Untold } else { Due::Refusal });
+            } else if !reported(s, what, mhz) {
+                let since = started.unwrap_or(ended);
+                assert!(
+                    began < since + wait,
+                    "{what:?}: still waiting for the report {:?} on",
+                    began - since
+                );
             }
         }
-        last_pass_ended = Instant::now();
-        started.get_or_insert(last_pass_ended);
+        started.get_or_insert(ended);
         std::thread::sleep(Duration::from_millis(20));
     }
     due.unwrap_or(Due::Untold)
@@ -195,7 +214,7 @@ fn reported_at(s: &FlexScene, what: Press, mhz: f64, from: Instant) -> Option<In
 }
 
 /// A press nothing ends, judged by what was due. One that tells nothing ([`Due::Untold`]) is made
-/// again: a PC that held the loop once does so by chance, a loop that is slow at every press is a red.
+/// again: a PC that held the loop once does so by chance, a loop held that long at every press is a red.
 fn press_until_told(s: &mut FlexScene, what: Press, mhz: f64, late: u64, ms: u64) {
     for _ in 0..5 {
         at_rest(s, mhz, late);
@@ -212,7 +231,7 @@ fn press_until_told(s: &mut FlexScene, what: Press, mhz: f64, late: u64, ms: u64
             return;
         }
     }
-    panic!("{what:?}, {late} ms late: at each of 5 presses one pass of the loop ran past the wait");
+    panic!("{what:?}, {late} ms late: none of 5 presses told anything, a pass of the loop took the wait");
 }
 
 /// A press nothing ended keys once, after the report it waited for, or not at all where the wait ran
