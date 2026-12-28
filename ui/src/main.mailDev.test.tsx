@@ -33,12 +33,15 @@ vi.mock('./DetachedPanel', () => ({ DetachedPanel: () => null }))
 vi.mock('./features/contestTable', () => ({ reloadContestTable: vi.fn(async () => {}), followContestTableChanges: vi.fn() }))
 vi.mock('./remote-native/stream-input', () => ({ installStreamInput: vi.fn() }))
 
+// The window boots here, ahead of the test: main.tsx takes in the whole app, and on a busy computer
+// loading it can use up the time a test has.
+localStorage.setItem('nexus.features.v1', JSON.stringify({ profile: 'custom', enabled: { mail: true } }))
+document.body.innerHTML = '<div id="root"></div>'
+const api = await import('./api')
+await import('./main')
+
 describe('the boot asks for the Mail development switch before the first render', () => {
   it('on a NEXUS_MAIL_DEV=1 launch, the first render already reads Mail as the saved features have it', async () => {
-    localStorage.setItem('nexus.features.v1', JSON.stringify({ profile: 'custom', enabled: { mail: true } }))
-    document.body.innerHTML = '<div id="root"></div>'
-    const api = await import('./api')
-    await import('./main')
     await waitFor(() => expect(document.querySelector('[data-testid="first"]')).not.toBeNull())
     expect(document.querySelector('[data-testid="first"]')!.textContent).toBe('true true')
     expect(vi.mocked(api.mailDev)).toHaveBeenCalledTimes(1)

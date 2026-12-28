@@ -1024,8 +1024,8 @@ fn the_saved_file_is_the_preview_byte_for_byte() {
 // ── 16. No Engine lock across a file read ────────────────────────────────────────────────────
 
 /// Building a whole-log report never holds the Engine lock during a file read: at
-/// every open the lock is free for another thread to take at once, and a thread taking it every
-/// 20 ms throughout never waits long.
+/// every open no thread but the one that takes it every 20 ms throughout has it, and that thread
+/// never waits long.
 #[test]
 fn building_a_report_never_holds_the_engine_lock_across_a_read() {
     let data = Folder::new("lock");
@@ -1047,15 +1047,27 @@ fn building_a_report_never_holds_the_engine_lock_across_a_read() {
     )));
     let held = Arc::new(AtomicBool::new(false));
     let opens = Arc::new(AtomicU64::new(0));
+    // Held by the prober below for as long as it asks for the engine's lock or has it: whoever has
+    // this one knows that the prober has not got the other.
+    let prober_out = Arc::new(Mutex::new(()));
     let files = Recording {
         opened: Mutex::new(Vec::new()),
         at_each_open: Some({
             let engine = Arc::clone(&engine);
             let held = Arc::clone(&held);
             let opens = Arc::clone(&opens);
+            let prober_out = Arc::clone(&prober_out);
             Box::new(move || {
                 opens.fetch_add(1, Ordering::Relaxed);
-                if engine.try_lock().is_err() {
+                // A builder that holds the engine here holds up the prober too, which then never
+                // lets go of its own: that wait ends.
+                let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+                let mut out = prober_out.try_lock();
+                while out.is_err() && std::time::Instant::now() < until {
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                    out = prober_out.try_lock();
+                }
+                if out.is_err() || engine.try_lock().is_err() {
                     held.store(true, Ordering::Relaxed);
                 }
             })
@@ -1069,9 +1081,11 @@ fn building_a_report_never_holds_the_engine_lock_across_a_read() {
         std::thread::spawn(move || {
             let mut longest = std::time::Duration::ZERO;
             while !done.load(Ordering::Relaxed) {
+                let out = prober_out.lock().unwrap_or_else(|p| p.into_inner());
                 let t = std::time::Instant::now();
                 drop(engine.lock().unwrap_or_else(|p| p.into_inner()));
                 longest = longest.max(t.elapsed());
+                drop(out);
                 std::thread::sleep(std::time::Duration::from_millis(20));
             }
             longest
