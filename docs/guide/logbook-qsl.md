@@ -279,7 +279,10 @@ change band on the radio and then type another call over it, the contact is logg
 boxes still show. In the main window's Logbook the section (Phone, CW and so on) is the one you last
 opened in that window, and a QPSK31 contact starts as PSK31; the Logbook's own window takes both
 from the radio's section now. **QRZ**, beside the call, looks the station up and fills in
-its name and grid. **Log** saves the contact. To change a contact you already have, press its
+its name and grid. **Band** and **Mode** are lists of the usual ones: pick one, or type its first
+characters with the keyboard on the list. **Other…**, the last line, takes one that is not listed,
+such as 13cm for a satellite. Picking a band does not change the frequency, nor a frequency the band, so
+check both for a contact made on another radio. **Log** saves the contact. To change a contact you already have, press its
 **✎**: the same form opens on it, with **Save** in place of Log.
 
 ![The manual entry form, open under the toolbar.](../img/manual/logbook-entry-form.webp)

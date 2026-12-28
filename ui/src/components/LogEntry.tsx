@@ -188,8 +188,8 @@ const WVE_ENTITIES: ReadonlySet<string> = new Set(['United States', 'Canada'])
 // disagree ("2m band / 14.2 MHz"): picking a band fills its representative in-band frequency,
 // typing a frequency snaps the band to the plan it lands in. Spans 160m through 23 cm; the
 // VHF/UHF edges intentionally match radioprog.bandOfMhz (which itself covers only those 5
-// bands, hence the fuller table here).
-const LOG_BANDS: { band: string; rep: number; lo: number; hi: number }[] = [
+// bands, hence the fuller table here). The Logbook's Log QSO form offers the same bands and modes.
+export const LOG_BANDS: { band: string; rep: number; lo: number; hi: number }[] = [
   { band: '160m', rep: 1.84, lo: 1.8, hi: 2.0 },
   { band: '80m', rep: 3.573, lo: 3.5, hi: 4.0 },
   { band: '60m', rep: 5.3715, lo: 5.3, hi: 5.45 },
@@ -232,7 +232,7 @@ function bandForMhz(mhz: number): string {
  * `modeKey` folds it, so the select opens on it, and as FreeDV contacts handed over by FreeDV's own
  * app are stored.
  * The cockpits only ever pass SSB/FM/CW/PSK31/QPSK31 as the default, all present here. */
-const LOG_MODES = ['SSB', 'FM', 'AM', 'CW', 'RTTY', 'PSK31', 'QPSK31', 'FT8', 'FT4', 'FREEDV'] as const
+export const LOG_MODES = ['SSB', 'FM', 'AM', 'CW', 'RTTY', 'PSK31', 'QPSK31', 'FT8', 'FT4', 'FREEDV'] as const
 
 /** The `LOG_MODES` entry that covers `m` — what the override's `<select>` opens on.
  *

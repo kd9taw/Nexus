@@ -60,6 +60,13 @@
 //   · your own call at the same floor in every language: the tray's "made as" picker and the Filters
 //     panel's My call picker list the log's calls whole, and Export ADIF carries the chosen call's count.
 //     CONTROL: both squeezed (`?control=narrowcall`), which must be caught.
+//   · Band and Mode in Log QSO at the same floor in every language (#765): the form opened with a real click,
+//     each list as wide as its widest line, inside the form and the thing under its own centre; and by real keys,
+//     with the list closed: a letter or digit goes to the first that starts with it, ↓ and ↑ step, End is
+//     Other…, whose box takes the keyboard; Enter there takes the typed band without logging the contact, Esc
+//     there drops it, both with the keyboard back on the list; Tab goes on to Freq and Esc on the list closes the
+//     form. Its CONTROLS: the lists squeezed (`?control=narrowlists`) and the same keys pressed with the keyboard
+//     on the Grid box, both of which must be caught.
 //
 // LOGBOOK_PROBE_SHOTS=<dir> also saves a screenshot of each size of the sweep, and of its menu open.
 //
@@ -431,6 +438,68 @@ const PICKER = `((sel) => {
     onTop: hit === sel, box: [r.left, r.top, r.right, r.bottom].map(Math.round),
   }
 })`
+/** LOG QSO'S BAND AND MODE LISTS: the form opened with a real click, both lists measured, then `keys` pressed as an
+ *  operator without a mouse presses them, from `from` (a selector). What the Band list held after each. */
+const FORM_LISTS = `(() => {
+  const form = document.querySelector('.logbook-form')
+  const [band, mode] = form ? [...form.querySelectorAll('option[value="__other__"]')].map((o) => o.parentElement) : []
+  if (!band || !mode) return null
+  const boxOf = ${PICKER}
+  const f = form.getBoundingClientRect()
+  const inForm = (el) => { const r = el.getBoundingClientRect(); return r.left >= f.left - 0.5 && r.right <= f.right + 0.5 }
+  return { band: { ...boxOf(band), inForm: inForm(band), lines: band.options.length }, mode: { ...boxOf(mode), inForm: inForm(mode), lines: mode.options.length } }
+})()`
+const BAND_NOW = `(() => {
+  const form = document.querySelector('.logbook-form')
+  if (!form) return 'no form'
+  const el = form.querySelectorAll('.logbook-field')[2].querySelector('select, input')
+  return el.tagName + ' ' + el.value + (document.activeElement === el ? ' *' : '')
+})()`
+async function formLists(query, from = 'select', shot = '') {
+  const page = await open(FLOOR, query)
+  const openAt = await page.evaluate(`(() => { const b = [...document.querySelectorAll('.log-view button.export-btn:not(.log-group)')].at(-1); const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 } })()`)
+  await page.mouse('mousePressed', openAt.x, openAt.y)
+  await page.mouse('mouseReleased', openAt.x, openAt.y)
+  await sleep(400)
+  const m = await page.evaluate(FORM_LISTS)
+  if (!m) return { page, m, steps: [] }
+  const press = async (key, text) => {
+    const code = { Enter: 13, Escape: 27, Tab: 9, End: 35, ArrowDown: 40, ArrowUp: 38 }[key] ?? key.charCodeAt(0)
+    await page.call('Input.dispatchKeyEvent', { type: 'keyDown', key, windowsVirtualKeyCode: code, ...(text ? { text } : {}) })
+    await page.call('Input.dispatchKeyEvent', { type: 'keyUp', key, windowsVirtualKeyCode: code })
+    await sleep(150)
+    return page.evaluate(BAND_NOW)
+  }
+  await page.evaluate(`document.querySelector('.logbook-form').querySelectorAll('.logbook-field')[${from === 'select' ? 2 : 1}].querySelector('select, input').focus()`)
+  const sent = await page.evaluate('window.__calls().length')
+  const steps = [await press('4', '4'), await press('ArrowDown'), await press('ArrowUp'), await press('End')]
+  await page.call('Input.insertText', { text: '13cm' })
+  steps.push(await press('Enter', '\r'), await press('End'))
+  await page.call('Input.insertText', { text: '9' })
+  steps.push(await press('Escape'), await press('Tab'))
+  const next = await page.evaluate(`document.activeElement === document.querySelector('.logbook-form').querySelectorAll('.logbook-field')[3].querySelector('input')`)
+  const logged = await page.evaluate(`window.__calls().slice(${sent}).includes('log_qso')`)
+  await page.evaluate(`document.querySelector('.logbook-form').querySelectorAll('.logbook-field')[2].querySelector('select, input').focus()`)
+  if (shot) {
+    const { data } = await page.call('Page.captureScreenshot', { format: 'png' })
+    await writeFile(shot, Buffer.from(data, 'base64'))
+  }
+  steps.push(await press('Escape'))
+  return { page, m, steps, next, logged }
+}
+const LIST_STEPS = ['SELECT 40m *', 'SELECT 30m *', 'SELECT 40m *', 'INPUT  *', 'SELECT 13cm *', 'INPUT  *', 'SELECT 13cm *', 'SELECT 13cm', 'no form']
+const listFaults = ({ m, steps, next, logged }) => {
+  if (!m) return ['Log QSO offers no Band and Mode lists']
+  const out = []
+  for (const [name, b] of [['Band', m.band], ['Mode', m.mode]]) {
+    if (!b.whole) out.push(`${name}'s options need ${b.need} px and the list has ${b.has}`)
+    if (!b.inWindow || !b.inForm || !b.onTop) out.push(`${name} is ${b.inWindow ? '' : 'not wholly in the window '}${b.inForm ? '' : 'outside the form '}${b.onTop ? '' : 'covered'}`)
+  }
+  LIST_STEPS.forEach((want, i) => { if (steps[i] !== want) out.push(`key ${i + 1}: Band is "${steps[i]}", not "${want}"`) })
+  if (!next) out.push('Tab does not go on to Freq')
+  if (logged) out.push('a key pressed in the list logged a contact')
+  return out
+}
 /** THE EXPORT TRAY: opened (each toolbar group in turn until the export's date boxes are drawn — the
  *  groups' names are in the page's language), then the ADIF-for picker, its label and Export ADIF measured:
  *  each box against the window, the thing under each centre, and the picker's width against the width it
@@ -873,6 +942,26 @@ try {
     code = code || 1
   }
 
+  // BAND AND MODE IN LOG QSO, in every language, then their controls.
+  for (const lang of EXPORT_LANGS) {
+    const l = await formLists(`?lang=${lang}`, 'select', shots && join(shots, `form-lists-${lang}.png`))
+    await l.page.close()
+    console.log(`logbook-probe: Band and Mode lists ${FLOOR.name} ${lang}: ${JSON.stringify({ m: l.m, steps: l.steps, next: l.next, logged: l.logged })}`)
+    for (const f of listFaults(l)) red(`Log QSO's lists, ${FLOOR.name}, ${lang}: ${f}`)
+  }
+  for (const [name, query, from, want] of [
+    ['the lists squeezed', '?lang=de&control=narrowlists', 'select', /options need .* px and the list has/],
+    ['the keys pressed on the Grid box', '', 'grid', /key 1: Band is/],
+  ]) {
+    const l = await formLists(query, from)
+    await l.page.close()
+    const faults = listFaults(l)
+    console.log(`logbook-probe: CONTROL ${name}, ${FLOOR.name}: ${JSON.stringify(faults)}`)
+    if (l.m && faults.some((f) => want.test(f))) continue
+    console.error(`logbook-probe: CONTROL FAILED — with ${name} the check of Log QSO's lists still passed; it cannot fail`)
+    code = code || 1
+  }
+
   // THE DOCKED CARD'S ✕. The short card at 1920×1000 and at 2200×1000 (where it docks at Larger text too), the
   // full card at 3440×1440, and at 3440×500, too low for it, where it is read scrolled to its end (each at 100 %).
   const DOCK_X = `(() => {
@@ -1015,7 +1104,7 @@ try {
     code = code || 1
   }
   await ctl.close()
-  if (code === 0) console.log(`logbook-probe: PASS — at ${SIZES.map((s) => s.name).join(', ')} the Logbook spans the window, nothing scrolls sideways at the page, the default table fits, every column scrolls inside the table with its header, a drag moves Notes first without sorting and a click still sorts, each row's ✎ and ⋯ are 32×32 targets 6 px apart inside a row no taller than they are with no row text cut short untold, call, date and time are whole from 1024 px up, nothing invisible in a row is clickable and its empty end sends nothing, the ⋯ menu and its submenu stay in the window with 32 px items and give the keyboard back, beside the docked card the table stands at its useful width and the card takes the rest, at Normal and Larger text the card docks exactly where it fits, its ✕ is in reach however far it is scrolled, closes it and gives the row the keyboard, a 20,000-contact log stays virtualised, the Export tray's made-as and ADIF-for pickers and Export ADIF with its count, and the Filters panel's My call picker, fit the comfort floor in every language; the squeezed pickers, the uncapped table beside the card, the card's head let scroll away, the card out of step with the dock decision, the old measure, the old 22 px buttons, the padded 41 px row and a hidden row button were caught`)
+  if (code === 0) console.log(`logbook-probe: PASS — at ${SIZES.map((s) => s.name).join(', ')} the Logbook spans the window, nothing scrolls sideways at the page, the default table fits, every column scrolls inside the table with its header, a drag moves Notes first without sorting and a click still sorts, each row's ✎ and ⋯ are 32×32 targets 6 px apart inside a row no taller than they are with no row text cut short untold, call, date and time are whole from 1024 px up, nothing invisible in a row is clickable and its empty end sends nothing, the ⋯ menu and its submenu stay in the window with 32 px items and give the keyboard back, beside the docked card the table stands at its useful width and the card takes the rest, at Normal and Larger text the card docks exactly where it fits, its ✕ is in reach however far it is scrolled, closes it and gives the row the keyboard, a 20,000-contact log stays virtualised, the Export tray's made-as and ADIF-for pickers and Export ADIF with its count, and the Filters panel's My call picker, fit the comfort floor in every language, as do Log QSO's Band and Mode lists, which take the keys; the squeezed pickers and lists, the keys pressed elsewhere, the uncapped table beside the card, the card's head let scroll away, the card out of step with the dock decision, the old measure, the old 22 px buttons, the padded 41 px row and a hidden row button were caught`)
   process.exitCode = code
 } finally {
   await browser.stop()

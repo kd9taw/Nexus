@@ -40,6 +40,8 @@ import { UTC_TIME_FORMATS, parseUtcDate, parseUtcTime, utcDate, utcDatePattern, 
 import { logEchoUnix, logEndEchoUnix } from '../features/localEcho'
 import { LocalEcho } from './LocalEcho'
 import { UtcDateInput } from './UtcDateInput'
+import { ChoiceSelect } from './ChoiceSelect'
+import { LOG_BANDS, LOG_MODES } from './LogEntry'
 import { SpotDialog } from './SpotDialog'
 import { QslCardsToSend } from './QslCardsToSend'
 import { cardQueued } from '../features/qslLabels'
@@ -268,6 +270,9 @@ const DOCK_EDGES_PX = 56
  *  table at its useful width and this, the dock is the full card (one click reads and corrects a contact, nothing
  *  opens over the window); between the two least widths it is the short reading card with its Open card button. */
 export const DOCK_CARD_MIN_REM = 34
+
+/** The bands Log QSO offers: the log strip's own list. */
+const BAND_CHOICES = LOG_BANDS.map((b) => b.band)
 
 /** The toolbar's groups, each a tray of the header's buttons. */
 type LogGroup = 'import' | 'export' | 'sync' | 'tools'
@@ -3444,11 +3449,13 @@ export function Logbook({
             </label>
             <label className="logbook-field">
               <span>{editingLegs ? t('contactCard.band.rx') : t('logbook.field.band.label')}</span>
-              <input
+              <ChoiceSelect
                 className="settings-input"
+                label={editingLegs ? t('contactCard.band.rx') : t('logbook.field.band.label')}
+                options={BAND_CHOICES}
                 value={draft.band}
-                onChange={(e) => setField('band', e.target.value)}
-                autoComplete="off"
+                onCommit={(v) => setField('band', v)}
+                unsetPlaceholder={draft.band === ''}
                 title={editingLegs ? t('contactCard.band.rxTitle', { tx: editingLegs.tx, rx: editingLegs.rx }) : undefined}
               />
             </label>
@@ -3458,7 +3465,14 @@ export function Logbook({
             </label>
             <label className="logbook-field">
               <span>{t('logbook.field.mode.label')}</span>
-              <input className="settings-input" value={draft.mode} onChange={(e) => setField('mode', e.target.value)} autoComplete="off" />
+              <ChoiceSelect
+                className="settings-input"
+                label={t('logbook.field.mode.label')}
+                options={LOG_MODES}
+                value={draft.mode}
+                onCommit={(v) => setField('mode', v)}
+                unsetPlaceholder={draft.mode === ''}
+              />
             </label>
             <label className="logbook-field">
               <span>{t('logbook.field.rstSent.label')}</span>

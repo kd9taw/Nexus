@@ -42,6 +42,14 @@ const radio = async (over: Record<string, unknown>) => {
   await settle()
 }
 const field = (label: string) => within(document.querySelector<HTMLElement>('.logbook-form')!).getByLabelText(label) as HTMLInputElement
+/** A mode the list does not hold, typed as an operator does: Other…, the mode, Enter. */
+const typeMode = (mode: string) => {
+  const label = t('logbook.field.mode.label')
+  fireEvent.change(field(label), { target: { value: '__other__' } })
+  fireEvent.change(field(label), { target: { value: mode } })
+  fireEvent.keyDown(field(label), { key: 'Enter' })
+  fireEvent.blur(field(label))
+}
 const MODE = t('logbook.field.mode.label')
 const CALL = t('logbook.field.call.label')
 const openForm = () => fireEvent.click(screen.getByRole('button', { name: t('logbook.form.open') }))
@@ -113,7 +121,7 @@ describe('the main window’s Log QSO form', () => {
   it('a mode typed in the Mode box is never written over, whatever the radio does', async () => {
     await onTheLogbook('ssb')
     openForm()
-    fireEvent.change(field(MODE), { target: { value: 'DIGITALVOICE' } })
+    typeMode('DIGITALVOICE')
     await radio({ band: '2m', dialMhz: 144.3, phoneMode: 'fm', sidebandOverride: 'FM' })
     await radio({ band: '20m', dialMhz: 14.25, phoneMode: 'am', sidebandOverride: 'AM' })
     fireEvent.change(field(CALL), { target: { value: 'K1ABC' } })
