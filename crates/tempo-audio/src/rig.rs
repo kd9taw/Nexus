@@ -1308,6 +1308,10 @@ pub struct Rig {
     /// eleven steps (#633; [`crate::civ::commands::comp_level_from_read`]), so every `l COMP` it
     /// reads is turned into the step there ([`Self::level_as_read`]). Set where the link is opened.
     comp_level_in_civ_steps: bool,
+    /// The CI-V address the radio's DATA flag is sent to raw ([`Self::set_civ_data_flag`]), and how
+    /// many times in a row it was not taken ([`Self::write_data_flag`]).
+    civ_data_flag: Option<u8>,
+    civ_data_missed: u8,
     #[cfg(test)]
     before_remote_write: Option<Box<dyn FnOnce() + Send>>,
     /// A test's own reply deadline (ms) in place of the transport's 700 ms / 2.5 s, for a scene
@@ -1756,6 +1760,8 @@ impl Rig {
             command_25_asked: 0,
             command_25_echoed: false,
             comp_level_in_civ_steps: false,
+            civ_data_flag: None,
+            civ_data_missed: 0,
             #[cfg(test)]
             before_remote_write: None,
             #[cfg(test)]
@@ -1891,6 +1897,11 @@ impl Rig {
     /// steps (#633), so every COMP read it makes shows the step ([`Self::level_as_read`]).
     pub fn set_comp_level_in_civ_steps(&mut self, steps: bool) {
         self.comp_level_in_civ_steps = steps;
+    }
+    /// Name this link as one to a radio with a DATA flag (Icom's `1A 06`) that its Hamlib driver
+    /// does not send, at this CI-V address: Nexus sends it behind every mode.
+    pub fn set_civ_data_flag(&mut self, addr: Option<u8>) {
+        self.civ_data_flag = addr;
     }
     /// A level `name` read off this link as `value`, on the scale the operator sees: on a link
     /// that reads COMP in Icom's steps ([`Self::set_comp_level_in_civ_steps`]), the step its byte
@@ -3611,10 +3622,46 @@ impl Rig {
         }
         let reply = reply?;
         if reply_ok(&reply) || (permission.is_none() && reply.is_empty()) {
-            Ok(())
+            self.write_data_flag(mode, permission)
         } else {
             Err(rprt_error("mode", &reply))
         }
+    }
+
+    /// Behind a mode the radio took: its DATA flag, on for a data mode and off for voice, where
+    /// Hamlib does not send it ([`Self::set_civ_data_flag`]). Never while keyed.
+    ///
+    /// Not taken, it is asked once more at once, because a band change on the FT screens does not
+    /// look at what its second mode write answered. Each time not taken changes the length asked
+    /// for: 14 bytes are the question's echo and the answer, 6 the answer alone, on a cable that
+    /// hides the echo, and a length too long waits out Hamlib's timeout (2 s). Not taken 6 times in
+    /// a row, it is never sent again on this link: the radio is driven as Hamlib drives it.
+    fn write_data_flag(
+        &mut self,
+        mode: &str,
+        permission: Option<&WritePermission>,
+    ) -> std::io::Result<()> {
+        let data = mode.starts_with("PKT");
+        let has_flag = data || matches!(mode, "USB" | "LSB" | "AM" | "FM");
+        let Some(addr) = self
+            .civ_data_flag
+            .filter(|_| has_flag && !self.keyed && self.civ_data_missed < 6)
+        else {
+            return Ok(());
+        };
+        for _ in 0..2 {
+            let until = [14, 6][usize::from(self.civ_data_missed % 2)];
+            let on = u8::from(data);
+            let line = format!("+\\send_raw {until} xfe:xfe:x{addr:02x}:xe0:x1a:x06:x0{on}:xfd\n");
+            let reply = self.command_lines(&line, Some(2_500), permission, 3, true, false);
+            if reply.as_ref().is_ok_and(|reply| reply.contains("0xfb")) {
+                self.civ_data_missed %= 2; // the length that fits stays
+                return Ok(());
+            }
+            self.civ_data_missed += 1;
+            reply?;
+        }
+        Err(std::io::ErrorKind::TimedOut.into())
     }
 
     /// Apply FM repeater settings: shift direction (`R`), offset magnitude (`O`), and
