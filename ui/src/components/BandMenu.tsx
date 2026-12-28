@@ -130,7 +130,7 @@ export function BandMenu({ items, value, onPick, disabled = false, triggerLabel,
           sideOffset={GAP_PX}
           collisionPadding={EDGE_PX}
           overStops
-          style={room == null ? undefined : ({ '--band-menu-room': `${room}px` } as CSSProperties)}
+          style={room == null ? undefined : ({ '--menu-room': `${room}px` } as CSSProperties)}
           onClick={(e) => {
             if (!(e.target as Element).closest('[role^="menuitem"]')) setOpen(false)
           }}
