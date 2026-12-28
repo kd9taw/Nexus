@@ -656,6 +656,11 @@ export async function fetchCty(): Promise<CtyStatus> {
 export interface FdRulesStatus {
   /** Newest rules year in the ACTIVE table. */
   rulesYear: number
+  /** Oldest rules year in the ACTIVE table: one file may hold sets of two years. An older station
+   *  leaves it and `nextRulesYear` out, and `rulesYear` then stands for both. */
+  oldestRulesYear?: number
+  /** The rules year of the contest running now, else the next to start. */
+  nextRulesYear?: number
   activeGenerated: string
   installedGenerated: string
   /** Unix seconds of the last check that reached the server, whatever it found (0: none):

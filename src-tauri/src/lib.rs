@@ -16147,6 +16147,11 @@ fn contest_call_resolver_install() {
 struct FdRulesStatus {
     /// Newest rules year in the ACTIVE table (the one scoring this session).
     rules_year: u16,
+    /// Oldest rules year in the ACTIVE table: one file may hold sets of two years.
+    oldest_rules_year: u16,
+    /// The rules year of the contest running now, else the next to start: what the reminder to
+    /// check for updates goes by ([`tempo_core::fd_rules::next_rules_year`]).
+    next_rules_year: u16,
     /// `generated` stamp of the ACTIVE rules data.
     active_generated: String,
     /// `generated` stamp of the INSTALLED (downloaded) file, `""` if none — when it is
@@ -16173,8 +16178,11 @@ struct FdRulesStatus {
 
 fn fd_rules_status() -> FdRulesStatus {
     let m = fd_rules_feed::read_meta(&shared_data_dir());
+    let (oldest_rules_year, rules_year) = tempo_core::fd_rules::active_rules_years();
     FdRulesStatus {
-        rules_year: tempo_core::fd_rules::active_rules_year(),
+        rules_year,
+        oldest_rules_year,
+        next_rules_year: tempo_core::fd_rules::next_rules_year(now_unix().max(0) as u64),
         active_generated: tempo_core::fd_rules::active_generated().to_string(),
         auto_check: m.auto_on(),
         keyed: fd_rules_feed::signed(fd_rules_feed::PUBLIC_KEY),

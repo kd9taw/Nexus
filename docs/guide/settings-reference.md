@@ -2362,12 +2362,15 @@ The rules data behind every contest on the list, in one file: dates, exchanges,
 scoring and multipliers. It is the last section on the tab, whichever contest is
 picked.
 
-- The first line says which rules year and data date are in use. Under it, when
+- The first line says which year's rules and which data date are in use. It names
+  two years, such as "2026–2027 rules", while some sponsors have published next
+  year's rules and others have not. Under it, when
   they apply: what the last check found (the rules were current, a newer file was
   put in use, a newer file waits for the contest you are running, or a file was
   refused and why, or a newer file that could not be saved on this computer),
-  that a downloaded update is waiting for the next start, that the rules are from
-  an earlier year, or why the last press of the button failed.
+  that a downloaded update is waiting for the next start, that the rules for the
+  contest that comes next are from an earlier year and no check has reached the
+  server in the last seven days, or why the last press of the button failed.
 - **Check for updates by itself** — on by default. A newer rules file is put in
   use at once, with no restart, so a contest it adds is on the list straight
   away. A contest you are running keeps the rules it started with: a file that
