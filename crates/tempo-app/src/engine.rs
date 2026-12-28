@@ -43751,6 +43751,18 @@ contact yourself."
         Some(station.log.spot_mults())
     }
 
+    /// Which spotted stations are dupes in the running contest, by the contest log's own index and
+    /// rule ([`tempo_core::fieldday::SpotDupes`]). `None` while no contest runs: Contest mode off,
+    /// also with its log still open for a contact on the air, as for the snapshot's `field_day`. A
+    /// rule that keys on the exchange (a county, a grid) names no dupe, since a spot carries none and
+    /// the station may have moved.
+    pub fn contest_spot_dupes(&self) -> Option<tempo_core::fieldday::SpotDupes<'_>> {
+        let Mode::FieldDay { station, .. } = &self.mode else {
+            return None;
+        };
+        self.settings.fd_active.then(|| station.log.spot_dupes())
+    }
+
     /// Serialize the in-progress Field Day contest log as ADIF for a durable
     /// flush-on-exit. Returns `None` when not in Field Day mode, or when the log
     /// is empty (nothing to persist).
@@ -44276,6 +44288,11 @@ contact yourself."
     /// See [`StationCore::last_worked_unix`].
     pub fn last_worked_unix(&self, call: &str) -> Option<u64> {
         self.station.last_worked_unix(call)
+    }
+
+    /// See [`StationCore::worked_on_band`].
+    pub fn worked_on_band(&self, call: &str, band: &str) -> bool {
+        self.station.worked_on_band(call, band)
     }
 
     /// See [`StationCore::set_hunted_parks_import`].

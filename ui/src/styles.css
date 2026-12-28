@@ -24940,6 +24940,7 @@ button.cq-skiptx1.on {
   color: var(--text-dim);
   border: 1px solid var(--border);
 }
+.sp-need.need-chip,
 .sp-iota.need-chip {
   font-size: calc(9px * var(--text-scale));
   padding: 1px 6px;
@@ -24961,8 +24962,10 @@ button.cq-skiptx1.on {
    ONE line that clips (`overflow: hidden`, for the comment's ellipsis), about 16 px tall, and the
    need-chip pill inline is 18 px: measured in Chrome, it lost its bottom 2 px, border and all.
    One em tall with the 1 px padding the roster's other pills use, it is 14.5 px, and top-aligned
-   its top IS the line's top in any font, so it sits wholly inside and the row keeps its height. */
-.np-why > .need-watch {
+   its top IS the line's top in any font, so it sits wholly inside and the row keeps its height.
+   The need that keeps a worked station on the board (`.sp-need`) stands the same way. */
+.np-why > .need-watch,
+.np-why > .sp-need {
   display: inline-block;
   margin-right: 6px;
   padding-top: 1px;
