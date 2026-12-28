@@ -6044,9 +6044,9 @@ pub struct Engine {
     /// comes back with it: FT8 through a transponder is still sent in the DATA submode.
     sat_screen_voice: bool,
     /// The held bird was picked AFTER the section in force was entered (a Satellites window of its
-    /// own picks one without `sat_screen_voice`). Set with `sat_mode`, cleared when any section is
-    /// entered. DISPLAY ONLY: read by [`Engine::held_log_mode`] and by nothing that commands,
-    /// keys or tunes.
+    /// own picks one without `sat_screen_voice`). Set by a pick of another transponder than the one
+    /// held, cleared when any section is entered. DISPLAY ONLY: read by [`Engine::held_log_mode`]
+    /// and by nothing that commands, keys or tunes.
     sat_since_section: bool,
     /// What a contact logged by hand starts on after the bird is RELEASED ([`Engine::held_log_mode`]):
     /// the word it started on while the bird was held, "" for the section's own mode. The contact is
@@ -29088,6 +29088,10 @@ Pick the one you operate from on the Contests page in Settings.",
         // The tone note is about the hold it was said for: released or changed, it is over.
         if self.sat_tune.as_ref().map(|st| &st.label) != tp.as_ref().map(|(label, ..)| label) {
             self.sat_tone_note = None;
+            // Lock on picks the held transponder again: the contact made on it stays what it was.
+            if tp.is_some() {
+                self.sat_since_section = true;
+            }
         }
         match tp {
             Some((label, index, t)) => {
@@ -29686,7 +29690,6 @@ Pick the one you operate from on the Contests page in Settings.",
             // no handoff, and putting a rig we were never handed into a mode
             // would be moving a radio nobody gave us.
             self.sat_mode = Some(class);
-            self.sat_since_section = true;
             self.mark_sat_left_at();
             // …and DROP a transient Phone mode pick, for the same reason
             // `tune_dial` drops it across a band change: it describes the

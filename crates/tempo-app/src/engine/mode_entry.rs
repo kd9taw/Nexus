@@ -711,7 +711,8 @@ mod tests {
 
     /// ⭐ A CONTACT WORKED ON A MODE'S OWN SCREEN IS THAT MODE'S. The bird is picked, the CW, RTTY, PSK
     /// or JTTY screen opened and the station worked there; back on the Satellites screen the form said
-    /// SSB or FM for it, during the pass and after it. The next bird picked is worked by voice again.
+    /// SSB or FM for it, during the pass, after Lock on (which tunes the same bird again) and after the
+    /// pass. The next bird picked is worked by voice again.
     #[test]
     fn a_contact_made_on_the_modes_own_screen_through_a_bird_keeps_that_mode() {
         use crate::settings::CwKeyerBackend;
@@ -739,11 +740,13 @@ mod tests {
                 assert_eq!(held(&e), "", "control, {section} {class:?}: its screen");
                 e.set_sat_screen_shown(None);
                 let during = held(&e);
+                pick(&mut e, "a bird", class); // Lock on: the same bird, tuned again
+                let locked = held(&e);
                 e.set_sat_transponder(None);
                 let after = held(&e);
-                if (during.as_str(), after.as_str()) != ("", "") {
+                if [&during, &locked, &after].iter().any(|m| !m.is_empty()) {
                     wrong.push(format!(
-                        "{section} {class:?}: during '{during}', after '{after}'"
+                        "{section} {class:?}: during '{during}', Lock on '{locked}', after '{after}'"
                     ));
                 }
                 pick(&mut e, "the next bird", class);
