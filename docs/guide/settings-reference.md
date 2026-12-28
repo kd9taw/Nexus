@@ -3288,8 +3288,15 @@ waits for **Apply**.
   by period, with your callsign without prefix or suffix, your four-character locator, the band and
   dial frequency, and the name and version of Nexus. Each message goes as decoded, with its signal
   report, time offset, audio offset and the decoder's marks for a-priori and low-confidence decodes.
-  A period in which nothing was decoded is sent as such. A period you transmitted in carries the
-  message you sent, any locator in it cut to four characters, its audio offset and, only if you
+  A period in which nothing was decoded is sent as such, but only if sound came in for nearly all of
+  it. If you have set up CAT, it is also left out while the radio does not answer: when it has stopped
+  answering, and when it has not answered since you started Nexus, switched to it or changed its
+  connection. The same goes when the audio of a Flex or of an SDR program over TCI has stopped and
+  Nexus went back to the sound card. Nexus knows only that sound came in, not where it came from. So
+  two cases are still sent as a quiet band: a radio without CAT that is off while its sound card makes
+  noise of its own, and the wrong sound device picked in Settings, such as an open microphone. A period you
+  transmitted in carries the message you sent, any locator in it cut to four characters, its audio
+  offset and, only if you
   entered your radio's **Rated power** in Settings ▸ Power and safety, its power: the level your radio reports,
   at that rated power, never your **Station power** setting. A period Nexus did not
   finish decoding, in which the dial moved, or that was already under way when you turned this on
