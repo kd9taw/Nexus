@@ -16,7 +16,7 @@ const PATIENCE: Duration = Duration::from_secs(60);
 /// The program is another crate's, and a copy of Opus comes with each: cargo is asked to build it, as
 /// in `tests/freedv_helper.rs`.
 fn program() -> PathBuf {
-    let out = std::process::Command::new(env!("CARGO"))
+    let out = tempo_core::process::command(env!("CARGO"))
         .args(["build", "--offline", "-p", "freedv-helper"])
         .args(["--message-format", "json-render-diagnostics"])
         .current_dir(env!("CARGO_MANIFEST_DIR"))
@@ -225,7 +225,7 @@ type Change = fn(&mut Shack);
 /// To the program.
 fn signal(which: &str) {
     let mine = std::process::id().to_string();
-    let sent = std::process::Command::new("pkill")
+    let sent = tempo_core::process::command("pkill")
         .args([which, "-P", &mine, "nexus-freedv"])
         .status();
     assert!(sent.unwrap().success(), "{which}");
