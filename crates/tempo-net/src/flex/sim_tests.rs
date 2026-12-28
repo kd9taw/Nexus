@@ -1061,14 +1061,24 @@ fn a_refused_registration_is_terminal_until_the_operator_connects() {
 
 #[test]
 fn teardown_removes_our_stream_and_waits_for_its_reply() {
-    // Ours and another client's stream, reported at connect.
+    // Ours and another client's stream, reported at connect. The radio takes 300 ms over its reply to
+    // the remove, in which a client that does not wait for it is gone: an instant reply would leave
+    // that to chance.
     let text = format!(
         "{}\nat 0\nsend S{{h}}|stream 0x04000001 type=dax_rx dax_channel=1 client_handle=0x{{h}} ip={{peer}}\n\
-         send S7A3C0001|stream 0x04000002 type=dax_rx dax_channel=2 client_handle=0x7A3C0001 ip=10.0.0.9\n",
+         send S7A3C0001|stream 0x04000002 type=dax_rx dax_channel=2 client_handle=0x7A3C0001 ip=10.0.0.9\n\
+         on stream remove 0x04000001\nreply 0 ours is gone\n",
         tempo_flexsim::session::V4_GUI_CLIENT
     );
-    let sim = simulator(SimSession::parse(&text).expect("session"), vec![]);
-    let c = Client::ready(&sim, config(vec![]));
+    let slow = Fault::SplitLine {
+        containing: "|0|ours is gone".into(),
+        cuts: vec![],
+        max_hold: Duration::from_millis(300),
+    };
+    let sim = simulator(SimSession::parse(&text).expect("session"), vec![slow]);
+    let mut patient = config(vec![]);
+    patient.teardown_timeout_ms = 5_000;
+    let c = Client::ready(&sim, patient);
     assert!(c.conn.wait_until(WAIT, |s| s.model.streams.len() == 2));
     c.conn.close();
     assert!(sim.wait_for(WAIT, |log| log
