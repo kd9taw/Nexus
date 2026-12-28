@@ -15,6 +15,13 @@
 //! - A stop put inside a message of the session's would reach the server as rubbish. While one is
 //!   part way out the guard waits [`PARTWAY_GRACE`] for its end, then closes the connection: nothing
 //!   gets through there, and the key is carried to the next session, which stops it first.
+//! - ⛔ A STOP COUNTS ONLY ONCE THE PROGRAM HAS READ IT. A program that sends and reads on one thread is
+//!   stuck in its send while nothing reads what it sends, and a stop written to it lies unread. So
+//!   while a stop is due or out and the session's thread takes no turn ([`TURN_LATE`]), the guard reads
+//!   for it ([`State::relieve`]). What it reads is kept, and the session is given it first, in order,
+//!   when it goes on: nothing is lost, and the connection stays whole.
+//! - ⛔ A STOP SOMEBODY ASKED FOR WAITS FOR THE SESSION'S THREAD NO LONGER THAN [`STOP_TAKEN`]
+//!   ([`Line::owe`]): then the guard writes it.
 //! - The session learns of it at its next turn ([`Line::take_ended`]), sends its own stops and says
 //!   why. When the connection went first it only says why, before the session's end.
 
@@ -32,6 +39,21 @@ const STOP_AGAIN: Duration = Duration::from_millis(50);
 
 /// How soon the guard looks again when it had to leave an over past its time open.
 const LOOK_AGAIN: Duration = Duration::from_millis(20);
+
+/// How long a stop somebody asked for waits for the session's thread before the guard writes it: well
+/// past the one read ([`READ_POLL`]) it waits for otherwise.
+const STOP_TAKEN: Duration = Duration::from_millis(250);
+
+/// A turn of the session's thread this long ago, with a stop due or out: the guard reads for it.
+const TURN_LATE: Duration = Duration::from_millis(250);
+
+/// The most the guard keeps for the session: many seconds of what any program sends. Past it the guard
+/// reads no more until the session has taken what there is.
+const KEPT_MAX: usize = 32 << 20;
+
+/// How long the guard reads at one look, so that it keeps the line for a moment only, and no stop waits
+/// for a server that sends without a pause.
+const RELIEF_TIME: Duration = Duration::from_millis(20);
 
 /// Whether the owner still has audio of the over to give ([`Streams::to_send`]).
 pub type ToSend = Arc<dyn Fn() -> bool + Send + Sync>;
@@ -62,6 +84,27 @@ struct State {
     wait: Option<Wait>,
     /// The guard ended the over, and the session has not taken note of it yet.
     ended: bool,
+    /// The key of ours that may be on the air, as the session last said or is about to write.
+    key: Option<OurKey>,
+    /// A stop of the session's has gone out for it.
+    stopped: bool,
+    owed: Option<Owed>,
+    /// When the session's last turn was.
+    turned: Instant,
+    /// The session is in a read of the socket.
+    reading: bool,
+    /// What the guard read for the session, and it has not been given yet.
+    kept: VecDeque<u8>,
+    /// The server's end is closed or broken: the session will read so itself.
+    dry: bool,
+}
+
+/// A stop somebody asked for that the session has not written yet.
+struct Owed {
+    since: Instant,
+    stops: Vec<Stop>,
+    /// The guard has written it.
+    sent: bool,
 }
 
 impl Line {
@@ -73,6 +116,13 @@ impl Line {
                 partway: false,
                 wait: None,
                 ended: false,
+                key: None,
+                stopped: false,
+                owed: None,
+                turned: Instant::now(),
+                reading: false,
+                kept: VecDeque::new(),
+                dry: false,
             }),
             changed: Condvar::new(),
         })
@@ -93,6 +143,81 @@ impl Line {
         if let Some(taken) = taken {
             state.partway = taken < of;
         }
+    }
+
+    /// The session starts a read of the socket: what the guard read for it comes first, and is all this
+    /// read gives (`Some`).
+    pub(super) fn read_begins(&self, buf: &mut [u8]) -> Option<usize> {
+        let mut state = lock(&self.state);
+        state.reading = state.kept.is_empty();
+        if state.reading {
+            return None;
+        }
+        let read = state.kept.read(buf).ok();
+        if state.kept.is_empty() {
+            // Not kept for the rest of the connection: it can have grown to many megabytes.
+            state.kept = VecDeque::new();
+        }
+        read
+    }
+
+    pub(super) fn read_ended(&self) {
+        lock(&self.state).reading = false;
+    }
+
+    /// The session is about to write a key.
+    pub(super) fn keying(&self, key: OurKey, wait: Option<Wait>) {
+        {
+            let mut state = lock(&self.state);
+            state.key = Some(key);
+            state.stopped = false;
+            // A stop asked for before this key and still to come from the session is owed for it too.
+            if let Some(owed) = state.owed.as_mut().filter(|o| o.sent) {
+                (owed.since, owed.sent) = (Instant::now(), false);
+            }
+        }
+        self.set(wait);
+    }
+
+    /// The session's thread ends a turn: the key of ours that may be on the air, whether a stop has gone
+    /// out for it, and the open over as in [`Self::set`].
+    pub(super) fn turn(&self, key: Option<OurKey>, stopped: bool, wait: Option<Wait>) {
+        {
+            let mut state = lock(&self.state);
+            state.turned = Instant::now();
+            (state.key, state.stopped) = (key, stopped);
+            if state.pressing() {
+                self.changed.notify_all();
+            }
+        }
+        self.set(wait);
+    }
+
+    /// Somebody asked for a stop: these, or every stop of ours. The session writes it at its next turn
+    /// ([`Self::paid`]), or the guard does after [`STOP_TAKEN`].
+    pub(super) fn owe(&self, stops: Option<Stop>, trx: Trx) {
+        let mut state = lock(&self.state);
+        if state.owed.is_some() {
+            return;
+        }
+        let stops = match (stops, state.key) {
+            (Some(stop), _) => vec![stop],
+            (None, Some(k)) if k.kind == TxStart::Tune => vec![Stop::Tune(k.trx), Stop::Trx(k.trx)],
+            (None, k) => vec![Stop::Trx(k.map_or(trx, |k| k.trx))],
+        };
+        state.owed = Some(Owed {
+            since: Instant::now(),
+            stops,
+            sent: false,
+        });
+        self.changed.notify_all();
+    }
+
+    /// The session has written the stop that was asked for.
+    pub(super) fn paid(&self) {
+        let mut state = lock(&self.state);
+        state.owed = None;
+        state.stopped = true;
     }
 
     /// The session has let go of the socket: the guard ends, and the socket closes.
@@ -119,7 +244,11 @@ impl Line {
 
     /// Whether the guard ended the over since this was last asked.
     pub(super) fn take_ended(&self) -> bool {
-        std::mem::take(&mut lock(&self.state).ended)
+        let mut state = lock(&self.state);
+        let ended = std::mem::take(&mut state.ended);
+        // The guard's stop is out for the key, whatever the session does next.
+        state.stopped |= ended;
+        ended
     }
 
     /// Whether its lock is held: by the guard, while it writes a stop.
@@ -134,27 +263,56 @@ impl Line {
         let mut patience = Patience::default();
         let mut state = lock(&self.state);
         while state.tcp.is_some() {
-            let Some(wait) = state.wait else {
-                state = self.changed.wait(state).unwrap_or_else(|e| e.into_inner());
-                continue;
+            let mut look = None;
+            // The over the server asks nothing of.
+            if let Some(wait) = state.wait {
+                let waited = wait.since.elapsed();
+                look = if waited < limit {
+                    Some(limit - waited)
+                } else if wait.asked && !to_send() {
+                    // All of the over has gone out: the server has nothing left to ask for.
+                    Some(LOOK_AGAIN)
+                } else {
+                    state.relieve();
+                    if state.busy() && patience.lasts(wait, Instant::now()) {
+                        Some(LOOK_AGAIN)
+                    } else {
+                        state.end(wait.trx);
+                        continue;
+                    }
+                };
+            }
+            // The stop somebody asked for.
+            if let Some(waited) = state
+                .owed
+                .as_ref()
+                .filter(|o| !o.sent)
+                .map(|o| o.since.elapsed())
+            {
+                if waited < STOP_TAKEN {
+                    let left = STOP_TAKEN - waited;
+                    look = Some(look.map_or(left, |l: Duration| l.min(left)));
+                } else {
+                    if !state.busy() {
+                        state.pay();
+                    }
+                    look = Some(LOOK_AGAIN);
+                }
+            }
+            // The stop the server has not been seen to take, and the thread that would see it.
+            if state.pressing() {
+                state.relieve();
+                look = Some(look.map_or(LOOK_AGAIN, |l| l.min(LOOK_AGAIN)));
+            }
+            state = match look {
+                None => self.changed.wait(state).unwrap_or_else(|e| e.into_inner()),
+                Some(look) => {
+                    self.changed
+                        .wait_timeout(state, look)
+                        .unwrap_or_else(|e| e.into_inner())
+                        .0
+                }
             };
-            let waited = wait.since.elapsed();
-            let look = if waited < limit {
-                limit - waited
-            } else if wait.asked && !to_send() {
-                // All of the over has gone out: the server has nothing left to ask for.
-                LOOK_AGAIN
-            } else if (state.writing || state.partway) && patience.lasts(wait, Instant::now()) {
-                LOOK_AGAIN
-            } else {
-                state.end(wait.trx);
-                continue;
-            };
-            state = self
-                .changed
-                .wait_timeout(state, look)
-                .unwrap_or_else(|e| e.into_inner())
-                .0;
         }
     }
 }
@@ -186,23 +344,84 @@ impl Patience {
 }
 
 impl State {
+    /// A message of the session's is on its way out, or part way.
+    fn busy(&self) -> bool {
+        self.writing || self.partway
+    }
+
+    /// A key of ours may be up with a stop out for it, or one due that has not gone.
+    fn pressing(&self) -> bool {
+        let owed = self
+            .owed
+            .as_ref()
+            .is_some_and(|o| o.sent || o.since.elapsed() >= STOP_TAKEN);
+        self.key.is_some() && (self.stopped || self.ended || owed)
+    }
+
+    /// Read for a session whose thread takes no turn, and keep it: a server stuck in its own send goes
+    /// on, and reads what Nexus sent it.
+    fn relieve(&mut self) {
+        if self.reading || self.dry || self.turned.elapsed() < TURN_LATE {
+            return;
+        }
+        let Some(tcp) = &mut self.tcp else {
+            return;
+        };
+        let _ = tcp.set_read_timeout(Some(Duration::from_millis(1)));
+        let mut buf = vec![0; 1 << 16];
+        let until = Instant::now() + RELIEF_TIME;
+        while Instant::now() < until && self.kept.len() < KEPT_MAX {
+            match tcp.read(&mut buf) {
+                Ok(0) => {
+                    self.dry = true;
+                    break;
+                }
+                Ok(n) => self.kept.extend(&buf[..n]),
+                Err(e) => {
+                    self.dry = !retryable(&e);
+                    break;
+                }
+            }
+        }
+    }
+
     /// End the over: its stop, or the connection when no stop can go out.
     fn end(&mut self, trx: Trx) {
         self.wait = None;
         self.ended = true;
-        let clear = !self.writing && !self.partway;
-        let Some(tcp) = &mut self.tcp else {
+        let sent = !self.busy() && self.write(&[Stop::Trx(trx)]).is_ok_and(|all| all);
+        if let Some(tcp) = self.tcp.as_ref().filter(|_| !sent) {
+            let _ = tcp.shutdown(std::net::Shutdown::Both);
+        }
+    }
+
+    /// Write the stop that is owed. One the socket takes nothing of is tried again at the next look.
+    fn pay(&mut self) {
+        let Some(owed) = self.owed.as_mut() else {
             return;
         };
-        if !clear {
-            let _ = tcp.shutdown(std::net::Shutdown::Both);
-            return;
+        let stops = std::mem::take(&mut owed.stops);
+        let written = self.write(&stops);
+        if let Some(owed) = self.owed.as_mut() {
+            owed.stops = stops;
+            owed.sent = matches!(written, Ok(true));
         }
-        let stop = frame(&Stop::Trx(trx).render());
+        if let (Ok(false), Some(tcp)) = (written, &self.tcp) {
+            // Part of it went: nothing more can be said on this connection.
+            let _ = tcp.shutdown(std::net::Shutdown::Both);
+        }
+    }
+
+    /// Write `stops` in one piece: whether all of it went, or that none did.
+    fn write(&mut self, stops: &[Stop]) -> io::Result<bool> {
+        let Some(tcp) = &mut self.tcp else {
+            return Err(ErrorKind::NotConnected.into());
+        };
+        let text: Vec<u8> = stops.iter().flat_map(|s| frame(&s.render())).collect();
         let started = Instant::now();
         let mut write = |time| {
             tcp.set_write_timeout(Some(time))?;
-            tcp.write(&stop)
+            tcp.write(&text)
         };
         let mut written = write(STOP_WRITE);
         if matches!(&written, Err(e) if e.kind() == ErrorKind::Interrupted) {
@@ -210,10 +429,7 @@ impl State {
             let left = STOP_WRITE.saturating_sub(started.elapsed());
             written = write(left.max(STOP_AGAIN));
         }
-        let sent = written.is_ok_and(|n| n == stop.len());
-        if !sent {
-            let _ = tcp.shutdown(std::net::Shutdown::Both);
-        }
+        written.map(|n| n == text.len())
     }
 }
 
@@ -413,6 +629,157 @@ mod tests {
             let (sent, over) = read(&mut theirs, WAIT);
             assert_eq!((sent.is_empty(), over), (partway, partway));
         }
+    }
+
+    /// ⛔ NOTHING THE GUARD READS FOR THE SESSION IS LOST: a server that sends more than the socket holds
+    /// gets it all out while the session's thread takes no turn, and the session is then given every byte
+    /// in order, what the guard read first and what came after.
+    #[test]
+    fn what_the_guard_reads_is_given_to_the_session_whole_and_in_order() {
+        const SENT: usize = 12 << 20;
+        let (line, mut theirs) = guarded(Duration::ZERO, false, true);
+        let mut ours = {
+            let state = lock(&line.state);
+            let tcp = state.tcp.as_ref().expect("open");
+            tcp.try_clone().expect("a clone")
+        };
+        let key = OurKey {
+            trx: Trx::new(0).expect("trx 0"),
+            kind: TxStart::Microphone,
+        };
+        line.turn(Some(key), true, None);
+        let byte = |at: usize| (at % 251) as u8;
+        let sent = std::thread::spawn(move || {
+            let all: Vec<u8> = (0..SENT).map(byte).collect();
+            theirs.write_all(&all).expect("all of it");
+            theirs.write_all(b"after").expect("the rest");
+            theirs
+        });
+        let until = Instant::now() + Duration::from_millis(2_500);
+        while !sent.is_finished() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(sent.is_finished(), "the server is stuck in its send");
+        let mut got: Vec<u8> = Vec::new();
+        let mut buf = vec![0; 40_000];
+        ours.set_read_timeout(Some(WAIT)).expect("a timeout");
+        let mut kept = 0;
+        while got.len() < SENT + 5 {
+            let n = match line.read_begins(&mut buf) {
+                Some(n) => {
+                    kept += n;
+                    n
+                }
+                None => {
+                    let n = ours.read(&mut buf).expect("more");
+                    line.read_ended();
+                    n
+                }
+            };
+            got.extend(&buf[..n]);
+        }
+        assert!(kept > 0, "premise: the guard read some of it");
+        let (first, rest) = got.split_at(SENT);
+        assert!(first.iter().enumerate().all(|(at, b)| *b == byte(at)));
+        assert_eq!(rest, b"after");
+    }
+
+    /// ⛔ READING FOR THE SESSION KEEPS NO STOP WAITING: a server that never pauses in what it sends gets
+    /// the over's stop as soon as one that is silent.
+    #[test]
+    fn a_server_that_sends_without_a_pause_gets_the_stop_in_time() {
+        let (line, mut theirs) = guarded(Duration::ZERO, false, true);
+        line.set(None);
+        let sending = Arc::new(AtomicBool::new(true));
+        // Two that take no rest, so that a pause of one is none of the server's.
+        for _ in 0..2 {
+            let mut server = theirs.try_clone().expect("a clone");
+            let goes_on = Arc::clone(&sending);
+            std::thread::spawn(move || {
+                while goes_on.load(Ordering::SeqCst) && server.write_all(&[0; 512]).is_ok() {
+                    let next = Instant::now() + Duration::from_micros(150);
+                    while Instant::now() < next {
+                        std::hint::spin_loop();
+                    }
+                }
+            });
+        }
+        // The session's thread is late already when the over comes to its limit.
+        std::thread::sleep(TURN_LATE);
+        past_by(&line, Duration::ZERO);
+        let due = Instant::now();
+        let (sent, _) = read(&mut theirs, WAIT);
+        let took = due.elapsed();
+        sending.store(false, Ordering::SeqCst);
+        assert!(!sent.is_empty() && took < QUIET, "after {took:?}");
+    }
+
+    /// ⛔ WHAT THE GUARD KEEPS HAS AN END, and reaching it loses nothing and closes nothing: a server that
+    /// sends without end has read its stop long before, then waits in its send until the session goes on,
+    /// and the session is given every byte in order. What was kept is let go once it was given.
+    #[test]
+    fn past_the_most_it_keeps_the_guard_reads_no_more_and_nothing_is_lost() {
+        const SENT: usize = KEPT_MAX + (24 << 20);
+        let (line, mut theirs) = guarded(Duration::ZERO, false, true);
+        let mut ours = {
+            let state = lock(&line.state);
+            let tcp = state.tcp.as_ref().expect("open");
+            tcp.try_clone().expect("a clone")
+        };
+        let trx = Trx::new(0).expect("trx 0");
+        let kind = TxStart::Microphone;
+        line.turn(Some(OurKey { trx, kind }), false, None);
+        line.owe(None, trx);
+        let (sent, over) = read(&mut theirs, WAIT);
+        assert!(!sent.is_empty() && !over, "the stop first");
+        let byte = |at: usize| (at % 251) as u8;
+        let mut server = theirs.try_clone().expect("a clone");
+        let sending = std::thread::spawn(move || {
+            let all: Vec<u8> = (0..SENT).map(byte).collect();
+            server.write_all(&all).expect("all of it");
+        });
+        let kept = || lock(&line.state).kept.len();
+        let until = Instant::now() + WAIT;
+        while kept() < KEPT_MAX {
+            assert!(Instant::now() < until, "kept only {}", kept());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        std::thread::sleep(QUIET);
+        assert!(kept() <= KEPT_MAX + (1 << 16), "kept {}", kept());
+        assert!(!sending.is_finished(), "premise: more to send than is kept");
+        assert_eq!(
+            read(&mut theirs, QUIET),
+            (Vec::new(), false),
+            "open, one stop"
+        );
+        let (mut at, mut buf) = (0, vec![0; 1 << 16]);
+        ours.set_read_timeout(Some(WAIT)).expect("a timeout");
+        while at < SENT {
+            let n = line.read_begins(&mut buf).unwrap_or_else(|| {
+                let n = ours.read(&mut buf).expect("more");
+                line.read_ended();
+                n
+            });
+            assert!(buf[..n].iter().zip(at..).all(|(b, at)| *b == byte(at)));
+            at += n;
+        }
+        assert!(sending.join().is_ok());
+        assert_eq!(lock(&line.state).kept.capacity(), 0, "let go");
+    }
+
+    /// ⛔ A STOP ASKED FOR BEHIND A KEY THAT HAS NOT GONE OUT YET IS OWED FOR THAT KEY TOO: the guard sent
+    /// it while the session's thread was held, the thread then wrote the key, and was held again before it
+    /// came to the stop.
+    #[test]
+    fn a_key_written_after_the_guards_stop_gets_a_stop_of_its_own() {
+        let (line, mut theirs) = guarded(Duration::ZERO, false, true);
+        line.set(None);
+        let trx = Trx::new(0).expect("trx 0");
+        line.owe(None, trx);
+        assert!(!read(&mut theirs, WAIT).0.is_empty(), "the first");
+        let kind = TxStart::Microphone;
+        line.keying(OurKey { trx, kind }, None);
+        assert!(!read(&mut theirs, WAIT).0.is_empty(), "the key's own");
     }
 
     #[test]

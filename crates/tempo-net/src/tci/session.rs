@@ -62,7 +62,8 @@
 //!   a whole (that is [`Halt::Silent`]'s to judge). While nothing arrives in such a wait the session
 //!   pings ([`WAIT_PING_MS`]), so a server that is up is heard. Whatever was not counted,
 //!   [`CHRONO_LIMIT_MS`] ends the wait by the clock alone, here and on a second thread
-//!   ([`guard`]), which writes the stop itself when this one is held. The same quiet after the first
+//!   ([`guard`]), which writes the stop itself when this one is held, sees that a server stuck in its own
+//!   send gets to read it, and does the same for a stop somebody asked for. The same quiet after the first
 //!   request ends the over too ([`Halt::StoppedAsking`]), while the owner still has audio of it to
 //!   send ([`Streams::to_send`]).
 //! - *The echo window*: a key the server has not echoed within [`Config::key_echo_ms`] is ended
@@ -1389,6 +1390,16 @@ impl Session {
             })
     }
 
+    /// The key of ours that may be on the air, for the guard, and whether a stop has gone out for it: a
+    /// close sends one.
+    fn our_key(&self) -> (Option<OurKey>, bool) {
+        let key = self.keyed.map(|k| OurKey {
+            trx: k.trx,
+            kind: k.kind,
+        });
+        (key, !self.over_open() || self.is_closed())
+    }
+
     /// End an open over because the server asks for none of its audio, and say which it was.
     fn halt_unasked(&mut self, out: &mut dyn Outbox, now: u64) {
         let why = self.why_unasked(now);
@@ -1784,8 +1795,18 @@ impl Read for Socket {
         if left.is_zero() {
             return Err(io::Error::new(ErrorKind::TimedOut, "the read's time is up"));
         }
-        self.tcp.set_read_timeout(Some(left))?;
-        let read = self.tcp.read(buf)?;
+        // What the guard read while this thread was held comes first.
+        let read = match self.line.read_begins(buf) {
+            Some(kept) => kept,
+            None => {
+                let read = self
+                    .tcp
+                    .set_read_timeout(Some(left))
+                    .and_then(|()| self.tcp.read(buf));
+                self.line.read_ended();
+                read?
+            }
+        };
         self.arrived |= read > 0;
         Ok(read)
     }
@@ -1849,6 +1870,8 @@ pub struct Connection {
     /// Behind a lock only so the connection is `Sync`; one reader drains it.
     events: Mutex<Receiver<Event>>,
     shared: Arc<Shared>,
+    line: Arc<Line>,
+    trx: Trx,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -1898,9 +1921,10 @@ impl Connection {
         let to_send = streams.to_send();
         session.to_send = Arc::clone(&to_send);
         let line = Arc::clone(&ws.get_ref().line);
+        let watched = Arc::clone(&line);
         std::thread::Builder::new()
             .name("tci-guard".into())
-            .spawn(move || line.guard(&to_send))?;
+            .spawn(move || watched.guard(&to_send))?;
         let shared = Arc::new(Shared {
             snapshot: Mutex::new(session.snapshot()),
             changed: Condvar::new(),
@@ -1933,6 +1957,8 @@ impl Connection {
             requests,
             events: Mutex::new(events),
             shared,
+            line,
+            trx: config.trx,
             thread: Some(thread),
         })
     }
@@ -1970,6 +1996,7 @@ impl Connection {
     /// Send a stop. Never gated.
     pub fn stop(&self, stop: Stop) -> StopOutcome {
         let (tx, rx) = mpsc::channel();
+        self.line.owe(Some(stop), self.trx);
         if self.requests.send(Request::Stop(stop, tx)).is_err() {
             return StopOutcome::NotConnected;
         }
@@ -1979,6 +2006,7 @@ impl Connection {
     /// End everything of ours ([`Session::end_ours`]): rigctld's `T 0`. Never gated.
     pub fn end_ours(&self) -> StopOutcome {
         let (tx, rx) = mpsc::channel();
+        self.line.owe(None, self.trx);
         if self.requests.send(Request::EndOurs(tx)).is_err() {
             return StopOutcome::NotConnected;
         }
@@ -2063,6 +2091,9 @@ impl Connection {
     }
 
     fn shutdown(&mut self) {
+        if self.ours_on_air() {
+            self.line.owe(None, self.trx);
+        }
         let _ = self.requests.send(Request::Close);
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
@@ -2113,12 +2144,14 @@ fn drive(
                     } else {
                         // The guard's clock starts before the key goes out, however long that takes;
                         // the publish of the answer takes it back if the key was refused.
-                        if start == TxStart::Audio && !session.ours_on_air() {
-                            line.set(Some(guard::Wait {
-                                trx: session.config.trx,
+                        if !session.ours_on_air() {
+                            let trx = session.config.trx;
+                            let wait = (start == TxStart::Audio).then(|| guard::Wait {
+                                trx,
                                 since: Instant::now(),
                                 asked: false,
-                            }));
+                            });
+                            line.keying(OurKey { trx, kind: start }, wait);
                         }
                         session.key(&mut out, start, now())
                     };
@@ -2126,10 +2159,12 @@ fn drive(
                 }
                 Ok(Request::Stop(stop, reply)) => {
                     let stopped = session.stop(&mut out, stop, now());
+                    line.paid();
                     answer(session, shared, reply, stopped);
                 }
                 Ok(Request::EndOurs(reply)) => {
                     let stopped = session.end_ours(&mut out, now());
+                    line.paid();
                     answer(session, shared, reply, stopped);
                 }
                 Ok(Request::IqTap(tap, reply)) => {
@@ -2138,6 +2173,7 @@ fn drive(
                 }
                 Ok(Request::Close) | Err(TryRecvError::Disconnected) => {
                     session.close(&mut out, now());
+                    line.paid();
                     break;
                 }
                 Err(TryRecvError::Empty) => break,
@@ -2184,7 +2220,8 @@ fn drive(
             session.ended_with_the_link(now());
         }
         // Before the publish, which a reader of the state can keep waiting.
-        line.set(session.unanswered(epoch));
+        let (key, stopped) = session.our_key();
+        line.turn(key, stopped, session.unanswered(epoch));
         publish(session, shared);
         for event in session.take_events() {
             let _ = events.send(event);
