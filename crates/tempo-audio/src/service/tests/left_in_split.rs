@@ -279,6 +279,11 @@ impl Station {
 
     /// …the open taking `took` ms of the tick, on the test's clock.
     fn tick_opening_in(&mut self, opens: Option<&str>, took: u64) {
+        self.tick_opening_with(opens, took, || {});
+    }
+
+    /// …and `meanwhile` happens as the port has come open.
+    fn tick_opening_with(&mut self, opens: Option<&str>, took: u64, meanwhile: impl Fn()) {
         self.now += 20.0;
         let into_tick = self.state.tick_ms.clone();
         let pending = std::sync::atomic::AtomicBool::new(false);
@@ -293,6 +298,7 @@ impl Station {
         );
         let mut reopen = |_: &Transport, _: bool| {
             into_tick.store(took, std::sync::atomic::Ordering::SeqCst);
+            meanwhile();
             match opens {
                 Some(addr) => (
                     Rig::with_control(Some(addr.to_string()), PttMode::Cat),

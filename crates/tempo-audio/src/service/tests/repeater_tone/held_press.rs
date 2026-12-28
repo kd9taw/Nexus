@@ -59,6 +59,42 @@ fn a_standstill_of_the_loop_drops_no_fresh_press_and_keeps_no_old_one() {
     });
 }
 
+/// ⛔ The computer's microphone held all through a standstill: its sound was not missing, nobody looked.
+#[test]
+fn a_microphone_held_through_a_standstill_is_as_old_as_it_was_held() {
+    std::thread::scope(|t| {
+        for (ms, keys) in [(5_000, 1), (10_500, 0)] {
+            t.spawn(move || {
+                let mut s = with_the_computer_s_microphone();
+                let mark = s.mark();
+                set(&s, false, true);
+                s.steps_of(2, 20.0);
+                std::thread::sleep(Duration::from_millis(ms));
+                for _ in 0..10 {
+                    let sound = vec![0.5; PC_MIC.samples(20) as usize];
+                    s.backend.queue_pc_mic(sound);
+                    s.steps_of(1, 20.0);
+                }
+                assert_eq!(keys_since(&s, mark), keys, "stood {ms}");
+            });
+        }
+    });
+}
+
+fn with_the_computer_s_microphone() -> Scene {
+    let mut s = on_a_ready_radio();
+    {
+        let mut e = s.engine.lock().unwrap();
+        let mut to = e.settings().clone();
+        to.pc_mic = true;
+        to.pc_mic_device = "plughw:CARD=Headset,DEV=0".into();
+        e.apply_settings(to);
+    }
+    s.steps_of(5, 20.0);
+    s.arm();
+    s
+}
+
 /// ⛔ A READY RADIO WAITS FOR THE SOUND AS LONG AS THE PRESS IS HELD: a microphone that sends nothing for 12
 /// seconds turns nothing off and the radio is not blamed; when the sound comes, the over goes out.
 #[test]
@@ -90,16 +126,7 @@ fn a_microphone_without_sound_is_waited_for_and_the_radio_not_blamed() {
         assert_eq!(keys_since(&s, mark), 1, "Remote: the sound came");
     };
     let computer = || {
-        let mut s = on_a_ready_radio();
-        {
-            let mut e = s.engine.lock().unwrap();
-            let mut to = e.settings().clone();
-            to.pc_mic = true;
-            to.pc_mic_device = "plughw:CARD=Headset,DEV=0".into();
-            e.apply_settings(to);
-        }
-        s.steps_of(5, 20.0);
-        s.arm();
+        let mut s = with_the_computer_s_microphone();
         let mark = s.mark();
         set(&s, false, true);
         assert!(s.engine.lock().unwrap().pc_mic_armed(), "scene");
