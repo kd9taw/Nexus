@@ -16,11 +16,11 @@
 //!
 //! Needs `cmake`, `make`, `sh`, `patch` and a C and C++ compiler.
 //!
-//! Built on x86-64 Linux, for itself and for Windows (MinGW). **Anywhere else the library is left
-//! out**: Cargo shows a warning, this crate is empty (`cfg(freedv_built)` is off), and the rest of
-//! the workspace builds.
-//! macOS, ARM Linux and Windows itself have not been tried (`vendor/README.md`). To try one, add it
-//! to the list in `main`.
+//! Built for each platform Nexus has a package for: on that platform itself, and for Windows also on
+//! x86-64 Linux (MinGW). `vendor/README.md` says how far each was tried. **Anywhere else the library
+//! is left out**: Cargo shows a warning, this crate is empty (`cfg(freedv_built)` is off), and the
+//! rest of the workspace builds. A new platform goes into the list in `main` and into
+//! `src-tauri/freedv_gate.rs`.
 
 use std::env;
 use std::fs;
@@ -51,14 +51,19 @@ fn main() {
     println!("cargo:rustc-check-cfg=cfg(freedv_built)");
 
     let (host, target) = (env::var("HOST").unwrap(), env::var("TARGET").unwrap());
-    let tried = [
-        ("x86_64-unknown-linux-gnu", "x86_64-unknown-linux-gnu"),
-        ("x86_64-unknown-linux-gnu", "x86_64-pc-windows-gnu"),
+    let packaged = [
+        "x86_64-unknown-linux-gnu",
+        "aarch64-unknown-linux-gnu",
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin",
+        "x86_64-pc-windows-gnu",
     ];
-    if !tried.contains(&(host.as_str(), target.as_str())) {
+    let cross = ("x86_64-unknown-linux-gnu", "x86_64-pc-windows-gnu");
+    let known = host == target && packaged.contains(&target.as_str());
+    if !known && (host.as_str(), target.as_str()) != cross {
         println!(
-            "cargo:warning=The FreeDV library is left out: building it on {host} for {target} has \
-             not been tried. The rest of Nexus does not need it. See vendor/README.md."
+            "cargo:warning=The FreeDV library is left out: Nexus does not build it on {host} \
+             for {target}. The rest of Nexus does not need it. See vendor/README.md."
         );
         return;
     }

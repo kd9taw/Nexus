@@ -197,6 +197,13 @@ bundle you will actually operate with, run it first:
 bash scripts/fetch-hamlib-unix.sh     # idempotent; skips if already staged
 ```
 
+The program that decodes RADEV2 is staged the same way, from the source in `vendor/`. This one the
+build asks for: without it a release build stops and says so.
+
+```sh
+bash scripts/build-freedv-helper.sh
+```
+
 ## Gatekeeper: your own build will not open on a double-click
 
 A build you produce yourself is not signed with a Developer ID and not notarized, so Gatekeeper

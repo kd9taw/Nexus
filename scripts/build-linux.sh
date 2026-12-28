@@ -202,6 +202,9 @@ export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }--remap-path-prefix=$HOME=~"
 export CFLAGS="${CFLAGS:+$CFLAGS }-ffile-prefix-map=$HOME=~"
 export CXXFLAGS="${CXXFLAGS:+$CXXFLAGS }-ffile-prefix-map=$HOME=~"
 export CMAKE_Fortran_COMPILER_LAUNCHER="$REPO/scripts/fortran-remap-home.sh${CMAKE_Fortran_COMPILER_LAUNCHER:+;$CMAKE_Fortran_COMPILER_LAUNCHER}"
+# nexus-freedv, the program that decodes RADEV2: built from vendor/, after the paths above are mapped.
+bash "$REPO/scripts/build-freedv-helper.sh"
+ok "FreeDV helper staged"
 # The signature Tauri makes HERE is over bytes the repack below replaces, so it is deleted the
 # moment the build finishes and remade at the end over the final file. `latest.json` is generated
 # FROM the `.sig`, and a stale one does NOT fail anything: it ships, and every Linux self-update
@@ -254,6 +257,13 @@ done
 # there is no AppImage to repack and nothing to sign. Failing here would take out both Pi jobs.
 appimage=$(find "$REPO/src-tauri/target/release/bundle/appimage" -name '*.AppImage' -print -quit \
   2>/dev/null || true)
+# The FreeDV helper is looked up in the finished packages themselves, and started from them.
+freedv_in() { bash "$REPO/scripts/check-freedv-package.sh" "$1" "$REPO/src-tauri/resources/freedv/nexus-freedv"; }
+deb=$(ls -t "$REPO/src-tauri/target/release/bundle/deb"/*.deb | head -1)
+debdir=$(mktemp -d)
+dpkg-deb -x "$deb" "$debdir" || die "could not unpack the .deb"
+freedv_in "$debdir"
+rm -rf "$debdir"
 if [ -z "$appimage" ]; then
   ok "no AppImage in this bundle set (.deb-only build) — nothing to repack or sign"
 else
@@ -441,6 +451,9 @@ if [ "${repack_needed:-0}" = "1" ]; then
 else
   ok "nothing to change in this AppImage — leaving it exactly as the bundler produced it"
 fi
+rm -rf "$work/squashfs-root"
+( cd "$work" && "$appimage" --appimage-extract >/dev/null ) || die "could not unpack the finished AppImage"
+freedv_in "$work/squashfs-root"
 rm -rf "$work"
 
 # --- Sign, now that the bytes are final ---------------------------------------------------------

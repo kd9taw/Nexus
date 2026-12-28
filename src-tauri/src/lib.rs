@@ -101,6 +101,9 @@ mod data_folder_location;
 /// The contest rules file: its signature, the startup and daily check, and putting a newer one in
 /// use without a restart.
 mod fd_rules_feed;
+#[cfg(test)]
+#[path = "../freedv_gate.rs"]
+mod freedv_gate; // build.rs uses it; here for its tests
 /// Band map frequency markers: a dial and a call to come back to, per contest session, local only.
 mod freq_markers;
 /// The IOTA island-group list on this machine: downloaded only with the operator's yes, never

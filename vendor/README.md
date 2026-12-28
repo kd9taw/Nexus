@@ -41,16 +41,18 @@ neighbours:
 
 ## Platforms
 
-Where it is not tried, `crates/freedv-sys` leaves the library out with a warning, so the rest of the
-workspace still builds. To try one, add it to the list in that crate's `build.rs`.
+Built for each platform Nexus has a package for. `scripts/build-freedv-helper.sh` builds the program,
+starts it and puts it where the bundler takes it from. A release build without it stops
+(`src-tauri/freedv_gate.rs`). On any other platform `crates/freedv-sys` leaves the library out with a
+warning, so the rest of the workspace still builds; its `build.rs` has the list.
 
 | Platform | State |
 |---|---|
 | Linux x86-64 | built and tested |
-| Windows x86-64, cross-built from Linux with MinGW-w64 | built and linked; the program has not been run |
-| macOS, Apple silicon and Intel | **not tried.** Needs `cmake`, and Apple's command line tools for `make`, `patch` and the compiler. Each kind must be built on a Mac of that kind: no cross build is set up. `MACOSX_DEPLOYMENT_TARGET` is read by CMake and passed on to Opus by upstream's `BuildOpus.cmake`. The callsign code links Apple's `libc++` |
-| Raspberry Pi and other 64-bit ARM Linux | **not tried.** Built on ARM itself, as Nexus's Pi packages are. Needs `cmake` and Debian's `build-essential`, which brings `make` and `patch` |
-| Windows, built on Windows (MSYS2) | **not tried.** Opus is built by its `configure`, so MSYS2's `make`, `patch` and `sh` are needed |
+| Windows x86-64, cross-built from Linux with MinGW-w64 | built, linked and started on Windows; no signal decoded there yet |
+| macOS, Apple silicon and Intel | in the list, **not tried yet.** Needs `cmake`, and Apple's command line tools for `make`, `patch` and the compiler. Each kind must be built on a Mac of that kind: no cross build is set up. `MACOSX_DEPLOYMENT_TARGET` is read by CMake and passed on to Opus by upstream's `BuildOpus.cmake`. The callsign code links Apple's `libc++` |
+| Raspberry Pi and other 64-bit ARM Linux | in the list, **not tried yet.** Built on ARM itself, as Nexus's Pi packages are. Needs `cmake` and Debian's `build-essential`, which brings `make` and `patch` |
+| Windows, built on Windows (MSYS2) | in the list, **not tried yet.** Opus is built by its `configure`, so MSYS2's `make`, `patch` and `sh` are needed |
 
 ## Moving to a new version
 

@@ -97,3 +97,7 @@ src-tauri/resources/hamlib/rotctld
 src-tauri/resources/hamlib/rotctl
 src-tauri/resources/hamlib/lib*.so*
 src-tauri/resources/hamlib/lib*.dylib*
+
+# The FreeDV program, built from vendor/ and staged by scripts/build-freedv-helper.sh (`*.exe`
+# above covers Windows). Its README.txt stays tracked.
+src-tauri/resources/freedv/nexus-freedv

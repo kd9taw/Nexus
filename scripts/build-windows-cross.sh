@@ -200,6 +200,13 @@ ok "target/$TARGET/release/examples/win_smoke.exe"
 
 if [ "$MODEM_ONLY" = 1 ]; then bold "Modem exes done (--modem)."; exit 0; fi
 
+# 4b — nexus-freedv.exe, the program that decodes RADEV2, static like win_smoke. Here and not with
+# the GUI, so that release.yml builds its C sources in the step that has no key, as it does FFTW's;
+# the GUI run finds it built.
+bold "4b/5  FreeDV helper (nexus-freedv.exe)"
+bash "$REPO/scripts/build-freedv-helper.sh" "$TARGET"
+ok "nexus-freedv.exe staged"
+
 # 5 — the GUI app + offline installer (tempo.exe + NSIS) ---------------------
 if [ "$GUI" = 1 ]; then
   bold "5/5  GUI app + installer (Nexus.exe, NSIS)"
@@ -265,6 +272,16 @@ if [ "$GUI" = 1 ]; then
   no_sign=(); [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ] || no_sign=(--no-sign)
   ( cd "$REPO/src-tauri" && cargo tauri build --target "$TARGET" --features "$FEATURES" --bundles nsis "${no_sign[@]}" )
   ok "Nexus.exe + installer"
+  # Is the FreeDV helper in what was just made? Looked up in the installer itself, by its bytes.
+  if sevenzip=$(command -v 7z || command -v 7zz); then
+    setup=$(ls -t "${CARGO_TARGET_DIR:-$REPO/src-tauri/target}/$TARGET/release/bundle/nsis"/*-setup.exe | head -1)
+    unpacked="$(mktemp -d)"
+    "$sevenzip" x -y "-o$unpacked" "$setup" >/dev/null || die "could not unpack $setup"
+    bash "$REPO/scripts/check-freedv-package.sh" "$unpacked" "$REPO/src-tauri/resources/freedv/nexus-freedv.exe"
+    rm -rf "$unpacked"
+  else
+    warn "no 7z here: the installer was not opened to look for the FreeDV helper"
+  fi
 fi
 
 bold "Done ✓  Windows artifacts:"

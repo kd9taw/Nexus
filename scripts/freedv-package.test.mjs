@@ -1,0 +1,149 @@
+// Does every package get the FreeDV helper, and would its absence be seen?
+//
+//   node --test scripts/freedv-package.test.mjs
+//
+// The check on a finished package (check-freedv-package.sh) is run here on made-up packages, because
+// a check that has never refused anything is no check: one right, and one for each way to be wrong.
+// Their helper is a shell script with 10 MB behind it that answers as the real one does. That the
+// real one is in a real package is checked where packages are built, by the same script.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const read = (file) => readFileSync(path.join(REPO, file), 'utf8');
+const VERSION = read('crates/freedv-helper/Cargo.toml').match(/^version = "(.*)"$/m)[1];
+
+/** A program that says `version` and, half a second after a HELLO, a frame of type 0x81 (or `answer`).
+ *  Like the real one it ends without an answer when its input has closed by then. */
+function helper(file, { version = `nexus-freedv ${VERSION}, protocol 1, RADE V2 (rade_c 2.5), callsign`, answer = '\\201', bytes = 11_000_000 } = {}) {
+  const script = `#!/bin/bash\nif [ "$1" = --version ]; then echo '${version}'; exit 0; fi\nhead -c 11 >/dev/null; if IFS= read -t 0.5 -r _; then exit 1; elif [ $? -le 128 ]; then exit 1; fi; printf '${answer}'; exit 0\n`;
+  writeFileSync(file, script + '\n'.repeat(bytes));
+  chmodSync(file, 0o755);
+}
+
+/** The unpacked package a .deb makes, right in everything. */
+function unpacked(t, options) {
+  const root = mkdtempSync(path.join(tmpdir(), 'freedv-package-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const dir = path.join(root, 'usr/lib/Nexus/resources/freedv');
+  mkdirSync(dir, { recursive: true });
+  cpSync(path.join(REPO, 'licenses/freedv'), dir, { recursive: true });
+  const program = path.join(dir, 'nexus-freedv');
+  helper(program, options);
+  return { root, dir, program };
+}
+
+function check(...args) {
+  const run = spawnSync('bash', [path.join(REPO, 'scripts/check-freedv-package.sh'), ...args], { encoding: 'utf8' });
+  return { ok: run.status === 0, said: run.stdout + run.stderr };
+}
+
+function refused(run, why) {
+  assert.equal(run.ok, false, `it went through: ${run.said}`);
+  assert.match(run.said, why);
+}
+
+test('a right package goes through, and is started', (t) => {
+  const { root, program } = unpacked(t);
+  const run = check(root, program);
+  assert.ok(run.ok, run.said);
+  assert.match(run.said, /says nexus-freedv/);
+});
+
+test('a package without the helper is refused, or with two, or with one where Nexus does not look', (t) => {
+  const { root, dir, program } = unpacked(t);
+  const elsewhere = path.join(root, 'usr/lib/Nexus/nexus-freedv');
+  cpSync(program, elsewhere);
+  refused(check(root), /more than one/);
+  rmSync(program);
+  refused(check(root), /where Nexus does not look/);
+  rmSync(elsewhere);
+  assert.ok(existsSync(dir));
+  refused(check(root), /there is no nexus-freedv/);
+});
+
+test('a license text that is missing or changed is refused', (t) => {
+  const { root, dir } = unpacked(t);
+  const text = path.join(dir, 'COPYING.opus.txt');
+  writeFileSync(text, 'other words');
+  refused(check(root), /COPYING\.opus\.txt is missing beside it, or is another text/);
+  rmSync(text);
+  refused(check(root), /COPYING\.opus\.txt is missing beside it, or is another text/);
+});
+
+test('another program than the one that was built is refused', (t) => {
+  const { root } = unpacked(t);
+  const built = path.join(root, 'built');
+  helper(built, { bytes: 12_000_000 });
+  refused(check(root, built), /not the one that was built/);
+});
+
+test('a stand-in, another version, no callsigns, no answer, not executable: each is refused', (t) => {
+  const wrong = [
+    [{ bytes: 500_000 }, /without the FreeDV library/],
+    [{ version: 'nexus-freedv 0.0.9, protocol 1, RADE V2 (rade_c 2.5), callsign' }, /it says/],
+    [{ version: `nexus-freedv ${VERSION}, protocol 9, RADE V2 (rade_c 2.5), callsign` }, /it says/],
+    [{ version: `nexus-freedv ${VERSION}, protocol 1, RADE V2 (rade_c 2.5), no callsign` }, /it says/],
+    [{ answer: '\\211' }, /does not answer HELLO/],
+    [{ answer: '' }, /does not answer HELLO/],
+  ];
+  for (const [options, why] of wrong) refused(check(unpacked(t, options).root), why);
+  const { root, program } = unpacked(t);
+  chmodSync(program, 0o644);
+  refused(check(root), /not executable/);
+});
+
+test('a Windows program is not started here, and its DLLs must be read', (t) => {
+  const { root, program } = unpacked(t);
+  renameSync(program, `${program}.exe`);
+  // No Windows program at all: where there is an objdump, no DLL name comes out of it.
+  const run = check(root);
+  if (spawnSync('objdump', ['--version']).status === 0) refused(run, /no DLL names were read/);
+  else assert.match(run.said, /not started/);
+});
+
+test('the bundler takes the helper, and its license texts, into the folder Nexus looks in', () => {
+  const { resources } = JSON.parse(read('src-tauri/tauri.conf.json')).bundle;
+  assert.equal(resources['resources/freedv/*'], 'resources/freedv/');
+  assert.equal(resources['../licenses/freedv/*'], 'resources/freedv/');
+  assert.match(read('crates/tempo-audio/src/freedv_proc.rs'), /replace\("hamlib\/", "freedv\/"\)/);
+});
+
+test('every platform the library is built for has the release gate, and the other way round', () => {
+  const list = read('crates/freedv-sys/build.rs').match(/let packaged = \[([^\]]*)\]/)[1];
+  const built = [...list.matchAll(/"(\w+)-(?:\w+)-(linux|darwin|windows)/g)].map(([, arch, os]) => `${os === 'darwin' ? 'macos' : os} ${arch}`);
+  const gate = [...read('src-tauri/freedv_gate.rs').matchAll(/^ {8}\("(\w+)", "(\w+)"\) => Some/gm)].map(([, os, arch]) => `${os} ${arch}`);
+  assert.equal(built.length, 5);
+  assert.deepEqual(built.sort(), gate.sort());
+});
+
+// Code only: a script that merely names the other in a comment does not run it.
+const code = (file) => read(file).split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
+
+test('each build script stages the helper before the bundler runs, and looks in the package after', () => {
+  const bundler = /cargo tauri build --(?:features|target)/;
+  for (const [file, looksAfter] of [
+    ['scripts/build-linux.sh', true],
+    ['scripts/build-windows-cross.sh', true],
+    ['scripts/build-windows.sh', false],
+  ]) {
+    const text = code(file);
+    const [stages, bundles] = [text.search(/bash "\$REPO\/scripts\/build-freedv-helper\.sh"/), text.search(bundler)];
+    assert.ok(stages > 0 && bundles > stages, `${file} does not stage it before it bundles`);
+    if (looksAfter) assert.ok(text.lastIndexOf('check-freedv-package.sh') > bundles, `${file} does not look in the package`);
+  }
+  // Both packages of the Linux build: the .deb and the finished AppImage.
+  assert.equal(code('scripts/build-linux.sh').match(/^\s*freedv_in "/gm).length, 2);
+  // The Raspberry Pi's come out of the same script.
+  assert.match(code('scripts/Dockerfile.pi'), /\.\/scripts\/build-linux\.sh/);
+  assert.match(code('scripts/deb-install-test.sh'), /"\$freedv" --version/);
+});
+
+test('nothing is downloaded for the helper', () => {
+  assert.doesNotMatch(code('scripts/build-freedv-helper.sh'), /curl|wget|https?:|git clone/);
+});
