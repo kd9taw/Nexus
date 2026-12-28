@@ -11755,6 +11755,10 @@ impl Engine {
         // Its RIT and XIT as it was left with them, 0 on one Nexus has sent none. ⛔ Never the
         // outgoing radio's: XIT is in the frequency the licence gate judges.
         self.take_up_clarifiers();
+        // …and a VOX off the loop had no time to send it before it was left.
+        if self.take_vox_off_of(id) {
+            self.request_rig_func("vox", false);
+        }
         // …and its VFO: a reading was the other radio's.
         self.observed_vfo = None;
         self.active_vfo_b = self.left_on_vfo_b();

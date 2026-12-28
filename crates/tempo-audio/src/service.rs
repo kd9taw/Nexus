@@ -4835,10 +4835,6 @@ fn handoff_if_switched<B: AudioBackend>(
         // Under the Test CAT hold `rig` is a stand-in and this reaches nothing, and it must not
         // wait for the port either: the port that comes back is the new radio's.
         let _ = state.stop_voice_mem_on(rig, *last_active);
-        // …and a VOX off not sent yet: left on VOX, that radio transmits by itself.
-        if engine_lock(engine).take_vox_off_of(*last_active) {
-            let _ = rig.set_func("VOX", false);
-        }
         state.tx_until_ms = None;
         state.tuning_keyed = false;
         state.manual_ptt_applied = false;
@@ -4886,6 +4882,11 @@ fn handoff_if_switched<B: AudioBackend>(
         #[cfg(feature = "serial")]
         if let Some((_, _, sk)) = state.serial_keyer.as_ref() {
             sk.clear();
+        }
+        // …and a VOX off not sent yet: left on VOX, that radio transmits by itself. Last, behind
+        // every stop: a silent radio's answer is waited for.
+        if engine_lock(engine).take_vox_off_of(*last_active) {
+            let _ = rig.set_func("VOX", false);
         }
     }
     // ⚠️ NEVER SWAP A STILL-KEYED RIG INTO THE BACKGROUND. The unkey above is one best-effort try,
@@ -5627,7 +5628,7 @@ const PTT_SUB_STRANDED: (AudioErrorKind, &str) = (
 );
 
 /// How long after one CW word has ended the next of the same message may start (ms), for a split
-/// change that waits for the message to end.
+/// or XIT change that waits for the message to end.
 const CW_WORD_GAP_MS: f64 = 1_000.0;
 
 /// Why a key is refused when OmniRig did not take the split again before it
@@ -12598,6 +12599,8 @@ impl RadioLoop {
             && !self.cat_link_down()
             && !rig.keyed
             && !self.station_keyed(now)
+            // …nor between two words of a CW message: it is one transmission, as in the poll.
+            && !(now < self.cw_keying_until + CW_WORD_GAP_MS && engine_lock(engine).cw_sending())
         {
             self.write_xit(engine, rig);
         }

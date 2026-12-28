@@ -168,7 +168,9 @@ impl Engine {
         self.rit_dirty = false;
         self.xit_dirty = false;
         let vox_off = super::func_index("vox").is_some_and(|i| self.pending_func[i] == Some(false));
-        self.vox_off_of = vox_off.then_some(self.settings.active_radio);
+        if vox_off {
+            self.vox_off_of = Some(self.settings.active_radio);
+        }
         self.drop_vfo_press();
         for (asked, shown) in std::mem::take(&mut self.pending_func)
             .into_iter()
