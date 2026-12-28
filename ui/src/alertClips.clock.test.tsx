@@ -597,7 +597,7 @@ describe('a screen reader and the voice', () => {
 // ⛔ A radio on VOX whose microphone hears the speakers is keyed by the sound itself. The radio here
 // keys at once when anything sounds, lets go `delay` after the last of it, and is asked for its key
 // once a second, as the radio loop asks it; the TX/RX cue plays as App plays it, at every return to
-// receive. A file or a voice may never make more overs than the standard tones do.
+// receive. One sound may never make more than one over: not a tone, a file or a voice.
 describe('⛔ beside a radio on VOX that hears the speakers', () => {
   interface Vox {
     delay: number
@@ -668,21 +668,23 @@ describe('⛔ beside a radio on VOX that hears the speakers', () => {
   const VOICE = { soundTones: Object.fromEntries(ALL.map((id) => [id, 'voice'])) }
   let decodes = 0
   const tick = () => alerts.processDecodes([{ from: 'JA1ABC', message: `CQ ${decodes++}`, freqHz: 900 }] as never, { soundDecodeTick: true } as never)
-  const SOUNDS: Array<[string, Record<string, unknown>, Pick<Vox, 'first' | 'sound' | 'every' | 'times'>]> = [
+  /** `atOnce`: how many sounds come at one moment, 1 if absent. */
+  const SOUNDS: Array<[string, Record<string, unknown>, Pick<Vox, 'first' | 'sound' | 'every' | 'times'> & { atOnce?: number }]> = [
     ['the TX/RX earcon after an over Nexus keyed', OWN, { first: 'nexus' }],
     ['the TX/RX earcon after an over at the radio', VOICE, { first: 'radio' }],
     ['an alert that comes in every 4 s', VOICE, { first: null, sound: () => alert(), every: 4000, times: 3 }],
-    ['three alerts at once', OWN, { first: null, sound: () => (alert(), alert('cq'), alert('newDxcc')) }],
+    ['three alerts at once', OWN, { first: null, sound: () => (alert(), alert('cq'), alert('newDxcc')), atOnce: 3 }],
     ['a spoken alert, the TX/RX earcon standard', { soundTones: { myCall: 'voice' } }, { first: null, sound: () => alert() }],
     ['the decode tick', OWN, { first: null, sound: tick, every: 7500, times: 2 }],
     ['the CW turn sound', VOICE, { first: null, sound: () => alerts.turnEarcon() }],
     ['the log prompt', OWN, { first: null, sound: () => alerts.logPromptEarcon(true) }],
     ['new parks', VOICE, { first: null, sound: () => alerts.showFreshParks(['US-0001']) }],
   ]
-  for (const [what, doc, how] of SOUNDS) {
-    it(`${what}: never more overs than with the standard tones`, { timeout: 60_000 }, async () => {
+  for (const [what, doc, { atOnce = 1, ...how }] of SOUNDS) {
+    it(`${what}: never more than one over from one sound`, { timeout: 60_000 }, async () => {
       const more: string[] = []
       let made = 0
+      const most = atOnce * (how.times ?? 1)
       for (const reports of [true, false])
         for (const [catMs, slow, noOutput] of [[0, 0, false], [700, 150, false], [0, 0, true]] as const)
           for (const delay of [200, 500, 1000, 2000])
@@ -690,13 +692,14 @@ describe('⛔ beside a radio on VOX that hears the speakers', () => {
               const o = { ...how, delay, reports, catMs, noOutput, phase, lasts: 12_000 }
               snapshotMs = slow
               const tones = await vox({ soundTxState: true }, o)
+              if (tones.overs > most) more.push(`tones, VOX ${delay} ms, ${reports ? 'key reported' : 'not'}, ${slow} ms: ${tones.overs} for ${most}`)
               for (const secs of [0.2, 1, 10]) {
                 files = speech = () => Promise.resolve({ rate: 8000, samples: new Array(8000 * secs).fill(9000) })
                 __resetAlertClipsForTest()
                 snapshotMs = slow
                 const mine = await vox({ ...doc, soundTxState: true }, o)
                 made += mine.overs
-                if (mine.overs > tones.overs) more.push(`${secs} s, VOX ${delay} ms, ${reports ? 'key reported' : 'not'}, ${noOutput ? 'no output check' : `${slow} ms`}: ${mine.overs}, tones ${tones.overs}`)
+                if (mine.overs > most) more.push(`${secs} s, VOX ${delay} ms, ${reports ? 'key reported' : 'not'}, ${noOutput ? 'no output check' : `${slow} ms`}: ${mine.overs} for ${most}`)
               }
             }
       expect(more).toEqual([])
@@ -736,6 +739,40 @@ describe('⛔ beside a radio on VOX that hears the speakers', () => {
     radio = { ...RX, rigKeyed: true }
     await pass(1000)
     expect(await over({ rigKeyed: true, txBusyReason: 'voice' }), 'taken over by Nexus').toBe('file')
+  })
+
+  it('with the standard tones, only the cue after an over at the radio just after a sound is left out', async () => {
+    let was = false
+    await use({ soundTxState: true }, (snap) => {
+      const now = isOnAir(snap.radio)
+      if (was && !now) alerts.txEarcon(false)
+      was = now
+    })
+    /** How many notes the end of an over makes. */
+    const over = async (keyed: Partial<typeof RX>) => {
+      radio = { ...RX, ...keyed }
+      await pass(2000)
+      sources = []
+      radio = { ...RX }
+      await pass(1000)
+      return sources.length
+    }
+    expect(await over({ rigKeyed: true }), 'no sound before it').toBe(2)
+    expect(await over({ rigKeyed: true }), 'the cue itself just before it').toBe(0)
+    expect(await over({ rigKeyed: true }), 'a cue left out does not count').toBe(2)
+    for (const keyed of [{ transmitting: true }, { txBusyReason: 'voice' }, { rigKeyed: true, txBusyReason: 'voice' }])
+      expect(await over(keyed), 'keyed by Nexus, a sound just before it').toBe(2)
+    // Every other sound plays, however soon after the last one or after a cue left out.
+    expect(await over({ rigKeyed: true })).toBe(0)
+    for (const [sound, notes] of [[() => alert(), 1], [() => alert('newDxcc'), 2], [() => alerts.turnEarcon(), 1], [() => alerts.logPromptEarcon(), 2], [tick, 1]] as const) {
+      sources = []
+      sound()
+      await pass(500)
+      expect(sources.length).toBe(notes)
+    }
+    expect(await over({ rigKeyed: true }), 'an alert just before it').toBe(0)
+    await pass(3000)
+    expect(await over({ rigKeyed: true }), 'three seconds on').toBe(2)
   })
 })
 
