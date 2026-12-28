@@ -5042,6 +5042,9 @@ pub fn shift_refused_by_data_mode<'a>(
         .or_else(|| width_refused_by_data_mode(asked, reported))
 }
 
+/// `Engine::sat_released_log_mode` for a contact made through the bird in the section's own mode.
+const SECTIONS_OWN: &str = "section";
+
 pub struct Engine {
     pub app: AppState,
     settings: Settings,
@@ -6049,7 +6052,8 @@ pub struct Engine {
     /// and by nothing that commands, keys or tunes.
     sat_since_section: bool,
     /// What a contact logged by hand starts on after the bird is RELEASED ([`Engine::held_log_mode`]):
-    /// the word it started on while the bird was held, "" for the section's own mode. The contact is
+    /// the word it started on while the bird was held, "" for the section's own mode, and
+    /// [`SECTIONS_OWN`] for that mode on a contact made through the bird. The contact is
     /// written up when the bird has set, and by then the hold that said it is gone. Ends with
     /// `sat_mode` (Nexus moves the dial, the radio is switched) and when any section is entered; the
     /// next release replaces it. `None` until one of these has happened since launch: only as long as
@@ -17136,7 +17140,10 @@ impl Engine {
             return "";
         }
         if self.sat_tune.is_none() {
-            if let Some(kept) = self.sat_released_log_mode.filter(|m| !m.is_empty()) {
+            if let Some(kept) = self
+                .sat_released_log_mode
+                .filter(|m| !m.is_empty() && *m != SECTIONS_OWN)
+            {
                 return kept;
             }
         }
@@ -17161,6 +17168,18 @@ impl Engine {
             }
         }
         ""
+    }
+
+    /// Was a satellite's contact made in the section's own mode (`RadioStatus::sat_section_mode`)?
+    /// Its screen was opened with the bird held; it stays so after the pass. An empty
+    /// [`Self::held_log_mode`] does not say it: with no bird, and with one Nexus tunes nothing for,
+    /// it is empty too, and the section one opened before. DISPLAY ONLY, as [`Self::held_log_mode`].
+    fn sat_section_mode(&self) -> bool {
+        if self.sat_tune.is_none() {
+            return self.sat_released_log_mode == Some(SECTIONS_OWN);
+        }
+        let picked_here = self.sat_screen_voice && self.sat_since_section;
+        !picked_here && self.held_log_mode().is_empty()
     }
 
     pub fn set_rf_power(&mut self, frac: f32) {
@@ -29143,7 +29162,11 @@ Pick the one you operate from on the Contests page in Settings.",
             None => {
                 // Asked while the bird is still held: the log form stays on this word after it.
                 if self.sat_tune.is_some() {
-                    self.sat_released_log_mode = Some(self.held_log_mode());
+                    self.sat_released_log_mode = Some(if self.sat_section_mode() {
+                        SECTIONS_OWN
+                    } else {
+                        self.held_log_mode()
+                    });
                 }
                 self.sat_tune = None;
                 self.set_sat_dial_owner(None);
@@ -39083,6 +39106,7 @@ contact yourself."
         s.radio.keyboard_mode = self.keyboard_mode_name().to_string();
         s.radio.phone_mode = self.phone_log_mode();
         s.radio.held_log_mode = self.held_log_mode().to_string();
+        s.radio.sat_section_mode = self.sat_section_mode();
         s.radio.cw_wpm = self.settings.cw_wpm;
         s.radio.split_tx_mhz = self.split_tx_mhz;
         s.radio.split_waiting = self

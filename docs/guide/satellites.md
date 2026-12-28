@@ -280,10 +280,16 @@ and Field Day below.
 typed keeps the mode it was typed on. If Nexus does not tune the radio for the
 bird (Doppler correction is off, or you work it on another radio), the strip
 starts on SSB after RTTY, PSK, JTTY or CW: use **Log a contact from another
-radio** to log another mode. The strip also says SSB, or FM on an FM bird, for a
-contact you made during the pass on the RTTY, PSK or JTTY screen, or on the CW
-screen with the sound card keyer; **Log QSO** in the Logbook starts on the mode of
-that screen.
+radio** to log another mode.
+
+**A contact you made on the CW, RTTY, PSK or JTTY screen is logged in that mode.**
+Pick the bird, open the screen, work the station and come back here: the strip
+says the screen's mode with report 599, during the pass and after it, as **Log
+QSO** in the Logbook does. Pick the next bird, or tune away in Nexus, and that is
+over. It is over too if you open an operating screen after the pass: log the
+contact first. If you opened one of these screens during the pass and then work
+a station by voice from here, the strip still says that screen's mode: open
+Phone for it, or set the mode under **Log a contact from another radio**.
 
 **Your satellite grids land where they belong.** A tagged pass contact counts
 toward the **Satellite VUCC** totals on the Awards screen and the satellite

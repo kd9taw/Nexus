@@ -2063,6 +2063,10 @@ export interface RadioStatus {
    * tuned on the Repeaters screen, a satellite (after its pass too), APRS. A contact logged by hand starts on it, before
    * the section's own mode (`handLogMode`). Empty while the section's mode stands; absent from an older station. */
   heldLogMode?: string
+  /** A satellite's contact was made in the section's own mode: its screen was opened with the bird held. Stays after
+   * the pass. Read by the Satellites screen's log strip, to which an empty `heldLogMode` says only that nothing is
+   * known. Absent from an older station. */
+  satSectionMode?: boolean
   /** The rig keyed by something that is NOT Nexus (mic PTT / straight key), read back
    * over CAT (#57). Display-only — the TX badge and meter pane light for it. */
   rigKeyed?: boolean
