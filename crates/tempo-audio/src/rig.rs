@@ -1333,8 +1333,9 @@ pub struct Rig {
 /// answer was slow too: rigctld asks a radio its frequency for each new connection before it takes
 /// a line, one more slow answer ahead of the unkey. There the connection stays, the answer is owed
 /// as a late key's is ([`Rig::command_lines`]), and the unkey goes out right behind the question.
-/// Only once: an unkey not answered there gives that connection up. And not on a link that is asked
-/// nothing while it owes an answer ([`Rig::set_unkey_retried`]).
+/// Only once: an unkey not answered there gives that connection up, and so does the next question
+/// that waits its whole time for the owed answer. And not on a link that is asked nothing while it
+/// owes an answer ([`Rig::set_unkey_retried`]).
 ///
 /// Never ended: a key, an unkey, or the stop of the radio's own keyer. Nor is any wait shortened
 /// with no stop to carry out, and a radio that answers sooner than that sees no difference.
@@ -2803,6 +2804,11 @@ impl Rig {
                 // or no command there would ever be sent again.
                 if self.take_owed_answers_already_in()? {
                     continue;
+                }
+                // A question a stop cut, never answered: this connection may owe for good.
+                if self.stop_wait.kept && self.owed_keys.is_empty() {
+                    self.stop_wait.kept = false;
+                    self.drop_connection();
                 }
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::TimedOut,

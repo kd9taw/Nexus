@@ -1183,3 +1183,42 @@ fn a_link_that_repeats_its_unkeys_is_asked_again_right_after_a_stop() {
     assert_eq!(rig.read_freq().ok(), Some(14_290_000), "not asked");
     radio.over.store(true, SeqCst);
 }
+
+/// ⛔ …AND A QUESTION NEVER ANSWERED THERE DOES NOT KEEP CAT FROM THE RADIO. Keyed by RTS or DTR no
+/// unkey follows on that connection to give it up, and every question after waited behind the lost
+/// one: no CAT for half a minute after the operator let go of PTT.
+#[test]
+fn a_cut_question_never_answered_under_a_keying_line_gives_its_connection_up() {
+    crate::control_line::fake_ports::install(LINE);
+    for line in [crate::rig::SerialLine::Rts, crate::rig::SerialLine::Dtr] {
+        let mut engine = Engine::new("W9XYZ", "EN37", 0);
+        let (radio, addr) = Radio::serve();
+        let mode = PttMode::Serial {
+            port: LINE.into(),
+            line,
+        };
+        let mut rig = Rig::with_control(Some(addr), mode);
+        rig.set_stop_tx(engine.stop_tx_handle());
+        rig.ptt(true).unwrap();
+        radio.gone.store(Gone::OnlySlow as u8, SeqCst);
+        rig.read_freq().unwrap();
+        let made = radio.streams.lock().unwrap().len();
+        radio.dead.store(made, SeqCst);
+        engine.stop_tx_handle().press();
+        let drops = rig.connection_drops();
+        assert!(rig.read_freq().is_err(), "premise: cut short");
+        assert_eq!(rig.connection_drops(), drops, "premise: kept");
+        rig.ptt(false).unwrap();
+        assert!(!rig.keyed, "premise: the line is down");
+        engine.halt_tx();
+        rig.begin_pass(false);
+        rig.stops_carried_out();
+        assert!(rig.read_freq().is_err(), "premise: waits for the lost one");
+        assert_eq!(
+            rig.read_freq().ok(),
+            Some(14_290_000),
+            "still behind the question nobody answers"
+        );
+        radio.over.store(true, SeqCst);
+    }
+}

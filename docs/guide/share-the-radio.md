@@ -88,8 +88,10 @@ over. It stays armed and goes out in its first period after the program lets go.
 voice messages (Hamlib's `\send_voice_mem`), and the radio transmits it. Nexus refuses that
 wherever it would refuse the program's key, and while the program holds the key itself. Stop TX
 and Esc ask the radio to stop a message already playing; TX Off does too when a program played one
-since your last Stop TX or TX Off. The program disconnecting or a band change does not. Nexus's
-own FT8/FT4 run does not wait for one, because the radio does not say when a message ends.
+since your last Stop TX or TX Off. If the radio has stopped answering Nexus at that moment, the
+message may play to its end: stop it at the radio. The program disconnecting or a band change does
+not stop one. Nexus's own FT8/FT4 run does not wait for one, because the radio does not say when a
+message ends.
 
 **Stop TX, Esc and TX Off end a program's key**, and so does the program dropping its
 connection while keyed. Each refusal is written once to the connection log (**Settings ▸
