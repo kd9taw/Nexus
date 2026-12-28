@@ -15244,13 +15244,13 @@ impl Engine {
         known.unwrap_or(ceiling).min(ceiling)
     }
 
-    /// The radio in use cannot read its power out. One changed to then gets the mode's limit, where
-    /// there is one: that it is over it can never be seen.
+    /// The radio in use cannot read its power out, so no reading is waited for any more: the next mode
+    /// chosen brings its limit.
+    ///
+    /// ⛔ NOTHING IS SENT FOR IT: what the radio is on is not known, and a limit sent by itself put one
+    /// that stood at 10 % up to 50 %.
     pub fn rf_power_cannot_be_read(&mut self) {
-        if std::mem::take(&mut self.rf_power_unread) && self.rf_power.is_none() {
-            let ceiling = self.active_power_ceiling();
-            self.rf_power = (ceiling < 1.0).then(|| self.rf_power_under(ceiling));
-        }
+        self.rf_power_unread = false;
     }
 
     /// A Tune has just been set to `power`, the Tune power, on a radio whose own level nothing says

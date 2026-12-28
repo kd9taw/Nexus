@@ -1704,21 +1704,63 @@ fn a_change_of_radio_keeps_the_modes_limit() {
             }
         }
     }
-    // One that cannot say its power gets the limit itself, and nothing where there is none.
-    for (limit, then) in [(Some(0.5), 0.5), (None, 1.0)] {
+    // One that cannot say its power is sent nothing: the limit could be more than it is on. It gets
+    // the limit as a mode is chosen.
+    for own in [1.0, 0.1] {
         let mut s = Scene::with_levels(1042);
-        s.limits(None, limit);
+        s.limits(None, Some(0.5));
         let b = s.second_radio();
         s.ft8_on_20m();
         s.run(6_000.0);
         {
             let mut r = s.radio();
             r.mute_about_its_power = true;
-            r.power = 1.0;
+            r.power = own;
+            r.log.clear();
         }
         s.change_to(b);
         s.run(10_000.0);
-        assert_eq!(s.on_radio().0, then, "{limit:?}: {:?}", s.power_writes());
+        assert_eq!(s.power_writes(), Vec::<String>::new(), "on {own}");
+        s.eng().set_operating_mode("digital", false);
+        s.run(3_000.0);
+        assert_eq!(s.on_radio().0, 0.5, "on {own}: {:?}", s.power_writes());
+    }
+}
+
+/// ⛔ AWAY AND BACK, WITH A LIMIT OF 50 %: 10 % set in Nexus on a radio that cannot say its power stays
+/// 10 %. Nexus put it up to the limit by itself a few seconds after the change, and FT8 went out at
+/// that. CONTROL: a radio that says its power, in the same steps.
+#[test]
+fn a_radio_that_cannot_say_its_power_is_not_raised_by_coming_back_to_it() {
+    for (model, mute) in [(2031, true), (1042, false)] {
+        for warm in [true, false] {
+            let mut s = Scene::with_levels(model);
+            s.radio().mute_about_its_power = mute;
+            s.radio().stack.clear();
+            s.limits(None, Some(0.5));
+            let b = s.second_radio();
+            s.ft8_on_20m();
+            s.run(3_000.0);
+            let go = |s: &mut Scene, id: u32, own: f32| {
+                if warm {
+                    s.change_warm(id);
+                } else {
+                    s.change_cold(id);
+                }
+                s.radio().power = own;
+                s.radio().log.clear();
+                s.run(8_000.0);
+            };
+            go(&mut s, b, 0.4);
+            s.eng().set_rf_power(0.1);
+            s.run(3_000.0);
+            assert_eq!(s.on_radio().0, 0.1, "premise: his slider");
+            go(&mut s, 0, 0.4);
+            go(&mut s, b, 0.1);
+            let what = format!("{model}, kept connected {warm}");
+            assert_eq!(s.on_radio().0, 0.1, "{what}: {:?}", s.power_writes());
+            assert_eq!(s.power_writes(), Vec::<String>::new(), "{what}");
+        }
     }
 }
 

@@ -766,7 +766,10 @@ settings.
   CW and Digital; blank = full power. FT8/FT4/RTTY run ~100% duty cycle, so
   capping Digital (e.g. 30%) protects your finals and any amplifier. The rig is
   brought down to the cap the moment you enter a capped mode, not only when you
-  touch the power slider.
+  touch the power slider. When you change to another radio in Nexus, that radio is brought
+  down once Nexus has read its power; one that cannot say its power (a TS-590S, a TS-2000 or
+  a K2, for example) is sent nothing until you move the slider, or choose a mode more than a
+  few seconds after the change. So set its power before you transmit.
 - **Stop transmitting when SWR is high** — off by default. When it is on, two
   readings in a row above the threshold (2.5:1 unless you change it) stop the
   transmission exactly as **Stop TX** does, and Nexus tells you why. It never
@@ -864,8 +867,9 @@ What a transmission is sent with, whatever the mode.
   radio is on another power at that moment, set the power once in Nexus, and it holds
   from then on. Do the same after Nexus starts, after you change radio in Nexus and
   after the connection to the radio was lost: until then the radio's own power stands,
-  and a power limit brings it down to that limit. A power you set while the radio does not
-  answer is not sent later. **This does not protect an amplifier.**
+  and a power limit brings it down to that limit. If you move the slider to another value
+  while the radio does not answer, that power is sent once when it answers again, and is
+  not held. **This does not protect an amplifier.**
   For about a second after a change, and in an FT8 or FT4 period that starts right
   after it, the radio transmits with its own power, which can be higher than yours.
   And where the radio kept a lower power for a band, Nexus replaces it with yours, and
