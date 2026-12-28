@@ -63,6 +63,10 @@ it comes back at the next start.
   filter in use and the sort are each window's own.
 - **Log QSO** can stay open: its band, its frequency and its mode are
   followed until you type a call or change one of the three yourself (see [Add or edit a QSO by hand](#add-or-edit-a-qso-by-hand)).
+- Closed with something typed that is not saved (a new contact, a correction, or a contact's card), this
+  window asks first: **Keep editing** leaves everything as it is, **Discard and close** drops it. With
+  nothing typed it closes at once. Closing the main window closes Nexus, this window with it, and
+  asks nothing.
 - `Esc` in this window does not stop a transmission. Use **Stop TX** in the main window.
 
 ### The table
@@ -286,8 +290,14 @@ change band on the radio and then type another call over it, the contact is logg
 boxes still show. In the main window's Logbook the section (Phone, CW and so on) is the one you last
 opened in that window, and a QPSK31 contact starts as PSK31; the Logbook's own window takes both
 from the radio's section now. **QRZ**, beside the call, looks the station up and fills in
-its name and grid. **Log** saves the contact. To change a contact you already have, press its
-**✎**: the same form opens on it, with **Save** in place of Log.
+its name and grid. **Band** and **Mode** are lists of the usual ones: pick one, or type its first
+characters with the keyboard on the list. **Other…**, the last line, takes one that is not listed,
+such as 13cm for a satellite. If you pick a band the radio's frequency is not in, the frequency box is
+emptied: type the frequency, or leave it empty and the contact is logged with its band alone. A frequency
+you typed is never changed by a band, nor the band by a frequency. If the two do not fit, a line under
+them says so, and both are logged as they stand. **Log** saves the contact. To change a contact you already have, press its
+**✎**: the same form opens on it, with **Save** in place of Log. A box you do not touch keeps what the
+contact had, also where the box shows less of it: it shows a frequency to four decimals.
 
 ![The manual entry form, open under the toolbar.](../img/manual/logbook-entry-form.webp)
 *The manual entry form in Nexus 1.26.0-beta.7. The band, frequency and mode are the radio's; every other box is empty.*

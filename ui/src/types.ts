@@ -2089,6 +2089,10 @@ export interface RadioStatus {
    * tuned on the Repeaters screen, a satellite (after its pass too), APRS. A contact logged by hand starts on it, before
    * the section's own mode (`handLogMode`). Empty while the section's mode stands; absent from an older station. */
   heldLogMode?: string
+  /** A satellite's contact was made in the section's own mode: its screen was opened with the bird held. Stays after
+   * the pass. Read by the Satellites screen's log strip, to which an empty `heldLogMode` says only that nothing is
+   * known. Absent from an older station. */
+  satSectionMode?: boolean
   /** The rig keyed by something that is NOT Nexus (mic PTT / straight key), read back
    * over CAT (#57). Display-only — the TX badge and meter pane light for it. */
   rigKeyed?: boolean
@@ -8108,8 +8112,9 @@ export interface RepeaterSearchResult {
    * States this search planned to read but heard nothing from (2-letter codes).
    * A directory that failed to fetch leaves a SHORT list that otherwise looks
    * complete, so the panel has to name the absent state rather than let it read
-   * as "there are no repeaters near you". Empty on the hearham path — that is one
-   * global feed, not per-state exports.
+   * as "there are no repeaters near you": all of them when RepeaterBook refused the
+   * operator's token or did not answer. Empty when the list is hearham's with no
+   * token stored — that is one global feed, not per-state exports.
    */
   missingStates: string[]
   /** A UK origin whose RSGB list could not be read (the endpoint is a beta): the rows are
@@ -8122,7 +8127,7 @@ export interface RepeaterSearchResult {
   /** Locator squares the radius reaches that RSGB was not asked about (nine per search are). */
   rsgbBeyond: string[]
   /** States a route's corridor crosses that RepeaterBook was not asked about (2-letter codes): a
-   * route asks about the nine it reaches first, no more than a radius search can. */
+   * route asks about the 14 it reaches first. */
   rbBeyond?: string[]
   rows: RepeaterSearchRow[]
 }
