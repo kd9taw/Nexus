@@ -931,15 +931,30 @@ pub fn state_code_for_id(state_id: &str) -> Option<&'static str> {
         .map(|(c, _)| *c)
 }
 
+/// The states a locator square's repeaters are listed under: the one [`state_for_grid`] names,
+/// or, for the four squares it names none for because Rhode Island or Delaware reaches into them,
+/// each state with more than a sliver of land there. A station there is placed in no state rather
+/// than a wrong one; a search asks about all of them, and keeps what lies within its radius.
+fn states_of_square(grid: &str) -> Vec<&'static str> {
+    match grid.get(..4) {
+        Some("FM28") => vec!["DE", "MD", "NJ"],
+        Some("FM29") => vec!["DE", "PA", "NJ", "MD"],
+        Some("FN41") => vec!["RI", "MA", "CT"],
+        Some("FN42") => vec!["MA", "NH"],
+        _ => state_for_grid(grid).into_iter().collect(),
+    }
+}
+
 /// Which RepeaterBook state exports cover a radius query. The origin's state
 /// plus the states under 8 compass points at the radius — so a query near a
 /// border pulls the neighbor too instead of silently dropping half the circle.
+/// Round Rhode Island and Delaware a point can stand for several ([`states_of_square`]).
 /// Empty ⇒ the origin isn't resolvable to a US state (non-US → hearham path).
 pub fn plan_states(origin: (f64, f64), radius_km: f64) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut push = |lat: f64, lon: f64| {
         let grid = latlon_to_maidenhead(lat, lon);
-        if let Some(code) = state_for_grid(&grid) {
+        for code in states_of_square(&grid) {
             if let Some(id) = state_id_for(code) {
                 if !out.iter().any(|s| s == id) {
                     out.push(id.to_string());
@@ -1544,9 +1559,9 @@ impl Route {
     }
 }
 
-/// The most RepeaterBook states one route asks about: nine, the most a radius search can plan
-/// ([`plan_states`]: its origin and eight compass points), so a route never costs more state
-/// requests than a radius search can, and each one goes through the same per-state cache and
+/// The most RepeaterBook states one route asks about: nine, one for each point a radius search
+/// looks at ([`plan_states`]: its origin and eight compass points), so a route costs no more state
+/// requests than a wide radius search, and each one goes through the same per-state cache and
 /// retry throttle in the shell. The states past the ninth are named ([`StatePlan::beyond`]).
 pub const RB_STATES_PER_SEARCH: usize = 9;
 
@@ -2454,6 +2469,49 @@ mod tests {
         assert!(states.contains(&"17".to_string()), "IL missing: {states:?}");
         // Non-US origin plans nothing (falls to the hearham path).
         assert!(plan_states((48.85, 2.35), 50.0).is_empty());
+    }
+
+    /// Rhode Island and Delaware are smaller than a locator square, so the grid table names no
+    /// state for the squares they lie in. A search there asked RepeaterBook about neither, and one
+    /// that stayed inside the square (Providence, Dover, and Boston beside them) about no state
+    /// at all.
+    #[test]
+    fn a_search_in_a_square_with_a_small_state_asks_about_every_state_in_it() {
+        let plan = |at: (f64, f64)| -> Vec<&str> {
+            let ids = plan_states(at, 40.0);
+            ids.iter().filter_map(|id| state_code_for_id(id)).collect()
+        };
+        for (place, at, want) in [
+            ("Providence", (41.82, -71.41), &["RI", "MA", "CT"][..]),
+            ("Dover", (39.16, -75.52), &["DE", "MD", "NJ"]),
+            ("Wilmington", (39.74, -75.55), &["DE", "PA", "NJ", "MD"]),
+            ("Boston", (42.36, -71.06), &["MA", "NH"]),
+        ] {
+            let got = plan(at);
+            for st in want {
+                assert!(got.contains(st), "{place}: {st} missing from {got:?}");
+            }
+        }
+    }
+
+    /// Every state can be planned from somewhere in it: a search round some point of the country
+    /// asks about it. The test that would have shown the two that never were.
+    #[test]
+    fn every_state_is_asked_about_from_somewhere() {
+        let mut asked = std::collections::BTreeSet::new();
+        for lat in 18..72 {
+            for lon in -180..-66 {
+                asked.extend(plan_states(
+                    (f64::from(lat) + 0.5, f64::from(lon) + 0.5),
+                    1.0,
+                ));
+            }
+        }
+        let never: Vec<&str> = crate::awards::WAS_STATES
+            .into_iter()
+            .filter(|st| !asked.contains(state_id_for(st).unwrap()))
+            .collect();
+        assert!(never.is_empty(), "never asked about: {never:?}");
     }
 
     #[test]

@@ -53,7 +53,7 @@ The same vocabulary appears on the decode feed in the cockpits, so the two read 
 | **WATCH** | watch list | On your watch list — the same lime tile the Call Roster, the Stations list and Spots put on that station. |
 | **NEW ONE** | ATNO | New DXCC entity — an all-time new one. |
 | **ZONE** | new zone | New CQ zone on this band (5BWAZ). |
-| **STATE** | new state | New US state on this band (5BWAS) — inferred from the grid, so confirm from the log. |
+| **STATE** | new state | New US state on this band (5BWAS) — from the station's licence address, else a best guess from its grid square, so confirm from the log. A grid alone never gives Rhode Island or Delaware: both are smaller than a square. |
 | **GRID** | new grid | New grid square on this band (VUCC counts per band). |
 | **BAND** | new band | A new band-slot for an entity you have worked. |
 | **MODE** | new mode | A new mode for an entity you have worked, on any band. |

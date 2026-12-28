@@ -83,7 +83,9 @@ page) under **RepeaterBook** in Settings and US searches also pull RepeaterBook
 state exports under your own account. RepeaterBook's API has no radius query,
 so Nexus pulls the origin's state plus whatever states sit under eight compass
 points at your radius and filters by distance locally — a search on a state line
-gets the neighbouring state too, rather than half a circle of results. Shared
+gets the neighbouring state too, rather than half a circle of results. Around
+Rhode Island and Delaware, which are smaller than a locator square, it pulls
+every state in that square. Shared
 RepeaterBook access for every Nexus user is pending RepeaterBook's approval:
 until it is granted that path answers 503 and the search falls through to
 hearham, which is why an install with no token is a hearham install. hearham is
