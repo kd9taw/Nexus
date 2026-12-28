@@ -343,6 +343,14 @@ describe('a power and a frequency are taken to the last digit', () => {
     expect(vi.mocked(api.logQso).mock.calls[0][0]).toMatchObject({ band: '20m', freqMhz: 14.076512 })
   })
 
+  // With step="any" the browser's arrow key and wheel move a number by 1: here a whole megahertz.
+  it('one step of the frequency box is 1 Hz', async () => {
+    const box = freq(await openForm())
+    expect(box.value).toBe('14.0740')
+    box.stepUp()
+    expect(Number(box.value)).toBe(14.074001)
+  })
+
   it('CONTROL: a power below nothing is still refused', async () => {
     const form = await openForm()
     enterCall(form)
