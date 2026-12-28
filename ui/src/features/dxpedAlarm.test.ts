@@ -54,10 +54,9 @@ function win(
   } as unknown as DxpedWindow
 }
 
-/** Unix ms for today at hh:mm UTC. */
+/** Unix ms at hh:mm UTC, always of the same day: read from the clock, two calls with a midnight between were two days. */
 function atUtc(hh: number, mm = 0): number {
-  const d = new Date()
-  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), hh, mm)
+  return Date.UTC(2026, 11, 9, hh, mm)
 }
 
 beforeEach(() => {

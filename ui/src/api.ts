@@ -4653,6 +4653,15 @@ export function getOsnDxcc(): Promise<import('./features/osnFigures').OsnAnswer<
 export function getOsnReach(band: string): Promise<import('./features/osnFigures').OsnAnswer<import('./features/osnFigures').OsnReachReply>> {
   return invoke('osn_reach', { band })
 }
+/** The report card the station holds, and how the last press ended. Reads alone: it asks the network nothing. */
+export function getOsnCardState(): Promise<import('./features/osnCard').OsnCardState> {
+  return invoke('osn_card_state')
+}
+/** ⛔ The operator pressed for a report card, or for one band of the card on screen: at most one request to the Open
+ *  Spotting Network, which carries `call`. For a click in ReportCardView, and for nothing else. */
+export function askOsnCard(call: string, band: string | null): Promise<import('./features/osnCard').OsnCardState> {
+  return invoke('osn_card_ask', { call, band })
+}
 /** The notices of this run numbered after `after` (0 for all), oldest first. */
 export function getOsnNotices(after: number): Promise<import('./features/osnFigures').OsnNotice[]> {
   return invoke('osn_notices', { after })

@@ -23,13 +23,18 @@ const ALLOWED = [
   'components/FrequencyReadout.tsx',
 ]
 
+/** The one other thing the word names: a station report card made before its first daily run. Its status, alone in
+ *  its quotes, and its rows of the catalogues are words on a card; no dial's name is either. Everything else in the
+ *  same files is still read, and nothing is taken out before the second rule. */
+const CARD_WORDS = /'provisional'|^ {2}['"]osn\.card\..*$/gm
+
 type Source = { path: string; text: string }
 /** The scanner, over (path, text) pairs so the control below can run the same code on a violation
  *  it makes up rather than on a second implementation of it. */
 function violations(sources: Source[]): string[] {
   const found: string[] = []
   for (const { path, text } of sources) {
-    if (NAMES.test(text) && !ALLOWED.includes(path)) found.push(`${path}: names the provisional dial`)
+    if (NAMES.test(text.replace(CARD_WORDS, '')) && !ALLOWED.includes(path)) found.push(`${path}: names the provisional dial`)
     const line = text.split('\n').findIndex(l => AS_A_DIAL.test(l))
     if (line >= 0) found.push(`${path}:${line + 1}: feeds a provisional value into a dialMhz`)
   }
@@ -57,13 +62,16 @@ describe('nothing reads the provisional dial but the digits', () => {
     expect(violations(all)).toEqual([])
     // ...and every file on the list really does still name it, so the list cannot rot into an
     // allowance for files that no longer exist.
-    const naming = all.filter(s => NAMES.test(s.text)).map(s => s.path).sort()
+    const naming = all.filter(s => NAMES.test(s.text.replace(CARD_WORDS, ''))).map(s => s.path).sort()
     expect(naming).toEqual([...ALLOWED].sort())
   })
 
   it('control: a reader outside the list, and a provisional wired into a dial, both trip it', () => {
     expect(violations([{ path: 'stationAccess.ts', text: 'const dial = tuning.getProvisionalHz()\n' }]))
       .toEqual(['stationAccess.ts: names the provisional dial'])
+    // The report card's words do not cover a dial named beside them, or in a catalogue under another key.
+    for (const text of ["if (r.status === 'provisional') show(provisionalMhz)\n", "  'osn.card.x': 'Provisional',\n  'dial.x': 'Provisional dial',\n", "const x = 'provisionalMhz'\n"])
+      expect(violations([{ path: 'i18n/en.ts', text }])).toEqual(['i18n/en.ts: names the provisional dial'])
     // The allowed files are not exempt from the second rule: this is the mistake that matters.
     expect(violations([{ path: 'components/FrequencyReadout.tsx', text: 'a\nb\n<X dialMhz={remoteTuning.provisionalMhz} />\n' }]))
       .toEqual(['components/FrequencyReadout.tsx:3: feeds a provisional value into a dialMhz'])

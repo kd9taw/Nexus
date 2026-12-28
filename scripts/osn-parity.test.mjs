@@ -57,6 +57,7 @@ function setup() {
       'src/bands-now.ts': 'bands\n',
       'src/reach.ts': 'reach\n',
       'src/dxcc-next.ts': 'entities\n',
+      'src/cards.ts': 'cards\n',
     },
     'first',
   )
@@ -65,14 +66,15 @@ function setup() {
   return { osn, nexus, first }
 }
 
-/** Points the Nexus checkout's pins at `fixture`, `crate` and `figures` (as `fixture` by default). */
-function pin(nexus, fixture, crate, figures = fixture) {
+/** Points the Nexus checkout's pins at `fixture`, `crate`, `figures` and `card` (as `fixture` by default). */
+function pin(nexus, fixture, crate, figures = fixture, card = fixture) {
   mkdirSync(join(nexus, 'crates/tempo-app/tests/fixtures/osn'), { recursive: true })
   writeFileSync(join(nexus, 'crates/tempo-app/tests/fixtures/osn/contract.json'), JSON.stringify({ osnCommit: fixture }))
   writeFileSync(
     join(nexus, 'crates/tempo-app/tests/fixtures/osn/figures.json'),
     JSON.stringify({ osnCommit: figures, apiChangesRev: 48 }),
   )
+  writeFileSync(join(nexus, 'crates/tempo-app/tests/fixtures/osn/card.json'), JSON.stringify({ osnCommit: card }))
   writeFileSync(
     join(nexus, 'crates/tempo-app/Cargo.toml'),
     `[dependencies]\nserde = "1"\nosn-outcome = { git = "https://example.invalid/osn", rev = "${crate}" }\n`,
@@ -126,7 +128,7 @@ test('a change to the server checks is drift, named with its file and commit', (
   assert.match(r.out, /src\/intake\.ts/)
   assert.match(r.out, /Tighten the station checks/)
   assert.match(r.out, /ok {5}consent text/)
-  assert.match(r.out, /Contract drift in 1 of 5 parts/)
+  assert.match(r.out, /Contract drift in 1 of 6 parts/)
   // --diff prints the change itself.
   assert.match(run(t, '--diff').out, /\+checks, tighter/)
 })
@@ -144,6 +146,11 @@ test('every part of the contract is watched', () => {
     ['src/reach.ts', 'band-figure routes'],
     ['src/dxcc-next.ts', 'band-figure routes'],
     ['schema/v0/reach-reply.schema.json', 'band-figure routes'],
+    ['src/cards.ts', 'report-card route'],
+    ['src/card-shape.ts', 'report-card route'],
+    ['schema/v0/card-reply.schema.json', 'report-card route'],
+    ['examples/v0/card-reply.json', 'report-card route'],
+    ['examples/v0/card-band-reply.json', 'report-card route'],
   ]) {
     const t = setup()
     commit(t.osn, { [path]: 'changed\n' }, `change ${path}`)
@@ -183,6 +190,22 @@ test('the band figures are compared from their own pin, and the rev they follow 
   assert.equal(r.status, 0, r.out)
   // With no commit of its own it is not read as "no drift".
   writeFileSync(join(t.nexus, 'crates/tempo-app/tests/fixtures/osn/figures.json'), '{}')
+  assert.equal(run(t).status, 2)
+})
+
+test('the report card is compared from its own pin', () => {
+  const t = setup()
+  const second = commit(t.osn, { 'src/cards.ts': 'cards 2\n' }, 'cards 2')
+  pin(t.nexus, second, second, second, t.first)
+  let r = run(t)
+  assert.equal(r.status, 1, r.out)
+  assert.match(r.out, /DRIFT {2}report-card route/)
+  assert.match(r.out, /Contract drift in 1 of 6 parts/)
+  // Followed: no drift.
+  pin(t.nexus, second, second)
+  assert.equal(run(t).status, 0)
+  // With no commit of its own it is not read as "no drift".
+  writeFileSync(join(t.nexus, 'crates/tempo-app/tests/fixtures/osn/card.json'), '{}')
   assert.equal(run(t).status, 2)
 })
 
