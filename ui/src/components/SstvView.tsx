@@ -2816,7 +2816,7 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
         alarm={<TxAlarmBanner alarms={snap.txAlarms} onSnap={onSnap} />}
         power={<CockpitPower power={sstvPower()} />}
         meters={<TxMeters radio={snap.radio} strip digital />}
-        metersPane={panels?.setPanelState ? { shown: hasMetersPane, onToggle: () => panels.setPanelState('txMetersPane', hasMetersPane ? 'removed' : 'docked') } : undefined}
+        metersPane={panels?.setPanelState ? { shown: hasMetersPane, onToggle: () => digitalBoard.api(panels).setPanelState('txMetersPane', hasMetersPane ? 'removed' : 'docked') } : undefined}
         rotor={rotorEl}
       />
     ) : (
@@ -3009,7 +3009,7 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
           meters={chrome.wide ? <TxMeters radio={snap.radio} strip digital /> : undefined}
           // The way to the large meters, after the strip's meters (CW's and Phone's button): it opens a
           // readout and moves no control in the strip.
-          metersPane={panels?.setPanelState ? { shown: hasMetersPane, onToggle: () => panels.setPanelState('txMetersPane', hasMetersPane ? 'removed' : 'docked') } : undefined}
+          metersPane={panels?.setPanelState ? { shown: hasMetersPane, onToggle: () => digitalBoard.api(panels).setPanelState('txMetersPane', hasMetersPane ? 'removed' : 'docked') } : undefined}
         />
       )}
 

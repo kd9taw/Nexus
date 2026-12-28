@@ -12,7 +12,7 @@ import { render, cleanup, act, fireEvent, waitFor } from '@testing-library/react
 import { Js8Cockpit, type Js8ListSettings } from './Js8Cockpit'
 import { JS8_VIEW_KEY, JS8_LISTS_KEY, js8RunStart } from '../features/js8View'
 import type { AppSnapshot, Js8ActivityRow, Js8State } from '../types'
-import type { PanelLayoutApi, Js8PanelId } from '../features/panelState'
+import { JS8_PANELS, usePanelLayout, type PanelLayoutApi, type Js8PanelId } from '../features/panelState'
 
 const T0 = Date.now() - 30_000
 const P = 15_000
@@ -99,7 +99,8 @@ vi.mock('../toast', () => ({
 }))
 vi.mock('../confirm', () => ({ confirmDialog: vi.fn(async () => true) }))
 vi.mock('../alerts', () => ({ beep: vi.fn(), doubleBeep: vi.fn() }))
-vi.mock('./CockpitHeader', () => ({
+vi.mock('./CockpitHeader', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   CockpitHeader: (p: { modeIndicator?: ReactNode }) => <header className="cockpit-header">{p.modeIndicator}</header>,
 }))
 /** The waterfall's props at its latest render. */
@@ -721,6 +722,22 @@ describe('the Inbox is JS8Call’s message panel', () => {
     await renderCockpit({ panels: fakePanels(['inbox']) })
     await pick(stationRow('W0IND').querySelector('.js8-row-menu')!, 'Show message inbox')
     expect(panelCalls).toContainEqual(['inbox', 'docked'])
+  })
+
+  // In the board frame closing a pane makes a board of the operator's own, which this window's record says nothing about.
+  it('in the board frame too, once the Inbox was closed with its ✕', async () => {
+    function Framed() {
+      return <Js8Cockpit snap={snap} panels={usePanelLayout(JS8_PANELS)} lists={lists()} framed />
+    }
+    render(<Framed />)
+    await poll()
+    const inbox = () => document.querySelector('[data-pane="inbox"]')
+    fireEvent.click(inbox()!.querySelector('button[aria-label^="Hide"]')!)
+    await poll()
+    expect(inbox(), 'the Inbox did not close: the case is vacuous').toBeNull()
+    await pick(stationRow('W0IND').querySelector('.js8-row-menu')!, 'Show message inbox')
+    expect(inbox()).not.toBeNull()
+    expect((inbox()!.querySelector('.js8-inbox-filter select') as HTMLSelectElement).value).toBe('W0IND')
   })
 })
 

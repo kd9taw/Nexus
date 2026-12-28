@@ -396,7 +396,7 @@ export function Js8Cockpit({
   const [inboxCall, setInboxCall] = useState<string | null>(null)
   const showInbox = (call: string | null) => {
     setInboxCall(call)
-    if (host && !host.shown('inbox')) panels?.setPanelState('inbox', 'docked')
+    if (panels && host && !host.shown('inbox')) digitalBoard.api(panels).setPanelState('inbox', 'docked')
   }
 
   // The "New Message Received" notice is App's (Js8SoundPlayer), from whichever screen shows; its

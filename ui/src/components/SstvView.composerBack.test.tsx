@@ -203,7 +203,7 @@ describe.each([[true], [false]])('the board frame: %s', (framed) => {
   it('no stop control, the latch or Tune moves or changes as the pane comes back', async () => {
     await show(framed)
     const before = stops()
-    expect(before.join(), 'the case is vacuous').toContain('strip')
+    expect(before).toEqual(['Stop: bar off', 'TX-enable latch: strip', 'Stop TX: strip', 'Tune: strip'])
     await close()
     await press(PEN)
     expect(pane()).not.toBeNull()
@@ -223,12 +223,14 @@ describe.each([[true], [false]])('the board frame: %s', (framed) => {
     await show(framed)
     await close()
     const boards = own().length
+    vi.mocked(pushToast).mockClear()
     fireEvent.click(button(PEN, 'p1'))
     fireEvent.click(button(PEN, 'p2'))
     fireEvent.click(button(INSET, 'p1'))
     await settle()
     expect(document.querySelectorAll('[data-pane="txcompose"]')).toHaveLength(1)
     expect(own()).toHaveLength(boards)
+    expect(said(), 'the picture that was passed over was called a failure').toEqual([])
     expect(await sentGrey()).toBe(22)
   })
 })
@@ -257,6 +259,15 @@ describe('in the board frame', () => {
     await press(INSET)
     expect(pane()).not.toBeNull()
     expect(own().map(widgetsOf).map((x) => x.includes('sstvComposer'))).toEqual([true])
+  })
+
+  it('the strip’s button still shows and hides the large TX meters on a board of the operator’s own', async () => {
+    await show(true)
+    await close()
+    const meters = () => document.querySelector('[data-pane="txMetersPane"]') != null
+    const toggle = async () => { fireEvent.click(document.querySelector('.txmeters-pane-toggle')!); await settle(); return meters() }
+    const first = meters()
+    expect([await toggle(), await toggle()]).toEqual([!first, first])
   })
 
   it('a tab behind another is turned to, and the board is not written', async () => {
