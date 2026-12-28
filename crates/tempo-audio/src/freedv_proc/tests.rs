@@ -243,7 +243,7 @@ pub(crate) mod answers {
     }
 
     /// A program that ends at once, every time, and is given up within a second.
-    #[cfg(unix)]
+    #[cfg(all(unix, feature = "serial"))]
     pub(crate) fn broken_program() -> FreedvProc {
         let launch = Launch {
             program: Some("/bin/false".into()),
