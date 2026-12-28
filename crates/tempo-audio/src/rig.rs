@@ -1329,7 +1329,12 @@ pub struct Rig {
 /// [`STOP_WAITS_AT_MOST`] ends its wait once a stop has come ([`tempo_app::engine::StopTx::ends`]),
 /// and no other question is sent until the loop has carried that stop out
 /// ([`Rig::stops_carried_out`]). The question ends as at its own deadline, only sooner: its
-/// connection is given up, and the unkey goes out at once on a new one.
+/// connection is given up, and the unkey goes out at once on a new one. Not where the radio's last
+/// answer was slow too: rigctld asks a radio its frequency for each new connection before it takes
+/// a line, one more slow answer ahead of the unkey. There the connection stays, the answer is owed
+/// as a late key's is ([`Rig::command_lines`]), and the unkey goes out right behind the question.
+/// Only once: an unkey not answered there gives that connection up. And not on a link that is asked
+/// nothing while it owes an answer ([`Rig::set_unkey_retried`]).
 ///
 /// Never ended: a key, an unkey, or the stop of the radio's own keyer. Nor is any wait shortened
 /// with no stop to carry out, and a radio that answers sooner than that sees no difference.
@@ -1346,6 +1351,10 @@ struct StopWait {
     /// Until when that question would have waited: its radio may be only slow, so the unkey after
     /// it waits that much longer for its own answer ([`Rig::command_lines`]).
     would_have_waited: Option<std::time::Instant>,
+    /// How long the radio's last answer took: a radio slow at every one is not gone.
+    answered_in: Duration,
+    /// So the connection of a cut question was kept, its answer owed, and no key written since.
+    kept: bool,
 }
 
 /// How long a question goes on waiting for the radio with a stop to carry out ([`StopWait`]).
@@ -2415,6 +2424,7 @@ impl Rig {
         // A key written now is what the radio holds next, whatever an earlier release answers.
         if key_down == Some(true) {
             self.owed_release = false;
+            self.stop_wait.kept = false; // a late key keeps its connection, whatever is owed ahead
         }
         let mut read = OwedRead {
             count: std::mem::take(&mut self.owed_replies),
@@ -2450,6 +2460,7 @@ impl Rig {
         }
         match result {
             Ok(reply) => {
+                self.stop_wait.answered_in = sent.elapsed();
                 if let Some(gate) = self.smeter_gate.as_ref().filter(|_| radio_answered(&reply)) {
                     gate.heard(sent);
                 }
@@ -2463,7 +2474,14 @@ impl Rig {
                 }
                 Ok(reply)
             }
-            Err(e) if ordered && deadline_passed(&e) && self.stream.is_some() => {
+            // (Not where it would stay behind a question a stop cut short: that connection may be
+            // dead and a new one not, so the next unkey opens one.)
+            Err(e)
+                if ordered
+                    && deadline_passed(&e)
+                    && self.stream.is_some()
+                    && !std::mem::take(&mut self.stop_wait.kept) =>
+            {
                 if crate::civ::diag::is_enabled() {
                     crate::civ::diag::note(&format!(
                         "Rig: rigctld cmd {:?} not answered in time ({e}) → connection kept, {} answer(s) owed (keyed={})",
@@ -2491,6 +2509,18 @@ impl Rig {
                     });
                 }
                 self.owed_replies = owed + 1;
+                Err(e)
+            }
+            // A question a stop did not wait for, on a radio slow at every one ([`StopWait`]).
+            Err(e)
+                if self.stop_wait.would_have_waited.is_some()
+                    && self.stop_wait.answered_in >= STOP_WAITS_AT_MOST / 2
+                    && expected_lines == 1
+                    && !self.unkey_retried =>
+            {
+                self.stop_wait.kept = true;
+                self.owed_replies = owed + 1;
+                self.owed_since.get_or_insert_with(std::time::Instant::now);
                 Err(e)
             }
             Err(e) => {

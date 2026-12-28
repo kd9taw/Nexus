@@ -7,7 +7,7 @@ use super::cw_tune_keyer::winkeyer::Wire;
 use super::*;
 use std::io::{BufRead, BufReader, Write};
 use std::os::fd::AsRawFd;
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering::SeqCst};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering::SeqCst};
 
 /// How the radio is gone.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -36,6 +36,10 @@ struct Radio {
     over: AtomicBool,
     at_work: Mutex<()>,
     gone: AtomicU8,
+    /// It plays a voice memory of its own, which no `T 0` ends (the IC-7300's manual names none).
+    playing: AtomicBool,
+    /// So many of the connections made are dead, unknown to Nexus: only a later one is served.
+    dead: AtomicUsize,
     log: Mutex<Vec<(Instant, String)>>,
     streams: Mutex<Vec<std::net::TcpStream>>,
 }
@@ -53,6 +57,8 @@ impl Radio {
             over: AtomicBool::new(false),
             at_work: Mutex::new(()),
             gone: AtomicU8::new(0),
+            playing: AtomicBool::new(false),
+            dead: AtomicUsize::new(0),
             log: Mutex::default(),
             streams: Mutex::default(),
         });
@@ -80,9 +86,13 @@ impl Radio {
             match listener.accept() {
                 Ok((s, _)) => {
                     s.set_nonblocking(false).unwrap();
-                    served.streams.lock().unwrap().push(s.try_clone().unwrap());
+                    let nth = {
+                        let mut streams = served.streams.lock().unwrap();
+                        streams.push(s.try_clone().unwrap());
+                        streams.len()
+                    };
                     let radio = Arc::clone(&served);
-                    std::thread::spawn(move || radio.talk(s));
+                    std::thread::spawn(move || radio.talk(s, nth));
                 }
                 Err(_) => std::thread::sleep(Duration::from_millis(5)),
             }
@@ -90,9 +100,12 @@ impl Radio {
         (radio, addr)
     }
 
-    fn talk(&self, stream: std::net::TcpStream) {
+    fn talk(&self, stream: std::net::TcpStream, nth: usize) {
         let mut out = stream.try_clone().unwrap();
         for line in BufReader::new(stream).lines().map_while(Result::ok) {
+            if nth <= self.dead.load(SeqCst) {
+                continue;
+            }
             self.log
                 .lock()
                 .unwrap()
@@ -113,9 +126,13 @@ impl Radio {
                     let _alone = self.at_work.lock().unwrap();
                     std::thread::sleep(Duration::from_millis(800));
                 }
+                if line.contains("_voice_mem") {
+                    self.playing.store(line.starts_with("\\send"), SeqCst);
+                }
                 match line.as_str() {
                     "f" => "14290000\n",
                     "m" => "USB\n2400\n",
+                    "t" if self.playing.load(SeqCst) => "1\n",
                     "t" => "0\n",
                     l if l.starts_with("l ") => "0.5\n",
                     l if l.starts_with("u ") => "0\n",
@@ -216,6 +233,7 @@ impl Scene {
             s.serial_port = "/dev/ttyUSB0".into();
             s.baud = 38_400;
             s.cw_key_port = LINE.into();
+            s.cat_broker_ptt = true;
             if let Some(w) = &wire {
                 s.winkeyer_port = w.port.clone();
             }
@@ -861,4 +879,304 @@ pub(super) fn measure_client_lost(what: &str, mut once: impl FnMut(u64) -> u128)
         took[took.len() / 2],
         took[took.len() - 1]
     );
+}
+
+/// `act` by the operator's hand as the next question is out, and that pass of the loop, in which the
+/// stop cuts the question short.
+fn cut_a_question(s: &mut Scene, act: impl FnOnce(&mut Engine) + Send + 'static) {
+    s.radio.gone.store(Gone::OnlySlow as u8, SeqCst);
+    let (radio, engine) = (Arc::clone(&s.radio), Arc::clone(&s.engine));
+    let asked = move || radio.log.lock().unwrap().len();
+    let (before, drops) = (asked(), s.rig.connection_drops());
+    let hand = std::thread::spawn(move || {
+        while asked() == before {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        act(&mut engine.lock().unwrap());
+    });
+    while !hand.is_finished() {
+        s.step();
+    }
+    hand.join().unwrap();
+    assert!(
+        s.rig.connection_drops() > drops,
+        "premise: a question was cut"
+    );
+}
+
+/// ⛔ EVERY STOP COMMAND IS SENT, OR STAYS PENDING UNTIL IT IS. The radio plays a voice memory of its
+/// own, which no unkey ends, and one answer comes late just as the operator presses Stop TX, or as
+/// the logger that started it unkeys and stops it. The stop of the memory was kept from the radio
+/// with the questions, and forgotten: the radio played on to the memory's end.
+#[test]
+fn a_voice_memory_of_the_radio_is_stopped_also_after_a_question_cut_short() {
+    let presses: [(&str, fn(&mut Engine)); 2] = [
+        ("Stop TX", |e| e.halt_tx()),
+        ("the logger", |e| {
+            e.broker_ptt(false);
+            e.request_voice_mem_stop();
+        }),
+    ];
+    for (who, act) in presses {
+        let mut s = Scene::new(false, Key::Cat, Over::Ptt);
+        assert!(s.engine.lock().unwrap().request_voice_mem(1), "premise");
+        s.run(3_000, |s| s.state.rig_keyed);
+        assert!(s.state.rig_keyed, "premise: it plays, and Nexus sees it");
+        cut_a_question(&mut s, act);
+        s.run(6_000, |s| !s.radio.playing.load(SeqCst));
+        assert!(!s.radio.playing.load(SeqCst), "{who}: it plays on");
+    }
+}
+
+/// ⛔ …AND AT A SWITCH OF RADIOS, the last stop the radio being left ever gets from Nexus.
+#[test]
+fn a_voice_memory_is_stopped_on_a_radio_being_left_after_a_question_cut_short() {
+    let (radio, addr) = Radio::serve();
+    let (other, other_addr) = Radio::serve();
+    let port = |a: &str| a.rsplit(':').next().unwrap().parse().unwrap();
+    let (engine, pool, mut rig, mut state, to) = w0_scene(
+        (&addr, port(&addr)),
+        (&other_addr, port(&other_addr)),
+        false,
+    );
+    {
+        let mut e = engine.lock().unwrap();
+        let mut s = e.settings().clone();
+        s.cat_broker_ptt = true;
+        e.apply_settings(s);
+        e.set_tx_enabled(true);
+    }
+    let (mut active, mut backend) = (0, MockBackend::new());
+    let mut tick = |state: &mut RadioLoop, rig: &mut Rig| {
+        let now = now_unix_ms();
+        loop_tick(&engine, &pool, rig, state, &mut active, &mut backend, now);
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let wait = Instant::now() + Duration::from_secs(5);
+    let mut asked = false;
+    while !state.rig_keyed && Instant::now() < wait {
+        tick(&mut state, &mut rig);
+        asked = asked || engine.lock().unwrap().request_voice_mem(1);
+    }
+    assert!(state.rig_keyed, "premise: it plays, and Nexus sees it");
+    radio.gone.store(Gone::OnlySlow as u8, SeqCst);
+    let before = radio.log.lock().unwrap().len();
+    let drops = rig.connection_drops();
+    let (hand, at) = (Arc::clone(&engine), Arc::clone(&radio));
+    let hand = std::thread::spawn(move || {
+        while at.log.lock().unwrap().len() == before {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        hand.lock().unwrap().set_active_radio(to);
+    });
+    while !hand.is_finished() {
+        tick(&mut state, &mut rig);
+    }
+    hand.join().unwrap();
+    assert!(
+        rig.connection_drops() > drops,
+        "premise: a question was cut"
+    );
+    let wait = Instant::now() + Duration::from_secs(6);
+    while radio.playing.load(SeqCst) && Instant::now() < wait {
+        tick(&mut state, &mut rig);
+    }
+    assert!(!radio.playing.load(SeqCst), "it plays on");
+    for r in [radio, other] {
+        r.over.store(true, SeqCst);
+    }
+}
+
+/// A LEVEL THE STOP KEPT FROM THE RADIO IS SENT AFTER IT. Every one the operator moved as the over
+/// ended (the power waits for that end) went into the pass of the cut question, was taken for refused
+/// by the radio, and never sent again: the radio kept its old power.
+#[test]
+fn a_level_moved_as_an_over_ends_reaches_a_slow_radio() {
+    let mut s = Scene::new(false, Key::Cat, Over::Ptt);
+    s.start(Over::Ptt);
+    cut_a_question(&mut s, |e| {
+        e.observe_rig_db_steps(Some(vec![12]), Some(vec![10]));
+        e.set_rf_power(0.21);
+        e.set_mic_gain(0.22);
+        e.set_af_gain(0.23);
+        e.set_rf_gain(0.24);
+        e.set_squelch(0.25);
+        e.set_monitor_gain(0.26);
+        assert!(e.set_att_db(12) && e.set_preamp_db(10));
+        e.set_comp_level(0.27);
+        e.set_notch_freq_hz(1_234.0);
+        e.set_nr_level(0.28);
+        e.set_agc("slow");
+        e.set_ptt(false);
+    });
+    let want = [
+        "RFPOWER 0.210",
+        "MICGAIN 0.220",
+        "AF 0.230",
+        "RF 0.240",
+        "SQL 0.250",
+        "MONITOR_GAIN 0.260",
+        "ATT 12",
+        "PREAMP 10",
+        "COMP 0.270",
+        "NOTCHF 1234",
+        "NR 0.280",
+        "AGC 3",
+    ];
+    let missing = |s: &Scene| {
+        let log = s.radio.log.lock().unwrap();
+        let sent = |w: &&str| log.iter().any(|(_, l)| l == &format!("L {w}"));
+        want.into_iter().filter(|w| !sent(w)).collect::<Vec<_>>()
+    };
+    let mut said = String::new();
+    s.run(15_000, |s| {
+        let word = s.engine.lock().unwrap().snapshot().radio.cat_detail.clone();
+        if word.contains("couldn't") {
+            said = word;
+        }
+        missing(s).is_empty()
+    });
+    assert_eq!(missing(&s), Vec::<&str>::new(), "never sent");
+    assert_eq!(said, "", "a write the stop cut is no refusal");
+}
+
+/// …and one the stop did not wait for, sent and not yet answered, is not taken for refused either: it
+/// goes again, and so does the old value when the operator moves back to it.
+#[test]
+fn a_level_on_its_way_as_the_stop_comes_is_no_refusal() {
+    let mut s = Scene::new(false, Key::Cat, Over::Ptt);
+    s.engine.lock().unwrap().set_af_gain(0.8);
+    s.start(Over::Ptt);
+    let count = |radio: &Radio, what: &str| {
+        let log = radio.log.lock().unwrap();
+        log.iter().filter(|(_, l)| l == what).count()
+    };
+    assert_eq!(count(&s.radio, "L AF 0.800"), 1, "premise");
+    s.radio.gone.store(Gone::OnlySlow as u8, SeqCst);
+    s.engine.lock().unwrap().set_af_gain(0.2);
+    let (engine, radio) = (Arc::clone(&s.engine), Arc::clone(&s.radio));
+    let hand = std::thread::spawn(move || {
+        while !radio
+            .log
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(_, l)| l == "L AF 0.200")
+        {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        engine.lock().unwrap().set_ptt(false);
+    });
+    s.run(8_000, |s| s.state.last_af_gain == Some(0.2));
+    hand.join().unwrap();
+    assert_eq!(s.state.last_af_gain, Some(0.2), "taken for refused");
+    assert_eq!(s.state.af_gain_giveup, None);
+    s.engine.lock().unwrap().set_af_gain(0.8);
+    s.run(4_000, |s| count(&s.radio, "L AF 0.800") == 2);
+    assert_eq!(count(&s.radio, "L AF 0.800"), 2, "the way back");
+}
+
+/// A radio slow at every answer is not gone: a new connection costs one slow answer more before
+/// rigctld takes the unkey (it asks the radio its frequency first), so the unkey goes out behind the
+/// question on the connection there is, and no later answer is taken for another's.
+#[test]
+fn a_radio_slow_at_every_answer_keeps_its_connection_through_a_stop() {
+    let engine = Engine::new("W9XYZ", "EN37", 0);
+    let (radio, addr) = Radio::serve();
+    let mut rig = Rig::with_control(Some(addr), PttMode::Cat);
+    let stop = engine.stop_tx_handle();
+    rig.set_stop_tx(stop.clone());
+    rig.ptt(true).unwrap();
+    radio.gone.store(Gone::OnlySlow as u8, SeqCst);
+    assert_eq!(rig.read_freq().ok(), Some(14_290_000), "premise: only slow");
+    let drops = rig.connection_drops();
+    stop.press();
+    assert!(rig.read_freq().is_err(), "premise: cut short");
+    rig.ptt(false).unwrap();
+    assert!(!rig.keyed);
+    assert_eq!(rig.connection_drops(), drops, "a new connection");
+    let mut acted = engine;
+    acted.halt_tx();
+    rig.begin_pass(true);
+    rig.stops_carried_out();
+    assert_eq!(rig.read_ptt(), Some(false), "another line's answer");
+    assert_eq!(rig.read_freq().ok(), Some(14_290_000));
+    // A question of two lines is not owed: only answers of one line can be counted.
+    rig.begin_pass(true);
+    stop.press();
+    assert!(rig.read_mode().is_none(), "premise: cut short");
+    rig.ptt(false).expect("another line's answer");
+    radio.over.store(true, SeqCst);
+}
+
+/// ⛔ …AND A CONNECTION SO KEPT HOLDS NO SECOND UNKEY. It may be dead (the network changed under it)
+/// where a new one is not: an unkey not answered on it gives it up.
+#[test]
+fn an_unkey_unanswered_behind_a_cut_question_opens_a_new_connection() {
+    let engine = Engine::new("W9XYZ", "EN37", 0);
+    let (radio, addr) = Radio::serve();
+    let mut rig = Rig::with_control(Some(addr), PttMode::Cat);
+    rig.set_stop_tx(engine.stop_tx_handle());
+    rig.ptt(true).unwrap();
+    radio.gone.store(Gone::OnlySlow as u8, SeqCst);
+    rig.read_freq().unwrap();
+    let made = radio.streams.lock().unwrap().len();
+    radio.dead.store(made, SeqCst);
+    engine.stop_tx_handle().press();
+    assert!(rig.read_freq().is_err(), "premise: cut short");
+    assert!(rig.ptt(false).is_err(), "premise: nobody there");
+    assert!(rig.keyed, "taken for unkeyed on no answer");
+    rig.ptt(false)
+        .expect("the next unkey went to the dead connection");
+    assert!(!rig.keyed);
+    radio.over.store(true, SeqCst);
+}
+
+/// ⛔ …BUT NEVER A KEY: one not answered in time behind such a question may still be carried out, so
+/// its release follows it on the same connection, as behind any late key.
+#[test]
+fn a_late_key_behind_a_cut_question_keeps_its_connection() {
+    let mut engine = Engine::new("W9XYZ", "EN37", 0);
+    let (radio, addr) = Radio::serve();
+    let mut rig = Rig::with_control(Some(addr), PttMode::Cat);
+    let stop = engine.stop_tx_handle();
+    rig.set_stop_tx(stop.clone());
+    rig.begin_pass(true);
+    radio.gone.store(Gone::OnlySlow as u8, SeqCst);
+    rig.read_freq().unwrap();
+    stop.press();
+    assert!(rig.read_freq().is_err(), "premise: cut short");
+    engine.halt_tx();
+    rig.begin_pass(true);
+    rig.stops_carried_out();
+    stop.note();
+    radio.gone.store(Gone::Silent as u8, SeqCst);
+    let drops = rig.connection_drops();
+    assert!(rig.ptt(true).is_err() && rig.keyed, "premise: a late key");
+    assert!(rig.ptt(false).is_err(), "premise: nobody answers");
+    assert_eq!(rig.connection_drops(), drops, "the release overtakes it");
+    radio.over.store(true, SeqCst);
+}
+
+/// …nor on a link whose daemon sends an unanswered unkey again by itself (Nexus's own on wfview's
+/// port): nothing at all is asked there while an answer is owed, and each question not asked would
+/// count as a CAT miss.
+#[test]
+fn a_link_that_repeats_its_unkeys_is_asked_again_right_after_a_stop() {
+    let mut engine = Engine::new("W9XYZ", "EN37", 0);
+    let (radio, addr) = Radio::serve();
+    let mut rig = Rig::with_control(Some(addr), PttMode::Vox);
+    rig.set_unkey_retried(true);
+    let stop = engine.stop_tx_handle();
+    rig.set_stop_tx(stop.clone());
+    rig.begin_pass(true);
+    radio.gone.store(Gone::OnlySlow as u8, SeqCst);
+    rig.read_freq().unwrap();
+    stop.press();
+    assert!(rig.read_freq().is_err(), "premise: cut short");
+    engine.halt_tx();
+    rig.begin_pass(false);
+    rig.stops_carried_out();
+    assert_eq!(rig.read_freq().ok(), Some(14_290_000), "not asked");
+    radio.over.store(true, SeqCst);
 }
