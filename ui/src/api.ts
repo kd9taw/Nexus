@@ -1789,6 +1789,12 @@ export async function closePanelWindow(panel: string): Promise<void> {
   await invoke('close_panel_window', { panel })
 }
 
+/** Say whether this window holds something typed that is not saved: the shell then has it ask before it
+ *  closes (`features/askBeforeClose.ts`). */
+export async function windowUnsaved(unsaved: boolean): Promise<void> {
+  await invoke('window_unsaved', { unsaved })
+}
+
 /** Snap the current band-map pop-out window to the left/right screen edge as a full-height
  *  vertical strip (or 'none' to un-dock). The dock + geometry persist across launches. */
 export async function dockBandmapWindow(side: 'left' | 'right' | 'none'): Promise<void> {
@@ -4085,6 +4091,12 @@ export async function setFilterWidth(hz: number): Promise<AppSnapshot> {
  * mode read, never in a DATA mode. */
 export async function setIfShift(hz: number): Promise<AppSnapshot> {
   return invoke<AppSnapshot>('set_if_shift', { hz })
+}
+
+/** Set the manual notch's position, 0.0 to 1.0 across the radio's notch knob, on a radio that reports one and no
+ * frequency (an Icom, #768); the radio loop sends it once, at receive time. */
+export async function setNotchPos(pos: number): Promise<AppSnapshot> {
+  return invoke<AppSnapshot>('set_notch_pos', { pos })
 }
 
 /** Switch the rig's CONTOUR on or off (#696); the radio loop sends it at receive time, only to a radio that declared one. */

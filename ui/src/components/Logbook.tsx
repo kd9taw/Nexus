@@ -22,7 +22,7 @@ import { LogTools, type LogTool } from './LogTools'
 import { updateOneFromCallbook, useCallbookUpdateEnd } from './LogCallbookUpdate'
 import { sayUndone } from './QsoHistory'
 import { gpuCapableForGlobe } from '../gpu'
-import { crossBandLegs } from '../band'
+import { bandRangeForLabel, crossBandLegs } from '../band'
 import { GlobeGuard } from './GlobeGuard'
 import { useLogbookGlobe } from '../features/logbookGlobe'
 import { PaneSeam } from './PaneSeam'
@@ -40,7 +40,10 @@ import { UTC_TIME_FORMATS, parseUtcDate, parseUtcTime, utcDate, utcDatePattern, 
 import { logEchoUnix, logEndEchoUnix } from '../features/localEcho'
 import { LocalEcho } from './LocalEcho'
 import { UtcDateInput } from './UtcDateInput'
+import { ChoiceSelect } from './ChoiceSelect'
+import { LOG_BANDS, LOG_MODES } from './LogEntry'
 import { SpotDialog } from './SpotDialog'
+import { useAskBeforeClose } from '../features/askBeforeClose'
 import { QslCardsToSend } from './QslCardsToSend'
 import { cardQueued } from '../features/qslLabels'
 import { ImportPreview } from './ImportPreview'
@@ -182,6 +185,8 @@ interface Props {
   onOpenSettings?: (where: string) => void
   /** Open the Logbook in a window of its own. Absent in that window, and where there are no windows. */
   onPopOut?: () => void
+  /** The Logbook in a window of its own: that window asks before it closes with something typed and not saved. */
+  ownWindow?: boolean
 }
 
 interface DraftQso {
@@ -268,6 +273,15 @@ const DOCK_EDGES_PX = 56
  *  table at its useful width and this, the dock is the full card (one click reads and corrects a contact, nothing
  *  opens over the window); between the two least widths it is the short reading card with its Open card button. */
 export const DOCK_CARD_MIN_REM = 34
+
+/** The bands Log QSO offers: the log strip's own list. */
+const BAND_CHOICES = LOG_BANDS.map((b) => b.band)
+
+/** Whether `band` holds the frequency box's text; null for a band the table does not name (6mm). */
+function bandHolds(band: string, freq: string): boolean | null {
+  const r = bandRangeForLabel(band.trim().toLowerCase())
+  return r && Number(freq) >= r.lo && Number(freq) <= r.hi
+}
 
 /** The toolbar's groups, each a tray of the header's buttons. */
 type LogGroup = 'import' | 'export' | 'sync' | 'tools'
@@ -437,6 +451,7 @@ export function Logbook({
   lotwSetUp,
   onOpenSettings,
   onPopOut,
+  ownWindow = false,
 }: Props) {
   // The desktop asks `LogSource` for the pages of the list it shows (below, after the sort and
   // search state they are cut by). The source follows `logTick`, so the list moves when the log
@@ -457,8 +472,19 @@ export function Logbook({
   // What a new contact takes from the radio, as the boxes hold it.
   const radioNow: RadioFields = { band: defaultBand, freq: defaultFreqMhz.toFixed(4), mode: defaultMode }
   const [draft, setDraft] = useState<DraftQso>(() => ({ ...EMPTY_DRAFT, ...radioNow }))
+  // TYPED AND NOT SAVED, for the window's question before it closes: the form against what it held with nothing typed
+  // (`untyped`: empty, or the contact as opened to be corrected, or what a logged contact leaves for the next), a value
+  // still being typed into its Other… box, and a contact card's own typing. A new contact's band, frequency and mode are
+  // the radio's, or chosen for a run of contacts, so alone they are no contact. One left with Close is still in the
+  // form, so it counts.
+  const [untyped, setUntyped] = useState(draft)
+  const [otherTyped, setOtherTyped] = useState('')
+  const [cardTyped, setCardTyped] = useState(false)
+  const [dockTyped, setDockTyped] = useState(false)
   // The three as they stand in a new contact's form since one of them was changed by hand; null until then.
   const byHand = useRef<RadioFields | null>(null)
+  // A new contact's frequency box holds what was typed in it, not the radio's.
+  const freqTyped = useRef(false)
   const [err, setErr] = useState<string | null>(null)
   // Operators present in the log (#25) — drives whether the per-operator export is offered.
   // Recomputed when the log size changes, which is when a new operator can first appear.
@@ -705,6 +731,7 @@ export function Logbook({
   const dockEl = useRef<HTMLDivElement>(null)
   const onDockDirty = useCallback((dirty: boolean) => {
     dockDirty.current = dirty
+    setDockTyped(dirty)
     if (!dirty) dockKept.current = null
   }, [])
   const editingKey = editing?.key ?? null
@@ -1007,11 +1034,18 @@ export function Logbook({
 
   const setField = (k: keyof DraftQso, v: string) => {
     setErr(null)
-    setDraft((prev) => ({ ...prev, [k]: v }))
+    const next: Partial<DraftQso> = { [k]: v }
     if (!editing && (k === 'band' || k === 'freq' || k === 'mode')) {
-      byHand.current = { band: draft.band, freq: draft.freq, mode: draft.mode, [k]: v }
+      if (k === 'freq') freqTyped.current = v !== ''
+      // A contact on a band the radio's frequency is not in was not made on that frequency: the box is emptied, and
+      // the contact is logged on its band alone. A frequency that was typed stays, and `misfit` says they differ.
+      if (k === 'band' && !freqTyped.current && !bandHolds(v, draft.freq)) next.freq = ''
+      byHand.current = { band: draft.band, freq: draft.freq, mode: draft.mode, ...next }
     }
+    setDraft((prev) => ({ ...prev, ...next }))
   }
+  /** The frequency is outside the band beside it. Not asked of a satellite row, whose box holds the uplink. */
+  const misfit = !editingLegs && Number(draft.freq) > 0 && bandHolds(draft.band, draft.freq) === false
   /** What the date boxes ask for, as their refusals name it. */
   const datePattern = utcDatePattern(useDateFormat())
   // Marks the time box while what is in it is not a 24-hour UTC time; saving then refuses.
@@ -1066,7 +1100,7 @@ export function Logbook({
   const startEdit = (q: LoggedQso, key: string, ref: RowRef | null) => {
     setErr(null)
     setEditing({ key, row: q, ref })
-    setDraft({
+    const opened: DraftQso = {
       call: q.call,
       grid: q.grid ?? '',
       band: q.band,
@@ -1090,7 +1124,10 @@ export function Logbook({
       myRig: q.myRig ?? '',
       qslSentVia: q.qslSent?.sent ? (q.qslSent.via ?? 'SENT') : '',
       qslCard: q.qslRcvd?.card ? '1' : '',
-    })
+    }
+    setDraft(opened)
+    setUntyped(opened)
+    setOtherTyped('')
     setShowForm(true)
   }
 
@@ -1145,8 +1182,18 @@ export function Logbook({
     setEditing(null)
     setErr(null)
     // A correction leaves nothing of its contact behind, saved or not: the next Log QSO is a new contact.
-    if (editing) setDraft({ ...EMPTY_DRAFT, ...(byHand.current ?? radioNow) })
+    if (editing) {
+      const empty = { ...EMPTY_DRAFT, ...(byHand.current ?? radioNow) }
+      setDraft(empty)
+      setUntyped(empty)
+    }
   }
+  const formTyped =
+    (editing !== null && otherTyped.trim() !== '') ||
+    (Object.keys(draft) as (keyof DraftQso)[]).some((k) => draft[k] !== untyped[k] && (editing !== null || !(k in radioNow)))
+  useAskBeforeClose(ownWindow, formTyped || cardTyped || dockTyped, () => {
+    if (formTyped) setShowForm(true)
+  })
 
   // Manual (re-)push of one logged QSO to QRZ — the VERIFICATION path: push a
   // real contact you already made and check it lands on logbook.qrz.com. A
@@ -1827,8 +1874,6 @@ export function Logbook({
   const formFromGrid = useRef<string | null>(null)
   const formWanted = useRef(false)
   const formRef = useRef<HTMLFormElement>(null)
-  /** A contact deleted from the keys: the focus waits for the row that takes its place. */
-  const focusAfter = useRef<string | null>(null)
   /** The pinned search box + headers' height, as of the last commit. */
   const stickyH = useRef(0)
   /** Where rows start to be SEEN, in the list's coordinates, at scroll `top`: under the sticky
@@ -2000,13 +2045,11 @@ export function Logbook({
     } else if (row && (e.key === 'Enter' || e.key === 'Delete')) {
       e.preventDefault()
       if (e.key === 'Delete') {
-        // The question takes the keyboard (a dialog puts it nowhere when it closes); the answer
-        // gives it back to this place in the list: the same contact, or — once it is gone — the one
-        // that takes its place.
-        void onDelete(row.q, row.key, row.ref).then((deleted) => {
-          focusAfter.current = deleted ? row.key : null
-          setFocusTo(index)
-        })
+        // The question takes the keyboard; the answer gives it back to the same contact, or, once that
+        // is gone, to the one that takes its place. By contact, never by its place in the list:
+        // contacts logged while the question stands move every row under it.
+        const next = (rowAt(index + 1) ?? rowAt(index - 1))?.key ?? null
+        void onDelete(row.q, row.key, row.ref).then((deleted) => setFocusTo(deleted ? next : row.key))
       } else {
         // Enter opens the row's contact card, as a double-click does; its pencil still opens the
         // edit form.
@@ -2024,8 +2067,6 @@ export function Logbook({
       setFocusTo(null)
       return
     }
-    if (focusAfter.current !== null && rowAt(at)?.key === focusAfter.current) return
-    focusAfter.current = null
     const el = ([...wrap.children] as HTMLElement[]).find((c) => c.dataset.index === String(at))
     if (!el) return
     // Only while the keyboard is still the grid's: on a row, or lost with a row scrolled away.
@@ -2397,6 +2438,14 @@ export function Logbook({
         qslSentVia: (draft.qslSentVia || null) as QsoEdit['qslSentVia'],
         qslCard: draft.qslCard === '1',
       }
+      // A box left as it opened saves the contact's own value, not the box's text: that shows a frequency to four
+      // decimals and is trimmed or put in capitals above, and an end time is read as within a day of the start.
+      const untouched = (...ks: (keyof DraftQso)[]) => ks.every((k) => draft[k] === untyped[k])
+      for (const k of ['call', 'grid', 'state', 'band', 'mode', 'rstSent', 'rstRcvd', 'name', 'qth', 'comment', 'notes', 'myGrid', 'myRig'] as const) {
+        if (untouched(k)) Object.assign(edit, { [k]: existing[k] ?? null })
+      }
+      if (untouched('freq')) edit.freqMhz = existing.freqMhz
+      if (untouched('whenDate', 'whenTime', 'endTime')) edit.timeOffUnix = existing.timeOffUnix ?? null
       // An island is one group's: a new group, or a box cleared, takes off the island the contact
       // had. (A cleared box leaves the stored group itself, as blank does on this form; the island
       // goes so the operator is never left with one they meant to remove.)
@@ -2419,7 +2468,11 @@ export function Logbook({
       load()
       iotaPrefill.reset()
       setShowForm(false)
-      setDraft((prev) => ({ ...prev, call: '', grid: '', rstSent: '', rstRcvd: '', name: '', qth: '', comment: '', notes: '', whenDate: '', whenTime: '', endTime: '', state: '', txPower: '', iota: '', myGrid: '', myRig: '' }))
+      const logged = (d: DraftQso): DraftQso => ({ ...d, call: '', grid: '', rstSent: '', rstRcvd: '', name: '', qth: '', comment: '', notes: '', whenDate: '', whenTime: '', endTime: '', state: '', txPower: '', iota: '', myGrid: '', myRig: '' })
+      setDraft(logged)
+      setUntyped(logged(draft))
+      // The next contact is on this frequency only while it is on this band.
+      freqTyped.current = false
       // QRZ/ClubLog/eQSL auto-upload happens in the BACKEND log funnel now
       // (every log path, the engine auto-log included); outcomes toast via the
       // snapshot uploadTick.
@@ -3444,22 +3497,38 @@ export function Logbook({
             </label>
             <label className="logbook-field">
               <span>{editingLegs ? t('contactCard.band.rx') : t('logbook.field.band.label')}</span>
-              <input
+              <ChoiceSelect
                 className="settings-input"
+                label={editingLegs ? t('contactCard.band.rx') : t('logbook.field.band.label')}
+                options={BAND_CHOICES}
                 value={draft.band}
-                onChange={(e) => setField('band', e.target.value)}
-                autoComplete="off"
+                onCommit={(v) => setField('band', v)}
+                onTyping={setOtherTyped}
+                unsetPlaceholder={draft.band === ''}
                 title={editingLegs ? t('contactCard.band.rxTitle', { tx: editingLegs.tx, rx: editingLegs.rx }) : undefined}
               />
             </label>
             <label className="logbook-field">
               <span>{t('logbook.field.freq.label')}</span>
-              <input className="settings-input" type="number" step="0.0001" value={draft.freq} onChange={(e) => setField('freq', e.target.value)} autoComplete="off" />
+              <input className="settings-input" type="number" step="0.000001" value={draft.freq} onChange={(e) => setField('freq', e.target.value)} autoComplete="off" />
             </label>
             <label className="logbook-field">
               <span>{t('logbook.field.mode.label')}</span>
-              <input className="settings-input" value={draft.mode} onChange={(e) => setField('mode', e.target.value)} autoComplete="off" />
+              <ChoiceSelect
+                className="settings-input"
+                label={t('logbook.field.mode.label')}
+                options={LOG_MODES}
+                value={draft.mode}
+                onCommit={(v) => setField('mode', v)}
+                onTyping={setOtherTyped}
+                unsetPlaceholder={draft.mode === ''}
+              />
             </label>
+            {misfit && (
+              <span className="le-ov-warn logbook-field-wide" role="alert">
+                {t('logEntry.override.offBand', { freq: draft.freq, band: draft.band })}
+              </span>
+            )}
             <label className="logbook-field">
               <span>{t('logbook.field.rstSent.label')}</span>
               <input className="settings-input" value={draft.rstSent} onChange={(e) => setField('rstSent', e.target.value)} autoComplete="off" />
@@ -3536,6 +3605,7 @@ export function Logbook({
                 className="settings-input"
                 type="number"
                 min="0"
+                step="any"
                 value={draft.txPower}
                 onChange={(e) => setField('txPower', e.target.value)}
                 autoComplete="off"
@@ -4474,6 +4544,7 @@ export function Logbook({
         onChanged={load}
         onReload={reloadCard}
         logTick={logTick}
+        onDirty={setCardTyped}
       />
       <QslCardsToSend open={showCards} onClose={() => setShowCards(false)} onChanged={load} />
       <RecentlyDeleted open={showDeleted} onClose={() => setShowDeleted(false)} onRestored={load} />

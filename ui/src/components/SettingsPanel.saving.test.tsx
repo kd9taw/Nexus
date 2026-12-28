@@ -242,6 +242,17 @@ describe('ordinary settings', () => {
     for (const live of ['setTxLevel', 'setRadioTxLevel']) expect(api.spies[live]?.mock.calls ?? []).toEqual([])
   })
 
+  // A box that does not take what is in it is not saved, and a number box without a step takes whole numbers only.
+  it('a decimal station power is saved', async () => {
+    openOn({}, 'amplifier')
+    await waitFor(() => expect(document.querySelector('#station-power')).not.toBeNull())
+    const el = document.querySelector<HTMLInputElement>('#station-power')!
+    type(el, '2.5')
+    fireEvent.blur(el)
+    await rest()
+    expect(station.stationPowerW).toBe(2.5)
+  })
+
   it('an antenna gain kept from the old RX box shows, says so, and becomes a typed gain only by typing', async () => {
     openOn({ antRxGainDbi: 6 })
     await openTab('antenna')
@@ -264,6 +275,50 @@ describe('ordinary settings', () => {
     await rest()
     expect(gain.value).toBe('')
     expect([station.antTxGainDbi, station.antRxGainDbi]).toEqual([0, 6])
+  })
+
+  // Key by key, as Chrome takes it: a lone "-" reads as empty and "1." as 1, both still in the box, and where the page
+  // writes something else into the box the next key goes behind that. A 0 written over the "-" saved -5 as 5, and the
+  // antenna pointed wrong.
+  const keyIn = (el: HTMLInputElement, text: string) => {
+    let shown = ''
+    for (const c of ['', ...text]) {
+      shown += c
+      const reads = shown.replace(/\.$/, '').replace(/^-$/, '')
+      fireEvent.change(el, { target: { value: reads } })
+      if (el.value !== reads) shown = el.value
+    }
+    fireEvent.blur(el)
+  }
+  const ROTATOR = [
+    ['Azimuth calibration trim (degrees)', 'rotCalAzDeg'],
+    ['Elevation calibration trim (degrees)', 'rotCalElDeg'],
+    ['Azimuth tolerance (degrees)', 'rotTolAzDeg'],
+    ['Elevation tolerance (degrees)', 'rotTolElDeg'],
+  ]
+  it.each(ROTATOR)('a rotator number is saved as it is typed, its minus and decimals too: %s', async (label, key) => {
+    for (const text of key.startsWith('rotCal') ? ['-5', '-1.5', '-0.5', '1.5', '0'] : ['0.5', '3', '0']) {
+      openOn({ rotatorHost: '127.0.0.1:4533', [key]: 7 }, 'rotator')
+      keyIn(await screen.findByLabelText<HTMLInputElement>(label), text)
+      await rest()
+      expect([text, station[key]]).toEqual([text, Number(text)])
+      cleanup()
+    }
+  })
+
+  it.each(ROTATOR)('a rotator number left empty or at a lone "-" is not saved, nor sent along with another setting: %s', async (label, key) => {
+    for (const text of ['', '-']) {
+      openOn({ rotatorHost: '127.0.0.1:4533', [key]: 7 }, 'rotator')
+      api.get('setSettings').mockClear()
+      keyIn(await screen.findByLabelText<HTMLInputElement>(label), text)
+      await rest()
+      expect([text, saves()]).toEqual([text, []])
+      expect(screen.getByText(/^Not saved/)).toBeTruthy()
+      fireEvent.click(screen.getByLabelText(t('settings.rotator.flip.aria')))
+      await rest()
+      expect([text, saves().map((s) => s[key as 'rotCalAzDeg'])]).toEqual([text, [7]])
+      cleanup()
+    }
   })
 
   it('says under the gain, not behind the "?", that a typed one can be sent, and the help claims no "only"', async () => {

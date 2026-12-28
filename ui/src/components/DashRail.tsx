@@ -287,19 +287,23 @@ export function DashRail(props: DashRailProps) {
       data-compact={width.px < RAIL_COMPACT_PX ? '' : undefined}
       style={{ '--dash-rail-w': `${width.px}px` } as CSSProperties}
     >
-      {/* The rail's LEFT edge: moving it left widens the rail (grows −1). */}
-      <PaneSeam
-        axis="x"
-        className="dash-rail-seam"
-        label={t('dashRail.width.label')}
-        value={width.px}
-        min={RAIL_MIN}
-        max={width.max}
-        grows={-1}
-        onPaint={width.paint}
-        onCommit={width.commit}
-        onReset={width.reset}
-      />
+      {/* The rail's LEFT edge: moving it left widens the rail (grows −1). Not drawn where the window leaves the
+          rail no room past its floor (1366-class, features/dashRail): a handle there could not move, and a try at
+          it stored the floor over the width chosen on a bigger window. */}
+      {width.max > RAIL_MIN && (
+        <PaneSeam
+          axis="x"
+          className="dash-rail-seam"
+          label={t('dashRail.width.label')}
+          value={width.px}
+          min={RAIL_MIN}
+          max={width.max}
+          grows={-1}
+          onPaint={width.paint}
+          onCommit={width.commit}
+          onReset={width.reset}
+        />
+      )}
       <ErrorBoundary
         label={t('dashRail.crash.label')}
         resetKey={props.section}

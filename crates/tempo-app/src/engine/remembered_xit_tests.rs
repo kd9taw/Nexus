@@ -92,7 +92,8 @@ fn an_xit_that_leads_out_locks_until_the_radio_has_turned_it_off() {
     assert_eq!(says(&mut e), REMEMBERED, "it may still have it");
     assert_eq!(e.take_xit_apply(), Some(0));
     e.xit_written(0, Refused);
-    assert_eq!(says(&mut e), REMEMBERED);
+    assert_eq!(e.snapshot().radio.xit_hz, 5_000, "it still has it");
+    assert_eq!(says(&mut e), OUTSIDE, "and 14.351 is what is shown again");
     xit(&mut e, 0, Taken);
     assert_eq!(says(&mut e), OPEN);
 }

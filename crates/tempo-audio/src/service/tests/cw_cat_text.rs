@@ -27,7 +27,7 @@ const SEMICOLON: &str = "CW not sent: \";\" is never handed to the radio's own k
 /// A rigctld that records each line it is sent exactly as sent (only the `\n` that ends it taken
 /// off), and answers `f` 7.030 MHz, `m` CW, `t` not keyed and anything else `RPRT 0`.
 fn recording_rigctld() -> (String, Arc<Mutex<Vec<String>>>) {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let listener = crate::stand_in::listen();
     let addr = format!("127.0.0.1:{}", listener.local_addr().unwrap().port());
     let log = Arc::new(Mutex::new(Vec::<String>::new()));
     let log2 = Arc::clone(&log);

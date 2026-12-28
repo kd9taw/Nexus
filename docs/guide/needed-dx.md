@@ -53,7 +53,7 @@ The same vocabulary appears on the decode feed in the cockpits, so the two read 
 | **WATCH** | watch list | On your watch list — the same lime tile the Call Roster, the Stations list and Spots put on that station. |
 | **NEW ONE** | ATNO | New DXCC entity — an all-time new one. |
 | **ZONE** | new zone | New CQ zone on this band (5BWAZ). |
-| **STATE** | new state | New US state on this band (5BWAS) — inferred from the grid, so confirm from the log. |
+| **STATE** | new state | New US state on this band (5BWAS) — from the station's license address, else a best guess from its grid square, so confirm from the log. |
 | **GRID** | new grid | New grid square on this band (VUCC counts per band). |
 | **BAND** | new band | A new band-slot for an entity you have worked. |
 | **MODE** | new mode | A new mode for an entity you have worked, on any band. |
@@ -198,7 +198,8 @@ Filters persist across restarts. **Filter** opens the chips, in these groups:
   means *show only these*.
 - **Mode class** — Digital, CW, Phone.
 - **State** — one chip for each US state present on the board (VT in the picture); click it
-  to show only that state's needs.
+  to show only that state's needs. Rhode Island and Delaware come only from the callsign's
+  license, because both are smaller than a grid square.
 - **My privileges** hides the needs you may not transmit to under your license class.
   **Heard on my continent** is not a switch: it is there to say that the board only lists spots
   heard on your continent, and its tooltip gives the rule.

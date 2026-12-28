@@ -60,14 +60,14 @@ same goes for that computer's free text and grid changes.
 ### Check this first if you use Split Operation = Rig
 
 **With TX off on the FT8, FT4 and FT2 screens, your radio can still be in split. A hand mic or foot switch then keys
-VFO B on the last TX dial, and the licence check does not see it.**
+VFO B on the last TX dial, and the license check does not see it.**
 
 Turning TX off used to take the radio out of split. Now it stays in split between overs and with TX off, with VFO B on
 the last TX dial, which is your dial moved by a multiple of 500 Hz. After a band change on FT8 or FT4, VFO B is on the
 new band's TX dial instead. This is what WSJT-X does, but it is new for Nexus operators.
 
 - It applies once an over or a band change has put the radio in split, which needs a TX offset outside 1500–1999 Hz.
-- A transmission you key on the radio itself does not go through Nexus. Nexus does not check it against your licence
+- A transmission you key on the radio itself does not go through Nexus. Nexus does not check it against your license
   class. With TX off, nothing on screen warns you either; only the diagnostic log records it.
 - Before you use a hand mic or foot switch, go to the Phone or CW screen, which takes the radio out of split. Or set
   Split Operation to Fake It or None.
@@ -108,7 +108,7 @@ new band's TX dial instead. This is what WSJT-X does, but it is new for Nexus op
   Tx goes off after it.
 - **Tune, the ATU, an APRS beacon and the voice keyer can now be refused** where they would go out outside your
   privileges. A Tune pressed during an FT over with Rig or Fake It is refused too.
-- **PSK's licence check judges the whole signal,** not just its centre. Very near a segment edge, move in a little.
+- **PSK's license check judges the whole signal,** not just its centre. Very near a segment edge, move in a little.
 - **One radio, one window.** A radio another Nexus window is running is refused, with a message saying so. The radio
   picker answers itself after 30 seconds.
 - **Changing your callsign drops messages waiting to go out** under the old call, and the screen says why. In the FT
@@ -223,7 +223,7 @@ new band's TX dial instead. This is what WSJT-X does, but it is new for Nexus op
 - **Every satellite LoTW accepts can be picked,** and more satellites are tagged automatically on a pass.
 - **A LoTW satellite confirmation lands only on a satellite contact.**
 - **"My station" profiles,** picked from your callsign in the top bar, only between contacts. Each can name its TQSL Station
-  Location. A profile under another licensee's call does not transmit while a licence class is set.
+  Location. A profile under another licensee's call does not transmit while a license class is set.
 - **Satellite, Propagation and Park name columns** in the Logbook. Turn them on under Columns.
 - **A Start button** on the CW and Phone log line for long contacts.
 - **WWFF** spots on the POTA/SOTA board, with hunt, logging, export and the Awards page.
@@ -233,14 +233,14 @@ new band's TX dial instead. This is what WSJT-X does, but it is new for Nexus op
 ## Digital modes
 
 - **RTTY at 50 baud, and your RTTY tones saved,** in Settings ▸ Digital ▸ RTTY. 2125/2295 stays the default.
-- **PSK63 on the PSK screen,** to receive and transmit, with the same TX switch, licence check, Stop and watchdog as PSK31.
+- **PSK63 on the PSK screen,** to receive and transmit, with the same TX switch, license check, Stop and watchdog as PSK31.
 - **12 or 16 macro keys on CW, RTTY and PSK.** 8 stays the default.
 - **Type the JS8 offsets exactly,** in Rx and Tx Hz boxes in the header.
 - **SSTV:** lost audio no longer shears the picture. It can tune to the band's SSTV frequency when it opens (off by default),
   and remembers "My picture already shows my callsign" per picture.
 - **FreeDV pane on the Phone screen:** its last contact and the calls FreeDV 2.4 hears.
 
-## Licence checks and split
+## License checks and split
 
 - **Tune, the ATU tune-up, an APRS beacon and the voice keyer are judged where they actually transmit.**
 - **Split Operation = Rig: Tune, CW, PTT, an APRS beacon and the ATU go out on your dial between FT overs.** RTTY, PSK,

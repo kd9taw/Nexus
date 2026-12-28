@@ -163,7 +163,7 @@ fn the_tci_fields_rebuild_only_the_tci_connection() {
 #[test]
 fn the_tci_client_never_dials_nexus_own_tci_server() {
     // What listens on "Nexus's own TCI server" port: count who connects.
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let listener = crate::stand_in::listen();
     let port = listener.local_addr().unwrap().port();
     let accepted = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     {
@@ -2520,7 +2520,7 @@ fn an_unconfirmed_unkey_outlives_a_reopen_that_fails() {
 /// it was sent: a new channel the post-rebuild unkey does not land on.
 fn refusing_unkey_rigctld() -> (String, Arc<Mutex<Vec<String>>>) {
     use std::io::{BufRead, BufReader, Write};
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let listener = crate::stand_in::listen();
     let addr = format!("127.0.0.1:{}", listener.local_addr().unwrap().port());
     let log = Arc::new(Mutex::new(Vec::<String>::new()));
     let log2 = log.clone();
@@ -2818,5 +2818,32 @@ fn another_keying_line_does_not_answer_for_an_sdr_program_let_go_of_keyed() {
             usize::from(serial),
             "serial: {serial}: the program's own word"
         );
+    }
+}
+
+/// The measurement for Stop TX with the SDR program lost under a message, and with one that never
+/// confirms the unkey.
+#[cfg(all(target_os = "linux", feature = "serial"))]
+#[test]
+#[ignore = "a measurement of minutes, run by hand"]
+fn measure_every_way_the_tci_client_is_gone() {
+    use super::stop_radio_gone::{client_lost_under_a_message, measure_client_lost};
+    for stuck in [false, true] {
+        measure_client_lost(&format!("TCI stuck={stuck}"), |after| {
+            let faults = stuck.then_some(Fault::StuckTrx);
+            // The message on the sound card: the program's own microphone input.
+            let mut s = TciScene::new(faults, patient(), |e| {
+                let mut on = e.settings().clone();
+                on.tci_audio = false;
+                e.apply_settings(on);
+            });
+            let mut sim = Some(s.sim);
+            let gone = || {
+                if !stuck {
+                    sim.take();
+                }
+            };
+            client_lost_under_a_message(&s.engine, &mut s.state, &mut s.rig, gone, after)
+        });
     }
 }

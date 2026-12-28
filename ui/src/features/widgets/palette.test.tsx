@@ -52,15 +52,17 @@ describe('none is missing', () => {
     }
   })
 
-  it('every entry declares its options and whether it is drawn on the remote page: the text size where it is drawn in the shared box frame, none where it draws itself', () => {
+  const DECODES = ['bandActivity', 'rxfreq']
+  it('every entry declares its options and whether it is drawn on the remote page: the text size where it is drawn in the shared box frame and on the two decode windows, none where it draws itself', () => {
     for (const w of WIDGETS) {
       expect(Array.isArray(w.options), w.id).toBe(true)
       expect(typeof w.remote, `${w.id}: remote`).toBe('boolean')
       // A shared box: its text size, and what a Conditions board stores for it. The Conditions map: its goal and pins.
-      // The panels a Simple board holds compact: their form, full or compact.
-      expect(w.options.map((o) => o.key), w.id).toEqual(w.source === 'box' ? ['textScale', 'tabs', 'shown'] : w.id === 'conditionsMap' ? ['intent', 'pins'] : FORM_WIDGETS.includes(w.id) ? ['form'] : [])
+      // The panels a Simple board holds compact: their form, full or compact. The two decode windows: their rows' text too.
+      const own = DECODES.includes(w.id) ? ['form', 'textScale', 'bold'] : FORM_WIDGETS.includes(w.id) ? ['form'] : []
+      expect(w.options.map((o) => o.key), w.id).toEqual(w.source === 'box' ? ['textScale', 'tabs', 'shown'] : w.id === 'conditionsMap' ? ['intent', 'pins'] : own)
       // What a panel's ⚙ offers has a name; what its screen sets for itself has none.
-      expect(w.options.filter((o) => o.label).map((o) => o.key), w.id).toEqual(w.source === 'box' ? ['textScale'] : FORM_WIDGETS.includes(w.id) ? ['form'] : [])
+      expect(w.options.filter((o) => o.label).map((o) => o.key), w.id).toEqual(w.source === 'box' ? ['textScale'] : own)
       for (const o of w.options) if (o.label) expect(o.label().length, `${w.id}.${o.key}`).toBeGreaterThan(2)
       // The engine's copy is the same declaration without its name.
       expect(WIDGET_CATALOG.get(w.id)!.options, w.id).toEqual(w.options.map(({ label: _l, ...spec }) => spec))

@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 /// line gets `RPRT 0`. Returns its address and whether the switch was made inside the read.
 fn switching_rigctld(engine: Arc<Mutex<Engine>>, to: u32) -> (String, Arc<AtomicBool>) {
     use std::io::{BufRead, BufReader, Write};
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let listener = crate::stand_in::listen();
     let addr = format!("127.0.0.1:{}", listener.local_addr().unwrap().port());
     let switched = Arc::new(AtomicBool::new(false));
     let switched2 = Arc::clone(&switched);

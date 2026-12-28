@@ -2879,7 +2879,7 @@ mod tests {
     /// deadline (the client then drops the connection) holds up nothing after it.
     fn slow_split_rigctld(split_ms: u64, key_ms: u64) -> (String, LinesWithTimes, Threads) {
         use std::io::{BufRead, BufReader, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = listener.local_addr().unwrap().to_string();
         let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let log_w = log.clone();
@@ -3873,7 +3873,7 @@ mod tests {
     /// test can assert on WHAT WENT ON THE WIRE rather than on a return value.
     fn logging_rigctld() -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
         use std::io::{BufRead, BufReader, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = listener.local_addr().unwrap().to_string();
         let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
         let log_w = log.clone();
@@ -4035,7 +4035,7 @@ mod tests {
         std::sync::Arc<std::sync::atomic::AtomicUsize>,
     ) {
         use std::io::{BufRead, BufReader, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = listener.local_addr().unwrap().to_string();
         let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
         let log_w = log.clone();
@@ -4342,10 +4342,8 @@ mod tests {
                 tx_dial: std::sync::Mutex::new(None),
                 keyed: std::sync::Mutex::new(false),
             });
-            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-            let addr = listener.local_addr().unwrap().to_string();
             let served: std::sync::Arc<dyn crate::rigctld_server::RigBackend> = surface.clone();
-            std::thread::spawn(move || crate::rigctld_server::serve(listener, served));
+            let addr = crate::stand_in::rigctld(served).to_string();
             let eng = split_cq_engine(tempo_app::settings::SplitMode::Rig);
             let (act, backend, mut eng, _rig) = split_over_at(eng, &addr, None);
             if split_freq {
@@ -4381,10 +4379,8 @@ mod tests {
     ) -> (String, crate::omnirig::OmniWorker) {
         *mock.vfo_params.lock().unwrap() = Some(crate::omnirig::tests::ft1000mp());
         let (b, worker) = crate::omnirig::tests::backend_over(mock.clone());
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let addr = listener.local_addr().unwrap().to_string();
         let served: std::sync::Arc<dyn crate::rigctld_server::RigBackend> = std::sync::Arc::new(b);
-        std::thread::spawn(move || crate::rigctld_server::serve(listener, served));
+        let addr = crate::stand_in::rigctld(served).to_string();
         (addr, worker)
     }
 
@@ -4399,10 +4395,8 @@ mod tests {
     ) {
         let omni = crate::omnirig::drops::DropOmni::polled_every(poll_ms, 20);
         let (b, worker) = omni.backend();
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let addr = listener.local_addr().unwrap().to_string();
         let served: std::sync::Arc<dyn crate::rigctld_server::RigBackend> = std::sync::Arc::new(b);
-        std::thread::spawn(move || crate::rigctld_server::serve(listener, served));
+        let addr = crate::stand_in::rigctld(served).to_string();
         let mut rig = Rig::rigctld_split_off(&addr);
         rig.set_writes_held(true);
         (omni, rig, worker)
@@ -5357,7 +5351,7 @@ mod tests {
     /// written.
     fn keying_rigctld(key: &str, delay_ms: u64) -> KeyingRigctld {
         use std::io::{BufRead, BufReader, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = listener.local_addr().unwrap().to_string();
         let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
         let answered = std::sync::Arc::new(std::sync::Mutex::new(None));

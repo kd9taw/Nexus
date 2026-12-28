@@ -314,6 +314,7 @@ impl AppState {
                 // …and this one from the mode it commands in Phone.
                 phone_mode: String::new(),
                 held_log_mode: String::new(),
+                sat_section_mode: false,
                 rig_keyed: false,
                 hrd_link_up: None,
                 hrd_queued: 0,
@@ -381,6 +382,7 @@ impl AppState {
                 filter_width_hz: None, // engine fills from the CAT `m` passband read-back
                 if_shift_hz: None, // engine fills from the CAT `l IF` read
                 if_shift_range: None, // and the radio's own capability list
+                notch_pos: None, // engine fills on a radio that reports one
                 contour: None, // the engine fills it on a radio that declared one
                 rit_hz: 0,
                 xit_hz: 0,

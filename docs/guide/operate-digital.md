@@ -69,7 +69,7 @@ it, and pop it out into a window of its own.
 **The radio's own scope (opt-in).** Tick **RF scope** in ⊞ Panels to show the radio's panadapter
 beside the waterfall. On it, the last slot's FT8 and FT4 decodes are tagged at their real
 frequencies (the dial plus their offset), the RX and TX offsets are drawn as green and red lines,
-and the frequencies your licence class may not transmit data on are tinted. It only shows: a click
+and the frequencies your license class may not transmit data on are tinted. It only shows: a click
 on it tunes nothing, and 🔒 TX LOCKED still decides whether you may transmit.
 
 **Waterfall gestures.** RX and TX are two separate cursors, and the click that
@@ -125,6 +125,13 @@ annotations stock WSJT-X never had:
 *Band Activity in Nexus 1.26.0-beta.7, with made-up callsigns. Rows worked before carry
 **B4**; **L** marks calls known to upload to LoTW; **NEW ONE** marks an entity you have never
 worked; the entity name and bearing sit at the right of every row.*
+
+**Bigger or bolder decodes.** Band Activity and Rx Frequency each have a text size of their own,
+80 to 160 % on top of your Text size setting, and **Bold** for the messages. Press **⠿ Arrange**
+(or **Boards ▾ ▸ Edit this board…**), open the **⚙** in that panel's title bar and pick **Text size: larger**,
+as often as you need, or **Bold**; **Done** leaves. Where a panel is too narrow for the bigger
+text, each message goes on a line of its own under the time and report, so none is cut. The size
+belongs to the board you are on.
 
 **Who heard you.** A green **H** in Band Activity, Rx Frequency and the Call Roster marks a station
 that has reported hearing **you**: on the band and in the mode of its row, within the last 30

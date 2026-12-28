@@ -142,6 +142,16 @@ impl Rig {
         &mut self,
         permission: &WritePermission,
     ) -> Result<Readback, Reason> {
+        self.remote_idle_position_as("", permission)
+    }
+
+    /// [`Self::remote_idle_position`] where the radio is expected in the mode `want`
+    /// ([`Self::remote_reads_as`]).
+    pub fn remote_idle_position_as(
+        &mut self,
+        want: &str,
+        permission: &WritePermission,
+    ) -> Result<Readback, Reason> {
         let result = (|| {
             permission.check(Instant::now())?;
             if self.control.is_none() {
@@ -151,7 +161,7 @@ impl Rig {
                 return Err(Reason::StationBusy);
             }
             let sampled_at = Instant::now();
-            let position = self.remote_reported_position(permission)?;
+            let position = self.remote_reported_position(want, permission)?;
             self.remote_require_idle(permission)?;
             Ok(Readback {
                 position,
@@ -206,23 +216,41 @@ impl Rig {
         Ok(after)
     }
 
-    fn remote_reported_mode(&mut self, permission: &WritePermission) -> Result<String, Reason> {
+    /// The mode `read` off the radio, where `want` is expected. Hamlib reads a DATA mode back as its
+    /// plain one on a radio whose DATA flag Nexus sends itself ([`Rig::set_civ_data_flag`]), so there
+    /// `USB` answers for a wanted `PKTUSB`. Every other word, and every other radio's, is as read.
+    fn remote_reads_as(&self, read: String, want: &str) -> String {
+        if self.civ_data_flag.is_some() && want.strip_prefix("PKT") == Some(&read) {
+            want.into()
+        } else {
+            read
+        }
+    }
+
+    /// The radio's mode now, where `want` is expected ([`Self::remote_reads_as`]).
+    fn remote_reported_mode(
+        &mut self,
+        want: &str,
+        permission: &WritePermission,
+    ) -> Result<String, Reason> {
         permission.check(Instant::now())?;
         let mode = self.read_mode();
         permission.check(Instant::now())?;
         mode.filter(|m| supported_mode(m))
+            .map(|read| self.remote_reads_as(read, want))
             .ok_or(Reason::ReadingUnavailable)
     }
 
     fn remote_reported_position(
         &mut self,
+        want: &str,
         permission: &WritePermission,
     ) -> Result<Position, Reason> {
         permission.check(Instant::now())?;
         let dial = self.read_freq();
         permission.check(Instant::now())?;
         let dial_hz = dial.map_err(|_| Reason::ReadingUnavailable)?;
-        let mode = self.remote_reported_mode(permission)?;
+        let mode = self.remote_reported_mode(want, permission)?;
         Position::new(dial_hz, &mode)
     }
 
@@ -268,7 +296,8 @@ impl Rig {
         retune: Retune,
         permission: &WritePermission,
     ) -> Result<Readback, Reason> {
-        let before = self.remote_idle_position(permission)?.position;
+        let expected = retune.expected.mode();
+        let before = self.remote_idle_position_as(expected, permission)?.position;
         if before != retune.expected {
             return Err(Reason::ContextChanged);
         }
@@ -286,14 +315,14 @@ impl Rig {
             .map_err(|_| Reason::HardwareUnconfirmed)?;
         // A mode acknowledgement alone does not establish the convention in
         // which the following dial would be interpreted (CW pitch-offset rigs).
-        if self.remote_reported_mode(permission)? != target.mode {
+        if self.remote_reported_mode(&target.mode, permission)? != target.mode {
             return Err(Reason::HardwareUnconfirmed);
         }
         if target.dial_hz != before.dial_hz || mode_changed {
             self.remote_require_idle(permission)?;
             self.remote_set_freq(target.dial_hz, permission)
                 .map_err(|_| Reason::HardwareUnconfirmed)?;
-            let after_mode = self.remote_reported_mode(permission)?;
+            let after_mode = self.remote_reported_mode(&target.mode, permission)?;
             if after_mode != target.mode {
                 if same_named_band(before.dial_hz, target.dial_hz) {
                     // A same-band discrepancy is not evidence of band stacking.
@@ -304,7 +333,7 @@ impl Rig {
                     hamlib_mode_width(&target.mode, self.hamlib_model, passband_for(&target.mode));
                 self.remote_set_mode(&target.mode, width, permission)
                     .map_err(|_| Reason::HardwareUnconfirmed)?;
-                if self.remote_reported_mode(permission)? != target.mode {
+                if self.remote_reported_mode(&target.mode, permission)? != target.mode {
                     return Err(Reason::HardwareUnconfirmed);
                 }
                 self.remote_require_idle(permission)?;
@@ -319,7 +348,7 @@ impl Rig {
             .power_limit
             .map(|limit| self.remote_limit_power(limit, permission))
             .transpose()?;
-        let after = self.remote_reported_position(permission)?;
+        let after = self.remote_reported_position(&target.mode, permission)?;
         if after != target {
             return Err(Reason::HardwareUnconfirmed);
         }

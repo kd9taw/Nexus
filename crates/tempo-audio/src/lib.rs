@@ -115,6 +115,7 @@ pub mod proc_util;
 pub mod pskrx;
 /// PstRotatorAz over its own UDP control, served to Nexus as a rotctld on loopback.
 pub mod pstrotator;
+pub mod radio_ids;
 #[cfg(test)]
 mod refilling_ring;
 pub mod rig;
@@ -146,6 +147,9 @@ pub mod sstv_store;
 /// RX ONLY — no TX path.
 #[cfg(feature = "device")]
 pub mod sstvrx;
+/// The listener a test's stand-in radio waits on, which ends with the test.
+#[cfg(test)]
+mod stand_in;
 /// Nexus's TCI client as a CAT daemon: one session to an SDR program's TCI server, served to the
 /// radio loop as rigctld on the radio's own port. Needs tempo-net, so it rides the `device`
 /// feature like the Flex and Icom network clients.

@@ -553,6 +553,7 @@ mod tests {
             pid: 0,
             product: "USB-SERIAL CH340".into(),
             manufacturer: "wch.cn".into(),
+            ..Default::default()
         };
         let t = std::time::Instant::now();
         let out = sweep(candidates_from(&[port], fallback, &[]), 4610);
@@ -590,6 +591,7 @@ mod tests {
             pid: 0,
             product: product.to_string(),
             manufacturer: mfr.to_string(),
+            ..Default::default()
         }
     }
 

@@ -21,11 +21,14 @@ vi.mock('./toast', async (importOriginal) => ({ ...(await importOriginal<typeof 
 
 afterEach(() => vi.clearAllMocks())
 
+// The window boots here, ahead of the test: main.tsx takes in the whole app, and on a busy computer
+// loading it can use up the time a test has.
+document.body.innerHTML = '<div id="root"></div>'
+const { pushToast } = await import('./toast')
+await import('./main')
+
 describe('a file button pressed in a booted window', () => {
   it('says what to do as administrator, and nothing otherwise', async () => {
-    document.body.innerHTML = '<div id="root"></div>'
-    const { pushToast } = await import('./toast')
-    await import('./main')
     const file = await waitFor(() => {
       const el = document.querySelector<HTMLInputElement>('[data-testid="file"]')
       expect(el).not.toBeNull()

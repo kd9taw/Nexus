@@ -59,7 +59,7 @@ required to *see* where you stand:
 - **WPX** (CQ): distinct prefixes worked and confirmed, by the prefix rule CQ
   publishes for its WPX programme (<https://www.cqwpx.com/rules/>): a portable
   designator becomes the prefix (PA/N8BJQ counts PA0), a call with no numeral
-  takes a zero after its first two letters, and /P, /M, /MM and the licence-class
+  takes a zero after its first two letters, and /P, /M, /MM and the license-class
   suffixes do not count. CQ's award page could not be read when this was built,
   so the card shows no award level, and an Authenticity-Guaranteed eQSL is not
   counted for WPX until that is checked. A designator that is a bare digit

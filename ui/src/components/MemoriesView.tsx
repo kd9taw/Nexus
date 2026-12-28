@@ -15,6 +15,7 @@
 // abbreviations are date formatting rather than catalog prose — the same ruling the DXpedition
 // calendar carries — and stay here with the rest of the schedule handling.
 import { Fragment, useEffect, useId, useRef, useState, type InputHTMLAttributes } from 'react'
+import { ChoiceSelect } from './ChoiceSelect'
 import {
   addGroup,
   addMemory,
@@ -191,107 +192,6 @@ function CommitInput({
 function isTextEntry(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLInputElement)) return false
   return target.type === 'text' || target.type === 'number' || target.type === ''
-}
-
-/** The sentinel behind "Other…". Never a mode or a tone anything writes — a mode is a trimmed
- * short token and a tone is a number — so picking it can only mean "let me type one". */
-const OTHER_CHOICE = '__other__'
-
-/**
- * A picker that always shows EVERY choice — and keeps one it has never heard of.
- *
- * ⚠️ **THIS REPLACES A `<datalist>`, WHICH IS THE WHOLE REASON IT EXISTS. A DATALIST FILTERS
- * ITS SUGGESTIONS BY WHAT IS ALREADY IN THE FIELD.** A new memory is created on the rig's
- * current mode — USB, nearly always — so opening the mode dropdown offered exactly one entry:
- * USB. Eight modes listed, one reachable. Reported as "USB is the only mode I can add", and
- * the CTCSS field had the identical shape: with 103.5 in the box the 38-tone ladder collapsed
- * to 103.5.
- *
- * ⚠️ **AND IT MUST NOT BE A PLAIN `<select>`.** Memories round-trip through CHIRP CSV, which
- * carries modes and tones our lists have never heard of (DV, P25, a 69.3 Hz tone). A select
- * whose options cannot represent the stored value renders as "nothing selected", and the first
- * touch of that row would rewrite the operator's imported value — silent data loss in a file
- * they keep. So an unrecognised value is added to the list as its own option, and `Other…`
- * opens a free-text escape so a new one can still be typed in.
- *
- * The escape commits on blur/Enter like [`CommitInput`]; Escape blanks it, which commits
- * nothing and drops back to the list.
- */
-function ChoiceSelect({
-  value,
-  options,
-  onCommit,
-  label,
-  className,
-  unsetPlaceholder,
-}: {
-  value: string
-  options: readonly string[]
-  onCommit: (v: string) => void
-  /** Names the control for a screen reader and labels the free-text escape. */
-  label: string
-  className?: string
-  /** Show a DISABLED "—" row so a field that has no value yet reads as unset rather than
-   *  silently displaying the first option. It is a placeholder, never a choice: picking it
-   *  could only mean "tone mode on, no tone", which programs the rig with a 0 Hz tone
-   *  ([`memoryPatch`] sends `ctcssEncHz ?? 0`) and opens no repeater. Tone Mode = None is
-   *  how tones are turned off, and it hides this field entirely. */
-  unsetPlaceholder?: boolean
-}) {
-  const [typing, setTyping] = useState(false)
-  if (typing) {
-    return (
-      <input
-        autoFocus
-        className={className}
-        aria-label={label}
-        placeholder={label}
-        defaultValue=""
-        onBlur={(e) => {
-          const v = e.target.value.trim()
-          setTyping(false)
-          if (v) onCommit(v)
-        }}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
-          if (e.key === 'Escape') {
-            // Same reason as [`CommitInput`]: Escape here means "drop back to the list",
-            // the contract stated above, and the add panel must never see it.
-            e.stopPropagation()
-            ;(e.target as HTMLInputElement).value = ''
-            ;(e.target as HTMLInputElement).blur()
-          }
-        }}
-      />
-    )
-  }
-  // String equality, not a numeric compare: both sides of a tone are String(number), so
-  // "100" is "100" — and a mode is stored exactly as typed.
-  const known = value !== '' && options.includes(value)
-  return (
-    <select
-      className={className}
-      aria-label={label}
-      value={value}
-      onChange={(e) => {
-        if (e.target.value === OTHER_CHOICE) setTyping(true)
-        else onCommit(e.target.value)
-      }}
-    >
-      {unsetPlaceholder && (
-        <option value="" disabled>
-          —
-        </option>
-      )}
-      {!known && value !== '' && <option value={value}>{value}</option>}
-      {options.map((o) => (
-        <option key={o} value={o}>
-          {o}
-        </option>
-      ))}
-      <option value={OTHER_CHOICE}>{t('memories.picker.other')}</option>
-    </select>
-  )
 }
 
 /**

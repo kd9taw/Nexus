@@ -41,6 +41,8 @@ mod aprs_iss_doppler;
 /// `get_arrival_outlook`: NOAA's watch, forecast days, model run and L1 wind, each kept and
 /// backed off on its own.
 mod arrival_outlook;
+/// A window that asks before it closes: the Logbook's own, holding something typed and not saved.
+mod ask_before_close;
 /// A radio window's changes for the station's main `settings.json`, handed to its writer's thread.
 mod base_file;
 #[cfg(test)]
@@ -750,9 +752,15 @@ mod whole_log_reader_tests {
 /// TTL cache for the OVATION aurora oval (distinct payload type from PropCache, so
 /// a distinct TypeId for `.manage()`).
 type AuroraCache = Arc<Mutex<Option<(std::time::Instant, propagation::live::aurora::AuroraOval)>>>;
-/// TTL cache for the KC2G ionosonde MUF map. Distinct payload type → distinct
-/// TypeId for `.manage()`.
-type Kc2gCache = Arc<Mutex<Option<(std::time::Instant, Vec<propagation::MufStation>)>>>;
+/// What Nexus holds of the KC2G ionosonde MUF map ([`kc2g_kept`]).
+type Kc2gCache = Arc<Mutex<Kc2gHeld>>;
+#[derive(Default)]
+struct Kc2gHeld {
+    /// When KC2G was last asked (unix seconds), and how long to wait from then.
+    asked: Option<(i64, i64)>,
+    /// The last good set, and when it was fetched.
+    set: Option<(i64, Vec<propagation::MufStation>)>,
+}
 type ProtonCache = Arc<Mutex<Option<(std::time::Instant, propagation::live::protons::ProtonFlux)>>>;
 /// TTL cache for the NOAA planetary-K outlook (the three-day forecast).
 type KpForecastCache = Arc<Mutex<Option<(std::time::Instant, propagation::KpForecast)>>>;
@@ -16087,8 +16095,8 @@ struct ContestPlace {
 /// scorer does not count. Read-only, and per keystroke.
 #[tauri::command]
 fn contest_place(call: String, event: String) -> Option<ContestPlace> {
-    let wae = tempo_core::fd_rules::ruleset_by_id(&event, tempo_core::fd_rules::CURRENT_RULES_YEAR)
-        .is_some_and(|rs| rs.scoring.counts_wae_areas());
+    let wae =
+        tempo_core::fd_rules::ruleset_now(&event).is_some_and(|rs| rs.scoring.counts_wae_areas());
     contest_place_call(&call).map(|l| ContestPlace {
         entity: tempo_core::contest::counted_country(l.entity, wae),
         cq_zone: l.cq_zone,
@@ -16110,8 +16118,8 @@ struct ContestStatsPlace {
 /// the country file cannot place it. Read-only and local — the country file, nothing else.
 #[tauri::command]
 fn contest_stats_places(calls: Vec<String>, event: String) -> Vec<Option<ContestStatsPlace>> {
-    let wae = tempo_core::fd_rules::ruleset_by_id(&event, tempo_core::fd_rules::CURRENT_RULES_YEAR)
-        .is_some_and(|rs| rs.scoring.counts_wae_areas());
+    let wae =
+        tempo_core::fd_rules::ruleset_now(&event).is_some_and(|rs| rs.scoring.counts_wae_areas());
     calls
         .iter()
         .map(|call| {
@@ -16473,11 +16481,11 @@ fn fd_ruleset_dto(fd_event: &str) -> FdRulesetDto {
     // (`problem`), and no Field Day facts — the setup's start blocker reads `problem`.
     let event = tempo_core::fieldday::FdEvent::from_code(fd_event);
     let id = fd_event.trim();
-    let found = tempo_core::fd_rules::ruleset_by_id(id, tempo_core::fd_rules::CURRENT_RULES_YEAR);
+    let found = tempo_core::fd_rules::ruleset_now(id);
     let missing_custom = found.is_none() && tempo_app::custom_contests::is_custom_id(id);
-    let rs = found.unwrap_or_else(|| {
-        tempo_core::fd_rules::ruleset(event, tempo_core::fd_rules::CURRENT_RULES_YEAR)
-    });
+    let rs = found
+        .or_else(|| tempo_core::fd_rules::ruleset_now(event.code()))
+        .expect("every rules file holds both Field Days");
     if missing_custom {
         return FdRulesetDto {
             event: id.to_string(),
@@ -16713,9 +16721,7 @@ fn contest_windows() -> Vec<ContestWindowDto> {
 fn contest_windows_at(now: u64) -> Vec<ContestWindowDto> {
     tempo_core::fd_rules::ruleset_ids()
         .into_iter()
-        .filter_map(|id| {
-            tempo_core::fd_rules::ruleset_by_id(id, tempo_core::fd_rules::CURRENT_RULES_YEAR)
-        })
+        .filter_map(|id| tempo_core::fd_rules::ruleset_at(id, now))
         .map(|rs| {
             let w = rs.next_or_running(now);
             ContestWindowDto {
@@ -16741,10 +16747,7 @@ fn fd_ruleset_preview_of(settings: &Settings) -> FdRulesetDto {
     // same station data, so what Settings shows is what will go on the air — a second
     // derivation here is exactly how the preview would come to reassure an operator
     // about a role they are not in.
-    if let Some(rs) = tempo_core::fd_rules::ruleset_by_id(
-        dto.event.as_str(),
-        tempo_core::fd_rules::CURRENT_RULES_YEAR,
-    ) {
+    if let Some(rs) = tempo_core::fd_rules::ruleset_now(dto.event.as_str()) {
         // The sponsor's entry classes, for the ENTRY-CLASS picker beside the category axes.
         dto.entry_classes = rs.entry_classes.iter().map(|c| c.to_string()).collect();
         // …and the declarations its template names, each offered only where it is written.
@@ -21501,40 +21504,58 @@ async fn get_solar_indices(
 }
 
 /// Real-time KC2G ionosonde MUF/foF2 station fixes for the Connect map's MUF
-/// overlay. Cached `KC2G_TTL_SECS`; serves the last-good set on a fetch failure,
-/// empty if we never had one (never fabricated).
+/// overlay: [`kc2g_kept`], so one request every [`KC2G_ASK_SECS`] serves all the
+/// windows, maps and Remote pages that ask.
 #[tauri::command]
 async fn get_kc2g_muf(cache: State<'_, Kc2gCache>) -> Result<Vec<propagation::MufStation>, String> {
-    const KC2G_TTL_SECS: u64 = 300;
+    let cache = cache.inner().clone();
+    // Blocking HTTP, and a second caller waits here for the first one's answer: on the blocking
+    // pool (see `get_aurora`).
+    tauri::async_runtime::spawn_blocking(move || {
+        kc2g_kept(&cache, now_unix, propagation::live::kc2g::fetch_kc2g_muf)
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// How long Nexus waits after KC2G, a volunteer's server, has answered before it asks again.
+const KC2G_ASK_SECS: i64 = 900;
+/// And after a request that failed: sooner, since Nexus often starts before the network is up, but
+/// never at once.
+const KC2G_RETRY_SECS: i64 = 300;
+
+/// The ionosonde stations Nexus holds, asked of KC2G first (`fetch`) when the last request is
+/// [`KC2G_ASK_SECS`] old ([`KC2G_RETRY_SECS`] if it failed) or there was none. A failed request,
+/// or an answer with no station in it, keeps the last good set; empty if there never was one
+/// (never fabricated).
+///
+/// The lock is held through the request, so callers that arrive together share its answer. Every
+/// station's age was measured when its set was fetched, so what is handed out is older by the time
+/// since. By the wall clock (`now`, unix seconds), which runs on through a sleep; a clock set back
+/// further than the wait does not hold the next request up.
+fn kc2g_kept(
+    cache: &Mutex<Kc2gHeld>,
+    now: impl Fn() -> i64,
+    fetch: impl FnOnce() -> Result<Vec<propagation::MufStation>, String>,
+) -> Vec<propagation::MufStation> {
+    let mut held = cache
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let at = now();
+    if held
+        .asked
+        .is_none_or(|(asked, wait)| (at - asked).abs() >= wait)
     {
-        let g = cache.lock().map_err(|e| e.to_string())?;
-        if let Some((when, v)) = g.as_ref() {
-            if when.elapsed().as_secs() < KC2G_TTL_SECS {
-                return Ok(v.clone());
-            }
+        held.asked = Some((at, KC2G_RETRY_SECS));
+        if let Some(v) = fetch().ok().filter(|v| !v.is_empty()) {
+            held.asked = Some((at, KC2G_ASK_SECS));
+            held.set = Some((now(), v));
         }
     }
-    // Blocking HTTP: on the blocking pool (see `get_aurora`).
-    let fetched = tauri::async_runtime::spawn_blocking(propagation::live::kc2g::fetch_kc2g_muf)
-        .await
-        .unwrap_or_else(|e| Err(e.to_string()));
-    match fetched {
-        Ok(v) => {
-            if let Ok(mut g) = cache.lock() {
-                *g = Some((std::time::Instant::now(), v.clone()));
-            }
-            Ok(v)
-        }
-        Err(_) => {
-            // Serve a stale set rather than nothing; empty if we never had one. Each station's
-            // age was measured when the copy was fetched, so it grows by the time since — a
-            // reading kept through an outage is not as young as it was then.
-            let g = cache.lock().map_err(|e| e.to_string())?;
-            Ok(g.as_ref()
-                .map(|(when, v)| kc2g_aged(v, when.elapsed().as_secs()))
-                .unwrap_or_default())
-        }
-    }
+    held.set
+        .as_ref()
+        .map(|(when, v)| kc2g_aged(v, now().saturating_sub(*when).max(0) as u64))
+        .unwrap_or_default()
 }
 
 /// A cached KC2G set with every station's age moved on by `elapsed` seconds.
@@ -28869,27 +28890,52 @@ struct DetectedRigDto {
     interface_shares_cat_port: Option<bool>,
     /// One plain sentence about this interface for the operator.
     interface_note: Option<String>,
-    /// Dual-UART rigs (IC-7610/9700): `true` = this is the CI-V/CAT side of the pair,
-    /// `false` = the second port that never answers CI-V, `null` = single-port/unknown.
-    /// Breaks the tie between two detect rows that otherwise both say "Icom IC-7610".
+    /// Two-port rigs: `true` = this is the CI-V/CAT side of the pair, `false` = the second port
+    /// that never answers CAT, `null` = single-port/unknown. Breaks the tie between two detect
+    /// rows that otherwise both say "Icom IC-7610".
     civ_side: Option<bool>,
+    /// The other port of the same radio, when that is certain.
+    pair_port: Option<String>,
+    /// The second port of this radio keys the transmitter.
+    second_keys: bool,
+    /// The name of the radio already set up on this device (its CAT port).
+    known_radio: Option<String>,
+    /// The device's own name when Nexus has no model for it ("Icom IC-R8600").
+    device_name: Option<String>,
+    /// Whose radio it looks like when USB does not name the model. Never a model to fill in.
+    looks_like: Vec<String>,
+    /// Only a bridge chip shows: a radio, a cable or something else.
+    purpose_unknown: bool,
+    /// The USB facts of this port in one line, for the copy button
+    /// (`tempo_audio::usbrig::usb_report`: no serial number, callsign or path).
+    usb_report: String,
 }
 
 /// Zero-config station setup: enumerate connected USB radios and resolve each to a
-/// suggested Hamlib model (from the USB product string), bridge-chip + OS-aware
-/// driver guidance, and a paired sound device. Empty without the `radio` feature.
-/// The operator one-click-applies a result (fills rig model + port + audio).
-#[tauri::command]
-async fn detect_rigs() -> Vec<DetectedRigDto> {
+/// suggested Hamlib model (from what USB says, or the radio already set up on that device),
+/// bridge-chip + OS-aware driver guidance, and a paired sound device. Empty without the `radio`
+/// feature. Opens no port. The operator one-click-applies a result (fills rig model + port +
+/// audio).
+#[tauri::command(async)]
+fn detect_rigs(state: State<'_, SharedEngine>) -> Vec<DetectedRigDto> {
     #[cfg(feature = "radio")]
     {
+        // Read before the lock is taken: the enumeration reads the system's USB devices.
+        let present = tempo_audio::ports::present_ports();
         use tempo_audio::usbrig::UsbSerialChip;
         let ports = tempo_audio::ports::available_usb_ports();
         let (audio_in, audio_out) = tempo_audio::device::available_devices();
         let os = tempo_audio::usbrig::current_os();
+        let settings = engine_lock(&state).settings().clone();
         tempo_audio::usbrig::detect_rigs(&ports, &audio_in, &audio_out, os)
             .into_iter()
-            .map(|r| {
+            .zip(&ports)
+            .map(|(r, port)| {
+                let known = settings.radio_on(&port.port_name, r.suggested_model, &present);
+                // What the operator set up fills in a model USB does not name.
+                let known_model = known
+                    .filter(|k| k.rig_model > 0 && r.suggested_model.is_none())
+                    .map(|k| (k.rig_model, k.rig_model_name.clone()));
                 let chip = match (&r.driver, r.chip) {
                     (Some(d), _) => d.chip.to_string(),
                     (None, UsbSerialChip::Other) => "USB (native)".to_string(),
@@ -28901,8 +28947,11 @@ async fn detect_rigs() -> Vec<DetectedRigDto> {
                     pid: r.pid,
                     product: r.product,
                     manufacturer: r.manufacturer,
-                    suggested_model: r.suggested_model,
-                    suggested_model_name: r.suggested_model_name.map(|s| s.to_string()),
+                    suggested_model: r.suggested_model.or(known_model.as_ref().map(|(m, _)| *m)),
+                    suggested_model_name: r
+                        .suggested_model_name
+                        .map(|s| s.to_string())
+                        .or(known_model.map(|(_, name)| name)),
                     chip,
                     driver_note: r.driver.as_ref().map(|d| d.note.to_string()),
                     driver_url: r
@@ -28918,12 +28967,20 @@ async fn detect_rigs() -> Vec<DetectedRigDto> {
                     interface_shares_cat_port: r.interface.and_then(|i| i.shares_cat_port),
                     interface_note: r.interface.map(|i| i.note.to_string()),
                     civ_side: r.civ_side,
+                    pair_port: r.pair_port,
+                    second_keys: r.second_keys,
+                    known_radio: known.map(|k| k.name.clone()),
+                    device_name: r.device_name,
+                    looks_like: r.looks_like,
+                    purpose_unknown: r.purpose_unknown,
+                    usb_report: tempo_audio::usbrig::usb_report(port, &settings.mycall),
                 }
             })
             .collect()
     }
     #[cfg(not(feature = "radio"))]
     {
+        let _ = state;
         Vec::new()
     }
 }
@@ -37581,6 +37638,16 @@ fn set_filter_width(state: State<'_, SharedEngine>, hz: u32) -> Result<AppSnapsh
 fn set_if_shift(state: State<'_, SharedEngine>, hz: i32) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
     eng.request_if_shift(hz);
+    Ok(eng.snapshot())
+}
+
+/// Set the manual notch's position, 0.0 to 1.0 across the radio's notch knob, on a radio that
+/// reports a position and no frequency (an Icom); the radio loop sends it once, at receive time.
+/// On a radio that has reported none nothing is queued.
+#[tauri::command(async)]
+fn set_notch_pos(state: State<'_, SharedEngine>, pos: f32) -> Result<AppSnapshot, String> {
+    let mut eng = engine_lock(&state);
+    eng.request_notch_pos(pos);
     Ok(eng.snapshot())
 }
 
@@ -58422,19 +58489,51 @@ fn write_repeater_cache(name: &str, body: &str) {
     }
 }
 
+use propagation::live::repeaterbook::Failure as RbFailure;
+
 /// Last fetch attempt per directory query (unix secs) — the refresh throttle. Keyed by the
 /// query: a RepeaterBook state id ("17"), an RSGB square's cache name ("rsgb_IO83.json").
 static RB_LAST_TRY: std::sync::Mutex<Option<std::collections::HashMap<String, i64>>> =
     std::sync::Mutex::new(None);
 
-fn directory_throttle_ok(query: &str, now: i64) -> bool {
+type DirectoryTries = std::collections::HashMap<String, i64>;
+
+/// [`RB_LAST_TRY`]'s entries for RepeaterBook as a whole, beside its states' own: it is asked for
+/// no state while one of them waits ([`rb_stop`]).
+const RB_LIMITED: &str = "repeaterbook 429";
+const RB_REFUSED: &str = "repeaterbook refused";
+
+fn with_directory_tries<R>(f: impl FnOnce(&mut DirectoryTries) -> R) -> R {
     let mut g = RB_LAST_TRY.lock().unwrap_or_else(|e| e.into_inner());
-    let map = g.get_or_insert_with(std::collections::HashMap::new);
-    let ok = now - map.get(query).copied().unwrap_or(0) >= RB_STATE_THROTTLE_SECS;
+    f(g.get_or_insert_with(DirectoryTries::new))
+}
+
+fn directory_waits(tries: &DirectoryTries, query: &str, now: i64) -> bool {
+    now - tries.get(query).copied().unwrap_or(0) < RB_STATE_THROTTLE_SECS
+}
+
+fn directory_throttle_ok(tries: &mut DirectoryTries, query: &str, now: i64) -> bool {
+    let ok = !directory_waits(tries, query, now);
     if ok {
-        map.insert(query.to_string(), now);
+        tries.insert(query.to_string(), now);
     }
     ok
+}
+
+/// RepeaterBook refused, or does not answer: no state is asked for until the retry throttle has
+/// passed, or the longer wait a 429 named (its API terms: back off at once, honour Retry-After).
+fn rb_stop(tries: &mut DirectoryTries, why: &RbFailure, now: i64) {
+    match why {
+        RbFailure::RateLimited(secs) => tries.insert(
+            RB_LIMITED.into(),
+            now + (secs - RB_STATE_THROTTLE_SECS).max(0),
+        ),
+        _ => tries.insert(RB_REFUSED.into(), now),
+    };
+}
+
+fn rb_waits(tries: &DirectoryTries, now: i64) -> bool {
+    directory_waits(tries, RB_LIMITED, now) || directory_waits(tries, RB_REFUSED, now)
 }
 
 /// One search row: one MACHINE after the merge (propagation::repeaters::merge_nearby), as the
@@ -58490,8 +58589,9 @@ struct RepeaterSearchResult {
     coverage_gap: Option<&'static str>,
     /// States this search PLANNED to read but heard nothing from (2-letter codes), so
     /// a short list can say which directory is absent instead of reading as "there are
-    /// no repeaters near you" (#241). Empty on a complete search and on the hearham
-    /// path, which is one global feed rather than per-state exports.
+    /// no repeaters near you" (#241): all of them when RepeaterBook refused the operator's own
+    /// token or did not answer. Empty on a complete search, and with no token and nothing from
+    /// RepeaterBook, when the list is hearham's.
     missing_states: Vec<String>,
     /// A UK origin whose RSGB list could not be read (a failure, or a payload in a shape this
     /// build cannot read: the endpoint is a BETA). The rows are hearham's alone, and the panel
@@ -58501,8 +58601,8 @@ struct RepeaterSearchResult {
     /// search), so the rows there are hearham's alone.
     rsgb_beyond: Vec<String>,
     /// States a route's corridor crosses that RepeaterBook was not asked about (2-letter codes):
-    /// a route asks about the nine it reaches first, no more than a radius search can. Empty on a
-    /// radius search, and when RepeaterBook answered nothing.
+    /// a route asks about the first `RB_STATES_PER_SEARCH` it reaches. Empty on a radius search,
+    /// and when RepeaterBook answered nothing.
     rb_beyond: Vec<String>,
     /// The hearham list could not be read for this search (its fetch failed with no list on this
     /// PC, or it sent something that is not the list) while another directory answered: the rows
@@ -58523,10 +58623,14 @@ trait RepeaterDirectories {
     fn store(&self, name: &str, body: &str);
     /// May this directory query be fetched now? Asking records the attempt.
     fn may_fetch(&self, query: &str, now: i64) -> bool;
+    /// Is RepeaterBook left alone for now ([`rb_stop`])? No state is then asked for.
+    fn rb_waits(&self, now: i64) -> bool;
+    /// RepeaterBook refused, or does not answer ([`rb_stop`], from the moment it did).
+    fn rb_stop(&self, why: &RbFailure);
     /// One state's export through the Nexus proxy (no token on this side).
-    fn repeaterbook_proxy(&self, state_id: &str) -> Result<String, String>;
+    fn repeaterbook_proxy(&self, state_id: &str) -> Result<String, RbFailure>;
     /// One state's export straight from RepeaterBook, under the operator's own token.
-    fn repeaterbook(&self, token: &str, state_id: &str) -> Result<String, String>;
+    fn repeaterbook(&self, token: &str, state_id: &str) -> Result<String, RbFailure>;
     fn rsgb(&self, square: &str) -> Result<String, String>;
     fn hearham(&self) -> Result<String, String>;
 }
@@ -58551,12 +58655,18 @@ impl RepeaterDirectories for LiveDirectories {
         write_repeater_cache(name, body)
     }
     fn may_fetch(&self, query: &str, now: i64) -> bool {
-        directory_throttle_ok(query, now)
+        with_directory_tries(|t| directory_throttle_ok(t, query, now))
     }
-    fn repeaterbook_proxy(&self, state_id: &str) -> Result<String, String> {
+    fn rb_waits(&self, now: i64) -> bool {
+        with_directory_tries(|t| rb_waits(t, now))
+    }
+    fn rb_stop(&self, why: &RbFailure) {
+        with_directory_tries(|t| rb_stop(t, why, now_unix()))
+    }
+    fn repeaterbook_proxy(&self, state_id: &str) -> Result<String, RbFailure> {
         propagation::live::repeaterbook::fetch_state_proxy(state_id)
     }
-    fn repeaterbook(&self, token: &str, state_id: &str) -> Result<String, String> {
+    fn repeaterbook(&self, token: &str, state_id: &str) -> Result<String, RbFailure> {
         propagation::live::repeaterbook::fetch_state(token, state_id)
     }
     fn rsgb(&self, square: &str) -> Result<String, String> {
@@ -58592,17 +58702,18 @@ fn search_rows(machines: Vec<propagation::repeaters::Machine>) -> Vec<RepeaterSe
 /// - **RepeaterBook** (US origins): state exports — through the operator's own token when one
 ///   is stored, else through the Nexus proxy (rb.hamradiotools.io, the centralized model: the
 ///   app token lives server-side only). Cached TTL 7d, per-state throttle, stale cache on
-///   failure/429. Its rows stay on this PC: they reach this panel and nothing else.
+///   failure/429; a refusal or two failures running end the requests, for every state ([`rb_stop`]).
+///   Its rows stay on this PC: they reach this panel and nothing else.
 /// - **hearham**: every search (one global feed, cached 7d), the floor under the others. Only a
 ///   payload that reads as its list is cached ([`hearham_list`]); when it cannot be read while
 ///   another directory answered, `hearham_unavailable` says so.
 ///
 /// **A route** (`to_lat`/`to_lon` given): the machines within `radius_km` of the line from the
 /// origin to there, in order along it (propagation::repeaters::merge_route). It asks each
-/// directory about what the corridor crosses, in route order and under the same caps and cache
-/// as a radius search: the nine RepeaterBook states it reaches first (no more than a radius search
-/// can plan), each through the same per-state cache and retry throttle below, and the nine RSGB
-/// squares it reaches first; the rest are named in the result.
+/// directory about what the corridor crosses, in route order and through the same cache and retry
+/// throttle as a radius search: the RepeaterBook states it reaches first
+/// (`RB_STATES_PER_SEARCH` at most) and the nine RSGB squares it reaches first; the rest are named
+/// in the result.
 ///
 /// All network + parsing off the main thread.
 #[tauri::command]
@@ -58660,6 +58771,11 @@ fn search_directories(
         // itself complete while a whole state's repeaters are absent (#241).
         let mut fetches: Vec<rpt::StateFetch> = Vec::new();
         let mut last_err = String::new();
+        // No further state is asked for at 2: a refusal is that at once; a request that only
+        // failed counts one, and a state that answers sets it back to 0. So a state's own error
+        // does not cost the others unless the next one asked fails too, and a server that hangs
+        // costs two waits of 30 s, not one per state.
+        let mut failures = if dirs.rb_waits(now) { 2 } else { 0 };
         for st in &states {
             let cache_name = format!("rb_{st}.json");
             let cached = dirs.cached(&cache_name);
@@ -58670,7 +58786,7 @@ fn search_directories(
                 cached
                     .as_ref()
                     .map(|c| (c.body.clone(), c.fetched_utc, false))
-            } else if dirs.may_fetch(st, now) {
+            } else if failures < 2 && dirs.may_fetch(st, now) {
                 // A stored personal token goes straight to RepeaterBook; otherwise the
                 // Nexus proxy (which holds the app token server-side + an edge cache).
                 let fetched = if token.is_empty() {
@@ -58681,10 +58797,21 @@ fn search_directories(
                 match fetched {
                     Ok(b) => {
                         dirs.store(&cache_name, &b);
+                        failures = 0;
                         Some((b, now, false))
                     }
                     Err(e) => {
-                        last_err = e;
+                        last_err = e.to_string();
+                        failures += if matches!(e, RbFailure::Other(_)) {
+                            1
+                        } else {
+                            2
+                        };
+                        // Without a token it was the Nexus proxy that failed, and the first
+                        // token added after that is not to wait.
+                        if failures >= 2 && !token.is_empty() {
+                            dirs.rb_stop(&e);
+                        }
                         // Failure/429/dormant proxy → serve whatever cache exists, stale.
                         cached
                             .as_ref()
@@ -58720,6 +58847,11 @@ fn search_directories(
             // No RepeaterBook list at all, so nothing to say about the states it was not
             // asked about.
             rb_beyond.clear();
+            // The operator's own token was to read them, so the panel names them. Without one the
+            // list is hearham's, as it says.
+            if !token.is_empty() {
+                missing_states = cov.missing;
+            }
             if !last_err.is_empty() {
                 // Every state failed with no cache (e.g. the proxy is dormant pre-approval):
                 // hearham carries the search; log the RB reason for the Connections panel.
@@ -58805,8 +58937,11 @@ fn search_directories(
         Some(r) => rpt::merge_route(&layers, r),
         None => rpt::merge_nearby(&layers, origin, radius),
     };
-    // Judged on what's inside the radius, and only for a list that is hearham's alone.
-    let coverage_gap = if lists.iter().all(|l| l.source == RepeaterSource::Hearham) {
+    // Judged on what's inside the radius, and only for a list that is hearham's alone, with no
+    // token stored that could not be used this time.
+    let coverage_gap = if missing_states.is_empty()
+        && lists.iter().all(|l| l.source == RepeaterSource::Hearham)
+    {
         let records: Vec<rpt::RepeaterRecord> = machines.iter().map(|m| m.record.clone()).collect();
         rpt::missing_major_band(&records)
     } else {
@@ -59074,16 +59209,27 @@ mod repeater_search_tests {
     /// What a proxy or a server answers as a success when it is not the list.
     const ERROR_PAGE: &str = "<html><body>502 Bad Gateway</body></html>";
 
+    fn other(why: &str) -> RbFailure {
+        RbFailure::Other(why.into())
+    }
+
     /// One PC's directories: what its cache holds, and what each directory answers.
     struct Fixture {
         token: String,
         cache: RefCell<HashMap<String, (i64, String)>>,
         hearham: Result<String, String>,
-        repeaterbook: Result<String, String>,
-        proxy: Result<String, String>,
+        repeaterbook: Result<String, RbFailure>,
+        /// RepeaterBook's answer to the first state asked, when it is not `repeaterbook`'s.
+        first: RefCell<Option<RbFailure>>,
+        /// The states RepeaterBook never answers for, whatever `repeaterbook` says.
+        down: &'static [&'static str],
+        proxy: Result<String, RbFailure>,
         rsgb: Result<String, String>,
         /// Every directory query fetched, in order.
         fetched: RefCell<Vec<String>>,
+        /// The retry throttle, its clock at `now`.
+        tries: RefCell<DirectoryTries>,
+        now: std::cell::Cell<i64>,
     }
 
     impl Fixture {
@@ -59094,10 +59240,14 @@ mod repeater_search_tests {
                 token: String::new(),
                 cache: RefCell::new(HashMap::new()),
                 hearham: hearham.map(str::to_string).map_err(str::to_string),
-                repeaterbook: Err("RepeaterBook: not asked in this test".into()),
-                proxy: Err("RepeaterBook: this build has no proxy client key".into()),
+                repeaterbook: Err(other("RepeaterBook: not asked in this test")),
+                first: RefCell::new(None),
+                down: &[],
+                proxy: Err(other("RepeaterBook: this build has no proxy client key")),
                 rsgb: Err("RSGB: not reachable in this test".into()),
                 fetched: RefCell::new(Vec::new()),
+                tries: RefCell::new(DirectoryTries::new()),
+                now: std::cell::Cell::new(NOW),
             }
         }
         fn cache(self, name: &str, age_secs: i64, body: &str) -> Self {
@@ -59110,8 +59260,28 @@ mod repeater_search_tests {
             self.cache.borrow().get(name).map(|(_, b)| b.clone())
         }
         fn search(&self, origin: (f64, f64)) -> Result<serde_json::Value, String> {
-            search_directories(self, NOW, origin, MI50, None)
+            self.route(origin, None)
+        }
+        fn route(
+            &self,
+            origin: (f64, f64),
+            to: Option<(f64, f64)>,
+        ) -> Result<serde_json::Value, String> {
+            search_directories(self, self.now.get(), origin, MI50, to)
                 .map(|r| serde_json::to_value(r).expect("the result serializes"))
+        }
+        /// A PC with a stored token, hearham's list, and RepeaterBook answering `rb` each time.
+        fn with_token(rb: Result<String, RbFailure>) -> Self {
+            Fixture {
+                token: "rbuapp_test".into(),
+                repeaterbook: rb,
+                ..Fixture::new(Ok(HEARHAM_EN52))
+            }
+        }
+        /// The requests RepeaterBook has had.
+        fn asked(&self) -> usize {
+            let sent = self.fetched.borrow();
+            sent.iter().filter(|q| q.starts_with("rb ")).count()
         }
     }
 
@@ -59133,17 +59303,29 @@ mod repeater_search_tests {
                 .borrow_mut()
                 .insert(name.into(), (NOW, body.into()));
         }
-        fn may_fetch(&self, _query: &str, _now: i64) -> bool {
-            true
+        fn may_fetch(&self, query: &str, now: i64) -> bool {
+            directory_throttle_ok(&mut self.tries.borrow_mut(), query, now)
         }
-        fn repeaterbook_proxy(&self, state_id: &str) -> Result<String, String> {
+        fn rb_waits(&self, now: i64) -> bool {
+            rb_waits(&self.tries.borrow(), now)
+        }
+        fn rb_stop(&self, why: &RbFailure) {
+            rb_stop(&mut self.tries.borrow_mut(), why, self.now.get())
+        }
+        fn repeaterbook_proxy(&self, state_id: &str) -> Result<String, RbFailure> {
             self.fetched.borrow_mut().push(format!("proxy {state_id}"));
             self.proxy.clone()
         }
-        fn repeaterbook(&self, token: &str, state_id: &str) -> Result<String, String> {
+        fn repeaterbook(&self, token: &str, state_id: &str) -> Result<String, RbFailure> {
             assert_eq!(token, self.token, "the stored token, as stored");
             self.fetched.borrow_mut().push(format!("rb {state_id}"));
-            self.repeaterbook.clone()
+            if self.down.contains(&state_id) {
+                return Err(timed_out());
+            }
+            match self.first.take() {
+                Some(e) => Err(e),
+                None => self.repeaterbook.clone(),
+            }
         }
         fn rsgb(&self, square: &str) -> Result<String, String> {
             self.fetched.borrow_mut().push(format!("rsgb {square}"));
@@ -59250,10 +59432,7 @@ mod repeater_search_tests {
 
         let mut refused = Fixture::new(Ok(HEARHAM_EN52));
         refused.token = "rbuapp_refused".into();
-        refused.repeaterbook = Err(
-            "RepeaterBook: token rejected — check the token in Settings ▸ Uploads and lookups ▸ Confirmations"
-                .into(),
-        );
+        refused.repeaterbook = Err(RbFailure::Refused("RepeaterBook: token rejected"));
         let r = refused.search(EN52).expect("a refused token");
         assert_eq!(rows(&r), EN52_MACHINES);
         assert_eq!(lists(&r), [("hearham".to_string(), false)]);
@@ -59285,6 +59464,155 @@ mod repeater_search_tests {
             ]
         );
         assert_ne!(r["hearhamUnavailable"], true);
+    }
+
+    /// The first row of [`HEARHAM_EN52`], alone.
+    const ONE_ON_70CM: &str = r#"[{"id": 535, "callsign": "W9DXN", "latitude": 41.8875, "longitude": -89.4261, "city": "Dixon, IL USA", "group": "IRLP", "internet_node": "4350", "mode": "FM", "encode": "114.80", "decode": "114.80", "frequency": 444800000, "offset": 5000000, "description": "", "power": "unknown", "operational": 1, "restriction": ""}]"#;
+    const BOSTON: (f64, f64) = (42.36, -71.06);
+    const ORLANDO: (f64, f64) = (28.54, -81.38);
+    const TOKEN_REJECTED: RbFailure = RbFailure::Refused("RepeaterBook: token rejected");
+    fn timed_out() -> RbFailure {
+        other("RepeaterBook: request timed out — try again shortly")
+    }
+
+    /// RepeaterBook's API terms: back off at once on a 429, and no retry of a refused token. One
+    /// refusal ends the search's requests, and the next searches send none until the wait is over,
+    /// for the states not asked and for another place too.
+    #[test]
+    fn a_refusal_ends_the_requests_of_this_search_and_the_next() {
+        for why in [RbFailure::RateLimited(0), TOKEN_REJECTED] {
+            let pc = Fixture::with_token(Err(why.clone()));
+            pc.route(BOSTON, Some(ORLANDO)).expect("a route");
+            assert_eq!(pc.asked(), 1, "{why}: the search goes on asking");
+            pc.now.set(NOW + RB_STATE_THROTTLE_SECS - 1);
+            pc.route(BOSTON, Some(ORLANDO)).expect("the route again");
+            pc.search(EN52).expect("another place");
+            assert_eq!(pc.asked(), 1, "{why}: a later search asks within the wait");
+            // CONTROL: after the wait it is asked again.
+            pc.now.set(NOW + RB_STATE_THROTTLE_SECS);
+            pc.search(EN52).expect("after the wait");
+            assert_eq!(pc.asked(), 2, "{why}: never asked again");
+        }
+    }
+
+    /// A longer wait named by the 429 is kept to; a shorter one does not shorten the throttle.
+    #[test]
+    fn the_wait_a_429_names_is_kept_to() {
+        for (named, wait) in [(3600, 3600), (60, RB_STATE_THROTTLE_SECS)] {
+            let pc = Fixture::with_token(Err(RbFailure::RateLimited(named)));
+            pc.search(EN52).expect("a search");
+            pc.now.set(NOW + wait - 1);
+            pc.search(BOSTON).expect("within the wait");
+            assert_eq!(pc.asked(), 1, "asked within the {named} s it named");
+            pc.now.set(NOW + wait);
+            pc.search(BOSTON).expect("after the wait");
+            assert_eq!(pc.asked(), 2);
+        }
+    }
+
+    /// One state's passing error costs that state alone. A second is RepeaterBook not answering:
+    /// at 30 s a state, a route of 14 would wait for seven minutes.
+    #[test]
+    fn one_timeout_costs_one_state_and_a_second_ends_the_requests() {
+        let mut pc = Fixture::with_token(Ok(RB_EXPORT.into()));
+        pc.first = RefCell::new(Some(timed_out()));
+        let r = pc.route(BOSTON, Some(ORLANDO)).expect("a route");
+        assert_eq!(pc.asked(), 14, "the other states are still asked");
+        assert_eq!(r["missingStates"].as_array().map(Vec::len), Some(1));
+
+        let pc = Fixture::with_token(Err(timed_out()));
+        pc.route(BOSTON, Some(ORLANDO)).expect("a route");
+        pc.route(BOSTON, Some(ORLANDO)).expect("the route again");
+        assert_eq!(pc.asked(), 2);
+    }
+
+    /// A list this PC read before stays on the screen, marked old, when RepeaterBook refuses and
+    /// while it is left alone: the state that was refused and the one not asked for.
+    #[test]
+    fn older_lists_stay_while_repeaterbook_is_left_alone() {
+        for why in [RbFailure::RateLimited(0), TOKEN_REJECTED] {
+            let pc = Fixture::with_token(Err(why.clone()))
+                .cache("rb_55.json", 8 * DAY, RB_EXPORT)
+                .cache("rb_17.json", 8 * DAY, RB_EXPORT);
+            for when in ["refused", "within the wait"] {
+                let r = pc.search(EN52).expect("a search");
+                assert!(rows(&r) > EN52_MACHINES, "{why}, {when}");
+                assert_eq!(lists(&r)[0], ("repeaterbook".into(), true), "{why}, {when}");
+                assert_eq!(r["missingStates"], serde_json::json!([]), "{why}, {when}");
+            }
+            assert_eq!(pc.asked(), 1, "{why}: asked within the wait");
+        }
+    }
+
+    /// Why RepeaterBook refused is one line in the Connections log, in its own words and without
+    /// the token.
+    #[test]
+    fn a_refusal_is_logged_with_its_reason_and_without_the_token() {
+        for why in [RbFailure::RateLimited(0), TOKEN_REJECTED] {
+            CONN_SEEN.with(|s| *s.borrow_mut() = Some(Vec::new()));
+            let pc = Fixture::with_token(Err(why.clone()));
+            pc.search(EN52).expect("a search");
+            pc.search(EN52).expect("within the wait");
+            let log = CONN_SEEN.with(|s| s.take()).expect("kept above");
+            let line = (
+                "RepeaterBook".to_string(),
+                "info".to_string(),
+                why.to_string(),
+            );
+            assert_eq!(log, [line]);
+            assert!(!format!("{log:?}").contains(&pc.token));
+        }
+    }
+
+    /// Two states RepeaterBook always fails for cost those two and not the twelve others: a state
+    /// that answered in between says that it does answer.
+    #[test]
+    fn two_states_always_down_do_not_keep_the_others_away() {
+        let mut pc = Fixture::with_token(Ok(RB_EXPORT.into()));
+        pc.down = &["25", "44"];
+        for i in 0..10 {
+            pc.now.set(NOW + i * 1000);
+            let r = pc.route(BOSTON, Some(ORLANDO)).expect("a route");
+            assert_eq!(r["missingStates"], serde_json::json!(["MA", "RI"]), "{i}");
+        }
+    }
+
+    /// Without a token the Nexus proxy is asked, and its failures say nothing about RepeaterBook:
+    /// a first token added after such a search does not wait.
+    #[test]
+    fn a_first_token_does_not_wait_for_the_proxys_failures() {
+        let mut pc = Fixture::new(Ok(HEARHAM_EN52));
+        pc.search(EN52).expect("a search without a token");
+        pc.token = "rbuapp_test".into();
+        pc.repeaterbook = Ok(RB_EXPORT.into());
+        let r = pc.search(BOSTON).expect("another place, with the token");
+        assert!(pc.asked() > 0, "RepeaterBook is not asked");
+        assert_eq!(r["missingStates"], serde_json::json!([]));
+    }
+
+    /// With a token stored and no state read, the panel is told which states are missing, now and
+    /// while RepeaterBook is left alone, and is not told to add the token it has. With no token
+    /// RepeaterBook was never part of the search, and nothing is said.
+    #[test]
+    fn a_search_repeaterbook_refused_whole_names_its_states() {
+        let named = |r: &serde_json::Value| r["missingStates"].as_array().map_or(0, Vec::len);
+        for why in [RbFailure::RateLimited(0), TOKEN_REJECTED, timed_out()] {
+            let mut pc = Fixture::with_token(Err(why.clone()));
+            // One machine, on 70 cm: a list with no 2 m in it.
+            pc.hearham = Ok(ONE_ON_70CM.into());
+            for _ in 0..2 {
+                let r = pc.search(EN52).expect("a search");
+                assert_eq!(r["missingStates"], serde_json::json!(["WI", "IL"]), "{why}");
+                assert_eq!(rows(&r), 1);
+                assert_eq!(r["coverageGap"], serde_json::Value::Null, "{why}");
+            }
+            let r = pc.route(BOSTON, Some(ORLANDO)).expect("a route");
+            assert_eq!(named(&r), 14, "{why}");
+        }
+        let none = Fixture::new(Ok(ONE_ON_70CM));
+        let r = none.search(EN52).expect("no token");
+        assert_eq!(named(&r), 0);
+        assert_eq!(r["coverageGap"], "2 m");
     }
 
     /// A UK search asks RSGB first; when its list cannot be read, hearham's machines are listed and
@@ -63155,7 +63483,7 @@ pub fn run() {
     let fd_board_state: SharedFdBoardState = Arc::new(Mutex::new(FdBoardState::default()));
     let prop_cache: PropCache = Arc::new(Mutex::new(None));
     let aurora_cache: AuroraCache = Arc::new(Mutex::new(None));
-    let kc2g_cache: Kc2gCache = Arc::new(Mutex::new(None));
+    let kc2g_cache = Kc2gCache::default();
     let kp_forecast_cache: KpForecastCache = Arc::new(Mutex::new(None));
     let proton_cache: ProtonCache = Arc::new(Mutex::new(None));
     let scales_cache: ScalesCache = Arc::new(Mutex::new(None));
@@ -65523,6 +65851,7 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         set_sideband_override,
         set_filter_width,
         set_if_shift,
+        set_notch_pos,
         set_contour,
         set_contour_freq,
         set_contour_level,
@@ -65651,6 +65980,7 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         call_station,
         open_panel_window,
         close_panel_window,
+        ask_before_close::window_unsaved,
         dock_bandmap_window,
         window_state::get_window_behind,
         window_state::set_window_behind,
@@ -65960,6 +66290,7 @@ fn build_app(d: BuildDeps) -> tauri::Result<tauri::App> {
         .manage(d.fd_board)
         .manage(d.connect_web)
         .manage(remote_window::LanOrigin::default())
+        .manage(ask_before_close::Unsaved::default())
         .manage(SharedOpeningTracker::default())
         .manage(SharedWxHistory::default())
         .manage(SolarIndicesCache::default())
@@ -66127,6 +66458,7 @@ fn build_app(d: BuildDeps) -> tauri::Result<tauri::App> {
                     // The pop-outs open now are the ones to reopen at the next start: taken
                     // BEFORE the closes below, which are the quit's, not the operator's.
                     window_state::note_quit(app);
+                    ask_before_close::let_all_go(app);
                     for (label, w) in app.webview_windows() {
                         if label != "main" {
                             capture_bandmap_window(&w);
@@ -75338,6 +75670,133 @@ mod tests {
         };
         let aged = crate::kc2g_aged(&[st], 3600);
         assert_eq!(aged[0].age_secs, 3900);
+    }
+
+    /// [`crate::kc2g_kept`] on a clock the test sets and a server that counts its requests: at
+    /// each `(second, up)`, what the caller is handed (the first station's age, `None` for an empty
+    /// set) and how many requests there have been. A fetched reading is a minute old.
+    fn kc2g_calls(steps: &[(i64, bool)]) -> Vec<(Option<i64>, u32)> {
+        let cache = crate::Kc2gCache::default();
+        let asked = std::cell::Cell::new(0);
+        steps
+            .iter()
+            .map(|&(at, up)| {
+                let got = crate::kc2g_kept(
+                    &cache,
+                    || 1_800_000_000 + at,
+                    || {
+                        asked.set(asked.get() + 1);
+                        up.then(|| vec![muf_station(60)]).ok_or("no answer".into())
+                    },
+                );
+                (got.first().map(|s| s.age_secs), asked.get())
+            })
+            .collect()
+    }
+
+    fn muf_station(age_secs: i64) -> propagation::MufStation {
+        propagation::MufStation {
+            lat: 40.0,
+            lon: -105.0,
+            muf_mhz: Some(18.0),
+            fof2_mhz: Some(6.0),
+            age_secs,
+            confidence: None,
+        }
+    }
+
+    /// KC2G is asked once in fifteen minutes however often the map, a second window or Remote
+    /// asks, and what is handed out in between is as old as it is.
+    #[test]
+    fn kc2g_is_asked_once_in_fifteen_minutes() {
+        assert_eq!(
+            kc2g_calls(&[(0, true), (1, true), (300, true), (899, true), (900, true)]),
+            [
+                (Some(60), 1),
+                (Some(61), 1),
+                (Some(360), 1),
+                (Some(959), 1),
+                (Some(60), 2)
+            ]
+        );
+    }
+
+    /// A request that failed is repeated after five minutes, not at once and not after fifteen
+    /// (Nexus often starts before the network is up): with nothing held the answer is empty, else
+    /// it is the last good set, grown older. A good answer brings the fifteen minutes back.
+    #[test]
+    fn a_kc2g_server_that_does_not_answer_is_not_asked_again_at_once() {
+        assert_eq!(
+            kc2g_calls(&[
+                (0, false),
+                (299, true),
+                (300, false),
+                (599, true),
+                (600, true),
+                (900, true)
+            ]),
+            [
+                (None, 1),
+                (None, 1),
+                (None, 2),
+                (None, 2),
+                (Some(60), 3),
+                (Some(360), 3)
+            ]
+        );
+        assert_eq!(
+            kc2g_calls(&[(0, true), (900, false), (930, true), (1200, true)]),
+            [(Some(60), 1), (Some(960), 2), (Some(990), 2), (Some(60), 3)]
+        );
+    }
+
+    /// An answer with no station in it (an error object, say) is a failed request: the last good
+    /// set stays, and KC2G is asked again after five minutes.
+    #[test]
+    fn a_kc2g_answer_without_stations_keeps_the_last_good_set() {
+        let cache = crate::Kc2gCache::default();
+        let age_at = |at: i64, answer: Vec<propagation::MufStation>| {
+            let got = crate::kc2g_kept(&cache, || 1_800_000_000 + at, || Ok(answer));
+            got.first().map(|s| s.age_secs)
+        };
+        assert_eq!(age_at(0, vec![muf_station(60)]), Some(60));
+        assert_eq!(age_at(900, Vec::new()), Some(960));
+        assert_eq!(age_at(1200, vec![muf_station(60)]), Some(60));
+    }
+
+    /// A clock put back by hours does not stop the requests until it has caught up.
+    #[test]
+    fn a_clock_put_back_does_not_silence_kc2g() {
+        assert_eq!(
+            kc2g_calls(&[(36_000, true), (0, true)]),
+            [(Some(60), 1), (Some(60), 2)]
+        );
+    }
+
+    /// Two windows that ask at the same moment make one request, and both get its answer.
+    #[test]
+    fn callers_that_arrive_together_share_one_kc2g_request() {
+        let cache = crate::Kc2gCache::default();
+        let asked = std::sync::atomic::AtomicU32::new(0);
+        let start = std::sync::Barrier::new(4);
+        let got: Vec<usize> = std::thread::scope(|s| {
+            let callers: Vec<_> = (0..4)
+                .map(|_| {
+                    s.spawn(|| {
+                        start.wait();
+                        let fetch = || {
+                            asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                            std::thread::sleep(std::time::Duration::from_millis(200));
+                            Ok(vec![muf_station(60)])
+                        };
+                        crate::kc2g_kept(&cache, || 1_800_000_000, fetch).len()
+                    })
+                })
+                .collect();
+            callers.into_iter().map(|c| c.join().unwrap()).collect()
+        });
+        assert_eq!(asked.into_inner(), 1);
+        assert_eq!(got, [1; 4]);
     }
 
     /// A command body runs on a runtime WORKER — an `async fn`, or a sync fn under

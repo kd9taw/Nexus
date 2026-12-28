@@ -234,7 +234,7 @@ radio's keyer a word at a time, Tune is the radio's own carrier, and the ATU but
 radio's tuner, as described above. The switch shows only while the Flex native client serves the
 radio (the client on, the radio's IP set). It is off by default, it is per radio, and it changes
 only at the shack, never through the Remote stream. It lifts only the "not checked yet" refusal:
-every other check still applies. Nothing keys unless TX is on, the frequency is inside your licence
+every other check still applies. Nothing keys unless TX is on, the frequency is inside your license
 privileges and the TX watchdog allows it, and only while Nexus's slice is the radio's transmit
 slice and nothing else is keying the radio. CW also needs XIT off, break-in on and Sync CWX off;
 Tune and the ATU need XIT off; the ATU needs a tuner fitted. Nobody has run these against a real

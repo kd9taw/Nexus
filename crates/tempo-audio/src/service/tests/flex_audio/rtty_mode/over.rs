@@ -523,7 +523,7 @@ fn a_voice_message_from_the_rtty_section_is_refused_as_on_lsb() {
 /// takes everything else. What it was sent, in order.
 fn hamlib() -> (String, Arc<Mutex<Vec<String>>>) {
     use std::io::{BufRead, BufReader, Write};
-    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let l = crate::stand_in::listen();
     let addr = format!("127.0.0.1:{}", l.local_addr().unwrap().port());
     let log = Arc::new(Mutex::new(Vec::<String>::new()));
     let sent = log.clone();

@@ -2768,11 +2768,15 @@ button.nb-chip:hover {
      are the root's expressions, verbatim — PaneFrame.textScale.test.tsx fails if one drifts (every
      box's words at 100 % must be exactly the size they were before this rule).
    · The body's own font size is its parent's times the factor, so `em` and `%` text follows too.
-   That test computes every word of every box at 80, 100 and 160 %, and on the app's Larger. */
-.pane-frame[data-slot] {
+   That test computes every word of every box at 80, 100 and 160 %, and on the app's Larger.
+   A DECODE WINDOW'S LIST takes the same factor (OperateDecodes `textScale`, #764), its head not; it carries the
+   attribute only at a size of its own. */
+.pane-frame[data-slot],
+.operate-decodes[data-own-text] {
   --box-outer-text-scale: var(--text-scale);
 }
-.pane-frame[data-slot] > .pane-body {
+.pane-frame[data-slot] > .pane-body,
+.operate-decodes[data-own-text] > .od-scroll {
   --text-scale: calc(var(--box-outer-text-scale) * var(--box-text-scale, 1));
   --fs-display: calc(clamp(22px, calc(0.024 * var(--vw-eff, 100vw)), 30px) * var(--text-scale));
   --fs-title: calc(18px * var(--text-scale));
@@ -20577,7 +20581,10 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
 .decode-row {
   display: grid;
   /* tier · UTC · dB · DT · Freq · message · work */
-  grid-template-columns: auto 52px 34px 38px 42px minmax(0, 1fr) auto;
+  /* …the fixed ones in step with the list's own text size, where it has one (`.operate-decodes[data-own-text]`). */
+  grid-template-columns:
+    auto calc(52px * var(--box-text-scale, 1)) calc(34px * var(--box-text-scale, 1)) calc(38px * var(--box-text-scale, 1))
+    calc(42px * var(--box-text-scale, 1)) minmax(0, 1fr) auto;
   align-items: center;
   gap: 6px;
   /* WSJT-X row density: the line is only as tall as its content (tier/need chips ~16px) plus
@@ -20805,6 +20812,48 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   display: flex;
   align-items: center;
   gap: 6px;
+}
+/* A decode window's own text size and bold (#764). The message is never cut: too long for its room it goes on on the
+   next line, and only what stands after it (the tags, the country) runs out of sight. In a list too narrow for the
+   columns and about 22 characters side by side, the message has the line under its row's columns to itself (160 % at
+   1366×768 left it no width at all); the em is the list's own, so the width follows the size. Bold is a floor: a
+   message to you stays heavier. */
+.operate-decodes[data-own-text] > .od-scroll {
+  container-type: inline-size;
+}
+/* (A compact row's least height would let the list squeeze a row of two lines to one.) */
+.operate-decodes[data-own-text] .decode-row {
+  flex-shrink: 0;
+}
+.operate-decodes[data-own-text] .decode-msg-text {
+  flex: none;
+  max-width: 100%;
+  white-space: normal;
+}
+@container (max-width: 32em) {
+  .operate-decodes[data-own-text] .decode-row {
+    row-gap: 0;
+  }
+  .operate-decodes[data-own-text] .decode-msg {
+    grid-area: 2 / 1 / auto / -1;
+  }
+  .operate-decodes[data-own-text] .decode-qrz {
+    grid-area: 1 / -2;
+  }
+}
+@container (max-width: 36em) {
+  .operate-decodes[data-own-text][data-form='compact'] .decode-row {
+    row-gap: 0;
+  }
+  .operate-decodes[data-own-text][data-form='compact'] .decode-msg {
+    grid-area: 2 / 1 / auto / -1;
+  }
+  .operate-decodes[data-own-text][data-form='compact'] .decode-qrz {
+    grid-area: 1 / -2;
+  }
+}
+.operate-decodes[data-bold] .decode-msg {
+  font-weight: 700;
 }
 .decode-row.cq .decode-msg {
   color: var(--decode-cq-ink, var(--state-good));
@@ -24046,7 +24095,9 @@ button.cq-skiptx1.on {
   min-height: 32px;
 }
 .operate-decodes[data-form='compact'] .decode-row {
-  grid-template-columns: auto 60px 38px 44px 48px minmax(0, 1fr) auto;
+  grid-template-columns:
+    auto calc(60px * var(--box-text-scale, 1)) calc(38px * var(--box-text-scale, 1)) calc(44px * var(--box-text-scale, 1))
+    calc(48px * var(--box-text-scale, 1)) minmax(0, 1fr) auto;
   min-height: 24px;
   font-size: calc(14px * var(--text-scale));
 }
@@ -30115,7 +30166,11 @@ button.sat-chip:disabled {
   padding: 5px 14px;
   cursor: pointer;
 }
-.wizard-btn:hover {
+.wizard-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.wizard-btn:hover:not(:disabled) {
   border-color: var(--accent);
 }
 .wizard-detect-row {
@@ -30131,6 +30186,14 @@ button.sat-chip:disabled {
 }
 .wizard-detect-row.sel {
   border-color: var(--accent);
+}
+/* A radio's second port: shown, not a button. */
+.wizard-detect-row.other {
+  background: none;
+  cursor: default;
+}
+.wizard-detect-note {
+  display: block;
 }
 
 /* --- AI CW decoder (beta) panel: styled like the DECODE panel it sits beside. --- */

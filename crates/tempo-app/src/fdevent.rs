@@ -183,7 +183,7 @@ pub fn contest_name(event_id: &str) -> String {
     if let Some(def) = tempo_core::fd_rules::custom_def(event_id.trim()) {
         return def.name;
     }
-    tempo_core::fd_rules::ruleset_by_id(event_id, tempo_core::fd_rules::CURRENT_RULES_YEAR)
+    tempo_core::fd_rules::ruleset_now(event_id)
         .map_or_else(|| shown_id(event_id), |rs| rs.contest_id.to_string())
 }
 
@@ -193,7 +193,7 @@ pub fn contest_name(event_id: &str) -> String {
 /// (one off the network, or a row with no meta) is named as [`contest_name`] names it.
 pub fn picker_name(event_id: &str) -> String {
     let id = canonical_contest(event_id);
-    tempo_core::fd_rules::ruleset_by_id(&id, tempo_core::fd_rules::CURRENT_RULES_YEAR)
+    tempo_core::fd_rules::ruleset_now(&id)
         .filter(|rs| !rs.custom && !rs.meta.name.is_empty())
         .map_or_else(|| contest_name(&id), |rs| rs.meta.name.to_string())
 }
@@ -1070,6 +1070,9 @@ pub struct ClubLog {
     /// refusals name: whether a position may be served is a question about the
     /// CONTEST, and the refusal has to say which.
     pub contest_id: String,
+    /// The year of the rules this club runs, from the ruleset it was started with: a club begun
+    /// keeps its set to the end ([`tempo_core::fd_rules::ruleset_at`]).
+    pub rules_year: u16,
     /// The operator-facing event name (beacon + welcome).
     pub event_name: String,
     rows: Vec<MergedRow>,
@@ -1199,6 +1202,7 @@ impl ClubLog {
             event,
             event_id: event.code().to_string(),
             contest_id: event.contest_id().to_string(),
+            rules_year: tempo_core::fd_rules::CURRENT_RULES_YEAR,
             event_name: event_name.to_string(),
             ..Default::default()
         }
@@ -1210,11 +1214,15 @@ impl ClubLog {
     /// question, asked before this is called.
     pub fn for_ruleset(rs: &'static FdRuleset, event_name: &str) -> Self {
         if is_field_day_id(rs.event) {
-            return Self::new(FdEvent::from_code(rs.event), event_name);
+            return ClubLog {
+                rules_year: rs.rules_year,
+                ..Self::new(FdEvent::from_code(rs.event), event_name)
+            };
         }
         ClubLog {
             event_id: rs.event.to_string(),
             contest_id: rs.contest_id.to_string(),
+            rules_year: rs.rules_year,
             event_name: event_name.to_string(),
             ..Default::default()
         }
@@ -1237,13 +1245,8 @@ impl ClubLog {
     /// name a contest `FdEvent` has no arm for. The fallback only keeps a default-built
     /// log answering; [`for_ruleset`](Self::for_ruleset) took the id from the table.
     pub fn ruleset(&self) -> &'static FdRuleset {
-        tempo_core::fd_rules::ruleset_by_id(
-            &self.event_id,
-            tempo_core::fd_rules::CURRENT_RULES_YEAR,
-        )
-        .unwrap_or_else(|| {
-            tempo_core::fd_rules::ruleset(self.event, tempo_core::fd_rules::CURRENT_RULES_YEAR)
-        })
+        tempo_core::fd_rules::ruleset_by_id(&self.event_id, self.rules_year)
+            .unwrap_or_else(|| tempo_core::fd_rules::ruleset(self.event, self.rules_year))
     }
 
     /// The Field Day event this club RUNS, or `None` for any other contest.
@@ -1812,7 +1815,7 @@ impl ClubLog {
     pub fn attach_journal_at(&mut self, path: &Path, now_unix: u64) -> std::io::Result<()> {
         let rs = self.ruleset();
         let running = rs.running_of(now_unix);
-        self.replay_journal(path, |at| rs.running_of(at) == running)
+        self.replay_journal(path, |at| rs.holds(at, running))
     }
 
     /// Every row and note of the journal from `oldest_unix` on, whatever its running: a test's
@@ -2649,7 +2652,7 @@ impl ClubLog {
     pub fn unique_log(&self, mycall: &str, class: &str, section: &str) -> FieldDayLog {
         self.unique_log_with(
             mycall,
-            ContestSession::field_day(self.event, class, section),
+            ContestSession::field_day(self.event, class, section).with_rules_year(self.rules_year),
         )
     }
 
@@ -2758,7 +2761,7 @@ impl ClubLog {
     ) -> (u32, u32, u32, u32) {
         let s = self.score_with(
             mycall,
-            ContestSession::field_day(self.event, class, section),
+            ContestSession::field_day(self.event, class, section).with_rules_year(self.rules_year),
             power_mult,
             tempo_core::fd_rules::BonusClaim {
                 claimed: bonuses,

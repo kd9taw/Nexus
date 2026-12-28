@@ -2029,6 +2029,12 @@ pub struct RadioStatus {
     /// station older than this field. Display only: nothing commands the radio from it.
     #[serde(default)]
     pub held_log_mode: String,
+    /// A satellite's contact was made in the section's own mode (`Engine::sat_section_mode`): its
+    /// screen was opened with the bird held. Stays after the pass. The Satellites screen's log strip
+    /// reads it, to which an empty `held_log_mode` says only that nothing is known. False from a
+    /// station older than this field. Display only.
+    #[serde(default)]
+    pub sat_section_mode: bool,
     /// The rig keyed by something that is NOT Nexus (mic PTT / straight key), read back
     /// over CAT (#57). Display-only — feeds the TX badge and the meter pane.
     #[serde(default)]
@@ -2276,6 +2282,11 @@ pub struct RadioStatus {
     /// link, and the UI draws no control.
     #[serde(default)]
     pub if_shift_range: Option<IfShiftRange>,
+    /// Where the MANUAL NOTCH sits as a POSITION, 0.0 to 1.0 across the radio's notch knob, on a
+    /// radio that reports no frequency for it (an Icom): read back, or the one just asked for.
+    /// `None` = not reported; [`Self::notch_freq_hz`] is the other radios' answer.
+    #[serde(default)]
+    pub notch_pos: Option<f32>,
     /// The radio's CONTOUR (#696). `None` = it declared none on this link, and the UI draws no
     /// control.
     #[serde(default)]

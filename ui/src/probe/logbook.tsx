@@ -25,7 +25,8 @@
 // `?lang=de` draws the page in that language, its catalog installed as main.tsx installs it (the export
 // tray's fit is checked in every language), `?control=narrowkind` is the export tray's CONTROL: the
 // ADIF-for picker squeezed narrower than its options, which the probe must see cut them, and
-// `?control=narrowcall` does the same to both pickers of your own call (the export's and the filter's).
+// `?control=narrowcall` does the same to both pickers of your own call (the export's and the filter's);
+// `?control=narrowlists` does it to the Band and Mode lists of Log QSO.
 import '../styles.css'
 import '../cockpit-panes.css'
 import { createRoot } from 'react-dom/client'
@@ -54,6 +55,11 @@ const lang = params.get('lang')
 if (lang && lang in CATALOGS) {
   installCatalog(lang, CATALOGS[lang as keyof typeof CATALOGS])
   setLocale(lang)
+}
+if (params.get('control') === 'narrowlists') {
+  const s = document.createElement('style')
+  s.textContent = '.logbook-field select { max-width: 3em !important; }'
+  document.head.appendChild(s)
 }
 if (params.get('control') === 'narrowkind') {
   const s = document.createElement('style')
