@@ -242,6 +242,23 @@ describe('ordinary settings', () => {
     for (const live of ['setTxLevel', 'setRadioTxLevel']) expect(api.spies[live]?.mock.calls ?? []).toEqual([])
   })
 
+  // A box that does not take what is in it is not saved, and a number box without a step takes whole numbers only.
+  it.each([
+    ['amplifier', '#station-power', 'stationPowerW', '2.5'],
+    ['rotator', '[aria-label="Azimuth tolerance (degrees)"]', 'rotTolAzDeg', '0.5'],
+    ['rotator', '[aria-label="Elevation tolerance (degrees)"]', 'rotTolElDeg', '0.5'],
+    ['rotator', '[aria-label="Azimuth calibration trim (degrees)"]', 'rotCalAzDeg', '-1.5'],
+    ['rotator', '[aria-label="Elevation calibration trim (degrees)"]', 'rotCalElDeg', '1.5'],
+  ])('a decimal is saved: %s, %s', async (section, at, key, text) => {
+    openOn({ rotatorHost: '127.0.0.1:4533' }, section)
+    await waitFor(() => expect(document.querySelector(at)).not.toBeNull())
+    const el = document.querySelector<HTMLInputElement>(at)!
+    type(el, text)
+    fireEvent.blur(el)
+    await rest()
+    expect(station[key]).toBe(Number(text))
+  })
+
   it('an antenna gain kept from the old RX box shows, says so, and becomes a typed gain only by typing', async () => {
     openOn({ antRxGainDbi: 6 })
     await openTab('antenna')

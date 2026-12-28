@@ -252,3 +252,47 @@ describe('a box left as it opened saves the contact’s own value', () => {
     expect(await saved(form)).toMatchObject({ whenUnix: OWN.whenUnix + 86_400, timeOffUnix: OWN.whenUnix + 86_460 })
   })
 })
+
+// A number box without a step takes whole numbers only, and one with a step nothing finer: the browser then
+// refuses to send the form. Nexus itself logs a power below 10 W in tenths.
+describe('a power and a frequency are taken to the last digit', () => {
+  const POWER = t('logbook.field.txPower.label')
+  const power = (form: HTMLElement) => within(form).getByLabelText(POWER) as HTMLInputElement
+
+  it('a contact logged at 4.8 W can be corrected, and keeps its power', async () => {
+    const form = await openForm({ press: 'Edit VE3ABC', stored: { txPower: 4.8 } })
+    expect(power(form).value).toBe('4.8')
+    fireEvent.change(within(form).getByLabelText(t('logbook.field.name.label')), { target: { value: 'Ann' } })
+    press(form, /save/i)
+    await waitFor(() => expect(api.editQsoById).toHaveBeenCalled())
+    expect(vi.mocked(api.editQsoById).mock.calls[0][1]).toMatchObject({ name: 'Ann', txPower: 4.8 })
+  })
+
+  it('a new contact is logged with 2.5 W', async () => {
+    const form = await openForm()
+    enterCall(form)
+    fireEvent.change(power(form), { target: { value: '2.5' } })
+    press(form, /^Log$/)
+    await waitFor(() => expect(api.logQso).toHaveBeenCalled())
+    expect(vi.mocked(api.logQso).mock.calls[0][0]).toMatchObject({ call: 'K1ABC', txPower: 2.5 })
+  })
+
+  it('a new contact is logged on 14.076512 MHz with Enter in the box', async () => {
+    const form = await openForm()
+    enterCall(form)
+    freq(form).focus()
+    typeFreq(form, '14.076512')
+    ;(form as HTMLFormElement).requestSubmit() // what the browser's Enter does
+    await waitFor(() => expect(api.logQso).toHaveBeenCalled())
+    expect(vi.mocked(api.logQso).mock.calls[0][0]).toMatchObject({ band: '20m', freqMhz: 14.076512 })
+  })
+
+  it('CONTROL: a power below nothing is still refused', async () => {
+    const form = await openForm()
+    enterCall(form)
+    fireEvent.change(power(form), { target: { value: '-1' } })
+    press(form, /^Log$/)
+    await new Promise((r) => setTimeout(r, 50))
+    expect(api.logQso).not.toHaveBeenCalled()
+  })
+})

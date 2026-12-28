@@ -552,6 +552,7 @@ export function SettingsRotatorAmpLimits({
                     className="settings-input"
                     type="number"
                     min="0"
+                    step="any"
                     inputMode="decimal"
                     value={form.rotTolAzDeg ?? 2}
                     onChange={(e) => {
@@ -564,6 +565,7 @@ export function SettingsRotatorAmpLimits({
                     className="settings-input"
                     type="number"
                     min="0"
+                    step="any"
                     inputMode="decimal"
                     value={form.rotTolElDeg ?? 2}
                     onChange={(e) => {
@@ -582,6 +584,7 @@ export function SettingsRotatorAmpLimits({
                   <input
                     className="settings-input"
                     type="number"
+                    step="any"
                     inputMode="decimal"
                     value={form.rotCalAzDeg ?? 0}
                     onChange={(e) => {
@@ -593,6 +596,7 @@ export function SettingsRotatorAmpLimits({
                   <input
                     className="settings-input"
                     type="number"
+                    step="any"
                     inputMode="decimal"
                     value={form.rotCalElDeg ?? 0}
                     onChange={(e) => {
@@ -778,7 +782,7 @@ export function SettingsRotatorAmpLimits({
                   className="settings-input"
                   type="number"
                   min="0"
-                  step="1"
+                  step="any"
                   inputMode="decimal"
                   value={form.stationPowerW ?? ''}
                   onChange={(e) => {

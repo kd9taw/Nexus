@@ -3508,7 +3508,7 @@ export function Logbook({
             </label>
             <label className="logbook-field">
               <span>{t('logbook.field.freq.label')}</span>
-              <input className="settings-input" type="number" step="0.0001" value={draft.freq} onChange={(e) => setField('freq', e.target.value)} autoComplete="off" />
+              <input className="settings-input" type="number" step="any" value={draft.freq} onChange={(e) => setField('freq', e.target.value)} autoComplete="off" />
             </label>
             <label className="logbook-field">
               <span>{t('logbook.field.mode.label')}</span>
@@ -3603,6 +3603,7 @@ export function Logbook({
                 className="settings-input"
                 type="number"
                 min="0"
+                step="any"
                 value={draft.txPower}
                 onChange={(e) => setField('txPower', e.target.value)}
                 autoComplete="off"
