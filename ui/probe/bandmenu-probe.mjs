@@ -112,8 +112,8 @@ const HEADING = `(() => { const m = document.querySelector('.band-menu'), h = m.
 const BAR = `(() => { const m = document.querySelector('.band-menu'), w = () => { const c = getComputedStyle(m); return m.offsetWidth - m.clientWidth - parseFloat(c.borderLeftWidth) - parseFloat(c.borderRightWidth) }, now = w(); m.style.scrollbarWidth = 'auto'; const old = w(); m.style.scrollbarWidth = ''; return { now, old } })()`
 /** The open list once it stands still, by the page's own frames: its box and how far it is scrolled. */
 const STILL = `(async () => { let was = ''; for (let i = 0; i < 240; i++) { await new Promise((r) => requestAnimationFrame(r)); const m = document.querySelector('[role="menu"].band-menu'); if (!m || !m.contains(document.activeElement)) continue; const q = m.getBoundingClientRect(), now = [q.left, q.top, q.right, q.bottom, m.scrollTop]; if (q.width && String(now) === was) return now; was = String(now) } return null })()`
-/** What stands at a point: a band row (`ticked` or not), the list between its rows, or something else. */
-const HIT = (x, y) => `(() => { const m = document.querySelector('[role="menu"].band-menu'), t = document.elementFromPoint(${x}, ${y}); if (!t || !m.contains(t)) return 'outside'; const r = t.closest('[role="menuitemradio"]'); return r ? (r.getAttribute('aria-checked') === 'true' ? 'ticked' : 'row') : 'gap' })()`
+/** What stands at a point: a band row (`ticked` or not), the QO-100 row (it opens Satellites, not a band), the list between its rows, or something else. */
+const HIT = (x, y) => `(() => { const m = document.querySelector('[role="menu"].band-menu'), t = document.elementFromPoint(${x}, ${y}); if (!t || !m.contains(t)) return 'outside'; const r = t.closest('[role="menuitemradio"]'); return r?.textContent.includes('QO-100') ? 'satellite' : r ? (r.getAttribute('aria-checked') === 'true' ? 'ticked' : 'row') : 'gap' })()`
 /** How far the list is scrolled, how far it can be, and the row the keyboard is on: its place in the list, its name, and whether it is in sight. */
 const AWAY = `(() => { const m = document.querySelector('[role="menu"].band-menu'); if (!m) return null; const rows = [...m.querySelectorAll('[role="menuitemradio"]')], i = rows.indexOf(document.activeElement), q = m.getBoundingClientRect(), r = rows[i]?.getBoundingClientRect(); return { top: m.scrollTop, end: m.scrollHeight - m.clientHeight, i, n: rows.length, name: rows[i]?.textContent ?? '', seen: !!r && r.top >= q.top - 0.5 && r.bottom <= q.bottom + 0.5 } })()`
 /** Stop TX's own points of the 9 × 5 grid and its centre. */
@@ -189,15 +189,22 @@ async function grid(p, tag) {
   for (let y = t + GRID_PX / 2; y < b - 10; y += GRID_PX) ys.push(y)
   ys.push(b - 1.5)
   const n = { row: 0, ticked: 0, gap: 0, outside: 0 }
+  let satellite = null
   for (const y of ys) for (const x of xs) {
+    // Phone's last row leaves the screen, so it is pressed once, after all the others.
+    if ((await p.evaluate(HIT(x, y))) === 'satellite') { satellite = [x, y]; continue }
     const hit = await pressOne(p, tag, [x, y])
     n[hit] += 1
     // Only the rounded corners of the box are not the list: a press there is a press outside.
     if (hit === 'outside' && !((x < l + 3 || x > r - 3) && (y < t + 3 || y > b - 3))) red(`${tag}: at (${Math.round(x)}, ${Math.round(y)}) something else stands over the list`)
   }
+  if (satellite) {
+    const did = await stopsOf(p, async () => { await click(p, satellite); await sleep(400) })
+    if (!(await closed(p)) || did !== 'none') red(`${tag}: a press on the QO-100 row made the calls ${did} and left the list ${(await closed(p)) ? 'closed' : 'open'}`)
+  }
   if (!n.row || !n.gap) red(`${tag}: the grid met ${n.row} rows and ${n.gap} gaps, so it did not measure both`)
   grids += 1
-  console.log(`bandmenu-probe: ${tag}: ${xs.length} × ${ys.length} presses: ${n.row} on a band, ${n.ticked} on the ticked one, ${n.gap} on no row, ${n.outside} at a rounded corner`)
+  console.log(`bandmenu-probe: ${tag}: ${xs.length} × ${ys.length} presses: ${n.row} on a band, ${n.ticked} on the ticked one, ${n.gap} on no row, ${n.outside} at a rounded corner${satellite ? ', 1 on the QO-100 row' : ''}`)
 }
 
 /** Every way to scroll the open list. */
