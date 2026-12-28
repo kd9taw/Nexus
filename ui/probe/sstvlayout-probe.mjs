@@ -28,6 +28,9 @@
 //      parked header, strip and bar, and the readouts were under the header wherever the pane was scrolled to.
 //      On the supported screens only: the xs windows are dragged smaller than any (a 900×600 window at 175 % leaves
 //      the shell 179 px under the top bar and the nav row, less the strip and the bar), and are printed there.
+//   7. ✎ BRINGS A CLOSED COMPOSER BACK (2026-12-28): the composer closed with its own ✕ and ✎ clicked on a gallery picture,
+//      each with a real mouse click, the composer is on screen with that picture on its canvas, the canvas topmost at
+//      its centre, and neither stop control has moved. From the comfort floor up.
 //   And it prints whether the composer reads sideways or stacked at each size. It PRINTS, and does not fail on, the
 //   strip's Stop TX under a bar grown by its alert on a small window at a large zoom (the bar's own Stop stays on
 //   screen and is checked): the strip and the bar are not this layout's, and main does the same there. sm and xs
@@ -266,6 +269,19 @@ const INSET = `(async () => {
   return false
 })()`
 
+/** Check 7: the point to click for an element, scrolled to; and what stands on screen once ✎ was clicked. */
+const POINT = (sel) => `(async () => { const e = document.querySelector(${JSON.stringify(SEL)} + ' ' + ${JSON.stringify(sel)}); if (!e) return null
+  e.scrollIntoView({ block: 'nearest' }); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+  const q = e.getBoundingClientRect(); return { x: q.left + q.width / 2, y: q.top + q.height / 2 } })()`
+const COMPOSER = `(() => {
+  const c = document.querySelector(${JSON.stringify(SEL)} + ' [data-pane="txcompose"] .sstv-tx-preview')
+  if (!c) return { pane: document.querySelector(${JSON.stringify(SEL)} + ' [data-pane="txcompose"]') != null }
+  const q = c.getBoundingClientRect(), t = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2)
+  const d = c.width && c.height ? c.getContext('2d').getImageData(0, 0, c.width, c.height).data : []
+  let ink = false; for (let i = 3; i < d.length && !ink; i += 4) ink = d[i] !== 0
+  return { pane: true, ink, seen: t != null && c.parentElement.contains(t) }
+})()`
+
 const cacheDir = await mkdtemp(join(tmpdir(), 'nexus-sstvlayout-probe-'))
 const server = await createServer({
   root: UI, configFile: join(UI, 'vite.config.ts'), cacheDir, logLevel: 'warn', plugins: [swap],
@@ -375,6 +391,20 @@ async function run([cls, W, H, scale, D = 1], lang, plant = null) {
       const back = await evaluate(`Math.round(${stage}.getBoundingClientRect().height)`)
       return { at: at.h, grown, back, travel }
     })()
+    if (!belowFloor([cls, W, H])) {
+      const click = async (sel) => {
+        const at = await evaluate(POINT(sel))
+        if (!at) return false
+        for (const type of ['mousePressed', 'mouseReleased']) await call('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 })
+        await sleep(600)
+        return true
+      }
+      const closed = (await click('[data-pane="txcompose"] .pane-head .cockpit-pane-acts > button:last-child')) && !(await evaluate(COMPOSER)).pane
+      const before = await settle()
+      await click('.sstv-thumb-edit')
+      const got = await evaluate(COMPOSER)
+      m.pen = { closed, ...got, stops: JSON.stringify(await settle()) === JSON.stringify(before) }
+    }
     return m
   } finally {
     await browser.call('Target.closeTarget', { targetId })
@@ -403,6 +433,10 @@ function reds(name, m, best = false) {
   for (const r of m.reach.alarms) out.push(`${name}: ${r}`)
   if (m.reach.sideways) out.push(`${name}: ${m.reach.sideways}`)
   if (m.vp !== 'xs' && m.metersWhole?.pane && !m.metersWhole.found) out.push(`${name}: the meters pane (${m.metersWhole.h} px) is never on screen whole with its readouts, at any scroll (header pin ${m.metersWhole.pin})`)
+  if (!m.pen?.closed) out.push(`${name}: the composer could not be closed with its ✕`)
+  else if (!m.pen.pane) out.push(`${name}: ✎ did not bring the closed composer back`)
+  else if (!m.pen.ink || !m.pen.seen) out.push(`${name}: ✎ brought the composer back ${m.pen.ink ? 'off screen or covered' : 'without the picture'}`)
+  if (m.pen && !m.pen.stops) out.push(`${name}: a stop control moved as ✎ brought the composer back`)
   if (m.divider.none) out.push(`${name}: no waterfall divider`)
   // sm and xs hide every divider in the app (styles.css, the narrow-window rule), SSTV's included, as before.
   else if (m.divider.hidden) { if (!['xs', 'sm'].includes(m.vp)) out.push(`${name}: the waterfall divider is hidden at ${m.vp}`) }
