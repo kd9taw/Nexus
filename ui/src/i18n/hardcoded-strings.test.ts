@@ -519,6 +519,7 @@ const MIGRATED = [
   'components/CountryExclude.tsx',
   'components/RoamPanel.tsx',
   'alerts.ts',
+  'alertClips.ts',
   // Batch 6 (2026-08-18) — POTA/SOTA, Field Day and the Settings ▸ Contesting sections that
   // set them up. The whole review here is the units rule, and it lands on the EXCHANGE: park
   // and summit references (K-1234, W7A/MN-001), ARRL/RAC section codes and their division

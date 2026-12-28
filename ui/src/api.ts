@@ -6,7 +6,7 @@
 
 import type { RemoteStationAction, RemoteStationStatus } from './remote-native/types'
 import { pollSingleFlight } from './singleFlight'
-import { setSoundsOnAir, setSoundsOutputRefused } from './alerts'
+import { setHoldsAsk, setSoundsOnAir, setSoundsOutputRefused, type SoundClip } from './alerts'
 import { isOnAir } from './types'
 import { t } from './i18n'
 import { isStreamInput } from './remote-native/stream-input'
@@ -5857,6 +5857,19 @@ export async function playJs8SoundHere(event: string, file: string | null, route
   return invoke<{ fileRefused: string | null }>('play_js8_sound', { event, file, device: route?.device ?? null, txDevices: route?.txDevices ?? null })
 }
 
+/** The samples of the operator's own WAV file for an alert sound (`alert_sound_samples`,
+ *  src-tauri/src/js8_sounds.rs): one Settings holds or the picker returned. Plays nothing; rejects
+ *  with why it cannot be played, by the names JS8's files use. */
+export async function alertSoundSamples(file: string): Promise<SoundClip> {
+  return invoke<SoundClip>('alert_sound_samples', { file })
+}
+
+/** `words` in this computer's own voice for `lang`, as samples (`alert_speech_samples`,
+ *  src-tauri/src/speech.rs). Plays nothing; rejects 'noVoice' or 'failed'. */
+export async function alertSpeechSamples(words: string, lang: string): Promise<SoundClip> {
+  return invoke<SoundClip>('alert_speech_samples', { words, lang })
+}
+
 /** Where Settings' Test plays a JS8 sound before Save: the form's output ('' = the system default),
  *  refused against the form's TX audio devices as well as the saved ones. */
 export interface Js8SoundRoute {
@@ -6634,20 +6647,28 @@ export function subscribeSnapshot(fn: (snap: AppSnapshot) => void): () => void {
   const stopSnapshots = pollSingleFlight(
     'snapshot',
     300,
-    (owns) =>
-      invoke<AppSnapshot>('get_snapshot')
+    (owns) => {
+      const askedAt = performance.now()
+      return invoke<AppSnapshot>('get_snapshot')
         .then((snap) => {
           if (!owns()) return
-          if (snap?.radio) setSoundsOnAir(isOnAir(snap.radio))
+          if (snap?.radio) setSoundsOnAir(isOnAir(snap.radio), askedAt, isOnAir({ ...snap.radio, rigKeyed: false }))
           fn(snap)
         })
-        .catch(() => {}),
+        .catch(() => {})
+    },
     { leading: false },
   )
   const stopOutputCheck = watchSoundOutput()
+  // A file or a voice needs both answers fresher than these polls give them.
+  const stopAsk = setHoldsAsk(() => {
+    stopSnapshots.now()
+    stopOutputCheck?.now()
+  })
   return () => {
+    stopAsk()
     stopSnapshots()
-    stopOutputCheck()
+    stopOutputCheck?.()
   }
 }
 
@@ -6662,15 +6683,16 @@ const SOUND_OUTPUT_CHECK_MS = 5000
  * Only in the desktop shell: a browser plays on the computer at hand, which has no TX device of
  * the station's.
  */
-function watchSoundOutput(): () => void {
-  if (!isTauri()) return () => {}
+function watchSoundOutput(): ReturnType<typeof pollSingleFlight> | null {
+  if (!isTauri()) return null
   setSoundsOutputRefused('unknown')
-  return pollSingleFlight('sound-output', SOUND_OUTPUT_CHECK_MS, (owns) =>
-    invoke<string | null>('ui_sounds_refused').then(
-      (why) => owns() && setSoundsOutputRefused(why ?? null),
+  return pollSingleFlight('sound-output', SOUND_OUTPUT_CHECK_MS, (owns) => {
+    const askedAt = performance.now()
+    return invoke<string | null>('ui_sounds_refused').then(
+      (why) => owns() && setSoundsOutputRefused(why ?? null, askedAt),
       () => owns() && setSoundsOutputRefused('unknown'),
-    ),
-  )
+    )
+  })
 }
 
 /** Fetch the next waterfall row (a real Spectrum from the core). */

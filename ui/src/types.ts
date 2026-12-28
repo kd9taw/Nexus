@@ -6888,6 +6888,10 @@ export interface Settings {
   /** #637: the tone chosen per sound, keyed by `SOUND_IDS` with a value from `SOUND_TONES`
    *  (alerts.ts). A sound not in it, or a tone this build does not know, plays the standard tone. */
   soundTones?: Record<string, string>
+  /** The operator's own WAV file for an alert sound or cue (#637), by the sound's name; it plays
+   *  while that sound's `soundTones` entry is `file`. Paths on this computer: the Remote page and a
+   *  computer driving the station never have them. */
+  soundFiles?: Record<string, string>
   /** #637: whether someone calling you beeps as well as popping up. Absent is on, as it always
    *  was; the alert itself is `alertMyCall`. */
   alertMyCallSound?: boolean

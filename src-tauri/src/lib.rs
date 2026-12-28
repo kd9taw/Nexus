@@ -117,6 +117,7 @@ mod lan_client;
 /// caller holds (SPEC-2 v2 §3).
 mod log_by_id;
 mod log_copy;
+mod speech;
 
 /// The question at the start when the folder the log is kept in, or the log in it, is gone.
 mod log_folder;
@@ -21961,10 +21962,11 @@ fn settings_read(
     // From afar the stored keys stay at the shack: blanked, with whether each is saved.
     let saved_at_the_station =
         command_dispatch::withhold_the_shacks_secret_settings(&mut s, afar, watched);
-    // From afar no path on the shack's disk goes: the computer driving it plays JS8's built-in
-    // tones (`client_mode`), and the save from afar keeps the shack's own files.
+    // From afar no path on the shack's disk goes: the computer driving it plays the built-in
+    // tones (JS8's in `client_mode`, the alerts' in the window), and the save from afar keeps the shack's own files.
     if afar.is_some() {
         s.js8_sound_files.clear();
+        s.sound_files.clear();
     }
     // The Cloudlog key is write-only and never sent to the frontend. It now serializes while
     // a legacy plaintext key is pending keychain migration (so a save cannot drop it — round
@@ -23467,6 +23469,25 @@ mod contest_session_tests {
             None,
             "a profile the station has none of"
         );
+    }
+
+    /// ★ NOR THE FILES THE STATION PLAYS FOR ITS ALERTS: a backup that names one never lands it.
+    #[test]
+    fn restoring_a_backup_never_takes_its_alert_sound_files() {
+        let (_, profiles, _) = restored_at_the_station("restore-alert-sounds", |s| {
+            s.insert(
+                "soundFiles".into(),
+                serde_json::json!({ "myCall": "\\\\elsewhere\\share\\call.wav" }),
+            );
+            s.insert("soundTones".into(), serde_json::json!({ "myCall": "file" }));
+        });
+        for name in ["Home", "Away"] {
+            assert_eq!(profiles[name].get("soundFiles"), None, "{name}");
+            assert_eq!(
+                profiles[name]["soundTones"]["myCall"], "file",
+                "CONTROL: the rest of {name} lands"
+            );
+        }
     }
 
     /// ★ A BACKUP THAT CARRIES NO PATHS AT ALL leaves the station's as they are: a missing TQSL
@@ -26664,11 +26685,16 @@ fn export_settings_bundle(
     settings_bundle(&state, ui_state, afar.as_ref())
 }
 
-/// The settings that hold a path on the station's own disk: the TQSL program and JS8's sound
-/// files. Each voice-keyer slot's recording (`voiceMessages[].file`) is one too, and goes with
+/// The settings that hold a path on the station's own disk: the TQSL program and the sound
+/// files of JS8 and of the alerts. Each voice-keyer slot's recording (`voiceMessages[].file`) is one too, and goes with
 /// them ([`without_station_paths`]). ⛔ With them, though it is no path, the leave for other
 /// computers to send WSJT-X requests that can arm TX: a backup can never turn it on.
-const STATION_PATHS: [&str; 3] = ["tqslPath", "js8SoundFiles", "wsjtxUdpAcceptOtherComputers"];
+const STATION_PATHS: [&str; 4] = [
+    "tqslPath",
+    "js8SoundFiles",
+    "soundFiles",
+    "wsjtxUdpAcceptOtherComputers",
+];
 
 /// ⛔ The station's transmit safety, which a restore keeps as the station has it, in its settings
 /// and in each saved profile of the same name, as it keeps [`STATION_PATHS`]
@@ -65567,6 +65593,8 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         js8_sounds::pick_js8_sound_file,
         js8_sounds::play_js8_sound,
         js8_sounds::ui_sounds_refused,
+        js8_sounds::alert_sound_samples,
+        speech::alert_speech_samples,
         set_area,
         qso_resend,
         clear_dx_call,
@@ -89884,9 +89912,13 @@ mod secrets_toward_remote_tests {
         shack
             .js8_sound_files
             .insert("cq".into(), "C:\\Shack\\Sounds\\cq.wav".into());
+        shack
+            .sound_files
+            .insert("myCall".into(), "C:\\Shack\\Sounds\\call.wav".into());
         let read = serde_json::to_value(settings_read(&shack, Some(&afar), false)).unwrap();
         assert_eq!(read["js8SoundFiles"], serde_json::json!({}), "from afar");
-        assert!(!read.to_string().contains("cq.wav"), "from afar: {read}");
+        assert_eq!(read["soundFiles"], serde_json::json!({}), "from afar");
+        assert!(!read.to_string().contains(".wav"), "from afar: {read}");
         let own = serde_json::to_value(settings_read(&shack, None, false)).unwrap();
         assert_eq!(
             own["js8SoundFiles"],
@@ -89896,7 +89928,8 @@ mod secrets_toward_remote_tests {
         let mut save = settings_read(&shack, Some(&afar), false).settings;
         command_dispatch::keep_the_shacks_settings(&shack, &mut save, Some(&afar));
         assert_eq!(
-            save.js8_sound_files, shack.js8_sound_files,
+            (&save.js8_sound_files, &save.sound_files),
+            (&shack.js8_sound_files, &shack.sound_files),
             "a save from afar keeps the station's"
         );
     }

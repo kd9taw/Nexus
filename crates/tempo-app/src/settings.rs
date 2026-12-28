@@ -4101,6 +4101,12 @@ pub struct Settings {
     /// does not know loads and saves untouched and plays as the standard tone.
     #[serde(default)]
     pub sound_tones: std::collections::BTreeMap<String, String>,
+    /// The operator's own WAV file for each alert sound and cue (#637): the sound's name to a path
+    /// on this station's disk. Empty by default. A sound plays its file only while its entry in
+    /// `sound_tones` is `file`. Like `js8_sound_files`, it never leaves the station, and a save
+    /// from afar or a restored backup never changes it.
+    #[serde(default)]
+    pub sound_files: std::collections::BTreeMap<String, String>,
     /// Whether someone calling you beeps as well as popping up (#637). On by default and for a
     /// file from before the field, as it always was; the alert itself is `alert_my_call`, decided
     /// at the station, and this only silences its sound in the UI.
@@ -8306,6 +8312,7 @@ impl Default for Settings {
             sound_log_prompt: false,
             sound_volume_pct: default_sound_volume_pct(),
             sound_tones: std::collections::BTreeMap::new(),
+            sound_files: std::collections::BTreeMap::new(),
             alert_my_call_sound: true,
             alert_new_sound: true,
             alert_cq_sound: true,
@@ -15669,6 +15676,7 @@ mod tests {
         let s = Settings::default();
         assert_eq!(s.sound_volume_pct, 100, "ships at the level it always had");
         assert!(s.sound_tones.is_empty(), "no tone chosen");
+        assert!(s.sound_files.is_empty(), "no file chosen");
         assert!(
             s.alert_my_call_sound
                 && s.alert_new_sound
@@ -15680,6 +15688,7 @@ mod tests {
         for wire in [
             "\"soundVolumePct\":100",
             "\"soundTones\":{}",
+            "\"soundFiles\":{}",
             "\"alertMyCallSound\":true",
             "\"alertNewSound\":true",
             "\"alertCqSound\":true",
@@ -15696,6 +15705,7 @@ mod tests {
         let old = Settings::load(&path);
         assert_eq!(old.sound_volume_pct, 100, "an old file changed the volume");
         assert!(old.sound_tones.is_empty(), "an old file chose a tone");
+        assert!(old.sound_files.is_empty(), "an old file chose a file");
         assert!(
             old.alert_my_call_sound
                 && old.alert_new_sound
@@ -15712,6 +15722,9 @@ mod tests {
         chosen.sound_volume_pct = 40;
         chosen.sound_tones.insert("myCall".into(), "high".into());
         chosen.sound_tones.insert("cq".into(), "kazoo".into());
+        chosen
+            .sound_files
+            .insert("cq".into(), "C:\\Sounds\\cq.wav".into());
         chosen.alert_my_call_sound = false;
         chosen.alert_new_sound = false;
         chosen.alert_cq_sound = false;
@@ -15722,6 +15735,10 @@ mod tests {
         assert_eq!(
             back.sound_tones, chosen.sound_tones,
             "the tones did not survive"
+        );
+        assert_eq!(
+            back.sound_files, chosen.sound_files,
+            "the files did not survive"
         );
         assert!(
             !back.alert_my_call_sound
@@ -15750,6 +15767,7 @@ mod tests {
         for key in [
             "soundVolumePct",
             "soundTones",
+            "soundFiles",
             "alertMyCallSound",
             "alertNewSound",
             "alertCqSound",
