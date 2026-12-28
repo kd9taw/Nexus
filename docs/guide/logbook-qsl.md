@@ -61,7 +61,7 @@ it comes back at the next start.
   change to a contact that was changed in the other window meanwhile, Nexus refuses it and says so.
 - Columns and saved filters are shared: a change in one window reaches the other. The search, the
   filter in use and the sort are each window's own.
-- **Log QSO** can stay open: its band, its frequency and the mode Nexus has the radio in are
+- **Log QSO** can stay open: its band, its frequency and its mode are
   followed until you type a call or change one of the three yourself (see [Add or edit a QSO by hand](#add-or-edit-a-qso-by-hand)).
 - `Esc` in this window does not stop a transmission. Use **Stop TX** in the main window.
 
@@ -266,7 +266,8 @@ open. It seeds the draft from **what you were actually running**: log a contact 
 accidental "FT8" voice contacts. In Phone it is SSB, FM or AM, whichever Nexus has put the radio
 in: by the Mode panel, Settings, a memory, a repeater, a satellite or Remote, and SSB again when a
 band change ends FM. A mode you turn at the radio itself is not taken up, so change it in the
-**Mode** box. While the form is open, the band, frequency and mode are followed until you type a
+**Mode** box. Do the same when you tune a repeater, or work a satellite by voice, straight from FT8, CW
+or another mode without opening Phone: the form then still starts on that other mode. While the form is open, the band, frequency and mode are followed until you type a
 call or change one of the three yourself. What you type in those three stays for
 every contact you log after it, until you leave the Logbook or close its window. If you type a call,
 change band on the radio and then type another call over it, the contact is logged on the band the
