@@ -1817,7 +1817,8 @@ export function Logbook({
   // page has not landed is a placeholder, which holds the focus until it does.
   const keysId = useId()
   const [focusKey, setFocusKey] = useState<string | null>(null)
-  const [focusTo, setFocusTo] = useState<number | null>(null)
+  /** Where the keyboard is going: a place in the list, or a contact by its key wherever it is by then. */
+  const [focusTo, setFocusTo] = useState<number | string | null>(null)
   /** The row whose pencil opened the form (the keyboard goes back to it when it closes), and
    *  whether the keyboard is still to go INTO the form. */
   const formFromGrid = useRef<string | null>(null)
@@ -1867,12 +1868,12 @@ export function Logbook({
       } else dockKept.current = next.key
     })
   }
-  /** Close the panel, and put the keyboard on the contact's row; with that row scrolled out of the list, on the
-   *  first row in view, so closing leaves the list on what is being read. */
+  /** Close the panel; the keyboard goes to the contact's row (the effect on `dockClosed`, below). With unsaved
+   *  typing the card asked first, and this runs on the answer: the rows may have moved since the ✕ was pressed, so
+   *  no place in the list is taken here, and the typing is dropped, so nothing asks about it again. */
   const closeDock = () => {
-    const at = virtualRows.find((v) => rowAt(v.index)?.key === docked?.key) ?? firstSeen
-    setDockClosed((at && rowAt(at.index)?.key) ?? '')
-    if (at) moveFocus(at.index)
+    dockDirty.current = false
+    setDockClosed(docked?.key ?? '')
   }
   /** The docked card's own contact read again (after its save, or an Undo in its History), or another of the
    *  call's contacts shown on it. */
@@ -1896,8 +1897,9 @@ export function Logbook({
     // Once the card is drawn for this contact: its first box, without scrolling the page under it.
     requestAnimationFrame(() => dockEl.current?.querySelector<HTMLElement>('.contact-card input:not([readonly])')?.focus({ preventScroll: true }))
   }
-  /** Put the keyboard on row `index`: seen whole, then focused once drawn (the effect below). */
-  const moveFocus = (index: number) => {
+  /** Put the keyboard on row `index`: seen whole, then focused once drawn (the effect below). With `key`, on that
+   *  contact's row, should the list move before the focus is given. */
+  const moveFocus = (index: number, key?: string) => {
     const el = scrollRef.current
     const item = rowVirtualizer.measurementsCache[index]
     if (el && item) {
@@ -1910,7 +1912,7 @@ export function Logbook({
         rowVirtualizer.scrollOffset = el.scrollTop // drawn there by the next render, not a frame on
       }
     }
-    setFocusTo(index)
+    setFocusTo(key ?? index)
   }
   // A CONTACT CONFIRMED UNDER THE UNCONFIRMED-ONLY CHIP SAYS IT LEFT THE LIST (#623). Marking a card
   // received — from the row's QSL menu, the edit form or the contact card — confirms the contact, so
@@ -2014,7 +2016,11 @@ export function Logbook({
     stickyH.current = scrollRef.current?.querySelector<HTMLElement>('.log-sticky')?.offsetHeight ?? 0
     const wrap = rowsWrapRef.current
     if (focusTo === null || !wrap) return
-    const at = Math.min(focusTo, listTotal - 1)
+    const at = typeof focusTo === 'string' ? virtualRows.find((v) => rowAt(v.index)?.key === focusTo)?.index : Math.min(focusTo, listTotal - 1)
+    if (at === undefined) {
+      setFocusTo(null)
+      return
+    }
     if (focusAfter.current !== null && rowAt(at)?.key === focusAfter.current) return
     focusAfter.current = null
     const el = ([...wrap.children] as HTMLElement[]).find((c) => c.dataset.index === String(at))
@@ -2028,6 +2034,18 @@ export function Logbook({
     el.focus({ preventScroll: true })
     if (!el.classList.contains('placeholder')) setFocusTo(null)
   })
+  // The panel closed: the keyboard goes to its contact's row, as the list has it now. With that row scrolled out of
+  // the list, or gone from it, to the first row in view, so closing leaves the list on what is being read.
+  useLayoutEffect(() => {
+    if (dockClosed === null) return
+    const at = virtualRows.find((v) => rowAt(v.index)?.key === dockClosed) ?? firstSeen
+    const key = at && rowAt(at.index)?.key
+    if (!at || !key) return
+    // Named first, so that row taking the keyboard does not open the panel.
+    if (key !== dockClosed) setDockClosed(key)
+    else moveFocus(at.index, key)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- on the panel closing only
+  }, [dockClosed])
   // A row's pencil: the keyboard goes into the form, and back to that row when it closes.
   useEffect(() => {
     if (showForm && formWanted.current) {
