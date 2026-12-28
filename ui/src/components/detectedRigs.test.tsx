@@ -99,19 +99,35 @@ beforeEach(() => {
   api.get('getAudioDevices').mockImplementation(async () => ({ input: [], output: [] }))
   api.get('tciProbe').mockImplementation(async () => ({ host: '', resolved: true, tried: [], found: null }))
   api.get('detectRigs').mockImplementation(async () => found)
-  api.get('probeCatPorts').mockClear()
+  for (const name of ['probeCatPorts', 'testCat', 'setSettings', 'updateRadioProfile']) api.get(name).mockClear()
+  onApply.mockClear()
+  onTestCat.mockClear()
 })
 afterEach(() => cleanup())
+
+const onApply = vi.fn()
+const onTestCat = vi.fn(async (_draft: unknown) => ({ ok: true, detail: 'the radio answered' }))
+const onProveTx = vi.fn()
 
 const flat = (el: Element) => (el.textContent ?? '').replace(/\s+/g, ' ').trim()
 
 /** Opens the screen on its detect list; the answer scans again and gives the rows on screen. */
-async function openWizard() {
-  render(<SetupWizard settings={structuredClone(station) as never} onApply={vi.fn()} onTestCat={vi.fn() as never} onSkip={vi.fn()} />)
+async function openWizard(on: Record<string, unknown> = {}) {
+  render(
+    <SetupWizard
+      settings={structuredClone({ ...station, ...on }) as never}
+      onApply={onApply}
+      onTestCat={onTestCat as never}
+      onProveTx={onProveTx}
+      onSkip={vi.fn()}
+    />,
+  )
   fireEvent.click(screen.getByRole('button', { name: /Next/ })) // → rig step
   return () => scan(/Detect my radio/, '.wizard-detect-row')
 }
-async function openSettings() {
+async function openSettings(on: Record<string, unknown> = {}) {
+  const held = { ...station, ...on, radios: [{ ...RADIO, ...on }] }
+  api.get('getSettings').mockImplementation(async () => structuredClone(held))
   render(
     <SettingsPanel
       activeRadioId={0}
@@ -210,6 +226,130 @@ describe('a detected USB device, as the operator reads it', () => {
     await (await openSettings())()
     cleanup()
     await (await openWizard())()
+    expect(api.get('probeCatPorts')).not.toHaveBeenCalled()
+  })
+})
+
+// A ROW WHOSE MODEL USB DOES NOT TELL. The click fills in its port and asks for the model. It never
+// starts Auto-test, which opens every USB port, a radio's keying port too.
+const BARE = 'a bare CP2102 cable'
+const MODELS = [[3073, 'Icom IC-7300'], [1042, 'Yaesu FTDX10'], [1035, 'Yaesu FT-991']]
+const HELD = { serialPort: 'COM9', baud: 115200, rigModel: 3073, rigModelName: 'Icom IC-7300', pttMethod: 'cat' }
+
+describe('a click on a radio whose model is not known', () => {
+  beforeEach(() => {
+    api.get('getRigModels').mockImplementation(async () => MODELS)
+  })
+  const testCat = () => screen.getByRole('button', { name: /Test CAT/ }) as HTMLButtonElement
+  const draft = async () => {
+    fireEvent.click(testCat())
+    await waitFor(() => expect(onTestCat).toHaveBeenCalledTimes(1))
+    return onTestCat.mock.calls[0][0] as Record<string, unknown>
+  }
+  const rate = () => (screen.getByRole('combobox', { name: /^Baud/ }) as HTMLSelectElement).value
+  const port = () => (document.querySelector('input[list="serial-port-list"]') as HTMLInputElement).value
+
+  const SCREENS = [
+    {
+      name: 'the Setup wizard',
+      open: openWizard,
+      click: (row: HTMLElement) => fireEvent.click(row),
+      models: () => screen.getByLabelText(/Which radio is this/) as HTMLSelectElement,
+      says: /Pick your model, then press ⚡ Test CAT\./,
+    },
+    {
+      name: 'Settings',
+      open: openSettings,
+      click: (row: HTMLElement) => fireEvent.click(within(row).getByRole('button', { name: 'Use this' })),
+      models: () => screen.getByRole('combobox', { name: 'Rig Model' }) as HTMLSelectElement,
+      says: /Pick your model, then press Apply and test\./,
+    },
+  ]
+  for (const s of SCREENS) {
+    for (const [what, id] of [['a two-port Yaesu', 'FTDX10'], ['a bare cable', BARE]] as const) {
+      it(`${s.name}: ${what}: the port, the one sentence, and nothing opened`, async () => {
+        list(id)
+        const [row] = await (await s.open())()
+        s.click(row)
+        expect((await screen.findAllByText(s.says)).length).toBeGreaterThan(0)
+        expect(api.get('probeCatPorts')).not.toHaveBeenCalled()
+        expect(api.get('testCat')).not.toHaveBeenCalled()
+        expect(api.get('setSettings')).not.toHaveBeenCalled()
+        expect(onTestCat).not.toHaveBeenCalled()
+        // No test without a model, and the keyboard is on the list that asks for it.
+        expect(testCat().disabled).toBe(true)
+        expect(document.activeElement).toBe(s.models())
+        // A pick lets the test go, and the sentence goes with it.
+        await waitFor(() => expect(within(s.models()).getByText(/FTDX10/)).toBeTruthy())
+        fireEvent.change(s.models(), { target: { value: '1042' } })
+        expect(testCat().disabled).toBe(false)
+        expect(screen.queryByText(s.says)).toBeNull()
+        // Auto-test is still there, as a button of its own.
+        fireEvent.click(screen.getByRole('button', { name: /Auto-test/ }))
+        await waitFor(() => expect(api.get('probeCatPorts')).toHaveBeenCalledTimes(1))
+      })
+    }
+  }
+
+  it('the Setup wizard: the model and speed of the radio set up on another port go, on this page only', async () => {
+    list('FTDX10')
+    const [row] = await (await openWizard(HELD))()
+    fireEvent.click(row)
+    expect(screen.getByText(/Selected: radio on COM5 @ 38400 baud/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Prove TX/ }), 'it would save a radio with no model and key it').toBeNull()
+    expect(onApply).not.toHaveBeenCalled()
+    await waitFor(() => expect(within(SCREENS[0].models()).getByText(/FTDX10/)).toBeTruthy())
+    fireEvent.change(SCREENS[0].models(), { target: { value: '1042' } })
+    expect(screen.getByRole('button', { name: /Prove TX/ }), 'CONTROL: offered again').toBeTruthy()
+    expect(await draft()).toMatchObject({ serialPort: 'COM5', rigModel: 1042, baud: 38400 })
+  })
+
+  it('Settings: the same, and Discard returns the radio as it was', async () => {
+    list('FTDX10')
+    const [row] = await (await openSettings(HELD))()
+    expect([port(), SCREENS[1].models().value, rate()], 'precondition').toEqual(['COM9', '3073', '115200'])
+    SCREENS[1].click(row)
+    expect([port(), SCREENS[1].models().value, rate()]).toEqual(['COM5', '0', '38400'])
+    // Narrowed to the maker it looks like.
+    expect([...SCREENS[1].models().options].map((o) => o.value)).toEqual(['0', '1042', '1035'])
+    expect(api.get('setSettings')).not.toHaveBeenCalled()
+    expect(api.get('updateRadioProfile')).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
+    expect([port(), SCREENS[1].models().value, rate()]).toEqual(['COM9', '3073', '115200'])
+  })
+
+  it('Settings: a radio reached over the network is changed to the serial port that was clicked', async () => {
+    list('FTDX10')
+    const [row] = await (await openSettings({ ...HELD, serialPort: '', rigConn: 'network', rigAddr: '127.0.0.1:5002', rigModel: 2036 }))()
+    SCREENS[1].click(row)
+    expect([port(), SCREENS[1].models().value]).toEqual(['COM5', '0'])
+  })
+
+  it('a second click on the same row keeps the model picked since the first', async () => {
+    list('FTDX10')
+    for (const s of SCREENS) {
+      const [row] = await (await s.open())()
+      s.click(row)
+      await waitFor(() => expect(within(s.models()).getByText(/FTDX10/)).toBeTruthy())
+      fireEvent.change(s.models(), { target: { value: '1042' } })
+      s.click(row)
+      expect(s.models().value, s.name).toBe('1042')
+      expect(testCat().disabled, s.name).toBe(false)
+      cleanup()
+    }
+  })
+
+  it('Settings: Test CAT after the pick saves the chosen port and searches no other', async () => {
+    list('FTDX10')
+    api.get('testCat').mockImplementation(async () => ({ ok: true, detail: 'the radio answered' }))
+    const [row] = await (await openSettings(HELD))()
+    SCREENS[1].click(row)
+    fireEvent.change(SCREENS[1].models(), { target: { value: '1042' } })
+    fireEvent.click(testCat())
+    await waitFor(() => expect(api.get('testCat')).toHaveBeenCalledTimes(1))
+    const sent = [...api.get('setSettings').mock.calls, ...api.get('updateRadioProfile').mock.calls].map((c) => JSON.stringify(c))
+    expect(sent.length).toBeGreaterThan(0)
+    expect(sent.join()).toContain('"serialPort":"COM5"')
     expect(api.get('probeCatPorts')).not.toHaveBeenCalled()
   })
 })

@@ -28771,7 +28771,7 @@ fn detect_rigs(state: State<'_, SharedEngine>) -> Vec<DetectedRigDto> {
             .into_iter()
             .zip(&ports)
             .map(|(r, port)| {
-                let known = settings.radio_on(&port.port_name, &present);
+                let known = settings.radio_on(&port.port_name, r.suggested_model, &present);
                 // What the operator set up fills in a model USB does not name.
                 let known_model = known
                     .filter(|k| k.rig_model > 0 && r.suggested_model.is_none())

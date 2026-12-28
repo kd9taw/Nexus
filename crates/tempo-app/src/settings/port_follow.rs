@@ -415,9 +415,19 @@ impl Settings {
     /// The radio already set up on the device at `port`: the one whose CAT port was that device
     /// when Nexus last saw it, wherever it is plugged in now. By the device's own serial number;
     /// without one, only while it still sits at the saved port and looks the same. Reads
-    /// `present` only; opens nothing and changes nothing.
-    pub fn radio_on(&self, port: &str, present: &[PresentPort]) -> Option<&super::RadioProfile> {
+    /// `present` only; opens nothing and changes nothing. `usb_model` is the Hamlib model USB
+    /// names there, if any.
+    pub fn radio_on(
+        &self,
+        port: &str,
+        usb_model: Option<u32>,
+        present: &[PresentPort],
+    ) -> Option<&super::RadioProfile> {
         self.radios.iter().find(|r| {
+            // USB names another model: another radio, whatever else looks the same.
+            if usb_model.is_some_and(|m| r.rig_model != 0 && r.rig_model != m) {
+                return false;
+            }
             let saved = r.serial_port.trim();
             let Some(was) = self.identity_of(saved).filter(|_| r.cat_is_serial()) else {
                 return false;
@@ -627,7 +637,7 @@ mod tests {
         let mut s = ft891_station();
         s.radios[0].name = "Shack rig".into();
         let on = |s: &Settings, port: &str, here: &[PresentPort]| {
-            s.radio_on(port, here).map(|r| r.name.clone())
+            s.radio_on(port, None, here).map(|r| r.name.clone())
         };
         let known = Some("Shack rig".to_string());
         let here = cp2105("COM5", "COM6");
@@ -657,6 +667,20 @@ mod tests {
         assert_eq!(on(&s, "COM5", &bare), known);
         assert_eq!(on(&s, "COM9", &bare), None);
         assert_eq!(on(&s, "COM9", &bare[1..]), None);
+
+        // Windows shows every Icom's serial number as "IC", so another Icom at the saved port looks
+        // the same. A model USB names decides: another model is another radio.
+        s.radios[0].rig_model = 3073;
+        let usb_model = |s: &Settings, m| s.radio_on("COM5", m, &bare).map(|r| r.name.clone());
+        assert_eq!(usb_model(&s, Some(3078)), None);
+        assert_eq!(usb_model(&s, Some(3073)), known);
+        assert_eq!(usb_model(&s, None), known);
+        s.radios[0].rig_model = 0;
+        assert_eq!(
+            usb_model(&s, Some(3078)),
+            known,
+            "no model set: nothing to differ from"
+        );
 
         // A radio reached over the network has no serial port, whatever an old one was.
         s.radios[0].rig_conn = "tci".into();

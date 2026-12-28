@@ -9125,8 +9125,6 @@ export const EN = {
   'settings.detect.unknownRadio': 'radio',
   'settings.detect.applied.interface':
     'Filled in {{device}} on {{port}}. Now pick your Rig Model, then press Apply and test',
-  'settings.detect.applied.identifying':
-    'Applied {{device}} on {{port}} — identifying via Auto-test…',
   'settings.detect.applied.review': 'Applied {{device}} on {{port}}: check it, then press Apply and test',
   // ⚠️ The port numbers (5002, 60001) are what the operator types into SmartSDR CAT and into
   // Network Address. They are dial settings, not prose, and stay exactly as written.
@@ -9423,6 +9421,7 @@ export const EN = {
   'settings.rigControl.detect.anySerial': 'USB serial port: a radio, a cable or something else',
   'settings.rigControl.detect.pair.keying': '{{cat}} is CAT, {{other}} is keying',
   'settings.rigControl.detect.pair.second': '{{cat}} is CAT, {{other}} is its second port',
+  'settings.rigControl.detect.pickThenTest': 'Pick your model, then press {{button}}.',
   'settings.rigControl.detect.copy': 'Copy USB details',
   'settings.rigControl.detect.copy.hint': 'Copies the USB names and numbers of these devices, and the model an Icom writes in its serial number. Not the serial number, your callsign or any port or file path.',
   'settings.rigControl.detect.copy.done': 'USB details copied.',

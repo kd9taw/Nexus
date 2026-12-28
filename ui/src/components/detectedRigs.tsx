@@ -1,6 +1,6 @@
 // What a detected USB device is called and which of its ports is which, in one sentence each: the
 // Setup wizard and Settings show the same words from here, so the two lists cannot drift apart.
-import { useState } from 'react'
+import { useEffect, useState, type RefObject } from 'react'
 import type { DetectedRig } from '../types'
 import { t } from '../i18n'
 import { copyText } from './ui/rightClickCopy'
@@ -45,6 +45,36 @@ export const isLikeness = (r: DetectedRig): boolean => !r.knownRadio && !r.sugge
 
 /** A second port is never offered for CAT. */
 export const offersCat = (r: DetectedRig): boolean => r.civSide !== false
+
+/** A row the click can only give a port: USB does not name the model, and it is no interface cable. */
+export const asksForModel = (r: DetectedRig): boolean => r.suggestedModel == null && r.interfaceName == null
+
+/** The speed of a radio nobody has set one for, as in the backend's settings. */
+export const NEW_RADIO_BAUD = 38400
+
+/** Do the model and speed on the page belong to another radio than the one on `port`? They do when
+ * the page had a radio on another port, or on no serial port at all. */
+export function fromAnotherRadio(port: string, page: { rigConn?: string; serialPort: string }): boolean {
+  if ((page.rigConn || 'serial') !== 'serial') return true
+  return page.serialPort !== '' && page.serialPort !== port
+}
+
+/** The port a click filled in without a model. `ask` puts the keyboard on the model list. The model
+ * is wanted for as long as the page still has that port and no model; until then the CAT test is not
+ * offered, and it says why. */
+export function useModelWanted(models: RefObject<HTMLSelectElement | null>) {
+  const [asked, setAsked] = useState<{ port: string } | null>(null)
+  useEffect(() => {
+    if (!asked) return
+    models.current?.focus({ preventScroll: true })
+    models.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [asked, models])
+  return {
+    ask: (port: string) => setAsked({ port }),
+    wanted: (page: { rigConn?: string; serialPort: string; rigModel?: number }): boolean =>
+      asked !== null && !page.rigModel && (page.rigConn || 'serial') === 'serial' && page.serialPort === asked.port,
+  }
+}
 
 /** Copies the USB facts of every device in the list. The words beside it say what is copied. */
 export function CopyUsbDetails({

@@ -30062,7 +30062,11 @@ button.sat-chip:disabled {
   padding: 5px 14px;
   cursor: pointer;
 }
-.wizard-btn:hover {
+.wizard-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.wizard-btn:hover:not(:disabled) {
   border-color: var(--accent);
 }
 .wizard-detect-row {

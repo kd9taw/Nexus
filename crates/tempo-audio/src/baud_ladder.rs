@@ -2145,6 +2145,25 @@ mod tests {
             .any(|w| w[0] == "-P" && w[1] == "RTS" && w[2] == "-p" && w[3] == port)
     }
 
+    /// The sweep behind Test CAT stays on the port it was given: every rung's command names that
+    /// port and no other, whichever line keys.
+    #[test]
+    fn every_rung_names_the_chosen_port_and_no_other() {
+        use crate::rig::SerialLine;
+        for keying in [None, Some(SerialLine::Rts), Some(SerialLine::Dtr)] {
+            for baud in ladder_bauds(38400) {
+                let args = probe_args("COM5", baud, 1042, keying, &["f"]);
+                let ports: Vec<&String> = args
+                    .windows(2)
+                    .filter(|w| w[0] == "-r" || w[0] == "-p")
+                    .map(|w| &w[1])
+                    .collect();
+                assert_eq!(ports.len(), if keying.is_some() { 2 } else { 1 });
+                assert!(ports.iter().all(|p| *p == "COM5"), "{args:?}");
+            }
+        }
+    }
+
     /// ⛔ An interface that keys on RTS (the operator's "interface keys RTS" declaration) with
     /// PTT = CAT, handshake on Auto: a failed Test CAT's sweep holds RTS down on EVERY rung.
     /// A Hamlib rung names RTS as the keying line, so `rig_open` lowers it; a CI-V rung lowers it

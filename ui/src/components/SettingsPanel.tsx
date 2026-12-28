@@ -7,7 +7,7 @@ import { JS8_UNJOINABLE_GROUPS } from '../js8Vocab'
 import { js8CqTextRefused } from '../js8Compose'
 import { confirmDialog } from '../confirm'
 import { DraftNumberInput } from './DraftNumberInput'
-import { CopyUsbDetails, detectedName, detectedPair, detectedRows, detectedSide, isLikeness, offersCat } from './detectedRigs'
+import { asksForModel, CopyUsbDetails, detectedName, detectedPair, detectedRows, detectedSide, fromAnotherRadio, isLikeness, NEW_RADIO_BAUD, offersCat, useModelWanted } from './detectedRigs'
 import { JtdxDecoderFields } from './JtdxDecoderFields'
 import { checkRigForm, blocks, netRigctlSerialPort, dataModePickerShown, APRS_DATA_FM_MODELS, ICOM_LAN_MODELS, NATIVE_CIV_MODELS, NO_CAT_PTT_TRANSCEIVERS, nativeCivBlockedReason, civAddrFieldShown, parseCivAddr, type RigCheck } from '../rigFormChecks'
 import {
@@ -1241,6 +1241,8 @@ export function SettingsPanel({
   const [detectedFlex, setDetectedFlex] = useState<{ model: string; nickname: string; ip: string }[]>([])
   const [detecting, setDetecting] = useState(false)
   const [catTesting, setCatTesting] = useState(false)
+  const rigModelRef = useRef<HTMLSelectElement>(null)
+  const modelAsk = useModelWanted(rigModelRef)
   const [catResult, setCatResult] = useState<CatTestResult | null>(null)
   // Seconds into a port Auto-test, null when none runs. It waits for each throwaway rigctld to
   // listen, so a port nothing answers on takes over a minute: a counting line says it is working.
@@ -2673,7 +2675,8 @@ export function SettingsPanel({
     }
   }
 
-  // One-click apply a detected rig: fill model (if identified) + port + paired audio.
+  // One-click apply a detected rig: fill model (if identified) + port + paired audio. Into the form
+  // only: the radio set up stays as it is until the operator applies.
   const applyDetectedRig = (r: DetectedRig) => {
     if (!form) return
     markDirty()
@@ -2682,6 +2685,11 @@ export function SettingsPanel({
       ...form,
       ...(r.suggestedModel != null
         ? { rigModel: r.suggestedModel, rigModelName: r.suggestedModelName ?? '' }
+        : {}),
+      // The port is known and the model is not: a model and speed from another radio go.
+      ...(asksForModel(r) ? { rigConn: 'serial' } : {}),
+      ...(asksForModel(r) && fromAnotherRadio(r.portName, form)
+        ? { rigModel: 0, rigModelName: '', baud: NEW_RADIO_BAUD }
         : {}),
       serialPort: r.portName,
       // Pair RX from the capture list, TX from the OUTPUT list — the rig's CODEC enumerates under
@@ -2703,9 +2711,7 @@ export function SettingsPanel({
     formRef.current = applied
     setForm(applied)
     if (r.interfaceName) {
-      // Do NOT chain into Auto-test the way an unidentified rig does. We know exactly what this
-      // device is — a cable — and the sweep would be looking for a radio that this port may not
-      // even have a CAT link to yet. Tell the operator the one thing still missing.
+      // A cable, not a radio: tell the operator the one thing still missing.
       pushToast(
         t('settings.detect.applied.interface', {
           device: r.interfaceName,
@@ -2713,18 +2719,13 @@ export function SettingsPanel({
         }),
         'success',
       )
-    } else if (r.suggestedModel == null) {
-      // Unidentified rig (bridge chip only, no model) — instead of making the operator pick a model
-      // and Test CAT by hand, chain straight into the port Auto-test, which sweeps COMMON_CAT_MODELS
-      // + bauds to find the one that actually answers. Pass the freshly-applied form (state is async).
-      pushToast(
-        t('settings.detect.applied.identifying', {
-          device: r.product || t('settings.detect.unknownRadio'),
-          port: r.portName,
-        }),
-        'info',
-      )
-      void handleAutoTestPorts(applied)
+    } else if (asksForModel(r) && !applied.rigModel) {
+      // Ask for the model, with the list narrowed to the maker it looks like, then the CAT test,
+      // which searches no other port. Never Auto-test from here: it opens every USB port, a radio's
+      // keying port too. The words stand beside Test CAT (`modelWanted`).
+      setCatResult(null)
+      setRigFilter(r.looksLike?.length === 1 ? r.looksLike[0] : '')
+      modelAsk.ask(r.portName)
     } else {
       pushToast(
         t('settings.detect.applied.review', {
@@ -3122,8 +3123,8 @@ export function SettingsPanel({
   // Auto-test ports: probe each USB port (read-only) for the one that actually drives
   // the rig, then auto-fill + save the winning port/baud/model so CAT just works — no
   // guessing which COM port among a rig's several is the control port.
-  const handleAutoTestPorts = async (base?: typeof form) => {
-    const f = base ?? form
+  const handleAutoTestPorts = async () => {
+    const f = form
     if (!f) return
     const press = saving.press(pressedIn('radio'))
     const page = (s: Settings | null) => ({ ...(s ?? f) }) as unknown as Record<string, unknown>
@@ -3913,6 +3914,9 @@ export function SettingsPanel({
           const hay = rigSearchKey(`${name}${num}`)
           return rigFilterTokens.every((t) => hay.includes(t))
         })
+  // A port filled in by Detect that waits for its model, and the words that say so.
+  const modelWanted = modelAsk.wanted(form)
+  const pickThenTest = t('settings.rigControl.detect.pickThenTest', { button: t('settings.saving.applyTest') })
   // The chosen rig is never filtered out of its own picker: a <select> whose value matches no
   // option displays the FIRST one instead, so the form would read as a different radio than
   // it holds. Counted separately from the matches, so the announcement stays honest.
@@ -5137,6 +5141,7 @@ export function SettingsPanel({
                 </span>
                 <div className="settings-input-row">
                   <select
+                    ref={rigModelRef}
                     className="settings-input"
                     value={String(form.rigModel)}
                     onChange={(e) => selectRig(Number(e.target.value))}
@@ -5648,13 +5653,18 @@ export function SettingsPanel({
                 type="button"
                 className="settings-testcat"
                 onClick={handleTestCat}
-                disabled={catTesting}
-                title={t('settings.rigControl.testCat.title')}
+                disabled={catTesting || modelWanted}
+                title={modelWanted ? pickThenTest : t('settings.rigControl.testCat.title')}
               >
                 {catTesting
                   ? t('settings.rigControl.testCat.testing')
                   : t('settings.rigControl.testCat.action')}
               </button>
+              {modelWanted && (
+                <span className="cat-result na" role="status">
+                  {pickThenTest}
+                </span>
+              )}
               {(() => {
                 if (autoTestSecs != null)
                   return (
@@ -5662,6 +5672,8 @@ export function SettingsPanel({
                       {t('settings.cat.autoTest.busy', { seconds: autoTestSecs })}
                     </span>
                   )
+                // The live status is the radio still in use, not the port just filled in.
+                if (modelWanted && !catResult) return null
                 // Show the just-run test result, else the live CAT status from the snapshot.
                 const ok = catResult ? catResult.ok : radio?.catOk
                 const raw = catResult ? catResult.detail : radio?.catDetail

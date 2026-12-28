@@ -432,7 +432,10 @@ Its split, its scope source and **Receive audio on this computer** reach no radi
   says which is which ("COM5 is CAT, COM6 is keying"). Yaesu's two-port radios
   show no model over USB, so theirs reads "Looks like a Yaesu, model not known":
   pick yours in **Rig Model**, also when it is another make. A radio you have
-  already set up has your own name for it.
+  already set up has your own name for it. When the model isn't known, **Use this**
+  fills in the port, clears the model and speed of a radio you had on another port,
+  and opens nothing: pick your model, then press **Apply and test**. Until you
+  apply, the radio you had stays as it was, and **Discard** brings it back.
 - **Copy USB details** — copies the USB names and numbers of the devices listed,
   and the model an Icom writes in its serial number. Not the serial number, your
   callsign or any port or file path. Nothing is sent anywhere.

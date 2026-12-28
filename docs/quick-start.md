@@ -119,21 +119,23 @@ computer. What you see depends on the radio:
   one click fills the Hamlib model, serial port, and paired audio device together.
 - **A Yaesu with two ports** (FTDX10, FT-991A, FT-710 class) shows as *"Looks like a
   Yaesu, model not known"* with *"COM5 is CAT, COM6 is keying"*. One click takes
-  the CAT port; pick the model from the dropdown. The click
-  also starts **Auto-test**, as in the next point.
+  the CAT port and opens nothing. Pick your model from the dropdown, then press
+  **Test CAT**, which stays greyed until you do.
 - **A bridge-chip cable** (CH340, FTDI, CP210x, or Prolific reporting only "USB
   Serial") can't tell Nexus what radio is on the far end, or whether it is a radio
   at all, and the row says so. It fills the port
   and audio and names the chip, but leaves the **model blank** — pick your rig
   from the dropdown. If Windows is missing the chip's driver, Nexus shows the
-  download link. The click also starts **Auto-test**, which opens every USB serial
-  port in turn, a radio's keying port too, to find the one that answers.
+  download link. This click opens nothing either: pick your model, then press
+  **Test CAT**. It looks for the radio on the chosen port only, at other speeds
+  too if yours does not answer.
 - **A FlexRadio on the LAN** shows up as *"FLEX-6400 on the network"*. One click
   configures the WSJT-X-proven path — CAT through the SmartSDR CAT app on this PC
   (`127.0.0.1:5002`, slice A) — and offers a **⚡ Pair DAX audio** button for the
   virtual audio devices.
 
-If the scan finds nothing, the step says so and offers **Auto-test my ports**. Under it are
+If the scan finds nothing, the step says so. **Auto-test my ports** is a button of its own: it
+opens every USB serial port in turn, a radio's keying port too, to find the one that answers. Under it are
 three cards for how the radio connects — **USB / Serial**, **Network** and
 **SDR program (TCI)** — and the **Audio in** and **Audio out** lists.
 
