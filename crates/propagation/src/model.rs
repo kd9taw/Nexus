@@ -951,8 +951,6 @@ pub fn classify_vhf_mode(median_km: f64, max_km: f64, wx: &SpaceWx) -> PropMode 
 #[cfg(test)]
 mod tests {
 
-    /// The server's freshness rule is the UI's: usable strictly before the limit, a stand-in
-    /// never, a future stamp always.
     /// The operator is known on either end of a path, in the spelling they sign and in the live
     /// feed's, and nobody else is taken for them.
     #[test]
@@ -988,6 +986,8 @@ mod tests {
         }
     }
 
+    /// The server's freshness rule is the UI's: usable strictly before the limit, a stand-in
+    /// never, a future stamp always.
     #[test]
     fn a_reading_speaks_for_now_only_inside_its_products_limit() {
         use super::{SpaceWxStamps, WxKey};

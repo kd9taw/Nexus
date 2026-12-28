@@ -3130,6 +3130,7 @@ mod tests {
             let spots = [
                 far_far(fed, ME_GRID, "DL1AAA", "JN58", Band::B20, 10),
                 far_far("DL1AAA", "JN58", me, ME_GRID, Band::B20, 12),
+                far_far("DL1AAA", "JN58", fed, ME_GRID, Band::B20, 14),
             ];
             let bs: Vec<&PathSpot> = spots.iter().collect();
             let bf = band_features(Band::B20, &bs, me, ME_GRID, NOW, &OpeningConfig::default());
