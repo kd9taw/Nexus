@@ -2240,6 +2240,12 @@ export interface RadioStatus {
   /** A Tune press was refused because a slot over was on the air with Split Operation Rig or Fake
    * It: shown beside Tune while that over is on the air. Absent when false. */
   tuneOverRefused?: boolean
+  /** The radio is keyed for an over of Nexus's own and reports no power going out (the station's "keyed but no RF"
+   * watch): the transmit strip says so while it is true. Absent when false. */
+  noPowerOut?: boolean
+  /** While `noPowerOut`: the item of an Icom's own menu that decides whether it takes this over's audio from the USB
+   * cable ("DATA MOD"). Absent where that is not known. */
+  noPowerMenu?: string
   /** The radio reports a tuner, and the licence refuses its own ATU carrier at the transmit dial
    * (this MHz) though it allows the section's emission: an ATU press keys nothing, and the note
    * beside it says why. Absent otherwise. */

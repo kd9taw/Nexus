@@ -15644,6 +15644,19 @@ export const EN = {
     'The radio did not take the shift and tone shown, and Nexus does not know the shift it has, so it cannot say where you would transmit. Check shift and tone at the radio, then pick the channel again, or another one. If you set them at the radio instead, restart Nexus.',
   'strip.notTaken.words': 'Shift or tone not set: the radio transmits on {{mhz}} MHz',
   'strip.notTakenUnknown.words': 'Shift or tone not set: check them at the radio',
+  // The over on the air puts out nothing. {{menu}} is an item of the radio's own menu ("DATA MOD"): never translated,
+  // and nor are MENU, SET, Connectors, USB and ACC, which the radio shows in English.
+  // …and the short words, where the line does not fit (at least two lines of about ten letters).
+  'strip.noPower.short': 'No power out',
+  'strip.noPower.icom.short': 'No power: {{menu}}',
+  'strip.noPower.words':
+    "No power out. Check the radio's transmit audio source and TX inhibit.",
+  'strip.noPower.title':
+    "The radio is keyed but reports no power. Check that it takes its transmit audio from where Nexus sends it, that TX inhibit is off, and that the antenna port can transmit.",
+  'strip.noPower.icom.words':
+    "No power out. On an Icom, set {{menu}} to USB (radio menu, Connectors).",
+  'strip.noPower.icom.title':
+    "The radio is keyed but reports no power. With audio over the USB cable, {{menu}} must be USB: MENU ▸ SET ▸ Connectors on the radio. If your audio goes to the ACC socket, leave it on ACC and check the audio level.",
   // A SAFETY line, not a status one: Stop TX halts what NEXUS is doing, and a VOX-held
   // transmitter is being keyed by the operator's own voice into the microphone.
   'phone.tx.voxWarn':

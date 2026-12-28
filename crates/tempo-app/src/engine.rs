@@ -201,6 +201,10 @@ mod mode_entry;
 /// Your state on a contact (ADIF `MY_STATE`): a US or Canadian one only as a state code.
 #[cfg(test)]
 mod my_state_tests;
+/// Keyed and no power going out: the line the operating screens show, and an Icom's menu item.
+mod no_power;
+#[cfg(test)]
+mod no_power_tests;
 /// Two receivers: every dial the radio may transmit on is judged, on every road that keys.
 #[cfg(test)]
 mod other_receiver_tests;
@@ -5384,6 +5388,8 @@ pub struct Engine {
     /// period, at most [`TUNE_OVER_REFUSED_SECS`] (`RadioStatus::tune_over_refused`). The next
     /// slot boundary ends it ([`Self::plan_tx`]).
     tune_over_refused_at: Option<Instant>,
+    /// The over on the air puts out no power ([`no_power`]).
+    no_power_out: bool,
     /// While Nexus's own Flex client runs the radio's own ATU: what is shown beside it. It also
     /// makes an ATU press judged as CW where the radio puts the carrier; see
     /// [`Self::observe_flex_atu`].
@@ -9447,6 +9453,7 @@ impl Engine {
             flex_radio_has_mic: false,
             flex_tune: None,
             tune_over_refused_at: None,
+            no_power_out: false,
             flex_atu: None,
             flex_meter_stream: false,
             last_dx_tier: None,
@@ -17931,6 +17938,9 @@ impl Engine {
             self.rig_tx_po_w = po_w;
             self.rig_tx_po_derived = false;
         }
+        if po_w.is_some_and(|w| w > 0.0) {
+            self.no_power_out = false;
+        }
         if let Some(w) = po_w {
             self.note_measured_power(w);
         }
@@ -18088,6 +18098,7 @@ impl Engine {
         self.rig_tx_po_w = None;
         self.rig_tx_po_derived = false;
         self.rig_tx_comp_db = None;
+        self.no_power_out = false;
         self.publish_tx_meters();
         // The over is over: the next reading starts another. Its power is kept for the log.
         if let Some(over) = &mut self.measured_over {
@@ -39319,6 +39330,7 @@ contact yourself."
         s.radio.tx_po_derived = self.rig_tx_po_derived;
         s.radio.tx_comp_db = self.rig_tx_comp_db;
         self.tx_extras.fill_snapshot(&mut s.radio);
+        self.fill_no_power(&mut s.radio);
         s.radio.swr_scale_verified = self.settings.swr_scale_is_verified();
         // The ACTIVE radio's rating, so the meter's PO scale follows a radio switch rather than
         // describing whichever rig was selected when the cockpit mounted.

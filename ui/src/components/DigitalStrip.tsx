@@ -32,6 +32,8 @@ import { AmpStrip } from './AmpStrip'
 import { isOnAir } from '../types'
 import { t } from '../i18n'
 import { formatDialMhz } from './FrequencyReadout'
+import { AlarmWords } from './TxAlarmBanner'
+import { noPowerWords } from '../features/noPower'
 import './digitalStrip.css'
 
 export interface DigitalStripProps extends Pick<CockpitTxStripProps, 'radio' | 'onSetTxEnabled' | 'onTune' | 'onAtuTune' | 'onAtuBypass' | 'onStopTx' | 'hold' | 'metersPane'> {
@@ -96,6 +98,8 @@ export function DigitalStrip({ screen, active, alarm, mode, state, out, note, po
     : repeaterNotTaken === 'holds' && txEmissionMhz != null
       ? t('strip.notTaken.words', { mhz: formatDialMhz(txEmissionMhz) })
       : t('strip.notTakenUnknown.words')
+  // Nothing goes out at all: ahead of where it would have gone.
+  const noPower = noPowerWords(cluster.radio)
   const slot = useShellSlot('modeTools', rotor != null && home === 'shell' && active)
   return (
     <>
@@ -111,7 +115,11 @@ export function DigitalStrip({ screen, active, alarm, mode, state, out, note, po
             {out != null && <div className="dstrip-out">{out}</div>}
             <div className="dstrip-note">
               {alarm}
-              {notTaken ? (
+              {noPower ? (
+                <span className="dstrip-advice warn" role="status" title={noPower.title}>
+                  <AlarmWords item={{ id: 'nopower', tier: 'warning', message: noPower.text }} short={noPower.short} />
+                </span>
+              ) : notTaken ? (
                 <span className="dstrip-advice" title={notTaken}>{notTaken}</span>
               ) : (
                 note != null && <span className="dstrip-advice">{note}</span>

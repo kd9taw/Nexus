@@ -23749,6 +23749,7 @@ impl RadioLoop {
                         // does not touch the transmit path. Once per over.
                         if no_rf {
                             eng.set_cat_status(ok, NO_RF_NOTE.to_string());
+                            eng.observe_no_power_out();
                         }
                     }
                 }
