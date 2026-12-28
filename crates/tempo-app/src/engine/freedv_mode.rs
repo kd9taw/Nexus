@@ -136,7 +136,8 @@ mod tests {
         e.select_freedv(false);
         assert_eq!(e.rig_mode_effective(), "LSB", "the band's own again");
 
-        let ends: [(&str, fn(&mut Engine)); 6] = [
+        type End = fn(&mut Engine);
+        let ends: [(&str, End); 6] = [
             ("USB", |e| e.request_sideband_override(Some("USB"))),
             ("LSB", |e| e.request_sideband_override(Some("LSB"))),
             ("AM", |e| e.request_sideband_override(Some("AM"))),

@@ -145,6 +145,17 @@ fn a_call_counts_when_it_was_heard_twice_without_doubt() {
     assert_eq!(h.call(), (call("W1AW"), false, 1, false));
     h.next(SYNC, Some("W1AW"));
     assert_eq!(h.call(), (call("W1AW"), true, 2, false));
+    // One that comes with the doubt never counts, not even before the status that says it again.
+    let mut early = Heard::new();
+    early.next(SYNC, None);
+    for _ in 0..2 {
+        let text = "W1AW".to_string();
+        early.take(Received::Heard {
+            text,
+            uncertain: true,
+        });
+    }
+    assert_eq!(early.call(), (call("W1AW"), false, 1, true));
     // Another one takes its place at once, and starts from the beginning.
     h.next(SYNC, Some("K2ABC"));
     assert_eq!(h.call(), (call("K2ABC"), false, 1, false));
