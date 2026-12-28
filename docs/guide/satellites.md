@@ -131,10 +131,13 @@ Doppler keeps correcting around wherever you put yourself. While Nexus
 steers the uplink, VFO B's digits and **SPLIT**'s **−** and **+** do not move it, and say so.
 
 **SPLIT** itself still works. Turn it off and Nexus locks transmit, because your radio would transmit
-on the satellite's downlink; an over on the air ends. Turn it on again and Nexus sets the uplink as it
+on the satellite's downlink. Turn it off while you hold PTT and your over normally goes on, on the
+uplink, until you let go; transmit locks after it. From Nexus Remote or a second computer such an over
+can end at once. Turn it on again and Nexus sets the uplink as it
 is now, for where you are tuned in the passband. "No uplink, no transmit" below says what else opens
 the lock. Tuning the dial in Nexus rather than at the radio also turns the split off: press **SPLIT**,
-or wait a few seconds for the next correction, which sets the uplink again.
+or wait a few seconds for the next correction, which sets the uplink again. Tune in Nexus while
+you hold PTT and your over ends at once: let go, and press again when the lock is gone.
 
 A radio that cannot receive the bird is never steered. When it is the station's
 only radio (an HF rig and a 70 cm bird, say), the pick says the radio doesn't
