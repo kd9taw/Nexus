@@ -384,11 +384,26 @@ fn whatever_ends_an_over_ends_one_whose_key_waits() {
                     press_until_told(&mut s, what, 14.080, 150, 1_580);
                     continue;
                 }
-                at_rest(&mut s, 14.080, 150);
-                let from = Instant::now();
-                press(&s, what, 14.080);
-                // The loop has seen the press, and its key waits.
-                s.run(60);
+                let mut presses = 0;
+                let from = loop {
+                    at_rest(&mut s, 14.080, 150);
+                    let from = Instant::now();
+                    press(&s, what, 14.080);
+                    // The loop has seen the press, and its key waits.
+                    s.run(60);
+                    // TX off leaves a Tune on the air alone, so it has to meet one whose key still
+                    // waits. On a slow pass the report, and the key with it, came first: once more.
+                    if how != "TX off" || !s.state.tuning_keyed {
+                        break from;
+                    }
+                    presses += 1;
+                    assert!(
+                        presses < 5,
+                        "{what:?}, {how}: the key was out first {presses} times"
+                    );
+                    s.engine.lock().unwrap().halt_tx();
+                    s.run(300);
+                };
                 end(&mut s.engine.lock().unwrap(), what);
                 let mut ended = Instant::now();
                 s.run(20);
