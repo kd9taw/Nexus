@@ -8926,6 +8926,7 @@ export const RU: PartialCatalog = {
   "tempo.header.cqRun.resume.title": "Возобновить CQ сейчас (вызовы возобновляются сами, когда беседа затихнет)",
   "phone.unavail.meter": "Ваш трансивер не передаёт {{meter}} по CAT — шкала остаётся пустой.",
   "rotor.stop.failed": "Остановка ОПУ: {{error}}",
+  "rotor.stop.taken": "Остановка ОПУ: теперь ОПУ приняло команду.",
   "rotor.pointed.to.grid": "их локатор {{grid}}",
   "rotor.pointed.to.position": "их координаты из справочника позывных",
   "rotor.pointed.to.country": "центр {{country}}: их локатор неизвестен",

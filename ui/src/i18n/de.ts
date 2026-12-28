@@ -11050,6 +11050,7 @@ export const DE: PartialCatalog = {
   "link.tier.label": "Stufe",
   "link.audioFreq.label": "NF f",
   "rotor.stop.failed": "Rotor-Stopp: {{error}}",
+  "rotor.stop.taken": "Rotor-Stopp: Der Rotor hat ihn jetzt angenommen.",
   "rotor.pointed.to.grid": "Locator der Station {{grid}}",
   "rotor.pointed.to.position": "Position der Station laut Callbook",
   "rotor.pointed.to.country": "Mitte von {{country}}: kein Locator der Station bekannt",

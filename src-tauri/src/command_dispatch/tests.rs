@@ -3136,6 +3136,10 @@ fn the_alert_is_the_one_event_that_crosses_and_both_screens_use_its_name() {
         "the parks newly on the air"
     );
     assert!(
+        lib.contains("windows.emit(alert::EVENT, raised)"),
+        "what alert::raise raises"
+    );
+    assert!(
         include_str!("../../../ui/src/useStationAlerts.ts").contains("listen<RaisedAlert>('alert'"),
         "the screen listens for them by this name"
     );

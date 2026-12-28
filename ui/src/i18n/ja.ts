@@ -11113,6 +11113,7 @@ export const JA: PartialCatalog = {
   "meters.tx.temp.amp.title": "アンプが報告するアンプの温度",
   "meters.tx.temp.meter.title": "無線機のファイナル（終段）温度メーター（目盛りに対する割合）— この無線機は度ではなくメーター値を報告します",
   "rotor.stop.failed": "ローテーター停止:{{error}}",
+  "rotor.stop.taken": "ローテーター停止:ローテーターが今、停止を受け付けました。",
   "rotor.pointed.to.grid": "相手のグリッド {{grid}}",
   "rotor.pointed.to.position": "コールブック上の相手の位置",
   "rotor.pointed.to.country": "{{country}}の中心（相手のグリッドは不明）",

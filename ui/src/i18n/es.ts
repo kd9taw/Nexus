@@ -7153,6 +7153,7 @@ export const ES: PartialCatalog = {
   "rotor.pane.stop.title": "Parar la rotación YA",
   "rotor.pane.track.title": "Autoseguimiento de {{bird}} ({{state}}) — la sección Satélites manda en el rotor hasta el LOS; un giro manual o PARAR lo detiene",
   "rotor.stop.failed": "Parada del rotor: {{error}}",
+  "rotor.stop.taken": "Parada del rotor: el rotor ya la ha aceptado.",
   "rotor.pointed.to.grid": "su locator {{grid}}",
   "rotor.pointed.to.position": "su posición según el callbook",
   "rotor.pointed.to.country": "el centro de {{country}}: no se conoce su locator",

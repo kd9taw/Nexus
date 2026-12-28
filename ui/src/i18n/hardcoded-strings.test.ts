@@ -381,6 +381,8 @@ const MIGRATED = [
   'stormAlert.ts',
   // The Kp-now words and the aurora chip's watch word (caps and ovals).
   'capsNow.ts',
+  // The station's alerts: the rotator STOP's two toasts.
+  'useStationAlerts.ts',
   // The flare heads-up toast, its copy in the catalog like the storm toast's.
   'flareAlert.ts',
   // The NOAA storm-watch heads-up toast (once per watch serial).

@@ -61,6 +61,7 @@ import {
 } from '../api'
 import { patchPanelSettings } from '../settings/panelSettings'
 import { NEED_CHIP } from '../features/needVisuals'
+import { rotorStopPressed } from '../features/rotorAsked'
 import { SAT_VFO_MAPS, satVfoLabel, satVfoPair } from '../features/satVfo'
 import { isSatChased, satChaseKeys, satChasingSet, toggleSatChasing } from '../features/satChase'
 import { isGoneStatus, isInOrbitStatus, satBirdHealth, satExcludedHealth } from '../features/satHealth'
@@ -3014,6 +3015,7 @@ export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLog
       )
   }
   const disarmTrack = () => {
+    rotorStopPressed()
     stopSatTrack()
       .then(() => {
         setTrack(null)
@@ -3022,7 +3024,10 @@ export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLog
         // waiting out the next 2 s read-back.
         setTuned(null)
       })
-      .catch(() => {})
+      // The antenna may still be turning: say so. The track itself has ended, and the poll shows it.
+      .catch((e) =>
+        pushToast(t('rotor.stop.failed', { error: e instanceof Error ? e.message : String(e) }), 'error'),
+      )
   }
 
   /** The manual element refresh (phase 2) — the stale chip, the rail's

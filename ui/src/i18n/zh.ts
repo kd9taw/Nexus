@@ -8258,6 +8258,7 @@ export const ZH: PartialCatalog = {
   "tempo.header.cqRun.resume.title": "立即恢复呼叫 CQ（对话安静下来后也会自动恢复）",
   "phone.unavail.meter": "你的电台不通过 CAT 回报 {{meter}} — 该条形图将保持空白。",
   "rotor.stop.failed": "旋转器停止：{{error}}",
+  "rotor.stop.taken": "旋转器停止：旋转器现在已接受停止命令。",
   "rotor.pointed.to.grid": "对方网格 {{grid}}",
   "rotor.pointed.to.position": "对方呼号簿位置",
   "rotor.pointed.to.country": "{{country}} 的中心：未知对方网格",
