@@ -14403,7 +14403,6 @@ impl Engine {
             // off clears it, so the XIT is sent again; beside a RIT the radio may have either.
             if xit != 0 && rit != 0 {
                 sent.xit_unanswered.extend([rit, xit]);
-                sent.xit_remembered = true;
             }
             self.xit_dirty |= xit != 0 && rit == 0;
             rit

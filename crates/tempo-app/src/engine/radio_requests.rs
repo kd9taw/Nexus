@@ -38,9 +38,8 @@ pub(super) struct Clarifiers {
     xit_taken: i32,
     /// Those sent since that it has not answered: it may have any of them.
     pub(super) xit_unanswered: Vec<i32>,
-    /// The radio was left with an XIT, or may have another than the one last sent, and has taken none
-    /// since.
-    pub(super) xit_remembered: bool,
+    /// The radio was left with an XIT, and has taken none since.
+    xit_remembered: bool,
 }
 
 /// What became of an XIT the radio loop wrote.
@@ -99,8 +98,7 @@ impl Engine {
             XitAnswer::Refused => {
                 sent.xit_unanswered.pop();
             }
-            // ⛔ The one shown, or the one before.
-            XitAnswer::Lost => sent.xit_remembered = true,
+            XitAnswer::Lost => {}
         }
         if matches!(answer, XitAnswer::Refused | XitAnswer::RefusedNowOff) {
             let has = *sent.xit_unanswered.last().unwrap_or(&sent.xit_taken);
@@ -118,20 +116,22 @@ impl Engine {
         self.vox_off_of.take_if(|r| *r == radio).is_some()
     }
 
-    /// How far beside the frequency shown the radio may transmit, in MHz, because its XIT is only
-    /// remembered: one for no XIT, and one for each other it may have. Empty when it has taken an XIT
-    /// since it is in use, or was left without one.
+    /// How far beside the frequency shown the radio may transmit, in MHz: one for each other XIT it may
+    /// have. ⛔ That is the one it took last and those it has not answered since, and none at all where
+    /// its XIT is only remembered. Empty when it has taken the one shown since it is in use.
     pub(super) fn xit_instead_mhz(&self) -> Vec<f64> {
         let Some(c) = self
             .clarifiers
             .get(&self.settings.active_radio)
-            .filter(|c| c.xit_remembered && c.model == self.settings.rig_model)
+            .filter(|c| c.xit_remembered || !c.xit_unanswered.is_empty())
+            .filter(|c| c.model == self.settings.rig_model)
             .filter(|_| self.xit_supported())
         else {
             return Vec::new();
         };
-        [0, c.xit_taken]
-            .iter()
+        let none = c.xit_remembered.then_some(&0);
+        none.into_iter()
+            .chain([&c.xit_taken])
             .chain(&c.xit_unanswered)
             .filter(|&&hz| hz != self.xit_hz)
             .map(|&hz| f64::from(hz - self.xit_hz) / 1e6)
