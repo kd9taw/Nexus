@@ -2879,6 +2879,7 @@ pub(crate) fn run(station: String, typed: Option<Typed>) {
         .manage(crate::BetaUpdateState::default())
         .manage(crate::street_map::StreetMapState::default())
         .manage(crate::remote_window::LanOrigin::default())
+        .manage(crate::ask_before_close::Unsaved::default())
         .invoke_handler(move |invoke| routed.handle(invoke, &*local))
         .setup(move |app| {
             if let Ok(dir) = app.path().resource_dir() {
@@ -2943,6 +2944,7 @@ pub(crate) fn run(station: String, typed: Option<Typed>) {
                 }
                 // Closing the main window ends the app, and its pop-outs with it.
                 if window.label() == "main" {
+                    crate::ask_before_close::let_all_go(app);
                     for (label, w) in app.webview_windows() {
                         if label != "main" {
                             crate::capture_bandmap_window(&w);

@@ -41,6 +41,8 @@ mod aprs_iss_doppler;
 /// `get_arrival_outlook`: NOAA's watch, forecast days, model run and L1 wind, each kept and
 /// backed off on its own.
 mod arrival_outlook;
+/// A window that asks before it closes: the Logbook's own, holding something typed and not saved.
+mod ask_before_close;
 /// A radio window's changes for the station's main `settings.json`, handed to its writer's thread.
 mod base_file;
 #[cfg(test)]
@@ -65936,6 +65938,7 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         call_station,
         open_panel_window,
         close_panel_window,
+        ask_before_close::window_unsaved,
         dock_bandmap_window,
         window_state::get_window_behind,
         window_state::set_window_behind,
@@ -66245,6 +66248,7 @@ fn build_app(d: BuildDeps) -> tauri::Result<tauri::App> {
         .manage(d.fd_board)
         .manage(d.connect_web)
         .manage(remote_window::LanOrigin::default())
+        .manage(ask_before_close::Unsaved::default())
         .manage(SharedOpeningTracker::default())
         .manage(SharedWxHistory::default())
         .manage(SolarIndicesCache::default())
@@ -66412,6 +66416,7 @@ fn build_app(d: BuildDeps) -> tauri::Result<tauri::App> {
                     // The pop-outs open now are the ones to reopen at the next start: taken
                     // BEFORE the closes below, which are the quit's, not the operator's.
                     window_state::note_quit(app);
+                    ask_before_close::let_all_go(app);
                     for (label, w) in app.webview_windows() {
                         if label != "main" {
                             capture_bandmap_window(&w);

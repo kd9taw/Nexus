@@ -106,7 +106,7 @@ describe('the ordinary log line', () => {
 
 describe("the Logbook's add-a-contact form", () => {
   it('every box that showed a sample is blank; the format and word hints stay', async () => {
-    const { container, getByText } = render(<Logbook defaultBand="20m" defaultFreqMhz={14.074} defaultMode="FT8" />)
+    const { container, getByText, getByLabelText } = render(<Logbook defaultBand="20m" defaultFreqMhz={14.074} defaultMode="FT8" />)
     fireEvent.click(getByText(t('logbook.form.open')))
     await waitFor(() => expect(container.querySelector('.logbook-form')).not.toBeNull())
     const box = (label: string) => {
@@ -115,11 +115,16 @@ describe("the Logbook's add-a-contact form", () => {
       )
       return (l!.querySelector('input, textarea') as HTMLInputElement).placeholder
     }
+    // Band and Mode are lists: the box is the one their Other… opens, and its hint is the box's own name.
+    const other = (label: string) => {
+      fireEvent.change(getByLabelText(label), { target: { value: '__other__' } })
+      return box(label)
+    }
     expect({
       call: box(t('logbook.field.call.label')),
       grid: box(t('logbook.field.grid.label')),
-      band: box(t('logbook.field.band.label')),
-      mode: box(t('logbook.field.mode.label')),
+      band: other(t('logbook.field.band.label')),
+      mode: other(t('logbook.field.mode.label')),
       rstSent: box(t('logbook.field.rstSent.label')),
       rstRcvd: box(t('logbook.field.rstRcvd.label')),
       state: box(t('logbook.field.state.label')),
@@ -133,8 +138,8 @@ describe("the Logbook's add-a-contact form", () => {
     }).toEqual({
       call: '',
       grid: '',
-      band: '',
-      mode: '',
+      band: 'Band',
+      mode: 'Mode',
       rstSent: '',
       rstRcvd: '',
       state: '',
