@@ -651,7 +651,7 @@ pub(crate) const PROFILE_CALL_SETTING: &str = "mycall";
 /// password to ([`keep_the_shacks_credential_addresses`]), the contact port and the Open Spotting
 /// Network's switches. A test changes each setting alone in a save from afar and holds this list to
 /// exactly the ones that come back.
-pub(crate) const STATION_ONLY_SETTINGS: [&str; 66] = [
+pub(crate) const STATION_ONLY_SETTINGS: [&str; 67] = [
     "js8AprsRelay",
     "beaconTxPercent",
     "cqPauseSecs",
