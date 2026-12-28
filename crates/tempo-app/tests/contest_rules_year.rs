@@ -34,7 +34,7 @@ fn year(unix: u64) -> u64 {
 }
 
 /// `event`'s one set in `v` becomes two, of `older` and the year after it. The second pays twice
-/// for CW, and `runs` says when the contest is in a year.
+/// for CW and bans RTTY, and `runs` says when the contest is in a year.
 fn two_sets(v: &mut Value, event: &str, older: u64, runs: &[(u64, u64)]) {
     let sets = v["rulesets"].as_array_mut().unwrap();
     let row = sets.iter_mut().find(|r| r["event"] == event).unwrap();
@@ -47,6 +47,8 @@ fn two_sets(v: &mut Value, event: &str, older: u64, runs: &[(u64, u64)]) {
     newer["rules_year"] = (older + 1).into();
     let cw = &mut newer["scoring"]["points_by_mode_class"]["CW"];
     *cw = (cw.as_u64().unwrap() * 2).into();
+    let banned = newer["banned_modes"].as_array_mut().unwrap();
+    banned.push("RTTY".into());
     sets.push(newer);
 }
 
@@ -155,6 +157,9 @@ fn a_contest_is_scored_by_the_rules_of_the_year_it_starts_in() {
             .map(|r| r.seq)
             .collect();
         assert_eq!(held, [1], "{id}: the club's own year");
+        // One in a mode only this year's rules ban: worth nothing anywhere.
+        (q.seq, q.call, q.mode, q.sub) = (3, "K2ABC".into(), "DIG".into(), "RTTY".into());
+        host.fd_club_merge(0, &q).expect("merged");
         let board = host.fd_board_snapshot().expect("a board");
         let meta: Value = serde_json::from_str(&build_meta(&board, now())).unwrap();
         assert_eq!(meta["rules_year"], year(soon), "{id}: the scoreboard");

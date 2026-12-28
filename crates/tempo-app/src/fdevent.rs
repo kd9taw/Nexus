@@ -2652,7 +2652,7 @@ impl ClubLog {
     pub fn unique_log(&self, mycall: &str, class: &str, section: &str) -> FieldDayLog {
         self.unique_log_with(
             mycall,
-            ContestSession::field_day(self.event, class, section),
+            ContestSession::field_day(self.event, class, section).with_rules_year(self.rules_year),
         )
     }
 
@@ -2761,7 +2761,7 @@ impl ClubLog {
     ) -> (u32, u32, u32, u32) {
         let s = self.score_with(
             mycall,
-            ContestSession::field_day(self.event, class, section),
+            ContestSession::field_day(self.event, class, section).with_rules_year(self.rules_year),
             power_mult,
             tempo_core::fd_rules::BonusClaim {
                 claimed: bonuses,

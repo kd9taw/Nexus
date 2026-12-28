@@ -805,7 +805,7 @@ pub fn build_data_core(d: &FdBoardData, now_unix: u64) -> String {
     // re-derive either.
     let mut log = FieldDayLog::new(
         &d.call,
-        ContestSession::field_day(d.event, &d.class, &d.section),
+        ContestSession::field_day(d.event, &d.class, &d.section).with_rules_year(d.rules_year),
         "",
     );
     let mut unique = vec![false; d.rows.len()];
