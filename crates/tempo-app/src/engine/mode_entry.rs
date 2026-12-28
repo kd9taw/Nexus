@@ -579,6 +579,9 @@ mod tests {
         assert_eq!(e.rig_mode_effective(), "USB", "control: plain SSB");
         assert_eq!(held(&e), "", "FT8 on the bands");
         e.set_sat_screen_shown();
+        e.set_frequency(144.174, "2m", "USB");
+        e.settings.data_modes_plain_ssb = true;
+        assert_eq!(e.rig_mode_effective(), "USB", "control: plain SSB");
         assert_eq!(held(&e), "", "the Satellites screen, no bird held");
 
         // A linear bird from the FT screen, picked in the Satellites window of its own.
@@ -589,6 +592,11 @@ mod tests {
         assert_eq!(held(&e), "", "FT8 through a linear bird");
         e.set_sat_screen_shown();
         assert_eq!(held(&e), "ssb", "worked by voice on the Satellites screen");
+        let bird = e.settings.dial_mhz;
+        e.settings.dial_mhz = 14.074;
+        assert_eq!(e.rig_mode_effective(), "USB", "control: plain SSB");
+        assert_eq!(held(&e), "", "the radio's own knob took it to 20 m FT8");
+        e.settings.dial_mhz = bird;
         e.set_operating_mode("digital", false);
         assert_eq!(
             held(&e),
