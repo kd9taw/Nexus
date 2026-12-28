@@ -5043,3 +5043,42 @@ fn stop_tx_never_cuts_another_client_of_the_flex() {
     s.run(1_500);
     assert_eq!(unkeys(&s), 0, "another client was cut");
 }
+
+/// The measurement for Stop TX with the Flex lost under a message, keyed by VOX and by CAT.
+#[cfg(all(target_os = "linux", feature = "serial"))]
+#[test]
+#[ignore = "a measurement of minutes, run by hand"]
+fn measure_every_way_the_flex_client_is_gone() {
+    use super::stop_radio_gone::{client_lost_under_a_message, measure_client_lost};
+    for (vox, silent) in [(true, false), (false, false), (true, true), (false, true)] {
+        let what = format!("Flex vox={vox} silent={silent}");
+        measure_client_lost(&what, |after| {
+            let mut s = if silent {
+                // Silent from the unkey on: nothing after it is answered, pings included.
+                FlexScene::with_faults(
+                    false,
+                    reports(&["USB"]),
+                    vec![tempo_flexsim::Fault::Unanswered {
+                        starting: "xmit 0".into(),
+                        then_silent: true,
+                    }],
+                    tempo_net::flex::session::Config::new(Station::new("Nexus").unwrap()),
+                )
+            } else {
+                FlexScene::with_session(false, reports(&["USB"]))
+            };
+            if vox {
+                let d = s.state.rigctld_proc.as_ref().and_then(CatDaemon::flex);
+                let at = format!("127.0.0.1:{}", d.unwrap().local_addr().port());
+                s.rig = Rig::with_control(Some(at), crate::rig::PttMode::Vox);
+            }
+            let mut sim = Some(s.sim);
+            let gone = || {
+                if !silent {
+                    sim.take();
+                }
+            };
+            client_lost_under_a_message(&s.engine, &mut s.state, &mut s.rig, gone, after)
+        });
+    }
+}

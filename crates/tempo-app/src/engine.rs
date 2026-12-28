@@ -4798,6 +4798,8 @@ struct StopCounts {
     tx_offs: std::sync::atomic::AtomicU64,
     tx_offs_heard: std::sync::atomic::AtomicU64,
     noted: std::sync::atomic::AtomicU64,
+    /// The other ends of an over ([`StopTx::cut`]).
+    cuts: std::sync::atomic::AtomicU64,
     /// How many times the radio in use has changed ([`Engine::radio_switches`]).
     radio_changes: std::sync::atomic::AtomicU64,
 }
@@ -4852,6 +4854,26 @@ impl StopTx {
     fn tx_off_heard(&self) {
         let offs = self.counts.tx_offs.load(SeqCst);
         self.counts.tx_offs_heard.store(offs, SeqCst);
+    }
+
+    /// Count another end of an over, by the engine as it ends it: PTT let go, a screen's own Stop,
+    /// Tune off, the TX watchdog. Counted only for a wait on the radio ([`Self::ends`]): it is no
+    /// Stop TX, and the last look before a key ([`Self::overtook`]) does not ask it.
+    fn cut(&self) {
+        self.counts.cuts.fetch_add(1, SeqCst);
+    }
+
+    /// How many ends of an over so far, of every kind, acted on or not. While it differs from
+    /// [`Self::ends_heard`] as the radio loop last carried them out, the loop owes a stop.
+    pub fn ends(&self) -> u64 {
+        self.presses() + self.counts.tx_offs.load(SeqCst) + self.counts.cuts.load(SeqCst)
+    }
+
+    /// How many of them the engine has acted on.
+    pub fn ends_heard(&self) -> u64 {
+        self.counts.presses_heard.load(SeqCst)
+            + self.counts.tx_offs_heard.load(SeqCst)
+            + self.counts.cuts.load(SeqCst)
     }
 
     /// The radio loop takes what it will key now, with the engine locked: whatever stop the engine
@@ -16594,6 +16616,7 @@ impl Engine {
     /// Abort CW in progress: the radio loop stops the rig and the queue is cleared.
     pub fn stop_cw(&mut self) {
         self.stop_from_a_screen = true;
+        self.stop_tx.cut();
         self.cw_queue.clear();
         self.cw_abort = true;
         // The word is cut, so it no longer owns the transmitter.
@@ -16848,6 +16871,7 @@ impl Engine {
             self.ptt_down = false;
             self.ptt_dropped = None;
             self.release_pc_mic();
+            self.stop_tx.cut();
         } else if self.pc_mic_wanted() && !self.manual_ptt {
             if self.arm_pc_mic() {
                 self.ptt_down = true;
@@ -17024,6 +17048,7 @@ impl Engine {
     pub fn broker_ptt(&mut self, on: bool) -> bool {
         if !on {
             self.broker_ptt = false;
+            self.stop_tx.cut();
             return true; // un-key always succeeds
         }
         if !self.program_may_key() {
@@ -19262,6 +19287,7 @@ impl Engine {
     /// Abort voice playback in progress: drop any pending message + raise the one-shot
     /// abort flag so the loop flushes the output ring and unkeys.
     pub fn stop_voice(&mut self) {
+        self.stop_tx.cut();
         self.voice_tx = None;
         self.voice_dax = None;
         self.voice_abort = true;
@@ -31399,6 +31425,9 @@ Pick the one you operate from on the Contests page in Settings.",
         // Tune is the one keying path that bypasses poll_tx (the loop keys PTT directly), so
         // the privilege lockout must gate it here: never arm a tune carrier outside privileges.
         self.tuning = on && self.tune_allowed();
+        if was_tuning && !self.tuning {
+            self.stop_tx.cut();
+        }
         if self.tuning && !was_tuning {
             self.tune_presses += 1;
         }
@@ -33611,6 +33640,7 @@ Pick the one you operate from on the Contests page in Settings.",
     /// button (`halt_tx` also does this).
     pub fn psk_stop(&mut self) {
         self.stop_from_a_screen = true;
+        self.stop_tx.cut();
         self.psk_queue.clear();
         self.psk_abort = true;
         // …and the PTT tail past psk_busy_until (see rtty_stop).
@@ -34189,6 +34219,7 @@ Pick the one you operate from on the Contests page in Settings.",
     /// is the run.
     pub fn rtty_stop(&mut self) {
         self.stop_from_a_screen = true;
+        self.stop_tx.cut();
         self.rtty_queue.clear();
         self.rtty_abort = true;
         // …and the PTT tail past rtty_busy_until (see stop_cw).
@@ -35727,6 +35758,7 @@ contact yourself."
     /// (the cockpit's Stop button; `halt_tx` and TX-disarm route here too).
     pub fn sstv_stop(&mut self) {
         self.stop_from_a_screen = true;
+        self.stop_tx.cut();
         self.sstv_tx = None;
         self.sstv_abort = true;
         self.sstv_tx_mode = None;
