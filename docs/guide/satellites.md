@@ -509,11 +509,18 @@ handed to you, so the antenna stays where you left it.
   by hand. When the radio leaves Nexus's question unanswered, transmit waits
   about two and a half seconds. If it never answers, you can wait for most of
   ten seconds at every new FM bird. Then the CAT line tells you to set the tone
-  by hand, and the next key goes out with the tone VFO B already had. (Right
-  after a voice memory that line may go on saying that the radio is keyed by
-  something else.) A PTT you hold meanwhile goes out within ten seconds of the
-  press, or is dropped: transmit goes off and the screen says why. An FT-991 keyed by RTS or DTR on its CAT port is not copied
-  either: set the tone by hand there too.
+  by hand. (Right after a voice memory that line may go on saying that the
+  radio is keyed by something else.) A PTT you hold meanwhile never goes out
+  with the last bird's tone: it is dropped, transmit goes off and the screen
+  says why. Set the tone on VFO B, turn TX on and press again; that press goes
+  out with the tone VFO B has then. Otherwise a PTT you hold goes out within
+  ten seconds of the press, or is dropped in the same way. An FT-991 keyed by
+  RTS or DTR on its CAT port is not copied either: set the tone by hand there
+  too.
+- **An over that a lock cuts needs a new press.** If transmit locks while you
+  are on the air (the uplink is lost, for instance), the over ends. When the
+  lock opens, a PTT or Tune you still hold does not key again: let go and press
+  again.
 
 ### Where does the bird list come from, and what does a bird's status mean?
 

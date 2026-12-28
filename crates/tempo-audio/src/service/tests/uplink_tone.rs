@@ -14,6 +14,8 @@ use super::*;
 use tempo_app::settings::SatVfoMap;
 use tempo_core::doppler::{DownlinkClass, Transponder};
 
+mod held_press;
+
 const FT991: u32 = 1035;
 /// Hamlib gives it no copy command.
 const FT857: u32 = 1022;
@@ -1784,18 +1786,24 @@ fn the_dial_read_a_split_owes_waits_for_the_free_line() {
 }
 
 impl Pass {
-    /// PTT held on the wall clock: how long until the key is on the radio, and what the CAT line said
-    /// then.
-    fn key_after(&mut self) -> (Duration, String) {
+    /// PTT held on the wall clock until its key is on the radio, or until it is dropped and transmit off:
+    /// which, after how long, and what the CAT line said then.
+    fn key_or_drop(&mut self) -> (bool, Duration, String) {
         let before = self.radio.lock().unwrap().keys.len();
         let pressed = Instant::now();
-        while self.radio.lock().unwrap().keys.len() == before {
-            assert!(pressed.elapsed().as_secs() < 12, "no key: {}", self.says());
+        let keyed = loop {
+            assert!(pressed.elapsed().as_secs() < 12, "no end: {}", self.says());
+            if !self.engine.lock().unwrap().tx_enabled() {
+                break false;
+            }
             // A press while transmit shows as locked does nothing: pressed again until it is open.
             self.engine.lock().unwrap().set_ptt(true);
             self.live_for(Duration::from_millis(20));
-        }
-        let said = (pressed.elapsed(), self.says());
+            if self.radio.lock().unwrap().keys.len() > before {
+                break true;
+            }
+        };
+        let said = (keyed, pressed.elapsed(), self.says());
         self.engine.lock().unwrap().set_ptt(false);
         self.live_for(Duration::from_millis(300));
         said
@@ -1810,8 +1818,8 @@ impl Pass {
 }
 
 /// ⛔ A RADIO THAT NEVER ANSWERS ONE OF THE QUESTIONS HOLDS A KEY UP AT EVERY BIRD, for about seven
-/// seconds: until then nobody knows that the tone is not on VFO B, and the key goes out with the words
-/// that it is the operator's to set on the CAT line, never ahead of them.
+/// seconds: until then nobody knows that the tone is not on VFO B. That press is dropped with the words
+/// that the tone is the operator's to set on the CAT line, and the next one goes out at once.
 #[test]
 fn a_radio_that_never_answers_holds_the_key_until_the_tone_is_said_to_be_by_hand() {
     let scene = |ask: &'static str| {
@@ -1819,10 +1827,15 @@ fn a_radio_that_never_answers_holds_the_key_until_the_tone_is_said_to_be_by_hand
         s.radio.lock().unwrap().fault = Some((ask, Fault::Held, usize::MAX));
         for (bird, tone) in [(SO50_FM, "67.0"), (PO101, "141.3"), (ISS, "67.0")] {
             s.pick(bird, FM);
-            let (after, said) = s.key_after();
-            println!("{ask}, {}: the key after {after:?}", bird.0);
+            s.engine.lock().unwrap().set_tx_enabled(true);
+            let (keyed, after, said) = s.key_or_drop();
+            println!("{ask}, {}: keyed {keyed} after {after:?}", bird.0);
+            assert!(!keyed, "{ask}, {}: {after:?}", bird.0);
             assert!(after.as_millis() < 9_000, "{ask}, {}: {after:?}", bird.0);
             assert!(said.starts_with(&by_hand(tone)), "{ask}: {said}");
+            s.engine.lock().unwrap().set_tx_enabled(true);
+            let (keyed, after, _) = s.key_or_drop();
+            assert!(keyed && after.as_millis() < 2_500, "{ask}: {after:?}");
             assert_eq!(s.radio.lock().unwrap().keys.last().unwrap().0, bird.1);
         }
     };
@@ -2101,7 +2114,7 @@ fn pressed_behind_a_voice_memory(
     let from = s.sent();
     s.pick_as_the_command(PO101, FM);
     let before = s.radio.lock().unwrap().keys.len();
-    let (began, mut taken) = (Instant::now(), None::<Instant>);
+    let (began, mut taken, mut shown) = (Instant::now(), None::<Instant>, false);
     while began.elapsed().as_secs() < 28 {
         {
             let mut r = s.radio.lock().unwrap();
@@ -2114,23 +2127,25 @@ fn pressed_behind_a_voice_memory(
         }
         {
             let mut e = s.engine.lock().unwrap();
-            let held = |e: &Engine| if tune { e.tuning() } else { e.manual_ptt() };
-            if !held(&e) {
-                if !e.tx_enabled() {
-                    break;
-                }
-                taken = None;
+            // Pressed until it is taken, and then held: under a lock the engine says "not held", and
+            // it is.
+            if taken.is_none() {
                 if tune {
                     e.set_tune(true);
                 } else {
                     e.set_ptt(true);
                 }
-                if held(&e) {
-                    taken = Some(Instant::now());
-                }
+                let held = if tune { e.tuning() } else { e.manual_ptt() };
+                taken = held.then(Instant::now);
+            } else if !e.tx_enabled() {
+                break;
             }
         }
         s.live_for(Duration::from_millis(20));
+        {
+            let e = s.engine.lock().unwrap();
+            shown |= taken.is_some() && e.snapshot().radio.audio_error.is_some();
+        }
         if s.radio.lock().unwrap().keys.len() > before {
             break;
         }
@@ -2144,7 +2159,14 @@ fn pressed_behind_a_voice_memory(
     Pressed {
         key,
         after,
-        dropped: key.is_none() && !e.tx_enabled() && said.is_some(),
+        // A Tune whose key the radio leaves unanswered ends by itself, and transmit stays on.
+        dropped: key.is_none()
+            && e.held_presses().count() == 0
+            && if e.tx_enabled() {
+                tune && shown
+            } else {
+                said.is_some()
+            },
         wire,
     }
 }
@@ -2158,15 +2180,21 @@ fn a_key_behind_a_voice_memory_and_a_silent_radio_waits_ten_seconds_at_most() {
     std::thread::scope(|t| {
         for tune in [false, true] {
             for mute in ["w TX", "w ", "w OI", "t"] {
-                for plays_on in [0, 2_500, 4_500, 6_000] {
+                for (plays_on, silent) in [0, 2_500, 4_500, 6_000]
+                    .into_iter()
+                    .flat_map(|p| [(p, 2_500), (p, u64::MAX)])
+                {
                     let (keyed, dropped) = (&keyed, &dropped);
                     t.spawn(move || {
-                        let what = format!("tune {tune}, {mute:?} silent, plays on {plays_on}");
-                        let p = pressed_behind_a_voice_memory(tune, plays_on, Some(mute), u64::MAX);
+                        let what = format!(
+                            "tune {tune}, {mute:?} silent, for {silent}, plays on {plays_on}"
+                        );
+                        let p = pressed_behind_a_voice_memory(tune, plays_on, Some(mute), silent);
                         let (key, after) = (p.key, p.after);
                         println!("{what}: {key:?} after {after:?}, dropped {}", p.dropped);
-                        if let Some((hz, _)) = key {
-                            assert_eq!(hz, PO101.1, "{what}");
+                        if let Some(on) = key {
+                            // Left to the operator, the tone is said on the CAT line first.
+                            assert_eq!(on, (PO101.1, 1413), "{what}");
                             assert!(after < Duration::from_millis(10_300), "{what}: {after:?}");
                             *keyed.lock().unwrap() += 1;
                         } else {
@@ -2233,7 +2261,6 @@ fn whichever_question_is_left_unanswered_a_key_comes_in_ten_seconds_with_the_ton
 /// has ten seconds of its own, also where it came so fast that the loop never saw the first let go.
 #[test]
 fn a_press_out_of_time_is_dropped_and_the_next_one_counts_afresh() {
-    use tempo_app::engine::TxOwner;
     for by in ["ptt", "tune", "computer's microphone"] {
         for again in [false, true] {
             let what = format!("{by}, again {again}");
@@ -2258,18 +2285,10 @@ fn a_press_out_of_time_is_dropped_and_the_next_one_counts_afresh() {
             };
             s.engine.lock().unwrap().set_tx_enabled(true);
             press(&s, true);
-            // Seen by the loop, and kept back for ten seconds.
-            s.state.held_press = {
-                let e = s.engine.lock().unwrap();
-                let mic = e.pc_mic_source().map(|m| m.gen);
-                assert_eq!(mic.is_some(), by == "computer's microphone", "scene");
-                Some(if tune {
-                    (TxOwner::Tune, e.tune_presses())
-                } else {
-                    (TxOwner::ManualPtt, mic.unwrap_or(e.ptt_presses()))
-                })
-            };
-            s.state.key_counted_from = Instant::now().checked_sub(KEY_WAIT_MAX);
+            s.engine
+                .lock()
+                .unwrap()
+                .age_held_presses_for_test(KEY_WAIT_MAX);
             if again {
                 press(&s, false);
                 press(&s, true);
@@ -2302,7 +2321,7 @@ fn a_press_out_of_time_is_dropped_and_the_next_one_counts_afresh() {
 /// again after the answer, and does not key. In time, it does.
 #[test]
 fn a_press_that_runs_out_while_the_radio_is_asked_again_does_not_key() {
-    use tempo_app::engine::{KeyAsked, TxOwner};
+    use tempo_app::engine::KeyAsked;
     const LEFT: Duration = Duration::from_secs(3);
     for tune in [false, true] {
         for late in [false, true] {
@@ -2315,16 +2334,15 @@ fn a_press_that_runs_out_while_the_radio_is_asked_again_does_not_key() {
             assert!(s.rig.set_freq(145_900_000).is_err(), "scene: unanswered");
             {
                 let mut e = s.engine.lock().unwrap();
-                s.state.held_press = Some(if tune {
+                if tune {
                     e.set_tune(true);
-                    (TxOwner::Tune, e.tune_presses())
                 } else {
                     e.set_ptt(true);
-                    (TxOwner::ManualPtt, e.ptt_presses())
-                });
+                }
+                e.age_held_presses_for_test(KEY_WAIT_MAX - LEFT);
             }
             s.state.ptt_over_cat = true;
-            s.state.key_counted_from = Instant::now().checked_sub(KEY_WAIT_MAX - LEFT);
+            s.state.count_the_key(&s.engine, 0.0);
             s.rig.asked_again_for_test = Some(Box::new(move || {
                 if late {
                     std::thread::sleep(LEFT);
@@ -2350,8 +2368,8 @@ fn a_press_a_stop_overtook_is_not_dropped_for_waiting() {
         e.set_tx_enabled(true);
         e.set_ptt(true);
         s.state.ptt_overtaken = Some(e.ptt_presses());
+        e.age_held_presses_for_test(KEY_WAIT_MAX);
     }
-    s.state.press_looked_at = Instant::now().checked_sub(KEY_WAIT_MAX);
     s.go(4);
     assert_eq!(s.radio.lock().unwrap().keys, []);
     let e = s.engine.lock().unwrap();

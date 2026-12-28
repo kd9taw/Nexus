@@ -137,8 +137,17 @@ struct Key {
     mic: bool,
     /// Unix ms of the admission: a microphone key's ceiling counts from it.
     since_ms: u64,
+    /// The same moment, for the time it may wait for the radio ([`Engine::held_presses`]).
+    pressed_at: Instant,
     /// The section it was admitted in: a change ends it.
     section: OperatingMode,
+}
+
+#[cfg(any(test, feature = "test-util"))]
+impl TciState {
+    pub(super) fn age_key_for_test(&mut self, back: impl Fn(&mut Instant)) {
+        self.key.iter_mut().for_each(|k| back(&mut k.pressed_at));
+    }
 }
 
 /// What a program's last `modulation:` asked, as its audio overs are judged.
@@ -382,6 +391,7 @@ impl Engine {
             program,
             mic: ask == Ask::Mic,
             since_ms: now_unix_millis(),
+            pressed_at: Instant::now(),
             section: self.settings.operating_mode,
         });
         if ask == Ask::Mic {
@@ -604,6 +614,11 @@ impl Engine {
     /// microphone held for it ([`super::TxOwner::Tci`]).
     pub(super) fn tci_holds_tx(&self) -> bool {
         self.tci.key.is_some() || self.tci.over.active()
+    }
+
+    /// The key a program holds: the radio's microphone or else its own audio, and when it was given.
+    pub(super) fn tci_pressed(&self) -> Option<(bool, Instant)> {
+        self.tci.key.map(|k| (k.mic, k.pressed_at))
     }
 
     /// A program's microphone key keys the radio now, read by [`Self::manual_ptt`]: masked on read
@@ -2361,6 +2376,7 @@ mod tests {
             program: P1,
             mic: false,
             since_ms: now_unix_millis(),
+            pressed_at: Instant::now(),
             section: OperatingMode::Digital,
         });
         assert!(e.tci.over.arm());

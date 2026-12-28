@@ -4918,6 +4918,17 @@ pub enum KeyAsked {
     Program,
 }
 
+/// A press a hand or a program holds now, as it was made ([`Engine::held_presses`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HeldPress {
+    /// [`KeyAsked::Ptt`], [`KeyAsked::Tune`] or one of the microphones' overs.
+    pub key: KeyAsked,
+    /// Which press of that kind it is.
+    pub nth: u64,
+    /// When it was made.
+    pub at: Instant,
+}
+
 /// What dropped a PTT press the operator still holds ([`Engine::drop_held_ptt`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum PttDropped {
@@ -5331,8 +5342,9 @@ pub struct Engine {
     /// [`Engine::poll_tx`] suppresses normal slot TX (the radio loop plays a
     /// continuous carrier instead).
     tuning: bool,
-    /// How many times Tune has gone on, whoever pressed it ([`Self::tune_presses`]).
+    /// How many times Tune has gone on, whoever pressed it ([`Self::tune_presses`]), and when last.
     tune_presses: u64,
+    tune_pressed_at: Instant,
     /// Whether the transmit watchdog has tripped (auto-halted TX).
     tx_watchdog: bool,
     /// The over on the air, or the last one sent: WSJT-X's `m_currentMessage`, the Tx Message
@@ -5977,6 +5989,8 @@ pub struct Engine {
     mic_feed: Option<crate::mic::MicFeed>,
     /// The presence permit the over armed under: G5 is "presence, for THIS over".
     mic_presence: Option<crate::remote_control::transmit::TransmitPermit>,
+    /// When that over was armed.
+    mic_armed_at: Option<Instant>,
     /// One-shot microphone abort: the loop flushes the output ring + unkeys, then clears it.
     mic_abort: bool,
     /// Why the next drop of the over happens, when a caller knows better than "a stop".
@@ -6470,6 +6484,9 @@ pub struct Engine {
     manual_ptt: bool,
     /// How many presses have keyed PTT, whoever made them ([`Self::ptt_presses`]).
     ptt_presses: u64,
+    /// When the operator's PTT, and a CAT-broker client's, was pressed last.
+    ptt_pressed_at: Instant,
+    broker_pressed_at: Instant,
     /// The operator's hand is on a press the engine took, until [`Self::set_ptt`] lets go of it.
     ptt_down: bool,
     /// …and that press is over, dropped under the hand by this ([`Self::drop_held_ptt`]).
@@ -9464,6 +9481,7 @@ impl Engine {
             skip_tx1: false,
             tuning: false,
             tune_presses: 0,
+            tune_pressed_at: Instant::now(),
             tx_watchdog: false,
             tx_message: String::new(),
             tx_over_text: None,
@@ -9627,6 +9645,7 @@ impl Engine {
             mic: crate::mic::MicLatch::default(),
             mic_feed: None,
             mic_presence: None,
+            mic_armed_at: None,
             mic_abort: false,
             mic_end: None,
             mic_ended: None,
@@ -9738,6 +9757,8 @@ impl Engine {
             cw_abort: false,
             manual_ptt: false,
             ptt_presses: 0,
+            ptt_pressed_at: Instant::now(),
+            broker_pressed_at: Instant::now(),
             ptt_down: false,
             ptt_dropped: None,
             ptt_released: std::collections::HashMap::new(),
@@ -17141,7 +17162,10 @@ impl Engine {
         }
         let held = on && self.tx_enabled && self.tx_allowed();
         if held {
-            self.ptt_presses += u64::from(!self.manual_ptt);
+            if !self.manual_ptt {
+                self.ptt_presses += 1;
+                self.ptt_pressed_at = Instant::now();
+            }
             self.ptt_down = true;
             self.ptt_dropped = None;
         }
@@ -17273,6 +17297,55 @@ impl Engine {
         self.ptt_presses
     }
 
+    /// ⛔ THE PRESSES AS THE HAND MAKES THEM, for the time a key may wait: what is held, and since
+    /// when, whatever lock is shut over it. [`Self::manual_ptt`] and [`Self::tuning`] say "not held"
+    /// under a lock, so a press read there looks like a new one each time a lock opens. One held by
+    /// two (the operator's PTT beside a program's) is as old as the newer of them. A microphone's or
+    /// a program's over is one until its sound has keyed it.
+    pub fn held_presses(&self) -> impl Iterator<Item = HeldPress> {
+        let press = |key, nth, at| HeldPress { key, nth, at };
+        let tci = self.tci_pressed();
+        let ptt = [
+            self.manual_ptt.then_some(self.ptt_pressed_at),
+            self.broker_ptt.then_some(self.broker_pressed_at),
+            tci.and_then(|(mic, at)| mic.then_some(at)),
+        ];
+        let ptt = ptt.into_iter().flatten().max();
+        let program = tci.filter(|(mic, _)| !mic && !self.tci.over.keyed());
+        [
+            ptt.map(|at| press(KeyAsked::Ptt, self.ptt_presses, at)),
+            (self.tuning).then(|| press(KeyAsked::Tune, self.tune_presses, self.tune_pressed_at)),
+            (self.pc_mic_pressed()).map(|(nth, at)| press(KeyAsked::PcMic, nth, at)),
+            (self.remote_mic_pressed()).map(|at| press(KeyAsked::RemoteMic, 0, at)),
+            program.map(|(_, at)| press(KeyAsked::Program, 0, at)),
+        ]
+        .into_iter()
+        .flatten()
+    }
+
+    /// The radio loop's word that a transmit gate cut the over of the PTT press `nth`, which may
+    /// still be held. ⛔ It is over, as one TX Off dropped is: the gate opening again keys nothing,
+    /// and the screen says to press again.
+    pub fn end_cut_ptt(&mut self, nth: u64) {
+        if self.ptt_presses == nth && (self.manual_ptt || self.broker_ptt) {
+            self.drop_held_ptt(PttDropped::TxOff);
+        }
+    }
+
+    /// For tests outside this crate (the radio loop's): what is held now was pressed `by` earlier.
+    #[cfg(any(test, feature = "test-util"))]
+    pub fn age_held_presses_for_test(&mut self, by: std::time::Duration) {
+        let back = |at: &mut Instant| *at = at.checked_sub(by).expect("the clock goes back so far");
+        back(&mut self.ptt_pressed_at);
+        back(&mut self.broker_pressed_at);
+        back(&mut self.tune_pressed_at);
+        self.pc_mic.armed_at.iter_mut().for_each(back);
+        self.tci.age_key_for_test(back);
+        if let Some(hold) = &self.remote_ptt_hold {
+            hold.age_for_test(by);
+        }
+    }
+
     /// Whether the press the operator still holds is over: Stop TX, TX Off or another end of TX
     /// dropped it. Until PTT is let go or pressed again; the button draws no ON AIR meanwhile.
     pub fn ptt_dropped(&self) -> bool {
@@ -17300,6 +17373,7 @@ impl Engine {
         }
         if !self.broker_ptt {
             self.ptt_presses += 1;
+            self.broker_pressed_at = Instant::now();
         }
         self.broker_ptt = true;
         true
@@ -31571,6 +31645,7 @@ Pick the one you operate from on the Contests page in Settings.",
         self.tuning = on && self.tune_allowed();
         if self.tuning && !was_tuning {
             self.tune_presses += 1;
+            self.tune_pressed_at = Instant::now();
         }
         self.osn_heard_tune(was_tuning);
         if on {

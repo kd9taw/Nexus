@@ -607,6 +607,9 @@ impl RadioLoop {
         self.uplink_tone.settled = self.uplink_tone.wanted;
         self.uplink_tone.copied = false;
         self.uplink_tone.tries = 0;
+        if self.cur_fm.2 > 0.0 || self.uplink_tone.tone_on_b {
+            self.tone_missed = Some(Instant::now());
+        }
         if self.cur_fm.2 == 0.0 && self.uplink_tone.tone_on_b {
             engine_lock(engine).set_sat_tone_note(Some(SAT_SPLIT_TONE_OFF.to_string()));
         }
