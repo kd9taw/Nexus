@@ -13184,7 +13184,7 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
 .band-menu {
   /* The second is the room under its button (BandMenu.tsx): a list taller than that would open above it. Not set where
      that room is too little to open in: the list then stands above, with all the height there. */
-  max-height: min(var(--radix-dropdown-menu-content-available-height), var(--band-menu-room, 100000px));
+  max-height: min(var(--radix-dropdown-menu-content-available-height), var(--menu-room, 100000px));
   overflow-y: auto;
   /* NO SCROLL BAR: the list may stand over Stop TX, and a press on a bar does nothing. Wheel, finger and keys scroll it;
      where it goes on past an edge, that edge is shaded. The shade is the list's own background, so it takes no press:
