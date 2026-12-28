@@ -2071,6 +2071,10 @@ export interface RadioStatus {
    * saved `Settings.phoneMode`, which a pick in the Mode panel leaves as it was. Read it while `operatingMode`
    * is 'phone'. Absent from a station older than it. */
   phoneMode?: string
+  /** The mode something other than the section holds the radio in, outside Phone ('fm' | 'ssb' | 'cw'): a repeater
+   * tuned on the Repeaters screen, a satellite (after its pass too), APRS. A contact logged by hand starts on it, before
+   * the section's own mode (`handLogMode`). Empty while the section's mode stands; absent from an older station. */
+  heldLogMode?: string
   /** The rig keyed by something that is NOT Nexus (mic PTT / straight key), read back
    * over CAT (#57). Display-only — the TX badge and meter pane light for it. */
   rigKeyed?: boolean

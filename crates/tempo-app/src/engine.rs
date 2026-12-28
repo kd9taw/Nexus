@@ -6079,6 +6079,19 @@ pub struct Engine {
     /// Entering a digital cockpit with the bird still held clears it, and the section's form
     /// comes back with it: FT8 through a transponder is still sent in the DATA submode.
     sat_screen_voice: bool,
+    /// The held bird was picked AFTER the section in force was entered (a Satellites window of its
+    /// own picks one without `sat_screen_voice`). Set with `sat_mode`, cleared when any section is
+    /// entered. DISPLAY ONLY: read by [`Engine::held_log_mode`] and by nothing that commands,
+    /// keys or tunes.
+    sat_since_section: bool,
+    /// What a contact logged by hand starts on after the bird is RELEASED ([`Engine::held_log_mode`]):
+    /// the word it started on while the bird was held, "" for the section's own mode. The contact is
+    /// written up when the bird has set, and by then the hold that said it is gone. Ends with
+    /// `sat_mode` (Nexus moves the dial, the radio is switched) and when any section is entered; the
+    /// next release replaces it. `None` until one of these has happened since launch: only as long as
+    /// that is the word the main window kept over the restart taken
+    /// ([`Engine::set_sat_screen_shown`]). DISPLAY ONLY.
+    sat_released_log_mode: Option<&'static str>,
     /// Desired rig SPLIT state: `Some(tx_dial_mhz)` = split on with that TX dial;
     /// `None` = simplex. Set by work_spot (pile-up "UP n" spots) and cleared by any
     /// plain QSY/work; the loop applies it via `split_dirty` (one-shot).
@@ -9591,6 +9604,8 @@ impl Engine {
             split_keyed_legs: (0, 0),
             sat_mode_released: false,
             sat_screen_voice: false,
+            sat_since_section: false,
+            sat_released_log_mode: None,
             split_tx_mhz: None,
             tx_split_confirmed_hz: None,
             split_tx_on_vfo_a_hz: None,
@@ -11629,6 +11644,7 @@ impl Engine {
         self.fm_channel = false;
         self.fm_channel_kept = false;
         self.sat_mode = None;
+        self.sat_released_log_mode = Some("");
         // Frequency coverage belongs to the RADIO, so it must not survive the switch. Dropping it to
         // "unknown" makes the window before the loop re-probes fail OPEN; keeping the old radio's
         // list would let an HF-only rig's ranges block a QSY on the VHF radio that just became
@@ -12275,6 +12291,7 @@ impl Engine {
         self.aprs_fm = false;
         self.fm_channel = false;
         self.sat_mode = None;
+        self.sat_released_log_mode = Some("");
         // Tuned away from where a pass left this radio; one it left elsewhere is as it was.
         if self.sat_left_this_radio_at().is_some() {
             self.sat_left_at = None;
@@ -13776,6 +13793,8 @@ impl Engine {
         // where the operator is working now, so its form applies to a bird still held
         // (`sat_screen_voice`).
         self.sat_screen_voice = false;
+        self.sat_since_section = false;
+        self.sat_released_log_mode = Some("");
         let keeps_fm_channel = entry.mode == OperatingMode::Phone
             && (entry.kept_dial || self.fm_channel_kept)
             && self.fm_channel
@@ -17109,7 +17128,8 @@ impl Engine {
     ///
     /// AM is asked of the pick, not of the word: while an image is being sent the word is a DATA
     /// one, and the operator's voice mode is still AM. Outside Phone it is the saved mode, which
-    /// nothing reads there. DISPLAY ONLY: nothing that commands or keys the radio asks this.
+    /// nothing reads there: [`Self::held_log_mode`] answers for the other sections. DISPLAY ONLY:
+    /// nothing that commands or keys the radio asks this.
     fn phone_log_mode(&self) -> String {
         if self.settings.operating_mode != crate::settings::OperatingMode::Phone {
             return self.settings.phone_mode.clone();
@@ -17122,6 +17142,61 @@ impl Engine {
             "ssb"
         }
         .to_string()
+    }
+
+    /// The mode a contact logged by hand starts on where something other than the section holds the
+    /// radio, outside Phone: "fm", "ssb", "cw", or empty while the section's own mode stands
+    /// (`RadioStatus::held_log_mode`). A repeater tuned on the Repeaters screen, a bird worked on the
+    /// Satellites screen and APRS put the radio on FM or a plain sideband and enter no section, so a
+    /// contact logged by hand there started on FT8, CW or whatever was operated before.
+    ///
+    /// It asks WHO holds the radio, and the commanded word only after that. The word alone cannot
+    /// say it: with "Data modes use plain SSB" real FT8 is on plain USB, and so is FT8 through a
+    /// linear bird from the FT screen.
+    ///
+    /// A bird's word outlives the bird, linear or FM: the contact is written up when it has set
+    /// (`sat_released_log_mode`, which says what ends it). The radio's own mode does not, so the
+    /// commanded word says nothing after the release.
+    ///
+    /// CW after CW: through a linear bird where the radio itself is on CW (with the sound card keyer
+    /// it is on a sideband, and on the Satellites screen that is voice), and on a bird whose uplink
+    /// takes CW over an FM downlink (KOSEN-1). DISPLAY ONLY, as [`Self::phone_log_mode`].
+    ///
+    /// A bird is worked by voice on the Satellites screen if it was picked after the section was
+    /// entered. CW, RTTY, PSK or JTTY opened with the bird up is what the contact is made in, also
+    /// back on the Satellites screen. FT8 and the other digital modes log their own contacts, so
+    /// after them the screen says voice either way.
+    fn held_log_mode(&self) -> &'static str {
+        use crate::settings::OperatingMode;
+        if self.settings.operating_mode == OperatingMode::Phone || self.settings.dial_mhz < 29.0 {
+            return "";
+        }
+        if self.sat_tune.is_none() {
+            if let Some(kept) = self.sat_released_log_mode.filter(|m| !m.is_empty()) {
+                return kept;
+            }
+        }
+        let by_voice = self.sat_screen_voice
+            && (self.sat_since_section || self.settings.operating_mode == OperatingMode::Digital);
+        let cw = self.settings.operating_mode == OperatingMode::Cw;
+        let word = self.rig_mode_effective();
+        if matches!(word.as_str(), "FM" | "PKTFM") {
+            if cw && self.sat_fm() && self.sat_tune.as_ref().is_some_and(|st| st.uplink_cw) {
+                return "cw";
+            }
+            let bird = self.sat_fm() && (by_voice || self.sat_since_section);
+            if self.aprs_fm || self.fm_channel || bird {
+                return "fm";
+            }
+        } else if self.sat_linear_mode().is_some() {
+            if cw && matches!(word.as_str(), "CW" | "CWR") {
+                return "cw";
+            }
+            if by_voice && matches!(word.as_str(), "USB" | "LSB") {
+                return "ssb";
+            }
+        }
+        ""
     }
 
     pub fn set_rf_power(&mut self, frac: f32) {
@@ -29099,6 +29174,10 @@ Pick the one you operate from on the Contests page in Settings.",
                 self.sat_mode_released = false;
             }
             None => {
+                // Asked while the bird is still held: the log form stays on this word after it.
+                if self.sat_tune.is_some() {
+                    self.sat_released_log_mode = Some(self.held_log_mode());
+                }
                 self.sat_tune = None;
                 self.set_sat_dial_owner(None);
                 self.sat_mode_released = false;
@@ -29263,8 +29342,20 @@ Pick the one you operate from on the Contests page in Settings.",
     /// hand, so its sideband is commanded plain until an operating section is entered
     /// (`sat_screen_voice`). Commands nothing by itself — with no bird held the answer is the
     /// section's, unchanged — and the radio loop writes a new mode only when the answer changes.
-    pub fn set_sat_screen_shown(&mut self) {
+    ///
+    /// `kept`: the word the main window last read in `RadioStatus::held_log_mode` before the app was
+    /// closed on this screen. A restart releases the bird too, and the form stays on its mode as after
+    /// any release. Taken once, and only where nothing has been tuned, picked or entered since launch.
+    pub fn set_sat_screen_shown(&mut self, kept: Option<&str>) {
         self.sat_screen_voice = true;
+        if self.sat_released_log_mode.is_none() {
+            self.sat_released_log_mode = Some(match kept {
+                Some("fm") => "fm",
+                Some("ssb") => "ssb",
+                Some("cw") => "cw",
+                _ => "",
+            });
+        }
     }
 
     /// A held bird's sideband in the form it is worked in: the section's own (`word`), or on the
@@ -29632,6 +29723,7 @@ Pick the one you operate from on the Contests page in Settings.",
             // no handoff, and putting a rig we were never handed into a mode
             // would be moving a radio nobody gave us.
             self.sat_mode = Some(class);
+            self.sat_since_section = true;
             self.mark_sat_left_at();
             // …and DROP a transient Phone mode pick, for the same reason
             // `tune_dial` drops it across a band change: it describes the
@@ -39024,6 +39116,7 @@ contact yourself."
         .to_string();
         s.radio.keyboard_mode = self.keyboard_mode_name().to_string();
         s.radio.phone_mode = self.phone_log_mode();
+        s.radio.held_log_mode = self.held_log_mode().to_string();
         s.radio.cw_wpm = self.settings.cw_wpm;
         s.radio.split_tx_mhz = self.split_tx_mhz;
         s.radio.split_waiting = self
@@ -86641,7 +86734,7 @@ mod tests {
                 "{class:?}/{invert}: precondition, a digital cockpit sends DATA"
             );
 
-            e.set_sat_screen_shown();
+            e.set_sat_screen_shown(None);
             assert_eq!(
                 e.rig_mode_effective(),
                 down,
@@ -86674,7 +86767,7 @@ mod tests {
             e.set_frequency(14.074, "20m", "USB");
             e.settings.data_modes_plain_ssb = plain;
             assert_eq!(e.rig_mode_effective(), want, "plain={plain}: FT8 on 20 m");
-            e.set_sat_screen_shown();
+            e.set_sat_screen_shown(None);
             assert_eq!(
                 e.rig_mode_effective(),
                 want,
@@ -86685,7 +86778,7 @@ mod tests {
         e.set_operating_mode("digital", false);
         e.set_sat_transponder(Some(("SO-50|FM repeater".into(), 0, fm_bird())));
         e.sat_tune_nominal(FM_BIRD, 1_000_000);
-        e.set_sat_screen_shown();
+        e.set_sat_screen_shown(None);
         assert_eq!(e.rig_mode_effective(), "FM");
         assert_eq!(e.sat_tx_mode().as_deref(), Some("FM"));
     }
@@ -86727,7 +86820,7 @@ mod tests {
                         own,
                         "{case}: precondition, the RTTY section's own word"
                     );
-                    e.set_sat_screen_shown();
+                    e.set_sat_screen_shown(None);
                     assert_eq!(e.rig_mode_effective(), down, "{case}: the downlink");
                     assert_eq!(e.sat_tx_mode().as_deref(), Some(up), "{case}: the uplink");
                     assert_eq!(
@@ -86749,7 +86842,7 @@ mod tests {
                 format!("PKT{down}"),
                 "psk {class:?}: precondition, the section's own word"
             );
-            e.set_sat_screen_shown();
+            e.set_sat_screen_shown(None);
             assert_eq!(e.rig_mode_effective(), down, "psk {class:?}: the downlink");
             assert_eq!(
                 e.sat_tx_mode().as_deref(),
@@ -86771,7 +86864,7 @@ mod tests {
                 "CW",
                 "cw keyer {class:?}: precondition, the radio's keyer is in force"
             );
-            e.set_sat_screen_shown();
+            e.set_sat_screen_shown(None);
             assert_eq!(
                 e.rig_mode_effective(),
                 "CW",
@@ -86811,7 +86904,7 @@ mod tests {
             );
         }
 
-        e.set_sat_screen_shown();
+        e.set_sat_screen_shown(None);
         for n in 5..15u64 {
             let at = slot + 1_000 + n * 3_000;
             let c = e.sat_doppler_tick(rate(n), at, false).unwrap_or_else(|| {

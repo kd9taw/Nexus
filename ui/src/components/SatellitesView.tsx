@@ -74,6 +74,8 @@ import {
   type SatSeedRecord,
 } from '../features/satSeed'
 import { SAT_ICON_RECTS, SAT_ICON_TILT_DEG } from '../features/satIcon'
+import { radioLogMode } from '../features/logbookHost'
+import { readLogDraft } from '../features/logDraft'
 import { satAlarmMap, toggleSatAlarm, setSatAlarmLead } from '../features/satAlarm'
 import {
   isWorkableTp,
@@ -194,17 +196,26 @@ const TP_ALIVE_CAP = 4
  * voice pass worked from the Phone cockpit as FT8. Only the digital section
  * says the operator is actually working the tier.
  *
- * Pinned by `records the tier's mode on a digital section` in
- * SatellitesView.logentry.test.tsx. */
-function adifModeFromStation(
-  sideband: string | null | undefined,
-  tier?: string | null,
-  operatingMode?: string | null,
-): string {
-  if ((operatingMode ?? '') === 'digital' && tier && tier.trim() !== '') {
+ * ⭐ AND THE SECTION IS NOT THE WHOLE ANSWER HERE: this screen enters none, so
+ * after FT8 a bird worked by voice was logged as FT8. The station says what a
+ * bird, a repeater or APRS holds the radio in, a bird after its pass too
+ * (`heldLogMode`), and in Phone which voice mode it is; the strip then answers
+ * as Log QSO in the Logbook does, through the same function (`radioLogMode`).
+ *
+ * ⚠️ With nothing held, RTTY, PSK, JTTY and CW are an OLDER screen's section,
+ * never this contact's: a bird Nexus moves no dial for is worked by voice for
+ * all this strip knows, so the folding below answers, not the section.
+ *
+ * Pinned by `records the tier's mode on a digital section` and `starts on the
+ * mode the radio is in` in SatellitesView.logentry.test.tsx. */
+function adifModeFromStation(radio?: AppSnapshot['radio'], tier?: string | null): string {
+  if (radio && (radio.heldLogMode || (radio.operatingMode === 'phone' && radio.phoneMode))) {
+    return radioLogMode(radio, tier ?? '')
+  }
+  if (radio?.operatingMode === 'digital' && tier && tier.trim() !== '') {
     return tier.trim()
   }
-  const m = (sideband ?? '').trim().toUpperCase()
+  const m = (radio?.sideband ?? '').trim().toUpperCase()
   if (m === 'FM') return 'FM'
   if (m === 'CW') return 'CW'
   if (m === 'AM') return 'AM'
@@ -2971,11 +2982,18 @@ export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLog
   const heldSimplex = !!(detail != null && binding?.simplex && tuned?.name === detail.name)
   // The ADIF mode the section's log strip records a contact as, and the report
   // format that follows from it. Station state only — see adifModeFromStation.
-  const logMode = adifModeFromStation(
-    snap?.radio.sideband,
-    snap?.link.tier,
-    snap?.radio.operatingMode,
-  )
+  const stationMode = adifModeFromStation(snap?.radio, snap?.link.tier)
+  // ⛔ WITH A CALL TYPED THE STRIP'S MODE STANDS, whatever ends: the pass, the track, the station's word for it. The
+  // contact was made in the mode the strip showed. Only a transponder picked since the call was typed is followed: that
+  // tunes the radio anew. A draft a page switch left (`draft="sats"`) comes back with its own mode.
+  const pick = tuned ? `${tuned.index}|${tuned.name}` : null
+  const [keptDraft] = useState(() => readLogDraft('sats'))
+  const [callTyped, setCallTyped] = useState(() => !!keptDraft?.call.trim())
+  const [stripMode, setStripMode] = useState(() => ({ mode: (callTyped && keptDraft?.context?.mode) || stationMode, pick }))
+  const logMode = !callTyped || (pick !== null && pick !== stripMode.pick) ? stationMode : stripMode.mode
+  if (logMode !== stripMode.mode || (!callTyped && pick !== stripMode.pick)) {
+    setStripMode({ mode: logMode, pick: callTyped ? stripMode.pick : pick })
+  }
   // The RECORD's shape — an inverting LSB/USB pair (`isSidebandSwap`), or a CW
   // uplink over a downlink the ENGINE classed FM (KOSEN-1: `upIsCw` + the
   // binding, gated on the hold being THIS bird exactly as `heldSimplex` is) —
@@ -4445,6 +4463,7 @@ export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLog
           <LogEntry
             onOpenLogbook={onOpenLogbook}
             onEntryCall={onEntryCall}
+            onCallTyped={setCallTyped}
             snap={snap}
             mode={logMode}
             defaultRst={logMode === 'CW' ? '599' : '59'}

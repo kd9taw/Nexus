@@ -380,6 +380,8 @@ interface Props {
    * the moment this strip goes, since a strip that is not on screen has no call in it.
    */
   onEntryCall?: (call: string) => void
+  /** Told whether a call stands in the box, at once: the host whose `mode` may change under the contact keeps it. */
+  onCallTyped?: (typed: boolean) => void
   /**
    * What a transmit macro's `{RST}` and `{HISNAME}` read from this strip: the report this contact
    * will log as SENT (the contest strip's, in a contest) and the Name box as it stands. Called on
@@ -583,6 +585,7 @@ export function LogEntry({
   startedAt,
   onCallChange,
   onEntryCall,
+  onCallTyped,
   onMacroFields,
   onReset,
   logRequest,
@@ -1963,6 +1966,8 @@ export function LogEntry({
     linkedCall.current = c
     onCallChangeRef.current(c)
   }, [logCall])
+  const callTyped = logCall.trim() !== ''
+  useEffect(() => onCallTyped?.(callTyped), [callTyped, onCallTyped])
   // What this strip would log, for the Rotor box beside the cockpit (`onEntryCall`): settled, and
   // withdrawn when the strip goes.
   const onEntryCallRef = useRef(onEntryCall)

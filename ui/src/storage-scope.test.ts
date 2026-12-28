@@ -270,6 +270,8 @@ export const PER_SURFACE = [
   'nexus.split.tempo.waterfall',
   // …and whether THIS window was offered it (TempoFrame `tempoWaterfallMigration`'s once-per-window marker).
   'nexus.tempo.headFillFromThreePane',
+  // The log mode a satellite left THIS window's radio on, for the next start (App, `RadioStatus.heldLogMode`).
+  'nexus.satLogMode',
   // The section each area was last on (shell/shellPrefs): where THIS window left each area, as
   // `nexus.view` is where it left off.
   'nexus.shell.last',
