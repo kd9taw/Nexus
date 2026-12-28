@@ -14,6 +14,7 @@ import { T } from '../i18n/T'
 import type { MessageKey } from '../i18n'
 import type { ProfileId } from '../features/profiles'
 import type { FeatureId, View } from '../features/registry'
+import { asksForModel, CopyUsbDetails, detectedName, detectedPair, detectedRows, detectedSide, fromAnotherRadio, isLikeness, keyedElsewhere, NEW_RADIO_BAUD, offersCat, useDetectedPick } from './detectedRigs'
 import type { AudioDevices, CatTestResult, DetectedRig, ExperienceLevel, ImportStats, Settings } from '../types'
 import { EXPERIENCE_LEVELS, featurePreset, finishDefaults } from '../settings/experience'
 import {
@@ -369,6 +370,8 @@ export function SetupWizard({ settings, radio, onApply, onTestCat, onProveTx, on
   // saved RTS or DTR was somebody's choice.
   const [pttSerialPort, setPttSerialPort] = useState(() => settings?.pttSerialPort ?? '')
   const [keyingPicked, setKeyingPicked] = useState(false)
+  // A detected row brought in another radio than the one saved: the saved keying is not this one's.
+  const [replaced, setReplaced] = useState(false)
   const pickKeying = (value: string) => {
     setPttMethod(value)
     setKeyingPicked(true)
@@ -460,8 +463,9 @@ export function SetupWizard({ settings, radio, onApply, onTestCat, onProveTx, on
     if (fixed != null) setBaud(fixed)
     if (NO_CAT_PTT_MODELS.includes(num)) {
       // Hamlib cannot key this radio over CAT. Undo a CAT this wizard chose for an earlier pick or
-      // an Auto-test hit, back to what is saved; a saved CAT is the operator's own and stays.
-      if (pttMethod === 'cat') setPttMethod(settings?.pttMethod ?? 'vox')
+      // an Auto-test hit, back to what is saved; a saved CAT is the operator's own and stays. What
+      // is saved for the radio this one replaced would key that radio: this one is asked for.
+      if (pttMethod === 'cat') setPttMethod(replaced ? 'vox' : (settings?.pttMethod ?? 'vox'))
     } else if (pttMethod === 'vox') setPttMethod('cat')
   }
   // --- The SECOND radio: a card in this step, not a fifth step (multi-radio had zero
@@ -783,7 +787,13 @@ export function SetupWizard({ settings, radio, onApply, onTestCat, onProveTx, on
       setDetecting(false)
     })
   }
+  const modelRef = useRef<HTMLSelectElement>(null)
+  const detectedPick = useDetectedPick(modelRef)
+  const modelWanted = detectedPick.wanted({ rigConn, serialPort, rigModel: rigModel ?? settings?.rigModel })
+  const nowCat = detectedPick.nowCat({ rigConn, serialPort, pttMethod }, settings?.pttMethod)
+  const pickThenTest = t('settings.rigControl.detect.pickThenTest', { button: t('setup.rig.testCat.action') })
   const applyDetected = (r: DetectedRig) => {
+    const another = r.interfaceName == null && fromAnotherRadio(r.portName, { rigConn, serialPort })
     // Serial first, so a model it finds lands after TCI's number comes off (`pickConn`).
     pickConn('serial')
     if (r.suggestedModel != null) {
@@ -798,10 +808,15 @@ export function SetupWizard({ settings, radio, onApply, onTestCat, onProveTx, on
     // PTT: a recognised interface cable names its keying line; a model-named rig
     // gets CAT keying (killing the silent-VOX default that made the wizard's own
     // Test CAT report "✗ VOX — no CAT"), unless Hamlib cannot key it over CAT. An
-    // unidentified bridge chip is left alone — the Auto-test chain below settles it
-    // when it finds the rig.
+    // unidentified bridge chip is left alone — the model pick settles it (`pickModel`).
+    // What keyed another radio goes, whatever it was (`fromAnotherRadio`).
     const catKeys = r.suggestedModel != null && !NO_CAT_PTT_MODELS.includes(r.suggestedModel)
-    if (r.interfacePttMethod) setPttMethod(r.interfacePttMethod)
+    if (another) {
+      setPttMethod('cat')
+      setKeyingPicked(false)
+      setReplaced(true)
+    } else if (r.interfacePttMethod) setPttMethod(r.interfacePttMethod)
+    else if (keyedElsewhere(r.portName, { serialPort, pttMethod, pttSerialPort })) setPttMethod('cat')
     else if (catKeys && pttMethod === 'vox') setPttMethod('cat')
     // RX from the capture list, TX from the OUTPUT list — the rig's CODEC enumerates under
     // different input/output names on Windows, so reusing the input name for audioOut sent TX
@@ -810,12 +825,20 @@ export function SetupWizard({ settings, radio, onApply, onTestCat, onProveTx, on
     if (r.suggestedAudioOut || r.suggestedAudio) {
       setAudioOut(r.suggestedAudioOut ?? r.suggestedAudio ?? '')
     }
-    // The pipeline's second stage: an unidentified rig (bridge chip, no model) chains
-    // straight into Auto-test — the sweep is seeded with the common rigs at their bauds
-    // (an FTDX10 and an FT-991 are its first two seeds), so the wizard identifies the
-    // radio instead of leaving a blank model that silently disarms Test CAT.
-    if (r.suggestedModel == null && r.interfaceName == null && !probing) {
-      runProbe()
+    // The port is known and the model is not: ask for it, then Test CAT, which searches no other
+    // port. Never Auto-test from here: it opens every USB port, a radio's keying port too. A model
+    // and speed from another radio go, on this page only: nothing is saved before the operator
+    // tests or finishes, and closing the wizard keeps the radio as it was.
+    detectedPick.picked(r.portName, asksForModel(r))
+    if (asksForModel(r)) {
+      if (another) {
+        setRigModel(0)
+        setRigModelName(undefined)
+        setModelSeeded(false)
+        setBaud(NEW_RADIO_BAUD)
+      }
+      setCatResult(null)
+      setProbeNote(null)
     }
   }
   const applyDetectedFlex = (f: { model: string; nickname: string; ip: string }) => {
@@ -902,11 +925,16 @@ export function SetupWizard({ settings, radio, onApply, onTestCat, onProveTx, on
   // just picked) is saved first, by Test CAT's own path, which comes back once the loop has probed
   // the rig on it. Keyed sooner, the carrier proves the old setting or nothing at all: the reopen
   // a PTT change makes ends any tune it finds. A save that fails keys nothing. Withheld while a
-  // test runs, so one press keys once.
+  // test runs, so one press keys once, and while a clicked port waits for its model.
   const proveTx =
-    onProveTx && !catTesting
+    onProveTx && !catTesting && !modelWanted
       ? () => (Object.keys(draft()).length === 0 ? onProveTx() : runCatTest(onProveTx))
       : undefined
+
+  // The live CAT status is the saved radio's. Beside a port or connection not saved yet it would say
+  // that another radio answers.
+  const unsavedLink = serialPort !== (settings?.serialPort ?? '') || rigConn !== (settings?.rigConn ?? 'serial')
+  const health = radio && unsavedLink ? { ...radio, catOk: null, catDetail: undefined } : radio
 
   // The keying choice: a radio Hamlib cannot key over CAT, on the serial connection the model
   // picker belongs to. A pick answers it, as does a recognised interface's line or an RTS or DTR
@@ -1166,37 +1194,47 @@ export function SetupWizard({ settings, radio, onApply, onTestCat, onProveTx, on
                 <span className="wizard-field-hint">{t('setup.rig.detect.tci.via')}</span>
               </button>
             )}
-            {(detected ?? []).map((r) => (
-              <button
-                key={r.portName}
-                type="button"
-                className={`wizard-detect-row${serialPort === r.portName ? ' sel' : ''}`}
-                onClick={() => applyDetected(r)}
-              >
-                <T
-                  k="setup.rig.detect.rig.row"
-                  tags={{ b: <b /> }}
-                  vals={{
-                    radio:
-                      r.suggestedModelName ??
-                      r.product ??
-                      t('settings.rigControl.detect.unknownRadio'),
-                    port: r.portName,
-                  }}
-                />
-                <span className="wizard-field-hint">
-                  {' '}
-                  · {r.chip}
-                  {/* Dual-UART Icoms: two rows say the same rig — tag the CI-V side. The two
-                      clauses are the panel's own, shared so the two surfaces cannot drift. */}
-                  {r.civSide === true
-                    ? t('settings.rigControl.detect.civ.isCiv')
-                    : r.civSide === false
-                      ? t('settings.rigControl.detect.civ.notCiv')
-                      : ''}
-                </span>
-              </button>
-            ))}
+            {detectedRows(detected ?? []).map((r) => {
+              const pair = detectedPair(r)
+              const words = (
+                <>
+                  {pair ? (
+                    <b>{detectedName(r)}</b>
+                  ) : (
+                    <T
+                      k="setup.rig.detect.rig.row"
+                      tags={{ b: <b /> }}
+                      vals={{ radio: detectedName(r), port: r.portName }}
+                    />
+                  )}
+                  <span className="wizard-field-hint">
+                    {' '}
+                    · {pair ? `${pair} · ${r.chip}` : `${r.chip}${detectedSide(r)}`}
+                  </span>
+                  {isLikeness(r) ? (
+                    <span className="wizard-field-hint wizard-detect-note">
+                      {t('settings.rigControl.detect.looksLike.hint')}
+                    </span>
+                  ) : null}
+                </>
+              )
+              // A radio's second port is shown, so nobody wonders where it went, and is no button.
+              return offersCat(r) ? (
+                <button
+                  key={r.portName}
+                  type="button"
+                  className={`wizard-detect-row${serialPort === r.portName ? ' sel' : ''}`}
+                  onClick={() => applyDetected(r)}
+                >
+                  {words}
+                </button>
+              ) : (
+                <div key={r.portName} className="wizard-detect-row other">
+                  {words}
+                </div>
+              )
+            })}
+            <CopyUsbDetails rigs={detected ?? []} buttonClass="wizard-btn" hintClass="wizard-field-hint" />
             {flexNote && <span className="wizard-field-hint">{flexNote}</span>}
             {rigConn === 'serial' && serialPort && (
               <span className="wizard-field-hint">
@@ -1239,6 +1277,7 @@ export function SetupWizard({ settings, radio, onApply, onTestCat, onProveTx, on
               <label className="wizard-field">
                 <span>{t('setup.rig.model.label')}</span>
                 <select
+                  ref={modelRef}
                   className={modelSeeded ? 'bad' : ''}
                   aria-invalid={modelSeeded || undefined}
                   value={rigModel ?? 0}
@@ -1278,14 +1317,26 @@ export function SetupWizard({ settings, radio, onApply, onTestCat, onProveTx, on
                 </span>
                 <span
                   className={`wizard-field-hint${modelSeeded ? ' bad' : ''}`}
-                  role={modelSeeded ? 'alert' : undefined}
+                  role={modelSeeded ? 'alert' : modelWanted ? 'status' : undefined}
                 >
-                  {modelSeeded
+                  {modelWanted
+                    ? pickThenTest
+                    : modelSeeded
                     ? t('setup.rig.model.seeded', {
                         radio: rigModelName ?? t('setup.rig.model.unknownResponder'),
                       })
                     : t('setup.rig.model.confirm')}
                 </span>
+                {modelWanted && (
+                  <span className="wizard-field-hint">
+                    {t('setup.rig.model.finishWithout', { finish: t('setup.nav.finishPlain') })}
+                  </span>
+                )}
+                {nowCat && (
+                  <span className="wizard-field-hint" role="status">
+                    {nowCat}
+                  </span>
+                )}
               </label>
             </div>
           )}
@@ -1482,12 +1533,13 @@ export function SetupWizard({ settings, radio, onApply, onTestCat, onProveTx, on
             <button
               type="button"
               className="wizard-btn"
-              disabled={catTesting}
+              disabled={catTesting || modelWanted}
               onClick={() => runCatTest()}
-              title={t('setup.rig.testCat.title')}
+              title={modelWanted ? pickThenTest : t('setup.rig.testCat.title')}
             >
               {catTesting ? t('setup.rig.testCat.busy') : t('setup.rig.testCat.action')}
             </button>
+            {modelWanted && <span className="wizard-field-hint">{pickThenTest}</span>}
             {catResult && (
               <span className={`wizard-field-hint${catResult.ok ? '' : ' bad'}`}>
                 {catResult.ok ? '✓ ' : '✗ '}
@@ -1499,7 +1551,7 @@ export function SetupWizard({ settings, radio, onApply, onTestCat, onProveTx, on
           {/* The VERIFY stage — the same Setup-health strip Settings renders (extracted
               shared component), so the wizard ends on evidence, not faith: Rig / RX dB /
               TX, with Prove TX keying a bounded carrier behind its confirm. */}
-          <SetupHealth radio={radio} catResult={catResult} onProveTx={proveTx} />
+          <SetupHealth radio={health} catResult={catResult} onProveTx={proveTx} />
 
           {/* The SECOND radio — a card, not a fifth step. Offered once radio 1 has a
               port; the probe automatically skips radio 1's port (it's held). */}

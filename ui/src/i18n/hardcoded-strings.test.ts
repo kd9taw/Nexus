@@ -712,6 +712,8 @@ const MIGRATED = [
   // 14 mid-sentence conditionals are each ONE entry with the variable clause interpolated
   // whole, including the "swap them" sentence, whose BUTTON is supplied by the call site.
   'components/SetupWizard.tsx',
+  // The words of a detected USB device, for the wizard and Settings both.
+  'components/detectedRigs.tsx',
   // Batch 14 (2026-08-19) — the Connect board with its pane grid, the Tempo conversation,
   // and APRS. The densest CONCATENATION surface in the tree: `paneFormat.ts`'s Basic lines
   // and APRS's two health chips were sentences assembled from conditional fragments, and
