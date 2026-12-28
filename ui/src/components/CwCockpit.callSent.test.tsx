@@ -16,7 +16,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { CwCockpit } from './CwCockpit'
 import * as api from '../api'
 import { EN } from '../i18n'
-import type { AppSnapshot } from '../types'
+import type { AppSnapshot, FieldDayStatus } from '../types'
 import type { LogQuestion } from '../features/logAnswers'
 
 vi.setConfig({ testTimeout: 30_000 })
@@ -25,6 +25,8 @@ const engine = vi.hoisted(() => {
   const e = {
     peer: null as string | null,
     keyed: [] as string[],
+    /** A contest is running. */
+    contest: false,
     guess: null as string | null,
     chips: [] as string[],
     /** Fake-clock time until which the radio loop holds the engine. */
@@ -111,6 +113,11 @@ vi.mock('./PhoneScope', () => ({ PhoneScope: () => <div /> }))
 vi.mock('./BandStrip', () => ({ BandStrip: () => <div /> }))
 vi.mock('./SpotDialog', () => ({ SpotDialog: () => null }))
 
+const PARTY = {
+  running: true, state: 'Idle', event: 'ilqp', qsoCount: 0, sections: 0, points: 0, multCount: 0, log: [], role: 'in_state',
+  receives: [{ key: 'RST', kind: 'rst', required: true }, { key: 'QTH', kind: 'oneOf', required: true, domains: ['il_counties'] }],
+  composing: [{ key: 'RST', raw: '599' }, { key: 'QTH', raw: 'COOK', domain: 'il_counties' }], sentExchange: 'COOK',
+} as unknown as FieldDayStatus
 const snap = (tick: number) =>
   ({
     mycall: 'KD9TAW', mygrid: 'EN52', hunt: null, bandChangeTick: tick,
@@ -129,7 +136,7 @@ function Host() {
   app = { band: setTick, spot: (call) => setWork({ call, ts: Date.now() }) }
   return (
     <CwCockpit
-      snap={snap(tick)} theme="dark" onWorkSpot={() => {}} spots={[]} fieldDay={null}
+      snap={snap(tick)} theme="dark" onWorkSpot={() => {}} spots={[]} fieldDay={engine.contest ? PARTY : null}
       pendingWork={work} onConsumeWork={() => setWork(null)}
     />
   )
@@ -173,6 +180,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   vi.useFakeTimers()
   localStorage.clear()
+  engine.contest = false
   Object.assign(engine, { peer: null, keyed: [], guess: null, chips: [], busyUntil: 0, overtake: false, refuse: null, linkDown: false, refused: 0, waits: [], told: [] })
   globalThis.ResizeObserver = class {
     observe() {}
@@ -299,6 +307,7 @@ describe('another window (or the map) picks a station', () => {
 })
 
 describe('Restore after a band change', () => {
+  const contestLine = () => document.querySelector<HTMLInputElement>('.le-fd-input-call')!
   const nameBox = () => screen.getByPlaceholderText(EN['logEntry.name.placeholder']) as HTMLInputElement
   /** K9AA half worked on 20 m, then the band changed to 40 m: the line is set aside, Restore offered. */
   let firstTyped = 0
@@ -323,8 +332,70 @@ describe('Restore after a band change', () => {
     await settle()
     return vi.mocked(api.logQso).mock.calls.slice(n).map((c) => c[0] as unknown as Record<string, unknown>)
   }
+  it('typed again after a Restore over another call: the contact logs whole', async () => {
+    await setAside()
+    set(line(), 'W2BBB')
+    await settle()
+    fireEvent.click(restore()!)
+    await settle()
+    set(line(), 'K9AA')
+    await settle()
+    expect(await logIt()).toMatchObject([{ call: 'K9AA', band: '20m', name: 'ANN', whenUnix: firstTyped }])
+  })
+  it('and the decoder’s next guess, or a second band change and Restore, does not lose it', async () => {
+    await setAside()
+    await guess('W2BBB')
+    fireEvent.click(restore()!)
+    await settle()
+    await guess('N3CCC')
+    expect([line().value, hisCall().value], 'the next guess stays out').toEqual(['K9AA', 'K9AA'])
+    act(() => app.band(3))
+    await settle()
+    expect(line().value, 'the scene: set aside again').toBe('')
+    set(line(), 'W2BBB')
+    await settle()
+    fireEvent.click(restore()!)
+    await settle()
+    expect([line().value, hisCall().value, nameBox().value]).toEqual(['K9AA', 'K9AA', 'ANN'])
+    expect(await logIt()).toMatchObject([{ call: 'K9AA', band: '20m', name: 'ANN', whenUnix: firstTyped }])
+  })
+  it('a line set aside with a name and no call: back, and the call stays the decoder’s to fill', async () => {
+    render(<Host />)
+    await settle()
+    set(nameBox(), 'ANN')
+    await settle()
+    act(() => app.band(2))
+    await settle()
+    fireEvent.click(restore()!)
+    await settle()
+    expect([line().value, nameBox().value]).toEqual(['', 'ANN'])
+    await guess('W2BBB')
+    expect([line().value, hisCall().value]).toEqual(['W2BBB', 'W2BBB'])
+  })
+  it('on a contest strip, back on the band the line was made on', async () => {
+    engine.contest = true
+    render(<Host />)
+    await settle()
+    set(contestLine(), 'K9AA')
+    await settle()
+    act(() => app.band(2))
+    await settle()
+    act(() => app.band(3))
+    await settle()
+    expect(contestLine().value, 'the scene: set aside').toBe('')
+    set(contestLine(), 'W2BBB')
+    await settle()
+    fireEvent.click(restore()!)
+    await settle()
+    expect([contestLine().value, hisCall().value, restore()]).toEqual(['K9AA', 'K9AA', null])
+  })
   const over: Record<string, () => Promise<unknown> | void> = {
     'an empty line': () => {},
+    'the decoder’s guess': () => guess('W2BBB'),
+    'a call typed on the new band': async () => { set(line(), 'W2BBB'); await settle() },
+    'a chip picked': async () => { engine.chips = ['W2BBB']; await settle(); fireEvent.click(chip('W2BBB')); await settle() },
+    'a spot picked': async () => { act(() => app.spot('W2BBB')); await settle() },
+    'a station called with F2': async () => { set(line(), 'W2BBB'); await settle(); await press() },
     'a station worked and logged': async () => {
       set(line(), 'W2BBB'); await settle(); await press()
       fireEvent.click(screen.getByRole('button', { name: 'Log' })); await settle()

@@ -451,7 +451,8 @@ leaving you guessing:
    the Flex native client for a stop that cuts mid-word. **Stop TX**
    in the transmit strip does the same.
 6. Press **Log** in the log line. The decoder's copy of their call, report and name is
-   already in it.
+   already in it. If you change band before logging, the contact is set aside; **Restore** puts it
+   back in the log line and in His call, over whatever call stands there by then.
 
 To send something no key holds, type it into the send line and press Enter.
 
