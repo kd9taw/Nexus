@@ -8232,7 +8232,7 @@ export const ZH: PartialCatalog = {
   "phone.rxDsp.comp.title": "语音处理深度 — 压缩器的工作强度。弱路径上提高可获得穿透力；过量则声音发硬并产生杂散。",
   "phone.rxDsp.comp.aria": "语音处理深度",
   "phone.rxDsp.notchFreq.title": "手动陷波频率 — 把它滑到你想消除的啸叫声上。这是你自己放置的陷波，不是自动那个。",
-  "phone.rxDsp.notchPos.title": "手动陷波位置 — 移动它，直到要消除的啸叫声最小。这相当于电台自身的陷波旋钮，从一端到另一端；电台不提供其频率。仅在手动陷波开启时起作用。",
+  "phone.rxDsp.notchPos.title": "手动陷波位置 — 移动它，直到要消除的啸叫声最小。这与在电台上设置的陷波位置相同，从一端到另一端；电台不提供其频率。仅在手动陷波开启时起作用。",
   "phone.rxDsp.notchPos.aria": "手动陷波位置",
   "phone.rxDsp.notchFreq.aria": "手动陷波频率（赫兹）",
   "phone.rxDsp.notchFreq.entry.open": "手动陷波 {{value}}，输入新频率",

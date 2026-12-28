@@ -15866,9 +15866,9 @@ export const EN = {
   'phone.rxDsp.notchFreq.aria': 'Manual notch frequency in hertz',
   'phone.rxDsp.notchFreq.entry.open': 'Manual notch {{value}}, type a new frequency',
   'phone.rxDsp.notchFreq.entry.title': 'Click to type a frequency in Hz. Enter sets it, Esc cancels.',
-  // The same row on a radio that reports the notch knob's position and no frequency (every Icom, #768).
+  // The same row on a radio that reports the notch's position and no frequency (every Icom, #768).
   'phone.rxDsp.notchPos.title':
-    "Manual notch position — move it until the whistle you want gone is quietest. This is your radio's own notch knob, end to end; the radio gives no frequency for it. It acts while Manual notch is on.",
+    "Manual notch position — move it until the whistle you want gone is quietest. It is the same position you set on the radio, from one end to the other; the radio gives no frequency for it. It acts while Manual notch is on.",
   'phone.rxDsp.notchPos.aria': 'Manual notch position',
   'phone.rxDsp.agc.aria': 'AGC speed',
   'phone.rxDsp.agc.title': 'AGC time constant',

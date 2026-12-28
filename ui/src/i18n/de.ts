@@ -9541,7 +9541,7 @@ export const DE: PartialCatalog = {
   "phone.rxDsp.comp.title": "Sprachkompressor-Tiefe — wie stark der Kompressor arbeitet. Höher für Durchsetzungsvermögen auf schwachen Wegen; zu viel klingt hart und spritzt.",
   "phone.rxDsp.comp.aria": "Sprachkompressor-Tiefe",
   "phone.rxDsp.notchFreq.title": "Frequenz des manuellen Notch-Filters — auf den störenden Pfeifton schieben. Das ist der Notch, den man selbst setzt, nicht der automatische.",
-  "phone.rxDsp.notchPos.title": "Position des manuellen Notch-Filters — verschieben, bis der störende Pfeifton am leisesten ist. Das ist der Notch-Regler des Funkgeräts von Anschlag zu Anschlag; eine Frequenz dazu nennt das Funkgerät nicht. Er wirkt, solange der manuelle Notch eingeschaltet ist.",
+  "phone.rxDsp.notchPos.title": "Position des manuellen Notch-Filters — verschieben, bis der störende Pfeifton am leisesten ist. Es ist dieselbe Position, die man am Funkgerät einstellt, von einem Ende zum anderen; eine Frequenz dazu nennt das Funkgerät nicht. Sie wirkt, solange der manuelle Notch eingeschaltet ist.",
   "phone.rxDsp.notchPos.aria": "Position des manuellen Notch-Filters",
   "phone.rxDsp.notchFreq.aria": "Frequenz des manuellen Notch-Filters in Hertz",
   "phone.rxDsp.notchFreq.entry.open": "Manueller Notch {{value}}, neue Frequenz eingeben",

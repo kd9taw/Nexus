@@ -101,9 +101,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - **The Phone screen no longer says an Icom has no notch, and you can now move it (#768).** With an IC-7300 the
   line under the filter controls read "Not on this radio: IF SHIFT · NOTCH · CONTOUR", although the radio has a
-  manual notch. An Icom tells Nexus where its notch knob stands but not the frequency, and Nexus only asked for the
-  frequency. **NOTCH** is now a slider for that position, in percent across the knob, with the radio's own 256 steps:
-  switch **Manual notch** on and move it until the whistle is quietest. It follows the knob on the radio too. This
+  manual notch. An Icom tells Nexus where its notch stands but not the frequency, and Nexus only asked for the
+  frequency. **NOTCH** is now a slider for that position, in percent from one end to the other, with the radio's own 256 steps:
+  switch **Manual notch** on and move it until the whistle is quietest. It also follows when you change it on the radio. This
   covers every Icom that reports it, both through Hamlib and on Nexus's own Icom connection; radios that report the
   notch in Hz are unchanged. Nothing is sent until you move the slider, nor while you transmit, and a move made just
   before you change mode, band or radio is dropped. The line itself now reads "Not controlled from Nexus on this

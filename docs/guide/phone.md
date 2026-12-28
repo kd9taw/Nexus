@@ -170,9 +170,9 @@ width half entered does not narrow the FT8 filter. A click anywhere else may dro
 press Enter to be sure. Nothing is sent while you type.
 The mouse wheel over the number changes it one step at a time. The manual notch's frequency
 can be typed the same way, in Hz only, from 300 to 3400. An Icom does not tell Nexus the notch's
-frequency, only where its notch knob stands, so there **NOTCH** is that position, 0 to 100 % from one
-end of the knob to the other: switch **Manual notch** on and move it until the whistle is quietest.
-One turn of the mouse wheel is the radio's own smallest step. Many radios have a fixed list of widths and take the nearest one
+frequency, only where its notch stands, so there **NOTCH** is that position, 0 to 100 % from one
+end to the other: switch **Manual notch** on and move it until the whistle is quietest.
+One click of the mouse wheel is the radio's own smallest step. Many radios have a fixed list of widths and take the nearest one
 or the next one up, so a few seconds later the number shows the width your radio really
 took. If a press of **−** or **+** comes back to the same width, press again: each press
 then reaches further, until your radio moves. That can take up to five presses, and a press

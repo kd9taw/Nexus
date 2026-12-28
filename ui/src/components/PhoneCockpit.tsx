@@ -2138,7 +2138,9 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
     catOk,
     // The STICKY answer, never the raw `!= null` — a QSY blanks every reading, and the
     // registry must never read that flicker as a radio losing a feature.
-    reported: (c: RigControl) => (c.field ? reports(c.field) : false) || (c.altField ? reports(c.altField) : false),
+    // A notch POSITION counts only beside a notch switch: by Xiegu's table a G90 has no notch and still answers 0 for one (#768).
+    reported: (c: RigControl) =>
+      (c.field ? reports(c.field) : false) || (c.altField ? reports(c.altField) && (reports('notch') || reports('manualNotch')) : false),
     mode: commandedMode,
     // ⭐ THE FIRST CAPS THE REGISTRY HAS EVER BEEN GIVEN (2026-09-22), and only the half the
     // backend actually ships: `attStepsDb` / `preampStepsDb`, the pads and preamps this

@@ -8457,7 +8457,7 @@ export const IT: PartialCatalog = {
   "phone.rxDsp.comp.title": "Profondità del processore vocale — quanto lavora il compressore. Alzala per dare grinta su un percorso debole; troppa suona aspra e crea splatter.",
   "phone.rxDsp.comp.aria": "Profondità del processore vocale",
   "phone.rxDsp.notchFreq.title": "Frequenza del notch manuale — portala sul fischio che vuoi eliminare. Questo è il notch che posizioni tu, non quello automatico.",
-  "phone.rxDsp.notchPos.title": "Posizione del notch manuale — spostala finché il fischio che vuoi eliminare è al minimo. È la manopola notch della radio, da un estremo all'altro; la radio non ne indica la frequenza. Agisce mentre il notch manuale è attivo.",
+  "phone.rxDsp.notchPos.title": "Posizione del notch manuale — spostala finché il fischio che vuoi eliminare è al minimo. È la stessa posizione che si regola sulla radio, da un estremo all'altro; la radio non ne indica la frequenza. Agisce mentre il notch manuale è attivo.",
   "phone.rxDsp.notchPos.aria": "Posizione del notch manuale",
   "phone.rxDsp.notchFreq.aria": "Frequenza del notch manuale in hertz",
   "phone.rxDsp.notchFreq.entry.open": "Notch manuale {{value}}, scrivi un'altra frequenza",

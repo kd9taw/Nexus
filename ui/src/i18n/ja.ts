@@ -10291,7 +10291,7 @@ export const JA: PartialCatalog = {
   "phone.rxDsp.comp.title": "スピーチプロセッサーの深さ — コンプレッサーの効き具合です。弱いパスでは上げるとパンチが出ますが、上げすぎると音が荒れてスプラッタします。",
   "phone.rxDsp.comp.aria": "スピーチプロセッサーの深さ",
   "phone.rxDsp.notchFreq.title": "マニュアルノッチ周波数 — 消したいピー音の上にスライドさせてください。自動ではなく、自分で合わせるノッチです。",
-  "phone.rxDsp.notchPos.title": "マニュアルノッチの位置 — 消したいピー音が最も小さくなるまで動かしてください。無線機自身のノッチつまみの端から端までに相当し、無線機は周波数を知らせません。マニュアルノッチがオンの間だけ働きます。",
+  "phone.rxDsp.notchPos.title": "マニュアルノッチの位置 — 消したいピー音が最も小さくなるまで動かしてください。無線機側で設定するノッチ位置と同じもので、端から端まで動かせます。無線機は周波数を知らせません。マニュアルノッチがオンの間だけ働きます。",
   "phone.rxDsp.notchPos.aria": "マニュアルノッチの位置",
   "phone.rxDsp.notchFreq.aria": "マニュアルノッチ周波数 (Hz)",
   "phone.rxDsp.notchFreq.entry.open": "マニュアルノッチ {{value}}、新しい周波数を入力",

@@ -6448,7 +6448,7 @@ export const ES: PartialCatalog = {
   "phone.rxDsp.notchFreq.entry.open": "Notch manual {{value}}, escribe otra frecuencia",
   "phone.rxDsp.notchFreq.entry.title": "Haz clic para escribir una frecuencia en Hz. Intro la fija, Esc cancela.",
   "phone.rxDsp.notchFreq.title": "Frecuencia del notch manual — deslízalo hasta el silbido que quieres quitar. Este es el notch que colocas tú, no el automático.",
-  "phone.rxDsp.notchPos.title": "Posición del notch manual — muévelo hasta que el silbido que quieres quitar se oiga lo menos posible. Es el mando de notch de la propia radio, de tope a tope; la radio no indica su frecuencia. Actúa mientras el notch manual está activado.",
+  "phone.rxDsp.notchPos.title": "Posición del notch manual — muévelo hasta que el silbido que quieres quitar se oiga lo menos posible. Es la misma posición que se ajusta en la radio, de un extremo al otro; la radio no indica su frecuencia. Actúa mientras el notch manual está activado.",
   "phone.rxDsp.notchPos.aria": "Posición del notch manual",
   "phone.rxDsp.nr.aria": "Nivel de reducción de ruido",
   "phone.rxDsp.nr.title": "Profundidad de la reducción de ruido — súbela hasta que baje el suelo de ruido, y aflójala si el audio se vuelve acuoso",

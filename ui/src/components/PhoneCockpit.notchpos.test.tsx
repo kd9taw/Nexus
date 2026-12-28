@@ -92,6 +92,29 @@ describe('#768: the notch of a radio that reports a position', () => {
     expect(document.querySelector('[data-chain="NOTCHF"] .ph-unavail')).not.toBeNull()
   })
 
+  // Xiegu's own table has a G90, X5105 and X108G answer every level they do not have with 0000, so a
+  // position alone is no proof of a notch. A switch for one is.
+  it('is not offered on a number alone: a radio that reports no notch switch gets no row', () => {
+    mount({ notchPos: 0, notchFreqHz: null, notch: null, manualNotch: null, nb: false, squelch: 0 })
+    expect(position()).toBeNull()
+    expect(document.querySelector('[data-chain="NOTCHF"]')).toBeNull()
+    expect(foot()).toMatch(/ NOTCH( |$)/)
+  })
+
+  it.each([
+    ['only the manual notch', { manualNotch: false, notch: null }],
+    ['only the auto notch', { manualNotch: null, notch: false }],
+  ])('is offered when the radio reports %s switch, on or off', (_, switches) => {
+    mount({ ...switches, notchPos: 128 / 255, notchFreqHz: null })
+    expect(position()?.disabled).toBe(false)
+    expect(foot()).not.toMatch(/ NOTCH( |$)/)
+  })
+
+  it('CONTROL: a radio that reports Hz needs no switch for its row', () => {
+    mount({ notchFreqHz: 1200, notch: null, manualNotch: null })
+    expect(hertz()).not.toBeNull()
+  })
+
   it('CONTROL: a radio that reports Hz keeps its Hz row', () => {
     mount({ notchFreqHz: 1200, manualNotch: true })
     expect(hertz()).not.toBeNull()
