@@ -262,7 +262,7 @@ download an area it carries a download badge, and pressing it opens the download
 - **Detail** — **All streets** or Main roads.
 
 The sheet shows the exact size before anything downloads, your free disk space (a download needs
-twice its size free) and the map data's licence. A download carries on while you use Nexus, shows
+twice its size free) and the map data's license. A download carries on while you use Nexus, shows
 its percent on the Street choice, and resumes after a restart or a dropped connection.
 
 On the street map, drag and the mouse wheel move the map, a double-click on a spot or park works
@@ -286,7 +286,7 @@ hand, close Nexus and delete:
   delete that too to remove everything Nexus keeps on the computer.
 - Linux: `~/.local/share/Nexus/maps`
 
-Map data © OpenStreetMap contributors, under the Open Database Licence (ODbL).
+Map data © OpenStreetMap contributors, under the Open Database License (ODbL).
 
 ### The pane grid
 
@@ -775,7 +775,7 @@ hard, it says "Not now". The chart and the later windows are not changed.
 
 It never gives a percentage, and it never promises that the station is on the air. One line says
 when the Spots board last saw them. That line comes from spots Nexus already has and changes no
-ranking. Bands your licence does not let you transmit on in that mode are left out of the answer
+ranking. Bands your license does not let you transmit on in that mode are left out of the answer
 and dimmed in the chart. VHF and up are not predicted.
 
 In a wide box the band-by-hour chart sits beside the answer, and in a narrow one it goes below.

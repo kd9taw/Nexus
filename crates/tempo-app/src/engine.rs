@@ -16689,7 +16689,7 @@ impl Engine {
             ))
         } else if !self.tx_allowed_as(crate::settings::OperatingMode::Cw) {
             Some((
-                "where it would go is outside the licence's CW privileges",
+                "where it would go is outside the license's CW privileges",
                 CW_REFUSED_CW_PRIVILEGES,
             ))
         } else {
@@ -19161,7 +19161,7 @@ impl Engine {
         if !self.voice_allowed() {
             tempo_core::applog::info(
                 "tx",
-                "voice-keyer message refused: a voice is outside the licence's phone privileges here",
+                "voice-keyer message refused: a voice is outside the license's phone privileges here",
             );
             return Err(VOICE_OUTSIDE_PHONE.to_string());
         }
@@ -19237,7 +19237,7 @@ impl Engine {
         } else if !self.tx_allowed() {
             Some(self.refused_dial_log())
         } else if !self.voice_allowed() {
-            Some("a voice is outside the licence's phone privileges here")
+            Some("a voice is outside the license's phone privileges here")
         } else if self.pc_mic_armed() {
             // The operator's PTT on the computer's microphone, pressed after the message was
             // queued and before this tick (the press is refused while a message is pending, so
@@ -30223,7 +30223,7 @@ Pick the one you operate from on the Contests page in Settings.",
     /// [`Self::dial_lock_log`], else the licence, for the log line of a refused transmission.
     fn refused_dial_log(&self) -> &'static str {
         self.dial_lock_log()
-            .unwrap_or("the dial is outside the licence's privileges")
+            .unwrap_or("the dial is outside the license's privileges")
     }
 
     /// The radio loop's word, every tick, on whether a key Nexus applies (its own over, tune or
@@ -31462,7 +31462,7 @@ Pick the one you operate from on the Contests page in Settings.",
             // The cockpit says so beside Tune for as long as it holds (`tune_tone_refused`).
             tempo_core::applog::info(
                 "tx",
-                "tune not keyed: its tone would go out outside the licence's privileges",
+                "tune not keyed: its tone would go out outside the license's privileges",
             );
         }
         self.note_tci_tune(program);
@@ -32786,7 +32786,7 @@ Pick the one you operate from on the Contests page in Settings.",
             crate::settings::OperatingMode::Phone,
         ) {
             return Err(format!(
-                "That machine's input is {input_mhz:.4} MHz, which is outside your licence \
+                "That machine's input is {input_mhz:.4} MHz, which is outside your license \
                  privileges — you'd be transmitting there, not on {output_mhz:.4}."
             ));
         }
@@ -36827,7 +36827,7 @@ contact yourself."
                 && self.outside_key_allowed())
         {
             self.broker_ptt = false;
-            let why = self.dial_lock_log().unwrap_or("outside the licence");
+            let why = self.dial_lock_log().unwrap_or("outside the license");
             tempo_core::applog::info(
                 "tx",
                 &format!("A CAT broker client's key ended: {why}; the program must key again"),

@@ -329,11 +329,11 @@ Nexus on Windows, and an ISS pass no longer retunes the radio you are using for 
   of an over is the first thing each pass of the radio loop checks, so a double-click while a decode
   finishes on a slow computer no longer holds the transmitter past 13.84 s in FT8 or 6.24 s in FT4
   for as long as that lasts.
-- **The licence lock counts the whole FT8, FT4, FT2 or JS8 signal, not just its lowest tone.** A
+- **The license lock counts the whole FT8, FT4, FT2 or JS8 signal, not just its lowest tone.** A
   signal whose top would cross the edge of your privileges shows TX LOCKED: as a US General on 5.363
   MHz, an FT8 or JS8 Normal signal keys at a TX offset up to 3449 Hz and locks from 3450 Hz. Away
   from an edge nothing changes, and neither do the other digital modes or an operator with no US
-  licence class.
+  license class.
 - **Your own call with a prefix or suffix keeps its signal report.** Operating as OE/PD1SCO, or with
   any call FT8 counts as nonstandard (a prefix, or a suffix other than /P or /R), Nexus sent its
   report and its roger without the number. It now shortens your own call to its hash in those two
@@ -470,7 +470,7 @@ radio.
   change at the station only. NEEDS-BENCH: a station on this build, watched on the Remote page from
   a phone.
 - **A heartbeat is judged where it is sent.** A heartbeat or acknowledgement goes out on its own
-  free spot in 500–1000 Hz, and the licence lock judges that spot, not your TX offset: one that
+  free spot in 500–1000 Hz, and the license lock judges that spot, not your TX offset: one that
   would fall outside your privileges is not sent, and the screen says why. NEEDS-BENCH: a heartbeat
   on a dial a few hundred hertz below 5351.5 kHz, as a US General, into a dummy load.
 
@@ -500,7 +500,7 @@ All of this is on the Flex native client (Beta), and none of it is checked on a 
   button. On, for that radio only, CW goes to the radio's keyer a word at a time, Tune is the
   radio's own carrier at its tune power, and an ATU button runs the radio's tuner when the radio
   reports one fitted. The switch lifts only the client's "not yet checked on a radio" refusal. TX
-  on, your licence privileges, the TX watchdog and the client's own checks still decide every
+  on, your license privileges, the TX watchdog and the client's own checks still decide every
   transmission: Nexus's slice must be the transmit slice with nothing else keying the radio, XIT
   off, and for CW break-in on and Sync CWX off. It changes only at the shack, never through the
   Remote stream, and saving a change reconnects Nexus to the radio. Try it into a dummy load first.
@@ -614,7 +614,7 @@ All of this is on the Flex native client (Beta), and none of it is checked on a 
   gap in the carrier, and a radio that takes longer shows no reading for that meter during Tune.
   Tune keys and unkeys as before.
 - **Phone on 60 m is USB.** Nexus put 60 m on LSB with every band below 10 MHz. The Phone screen,
-  SSTV sent from it, the transmit lock and the logged sideband use USB there, as a US licence
+  SSTV sent from it, the transmit lock and the logged sideband use USB there, as a US license
   requires and the IARU Region 1 and Canadian band plans have it. The mode chips grey LSB, AM and FM
   on 60 m, and when the mode is all that locks TX, push-to-talk, the voice keyer, the tuner button
   and SSTV say that 60 m allows only USB phone. NEEDS-BENCH: a radio on 60 m into a dummy load,
@@ -761,13 +761,13 @@ All of this is on the Flex native client (Beta), and none of it is checked on a 
   ARRL and RAC sections, FT8 and FT4's contest messages in ARRL Field Day and the ARRL VHF contests
   (WSJT-X's RTTY Roundup and WW Digi modes are still not in Nexus), the five languages Nexus ships
   in, and the Icom network connection and the Flex native client as Betas.
-- **AD1C's country files carry their licence notice.** Nexus finds a call's DXCC entity and zones in
+- **AD1C's country files carry their license notice.** Nexus finds a call's DXCC entity and zones in
   AD1C's cty.dat, which is MIT-licensed, and its DXCC numbers in AD1C's cty.csv under the same
-  licence. NOTICE, which every installer carries, has the notice in full, and the README credits
+  license. NOTICE, which every installer carries, has the notice in full, and the README credits
   AD1C. The list of deleted DXCC entities comes from the ARRL's TrustedQSL, and NOTICE carries its
-  licence too.
+  license too.
 - **Settings ▸ Licenses opens with Nexus's NOTICE**, the file the installers carry, before the
-  licence texts of the interface's npm packages and the Rust crates.
+  license texts of the interface's npm packages and the Rust crates.
 - **Security: the TLS library behind Nexus's downloads is on its security release.** Nexus uses
   rustls for HTTPS (propagation data, maps and the other downloads); 0.23.46 fixes the four issues
   published on 14 October 2026 (RUSTSEC-2026-0346, 0347, 0348 and 0349). Nothing to do on your

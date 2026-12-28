@@ -1410,7 +1410,9 @@ const MESSAGE_LINES: &[&str] = &[
     "2026-12-02 21:20:06Z  INFO   js8: APRS-IS relay not sent, no callsign is set: QZXGOLF",
     "2026-12-02 21:20:07Z  INFO   js8: Auto-reply not sent, no answer: W1AW: QZXHOTEL",
     "2026-12-02 21:20:08Z  INFO   tx: JS8 Relay frame withheld (not armed): K1ABC: W1AW QZXINDIA",
-    "2026-12-02 21:20:09Z  INFO   tx: JS8 AprsRelay frame not keyed: 1500 Hz is outside the licence's privileges: W1AW: QZXJULIET",
+    "2026-12-02 21:20:09Z  INFO   tx: JS8 AprsRelay frame not keyed: 1500 Hz is outside the license's privileges: W1AW: QZXJULIET",
+    // The same record as Nexus 1.26 and older spell it: a log on disk can still hold it.
+    "2026-12-02 21:20:09Z  INFO   tx: JS8 AprsRelay frame not keyed: 1500 Hz is outside the licence's privileges: W1AW: QZXJULIET AGAIN",
     "2026-12-02 21:20:10Z  INFO   js8: to me: W1AW: K1ABC QZXKILO\n    QZXLIMA ON A SECOND LINE",
     // A `js8` record of a shape not listed (an older build's, or a new one): all of it is cut.
     "2026-12-02 21:20:11Z  INFO   js8: W1AW: QZXMIKE A SHAPE NOT LISTED",
@@ -1464,7 +1466,7 @@ fn js8_and_aprs_message_text_is_masked_and_the_line_keeps_its_shape() {
     let input = MESSAGE_LINES.join("\n");
     let (out, removed) = scrub(&input);
     // One for each line a message was cut from, the continuation line included.
-    assert_eq!(removed.messages, 13, "{out}");
+    assert_eq!(removed.messages, 14, "{out}");
     for word in [
         "QZX",
         "HELLO",
@@ -1500,6 +1502,7 @@ fn js8_and_aprs_message_text_is_masked_and_the_line_keeps_its_shape() {
         "js8: APRS-IS relay not sent, no callsign is set: <message>",
         "js8: Auto-reply not sent, no answer: <message>",
         "tx: JS8 Relay frame withheld (not armed): <message>",
+        "tx: JS8 AprsRelay frame not keyed: 1500 Hz is outside the license's privileges: <message>",
         "tx: JS8 AprsRelay frame not keyed: 1500 Hz is outside the licence's privileges: <message>",
         "js8: to me: <message>",
         "js8: <message>",

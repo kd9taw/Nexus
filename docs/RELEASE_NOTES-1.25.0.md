@@ -32,7 +32,7 @@ log.
 - **RTTY overs start and end on a new line,** and with two LTRS characters, as fldigi sends them.
 - **Your own transmission is no longer decoded** on RTTY, PSK, SSTV or APRS.
 - **Each radio keeps its own PTT lines, keyers and power caps.**
-- **Split puts the transmit VFO in your mode,** and a split +/- press can no longer leave your licence.
+- **Split puts the transmit VFO in your mode,** and a split +/- press can no longer leave your license.
 - **A sound when a contact is ready to log,** and a log prompt you can widen.
 - **A sound card that opens but sends no audio is named and reopened.**
 
@@ -76,11 +76,11 @@ log.
 
 ### Behaviour you may notice
 
-- **Restoring a settings backup keeps your licence class and your transmit safety settings** as this computer has them:
+- **Restoring a settings backup keeps your license class and your transmit safety settings** as this computer has them:
   the TX watchdog, the Tune timeout, the SWR stop, the power limits and whether other programs may transmit through
   Nexus, among others. On a new computer, set them in Settings there.
 - **Going back to an older Nexus keeps your settings.** Only a choice the older version does not know goes back to its
-  default; a licence class it does not know reads as Open, so pick yours again.
+  default; a license class it does not know reads as Open, so pick yours again.
 - **"Data modes use plain SSB" starts on** for radios with no data mode (the Kenwood TS-480, TS-570, TS-690 and TS-870,
   and the Icom IC-703, IC-706 family, IC-718 and IC-7000) when it has never been saved.
 - **The Tune timeout moved** to Settings ▸ Radio ▸ Transmit limits & sharing, next to the SWR cutoff. Your value is kept.
@@ -191,11 +191,11 @@ log.
   and PSK. Before, VFO B kept the mode it was last in, usually the DATA-U your last FT8 session left, so Phone could go
   out in DATA-U and CW did not key (reported on an FTDX10). It works on every radio Nexus runs through Hamlib and on
   Nexus's own Icom and Flex connections; OmniRig and TCI cannot set it, so set it on the radio there.
-- **Split +/- can no longer move your transmit frequency outside your licence,** and a split from a spot or a
+- **Split +/- can no longer move your transmit frequency outside your license,** and a split from a spot or a
   satellite's Doppler correction is checked the same way. On the FT-991/A, FT-891, FT-710, FTDX10 and FTDX101, each
   press now reaches the radio as you make it.
 - **IC-7300, IC-705, IC-7100 and IC-905 through Hamlib: the A/B indicator follows the radio around split,** pressing B
-  with split on no longer snaps the radio back to A, and with B selected under split Nexus checks your licence at VFO A,
+  with split on no longer snaps the radio back to A, and with B selected under split Nexus checks your license at VFO A,
   where these radios then transmit.
 - **PTT NOT ACCEPTED says what to check first,** hovering it shows what the radio or Hamlib answered, and the diagnostic
   log records each refused press. A press the radio refused no longer freezes the scope.

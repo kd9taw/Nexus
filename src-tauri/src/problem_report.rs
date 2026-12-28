@@ -655,6 +655,8 @@ const MESSAGE_LINES: &[(&str, &str, &str)] = &[
     ("js8", "Auto-reply not made, ", ": "),
     ("js8", "Auto-reply not sent, ", ": "),
     ("tx", "JS8 ", " frame withheld (not armed): "),
+    ("tx", "JS8 ", " outside the license's privileges: "),
+    // As Nexus 1.26 and older spelled it: their lines are still in a log on disk.
     ("tx", "JS8 ", " outside the licence's privileges: "),
 ];
 

@@ -402,8 +402,8 @@ it.each([
   ['trialDisabled', /switched off/i, /trial has ended/i],
   // One trial per callsign and per shack PC: each names its own next step, never "access denied".
   ['callsignInvalid', /set your station callsign/i, /request could not be completed/i],
-  ['callsignNotLicensed', /not an active US licence/i, /set your station callsign/i],
-  ['trialUsedByCallsign', /write to support from the email address on your licence/i, /this computer/i],
+  ['callsignNotLicensed', /not an active US license/i, /set your station callsign/i],
+  ['trialUsedByCallsign', /write to support from the email address on your license/i, /this computer/i],
   ['trialUsedOnThisPc', /this computer has already had a Remote trial/i, /callsign/i],
   ['updateRequired', /needs a newer Nexus/i, /request could not be completed/i],
   // The mail domain the account signed in with has started its month's trials.

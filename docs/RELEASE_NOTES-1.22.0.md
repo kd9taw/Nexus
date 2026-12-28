@@ -259,7 +259,7 @@ later updates come through Nexus.
 
 ## APRS, SSTV, JTTY and JS8
 
-- **The ISS on the APRS channel menu**, with **Doppler correction** during a pass and a Use ARISS prompt. Your licence
+- **The ISS on the APRS channel menu**, with **Doppler correction** during a pass and a Use ARISS prompt. Your license
   and the TX switch hold as on any 2 m channel.
 - **APRS path quick picks**, and **the APRS map with the Connect map's tools**: tracks, labels, filters and Follow.
 - **APRS on DATA-FM / FM-D** on the FT-991/991A and the IC-7100, IC-9700, IC-705 and IC-905. Off by default. Needs a

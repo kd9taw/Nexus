@@ -64,7 +64,7 @@ decodes and earcons let you operate by ear. Nothing changes for sighted operator
 - **On the air in minutes.** A four-step wizard — station, rig, log, finish —
   finds your radio over USB or the network, fills in CAT and audio, pairs the
   sound device, and imports your existing ADIF log. Around fifty rigs
-  curated, Hamlib bundled, Digirig and RIGblaster recognised by name. Your licence
+  curated, Hamlib bundled, Digirig and RIGblaster recognised by name. Your license
   class becomes a hard transmit lockout in every keying path. Opening the app
   never touches your rig.
 - **Fifteen modes, all of them transmitting.** FT8 and FT4 plus **Q65, FST4,

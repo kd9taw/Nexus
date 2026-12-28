@@ -529,7 +529,7 @@ Nexus is **free software under the [GNU GPL v3](COPYING)** (GPL-3.0-only).
   statically through the [`opus`](https://github.com/SpaceManiac/opus-rs) (MIT/Apache-2.0) and
   [`opusic-sys`](https://github.com/DoumanAsh/opusic-sys) (BSD-3-Clause) crates and used
   unmodified. Opus is an IETF standard (RFC 6716) available under royalty-free patent
-  licences; libopus's neural extensions are not enabled (see **[NOTICE](NOTICE)** for the full
+  licenses; libopus's neural extensions are not enabled (see **[NOTICE](NOTICE)** for the full
   attribution and why).
 - **[str0m](https://github.com/algesten/str0m)** (MIT OR Apache-2.0) — **Martin Algesten** and
   contributors. The Remote stream's WebRTC transport, with DTLS on the pure-Rust
@@ -553,7 +553,7 @@ Nexus is **free software under the [GNU GPL v3](COPYING)** (GPL-3.0-only).
 - **AD1C's `cty.csv`** (MIT) — **Jim Reisert AD1C** ([country-files.com](https://www.country-files.com/)).
   From the same release as `cty.dat`, it gives each country-file entity its DXCC number, so the
   awards count a contact by the entity its log or LoTW records (see **[NOTICE](NOTICE)**).
-- **[TrustedQSL](https://www.arrl.org/tqsl-download)** (the ARRL's BSD-style licence) — the **ARRL**.
+- **[TrustedQSL](https://www.arrl.org/tqsl-download)** (the ARRL's BSD-style license) — the **ARRL**.
   The list of the 62 deleted DXCC entities is transcribed from TrustedQSL's configuration data
   (see **[NOTICE](NOTICE)**).
 - **[Hamlib](https://hamlib.github.io/)** — `rigctld` for CAT control, bundled on every platform

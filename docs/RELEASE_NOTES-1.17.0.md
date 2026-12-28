@@ -14,7 +14,7 @@ NASA photographed it, with the city lights coming on where the sun has set. Cond
 map, **Street**: download a street-level map of your area once, and your paths, the greyline,
 satellites and grid squares draw on it. On the radio side, the five digital cockpits can show the
 radio's own scope as a pane, the Phone and CW scopes tag the spots on your band and shade what your
-licence class may not transmit, you can drag the filter's edges on the scope, and Phone has a
+license class may not transmit, you can drag the filter's edges on the scope, and Phone has a
 full-height left side for Band Activity, Spots and Needed.
 
 On Windows, Nexus no longer asks for administrator rights by itself: a **Repair clock** button
@@ -35,7 +35,7 @@ phone the stream has a layout of its own.
 - **Street**, a street-level map of your area, as a fifth map choice in Conditions, downloaded only
   when you ask. Map data © OpenStreetMap contributors (ODbL).
 - **The radio's own scope as a pane** in FT8, JS8, RTTY, PSK and SSTV, off until you tick it.
-- **Phone and CW scopes:** spot tags you can click to work the station, a tint where your licence
+- **Phone and CW scopes:** spot tags you can click to work the station, a tint where your license
   class may not transmit, filter edges you can drag, and display settings under ⚙.
 - **Phone:** a full-height left side for Band Activity, Spots and Needed.
 - **No surprise administrator prompts on Windows.** **Repair clock** appears only for a real clock
@@ -142,9 +142,9 @@ phone the stream has a layout of its own.
   FlexRadio's with the native panadapter on, and the audio waterfall stays where it was. It only
   shows the band: a click does not tune. In FT8 and FT4 it marks the last slot's decodes and your RX
   and TX offsets. Not yet checked on a radio.
-- **Spots and your licence edges on the scope.** The Phone and CW scopes tag the spots on your band
+- **Spots and your license edges on the scope.** The Phone and CW scopes tag the spots on your band
   at their frequencies, in Band Activity's colours, and a click on a tag works the station. Every
-  scope tints the frequencies your licence class may not transmit the current mode on; 🔒 TX LOCKED
+  scope tints the frequencies your license class may not transmit the current mode on; 🔒 TX LOCKED
   still decides. Not yet checked on a radio.
 - **The filter on the scope.** Where the radio reports its filter width, the scope shades the
   passband, and you can drag its edges to set the width (the far edge on SSB, both edges on CW); the

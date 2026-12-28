@@ -226,7 +226,7 @@ nothing locked. Each is now judged where the signal actually goes:
 - **The CW ID after an FT 73:** where it is sent. An ID that would fall outside your CW
   privileges is not sent.
 
-Changing your licence class cancels an FT over that was about to go out under the old one. And
+Changing your license class cancels an FT over that was about to go out under the old one. And
 XIT is no longer offered on the IC-9700, on 56 other radios that have none, or through OmniRig:
 those radios transmitted without the offset while Nexus showed it and judged it. The lock now
 checks the frequency they really transmit on, which can lift a lock the unused offset caused, or

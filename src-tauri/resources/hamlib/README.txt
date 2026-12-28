@@ -15,4 +15,4 @@ macOS, cannot run: first the one on PATH, then (Linux and macOS)
 depends on libhamlib-utils, so a .deb install always has that fallback.
 The AppImage and the Mac have one only if you installed Hamlib yourself.
 
-Hamlib's own licence texts are the other files in this folder.
+Hamlib's own license texts are the other files in this folder.
