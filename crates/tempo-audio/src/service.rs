@@ -11732,21 +11732,23 @@ impl RadioLoop {
     ) -> Result<(), KeptBack> {
         // The radio's own keyer is keyed over CAT whatever the PTT method is.
         let cat_cw = asked == KeyAsked::Cw && !engine_lock(engine).cw_soundcard();
-        // ⛔ Too late by now, for all that this very tick waited: the next one drops it.
-        if !rig.keyed && matches!(asked, KeyAsked::Ptt | KeyAsked::Tune) && self.press_too_old() {
-            return Err(KeptBack::Silent);
-        }
-        if rig.keyed || !(self.ptt_over_cat || cat_cw) || !rig.last_unanswered() {
+        if rig.keyed {
             return Ok(());
         }
-        let silent = rig.still_silent();
-        if rig.overtaken() || !engine_lock(engine).still_asked(asked) {
-            Err(KeptBack::LetGo)
-        } else if silent {
-            Err(KeptBack::Silent)
-        } else {
-            Ok(())
+        if (self.ptt_over_cat || cat_cw) && rig.last_unanswered() {
+            let silent = rig.still_silent();
+            if rig.overtaken() || !engine_lock(engine).still_asked(asked) {
+                return Err(KeptBack::LetGo);
+            }
+            if silent {
+                return Err(KeptBack::Silent);
+            }
         }
+        // ⛔ Too late by now, for all that this very tick waited: the next one drops it.
+        if self.press_too_old() {
+            return Err(KeptBack::Silent);
+        }
+        Ok(())
     }
 
     /// The amplifier TX delay for an over this tick just keyed through [`Self::key_over`] or
@@ -24277,7 +24279,7 @@ impl RadioLoop {
         // The operator's Tune stays held engine-side and keys the moment it does. An
         // ALREADY-keyed tune is deliberately left alone: it falls through to the release
         // branch below, whose unkey must always run.
-        if is_tuning && !self.tuning_keyed && (!self.may_key() || self.press_too_old()) {
+        if is_tuning && !self.tuning_keyed && !self.may_key() {
             is_tuning = false;
         }
         // ⛔ …nor one keyed here run on for a Tune pressed for the radio just changed to: the release

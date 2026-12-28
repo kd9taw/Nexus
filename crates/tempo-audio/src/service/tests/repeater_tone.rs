@@ -1112,6 +1112,9 @@ fn a_pause_between_two_waits_does_not_start_the_ten_seconds_again() {
             let mut k = KeyedAgain::new(again, s, SAME_BAND);
             k.run(2);
             assert!(k.s.state.key_counted_from.is_some(), "{what}: counted");
+            // A press that is held is looked at once more right before its key, and only that.
+            let held = !matches!(again, Again::Voice | Again::Sstv);
+            assert_eq!(k.s.state.held_press.is_some(), held, "{what}");
             k.s.state.key_waiting_since = None;
             k.s.state.key_counted_from = Instant::now().checked_sub(KEY_WAIT_MAX);
             if ready {

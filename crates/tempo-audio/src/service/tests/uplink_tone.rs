@@ -2297,3 +2297,65 @@ fn a_press_out_of_time_is_dropped_and_the_next_one_counts_afresh() {
         }
     }
 }
+
+/// ⛔ The last question ahead of a key can itself take the press past its ten seconds: it is looked at
+/// again after the answer, and does not key. In time, it does.
+#[test]
+fn a_press_that_runs_out_while_the_radio_is_asked_again_does_not_key() {
+    use tempo_app::engine::{KeyAsked, TxOwner};
+    const LEFT: Duration = Duration::from_secs(3);
+    for tune in [false, true] {
+        for late in [false, true] {
+            let what = format!("tune {tune}, late {late}");
+            let mut s = Pass::new(FT991);
+            s.pick(PO101, FM);
+            s.go(12);
+            s.engine.lock().unwrap().set_tx_enabled(true);
+            s.radio.lock().unwrap().fault = Some(("F ", Fault::Held, 1));
+            assert!(s.rig.set_freq(145_900_000).is_err(), "scene: unanswered");
+            {
+                let mut e = s.engine.lock().unwrap();
+                s.state.held_press = Some(if tune {
+                    e.set_tune(true);
+                    (TxOwner::Tune, e.tune_presses())
+                } else {
+                    e.set_ptt(true);
+                    (TxOwner::ManualPtt, e.ptt_presses())
+                });
+            }
+            s.state.ptt_over_cat = true;
+            s.state.key_counted_from = Instant::now().checked_sub(KEY_WAIT_MAX - LEFT);
+            s.rig.asked_again_for_test = Some(Box::new(move || {
+                if late {
+                    std::thread::sleep(LEFT);
+                }
+            }));
+            let asked = if tune { KeyAsked::Tune } else { KeyAsked::Ptt };
+            let kept = s.state.ask_before_key(&s.engine, &mut s.rig, asked);
+            assert!(s.rig.asked_again_for_test.is_none(), "scene: asked, {what}");
+            assert_eq!(kept.is_err(), late, "{what}");
+        }
+    }
+}
+
+/// A press that a stop overtook never keys, so its ten seconds do not run either: transmit, on again
+/// since, is not turned off for it, and the line goes on asking for a new press.
+#[test]
+fn a_press_a_stop_overtook_is_not_dropped_for_waiting() {
+    let mut s = Pass::new(FT991);
+    s.pick(PO101, FM);
+    s.go(12);
+    {
+        let mut e = s.engine.lock().unwrap();
+        e.set_tx_enabled(true);
+        e.set_ptt(true);
+        s.state.ptt_overtaken = Some(e.ptt_presses());
+    }
+    s.state.press_looked_at = Instant::now().checked_sub(KEY_WAIT_MAX);
+    s.go(4);
+    assert_eq!(s.radio.lock().unwrap().keys, []);
+    let e = s.engine.lock().unwrap();
+    let said = e.snapshot().radio.audio_error.unwrap_or_default();
+    assert!(e.tx_enabled(), "{said}");
+    assert!(said.contains("press it again"), "{said}");
+}
