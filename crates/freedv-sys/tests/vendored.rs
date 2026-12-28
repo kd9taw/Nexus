@@ -1,8 +1,9 @@
 //! What `vendor/` holds for FreeDV, and what is said about it. No library call: files only.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::env;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Components, Path, PathBuf};
 use std::process::Command;
 
 #[cfg(all(
@@ -45,13 +46,20 @@ fn hash_lines(text: &str) -> BTreeMap<String, String> {
         .collect()
 }
 
+/// A relative path as the lists here write it: with `/`, on Windows too.
+fn slashed(path: Components) -> String {
+    let names: Vec<_> = path.map(|c| c.as_os_str().to_str().unwrap()).collect();
+    names.join("/")
+}
+
+/// The files under `dir`, by their path from `base`.
 fn files_under(dir: &Path, base: &Path, into: &mut BTreeSet<String>) {
     for entry in fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();
         if path.is_dir() {
             files_under(&path, base, into);
         } else {
-            into.insert(path.strip_prefix(base).unwrap().display().to_string());
+            into.insert(slashed(path.strip_prefix(base).unwrap().components()));
         }
     }
 }
@@ -269,54 +277,120 @@ fn every_copyright_notice_in_the_files_is_in_notice() {
     assert!(read("NOTICE").contains(&quoted), "NOTICE lacks the list");
 }
 
-/// The names of the packages in a Cargo.lock that reach every one of `wanted`.
-fn reaching_all(lock: &str, wanted: &[&str]) -> Vec<String> {
-    let mut deps: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for block in lock.split("[[package]]").skip(1) {
-        let name = block
-            .lines()
-            .find_map(|l| l.strip_prefix("name = "))
-            .unwrap()
-            .trim_matches('"')
-            .to_string();
-        // `dependencies = [` then one quoted `name` or `name version` a line. Versions of one
-        // crate are merged, which can only find more, never less.
+/// One `[[package]]` of a Cargo.lock.
+struct Package {
+    name: String,
+    version: String,
+    /// Where it is downloaded from. `None`: it is in this repository.
+    source: Option<String>,
+    /// `name`, or `name version` where the file holds more than one version.
+    dependencies: Vec<String>,
+}
+
+fn packages(lock: &str) -> Vec<Package> {
+    let one = |block: &str| {
+        let value = |key: &str| {
+            let line = block.lines().find_map(|l| l.strip_prefix(key));
+            line.map(|l| l.trim_matches('"').to_string())
+        };
+        // `dependencies = [` then one quoted package a line.
         let list = block.split("dependencies = [").nth(1).unwrap_or("");
         let list = list.split(']').next().unwrap();
-        deps.entry(name).or_default().extend(
-            list.split('"')
+        Package {
+            name: value("name = ").unwrap(),
+            version: value("version = ").unwrap(),
+            source: value("source = "),
+            dependencies: list
+                .split('"')
                 .skip(1)
                 .step_by(2)
-                .map(|d| d.split(' ').next().unwrap().to_string()),
-        );
-    }
-    let reach = |start: &str| {
-        let mut seen = BTreeSet::new();
-        let mut todo = vec![start.to_string()];
-        while let Some(n) = todo.pop() {
-            if seen.insert(n.clone()) {
-                todo.extend(deps.get(&n).cloned().unwrap_or_default());
+                .map(str::to_string)
+                .collect(),
+        }
+    };
+    lock.split("[[package]]").skip(1).map(one).collect()
+}
+
+/// `start` and everything it depends on, however far down.
+fn reached<'a>(packages: &'a [Package], start: &'a Package) -> Vec<&'a Package> {
+    let mut seen = vec![start];
+    let mut next = 0;
+    while let Some(package) = seen.get(next).copied() {
+        next += 1;
+        for d in &package.dependencies {
+            let (name, version) = d.split_once(' ').unwrap_or((d, ""));
+            let these = packages
+                .iter()
+                .filter(|p| p.name == name && (version.is_empty() || p.version == version));
+            for p in these {
+                if !seen.iter().any(|s| std::ptr::eq(*s, p)) {
+                    seen.push(p);
+                }
             }
         }
-        seen
+    }
+    seen
+}
+
+/// Everything that is ever in one program with `with`: what each package that reaches it reaches.
+fn together<'a>(packages: &'a [Package], with: &str) -> Vec<&'a Package> {
+    let mut all: Vec<&Package> = Vec::new();
+    for program in packages.iter().map(|p| reached(packages, p)) {
+        if names(&program).contains(with) {
+            all.extend(program);
+        }
+    }
+    all.sort_by_key(|p| (&p.name, &p.version));
+    all.dedup_by_key(|p| (&p.name, &p.version));
+    all
+}
+
+fn names(packages: &[&Package]) -> BTreeSet<String> {
+    packages.iter().map(|p| p.name.clone()).collect()
+}
+
+/// Where Cargo keeps a package's source. It is there without asking the network: what is in one
+/// program with freedv-sys was needed to build this test.
+fn source_of(package: &Package) -> PathBuf {
+    let Some(source) = &package.source else {
+        return root().join("crates").join(&package.name);
     };
-    deps.keys()
-        .filter(|name| {
-            let seen = reach(name);
-            wanted.iter().all(|w| seen.contains(*w))
-        })
-        .cloned()
-        .collect()
+    let folder = format!("{}-{}", package.name, package.version);
+    assert!(source.starts_with("registry+"), "{folder} from {source}");
+    let home = env::var_os("CARGO_HOME").map_or_else(
+        || {
+            let user = env::var_os("HOME").or(env::var_os("USERPROFILE"));
+            PathBuf::from(user.unwrap()).join(".cargo")
+        },
+        PathBuf::from,
+    );
+    let registries = fs::read_dir(home.join("registry/src")).unwrap();
+    registries
+        .map(|r| r.unwrap().path().join(&folder))
+        .find(|f| f.exists())
+        .unwrap_or_else(|| panic!("no source of {folder} here: run `cargo fetch`"))
 }
 
 /// Whether a crate links a library called something with "opus": it says so in its Cargo.toml
 /// (`links`) or its build script tells rustc to (`rustc-link-lib`).
-fn links_opus(links: &str, build_script: &str) -> bool {
-    let has = |text: &str| text.to_lowercase().contains("opus");
-    has(links)
+fn links_opus(manifest: &str, build_script: &str) -> bool {
+    let has = |l: &str| l.to_lowercase().contains("opus");
+    let says = |l: &str| l.split('=').next().unwrap().trim() == "links" && has(l);
+    manifest.lines().any(says)
         || build_script
             .lines()
             .any(|l| l.contains("link-lib") && has(l))
+}
+
+fn package_links_opus(package: &Package) -> bool {
+    let dir = source_of(package);
+    let manifest = fs::read_to_string(dir.join("Cargo.toml")).unwrap();
+    let script = manifest
+        .lines()
+        .find_map(|l| l.strip_prefix("build = \""))
+        .map_or("build.rs", |l| l.trim_end_matches('"'));
+    let script = fs::read_to_string(dir.join(script)).unwrap_or_default();
+    links_opus(&manifest, &script)
 }
 
 /// Two copies of Opus with the same symbol names must never meet in one program: the linker would
@@ -324,61 +398,50 @@ fn links_opus(links: &str, build_script: &str) -> bool {
 /// links, not by the crate's name. A crate that links it in neither of those two ways is not seen.
 #[test]
 fn nothing_depends_on_both_copies_of_opus() {
-    assert!(links_opus("libopus", ""));
+    assert!(links_opus("[package]\nlinks = \"libopus\"", ""));
     assert!(links_opus(
         "",
         "println!(\"cargo:rustc-link-lib=static=opus\");"
     ));
-    assert!(!links_opus("rade", "// Opus\n\"cargo:rustc-link-lib=m\""));
-    // Every package of the workspace, optional ones and other systems' included.
-    let out = Command::new(env!("CARGO"))
-        .args(["metadata", "--format-version=1", "--locked"])
-        .args(["--all-features", "--manifest-path"])
-        .arg(root().join("Cargo.toml"))
-        .output()
-        .unwrap();
+    assert!(!links_opus(
+        "name = \"opus\"\nlinks = \"rade\"",
+        "// Opus\n\"cargo:rustc-link-lib=m\""
+    ));
+
+    // The check itself can fail: a made-up program that reaches one directly and one through a
+    // crate, and one beside it that reaches only the other.
+    let mixed = [
+        ("app", " \"codec\",\n \"freedv-sys 0.1.0\",\n"),
+        ("codec", " \"opusic-sys\",\n"),
+        ("freedv-sys", ""),
+        ("opusic-sys", ""),
+        ("remote", " \"codec\",\n"),
+    ]
+    .map(|(name, on)| {
+        format!("[[package]]\nname = \"{name}\"\nversion = \"0.1.0\"\ndependencies = [\n{on}]\n")
+    })
+    .concat();
+    let mixed = packages(&mixed);
+    let found = names(&together(&mixed, "freedv-sys"));
+    let expected = ["app", "codec", "freedv-sys", "opusic-sys"];
+    assert!(found.iter().eq(&expected), "{found:?}");
+
+    let workspace = packages(&read("Cargo.lock"));
+    // And it can see the other copy in the real file.
+    let codec = workspace.iter().find(|p| p.name == "tempo-codec").unwrap();
+    assert!(names(&reached(&workspace, codec)).contains("opusic-sys"));
+    let mut beside = together(&workspace, "freedv-sys");
+    assert!(!names(&beside).contains("opusic-sys"));
+    beside.retain(|p| package_links_opus(p));
+    // This crate itself is found, so the files that are read are the right ones.
     assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
+        names(&beside).iter().eq(["freedv-sys"]),
+        "{:?}",
+        names(&beside)
     );
-    let metadata: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-    let carriers: Vec<String> = metadata["packages"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|p| {
-            let targets = p["targets"].as_array().unwrap();
-            let script = targets.iter().find(|t| t["kind"][0] == "custom-build");
-            let script = script.map_or(String::new(), |t| {
-                fs::read_to_string(t["src_path"].as_str().unwrap()).unwrap()
-            });
-            links_opus(p["links"].as_str().unwrap_or(""), &script)
-        })
-        .map(|p| p["name"].as_str().unwrap().to_string())
-        .filter(|name| name != "freedv-sys")
-        .collect();
-    assert!(carriers.contains(&"opusic-sys".to_string()), "{carriers:?}");
 
-    let both = ["freedv-sys", "opusic-sys"];
-    // The check itself can fail: a made-up program that reaches one directly and one through a crate.
-    let mixed =
-        "[[package]]\nname = \"app\"\ndependencies = [\n \"codec\",\n \"freedv-sys 0.1.0\",\n]\n\
-                 [[package]]\nname = \"codec\"\ndependencies = [\n \"opusic-sys\",\n]\n\
-                 [[package]]\nname = \"freedv-sys\"\n[[package]]\nname = \"opusic-sys\"\n";
-    assert_eq!(reaching_all(mixed, &both), ["app"]);
-
-    let workspace = read("Cargo.lock");
-    // And it can see both crates in the real file.
-    assert!(!reaching_all(&workspace, &["freedv-sys"]).is_empty());
-    assert!(reaching_all(&workspace, &["opusic-sys"]).contains(&"tempo-codec".to_string()));
-    for carrier in &carriers {
-        let both = ["freedv-sys", carrier.as_str()];
-        assert_eq!(reaching_all(&workspace, &both), Vec::<String>::new());
-    }
     // The desktop app's own lockfile: not this crate at all.
-    assert_eq!(
-        reaching_all(&read("src-tauri/Cargo.lock"), &["freedv-sys"]),
-        Vec::<String>::new()
-    );
+    let app = packages(&read("src-tauri/Cargo.lock"));
+    assert!(app.len() > 100);
+    assert!(app.iter().all(|p| p.name != "freedv-sys"));
 }
