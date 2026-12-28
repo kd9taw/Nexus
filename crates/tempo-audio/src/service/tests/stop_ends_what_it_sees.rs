@@ -39,7 +39,7 @@ struct Radio {
 
 impl Radio {
     fn serve(self: &Arc<Radio>, key: Answer) -> String {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = listener.local_addr().unwrap().to_string();
         let radio = Arc::clone(self);
         std::thread::spawn(move || {

@@ -302,7 +302,7 @@ mod tests {
     /// each line it gets.
     fn rigctld(key_ms: u64) -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
         use std::io::{BufRead, BufReader, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = listener.local_addr().unwrap().to_string();
         let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
         let log_w = log.clone();
