@@ -750,9 +750,15 @@ mod whole_log_reader_tests {
 /// TTL cache for the OVATION aurora oval (distinct payload type from PropCache, so
 /// a distinct TypeId for `.manage()`).
 type AuroraCache = Arc<Mutex<Option<(std::time::Instant, propagation::live::aurora::AuroraOval)>>>;
-/// TTL cache for the KC2G ionosonde MUF map. Distinct payload type → distinct
-/// TypeId for `.manage()`.
-type Kc2gCache = Arc<Mutex<Option<(std::time::Instant, Vec<propagation::MufStation>)>>>;
+/// What Nexus holds of the KC2G ionosonde MUF map ([`kc2g_kept`]).
+type Kc2gCache = Arc<Mutex<Kc2gHeld>>;
+#[derive(Default)]
+struct Kc2gHeld {
+    /// When KC2G was last asked, answered or not (unix seconds).
+    asked: Option<i64>,
+    /// The last good set, and when it was fetched.
+    set: Option<(i64, Vec<propagation::MufStation>)>,
+}
 type ProtonCache = Arc<Mutex<Option<(std::time::Instant, propagation::live::protons::ProtonFlux)>>>;
 /// TTL cache for the NOAA planetary-K outlook (the three-day forecast).
 type KpForecastCache = Arc<Mutex<Option<(std::time::Instant, propagation::KpForecast)>>>;
@@ -21493,40 +21499,54 @@ async fn get_solar_indices(
 }
 
 /// Real-time KC2G ionosonde MUF/foF2 station fixes for the Connect map's MUF
-/// overlay. Cached `KC2G_TTL_SECS`; serves the last-good set on a fetch failure,
-/// empty if we never had one (never fabricated).
+/// overlay: [`kc2g_kept`], so never more than one request in [`KC2G_ASK_SECS`]
+/// however many windows, maps and Remote pages ask.
 #[tauri::command]
 async fn get_kc2g_muf(cache: State<'_, Kc2gCache>) -> Result<Vec<propagation::MufStation>, String> {
-    const KC2G_TTL_SECS: u64 = 300;
+    let cache = cache.inner().clone();
+    // Blocking HTTP, and a second caller waits here for the first one's answer: on the blocking
+    // pool (see `get_aurora`).
+    tauri::async_runtime::spawn_blocking(move || {
+        kc2g_kept(&cache, now_unix, propagation::live::kc2g::fetch_kc2g_muf)
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// How long Nexus waits between two requests to KC2G, a volunteer's server: 15 minutes, whether
+/// the last one was answered or not.
+const KC2G_ASK_SECS: i64 = 900;
+
+/// The ionosonde stations Nexus holds, asked of KC2G first (`fetch`) when the last request is
+/// [`KC2G_ASK_SECS`] old or there was none. A failed request counts as one and keeps the last good
+/// set; empty if there never was one (never fabricated).
+///
+/// The lock is held through the request, so callers that arrive together share its answer. Every
+/// station's age was measured when its set was fetched, so what is handed out is older by the time
+/// since. By the wall clock (`now`, unix seconds), which runs on through a sleep; a clock set back
+/// further than the wait does not hold the next request up.
+fn kc2g_kept(
+    cache: &Mutex<Kc2gHeld>,
+    now: impl Fn() -> i64,
+    fetch: impl FnOnce() -> Result<Vec<propagation::MufStation>, String>,
+) -> Vec<propagation::MufStation> {
+    let mut held = cache
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let at = now();
+    if held
+        .asked
+        .is_none_or(|asked| (at - asked).abs() >= KC2G_ASK_SECS)
     {
-        let g = cache.lock().map_err(|e| e.to_string())?;
-        if let Some((when, v)) = g.as_ref() {
-            if when.elapsed().as_secs() < KC2G_TTL_SECS {
-                return Ok(v.clone());
-            }
+        held.asked = Some(at);
+        if let Ok(v) = fetch() {
+            held.set = Some((now(), v));
         }
     }
-    // Blocking HTTP: on the blocking pool (see `get_aurora`).
-    let fetched = tauri::async_runtime::spawn_blocking(propagation::live::kc2g::fetch_kc2g_muf)
-        .await
-        .unwrap_or_else(|e| Err(e.to_string()));
-    match fetched {
-        Ok(v) => {
-            if let Ok(mut g) = cache.lock() {
-                *g = Some((std::time::Instant::now(), v.clone()));
-            }
-            Ok(v)
-        }
-        Err(_) => {
-            // Serve a stale set rather than nothing; empty if we never had one. Each station's
-            // age was measured when the copy was fetched, so it grows by the time since — a
-            // reading kept through an outage is not as young as it was then.
-            let g = cache.lock().map_err(|e| e.to_string())?;
-            Ok(g.as_ref()
-                .map(|(when, v)| kc2g_aged(v, when.elapsed().as_secs()))
-                .unwrap_or_default())
-        }
-    }
+    held.set
+        .as_ref()
+        .map(|(when, v)| kc2g_aged(v, now().saturating_sub(*when).max(0) as u64))
+        .unwrap_or_default()
 }
 
 /// A cached KC2G set with every station's age moved on by `elapsed` seconds.
@@ -63071,7 +63091,7 @@ pub fn run() {
     let fd_board_state: SharedFdBoardState = Arc::new(Mutex::new(FdBoardState::default()));
     let prop_cache: PropCache = Arc::new(Mutex::new(None));
     let aurora_cache: AuroraCache = Arc::new(Mutex::new(None));
-    let kc2g_cache: Kc2gCache = Arc::new(Mutex::new(None));
+    let kc2g_cache = Kc2gCache::default();
     let kp_forecast_cache: KpForecastCache = Arc::new(Mutex::new(None));
     let proton_cache: ProtonCache = Arc::new(Mutex::new(None));
     let scales_cache: ScalesCache = Arc::new(Mutex::new(None));
@@ -75254,6 +75274,104 @@ mod tests {
         };
         let aged = crate::kc2g_aged(&[st], 3600);
         assert_eq!(aged[0].age_secs, 3900);
+    }
+
+    /// [`crate::kc2g_kept`] on a clock the test sets and a server that counts its requests: at
+    /// each `(second, up)`, what the caller is handed (the first station's age, `None` for an empty
+    /// set) and how many requests there have been. A fetched reading is a minute old.
+    fn kc2g_calls(steps: &[(i64, bool)]) -> Vec<(Option<i64>, u32)> {
+        let cache = crate::Kc2gCache::default();
+        let asked = std::cell::Cell::new(0);
+        steps
+            .iter()
+            .map(|&(at, up)| {
+                let got = crate::kc2g_kept(
+                    &cache,
+                    || 1_800_000_000 + at,
+                    || {
+                        asked.set(asked.get() + 1);
+                        up.then(|| vec![muf_station(60)]).ok_or("no answer".into())
+                    },
+                );
+                (got.first().map(|s| s.age_secs), asked.get())
+            })
+            .collect()
+    }
+
+    fn muf_station(age_secs: i64) -> propagation::MufStation {
+        propagation::MufStation {
+            lat: 40.0,
+            lon: -105.0,
+            muf_mhz: Some(18.0),
+            fof2_mhz: Some(6.0),
+            age_secs,
+            confidence: None,
+        }
+    }
+
+    /// KC2G is asked once in fifteen minutes however often the map, a second window or Remote
+    /// asks, and what is handed out in between is as old as it is.
+    #[test]
+    fn kc2g_is_asked_once_in_fifteen_minutes() {
+        assert_eq!(
+            kc2g_calls(&[(0, true), (1, true), (300, true), (899, true), (900, true)]),
+            [
+                (Some(60), 1),
+                (Some(61), 1),
+                (Some(360), 1),
+                (Some(959), 1),
+                (Some(60), 2)
+            ]
+        );
+    }
+
+    /// A request that failed is not repeated for fifteen minutes either: with nothing held the
+    /// answer is empty, else it is the last good set, grown older.
+    #[test]
+    fn a_kc2g_server_that_does_not_answer_is_not_asked_again_at_once() {
+        assert_eq!(
+            kc2g_calls(&[(0, false), (30, true), (899, true), (900, true)]),
+            [(None, 1), (None, 1), (None, 1), (Some(60), 2)]
+        );
+        assert_eq!(
+            kc2g_calls(&[(0, true), (900, false), (930, true), (1800, true)]),
+            [(Some(60), 1), (Some(960), 2), (Some(990), 2), (Some(60), 3)]
+        );
+    }
+
+    /// A clock put back by hours does not stop the requests until it has caught up.
+    #[test]
+    fn a_clock_put_back_does_not_silence_kc2g() {
+        assert_eq!(
+            kc2g_calls(&[(36_000, true), (0, true)]),
+            [(Some(60), 1), (Some(60), 2)]
+        );
+    }
+
+    /// Two windows that ask at the same moment make one request, and both get its answer.
+    #[test]
+    fn callers_that_arrive_together_share_one_kc2g_request() {
+        let cache = crate::Kc2gCache::default();
+        let asked = std::sync::atomic::AtomicU32::new(0);
+        let start = std::sync::Barrier::new(4);
+        let got: Vec<usize> = std::thread::scope(|s| {
+            let callers: Vec<_> = (0..4)
+                .map(|_| {
+                    s.spawn(|| {
+                        start.wait();
+                        let fetch = || {
+                            asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                            std::thread::sleep(std::time::Duration::from_millis(200));
+                            Ok(vec![muf_station(60)])
+                        };
+                        crate::kc2g_kept(&cache, || 1_800_000_000, fetch).len()
+                    })
+                })
+                .collect();
+            callers.into_iter().map(|c| c.join().unwrap()).collect()
+        });
+        assert_eq!(asked.into_inner(), 1);
+        assert_eq!(got, [1; 4]);
     }
 
     /// A command body runs on a runtime WORKER — an `async fn`, or a sync fn under

@@ -113,7 +113,8 @@ export const SPACE_WX_SCALES: Feed<{ scales: NoaaScalesView; alerts: AlertView[]
   load: () => getSpaceWxScales(),
   everyMs: 300_000,
 }
-/** The ionosonde MUF map: the kc2g cache's 5 minutes. */
+/** The ionosonde MUF map: the shack asks KC2G at most every 15 minutes, so five minutes only picks up
+ *  its new set soon after, and moves the readings' ages on. */
 export const KC2G_MUF: Feed<MufStation[]> = { name: 'kc2gMuf', load: () => getKc2gMuf(), everyMs: 300_000 }
 /** The X-ray fast lane (60 s): App's flare watcher and the map's flare layer read the same one. */
 export const XRAY_NOW: Feed<XrayNow> = { name: 'xrayNow', load: () => getXrayNow(), everyMs: 60_000 }
