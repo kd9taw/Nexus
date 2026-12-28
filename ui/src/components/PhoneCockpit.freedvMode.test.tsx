@@ -8,6 +8,11 @@ import { PhoneCockpit } from './PhoneCockpit'
 import { PHONE_PANELS, panelStorageKey, usePanelLayout } from '../features/panelState'
 import { freedvStates, idleFreedv } from './freedvNative.testkit'
 import { ShellSlotHost } from '../shell/shellSlots'
+import { PHONE_BOARD, PHONE_SIMPLE_BOARD } from '../features/widgets/radio/radioBoards'
+import { __resetBoardHostForTests, boardLibraryState, changeBoardLibrary, showBoard } from '../features/widgets/boardHost'
+import { boardHas } from '../features/boards/boardEdit'
+import type { Board } from '../features/boards/boardSchema'
+import { pushToast } from '../toast'
 import * as realApi from '../api'
 import type { FreedvActions } from '../features/freedvNative'
 import type { AppSnapshot, FreedvNative } from '../types'
@@ -311,5 +316,100 @@ describe('the mode button, the tag and the scope', () => {
     expect(scope.freedv).toEqual({ loHz: 750, centreHz: 1500, hiHz: 2250, signalHz: 1465 })
     rendered.rerender(<Live native={{ selected: false }} />)
     expect(scope.freedv).toBeNull()
+  })
+})
+
+describe('RADEV2 is the mode and its panel is not on the board: one line with a button', () => {
+  const line = () => [...document.querySelectorAll<HTMLElement>('[role="status"]')].find((e) => e.textContent?.startsWith('RADEV2 panel is hidden')) ?? null
+  const press = () => fireEvent.click(within(line()!).getByRole('button', { name: 'Show' }))
+  const SIMPLE = PHONE_SIMPLE_BOARD.id
+  /** A board of the operator's own on screen. */
+  const ownBoard = (from: Board) => {
+    changeBoardLibrary((l) => ({ ...l, homes: { ...l.homes, phone: { ...l.homes.phone, boards: [{ ...from, id: 'mine', name: 'Mine' }] } } }))
+    showBoard('phone', 'mine')
+  }
+  beforeEach(() => __resetBoardHostForTests())
+  afterEach(() => __resetBoardHostForTests())
+
+  it('on the Simple board in RADEV2, and there only: not in SSB, not without FreeDV in the station', () => {
+    showBoard('phone', SIMPLE)
+    const rendered = render(<Live framed native={{}} />)
+    expect(pane()).toBeNull()
+    expect(line()).not.toBeNull()
+    rendered.rerender(<Live framed native={{ selected: false }} />)
+    expect(line(), 'SSB').toBeNull()
+    rendered.rerender(<Live framed native={null} />)
+    expect(line(), 'no FreeDV').toBeNull()
+  })
+
+  it('not while the pane is on the board: the factory board, and an own board where it is a tab behind another', () => {
+    const rendered = render(<Live framed native={{}} />)
+    expect(pane()).not.toBeNull()
+    expect(line(), 'factory board').toBeNull()
+    rendered.unmount()
+    ownBoard(PHONE_SIMPLE_BOARD)
+    const bare = render(<Live framed native={{}} />)
+    expect(line(), 'own board without it').not.toBeNull()
+    bare.unmount()
+    __resetBoardHostForTests()
+    localStorage.clear()
+    const { md } = PHONE_SIMPLE_BOARD.layouts as Record<string, { cells: { items: { key: string; widget: string }[] }[] }>
+    const tabbed = { ...md, cells: md.cells.map((c, i) => (i === 0 ? { ...c, items: [...c.items, { key: 'freedv', widget: 'freedv' }] } : c)) }
+    ownBoard({ ...PHONE_SIMPLE_BOARD, layouts: { xs: tabbed, sm: tabbed, md: tabbed } } as unknown as Board)
+    render(<Live framed native={{}} />)
+    expect(screen.getByRole('tab', { name: 'RADEV2' }).getAttribute('aria-selected')).toBe('false')
+    expect(line(), 'a tab behind another').toBeNull()
+  })
+
+  it('nothing changes the board until the press, and the press does what the tick in Panels does', () => {
+    const after = (act: () => void) => {
+      __resetBoardHostForTests()
+      localStorage.clear()
+      showBoard('phone', SIMPLE)
+      render(<Live framed native={{}} />)
+      expect(boardLibraryState().library.homes.phone?.boards ?? [], 'before').toEqual([])
+      act()
+      const boards = boardLibraryState().library.homes.phone?.boards ?? []
+      expect(boards).toHaveLength(1)
+      expect(boardHas(boards[0], 'freedv')).toBe(true)
+      expect(line(), 'after').toBeNull()
+      cleanup()
+      return JSON.stringify({ ...boards[0], id: '' })
+    }
+    const byLine = after(press)
+    const byTick = after(() => fireEvent.click(within(openMenu()).getByRole('checkbox', { name: 'RADEV2' })))
+    expect(byLine).toBe(byTick)
+    for (const name of TRANSMIT) if (name !== 'setPtt') expect(api[name], name).not.toHaveBeenCalled()
+  })
+
+  it('closed on the factory board it stands too, and the press opens the pane again with the Panels record untouched', () => {
+    render(<Live framed native={{}} />)
+    const before = localStorage.getItem(PHONE_KEY)
+    fireEvent.click(within(pane()!).getByRole('button', { name: 'Hide RADEV2' }))
+    press()
+    expect(nativePane()).not.toBeNull()
+    expect(line()).toBeNull()
+    expect(localStorage.getItem(PHONE_KEY)).toBe(before)
+  })
+
+  it('a refused transmission says why on the press while the pane is hidden, and PTT asks the station as ever', () => {
+    const said = vi.mocked(pushToast)
+    const talk = (native: Partial<FreedvNative>) => {
+      said.mockClear()
+      api.setPtt.mockClear()
+      render(<Live framed native={native} />)
+      fireEvent.pointerDown(screen.getByRole('button', { name: /push to talk/i }))
+      const out = { said: said.mock.calls.map((c) => c[0]), asked: api.setPtt.mock.calls.map((c) => c[0]) }
+      cleanup()
+      return out
+    }
+    showBoard('phone', SIMPLE)
+    expect(talk({ refusal: 'noMic' })).toEqual({ said: ['Cannot transmit: no microphone.'], asked: [true] })
+    expect(talk({ refusal: 'notRunning' }).said).toEqual(['Cannot transmit: RADEV2 is not running.'])
+    expect(talk({ refusal: null }), 'nothing refused').toEqual({ said: [], asked: [true] })
+    expect(talk({ refusal: 'noMic', selected: false }).said, 'SSB').toEqual([])
+    // The pane on screen says it itself.
+    showBoard('phone', PHONE_BOARD.id)
+    expect(talk({ refusal: 'noMic' }).said).toEqual([])
   })
 })

@@ -6384,6 +6384,8 @@ export const FR: PartialCatalog = {
   "phone.freedvNative.mode.title": "RADEV2, voix numérique de FreeDV : le micro de cet ordinateur, bande latérale supérieure sur toutes les bandes",
   "phone.freedvNative.absent": "RADEV2 ne fait pas partie de cette version de Nexus.",
   "phone.freedvNative.absent.more": "La version de Nexus de cet ordinateur a été construite sans lui. SSB, FM et AM fonctionnent comme toujours.",
+  "phone.freedvNative.hidden": "Le panneau RADEV2 est masqué",
+  "phone.freedvNative.hidden.show": "Afficher",
   "phone.freedvNative.starting": "Démarrage de RADEV2…",
   "phone.freedvNative.listening": "À l'écoute. Aucun signal RADEV2.",
   "phone.freedvNative.receiving": "Réception",

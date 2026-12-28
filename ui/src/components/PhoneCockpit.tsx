@@ -38,7 +38,7 @@ import { CockpitTxStrip } from './CockpitTxStrip'
 import { TxAlarmBanner, useTxAlarmUp } from './TxAlarmBanner'
 import { CockpitPaneFrame } from './panes/CockpitPaneFrame'
 import { FreedvPane } from './FreedvPane'
-import { FreedvNativePane } from './FreedvNativePane'
+import { FreedvNativePane, refusalWords } from './FreedvNativePane'
 import { FREEDV_BAND, RADEV2, freedvStatus, useFreedvPaneClosed, type FreedvActions } from '../features/freedvNative'
 import { RegionColumnSeams } from './panes/RegionColumnSeams'
 import { LeftSide } from './panes/LeftSide'
@@ -1406,6 +1406,8 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   // reads the CURRENT TX-allowed privilege state through key() — not whatever existed when bound.
   const snapRef = useRef(snap)
   snapRef.current = snap
+  /** RADEV2 is the mode and its pane is not on screen (`freedvHidden`, below), for the same handler. */
+  const freedvHiddenRef = useRef(false)
   // A PRESS THROUGH THE REMOTE STREAM ARMS THE STREAMED OPERATOR'S MICROPHONE, never `set_ptt`
   // (the operator's ruling "Arms your mic", 2026-09-27). `set_ptt` keys the rig on its own
   // modulation source, which on SSB is the SHACK's microphone: the voice of an empty room, for
@@ -1523,6 +1525,10 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
         })
       return
     }
+    // RADEV2's own refusals (no microphone, no callsign, not running) stand in its pane. With the pane hidden the press
+    // says them. Words only: the press goes on to the station, which decides.
+    const freedvRefusal = snapRef.current.freedvNative?.refusal
+    if (on && freedvHiddenRef.current && freedvRefusal) pushToast(refusalWords(freedvRefusal), 'info', 4000)
     if (on && driving) {
       // Held, or Locked: the same press, re-asserted from here until it is let go.
       const again = lock ? lockAgain : holdAgain
@@ -2026,6 +2032,11 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   // FreeDV's pane: shown while FreeDV is the mode (`withFreedvMode`); otherwise hidden until added, like the two feeds, and like them offered only
   // where the host wires it (`freedvPane`: the desktop, whose station runs the FreeDV listeners).
   const hasFreedvPane = freedvPane === true && shown('freedv')
+  // RADEV2 IS THE MODE AND ITS PANE IS NOT ON THE BOARD (a board of the operator's own or the Simple one without it, or
+  // closed): one line beside ⊞ Panels says so (`freedvHiddenLine`), and only its press changes the board, as the tick does.
+  // It asks what the tick asks, so a pane that is a tab behind another is on the board.
+  const freedvHidden = freedvOn && !shown('freedv')
+  freedvHiddenRef.current = freedvHidden
   // Everything the LEADING column can hold below the 3-col tier. The keyer used to make
   // this unconditionally true; now that it has a ⊞ entry, a rig with no DSP and no native
   // scope can have the operator untick its way to an empty leading track — a `minmax(0,1fr)`
@@ -4549,6 +4560,16 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
     } else if (freedvByMode && id === 'freedv') setFreedvClosed(!show)
     else if (!radioBoard.change({ tick: id as PhonePanelId }, show)) panels?.setPanelState(id as PhonePanelId, show ? 'docked' : 'removed')
   }
+  // In the shell's second row, which folds what it holds rather than take a second line: the strip, the dock and the
+  // scope stand where they stood, on any board.
+  const freedvHiddenLine = freedvHidden && (
+    <span className="freedv-hidden-line" role="status">
+      <span>{t('phone.freedvNative.hidden')}</span>
+      <button type="button" className="np-chip" onClick={() => tickEntry('freedv', true)}>
+        {t('phone.freedvNative.hidden.show')}
+      </button>
+    </span>
+  )
   // Reset is the stock layout: the window's record and readouts back to stock and, from a board of the operator's own,
   // the factory board on screen again (the board itself is kept). Not on the air, as any switch of boards.
   const resetBoard = (): boolean => {
@@ -4664,6 +4685,8 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
           control={boardControl}
           panels={
             host && panels ? (
+              <>
+              {freedvHiddenLine}
               <PanelsMenu
                 // The Voice Keyer tick stays: it folds and unfolds the keyer in the dock, as the dock's own fold
                 // button does (one state, the dock's own key, never the panel record), and carries the same note.
@@ -4685,6 +4708,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
                 }}
                 stopRoot='main.board-frame[data-frame="phone"]'
               />
+              </>
             ) : undefined
           }
         />

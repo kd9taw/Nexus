@@ -15461,6 +15461,8 @@ export const EN = {
   'phone.freedvNative.mode.title': "RADEV2, FreeDV digital voice: this computer's microphone, upper sideband on every band",
   'phone.freedvNative.absent': "RADEV2 is not part of this build of Nexus.",
   'phone.freedvNative.absent.more': "This computer's version of Nexus was built without it. SSB, FM and AM work as always.",
+  'phone.freedvNative.hidden': "RADEV2 panel is hidden",
+  'phone.freedvNative.hidden.show': "Show",
   'phone.freedvNative.starting': "Starting RADEV2…",
   'phone.freedvNative.listening': "Listening. No RADEV2 signal.",
   'phone.freedvNative.receiving': "Receiving",

@@ -9306,6 +9306,8 @@ export const DE: PartialCatalog = {
   "phone.freedvNative.mode.title": "RADEV2, digitale Sprache von FreeDV: Mikrofon dieses Computers, oberes Seitenband auf jedem Band",
   "phone.freedvNative.absent": "RADEV2 ist in dieser Nexus-Version nicht enthalten.",
   "phone.freedvNative.absent.more": "Nexus wurde für diesen Computer ohne RADEV2 gebaut. SSB, FM und AM funktionieren wie immer.",
+  "phone.freedvNative.hidden": "RADEV2-Bereich ist ausgeblendet",
+  "phone.freedvNative.hidden.show": "Anzeigen",
   "phone.freedvNative.starting": "RADEV2 startet…",
   "phone.freedvNative.listening": "Hört zu. Kein RADEV2-Signal.",
   "phone.freedvNative.receiving": "Empfang",

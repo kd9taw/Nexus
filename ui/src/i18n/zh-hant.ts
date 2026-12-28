@@ -11608,6 +11608,8 @@ export const ZH_HANT: PartialCatalog = {
   "phone.freedvNative.mode.title": "RADEV2，FreeDV 數位語音：使用本電腦的麥克風，所有波段均為上邊帶",
   "phone.freedvNative.absent": "此版本的 Nexus 不包含 RADEV2。",
   "phone.freedvNative.absent.more": "本電腦的 Nexus 建置時未包含它。SSB、FM 和 AM 照常可用。",
+  "phone.freedvNative.hidden": "RADEV2 面板已隱藏",
+  "phone.freedvNative.hidden.show": "顯示",
   "phone.freedvNative.starting": "正在啟動 RADEV2…",
   "phone.freedvNative.listening": "正在監聽。沒有 RADEV2 訊號。",
   "phone.freedvNative.receiving": "正在接收",

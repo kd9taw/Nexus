@@ -10056,6 +10056,8 @@ export const JA: PartialCatalog = {
   "phone.freedvNative.mode.title": "RADEV2、FreeDVのデジタル音声: このパソコンのマイクを使用、全バンドでUSB",
   "phone.freedvNative.absent": "このNexusにはRADEV2が含まれていません。",
   "phone.freedvNative.absent.more": "このパソコン用のNexusはRADEV2なしでビルドされています。SSB、FM、AMは通常どおり使えます。",
+  "phone.freedvNative.hidden": "RADEV2パネルは非表示です",
+  "phone.freedvNative.hidden.show": "表示",
   "phone.freedvNative.starting": "RADEV2を起動中…",
   "phone.freedvNative.listening": "受信待ち。RADEV2の信号はありません。",
   "phone.freedvNative.receiving": "受信中",

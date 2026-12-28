@@ -11804,6 +11804,8 @@ export const RU: PartialCatalog = {
   "phone.freedvNative.mode.title": "RADEV2, цифровая речь FreeDV: микрофон этого компьютера, верхняя боковая на всех диапазонах",
   "phone.freedvNative.absent": "RADEV2 не входит в эту сборку Nexus.",
   "phone.freedvNative.absent.more": "Nexus для этого компьютера собран без него. SSB, FM и AM работают как обычно.",
+  "phone.freedvNative.hidden": "Панель RADEV2 скрыта",
+  "phone.freedvNative.hidden.show": "Показать",
   "phone.freedvNative.starting": "Запуск RADEV2…",
   "phone.freedvNative.listening": "Прослушивание. Сигнала RADEV2 нет.",
   "phone.freedvNative.receiving": "Приём",

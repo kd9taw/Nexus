@@ -85,7 +85,8 @@ function statusWords(n: FreedvNative, status: FreedvStatusKind, now: number): st
   }
 }
 
-function refusalWords(why: NonNullable<FreedvNative['refusal']>): string {
+/** Why FreeDV cannot transmit, in words: the pane's notice, and the Phone screen's own message while the pane is hidden. */
+export function refusalWords(why: NonNullable<FreedvNative['refusal']>): string {
   switch (why) {
     case 'licence': return t('phone.freedvNative.refusal.licence')
     case 'txOff': return t('phone.freedvNative.refusal.txOff')

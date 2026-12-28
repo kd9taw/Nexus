@@ -14,9 +14,14 @@
 //       With Larger text at 1366×768, where the board shows one line of the pane, the status and the signal are both
 //       whole on screen, in every language (above the parked dock, not only inside the pane).
 //       The pane's title keeps RADEV2; the rest of it is whole or not drawn.
+//   (f) A BOARD WITHOUT THE PANE (the Simple board, one of the operator's own): "RADEV2 panel is hidden" with Show stands
+//       in the shell's second row, whole, in one line and over nothing, in every language with Larger text; the row keeps
+//       its height and nothing under it moves, neither as the line comes nor as Show is pressed, which puts the pane on
+//       the board. In SSB there is no line.
 //   (e) STOP TX is the topmost thing where it is drawn, in FreeDV, at every size.
 // THE CONTROLS, run every time: a dock made one line taller in FreeDV must be caught by (a), the mode group made to
-// hold its six in one line by (c), a label held to 3em by (d), and a title that cannot drop its rest by (d).
+// hold its six in one line by (c), a label held to 3em by (d), a title that cannot drop its rest by (d), and a line too
+// long for the row by (f).
 //
 // FREEDV_SHOTS=<dir> also writes the pictures a reader looks at (and FREEDV_SHOTS_ONLY=1 writes only those).
 //
@@ -112,6 +117,27 @@ const MODES = `(() => {
 })()`
 const STOP = `(() => { const b = document.querySelector('main.board-frame[data-frame="phone"] > .cockpit-txstrip .op-btn.stop'); const r = b.getBoundingClientRect(); const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !b.disabled && (at === b || b.contains(at)) })()`
 
+// The line about the hidden pane, and the row it stands in: whole, on screen, over nothing and under nothing.
+const LINE = `(() => {
+  const row = document.querySelector('.shell-row'), l = document.querySelector('.freedv-hidden-line')
+  const out = { row: Math.round(row.getBoundingClientRect().height * 10) / 10, line: !!l }
+  if (!l) return out
+  const vis = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 }
+  const b = l.querySelector('button'), r = l.getBoundingClientRect(), q = b.getBoundingClientRect(), t = document.createRange()
+  t.selectNodeContents(l)
+  const w = t.getBoundingClientRect(), rr = row.getBoundingClientRect(), at = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2)
+  out.whole = r.left >= rr.left && r.right <= Math.min(rr.right, innerWidth) + 0.5 && r.top >= rr.top - 0.5 && r.bottom <= rr.bottom + 0.5 && w.width <= r.width + 1 && b.scrollWidth <= b.clientWidth + 1
+  out.top = at === b
+  out.at = [q.left + q.width / 2, q.top + q.height / 2]
+  // Anything else of the row that holds words or takes a press, laid over the line.
+  out.over = [...row.querySelectorAll('button, [role="meter"], .rx-level-label, a')].filter((e) => !l.contains(e) && vis(e)).filter((e) => { const p = e.getBoundingClientRect(); return Math.min(p.right, r.right) - Math.max(p.left, r.left) > 1 && Math.min(p.bottom, r.bottom) - Math.max(p.top, r.top) > 1 }).map((e) => e.textContent.trim().slice(0, 30))
+  out.words = l.firstChild.textContent + ' [' + b.textContent + ']'
+  out.fold = (row.dataset.fit !== '0' ? 'gear in Help' : '') + (row.hasAttribute('data-boards-folded') ? ', Auto|Console|Strip in the board menu' : '')
+  return out
+})()`
+/** Storage that puts a board without the pane on the Phone screen. The own board is made below, as an operator makes one. */
+const WITHOUT = { 'Simple board': { 'nexus-layout': 'simple' } }
+
 async function open(size, { freedv, radio = {}, text = 'normal', locale = 'en', theme = 'dark', extra = {} }) {
   const p = await app.openPage('phone', size, { 'nexus.firstrun.done': '1', 'nexus-ui-scale-mode': '100', 'probe.radio': JSON.stringify({ ...RADIO, ...radio }), 'probe.freedv': JSON.stringify(freedv), 'nexus-text-size': text, 'nexus.locale': locale, 'tempo-theme': theme, ...extra })
   const drew = await app.settle(p, READ, 200)
@@ -131,6 +157,16 @@ const moved = (a, b) => Object.keys(a).filter((k) => JSON.stringify(a[k]) !== JS
 
 let code = 0
 try {
+  // One tick in ⊞ Panels in SSB makes a board of the operator's own from the factory board, without the FreeDV pane.
+  const o = await open(FHD, { freedv: native('listening', { selected: false }) })
+  await o.evaluate(`document.querySelector('.shell-row .panels-menu-btn')?.click(), 1`)
+  await sleep(400)
+  await o.evaluate(`[...document.querySelectorAll('.shell-row input[type="checkbox"]')].find((x) => x.closest('label')?.textContent.trim() === 'Stats')?.click(), 1`)
+  await sleep(600)
+  const own = await o.evaluate(`({ 'nexus.boards.library': localStorage.getItem('nexus.boards.library'), 'nexus.boards.place': localStorage.getItem('nexus.boards.place') })`)
+  if (!own['nexus.boards.library'] || own['nexus.boards.library'].includes('"freedv"')) throw new Error(`no own board without the pane: ${JSON.stringify(own).slice(0, 300)}`)
+  WITHOUT['own board'] = own
+  await o.close()
   if (!process.env.FREEDV_SHOTS_ONLY) {
     console.log('(a) (b) (c) (e): SSB, then a press on RADEV2')
     const grid = [FLOOR, MID, FHD, QHD, BELOW_FLOOR].flatMap((s) => ['normal', 'large', 'larger'].map((t) => [s, t]))
@@ -183,7 +219,37 @@ try {
       await p.close()
     }), 3)
 
+    console.log('(f) a board without the pane: the line and its button')
+    const mode = (p, on) => p.evaluate(`localStorage.setItem('probe.freedv', ${JSON.stringify(JSON.stringify(native('call heard', { selected: on })))})`)
+    const runs = Object.entries(WITHOUT).flatMap(([board, extra]) => [...LOCALES.map((l) => [board, extra, FLOOR, 'larger', l]), ...(board === 'own board' ? ['en'] : LOCALES).map((l) => [board, extra, FLOOR, 'normal', l]), [board, extra, FHD, 'normal', 'en'], [board, extra, FHD, 'larger', 'de'], [board, extra, BELOW_FLOOR, 'normal', 'en']])
+    await pool(runs.map(([board, extra, size, text, locale]) => async () => {
+      const tag = `${board}, ${css(size)} text ${text} ${locale}`
+      const p = await open(size, { freedv: native('call heard', { selected: false }), text, locale, extra })
+      const [ssb, none] = [await app.settle(p, READ), await app.settle(p, LINE)]
+      check(!none.line, `${tag}: no line in SSB`)
+      await mode(p, true)
+      await sleep(600)
+      const [fdv, l] = [await app.settle(p, READ), await app.settle(p, LINE)]
+      check(l.line && l.whole && l.top && l.over.length === 0, `${tag}: ${l.words}${l.fold ? ` (${l.fold})` : ''}`, JSON.stringify(l))
+      check(await p.evaluate(STOP), `${tag}: Stop TX is topmost and live`)
+      if (size !== BELOW_FLOOR) check(l.row === none.row && moved(ssb, fdv).length === 0, `${tag}: nothing moved as the line came`, `row ${none.row} -> ${l.row}; ${moved(ssb, fdv).join('; ')}`)
+      else console.log(`       ${tag}: row ${none.row} -> ${l.row}; ${moved(ssb, fdv).join('; ') || 'nothing moved'}`)
+      if (l.at) for (const type of ['mousePressed', 'mouseReleased']) await p.call('Input.dispatchMouseEvent', { type, x: l.at[0], y: l.at[1], button: 'left', clickCount: 1 })
+      await sleep(600)
+      const [shown, gone] = [await app.settle(p, READ), await app.settle(p, LINE)]
+      const has = await p.evaluate(`({ pane: !!document.querySelector('[data-testid="freedv-native"]'), tabs: [...document.querySelectorAll('.board-canvas [role="tab"]')].map((x) => x.textContent + (x.getAttribute('aria-selected') === 'true' ? '*' : '')) })`)
+      check(!gone.line && (has.pane || has.tabs.some((x) => x.startsWith('RADEV2'))), `${tag}: Show puts the panel on the board (${has.pane ? 'in front' : 'a tab'})`, JSON.stringify([gone, has]))
+      if (size !== BELOW_FLOOR) check(gone.row === none.row && moved(ssb, shown).length === 0, `${tag}: nothing moved by the press`, moved(ssb, shown).join('; '))
+      await p.close()
+    }), 3)
+
     console.log('the controls')
+    const h = await open(FLOOR, { freedv: native('call heard'), extra: WITHOUT['Simple board'] })
+    const before = await app.settle(h, LINE)
+    await h.evaluate(`(() => { const s = document.createElement('style'); s.textContent = '.freedv-hidden-line { width: 70em !important }'; document.head.appendChild(s); return 1 })()`)
+    const long = await app.settle(h, LINE)
+    check(before.row !== long.row || !long.whole, 'control: a line too long for the row is caught by (f)', JSON.stringify([before, long]))
+    await h.close()
     const c = await open(FLOOR, { freedv: native('call heard') })
     const was = await app.settle(c, READ)
     const plant = (css) => c.evaluate(`(() => { document.getElementById('plant')?.remove(); const s = document.createElement('style'); s.id = 'plant'; s.textContent = ${JSON.stringify(css)}; document.head.appendChild(s); return 1 })()`)
@@ -215,12 +281,13 @@ try {
       ['call-heard-german-larger-text', FLOOR, 'call heard', { locale: 'de', text: 'larger' }], ['call-heard-russian-larger-text', FLOOR, 'call heard', { locale: 'ru', text: 'larger' }],
       ['call-heard', small, 'call heard', {}],
       ['ssb-with-the-sixth-button', FLOOR, 'listening', { off: true }],
+      ...Object.entries(WITHOUT).flatMap(([b, extra]) => [[`hidden-${file(b)}`, FLOOR, 'call heard', { extra, bare: true }], [`hidden-${file(b)}-german-larger-text`, FLOOR, 'call heard', { extra, bare: true, locale: 'de', text: 'larger' }]]),
       ['ssb-build-without-freedv', FLOOR, 'not in this build', { off: true }],
     ]
     await pool(shots.map(([f, size, state, o]) => async () => {
       const p = await open(size, { ...o, freedv: native(state, o.off ? { selected: false } : {}) })
       await sleep(2500)
-      check(o.off || (await p.evaluate(PANE)) != null, `${f} ${name(size)}: the pane is in the picture`)
+      check(o.off || (o.bare ? (await p.evaluate(LINE)).whole : (await p.evaluate(PANE)) != null), `${f} ${name(size)}: the pane, or the line about it, is in the picture`)
       const { data } = await p.call('Page.captureScreenshot', { format: 'png' })
       await writeFile(join(SHOTS, `${f}-${name(size)}.png`), Buffer.from(data, 'base64'))
       await p.close()
