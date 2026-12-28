@@ -1805,6 +1805,13 @@ export function LogEntry({
     // Whatever the line holds now gives way, as Clear would clear it.
     reset(false)
     putLineBack(b.line, b.fdFields, b.fill)
+    // …and a host that shares the call hears of it now, as Start's does: `reset` above may have emptied
+    // the host's box, which would otherwise be taken as "clear the line" and lose the call put back.
+    const c = b.line.call.trim().toUpperCase()
+    if (c && onCallChange) {
+      linkedCall.current = c
+      onCallChange(c)
+    }
     // Logged on the band it was made on. (Off the bands, a listen, there is no band to log on, and
     // the line logs on the radio's, as it always did.)
     if (b.context.band) {
