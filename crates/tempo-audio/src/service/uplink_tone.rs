@@ -32,7 +32,7 @@
 //! None goes out behind the start of a voice memory, whose stop it would hold up
 //! ([`RadioLoop::may_ask_the_radio`]).
 //!
-//! ⛔ A RADIO THAT NEVER ANSWERS IS ASKED AT EVERY BIRD ALL THE SAME, up to about seven seconds without
+//! ⛔ A RADIO THAT NEVER ANSWERS IS ASKED AT EVERY BIRD ALL THE SAME, for most of a key's ten seconds, without
 //! transmit. Taken for silent from the first bird on, a key pressed right behind the next pick would go
 //! out at once, with the last bird's tone on VFO B.
 //!

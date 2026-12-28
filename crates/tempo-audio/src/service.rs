@@ -11723,7 +11723,8 @@ impl RadioLoop {
     /// it: let go of or stopped meanwhile, it keys nothing, and that comes first, whatever the radio
     /// did. ⛔ A stop is asked for by itself ([`Rig::overtaken`]): the engine may hold a newer send by
     /// now, which is not this one. Nothing is asked, or looked at twice, where the radio has
-    /// answered, nor under a key already down.
+    /// answered, nor under a key already down. Whatever was asked, a held press out of its ten
+    /// seconds by now ([`Self::press_too_old`]) keys nothing.
     fn ask_before_key(
         &self,
         engine: &Arc<Mutex<Engine>>,
