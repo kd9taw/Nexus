@@ -308,10 +308,11 @@ fn an_over_cut_by_a_lock_does_not_come_back_by_itself() {
 
 /// ⛔ A message queued is no younger than a press: one of the voice keyer's goes out within ten seconds of
 /// being sent, with the tone, or it is dropped and said, whichever question the radio leaves
-/// unanswered. The reason for each wait changes on the way, and some have no limit of their own.
+/// unanswered, and with SPLIT switched off and on again under it. The reason for each wait changes on
+/// the way, and some have no limit of their own.
 #[test]
 fn a_message_goes_out_in_ten_seconds_or_never() {
-    let run = |mute: &'static str, plays: u64| {
+    let run = |mute: &'static str, plays: u64, split: bool| {
         let mut s = Pass::new(FT991);
         s.pick(SO50_FM, FM);
         s.go(12);
@@ -322,6 +323,7 @@ fn a_message_goes_out_in_ten_seconds_or_never() {
         s.pick_as_the_command(PO101, FM);
         let before = s.radio.lock().unwrap().keys.len();
         let (began, mut sent) = (Instant::now(), None::<Instant>);
+        let (mut off, mut on) = (false, false);
         while sent.unwrap_or(began).elapsed() < Duration::from_secs(16) {
             if began.elapsed() >= Duration::from_millis(plays) {
                 s.radio.lock().unwrap().sends_until = None;
@@ -330,6 +332,13 @@ fn a_message_goes_out_in_ten_seconds_or_never() {
                 let message = vec![0.1; 12_000];
                 let taken = s.engine.lock().unwrap().send_voice(message).is_ok();
                 sent = taken.then(Instant::now);
+            }
+            let since = |ms| sent.is_some_and(|at| at.elapsed() > Duration::from_millis(ms));
+            for (due, ms, tx) in [(&mut off, 1_100, None), (&mut on, 7_800, Some(145.9))] {
+                if split && since(ms) && !std::mem::replace(due, true) {
+                    let mut e = s.engine.lock().unwrap();
+                    let _ = e.request_operator_split(tx);
+                }
             }
             s.live_for(Duration::from_millis(20));
             if s.radio.lock().unwrap().keys.len() > before {
@@ -340,17 +349,22 @@ fn a_message_goes_out_in_ten_seconds_or_never() {
         let key = s.radio.lock().unwrap().keys.get(before).copied();
         let e = s.engine.lock().unwrap();
         let said = e.snapshot().radio.audio_error;
-        println!("{mute:?}, plays {plays}: {key:?} after {after:?}, {said:?}");
+        println!("{mute:?}, plays {plays}, split {split}: {key:?} after {after:?}, {said:?}");
         match key {
             Some(on) => on == (PO101.1, 1413) && after < LATEST,
-            None => !e.tx_enabled() && said.is_some(),
+            // SPLIT off locks transmit, and the engine drops a message under a lock.
+            None if e.tx_enabled() => split && e.tx_owner().is_none(),
+            None => said.is_some(),
         }
     };
     std::thread::scope(|t| {
         let runs: Vec<_> = ["t", "f", "w TX", "w OI", "nothing"]
             .into_iter()
-            .flat_map(|mute| [(mute, 0), (mute, 4_500)])
-            .map(|(mute, plays)| (mute, plays, t.spawn(move || run(mute, plays))))
+            .flat_map(|mute| [(mute, 0, false), (mute, 4_500, false), (mute, 4_500, true)])
+            .map(|(mute, plays, split)| {
+                let run = t.spawn(move || run(mute, plays, split));
+                (mute, (plays, split), run)
+            })
             .collect();
         let good = runs.into_iter().map(|(m, p, r)| (m, p, r.join().unwrap()));
         let bad: Vec<_> = good.filter(|r| !r.2).collect();
