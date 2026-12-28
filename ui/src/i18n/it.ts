@@ -13046,6 +13046,7 @@ export const IT: PartialCatalog = {
   "simple.tools.aria": "Strumenti di visualizzazione",
   "simple.tools.title": "Strumenti di visualizzazione: apri o chiudi",
   "palette.option.form": "Forma",
+  "palette.option.bold": "Grassetto",
   "layout.board.simple.cw.title": "Semplice: la decodifica, gli Spot e il contatto sotto un’intestazione radio di una riga. Tutto il resto è a una spunta in Pannelli.",
   "layout.board.simple.phone.title": "Semplice: gli Spot, i contatti recenti e il contatto sotto un’intestazione radio di una riga. Tutto il resto è a una spunta in Pannelli.",
   "simple.speed.slower": "Più lento di 1 ppm",

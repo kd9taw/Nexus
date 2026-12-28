@@ -13037,6 +13037,7 @@ export const ZH: PartialCatalog = {
   "simple.tools.aria": "显示工具",
   "simple.tools.title": "显示工具：打开或关闭",
   "palette.option.form": "形式",
+  "palette.option.bold": "粗体",
   "layout.board.simple.cw.title": "简洁：单行电台栏下方是解码、Spots 和联络。其余内容在面板中勾选一次即可。",
   "layout.board.simple.phone.title": "简洁：单行电台栏下方是 Spots、最近联络和联络。其余内容在面板中勾选一次即可。",
   "simple.speed.slower": "慢 1 wpm",

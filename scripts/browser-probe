@@ -48,7 +48,7 @@ set -u
 usage() {
   cat >&2 <<USAGE
 usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
-       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|contestpick|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|stripfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|menustop1|menustop2|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|shell1|shell2|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog|wheeltune|scopehead|cqdxmenu|journeygrid|needchip|awardsstate|wfpopout|guided|hiddenfeeds|neededrows|spotrev|mapkeys|spaceptt|potastay|owntag|globefills|openwedges|logmove|bandmenu|started|updatebanner|cardplace1|cardplace2|wxcards|stripalarm|screenpopout
+       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|contestpick|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|stripfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|menustop1|menustop2|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|shell1|shell2|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog|wheeltune|scopehead|cqdxmenu|journeygrid|needchip|awardsstate|wfpopout|guided|hiddenfeeds|neededrows|spotrev|mapkeys|spaceptt|potastay|owntag|globefills|openwedges|logmove|bandmenu|decodetext|started|updatebanner|cardplace1|cardplace2|wxcards|stripalarm|screenpopout
        scripts/browser-probe --desktop-shard <n> <of>
 
   Window sizes: every --desktop probe takes its screens from ui/probe/sizes.mjs (the 2026-11-11
@@ -496,6 +496,13 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         whole in nine languages; hidden, its column has the room back; Stop TX, Tune, the strip
                         and the dock never move. A card that lets go of its place must be caught (control)
                         (ui/probe/cardplace-probe.mjs; it builds nothing)
+  --desktop decodetext  Band Activity's and Rx Frequency's own text size and bold (#764) in the real app, on Classic,
+                        Roster and Simple at 1366×768 and 1920×1080: at 130 % and at 160 % bold the columns stand in
+                        line, no message is cut and no row lies over the next, the newest row stays in view, a real
+                        double-click works the row it is on, Stop TX, Tune and TX On/Off do not move, 300 rows draw
+                        about as fast; set by hand in Arrange, one list alone changes and a reload keeps it. A
+                        message held to one line and columns left at their width must be caught (controls)
+                        (ui/probe/decodetext-probe.mjs; it builds nothing)
   --desktop wheeltune   mouse-wheel tuning in the real app on FT, Phone, CW, RTTY and Tempo, Full and Simple, at
                         1366×768 and 1920×1080: a real wheel notch over the main dial's digits, the readout, the
                         scope and VFO A sends one set_frequency each way by that surface's step; with the snapshot
@@ -805,7 +812,7 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
   radioframematrix topbarnow logwaiting analog boardeditlangs overflow seamdrag contestlog jtty atu profiles
   freestage space recallcard laptopfit firstrun freeboard tempotall contestsetup contestpick aprsmap voicenote clublog
   headheight contactcard satblur radioswitch activation spots rotor callcard
-  mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead cqdxmenu journeygrid needchip awardsstate wfpopout guided hiddenfeeds neededrows spotrev mapkeys spaceptt potastay owntag started updatebanner cardplace1 cardplace2 wxcards stripalarm globefills openwedges reportcard ftdial logmove bandmenu screenpopout)
+  mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead cqdxmenu journeygrid needchip awardsstate wfpopout guided hiddenfeeds neededrows spotrev mapkeys spaceptt potastay owntag started updatebanner cardplace1 cardplace2 wxcards stripalarm globefills openwedges reportcard ftdial logmove bandmenu screenpopout decodetext)
 
 # THE DEAL, BY NAME: one list of scenario names per shard of the desktop-probes CI job, which runs shard <n> with
 # --desktop-shard <n> <of>. <of> must be the number of lists (16), and ci.yml's matrix is 0..15; scripts/gates.test.mjs
@@ -929,6 +936,7 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
 # screenpopout (2026-12-27) joined list 9, the lightest in CI that day (1489 s with setup), at one local run's time (about a
 # minute and a half).
 # bandmenu (2026-12-27) joined list 9 as well (1542 s with screenpopout and setup), at one local run's time under load (about eleven minutes with its grid of presses).
+# decodetext (2026-12-28) joined list 15, at one local run's time under load (about four minutes).
 DESKTOP_SHARDS=(
   "radioframestage sstvlayout seamdrag besttimes rotor"
   "menustop1 rttyfit neededrows freestage jtty cardplace1 wxcards"
@@ -945,7 +953,7 @@ DESKTOP_SHARDS=(
   "overlaystop ftline guided logwaiting perf mapkeys ftdial"
   "radioframe simplestop wfpopout boardedit4k mail contestsetup"
   "stripfit radioframestagecw radioframematrix analog reportdialog voicenote"
-  "boardeditwide alarmcell activation reportcard"
+  "boardeditwide alarmcell activation reportcard decodetext"
 )
 
 SCENARIO='stream'
@@ -1120,6 +1128,7 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = hiddenfeeds ] && exec node "$ROOT/ui/probe/hiddenfeeds-probe.mjs"
   [ "$DESKTOP" = neededrows ] && exec node "$ROOT/ui/probe/neededrows-probe.mjs"
   [ "$DESKTOP" = owntag ] && exec node "$ROOT/ui/probe/owntag-probe.mjs"
+  [ "$DESKTOP" = decodetext ] && exec node "$ROOT/ui/probe/decodetext-probe.mjs"
   [ "$DESKTOP" = openwedges ] && exec node "$ROOT/ui/probe/openwedges-probe.mjs"
   [ "$DESKTOP" = logmove ] && exec node "$ROOT/ui/probe/logmove-probe.mjs"
   [ "$DESKTOP" = globefills ] && exec node "$ROOT/ui/probe/globefills-probe.mjs"
