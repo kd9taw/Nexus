@@ -301,6 +301,23 @@ describe('the width divider', () => {
     expect(localStorage.getItem('nexus.dashrail.width')).toBe('')
   })
 
+  it('is not drawn on a window with no room to widen the rail, and comes back on a wider one', () => {
+    localStorage.setItem('nexus.dashrail.width', '700')
+    Object.defineProperty(window, 'innerWidth', { value: 1366, configurable: true })
+    render(<OwnedDashRail {...props()} />)
+    expect(width(), 'the rail stands at its floor').toBe('200px')
+    // Drawn there it could not move, while its tooltip said to drag it, and a try stored 200 px over the
+    // width chosen on a bigger window.
+    const dead = within(rail()).queryByRole('separator', { name: 'Dashboard rail width' })
+    if (dead) fireEvent.keyDown(dead, { key: 'ArrowLeft' })
+    expect(localStorage.getItem('nexus.dashrail.width'), 'a try at the handle lost the stored width').toBe('700')
+    expect(dead, 'a handle that cannot move is on screen').toBeNull()
+    cleanup()
+    Object.defineProperty(window, 'innerWidth', { value: 1440, configurable: true })
+    render(<OwnedDashRail {...props()} />)
+    expect(seam().getAttribute('aria-valuemax'), 'control: with room there is a handle').toBe('235')
+  })
+
   it('a width stored on a wide window is fitted on a narrower one, and the preference is kept', () => {
     localStorage.setItem('nexus.dashrail.width', '700')
     Object.defineProperty(window, 'innerWidth', { value: 1607, configurable: true })
