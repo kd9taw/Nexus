@@ -121,6 +121,10 @@ fn reported(s: &FlexScene, what: Press, mhz: f64) -> bool {
     }
 }
 
+/// How long Nexus may hold a key back for the radio's report. ⛔ The test's own number, never read from
+/// Nexus: a limit that moved with Nexus's would pass a key two seconds after the press.
+const HELD_BACK_AT_MOST: Duration = Duration::from_millis(300);
+
 /// What the radio's report left Nexus to do with a key.
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Due {
@@ -128,14 +132,14 @@ enum Due {
     Key,
     /// Nexus looked after the end of its wait and the report was not in: the key is refused.
     Refusal,
-    /// The report came in during the pass that looked: either.
-    Either,
+    /// One pass began before the end of the wait and ended after it: this press tells nothing.
+    Untold,
 }
 
 /// Runs the loop for `ms` after a press, as [`FlexScene::run`] does, and tells what was due by what
 /// the client had been told at each pass, not by the time the report was meant to take.
 fn run_and_judge(s: &mut FlexScene, what: Press, mhz: f64, pressed: Instant, ms: u64) -> Due {
-    let wait = crate::flex::shim::RTTY_REPORT_WAIT;
+    let wait = HELD_BACK_AT_MOST;
     // Nexus's wait starts between the press and the end of the first pass.
     let mut started = None;
     let mut last_pass_ended = pressed;
@@ -147,7 +151,7 @@ fn run_and_judge(s: &mut FlexScene, what: Press, mhz: f64, pressed: Instant, ms:
         if due.is_none() {
             if was_in {
                 let looked = last_pass_ended - pressed >= wait;
-                due = Some(if looked { Due::Either } else { Due::Key });
+                due = Some(if looked { Due::Untold } else { Due::Key });
             } else if started.is_some_and(|t| began - t >= wait) && !reported(s, what, mhz) {
                 due = Some(Due::Refusal);
             }
@@ -156,7 +160,7 @@ fn run_and_judge(s: &mut FlexScene, what: Press, mhz: f64, pressed: Instant, ms:
         started.get_or_insert(last_pass_ended);
         std::thread::sleep(Duration::from_millis(20));
     }
-    due.unwrap_or(Due::Either)
+    due.unwrap_or(Due::Untold)
 }
 
 fn sent_since(s: &FlexScene, from: Instant) -> Vec<String> {
@@ -190,6 +194,27 @@ fn reported_at(s: &FlexScene, what: Press, mhz: f64, from: Instant) -> Option<In
     at.map(|(t, _)| *t)
 }
 
+/// A press nothing ends, judged by what was due. One that tells nothing ([`Due::Untold`]) is made
+/// again: a PC that held the loop once does so by chance, a loop that is slow at every press is a red.
+fn press_until_told(s: &mut FlexScene, what: Press, mhz: f64, late: u64, ms: u64) {
+    for _ in 0..5 {
+        at_rest(s, mhz, late);
+        let from = Instant::now();
+        press(s, what, mhz);
+        let due = run_and_judge(s, what, mhz, from, ms);
+        if due == Due::Key {
+            press_again_if_the_mic_was_not_back(s, what);
+        }
+        judge(s, what, mhz, late, from, due);
+        s.engine.lock().unwrap().halt_tx();
+        s.run(300);
+        if due != Due::Untold {
+            return;
+        }
+    }
+    panic!("{what:?}, {late} ms late: at each of 5 presses one pass of the loop ran past the wait");
+}
+
 /// A press nothing ended keys once, after the report it waited for, or not at all where the wait ran
 /// out ([`Due`]).
 fn judge(s: &FlexScene, what: Press, mhz: f64, late: u64, from: Instant, due: Due) {
@@ -212,7 +237,7 @@ fn judge(s: &FlexScene, what: Press, mhz: f64, late: u64, from: Instant, due: Du
     match due {
         Due::Key => assert_eq!(keys.len(), 1, "{told}"),
         Due::Refusal => assert_eq!(keys.len(), 0, "{told}"),
-        Due::Either => assert!(keys.len() <= 1, "{told}"),
+        Due::Untold => assert!(keys.len() <= 1, "{told}"),
     }
 }
 
@@ -259,16 +284,7 @@ fn stop_against_a_waiting_key(what: Press) {
             }
             // Without a Stop the key goes out once the radio has reported, or says why not.
             for mhz in [14.080, 14.085, 14.080, 14.085] {
-                at_rest(&mut s, mhz, late);
-                let from = Instant::now();
-                press(&s, what, mhz);
-                let due = run_and_judge(&mut s, what, mhz, from, late + 600);
-                if due == Due::Key {
-                    press_again_if_the_mic_was_not_back(&mut s, what);
-                }
-                judge(&s, what, mhz, late, from, due);
-                s.engine.lock().unwrap().halt_tx();
-                s.run(300);
+                press_until_told(&mut s, what, mhz, late, late + 600);
             }
         })
     });
@@ -337,7 +353,6 @@ fn whatever_ends_an_over_ends_one_whose_key_waits() {
         }),
         ("another section", |e, _| e.set_operating_mode("cw", false)),
         (A_NEW_LINK, |_, _| ()),
-        // Last: the key is out at the end of it.
         ("nothing", |_, _| ()),
     ];
     let whats = [Press::Over, Press::Continuous, Press::Tune, Press::Leaving];
@@ -346,17 +361,13 @@ fn whatever_ends_an_over_ends_one_whose_key_waits() {
             let mut s = ready(rtty_scene(late_radio(150), "rtty", 2125), "rtty");
             s.replace_on_rebuild = true;
             for (how, end) in ends {
+                if how == "nothing" {
+                    press_until_told(&mut s, what, 14.080, 150, 1_580);
+                    continue;
+                }
                 at_rest(&mut s, 14.080, 150);
                 let from = Instant::now();
                 press(&s, what, 14.080);
-                if how == "nothing" {
-                    let due = run_and_judge(&mut s, what, 14.080, from, 1_580);
-                    if due == Due::Key {
-                        press_again_if_the_mic_was_not_back(&mut s, what);
-                    }
-                    judge(&s, what, 14.080, 150, from, due);
-                    continue;
-                }
                 // The loop has seen the press, and its key waits.
                 s.run(60);
                 end(&mut s.engine.lock().unwrap(), what);
