@@ -133,10 +133,12 @@ them.
 ### FreeDV
 
 Everything is on its own page: [FreeDV beside Nexus](freedv.md). In short: Hamlib NET rigctl,
-the address from Settings, PTT via CAT, Nexus in the Phone section, and FreeDV's **Use USB/LSB
-instead of DIGU/DIGL** ticked.
+the address from Settings, PTT via CAT, Nexus in the Phone section, and FreeDV's **Use USB instead
+of DIGU** ticked (in FreeDV 2.4 it is called **Use USB/LSB instead of DIGU/DIGL**).
 
 - **Works:** the dial, the read-back, PTT, and a mode change to the sideband Phone is on.
+- **FreeDV 3.0 on 160, 80 and 40 m:** it uses USB there and Phone uses LSB, so pick **USB** in the
+  Phone screen's mode buttons first, and again after each band change.
 - **Watch for:** a band picked from FreeDV's own list is a band change, so arm transmit
   again in Nexus before FreeDV can key.
 

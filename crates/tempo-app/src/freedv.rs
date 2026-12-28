@@ -6,7 +6,9 @@
 //! its CAT broker), and that app tells other programs two things over UDP
 //! ([`tempo_net::freedv`] reads both):
 //!
-//! - **Its logged contacts**, WSJT-X protocol, QSO Logged (type 5) from id `FreeDV`. Nexus listens
+//! - **Its logged contacts**, WSJT-X protocol, QSO Logged (type 5) from id `FreeDV` (FreeDV 3
+//!   sends the same contact again as a Logged ADIF, type 12, which [`crate::log_intake`] lets go
+//!   when the type 5 came). Nexus listens
 //!   for them on `127.0.0.1:<freedv_log_port>` (2239 by default, ON by default): its own port,
 //!   because 2237 is where Nexus SENDS its WSJT-X telemetry and where GridTracker and JTAlert
 //!   listen. Bound to loopback, so nothing on the network can reach it. Each contact becomes one
@@ -273,13 +275,19 @@ fn now_unix() -> i64 {
 
 /// One datagram from the contact port, acted on: a contact imported or refused, FreeDV seen.
 /// What the listener does with each datagram, split out so a test drives it without a socket.
-pub fn take_log_datagram(engine: &Mutex<Engine>, bytes: &[u8], note: &Note) {
+/// Answers the call of a contact that was decided: in the log or refused, not one whose import
+/// failed.
+pub fn take_log_datagram(engine: &Mutex<Engine>, bytes: &[u8], note: &Note) -> Option<String> {
     match read_log_datagram(bytes) {
-        LogIntake::Ignored => {}
-        LogIntake::Alive => engine_lock(engine).freedv_mut().alive_unix = Some(now_unix()),
+        LogIntake::Ignored => None,
+        LogIntake::Alive => {
+            engine_lock(engine).freedv_mut().alive_unix = Some(now_unix());
+            None
+        }
         LogIntake::Contact(q) => {
             let station = engine_lock(engine).settings().mycall.clone();
             let now = now_unix();
+            let call = q.dx_call.trim().to_ascii_uppercase();
             match contact_adif(&q, &station) {
                 Err(why) => {
                     {
@@ -290,6 +298,7 @@ pub fn take_log_datagram(engine: &Mutex<Engine>, bytes: &[u8], note: &Note) {
                     }
                     tempo_core::applog::warn("freedv", &why);
                     note("error", why);
+                    Some(call)
                 }
                 Ok(adif) => {
                     // By the import, as every contact another program logs ([`crate::log_intake`]):
@@ -297,7 +306,6 @@ pub fn take_log_datagram(engine: &Mutex<Engine>, bytes: &[u8], note: &Note) {
                     let (added, _durable) = crate::logwrite::intake_contact(engine, &adif);
                     let added = added.map(|made| usize::from(made == IntakeOutcome::Added));
                     let mhz = q.tx_freq as f64 / 1e6;
-                    let call = q.dx_call.trim().to_ascii_uppercase();
                     let named = if q.tx_freq > 0 {
                         format!("{call} · {mhz:.3} MHz")
                     } else {
@@ -324,6 +332,7 @@ pub fn take_log_datagram(engine: &Mutex<Engine>, bytes: &[u8], note: &Note) {
                         tempo_core::applog::error("freedv", &line);
                     }
                     note(level, line);
+                    added.is_ok().then_some(call)
                 }
             }
         }

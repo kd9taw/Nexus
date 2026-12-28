@@ -5,9 +5,10 @@
 //!
 //! 1. **The contacts it logs.** FreeDV's "Log QSO" sends WSJT-X-protocol datagrams (sender id
 //!    `FreeDV`): a Heartbeat, a Status and a Decode, then a **QSO Logged (type 5)** for the
-//!    contact. There is no LoggedADIF (type 12). [`read_log_datagram`] keeps the type 5 from id
-//!    `FreeDV` as a contact, takes FreeDV's other datagrams only as "FreeDV is there", and drops
-//!    everything else.
+//!    contact. FreeDV 3 follows it with the same contact as a **Logged ADIF (type 12)**; 2.4 does
+//!    not. [`read_log_datagram`] keeps the type 5 from id `FreeDV` as a contact, takes FreeDV's
+//!    Heartbeat, Status and Decode only as "FreeDV is there", and leaves everything else, the
+//!    type 12 included, to the caller ([`crate::log_intake`] reads that one).
 //! 2. **The calls it hears.** FreeDV 2.4 broadcasts each decoded callsign as a small JSON object
 //!    (`"type": "fdv_callsign"`). [`read_heard`] reads one.
 //!

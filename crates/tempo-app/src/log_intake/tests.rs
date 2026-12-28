@@ -1072,3 +1072,175 @@ fn an_alternating_sender_is_said_once_until_it_has_been_quiet() {
     st.send(&cut);
     assert_eq!(said(&st), 2, "{:?}", st.lines());
 }
+
+/// The two datagrams FreeDV 3 sends for one contact, in its order: the QSO Logged (type 5), whose
+/// mode is `DIGITALVOICE`, and the Logged ADIF (type 12), which adds the submode. A call FreeDV
+/// does not have is empty in the first and absent from the second.
+fn freedv3_pair(my_call: &str, dx_call: &str, when: i64) -> [Vec<u8>; 2] {
+    let tag = |k: &str, v: &str| match v {
+        "" => String::new(),
+        v => format!("<{k}:{}>{v} ", v.len()),
+    };
+    let (date, time) = tempo_net::log_intake::adif_time(when).unwrap();
+    let five = encode_qso_logged(
+        "FreeDV",
+        &QsoLogged {
+            time_off: when,
+            time_on: when,
+            dx_call,
+            dx_grid: "EM12kx",
+            tx_freq: 7_174_000,
+            mode: "DIGITALVOICE",
+            report_sent: "59",
+            report_recvd: "57",
+            name: "Pat",
+            my_call,
+            my_grid: "FN31",
+            ..Default::default()
+        },
+    );
+    let record = [
+        tag("call", dx_call),
+        tag("gridsquare", "EM12kx"),
+        tag("mode", "DIGITALVOICE"),
+        tag("submode", "FREEDV"),
+        tag("rst_sent", "59"),
+        tag("rst_rcvd", "57"),
+        tag("qso_date", &date),
+        tag("time_on", &time),
+        tag("qso_date_off", &date),
+        tag("time_off", &time),
+        tag("band", "40m"),
+        tag("freq", "7.174"),
+        tag("station_callsign", my_call),
+        tag("my_gridsquare", "FN31"),
+        tag("name", "Pat"),
+    ]
+    .concat();
+    let twelve = encode_logged_adif("FreeDV", &format!("{record}<EOR>"));
+    [five, twelve]
+}
+
+/// A station whose FreeDV lines and other programs' lines go to one list, as the app's do.
+fn one_log() -> Station {
+    let mut st = Station::new();
+    st.freedv_note = Arc::clone(&st.note);
+    st
+}
+
+/// FreeDV 3 sends each contact twice, as WSJT-X does: one row, one upload, one "Logged" on the
+/// screen and one line in the connection log.
+#[test]
+fn freedv_3s_two_datagrams_are_one_contact_one_upload_and_one_line() {
+    let mut st = one_log();
+    for d in freedv3_pair("K2DEF", "W5FDV", WHEN) {
+        st.send(&d);
+    }
+    st.settle();
+    let log = st.e.stored_log();
+    assert_eq!(log.len(), 1);
+    assert_eq!(
+        (log[0].mode.as_str(), log[0].band.as_str()),
+        ("FREEDV", "40m")
+    );
+    assert_eq!(engine_lock(&st.e).take_pending_uploads().len(), 1);
+    assert_eq!(engine_lock(&st.e).freedv_mut().intake_tick, 1);
+    assert_eq!(
+        st.lines(),
+        [(
+            "info".to_string(),
+            "FreeDV logged W5FDV · 7.174 MHz: in the log".to_string()
+        )]
+    );
+}
+
+/// ⛔ What the first datagram was refused for, the second does not undo: a FreeDV that has no call
+/// set leaves the field out of its Logged ADIF, which another program's record may do and take
+/// ours. Refused once, said once, whichever call is wrong.
+#[test]
+fn a_freedv_contact_refused_once_is_not_logged_by_its_second_datagram() {
+    for (theirs, why) in [
+        ("", "FreeDV sent no station call"),
+        ("W1AW", "this station is K2DEF"),
+    ] {
+        let mut st = one_log();
+        for d in freedv3_pair(theirs, "W5FDV", WHEN) {
+            st.send(&d);
+        }
+        st.settle();
+        assert!(st.calls().is_empty(), "{theirs:?}: {:?}", st.lines());
+        assert_eq!(st.lines().len(), 1, "{:?}", st.lines());
+        assert!(st.lines()[0].1.contains(why), "{:?}", st.lines());
+        let notice = engine_lock(&st.e).freedv_mut().notice.clone();
+        assert!(notice.is_some_and(|n| n.contains(why)));
+    }
+}
+
+/// A contact whose QSO Logged could not be written (here the log changed under every plan of it) is
+/// not decided: its Logged ADIF is taken, so the contact is not lost with the first datagram.
+#[test]
+fn a_freedv_contact_that_failed_to_be_written_is_logged_by_its_second_datagram() {
+    let e = Arc::new(Mutex::new(Engine::new("K2DEF", "FN31", 0)));
+    let (note, lines) = lines_note();
+    let mut gate = Gate::new();
+    let from: SocketAddr = "127.0.0.1:50000".parse().unwrap();
+    let [five, twelve] = freedv3_pair("K2DEF", "W5FDV", WHEN);
+    let other_writer = {
+        let (e, mut days) = (Arc::clone(&e), 0u64);
+        move || {
+            days += 1;
+            let older = crate::logstore::tests::qso("W5FDV", WHEN as u64 - days * 86_400);
+            engine_lock(&e).log_qso(older);
+        }
+    };
+    crate::logwrite::tests::racing(other_writer, || {
+        take_datagram(&e, &five, from, &mut gate, &note, &note)
+    });
+    let freedv_rows = || {
+        let log = e.stored_log();
+        log.iter().filter(|r| r.mode == "FREEDV").count()
+    };
+    assert_eq!(freedv_rows(), 0, "premise: the first was not written");
+    let said = lines.lock().unwrap().clone();
+    assert!(
+        matches!(said.as_slice(), [(level, line)]
+            if level == "error" && line.contains("W5FDV") && line.contains("not imported")),
+        "{said:?}"
+    );
+
+    take_datagram(&e, &twelve, from, &mut gate, &note, &note);
+    assert_eq!(freedv_rows(), 1, "{:?}", lines.lock().unwrap());
+}
+
+/// Only FreeDV's own Logged ADIF is its second datagram: another program's, for the station FreeDV
+/// logged a moment before, is a contact of its own.
+#[test]
+fn another_programs_logged_adif_right_after_freedvs_contact_is_logged() {
+    let mut st = one_log();
+    let [five, twelve] = freedv3_pair("K2DEF", "W5FDV", WHEN);
+    st.send(&five);
+    st.send(&encode_logged_adif("WSJT-X", &ft8_at("W5FDV", WHEN)));
+    st.send(&twelve);
+    let mut modes: Vec<_> = st.e.stored_log().iter().map(|r| r.mode.clone()).collect();
+    modes.sort();
+    assert_eq!(modes, ["FREEDV", "FT8"], "{:?}", st.lines());
+    assert_eq!(engine_lock(&st.e).take_pending_uploads().len(), 2);
+}
+
+/// CONTROLS on the pair: a Logged ADIF whose QSO Logged never came is logged by itself, and the
+/// next contact's pair is its own.
+#[test]
+fn a_freedv_logged_adif_alone_is_logged_and_the_next_pair_is_its_own() {
+    let mut st = one_log();
+    let [_, twelve] = freedv3_pair("K2DEF", "W5FDV", WHEN);
+    st.send(&twelve);
+    assert_eq!(st.calls(), ["W5FDV"]);
+    let [five, _] = freedv3_pair("K2DEF", "W6FDV", WHEN + 600);
+    let [_, twelve] = freedv3_pair("K2DEF", "W7FDV", WHEN + 660);
+    st.send(&five);
+    st.send(&twelve);
+    assert_eq!(st.calls(), ["W5FDV", "W6FDV", "W7FDV"]);
+    assert_eq!(engine_lock(&st.e).take_pending_uploads().len(), 3);
+    let r = &st.e.stored_log()[2];
+    assert_eq!((r.mode.as_str(), r.band.as_str()), ("FREEDV", "40m"));
+}
