@@ -3443,20 +3443,16 @@ fn the_dax_source_is_never_written_while_keyed() {
     assert_eq!(count(&sim, "transmit set dax=0"), 0, "written while keyed");
     assert_eq!(c.ask("T 0", 1), "RPRT 0\n");
     route_until(&d, &sim, false, "transmit set dax=0", 1);
-    // The radio logs a line after it has sent it, at the time it went out: Nexus's answer to its
-    // READY can be in the log a moment before the READY is, so that is waited for.
-    let released_after = |log: &[SimEvent]| {
-        let unkey = log
-            .iter()
-            .position(|e| matches!(e, SimEvent::Command { text, .. } if text == "xmit 0"))?;
-        let ready = |e: &SimEvent| matches!(e, SimEvent::Sent { line, .. } if line.contains("tx_client_handle=0x00000000 state=READY"));
-        Some(unkey + log[unkey..].iter().position(ready)?)
-    };
-    eventually("the radio's READY after the unkey", || {
-        released_after(&sim.events())
-    });
     let log = sim.events();
-    let released = released_after(&log).unwrap();
+    let unkey = log
+        .iter()
+        .position(|e| matches!(e, SimEvent::Command { text, .. } if text == "xmit 0"))
+        .unwrap();
+    let released = unkey
+        + log[unkey..]
+            .iter()
+            .position(|e| matches!(e, SimEvent::Sent { line, .. } if line.contains("tx_client_handle=0x00000000 state=READY")))
+            .unwrap();
     let written = log
         .iter()
         .position(|e| matches!(e, SimEvent::Command { text, .. } if text == "transmit set dax=0"))
