@@ -25,6 +25,14 @@ function readAll(): Record<string, string> {
   }
 }
 
+/** The tab to press to bring `el` to the front: its own, where it stands in a tab that is not the one shown; null where
+ *  it is on show already, or in no tab. For a click of the operator's that opens something in `el`, and only for that:
+ *  a tab never turns by itself. */
+export function tabInBack(el: Element | null): HTMLElement | null {
+  const tab = el?.closest('[role="tabpanel"][hidden]')?.getAttribute('aria-labelledby')
+  return tab ? document.getElementById(tab) : null
+}
+
 const slot = (board: string, cell: string) => `${board}|${cell}`
 
 /** The key a cell shows: the stored one while the stack still holds it, else the first. */

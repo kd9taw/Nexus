@@ -139,6 +139,7 @@ import { NeededPanel } from './NeededPanel'
 import { useNeededBoard } from '../features/selfFed/feeds'
 import type { ModeClass } from '../neededFilters'
 import { BoardFrame } from '../features/boards/BoardFrame'
+import { tabInBack } from '../features/boards/boardTabs'
 import { WIDGET_CATALOG } from '../features/widgets/registry'
 import { DigitalFrameProvider, type DigitalFramePanes } from '../features/widgets/digital/digitalFrame'
 import { JS8_BOARD, digitalBoardShown, digitalTabLabel, renderDigitalWidget } from '../features/widgets/digital/digitalBoards'
@@ -394,10 +395,16 @@ export function Js8Cockpit({
   // call list's "Show message inbox" and the new-message notice pick one, and bring the pane back
   // if it was hidden.
   const [inboxCall, setInboxCall] = useState<string | null>(null)
+  const [inboxShows, setInboxShows] = useState(0)
   const showInbox = (call: string | null) => {
     setInboxCall(call)
     if (panels && host && !host.shown('inbox')) digitalBoard.api(panels).setPanelState('inbox', 'docked')
+    setInboxShows((n) => n + 1)
   }
+  // Where the Inbox stands behind another tab, each ask turns to it, once it is drawn. A message coming in is no ask.
+  useEffect(() => {
+    if (inboxShows > 0) tabInBack(inboxFrameRef.current)?.click()
+  }, [inboxShows])
 
   // The "New Message Received" notice is App's (Js8SoundPlayer), from whichever screen shows; its
   // "Show" opens this screen and asks for that station's Inbox here.
@@ -2085,7 +2092,7 @@ export function Js8Cockpit({
         </CockpitPaneFrame>
       ),
       js8Inbox: (
-        <CockpitPaneFrame title={t('js8.panel.inbox')} paneId="inbox" {...closeProps('inbox')}>
+        <CockpitPaneFrame title={t('js8.panel.inbox')} paneId="inbox" paneRef={inboxFrameRef} {...closeProps('inbox')}>
           {inboxBody}
         </CockpitPaneFrame>
       ),

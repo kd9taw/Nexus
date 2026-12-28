@@ -15,6 +15,7 @@ import { Waterfall } from './Waterfall'
 import { RfScopePane } from './RfScopePane'
 import { CockpitDial, CockpitHeader, CockpitPower, type CockpitHeaderPower } from './CockpitHeader'
 import { BoardFrame } from '../features/boards/BoardFrame'
+import { tabInBack } from '../features/boards/boardTabs'
 import { WIDGET_CATALOG } from '../features/widgets/registry'
 import { DigitalFrameProvider, type DigitalFramePanes } from '../features/widgets/digital/digitalFrame'
 import { SSTV_BOARD, digitalBoardShown, digitalTabLabel, renderDigitalWidget } from '../features/widgets/digital/digitalBoards'
@@ -1082,13 +1083,10 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
       if (res === 'loaded') announce(t('sstv.gallery.edit.loaded', { mode: g.mode }))
       // The composer says why a picture was refused. Where it is not on screen, the reason is said here instead: a
       // picture that did not load brings no pane.
-      else if (!composeRef.current || composerTab()) return pushToast(res.refused, 'error')
+      else if (!composeRef.current || tabInBack(composeRef.current)) return pushToast(res.refused, 'error')
       revealComposer()
     }, t('sstv.gallery.edit.failed'))
   }
-
-  /** The tab to press for the composer, where it stands behind another tab of the operator's own board. */
-  const composerTab = () => composeRef.current?.closest('[role="tabpanel"][hidden]')?.getAttribute('aria-labelledby')
 
   /** ✎ and ⧉ put a picture into the composer, so they bring it on screen. Closed, it is shown the way its ⊞ Panels
    *  tick shows it, and drawn at once (`flushSync`), so what follows finds it; a tab behind another is turned to. A
@@ -1099,8 +1097,7 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
       // The operator's own board could not be changed (making a first one says its own reason).
       if (!composeRef.current && digitalBoard.own) pushToast(t('boards.toast.exportFailed'), 'error')
     }
-    const tab = composerTab()
-    if (tab) document.getElementById(tab)?.click()
+    tabInBack(composeRef.current)?.click()
     // The composer stands UNDER the gallery, so on a short window the picture just loaded was below the
     // fold and the click seemed to do nothing. Scrolled to the nearest way, the next frame (the loaded
     // preview has its size by then); focus stays on ✎.
