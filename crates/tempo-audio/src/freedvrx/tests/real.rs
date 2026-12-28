@@ -66,7 +66,7 @@ fn speech(seconds: usize) -> Vec<i16> {
     }
     let mut state = [[0f32; 2]; 2];
     let mut one = |n: usize| {
-        let mut x = f32::from(u8::from(n % 8_000 < 4_800 && n % 133 == 0));
+        let mut x = f32::from(u8::from(n % 8_000 < 4_800 && n.is_multiple_of(133)));
         for (s, (freq, r)) in state.iter_mut().zip([(500.0f32, 0.97f32), (1_500.0, 0.95)]) {
             let w = std::f32::consts::TAU * freq / 16_000.0;
             let y = x + 2.0 * r * w.cos() * s[0] - r * r * s[1];
@@ -191,6 +191,8 @@ impl Shack {
     }
 }
 
+type Change = fn(&mut Shack);
+
 /// To the program.
 fn signal(which: &str) {
     let mine = std::process::id().to_string();
@@ -273,7 +275,7 @@ fn a_station_comes_out_of_the_speaker_and_nothing_stays_behind() {
 
     // Another frequency: the station and its call are gone at once, and what follows is a new one.
     // The same for another radio's sound card, and for a transmission of our own.
-    let gone: [(&str, fn(&mut Shack)); 3] = [
+    let gone: [(&str, Change); 3] = [
         ("tuned", |s| s.engine.set_frequency(14.25, "20m", "USB")),
         ("another sound card", |s| {
             s.card = Arc::new(SpscRing::new(8_192));

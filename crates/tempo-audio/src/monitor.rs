@@ -336,7 +336,7 @@ impl MonitorFeed {
     }
 
     /// Consumer: the oldest queued sample, as the monitor's output takes it. For tests.
-    #[cfg(test)]
+    #[cfg(all(test, feature = "device"))]
     pub(crate) fn pop(&self) -> Option<f32> {
         self.ring.pop()
     }
