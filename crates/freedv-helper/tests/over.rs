@@ -93,6 +93,68 @@ fn an_over_ends_once_however_often_the_library_thinks_so() {
     assert!(statuses(&h.hear(&SILENCE)).iter().all(|s| !s.over_ended));
 }
 
+/// The answers in which a call is heard, and whether each says that it is uncertain.
+fn calls(said: &[Frame]) -> Vec<(u32, String, bool)> {
+    let uncertain = |n: u32| {
+        let of = said.iter().find(|f| (f.kind, f.sequence) == (RX_STATUS, n));
+        Status::decode(&of.unwrap().payload).unwrap().call_uncertain
+    };
+    let of = said.iter().filter(|f| f.kind == RX_HEARD);
+    of.map(|f| {
+        let text = String::from_utf8(f.payload.clone()).unwrap();
+        (f.sequence, text, uncertain(f.sequence))
+    })
+    .collect()
+}
+
+/// Two stations on one frequency, 0.7 s apart. When the first one's end is lost, its call is heard
+/// again during the second's over, and is said to be uncertain. When the end is heard, neither
+/// happens, nor when the receiver lost the first one before the second began. The doubt passes.
+#[test]
+fn a_call_that_may_be_the_station_before_is_said_to_be_uncertain() {
+    let (mut h, ready) = Helper::ready(false);
+    if !ready.callsign {
+        return;
+    }
+    let pcm = speech(22);
+    let first = h.over("W1AAA", &pcm[..14 * 16_000]);
+    let second = h.over("K2BBB", &pcm);
+    let mut number = random(7);
+    // A little noise: without any, the gap is not like one on the air.
+    let mut heard = |end: usize, gap: usize| {
+        let mut air = [&first[..first.len() - end], &vec![0; gap], &second[..]].concat();
+        for s in &mut air {
+            *s = s.saturating_add((number() % 2_000) as i16 - 1_000);
+        }
+        h.send(RX_RESET, &[]);
+        let before = h.settle().0.len();
+        assert_eq!(before, 0);
+        let start = h.send(PING, &[]);
+        assert_eq!(h.read().unwrap().kind, PONG);
+        let said = h.hear(&air);
+        let second_starts = start + ((air.len() - second.len()) / MODEM_SAMPLES) as u32;
+        (calls(&said), second_starts)
+    };
+
+    let (lost, second_starts) = heard(EOO_SAMPLES, 5_600);
+    let late: Vec<_> = lost.iter().filter(|c| c.0 > second_starts + 10).collect();
+    let wrong: Vec<_> = late.iter().filter(|c| c.1 == "W1AAA").collect();
+    assert!(!wrong.is_empty(), "these overs no longer show it: {lost:?}");
+    assert!(wrong.iter().all(|c| c.2), "{lost:?}");
+    let last = late.last().unwrap();
+    assert_eq!((&last.1[..], last.2), ("K2BBB", false), "{lost:?}");
+    let own = lost.iter().filter(|c| c.0 < second_starts);
+    assert!(own.clone().count() > 0 && own.clone().all(|c| !c.2));
+
+    for (end, gap) in [(0, 5_600), (EOO_SAMPLES, 20_000)] {
+        let (clear, second_starts) = heard(end, gap);
+        assert!(clear.iter().all(|c| !c.2), "{clear:?}");
+        let call = |after: bool| if after { "K2BBB" } else { "W1AAA" };
+        assert!(clear.iter().all(|c| c.1 == call(c.0 > second_starts)));
+        assert_eq!(clear.last().unwrap().1, "K2BBB");
+    }
+}
+
 /// How the radio audio is cut up makes no difference to what is decoded.
 #[test]
 fn any_size_of_radio_audio_gives_the_same_speech() {

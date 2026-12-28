@@ -6,7 +6,7 @@
 pub mod protocol;
 
 use protocol::*;
-use std::io::{Read, Write};
+use std::io::{PipeReader, PipeWriter, Read, Write};
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{channel, Receiver};
 use std::time::{Duration, Instant};
@@ -175,6 +175,21 @@ impl Drop for Helper {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
+}
+
+/// The writing end of a pipe with no room left in it, and the end nobody reads.
+pub fn full_pipe() -> (PipeReader, PipeWriter) {
+    let (reader, writer) = std::io::pipe().unwrap();
+    let mut filler = writer.try_clone().unwrap();
+    let (tell, wrote) = channel();
+    // It stays stuck in its last write until the reader has gone.
+    std::thread::spawn(move || {
+        while filler.write_all(b".").is_ok() {
+            let _ = tell.send(());
+        }
+    });
+    while wrote.recv_timeout(Duration::from_millis(300)).is_ok() {}
+    (reader, writer)
 }
 
 /// Waits for the program to end by itself, and says so if it does not.

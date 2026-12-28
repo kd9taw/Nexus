@@ -4,6 +4,7 @@
 //! the ones the protocol promises, and every buffer below is made to them.
 
 use crate::callsign::Callsign;
+use crate::doubt::Doubt;
 use crate::protocol::{Status, EOO_SAMPLES, MODEM_SAMPLES, SPEECH_SAMPLES};
 use freedv_sys::*;
 use std::ptr::{null_mut, NonNull};
@@ -32,6 +33,7 @@ pub struct Modem {
     in_sync: bool,
     /// Samples since an end-of-over signal, while the station has not come back.
     since_end: Option<usize>,
+    doubt: Doubt,
     features: [f32; FEATURES],
     /// What goes to or comes from the modem in one call.
     signal: Vec<RADE_COMP>,
@@ -46,7 +48,7 @@ pub fn library_version() -> (u8, u8) {
 }
 
 fn open_rade() -> Result<NonNull<rade>, String> {
-    // Safety: the name is a C string that the library only prints.
+    // Safety: the name is a C string, and the library ignores it.
     let r = unsafe { rade_open(c"".as_ptr().cast_mut(), RADE_MODE_V2 | RADE_VERBOSE_0) };
     NonNull::new(r).ok_or_else(|| "the modem did not open".into())
 }
@@ -79,6 +81,7 @@ impl Modem {
                 unheard: Vec::new(),
                 in_sync: false,
                 since_end: None,
+                doubt: Doubt::default(),
                 features: [0.0; FEATURES],
                 signal: vec![RADE_COMP::default(); longest],
                 air: Vec::new(),
@@ -112,6 +115,7 @@ impl Modem {
     fn lost_sync(&mut self) {
         self.in_sync = false;
         self.callsign.forget_heard();
+        self.doubt = Doubt::default();
         // Safety: both are open.
         unsafe {
             rade_speech_dec_reset(self.decoder.as_ptr());
@@ -171,7 +175,10 @@ impl Modem {
         mut speak: impl FnMut(&[i16]),
     ) -> (Status, Option<Vec<u8>>) {
         let r = self.rade.as_ptr();
-        let mut status = Status::default();
+        let mut status = Status {
+            call_uncertain: self.doubt.is_there(),
+            ..Status::default()
+        };
         let mut heard = None;
         self.unheard.extend(audio);
         let mut used = 0;
@@ -191,9 +198,11 @@ impl Modem {
             let mut ended = 0;
             // Safety: `signal` holds the longest frame the receiver reads and `features` one frame
             // of them. V2 has no end-of-over data to write, and takes null for it.
+            let mut stats = rade_stats::default();
             let (got, sync) = unsafe {
                 let (features, signal) = (self.features.as_mut_ptr(), self.signal.as_mut_ptr());
                 let got = rade_rx(r, features, &mut ended, null_mut(), signal);
+                rade_get_stats(r, &mut stats);
                 (got, rade_sync(r) != 0)
             };
             self.since_end = match self.since_end {
@@ -204,6 +213,10 @@ impl Modem {
             if self.since_end.is_some_and(|waited| waited >= END_WAIT) {
                 self.since_end = None;
                 status.over_ended = true;
+            }
+            if sync {
+                self.doubt.step(&stats, wanted);
+                status.call_uncertain |= self.doubt.is_there();
             }
             if got > 0 {
                 // Safety: this frame was decoded, so it has a data symbol.

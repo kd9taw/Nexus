@@ -1,11 +1,11 @@
 //! The working thread: greet, then answer frames in order until the program ends.
 
 use crate::callsign::Callsign;
+use crate::end::{end, end_on_panic, end_within_a_second};
 use crate::inbox::{Inbox, Message, Next};
 use crate::modem::{self, Modem};
 use crate::protocol::*;
 use std::io::Write;
-use std::process::exit;
 
 /// Stdout is gone: nobody is left to work for.
 const UNHEARD: i32 = 1;
@@ -26,26 +26,20 @@ pub fn run() {
             return;
         }
         Some(_) => {
+            end_within_a_second(BROKEN);
             eprintln!("nexus-freedv is started by Nexus and takes no argument but --version");
-            exit(BROKEN);
+            end(BROKEN);
         }
     }
 
-    // A panic in either thread ends the program. With one thread gone the other would wait for
-    // ever, and Nexus would see a program that lives and says nothing.
-    let report = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |info| {
-        report(info);
-        exit(101);
-    }));
-
+    end_on_panic();
     let inbox = Inbox::start();
     let problem = match greeting(&inbox).and_then(|(hello, modem)| work(&inbox, hello, modem)) {
         Err(problem) => problem,
         Ok(never) => match never {},
     };
     say(FATAL, 0, problem.as_bytes());
-    exit(BROKEN);
+    end(BROKEN);
 }
 
 /// Write one frame. The end of the program if nobody can read it.
@@ -56,23 +50,23 @@ fn say(kind: u8, sequence: u32, payload: &[u8]) {
         .and_then(|()| out.flush())
         .is_err()
     {
-        exit(UNHEARD);
+        end(UNHEARD);
     }
 }
 
 /// Wait for the HELLO and get everything ready that it asks for. Its sequence number, and the modem.
 fn greeting(inbox: &Inbox) -> Result<(u32, Modem), String> {
     match inbox.next() {
-        Next::Message(sequence, Message::Hello { protocol, widening }) => {
+        Next::Message(sequence, Message::Hello { protocol, rest }) => {
             if protocol != VERSION {
                 return Err(format!(
                     "protocol version {protocol} asked for, this is {VERSION}"
                 ));
             }
-            let widening = match widening {
-                0 => false,
-                1 => true,
-                n => return Err(format!("widening is {n}, not 0 or 1")),
+            let widening = match rest[..] {
+                [0] => false,
+                [1] => true,
+                _ => return Err("widening is not one byte, 0 or 1".into()),
             };
             Ok((sequence, Modem::open(widening)?))
         }

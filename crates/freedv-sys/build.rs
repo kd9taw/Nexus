@@ -8,6 +8,7 @@
 //! * `vendor/freedv-backend/` is the callsign code, four files at upstream's tag v2.0.0. It is
 //!   copied beside `callsign/util/`, Nexus's own lock and empty log macros, which stand where
 //!   `rade_text.cpp` includes two headers that are not carried.
+//! * `quiet/` is Nexus's own too: rade_c is compiled with its messages on stderr left out.
 //!
 //! **This Opus is not Nexus's Opus.** It has the neural speech code on, and Nexus Remote's
 //! (`opusic-sys`, through `tempo-codec`) has it off. Both define the same symbols, so no program
@@ -41,7 +42,8 @@ fn main() {
     let opus = vendor.join(OPUS_TARBALL);
     let backend = vendor.join("freedv-backend");
     let stand_ins = manifest.join("callsign");
-    for input in [&rade, &patch, &opus, &backend, &stand_ins] {
+    let quiet = manifest.join("quiet");
+    for input in [&rade, &patch, &opus, &backend, &stand_ins, &quiet] {
         println!("cargo:rerun-if-changed={}", input.display());
     }
     println!("cargo:rerun-if-changed=build.rs");
@@ -93,6 +95,10 @@ fn main() {
         "-DCMAKE_BUILD_TYPE=Release",
         &format!("-DOPUS_URL={}", opus.display()),
         &format!("-DOPUS_URL_HASH=SHA256={OPUS_SHA256}"),
+        &format!(
+            "-DCMAKE_PROJECT_rade_c_INCLUDE={}",
+            quiet.join("quiet.cmake").display()
+        ),
     ]);
     if target == "x86_64-pc-windows-gnu" && !cfg!(windows) {
         cfg.arg(format!(
