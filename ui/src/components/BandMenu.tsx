@@ -28,6 +28,7 @@
 //
 // A PRESS ON A HEADING, THE NOTE OR A GAP CLOSES THE LIST and picks nothing. The list may stand over Stop TX, and a press
 // aimed there that lands between the rows would otherwise do nothing, however often: now the next one reaches Stop TX.
+// For the same reason the list draws NO SCROLL BAR (styles.css, `.band-menu`): a press on one reaches no handler here.
 //
 // Nothing on this surface keys, unkeys or stops a transmission: a pick is a band QSY exactly as
 // the select it replaces sent (BandPicker → `pickBand`, FrequencyControl → `onSet`).

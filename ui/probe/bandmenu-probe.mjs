@@ -21,20 +21,26 @@
 //   4. THE TICKED BAND IS IN SIGHT as the list opens. Measured with the radio on the last band of the list (23 cm) wherever
 //      a list has to scroll; only the list itself has scrolled, nothing else on the page, and the keyboard is on the list.
 //   5. A PRESS ON A HEADING (Phone and CW draw none: on the gap round the rows) CLOSES THE LIST, and picks and stops nothing: pressed again, the same spot is what stands
-//      under it. A press on the list's own scroll bar leaves it open.
+//      under it.
+//   6. NO SCROLL BAR AND NO DEAD SPOT. The list may stand over Stop TX, and a press on a scroll bar does nothing, however
+//      often. So it draws none (also where only the older ::-webkit-scrollbar rule is read), and real presses down the
+//      strip where one would stand each close the list. On FT, SSTV and Phone, in German and Russian with the larger
+//      text (at the floor with the button low, and at 1092×614, 910×512 and 780×438), a GRID OF PRESSES over the whole list:
+//      each is on a band, which it picks, or closes the list and picks nothing; never does one leave it open. And the
+//      list still scrolls by wheel, finger, arrow key, End, Home and typing.
 // APRS has no band menu (its channel list is the system's own select): held to drawing none, so one added later is
 // added here.
 //
 // THE CONTROL, every run and on every screen: the open menu pushed 60 px right must be red by check 1.
 //
-// BANDMENU_ONLY=sstv,cw runs those screens alone (exit 3, never a PASS). BANDMENU_SHOTS=<folder> writes a picture of
+// BANDMENU_GRID=16 presses every 16 px down the list (48 by itself). BANDMENU_ONLY=sstv,cw runs those screens alone (exit 3, never a PASS). BANDMENU_SHOTS=<folder> writes a picture of
 // each screen at 1080p with its menu open.
 //
 // exit: 0 every case holds · 1 a red, or the control could not fail · 2 a screen never drew · 3 a partial run, green
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pool, sleep, startApp } from './realapp.mjs'
-import { BELOW_FLOOR, FHD, FLOOR, QHD } from './sizes.mjs'
+import { BELOW_FLOOR, FHD, FLOOR, FLOOR_125, FLOOR_150, QHD } from './sizes.mjs'
 
 const GAP = 4
 const EDGE = 8
@@ -42,6 +48,9 @@ const EDGE = 8
 const SCREENS = [['FT', 'operate'], ['Tempo', 'chat'], ['RTTY', 'rtty'], ['PSK', 'psk'], ['JTTY', 'jtty'], ['SSTV', 'sstv'], ['JS8', 'js8'], ['Phone', 'phone'], ['CW', 'cw'], ['Logbook', 'logbook'], ['FT window', 'popout']]
 const ONLY = process.env.BANDMENU_ONLY?.split(',') ?? null
 const RUN = SCREENS.filter(([, r]) => !ONLY || ONLY.includes(r))
+/** The screens the grid of presses runs on, and its step down the list. */
+const GRID_SCREENS = ['operate', 'sstv', 'phone']
+const GRID_PX = Number(process.env.BANDMENU_GRID ?? 48)
 const SHOTS = process.env.BANDMENU_SHOTS
 const PIN = { 'nexus-ui-scale-mode': '100' }
 const LARGE = { ...PIN, 'nexus-text-size': 'larger' }
@@ -54,6 +63,7 @@ const CASES = [
   [FLOOR, LARGE, 'de'], [FLOOR, LARGE, 'ru'], [FHD, LARGE, 'de'], [FHD, LARGE, 'ru'],
   [FLOOR, PIN, 'en', 'low', LAST_BAND], [FLOOR, PIN, 'en', 'foot'], [BELOW_FLOOR, PIN, 'en', 'foot', LAST_BAND],
 ]
+const GRID_CASES = ['de', 'ru'].flatMap((lang) => [[FLOOR, LARGE, lang, 'low'], [FLOOR_125, LARGE, lang], [FLOOR_150, LARGE, lang], [BELOW_FLOOR, LARGE, lang]])
 
 // The band plan as the app ships FT8's, so the list is as long as an operator's; the stops counted; a snapshot
 // pushed to a window as it opens (FT's own waits for one) and again when it changes, so a transmission can start under an open menu.
@@ -96,9 +106,16 @@ const MENU = `(() => {
 const LAST = `(() => { const m = document.querySelector('[role="menu"].band-menu'); const was = m.scrollTop; m.scrollTop = m.scrollHeight; const r = [...m.querySelectorAll('[role="menuitemradio"]')].at(-1).getBoundingClientRect(), q = m.getBoundingClientRect(); m.scrollTop = was; return r.top >= q.top - 0.5 && r.bottom <= q.bottom + 0.5 })()`
 /** Every scrolled box of the page but the menu, as words: opening the menu must leave them as they were. */
 const SCROLLED = `[document.scrollingElement, ...document.querySelectorAll('body *')].filter((e) => (e.scrollTop || e.scrollLeft) && !e.closest('[role="menu"]')).map((e) => e.className + ' ' + e.scrollTop + ',' + e.scrollLeft).join('; ')`
-/** A point of the menu on no row (its first heading, or the gap at its left edge), and one on its scroll bar (null where it draws none). */
+/** A point of the menu on no row (its first heading, or the gap at its left edge). */
 const HEADING = `(() => { const m = document.querySelector('.band-menu'), h = m.querySelector('.band-menu-group'), q = (h ?? m).getBoundingClientRect(), x = h ? q.left + q.width / 2 : q.left + 3, y = q.top + q.height / 2, t = document.elementFromPoint(x, y); return t && m.contains(t) && !t.closest('[role^="menuitem"]') ? [x, y] : null })()`
-const BAR = `(() => { const m = document.querySelector('.band-menu'), q = m.getBoundingClientRect(), w = m.offsetWidth - m.clientWidth - 2; return m.scrollHeight > m.clientHeight && w >= 4 ? [q.right - 1 - w / 2, q.top + q.height / 2] : null })()`
+/** The width of the list's scroll bar in px: as it is drawn, and with `scrollbar-width` put aside, as an engine without it draws it. */
+const BAR = `(() => { const m = document.querySelector('.band-menu'), w = () => { const c = getComputedStyle(m); return m.offsetWidth - m.clientWidth - parseFloat(c.borderLeftWidth) - parseFloat(c.borderRightWidth) }, now = w(); m.style.scrollbarWidth = 'auto'; const old = w(); m.style.scrollbarWidth = ''; return { now, old } })()`
+/** The open list once it stands still, by the page's own frames: its box and how far it is scrolled. */
+const STILL = `(async () => { let was = ''; for (let i = 0; i < 240; i++) { await new Promise((r) => requestAnimationFrame(r)); const m = document.querySelector('[role="menu"].band-menu'); if (!m || !m.contains(document.activeElement)) continue; const q = m.getBoundingClientRect(), now = [q.left, q.top, q.right, q.bottom, m.scrollTop]; if (q.width && String(now) === was) return now; was = String(now) } return null })()`
+/** What stands at a point: a band row (`ticked` or not), the list between its rows, or something else. */
+const HIT = (x, y) => `(() => { const m = document.querySelector('[role="menu"].band-menu'), t = document.elementFromPoint(${x}, ${y}); if (!t || !m.contains(t)) return 'outside'; const r = t.closest('[role="menuitemradio"]'); return r ? (r.getAttribute('aria-checked') === 'true' ? 'ticked' : 'row') : 'gap' })()`
+/** How far the list is scrolled, how far it can be, and the row the keyboard is on: its place in the list, its name, and whether it is in sight. */
+const AWAY = `(() => { const m = document.querySelector('[role="menu"].band-menu'); if (!m) return null; const rows = [...m.querySelectorAll('[role="menuitemradio"]')], i = rows.indexOf(document.activeElement), q = m.getBoundingClientRect(), r = rows[i]?.getBoundingClientRect(); return { top: m.scrollTop, end: m.scrollHeight - m.clientHeight, i, n: rows.length, name: rows[i]?.textContent ?? '', seen: !!r && r.top >= q.top - 0.5 && r.bottom <= q.bottom + 0.5 } })()`
 /** Stop TX's own points of the 9 × 5 grid and its centre. */
 const WHOLE = `(() => { const b = ${STOP}; if (!b) return null; const q = b.getBoundingClientRect(); const pts = [[q.left + q.width / 2, q.top + q.height / 2]]
   for (let j = 1; j <= 5; j++) for (let i = 1; i <= 9; i++) pts.push([q.left + (q.width * i) / 10, q.top + (q.height * j) / 6])
@@ -126,7 +143,7 @@ function placeFaults(m, above = false) {
   return out
 }
 
-let code = 0, ran = 0, covering = 0, scrolled = 0, bars = 0, never = 0
+let code = 0, ran = 0, covering = 0, scrolled = 0, strips = 0, pressed = 0, grids = 0, never = 0
 const red = (msg) => { console.error(`bandmenu-probe: RED ${msg}`); code = code || 1 }
 const escSaid = []
 const app = await startApp('bandmenu', { stub: STUB })
@@ -148,7 +165,73 @@ async function openMenu(p) {
   return app.settle(p, MENU, 12)
 }
 
-async function one([name, route], [size, scale, lang, plant, radio]) {
+/** One real press at `at` on the open list, which must close it; what else it did is held to what stands there. Opens the list again. */
+async function pressOne(p, tag, [x, y]) {
+  const hit = await p.evaluate(HIT(x, y))
+  const did = await stopsOf(p, async () => { await click(p, [x, y]); for (let i = 0; i < 20 && !(await closed(p)); i++) await sleep(25); await sleep(40) })
+  const where = `(${Math.round(x)}, ${Math.round(y)}), ${hit === 'gap' ? 'on no row' : `on ${hit}`},`
+  if (!(await closed(p))) { red(`${tag}: a press at ${where} left the list open`); await esc(p) }
+  else if (hit === 'row' && !/^(setFrequency|sstvTune|pickBand) ×1$/.test(did)) red(`${tag}: a press at ${where} made the calls ${did}`)
+  else if (hit === 'gap' && did !== 'none') red(`${tag}: a press at ${where} made the calls ${did}`)
+  pressed += 1
+  const at = await app.settle(p, AT, 40, 40)
+  if (at) await click(p, at)
+  const again = at && (await p.evaluate(STILL))
+  if (!again) throw new Error(`the list did not open again after a press at ${where}`)
+  return hit
+}
+
+/** Real presses over the whole list: its two edges, the strip a scroll bar would take, and between. */
+async function grid(p, tag) {
+  const [l, t, r, b] = await p.evaluate(STILL)
+  const xs = [l + 1.5, l + (r - l) / 4, l + (r - l) / 2, l + ((r - l) * 3) / 4, r - 6, r - 1.5]
+  const ys = [t + 1.5]
+  for (let y = t + GRID_PX / 2; y < b - 10; y += GRID_PX) ys.push(y)
+  ys.push(b - 1.5)
+  const n = { row: 0, ticked: 0, gap: 0, outside: 0 }
+  for (const y of ys) for (const x of xs) {
+    const hit = await pressOne(p, tag, [x, y])
+    n[hit] += 1
+    // Only the rounded corners of the box are not the list: a press there is a press outside.
+    if (hit === 'outside' && !((x < l + 3 || x > r - 3) && (y < t + 3 || y > b - 3))) red(`${tag}: at (${Math.round(x)}, ${Math.round(y)}) something else stands over the list`)
+  }
+  if (!n.row || !n.gap) red(`${tag}: the grid met ${n.row} rows and ${n.gap} gaps, so it did not measure both`)
+  grids += 1
+  console.log(`bandmenu-probe: ${tag}: ${xs.length} × ${ys.length} presses: ${n.row} on a band, ${n.ticked} on the ticked one, ${n.gap} on no row, ${n.outside} at a rounded corner`)
+}
+
+/** Every way to scroll the open list. */
+async function scrollWays(p, tag) {
+  const [l, t, r, b] = await p.evaluate(STILL)
+  const x = (l + r) / 2, y = (t + b) / 2
+  const key = async (k, text) => { await p.call('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code: text ? `Digit${k}` : k, windowsVirtualKeyCode: { End: 35, Home: 36, ArrowDown: 40, ArrowUp: 38 }[k] ?? k.charCodeAt(0), ...(text ? { text: k } : {}) }); await p.call('Input.dispatchKeyEvent', { type: 'keyUp', key: k }); await sleep(250); return p.evaluate(AWAY) }
+  const wheel = async (deltaY) => { await p.call('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY }); await sleep(400); return p.evaluate(AWAY) }
+  const bad = (what, m) => red(`${tag}: ${what} did not scroll the list as it should (${JSON.stringify(m)})`)
+  let m = await wheel(-3000)
+  if (m?.top !== 0) bad('the wheel up', m)
+  m = await wheel(3000)
+  if (!m || m.end < 2 || m.top < m.end - 1) bad('the wheel down', m)
+  await p.call('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 })
+  await p.call('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: t + 20 }] })
+  for (let to = t + 30; to <= b - 20; to += 10) { await p.call('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: to }] }); await sleep(16) }
+  await p.call('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await sleep(400)
+  const f = await p.evaluate(AWAY)
+  await p.call('Emulation.setTouchEmulationEnabled', { enabled: false })
+  if (!f || f.top > m.top - 10) bad('a finger', f)
+  m = await key('Home')
+  if (!m || m.i !== 0 || !m.seen) bad('Home', m)
+  m = await key('End')
+  if (!m || m.i !== m.n - 1 || !m.seen) bad('End', m)
+  const up = []
+  for (let i = 1; i < (m?.n ?? 0); i++) { m = await key('ArrowUp'); up.push(m?.seen) }
+  if (!m || m.i !== 0 || up.includes(false)) bad('the arrow keys', m)
+  await key('End')
+  m = await key('6', true)
+  if (!m || !m.name.startsWith('6') || !m.seen) bad('typing 6', m)
+}
+
+async function one([name, route], [size, scale, lang, plant, radio], pressGrid = false) {
   const tag = `${name} at ${size.name}${scale === LARGE ? ', larger text' : ''}${lang === 'en' ? '' : `, ${lang}`}${plant ? `, its button ${plant === 'low' ? 'low' : 'at the foot'}` : ''}${radio ? ', on 23 cm' : ''}`
   const seen = { 'nexus.features.wizardSeen': '1', 'nexus.shell.movedSeen': '1', 'nexus.shell.osnSeen': '1', 'nexus.shell.lookSeen': '1', 'nexus.shell.welcomeSeen': '1' }
   const p = await app.openPage(route === 'popout' ? 'operate' : route, size, { ...seen, ...scale, ...radio, 'nexus.locale': lang })
@@ -174,12 +257,20 @@ async function one([name, route], [size, scale, lang, plant, radio]) {
     if (size === FHD && lang === 'en') await shot(route)
     ran += 1
     for (const f of faults) red(`${tag}: ${f}`)
-    const bar = m?.scrolls > 1 ? await p.evaluate(BAR) : null
-    if (bar) {
-      bars += 1
-      const did = await stopsOf(p, async () => { await click(p, bar); await sleep(300) })
-      if (await closed(p)) red(`${tag}: a press on the list's own scroll bar closed it`)
-      if (did !== 'none') red(`${tag}: a press on the list's own scroll bar made the calls ${did}`)
+    if (m) {
+      const bar = await p.evaluate(BAR)
+      if (bar.now > 0.5) red(`${tag}: the list draws a scroll bar of ${bar.now} px`)
+      if (bar.old > 0.5) red(`${tag}: an engine without scrollbar-width would draw a scroll bar of ${bar.old} px`)
+    }
+    if (m?.scrolls > 1 && !pressGrid) {
+      strips += 1
+      for (const k of [0.25, 0.75]) await pressOne(p, tag, [m.menu.r - 6, m.menu.t + (m.menu.b - m.menu.t) * k])
+    }
+    if (pressGrid && m) {
+      if (size === BELOW_FLOOR) { await scrollWays(p, tag); await esc(p); await openMenu(p) }
+      if (!(m.scrolls > 1)) red(`${tag}: the list does not scroll, so the strip of a scroll bar was not measured`)
+      await grid(p, tag)
+      return
     }
     if (size !== FLOOR || scale !== PIN || plant || !m) return
     // The control, then check 3, at the floor.
@@ -213,12 +304,18 @@ async function one([name, route], [size, scale, lang, plant, radio]) {
     const did = await stopsOf(p, async () => { await click(p, heading); await sleep(400) })
     if (!(await closed(p))) red(`${tag}: a press on a heading or gap left the list open`)
     if (did !== 'none') red(`${tag}: a press on a heading or gap made the calls ${did}`)
+  } catch (e) {
+    red(`${tag}: ${e.message}`)
+    await shot(`${route}-${size.w}-${lang}-threw`)
   } finally {
     await p.close()
   }
 }
 
-const jobs = RUN.flatMap((s) => CASES.filter((c) => !(c[3] && s[1] === 'logbook')).map((c) => () => one(s, c)))
+const jobs = [
+  ...RUN.flatMap((s) => CASES.filter((c) => !(c[3] && s[1] === 'logbook')).map((c) => () => one(s, c))),
+  ...RUN.filter(([, r]) => GRID_SCREENS.includes(r)).flatMap((s) => GRID_CASES.map((c) => () => one(s, c, true))),
+]
 try {
   await pool(jobs, 3)
   if (!ONLY) {
@@ -231,10 +328,11 @@ try {
   console.log(`bandmenu-probe: one Esc with the menu open and an over on the air: ${escSaid.sort().join('; ')}`)
   if (!covering) red('no list stood over Stop TX in any case, so the ruling was never exercised')
   if (!scrolled && !ONLY) red('no list was longer than its room, so its scroll was never measured')
-  if (!bars) red('no list drew a scroll bar to press, so a press on it was never measured')
+  if (!strips) red('no list was pressed where a scroll bar would stand')
+  if (!grids && !ONLY) red('no grid of presses ran')
   if (never) code = 2
   if (code === 0 && ONLY) code = 3
-  console.log(`bandmenu-probe: ${code === 0 ? 'PASS' : code === 3 ? 'PARTIAL, green' : 'NOT GREEN'}: ${ran} of ${jobs.length} cases on ${RUN.map(([n]) => n).join(', ')}; ${covering} lists stood over Stop TX, ${scrolled} scrolled inside themselves, ${bars} scroll bars pressed`)
+  console.log(`bandmenu-probe: ${code === 0 ? 'PASS' : code === 3 ? 'PARTIAL, green' : 'NOT GREEN'}: ${ran} of ${jobs.length} cases on ${RUN.map(([n]) => n).join(', ')}; ${covering} lists stood over Stop TX, ${scrolled} scrolled inside themselves, ${pressed} presses on open lists, ${grids} grids`)
 } finally {
   await app.stop()
 }
