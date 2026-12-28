@@ -101,7 +101,7 @@ export const API_NOT_TRANSMIT: readonly string[] = [
   'setFdOperator', 'setFdRulesAutoCheck', 'setFilterWidth', 'setFlexPanRef', 'setFlexPanSpan', 'setFrequency', 'setHamqthPassword',
   'setHrdlogCode', 'setHuntTarget', 'setIcomLanPassword', 'setIfShift', 'setIotaListEnabled', 'setLaunchAtLogin', 'setUseGraphicsCard', 'setLogFormGrid',
   'setLogbookColumns', 'setLogbookFilters', 'setLotwPassword', 'setMode', 'setMonitorGain', 'setMsk144Ftol',
-  'setNotchFreq', 'setNrLevel', 'setOperatingMode', 'setPegLock', 'setPounceSpotterFilter', 'setPreampDb',
+  'setNotchFreq', 'setNotchPos', 'setNrLevel', 'setOperatingMode', 'setPegLock', 'setPounceSpotterFilter', 'setPreampDb',
   'setQrzPassword', 'setRadioBands', 'setRadioEnabled', 'setRadioSwitchPolicy', 'setRepeaterbookToken', 'setRfGain',
   'setRit', 'setRoutingRules', 'setRxGain', 'setRxOffset', 'setSatTagById', 'setSatTransponder', 'setScopeFixed',
   'setScopeRef', 'setScopeSpan', 'setSidebandOverride', 'setSlice', 'setSource', 'setSquelch', 'setSubLevel',

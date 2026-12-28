@@ -15527,7 +15527,9 @@ export const EN = {
   'phone.chain.noCat':
     'No rig control on this radio — the receiver and transmitter controls need CAT. ' +
     'Settings \u25B8 Radio.',
-  'phone.chain.absent': 'Not on this radio: {{plates}}',
+  // It speaks of Nexus, not of the radio: a control lands here because its CAT path answers nothing for
+  // it, and the radio may have it on its own panel (an IC-7300 shifts its IF with Twin PBT, #768).
+  'phone.chain.absent': 'Not controlled from Nexus on this radio: {{plates}}',
   // ── THE SUB RECEIVER (dual-receiver radios, 2026-09-23) ─────────────────────────────
   'phone.sub.aria': 'Sub receiver',
   'phone.sub.dial.unread': 'Nexus does not read the sub receiver’s frequency back from the radio.',
@@ -15864,6 +15866,10 @@ export const EN = {
   'phone.rxDsp.notchFreq.aria': 'Manual notch frequency in hertz',
   'phone.rxDsp.notchFreq.entry.open': 'Manual notch {{value}}, type a new frequency',
   'phone.rxDsp.notchFreq.entry.title': 'Click to type a frequency in Hz. Enter sets it, Esc cancels.',
+  // The same row on a radio that reports the notch knob's position and no frequency (every Icom, #768).
+  'phone.rxDsp.notchPos.title':
+    "Manual notch position — move it until the whistle you want gone is quietest. This is your radio's own notch knob, end to end; the radio gives no frequency for it. It acts while Manual notch is on.",
+  'phone.rxDsp.notchPos.aria': 'Manual notch position',
   'phone.rxDsp.agc.aria': 'AGC speed',
   'phone.rxDsp.agc.title': 'AGC time constant',
   // The five chips are words over stored tokens ('auto' / 'fast' / 'mid' / 'slow' /

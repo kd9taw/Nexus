@@ -4079,6 +4079,12 @@ export async function setIfShift(hz: number): Promise<AppSnapshot> {
   return invoke<AppSnapshot>('set_if_shift', { hz })
 }
 
+/** Set the manual notch's position, 0.0 to 1.0 across the radio's notch knob, on a radio that reports one and no
+ * frequency (an Icom, #768); the radio loop sends it once, at receive time. */
+export async function setNotchPos(pos: number): Promise<AppSnapshot> {
+  return invoke<AppSnapshot>('set_notch_pos', { pos })
+}
+
 /** Switch the rig's CONTOUR on or off (#696); the radio loop sends it at receive time, only to a radio that declared one. */
 export async function setContour(on: boolean): Promise<AppSnapshot> {
   return invoke<AppSnapshot>('set_contour', { on })

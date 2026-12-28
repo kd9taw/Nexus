@@ -37576,6 +37576,16 @@ fn set_if_shift(state: State<'_, SharedEngine>, hz: i32) -> Result<AppSnapshot, 
     Ok(eng.snapshot())
 }
 
+/// Set the manual notch's position, 0.0 to 1.0 across the radio's notch knob, on a radio that
+/// reports a position and no frequency (an Icom); the radio loop sends it once, at receive time.
+/// On a radio that has reported none nothing is queued.
+#[tauri::command(async)]
+fn set_notch_pos(state: State<'_, SharedEngine>, pos: f32) -> Result<AppSnapshot, String> {
+    let mut eng = engine_lock(&state);
+    eng.request_notch_pos(pos);
+    Ok(eng.snapshot())
+}
+
 /// Switch the rig's CONTOUR on or off (#696); the radio loop sends it at receive time. On a radio
 /// that declared no contour nothing is queued.
 #[tauri::command(async)]
@@ -65515,6 +65525,7 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         set_sideband_override,
         set_filter_width,
         set_if_shift,
+        set_notch_pos,
         set_contour,
         set_contour_freq,
         set_contour_level,
