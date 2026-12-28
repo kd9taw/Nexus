@@ -20644,9 +20644,10 @@ impl Engine {
         } else {
             self.settings.fd_event_name.trim().to_string()
         };
-        let club = crate::fdevent::ClubLog::for_ruleset(rs, &name);
+        let mut club = crate::fdevent::ClubLog::for_ruleset(rs, &name);
         self.fd_club_session(&club).map_err(std::io::Error::other)?;
         self.fd_club = None;
+        club.starts_before = self.fd_club_starts;
         self.fd_club_starts += 1;
         self.fd_club_opening = Some(crate::fdevent::ClubOpening {
             start: self.fd_club_starts,
@@ -20966,7 +20967,7 @@ impl Engine {
     /// Merge one wire row (idempotent) → the position's ack high-water. `Err` with the sentence
     /// the connection is sent when the JOIN it came in on (`hold`) no longer holds its position:
     /// the host gave it to another laptop ([`Self::fd_club_give_position`]), under this same
-    /// lock, so the row is neither merged nor acked.
+    /// lock, or started hosting again since, so the row is neither merged nor acked.
     ///
     /// ⭐ **A contact this laptop's own position logged on another call than the club's is taken
     /// off the wire and not added**: acked, so it is never asked for again. Its queue never sends
