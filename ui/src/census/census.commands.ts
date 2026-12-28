@@ -139,6 +139,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   setScopeFixed: 'hardware',
   setScopeRef: 'hardware',
   setScopeSpan: 'hardware',
+  selectFreedv: 'hardware', // RADEV2 as Phone's mode: the radio goes to USB, and what was keyed ends
   setSidebandOverride: 'hardware',
   setSlice: 'hardware',
   setSplit: 'hardware',
@@ -418,6 +419,9 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   setDxBox: 'outward',
   setDxccById: 'outward',
   setEqslPassword: 'outward',
+  setFreedvHearBand: 'outward', // what the headphones play
+  setFreedvSquelch: 'outward',
+  startFreedvAgain: 'outward', // starts the receiving program
   setExperienceLevel: 'outward',
   setFdOperator: 'outward',
   setFdRulesAutoCheck: 'outward',
