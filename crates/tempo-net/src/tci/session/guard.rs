@@ -51,8 +51,9 @@ const TURN_LATE: Duration = Duration::from_millis(250);
 /// reads no more until the session has taken what there is.
 const KEPT_MAX: usize = 32 << 20;
 
-/// The most the guard reads at one look, so that it keeps the line for a moment only.
-const RELIEF_MAX: usize = 4 << 20;
+/// How long the guard reads at one look, so that it keeps the line for a moment only, and no stop waits
+/// for a server that sends without a pause.
+const RELIEF_TIME: Duration = Duration::from_millis(20);
 
 /// Whether the owner still has audio of the over to give ([`Streams::to_send`]).
 pub type ToSend = Arc<dyn Fn() -> bool + Send + Sync>;
@@ -368,17 +369,14 @@ impl State {
         };
         let _ = tcp.set_read_timeout(Some(Duration::from_millis(1)));
         let mut buf = vec![0; 1 << 16];
-        let mut came = 0;
-        while came < RELIEF_MAX && self.kept.len() < KEPT_MAX {
+        let until = Instant::now() + RELIEF_TIME;
+        while Instant::now() < until && self.kept.len() < KEPT_MAX {
             match tcp.read(&mut buf) {
                 Ok(0) => {
                     self.dry = true;
                     break;
                 }
-                Ok(n) => {
-                    self.kept.extend(&buf[..n]);
-                    came += n;
-                }
+                Ok(n) => self.kept.extend(&buf[..n]),
                 Err(e) => {
                     self.dry = !retryable(&e);
                     break;
@@ -684,6 +682,36 @@ mod tests {
         let (first, rest) = got.split_at(SENT);
         assert!(first.iter().enumerate().all(|(at, b)| *b == byte(at)));
         assert_eq!(rest, b"after");
+    }
+
+    /// ⛔ READING FOR THE SESSION KEEPS NO STOP WAITING: a server that never pauses in what it sends gets
+    /// the over's stop as soon as one that is silent.
+    #[test]
+    fn a_server_that_sends_without_a_pause_gets_the_stop_in_time() {
+        let (line, mut theirs) = guarded(Duration::ZERO, false, true);
+        line.set(None);
+        let sending = Arc::new(AtomicBool::new(true));
+        // Two that take no rest, so that a pause of one is none of the server's.
+        for _ in 0..2 {
+            let mut server = theirs.try_clone().expect("a clone");
+            let goes_on = Arc::clone(&sending);
+            std::thread::spawn(move || {
+                while goes_on.load(Ordering::SeqCst) && server.write_all(&[0; 512]).is_ok() {
+                    let next = Instant::now() + Duration::from_micros(150);
+                    while Instant::now() < next {
+                        std::hint::spin_loop();
+                    }
+                }
+            });
+        }
+        // The session's thread is late already when the over comes to its limit.
+        std::thread::sleep(TURN_LATE);
+        past_by(&line, Duration::ZERO);
+        let due = Instant::now();
+        let (sent, _) = read(&mut theirs, WAIT);
+        let took = due.elapsed();
+        sending.store(false, Ordering::SeqCst);
+        assert!(!sent.is_empty() && took < QUIET, "after {took:?}");
     }
 
     /// ⛔ WHAT THE GUARD KEEPS HAS AN END, and reaching it loses nothing and closes nothing: a server that
