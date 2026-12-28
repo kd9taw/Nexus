@@ -283,11 +283,11 @@ renumber the exported CSV yourself before you import it.
 4. Set **Max name** and export as for a trip: **Export for CHIRP…** or
    **Export CSV**.
 
-A long drive in the US asks RepeaterBook about the first nine states it
-reaches, no more than a radius search can, and names the others ("the machines
-in CO, NM, CA are hearham's alone"); search the rest of the drive as a second
-route that starts where the first one's states end. A long drive in the UK does
-the same with RSGB's locator squares.
+A long drive in the US asks RepeaterBook about the first 14 states it
+reaches, and names the others ("the machines in NV, CA are hearham's alone");
+search the rest of the drive as a second route that starts where the first
+one's states end. A long drive in the UK does the same with RSGB's locator
+squares, nine at most.
 
 ### See the repeaters on a map
 

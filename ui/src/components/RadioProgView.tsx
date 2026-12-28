@@ -1294,8 +1294,8 @@ export function RadioProgView({ myGrid, catOk = false, onOpenSettings }: Props) 
               />
             </div>
           )}
-          {/* A route asks RepeaterBook about the nine states it reaches first, no more than a radius
-              search can, so the states past them are named rather than left to read as empty. */}
+          {/* A route asks RepeaterBook about the first 14 states it reaches, so the states past them
+              are named rather than left to read as empty. */}
           {result?.rbBeyond && result.rbBeyond.length > 0 && (
             <div className="rp-note" role="status">
               <T

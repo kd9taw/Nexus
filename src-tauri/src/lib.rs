@@ -21520,8 +21520,9 @@ const KC2G_ASK_SECS: i64 = 900;
 const KC2G_RETRY_SECS: i64 = 300;
 
 /// The ionosonde stations Nexus holds, asked of KC2G first (`fetch`) when the last request is
-/// [`KC2G_ASK_SECS`] old ([`KC2G_RETRY_SECS`] if it failed) or there was none. A failed request
-/// keeps the last good set; empty if there never was one (never fabricated).
+/// [`KC2G_ASK_SECS`] old ([`KC2G_RETRY_SECS`] if it failed) or there was none. A failed request,
+/// or an answer with no station in it, keeps the last good set; empty if there never was one
+/// (never fabricated).
 ///
 /// The lock is held through the request, so callers that arrive together share its answer. Every
 /// station's age was measured when its set was fetched, so what is handed out is older by the time
@@ -21541,7 +21542,7 @@ fn kc2g_kept(
         .is_none_or(|(asked, wait)| (at - asked).abs() >= wait)
     {
         held.asked = Some((at, KC2G_RETRY_SECS));
-        if let Ok(v) = fetch() {
+        if let Some(v) = fetch().ok().filter(|v| !v.is_empty()) {
             held.asked = Some((at, KC2G_ASK_SECS));
             held.set = Some((now(), v));
         }
@@ -58440,8 +58441,8 @@ struct RepeaterSearchResult {
     /// search), so the rows there are hearham's alone.
     rsgb_beyond: Vec<String>,
     /// States a route's corridor crosses that RepeaterBook was not asked about (2-letter codes):
-    /// a route asks about the nine it reaches first, no more than a radius search can. Empty on a
-    /// radius search, and when RepeaterBook answered nothing.
+    /// a route asks about the first `RB_STATES_PER_SEARCH` it reaches. Empty on a radius search,
+    /// and when RepeaterBook answered nothing.
     rb_beyond: Vec<String>,
     /// The hearham list could not be read for this search (its fetch failed with no list on this
     /// PC, or it sent something that is not the list) while another directory answered: the rows
@@ -58538,10 +58539,10 @@ fn search_rows(machines: Vec<propagation::repeaters::Machine>) -> Vec<RepeaterSe
 ///
 /// **A route** (`to_lat`/`to_lon` given): the machines within `radius_km` of the line from the
 /// origin to there, in order along it (propagation::repeaters::merge_route). It asks each
-/// directory about what the corridor crosses, in route order and under the same caps and cache
-/// as a radius search: the nine RepeaterBook states it reaches first (no more than a radius search
-/// can plan), each through the same per-state cache and retry throttle below, and the nine RSGB
-/// squares it reaches first; the rest are named in the result.
+/// directory about what the corridor crosses, in route order and through the same cache and retry
+/// throttle as a radius search: the RepeaterBook states it reaches first
+/// (`RB_STATES_PER_SEARCH` at most) and the nine RSGB squares it reaches first; the rest are named
+/// in the result.
 ///
 /// All network + parsing off the main thread.
 #[tauri::command]
@@ -75355,6 +75356,20 @@ mod tests {
             kc2g_calls(&[(0, true), (900, false), (930, true), (1200, true)]),
             [(Some(60), 1), (Some(960), 2), (Some(990), 2), (Some(60), 3)]
         );
+    }
+
+    /// An answer with no station in it (an error object, say) is a failed request: the last good
+    /// set stays, and KC2G is asked again after five minutes.
+    #[test]
+    fn a_kc2g_answer_without_stations_keeps_the_last_good_set() {
+        let cache = crate::Kc2gCache::default();
+        let age_at = |at: i64, answer: Vec<propagation::MufStation>| {
+            let got = crate::kc2g_kept(&cache, || 1_800_000_000 + at, || Ok(answer));
+            got.first().map(|s| s.age_secs)
+        };
+        assert_eq!(age_at(0, vec![muf_station(60)]), Some(60));
+        assert_eq!(age_at(900, Vec::new()), Some(960));
+        assert_eq!(age_at(1200, vec![muf_station(60)]), Some(60));
     }
 
     /// A clock put back by hours does not stop the requests until it has caught up.
