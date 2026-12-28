@@ -88,6 +88,7 @@
     "filterWidthHz": null,
     "flexDaxTx": false,
     "flexMeterStream": false,
+    "heldLogMode": "",
     "holdTxFreq": false,
     "hrdLinkUp": null,
     "hrdQueued": 0,

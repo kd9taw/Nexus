@@ -152,6 +152,11 @@ widest windows that is its full card; on a narrower one it is the short card abo
 **Open card** for the rest; on a window too narrow for either, double-click the row and the
 full card opens over the table.
 
+The **✕** at the top right of the card at the side closes it, and the table takes the whole
+width again. If you typed something on the full card and have not saved it, Nexus asks first.
+Click the row again, or go to another contact, to bring the card back. Esc does not close it:
+in the Logbook, Esc closes the edit form and clears the picked rows.
+
 ![The full contact card, with every field of the contact in boxes.](../img/manual/logbook-contact-card.webp)
 *The top of the full card in Nexus 1.26.0-beta.7. Every box can be corrected; **Save** writes the change.*
 
@@ -266,9 +271,16 @@ open. It seeds the draft from **what you were actually running**: log a contact 
 accidental "FT8" voice contacts. In Phone it is SSB, FM or AM, whichever Nexus has put the radio
 in: by the Mode panel, Settings, a memory, a repeater, a satellite or Remote, and SSB again when a
 band change ends FM. A mode you turn at the radio itself is not taken up, so change it in the
-**Mode** box. Do the same when you tune a repeater, or work a satellite by voice, straight from FT8, CW
-or another mode without opening Phone: the form then still starts on that other mode. While the form is open, the band, frequency and mode are followed until you type a
-call or change one of the three yourself. What you type in those three stays for
+**Mode** box. A repeater you tune on the Repeaters screen, a satellite you work by voice on the
+Satellites screen, and APRS put the radio on FM or SSB without opening Phone, so the form starts on
+FM or SSB there too, also when you come straight from FT8, CW or another mode. After CW, a linear
+satellite is CW if the radio keys the CW itself; with the sound card keyer the radio is on a
+sideband there, and the form says SSB. If you open the CW, RTTY, PSK or JTTY screen after you picked
+the satellite and work the station there, the form says that mode, also when you are back on the
+Satellites screen. The form stays on the satellite's mode when the pass is over,
+so you can log it then. It goes back to the other mode when you open that mode's screen, tune away
+in Nexus, switch radios or turn the radio below 29 MHz. While the form is open, the band, frequency
+and mode are followed until you type a call or change one of the three yourself. What you type in those three stays for
 every contact you log after it, until you leave the Logbook or close its window. If you type a call,
 change band on the radio and then type another call over it, the contact is logged on the band the
 boxes still show. In the main window's Logbook the section (Phone, CW and so on) is the one you last
@@ -280,7 +292,11 @@ its name and grid. **Log** saves the contact. To change a contact you already ha
 ![The manual entry form, open under the toolbar.](../img/manual/logbook-entry-form.webp)
 *The manual entry form in Nexus 1.26.0-beta.7. The band, frequency and mode are the radio's; every other box is empty.*
 
-The date and time boxes take UTC, and a blank time stamps the contact now. Once a time is
+The date and time boxes take UTC, and a blank time stamps the contact now. The date is typed in
+the order **Settings ▸ Look ▸ Workspace ▸ Date format** says, which the empty box shows:
+DD-MM-YYYY, MM-DD-YYYY, or YYYY-MM-DD with ISO and Automatic. 03-04-2026 is 3 April in the first
+and 4 March in the second; a date with the year first is taken in all of them, and one that does not exist in
+the chosen order is refused, never turned round. Once a time is
 typed, a line under the box reads the same moment on this computer's clock. **End (UTC)** is
 when the contact ended (ADIF TIME_OFF).
 

@@ -2385,8 +2385,13 @@ fn a_receive_floor_fallback_inside_the_guard_refuses_the_over_too() {
         }],
         tempo_net::flex::session::Config::new(Station::new("Nexus").unwrap()),
     );
+    assert!(
+        s.state.audio_source_unknown(&s.rig),
+        "launched, and the radio has answered nothing yet"
+    );
     let deadline = Instant::now() + Duration::from_secs(10);
-    while !(s.backend.tee.lock().unwrap().is_some()
+    while !(s.state.cat_answered
+        && s.backend.tee.lock().unwrap().is_some()
         && s.log()
             .iter()
             .any(|(_, e)| command(e, "transmit set dax=1")))
@@ -2398,6 +2403,10 @@ fn a_receive_floor_fallback_inside_the_guard_refuses_the_over_too() {
         s.state.dax_last_audio = Some(Instant::now());
         s.run(100);
     }
+    assert!(
+        !s.state.audio_source_unknown(&s.rig),
+        "control: the radio's own audio"
+    );
     let mut fired = false;
     let mut mic_off: Vec<(f64, bool)> = Vec::new();
     let mut during = |sc: &mut FlexScene, rel: f64| {
@@ -2445,6 +2454,9 @@ fn a_receive_floor_fallback_inside_the_guard_refuses_the_over_too() {
         serde_json::to_value(snapshot).unwrap()["radio"]["audioErrorKind"],
         "flexAudio"
     );
+    // The card stands in for the Flex's own audio now: a period with nothing in it is not told as a
+    // quiet band.
+    assert!(s.state.audio_source_unknown(&s.rig));
 }
 
 /// The Phone cockpit's "mic disconnected" (`flex_dax_tx`) follows the radio, not the toggle:

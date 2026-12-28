@@ -153,4 +153,20 @@ describe('FrequencyControl (compact) uses the same band menu', () => {
     fireEvent.click(item(menu, '6m'))
     expect(onSet).toHaveBeenCalledWith(50.313, '6m', 'USB')
   })
+
+  it('a press on a heading or a gap closes the list and sets nothing; a press on a band still sets it', () => {
+    const onSet = vi.fn()
+    render(<FrequencyControl channels={channels} dialMhz={14.074} band="20m" mode="USB" showReadout={false} showModeToggle={false} onSet={onSet} />)
+    const open = () => {
+      fireEvent.keyDown(screen.getByRole('button', { name: /channel/i }), { key: 'Enter' })
+      return screen.getByRole('menu')
+    }
+    fireEvent.click(within(open()).getByText('HF'))
+    expect(screen.queryByRole('menu'), 'after a press on a heading').toBeNull()
+    fireEvent.click(open())
+    expect(screen.queryByRole('menu'), 'after a press on a gap').toBeNull()
+    expect(onSet).not.toHaveBeenCalled()
+    fireEvent.click(item(open(), '6m'))
+    expect(onSet).toHaveBeenCalledTimes(1)
+  })
 })

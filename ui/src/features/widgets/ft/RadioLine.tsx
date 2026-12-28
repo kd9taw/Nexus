@@ -132,7 +132,7 @@ export function FtTierGroup({ tier, periodSecs, onTierChange, onSnap, part }: { 
         )
       })}
       {/* FT's mode menu drops straight below its button and is drawn over Stop TX while it is open: the operator's
-          ruling (2026-12-05), the one menu that does not keep clear of the stop controls (ui/MenuParts.tsx). */}
+          ruling (2026-12-05). It and the band menus alone do not keep clear of the stop controls (ui/MenuParts.tsx). */}
       {part !== 'line' && (
       <Menu
         overStops
@@ -643,12 +643,9 @@ export function RadioLineWidget({ settings }: CockpitWidgetProps) {
     homes.decode === 'more' ? <DecodeMenuItems key="d" /> : null,
     homes.station === 'more' ? <StationMenuItems key="s" /> : null,
   ].filter(Boolean)
-  // FT's band menu drops straight below its button and is drawn over Stop TX while it is open, as the mode menu is: the
-  // operator's ruling (2026-12-05). The other screens' band pickers keep clear of the stop controls (ui/MenuParts.tsx).
   const band = (
     <div className="rl-band">
       <FrequencyControl
-        overStops
         channels={line.bandPlan}
         dialMhz={radio.dialMhz}
         band={radio.band}

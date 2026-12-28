@@ -33,14 +33,14 @@
 // stop control's box (menuClear.ts), so Stop TX is never drawn on a menu's row. `menu-stop-click.test.tsx` holds every
 // submenu in ui/src to `MenuSubContent` too.
 //
-// TWO MENUS OPEN OVER THEM INSTEAD, BY THE OPERATOR'S RULINGS (2026-12-05), both in FT's radio line
-// (features/widgets/ft/RadioLine.tsx): the mode menu (More modes ▾) and the band menu (its band picker, FrequencyControl
-// → BandMenu, given `overStops` by the radio line alone). "I want to go back to the FT mode dropdown that goes below the
-// dropdown bar. I don't care if it covers the stop tx button, that is fine." and then the same for the band list. Their
-// `MenuContent` takes `overStops`: no fit (it drops straight below its button, as Radix places it, with no shift, cap or
-// pointer) and `data-over-stops`, which marks it for the probes. Where it covers Stop TX, Stop TX is covered: nothing is
-// drawn through it. Esc or a press outside closes it and Stop TX is back. No other menu takes `overStops` (every other band picker draws FrequencyControl or BandMenu without it); the menu-stop
-// and board-safety probes allow these two buttons alone.
+// TWO MENUS OPEN OVER THEM INSTEAD, BY THE OPERATOR'S RULINGS: FT's mode menu (More modes ▾, 2026-12-05,
+// features/widgets/ft/RadioLine.tsx) and THE BAND MENU, FT's since the same day and every screen's since 2026-12-27
+// (BandMenu.tsx, whatever draws it: FrequencyControl or BandPicker). "I want to go back to the FT mode dropdown that goes
+// below the dropdown bar. I don't care if it covers the stop tx button, that is fine." and then the same for the band
+// list. Their `MenuContent` takes `overStops`: no fit (it drops straight below its button, with no shift past a stop and
+// no pointer) and `data-over-stops`, which marks it for the probes. Where it covers Stop TX, Stop TX is covered: nothing
+// is drawn through it. Esc or a press outside closes it and Stop TX is back. No other menu takes `overStops`; the
+// menu-stop and board-safety probes allow these two buttons alone.
 //
 // AND A MENU A RIGHT-CLICK OPENS OVER HIGHLIGHTED TEXT OFFERS COPY FIRST (operator, 2026-12-16): `MenuContent` reads,
 // as it mounts, the text the page's right-click listener (TextMenu.tsx) held for that right-click (rightClickCopy.tsx),
@@ -99,7 +99,7 @@ export const MenuSubContent = forwardRef<HTMLDivElement, RM.DropdownMenuSubConte
 })
 
 /** A Radix DropdownMenu content whose close gives the keyboard back without scrolling anything. `overStops`: FT's mode
- *  menu and FT's band menu alone, by the operator's rulings (the header): not kept clear of the stop controls. */
+ *  menu and the band menu alone, by the operator's rulings (the header): not kept clear of the stop controls. */
 export const MenuContent = forwardRef<HTMLDivElement, RM.DropdownMenuContentProps & { overStops?: boolean }>(function MenuContent(
   { onCloseAutoFocus, onInteractOutside, overStops = false, children, ...props },
   ref,
