@@ -213,7 +213,8 @@ fn ends_at_its_cap(run: &Run, holds: &[Instant], what: &str) {
         "measured: {what} came off the air {:?} after its first hold; the cap is {CAP:?}",
         off.saturating_duration_since(first)
     );
-    never_held_up(holds, off);
+    // Only as long as it may last: an over that never ends is no fault of the test's holds.
+    never_held_up(holds, off.min(first + CAP + PAST_CAP));
     assert!(off >= first + CAP, "{what}: ended before its cap");
     assert!(
         off < first + CAP + PAST_CAP,
@@ -246,6 +247,7 @@ async fn a_press_cap_counts_from_its_first_hold_however_often_presence_is_renewe
         .unwrap();
     let first = holds[0];
     let runs = runs(&ticks);
+    never_held_up(&holds, first + CAP);
     assert_eq!(runs.len(), 1, "on the air once: {runs:?}");
     ends_at_its_cap(&runs[0], &holds, "the press");
     let off = runs[0].off.unwrap();
@@ -319,6 +321,7 @@ async fn a_capped_press_held_again_or_released_and_held_again_never_keys_again()
         .await
         .unwrap();
     let runs = runs(&ticks);
+    never_held_up(&holds, holds[0] + CAP);
     assert_eq!(runs.len(), 1, "on the air again after its cap: {runs:?}");
     ends_at_its_cap(&runs[0], &holds, "the press");
     assert!(runs[0].off.unwrap() < capped, "premise: capped before");
@@ -409,6 +412,7 @@ async fn a_reconnect_mid_press_ends_its_over_and_the_next_one_has_its_own_cap() 
         .await
         .unwrap();
     let runs = runs(&ticks);
+    never_held_up(&after, after[0] + CAP);
     assert_eq!(runs.len(), 2, "on the air twice: {runs:?}");
     let off = runs[0].off.expect("the first over came off the air");
     eprintln!(
@@ -464,6 +468,10 @@ async fn after_its_cap_a_new_press_is_a_new_over_and_over_a_live_one_carries_it_
         .await
         .unwrap();
     let runs = runs(&ticks);
+    // Ahead of the count: a press this test let lapse is an over more, and no fault of Nexus's.
+    never_held_up(&capped, capped[0] + CAP);
+    never_held_up(&next, next[0] + CAP);
+    never_held_up(&[&old[..], &new[..]].concat(), new[0] + CAP);
     assert_eq!(runs.len(), 3, "three overs: {runs:?}");
     ends_at_its_cap(&runs[0], &capped, "the first press");
     ends_at_its_cap(&runs[1], &next, "the press after its cap");
