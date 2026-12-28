@@ -63,6 +63,10 @@ it comes back at the next start.
   filter in use and the sort are each window's own.
 - **Log QSO** can stay open: its band, its frequency and its mode are
   followed until you type a call or change one of the three yourself (see [Add or edit a QSO by hand](#add-or-edit-a-qso-by-hand)).
+- Closed with something typed that is not saved (a new contact, a correction, or a contact's card), this
+  window asks first: **Keep editing** leaves everything as it is, **Discard and close** drops it. With
+  nothing typed it closes at once. Closing the main window closes Nexus, this window with it, and
+  asks nothing.
 - `Esc` in this window does not stop a transmission. Use **Stop TX** in the main window.
 
 ### The table

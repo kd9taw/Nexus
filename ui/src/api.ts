@@ -1781,6 +1781,12 @@ export async function closePanelWindow(panel: string): Promise<void> {
   await invoke('close_panel_window', { panel })
 }
 
+/** Say whether this window holds something typed that is not saved: the shell then has it ask before it
+ *  closes (`features/askBeforeClose.ts`). */
+export async function windowUnsaved(unsaved: boolean): Promise<void> {
+  await invoke('window_unsaved', { unsaved })
+}
+
 /** Snap the current band-map pop-out window to the left/right screen edge as a full-height
  *  vertical strip (or 'none' to un-dock). The dock + geometry persist across launches. */
 export async function dockBandmapWindow(side: 'left' | 'right' | 'none'): Promise<void> {

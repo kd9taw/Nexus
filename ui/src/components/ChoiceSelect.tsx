@@ -30,6 +30,7 @@ export function ChoiceSelect({
   value,
   options,
   onCommit,
+  onTyping,
   label,
   className,
   title,
@@ -38,6 +39,8 @@ export function ChoiceSelect({
   value: string
   options: readonly string[]
   onCommit: (v: string) => void
+  /** What is in the free text as it is typed, before it is committed; '' once the box is left. */
+  onTyping?: (text: string) => void
   /** Names the control for a screen reader and labels the free-text escape. */
   label: string
   className?: string
@@ -60,8 +63,10 @@ export function ChoiceSelect({
         aria-label={label}
         placeholder={label}
         defaultValue=""
+        onChange={(e) => onTyping?.(e.target.value)}
         onBlur={(e) => {
           const v = e.target.value.trim()
+          onTyping?.('')
           setTyping(false)
           if (v) onCommit(v)
         }}

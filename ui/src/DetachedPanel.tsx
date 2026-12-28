@@ -901,6 +901,7 @@ function DetachedPanelBody({ panel }: { panel: string }) {
       <DetachedShell>
         <main className="layout single">
           <Logbook
+            ownWindow
             logTick={snap.logTick}
             activation={snap.activation ?? null}
             {...logbookColumns}

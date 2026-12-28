@@ -681,6 +681,8 @@ const MIGRATED = [
   'components/MemoriesView.tsx',
   // Its list-or-type-your-own picker, which Log QSO's Band and Mode share.
   'components/ChoiceSelect.tsx',
+  // The question the Logbook's own window asks before it closes.
+  'features/askBeforeClose.ts',
   'components/RadioProgView.tsx',
   // Program's map (2026-10-02): born migrated; its canvas writes only data (hearham's callsigns,
   // place names, a formatted distance), never a word.
