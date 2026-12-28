@@ -401,6 +401,32 @@ describe('Enter Sends Message in the CW cockpit', () => {
     expect(engine.keyed).toEqual(['K9AAA 5NN COOK'])
   })
 
+  it('a call the engine did not take: Enter sends nothing, logs nothing, and says why', async () => {
+    await renderCockpit()
+    fireEvent.change(stripCall(), { target: { value: 'K9AAA' } })
+    fireEvent.change(qthBox(), { target: { value: 'COOK' } })
+    await flush()
+    api.selectPeer.mockRejectedValueOnce('The link is gone.')
+    await enter(qthBox())
+    expect(engine.calls).toEqual([])
+    expect(line()).toBe('Nothing was sent, and nothing was logged: The link is gone.')
+  })
+
+  it('Esc while His Call is still being committed: the message never goes, and nothing logs', async () => {
+    let release = () => {}
+    await renderCockpit()
+    fireEvent.change(stripCall(), { target: { value: 'K9AAA' } })
+    fireEvent.change(qthBox(), { target: { value: 'COOK' } })
+    await flush()
+    api.selectPeer.mockImplementationOnce(() => new Promise((ok) => (release = () => ok(null))))
+    await enter(qthBox())
+    fireEvent.keyDown(window, { key: 'Escape' })
+    await act(async () => release())
+    await flush()
+    expect(engine.calls).toEqual(['stopCw', 'haltTx'])
+    expect(engine.keyed).toEqual([])
+  })
+
   it('with TX off, Enter sends nothing, logs nothing, never turns TX on, and says why', async () => {
     engine.txEnabled = false
     await renderCockpit(snap({ txEnabled: false }))
