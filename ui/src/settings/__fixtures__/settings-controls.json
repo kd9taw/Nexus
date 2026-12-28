@@ -602,7 +602,7 @@
 "SettingsSpotsTab.tsx input onChange={() => toggleAlertEntity(n)}",
 "SettingsSpotsTab.tsx input onChange={(e) => updateNum('soundVolumePct', Number(e.target.value))}",
 "SettingsSpotsTab.tsx button onClick={() => updateBool(key, form[key] === false)}",
-"SettingsSpotsTab.tsx select onChange={(e) => updateSoundTone(sound, soundToneOf(e.target.value))}",
+"SettingsSpotsTab.tsx select onChange={(e) => updateSoundTone(sound, soundChoiceOf(sound, e.target.value))}",
 "SettingsSstvTab.tsx button onClick={() => updateBool('sstvRxAutoArm', form.sstvRxAutoArm === false)}",
 "SettingsSstvTab.tsx button onClick={() => updateBool('sstvTuneOnOpen', form.sstvTuneOnOpen !== true)}",
 "SettingsSstvTab.tsx button onClick={() => updateBool('issSstvAutoArm', !form.issSstvAutoArm)}",

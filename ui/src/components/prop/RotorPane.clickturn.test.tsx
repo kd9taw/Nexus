@@ -135,12 +135,13 @@ describe('click-to-turn: the bearing a click on the rose sends', () => {
     for (const el of drawn.slice(0, 6)) expect(await clickSends(el, x, y)).toBe(270)
   })
 
-  it('each click halts a satellite track before it points', async () => {
+  it('each click is one command: the station ends a satellite track as part of it', async () => {
     const svg = await shownAt()
     const [x, y] = at(90, 50)
     expect(await clickSends(svg, x, y)).toBe(90)
-    expect(api.stopSatTrack).toHaveBeenCalledTimes(1)
-    expect(api.stopSatTrack.mock.invocationCallOrder[0]).toBeLessThan(api.pointRotator.mock.invocationCallOrder[0])
+    // A stop sent first, and waited for, would make the point younger than a STOP pressed meanwhile.
+    expect(api.stopSatTrack).not.toHaveBeenCalled()
+    expect(api.pointRotator).toHaveBeenCalledTimes(1)
   })
 })
 

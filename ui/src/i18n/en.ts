@@ -5428,6 +5428,24 @@ export const EN = {
   'alerts.watch': '⭐ Watch {{what}}: {{call}}{{where}}{{snr}}',
   'alerts.newDxcc': '🎯 NEW DXCC: {{call}}{{where}}{{snr}}',
   'alerts.myCall': '📢 {{call}} is calling you',
+  'alerts.say.callingYou': 'Calling you',
+  'alerts.say.newOne': 'New one',
+  'alerts.say.rareGrid': 'Rare grid',
+  'alerts.say.watched': 'On your watch list',
+  'alerts.say.cq': 'CQ',
+  'alerts.say.newPark': 'New park',
+  'alerts.say.logThis': 'Log this contact',
+  'alerts.say.logged': 'Logged',
+  'alerts.say.receiving': 'Receiving',
+  'alerts.sound.fileFailed': '{{file}} cannot be played ({{reason}}), so the standard tone plays instead. You can choose another file under Alert sounds.',
+  'alerts.sound.silent': 'nothing can be heard in its first 10 seconds',
+  'alerts.sound.noVoice': 'This computer has no voice for the language Nexus is set to, so spoken alerts play the standard tone. On Windows and macOS you can add a voice in the system’s speech settings; on Linux, install espeak-ng.',
+  'alerts.sound.voiceFailed': 'This computer’s voice did not answer, so spoken alerts play the standard tone.',
+  'alerts.sound.heldOnAir': 'Nothing was played: the radio is transmitting. Press Test again once it is receiving.',
+  'alerts.sound.heldOutput': 'Nothing was played: the alert sounds are off. A line in Alert sounds says why.',
+  'alerts.sound.noAnswer': 'Not all of it was played: Nexus got no answer in time that the radio was receiving. Press Test again.',
+  'alerts.sound.cutShort': 'A sound file or spoken alert was cut short, or the standard tone or nothing played in its place: Nexus did not learn in time that the radio was receiving and the sound output was free. Nexus says this once each time it is started.',
+  'alerts.sound.driving': 'This computer drives a station, and there the alerts play the standard tone.',
   'alerts.newGrid': 'New grid: {{call}}{{where}}{{snr}}',
   'alerts.rareGrid': '💎 {{tier}} grid{{grid}}: {{call}}{{where}}{{snr}}',
   'alerts.tier.rare': 'RARE',
@@ -5468,7 +5486,9 @@ export const EN = {
   // ── Settings ▸ Spots & Alerts ▸ Alert sounds (#637) ──────────────────────────────────────
   // {{sound}} is the sound's own label from Alerts or Accessibility, already translated.
   'settings.sounds.legend': 'Alert sounds',
-  'settings.sounds.note': 'How the alert sounds and the cues play. A beep switched off here keeps its alert’s pop-up. A tone changes a sound’s pitch or character and keeps its pattern, so the sounds stay tellable apart. Whether an alert is on at all is set under Alerts above; each cue has its switch here.',
+  'settings.sounds.note': 'How the alert sounds and the cues play. A beep switched off here keeps its alert’s pop-up. A tone changes a sound’s pitch or character and keeps its pattern, so the sounds stay tellable apart. A sound can also play a WAV file of yours, or be spoken in your computer’s own voice. Whether an alert is on at all is set under Alerts above; each cue has its switch here.',
+  'settings.sounds.onAir': 'Any sound here can go out on the air: an open microphone can pick it up, and on VOX, with a microphone that hears the speakers, it can key the radio by itself, with nobody there. At a VOX delay of about 0.8 seconds or more the TX / RX earcon’s standard tone can key it over and over, also when you chose a file or the voice for it.',
+  'settings.sounds.ownOnAir': 'A file or the voice stops within about 0.4 seconds when Nexus keys the radio, or when the computer’s sound output becomes a radio’s. When you or another program key at the radio, it can go on for about 1.4 seconds, longer if the radio answers slowly. If the radio does not report its key to Nexus, a sound can also start during your over, plays to its end, up to 10 seconds, and is followed by the next one waiting. On VOX, with a microphone that hears the speakers, any sound here can key the radio by itself, with nobody there: a beep for up to half a second, a file or the voice for as long as after a key at the radio. A file with pauses can key it again after each pause, until the file ends. The radio’s VOX delay and the delay of a Bluetooth speaker come on top. Nexus holds no sound back from a radio’s sound output that is not set in Nexus.',
   // The line the section shows while every sound is held for the output (alerts.ts setSoundsOutputRefused).
   // On Linux `linux` stands for every TX reason (no other output brings the sounds back there);
   // `unknown` is no answer yet and names no platform.
@@ -5487,6 +5507,10 @@ export const EN = {
   'settings.sounds.tone.high': 'Higher',
   'settings.sounds.tone.bright': 'Bright',
   'settings.sounds.tone.buzzer': 'Buzzer',
+  'settings.sounds.tone.file': 'My own sound file',
+  'settings.sounds.tone.voice': 'Spoken',
+  'settings.sounds.tone.standardHere': 'Plays the standard tone on this computer',
+  'settings.sounds.file.none': 'No file chosen',
   'settings.alerts.popups.label': 'Pop-up notifications',
   'settings.alerts.popups.hint':
     'The messages in the corner of the window (Pop-up corner, below, picks which). Turned off, confirmations such as Logged QSO and alerts such as a new DXCC, a station calling you, a band opening or space weather stop popping up. Sounds are not affected. Errors, notices about transmitting, the radio or the log, and any message with a button, such as Stop alarm, still pop up.',
@@ -12505,12 +12529,12 @@ export const EN = {
     'What a screen reader speaks as decodes arrive. Silent without a reader running. "Needed" mirrors your alerts; "All" adds a spoken batch summary each cycle.',
   'settings.accessibility.txRxEarcon.label': 'TX / RX earcon',
   'settings.accessibility.txRxEarcon.hint':
-    'A falling tone when you unkey: know by ear that an over has ended. Nexus plays no sound while you transmit, so none can go out on the air.',
+    'A falling tone when you unkey: know by ear that an over has ended. Nexus starts no sound while it sees the radio transmitting. A file or the voice plays only after an over that Nexus keyed; after one you key at the radio itself you hear the standard tone, or nothing if a file or the voice had just played.',
   'settings.accessibility.decodeTick.label': 'Decode-batch tick',
   'settings.accessibility.decodeTick.hint':
     "A soft tick each cycle new signals are decoded — the band's rhythm, eyes-free.",
   'settings.accessibility.cwTurnSound.label': 'CW turn sound',
-  'settings.accessibility.cwTurnSound.hint': 'A short rising chirp when the CW turn cue says it is your turn to send. Never while you transmit.',
+  'settings.accessibility.cwTurnSound.hint': 'A short rising chirp when the CW turn cue says it is your turn to send. It does not start while Nexus sees the radio transmitting.',
   'settings.accessibility.logPromptSound.label': 'Log prompt sound',
   'settings.accessibility.logPromptSound.hint': 'A short falling two-tone when a finished contact asks to be logged, or when Auto-log logs one for you.',
 
@@ -17179,6 +17203,7 @@ export const EN = {
   // magnetic marks, `WMM`, `AOS`/`LOS`, `az`, `rotctld` and the SAT/ROTOR plates. The ■ buttons
   // on both surfaces stop ROTATION and the satellite track — never a transmission.
   'rotor.stop.failed': 'Rotator stop: {{error}}',
+  'rotor.stop.taken': 'Rotator stop: the rotator has taken it now.',
   // What a point-at-call's bearing was taken to, the `{{to}}` at the end of every "pointing
   // antenna" toast: the station's own grid, the position its callbook entry gives, or only the
   // centre of its country (a tester was sent 20° wide by that and could not tell). `{{grid}}` is

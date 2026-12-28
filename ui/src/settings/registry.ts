@@ -931,6 +931,7 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
     tab: 'spots',
     keywords: ['volume', 'loud', 'louder', 'quiet', 'quieter', 'mute', 'silent', 'tone', 'pitch',
       'beep', 'buzzer', 'earcon', 'tick', 'chirp', 'change sound',
+      'wav', 'sound file', 'my own sound', 'voice', 'speech', 'spoken', 'speak', 'talk',
       // The four sounds that were under Accessibility.
       'earcon', 'turn cue', 'chirp', 'decode tick', 'eyes-free sounds'],
   },
