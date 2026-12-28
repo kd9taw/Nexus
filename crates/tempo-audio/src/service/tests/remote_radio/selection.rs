@@ -548,7 +548,7 @@ fn selection_worker_adopts_desired_levels_and_actual_readback_without_replaying_
         &mut s,
         &pool,
         |s| {
-            // Six level writes per selection; a refused attempt wrote its six too.
+            // Five level writes per selection; a refused attempt wrote its five too.
             incoming.lines.lock().unwrap().clear();
             queue(s, 1)
         },
@@ -560,18 +560,20 @@ fn selection_worker_adopts_desired_levels_and_actual_readback_without_replaying_
             evidence: Evidence::RadioReadback
         }
     );
-    assert_eq!(s.state.last_rf_power, Some(0.2));
+    // ⛔ Not the power (#707): the 20 % was set on the radio before, and this one keeps its own.
+    assert_eq!(s.state.last_rf_power, None);
     assert_eq!(s.state.last_mic_gain, Some(0.3));
     assert_eq!(s.state.last_nr_level, Some(0.4));
     assert_eq!(s.state.last_comp_level, Some(0.5));
     assert_eq!(s.state.last_notch_freq_hz, Some(1200.0));
     assert_eq!(s.state.last_agc.as_deref(), Some("slow"));
-    assert_eq!(engine_lock(&s.engine).rf_power(), Some(0.2));
+    assert_eq!(engine_lock(&s.engine).rf_power(), None);
     let initial = writes(&incoming);
     assert_eq!(
         initial.iter().filter(|line| line.starts_with("L ")).count(),
-        6
+        5
     );
+    assert!(!initial.iter().any(|line| line.starts_with("L RFPOWER")));
     s.step();
     s.step();
     let following = writes(&incoming);
@@ -579,7 +581,7 @@ fn selection_worker_adopts_desired_levels_and_actual_readback_without_replaying_
         following[initial.len()..].iter().all(|line| line == "T 0"),
         "native follow-up writes: {following:?}"
     );
-    assert_eq!(engine_lock(&s.engine).rf_power(), Some(0.2));
+    assert_eq!(engine_lock(&s.engine).rf_power(), None);
 }
 
 #[test]
@@ -847,6 +849,8 @@ fn routed_mode_handoff_preserves_confirmed_power_and_never_replays_later() {
                 });
                 engine_lock(&s.engine).configure_remote_selection_host(true);
                 engine_lock(&s.engine).set_rf_power(0.8);
+                // Sent, as the loop's next tick would have: no power waits to go out.
+                engine_lock(&s.engine).take_rf_power_asked();
                 s.state.last_rf_power = Some(0.8);
                 let original = engine_lock(&s.engine).settings().clone();
                 let pool = Arc::new(MonitorConnections::new(if warm {
@@ -944,8 +948,16 @@ fn routed_mode_handoff_preserves_confirmed_power_and_never_replays_later() {
                     let saved: Settings =
                         serde_json::from_slice(&std::fs::read(&s.path).unwrap()).unwrap();
                     assert_eq!(saved.dial_mhz, 14.074);
-                    assert_eq!(e.rf_power(), Some(initial_power.min(0.4)));
-                    assert_eq!(s.state.last_rf_power, Some(initial_power.min(0.4)));
+                    // ⛔ The radio before's 80 % is not commanded here (#707): this one keeps its
+                    // own, brought down to the mode's limit where it is over it, and never raised.
+                    assert_eq!((e.rf_power(), s.state.last_rf_power), (None, None));
+                    let shown = e.snapshot().radio.rf_power;
+                    assert_eq!(shown, Some(initial_power.min(0.4)));
+                    let sent: Vec<_> = super::fm::writes(&incoming)
+                        .into_iter()
+                        .filter(|line| line.starts_with("L RFPOWER"))
+                        .collect();
+                    assert_eq!(sent.len(), usize::from(initial_power > 0.4), "{sent:?}");
                     assert_eq!(
                         saved.operating_mode,
                         tempo_app::settings::OperatingMode::Digital

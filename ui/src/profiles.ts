@@ -72,6 +72,9 @@ const NEVER_IMPORT: readonly string[] = [
   'lotwLastAutoUploadUnix',
   'satVfoMap',
   'satUplinkRadios',
+  // Whether Nexus sends its own power again after a band change (#707). An amplifier can be overdriven
+  // by it, so it goes on by its own switch only, never with a profile.
+  'keepSetPower',
   // The BETA-CHANNEL opt-in. A profile is a whole-STATION snapshot — rig, antenna, CAT, bands
   // — and which builds this box installs is not part of a station: it is a per-machine, per-
   // operator choice, the same family as `mycall` and `licenseClass`. Left importable, loading a

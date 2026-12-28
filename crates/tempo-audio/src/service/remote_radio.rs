@@ -59,6 +59,10 @@ impl RadioLoop {
                 return;
             }
         }
+        // This command brings the power under a limit: a set from before it is not sent over it.
+        if request.power_limit().is_some() {
+            engine_lock(engine).take_rf_power_asked();
+        }
         let result = (|| {
             let (hz, mode) = request.expected();
             let expected = Position::new(hz, mode)?;
@@ -143,6 +147,7 @@ impl RadioLoop {
                     match level {
                         RadioLevel::Power => {
                             self.last_rf_power = Some(desired);
+                            self.power_known = Some((self.level_place(), desired));
                             self.rf_power_giveup = None;
                         }
                         RadioLevel::MicGain => {

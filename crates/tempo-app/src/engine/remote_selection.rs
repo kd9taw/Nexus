@@ -456,6 +456,8 @@ impl Request {
                 .and_then(|entry| entry.power_limit)
                 .or_else(|| tune.workspace.as_ref().and_then(|entry| entry.power_limit))
         });
+        // Taken from this radio's power, so not for another one, which has its own limit.
+        let mode_limit = mode_limit.filter(|_| self.retains_connection());
         let limit = self
             .settings()
             .rf_power_ceiling()
@@ -466,6 +468,8 @@ impl Request {
                 engine
                     .rf_power
                     .filter(|_| mode_limit.is_none())
+                    // ⛔ One radio's power never goes to another.
+                    .filter(|_| self.retains_connection())
                     .map(|power| power.min(limit)),
             ),
             (RadioLevel::MicGain, engine.mic_gain),
@@ -1406,7 +1410,8 @@ mod tests {
                     e.comp_level,
                     e.notch_freq_hz
                 ),
-                (Some(0.2), Some(0.3), Some(0.4), Some(0.5), Some(1200.0))
+                // The power is the radio's own, not a preference: the one changed to keeps its own.
+                (None, Some(0.3), Some(0.4), Some(0.5), Some(1200.0))
             );
             assert_eq!(e.agc.as_deref(), Some("slow"));
             e.observe_rig_power(0.21);
@@ -1457,8 +1462,8 @@ mod tests {
         let configuration = request.configuration(&engine).unwrap();
         assert_eq!(
             configuration.levels,
+            // Not the power: the incoming radio keeps its own.
             vec![
-                (RadioLevel::Power, 0.25),
                 (RadioLevel::MicGain, 0.3),
                 (RadioLevel::NoiseReduction, 0.4),
                 (RadioLevel::Compression, 0.5),
@@ -1782,10 +1787,8 @@ mod tests {
             let request = engine.take_remote_radio_selection().unwrap();
             assert_eq!(request.settings(), native.settings());
             if am {
-                assert_eq!(
-                    request.configuration(&engine).unwrap().power_limit,
-                    Some(0.25)
-                );
+                // The limit of the mode left is this radio's; the one routed to has none.
+                assert_eq!(request.configuration(&engine).unwrap().power_limit, None);
             }
             assert!(commit(request, &mut engine, |_| {}));
             assert!(matches!(
@@ -2121,6 +2124,6 @@ mod tests {
         assert_eq!(request.settings().rig_mode(), "USB");
         let configuration = request.configuration(&engine).unwrap();
         assert_eq!(configuration.power_limit, Some(0.8));
-        assert!(configuration.levels.contains(&(RadioLevel::Power, 0.2)));
+        assert!(configuration.levels.is_empty(), "nor this radio's power");
     }
 }

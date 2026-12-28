@@ -835,13 +835,12 @@ impl Engine {
     /// The power in force, in percent: what Nexus commands, else what the rig reports; `None`
     /// before either is known.
     pub fn tci_drive(&self) -> Option<u32> {
-        self.rf_power
-            .or(self.rig_rf_power)
+        self.effective_rf_power()
             .map(|p| (p * 100.0).round() as u32)
     }
 
     /// `drive:0,<percent>` from a program: it may LOWER the power, never raise it,
-    /// through [`Self::set_rf_power`], so the operator's ceiling still holds. `Ok` with the power
+    /// through [`Self::lower_rf_power`], so the operator's ceiling still holds. `Ok` with the power
     /// now in force. The level it asks is judged against [`Self::tci_drive`]: above it, or with no
     /// power known to lower from, it is refused; at it, nothing is written.
     pub fn tci_set_drive(&mut self, percent: u32) -> Result<u32, Refusal> {
@@ -852,7 +851,7 @@ impl Engine {
             return Err(Refusal::Raise);
         }
         if percent < now {
-            self.set_rf_power(percent as f32 / 100.0);
+            self.lower_rf_power(percent as f32 / 100.0);
         }
         Ok(self.tci_drive().unwrap_or(percent))
     }

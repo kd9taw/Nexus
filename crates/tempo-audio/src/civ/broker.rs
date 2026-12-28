@@ -4691,6 +4691,21 @@ mod tests {
         assert_eq!(backend.set_level("MONITOR_GAIN", "0.50"), Some(true));
     }
 
+    /// Nexus's own daemon lists no level in its dump, though it sets the power: so it never says of the
+    /// power that there is no such setting, on a radio that refuses it or does not answer either.
+    /// "Not available" would be read as a radio without one, and tuned at an unknown power.
+    #[test]
+    fn the_power_is_never_said_to_be_missing() {
+        for (addr, what) in [(0x94, "answers"), (0x95, "another address: silent")] {
+            let (radio, _push) = FakeRadio::new(0x94);
+            let engine = CivEngine::start(Box::new(radio), addr, None);
+            let sub = Arc::new(AtomicBool::new(false));
+            let backend = CivBackend::new(engine.handle(), addr, sub, 1, None);
+            let word = backend.try_set_level("RFPOWER", "0.100");
+            assert_eq!(word.map(|w| w.is_ok()), Some(addr == 0x94), "{what}");
+        }
+    }
+
     // ===== THE 17 VERBS THAT NAME A RECEIVER (the dual-receiver programme's CAT step) =====
     //
     // The vendor ground truth these pin — the citations are in the module header:

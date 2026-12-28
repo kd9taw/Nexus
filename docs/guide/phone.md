@@ -216,7 +216,14 @@ attenuator and the preamp. **Transmit** holds RF power, Mic, COMP with its depth
 (the radio's SSB transmit bandwidth, where it reports one: each click is the radio's next step, and
 never while you transmit; the same button as beside COMP in the transmit strip) and the
 monitor level. The RF power slider follows the rig: turn the rig's power knob and the
-slider tracks it, and your drags win while you are dragging. Both panels only ever offer
+slider tracks it, and your drags win while you are dragging. A Yaesu FT-991 or FT-991A can bring
+back an old power and mic gain when the band or the mode changes. Nexus then sends the mic gain you
+set in Nexus again in a voice mode, about a second later and never while you transmit. The power
+stays the radio's own, and the slider shows it, unless you turn on **Settings ▸ Power and safety ▸
+Power ▸ Keep my RF power when the band or mode changes** (off by default). It does not protect an
+amplifier: until Nexus has sent yours, the radio transmits with its own power, which can be higher. A
+level you turned on the radio itself is left alone until you move the slider in Nexus. Both panels
+only ever offer
 what your radio reports. What it does not is named in one line at the foot, "Not on this
 radio: …", so there is no dead control to press.
 
@@ -245,7 +252,7 @@ TX▸ readout and the meters.*
 Left to right:
 
 - **TX Off / TX On** is a lamp here: it says whether transmit is switched on. On this screen PTT is what switches it on.
-- **Tune** keys a steady carrier for an antenna tuner or an amplifier, and stops itself on the tune watchdog. Click it again to stop.
+- **Tune** keys a steady carrier for an antenna tuner or an amplifier, and stops itself on the tune watchdog. Click it again to stop. With a **Tune power** set (**Settings ▸ Power and safety ▸ Power**), a radio that cannot say its own power stays at the Tune power afterwards, and a line beside Tune says so. A radio whose power Nexus cannot set (one without CAT, through OmniRig, or with no power setting over CAT) is tuned at the power set on the radio, and a line says that too.
 - **ATU** appears where the radio reports a built-in tuner.
 - **Stop TX** stops whatever is going out. **Esc** does the same.
 - The state word says whether transmit is off, the rig is receiving, or it is **TRANSMITTING**.

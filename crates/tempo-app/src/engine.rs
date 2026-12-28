@@ -2413,7 +2413,7 @@ pub const MAIN_SUB_HAMLIB_REFUSAL: &str =
 /// them would fire on 5 W of a 100 W radio, which is somebody's deliberate QRP.
 /// `the_zero_power_threshold_is_below_almost_every_rigs_own_floor_and_must_stay_there` holds
 /// the measurement and fails if this moves.
-const ZERO_RF_POWER: f32 = 0.005;
+pub const ZERO_RF_POWER: f32 = 0.005;
 
 /// #529: the most contacts the TCP ADIF output holds for a logger that is not there, as HRD's
 /// queue: past it the oldest goes.
@@ -6564,6 +6564,22 @@ pub struct Engine {
     /// Desired RF output power as a 0.0–1.0 fraction; `None` = leave the rig's power
     /// alone. The radio loop applies it via `rig.set_power` when it changes.
     rf_power: Option<f32>,
+    /// `rf_power` is the radio's own level, read off it for a Tune ([`Self::adopt_rig_power`]) or at
+    /// a mode's entry, and nobody's set: never sent to another band or mode after a Tune.
+    rf_power_own: bool,
+    /// A power was set since the radio loop last looked ([`Self::take_rf_power_asked`]).
+    rf_power_asked: bool,
+    /// The power the OPERATOR set for the radio in use ([`Self::held_rf_power`]).
+    rf_power_held: Option<f32>,
+    /// The radio in use is one changed to, and has not read its power out yet: until it has, a
+    /// mode's limit is not a reason to send it one ([`Self::note_radio_change`]).
+    rf_power_unread: bool,
+    /// The Tune power a Tune left the radio on, there being no level known to give back, and the band
+    /// and mode it did so in ([`Self::left_at_the_tune_power`]).
+    tune_left_at: Option<(f32, (String, String))>,
+    /// When a Tune last went out at the power set on the radio, one Nexus cannot set
+    /// ([`Self::tuned_at_the_radios_own_power`]).
+    tuned_unset_at: Option<Instant>,
     /// RF power as READ BACK from the rig (the knob's truth) — kept separate from
     /// the commanded `rf_power` so a 750 ms poll can never clobber a just-issued
     /// set that the radio loop hasn't applied yet.
@@ -8207,6 +8223,9 @@ pub const TUNE_TONE_HZ: f32 = 1500.0;
 /// The longest a refused Tune press during a slot over is shown beside Tune (seconds): an FT8
 /// period. The note goes sooner, with the over ([`Engine::set_tune_for`]).
 const TUNE_OVER_REFUSED_SECS: u64 = 15;
+/// How long, from its key, a Tune shorter than this is said to have gone out at the power set on the
+/// radio (seconds); a longer one for as long as it lasts ([`Engine::tuned_at_the_radios_own_power`]).
+const TUNED_UNSET_SECS: u64 = 15;
 /// Why an ATU press keys nothing while Nexus's own Flex client runs the radio's ATU and the
 /// licence allows the section's emission but not CW where the radio transmits
 /// ([`Engine::atu_tune_gate`]).
@@ -9831,6 +9850,12 @@ impl Engine {
             ptt_released: std::collections::HashMap::new(),
             page_stops: std::collections::HashMap::new(),
             rf_power: None,
+            rf_power_own: false,
+            rf_power_asked: false,
+            rf_power_held: None,
+            rf_power_unread: false,
+            tune_left_at: None,
+            tuned_unset_at: None,
             rig_rf_power: None,
             rig_rf_power_radio: None,
             rig_rf_power_floor_milli: None,
@@ -10387,6 +10412,12 @@ impl Engine {
         // `ensure_radio_profiles` can remap a stale id (else the "removed radio" guard is dead code).
         let live_source_radios = std::mem::take(&mut self.settings.radios);
         let live_active = self.settings.active_radio;
+        // The model of each radio before the save: one given another starts without
+        // `keep_set_power`, below.
+        let models_were: Vec<(u32, u32)> = live_source_radios
+            .iter()
+            .map(|p| (p.id, p.rig_model))
+            .collect();
         let live_pegged = self.settings.radio_pegged;
         // MSK144's F Tol is the FT cockpit's control, like JTTY's F Tol below: read before the
         // new settings land, so a form save keeps it.
@@ -10764,6 +10795,11 @@ impl Engine {
         // dead-CAT symptom that flipped to whichever radio was the monitor. `sync_flat_from_active`
         // copies rig/audio/rotator fields only (NOT dial/band/sideband), so the tune selection below is
         // unaffected.
+        // ⛔ Sending the set power again is the operator's yes for ONE radio (#707): given another
+        // model, or new to this station, it starts with that off.
+        for p in &mut self.settings.radios {
+            p.keep_set_power &= models_were.contains(&(p.id, p.rig_model));
+        }
         self.settings.sync_flat_from_active();
         let (app_dial, app_band, app_sideband) = if form_active == live_active {
             (
@@ -12100,7 +12136,10 @@ impl Engine {
         let mut drive_was = None;
         if let Some(p) = edited.radios.iter_mut().find(|p| p.id == id) {
             drive_was = Some(p.tx_level);
+            let model_was = p.rig_model;
             patch.apply_to(p);
+            // As in a form save: another model starts without it.
+            p.keep_set_power &= p.rig_model == model_was;
         }
         // Keep each radio's daemon ports distinct (a bumped port must not collide).
         edited.ensure_distinct_radio_ports();
@@ -14075,9 +14114,18 @@ impl Engine {
         // exists for the new mode, command at most the cap — carrying the current level when it's
         // already under it. No cap ⇒ leave the commanded power untouched.
         let ceiling = self.active_power_ceiling();
-        if ceiling < 1.0 {
-            let cur = self.rf_power.or(self.rig_rf_power).unwrap_or(ceiling);
-            self.rf_power = Some(cur.min(ceiling));
+        // ⛔ Not on a radio just changed to: it keeps its own power until the operator sets one,
+        // and one over the cap is brought down by its first reading (`Self::rf_power_to_command`).
+        if ceiling < 1.0 && !self.rf_power_unread {
+            // ⛔ One taken from what the radio is on is its own: no Tune takes it to another band.
+            self.rf_power_own |= self.rf_power.is_none()
+                && (self.rig_rf_power.is_some() || self.tune_left_at.is_some());
+            let under = self.rf_power_under(ceiling);
+            // ⛔ Never up: a radio last read lower stays there (0.02 for rounding, and 0 % is no reading).
+            let lower = |p: &f32| *p > ZERO_RF_POWER && *p + 0.02 < under;
+            let lower = self.rig_rf_power.filter(lower);
+            self.rf_power_own |= lower.is_some();
+            self.rf_power = Some(lower.unwrap_or(under));
         }
         // Explicit operating-section entry → the (current band, new mode) memory cell
         // FIRST: the dial the operator was on the last time they ran this mode on this
@@ -15640,8 +15688,74 @@ impl Engine {
 
     /// Another radio is in use from here on: nothing more is keyed on the one before
     /// ([`StopTx::radio_left`]).
-    fn note_radio_change(&self) {
+    ///
+    /// ⛔ AND NO POWER IS SENT TO IT (operator, 2026-12-26). The power commanded and the power read
+    /// are the radio before's: sent on, 90 % set on a small radio went to one that stood at 10 %
+    /// with an amplifier behind it. The new radio keeps its own, the slider shows it once it is
+    /// read, and only the operator's own set, or a mode's limit it is over, sends one.
+    fn note_radio_change(&mut self) {
         self.stop_tx.counts.radio_changes.fetch_add(1, SeqCst);
+        self.forget_rf_power();
+        self.rf_power_asked = false;
+        self.rf_power_held = None;
+        self.rig_rf_power = None;
+        self.rig_rf_power_radio = None;
+        self.rig_rf_power_floor_milli = None;
+        self.rf_power_unread = true;
+        self.tune_left_at = None;
+        self.tuned_unset_at = None;
+    }
+
+    /// The power to go on with under a mode's limit of `ceiling`: the one commanded, read, or left
+    /// by a Tune, or the limit where none is known or it is lower.
+    pub(crate) fn rf_power_under(&self, ceiling: f32) -> f32 {
+        let left = self.tune_left_at.as_ref().map(|(p, _)| *p);
+        let known = self.effective_rf_power().or(left);
+        known.unwrap_or(ceiling).min(ceiling)
+    }
+
+    /// The radio in use cannot read its power out, so no reading is waited for any more: the next mode
+    /// chosen brings its limit.
+    ///
+    /// ⛔ NOTHING IS SENT FOR IT: what the radio is on is not known, and a limit sent by itself put one
+    /// that stood at 10 % up to 50 %.
+    pub fn rf_power_cannot_be_read(&mut self) {
+        self.rf_power_unread = false;
+    }
+
+    /// A Tune has just been set to `power`, the Tune power, on a radio whose own level nothing says
+    /// (a radio that cannot report it, a read not answered, an answer of 0 %). There is nothing to
+    /// give back after it, and a guess could be more than the radio was on: it stays there, and the
+    /// screen says so (`RadioStatus::tune_left_at_pct`) until a power is set, or read as another.
+    ///
+    /// ⛔ The last reading is from before it, so it goes: a mode's limit under that reading would be
+    /// sent, and put the radio up to it.
+    pub fn left_at_the_tune_power(&mut self, power: f32) {
+        self.tune_left_at = Some((power, self.power_place()));
+        self.rig_rf_power = None;
+    }
+
+    /// The band and mode a power belongs to.
+    fn power_place(&self) -> (String, String) {
+        (self.settings.band.clone(), self.rig_mode_effective())
+    }
+
+    /// Nothing is commanded any more: the power there was is not known to be this radio's here.
+    pub fn forget_rf_power(&mut self) {
+        self.rf_power = None;
+        self.rf_power_own = false;
+    }
+
+    /// Whether the commanded power is the radio's own, read off it ([`Self::adopt_rig_power`]).
+    pub fn rf_power_is_the_radios_own(&self) -> bool {
+        self.rf_power_own
+    }
+
+    /// A Tune was keyed with a Tune power set, on a radio whose power Nexus cannot set: it has no CAT,
+    /// or no power setting. It went out at the power set on the radio, and the screen says so
+    /// (`RadioStatus::tune_power_not_settable`).
+    pub fn tuned_at_the_radios_own_power(&mut self) {
+        self.tuned_unset_at = Some(Instant::now());
     }
 
     /// Whether the split is unknown ([`Self::rig_split_unknown`]): the radio did not confirm a
@@ -17676,13 +17790,78 @@ impl Engine {
         !picked_here && self.held_log_mode().is_empty()
     }
 
+    /// THE OPERATOR'S OWN SET, by a slider at the shack or in a browser, and so the one writer of
+    /// [`Self::held_rf_power`]. Anything else that sets a power has a road of its own below.
     pub fn set_rf_power(&mut self, frac: f32) {
+        self.set_rf_power_once(frac);
+        self.rf_power_held = self.rf_power;
+    }
+
+    /// A power for now that is not the slider's: SSTV's own from Settings, set as a picture goes
+    /// out. As [`Self::set_rf_power`], and never held.
+    pub fn set_rf_power_once(&mut self, frac: f32) {
+        self.carry_rf_power(frac);
+        self.rf_power_asked = true;
+    }
+
+    /// The power another program set, which may only lower it ([`Self::tci_set_drive`]): a held
+    /// power comes down with it, and is neither raised nor made by it.
+    pub(crate) fn lower_rf_power(&mut self, frac: f32) {
+        self.set_rf_power_once(frac);
+        self.rf_power_held = self.rf_power_held.map(|held| held.min(frac));
+    }
+
+    /// The power a Remote change of radio has just put on the radio: nobody set it now.
+    pub fn carry_rf_power(&mut self, frac: f32) {
         self.remote_actuation.revoke();
         // SAFETY CEILING: never command the rig above the current mode's per-mode cap (FT8/FT4/
         // RTTY duty-cycle protection). The single chokepoint — every power set, from any UI path,
         // passes through here — so the cap cannot be bypassed.
         let ceiling = self.active_power_ceiling();
         self.rf_power = Some(frac.clamp(0.0, ceiling));
+        self.rf_power_own = false;
+        self.tune_left_at = None;
+    }
+
+    /// The power to hold on a radio with `Settings::keep_set_power` on (#707): the one the operator
+    /// set for the radio in use, or the limit in force where that is lower.
+    ///
+    /// ⛔ A VALUE OF ITS OWN BESIDE `rf_power`, because it is sent on every band and too much of it
+    /// can destroy an amplifier. A Tune, a mode's limit, a reading and the radio before all write
+    /// `rf_power`; none of them writes this.
+    pub fn held_rf_power(&self) -> Option<f32> {
+        self.rf_power_held
+            .map(|p| p.min(self.active_power_ceiling()))
+    }
+
+    /// The held power is due again: it is the one commanded from here on.
+    pub fn hold_rf_power(&mut self) -> Option<f32> {
+        let held = self.held_rf_power()?;
+        self.rf_power = Some(held);
+        self.rf_power_own = false;
+        Some(held)
+    }
+
+    /// The radio does not answer, or its connection was opened anew: which radio comes back, and on
+    /// what, is not known, so no power is held, or its own given back, until one is set or read.
+    ///
+    /// ⛔ WHERE A TUNE LEFT IT STAYS KNOWN: dropped, a mode's limit would put the radio up from there.
+    pub fn power_lost_with_the_link(&mut self) {
+        self.rf_power_held = None;
+        if self.rf_power_own {
+            self.forget_rf_power();
+        }
+    }
+
+    /// Whether a power was set since the last call, be it the one that already stood: a radio that
+    /// brought a power of its own back is not on it any more (#707).
+    pub fn take_rf_power_asked(&mut self) -> bool {
+        std::mem::take(&mut self.rf_power_asked)
+    }
+
+    /// The power the radio last read out, if it has.
+    pub fn rig_rf_power(&self) -> Option<f32> {
+        self.rig_rf_power
     }
 
     /// The RF power the radio loop should COMMAND, plus whether to FORCE the command even if it
@@ -17711,7 +17890,10 @@ impl Engine {
                 .rig_rf_power
                 .is_some_and(|observed| observed > ceiling + 0.02)
             {
-                self.rf_power = Some(ceiling);
+                // …or to the power held on this radio, which is never above it.
+                let held = self.held_rf_power();
+                let held = held.filter(|_| self.settings.keep_set_power);
+                self.rf_power = Some(held.unwrap_or(ceiling));
                 force = true;
             }
         }
@@ -17745,12 +17927,17 @@ impl Engine {
     /// the air" case this app already has a warning lane for ([`Self::tx_power_is_zero`]) — the
     /// answer to it is to TELL the operator, never to adopt it as their intent. Returns whether
     /// the level was taken, so the caller can decline to lower a rig it learned nothing about.
+    ///
+    /// ⛔ IT IS THE RADIO'S OWN FOR THIS BAND AND MODE, unless it is the power the operator set all
+    /// along ([`Self::rf_power_is_the_radios_own`]): 90 % read on one band is not given back on another,
+    /// where the radio kept 30 %.
     pub fn adopt_rig_power(&mut self, frac: f32) -> bool {
         if !frac.is_finite() || frac <= ZERO_RF_POWER {
             return false;
         }
-        let ceiling = self.active_power_ceiling();
-        self.rf_power = Some(frac.clamp(0.0, ceiling));
+        let frac = frac.clamp(0.0, self.active_power_ceiling());
+        self.rf_power_own |= !self.rf_power.is_some_and(|set| (set - frac).abs() <= 0.02);
+        self.rf_power = Some(frac);
         true
     }
 
@@ -17774,8 +17961,13 @@ impl Engine {
     /// Deliberately BESIDE `rf_power()` and not a change to it: other callers depend on
     /// "commanded" meaning commanded, and an observed value reaching the command path would
     /// re-assert a level the operator never asked for.
+    ///
+    /// ⛔ One that is the radio's own ([`Self::rf_power_own`]) can be the last band's: the reading, then.
     pub fn effective_rf_power(&self) -> Option<f32> {
-        self.rf_power.or(self.rig_rf_power)
+        let read = self.rig_rf_power;
+        read.filter(|_| self.rf_power_own)
+            .or(self.rf_power)
+            .or(read)
     }
 
     /// Adopt the rig's reported RF power (radio-loop poll). Observed-only —
@@ -17795,6 +17987,13 @@ impl Engine {
     pub fn observe_rig_power_read_from(&mut self, frac: f32, radio: Option<u32>) {
         if frac.is_finite() {
             self.rig_rf_power = Some(frac.clamp(0.0, 1.0));
+            self.rf_power_unread = false;
+            // Still on what a Tune left it on, the radio is on that here too; another power ends it.
+            if let Some((left, _)) = self.tune_left_at.take_if(|_| frac > ZERO_RF_POWER) {
+                if (left - frac).abs() <= 0.02 {
+                    self.tune_left_at = Some((left, self.power_place()));
+                }
+            }
             self.rig_rf_power_radio = radio;
             // ONE line per transition — this runs every radio-loop tick, and a line per tick
             // would bury the log that the issue templates now ask reporters to attach. The
@@ -31855,6 +32054,7 @@ Pick the one you operate from on the Contests page in Settings.",
         self.osn_heard_tune(was_tuning);
         if on {
             self.tune_over_refused_at = None; // a press that got past the over answers anew
+            self.tuned_unset_at = None;
         }
         if on && !self.tuning && self.tx_allowed() && !self.tune_tone_allowed() {
             // The cockpit says so beside Tune for as long as it holds (`tune_tone_refused`).
@@ -39808,7 +40008,17 @@ contact yourself."
         s.radio.rx_offset_hz = self.rx_offset_hz;
         s.radio.tx_level = self.settings.tx_level;
         // Rig read-back wins (the knob's truth); else the last commanded value.
-        s.radio.rf_power = self.rig_rf_power.or(self.rf_power);
+        // Where a Tune left the radio is said of that band and mode alone: on another it can be on more.
+        let left = self.tune_left_at.as_ref();
+        let left = left.filter(|(_, at)| *at == self.power_place());
+        let left = left.map(|(p, _)| *p);
+        s.radio.rf_power = self.rig_rf_power.or(self.rf_power).or(left);
+        s.radio.tune_left_at_pct = left
+            .filter(|_| !self.tuning)
+            .map(|p| (p * 100.0).round() as u8);
+        s.radio.tune_power_not_settable = self
+            .tuned_unset_at
+            .is_some_and(|at| self.tuning || at.elapsed() < Duration::from_secs(TUNED_UNSET_SECS));
         s.radio.tx_power_zero = self.tx_power_is_zero();
         s.radio.mic_gain = self.rig_mic_gain.or(self.mic_gain);
         s.radio.nr_level = self.rig_nr_level.or(self.nr_level);
@@ -82126,6 +82336,7 @@ mod tests {
             sstv_hold_data_submode: p.sstv_hold_data_submode,
             aprs_data_fm: p.aprs_data_fm,
             log_station_power_with_amp: Some(p.log_station_power_with_amp),
+            keep_set_power: Some(p.keep_set_power),
             pc_mic: None,
             pc_mic_device: None,
             pc_mic_gain_db: None,

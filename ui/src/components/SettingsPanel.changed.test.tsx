@@ -277,6 +277,7 @@ describe('every setting stands where the table says', () => {
     { rigModel: 2036, rigConn: 'network', flexRadioIp: '192.0.2.1', cwKeyer: 'serial', ampModel: 'spe', ampPort: 'COM9', flexNativePan: true, flexNativeCat: true, fdHostEnable: true, fdActive: true, fdEvent: 'arrlfd' },
     { rigConn: 'tci', rigModel: 0, fdActive: true, fdEvent: 'ilqp' },
     { rigModel: 1049, rigConn: 'serial' },
+    { rigModel: 1035, rigConn: 'serial' },
   ]
   it('finds them all', async () => {
     const left = new Set(linesOf(Object.keys(SETTING_PLACES)).map((l) => l.id))

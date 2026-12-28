@@ -2232,6 +2232,13 @@ export interface RadioStatus {
   /** A Tune press was refused because a slot over was on the air with Split Operation Rig or Fake
    * It: shown beside Tune while that over is on the air. Absent when false. */
   tuneOverRefused?: boolean
+  /** The Tune power (percent) a Tune left the radio on, because its own power was not known and so
+   * could not be given back: shown beside Tune until a power is set. Absent otherwise. */
+  tuneLeftAtPct?: number | null
+  /** The Tune now on, or one of the last seconds, went out at the power set on the radio though a
+   * Tune power is set: Nexus cannot set this radio's (no CAT, or the radio has no power setting).
+   * Shown beside Tune. Absent when false. */
+  tunePowerNotSettable?: boolean
   /** The radio reports a tuner, and the licence refuses its own ATU carrier at the transmit dial
    * (this MHz) though it allows the section's emission: an ATU press keys nothing, and the note
    * beside it says why. Absent otherwise. */
@@ -6259,6 +6266,9 @@ export interface Settings {
   /** Log Station power instead of the radio's measured power: an amplifier Nexus can't read is
    * inline (#534). Per radio, off by default; logging only. */
   logStationPowerWithAmp: boolean
+  /** Send the power set in Nexus again after a band or mode change, on a radio that brings its own
+   * back (the FT-991/991A, #707). Per radio, off by default; an amplifier can be overdriven by it. */
+  keepSetPower: boolean
   /** Phone's PTT feeds THIS computer's microphone to the radio (its transmit audio route), instead
    * of keying the radio's own microphone. Per radio (flat mirror of the active radio), off by
    * default; Phone only. */
@@ -7366,6 +7376,9 @@ export interface RadioProfile {
   /** Log Station power instead of the radio's measured power: an amplifier Nexus can't read is
    * inline (#534). Per radio, off by default; logging only. */
   logStationPowerWithAmp: boolean
+  /** Send the power set in Nexus again after a band or mode change, on a radio that brings its own
+   * back (the FT-991/991A, #707). Per radio, off by default; an amplifier can be overdriven by it. */
+  keepSetPower: boolean
   /** Phone's PTT feeds this computer's microphone to this radio. Off by default. */
   pcMic: boolean
   pcMicDevice: string

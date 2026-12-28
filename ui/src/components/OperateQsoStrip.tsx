@@ -52,7 +52,7 @@ import { dismissTxAlarm, requestWindowAttention } from '../api'
 import type { AppSnapshot, ModeRequest, QsoStatus, RadioStatus, TxAlarm } from '../types'
 import { isOnAir } from '../types'
 import { modeMismatch } from '../shell/ShellBars'
-import { RadioTuneNote, tuneNoteShown } from './RadioTuneNote'
+import { RadioTuneNote, tuneNoteWords } from './RadioTuneNote'
 import { Faces, FtAtuButton } from './FtAtuButton'
 import { upperTyped } from '../typedInput'
 import { AlarmWords, alarmWords, useCriticalLane } from './TxAlarmBanner'
@@ -1057,7 +1057,8 @@ export function OperateQsoStrip({
   notes.push(...critical.filter((i) => i.id !== 'logSave').map(laneNote))
   if (radio?.txRefusal && !onAir) notes.push({ key: 'refusal', level: 'caution', text: t('operate.strip.state.connectionNoTx'), title: radio.txRefusal })
   if (watchdogStopped) notes.push({ key: 'watchdog', level: 'caution', text: t('operate.strip.state.watchdog'), title: t('operate.strip.state.watchdog.title') })
-  if (radio && tuneNoteShown(radio)) notes.push({ key: 'tune', level: 'caution', text: '', node: <RadioTuneNote radio={radio} /> })
+  const tuneWords = radio ? tuneNoteWords(radio).map(([, words]) => words) : []
+  if (radio && tuneWords.length > 0) notes.push({ key: 'tune', level: 'caution', text: '', title: tuneWords.join('\n'), node: <RadioTuneNote radio={radio} /> })
   if (catOff && !onAir && !radio?.txRefusal) {
     notes.push({
       key: 'catoff',

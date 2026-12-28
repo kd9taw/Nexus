@@ -2829,6 +2829,16 @@ pub struct RadioStatus {
     /// rest of that over's period (`Engine::set_tune_for`). Absent when false.
     #[serde(default, skip_serializing_if = "is_false")]
     pub tune_over_refused: bool,
+    /// The Tune power, in percent, a Tune left the radio on because its own power was not known and
+    /// so could not be given back (`Engine::left_at_the_tune_power`): shown beside Tune until a power
+    /// is set. Absent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tune_left_at_pct: Option<u8>,
+    /// The Tune now on, or one of the last seconds, went out at the power set on the radio though a
+    /// Tune power is set: Nexus cannot set this radio's (`Engine::tuned_at_the_radios_own_power`).
+    /// Shown beside Tune. Absent when false.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub tune_power_not_settable: bool,
     /// While the radio reports a tuner and the licence refuses the radio's own ATU carrier at the
     /// transmit dial (this MHz) though it allows the section's emission (`Engine::atu_tune_gate`):
     /// an ATU press keys nothing, and the note beside the ATU says why. Absent otherwise.

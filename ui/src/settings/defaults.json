@@ -317,6 +317,7 @@
   "jttyMessageStyle": "contest",
   "jttyRxAutoArm": true,
   "jttySerial": 1,
+  "keepSetPower": false,
   "keyboardModem": "psk",
   "launchAtLogin": false,
   "licenseClass": "open",

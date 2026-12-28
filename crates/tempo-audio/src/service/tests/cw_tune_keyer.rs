@@ -683,3 +683,98 @@ fn a_tune_outside_cw_says_nothing_about_cw() {
     assert!(state.tuning_keyed, "control: the tune keyed");
     assert_eq!(engine.lock().unwrap().cw_keyer_error(), None);
 }
+
+/// ⛔ A WINKEYER'S CARRIER IS HELD TO THE TUNE POWER TOO: on a radio that cannot say its power that
+/// power goes out before the key, and one that does not take it is not keyed, by PTT nor by the keyer.
+#[cfg(all(target_os = "linux", feature = "serial"))]
+#[test]
+fn a_winkeyer_tune_goes_out_at_the_tune_power_or_not_at_all() {
+    // …except on a radio with no power setting to send one to: its set is not available, and its list
+    // names none.
+    const LIST: &str = "1\n1\n0\n0 0 0 0 0 0 0\n0 0 0 0 0 0 0\n0 0\n0 0\n0\n0\n0\n0\n0\n0\n\
+                        0x0\n0x0\n0x0\n0x0\n0x0\n0x0\n";
+    for answer in [None, Some("RPRT -9\n"), Some("RPRT -11\n")] {
+        let takes = answer.is_none();
+        let wire = winkeyer::Wire::new();
+        let port = wire.port.clone();
+        let engine = tune_engine("winkeyer", move |s| {
+            s.winkeyer_port = port;
+            s.tune_power_pct = Some(10);
+        });
+        let (addr, log) = logging_rigctld(move |l| match l {
+            "l RFPOWER" => Some("RPRT -11\n".to_string()),
+            "\\dump_state" => Some(LIST.to_string()),
+            _ if l.starts_with("L RFPOWER") => answer.map(str::to_string),
+            _ => None,
+        });
+        let (mut state, mut rig) = (loop_state_for(&engine), Rig::rigctld(&addr));
+        let mut backend = MockBackend::new();
+        let mut t = 1_000.0;
+        let mut run = |n: u32| {
+            for _ in 0..n {
+                t += 50.0;
+                step(&mut state, &engine, &mut backend, &mut rig, t);
+            }
+        };
+        run(4);
+        engine.lock().unwrap().set_tune(true);
+        run(10);
+        let lines = log.lock().unwrap().clone();
+        let at = |line: &str| lines.iter().position(|l| l == line);
+        let down = last_key_immediate(&wire.sent()) == Some(true);
+        if takes {
+            let power = at("L RFPOWER 0.100");
+            assert!(
+                power.is_some() && power < at("T 1"),
+                "power first: {lines:?}"
+            );
+            assert!(down, "premise: the keyer keys the carrier");
+        } else {
+            let has_none = answer == Some("RPRT -11\n");
+            let keyed = at("T 1").is_some();
+            assert_eq!((keyed, down), (has_none, has_none), "{answer:?}: {lines:?}");
+        }
+    }
+}
+
+/// …and a radio on a keying line alone, with no CAT, is keyed by both as before: nobody can set its power.
+#[cfg(all(target_os = "linux", feature = "serial"))]
+#[test]
+fn a_winkeyer_tune_without_cat_goes_out_at_the_radios_own_power() {
+    use crate::control_line::fake_ports;
+    const PORT: &str = "/dev/tempo-test-winkeyer-tune-line-only";
+    fake_ports::install(PORT);
+    let wire = winkeyer::Wire::new();
+    let port = wire.port.clone();
+    let engine = tune_engine("winkeyer", move |s| {
+        s.winkeyer_port = port;
+        s.tune_power_pct = Some(10);
+        s.rig_model = 0;
+        s.ptt_method = "rts".into();
+        s.ptt_serial_port = PORT.into();
+    });
+    let mut state = loop_state_for(&engine);
+    state.applied = Transport::from_settings(engine.lock().unwrap().settings());
+    let mut rig = Rig::serial(PORT, crate::rig::SerialLine::Rts);
+    let mut backend = MockBackend::new();
+    let mut t = 1_000.0;
+    let mut run = |n: u32| {
+        for _ in 0..n {
+            t += 50.0;
+            step(&mut state, &engine, &mut backend, &mut rig, t);
+        }
+    };
+    run(4);
+    engine.lock().unwrap().set_tune(true);
+    run(10);
+    assert!(fake_ports::state(PORT).rts, "the line keys");
+    assert_eq!(last_key_immediate(&wire.sent()), Some(true), "the keyer");
+    assert!(
+        engine
+            .lock()
+            .unwrap()
+            .snapshot()
+            .radio
+            .tune_power_not_settable
+    );
+}

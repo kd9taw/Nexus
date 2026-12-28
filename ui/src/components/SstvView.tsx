@@ -1830,7 +1830,7 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
       // skipped entirely when the setting is blank, which is the shipped behaviour unchanged.
       // A power command that fails must not block a send.
       if (!powerTouched.current && txPowerPct != null) {
-        await setRfPower(Math.min(100, Math.max(0, Math.round(txPowerPct))) / 100).catch(() => {})
+        await setRfPower(Math.min(100, Math.max(0, Math.round(txPowerPct))) / 100, true).catch(() => {})
       }
       // ⭐ THE AFFIRMATION HAS TO TRAVEL. `Engine::sstv_send` re-burns the plate into the
       // pixels it is handed unless this flag is set, so the COMPUTED form of the same

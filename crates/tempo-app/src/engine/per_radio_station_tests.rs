@@ -319,8 +319,8 @@ fn a_radio_without_caps_of_its_own_takes_the_stricter_never_uncapped() {
 
 /// ★ THE TRANSMIT CEILING IS THE RADIO IN USE'S. Radio A's digital cap is 80 %, radio B's 30 %:
 /// the `set_rf_power` chokepoint holds each radio to its own, and a level commanded on radio A is
-/// brought down to radio B's cap on the loop's next tick after a switch, before anything is keyed
-/// on B, even with nothing read back from B yet.
+/// never commanded to radio B. B is brought down to its own cap by its first reading, and one that
+/// cannot read its power out gets nothing until a mode is chosen.
 #[test]
 fn the_tx_power_ceiling_is_the_bound_radios_own_cap() {
     let mut e = Engine::new("KD9TAW", "EN52", 0);
@@ -340,13 +340,242 @@ fn the_tx_power_ceiling_is_the_bound_radios_own_cap() {
     assert_eq!(e.rf_power(), Some(0.8), "radio A: its own cap");
 
     // A's level, then a switch to B with nothing read back from B.
-    e.rig_rf_power = None;
+    e.observe_rig_power(0.8);
     e.set_active_radio(b);
+    assert_eq!((e.rf_power(), e.rig_rf_power), (None, None));
     assert_eq!(
         e.rf_power_to_command(),
-        Some((0.3, true)),
+        None,
         "radio A's 80 % is never commanded to radio B"
     );
+    e.set_operating_mode("digital", false);
+    assert_eq!(e.rf_power_to_command(), None, "nor a cap it may be under");
+    e.observe_rig_power(0.2);
+    assert_eq!(e.rf_power_to_command(), None, "under its cap: its own");
+    e.observe_rig_power(0.9);
+    assert_eq!(e.rf_power_to_command(), Some((0.3, true)), "over it");
+    e.set_active_radio(0);
+    e.rf_power_cannot_be_read();
+    assert_eq!(e.rf_power_to_command(), None, "never known: not raised");
+    e.set_operating_mode("digital", false);
+    assert_eq!(e.rf_power_to_command(), Some((0.8, false)), "a mode chosen");
+}
+
+/// ⛔ "KEEP MY RF POWER WHEN THE BAND OR MODE CHANGES" IS EACH RADIO'S OWN, AND NEVER GOES ON BY ITSELF
+/// (#707): an amplifier can be overdriven by it. A station from before it has it off; a radio added
+/// while radio A has it on starts without it; a switch brings each radio's own; and a radio given
+/// another model loses it, by the form of the radio in use and by another radio's edit alike.
+/// CONTROL: a save that leaves the model alone keeps it.
+#[test]
+fn keeping_the_set_power_is_each_radios_own_and_never_starts_by_itself() {
+    assert!(old_file().radios.iter().all(|r| !r.keep_set_power));
+    assert!(!old_file().keep_set_power);
+    let mut e = Engine::new("KD9TAW", "EN52", 0);
+    e.settings.ensure_radio_profiles();
+    let form = |e: &mut Engine, change: &dyn Fn(&mut Settings)| {
+        let mut s = e.settings().clone();
+        change(&mut s);
+        e.apply_settings(s);
+    };
+    form(&mut e, &|s| s.rig_model = 1035);
+    form(&mut e, &|s| s.keep_set_power = true);
+    let b = e.add_radio();
+    let on = |e: &Engine| {
+        let r = &e.settings.radios;
+        (
+            e.settings.keep_set_power,
+            r[0].keep_set_power,
+            r[1].keep_set_power,
+        )
+    };
+    assert_eq!(on(&e), (true, true, false), "a radio added beside it");
+    e.set_active_radio(b);
+    assert_eq!(on(&e), (false, true, false), "radio B in use");
+    let edit = page_edit(&e, b, &[("rigModel", 1035.into())]);
+    e.update_radio_profile(b, edit).unwrap();
+    let edit = page_edit(&e, b, &[("keepSetPower", true.into())]);
+    e.update_radio_profile(b, edit).unwrap();
+    assert_eq!(on(&e), (true, true, true), "radio B's own switch");
+    e.set_active_radio(0);
+
+    form(&mut e, &|s| s.cw_wpm = 22);
+    assert_eq!(on(&e), (true, true, true), "CONTROL: another save");
+    let edit = page_edit(&e, b, &[("rigModel", 1042.into())]);
+    e.update_radio_profile(b, edit).unwrap();
+    assert_eq!(on(&e), (true, true, false), "radio B is another model now");
+    form(&mut e, &|s| s.rig_model = 1042);
+    assert_eq!(on(&e), (false, false, false), "and so is radio A");
+    form(&mut e, &|s| s.rig_model = 1035);
+    assert_eq!(on(&e), (false, false, false), "nor back by the old model");
+}
+
+/// ⛔ THE HELD POWER IS THE OPERATOR'S OWN SET, FOR THE RADIO IN USE (#707). Every other road writes
+/// the commanded power beside it: a tune's reading, a mode's limit on entry and over a reading, a
+/// Remote change of radio, SSTV's own power. Another program only lowers it. It goes with a change
+/// of radio, there and back too, and with a radio that does not answer.
+#[test]
+fn only_the_operators_own_set_is_held() {
+    let mut e = Engine::new("KD9TAW", "EN52", 0);
+    e.settings.ensure_radio_profiles();
+    let b = e.add_radio();
+    e.set_operating_mode("phone", false);
+    type Road = fn(&mut Engine);
+    let roads: [(&str, Road); 5] = [
+        ("a tune's reading", |e| {
+            assert!(e.adopt_rig_power(0.9));
+        }),
+        ("a radio over the limit", |e| {
+            e.settings.max_power_phone = Some(0.7);
+            e.observe_rig_power(1.0);
+            assert_eq!(e.rf_power_to_command(), Some((0.7, true)));
+            e.settings.max_power_phone = None;
+        }),
+        ("a mode's limit", |e| {
+            e.settings.max_power_digital = Some(0.8);
+            e.set_operating_mode("digital", false);
+            e.set_operating_mode("phone", false);
+        }),
+        ("a Remote change of radio", |e| e.carry_rf_power(0.9)),
+        ("SSTV's own", |e| e.set_rf_power_once(0.9)),
+    ];
+    for (what, road) in roads {
+        e.power_lost_with_the_link();
+        road(&mut e);
+        assert_eq!(e.held_rf_power(), None, "{what}: made none");
+        e.set_rf_power(0.3);
+        road(&mut e);
+        assert_eq!(e.held_rf_power(), Some(0.3), "{what}: moved none");
+    }
+    e.tci_set_drive(20).unwrap();
+    assert_eq!(e.held_rf_power(), Some(0.2), "a program lowers it");
+    assert!(e.tci_set_drive(50).is_err());
+    assert_eq!(e.held_rf_power(), Some(0.2), "and never raises it");
+
+    // Under the limit in force, and itself again outside it.
+    e.set_rf_power(0.6);
+    e.settings.max_power_phone = Some(0.4);
+    assert_eq!(e.held_rf_power(), Some(0.4));
+    e.settings.max_power_phone = None;
+    assert_eq!(e.held_rf_power(), Some(0.6));
+
+    e.set_active_radio(b);
+    assert_eq!(e.held_rf_power(), None, "radio B");
+    e.set_active_radio(0);
+    assert_eq!(e.held_rf_power(), None, "and back");
+    e.set_rf_power(0.6);
+    e.power_lost_with_the_link();
+    assert_eq!(e.held_rf_power(), None, "a lost link");
+}
+
+/// A POWER SET AND NOT SENT YET IS FOR THE RADIO IT WAS SET ON (#707): it goes with a change of
+/// radio, there and back too.
+#[test]
+fn a_waiting_power_goes_with_its_radio() {
+    let mut e = Engine::new("KD9TAW", "EN52", 0);
+    e.settings.ensure_radio_profiles();
+    let b = e.add_radio();
+    e.set_operating_mode("phone", false);
+    for set in [Engine::set_rf_power, Engine::set_rf_power_once] {
+        set(&mut e, 0.6);
+        assert!(e.take_rf_power_asked(), "CONTROL");
+        assert!(!e.take_rf_power_asked(), "once");
+        set(&mut e, 0.6);
+        e.set_active_radio(b);
+        assert!(!e.take_rf_power_asked(), "radio B");
+        set(&mut e, 0.6);
+        e.set_active_radio(0);
+        assert!(!e.take_rf_power_asked(), "and back");
+    }
+}
+
+/// WHERE A TUNE LEFT THE RADIO IS SAID until a power is set, the radio reads another, or it is changed
+/// (#707). Not while the tune is on, nor of another band or mode, and an answer of 0 % is no reading.
+#[test]
+fn where_a_tune_left_the_radio_is_said_until_it_is_known_better() {
+    let left = |e: &mut Engine| {
+        e.left_at_the_tune_power(0.1);
+        let r = e.snapshot().radio;
+        assert_eq!((r.tune_left_at_pct, r.rf_power), (Some(10), Some(0.1)));
+    };
+    let mut e = Engine::new("KD9TAW", "EN52", 0);
+    e.settings.ensure_radio_profiles();
+    let b = e.add_radio();
+    e.set_operating_mode("phone", false);
+    e.set_frequency(14.250, "20m", "USB");
+    assert_eq!(e.snapshot().radio.tune_left_at_pct, None, "CONTROL");
+    type Road = fn(&mut Engine);
+    let ends: [(&str, Road); 4] = [
+        ("the slider", |e| e.set_rf_power(0.1)),
+        ("SSTV's own", |e| e.set_rf_power_once(0.4)),
+        ("a knob", |e| e.observe_rig_power(0.6)),
+        ("a change of radio", |e| {
+            e.set_active_radio(e.settings.active_radio ^ 1);
+        }),
+    ];
+    assert_eq!((e.settings.active_radio, b), (0, 1), "premise");
+    for (what, end) in ends {
+        e.rf_power = None;
+        e.rig_rf_power = None;
+        left(&mut e);
+        end(&mut e);
+        assert_eq!(e.snapshot().radio.tune_left_at_pct, None, "{what}");
+    }
+    e.rf_power = None;
+    e.rig_rf_power = None;
+    left(&mut e);
+    e.observe_rig_power(0.1);
+    e.observe_rig_power(0.0);
+    e.power_lost_with_the_link();
+    assert_eq!(e.snapshot().radio.tune_left_at_pct, Some(10), "still there");
+    // On another band, or in another mode, the radio can be on more: nothing is said of it there.
+    e.rig_rf_power = None;
+    for away in [false, true] {
+        if away {
+            e.request_sideband_override(Some("FM"));
+        } else {
+            e.set_frequency(18.130, "17m", "USB");
+        }
+        let r = e.snapshot().radio;
+        assert_eq!((r.tune_left_at_pct, r.rf_power), (None, None), "{away}");
+        e.set_frequency(14.250, "20m", "USB");
+        e.request_sideband_override(None);
+        let r = e.snapshot().radio;
+        assert_eq!((r.tune_left_at_pct, r.rf_power), (Some(10), Some(0.1)));
+    }
+    e.tuning = true;
+    assert_eq!(e.snapshot().radio.tune_left_at_pct, None, "while tuning");
+}
+
+/// THAT A TUNE WENT OUT AT THE POWER SET ON THE RADIO IS SAID while it is on, however long, and for some
+/// seconds from its key where it was a short one (#707); a new press, and another radio, end it.
+#[test]
+fn a_tune_at_the_radios_own_power_is_said_during_it_and_a_little_after() {
+    let mut e = Engine::new("KD9TAW", "EN52", 0);
+    e.settings.ensure_radio_profiles();
+    e.add_radio();
+    e.set_license_class("extra");
+    e.set_operating_mode("phone", false);
+    e.set_frequency(14.250, "20m", "USB");
+    let said = |e: &Engine| e.snapshot().radio.tune_power_not_settable;
+    assert!(!said(&e), "CONTROL");
+    e.set_tune(true);
+    assert!(e.tuning(), "premise");
+    e.tuned_at_the_radios_own_power();
+    assert!(said(&e), "during it");
+    e.set_tune(false);
+    assert!(said(&e), "a short one, still readable");
+    e.set_tune(true);
+    assert!(!said(&e), "a new press answers anew");
+
+    let long_ago = Instant::now().checked_sub(Duration::from_secs(TUNED_UNSET_SECS + 1));
+    e.tuned_unset_at = Some(long_ago.expect("the clock is that old"));
+    assert!(said(&e), "a long tune, to its end");
+    e.set_tune(false);
+    assert!(!said(&e), "and no longer");
+
+    e.tuned_at_the_radios_own_power();
+    e.set_active_radio(1);
+    assert!(!said(&e), "another radio");
 }
 
 /// ★ A KEYER PICKED IN THE CW COCKPIT SURVIVES THE NEXT SAVE. The cockpit's keyer pick writes the

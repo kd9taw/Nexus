@@ -359,12 +359,7 @@ impl Engine {
         } else {
             projected.rf_power_ceiling()
         };
-        let power_limit = (ceiling < 1.0).then(|| {
-            self.rf_power
-                .or(self.rig_rf_power)
-                .unwrap_or(ceiling)
-                .min(ceiling)
-        });
+        let power_limit = (ceiling < 1.0).then(|| self.rf_power_under(ceiling));
         if power_limit.is_some_and(|p| !p.is_finite() || !(0.0..=1.0).contains(&p)) {
             return Err(Reason::ReadingUnavailable);
         }
@@ -495,12 +490,7 @@ impl Engine {
         let follow_frequency = plan.follow_frequency;
         let projected = plan.selection.settings();
         let ceiling = projected.rf_power_ceiling();
-        let power_limit = (ceiling < 1.0).then(|| {
-            self.rf_power
-                .or(self.rig_rf_power)
-                .unwrap_or(ceiling)
-                .min(ceiling)
-        });
+        let power_limit = (ceiling < 1.0).then(|| self.rf_power_under(ceiling));
         if power_limit.is_some_and(|p| !p.is_finite() || !(0.0..=1.0).contains(&p)) {
             return Err(Reason::ReadingUnavailable);
         }

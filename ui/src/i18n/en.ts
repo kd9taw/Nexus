@@ -9686,9 +9686,12 @@ export const EN = {
   'settings.rigControl.subRead.label': 'Read the sub receiver',
   'settings.rigControl.subRead.hint':
     "For a radio with a second receiver. On request only (the default): an IC-9700's sub receiver is read only when you press Read on its SUB row, because each read briefly switches the radio to the sub band and back. Slowly: it is also read every few seconds while the dial is still, and the front panel flicks to the sub band and back each time. Off: Nexus never reads the sub receiver. A radio that reads its sub receiver without switching to it, such as the IC-7610, is read continuously unless this is Off.",
+  'settings.power.keepSet.label': "Keep my RF power when the band or mode changes",
+  'settings.power.keepSet.hint': "For this radio. An FT-991 or FT-991A can bring back the power it last had on a band or in a mode. With this on, Nexus sends the power you set with the slider in Nexus again, or your power limit where that is lower, about a second after the change and never while you transmit. Turning it on sends nothing. After a start, a change of radio or a lost connection, set the power once in Nexus; until then the radio's own stands. With this off, the radio's own power stands and Nexus shows it, except that Nexus sets the radio to your power limit when you enter a mode that has one, which can also raise it.",
+  'settings.power.keepSet.amplifier': "This does not protect an amplifier. For about a second after a change, and in an FT8 or FT4 period that starts right after it, the radio transmits with its own power, which can be higher than yours. And where the radio kept a lower power for a band, Nexus replaces it with yours, and that can overdrive the amplifier. Leave this off unless the amplifier can take that power on every band.",
   'settings.digital.tunePower.label': 'Tune power (%)',
   'settings.digital.tunePower.hint':
-    "The power a tune-up keys at — leave it empty and Nexus never touches your power, which is what it does today. It can only turn the rig DOWN, never up: it keys at whichever is lower, this or the power you are already running, so 50 % here while you run 25 % still tunes at 25 %. On a 100 W rig, 10 % is about 10 W — enough for an antenna tuner, kind to a loop.",
+    "The power a tune-up keys at. Leave it empty and Nexus never touches your power. Tune goes out at this or at the power you are running, whichever is lower. Where Nexus does not know that one, the radio stays on this one (a line beside Tune says so). It does nothing on a radio whose power Nexus cannot set. On a 100 W rig, 10 % is about 10 W.",
   'settings.digital.tunePower.flexHint':
     "With the Flex native client, Tune is the radio's own carrier at the tune power set in SmartSDR ({{pct}} % now). Nexus writes no power for it, so this setting does not apply there.",
   'settings.digital.tunePower.flexHintNoValue':
@@ -13695,6 +13698,10 @@ export const EN = {
     "The radio's transmit timeout is off. If Nexus or the network fails during a tune, nothing will end the carrier. Set a transmit timeout in SmartSDR.",
   'operate.strip.tune.radioRefused':
     "Tune keys nothing here: the radio's own carrier would be outside your CW privileges on this frequency.",
+  'operate.strip.tune.leftAt':
+    'Tune left the radio at {{pct}} %: set your RF power',
+  'operate.strip.tune.powerNotSettable':
+    "Tune goes out at the radio's own power: Nexus cannot set it",
   'operate.strip.tune.overRefused':
     "Tune keys nothing while a transmit period is on the air with Split Operation on: the radio may be transmitting from a moved frequency. Press Tune again after it.",
   'operate.strip.tune.toneRefused':
