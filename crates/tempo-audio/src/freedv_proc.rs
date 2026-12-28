@@ -157,7 +157,8 @@ pub enum Received {
     /// Heard under the signal. **Nobody has checked it**, and it can be the call of the station
     /// before, also when [`Status::in_sync`] never went off. `uncertain` is the
     /// [`Status::call_uncertain`] of the same answer. A later status that has it speaks of this text
-    /// as well.
+    /// as well, and when that goes off again the doubt stays: only the same call, heard again without
+    /// it, takes that away.
     Heard { text: String, uncertain: bool },
     /// The last answer to each frame.
     Status(Status),
