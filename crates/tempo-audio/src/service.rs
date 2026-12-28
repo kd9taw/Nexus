@@ -12600,7 +12600,7 @@ impl RadioLoop {
             && !rig.keyed
             && !self.station_keyed(now)
             // …nor between two words of a CW message: it is one transmission, as in the poll.
-            && !(now < self.cw_keying_until + CW_WORD_GAP_MS && engine_lock(engine).cw_sending())
+            && (now >= self.cw_keying_until + CW_WORD_GAP_MS || !engine_lock(engine).cw_sending())
         {
             self.write_xit(engine, rig);
         }
