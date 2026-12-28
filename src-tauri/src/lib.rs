@@ -59483,6 +59483,44 @@ mod repeater_search_tests {
         assert_eq!(pc.asked(), 2);
     }
 
+    /// A list this PC read before stays on the screen, marked old, when RepeaterBook refuses and
+    /// while it is left alone: the state that was refused and the one not asked for.
+    #[test]
+    fn older_lists_stay_while_repeaterbook_is_left_alone() {
+        for why in [RbFailure::RateLimited(0), TOKEN_REJECTED] {
+            let pc = Fixture::with_token(Err(why.clone()))
+                .cache("rb_55.json", 8 * DAY, RB_EXPORT)
+                .cache("rb_17.json", 8 * DAY, RB_EXPORT);
+            for when in ["refused", "within the wait"] {
+                let r = pc.search(EN52).expect("a search");
+                assert!(rows(&r) > EN52_MACHINES, "{why}, {when}");
+                assert_eq!(lists(&r)[0], ("repeaterbook".into(), true), "{why}, {when}");
+                assert_eq!(r["missingStates"], serde_json::json!([]), "{why}, {when}");
+            }
+            assert_eq!(pc.asked(), 1, "{why}: asked within the wait");
+        }
+    }
+
+    /// Why RepeaterBook refused is one line in the Connections log, in its own words and without
+    /// the token.
+    #[test]
+    fn a_refusal_is_logged_with_its_reason_and_without_the_token() {
+        for why in [RbFailure::RateLimited(0), TOKEN_REJECTED] {
+            CONN_SEEN.with(|s| *s.borrow_mut() = Some(Vec::new()));
+            let pc = Fixture::with_token(Err(why.clone()));
+            pc.search(EN52).expect("a search");
+            pc.search(EN52).expect("within the wait");
+            let log = CONN_SEEN.with(|s| s.take()).expect("kept above");
+            let line = (
+                "RepeaterBook".to_string(),
+                "info".to_string(),
+                why.to_string(),
+            );
+            assert_eq!(log, [line]);
+            assert!(!format!("{log:?}").contains(&pc.token));
+        }
+    }
+
     /// Two states RepeaterBook always fails for cost those two and not the twelve others: a state
     /// that answered in between says that it does answer.
     #[test]
