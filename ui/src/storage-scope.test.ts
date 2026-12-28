@@ -556,6 +556,9 @@ const SHARED = [
   // computer like the Flex DAX note above.
   'nexus.phone.yaesuTuneNote',
   'nexus.freqMarkers.changed',
+  // "The Logbook's saved columns or filters changed" (features/logbookHost): the main window's Logbook and the
+  // Logbook's own window each hear the other's save as a `storage` event. The whole mechanism between the two.
+  'nexus.logbook.changed',
   'nexus.waterfall.detached',
   'nexus.waterfall.gain',
   'nexus.waterfall.palette',

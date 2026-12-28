@@ -1996,6 +1996,8 @@ export const EN = {
   },
 
   // The hand-log form. Its boxes show no sample values; the hints that are words are here.
+  'logbook.popOut.label': '⧉ Pop out',
+  'logbook.popOut.title': "Open the Logbook in its own window. A right-click on a screen's button at the top opens that screen's window too, without leaving the one you are on.",
   'logbook.form.open': 'Log QSO',
   'logbook.form.close': 'Close',
   'logbook.field.call.label': 'Call',
@@ -17839,6 +17841,8 @@ export const EN = {
   'frame.areas.aria': 'Areas',
   'frame.clubBoard.off': 'Club band board — turn contest mode on (the switch on the Contest screen) to open it',
   'frame.sections.aria': '{{area}} sections',
+  'frame.popOut.none': "{{screen}} has no window of its own",
+  'frame.popOut.failed': "Could not open {{screen}} in its own window",
   'frame.areaMenu.last': 'last opened',
   'frame.networks.soon': 'Networks — its screens arrive in a later version',
   'frame.now.title': 'Now — the band, who hears you, what you need and the live feeds',

@@ -356,6 +356,146 @@ mod tests {
         assert_eq!(mode(&e), "JTTY", "the modem, not the PSK sub-mode");
     }
 
+    /// ⭐ THE STATUS NAMES THE PHONE MODE OF THE SAME MOMENT. A window that logs a contact by hand
+    /// takes the band and the frequency from the snapshot and must not take SSB or FM from an older
+    /// read of the settings. So the first snapshot after a change says it: a settings save, there and
+    /// back, and a repeater tuned.
+    #[test]
+    fn the_status_names_the_phone_mode_at_once() {
+        let mut e = station();
+        let mode = |e: &Engine| e.snapshot().radio.phone_mode;
+        assert_eq!(mode(&e), "ssb", "control: the default");
+        for want in ["fm", "ssb"] {
+            let mut s = e.settings().clone();
+            s.phone_mode = want.into();
+            e.apply_settings(s);
+            assert_eq!(mode(&e), want);
+        }
+        e.repeater_tune(146.94, "minus", 0, 0.0).unwrap();
+        let radio = e.snapshot().radio;
+        assert_eq!(
+            (radio.band.as_str(), radio.phone_mode.as_str()),
+            ("2m", "fm")
+        );
+    }
+
+    /// ⭐ IN PHONE THE STATUS NAMES THE MODE NEXUS PUTS THE RADIO IN, NOT THE SAVED ONE. The saved
+    /// phone mode is SSB or FM and does not move when a mode is picked in the Mode panel, when a
+    /// band change ends FM, or while an FM channel or a satellite holds the radio; a contact logged
+    /// by hand went in on it. Every way to a phone mode, with the word the radio is commanded beside
+    /// what the log form is told.
+    #[test]
+    fn in_phone_the_status_names_the_mode_the_radio_is_put_in() {
+        use tempo_core::doppler::{DownlinkClass, Transponder};
+        fn save(e: &mut Engine, mode: &str) {
+            let mut s = e.settings().clone();
+            s.phone_mode = mode.into();
+            e.apply_settings(s);
+        }
+        fn is(e: &Engine, what: &str, radio: &str, log: &str) {
+            assert_eq!(e.rig_mode_effective(), radio, "{what}: the radio");
+            assert_eq!(e.snapshot().radio.phone_mode, log, "{what}: the log form");
+        }
+        let phone = |mhz: f64, band: &str| {
+            let mut e = station();
+            e.set_operating_mode("phone", false);
+            e.set_frequency(mhz, band, "USB");
+            e
+        };
+
+        // The Mode panel. Remote's choice has its own test, through its own road.
+        let mut e = phone(144.3, "2m");
+        is(&e, "to begin with", "USB", "ssb");
+        for (pick, radio, log) in [
+            (Some("FM"), "FM", "fm"),
+            (Some("AM"), "AM", "am"),
+            (Some("LSB"), "LSB", "ssb"),
+            (None, "USB", "ssb"),
+        ] {
+            e.request_sideband_override(pick);
+            is(&e, &format!("{pick:?} picked"), radio, log);
+        }
+        save(&mut e, "fm");
+        is(&e, "FM in Settings", "FM", "fm");
+        e.request_sideband_override(Some("USB"));
+        is(&e, "USB picked over it", "USB", "ssb");
+        e.request_sideband_override(Some("AM"));
+        is(&e, "AM picked over it", "AM", "am");
+
+        // A band change ends the pick.
+        e.set_frequency(7.2, "40m", "LSB");
+        is(&e, "40 m after an AM pick, FM in Settings", "LSB", "ssb");
+
+        // A repeater, then HF: the saved FM stays and the radio does not.
+        let mut e = phone(144.3, "2m");
+        e.repeater_tune(146.94, "minus", 0, 0.0).unwrap();
+        is(&e, "a repeater", "FM", "fm");
+        e.set_frequency(14.25, "20m", "USB");
+        assert_eq!(e.settings().phone_mode, "fm", "control: still saved");
+        is(&e, "20 m after a repeater", "USB", "ssb");
+
+        // A memory writes the saved mode, then tunes.
+        save(&mut e, "fm");
+        e.set_frequency(145.5, "2m", "USB");
+        is(&e, "an FM memory", "FM", "fm");
+        save(&mut e, "ssb");
+        e.set_frequency(144.3, "2m", "USB");
+        is(&e, "an SSB memory", "USB", "ssb");
+
+        // An FM channel Phone keeps from the SSTV screen.
+        let mut e = station();
+        e.sstv_tune(144.5, "2m", "FM");
+        e.set_operating_mode_keeping_dial("phone", true, true);
+        is(&e, "Phone from the SSTV screen", "FM", "fm");
+
+        // Satellites: the bird's mode, whatever is saved.
+        let bird = |saved: &str, class| {
+            let mut e = phone(144.3, "2m");
+            save(&mut e, saved);
+            let t = Transponder::channel(145_850_000, 436_795_000);
+            e.set_sat_transponder(Some(("a bird".into(), 0, t)));
+            e.sat_tune_nominal(class, 1_000_000);
+            e
+        };
+        is(&bird("ssb", DownlinkClass::Fm), "an FM bird", "FM", "fm");
+        is(&bird("fm", DownlinkClass::Usb), "an SSB bird", "USB", "ssb");
+
+        // An image being sent puts the radio on a data word; the phone mode is the one it was.
+        for (pick, radio, log) in [
+            (None, "PKTUSB", "ssb"),
+            (Some("FM"), "PKTFM", "fm"),
+            (Some("AM"), "PKTUSB", "am"),
+        ] {
+            let mut e = phone(144.3, "2m");
+            e.request_sideband_override(pick);
+            e.set_sstv_sending(true);
+            is(&e, &format!("an image over {pick:?}"), radio, log);
+        }
+    }
+
+    /// A mode turned at the radio itself is read back and shown, and is not taken up: Nexus still
+    /// commands its own, and that is the one the log form gets.
+    #[test]
+    fn a_mode_turned_at_the_radio_is_read_back_and_not_the_status_phone_mode() {
+        let mut e = station();
+        e.set_operating_mode("phone", false);
+        e.set_frequency(144.3, "2m", "USB");
+        e.observe_rig_mode("FM".into());
+        let radio = e.snapshot().radio;
+        assert_eq!(radio.rig_mode.as_deref(), Some("FM"), "known, and shown");
+        assert_eq!(e.rig_mode_effective(), "USB");
+        assert_eq!(radio.phone_mode, "ssb");
+    }
+
+    /// A status from a station older than the field still reads, and says nothing rather than SSB.
+    #[test]
+    fn a_status_without_the_phone_mode_reads_as_not_said() {
+        let mut v = serde_json::to_value(station().snapshot().radio).unwrap();
+        assert!(v.as_object_mut().unwrap().remove("phoneMode").is_some());
+        let radio: crate::dto::RadioStatus = serde_json::from_value(v).unwrap();
+        assert_eq!(radio.phone_mode, "");
+    }
+
     /// JTTY keeps no dial memory, and above all never writes a JTTY dial into PSK's: both modems
     /// are the Keyboard section, and its (band, section) cell is PSK's. PSK on 14.0712, JTTY
     /// tuned off its frequency, then PSK again comes back to 14.0712, and JTTY to 14.090.
