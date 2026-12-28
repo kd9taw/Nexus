@@ -69,7 +69,7 @@ it, and pop it out into a window of its own.
 **The radio's own scope (opt-in).** Tick **RF scope** in ⊞ Panels to show the radio's panadapter
 beside the waterfall. On it, the last slot's FT8 and FT4 decodes are tagged at their real
 frequencies (the dial plus their offset), the RX and TX offsets are drawn as green and red lines,
-and the frequencies your licence class may not transmit data on are tinted. It only shows: a click
+and the frequencies your license class may not transmit data on are tinted. It only shows: a click
 on it tunes nothing, and 🔒 TX LOCKED still decides whether you may transmit.
 
 **Waterfall gestures.** RX and TX are two separate cursors, and the click that

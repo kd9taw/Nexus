@@ -221,7 +221,7 @@ pub fn check_pack_metadata(m: &Value) -> Result<(), StreetError> {
         || !has("source_date")
     {
         return Err(StreetError::archive(
-            "the pack's metadata lacks its licence notice or its source",
+            "the pack's metadata lacks its license notice or its source",
         ));
     }
     Ok(())

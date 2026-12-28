@@ -71,7 +71,7 @@ When a program asks for PTT, Nexus checks these guards first. It refuses the key
 
 - while **Other programs may key transmit** is off;
 - while **Enable TX** is off in Nexus: turn TX on in Nexus first;
-- outside your **licence privileges**. Nexus cannot hear where in the sideband the program puts
+- outside your **license privileges**. Nexus cannot hear where in the sideband the program puts
   its audio, so everything from the dial to 3 kHz above it (below it on LSB) must be inside your
   privileges for the mode. On 28.3–28.5 MHz a Novice or Technician may send only CW and
   single-sideband voice, so there Nexus does not let other programs key at all;
@@ -98,7 +98,7 @@ Uploads and lookups ▸ Connections**, the **CAT broker** lane) with its reason.
 ## 4. Roads around Nexus: no Nexus transmit guards
 
 These reach the radio without going through Nexus, so **none of Nexus's transmit guards apply
-to them**: not Enable TX, not your licence privileges, and Stop TX in Nexus does not know about
+to them**: not Enable TX, not your license privileges, and Stop TX in Nexus does not know about
 them.
 
 - **The direct address.** With more than one radio, the sharing section also shows each
@@ -193,7 +193,7 @@ not yet offer the flrig connection fldigi prefers; it is being built.
 ### VarAC
 
 - Run Nexus in the **Digital** section: VARA is a data mode under the rules, and Nexus's
-  licence gate judges it as one.
+  license gate judges it as one.
 - In VarAC's rig control, choose its **rigctld** connection and give it the address from
   Settings. Do not let VarAC start a rigctld of its own.
 - Leave keying to VarAC through that connection. Do not set the VARA modem to VOX or a serial

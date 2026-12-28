@@ -94,7 +94,7 @@ the port and **Find TCI server**.
 ## Transmitting
 
 Every Nexus transmit safeguard applies on this connection as on any other: TX
-must be on, **Stop TX** ends what is on the air at once, and your licence and
+must be on, **Stop TX** ends what is on the air at once, and your license and
 power limits hold. Transmitting has been tried against a simulated SDR program
 only, so try it into a dummy load first.
 
