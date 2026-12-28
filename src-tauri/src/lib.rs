@@ -37626,9 +37626,15 @@ fn set_sideband_override(
 
 /// FreeDV inside Nexus as Phone's mode, or off. Receive only.
 #[tauri::command(async)]
-fn select_freedv(state: State<'_, SharedEngine>, on: bool) -> Result<AppSnapshot, String> {
+fn select_freedv(
+    state: State<'_, SharedEngine>,
+    on: bool,
+    seen_receiver: Option<String>,
+) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
+    let seen = eng.retune_from_a_screen(seen_receiver.as_deref());
     eng.select_freedv(on);
+    eng.retune_seen_on(seen);
     Ok(eng.snapshot())
 }
 

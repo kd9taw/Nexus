@@ -255,7 +255,7 @@ function worded(error: unknown): never {
  *  could not be made again. */
 export const RETUNES: ReadonlySet<string> = new Set([
   'aprs_tune', 'click_tci_spot', 'freq_marker_qsy', 'js8_hop_answer', 'js8_qsy_to_centre', 'pick_band',
-  'repeater_tune', 'set_area', 'set_frequency', 'set_mode', 'set_operating_mode', 'set_sat_transponder',
+  'repeater_tune', 'select_freedv', 'set_area', 'set_frequency', 'set_mode', 'set_operating_mode', 'set_sat_transponder',
   'set_sideband_override', 'set_split', 'set_tier', 'sstv_tune', 'sstv_tune_on_open', 'sstv_tune_recall',
   'tune_channel', 'work_spot', 'work_spot_recall',
 ])
