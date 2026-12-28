@@ -20,6 +20,8 @@ mod fm_tests;
 mod handoff_tests;
 #[path = "rig_level_tests.rs"]
 mod level_tests;
+#[path = "rig_plain_word_tests.rs"]
+mod plain_word_tests;
 #[path = "rig_release_tests.rs"]
 mod release_tests;
 
@@ -319,6 +321,17 @@ pub(crate) fn retuning_peer(
             _ => "RPRT -1\n".into(),
         }
     })
+}
+
+/// An IC-746PRO behind Hamlib, as a `retuning_peer` answer: a DATA mode goes out, and reads back, as
+/// its plain one, and the radio takes its DATA flag sent raw.
+pub(crate) fn plain_reading(line: &str, state: &mut RadioState) -> Option<String> {
+    if line.starts_with("+\\send_raw") {
+        return Some("send_raw:\nSend raw answer: 0xfe 0xfe 0xe0 0x66 0xfb 0xfd\nRPRT 0\n".into());
+    }
+    let word = line.strip_prefix("M PKT")?.split(' ').next()?;
+    state.mode = word.into();
+    Some("RPRT 0\n".into())
 }
 
 pub(crate) fn filtering_peer(

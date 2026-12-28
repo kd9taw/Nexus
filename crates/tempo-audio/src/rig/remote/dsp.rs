@@ -54,7 +54,9 @@ impl Rig {
             if self.keyed {
                 return Err(Reason::StationBusy);
             }
-            if self.remote_reported_position(permission)? != expected_position {
+            if self.remote_reported_position(expected_position.mode(), permission)?
+                != expected_position
+            {
                 return Err(Reason::ContextChanged);
             }
             if self.remote_read_receiver_dsp(expected, permission)?.0 != expected {
@@ -78,7 +80,8 @@ impl Rig {
             {
                 return Err(Reason::HardwareUnconfirmed);
             }
-            let after_position = self.remote_reported_position(permission)?;
+            let after_position =
+                self.remote_reported_position(expected_position.mode(), permission)?;
             if after_position != expected_position {
                 return Err(Reason::HardwareUnconfirmed);
             }

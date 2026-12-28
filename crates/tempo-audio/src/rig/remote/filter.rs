@@ -22,7 +22,8 @@ impl Rig {
             if self.keyed {
                 return Err(Reason::StationBusy);
             }
-            if self.remote_reported_position(permission)? != expected {
+            // As read (""): a width is never set in a DATA mode, below.
+            if self.remote_reported_position("", permission)? != expected {
                 return Err(Reason::ContextChanged);
             }
             let (mode, before_width) = self.read_mode_passband();
@@ -47,7 +48,7 @@ impl Rig {
             if mode.as_deref() != Some(expected.mode()) || after_width != Some(width) {
                 return Err(Reason::HardwareUnconfirmed);
             }
-            let after = self.remote_reported_position(permission)?;
+            let after = self.remote_reported_position("", permission)?;
             if after != expected {
                 return Err(Reason::HardwareUnconfirmed);
             }

@@ -19,7 +19,9 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use tempo_app::remote_control::{Completion, Reason, Revocation, WritePermission};
 use tempo_app::test_ports::launch_port;
+use tempo_audio::rig::remote::{Position, Retune};
 use tempo_audio::rig::Rig;
 
 mod common;
@@ -44,7 +46,8 @@ struct Radio {
     fault: Fault,
     /// The next `1A 06` is lost on the way.
     lose_one: bool,
-    /// Operating mode byte (`01` USB, `03` CW) and the DATA flag.
+    /// The dial (CI-V digits), the operating mode byte (`00` LSB, `01` USB, `03` CW) and the DATA flag.
+    dial: [u8; 5],
     mode: u8,
     data: bool,
     /// Every frame received, from the command byte to the last data byte, in hex.
@@ -64,7 +67,11 @@ impl Radio {
                 self.data = *on == 1;
                 vec![0xfb]
             }
-            [0x03] => vec![0x03, 0x00, 0x40, 0x07, 0x14, 0x00],
+            [0x03] => [&[0x03], &self.dial[..]].concat(),
+            [0x05, dial @ ..] if dial.len() == 5 => {
+                self.dial.copy_from_slice(dial);
+                vec![0xfb]
+            }
             [0x04] => vec![0x04, self.mode, 0x01],
             [0x06, mode, ..] => {
                 self.mode = *mode;
@@ -72,7 +79,7 @@ impl Radio {
                 vec![0xfb]
             }
             [0x1c, 0x00] => vec![0x1c, 0x00, 0x00],
-            [0x05, ..] | [0x07, ..] | [0x0f, ..] | [0x1c, 0x00, _] => vec![0xfb],
+            [0x07, ..] | [0x0f, ..] | [0x1c, 0x00, _] => vec![0xfb],
             _ => vec![0xfa],
         })
     }
@@ -89,6 +96,7 @@ fn fake_ic746pro(listener: TcpListener, fault: Fault) -> Arc<Mutex<Radio>> {
     let radio = Arc::new(Mutex::new(Radio {
         fault,
         lose_one: false,
+        dial: [0x00, 0x40, 0x07, 0x14, 0x00],
         mode: 0x01,
         data: false,
         heard: Vec::new(),
@@ -295,4 +303,60 @@ fn a_radio_without_the_command_is_soon_driven_as_before() {
         rig.ptt(true).expect("the key");
         rig.ptt(false).expect("the unkey");
     }
+}
+
+/// Remote changes band on FT8, leaves it for Phone and CW and comes back, seven of seven, each begun
+/// once Hamlib reads the radio itself again (`USB`, not the `PKTUSB` it was last told). CONTROL: a
+/// radio turned to LSB by hand is not taken for one on FT8.
+#[test]
+fn remote_leaves_ft8_and_comes_back_through_hamlib() {
+    let Some((_daemon, mut rig, radio)) = station(Fault::None) else {
+        return;
+    };
+    let retune = |rig: &mut Rig, from: (u64, &str), to: (u64, &str)| {
+        let until = Instant::now() + Duration::from_secs(20);
+        let (authority, native) = (Revocation::default(), Revocation::default());
+        let permit = authority.permit(until).unwrap();
+        let receipt = Completion::guarded(permit.clone());
+        let permission = WritePermission::new(permit, native.permit(until).unwrap(), receipt);
+        let at = |(hz, mode)| Position::new(hz, mode).unwrap();
+        rig.remote_retune(Retune::new(at(from), at(to)), &permission)
+            .map(|read| assert_eq!(read.position(), &at(to)))
+    };
+    let read_afresh = |rig: &mut Rig, word: &str| {
+        let until = Instant::now() + Duration::from_secs(5);
+        while rig.read_mode().as_deref() != Some(word) {
+            assert!(Instant::now() < until, "premise: Hamlib reads {word}");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    let ft8 = "PKTUSB";
+    set_until_taken(&mut rig, ft8);
+    let mut at = (14_074_000, ft8);
+    let mut refused = Vec::new();
+    for to in [
+        (7_074_000, ft8),
+        (7_127_800, "LSB"),
+        (7_074_000, ft8),
+        (14_074_000, ft8),
+        (14_030_000, "CW"),
+        (14_074_000, ft8),
+        (14_150_000, "USB"),
+    ] {
+        read_afresh(&mut rig, at.1.trim_start_matches("PKT"));
+        if let Err(reason) = retune(&mut rig, at, to) {
+            refused.push((at, to, reason));
+            // The next step starts from there either way.
+            rig.set_mode(to.1, -1).unwrap();
+            rig.set_freq(to.0).unwrap();
+        }
+        assert_eq!(radio.lock().unwrap().data, to.1 == ft8, "{to:?}");
+        at = to;
+    }
+    assert!(refused.is_empty(), "{refused:?}");
+
+    radio.lock().unwrap().mode = 0x00;
+    read_afresh(&mut rig, "LSB");
+    let turned = retune(&mut rig, (at.0, ft8), (7_074_000, ft8));
+    assert_eq!(turned.unwrap_err(), Reason::ContextChanged);
 }

@@ -7942,3 +7942,55 @@ fn only_an_ic746pro_on_hamlib_is_sent_the_data_flag() {
         assert_eq!(lines(&t), want(None), "{conn}");
     }
 }
+
+/// REMOTE LEAVES FT8 ON AN IC-746PRO: another band, Phone, CW, and FT8 again, each applied, DATA on
+/// in FT8 and off outside it. Hamlib reads its `PKTUSB` as `USB`, so Remote found a mode it did not
+/// expect and refused every step that began on FT8, for good.
+#[test]
+fn remote_changes_band_and_leaves_ft8_on_an_ic746pro() {
+    use tempo_app::remote_control::Outcome;
+    let (mut b, flag) = ic746pro_bench(SplitMode::None, false, 0);
+    let store = std::env::temp_dir()
+        .join(format!("nexus-ic746pro-remote-{}", std::process::id()))
+        .join("settings.json");
+    {
+        let mut e = b.engine.lock().unwrap();
+        b.state.remote_radio_id = Some(e.settings().active_radio);
+        e.configure_remote_settings_store(store.clone());
+        e.set_tx_enabled(false);
+    }
+    let authority = tempo_app::remote_control::Revocation::default();
+    let mut refused = Vec::new();
+    for step in [
+        "40m", "15m", "20m", "phone", "digital", "cw", "digital", "40m", "phone",
+    ] {
+        // Long enough for the loop to have judged a word that reads back otherwise.
+        let _ = b.ticks(3_000);
+        let receipt = {
+            let permit = authority.permit(Instant::now() + Duration::from_secs(600));
+            let mut e = b.engine.lock().unwrap();
+            let cat = e.remote_monitor_observation().radio.readings.cat.unwrap();
+            let link = cat.connection_generation;
+            match step {
+                "40m" => e.queue_remote_frequency(7.074, step, "USB", link, permit.unwrap()),
+                "15m" => e.queue_remote_frequency(21.074, step, "USB", link, permit.unwrap()),
+                "20m" => e.queue_remote_frequency(14.074, step, "USB", link, permit.unwrap()),
+                _ => e.queue_remote_mode(step, true, link, permit.unwrap()),
+            }
+        }
+        .expect(step);
+        let _ = b.ticks(200);
+        if !matches!(receipt.outcome(), Outcome::Applied { .. }) {
+            refused.push((step, receipt.outcome()));
+            continue;
+        }
+        let word = b.engine.lock().unwrap().settings().rig_mode();
+        assert_eq!(
+            flag.lock().unwrap().on,
+            word.starts_with("PKT"),
+            "{step}: {word}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(store.parent().unwrap());
+    assert!(refused.is_empty(), "{refused:?}");
+}

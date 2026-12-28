@@ -37,7 +37,11 @@ impl Rig {
         permission: &WritePermission,
     ) -> Result<Readback, Reason> {
         let result = (|| {
-            if self.remote_idle_position(permission)?.position != expected {
+            if self
+                .remote_idle_position_as(expected.mode(), permission)?
+                .position
+                != expected
+            {
                 return Err(Reason::ContextChanged);
             }
             match &self.ptt_mode {
@@ -59,7 +63,7 @@ impl Rig {
             }
             // As on the native path, only a successful release clears belief.
             self.keyed = false;
-            let after = self.remote_idle_position(permission)?;
+            let after = self.remote_idle_position_as(expected.mode(), permission)?;
             if after.position != expected {
                 return Err(Reason::HardwareUnconfirmed);
             }
