@@ -37,8 +37,8 @@ fn a_key_just_after_an_xit_goes_out_with_it() {
                 e.request_xit(xit);
                 match section {
                     "phone" => e.set_ptt(true),
-                    "cw" => drop(e.send_cw("E")),
-                    _ => drop(e.set_tune(true)),
+                    "cw" => e.send_cw("E"),
+                    _ => e.set_tune(true),
                 }
             }
             s.tick(20.0);
