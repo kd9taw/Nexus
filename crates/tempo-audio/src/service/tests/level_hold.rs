@@ -2562,8 +2562,10 @@ fn no_tune_gives_back_the_power_of_elsewhere(mode: bool) {
             s.run(wait);
             assert_eq!(s.on_radio().0, 0.3, "premise, {what}: its own there");
             assert_eq!(s.press_tune(), [0.1], "{what}");
-            assert_eq!(s.on_radio().0, 0.1, "{what}: {:?}", s.power_writes());
-            assert_eq!(s.said_left_at(), Some(10), "{what}");
+            // The operator's own set is theirs on every band.
+            let (then, said) = if set { (0.8, None) } else { (0.1, Some(10)) };
+            assert_eq!(s.on_radio().0, then, "{what}: {:?}", s.power_writes());
+            assert_eq!(s.said_left_at(), said, "{what}");
             // The operator's next set goes out, the value sent last too.
             s.eng().set_rf_power(0.9);
             s.run(3_000.0);
@@ -2808,8 +2810,9 @@ fn a_mode_key_on_the_radio_ends_the_power_read_before_it() {
         s.run(10_000.0);
         assert_eq!(s.press_tune(), [0.1], "{model}, {set}");
         let w = s.power_writes();
-        assert_eq!(s.on_radio().0, 0.1, "{model}, {set}: {w:?}");
-        assert_eq!(s.said_left_at(), Some(10), "{model}, {set}");
+        let (then, said) = if set { (0.8, None) } else { (0.1, Some(10)) };
+        assert_eq!(s.on_radio().0, then, "{model}, {set}: {w:?}");
+        assert_eq!(s.said_left_at(), said, "{model}, {set}");
     }
 }
 

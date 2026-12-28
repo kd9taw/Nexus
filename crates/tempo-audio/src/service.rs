@@ -24747,10 +24747,10 @@ impl RadioLoop {
                 let level = if self.keeps_set_power(&eng) {
                     eng.level_after_a_tune(read.or(last), self.power_hold.unsettled())
                 } else {
-                    // ⛔ Nor is a power of another band or mode known here, the operator's either, on a
-                    // radio that says its own and did not now, nor since it came here.
+                    // ⛔ Nor is a power read in another band or mode known here, on a radio that says
+                    // its own and did not now, nor since it came here. The operator's own set is.
                     let elsewhere = self.power_known_at.as_ref() != Some(&self.level_place());
-                    if asks && self.power_said && elsewhere {
+                    if asks && self.power_said && elsewhere && eng.rf_power_is_the_radios_own() {
                         eng.forget_rf_power();
                     }
                     eng.rf_power()
