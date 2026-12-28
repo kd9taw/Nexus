@@ -140,8 +140,21 @@ fn a_contest_is_scored_by_the_rules_of_the_year_it_starts_in() {
         } else {
             q["ex"] = wire(&fields(event)).into();
         }
-        let q: WireQso = serde_json::from_value(q).expect("a wire row");
+        let mut q: WireQso = serde_json::from_value(q).expect("a wire row");
+        // One under last year's rules, by its date, in the same journal: a host opened again
+        // starts this year's club without it.
+        (q.seq, q.when) = (2, now() - 40 * DAY);
         host.fd_club_merge(0, &q).expect("merged");
+        (q.seq, q.when) = (1, now());
+        host.fd_club_merge(0, &q).expect("merged");
+        host.fd_club_journal().unwrap().sync().expect("on disk");
+        let mut host = engine(&dir, event);
+        host.fd_host_start(dir.join(format!("club-{id}.jsonl")))
+            .expect("the club starts again");
+        let held: Vec<u64> = (host.fd_club_log().unwrap().rows().iter())
+            .map(|r| r.seq)
+            .collect();
+        assert_eq!(held, [1], "{id}: the club's own year");
         let board = host.fd_board_snapshot().expect("a board");
         let meta: Value = serde_json::from_str(&build_meta(&board, now())).unwrap();
         assert_eq!(meta["rules_year"], year(soon), "{id}: the scoreboard");
