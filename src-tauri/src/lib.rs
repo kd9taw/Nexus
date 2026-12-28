@@ -58325,6 +58325,7 @@ fn set_repeaterbook_token(token: String) -> Result<(), String> {
     entry
         .set_password(token.trim())
         .map_err(|e| format!("couldn't save to the system keychain: {e}"))?;
+    with_directory_tries(rb_token_saved);
     conn_log("RepeaterBook", "ok", "API token saved to the OS keychain");
     Ok(())
 }
@@ -58362,19 +58363,57 @@ fn write_repeater_cache(name: &str, body: &str) {
     }
 }
 
+use propagation::live::repeaterbook::Failure as RbFailure;
+
 /// Last fetch attempt per directory query (unix secs) — the refresh throttle. Keyed by the
 /// query: a RepeaterBook state id ("17"), an RSGB square's cache name ("rsgb_IO83.json").
 static RB_LAST_TRY: std::sync::Mutex<Option<std::collections::HashMap<String, i64>>> =
     std::sync::Mutex::new(None);
 
-fn directory_throttle_ok(query: &str, now: i64) -> bool {
+type DirectoryTries = std::collections::HashMap<String, i64>;
+
+/// [`RB_LAST_TRY`]'s entries for RepeaterBook as a whole, beside its states' own: it is asked for
+/// no state while one of them waits ([`rb_stop`]).
+const RB_LIMITED: &str = "repeaterbook 429";
+const RB_REFUSED: &str = "repeaterbook refused";
+
+fn with_directory_tries<R>(f: impl FnOnce(&mut DirectoryTries) -> R) -> R {
     let mut g = RB_LAST_TRY.lock().unwrap_or_else(|e| e.into_inner());
-    let map = g.get_or_insert_with(std::collections::HashMap::new);
-    let ok = now - map.get(query).copied().unwrap_or(0) >= RB_STATE_THROTTLE_SECS;
+    f(g.get_or_insert_with(DirectoryTries::new))
+}
+
+fn directory_waits(tries: &DirectoryTries, query: &str, now: i64) -> bool {
+    now - tries.get(query).copied().unwrap_or(0) < RB_STATE_THROTTLE_SECS
+}
+
+fn directory_throttle_ok(tries: &mut DirectoryTries, query: &str, now: i64) -> bool {
+    let ok = !directory_waits(tries, query, now);
     if ok {
-        map.insert(query.to_string(), now);
+        tries.insert(query.to_string(), now);
     }
     ok
+}
+
+/// RepeaterBook refused, or does not answer: no state is asked for until the retry throttle has
+/// passed, or the longer wait a 429 named (its API terms: back off at once, honour Retry-After).
+fn rb_stop(tries: &mut DirectoryTries, why: &RbFailure, now: i64) {
+    match why {
+        RbFailure::RateLimited(secs) => tries.insert(
+            RB_LIMITED.into(),
+            now + (secs - RB_STATE_THROTTLE_SECS).max(0),
+        ),
+        _ => tries.insert(RB_REFUSED.into(), now),
+    };
+}
+
+fn rb_waits(tries: &DirectoryTries, now: i64) -> bool {
+    directory_waits(tries, RB_LIMITED, now) || directory_waits(tries, RB_REFUSED, now)
+}
+
+/// A token was saved: what the one before it, or none, was refused is asked again at once. A 429's
+/// wait stays, since that is about how often this PC asks.
+fn rb_token_saved(tries: &mut DirectoryTries) {
+    tries.retain(|query, _| query == RB_LIMITED || query.starts_with("rsgb_"));
 }
 
 /// One search row: one MACHINE after the merge (propagation::repeaters::merge_nearby), as the
@@ -58430,8 +58469,9 @@ struct RepeaterSearchResult {
     coverage_gap: Option<&'static str>,
     /// States this search PLANNED to read but heard nothing from (2-letter codes), so
     /// a short list can say which directory is absent instead of reading as "there are
-    /// no repeaters near you" (#241). Empty on a complete search and on the hearham
-    /// path, which is one global feed rather than per-state exports.
+    /// no repeaters near you" (#241): all of them when RepeaterBook refused the operator's own
+    /// token or did not answer. Empty on a complete search, and with no token and nothing from
+    /// RepeaterBook, when the list is hearham's.
     missing_states: Vec<String>,
     /// A UK origin whose RSGB list could not be read (a failure, or a payload in a shape this
     /// build cannot read: the endpoint is a BETA). The rows are hearham's alone, and the panel
@@ -58463,10 +58503,14 @@ trait RepeaterDirectories {
     fn store(&self, name: &str, body: &str);
     /// May this directory query be fetched now? Asking records the attempt.
     fn may_fetch(&self, query: &str, now: i64) -> bool;
+    /// Is RepeaterBook left alone for now ([`rb_stop`])? No state is then asked for.
+    fn rb_waits(&self, now: i64) -> bool;
+    /// RepeaterBook refused, or does not answer ([`rb_stop`], from the moment it did).
+    fn rb_stop(&self, why: &RbFailure);
     /// One state's export through the Nexus proxy (no token on this side).
-    fn repeaterbook_proxy(&self, state_id: &str) -> Result<String, String>;
+    fn repeaterbook_proxy(&self, state_id: &str) -> Result<String, RbFailure>;
     /// One state's export straight from RepeaterBook, under the operator's own token.
-    fn repeaterbook(&self, token: &str, state_id: &str) -> Result<String, String>;
+    fn repeaterbook(&self, token: &str, state_id: &str) -> Result<String, RbFailure>;
     fn rsgb(&self, square: &str) -> Result<String, String>;
     fn hearham(&self) -> Result<String, String>;
 }
@@ -58491,12 +58535,18 @@ impl RepeaterDirectories for LiveDirectories {
         write_repeater_cache(name, body)
     }
     fn may_fetch(&self, query: &str, now: i64) -> bool {
-        directory_throttle_ok(query, now)
+        with_directory_tries(|t| directory_throttle_ok(t, query, now))
     }
-    fn repeaterbook_proxy(&self, state_id: &str) -> Result<String, String> {
+    fn rb_waits(&self, now: i64) -> bool {
+        with_directory_tries(|t| rb_waits(t, now))
+    }
+    fn rb_stop(&self, why: &RbFailure) {
+        with_directory_tries(|t| rb_stop(t, why, now_unix()))
+    }
+    fn repeaterbook_proxy(&self, state_id: &str) -> Result<String, RbFailure> {
         propagation::live::repeaterbook::fetch_state_proxy(state_id)
     }
-    fn repeaterbook(&self, token: &str, state_id: &str) -> Result<String, String> {
+    fn repeaterbook(&self, token: &str, state_id: &str) -> Result<String, RbFailure> {
         propagation::live::repeaterbook::fetch_state(token, state_id)
     }
     fn rsgb(&self, square: &str) -> Result<String, String> {
@@ -58532,7 +58582,8 @@ fn search_rows(machines: Vec<propagation::repeaters::Machine>) -> Vec<RepeaterSe
 /// - **RepeaterBook** (US origins): state exports — through the operator's own token when one
 ///   is stored, else through the Nexus proxy (rb.hamradiotools.io, the centralized model: the
 ///   app token lives server-side only). Cached TTL 7d, per-state throttle, stale cache on
-///   failure/429. Its rows stay on this PC: they reach this panel and nothing else.
+///   failure/429; a refusal or a second failure ends the requests, for every state ([`rb_stop`]).
+///   Its rows stay on this PC: they reach this panel and nothing else.
 /// - **hearham**: every search (one global feed, cached 7d), the floor under the others. Only a
 ///   payload that reads as its list is cached ([`hearham_list`]); when it cannot be read while
 ///   another directory answered, `hearham_unavailable` says so.
@@ -58600,6 +58651,10 @@ fn search_directories(
         // itself complete while a whole state's repeaters are absent (#241).
         let mut fetches: Vec<rpt::StateFetch> = Vec::new();
         let mut last_err = String::new();
+        // No further state is asked for at 2: a refusal is that at once; a request that only
+        // failed counts one, so one state's passing error does not cost the others, and a server
+        // that hangs costs two waits of 30 s, not one per state.
+        let mut failures = if dirs.rb_waits(now) { 2 } else { 0 };
         for st in &states {
             let cache_name = format!("rb_{st}.json");
             let cached = dirs.cached(&cache_name);
@@ -58610,7 +58665,7 @@ fn search_directories(
                 cached
                     .as_ref()
                     .map(|c| (c.body.clone(), c.fetched_utc, false))
-            } else if dirs.may_fetch(st, now) {
+            } else if failures < 2 && dirs.may_fetch(st, now) {
                 // A stored personal token goes straight to RepeaterBook; otherwise the
                 // Nexus proxy (which holds the app token server-side + an edge cache).
                 let fetched = if token.is_empty() {
@@ -58624,7 +58679,15 @@ fn search_directories(
                         Some((b, now, false))
                     }
                     Err(e) => {
-                        last_err = e;
+                        last_err = e.to_string();
+                        failures += if matches!(e, RbFailure::Other(_)) {
+                            1
+                        } else {
+                            2
+                        };
+                        if failures >= 2 {
+                            dirs.rb_stop(&e);
+                        }
                         // Failure/429/dormant proxy → serve whatever cache exists, stale.
                         cached
                             .as_ref()
@@ -58660,6 +58723,11 @@ fn search_directories(
             // No RepeaterBook list at all, so nothing to say about the states it was not
             // asked about.
             rb_beyond.clear();
+            // The operator's own token was to read them, so the panel names them. Without one the
+            // list is hearham's, as it says.
+            if !token.is_empty() {
+                missing_states = cov.missing;
+            }
             if !last_err.is_empty() {
                 // Every state failed with no cache (e.g. the proxy is dormant pre-approval):
                 // hearham carries the search; log the RB reason for the Connections panel.
@@ -58745,8 +58813,11 @@ fn search_directories(
         Some(r) => rpt::merge_route(&layers, r),
         None => rpt::merge_nearby(&layers, origin, radius),
     };
-    // Judged on what's inside the radius, and only for a list that is hearham's alone.
-    let coverage_gap = if lists.iter().all(|l| l.source == RepeaterSource::Hearham) {
+    // Judged on what's inside the radius, and only for a list that is hearham's alone, with no
+    // token stored that could not be used this time.
+    let coverage_gap = if missing_states.is_empty()
+        && lists.iter().all(|l| l.source == RepeaterSource::Hearham)
+    {
         let records: Vec<rpt::RepeaterRecord> = machines.iter().map(|m| m.record.clone()).collect();
         rpt::missing_major_band(&records)
     } else {
@@ -59014,16 +59085,25 @@ mod repeater_search_tests {
     /// What a proxy or a server answers as a success when it is not the list.
     const ERROR_PAGE: &str = "<html><body>502 Bad Gateway</body></html>";
 
+    fn other(why: &str) -> RbFailure {
+        RbFailure::Other(why.into())
+    }
+
     /// One PC's directories: what its cache holds, and what each directory answers.
     struct Fixture {
         token: String,
         cache: RefCell<HashMap<String, (i64, String)>>,
         hearham: Result<String, String>,
-        repeaterbook: Result<String, String>,
-        proxy: Result<String, String>,
+        repeaterbook: Result<String, RbFailure>,
+        /// RepeaterBook's answer to the first state asked, when it is not `repeaterbook`'s.
+        first: RefCell<Option<RbFailure>>,
+        proxy: Result<String, RbFailure>,
         rsgb: Result<String, String>,
         /// Every directory query fetched, in order.
         fetched: RefCell<Vec<String>>,
+        /// The retry throttle, its clock at `now`.
+        tries: RefCell<DirectoryTries>,
+        now: std::cell::Cell<i64>,
     }
 
     impl Fixture {
@@ -59034,10 +59114,13 @@ mod repeater_search_tests {
                 token: String::new(),
                 cache: RefCell::new(HashMap::new()),
                 hearham: hearham.map(str::to_string).map_err(str::to_string),
-                repeaterbook: Err("RepeaterBook: not asked in this test".into()),
-                proxy: Err("RepeaterBook: this build has no proxy client key".into()),
+                repeaterbook: Err(other("RepeaterBook: not asked in this test")),
+                first: RefCell::new(None),
+                proxy: Err(other("RepeaterBook: this build has no proxy client key")),
                 rsgb: Err("RSGB: not reachable in this test".into()),
                 fetched: RefCell::new(Vec::new()),
+                tries: RefCell::new(DirectoryTries::new()),
+                now: std::cell::Cell::new(NOW),
             }
         }
         fn cache(self, name: &str, age_secs: i64, body: &str) -> Self {
@@ -59050,8 +59133,28 @@ mod repeater_search_tests {
             self.cache.borrow().get(name).map(|(_, b)| b.clone())
         }
         fn search(&self, origin: (f64, f64)) -> Result<serde_json::Value, String> {
-            search_directories(self, NOW, origin, MI50, None)
+            self.route(origin, None)
+        }
+        fn route(
+            &self,
+            origin: (f64, f64),
+            to: Option<(f64, f64)>,
+        ) -> Result<serde_json::Value, String> {
+            search_directories(self, self.now.get(), origin, MI50, to)
                 .map(|r| serde_json::to_value(r).expect("the result serializes"))
+        }
+        /// A PC with a stored token, hearham's list, and RepeaterBook answering `rb` each time.
+        fn with_token(rb: Result<String, RbFailure>) -> Self {
+            Fixture {
+                token: "rbuapp_test".into(),
+                repeaterbook: rb,
+                ..Fixture::new(Ok(HEARHAM_EN52))
+            }
+        }
+        /// The requests RepeaterBook has had.
+        fn asked(&self) -> usize {
+            let sent = self.fetched.borrow();
+            sent.iter().filter(|q| q.starts_with("rb ")).count()
         }
     }
 
@@ -59073,17 +59176,26 @@ mod repeater_search_tests {
                 .borrow_mut()
                 .insert(name.into(), (NOW, body.into()));
         }
-        fn may_fetch(&self, _query: &str, _now: i64) -> bool {
-            true
+        fn may_fetch(&self, query: &str, now: i64) -> bool {
+            directory_throttle_ok(&mut self.tries.borrow_mut(), query, now)
         }
-        fn repeaterbook_proxy(&self, state_id: &str) -> Result<String, String> {
+        fn rb_waits(&self, now: i64) -> bool {
+            rb_waits(&self.tries.borrow(), now)
+        }
+        fn rb_stop(&self, why: &RbFailure) {
+            rb_stop(&mut self.tries.borrow_mut(), why, self.now.get())
+        }
+        fn repeaterbook_proxy(&self, state_id: &str) -> Result<String, RbFailure> {
             self.fetched.borrow_mut().push(format!("proxy {state_id}"));
             self.proxy.clone()
         }
-        fn repeaterbook(&self, token: &str, state_id: &str) -> Result<String, String> {
+        fn repeaterbook(&self, token: &str, state_id: &str) -> Result<String, RbFailure> {
             assert_eq!(token, self.token, "the stored token, as stored");
             self.fetched.borrow_mut().push(format!("rb {state_id}"));
-            self.repeaterbook.clone()
+            match self.first.take() {
+                Some(e) => Err(e),
+                None => self.repeaterbook.clone(),
+            }
         }
         fn rsgb(&self, square: &str) -> Result<String, String> {
             self.fetched.borrow_mut().push(format!("rsgb {square}"));
@@ -59190,10 +59302,7 @@ mod repeater_search_tests {
 
         let mut refused = Fixture::new(Ok(HEARHAM_EN52));
         refused.token = "rbuapp_refused".into();
-        refused.repeaterbook = Err(
-            "RepeaterBook: token rejected — check the token in Settings ▸ Uploads and lookups ▸ Confirmations"
-                .into(),
-        );
+        refused.repeaterbook = Err(RbFailure::Refused("RepeaterBook: token rejected"));
         let r = refused.search(EN52).expect("a refused token");
         assert_eq!(rows(&r), EN52_MACHINES);
         assert_eq!(lists(&r), [("hearham".to_string(), false)]);
@@ -59225,6 +59334,104 @@ mod repeater_search_tests {
             ]
         );
         assert_ne!(r["hearhamUnavailable"], true);
+    }
+
+    /// The first row of [`HEARHAM_EN52`], alone.
+    const ONE_ON_70CM: &str = r#"[{"id": 535, "callsign": "W9DXN", "latitude": 41.8875, "longitude": -89.4261, "city": "Dixon, IL USA", "group": "IRLP", "internet_node": "4350", "mode": "FM", "encode": "114.80", "decode": "114.80", "frequency": 444800000, "offset": 5000000, "description": "", "power": "unknown", "operational": 1, "restriction": ""}]"#;
+    const BOSTON: (f64, f64) = (42.36, -71.06);
+    const ORLANDO: (f64, f64) = (28.54, -81.38);
+    const TOKEN_REJECTED: RbFailure = RbFailure::Refused("RepeaterBook: token rejected");
+    fn timed_out() -> RbFailure {
+        other("RepeaterBook: request timed out — try again shortly")
+    }
+
+    /// RepeaterBook's API terms: back off at once on a 429, and no retry of a refused token. One
+    /// refusal ends the search's requests, and the next searches send none until the wait is over,
+    /// for the states not asked and for another place too.
+    #[test]
+    fn a_refusal_ends_the_requests_of_this_search_and_the_next() {
+        for why in [RbFailure::RateLimited(0), TOKEN_REJECTED] {
+            let pc = Fixture::with_token(Err(why.clone()));
+            pc.route(BOSTON, Some(ORLANDO)).expect("a route");
+            assert_eq!(pc.asked(), 1, "{why}: the search goes on asking");
+            pc.now.set(NOW + RB_STATE_THROTTLE_SECS - 1);
+            pc.route(BOSTON, Some(ORLANDO)).expect("the route again");
+            pc.search(EN52).expect("another place");
+            assert_eq!(pc.asked(), 1, "{why}: a later search asks within the wait");
+            // CONTROL: after the wait it is asked again.
+            pc.now.set(NOW + RB_STATE_THROTTLE_SECS);
+            pc.search(EN52).expect("after the wait");
+            assert_eq!(pc.asked(), 2, "{why}: never asked again");
+        }
+    }
+
+    /// A longer wait named by the 429 is kept to; a shorter one does not shorten the throttle.
+    #[test]
+    fn the_wait_a_429_names_is_kept_to() {
+        for (named, wait) in [(3600, 3600), (60, RB_STATE_THROTTLE_SECS)] {
+            let pc = Fixture::with_token(Err(RbFailure::RateLimited(named)));
+            pc.search(EN52).expect("a search");
+            pc.now.set(NOW + wait - 1);
+            pc.search(BOSTON).expect("within the wait");
+            assert_eq!(pc.asked(), 1, "asked within the {named} s it named");
+            pc.now.set(NOW + wait);
+            pc.search(BOSTON).expect("after the wait");
+            assert_eq!(pc.asked(), 2);
+        }
+    }
+
+    /// One state's passing error costs that state alone. A second is RepeaterBook not answering:
+    /// at 30 s a state, a route of 14 would wait for seven minutes.
+    #[test]
+    fn one_timeout_costs_one_state_and_a_second_ends_the_requests() {
+        let mut pc = Fixture::with_token(Ok(RB_EXPORT.into()));
+        pc.first = RefCell::new(Some(timed_out()));
+        let r = pc.route(BOSTON, Some(ORLANDO)).expect("a route");
+        assert_eq!(pc.asked(), 14, "the other states are still asked");
+        assert_eq!(r["missingStates"].as_array().map(Vec::len), Some(1));
+
+        let pc = Fixture::with_token(Err(timed_out()));
+        pc.route(BOSTON, Some(ORLANDO)).expect("a route");
+        pc.route(BOSTON, Some(ORLANDO)).expect("the route again");
+        assert_eq!(pc.asked(), 2);
+    }
+
+    /// A corrected token is used at once, not after the wait the refused one earned; a 429 still
+    /// holds, whatever token is stored.
+    #[test]
+    fn a_saved_token_is_tried_at_once_but_not_against_a_429() {
+        for (why, asked) in [(TOKEN_REJECTED, 2), (RbFailure::RateLimited(0), 1)] {
+            let pc = Fixture::with_token(Err(why.clone()));
+            pc.search(EN52).expect("a search");
+            rb_token_saved(&mut pc.tries.borrow_mut());
+            pc.search(EN52).expect("with the new token");
+            assert_eq!(pc.asked(), asked, "{why}");
+        }
+    }
+
+    /// With a token stored and no state read, the panel is told which states are missing, now and
+    /// while RepeaterBook is left alone, and is not told to add the token it has. With no token
+    /// RepeaterBook was never part of the search, and nothing is said.
+    #[test]
+    fn a_search_repeaterbook_refused_whole_names_its_states() {
+        let named = |r: &serde_json::Value| r["missingStates"].as_array().map_or(0, Vec::len);
+        for why in [RbFailure::RateLimited(0), TOKEN_REJECTED, timed_out()] {
+            let mut pc = Fixture::with_token(Err(why.clone()));
+            // One machine, on 70 cm: a list with no 2 m in it.
+            pc.hearham = Ok(ONE_ON_70CM.into());
+            for _ in 0..2 {
+                let r = pc.search(EN52).expect("a search");
+                assert_eq!(r["missingStates"], serde_json::json!(["WI", "IL"]), "{why}");
+                assert_eq!(rows(&r), 1);
+                assert_eq!(r["coverageGap"], serde_json::Value::Null, "{why}");
+            }
+            let r = pc.route(BOSTON, Some(ORLANDO)).expect("a route");
+            assert_eq!(named(&r), 14, "{why}");
+        }
+        let none = Fixture::new(Ok(ONE_ON_70CM));
+        let r = none.search(EN52).expect("no token");
+        assert_eq!(named(&r), 0);
+        assert_eq!(r["coverageGap"], "2 m");
     }
 
     /// A UK search asks RSGB first; when its list cannot be read, hearham's machines are listed and

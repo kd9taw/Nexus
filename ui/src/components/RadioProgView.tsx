@@ -1261,8 +1261,9 @@ export function RadioProgView({ myGrid, catOk = false, onOpenSettings }: Props) 
             </div>
           )}
           {/* A state the search planned but never heard from. Said out loud, because a
-              short list is otherwise indistinguishable from a quiet area (#241). */}
-          {result && result.missingStates.length > 0 && (
+              short list is otherwise indistinguishable from a quiet area (#241). With nothing
+              shown it is said in the list's place instead (below), unless hearham's note is. */}
+          {result && result.missingStates.length > 0 && (shown.length > 0 || result.hearhamUnavailable) && (
             <div className="rp-note" role="status">
               <T
                 k="program.missingStates"
@@ -1551,12 +1552,19 @@ export function RadioProgView({ myGrid, catOk = false, onOpenSettings }: Props) 
               <p className="aw-empty">
                 {/* Two whole sentences, not one with an "FM " fragment spliced in: where the
                     mode word sits in the sentence is the translator's to decide. Never "No
-                    repeaters" while hearham's list is missing: the area is not known to be empty. */}
+                    repeaters" while hearham's list or a state of RepeaterBook's is missing: the
+                    area is not known to be empty. */}
                 {result.hearhamUnavailable ? (
                   <T
                     k="program.hearham.unavailable"
                     tags={{ b: <strong /> }}
                     vals={{ hearham: SOURCE_HEARHAM }}
+                  />
+                ) : result.missingStates.length > 0 ? (
+                  <T
+                    k="program.missingStates"
+                    tags={{ b: <strong /> }}
+                    vals={{ states: result.missingStates.join(', ') }}
                   />
                 ) : searchMhz !== null
                   ? result.route
