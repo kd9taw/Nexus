@@ -10,9 +10,10 @@
 // The date is now a plain UTC text box (YYYY-MM-DD) beside the time, with the same validation and
 // the same refusal: what you typed stays on screen, it is marked, and saving says why.
 import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest'
-import { render, waitFor, fireEvent, cleanup, within } from '@testing-library/react'
+import { act, render, waitFor, fireEvent, cleanup, within } from '@testing-library/react'
 import { Logbook } from './Logbook'
 import * as api from '../api'
+import { setDateFormatMirror } from '../features/dateFormat'
 import type { LogQuestion } from '../features/logAnswers'
 
 beforeAll(() => {
@@ -103,5 +104,57 @@ describe('the Logbook edit form takes the date as UTC text', () => {
     save(form)
     await waitFor(() => expect(within(form).getByRole('alert').textContent).toMatch(/YYYY-MM-DD/))
     expect(api.editQsoById).not.toHaveBeenCalled()
+  })
+})
+
+/** The contact's day as it was saved: the edit sent to the log carries an instant, never a text. */
+const savedDay = () =>
+  new Date(((api.editQsoById as ReturnType<typeof vi.fn>).mock.calls[0][1].whenUnix as number) * 1000).toISOString().slice(0, 10)
+
+describe('the date box follows Settings, Date format (#766)', () => {
+  it('shows the contact day in the chosen order, and an untouched save keeps it', async () => {
+    setDateFormatMirror('dmy')
+    const form = await openEdit()
+    expect(dateBox(form).value).toBe('14-09-2026')
+    expect(dateBox(form).placeholder).toBe('DD-MM-YYYY')
+    save(form)
+    await waitFor(() => expect(api.editQsoById).toHaveBeenCalled())
+    expect(savedDay()).toBe('2026-09-14')
+  })
+
+  it.each([
+    ['dmy', '2026-04-03'],
+    ['mdy', '2026-03-04'],
+  ])('reads 03-04-2026 by the chosen order only: %s is %s', async (fmt, day) => {
+    setDateFormatMirror(fmt)
+    const form = await openEdit()
+    fireEvent.change(dateBox(form), { target: { value: '03-04-2026' } })
+    expect(dateBox(form).value).toBe('03-04-2026')
+    expect(dateBox(form).getAttribute('aria-invalid')).toBe('false')
+    save(form)
+    await waitFor(() => expect(api.editQsoById).toHaveBeenCalled())
+    expect(savedDay()).toBe(day)
+  })
+
+  it('refuses a day the chosen order has not got, and names that order', async () => {
+    setDateFormatMirror('mdy')
+    const form = await openEdit()
+    fireEvent.change(dateBox(form), { target: { value: '25-04-2026' } })
+    expect(dateBox(form).value).toBe('25-04-2026')
+    expect(dateBox(form).getAttribute('aria-invalid')).toBe('true')
+    save(form)
+    await waitFor(() => expect(within(form).getByRole('alert').textContent).toMatch(/MM-DD-YYYY/))
+    expect(api.editQsoById).not.toHaveBeenCalled()
+  })
+
+  it('keeps the day, and shows it in the new order, when the setting changes with the form open', async () => {
+    setDateFormatMirror('dmy')
+    const form = await openEdit()
+    fireEvent.change(dateBox(form), { target: { value: '03-04-2026' } })
+    act(() => setDateFormatMirror('mdy'))
+    expect(dateBox(form).value).toBe('04-03-2026')
+    save(form)
+    await waitFor(() => expect(api.editQsoById).toHaveBeenCalled())
+    expect(savedDay()).toBe('2026-04-03')
   })
 })

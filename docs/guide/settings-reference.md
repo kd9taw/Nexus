@@ -3850,9 +3850,9 @@ is told. All of it applies at once.
   callsigns, grid squares, and band and mode names are never translated or
   reformatted: a dial reads the same in every language.
 - **Date format** — Automatic, ISO (YYYY-MM-DD), DD-MM-YYYY or MM-DD-YYYY. How
-  dates read everywhere in the app: the log, lists, status lines. Automatic
-  keeps every screen as it is. It is display only: your log, ADIF files and
-  exports keep their own format.
+  dates read everywhere in the app: the log, lists, status lines, and how you
+  type one in the log forms. Automatic keeps every screen as it is. Your log,
+  ADIF files and exports keep their own format.
 - **UI scale** — **Auto (fit)** scales the whole interface to the window so
   nothing is cut off, with **Max scale** cap chips so auto never overshoots on a
   big monitor. A cap this window can't reach is disabled and its tooltip says

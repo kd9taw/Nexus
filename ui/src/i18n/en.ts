@@ -2053,7 +2053,7 @@ export const EN = {
   'contactCard.discard.keep': 'Keep editing',
   'contactCard.error.cannotClear': '{{label}} cannot be emptied here: the log keeps the stored value when the box is empty. Type a new value, or put the old one back.',
   'contactCard.parks': 'The park references',
-  'contactCard.error.when': 'The date and start time must be a UTC date (YYYY-MM-DD) and a 24-hour time (HH:MM or HH:MM:SS).',
+  'contactCard.error.when': 'The date and start time must be a UTC date ({{date}}) and a 24-hour time (HH:MM or HH:MM:SS).',
   'contactCard.error.end': 'The end time must be a 24-hour UTC time (HH:MM or HH:MM:SS).',
   'contactCard.error.freq': 'The frequency must be a number of MHz.',
   'contactCard.error.power': 'TX power must be a number of watts.',
@@ -10761,7 +10761,7 @@ export const EN = {
   'settings.dateFormat.auto': 'Automatic',
   'settings.dateFormat.iso': 'ISO ({{pattern}})',
   'settings.dateFormat.hint':
-    'How dates read everywhere in the app: the log, lists, status lines. Automatic keeps every screen as it is. Display only: your log, ADIF files and exports keep their own format.',
+    'How dates read everywhere in the app: the log, lists, status lines, and how you type one in the log forms. Automatic keeps every screen as it is. Your log, ADIF files and exports keep their own format.',
 
   // ── Settings ▸ JT65 ─────────────────────────────────────────────────────────────────
   // ⚠️ `60\u00a0s` is a NON-BREAKING SPACE, written as an escape so it cannot be lost to a

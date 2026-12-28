@@ -46,9 +46,11 @@ import { useLogAnswer } from '../features/logSource'
 import { emptyAnswer } from '../features/logAnswers'
 import { fmtUtc } from '../features/logQuery'
 import { qslGlyphs } from '../features/qslGlyphs'
-import { UTC_DATE_FORMAT, UTC_TIME_FORMATS } from '../features/utcLog'
+import { UTC_TIME_FORMATS, utcDatePattern } from '../features/utcLog'
+import { getDateFormat } from '../features/dateFormat'
 import { logEchoUnix, logEndEchoUnix } from '../features/localEcho'
 import { LocalEcho } from './LocalEcho'
+import { UtcDateInput } from './UtcDateInput'
 import { crossBandLegs } from '../band'
 import {
   addedColumnText,
@@ -158,7 +160,7 @@ function errorText(e: CardError): string {
     case 'call':
       return t('logbook.form.callRequired')
     case 'when':
-      return t('contactCard.error.when')
+      return t('contactCard.error.when', { date: utcDatePattern(getDateFormat()) })
     case 'end':
       return t('contactCard.error.end')
     case 'freq':
@@ -495,7 +497,10 @@ function CardBody({
           <h3 className="qso-detail-heading">{t('qso.detail.section.contact.radio')}</h3>
           <div className="logbook-form-grid">
             {box('call', t('logbook.field.call.label'))}
-            {box('date', t('logbook.field.date.label'), { placeholder: UTC_DATE_FORMAT, maxLength: 10, className: 'settings-input mono' })}
+            <label className="logbook-field">
+              <span>{t('logbook.field.date.label')}</span>
+              <UtcDateInput className="settings-input mono" value={draft.date} onChange={(v) => set('date', v)} readOnly={!canSave} />
+            </label>
             {box('timeOn', t('logbook.field.time.label'), { placeholder: UTC_TIME_FORMATS.short, maxLength: 8, className: 'settings-input mono', title: q.timeKnown === false ? t('contactCard.dateOnly') : undefined }, logEchoUnix(draft.date, draft.timeOn))}
             {box('timeOff', t('logbook.field.end.label'), { placeholder: UTC_TIME_FORMATS.short, maxLength: 8, className: 'settings-input mono' }, logEndEchoUnix(draft.date, draft.timeOn, draft.timeOff))}
             {bandBox()}

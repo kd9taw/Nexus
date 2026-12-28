@@ -20,6 +20,7 @@ import { openLogGroup } from './Logbook.testkit'
 import { Logbook } from './Logbook'
 import { ConfirmHost } from '../confirm'
 import * as api from '../api'
+import { setDateFormatMirror } from '../features/dateFormat'
 import { pushToast } from '../toast'
 import { t } from '../i18n'
 import type { LogQuestion } from '../features/logAnswers'
@@ -146,6 +147,27 @@ describe('the contact card opens from the list', () => {
 })
 
 describe('Save is the edit form’s save, with only what was changed', () => {
+  it('the date is shown and typed in the order chosen in Settings, and saved as that day (#766)', async () => {
+    setDateFormatMirror('dmy')
+    try {
+      await mounted()
+      const card = await openCard()
+      const date = box(card, t('logbook.field.date.label'))
+      expect(date.value).toBe('14-11-2023')
+      fireEvent.change(date, { target: { value: '31-04-2026' } })
+      save(card)
+      await waitFor(() => expect(card.textContent).toContain(t('contactCard.error.when', { date: 'DD-MM-YYYY' })))
+      expect(api.editQsoById).not.toHaveBeenCalled()
+      fireEvent.change(date, { target: { value: '03-04-2026' } })
+      save(card)
+      await waitFor(() => expect(api.editQsoById).toHaveBeenCalledTimes(1))
+      // 22:13:27 UTC as before, on 3 April.
+      expect(vi.mocked(api.editQsoById).mock.calls[0][1].whenUnix).toBe(Date.UTC(2026, 3, 3, 22, 13, 27) / 1000)
+    } finally {
+      localStorage.clear()
+    }
+  })
+
   it('a changed name: one save, and every other field exactly as stored', async () => {
     await mounted()
     const card = await openCard()
