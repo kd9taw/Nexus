@@ -317,6 +317,53 @@ describe('the status line says which data is in use and when it was checked', ()
   })
 })
 
+// ONE FILE, SETS OF TWO YEARS. Winter Field Day's sponsor published its 2027 rules in October, so the
+// file holds one set of 2027 among the sets of 2026. The newest year used to speak for them all:
+// "2027 rules", and no reminder in January although the next contest's rules were of 2026.
+describe('rules of two years in one file', () => {
+  const TWO = { ...CURRENT, rulesYear: YEAR + 1, oldestRulesYear: YEAR, nextRulesYear: YEAR }
+  const BOTH = `${YEAR}–${YEAR + 1} rules · data ${YEAR}-11-21`
+  const STALE = `Rules data is from ${YEAR}. Check for updates before your next contest.`
+  const JANUARY = `${YEAR + 1}-01-02T12:00:00Z`
+  const linesWith = async (st: Record<string, unknown>) => {
+    rulesAre(st)
+    renderPanel()
+    await openTab('Contests')
+    await checkButton()
+    await waitFor(() => expect(statusLines().length).toBeGreaterThan(0))
+    await waitFor(() => expect(statusLines()[0]).toMatch(/ rules · data /))
+    const lines = statusLines()
+    cleanup()
+    return lines
+  }
+
+  it('names both years, and one year when every set is of it', async () => {
+    expect(await linesWith(TWO)).toEqual([BOTH])
+    expect(await linesWith({ ...TWO, rulesYear: YEAR })).toEqual([STATUS])
+  })
+
+  it('in January the reminder goes by the contest that comes next, not by the newest set', async () => {
+    today(JANUARY)
+    expect(await linesWith(TWO)).toEqual([BOTH, STALE])
+    // CONTROL: the next contest is the one whose rules are of this year.
+    expect(await linesWith({ ...TWO, nextRulesYear: YEAR + 1 })).toEqual([BOTH])
+  })
+
+  it('does not ask for a check that was made in the last seven days', async () => {
+    today(JANUARY)
+    const now = Date.parse(JANUARY) / 1000
+    const DAY = 86_400
+    // What Nexus's own daily check leaves behind: the server was reached and had nothing newer.
+    const checked = { ...TWO, keyed: true, autoCheck: true, lastResult: 'current' }
+    const CHECKED = 'The last check found the rules current.'
+    expect(await linesWith({ ...checked, fetchedAt: now - DAY })).toEqual([BOTH, CHECKED])
+    expect(await linesWith({ ...checked, fetchedAt: now - 7 * DAY })).toEqual([BOTH, CHECKED])
+    expect(await linesWith({ ...checked, fetchedAt: now - 7 * DAY - 1 })).toEqual([BOTH, STALE, CHECKED])
+    // An attempt that never reached the server is no check.
+    expect(await linesWith({ ...TWO, keyed: true, attemptedAt: now })).toEqual([BOTH, STALE])
+  })
+})
+
 // THE AUTOMATIC CHECK. A build with the rules-signing key checks a minute or two after it starts and
 // once a day, on unless the operator turns it off here, and puts a newer file in use at once. A build
 // without the key checks only when the button is pressed, and a download applies at the next start:

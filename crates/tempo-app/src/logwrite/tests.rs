@@ -39,7 +39,7 @@ pub(super) fn race() {
 }
 
 /// Run `f` with `hook` racing every change planned on this thread.
-fn racing<T>(hook: impl FnMut() + 'static, f: impl FnOnce() -> T) -> T {
+pub(crate) fn racing<T>(hook: impl FnMut() + 'static, f: impl FnOnce() -> T) -> T {
     RACE.with(|r| *r.borrow_mut() = Some(Box::new(hook)));
     let out = f();
     RACE.with(|r| *r.borrow_mut() = None);

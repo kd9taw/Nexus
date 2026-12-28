@@ -17,13 +17,13 @@ afterEach(cleanup)
 
 describe('the docked contact card', () => {
   it('with no contact picked, says how to pick one and draws no control', () => {
-    const { container } = render(<LogContactDock q={null} onOpen={vi.fn()} onEdit={vi.fn()} />)
+    const { container } = render(<LogContactDock q={null} onOpen={vi.fn()} onEdit={vi.fn()} onClose={vi.fn()} />)
     expect(container.querySelectorAll('button, input, select, textarea, a')).toHaveLength(0)
     expect(container.textContent).toMatch(/arrow keys/)
   })
 
   it('reads the contact whole: call, place, facts and every service in words', () => {
-    render(<LogContactDock q={Q} onOpen={vi.fn()} onEdit={vi.fn()} />)
+    render(<LogContactDock q={Q} onOpen={vi.fn()} onEdit={vi.fn()} onClose={vi.fn()} />)
     const card = screen.getByRole('complementary', { name: 'Contact' })
     expect(card.textContent).toContain('JA1XYZ')
     expect(card.textContent).toContain('Japan · PM95')
@@ -36,7 +36,7 @@ describe('the docked contact card', () => {
   it("hands the contact to the full card and to the edit form, and to nothing else", () => {
     const onOpen = vi.fn()
     const onEdit = vi.fn()
-    render(<LogContactDock q={Q} onOpen={onOpen} onEdit={onEdit} />)
+    render(<LogContactDock q={Q} onOpen={onOpen} onEdit={onEdit} onClose={vi.fn()} />)
     fireEvent.click(screen.getByRole('button', { name: 'Open card' }))
     fireEvent.click(screen.getByRole('button', { name: 'Edit JA1XYZ' }))
     expect(onOpen).toHaveBeenCalledTimes(1)

@@ -9,7 +9,9 @@
 //! *"Phone contacts count as one point each, and all CW and digital modes count as two
 //! points each"*).
 use tempo_core::contest::{CabrilloEntrant, ContestSession, StationData};
-use tempo_core::fd_rules::{active_rules_year, ruleset, ruleset_by_id, CURRENT_RULES_YEAR};
+use tempo_core::fd_rules::{
+    active_rules_years, next_rules_year, ruleset, ruleset_by_id, CURRENT_RULES_YEAR,
+};
 use tempo_core::fieldday::{FdEvent, FieldDayLog};
 
 /// Sat 23 January 2027, 18:00Z: two hours into the event (p.3: *"starts at 1600 UTC on
@@ -60,21 +62,34 @@ fn fixture(event: &str, power: &str) -> FieldDayLog {
     log
 }
 
-/// ⭐ **The WFD ruleset is the 2027 one** — and the newest rules year is 2027, which is what
-/// silences January's "Rules data is from 2026 — check for updates" hint on a station that
-/// has the update.
+/// ⭐ **The WFD ruleset is the 2027 one, and it answers for Winter Field Day alone.** The rest of
+/// the shipped file is of 2026, and the newest year in it spoke for all of them: Settings said
+/// "2027 rules", and its reminder about old rules could not appear in 2027. The year the reminder
+/// reads is that of the contest running or next to start.
 #[test]
-fn wfd_rules_are_2027() {
-    // One comparison, so a red names both values rather than only the first to flip.
+fn wfd_rules_are_2027_and_speak_for_wfd_alone() {
     assert_eq!(
-        (
-            ruleset(FdEvent::WinterFd, CURRENT_RULES_YEAR).rules_year,
-            active_rules_year()
-        ),
-        (2027, 2027),
-        "(the WFD ruleset's year, the newest rules year): a station holding these rules \
-         would otherwise be told in January 2027 that its data is old"
+        ruleset(FdEvent::WinterFd, CURRENT_RULES_YEAR).rules_year,
+        2027
     );
+    assert_eq!(active_rules_years(), (2026, 2027), "(oldest, newest)");
+    let wfd = ruleset(FdEvent::WinterFd, CURRENT_RULES_YEAR).event_window(2027);
+    let vhf = ruleset_by_id("arrlvhf_jan", CURRENT_RULES_YEAR)
+        .expect("a shipped ruleset")
+        .event_window(2027);
+    for (now, year, next) in [
+        (
+            1_798_761_600,
+            2026,
+            "1 January 2027, 0000Z: the RTTY Roundup",
+        ),
+        (vhf.end_unix - 1, 2026, "the January VHF contest, running"),
+        (vhf.end_unix, 2027, "Winter Field Day, next to start"),
+        (DURING, 2027, "Winter Field Day, running"),
+        (wfd.end_unix, 2026, "CQ WPX SSB, in March"),
+    ] {
+        assert_eq!(next_rules_year(now), year, "{next}");
+    }
 }
 
 /// ⭐ **Winter Field Day runs its own objectives and carries no copy of ARRL's bonus menu.**

@@ -50,6 +50,8 @@ import { decodeSignals, leadSignal } from '../features/needSignals'
 import type { SignalId } from '../tokens/signals'
 import { OsnCredit, OsnScoreChip } from './OsnScoreChip'
 import { scoreFor, useOsnScores } from '../features/osnScores'
+import { HeardMeMark } from './HeardMeMark'
+import { heardMeWords, useHeardMe } from '../features/heardMe'
 
 /**
  * The pane's invariant vocabulary — never translated, never locale-formatted.
@@ -339,6 +341,8 @@ export function OperateDecodes({
 }: Props) {
   // The Open Spotting Network's scores this window may show: none unless "Show scores" is on.
   const osn = useOsnScores()
+  // #714 — who reported hearing me, by band and mode.
+  const heardMe = useHeardMe()
   // Cockpit-owned history when provided (survives layout remounts); private otherwise.
   const localHistRef = useRef<DecodeHistory | null>(null)
   if (history == null && localHistRef.current == null) {
@@ -1107,6 +1111,8 @@ export function OperateDecodes({
           // #452: periods this pane missed and could no longer fill in, between this row and
           // the one drawn before it (time-sorted view only, like the separators).
           const missed = sort === 'time' && i > 0 ? missedBetween(gaps, drawn[i - 1].slot, d.slot) : 0
+          // Who heard me goes by the band and mode the row was heard on too. My own line is no station's report.
+          const heardMeSays = d.mine ? null : heardMeWords(heardMe, d.from, d.heard?.band ?? band, d.heard?.tier ?? d.tier)
           return (
             <Fragment key={d.id}>
               {missed > 0 && (
@@ -1193,6 +1199,8 @@ export function OperateDecodes({
                 signalOrder={signalOrder}
                 // A late period's row is scored on the band and mode it was heard on, never the new ones.
                 osnScore={scoreFor(osn, d.from, d.heard?.band ?? band, d.heard?.tier ?? d.tier)}
+                heardMe={heardMeSays?.title}
+                heardMeAria={heardMeSays?.aria}
               />
             </Fragment>
           )
@@ -1249,6 +1257,11 @@ interface DecodeRowViewProps {
   /** The Open Spotting Network score shown for this station on this row's band, or null: no score
    *  and a hidden one alike (features/osnScores.ts). A number, so the memo holds. */
   osnScore?: number | null
+  /** #714 — what the "heard me" mark says, or null: this station reported hearing me on this row's
+   *  band and mode (features/heardMe.ts); and what the row read aloud adds for it. Strings, so the
+   *  memo holds. */
+  heardMe?: string | null
+  heardMeAria?: string
 }
 
 /**
@@ -1276,6 +1289,8 @@ const DecodeRowView = memo(function DecodeRowView({
   cqDxHome,
   signalOrder,
   osnScore = null,
+  heardMe = null,
+  heardMeAria = '',
 }: DecodeRowViewProps) {
   const hlStyle = hlEntry
     ? {
@@ -1324,6 +1339,7 @@ const DecodeRowView = memo(function DecodeRowView({
                     ? t('operate.decodes.row.aria.azimuth.approx', { deg: az.deg })
                     : t('operate.decodes.row.aria.azimuth', { deg: az.deg })
                   : '',
+                heardMe: heardMeAria,
               })
             : d.message
         }
@@ -1380,7 +1396,12 @@ const DecodeRowView = memo(function DecodeRowView({
         >
           {fmtDt(d.dtSec)}
         </span>
-        <span className="decode-freq">{Math.round(d.freqHz)}</span>
+        <span className="decode-freq">
+          {/* Here and not in the message cell, where on a narrow pane it took its width from the country
+              name and the marks after it. */}
+          <HeardMeMark words={heardMe} />
+          <span className="decode-hz">{Math.round(d.freqHz)}</span>
+        </span>
         <span className="decode-msg" title={d.country ? `${d.message} · ${d.country}` : d.message}>
           {menuOpen && d.from && (
             <CallRowMenu call={d.from} band={d.heard?.band ?? band} country={d.country} cqDxHome={cqDxHome} onClose={actions.closeMenu} />

@@ -16,8 +16,9 @@
 //     language — computed from the date's fields in the zone the caller names (UTC for anything
 //     on the air or in the log, local where the caller showed a local date). No Intl formatter is
 //     involved, so the WebView's display language can never reorder them.
-//   · Display only. Nothing here parses, stores or exports a date: ADIF, Cabrillo, file names and
-//     the log's hand-entry box keep their formats whatever is chosen.
+//   · Nothing here parses, stores or exports a date: ADIF, Cabrillo and file names keep their
+//     formats whatever is chosen. The log forms' date boxes are typed in the chosen order too
+//     (`readUtcDate` in features/utcLog); what they hand on is ISO.
 
 import { useEffect, useState } from 'react'
 

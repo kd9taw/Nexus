@@ -152,6 +152,11 @@ widest windows that is its full card; on a narrower one it is the short card abo
 **Open card** for the rest; on a window too narrow for either, double-click the row and the
 full card opens over the table.
 
+The **✕** at the top right of the card at the side closes it, and the table takes the whole
+width again. If you typed something on the full card and have not saved it, Nexus asks first.
+Click the row again, or go to another contact, to bring the card back. Esc does not close it:
+in the Logbook, Esc closes the edit form and clears the picked rows.
+
 ![The full contact card, with every field of the contact in boxes.](../img/manual/logbook-contact-card.webp)
 *The top of the full card in Nexus 1.26.0-beta.7. Every box can be corrected; **Save** writes the change.*
 
@@ -287,7 +292,11 @@ its name and grid. **Log** saves the contact. To change a contact you already ha
 ![The manual entry form, open under the toolbar.](../img/manual/logbook-entry-form.webp)
 *The manual entry form in Nexus 1.26.0-beta.7. The band, frequency and mode are the radio's; every other box is empty.*
 
-The date and time boxes take UTC, and a blank time stamps the contact now. Once a time is
+The date and time boxes take UTC, and a blank time stamps the contact now. The date is typed in
+the order **Settings ▸ Look ▸ Workspace ▸ Date format** says, which the empty box shows:
+DD-MM-YYYY, MM-DD-YYYY, or YYYY-MM-DD with ISO and Automatic. 03-04-2026 is 3 April in the first
+and 4 March in the second; a date with the year first is taken in all of them, and one that does not exist in
+the chosen order is refused, never turned round. Once a time is
 typed, a line under the box reads the same moment on this computer's clock. **End (UTC)** is
 when the contact ended (ADIF TIME_OFF).
 

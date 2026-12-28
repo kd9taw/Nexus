@@ -23,9 +23,11 @@ import { bandKey, modeKey, modeSlotWorked } from '../features/callHistory'
 import { potaDupe } from '../features/potaActivation'
 import { emptyAnswer } from '../features/logAnswers'
 import { useLogAnswer } from '../features/logSource'
-import { UTC_DATE_FORMAT, UTC_TIME_FORMATS, parseUtcDate, parseUtcTime, utcDateTimeToUnix } from '../features/utcLog'
+import { UTC_TIME_FORMATS, parseUtcDate, parseUtcTime, utcDatePattern, utcDateTimeToUnix } from '../features/utcLog'
+import { useDateFormat } from '../features/dateFormat'
 import { logEchoUnix } from '../features/localEcho'
 import { LocalEcho } from './LocalEcho'
+import { UtcDateInput } from './UtcDateInput'
 import {
   domainSuggestions,
   type DomainValue,
@@ -2419,6 +2421,8 @@ export function LogEntry({
   // OS locale and its "Today" fills the LOCAL date, which after 0000Z west of Greenwich is
   // the previous UTC day — a contact filed a whole day early.
   const ovDateBad = parseUtcDate(ovDate) === null
+  /** What the date box asks for, as the refusals name it. */
+  const datePattern = utcDatePattern(useDateFormat())
   const ovFreqBlocked = overrideOpen && !ovFreqOk
   const overrideBlocked = ovFreqBlocked || (overrideOpen && ovWhen === null)
   // Remote drafts survive navigation and other operators' QSYs. Keep their
@@ -2465,7 +2469,7 @@ export function LogEntry({
     if (!call) return false
     if (overrideBlocked) {
       pushToast(
-        ovFreqBlocked ? t('logEntry.override.blocked') : t('logEntry.override.timeBlocked', { date: UTC_DATE_FORMAT, ...UTC_TIME_FORMATS }),
+        ovFreqBlocked ? t('logEntry.override.blocked') : t('logEntry.override.timeBlocked', { date: datePattern, ...UTC_TIME_FORMATS }),
         'error',
       )
       return false
@@ -4146,14 +4150,10 @@ export function LogEntry({
             <label className="le-ov-field">
               <span className="le-rst-cap">{t('logEntry.override.date.label')}</span>
               {/* UTC as typed — see `ovDateBad`. */}
-              <input
+              <UtcDateInput
                 className={`settings-input mono le-ov-date${ovDateBad ? ' invalid' : ''}`}
                 value={ovDate}
-                onChange={(e) => setOvDate(e.target.value)}
-                placeholder={UTC_DATE_FORMAT}
-                maxLength={10}
-                spellCheck={false}
-                autoComplete="off"
+                onChange={setOvDate}
                 aria-invalid={ovDateBad}
               />
             </label>
@@ -4236,7 +4236,7 @@ export function LogEntry({
           <span className="le-ov-warn">
             {ovFreqBlocked
               ? t('logEntry.override.blockedHint')
-              : t('logEntry.override.timeBlockedHint', { date: UTC_DATE_FORMAT, ...UTC_TIME_FORMATS })}
+              : t('logEntry.override.timeBlockedHint', { date: datePattern, ...UTC_TIME_FORMATS })}
           </span>
         ) : gridBlocked ? (
           // Why Log went dead, in the place that otherwise states what will be
@@ -4299,7 +4299,7 @@ export function LogEntry({
             ovFreqBlocked
               ? t('logEntry.override.blocked')
               : overrideBlocked
-                ? t('logEntry.override.timeBlocked', { date: UTC_DATE_FORMAT, ...UTC_TIME_FORMATS })
+                ? t('logEntry.override.timeBlocked', { date: datePattern, ...UTC_TIME_FORMATS })
                 : gridBlocked
                   ? t('logEntry.grid.blockedTitle')
                   : logHint

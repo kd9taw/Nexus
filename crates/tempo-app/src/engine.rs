@@ -2043,6 +2043,14 @@ struct HeardOn {
     /// the audio was received at `dial_mhz`. A retune inside the band moves no decode epoch, so
     /// without this a period's audio from two dials would be told as heard on the later one.
     dial_held: bool,
+    /// The audio is the radio's sound, as far as is known: true until the radio loop says its
+    /// source is not known ([`DecodeJob::with_source_unknown`]) or a full pass was given no sound
+    /// ([`crate::osn_heard::sound_throughout`]). Read by the trial's heard record alone; what is
+    /// decoded and shown never depends on it.
+    sound: bool,
+    /// How many samples from the frame's start the pass could have had by its moment; what follows
+    /// them is padding, not sound that failed to come in ([`DecodeJob::with_samples_due`]).
+    samples_due: usize,
 }
 
 /// A dial in MHz, in whole Hz.
@@ -3082,6 +3090,27 @@ impl DecodeJob {
         self
     }
 
+    /// Whether what came in is the radio's sound is not known (its CAT has stopped answering, or
+    /// its own audio stopped and the sound card stands in): decoded all the same, but a period with
+    /// nothing in it is not told to the trial as a quiet band ([`HeardOn::sound`]).
+    pub fn with_source_unknown(mut self) -> Self {
+        if let Some(h) = self.heard_on.as_mut() {
+            h.sound = false;
+        }
+        self
+    }
+
+    /// The pass runs before its period ends, on the first `n` samples of the frame, the rest being
+    /// zeros: FT8's full pass at 13.824 or 14.40 s of 15 s, FT4's only one at 6.048 s of 7.5 s.
+    /// Whether sound came in is judged on those ([`HeardOn::samples_due`]); without this, on the
+    /// whole frame. What is decoded does not depend on it.
+    pub fn with_samples_due(mut self, n: usize) -> Self {
+        if let Some(h) = self.heard_on.as_mut() {
+            h.samples_due = n.min(self.frame.len());
+        }
+        self
+    }
+
     /// Give this pass up at `at` (see [`DecodeJob::give_up_at`]): the FT8 early pass, at WSJT-X's
     /// 13.4 s, so that pass can never hold the decoder at the full pass's moment.
     pub fn with_give_up_at(mut self, at: Instant) -> Self {
@@ -3784,6 +3813,13 @@ fn run_decode_job_inner(job: DecodeJob, progress: &mut dyn DecodeProgress) -> De
     }
     drop(src);
     drop(next);
+    // Here, on the worker, with no lock held: one pass over the period's audio.
+    let heard_on = heard_on.map(|h| HeardOn {
+        sound: h.sound
+            && (pass != DecodePass::Boundary
+                || crate::osn_heard::sound_throughout(&frame[..h.samples_due])),
+        ..h
+    });
     DecodeResult {
         decodes,
         frame,
@@ -20702,9 +20738,10 @@ impl Engine {
         } else {
             self.settings.fd_event_name.trim().to_string()
         };
-        let club = crate::fdevent::ClubLog::for_ruleset(rs, &name);
+        let mut club = crate::fdevent::ClubLog::for_ruleset(rs, &name);
         self.fd_club_session(&club).map_err(std::io::Error::other)?;
         self.fd_club = None;
+        club.starts_before = self.fd_club_starts;
         self.fd_club_starts += 1;
         self.fd_club_opening = Some(crate::fdevent::ClubOpening {
             start: self.fd_club_starts,
@@ -21024,7 +21061,7 @@ impl Engine {
     /// Merge one wire row (idempotent) → the position's ack high-water. `Err` with the sentence
     /// the connection is sent when the JOIN it came in on (`hold`) no longer holds its position:
     /// the host gave it to another laptop ([`Self::fd_club_give_position`]), under this same
-    /// lock, so the row is neither merged nor acked.
+    /// lock, or started hosting again since, so the row is neither merged nor acked.
     ///
     /// ⭐ **A contact this laptop's own position logged on another call than the club's is taken
     /// off the wire and not added**: acked, so it is never asked for again. Its queue never sends
@@ -41471,6 +41508,7 @@ contact yourself."
             Some((lo, hi)) if self.app.tier() == Tier::Js8 => (lo as i32, hi as i32),
             _ => (nfa, nfb),
         };
+        let samples_due = frame.len();
         // MSK144 searches no band: it looks F Tol either side of the RX marker, so the band it
         // is handed IS that window (`Msk144Mode::decode_frame` reads F Tol back off it). WSJT-X
         // hands `mskrtd` the Rx box and the F Tol box the same way (`hspec_(.., &RxFreq, &ftol,
@@ -41532,6 +41570,8 @@ contact yourself."
                 tier: self.app.tier(),
                 period_secs: self.active_slot_secs(),
                 dial_held: self.capture_dial_hz == Some(dial_hz(self.settings.dial_mhz)),
+                sound: true,
+                samples_due,
             }),
             // Single-radio today: the chain owner attaches its own context with
             // `DecodeJob::with_ctx`. `None` keeps the shipped path byte-identical.
@@ -41646,18 +41686,22 @@ contact yourself."
                 let n =
                     self.fold_decodes(Some(&frame), decodes, slot, continues, heard_on.as_ref());
                 // The full pass of the period is folded: the trial may now say what it held,
-                // nothing included, on the dial it was received on. Only Nexus's own decoder's
+                // nothing included, on the dial it was received on; "nothing" only when the
+                // radio's sound came in for it (`HeardOn::sound`). Only Nexus's own decoder's
                 // (`osn_heard_decoder`).
                 if let (Some(osn), Some(h)) = (
                     self.osn.as_ref().filter(|_| self.osn_heard_decoder()),
                     heard_on.as_ref(),
                 ) {
                     let t_half = slot.saturating_sub(1) * self.osn_period_halves();
+                    let (dial, mode) = (dial_hz(h.dial_mhz), h.tier.label());
                     let mut osn = crate::osn::lock(osn);
-                    if h.dial_held {
-                        osn.on_heard_done(t_half, &h.band, dial_hz(h.dial_mhz), h.tier.label());
+                    if !h.dial_held {
+                        osn.on_heard_dial_moved(t_half, &h.band, mode);
+                    } else if h.sound {
+                        osn.on_heard_done(t_half, &h.band, dial, mode);
                     } else {
-                        osn.on_heard_dial_moved(t_half, &h.band, h.tier.label());
+                        osn.on_heard_done_without_sound(t_half, &h.band, dial, mode);
                     }
                 }
                 DecodeApplied::Boundary { n, slot, frame }
@@ -43871,6 +43915,18 @@ contact yourself."
         Some(station.log.spot_mults())
     }
 
+    /// Which spotted stations are dupes in the running contest, by the contest log's own index and
+    /// rule ([`tempo_core::fieldday::SpotDupes`]). `None` while no contest runs: Contest mode off,
+    /// also with its log still open for a contact on the air, as for the snapshot's `field_day`. A
+    /// rule that keys on the exchange (a county, a grid) names no dupe, since a spot carries none and
+    /// the station may have moved.
+    pub fn contest_spot_dupes(&self) -> Option<tempo_core::fieldday::SpotDupes<'_>> {
+        let Mode::FieldDay { station, .. } = &self.mode else {
+            return None;
+        };
+        self.settings.fd_active.then(|| station.log.spot_dupes())
+    }
+
     /// Serialize the in-progress Field Day contest log as ADIF for a durable
     /// flush-on-exit. Returns `None` when not in Field Day mode, or when the log
     /// is empty (nothing to persist).
@@ -44396,6 +44452,11 @@ contact yourself."
     /// See [`StationCore::last_worked_unix`].
     pub fn last_worked_unix(&self, call: &str) -> Option<u64> {
         self.station.last_worked_unix(call)
+    }
+
+    /// See [`StationCore::worked_on_band`].
+    pub fn worked_on_band(&self, call: &str, band: &str) -> bool {
+        self.station.worked_on_band(call, band)
     }
 
     /// See [`StationCore::set_hunted_parks_import`].

@@ -220,6 +220,19 @@ describe("the Spots window and the dashboard window's Spots box are one board", 
     }
   })
 
+  it('and in a contest a dupe the Needed board still wants stays on both, marked DUPE (#752)', async () => {
+    const dupe = { workedAgoSecs: undefined, workedTodayUtc: false, contestDupe: true }
+    backend.spots = [...SPOTS, { ...WORKED[0], ...dupe }, { ...WORKED[1], ...dupe, contestWorkedHere: true }]
+    backend.needs = [need('W7B', ['NewEntity'], 14.03), need('W6A', ['NewEntity'], 14.035)]
+    for (const [panel, root] of [['spots', windowBoard], ['connect', box]] as const) {
+      window.history.replaceState(null, '', `/?panel=${panel}`)
+      const r = render(<DetachedPanel panel={panel} />)
+      await waitFor(() => expect(rowIn(root, 'W7B')()?.textContent, `${panel}: needed on another mode`).toContain('DUPE'))
+      expect(callsIn(root()), `${panel}: worked on this band and mode`).not.toContain('W6A')
+      r.unmount()
+    }
+  })
+
   it('both offer Spot me', async () => {
     for (const [panel, root] of [['spots', windowBoard], ['connect', box]] as const) {
       window.history.replaceState(null, '', `/?panel=${panel}`)
@@ -435,6 +448,30 @@ describe("the Spots window opens on the view's filters, then keeps its own", () 
     win = inWindow('spots', popOut).container
     expect(filtersOf(await fed(win)), 'the window comes back on its own').toEqual(REMEMBERED_ONLY)
     expect(filtersOf(main).bands, 'and the view is as it was').toEqual([])
+  })
+
+  // How far back Hide worked reaches is remembered too (#752), so the window agrees with the view that opened it.
+  it("opens on the view's period beside Hide worked, also after a restart, and comes back on its own where the view has none", async () => {
+    const period = (root: HTMLElement) => root.querySelector<HTMLSelectElement>('.sp-worked-window')!
+    let main = inWindow('main', view).container
+    press(main)
+    let win = inWindow('spots', popOut).container
+    inWindow('spots', () => fireEvent.change(period(win), { target: { value: '86400' } }))
+    expect(period(main).value, 'the view is not moved').toBe('utcDay')
+
+    restart()
+    main = inWindow('main', view).container
+    press(main)
+    win = inWindow('spots', popOut).container
+    expect(period(win).value, 'nothing picked in the view: the window has its own').toBe('86400')
+
+    inWindow('main', () => fireEvent.change(period(main), { target: { value: 'always' } }))
+    restart()
+    main = inWindow('main', view).container
+    expect(period(main).value).toBe('always')
+    press(main)
+    win = inWindow('spots', popOut).container
+    expect(period(win).value, 'the view hands its choice over').toBe('always')
   })
 
   it("a press from a view with picks still wins over the window's remembered ones", async () => {
