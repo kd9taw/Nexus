@@ -5,7 +5,7 @@
 // lists the log strip's "Log a contact from another radio" has, and still take a value that is in
 // neither: a satellite's 13cm, a mode only another program logs.
 import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest'
-import { render, waitFor, fireEvent, cleanup, within } from '@testing-library/react'
+import { render, waitFor, fireEvent, cleanup, within, act } from '@testing-library/react'
 import { Logbook } from './Logbook'
 import * as api from '../api'
 import { t } from '../i18n'
@@ -242,6 +242,17 @@ describe('the next contact after a typed frequency', () => {
     const form = await logOn80()
     expect([box(form, BAND).value, freq(form).value]).toEqual(['80m', '3.65'])
     expect(await loggedAs(form)).toEqual(['80m', 3.65])
+  })
+
+  it('after a Log that failed, the contact still in the form keeps it', async () => {
+    const form = await openForm()
+    pickBand(form, '80m')
+    typeFreq(form, '3.65')
+    vi.mocked(api.logQso).mockRejectedValueOnce(new Error('disk full'))
+    expect(await loggedAs(form)).toEqual(['80m', 3.65])
+    await act(() => new Promise((r) => setTimeout(r))) // the failure has been answered
+    pickBand(form, '40m')
+    expect([form.isConnected, freq(form).value]).toEqual([true, '3.65'])
   })
 
   it('a band picked for a new contact stays without a frequency while another contact is corrected', async () => {

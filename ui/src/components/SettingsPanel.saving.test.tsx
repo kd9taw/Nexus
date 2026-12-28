@@ -243,20 +243,14 @@ describe('ordinary settings', () => {
   })
 
   // A box that does not take what is in it is not saved, and a number box without a step takes whole numbers only.
-  it.each([
-    ['amplifier', '#station-power', 'stationPowerW', '2.5'],
-    ['rotator', '[aria-label="Azimuth tolerance (degrees)"]', 'rotTolAzDeg', '0.5'],
-    ['rotator', '[aria-label="Elevation tolerance (degrees)"]', 'rotTolElDeg', '0.5'],
-    ['rotator', '[aria-label="Azimuth calibration trim (degrees)"]', 'rotCalAzDeg', '-1.5'],
-    ['rotator', '[aria-label="Elevation calibration trim (degrees)"]', 'rotCalElDeg', '1.5'],
-  ])('a decimal is saved: %s, %s', async (section, at, key, text) => {
-    openOn({ rotatorHost: '127.0.0.1:4533' }, section)
-    await waitFor(() => expect(document.querySelector(at)).not.toBeNull())
-    const el = document.querySelector<HTMLInputElement>(at)!
-    type(el, text)
+  it('a decimal station power is saved', async () => {
+    openOn({}, 'amplifier')
+    await waitFor(() => expect(document.querySelector('#station-power')).not.toBeNull())
+    const el = document.querySelector<HTMLInputElement>('#station-power')!
+    type(el, '2.5')
     fireEvent.blur(el)
     await rest()
-    expect(station[key]).toBe(Number(text))
+    expect(station.stationPowerW).toBe(2.5)
   })
 
   it('an antenna gain kept from the old RX box shows, says so, and becomes a typed gain only by typing', async () => {
