@@ -15,6 +15,7 @@ use tempo_app::settings::SatVfoMap;
 use tempo_core::doppler::{DownlinkClass, Transponder};
 
 mod held_press;
+mod joined;
 
 const FT991: u32 = 1035;
 /// Hamlib gives it no copy command.
@@ -41,6 +42,8 @@ struct Vfo {
     mode: String,
     /// Tenths of Hz, 0 = none.
     tone: u32,
+    /// Which way a repeater's shift puts its transmitter: -1, 0 or 1.
+    sign: i64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -95,6 +98,13 @@ struct Radio {
     stopped_at: Option<Instant>,
     /// What each key went out on.
     keys: Vec<(u64, u32)>,
+    /// …with its shift, and at which power.
+    keyed_as: Vec<(i64, f32)>,
+    /// VFO B is selected. The split puts VFO A back, as Hamlib does for this radio.
+    on_b: bool,
+    offset_hz: i64,
+    /// The power it is on, where it can say one (0 = it has none to tell).
+    power: f32,
     /// A copy came, and no uplink line behind it yet.
     copied: bool,
     /// The Nexus on this radio now, and the lines in that time with transmit open in it.
@@ -106,7 +116,7 @@ struct Radio {
 
 impl Radio {
     fn transmits(&self) -> &Vfo {
-        if self.split {
+        if self.split || self.on_b {
             &self.b
         } else {
             &self.a
@@ -134,7 +144,7 @@ impl Radio {
             }
             if fault == Fault::LostTaken {
                 let notes = (self.noted_hz, self.noted_mode.clone());
-                self.obey(verb, arg);
+                self.obey(verb, arg, words.next().unwrap_or(""));
                 (self.noted_hz, self.noted_mode) = notes;
             }
             return Some(
@@ -146,10 +156,13 @@ impl Radio {
                 .into(),
             );
         }
-        self.obey(verb, arg)
+        self.obey(verb, arg, words.next().unwrap_or(""))
     }
 
     fn selected(&mut self) -> &mut Vfo {
+        if self.on_b {
+            return &mut self.b;
+        }
         self.memory.as_mut().unwrap_or(&mut self.a)
     }
 
@@ -183,14 +196,37 @@ impl Radio {
         format!("{name}001{:09}+000000{mode}{memory}{tone}000;\0", v.hz)
     }
 
-    fn obey(&mut self, verb: &str, arg: &str) -> Option<String> {
+    fn obey(&mut self, verb: &str, arg: &str, value: &str) -> Option<String> {
         match verb {
             "\\dump_caps" => return Some(format!("Caps dump for model: {}\n", self.model)),
-            "M" => self.selected().mode = arg.into(),
+            "M" => {
+                self.selected().mode = arg.into();
+                if self.on_b {
+                    self.noted_mode = arg.into();
+                }
+            }
+            // (Hamlib notes what it writes to the VFO selected.)
+            "F" if self.on_b => {
+                self.b.hz = arg.parse().unwrap();
+                self.noted_hz = self.b.hz;
+            }
             "F" => self.a.hz = arg.parse().unwrap(),
+            "V" => self.on_b = arg == "VFOB",
+            "R" => {
+                self.selected().sign = match arg {
+                    "+" => 1,
+                    "-" => -1,
+                    _ => 0,
+                }
+            }
+            "O" => self.offset_hz = arg.parse().unwrap(),
+            "L" if arg == "RFPOWER" => self.power = value.parse().unwrap(),
+            "l" if arg == "RFPOWER" && self.power > 0.0 => {
+                return Some(format!("{:.3}\n", self.power))
+            }
             "C" if self.deaf_to_tones => {}
             "C" => self.selected().tone = arg.parse().unwrap(),
-            "S" => self.split = arg == "1",
+            "S" => (self.split, self.on_b) = (arg == "1", false),
             "I" if self.noted_hz != arg.parse::<u64>().unwrap() => {
                 self.noted_hz = arg.parse().unwrap();
                 self.b.hz = self.noted_hz;
@@ -236,7 +272,9 @@ impl Radio {
             "f" if self.keyed || self.mic || self.sends_until.is_some() => {
                 return Some(format!("{}\n", self.transmits().hz))
             }
+            "f" if self.on_b => return Some(format!("{}\n", self.b.hz)),
             "f" => return Some(format!("{}\n", self.a.hz)),
+            "m" if self.on_b => return Some(format!("{}\n15000\n", self.b.mode)),
             "m" => return Some(format!("{}\n15000\n", self.a.mode)),
             "s" => return Some(format!("{}\nVFOB\n", u8::from(self.split))),
             "\\send_voice_mem" => self.sends_until = Some("\\stop_voice_mem"),
@@ -254,7 +292,11 @@ impl Radio {
                 self.keyed = arg != "0";
                 if self.keyed {
                     let on = self.transmits();
-                    self.keys.push((on.hz, on.tone));
+                    // (A repeater's shift is one of FM.)
+                    let sign = if on.mode == "FM" { on.sign } else { 0 };
+                    let (shift, key) = (sign * self.offset_hz, (on.hz, on.tone));
+                    self.keyed_as.push((shift, self.power));
+                    self.keys.push(key);
                 }
             }
             _ => {}

@@ -271,6 +271,10 @@ impl RadioLoop {
     ) -> bool {
         // Every split command sent so far went out before this select.
         self.note_split_reselected_vfo_a(engine, rig);
+        // ⛔ The VFO left is the one that transmits then: no repeater's shift stays on it.
+        if mode_is_fm_family(&self.last_mode) && rig.take_shift_off() {
+            self.forget_repeater();
+        }
         let asked = std::time::Instant::now();
         let answer = self.select_vfo(rig, false);
         let at = now + asked.elapsed().as_secs_f64() * 1000.0;
