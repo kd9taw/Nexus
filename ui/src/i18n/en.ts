@@ -1999,6 +1999,9 @@ export const EN = {
   // The hand-log form. Its boxes show no sample values; the hints that are words are here.
   'logbook.popOut.label': '⧉ Pop out',
   'logbook.popOut.title': "Open the Logbook in its own window. A right-click on a screen's button at the top opens that screen's window too, without leaving the one you are on.",
+  'logbook.closeWindow.title': 'Close the Logbook without saving?',
+  'logbook.closeWindow.body': 'What you typed in this window is not in the log. If you close it now, it is lost.',
+  'logbook.closeWindow.confirm': 'Discard and close',
   'logbook.form.open': 'Log QSO',
   'logbook.form.close': 'Close',
   'logbook.field.call.label': 'Call',
@@ -9156,8 +9159,6 @@ export const EN = {
   'settings.detect.unknownRadio': 'radio',
   'settings.detect.applied.interface':
     'Filled in {{device}} on {{port}}. Now pick your Rig Model, then press Apply and test',
-  'settings.detect.applied.identifying':
-    'Applied {{device}} on {{port}} — identifying via Auto-test…',
   'settings.detect.applied.review': 'Applied {{device}} on {{port}}: check it, then press Apply and test',
   // ⚠️ The port numbers (5002, 60001) are what the operator types into SmartSDR CAT and into
   // Network Address. They are dial settings, not prose, and stay exactly as written.
@@ -9446,8 +9447,20 @@ export const EN = {
   'settings.rigControl.detect.flex.meta':
     '{{ip}} · via SmartSDR CAT on this PC (slice A, TCP 5002)',
   'settings.rigControl.detect.unknownRadio': 'Unknown radio',
-  'settings.rigControl.detect.civ.isCiv': ' · CI-V port — use this one',
-  'settings.rigControl.detect.civ.notCiv': ' · second port, not CI-V',
+  'settings.rigControl.detect.civ.isCiv': ' · CAT port, use this one',
+  'settings.rigControl.detect.civ.notCiv': ' · second port, not for CAT',
+  'settings.rigControl.detect.known': 'Your {{radio}}',
+  'settings.rigControl.detect.looksLike': 'Looks like a {{radio}}, model not known',
+  'settings.rigControl.detect.looksLike.hint': 'Other makers use the same USB chip. Pick your model below.',
+  'settings.rigControl.detect.anySerial': 'USB serial port: a radio, a cable or something else',
+  'settings.rigControl.detect.pair.keying': '{{cat}} is CAT, {{other}} is keying',
+  'settings.rigControl.detect.pair.second': '{{cat}} is CAT, {{other}} is its second port',
+  'settings.rigControl.detect.pickThenTest': 'Pick your model, then press {{button}}.',
+  'settings.rigControl.detect.nowCat': 'Keying now goes over CAT. Before: {{before}}.',
+  'settings.rigControl.detect.copy': 'Copy USB details',
+  'settings.rigControl.detect.copy.hint': 'Copies the USB names and numbers of these devices, and the model an Icom writes in its serial number. Not the serial number, your callsign or any port or file path.',
+  'settings.rigControl.detect.copy.done': 'USB details copied.',
+  'settings.rigControl.detect.copy.failed': 'Could not copy the USB details.',
   'settings.rigControl.detect.interface':
     'This is an interface cable, not a radio — pick your rig in <em>Rig Model</em> below. {{note}}',
   'settings.rigControl.detect.noModel':
@@ -10298,6 +10311,7 @@ export const EN = {
   'setup.rig.autoTest.failed': 'Auto-test failed: {{error}}',
   'setup.rig.model.label': 'Which radio is this?',
   'setup.rig.model.placeholder': 'Pick your rig model…',
+  'setup.rig.model.finishWithout': 'Without a model, {{finish}} saves this port with no radio on it.',
   // The bare model NUMBER an out-of-catalog rig is known by — the number stays a token.
   'setup.rig.model.unnamed': 'Model {{model}}',
   'setup.rig.model.unknownResponder': 'unknown',
@@ -15542,7 +15556,9 @@ export const EN = {
   'phone.chain.noCat':
     'No rig control on this radio — the receiver and transmitter controls need CAT. ' +
     'Settings \u25B8 Radio.',
-  'phone.chain.absent': 'Not on this radio: {{plates}}',
+  // It speaks of Nexus, not of the radio: a control lands here because its CAT path answers nothing for
+  // it, and the radio may have it on its own panel (an IC-7300 shifts its IF with Twin PBT, #768).
+  'phone.chain.absent': 'Not controlled from Nexus on this radio: {{plates}}',
   // ── THE SUB RECEIVER (dual-receiver radios, 2026-09-23) ─────────────────────────────
   'phone.sub.aria': 'Sub receiver',
   'phone.sub.dial.unread': 'Nexus does not read the sub receiver’s frequency back from the radio.',
@@ -15880,6 +15896,10 @@ export const EN = {
   'phone.rxDsp.notchFreq.aria': 'Manual notch frequency in hertz',
   'phone.rxDsp.notchFreq.entry.open': 'Manual notch {{value}}, type a new frequency',
   'phone.rxDsp.notchFreq.entry.title': 'Click to type a frequency in Hz. Enter sets it, Esc cancels.',
+  // The same row on a radio that reports the notch's position and no frequency (every Icom, #768).
+  'phone.rxDsp.notchPos.title':
+    "Manual notch position — move it until the whistle you want gone is quietest. It is the same position you set on the radio, from one end to the other; the radio gives no frequency for it. It acts while Manual notch is on.",
+  'phone.rxDsp.notchPos.aria': 'Manual notch position',
   'phone.rxDsp.agc.aria': 'AGC speed',
   'phone.rxDsp.agc.title': 'AGC time constant',
   // The five chips are words over stored tokens ('auto' / 'fast' / 'mid' / 'slow' /
@@ -18860,6 +18880,7 @@ export const EN = {
   'simple.tools.aria': 'Display tools',
   'simple.tools.title': 'Display tools: open or close',
   'palette.option.form': 'Form',
+  'palette.option.bold': 'Bold',
   'layout.board.simple.cw.title': 'Simple: the decode, Spots and the contact under a one-line radio head. Everything else is one Panels tick away.',
   'layout.board.simple.phone.title': 'Simple: Spots, recent contacts and the contact under a one-line radio head. Everything else is one Panels tick away.',
   'simple.speed.slower': 'Slower by 1 wpm',

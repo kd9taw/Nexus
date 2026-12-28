@@ -258,8 +258,8 @@ band topics carry no SNR, so SNR-derived features degrade gracefully where absen
 
 **Detect my radio** reads USB descriptors: the vendor ID identifies the bridge chip (CP210x /
 FTDI / CH340 / Prolific) and its per-OS driver story (with a download link when Windows needs
-one); native-USB rigs (IC-7300/705 class) fuzzy-match the product string against a curated
-~50-model Hamlib table; and the matching audio CODEC is paired automatically. One click fills
+one); native-USB rigs (IC-705 class) fuzzy-match the product string against a curated
+~50-model Hamlib table; an Icom behind a bridge chip is named by its USB serial number; and the matching audio CODEC is paired automatically. One click fills
 rig model, serial port, and audio in/out. Hamlib `rigctld` ships **inside the Windows
 installer** — spawned and supervised by Nexus (in a kill-on-exit Job Object, so a crash never
 strands the COM port), never run by hand.

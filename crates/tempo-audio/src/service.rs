@@ -1534,6 +1534,7 @@ enum HeavyRead {
     MicGain,
     Comp,
     NotchF,
+    NotchPos,
     IfShift,
     Contour,
     ContourFreq,
@@ -2858,10 +2859,13 @@ const LVL_IF_SHIFT: usize = 12;
 const LVL_CONTOUR: usize = 13;
 const LVL_CONTOUR_FREQ: usize = 14;
 const LVL_CONTOUR_LEVEL: usize = 15;
+/// THE MANUAL NOTCH'S POSITION, a 0..1 fraction of the notch knob: what an Icom reports in place
+/// of [`LVL_NOTCHF`]. Asked only of a radio that has refused the frequency.
+const LVL_NOTCH_POS: usize = 16;
 /// Per-level slot count, derived from the highest index above for the same reason
 /// [`N_FUNCS`] is derived — these arrays grew from 4 to 6 in the same change, and from 6 to
 /// 9 when the analog levels landed.
-const N_LEVELS: usize = LVL_CONTOUR_LEVEL + 1;
+const N_LEVELS: usize = LVL_NOTCH_POS + 1;
 /// ⚠️ AND THE DERIVATION IS HELD DOWN AT COMPILE TIME. "Highest index plus one" is only
 /// correct while the reader knows which index is highest, and the crash [`N_FUNCS`] documents
 /// came from exactly that kind of by-hand agreement: an array index is a RUNTIME bound, so a
@@ -2883,7 +2887,8 @@ const _: () = assert!(
         && LVL_IF_SHIFT < N_LEVELS
         && LVL_CONTOUR < N_LEVELS
         && LVL_CONTOUR_FREQ < N_LEVELS
-        && LVL_CONTOUR_LEVEL < N_LEVELS,
+        && LVL_CONTOUR_LEVEL < N_LEVELS
+        && LVL_NOTCH_POS < N_LEVELS,
     "a level index is outside the derived slot count — widen N_LEVELS"
 );
 
@@ -18300,6 +18305,34 @@ impl RadioLoop {
                                 ok,
                             );
                         }
+                        // WHERE THE NOTCH SITS, on a radio that has no frequency for it (#768):
+                        // an Icom answers a knob position (`NOTCHF_RAW`) and refuses `NOTCHF`. So
+                        // the position is asked for only once the frequency has been refused, and
+                        // no radio that reports Hz is asked anything new. Hamlib refuses a level
+                        // its driver does not have without asking the radio.
+                        if self.level_supported[LVL_NOTCHF] == Some(false)
+                            && self.level_supported[LVL_NOTCH_POS] != Some(false)
+                            && !self.station_keyed(now)
+                            && self.read_turns.take(HeavyRead::NotchPos, have_budget())
+                        {
+                            let read = rig.read_level(crate::rig::NOTCH_POS).ok();
+                            if let Some(pos) = read {
+                                if let Some(mut eng) = self.engine_for_answer(engine) {
+                                    eng.observe_rig_notch_pos(pos);
+                                }
+                            }
+                            note_ext_read(
+                                &mut self.level_supported[LVL_NOTCH_POS],
+                                &mut self.level_misses[LVL_NOTCH_POS],
+                                read.is_some(),
+                            );
+                        }
+                        // A radio (or a new link) that has not answered one has none to show.
+                        if self.level_supported[LVL_NOTCH_POS] != Some(true) {
+                            if let Some(mut eng) = self.engine_for_answer(engine) {
+                                eng.forget_rig_notch_pos();
+                            }
+                        }
                         // THE IF SHIFT: the range this radio declared goes to the engine every
                         // poll (a new radio's, or none, within one), and the shift is read only
                         // from a radio that declared it — signed Hz, so the raw reader.
@@ -18612,6 +18645,7 @@ impl RadioLoop {
                             let eng = engine_lock(engine);
                             eng.passband_request_pending()
                                 || eng.if_shift_request_pending()
+                                || eng.notch_pos_request_pending()
                                 || eng.contour_request_pending()
                         } {
                             self.read_turns.owe(HeavyRead::Mode);
@@ -18859,6 +18893,27 @@ impl RadioLoop {
                                             &format!("an IF shift of {hz} Hz was not set: {why}"),
                                         );
                                         engine_lock(engine).if_shift_not_taken();
+                                    }
+                                }
+                                // THE NOTCH'S POSITION (#768), on the shift's path: once, at
+                                // receive time, and only one asked for in what THIS tick
+                                // commanded. Never re-sent, so a new link or another radio keeps
+                                // its own; refused, the next reading puts the radio's own back.
+                                let notch_req = {
+                                    self.engine_for_answer(engine)
+                                        .filter(|eng| {
+                                            !keyed && eng.passband_context() == width_context
+                                        })
+                                        .and_then(|mut eng| eng.take_notch_pos_request())
+                                };
+                                if let Some(pos) = notch_req {
+                                    if let Err(e) = rig.set_notch_pos(pos) {
+                                        tempo_core::applog::info(
+                                            "cat",
+                                            &format!(
+                                                "the radio did not take the notch position ({e})"
+                                            ),
+                                        );
                                     }
                                 }
                                 // THE CONTOUR (#696), by the shift's rules and on its path: the
@@ -30857,6 +30912,7 @@ mod tests {
     mod level_hold;
     mod meter_deadline;
     mod msk144_live;
+    mod notch_pos;
     mod omnirig_coverage;
     mod omnirig_split;
     mod osn_periods;
@@ -33364,6 +33420,7 @@ mod tests {
             ("CONTOUR", LVL_CONTOUR),
             ("CONTOUR_FREQ", LVL_CONTOUR_FREQ),
             ("CONTOUR_LEVEL", LVL_CONTOUR_LEVEL),
+            ("NOTCHF_RAW", LVL_NOTCH_POS),
         ] {
             assert!(idx < st.level_supported.len(), "level_supported {name}");
             assert!(idx < st.level_misses.len(), "level_misses {name}");
@@ -35356,7 +35413,7 @@ mod tests {
         /// Answers the dial and the mode reads, `RPRT -5` to every mode write, `RPRT 0` to the rest.
         fn mode_unanswering_rigctld() -> String {
             use std::io::{BufRead, BufReader, Write};
-            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let listener = crate::stand_in::listen();
             let addr = format!("127.0.0.1:{}", listener.local_addr().unwrap().port());
             std::thread::spawn(move || {
                 for stream in listener.incoming() {
@@ -36671,7 +36728,7 @@ mod tests {
     /// logging every command line it was sent. Serves connections sequentially forever.
     fn mock_pkt_rejecting_rigctld() -> (String, Arc<Mutex<Vec<String>>>) {
         use std::io::{BufRead, BufReader, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = format!("127.0.0.1:{}", listener.local_addr().unwrap().port());
         let log = Arc::new(Mutex::new(Vec::<String>::new()));
         let log2 = Arc::clone(&log);
@@ -36712,7 +36769,7 @@ mod tests {
     /// which is what a Flex on model 2036 is for STRENGTH and friends.
     fn mock_level_rejecting_rigctld() -> (String, Arc<Mutex<Vec<String>>>) {
         use std::io::{BufRead, BufReader, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = format!("127.0.0.1:{}", listener.local_addr().unwrap().port());
         let log = Arc::new(Mutex::new(Vec::<String>::new()));
         let log2 = Arc::clone(&log);
@@ -36753,7 +36810,7 @@ mod tests {
     /// split set before Nexus ever transmitted. Logs every line.
     fn mock_split_on_rigctld() -> (String, Arc<Mutex<Vec<String>>>) {
         use std::io::{BufRead, BufReader, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = format!("127.0.0.1:{}", listener.local_addr().unwrap().port());
         let log = Arc::new(Mutex::new(Vec::<String>::new()));
         let log2 = Arc::clone(&log);
@@ -37352,7 +37409,7 @@ mod tests {
     /// `Can get VFO:` line is `get_vfo_cap`, and logs every command line it was sent.
     fn mock_vfo_rigctld(vfo: &'static str, get_vfo_cap: char) -> (String, Arc<Mutex<Vec<String>>>) {
         use std::io::{BufRead, BufReader, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = format!("127.0.0.1:{}", listener.local_addr().unwrap().port());
         let log = Arc::new(Mutex::new(Vec::<String>::new()));
         let log2 = Arc::clone(&log);
@@ -37820,7 +37877,7 @@ mod tests {
     /// plausible SSB-on-20 m values; anything that is not a read answers `RPRT 0`.
     fn mock_slow_rigctld(delay_ms: u64) -> (String, Arc<Mutex<Vec<String>>>) {
         use std::io::{BufRead, BufReader, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = format!("127.0.0.1:{}", listener.local_addr().unwrap().port());
         let log = Arc::new(Mutex::new(Vec::<String>::new()));
         let log2 = Arc::clone(&log);
@@ -38961,7 +39018,7 @@ mod tests {
     /// is answered `RPRT -5` after `unkey_ms` (both tries), anything else at once.
     fn silent_unkey_rigctld(unkey_ms: u64) -> String {
         use std::io::{BufRead, BufReader, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = format!("127.0.0.1:{}", listener.local_addr().unwrap().port());
         std::thread::spawn(move || {
             for stream in listener.incoming() {
@@ -39341,7 +39398,7 @@ mod tests {
     /// contended-switch test needs to observe going to the OLD rig.
     fn recording_rigctld_stub() -> (String, Arc<Mutex<Vec<String>>>) {
         use std::io::{BufRead, BufReader, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = listener.local_addr().unwrap().to_string();
         let seen: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
         let rec = seen.clone();
@@ -39389,7 +39446,7 @@ mod tests {
         cached_reads: bool,
     ) -> (String, Arc<Mutex<Vec<String>>>, Arc<Mutex<String>>) {
         use std::io::{BufRead, BufReader, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = listener.local_addr().unwrap().to_string();
         let seen: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
         let live_mode: Arc<Mutex<String>> = Arc::new(Mutex::new("USB".to_string()));
@@ -39459,7 +39516,7 @@ mod tests {
     /// hazard behind the read-back guard: a stale read adopted as a knob QSY reverts the QSY.
     fn lagging_rigctld_stub(lag: usize) -> (String, Arc<Mutex<Vec<String>>>) {
         use std::io::{BufRead, BufReader, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = listener.local_addr().unwrap().to_string();
         let seen: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
         let rec = seen.clone();
@@ -40143,7 +40200,7 @@ mod tests {
         refuse: Arc<std::sync::atomic::AtomicBool>,
     ) -> (String, u16, Arc<Mutex<Vec<String>>>) {
         use std::io::{BufRead, BufReader, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let port = listener.local_addr().unwrap().port();
         let addr = format!("127.0.0.1:{port}");
         let log = Arc::new(Mutex::new(Vec::<String>::new()));
@@ -40565,7 +40622,7 @@ mod tests {
     /// against it: the dial read, the mode read, and every request drained behind them.
     fn mock_polled_rigctld() -> (String, u16, Arc<Mutex<Vec<String>>>) {
         use std::io::{BufRead, BufReader, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let port = listener.local_addr().unwrap().port();
         let addr = format!("127.0.0.1:{port}");
         let log = Arc::new(Mutex::new(Vec::<String>::new()));
@@ -43090,7 +43147,7 @@ mod tests {
     /// `keyed` again a tick later and would hide a key that really did go out.
     fn mock_logging_rigctld() -> (String, u16, Arc<Mutex<Vec<String>>>) {
         use std::io::{BufRead, BufReader, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let port = listener.local_addr().unwrap().port();
         let addr = format!("127.0.0.1:{port}");
         let log = Arc::new(Mutex::new(Vec::<String>::new()));
@@ -44316,7 +44373,7 @@ mod tests {
         }
         // A rigctld stub that keeps the radio's mode, refuses `M` while keyed and the first `M USB`
         // while not, and logs `keyed in <mode>` at every `T 1`.
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = format!("127.0.0.1:{}", listener.local_addr().unwrap().port());
         let log = Arc::new(Mutex::new(Vec::<String>::new()));
         let log2 = Arc::clone(&log);
@@ -51195,7 +51252,7 @@ mod tests {
         Arc<std::sync::atomic::AtomicU64>,
     ) {
         use std::io::{BufRead, BufReader, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = format!("127.0.0.1:{}", listener.local_addr().unwrap().port());
         let log = Arc::new(Mutex::new(Vec::<String>::new()));
         let log2 = Arc::clone(&log);
@@ -51241,7 +51298,7 @@ mod tests {
     /// its own channel mid-test.
     fn mock_rigctld_on(dial_hz: u64, reject_pkt: bool) -> (String, Arc<Mutex<Vec<String>>>) {
         use std::io::{BufRead, BufReader, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = format!("127.0.0.1:{}", listener.local_addr().unwrap().port());
         let log = Arc::new(Mutex::new(Vec::<String>::new()));
         let log2 = Arc::clone(&log);
@@ -51299,7 +51356,7 @@ mod tests {
         tune_reply: &'static str,
     ) -> (String, Arc<Mutex<Vec<String>>>) {
         use std::io::{BufRead, BufReader, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = format!("127.0.0.1:{}", listener.local_addr().unwrap().port());
         let log = Arc::new(Mutex::new(Vec::<String>::new()));
         let log2 = Arc::clone(&log);
@@ -51442,7 +51499,7 @@ mod tests {
         dial_hz: u64,
     ) -> (String, Arc<Mutex<Vec<String>>>, Arc<Mutex<Option<bool>>>) {
         use std::io::{BufRead, BufReader, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = format!("127.0.0.1:{}", listener.local_addr().unwrap().port());
         let log = Arc::new(Mutex::new(Vec::<String>::new()));
         let log2 = Arc::clone(&log);
@@ -52433,7 +52490,7 @@ mod tests {
         refuse: &'static [&'static str],
     ) -> (String, Arc<Mutex<Vec<String>>>) {
         use std::io::{BufRead, BufReader, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = format!("127.0.0.1:{}", listener.local_addr().unwrap().port());
         let log = Arc::new(Mutex::new(Vec::<String>::new()));
         let log2 = Arc::clone(&log);
@@ -53001,7 +53058,7 @@ mod tests {
     /// tune-time deadline exists for. Every other line gets its usual answer.
     fn mock_rigctld_meters_silent(dial_hz: u64) -> (String, Arc<Mutex<Vec<String>>>) {
         use std::io::{BufRead, BufReader, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = format!("127.0.0.1:{}", listener.local_addr().unwrap().port());
         let log = Arc::new(Mutex::new(Vec::<String>::new()));
         let log2 = Arc::clone(&log);
@@ -53156,7 +53213,7 @@ mod tests {
         on_line: impl Fn(&str) + Send + 'static,
     ) -> (String, Arc<Mutex<Vec<String>>>) {
         use std::io::{BufRead, BufReader, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = format!("127.0.0.1:{}", listener.local_addr().unwrap().port());
         let log = Arc::new(Mutex::new(Vec::<String>::new()));
         let log2 = Arc::clone(&log);
@@ -54534,7 +54591,7 @@ mod tests {
 
     fn mock_rigctld_with_power(dial_hz: u64, power: f32) -> PoweredStub {
         use std::io::{BufRead, BufReader, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = format!("127.0.0.1:{}", listener.local_addr().unwrap().port());
         let log = Arc::new(Mutex::new(Vec::<String>::new()));
         let log2 = Arc::clone(&log);
@@ -55520,9 +55577,7 @@ mod tests {
         // Stand up a broker that plays the role of an already-running (foreign)
         // rigctld on some port.
         let backend: Arc<dyn RigBackend> = Arc::new(CoexistRig(std::sync::Mutex::new(14_074_000)));
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
-        std::thread::spawn(move || crate::rigctld_server::serve(listener, backend));
+        let port = crate::stand_in::rigctld(backend).port();
 
         // open_rig must SHARE it (no spawn), not fight for the serial port — and it must do
         // that for BOTH shapes a coexisting station takes.
@@ -55838,7 +55893,7 @@ mod tests {
     /// answer nothing that isn't `;`-framed. Returns its port.
     fn fake_thetis_cat_server() -> u16 {
         use std::io::Write as _;
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let port = listener.local_addr().unwrap().port();
         std::thread::spawn(move || {
             for stream in listener.incoming() {
@@ -56185,9 +56240,7 @@ mod tests {
         let log: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
         let backend: Arc<dyn crate::rigctld_server::RigBackend> =
             Arc::new(RecordingRig { log: log.clone() });
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
-        std::thread::spawn(move || crate::rigctld_server::serve(listener, backend));
+        let port = crate::stand_in::rigctld(backend).port();
         (port, log)
     }
 
@@ -58730,7 +58783,7 @@ mod tests {
     /// set (`W … 0`) is answered with the newline Hamlib's empty reply ends in. Every line logged.
     fn ftdx101_rigctld_stub() -> (String, Arc<Mutex<Vec<String>>>) {
         use std::io::{BufRead, BufReader, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = listener.local_addr().unwrap().to_string();
         let seen: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
         let rec = seen.clone();
@@ -58876,7 +58929,7 @@ mod tests {
     /// loop retrying its retune, and the receive-time poll would never run.)
     fn accepting_rigctld_stub() -> (String, Arc<Mutex<Vec<String>>>) {
         use std::io::{BufRead, BufReader, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = listener.local_addr().unwrap().to_string();
         let seen: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
         let rec = seen.clone();
@@ -60174,7 +60227,7 @@ mod tests {
     /// every line.
     fn split_off_refusing_rigctld_stub() -> (String, Arc<Mutex<Vec<String>>>) {
         use std::io::{BufRead, BufReader, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = listener.local_addr().unwrap().to_string();
         let seen: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
         let rec = seen.clone();
@@ -61360,7 +61413,7 @@ mod tests {
     /// [`mock_pkt_rejecting_rigctld`].
     fn mock_width_rejecting_rigctld(heal_after: usize) -> (String, Arc<Mutex<Vec<String>>>) {
         use std::io::{BufRead, BufReader, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = format!("127.0.0.1:{}", listener.local_addr().unwrap().port());
         let log = Arc::new(Mutex::new(Vec::<String>::new()));
         let log2 = Arc::clone(&log);
@@ -61459,7 +61512,7 @@ mod tests {
     /// against it.
     fn mock_flex_keeping_its_own_filter(start_hz: u64) -> (String, Arc<Mutex<Vec<String>>>) {
         use std::io::{BufRead, BufReader, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = listener.local_addr().unwrap().to_string();
         let log = Arc::new(Mutex::new(Vec::<String>::new()));
         let rec = Arc::clone(&log);
@@ -61594,7 +61647,7 @@ mod tests {
     /// radio that takes everything.
     fn mock_stateful_rigctld(start_hz: u64, reject_pkt: bool) -> (String, Arc<Mutex<Vec<String>>>) {
         use std::io::{BufRead, BufReader, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = listener.local_addr().unwrap().to_string();
         let log = Arc::new(Mutex::new(Vec::<String>::new()));
         let rec = Arc::clone(&log);
@@ -61944,7 +61997,7 @@ mod tests {
     /// common one): that `L AGC` is answered `RPRT -1` and the register is left alone.
     fn mock_agc_rigctld(start: u8, refuse: Option<u8>) -> AgcRigctld {
         use std::io::{BufRead, BufReader, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = listener.local_addr().unwrap().to_string();
         let log = Arc::new(Mutex::new(Vec::<String>::new()));
         let knob = Arc::new(Mutex::new(start));
@@ -62982,7 +63035,7 @@ mod tests {
     /// A rigctld that takes everything except what its [`Refuses`] says, logging every line.
     fn switchable_rigctld_stub() -> (String, Arc<Mutex<Vec<String>>>, Refuses) {
         use std::io::{BufRead, BufReader, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = listener.local_addr().unwrap().to_string();
         let seen: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
         let refuses: Refuses = Arc::new(Mutex::new(None));
@@ -63577,7 +63630,7 @@ mod tests {
         fn simplex(ptt: u64, model: u32, flex_cat: bool) -> Self {
             use std::io::{BufRead, BufReader, Write};
             use std::sync::atomic::{AtomicBool, AtomicU64};
-            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let listener = crate::stand_in::listen();
             let addr = format!("127.0.0.1:{}", listener.local_addr().unwrap().port());
             let radio = Arc::new(SplitRadio {
                 log: Mutex::new(Vec::new()),
@@ -65215,7 +65268,7 @@ mod tests {
         start: u64,
     ) -> (String, Arc<Mutex<Vec<String>>>) {
         use std::io::{BufRead, BufReader, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = listener.local_addr().unwrap().to_string();
         let seen: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
         let rec = seen.clone();
@@ -65256,7 +65309,7 @@ mod tests {
     /// [`switchable_rigctld`] answers it with the rig on. The rig stays on `start`.
     fn rigctld_deaf_to_dial_writes(start: u64) -> (String, Arc<Mutex<Vec<String>>>) {
         use std::io::{BufRead, BufReader, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = listener.local_addr().unwrap().to_string();
         let seen: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
         let rec = seen.clone();
@@ -65955,7 +66008,7 @@ mod tests {
     /// while `mute` holds.
     fn switchable_mute_rigctld() -> (String, Arc<std::sync::atomic::AtomicBool>) {
         use std::io::{BufRead, BufReader, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = format!("127.0.0.1:{}", listener.local_addr().unwrap().port());
         let mute = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let mute2 = Arc::clone(&mute);
@@ -67240,7 +67293,7 @@ mod tests {
 
     fn range_limited_rigctld(lo: u64, hi: u64, start: u64) -> (String, Arc<Mutex<Vec<String>>>) {
         use std::io::{BufRead, BufReader, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = listener.local_addr().unwrap().to_string();
         let seen: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
         let rec = seen.clone();
@@ -67919,9 +67972,7 @@ mod tests {
             }
         }
         let backend_rig: Arc<dyn crate::rigctld_server::RigBackend> = Arc::new(HfOnly);
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
-        std::thread::spawn(move || crate::rigctld_server::serve(listener, backend_rig));
+        let port = crate::stand_in::rigctld(backend_rig).port();
 
         let engine = Arc::new(Mutex::new(Engine::new("W9XYZ", "EN37", 0)));
         let mut backend = MockBackend::new();
@@ -68487,7 +68538,7 @@ mod tests {
     /// connection open and never answers.
     fn fake_n3fjp(added: Option<u32>) -> (u16, Arc<Mutex<Vec<String>>>) {
         use std::io::{Read, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let port = listener.local_addr().unwrap().port();
         let seen = Arc::new(Mutex::new(Vec::new()));
         let record = Arc::clone(&seen);

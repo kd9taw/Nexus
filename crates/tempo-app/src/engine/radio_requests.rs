@@ -127,6 +127,7 @@ impl Engine {
             || self.pending_func.iter().any(Option::is_some)
             || self.pending_passband.is_some()
             || self.pending_if_shift.is_some()
+            || self.pending_notch_pos.is_some()
             || self.pending_contour.is_some()
             || self.pending_atu_tune.is_some()
             || self.pending_atu_bypass.is_some()
@@ -163,6 +164,7 @@ impl Engine {
         if self.pending_if_shift.take().is_some() {
             self.rig_if_shift_hz = None;
         }
+        self.forget_rig_notch_pos();
         self.pending_contour = None;
         self.pending_atu_tune = None;
         self.pending_atu_bypass = None;
@@ -200,7 +202,7 @@ mod tests {
     type Ask = (&'static str, fn(&mut Engine));
 
     /// Every request the loop takes on a poll.
-    const ASKS: [Ask; 16] = [
+    const ASKS: [Ask; 17] = [
         ("RIT", |e| e.request_rit(100)),
         ("XIT", |e| e.request_xit(100)),
         ("VFO", |e| e.request_vfo(true)),
@@ -215,6 +217,10 @@ mod tests {
                 step_hz: 20,
             }));
             assert!(e.request_if_shift(400));
+        }),
+        ("notch position", |e| {
+            e.observe_rig_notch_pos(0.5);
+            assert!(e.request_notch_pos(0.25));
         }),
         ("contour", |e| {
             e.observe_rig_contour_caps(Some(crate::dto::ContourCaps {
@@ -260,6 +266,20 @@ mod tests {
             assert!(!e.radio_request_waits(), "{name}: came back");
             assert!(e.tx_allowed(), "{name}: a press nobody sent locks nothing");
         }
+    }
+
+    /// #768: where one radio's notch knob stands says nothing about the next radio's. The switch
+    /// forgets it, so nothing is shown and nothing can be asked for until that radio has answered.
+    #[test]
+    fn a_notch_position_is_not_carried_to_the_next_radio() {
+        let (mut e, other) = two_radios(3078);
+        assert!(!e.request_notch_pos(0.25), "not reported yet");
+        e.observe_rig_notch_pos(0.5);
+        assert_eq!(e.snapshot().radio.notch_pos, Some(0.5));
+        e.set_active_radio(other);
+        assert_eq!(e.snapshot().radio.notch_pos, None);
+        assert!(!e.request_notch_pos(0.25));
+        assert_eq!(e.take_notch_pos_request(), None);
     }
 
     /// What was asked for and not sent is not shown as set.

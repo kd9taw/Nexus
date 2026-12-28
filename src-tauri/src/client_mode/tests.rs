@@ -944,6 +944,8 @@ const MAY_REACH: &[&str] = &[
     "crate::BetaUpdateState",
     "crate::street_map::StreetMapState",
     "crate::remote_window::LanOrigin",
+    // Which of this computer's windows hold typing not saved, so the Logbook's asks before it closes.
+    "crate::ask_before_close",
     "crate::RESOURCE_DIR",
     "crate::DISPLAY_DPI",
     "crate::probe_physical_dpi",
@@ -1063,6 +1065,7 @@ fn client_mode_reaches_nothing_of_a_station() {
             "crate::BetaUpdateState::default()",
             "crate::street_map::StreetMapState::default()",
             "crate::remote_window::LanOrigin::default()",
+            "crate::ask_before_close::Unsaved::default()",
         ]
     );
     // The scan is not blind: a planted name is found.

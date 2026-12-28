@@ -112,10 +112,13 @@ describe('a snapshot poll that changes nothing costs the pane nothing', () => {
     expect(calls()).toEqual(['W1AW', 'JA1XYZ', 'K1ABC'])
   })
 
-  it('a poll that brings a decode: one pass, and only the new row is built', () => {
-    const view = render(pane())
+  it.each<[string, Partial<Props>]>([
+    ['as it comes', {}],
+    ['at 160 % and bold', { textScale: 1.6, bold: true }],
+  ])('a poll that brings a decode: one pass, and only the new row is built (%s)', (_name, text) => {
+    const view = render(pane(text))
     reset()
-    view.rerender(pane({ decodes: [...period(), decode({ from: 'G4XYZ', message: 'CQ G4XYZ IO91', freqHz: 2400 })] }))
+    view.rerender(pane({ ...text, decodes: [...period(), decode({ from: 'G4XYZ', message: 'CQ G4XYZ IO91', freqHz: 2400 })] }))
     expect(counts.order).toBe(1)
     expect(counts.rows).toBe(1)
     expect(calls()).toEqual(['W1AW', 'JA1XYZ', 'K1ABC', 'G4XYZ'])

@@ -61,9 +61,7 @@ impl Bench {
             refuse: Mutex::new(None),
         });
         let backend: Arc<dyn crate::rigctld_server::RigBackend> = radio.clone();
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
-        std::thread::spawn(move || crate::rigctld_server::serve(listener, backend));
+        let port = crate::stand_in::rigctld(backend).port();
         let engine = Arc::new(Mutex::new(Engine::new("W9XYZ", "EN37", 0)));
         {
             let mut e = engine.lock().unwrap();

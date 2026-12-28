@@ -190,7 +190,7 @@ describe('a confirmed dual receiver gets a Sub strip — and only one', () => {
     mountDual(dual(SUB_9700, true))
     expect(subRows()).toEqual(['RF'])
     expect(subStrip()!.textContent).toContain('Not confirmed for the sub receiver: AF · SQL')
-    expect(document.body.textContent, 'the Sub’s unknowns must not read as the radio lacking them').not.toMatch(/Not on this radio/)
+    expect(document.body.textContent, 'the Sub’s unknowns must not read as the radio lacking them').not.toMatch(/Not (controlled from Nexus )?on this radio/)
   })
 
   it('⛔ a Sub Nexus cannot command gets NO row — the cockpit is the single-receiver golden, byte for byte', () => {

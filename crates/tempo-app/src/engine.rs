@@ -6829,6 +6829,16 @@ pub struct Engine {
     /// Pending IF shift (Hz) from the UI, with what it was asked for, exactly like
     /// [`Self::pending_passband`]: dropped when the radio, section or mode changes.
     pending_if_shift: Option<(i32, PassbandContext)>,
+    /// Where the radio's MANUAL NOTCH sits, as the POSITION of its notch knob (0.0 fully
+    /// counterclockwise, 1.0 fully clockwise): the last reading, or the position just asked for.
+    /// An Icom reports this and no frequency; a radio that reports the frequency in Hz never sets
+    /// it. `None` = not reported on this link: no control, and nothing is sent.
+    rig_notch_pos: Option<f32>,
+    /// The position as the radio last REPORTED it, never one asked for.
+    rig_notch_pos_read: Option<f32>,
+    /// Pending notch position from the UI, with what it was asked for: sent once, and dropped
+    /// like [`Self::pending_if_shift`] when the radio, section or mode changes.
+    pending_notch_pos: Option<(f32, PassbandContext)>,
     /// The contour this radio declared (#696): its frequency and level ranges, each `None` where
     /// the radio gave that part no range. `None` = no contour on this link: no control, and
     /// nothing read or sent.
@@ -9930,6 +9940,9 @@ impl Engine {
             rig_if_shift_read: None,
             rig_if_shift_range: None,
             pending_if_shift: None,
+            rig_notch_pos: None,
+            rig_notch_pos_read: None,
+            pending_notch_pos: None,
             rig_contour_caps: None,
             rig_contour_read: ContourValues::default(),
             pending_contour: None,
@@ -19320,6 +19333,18 @@ impl Engine {
                 ),
             );
         }
+        // ⛔ AND THE NOTCH'S POSITION, by the same rule; the radio's last reading shows again.
+        if let Some((_, asked)) = self.pending_notch_pos.take_if(|(_, asked)| *asked != now) {
+            self.rig_notch_pos = self.rig_notch_pos_read;
+            tempo_core::applog::info(
+                "cat",
+                &format!(
+                    "a notch position asked for in {:?} ({}) was not sent: the radio or its mode \
+                     changed first",
+                    asked.section, asked.mode
+                ),
+            );
+        }
         // ⛔ AND THE CONTOUR, by the shift's rule (#696). Its parts leave the screen with it, and
         // the radio's last reading shows again.
         if let Some((_, asked)) = self.pending_contour.take_if(|(_, asked)| *asked != now) {
@@ -19410,6 +19435,53 @@ impl Engine {
     /// Is an IF shift waiting for the radio loop? The loop owes the mode read its write rides on.
     pub fn if_shift_request_pending(&self) -> bool {
         self.pending_if_shift.is_some()
+    }
+
+    /// Adopt the radio's manual-notch position. Not on the screen while one waits to be sent: that
+    /// reading is from before it.
+    pub fn observe_rig_notch_pos(&mut self, pos: f32) {
+        if !pos.is_finite() {
+            return;
+        }
+        let pos = pos.clamp(0.0, 1.0);
+        self.rig_notch_pos_read = Some(pos);
+        if self.pending_notch_pos.is_none() {
+            self.rig_notch_pos = Some(pos);
+        }
+    }
+
+    /// The radio on this link reports no manual-notch position (or has not yet): no control, and
+    /// one still waiting is dropped.
+    pub fn forget_rig_notch_pos(&mut self) {
+        self.rig_notch_pos = None;
+        self.rig_notch_pos_read = None;
+        self.pending_notch_pos = None;
+    }
+
+    /// Queue a manual-notch position (0.0 to 1.0) from the UI and show it at once; the next
+    /// reading confirms it. False, and nothing queued, on a radio that has reported none.
+    pub fn request_notch_pos(&mut self, pos: f32) -> bool {
+        if self.rig_notch_pos_read.is_none() || !pos.is_finite() {
+            return false;
+        }
+        self.remote_actuation.revoke();
+        let pos = pos.clamp(0.0, 1.0);
+        self.pending_notch_pos = Some((pos, self.passband_context()));
+        self.rig_notch_pos = Some(pos);
+        true
+    }
+
+    /// Drain a pending notch position for the radio loop. One whose radio, section or mode
+    /// changed is dropped first.
+    pub fn take_notch_pos_request(&mut self) -> Option<f32> {
+        self.drop_stale_passband_request();
+        self.pending_notch_pos.take().map(|(pos, _)| pos)
+    }
+
+    /// Is a notch position waiting for the radio loop? The loop owes the mode read its write
+    /// rides on.
+    pub fn notch_pos_request_pending(&self) -> bool {
+        self.pending_notch_pos.is_some()
     }
 
     /// The contour this radio declared, adopted from the radio loop's capability read every heavy
@@ -40084,6 +40156,7 @@ contact yourself."
         s.radio.filter_width_hz = self.rig_passband;
         s.radio.if_shift_hz = self.rig_if_shift_hz;
         s.radio.if_shift_range = self.rig_if_shift_range;
+        s.radio.notch_pos = self.rig_notch_pos;
         s.radio.contour = self.contour_status();
         s.radio.rit_hz = self.rit_hz;
         s.radio.xit_hz = self.xit_hz_effective();

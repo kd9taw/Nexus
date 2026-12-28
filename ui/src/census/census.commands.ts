@@ -120,6 +120,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   setFlexPanSpan: 'hardware',
   setFrequency: 'hardware',
   setIfShift: 'hardware',
+  setNotchPos: 'hardware',
   setContour: 'hardware',
   setContourFreq: 'hardware',
   setContourLevel: 'hardware',
@@ -494,6 +495,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   uploadLotwReportByIds: 'outward',
   useSingleRadio: 'outward',
   webviewProbe: 'outward', // the window's own timings around a decode pass, to the diagnostic log
+  windowUnsaved: 'outward', // tells the shell whether the calling window holds typing not saved, so its close asks first
   winlinkAttachmentReplace: 'outward', // replaces files in the folder a mail attachment save picked, after the operator said yes
   winlinkAttachmentSave: 'outward', // saves mail attachments into a folder the operator picks; opens nothing
   winlinkCancel: 'outward', // takes a message back out of the Winlink outbox

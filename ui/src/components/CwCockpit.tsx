@@ -1356,16 +1356,26 @@ export function CwCockpit({
     setSpent([callsignChars(draft), guess ?? ''].filter(Boolean))
     setCallNow('')
   }
+  // The call the engine last took from this cockpit; null while a pick is out, or after one that failed.
+  const handedOver = useRef<string | null>('')
+  const pickPeer = async (call: string) => {
+    handedOver.current = null
+    const s = await selectPeer(call || null)
+    handedOver.current = call
+    if (s) onSnap?.(s)
+  }
+  // Rejects when the engine did not take the call: a send then does not go out. Nothing is asked, and
+  // nothing waits, while the engine is known to hold this call: taken from here, and in its own report.
   const commitHisCall = async (raw?: string) => {
     hisCallEditing.current = false
     const call = callsignChars(raw ?? hisCallRef.current.draft)
     // A guess sent is the call from then on; an empty field stays the decoder's.
     if (call) guessing.current = false
     setHisCallDraft(call)
-    if (call === (hisCallRef.current.worked ?? '')) return
-    const s = await selectPeer(call || null).catch(() => null)
-    if (s) onSnap?.(s)
+    if (call !== handedOver.current || call !== (hisCallRef.current.worked ?? '')) await pickPeer(call)
   }
+  // Esc, Stop TX and TX Off, counted: a send still waiting for its pick when one is pressed never goes.
+  const stopsPressed = useRef(0)
   // Sidetone pitch — local for instant marker response; persisted via set_cw_keyer.
   const [pitch, setPitch] = useState(pitchHz)
   useEffect(() => setPitch(pitchHz), [pitchHz])
@@ -1592,8 +1602,10 @@ export function CwCockpit({
       clockRepair: snapRef.current.radio.clockRepairTxHeld === true,
     }),
     send: async ({ role, text, call }: EsmMessage) => {
-      await commitHisCall(call)
+      const stops = stopsPressed.current
       try {
+        await commitHisCall(call)
+        if (stops !== stopsPressed.current) return t('client.refused.stopped')
         if (speedMatchRef.current.on && role !== 'cq') await sendCwArmed(text, true)
         else await sendCwArmed(text)
         return null
@@ -1623,14 +1635,15 @@ export function CwCockpit({
     }
     // The turn cue's "send it again" names the key last sent (none after typed text).
     lastKeyRef.current = key
-    // #286: an edited His Call, or the decoder's guess in it, lands BEFORE the send that may
-    // expand `!` to it.
-    const committing = hisCallEditing.current || guessing.current ? commitHisCall() : null
+    // #286: the call in His Call lands BEFORE the send that may expand `!` to it, however it came there.
+    const stops = stopsPressed.current
+    const committing = commitHisCall()
     // Through the ref: the keyboard handler is bound once and calls the first render's `send`.
     const answer =
       speedMatchRef.current.on && cwSendsAnswer(speedMatchRef.current.roles, key, line)
     return withErrorToast(async () => {
-      if (committing) await committing
+      await committing
+      if (stops !== stopsPressed.current) return null
       return answer ? sendCw(line, true) : sendCw(line)
     }, t('cw.send.failed')).then((s) => s !== null)
   }
@@ -1646,6 +1659,7 @@ export function CwCockpit({
     setText('')
   }
   const abort = () => {
+    stopsPressed.current++
     // Stop the CW keyer AND drop any tune carrier / stray PTT — a true stop-everything (Esc).
     void stopCw()
     void haltTx()
@@ -1855,9 +1869,7 @@ export function CwCockpit({
     hisCallEditing.current = false
     guessing.current = false
     setCallNow(call)
-    void selectPeer(call)
-      .then((s) => s && onSnap?.(s))
-      .catch(() => {})
+    void pickPeer(call).catch(() => {})
     if (!wpmTouched.current && decoded.wpm >= WPM_MIN) changeWpm(decoded.wpm, false)
     // The log fills continuously from the confirmed worked station (see cwLive on LogEntry) —
     // call now, then RST + name as they're decoded through the QSO.
@@ -1869,9 +1881,7 @@ export function CwCockpit({
   // is handled separately by LogEntry.
   useEffect(() => {
     if (pendingWork?.call) {
-      void selectPeer(pendingWork.call)
-        .then((s) => s && onSnap?.(s))
-        .catch(() => {})
+      void pickPeer(pendingWork.call).catch(() => {})
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingWork?.ts])
@@ -1896,6 +1906,7 @@ export function CwCockpit({
   useEscStop(true, () => {
     const k = editRef.current
     if (k.editorOpen && !k.live && sendingOnce.current === null) {
+      stopsPressed.current++
       void stopCw()
       k.closeEditor()
     } else abort()
@@ -2676,10 +2687,12 @@ export function CwCockpit({
       radio={snap.radio}
       onSetTxEnabled={
         drivesAnotherStation()
-          ? (on) =>
+          ? (on) => {
+              if (!on) stopsPressed.current++
               void setTxEnabled(on)
                 .then((s) => onSnap?.(s))
                 .catch((e) => pushToast(String(e), 'error'))
+            }
           : undefined
       }
       onTune={(on) =>
@@ -3326,11 +3339,11 @@ export function CwCockpit({
               onKeyDown={(e) => {
                 if (e.key === 'Enter') {
                   e.preventDefault()
-                  void commitHisCall(e.currentTarget.value)
+                  void commitHisCall(e.currentTarget.value).catch(() => {})
                 }
               }}
               onBlur={(e) => {
-                if (hisCallEditing.current) void commitHisCall(e.currentTarget.value)
+                if (hisCallEditing.current) void commitHisCall(e.currentTarget.value).catch(() => {})
               }}
               autoComplete="off"
               spellCheck={false}

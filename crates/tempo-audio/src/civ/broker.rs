@@ -340,7 +340,7 @@ fn sub_mode_name(mode: Mode, data: Option<u8>) -> String {
 fn level_names_a_receiver(name: &str) -> bool {
     matches!(
         name,
-        "STRENGTH" | "ATT" | "PREAMP" | "RF" | "AGC" | "NR" | "NB" | "AF" | "SQL"
+        "STRENGTH" | "ATT" | "PREAMP" | "RF" | "AGC" | "NR" | "NB" | "AF" | "SQL" | "NOTCHF_RAW"
     )
 }
 
@@ -1103,7 +1103,8 @@ impl CivBackend {
         // `commands::comp_level_from_read`), and two places cannot carry the byte: 0.09 is
         // bytes 22 to 24, across the edge of steps 0 and 1. So it goes out to six places, as
         // Hamlib's `%f` hands it over; the other levels keep their two.
-        if sub == commands::LVL_COMP {
+        // …and so does the notch's position, one of 256, which two places would blur.
+        if sub == commands::LVL_COMP || sub == commands::LVL_NOTCH_POS {
             return Some(format!("{:.6}", f64::from(raw) / 255.0));
         }
         Some(format!("{:.2}", f64::from(raw) / 255.0))
@@ -1598,6 +1599,9 @@ impl CivBackend {
                 let civ = commands::parse_agc_civ(&f)?;
                 Some(format!("{}", commands::agc_hamlib_from_civ(civ)))
             }
+            // Where the manual notch sits, as the knob's position; its frequency in Hz (`NOTCHF`)
+            // is not on the bus and stays unanswered.
+            crate::rig::NOTCH_POS => self.dsp_level(who, commands::LVL_NOTCH_POS),
             // The fractional `0x14 <sub>` family — AF gain, RF gain, squelch, NR, NB and
             // compressor DEPTH — all 0..1 like mic gain, and all distinct from the
             // NR/NB/COMP on/off FUNCS on `0x16`. `COMP` here is the knob; `COMP_METER`
@@ -1680,6 +1684,15 @@ impl CivBackend {
                     return Some(false);
                 };
                 Some(self.ack_on(who, commands::set_preamp_index(self.addr, idx)))
+            }
+            // The notch's position goes out whole, one of 256, and never by the percent path. A
+            // value that is no number is refused, not answered `None`, as for the attenuator.
+            crate::rig::NOTCH_POS => {
+                let Some(pos) = value.trim().parse::<f64>().ok().filter(|v| v.is_finite()) else {
+                    return Some(false);
+                };
+                let pos = (pos.clamp(0.0, 1.0) * 255.0).round() as u8;
+                Some(self.ack_on(who, commands::set_notch_pos(self.addr, pos)))
             }
             // The same `0x14 <sub>` family as the getter, off the same table.
             _ => commands::level_sub(name).and_then(|sub| self.set_dsp_level_pct(who, sub, value)),
@@ -3530,6 +3543,43 @@ mod tests {
         );
     }
 
+    /// #768: THE NOTCH'S POSITION ON THE NATIVE PATH (`14 0D`, the IC-7300's "[NOTCH] position",
+    /// 0000 to 0255). Every one of the 256 positions goes out as itself and reads back as itself,
+    /// from the very text [`crate::rig::Rig::set_notch_pos`] sends; the frequency in Hz stays
+    /// refused, and so is a value that is no number.
+    #[test]
+    fn native_civ_serves_the_notch_as_the_position_the_radio_counts() {
+        let (radio, _push) = FakeRadio::new(0x94);
+        let regs = radio.regs();
+        let engine = CivEngine::start(Box::new(radio), 0x94, Some(IcomModel::Ic7300));
+        let b = CivBackend::new(
+            engine.handle(),
+            0x94,
+            Arc::new(AtomicBool::new(false)),
+            1,
+            Some(IcomModel::Ic7300),
+        );
+        for pos in 0..=255u16 {
+            regs.lock().unwrap().levels.insert(0x0D, 999);
+            let asked = ((f64::from(pos) + 0.25) / 255.0).min(1.0);
+            assert_eq!(
+                b.set_level("NOTCHF_RAW", &format!("{asked:.5}")),
+                Some(true)
+            );
+            assert_eq!(regs.lock().unwrap().levels.get(&0x0D), Some(&pos));
+            let read: f64 = b.level("NOTCHF_RAW").expect("read").parse().unwrap();
+            assert_eq!((read * 255.0).round() as u16, pos);
+        }
+        let n = regs.lock().unwrap().wire.len();
+        assert_eq!(b.set_level("NOTCHF_RAW", "NaN"), Some(false));
+        assert_eq!(b.set_level("NOTCHF_RAW", "left"), Some(false));
+        assert_eq!(
+            (b.level("NOTCHF"), b.set_level("NOTCHF", "1000")),
+            (None, None)
+        );
+        assert_eq!(regs.lock().unwrap().wire.len(), n, "nothing on the bus");
+    }
+
     #[test]
     fn a_sub_split_rides_satellite_mode_and_lands_the_uplink_in_the_sub_band() {
         // THE field report, as a wire test: downlink 435.640 on Main, uplink
@@ -4936,6 +4986,7 @@ mod tests {
             ("SQL", "0.75", 0x03, 191),
             ("NR", "1.00", 0x06, 255),
             ("NB", "0.00", 0x12, 0),
+            ("NOTCHF_RAW", "0.50", 0x0D, 128),
         ] {
             assert_eq!(b.set_level(name, value), Some(true), "L {name}");
             let r = regs.lock().unwrap();

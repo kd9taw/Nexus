@@ -211,7 +211,7 @@ impl Scene {
             refuses_shift: false,
             log: Vec::new(),
         }));
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = listener.local_addr().unwrap().to_string();
         let served = Arc::clone(&stub);
         std::thread::spawn(move || {

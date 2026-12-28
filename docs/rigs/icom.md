@@ -1,8 +1,9 @@
 # Icom Setup
 
 Icom rigs connect over **Serial (USB / COM)** and speak Icom's CI-V protocol,
-which Hamlib handles. Modern Icoms report their model name in the USB product
-string, so **Detect my radio** usually identifies the exact radio in one scan.
+which Hamlib handles. Modern Icoms give their model name over USB, as the product
+name or at the start of the USB serial number, so **Detect my radio** usually
+identifies the exact radio in one scan.
 The six with a network port built in can also connect over your LAN or Wi-Fi
 (Beta, receive and control only): see [below](#nexuss-own-network-connection-beta).
 

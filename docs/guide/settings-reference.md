@@ -426,9 +426,24 @@ Its split, its scope source and **Receive audio on this computer** reach no radi
   (fills model, port, sound device) AND FlexRadios on the network (fills the
   SmartSDR CAT config)." Check what it filled, then press **Apply and test**. Each hit gets a **Use this** button.
   The list is honest about what it found: a recognised interface cable says so
-  and tells you to pick the rig yourself; a generic USB bridge chip says the port
-  is right but the model isn't known; a missing Windows driver links the driver.
-  Dual-UART Icoms show two rows and the CI-V one is tagged.
+  and tells you to pick the rig yourself; a cable that shows only its bridge chip
+  is called a USB serial port, because it could be a radio or anything else; a
+  missing Windows driver links the driver. A radio with two ports is one row that
+  says which is which ("COM5 is CAT, COM6 is keying"). Yaesu's two-port radios
+  show no model over USB, so theirs reads "Looks like a Yaesu, model not known":
+  pick yours in **Rig Model**, also when it is another make. A radio you have
+  already set up has your own name for it. When the model isn't known, **Use this**
+  fills in the port, clears the model and speed of a radio you had on another port,
+  and opens nothing: pick your model, then press **Apply and test** (**Apply** for
+  a radio that is not in use). The keying goes to CAT too, for every radio you
+  choose here in place of one on another port, so the old radio's keying port is
+  not opened; the page says what it was before. If you key through a cable of its
+  own, choose RTS or DTR again in **PTT Method** and check **PTT Serial Port**.
+  Until you apply, the radio you had stays as it was, and **Discard** brings it
+  back.
+- **Copy USB details** — copies the USB names and numbers of the devices listed,
+  and the model an Icom writes in its serial number. Not the serial number, your
+  callsign or any port or file path. Nothing is sent anywhere.
 - **Rig Model** — "Hamlib rig model." A curated ~50-rig list by default; tick
   **Show all models** for the full Hamlib catalog, or type a model number
   directly ("Hamlib may still support it even without a friendly name here").

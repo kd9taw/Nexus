@@ -454,12 +454,16 @@ leaving you guessing:
    the F-keys then stay on that call until you log it, clear it, enter another or change band.
 4. Run **`F3`** (report + name) → **`F4`** (73) as the QSO progresses. You send each
    over — nothing fires automatically.
+   A key sends to the call in His call. If the station could not take that call, as when the
+   connection drops while you operate from a second computer, nothing is sent and Nexus says so:
+   press the key again.
 5. **`Esc`** aborts keying: it clears the queue and stops the rig at once. On a Flex through
    SmartSDR CAT the radio may finish the word it is sending; choose the WinKeyer keyer or
    the Flex native client for a stop that cuts mid-word. **Stop TX**
    in the transmit strip does the same.
 6. Press **Log** in the log line. The decoder's copy of their call, report and name is
-   already in it.
+   already in it. If you change band before logging, the contact is set aside; **Restore** puts it
+   back in the log line and in His call, over whatever call stands there by then.
 
 To send something no key holds, type it into the send line and press Enter.
 

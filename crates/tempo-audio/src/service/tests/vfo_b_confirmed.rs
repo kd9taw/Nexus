@@ -173,7 +173,7 @@ impl Radio {
 }
 
 fn rigctld(radio: Arc<Mutex<Radio>>) -> String {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let listener = crate::stand_in::listen();
     let addr = listener.local_addr().unwrap().to_string();
     std::thread::spawn(move || {
         for stream in listener.incoming() {

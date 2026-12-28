@@ -41,7 +41,7 @@ struct Radio {
 
 fn radio(model: u32, a: i64, b: i64) -> Radio {
     use std::io::{BufRead, BufReader, Write};
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let listener = crate::stand_in::listen();
     let port = listener.local_addr().unwrap().port();
     let r = Radio {
         model,

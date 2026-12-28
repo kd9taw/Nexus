@@ -1750,10 +1750,24 @@ export interface DetectedRig {
   interfaceSharesCatPort: boolean | null
   /** One plain sentence about this interface for the operator. */
   interfaceNote: string | null
-  /** Dual-UART rigs (IC-7610/9700): true = the CI-V/CAT side of the pair, false = the
-   * second port that never answers CI-V, null = single-port/unknown. Breaks the tie
-   * between two rows that otherwise both say "Icom IC-7610". */
+  /** Two-port rigs: true = the CI-V/CAT side of the pair, false = the second port that never
+   * answers CAT, null = single-port/unknown. Breaks the tie between two rows that otherwise
+   * both say "Icom IC-7610". */
   civSide: boolean | null
+  /** The other port of the same radio, when that is certain. */
+  pairPort?: string | null
+  /** The second port of this radio keys the transmitter. */
+  secondKeys?: boolean
+  /** The name of the radio already set up on this device. */
+  knownRadio?: string | null
+  /** The device's own name when Nexus has no model for it ("Icom IC-R8600"). */
+  deviceName?: string | null
+  /** Whose radio it looks like when USB does not name the model. Never a model to fill in. */
+  looksLike?: string[]
+  /** Only a bridge chip shows: a radio, a cable or something else. */
+  purposeUnknown?: boolean
+  /** The USB facts of this port in one line, for the copy button. No serial number, no path. */
+  usbReport?: string
 }
 
 /**
@@ -2297,6 +2311,9 @@ export interface RadioStatus {
   ifShiftHz?: number | null
   /** The IF shift range and step this radio declared. null/absent = no shift on this radio: no control. */
   ifShiftRange?: { minHz: number; maxHz: number; stepHz: number } | null
+  /** Where the MANUAL notch sits as a POSITION, 0.0 to 1.0 across the radio's notch knob, on a radio that reports no
+   *  frequency for it (an Icom, #768): read back, or the one just asked for. null/absent = not reported. */
+  notchPos?: number | null
   /** The radio's CONTOUR (#696), on a radio that declared one over CAT; null/absent = none on this radio: no control.
    *  Each number is what the radio reports (or the one just asked for), null until read; a range that is null means
    *  the radio declared no range for that number, so it is not offered. */

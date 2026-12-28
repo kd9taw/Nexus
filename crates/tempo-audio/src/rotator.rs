@@ -2730,7 +2730,7 @@ mod tests {
     /// kept from the next command.
     #[test]
     fn a_move_given_up_does_not_hold_its_connection() {
-        let l = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
+        let l = crate::stand_in::listen();
         let addr = l.local_addr().expect("its address").to_string();
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {

@@ -51,7 +51,7 @@ const DEAF_COMMAND: Duration = Duration::from_millis(900);
 
 impl Daemon {
     pub(crate) fn start(took_ms: u64) -> (SocketAddr, Arc<Daemon>) {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = listener.local_addr().unwrap();
         let daemon = Arc::new(Daemon::default());
         daemon.took_ms.store(took_ms, SeqCst);

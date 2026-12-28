@@ -51,7 +51,7 @@ impl Radio {
     /// `answer(n)` for the `n`th key-down; `rekey_at`, the radio keyed again (a key from elsewhere
     /// reaching it after its release) that long after the start.
     fn start(answer: fn(usize) -> KeyAnswer, rekey_at: Option<Duration>) -> Radio {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = listener.local_addr().unwrap().to_string();
         let keyed = Arc::new(AtomicBool::new(false));
         let log = Arc::new(Mutex::new(Vec::<String>::new()));

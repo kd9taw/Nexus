@@ -75,8 +75,8 @@ it used to pair nothing at all.
 
 It will **not** fill your Rig Model from an interface, on purpose. A stock
 Digirig is a Silicon Labs CP2102, USB id `10C4:EA60` — the **same id** as an
-FTDX10, an FT-710 and several Xiegu radios. Identifying by that number would
-label a working FTDX10 as a cable. So Nexus matches the product *name* and, when
+IC-7300 and many other radios. Identifying by that number would label a working
+radio as a cable. So Nexus matches the product *name* and, when
 a device reports only its bridge chip, leaves it alone for you to configure.
 
 If your rig isn't identified, **Auto-test** sweeps the port read-only and tries

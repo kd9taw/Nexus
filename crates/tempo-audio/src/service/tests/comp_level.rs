@@ -11,7 +11,7 @@ use super::*;
 /// A rigctld that answers `l COMP` with `comp` and every other read with a plausible value.
 fn rigctld_with_comp(comp: &'static str) -> String {
     use std::io::{BufRead, BufReader, Write};
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let listener = crate::stand_in::listen();
     let addr = format!("127.0.0.1:{}", listener.local_addr().unwrap().port());
     std::thread::spawn(move || {
         for stream in listener.incoming() {

@@ -384,6 +384,7 @@ impl AppState {
                 filter_width_hz: None, // engine fills from the CAT `m` passband read-back
                 if_shift_hz: None, // engine fills from the CAT `l IF` read
                 if_shift_range: None, // and the radio's own capability list
+                notch_pos: None, // engine fills on a radio that reports one
                 contour: None, // the engine fills it on a radio that declared one
                 rit_hz: 0,
                 xit_hz: 0,

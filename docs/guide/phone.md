@@ -173,7 +173,10 @@ button, a spot or the scope drops what you typed, and so does Esc, so going to F
 width half entered does not narrow the FT8 filter. A click anywhere else may drop it too, so
 press Enter to be sure. Nothing is sent while you type.
 The mouse wheel over the number changes it one step at a time. The manual notch's frequency
-can be typed the same way, in Hz only, from 300 to 3400. Many radios have a fixed list of widths and take the nearest one
+can be typed the same way, in Hz only, from 300 to 3400. An Icom does not tell Nexus the notch's
+frequency, only where its notch stands, so there **NOTCH** is that position, 0 to 100 % from one
+end to the other: switch **Manual notch** on and move it until the whistle is quietest.
+One click of the mouse wheel is the radio's own smallest step. Many radios have a fixed list of widths and take the nearest one
 or the next one up, so a few seconds later the number shows the width your radio really
 took. If a press of **−** or **+** comes back to the same width, press again: each press
 then reaches further, until your radio moves. That can take up to five presses, and a press
@@ -184,8 +187,10 @@ off on the radio to set a Phone filter width.
 
 **IF SHIFT**, under **BW**, moves the passband up or down without moving the dial, to slide
 an interfering signal out of it. It is there only when your radio says over CAT that it can
-be shifted, as most Yaesu radios on Hamlib do; otherwise IF SHIFT is listed among what your
-radio does not have. **−** and **+** step by your radio's own step (20 Hz on an FTDX10), and
+be shifted, as most Yaesu radios on Hamlib do; otherwise IF SHIFT is in the line under the
+controls, **Not controlled from Nexus on this radio**. That line speaks of Nexus: your radio may
+have the control on its own panel. On an Icom with Twin PBT, turning both rings to the same
+position shifts the IF. **−** and **+** step by your radio's own step (20 Hz on an FTDX10), and
 the number can be typed in Hz the same way as the width, with a minus sign for down: −300
 moves the passband 300 Hz down, and 0 centres it again. The filter picture moves with the
 shift. The range is your radio's own
@@ -200,7 +205,7 @@ the screen at once.
 **CONTOUR**, under the notch, is your radio's contour: a gentle cut or lift in one part of
 the receive audio, to bring a voice up out of the noise. It is there only when your radio
 says over CAT that it has one, as the FTDX10, FTDX101 and FT-710 do on Hamlib; otherwise
-CONTOUR is listed among what your radio does not have. Press **CONTOUR** to switch it on or
+CONTOUR is in that same line. Press **CONTOUR** to switch it on or
 off. Under it, the frequency (where it acts, 10 to 3200 Hz on an FTDX10) and the level (how
 much, −40 to +20 dB on an FTDX10, a minus number for a cut) step with **−** and **+** or can
 be typed the same way as the width; **−** and **+** move the frequency 10 Hz at a time and

@@ -699,6 +699,7 @@ impl Request {
         engine.rig_nr_level = None;
         engine.rig_comp_level = None;
         engine.rig_notch_freq_hz = None;
+        engine.forget_rig_notch_pos();
         engine.rig_af_gain = None;
         engine.rig_rf_gain = None;
         engine.rig_squelch = None;
@@ -1333,7 +1334,8 @@ mod tests {
 
     #[test]
     fn selection_leaves_pending_local_hardware_commands_with_the_original_radio() {
-        let pending: [fn(&mut Engine); 9] = [
+        let pending: [fn(&mut Engine); 10] = [
+            |e| e.pending_notch_pos = Some((0.25, e.passband_context())),
             |e| e.pending_if_shift = Some((400, e.passband_context())),
             |e| e.pending_atu_bypass = Some(1),
             |e| e.pending_func[0] = Some(true),

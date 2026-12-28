@@ -301,7 +301,7 @@ fn a_width_reaches_a_hamlib_rig_once_as_set_mode() {
 /// gives past its table; `RPRT -5` is Hamlib's own "the rig did not answer".
 fn width_rigctld(past_3600: &'static str) -> (String, Arc<Mutex<Vec<String>>>) {
     use std::io::{BufRead, BufReader, Write};
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let listener = crate::stand_in::listen();
     let addr = format!("127.0.0.1:{}", listener.local_addr().unwrap().port());
     let log = Arc::new(Mutex::new(Vec::<String>::new()));
     let log2 = Arc::clone(&log);
@@ -609,7 +609,7 @@ fn moded_rigctld(
     mut on_line: impl FnMut(&str) -> Option<&'static str> + Send + 'static,
 ) -> (String, u16, Arc<Mutex<Vec<String>>>) {
     use std::io::{BufRead, BufReader, Write};
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let listener = crate::stand_in::listen();
     let port = listener.local_addr().unwrap().port();
     let log = Arc::new(Mutex::new(Vec::<String>::new()));
     let log2 = Arc::clone(&log);
