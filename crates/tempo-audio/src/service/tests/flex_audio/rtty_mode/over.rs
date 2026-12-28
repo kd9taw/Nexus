@@ -228,6 +228,9 @@ fn a_save_waits_for_the_unkey(kind: Kind) {
     ];
     for (what, edit, then, mark, plan) in edits {
         let mut s = scene("rtty");
+        // Nexus ends a tune after 12 s unless told otherwise, and measuring the tone can take longer
+        // than that on a busy computer: as long as Nexus allows.
+        save(&s, |s| s.tune_timeout_secs = 60);
         start(&mut s, kind);
         assert!(is_the_pair(on_air(&s), 0.0, kind), "{what}: premise");
         save(&s, edit);
