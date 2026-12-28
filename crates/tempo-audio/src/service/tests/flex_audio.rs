@@ -1399,6 +1399,27 @@ fn a_flex_radio_switched_away_stops_feeding_the_headphones() {
     );
 }
 
+/// FREEDV TAKES THE HEADPHONES FROM A FLEX'S OWN AUDIO AND GIVES THEM BACK, and gets that audio.
+#[cfg(unix)]
+#[test]
+fn freedv_has_the_headphones_of_a_flex() {
+    let mut s = native_audio_with_the_monitor_on(HEADSET);
+    run_until(&mut s, "the monitor never played the Flex", |s| {
+        s.backend.monitor.queued() > 0
+    });
+    super::tci::freedv_picked(&s.engine, &mut s.state);
+    s.run(200);
+    let _ = drain_monitor(&s);
+    s.run(1_000);
+    assert!(s.state.flex_monitor.is_none() && s.backend.monitor.is_active());
+    assert_eq!(s.backend.monitor.queued(), 0, "two sources");
+    assert!(s.state.rx_tap.freedv_audio().source().is_some());
+    s.engine.lock().unwrap().set_freedv_hear_band(true);
+    run_until(&mut s, "the Flex never came back", |s| {
+        s.state.flex_monitor.is_some() && s.backend.monitor.queued() > 0
+    });
+}
+
 /// ⛔ A FLEX REPLACED WITHOUT THE HANDOFF LEAVES THE HEADPHONES TO THE NEXT RADIO: the operator
 /// saves the radio as a TCI one, so the loop rebuilds its CAT link (no switch through the monitor
 /// pool), and the TCI radio's receive audio plays in the headphones and keeps playing. The Flex's

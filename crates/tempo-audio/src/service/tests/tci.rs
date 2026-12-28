@@ -911,6 +911,57 @@ fn tci_audio_takes_the_monitor_back_from_a_source_that_switched_it_off() {
     );
 }
 
+/// FreeDV with a program that never answers, so that nothing but who has the headphones is seen.
+#[cfg(unix)]
+pub(super) fn freedv_picked(engine: &Arc<Mutex<Engine>>, state: &mut RadioLoop) {
+    let start = || crate::freedv_proc::FreedvProc::start_program("/bin/cat".into(), true);
+    let mut e = engine.lock().unwrap();
+    let link = e.freedv_link();
+    link.provide(true);
+    let freedv = crate::freedvrx::FreedvRx::with(link, state.rx_tap.freedv_audio(), start);
+    state.freedv = Some(freedv);
+    e.set_operating_mode("phone", false);
+    e.select_freedv(true);
+}
+
+/// ⭐ FREEDV TAKES THE HEADPHONES FROM TCI AUDIO AND GIVES THEM BACK, and nothing else changes: the
+/// program's audio stays the receive source, on the same ring, so the decoders miss nothing.
+#[cfg(unix)]
+#[test]
+fn freedv_has_the_headphones_and_tci_audio_stays_the_source() {
+    let mut s = tci_audio_on_the_monitor();
+    let ring = s.state.tci_rx.as_ref().unwrap().ring.clone();
+    let source = s.state.rx_tap.freedv_audio().source();
+    assert!(source.is_some());
+    let same = |s: &TciScene| {
+        let rx = s.state.tci_rx.as_ref().expect("the source");
+        Arc::ptr_eq(&rx.ring, &ring) && s.state.rx_tap.freedv_audio().source() == source
+    };
+    freedv_picked(&s.engine, &mut s.state);
+    s.run(200);
+    let _ = drain(&s.card.monitor);
+    s.run(1_000);
+    assert!(s.card.monitor.is_active(), "the monitor plays the card");
+    assert_eq!(s.card.monitor.queued(), 0, "two sources in the headphones");
+    assert!(same(&s), "the receive path was built again");
+    assert!(peak(&s.state.rx.tail_window(2_400, 2_400)) > 0.01);
+
+    s.engine().set_freedv_hear_band(true);
+    s.run(1_000);
+    assert!(s.card.monitor.is_active() && s.card.monitor.queued() > 0);
+    assert!(same(&s), "the receive path was built again");
+
+    s.engine().set_freedv_hear_band(false);
+    s.run(200);
+    let _ = drain(&s.card.monitor);
+    s.run(500);
+    assert_eq!(s.card.monitor.queued(), 0);
+    s.engine().select_freedv(false);
+    s.run(1_000);
+    assert!(s.card.monitor.is_active() && s.card.monitor.queued() > 0);
+    assert!(same(&s), "the receive path was built again");
+}
+
 /// Whether a TCI session the loop let go of, `left`, still writes into the monitor once its feed is
 /// played again (the next TCI radio's audio becoming the source re-activates the same feed): the
 /// samples it queued in a second, with the control that it kept streaming all the while.

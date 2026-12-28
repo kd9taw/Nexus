@@ -132,6 +132,7 @@ mod data_mode_licence_tests;
 /// The receive decoders a screen started, stopped when the operator leaves for another section.
 pub mod decoder_screens;
 mod field_day_display;
+mod freedv_mode;
 /// The CQ word picked for Tx6 (the dock's CQ chip) reaches the engine whatever it is doing, and a
 /// POTA or SOTA activation calls its own.
 #[cfg(test)]
@@ -6849,6 +6850,8 @@ pub struct Engine {
     /// FreeDV's own app beside Nexus: its listeners, last contact, notice and heard calls
     /// ([`crate::freedv`]). Written by the FreeDV listeners; read by the snapshot.
     freedv: crate::freedv::FreedvDto,
+    /// FreeDV inside Nexus: shared with its receive thread ([`crate::freedv_native`]).
+    freedv_native: std::sync::Arc<crate::freedv_native::Link>,
     scope_error: Option<String>,
     /// See `RadioStatus::scope_span_refused`.
     scope_span_refused: Option<String>,
@@ -9766,6 +9769,7 @@ impl Engine {
             tci_spots: tci_spots::PanadapterSpots::default(),
             tci_program_spots: tci_spots::ProgramSpots::default(),
             freedv: crate::freedv::FreedvDto::default(),
+            freedv_native: Default::default(),
             scope_error: None,
             scope_span_refused: None,
             scope_rate: None,
@@ -11691,7 +11695,7 @@ impl Engine {
         // The a7 cross-cycle AP table holds the OLD radio's decodes — replaying
         // them as AP hypotheses on the new radio's band would seed wrong-call decodes.
         reset();
-        self.sideband_override = None;
+        self.sideband_override = self.sideband_after_a_change();
         // Flip active + mirror the new profile's CAT/audio into the flat fields — Transport::
         // from_settings then differs and the loop's existing swap tears down the old rig + opens
         // the new one (unkey-first).
@@ -12322,7 +12326,7 @@ impl Engine {
         // Reads the SAME verdict as the clears above rather than recomputing it: an off-band
         // listen keeps the operator's mode pick, exactly as it does on the knob path.
         if band_changed {
-            self.sideband_override = None;
+            self.sideband_override = self.sideband_after_a_change();
         }
         // A QSY — band change OR a same-band dial move (band picker, MHz entry, or
         // working a needed spot, which funnels through here) — lands on a different
@@ -12606,7 +12610,7 @@ impl Engine {
                                         // A knob QSY across bands drops the transient mode override too, exactly like an
                                         // app-commanded band change (set_frequency) — so the tooltip's "until you change
                                         // bands" holds however the QSY happened, and the auto sideband re-asserts.
-                self.sideband_override = None;
+                self.sideband_override = self.sideband_after_a_change();
             }
             self.settings.band = band.to_string();
         } else if leaving_the_bands {
@@ -14154,7 +14158,7 @@ impl Engine {
         // Working a spot carries explicit mode intent — drop any manual override (even same-band)
         // so the spot's band-auto sideband applies (10 m mixes FM + SSB, so a stale FM override
         // must not key FM onto an SSB spot).
-        self.sideband_override = None;
+        self.drop_phone_mode_pick();
         if let Some(up) = split_up_khz {
             // ⛔ JUDGED WHEN IT IS ASKED, like the operator's press: a split outside the licence
             // is never queued, keyed or not (the loop sees a front-panel key only at its next
@@ -14249,7 +14253,7 @@ impl Engine {
         // A cockpit sideband override describes the section being LEFT, not this channel
         // (work_spot's rule) — without this a stale Phone-cockpit FM pick would key FM
         // onto an SSB image frequency.
-        self.sideband_override = None;
+        self.drop_phone_mode_pick();
         // An FM calling channel (145.800 ISS downlink, 144.500 VHF calling) must command
         // FM whatever the station-wide `phone_mode` says — the same re-arm as the repeater
         // tune, because `set_frequency` just cleared the hold. Dial-gated ≥ 29 MHz inside
@@ -14778,7 +14782,7 @@ impl Engine {
             }
         }
         if mode_waiting {
-            self.sideband_override = None;
+            self.sideband_override = self.sideband_after_a_change();
         }
         if !split_kept && self.split_dirty && self.split_tx_mhz.is_some() {
             self.split_tx_mhz = None;
@@ -15235,6 +15239,7 @@ impl Engine {
     pub fn request_sideband_override(&mut self, mode: Option<&str>) {
         self.remote_actuation.revoke();
         self.note_before_retune();
+        self.freedv_native.select(false);
         // Whitelist the Phone voice modes — a broker/devtools caller can't smuggle "CW" etc. in.
         self.sideband_override = mode
             .map(|m| m.trim().to_ascii_uppercase())
@@ -29582,7 +29587,7 @@ Pick the one you operate from on the Contests page in Settings.",
             // "it's staying in FM". A pick made DURING this pass still wins:
             // `request_sideband_override` sets `sat_mode_released`, and the
             // override arm sits above the satellite arm.
-            self.sideband_override = None;
+            self.drop_phone_mode_pick();
             binding.pending_downlink_mhz = Some(down_mhz);
         }
         // The licence refused the uplink (below): the rail says so, whatever else the pick did.
@@ -32480,6 +32485,7 @@ Pick the one you operate from on the Contests page in Settings.",
         // carries this machine's shift and tone (fm_repeater_config reads these three fields).
         let was = self.fm_settings();
         self.note_before_retune();
+        self.freedv_native.select(false);
         self.settings.phone_mode = "fm".to_string();
         self.settings.rptr_shift = shift.to_string();
         self.settings.rptr_offset_override_hz = offset_hz;
@@ -39452,6 +39458,7 @@ contact yourself."
         s.contest_tx_now = self.contest_tx_now();
         s.tx_on_air = self.tx_on_air();
         s.freedv = self.freedv.is_shown().then(|| self.freedv.clone());
+        s.freedv_native = self.freedv_native.dto(self.settings.monitor_enabled);
         s.pending_log = self.pending_log_shown().map(Into::into);
         s.spotted_park_logged = self.spotted_park_logged.clone();
         s.pending_qso_log_key = self.pending_qso_log_key();
@@ -40899,7 +40906,7 @@ contact yourself."
         Some(Limits {
             cores: crate::decode_load::logical_cores(),
             cores_free: CoresFree::Automatic,
-            share: None,
+            share: self.share_beside_freedv(),
             max_rung,
             chosen_ceiling: true,
         })

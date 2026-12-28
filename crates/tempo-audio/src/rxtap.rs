@@ -64,6 +64,9 @@ pub struct RxTap {
     /// copies nothing while no program listens. While the Flex's DAX audio is the receive source
     /// it carries that instead ([`Self::publish_dax`]).
     tci_audio: Arc<ReceiveAudioFeed>,
+    /// A third copy, for FreeDV's receiver ([`crate::freedvrx`]). It always carries what `tci_audio`
+    /// does, with the same source and epoch, and copies nothing while FreeDV is not in use.
+    freedv_audio: Arc<ReceiveAudioFeed>,
     /// The DAX source the TCI copy carries, while it carries one in the card's place.
     dax: Mutex<Option<ReceiveSource>>,
 }
@@ -100,8 +103,7 @@ impl RxTap {
             self.audio
                 .replace_source_with_origin(Some(ReceiveSource { epoch, rate }), origin);
             if !self.dax_holds_tci() {
-                self.tci_audio
-                    .replace_source(Some(ReceiveSource { epoch, rate }));
+                self.replace_tci_source(Some(ReceiveSource { epoch, rate }));
             }
         }
     }
@@ -112,7 +114,7 @@ impl RxTap {
             *g = None;
             self.audio.replace_source(None);
             if !self.dax_holds_tci() {
-                self.tci_audio.replace_source(None);
+                self.replace_tci_source(None);
             }
         }
     }
@@ -133,7 +135,7 @@ impl RxTap {
         };
         let Some(samples) = audio else {
             if dax.take().is_some() {
-                self.tci_audio.replace_source(self.audio.source());
+                self.replace_tci_source(self.audio.source());
             }
             return;
         };
@@ -145,7 +147,7 @@ impl RxTap {
                     .fetch_add(1, Ordering::AcqRel)
                     .wrapping_add(1);
                 let source = ReceiveSource { epoch, rate };
-                self.tci_audio.replace_source(Some(source));
+                self.replace_tci_source(Some(source));
                 *dax = Some(source);
                 source
             }
@@ -155,6 +157,7 @@ impl RxTap {
         let at = std::time::Instant::now();
         for piece in samples.chunks((rate as usize / 50).max(1)) {
             self.tci_audio.publish(source, at, piece);
+            self.freedv_audio.publish(source, at, piece);
         }
     }
 
@@ -170,7 +173,13 @@ impl RxTap {
     /// next tick is a new source ([`Self::publish_dax`]).
     pub fn retire_receive_audio(&self) {
         self.audio.replace_source(None);
-        self.tci_audio.replace_source(None);
+        self.replace_tci_source(None);
+    }
+
+    /// For the TCI copy and FreeDV's, which carry the same.
+    fn replace_tci_source(&self, source: Option<ReceiveSource>) {
+        self.tci_audio.replace_source(source);
+        self.freedv_audio.replace_source(source);
     }
 
     /// The source to drain right now, if any.
@@ -191,6 +200,11 @@ impl RxTap {
         self.tci_audio.clone()
     }
 
+    /// FreeDV's copy, with its own single reader.
+    pub fn freedv_audio(&self) -> Arc<ReceiveAudioFeed> {
+        self.freedv_audio.clone()
+    }
+
     pub(crate) fn publish_audio(&self, source: &RxSource, samples: &[f32]) {
         let source = ReceiveSource {
             epoch: source.epoch,
@@ -199,6 +213,7 @@ impl RxTap {
         let at = std::time::Instant::now();
         self.audio.publish(source, at, samples);
         self.tci_audio.publish(source, at, samples);
+        self.freedv_audio.publish(source, at, samples);
     }
 }
 

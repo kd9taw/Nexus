@@ -7279,6 +7279,8 @@ struct RadioLoop {
     scope_rate_logged: Option<(std::time::Instant, tempo_app::dto::ScopeRate)>,
     /// The wait-free tee the rx-dsp thread drains. Republished on every audio (re)open.
     rx_tap: Arc<crate::rxtap::RxTap>,
+    /// FreeDV's receiver, made on the first tick. It runs nothing until FreeDV is Phone's mode.
+    freedv: Option<crate::freedvrx::FreedvRx>,
     /// The live meter bus. The rx-dsp thread writes the RX level; THIS loop writes the CAT
     /// S-meter at every place it observes/clears the engine mirror, so the lock-free reader
     /// (`get_meters`) and the snapshot can never disagree.
@@ -7888,6 +7890,7 @@ impl RadioLoop {
             scope_rate_shown: false,
             scope_rate_logged: None,
             rx_tap: cfg.rx_tap.clone(),
+            freedv: None,
             meter_feed: cfg.meter_feed.clone(),
             level_supported: [None; N_LEVELS],
             level_misses: [0; N_LEVELS],
@@ -9431,7 +9434,7 @@ impl RadioLoop {
     /// being the source, or the sound card is rebuilt with another monitor, the monitor plays the
     /// sound card again.
     fn feed_flex_monitor<B: AudioBackend>(&mut self, backend: &B, dax: Option<&[f32]>) {
-        let feed = dax.and_then(|_| backend.monitor_feed());
+        let feed = dax.and_then(|_| self.radio_monitor(backend));
         if let Some((held, _)) = &self.flex_monitor {
             if !feed.as_ref().is_some_and(|f| f.is(held)) {
                 held.set_active(false);
@@ -9452,6 +9455,27 @@ impl RadioLoop {
         if held.open() && !samples.is_empty() {
             held.push(&resampler.process(samples));
         }
+    }
+
+    /// The headphone monitor's second way in, for the radio's own sound; `None` while it is FreeDV's.
+    fn radio_monitor<B: AudioBackend>(&self, backend: &B) -> Option<crate::monitor::MonitorFeed> {
+        let freedv = self.freedv.as_ref().is_some_and(|f| f.has_speaker());
+        backend.monitor_feed().filter(|_| !freedv)
+    }
+
+    /// FreeDV's receiver: its thread runs while FreeDV is Phone's mode, and has the headphones while it
+    /// decodes, once the Flex or the TCI session has let go of them.
+    fn reconcile_freedv<B: AudioBackend>(&mut self, engine: &Arc<Mutex<Engine>>, backend: &B) {
+        let audio = self.rx_tap.freedv_audio();
+        let freedv = self.freedv.get_or_insert_with(|| {
+            let link = engine_lock(engine).freedv_link();
+            link.provide(crate::freedv_proc::in_this_build());
+            crate::freedvrx::FreedvRx::new(link, audio)
+        });
+        let free =
+            self.flex_monitor.is_none() && self.tci_rx.as_ref().is_none_or(|t| t.monitor.is_none());
+        let feed = freedv.has_speaker().then(|| backend.monitor_feed());
+        freedv.tick(feed.flatten(), free);
     }
 
     /// The Flex's native audio leaves the headphones with its client, wherever the client goes (a
@@ -9497,16 +9521,24 @@ impl RadioLoop {
                 .current()
                 .is_some_and(|s| Arc::ptr_eq(&s.ring, ring))
         };
-        let monitor = backend.monitor_feed();
+        let monitor = self.radio_monitor(backend);
         let same_monitor = |held: &Option<crate::monitor::MonitorFeed>| match (held, &monitor) {
             (Some(a), Some(b)) => a.is(b),
             (None, None) => true,
             _ => false,
         };
-        if let (Some(rx), Some(d)) = (&self.tci_rx, want) {
-            if is_receive_of(d, &rx.receive) && on_the_tap(&rx.ring) && same_monitor(&rx.monitor) {
+        if let (Some(rx), Some(d)) = (&mut self.tci_rx, want) {
+            if is_receive_of(d, &rx.receive) && on_the_tap(&rx.ring) {
                 if let Some(r) = d.receive() {
                     r.set_gain(self.applied.rx_gain);
+                    // Only the speaker changes hands, to FreeDV or back: the decoders hear on.
+                    if !same_monitor(&rx.monitor) {
+                        r.set_monitor(monitor.clone());
+                        if let Some(m) = &rx.monitor {
+                            m.set_active(false);
+                        }
+                        rx.monitor = monitor;
+                    }
                 }
                 // The headphones are the source's every tick, as the Flex's are: a source that
                 // left and switched the monitor off on its way does not leave them on the card.
@@ -14556,6 +14588,7 @@ impl RadioLoop {
         );
         // The headphone monitor plays what the decoders hear: the DAX audio, while it is the source.
         self.feed_flex_monitor(&*backend, dax_is_the_source.then_some(captured.as_slice()));
+        self.reconcile_freedv(engine, &*backend);
         // ⚠️ RX FLOOR. Taking DAX audio means IGNORING the sound card, so a DAX source that never
         // streams (wrong IP, firewall, DAX off on the radio, slice never bound) — or one that
         // streamed and then STOPPED (a WAN drop, a radio reboot, SmartSDR restarted) — leaves the
@@ -23981,6 +24014,7 @@ impl RadioLoop {
         self.aprs_on_air &= self.tx_until_ms.is_some();
         eng.set_aprs_on_air(self.aprs_on_air);
         eng.feed_rx_audio(&captured);
+        eng.freedv_tick();
         // JTTY's PSK Reporter spots join the batch the flush below sends ([`jtty_psk_reports`]).
         station
             .psk_spots

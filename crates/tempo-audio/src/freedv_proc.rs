@@ -1147,6 +1147,11 @@ fn read_stderr(mut stderr: impl Read, said: &Mutex<Said>) -> bool {
     too_much
 }
 
+/// Whether this build of Nexus has the program. It may still turn out to be the stand-in for one.
+pub fn in_this_build() -> bool {
+    bundled().is_some()
+}
+
 /// The program that came with Nexus.
 fn bundled() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;

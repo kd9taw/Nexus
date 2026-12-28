@@ -336,7 +336,7 @@ impl MonitorFeed {
     }
 
     /// Consumer: the oldest queued sample, as the monitor's output takes it. For tests.
-    #[cfg(all(test, feature = "device"))]
+    #[cfg(test)]
     pub(crate) fn pop(&self) -> Option<f32> {
         self.ring.pop()
     }
@@ -353,9 +353,9 @@ impl MonitorFeed {
     /// the whole jitter buffer of audio from before the key plays into the over. The request
     /// records how far the queue reached, so audio queued after it is kept. The loop is not this
     /// ring's producer for TCI audio: an older reading of how far it reached only discards less,
-    /// never audio that is not queued.
-    #[cfg(feature = "device")]
-    fn request_flush(&self) {
+    /// never audio that is not queued. FreeDV's receiver, the producer of its own, asks as well when
+    /// the radio is tuned to another station.
+    pub(crate) fn request_flush(&self) {
         self.ring.request_flush();
     }
 }

@@ -121,11 +121,23 @@ impl CaptureResampler {
     #[allow(clippy::cast_precision_loss)]
     #[must_use]
     pub fn new(in_rate: u32, out_rate: u32) -> Self {
+        Self::with_cutoff(in_rate, out_rate, cutoff_hz(in_rate, out_rate))
+    }
+
+    /// [`Self::new`] for speech that is to be heard, not decoded: without the 4.5 kHz cap.
+    #[must_use]
+    pub fn full_band(in_rate: u32, out_rate: u32) -> Self {
+        let cutoff = f64::from(in_rate.min(out_rate)) * CUTOFF_FACTOR;
+        Self::with_cutoff(in_rate, out_rate, cutoff)
+    }
+
+    #[allow(clippy::cast_precision_loss)]
+    fn with_cutoff(in_rate: u32, out_rate: u32, cutoff_hz: f64) -> Self {
         let passthrough = in_rate == 0 || out_rate == 0 || in_rate == out_rate;
         let mut taps: Box<[[f32; FIR_TAPS]; NUM_PHASES]> =
             Box::new([[0.0_f32; FIR_TAPS]; NUM_PHASES]);
         if !passthrough {
-            let cutoff_norm = cutoff_hz(in_rate, out_rate) / f64::from(in_rate);
+            let cutoff_norm = cutoff_hz / f64::from(in_rate);
             for phase_idx in 0..NUM_PHASES {
                 let frac = (phase_idx as f64) / (NUM_PHASES as f64);
                 for k in 0..FIR_TAPS {
