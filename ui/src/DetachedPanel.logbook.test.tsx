@@ -233,11 +233,12 @@ describe('Log QSO left open, a new contact', () => {
     expect(seeded()).toEqual(['30m', '10.1150', 'CW'])
   })
 
+  // The band's own rows: 2 m does not hold the radio's 14.0740, which nobody typed, so the box is emptied and stays so.
   it.each([
-    ['band', t('logbook.field.band.label'), '2m', ['2m', '14.0740', 'FT8']],
-    ['frequency', t('logbook.field.freq.label'), '14.0800', ['20m', '14.0800', 'FT8']],
-    ['mode', t('logbook.field.mode.label'), 'SSB', ['20m', '14.0740', 'SSB']],
-  ])('a %s set by hand holds all three, and set back to what the radio had it is still the hand’s', async (_which, label, value, stands) => {
+    ['band', t('logbook.field.band.label'), '2m', ['2m', '', 'FT8'], ['20m', '', 'FT8']],
+    ['frequency', t('logbook.field.freq.label'), '14.0800', ['20m', '14.0800', 'FT8'], ['20m', '14.0740', 'FT8']],
+    ['mode', t('logbook.field.mode.label'), 'SSB', ['20m', '14.0740', 'SSB'], ['20m', '14.0740', 'FT8']],
+  ])('a %s set by hand holds all three, and set back to what the radio had it is still the hand’s', async (_which, label, value, stands, back) => {
     await open()
     pressForm('logbook.form.open')
     const was = field(label).value
@@ -246,7 +247,7 @@ describe('Log QSO left open, a new contact', () => {
     expect(seeded()).toEqual(stands)
     type(label, was)
     await radio(CW30)
-    expect(seeded()).toEqual(['20m', '14.0740', 'FT8'])
+    expect(seeded()).toEqual(back)
   })
 
   it('a radio that says the same again changes nothing, and one tuned off the bands leaves the band empty', async () => {

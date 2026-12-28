@@ -62,7 +62,7 @@
 //     CONTROL: both squeezed (`?control=narrowcall`), which must be caught.
 //   · Band and Mode in Log QSO at the same floor in every language (#765): the form opened with a real click,
 //     each list as wide as its widest line, inside the form and the thing under its own centre; and by real keys,
-//     with the list closed: a letter or digit goes to the first that starts with it, ↓ and ↑ step, End is
+//     with the list closed: a letter or digit goes to the next that starts with it (8: only 80m), ↓ and ↑ step, End is
 //     Other…, whose box takes the keyboard; Enter there takes the typed band without logging the contact, Esc
 //     there drops it, both with the keyboard back on the list; Tab goes on to Freq and Esc on the list closes the
 //     form. Its CONTROLS: the lists squeezed (`?control=narrowlists`) and the same keys pressed with the keyboard
@@ -472,7 +472,7 @@ async function formLists(query, from = 'select', shot = '') {
   }
   await page.evaluate(`document.querySelector('.logbook-form').querySelectorAll('.logbook-field')[${from === 'select' ? 2 : 1}].querySelector('select, input').focus()`)
   const sent = await page.evaluate('window.__calls().length')
-  const steps = [await press('4', '4'), await press('ArrowDown'), await press('ArrowUp'), await press('End')]
+  const steps = [await press('8', '8'), await press('ArrowDown'), await press('ArrowUp'), await press('End')]
   await page.call('Input.insertText', { text: '13cm' })
   steps.push(await press('Enter', '\r'), await press('End'))
   await page.call('Input.insertText', { text: '9' })
@@ -487,7 +487,7 @@ async function formLists(query, from = 'select', shot = '') {
   steps.push(await press('Escape'))
   return { page, m, steps, next, logged }
 }
-const LIST_STEPS = ['SELECT 40m *', 'SELECT 30m *', 'SELECT 40m *', 'INPUT  *', 'SELECT 13cm *', 'INPUT  *', 'SELECT 13cm *', 'SELECT 13cm', 'no form']
+const LIST_STEPS = ['SELECT 80m *', 'SELECT 60m *', 'SELECT 80m *', 'INPUT  *', 'SELECT 13cm *', 'INPUT  *', 'SELECT 13cm *', 'SELECT 13cm', 'no form']
 const listFaults = ({ m, steps, next, logged }) => {
   if (!m) return ['Log QSO offers no Band and Mode lists']
   const out = []

@@ -46,8 +46,8 @@ const RARE = {
   qslRcvd: null, qslSent: null, ota: null, upload: undefined,
 }
 
-async function openForm({ press = t('logbook.form.open'), band = '20m' } = {}) {
-  engineLog.mockResolvedValue([RARE])
+async function openForm({ press = t('logbook.form.open'), band = '20m', stored = {} } = {}) {
+  engineLog.mockResolvedValue([{ ...RARE, ...stored }])
   const { container } = render(<Logbook defaultBand={band} defaultFreqMhz={14.074} defaultMode="FT8" />)
   await waitFor(() => expect(container.querySelector('button[aria-label="Edit VE3ABC"]')).not.toBeNull())
   fireEvent.click(within(container).getByRole('button', { name: press }))
@@ -84,7 +84,7 @@ afterEach(() => {
 describe('Band and Mode in Log QSO are lists', () => {
   it('offer every usual value, open on the radio’s own, and log what is picked', async () => {
     const form = await openForm()
-    expect(values(form, BAND)).toEqual(expect.arrayContaining(['160m', '80m', '60m', '40m', '30m', '20m', '17m', '15m', '12m', '10m', '6m', '2m', '70cm', '23cm']))
+    expect(values(form, BAND)).toEqual(expect.arrayContaining(['160m', '80m', '60m', '40m', '30m', '20m', '17m', '15m', '12m', '10m', '6m', '4m', '2m', '70cm', '23cm']))
     expect(values(form, MODE)).toEqual(expect.arrayContaining(['SSB', 'FM', 'AM', 'CW', 'RTTY', 'PSK31', 'FT8', 'FT4']))
     expect([box(form, BAND).value, box(form, MODE).value]).toEqual(['20m', 'FT8'])
     enterCall(form)
@@ -147,5 +147,108 @@ describe('Band and Mode in Log QSO are lists', () => {
     const list = box(form, BAND)
     expect(values(form, BAND)).toContain('')
     expect([list.value, list.selectedOptions[0].textContent]).toEqual(['', '—'])
+  })
+})
+
+const FREQ = t('logbook.field.freq.label')
+const freq = (form: HTMLElement) => within(form).getByLabelText(FREQ) as HTMLInputElement
+const typeFreq = (form: HTMLElement, value: string) => fireEvent.change(freq(form), { target: { value } })
+const pickBand = (form: HTMLElement, value: string) => fireEvent.change(box(form, BAND), { target: { value } })
+const misfit = (form: HTMLElement) => form.querySelector('.le-ov-warn')?.textContent ?? null
+const outside = (f: string, band: string) => t('logEntry.override.offBand', { freq: f, band })
+const loggedAs = async (form: HTMLElement) => {
+  enterCall(form)
+  press(form, /^Log$/)
+  await waitFor(() => expect(api.logQso).toHaveBeenCalled())
+  const { band, freqMhz } = vi.mocked(api.logQso).mock.calls[0][0]
+  return [band, freqMhz]
+}
+
+// The radio's frequency stands in the box, so a contact from another radio went in the log as 80m beside
+// 14.074 MHz: a pair nobody typed. 0 is the log's "no frequency": the ADIF then carries the band alone.
+describe('a band and a frequency that do not fit', () => {
+  it('a band picked over the radio’s frequency empties it, and the contact is logged on the band alone', async () => {
+    const form = await openForm()
+    pickBand(form, '80m')
+    expect([box(form, BAND).value, freq(form).value, misfit(form)]).toEqual(['80m', '', null])
+    expect(await loggedAs(form)).toEqual(['80m', 0])
+  })
+
+  it('a band that holds the radio’s frequency leaves it, however it is spelled', async () => {
+    const form = await openForm({ band: '' })
+    const typed = other(form, BAND)
+    fireEvent.change(typed, { target: { value: '20M' } })
+    fireEvent.blur(typed)
+    expect(freq(form).value).toBe('14.0740')
+    pickBand(form, '20m')
+    expect(await loggedAs(form)).toEqual(['20m', 14.074])
+  })
+
+  it('a typed frequency is never changed by a band, nor the band picked: both are logged, and the form says so', async () => {
+    const form = await openForm()
+    typeFreq(form, '3.65')
+    pickBand(form, '80m')
+    expect([freq(form).value, misfit(form)]).toEqual(['3.65', null])
+    pickBand(form, '40m')
+    expect([freq(form).value, misfit(form)]).toEqual(['3.65', outside('3.65', '40m')])
+    expect(await loggedAs(form)).toEqual(['40m', 3.65])
+  })
+
+  it('a frequency typed for another band than the one standing changes no band, and the form says so', async () => {
+    const form = await openForm()
+    expect(misfit(form)).toBeNull()
+    typeFreq(form, '3.65')
+    expect([box(form, BAND).value, misfit(form)]).toEqual(['20m', outside('3.65', '20m')])
+    expect(await loggedAs(form)).toEqual(['20m', 3.65])
+  })
+
+  it.each([
+    ['a contact on two bands holds its uplink in the box', { freqMhz: 2400.0417, freqRxMhz: 10489.5417 }, null],
+    ['a band no table names', { band: '6mm', freqMhz: 47088 }, null],
+    ['a contact with no frequency', { band: '40m', freqMhz: 0 }, null],
+    ['CONTROL: a contact that does not fit', { band: '40m', freqMhz: 14.074 }, outside('14.0740', '40m')],
+  ])('on a contact opened to be corrected: %s', async (_which, stored, line) => {
+    const form = await openForm({ press: 'Edit VE3ABC', stored })
+    expect(misfit(form)).toBe(line)
+  })
+})
+
+// The box shows a frequency to 100 Hz, and Save sent what the box showed.
+describe('a box left as it opened saves the contact’s own value', () => {
+  const OWN = {
+    freqMhz: 14.076512, band: '20m', mode: 'usb', call: 've3abc', grid: 'fn03 ', state: 'on', name: ' Ann', qth: 'York ',
+    comment: 'a\nb ', notes: 'two lines\n', rstSent: '59 ', rstRcvd: ' 57', myGrid: 'dn70kb', myRig: 'rig ',
+    txPower: 5, whenUnix: 1_790_000_007, timeOffUnix: 1_789_990_000,
+  }
+  const saved = async (form: HTMLElement) => {
+    press(form, /save/i)
+    await waitFor(() => expect(api.editQsoById).toHaveBeenCalled())
+    return vi.mocked(api.editQsoById).mock.calls[0][1]
+  }
+  const EDIT = 'Edit ve3abc'
+
+  it('every one, saved untouched', async () => {
+    expect(await saved(await openForm({ press: EDIT, stored: OWN }))).toMatchObject(OWN)
+  })
+
+  it('the frequency, when something else is corrected', async () => {
+    const form = await openForm({ press: EDIT, stored: OWN })
+    fireEvent.change(within(form).getByLabelText(t('logbook.field.name.label')), { target: { value: 'Bob ' } })
+    expect(await saved(form)).toMatchObject({ ...OWN, name: 'Bob' })
+  })
+
+  it('CONTROL: a frequency typed is saved as typed', async () => {
+    const form = await openForm({ press: EDIT, stored: OWN })
+    typeFreq(form, '14.0772')
+    expect(await saved(form)).toMatchObject({ ...OWN, freqMhz: 14.0772 })
+  })
+
+  it('CONTROL: an end time follows a contact moved to another day', async () => {
+    const stored = { ...OWN, timeOffUnix: OWN.whenUnix + 60 }
+    const form = await openForm({ press: EDIT, stored })
+    const date = within(form).getByLabelText(t('logbook.field.date.label')) as HTMLInputElement
+    const next = new Date((OWN.whenUnix + 86_400) * 1000).toISOString().slice(0, 10)
+    fireEvent.change(date, { target: { value: next } })
+    expect(await saved(form)).toMatchObject({ whenUnix: OWN.whenUnix + 86_400, timeOffUnix: OWN.whenUnix + 86_460 })
   })
 })

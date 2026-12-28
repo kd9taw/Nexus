@@ -22,7 +22,7 @@ import { LogTools, type LogTool } from './LogTools'
 import { updateOneFromCallbook, useCallbookUpdateEnd } from './LogCallbookUpdate'
 import { sayUndone } from './QsoHistory'
 import { gpuCapableForGlobe } from '../gpu'
-import { crossBandLegs } from '../band'
+import { bandRangeForLabel, crossBandLegs } from '../band'
 import { GlobeGuard } from './GlobeGuard'
 import { useLogbookGlobe } from '../features/logbookGlobe'
 import { PaneSeam } from './PaneSeam'
@@ -277,6 +277,12 @@ export const DOCK_CARD_MIN_REM = 34
 /** The bands Log QSO offers: the log strip's own list. */
 const BAND_CHOICES = LOG_BANDS.map((b) => b.band)
 
+/** Whether `band` holds the frequency box's text; null for a band the table does not name (6mm). */
+function bandHolds(band: string, freq: string): boolean | null {
+  const r = bandRangeForLabel(band.trim().toLowerCase())
+  return r && Number(freq) >= r.lo && Number(freq) <= r.hi
+}
+
 /** The toolbar's groups, each a tray of the header's buttons. */
 type LogGroup = 'import' | 'export' | 'sync' | 'tools'
 
@@ -477,6 +483,8 @@ export function Logbook({
   const [dockTyped, setDockTyped] = useState(false)
   // The three as they stand in a new contact's form since one of them was changed by hand; null until then.
   const byHand = useRef<RadioFields | null>(null)
+  // A new contact's frequency box holds what was typed in it, not the radio's.
+  const freqTyped = useRef(false)
   const [err, setErr] = useState<string | null>(null)
   // Operators present in the log (#25) — drives whether the per-operator export is offered.
   // Recomputed when the log size changes, which is when a new operator can first appear.
@@ -1026,11 +1034,18 @@ export function Logbook({
 
   const setField = (k: keyof DraftQso, v: string) => {
     setErr(null)
-    setDraft((prev) => ({ ...prev, [k]: v }))
+    const next: Partial<DraftQso> = { [k]: v }
     if (!editing && (k === 'band' || k === 'freq' || k === 'mode')) {
-      byHand.current = { band: draft.band, freq: draft.freq, mode: draft.mode, [k]: v }
+      if (k === 'freq') freqTyped.current = v !== ''
+      // A contact on a band the radio's frequency is not in was not made on that frequency: the box is emptied, and
+      // the contact is logged on its band alone. A frequency that was typed stays, and `misfit` says they differ.
+      if (k === 'band' && !freqTyped.current && !bandHolds(v, draft.freq)) next.freq = ''
+      byHand.current = { band: draft.band, freq: draft.freq, mode: draft.mode, ...next }
     }
+    setDraft((prev) => ({ ...prev, ...next }))
   }
+  /** The frequency is outside the band beside it. Not asked of a satellite row, whose box holds the uplink. */
+  const misfit = !editingLegs && Number(draft.freq) > 0 && bandHolds(draft.band, draft.freq) === false
   /** What the date boxes ask for, as their refusals name it. */
   const datePattern = utcDatePattern(useDateFormat())
   // Marks the time box while what is in it is not a 24-hour UTC time; saving then refuses.
@@ -2423,6 +2438,14 @@ export function Logbook({
         qslSentVia: (draft.qslSentVia || null) as QsoEdit['qslSentVia'],
         qslCard: draft.qslCard === '1',
       }
+      // A box left as it opened saves the contact's own value, not the box's text: that shows a frequency to four
+      // decimals and is trimmed or put in capitals above, and an end time is read as within a day of the start.
+      const untouched = (...ks: (keyof DraftQso)[]) => ks.every((k) => draft[k] === untyped[k])
+      for (const k of ['call', 'grid', 'state', 'band', 'mode', 'rstSent', 'rstRcvd', 'name', 'qth', 'comment', 'notes', 'myGrid', 'myRig'] as const) {
+        if (untouched(k)) Object.assign(edit, { [k]: existing[k] ?? null })
+      }
+      if (untouched('freq')) edit.freqMhz = existing.freqMhz
+      if (untouched('whenDate', 'whenTime', 'endTime')) edit.timeOffUnix = existing.timeOffUnix ?? null
       // An island is one group's: a new group, or a box cleared, takes off the island the contact
       // had. (A cleared box leaves the stored group itself, as blank does on this form; the island
       // goes so the operator is never left with one they meant to remove.)
@@ -3499,6 +3522,11 @@ export function Logbook({
                 unsetPlaceholder={draft.mode === ''}
               />
             </label>
+            {misfit && (
+              <span className="le-ov-warn logbook-field-wide" role="alert">
+                {t('logEntry.override.offBand', { freq: draft.freq, band: draft.band })}
+              </span>
+            )}
             <label className="logbook-field">
               <span>{t('logbook.field.rstSent.label')}</span>
               <input className="settings-input" value={draft.rstSent} onChange={(e) => setField('rstSent', e.target.value)} autoComplete="off" />

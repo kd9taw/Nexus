@@ -201,6 +201,7 @@ export const LOG_BANDS: { band: string; rep: number; lo: number; hi: number }[] 
   { band: '12m', rep: 24.915, lo: 24.89, hi: 24.99 },
   { band: '10m', rep: 28.074, lo: 28.0, hi: 29.7 },
   { band: '6m', rep: 50.313, lo: 50.0, hi: 54.0 },
+  { band: '4m', rep: 70.2, lo: 70.0, hi: 71.0 },
   { band: '2m', rep: 146.52, lo: 144.0, hi: 148.0 },
   { band: '1.25m', rep: 223.5, lo: 219.0, hi: 225.0 },
   { band: '33cm', rep: 902.1, lo: 902.0, hi: 928.0 },
