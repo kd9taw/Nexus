@@ -767,6 +767,8 @@ impl RadioLoop {
             self.drop_retune(&mut eng, hz, RetuneDropped::ReceiverMoved, true);
         } else if hz != self.last_dial {
             eng.observe_rig_freq_after_vfo_select(hz, false);
+        } else if changed {
+            eng.repeater_receiver_told();
         }
         // A split pressed on and still waiting was worked out from the receiver before, unless
         // its screen named this one: it goes as a retune does.

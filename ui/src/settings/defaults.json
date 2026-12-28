@@ -463,6 +463,8 @@
   "rotatorModel": 0,
   "rotatorPort": "",
   "routingRules": [],
+  "rptrLeft": [],
+  "rptrMemoryMhz": 0.0,
   "rptrOffsetOverrideHz": 0,
   "rptrShift": "simplex",
   "rttyAfskSideband": "lsb",

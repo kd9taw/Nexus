@@ -2096,6 +2096,8 @@ export function SettingsPanel({
         const num = raw === '' ? 0 : Number(raw)
         return { ...prev, [key]: Number.isNaN(num) ? (prev[key] as number) : num }
       }
+      // Set by hand: no longer a memory's, whose shift ends with its band.
+      if (key === 'rptrShift') return { ...prev, rptrShift: raw, rptrMemoryMhz: 0 }
       return { ...prev, [key]: raw }
     })
   }

@@ -121,13 +121,7 @@ impl RadioLoop {
                     return;
                 }
             };
-        let fm = matches!(target.mode(), "FM" | "PKTFM").then(|| {
-            (
-                request.settings().rptr_shift.clone(),
-                request.settings().rptr_offset_hz(),
-                request.settings().ctcss_tone_hz,
-            )
-        });
+        let fm = matches!(target.mode(), "FM" | "PKTFM").then(|| request.settings().fm_repeater());
         let prepared = (|| {
             let (hz, mode) = request.expected();
             let outgoing = Position::new(hz, mode)?;

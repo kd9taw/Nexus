@@ -58,6 +58,7 @@ fn native_recall(
     if let Some((shift, offset, tone)) = fm {
         e.settings.rptr_shift = shift.into();
         e.settings.rptr_offset_override_hz = offset;
+        e.settings.rptr_memory_mhz = dial;
         e.settings.ctcss_tone_hz = tone;
     }
     e.work_spot(section, dial, band);
@@ -147,6 +148,7 @@ fn recall_commit_matches_the_desktop_recall_without_arming() {
             "phoneMode",
             "rptrShift",
             "rptrOffsetOverrideHz",
+            "rptrMemoryMhz",
             "ctcssToneHz",
         ] {
             assert_eq!(remote[field], local[field], "{name}: {field}");
@@ -226,4 +228,18 @@ fn invalid_busy_and_routed_recalls_are_refused_without_mutation() {
     ));
     assert!(routed.engine.take_remote_radio().is_none());
     assert_eq!(routed.engine.settings.dial_hz(), 14_074_000);
+}
+
+/// The browser is told to expect the recalled machine, whatever machine of another band was worked
+/// before it.
+#[test]
+fn a_recall_on_another_band_expects_its_own_shift_and_tone() {
+    let mut s = Station::new(OperatingMode::Phone);
+    s.engine.settings.rptr_shift = "minus".into();
+    s.engine.settings.ctcss_tone_hz = 100.0;
+    s.engine.settings.rptr_memory_mhz = 146.94;
+    let machine = Some(("plus", 0, 88.5));
+    queue(&mut s, "phone", 441.3, "70cm", None, machine).unwrap();
+    let request = s.engine.take_remote_radio().unwrap();
+    assert_eq!(request.repeater(), Some(("plus", 5_000_000, 88.5)));
 }

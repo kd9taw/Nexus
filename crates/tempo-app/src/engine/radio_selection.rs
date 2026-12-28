@@ -3,19 +3,27 @@
 //! decoder, dial memory or hardware and is neither authorization nor readback.
 //! Never apply the projected Settings wholesale: the native handoff owns its
 //! context retirement, dial banking and current-profile synchronization.
+use super::repeater_kept::{KeptRepeaters, Moved};
 use super::{Engine, RadioLive};
 use crate::settings::Settings;
 
 pub struct RadioSelection {
     settings: Settings,
+    repeaters: KeptRepeaters,
 }
 
 impl RadioSelection {
     pub(super) fn from_settings(settings: Settings) -> Self {
-        Self { settings }
+        Self {
+            settings,
+            repeaters: KeptRepeaters::default(),
+        }
     }
 
     pub(super) fn with_frequency(mut self, dial_mhz: f64, band: &str, sideband: &str) -> Self {
+        let from = self.settings.dial_mhz;
+        self.repeaters
+            .follow(&mut self.settings, from, dial_mhz, Moved::Receiver);
         self.settings.dial_mhz = dial_mhz;
         self.settings.band = band.into();
         self.settings.sideband = sideband.into();
@@ -54,8 +62,15 @@ impl Engine {
         bank_outgoing_profile(&mut settings);
         settings.active_radio = id;
         settings.sync_flat_from_active();
-        incoming_tune(&settings, self.radio_live.get(&id)).apply(&mut settings);
-        Some(RadioSelection { settings })
+        let tune = incoming_tune(&settings, self.radio_live.get(&id));
+        let (from, to) = (original.dial_mhz, tune.dial_mhz);
+        let mut repeaters = self.repeaters.clone();
+        repeaters.follow(&mut settings, from, to, Moved::Receiver);
+        tune.apply(&mut settings);
+        Some(RadioSelection {
+            settings,
+            repeaters,
+        })
     }
 }
 

@@ -236,6 +236,10 @@ pub mod remote_transmit;
 /// Stop and disarming never touched.
 #[cfg(test)]
 mod remote_transmit_hold_tests;
+/// A repeater's shift and tone end with its band, and come back with its frequency.
+mod repeater_kept;
+#[cfg(test)]
+mod repeater_kept_tests;
 /// A logger's UDP Reply arms TX only when it works the station it names.
 #[cfg(test)]
 mod reply_arms_tests;
@@ -352,6 +356,8 @@ mod unchecked_decode_tests;
 pub mod vfo_b;
 mod vfo_b_lock;
 pub use radio_requests::XitAnswer;
+pub use repeater_kept::LeftRepeater;
+use repeater_kept::Moved;
 pub use sat_pick::{SatPick, CAT_WENT_DOWN as SAT_PICK_CAT_WENT_DOWN};
 use sat_uplink_lock::UplinkRefusedBy;
 pub use vfo_b_lock::{SplitFromA, VfoSelect};
@@ -5055,8 +5061,9 @@ pub enum RetuneDropped {
     ReceiverUnsaid,
 }
 
-/// Phone's mode, the repeater shift, its offset override (Hz) and the CTCSS tone, from Settings.
-type FmSettings = (String, String, i64, f32);
+/// Phone's mode, the repeater shift, its offset override (Hz), the CTCSS tone and the memory they
+/// came from (MHz), from Settings.
+type FmSettings = (String, String, i64, f32, f64);
 
 /// What a retune replaced besides the dial ([`Engine::note_before_retune`]).
 #[derive(Debug)]
@@ -6297,6 +6304,8 @@ pub struct Engine {
     /// it. Back on such a radio its split is unknown ([`Self::split_unknown`]) until the radio
     /// confirms split off, takes a new split, or itself reads split off.
     left_in_split: std::collections::BTreeSet<u32>,
+    /// The repeaters used and left, by their frequency.
+    repeaters: repeater_kept::KeptRepeaters,
     /// The split off waiting, or not confirmed, is only the one every radio switched to from a
     /// split is sent: this radio was in none that Nexus knows of, so a refusal of it is no split
     /// to remember in [`Self::left_in_split`]. Ends when the radio loop takes a split for it.
@@ -9745,6 +9754,7 @@ impl Engine {
             sat_mode_by_hand: false,
             sat_hold: 0,
             left_in_split: std::collections::BTreeSet::new(),
+            repeaters: Default::default(),
             split_off_for_switch: false,
             split_sent: false,
             split_qsy_gen: 0,
@@ -10573,7 +10583,14 @@ impl Engine {
         // (`crate::rig_modes`), and a save must not make the link be judged again.
         let link_refusals = std::mem::take(&mut self.settings.link_refusals);
         let rtty_run = self.settings.rtty_run;
+        if self.settings.rptr_memory_mhz > 0.0 && s.rptr_memory_mhz <= 0.0 {
+            self.settings.rptr_left.clear(); // set by hand over a memory's: none comes back
+        } else if self.settings.rptr_memory_mhz != s.rptr_memory_mhz {
+            self.repeater_replaced();
+        }
+        let rptr_left = std::mem::take(&mut self.settings.rptr_left);
         self.settings = s;
+        self.settings.rptr_left = rptr_left;
         self.settings.link_refusals = link_refusals;
         self.settings.rtty_run = rtty_run;
         if rtty_home_moved {
@@ -11907,6 +11924,7 @@ impl Engine {
         // not a change. Read before the tune is applied, while the context is the outgoing one.
         let band_changed =
             self.context_band_changed(&crate::bandplan::canonical_band(&tune.band), &made_on);
+        self.repeater_follows_dial(tune.dial_mhz, Moved::Receiver);
         tune.apply(&mut self.settings);
         // …and WSJT-X's hide after a band change, as `set_frequency` starts it, when the new
         // radio is on another band.
@@ -12345,6 +12363,7 @@ impl Engine {
         // Where the dial was, for a contact a band change below ends (`on_band_change`): read
         // BEFORE the routing, which can hand off to a radio on the same band at another dial.
         let made_on = self.made_on_now();
+        let made_on_radio = self.settings.active_radio;
         // Leaving the band is a leave-event for the per-(band, mode) dial memory. The
         // residency carries the band it was RECORDED on, so this asks the only question
         // that matters ("is the operator leaving the cell they were in?") without reading
@@ -12539,6 +12558,12 @@ impl Engine {
         // commit_tx re-checks nothing else (the stamp + generation are the check).
         self.tx_gate_gen = self.tx_gate_gen.wrapping_add(1);
         self.remote_actuation.revoke();
+        let how = if self.settings.active_radio == made_on_radio {
+            Moved::Tuned
+        } else {
+            Moved::Receiver
+        };
+        self.repeater_follows_dial(dial_mhz, how);
         self.settings.dial_mhz = dial_mhz;
         self.settings.band = band.to_string();
         self.settings.sideband = mode.to_string();
@@ -12786,6 +12811,12 @@ impl Engine {
                 }
             }
         }
+        let how = if vfo_select {
+            Moved::Receiver
+        } else {
+            Moved::Knob
+        };
+        self.repeater_follows_dial(mhz, how);
         self.settings.dial_mhz = mhz;
         // `None` = the knob left the ham bands entirely; `context_band_changed` reads that as
         // a listen rather than a QSY, and remembers the band being left.
@@ -12905,6 +12936,7 @@ impl Engine {
     pub fn seed_rig_dial(&mut self, hz: u64) {
         let mhz = hz as f64 / 1_000_000.0;
         self.rig_dial_seen = true;
+        self.repeater_follows_dial(mhz, Moved::Knob); // turned while Nexus was not running
         self.settings.dial_mhz = mhz;
         // A seed says where the rig IS and never where it came from, so it can leave no
         // band behind: whatever earlier excursion this field described, it does not describe
@@ -14609,6 +14641,7 @@ impl Engine {
         self.vfo_dirty.then(|| {
             self.vfo_dirty = false;
             self.vfo_select_out = Some(self.active_vfo_b);
+            self.repeater_vfo_pressed();
             self.active_vfo_b
         })
     }
@@ -14625,7 +14658,11 @@ impl Engine {
     /// the press landed would sit there claiming the old VFO until the next read three seconds
     /// later.
     pub fn observe_rig_vfo(&mut self, vfo_b: bool) {
-        self.observed_vfo = Some((vfo_b, now_unix_secs()));
+        let before = self.observed_vfo.replace((vfo_b, now_unix_secs()));
+        if before.is_some_and(|(was_b, _)| was_b != vfo_b) {
+            self.repeater_receiver_changed();
+            self.repeater_receiver_told();
+        }
     }
 
     /// The radio loop's report of which receiver the radio says is selected, `None` when it names
@@ -14650,6 +14687,9 @@ impl Engine {
                     }),
                     (Main, false) => read,
                 };
+                if self.sub_selected != (on == Sub) {
+                    self.repeater_receiver_changed();
+                }
                 self.sub_selected = on == Sub;
             }
             _ => {}
@@ -14868,6 +14908,7 @@ impl Engine {
             s.rptr_shift.clone(),
             s.rptr_offset_override_hz,
             s.ctcss_tone_hz,
+            s.rptr_memory_mhz,
         )
     }
 
@@ -14985,6 +15026,7 @@ impl Engine {
                         s.rptr_shift,
                         s.rptr_offset_override_hz,
                         s.ctcss_tone_hz,
+                        s.rptr_memory_mhz,
                     ) = was;
                 }
             }
@@ -16149,11 +16191,7 @@ impl Engine {
         } else if self.sat_fm() {
             ("simplex".to_string(), 0, self.sat_uplink_tone_hz())
         } else {
-            (
-                self.settings.rptr_shift.clone(),
-                self.settings.rptr_offset_hz(),
-                self.settings.ctcss_tone_hz,
-            )
+            self.settings.fm_repeater()
         }
     }
 
@@ -33159,10 +33197,12 @@ Pick the one you operate from on the Contests page in Settings.",
         // carries this machine's shift and tone (fm_repeater_config reads these three fields).
         let was = self.fm_settings();
         self.note_before_retune();
+        self.repeater_replaced();
         self.settings.phone_mode = "fm".to_string();
         self.settings.rptr_shift = shift.to_string();
         self.settings.rptr_offset_override_hz = offset_hz;
         self.settings.ctcss_tone_hz = tone_hz;
+        self.settings.rptr_memory_mhz = output_mhz;
         let picked = self.fm_settings();
         if let Some(before) = &mut self.before_retune {
             let was = before.fm.take().map_or(was, |(first, _)| first);
@@ -58282,6 +58322,7 @@ mod tests {
             assert_ne!(e.fm_settings(), was);
             if saved_since {
                 e.settings.ctcss_tone_hz = 67.0;
+                e.settings.rptr_memory_mhz = 0.0; // as a save by hand writes it
             }
             let now = e.fm_settings();
             e.drop_retune_for_receiver(50_125_000, true, None);

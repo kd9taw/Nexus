@@ -648,13 +648,7 @@ impl Engine {
         if !matches!(mode, "FM" | "PKTFM") {
             return None;
         }
-        let mut target = self.settings.clone();
-        target.dial_mhz = hz as f64 / 1e6;
-        Some((
-            target.rptr_shift.clone(),
-            target.rptr_offset_hz(),
-            target.ctcss_tone_hz,
-        ))
+        Some(self.repeater_after_tune(hz as f64 / 1e6))
     }
 
     /// Only the active radio worker consumes this slot, before its settings
@@ -1136,9 +1130,11 @@ impl Request {
                     engine.settings.phone_mode = phone_mode;
                 }
                 if let Some((shift, offset, tone)) = fm {
+                    engine.repeater_replaced();
                     engine.settings.rptr_shift = shift;
                     engine.settings.rptr_offset_override_hz = offset;
                     engine.settings.ctcss_tone_hz = tone;
+                    engine.settings.rptr_memory_mhz = self.target_hz as f64 / 1e6;
                 }
                 engine.work_spot_split_with_arming(
                     &section,
