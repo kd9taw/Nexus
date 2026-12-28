@@ -1328,3 +1328,50 @@ fn session(seed: u64) -> (Vec<String>, u64, u64) {
     }
     (bad, keys, waiting)
 }
+
+/// A TUNE AT REDUCED POWER, AND THE RADIO CHANGED IN IT: the hand-over itself gives the radio left its own power
+/// back, once, behind its unkey and behind a VOX off still owed. The radio changed to is sent no power.
+#[test]
+fn a_radio_changed_in_a_tune_gets_its_power_back_from_the_hand_over() {
+    for vox in [false, true] {
+        let mut s = Scene::new();
+        {
+            let mut e = s.eng();
+            let mut set = e.settings().clone();
+            set.tune_power_pct = Some(10);
+            e.apply_settings(set);
+            e.set_rf_power(0.5);
+            e.set_tx_enabled(true);
+        }
+        s.polls(4);
+        let mark = s.a.mark();
+        s.eng().set_tune(true);
+        for _ in 0..10 {
+            s.tick(20.0);
+        }
+        assert_eq!(s.a.keyed().len(), 1, "premise: tuning");
+        assert_eq!(s.a.sets(mark), ["L RFPOWER 0.100"], "premise");
+        if vox {
+            s.eng().request_rig_func("vox", false);
+        }
+        let (mark, mark_b) = (s.a.mark(), s.b.mark());
+        s.to(s.b_id);
+        s.tick(20.0);
+        let left: Vec<String> = s.a.log.lock().unwrap()[mark..]
+            .iter()
+            .map(|(_, l)| l.clone())
+            .collect();
+        let at = |line: &str| left.iter().position(|l| l == line);
+        let back = at("L RFPOWER 0.500").unwrap_or_else(|| panic!("not given back: {left:?}"));
+        assert!(at("T 0").is_some_and(|off| off < back), "{left:?}");
+        assert_eq!(at("U VOX 0").is_some_and(|off| off < back), vox, "{left:?}");
+        s.polls(6);
+        let power = |r: &Radio, mark| {
+            let sent = r.sets(mark);
+            sent.into_iter()
+                .filter(|l| l.starts_with("L RFPOWER"))
+                .count()
+        };
+        assert_eq!((power(&s.a, mark), power(&s.b, mark_b)), (1, 0));
+    }
+}
