@@ -2471,6 +2471,8 @@ export function Logbook({
       const logged = (d: DraftQso): DraftQso => ({ ...d, call: '', grid: '', rstSent: '', rstRcvd: '', name: '', qth: '', comment: '', notes: '', whenDate: '', whenTime: '', endTime: '', state: '', txPower: '', iota: '', myGrid: '', myRig: '' })
       setDraft(logged)
       setUntyped(logged(draft))
+      // The next contact is on this frequency only while it is on this band.
+      freqTyped.current = false
       // QRZ/ClubLog/eQSL auto-upload happens in the BACKEND log funnel now
       // (every log path, the engine auto-log included); outcomes toast via the
       // snapshot uploadTick.
@@ -3508,7 +3510,7 @@ export function Logbook({
             </label>
             <label className="logbook-field">
               <span>{t('logbook.field.freq.label')}</span>
-              <input className="settings-input" type="number" step="0.0001" value={draft.freq} onChange={(e) => setField('freq', e.target.value)} autoComplete="off" />
+              <input className="settings-input" type="number" step="0.000001" value={draft.freq} onChange={(e) => setField('freq', e.target.value)} autoComplete="off" />
             </label>
             <label className="logbook-field">
               <span>{t('logbook.field.mode.label')}</span>
@@ -3603,6 +3605,7 @@ export function Logbook({
                 className="settings-input"
                 type="number"
                 min="0"
+                step="any"
                 value={draft.txPower}
                 onChange={(e) => setField('txPower', e.target.value)}
                 autoComplete="off"

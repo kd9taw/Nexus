@@ -242,6 +242,17 @@ describe('ordinary settings', () => {
     for (const live of ['setTxLevel', 'setRadioTxLevel']) expect(api.spies[live]?.mock.calls ?? []).toEqual([])
   })
 
+  // A box that does not take what is in it is not saved, and a number box without a step takes whole numbers only.
+  it('a decimal station power is saved', async () => {
+    openOn({}, 'amplifier')
+    await waitFor(() => expect(document.querySelector('#station-power')).not.toBeNull())
+    const el = document.querySelector<HTMLInputElement>('#station-power')!
+    type(el, '2.5')
+    fireEvent.blur(el)
+    await rest()
+    expect(station.stationPowerW).toBe(2.5)
+  })
+
   it('an antenna gain kept from the old RX box shows, says so, and becomes a typed gain only by typing', async () => {
     openOn({ antRxGainDbi: 6 })
     await openTab('antenna')

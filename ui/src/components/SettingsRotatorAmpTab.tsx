@@ -778,7 +778,7 @@ export function SettingsRotatorAmpLimits({
                   className="settings-input"
                   type="number"
                   min="0"
-                  step="1"
+                  step="any"
                   inputMode="decimal"
                   value={form.stationPowerW ?? ''}
                   onChange={(e) => {

@@ -23117,6 +23117,14 @@ impl Engine {
         } else {
             (self.settings.dial_mhz * 1e6) as i64
         };
+        // …and the dial, standing in for a contact logged on its band alone, says nothing of one on a
+        // band that is neither of the bird's two.
+        let t = &st.transponder;
+        let legs = [t.downlink_centre_hz, t.uplink_centre_hz]
+            .map(|hz| crate::bandplan::band_for_dial(hz as f64 / 1e6));
+        if rx_mhz <= 0.0 && !legs.contains(&Some(rec.band.as_str())) {
+            return;
+        }
         let centre = st.transponder.downlink_centre_hz as i64;
         let guard = st.transponder.half_width_hz as i64 + 20_000;
         if centre > 0 && (f_hz - centre).abs() <= guard {
@@ -85702,6 +85710,54 @@ mod tests {
         e2.log_qso(given);
         assert_eq!(e2.stored_log()[0].prop_mode.as_deref(), Some("SAT"));
         assert_eq!(e2.stored_log()[0].sat_name.as_deref(), Some("AO-91"));
+    }
+
+    /// A contact logged on its band alone has no frequency, and the dial stands in for it: a contact on
+    /// 80 m, written up with the radio still on SO-50's downlink, went into the log as one through SO-50.
+    /// The dial says nothing of a contact on a band the bird does not use; on either of its two it does.
+    #[test]
+    fn a_band_alone_that_is_not_the_birds_is_no_satellite_contact() {
+        let logged = |after_los: bool, band: &str, freq_mhz: f64| {
+            let mut e = Engine::new("KD9TAW", "EN52", 0);
+            e.set_sat_transponder(Some((
+                "SAUDISAT 1C (SO-50)|FM Voice Repeater".into(),
+                0,
+                tempo_core::doppler::Transponder::channel(145_850_000, 436_795_000),
+            )));
+            if after_los {
+                e.set_sat_transponder(None);
+            }
+            e.settings.dial_mhz = 436.795;
+            let mut rec = qrec("W1AW", band);
+            rec.freq_mhz = freq_mhz;
+            e.log_qso(rec);
+            let r = e.stored_log()[0].as_ref().clone();
+            (r.prop_mode, r.sat_name, r.band, r.freq_mhz, r.freq_rx_mhz)
+        };
+        let sat = || (Some("SAT".to_string()), Some("SO-50".to_string()));
+        for after_los in [false, true] {
+            for band in ["80m", "20m", "6m", "23cm"] {
+                assert_eq!(
+                    logged(after_los, band, 0.0),
+                    (None, None, band.to_string(), 0.0, None),
+                    "{band}, after LOS: {after_los}"
+                );
+            }
+            // The downlink's band, however it is written, and the uplink's.
+            for (typed, band) in [("70cm", "70cm"), (" 70CM", "70cm"), ("2m", "2m")] {
+                let (prop, name, held, ..) = logged(after_los, typed, 0.0);
+                assert_eq!((prop, name), sat(), "{typed}, after LOS: {after_los}");
+                assert_eq!(held, band);
+            }
+            // With its frequency: both legs, cross-band, as ever.
+            let (prop, name, band, up, down) = logged(after_los, "70cm", 436.795);
+            assert_eq!((prop, name), sat(), "after LOS: {after_los}");
+            assert_eq!((band.as_str(), down), ("70cm", Some(436.795)));
+            assert!((up - 145.85).abs() < 1e-9, "FREQ is the uplink: {up}");
+            // Its frequency alone is enough, where nothing named the band.
+            let (prop, name, ..) = logged(after_los, "", 436.795);
+            assert_eq!((prop, name), sat(), "after LOS: {after_los}");
+        }
     }
 
     /// The designator resolver, against the real catalog shapes.

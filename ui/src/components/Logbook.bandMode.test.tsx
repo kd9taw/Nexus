@@ -5,7 +5,7 @@
 // lists the log strip's "Log a contact from another radio" has, and still take a value that is in
 // neither: a satellite's 13cm, a mode only another program logs.
 import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest'
-import { render, waitFor, fireEvent, cleanup, within } from '@testing-library/react'
+import { render, waitFor, fireEvent, cleanup, within, act } from '@testing-library/react'
 import { Logbook } from './Logbook'
 import * as api from '../api'
 import { t } from '../i18n'
@@ -213,6 +213,62 @@ describe('a band and a frequency that do not fit', () => {
   })
 })
 
+// Band and frequency stay in the form for a run of contacts typed in from paper. A frequency typed for one of them is
+// the next one's only while its band is.
+describe('the next contact after a typed frequency', () => {
+  const openAgain = async () => {
+    await waitFor(() => expect(document.querySelector('.logbook-form')).toBeNull())
+    fireEvent.click(within(document.body).getByRole('button', { name: t('logbook.form.open') }))
+    await waitFor(() => expect(document.querySelector('.logbook-form')).not.toBeNull())
+    return document.querySelector('.logbook-form') as HTMLElement
+  }
+  const logOn80 = async () => {
+    const form = await openForm()
+    pickBand(form, '80m')
+    typeFreq(form, '3.65')
+    expect(await loggedAs(form)).toEqual(['80m', 3.65])
+    vi.mocked(api.logQso).mockClear()
+    return openAgain()
+  }
+
+  it('on another band does not take it', async () => {
+    const form = await logOn80()
+    pickBand(form, '40m')
+    expect([freq(form).value, misfit(form)]).toEqual(['', null])
+    expect(await loggedAs(form)).toEqual(['40m', 0])
+  })
+
+  it('on the same band keeps it', async () => {
+    const form = await logOn80()
+    expect([box(form, BAND).value, freq(form).value]).toEqual(['80m', '3.65'])
+    expect(await loggedAs(form)).toEqual(['80m', 3.65])
+  })
+
+  it('after a Log that failed, the contact still in the form keeps it', async () => {
+    const form = await openForm()
+    pickBand(form, '80m')
+    typeFreq(form, '3.65')
+    vi.mocked(api.logQso).mockRejectedValueOnce(new Error('disk full'))
+    expect(await loggedAs(form)).toEqual(['80m', 3.65])
+    await act(() => new Promise((r) => setTimeout(r))) // the failure has been answered
+    pickBand(form, '40m')
+    expect([form.isConnected, freq(form).value]).toEqual([true, '3.65'])
+  })
+
+  it('a band picked for a new contact stays without a frequency while another contact is corrected', async () => {
+    let form = await openForm()
+    pickBand(form, '80m')
+    press(form, new RegExp(`^${t('logbook.form.cancel')}$`))
+    fireEvent.click(within(document.body).getByRole('button', { name: 'Edit VE3ABC' }))
+    await waitFor(() => expect(document.querySelector('.logbook-form')).not.toBeNull())
+    form = document.querySelector('.logbook-form') as HTMLElement
+    expect(box(form, BAND).value, 'fixture: the other contact').toBe('3cm')
+    press(form, /save/i)
+    form = await openAgain()
+    expect([box(form, BAND).value, freq(form).value]).toEqual(['80m', ''])
+  })
+})
+
 // The box shows a frequency to 100 Hz, and Save sent what the box showed.
 describe('a box left as it opened saves the contact’s own value', () => {
   const OWN = {
@@ -243,6 +299,17 @@ describe('a box left as it opened saves the contact’s own value', () => {
     expect(await saved(form)).toMatchObject({ ...OWN, freqMhz: 14.0772 })
   })
 
+  it('the contact’s new frequency, where it was changed elsewhere while the form was open', async () => {
+    const form = await openForm({ press: EDIT, stored: OWN })
+    const current = { row: { ...RARE, ...OWN, band: '40m', freqMhz: 7.012345 }, editKey: 'k2' }
+    vi.mocked(api.editQsoById).mockResolvedValueOnce({ kind: 'changed', current } as never)
+    press(form, /save/i)
+    await waitFor(() => expect(freq(form).value).toBe('7.0123'))
+    press(form, /save/i)
+    await waitFor(() => expect(api.editQsoById).toHaveBeenCalledTimes(2))
+    expect(vi.mocked(api.editQsoById).mock.calls[1][1]).toMatchObject({ band: '40m', freqMhz: 7.012345 })
+  })
+
   it('CONTROL: an end time follows a contact moved to another day', async () => {
     const stored = { ...OWN, timeOffUnix: OWN.whenUnix + 60 }
     const form = await openForm({ press: EDIT, stored })
@@ -250,5 +317,57 @@ describe('a box left as it opened saves the contact’s own value', () => {
     const next = new Date((OWN.whenUnix + 86_400) * 1000).toISOString().slice(0, 10)
     fireEvent.change(date, { target: { value: next } })
     expect(await saved(form)).toMatchObject({ whenUnix: OWN.whenUnix + 86_400, timeOffUnix: OWN.whenUnix + 86_460 })
+  })
+})
+
+// A number box without a step takes whole numbers only, and one with a step nothing finer: the browser then
+// refuses to send the form. Nexus itself logs a power below 10 W in tenths.
+describe('a power and a frequency are taken to the last digit', () => {
+  const POWER = t('logbook.field.txPower.label')
+  const power = (form: HTMLElement) => within(form).getByLabelText(POWER) as HTMLInputElement
+
+  it('a contact logged at 4.8 W can be corrected, and keeps its power', async () => {
+    const form = await openForm({ press: 'Edit VE3ABC', stored: { txPower: 4.8 } })
+    expect(power(form).value).toBe('4.8')
+    fireEvent.change(within(form).getByLabelText(t('logbook.field.name.label')), { target: { value: 'Ann' } })
+    press(form, /save/i)
+    await waitFor(() => expect(api.editQsoById).toHaveBeenCalled())
+    expect(vi.mocked(api.editQsoById).mock.calls[0][1]).toMatchObject({ name: 'Ann', txPower: 4.8 })
+  })
+
+  it('a new contact is logged with 2.5 W', async () => {
+    const form = await openForm()
+    enterCall(form)
+    fireEvent.change(power(form), { target: { value: '2.5' } })
+    press(form, /^Log$/)
+    await waitFor(() => expect(api.logQso).toHaveBeenCalled())
+    expect(vi.mocked(api.logQso).mock.calls[0][0]).toMatchObject({ call: 'K1ABC', txPower: 2.5 })
+  })
+
+  it('a new contact is logged on 14.076512 MHz with Enter in the box', async () => {
+    const form = await openForm()
+    enterCall(form)
+    freq(form).focus()
+    typeFreq(form, '14.076512')
+    ;(form as HTMLFormElement).requestSubmit() // what the browser's Enter does
+    await waitFor(() => expect(api.logQso).toHaveBeenCalled())
+    expect(vi.mocked(api.logQso).mock.calls[0][0]).toMatchObject({ band: '20m', freqMhz: 14.076512 })
+  })
+
+  // With step="any" the browser's arrow key and wheel move a number by 1: here a whole megahertz.
+  it('one step of the frequency box is 1 Hz', async () => {
+    const box = freq(await openForm())
+    expect(box.value).toBe('14.0740')
+    box.stepUp()
+    expect(Number(box.value)).toBe(14.074001)
+  })
+
+  it('CONTROL: a power below nothing is still refused', async () => {
+    const form = await openForm()
+    enterCall(form)
+    fireEvent.change(power(form), { target: { value: '-1' } })
+    press(form, /^Log$/)
+    await new Promise((r) => setTimeout(r, 50))
+    expect(api.logQso).not.toHaveBeenCalled()
   })
 })
