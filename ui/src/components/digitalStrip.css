@@ -236,8 +236,9 @@
   white-space: normal;
   line-height: 1.2;
 }
-/* Where that cell is 63 to 71 px, "DATA1 MOD" fits a line only in 11 px type a little closer set. */
-.board-frame:is([data-frame='rtty'], [data-frame='js8'], [data-frame='tempo']):is([data-frame-tier='md'], [data-frame-tier='lg']) .dstrip-advice.warn > .alarm-short {
+/* Where that cell is 63 to 71 px, "DATA1 MOD" fits a line only in 11 px type a little closer set. PSK's cell (79 px) and
+   SSTV's, which is one line (151 px), need it at 1366×768 with the Larger text. */
+.board-frame:is([data-frame='rtty'], [data-frame='js8'], [data-frame='tempo'], [data-frame='psk'], [data-frame='sstv']):is([data-frame-tier='md'], [data-frame-tier='lg']) .dstrip-advice.warn > .alarm-short {
   font-size: 0.917em;
   letter-spacing: -0.04em;
 }
