@@ -551,6 +551,34 @@ fn a_held_session_thread_does_not_keep_an_unasked_over_on_the_air() {
     });
 }
 
+/// ⚠️ WHAT NEXUS DOES TODAY, NOT WHAT IT SHOULD. A program that reads nothing while its send is stuck
+/// ([`Fault::DeafWhileSending`]), and Nexus's session thread held at the same time: the guard's stop
+/// goes out and is not read, so the over stays on the air until Nexus reads again. Then the program
+/// reads the stop and unkeys. A change that ends the over sooner turns this red, and is welcome to.
+#[test]
+fn a_program_deaf_while_it_sends_reads_the_guards_stop_only_once_nexus_reads_again() {
+    let s = sim(SimDialect::expert_sdr3(), [Fault::DeafWhileSending]);
+    let go_on = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let streams = Holding {
+        each_block: Duration::ZERO,
+        at_chrono: Some(Arc::clone(&go_on)),
+    };
+    let conn =
+        Connection::connect(s.addr(), Config::new(trx0()), Box::new(streams)).expect("connected");
+    let held = GoOn(go_on);
+    ready(&conn, true);
+    conn.key(TxStart::Audio).expect("admitted");
+    keyed_at(&s);
+    // Well past the guard's stop, which the program that reads on takes at CHRONO_LIMIT_MS.
+    std::thread::sleep(Duration::from_millis(2 * CHRONO_LIMIT_MS + 1_000));
+    assert_eq!(command_at(&s, 0, "trx:0,false"), None, "read all the same");
+    assert!(s.radio().trx[0].transmitting(), "off the air unread");
+    drop(held);
+    wait_log(&s, "the server took the guard's stop", unkeyed_in_sim);
+    expect(&conn, "why", |e| matches!(e, Event::Halted(_)));
+    expect(&conn, "the unkey's report", |e| *e == Event::Unkeyed);
+}
+
 #[test]
 fn a_late_first_chrono_inside_the_window_keeps_the_over_and_past_it_ends_it() {
     let window = Config {

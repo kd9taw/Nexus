@@ -67,6 +67,7 @@
 //! | [`Fault::HoldsCw`] | still keyed after the CW and through `cw_macros_stop` | Stop TX mid-word, then `trx:false` and escalation |
 //! | [`Fault::UnknownVersion`] | a protocol line naming an unknown program and version | behave by what the server does, never by its name |
 //! | [`Fault::Slow`] | every text message late by a set delay | bounded readback waits; a late echo is not a new answer |
+//! | [`Fault::DeafWhileSending`] | nothing it says is read while it reads nothing itself | none: a stop lands once the client reads again |
 //!
 //! Besides the faults, behaviour the spec itself states is modelled as it is, because it is a
 //! hazard a guard exists for: a `trx:<n>,true,tci` while the client's audio stream is not running
