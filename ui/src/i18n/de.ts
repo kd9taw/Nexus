@@ -3142,6 +3142,7 @@ export const DE: PartialCatalog = {
   "logbook.dock.heading": "Verbindung",
   "logbook.dock.empty": "Klicke eine Verbindung an oder gehe mit den Pfeiltasten zu ihr, um sie hier zu lesen. Doppelklick oder Eingabe öffnet ihre ganze Karte.",
   "logbook.dock.open": "Karte öffnen",
+  "logbook.dock.close": "Verbindungskarte schließen",
   "logbook.dock.qsl": "Bestätigungen und Uploads",
   "logbook.filters.chip.remove": "Filter {{filter}} entfernen",
   "logbook.subtitle": "ADIF-QSOs",

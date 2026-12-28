@@ -2032,6 +2032,7 @@ export const RU: PartialCatalog = {
   "logbook.dock.heading": "Связь",
   "logbook.dock.empty": "Щёлкните связь или перейдите к ней стрелками, чтобы прочитать её здесь. Двойной щелчок или Enter открывает полную карточку.",
   "logbook.dock.open": "Открыть карточку",
+  "logbook.dock.close": "Закрыть карточку связи",
   "logbook.dock.qsl": "Подтверждения и загрузки",
   "logbook.filters.chip.remove": "Убрать фильтр {{filter}}",
   "logbook.subtitle": "связи ADIF",

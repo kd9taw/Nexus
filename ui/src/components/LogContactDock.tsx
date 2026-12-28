@@ -4,8 +4,9 @@
 //
 // What it guarantees:
 //   · it only reads: every fact it shows is the row the table drew (`q`), and it writes, uploads and
-//     deletes nothing. Its two buttons hand the contact to what the row already offers: the full
-//     contact card (as a double-click or Enter opens it) and the edit form (as the row's ✎ opens it);
+//     deletes nothing. Two buttons hand the contact to what the row already offers: the full contact
+//     card (as a double-click or Enter opens it) and the edit form (as the row's ✎ opens it); the ✕ in
+//     its head closes the panel (the Logbook keeps what closed means);
 //   · the QSL section is the same five glyphs as the table's QSL column (features/qslGlyphs), in words;
 //   · with no contact picked it says how to pick one, and draws no control;
 //   · it is headed in words (the heading is its accessible name too), and its two reading blocks, the
@@ -25,9 +26,24 @@ interface Props {
   onOpen: () => void
   /** Open the edit form for this contact (the row's ✎). */
   onEdit: () => void
+  /** Close the panel: the table takes its width back, and the row the keyboard. */
+  onClose: () => void
 }
 
-export function LogContactDock({ q, onOpen, onEdit }: Props) {
+/** The head of the panel, on the short card and on the full one (ContactCard, docked): its heading and
+ *  the ✕ that closes it, on show however far the card is scrolled. */
+export function LogDockHead({ onClose }: { onClose: () => void }) {
+  return (
+    <div className="log-dock-top">
+      <h3 className="log-dock-title">{t('logbook.dock.heading')}</h3>
+      <button type="button" className="pane-close" onClick={onClose} aria-label={t('logbook.dock.close')} title={t('logbook.dock.close')}>
+        ✕
+      </button>
+    </div>
+  )
+}
+
+export function LogContactDock({ q, onOpen, onEdit, onClose }: Props) {
   if (!q)
     return (
       <aside className="log-dock" aria-label={t('logbook.dock.heading')}>
@@ -49,7 +65,7 @@ export function LogContactDock({ q, onOpen, onEdit }: Props) {
   const where = [q.entity ?? q.country, q.grid?.trim(), addedColumnText(q, 'distance')].filter(Boolean).join(' · ')
   return (
     <aside className="log-dock" aria-label={t('logbook.dock.heading')}>
-      <h3 className="log-dock-title">{t('logbook.dock.heading')}</h3>
+      <LogDockHead onClose={onClose} />
       <div className="log-dock-head">
         <span className="log-dock-call mono">{q.call}</span>
         <span className="log-dock-actions">

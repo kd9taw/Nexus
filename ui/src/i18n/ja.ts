@@ -1062,6 +1062,7 @@ export const JA: PartialCatalog = {
   "logbook.dock.heading": "交信",
   "logbook.dock.empty": "交信をクリックするか矢印キーで移動すると、ここに表示されます。ダブルクリックかEnterで詳細カードを開きます。",
   "logbook.dock.open": "カードを開く",
+  "logbook.dock.close": "交信カードを閉じる",
   "logbook.dock.qsl": "確認とアップロード",
   "logbook.filters.chip.remove": "フィルター {{filter}} を外す",
   "logbook.subtitle": "ADIF交信記録",

@@ -35,6 +35,12 @@
 //   · at Normal and at Larger text, across the windows either side of where the card docks (1880 to 2560 px
 //     at 100 %): a docked card is never under its least width and never squeezes the table under its useful
 //     width, a window that holds both docks it, and one that does not keeps the table alone;
+//   · the docked card's ✕ (#779): with the card scrolled to its end, the ✕ is wholly in the panel, at least
+//     24 px, clear of the heading and the thing under its own centre; a real click on it takes the panel
+//     away, gives the table the whole body and the row the keyboard, and sends the station nothing; a real
+//     click on that row brings the panel back. On the short card and the full one, in English, German and
+//     Russian, at Normal and Larger text; and at the comfort floor, where no card docks, there is no ✕.
+//     Its CONTROL: the head let scroll away with the card (`?control=loosehead`), which must be caught;
 //   · a 20,000-contact log renders only the rows in view (it stays virtualised), measured while
 //     scrolling.
 //
@@ -867,6 +873,121 @@ try {
     code = code || 1
   }
 
+  // THE DOCKED CARD'S ✕. The short card at 1920×1000 and at 2200×1000 (where it docks at Larger text too), the
+  // full card at 3440×1440, and at 3440×500, too low for it, where it is read scrolled to its end (each at 100 %).
+  const DOCK_X = `(() => {
+    const dock = document.querySelector('.log-body > .log-dock, .log-dock-host > .log-dock')
+    if (!dock) return null
+    dock.scrollTop = dock.scrollHeight
+    const x = dock.querySelector('.log-dock-top > .pane-close')
+    if (!x) return { full: dock.classList.contains('log-dock-card'), x: null }
+    const r = x.getBoundingClientRect(), d = dock.getBoundingClientRect()
+    const range = document.createRange()
+    range.selectNodeContents(dock.querySelector('.log-dock-title'))
+    const h = range.getBoundingClientRect()
+    const at = { x: r.left + r.width / 2, y: r.top + r.height / 2 }
+    return {
+      full: dock.classList.contains('log-dock-card'), name: x.getAttribute('aria-label'), scrolled: Math.round(dock.scrollTop), at,
+      x: [r.left, r.top, r.right, r.bottom].map(Math.round), w: r.width, h: r.height,
+      whole: r.left >= d.left - 0.5 && r.right <= d.left + dock.clientWidth + 1.5 && r.top >= d.top - 0.5 && r.bottom <= d.bottom + 0.5,
+      clear: h.right <= r.left, onTop: document.elementFromPoint(at.x, at.y) === x,
+    }
+  })()`
+  const dockXFaults = (m) => {
+    if (!m) return ['no docked card']
+    if (!m.x) return ['the docked card has no ✕']
+    const out = []
+    if (!m.whole) out.push(`the ✕ (${m.x}) is not wholly in the panel`)
+    if (m.w < 24 || m.h < 24) out.push(`the ✕ is ${m.w}×${m.h} px, under 24`)
+    if (!m.clear) out.push('the heading runs under the ✕')
+    if (!m.onTop) out.push('something else is under the centre of the ✕')
+    return out
+  }
+  const ROW3 = `(() => { const r = [...document.querySelectorAll('.logbook-row:not(.head):not(.placeholder)')][3]; const b = r.getBoundingClientRect(); window.__row3 = r.dataset.index; return { x: b.left + 6, y: b.top + b.height / 2 } })()`
+  const press = async (page, p) => {
+    await page.mouse('mousePressed', p.x, p.y)
+    await page.mouse('mouseReleased', p.x, p.y)
+    await sleep(400)
+  }
+  const LOW = screenAt(3440, 500, 100)
+  for (const [size, full, texts] of [
+    [screenAt(1920, 1000, 100), false, ['normal']],
+    [screenAt(2200, 1000, 100), false, ['larger']],
+    [screenAt(3440, 1440, 100), true, ['normal', 'larger']],
+    [LOW, true, ['larger']],
+  ])
+    for (const lang of ['', 'de', 'ru'])
+      for (const text of texts) {
+        const page = await open(size, `?zoom=1&n=1000&text=${text}${lang ? `&lang=${lang}` : ''}`)
+        const where = `the card's ✕, ${size.name}, ${lang || 'en'}, ${text}`
+        if (!page.first?.docked) {
+          red(`${where}: no card docks`)
+          await page.close()
+          continue
+        }
+        const row = await page.evaluate(ROW3)
+        await press(page, row)
+        const m = await page.evaluate(DOCK_X)
+        if (shots) {
+          const { data } = await page.call('Page.captureScreenshot', { format: 'png' })
+          await writeFile(join(shots, `dock-close-${size.name.replace(/\W+/g, '-')}-${lang || 'en'}-${text}.png`), Buffer.from(data, 'base64'))
+        }
+        console.log(`logbook-probe: ${where}: ${JSON.stringify(m)}`)
+        const faults = dockXFaults(m)
+        for (const f of faults) red(`${where}: ${f}`)
+        if (size === LOW && !(m?.scrolled > 100)) red(`${where}: the card did not scroll (${m?.scrolled} px), so nothing was read of its ✕ then`)
+        if (m && full !== m.full) red(`${where}: the ${m.full ? 'full' : 'short'} card docked`)
+        if (faults.length === 0) {
+          const sent = await page.evaluate(NOT_READS)
+          await press(page, m.at)
+          const shut = await page.evaluate(MEASURE)
+          const kb = await page.evaluate(`document.activeElement?.dataset?.index === window.__row3`)
+          if (shut?.docked !== false || dockFaults(shut).length) red(`${where}: after the click the panel is ${shut?.docked ? 'still there' : 'gone'}: ${shut && dockFaults(shut).join('; ')}`)
+          if (!kb) red(`${where}: the row did not get the keyboard back`)
+          if ((await page.evaluate(NOT_READS)) !== sent) red(`${where}: closing the panel sent the station a command`)
+          await press(page, await page.evaluate(`(() => { const b = document.querySelector('.logbook-row[data-index="' + window.__row3 + '"]').getBoundingClientRect(); return { x: b.left + 6, y: b.top + b.height / 2 } })()`))
+          if (dockXFaults(await page.evaluate(DOCK_X)).length) red(`${where}: a click on the row did not bring the panel back`)
+          // Closed with that row scrolled out of the list: the keyboard on a row in view, and the list where it is, but
+          // for the part of that row the column heads covered (less than a row).
+          const TOP = `document.querySelector('.log-scroll').scrollTop`
+          await page.evaluate(`document.querySelector('.log-scroll').scrollTop = 6000`)
+          await sleep(400)
+          const far = await page.evaluate(TOP)
+          const x = await page.evaluate(DOCK_X)
+          if (x?.x) await press(page, x.at)
+          const away = await page.evaluate(`(() => {
+            const a = document.activeElement, s = document.querySelector('.log-scroll').getBoundingClientRect(), r = a.getBoundingClientRect()
+            return { panel: !!document.querySelector('.log-dock'), row: a.classList.contains('logbook-row'), seen: r.top >= s.top && r.bottom <= s.bottom, top: ${TOP} }
+          })()`)
+          console.log(`logbook-probe: ${where}, its row scrolled away (list at ${far}): ${JSON.stringify(away)}`)
+          if (far < 3000 || away.panel || !away.row || !away.seen || Math.abs(away.top - far) >= 40) red(`${where}: closed with its row scrolled away: ${JSON.stringify({ far, ...away })}`)
+        }
+        await page.close()
+      }
+  for (const lang of ['de', 'ru']) {
+    const page = await open(FLOOR, `?text=larger&lang=${lang}`)
+    await press(page, await page.evaluate(ROW3))
+    const m = await page.evaluate(MEASURE)
+    const xs = await page.evaluate(`document.querySelectorAll('.log-view .log-dock-top').length`)
+    if (shots) {
+      const { data } = await page.call('Page.captureScreenshot', { format: 'png' })
+      await writeFile(join(shots, `dock-close-floor-${lang}-larger.png`), Buffer.from(data, 'base64'))
+    }
+    console.log(`logbook-probe: the comfort floor, ${lang}, larger: docked ${m?.docked}, ✕ ${xs}`)
+    if (!m || m.docked || xs !== 0) red(`the comfort floor, ${lang}, larger: a card or its ✕ is drawn where none docks`)
+    for (const f of m ? dockFaults(m) : []) red(`the comfort floor, ${lang}, larger: ${f}`)
+    await page.close()
+  }
+  const looseCtl = await open(LOW, '?zoom=1&text=larger&control=loosehead')
+  await press(looseCtl, await looseCtl.evaluate(ROW3))
+  const lm = await looseCtl.evaluate(DOCK_X)
+  await looseCtl.close()
+  console.log(`logbook-probe: CONTROL the card's head let scroll away: ${JSON.stringify(lm)}`)
+  if (!lm?.x || !dockXFaults(lm).some((f) => /not wholly in the panel/.test(f))) {
+    console.error("logbook-probe: CONTROL FAILED — with the card's head scrolled away the ✕ check still passed; it cannot fail")
+    code = code || 1
+  }
+
   // The card's control: at 3440×1440 (where the card docks) the table's useful cap taken off, so the table
   // grows past its useful width beside the card. The dock check must catch it.
   const wideCtl = await open(screenAt(3440, 1440, 100), '?control=uncapped')
@@ -894,7 +1015,7 @@ try {
     code = code || 1
   }
   await ctl.close()
-  if (code === 0) console.log(`logbook-probe: PASS — at ${SIZES.map((s) => s.name).join(', ')} the Logbook spans the window, nothing scrolls sideways at the page, the default table fits, every column scrolls inside the table with its header, a drag moves Notes first without sorting and a click still sorts, each row's ✎ and ⋯ are 32×32 targets 6 px apart inside a row no taller than they are with no row text cut short untold, call, date and time are whole from 1024 px up, nothing invisible in a row is clickable and its empty end sends nothing, the ⋯ menu and its submenu stay in the window with 32 px items and give the keyboard back, beside the docked card the table stands at its useful width and the card takes the rest, at Normal and Larger text the card docks exactly where it fits, a 20,000-contact log stays virtualised, the Export tray's made-as and ADIF-for pickers and Export ADIF with its count, and the Filters panel's My call picker, fit the comfort floor in every language; the squeezed pickers, the uncapped table beside the card, the card out of step with the dock decision, the old measure, the old 22 px buttons, the padded 41 px row and a hidden row button were caught`)
+  if (code === 0) console.log(`logbook-probe: PASS — at ${SIZES.map((s) => s.name).join(', ')} the Logbook spans the window, nothing scrolls sideways at the page, the default table fits, every column scrolls inside the table with its header, a drag moves Notes first without sorting and a click still sorts, each row's ✎ and ⋯ are 32×32 targets 6 px apart inside a row no taller than they are with no row text cut short untold, call, date and time are whole from 1024 px up, nothing invisible in a row is clickable and its empty end sends nothing, the ⋯ menu and its submenu stay in the window with 32 px items and give the keyboard back, beside the docked card the table stands at its useful width and the card takes the rest, at Normal and Larger text the card docks exactly where it fits, its ✕ is in reach however far it is scrolled, closes it and gives the row the keyboard, a 20,000-contact log stays virtualised, the Export tray's made-as and ADIF-for pickers and Export ADIF with its count, and the Filters panel's My call picker, fit the comfort floor in every language; the squeezed pickers, the uncapped table beside the card, the card's head let scroll away, the card out of step with the dock decision, the old measure, the old 22 px buttons, the padded 41 px row and a hidden row button were caught`)
   process.exitCode = code
 } finally {
   await browser.stop()

@@ -7,7 +7,7 @@
 //
 // DOCKED (`docked`, the Logbook on a wide window): the same card, every box and the same one writer, drawn in
 // the Logbook's dock beside the table and not in a dialog, so one click on a contact reads and corrects it with
-// nothing over the window. It has nothing to close: its Cancel puts back what was typed (it asks first), and it
+// nothing over the window. Its Cancel puts back what was typed and its ✕ closes the panel (each asks first), and it
 // tells the Logbook while it holds unsaved typing (`onDirty`), so the Logbook asks before it shows another contact.
 //
 // ⭐ ONE WRITER. The card is a second place to edit a contact, not a second way to write one: its
@@ -31,6 +31,7 @@ import type { FieldEdit, QsoEdit, RowAnswer, RowRef } from '../api'
 import { qrzLookup } from '../api'
 import type { LoggedQso } from '../types'
 import { Dialog } from './ui/Dialog'
+import { LogDockHead } from './LogContactDock'
 import { QsoHistory } from './QsoHistory'
 import { IotaIslandPick, IotaReferenceNote } from './Iota'
 import { CardAwardStatus } from './AwardStatus'
@@ -765,7 +766,7 @@ function CardBody({
   if (docked)
     return (
       <aside className="log-dock log-dock-card" aria-label={t('logbook.dock.heading')}>
-        <h3 className="log-dock-title">{t('logbook.dock.heading')}</h3>
+        <LogDockHead onClose={() => void leave(onClose)} />
         {card}
       </aside>
     )
