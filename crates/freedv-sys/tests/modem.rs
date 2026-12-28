@@ -228,6 +228,8 @@ fn spoken_at(pitch: f32) -> Vec<u32> {
 /// A sanitizer build (`CFLAGS=-fsanitize=bounds,float-cast-overflow`) shows the reads themselves.
 #[test]
 fn a_wild_pitch_number_never_reaches_the_library() {
+    // The rest of this test holds for any limit, so the limit itself is held here.
+    const { assert!(RADE_SPEECH_PITCH_LIMIT < 7.5) };
     let highest = spoken_at(RADE_SPEECH_PITCH_LIMIT);
     let lowest = spoken_at(-RADE_SPEECH_PITCH_LIMIT);
     for wild in [7.6, 9.0, 1e6, f32::INFINITY] {
