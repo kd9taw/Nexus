@@ -32,6 +32,8 @@ struct Set {
     keyed: bool,
     /// It refuses every level write.
     refuse: bool,
+    /// It leaves a power sent to it unanswered, and does not take it.
+    silent_on_power: bool,
     /// It has no power setting (or says so): the answer to a power sent, and whether its list of
     /// what it can set names one (`None`: it gives no list).
     no_power_setting: Option<(&'static str, Option<bool>)>,
@@ -138,6 +140,7 @@ impl Set {
             // Hamlib's driver for this radio asks nothing in CW and RTTY and answers 0.
             ["l", "MICGAIN"] => format!("{:.6}\n", if voice { self.mic } else { 0.0 }),
             ["L", ..] if self.refuse => "RPRT -9\n".to_string(),
+            ["L", "RFPOWER", _] if self.silent_on_power => String::new(),
             ["L", "RFPOWER", _] if self.no_power_setting.is_some() => {
                 format!("{}\n", self.no_power_setting.unwrap().0)
             }
@@ -1429,7 +1432,7 @@ fn a_limit_starts(s: &mut Scene, by: &str) -> f32 {
 }
 
 /// ⛔ NOR DOES A LIMIT THAT STARTS IN ANY OTHER WAY: the radio turned down to 10 % at its own knob stays there,
-/// also behind the picture. CONTROL: one above the limit comes down to it, and one that cannot
+/// also for the picture. CONTROL: one above the limit comes down to it, and one that cannot
 /// say its power, or reads out 0 %, gets the limit.
 #[test]
 fn no_limit_that_starts_within_a_mode_turns_a_radio_up() {
@@ -1455,8 +1458,8 @@ fn no_limit_that_starts_within_a_mode_turns_a_radio_up() {
                 let what = format!("{model}, {by}, on {knob}, says {says}");
                 assert_eq!(s.on_radio().0, then, "{what}: {:?}", s.power_writes());
                 s.none_above(then, &what);
-                if (by, knob) == ("a picture", 0.1) {
-                    assert_eq!(s.radio().carriers, [knob], "{what}: on the air");
+                if by == "a picture" {
+                    assert_eq!(s.radio().carriers, [then], "{what}: on the air");
                 }
                 s.none_into_a_key();
             }
@@ -3198,5 +3201,270 @@ fn where_a_tune_left_the_radio_is_not_said_of_another_band() {
             let shown = s.eng().snapshot().radio.rf_power;
             assert_eq!((s.said_left_at(), shown), (None, None), "{what}");
         }
+    }
+}
+
+// AN SSTV PICTURE WAITS FOR ITS POWER LIMIT.
+
+impl Scene {
+    /// Phone on 20 m with TX on and a Digital limit of 50 %, on a radio that stands on `knob`; no
+    /// power set in Nexus.
+    fn for_a_picture(model: u32, knob: f32) -> Self {
+        let mut s = Self::just_started(model);
+        s.keep_power(false);
+        s.limits(None, Some(0.5));
+        s.radio().stack.clear();
+        s.radio().power = knob;
+        s.eng().set_tx_enabled(true);
+        s.run(6_000.0);
+        assert_eq!(s.on_radio().0, knob, "premise: left alone in Phone");
+        s.radio().log.clear();
+        s
+    }
+    /// A picture of one second is sent.
+    fn send_picture(&mut self) {
+        let sent = self.eng().sstv_send(vec![0.1; 12_000], "Robot 36".into());
+        sent.expect("premise: the picture is accepted");
+    }
+    /// …and plays to its end: the power it went out on.
+    fn picture(&mut self) -> f32 {
+        self.radio().carriers.clear();
+        self.send_picture();
+        self.run(5_000.0);
+        assert!(!self.radio().keyed, "premise: the picture is over");
+        assert_eq!(self.radio().carriers.len(), 1, "one key a picture");
+        self.radio().carriers[0]
+    }
+}
+
+/// ⛔ NO PICTURE GOES OUT ABOVE THE DIGITAL LIMIT, whatever put the power above it. The limit starts with
+/// the picture itself, and went out only behind it: up to 290 s at 90 % where 50 % was set.
+#[test]
+fn a_picture_goes_out_at_its_power_limit() {
+    type Before = fn(&mut Scene);
+    let scenes: [(&str, Before); 8] = [
+        ("the radio on 90 %", |_| {}),
+        ("the slider on 90 %", |s| {
+            s.eng().set_rf_power(0.9);
+            s.run(3_000.0);
+        }),
+        ("SSTV's own power on 90 %", |s| {
+            s.eng().set_rf_power_once(0.9);
+            s.run(50.0);
+        }),
+        ("SSTV's own power, no pass before the picture", |s| {
+            s.eng().set_rf_power_once(0.9);
+        }),
+        ("a limit typed on the SSTV screen", |s| {
+            s.limits(None, None);
+            s.eng().sstv_tune(14.230, "20m", "USB");
+            s.run(3_000.0);
+            s.limits(None, Some(0.5));
+            s.run(3_000.0);
+        }),
+        ("turned up at the knob", |s| {
+            s.radio().power = 0.9;
+            s.run(3_000.0);
+        }),
+        ("another radio, connected", |s| {
+            let b = s.second_radio();
+            s.change_warm(b);
+            s.radio().power = 0.9;
+            s.run(6_000.0);
+        }),
+        ("another radio, not connected yet", |s| {
+            let b = s.second_radio();
+            s.change_cold(b);
+            s.radio().power = 0.9;
+            s.run(6_000.0);
+        }),
+    ];
+    for model in [FT991, 1042, 3073] {
+        for (what, before) in scenes {
+            let mut s = Scene::for_a_picture(model, 0.9);
+            // The first after Phone, and one after a picture that brought the radio down.
+            for nth in ["first", "second"] {
+                before(&mut s);
+                assert_eq!(s.picture(), 0.5, "{model}, {what}, {nth} picture");
+            }
+            s.none_into_a_key();
+        }
+    }
+}
+
+/// SSTV'S OWN POWER IS WHAT THE PICTURE GOES OUT ON, up to the limit, also where the radio was last read
+/// lower; with none set, a radio turned down to 10 % sends its picture on 10 %.
+#[test]
+fn a_picture_goes_out_at_sstvs_own_power_up_to_the_limit() {
+    for (own, then) in [(Some(0.9), 0.5), (Some(0.3), 0.3), (None, 0.1)] {
+        for pass_between in [true, false] {
+            let mut s = Scene::for_a_picture(1042, 0.1);
+            if let Some(own) = own {
+                s.eng().set_rf_power_once(own);
+            }
+            if pass_between {
+                s.run(50.0);
+            }
+            assert_eq!(s.picture(), then, "own {own:?}, a pass {pass_between}");
+        }
+    }
+}
+
+/// …and it speaks for a picture alone: a radio turned down at its knob since stays there in FT8.
+#[test]
+fn sstvs_own_power_turns_no_radio_up_in_another_mode() {
+    for picture in [false, true] {
+        let mut s = Scene::for_a_picture(1042, 0.3);
+        s.eng().set_rf_power_once(0.9);
+        s.run(3_000.0);
+        if picture {
+            assert_eq!(s.picture(), 0.5, "premise: on the limit");
+        }
+        s.radio().power = 0.1;
+        s.run(3_000.0);
+        s.radio().log.clear();
+        s.ft8_on_20m();
+        s.run(6_000.0);
+        let sent = s.power_writes();
+        assert_eq!(s.on_radio().0, 0.1, "after a picture {picture}: {sent:?}");
+        s.none_above(0.1, "FT8");
+    }
+}
+
+/// THE PICTURE WAITS ONE PASS, AND ONLY WHERE A POWER IS TO BE SENT: with no limit, or on a radio at or
+/// under it, it keys in the pass it always did.
+#[test]
+fn a_picture_waits_one_pass_and_only_for_a_power() {
+    for (what, limit, knob, passes) in [
+        ("no limit", None, 0.9, 1),
+        ("on the limit", Some(0.5), 0.5, 1),
+        ("under the limit", Some(0.5), 0.3, 1),
+        ("above the limit", Some(0.5), 0.9, 2),
+    ] {
+        for slider in [false, true] {
+            let mut s = Scene::for_a_picture(1042, knob);
+            s.limits(None, limit);
+            if slider {
+                s.eng().set_rf_power(knob);
+            }
+            s.run(3_000.0);
+            s.send_picture();
+            let mut took = 0;
+            while !s.radio().keyed && took < 40 {
+                s.run(50.0);
+                took += 1;
+            }
+            assert_eq!(took, passes, "{what}, slider {slider}");
+        }
+    }
+}
+
+/// A RADIO THAT REFUSES THE POWER, OR DOES NOT ANSWER IT, still sends the picture, on the power it is on,
+/// after one try and no longer than that one answer is waited for.
+#[test]
+fn a_picture_is_not_held_by_a_power_the_radio_does_not_take() {
+    for silent in [false, true] {
+        let mut s = Scene::for_a_picture(1042, 0.9);
+        s.radio().refuse = !silent;
+        s.radio().silent_on_power = silent;
+        s.send_picture();
+        let begun = Instant::now();
+        let mut passes = 0;
+        while !s.radio().keyed && passes < 40 {
+            s.run(50.0);
+            passes += 1;
+        }
+        let took = begun.elapsed();
+        println!("silent {silent}: keyed on pass {passes} after {took:?}");
+        assert!(s.radio().keyed, "silent {silent}: it goes out");
+        assert_eq!(s.radio().carriers, [0.9], "silent {silent}: as it stands");
+        assert_eq!(s.power_writes().len(), 1, "silent {silent}: one try");
+        assert_eq!(passes, 2, "silent {silent}");
+        // The next one does not wait for what the radio did not take.
+        s.run(5_000.0);
+        s.send_picture();
+        s.run(50.0);
+        assert!(s.radio().keyed, "silent {silent}: the next in its own pass");
+        assert_eq!(s.power_writes().len(), 1, "silent {silent}: not again");
+    }
+}
+
+/// ⛔ STOPPED WHILE IT WAITS, A PICTURE IS NEVER SENT: not then, and not by itself once TX is on again.
+/// CONTROL: left alone, the same picture keys.
+#[test]
+fn a_picture_stopped_while_it_waits_for_its_power_is_never_sent() {
+    type Act = fn(&mut Scene);
+    let acts: [(&str, Act, usize); 6] = [
+        ("nothing", |_| {}, 1),
+        ("Stop TX or Esc", |s| s.eng().halt_tx(), 0),
+        ("the SSTV screen's Stop", |s| s.eng().sstv_stop(), 0),
+        ("TX Off", |s| s.eng().set_tx_enabled(false), 0),
+        (
+            "another radio, connected",
+            |s| {
+                let b = s.second_radio();
+                s.change_warm(b);
+            },
+            0,
+        ),
+        (
+            "another radio, not connected yet",
+            |s| {
+                let b = s.second_radio();
+                s.change_cold(b);
+            },
+            0,
+        ),
+    ];
+    for (what, act, keys) in acts {
+        let mut s = Scene::for_a_picture(1042, 0.9);
+        s.send_picture();
+        s.run(50.0);
+        assert!(!s.radio().keyed, "premise: it waits");
+        assert!(s.eng().sstv_sending(), "premise: it waits");
+        act(&mut s);
+        s.run(5_000.0);
+        s.eng().set_tx_enabled(true);
+        s.run(10_000.0);
+        assert_eq!(s.radio().carriers.len(), keys, "{what}");
+        assert!(!s.eng().sstv_sending(), "{what}: nothing waits");
+    }
+}
+
+/// ⛔ …NOR WHERE THE STOP COMES WHILE THE RADIO IS STILL TAKING THE POWER.
+#[test]
+fn a_picture_stopped_while_the_radio_takes_its_power_is_never_sent() {
+    type Stop = fn(&mut Engine);
+    let stops: [(&str, Stop); 3] = [
+        ("Stop TX or Esc", |e| e.halt_tx()),
+        ("the SSTV screen's Stop", |e| e.sstv_stop()),
+        ("TX Off", |e| e.set_tx_enabled(false)),
+    ];
+    for (what, stop) in stops {
+        let mut s = Scene::for_a_picture(1042, 0.9);
+        s.send_picture();
+        let (engine, radio) = (Arc::clone(&s.engine), Arc::clone(&s.radio));
+        s.radio().slow = 150;
+        let stopper = std::thread::spawn(move || {
+            let begun = Instant::now();
+            while !radio
+                .lock()
+                .unwrap()
+                .log
+                .iter()
+                .any(|(l, _)| l.starts_with("L RFPOWER"))
+            {
+                assert!(begun.elapsed() < Duration::from_secs(20), "no power came");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            stop(&mut engine.lock().unwrap());
+        });
+        s.run(50.0);
+        stopper.join().unwrap();
+        s.radio().slow = 0;
+        s.run(5_000.0);
+        s.eng().set_tx_enabled(true);
+        s.run(5_000.0);
+        assert_eq!(s.radio().carriers, Vec::<f32>::new(), "{what}");
     }
 }

@@ -6569,6 +6569,8 @@ pub struct Engine {
     rf_power_own: bool,
     /// A power was set since the radio loop last looked ([`Self::take_rf_power_asked`]).
     rf_power_asked: bool,
+    /// `rf_power` is SSTV's own, set for a picture ([`Self::set_rf_power_once`]).
+    rf_power_sstvs: bool,
     /// The power the OPERATOR set for the radio in use ([`Self::held_rf_power`]).
     rf_power_held: Option<f32>,
     /// The radio in use is one changed to, and has not read its power out yet: until it has, a
@@ -9862,6 +9864,7 @@ impl Engine {
             rf_power: None,
             rf_power_own: false,
             rf_power_asked: false,
+            rf_power_sstvs: false,
             rf_power_held: None,
             rf_power_unread: false,
             tune_left_at: None,
@@ -15725,9 +15728,11 @@ impl Engine {
 
     /// A limit in force puts the commanded power on `limit`.
     ///
-    /// ⛔ NEVER UP: a radio last read lower stays there (0.02 for rounding, and 0 % is no reading).
+    /// ⛔ NEVER UP: a radio last read lower stays there (0.02 for rounding, and 0 % is no reading). A
+    /// picture with SSTV's own power set goes by that one: the reading is from before it.
     fn limit_rf_power(&mut self, limit: f32) {
-        let lower = |p: &f32| *p > ZERO_RF_POWER && *p + 0.02 < limit;
+        let sstvs = self.rf_power_sstvs && self.sstv_sending();
+        let lower = |p: &f32| !sstvs && *p > ZERO_RF_POWER && *p + 0.02 < limit;
         let lower = self.rig_rf_power.filter(lower);
         self.rf_power_own |= lower.is_some();
         self.rf_power = Some(lower.unwrap_or(limit));
@@ -17812,7 +17817,8 @@ impl Engine {
     /// THE OPERATOR'S OWN SET, by a slider at the shack or in a browser, and so the one writer of
     /// [`Self::held_rf_power`]. Anything else that sets a power has a road of its own below.
     pub fn set_rf_power(&mut self, frac: f32) {
-        self.set_rf_power_once(frac);
+        self.carry_rf_power(frac);
+        self.rf_power_asked = true;
         self.rf_power_held = self.rf_power;
     }
 
@@ -17821,12 +17827,14 @@ impl Engine {
     pub fn set_rf_power_once(&mut self, frac: f32) {
         self.carry_rf_power(frac);
         self.rf_power_asked = true;
+        self.rf_power_sstvs = true;
     }
 
     /// The power another program set, which may only lower it ([`Self::tci_set_drive`]): a held
     /// power comes down with it, and is neither raised nor made by it.
     pub(crate) fn lower_rf_power(&mut self, frac: f32) {
-        self.set_rf_power_once(frac);
+        self.carry_rf_power(frac);
+        self.rf_power_asked = true;
         self.rf_power_held = self.rf_power_held.map(|held| held.min(frac));
     }
 
@@ -17839,6 +17847,7 @@ impl Engine {
         let ceiling = self.active_power_ceiling();
         self.rf_power = Some(frac.clamp(0.0, ceiling));
         self.rf_power_own = false;
+        self.rf_power_sstvs = false;
         self.tune_left_at = None;
     }
 

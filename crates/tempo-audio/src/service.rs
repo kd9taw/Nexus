@@ -6525,6 +6525,9 @@ struct RadioLoop {
     /// breaker recovery, which is what makes this a bounded retry rather than a latch: a
     /// refusal caused by a dead link is retried the moment the link comes back.
     rf_power_giveup: Option<f32>,
+    /// The power was seen to with a picture waiting and nothing on the air: the picture may key. Its
+    /// limit starts with the picture itself, so nothing has sent it before.
+    sstv_power_seen: bool,
     mic_gain_giveup: Option<f32>,
     nr_level_giveup: Option<f32>,
     comp_level_giveup: Option<f32>,
@@ -7736,6 +7739,7 @@ impl RadioLoop {
             last_agc: None,
             agc_giveup: None,
             rf_power_giveup: None,
+            sstv_power_seen: false,
             mic_gain_giveup: None,
             nr_level_giveup: None,
             comp_level_giveup: None,
@@ -22710,6 +22714,17 @@ impl RadioLoop {
                     eng.note_stops();
                     if self.radio_left() {
                         None // the picture waits for the radio just changed to
+                    } else if eng.sstv_sending()
+                        && !self.sstv_power_seen
+                        && eng.rf_power_to_command().is_some_and(|(p, force)| {
+                            (force || Some(p) != self.last_rf_power)
+                                && self.rf_power_giveup != Some(p)
+                        })
+                    {
+                        // ⛔ THE POWER GOES OUT BEFORE THE PICTURE. None is sent under a key (#126),
+                        // so its limit came up to 290 s late: the picture waits this one pass, and
+                        // the power block below sends it.
+                        None
                     } else {
                         eng.poll_sstv_tx()
                     }
@@ -23306,7 +23321,7 @@ impl RadioLoop {
         // Manual PTT (live phone) + RF power — applied via the rig on change. Only the
         // Phone section drives these (the FT8 TX path is idle there), so no PTT clash.
         'levels: {
-            let (held, press, again, power, split_first) = {
+            let (held, press, again, power, picture, split_first) = {
                 let mut eng = engine_lock(engine);
                 eng.note_stops();
                 // ⛔ One held once another radio is in use is for that one: here it reads as let go of.
@@ -23343,6 +23358,7 @@ impl RadioLoop {
                     press,
                     eng.ptt_must_be_pressed_again(),
                     eng.rf_power_to_command(),
+                    eng.sstv_sending(),
                     split_first,
                 )
             };
@@ -23589,6 +23605,7 @@ impl RadioLoop {
                     }
                 }
             }
+            self.sstv_power_seen = picture && !transmitting && !self.tuning_keyed;
             let mic = Some(engine_lock(engine)).and_then(|e| e.mic_gain());
             if let Some(mg) = mic {
                 // Same give-up, same reason — see the RF-power leg above.
