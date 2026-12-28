@@ -117,6 +117,7 @@ mod lan_client;
 /// caller holds (SPEC-2 v2 §3).
 mod log_by_id;
 mod log_copy;
+mod speech;
 
 /// The question at the start when the folder the log is kept in, or the log in it, is gone.
 mod log_folder;
@@ -173,6 +174,7 @@ mod remote_window;
 /// What draws the window on Linux, for the diagnostic log.
 #[cfg(target_os = "linux")]
 mod render_log;
+mod rotor_press;
 #[cfg(test)]
 mod sat_fix_tests;
 /// A Settings save from the window and a message waiting to be sent.
@@ -19696,51 +19698,60 @@ struct SatTrackDto {
 /// because it is an I/O outcome, not a policy: rotctld refuses `P az el` on a
 /// mount with no elevation axis, and the only way to find out is to try. The
 /// driver is told which happened and decides what it means.
+///
+/// `asked` is the press that started the track, with this step's own moment, read before the track
+/// looked at its generation: a STOP pressed since that press ends the step, the azimuth-alone
+/// retry after a refused elevation included, and so does a hand move since the step.
 fn send_rot_step(
     addr: &str,
+    asked: tempo_audio::rotator::AskedAt,
     step: tempo_core::rotator::RotStep,
 ) -> tempo_core::rotator::RotOutcome {
     use tempo_core::rotator::{RotOutcome, RotStep};
     match step {
         RotStep::Hold => RotOutcome::AzOk, // never reaches the wire
-        RotStep::PointAzEl { az, el } => match tempo_audio::rotator::point_azel(addr, az, el) {
-            Ok(()) => RotOutcome::AzElOk,
-            // Elevation REFUSED — the daemon answered and said no (`RPRT -1` from the
-            // frontend's min_el/max_el check on a mount with no elevation axis). If plain
-            // azimuth then lands, this is an az-only rotator, or a transient the driver
-            // re-probes for; the driver takes two in a row to believe it.
-            //
-            // ⚠️ Only on an answered refusal. Silence is not a refusal: retrying azimuth
-            // after a timeout doubles the wait on a tick that has a satellite to keep up
-            // with, and a rotator that answers nothing is not an az-only rotator — it is
-            // gone. Before the rotctld client told the truth about replies this could not
-            // be asked, because a timeout arrived here as `Ok(())`.
-            //
-            // ⚠️ Nor is Hamlib's own `RPRT -5` (its serial timeout) or `RPRT -6` (an I/O
-            // error): rotctld answered, but only to say the CONTROLLER did not. This arm
-            // used to take every answered non-zero `RPRT`, so on a G-5500 reached over the
-            // internet one slow round trip dropped the elevation for a minute of the pass.
-            //
-            // ⚠️ And the azimuth goes alone through `point_keeping`, never `point`'s
-            // `P <az> 0`. A mount WITH an elevation axis refuses too: an elevation past its
-            // range, which Allow flip asks for on a high pass. `P <az> 0` then laid the antenna
-            // on the horizon on that tick and on every azimuth-only tick after it, while the
-            // driver believed the elevation had stayed put. `point_keeping` sends a mount with
-            // no elevation axis exactly the `P <az> 0` it always got, keeps the elevation an
-            // az/el mount reports, and sends nothing when neither can be told.
-            Err(e) if tempo_audio::rotator::says_unsupported(&e) => {
-                if tempo_audio::rotator::point_keeping(addr, Some(az), None).is_ok() {
-                    RotOutcome::AzOnly
-                } else {
-                    RotOutcome::Failed
+        RotStep::PointAzEl { az, el } => {
+            match tempo_audio::rotator::point_azel_since(addr, asked, az, el) {
+                Ok(()) => RotOutcome::AzElOk,
+                // Elevation REFUSED — the daemon answered and said no (`RPRT -1` from the
+                // frontend's min_el/max_el check on a mount with no elevation axis). If plain
+                // azimuth then lands, this is an az-only rotator, or a transient the driver
+                // re-probes for; the driver takes two in a row to believe it.
+                //
+                // ⚠️ Only on an answered refusal. Silence is not a refusal: retrying azimuth
+                // after a timeout doubles the wait on a tick that has a satellite to keep up
+                // with, and a rotator that answers nothing is not an az-only rotator — it is
+                // gone. Before the rotctld client told the truth about replies this could not
+                // be asked, because a timeout arrived here as `Ok(())`.
+                //
+                // ⚠️ Nor is Hamlib's own `RPRT -5` (its serial timeout) or `RPRT -6` (an I/O
+                // error): rotctld answered, but only to say the CONTROLLER did not. This arm
+                // used to take every answered non-zero `RPRT`, so on a G-5500 reached over the
+                // internet one slow round trip dropped the elevation for a minute of the pass.
+                //
+                // ⚠️ And the azimuth goes alone through `point_keeping`, never `point`'s
+                // `P <az> 0`. A mount WITH an elevation axis refuses too: an elevation past its
+                // range, which Allow flip asks for on a high pass. `P <az> 0` then laid the antenna
+                // on the horizon on that tick and on every azimuth-only tick after it, while the
+                // driver believed the elevation had stayed put. `point_keeping` sends a mount with
+                // no elevation axis exactly the `P <az> 0` it always got, keeps the elevation an
+                // az/el mount reports, and sends nothing when neither can be told.
+                Err(e) if tempo_audio::rotator::says_unsupported(&e) => {
+                    if tempo_audio::rotator::point_keeping_since(addr, asked, Some(az), None)
+                        .is_ok()
+                    {
+                        RotOutcome::AzOnly
+                    } else {
+                        RotOutcome::Failed
+                    }
                 }
+                Err(_) => RotOutcome::Failed,
             }
-            Err(_) => RotOutcome::Failed,
-        },
+        }
         // The azimuth-only ticks after two refusals: kept the same way, so they leave the
         // elevation where it is, which is what the driver records (`TrackDriver::record`).
         RotStep::PointAz { az } => {
-            if tempo_audio::rotator::point_keeping(addr, Some(az), None).is_ok() {
+            if tempo_audio::rotator::point_keeping_since(addr, asked, Some(az), None).is_ok() {
                 RotOutcome::AzOk
             } else {
                 RotOutcome::Failed
@@ -20002,6 +20013,33 @@ impl SatDopplerConsent {
     }
 }
 
+use rotor_press::Press;
+
+/// The newest press that took the mast for a tracker, or ended one ([`mast_is_for`]).
+static MAST_PRESS: Mutex<Option<tempo_audio::rotator::AskedAt>> = Mutex::new(None);
+
+/// Is `pressed` the newest press for the mast? Then it is noted, and what it asks for goes; one
+/// older than what stands changes nothing. ⭐ The presses decide, not the order their commands get
+/// to run: a pass or the Moon started right behind a STOP goes, also when that STOP's command is
+/// still waiting for its thread, and the late STOP leaves it alone. Asked with Engine held.
+fn mast_is_for(_held: &Engine, pressed: tempo_audio::rotator::AskedAt) -> bool {
+    let mut newest = MAST_PRESS.lock().unwrap_or_else(|e| e.into_inner());
+    if newest.is_some_and(|n| pressed.is_before(n)) {
+        return false;
+    }
+    *newest = Some(pressed);
+    true
+}
+
+impl Press {
+    /// Take the mast: the new tracker's generation, or `None` when a Stop, or a newer tracker,
+    /// came since.
+    fn claim(self, held: &Engine) -> Option<u64> {
+        mast_is_for(held, self.asked)
+            .then(|| SAT_TRACK_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1)
+    }
+}
+
 /// Arm auto-track for a bird's pass. With a rotator: far from AOS the loop is
 /// merely "armed" (no rotor commands); from 5 min out it slews to the AOS
 /// azimuth (the S.A.T. behavior — on target before the bird rises), then
@@ -20022,6 +20060,7 @@ impl SatDopplerConsent {
 /// all, when it lapses ([`presence_standing`]).
 #[tauri::command]
 async fn start_sat_track(
+    press: Press,
     state: State<'_, SharedEngine>,
     name: String,
     aos_unix: Option<i64>,
@@ -20032,7 +20071,7 @@ async fn start_sat_track(
         afar.as_ref(),
         std::time::Instant::now(),
     )?;
-    arm_sat_track(&state, name, aos_unix, standing)
+    arm_sat_track(&state, name, aos_unix, standing, press)
 }
 
 /// ⛔ What work started from afar that runs on by itself is bound to (`command_dispatch::PRESENCE_BOUND`):
@@ -20069,6 +20108,7 @@ fn arm_sat_track(
     name: String,
     aos_unix: Option<i64>,
     standing: Option<tempo_app::remote_control::Standing>,
+    since: Press,
 ) -> Result<Option<SatTrackDto>, String> {
     let (mygrid, addr, rot_cfg, consent0, sat_held, sat_tx_mode0) = {
         let eng = engine_lock(engine);
@@ -20108,7 +20148,9 @@ fn arm_sat_track(
     else {
         return Ok(None);
     };
-    let gen = SAT_TRACK_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+    let gen = since
+        .claim(&engine_lock(engine))
+        .ok_or("Stopped, or another track started, before this pass was armed, so it was not.")?;
     // The pass drives Doppler as well as the rotor, so the loop needs the engine.
     let dop_engine: SharedEngine = engine.clone();
     let initial = SatTrackDto {
@@ -20184,6 +20226,7 @@ fn arm_sat_track(
                 rot_cfg,
                 engine: dop_engine,
                 gen,
+                asked: since.asked,
                 element_age_days,
                 element_epoch_unix,
                 standing,
@@ -20227,6 +20270,9 @@ struct SatTrackRun {
     engine: SharedEngine,
     /// This track's badge generation: a newer track wins every write.
     gen: u64,
+    /// The press that armed this pass. Every move of it carries that moment, so a STOP pressed at
+    /// any time since ends them all, the park included.
+    asked: tempo_audio::rotator::AskedAt,
     element_age_days: f64,
     element_epoch_unix: i64,
     /// The Remote browser authority that armed this pass, `None` for an arm made at the shack.
@@ -20250,6 +20296,7 @@ fn run_sat_track(run: SatTrackRun, clock: &dyn Fn() -> i64, tick_wait: &dyn Fn()
         rot_cfg,
         engine: dop_engine,
         gen,
+        asked: armed,
         element_age_days,
         element_epoch_unix,
         standing,
@@ -20591,11 +20638,13 @@ fn run_sat_track(run: SatTrackRun, clock: &dyn Fn() -> i64, tick_wait: &dyn Fn()
             continue;
         }
         // Stop pressed while we computed? Re-check right before the wire
-        // write — narrows the one-command-after-halt window to microseconds.
+        // write. `asked` is read first, so whoever moves the generation on
+        // after this look still keeps the command off the wire, or follows it.
+        let asked = armed.step_now();
         if SAT_TRACK_GEN.load(Ordering::SeqCst) != gen {
             return;
         }
-        let outcome = send_rot_step(addr, step);
+        let outcome = send_rot_step(addr, asked, step);
         driver.record(step, outcome, sat_az, sat_el);
         // ⭐ ASK THE MAST WHERE IT ACTUALLY IS. Accepting a command is not arriving: a jam, a
         // slipped belt, a hit stop or a controller in local all take `P` and answer `RPRT 0`
@@ -20762,7 +20811,10 @@ fn run_sat_track(run: SatTrackRun, clock: &dyn Fn() -> i64, tick_wait: &dyn Fn()
     //    unrecoverable surprise the post-pass default exists to avoid. His own
     //    "point it yourself" stands until he asks for something else.
     if let Some(addr) = addr.as_deref() {
-        let _ = tempo_audio::rotator::stop(addr);
+        // The park is the pass's last move. The halt before it is the pass's own, not a STOP
+        // somebody pressed, so it does not give the park up; a STOP, or a hand move, does.
+        let asked = armed.step_now();
+        let _ = tempo_audio::rotator::halt(addr);
         // Post-pass: park or go to ready ONLY if the operator asked for it —
         // the default leaves the mast exactly where the pass finished, because
         // moving a mast nobody asked to move is the one unrecoverable
@@ -20773,7 +20825,7 @@ fn run_sat_track(run: SatTrackRun, clock: &dyn Fn() -> i64, tick_wait: &dyn Fn()
                 // The park is an ABSOLUTE position the operator configured, so it is not part
                 // of this pass's flipped frame — only the trim and the wrap apply.
                 let (paz, pel) = tempo_core::rotator::point_for(paz, pel, &rot_cfg, None);
-                if let Err(e) = tempo_audio::rotator::point_azel(addr, paz, pel) {
+                if let Err(e) = tempo_audio::rotator::point_azel_since(addr, asked, paz, pel) {
                     // ⭐ MAST SAFETY, and the old fallback had it backwards. It answered a
                     // failed park by sending `point(addr, paz)` — which writes `P <az> 0`, i.e.
                     // ELEVATION ZERO. A park exists to put the antenna somewhere wind-safe, and
@@ -20793,7 +20845,9 @@ fn run_sat_track(run: SatTrackRun, clock: &dyn Fn() -> i64, tick_wait: &dyn Fn()
                     // elevation the pass found refused (a flip past its range) keeps the
                     // elevation it reports rather than being parked on the horizon.
                     if !driver.azel_ok() {
-                        if let Err(e) = tempo_audio::rotator::point_keeping(addr, Some(paz), None) {
+                        if let Err(e) =
+                            tempo_audio::rotator::point_keeping_since(addr, asked, Some(paz), None)
+                        {
                             conn_log(
                                 "Rotator",
                                 "error",
@@ -20838,15 +20892,32 @@ fn run_sat_track(run: SatTrackRun, clock: &dyn Fn() -> i64, tick_wait: &dyn Fn()
     }
 }
 
-/// Disarm auto-track: the loop exits on its next tick; halt the rotor now.
+/// Disarm auto-track: the loop exits on its next tick; halt the rotor now. An error says the
+/// rotator did not take the STOP and may still be turning; the track has ended all the same.
 #[tauri::command]
-async fn stop_sat_track(state: State<'_, SharedEngine>) -> Result<(), String> {
-    let halt = disarm_sat_track(&state);
-    if let Some(addr) = halt {
-        let _ =
-            tauri::async_runtime::spawn_blocking(move || tempo_audio::rotator::stop(&addr)).await;
-    }
-    Ok(())
+async fn stop_sat_track(press: Press, state: State<'_, SharedEngine>) -> Result<(), String> {
+    stop_track(&state, press.asked).await
+}
+
+/// [`stop_sat_track`]'s whole body, on any handle to the engine, for the tests.
+async fn stop_track(
+    engine: &SharedEngine,
+    pressed: tempo_audio::rotator::AskedAt,
+) -> Result<(), String> {
+    let (halt, external) = {
+        let mut eng = engine_lock(engine);
+        (
+            disarm_sat_track_for(&mut eng, pressed),
+            eng.settings().rotator_host.clone(),
+        )
+    };
+    let Some(addr) = halt else {
+        return Ok(()); // no rotator: there is no mast to stop
+    };
+    tauri::async_runtime::spawn_blocking(move || tempo_audio::rotator::stop_since(&addr, pressed))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| rotator_error(e, &external))
 }
 
 /// The disarm itself, with no Tauri in it, so a Remote browser's Stop reaches exactly this code.
@@ -20863,12 +20934,23 @@ fn disarm_sat_track(engine: &SharedEngine) -> Option<String> {
 /// its own, the station refused the browser's very next request `stationBusy` while the two
 /// contended — its own Stop making it look busy.
 fn disarm_sat_track_locked(eng: &mut Engine) -> Option<String> {
+    disarm_sat_track_for(eng, tempo_audio::rotator::asked_now())
+}
+
+/// [`disarm_sat_track_locked`] for a STOP pressed at `pressed`: a track started after it goes on.
+fn disarm_sat_track_for(
+    eng: &mut Engine,
+    pressed: tempo_audio::rotator::AskedAt,
+) -> Option<String> {
+    if !mast_is_for(eng, pressed) {
+        return effective_rotator_addr(eng.settings());
+    }
     SAT_TRACK_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     // Was a track actually LIVE? (The badge is the live marker.) Stopping one
     // is also the dial handback: the loop's own LOS handback never runs on
     // this path (its generation check `return`s before it), and every stop
-    // button promises "the dial is handed back". An IDLE stop — RotorStrip's
-    // belt-and-braces halt before a bare rotor stop — must instead leave a
+    // button promises "the dial is handed back". An IDLE stop — the rotor's STOP
+    // or a manual move with no track running — must instead leave a
     // pre-pass transponder pick alone: releasing a hold the operator staged
     // for a later pass would be doing more than was asked.
     let was_live = SAT_TRACK
@@ -20894,8 +20976,8 @@ fn sat_track_status() -> Result<Option<SatTrackDto>, String> {
 //
 // ⭐ ONE TRACKER AT A TIME, by construction rather than by convention: the Moon follow takes its
 // generation from `SAT_TRACK_GEN`, the counter the satellite track owns the mast by. Arming a
-// pass bumps it, so the Moon loop exits on its next tick; Stop (`stop_sat_track`, which every
-// manual move in the Rotor pane calls first) bumps it too; and starting the Moon follow disarms a
+// pass bumps it, so the Moon loop exits on its next tick; Stop and every manual move in the Rotor
+// pane (`stop_sat_track`, `stop_rotator`, `turn_by_hand`) bump it too; and starting the Moon follow disarms a
 // live pass the way Stop does, dial handback included. The Moon's badge is stamped with the
 // generation it was published under and reads as idle the moment the counter moves on.
 
@@ -20993,7 +21075,10 @@ async fn moon_status(
 /// no station grid, or a rotctld that does not say whether the rotator has an elevation axis
 /// (sending `P <az> 0` to an az/el mount would lay the antenna on the horizon).
 #[tauri::command]
-async fn start_moon_track(state: State<'_, SharedEngine>) -> Result<MoonTrackDto, String> {
+async fn start_moon_track(
+    press: Press,
+    state: State<'_, SharedEngine>,
+) -> Result<MoonTrackDto, String> {
     #[cfg(feature = "radio")]
     {
         let (addr, grid, cfg) = {
@@ -21026,7 +21111,9 @@ async fn start_moon_track(state: State<'_, SharedEngine>) -> Result<MoonTrackDto
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())?;
         let elevation = moon_drives_elevation(limits.as_ref());
-        let (gen, initial) = arm_moon_track(&state, elevation);
+        let (gen, initial) = arm_moon_track(&state, elevation, press).ok_or(
+            "Stopped, or another track started, before the Moon follow began, so it did not.",
+        )?;
         tauri::async_runtime::spawn_blocking(move || {
             run_moon_track(
                 MoonRun {
@@ -21035,6 +21122,7 @@ async fn start_moon_track(state: State<'_, SharedEngine>) -> Result<MoonTrackDto
                     cfg,
                     elevation,
                     gen,
+                    asked: press.asked,
                 },
                 &now_unix,
                 &|| std::thread::sleep(MOON_TICK),
@@ -21044,7 +21132,7 @@ async fn start_moon_track(state: State<'_, SharedEngine>) -> Result<MoonTrackDto
     }
     #[cfg(not(feature = "radio"))]
     {
-        let _ = state;
+        let _ = (press, state);
         Err("radio support is not built into this binary".to_string())
     }
 }
@@ -21082,17 +21170,30 @@ fn tracker_steering() -> bool {
 /// End the tracker that is steering the mast, as Stop does (a pass hands its dial back), and leave
 /// an armed pass armed: a manual point is an HF move, and the armed phase is exactly when the
 /// operator has the rotor for HF.
-fn disarm_steering_tracker(engine: &SharedEngine) {
-    if tracker_steering() {
+///
+/// Says whether there was one, whose mast is then to be halted before it is sent elsewhere.
+fn disarm_steering_tracker(engine: &SharedEngine) -> bool {
+    let steering = tracker_steering();
+    if steering {
         let _ = disarm_sat_track(engine);
     }
+    steering
 }
 
 /// Take the mast for the Moon: a live pass is disarmed exactly as Stop disarms it (its dial
-/// handed back), then the Moon gets the next generation and its first badge.
-fn arm_moon_track(engine: &SharedEngine, elevation: bool) -> (u64, MoonTrackDto) {
-    let _ = disarm_sat_track(engine);
-    let gen = SAT_TRACK_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+/// handed back), then the Moon gets the next generation and its first badge. `None`, with nothing
+/// touched, when a Stop or a newer tracker came `since` the operator asked.
+fn arm_moon_track(
+    engine: &SharedEngine,
+    elevation: bool,
+    since: Press,
+) -> Option<(u64, MoonTrackDto)> {
+    let gen = {
+        let mut eng = engine_lock(engine);
+        since.claim(&eng)?;
+        let _ = disarm_sat_track_for(&mut eng, since.asked);
+        SAT_TRACK_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1
+    };
     let initial = MoonTrackDto {
         state: "following",
         elevation,
@@ -21102,7 +21203,7 @@ fn arm_moon_track(engine: &SharedEngine, elevation: bool) -> (u64, MoonTrackDto)
     if let Ok(mut g) = MOON_TRACK.lock() {
         *g = Some((gen, initial.clone()));
     }
-    (gen, initial)
+    Some((gen, initial))
 }
 
 /// What one Moon follow runs on, fixed when it starts.
@@ -21113,6 +21214,8 @@ struct MoonRun {
     /// Drive the elevation (the backend declares an elevation axis)?
     elevation: bool,
     gen: u64,
+    /// The press that started this follow, which every move of it carries.
+    asked: tempo_audio::rotator::AskedAt,
 }
 
 /// THE MOON LOOP: point at the Moon every tick it is up, through the satellite track's own
@@ -21129,6 +21232,7 @@ fn run_moon_track(run: MoonRun, clock: &dyn Fn() -> i64, tick_wait: &dyn Fn()) {
         cfg,
         elevation,
         gen,
+        asked: started,
     } = run;
     let mut driver = tempo_core::rotator::TrackDriver::new(cfg);
     let mut rotor_lost = false;
@@ -21166,10 +21270,12 @@ fn run_moon_track(run: MoonRun, clock: &dyn Fn() -> i64, tick_wait: &dyn Fn()) {
                 step => step,
             };
             if step != RotStep::Hold {
+                // Read before the look at the generation, as in the satellite loop.
+                let asked = started.step_now();
                 if SAT_TRACK_GEN.load(Ordering::SeqCst) != gen {
                     return;
                 }
-                let outcome = send_rot_step(&addr, step);
+                let outcome = send_rot_step(&addr, asked, step);
                 driver.record(step, outcome, m.az_deg, el);
                 if outcome == RotOutcome::Failed && driver.gave_up() {
                     rotor_lost = true;
@@ -21856,10 +21962,11 @@ fn settings_read(
     // From afar the stored keys stay at the shack: blanked, with whether each is saved.
     let saved_at_the_station =
         command_dispatch::withhold_the_shacks_secret_settings(&mut s, afar, watched);
-    // From afar no path on the shack's disk goes: the computer driving it plays JS8's built-in
-    // tones (`client_mode`), and the save from afar keeps the shack's own files.
+    // From afar no path on the shack's disk goes: the computer driving it plays the built-in
+    // tones (JS8's in `client_mode`, the alerts' in the window), and the save from afar keeps the shack's own files.
     if afar.is_some() {
         s.js8_sound_files.clear();
+        s.sound_files.clear();
     }
     // The Cloudlog key is write-only and never sent to the frontend. It now serializes while
     // a legacy plaintext key is pending keychain migration (so a save cannot drop it — round
@@ -23362,6 +23469,25 @@ mod contest_session_tests {
             None,
             "a profile the station has none of"
         );
+    }
+
+    /// ★ NOR THE FILES THE STATION PLAYS FOR ITS ALERTS: a backup that names one never lands it.
+    #[test]
+    fn restoring_a_backup_never_takes_its_alert_sound_files() {
+        let (_, profiles, _) = restored_at_the_station("restore-alert-sounds", |s| {
+            s.insert(
+                "soundFiles".into(),
+                serde_json::json!({ "myCall": "\\\\elsewhere\\share\\call.wav" }),
+            );
+            s.insert("soundTones".into(), serde_json::json!({ "myCall": "file" }));
+        });
+        for name in ["Home", "Away"] {
+            assert_eq!(profiles[name].get("soundFiles"), None, "{name}");
+            assert_eq!(
+                profiles[name]["soundTones"]["myCall"], "file",
+                "CONTROL: the rest of {name} lands"
+            );
+        }
     }
 
     /// ★ A BACKUP THAT CARRIES NO PATHS AT ALL leaves the station's as they are: a missing TQSL
@@ -26559,11 +26685,16 @@ fn export_settings_bundle(
     settings_bundle(&state, ui_state, afar.as_ref())
 }
 
-/// The settings that hold a path on the station's own disk: the TQSL program and JS8's sound
-/// files. Each voice-keyer slot's recording (`voiceMessages[].file`) is one too, and goes with
+/// The settings that hold a path on the station's own disk: the TQSL program and the sound
+/// files of JS8 and of the alerts. Each voice-keyer slot's recording (`voiceMessages[].file`) is one too, and goes with
 /// them ([`without_station_paths`]). ⛔ With them, though it is no path, the leave for other
 /// computers to send WSJT-X requests that can arm TX: a backup can never turn it on.
-const STATION_PATHS: [&str; 3] = ["tqslPath", "js8SoundFiles", "wsjtxUdpAcceptOtherComputers"];
+const STATION_PATHS: [&str; 4] = [
+    "tqslPath",
+    "js8SoundFiles",
+    "soundFiles",
+    "wsjtxUdpAcceptOtherComputers",
+];
 
 /// ⛔ The station's transmit safety, which a restore keeps as the station has it, in its settings
 /// and in each saved profile of the same name, as it keeps [`STATION_PATHS`]
@@ -30017,7 +30148,7 @@ mod rotctld_supervisor_tests {
             );
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
-        let refused = || tempo_audio::rotator::stop(&addr).expect_err("nothing is listening");
+        let refused = || tempo_audio::rotator::halt(&addr).expect_err("nothing is listening");
         let words = rotator_error(refused(), "");
         assert!(
             words.contains("switched on") && !words.contains("os error"),
@@ -31086,37 +31217,25 @@ fn rotator_error(e: std::io::Error, external_host: &str) -> String {
 /// the one to go with it: the Rotor pane sends it while an elevation it set is still on its way,
 /// so turning the beam does not stop that climb. It used to send `P <az> 0`, which drives the
 /// elevation to 0 on every move of the beam.
+///
+/// It ends whatever tracker has the mast and halts the mast first ([`turn_by_hand`]).
+/// `keep_armed` leaves a pass that still waits for its AOS armed: the Needed board's Go.
 #[tauri::command]
 async fn point_rotator(
+    press: Press,
     state: State<'_, SharedEngine>,
     az_deg: f64,
     el_deg: Option<f64>,
+    keep_armed: Option<bool>,
 ) -> Result<(), String> {
     #[cfg(feature = "radio")]
     {
-        let (host, external) = {
-            let eng = engine_lock(&state);
-            (
-                effective_rotator_addr(eng.settings()),
-                eng.settings().rotator_host.clone(),
-            )
-        };
-        let Some(host) = host else {
-            return Err(
-                "Set up your rotator in Settings (pick a model + port; Nexus runs rotctld for you)."
-                    .to_string(),
-            );
-        };
-        tauri::async_runtime::spawn_blocking(move || {
-            tempo_audio::rotator::point_keeping(&host, Some(az_deg), el_deg)
-        })
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| rotator_error(e, &external))
+        let keep_armed = keep_armed.unwrap_or(false);
+        turn_by_hand(&state, press.asked, keep_armed, Some(az_deg), el_deg).await
     }
     #[cfg(not(feature = "radio"))]
     {
-        let _ = (state, az_deg, el_deg);
+        let _ = (press, state, az_deg, el_deg, keep_armed);
         Err("radio support is not built into this binary".to_string())
     }
 }
@@ -31125,41 +31244,69 @@ async fn point_rotator(
 /// elevation box. The azimuth stays where the rotator reports it, unless `az_deg` gives the one
 /// to go with it (a bearing the pane sent that is still on its way). An elevation outside the
 /// range the rotator's backend declares, or a rotator with no elevation axis, is refused before
-/// anything is sent (`tempo_audio::rotator::manual_line`). Desktop only: Nexus Remote does not
+/// it is sent (`tempo_audio::rotator::manual_line`). Desktop only: Nexus Remote does not
 /// offer it.
 #[tauri::command]
 async fn point_rotator_elevation(
+    press: Press,
     state: State<'_, SharedEngine>,
     el_deg: f64,
     az_deg: Option<f64>,
 ) -> Result<(), String> {
     #[cfg(feature = "radio")]
     {
-        let (host, external) = {
-            let eng = engine_lock(&state);
-            (
-                effective_rotator_addr(eng.settings()),
-                eng.settings().rotator_host.clone(),
-            )
-        };
-        let Some(host) = host else {
-            return Err(
-                "Set up your rotator in Settings (pick a model + port; Nexus runs rotctld for you)."
-                    .to_string(),
-            );
-        };
-        tauri::async_runtime::spawn_blocking(move || {
-            tempo_audio::rotator::point_keeping(&host, az_deg, Some(el_deg))
-        })
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| rotator_error(e, &external))
+        turn_by_hand(&state, press.asked, false, az_deg, Some(el_deg)).await
     }
     #[cfg(not(feature = "radio"))]
     {
-        let _ = (state, el_deg, az_deg);
+        let _ = (press, state, el_deg, az_deg);
         Err("radio support is not built into this binary".to_string())
     }
+}
+
+/// One hand move, from the press at `asked` to the rotator's answer: the tracker that has the mast
+/// lets go, the mast is halted, and it turns.
+///
+/// ⭐ **ONE STATION COMMAND, ONE MOMENT.** The screen used to send two: stop the tracker, wait for
+/// the rotator to answer that, then ask for the move. The second command took its moment after
+/// that wait, so a STOP pressed during it (in another window, on a second computer, Stop TX on
+/// Nexus Remote) was older than the move, and the mast started after the STOP.
+///
+/// A tracker that steers always lets go; `keep_armed` says whether a pass still waiting for its
+/// AOS stays armed ([`disarm_steering_tracker`]).
+#[cfg(feature = "radio")]
+async fn turn_by_hand(
+    engine: &SharedEngine,
+    asked: tempo_audio::rotator::AskedAt,
+    keep_armed: bool,
+    az_deg: Option<f64>,
+    el_deg: Option<f64>,
+) -> Result<(), String> {
+    let (host, external) = {
+        let eng = engine_lock(engine);
+        (
+            effective_rotator_addr(eng.settings()),
+            eng.settings().rotator_host.clone(),
+        )
+    };
+    let Some(host) = host else {
+        return Err(
+            "Set up your rotator in Settings (pick a model + port; Nexus runs rotctld for you)."
+                .to_string(),
+        );
+    };
+    let halt_first = if keep_armed {
+        disarm_steering_tracker(engine)
+    } else {
+        let _ = disarm_sat_track(engine);
+        true
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        tempo_audio::rotator::turn_by_hand(&host, asked, halt_first, az_deg, el_deg)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| rotator_error(e, &external))
 }
 
 #[derive(serde::Serialize, Clone)]
@@ -31477,34 +31624,44 @@ mod tci_probe_tests {
     }
 }
 
-/// Stop the rotator immediately (rotctld `S`) — the control panel's STOP.
+/// Stop the rotator immediately (rotctld `S`) — the control panel's STOP: the tracker that has the
+/// mast is disarmed as [`stop_sat_track`] does it, and the mast is stopped, all as one press.
 #[tauri::command]
-async fn stop_rotator(state: State<'_, SharedEngine>) -> Result<(), String> {
+async fn stop_rotator(press: Press, state: State<'_, SharedEngine>) -> Result<(), String> {
     #[cfg(feature = "radio")]
     {
-        let (host, external) = {
-            let eng = engine_lock(&state);
-            (
-                effective_rotator_addr(eng.settings()),
-                eng.settings().rotator_host.clone(),
-            )
-        };
-        let Some(host) = host else {
-            return Err(
-                "Set up your rotator in Settings (pick a model + port; Nexus runs rotctld for you)."
-                    .to_string(),
-            );
-        };
-        tauri::async_runtime::spawn_blocking(move || tempo_audio::rotator::stop(&host))
-            .await
-            .map_err(|e| e.to_string())?
-            .map_err(|e| rotator_error(e, &external))
+        stop_by_hand(&state, press.asked).await
     }
     #[cfg(not(feature = "radio"))]
     {
-        let _ = state;
+        let _ = (press, state);
         Err("radio support is not built into this binary".to_string())
     }
+}
+
+/// [`stop_rotator`]'s whole body, on any handle to the engine, for the tests.
+#[cfg(feature = "radio")]
+async fn stop_by_hand(
+    engine: &SharedEngine,
+    pressed: tempo_audio::rotator::AskedAt,
+) -> Result<(), String> {
+    let (host, external) = {
+        let mut eng = engine_lock(engine);
+        (
+            disarm_sat_track_for(&mut eng, pressed),
+            eng.settings().rotator_host.clone(),
+        )
+    };
+    let Some(host) = host else {
+        return Err(
+            "Set up your rotator in Settings (pick a model + port; Nexus runs rotctld for you)."
+                .to_string(),
+        );
+    };
+    tauri::async_runtime::spawn_blocking(move || tempo_audio::rotator::stop_twice(&host, pressed))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| rotator_error(e, &external))
 }
 
 /// What a point-at-call took its bearing to — what the toast names, so the operator can tell a
@@ -31745,37 +31902,38 @@ async fn rotator_bearing_to_call(
 /// to, for the toast.
 #[tauri::command]
 async fn point_rotator_at_call(
+    press: Press,
     state: State<'_, SharedEngine>,
     call: String,
     long_path: Option<bool>,
 ) -> Result<PointedAtDto, String> {
-    point_at_call(&state, call, long_path).await
+    point_at_call(&state, press.asked, call, long_path).await
 }
 
 /// [`point_rotator_at_call`]'s whole body, on any handle to the engine, so a test can drive the
 /// point through a rotctld on loopback: no unit test can hand a command its managed state.
 async fn point_at_call(
     engine: &SharedEngine,
+    asked: tempo_audio::rotator::AskedAt,
     call: String,
     long_path: Option<bool>,
 ) -> Result<PointedAtDto, String> {
     #[cfg(feature = "radio")]
     {
-        let (host, external, mygrid, fixes) = {
+        let (host, mygrid, fixes) = {
             let eng = engine_lock(engine);
             (
                 effective_rotator_addr(eng.settings()),
-                eng.settings().rotator_host.clone(),
                 eng.settings().mygrid.clone(),
                 station_fixes(&eng, &call),
             )
         };
-        let Some(host) = host else {
+        if host.is_none() {
             return Err(
                 "Set up your rotator in Settings (pick a model + port; Nexus runs rotctld for you)."
                     .to_string(),
             );
-        };
+        }
         let aim = aim_at_call(&mygrid, &call, fixes).map_err(|why| why.sentence(&call))?;
         let short = aim.bearing;
         // ⭐ LONG PATH IS THE SAME GREAT CIRCLE THE OTHER WAY, so it is the reciprocal exactly
@@ -31798,20 +31956,14 @@ async fn point_at_call(
         // UI, so no caller (a cockpit strip, the Needed board, a computer driving from afar) can
         // turn the beam under a tracker that still thinks it owns it. An ARMED pass is not
         // steering: it promises the rotor is free for HF until 5 min before AOS, so it stays
-        // armed, staged transponder and all ([`disarm_steering_tracker`]).
-        disarm_steering_tracker(engine);
-        // The elevation stays where it is, as for every manual azimuth move (`point_rotator`).
-        tauri::async_runtime::spawn_blocking(move || {
-            tempo_audio::rotator::point_keeping(&host, Some(bearing), None)
-        })
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| rotator_error(e, &external))?;
+        // armed, staged transponder and all ([`disarm_steering_tracker`]). The elevation stays
+        // where it is, as for every manual azimuth move (`point_rotator`).
+        turn_by_hand(engine, asked, true, Some(bearing), None).await?;
         Ok(PointedAtDto::new(bearing, aim.to))
     }
     #[cfg(not(feature = "radio"))]
     {
-        let _ = (engine, call, long_path);
+        let _ = (engine, asked, call, long_path);
         Err("radio support is not built into this binary".to_string())
     }
 }
@@ -31979,7 +32131,8 @@ mod point_at_call_tests {
     /// the position is asked (an elevation there would be kept, #639); a `p` answered that way
     /// reports none, so the point goes out as the plain `P <az> 0` line an azimuth move has always
     /// sent. A fourth command is handed back like the others and hung up on, which fails a point
-    /// still waiting for its answer.
+    /// still waiting for its answer. The `S` with which a point takes the mast from a tracker comes
+    /// before the three: it is answered, and is not one of them.
     ///
     /// Only a rotctld command counts (a one-character name, or a long one after a backslash).
     /// Another test dialling a port it let go can reach this one: its WebSocket handshake or logger
@@ -32014,7 +32167,7 @@ mod point_at_call_tests {
                         return;
                     }
                     let _ = tx.send(line.to_string());
-                    if heard.fetch_add(1, Ordering::SeqCst) < 3 {
+                    if line == "S" || heard.fetch_add(1, Ordering::SeqCst) < 3 {
                         let _ = sock.write_all(b"RPRT 0\n");
                     }
                 });
@@ -32085,13 +32238,18 @@ mod point_at_call_tests {
             },
         );
         let engine: SharedEngine = std::sync::Arc::new(std::sync::Mutex::new(eng));
-        arm_moon_track(&engine, true);
+        arm_moon_track(&engine, true, Press::now()).expect("armed");
         assert!(
             moon_track_now().is_some(),
             "the control: following the Moon"
         );
-        tauri::async_runtime::block_on(point_at_call(&engine, "EC1DD".into(), Some(true)))
-            .expect("the long-path point went out");
+        tauri::async_runtime::block_on(point_at_call(
+            &engine,
+            tempo_audio::rotator::asked_now(),
+            "EC1DD".into(),
+            Some(true),
+        ))
+        .expect("the long-path point went out");
         assert_eq!(
             moon_track_now(),
             None,
@@ -32139,8 +32297,13 @@ mod point_at_call_tests {
                 b.state = state.into();
                 b.rotor_lost = lost;
             }
-            tauri::async_runtime::block_on(point_at_call(&engine, "EC1DD".into(), None))
-                .expect("the point went out");
+            tauri::async_runtime::block_on(point_at_call(
+                &engine,
+                tempo_audio::rotator::asked_now(),
+                "EC1DD".into(),
+                None,
+            ))
+            .expect("the point went out");
             let live = SAT_TRACK.lock().unwrap().is_some();
             let held = engine_lock(&engine).sat_transponder_held().is_some();
             assert_eq!(
@@ -32178,8 +32341,13 @@ mod point_at_call_tests {
         );
         let shown = call_bearing(&eng, "EC1DD").expect("a bearing");
         let engine: SharedEngine = std::sync::Arc::new(std::sync::Mutex::new(eng));
-        let pointed = tauri::async_runtime::block_on(point_at_call(&engine, "EC1DD".into(), None))
-            .expect("the point went out");
+        let pointed = tauri::async_runtime::block_on(point_at_call(
+            &engine,
+            tempo_audio::rotator::asked_now(),
+            "EC1DD".into(),
+            None,
+        ))
+        .expect("the point went out");
 
         // The grid's bearing, not the country's: the two disagree by 20°.
         let country = aim_at_call(ME, "EC1DD", Vec::new()).expect("Spain");
@@ -32251,6 +32419,269 @@ mod point_at_call_tests {
     }
 }
 
+#[cfg(all(test, feature = "radio"))]
+pub(crate) mod hand_move_stop_tests {
+    //! ⭐ A STOP FROM ANYWHERE ENDS A HAND MOVE THAT IS STILL WAITING. One press of the Rotor pane
+    //! is a halt, two questions and the move, seconds on a slow controller. The STOP here comes
+    //! from somewhere else than the window the move was pressed in: another window or a second
+    //! computer (`stop_rotator`, `stop_sat_track`); `transmit_stop`'s own tests press Stop TX on
+    //! Nexus Remote.
+    use super::*;
+    use std::sync::atomic::Ordering::SeqCst;
+    use std::sync::Arc;
+    use tempo_audio::rotator::asked_now;
+
+    const EC1DD: &str = "EC1DD";
+
+    /// A rotctld that serves every connection on a thread of its own, as Hamlib's does: a G-5500
+    /// at 123° / 45°. `during` runs while the first command of that name waits for its answer.
+    pub(crate) struct Mast {
+        pub(crate) engine: SharedEngine,
+        sent: Arc<Mutex<Vec<String>>>,
+        end: Arc<std::sync::atomic::AtomicBool>,
+    }
+
+    impl Drop for Mast {
+        fn drop(&mut self) {
+            self.end.store(true, SeqCst);
+        }
+    }
+
+    impl Mast {
+        /// Every command so far, in the order they were read.
+        pub(crate) fn sent(&self) -> Vec<String> {
+            self.sent.lock().unwrap().clone()
+        }
+
+        pub(crate) fn turned(&self) -> bool {
+            self.sent().iter().any(|c| c.starts_with('P'))
+        }
+    }
+
+    pub(crate) fn mast(
+        during: &'static str,
+        then: impl Fn(&SharedEngine) + Send + Sync + 'static,
+    ) -> Mast {
+        use std::io::{BufRead, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").expect("a loopback port");
+        let addr = l.local_addr().expect("its address").to_string();
+        tempo_audio::rotator::forget_controller(&addr);
+        l.set_nonblocking(true).expect("non-blocking accept");
+        let mut eng = Engine::with_settings(tempo_app::settings::Settings {
+            mycall: "KD9TAW".into(),
+            mygrid: "EN52".into(),
+            rotator_host: addr,
+            ..Default::default()
+        });
+        eng.note_callbook_fix(
+            EC1DD,
+            tempo_app::engine::CallbookFix {
+                grid: Some("IN52TK".into()),
+                position: None,
+            },
+        );
+        let mast = Mast {
+            engine: Arc::new(Mutex::new(eng)),
+            sent: Arc::default(),
+            end: Arc::default(),
+        };
+        let (engine, sent, end) = (mast.engine.clone(), mast.sent.clone(), mast.end.clone());
+        let hook = Arc::new((std::sync::atomic::AtomicBool::new(true), then));
+        std::thread::spawn(move || {
+            while !end.load(SeqCst) {
+                let Ok((mut s, _)) = l.accept() else {
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                    continue;
+                };
+                let (engine, sent, hook) = (engine.clone(), sent.clone(), hook.clone());
+                std::thread::spawn(move || {
+                    let _ = s.set_nonblocking(false);
+                    let mut line = String::new();
+                    let _ = std::io::BufReader::new(&s).read_line(&mut line);
+                    let cmd = line.trim();
+                    if cmd.is_empty() {
+                        return;
+                    }
+                    sent.lock().unwrap().push(cmd.to_string());
+                    if cmd == during && hook.0.swap(false, SeqCst) {
+                        (hook.1)(&engine);
+                    }
+                    let _ = s.write_all(match cmd {
+                        "\\dump_state" => {
+                            b"1\n603\nmin_az=-180.000000\nmax_az=450.000000\nmin_el=0.000000\n\
+                              max_el=180.000000\nsouth_zero=0\nrot_type=AzEl\ndone\n"
+                        }
+                        "p" => b"123.000000\n45.000000\n",
+                        _ => b"RPRT 0\n",
+                    });
+                });
+            }
+        });
+        mast
+    }
+
+    /// The hand moves, as their commands run them: the Rotor pane's bearing and elevation, the
+    /// Needed board's Go, and every → CALL.
+    const MOVES: [&str; 4] = ["bearing", "elevation", "go", "call"];
+
+    pub(crate) fn turn(engine: &SharedEngine, which: &str) -> Result<(), String> {
+        let asked = asked_now();
+        tauri::async_runtime::block_on(async {
+            match which {
+                "bearing" => turn_by_hand(engine, asked, false, Some(200.0), None).await,
+                "elevation" => turn_by_hand(engine, asked, false, None, Some(60.0)).await,
+                "go" => turn_by_hand(engine, asked, true, Some(200.0), None).await,
+                _ => point_at_call(engine, asked, EC1DD.into(), None)
+                    .await
+                    .map(|_| ()),
+            }
+        })
+    }
+
+    #[test]
+    fn a_stop_from_another_window_ends_a_hand_move_that_waits() {
+        let _alone = crate::sat_track_alone();
+        type Stop = fn(&SharedEngine);
+        let stops: [(&str, Stop); 2] = [
+            ("the STOP button", |e| {
+                tauri::async_runtime::block_on(stop_by_hand(e, asked_now())).expect("RPRT 0")
+            }),
+            ("Stop tracking", |e| {
+                tauri::async_runtime::block_on(stop_track(e, asked_now())).expect("RPRT 0")
+            }),
+        ];
+        for (name, stop) in stops {
+            for during in ["S", "\\dump_state", "p"] {
+                for which in MOVES {
+                    let m = mast(during, stop);
+                    // A Moon follow has the mast, so every one of the moves halts it first.
+                    arm_moon_track(&m.engine, true, Press::now()).expect("armed");
+                    let e = turn(&m.engine, which).expect_err("stopped");
+                    assert!(e.contains("was stopped"), "{e}");
+                    assert!(
+                        !m.turned(),
+                        "{name} during {during}, {which}: {:?}",
+                        m.sent()
+                    );
+                    assert_eq!(moon_track_now(), None, "and nothing steers the mast");
+                    // CONTROL: the next press goes.
+                    turn(&m.engine, which).expect("RPRT 0");
+                    assert!(m.turned());
+                }
+            }
+        }
+    }
+
+    /// The commands wait for a thread, and then for the engine's lock. What counts is the order
+    /// the presses arrived in, not the order the lock lets them through.
+    #[test]
+    fn the_order_of_the_presses_decides_not_the_order_they_are_carried_out() {
+        let _alone = crate::sat_track_alone();
+        let m = mast("", |_| {});
+        let go = |asked| {
+            tauri::async_runtime::block_on(turn_by_hand(&m.engine, asked, false, Some(200.0), None))
+        };
+        let (before, pressed, after) = (asked_now(), asked_now(), asked_now());
+        tauri::async_runtime::block_on(stop_by_hand(&m.engine, pressed)).expect("RPRT 0");
+        go(before).expect_err("asked for before the STOP");
+        assert_eq!(
+            m.sent(),
+            ["S", "S"],
+            "the button's two, and nothing of the move"
+        );
+        go(after).expect("asked for after the STOP");
+        assert!(m.turned());
+    }
+
+    /// A STOP that is carried out behind a newer track still halts the mast, and leaves the track on.
+    #[test]
+    fn a_stop_that_runs_behind_a_newer_track_halts_the_mast_and_leaves_the_track() {
+        let _alone = crate::sat_track_alone();
+        for button in [true, false] {
+            let m = mast("", |_| {});
+            let pressed = asked_now();
+            arm_moon_track(&m.engine, true, Press::now()).expect("armed");
+            tauri::async_runtime::block_on(async {
+                if button {
+                    stop_by_hand(&m.engine, pressed).await
+                } else {
+                    stop_track(&m.engine, pressed).await
+                }
+            })
+            .expect("RPRT 0");
+            assert!(m.sent().iter().any(|c| c == "S"), "button {button}: no S");
+            assert!(moon_track_now().is_some(), "button {button}: the newer one");
+            disarm_sat_track(&m.engine);
+        }
+    }
+
+    /// A loopback port nobody answers on, for as long as the tests run: bound, never listened on and
+    /// never let go. A STOP it refuses is tried again for 5 s, longer than its test lives, and must
+    /// not reach a rotctld another test was given the port for.
+    pub(crate) fn nobodys_port() -> u16 {
+        use socket2::{Domain, Socket, Type};
+        let socket = Socket::new(Domain::IPV4, Type::STREAM, None).expect("a socket");
+        let any = std::net::SocketAddr::from(([127, 0, 0, 1], 0));
+        socket.bind(&any.into()).expect("a loopback port");
+        let at = socket.local_addr().expect("its address").as_socket();
+        std::mem::forget(socket);
+        at.expect("an IPv4 address").port()
+    }
+
+    /// ⭐ A STOP THE ROTATOR DID NOT TAKE IS SAID, whichever control was pressed: the antenna may
+    /// still be turning. The track ends all the same.
+    #[test]
+    fn a_stop_the_rotator_did_not_take_is_said_by_every_control() {
+        let _alone = crate::sat_track_alone();
+        let addr = format!("127.0.0.1:{}", nobodys_port());
+        let station = |host: &str| -> SharedEngine {
+            Arc::new(Mutex::new(Engine::with_settings(
+                tempo_app::settings::Settings {
+                    mycall: "KD9TAW".into(),
+                    mygrid: "EN52".into(),
+                    rotator_host: host.into(),
+                    ..Default::default()
+                },
+            )))
+        };
+        let engine = station(&addr);
+        for button in [true, false] {
+            arm_moon_track(&engine, true, Press::now()).expect("armed");
+            let said = tauri::async_runtime::block_on(async {
+                if button {
+                    stop_by_hand(&engine, asked_now()).await
+                } else {
+                    stop_track(&engine, asked_now()).await
+                }
+            });
+            let why = said.expect_err("nothing answers there");
+            assert!(why.contains(&addr), "button {button}: {why}");
+            assert_eq!(moon_track_now(), None, "nothing steers the mast");
+        }
+        // CONTROL: with no rotator, Stop tracking has no mast to stop and nothing to say.
+        tauri::async_runtime::block_on(stop_track(&station(""), asked_now())).expect("no rotator");
+    }
+
+    /// The Needed board's Go and a → CALL leave a pass that waits for its AOS armed, and then have
+    /// no mast to halt; the Rotor pane's own moves end it, as they always did.
+    #[test]
+    fn only_the_rotor_pane_ends_a_pass_that_waits_for_its_aos() {
+        let _alone = crate::sat_track_alone();
+        for which in MOVES {
+            let m = mast("", |_| {});
+            test_live_sat_track("SO-50");
+            if let Some(b) = SAT_TRACK.lock().unwrap().as_mut() {
+                b.state = "armed".into();
+            }
+            turn(&m.engine, which).expect("RPRT 0");
+            let pane = matches!(which, "bearing" | "elevation");
+            assert_eq!(SAT_TRACK.lock().unwrap().is_none(), pane, "{which}");
+            assert_eq!(m.sent()[0] == "S", pane, "{which}: {:?}", m.sent());
+        }
+        disarm_sat_track(&mast("", |_| {}).engine);
+    }
+}
+
 #[cfg(test)]
 mod manual_pointing_tests {
     //! Every command that moves the rotator BY HAND keeps the axis it is not given where the
@@ -32277,14 +32708,17 @@ mod manual_pointing_tests {
         // The point-at-call command is its helper, which a test can drive on loopback: the helper
         // is what is read below.
         assert!(
-            body(src, "point_rotator_at_call").contains("point_at_call(&state, call, long_path)"),
+            body(src, "point_rotator_at_call")
+                .contains("point_at_call(&state, press.asked, call, long_path)"),
             "point_rotator_at_call must run point_at_call, which this scan reads"
         );
+        // …and all three end in the one hand move, whose rotator half keeps that axis.
+        assert!(body(src, "turn_by_hand").contains("tempo_audio::rotator::turn_by_hand("));
         for name in ["point_rotator", "point_at_call", "point_rotator_elevation"] {
             let body = body(src, name);
             assert!(
-                body.contains("tempo_audio::rotator::point_keeping("),
-                "{name} must keep the axis it is not given (point_keeping)"
+                body.contains("turn_by_hand("),
+                "{name} must keep the axis it is not given (turn_by_hand)"
             );
             assert!(
                 !body.contains("tempo_audio::rotator::point("),
@@ -65159,6 +65593,8 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         js8_sounds::pick_js8_sound_file,
         js8_sounds::play_js8_sound,
         js8_sounds::ui_sounds_refused,
+        js8_sounds::alert_sound_samples,
+        speech::alert_speech_samples,
         set_area,
         qso_resend,
         clear_dx_call,
@@ -65380,6 +65816,8 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
     // A test build's road switch brings its one command; a shipped build has none of it.
     #[cfg(feature = "bench-road-switch")]
     let commands = bench_road_switch::with_its_command(commands);
+    // What moves or stops the rotator gets its moment here, where the presses still are in order.
+    let commands = rotor_press::numbered(commands);
     // ⛔ Around the whole list: while a stream watches, no credential command runs.
     stream_credentials::guarded(commands)
 }
@@ -65505,6 +65943,15 @@ fn build_app(d: BuildDeps) -> tauri::Result<tauri::App> {
             }));
             // The IOTA list tells the windows when a background download changes it.
             iota_list::set_app(app.handle().clone());
+            {
+                use tauri::Emitter;
+                let windows = app.handle().clone();
+                alert::set_teller(move |raised| {
+                    let _ = windows.emit(alert::EVENT, raised);
+                });
+                #[cfg(feature = "radio")]
+                alert::tell_late_rotator_stops();
+            }
             // The contest rules check: on a thread of its own, after startup, then daily; never
             // while switched off (`fd_rules_feed`).
             fd_rules_spawn_checker(
@@ -71586,11 +72033,12 @@ mod tests {
         test_live_sat_track, tle_absorb_foreign, tle_act_gate, tle_extend_aliases,
         tle_merge_imports, tle_merged_elements, tle_record_aliases, tle_seed, tle_seed_floor,
         tle_seed_path, tle_set_currency, view_passes, write_json_atomic, write_qso_wav_in,
-        AssistanceEvent, AssistanceSourceState, MoonRun, MoonTrackDto, SatBird, SatTrackDto,
+        AssistanceEvent, AssistanceSourceState, MoonRun, MoonTrackDto, Press, SatBird, SatTrackDto,
         SatTrackLoss, SatTrackRun, SatnogsFetchState, SharedEngine, SpotIotaLog, TleFlightGuard,
         TleSnapshot, SAT_TRACK, SAT_TRACK_GEN, SPOTS_WINDOW, SPOT_IOTA_WINDOW, TLE_ACT_STALE_DAYS,
         TLE_FETCHING, TLE_STALE_LINE_DAYS,
     };
+    use tempo_audio::rotator::asked_now;
 
     /// A scratch file path unique to this test process (std-only — no tempfile
     /// dependency), cleaned up by the caller.
@@ -75713,6 +76161,7 @@ mod tests {
                 rot_cfg: tempo_core::rotator::RotatorConfig::default(),
                 engine: engine.clone(),
                 gen,
+                asked: asked_now(),
                 element_age_days: 0.0,
                 element_epoch_unix: ISS_EPOCH_UNIX,
                 standing: None,
@@ -76480,6 +76929,7 @@ mod tests {
         assert_eq!(
             super::send_rot_step(
                 &rot.addr,
+                asked_now(),
                 RotStep::PointAzEl {
                     az: 10.0,
                     el: 120.0
@@ -76488,7 +76938,7 @@ mod tests {
             RotOutcome::AzOnly
         );
         assert_eq!(
-            super::send_rot_step(&rot.addr, RotStep::PointAz { az: 20.0 }),
+            super::send_rot_step(&rot.addr, asked_now(), RotStep::PointAz { az: 20.0 }),
             RotOutcome::AzOk
         );
         assert_eq!(
@@ -76499,17 +76949,209 @@ mod tests {
         );
     }
 
+    /// Press STOP on the rotator at `addr` from another thread, and come back once it is counted.
+    fn press_stop(addr: &str) {
+        let to = addr.to_string();
+        std::thread::spawn(move || tempo_audio::rotator::stop(&to));
+        std::thread::sleep(std::time::Duration::from_millis(150));
+    }
+
+    /// STOP pressed while the az/el command of a tick waits for its refusal: the azimuth alone
+    /// must not follow it.
+    #[test]
+    fn a_stop_during_a_refused_elevation_ends_the_step() {
+        use tempo_core::rotator::{RotOutcome, RotStep};
+        let at = std::sync::Arc::new(std::sync::OnceLock::<String>::new());
+        let to = at.clone();
+        let rot = FakeRotctld::serve(move |cmd| {
+            if cmd == "P 10.0 30.0" {
+                press_stop(to.get().expect("the address"));
+                return "RPRT -1\n".into();
+            }
+            if cmd == "p" {
+                return "100.000000\n20.000000\n".into();
+            }
+            "RPRT 0\n".into()
+        });
+        at.set(rot.addr.clone()).expect("set once");
+        assert_eq!(
+            super::send_rot_step(
+                &rot.addr,
+                asked_now(),
+                RotStep::PointAzEl { az: 10.0, el: 30.0 }
+            ),
+            RotOutcome::Failed
+        );
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let sent = rot.commands();
+        let stopped = sent.iter().position(|c| c == "S").expect("the STOP");
+        assert!(
+            !sent[stopped..].iter().any(|c| c.starts_with('P')),
+            "{sent:?}"
+        );
+    }
+
+    /// Every move of a tracker carries the press that started it. A STOP is counted before the
+    /// tracker is told to let go, and a tick in between still sees itself in charge: the generation
+    /// is left alone here, so only that moment keeps the ticks after the STOP off the wire.
+    #[test]
+    fn a_stop_ends_every_later_tick_of_a_pass_and_of_the_moon_follow() {
+        for moon in [false, true] {
+            let at = std::sync::Arc::new(std::sync::OnceLock::<String>::new());
+            let to = at.clone();
+            let mut points = 0;
+            let rot = FakeRotctld::serve(move |cmd| {
+                if cmd.starts_with('P') {
+                    points += 1;
+                    if points == 2 {
+                        press_stop(to.get().expect("the address"));
+                    }
+                }
+                "RPRT 0\n".into()
+            });
+            at.set(rot.addr.clone()).expect("set once");
+            if moon {
+                // The simulated pass takes the same lock for itself.
+                let _alone = crate::sat_track_alone();
+                let gen = SAT_TRACK_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+                let hours = std::cell::Cell::new(0);
+                run_moon_track(
+                    MoonRun {
+                        addr: rot.addr.clone(),
+                        obs: (51.4769, 0.0),
+                        cfg: tempo_core::rotator::RotatorConfig::default(),
+                        elevation: true,
+                        gen,
+                        asked: asked_now(),
+                    },
+                    &|| ISS_EPOCH_UNIX + hours.get() * 3_600,
+                    &|| {
+                        hours.set(hours.get() + 1);
+                        if hours.get() == 48 {
+                            SAT_TRACK_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        }
+                    },
+                );
+            } else {
+                run_simulated_pass(
+                    &sat_station(),
+                    Some(rot.addr.clone()),
+                    tempo_core::rotator::RotatorConfig::default(),
+                );
+            }
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            let sent = rot.commands();
+            assert_eq!(
+                sent.iter().filter(|c| c.starts_with('P')).count(),
+                2,
+                "moon {moon}: {sent:?}"
+            );
+        }
+    }
+
+    /// The end of a pass halts the mast and then parks it. A STOP pressed while that halt is
+    /// answered leaves the mast where it is; the pass's own halt does not give the park up.
+    #[test]
+    fn a_stop_while_a_finished_pass_halts_the_mast_cancels_the_park() {
+        use tempo_core::rotator::{PostPass, RotatorConfig};
+        let cfg = RotatorConfig {
+            post_pass: PostPass::Park,
+            park_az: 180.0,
+            park_el: 0.0,
+            ..RotatorConfig::default()
+        };
+        for pressed in [false, true] {
+            let at = std::sync::Arc::new(std::sync::OnceLock::<String>::new());
+            let to = at.clone();
+            let mut halts = 0;
+            let rot = FakeRotctld::serve(move |cmd| {
+                if cmd == "S" {
+                    halts += 1;
+                    if pressed && halts == 1 {
+                        press_stop(to.get().expect("the address"));
+                    }
+                }
+                "RPRT 0\n".into()
+            });
+            at.set(rot.addr.clone()).expect("set once");
+            run_simulated_pass(&sat_station(), Some(rot.addr.clone()), cfg);
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            let sent = rot.commands();
+            let halt = sent.iter().position(|c| c == "S").expect("the halt");
+            let parked = sent[halt..].iter().any(|c| c.starts_with('P'));
+            assert_eq!(parked, !pressed, "pressed {pressed}: {:?}", &sent[halt..]);
+        }
+    }
+
+    /// Asking for a track takes a moment (the pass search), or seconds (what the rotator accepts,
+    /// for the Moon). A Stop meanwhile leaves nothing to start.
+    #[test]
+    fn a_stop_while_a_track_is_being_started_starts_none() {
+        let _alone = crate::sat_track_alone();
+        let eng = sat_station();
+        let since = Press::now();
+        crate::disarm_sat_track(&eng);
+        let gen = SAT_TRACK_GEN.load(std::sync::atomic::Ordering::SeqCst);
+        assert!(arm_moon_track(&eng, true, since).is_none());
+        assert_eq!(moon_track_now(), None);
+        assert_eq!(since.claim(&engine_lock(&eng)), None, "nor a pass");
+        assert_eq!(
+            SAT_TRACK_GEN.load(std::sync::atomic::Ordering::SeqCst),
+            gen,
+            "nothing was touched"
+        );
+        // CONTROL: asked for after the Stop, it starts.
+        let since = Press::now();
+        let (gen, _) = arm_moon_track(&eng, true, since).expect("armed");
+        assert!(moon_track_now().is_some());
+        assert_eq!(Press::now().claim(&engine_lock(&eng)), Some(gen + 1));
+    }
+
+    /// ⭐ A pass or the Moon follow started right behind a STOP goes, whichever of the two commands
+    /// gets to run first; one started before the STOP does not, and does not come back.
+    #[cfg(feature = "radio")]
+    #[test]
+    fn a_track_started_right_behind_a_stop_goes() {
+        let _alone = crate::sat_track_alone();
+        let eng = sat_station();
+        let stops = |pressed: Press| {
+            tauri::async_runtime::block_on(crate::stop_track(&eng, pressed.asked)).expect("no mast")
+        };
+        for stop_runs_first in [true, false] {
+            let before = Press::now();
+            let (pressed, behind) = (Press::now(), Press::now());
+            if stop_runs_first {
+                stops(pressed);
+            }
+            let (gen, _) = arm_moon_track(&eng, true, behind).expect("asked for after the STOP");
+            if !stop_runs_first {
+                stops(pressed);
+            }
+            assert!(moon_track_now().is_some(), "first {stop_runs_first}");
+            assert_eq!(before.claim(&engine_lock(&eng)), None, "the older press");
+            // …and a pass right behind the next STOP, over the Moon follow that runs.
+            let (pressed, behind) = (Press::now(), Press::now());
+            stops(pressed);
+            assert_eq!(moon_track_now(), None, "CONTROL: a newer STOP ends it");
+            assert!(behind.claim(&engine_lock(&eng)) > Some(gen));
+        }
+    }
+
     /// CONTROL: a mount with no elevation axis is sent exactly the azimuth line it always was.
     #[test]
     fn an_azimuth_only_mount_still_gets_its_azimuth_line() {
         use tempo_core::rotator::{RotOutcome, RotStep};
         let rot = hamlib_mount(0);
         assert_eq!(
-            super::send_rot_step(&rot.addr, RotStep::PointAzEl { az: 10.0, el: 30.0 }),
+            super::send_rot_step(
+                &rot.addr,
+                asked_now(),
+                RotStep::PointAzEl { az: 10.0, el: 30.0 }
+            ),
             RotOutcome::AzOnly
         );
         assert_eq!(
-            super::send_rot_step(&rot.addr, RotStep::PointAz { az: 20.0 }),
+            super::send_rot_step(&rot.addr, asked_now(), RotStep::PointAz { az: 20.0 }),
             RotOutcome::AzOk
         );
         let points: Vec<String> = rot
@@ -76574,6 +77216,7 @@ mod tests {
         assert_eq!(
             super::send_rot_step(
                 &addr,
+                asked_now(),
                 RotStep::PointAzEl {
                     az: 10.0,
                     el: 120.0
@@ -76582,7 +77225,7 @@ mod tests {
             RotOutcome::AzOnly
         );
         assert_eq!(
-            super::send_rot_step(&addr, RotStep::PointAz { az: 20.0 }),
+            super::send_rot_step(&addr, asked_now(), RotStep::PointAz { az: 20.0 }),
             RotOutcome::AzOk
         );
         std::thread::sleep(std::time::Duration::from_millis(200));
@@ -76663,6 +77306,7 @@ mod tests {
                 rot_cfg,
                 engine: engine.clone(),
                 gen,
+                asked: asked_now(),
                 element_age_days: 0.0,
                 element_epoch_unix: ISS_EPOCH_UNIX,
                 standing,
@@ -76943,6 +77587,7 @@ mod tests {
                 cfg: tempo_core::rotator::RotatorConfig::default(),
                 elevation,
                 gen,
+                asked: asked_now(),
             },
             &|| now.get(),
             &|| {
@@ -77064,7 +77709,7 @@ mod tests {
         // does, dial handed back.
         test_live_sat_track("SO-50");
         assert!(engine_lock(&eng).sat_transponder_held().is_some());
-        let (gen, _) = arm_moon_track(&eng, true);
+        let (gen, _) = arm_moon_track(&eng, true, Press::now()).expect("armed");
         assert!(SAT_TRACK.lock().unwrap().is_none(), "the pass is disarmed");
         assert!(
             engine_lock(&eng).sat_transponder_held().is_none(),
@@ -77238,7 +77883,10 @@ mod tests {
         ));
         let app = tauri::test::mock_builder()
             .manage(engine.clone())
-            .invoke_handler(tauri::generate_handler![start_sat_track])
+            // Numbered on arrival, as in the app's own handler (`app_commands`).
+            .invoke_handler(crate::rotor_press::numbered(Box::new(
+                tauri::generate_handler![start_sat_track],
+            )))
             .build(tauri::test::mock_context(tauri::test::noop_assets()))
             .expect("a mock app");
         let _main = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
@@ -89264,9 +89912,13 @@ mod secrets_toward_remote_tests {
         shack
             .js8_sound_files
             .insert("cq".into(), "C:\\Shack\\Sounds\\cq.wav".into());
+        shack
+            .sound_files
+            .insert("myCall".into(), "C:\\Shack\\Sounds\\call.wav".into());
         let read = serde_json::to_value(settings_read(&shack, Some(&afar), false)).unwrap();
         assert_eq!(read["js8SoundFiles"], serde_json::json!({}), "from afar");
-        assert!(!read.to_string().contains("cq.wav"), "from afar: {read}");
+        assert_eq!(read["soundFiles"], serde_json::json!({}), "from afar");
+        assert!(!read.to_string().contains(".wav"), "from afar: {read}");
         let own = serde_json::to_value(settings_read(&shack, None, false)).unwrap();
         assert_eq!(
             own["js8SoundFiles"],
@@ -89276,7 +89928,8 @@ mod secrets_toward_remote_tests {
         let mut save = settings_read(&shack, Some(&afar), false).settings;
         command_dispatch::keep_the_shacks_settings(&shack, &mut save, Some(&afar));
         assert_eq!(
-            save.js8_sound_files, shack.js8_sound_files,
+            (&save.js8_sound_files, &save.sound_files),
+            (&shack.js8_sound_files, &shack.sound_files),
             "a save from afar keeps the station's"
         );
     }

@@ -381,6 +381,8 @@ const MIGRATED = [
   'stormAlert.ts',
   // The Kp-now words and the aurora chip's watch word (caps and ovals).
   'capsNow.ts',
+  // The station's alerts: the rotator STOP's two toasts.
+  'useStationAlerts.ts',
   // The flare heads-up toast, its copy in the catalog like the storm toast's.
   'flareAlert.ts',
   // The NOAA storm-watch heads-up toast (once per watch serial).
@@ -517,6 +519,7 @@ const MIGRATED = [
   'components/CountryExclude.tsx',
   'components/RoamPanel.tsx',
   'alerts.ts',
+  'alertClips.ts',
   // Batch 6 (2026-08-18) — POTA/SOTA, Field Day and the Settings ▸ Contesting sections that
   // set them up. The whole review here is the units rule, and it lands on the EXCHANGE: park
   // and summit references (K-1234, W7A/MN-001), ARRL/RAC section codes and their division

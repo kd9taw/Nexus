@@ -39,6 +39,8 @@ use Class::{RefusedHere, RunsAtShack, RunsHere, StartsTx, StopsTx};
 pub const CLASSES: &[(&str, Class, &str)] = &[
     ("add_freq_marker",                RunsAtShack, "Marks the shack's dial on the band map; local to the station, posts nothing."),
     ("add_radio",                      RunsAtShack, "Adds a radio to the shack's roster."),
+    ("alert_sound_samples",            RefusedHere, "Reads a sound file chosen at the shack, from the shack's own disk."),
+    ("alert_speech_samples",           RunsHere,    "An alert's words in this computer's own voice, as samples; plays nothing and reaches no station."),
     ("all_txt_location",               RunsAtShack, "The path of the shack's decode log, for display."),
     ("amp_command",                    RunsAtShack, "Band up, band down or operate on the shack's amplifier; keys nothing."),
     ("answer_remote_autostart_offer",  RefusedHere, "Part of turning on hosted Remote; remote-access admin stays at the shack."),
