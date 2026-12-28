@@ -233,3 +233,7 @@ main.board-frame[data-frame='ft'][data-highlight='classic'] .decode-row[data-sig
 main.board-frame[data-frame='ft'][data-highlight='classic'] .or-row[data-signal]:not(.working):not(.selected) span {
   color: inherit;
 }
+/* The heard-me mark is a filled box of its own green: its letter keeps the ink made for that green. */
+main.board-frame[data-frame='ft'][data-highlight='classic'] .or-row[data-signal]:not(.working):not(.selected) .heard-me-mark {
+  color: var(--accent-ink);
+}

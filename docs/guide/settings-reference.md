@@ -3017,7 +3017,7 @@ doesn't cry wolf.
     two of these nodes connected for SSB/phone spots and spreads operators across
     them. A node that stops answering for five minutes, while your other spot
     feeds are working, is skipped for a day and another takes its place." The
-    eight nodes built into the release are listed read-only, each **In use**,
+    nine nodes built into the release are listed read-only, each **In use**,
     **Connecting…**, **Standby** or **Not answering** with the reason — and, while
     it is skipped, until when.
   - **Use my list**. "We connect to ALL listed nodes and union their human

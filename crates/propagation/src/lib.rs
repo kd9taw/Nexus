@@ -108,7 +108,7 @@ pub use engine::{
     SpaceWxView, OPENING_BANDS,
 };
 pub use fccstate::FccStates;
-pub use gettingout::{getting_out, GettingOut, HeardMe};
+pub use gettingout::{getting_out, GettingOut, HeardMe, HeardMeOn};
 pub use gridrarity::{grid_rarity, GridRarity};
 pub use gridstate::state_for_grid;
 pub use heardnear::{heard_near, HeardNear, HeardNearList, NearLimits};

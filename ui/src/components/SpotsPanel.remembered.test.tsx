@@ -174,6 +174,59 @@ describe('the Spots view after a restart', () => {
   })
 })
 
+// How far back Hide worked reaches (#752, the operator's decision of 2026-12-27): whichever choice was picked.
+describe('the period beside Hide worked after a restart', () => {
+  beforeEach(() => {
+    sessionStorage.clear()
+    localStorage.clear()
+  })
+  afterEach(cleanup)
+  const KEY = 'nexus.spots.workedWindow'
+  const list = (root: HTMLElement) => {
+    if (!root.querySelector('.np-filters')) fireEvent.click(root.querySelector('.np-filter-toggle')!)
+    return root.querySelector<HTMLSelectElement>('.sp-worked-window')!
+  }
+
+  it.each(['3600', '14400', '86400', '604800', 'always', 'utcDay'])('comes back on %s', (value) => {
+    const before = list(board())
+    fireEvent.change(before, { target: { value: value === 'utcDay' ? '3600' : 'utcDay' } })
+    fireEvent.change(before, { target: { value } })
+    restart()
+    expect(list(board()).value).toBe(value)
+  })
+
+  it('and still hides by it: a station worked three years ago, with Always', () => {
+    const old = spot({ call: 'W2T', workedAgoSecs: 3 * 365 * 86_400, workedTodayUtc: false })
+    const before = board([old])
+    expect(calls(before), 'control: Today shows it').toEqual(['W2T'])
+    fireEvent.change(list(before), { target: { value: 'always' } })
+    restart()
+    expect(calls(board([old]))).toEqual([])
+  })
+
+  it.each([['not JSON', '{oops'], ['no choice of the list', '7200'], ['another kind of value', '["always"]'], ['nothing', 'null']])(
+    'a stored value that is %s falls back to Today',
+    (_why, stored) => {
+      localStorage.setItem(KEY, stored)
+      // Worked before 0000Z, under two hours ago: Today shows it, whatever the list would read.
+      const root = board([spot({ call: 'W2L', workedAgoSecs: 5_000, workedTodayUtc: false })])
+      expect(list(root).value).toBe('utcDay')
+      expect(calls(root)).toEqual(['W2L'])
+    },
+  )
+
+  it.each([
+    ['the Phone pane', { scope: 'phone', modes: ['Phone'], band: '20m' }],
+    ["Connect's box", { scope: 'connect' }],
+  ])('%s keeps its own, and the view keeps the view’s', (_name, pane) => {
+    fireEvent.change(list(board(SPOTS, pane)), { target: { value: 'always' } })
+    restart()
+    expect(list(board()).value, 'the view').toBe('utcDay')
+    cleanup()
+    expect(list(board(SPOTS, pane)).value, 'the pane').toBe('always')
+  })
+})
+
 describe('a pane of the board after a restart', () => {
   beforeEach(() => {
     sessionStorage.clear()

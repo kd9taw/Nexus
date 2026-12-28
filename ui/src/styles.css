@@ -1702,6 +1702,20 @@ button.nb-chip:hover {
   margin-left: var(--space-1);
   line-height: 1.2;
 }
+/* #714 — this station reported hearing me (components/HeardMeMark.tsx): the LoTW mark's shape, filled,
+   in the good-news green that also marks who hears me on the maps. Its box is no taller than a row's own text,
+   so a mark that comes or goes never changes a row's height, and never moves the newest decode out of view. */
+.heard-me-mark {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  font-weight: 800;
+  line-height: 1;
+  color: var(--accent-ink);
+  background: var(--state-good);
+  border-radius: 3px;
+  padding: 1px 2px;
+}
 /* THE OPEN SPOTTING NETWORK'S SCORE CHIP (components/OsnScoreChip.tsx): a quiet outlined number beside
    the call, in the call's own line; it never sizes the row. Its credit sits under the pane's list, at
    its own height (the list above keeps the pane's spare height), on as many lines as its text needs: the
@@ -20749,6 +20763,19 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   font-size: calc(11px * var(--text-scale));
   color: var(--text-faint);
   text-align: right;
+  /* The number at the right, and #714's mark in the room to its left: with the largest text the mark reaches into
+     the gap before the column, and the number and the message keep their places. */
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 3px;
+}
+/* Room for four digits, so the marks stand under one another beside 780 and 1500 alike. */
+.decode-hz {
+  min-width: 4ch;
+}
+.decode-freq > .heard-me-mark {
+  margin-block: -3px;
 }
 .decode-msg {
   min-width: 0;
@@ -24940,6 +24967,7 @@ button.cq-skiptx1.on {
   color: var(--text-dim);
   border: 1px solid var(--border);
 }
+.sp-need.need-chip,
 .sp-iota.need-chip {
   font-size: calc(9px * var(--text-scale));
   padding: 1px 6px;
@@ -24961,8 +24989,10 @@ button.cq-skiptx1.on {
    ONE line that clips (`overflow: hidden`, for the comment's ellipsis), about 16 px tall, and the
    need-chip pill inline is 18 px: measured in Chrome, it lost its bottom 2 px, border and all.
    One em tall with the 1 px padding the roster's other pills use, it is 14.5 px, and top-aligned
-   its top IS the line's top in any font, so it sits wholly inside and the row keeps its height. */
-.np-why > .need-watch {
+   its top IS the line's top in any font, so it sits wholly inside and the row keeps its height.
+   The need that keeps a worked station on the board (`.sp-need`) stands the same way. */
+.np-why > .need-watch,
+.np-why > .sp-need {
   display: inline-block;
   margin-right: 6px;
   padding-top: 1px;
@@ -25684,6 +25714,10 @@ button.cq-skiptx1.on {
 .or-snr {
   font-weight: 700;
   text-align: right;
+}
+/* In the column's spare left half: the number keeps its place at the right (#714). */
+.or-snr .heard-me-mark {
+  float: left;
 }
 .or-snr.snr-good {
   color: var(--state-good);

@@ -28,7 +28,7 @@ use std::collections::HashMap;
 use serde::Serialize;
 
 use crate::geo::{haversine_km, maidenhead_to_latlon};
-use crate::model::PathSpot;
+use crate::model::{PathSpot, Side};
 
 /// One station a near receiver is copying.
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -92,7 +92,6 @@ pub fn heard_near(
         rx: Vec<String>,
         vhf: bool,
     }
-    let me_call = me_call.to_uppercase();
     let mut by_key: HashMap<(String, &'static str), Acc> = HashMap::new();
     for s in spots {
         if now - s.time > max_age_secs {
@@ -100,7 +99,7 @@ pub fn heard_near(
         }
         let tx = s.tx_call.to_uppercase();
         let rx = s.rx_call.to_uppercase();
-        if tx.is_empty() || tx == me_call || rx == me_call {
+        if tx.is_empty() || s.side(me_call) != Side::Neither {
             continue;
         }
         let Some(rx_ll) = s.rx_grid.as_deref().and_then(maidenhead_to_latlon) else {
@@ -254,6 +253,22 @@ mod tests {
         // The same window with a continent-wide radius admits Boston: the radius is the rule.
         let wide = heard_near(NOW, "KD9TAW", ME, &spots, lim(2000.0, 400.0, 50), 900);
         assert_eq!(wide.rows.len(), 2);
+    }
+
+    /// PSK Reporter's live feed writes the slash in the operator's call as a dot: still their own
+    /// decodes and their own signal, never a station heard nearby.
+    #[test]
+    fn an_operator_with_a_slash_is_no_station_heard_nearby() {
+        for (me, fed) in [("KD9TAW/P", "KD9TAW.P"), ("VE3/KD9TAW", "VE3.KD9TAW")] {
+            let mut spots = vec![spot("EA1XX", "K9NEAR", Some("EN61"), Band::B20, 60)];
+            for own in [me, fed] {
+                spots.push(spot("DL1XX", own, Some("EN52"), Band::B20, 60));
+                spots.push(spot(own, "K9NEAR", Some("EN61"), Band::B20, 60));
+            }
+            let got = heard_near(NOW, me, ME, &spots, lim(500.0, 400.0, 50), 900);
+            let calls: Vec<&str> = got.rows.iter().map(|r| r.call.as_str()).collect();
+            assert_eq!((calls, got.hf_total), (vec!["EA1XX"], 1), "{me}");
+        }
     }
 
     #[test]

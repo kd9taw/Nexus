@@ -241,6 +241,9 @@ export const PER_SURFACE = [
   'nexus.spots.bands',
   'nexus.spots.hiddenModes',
   'nexus.spots.shownModes',
+  // How far back Hide worked reaches (`useRememberedChoice`): kept the same way, by the view, its Pop out and every
+  // pane, Connect's box included (#752).
+  'nexus.spots.workedWindow',
   // Connect's bottom strip height (layout L7): a % of THIS window's grid, like the strips below.
   'nexus.split.connect.strip',
   // The Contest screen's log height and the last contacts' over it: a % of THIS window's screen, like
@@ -628,8 +631,8 @@ const SESSION_SCOPED = [
   // `hiddenModes` in its session copy (`nexus.spots.hiddenModes.connect`), the view's rule, and no
   // follow switch.
   'nexus.spots.followBand',
-  // Hide worked and the window it reaches back over. Session-lived like the filters around them:
-  // on again next launch, which is the default the operator chose.
+  // Hide worked. Session-lived like the filters around it: on again next launch, which is the default the
+  // operator chose. How far back it reaches is remembered (PER_SURFACE).
   'nexus.spots.hideWorked',
   'nexus.spots.licensedOnly',
   'nexus.spots.localOnly',
@@ -639,7 +642,6 @@ const SESSION_SCOPED = [
   'nexus.spots.spotterConts',
   'nexus.spots.spotterEntities',
   'nexus.spots.states',
-  'nexus.spots.workedWindow',
   // The Needed board's search box: the Spots board's, with the same session lifetime. A pane keeps
   // its own copy, `<key>.<filterKey>`.
   'nexus.needed.query',
@@ -723,8 +725,8 @@ const INDIRECT: Record<string, string[]> = {
   // The Spots view's remembered modes and bands, and a cockpit pane's allowed modes and bands under its scope: the
   // hook that keeps them, and the Pop out's hand-off (SpotsPanel's REMEMBERED_FILTERS), which reads the view's
   // copy and writes the window's.
-  'useRememberedList.ts:key': ['nexus.spots.hiddenModes', 'nexus.spots.bands', 'nexus.spots.shownModes'],
-  'components/SpotsPanel.tsx:key': ['nexus.spots.hiddenModes', 'nexus.spots.bands'],
+  'useRememberedList.ts:key': ['nexus.spots.hiddenModes', 'nexus.spots.bands', 'nexus.spots.shownModes', 'nexus.spots.workedWindow'],
+  'components/SpotsPanel.tsx:key': ['nexus.spots.hiddenModes', 'nexus.spots.bands', 'nexus.spots.workedWindow'],
   // Reserved generic pane-grid persistence. Carries NO key today: no `PaneLayoutSpec`
   // literal exists in the tree (Connect composes the pure helpers and persists through its
   // own scoped `nexus.connect.config`). Routed through the scope helper anyway so the next
@@ -1020,9 +1022,11 @@ describe('call sites agree with the classification', () => {
     }
     // The Spots view's remembered lists: each key is passed to the hook, and named in the hand-off's list.
     const spotsBoard = readFileSync(join(SRC, 'components/SpotsPanel.tsx'), 'utf8')
-    for (const k of INDIRECT['useRememberedList.ts:key']) {
+    for (const k of INDIRECT['useRememberedList.ts:key'].filter((k) => k !== 'nexus.spots.workedWindow')) {
       expect(spotsBoard).toContain(`useRememberedList('${k}'`)
     }
+    expect(spotsBoard).toContain("const WORKED_WINDOW = 'nexus.spots.workedWindow'")
+    expect(spotsBoard).toContain('useRememberedChoice<WorkedWindow>(WORKED_WINDOW,')
     expect(spotsBoard).toContain("REMEMBERED_FILTERS: readonly string[] = ['nexus.spots.hiddenModes', 'nexus.spots.bands']")
     // The Needed board's `key`: its own when nobody passes one, the Phone pane's when it does.
     const needed = readFileSync(join(SRC, 'components/NeededPanel.tsx'), 'utf8')

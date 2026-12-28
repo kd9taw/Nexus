@@ -11,6 +11,7 @@ import type { AppSnapshot } from './types'
 import type { LogQuestion } from './features/logAnswers'
 import { t } from './i18n'
 
+const held = vi.hoisted(() => ({ log: [] as unknown[], rev: 1 }))
 const feed = vi.hoisted(() => ({ push: null as null | ((s: unknown) => void), settings: {} as Record<string, unknown> }))
 vi.mock('./api', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>()
@@ -25,7 +26,7 @@ vi.mock('./api', async (importOriginal) => {
       cb({ ...APP_SNAPSHOT, logTick: 1 })
       return () => {}
     }),
-    askLog: vi.fn(async (q: LogQuestion) => (await import('./features/logAnswers.testkit')).answerAs(q, [CONTACT] as never)),
+    askLog: vi.fn(async (q: LogQuestion) => (await import('./features/logAnswers.testkit')).answerAs(q, held.log as never, held.rev)),
     getSettings: vi.fn(async () => feed.settings),
     logOperators: vi.fn(async () => []),
     logActivations: vi.fn(async () => []),
@@ -69,6 +70,8 @@ const pressForm = (label: 'logbook.form.open' | 'logbook.form.close') => fireEve
 const headed = (name: string) => [...document.querySelectorAll('.logbook-row.head [role="columnheader"]')].some((h) => h.textContent?.includes(name))
 
 beforeEach(() => {
+  held.log = [CONTACT]
+  held.rev += 1
   localStorage.clear()
   sessionStorage.clear()
   feed.settings = {}
@@ -555,5 +558,35 @@ describe('two Logbooks open', () => {
     // …and it told the other window.
     await settle()
     expect(localStorage.getItem('nexus.logbook.changed')).toBeTruthy()
+  })
+
+  it('a contact logged while the ✕ of the card asks about unsaved typing: Discard closes it once, onto its own row', async () => {
+    const size = [window.innerWidth, window.innerHeight]
+    const windowIs = ([innerWidth, innerHeight]: number[]) => Object.assign(window, { innerWidth, innerHeight })
+    windowIs([3440, 1300])
+    try {
+      await open()
+      const row = (call: string) => [...document.querySelectorAll<HTMLElement>('.logbook-row:not(.head)')].find((r) => r.textContent?.includes(call))!
+      const card = () => screen.queryByRole('complementary', { name: 'Contact' })
+      act(() => row('DL1ABC').focus())
+      await settle()
+      fireEvent.change(within(card()!).getByLabelText(t('logbook.field.name.label')), { target: { value: 'Hans' } })
+      const x = within(card()!).getByRole('button', { name: 'Close the contact card' })
+      act(() => x.focus())
+      fireEvent.click(x)
+      const discard = await screen.findByRole('button', { name: t('contactCard.discard.confirm') })
+      held.log = [CONTACT, { ...CONTACT, id: 'id-2', call: 'JA1NEW', whenUnix: CONTACT.whenUnix + 9000 }]
+      held.rev += 1
+      await radio({}, { logTick: 2 })
+      await settle()
+      expect(row('JA1NEW'), 'the list moved under the question').toBeTruthy()
+      fireEvent.click(discard)
+      await act(() => new Promise<void>((r) => setTimeout(r, 120)))
+      expect(screen.queryByRole('button', { name: t('contactCard.discard.confirm') }), 'no second question').toBeNull()
+      expect(card(), 'the panel stays closed').toBeNull()
+      expect(document.activeElement).toBe(row('DL1ABC'))
+    } finally {
+      windowIs(size)
+    }
   })
 })
