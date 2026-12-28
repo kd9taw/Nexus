@@ -114,6 +114,9 @@ Otherwise:
    PTT is held", the key is down outside the app: a stuck foot switch, a mic
    button, or a CAT-broker client holding PTT. Nexus deliberately does not
    override a held key.
+3. **Stop the radio's own voice memory at the radio.** If the radio is playing a
+   message from its own voice memory and has stopped answering Nexus, **Stop TX**
+   may not end that message.
 
 If a stuck transmitter survived a **Stop TX**, that is a defect worth reporting —
 say which screen, which control you pressed, and what the transmit strip showed.
