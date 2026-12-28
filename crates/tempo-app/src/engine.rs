@@ -17323,6 +17323,15 @@ impl Engine {
         .flatten()
     }
 
+    /// The radio loop's word that a transmit gate cut the over of the PTT press `nth`, which may
+    /// still be held. ⛔ It is over, as one TX Off dropped is: the gate opening again keys nothing,
+    /// and the screen says to press again.
+    pub fn end_cut_ptt(&mut self, nth: u64) {
+        if self.ptt_presses == nth && (self.manual_ptt || self.broker_ptt) {
+            self.drop_held_ptt(PttDropped::TxOff);
+        }
+    }
+
     /// For tests outside this crate (the radio loop's): what is held now was pressed `by` earlier.
     #[cfg(any(test, feature = "test-util"))]
     pub fn age_held_presses_for_test(&mut self, by: std::time::Duration) {
