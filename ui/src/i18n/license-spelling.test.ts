@@ -3,11 +3,12 @@
 // The app, its messages and the guides wrote the word both ways, sometimes on one screen: "License
 // Class" on one page of Settings and "Licence" on the next. Nexus is written in American English, so
 // this reads every place an operator does (the English catalogue, English names quoted in the other
-// catalogues, the messages the Rust side shows or logs, the guides and the README) and names each
-// text that spells it with a second c.
+// catalogues, the messages the Rust side shows or logs, the guides, the README, the CHANGELOG, the
+// release notes and NOTICE) and names each text that spells it with a second c.
 //
 // Not read, because no operator does: code comments, names in code (`outsideLicence`,
-// 'settings.home.safety.licence'), test code, and the words of others (NOTICE, licenses/).
+// 'settings.home.safety.licence'), test code, and the words of others
+// (licenses/, and the name of a file in another project that NOTICE gives).
 import { describe, it, expect } from 'vitest'
 import { readFileSync, readdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -125,6 +126,14 @@ describe('"license" is spelled the American way', () => {
     expect(pages.length).toBeGreaterThan(30)
     const bad = [...pages, 'README.md', 'MACOS.md', 'src-tauri/resources/hamlib/README.txt'].flatMap((f) => inLines(f, read(f)))
     expect(bad).toEqual([])
+  })
+
+  it('in the CHANGELOG, the release notes and NOTICE', () => {
+    const notes = files('docs', '.md').filter((f) => f.startsWith('docs/RELEASE_NOTES-'))
+    expect(notes.length).toBeGreaterThan(20)
+    // One project names its license file `LICENCE`, and NOTICE gives a file's name as it is.
+    const text = (f: string) => (f === 'NOTICE' ? read(f).replace('`LICENCE`', '') : read(f))
+    expect([...notes, 'CHANGELOG.md', 'NOTICE'].flatMap((f) => inLines(f, text(f)))).toEqual([])
   })
 
   it('reads a message, and not a comment, a name or test code', () => {

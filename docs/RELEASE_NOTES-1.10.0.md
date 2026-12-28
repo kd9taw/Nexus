@@ -44,7 +44,7 @@ sitting down for. Storms now speak up the same way, quietly at G1 and loudly fro
 not repeat themselves while the index wobbles. Nexus tells you; it never touches your radio.
 
 **You can listen anywhere; only transmitting is licensed.** The band dropdowns hid any band
-your licence class cannot transmit on, so a US General could not select 4 m at all — not
+your license class cannot transmit on, so a US General could not select 4 m at all — not
 "listen but not key it", simply gone. Nothing restricts receiving, and your radio tunes there
 regardless. Every band your radios can reach is now listed, with the ones you cannot key marked
 "receive only". Transmitting on them is refused exactly as before. Reported by akhepcat.
