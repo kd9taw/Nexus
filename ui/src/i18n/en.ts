@@ -9446,6 +9446,7 @@ export const EN = {
   'settings.rigControl.detect.pair.keying': '{{cat}} is CAT, {{other}} is keying',
   'settings.rigControl.detect.pair.second': '{{cat}} is CAT, {{other}} is its second port',
   'settings.rigControl.detect.pickThenTest': 'Pick your model, then press {{button}}.',
+  'settings.rigControl.detect.nowCat': 'Keying now goes over CAT. Before: {{before}}.',
   'settings.rigControl.detect.copy': 'Copy USB details',
   'settings.rigControl.detect.copy.hint': 'Copies the USB names and numbers of these devices, and the model an Icom writes in its serial number. Not the serial number, your callsign or any port or file path.',
   'settings.rigControl.detect.copy.done': 'USB details copied.',
@@ -10294,6 +10295,7 @@ export const EN = {
   'setup.rig.autoTest.failed': 'Auto-test failed: {{error}}',
   'setup.rig.model.label': 'Which radio is this?',
   'setup.rig.model.placeholder': 'Pick your rig model…',
+  'setup.rig.model.finishWithout': 'Without a model, {{finish}} saves this port with no radio on it.',
   // The bare model NUMBER an out-of-catalog rig is known by — the number stays a token.
   'setup.rig.model.unnamed': 'Model {{model}}',
   'setup.rig.model.unknownResponder': 'unknown',

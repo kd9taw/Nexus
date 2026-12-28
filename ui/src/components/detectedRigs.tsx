@@ -52,27 +52,44 @@ export const asksForModel = (r: DetectedRig): boolean => r.suggestedModel == nul
 /** The speed of a radio nobody has set one for, as in the backend's settings. */
 export const NEW_RADIO_BAUD = 38400
 
-/** Do the model and speed on the page belong to another radio than the one on `port`? They do when
- * the page had a radio on another port, or on no serial port at all. */
+/** Do the model, speed and keying on the page belong to another radio than the one on `port`? They do
+ * when the page had a radio on another port, or on no serial port at all. That radio's keying line
+ * goes with it, to CAT: left, every transmission would open its port and key it. Never the port of
+ * the line alone: RTS with no port of its own means RTS on the CAT port. */
 export function fromAnotherRadio(port: string, page: { rigConn?: string; serialPort: string }): boolean {
   if ((page.rigConn || 'serial') !== 'serial') return true
   return page.serialPort !== '' && page.serialPort !== port
 }
 
-/** The port a click filled in without a model. `ask` puts the keyboard on the model list. The model
- * is wanted for as long as the page still has that port and no model; until then the CAT test is not
- * offered, and it says why. */
-export function useModelWanted(models: RefObject<HTMLSelectElement | null>) {
-  const [asked, setAsked] = useState<{ port: string } | null>(null)
+const PTT_WORDS: Record<string, () => string> = {
+  rts: () => t('settings.rigControl.ptt.rts'),
+  dtr: () => t('settings.rigControl.ptt.dtr'),
+  vox: () => t('settings.rigControl.ptt.vox'),
+}
+
+/** The port a click filled in, `ask` when without a model: that puts the keyboard on the model list.
+ * The model is wanted for as long as the page still has that port and no model; until then the CAT
+ * test is not offered, and it says why. */
+export function useDetectedPick(models: RefObject<HTMLSelectElement | null>) {
+  const [pick, setPick] = useState<{ port: string; ask: boolean } | null>(null)
   useEffect(() => {
-    if (!asked) return
+    if (!pick?.ask) return
     models.current?.focus({ preventScroll: true })
     models.current?.scrollIntoView?.({ block: 'nearest' })
-  }, [asked, models])
+  }, [pick, models])
+  const onPage = (page: { rigConn?: string; serialPort: string }): boolean =>
+    pick !== null && (page.rigConn || 'serial') === 'serial' && page.serialPort === pick.port
   return {
-    ask: (port: string) => setAsked({ port }),
+    picked: (port: string, ask: boolean) => setPick({ port, ask }),
     wanted: (page: { rigConn?: string; serialPort: string; rigModel?: number }): boolean =>
-      asked !== null && !page.rigModel && (page.rigConn || 'serial') === 'serial' && page.serialPort === asked.port,
+      pick?.ask === true && !page.rigModel && onPage(page),
+    /** The words for keying that is CAT on the page and something else in what is saved; null else. */
+    nowCat: (page: { rigConn?: string; serialPort: string; pttMethod?: string }, saved: string | undefined): string | null => {
+      const before = PTT_WORDS[saved ?? 'vox']
+      return onPage(page) && page.pttMethod === 'cat' && before
+        ? t('settings.rigControl.detect.nowCat', { before: before() })
+        : null
+    },
   }
 }
 

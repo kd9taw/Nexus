@@ -126,7 +126,7 @@ async function openWizard(on: Record<string, unknown> = {}) {
   return () => scan(/Detect my radio/, '.wizard-detect-row')
 }
 async function openSettings(on: Record<string, unknown> = {}) {
-  const held = { ...station, ...on, radios: [{ ...RADIO, ...on }] }
+  const held = { ...station, radios: [{ ...RADIO, ...on }], ...on }
   api.get('getSettings').mockImplementation(async () => structuredClone(held))
   render(
     <SettingsPanel
@@ -351,5 +351,203 @@ describe('a click on a radio whose model is not known', () => {
     expect(sent.length).toBeGreaterThan(0)
     expect(sent.join()).toContain('"serialPort":"COM5"')
     expect(api.get('probeCatPorts')).not.toHaveBeenCalled()
+  })
+})
+
+// WHAT KEYS THE RADIO that a click brings in. The radio set up before may have keyed by a line on a
+// port of its own, and the test and every transmission would then open that port and key that radio.
+const OLD = { serialPort: 'COM9', baud: 115200, rigModel: 3073, rigModelName: 'Icom IC-7300' }
+const STARTS: [name: string, on: Record<string, unknown>, before: string | null][] = [
+  ['nothing set up yet', {}, 'VOX (no keying)'],
+  ['a radio keyed by RTS on COM12', { ...OLD, pttMethod: 'rts', pttSerialPort: 'COM12' }, 'Serial RTS'],
+  ['a radio keyed by RTS on its own CAT port', { ...OLD, pttMethod: 'rts', pttSerialPort: '' }, 'Serial RTS'],
+  ['a radio keyed by DTR on COM12', { ...OLD, pttMethod: 'dtr', pttSerialPort: 'COM12' }, 'Serial DTR'],
+  ['a radio keyed over CAT', { ...OLD, pttMethod: 'cat', pttSerialPort: '' }, null],
+  ['a radio keyed over CAT, COM12 left in the box', { ...OLD, pttMethod: 'cat', pttSerialPort: 'COM12' }, null],
+  ['a radio on VOX', { ...OLD, pttMethod: 'vox', pttSerialPort: '' }, 'VOX (no keying)'],
+]
+/** The serial ports a radio with these settings has opened: its CAT port, and a keying line's own. */
+const opened = (s: Record<string, unknown>) =>
+  [...new Set([s.serialPort, s.pttMethod === 'rts' || s.pttMethod === 'dtr' ? s.pttSerialPort || s.serialPort : s.serialPort])]
+
+describe('what keys the radio that a click brings in', () => {
+  beforeEach(() => {
+    api.get('getRigModels').mockImplementation(async () => [...MODELS, [3011, 'Icom IC-706MKIIG']])
+    api.get('testCat').mockImplementation(async () => ({ ok: true, detail: 'the radio answered' }))
+  })
+  const NOW_CAT = /Keying now goes over CAT\. Before: /
+  const testCat = () => screen.getByRole('button', { name: /Test CAT/ }) as HTMLButtonElement
+  const nothingDone = () => {
+    for (const name of ['probeCatPorts', 'testCat', 'setSettings', 'updateRadioProfile', 'setTune'])
+      expect(api.get(name), name).not.toHaveBeenCalled()
+    for (const f of [onTestCat, onApply, onProveTx]) expect(f).not.toHaveBeenCalled()
+  }
+
+  const SCREENS = {
+    'the Setup wizard': {
+      open: openWizard,
+      click: (row: HTMLElement) => fireEvent.click(row),
+      models: () => screen.getByLabelText(/Which radio is this/) as HTMLSelectElement,
+      /** What is saved once Test CAT is pressed. */
+      test: async (on: Record<string, unknown>) => {
+        fireEvent.click(testCat())
+        await waitFor(() => expect(onTestCat).toHaveBeenCalledTimes(1))
+        return { ...station, ...on, ...(onTestCat.mock.calls[0][0] as object) } as Record<string, unknown>
+      },
+    },
+    Settings: {
+      open: openSettings,
+      click: (row: HTMLElement) => fireEvent.click(within(row).getByRole('button', { name: 'Use this' })),
+      models: () => screen.getByRole('combobox', { name: 'Rig Model' }) as HTMLSelectElement,
+      test: async (on: Record<string, unknown>) => {
+        let held: Record<string, unknown> = { ...station, ...on, radios: [{ ...RADIO, ...on }] }
+        const keep = (o: object) => {
+          held = { ...held, ...o }
+        }
+        api.get('getSettings').mockImplementation(async () => structuredClone(held))
+        api.get('setSettings').mockImplementation(async (n: object) => keep(n))
+        api.get('updateRadioProfile').mockImplementation(async (_id: number, p: object) => keep(p))
+        fireEvent.click(testCat())
+        await waitFor(() => expect(api.get('testCat')).toHaveBeenCalledTimes(1))
+        return held
+      },
+    },
+  }
+
+  for (const [where, s] of Object.entries(SCREENS)) {
+    const pick = async (model: string) => {
+      await waitFor(() => expect(within(s.models()).getByText(/FTDX10/)).toBeTruthy())
+      fireEvent.change(s.models(), { target: { value: model } })
+    }
+    for (const [name, on, before] of STARTS) {
+      it(`${where}: after ${name}: CAT, and the clicked port is the only one opened`, async () => {
+        list('FTDX10')
+        const [row] = await (await s.open(on))()
+        s.click(row)
+        await pick('1042')
+        // Said on the page before anything is saved, and only where it was something else.
+        const said = screen.queryAllByText(NOW_CAT).map(flat)
+        nothingDone()
+        const saved = await s.test(on)
+        expect({ port: saved.serialPort, model: saved.rigModel, ptt: saved.pttMethod, opened: opened(saved), said }).toEqual({
+          port: 'COM5',
+          model: 1042,
+          ptt: 'cat',
+          opened: ['COM5'],
+          said: before ? [`Keying now goes over CAT. Before: ${before}.`] : [],
+        })
+      })
+    }
+
+    it(`${where}: a radio USB names takes the old radio's keying off as well`, async () => {
+      list('IC-7300')
+      const on = { ...OLD, rigModel: 1035, rigModelName: 'Yaesu FT-991', pttMethod: 'rts', pttSerialPort: 'COM12' }
+      const [row] = await (await s.open(on))()
+      s.click(row)
+      expect(screen.getByText(NOW_CAT)).toBeTruthy()
+      nothingDone()
+      const saved = await s.test(on)
+      expect([saved.rigModel, saved.pttMethod]).toEqual([3073, 'cat'])
+      expect(opened(saved)).toEqual([found[0].portName])
+    })
+
+    it(`${where}: CONTROL: the radio already set up on that port keeps its own keying line`, async () => {
+      list('FTDX10')
+      const on = { ...OLD, serialPort: 'COM5', rigModel: 1042, rigModelName: 'Yaesu FTDX10', pttMethod: 'rts', pttSerialPort: 'COM6' }
+      const [row] = await (await s.open(on))()
+      s.click(row)
+      expect(screen.queryByText(NOW_CAT)).toBeNull()
+      const saved = await s.test(on)
+      expect([saved.rigModel, saved.pttMethod, saved.pttSerialPort]).toEqual([1042, 'rts', 'COM6'])
+    })
+  }
+
+  it('Settings: a radio USB names leaves the network connection of the radio before it', async () => {
+    list('IC-7300')
+    const on = { ...OLD, serialPort: '', rigConn: 'network', rigAddr: '127.0.0.1:5002', rigModel: 2036, pttMethod: 'cat' }
+    const [row] = await (await openSettings(on))()
+    SCREENS.Settings.click(row)
+    const saved = await SCREENS.Settings.test(on)
+    expect([saved.rigConn, saved.serialPort, saved.rigModel]).toEqual(['serial', found[0].portName, 3073])
+  })
+
+  it('Settings: a second click keeps the RTS picked since the first, and Discard brings the old keying back', async () => {
+    list('FTDX10')
+    const [row] = await (await openSettings({ ...OLD, pttMethod: 'dtr', pttSerialPort: 'COM12' }))()
+    const ptt = () => screen.getByRole('combobox', { name: 'PTT Method' }) as HTMLSelectElement
+    SCREENS.Settings.click(row)
+    expect(ptt().value).toBe('cat')
+    fireEvent.change(ptt(), { target: { value: 'rts' } })
+    expect(screen.queryByText(NOW_CAT)).toBeNull()
+    SCREENS.Settings.click(row)
+    expect(ptt().value).toBe('rts')
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
+    expect(ptt().value).toBe('dtr')
+    expect((document.querySelector('[data-setting=pttSerialPort]') as HTMLInputElement).value).toBe('COM12')
+    expect(screen.queryByText(NOW_CAT)).toBeNull()
+  })
+
+  it('the Setup wizard: a radio CAT cannot key asks how it is keyed, and never takes the old radio’s line', async () => {
+    list('FTDX10')
+    const [row] = await (await openWizard({ ...OLD, pttMethod: 'rts', pttSerialPort: 'COM12' }))()
+    fireEvent.click(row)
+    await waitFor(() => expect(within(SCREENS['the Setup wizard'].models()).getByText(/IC-706/)).toBeTruthy())
+    fireEvent.change(SCREENS['the Setup wizard'].models(), { target: { value: '3011' } })
+    const group = screen.getByRole('group', { name: 'How does your interface key the radio?' })
+    const pressed = within(group).getAllByRole('button').filter((b) => b.getAttribute('aria-pressed') === 'true')
+    expect(pressed.map(flat)).toEqual([])
+    expect((screen.getByRole('button', { name: /Next/ }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('the Setup wizard: says what Finish does without a model, and hides the old radio’s answer', async () => {
+    list('FTDX10')
+    render(
+      <SetupWizard
+        settings={structuredClone({ ...station, ...HELD }) as never}
+        radio={{ catOk: true, catDetail: '14.074 MHz', rxLevel: 0, txEnabled: false } as never}
+        onApply={onApply}
+        onTestCat={onTestCat as never}
+        onProveTx={onProveTx}
+        onSkip={vi.fn()}
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: /Next/ }))
+    const [row] = await scan(/Detect my radio/, '.wizard-detect-row')
+    const health = () => flat(screen.getByRole('status', { name: 'Setup health' }))
+    const WITHOUT = 'Without a model, Finish saves this port with no radio on it.'
+    expect(health(), 'CONTROL: the radio in use answers').toContain('Rig responding')
+    expect(screen.queryByText(WITHOUT)).toBeNull()
+    fireEvent.click(row)
+    expect(screen.getAllByText(WITHOUT)).toHaveLength(1)
+    expect(health()).toContain('Rig untested')
+    await waitFor(() => expect(within(SCREENS['the Setup wizard'].models()).getByText(/FTDX10/)).toBeTruthy())
+    fireEvent.change(SCREENS['the Setup wizard'].models(), { target: { value: '1042' } })
+    expect(screen.queryByText(WITHOUT)).toBeNull()
+    expect(health(), 'still the old radio until this one is tested').toContain('Rig untested')
+    fireEvent.click(testCat())
+    await waitFor(() => expect(health()).toContain('Rig responding'))
+  })
+
+  it('Settings: a radio that is not in use: only its page changes, and the sentence names its button', async () => {
+    list('FTDX10')
+    const one = { ...RADIO, ...OLD, id: 0, name: 'Radio 1', pttMethod: 'rts', pttSerialPort: 'COM12' }
+    const two = { ...RADIO, id: 1, name: 'Radio 2' }
+    const held = { ...station, ...one, activeRadio: 0, radios: [one, two] }
+    const rows = await openSettings(held)
+    fireEvent.click(await screen.findByRole('button', { name: /Edit/ }))
+    const [row] = await rows()
+    SCREENS.Settings.click(row)
+    expect(screen.getAllByText('Pick your model, then press Apply.').length).toBeGreaterThan(0)
+    await waitFor(() => expect(within(SCREENS.Settings.models()).getByText(/FTDX10/)).toBeTruthy())
+    fireEvent.change(SCREENS.Settings.models(), { target: { value: '1042' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
+    await waitFor(() => expect(api.get('updateRadioProfile')).toHaveBeenCalled())
+    for (const [id, p] of api.get('updateRadioProfile').mock.calls) {
+      expect(id).toBe(1)
+      expect(p).toMatchObject({ serialPort: 'COM5', rigModel: 1042, pttMethod: 'cat' })
+    }
+    for (const [n] of api.get('setSettings').mock.calls)
+      expect((n as { radios?: unknown[] }).radios?.[0] ?? one).toMatchObject({ serialPort: 'COM9', pttMethod: 'rts', pttSerialPort: 'COM12' })
+    expect(api.get('testCat'), 'the radio in use is not asked').not.toHaveBeenCalled()
   })
 })

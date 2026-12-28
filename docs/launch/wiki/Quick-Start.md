@@ -113,7 +113,8 @@ computer. What you see depends on the radio:
 - **A Yaesu with two ports** (FTDX10, FT-991A, FT-710 class) shows as *"Looks like a
   Yaesu, model not known"* with *"COM5 is CAT, COM6 is keying"*. One click takes
   the CAT port and opens nothing. Pick your model from the dropdown, then press
-  **Test CAT**, which stays greyed until you do.
+  **Test CAT**, which stays greyed until you do. Without a model, **Finish** saves
+  the port with no radio on it.
 - **A bridge-chip cable** (CH340, FTDI, CP210x, or Prolific reporting only "USB
   Serial") can't tell Nexus what radio is on the far end, or whether it is a radio
   at all, and the row says so. It fills the port
@@ -122,6 +123,9 @@ computer. What you see depends on the radio:
   download link. This click opens nothing either: pick your model, then press
   **Test CAT**. It looks for the radio on the chosen port only, at other speeds
   too if yours does not answer.
+- **Changing from another radio?** The one you click is keyed over CAT, not by the
+  old radio's RTS or DTR line or its VOX, and the step says so. If you key through a
+  cable of its own, choose RTS or DTR again afterwards in Settings ▸ Radio.
 - **A FlexRadio on the LAN** shows up as *"FLEX-6400 on the network"*. One click
   configures the WSJT-X-proven path — CAT through the SmartSDR CAT app on this PC
   (`127.0.0.1:5002`, slice A) — and offers a **⚡ Pair DAX audio** button for the

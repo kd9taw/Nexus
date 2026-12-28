@@ -7,7 +7,7 @@ import { JS8_UNJOINABLE_GROUPS } from '../js8Vocab'
 import { js8CqTextRefused } from '../js8Compose'
 import { confirmDialog } from '../confirm'
 import { DraftNumberInput } from './DraftNumberInput'
-import { asksForModel, CopyUsbDetails, detectedName, detectedPair, detectedRows, detectedSide, fromAnotherRadio, isLikeness, NEW_RADIO_BAUD, offersCat, useModelWanted } from './detectedRigs'
+import { asksForModel, CopyUsbDetails, detectedName, detectedPair, detectedRows, detectedSide, fromAnotherRadio, isLikeness, NEW_RADIO_BAUD, offersCat, useDetectedPick } from './detectedRigs'
 import { JtdxDecoderFields } from './JtdxDecoderFields'
 import { checkRigForm, blocks, netRigctlSerialPort, dataModePickerShown, APRS_DATA_FM_MODELS, ICOM_LAN_MODELS, NATIVE_CIV_MODELS, NO_CAT_PTT_TRANSCEIVERS, nativeCivBlockedReason, civAddrFieldShown, parseCivAddr, type RigCheck } from '../rigFormChecks'
 import {
@@ -1242,7 +1242,7 @@ export function SettingsPanel({
   const [detecting, setDetecting] = useState(false)
   const [catTesting, setCatTesting] = useState(false)
   const rigModelRef = useRef<HTMLSelectElement>(null)
-  const modelAsk = useModelWanted(rigModelRef)
+  const detectedPick = useDetectedPick(rigModelRef)
   const [catResult, setCatResult] = useState<CatTestResult | null>(null)
   // Seconds into a port Auto-test, null when none runs. It waits for each throwaway rigctld to
   // listen, so a port nothing answers on takes over a minute: a counting line says it is working.
@@ -2681,16 +2681,19 @@ export function SettingsPanel({
     if (!form) return
     markDirty()
     const baud = r.suggestedModel != null ? baudForRig(r.suggestedModel, form.baud) : null
+    const radio = r.interfaceName == null
+    const another = radio && fromAnotherRadio(r.portName, form)
     const applied = {
       ...form,
       ...(r.suggestedModel != null
         ? { rigModel: r.suggestedModel, rigModelName: r.suggestedModelName ?? '' }
         : {}),
       // The port is known and the model is not: a model and speed from another radio go.
-      ...(asksForModel(r) ? { rigConn: 'serial' } : {}),
-      ...(asksForModel(r) && fromAnotherRadio(r.portName, form)
-        ? { rigModel: 0, rigModelName: '', baud: NEW_RADIO_BAUD }
-        : {}),
+      ...(asksForModel(r) && another ? { rigModel: 0, rigModelName: '', baud: NEW_RADIO_BAUD } : {}),
+      // So does its connection, and what keyed it (`fromAnotherRadio`). A page with no radio yet
+      // stands on VOX, which would leave the new one not keyed at all.
+      ...(radio ? { rigConn: 'serial' } : {}),
+      ...(another || (radio && !form.rigModel && form.pttMethod === 'vox') ? { pttMethod: 'cat' } : {}),
       serialPort: r.portName,
       // Pair RX from the capture list, TX from the OUTPUT list — the rig's CODEC enumerates under
       // different names per direction on Windows, so reusing the input name for audioOut sent TX
@@ -2710,6 +2713,7 @@ export function SettingsPanel({
     }
     formRef.current = applied
     setForm(applied)
+    detectedPick.picked(r.portName, asksForModel(r) && !applied.rigModel)
     if (r.interfaceName) {
       // A cable, not a radio: tell the operator the one thing still missing.
       pushToast(
@@ -2725,7 +2729,6 @@ export function SettingsPanel({
       // keying port too. The words stand beside Test CAT (`modelWanted`).
       setCatResult(null)
       setRigFilter(r.looksLike?.length === 1 ? r.looksLike[0] : '')
-      modelAsk.ask(r.portName)
     } else {
       pushToast(
         t('settings.detect.applied.review', {
@@ -3915,8 +3918,12 @@ export function SettingsPanel({
           return rigFilterTokens.every((t) => hay.includes(t))
         })
   // A port filled in by Detect that waits for its model, and the words that say so.
-  const modelWanted = modelAsk.wanted(form)
-  const pickThenTest = t('settings.rigControl.detect.pickThenTest', { button: t('settings.saving.applyTest') })
+  const modelWanted = detectedPick.wanted(form)
+  // The button's own words: a radio that is not in use is saved, not asked.
+  const pickThenTest = t('settings.rigControl.detect.pickThenTest', {
+    button: editingOtherRadio ? t('settings.saving.apply') : t('settings.saving.applyTest'),
+  })
+  const nowCat = detectedPick.nowCat(form, savedRef.current?.pttMethod)
   // The chosen rig is never filtered out of its own picker: a <select> whose value matches no
   // option displays the FIRST one instead, so the form would read as a different radio than
   // it holds. Counted separately from the matches, so the announcement stays honest.
@@ -5663,6 +5670,11 @@ export function SettingsPanel({
               {modelWanted && (
                 <span className="cat-result na" role="status">
                   {pickThenTest}
+                </span>
+              )}
+              {nowCat && (
+                <span className="cat-result na" role="status">
+                  {nowCat}
                 </span>
               )}
               {(() => {

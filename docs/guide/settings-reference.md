@@ -434,8 +434,13 @@ Its split, its scope source and **Receive audio on this computer** reach no radi
   pick yours in **Rig Model**, also when it is another make. A radio you have
   already set up has your own name for it. When the model isn't known, **Use this**
   fills in the port, clears the model and speed of a radio you had on another port,
-  and opens nothing: pick your model, then press **Apply and test**. Until you
-  apply, the radio you had stays as it was, and **Discard** brings it back.
+  and opens nothing: pick your model, then press **Apply and test** (**Apply** for
+  a radio that is not in use). The keying goes to CAT too, for every radio you
+  choose here in place of one on another port, so the old radio's keying port is
+  not opened; the page says what it was before. If you key through a cable of its
+  own, choose RTS or DTR again in **PTT Method** and check **PTT Serial Port**.
+  Until you apply, the radio you had stays as it was, and **Discard** brings it
+  back.
 - **Copy USB details** — copies the USB names and numbers of the devices listed,
   and the model an Icom writes in its serial number. Not the serial number, your
   callsign or any port or file path. Nothing is sent anywhere.
