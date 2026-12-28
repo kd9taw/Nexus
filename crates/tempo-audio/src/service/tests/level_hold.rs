@@ -1409,6 +1409,101 @@ fn choosing_a_mode_with_a_limit_turns_no_radio_up() {
     }
 }
 
+/// What brings a limit into force without a mode being chosen: AM picked in Phone, a picture, a limit typed in
+/// Settings. Gives back the limit.
+fn a_limit_starts(s: &mut Scene, by: &str) -> f32 {
+    match by {
+        "AM" => s.eng().request_sideband_override(Some("AM")),
+        "a picture" => {
+            let mut e = s.eng();
+            e.set_tx_enabled(true);
+            e.sstv_send(vec![0.1; 48_000], "Robot36".into()).unwrap();
+        }
+        _ => s.limits(Some(0.5), Some(0.5)),
+    }
+    if by == "AM" {
+        0.25
+    } else {
+        0.5
+    }
+}
+
+/// ⛔ NOR DOES A LIMIT THAT STARTS IN ANY OTHER WAY: the radio turned down to 10 % at its own knob stays there,
+/// also behind the picture. CONTROL: one above the limit comes down to it, and one that cannot
+/// say its power, or reads out 0 %, gets the limit.
+#[test]
+fn no_limit_that_starts_within_a_mode_turns_a_radio_up() {
+    for model in [FT991, 1042] {
+        for by in ["AM", "a picture", "Settings"] {
+            for (knob, says) in [(0.1, "it"), (0.9, "it"), (0.1, "0 %"), (0.1, "nothing")] {
+                let mut s = Scene::just_started(model);
+                s.keep_power(false);
+                s.radio().stack.clear();
+                s.radio().mute_about_its_power = says == "nothing";
+                s.limits(None, Some(0.5));
+                s.run(6_000.0);
+                s.eng().set_rf_power(0.8);
+                s.run(3_000.0);
+                s.radio().power = knob;
+                s.radio().says_zero = says == "0 %";
+                s.radio().log.clear();
+                s.run(3_000.0);
+                assert_eq!(s.on_radio().0, knob, "premise: left alone");
+                let limit = a_limit_starts(&mut s, by);
+                s.run(8_000.0);
+                let then = if says == "it" { knob.min(limit) } else { limit };
+                let what = format!("{model}, {by}, on {knob}, says {says}");
+                assert_eq!(s.on_radio().0, then, "{what}: {:?}", s.power_writes());
+                s.none_above(then, &what);
+                if (by, knob) == ("a picture", 0.1) {
+                    assert_eq!(s.radio().carriers, [knob], "{what}: on the air");
+                }
+                s.none_into_a_key();
+            }
+        }
+    }
+}
+
+/// THE SLIDER STILL SENDS WHAT IT SAYS under such a limit, up to it, on a radio that stayed lower.
+#[test]
+fn the_slider_moves_a_radio_that_stayed_under_a_limit() {
+    for by in ["AM", "Settings"] {
+        let mut s = Scene::with_levels(1042);
+        s.keep_power(false);
+        s.radio().stack.clear();
+        s.eng().set_rf_power(0.8);
+        s.run(3_000.0);
+        s.radio().power = 0.1;
+        s.run(3_000.0);
+        let limit = a_limit_starts(&mut s, by);
+        s.run(3_000.0);
+        for (slider, then) in [(0.2, 0.2), (0.9, limit), (0.05, 0.05)] {
+            s.eng().set_rf_power(slider);
+            s.run(3_000.0);
+            assert_eq!(s.on_radio().0, then, "{by}, slider {slider}");
+        }
+    }
+}
+
+/// …NOR WITH THE SWITCH ON: a radio turned down at its own knob since the power was set stays there.
+#[test]
+fn with_the_switch_on_a_limit_turns_no_radio_up_either() {
+    for by in ["AM", "a picture", "Settings", "FT8"] {
+        let mut s = Scene::with_levels(FT991);
+        s.radio().stack.clear();
+        s.limits(None, Some(0.3));
+        s.radio().power = 0.1;
+        s.run(3_000.0);
+        if by == "FT8" {
+            s.ft8_on_20m();
+        } else {
+            a_limit_starts(&mut s, by);
+        }
+        s.run(8_000.0);
+        assert_eq!(s.on_radio().0, 0.1, "{by}: {:?}", s.power_writes());
+    }
+}
+
 /// ANOTHER RADIO'S POWER is never sent to one with its switch on: not at the change of radio, not on
 /// the next band, and not after a change there and back. A power set after the change holds.
 #[test]

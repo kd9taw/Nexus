@@ -766,7 +766,9 @@ settings.
   CW and Digital; blank = full power. FT8/FT4/RTTY run ~100% duty cycle, so
   capping Digital (e.g. 30%) protects your finals and any amplifier. The rig is
   brought down to the cap the moment you enter a capped mode, not only when you
-  touch the power slider. When you change to another radio in Nexus, that radio is brought
+  touch the power slider. A radio you turned down below the cap at its own knob stays
+  there; one that cannot say its power is set to the cap, or to your slider where that is
+  lower. When you change to another radio in Nexus, that radio is brought
   down once Nexus has read its power; one that cannot say its power (a TS-590S, a TS-2000 or
   a K2, for example) is sent nothing until you move the slider, or choose a mode more than a
   few seconds after the change. So set its power before you transmit.

@@ -14121,11 +14121,7 @@ impl Engine {
             self.rf_power_own |= self.rf_power.is_none()
                 && (self.rig_rf_power.is_some() || self.tune_left_at.is_some());
             let under = self.rf_power_under(ceiling);
-            // ⛔ Never up: a radio last read lower stays there (0.02 for rounding, and 0 % is no reading).
-            let lower = |p: &f32| *p > ZERO_RF_POWER && *p + 0.02 < under;
-            let lower = self.rig_rf_power.filter(lower);
-            self.rf_power_own |= lower.is_some();
-            self.rf_power = Some(lower.unwrap_or(under));
+            self.limit_rf_power(under);
         }
         // Explicit operating-section entry → the (current band, new mode) memory cell
         // FIRST: the dial the operator was on the last time they ran this mode on this
@@ -15712,6 +15708,16 @@ impl Engine {
         let left = self.tune_left_at.as_ref().map(|(p, _)| *p);
         let known = self.effective_rf_power().or(left);
         known.unwrap_or(ceiling).min(ceiling)
+    }
+
+    /// A limit in force puts the commanded power on `limit`.
+    ///
+    /// ⛔ NEVER UP: a radio last read lower stays there (0.02 for rounding, and 0 % is no reading).
+    fn limit_rf_power(&mut self, limit: f32) {
+        let lower = |p: &f32| *p > ZERO_RF_POWER && *p + 0.02 < limit;
+        let lower = self.rig_rf_power.filter(lower);
+        self.rf_power_own |= lower.is_some();
+        self.rf_power = Some(lower.unwrap_or(limit));
     }
 
     /// The radio in use cannot read its power out, so no reading is waited for any more: the next mode
@@ -17873,7 +17879,8 @@ impl Engine {
     /// clamped the commanded value but never re-asserted against the rig's actual level. Enforcement
     /// only ever LOWERS power, so it is safe-direction. Called each radio-loop tick.
     ///
-    /// A commanded level above the ceiling is brought down to it too, whatever the rig reads:
+    /// A commanded level above the ceiling is brought down to it too, or to what the rig reads
+    /// where that is lower:
     /// the ceiling is the radio in use's own caps, so a switch onto a radio capped lower, or a
     /// cap lowered in Settings, would otherwise leave the last radio's level to be commanded
     /// until something was read back from this one.
@@ -17881,7 +17888,7 @@ impl Engine {
         let ceiling = self.active_power_ceiling();
         let mut force = false;
         if self.rf_power.is_some_and(|p| p > ceiling) {
-            self.rf_power = Some(ceiling);
+            self.limit_rf_power(ceiling);
             force = true;
         }
         if ceiling < 1.0 {
