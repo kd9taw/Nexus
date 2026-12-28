@@ -1327,7 +1327,8 @@ mod unread {
     /// How long after `from` the program unkeyed, waiting up to `limit`.
     fn off_after(seen: &Mutex<Seen>, from: Instant, limit: Duration) -> Option<Duration> {
         while from.elapsed() < limit {
-            if let Some(at) = lock(seen).unkeyed {
+            let unkeyed = lock(seen).unkeyed;
+            if let Some(at) = unkeyed {
                 return Some(at.saturating_duration_since(from));
             }
             thread::sleep(Duration::from_millis(2));
