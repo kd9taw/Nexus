@@ -84,6 +84,16 @@ describe('the Moon on the Rotor pane', () => {
     expect(api.stopRotator).not.toHaveBeenCalled()
   })
 
+  it('says so when the rotator did not take the Stop', async () => {
+    api.getMoonStatus.mockImplementation(() => Promise.resolve({ ...UP, track: FOLLOWING }))
+    api.stopSatTrack.mockImplementation(() => Promise.reject('no answer'))
+    render(<RotorPane />)
+    fireEvent.click(await screen.findByRole('button', { name: t('rotor.pane.moon.stop') }))
+    await waitFor(() =>
+      expect(toast.pushToast).toHaveBeenCalledWith(t('rotor.stop.failed', { error: 'no answer' }), 'error'),
+    )
+  })
+
   it('says why it holds: the Moon below the horizon, an azimuth-only rotator, a rotator that stopped answering', async () => {
     const cases: [MoonTrack, string][] = [
       [{ ...FOLLOWING, state: 'belowHorizon' }, t('rotor.pane.moon.below')],

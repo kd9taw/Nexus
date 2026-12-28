@@ -303,6 +303,14 @@ describe('what a screen reader hears, and the sound', () => {
     await nextPoll()
     expect(heard.turnEarcon.mock.calls.length, 'a hold makes no sound').toBe(1)
   })
+
+  it('spoken by Nexus itself (#637), your turn is not said by a screen reader as well', async () => {
+    heard.turnEarcon.mockReturnValueOnce(true)
+    read = { turn: YOUR_TURN }
+    render(cockpit({ turnSound: true }))
+    await nextPoll()
+    expect([heard.turnEarcon.mock.calls.length, heard.announce.mock.calls]).toEqual([1, []])
+  })
 })
 
 /** A contest running, for the contest sets (the ILQP: an exchange with a report). */

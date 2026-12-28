@@ -357,6 +357,9 @@ impl Lane {
             stand_down: self.context.transmit.generation(),
             starts_voided: self.context.voided.generation(),
         });
+        // And the moment of a press that moves or stops the rotator: by the time a thread is free, a
+        // STOP pressed at the shack could be the older one.
+        let press = crate::rotor_press::arriving(&call.cmd);
         // ⛔ Then the Stops that overtook it: one pressed after this start that reached the shack
         // first, by the road or ahead of it on the link. Read after the generation, as each Stop is
         // noted before it moves the generation, so no Stop falls between the two reads.
@@ -388,7 +391,8 @@ impl Lane {
                     if let Some(afar) = afar {
                         bind(&mut args, afar);
                     }
-                    let ran = run(&context.runner, &cmd, args);
+                    let ran =
+                        crate::rotor_press::arrived_at(press, || run(&context.runner, &cmd, args));
                     if starts {
                         context.present_after(&cmd);
                     }

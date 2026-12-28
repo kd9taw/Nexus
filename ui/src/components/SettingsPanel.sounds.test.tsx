@@ -9,7 +9,7 @@
 // trip, because a control the panel shows but never writes looks like one that works until the
 // next launch.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, cleanup, fireEvent, waitFor, act } from '@testing-library/react'
+import { render, screen, cleanup, fireEvent, waitFor, act, within } from '@testing-library/react'
 import { saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
@@ -176,13 +176,37 @@ describe('the Alert sounds section in Settings (#637)', () => {
     for (const sound of [...CUES, ...ALERTS]) expect(section.contains(tone(sound)), sound).toBe(true)
   })
 
+  it('says when a sound goes out on the air without a press on the "?", which the other text needs', async () => {
+    await openSounds()
+    expect(screen.getByText(/How the alert sounds and the cues play/).closest('[hidden]'), 'control: behind the "?"').not.toBeNull()
+    expect(screen.getByText(/Any sound here can go out on the air/).closest('[hidden]')).toBeNull()
+  })
+
+  it.each(['file', 'voice'])('says how long and how often on the air right under a sound as soon as it is set to %s', async (choice) => {
+    await openSounds()
+    const more = () => screen.queryByText(/A file with pauses can key it again after each pause/)
+    expect(more()).toBeNull()
+    fireEvent.change(tone('CQ calls'), { target: { value: choice } })
+    expect(more()?.closest('[hidden]')).toBeNull()
+    expect(more()?.closest('.settings-field')?.contains(tone('CQ calls')), 'under the menu just used').toBe(true)
+    // Once on the page, under the first such sound (`more` fails on two).
+    fireEvent.change(tone('My call'), { target: { value: choice } })
+    expect(more()?.closest('.settings-field')?.contains(tone('My call'))).toBe(true)
+    fireEvent.change(tone('My call'), { target: { value: 'standard' } })
+    expect(more()?.closest('.settings-field')?.contains(tone('CQ calls'))).toBe(true)
+    fireEvent.change(tone('CQ calls'), { target: { value: 'low' } })
+    expect(more()).toBeNull()
+  })
+
   it('shows the sounds as they always were from a settings file that has never heard of them', async () => {
     await openSounds()
     expect(volume().value, 'an old settings file changed the volume').toBe('100')
     for (const sound of ALERTS) expect(beep(sound).getAttribute('aria-checked'), sound).toBe('true')
     for (const sound of [...CUES, ...ALERTS]) {
       expect(tone(sound).value, sound).toBe('standard')
-      expect(Array.from(tone(sound).options, (o) => o.value)).toEqual(['standard', 'low', 'high', 'bright', 'buzzer'])
+      expect(Array.from(tone(sound).options, (o) => o.value)).toEqual(
+        ['standard', 'low', 'high', 'bright', 'buzzer', 'file', ...(sound === 'Decode-batch tick' ? [] : ['voice'])],
+      )
     }
   })
 
@@ -228,6 +252,76 @@ describe('the Alert sounds section in Settings (#637)', () => {
     expect((await save()).soundTones).toEqual({ myCall: 'high', logPrompt: 'buzzer' })
     fireEvent.change(tone('My call'), { target: { value: 'standard' } })
     expect((await save()).soundTones).toEqual({ logPrompt: 'buzzer' })
+  })
+
+  it('a file of the operator\'s own: chosen, tested, saved under its sound', async () => {
+    const section = await openSounds()
+    const button = (name: string) => within(section).queryByRole('button', { name })
+    expect(button('Choose a WAV file for My call'), 'not before it is asked for').toBeNull()
+    fireEvent.change(tone('My call'), { target: { value: 'file' } })
+    expect(within(section).getByText('No file chosen')).toBeTruthy()
+    expect(button('Test the sound for My call'), 'nothing to test yet').toBeNull()
+    api.get('pickJs8SoundFile').mockImplementation(() => Promise.resolve('C:\\Sounds\\call.wav'))
+    fireEvent.click(button('Choose a WAV file for My call')!)
+    expect(await within(section).findByText('call.wav')).toBeTruthy()
+    api.get('alertSoundSamples').mockImplementation(() => Promise.resolve({ rate: 8000, samples: [1] }))
+    fireEvent.click(button('Test the sound for My call')!)
+    await waitFor(() => expect(api.get('alertSoundSamples')).toHaveBeenLastCalledWith('C:\\Sounds\\call.wav'))
+    // Each change saves itself a moment later, so the two may come in one save or in two.
+    await clickSave()
+    const saved = () => Object.assign({}, ...api.get('setSettings').mock.calls.map((c) => c[0])) as Record<string, unknown>
+    await waitFor(() => expect(saved().soundFiles).toEqual({ myCall: 'C:\\Sounds\\call.wav' }))
+    expect(saved().soundTones).toEqual({ myCall: 'file' })
+  })
+
+  it('cancelling the file picker changes nothing', async () => {
+    stored = { soundTones: { cq: 'file' }, soundFiles: { cq: '/s/cq.wav' } }
+    const section = await openSounds()
+    fireEvent.click(within(section).getByRole('button', { name: 'Choose a WAV file for CQ calls' }))
+    await waitFor(() => expect(api.get('pickJs8SoundFile')).toHaveBeenCalled())
+    expect(within(section).getByText('cq.wav')).toBeTruthy()
+  })
+
+  it('a spoken sound can be tested and needs no file', async () => {
+    const section = await openSounds()
+    fireEvent.change(tone('My call'), { target: { value: 'voice' } })
+    expect(within(section).queryByRole('button', { name: 'Choose a WAV file for My call' })).toBeNull()
+    api.get('alertSpeechSamples').mockImplementation(() => Promise.resolve({ rate: 8000, samples: [1] }))
+    fireEvent.click(within(section).getByRole('button', { name: 'Test the sound for My call' }))
+    expect((await save()).soundTones).toEqual({ myCall: 'voice' })
+    await waitFor(() => expect(api.get('alertSpeechSamples')).toHaveBeenLastCalledWith('Calling you', 'en'))
+  })
+
+  it('on a computer driving the station a file is not chosen here; the voice is', async () => {
+    stored = { stationOnlySettings: ['soundFiles'], soundTones: { cq: 'file' } }
+    const section = await openSounds()
+    expect(tone('CQ calls').value).toBe('file')
+    expect(within(section).queryByRole('button', { name: 'Choose a WAV file for CQ calls' })).toBeNull()
+    const option = (v: string) => Array.from(tone('My call').options).find((o) => o.value === v)!
+    expect([option('file').disabled, option('voice').disabled]).toEqual([true, false])
+  })
+
+  // Spoken or a file there is the standard tone (alertClips.ts), so the menu says it over the two, before one is
+  // chosen, and a line under the menu while one is.
+  it('the menu says that a file and the voice play the standard tone on a computer driving a station', async () => {
+    const HERE = 'Plays the standard tone on this computer'
+    const under = (sound: string) =>
+      Array.from(tone(sound).querySelectorAll('optgroup')).map((g) => [g.label, ...Array.from(g.querySelectorAll('option')).map((o) => o.value)])
+    const line = (sound: string) => tone(sound).closest('.settings-field')!.querySelector('[data-standard-here]')?.textContent ?? null
+    stored = { soundTones: { cq: 'voice' } }
+    await openSounds()
+    expect([under('CQ calls'), line('CQ calls')], 'at the station').toEqual([[], null])
+    cleanup()
+    api.get('clientStatus').mockImplementation(() => Promise.resolve({ station: 'shack', phase: 'live', reason: null } as never))
+    stored = { stationOnlySettings: ['soundFiles'], soundTones: { cq: 'voice', decodeTick: 'file' } }
+    await openSounds()
+    await waitFor(() => expect(line('CQ calls')).toBe(HERE))
+    expect(line('Decode-batch tick')).toBe(HERE)
+    expect(line('My call'), 'not of a built-in tone').toBeNull()
+    for (const sound of [...ALERTS, ...CUES]) {
+      expect(under(sound), sound).toEqual([[HERE, 'file', ...(sound === 'Decode-batch tick' ? [] : ['voice'])]])
+    }
+    expect(tone('CQ calls').selectedOptions[0].text).toBe('Spoken')
   })
 
   it('shows what a settings file stores, and keeps an entry it does not know', async () => {

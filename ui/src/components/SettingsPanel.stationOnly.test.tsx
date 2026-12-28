@@ -32,7 +32,7 @@ const NOT_ON_THE_FORM = [
 
 // The station-only settings whose control is drawn at the station alone: from afar the row says
 // "Set at the station" and there is no control at all, not even a read-only one.
-const DRAWN_AT_THE_STATION_ONLY = ['tciServerTx', 'js8SoundFiles']
+const DRAWN_AT_THE_STATION_ONLY = ['tciServerTx', 'js8SoundFiles', 'soundFiles']
 
 const SOURCES = import.meta.glob(['./*.tsx', '!./*.test.tsx'], {
   query: '?raw',
@@ -189,7 +189,7 @@ describe('settings set at the station', () => {
   })
 
   it('at the station, each is editable and says nothing', async () => {
-    const { found, said } = await controls({})
+    const { found, said } = await controls({ soundTones: { myCall: 'file' } })
     expect(found.size, 'CONTROL: the controls are found').toBeGreaterThan(30)
     expect(said.size, 'nothing says "Set at the station" at the station').toBe(0)
     // What is drawn at the station alone is drawn there, and checked below like every other.

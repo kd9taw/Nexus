@@ -1057,13 +1057,9 @@ function DetachedPanelBody({ panel }: { panel: string }) {
           // The bar above is this window's clock; Connect's header draws none of its own.
           hostBar
           onPoint={
-            // Same rotator gate as App (model-launched rotctld OR external host). This failure
-            // IS still swallowed — but that is a gap, not a constraint. A detached window has a
-            // toast host: `DetachedShell` mounts `<Toasts/>`, and `onWorkSpot` above reports a
-            // failed hunt through it. Nothing has been wired to report a failed point yet.
-            (settings?.rotatorModel ?? 0) > 0 || settings?.rotatorHost?.trim()
-              ? (call) => void pointRotatorAtCall(call).catch(() => {})
-              : undefined
+            // Same rotator gate as App (model-launched rotctld OR external host), and a point that
+            // fails says so here too.
+            (settings?.rotatorModel ?? 0) > 0 || settings?.rotatorHost?.trim() ? lentPoint : undefined
           }
         />
       </DetachedShell>

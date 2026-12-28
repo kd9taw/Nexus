@@ -87,8 +87,8 @@ describe('an az/el rotator (a G-5500 on its GS-232B)', () => {
     await waitFor(() => expect(elBox()).not.toBeNull())
     type(elBox()!, '30')
     await waitFor(() => expect(api.pointRotatorElevation).toHaveBeenCalledWith(30))
-    // A satellite track is halted first, exactly as a bearing does, or its next tick undoes it.
-    expect(api.stopSatTrack).toHaveBeenCalled()
+    // One command, as a bearing is: the station halts a satellite track as part of it.
+    expect(api.stopSatTrack).not.toHaveBeenCalled()
     // …and shows where it was sent while the mast is on its way, as the bearing does.
     expect(screen.queryByText('→ EL 30°')).not.toBeNull()
     expect(api.pointRotator).not.toHaveBeenCalled()

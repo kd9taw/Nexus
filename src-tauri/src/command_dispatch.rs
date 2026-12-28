@@ -344,6 +344,8 @@ pub(crate) fn keep_the_shacks_transmit_settings(
     // station, by someone who can hear it.
     save.js8_sound_files.clone_from(&shack.js8_sound_files);
     save.js8_sound_device.clone_from(&shack.js8_sound_device);
+    // The files the station's own screen plays for its alerts, chosen at the station too.
+    save.sound_files.clone_from(&shack.sound_files);
 }
 
 /// What one radio's edit from afar may not change ([`SETTINGS_FROM_AFAR`]): its PTT method and
@@ -707,6 +709,7 @@ pub(crate) const STATION_ONLY_SETTINGS: [&str; 66] = [
     "tqslPath",
     "js8SoundFiles",
     "js8SoundDevice",
+    "soundFiles",
     "cloudlogUrl",
     "fdJoinAddr",
     "icomLanHost",
@@ -1063,8 +1066,8 @@ fn profiles_with_station_settings(text: &str, shack: Option<&String>) -> Option<
     serde_json::to_string(&profiles).ok()
 }
 
-/// The saved profiles `text` without the shack's JS8 sound files: paths on the shack's disk, which
-/// never go to a computer driving it (it plays the built-in tones). A save from afar puts each back
+/// The saved profiles `text` without the shack's JS8 and alert sound files: paths on the shack's disk,
+/// which never go to a computer driving it (it plays the built-in tones). A save from afar puts each back
 /// as the shack's profile of that name holds it ([`profiles_with_station_settings`]). `None` when
 /// `text` does not read here as a list.
 fn profiles_without_sound_files(text: &str) -> Option<String> {
@@ -1072,6 +1075,7 @@ fn profiles_without_sound_files(text: &str) -> Option<String> {
     for profile in &mut profiles {
         if let Some(settings) = profile.get_mut("settings").and_then(Value::as_object_mut) {
             settings.remove("js8SoundFiles");
+            settings.remove("soundFiles");
         }
     }
     serde_json::to_string(&profiles).ok()

@@ -3171,6 +3171,10 @@ fn the_alert_is_the_one_event_that_crosses_and_both_screens_use_its_name() {
         "the parks newly on the air"
     );
     assert!(
+        lib.contains("windows.emit(alert::EVENT, raised)"),
+        "what alert::raise raises"
+    );
+    assert!(
         include_str!("../../../ui/src/useStationAlerts.ts").contains("listen<RaisedAlert>('alert'"),
         "the screen listens for them by this name"
     );
@@ -4152,12 +4156,17 @@ fn a_settings_save_from_afar_keeps_the_js8_sound_files_and_output() {
     let device = |s: &mut tempo_app::settings::Settings| {
         s.js8_sound_device = "USB Audio CODEC".into();
     };
+    let alert_files = |s: &mut tempo_app::settings::Settings| {
+        s.sound_files
+            .insert("myCall".into(), r"\\elsewhere\share\call.wav".into());
+    };
     for (name, change) in [
         (
             "js8SoundFiles",
             &files as &dyn Fn(&mut tempo_app::settings::Settings),
         ),
         ("js8SoundDevice", &device),
+        ("soundFiles", &alert_files),
     ] {
         for station in [shack.clone(), tempo_app::settings::Settings::default()] {
             let mut asked = station.clone();
@@ -4612,12 +4621,12 @@ fn a_profile_saved_from_afar_keeps_every_station_only_setting() {
 }
 
 /// ⛔ No path on the station's disk crosses to a computer driving it: a saved profile read from
-/// afar carries none of the station's JS8 sound files. CONTROL: the rest of the profile goes as it
+/// afar carries none of the station's JS8 or alert sound files. CONTROL: the rest of the profile goes as it
 /// was.
 #[test]
 fn a_saved_profile_carries_no_station_sound_file_toward_afar() {
     let shack_profiles = json!([
-        { "name": "Home", "settings": { "js8SoundFiles": { "cq": "/home/op/sounds/cq.wav" }, "mygrid": "EN52" } },
+        { "name": "Home", "settings": { "js8SoundFiles": { "cq": "/home/op/sounds/cq.wav" }, "soundFiles": { "myCall": "/home/op/sounds/call.wav" }, "mygrid": "EN52" } },
     ])
     .to_string();
     let shack = map(&[("nexus.profiles", shack_profiles.as_str())]);
@@ -4625,7 +4634,7 @@ fn a_saved_profile_carries_no_station_sound_file_toward_afar() {
     let text = read["nexus.profiles"]
         .as_str()
         .expect("the profiles are read");
-    assert!(!text.contains("cq.wav"), "from afar: {text}");
+    assert!(!text.contains(".wav"), "from afar: {text}");
     let profiles: Value = serde_json::from_str(text).unwrap();
     assert_eq!(profiles[0]["settings"].get("js8SoundFiles"), None);
     assert_eq!(
@@ -4645,6 +4654,7 @@ fn a_profile_saved_at_the_shack_comes_back_whole_through_a_save_from_afar() {
         clublog_api_key: "FAKE-HOME-KEY-0003".into(),
         tqsl_path: "C:\\TrustedQSL\\tqsl.exe".into(),
         js8_sound_files: [("cq".to_string(), "C:\\Sounds\\cq.wav".to_string())].into(),
+        sound_files: [("cq".to_string(), "C:\\Sounds\\my-cq.wav".to_string())].into(),
         ..Default::default()
     })
     .unwrap();

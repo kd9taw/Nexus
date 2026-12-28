@@ -423,6 +423,7 @@ export const SETTING_PLACES: Record<keyof Settings, Place | 'yours' | 'kept'> = 
   soundLogPrompt: at('alert-sounds', 'settings.accessibility.logPromptSound.label'),
   soundVolumePct: at('alert-sounds', 'settings.sounds.volume.label'),
   soundTones: at('alert-sounds', 'settings.sounds.legend'),
+  soundFiles: at('alert-sounds', 'settings.sounds.legend'),
   alertMyCallSound: at('alert-sounds', 'settings.sounds.legend'),
   alertNewSound: at('alert-sounds', 'settings.sounds.legend'),
   alertCqSound: at('alert-sounds', 'settings.sounds.legend'),
