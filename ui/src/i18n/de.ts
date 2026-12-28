@@ -5962,7 +5962,7 @@ export const DE: PartialCatalog = {
   "needed.search.placeholder": "Rufzeichen · DXCC · Betriebsart · Band · Freq. suchen…  (PA* geht)",
   "needed.search.label": "Bedarf durchsuchen",
   "needed.filters.states.aria": "Angezeigte US-Bundesstaaten",
-  "needed.filter.state.title": "Nur Bedarf aus {{state}} anzeigen",
+  "needed.filter.states.title": "US-Bundesstaaten der Stationen, die gerade in der Liste stehen.",
   "needed.filter.privileges.title": "Bedarf ausblenden, auf dem die eigene Lizenzklasse nicht senden darf (Einstellungen ▸ Sie). Gespotteter und dekodierter Bedarf ist ohnehin schon auf Ihre Rechte beschränkt, daher blendet dies vor allem Park- und Gipfelaktivierungen aus. Offene Klasse blendet nichts aus.",
   "needed.filter.local.title": "Die Bedarfsliste zeigt nur Spots, die auf Ihrem Kontinent gehört wurden, daher ist dies hier kein Schalter: Ein Cluster- oder Skimmer-Spot wird nur zum Bedarf, wenn ihn jemand auf Ihrem Kontinent gehört hat (auf VHF: zwei Empfänger in Ihrer Nähe). Solange Ihr Rufzeichen unter Einstellungen ▸ Sie nicht eingetragen ist, kennt Nexus Ihren Kontinent nicht und lässt diese Spots durch. Empfangsberichte zählen von Empfängern in Ihrer Nähe oder dort, wo Ihr eigenes Signal gehört wird; eigene Dekodierungen gelten als hier gehört. Park- und Gipfelaktivierungen erscheinen so, wie ihre Programme sie melden. Für den weltweiten Feed: das Spots-Board.",
   "needed.popOut.label": "⧉ Abdocken",

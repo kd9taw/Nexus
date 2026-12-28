@@ -3688,7 +3688,7 @@ export const EN = {
   'needed.search.placeholder': 'Search call · entity · mode · band · freq…  (PA* works)',
   'needed.search.label': 'Search needs',
   'needed.filters.states.aria': 'US states shown',
-  'needed.filter.state.title': 'Show only {{state}} needs',
+  'needed.filter.states.title': 'States of the stations on the board now.',
   'needed.filter.privileges.title':
     'Hide the needs you may not transmit to under your license class (Settings ▸ You). Spotted and decoded needs are already limited to your privileges, so this mostly hides park and summit activations. Open class hides nothing.',
   'needed.filter.local.title':
@@ -8381,7 +8381,7 @@ export const EN = {
     "{{rsgb}} is asked about the locator squares nearest you, not every one this radius reaches, so the machines in <b>{{squares}}</b> are {{hearham}}'s alone.",
   'program.rsgb.beyond.route':
     "{{rsgb}} is asked about the locator squares at the start of this route, not every one it crosses, so the machines in <b>{{squares}}</b> are {{hearham}}'s alone.",
-  // A route asks RepeaterBook about nine states at most. `{{rb}}` and `{{hearham}}` are the two
+  // A route asks RepeaterBook about 14 states at most. `{{rb}}` and `{{hearham}}` are the two
   // directories' own names and `{{states}}` a list of 2-letter state codes: tokens.
   'program.route.rbBeyond':
     "{{rb}} is asked about the states at the start of this route, not every one it crosses, so the machines in <b>{{states}}</b> are {{hearham}}'s alone. Search the rest of the trip as a route of its own.",
