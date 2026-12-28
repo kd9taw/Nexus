@@ -94,6 +94,9 @@ const PANE = `(() => {
   const long = root.closest('.pane-frame').querySelector('.pane-title-long'), lr = long.getBoundingClientRect(), more = long.lastElementChild.getBoundingClientRect(), nm = long.firstElementChild.getBoundingClientRect()
   const more2 = more.top >= lr.bottom - 1 ? 'gone' : more.right <= lr.right + 0.5 ? 'whole' : 'CUT'
   const title = nm.right <= lr.right + 0.5 && nm.bottom <= lr.bottom + 1 && long.firstElementChild.textContent === 'RADEV2' ? more2 : 'NAME CUT'
+  // The status dot stands beside its sentence, never on a line of its own.
+  const dot = root.querySelector('.fdv-dot').getBoundingClientRect(), said = root.querySelector('.fdv-status strong').getBoundingClientRect()
+  if (dot.bottom <= said.top || dot.top >= said.bottom) cut.push('DOT ALONE')
   return { title, status: whole(root.querySelector('.fdv-status')), signal: whole(root.querySelector('[role="meter"]')), cut, over, wide: root.scrollWidth > root.clientWidth + 1, body: Math.round(body.height), need: root.scrollHeight }
 })()`
 const MODES = `(() => {
