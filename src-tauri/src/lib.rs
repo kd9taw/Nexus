@@ -58409,7 +58409,6 @@ fn set_repeaterbook_token(token: String) -> Result<(), String> {
     entry
         .set_password(token.trim())
         .map_err(|e| format!("couldn't save to the system keychain: {e}"))?;
-    with_directory_tries(rb_token_saved);
     conn_log("RepeaterBook", "ok", "API token saved to the OS keychain");
     Ok(())
 }
@@ -58492,12 +58491,6 @@ fn rb_stop(tries: &mut DirectoryTries, why: &RbFailure, now: i64) {
 
 fn rb_waits(tries: &DirectoryTries, now: i64) -> bool {
     directory_waits(tries, RB_LIMITED, now) || directory_waits(tries, RB_REFUSED, now)
-}
-
-/// A token was saved: what the one before it, or none, was refused is asked again at once. A 429's
-/// wait stays, since that is about how often this PC asks.
-fn rb_token_saved(tries: &mut DirectoryTries) {
-    tries.retain(|query, _| query == RB_LIMITED || query.starts_with("rsgb_"));
 }
 
 /// One search row: one MACHINE after the merge (propagation::repeaters::merge_nearby), as the
@@ -58666,7 +58659,7 @@ fn search_rows(machines: Vec<propagation::repeaters::Machine>) -> Vec<RepeaterSe
 /// - **RepeaterBook** (US origins): state exports — through the operator's own token when one
 ///   is stored, else through the Nexus proxy (rb.hamradiotools.io, the centralized model: the
 ///   app token lives server-side only). Cached TTL 7d, per-state throttle, stale cache on
-///   failure/429; a refusal or a second failure ends the requests, for every state ([`rb_stop`]).
+///   failure/429; a refusal or two failures running end the requests, for every state ([`rb_stop`]).
 ///   Its rows stay on this PC: they reach this panel and nothing else.
 /// - **hearham**: every search (one global feed, cached 7d), the floor under the others. Only a
 ///   payload that reads as its list is cached ([`hearham_list`]); when it cannot be read while
@@ -58736,8 +58729,9 @@ fn search_directories(
         let mut fetches: Vec<rpt::StateFetch> = Vec::new();
         let mut last_err = String::new();
         // No further state is asked for at 2: a refusal is that at once; a request that only
-        // failed counts one, so one state's passing error does not cost the others, and a server
-        // that hangs costs two waits of 30 s, not one per state.
+        // failed counts one, and a state that answers sets it back to 0. So a state's own error
+        // does not cost the others unless the next one asked fails too, and a server that hangs
+        // costs two waits of 30 s, not one per state.
         let mut failures = if dirs.rb_waits(now) { 2 } else { 0 };
         for st in &states {
             let cache_name = format!("rb_{st}.json");
@@ -58760,6 +58754,7 @@ fn search_directories(
                 match fetched {
                     Ok(b) => {
                         dirs.store(&cache_name, &b);
+                        failures = 0;
                         Some((b, now, false))
                     }
                     Err(e) => {
@@ -58769,7 +58764,9 @@ fn search_directories(
                         } else {
                             2
                         };
-                        if failures >= 2 {
+                        // Without a token it was the Nexus proxy that failed, and the first
+                        // token added after that is not to wait.
+                        if failures >= 2 && !token.is_empty() {
                             dirs.rb_stop(&e);
                         }
                         // Failure/429/dormant proxy → serve whatever cache exists, stale.
@@ -59181,6 +59178,8 @@ mod repeater_search_tests {
         repeaterbook: Result<String, RbFailure>,
         /// RepeaterBook's answer to the first state asked, when it is not `repeaterbook`'s.
         first: RefCell<Option<RbFailure>>,
+        /// The states RepeaterBook never answers for, whatever `repeaterbook` says.
+        down: &'static [&'static str],
         proxy: Result<String, RbFailure>,
         rsgb: Result<String, String>,
         /// Every directory query fetched, in order.
@@ -59200,6 +59199,7 @@ mod repeater_search_tests {
                 hearham: hearham.map(str::to_string).map_err(str::to_string),
                 repeaterbook: Err(other("RepeaterBook: not asked in this test")),
                 first: RefCell::new(None),
+                down: &[],
                 proxy: Err(other("RepeaterBook: this build has no proxy client key")),
                 rsgb: Err("RSGB: not reachable in this test".into()),
                 fetched: RefCell::new(Vec::new()),
@@ -59276,6 +59276,9 @@ mod repeater_search_tests {
         fn repeaterbook(&self, token: &str, state_id: &str) -> Result<String, RbFailure> {
             assert_eq!(token, self.token, "the stored token, as stored");
             self.fetched.borrow_mut().push(format!("rb {state_id}"));
+            if self.down.contains(&state_id) {
+                return Err(timed_out());
+            }
             match self.first.take() {
                 Some(e) => Err(e),
                 None => self.repeaterbook.clone(),
@@ -59480,17 +59483,30 @@ mod repeater_search_tests {
         assert_eq!(pc.asked(), 2);
     }
 
-    /// A corrected token is used at once, not after the wait the refused one earned; a 429 still
-    /// holds, whatever token is stored.
+    /// Two states RepeaterBook always fails for cost those two and not the twelve others: a state
+    /// that answered in between says that it does answer.
     #[test]
-    fn a_saved_token_is_tried_at_once_but_not_against_a_429() {
-        for (why, asked) in [(TOKEN_REJECTED, 2), (RbFailure::RateLimited(0), 1)] {
-            let pc = Fixture::with_token(Err(why.clone()));
-            pc.search(EN52).expect("a search");
-            rb_token_saved(&mut pc.tries.borrow_mut());
-            pc.search(EN52).expect("with the new token");
-            assert_eq!(pc.asked(), asked, "{why}");
+    fn two_states_always_down_do_not_keep_the_others_away() {
+        let mut pc = Fixture::with_token(Ok(RB_EXPORT.into()));
+        pc.down = &["25", "44"];
+        for i in 0..10 {
+            pc.now.set(NOW + i * 1000);
+            let r = pc.route(BOSTON, Some(ORLANDO)).expect("a route");
+            assert_eq!(r["missingStates"], serde_json::json!(["MA", "RI"]), "{i}");
         }
+    }
+
+    /// Without a token the Nexus proxy is asked, and its failures say nothing about RepeaterBook:
+    /// a first token added after such a search does not wait.
+    #[test]
+    fn a_first_token_does_not_wait_for_the_proxys_failures() {
+        let mut pc = Fixture::new(Ok(HEARHAM_EN52));
+        pc.search(EN52).expect("a search without a token");
+        pc.token = "rbuapp_test".into();
+        pc.repeaterbook = Ok(RB_EXPORT.into());
+        let r = pc.search(BOSTON).expect("another place, with the token");
+        assert!(pc.asked() > 0, "RepeaterBook is not asked");
+        assert_eq!(r["missingStates"], serde_json::json!([]));
     }
 
     /// With a token stored and no state read, the panel is told which states are missing, now and

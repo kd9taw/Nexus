@@ -86,10 +86,10 @@ points at your radius and filters by distance locally — a search on a state li
 gets the neighbouring state too, rather than half a circle of results. Around
 Rhode Island and Delaware, which are smaller than a locator square, it pulls
 every state in that square. If RepeaterBook says it is asked too often,
-refuses your token, or does not answer for two states, Nexus asks it for
-nothing more for 15 minutes, or longer when RepeaterBook says so, and names
-the states missing from the list. A token you save in the meantime is tried
-at once, unless RepeaterBook said it was asked too often. Shared
+refuses your token, or does not answer for two states in a row, Nexus asks
+it for nothing more for 15 minutes, or longer when RepeaterBook says so, and
+names the states missing from the list. A token you save in the meantime is
+tried after that wait. Shared
 RepeaterBook access for every Nexus user is pending RepeaterBook's approval:
 until it is granted that path answers 503 and the search falls through to
 hearham, which is why an install with no token is a hearham install. hearham is
