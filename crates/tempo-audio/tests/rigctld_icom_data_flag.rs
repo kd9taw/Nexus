@@ -14,7 +14,7 @@
 //! `NEXUS_RIGCTLD=/path/to/rigctld` picks the binary.
 
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpListener;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -149,6 +149,12 @@ impl Drop for Daemon {
 /// A `Rig` on a real `rigctld -m 3046` on the fake radio, its dial read once. `None` = no daemon.
 fn station(fault: Fault) -> Option<(Daemon, Rig, Arc<Mutex<Radio>>)> {
     let bin = common::require_daemon("rigctld", "NEXUS_RIGCTLD")?;
+    // Hamlib 4.5 switches this radio's DATA itself, and opens an Icom at `host:port` over UDP.
+    let version = Command::new(&bin).arg("--version").output().unwrap().stdout;
+    if String::from_utf8_lossy(&version).contains("Hamlib 4.5.") {
+        eprintln!("rigctld_icom_data_flag: Hamlib 4.5 sends the DATA flag itself, not run");
+        return None;
+    }
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let radio_addr = listener.local_addr().unwrap().to_string();
     let radio = fake_ic746pro(listener, fault);
@@ -164,15 +170,12 @@ fn station(fault: Fault) -> Option<(Daemon, Rig, Arc<Mutex<Radio>>)> {
     );
     let addr = format!("127.0.0.1:{port}");
     let ready = Instant::now() + Duration::from_secs(15);
-    while TcpStream::connect(&addr).is_err() {
-        assert!(Instant::now() < ready, "rigctld never listened on {addr}");
-        std::thread::sleep(Duration::from_millis(50));
-    }
     let mut rig = Rig::rigctld(&addr);
     rig.set_civ_data_flag(Some(ADDR));
     let mut freq = None;
     while freq.is_none() && Instant::now() < ready {
         freq = rig.read_freq().ok();
+        std::thread::sleep(Duration::from_millis(50));
     }
     assert_eq!(freq, Some(14_074_000), "control: the dial through rigctld");
     radio.lock().unwrap().heard.clear();
