@@ -10105,7 +10105,7 @@ impl RadioLoop {
         let waiting: Vec<_> = (eng.held_presses())
             .filter(|p| match p.key {
                 KeyAsked::Ptt => ![self.ptt_went_out, self.ptt_overtaken].contains(&Some(p.nth)),
-                KeyAsked::Tune => !(self.tuning_keyed && self.tune_press == p.nth),
+                KeyAsked::Tune => self.tune_press != p.nth,
                 _ => true,
             })
             .map(|p| {
@@ -22898,16 +22898,11 @@ impl RadioLoop {
                 eng.note_stops();
                 // ⛔ One held once another radio is in use is for that one: here it reads as let go of.
                 let ptt = eng.manual_ptt() && !self.radio_left();
-                // ⛔ An over a lock cuts is over: held on, it does not key again when the lock opens.
-                let press = eng.ptt_presses();
-                if !eng.manual_ptt() && !self.radio_left() && self.ptt_went_out == Some(press) {
-                    eng.end_cut_ptt(press);
-                }
                 // A split asked for since this tick began goes out first: the press waits a tick.
                 let split_first = self.applied.is_omnirig() && eng.split_request_pending();
                 (
                     ptt,
-                    press,
+                    eng.ptt_presses(),
                     eng.ptt_must_be_pressed_again(),
                     eng.rf_power_to_command(),
                     split_first,
@@ -22916,10 +22911,6 @@ impl RadioLoop {
             // Asked on every pass: a press let go takes its line with it.
             let waits = self.ptt_waits_for_a_new_press(engine, rig, held, press, again);
             let ptt = held && !waits;
-            // Let go of and pressed again since the last look, it goes on under the key it has.
-            if ptt && self.manual_ptt_applied {
-                self.ptt_went_out = Some(press);
-            }
             // A KEY is refused while the loop doesn't own the operator's radio
             // ([`Self::may_key`]) — during a deferred switch `rig` is the OUTGOING radio, and
             // under the Test-CAT hold it is a control-less `Rig::vox()` that would report a
@@ -24398,9 +24389,6 @@ impl RadioLoop {
         let tune_press = eng.tune_presses();
         if self.tuning_keyed && self.tune_press != tune_press {
             is_tuning = false;
-        } else if self.tuning_keyed && !is_tuning && !self.radio_left() {
-            // ⛔ A lock cut it: held on, it does not key again when the lock opens.
-            eng.end_tune(tune_press);
         }
         // Operator-configurable auto-release (WSJT-X "Tune after t s"), floored at 1 s and
         // CLAMPED to the MAX_TUNE_MS hard ceiling.

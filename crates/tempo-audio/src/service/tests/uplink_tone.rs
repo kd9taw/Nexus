@@ -1819,7 +1819,8 @@ impl Pass {
 
 /// ⛔ A RADIO THAT NEVER ANSWERS ONE OF THE QUESTIONS HOLDS A KEY UP AT EVERY BIRD, for about seven
 /// seconds: until then nobody knows that the tone is not on VFO B. That press is dropped with the words
-/// that the tone is the operator's to set on the CAT line, and the next one goes out at once.
+/// that the tone is the operator's to set on the CAT line, and the next one goes out at once, with that
+/// line still there. A tone the radio takes later clears it.
 #[test]
 fn a_radio_that_never_answers_holds_the_key_until_the_tone_is_said_to_be_by_hand() {
     let scene = |ask: &'static str| {
@@ -1834,10 +1835,22 @@ fn a_radio_that_never_answers_holds_the_key_until_the_tone_is_said_to_be_by_hand
             assert!(after.as_millis() < 9_000, "{ask}, {}: {after:?}", bird.0);
             assert!(said.starts_with(&by_hand(tone)), "{ask}: {said}");
             s.engine.lock().unwrap().set_tx_enabled(true);
-            let (keyed, after, _) = s.key_or_drop();
+            let (keyed, after, said) = s.key_or_drop();
             assert!(keyed && after.as_millis() < 2_500, "{ask}: {after:?}");
+            assert!(
+                said.starts_with(&by_hand(tone)),
+                "still there, {ask}: {said}"
+            );
             assert_eq!(s.radio.lock().unwrap().keys.last().unwrap().0, bird.1);
         }
+        // It answers again: the next bird's tone is taken, and the line is gone.
+        s.radio.lock().unwrap().fault = None;
+        s.pick(PO101, FM);
+        s.engine.lock().unwrap().set_tx_enabled(true);
+        let (keyed, _, said) = s.key_or_drop();
+        let key = *s.radio.lock().unwrap().keys.last().unwrap();
+        assert!(keyed && key == (PO101.1, 1413), "{ask}: {key:?}");
+        assert!(!said.contains("by hand"), "gone, {ask}: {said}");
     };
     std::thread::scope(|t| {
         for ask in ["w IF", "w OI", "w TX"] {

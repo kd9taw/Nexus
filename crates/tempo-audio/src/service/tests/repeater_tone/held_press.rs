@@ -226,38 +226,3 @@ fn every_lock_over_a_waiting_press_leaves_its_ten_seconds_alone() {
 }
 
 const SAME_BAND_DIAL: u64 = 146_940_000;
-
-/// ⛔ AN OVER THAT A LOCK CUTS DOES NOT COME BACK BY ITSELF, with or without a satellite, whatever line the PTT
-/// is on: the licence shuts and opens again under a PTT or a Tune still held.
-#[test]
-fn an_over_the_licence_cuts_needs_a_new_press() {
-    let mut back = Vec::new();
-    for tune in [false, true] {
-        for own_line in [false, true] {
-            let what = format!("tune {tune}, own line {own_line}");
-            let mut s = on_a_ready_radio();
-            if own_line {
-                s.own_line = true;
-                s.rig.set_ptt_mode(PttMode::Vox);
-            }
-            let on = |s: &Scene| s.state.manual_ptt_applied || s.state.tuning_keyed;
-            set(&s, tune, true);
-            s.steps_of(10, 20.0);
-            assert!(on(&s), "scene: on the air, {what}");
-            s.engine.lock().unwrap().set_license_class("novice");
-            s.steps_of(3, 20.0);
-            assert!(!on(&s), "scene: cut, {what}");
-            s.engine.lock().unwrap().set_license_class("extra");
-            s.steps_of(50, 20.0);
-            if on(&s) {
-                back.push(what.clone());
-            }
-            set(&s, tune, false);
-            s.steps_of(5, 20.0);
-            set(&s, tune, true);
-            s.steps_of(10, 20.0);
-            assert!(on(&s), "a new press, {what}");
-        }
-    }
-    assert!(back.is_empty(), "on the air again: {back:?}");
-}

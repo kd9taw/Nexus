@@ -517,10 +517,6 @@ handed to you, so the antenna stays where you left it.
   ten seconds of the press, or is dropped in the same way. An FT-991 keyed by
   RTS or DTR on its CAT port is not copied either: set the tone by hand there
   too.
-- **An over that a lock cuts needs a new press.** If transmit locks while you
-  are on the air (the uplink is lost, for instance), the over ends. When the
-  lock opens, a PTT or Tune you still hold does not key again: let go and press
-  again.
 
 ### Where does the bird list come from, and what does a bird's status mean?
 

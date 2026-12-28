@@ -247,65 +247,6 @@ fn the_press_after_a_tone_that_failed_goes_out() {
     assert_eq!(keys.first().map(|k| k.0), Some(PO101.1));
 }
 
-/// ⛔ AN OVER THAT A LOCK CUTS IS OVER. The PTT or Tune still held does not key again by itself when the
-/// lock opens, however soon; a new press does.
-#[test]
-fn an_over_cut_by_a_lock_does_not_come_back_by_itself() {
-    let run = |tune: bool, shut_for: u64, twice: bool| {
-        let what = format!("tune {tune}, shut for {shut_for}, pressed twice {twice}");
-        let mut s = Pass::new(FT991);
-        s.pick(SO50_FM, FM);
-        s.go(12);
-        s.engine.lock().unwrap().set_tx_enabled(true);
-        press(&s, tune, true);
-        s.live_for(Duration::from_millis(600));
-        if twice {
-            // So fast that the loop never sees it let go of.
-            press(&s, tune, false);
-            press(&s, tune, true);
-            s.live_for(Duration::from_millis(600));
-        }
-        assert!(s.radio.lock().unwrap().keyed, "scene: on the air, {what}");
-        s.engine.lock().unwrap().set_license_class("novice");
-        s.live_for(Duration::from_millis(shut_for));
-        assert!(!s.radio.lock().unwrap().keyed, "scene: cut, {what}");
-        let keys = s.radio.lock().unwrap().keys.len();
-        s.engine.lock().unwrap().set_license_class("extra");
-        s.live_for(Duration::from_millis(1_500));
-        let now = s.radio.lock().unwrap().keys.len();
-        println!("{what}: {} more keys", now - keys);
-        let more = now - keys;
-        if !tune {
-            let said = s.engine.lock().unwrap().snapshot().radio.audio_error;
-            let said = said.unwrap_or_default();
-            assert!(said.contains("press it again"), "{what}: {said:?}");
-        }
-        press(&s, tune, false);
-        s.live_for(Duration::from_millis(300));
-        let keys = s.radio.lock().unwrap().keys.len();
-        s.engine.lock().unwrap().set_tx_enabled(true);
-        press(&s, tune, true);
-        s.live_for(Duration::from_millis(600));
-        let again = s.radio.lock().unwrap().keys.len() - keys;
-        (what, more, again)
-    };
-    std::thread::scope(|t| {
-        let shut = [300, 2_000];
-        let runs: Vec<_> = shut
-            .into_iter()
-            .flat_map(|ms| [false, true].map(|tune| (tune, ms)))
-            .flat_map(|(tune, ms)| [false, true].map(|twice| (tune, ms, twice)))
-            .map(|(tune, ms, twice)| t.spawn(move || run(tune, ms, twice)))
-            .collect::<Vec<_>>()
-            .into_iter()
-            .map(|r| r.join().unwrap())
-            .collect();
-        let back: Vec<_> = runs.iter().filter(|r| r.1 != 0).collect();
-        assert!(back.is_empty(), "keyed again: {back:?}");
-        assert!(runs.iter().all(|r| r.2 == 1), "a new press: {runs:?}");
-    });
-}
-
 /// ⛔ A message queued is no younger than a press: one of the voice keyer's goes out within ten seconds of
 /// being sent, with the tone, or it is dropped and said, whichever question the radio leaves
 /// unanswered, and with SPLIT switched off and on again under it. The reason for each wait changes on
