@@ -3380,8 +3380,9 @@ mod tests {
     }
 
     /// ⛔ STOP TX LANDS BETWEEN THE SPLIT WRITES, NOT AFTER THEM ALL. A radio at 300 ms a split write,
-    /// Stop TX pressed 400 ms into the over's key-time writes (counted without the engine's lock,
-    /// which the over holds): the write in flight finishes, nothing more is sent, and nothing keys.
+    /// Stop TX pressed as the radio gets the second of the over's key-time writes (counted without the
+    /// engine's lock, which the over holds): the write in flight finishes, nothing more is sent, and
+    /// nothing keys.
     /// The over is back within one write's time of the press.
     #[test]
     fn stop_tx_during_the_split_writes_keys_nothing_and_lands_within_one_write() {
@@ -3396,8 +3397,13 @@ mod tests {
         rig.set_slow_transport(true);
         let eng = rig_split_cq_at(750.0);
         let stop = eng.stop_tx_handle();
+        let writes = log.clone();
         let press = std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(400));
+            let began = std::time::Instant::now();
+            while writes.lock().unwrap().len() < 2 {
+                assert!(began.elapsed().as_secs() < 10, "no second write");
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
             stop.press();
             std::time::Instant::now()
         });
