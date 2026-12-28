@@ -13,6 +13,7 @@ import { act, cleanup, fireEvent, render } from '@testing-library/react'
 
 vi.mock('../../../api', async (importOriginal) => (await import('../widgets.api.testkit')).widgetApi(await importOriginal<Record<string, unknown>>()))
 
+import * as api from '../../../api'
 import { WIDGETS, WIDGET_CATALOG, widgetById } from '../registry'
 import { COCKPIT_WIDGETS } from '../cockpitWidgets'
 import { RADIO_WIDGETS } from '../radio/radioWidgetEntries'
@@ -120,6 +121,21 @@ describe('every FT widget renders alone, from the stores', () => {
     })
     for (let i = 0; i < 4; i++) await act(async () => {})
     expect(drawn).toBe(html(direct.container))
+  })
+
+  // #714: a pane that is not told its band and mode marks nobody, and nothing else on it looks wrong.
+  it('the station that reported hearing me is marked in each pane of a board', async () => {
+    resetWidgetStores(FULL_LENT, FULL_FEEDS, FULL_FT)
+    const { band, tier } = FULL_FT.roster
+    const asBefore = vi.mocked(api.getGettingOut).getMockImplementation()!
+    vi.mocked(api.getGettingOut).mockResolvedValue({ count: 0, maxKm: 0, reports: [], marks: [{ call: 'K1CW', band: band!, mode: tier, time: Math.floor(Date.now() / 1000) - 60, snr: -14 }] })
+    for (const id of ['callRoster', 'bandActivity', 'rxfreq']) {
+      const { container, unmount } = await renderWidgetAlone(id)
+      for (let i = 0; i < 4; i++) await act(async () => {})
+      expect(container.querySelectorAll('.heard-me-mark'), id).toHaveLength(1)
+      unmount()
+    }
+    vi.mocked(api.getGettingOut).mockImplementation(asBefore)
   })
 
   it('the decode windows keep their rows in the window’s history across a remount', async () => {

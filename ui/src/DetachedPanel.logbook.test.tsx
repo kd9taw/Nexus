@@ -11,6 +11,7 @@ import type { AppSnapshot } from './types'
 import type { LogQuestion } from './features/logAnswers'
 import { t } from './i18n'
 
+const held = vi.hoisted(() => ({ log: [] as unknown[], rev: 1 }))
 const feed = vi.hoisted(() => ({ push: null as null | ((s: unknown) => void), settings: {} as Record<string, unknown> }))
 vi.mock('./api', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>()
@@ -25,7 +26,7 @@ vi.mock('./api', async (importOriginal) => {
       cb({ ...APP_SNAPSHOT, logTick: 1 })
       return () => {}
     }),
-    askLog: vi.fn(async (q: LogQuestion) => (await import('./features/logAnswers.testkit')).answerAs(q, [CONTACT] as never)),
+    askLog: vi.fn(async (q: LogQuestion) => (await import('./features/logAnswers.testkit')).answerAs(q, held.log as never, held.rev)),
     getSettings: vi.fn(async () => feed.settings),
     logOperators: vi.fn(async () => []),
     logActivations: vi.fn(async () => []),
@@ -69,6 +70,8 @@ const pressForm = (label: 'logbook.form.open' | 'logbook.form.close') => fireEve
 const headed = (name: string) => [...document.querySelectorAll('.logbook-row.head [role="columnheader"]')].some((h) => h.textContent?.includes(name))
 
 beforeEach(() => {
+  held.log = [CONTACT]
+  held.rev += 1
   localStorage.clear()
   sessionStorage.clear()
   feed.settings = {}
@@ -482,6 +485,47 @@ describe('SSB or FM changed in the main window', () => {
     },
   )
 
+  // The Repeaters, Satellites and APRS screens enter no section: the status names the mode they hold the radio in.
+  const HELD: [string, Record<string, unknown>, string][] = [
+    ['a repeater or an FM bird', { heldLogMode: 'fm' }, 'FM'],
+    ['a linear bird by voice', { heldLogMode: 'ssb' }, 'SSB'],
+    ['a bird worked in CW', { heldLogMode: 'cw' }, 'CW'],
+  ]
+  const SECTIONS: [string, Record<string, unknown>, string][] = [
+    ['FT8', { operatingMode: 'digital' }, 'FT8'],
+    ['CW', { operatingMode: 'cw' }, 'CW'],
+    ['RTTY', { operatingMode: 'rtty' }, 'RTTY'],
+    ['PSK', { operatingMode: 'keyboard', keyboardMode: 'QPSK31' }, 'QPSK31'],
+    ['JTTY', { operatingMode: 'keyboard', keyboardMode: 'JTTY' }, 'JTTY'],
+  ]
+  it.each(SECTIONS.flatMap(([after, section, own]) => HELD.flatMap(([what, hold, want]) => FORMS.map(([form, f]) => ({ after, section, own, what, hold, want, form, f })))))(
+    '$what after $after, the form $form: $want, and $own again when the hold ends',
+    async ({ section, own, hold, want, f }) => {
+      await open()
+      await radio({ ...section, heldLogMode: '', band: '20m', dialMhz: 14.074 })
+      f.before()
+      await radio({ ...section, ...hold, band: '2m', dialMhz: 146.94 })
+      f.after()
+      expect(seeded()).toEqual(['2m', '146.9400', want])
+      await radio({ ...section, heldLogMode: '', band: '20m', dialMhz: 14.074 })
+      expect(seeded()).toEqual(['20m', '14.0740', own])
+      await radio({ ...section, ...hold, band: '2m', dialMhz: 146.94 })
+      expect(await logNow()).toEqual(['2m', '146.9400', want])
+    },
+  )
+
+  it.each(SECTIONS.flatMap(([after, section]) => HELD.map(([what, hold, want]) => ({ after, section, what, hold, want }))))(
+    '$what after $after, a call typed, then the hold ends: $want',
+    async ({ section, hold, want }) => {
+      await open()
+      openForm()
+      await radio({ ...section, ...hold, band: '70cm', dialMhz: 436.795 })
+      fireEvent.change(field(CALL), { target: { value: 'K1ABC' } })
+      await radio({ ...section, heldLogMode: '', band: '20m', dialMhz: 14.074 })
+      expect(await logNow()).toEqual(['70cm', '436.7950', want])
+    },
+  )
+
   it('a mode typed in the Mode box is never written over, whatever the radio does', async () => {
     await open()
     await phone('ssb', '2m', 144.3)
@@ -489,6 +533,7 @@ describe('SSB or FM changed in the main window', () => {
     fireEvent.change(field(t('logbook.field.mode.label')), { target: { value: 'DIGITALVOICE' } })
     await phone('fm', '2m', 145.5)
     await radio({ operatingMode: 'phone', phoneMode: 'am', sidebandOverride: 'AM', band: '2m', dialMhz: 144.4 })
+    await radio({ operatingMode: 'digital', heldLogMode: 'fm', band: '2m', dialMhz: 146.94 })
     expect((await logNow())[2]).toBe('DIGITALVOICE')
   })
 
@@ -555,5 +600,35 @@ describe('two Logbooks open', () => {
     // …and it told the other window.
     await settle()
     expect(localStorage.getItem('nexus.logbook.changed')).toBeTruthy()
+  })
+
+  it('a contact logged while the ✕ of the card asks about unsaved typing: Discard closes it once, onto its own row', async () => {
+    const size = [window.innerWidth, window.innerHeight]
+    const windowIs = ([innerWidth, innerHeight]: number[]) => Object.assign(window, { innerWidth, innerHeight })
+    windowIs([3440, 1300])
+    try {
+      await open()
+      const row = (call: string) => [...document.querySelectorAll<HTMLElement>('.logbook-row:not(.head)')].find((r) => r.textContent?.includes(call))!
+      const card = () => screen.queryByRole('complementary', { name: 'Contact' })
+      act(() => row('DL1ABC').focus())
+      await settle()
+      fireEvent.change(within(card()!).getByLabelText(t('logbook.field.name.label')), { target: { value: 'Hans' } })
+      const x = within(card()!).getByRole('button', { name: 'Close the contact card' })
+      act(() => x.focus())
+      fireEvent.click(x)
+      const discard = await screen.findByRole('button', { name: t('contactCard.discard.confirm') })
+      held.log = [CONTACT, { ...CONTACT, id: 'id-2', call: 'JA1NEW', whenUnix: CONTACT.whenUnix + 9000 }]
+      held.rev += 1
+      await radio({}, { logTick: 2 })
+      await settle()
+      expect(row('JA1NEW'), 'the list moved under the question').toBeTruthy()
+      fireEvent.click(discard)
+      await act(() => new Promise<void>((r) => setTimeout(r, 120)))
+      expect(screen.queryByRole('button', { name: t('contactCard.discard.confirm') }), 'no second question').toBeNull()
+      expect(card(), 'the panel stays closed').toBeNull()
+      expect(document.activeElement).toBe(row('DL1ABC'))
+    } finally {
+      windowIs(size)
+    }
   })
 })

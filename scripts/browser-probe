@@ -48,7 +48,7 @@ set -u
 usage() {
   cat >&2 <<USAGE
 usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
-       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|contestpick|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|stripfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|menustop1|menustop2|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|shell1|shell2|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog|wheeltune|scopehead|cqdxmenu|journeygrid|needchip|awardsstate|wfpopout|guided|hiddenfeeds|neededrows|spotrev|mapkeys|spaceptt|potastay|owntag|globefills|openwedges|logmove|started|updatebanner|cardplace1|cardplace2|wxcards|stripalarm|screenpopout
+       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|contestpick|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|stripfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|menustop1|menustop2|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|shell1|shell2|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog|wheeltune|scopehead|cqdxmenu|journeygrid|needchip|awardsstate|wfpopout|guided|hiddenfeeds|neededrows|spotrev|mapkeys|spaceptt|potastay|owntag|globefills|openwedges|logmove|bandmenu|started|updatebanner|cardplace1|cardplace2|wxcards|stripalarm|screenpopout
        scripts/browser-probe --desktop-shard <n> <of>
 
   Window sizes: every --desktop probe takes its screens from ui/probe/sizes.mjs (the 2026-11-11
@@ -704,6 +704,14 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         the bars do not change size, focus does not move; the keyboard opens and
                         closes it; a list forced over the transmit buttons must be caught (control)
                         (ui/probe/areamenu-probe.mjs)
+  --desktop bandmenu    the band menu on every screen that draws one, opened with a real click at the
+                        floor, 1080p, 1440p, under the floor, in German and Russian with larger text,
+                        and with its button low: its list opens right below its button, on its left
+                        edge, inside the window, scrolling to the ticked band where it is too long (above
+                        its button, with all the height there, where two rows do not fit below); one Esc
+                        closes it and stops, and Stop TX is there again; a press on a heading closes it;
+                        no scroll bar, and no press anywhere on the list leaves it open
+                        (ui/probe/bandmenu-probe.mjs)
   --desktop settings    Settings in the real app: every registry section, picked from the panel's
                         search, lands in view on its tab; every screen's gear names where it goes
                         and lands there; no tab scrolls sideways at 1366, 1920 and 3440 px; the
@@ -797,7 +805,7 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
   radioframematrix topbarnow logwaiting analog boardeditlangs overflow seamdrag contestlog jtty atu profiles
   freestage space recallcard laptopfit firstrun freeboard tempotall contestsetup contestpick aprsmap voicenote clublog
   headheight contactcard satblur radioswitch activation spots rotor callcard
-  mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead cqdxmenu journeygrid needchip awardsstate wfpopout guided hiddenfeeds neededrows spotrev mapkeys spaceptt potastay owntag started updatebanner cardplace1 cardplace2 wxcards stripalarm globefills openwedges reportcard ftdial logmove screenpopout)
+  mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead cqdxmenu journeygrid needchip awardsstate wfpopout guided hiddenfeeds neededrows spotrev mapkeys spaceptt potastay owntag started updatebanner cardplace1 cardplace2 wxcards stripalarm globefills openwedges reportcard ftdial logmove bandmenu screenpopout)
 
 # THE DEAL, BY NAME: one list of scenario names per shard of the desktop-probes CI job, which runs shard <n> with
 # --desktop-shard <n> <of>. <of> must be the number of lists (16), and ci.yml's matrix is 0..15; scripts/gates.test.mjs
@@ -920,6 +928,7 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
 # reportcard (2026-12-27) joined list 15, the lightest, at one local run's time (about six minutes).
 # screenpopout (2026-12-27) joined list 9, the lightest in CI that day (1489 s with setup), at one local run's time (about a
 # minute and a half).
+# bandmenu (2026-12-27) joined list 9 as well (1542 s with screenpopout and setup), at one local run's time under load (about eleven minutes with its grid of presses).
 DESKTOP_SHARDS=(
   "radioframestage sstvlayout seamdrag besttimes rotor"
   "menustop1 rttyfit neededrows freestage jtty cardplace1 wxcards"
@@ -930,7 +939,7 @@ DESKTOP_SHARDS=(
   "stopvisible1 settings journeys profiles atu journeygrid"
   "toastcorner waterfalls header space aprsmap contactcard logmove"
   "boardedit satstop logbook recallcard awardsstate owntag"
-  "wheeltune txmeters spotrev globefills openwedges screenpopout"
+  "wheeltune txmeters spotrev globefills openwedges screenpopout bandmenu"
   "boardsafety topbar areamenu cardcell needchip started"
   "digishell ftdock stopabove overflow radioswitch spaceptt potastay stripalarm"
   "overlaystop ftline guided logwaiting perf mapkeys ftdial"
@@ -1151,6 +1160,7 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = shell ] && exec node "$ROOT/ui/probe/shell-probe.mjs"
   [ "$DESKTOP" = shell1 ] && SHELL_PARTS='nav,languages,order,stop' exec node "$ROOT/ui/probe/shell-probe.mjs"
   [ "$DESKTOP" = shell2 ] && SHELL_PARTS='timing,ftcount,still' exec node "$ROOT/ui/probe/shell-probe.mjs"
+  [ "$DESKTOP" = bandmenu ] && exec node "$ROOT/ui/probe/bandmenu-probe.mjs"
   [ "$DESKTOP" = areamenu ] && exec node "$ROOT/ui/probe/areamenu-probe.mjs"
   [ "$DESKTOP" = settings ] && exec node "$ROOT/ui/probe/settings-probe.mjs"
   [ "$DESKTOP" = boardsafety ] && exec node "$ROOT/ui/probe/boardsafety-probe.mjs"

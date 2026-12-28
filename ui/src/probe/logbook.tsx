@@ -21,6 +21,7 @@
 // `large`) is the Text size setting, applied as the app applies it (`data-text-size` on <html>), and
 // `?control=widecard` is the dock sweep's CONTROL: the sheet's card least width put out of step with the
 // dock decision (22.5rem against its 18), which the probe must see squeeze the table beside the card.
+// `?control=loosehead` is the docked card's ✕ check's CONTROL: its head let scroll away with the card.
 // `?lang=de` draws the page in that language, its catalog installed as main.tsx installs it (the export
 // tray's fit is checked in every language), `?control=narrowkind` is the export tray's CONTROL: the
 // ADIF-for picker squeezed narrower than its options, which the probe must see cut them, and
@@ -70,6 +71,11 @@ document.documentElement.setAttribute('data-text-size', params.get('text') || 'n
 if (params.get('control') === 'widecard') {
   const s = document.createElement('style')
   s.textContent = '.log-dock { min-width: 22.5rem !important; flex-basis: 22.5rem !important; }'
+  document.head.appendChild(s)
+}
+if (params.get('control') === 'loosehead') {
+  const s = document.createElement('style')
+  s.textContent = '.log-dock-top { position: static !important; }'
   document.head.appendChild(s)
 }
 if (params.get('control') === 'cap') {

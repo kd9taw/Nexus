@@ -110,6 +110,20 @@ async function mounted() {
   await waitFor(() => expect(rowOf('DL1ABC')).not.toBeNull())
   return r
 }
+/** The log changes under the Logbook: another contact logged, or one gone (deleted in another window). */
+async function logBecomes(r: ReturnType<typeof render>, log: LoggedQso[]) {
+  engine.log = log
+  engine.revision += 1
+  r.rerender(
+    <>
+      <Logbook logTick={engine.revision} defaultBand="20m" defaultFreqMhz={14.074} defaultMode="FT8" />
+      <ConfirmHost />
+    </>,
+  )
+  await settled()
+}
+/** Everything a closing question still does: its answer acted on, the keyboard given back, the rows redrawn. */
+const settled = () => act(() => new Promise<void>((r) => setTimeout(r, 120)))
 const rowOf = (call: string) =>
   [...document.querySelectorAll<HTMLElement>('.logbook-row:not(.head)')].find((r) => r.textContent?.includes(call)) ?? null
 
@@ -213,5 +227,171 @@ describe('the Logbook on a wide window: a click fills the right side with the co
     expect(screen.queryByRole('complementary', { name: 'Contact' })).toBeNull()
     fireEvent.doubleClick(rowOf('DL1ABC')!)
     await waitFor(() => expect(dialogCard()).not.toBeNull())
+  })
+})
+
+describe('the contact panel closes with its ✕ (#779)', () => {
+  const closeName = 'Close the contact card'
+  const close = () => within(dock()).getByRole('button', { name: closeName })
+  const gone = () => screen.queryByRole('complementary', { name: 'Contact' })
+  /** The short card's window, and the full card's. */
+  const SIZES: [string, string, number][] = [
+    ['the short card', 'lg', useful + 400],
+    ['the full card', 'xl', WIDE],
+  ]
+  const openOn = async (cls: string, width: number) => {
+    windowOf(cls, width)
+    await mounted()
+    act(() => rowOf('DL1ABC')!.focus())
+    await waitFor(() => expect(close()).toBeTruthy())
+  }
+
+  it.each(SIZES)('%s: the ✕ takes the panel away, the table has the width again and the row has the keyboard', async (_, cls, width) => {
+    await openOn(cls, width)
+    const x = close()
+    expect(x.tagName).toBe('BUTTON')
+    expect(x.classList.contains('pane-close'), 'the look every pane’s ✕ has').toBe(true)
+    expect(x.tabIndex, 'reached with Tab').toBe(0)
+    act(() => x.focus())
+    fireEvent.click(x)
+    await waitFor(() => expect(gone()).toBeNull())
+    expect(document.querySelector('.log-body')!.classList.contains('docked')).toBe(false)
+    await waitFor(() => expect(document.activeElement).toBe(rowOf('DL1ABC')))
+    expect(rowOf('DL1ABC')!.classList.contains('in-card')).toBe(false)
+    // The keyboard coming back to that row (from another window, or with Tab) does not open it again.
+    act(() => rowOf('DL1ABC')!.blur())
+    act(() => rowOf('DL1ABC')!.focus())
+    expect(gone()).toBeNull()
+  })
+
+  it.each(SIZES)('%s: a click on the same row opens it again, and so does another contact', async (_, cls, width) => {
+    await openOn(cls, width)
+    fireEvent.click(close())
+    await waitFor(() => expect(gone()).toBeNull())
+    fireEvent.click(rowOf('DL1ABC')!)
+    await waitFor(() => expect(dock().textContent).toContain('DL1ABC'))
+    fireEvent.click(close())
+    await waitFor(() => expect(gone()).toBeNull())
+    act(() => rowOf('K1XYZ')!.focus())
+    await waitFor(() => expect(within(dock()).queryByRole('button', { name: closeName })).not.toBeNull())
+    expect(rowOf('K1XYZ')!.classList.contains('in-card')).toBe(true)
+  })
+
+  it('picking rows with Ctrl or Shift leaves a closed panel closed', async () => {
+    await openOn('lg', useful + 400)
+    fireEvent.click(close())
+    await waitFor(() => expect(gone()).toBeNull())
+    fireEvent.click(rowOf('DL1ABC')!, { ctrlKey: true })
+    expect(rowOf('DL1ABC')!.getAttribute('aria-selected')).toBe('true')
+    expect(gone()).toBeNull()
+  })
+
+  it('with the panel closed, Enter on that row still opens the full card in the dock', async () => {
+    await openOn('xl', WIDE)
+    fireEvent.click(close())
+    await waitFor(() => expect(document.activeElement).toBe(rowOf('DL1ABC')))
+    fireEvent.keyDown(rowOf('DL1ABC')!, { key: 'Enter' })
+    await waitFor(() => expect(dock().contains(document.activeElement)).toBe(true))
+    expect(dialogCard()).toBeNull()
+  })
+
+  it('unsaved typing on the full card is asked about first: Keep keeps card and typing, Discard closes it', async () => {
+    await openOn('xl', WIDE)
+    const name = () => within(dock()).getByLabelText(t('logbook.field.name.label'))
+    fireEvent.change(name(), { target: { value: 'Hans' } })
+    fireEvent.click(close())
+    fireEvent.click(await screen.findByRole('button', { name: t('contactCard.discard.keep') }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: t('contactCard.discard.keep') })).toBeNull())
+    expect(name()).toHaveProperty('value', 'Hans')
+    act(() => close().focus()) // as a real click leaves it: the question is asked from the ✕
+    fireEvent.click(close())
+    fireEvent.click(await screen.findByRole('button', { name: t('contactCard.discard.confirm') }))
+    await waitFor(() => expect(gone()).toBeNull())
+    expect(api.editQsoById, 'nothing is saved by closing').not.toHaveBeenCalled()
+    // Read once the question has given the keyboard back too, which it does a moment after it closes.
+    await act(() => new Promise((r) => setTimeout(r, 100)))
+    expect(document.activeElement).toBe(rowOf('DL1ABC'))
+    expect(gone()).toBeNull()
+    // Opened again, it shows the contact as logged, and moves to another with nothing to ask.
+    fireEvent.click(rowOf('DL1ABC')!)
+    await waitFor(() => expect(name()).toHaveProperty('value', ''))
+    act(() => rowOf('K1XYZ')!.focus())
+    expect(screen.queryByRole('button', { name: t('contactCard.discard.keep') })).toBeNull()
+  })
+
+  // THE LOG CHANGING WHILE THE QUESTION IS OPEN. The answer comes to a list whose rows have moved: the row is
+  // looked up when the keyboard is given to it, never by the place it had when the ✕ was pressed.
+  const NEW: LoggedQso = { ...DL, id: 'id-ja', call: 'JA1NEW', whenUnix: 1_700_009_000 }
+  const typeAndAsk = async (from: () => HTMLElement, focused = true) => {
+    windowOf('xl', WIDE)
+    const r = await mounted()
+    act(() => rowOf('DL1ABC')!.focus())
+    await waitFor(() => expect(close()).toBeTruthy())
+    fireEvent.change(within(dock()).getByLabelText(t('logbook.field.name.label')), { target: { value: 'Hans' } })
+    if (focused) act(() => from().focus())
+    else act(() => (document.activeElement as HTMLElement).blur())
+    fireEvent.click(from())
+    await screen.findByRole('button', { name: t('contactCard.discard.keep') })
+    return r
+  }
+  const answer = async (key: 'contactCard.discard.keep' | 'contactCard.discard.confirm') => {
+    fireEvent.click(screen.getByRole('button', { name: t(key) }))
+    await settled()
+  }
+  const asked = () => screen.queryByRole('button', { name: t('contactCard.discard.keep') })
+
+  it.each([['the ✕ has the keyboard', true], ['the ✕ never took it (WebKit)', false]])(
+    'a contact logged while the ✕ asks: Discard closes the panel once, onto its own row (%s)',
+    async (_, focused) => {
+      const r = await typeAndAsk(close, focused)
+      await logBecomes(r, [NEW, ...(engine.log as LoggedQso[])])
+      expect(rowOf('JA1NEW'), 'the list moved under the question').not.toBeNull()
+      await answer('contactCard.discard.confirm')
+      expect(asked(), 'no second question').toBeNull()
+      expect(gone(), 'the panel stays closed').toBeNull()
+      expect(document.activeElement).toBe(rowOf('DL1ABC'))
+      expect(api.editQsoById).not.toHaveBeenCalled()
+    },
+  )
+
+  it('its contact gone from the list while the ✕ asks: Discard closes the panel once, onto a row of the list', async () => {
+    const r = await typeAndAsk(close)
+    const rows = () => Number(document.querySelector('.logbook-table')!.getAttribute('aria-rowcount'))
+    const before = rows()
+    await logBecomes(r, (engine.log as LoggedQso[]).filter((q) => q.id !== 'id-dl'))
+    expect(rows(), 'the list changed under the question').toBe(before - 1)
+    await answer('contactCard.discard.confirm')
+    expect(asked(), 'no second question').toBeNull()
+    expect(gone(), 'the panel stays closed').toBeNull()
+    expect(document.activeElement!.matches('.logbook-row:not(.head)'), 'a row has the keyboard').toBe(true)
+  })
+
+  it.each([
+    ['Discard', 'contactCard.discard.confirm', 'K1XYZ'],
+    ['Keep', 'contactCard.discard.keep', 'DL1ABC'],
+  ] as const)('a contact logged while moving to another row asks: %s is asked once', async (_, key, shown) => {
+    const r = await typeAndAsk(() => rowOf('K1XYZ')!)
+    await logBecomes(r, [NEW, ...(engine.log as LoggedQso[])])
+    await answer(key)
+    expect(asked(), 'no second question').toBeNull()
+    expect(within(dock()).getByLabelText(t('logbook.field.call.label'))).toHaveProperty('value', shown)
+  })
+
+  it('the row moved to is gone while the question is open: Keep is asked once, and keeps card and typing', async () => {
+    const r = await typeAndAsk(() => rowOf('K1XYZ')!)
+    await logBecomes(r, (engine.log as LoggedQso[]).filter((q) => q.call !== 'K1XYZ'))
+    expect(rowOf('K1XYZ')).toBeNull()
+    await answer('contactCard.discard.keep')
+    expect(asked(), 'no second question').toBeNull()
+    expect(within(dock()).getByLabelText(t('logbook.field.name.label'))).toHaveProperty('value', 'Hans')
+  })
+
+  it('Escape is not the panel’s: on the row it clears the picked rows and leaves the panel', async () => {
+    await openOn('lg', useful + 400)
+    fireEvent.click(rowOf('DL1ABC')!, { ctrlKey: true })
+    fireEvent.keyDown(rowOf('DL1ABC')!, { key: 'Escape' })
+    expect(rowOf('DL1ABC')!.getAttribute('aria-selected')).toBe('false')
+    fireEvent.keyDown(rowOf('DL1ABC')!, { key: 'Escape' })
+    expect(gone()).not.toBeNull()
   })
 })

@@ -249,7 +249,7 @@ Nexus connects to DX cluster nodes over Telnet and ingests RBN skimmer spots to 
 the Needed board and the "who's on the air" intelligence.
 
 - By default Nexus chooses the human cluster nodes itself (`cluster_nodes_auto`),
-  keeping two connected from eight built into the release; your own list
+  keeping two connected from nine built into the release; your own list
   (`cluster_hosts`) is used instead when you choose it. RBN CW and digital spots are
   wired automatically, so you get skimmer coverage without extra setup.
 - Cluster **split** comments ("UP 2") are parsed and can set the rig split for you
@@ -281,7 +281,7 @@ ClubLog, eQSL, and HRDLog.net).
 | N3FJP contact push | Nexus → N3FJP | `:1100` (TCP) | `n3fjp_host` / `n3fjp_port` | no |
 | HRD Logbook forwarding | Nexus → HRD | `127.0.0.1:2333` (UDP) | `hrd_logging` / `hrd_udp_addr` | no |
 | PSK Reporter | Nexus → PSKR | `report.pskreporter.info:4739` (UDP) | `pskreporter` | **yes** |
-| DX cluster / RBN | node → Nexus | two of eight built-in nodes (Telnet) | `cluster_nodes_auto` / `cluster_hosts` | **yes** |
+| DX cluster / RBN | node → Nexus | two of nine built-in nodes (Telnet) | `cluster_nodes_auto` / `cluster_hosts` | **yes** |
 
 ## Logbook format
 

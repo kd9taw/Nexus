@@ -25,11 +25,13 @@ const CHUNK: usize = 1_200;
 
 /// One period of real FT8 off the air: 15 s at 12 kHz.
 fn fixture() -> Vec<f32> {
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../ft8/tests/fixtures/ft8_sample.wav"
-    );
-    let b = std::fs::read(path).expect("the FT8 fixture");
+    recording("ft8/tests/fixtures/ft8_sample.wav")
+}
+
+/// The samples of a recording under `crates/`.
+pub(super) fn recording(file: &str) -> Vec<f32> {
+    let path = format!("{}/../{file}", env!("CARGO_MANIFEST_DIR"));
+    let b = std::fs::read(path).expect("the recording");
     let mut i = 12usize;
     while i + 8 <= b.len() {
         let sz = u32::from_le_bytes([b[i + 4], b[i + 5], b[i + 6], b[i + 7]]) as usize;
@@ -42,7 +44,7 @@ fn fixture() -> Vec<f32> {
         }
         i = body + sz + (sz & 1);
     }
-    panic!("the fixture has no data chunk");
+    panic!("the recording has no data chunk");
 }
 
 /// What the card hands over on a tick `ms` into period `p`.

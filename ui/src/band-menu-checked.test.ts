@@ -177,3 +177,31 @@ describe('the checked band is ringed as a whole item, not marked by a bar on one
     expect(hex(itemBackground(item(true, true), mode))).toBe(hex(itemBackground(item(false, true), mode)))
   })
 })
+
+// The open list may stand over Stop TX, and a press on a scroll bar does nothing, however often (BandMenu.tsx, its
+// header). So the list draws none, in either way an engine is told: `scrollbar-width` (WebView2, newer WebKit) and
+// `::-webkit-scrollbar` (older WebKit on macOS and Linux). The real presses are ui/probe/bandmenu-probe.mjs's.
+describe('the band list draws no scroll bar, in any engine', () => {
+  it('and still scrolls', () => {
+    expect(winner(MENU, 'scrollbar-width', 'dark')?.value).toBe('none')
+    expect(winner(MENU, 'overflow-y', 'dark')?.value).toBe('auto')
+  })
+
+  /** `prop` as it wins on the scroll bar pseudo-element of `el`. */
+  const onBar = (el: El, prop: string) => {
+    const bar = RULES.filter((r) => r.selector.endsWith('::-webkit-scrollbar'))
+      .map((r) => ({ ...r, base: r.selector.slice(0, -'::-webkit-scrollbar'.length) }))
+      .filter((r) => (!r.base || compoundMatches(r.base, el)) && r.decls.some((d) => d.prop === prop))
+      .sort((a, b) => cmpSpec(a.spec, b.spec) || a.order - b.order)
+      .pop()
+    return bar?.decls.filter((d) => d.prop === prop).pop()?.value
+  }
+
+  it('nor one of the app’s own style, which every other list keeps', () => {
+    expect(onBar(MENU, 'display')).toBe('none')
+    const other: El = { tag: 'div', classes: ['ui-menu'], attrs: { role: 'menu' } }
+    expect(onBar(other, 'display')).toBeUndefined()
+    expect(onBar(other, 'width')).toBe('10px')
+    expect(winner(other, 'scrollbar-width', 'dark')).toBeNull()
+  })
+})

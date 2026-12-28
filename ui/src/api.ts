@@ -511,9 +511,12 @@ export async function setSatTransponder(
 
 /** The main window entered the Satellites screen (#725): a bird held there is worked by hand, so
  * the station commands its sideband plain (USB, not DATA-USB) until an operating section is
- * entered. Moves no dial and keys nothing. */
-export async function satScreenShown(): Promise<void> {
-  return invoke('sat_screen_shown')
+ * entered. Moves no dial and keys nothing.
+ *
+ * `kept`, at launch only: the `RadioStatus.heldLogMode` this window last read before the app was closed. A restart
+ * releases a satellite, and the log forms stay on its mode as after any release. */
+export async function satScreenShown(kept?: string | null): Promise<void> {
+  return invoke('sat_screen_shown', { kept: kept ?? null })
 }
 
 /** The transponder the ENGINE holds right now (bird + the raw index into the
@@ -656,6 +659,11 @@ export async function fetchCty(): Promise<CtyStatus> {
 export interface FdRulesStatus {
   /** Newest rules year in the ACTIVE table. */
   rulesYear: number
+  /** Oldest rules year in the ACTIVE table: one file may hold sets of two years. An older station
+   *  leaves it and `nextRulesYear` out, and `rulesYear` then stands for both. */
+  oldestRulesYear?: number
+  /** The rules year of the contest running now, else the next to start. */
+  nextRulesYear?: number
   activeGenerated: string
   installedGenerated: string
   /** Unix seconds of the last check that reached the server, whatever it found (0: none):

@@ -1635,14 +1635,26 @@ pub fn active_generated() -> &'static str {
     }
 }
 
-/// The ACTIVE table's newest `rules_year`, for the status surface. Same
+/// The oldest and the newest `rules_year` among the rulesets in use, for the status surface: a
+/// sponsor may publish next year's rules in October, so one file holds sets of two years. Same
 /// load-if-needed caveat as [`active_generated`].
-pub fn active_rules_year() -> u16 {
-    all_rulesets()
-        .iter()
-        .map(|r| r.rules_year)
-        .max()
-        .unwrap_or(CURRENT_RULES_YEAR)
+pub fn active_rules_years() -> (u16, u16) {
+    let years = || rulesets().into_iter().map(|r| r.rules_year);
+    (
+        years().min().unwrap_or(CURRENT_RULES_YEAR),
+        years().max().unwrap_or(CURRENT_RULES_YEAR),
+    )
+}
+
+/// The `rules_year` in use for the contest running at `now_unix`, else the next to start (the
+/// older year when two start together): what the "check for updates before your next contest"
+/// reminder is judged by. The newest year in the file would let one contest's new rules speak for
+/// every other.
+pub fn next_rules_year(now_unix: u64) -> u16 {
+    rulesets()
+        .into_iter()
+        .min_by_key(|r| (r.next_or_running(now_unix).start_unix, r.rules_year))
+        .map_or(CURRENT_RULES_YEAR, |r| r.rules_year)
 }
 
 // ---- serde specs + structural validation ----------------------------------

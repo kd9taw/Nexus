@@ -2362,12 +2362,15 @@ The rules data behind every contest on the list, in one file: dates, exchanges,
 scoring and multipliers. It is the last section on the tab, whichever contest is
 picked.
 
-- The first line says which rules year and data date are in use. Under it, when
+- The first line says which year's rules and which data date are in use. It names
+  two years, such as "2026–2027 rules", while some sponsors have published next
+  year's rules and others have not. Under it, when
   they apply: what the last check found (the rules were current, a newer file was
   put in use, a newer file waits for the contest you are running, or a file was
   refused and why, or a newer file that could not be saved on this computer),
-  that a downloaded update is waiting for the next start, that the rules are from
-  an earlier year, or why the last press of the button failed.
+  that a downloaded update is waiting for the next start, that the rules for the
+  contest that comes next are from an earlier year and no check has reached the
+  server in the last seven days, or why the last press of the button failed.
 - **Check for updates by itself** — on by default. A newer rules file is put in
   use at once, with no restart, so a contest it adds is on the list straight
   away. A contest you are running keeps the rules it started with: a file that
@@ -3002,7 +3005,7 @@ doesn't cry wolf.
     two of these nodes connected for SSB/phone spots and spreads operators across
     them. A node that stops answering for five minutes, while your other spot
     feeds are working, is skipped for a day and another takes its place." The
-    eight nodes built into the release are listed read-only, each **In use**,
+    nine nodes built into the release are listed read-only, each **In use**,
     **Connecting…**, **Standby** or **Not answering** with the reason — and, while
     it is skipped, until when.
   - **Use my list**. "We connect to ALL listed nodes and union their human
@@ -3195,18 +3198,24 @@ is not there while the sounds can play.
     | The radio reports its key to Nexus | a quarter to half a second | about 1.4 seconds, longer if the radio answers slowly |
     | The radio does not report it | a quarter to half a second | to its end, up to 10 seconds, and several alerts one after another |
 
-  It can also key the radio more than once:
+  After that over the TX / RX earcon stays silent, so most sounds key the radio only once. **Two things
+  can still key it over and over, without end, with nobody there:**
+    - **A radio that is slow to report its key.** If it takes about 2 seconds or more to tell Nexus
+      that it is keyed, Nexus can learn of the over too late to leave the earcon out. The earcon then
+      keys the radio again, and so on, for as long as the TX / RX earcon is on.
+    - **A screen reader that speaks through the speakers.** Nexus has it say "Transmitting" and
+      "Receiving" each time the radio changes over, also with every alert sound switched off. On a
+      radio that reports its key, those words can key it again each time.
+
+  These can key the radio more than once, and then end:
     - **A file with pauses in it** can key the radio again after each pause that is longer than the VOX
       delay, until the file ends: in a simulation, up to 20 times for one file of 10 seconds. This
       happens whether or not the radio reports its key, because overs that short can end before Nexus
       asks the radio.
-    - **The standard tone after an over.** With the TX / RX earcon on, a radio that reports its key and
-      a VOX delay of about 0.8 seconds or more, the standard tone can go on keying the radio over after
-      over, because it plays again each time the radio goes back to receive. This can happen after an
-      over you key at the radio, also when you chose a file or the voice for the earcon, because the
-      standard tone plays then.
     - **An alarm that repeats**, for a satellite pass or a DXpedition, plays its tone about every 1.6
       seconds for up to a minute, and each one can key the radio.
+    - **A JS8 sound** (Settings ▸ JS8 ▸ Sounds) is not an alert sound, so the earcon still plays after
+      an over it keyed, and can key the radio once more.
 
   To avoid all of this, use headphones, or turn VOX off when you do not need it.
 - If the checks are answered too slowly, as they can be on a busy computer, the sound is cut
@@ -3217,8 +3226,14 @@ is not there while the sounds can play.
 - **TX / RX earcon** — "A falling tone when you unkey: know by ear that an over has
   ended. Nexus starts no sound while it sees the radio transmitting. A file or the voice plays
   only after an over that Nexus keyed; after one you key at the radio itself you hear the standard
-  tone, or nothing if a file or the voice had just played." That way a file or the voice that keyed
-  the radio through VOX does not start the next one; the standard tone still can, as above.
+  tone, or nothing if you keyed it within about 3 seconds of any alert sound, this one included."
+  That way a sound that keyed the radio through VOX does not start the next one, unless the radio is
+  slow to report its key, as above. Nexus cannot tell
+  such an over from one you key yourself, so in quick exchanges with a foot switch or a paddle at
+  the radio some of your overs end without the tone, also when VOX is off. An over that Nexus keyed
+  still ends with it, and no other alert is left out. A file or the voice, though, is not heard when
+  the radio is keyed again within about 0.6 seconds of such an over, because Nexus first checks that
+  the radio is off the air.
 - **Decode-batch tick** — "A soft tick each cycle new signals are decoded — the
   band's rhythm, eyes-free."
 - **CW turn sound** — "A short rising chirp when the CW turn cue says it is your
@@ -3288,8 +3303,15 @@ waits for **Apply**.
   by period, with your callsign without prefix or suffix, your four-character locator, the band and
   dial frequency, and the name and version of Nexus. Each message goes as decoded, with its signal
   report, time offset, audio offset and the decoder's marks for a-priori and low-confidence decodes.
-  A period in which nothing was decoded is sent as such. A period you transmitted in carries the
-  message you sent, any locator in it cut to four characters, its audio offset and, only if you
+  A period in which nothing was decoded is sent as such, but only if sound came in for nearly all of
+  it. If you have set up CAT, it is also left out while the radio does not answer: when it has stopped
+  answering, and when it has not answered since you started Nexus, switched to it or changed its
+  connection. The same goes when the audio of a Flex or of an SDR program over TCI has stopped and
+  Nexus went back to the sound card. Nexus knows only that sound came in, not where it came from. So
+  two cases are still sent as a quiet band: a radio without CAT that is off while its sound card makes
+  noise of its own, and the wrong sound device picked in Settings, such as an open microphone. A period you
+  transmitted in carries the message you sent, any locator in it cut to four characters, its audio
+  offset and, only if you
   entered your radio's **Rated power** in Settings ▸ Power and safety, its power: the level your radio reports,
   at that rated power, never your **Station power** setting. A period Nexus did not
   finish decoding, in which the dial moved, or that was already under way when you turned this on
@@ -3828,9 +3850,9 @@ is told. All of it applies at once.
   callsigns, grid squares, and band and mode names are never translated or
   reformatted: a dial reads the same in every language.
 - **Date format** — Automatic, ISO (YYYY-MM-DD), DD-MM-YYYY or MM-DD-YYYY. How
-  dates read everywhere in the app: the log, lists, status lines. Automatic
-  keeps every screen as it is. It is display only: your log, ADIF files and
-  exports keep their own format.
+  dates read everywhere in the app: the log, lists, status lines, and how you
+  type one in the log forms. Automatic keeps every screen as it is. Your log,
+  ADIF files and exports keep their own format.
 - **UI scale** — **Auto (fit)** scales the whole interface to the window so
   nothing is cut off, with **Max scale** cap chips so auto never overshoots on a
   big monitor. A cap this window can't reach is disabled and its tooltip says

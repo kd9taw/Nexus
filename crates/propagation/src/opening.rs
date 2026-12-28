@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 use crate::geo::{
     bearing_deg, compass_octant, geomagnetic_lat_deg, grid_distance_km, maidenhead_to_latlon,
 };
-use crate::model::{Band, PathSpot, PropMode, Side, SpaceWx};
+use crate::model::{is_own_call, Band, PathSpot, PropMode, Side, SpaceWx};
 
 #[inline]
 fn clamp01(x: f32) -> f32 {
@@ -905,17 +905,27 @@ pub fn reciprocity(spots: &[PathSpot], me_call: &str, now: i64, window: i64) -> 
     heard_me.intersection(&i_heard).count()
 }
 
+/// The name a station is counted by: its call in upper case, the operator's own always as they sign
+/// it, since own decodes and the live feed spell a call with a slash differently.
+fn census_name(call: &str, me_call: &str) -> String {
+    if is_own_call(call, me_call) {
+        me_call.to_ascii_uppercase()
+    } else {
+        call.to_ascii_uppercase()
+    }
+}
+
 /// Regional two-way reciprocity: distinct unordered call-pairs {A,B} for which
 /// BOTH directions exist (A heard B AND B heard A) in the window — NOT just pairs
 /// involving the operator. The operator-anchored [`reciprocity`] is the special
 /// case where one end is `me`. Keyed by callsign (matching the far-call contract).
-pub fn reciprocity_regional(spots: &[PathSpot], now: i64, window: i64) -> usize {
+pub fn reciprocity_regional(spots: &[PathSpot], me_call: &str, now: i64, window: i64) -> usize {
     let cutoff = now - window;
     let mut directed: HashSet<(String, String)> = HashSet::new();
     for s in spots.iter().filter(|s| s.time >= cutoff) {
         directed.insert((
-            s.tx_call.to_ascii_uppercase(),
-            s.rx_call.to_ascii_uppercase(),
+            census_name(&s.tx_call, me_call),
+            census_name(&s.rx_call, me_call),
         ));
     }
     let mut pairs: HashSet<(String, String)> = HashSet::new();
@@ -1141,8 +1151,8 @@ pub fn band_features(
         // Is this spot fresh enough to be VHF gate evidence? (Always true on HF.)
         let gate_fresh = !vhf || (s.time > short_cutoff && s.time <= now);
         // Regional density census: every distinct station on either end.
-        all_stations.insert(s.tx_call.to_ascii_uppercase());
-        all_stations.insert(s.rx_call.to_ascii_uppercase());
+        all_stations.insert(census_name(&s.tx_call, me_call));
+        all_stations.insert(census_name(&s.rx_call, me_call));
         if let Some(snr) = s.snr {
             snrs.push(snr as f64);
         }
@@ -1289,7 +1299,7 @@ pub fn band_features(
     bf.unique_stations = all_stations.len();
     let owned: Vec<PathSpot> = band_spots.iter().map(|s| (*s).clone()).collect();
     bf.reciprocal_pairs = reciprocity(&owned, me_call, now, cfg.base_w);
-    bf.reciprocal_pairs_regional = reciprocity_regional(&owned, now, cfg.base_w);
+    bf.reciprocal_pairs_regional = reciprocity_regional(&owned, me_call, now, cfg.base_w);
 
     dists.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
     if !dists.is_empty() {
@@ -3108,8 +3118,27 @@ mod tests {
             far_far("G3XYZ", "IO91", "DL1AAA", "JN58", Band::B6, 12), // reciprocal
             far_far("F5ABC", "JN12", "DL1AAA", "JN58", Band::B6, 14), // one-way only
         ];
-        assert_eq!(reciprocity_regional(&spots, NOW, 7200), 1);
+        assert_eq!(reciprocity_regional(&spots, ME, NOW, 7200), 1);
         assert_eq!(reciprocity(&spots, ME, NOW, 7200), 0);
+    }
+
+    /// Own decodes write the operator's call as they sign it, the live feed writes its slash as a
+    /// dot. They are one station in the census, and hearing each other is one two-way pair.
+    #[test]
+    fn an_operator_with_a_slash_is_one_station_in_the_census() {
+        let count = |me: &str, fed: &str| {
+            let spots = [
+                far_far(fed, ME_GRID, "DL1AAA", "JN58", Band::B20, 10),
+                far_far("DL1AAA", "JN58", me, ME_GRID, Band::B20, 12),
+                far_far("DL1AAA", "JN58", fed, ME_GRID, Band::B20, 14),
+            ];
+            let bs: Vec<&PathSpot> = spots.iter().collect();
+            let bf = band_features(Band::B20, &bs, me, ME_GRID, NOW, &OpeningConfig::default());
+            (bf.unique_stations, bf.reciprocal_pairs_regional)
+        };
+        assert_eq!(count("KD9TAW", "KD9TAW"), (2, 1));
+        assert_eq!(count("KD9TAW/P", "KD9TAW.P"), (2, 1));
+        assert_eq!(count("VE3/KD9TAW", "VE3.KD9TAW"), (2, 1));
     }
 
     #[test]

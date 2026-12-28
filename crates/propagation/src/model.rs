@@ -624,13 +624,20 @@ pub enum Side {
     Neither,
 }
 
+/// Whether `call`, as a report writes it, is the operator's own (`me`, as they sign). PSK Reporter's
+/// live feed writes the slash in a call as a dot (`crate::pskr_mqtt`), so KD9TAW.P is KD9TAW/P. The
+/// whole call: KD9TAW is not KD9TAW/P. Ask this of a report, never compare the two as text.
+pub fn is_own_call(call: &str, me: &str) -> bool {
+    let (call, me) = (call.to_uppercase(), me.to_uppercase());
+    call == me || (call.contains('.') && call.replace('.', "/") == me)
+}
+
 impl PathSpot {
-    /// Which side of this path the operator (`me`) is on.
+    /// Which side of this path the operator (`me`) is on ([`is_own_call`]).
     pub fn side(&self, me: &str) -> Side {
-        let me = me.to_uppercase();
-        if self.tx_call.to_uppercase() == me {
+        if is_own_call(&self.tx_call, me) {
             Side::HeardMe
-        } else if self.rx_call.to_uppercase() == me {
+        } else if is_own_call(&self.rx_call, me) {
             Side::IHeard
         } else {
             Side::Neither
@@ -943,6 +950,41 @@ pub fn classify_vhf_mode(median_km: f64, max_km: f64, wx: &SpaceWx) -> PropMode 
 
 #[cfg(test)]
 mod tests {
+
+    /// The operator is known on either end of a path, in the spelling they sign and in the live
+    /// feed's, and nobody else is taken for them.
+    #[test]
+    fn the_operator_is_known_on_both_ends_in_either_spelling() {
+        let path = |tx: &str, rx: &str| PathSpot {
+            time: 0,
+            tx_call: tx.into(),
+            tx_grid: None,
+            rx_call: rx.into(),
+            rx_grid: None,
+            band: Band::B20,
+            mode: None,
+            snr: None,
+            freq_mhz: None,
+        };
+        for (me, own) in [
+            ("KD9TAW", "kd9taw"),
+            ("KD9TAW/P", "KD9TAW/P"),
+            ("kd9taw/p", "KD9TAW.P"),
+            ("VE3/KD9TAW", "VE3.KD9TAW"),
+        ] {
+            assert_eq!(path(own, "DL1AA").side(me), Side::HeardMe, "{own} sends");
+            assert_eq!(path("DL1AA", own).side(me), Side::IHeard, "{own} receives");
+            assert_eq!(path("DL1AA", own).far_call(me), Some("DL1AA"));
+        }
+        for (me, other) in [
+            ("KD9TAW", "KD9TAW.P"),
+            ("KD9TAW/P", "KD9TAW"),
+            ("KD9TAW/P", "KD9TAW.7"),
+        ] {
+            assert_eq!(path(other, "DL1AA").side(me), Side::Neither, "{me}");
+            assert_eq!(path("DL1AA", other).side(me), Side::Neither, "{me}");
+        }
+    }
 
     /// The server's freshness rule is the UI's: usable strictly before the limit, a stand-in
     /// never, a future stamp always.
