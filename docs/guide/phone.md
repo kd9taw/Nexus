@@ -289,6 +289,9 @@ panel keeps its own filters, apart from the Spots and Needed screens'.
 The **FreeDV** panel shows whether the FreeDV program is connected and the calls it has
 heard; click a call to put it in the log line. It is switched on in
 [Settings ▸ Other programs ▸ Contacts other programs log](settings-reference.md#contacts-other-programs-log).
+While **RADEV2** is the mode, the panel is RADEV2's own: Nexus receives FreeDV digital voice itself,
+without the FreeDV program. It only receives, so choose USB or LSB to talk; see
+[Listening in Nexus](freedv.md#listening-in-nexus-radev2).
 
 To move, resize or swap panels, or to add a Conditions panel such as the Clock or Space
 weather, use **⠿ Arrange**. The first change makes a board of your own; the factory board

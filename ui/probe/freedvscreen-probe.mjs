@@ -1,9 +1,8 @@
 // FREEDV AS A MODE OF THE PHONE SCREEN, in the real app in real Chrome: `scripts/browser-probe --desktop freedvscreen`.
 //
 // WHY A BROWSER. jsdom lays nothing out, and what FreeDV must not do to Phone is a matter of boxes: move PTT, Stop TX,
-// Tune or the scope, or put a sixth mode button outside its group. The station does not answer FreeDV yet, so the app
-// draws none of it; the probe serves the REAL app with that answer made up (components/freedvNative.testkit.ts) and
-// the app's empty `FREEDV_ACTIONS` filled with ones that change only the made-up answer.
+// Tune or the scope, or put a sixth mode button outside its group. The probe has no station: it serves the REAL app with
+// the station's answer made up (components/freedvNative.testkit.ts) and `FREEDV_ACTIONS` changing only that answer.
 //   (a) NOTHING MOVES: a real click on RADEV2 (its mode button), and PTT, Lock, Stop TX, Tune, the transmit strip, the dock and the
 //       scope's picture keep their boxes, SSB against FreeDV; and against an over on the air in each. A window shorter
 //       than its board scrolls, so the boxes are read from the board's own top there.
@@ -19,9 +18,13 @@
 //       its height and nothing under it moves, neither as the line comes nor as Show is pressed, which puts the pane on
 //       the board. In SSB there is no line.
 //   (e) STOP TX is the topmost thing where it is drawn, in FreeDV, at every size.
+//   (g) STOP TX AND TUNE, in every state of the pane at the floor, in two text sizes: whole on screen, topmost, live, and a
+//       real click on each reaches the station.
+//   (h) A PRESS ON PTT WHILE THE STATION ONLY RECEIVES RADEV2, in every language: no ON AIR while it is held, no key sent, the
+//       reason whole on screen and over none of PTT, Tune and Stop TX; the release goes out. In SSB the same press keys.
 // THE CONTROLS, run every time: a dock made one line taller in FreeDV must be caught by (a), the mode group made to
 // hold its six in one line by (c), a label held to 3em by (d), a title that cannot drop its rest by (d), and a line too
-// long for the row by (f).
+// long for the row by (f), and a Stop TX that is covered or dead by (g).
 //
 // FREEDV_SHOTS=<dir> also writes the pictures a reader looks at (and FREEDV_SHOTS_ONLY=1 writes only those).
 //
@@ -40,6 +43,11 @@ const RADIO = { dialMhz: 14.236, band: '20m', txEnabled: true, txAllowed: true }
 const stub = `
 const madeUp = () => { const made = localStorage.getItem('probe.freedv'); return made ? JSON.parse(made) : undefined }
 Object.defineProperty(snapshot, 'freedvNative', { get: madeUp, enumerable: true })
+const asked: string[] = []
+;(globalThis as any).__asked = asked
+export async function haltTx(): Promise<any> { asked.push('stop'); return snapshot }
+export async function setTune(on: boolean): Promise<any> { asked.push('tune ' + on); return snapshot }
+export async function setPtt(on: boolean): Promise<any> { asked.push('ptt ' + on); return snapshot }
 export function subscribeSnapshot(fn: any): () => void {
   let last = ''
   const t = setInterval(() => { const now = localStorage.getItem('probe.freedv') ?? ''; if (now !== last) { last = now; fn({ ...snapshot }) } }, 200)
@@ -135,6 +143,33 @@ const LINE = `(() => {
   out.fold = (row.dataset.fit !== '0' ? 'gear in Help' : '') + (row.hasAttribute('data-boards-folded') ? ', Auto|Console|Strip in the board menu' : '')
   return out
 })()`
+/** Stop TX and Tune: where to click each, and what is wrong with it (nothing: whole, on top and live). */
+const KEYS = `(() => Object.fromEntries([['stop', '.op-btn.stop'], ['tune', '.op-btn.tune']].map(([k, q]) => {
+  const b = document.querySelector('main.board-frame[data-frame="phone"] > .cockpit-txstrip ' + q)
+  if (!b) return [k, { bad: 'not there' }]
+  const r = b.getBoundingClientRect(), at = [r.left + r.width / 2, r.top + r.height / 2], top = document.elementFromPoint(...at)
+  const whole = r.width > 0 && r.left >= 0 && r.top >= 0 && r.right <= innerWidth + 0.5 && r.bottom <= innerHeight + 0.5
+  return [k, { at, bad: b.disabled ? 'dead' : !whole ? 'not whole on screen' : b.contains(top) ? '' : 'under ' + top?.className }]
+})))()`
+const click = async (p, at, types = ['mouseMoved', 'mousePressed', 'mouseReleased']) => {
+  for (const type of types) await p.call('Input.dispatchMouseEvent', { type, x: at[0], y: at[1], ...(type === 'mouseMoved' ? {} : { button: 'left', clickCount: 1 }) })
+}
+const take = (p) => p.evaluate('__asked.splice(0).join(", ")')
+/** What stands on the screen while PTT is held: the button's words, the message and what it lies over. */
+const HELD = `(() => {
+  const b = document.querySelector('.ph-ptt'), r = b.getBoundingClientRect(), t = [...document.querySelectorAll('.ui-toast')].at(-1), m = t?.querySelector('.ui-toast-msg')
+  const out = { at: [r.left + r.width / 2, r.top + r.height / 2], keyed: b.classList.contains('keyed') || b.getAttribute('aria-pressed') === 'true', words: b.textContent.trim(), said: m?.textContent ?? null }
+  if (!t) return out
+  const q = t.getBoundingClientRect()
+  out.whole = q.left >= 0 && q.top >= 0 && q.right <= innerWidth + 0.5 && q.bottom <= innerHeight + 0.5 && m.scrollWidth <= m.clientWidth + 1 && m.scrollHeight <= m.clientHeight + 1
+  out.over = ['.ph-ptt', '.op-btn.stop', '.op-btn.tune'].filter((s) => { const p = document.querySelector('main.board-frame ' + s).getBoundingClientRect(); return Math.min(p.right, q.right) > Math.max(p.left, q.left) && Math.min(p.bottom, q.bottom) > Math.max(p.top, q.top) })
+  return out
+})()`
+/** A state as a station answers it that only receives RADEV2 and names no channels. */
+const today = (name, over = {}) => native(name, { refusal: 'notYet', channels: [], ...over })
+/** The states such a station can be in. */
+const RECEIVING = Object.keys(STATES).filter((n) => !/transmitting|over|refused|microphone/.test(n) || n === 'over ended')
+
 /** Storage that puts a board without the pane on the Phone screen. The own board is made below, as an operator makes one. */
 const WITHOUT = { 'Simple board': { 'nexus-layout': 'simple' } }
 
@@ -219,6 +254,51 @@ try {
       await p.close()
     }), 3)
 
+    console.log('(g) Stop TX and Tune in every state')
+    await pool(['normal', 'larger'].flatMap((text) => [0, 1].map((half) => async () => {
+      const p = await open(FLOOR, { freedv: today('listening'), text })
+      for (const name of Object.keys(STATES).filter((_, i) => i % 2 === half)) {
+        const now = RECEIVING.includes(name) ? today(name) : native(name)
+        await p.evaluate(`localStorage.setItem('probe.freedv', ${JSON.stringify(JSON.stringify(now))})`)
+        await sleep(700)
+        const drawn = await p.evaluate(`document.querySelector('[data-testid="freedv-native"]')?.dataset.status`)
+        const k = await app.settle(p, KEYS)
+        await take(p)
+        if (k.stop.at) await click(p, k.stop.at)
+        if (k.tune.at) await click(p, k.tune.at)
+        await sleep(150)
+        const did = await take(p)
+        check(drawn && !k.stop.bad && !k.tune.bad && did === 'stop, tune true', `text ${text}: ${name} (${drawn}): a click on each reaches the station`, JSON.stringify([k, did]))
+      }
+      await p.close()
+    })), 3)
+
+    console.log('(h) a press on PTT while RADEV2 only receives')
+    await pool([...LOCALES.map((l) => [l, 'normal']), ['de', 'larger'], ['en', 'larger']].map(([locale, text]) => async () => {
+      const tag = `${locale} text ${text}`
+      const p = await open(FLOOR, { freedv: today('call heard'), locale, text })
+      const { at } = await p.evaluate(HELD)
+      await take(p)
+      await click(p, at, ['mouseMoved', 'mousePressed'])
+      await sleep(700)
+      const h = await p.evaluate(HELD), k = await p.evaluate(KEYS), sent = await take(p)
+      check(!h.keyed && !/true/.test(sent) && /RADEV2/.test(h.said) && h.whole && h.over.length === 0 && !k.stop.bad && !k.tune.bad, `${tag}: ${h.words} | ${h.said}`, JSON.stringify([h, k, sent]))
+      await click(p, at, ['mouseReleased'])
+      await sleep(200)
+      const after = await take(p)
+      check(after.startsWith('ptt false') && !/true/.test(after), `${tag}: the release goes out`, after)
+      if (locale === 'en' && text === 'normal') {
+        await p.evaluate(`localStorage.setItem('probe.freedv', ${JSON.stringify(JSON.stringify(today('listening', { selected: false, refusal: null })))})`)
+        await sleep(700)
+        await click(p, at, ['mouseMoved', 'mousePressed'])
+        await sleep(300)
+        const ssb = await p.evaluate(HELD)
+        check(ssb.keyed && (await take(p)) === 'ptt true', 'control: the same press in SSB keys and is drawn', JSON.stringify(ssb))
+        await click(p, at, ['mouseReleased'])
+      }
+      await p.close()
+    }), 3)
+
     console.log('(f) a board without the pane: the line and its button')
     const mode = (p, on) => p.evaluate(`localStorage.setItem('probe.freedv', ${JSON.stringify(JSON.stringify(native('call heard', { selected: on })))})`)
     const runs = Object.entries(WITHOUT).flatMap(([board, extra]) => [...LOCALES.map((l) => [board, extra, FLOOR, 'larger', l]), ...(board === 'own board' ? ['en'] : LOCALES).map((l) => [board, extra, FLOOR, 'normal', l]), [board, extra, FHD, 'normal', 'en'], [board, extra, FHD, 'larger', 'de'], [board, extra, BELOW_FLOOR, 'normal', 'en']])
@@ -255,6 +335,8 @@ try {
     const plant = (css) => c.evaluate(`(() => { document.getElementById('plant')?.remove(); const s = document.createElement('style'); s.id = 'plant'; s.textContent = ${JSON.stringify(css)}; document.head.appendChild(s); return 1 })()`)
     await plant('main.board-frame[data-frame="phone"] > .cockpit-txdock { padding-bottom: 1.4em !important }')
     check(moved(was, await app.settle(c, READ)).length > 0, 'control: a taller dock is caught by (a)')
+    await plant('.cockpit-txstrip::after { content: ""; position: absolute; inset: 0; z-index: 9 } .cockpit-txstrip { position: relative }')
+    check((await app.settle(c, KEYS)).stop.bad !== '', 'control: a covered Stop TX is caught by (g)')
     await plant('.ph-mode-six { grid-template-columns: repeat(6, 5em) !important }')
     const m = await app.settle(c, MODES)
     check(m.side || m.bad.length > 0, 'control: six buttons held in one line are caught by (c)')
@@ -269,25 +351,26 @@ try {
     await mkdir(SHOTS, { recursive: true })
     const small = { w: 780, h: 438, scale: 1, name: '780x438' }
     const name = (s) => `${s.w}x${s.h}`
-    const both = [FLOOR, FHD]
-    const onAir = { radio: { transmitting: true } }
-    const file = (s) => s.replace(/[:']/g, '').replace(/ /g, '-')
+    const file = (s) => s.replace(/[:',]/g, '').replace(/ /g, '-')
     const shots = [
-      ...Object.keys(STATES).flatMap((s) => (s === 'call heard' || s === 'listening' || s === 'transmitting' || s === 'helper stopped' ? both : [FLOOR]).map((z) => [file(s), z, s, /transmitting|first seconds/.test(s) ? onAir : {}])),
-      ['call-heard-light', FLOOR, 'call heard', { theme: 'light' }], ['call-heard-light', FHD, 'call heard', { theme: 'light' }],
-      ['transmitting-light', FLOOR, 'transmitting', { theme: 'light', ...onAir }],
-      ['call-heard-larger-text', FLOOR, 'call heard', { text: 'larger' }],
-      ['call-heard-german', FLOOR, 'call heard', { locale: 'de' }], ['call-heard-russian', FLOOR, 'call heard', { locale: 'ru' }],
-      ['call-heard-german-larger-text', FLOOR, 'call heard', { locale: 'de', text: 'larger' }], ['call-heard-russian-larger-text', FLOOR, 'call heard', { locale: 'ru', text: 'larger' }],
+      ...RECEIVING.flatMap((s) => ['dark', 'light'].map((theme) => [`${file(s)}-${theme}`, FLOOR, s, { theme, off: s === 'not in this build' }])),
+      ...['dark', 'light'].map((theme) => [`press-on-PTT-${theme}`, FLOOR, 'call heard', { theme, press: true }]),
+      ['press-on-PTT-german', FLOOR, 'call heard', { locale: 'de', press: true }],
+      ['call-heard-dark', FHD, 'call heard', {}], ['given-up-dark', FHD, 'given up', {}],
+      ['call-heard-larger-text', FLOOR, 'call heard', { text: 'larger' }], ['given-up-larger-text', FLOOR, 'given up', { text: 'larger' }],
+      ['call-heard-german', FLOOR, 'call heard', { locale: 'de' }], ['given-up-german', FLOOR, 'given up', { locale: 'de' }],
       ['call-heard', small, 'call heard', {}],
       ['ssb-with-the-sixth-button', FLOOR, 'listening', { off: true }],
-      ...Object.entries(WITHOUT).flatMap(([b, extra]) => [[`hidden-${file(b)}`, FLOOR, 'call heard', { extra, bare: true }], [`hidden-${file(b)}-german-larger-text`, FLOOR, 'call heard', { extra, bare: true, locale: 'de', text: 'larger' }]]),
-      ['ssb-build-without-freedv', FLOOR, 'not in this build', { off: true }],
+      ...Object.entries(WITHOUT).map(([b, extra]) => [`hidden-${file(b)}`, FLOOR, 'call heard', { extra, bare: true }]),
     ]
     await pool(shots.map(([f, size, state, o]) => async () => {
-      const p = await open(size, { ...o, freedv: native(state, o.off ? { selected: false } : {}) })
+      const p = await open(size, { ...o, freedv: today(state, o.off ? { selected: false, refusal: null } : {}) })
       await sleep(2500)
       check(o.off || (o.bare ? (await p.evaluate(LINE)).whole : (await p.evaluate(PANE)) != null), `${f} ${name(size)}: the pane, or the line about it, is in the picture`)
+      if (o.press) {
+        await click(p, (await p.evaluate(HELD)).at, ['mouseMoved', 'mousePressed'])
+        await sleep(600)
+      }
       const { data } = await p.call('Page.captureScreenshot', { format: 'png' })
       await writeFile(join(SHOTS, `${f}-${name(size)}.png`), Buffer.from(data, 'base64'))
       await p.close()
