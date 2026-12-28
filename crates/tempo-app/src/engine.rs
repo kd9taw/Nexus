@@ -13878,7 +13878,12 @@ impl Engine {
             // ⛔ One taken from what the radio is on is its own: no Tune takes it to another band.
             self.rf_power_own |= self.rf_power.is_none()
                 && (self.rig_rf_power.is_some() || self.tune_left_at.is_some());
-            self.rf_power = Some(self.rf_power_under(ceiling));
+            let under = self.rf_power_under(ceiling);
+            // ⛔ Never up: a radio last read lower stays there (0.02 for rounding, and 0 % is no reading).
+            let lower = |p: &f32| *p > ZERO_RF_POWER && *p + 0.02 < under;
+            let lower = self.rig_rf_power.filter(lower);
+            self.rf_power_own |= lower.is_some();
+            self.rf_power = Some(lower.unwrap_or(under));
         }
         // Explicit operating-section entry → the (current band, new mode) memory cell
         // FIRST: the dial the operator was on the last time they ran this mode on this

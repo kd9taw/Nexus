@@ -1386,6 +1386,29 @@ fn a_limit_with_no_power_set_only_ever_lowers() {
     assert_eq!(s.power_writes(), Vec::<String>::new(), "17 m");
 }
 
+/// ⛔ CHOOSING A MODE WITH A LIMIT NEVER TURNS A RADIO UP: one turned down to 10 % at its own knob stays
+/// there, whatever Nexus sent it before. CONTROL: one above the limit comes down to it, and one that
+/// reads out 0 % gets the power set in Nexus.
+#[test]
+fn choosing_a_mode_with_a_limit_turns_no_radio_up() {
+    for (knob, zero, then) in [(0.1, false, 0.1), (0.9, false, 0.5), (0.1, true, 0.5)] {
+        let mut s = Scene::with_levels(1042);
+        s.keep_power(false);
+        s.radio().stack.clear();
+        s.limits(None, Some(0.5));
+        s.eng().set_rf_power(0.8);
+        s.run(3_000.0);
+        s.radio().power = knob;
+        s.radio().says_zero = zero;
+        s.radio().log.clear();
+        s.run(3_000.0);
+        s.ft8_on_20m();
+        s.run(6_000.0);
+        let what = format!("on {knob}, says 0 % {zero}: {:?}", s.power_writes());
+        assert_eq!(s.on_radio().0, then, "{what}");
+    }
+}
+
 /// ANOTHER RADIO'S POWER is never sent to one with its switch on: not at the change of radio, not on
 /// the next band, and not after a change there and back. A power set after the change holds.
 #[test]
