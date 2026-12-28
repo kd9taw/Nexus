@@ -2708,7 +2708,7 @@ export const ZH: PartialCatalog = {
   "needed.search.placeholder": "搜索呼号 · 实体 · 模式 · 波段 · 频率…  （PA* 可用）",
   "needed.search.label": "搜索需求",
   "needed.filters.states.aria": "显示的美国州",
-  "needed.filter.state.title": "仅显示 {{state}} 需求",
+  "needed.filter.states.title": "当前看板上各电台所在的州。",
   "needed.filter.privileges.title": "隐藏你执照等级下不允许发射的需求（设置 ▸ 您）。来自通报和解码的需求本已限于你的权限，因此此项主要隐藏公园和山峰激活。开放等级不隐藏任何内容。",
   "needed.filter.local.title": "“需求”看板只列出你所在洲有人听到的报点，因此这里不是开关：集群或 Skimmer 报点只有在你所在洲有人听到时才会成为需求（VHF 上为你附近的两个接收站）。在“设置 ▸ 您”中填写你的呼号之前，Nexus 无法判断你所在的洲，会让这些报点通过。接收报告只计入你附近的接收站或能听到你自己信号的地区，你自己的解码视为在此听到。公园和山峰激活按其项目发布的原样显示。全球数据请使用“Spot”看板。",
   "needed.popOut.label": "⧉ 弹出",

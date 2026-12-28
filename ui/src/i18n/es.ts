@@ -5377,7 +5377,7 @@ export const ES: PartialCatalog = {
   "needed.search.placeholder": "Buscar indicativo · entidad · modo · banda · frec…  (PA* vale)",
   "needed.search.label": "Buscar necesarios",
   "needed.filters.states.aria": "Estados de EE. UU. mostrados",
-  "needed.filter.state.title": "Mostrar solo los necesarios de {{state}}",
+  "needed.filter.states.title": "Estados de las estaciones que están ahora en el panel.",
   "needed.filter.privileges.title": "Oculta los necesarios a los que no puedes transmitir con tu clase de licencia (Ajustes ▸ Usted). Los necesarios por spots y decodificaciones ya se limitan a tus privilegios, así que esto oculta sobre todo activaciones de parques y cumbres. La clase Abierta no oculta nada.",
   "needed.filter.local.title": "El panel de Necesarios solo lista spots oídos en tu continente, así que aquí no es un interruptor: un spot de cluster o de skimmer solo se convierte en necesario si alguien de tu continente lo ha oído (en VHF, dos receptores cerca de ti). Mientras tu indicativo no esté puesto en Ajustes ▸ Usted, Nexus no sabe tu continente y deja pasar esos spots. Los informes de recepción cuentan desde receptores cercanos o desde donde se oye tu propia señal, y tus propias decodificaciones cuentan como oídas aquí. Las activaciones de parques y cumbres aparecen tal como las publican sus programas. Para el feed mundial, usa el panel de Spots.",
   "needed.filter.mode.show.title": "Mostrar necesarios en {{mode}}",

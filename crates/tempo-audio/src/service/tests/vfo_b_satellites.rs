@@ -109,6 +109,9 @@ struct Vfos {
     /// nothing.
     keyed: bool,
     key_known: bool,
+    /// How many PTT reads the radio still answers "on" after an unkey, and those left of it.
+    tail: usize,
+    tail_left: Option<usize>,
     /// Where it transmitted at each PTT on.
     keyed_hz: Vec<u64>,
 }
@@ -155,12 +158,18 @@ impl Vfos {
             ("u", Some("SATMODE")) => return Some("0\n".into()),
             ("m", None) => return Some("USB\n2400\n".into()),
             ("T", Some(on)) => {
-                self.keyed = on != "0";
-                if self.keyed {
+                self.tail_left = (on == "0" && self.keyed && self.tail > 0)
+                    .then(|| self.tail_left.unwrap_or(self.tail));
+                self.keyed = on != "0" || self.tail_left.is_some();
+                if on != "0" {
                     self.keyed_hz.push(self.transmits_on());
                 }
             }
             ("t", None) => {
+                if let Some(left) = self.tail_left {
+                    self.tail_left = left.checked_sub(1);
+                    self.keyed = left > 0;
+                }
                 self.key_known = self.keyed;
                 return Some(format!("{}\n", u8::from(self.keyed)));
             }
@@ -231,6 +240,8 @@ impl Pass {
                 refuses_uplink: false,
                 keyed: false,
                 key_known: false,
+                tail: 0,
+                tail_left: None,
                 keyed_hz: Vec::new(),
             }));
             let v = Arc::clone(&vfos);
@@ -865,5 +876,60 @@ fn an_ordinary_split_on_b_goes_out_behind_an_a_select() {
             "{s:?}: {wire:?}"
         );
         assert_eq!(p.transmits_on(), 144_250_000, "{s:?}");
+    }
+}
+
+/// ⭐ THE RADIO'S OWN PTT TELLS A VOICE CONTACT FROM THE CW ONE BEFORE IT, on the Satellites screen,
+/// through the PTT reads the loop makes anyway. The end of Nexus's own over is not the operator's
+/// microphone: sent on the CW screen, with the operator back on Satellites before it is over, a radio
+/// that lets go late still answers "keyed" to the next reads.
+#[test]
+fn the_mic_on_the_satellites_screen_logs_voice_and_the_end_of_a_cw_over_does_not() {
+    for base in [IC705, FT991] {
+        for (class, voice) in [(SSB_BIRD, "ssb"), (FM_BIRD, "fm")] {
+            let mut p = Pass::new(Scene {
+                section: "cw",
+                class,
+                ..base
+            });
+            let On::Hamlib(v, _) = &p.on else {
+                unreachable!()
+            };
+            let v = Arc::clone(v);
+            let words = |p: &Pass| {
+                let r = p.engine.lock().unwrap().snapshot().radio;
+                (r.held_log_mode, r.sat_section_mode)
+            };
+            p.go(1, |e| {
+                let mut s = e.settings().clone();
+                s.cw_keyer = tempo_app::settings::CwKeyerBackend::Soundcard;
+                e.apply_settings(s);
+                e.set_sat_screen_shown(None);
+            });
+            p.pick();
+            p.go(4, |e| e.set_operating_mode("cw", false));
+
+            v.lock().unwrap().tail = 6;
+            let before = p.keyed_hz().len();
+            p.go(2, |e| e.send_cw("TU"));
+            assert!(p.keyed_hz().len() > before, "control: the CW went out");
+            p.go(1, |e| e.set_sat_screen_shown(None));
+            let mut late = false;
+            for _ in 0..60 {
+                p.go(1, |_| {});
+                late |= p.engine.lock().unwrap().snapshot().radio.rig_keyed;
+            }
+            assert!(late, "control: the radio was read as keyed after the over");
+            assert!(!v.lock().unwrap().keyed, "control: and let go");
+            let own = (String::new(), true);
+            assert_eq!(words(&p), own, "{base:?} {class:?}: the CW contact");
+
+            v.lock().unwrap().keyed = true;
+            p.go(6, |_| {});
+            v.lock().unwrap().keyed = false;
+            p.go(6, |_| {});
+            let by_voice = (voice.to_string(), false);
+            assert_eq!(words(&p), by_voice, "{base:?} {class:?}: the mic");
+        }
     }
 }

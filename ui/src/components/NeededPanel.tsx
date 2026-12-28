@@ -916,7 +916,7 @@ export function NeededPanel({
             picked={filters.states}
             onToggle={toggleState}
             ariaLabel={t('needed.filters.states.aria')}
-            titleFor={(st) => t('needed.filter.state.title', { state: st })}
+            titleFor={() => t('needed.filter.states.title')}
           />
 
           <div className="np-filter-sep" aria-hidden="true" />

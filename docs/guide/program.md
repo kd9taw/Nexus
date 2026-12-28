@@ -83,7 +83,13 @@ page) under **RepeaterBook** in Settings and US searches also pull RepeaterBook
 state exports under your own account. RepeaterBook's API has no radius query,
 so Nexus pulls the origin's state plus whatever states sit under eight compass
 points at your radius and filters by distance locally — a search on a state line
-gets the neighbouring state too, rather than half a circle of results. Shared
+gets the neighbouring state too, rather than half a circle of results. Around
+Rhode Island and Delaware, which are smaller than a locator square, it pulls
+every state in that square. If RepeaterBook says it is asked too often,
+refuses your token, or does not answer for two states in a row, Nexus asks
+it for nothing more for 15 minutes, or longer when RepeaterBook says so, and
+names the states missing from the list. A token you save in the meantime is
+tried after that wait. Shared
 RepeaterBook access for every Nexus user is pending RepeaterBook's approval:
 until it is granted that path answers 503 and the search falls through to
 hearham, which is why an install with no token is a hearham install. hearham is
@@ -281,11 +287,11 @@ renumber the exported CSV yourself before you import it.
 4. Set **Max name** and export as for a trip: **Export for CHIRP…** or
    **Export CSV**.
 
-A long drive in the US asks RepeaterBook about the first nine states it
-reaches, no more than a radius search can, and names the others ("the machines
-in CO, NM, CA are hearham's alone"); search the rest of the drive as a second
-route that starts where the first one's states end. A long drive in the UK does
-the same with RSGB's locator squares.
+A long drive in the US asks RepeaterBook about the first 14 states it
+reaches, and names the others ("the machines in NV, CA are hearham's alone");
+search the rest of the drive as a second route that starts where the first
+one's states end. A long drive in the UK does the same with RSGB's locator
+squares, nine at most.
 
 ### See the repeaters on a map
 
