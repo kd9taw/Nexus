@@ -123,8 +123,11 @@ itself since it started: one turned at the radio's own knob is not seen, and Nex
 XIT the radio has lost, for example because it was switched off and on. So after you come back
 to a radio you left with XIT on, transmit opens only where you may transmit both with that XIT
 and without it. If it is locked, press **−** or **+** beside **XIT** to send it again, or click
-**XIT** to turn it off. After any press of XIT, wait a second before you key: an over started at
-once can go out off frequency by the XIT amount. **MEM** recalls your starred
+**XIT** to turn it off. A press of XIT goes to the radio before your next over. If the radio does
+not take it, XIT goes back to what the radio has, and the CAT status says so: an FT-891 or an
+FT-991A connected through Hamlib takes no XIT amount. If you change XIT during an over, it is
+sent after it. Most radios have one offset for RIT and XIT: with both on, the radio may use the
+one you set last for both, so near a band edge transmit can lock. **MEM** recalls your starred
 [Memories](memories.md): **＋** saves the frequency you are on and **≡** opens the Memories
 screen. **📢** spots a callsign to the DX cluster. **● REC** records the received
 audio (see [Record a QSO](#record-a-qso)).

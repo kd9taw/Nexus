@@ -4835,6 +4835,10 @@ fn handoff_if_switched<B: AudioBackend>(
         // Under the Test CAT hold `rig` is a stand-in and this reaches nothing, and it must not
         // wait for the port either: the port that comes back is the new radio's.
         let _ = state.stop_voice_mem_on(rig, *last_active);
+        // …and a VOX off not sent yet: left on VOX, that radio transmits by itself.
+        if engine_lock(engine).take_vox_off_of(*last_active) {
+            let _ = rig.set_func("VOX", false);
+        }
         state.tx_until_ms = None;
         state.tuning_keyed = false;
         state.manual_ptt_applied = false;
@@ -12588,6 +12592,15 @@ impl RadioLoop {
         now: f64,
         pressed: bool,
     ) {
+        // ⛔ …and an XIT asked for since the last poll goes out first, as it is judged already.
+        if self.owns_the_radio()
+            && rig.has_control()
+            && !self.cat_link_down()
+            && !rig.keyed
+            && !self.station_keyed(now)
+        {
+            self.write_xit(engine, rig);
+        }
         let (dial, md, fm, wanted) = {
             let eng = engine_lock(engine);
             (
@@ -12622,6 +12635,26 @@ impl RadioLoop {
         }
         self.repeater_due = self.repeater_now(rig, dial, &md, &fm) != RepeaterNow::Settled;
         self.tell_what_the_radio_holds(engine, rig, dial, &md, &fm);
+    }
+
+    /// Send the XIT the operator asked for, if any, and hand the engine the radio's answer. ⛔ Never to
+    /// a keyed radio: it moves the transmitter.
+    fn write_xit(&self, engine: &Arc<Mutex<Engine>>, rig: &mut Rig) {
+        let Some(hz) = self
+            .engine_for_answer(engine)
+            .and_then(|mut e| e.take_xit_apply())
+        else {
+            return;
+        };
+        let answer = match rig.set_xit(hz) {
+            Ok(has) if has == hz => XitAnswer::Taken,
+            Ok(_) => XitAnswer::RefusedNowOff,
+            Err(e) if is_link_fault(&e) || e.kind() != std::io::ErrorKind::Other => XitAnswer::Lost,
+            Err(_) => XitAnswer::Refused,
+        };
+        if let Some(mut eng) = self.engine_for_answer(engine) {
+            eng.xit_written(hz, answer);
+        }
     }
 
     /// [`Self::may_key`] apart from those two waits.
@@ -18672,24 +18705,7 @@ impl RadioLoop {
                             if let Some(mut eng) = self.engine_for_answer(engine) {
                                 self.select_a_again(&mut eng, now);
                             }
-                            if let Some(hz) = self
-                                .engine_for_answer(engine)
-                                .and_then(|mut e| e.take_xit_apply())
-                            {
-                                let answer = match rig.set_xit(hz) {
-                                    Ok(()) => XitAnswer::Taken,
-                                    Err(e)
-                                        if is_link_fault(&e)
-                                            || e.kind() != std::io::ErrorKind::Other =>
-                                    {
-                                        XitAnswer::Lost
-                                    }
-                                    Err(_) => XitAnswer::Refused,
-                                };
-                                if let Some(mut eng) = self.engine_for_answer(engine) {
-                                    eng.xit_written(hz, answer);
-                                }
-                            }
+                            self.write_xit(engine, rig);
                             if let Some(vfo_b) = self
                                 .engine_for_answer(engine)
                                 .and_then(|mut e| e.take_vfo_apply())

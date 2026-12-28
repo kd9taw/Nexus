@@ -7,6 +7,8 @@
 use super::*;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 
+mod xit_before_a_key;
+
 type Hook = (String, Box<dyn FnOnce() + Send>);
 
 #[derive(Default, Debug)]
@@ -18,6 +20,9 @@ struct Held {
     rit: i64,
     split: bool,
     mic_keyed: bool,
+    vox: bool,
+    /// RIT and XIT are one offset, as on a Yaesu, a Kenwood and an Icom.
+    one_offset: bool,
     /// The lines that start so get this answer instead, and change nothing. "" closes the link.
     answers: Vec<(&'static str, &'static str)>,
     /// Where the radio was at each `T 1`.
@@ -103,16 +108,23 @@ fn radio(model: u32, a: i64, b: i64) -> Radio {
                                 "V" => h.b = arg == "VFOB",
                                 "I" => h.vfo[1 - cur] = num(arg),
                                 "S" => h.split = arg.starts_with('1'),
+                                "Z" | "J" if h.one_offset => {
+                                    (h.xit, h.rit) = (num(arg), num(arg));
+                                }
                                 "Z" => h.xit = num(arg),
                                 "J" => h.rit = num(arg),
+                                "U" if arg.starts_with("VOX") => h.vox = arg.ends_with('1'),
                                 "U" if arg.starts_with("XIT") => h.xit_on = arg.ends_with('1'),
-                                "T" if arg != "0" => {
+                                "T" | "b" if arg != "0" => {
                                     let tx = h.tx();
                                     h.keyed_on.push(tx);
                                 }
                                 _ => {}
                             }
-                            "RPRT 0\n".into()
+                            match c {
+                                "u" => format!("{}\n", u8::from(arg == "VOX" && h.vox)),
+                                _ => "RPRT 0\n".into(),
+                            }
                         }
                     };
                     drop(h);
