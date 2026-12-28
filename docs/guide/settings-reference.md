@@ -842,7 +842,9 @@ What a transmission is sent with, whatever the mode.
   power limit for the mode where that is lower), also if the radio was on less. There is nothing
   to give back afterwards, so the radio stays at the Tune power, and a line beside Tune says so
   until you set your RF power. A power read on one band or in one mode is never given back on
-  another. If you change the band during a tune and never set a power in Nexus, a radio with one
+  another, and neither is the one you set there, if the radio normally says its power but has not
+  since the change, and misses two questions in a row as you press Tune (with **Keep my RF power**
+  on, yours is given back). If you change the band during a tune and never set a power in Nexus, a radio with one
   power for all bands stays at the Tune power too. A radio that refuses the power or does not
   answer, or whose CAT connection is down, is not tuned, and Nexus says why. **A radio whose
   power Nexus cannot set at all is tuned at the power set on the radio**, whatever Tune power

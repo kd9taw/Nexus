@@ -13311,6 +13311,42 @@ impl RadioLoop {
         }
     }
 
+    /// The radio asked for its power before a Tune, and that taken for the level to give back.
+    fn read_the_power_for_a_tune(&mut self, engine: &Mutex<Engine>, rig: &mut Rig) -> Option<f32> {
+        let frac = rig.read_level("RFPOWER").ok()?;
+        self.power_read_here(frac);
+        if let Some(mut e) = self.engine_for_answer(engine) {
+            // Observed either way — a zero reading is exactly what the "keys and puts nothing on
+            // the air" warning is built from. ADOPTED only if it is a level worth putting back.
+            e.observe_rig_power_read_from(frac, self.handed_over);
+            // ⛔ Not on a radio whose set power is held: adopted, the radio's own would be sent on
+            // every band after it (#707).
+            if !self.keeps_set_power(&e) && e.adopt_rig_power(frac) {
+                self.own_power_at = Some(self.level_place());
+            }
+        }
+        Some(frac)
+    }
+
+    /// The level the radio is on as a Tune begins, given back after it; `None` where it is not known.
+    /// `asks`: with a Tune power set. `read`: what the radio said for this Tune.
+    fn level_for_a_tune(
+        &self,
+        engine: &Mutex<Engine>,
+        asks: bool,
+        read: Option<f32>,
+    ) -> Option<f32> {
+        let eng = engine_lock(engine);
+        if self.keeps_set_power(&eng) {
+            return eng.level_after_a_tune(read, self.power_hold.unsettled());
+        }
+        // ⛔ Nor is a power of another band or mode known here, the operator's either, on a radio that
+        // says its own and did not now, nor since it came here.
+        let elsewhere = self.power_known_at.as_ref() != Some(&self.level_place());
+        eng.rf_power()
+            .filter(|_| !(asks && self.power_said && elsewhere))
+    }
+
     /// The link is lost: the radio that comes back may stand on any power.
     fn power_lost_with_the_link(&mut self, eng: &mut Engine) {
         if eng.rf_power_is_the_radios_own() {
@@ -24705,21 +24741,9 @@ impl RadioLoop {
                 let polled = engine_lock(engine)
                     .rig_rf_power()
                     .filter(|&on| on > ZERO_RF_POWER);
-                if let Ok(frac) = rig.read_level("RFPOWER") {
-                    read = Some(frac);
-                    self.power_read_here(frac);
-                    if let Some(mut e) = self.engine_for_answer(engine) {
-                        // Observed either way — a zero reading is exactly what the "keys and puts
-                        // nothing on the air" warning is built from. ADOPTED only if it is a level
-                        // worth putting back.
-                        e.observe_rig_power_read_from(frac, self.handed_over);
-                        // ⛔ Not on a radio whose set power is held: adopted, the radio's own would
-                        // be sent on every band after it (#707).
-                        if !self.keeps_set_power(&e) && e.adopt_rig_power(frac) {
-                            self.own_power_at = Some(self.level_place());
-                        }
-                    }
-                } else if let Some((on, mut e)) = polled.zip(self.engine_for_answer(engine)) {
+                read = self.read_the_power_for_a_tune(engine, rig);
+                let polled = polled.filter(|_| read.is_none());
+                if let Some((on, mut e)) = polled.zip(self.engine_for_answer(engine)) {
                     if self.keeps_set_power(&e) {
                         last = e.held_rf_power().map(|_| on);
                     } else if e
@@ -24743,18 +24767,22 @@ impl RadioLoop {
             // power itself goes out, and there is then nothing to give back
             // ([`Engine::left_at_the_tune_power`]).
             let (level, limit) = {
+                let mut level = self.level_for_a_tune(engine, asks, read.or(last));
+                // ⛔ ONE ANSWER MISSED STRANDS NOBODY at the Tune power. Asked now or never: once that is
+                // sent the radio says that one, and its own is lost. Once more and no oftener, and only
+                // where it would be left: no other Tune, and no other key, waits for it.
+                if level.is_none()
+                    && asks
+                    && self.level_supported[LVL_RFPOWER] != Some(false)
+                    && !rig.still_silent()
+                {
+                    read = self.read_the_power_for_a_tune(engine, rig);
+                    level = self.level_for_a_tune(engine, asks, read);
+                }
                 let mut eng = engine_lock(engine);
-                let level = if self.keeps_set_power(&eng) {
-                    eng.level_after_a_tune(read.or(last), self.power_hold.unsettled())
-                } else {
-                    // ⛔ Nor is a power read in another band or mode known here, on a radio that says
-                    // its own and did not now, nor since it came here. The operator's own set is.
-                    let elsewhere = self.power_known_at.as_ref() != Some(&self.level_place());
-                    if asks && self.power_said && elsewhere && eng.rf_power_is_the_radios_own() {
-                        eng.forget_rf_power();
-                    }
-                    eng.rf_power()
-                };
+                if level.is_none() {
+                    eng.forget_rf_power();
+                }
                 (level, eng.active_power_ceiling())
             };
             let tune_power = tune_pct

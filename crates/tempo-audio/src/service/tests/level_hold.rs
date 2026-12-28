@@ -43,6 +43,9 @@ struct Set {
     says_zero: bool,
     /// How long it takes to say what power it is on, in ms.
     slow_to_say: u64,
+    /// It misses this many questions about its power, with no answer at all or with an error.
+    misses: usize,
+    misses_silently: bool,
     /// The power it was on at each key.
     carriers: Vec<f32>,
     /// The link is lost: nothing is answered.
@@ -116,6 +119,15 @@ impl Set {
             ["M", mode, ..] => {
                 self.set_mode(mode);
                 ok
+            }
+            ["l", "RFPOWER"] if self.misses > 0 => {
+                self.misses -= 1;
+                let say = if self.misses_silently {
+                    ""
+                } else {
+                    "RPRT -5\n"
+                };
+                say.to_string()
             }
             ["l", "RFPOWER"] if self.mute_about_its_power => "RPRT -11\n".to_string(),
             ["l", "RFPOWER"] if self.says_zero => "0.000000\n".to_string(),
@@ -2562,10 +2574,8 @@ fn no_tune_gives_back_the_power_of_elsewhere(mode: bool) {
             s.run(wait);
             assert_eq!(s.on_radio().0, 0.3, "premise, {what}: its own there");
             assert_eq!(s.press_tune(), [0.1], "{what}");
-            // The operator's own set is theirs on every band.
-            let (then, said) = if set { (0.8, None) } else { (0.1, Some(10)) };
-            assert_eq!(s.on_radio().0, then, "{what}: {:?}", s.power_writes());
-            assert_eq!(s.said_left_at(), said, "{what}");
+            assert_eq!(s.on_radio().0, 0.1, "{what}: {:?}", s.power_writes());
+            assert_eq!(s.said_left_at(), Some(10), "{what}");
             // The operator's next set goes out, the value sent last too.
             s.eng().set_rf_power(0.9);
             s.run(3_000.0);
@@ -2810,9 +2820,8 @@ fn a_mode_key_on_the_radio_ends_the_power_read_before_it() {
         s.run(10_000.0);
         assert_eq!(s.press_tune(), [0.1], "{model}, {set}");
         let w = s.power_writes();
-        let (then, said) = if set { (0.8, None) } else { (0.1, Some(10)) };
-        assert_eq!(s.on_radio().0, then, "{model}, {set}: {w:?}");
-        assert_eq!(s.said_left_at(), said, "{model}, {set}");
+        assert_eq!(s.on_radio().0, 0.1, "{model}, {set}: {w:?}");
+        assert_eq!(s.said_left_at(), Some(10), "{model}, {set}");
     }
 }
 
@@ -2880,5 +2889,240 @@ fn a_link_lost_on_the_air_ends_the_power_read_from_the_radio() {
         assert_eq!(s.state.cat_ok, Some(true), "premise: the link is back");
         assert_eq!(s.power_writes(), Vec::<String>::new(), "{model}");
         assert_eq!(s.on_radio().0, 0.3, "{model}");
+    }
+}
+
+// ⛔ ONE ANSWER MISSED STRANDS NOBODY AT THE TUNE POWER.
+
+impl Scene {
+    /// 80 % set on 20 m (or nothing), then to 17 m or FM, where the radio keeps 30 %, and the next
+    /// `misses` questions about its power are missed. No poll has read it there yet.
+    fn missed_elsewhere(model: u32, on: bool, set: bool, mode: bool, misses: usize) -> Self {
+        let mut s = Scene::tune_on(model, on, 0.9);
+        if set {
+            s.set(0.8, 0.4);
+        }
+        s.elsewhere(mode);
+        s.run(100.0);
+        assert_eq!(s.on_radio().0, 0.3, "premise: its own there");
+        s.radio().misses = misses;
+        s.radio().log.clear();
+        s
+    }
+    /// The questions about its power before the first key.
+    fn asked_before_the_key(&self) -> usize {
+        let r = self.radio();
+        let lines = r.log.iter().take_while(|(l, _)| !l.starts_with("T 1"));
+        lines.filter(|(l, _)| l == "l RFPOWER").count()
+    }
+}
+
+/// The first question missed and the second answered: the radio gets its own power back, and not the
+/// operator's from the band before.
+#[test]
+fn one_answer_missed_leaves_no_radio_at_the_tune_power() {
+    for (model, on, set) in [
+        (1042, false, true),
+        (FT991, false, true),
+        (1042, false, false),
+        (FT991, false, false),
+        (FT991, true, false),
+    ] {
+        for (mode, silently) in [(false, false), (false, true), (true, false), (true, true)] {
+            let what = format!("{model}, on {on}, set {set}, mode {mode}, silently {silently}");
+            let mut s = Scene::missed_elsewhere(model, on, set, mode, 1);
+            s.radio().misses_silently = silently;
+            assert_eq!(s.press_tune(), [0.1], "{what}");
+            assert_eq!(s.on_radio().0, 0.3, "{what}: {:?}", s.power_writes());
+            assert_eq!(
+                s.power_writes(),
+                ["L RFPOWER 0.100", "L RFPOWER 0.300"],
+                "{what}"
+            );
+            assert_eq!(s.said_left_at(), None, "{what}");
+            assert_eq!(s.asked_before_the_key(), 2, "{what}: asked once more");
+            s.none_into_a_key();
+        }
+    }
+}
+
+/// …on a radio keyed by VOX too, where the loop does not ask of itself whether it is there again.
+#[test]
+fn one_answer_missed_with_vox_leaves_no_radio_at_the_tune_power() {
+    let mut s = Scene::missed_elsewhere(1042, false, true, false, 1);
+    s.radio().misses_silently = true;
+    s.rig.set_ptt_mode(crate::rig::PttMode::Vox);
+    s.eng().set_tune(true);
+    s.run(1_500.0);
+    assert_eq!(s.on_radio().0, 0.1, "premise: tuning");
+    s.eng().set_tune(false);
+    s.run(4_000.0);
+    assert_eq!(s.on_radio().0, 0.3, "{:?}", s.power_writes());
+    assert_eq!(s.said_left_at(), None);
+}
+
+/// ONCE MORE AND NO OFTENER, and not where the answer is not needed: the power known here, or a radio
+/// that has never said its own.
+#[test]
+fn a_tune_asks_a_second_time_only_where_it_would_leave_the_radio() {
+    let mut s = Scene::missed_elsewhere(1042, false, true, false, 20);
+    assert_eq!(s.press_tune(), [0.1]);
+    assert_eq!(s.asked_before_the_key(), 2, "twice, then it goes");
+    assert_eq!(s.said_left_at(), Some(10));
+
+    let mut s = Scene::missed_elsewhere(1042, false, true, false, 0);
+    s.run(5_000.0);
+    s.radio().misses = 1;
+    s.radio().log.clear();
+    assert_eq!(s.press_tune(), [0.1]);
+    assert_eq!(s.asked_before_the_key(), 1, "read here before");
+    assert_eq!(s.on_radio().0, 0.3);
+}
+
+/// BOTH MISSED: it stays at the Tune power. Once the radio answers again it says the Tune power, which
+/// is no power of its own, so nothing goes out later, whatever the operator keys, nothing is asked in
+/// front of a key, and the line stands until they set a power.
+#[test]
+fn nothing_goes_out_late_to_a_radio_left_at_the_tune_power() {
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Then {
+        Waits,
+        Ptt,
+        Tune,
+        Ft8,
+        Stop,
+    }
+    use Then::*;
+    for model in [1042, FT991] {
+        for then in [Waits, Ptt, Tune, Ft8, Stop] {
+            let what = format!("{model}, {then:?}");
+            // `left`: at the Tune power. The other is the same, with its power read: the measure.
+            let scene = |left: bool| {
+                let mut s =
+                    Scene::missed_elsewhere(model, false, true, false, if left { 2 } else { 0 });
+                s.eng().set_tx_enabled(true);
+                s.eng().set_tune(true);
+                s.run(1_500.0);
+                assert!(s.radio().keyed, "premise, {what}: tuning");
+                if then == Stop {
+                    s.eng().halt_tx();
+                } else {
+                    s.eng().set_tune(false);
+                }
+                s.run(500.0);
+                assert!(!s.radio().keyed, "{what}: over");
+                s.radio().log.clear();
+                match then {
+                    Waits | Stop => {}
+                    Ptt => {
+                        let mut e = s.eng();
+                        e.set_tx_enabled(true);
+                        e.set_ptt(true);
+                    }
+                    Tune => s.eng().set_tune(true),
+                    Ft8 => {
+                        let mut e = s.eng();
+                        e.set_operating_mode("digital", false);
+                        e.set_tier(Tier::Ft8);
+                        e.set_frequency(18.100, "17m", "USB");
+                    }
+                }
+                s.run(1_500.0);
+                let key: Vec<String> = {
+                    let r = s.radio();
+                    let lines = r.log.iter().map(|(l, _)| l.clone());
+                    lines.take_while(|l| !l.starts_with("T 1")).collect()
+                };
+                s.eng().set_ptt(false);
+                s.eng().set_tune(false);
+                s.run(8_000.0);
+                (s, key)
+            };
+            let (mut s, key) = scene(true);
+            let (_, known) = scene(false);
+            if matches!(then, Ptt | Tune) {
+                assert_eq!(key, known, "{what}: nothing more in front of the key");
+            }
+            for line in s.power_writes() {
+                assert_eq!(line, "L RFPOWER 0.100", "{what}: only a second Tune's");
+            }
+            assert_eq!(s.power_writes().is_empty(), then != Tune, "{what}");
+            // (FT8 brings the radio's own for that mode with it.)
+            if then != Ft8 {
+                assert_eq!(s.on_radio().0, 0.1, "{what}");
+                assert_eq!(s.shown(), 0.1, "{what}: and the slider shows it");
+                assert_eq!(s.said_left_at(), Some(10), "{what}");
+            }
+            s.none_into_a_key();
+            s.radio().log.clear();
+            s.eng().set_rf_power(0.6);
+            s.run(3_000.0);
+            assert_eq!(s.power_writes(), ["L RFPOWER 0.600"], "{what}: set");
+            assert_eq!(s.said_left_at(), None, "{what}");
+        }
+    }
+}
+
+/// THE RADIO READS ANOTHER POWER LATER (its knob, or its own brought back): that stands, the line goes.
+#[test]
+fn another_power_on_a_radio_left_at_the_tune_power_stands() {
+    let mut s = Scene::missed_elsewhere(1042, false, true, false, 2);
+    assert_eq!(s.press_tune(), [0.1]);
+    assert_eq!(s.said_left_at(), Some(10));
+    s.radio().log.clear();
+    s.radio().power = 0.4;
+    s.run(3_000.0);
+    assert_eq!((s.on_radio().0, s.said_left_at()), (0.4, None));
+    assert_eq!(s.power_writes(), Vec::<String>::new());
+}
+
+/// LET GO OF WHILE THE RADIO IS ASKED AGAIN: nothing keys, and it is not left at the Tune power.
+#[test]
+fn a_tune_let_go_of_while_it_asks_again_does_not_key() {
+    let mut s = Scene::missed_elsewhere(1042, false, true, false, 1);
+    s.radio().misses_silently = true;
+    let engine = Arc::clone(&s.engine);
+    s.rig.asked_again_for_test = Some(Box::new(move || engine.lock().unwrap().set_tune(false)));
+    s.radio().carriers.clear();
+    s.eng().set_tune(true);
+    s.run(6_000.0);
+    assert!(s.rig.asked_again_for_test.is_none(), "premise: asked");
+    assert_eq!(s.radio().carriers, [0.0; 0], "never keyed");
+    assert_eq!(s.on_radio().0, 0.3, "{:?}", s.power_writes());
+    assert_eq!(s.said_left_at(), None);
+}
+
+/// KEEP MY RF POWER ON: the operator asked for their power on every band, so a Tune that cannot read
+/// the radio gives it back there, under the mode's limit.
+#[test]
+fn with_the_switch_on_the_operators_power_is_given_back_on_every_band() {
+    for how in [
+        Fails::Silent,
+        Fails::TooLate,
+        Fails::Zero,
+        Fails::LongSilent,
+    ] {
+        for (limit, mode) in [
+            (None, false),
+            (None, true),
+            (Some(0.5), false),
+            (Some(0.5), true),
+        ] {
+            let what = format!("{how:?}, limit {limit:?}, mode {mode}");
+            let mut s = Scene::tune_on(FT991, true, 0.9);
+            s.set(0.8, 0.4);
+            if how == Fails::LongSilent {
+                s.fails(how);
+                s.run(10_000.0);
+            }
+            s.limits(limit, None);
+            s.fails(how);
+            s.elsewhere(mode);
+            s.run(100.0);
+            assert_eq!(s.press_tune(), [0.1], "{what}");
+            let then = limit.unwrap_or(0.8);
+            assert_eq!(s.on_radio().0, then, "{what}: {:?}", s.power_writes());
+            assert_eq!(s.said_left_at(), None, "{what}");
+        }
     }
 }
