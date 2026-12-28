@@ -61,7 +61,7 @@ describe('Settings ▸ Open Spotting Network', () => {
     try {
       const { container } = await mount({ takePart: true, showScores: true, consented: true })
       expect(container.querySelector('.osn-status')?.textContent).toBe(
-        'Nothing is sent: the Open Spotting Network takes only an amateur radio callsign, and it does not take W9XYZ1. Sending starts again once you change your callsign in Settings ▸ You.',
+        'No score is asked for, and no record, station details or decodes are sent: the Open Spotting Network takes only an amateur radio callsign, and it does not take W9XYZ1. Band figures (they send the first two letters of your locator and, for one of them, the band) and report cards (a callsign when you press) are not affected. Sending starts again once you change your callsign in Settings ▸ You.',
       )
     } finally {
       view = before

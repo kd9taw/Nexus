@@ -48,6 +48,7 @@ export type View =
   | 'pota'
   | 'memories'
   | 'program'
+  | 'card'
   | 'settings'
 
 /** Every section id is a `View`; capabilities add a few cross-cutting ids. */
@@ -471,6 +472,19 @@ export const FEATURES: FeatureDef[] = [
     // it no longer waits on RepeaterBook approval — the RB proxy is a data-quality
     // upgrade that layers in transparently when activated, not a gate on shipping this.
     oneLineKey: 'features.program.oneLine',
+  }),
+  feature({
+    id: 'card',
+    labelKey: 'features.card.label',
+    kind: 'section',
+    category: 'Propagation',
+    core: false,
+    dependsOn: [],
+    // It works for any callsign heard on FT8 or FT4, whether or not its operator joined the network.
+    intents: ['casual', 'dx', 'contest', 'pota', 'vhf'],
+    view: 'card',
+    // global (no workspace): a card to read. Opening it asks the network nothing, and it never touches the rig.
+    oneLineKey: 'features.card.oneLine',
   }),
   feature({
     id: 'awards',

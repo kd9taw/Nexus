@@ -38,6 +38,8 @@ export interface ShellChrome {
   onDigitalMode: (m: DigitalMode) => void
   /** Open the club band board in its own window. */
   onClubBoard?: () => void
+  /** Open a section's own window, the section on screen staying (features/popOutScreens). `screen` is its button's name. */
+  onPopOut?: (view: View, screen: string) => void
   /** The Field Day master switch: the Club Board button shows, and the operator chip stays up. */
   fdActive: boolean
   /** The picked contest's own name, for the Contest section's tooltip. */
