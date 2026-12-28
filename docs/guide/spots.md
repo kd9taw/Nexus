@@ -140,8 +140,8 @@ word — `PA*` finds the PA prefix, the same way it does in the Tempo stations l
 without one behaves as it always has. `Esc` or the ✕ clears it. The Comment column is
 displayed but not searched.
 
-**Your mode and band choices come back after you quit and restart Nexus.** Everything else
-(the other chips, search text, sort column and the drawer's open state) survives leaving the
+**Your mode and band choices, and the period you picked for Hide worked, come back after you quit
+and restart Nexus.** Everything else (the other chips, search text, sort column and the drawer's open state) survives leaving the
 section and coming back, is held for the life of the app run, and goes when you quit.
 The popped-out window keeps a set of its own: it starts
 on the filters, search and sort your Spots view had when you pressed Pop out, and

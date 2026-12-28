@@ -68,6 +68,11 @@ function workedAgeLabel(secs: number): string {
 // The worked window, its rule and its picker are shared with the Call Roster.
 export { WORKED_WINDOWS, isWorkedWindow, workedWithin, type WorkedWindow } from './WorkedWindowSelect'
 
+/** Whether the Needed board holds a New IOTA need for this station's group. */
+export function iotaNeeded(alerts: NeedAlert[] | undefined, iota: string): boolean {
+  return (alerts ?? []).some((a) => a.tags.includes('NewIota') && a.iota === iota)
+}
+
 /**
  * Does a need the Needed board admitted still apply HERE — on the band and mode this spot is on?
  *
@@ -78,16 +83,12 @@ export { WORKED_WINDOWS, isWorkedWindow, workedWithin, type WorkedWindow } from 
  * is a confirmation alone on a station already worked on this band (`workedBand`): every contact waits
  * for its QSL, so counting it kept each station just worked on the board (#752; the roster's #350).
  *
- * The answer is the need itself, the strongest first, for the row to name; null = nothing needed here.
+ * The answer is the need itself, for the row to name: the first real one, a confirmation only when it is
+ * all there is; null = nothing needed here.
  */
-/** Whether the Needed board holds a New IOTA need for this station's group. */
-export function iotaNeeded(alerts: NeedAlert[] | undefined, iota: string): boolean {
-  return (alerts ?? []).some((a) => a.tags.includes('NewIota') && a.iota === iota)
-}
-
 export function needHere(alerts: NeedAlert[] | undefined, band: string, mode: string, workedBand?: boolean): NeedTag | null {
   const tags = alertsForSurface(alerts, band, mode).flatMap((a) => a.tags.filter((tag) => !isActivityTag(tag)))
-  return confirmOnlyOnWorkedBand(tags, workedBand) ? null : (tags[0] ?? null)
+  return confirmOnlyOnWorkedBand(tags, workedBand) ? null : (tags.find((tag) => tag !== 'Confirm') ?? tags[0] ?? null)
 }
 
 /** Whether this row is one Hide worked is for: worked inside the window, or, while a contest runs, a dupe in

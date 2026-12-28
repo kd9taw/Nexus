@@ -185,6 +185,17 @@ describe('a confirmation still to come does not keep a station worked on this ba
     expect(row.querySelector('.sp-need')?.getAttribute('title')).toBe(t('need.chip.newState.title'))
   })
 
+  // Spotted on FT8 and on FT4, both new to you, after a CW contact on the band: the other mode's confirmation comes
+  // first in the station's needs, but each row is kept for its own new mode and says that.
+  it('names the new mode, not the confirmation another alert of the station brings first', () => {
+    panel(
+      [vt({ freqMhz: 14.08, mode: 'Digital', submode: 'FT4' })],
+      [need('W1AW/1VT', '20m', 'FT8', ['Confirm']), need('W1AW/1VT', '20m', 'FT4', ['NewMode', 'Confirm'])],
+    )
+    const row = screen.getByText('W1AW/1VT').closest('[role="row"]')!
+    expect(row.querySelector('.sp-need')?.textContent).toBe(t('need.chip.newMode.label'))
+  })
+
   // An island counts by its group, so another spot of the station can name it where this row's comment does not.
   it('kept for a new IOTA island, the row says so: in its own IOTA mark, or as the need when its comment names none', () => {
     const island = [{ ...confirm(['NewIota', 'Confirm'])[0], iota: 'NA-046' } as NeedAlert]
