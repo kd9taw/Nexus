@@ -693,8 +693,11 @@ fn a_split_the_loop_gave_up_on_turned_off_at_the_radio_keys_where_the_screen_say
     );
     assert!(s.mock.radio().split, "scene: the split went out");
     s.mock.poll_again(20);
-    std::thread::sleep(Duration::from_millis(150)); // OmniRig reads the radio in split
+    // OmniRig reads the radio in split, and the shim, which looks every 200 ms, has looked twice.
+    std::thread::sleep(Duration::from_millis(500));
     s.mock.change(None, |v| v.split = false);
+    // …and in simplex before the loop's next pass: its own split off could otherwise get there first.
+    std::thread::sleep(Duration::from_millis(40));
     run_told(&mut s, "split off at the radio", 1_000);
     ptt(&mut s, true);
     run_told(&mut s, "PTT", 400);
