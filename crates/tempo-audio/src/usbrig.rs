@@ -587,9 +587,38 @@ struct Shown {
     cat: Option<bool>,
 }
 
+/// [`civ_port_side`] where its words are proof, for a row that offers a port as CAT: a wrong
+/// answer would offer the port that keys the transmitter.
+/// * "Enhanced" and "Standard" are words of the chip's driver, and radios differ in what they
+///   wire to which. On Yaesu's two-port chip Enhanced is CAT; on Kenwood's TS-890S, with two
+///   one-port chips, it is the keying port. So they count on the two-port chip only, and not when
+///   that is in an interface with a name of its own (`cable`).
+/// * "Serial Port A" and "B" are Icom's, so the port has to say that it is an Icom's.
+/// * "-SERIAL-B" is CAT on the two-port CH342; WCH's four-port chips have a B as well.
+fn proven_side(port: &UsbPort, cable: bool) -> Option<bool> {
+    let text = format!("{} {}", port.manufacturer, port.product).to_ascii_uppercase();
+    let proof = if (port.vid, port.pid) == (0x10C4, 0xEA70) {
+        !cable
+    } else if text.contains("ENHANCED COM") || text.contains("STANDARD COM") {
+        false
+    } else if text.contains("CI-V") {
+        true
+    } else if port.vid == 0x1A86 {
+        text.contains("CH342")
+    } else {
+        port.vid == 0x0C26
+            || icom_serial(&port.serial).is_some()
+            || text
+                .split_whitespace()
+                .any(|w| w == "ICOM" || w.starts_with("IC-"))
+    };
+    civ_port_side(&port.product).filter(|_| proof)
+}
+
 fn shown(port: &UsbPort, table: &[RadioId]) -> Shown {
     let (named, hits) = radios_showing(port, table);
     let icom = icom_serial(&port.serial);
+    let cable = match_interface(port.vid, port.pid, &port.product, &port.manufacturer).is_some();
     let full = |r: &RadioId| format!("{} {}", r.maker, r.model);
     let mut out = Shown::default();
 
@@ -607,7 +636,7 @@ fn shown(port: &UsbPort, table: &[RadioId]) -> Shown {
         out.device_name = Some(format!("Icom {}", name.to_ascii_uppercase()));
     } else if let Some((m, _)) = match_rig_model(&port.product, &port.manufacturer) {
         out.model = Some(m);
-    } else if match_interface(port.vid, port.pid, &port.product, &port.manufacturer).is_none() {
+    } else if !cable {
         // Only the chip. A one-port chip is in every other cable, so it says nothing; a two-port
         // one is rare enough to say whose radio it looks like, and no more than that.
         let two: Vec<&RadioId> = hits
@@ -623,12 +652,13 @@ fn shown(port: &UsbPort, table: &[RadioId]) -> Shown {
     }
     out.looks_like.dedup();
 
-    // Which port of the pair: the driver's own words, then Icom's letter, then the chip's order.
+    // Which port of the pair: the driver's own words where they are proof, then Icom's letter, then
+    // the chip's order.
     let order = |ports: Ports| hits.iter().any(|(_, s)| s.ports == ports);
-    // An Icom or a radio that names itself says it another way: this order is only for the radios
-    // that show nothing else.
-    let keying = icom.is_none() && out.model.is_none() && order(Ports::CatThenKeying);
-    out.cat = civ_port_side(&port.product)
+    // An Icom, a radio or an interface that names itself says it another way: this order is only for
+    // the radios that show nothing else.
+    let keying = icom.is_none() && !cable && out.model.is_none() && order(Ports::CatThenKeying);
+    out.cat = proven_side(port, cable)
         .or(icom.and_then(|(_, side)| side).map(|s| s == 'A'))
         .or(port
             .interface
@@ -642,47 +672,108 @@ fn shown(port: &UsbPort, table: &[RadioId]) -> Shown {
 /// two serial numbers that differ in the last letter.
 fn device_key(port: &UsbPort) -> (u16, u16, String) {
     let serial = match icom_serial(&port.serial) {
-        Some((_, Some(_))) => &port.serial[..port.serial.trim_end().len() - 1],
-        _ => &port.serial,
+        Some((_, Some(_))) => port
+            .serial
+            .split([' ', '_'])
+            .filter(|w| !w.is_empty())
+            .take(2) // the name and the number, without the letter
+            .collect::<Vec<_>>()
+            .join(" "),
+        _ => port.serial.clone(),
     };
-    (port.vid, port.pid, serial.to_string())
+    (port.vid, port.pid, serial)
+}
+
+/// What must not be in a copied text, as [`normalize`] writes it: the device's serial number, whole
+/// and in its parts (of an Icom's, all but the model), and the operator's callsign, whole and
+/// without what stands before or after a slash.
+fn private_words(port: &UsbPort, callsign: &str) -> Vec<String> {
+    let serial = port.serial.trim_matches([' ', '_']);
+    let (number, shortest) = match icom_serial(serial) {
+        Some((name, _)) => (serial.strip_prefix(name).unwrap_or(serial), 3),
+        None => (serial, 4),
+    };
+    let parts = |text: &str| -> Vec<String> {
+        text.split(|c: char| !c.is_alphanumeric())
+            .map(normalize)
+            .collect()
+    };
+    // A part of a callsign with a letter and a digit is a call or a prefix; P, M or QRP is not.
+    let is_call = |w: &String| {
+        w.contains(|c: char| c.is_ascii_digit()) && w.contains(|c: char| c.is_ascii_alphabetic())
+    };
+    let mut private = vec![normalize(number), normalize(callsign)];
+    private.extend(parts(number).into_iter().filter(|w| w.len() >= shortest));
+    private.extend(parts(callsign).into_iter().filter(is_call));
+    private.retain(|w| w.len() >= 3);
+    private
+}
+
+/// Longest name copied, in characters.
+const COPIED_NAME_MAX: usize = 80;
+
+/// A text the device wrote, fit to be copied: one line of plain characters, without the words that
+/// hold something private or a port name. Too little is better than one private word.
+fn copyable(text: &str, private: &[String]) -> String {
+    let holds_private = |text: &str| {
+        let text = normalize(text);
+        private.iter().any(|p| text.contains(p.as_str()))
+    };
+    let names_a_port = |word: &str| {
+        let word = word.to_ascii_uppercase();
+        word.contains("TTY")
+            || word.contains("CU.")
+            || word
+                .split("COM")
+                .skip(1)
+                .any(|rest| rest.starts_with(|c: char| c.is_ascii_digit()))
+    };
+    let plain: String = tempo_app::serial_port::normalized_product(text)
+        .chars()
+        .map(|c| match c {
+            c if c.is_ascii_graphic() => c,
+            _ => ' ',
+        })
+        .collect();
+    let words: Vec<&str> = plain
+        .split_whitespace()
+        // A path can have spaces in it, so the text ends where one starts.
+        .take_while(|w| !w.contains(['/', '\\']))
+        .filter(|w| !holds_private(w) && !names_a_port(w))
+        .collect();
+    let kept = words.join(" ");
+    if holds_private(&kept) {
+        return String::new(); // spread over several words
+    }
+    kept.chars().take(COPIED_NAME_MAX).collect()
 }
 
 /// The USB facts of one port in one line, for the operator to copy: vendor and product number,
 /// the maker and product text, the interface number and, for an Icom, the model part of its
-/// serial number. Never the serial number itself, the port name (on macOS that is made from the
-/// serial number, on Linux it is a path) or the operator's callsign, wherever the device's own
-/// text has them.
+/// serial number. Never the serial number itself, a port name (on macOS that is made from the
+/// serial number, on Linux it is a path), a path or the operator's callsign, wherever the
+/// device's own text has them.
 pub fn usb_report(port: &UsbPort, callsign: &str) -> String {
-    let clean = |text: &str| {
-        let mut text = tempo_app::serial_port::normalized_product(text);
-        for private in [port.serial.trim(), callsign.trim()] {
-            if private.len() < 3 {
-                continue;
-            }
-            while let Some(at) = text
-                .to_ascii_uppercase()
-                .find(&private.to_ascii_uppercase())
-            {
-                text.replace_range(at..at + private.len(), "");
-            }
-        }
-        text.trim().to_string()
-    };
+    let private = private_words(port, callsign);
     let mut parts = vec![
         format!("USB {:04X}:{:04X}", port.vid, port.pid),
-        clean(&port.manufacturer),
-        clean(&port.product),
+        copyable(&port.manufacturer, &private),
+        copyable(&port.product, &private),
     ];
     if let Some(i) = port.interface {
         parts.push(format!("interface {i}"));
     }
     if let Some((name, side)) = icom_serial(&port.serial) {
-        let side = side.map(|s| format!(" {s}")).unwrap_or_default();
-        parts.push(format!(
-            "serial number starts {}{side}",
-            name.to_uppercase()
-        ));
+        // Icom's are like IC-R8600 and IC-7300MK2: a longer one is not only a model.
+        let name = copyable(name, &private);
+        let short = |digits: &str| digits.len() <= 4;
+        if (1..=10).contains(&name.len()) && name.split(|c: char| !c.is_ascii_digit()).all(short) {
+            let side = side.map(|s| format!(" {s}")).unwrap_or_default();
+            parts.push(format!(
+                "serial number starts {}{side}",
+                name.to_uppercase()
+            ));
+        }
     }
     parts.retain(|p| !p.is_empty());
     parts.join(" | ")
@@ -1681,6 +1772,54 @@ mod radio_table_tests {
         let got = shown(&at(0x10C4, 0xEA60, "CP2102", "IC-R8600 02001234"), RADIOS);
         assert_eq!(got.device_name.as_deref(), Some("Icom IC-R8600"));
         assert_eq!(got.model, None);
+    }
+
+    /// A port is called CAT or keying only where the words or the order prove it for that chip.
+    /// Elsewhere the same word can stand on the port that keys the transmitter.
+    #[test]
+    fn a_port_is_never_called_cat_on_a_guess() {
+        let role = |pid_of: (u16, u16), product: &str, serial: &str, i: Option<u8>| {
+            let mut p = at(pid_of.0, pid_of.1, product, serial);
+            p.interface = i;
+            let got = shown(&p, RADIOS);
+            (got.cat, got.second_keys)
+        };
+        let (one, two) = ((0x10C4, 0xEA60), (0x10C4, 0xEA70));
+        let none = (None, false);
+        let enhanced = "CP210x USB to UART Bridge: Enhanced COM Port";
+        let standard = "CP210x USB to UART Bridge: Standard COM Port";
+        for i in [None, Some(0), Some(1)] {
+            for chip in [one, (0x0403, 0x6010), (0x1A86, 0x55D2), (0x0C26, 0x0036)] {
+                assert_eq!(role(chip, enhanced, "0001", i), none, "{chip:04X?} {i:?}");
+                assert_eq!(role(chip, standard, "0001", i), none, "{chip:04X?} {i:?}");
+            }
+            // An interface that names itself: how it is wired is its owner's.
+            for named in ["RIGblaster", "RIGblaster: Enhanced COM Port"] {
+                assert_eq!(role(two, named, "0001", i), none, "{named} {i:?}");
+            }
+        }
+        // Anybody's port can be called A or B, and a four-port chip has a B that says nothing.
+        assert_eq!(role((0x0403, 0x6010), "USB Serial Port A", "", None), none);
+        assert_eq!(role((0x0403, 0x6010), "USB Serial Port B", "", None), none);
+        assert_eq!(
+            role((0x1A86, 0x55D5), "USB-Enhanced-SERIAL-B CH344", "", None),
+            none
+        );
+        // An Icom's own letter, whatever the chip's driver calls the port.
+        assert_eq!(
+            role(one, enhanced, "IC-7610 13001234 B", None),
+            (Some(false), false)
+        );
+        // The controls: where the words and the order do prove it.
+        assert_eq!(role(two, enhanced, "0001", None), (Some(true), true));
+        assert_eq!(role(two, standard, "0001", None), (Some(false), true));
+        assert_eq!(role(two, "CP2105", "0001", Some(1)), (Some(false), true));
+        let icom = "IC-7610 Serial Port A (CI-V)";
+        assert_eq!(role(one, icom, "", None), (Some(true), false));
+        assert_eq!(
+            role((0x1A86, 0x55D2), "USB-Enhanced-SERIAL-B CH342", "", None),
+            (Some(true), false)
+        );
     }
 
     /// The rules, over a table made to break them: a bare chip, an assumed name and two radios

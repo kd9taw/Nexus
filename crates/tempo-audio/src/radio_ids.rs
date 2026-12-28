@@ -19,7 +19,8 @@ pub enum Sure {
     Maker,
     /// The maker's driver, or a public list of USB ids.
     List,
-    /// A listing from a real radio that its owner published, or that reached this project.
+    /// A listing from a real radio, or a rule or note written for one, that somebody published or
+    /// that reached this project.
     Seen,
     /// Nobody has shown it. Never names a model.
     Assumed,
@@ -79,16 +80,19 @@ pub struct RadioId {
     pub cat_source: &'static str,
 }
 
-/// The two-port Silicon Labs bridge in Yaesu's radios with a USB socket. It shows no model.
-const YAESU_PAIR: &[UsbSign] = &[UsbSign {
-    vid: 0x10C4,
-    pid: 0xEA70,
-    product: "",
-    serial: "",
-    ports: Ports::CatThenKeying,
-    sure: Sure::Maker,
-    source: "Yaesu operating manuals: the Enhanced port is CAT, the Standard port is TX control",
-}];
+/// The two-port Silicon Labs bridge in Yaesu's radios with a USB socket. It shows no model. The
+/// number is never from a Yaesu manual: those give only what the two ports do.
+const fn yaesu_pair(sure: Sure, source: &'static str) -> UsbSign {
+    UsbSign {
+        vid: 0x10C4,
+        pid: 0xEA70,
+        product: "",
+        serial: "",
+        ports: Ports::CatThenKeying,
+        sure,
+        source,
+    }
+}
 
 /// Xiegu's two-port WCH bridge. Its driver's names say which port is CAT, its numbers do not.
 const XIEGU_PAIR: &[UsbSign] = &[UsbSign {
@@ -98,7 +102,8 @@ const XIEGU_PAIR: &[UsbSign] = &[UsbSign {
     serial: "",
     ports: Ports::Unordered,
     sure: Sure::Seen,
-    source: "Xiegu's CI-V paper and an X6100 on Windows: CAT answers on the -B port",
+    source: "the number: a public code repository; CAT on the -B port: Xiegu's CI-V paper for the \
+             X6200, and an X6100 on Windows",
 }];
 
 /// An Icom behind a Silicon Labs bridge that carries the radio's name in its serial number. The
@@ -118,7 +123,10 @@ const fn icom_bridge(name: &'static str, sure: Sure, source: &'static str) -> Us
 /// It has no USB socket for CAT, so what a computer sees is the cable's or the interface's.
 const NO_SOCKET: &str = "no USB socket for CAT: a cable or an interface is in between";
 /// The same, but its maker sells an interface that looks like the maker's later radios.
-const BOX: &str = "no USB socket for CAT; Yaesu's SCU-17 box shows the bridge of its later radios";
+const BOX: &str =
+    "no USB socket for CAT; Yaesu's SCU-17 box is assumed to show the bridge of its later radios";
+/// The same, but it is a guess.
+const NO_SOCKET_ASSUMED: &str = "assumed to have no USB socket for CAT: no source says so";
 const NO_NUMBER: &str = "it has a USB socket for CAT, and nobody has shown its USB number";
 const NOT_USB: &str = "a program or a network radio, not a USB device";
 const NOTHING_FOUND: &str = "looked for, and no source found";
@@ -152,7 +160,7 @@ pub const RADIOS: &[RadioId] = &[
         usb: &[icom_bridge(
             "IC-7300",
             Sure::Seen,
-            "a listing its owner published",
+            "the chip: Icom's service manual; the name: posts on a mailing list, 2017 and 2022",
         )],
         sound: "USB Audio CODEC",
         ..radio("Icom", "IC-7300", 3073, CatId::Civ(0x94), MANUAL)
@@ -165,7 +173,8 @@ pub const RADIOS: &[RadioId] = &[
             serial: "",
             ports: Ports::CatThenOther,
             sure: Sure::Seen,
-            source: "a listing its owner published; the two ports from the Icom manual",
+            source: "the number: a device profile in a public code repository; the two ports: \
+                     Icom's CI-V guide",
         }],
         ..radio("Icom", "IC-7300MK2", 3094, CatId::Civ(0xB6), MANUAL)
     },
@@ -177,7 +186,8 @@ pub const RADIOS: &[RadioId] = &[
             serial: "",
             ports: Ports::CatThenOther,
             sure: Sure::Seen,
-            source: "a listing its owner published; the two ports from the Icom manual",
+            source: "the number: a device log in a public code repository and a driver site's \
+                     listing; the two ports: Icom's advanced manual",
         }],
         sound: "USB Audio CODEC",
         ..radio("Icom", "IC-705", 3085, CatId::Civ(0xA4), MANUAL)
@@ -186,7 +196,7 @@ pub const RADIOS: &[RadioId] = &[
         usb: &[icom_bridge(
             "IC-7610",
             Sure::Seen,
-            "a listing its owner published",
+            "a test listing in a public code repository",
         )],
         ..radio("Icom", "IC-7610", 3078, CatId::Civ(0x98), MANUAL)
     },
@@ -194,7 +204,8 @@ pub const RADIOS: &[RadioId] = &[
         usb: &[icom_bridge(
             "IC-9700",
             Sure::Seen,
-            "a listing its owner published",
+            "the chips: Icom's service manual; the name: a test listing in a public \
+             code repository",
         )],
         sound: "USB Audio CODEC",
         ..radio("Icom", "IC-9700", 3081, CatId::Civ(0xA2), MANUAL)
@@ -211,7 +222,7 @@ pub const RADIOS: &[RadioId] = &[
         usb: &[icom_bridge(
             "IC-7100",
             Sure::Seen,
-            "a listing its owner published",
+            "the chips: Icom's service manual; the name: udev rules in a public code repository",
         )],
         sound: "USB Audio CODEC",
         ..radio("Icom", "IC-7100", 3070, CatId::Civ(0x88), MANUAL)
@@ -229,41 +240,64 @@ pub const RADIOS: &[RadioId] = &[
         ..radio("Icom", "IC-7600", 3063, CatId::Civ(0x7A), MANUAL)
     },
     RadioId {
-        usb: YAESU_PAIR,
+        usb: &[yaesu_pair(
+            Sure::List,
+            "the number: lists of USB ids, for the chip; the ports: Yaesu's operation \
+             manual",
+        )],
         ..radio("Yaesu", "FTDX10", 1042, CatId::Id("ID0761"), MANUAL)
     },
     RadioId {
-        usb: YAESU_PAIR,
+        usb: &[yaesu_pair(
+            Sure::List,
+            "the chip: Yaesu's service manual; its number: lists of USB ids; the \
+             ports: the operation manual",
+        )],
         ..radio("Yaesu", "FTDX101D", 1040, CatId::Id("ID0681"), MANUAL)
     },
     RadioId {
-        usb: YAESU_PAIR,
+        usb: &[yaesu_pair(
+            Sure::List,
+            "the chip: Yaesu's service manual; its number: lists of USB ids; the \
+             ports: the operation manual",
+        )],
         ..radio("Yaesu", "FTDX101MP", 1044, CatId::Id("ID0682"), MANUAL)
     },
     RadioId {
-        usb: YAESU_PAIR,
+        usb: &[yaesu_pair(
+            Sure::Seen,
+            "the number: measured on one, in a public code repository; the ports: \
+             Yaesu's operation manual",
+        )],
         sound: "USB Audio Device",
         ..radio("Yaesu", "FT-710", 1049, CatId::Id("ID0800"), HAMLIB)
     },
     RadioId {
-        usb: YAESU_PAIR,
+        usb: &[yaesu_pair(
+            Sure::Seen,
+            "the number and the ports: a bench record in a public code repository",
+        )],
         ..radio("Yaesu", "FTX-1", 1051, CatId::Id("ID0840"), HAMLIB)
     },
     RadioId {
-        usb: YAESU_PAIR,
+        usb: &[yaesu_pair(
+            Sure::Seen,
+            "the number: a listing somebody posted, our notes do not say where; the \
+             ports: Yaesu's manual",
+        )],
         sound: "USB Audio CODEC",
         ..radio("Yaesu", "FT-991A", 1035, CatId::Id("ID0670"), MANUAL)
     },
     RadioId {
-        usb: &[UsbSign {
-            sure: Sure::Assumed,
-            source: "as on the FT-991A",
-            ..YAESU_PAIR[0]
-        }],
+        usb: &[yaesu_pair(Sure::Assumed, "as on the FT-991A")],
         ..radio("Yaesu", "FT-991", 1035, CatId::Id("ID0570"), MANUAL)
     },
     RadioId {
-        usb: YAESU_PAIR,
+        usb: &[yaesu_pair(
+            Sure::Seen,
+            "the number: udev rules in a public code repository; the ports: Yaesu's \
+             advance manual",
+        )],
         ..radio(
             "Yaesu",
             "FT-891",
@@ -284,7 +318,7 @@ pub const RADIOS: &[RadioId] = &[
             serial: "",
             ports: Ports::One,
             sure: Sure::Seen,
-            source: "a listing its owner published",
+            source: "a udev note on an amateur's web page",
         }],
         sound: "USB Audio CODEC",
         ..radio("Kenwood", "TS-590SG", 2037, CatId::Id("ID023"), MANUAL)
@@ -309,7 +343,9 @@ pub const RADIOS: &[RadioId] = &[
             serial: "",
             ports: Ports::One,
             sure: Sure::Assumed,
-            source: "the chips from the schematic, not the number; it has two of them",
+            source: "the chips: Kenwood's schematic, which does not give the number. It has \
+                     two of them, and unlike a Yaesu's, Standard is CAT and Enhanced keys the \
+                     transmitter (Kenwood's manual)",
         }],
         ..radio("Kenwood", "TS-890S", 2041, CatId::Id("ID024"), MANUAL)
     },
@@ -329,7 +365,7 @@ pub const RADIOS: &[RadioId] = &[
             serial: "",
             ports: Ports::One,
             sure: Sure::Seen,
-            source: "a listing its owner published",
+            source: "a listing somebody posted, our notes do not say where",
         }],
         ..radio("Elecraft", "K3S", 2043, CatId::Id("ID017"), ELECRAFT)
     },
@@ -345,7 +381,7 @@ pub const RADIOS: &[RadioId] = &[
             serial: "",
             ports: Ports::One,
             sure: Sure::Seen,
-            source: "a listing its owner published, of its cable",
+            source: "a listing somebody posted, our notes do not say where; of its cable",
         }],
         ..radio("Elecraft", "KX3", 2045, CatId::Id("ID017"), ELECRAFT)
     },
@@ -357,7 +393,7 @@ pub const RADIOS: &[RadioId] = &[
             serial: "",
             ports: Ports::One,
             sure: Sure::Seen,
-            source: "a listing its owner published, of its cable",
+            source: "a listing somebody posted, our notes do not say where; of its cable",
         }],
         ..radio("Elecraft", "KX2", 2044, CatId::Id("ID017"), ELECRAFT)
     },
@@ -451,7 +487,7 @@ pub const RADIOS: &[RadioId] = &[
             serial: "",
             ports: Ports::One,
             sure: Sure::Seen,
-            source: "a listing its owner published",
+            source: "udev rules in a public code repository",
         }],
         ..radio("QRP Labs", "QMX", 2057, CatId::None, "")
     },
@@ -463,7 +499,7 @@ pub const RADIOS: &[RadioId] = &[
             serial: "",
             ports: Ports::One,
             sure: Sure::Assumed,
-            source: "one list has a QDX; a QCX has no USB",
+            source: "a public code repository has a QDX; a QCX has no USB",
         }],
         ..radio("QRP Labs", "QCX or QDX", 2052, CatId::None, "")
     },
@@ -475,7 +511,7 @@ pub const RADIOS: &[RadioId] = &[
             serial: "",
             ports: Ports::One,
             sure: Sure::Seen,
-            source: "a listing its owner published",
+            source: "notes in a public code repository",
         }],
         ..radio("BG2FX", "FX-4 (C/CR/L)", 2053, CatId::None, "")
     },
@@ -487,7 +523,7 @@ pub const RADIOS: &[RadioId] = &[
             serial: "",
             ports: Ports::One,
             sure: Sure::Seen,
-            source: "a listing its owner published",
+            source: "public notes, our own do not say where",
         }],
         ..radio("(tr)uSDX", "(tr)uSDX", 2055, CatId::Id("ID020"), HAMLIB)
     },
@@ -613,7 +649,7 @@ pub const RADIOS: &[RadioId] = &[
         usb: &[icom_bridge(
             "IC-7200",
             Sure::Seen,
-            "a listing its owner published",
+            "a listing somebody posted, our notes do not say where",
         )],
         sound: "USB Audio CODEC",
         ..radio("Icom", "IC-7200", 3061, CatId::Civ(0x76), MANUAL)
@@ -627,7 +663,7 @@ pub const RADIOS: &[RadioId] = &[
         ..radio("Icom", "IC-7700", 3062, CatId::Civ(0x74), MANUAL)
     },
     RadioId {
-        no_usb: NO_SOCKET,
+        no_usb: NO_SOCKET_ASSUMED,
         ..radio("Icom", "IC-7800", 3056, CatId::Civ(0x6A), HAMLIB)
     },
     RadioId {
@@ -718,7 +754,7 @@ pub const RADIOS: &[RadioId] = &[
         )
     },
     RadioId {
-        no_usb: NO_SOCKET,
+        no_usb: NO_SOCKET_ASSUMED,
         ..radio("Yaesu", "FTDX5000", 1032, CatId::Id("ID0362"), MANUAL)
     },
     RadioId {
@@ -726,7 +762,11 @@ pub const RADIOS: &[RadioId] = &[
         ..radio("Yaesu", "FTDX1200", 1034, CatId::Id("ID0583"), HAMLIB)
     },
     RadioId {
-        usb: YAESU_PAIR,
+        usb: &[yaesu_pair(
+            Sure::Seen,
+            "the number: a listing somebody posted, our notes do not say where; the \
+             ports: Yaesu's manual",
+        )],
         ..radio(
             "Yaesu",
             "FTDX3000",
@@ -736,7 +776,7 @@ pub const RADIOS: &[RadioId] = &[
         )
     },
     RadioId {
-        no_usb: NO_SOCKET,
+        no_usb: NO_SOCKET_ASSUMED,
         ..radio(
             "Yaesu",
             "FTDX9000 (D/Contest/MP)",
@@ -833,8 +873,8 @@ pub const RADIOS: &[RadioId] = &[
             product: "ID-52",
             serial: "",
             ports: Ports::One,
-            sure: Sure::Seen,
-            source: "a listing its owner published",
+            sure: Sure::List,
+            source: "a driver site's listing of Icom's driver",
         }],
         ..radio(
             "Icom",

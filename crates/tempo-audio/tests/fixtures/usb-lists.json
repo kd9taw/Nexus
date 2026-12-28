@@ -2073,5 +2073,125 @@
   "says": [
    "SAMSUNG_Android | /dev/ttyACM0"
   ]
+ },
+ {
+  "id": "TS-890S whose driver names its ports",
+  "system": "Windows",
+  "sure": "assumed",
+  "from": "two one-port chips by the schematic; on this radio Standard is CAT and Enhanced keys the transmitter; whether USB shows these words is not known",
+  "ports": [
+   {
+    "name": "COM5",
+    "vid": 4292,
+    "pid": 60000,
+    "product": "Silicon Labs CP210x USB to UART Bridge: Standard COM Port (COM5)",
+    "maker": "Silicon Labs",
+    "serial": "0001",
+    "iface": null
+   },
+   {
+    "name": "COM6",
+    "vid": 4292,
+    "pid": 60000,
+    "product": "Silicon Labs CP210x USB to UART Bridge: Enhanced COM Port (COM6)",
+    "maker": "Silicon Labs",
+    "serial": "0002",
+    "iface": null
+   }
+  ],
+  "rows": [
+   {
+    "port": "COM5",
+    "unknown": true
+   },
+   {
+    "port": "COM6",
+    "unknown": true
+   }
+  ],
+  "says": [
+   "USB serial port: a radio, a cable or something else | COM5",
+   "USB serial port: a radio, a cable or something else | COM6"
+  ]
+ },
+ {
+  "id": "TS-890S",
+  "system": "Windows",
+  "sure": "assumed",
+  "from": "two one-port chips by the schematic; on this radio Standard is CAT and Enhanced keys the transmitter",
+  "ports": [
+   {
+    "name": "COM5",
+    "vid": 4292,
+    "pid": 60000,
+    "product": "Silicon Labs CP210x USB to UART Bridge (COM5)",
+    "maker": "Silicon Labs",
+    "serial": "0001",
+    "iface": null
+   },
+   {
+    "name": "COM6",
+    "vid": 4292,
+    "pid": 60000,
+    "product": "Silicon Labs CP210x USB to UART Bridge (COM6)",
+    "maker": "Silicon Labs",
+    "serial": "0002",
+    "iface": null
+   }
+  ],
+  "rows": [
+   {
+    "port": "COM5",
+    "unknown": true
+   },
+   {
+    "port": "COM6",
+    "unknown": true
+   }
+  ],
+  "says": [
+   "USB serial port: a radio, a cable or something else | COM5",
+   "USB serial port: a radio, a cable or something else | COM6"
+  ]
+ },
+ {
+  "id": "TS-890S",
+  "system": "Linux",
+  "sure": "assumed",
+  "from": "two one-port chips by the schematic; on this radio Standard is CAT and Enhanced keys the transmitter",
+  "ports": [
+   {
+    "name": "/dev/ttyUSB0",
+    "vid": 4292,
+    "pid": 60000,
+    "product": "CP2102N USB to UART Bridge Controller",
+    "maker": "Silicon Labs",
+    "serial": "0001",
+    "iface": 0
+   },
+   {
+    "name": "/dev/ttyUSB1",
+    "vid": 4292,
+    "pid": 60000,
+    "product": "CP2102N USB to UART Bridge Controller",
+    "maker": "Silicon Labs",
+    "serial": "0002",
+    "iface": 0
+   }
+  ],
+  "rows": [
+   {
+    "port": "/dev/ttyUSB0",
+    "unknown": true
+   },
+   {
+    "port": "/dev/ttyUSB1",
+    "unknown": true
+   }
+  ],
+  "says": [
+   "USB serial port: a radio, a cable or something else | /dev/ttyUSB0",
+   "USB serial port: a radio, a cable or something else | /dev/ttyUSB1"
+  ]
  }
 ]

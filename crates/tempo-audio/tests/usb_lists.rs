@@ -145,3 +145,122 @@ fn the_copied_facts_hold_no_serial_number_path_or_callsign() {
         }
     }
 }
+
+fn one(product: &str, serial: &str) -> UsbPort {
+    UsbPort {
+        port_name: "COM5".into(),
+        vid: 0x10C4,
+        pid: 0xEA60,
+        product: product.into(),
+        manufacturer: "Silicon Labs".into(),
+        serial: serial.into(),
+        interface: None,
+    }
+}
+
+/// A radio's or a cable's own names are copied as they are.
+#[test]
+fn the_copied_facts_keep_the_names_of_every_device_listed() {
+    let mut seen = 0;
+    for case in cases() {
+        for p in ports(&case) {
+            let line = usb_report(&p, "N0CALL");
+            let product = p.product.replace(&format!(" ({})", p.port_name), "");
+            for name in [p.manufacturer.as_str(), &product] {
+                assert!(
+                    name.is_empty() || line.split(" | ").any(|part| part == name),
+                    "{name:?} in {line:?}"
+                );
+                seen += 1;
+            }
+        }
+    }
+    assert!(seen > 100, "{seen}");
+}
+
+/// A device can write anything into its own names. What the button promises to leave out stays
+/// out, and one device stays one line.
+#[test]
+fn the_copied_facts_leave_out_what_a_device_writes_into_its_own_name() {
+    let long = "x".repeat(5000);
+    let mut left = Vec::new();
+    for (product, serial, call, private) in [
+        ("CP2102 kd9taw", "0001", "KD9TAW", "taw"),
+        ("CP2102 KD9TAW", "0001", "KD9TAW/P", "KD9TAW"),
+        ("CP2102 KD9TAW", "0001", "VP2E/KD9TAW", "KD9TAW"),
+        ("CP2102 KD9-TAW", "0001", "KD9TAW", "TAW"),
+        ("CP2102 KD9\u{200b}TAW", "0001", "KD9TAW", "TAW"),
+        ("CP2102 KD9 TAW", "0001", "KD9TAW", "TAW"),
+        (
+            "My 13001234 rig",
+            "IC-7610_13001234_A",
+            "N0CALL",
+            "13001234",
+        ),
+        ("My 123 rig", "IC-7610_123_A", "N0CALL", "123"),
+        (
+            "My 13.00.12.34 rig",
+            "IC-7610 13001234 A",
+            "N0CALL",
+            "13.00",
+        ),
+        ("My 00A5B1C2 rig", "00A5B1C2", "N0CALL", "00A5B1C2"),
+        ("My 00a5b1c2 rig", "SN:00A5B1C2-7", "N0CALL", "00a5b1c2"),
+        ("line\nbreak\r\u{7}\u{1b}[31m", "", "N0CALL", "\n"),
+        ("line\u{85}break", "", "N0CALL", "\u{85}"),
+        ("line\u{2028}break\u{202e}", "", "N0CALL", "\u{2028}"),
+        ("line\u{7}\u{1b}[31m", "", "N0CALL", "\u{1b}"),
+        ("in /home/bob smith", "", "N0CALL", "smith"),
+        ("in C:\\Users\\bob smith", "", "N0CALL", "smith"),
+        ("USB Serial (/dev/ttyUSB0)", "", "N0CALL", "ttyUSB0"),
+        ("USB Serial (ttyUSB0) x", "", "N0CALL", "ttyUSB0"),
+        ("USB cu.usbserial-1410 x", "", "N0CALL", "1410"),
+        ("CP2102 (COM5) x", "", "N0CALL", "COM5"),
+        ("CP2102:com12", "", "N0CALL", "com12"),
+        ("CP2102", "IC-KD9TAW 1", "KD9TAW", "KD9TAW"),
+        ("CP2102", "IC-13001234 1", "N0CALL", "13001234"),
+        ("CP2102", "IC-1300123 1", "N0CALL", "1300123"),
+        ("CP2102 \u{ff2b}D9TAW", "", "KD9TAW", "\u{ff2b}"),
+        (long.as_str(), "", "N0CALL", &long[..200]),
+    ] {
+        let line = usb_report(&one(product, serial), call);
+        assert!(line.starts_with("USB 10C4:EA60 | Silicon Labs"), "{line}");
+        if line.contains(private) || line.contains(char::is_control) {
+            left.push(line.chars().take(120).collect::<String>());
+        }
+    }
+    assert!(left.is_empty(), "{left:#?}");
+}
+
+/// No serial number can stop the look: every text of a port is read as words, never by bytes.
+#[test]
+fn no_text_of_a_device_stops_the_look() {
+    let odd = [
+        "IC-7610 1 A \u{e9}",
+        "IC-7610 1 A \u{65e5}",
+        "IC-7610 1 A\u{0}",
+        "IC-7610_1_A_",
+        " IC-7610 1 A ",
+        "\u{e9}",
+        "IC\u{e9}-7",
+        "\u{1f600}\u{1f600} (\u{e9}5)",
+        "",
+    ];
+    let mut stopped = Vec::new();
+    for serial in odd {
+        for text in odd {
+            let port = one(text, serial);
+            for os in [HostOs::Windows, HostOs::MacOs, HostOs::Linux] {
+                let look = || {
+                    detect_rigs(&[port.clone(), port.clone()], &[], &[], os);
+                    usb_report(&port, serial);
+                    usb_report(&port, text);
+                };
+                if std::panic::catch_unwind(look).is_err() {
+                    stopped.push((serial, text));
+                }
+            }
+        }
+    }
+    assert!(stopped.is_empty(), "{stopped:?}");
+}

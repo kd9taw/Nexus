@@ -204,7 +204,8 @@ Prolific PL2303, it gives an OS-aware driver hint. If the radio names itself ove
 `QMX`, or an Icom such as the IC-7300 that writes its model in its USB serial number), it fills in
 the Hamlib model. A radio you have already set up is listed under your own name for it. Two serial
 ports on one Silicon Labs chip are listed as "Looks like a Yaesu", with which port is CAT and which
-one is keying: the model is not known, so you pick it. Detect opens no port and sends nothing. It also tries to pair the audio codec
+one is keying: the model is not known, so you pick it. Detect opens no serial port and sends nothing to a radio. The setup
+wizard's Detect also looks for an SDR program's TCI server on this computer. It also tries to pair the audio codec
 by matching USB product strings, falling back to any device whose name contains `USB Audio` or
 `USB Codec`. On a generic cable (e.g. a CH340 cable reporting only "USB Serial") you get the
 serial port and audio suggestion but must pick the rig model yourself.
