@@ -41,6 +41,7 @@ import { MapPicker, ALL_MAP_CHOICES, STREET_MAP_CHOICES } from '../MapPicker'
 import { StreetDownloadSheet } from '../StreetDownloadSheet'
 import { MapLayersMenu } from './MapLayersMenu'
 import { MapStylePick } from '../MapStylePick'
+import type { LayerNotes } from '../../features/layerNotes'
 import { useMapStyle } from '../../features/mapStyle'
 import './conditions.css'
 import { mufAt } from '../../features/conditions/mufContours'
@@ -129,6 +130,8 @@ export function ConditionsMap({
   // The bar's own writes into the map's record: added to the host's revision, so the map reads them again.
   const [ownRev, setOwnRev] = useState(0)
   const rev = layersRev + ownRev
+  // Why each layer that is on draws nothing now, as the map on screen says it, for the bar's Layers menu.
+  const [layerNotes, setLayerNotes] = useState<LayerNotes>({})
   const [gpuOk] = useState(() => gpuCapableForGlobe() && webgl2ForGlobe())
   const [mapPick, setMapPick] = useState<MapChoice>(() => loadIntentSetup(intent)?.map ?? defaultMap)
   // PER-INTENT MAP PICK: every pick is stored as it is made, so the intent being left already has its own;
@@ -199,7 +202,7 @@ export function ConditionsMap({
       }
     />
   )
-  const layersMenu = pins && <MapLayersMenu intent={intent} on3d={map3d} pins={pins} onChanged={() => setOwnRev((n) => n + 1)} />
+  const layersMenu = pins && <MapLayersMenu intent={intent} on3d={map3d} pins={pins} notes={layerNotes} onChanged={() => setOwnRev((n) => n + 1)} />
   const notes = (
     <>
         {/* The 3-D globe draws now only, so the note (and the scrubbed map) is the 2-D map's. */}
@@ -277,6 +280,7 @@ export function ConditionsMap({
               flareNoaa={flareNoaa}
               stations={stations}
               layersRev={rev}
+              onLayerNotes={setLayerNotes}
             />
           </Suspense>
         </GlobeGuard>
@@ -307,6 +311,7 @@ export function ConditionsMap({
           onFullChange={onFullChange}
           layersRev={rev}
           boardHost={inBar}
+          onLayerNotes={setLayerNotes}
         />
       )}
       {streetOffered && (

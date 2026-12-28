@@ -13,6 +13,9 @@ export type GlobeLayers = {
   spots: boolean
   arcs: boolean
   rxarcs: boolean
+  /** The line to the station you work or have selected, and that station alone: the 2-D map's two. */
+  paths: boolean
+  onlyStation: boolean
   states: boolean
   lights: boolean
   flare: boolean
@@ -41,6 +44,8 @@ export const defaultGlobeLayers = (showStates: boolean): GlobeLayers => ({
   // OFF by default, like the 2-D map's `rxPaths`: the decode roster on a busy band is 100+
   // stations, and default-on would web the globe for everyone on upgrade.
   rxarcs: false,
+  paths: true,
+  onlyStation: false,
   states: showStates,
   lights: true,
   flare: true,
@@ -62,6 +67,13 @@ export const defaultGlobeLayers = (showStates: boolean): GlobeLayers => ({
   // never animated.
   sunMoon: true,
 })
+
+/** The picks as they are DRAWN: without the other stations while Only the station you work is on (the 2-D map's
+ *  `withoutOthers`). The picks themselves are never touched. */
+export function globeWithoutOthers(show: GlobeLayers): GlobeLayers {
+  if (!show.onlyStation) return show
+  return { ...show, spots: false, decodes: false, arcs: false, rxarcs: false, dxped: false, heat: false }
+}
 
 /** Parse a persisted layer object, keeping only the known boolean toggles — an unknown or
  * malformed store never poisons the defaults it is merged onto. */
@@ -102,6 +114,8 @@ export const SHARED_MAP_LAYERS = [
   'coverage',
   'dxped',
   'sunMoon',
+  'paths',
+  'onlyStation',
 ] as const
 export type SharedMapLayer = (typeof SHARED_MAP_LAYERS)[number]
 

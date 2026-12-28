@@ -119,6 +119,26 @@ fn nothing_is_built_or_sent_without_taking_part_and_the_heard_yes() {
     assert_eq!(o.heard_tick(T0 + 60).len(), 1);
 }
 
+/// Settings says, on a status line with nothing to report, that station details and what the radio
+/// decodes are not counted there. Both go, are taken, and leave the line empty: if one ever writes
+/// on it, that sentence changes (`osn.settings.status.none`).
+#[test]
+fn station_details_and_decodes_that_are_taken_leave_the_status_line_empty() {
+    let mut o = client(true, true);
+    feed(&mut o);
+    let m = Mutex::new(o);
+    let outbox = HeardOutbox::new(&dir("silent"));
+    let taken = || crate::osn::tests::ok(r#"{"accepted":1,"refused":[]}"#);
+    let mock = Mock::answering(vec![taken(), taken()]);
+    crate::osn::station_pass(&m, &mock, "", || T0 + 60);
+    heard_tick_pass(&m, &outbox, T0 + 60);
+    heard_upload_pass(&m, &outbox, &mock, "", || T0 + 60);
+    let asked: Vec<String> = mock.asked.borrow().iter().map(|a| a.0.clone()).collect();
+    assert_eq!(asked, ["/v0/station", "/v0/heard"]);
+    assert_eq!(outbox.contents(), "", "taken");
+    assert_eq!(m.lock().unwrap().status_line(), "");
+}
+
 /// Every case that pauses the trial pauses this too: any contest, Field Day, an Unassisted entry,
 /// no consent, no identity, a callsign the network does not take. Read through the settings as
 /// the shell reads them.

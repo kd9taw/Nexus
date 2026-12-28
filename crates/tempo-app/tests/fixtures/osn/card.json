@@ -1,0 +1,244 @@
+{
+  "_provenance": "The Open Spotting Network's two example replies for GET /v0/stations/{call}/card, copied unchanged from its public repository (https://github.com/kd9taw/open-spotting-network, Apache-2.0) at osnCommit: card is examples/v0/card-reply.json, band is examples/v0/card-band-reply.json. Q1DX is the examples' own callsign and belongs to nobody. Their shape is schema/v0/card-reply.schema.json there. Read by Nexus's tests alone.",
+  "osnCommit": "e7af5aa60b635e17b0a8622c1b5f4da3bdf1e662",
+  "card": {
+    "v": 1,
+    "call": "Q1DX",
+    "status": "full",
+    "asOf": 1796428800,
+    "stale": false,
+    "days": 7,
+    "bands": [
+      {
+        "mode": "FT8",
+        "band": "40m",
+        "sending": {
+          "db": 2.1,
+          "pm": 2.5,
+          "pairHours": 120
+        },
+        "hearing": null,
+        "why": {
+          "hearing": "not enough data"
+        }
+      },
+      {
+        "mode": "FT8",
+        "band": "20m",
+        "sending": {
+          "db": 2.1,
+          "pm": 2.5,
+          "pairHours": 120
+        },
+        "hearing": {
+          "db": -0.4,
+          "pm": 2.5,
+          "pairHours": 120
+        },
+        "why": {}
+      },
+      {
+        "mode": "FT4",
+        "band": "20m",
+        "sending": {
+          "db": 2.1,
+          "pm": 2.5,
+          "pairHours": 120
+        },
+        "hearing": {
+          "db": -0.4,
+          "pm": 2.5,
+          "pairHours": 120
+        },
+        "why": {}
+      }
+    ],
+    "limits": [
+      "It shows association, not an experiment.",
+      "Decode-only data compresses differences: 10 dB of power shows as about 3 dB.",
+      "It is relative to the station's area: 0 dB is the area's middle station.",
+      "A station at a field's edge is nearer some receivers.",
+      "Hearing figures exist only for stations that report spots.",
+      "It makes no claim about contacts or about hardware."
+    ],
+    "attribution": "Data from the Open Spotting Network (openspotting.org). Data from PSK Reporter by Philip Gladstone. Live spots from mqtt.pskreporter.info by Tom Fanning M0LTE."
+  },
+  "band": {
+    "v": 1,
+    "call": "Q1DX",
+    "status": "full",
+    "asOf": 1796428800,
+    "stale": false,
+    "days": 7,
+    "band": "20m",
+    "bands": [
+      {
+        "mode": "FT8",
+        "band": "20m",
+        "sending": {
+          "db": 2.1,
+          "pm": 2.5,
+          "pairHours": 120
+        },
+        "hearing": {
+          "db": -0.4,
+          "pm": 2.5,
+          "pairHours": 120
+        },
+        "balance": {
+          "db": 2.5,
+          "pm": 3.4
+        },
+        "direction": {
+          "db": [
+            3,
+            -3.2,
+            0,
+            0.5,
+            null,
+            null,
+            null,
+            null
+          ]
+        },
+        "pattern": {
+          "best": "N",
+          "worst": "NE",
+          "spread": 6.2
+        },
+        "dayNight": {
+          "db": -3.1
+        },
+        "worstHours": {
+          "worst": 14,
+          "swing": 7.4
+        },
+        "reach": {
+          "receivers": 41,
+          "far": 12,
+          "area": {
+            "receivers": 30,
+            "far": 9
+          }
+        },
+        "middleHalf": {
+          "sending": [
+            -1.8,
+            1.9
+          ],
+          "hearing": [
+            -1.2,
+            1.4
+          ]
+        },
+        "weekly": {
+          "weeks": [
+            {
+              "to": 1795824000,
+              "sending": 1.9,
+              "hearing": -0.2
+            },
+            {
+              "to": 1796428800,
+              "sending": 2.1,
+              "hearing": -0.4
+            }
+          ],
+          "changed": {
+            "sending": false,
+            "hearing": false
+          }
+        },
+        "why": {}
+      },
+      {
+        "mode": "FT4",
+        "band": "20m",
+        "sending": {
+          "db": 2.1,
+          "pm": 2.5,
+          "pairHours": 120
+        },
+        "hearing": {
+          "db": -0.4,
+          "pm": 2.5,
+          "pairHours": 120
+        },
+        "balance": {
+          "db": 2.5,
+          "pm": 3.4
+        },
+        "direction": {
+          "db": [
+            3,
+            -3.2,
+            0,
+            0.5,
+            null,
+            null,
+            null,
+            null
+          ]
+        },
+        "pattern": {
+          "best": "N",
+          "worst": "NE",
+          "spread": 6.2
+        },
+        "dayNight": {
+          "db": -3.1
+        },
+        "worstHours": {
+          "worst": 14,
+          "swing": 7.4
+        },
+        "reach": {
+          "receivers": 41,
+          "far": 12,
+          "area": {
+            "receivers": 30,
+            "far": 9
+          }
+        },
+        "middleHalf": {
+          "sending": [
+            -1.8,
+            1.9
+          ],
+          "hearing": [
+            -1.2,
+            1.4
+          ]
+        },
+        "weekly": {
+          "weeks": [
+            {
+              "to": 1795824000,
+              "sending": 1.9,
+              "hearing": -0.2
+            },
+            {
+              "to": 1796428800,
+              "sending": 2.1,
+              "hearing": -0.4
+            }
+          ],
+          "changed": {
+            "sending": false,
+            "hearing": false
+          }
+        },
+        "why": {}
+      }
+    ],
+    "limits": [
+      "It shows association, not an experiment.",
+      "Decode-only data compresses differences: 10 dB of power shows as about 3 dB.",
+      "It is relative to the station's area: 0 dB is the area's middle station.",
+      "A station at a field's edge is nearer some receivers.",
+      "Hearing figures exist only for stations that report spots.",
+      "It makes no claim about contacts or about hardware."
+    ],
+    "attribution": "Data from the Open Spotting Network (openspotting.org). Data from PSK Reporter by Philip Gladstone. Live spots from mqtt.pskreporter.info by Tom Fanning M0LTE."
+  }
+}

@@ -30,7 +30,7 @@ import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import { build } from 'vite'
 import { ALL_FEATURES, UI, stubApi } from '../probe/realapp.mjs'
-import { CROWD, HAIR, LOOSEN, NARROW, SPLIT, TIGHTEN, atRest, pressAll } from '../probe/settings-cards.mjs'
+import { CROWD, HAIR, LOOSEN, NARROW, PAGES, SPLIT, TIGHTEN, atRest, page, pressAll } from '../probe/settings-cards.mjs'
 
 const args = process.argv.slice(2)
 const shots = args[0] === '--shots' && args[1] ? resolve(args[1]) : null
@@ -38,7 +38,6 @@ if (args.length && !shots) {
   console.error('usage: scripts/webkit-probe [--shots DIR]')
   process.exit(2)
 }
-const PAGES = 23
 const SIZES = [[1366, 768], [1920, 1080], [2560, 1440]]
 const SEEN = ['tempo-onboarded', 'nexus.features.wizardSeen', 'nexus.shell.welcomeSeen', 'nexus.shell.movedSeen', 'nexus.shell.lookSeen',
   'nexus.shell.zoomResetDone', 'nexus-layout-offered', 'nexus.shell.osnSeen', 'nexus.shell.osnFiguresSeen']
@@ -48,7 +47,7 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
 
 let code = 0
 const red = (why) => { console.error(`webkit-probe: RED ${why}`); code = 1 }
-let stub, dist, server, child
+let stub, dist, server, child, said
 try {
   // Said by name before anything is built: without them the window only "ended".
   const has = (cmd, args) => spawnSync(cmd, args, { stdio: 'ignore' }).status === 0
@@ -74,8 +73,9 @@ try {
   const env = { ...process.env, GDK_BACKEND: 'x11', WEBKIT_DISABLE_DMABUF_RENDERER: '1', NO_AT_BRIDGE: '1' }
   delete env.WAYLAND_DISPLAY
   // Some versions of xvfb-run join the program's stderr to its stdout, and a warning of the graphics library then stood
-  // where an answer is read: stderr ends inside, before xvfb-run can join it.
-  child = spawn('xvfb-run', ['-a', '-s', '-screen 0 2560x1440x24', 'sh', '-c', 'exec /usr/bin/python3 "$0" "$1" 2>/dev/null', fileURLToPath(new URL('./cards.py', import.meta.url)), `http://127.0.0.1:${server.address().port}/`],
+  // where an answer is read: stderr goes to a file inside, before xvfb-run can join it. A red prints the end of it.
+  said = join(dist, 'stderr.txt')
+  child = spawn('xvfb-run', ['-a', '-s', '-screen 0 2560x1440x24', 'sh', '-c', 'exec /usr/bin/python3 "$0" "$1" 2>"$2"', fileURLToPath(new URL('./cards.py', import.meta.url)), `http://127.0.0.1:${server.address().port}/`, said],
     { detached: true, env, stdio: ['pipe', 'pipe', 'ignore'] })
   child.on('error', () => {})
   const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]()
@@ -99,7 +99,7 @@ try {
     const where = `${size.join('×')} in ${locale}, help ${help === 'on' ? 'open' : 'shut'}`
     await ask({ size, storage: storage({ 'nexus.locale': locale, 'nexus.settings.helpAlways': help }) })
     const press = locale === 'en' && help === 'off' && size[0] < 2560
-    for (let i = 0; i < PAGES; i++) {
+    for (let i = 0; i < PAGES.length; i++) {
       const m = await ask({ js: SPLIT(i) })
       looked += m.cards
       if (!m.cards) throw new Error(`${where}: page ${i} drew no card`)
@@ -125,10 +125,10 @@ try {
     }
     if (size[0] === 1366 && locale === 'fr') {
       await ask({ js: LOOSEN })
-      if (!(await ask({ js: SPLIT(2) })).split.length) red('control: with the rules taken away no card of Radio read as split, so none could be seen')
+      if (!(await ask({ js: SPLIT(page('radio')) })).split.length) red('control: with the rules taken away no card of Radio read as split, so none could be seen')
       await ask({ js: TIGHTEN })
       await ask({ js: CROWD })
-      if (!(await ask({ js: SPLIT(5) })).outside.length) red('control: with every card at the head of a column none of FT8 read as off the page, so none could be seen')
+      if (!(await ask({ js: SPLIT(page('ft')) })).outside.length) red('control: with every card at the head of a column none of FT8 read as off the page, so none could be seen')
       await ask({ js: TIGHTEN })
       if (!(await pressAll((js) => ask({ js }), true)).moved.length) red('control: with the page pushed down at every press nothing read as moved, so nothing could be seen to')
     }
@@ -137,7 +137,7 @@ try {
   if (!narrowed) throw new Error('no page was narrowed past a column')
   for (const [w, scale] of HAIR) {
     await ask({ size: [w, 1000], storage: storage({ 'nexus-ui-scale-mode': scale }) })
-    for (let i = 0; i < PAGES; i++) {
+    for (let i = 0; i < PAGES.length; i++) {
       const m = await ask({ js: SPLIT(i) })
       if (m.split.length + m.outside.length) red(`${w} px wide at scale ${scale}, ${m.page}: torn or off the page: ${[...m.split, ...m.outside].join(', ')}`)
     }
@@ -149,6 +149,8 @@ try {
 } finally {
   if (child?.pid) try { process.kill(-child.pid, 'SIGKILL') } catch { /* it has ended */ }
   server?.close()
+  const last = code && said ? (await readFile(said, 'utf8').catch(() => '')).trim() : ''
+  if (last) console.error(`webkit-probe: the end of what the WebKitGTK window wrote on stderr:\n${last.split('\n').slice(-20).join('\n').slice(-4000)}`)
   if (dist) await rm(dist, { recursive: true, force: true })
   if (stub) await rm(stub.STUB_API, { force: true })
 }
