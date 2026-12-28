@@ -69,11 +69,13 @@ pub struct Node {
 /// | `dxc.w4mya.us:7373` W4MYA | CC Cluster (banner: 3.397; skimmer spots only on request) | 232 bytes, 0.17 s, `login:` |
 /// | `dx.svs.com:7300` W9AEK | DXSpider (banner names none; DXSpider's stock notice and bare `login:`, listed as DX-Spider) | 85 bytes, 0.04 s, `login:` |
 /// | `dxc.wb3ffv.us:7300` WB3FFV | DXSpider (banner names none; bare `login:`, listed as DX-Spider) | 385 bytes, 0.10 s, `login:` |
-/// | `dxcluster.g7lmy.uk:7300` G7LMY-2 | DXSpider (banner names none; bare `login:`, DXSpider by its operator's word) | 7 bytes, 0.38 to 0.48 s, `login:` |
+/// | `dxcluster.g7lmy.uk:7300` G7LMY-2 | DXSpider (banner names none; bare `login:`; its greeting after a login: "running DXSpider V1.57 build 940") | 7 bytes, 0.38 to 0.48 s, `login:` |
 ///
-/// G7LMY-2, the first node outside North America, was added at its operator's request (#776) and read
-/// the same way on 2026-12-27: five connections between 20:36 and 21:35 UTC, each greeted. A
-/// greeting does not show what the node sends after a login.
+/// G7LMY-2, the first node outside North America, was added at its operator's request (#776) and
+/// read the same way on 2026-12-27: five connections between 20:36 and 21:35 UTC, each greeted.
+/// What it sends after a login was checked once, on 2026-12-28 from 01:54 to 01:59 UTC: 4 spots,
+/// all in the ordinary DXSpider form, the same 4 a public cluster feed had. Its greeting after that
+/// login also says "Unregistered users are welcome to receive DX spots".
 ///
 /// Checked the same way and left out:
 /// - `ve7cc.net:23` (VE7CC-1) — accepted the connection, 0 bytes in 10 s: mute, as it was twice
