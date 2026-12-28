@@ -1406,8 +1406,6 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   // reads the CURRENT TX-allowed privilege state through key() — not whatever existed when bound.
   const snapRef = useRef(snap)
   snapRef.current = snap
-  /** RADEV2 is the mode and its pane is not on screen (`freedvHidden`, below), for the same handler. */
-  const freedvHiddenRef = useRef(false)
   // A PRESS THROUGH THE REMOTE STREAM ARMS THE STREAMED OPERATOR'S MICROPHONE, never `set_ptt`
   // (the operator's ruling "Arms your mic", 2026-09-27). `set_ptt` keys the rig on its own
   // modulation source, which on SSB is the SHACK's microphone: the voice of an empty room, for
@@ -1525,10 +1523,10 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
         })
       return
     }
-    // RADEV2's own refusals (no microphone, no callsign, not running) stand in its pane. With the pane hidden the press
-    // says them. Words only: the press goes on to the station, which decides.
-    const freedvRefusal = snapRef.current.freedvNative?.refusal
-    if (on && freedvHiddenRef.current && freedvRefusal) pushToast(refusalWords(freedvRefusal), 'info', 4000)
+    // RADEV2's own refusals (no microphone, no callsign, not running) stand in its pane, which may be hidden or behind
+    // another tab, so the press says them. Words only: the press goes on to the station, which decides.
+    const freedv = snapRef.current.freedvNative
+    if (on && freedv?.selected && freedv.refusal) pushToast(refusalWords(freedv.refusal), 'info', 4000)
     if (on && driving) {
       // Held, or Locked: the same press, re-asserted from here until it is let go.
       const again = lock ? lockAgain : holdAgain
@@ -2036,7 +2034,6 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   // closed): one line beside ⊞ Panels says so (`freedvHiddenLine`), and only its press changes the board, as the tick does.
   // It asks what the tick asks, so a pane that is a tab behind another is on the board.
   const freedvHidden = freedvOn && !shown('freedv')
-  freedvHiddenRef.current = freedvHidden
   // Everything the LEADING column can hold below the 3-col tier. The keyer used to make
   // this unconditionally true; now that it has a ⊞ entry, a rig with no DSP and no native
   // scope can have the operator untick its way to an empty leading track — a `minmax(0,1fr)`

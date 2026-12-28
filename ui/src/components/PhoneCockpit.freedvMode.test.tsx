@@ -392,7 +392,7 @@ describe('RADEV2 is the mode and its panel is not on the board: one line with a 
     expect(localStorage.getItem(PHONE_KEY)).toBe(before)
   })
 
-  it('a refused transmission says why on the press while the pane is hidden, and PTT asks the station as ever', () => {
+  it('a refused transmission says why on the press, with the pane hidden too, and PTT asks the station as ever', () => {
     const said = vi.mocked(pushToast)
     const talk = (native: Partial<FreedvNative>) => {
       said.mockClear()
@@ -408,8 +408,8 @@ describe('RADEV2 is the mode and its panel is not on the board: one line with a 
     expect(talk({ refusal: 'notRunning' }).said).toEqual(['Cannot transmit: RADEV2 is not running.'])
     expect(talk({ refusal: null }), 'nothing refused').toEqual({ said: [], asked: [true] })
     expect(talk({ refusal: 'noMic', selected: false }).said, 'SSB').toEqual([])
-    // The pane on screen says it itself.
+    // And where the pane is on the board: it may be a tab behind another.
     showBoard('phone', PHONE_BOARD.id)
-    expect(talk({ refusal: 'noMic' }).said).toEqual([])
+    expect(talk({ refusal: 'noMic' })).toEqual({ said: ['Cannot transmit: no microphone.'], asked: [true] })
   })
 })
