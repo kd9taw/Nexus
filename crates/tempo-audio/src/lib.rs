@@ -115,6 +115,7 @@ pub mod proc_util;
 pub mod pskrx;
 /// PstRotatorAz over its own UDP control, served to Nexus as a rotctld on loopback.
 pub mod pstrotator;
+pub mod radio_ids;
 #[cfg(test)]
 mod refilling_ring;
 pub mod rig;

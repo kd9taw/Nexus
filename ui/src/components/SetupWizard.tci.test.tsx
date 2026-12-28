@@ -129,8 +129,8 @@ describe('the setup wizard and the TCI connection', () => {
   })
 
   it('a USB radio picked after TCI does not keep TCI’s model number', async () => {
-    // A bridge chip with no model: nothing the pick names replaces the number, and Auto-test finds
-    // no radio, so only taking it off keeps the serial radio from holding a model rigctld refuses.
+    // A bridge chip with no model: nothing the pick names replaces the number, so only
+    // taking it off keeps the serial radio from holding a model rigctld refuses.
     vi.mocked(api.detectRigs).mockResolvedValueOnce([
       {
         portName: 'COM7',
@@ -151,7 +151,7 @@ describe('the setup wizard and the TCI connection', () => {
     fireEvent.click(tciChoice())
     expect(tciChoice().getAttribute('aria-pressed'), 'precondition: on TCI').toBe('true')
     fireEvent.click(bridge)
-    await waitFor(() => expect(api.probeCatPorts).toHaveBeenCalled())
+    expect(api.probeCatPorts, 'the click opens no port').not.toHaveBeenCalled()
     const draft = finish(onApply)
     // Serial is where a new station starts, so the draft need not name it; the model must be 0.
     expect([draft.rigConn ?? 'serial', draft.serialPort, draft.rigModel]).toEqual(['serial', 'COM7', 0])

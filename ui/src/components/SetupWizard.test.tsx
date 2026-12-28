@@ -370,8 +370,7 @@ describe('SetupWizard keying on a radio Hamlib cannot key over CAT', () => {
     vi.mocked(api.updateRadioProfile).mockClear()
   })
 
-  /** Enter the rig step and click the scanned row on `port`. A bare bridge chip chains into
-   *  Auto-test, which finds nothing here unless a test says otherwise. */
+  /** Enter the rig step and click the scanned row on `port`. */
   async function chooseRow(port: RegExp) {
     clickNext() // → rig step; the scan on entry lists the rows
     fireEvent.click(await screen.findByRole('button', { name: port }))

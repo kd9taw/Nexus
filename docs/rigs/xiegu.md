@@ -32,13 +32,13 @@ cable carries both CAT and audio. That cable enumerates as a **WCH CH342**,
 which presents **two serial ports**: `USB-Enhanced-SERIAL-A` and
 `USB-Enhanced-SERIAL-B`. **CAT answers on the -B one only** — the A port opens
 cleanly and then returns nothing forever, which looks exactly like a dead radio.
-Detect badges the right one *"CI-V port — use this one"*, and **Auto-test** tries
-it first.
+On Windows, Detect shows them as one row that names the right one (*"COM7 is CAT,
+COM6 is its second port"*), and **Auto-test** tries it first. The two radios look
+the same over USB, so the row names both and you pick yours.
 
 1. Plug in over USB-C and power on.
 2. **Settings ▸ Radio ▸ Rig & CAT ▸ Detect my radio** — it fills the port and the
-   radio's built-in audio device. Take the row badged *CI-V port*; the other row
-   is the same radio's dead port.
+   radio's built-in audio device.
 3. Set **Rig Model** to your radio from the table below.
 4. Set **Baud** to **19200** (see *Baud* below).
 5. Press **Apply and test**.
