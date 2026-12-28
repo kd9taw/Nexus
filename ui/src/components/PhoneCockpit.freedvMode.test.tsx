@@ -8,7 +8,7 @@ import { PhoneCockpit } from './PhoneCockpit'
 import { PHONE_PANELS, panelStorageKey, usePanelLayout } from '../features/panelState'
 import { freedvStates, idleFreedv } from './freedvNative.testkit'
 import { ShellSlotHost } from '../shell/shellSlots'
-import { PHONE_BOARD, PHONE_SIMPLE_BOARD } from '../features/widgets/radio/radioBoards'
+import { PHONE_SIMPLE_BOARD } from '../features/widgets/radio/radioBoards'
 import { __resetBoardHostForTests, boardLibraryState, changeBoardLibrary, showBoard } from '../features/widgets/boardHost'
 import { boardHas } from '../features/boards/boardEdit'
 import type { Board } from '../features/boards/boardSchema'
@@ -44,7 +44,8 @@ vi.mock('./LogEntry', () => ({
   },
 }))
 vi.mock('../remote-web/RemoteRecall', () => ({ RemoteRecallEntry: () => <div data-testid="recall-stub" /> }))
-vi.mock('./SpotDialog', () => ({ SpotDialog: () => null }))
+const spotDialog = vi.hoisted(() => ({ comment: undefined as string | undefined }))
+vi.mock('./SpotDialog', () => ({ SpotDialog: ({ defaultComment }: { defaultComment?: string }) => ((spotDialog.comment = defaultComment), null) }))
 
 const api = realApi as unknown as Record<string, ReturnType<typeof vi.fn>>
 /** jsdom has no ResizeObserver; the region and its dividers each register one. */
@@ -224,6 +225,14 @@ describe.each([false, true])('FreeDV as a mode (board frame: %s)', (framed) => {
     for (const name of [...TRANSMIT, 'setFrequency'] as const) expect(api[name], name).not.toHaveBeenCalled()
   })
 
+  it('the log line follows the mode of the moment: a call taken in RADEV2 and logged after a change to USB is a voice contact', () => {
+    const native = freedvStates(NOW())['call heard']
+    const { rerender } = render(<Live framed={framed} native={native} />)
+    fireEvent.click(within(pane()!).getByRole('button', { name: 'VE3XYZ' }))
+    rerender(<Live framed={framed} native={{ ...native, selected: false }} />)
+    expect(log()).toBe('VE3XYZ|USB')
+  })
+
   it('no button of the pane, in any state, asks for anything on the transmitter', () => {
     let clicked = 0
     for (const [name, over] of Object.entries(freedvStates(NOW()))) {
@@ -272,22 +281,20 @@ describe('the mode button, the tag and the scope', () => {
     expect(left.map((e) => e.textContent)).toEqual([])
   })
 
-  it('another mode leaves FreeDV first, then asks for that mode', async () => {
-    const order: string[] = []
-    actions.select.mockImplementationOnce(async () => void order.push('leave'))
-    api.setSidebandOverride.mockImplementationOnce(async () => (order.push('FM'), {}))
+  it('another mode is that one request: the station leaves RADEV2 by itself', async () => {
     render(<Live native={{}} />)
-    fireEvent.click(modeButton('FM'))
-    await vi.waitFor(() => expect(order).toEqual(['leave', 'FM']))
-    expect(actions.select).toHaveBeenCalledWith(false)
+    for (const [name, mode] of [['FM', 'FM'], ['USB', 'USB'], ['AUTO', null]] as const) {
+      api.setSidebandOverride.mockClear()
+      fireEvent.click(name === 'AUTO' ? document.querySelector('.ph-mode-six .ph-mode-btn')! : modeButton(name))
+      await new Promise((r) => setTimeout(r, 0))
+      expect(api.setSidebandOverride.mock.calls, name).toEqual([[mode]])
+    }
+    expect(actions.select).not.toHaveBeenCalled()
   })
 
-  it('a refused leave sends no other mode', async () => {
-    actions.select.mockRejectedValueOnce('no')
-    render(<Live native={{}} />)
-    fireEvent.click(modeButton('FM'))
-    await new Promise((r) => setTimeout(r, 0))
-    expect(api.setSidebandOverride).not.toHaveBeenCalled()
+  it('the button promises to receive, and no microphone', () => {
+    render(<Live native={{ selected: false }} />)
+    expect(modeButton('RADEV2').title).toBe('RADEV2, FreeDV digital voice: receive only, upper sideband on every band')
   })
 
   it('in a build without FreeDV the button is gray and says why', () => {
@@ -391,26 +398,101 @@ describe('RADEV2 is the mode and its panel is not on the board: one line with a 
     expect(line()).toBeNull()
     expect(localStorage.getItem(PHONE_KEY)).toBe(before)
   })
+})
 
-  it('a refused transmission says why on the press, with the pane hidden too, and PTT asks the station as ever', () => {
-    const said = vi.mocked(pushToast)
+describe.each([false, true])('a press that RADEV2 refuses (board frame: %s)', (framed) => {
+  const said = vi.mocked(pushToast)
+  const RECEIVES_ONLY = 'RADEV2 only receives. Choose USB or LSB to talk.'
+  const ptt = () => document.querySelector<HTMLElement>('.ph-ptt')!
+  const asked = () => api.setPtt.mock.calls.map((c) => c[0])
+  const words = () => said.mock.calls.map((c) => c[0])
+  const space = (type: 'keyDown' | 'keyUp') => fireEvent[type](window, { code: 'Space', key: ' ' })
+  beforeEach(() => {
+    __resetBoardHostForTests()
+    said.mockClear()
+  })
+  afterEach(() => __resetBoardHostForTests())
+  const begin = (native: Partial<FreedvNative>, radio: Record<string, unknown> = {}) => {
+    const view = render(<Live framed={framed} native={native} radio={radio} />)
+    said.mockClear()
+    api.setPtt.mockClear()
+    api.setTxEnabled.mockClear()
+    return view
+  }
+  const onAir = () => /ON AIR/.test(ptt().textContent ?? '') || ptt().getAttribute('aria-pressed') === 'true' || ptt().classList.contains('keyed')
+
+  it('held: the reason, no ON AIR, no key to the radio; the release goes out', () => {
+    begin({ refusal: 'notYet' })
+    fireEvent.pointerDown(ptt())
+    expect([words(), asked(), onAir()]).toEqual([[RECEIVES_ONLY], [], false])
+    fireEvent.pointerUp(ptt())
+    expect(asked()).toEqual([false])
+  })
+
+  it('Space: the same', () => {
+    begin({ refusal: 'notYet' })
+    space('keyDown')
+    expect([words(), asked(), onAir()]).toEqual([[RECEIVES_ONLY], [], false])
+    space('keyUp')
+    expect(asked().filter(Boolean)).toEqual([])
+  })
+
+  it('with Lock on: every press is refused and says why, and none stays drawn as on the air', () => {
+    begin({ refusal: 'notYet' })
+    fireEvent.click(document.querySelector('.ph-lock input, input.ph-lock')!)
+    for (let n = 1; n <= 2; n++) {
+      fireEvent.pointerDown(ptt())
+      fireEvent.pointerUp(ptt())
+      expect([words().length, asked().filter(Boolean), onAir()], `press ${n}`).toEqual([n, [], false])
+    }
+  })
+
+  it('with TX off: the reason, and TX stays off', () => {
+    begin({ refusal: 'notYet' }, { txEnabled: false })
+    fireEvent.pointerDown(ptt())
+    expect(words()).toEqual([RECEIVES_ONLY])
+    expect(api.setTxEnabled).not.toHaveBeenCalled()
+  })
+
+  it('an over that was on when RADEV2 came is let go of as ever', () => {
+    const view = begin({ selected: false })
+    fireEvent.pointerDown(ptt())
+    expect([asked(), onAir()]).toEqual([[true], true])
+    view.rerender(<Live framed={framed} native={{ refusal: 'notYet' }} />)
+    fireEvent.pointerUp(ptt())
+    expect([asked(), onAir()]).toEqual([[true, false], false])
+  })
+
+  it('each other reason is said and ends the press; none known, or SSB, and the press goes to the radio', () => {
     const talk = (native: Partial<FreedvNative>) => {
-      said.mockClear()
-      api.setPtt.mockClear()
-      render(<Live framed native={native} />)
-      fireEvent.pointerDown(screen.getByRole('button', { name: /push to talk/i }))
-      const out = { said: said.mock.calls.map((c) => c[0]), asked: api.setPtt.mock.calls.map((c) => c[0]) }
+      begin(native)
+      fireEvent.pointerDown(ptt())
+      const out = [words(), asked()]
       cleanup()
       return out
     }
-    showBoard('phone', SIMPLE)
-    expect(talk({ refusal: 'noMic' })).toEqual({ said: ['Cannot transmit: no microphone.'], asked: [true] })
-    expect(talk({ refusal: 'notRunning' }).said).toEqual(['Cannot transmit: RADEV2 is not running.'])
-    expect(talk({ refusal: 'notYet' })).toEqual({ said: ['That transmission is not available from this computer yet.'], asked: [true] })
-    expect(talk({ refusal: null }), 'nothing refused').toEqual({ said: [], asked: [true] })
-    expect(talk({ refusal: 'noMic', selected: false }).said, 'SSB').toEqual([])
-    // And where the pane is on the board: it may be a tab behind another.
-    showBoard('phone', PHONE_BOARD.id)
-    expect(talk({ refusal: 'noMic' })).toEqual({ said: ['Cannot transmit: no microphone.'], asked: [true] })
+    expect(talk({ refusal: 'noMic' })).toEqual([['Cannot transmit: no microphone.'], []])
+    expect(talk({ refusal: 'notRunning' })).toEqual([['Cannot transmit: RADEV2 is not running.'], []])
+    expect(talk({ refusal: 'somethingNew' as FreedvNative['refusal'] })).toEqual([['The station refused it.'], []])
+    expect(talk({ refusal: null })).toEqual([[], [true]])
+    expect(talk({ refusal: 'notYet', selected: false }), 'SSB').toEqual([[], [true]])
   })
+
+  it('with the panel not on the board as well', () => {
+    showBoard('phone', PHONE_SIMPLE_BOARD.id)
+    begin({ refusal: 'notYet' })
+    fireEvent.pointerDown(ptt())
+    expect([words(), asked()]).toEqual([[RECEIVES_ONLY], []])
+  })
+})
+
+it('a spot from the Phone screen names RADEV2 in RADEV2, and the radio’s mode in SSB', () => {
+  const comment = (native: Partial<FreedvNative>) => {
+    render(<Live framed native={native} />)
+    const got = spotDialog.comment
+    cleanup()
+    return got
+  }
+  expect(comment({})).toBe('RADEV2')
+  expect(comment({ selected: false })).toBe('USB')
 })

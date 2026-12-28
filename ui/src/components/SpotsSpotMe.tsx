@@ -12,6 +12,7 @@ import { useEffect, useState } from 'react'
 import { clusterSelfSpot } from '../api'
 import { t } from '../i18n'
 import { contestLogMode, useKeyboardMode } from '../features/contestMode'
+import { RADEV2 } from '../features/freedvNative'
 import { useSpotMe } from './ContestSpotMe'
 
 /** The station, as much of it as the comment needs: its operating section (`radio.operatingMode`),
@@ -22,13 +23,16 @@ export interface SpotMeStation {
   keyboardMode?: string
   sideband?: string
   tier?: string
+  /** RADEV2 is Phone's mode (`freedvNative.selected`). */
+  radev2?: boolean
 }
 
 /** The mode a self-spot names: the section's mode as its contacts log (`contestLogMode`), and on Phone
- *  the voice mode the rig is set to, so AM and FM say so. */
-export function spotMeMode(section: string | undefined, sideband: string | undefined, keyboardMode: string | null, tier?: string): string {
+ *  the voice mode the rig is set to, so AM, FM and RADEV2 say so. */
+export function spotMeMode(section: string | undefined, sideband: string | undefined, keyboardMode: string | null, tier?: string, radev2 = false): string {
   const { fdMode, mode } = contestLogMode(section, keyboardMode, tier)
   if (fdMode !== 'PH') return mode
+  if (radev2) return RADEV2
   const rig = (sideband ?? '').trim().toUpperCase()
   return /^W?FM/.test(rig) ? 'FM' : rig === 'AM' ? 'AM' : 'SSB'
 }
@@ -66,8 +70,8 @@ function rememberComment(mode: string, text: string) {
   }
 }
 
-export function SpotsSpotMe({ section, keyboardMode, sideband, tier }: SpotMeStation) {
-  const mode = spotMeMode(section, sideband, useKeyboardMode(section, keyboardMode), tier)
+export function SpotsSpotMe({ section, keyboardMode, sideband, tier, radev2 }: SpotMeStation) {
+  const mode = spotMeMode(section, sideband, useKeyboardMode(section, keyboardMode), tier, radev2)
   const [comment, setComment] = useState(() => commentFor(mode))
   // Follow the station from mode to mode, each with its own comment.
   useEffect(() => {

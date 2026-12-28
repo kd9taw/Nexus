@@ -24746,7 +24746,7 @@ button.cq-skiptx1.on {
 }
 .fdv-heardbox {
   border-top: 1px solid var(--border-soft);
-  padding-top: 4px;
+  padding-top: var(--space-1);
 }
 @container (min-width: 520px) {
   .fdv {
@@ -24767,7 +24767,7 @@ button.cq-skiptx1.on {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px var(--space-2);
+  gap: var(--space-1) var(--space-2);
 }
 /* A sentence longer than the line wraps beside the dot, and never goes under it. */
 .fdv-status > strong {
@@ -24822,6 +24822,10 @@ button.cq-skiptx1.on {
   font-weight: 700;
   color: var(--accent);
 }
+/* Not sure yet, as a call heard once in the list below. */
+.fdv-call[data-once] {
+  color: var(--text-dim);
+}
 .fdv-lbl {
   color: var(--text-dim);
   font-size: 0.82em;
@@ -24866,7 +24870,7 @@ button.cq-skiptx1.on {
 .fdv-chans {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: var(--space-1);
   margin-left: auto;
 }
 .freedv-native .np-chip:disabled {
@@ -24892,7 +24896,7 @@ button.cq-skiptx1.on {
 .fdv-hear {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
 }
 .fdv-hear > .ph-mode-btn {
   border: 1px solid var(--border);

@@ -48,13 +48,14 @@ describe('each state says its sentence, with at most one button', () => {
     ['no microphone', 'Listening. No RADEV2 signal.', 'No computer microphone is chosen. You can listen, not talk.', ['Choose microphone']],
     ['helper stopped', 'FreeDV stopped. Starting again in 5 s (try 2 of 3).', 'No RADEV2 receive or transmit until it is back.', []],
     ['not answering', 'FreeDV is not answering.', null, []],
-    ['given up', 'FreeDV did not come back after 3 tries and stays off.', 'Its last words: “bad frame: type 0x40”. SSB still works: pick USB.', ['Start again']],
+    ['given up', 'FreeDV did not come back after 3 tries and stays off.', 'Its last words: “bad frame: type 0x40”. You hear the radio’s plain sound again. SSB still works: pick USB.', ['Start again']],
+    ['given up, speaker off', 'FreeDV did not come back after 3 tries and stays off.', 'SSB still works: pick USB.', ['Start again']],
     ['not in this build', 'RADEV2 is not part of this build of Nexus.', 'SSB, FM and AM work as always.', []],
     ['too slow', 'Listening. No RADEV2 signal.', 'This computer is not keeping up with RADEV2: 14 gaps in the last minute.', []],
     ['first seconds of an over', 'Transmitting 0:02', 'goes out after 3 more s of talking', []],
     ['transmitting', 'Transmitting 0:07', 'sent ✓', []],
     ['over too short', 'Listening. No RADEV2 signal.', 'That over was too short to carry your call. Say it by voice.', []],
-    ['refused: not yet', 'Listening. No RADEV2 signal.', 'That transmission is not available from this computer yet.', []],
+    ['refused: not yet', 'Listening. No RADEV2 signal.', null, []],
     ['refused: licence', 'Listening. No RADEV2 signal.', 'Cannot transmit: outside your licence for voice on this frequency.', []],
     ['refused: TX off', 'Listening. No RADEV2 signal.', 'Cannot transmit: TX is off.', []],
     ['refused: no call', 'Listening. No RADEV2 signal.', 'Cannot transmit: set your callsign in Settings first. RADEV2 sends it with your voice.', []],
@@ -67,7 +68,7 @@ describe('each state says its sentence, with at most one button', () => {
   })
 
   it('the table above covers every state of the kit', () => {
-    expect(Object.keys(STATES)).toHaveLength(24)
+    expect(Object.keys(STATES)).toHaveLength(25)
   })
 
   it('a notice stands directly under the status line, at most two, what stops a transmission first', () => {
@@ -75,6 +76,27 @@ describe('each state says its sentence, with at most one button', () => {
     const main = document.querySelector('.fdv-main')!
     expect([...main.children].slice(0, 3).map((e) => e.getAttribute('data-notice') ?? e.className)).toEqual(['fdv-status', 'refusal', 'mic'])
     expect(document.querySelectorAll('[data-notice]')).toHaveLength(2)
+  })
+
+  it('that RADEV2 only receives is no fault: no alarm stands there for it, and a fault keeps its place', () => {
+    draw({ refusal: 'notYet' })
+    expect(document.querySelector('[role="alert"], [data-notice]')).toBeNull()
+    cleanup()
+    draw({ refusal: 'notYet', speakerOn: false, gapsLastMinute: 3 })
+    expect([...document.querySelectorAll('[data-notice]')].map((e) => e.getAttribute('data-notice'))).toEqual(['speaker', 'slow'])
+  })
+
+  it('a refusal this window does not know still gets a sentence', () => {
+    draw({ refusal: 'somethingNew' as FreedvNative['refusal'] })
+    expect(document.querySelector('[data-notice="refusal"]')!.textContent).toBe('The station refused it.')
+  })
+
+  it('given up, the plain sound is said to be back only where it is heard', () => {
+    draw(STATES['given up'])
+    expect(text()).toContain('You hear the radio’s plain sound again.')
+    cleanup()
+    draw(STATES['given up, speaker off'])
+    expect(text()).not.toContain('plain sound')
   })
 
   it('your-turn and the short-over note go by themselves', () => {
@@ -103,6 +125,26 @@ describe('each state says its sentence, with at most one button', () => {
 })
 
 describe('the calls heard', () => {
+  it('the call being received is dimmed and says heard once until the station is sure of it', () => {
+    const live = () => {
+      const call = document.querySelector('.fdv-call')!
+      return [call.textContent, call.hasAttribute('data-once'), /heard once/.test(document.querySelector('.fdv-status')!.textContent ?? '')]
+    }
+    draw(STATES['call uncertain'])
+    expect(live()).toEqual(['K1ABC', true, true])
+    cleanup()
+    draw(STATES['call heard'])
+    expect(live()).toEqual(['K1ABC', false, false])
+  })
+
+  it('a program that hears no callsigns promises none', () => {
+    draw({ heard: [] })
+    expect(text()).toContain('No calls heard yet.')
+    cleanup()
+    draw({ heard: [], callsigns: false })
+    expect(text()).not.toContain('No calls heard yet.')
+  })
+
   it('a call heard once is shown at once, marked; from the second hearing it is not', () => {
     draw({ ...STATES['call heard'] })
     const rows = within(screen.getByRole('list')).getAllByRole('listitem')

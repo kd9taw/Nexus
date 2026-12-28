@@ -1249,9 +1249,8 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   // FreeDV is upper sideband on every band.
   const commandedMode = freedvOn ? 'USB' : (modeOverride ?? sidebandAuto)
   const pickMode = (m: 'USB' | 'LSB' | 'FM' | 'AM' | null) => {
-    // Another mode's button leaves FreeDV first, then is that mode's button as ever.
-    const send = () => setSidebandOverride(m)
-    void (freedvOn && freedvActions ? freedvActions.select(false).then(send) : send())
+    // It ends FreeDV as well, at the station.
+    void setSidebandOverride(m)
       .then((s) => s && onSnap?.(s))
       .catch(() => pushToast(t('phone.mode.failed'), 'error'))
   }
@@ -1490,6 +1489,13 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
       pushToast(t('phone.tx.clockRepair'), 'info', 4000)
       return
     }
+    // …nor in RADEV2 while the station says it cannot send it: the press ends here, with the reason, and
+    // switches nothing on. A release is never asked. TX off has its own answer, below.
+    const freedv = snapRef.current.freedvNative
+    if (on && freedv?.selected && freedv.refusal && freedv.refusal !== 'txOff') {
+      pushToast(refusalWords(freedv.refusal), 'info', 4000)
+      return
+    }
     // TX SWITCHED OFF IS A SECOND, SEPARATE REFUSAL, and until #81 it was a SILENT one.
     // `Engine::set_ptt` is `on && tx_enabled && tx_allowed()` — two conditions — and this
     // cockpit only ever showed the second. With TX off the click went to the wire, the wire
@@ -1523,10 +1529,6 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
         })
       return
     }
-    // RADEV2's own refusals (no microphone, no callsign, not running) stand in its pane, which may be hidden or behind
-    // another tab, so the press says them. Words only: the press goes on to the station, which decides.
-    const freedv = snapRef.current.freedvNative
-    if (on && freedv?.selected && freedv.refusal) pushToast(refusalWords(freedv.refusal), 'info', 4000)
     if (on && driving) {
       // Held, or Locked: the same press, re-asserted from here until it is let go.
       const again = lock ? lockAgain : holdAgain
@@ -4558,7 +4560,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
     else if (!radioBoard.change({ tick: id as PhonePanelId }, show)) panels?.setPanelState(id as PhonePanelId, show ? 'docked' : 'removed')
   }
   // In the shell's second row, which folds what it holds rather than take a second line: the strip, the dock and the
-  // scope stand where they stood, on any board.
+  // scope stand where they stood, on any board. (Below 1366 px wide the row may take that line.)
   const freedvHiddenLine = freedvHidden && (
     <span className="freedv-hidden-line" role="status">
       <span>{t('phone.freedvNative.hidden')}</span>
@@ -4714,7 +4716,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
           onClose={() => setSpotOpen(false)}
           initialCall={spotCall}
           freqMhz={snap.radio.dialMhz}
-          defaultComment={observedMode}
+          defaultComment={freedvOn ? RADEV2 : observedMode}
         />
       </RadioFrameProvider>
     )
@@ -4933,7 +4935,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
         // The rig's own mode, not the command — a spot posted from an AM QSO said "USB" for
         // the same reason the log did. The picker's vocabulary, not the ADIF one: a DX-cluster
         // comment wants the sideband word an operator would type ("USB"), not "SSB".
-        defaultComment={observedMode}
+        defaultComment={freedvOn ? RADEV2 : observedMode}
       />
     </main>
   )

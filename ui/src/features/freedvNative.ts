@@ -14,7 +14,7 @@ import { surfaceGet, surfaceSet } from './windowScope'
 /** What the screen asks of the station. Each answers with a fresh snapshot where the command has one, and rejects
  *  where the station refused. Tuning is not here: the pane's channel and Centre buttons use the screen's own dial. */
 export interface FreedvActions {
-  /** FreeDV on as Phone's mode, or off (before another mode button's own command). */
+  /** FreeDV on as Phone's mode, or off. Another mode's own command ends it as well. */
   select: (on: boolean) => Promise<AppSnapshot | void>
   /** The squelch in dB of signal to noise; null = off. */
   setSquelch: (db: number | null) => Promise<AppSnapshot | void>
@@ -70,7 +70,8 @@ export function freedvNotices(n: FreedvNative, status: FreedvStatusKind, nowUnix
   if (status === 'absent' || status === 'gaveUp' || status === 'restarting' || status === 'starting' || status === 'transmitting') return []
   const out: FreedvNoticeKind[] = []
   // A missing microphone is one fault, said once, by the notice that has its button.
-  if (n.refusal && !(n.refusal === 'noMic' && !n.micOk)) out.push('refusal')
+  // That Nexus only receives RADEV2 is no fault: a press says it, and nothing stands here for it.
+  if (n.refusal && n.refusal !== 'notYet' && !(n.refusal === 'noMic' && !n.micOk)) out.push('refusal')
   if (n.shortOverUnix != null && nowUnix - n.shortOverUnix < SHORT_OVER_SECS) out.push('shortOver')
   if (!n.micOk) out.push('mic')
   if (!n.speakerOn) out.push('speaker')

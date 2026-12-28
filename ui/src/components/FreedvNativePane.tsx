@@ -88,12 +88,14 @@ function statusWords(n: FreedvNative, status: FreedvStatusKind, now: number): st
 /** Why FreeDV cannot transmit, in words: the pane's notice, and the Phone screen's message on a press of PTT. */
 export function refusalWords(why: NonNullable<FreedvNative['refusal']>): string {
   switch (why) {
-    case 'notYet': return t('client.refused.transmitNotYet')
+    case 'notYet': return t('phone.freedvNative.refusal.notYet')
     case 'licence': return t('phone.freedvNative.refusal.licence')
     case 'txOff': return t('phone.freedvNative.refusal.txOff')
     case 'noCall': return t('phone.freedvNative.refusal.noCall')
     case 'notRunning': return t('phone.freedvNative.refusal.notRunning')
     case 'noMic': return t('phone.freedvNative.refusal.noMic')
+    // A station newer than this window.
+    default: return t('client.refused.unknown')
   }
 }
 
@@ -148,7 +150,8 @@ export function FreedvNativePane({ native: n, mycall, dialMhz, canTune, onTune, 
             <strong role="status">{statusWords(n, status, now)}</strong>
             {live && n.liveCall && (
               <>
-                <span className="fdv-call mono">{n.liveCall}</span>
+                <span className="fdv-call mono" data-once={n.liveCallSure ? undefined : ''}>{n.liveCall}</span>
+                {!n.liveCallSure && <span className="dim fdv-once" title={t('phone.freedvNative.heard.once.title')}>{t('phone.freedvNative.heard.once')}</span>}
                 <button type="button" className="np-chip" onClick={() => n.liveCall && onPickCall(n.liveCall)}>{t('phone.freedvNative.putInLog')}</button>
               </>
             )}
@@ -161,6 +164,7 @@ export function FreedvNativePane({ native: n, mycall, dialMhz, canTune, onTune, 
           {status === 'gaveUp' && (
             <p className="dim fdv-small">
               {n.lastWords && <>{t('phone.freedvNative.lastWords', { words: n.lastWords })} </>}
+              {n.speakerOn && <>{t('phone.freedvNative.plainSound')} </>}
               {t('phone.freedvNative.ssbWorks')}
             </p>
           )}
@@ -248,7 +252,7 @@ export function FreedvNativePane({ native: n, mycall, dialMhz, canTune, onTune, 
           <div className="fdv-heardbox">
             <p className="fdv-lbl">{t('phone.freedvNative.heard')}</p>
             {n.heard.length === 0 ? (
-              <p className="dim fdv-small">{t('phone.freedvNative.heard.empty')}</p>
+              n.callsigns && <p className="dim fdv-small">{t('phone.freedvNative.heard.empty')}</p>
             ) : (
               <ul className="freedv-calls" aria-label={t('phone.freedvNative.heard')}>
                 {n.heard.map((h) => (

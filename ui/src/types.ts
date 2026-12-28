@@ -7675,7 +7675,7 @@ export interface FreedvNative {
   /** FreeDV is Phone's mode now. */
   selected: boolean
   /** The FreeDV program Nexus runs: `notAnswering` = it runs, but no status came for 1 s while it was given audio;
-   *  `gaveUp` = it did not come back after 3 tries; `absent` = not in this build. */
+   *  `gaveUp` = it did not come back after 3 tries, and the radio's plain sound is in the speaker again; `absent` = not in this build. */
   helper: 'off' | 'starting' | 'ready' | 'notAnswering' | 'restarting' | 'gaveUp' | 'absent'
   /** While `restarting`: seconds to the next try, and which try it is (1 to 3). */
   retryInSecs: number | null
@@ -7699,8 +7699,9 @@ export interface FreedvNative {
   squelchDb: number | null
   /** The speaker plays the undecoded band. */
   hearBand: boolean
-  /** The call heard in the over being received. */
+  /** The call heard in the over being received, and whether it was heard twice without doubt. */
   liveCall: string | null
+  liveCallSure: boolean
   /** The calls heard this session, newest first. */
   heard: FreedvNativeHeard[]
   /** Times in the last minute the computer did not keep up. */
@@ -7725,7 +7726,7 @@ export interface FreedvNativeHeard {
   /** The best signal it was heard at. */
   snrDb: number
   lastUnix: number
-  /** How many times it was heard: noise can look like a call, once. */
+  /** How often it was heard in one over without doubt, at least 1: noise can look like a call, once. */
   times: number
   /** So far it was only heard with the program's own doubt about the call: it counts as heard once, however often,
    *  until it is heard again without that mark. */

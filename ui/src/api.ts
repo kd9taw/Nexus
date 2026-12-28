@@ -4076,6 +4076,26 @@ export async function setSidebandOverride(mode: 'USB' | 'LSB' | 'FM' | 'AM' | nu
   return invoke<AppSnapshot>('set_sideband_override', { mode })
 }
 
+/** FreeDV inside Nexus as Phone's mode, or off, back to the band's own sideband. Receive only. */
+export async function selectFreedv(on: boolean): Promise<AppSnapshot> {
+  return invoke<AppSnapshot>('select_freedv', { on })
+}
+
+/** FreeDV's squelch in dB of signal to noise; null = off. */
+export async function setFreedvSquelch(db: number | null): Promise<AppSnapshot> {
+  return invoke<AppSnapshot>('set_freedv_squelch', { db })
+}
+
+/** In FreeDV, the speaker plays the band as it is, or the voice in it. */
+export async function setFreedvHearBand(band: boolean): Promise<AppSnapshot> {
+  return invoke<AppSnapshot>('set_freedv_hear_band', { band })
+}
+
+/** Start FreeDV's program again after it gave up. */
+export async function startFreedvAgain(): Promise<AppSnapshot> {
+  return invoke<AppSnapshot>('start_freedv_again')
+}
+
 /** Set the rig RX filter / passband width (Hz); the radio loop applies it via set_mode. */
 export async function setFilterWidth(hz: number): Promise<AppSnapshot> {
   return invoke<AppSnapshot>('set_filter_width', { hz })
