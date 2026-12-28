@@ -2015,6 +2015,20 @@ pub struct RadioStatus {
     /// read it while `operating_mode` is "keyboard". Empty from a station older than this field.
     #[serde(default)]
     pub keyboard_mode: String,
+    /// The phone mode Nexus has the radio in: "ssb" | "fm" | "am" (`Engine::phone_log_mode`). Not the
+    /// saved `Settings::phone_mode`, which a pick in the Mode panel or an FM channel leaves as it was.
+    /// It is here so a contact logged by hand has the band, the frequency and the mode of ONE moment.
+    /// Read it while `operating_mode` is "phone". Display only: nothing commands the radio from it.
+    /// Always filled; empty from a station older than this field.
+    #[serde(default)]
+    pub phone_mode: String,
+    /// The mode something other than the section holds the radio in while `operating_mode` is not
+    /// "phone": "fm" | "ssb" | "cw" (`Engine::held_log_mode`), for a repeater tuned on the Repeaters
+    /// screen, a satellite, and APRS; a satellite's stays after its pass. A contact logged by hand
+    /// starts on it, before the section's own mode. Empty while the section's mode stands, and from a
+    /// station older than this field. Display only: nothing commands the radio from it.
+    #[serde(default)]
+    pub held_log_mode: String,
     /// The rig keyed by something that is NOT Nexus (mic PTT / straight key), read back
     /// over CAT (#57). Display-only — feeds the TX badge and the meter pane.
     #[serde(default)]

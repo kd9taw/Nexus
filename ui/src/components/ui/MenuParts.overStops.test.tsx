@@ -1,16 +1,16 @@
 // @vitest-environment jsdom
-// FT'S MODE MENU AND BAND MENU OPEN STRAIGHT BELOW THEIR BUTTONS, OVER STOP TX (the operator's rulings, 2026-12-05).
+// FT'S MODE MENU AND EVERY BAND MENU OPEN STRAIGHT BELOW THEIR BUTTONS, OVER STOP TX (the operator's rulings: FT's two
+// 2026-12-05, the band menu of every screen 2026-12-27).
 //
-// Every menu keeps clear of the stop controls (menuClear.ts) — but two, both in FT's radio line: the mode menu (More
-// modes ▾) and the band menu (the band picker that leads the line). The operator: "I want to go back to the FT mode
-// dropdown that goes below the dropdown bar. I don't care if it covers the stop tx button, that is fine." and then the
-// same for the band list. So those two menus open on their buttons' own side, below them, are never moved, capped or
-// pointed by the fit, and may cover Stop TX while open (nothing is drawn through them); Esc or a click outside closes
-// them and Stop TX is back. Every other menu keeps its fit: the band menu of every other screen (FrequencyControl without `overStops`, the
-// BandMenu alone) is the control that it still does.
-// jsdom lays nothing out: what is held here is that the fit is never started for those two menus (and is for the
-// others), the side Radix opens them on, and that they stand at the menus' own z-index, no higher. Where they
-// land on a real screen is the menu-stop probe's (`scripts/browser-probe --desktop menustop`).
+// Every menu keeps clear of the stop controls (menuClear.ts) but these two: FT's mode menu (More modes ▾) and the band
+// menu (BandMenu.tsx, drawn by FrequencyControl and by Phone's and CW's BandPicker). The operator: "I want to go back to
+// the FT mode dropdown that goes below the dropdown bar. I don't care if it covers the stop tx button, that is fine." and
+// then the same for the band list. So they open on their buttons' own side, below them, are never moved or pointed by the
+// fit, and may cover Stop TX while open (nothing is drawn through them); Esc or a click outside closes them and Stop TX
+// is back. Every other menu keeps its fit: a plain Menu is the control that it still does.
+// jsdom lays nothing out: what is held here is that the fit is never started for those two menus (and is for
+// another), the side Radix opens them on, and that they stand at the menus' own z-index, no higher. Where they
+// land on a real screen is bandmenu-probe's and the menu-stop probe's (`scripts/browser-probe --desktop bandmenu`, `menustop`).
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { css, loadSheets } from '../../cssCascade.testkit'
@@ -23,15 +23,19 @@ vi.mock('./menuClear', () => ({
   },
 }))
 
-vi.mock('../../api', async (importOriginal) =>
-  (await import('../../features/widgets/widgets.api.testkit')).widgetApi(await importOriginal<Record<string, unknown>>()))
+vi.mock('../../api', async (importOriginal) => ({
+  ...(await import('../../features/widgets/widgets.api.testkit')).widgetApi(await importOriginal<Record<string, unknown>>()),
+  getLicensedBandPlan: async () => [],
+}))
 
 import { FtTierGroup, RadioLineWidget } from '../../features/widgets/ft/RadioLine'
 import { FtFrameProvider } from '../../features/widgets/ft/ftFrame'
 import { FrameInfoProvider } from '../../features/boards/BoardFrame'
 import { FULL_FEEDS, FULL_FT, FULL_LENT, resetWidgetStores } from '../../features/widgets/widgets.testkit'
-import { BandMenu } from '../BandMenu'
+import { BandPicker } from '../BandPicker'
 import { FrequencyControl } from '../FrequencyControl'
+import { Menu } from './Menu'
+import type { AppSnapshot } from '../../types'
 
 beforeAll(() => loadSheets(['styles.css', 'cockpit-panes.css']))
 beforeEach(() => {
@@ -60,7 +64,7 @@ function menuZ(): number {
   return z
 }
 
-describe('the FT mode menu and band menu open over Stop TX; every other menu keeps clear of it', () => {
+describe('the FT mode menu and the band menus open over Stop TX; every other menu keeps clear of it', () => {
   it('More modes ▾ opens below its button, untouched by the fit, at a menu\'s own z-index', async () => {
     render(<FtTierGroup tier="FT8" periodSecs={15} />)
     fireEvent.pointerDown(screen.getByRole('button', { name: /^More modes/ }), { button: 0, ctrlKey: false })
@@ -96,7 +100,16 @@ describe('the FT mode menu and band menu open over Stop TX; every other menu kee
     expect(Number(css(menu, 'z-index')), 'the FT band menu stands where every menu stands, no higher').toBe(menuZ())
   })
 
-  it('another screen\'s band picker (FrequencyControl as the cockpits draw it) still keeps clear', async () => {
+  /** The open band menu, dropped below its button and left alone by the fit. */
+  async function droppedBelow() {
+    const menu = await screen.findByRole('menu')
+    expect(menu.classList.contains('band-menu'), 'premise: the menu opened is the band menu').toBe(true)
+    expect(menu.getAttribute('data-side')).toBe('bottom')
+    expect(menu.hasAttribute('data-over-stops')).toBe(true)
+    expect(fits.started, 'the fit that moves a menu off the stop controls ran on a band menu').toEqual([])
+  }
+
+  it('the band menu of the cockpits and the shell (FrequencyControl) opens the same way', async () => {
     render(
       <FrequencyControl
         channels={[{ band: '20m', dialMhz: 14.074, group: 'HF', mode: 'USB', label: '20 m · FT8', note: '' }]}
@@ -110,24 +123,21 @@ describe('the FT mode menu and band menu open over Stop TX; every other menu kee
       />,
     )
     fireEvent.pointerDown(screen.getByRole('button', { name: /channel/i }), { button: 0, ctrlKey: false })
-    const menu = await screen.findByRole('menu')
-    expect(menu.hasAttribute('data-over-stops')).toBe(false)
-    expect(fits.started).toEqual([menu])
+    await droppedBelow()
   })
 
-  it('the band menu (the control) still keeps clear', async () => {
-    render(
-      <BandMenu
-        items={[{ value: '20m', label: '20 m', conditionBand: '20m' }]}
-        value="20m"
-        onPick={() => {}}
-        triggerLabel="20 m"
-        triggerClassName="freq-channel"
-        ariaLabel="Band"
-      />,
-    )
-    fireEvent.pointerDown(screen.getByRole('button', { name: 'Band' }), { button: 0, ctrlKey: false })
+  it('the band menu of Phone and CW (BandPicker) opens the same way', async () => {
+    const snap = { radio: { band: '20m', dialMhz: 14.2, sideband: 'USB', txAllowed: true } } as unknown as AppSnapshot
+    const { container } = render(<BandPicker snap={snap} mode="phone" />)
+    fireEvent.pointerDown(container.querySelector('.band-menu-trigger')!, { button: 0, ctrlKey: false })
+    await droppedBelow()
+  })
+
+  it('any other menu (the control) still keeps clear', async () => {
+    render(<Menu trigger={<button type="button">More</button>} items={[{ label: 'One', onSelect: () => {} }]} />)
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'More' }), { button: 0, ctrlKey: false })
     const menu = await screen.findByRole('menu')
+    expect(menu.hasAttribute('data-over-stops')).toBe(false)
     expect(fits.started).toEqual([menu])
   })
 })

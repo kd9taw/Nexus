@@ -1431,3 +1431,51 @@ async fn the_pushed_snapshot_names_no_network_address() {
         }
     }
 }
+
+/// A second computer's rotator press has the moment its message was read, not the one a thread was
+/// free for it: a STOP pressed at the shack meanwhile is the newer one, and ends the move.
+#[test]
+fn a_rotator_press_from_a_second_computer_is_numbered_as_it_is_read() {
+    let one_thread = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .max_blocking_threads(1)
+        .enable_all()
+        .build()
+        .unwrap();
+    one_thread.block_on(async {
+        let (tell, told) = std::sync::mpsc::channel();
+        let runner: Runner = Arc::new(move |cmd: String, _: Value, answer: Answer| {
+            if cmd == "point_rotator" {
+                let _ = tell.send(crate::rotor_press::here());
+            }
+            answer(Ok(json!(null)));
+        });
+        let mut s = shack(home());
+        let voided = s.shared.engine.lock().unwrap().remote_starts_voided();
+        s.shared.commands = Commands::new(runner, voided);
+        let (_stop, stop) = watch::channel(false);
+        let (_task, socket) = dial(&s, &s.computer.key, PEER, stop).await;
+        let mut socket = socket.unwrap();
+        opened(&s, &mut socket, 1).await;
+        let mut pieces = Assembly::new(wire::ANSWER_BYTES);
+        // The one thread is busy.
+        let (let_go, busy) = std::sync::mpsc::channel::<()>();
+        let (at_work, working) = tokio::sync::oneshot::channel();
+        tokio::task::spawn_blocking(move || {
+            let _ = at_work.send(());
+            let _ = busy.recv_timeout(Duration::from_secs(20));
+        });
+        working.await.unwrap();
+        send_call(&mut socket, 1, "point_rotator", json!({"azDeg": 200.0})).await;
+        // Answered by the reading task itself, so the move before it has been read.
+        send(&mut socket, json!({"type":"watch","feeds":[]})).await;
+        while !matches!(got(&mut socket, &mut pieces).await,
+            Got::Text(value) if value["type"] == "watching")
+        {}
+        let stop_at_the_shack = tempo_audio::rotator::asked_now();
+        let_go.send(()).unwrap();
+        let _ = answer(&mut socket, &mut pieces, 1).await;
+        let press = told.recv_timeout(Duration::from_secs(20)).expect("it ran");
+        assert!(press.asked.is_before(stop_at_the_shack));
+    });
+}

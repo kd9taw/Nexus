@@ -4399,6 +4399,11 @@ impl StationCore {
         self.hot().last_worked(call)
     }
 
+    /// See [`tempo_core::logbook::hot::HotIndex::worked_on_band`].
+    pub fn worked_on_band(&self, call: &str, band: &str) -> bool {
+        self.hot().worked_on_band(call, band)
+    }
+
     /// Seed the imported hunted-parks set from a POTA "Hunted Parks.CSV" (the shell
     /// parses the reference column). Replaces the set wholesale (a re-import is the
     /// full current picture). References are uppercased to match `park_worked`.

@@ -527,6 +527,56 @@ pub struct OperatorStats {
     pub band_mode: Vec<(String, String, u32)>,
 }
 
+/// The dupes among spotted stations, by the log's own rule ([`FieldDayLog::worked_key`]), and how
+/// near the contact behind one is. Made by [`FieldDayLog::spot_dupes`].
+pub struct SpotDupes<'a> {
+    log: &'a FieldDayLog,
+    rows_by_call: std::collections::HashMap<String, Vec<&'a LoggedQso>>,
+}
+
+/// Where the log has the contact that makes a spot a dupe. A contest that counts a station once per
+/// band, or once in all, calls it a dupe where the logbook has no contact with it yet, and there the
+/// station can still be needed (#752).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SpotDupe {
+    /// On the spot's own band, in any mode.
+    pub on_band: bool,
+    /// On the spot's own band and mode. RTTY and FT8 are two modes here, as they are for a new
+    /// mode on the Needed board; where either side does not name its digital mode, the class counts.
+    pub on_band_and_mode: bool,
+}
+
+impl SpotDupes<'_> {
+    /// `call` spotted on `band` in class `mode_class` (`CW` | `PH` | `DIG`), and in `submode` where
+    /// the spot names it: `None` for no dupe.
+    pub fn ask(
+        &self,
+        call: &str,
+        band: &str,
+        mode_class: &str,
+        submode: Option<&str>,
+    ) -> Option<SpotDupe> {
+        if !self.log.worked_key(call, band, mode_class) {
+            return None;
+        }
+        let rows = self.rows_by_call.get(&call.trim().to_ascii_uppercase());
+        let mut here = rows
+            .into_iter()
+            .flatten()
+            .filter(|q| q.band.eq_ignore_ascii_case(band))
+            .peekable();
+        Some(SpotDupe {
+            on_band: here.peek().is_some(),
+            on_band_and_mode: here.any(|q| {
+                q.mode == mode_class
+                    && (mode_class != "DIG"
+                        || q.submode.is_empty()
+                        || submode.is_none_or(|m| m.eq_ignore_ascii_case(&q.submode)))
+            }),
+        })
+    }
+}
+
 /// ⭐ **What a station not yet worked would add to the score's multipliers** — the
 /// question a contest band map asks of every spot ([`FieldDayLog::spot_mults`]).
 ///
@@ -2461,6 +2511,22 @@ impl FieldDayLog {
                 .then(a.operator.cmp(&b.operator))
         });
         stats
+    }
+
+    /// What this log can say of a spotted station that is a dupe ([`SpotDupes`]). One pass over the log.
+    pub fn spot_dupes(&self) -> SpotDupes<'_> {
+        let mut rows_by_call: std::collections::HashMap<String, Vec<&LoggedQso>> =
+            std::collections::HashMap::new();
+        for q in &self.qsos {
+            rows_by_call
+                .entry(q.call.trim().to_ascii_uppercase())
+                .or_default()
+                .push(q);
+        }
+        SpotDupes {
+            log: self,
+            rows_by_call,
+        }
     }
 
     /// ⭐ **The multipliers a spotted station would add** ([`SpotMults`]): what this log has

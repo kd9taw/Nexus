@@ -1369,6 +1369,7 @@ export const EN = {
   'logbook.dock.heading': 'Contact',
   'logbook.dock.empty': 'Click a contact, or move to one with the arrow keys, to read it here. Double-click or Enter opens its full card.',
   'logbook.dock.open': 'Open card',
+  'logbook.dock.close': 'Close the contact card',
   'logbook.dock.qsl': 'Confirmations and uploads',
   'logbook.filters.chip.remove': 'Remove the filter {{filter}}',
   'logbook.subtitle': 'ADIF contacts',
@@ -1996,6 +1997,8 @@ export const EN = {
   },
 
   // The hand-log form. Its boxes show no sample values; the hints that are words are here.
+  'logbook.popOut.label': '⧉ Pop out',
+  'logbook.popOut.title': "Open the Logbook in its own window. A right-click on a screen's button at the top opens that screen's window too, without leaving the one you are on.",
   'logbook.form.open': 'Log QSO',
   'logbook.form.close': 'Close',
   'logbook.field.call.label': 'Call',
@@ -2050,7 +2053,7 @@ export const EN = {
   'contactCard.discard.keep': 'Keep editing',
   'contactCard.error.cannotClear': '{{label}} cannot be emptied here: the log keeps the stored value when the box is empty. Type a new value, or put the old one back.',
   'contactCard.parks': 'The park references',
-  'contactCard.error.when': 'The date and start time must be a UTC date (YYYY-MM-DD) and a 24-hour time (HH:MM or HH:MM:SS).',
+  'contactCard.error.when': 'The date and start time must be a UTC date ({{date}}) and a 24-hour time (HH:MM or HH:MM:SS).',
   'contactCard.error.end': 'The end time must be a 24-hour UTC time (HH:MM or HH:MM:SS).',
   'contactCard.error.freq': 'The frequency must be a number of MHz.',
   'contactCard.error.power': 'TX power must be a number of watts.',
@@ -5064,7 +5067,7 @@ export const EN = {
   'spots.filter.worked.label': 'Hide worked',
   'spots.filter.worked.hidden': 'Hide worked · {{count}}',
   'spots.filter.worked.title':
-    'Hides stations you logged in the period picked beside this button, on any band or mode. "Today (UTC)" starts again at 0000Z; pick 24 h or 7 days to reach further back. Stations you still need here or watch always show.',
+    'Hides stations you logged in the period picked beside this button, on any band or mode. "Today (UTC)" starts again at 0000Z; "Always" hides a station for good once you logged it. A station that still gives you something new here shows, and its row says what. So does one you watch. While a contest runs, it hides only that contest\'s dupes, whatever the period. Where a station counts again from another county or grid, it hides nothing.',
   'spots.filter.workedWindow.aria': 'Worked within',
   'spots.filter.workedWindow.title': 'How far back “worked” reaches',
   'spots.filter.workedWindow.any': 'Any time',
@@ -5073,6 +5076,7 @@ export const EN = {
   'spots.filter.workedWindow.hours4': '4 h',
   'spots.filter.workedWindow.hours24': '24 h',
   'spots.filter.workedWindow.days7': '7 days',
+  'spots.filter.workedWindow.always': 'Always',
 
   // The grid. Column headings name a CONCEPT; every value under them is a token.
   'spots.column.age': 'Age',
@@ -5426,6 +5430,24 @@ export const EN = {
   'alerts.watch': '⭐ Watch {{what}}: {{call}}{{where}}{{snr}}',
   'alerts.newDxcc': '🎯 NEW DXCC: {{call}}{{where}}{{snr}}',
   'alerts.myCall': '📢 {{call}} is calling you',
+  'alerts.say.callingYou': 'Calling you',
+  'alerts.say.newOne': 'New one',
+  'alerts.say.rareGrid': 'Rare grid',
+  'alerts.say.watched': 'On your watch list',
+  'alerts.say.cq': 'CQ',
+  'alerts.say.newPark': 'New park',
+  'alerts.say.logThis': 'Log this contact',
+  'alerts.say.logged': 'Logged',
+  'alerts.say.receiving': 'Receiving',
+  'alerts.sound.fileFailed': '{{file}} cannot be played ({{reason}}), so the standard tone plays instead. You can choose another file under Alert sounds.',
+  'alerts.sound.silent': 'nothing can be heard in its first 10 seconds',
+  'alerts.sound.noVoice': 'This computer has no voice for the language Nexus is set to, so spoken alerts play the standard tone. On Windows and macOS you can add a voice in the system’s speech settings; on Linux, install espeak-ng.',
+  'alerts.sound.voiceFailed': 'This computer’s voice did not answer, so spoken alerts play the standard tone.',
+  'alerts.sound.heldOnAir': 'Nothing was played: the radio is transmitting. Press Test again once it is receiving.',
+  'alerts.sound.heldOutput': 'Nothing was played: the alert sounds are off. A line in Alert sounds says why.',
+  'alerts.sound.noAnswer': 'Not all of it was played: Nexus got no answer in time that the radio was receiving. Press Test again.',
+  'alerts.sound.cutShort': 'A sound file or spoken alert was cut short, or the standard tone or nothing played in its place: Nexus did not learn in time that the radio was receiving and the sound output was free. Nexus says this once each time it is started.',
+  'alerts.sound.driving': 'This computer drives a station, and there the alerts play the standard tone.',
   'alerts.newGrid': 'New grid: {{call}}{{where}}{{snr}}',
   'alerts.rareGrid': '💎 {{tier}} grid{{grid}}: {{call}}{{where}}{{snr}}',
   'alerts.tier.rare': 'RARE',
@@ -5466,7 +5488,9 @@ export const EN = {
   // ── Settings ▸ Spots & Alerts ▸ Alert sounds (#637) ──────────────────────────────────────
   // {{sound}} is the sound's own label from Alerts or Accessibility, already translated.
   'settings.sounds.legend': 'Alert sounds',
-  'settings.sounds.note': 'How the alert sounds and the cues play. A beep switched off here keeps its alert’s pop-up. A tone changes a sound’s pitch or character and keeps its pattern, so the sounds stay tellable apart. Whether an alert is on at all is set under Alerts above; each cue has its switch here.',
+  'settings.sounds.note': 'How the alert sounds and the cues play. A beep switched off here keeps its alert’s pop-up. A tone changes a sound’s pitch or character and keeps its pattern, so the sounds stay tellable apart. A sound can also play a WAV file of yours, or be spoken in your computer’s own voice. Whether an alert is on at all is set under Alerts above; each cue has its switch here.',
+  'settings.sounds.onAir': 'Any sound here can go out on the air: an open microphone can pick it up, and on VOX, with a microphone that hears the speakers, it can key the radio by itself, with nobody there. If the radio takes about 2 seconds or more to tell Nexus that it is keyed, or a screen reader speaks through the speakers, this can go on over and over. Headphones, or VOX off, prevent it.',
+  'settings.sounds.ownOnAir': 'A file or the voice stops within about 0.4 seconds when Nexus keys the radio, or when the computer’s sound output becomes a radio’s. When you or another program key at the radio, it can go on for about 1.4 seconds, longer if the radio answers slowly. If the radio does not report its key to Nexus, a sound can also start during your over, plays to its end, up to 10 seconds, and is followed by the next one waiting. On VOX, with a microphone that hears the speakers, any sound here can key the radio by itself, with nobody there: a beep for up to half a second, a file or the voice for as long as after a key at the radio. A file with pauses can key it again after each pause, until the file ends. The radio’s VOX delay and the delay of a Bluetooth speaker come on top. Nexus holds no sound back from a radio’s sound output that is not set in Nexus.',
   // The line the section shows while every sound is held for the output (alerts.ts setSoundsOutputRefused).
   // On Linux `linux` stands for every TX reason (no other output brings the sounds back there);
   // `unknown` is no answer yet and names no platform.
@@ -5485,6 +5509,10 @@ export const EN = {
   'settings.sounds.tone.high': 'Higher',
   'settings.sounds.tone.bright': 'Bright',
   'settings.sounds.tone.buzzer': 'Buzzer',
+  'settings.sounds.tone.file': 'My own sound file',
+  'settings.sounds.tone.voice': 'Spoken',
+  'settings.sounds.tone.standardHere': 'Plays the standard tone on this computer',
+  'settings.sounds.file.none': 'No file chosen',
   'settings.alerts.popups.label': 'Pop-up notifications',
   'settings.alerts.popups.hint':
     'The messages in the corner of the window (Pop-up corner, below, picks which). Turned off, confirmations such as Logged QSO and alerts such as a new DXCC, a station calling you, a band opening or space weather stop popping up. Sounds are not affected. Errors, notices about transmitting, the radio or the log, and any message with a button, such as Stop alarm, still pop up.',
@@ -10733,7 +10761,7 @@ export const EN = {
   'settings.dateFormat.auto': 'Automatic',
   'settings.dateFormat.iso': 'ISO ({{pattern}})',
   'settings.dateFormat.hint':
-    'How dates read everywhere in the app: the log, lists, status lines. Automatic keeps every screen as it is. Display only: your log, ADIF files and exports keep their own format.',
+    'How dates read everywhere in the app: the log, lists, status lines, and how you type one in the log forms. Automatic keeps every screen as it is. Your log, ADIF files and exports keep their own format.',
 
   // ── Settings ▸ JT65 ─────────────────────────────────────────────────────────────────
   // ⚠️ `60\u00a0s` is a NON-BREAKING SPACE, written as an escape so it cannot be lost to a
@@ -12494,12 +12522,12 @@ export const EN = {
     'What a screen reader speaks as decodes arrive. Silent without a reader running. "Needed" mirrors your alerts; "All" adds a spoken batch summary each cycle.',
   'settings.accessibility.txRxEarcon.label': 'TX / RX earcon',
   'settings.accessibility.txRxEarcon.hint':
-    'A falling tone when you unkey: know by ear that an over has ended. Nexus plays no sound while you transmit, so none can go out on the air.',
+    'A falling tone when you unkey: know by ear that an over has ended. Nexus starts no sound while it sees the radio transmitting. A file or the voice plays only after an over that Nexus keyed; after one you key at the radio itself you hear the standard tone, or nothing if you keyed it within about 3 seconds of any alert sound, this one included.',
   'settings.accessibility.decodeTick.label': 'Decode-batch tick',
   'settings.accessibility.decodeTick.hint':
     "A soft tick each cycle new signals are decoded — the band's rhythm, eyes-free.",
   'settings.accessibility.cwTurnSound.label': 'CW turn sound',
-  'settings.accessibility.cwTurnSound.hint': 'A short rising chirp when the CW turn cue says it is your turn to send. Never while you transmit.',
+  'settings.accessibility.cwTurnSound.hint': 'A short rising chirp when the CW turn cue says it is your turn to send. It does not start while Nexus sees the radio transmitting.',
   'settings.accessibility.logPromptSound.label': 'Log prompt sound',
   'settings.accessibility.logPromptSound.hint': 'A short falling two-tone when a finished contact asks to be logged, or when Auto-log logs one for you.',
 
@@ -13828,9 +13856,9 @@ export const EN = {
   'operate.decodes.period.heard.aria': 'Period {{time}} UTC, heard on {{band}} {{mode}} before the change',
   'operate.decodes.row.heard.title': 'Heard on {{band}} {{mode}} before the band or mode change. Shown only: it cannot be worked from here.',
 
-  // A row, read aloud. Everything in it is data; the two optional clauses are interpolated
+  // A row, read aloud. Everything in it is data; the optional clauses are interpolated
   // whole, each carrying its own separator, so no language is served four fragments.
-  'operate.decodes.row.aria': '{{call}}, {{snr}} dB, {{hz}} hertz, {{message}}{{country}}{{azimuth}}',
+  'operate.decodes.row.aria': '{{call}}, {{snr}} dB, {{hz}} hertz, {{message}}{{country}}{{azimuth}}{{heardMe}}',
   'operate.decodes.row.aria.country': ', {{country}}',
   'operate.decodes.row.aria.azimuth': ', {{deg}} degrees',
   'operate.decodes.row.aria.azimuth.approx': ', about {{deg}} degrees',
@@ -13904,10 +13932,10 @@ export const EN = {
   'operate.roster.col.age': 'Age',
 
   'operate.roster.empty': 'No stations heard yet — decoded stations appear here as they arrive.',
-  // The row, read aloud — six optional clauses, each interpolated whole with its own
+  // The row, read aloud — seven optional clauses, each interpolated whole with its own
   // separator. `{{need}}` is a need TAG (NewMode, Confirm…), a token like a band name; the
   // watch clause's `{{what}}` is the watch-list entry that matched, as on the WATCH tile.
-  'operate.roster.row.aria': '{{call}}{{grid}}{{park}}{{need}}{{watch}}{{worked}}{{working}}',
+  'operate.roster.row.aria': '{{call}}{{grid}}{{park}}{{need}}{{watch}}{{worked}}{{working}}{{heardMe}}',
   'operate.roster.row.aria.grid': ', grid {{grid}}',
   'operate.roster.row.aria.park': ', at {{park}}',
   'operate.roster.row.aria.need': ', needed {{need}}',
@@ -13916,6 +13944,17 @@ export const EN = {
   'operate.roster.row.aria.working': ', working now',
   'operate.roster.row.work.title': 'Double-click to work {{call}}',
   'operate.roster.lotw.title': 'Uploads to LoTW — this contact should confirm',
+  // #714 — the H mark in Band Activity and the Call Roster: this station's own reception report of
+  // the operator. {{snr}} is the signed dB it reported, {{time}} (HH:MM) when the report reached Nexus:
+  // often a minute or more after the station heard the operator, so it must not read as the time of hearing.
+  // The last sentence matters: most stations never report, so a missing mark must not read as "does
+  // not hear you".
+  'operate.heardMe.title':
+    'Reported hearing you on {{band}} in {{mode}}, at {{snr}} dB. Report received at {{time}} UTC. No mark on a station only means no report, not that it can’t hear you.',
+  'operate.heardMe.title.noSnr':
+    'Reported hearing you on {{band}} in {{mode}}. Report received at {{time}} UTC. No mark on a station only means no report, not that it can’t hear you.',
+  // A clause of the row read aloud, with its own separator, in both panes.
+  'operate.heardMe.aria': ', reported hearing you, report received at {{time}} UTC',
   'operate.roster.calling.title': 'Working {{call}}',
   'operate.roster.calling.cq.title': 'Calling CQ — not in a QSO',
   'operate.roster.calling.cqDir.title':
@@ -17232,6 +17271,7 @@ export const EN = {
   // magnetic marks, `WMM`, `AOS`/`LOS`, `az`, `rotctld` and the SAT/ROTOR plates. The ■ buttons
   // on both surfaces stop ROTATION and the satellite track — never a transmission.
   'rotor.stop.failed': 'Rotator stop: {{error}}',
+  'rotor.stop.taken': 'Rotator stop: the rotator has taken it now.',
   // What a point-at-call's bearing was taken to, the `{{to}}` at the end of every "pointing
   // antenna" toast: the station's own grid, the position its callbook entry gives, or only the
   // centre of its country (a tester was sent 20° wide by that and could not tell). `{{grid}}` is
@@ -17903,6 +17943,8 @@ export const EN = {
   'frame.areas.aria': 'Areas',
   'frame.clubBoard.off': 'Club band board — turn contest mode on (the switch on the Contest screen) to open it',
   'frame.sections.aria': '{{area}} sections',
+  'frame.popOut.none': "{{screen}} has no window of its own",
+  'frame.popOut.failed': "Could not open {{screen}} in its own window",
   'frame.areaMenu.last': 'last opened',
   'frame.networks.soon': 'Networks — its screens arrive in a later version',
   'frame.now.title': 'Now — the band, who hears you, what you need and the live feeds',
@@ -18274,7 +18316,7 @@ export const EN = {
   'osn.settings.heard.label': 'Share what my radio decodes',
   'osn.settings.heard.short': 'About once a minute, the FT8 and FT4 messages your radio decodes, with your callsign. Kept with no time limit, and may be published with your callsign as the receiver. Nothing during a contest.',
   'osn.settings.heard.needsTakePart': 'It needs “Share how my calls end” to be on.',
-  'osn.settings.heard.hint': 'While this and “Share how my calls end” are on, about once a minute Nexus sends the FT8 and FT4 messages it decoded itself, period by period, with your callsign without prefix or suffix, your four-character locator, the band and dial frequency, and the name and version of Nexus. Each message goes as decoded, with its signal report, time offset, audio offset and the decoder’s marks for a-priori and low-confidence decodes. A period in which nothing was decoded is sent as such. A period you transmitted in carries the message you sent, any locator in it cut to four characters, its audio offset and, only if you entered your radio’s rated power in Settings ▸ Power and safety, its power: the level your radio reports, at that rated power, never your Station power setting. A period Nexus did not finish decoding, or in which the dial moved, is left out, and so are decodes no error check accepted and, in a very busy period, all but the strongest 150. What WSJT-X or JTDX passes to Nexus is not sent. These are kept with no time limit and may be published with your callsign as the receiver. They wait in a file of their own on this computer until they are sent: at most 2,000 batches, none older than about a week. While this is off, nothing new is collected, and what waits is sent only once it is on again.',
+  'osn.settings.heard.hint': 'While this and “Share how my calls end” are on, about once a minute Nexus sends the FT8 and FT4 messages it decoded itself, period by period, with your callsign without prefix or suffix, your four-character locator, the band and dial frequency, and the name and version of Nexus. Each message goes as decoded, with its signal report, time offset, audio offset and the decoder’s marks for a-priori and low-confidence decodes. A period in which nothing was decoded is sent as such, but only if sound came in for nearly all of it and, if Nexus controls your radio, the radio was answering. A period you transmitted in carries the message you sent, any locator in it cut to four characters, its audio offset and, only if you entered your radio’s rated power in Settings ▸ Power and safety, its power: the level your radio reports, at that rated power, never your Station power setting. A period Nexus did not finish decoding, or in which the dial moved, is left out, and so are decodes no error check accepted and, in a very busy period, all but the strongest 150. What WSJT-X or JTDX passes to Nexus is not sent. These are kept with no time limit and may be published with your callsign as the receiver. They wait in a file of their own on this computer until they are sent: at most 2,000 batches, none older than about a week. While this is off, nothing new is collected, and what waits is sent only once it is on again.',
   'osn.settings.heard.counts.label': 'What your radio decodes',
   'osn.settings.heard.sent': 'Sent: {{periods}} periods, {{messages}} messages',
   'osn.settings.heard.waiting': 'Waiting to be sent: {{periods}} periods, {{messages}} messages',

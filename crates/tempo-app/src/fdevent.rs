@@ -308,6 +308,14 @@ pub const NO_POSITION_KEY: &str =
      itself and the host tells club positions apart by. Restart Nexus on this laptop: it makes \
      one and rejoins by itself. Contacts you log meanwhile stay in your own log.";
 
+/// ⭐ **The sentence for a connection of the club this host ran before** ([`ClubLog::held`]): hosting
+/// stopped and started again, perhaps with another event or contest, and this connection had not
+/// ended yet. Its laptop shows it until it has joined again, which it does by itself, whatever
+/// Nexus it runs.
+pub const HOST_STARTED_AGAIN: &str = "the club's host stopped and started hosting again, so this \
+     link to it has ended. This Nexus joins again by itself. Its contacts stay in its own log, and \
+     the ones the club does not have go up when it is in.";
+
 /// ⭐ **The sentence for a JOIN under a position id no Nexus makes** ([`club_position_id`]). It
 /// does not repeat the id, which came off the network. Only a settings file edited by hand
 /// holds such an id, so it says how to get a new one.
@@ -1115,9 +1123,12 @@ pub struct ClubLog {
     /// the laptop the host's operator gave it to since ([`give`](Self::give)). Journaled, so a
     /// restarted host still holds every pin it made.
     pins: HashMap<String, String>,
-    /// How often each position was given to another laptop, which is each served JOIN's hold
-    /// on it ([`hold`](Self::hold)): a give makes every earlier hold stale.
+    /// How often each position was given to another laptop, which is part of each served JOIN's
+    /// hold on it ([`hold`](Self::hold)): a give makes every earlier hold stale.
     gives: HashMap<String, u64>,
+    /// ⭐ How many starts of hosting this run of Nexus made before this club's, the other part of
+    /// every hold: a JOIN the club before served holds nothing here.
+    pub(crate) starts_before: u64,
     /// ⭐ The connections open now, by link ([`open_link`](Self::open_link)): the position each
     /// one's JOIN was served as, and that JOIN's hold. In memory only: a restarted host has none.
     links: HashMap<u64, (String, u64)>,
@@ -1425,15 +1436,23 @@ impl ClubLog {
         self.rebuild_index();
     }
 
-    /// A served JOIN's hold on position `posid` (`tempo_net::fdsync::JoinAccept::hold`): how
-    /// often the host gave it to another laptop before that JOIN.
+    /// A served JOIN's hold on position `posid` (`tempo_net::fdsync::JoinAccept::hold`): which
+    /// start of hosting served it (the upper half), and how often the host gave the position to
+    /// another laptop before that JOIN (the lower).
     pub fn hold(&self, posid: &str) -> u64 {
-        self.gives.get(posid).copied().unwrap_or(0)
+        (self.starts_before << 32) | self.gives.get(posid).copied().unwrap_or(0)
     }
 
     /// Does a JOIN served with `hold` still hold `posid`? `Err` with [`POSITION_HELD`] once the
     /// host has given the position to another laptop ([`give`](Self::give)).
+    ///
+    /// ⛔ And `Err` with [`HOST_STARTED_AGAIN`] for a JOIN the club before this one served: its
+    /// connection ends up to a quarter of a second after that club did, or much later when its
+    /// laptop reads nothing, and what it sends belongs to that club, perhaps of another contest.
     pub fn held(&self, posid: &str, hold: u64) -> Result<(), String> {
+        if hold >> 32 != self.starts_before {
+            return Err(HOST_STARTED_AGAIN.to_string());
+        }
         if self.is_removed(posid) {
             return Err(POSITION_REMOVED.to_string());
         }

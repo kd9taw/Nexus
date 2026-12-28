@@ -671,11 +671,23 @@ export interface HeardMe {
   octant: string
   ageSecs: number
 }
+/** One receiver's newest report of the operator on one band in one mode. */
+export interface HeardMeOn {
+  call: string
+  band: string
+  mode: string
+  /** When the report reached Nexus (Unix seconds), not when they heard the operator. */
+  time: number
+  snr: number | null
+}
 /** "Am I getting out?" — who is hearing the operator now (observed). */
 export interface GettingOut {
   count: number
   maxKm: number
   reports: HeardMe[]
+  /** The same reports, the newest per station, band and mode: what a decode or roster row is marked
+   *  with (features/heardMe). Absent from an older station. */
+  marks?: HeardMeOn[]
 }
 /** One OVATION aurora-oval sample (probability 0..100 %) for the map overlay. */
 export interface AuroraPoint {
@@ -2055,6 +2067,14 @@ export interface RadioStatus {
    * section alone cannot say which is on the air. Read it while `operatingMode` is 'keyboard'.
    * Absent from a station older than it. */
   keyboardMode?: string
+  /** The phone mode Nexus has the radio in ('ssb' | 'fm' | 'am'), of the same moment as the dial above. Not the
+   * saved `Settings.phoneMode`, which a pick in the Mode panel leaves as it was. Read it while `operatingMode`
+   * is 'phone'. Absent from a station older than it. */
+  phoneMode?: string
+  /** The mode something other than the section holds the radio in, outside Phone ('fm' | 'ssb' | 'cw'): a repeater
+   * tuned on the Repeaters screen, a satellite (after its pass too), APRS. A contact logged by hand starts on it, before
+   * the section's own mode (`handLogMode`). Empty while the section's mode stands; absent from an older station. */
+  heldLogMode?: string
   /** The rig keyed by something that is NOT Nexus (mic PTT / straight key), read back
    * over CAT (#57). Display-only — the TX badge and meter pane light for it. */
   rigKeyed?: boolean
@@ -4173,6 +4193,18 @@ export interface SpotRow {
    *  Decided there rather than in the browser so every window, and a Remote browser in another
    *  time zone, agree on when the day turns. */
   workedTodayUtc?: boolean
+  /** One of those contacts, or the running contest's, was on this spot's band, in any mode. Absent (an older station) = not
+   *  known, so a confirmation still counts as a need and the row shows. */
+  workedBand?: boolean
+  /** While a contest runs: this station is already in the CONTEST's log for this spot's band and mode, by that
+   *  contest's own dupe rule (`FieldDayLog::worked_key`), so Hide worked asks this and none of the three above.
+   *  Always false where the rule also counts what a spot does not name (a county, a grid). Absent outside a contest
+   *  and from an older station. */
+  contestDupe?: boolean
+  /** The contact behind `contestDupe` was on this spot's own band and mode, so a need the Needed board still names
+   *  here is out of date (it knows no contest contact before the merge). Absent on a dupe = worked on another band or
+   *  mode, where the station can still be needed. */
+  contestWorkedHere?: boolean
   /** ⭐ While a contest runs: the multipliers working this station on this spot's band and mode
    *  would add, by the contest's own scoring (`FieldDayLog::spot_mults`) — the rule id
    *  (`county`, `country`) and the value. Absent outside a contest, for a station that adds
@@ -6884,6 +6916,10 @@ export interface Settings {
   /** #637: the tone chosen per sound, keyed by `SOUND_IDS` with a value from `SOUND_TONES`
    *  (alerts.ts). A sound not in it, or a tone this build does not know, plays the standard tone. */
   soundTones?: Record<string, string>
+  /** The operator's own WAV file for an alert sound or cue (#637), by the sound's name; it plays
+   *  while that sound's `soundTones` entry is `file`. Paths on this computer: the Remote page and a
+   *  computer driving the station never have them. */
+  soundFiles?: Record<string, string>
   /** #637: whether someone calling you beeps as well as popping up. Absent is on, as it always
    *  was; the alert itself is `alertMyCall`. */
   alertMyCallSound?: boolean

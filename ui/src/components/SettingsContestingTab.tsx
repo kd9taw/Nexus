@@ -145,6 +145,21 @@ function fdRulesResult(st: FdRulesStatus): string | null {
   }
 }
 
+/** The years of the rules in use: "2026", or "2026–2027" when the file holds sets of two. */
+function fdRulesYears(st: FdRulesStatus): string {
+  const oldest = st.oldestRulesYear ?? st.rulesYear
+  return oldest < st.rulesYear ? `${oldest}–${st.rulesYear}` : String(st.rulesYear)
+}
+
+/** The year the "check for updates" reminder names, or null when there is nothing to ask for: the
+ *  next contest's rules are of this year, or a check (Nexus's own daily one, or the button)
+ *  reached the server in the last seven days, and what it found is a line of its own. */
+function fdRulesStaleYear(st: FdRulesStatus): number | null {
+  const year = st.nextRulesYear ?? st.rulesYear
+  const checked = Date.now() / 1000 - st.fetchedAt <= 7 * 86_400
+  return year < new Date().getUTCFullYear() && !checked ? year : null
+}
+
 interface SettingsContestingTabProps {
   setClubFwBusy: React.Dispatch<React.SetStateAction<boolean>>
   setClubFwNote: React.Dispatch<React.SetStateAction<string | null>>
@@ -2058,7 +2073,7 @@ export function SettingsContestingTab({
                 {fdRules === null
                   ? t('settings.fdRules.empty')
                   : t('settings.fdRules.status', {
-                      year: fdRules.rulesYear,
+                      year: fdRulesYears(fdRules),
                       date: fdRules.activeGenerated.slice(0, 10),
                     })}
               </span>
@@ -2071,9 +2086,9 @@ export function SettingsContestingTab({
                     })}
                   </span>
                 )}
-              {fdRules !== null && fdRules.rulesYear < new Date().getUTCFullYear() && (
+              {fdRules !== null && fdRulesStaleYear(fdRules) !== null && (
                 <span className="settings-hint">
-                  {t('settings.fdRules.stale', { year: fdRules.rulesYear })}
+                  {t('settings.fdRules.stale', { year: fdRulesStaleYear(fdRules)! })}
                 </span>
               )}
               {/* The last check's result, from the automatic check or the button. Not while a press

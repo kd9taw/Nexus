@@ -9,6 +9,7 @@
 // column choice has, so no settings form can put an older list back.
 import { useEffect, useId, useState } from 'react'
 import { getSettings, setLogbookFilters } from '../api'
+import { announceLogbookChanged, LOGBOOK_CHANGED_KEY, onOtherWindow } from '../features/logbookHost'
 import { t } from '../i18n'
 import { useLogAnswer } from '../features/logSource'
 import type { MyCallCounts } from '../features/logAnswers'
@@ -199,16 +200,21 @@ function LogFilterPanel({ id, filter, onChange, logTick }: Props & { id: string;
   const [name, setName] = useState('')
   useEffect(() => {
     let live = true
-    getSettings()
-      .then((s) => live && setSaved(cleanSavedFilters(s.logbookFilters)))
-      .catch(() => {}) // no bridge: nothing saved to offer
+    const read = () =>
+      void getSettings()
+        .then((s) => live && setSaved(cleanSavedFilters(s.logbookFilters)))
+        .catch(() => {}) // no bridge: nothing saved to offer
+    read()
+    // The whole list is written at each save: read again when the Logbook in another window saved one.
+    const off = onOtherWindow(LOGBOOK_CHANGED_KEY, read)
     return () => {
       live = false
+      off()
     }
   }, [])
   const keep = (next: SavedLogFilter[]) => {
     setSaved(next)
-    void setLogbookFilters(next).catch(() => {})
+    void setLogbookFilters(next).then(announceLogbookChanged).catch(() => {})
   }
   const text = (k: 'call' | 'entity' | 'grid' | 'state' | 'county' | 'iota' | 'reference' | 'myRef' | 'contest' | 'text', label: string) => (
     <label className="log-filter-field">

@@ -636,12 +636,25 @@ fn a_period_received_whole_is_told_on_its_own_dial() {
     assert_eq!(msgs, vec![A, B, C]);
 }
 
-/// Through the decoder itself (the synchronous driver builds and runs the job): a period of
-/// silence is told as listened in at the dial it was received on.
+/// A period of a quiet band: noise of a few steps of a 16-bit sound card, no station in it.
+fn quiet_band() -> Vec<f32> {
+    let mut x = 88_172_645_463_325_252u64;
+    (0..180_000)
+        .map(|_| {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            ((x >> 40) as f32 / (1u64 << 23) as f32 - 1.0) * 4.0 / 32_768.0
+        })
+        .collect()
+}
+
+/// Through the decoder itself (the synchronous driver builds and runs the job): a period of a
+/// quiet band is told as listened in at the dial it was received on.
 #[test]
 fn a_real_pass_is_stamped_with_its_dial() {
     let (mut e, osn) = station(true);
-    e.ingest(&vec![0.0; 180_000], SLOT);
+    e.ingest(&quiet_band(), SLOT);
     assert_eq!(
         batches(&osn, T0 + 60),
         vec![
@@ -649,6 +662,36 @@ fn a_real_pass_is_stamped_with_its_dial() {
             "src": "Nexus 1.2.3", "band": "20m", "dial": 14_074_000, "mode": "FT8",
             "slots": [{"t": T0, "dec": []}]})
         ]
+    );
+}
+
+/// A full pass given digital silence decoded nothing because there was nothing: the period is left
+/// out, never told as a quiet band.
+#[test]
+fn a_period_of_digital_silence_is_not_told() {
+    let (mut e, osn) = station(true);
+    e.ingest(&vec![0.0; 180_000], SLOT);
+    assert!(batches(&osn, T0 + 60).is_empty());
+}
+
+/// A period with decodes is its own proof: it goes, with all of them, whatever is known of the
+/// sound's source; the next one, with nothing in it, does not.
+#[test]
+fn a_period_with_decodes_goes_though_its_source_is_not_known() {
+    let (mut e, osn) = station(true);
+    let mut full = result(&e, vec![decode(A, -5, 1500.0)], DecodePass::Boundary, SLOT);
+    full.heard_on.as_mut().unwrap().sound = false;
+    e.apply_decode_result(full);
+    let mut empty = result(&e, Vec::new(), DecodePass::Boundary, SLOT + 1);
+    empty.heard_on.as_mut().unwrap().sound = false;
+    e.apply_decode_result(empty);
+    let out = batches(&osn, T0 + 120);
+    assert_eq!(out.len(), 1, "{out:?}");
+    let slots = out[0]["slots"].as_array().unwrap();
+    assert_eq!(slots.len(), 1, "{slots:?}");
+    assert_eq!(
+        (&slots[0]["t"], &slots[0]["dec"][0]["msg"]),
+        (&json!(T0), &json!(A))
     );
 }
 

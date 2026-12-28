@@ -12,6 +12,7 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react'
 import { LogEntry } from './LogEntry'
 import { logQso } from '../api'
+import { setDateFormatMirror } from '../features/dateFormat'
 import type { AppSnapshot } from '../types'
 
 vi.mock('../api', () => {
@@ -57,6 +58,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers()
   cleanup()
+  localStorage.clear()
   vi.clearAllMocks()
 })
 
@@ -90,5 +92,27 @@ describe('the override takes the contact date as UTC text', () => {
     // Enter in a report field is the other way to log; it must refuse too.
     fireEvent.keyDown(screen.getAllByPlaceholderText('RST')[0], { key: 'Enter' })
     expect(logQso).not.toHaveBeenCalled()
+  })
+})
+
+describe('the override follows Settings, Date format (#766)', () => {
+  it('opens on the UTC day in the chosen order and logs what is typed in it', async () => {
+    setDateFormatMirror('dmy')
+    const { time, date } = openOverride()
+    expect(date.value).toBe('20-09-2026')
+    fireEvent.change(date, { target: { value: '03-04-2026' } })
+    fireEvent.change(time, { target: { value: '00:00' } })
+    fireEvent.click(logButton())
+    await waitFor(() => expect(logQso).toHaveBeenCalled())
+    expect(vi.mocked(logQso).mock.calls[0][0].whenUnix).toBe(Date.UTC(2026, 3, 3) / 1000)
+  })
+
+  it('holds Log on a date the chosen order has not got, and names that order', () => {
+    setDateFormatMirror('mdy')
+    const { date } = openOverride()
+    fireEvent.change(date, { target: { value: '25-04-2026' } })
+    expect(date.getAttribute('aria-invalid')).toBe('true')
+    expect(logButton().disabled).toBe(true)
+    expect(screen.getByText(/MM-DD-YYYY/)).toBeTruthy()
   })
 })

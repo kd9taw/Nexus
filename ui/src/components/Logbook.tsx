@@ -36,9 +36,10 @@ import { LOTW_SKIP_TOAST_MS, lotwSkipNote } from '../features/lotwSkips'
 import { lotwOneRefusal } from '../features/lotwBacklog'
 import { LOTW_SETTINGS_TARGET } from '../features/lotwSetUp'
 import { sayExportLacks } from '../features/exportLacks'
-import { UTC_DATE_FORMAT, UTC_TIME_FORMATS, parseUtcDate, parseUtcTime, utcDate, utcDateTimeToUnix, utcTime } from '../features/utcLog'
+import { UTC_TIME_FORMATS, parseUtcDate, parseUtcTime, utcDate, utcDatePattern, utcDateTimeToUnix, utcTime } from '../features/utcLog'
 import { logEchoUnix, logEndEchoUnix } from '../features/localEcho'
 import { LocalEcho } from './LocalEcho'
+import { UtcDateInput } from './UtcDateInput'
 import { SpotDialog } from './SpotDialog'
 import { QslCardsToSend } from './QslCardsToSend'
 import { cardQueued } from '../features/qslLabels'
@@ -143,7 +144,7 @@ import { callCardTrigger, qrzPageOf } from './CallCard'
 import { IotaCell, IotaIslandPick, IotaPrefillSource, IotaReferenceNote, useIotaIslandPick, useIotaPrefill } from './Iota'
 import { IOTA_ISLAND_TAG, normalizeIota, withIotaIsland } from '../features/iotaGroups'
 import type { FieldEdit, QrzCorrectResult, QsoEdit, RowAnswer, RowRef } from '../api'
-import { displayUtcDay } from '../features/dateFormat'
+import { displayUtcDay, useDateFormat } from '../features/dateFormat'
 
 interface Props {
   /** Default band / freq / mode for new manual entries (from the radio). */
@@ -179,6 +180,8 @@ interface Props {
   /** Opens Settings at a deep-link target (settings/registry). Absent where there is no Settings
    *  to open, and the LoTW signpost is not drawn. */
   onOpenSettings?: (where: string) => void
+  /** Open the Logbook in a window of its own. Absent in that window, and where there are no windows. */
+  onPopOut?: () => void
 }
 
 interface DraftQso {
@@ -394,6 +397,32 @@ function LogSub() {
   )
 }
 
+type RadioFields = Pick<DraftQso, 'band' | 'freq' | 'mode'>
+
+/** A new contact's form with nothing typed; its band, frequency and mode are the radio's. */
+const EMPTY_DRAFT: Omit<DraftQso, keyof RadioFields> = {
+  call: '',
+  grid: '',
+  rstSent: '',
+  rstRcvd: '',
+  name: '',
+  qth: '',
+  comment: '',
+  notes: '',
+  whenDate: '',
+  whenTime: '',
+  endTime: '',
+  state: '',
+  txPower: '',
+  parkTheirRef: '',
+  parkMyRef: '',
+  iota: '',
+  myGrid: '',
+  myRig: '',
+  qslSentVia: '',
+  qslCard: '',
+}
+
 export function Logbook({
   defaultBand,
   defaultFreqMhz,
@@ -407,6 +436,7 @@ export function Logbook({
   activation,
   lotwSetUp,
   onOpenSettings,
+  onPopOut,
 }: Props) {
   // The desktop asks `LogSource` for the pages of the list it shows (below, after the sort and
   // search state they are cut by). The source follows `logTick`, so the list moves when the log
@@ -424,31 +454,11 @@ export function Logbook({
   const sizeStatus = useLogStatus(LOG_SIZE)
   const sizeCurrent = sizeStatus === undefined || sizeStatus.state === 'current'
   const [showForm, setShowForm] = useState(false)
-  const [draft, setDraft] = useState<DraftQso>(() => ({
-    call: '',
-    grid: '',
-    band: defaultBand,
-    freq: defaultFreqMhz.toFixed(4),
-    mode: defaultMode,
-    rstSent: '',
-    rstRcvd: '',
-    name: '',
-    qth: '',
-    comment: '',
-    notes: '',
-    whenDate: '',
-    whenTime: '',
-    endTime: '',
-    state: '',
-    txPower: '',
-    parkTheirRef: '',
-    parkMyRef: '',
-    iota: '',
-    myGrid: '',
-    myRig: '',
-    qslSentVia: '',
-    qslCard: '',
-  }))
+  // What a new contact takes from the radio, as the boxes hold it.
+  const radioNow: RadioFields = { band: defaultBand, freq: defaultFreqMhz.toFixed(4), mode: defaultMode }
+  const [draft, setDraft] = useState<DraftQso>(() => ({ ...EMPTY_DRAFT, ...radioNow }))
+  // The three as they stand in a new contact's form since one of them was changed by hand; null until then.
+  const byHand = useRef<RadioFields | null>(null)
   const [err, setErr] = useState<string | null>(null)
   // Operators present in the log (#25) — drives whether the per-operator export is offered.
   // Recomputed when the log size changes, which is when a new operator can first appear.
@@ -675,9 +685,14 @@ export function Logbook({
   // THE DOCKED CARD (LogContactDock): the contact last focused in the table — by a click or the keys —
   // read whole beside it wherever the window has room for both (`dockShown`, below).
   const [docked, setDocked] = useState<{ q: LoggedQso; key: string; ref: RowRef | null } | null>(null)
+  // THE PANEL CLOSED WITH ITS ✕ (#779): the row that took the keyboard back, or null while the panel may show.
+  // That row having the keyboard, now or again later, does not open the panel; a click on it, Enter on the full
+  // card's window or another contact does. Not kept: the next visit to the Logbook starts with the panel.
+  const [dockClosed, setDockClosed] = useState<string | null>(null)
+  const dockOpen = dockShown && dockClosed === null
   // The contact being read is the station the maps follow (features/mapStation), until the Logbook closes.
-  const readCall = docked?.q.call
-  const readGrid = docked?.q.grid
+  const readCall = dockClosed === null ? docked?.q.call : undefined
+  const readGrid = dockClosed === null ? docked?.q.grid : undefined
   useEffect(() => publishStation('log', seatOf(readCall, readGrid)), [readCall, readGrid])
   useEffect(() => () => publishStation('log', null), [])
   // THE FULL CARD IN THE DOCK (`dockFull`): the card says while it holds unsaved typing, and the dock moves to
@@ -993,7 +1008,12 @@ export function Logbook({
   const setField = (k: keyof DraftQso, v: string) => {
     setErr(null)
     setDraft((prev) => ({ ...prev, [k]: v }))
+    if (!editing && (k === 'band' || k === 'freq' || k === 'mode')) {
+      byHand.current = { band: draft.band, freq: draft.freq, mode: draft.mode, [k]: v }
+    }
   }
+  /** What the date boxes ask for, as their refusals name it. */
+  const datePattern = utcDatePattern(useDateFormat())
   // Marks the time box while what is in it is not a 24-hour UTC time; saving then refuses.
   const whenTimeBad = draft.whenTime.trim() !== '' && parseUtcTime(draft.whenTime) === null
   // The same for the date box — a day that does not exist (2026-02-30) is refused, not rolled
@@ -1098,10 +1118,34 @@ export function Logbook({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per handoff (`ts` is its nonce)
   }, [focusCall])
 
+  // A NEW CONTACT IS WHERE THE RADIO IS, UNTIL ITS CALL IS TYPED. The Logbook in a window of its own stays open for hours,
+  // its form too, while the radio moves; the form kept the band, frequency and mode of when it opened, and the contact
+  // went in the log on those. So the three follow the radio while the form is open for a new contact, and stand still
+  //   · from the first letter of the call: that contact is being made on what the boxes say. A call taken out to be typed
+  //     again leaves them as they are; only the radio's next move is followed;
+  //   · once one of the three is changed by hand: all three, for as long as this Logbook is on screen. A run of old
+  //     contacts stays on the band typed for it, over every contact logged, the form closed and opened, and one of them
+  //     corrected on the way. What was changed is remembered (`byHand`), not told from the values: a band typed back to
+  //     the radio's was typed too;
+  //   · always, for a contact being corrected.
+  // The time is not held here: both boxes empty is the moment the contact is logged.
+  const follow = () => {
+    if (!editing && !byHand.current && !draft.call.trim()) setDraft((prev) => ({ ...prev, ...radioNow }))
+  }
+  useEffect(() => {
+    if (showForm) follow()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- on the radio's move only, never on a box's
+  }, [radioNow.band, radioNow.freq, radioNow.mode])
+  const openForm = () => {
+    follow()
+    setShowForm(true)
+  }
   const cancelForm = () => {
     setShowForm(false)
     setEditing(null)
     setErr(null)
+    // A correction leaves nothing of its contact behind, saved or not: the next Log QSO is a new contact.
+    if (editing) setDraft({ ...EMPTY_DRAFT, ...(byHand.current ?? radioNow) })
   }
 
   // Manual (re-)push of one logged QSO to QRZ — the VERIFICATION path: push a
@@ -1161,10 +1205,10 @@ export function Logbook({
   // Remove the duplicate a missed replace created — permanent, and only ever the record QRZ
   // itself reported adding.
   const onCorrectQrzRecover = async () => {
-    if (!qrzFix) return
+    if (!qrzFix?.result) return
     setQrzFix({ ...qrzFix, phase: 'recovering' })
     try {
-      const said = await qrzCorrectUndoMiss()
+      const said = await qrzCorrectUndoMiss(qrzFix.result.message)
       setQrzFix({ ...qrzFix, phase: 'done', text: said, result: null })
       pushToast(said, 'success', 7000)
     } catch (e) {
@@ -1776,7 +1820,8 @@ export function Logbook({
   // page has not landed is a placeholder, which holds the focus until it does.
   const keysId = useId()
   const [focusKey, setFocusKey] = useState<string | null>(null)
-  const [focusTo, setFocusTo] = useState<number | null>(null)
+  /** Where the keyboard is going: a place in the list, or a contact by its key wherever it is by then. */
+  const [focusTo, setFocusTo] = useState<number | string | null>(null)
   /** The row whose pencil opened the form (the keyboard goes back to it when it closes), and
    *  whether the keyboard is still to go INTO the form. */
   const formFromGrid = useRef<string | null>(null)
@@ -1802,6 +1847,7 @@ export function Logbook({
   /** Show `next` in the dock. With unsaved typing on the full card, only once the operator says to drop it. */
   const dockTo = (next: { q: LoggedQso; key: string; ref: RowRef | null }) => {
     if (!dockFull || !dockDirty.current || !docked || docked.key === next.key) {
+      setDockClosed(null)
       setDocked(next)
       return
     }
@@ -1825,6 +1871,13 @@ export function Logbook({
       } else dockKept.current = next.key
     })
   }
+  /** Close the panel; the keyboard goes to the contact's row (the effect on `dockClosed`, below). With unsaved
+   *  typing the card asked first, and this runs on the answer: the rows may have moved since the ✕ was pressed, so
+   *  no place in the list is taken here, and the typing is dropped, so nothing asks about it again. */
+  const closeDock = () => {
+    dockDirty.current = false
+    setDockClosed(docked?.key ?? '')
+  }
   /** The docked card's own contact read again (after its save, or an Undo in its History), or another of the
    *  call's contacts shown on it. */
   const dockRead = (id: string) => {
@@ -1847,8 +1900,9 @@ export function Logbook({
     // Once the card is drawn for this contact: its first box, without scrolling the page under it.
     requestAnimationFrame(() => dockEl.current?.querySelector<HTMLElement>('.contact-card input:not([readonly])')?.focus({ preventScroll: true }))
   }
-  /** Put the keyboard on row `index`: seen whole, then focused once drawn (the effect below). */
-  const moveFocus = (index: number) => {
+  /** Put the keyboard on row `index`: seen whole, then focused once drawn (the effect below). With `key`, on that
+   *  contact's row, should the list move before the focus is given. */
+  const moveFocus = (index: number, key?: string) => {
     const el = scrollRef.current
     const item = rowVirtualizer.measurementsCache[index]
     if (el && item) {
@@ -1861,7 +1915,7 @@ export function Logbook({
         rowVirtualizer.scrollOffset = el.scrollTop // drawn there by the next render, not a frame on
       }
     }
-    setFocusTo(index)
+    setFocusTo(key ?? index)
   }
   // A CONTACT CONFIRMED UNDER THE UNCONFIRMED-ONLY CHIP SAYS IT LEFT THE LIST (#623). Marking a card
   // received — from the row's QSL menu, the edit form or the contact card — confirms the contact, so
@@ -1965,7 +2019,11 @@ export function Logbook({
     stickyH.current = scrollRef.current?.querySelector<HTMLElement>('.log-sticky')?.offsetHeight ?? 0
     const wrap = rowsWrapRef.current
     if (focusTo === null || !wrap) return
-    const at = Math.min(focusTo, listTotal - 1)
+    const at = typeof focusTo === 'string' ? virtualRows.find((v) => rowAt(v.index)?.key === focusTo)?.index : Math.min(focusTo, listTotal - 1)
+    if (at === undefined) {
+      setFocusTo(null)
+      return
+    }
     if (focusAfter.current !== null && rowAt(at)?.key === focusAfter.current) return
     focusAfter.current = null
     const el = ([...wrap.children] as HTMLElement[]).find((c) => c.dataset.index === String(at))
@@ -1979,6 +2037,18 @@ export function Logbook({
     el.focus({ preventScroll: true })
     if (!el.classList.contains('placeholder')) setFocusTo(null)
   })
+  // The panel closed: the keyboard goes to its contact's row, as the list has it now. With that row scrolled out of
+  // the list, or gone from it, to the first row in view, so closing leaves the list on what is being read.
+  useLayoutEffect(() => {
+    if (dockClosed === null) return
+    const at = virtualRows.find((v) => rowAt(v.index)?.key === dockClosed) ?? firstSeen
+    const key = at && rowAt(at.index)?.key
+    if (!at || !key) return
+    // Named first, so that row taking the keyboard does not open the panel.
+    if (key !== dockClosed) setDockClosed(key)
+    else moveFocus(at.index, key)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- on the panel closing only
+  }, [dockClosed])
   // A row's pencil: the keyboard goes into the form, and back to that row when it closes.
   useEffect(() => {
     if (showForm && formWanted.current) {
@@ -2200,7 +2270,7 @@ export function Logbook({
     const whenTyped = draft.whenDate.trim() !== '' || draft.whenTime.trim() !== ''
     const when = whenTyped ? utcDateTimeToUnix(draft.whenDate, draft.whenTime) : null
     if (whenTyped && when === null) {
-      setErr(t('logbook.form.whenInvalid', { date: UTC_DATE_FORMAT, ...UTC_TIME_FORMATS }))
+      setErr(t('logbook.form.whenInvalid', { date: datePattern, ...UTC_TIME_FORMATS }))
       return
     }
     if (endTimeBad) {
@@ -2341,12 +2411,7 @@ export function Logbook({
         startEdit(answer.current.row, editing.key, { id: ref.id, editKey: answer.current.editKey })
         return
       }
-      if (answer.kind === 'gone') {
-        cancelForm()
-        return
-      }
       cancelForm()
-      setDraft((prev) => ({ ...prev, call: '', grid: '', rstSent: '', rstRcvd: '', name: '', qth: '', comment: '', notes: '', whenDate: '', whenTime: '', endTime: '', state: '', txPower: '', parkTheirRef: '', parkMyRef: '', iota: '', myGrid: '', myRig: '', qslSentVia: '', qslCard: '' }))
       return
     }
     const snap = await withErrorToast(() => logQso(record, undefined, iotaPrefill.taken), t('logbook.form.logFailed'))
@@ -2752,27 +2817,19 @@ export function Logbook({
               uploaded log is the worse failure. */}
           <label className="log-export-range" title={t('logbook.export.from.title')}>
             <span>{t('logbook.export.from.label')}</span>
-            <input
+            <UtcDateInput
               className={`settings-input mono log-export-date${exportFromBad ? ' invalid' : ''}`}
               value={exportFrom}
-              onChange={(e) => setExportFrom(e.target.value)}
-              placeholder={UTC_DATE_FORMAT}
-              maxLength={10}
-              spellCheck={false}
-              autoComplete="off"
+              onChange={setExportFrom}
               aria-invalid={exportFromBad}
             />
           </label>
           <label className="log-export-range" title={t('logbook.export.to.title')}>
             <span>{t('logbook.export.to.label')}</span>
-            <input
+            <UtcDateInput
               className={`settings-input mono log-export-date${exportToBad ? ' invalid' : ''}`}
               value={exportTo}
-              onChange={(e) => setExportTo(e.target.value)}
-              placeholder={UTC_DATE_FORMAT}
-              maxLength={10}
-              spellCheck={false}
-              autoComplete="off"
+              onChange={setExportTo}
               aria-invalid={exportToBad}
             />
           </label>
@@ -2819,7 +2876,7 @@ export function Logbook({
             }
             title={
               exportRangeBad
-                ? t('logbook.export.rangeInvalid', { date: UTC_DATE_FORMAT })
+                ? t('logbook.export.rangeInvalid', { date: datePattern })
                 : exportMadeAs
                   ? t('logbook.export.narrowed.title')
                 : exportFrom || exportTo
@@ -2877,7 +2934,7 @@ export function Logbook({
             }
             title={
               exportRangeBad
-                ? t('logbook.export.rangeInvalid', { date: UTC_DATE_FORMAT })
+                ? t('logbook.export.rangeInvalid', { date: datePattern })
                 : exportMadeAs
                   ? t('logbook.export.narrowed.title')
                 : exportFrom || exportTo
@@ -3104,6 +3161,12 @@ export function Logbook({
         )}
         {tray === 'tools' && (
           <>
+          {/* In the tray, not on the toolbar: even the glyph alone put the Spanish toolbar on a second line at 1366 px. */}
+          {onPopOut && (
+            <button type="button" className="export-btn log-popout" onClick={onPopOut} title={t('logbook.popOut.title')}>
+              {t('logbook.popOut.label')}
+            </button>
+          )}
           <button
             type="button"
             className="export-btn"
@@ -3311,7 +3374,7 @@ export function Logbook({
             <button
               type="button"
               className="export-btn"
-              onClick={() => (showForm ? cancelForm() : setShowForm(true))}
+              onClick={() => (showForm ? cancelForm() : openForm())}
             >
               {showForm ? t('logbook.form.close') : t('logbook.form.open')}
             </button>
@@ -3410,14 +3473,10 @@ export function Logbook({
               {/* UTC as typed, beside the time and for the same reason (#280): a native date
                   control is drawn in the OS locale and its "Today" fills the LOCAL date, which
                   after 0000Z west of Greenwich is the previous UTC day. */}
-              <input
+              <UtcDateInput
                 className={`settings-input mono logbook-when${whenDateBad ? ' invalid' : ''}`}
                 value={draft.whenDate}
-                onChange={(e) => setField('whenDate', e.target.value)}
-                placeholder={UTC_DATE_FORMAT}
-                maxLength={10}
-                spellCheck={false}
-                autoComplete="off"
+                onChange={(v) => setField('whenDate', v)}
                 aria-invalid={whenDateBad}
                 title={t('logbook.field.when.title')}
               />
@@ -3655,7 +3714,15 @@ export function Logbook({
           the card takes the rest. Where the window cannot hold both (dockShown) there is no card and the
           table takes the whole width. */}
       <div
-        className={`log-body${dockShown ? ' docked' : ''}`}
+        className={`log-body${dockOpen ? ' docked' : ''}`}
+        // Closing a card with unsaved typing asks first, and the question then gives the keyboard back to the ✕;
+        // with the ✕ gone, to this box (focusReturn's group). The row the panel closed onto takes it from here.
+        onFocus={(e) => {
+          if (e.target !== e.currentTarget || dockClosed === null) return
+          const at = virtualRows.find((v) => rowAt(v.index)?.key === dockClosed)
+          // Once that return is over: taken from it midway, it would look for another place.
+          if (at) queueMicrotask(() => rowsWrapRef.current?.querySelector<HTMLElement>(`.logbook-row[data-index="${at.index}"]`)?.focus({ preventScroll: true }))
+        }}
         style={{ '--log-dock-min': `${DOCK_MIN_REM}rem` } as React.CSSProperties}
       >
       <div
@@ -4122,7 +4189,7 @@ export function Logbook({
                   <div
                     // `in-card`: the contact the docked card is reading, marked on its row for as long
                     // as the card shows it (the keyboard's ring leaves with the focus; this stays).
-                    className={`log-row logbook-row${editingKey === key ? ' editing' : ''}${dockShown && dockedNow?.key === key ? ' in-card' : ''}`}
+                    className={`log-row logbook-row${editingKey === key ? ' editing' : ''}${dockOpen && dockedNow?.key === key ? ' in-card' : ''}`}
                     // ⛔ DOUBLE-CLICK, NOT A TENTH BUTTON. A view button in the action cluster
                     // was built first and MEASURED: ten controls need ~318 px of button plus
                     // nine gaps against a 336 px track floor, and the harness reported
@@ -4137,8 +4204,12 @@ export function Logbook({
                     // row itself, never through one of its controls, nor through its ⋯ menu (portaled
                     // out of the row, but React still bubbles its clicks here).
                     onClick={(e) => {
-                      if (!(e.ctrlKey || e.metaKey || e.shiftKey)) return
                       if (!e.currentTarget.contains(e.target as Node)) return
+                      if (!(e.ctrlKey || e.metaKey || e.shiftKey)) {
+                        // A plain click on the row the closed panel left the keyboard on (no focus to come).
+                        if (dockClosed === key) dockTo({ q, key, ref })
+                        return
+                      }
                       if ((e.target as HTMLElement).closest('button, a, input, select, textarea, label')) return
                       e.preventDefault()
                       pickRows(vrow.index, e.shiftKey)
@@ -4156,7 +4227,7 @@ export function Logbook({
                     tabIndex={key === tabStop ? 0 : -1}
                     onFocus={() => {
                       setFocusKey(key)
-                      dockTo({ q, key, ref })
+                      if (dockClosed !== key) dockTo({ q, key, ref })
                     }}
                     {...callMenu.on(key, q.call, { band: q.band })}
                     ref={rowVirtualizer.measureElement}
@@ -4182,13 +4253,13 @@ export function Logbook({
           )}
         </div>
       </div>
-      {dockFull && dockedNow ? (
+      {dockOpen && dockFull && dockedNow ? (
         // The full card, in the dock: one click on a contact reads and corrects it, with nothing over the window.
         <div className="log-dock-host" ref={dockEl}>
           <ContactCard
             docked
             open={{ row: dockedNow.q, ref: dockedNow.ref }}
-            onClose={() => {}}
+            onClose={closeDock}
             onSwitch={dockRead}
             save={saveEdit}
             onChanged={load}
@@ -4197,7 +4268,7 @@ export function Logbook({
             onDirty={onDockDirty}
           />
         </div>
-      ) : dockShown && (
+      ) : dockOpen && (
         <LogContactDock
           q={dockedNow?.q ?? null}
           onOpen={() => dockedNow && setCard({ row: dockedNow.q, ref: dockedNow.ref })}
@@ -4206,6 +4277,7 @@ export function Logbook({
             formWanted.current = true
             startEdit(dockedNow.q, dockedNow.key, dockedNow.ref)
           }}
+          onClose={closeDock}
         />
       )}
       </div>

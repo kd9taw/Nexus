@@ -317,9 +317,9 @@ fn now_secs() -> u64 {
 // gone mute but never that a login would hold — it must not fabricate a working session the pool
 // would read as `last_ok`. A node that still greets is therefore left exactly as it was.
 
-/// How long between re-check probes — ONE idle node per tick. Deliberately slow: with ~6 idle
-/// built-in nodes (two of the eight are the live pick) each node is re-checked about every
-/// 90 minutes, far inside both the 24 h skip window and the 7-day recent-OK window the pool ranks
+/// How long between re-check probes — ONE idle node per tick. Deliberately slow: with ~7 idle
+/// built-in nodes (two of the nine are the live pick) each node is re-checked about every
+/// 105 minutes, far inside both the 24 h skip window and the 7-day recent-OK window the pool ranks
 /// on, and a node that goes mute is confirmed down (three failing probes) and skipped within a few
 /// hours. A healthy probe is one sub-second connection; a mute one costs a single greeting timeout.
 /// Lighter than the live feeds' own reconnects (up to one every 600 s for a node that never

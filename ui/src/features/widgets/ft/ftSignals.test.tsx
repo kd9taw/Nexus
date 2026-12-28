@@ -144,6 +144,12 @@ describe('the sheet, computed', () => {
     expect(fromOurs(winnerAt(RULES, 'dark', [frame(true), working], 'background', 'background-color'))).toBe(false)
   })
 
+  it('Classic letters a filled roster row in the fill’s ink, but the heard-me mark keeps its own ink on its own green', () => {
+    const ink = (cls: string) => winnerAt(RULES, 'light', [frame(true), row(['or-row'], 'new-dxcc'), { tag: 'span', classes: ['or-snr'], attrs: {} }, { tag: 'span', classes: [cls], attrs: {} }], 'color')!.value
+    expect(ink('heard-me-mark')).toBe('var(--accent-ink)')
+    expect(ink('or-age')).toBe('inherit')
+  })
+
   it('COLOUR ONLY: the sheet declares nothing that sizes or places a box, so switching looks moves none', () => {
     const allowed = new Set(['border-left-color', 'background-color', 'color', 'box-shadow'])
     const props = new Set(OURS.flatMap((r) => r.decls.map((d) => d.prop)).filter((p) => !p.startsWith('--')))

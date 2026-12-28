@@ -1044,15 +1044,28 @@ fn receive_audio_that_stops_falls_back_to_the_sound_card_and_says_why() {
         waits(),
         listen,
     );
+    assert!(
+        s.state.audio_source_unknown(&s.rig),
+        "launched, and the radio has answered nothing yet"
+    );
     s.run_until("TCI audio never became the receive source", |s| {
-        s.state.tci_rx.is_some()
+        s.state.tci_rx.is_some() && s.state.cat_answered
     });
+    assert!(
+        !s.state.audio_source_unknown(&s.rig),
+        "control: the radio's own audio"
+    );
     let deadline = Instant::now() + DAX_STARVE_AFTER + WAIT;
     while s.state.tci_rx.is_some() {
         assert!(Instant::now() < deadline, "the floor never gave up on it");
         s.run(100);
     }
     s.run(100);
+    assert!(
+        s.state.audio_source_unknown(&s.rig),
+        "what is on the card is not known to be the radio: a period with nothing in it is not told \
+         as a quiet band"
+    );
     assert!(
         s.state
             .rx_tap
