@@ -623,7 +623,8 @@ frequency, with the dial, the passband and spots drawn on it as usual.
   the USB codec reaches the transmitter. With this on, Nexus uses plain USB or LSB
   for those modes instead, and stays there through band changes and when you call a
   station. It is also right when your transmit audio goes in the microphone path
-  (some RIGblaster models), or when you simply prefer plain USB and your rig is set
+  (some RIGblaster models, or a sound card on the MIC jack of an Icom IC-746PRO,
+  which does not listen to that jack in USB-D), or when you simply prefer plain USB and your rig is set
   to send its USB-codec audio in SSB, which is one menu item on many modern rigs.
   Either way the rig has to transmit that audio in plain SSB. On a rig whose codec
   feeds only the data port, plain SSB takes audio from the mic and the radio

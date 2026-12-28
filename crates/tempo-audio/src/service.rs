@@ -398,6 +398,15 @@ fn hamlib_civ_addr(t: &Transport) -> Option<u8> {
         .filter(|_| crate::rigmodels::hamlib_icom_backend(t.rig_model))
 }
 
+/// The CI-V address of an IC-746PRO (IC-7400, 3046) driven by Hamlib. The radio has a DATA mode
+/// (`1A 06`, Icom's IC-7400 manual p. 97), but Hamlib 4.7.1's driver for it does not (`ic746.c` sets
+/// no `data_mode_supported`): `PKTUSB` goes out as plain USB, which takes the radio out of USB-D, and
+/// reads back as USB. So Nexus sends the flag itself ([`Rig::set_civ_data_flag`]). OmniRig and TCI
+/// answer from their own program.
+fn civ_data_flag_addr(t: &Transport) -> Option<u8> {
+    (t.rig_model == 3046 && !t.is_tci() && !t.is_omnirig()).then(|| t.civ_addr.unwrap_or(0x66))
+}
+
 /// Does this transport key RTS/DTR on the SAME serial port rigctld uses for CAT?
 ///
 /// This is the single-cable interface (Digirig Mobile and friends): one USB port carries both
@@ -11770,9 +11779,12 @@ impl RadioLoop {
     /// (`kenwood.c` get_mode), an Icom with a data flag, the FT-1000MP's DATA-LSB as `PKTLSB`.
     /// NOT on the TS-590S/SG and TS-950 ([`READBACK_UNTRUSTED`]), whose Hamlib backends set and read
     /// the data mode through different fields: those keep today's behaviour until a bench settles it.
+    /// Nor on an IC-746PRO, which Hamlib reads as USB in USB-D too ([`civ_data_flag_addr`]).
     /// Only Hamlib's links are judged: Nexus's own daemons speak for their radios themselves.
     fn judge_data_word(&mut self, writes: u64, now: f64, reported: Option<&str>) {
-        if READBACK_UNTRUSTED.contains(&self.applied.rig_model) {
+        if READBACK_UNTRUSTED.contains(&self.applied.rig_model)
+            || civ_data_flag_addr(&self.applied).is_some()
+        {
             return;
         }
         // A mode write since the last look. If it left Nexus's own DATA word applied (`last_mode`
@@ -29748,6 +29760,8 @@ fn probe_cat(rig: &mut Rig, t: &Transport) -> CatProbe {
     // …and whether it reads the compressor's level in Icom's steps, for every COMP read it makes
     // (#633): the heavy poll's, the Remote level's and the radio handoff's alike.
     rig.set_comp_level_in_civ_steps(comp_level_in_civ_steps(t));
+    // …and whether Nexus sends its DATA flag itself, which Hamlib does not on an IC-746PRO.
+    rig.set_civ_data_flag(civ_data_flag_addr(t));
     match rig.read_freq() {
         Ok(hz) => CatProbe {
             ok: Some(true),
