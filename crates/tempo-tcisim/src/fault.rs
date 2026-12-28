@@ -241,8 +241,9 @@ pub enum Fault {
     /// what is on its way out: while a client takes none of it, the program is stuck in its send and
     /// reads nothing that client says, a stop included. Without this fault the simulator reads on.
     ///
-    /// *Guard:* none on Nexus's side: a stop it writes then is read once the client reads again.
-    /// Which real programs are built so is not known.
+    /// *Guard:* a stop counts only once it is read: while the client's own thread is held, its second
+    /// one reads for it, so that the program gets back to reading. Which real programs are built so
+    /// is not known.
     DeafWhileSending,
 
     /// **Transmit meters late.** No `tx_sensors` is pushed until `after` past the radio's first
