@@ -884,14 +884,15 @@ fn a_start_in_any_order_loses_and_doubles_no_contact() {
             let (engine, path, quit) = (c.engine.clone(), c.path.clone(), quit.clone());
             std::thread::spawn(move || {
                 while !quit.load(std::sync::atomic::Ordering::Relaxed) {
-                    let (want, up) = {
-                        let e = engine_lock(&engine);
-                        (e.settings().fd_host_enable, e.fd_hosting())
-                    };
+                    // Asked and stopped under one lock: hosting switched on in between stays on.
+                    let mut e = engine_lock(&engine);
+                    let (want, up) = (e.settings().fd_host_enable, e.fd_hosting());
+                    if up && !want {
+                        e.fd_host_stop();
+                    }
+                    drop(e);
                     if want && !up {
                         let _ = start_hosting(&engine, path.clone());
-                    } else if up && !want {
-                        engine_lock(&engine).fd_host_stop();
                     }
                     std::thread::sleep(Duration::from_millis(2));
                 }
