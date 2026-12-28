@@ -13077,6 +13077,7 @@ export const DE: PartialCatalog = {
   "simple.tools.aria": "Anzeigewerkzeuge",
   "simple.tools.title": "Anzeigewerkzeuge: öffnen oder schließen",
   "palette.option.form": "Form",
+  "palette.option.bold": "Fett",
   "layout.board.simple.cw.title": "Einfach: Dekodierung, Spots und der Kontakt unter einer einzeiligen Funkgerätezeile. Alles andere ist einen Haken unter Panels entfernt.",
   "layout.board.simple.phone.title": "Einfach: Spots, letzte Kontakte und der Kontakt unter einer einzeiligen Funkgerätezeile. Alles andere ist einen Haken unter Panels entfernt.",
   "simple.speed.slower": "1 WpM langsamer",

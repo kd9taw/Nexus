@@ -13087,6 +13087,7 @@ export const FR: PartialCatalog = {
   "simple.tools.aria": "Outils d’affichage",
   "simple.tools.title": "Outils d’affichage : ouvrir ou fermer",
   "palette.option.form": "Forme",
+  "palette.option.bold": "Gras",
   "layout.board.simple.cw.title": "Simple : le décodage, les Spots et le contact sous un en-tête radio d’une ligne. Tout le reste est à une coche dans Panneaux.",
   "layout.board.simple.phone.title": "Simple : les Spots, les contacts récents et le contact sous un en-tête radio d’une ligne. Tout le reste est à une coche dans Panneaux.",
   "simple.speed.slower": "Plus lent de 1 mot/min",

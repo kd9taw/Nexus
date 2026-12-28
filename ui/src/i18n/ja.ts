@@ -13070,6 +13070,7 @@ export const JA: PartialCatalog = {
   "simple.tools.aria": "表示ツール",
   "simple.tools.title": "表示ツール：開く・閉じる",
   "palette.option.form": "形式",
+  "palette.option.bold": "太字",
   "layout.board.simple.cw.title": "シンプル：1 行の無線機ヘッドの下にデコード、スポット、コンタクト。その他はパネルのチェック 1 つで表示。",
   "layout.board.simple.phone.title": "シンプル：1 行の無線機ヘッドの下にスポット、最近のコンタクト、コンタクト。その他はパネルのチェック 1 つで表示。",
   "simple.speed.slower": "1 wpm 遅く",
