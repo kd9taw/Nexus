@@ -1227,7 +1227,7 @@ mod held {
                 let (addr, heard) = scripted(confirms_late(Duration::from_millis(600)));
                 let (conn, hold) = holdable(addr, Config::new(trx0()), Box::new(NoStreams));
                 assert!(conn.wait_until(WAIT, |s| s.phase == Phase::Ready), "{what}");
-                let long = Duration::from_millis(900);
+                let long = Duration::from_millis(1_500);
                 conn.key(kind).expect("admitted");
                 if thread != Free {
                     hold.set(Place::BeforeRead, long);
@@ -1239,9 +1239,14 @@ mod held {
                 if thread == HeldAndAsked {
                     conn.end_ours();
                 }
-                conn.close();
+                let closing = thread::spawn(move || conn.close());
                 assert!(reached(&heard, stop, 1), "{what}: no stop");
-                assert!(asked.elapsed() < WAIT, "{what}");
+                let took = asked.elapsed();
+                assert!(
+                    thread == HeldAndAsked || took < Duration::from_millis(850),
+                    "{what}: the stop waited {took:?}"
+                );
+                closing.join().expect("closed");
                 let heard = lock(&heard);
                 let key = heard.iter().rposition(|t| t.ends_with("0,true;"));
                 let after = &heard[key.expect("keyed")..];
