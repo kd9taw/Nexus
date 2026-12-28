@@ -84,6 +84,12 @@ impl Club {
         club.join("bbbb0002", "CW tent", "W9ABC", T0)
     }
 
+    /// The hold a JOIN of the CW tent is served with now.
+    fn cw_tents_hold(&self) -> u64 {
+        let e = engine_lock(&self.engine);
+        e.fd_club_log().unwrap().hold("bbbb0002")
+    }
+
     /// The contacts in the journal's file, in its order.
     fn in_the_file(&self) -> Vec<(String, u64)> {
         in_the_file(&self.path)
@@ -349,8 +355,9 @@ fn read_afresh(c: &Club) -> u64 {
 fn half_a_line_left_by_the_host_before_swallows_no_contact() {
     let c = host_gone_leaving("club-torn-tail", HALF);
     start_hosting(&c.engine, c.path.clone()).unwrap();
-    assert_eq!(c.bridge.merge(0, &contact("bbbb0002", 2)), Ok(2));
-    assert_eq!(c.bridge.merge(0, &contact("bbbb0002", 3)), Ok(3));
+    let hold = c.cw_tents_hold();
+    assert_eq!(c.bridge.merge(hold, &contact("bbbb0002", 2)), Ok(2));
+    assert_eq!(c.bridge.merge(hold, &contact("bbbb0002", 3)), Ok(3));
     let want: Vec<_> = (1..=3).map(|n| ("bbbb0002".to_string(), n)).collect();
     assert_eq!(c.in_the_file(), want);
     assert_eq!(read_afresh(&c), 3);
@@ -392,8 +399,9 @@ fn the_welcome_stops_before_a_contact_the_journal_lost() {
     start_hosting(&c.engine, c.path.clone()).unwrap();
     assert_eq!(c.cw_tents_welcome(), 1);
     // The laptop sends what is past that, and all of it is in.
-    assert_eq!(c.bridge.merge(0, &contact("bbbb0002", 2)), Ok(2));
-    assert_eq!(c.bridge.merge(0, &contact("bbbb0002", 3)), Ok(3));
+    let hold = c.cw_tents_hold();
+    assert_eq!(c.bridge.merge(hold, &contact("bbbb0002", 2)), Ok(2));
+    assert_eq!(c.bridge.merge(hold, &contact("bbbb0002", 3)), Ok(3));
     assert_eq!(read_afresh(&c), 3);
 }
 
@@ -876,17 +884,14 @@ fn a_start_in_any_order_loses_and_doubles_no_contact() {
             let (engine, path, quit) = (c.engine.clone(), c.path.clone(), quit.clone());
             std::thread::spawn(move || {
                 while !quit.load(std::sync::atomic::Ordering::Relaxed) {
-                    // It stops under the lock it looked under: a stop decided on an older look
-                    // took down a club that had been switched on again in between.
-                    let start = {
-                        let mut e = engine_lock(&engine);
-                        let (want, up) = (e.settings().fd_host_enable, e.fd_hosting());
-                        if up && !want {
-                            e.fd_host_stop();
-                        }
-                        want && !up
-                    };
-                    if start {
+                    // Asked and stopped under one lock: hosting switched on in between stays on.
+                    let mut e = engine_lock(&engine);
+                    let (want, up) = (e.settings().fd_host_enable, e.fd_hosting());
+                    if up && !want {
+                        e.fd_host_stop();
+                    }
+                    drop(e);
+                    if want && !up {
                         let _ = start_hosting(&engine, path.clone());
                     }
                     std::thread::sleep(Duration::from_millis(2));
@@ -1015,4 +1020,235 @@ fn a_start_no_longer_wanted_hosts_nothing() {
         let newer = e.fd_host_wanted(start + 1);
         assert_eq!(newer, what == "newer", "{what}: the newer start goes on");
     }
+}
+
+// --- a link of the club before -------------------------------------------------------------------
+
+/// The contacts of the laptop `pos` the club has, in its log and in its file.
+fn has_of(c: &Club, path: &Path, pos: &str) -> (Vec<u64>, Vec<u64>) {
+    let mut log: Vec<u64> = engine_lock(&c.engine)
+        .fd_club_log()
+        .unwrap()
+        .rows()
+        .iter()
+        .filter(|r| r.posid == pos)
+        .map(|r| r.seq)
+        .collect();
+    log.sort_unstable();
+    let journal = engine_lock(&c.engine).fd_club_journal().unwrap();
+    journal.sync().unwrap();
+    let mut file: Vec<u64> = in_the_file(path)
+        .into_iter()
+        .filter(|(p, _)| p == pos)
+        .map(|(_, seq)| seq)
+        .collect();
+    file.sort_unstable();
+    (log, file)
+}
+
+/// ⛔ A CONTACT SENT OVER A LINK OF THE CLUB BEFORE IS NEVER WRITTEN INTO THE CLUB THAT STARTS NEXT.
+/// A connection notices up to a quarter of a second late that hosting ended, and the next club can
+/// be up by then: another event, another contest, or the same one again. Nothing the old link sends
+/// is taken and its laptop is not told it is in, so it sends all of it when it joins again, and
+/// each contact is there once. A club of another contest gets none of them.
+#[test]
+fn a_link_of_the_club_before_writes_nothing_into_the_next_one() {
+    let cases = [
+        (
+            "off and on again",
+            "fd_event_test.jsonl",
+            (|_| ()) as fn(&mut Settings),
+        ),
+        ("another event name", "fd_event_other.jsonl", |s| {
+            s.fd_event_name = "other".into()
+        }),
+        ("another port", "fd_event_test.jsonl", |s| {
+            s.fd_host_port += 1
+        }),
+        ("another contest", "fd_event_test.wfd.jsonl", |s| {
+            s.fd_event = "wfd".into()
+        }),
+    ];
+    let mut wrong = Vec::new();
+    for (what, file, save) in cases {
+        let c = before_hosting("club-link-before", 0);
+        start_hosting(&c.engine, c.path.clone()).unwrap();
+        let old = c.tent_joins().unwrap();
+        assert_eq!(c.bridge.merge(old.hold, &contact(TENT, 1)), Ok(1), "{what}");
+        engine_lock(&c.engine).fd_host_stop();
+        let between = c.bridge.merge(old.hold, &contact(TENT, 2));
+        assert_eq!(between, Ok(0), "{what}: told that a contact is in");
+        change(&c, save);
+        let next = c.path.with_file_name(file);
+        assert!(start_hosting(&c.engine, next.clone()).unwrap(), "{what}");
+
+        let told = [
+            c.bridge.merge(old.hold, &contact(TENT, 3)).err(),
+            c.bridge.retract(old.hold, TENT, 1).err(),
+            c.bridge.restore(old.hold, TENT, 1).err(),
+            c.bridge.held(TENT, old.hold).err(),
+        ];
+        if told.iter().any(|t| t.is_none()) {
+            wrong.push(format!("{what}: the old link was served: {told:?}"));
+        }
+        let same = file == "fd_event_test.jsonl";
+        let first: &[u64] = if same { &[1] } else { &[] };
+        let has = has_of(&c, &next, TENT);
+        if has != (first.to_vec(), first.to_vec()) {
+            wrong.push(format!("{what}: the next club took {has:?}"));
+        }
+
+        // Its laptop joins again and sends what the club's answer says is not in.
+        let joined = c.tent_joins();
+        if what == "another contest" {
+            assert!(joined.is_err(), "a Field Day laptop let into {what}");
+            continue;
+        }
+        let joined = joined.unwrap();
+        for seq in joined.acked + 1..=3 {
+            let acked = c.bridge.merge(joined.hold, &contact(TENT, seq));
+            assert_eq!(acked, Ok(seq), "{what}");
+        }
+        let has = has_of(&c, &next, TENT);
+        if has != (vec![1, 2, 3], vec![1, 2, 3]) {
+            wrong.push(format!("{what}: after joining again it has {has:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// The host's listener on a free port, and the switch that ends it and its connections.
+fn listen(c: &Club) -> (String, Arc<std::sync::atomic::AtomicBool>) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap().to_string();
+    let end = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (bridge, sd) = (c.bridge.clone(), end.clone());
+    std::thread::spawn(move || tempo_net::fdsync::serve_until(listener, bridge, sd));
+    (addr, end)
+}
+
+/// ⛔ THE SAME THROUGH THE WHOLE STACK, with a real laptop: it logs a contact while its link to the
+/// club before still stands and the next club is up. It is not told that the contact is in, joins
+/// the next club, and that club has both of its contacts, once each.
+#[test]
+fn a_laptop_on_the_link_of_the_club_before_sends_its_contacts_to_the_next_one() {
+    use crate::fdbridge::EnginePositionSync;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let c = before_hosting("club-link-laptop", 0);
+    let tent = before_hosting("club-link-laptop-tent", 0).engine;
+    {
+        let mut e = engine_lock(&tent);
+        let mut s = e.settings().clone();
+        s.fd_host_enable = false;
+        s.fd_position_id = TENT.into();
+        e.apply_settings(s);
+        e.set_fd_position_key(key_of(TENT));
+    }
+    let joins = |addr: &str| {
+        let end = Arc::new(AtomicBool::new(false));
+        let sync = Arc::new(EnginePositionSync::new(tent.clone()));
+        let (addr, sd) = (addr.to_string(), end.clone());
+        std::thread::spawn(move || tempo_net::fdsync::run_position_until(&addr, sync, sd));
+        end
+    };
+    let logs = |call: &str| {
+        let mut e = engine_lock(&tent);
+        e.fd_log_manual(call, "2A", "EMA", "CW").unwrap();
+    };
+    let acked = || engine_lock(&tent).fd_mirror_mut().acked;
+
+    start_hosting(&c.engine, c.path.clone()).unwrap();
+    let (addr, hosting) = listen(&c);
+    let pump = joins(&addr);
+    logs("K1ABC");
+    until("the first contact is in", || acked() == 1);
+
+    // The next club, of another event name, while the old connection has not noticed.
+    engine_lock(&c.engine).fd_host_stop();
+    let next = c.path.with_file_name("fd_event_other.jsonl");
+    start_hosting(&c.engine, next.clone()).unwrap();
+    logs("K2ABC");
+    until("the old link is answered or ends", || {
+        acked() == 2 || !engine_lock(&tent).fd_mirror_mut().connected
+    });
+    let told = acked();
+    hosting.store(true, Ordering::Relaxed);
+    pump.store(true, Ordering::Relaxed);
+
+    let (addr, hosting) = listen(&c);
+    let pump = joins(&addr);
+    let since = Instant::now();
+    let both = (vec![1, 2], vec![1, 2]);
+    while has_of(&c, &next, TENT) != both && since.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let has = has_of(&c, &next, TENT);
+    let now_told = acked();
+    hosting.store(true, Ordering::Relaxed);
+    pump.store(true, Ordering::Relaxed);
+    assert_eq!((has, told), (both, 1), "told {now_told} at the end");
+}
+
+/// ⛔ A LAPTOP THAT WENT TO SLEEP HOLDS UP NEITHER THE NEXT CLUB NOR STOP TX: its connection reads
+/// nothing, so the host's thread for it stands in a write that does not end, and the next club
+/// starts without it.
+#[test]
+fn a_dead_link_of_the_club_before_holds_up_no_start_and_no_stop() {
+    use std::io::Write;
+    let c = before_hosting("club-link-dead", 0);
+    start_hosting(&c.engine, c.path.clone()).unwrap();
+    {
+        let mut e = engine_lock(&c.engine);
+        for n in 1..=400u64 {
+            let ab = |n: u64| char::from(b'A' + (n % 26) as u8);
+            let call = format!("K{}{}{}", n % 10, ab(n / 10), ab(n / 260));
+            let q = row("bbbb0002", n, &call, ("2A", "EMA"), "40m", "CW", T0 + n);
+            e.fd_club_merge(0, &q).unwrap();
+        }
+    }
+    let (addr, hosting) = listen(&c);
+    let mut asleep = std::net::TcpStream::connect(addr).unwrap();
+    asleep
+        .set_write_timeout(Some(Duration::from_millis(700)))
+        .unwrap();
+    let join = tempo_net::fdsync::encode_line(&tempo_net::fdsync::Msg::Join {
+        v: PROTO_VERSION,
+        pos: TENT.into(),
+        name: "Tent".into(),
+        call: "W9ABC".into(),
+        max_seq: 0,
+        contest: "arrlfd".into(),
+        role: String::new(),
+        key: key_of(TENT),
+    });
+    // Each JOIN is answered with the whole club, which nobody reads: at last the host takes no more.
+    let stuck = (0..200_000).any(|_| asleep.write_all(join.as_bytes()).is_err());
+    assert!(stuck, "premise: the host's thread stands in its write");
+
+    let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let stops = {
+        let (engine, done) = (c.engine.clone(), done.clone());
+        std::thread::spawn(move || {
+            let mut worst = Duration::ZERO;
+            while !done.load(std::sync::atomic::Ordering::Relaxed) {
+                let asked = Instant::now();
+                engine_lock(&engine).halt_tx();
+                worst = worst.max(asked.elapsed());
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            worst
+        })
+    };
+    let began = Instant::now();
+    hosting.store(true, std::sync::atomic::Ordering::Relaxed);
+    engine_lock(&c.engine).fd_host_stop();
+    let up = start_hosting(&c.engine, c.path.clone()).unwrap();
+    let took = began.elapsed();
+    done.store(true, std::sync::atomic::Ordering::Relaxed);
+    let worst = stops.join().unwrap();
+    println!("the next club is up after {took:?}; Stop TX waited {worst:?} at worst");
+    assert!(up);
+    assert!(took < Duration::from_secs(2), "the start took {took:?}");
+    assert!(worst < Duration::from_millis(500), "Stop TX: {worst:?}");
+    drop(asleep);
 }

@@ -1369,6 +1369,7 @@ export const EN = {
   'logbook.dock.heading': 'Contact',
   'logbook.dock.empty': 'Click a contact, or move to one with the arrow keys, to read it here. Double-click or Enter opens its full card.',
   'logbook.dock.open': 'Open card',
+  'logbook.dock.close': 'Close the contact card',
   'logbook.dock.qsl': 'Confirmations and uploads',
   'logbook.filters.chip.remove': 'Remove the filter {{filter}}',
   'logbook.subtitle': 'ADIF contacts',
@@ -1996,6 +1997,8 @@ export const EN = {
   },
 
   // The hand-log form. Its boxes show no sample values; the hints that are words are here.
+  'logbook.popOut.label': '⧉ Pop out',
+  'logbook.popOut.title': "Open the Logbook in its own window. A right-click on a screen's button at the top opens that screen's window too, without leaving the one you are on.",
   'logbook.form.open': 'Log QSO',
   'logbook.form.close': 'Close',
   'logbook.field.call.label': 'Call',
@@ -2050,7 +2053,7 @@ export const EN = {
   'contactCard.discard.keep': 'Keep editing',
   'contactCard.error.cannotClear': '{{label}} cannot be emptied here: the log keeps the stored value when the box is empty. Type a new value, or put the old one back.',
   'contactCard.parks': 'The park references',
-  'contactCard.error.when': 'The date and start time must be a UTC date (YYYY-MM-DD) and a 24-hour time (HH:MM or HH:MM:SS).',
+  'contactCard.error.when': 'The date and start time must be a UTC date ({{date}}) and a 24-hour time (HH:MM or HH:MM:SS).',
   'contactCard.error.end': 'The end time must be a 24-hour UTC time (HH:MM or HH:MM:SS).',
   'contactCard.error.freq': 'The frequency must be a number of MHz.',
   'contactCard.error.power': 'TX power must be a number of watts.',
@@ -4348,6 +4351,7 @@ export const EN = {
   'map.layer.pca.quiet': 'no proton event (below S1): nothing drawn',
   'map.layer.pca.stale': 'proton reading out of date ({{time}}): nothing drawn',
   'map.layer.pca.ahead': 'proton reading dated ahead of the station’s clock ({{time}}): nothing drawn',
+  'map.layer.pca.none': 'no proton reading yet: nothing drawn',
   'map.layer.pca.unknown': 'this station does not say whether a proton event is on: nothing drawn',
   'map.layer.pca.undated': 'proton reading has no time: nothing drawn',
   'map.layer.coast.label': 'Coastlines',
@@ -4364,6 +4368,7 @@ export const EN = {
   // An opening's wedge on the maps: its name when the kind cannot be told, and the hover on it.
   // {{typical}} and {{farthest}} are distances with their unit ("2100 km").
   'map.opening.open': '{{band}} open',
+  'map.opening.active': '{{band}} active',
   'map.opening.stations': { one: '{{count}} station', other: '{{count}} stations' },
   'map.opening.reach': '8 of 10 stations are within {{typical}}, the farthest is at {{farthest}}',
   'map.opening.farthest': 'The farthest station is at {{farthest}}',
@@ -4372,7 +4377,65 @@ export const EN = {
   'map.opening.unknown': 'Nexus cannot tell which kind of opening this is',
   'map.layer.liveSpots.label': 'Live spots (cluster/RBN)',
   'map.layer.stations.label': 'My decodes',
-  'map.layer.paths.label': 'Selected path',
+  'map.layer.paths.label': 'Line to the station you work',
+  'map.layer.onlyStation.label': 'Only the station you work',
+  'map.layer.daynight.tip': 'Shades the night side of the earth and the grey line between day and night.',
+  'map.layer.sunMoon.tip': 'Marks where the sun and the moon stand overhead now.',
+  'map.layer.aurora.tip': 'The area where the aurora is forecast now. HF paths through it are often weak or fluttery.',
+  'map.layer.flare.tip': 'The daylight area where a strong solar flare is absorbing the lower HF bands.',
+  'map.layer.pca.tip': 'The area round the poles where solar protons are absorbing HF signals.',
+  'map.layer.muf.tip': 'The highest usable frequency measured at each ionosonde station.',
+  'map.layer.mufBands.tip': 'A ring for each band, round the area where the measured MUF carries it.',
+  'map.layer.reach.tip': 'How far each band should reach from your grid now, worked out from the ionosonde readings.',
+  'map.layer.heat.tip': 'Glows where spots are dense, in the color of their band.',
+  'map.layer.openings.tip': 'Wedges from your location toward the areas a band is open to now, with the likely mode.',
+  'map.layer.liveSpots.tip': 'A dot for each station spotted by the cluster, the Reverse Beacon Network or PSK Reporter.',
+  'map.layer.stations.tip': 'The stations you have decoded that sent a grid.',
+  'map.layer.txPaths.tip': 'Green lines to the stations that reported hearing you in the last 30 minutes.',
+  'map.layer.rxPaths.tip': 'Lines to the stations you have decoded.',
+  'map.layer.paths.tip': 'The short and the long path from you to the station you are working, have selected or are reading in the Logbook.',
+  'map.layer.onlyStation.tip': 'Leaves out every other station’s markers and lines, so that only the station you work and the line to it remain. Untick it and they come back.',
+  'map.layer.dxped.tip': 'The DXpeditions you could work now.',
+  'map.layer.ota.tip': 'Park and summit activators on the air now, and your own parks.',
+  'map.layer.sats.tip': 'Amateur satellites where they are now.',
+  'map.layer.pass.tip': 'The path of the satellite pass you are tracking.',
+  'map.layer.aprs.tip': 'The APRS stations and objects heard.',
+  'map.layer.coast.tip': 'The outlines of the continents and countries.',
+  'map.layer.states.tip': 'The borders of the US states.',
+  'map.layer.grid.tip': 'Lines of latitude and longitude. On the Street map, the grid squares.',
+  'map.layer.gridLabels.tip': 'The letters or numbers of each grid square.',
+  'map.layer.cqzones.tip': 'The borders and numbers of the CQ zones.',
+  'map.layer.ituzones.tip': 'The borders of the ITU zones.',
+  'map.layer.beam.tip': 'A line from you the way your rotator points the antenna.',
+  'map.layer.rings.tip': 'Circles round you at set distances.',
+  'map.layer.coverage.tip': 'The grids, states or zones you have worked, filled in from your log.',
+  'map.layer.relief.tip': 'Shaded mountains and sea floor on the Flat map.',
+  'map.layer.lights.tip': 'The lights of cities on the night side.',
+  'map.layer.why.noStation': 'no contact running and no station selected',
+  'map.layer.why.noPosition': 'the position of {{call}} is not known',
+  'map.layer.why.hidden': 'hidden by Only the station you work',
+  'map.layer.why.noSpots': 'no spots right now',
+  'map.layer.why.noDecodes': 'no station with a grid decoded yet',
+  'map.layer.why.notHeard': 'no report of your signal in the last 30 minutes',
+  'map.layer.why.noRxPaths': 'nothing decoded recently',
+  'map.layer.why.noDxped': 'no DXpedition workable right now',
+  'map.layer.why.noOpening': 'no band opening right now',
+  'map.layer.why.noFlare': 'no strong flare right now',
+  'map.layer.why.noSondes': 'no ionosonde readings right now',
+  'map.layer.why.noReach': 'no band to draw a ring for right now',
+  'map.layer.why.noParks': 'no activators on the air right now',
+  'map.layer.why.noSats': 'no satellite data yet',
+  'map.layer.why.aprsScreen': 'shown on the APRS screen’s map',
+  'map.layer.why.noData': 'no data yet',
+  'map.layer.why.noBeam': 'no heading from a rotator',
+  'map.layer.why.noCoverage': 'no grid worked in your log yet',
+  'map.layer.why.noPass': 'no pass being tracked',
+  'map.layer.why.flatOnly': 'drawn on the Flat map only',
+  'map.layer.why.notFlat': 'not drawn on the Flat map',
+  'map.path.noPosition': 'position not known',
+  'map.path.approx': 'approximate',
+  'map.path.approx.title': 'Placed at the center of its country: its grid is not known.',
+  'map.onlyStation.nobody': 'Only the station you work is on, and there is no station now. Start a contact, select a station or open one in the Logbook.',
   'map.layer.txPaths.label': 'Heard-you paths (TX)',
   'map.layer.rxPaths.label': 'Heard-by-you paths (RX)',
   'map.layer.dxped.label': 'DXpeditions',
@@ -4697,6 +4760,12 @@ export const EN = {
   'prop.opening.focus.title': 'Focus {{band}} on the map — where IS this opening?',
   'prop.opening.bandOpen': '{{band}} OPEN',
   'prop.opening.new': 'NEW',
+  // A band that is listed as open and was not seen to open (`OpeningView.standing`).
+  'prop.opening.standing.unknown': 'Active; whether it is more than usual is not known',
+  'prop.opening.standing.usual': 'Active, no more than usual',
+  'prop.opening.standing.above': 'More active than usual; since when is not known',
+  // Its stations have been gone for up to ten minutes; the row goes when they do not come back.
+  'prop.opening.standing.quiet': 'What showed it open is no longer there; it may have closed',
   'prop.opening.detail':
     'point {{octant}} · ~{{dist}} · {{stations}} stations{{reciprocal}} · {{confidence}}{{opened}}',
   'prop.opening.reciprocal': ' ({{count}} 2-way)',
@@ -4998,7 +5067,7 @@ export const EN = {
   'spots.filter.worked.label': 'Hide worked',
   'spots.filter.worked.hidden': 'Hide worked · {{count}}',
   'spots.filter.worked.title':
-    'Hides stations you logged in the period picked beside this button, on any band or mode. "Today (UTC)" starts again at 0000Z; pick 24 h or 7 days to reach further back. Stations you still need here or watch always show.',
+    'Hides stations you logged in the period picked beside this button, on any band or mode. "Today (UTC)" starts again at 0000Z; "Always" hides a station for good once you logged it. A station that still gives you something new here shows, and its row says what. So does one you watch. While a contest runs, it hides only that contest\'s dupes, whatever the period. Where a station counts again from another county or grid, it hides nothing.',
   'spots.filter.workedWindow.aria': 'Worked within',
   'spots.filter.workedWindow.title': 'How far back “worked” reaches',
   'spots.filter.workedWindow.any': 'Any time',
@@ -5007,6 +5076,7 @@ export const EN = {
   'spots.filter.workedWindow.hours4': '4 h',
   'spots.filter.workedWindow.hours24': '24 h',
   'spots.filter.workedWindow.days7': '7 days',
+  'spots.filter.workedWindow.always': 'Always',
 
   // The grid. Column headings name a CONCEPT; every value under them is a token.
   'spots.column.age': 'Age',
@@ -5360,6 +5430,24 @@ export const EN = {
   'alerts.watch': '⭐ Watch {{what}}: {{call}}{{where}}{{snr}}',
   'alerts.newDxcc': '🎯 NEW DXCC: {{call}}{{where}}{{snr}}',
   'alerts.myCall': '📢 {{call}} is calling you',
+  'alerts.say.callingYou': 'Calling you',
+  'alerts.say.newOne': 'New one',
+  'alerts.say.rareGrid': 'Rare grid',
+  'alerts.say.watched': 'On your watch list',
+  'alerts.say.cq': 'CQ',
+  'alerts.say.newPark': 'New park',
+  'alerts.say.logThis': 'Log this contact',
+  'alerts.say.logged': 'Logged',
+  'alerts.say.receiving': 'Receiving',
+  'alerts.sound.fileFailed': '{{file}} cannot be played ({{reason}}), so the standard tone plays instead. You can choose another file under Alert sounds.',
+  'alerts.sound.silent': 'nothing can be heard in its first 10 seconds',
+  'alerts.sound.noVoice': 'This computer has no voice for the language Nexus is set to, so spoken alerts play the standard tone. On Windows and macOS you can add a voice in the system’s speech settings; on Linux, install espeak-ng.',
+  'alerts.sound.voiceFailed': 'This computer’s voice did not answer, so spoken alerts play the standard tone.',
+  'alerts.sound.heldOnAir': 'Nothing was played: the radio is transmitting. Press Test again once it is receiving.',
+  'alerts.sound.heldOutput': 'Nothing was played: the alert sounds are off. A line in Alert sounds says why.',
+  'alerts.sound.noAnswer': 'Not all of it was played: Nexus got no answer in time that the radio was receiving. Press Test again.',
+  'alerts.sound.cutShort': 'A sound file or spoken alert was cut short, or the standard tone or nothing played in its place: Nexus did not learn in time that the radio was receiving and the sound output was free. Nexus says this once each time it is started.',
+  'alerts.sound.driving': 'This computer drives a station, and there the alerts play the standard tone.',
   'alerts.newGrid': 'New grid: {{call}}{{where}}{{snr}}',
   'alerts.rareGrid': '💎 {{tier}} grid{{grid}}: {{call}}{{where}}{{snr}}',
   'alerts.tier.rare': 'RARE',
@@ -5400,7 +5488,9 @@ export const EN = {
   // ── Settings ▸ Spots & Alerts ▸ Alert sounds (#637) ──────────────────────────────────────
   // {{sound}} is the sound's own label from Alerts or Accessibility, already translated.
   'settings.sounds.legend': 'Alert sounds',
-  'settings.sounds.note': 'How the alert sounds and the cues play. A beep switched off here keeps its alert’s pop-up. A tone changes a sound’s pitch or character and keeps its pattern, so the sounds stay tellable apart. Whether an alert is on at all is set under Alerts above; each cue has its switch here.',
+  'settings.sounds.note': 'How the alert sounds and the cues play. A beep switched off here keeps its alert’s pop-up. A tone changes a sound’s pitch or character and keeps its pattern, so the sounds stay tellable apart. A sound can also play a WAV file of yours, or be spoken in your computer’s own voice. Whether an alert is on at all is set under Alerts above; each cue has its switch here.',
+  'settings.sounds.onAir': 'Any sound here can go out on the air: an open microphone can pick it up, and on VOX, with a microphone that hears the speakers, it can key the radio by itself, with nobody there. If the radio takes about 2 seconds or more to tell Nexus that it is keyed, or a screen reader speaks through the speakers, this can go on over and over. Headphones, or VOX off, prevent it.',
+  'settings.sounds.ownOnAir': 'A file or the voice stops within about 0.4 seconds when Nexus keys the radio, or when the computer’s sound output becomes a radio’s. When you or another program key at the radio, it can go on for about 1.4 seconds, longer if the radio answers slowly. If the radio does not report its key to Nexus, a sound can also start during your over, plays to its end, up to 10 seconds, and is followed by the next one waiting. On VOX, with a microphone that hears the speakers, any sound here can key the radio by itself, with nobody there: a beep for up to half a second, a file or the voice for as long as after a key at the radio. A file with pauses can key it again after each pause, until the file ends. The radio’s VOX delay and the delay of a Bluetooth speaker come on top. Nexus holds no sound back from a radio’s sound output that is not set in Nexus.',
   // The line the section shows while every sound is held for the output (alerts.ts setSoundsOutputRefused).
   // On Linux `linux` stands for every TX reason (no other output brings the sounds back there);
   // `unknown` is no answer yet and names no platform.
@@ -5419,6 +5509,10 @@ export const EN = {
   'settings.sounds.tone.high': 'Higher',
   'settings.sounds.tone.bright': 'Bright',
   'settings.sounds.tone.buzzer': 'Buzzer',
+  'settings.sounds.tone.file': 'My own sound file',
+  'settings.sounds.tone.voice': 'Spoken',
+  'settings.sounds.tone.standardHere': 'Plays the standard tone on this computer',
+  'settings.sounds.file.none': 'No file chosen',
   'settings.alerts.popups.label': 'Pop-up notifications',
   'settings.alerts.popups.hint':
     'The messages in the corner of the window (Pop-up corner, below, picks which). Turned off, confirmations such as Logged QSO and alerts such as a new DXCC, a station calling you, a band opening or space weather stop popping up. Sounds are not affected. Errors, notices about transmitting, the radio or the log, and any message with a button, such as Stop alarm, still pop up.',
@@ -10667,7 +10761,7 @@ export const EN = {
   'settings.dateFormat.auto': 'Automatic',
   'settings.dateFormat.iso': 'ISO ({{pattern}})',
   'settings.dateFormat.hint':
-    'How dates read everywhere in the app: the log, lists, status lines. Automatic keeps every screen as it is. Display only: your log, ADIF files and exports keep their own format.',
+    'How dates read everywhere in the app: the log, lists, status lines, and how you type one in the log forms. Automatic keeps every screen as it is. Your log, ADIF files and exports keep their own format.',
 
   // ── Settings ▸ JT65 ─────────────────────────────────────────────────────────────────
   // ⚠️ `60\u00a0s` is a NON-BREAKING SPACE, written as an escape so it cannot be lost to a
@@ -12428,12 +12522,12 @@ export const EN = {
     'What a screen reader speaks as decodes arrive. Silent without a reader running. "Needed" mirrors your alerts; "All" adds a spoken batch summary each cycle.',
   'settings.accessibility.txRxEarcon.label': 'TX / RX earcon',
   'settings.accessibility.txRxEarcon.hint':
-    'A falling tone when you unkey: know by ear that an over has ended. Nexus plays no sound while you transmit, so none can go out on the air.',
+    'A falling tone when you unkey: know by ear that an over has ended. Nexus starts no sound while it sees the radio transmitting. A file or the voice plays only after an over that Nexus keyed; after one you key at the radio itself you hear the standard tone, or nothing if you keyed it within about 3 seconds of any alert sound, this one included.',
   'settings.accessibility.decodeTick.label': 'Decode-batch tick',
   'settings.accessibility.decodeTick.hint':
     "A soft tick each cycle new signals are decoded — the band's rhythm, eyes-free.",
   'settings.accessibility.cwTurnSound.label': 'CW turn sound',
-  'settings.accessibility.cwTurnSound.hint': 'A short rising chirp when the CW turn cue says it is your turn to send. Never while you transmit.',
+  'settings.accessibility.cwTurnSound.hint': 'A short rising chirp when the CW turn cue says it is your turn to send. It does not start while Nexus sees the radio transmitting.',
   'settings.accessibility.logPromptSound.label': 'Log prompt sound',
   'settings.accessibility.logPromptSound.hint': 'A short falling two-tone when a finished contact asks to be logged, or when Auto-log logs one for you.',
 
@@ -12925,6 +13019,8 @@ export const EN = {
   // The station count reads `stns` at every count today; a locale that needs a singular
   // supplies one as an overlay. English is left exactly as it shipped.
   'connect.basic.openings': '{{band}} OPEN {{octant}} — ~{{dist}}, {{stations}} stns.',
+  // The line above (or the Es one), and `prop.opening.standing.*`.
+  'connect.basic.openings.standing': '{{line}} {{standing}}.',
   'connect.basic.spaceWx.unavailable': 'Space weather unavailable.',
   'connect.basic.spaceWx': 'SFI {{sfi}}, Kp {{kp}}: {{impact}}.',
   'connect.basic.spaceWx.flare':
@@ -13760,9 +13856,9 @@ export const EN = {
   'operate.decodes.period.heard.aria': 'Period {{time}} UTC, heard on {{band}} {{mode}} before the change',
   'operate.decodes.row.heard.title': 'Heard on {{band}} {{mode}} before the band or mode change. Shown only: it cannot be worked from here.',
 
-  // A row, read aloud. Everything in it is data; the two optional clauses are interpolated
+  // A row, read aloud. Everything in it is data; the optional clauses are interpolated
   // whole, each carrying its own separator, so no language is served four fragments.
-  'operate.decodes.row.aria': '{{call}}, {{snr}} dB, {{hz}} hertz, {{message}}{{country}}{{azimuth}}',
+  'operate.decodes.row.aria': '{{call}}, {{snr}} dB, {{hz}} hertz, {{message}}{{country}}{{azimuth}}{{heardMe}}',
   'operate.decodes.row.aria.country': ', {{country}}',
   'operate.decodes.row.aria.azimuth': ', {{deg}} degrees',
   'operate.decodes.row.aria.azimuth.approx': ', about {{deg}} degrees',
@@ -13836,10 +13932,10 @@ export const EN = {
   'operate.roster.col.age': 'Age',
 
   'operate.roster.empty': 'No stations heard yet — decoded stations appear here as they arrive.',
-  // The row, read aloud — six optional clauses, each interpolated whole with its own
+  // The row, read aloud — seven optional clauses, each interpolated whole with its own
   // separator. `{{need}}` is a need TAG (NewMode, Confirm…), a token like a band name; the
   // watch clause's `{{what}}` is the watch-list entry that matched, as on the WATCH tile.
-  'operate.roster.row.aria': '{{call}}{{grid}}{{park}}{{need}}{{watch}}{{worked}}{{working}}',
+  'operate.roster.row.aria': '{{call}}{{grid}}{{park}}{{need}}{{watch}}{{worked}}{{working}}{{heardMe}}',
   'operate.roster.row.aria.grid': ', grid {{grid}}',
   'operate.roster.row.aria.park': ', at {{park}}',
   'operate.roster.row.aria.need': ', needed {{need}}',
@@ -13848,6 +13944,17 @@ export const EN = {
   'operate.roster.row.aria.working': ', working now',
   'operate.roster.row.work.title': 'Double-click to work {{call}}',
   'operate.roster.lotw.title': 'Uploads to LoTW — this contact should confirm',
+  // #714 — the H mark in Band Activity and the Call Roster: this station's own reception report of
+  // the operator. {{snr}} is the signed dB it reported, {{time}} (HH:MM) when the report reached Nexus:
+  // often a minute or more after the station heard the operator, so it must not read as the time of hearing.
+  // The last sentence matters: most stations never report, so a missing mark must not read as "does
+  // not hear you".
+  'operate.heardMe.title':
+    'Reported hearing you on {{band}} in {{mode}}, at {{snr}} dB. Report received at {{time}} UTC. No mark on a station only means no report, not that it can’t hear you.',
+  'operate.heardMe.title.noSnr':
+    'Reported hearing you on {{band}} in {{mode}}. Report received at {{time}} UTC. No mark on a station only means no report, not that it can’t hear you.',
+  // A clause of the row read aloud, with its own separator, in both panes.
+  'operate.heardMe.aria': ', reported hearing you, report received at {{time}} UTC',
   'operate.roster.calling.title': 'Working {{call}}',
   'operate.roster.calling.cq.title': 'Calling CQ — not in a QSO',
   'operate.roster.calling.cqDir.title':
@@ -16556,6 +16663,8 @@ export const EN = {
   'nav.program.label': 'Repeaters',
   'nav.program.title':
     'Repeaters — build channel lists for your radios: local repeaters → CHIRP CSV, rig memories, or tune-now',
+  'nav.card.label': 'Report card',
+  'nav.card.title': 'Report card — how strongly a station is heard and how well it hears, band by band; asked for only when you press',
   // The rail's "more below" cue (ModeNav): {{n}} is how many sections sit below the fold. The title is
   // also the button's accessible name, so it starts with the label's own words (WCAG 2.5.3, label in name).
   'nav.order.reset.label': 'Reset order',
@@ -17098,6 +17207,7 @@ export const EN = {
   // magnetic marks, `WMM`, `AOS`/`LOS`, `az`, `rotctld` and the SAT/ROTOR plates. The ■ buttons
   // on both surfaces stop ROTATION and the satellite track — never a transmission.
   'rotor.stop.failed': 'Rotator stop: {{error}}',
+  'rotor.stop.taken': 'Rotator stop: the rotator has taken it now.',
   // What a point-at-call's bearing was taken to, the `{{to}}` at the end of every "pointing
   // antenna" toast: the station's own grid, the position its callbook entry gives, or only the
   // centre of its country (a tester was sent 20° wide by that and could not tell). `{{grid}}` is
@@ -17674,6 +17784,8 @@ export const EN = {
   'features.program.label': 'Repeaters',
   'features.program.oneLine':
     'Program your radios — local repeaters to a channel list: CHIRP CSV, rig memories, or tune-now.',
+  'features.card.label': 'Report card',
+  'features.card.oneLine': 'How strongly your station is heard and how well it hears, from the Open Spotting Network.',
   'features.awards.label': 'Awards',
   'features.awards.oneLine':
     'Journey + official awards — firsts, sub-award ladders, DXCC/WAZ/WAS progress.',
@@ -17767,6 +17879,8 @@ export const EN = {
   'frame.areas.aria': 'Areas',
   'frame.clubBoard.off': 'Club band board — turn contest mode on (the switch on the Contest screen) to open it',
   'frame.sections.aria': '{{area}} sections',
+  'frame.popOut.none': "{{screen}} has no window of its own",
+  'frame.popOut.failed': "Could not open {{screen}} in its own window",
   'frame.areaMenu.last': 'last opened',
   'frame.networks.soon': 'Networks — its screens arrive in a later version',
   'frame.now.title': 'Now — the band, who hears you, what you need and the live feeds',
@@ -18049,7 +18163,7 @@ export const EN = {
   'osn.consent.scores': 'About once a minute Nexus also sends your callsign, four-character locator, band and mode, and the callsigns your radio is decoding and how strongly each is heard, to ask for scores. While “Share how my calls end” is on, the server keeps them with its copy of each reply for eight days; after that, only the part for a station you called, for as long as that call’s record.',
   'osn.consent.address': 'The server sees your internet address, as any server does.',
   'osn.consent.notSent': 'Not sent: audio or your logbook. Nothing is sent during a contest.',
-  'osn.consent.stop.step': 'To take part, tick the box; left unticked, nothing is sent. To stop later, turn off “Share how my calls end” and “Show scores” in Settings ▸ Spots and alerts ▸ Open Spotting Network. To stop only the band figures, press “Stop using the band figures” there.',
+  'osn.consent.stop.step': 'To take part, tick the box; left unticked, nothing is sent, except a callsign when you press for a report card. To stop later, turn off “Share how my calls end” and “Show scores” in Settings ▸ Spots and alerts ▸ Open Spotting Network. To stop only the band figures, press “Stop using the band figures” there.',
   'osn.consent.full': 'Everything that is sent and kept, in full:',
   'osn.consent.removal': 'To have your records removed, write to hello@openspotting.org and name your callsign. What your radio decoded is not deleted: it is kept, with your callsign as the receiver, the times you were transmitting and that day’s scrambled marker of your internet address. Only the messages you sent are taken out of it, with their audio offset and power.',
   'osn.settings.legend': 'Open Spotting Network',
@@ -18062,10 +18176,10 @@ export const EN = {
   'osn.settings.details': 'What is sent and kept, in full',
   'osn.settings.counts': 'A contact counts when it is logged, or when the other station ends the exchange with RR73, RRR or 73 to you; the record says which. Each record carries your callsign, so it shows when you were on the air and whom you called. Your callsign is what lets one operator count once, however many programs or computers they use.',
   'osn.settings.marker': 'The server sees your internet address, as any server does. It does not store the address itself: with each record, and with what your radio decodes, it stores a scrambled marker of it, the same for one address on one day, so that records sent from many places under one callsign can be noticed. For about a month, though, whoever runs the server could match a marker to the address it came from. Cloudflare, which hosts the server, also keeps the address in its request logs for up to seven days.',
-  'osn.settings.limit': 'Records are sent at most every five minutes. Nothing is asked or sent while a contest is running, or until Nexus has your callsign and a locator of at least four characters.',
+  'osn.settings.limit': 'Records are sent at most every five minutes. Nothing is asked or sent while a contest is running. Until Nexus has your callsign and a locator of at least four characters, nothing is asked or sent either, except a callsign when you press for a report card.',
   'osn.settings.status.label': 'Last activity',
-  'osn.settings.status.none': 'Nothing asked or sent yet.',
-  'osn.settings.status.notAmateur': 'Nothing is sent: the Open Spotting Network takes only an amateur radio callsign, and it does not take {{call}}. Sending starts again once you change your callsign in Settings ▸ You.',
+  'osn.settings.status.none': 'No score or record to report right now. Not counted here: your station details, what your radio decodes, band figures (they send the first two letters of your locator and, for one of them, the band) and report cards.',
+  'osn.settings.status.notAmateur': 'No score is asked for, and no record, station details or decodes are sent: the Open Spotting Network takes only an amateur radio callsign, and it does not take {{call}}. Band figures (they send the first two letters of your locator and, for one of them, the band) and report cards (a callsign when you press) are not affected. Sending starts again once you change your callsign in Settings ▸ You.',
   'osn.settings.sentCount': 'Records sent from this window: {{sent}}',
   'osn.settings.sentCount.remote': 'Records sent from the radio window you drive: {{sent}}',
   'osn.settings.outbox.label': 'Waiting to be sent',
@@ -18078,7 +18192,7 @@ export const EN = {
   'osn.settings.station.label': 'Station details sent',
   'osn.settings.station.from': 'Your station power (Settings ▸ Power and safety) and your antenna (Settings ▸ You), sent while “Share how my calls end” is on: the Open Spotting Network never asks for them.',
   'osn.settings.station.open': 'Open Settings ▸ You',
-  'osn.settings.station.none': 'Nothing is sent until Nexus has your callsign and a locator of at least four characters.',
+  'osn.settings.station.none': 'Your station details are not sent until Nexus has your callsign and a locator of at least four characters.',
   'osn.chip': '{{pct}}%',
   'osn.chip.title': 'Open Spotting Network score: an estimated {{pct}}% chance that a call to this station on this band ends in a contact.',
   'osn.credit.title': 'Where the Open Spotting Network’s scores come from, as its server names it.',
@@ -18098,7 +18212,7 @@ export const EN = {
   'osn.consent.figures': 'For the band figures in Conditions, Nexus asks the server and sends the first two letters of your locator and, for "Who may hear me", the band, with no callsign. It asks while one of those boxes is on screen and for up to a minute and a half after, and about every 15 minutes while notices are on; sooner after a failed or late answer. Cloudflare, which hosts the server, keeps your internet address in its request logs with those two letters and, for "Who may hear me", the band, for up to seven days.',
   // Where the consent page and Settings describe the notices: a yes to the band figures starts them.
   'osn.consent.notices': 'Opening and closing notices start on the first time you say yes to the band figures.',
-  'osn.consent.stop.settings.figures': 'To stop, turn off both switches below, “Share how my calls end” and “Show scores”. While either is on, Nexus asks for scores about once a minute and, if you use them, for the band figures; with both off, nothing is sent. To stop only the band figures, press “Stop using the band figures”.',
+  'osn.consent.stop.settings.figures': 'To stop, turn off both switches below, “Share how my calls end” and “Show scores”. While either is on, Nexus asks for scores about once a minute and, if you use them, for the band figures; with both off, nothing is sent, except a callsign when you press for a report card. To stop only the band figures, press “Stop using the band figures”.',
   // The Open Spotting Network invitation: why take part, above what taking part sends.
   'osn.invite.value.h': 'What you get',
   'osn.invite.value': 'In Conditions, band figures you can use today: the bands likely to open from your area in the next hour, the DXCC entities being heard there, and where you may be heard. Station scores are still being learned and will show beside FT8 and FT4 stations when they are ready: each is the chance that a call to that station ends in a contact, so you can pick the ones you are likely to work. All of it is there to help you work more stations and waste fewer calls.',
@@ -18136,7 +18250,7 @@ export const EN = {
   'osn.settings.heard.label': 'Share what my radio decodes',
   'osn.settings.heard.short': 'About once a minute, the FT8 and FT4 messages your radio decodes, with your callsign. Kept with no time limit, and may be published with your callsign as the receiver. Nothing during a contest.',
   'osn.settings.heard.needsTakePart': 'It needs “Share how my calls end” to be on.',
-  'osn.settings.heard.hint': 'While this and “Share how my calls end” are on, about once a minute Nexus sends the FT8 and FT4 messages it decoded itself, period by period, with your callsign without prefix or suffix, your four-character locator, the band and dial frequency, and the name and version of Nexus. Each message goes as decoded, with its signal report, time offset, audio offset and the decoder’s marks for a-priori and low-confidence decodes. A period in which nothing was decoded is sent as such. A period you transmitted in carries the message you sent, any locator in it cut to four characters, its audio offset and, only if you entered your radio’s rated power in Settings ▸ Power and safety, its power: the level your radio reports, at that rated power, never your Station power setting. A period Nexus did not finish decoding, or in which the dial moved, is left out, and so are decodes no error check accepted and, in a very busy period, all but the strongest 150. What WSJT-X or JTDX passes to Nexus is not sent. These are kept with no time limit and may be published with your callsign as the receiver. They wait in a file of their own on this computer until they are sent: at most 2,000 batches, none older than about a week. While this is off, nothing new is collected, and what waits is sent only once it is on again.',
+  'osn.settings.heard.hint': 'While this and “Share how my calls end” are on, about once a minute Nexus sends the FT8 and FT4 messages it decoded itself, period by period, with your callsign without prefix or suffix, your four-character locator, the band and dial frequency, and the name and version of Nexus. Each message goes as decoded, with its signal report, time offset, audio offset and the decoder’s marks for a-priori and low-confidence decodes. A period in which nothing was decoded is sent as such, but only if sound came in for nearly all of it and, if Nexus controls your radio, the radio was answering. A period you transmitted in carries the message you sent, any locator in it cut to four characters, its audio offset and, only if you entered your radio’s rated power in Settings ▸ Power and safety, its power: the level your radio reports, at that rated power, never your Station power setting. A period Nexus did not finish decoding, or in which the dial moved, is left out, and so are decodes no error check accepted and, in a very busy period, all but the strongest 150. What WSJT-X or JTDX passes to Nexus is not sent. These are kept with no time limit and may be published with your callsign as the receiver. They wait in a file of their own on this computer until they are sent: at most 2,000 batches, none older than about a week. While this is off, nothing new is collected, and what waits is sent only once it is on again.',
   'osn.settings.heard.counts.label': 'What your radio decodes',
   'osn.settings.heard.sent': 'Sent: {{periods}} periods, {{messages}} messages',
   'osn.settings.heard.waiting': 'Waiting to be sent: {{periods}} periods, {{messages}} messages',
@@ -18193,6 +18307,76 @@ export const EN = {
   'osn.notice.list': 'Notices',
   'osn.notice.empty': 'No notices yet. Most openings and about half of closings come with no notice.',
   'osn.notice.popups': 'Pop-up notices',
+  // The station report card (Station ▸ Report card). The words beside the button say what a press sends and are
+  // consent text; the status and explaining sentences are the network's own.
+  'osn.card.title': 'Station report card',
+  'osn.card.what': 'How strongly a station is heard and how well it hears, band by band, against the middle station of its area. FT8 and FT4, from the last 7 full UTC days, made once a day. A station new to the reports gets a provisional card, renewed every 15 minutes.',
+  'osn.card.call': 'Callsign',
+  'osn.card.show.mine': 'Show my card',
+  'osn.card.show.other': 'Show card',
+  'osn.card.back': 'Back to my callsign (sends nothing)',
+  'osn.card.only': 'Sent only when you press.',
+  'osn.card.only.rest': 'Nexus never asks for a card by itself, and never for the stations you decode.',
+  'osn.card.sends.h': 'What a press sends',
+  'osn.card.sends.where': "The callsign in the box goes to the Open Spotting Network's server, api.openspotting.org; “Open” sends the card's callsign and the band. You need not take part in the network. One callsign at a time.",
+  'osn.card.sends.kept': "The network's server keeps no record of who asked. Cloudflare, which hosts it, keeps the request in its logs for up to seven days: the callsign in the box or on the card, the band you open, your internet address, the name and version of Nexus, and what Cloudflare works out from the address: the name of the network and the rough place, including country, region, city, postal code, approximate coordinates and time zone. Whoever runs the server can read that log.",
+  'osn.card.sends.saved': 'Nexus saves neither the callsign you look up nor the card: both are gone when you ask for another or close Nexus.',
+  'osn.card.idle': 'No card asked for yet.',
+  'osn.card.slow': 'Still waiting. Nexus stops waiting after 20 seconds.',
+  'osn.card.noAnswer': 'No answer from the Open Spotting Network. Nothing is asked again until you press.',
+  'osn.card.contest': 'Not asked during a contest, Field Day or an Unassisted entry. Nothing was sent. Press again when it is over.',
+  'osn.card.notCallsign': 'That is not a callsign Nexus can ask about. Nothing was sent.',
+  'osn.card.refused': 'The server did not take this request: {{why}}',
+  'osn.card.noCards': 'The server has no report cards to give right now: {{why}}. Nothing is asked again until you press.',
+  'osn.card.wait': 'The server asks for a wait. You can press again at {{time}} UTC.',
+  'osn.card.unreadable': 'The answer was not in a form this version of Nexus reads. Nothing is shown.',
+  'osn.card.driving': "The report card is asked for on the station's own screen.",
+  'osn.card.reads': 'The server reads {{typed}} as {{call}}.',
+  'osn.card.notShown.why': 'Not shown: {{why}}',
+  'osn.card.notShown': 'Not shown.',
+  'osn.card.days': '{{days}} full UTC days to {{date}}',
+  'osn.card.early': 'Provisional, from reports up to {{time}} UTC',
+  'osn.card.readAt': 'read {{time}} UTC',
+  'osn.card.col.sending': '{{mode}} sending',
+  'osn.card.col.hearing': '{{mode}} hearing',
+  'osn.card.col.units': 'dB · ± · pair-hours',
+  'osn.card.open': 'Open',
+  'osn.card.open.band': 'Open {{band}}',
+  'osn.card.open.note': 'Opening a band asks the server again, for that band of this callsign.',
+  'osn.card.allBands': 'All bands (asks nothing)',
+  'osn.card.sending': 'Sending strength',
+  'osn.card.hearing': 'Hearing strength',
+  'osn.card.balance': 'Balance — sending less hearing',
+  'osn.card.balance.heard': 'heard better than it hears, against the middle station of its area',
+  'osn.card.balance.hears': 'hears better than it is heard, against the middle station of its area',
+  'osn.card.direction': 'Sending by direction',
+  'osn.card.direction.note': 'dB against its own sending. n/s: not shown, under 20 pair-hours that way.',
+  'osn.card.ns': 'n/s',
+  'osn.card.pattern': 'Pattern',
+  'osn.card.pattern.clear': 'Best {{best}}, worst {{worst}}, {{spread}} dB apart',
+  'osn.card.pattern.none': 'No clear pattern',
+  'osn.card.dayNight': 'Day and night',
+  'osn.card.dayNight.note': 'hearing by day less hearing by night',
+  'osn.card.worst': 'Worst hour for hearing',
+  'osn.card.worst.value': '{{hour}}:00 UTC, {{swing}} dB under its best hour',
+  'osn.card.reach': 'Receivers reached',
+  'osn.card.reach.value': '{{n}}, of them {{far}} at 3,000 km or more',
+  'osn.card.reach.area': "(the area's middle station: {{n}} and {{far}})",
+  'osn.card.half': 'Middle half of the area',
+  'osn.card.half.sending': 'sending {{from}} to {{to}} dB',
+  'osn.card.half.hearing': 'hearing {{from}} to {{to}} dB',
+  'osn.card.week': 'Week by week',
+  'osn.card.week.note': 'sending / hearing.',
+  'osn.card.week.changed': 'Changed by 3 dB or more since the week before.',
+  'osn.card.week.same': 'No change of 3 dB or more.',
+  'osn.card.status.early': 'Provisional. Early figures from the receivers heard so far today. The next daily run replaces them with full figures.',
+  'osn.card.status.thin': '{{call}} was heard, but not enough for any figure yet. A figure needs 50 pair-hours on a band.',
+  'osn.card.status.none': 'The last daily run did not see {{call}} in its 7 days of spots, so there is no card.',
+  'osn.card.status.withheld': "This card is withheld at the station's request. The station still counts in its area's figures.",
+  'osn.card.status.stale': 'These figures come from a daily run more than 36 hours old. They are kept, but out of date.',
+  'osn.card.explain.figure': "Each figure is in dB against the middle station of this station's area (its Maidenhead field) on that band: 0 dB is that station. Sending strength is how strongly the station is heard; hearing strength is how well it hears, from the spots it reports.",
+  'osn.card.explain.pm': '± is the range that 8 in 10 stations stayed inside from one week to the next; pair-hours are the sender-and-receiver hours a figure rests on.',
+  'osn.card.receivers': { one: '{{count}} receiver', other: '{{count}} receivers' },
   'setup.about.welcome': 'Welcome to Nexus. The next steps ask about you, your station and your radio. Every step can be skipped.',
   'setup.about.txOff': 'Nexus starts with transmit off. Nothing here keys your radio.',
   'setup.finish.know.title': 'Three things worth knowing',

@@ -19,7 +19,6 @@ import {
   getBandPlan,
   getFdRuleset,
   getSettings,
-  setLogbookColumns,
   logOperators,
   getSnapshot,
   type FdRulesetDto,
@@ -81,7 +80,8 @@ import { setAddedBandsMirror, setHiddenBandsMirror, setRigBand } from './feature
 import { setSwrCutoffMirror } from './swrCutoff'
 import { doubleBeep, processDecodes, setAlertSounds, txEarcon, type NeededAlert } from './alerts'
 import { useLogPromptSound } from './useLogPromptSound'
-import { openingToastSpec } from './openingAlert'
+import { useAlertClips } from './alertClips'
+import { openingToastSpec, openingsToAnnounce } from './openingAlert'
 import { announce } from './announce'
 import { Announcer } from './components/Announcer'
 import { ErrorBoundary } from './components/ErrorBoundary'
@@ -101,9 +101,9 @@ import { screenWorkArea, suggestedLayout, switchLayout, useLayout, type Layout }
 import { layoutLockReason } from './shell/LayoutSwitch'
 import { COCKPITS } from './shell/screenChrome'
 import { useLayoutOffer } from './useLayoutOffer'
-import { DEFAULT_LOG_COLUMNS } from './features/logColumns'
 import { lotwSetUp } from './features/lotwSetUp'
-import { readSimpleLogColumns, writeSimpleLogColumns } from './features/simpleLogColumns'
+import { handLogMode, useLogbookColumns } from './features/logbookHost'
+import { popOutScreen } from './features/popOutScreens'
 import { useBelowFloorHint } from './useBelowFloorHint'
 import { useViewport, useViewportClass, viewportAtLeast } from './useViewport'
 import { useDensity } from './useDensity'
@@ -119,7 +119,7 @@ import { sectionFeatures, featureById, type FeatureId } from './features/registr
 import { resolveBootView, coerceArea } from './features/bootView'
 import { visibleNeeds, boardNeeds, workTarget, modeClassOf, topNeedByCall, alertsByCall, activityTypeByCall, ownScreen, workTier, pskSubmode, workHintView, WORK_SECTION, spotNeed, type OwnScreen } from './features/needs'
 import { OPERATE_PANELS, CW_PANELS, PHONE_PANELS, PSK_PANELS, JTTY_PANELS, RTTY_PANELS, SSTV_PANELS, JS8_PANELS, boxEntries, ownShown, usePanelLayout, type PanelLayoutApi, type PanelVocabulary } from './features/panelState'
-import { surfaceGet, surfaceSet } from './features/windowScope'
+import { surfaceGet, surfaceHasOwn, surfaceSet } from './features/windowScope'
 import { ARRIVAL_OUTLOOK, DXPED_WINDOWS, KP_FORECAST, XRAY_NOW, watchFeed } from './features/connectFeeds'
 import { DASH_RAIL_FOLDS, DASH_SLOT_IDS, isDashRailSection, railOnScreen, useDashRailSections, type DashRailSection, type DashSlotId } from './features/dashRail'
 import { sharedPaneById, sharedPaneOf } from './features/sharedPanes'
@@ -130,6 +130,8 @@ import { publishDashRailSwitch, type DashRailSwitch } from './components/dashRai
 import { useCommitSlices } from './features/selfFed/sliceStore'
 import { stageFeedBoards } from './features/selfFed/feeds'
 import { stageAppWidgetData } from './features/widgets/appLent'
+import { clearMapFollow, publishStation, seatOf } from './features/mapStation'
+import { contactOnAir, type EntrySource } from './features/mapContact'
 import { ftSlicesFrom, heardYouCalls, stageFtHeardYou, stageFtSlices } from './features/selfFed/ft'
 import { stageRadio } from './features/selfFed/radio'
 import { feedTxMeters } from './components/TxMeters'
@@ -172,7 +174,9 @@ import { StatsView } from './components/StatsView'
 import { DxpeditionsView } from './components/DxpeditionsView'
 import { hasSpotFeed } from './features/dxpedBoard'
 import { SatellitesView } from './components/SatellitesView'
+import { ENTRY_SETTLE_MS } from './components/LogEntry'
 import { RadioProgView } from './components/RadioProgView'
+import { ReportCardView } from './components/osn/ReportCardView'
 import { MemoriesView } from './components/MemoriesView'
 import { ConditionsScreen } from './components/ConditionsScreen'
 import {
@@ -489,9 +493,8 @@ function App() {
   // whether to keep that. See useScaleFitNotice.ts.
   const scaleFitTold = useScaleFitNotice(scaleFitOffer, setScaleFitRule, welcomeAt)
   // THE LAYOUT, Full or Simple (features/layout): one word per computer. What each layout keeps for itself is read
-  // where it is used (the boards' places, the UI scale's choice, the Logbook's columns below).
+  // where it is used (the boards' places, the UI scale's choice, the Logbook's columns).
   const layout = useLayout()
-  const [simpleLogColumns, setSimpleLogColumns] = useState(readSimpleLogColumns)
   /** A layout picked outside the bar's switch (the wizard, the small-screen offer): refused on the air, with why. */
   const pickLayout = useCallback((next: Layout) => {
     const res = switchLayout(next)
@@ -712,6 +715,14 @@ function App() {
   useEffect(() => {
     surfaceSet('nexus.view', view)
   }, [view])
+  // …and beside it the mode a satellite left the log forms on (`heldLogMode`), which the station forgets as the app
+  // closes. Handed back by the Satellites screen the app opens on again (below). This window's own only: another window's
+  // satellite was on another radio.
+  const [keptSatLogMode] = useState(() => (surfaceHasOwn('nexus.satLogMode') ? surfaceGet('nexus.satLogMode') : null))
+  const heldLogMode = snap?.radio.heldLogMode
+  useEffect(() => {
+    if (heldLogMode !== undefined) surfaceSet('nexus.satLogMode', heldLogMode)
+  }, [heldLogMode])
 
   useEffect(() => {
     // ── LAUNCH IS A READ-ONLY ACT ──────────────────────────────────────────────────
@@ -731,7 +742,7 @@ function App() {
     // there is the last one entered — FT8's Digital, often — and a held bird's sideband went out
     // DATA-USB, deaf to the microphone. Told on entry, launch included (it moves nothing by
     // itself); the next section entered takes its own form back.
-    if (view === 'sats') void satScreenShown().catch(() => {})
+    if (view === 'sats') void satScreenShown(didMountOpMode.current ? null : keptSatLogMode).catch(() => {})
     if (!didMountOpMode.current) {
       didMountOpMode.current = true
       return
@@ -1258,8 +1269,8 @@ function App() {
   }, [snap?.logSaveTrouble])
 
 
-  // Per-(band,mode) last-alert time so a band coming alive toasts once, not every
-  // poll (defence in depth — the backend tracker already flags `isNew` once).
+  // The openings this window has announced, so a band coming alive toasts once, not every
+  // poll (openingAlert.ts `openingsToAnnounce`).
   const openingAlertRef = useRef<Map<string, number>>(new Map())
   // Latest MEASURED Kp, so the forecast watcher below can tell a heads-up from a
   // storm already in progress.
@@ -1410,12 +1421,7 @@ function App() {
           // Es/F2/aurora loud (rare + fleeting, aurora with operating guidance),
           // tropo an informative note (openingAlert.ts owns the tiering).
           const tnow = Date.now()
-          for (const o of p.openings) {
-            if (!o.isNew) continue
-            const key = `${o.band}|${o.mode}`
-            const last = openingAlertRef.current.get(key) ?? 0
-            if (tnow - last < OPENING_ALERT_COOLDOWN_MS) continue
-            openingAlertRef.current.set(key, tnow)
+          for (const o of openingsToAnnounce(p.openings, openingAlertRef.current, tnow, OPENING_ALERT_COOLDOWN_MS)) {
             const spec = openingToastSpec(o, resolveUnits(settingsRef.current?.units))
             if (spec.beepHz != null) doubleBeep(spec.beepHz)
             pushToast(spec.message, spec.kind, spec.ttlMs, spec.prominent ? { alert: true, prominent: true } : { alert: true })
@@ -1689,6 +1695,7 @@ function App() {
   // Declared here (rather than beside bandPlan below) because the need gate reads it: the
   // band scopes live in settings and everything derived from `needAlerts` sits right below.
   const [settings, setSettings] = useState<Settings | null>(null)
+  const logbookColumns = useLogbookColumns(settings, setSettings)
   // #391: the corner pop-ups follow the setting. A settings file without it keeps them on, as they
   // always were.
   useEffect(() => {
@@ -1703,6 +1710,8 @@ function App() {
   useEffect(() => {
     setAlertSounds(settings)
   }, [settings])
+  // …and the operator's own files and the spoken words are made ready before an alert needs them.
+  useAlertClips(settings)
   // #445: and which corner they stand in. Absent, or a corner this build does not know, is bottom right.
   useEffect(() => {
     setPopupCorner(settings?.popupCorner)
@@ -3597,11 +3606,13 @@ function App() {
   // (LogEntry `onEntryCall`, settled, so this renders once per call rather than per keystroke); FT's
   // is the QSO's, the one its Log QSO logs (`entryCallOf`, off the snapshot); SSTV and APRS have no
   // log entry. Kept per cockpit, since every cockpit stays mounted behind the one on screen.
-  const [entryCalls, setEntryCalls] = useState<Partial<Record<DashRailSection, string>>>({})
+  // JTTY's strip, the Contest screen's entry, the contest logger window's and Satellites' report for the maps alone.
+  const [entryCalls, setEntryCalls] = useState<Partial<Record<EntrySource, string>>>({})
   const reportEntry = useMemo(() => {
-    const report = (section: DashRailSection) => (call: string) =>
-      setEntryCalls((m) => (m[section] === call ? m : { ...m, [section]: call }))
-    return { phone: report('phone'), cw: report('cw'), rtty: report('rtty'), psk: report('psk'), js8: report('js8') }
+    const report = (section: EntrySource) => (call: string) =>
+      // An empty strip that never held a call has nothing to tell, and draws nothing anew.
+      setEntryCalls((m) => ((m[section] ?? '') === call ? m : { ...m, [section]: call }))
+    return { phone: report('phone'), cw: report('cw'), rtty: report('rtty'), psk: report('psk'), js8: report('js8'), jtty: report('jtty'), contest: report('contest'), logger: report('logger'), sats: report('sats') }
   }, [])
   // The handlers the keep-alive cockpits are given, made once rather than per render: a hidden
   // cockpit keeps the props of its last render (`keepAliveProps.ts`), so each must stay the one App
@@ -3689,9 +3700,10 @@ function App() {
   useEffect(() => {
     if (!snap) return
     if (prevTxRef.current !== null && prevTxRef.current !== txNow) {
-      announce(txNow ? t('shell.tx.announce.on') : t('shell.tx.announce.off'), { assertive: true })
       // Only the unkey half: at key-down the radio is on the air, where no beep plays (alerts.ts).
-      if (settings?.soundTxState && !txNow) txEarcon(false)
+      const say = () => announce(txNow ? t('shell.tx.announce.on') : t('shell.tx.announce.off'), { assertive: true })
+      // Said aloud by Nexus, it is not said by a screen reader as well.
+      if (!(settings?.soundTxState && !txNow && txEarcon(false, say))) say()
     }
     prevTxRef.current = txNow
   }, [snap, txNow, settings?.soundTxState])
@@ -3740,6 +3752,17 @@ function App() {
   // so the window's close brings it back whichever screen the operator is on (ContestScreenWindow.tsx).
   const contestScreen = useContestScreenWindow(handleSettingsSaved)
 
+  // THE MAPS' STATION (features/mapStation): the call being worked on the screen on the air (features/mapContact) and
+  // the one selected, told to every map in every window. Read only: it selects and sends nothing.
+  useEffect(clearMapFollow, [])
+  // The contest logger window's entry comes with the snapshot as it is typed: it counts once it stands, as a strip's.
+  const loggerCall = snap?.contestEntry?.call.trim().toUpperCase() ?? ''
+  useEffect(() => {
+    const id = setTimeout(() => reportEntry.logger(loggerCall), ENTRY_SETTLE_MS)
+    return () => clearTimeout(id)
+  }, [loggerCall, reportEntry])
+  useEffect(() => publishStation('contact', contactOnAir(snap, entryCalls, lastModeScreenRef.current)), [snap, entryCalls, view])
+  useEffect(() => publishStation('selected', seatOf(activePeer)), [activePeer])
   if (!snap) {
     return (
       <div className="app loading">
@@ -4215,6 +4238,7 @@ function App() {
         <div className={snap.fieldDay ? 'contest-screen contest-screen-beside' : 'contest-screen'}>
           {snap.fieldDay && (
             <ContestLargeEntry
+              onEntryCall={reportEntry.contest}
               snap={snap}
               fieldDay={snap.fieldDay}
               fdActive={settings?.fdActive ?? false}
@@ -4260,7 +4284,7 @@ function App() {
                 onOperatorFocused={() => setOperatorAsk(0)}
                 operatorBoxAbove={snap.fieldDay != null}
                 entryAbove={snap.fieldDay != null}
-                onPopOut={contestScreen.popOut}
+                onPopOut={() => void contestScreen.popOut().catch(() => {})}
                 onWorkIn={handleView}
               />
             )}
@@ -4280,48 +4304,17 @@ function App() {
             lotwSetUp={settings ? lotwSetUp(settings) : undefined}
             onOpenSettings={openSettingsAt}
             // The column choice lives in settings.json, saved through its one writer: a settings
-            // save from an older copy keeps the live one (`set_logbook_columns`).
-            // Simple keeps its own choice, on this computer (features/simpleLogColumns): Full's is not read
-            // or written while Simple is on. `columnsOf` tells the table whose it shows; the Logbook is not
-            // remounted by a switch, so a contact being typed and the search stay.
-            columnsOf={layout}
-            columns={layout === 'simple' ? simpleLogColumns : settings?.logbookColumns}
-            onColumnsChange={(logbookColumns) => {
-              if (layout === 'simple') {
-                setSimpleLogColumns(logbookColumns ?? DEFAULT_LOG_COLUMNS)
-                writeSimpleLogColumns(logbookColumns)
-                return
-              }
-              setSettings((prev) => (prev ? { ...prev, logbookColumns } : prev))
-              void withErrorToast(() => setLogbookColumns(logbookColumns), t('logbook.columns.saveFailed'))
-            }}
+            // save from an older copy keeps the live one (`set_logbook_columns`). Shared with the
+            // Logbook's own window (features/logbookHost).
+            {...logbookColumns}
+            onPopOut={() => void openPanelWindow('logbook')}
             defaultBand={snap.radio.band}
             defaultFreqMhz={snap.radio.dialMhz}
-            // Seed manual entries from the mode the operator was ACTUALLY running —
-            // a hand-logged SSB/CW QSO must not default to the digital codec tier
-            // (that silently wrote "FT8" on phone contacts and corrupted awards).
-            //
-            // 'keyboard' is the PSK cockpit's rig mode (rigModeForView.ts) and it was
-            // missing here, so it fell through the same hole phone once did: a PSK31
-            // contact hand-logged after the cockpit visit came up pre-filled FT8 (#159,
-            // the third of that report's three defects). PSK31 is the sub-mode the cockpit
-            // opens on; a QPSK31 contact is one pick away in the Mode field, which is the
-            // same accuracy the phone branch offers between SSB and FM.
-            defaultMode={
-              lastOpModeRef.current === 'phone'
-                ? settings?.phoneMode?.toLowerCase() === 'fm'
-                  ? 'FM'
-                  : 'SSB'
-                : lastOpModeRef.current === 'cw'
-                  ? 'CW'
-                  : lastOpModeRef.current === 'rtty'
-                    ? 'RTTY'
-                    : lastOpModeRef.current === 'keyboard'
-                      ? 'PSK31'
-                      : lastOpModeRef.current === 'jtty'
-                        ? 'JTTY'
-                        : snap.link.tier
-            }
+            // Seed manual entries from the mode the operator was ACTUALLY running (`handLogMode`): in Phone the one
+            // Nexus has the radio in, and before any section the mode a repeater, a bird or APRS holds it in.
+            // The saved one stands in only for a station that does not say it. A channel picked on the SSTV screen
+            // enters Phone at the station and no section here, so the station's Phone comes before this window's last.
+            defaultMode={handLogMode(snap.radio.operatingMode === 'phone' ? 'phone' : lastOpModeRef.current, snap.radio.phoneMode || settings?.phoneMode, snap.link.tier, snap.radio.heldLogMode)}
           />
         </main>
       )
@@ -4561,6 +4554,7 @@ function App() {
           renderLead={() => (
             <SatellitesView
               onOpenLogbook={openLogbookFor}
+              onEntryCall={reportEntry.sats}
               focusSat={satFocus}
               focusNorad={satFocusNorad}
               snap={snap}
@@ -4645,6 +4639,13 @@ function App() {
       workspace = (
         <main className="layout single">
           <RadioProgView myGrid={settings?.mygrid ?? ''} catOk={snap.radio.catOk === true} onOpenSettings={openSettingsAt} />
+        </main>
+      )
+      break
+    case 'card':
+      workspace = (
+        <main className="layout single">
+          <ReportCardView mycall={settings?.mycall ?? ''} />
         </main>
       )
       break
@@ -4753,6 +4754,7 @@ function App() {
     // to be reachable only from inside ContestView once sync was already on, which is exactly why
     // nobody found it.
     onClubBoard: () => void openPanelWindow('fdclub'),
+    onPopOut: (view, screen) => void popOutScreen(view, screen, contestScreen.popOut),
     fdActive,
     // The Contest section's tooltip names the picked contest; a blank pick is ARRL Field Day, as it
     // is to the engine.
@@ -5203,6 +5205,7 @@ function App() {
             <LiveMetersActive.Provider value={effectiveView === 'jtty'}>
             <JttyCockpit
               onOpenLogbook={openLogbookFor}
+              onEntryCall={reportEntry.jtty}
               snap={snap}
               onSnap={setSnap}
               active={effectiveView === 'jtty'}

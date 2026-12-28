@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import {
   chasingSet,
   isChasing,
@@ -60,10 +60,15 @@ function windowFor(call: string, hourlyVal: number): Map<string, DxpedWindow> {
 }
 
 beforeEach(() => {
+  // Once a day is by the UTC day: with a midnight between two calls the second one rightly alerts again.
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 9, 12), toFake: ['Date'] })
   storage.clear()
   resetDxpedAlerts()
   toasts.mockClear()
   beeps.mockClear()
+})
+afterEach(() => {
+  vi.useRealTimers()
 })
 
 describe('chase persistence', () => {

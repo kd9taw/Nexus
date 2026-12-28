@@ -69,7 +69,13 @@ const holding = (over: Record<string, unknown>) =>
     Promise.resolve({ ...defaultSettings, mycall: 'W9XYZ', mygrid: 'EN52', ...over } as never),
   )
 
+/** The clock stands still, in the year of the rules data: by the real clock, a run that crossed New Year (UTC) read this
+ *  year's rules as last year's. */
+const YEAR = 2026
+const today = (iso: string) => vi.useFakeTimers({ now: Date.parse(iso), toFake: ['Date'] })
+
 beforeEach(() => {
+  today(`${YEAR}-12-09T12:00:00Z`)
   for (const spy of Object.values(api.spies)) {
     spy.mockClear()
     spy.mockImplementation(() => Promise.resolve(null))
@@ -85,7 +91,10 @@ beforeEach(() => {
   api.get('appVersion').mockImplementation(() => Promise.resolve('0.21.3'))
   holding({})
 })
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+})
 beforeEach(() => vi.mocked(pushToast).mockClear())
 
 const openTab = async (name: string) => fireEvent.click(await findPageRow(name))
@@ -101,7 +110,6 @@ const statusLines = () =>
 /** What the station answers when asked how current its rules data is. */
 const rulesAre = (st: Record<string, unknown> | null) =>
   api.get('getFdRulesStatus').mockImplementation(() => Promise.resolve(st as never))
-const YEAR = new Date().getUTCFullYear()
 const CURRENT = { rulesYear: YEAR, activeGenerated: `${YEAR}-11-21T08:00:00Z`, installedGenerated: '', fetchedAt: 0 }
 const STATUS = `${YEAR} rules · data ${YEAR}-11-21`
 const HINT =
@@ -291,6 +299,68 @@ describe('the status line says which data is in use and when it was checked', ()
     await openTab('Contests')
     await checkButton()
     await waitFor(() => expect(statusLines()).toEqual([STATUS]))
+  })
+
+  it('the same rules are this year\'s to the last second of the year (UTC), and an earlier year\'s from the first of the next', async () => {
+    for (const [now, lines] of [
+      [`${YEAR}-12-31T23:59:59Z`, [STATUS]],
+      [`${YEAR + 1}-01-01T00:00:00Z`, [STATUS, `Rules data is from ${YEAR}. Check for updates before your next contest.`]],
+    ] as const) {
+      today(now)
+      rulesAre(CURRENT)
+      renderPanel()
+      await openTab('Contests')
+      await checkButton()
+      await waitFor(() => expect(statusLines(), now).toEqual(lines))
+      cleanup()
+    }
+  })
+})
+
+// ONE FILE, SETS OF TWO YEARS. Winter Field Day's sponsor published its 2027 rules in October, so the
+// file holds one set of 2027 among the sets of 2026. The newest year used to speak for them all:
+// "2027 rules", and no reminder in January although the next contest's rules were of 2026.
+describe('rules of two years in one file', () => {
+  const TWO = { ...CURRENT, rulesYear: YEAR + 1, oldestRulesYear: YEAR, nextRulesYear: YEAR }
+  const BOTH = `${YEAR}–${YEAR + 1} rules · data ${YEAR}-11-21`
+  const STALE = `Rules data is from ${YEAR}. Check for updates before your next contest.`
+  const JANUARY = `${YEAR + 1}-01-02T12:00:00Z`
+  const linesWith = async (st: Record<string, unknown>) => {
+    rulesAre(st)
+    renderPanel()
+    await openTab('Contests')
+    await checkButton()
+    await waitFor(() => expect(statusLines().length).toBeGreaterThan(0))
+    await waitFor(() => expect(statusLines()[0]).toMatch(/ rules · data /))
+    const lines = statusLines()
+    cleanup()
+    return lines
+  }
+
+  it('names both years, and one year when every set is of it', async () => {
+    expect(await linesWith(TWO)).toEqual([BOTH])
+    expect(await linesWith({ ...TWO, rulesYear: YEAR })).toEqual([STATUS])
+  })
+
+  it('in January the reminder goes by the contest that comes next, not by the newest set', async () => {
+    today(JANUARY)
+    expect(await linesWith(TWO)).toEqual([BOTH, STALE])
+    // CONTROL: the next contest is the one whose rules are of this year.
+    expect(await linesWith({ ...TWO, nextRulesYear: YEAR + 1 })).toEqual([BOTH])
+  })
+
+  it('does not ask for a check that was made in the last seven days', async () => {
+    today(JANUARY)
+    const now = Date.parse(JANUARY) / 1000
+    const DAY = 86_400
+    // What Nexus's own daily check leaves behind: the server was reached and had nothing newer.
+    const checked = { ...TWO, keyed: true, autoCheck: true, lastResult: 'current' }
+    const CHECKED = 'The last check found the rules current.'
+    expect(await linesWith({ ...checked, fetchedAt: now - DAY })).toEqual([BOTH, CHECKED])
+    expect(await linesWith({ ...checked, fetchedAt: now - 7 * DAY })).toEqual([BOTH, CHECKED])
+    expect(await linesWith({ ...checked, fetchedAt: now - 7 * DAY - 1 })).toEqual([BOTH, STALE, CHECKED])
+    // An attempt that never reached the server is no check.
+    expect(await linesWith({ ...TWO, keyed: true, attemptedAt: now })).toEqual([BOTH, STALE])
   })
 })
 

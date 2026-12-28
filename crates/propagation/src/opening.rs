@@ -15,14 +15,14 @@
 //!   the operator on one end. Features are **operator-relative** ("open *for me*
 //!   to EU"), not a band-wide census; a regional/global feed is a Phase-2 fork.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use serde::{Deserialize, Serialize};
 
 use crate::geo::{
     bearing_deg, compass_octant, geomagnetic_lat_deg, grid_distance_km, maidenhead_to_latlon,
 };
-use crate::model::{Band, PathSpot, PropMode, Side, SpaceWx};
+use crate::model::{is_own_call, Band, PathSpot, PropMode, Side, SpaceWx};
 
 #[inline]
 fn clamp01(x: f32) -> f32 {
@@ -82,8 +82,6 @@ pub struct OpeningConfig {
     pub min_far_for_skip: usize,
     /// Consecutive raw-open windows required to ENTER the open state.
     pub enter_windows: u32,
-    /// Consecutive cold (below z_close) windows required to EXIT.
-    pub exit_windows: u32,
     /// Geomagnetic |lat| (deg) at/above which a far end is "auroral-zone".
     pub auroral_lat: f64,
     /// Phase 2: consider near-region (neither-end-is-operator) spots in the open
@@ -106,9 +104,12 @@ pub struct OpeningConfig {
     /// Baseline hold-out: exclude the most-recent N bins (the current episode +
     /// its rising edge) from the anomaly baseline so z survives a plateau.
     pub gap_bins: usize,
-    /// Hard ceiling on how long an opening can stay latched open (a backstop so a
-    /// perpetually-"warm" band can't pin the latch forever).
-    pub max_dwell_secs: i64,
+    /// A rise is news from this many times the band's usual ([`Usual`]).
+    pub min_rise: f32,
+    /// Notes of the band's usual ([`Note`]) from before the last half hour that make a middle
+    /// figure. Until there are as many, the busier of the first few will do ([`OWN_NOTES`],
+    /// [`FEED_NOTES`]).
+    pub min_notes: usize,
 }
 
 impl Default for OpeningConfig {
@@ -133,7 +134,6 @@ impl Default for OpeningConfig {
             skip_ratio: 0.15,
             min_far_for_skip: 4,
             enter_windows: 2,
-            exit_windows: 3,
             auroral_lat: 55.0,
             regional_scope: false, // v1 default: operator-anchored gate only
             min_regional_stations: 12,
@@ -142,7 +142,8 @@ impl Default for OpeningConfig {
             min_regional_near_rx: 3,
             region_near_km: 800.0,
             gap_bins: 3, // hold out the recent ~30 min (the episode + rising edge)
-            max_dwell_secs: 6 * 3600, // 6 h backstop
+            min_rise: 1.5,
+            min_notes: 5,
         }
     }
 }
@@ -220,6 +221,8 @@ pub struct BandFeatures {
     pub equator_crossing_frac: f64,
     /// Fraction of far ends at auroral geomagnetic latitudes.
     pub auroral_frac: f64,
+    /// The latest report.
+    pub newest: Option<i64>,
     /// Spots/min in the most-recent short window.
     pub rate_short: f32,
     /// Median spots/min over the (held-out) baseline bins — the robust "normal".
@@ -234,6 +237,22 @@ pub struct BandFeatures {
     /// the band they're parked on), so a busy own-band QSO session can't dilute a
     /// genuine single-band opening's share. See [`detect`].
     pub share_rate_short: f32,
+    /// Short-window rate (spots/min) of the reports of the operator's own signal (`HeardMe`),
+    /// which come and go with the operator's transmitting.
+    pub heard_me_rate_short: f32,
+    /// Stations the operator decoded in the short window, per minute, each counted once: a decode
+    /// that was uploaded comes back over the own-call feed, and must not count double while that
+    /// feed is up and single while it is down.
+    pub heard_rate_short: f32,
+    /// [`Self::heard_rate_short`] and the rate of others' reports of each other, without the paths
+    /// known to be shorter than `vhf_short_km` on VHF: what a rise there is measured by. The
+    /// neighbours who are always on would otherwise hide the few distant stations of an opening. A
+    /// path of unknown length counts: a skimmer's spot has no grid for the station it heard.
+    pub far_heard_rate_short: f32,
+    pub far_others_rate_short: f32,
+    /// Of the reports of each other, all and far, those of the skimmers and cluster nodes.
+    pub skimmed_rate_short: f32,
+    pub far_skimmed_rate_short: f32,
     /// This band's short-window share of total cross-band activity (localization;
     /// a uniform all-band surge — contest — drives every band's share down).
     pub cross_band_share: f32,
@@ -298,11 +317,18 @@ impl BandFeatures {
             ns_fraction: 0.0,
             equator_crossing_frac: 0.0,
             auroral_frac: 0.0,
+            newest: None,
             rate_short: 0.0,
             rate_base: 0.0,
             anomaly_z: 0.0,
             onset_slope: 0.0,
             share_rate_short: 0.0,
+            heard_me_rate_short: 0.0,
+            heard_rate_short: 0.0,
+            far_heard_rate_short: 0.0,
+            far_others_rate_short: 0.0,
+            skimmed_rate_short: 0.0,
+            far_skimmed_rate_short: 0.0,
             cross_band_share: 0.0,
             median_snr: None,
             snr_var: None,
@@ -318,9 +344,11 @@ impl BandFeatures {
     /// a feature (a rising-edge / terminator-ramp signal) for confidence + Phase-2
     /// tuning, not as the open gate.
     pub fn raw_open(&self, cfg: &OpeningConfig) -> bool {
-        if self.anomaly_z < cfg.z_open {
-            return false;
-        }
+        self.anomaly_z >= cfg.z_open && self.evidence(cfg)
+    }
+
+    /// The gate's other half: the stations and distances that make a rise an opening.
+    fn evidence(&self, cfg: &OpeningConfig) -> bool {
         let vhf = self.band.is_vhf();
         // Operator-anchored gate (v1). The two sides are different questions:
         //
@@ -433,6 +461,41 @@ impl BandFeatures {
         op_gate || regional_gate || regional_dx_gate
     }
 
+    /// Would the short window's own reports still make the evidence? On HF the census counts
+    /// stations over the whole base window, so the many heard in an opening that has ended would
+    /// make the next few chance reports look like another. (On VHF the distances are fresh.)
+    fn evidence_is_fresh(&self, cfg: &OpeningConfig) -> bool {
+        let r = self.rates();
+        let count = |rate: f32| (rate * cfg.short_w as f32 / 60.0).round() as usize;
+        let mut f = self.clone();
+        f.unique_far_tx = f.unique_far_tx.min(count(r.heard));
+        f.unique_far_rx = f.unique_far_rx.min(count(r.heard_me));
+        f.unique_stations = f.unique_stations.min(2 * count(r.others.iter().sum()));
+        self.band.is_vhf() || f.evidence(cfg)
+    }
+
+    /// The short-window rates apart, because they come and go for different reasons.
+    fn rates(&self) -> Rates {
+        let others = self.share_rate_short - self.heard_me_rate_short;
+        Rates {
+            others: by_sort(others, self.skimmed_rate_short),
+            heard: self.heard_rate_short,
+            heard_me: self.heard_me_rate_short,
+        }
+    }
+
+    /// The same, of every station and of the far ones.
+    fn counts(&self) -> Counts {
+        Counts {
+            every: self.rates(),
+            far: Rates {
+                others: by_sort(self.far_others_rate_short, self.far_skimmed_rate_short),
+                heard: self.far_heard_rate_short,
+                heard_me: self.heard_me_rate_short,
+            },
+        }
+    }
+
     /// Is the band still "warm" (above the exit threshold)?
     pub fn warm(&self, cfg: &OpeningConfig) -> bool {
         self.anomaly_z >= cfg.z_close
@@ -448,8 +511,372 @@ pub struct BandSignal {
     /// Combined honest confidence in [0, 1].
     pub confidence: f32,
     pub raw_open: bool,
+    /// Open by a rise over its known usual, and not merely busy enough to be listed.
+    pub rises: bool,
     pub warm: bool,
+    /// What this band's activity was judged against; `None` when its usual is not known. Then the
+    /// band can be listed as open, but nobody can say that it has just opened.
+    pub usual: Option<Usuals>,
+    /// The operator's own decodes alone are such a rise.
+    pub own_rise: bool,
+    /// A feed that was there earlier is down, or came back within the last short window: what
+    /// is missing now says nothing about the band.
+    pub feed_gap: bool,
+    /// The evidence stands on reports of the last short window: only such a rise is news, and only
+    /// such a band is listed.
+    pub fresh: bool,
+    /// Stations enough to be listed, whatever the band's usual is.
+    pub active: bool,
 }
+
+/// How many reports typically arrive together, for the chance spread in [`Usual::of`].
+const REPORTS_IN_A_CLUMP: f32 = 4.0;
+
+/// How long an opening may be quiet and be the same one when it comes back. A thin one goes without
+/// its two far stations for half an hour; the next one of the day is an hour away or more.
+const QUIET: i64 = 45 * 60;
+
+/// How long a band stays on the list once the stations of the last short window no longer carry it,
+/// so 20 minutes after them at most ([`Standing::Quiet`]). Without it a quiet band's row comes and
+/// goes with every station.
+const KEPT_ON_LIST: i64 = 10 * 60;
+
+/// Full short windows on the same band and in the same mode after which own decodes have a usual:
+/// the busier one.
+const OWN_NOTES: usize = 2;
+
+/// The same for what others report. A feed's reports come unevenly, so one more.
+const FEED_NOTES: usize = 3;
+
+/// Listening this long and hearing nobody shows that a band is not open.
+const HEARD_NOBODY: i64 = 5 * 60;
+
+/// Several windows read one tracker, each with a clock reading of its own, and one may be judged this
+/// much later than another. A longer step back is a clock that was set.
+const LATE_READER: i64 = 2 * 60;
+
+/// A feed with at least this many reports in every short window does not fall silent by chance.
+const STEADY_FEED: usize = 5;
+
+/// A band's normal activity: the middle figure and how far it strays by chance (spots/min).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Usual {
+    pub rate: f32,
+    pub spread: f32,
+}
+
+impl Usual {
+    /// From the band's own earlier figures. The spread is never less than what chance alone does
+    /// to a count of this size (nine figures often lie closer together than that; reports come in
+    /// clumps, a receiver sends a few at a time, so chance is reckoned in clumps), nor so small
+    /// that less than `min_rise` times the usual would reach the enter threshold.
+    fn of(rates: &[f32], cfg: &OpeningConfig) -> Self {
+        let (rate, mad) = median_mad(rates);
+        let minutes = cfg.short_w.max(1) as f32 / 60.0;
+        Self {
+            rate,
+            spread: (1.4826 * mad)
+                .max(cfg.sigma_floor)
+                .max((REPORTS_IN_A_CLUMP * rate / minutes).sqrt())
+                .max(rate * (cfg.min_rise - 1.0) / cfg.z_open),
+        }
+    }
+
+    /// Nothing at all: what a band is held against while its usual is not known.
+    fn silence(cfg: &OpeningConfig) -> Self {
+        Self {
+            rate: 0.0,
+            spread: cfg.sigma_floor,
+        }
+    }
+
+    fn z(&self, rate: f32) -> f32 {
+        (rate - self.rate) / self.spread
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct Rates {
+    /// Other stations' reports of each other, by the sort of feed ([`reports_of_others`]).
+    others: [f32; 2],
+    /// The operator's own decodes.
+    heard: f32,
+    /// Reports of the operator's own signal. They start when the operator starts calling, which is
+    /// no news about the band, so they never make a rise.
+    heard_me: f32,
+}
+
+/// What a band is listed by, and what makes an opening news.
+#[derive(Debug, Clone, Copy, Default)]
+struct Counts {
+    every: Rates,
+    far: Rates,
+}
+
+/// All the reports of others in a rate, by sort: with the sender's grid, and `skimmed` without.
+fn by_sort(all: f32, skimmed: f32) -> [f32; 2] {
+    [(all - skimmed).max(0.0), skimmed]
+}
+
+impl Rates {
+    fn all(self) -> f32 {
+        self.others.iter().sum::<f32>() + self.heard + self.heard_me
+    }
+
+    /// Others' reports that came `from` these sorts of feed.
+    fn others(self, from: [bool; 2]) -> f32 {
+        let sorts = self.others.iter().zip(from);
+        sorts.filter(|(_, there)| *there).map(|(n, _)| n).sum()
+    }
+}
+
+/// A band's usual by who hears it, each `None` where it is not known. Own decodes are held against
+/// own decodes and others' reports against others' reports, never the two together: the few stations
+/// of an opening you hear would be lost in the chance spread of a feed, and a feed that comes or goes
+/// would look like a change of the band.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Usuals {
+    own: Option<Usual>,
+    others: Option<Usual>,
+    /// The sorts of feed `others` is of.
+    from: [bool; 2],
+}
+
+impl Usuals {
+    /// How far the band is above what it was: the one of the two that is farther. Reports of the
+    /// operator's signal make no rise, but keep an opening going. Where nobody knows what the operator
+    /// heard before, own decodes count with the others' reports.
+    fn z(&self, r: Rates) -> f32 {
+        let mine = r.heard + r.heard_me;
+        let beside = if self.own.is_none() { mine } else { 0.0 };
+        let own = self.own.map(|u| u.z(mine));
+        let others = self.others.map(|u| u.z(r.others(self.from) + beside));
+        own.into_iter().chain(others).fold(f32::MIN, f32::max)
+    }
+
+    /// The usual figure of everything there is one of (spots/min).
+    fn rate(&self) -> f32 {
+        let both = self.own.into_iter().chain(self.others);
+        both.map(|u| u.rate).sum()
+    }
+}
+
+/// How a band stands against its usual now.
+#[derive(Clone, Copy)]
+struct Known {
+    usuals: Usuals,
+    /// How far the one of them that is farther above its usual is.
+    z: f32,
+    /// How far own decodes are above theirs.
+    own_z: f32,
+}
+
+impl Known {
+    /// `r` against these usuals. `None` when there is neither, or when what they cannot speak for is
+    /// more than either would allow (you came to the band, a feed came, you began to call): the band
+    /// may have been open all along.
+    fn of(
+        own: Option<Usual>,
+        others: Option<Usual>,
+        from: [bool; 2],
+        r: Rates,
+        f: &BandFeatures,
+        cfg: &OpeningConfig,
+    ) -> Option<Self> {
+        // A rise needs stations of its own: two chance decodes are none because a feed reports many,
+        // and neither are two chance reports because you hear many. (Where it is known how many you
+        // usually hear, those few are lost in that figure. So a skimmer's reports, which do not show
+        // where a station is, may be a rise beside yours.)
+        let (mut mine, mut theirs) = (f.clone(), f.clone());
+        (mine.unique_stations, mine.unique_near_rx) = (0, 0);
+        (mine.unique_near_dx_rx, mine.unique_near_short_dx_rx) = (0, 0);
+        (theirs.unique_far_tx, theirs.unique_far_rx) = (0, 0);
+        let all = f.evidence_is_fresh(cfg);
+        let stands =
+            |z: f32, alone: &BandFeatures| z < cfg.z_open || !all || alone.evidence_is_fresh(cfg);
+        let own_z = own.map(|u| u.z(r.heard)).filter(|z| stands(*z, &mine));
+        let others_z = others.map(|u| u.z(r.others(from)));
+        let others_z = others_z.filter(|z| own.is_some() || stands(*z, &theirs));
+        let z = own_z.into_iter().chain(others_z).reduce(f32::max)?;
+        let not_said =
+            r.all() - own.map_or(0.0, |_| r.heard) - others.map_or(0.0, |_| r.others(from));
+        let fits = own.is_some_and(|u| u.z(r.heard + not_said) < cfg.z_open)
+            || others.is_some_and(|u| u.z(r.others(from) + not_said) < cfg.z_open);
+        (z >= cfg.z_open || fits).then_some(Self {
+            usuals: Usuals { own, others, from },
+            z,
+            own_z: own_z.unwrap_or(0.0),
+        })
+    }
+}
+
+/// Which feeds of other stations' reports are connected now. A connection, never a count of
+/// reports: a thin feed sends none for ten minutes and is there all the same, and an opening gives
+/// a silent one its first. (The one exception: [`OpeningTracker::stalled`].)
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Feeds {
+    /// PSK Reporter's reports from around the operator.
+    pub region: bool,
+    /// The skimmers.
+    pub rbn: bool,
+    /// Any DX-cluster node.
+    pub nodes: bool,
+}
+
+impl Feeds {
+    fn lacks_any_of(self, earlier: Self) -> bool {
+        (earlier.region && !self.region)
+            || (earlier.rbn && !self.rbn)
+            || (earlier.nodes && !self.nodes)
+    }
+
+    /// Without those that sent fewer than `least` reports in the window of `reports`.
+    fn that_sent(self, reports: [usize; 2], least: usize) -> Self {
+        Self {
+            region: self.region && reports[0] >= least,
+            rbn: self.rbn && reports[1] >= least,
+            nodes: self.nodes && reports[1] >= least,
+        }
+    }
+
+    fn and_also(self, other: Self) -> Self {
+        Self {
+            region: self.region || other.region,
+            rbn: self.rbn || other.rbn,
+            nodes: self.nodes || other.nodes,
+        }
+    }
+}
+
+/// The feeds as they stand now, for a comparison with the notes.
+#[derive(Clone, Copy)]
+struct Now {
+    /// Connected for the whole of the short window.
+    feeds: Feeds,
+    /// Connected, however briefly.
+    connected: Feeds,
+    /// The sorts of feed whose reports count.
+    from: [bool; 2],
+    /// How many reports each sort sent in the short window, on every band.
+    reports: [usize; 2],
+}
+
+/// What an opening rose from.
+#[derive(Debug, Clone)]
+struct Before {
+    usual: Usuals,
+    ears: Ears,
+    /// The last time it was still that opening.
+    at: i64,
+}
+
+/// What a band is heard with: the feeds, and the operator's receiver when it is on the band.
+#[derive(Debug, Clone, Default)]
+struct Ears {
+    feeds: Feeds,
+    own: Option<Listening>,
+}
+
+impl Ears {
+    /// Is something missing that was there `earlier`? Then fewer stations may be no fewer on the
+    /// air.
+    fn lack_any_of(&self, earlier: &Self) -> bool {
+        self.feeds.lacks_any_of(earlier.feeds) || (earlier.own.is_some() && self.own != earlier.own)
+    }
+}
+
+/// One line of the tracker's own memory: every band's last-short-window rates as they stood then.
+///
+/// The usual is read from these and not from the reports still in the buffers, because those do
+/// not reach back evenly: a busy grid's region buffer holds minutes, a cluster row lives 20
+/// minutes, and a station decoded again moves to its latest time. Counted afterwards, a steady
+/// band looks as if it had been silent. Counted at the time, both sides are measured alike.
+#[derive(Debug, Clone)]
+struct Note {
+    at: i64,
+    /// The feeds that were connected for the whole of this note's window.
+    feeds: Feeds,
+    /// The feeds that were connected as it was written, however briefly.
+    connected: Feeds,
+    /// How many reports each sort of feed sent in it ([`reports_of_others`]).
+    reports: [usize; 2],
+    /// Where the operator's receiver had been for the whole of this note's window.
+    listening: Option<Listening>,
+    counts: HashMap<Band, Counts>,
+}
+
+/// The operator's receiver on one band and mode.
+#[derive(Debug, Clone)]
+struct Watch {
+    what: Listening,
+    since: i64,
+    /// When it first heard a station there (on VHF a far one).
+    heard: Option<i64>,
+}
+
+impl Watch {
+    /// Did it hear nobody for the first five minutes, or for the five there have been?
+    fn heard_nobody(&self, now: i64) -> bool {
+        self.heard.unwrap_or(now) - self.since >= HEARD_NOBODY
+    }
+}
+
+/// Other stations' reports in the last short window: from PSK Reporter (they carry the sender's
+/// grid), and from the cluster and the skimmers (they do not).
+fn reports_of_others(
+    spots: &[PathSpot],
+    me_call: &str,
+    now: i64,
+    cfg: &OpeningConfig,
+) -> [usize; 2] {
+    let mut n = [0; 2];
+    for s in spots {
+        if s.time > now - cfg.short_w && s.time <= now && s.side(me_call) == Side::Neither {
+            n[usize::from(s.tx_grid.is_none())] += 1;
+        }
+    }
+    n
+}
+
+/// The band the operator's receiver decodes, and in what mode: own decodes compare only with own
+/// decodes of the same.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Listening {
+    pub band: Band,
+    pub mode: String,
+}
+
+/// What tells whether the operator's receiver can hear at all: a radio that is switched off decodes
+/// nobody either, and that says nothing about a band.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Receiver {
+    /// The radio in use. Another one has to show for itself that it can hear.
+    pub radio: u32,
+    /// The receive level, 0 to 1. Zero without a sound input, and with audio that comes over the
+    /// network instead.
+    pub level: f32,
+    /// Does rig control answer? `None` where there is none.
+    pub cat_ok: Option<bool>,
+    /// Did it decode anybody in the last short window?
+    pub decoded: bool,
+    /// While it transmits, neither the level nor rig control says anything.
+    pub transmitting: bool,
+}
+
+/// What has been seen of a [`Receiver`] so far.
+#[derive(Debug, Clone, Copy)]
+struct Heard {
+    radio: u32,
+    sound: bool,
+    cat: bool,
+    /// Rig control did not answer, before it ever had.
+    no_cat_yet: bool,
+    decodes: bool,
+    now: bool,
+}
+
+/// Less than this is no sound at all: a thirtieth of the smallest step of 16-bit audio.
+const NO_SOUND: f32 = 1e-6;
 
 /// Operator-anchored two-way reciprocity: distinct far stations X for which BOTH
 /// `me→X` (X heard me) AND `X→me` (I heard X) exist in the window. Keyed by far
@@ -478,17 +905,27 @@ pub fn reciprocity(spots: &[PathSpot], me_call: &str, now: i64, window: i64) -> 
     heard_me.intersection(&i_heard).count()
 }
 
+/// The name a station is counted by: its call in upper case, the operator's own always as they sign
+/// it, since own decodes and the live feed spell a call with a slash differently.
+fn census_name(call: &str, me_call: &str) -> String {
+    if is_own_call(call, me_call) {
+        me_call.to_ascii_uppercase()
+    } else {
+        call.to_ascii_uppercase()
+    }
+}
+
 /// Regional two-way reciprocity: distinct unordered call-pairs {A,B} for which
 /// BOTH directions exist (A heard B AND B heard A) in the window — NOT just pairs
 /// involving the operator. The operator-anchored [`reciprocity`] is the special
 /// case where one end is `me`. Keyed by callsign (matching the far-call contract).
-pub fn reciprocity_regional(spots: &[PathSpot], now: i64, window: i64) -> usize {
+pub fn reciprocity_regional(spots: &[PathSpot], me_call: &str, now: i64, window: i64) -> usize {
     let cutoff = now - window;
     let mut directed: HashSet<(String, String)> = HashSet::new();
     for s in spots.iter().filter(|s| s.time >= cutoff) {
         directed.insert((
-            s.tx_call.to_ascii_uppercase(),
-            s.rx_call.to_ascii_uppercase(),
+            census_name(&s.tx_call, me_call),
+            census_name(&s.rx_call, me_call),
         ));
     }
     let mut pairs: HashSet<(String, String)> = HashSet::new();
@@ -660,6 +1097,12 @@ pub fn band_features(
     // inflating the cross-band denominator (see `detect`).
     let short_cutoff = now - cfg.short_w;
     let mut share_short_count = 0usize;
+    let mut heard_me_short_count = 0usize;
+    let mut heard_short: HashSet<String> = HashSet::new();
+    let mut far_heard_short: HashSet<String> = HashSet::new();
+    let mut far_others_short_count = 0usize;
+    let mut skimmed_short_count = 0usize;
+    let mut far_skimmed_short_count = 0usize;
     // On VHF the OPEN-GATE evidence must be NOW.
     //
     // `raw_open`'s VHF rungs describe a live Es/tropo lift, which lives for
@@ -708,14 +1151,31 @@ pub fn band_features(
         // Is this spot fresh enough to be VHF gate evidence? (Always true on HF.)
         let gate_fresh = !vhf || (s.time > short_cutoff && s.time <= now);
         // Regional density census: every distinct station on either end.
-        all_stations.insert(s.tx_call.to_ascii_uppercase());
-        all_stations.insert(s.rx_call.to_ascii_uppercase());
+        all_stations.insert(census_name(&s.tx_call, me_call));
+        all_stations.insert(census_name(&s.rx_call, me_call));
         if let Some(snr) = s.snr {
             snrs.push(snr as f64);
         }
         let side = s.side(me_call);
         if s.time > short_cutoff && s.time <= now && side != Side::IHeard {
             share_short_count += 1;
+            heard_me_short_count += usize::from(side == Side::HeardMe);
+            skimmed_short_count += usize::from(side == Side::Neither && s.tx_grid.is_none());
+        }
+        if s.time > short_cutoff && s.time <= now && side == Side::IHeard {
+            heard_short.insert(s.tx_call.to_ascii_uppercase());
+        }
+        if s.time > short_cutoff && s.time <= now && side != Side::HeardMe {
+            let grids = s.tx_grid.as_deref().zip(s.rx_grid.as_deref());
+            let km = grids.and_then(|(tx, rx)| grid_distance_km(tx, rx));
+            if !vhf || km.is_none_or(|km| km >= cfg.vhf_short_km) {
+                if side == Side::IHeard {
+                    far_heard_short.insert(s.tx_call.to_ascii_uppercase());
+                } else {
+                    far_others_short_count += 1;
+                    far_skimmed_short_count += usize::from(s.tx_grid.is_none());
+                }
+            }
         }
         // The single grid to fold into the operator-anchored geometry pools:
         // operator spots → the far end (bit-identical to the old far_grid path);
@@ -839,7 +1299,7 @@ pub fn band_features(
     bf.unique_stations = all_stations.len();
     let owned: Vec<PathSpot> = band_spots.iter().map(|s| (*s).clone()).collect();
     bf.reciprocal_pairs = reciprocity(&owned, me_call, now, cfg.base_w);
-    bf.reciprocal_pairs_regional = reciprocity_regional(&owned, now, cfg.base_w);
+    bf.reciprocal_pairs_regional = reciprocity_regional(&owned, me_call, now, cfg.base_w);
 
     dists.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
     if !dists.is_empty() {
@@ -902,6 +1362,7 @@ pub fn band_features(
     }
 
     let (rate_short, rate_base, z, slope) = anomaly(&times, now, cfg);
+    bf.newest = times.iter().copied().filter(|t| *t <= now).max();
     bf.rate_short = rate_short;
     bf.rate_base = rate_base;
     bf.anomaly_z = z;
@@ -909,6 +1370,12 @@ pub fn band_features(
     // Same per-minute unit as `rate_short` (short_w-sized bin), but over the
     // getting-out + far↔far spots only — the un-inflated cross-band denominator.
     bf.share_rate_short = share_short_count as f32 / (cfg.short_w.max(1) as f32 / 60.0);
+    bf.heard_me_rate_short = heard_me_short_count as f32 / (cfg.short_w.max(1) as f32 / 60.0);
+    bf.heard_rate_short = heard_short.len() as f32 / (cfg.short_w.max(1) as f32 / 60.0);
+    bf.far_heard_rate_short = far_heard_short.len() as f32 / (cfg.short_w.max(1) as f32 / 60.0);
+    bf.far_others_rate_short = far_others_short_count as f32 / (cfg.short_w.max(1) as f32 / 60.0);
+    bf.skimmed_rate_short = skimmed_short_count as f32 / (cfg.short_w.max(1) as f32 / 60.0);
+    bf.far_skimmed_rate_short = far_skimmed_short_count as f32 / (cfg.short_w.max(1) as f32 / 60.0);
     bf
 }
 
@@ -1038,13 +1505,26 @@ pub fn classify_signal(bf: BandFeatures, wx: &SpaceWx, cfg: &OpeningConfig) -> B
     let confidence = confidence_score(&bf, mode, geom, sw, cfg);
     let raw_open = bf.raw_open(cfg);
     let warm = bf.warm(cfg);
+    let usual = Usual {
+        rate: bf.rate_base,
+        spread: cfg.sigma_floor,
+    };
     BandSignal {
         band,
         features: bf,
         mode,
         confidence,
         raw_open,
+        rises: raw_open,
         warm,
+        usual: Some(Usuals {
+            own: Some(usual),
+            ..Usuals::default()
+        }),
+        own_rise: false,
+        feed_gap: false,
+        fresh: true,
+        active: true,
     }
 }
 
@@ -1100,11 +1580,27 @@ pub fn detect(
 struct OpeningState {
     open: bool,
     open_windows: u32,
-    closed_windows: u32,
+    /// The last window that kept it open.
+    alive_at: i64,
+    /// Stations of the last short window carried it at the last update, so it was listed.
+    carried: bool,
+    /// How it was last listed while it was carried, and when.
+    shown: Option<(i64, OpeningEvent)>,
+    /// Its last report while it was carried: when it ended, once it has.
+    last_report: i64,
     onset_time: i64,
-    /// False when the opening was seeded (already live at startup / within the
-    /// grace window) — its true onset is unknown, so `onset_secs` is reported 0.
+    /// False when the opening was seeded (already live at startup) — its true onset is unknown, so
+    /// `onset_secs` is reported 0.
     onset_known: bool,
+    /// The band's usual from before it opened: an open band is judged against that, so a long
+    /// opening does not become its own normal. `None` = listed plainly as open: there is activity,
+    /// and no telling whether it is more than usual.
+    usual: Option<Usuals>,
+    /// Listed plainly, and seen at its usual since, or listed for less than a short window: a rise
+    /// from here on is an opening.
+    settled: bool,
+    /// Whether the openings log gets it: every opening, and what was already open at startup.
+    journal: bool,
     mode: PropMode,
     /// Episode peaks, tracked while open so the close can journal an honest
     /// summary of how good the opening got (not just its dying window).
@@ -1112,6 +1608,29 @@ struct OpeningState {
     peak_km: f64,
     peak_stations: u32,
     peak_bearing_deg: f64,
+}
+
+impl OpeningState {
+    fn closed(now: i64, mode: PropMode) -> Self {
+        Self {
+            open: false,
+            open_windows: 0,
+            alive_at: now,
+            carried: false,
+            shown: None,
+            last_report: now,
+            onset_time: now,
+            onset_known: false,
+            usual: None,
+            settled: false,
+            journal: false,
+            mode,
+            peak_z: 0.0,
+            peak_km: 0.0,
+            peak_stations: 0,
+            peak_bearing_deg: 0.0,
+        }
+    }
 }
 
 /// One completed opening episode — the persistent openings-log record. Serialized
@@ -1148,33 +1667,93 @@ pub struct OpeningEpisode {
 pub struct OpeningEvent {
     pub band: Band,
     pub open: bool,
-    /// True only on the update where a genuine closed→open transition occurred
-    /// (never on cold-start/grace seeding) — drives the one-shot alert.
+    /// A genuine closed→open transition within the last short window (never cold-start
+    /// seeding). Every update in that time says so, whoever asks: several windows read one tracker,
+    /// and each announces an opening once by its band and [`Self::opened_utc`].
     pub is_new: bool,
     /// Seconds since onset, or 0 for a seeded opening (true onset unknown).
     pub onset_secs: i64,
+    /// The onset itself, `None` where `onset_secs` cannot say it.
+    pub opened_utc: Option<i64>,
     pub mode: PropMode,
     pub confidence: f32,
     pub features: BandFeatures,
+    /// `None` = an opening. Else the band is only listed as open, or its stations are gone, and this
+    /// is what can be said of it.
+    pub standing: Option<Standing>,
+}
+
+/// What is said of a listed band that is no opening now: one that was not seen to open, and how it
+/// stands against its usual; or one that has gone quiet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Standing {
+    /// Its usual is not known.
+    Unknown,
+    /// No more active than usual.
+    Usual,
+    /// More active than usual; since when is not known.
+    Above,
+    /// Its stations have been gone for up to ten minutes, whether it was seen to open or not
+    /// ([`KEPT_ON_LIST`]): what the row shows is what it last had.
+    Quiet,
+}
+
+impl Standing {
+    /// In words, for the lists that have no translations.
+    pub fn words(self) -> &'static str {
+        match self {
+            Self::Unknown => "Active; whether it is more than usual is not known",
+            Self::Usual => "Active, no more than usual",
+            Self::Above => "More active than usual; since when is not known",
+            Self::Quiet => "What showed it open is no longer there; it may have closed",
+        }
+    }
 }
 
 /// Stateful hysteresis + startup seeding over successive [`detect`] passes.
 /// The ONLY stateful piece; `update` is pure given its state + `now`.
 ///
-/// **Startup grace:** for the first `base_w` after the tracker's first update
-/// (the time the buffer/baseline needs to become representative — a partial
-/// buffer makes z unreliable and everything look "open"), an opening is *seeded*
-/// into the open state WITHOUT `is_new`/alert. Genuine closed→open transitions
-/// observed AFTER the grace window fire `is_new` exactly once. This is a
-/// time-based grace (not a global flag), so a band that comes alive mid-session
-/// after grace still alerts, while a pre-existing opening that takes a few polls
-/// to register at startup does NOT false-alert.
+/// **After a start** nothing is known of any band, so what is open already is *seeded*
+/// into the open state WITHOUT `is_new`/alert, and goes to the openings log with its start
+/// unknown. From when a band's usual is known (five minutes of hearing nobody there, or the first
+/// few notes) a rise over it fires `is_new` exactly once, as at any other time.
+///
+/// **An opening is news once.** Only a rise over the band's KNOWN usual is an opening
+/// ([`Self::judge`]); a band whose usual is not known (after a start, a change of band, a feed
+/// that was switched on) is listed plainly as open, with no `is_new`, no onset and no alert. An
+/// opening lasts until its activity ends, however long that takes: there is no time limit that
+/// closes it and finds it "new" again.
 pub struct OpeningTracker {
     cfg: OpeningConfig,
     states: HashMap<Band, OpeningState>,
     start_time: Option<i64>,
     /// Episodes closed since the last [`Self::drain_closed`] — the openings-log feed.
     closed: Vec<OpeningEpisode>,
+    /// What each band was doing every short window of the last `base_w`, oldest first.
+    notes: VecDeque<Note>,
+    /// Where the operator's receiver is.
+    listening: Option<Watch>,
+    /// What the radio in use has shown of its hearing.
+    heard: Option<Heard>,
+    /// Since when each feed has been connected: region, skimmers, nodes.
+    connected: [Option<i64>; 3],
+    /// When the skimmers or the nodes last went.
+    cluster_left: i64,
+    /// What was there for the whole of the last short window, and sent or decoded something in it:
+    /// what is silent may be off without a sign.
+    ears: Ears,
+    /// What each band was like before its last opening, for as long as there are notes of it.
+    before: HashMap<Band, Before>,
+    /// The latest time judged.
+    judged_at: Option<i64>,
+    /// When the computer last woke, or its clock was set.
+    awake_since: i64,
+    /// The latest time of the clock before it was set back. Until then the reports from before come
+    /// round again as if they were heard now.
+    heard_until: i64,
+    /// Bands not yet seen at their usual since the computer slept: they may have opened meanwhile.
+    unseen: HashSet<Band>,
 }
 
 impl Default for OpeningTracker {
@@ -1190,11 +1769,24 @@ impl OpeningTracker {
             states: HashMap::new(),
             start_time: None,
             closed: Vec::new(),
+            notes: VecDeque::new(),
+            listening: None,
+            heard: None,
+            connected: [None; 3],
+            cluster_left: i64::MIN,
+            ears: Ears::default(),
+            before: HashMap::new(),
+            judged_at: None,
+            awake_since: i64::MIN,
+            heard_until: i64::MIN,
+            unseen: HashSet::new(),
         }
     }
 
     /// Build the journal record for a closing episode from its tracked peaks.
-    fn episode_of(band: Band, st: &OpeningState, ended: i64) -> OpeningEpisode {
+    fn episode_of(band: Band, st: &OpeningState, now: i64) -> OpeningEpisode {
+        // It is found over long after its last station, and still going when Nexus closes.
+        let ended = if st.carried { now } else { st.last_report };
         OpeningEpisode {
             band: band.label().to_string(),
             mode: st.mode.label().to_string(),
@@ -1221,30 +1813,327 @@ impl OpeningTracker {
     pub fn close_all(&mut self, now: i64) -> Vec<OpeningEpisode> {
         let mut flushed = std::mem::take(&mut self.closed);
         for (band, st) in self.states.iter_mut() {
-            if st.open {
-                st.open = false;
+            if std::mem::take(&mut st.open) && st.journal {
                 flushed.push(Self::episode_of(*band, st, now));
             }
         }
         flushed
     }
 
-    fn min_dwell(mode: PropMode) -> i64 {
-        match mode {
-            PropMode::Tropo => 1800,
-            PropMode::F2 => 900,
-            PropMode::Aurora => 600,
-            _ => 600, // Es / MeteorScatter / Unknown
+    /// A feed that sent reports in every note it was there for, and sends none now, is not silent by
+    /// chance: its server has stopped sending, though the connection stands.
+    fn stalled(&self, sort: usize, reports: [usize; 2], there: fn(Feeds) -> bool) -> bool {
+        let sent = |n: &&Note| there(n.feeds);
+        reports[sort] == 0
+            && self.notes.iter().filter(sent).count() >= self.cfg.min_notes
+            && self
+                .notes
+                .iter()
+                .filter(sent)
+                .all(|n| n.reports[sort] >= STEADY_FEED)
+    }
+
+    /// Can the operator's receiver hear? Anybody it decodes says so. Else it must have shown once
+    /// that it can, by a decode, sound or rig control, and have lost neither the sound nor the rig
+    /// control it had: what was never there is no sign. Call once per poll, and [`Self::judge`]
+    /// with no [`Listening`] when it cannot.
+    pub fn hears(&mut self, r: Receiver) -> bool {
+        let fresh = Heard {
+            radio: r.radio,
+            sound: false,
+            cat: false,
+            no_cat_yet: false,
+            decodes: false,
+            now: false,
+        };
+        let mut h = self.heard.filter(|h| h.radio == r.radio).unwrap_or(fresh);
+        let sound = r.level > NO_SOUND;
+        let decoded_before = h.decodes;
+        h.decodes |= r.decoded;
+        if !r.transmitting {
+            h.sound |= sound;
+            if r.cat_ok == Some(true) && !h.cat && h.no_cat_yet && !decoded_before {
+                // The radio was switched on only now, whatever the sound interface gave before:
+                // nothing up to here was listening.
+                self.listening = None;
+                self.notes.iter_mut().for_each(|n| n.listening = None);
+            }
+            h.cat |= r.cat_ok == Some(true);
+            h.no_cat_yet |= !h.cat && r.cat_ok == Some(false);
+            let lost = h.sound && !sound || h.cat && r.cat_ok == Some(false);
+            h.now = (h.sound || h.cat || h.decodes) && !lost;
         }
+        h.now |= r.decoded;
+        self.heard = Some(h);
+        h.now
+    }
+
+    /// The operator's receiver, when it is on `band`.
+    fn watched(&self, band: Band) -> Option<&Watch> {
+        self.listening.as_ref().filter(|w| w.what.band == band)
+    }
+
+    /// How the band's stations, counted by `count`, stand against their usual. `None` when nothing
+    /// says what it was like before; `early` takes the first few notes, or a time of hearing nobody,
+    /// for an answer.
+    #[allow(clippy::too_many_arguments)]
+    fn known(
+        &self,
+        s: &BandSignal,
+        count: fn(&Counts) -> Rates,
+        early: bool,
+        now: i64,
+        there: Now,
+        cfg: &OpeningConfig,
+    ) -> Option<Known> {
+        let r = count(&s.features.counts());
+        let others = |r: Rates| r.others(there.from);
+        let here = self.watched(s.band);
+        let of = |n: &Note| n.counts.get(&s.band).map(count).unwrap_or_default();
+        // The usual is what came before the recent half hour, as in `anomaly`: the middle figure of
+        // the notes. Until there are enough of those, the busiest of the first few.
+        let held_out = cfg.gap_bins as i64 * cfg.short_w;
+        let past = |f: &dyn Fn(&&Note) -> bool, rate: &dyn Fn(Rates) -> f32, enough: usize| {
+            let earlier = |age: i64| -> Vec<f32> {
+                let notes = self.notes.iter().filter(|n| now - n.at >= age);
+                notes.filter(f).map(|n| rate(of(n))).collect()
+            };
+            let old = earlier(held_out);
+            if old.len() >= cfg.min_notes {
+                return Some(Usual::of(&old, cfg));
+            }
+            let first = earlier(cfg.short_w);
+            (early && first.len() >= enough)
+                .then(|| Usual::of(&[first.into_iter().fold(0.0, f32::max)], cfg))
+        };
+        // A note that had every feed there is now, and one that is only just connected as
+        // well: its first reports would look like a rise over a time without it. (In a note that
+        // had more, only the reports `from` the sorts of feed there are now are counted.)
+        // Nor one in which a sort was connected and sent nothing from anywhere, while it sends from
+        // other bands now: it was mute. (Only from this band: an opening gives a silent feed its
+        // first reports.)
+        let minutes = cfg.short_w as f32 / 60.0;
+        let here_now = s.features.rates().others;
+        let sends = [0, 1].map(|k| {
+            let here = (here_now[k] * minutes).round() as usize;
+            there.from[k] && there.reports[k].saturating_sub(here) >= STEADY_FEED
+        });
+        let same_feeds = |n: &&Note| {
+            !n.feeds.lacks_any_of(there.feeds)
+                && !n.connected.lacks_any_of(there.connected)
+                && !(0..2).any(|k| sends[k] && n.reports[k] == 0)
+        };
+        let same_ears = |n: &&Note| here.is_some_and(|w| n.listening.as_ref() == Some(&w.what));
+        let own = past(&same_ears, &|r| r.heard, OWN_NOTES).or_else(|| {
+            here.is_some_and(|w| early && w.heard_nobody(now))
+                .then(|| Usual::silence(cfg))
+        });
+        // On a band you hear, a few reports of others are lost among what you decode: their figure
+        // strays by no less than yours.
+        let stray = own.map_or(0.0, |u| u.spread);
+        let feed = past(&same_feeds, &others, FEED_NOTES).map(|u| Usual {
+            spread: u.spread.max(stray),
+            ..u
+        });
+        Known::of(own, feed, there.from, r, &s.features, cfg)
+    }
+
+    /// Judge every band against its own usual and note what it is doing now. [`detect`] measured
+    /// the bands against the reports still held, which is not their usual (see [`Note`]); this
+    /// puts the tracker's own figures in, and classifies again. Call once per poll, before
+    /// [`Self::update`], with all the `spots` the signals were made from.
+    #[allow(clippy::too_many_arguments)]
+    pub fn judge(
+        &mut self,
+        now: i64,
+        spots: &[PathSpot],
+        me_call: &str,
+        connected: Feeds,
+        listening: Option<Listening>,
+        signals: Vec<BandSignal>,
+        wx: &SpaceWx,
+        cfg: &OpeningConfig,
+    ) -> Vec<BandSignal> {
+        let missed = now - self.judged_at.unwrap_or(now);
+        if !(-LATE_READER..0).contains(&missed) {
+            self.judged_at = Some(now);
+        }
+        if !(-LATE_READER..=cfg.short_w).contains(&missed) {
+            // The computer slept, or its clock was set. Nothing was heard for the whole of the
+            // window, and the notes are as old as the time Nexus has been awake since.
+            self.awake_since = now;
+            self.heard_until = self.heard_until.max(now - missed);
+            self.connected = [None; 3];
+            self.listening = None;
+            for n in &mut self.notes {
+                n.at += missed;
+            }
+            for b in self.before.values_mut() {
+                b.at += missed;
+            }
+            self.unseen = signals.iter().map(|s| s.band).collect();
+        }
+        let up = [connected.region, connected.rbn, connected.nodes];
+        if (1..3).any(|k| self.connected[k].is_some() && !up[k]) {
+            self.cluster_left = now;
+        }
+        for (since, up) in self.connected.iter_mut().zip(up) {
+            *since = up.then(|| since.unwrap_or(now));
+        }
+        while self.notes.front().is_some_and(|n| n.at <= now - cfg.base_w) {
+            self.notes.pop_front();
+        }
+        let reports = reports_of_others(spots, me_call, now, cfg);
+        if self.stalled(0, reports, |f| f.region) {
+            self.connected[0] = Some(now);
+        }
+        if self.stalled(1, reports, |f| f.rbn || f.nodes) {
+            self.connected[1] = self.connected[1].and(Some(now));
+            self.connected[2] = self.connected[2].and(Some(now));
+        }
+        let [region, rbn, nodes] = self
+            .connected
+            .map(|since| since.is_some_and(|s| now - s >= cfg.short_w));
+        let feeds = Feeds { region, rbn, nodes };
+        // A feed that is gone leaves its last reports behind for a short window. They are neither news
+        // nor part of the usual: only the sorts of feed that are there now count, then and now. A
+        // skimmer's report looks like a node's, so when one of the two goes, neither counts until
+        // what it left is out of the window.
+        let left = now < self.cluster_left.saturating_add(cfg.short_w);
+        let there = Now {
+            feeds,
+            connected,
+            from: [
+                connected.region,
+                (connected.rbn || connected.nodes) && !left,
+            ],
+            reports,
+        };
+        let feed_gap = self.notes.iter().any(|n| feeds.lacks_any_of(n.feeds));
+        if self.listening.as_ref().map(|w| &w.what) != listening.as_ref() {
+            self.listening = listening.map(|what| Watch {
+                what,
+                since: now,
+                heard: None,
+            });
+        }
+        if let Some(w) = &mut self.listening {
+            let hears =
+                |s: &BandSignal| s.band == w.what.band && s.features.counts().far.heard > 0.;
+            if w.heard.is_none() && signals.iter().any(hears) {
+                w.heard = Some(now);
+            }
+        }
+        let decodes = |b: Band| {
+            let on = |s: &&BandSignal| s.band == b;
+            let heard = |s: &BandSignal| s.features.counts().every.heard > 0.;
+            signals.iter().find(on).is_some_and(heard)
+        };
+        self.ears = if now < self.heard_until.saturating_add(cfg.short_w) {
+            Ears::default()
+        } else {
+            let own = self.listening.as_ref();
+            let own = own.filter(|w| now - w.since >= cfg.short_w && decodes(w.what.band));
+            Ears {
+                feeds: feeds.that_sent(reports, 1),
+                own: own.map(|w| w.what.clone()),
+            }
+        };
+        let awake = now >= self.awake_since.saturating_add(cfg.short_w);
+        let judged = signals
+            .iter()
+            .map(|s| {
+                let known = |count, early| self.known(s, count, early, now, there, cfg);
+                // News is a rise in the far stations over the first figures there are. The list goes
+                // by every station, and by the usual of two hours or none.
+                let (far, every) = (known(|c| c.far, true), known(|c| c.every, false));
+                // Seen at its usual for a whole window since the sleep, a rise is news again. Under
+                // the exit figure: one that opened meanwhile dips below the enter figure by chance.
+                if far.is_some_and(|k| k.z < cfg.z_close) && awake {
+                    self.unseen.remove(&s.band);
+                }
+                // Before that only what you hear yourself, on a band you heard to be empty.
+                let (known, every) = if self.unseen.contains(&s.band) {
+                    let empty = self.watched(s.band).is_some_and(|w| w.heard_nobody(now));
+                    let r = s.features.counts().far;
+                    let silence = empty.then(|| Usual::silence(cfg));
+                    let k = Known::of(silence, None, there.from, r, &s.features, cfg);
+                    (k.filter(|k| k.z >= cfg.z_open), None)
+                } else {
+                    (far, every)
+                };
+
+                let silence = Usual::silence(cfg);
+                let counts = s.features.counts();
+                let total = counts.every.all();
+                let busy = every.map_or(silence.z(total), |k| k.z);
+                let st = self.states.get(&s.band).filter(|st| st.open);
+                let (base, z) = match (st.and_then(|st| st.usual), known) {
+                    (Some(before), _) => (before.rate(), before.z(counts.far)),
+                    (None, Some(k)) => (k.usuals.rate(), k.z),
+                    // Not a measure of a rise: enough to be listed, no more.
+                    (None, None) => (silence.rate, busy.min(cfg.z_open)),
+                };
+                let mut f = s.features.clone();
+                f.rate_base = base;
+                f.anomaly_z = z;
+                let mut out = classify_signal(f, wx, cfg);
+                out.usual = known.map(|k| k.usuals);
+                out.rises = out.raw_open && known.is_some();
+                // Every station counts for the list, the near ones too.
+                if st.is_none_or(|st| st.usual.is_none()) {
+                    out.raw_open |= busy >= cfg.z_open && s.features.evidence(cfg);
+                }
+                out.own_rise = known.is_some_and(|k| k.own_z >= cfg.z_open);
+                out.feed_gap = feed_gap;
+                out.fresh = s.features.evidence_is_fresh(cfg);
+                out.active = silence.z(total) >= cfg.z_open && s.features.evidence(cfg);
+                let f = &out.features;
+                out.warm = match st.map(|st| st.usual.is_some()) {
+                    // An opening on VHF ends with its distances: the local traffic it drew in
+                    // stays, and is no opening.
+                    Some(true) => {
+                        out.warm
+                            && (!s.band.is_vhf()
+                                || f.unique_far_short_dx >= 1
+                                || f.unique_near_short_dx_rx >= 1)
+                    }
+                    Some(false) => silence.z(total) >= cfg.z_close && f.evidence(cfg),
+                    None => out.warm,
+                };
+                if known.is_none() && feed_gap {
+                    out.raw_open = false;
+                }
+                out
+            })
+            .collect();
+
+        if self.notes.back().is_none_or(|n| now - n.at >= cfg.short_w) {
+            self.notes.push_back(Note {
+                at: now,
+                feeds,
+                connected,
+                reports,
+                listening: self
+                    .listening
+                    .as_ref()
+                    .filter(|w| now - w.since >= cfg.short_w)
+                    .map(|w| w.what.clone()),
+                counts: signals
+                    .iter()
+                    .map(|s| (s.band, s.features.counts()))
+                    .collect(),
+            });
+        }
+        judged
     }
 
     /// Advance the state machine one window and return events for all OPEN bands.
     pub fn update(&mut self, now: i64, signals: &[BandSignal]) -> Vec<OpeningEvent> {
         let cfg = self.cfg.clone();
         let start = *self.start_time.get_or_insert(now);
-        // Within the grace window, z is not yet trustworthy (partial baseline), so
-        // openings are seeded silently rather than alerted.
-        let in_grace = now < start + cfg.base_w;
+        // What is found open in this time may have been open before Nexus started: it is logged.
+        let starting = now < start + cfg.base_w;
 
         // Union of bands seen this window and bands we already track (so an
         // open band that vanishes from the feed still ages toward exit).
@@ -1259,84 +2148,114 @@ impl OpeningTracker {
         let mut bands: std::collections::BTreeSet<Band> = by_band.keys().copied().collect();
         bands.extend(self.states.keys().copied());
 
+        // The usual was noted with every feed there was in the last two hours. (One that sends next
+        // to nothing is not missed.)
+        let feeds = self.notes.iter().fold(Feeds::default(), |all, n| {
+            all.and_also(n.feeds.that_sent(n.reports, STEADY_FEED))
+        });
         let mut events = Vec::new();
         for band in bands {
             let sig = by_band.get(&band);
             let raw_open = sig.map(|s| s.raw_open).unwrap_or(false);
+            let rises = sig.map(|s| s.rises).unwrap_or(false);
             let warm = sig.map(|s| s.warm).unwrap_or(false);
+            let usual = sig.and_then(|s| s.usual);
+            let feed_gap = sig.map(|s| s.feed_gap).unwrap_or(false);
             let mode = sig.map(|s| s.mode).unwrap_or(PropMode::Unknown);
             let confidence = sig.map(|s| s.confidence).unwrap_or(0.0);
             let features = sig
                 .map(|s| s.features.clone())
                 .unwrap_or_else(|| BandFeatures::empty(band));
 
-            let st = self.states.entry(band).or_insert(OpeningState {
-                open: false,
-                open_windows: 0,
-                closed_windows: 0,
-                onset_time: now,
-                onset_known: false,
-                mode,
-                peak_z: 0.0,
-                peak_km: 0.0,
-                peak_stations: 0,
-                peak_bearing_deg: 0.0,
-            });
+            let st = self
+                .states
+                .entry(band)
+                .or_insert_with(|| OpeningState::closed(now, mode));
+            let plain = st.open && st.usual.is_none();
 
-            // Update the consecutive-window counters.
-            if raw_open {
+            // Count the consecutive windows; a warm one holds the count.
+            if rises {
                 st.open_windows = st.open_windows.saturating_add(1);
-                st.closed_windows = 0;
-            } else if warm {
-                // Hold: neither opening nor closing.
-                st.closed_windows = 0;
-            } else {
-                st.closed_windows = st.closed_windows.saturating_add(1);
+            } else if !(warm || (st.open && feed_gap)) {
+                st.open_windows = 0;
+            }
+            // A band listed only minutes ago may have come on the list with the first reports of the
+            // very rise.
+            if plain {
+                let just_listed = now - st.onset_time <= cfg.short_w;
+                st.settled |= usual.is_some() && (!rises || just_listed);
+            }
+            // Or it was a feed's first reports that listed it, and the operator's own decodes rise.
+            let settled = st.settled || sig.is_some_and(|s| s.own_rise);
+            // Only a rise over a known usual counts, and one straight after another.
+            if usual.is_none() || (plain && !(rises && settled)) {
                 st.open_windows = 0;
             }
 
-            let mut is_new = false;
-            if !st.open {
-                if in_grace && raw_open {
-                    // Seed a pre-existing opening silently (onset unknown).
-                    st.open = true;
-                    st.onset_time = now;
-                    st.onset_known = false;
-                    st.mode = mode;
-                    st.peak_z = 0.0;
-                    st.peak_km = 0.0;
-                    st.peak_stations = 0;
-                    st.peak_bearing_deg = 0.0;
-                } else if !in_grace && st.open_windows >= cfg.enter_windows {
-                    // Genuine in-session onset → alert once.
-                    st.open = true;
-                    st.onset_time = now;
-                    st.onset_known = true;
-                    st.mode = mode;
-                    st.peak_z = 0.0;
-                    st.peak_km = 0.0;
-                    st.peak_stations = 0;
-                    st.peak_bearing_deg = 0.0;
-                    is_new = true;
+            let fresh = sig.is_some_and(|s| s.fresh);
+            let rose = usual.is_some() && fresh && st.open_windows >= cfg.enter_windows;
+            let begins = !st.open || (plain && rose);
+            let listed = usual.is_none() || !rises;
+            if begins && raw_open && (listed || rose) {
+                // A rise over the known usual is a genuine in-session onset → alert once. Anything
+                // else is listed silently, onset unknown. (What was listed plainly before a rise was
+                // the band's usual, not an opening, so nothing of it is kept.)
+                let onset_known = !listed;
+                let usual = usual.filter(|_| !listed);
+                if let Some(usual) = usual {
+                    let own = self.listening.as_ref().map(|w| &w.what);
+                    let decodes = features.counts().every.heard > 0.;
+                    let own = own.filter(|w| w.band == band && decodes).cloned();
+                    let ears = Ears { feeds, own };
+                    let at = now;
+                    // One soon after another: the notes hold the first, so what was before that
+                    // stands.
+                    let before = self.before.entry(band);
+                    before.or_insert(Before { usual, ears, at });
                 }
-            } else {
-                // Already open — close after the exit count AND min dwell, or once
-                // the hard max-dwell backstop is hit (so a perpetually-"warm" band
-                // can't pin the latch forever).
-                let age = now - st.onset_time;
-                let dwell_ok = age >= Self::min_dwell(st.mode);
-                let max_hit = age >= cfg.max_dwell_secs;
-                if (st.closed_windows >= cfg.exit_windows && dwell_ok) || max_hit {
-                    st.open = false;
-                    st.open_windows = 0;
-                    st.closed_windows = 0;
+                *st = OpeningState {
+                    open: true,
+                    open_windows: st.open_windows,
+                    onset_known,
+                    usual,
+                    journal: starting || onset_known,
+                    ..OpeningState::closed(now, mode)
+                };
+            }
+
+            // Carried while stations of the last short window show it. An opening they left needs as
+            // much to come back as to open.
+            let plain = st.usual.is_none();
+            let holds = raw_open || (warm && (plain || st.carried));
+            st.carried = st.open && fresh && holds;
+            if st.carried {
+                st.last_report = features.newest.unwrap_or(now);
+            }
+            if st.carried || (plain && holds) {
+                st.alive_at = now;
+            }
+            // An opening that eased back to what the band had before is listed as such a band is.
+            let eased = st.open && !plain && !st.carried && fresh && sig.is_some_and(|s| s.active);
+            // It is over after `QUIET` without anything to keep it open; there is no other time
+            // limit. A silent feed says nothing either way.
+            if st.open && !feed_gap && now - st.alive_at >= QUIET {
+                st.open = false;
+                st.open_windows = 0;
+                if st.journal {
                     // Journal the completed episode for the openings log.
                     let ep = Self::episode_of(band, st, now);
                     self.closed.push(ep);
                 }
+                if eased {
+                    *st = OpeningState {
+                        open: true,
+                        settled: true,
+                        ..OpeningState::closed(now, mode)
+                    };
+                }
             }
 
-            if st.open {
+            if st.carried {
                 // Track episode peaks (an honest "how good did it get" summary) and
                 // keep the latched mode current with the latest confident
                 // classification — the logged mode matches what the UI showed.
@@ -1353,31 +2272,68 @@ impl OpeningTracker {
                 }
             }
 
-            if st.open {
-                events.push(OpeningEvent {
+            // "No more than usual" is known of a band that opened only when it is heard with all it
+            // was heard with before that, and is down to what it was then. (The notes of two hours
+            // hold the opening.)
+            if let Some(b) = self.before.get_mut(&band).filter(|_| st.open && !plain) {
+                b.at = now;
+            }
+            self.before.retain(|_, b| now - b.at < cfg.base_w);
+            let not_known = self.before.get(&band).is_some_and(|b| {
+                self.ears.lack_any_of(&b.ears) || b.usual.z(features.counts().far) >= cfg.z_close
+            });
+            if st.carried || eased {
+                let onset_known = st.onset_known && !eased;
+                let event = OpeningEvent {
                     band,
                     open: true,
-                    is_new,
-                    onset_secs: if st.onset_known {
+                    is_new: onset_known && now - st.onset_time < cfg.short_w,
+                    onset_secs: if onset_known {
                         (now - st.onset_time).max(0)
                     } else {
                         0
                     },
+                    opened_utc: onset_known.then_some(st.onset_time),
                     mode: if mode == PropMode::Unknown {
                         st.mode
                     } else {
                         mode
                     },
                     confidence,
+                    standing: (plain || eased).then_some(match usual {
+                        None => Standing::Unknown,
+                        Some(_) if !eased && features.anomaly_z >= cfg.z_open => Standing::Above,
+                        _ if not_known => Standing::Unknown,
+                        Some(_) => Standing::Usual,
+                    }),
                     features,
+                };
+                st.shown = Some((now, event.clone()));
+                events.push(event);
+            } else if let Some((_, last)) = st
+                .shown
+                .as_ref()
+                .filter(|(at, _)| (-LATE_READER..KEPT_ON_LIST).contains(&(now - at)))
+            {
+                // Listed on as it last was, and said to be quiet.
+                events.push(OpeningEvent {
+                    is_new: false,
+                    onset_secs: last.opened_utc.map_or(0, |at| (now - at).max(0)),
+                    standing: Some(Standing::Quiet),
+                    ..last.clone()
                 });
             }
         }
 
+        let quiet = |e: &OpeningEvent| e.standing == Some(Standing::Quiet);
         events.sort_by(|a, b| {
-            b.confidence
-                .partial_cmp(&a.confidence)
-                .unwrap_or(std::cmp::Ordering::Equal)
+            quiet(a)
+                .cmp(&quiet(b))
+                .then_with(|| {
+                    b.confidence
+                        .partial_cmp(&a.confidence)
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                })
                 // Deterministic final tiebreak: higher band first, the better DX bet.
                 .then_with(|| b.band.cmp(&a.band))
         });
@@ -1726,9 +2682,73 @@ mod tests {
             mode,
             confidence: 0.8,
             raw_open: true,
+            rises: true,
             warm: true,
+            usual: Some(Usuals::default()),
+            own_rise: false,
+            feed_gap: false,
+            fresh: true,
+            active: true,
         }
     }
+    /// A rise whose stations are from earlier is none: it opens nothing, and the log gets nothing.
+    #[test]
+    fn a_rise_needs_stations_of_the_last_ten_minutes() {
+        for fresh in [true, false] {
+            let mut tr = OpeningTracker::default();
+            tr.update(NOW, &[closed_sig(Band::B20)]);
+            for k in 0..4 {
+                let sig = BandSignal {
+                    fresh,
+                    ..open_sig(Band::B20, PropMode::F2)
+                };
+                let at = NOW + tr.cfg.base_w + 60 * k;
+                assert_eq!(!tr.update(at, &[sig]).is_empty(), fresh && k > 0);
+            }
+            assert_eq!(tr.close_all(NOW + 9000).len(), usize::from(fresh));
+        }
+    }
+
+    /// After a sleep the feeds are only just back, whatever they say of their connection: the first
+    /// note had none of them for the whole of its window.
+    #[test]
+    fn after_a_wake_no_feed_counts_as_settled_at_once() {
+        let (mut t, cfg) = (OpeningTracker::default(), OpeningConfig::default());
+        let up = Feeds {
+            region: true,
+            rbn: true,
+            nodes: true,
+        };
+        let mut poll = |now| {
+            t.judge(
+                now,
+                &[],
+                "N0CALL",
+                up,
+                None,
+                vec![],
+                &SpaceWx::default(),
+                &cfg,
+            );
+            t.notes.back().map(|n| (n.at, n.feeds))
+        };
+        for k in 0..20 {
+            poll(NOW + 60 * k);
+        }
+        let mut awake = |minutes: i64| {
+            let at = NOW + 6 * 3600 + 60 * minutes;
+            (poll(at), at)
+        };
+        awake(0);
+        let (note, at) = awake(1);
+        assert_eq!(note, Some((at, Feeds::default())));
+        for k in 2..11 {
+            awake(k);
+        }
+        let (note, at) = awake(11);
+        assert_eq!(note, Some((at, up)), "control");
+    }
+
     fn closed_sig(band: Band) -> BandSignal {
         let f = BandFeatures::empty(band);
         BandSignal {
@@ -1737,12 +2757,18 @@ mod tests {
             mode: PropMode::Unknown,
             confidence: 0.0,
             raw_open: false,
+            rises: false,
             warm: false,
+            usual: Some(Usuals::default()),
+            own_rise: false,
+            feed_gap: false,
+            fresh: true,
+            active: false,
         }
     }
 
-    // The startup grace window = base_w (default 7200s); genuine in-session
-    // onsets must occur AFTER it to alert.
+    // The first `base_w` after a start (default 7200s): what is found open in it goes to the log
+    // with its start unknown.
     const GRACE: i64 = 7200;
 
     #[test]
@@ -1767,12 +2793,32 @@ mod tests {
         assert!(e3[0].onset_secs >= 600);
     }
 
+    /// Nine figures that lie close together do not make a small rise news: half as much again is the
+    /// least, and at low rates more, because there chance alone doubles a count.
+    #[test]
+    fn a_rise_is_news_from_half_as_much_again() {
+        let cfg = OpeningConfig::default();
+        let busy = Usual::of(&[200.0, 201.0, 199.0, 200.0, 200.0], &cfg);
+        assert!(busy.z(290.0) < cfg.z_open);
+        assert!(busy.z(301.0) >= cfg.z_open);
+        let thin = Usual::of(&[0.5; 9], &cfg);
+        assert!(thin.z(1.5) < cfg.z_open, "15 reports in ten minutes, not 5");
+        assert!(thin.z(3.0) >= cfg.z_open);
+        let dead = Usual::of(&[0.0; 9], &cfg);
+        assert!(dead.z(0.2) >= cfg.z_open);
+    }
+
     #[test]
     fn cold_start_seeds_open_band_without_alert() {
         let mut t = OpeningTracker::default();
-        // The very first update sees an already-open band (within grace) → seeded
+        // The very first update sees an already-open band, whose usual nobody knows → seeded
         // open, no is_new, and onset reported as unknown (0).
-        let e = t.update(NOW, &[open_sig(Band::B6, PropMode::SporadicE)]);
+        let open = BandSignal {
+            usual: None,
+            rises: false,
+            ..open_sig(Band::B6, PropMode::SporadicE)
+        };
+        let e = t.update(NOW, &[open]);
         assert_eq!(e.len(), 1, "still reported as open");
         assert!(e[0].open);
         assert!(
@@ -1783,33 +2829,35 @@ mod tests {
     }
 
     #[test]
-    fn onset_within_grace_does_not_alert() {
-        let mut t = OpeningTracker::default();
-        t.update(NOW, &[closed_sig(Band::B6)]);
-        // Two consecutive raw-open windows but still INSIDE the grace window →
-        // seeded silently, never is_new (avoids startup carpet-alerting).
-        t.update(NOW + 600, &[open_sig(Band::B6, PropMode::SporadicE)]);
-        let e = t.update(NOW + 1200, &[open_sig(Band::B6, PropMode::SporadicE)]);
-        assert!(e[0].open, "seeded open during grace");
-        assert!(!e[0].is_new, "no alert inside the grace window");
+    fn soon_after_a_start_only_a_rise_over_a_known_usual_alerts() {
+        for known in [true, false] {
+            let mut t = OpeningTracker::default();
+            t.update(NOW, &[closed_sig(Band::B6)]);
+            let sig = open_sig(Band::B6, PropMode::SporadicE);
+            let sig = BandSignal {
+                usual: sig.usual.filter(|_| known),
+                rises: known,
+                ..sig
+            };
+            t.update(NOW + 600, std::slice::from_ref(&sig));
+            let e = t.update(NOW + 1200, &[sig]);
+            assert!(e[0].open, "listed either way");
+            assert_eq!(e[0].is_new, known, "seeded silently, never is_new");
+        }
     }
 
     #[test]
-    fn tracker_closes_after_exit_windows_and_dwell() {
+    fn tracker_closes_once_its_stations_are_gone() {
         let mut t = OpeningTracker::default();
         let g = NOW + GRACE;
         t.update(NOW, &[closed_sig(Band::B6)]);
         t.update(g, &[open_sig(Band::B6, PropMode::SporadicE)]);
         let e = t.update(g + 600, &[open_sig(Band::B6, PropMode::SporadicE)]);
         assert!(e[0].open && e[0].is_new);
-        // Now go cold for exit_windows(3) updates, past the Es min dwell (600s).
         t.update(g + 1200, &[closed_sig(Band::B6)]);
         t.update(g + 1800, &[closed_sig(Band::B6)]);
         let e_end = t.update(g + 2400, &[closed_sig(Band::B6)]);
-        assert!(
-            e_end.is_empty(),
-            "should have closed after exit windows + dwell"
-        );
+        assert!(e_end.is_empty(), "should have closed");
     }
 
     #[test]
@@ -2070,8 +3118,27 @@ mod tests {
             far_far("G3XYZ", "IO91", "DL1AAA", "JN58", Band::B6, 12), // reciprocal
             far_far("F5ABC", "JN12", "DL1AAA", "JN58", Band::B6, 14), // one-way only
         ];
-        assert_eq!(reciprocity_regional(&spots, NOW, 7200), 1);
+        assert_eq!(reciprocity_regional(&spots, ME, NOW, 7200), 1);
         assert_eq!(reciprocity(&spots, ME, NOW, 7200), 0);
+    }
+
+    /// Own decodes write the operator's call as they sign it, the live feed writes its slash as a
+    /// dot. They are one station in the census, and hearing each other is one two-way pair.
+    #[test]
+    fn an_operator_with_a_slash_is_one_station_in_the_census() {
+        let count = |me: &str, fed: &str| {
+            let spots = [
+                far_far(fed, ME_GRID, "DL1AAA", "JN58", Band::B20, 10),
+                far_far("DL1AAA", "JN58", me, ME_GRID, Band::B20, 12),
+                far_far("DL1AAA", "JN58", fed, ME_GRID, Band::B20, 14),
+            ];
+            let bs: Vec<&PathSpot> = spots.iter().collect();
+            let bf = band_features(Band::B20, &bs, me, ME_GRID, NOW, &OpeningConfig::default());
+            (bf.unique_stations, bf.reciprocal_pairs_regional)
+        };
+        assert_eq!(count("KD9TAW", "KD9TAW"), (2, 1));
+        assert_eq!(count("KD9TAW/P", "KD9TAW.P"), (2, 1));
+        assert_eq!(count("VE3/KD9TAW", "VE3.KD9TAW"), (2, 1));
     }
 
     #[test]
@@ -2835,7 +3902,13 @@ mod tests {
             mode,
             confidence: 0.8,
             raw_open: true,
+            rises: true,
             warm: false,
+            usual: Some(Usuals::default()),
+            own_rise: false,
+            feed_gap: false,
+            fresh: true,
+            active: true,
         }
     }
 
@@ -2861,8 +3934,8 @@ mod tests {
             9_200,
             &[open_sig_peaks(Band::B2, PropMode::Tropo, 5.0, 1500.0, 1)],
         );
-        // Three consecutive closed windows past min-dwell → close + journal.
-        for t in [9_800, 10_400, 11_000] {
+        // QUIET with nothing → close + journal.
+        for t in [9_800, 10_400, 11_000, 11_600, 12_200] {
             tr.update(t, &[]);
         }
         let eps = tr.drain_closed();
@@ -2871,13 +3944,209 @@ mod tests {
         assert_eq!(ep.band, "2m");
         assert_eq!(ep.mode, "Tropo");
         assert_eq!(ep.started_utc, 8_600);
-        assert_eq!(ep.ended_utc, 11_000);
-        assert_eq!(ep.duration_secs, 2_400);
+        // It ended with its last stations, not when the tracker had waited long enough.
+        assert_eq!(ep.ended_utc, 9_200);
+        assert_eq!(ep.duration_secs, 600);
         assert!(ep.onset_known);
         assert_eq!(ep.peak_z, 6.0, "peak z, not the dying window's");
         assert_eq!(ep.max_km, 1500.0, "longest path over the whole episode");
         assert_eq!(ep.octant, "NE");
         assert!(tr.drain_closed().is_empty(), "drain empties the journal");
+    }
+
+    /// An opening its stations left is not listed again for a report or two: it takes what an
+    /// opening takes. While they are there, a weaker window keeps it.
+    #[test]
+    fn an_opening_its_stations_left_needs_as_much_to_come_back() {
+        let mut tr = OpeningTracker::new(OpeningConfig::default());
+        let strong = open_sig_peaks(Band::B20, PropMode::F2, 5.0, 7_000.0, 4);
+        let weak = BandSignal {
+            raw_open: false,
+            rises: false,
+            warm: true,
+            active: false,
+            ..strong.clone()
+        };
+        tr.update(0, &[]);
+        let mut listed = |t: i64, s: &[BandSignal]| !tr.update(t, s).is_empty();
+        assert!(!listed(8_000, std::slice::from_ref(&strong)));
+        assert!(listed(8_600, std::slice::from_ref(&strong)));
+        assert!(listed(9_200, std::slice::from_ref(&weak)), "it is there");
+        assert!(!listed(9_800, &[]), "they left");
+        assert!(!listed(10_400, std::slice::from_ref(&weak)));
+        assert!(listed(11_000, std::slice::from_ref(&strong)), "it is back");
+    }
+
+    /// What is said of a band that was open at the start changes with what is known of its usual.
+    #[test]
+    fn a_plainly_listed_band_says_how_it_stands_against_its_usual() {
+        let mut tr = OpeningTracker::new(OpeningConfig::default());
+        let known = open_sig_peaks(Band::B20, PropMode::F2, 5.0, 7_000.0, 4);
+        let mut unknown = known.clone();
+        unknown.usual = None;
+        let mut usual = known.clone();
+        usual.features.anomaly_z = 0.5;
+        let mut standing = |t: i64, s: &BandSignal| {
+            let events = tr.update(t, std::slice::from_ref(s));
+            assert!(events.len() == 1 && !events[0].is_new, "at {t}");
+            events[0].standing
+        };
+        assert_eq!(standing(0, &unknown), Some(Standing::Unknown));
+        assert_eq!(standing(8_000, &known), Some(Standing::Above));
+        assert_eq!(standing(8_600, &usual), Some(Standing::Usual));
+        // Over the exit figure and under the enter figure is no rise.
+        usual.features.anomaly_z = 3.0;
+        assert_eq!(standing(8_900, &usual), Some(Standing::Usual));
+        assert_eq!(standing(9_200, &unknown), Some(Standing::Unknown));
+    }
+
+    /// A note counts my own decodes only once I have been on the band for the whole of its window.
+    #[test]
+    fn a_note_knows_the_band_i_was_on_for_its_whole_window() {
+        let cfg = OpeningConfig::default();
+        let mut tr = OpeningTracker::new(cfg.clone());
+        let on = |band| Listening {
+            band,
+            mode: "FT8".into(),
+        };
+        for (at, band) in [
+            (0, Band::B20),
+            (600, Band::B20),
+            (900, Band::B6),
+            (1_200, Band::B6),
+            (1_800, Band::B6),
+            (2_340, Band::B6),
+            // Asleep for an hour and fifty minutes: a minute after it nothing has been heard for ten.
+            (9_000, Band::B6),
+            (9_060, Band::B6),
+        ] {
+            tr.judge(
+                at,
+                &[],
+                "KD9TAW",
+                Feeds::default(),
+                Some(on(band)),
+                vec![],
+                &SpaceWx::default(),
+                &cfg,
+            );
+        }
+        let heard: Vec<_> = tr
+            .notes
+            .iter()
+            .map(|n| (n.at, n.listening.clone()))
+            .collect();
+        // The notes from before the sleep moved with it.
+        assert_eq!(
+            heard,
+            [
+                (6_660, None),
+                (7_260, Some(on(Band::B20))),
+                (7_860, None),
+                (8_460, Some(on(Band::B6))),
+                (9_060, None)
+            ]
+        );
+    }
+
+    /// A clock set back moves the notes with it, or none would be written until it is where it was;
+    /// a window that is judged a little late moves nothing.
+    #[test]
+    fn a_clock_set_back_takes_the_notes_with_it_and_a_late_window_does_not() {
+        let cfg = OpeningConfig::default();
+        let mut tr = OpeningTracker::new(cfg.clone());
+        let mut judge = |at: i64| {
+            let (feeds, wx) = (Feeds::default(), SpaceWx::default());
+            tr.judge(at, &[], "KD9TAW", feeds, None, vec![], &wx, &cfg);
+            let notes: Vec<i64> = tr.notes.iter().map(|n| n.at).collect();
+            (tr.judged_at, notes)
+        };
+        judge(10_000);
+        judge(10_600);
+        assert_eq!(judge(10_480), (Some(10_600), vec![10_000, 10_600]));
+        assert_eq!(judge(7_000), (Some(7_000), vec![6_400, 7_000]));
+        assert_eq!(judge(7_600), (Some(7_600), vec![6_400, 7_000, 7_600]));
+    }
+
+    /// Every feed counts: a note that had one there is not now cannot say what is usual without it.
+    #[test]
+    fn a_lost_feed_is_missed_whichever_it_is() {
+        let none = Feeds::default();
+        let one = [
+            Feeds {
+                region: true,
+                ..none
+            },
+            Feeds { rbn: true, ..none },
+            Feeds {
+                nodes: true,
+                ..none
+            },
+        ];
+        for f in one {
+            assert!(none.lacks_any_of(f), "{f:?}");
+            assert!(!f.lacks_any_of(f) && !f.lacks_any_of(none), "{f:?}");
+        }
+    }
+
+    /// Only a feed with several reports in every note is broken when it sends none: a thin one is
+    /// silent for ten minutes by chance.
+    #[test]
+    fn only_a_steady_feed_counts_as_stalled() {
+        for (sent, stalled) in [(1, false), (4, false), (5, true)] {
+            for sort in [0, 1] {
+                let mut tr = OpeningTracker::default();
+                for k in 0..6 {
+                    tr.notes.push_back(Note {
+                        at: k * 600,
+                        feeds: Feeds {
+                            region: true,
+                            rbn: true,
+                            nodes: false,
+                        },
+                        connected: Feeds::default(),
+                        reports: [sent; 2],
+                        listening: None,
+                        counts: HashMap::new(),
+                    });
+                }
+                let there = |f: Feeds| f.region || f.rbn;
+                assert_eq!(tr.stalled(sort, [0; 2], there), stalled, "{sent} each");
+                assert!(!tr.stalled(sort, [1; 2], there), "it sends");
+            }
+        }
+    }
+
+    /// A row outlives the stations that carried it by ten minutes, says so, and is then gone; a clock
+    /// set back does not keep it.
+    #[test]
+    fn a_row_stays_ten_minutes_without_its_stations_and_says_so() {
+        let strong = open_sig_peaks(Band::B6, PropMode::SporadicE, 5.0, 1_400.0, 4);
+        let mut tr = OpeningTracker::new(OpeningConfig::default());
+        tr.update(0, &[]);
+        tr.update(8_000, std::slice::from_ref(&strong));
+        let on = tr.update(8_060, std::slice::from_ref(&strong));
+        assert!(on[0].is_new && on[0].standing.is_none(), "control");
+        for t in [8_120, 8_659] {
+            let row = tr.update(t, &[]);
+            assert_eq!(row.len(), 1, "at {t}");
+            assert_eq!(row[0].standing, Some(Standing::Quiet));
+            assert!(!row[0].is_new);
+            assert_eq!(row[0].onset_secs, t - 8_060);
+            assert_eq!(row[0].features.unique_far_tx, 4);
+        }
+        assert!(tr.update(8_660, &[]).is_empty());
+        assert_eq!(tr.update(8_700, std::slice::from_ref(&strong)).len(), 1);
+        assert!(tr.update(8_700 - 3_600, &[]).is_empty(), "clock set back");
+        // What stations carry now comes before what they left.
+        let mut other = strong.clone();
+        other.band = Band::B2;
+        other.confidence = 0.1;
+        tr.update(9_000, std::slice::from_ref(&strong));
+        tr.update(9_060, std::slice::from_ref(&other));
+        let both = tr.update(9_120, std::slice::from_ref(&other));
+        let bands: Vec<_> = both.iter().map(|e| e.band).collect();
+        assert_eq!(bands, [Band::B2, Band::B6]);
     }
 
     #[test]

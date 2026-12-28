@@ -954,6 +954,17 @@ impl HotIndex {
         self.by_base.get(&base)?.iter().map(|r| r.when).max()
     }
 
+    /// `call`'s station is worked on `band`, in any mode, from the place this call is signed from:
+    /// `W6A/P` in the log answers for `W6A`, and `KH6/K1ABC` does not for `K1ABC`, which another
+    /// contact could still confirm for its own entity.
+    pub fn worked_on_band(&self, call: &str, band: &str) -> bool {
+        let place = place_of(call);
+        self.by_base.get(&base_call(call)).is_some_and(|rows| {
+            rows.iter()
+                .any(|r| r.place == place && self.bands.name(r.band).eq_ignore_ascii_case(band))
+        })
+    }
+
     /// B4, call scope: `call_upper` (a call, ASCII upper-cased) is in the log.
     pub fn worked_call(&self, call_upper: &str) -> bool {
         self.calls.contains(call_upper)
@@ -2351,5 +2362,26 @@ mod tests {
         only.add(QsoRecord::clone(&log.records()[0]));
         assert_eq!(HotIndex::build(&only, &Keys).newest_grid("W1AW"), None);
         assert_eq!(from_rows.newest_grid("W1AW").as_deref(), Some("EM12"));
+    }
+
+    /// Worked on this band is the station signing from this place (#752): `/P`, `/M` and `/QRP` are the
+    /// home station, in the log or on the air, and a prefix is another place.
+    #[test]
+    fn a_portable_station_is_worked_on_a_band_as_its_home_call() {
+        let mut log = Logbook::new();
+        for (call, band) in [("W1AW/P", "20m"), ("K1ABC", "40m"), ("KH6/N0XYZ", "20m")] {
+            let mut r = row("W1AW", band, None, 0);
+            r.call = call.into();
+            log.add(r);
+        }
+        let hot = HotIndex::build(&log, &Keys);
+        for call in ["W1AW", "W1AW/P", "W1AW/M", "w1aw/qrp"] {
+            assert!(hot.worked_on_band(call, "20m"), "{call} on 20 m");
+            assert!(!hot.worked_on_band(call, "40m"), "{call}: not on 40 m");
+        }
+        assert!(hot.worked_on_band("K1ABC/P", "40m"), "/P on the air");
+        assert!(!hot.worked_on_band("K1ABC/P", "20m"));
+        assert!(!hot.worked_on_band("N0XYZ", "20m"), "worked from Hawaii");
+        assert!(hot.worked_on_band("KH6/N0XYZ", "20m"));
     }
 }

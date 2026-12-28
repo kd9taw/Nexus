@@ -11,6 +11,10 @@
 //! 11 segments; trailing fields are ADIF **DXCC numbers**, NOT regions; the
 //! **frequency is NOT in the topic** — it's payload-only):
 //! `pskr/filter/v2/{band}/{mode}/{txCall}/{rxCall}/{txGrid}/{rxGrid}/{txDxcc}/{rxDxcc}`
+//! A `/` in a callsign is written as `.` in the topic (DL1AA/P is `DL1AA.P`), in a subscription
+//! too. A [`PathSpot`] keeps the topic's spelling, and its country is worked out from that: with the
+//! slash, the country rules would read an ending such as /SDR or /U as a place. Getting Out puts the
+//! slash back in the calls it names, and [`PathSpot::side`] knows the operator's own call either way.
 
 use crate::model::{Band, PathSpot};
 use std::collections::VecDeque;
@@ -90,9 +94,10 @@ pub const REGION_SPOT_CAP: usize = 60_000;
 
 /// MQTT topic filters for the operator's own paths: "who hears me" (we're the
 /// sender) and "who I hear" (we're the receiver). `#` matches the trailing topic
-/// levels so it's robust to PSK Reporter schema tweaks.
+/// levels so it's robust to PSK Reporter schema tweaks. A slash call is asked for as the feed
+/// writes it: with the slash it would be two topic levels, which no report matches.
 pub fn mqtt_topics(mycall: &str) -> Vec<String> {
-    let c = mycall.trim().to_ascii_uppercase();
+    let c = topic_call(mycall.trim());
     vec![
         format!("pskr/filter/v2/+/+/{c}/#"), // sender == me  → who heard me
         format!("pskr/filter/v2/+/+/+/{c}/#"), // receiver == me → who I hear
@@ -223,6 +228,11 @@ impl SeenReports {
     }
 }
 
+/// A callsign as the feed's topics write it.
+fn topic_call(call: &str) -> String {
+    call.to_ascii_uppercase().replace('/', ".")
+}
+
 fn non_empty(s: &str) -> Option<String> {
     let s = s.trim();
     if s.is_empty() {
@@ -311,6 +321,87 @@ mod tests {
         let t = mqtt_topics("kd9taw");
         assert_eq!(t[0], "pskr/filter/v2/+/+/KD9TAW/#"); // who heard me (sender slot)
         assert_eq!(t[1], "pskr/filter/v2/+/+/+/KD9TAW/#"); // who I hear (receiver slot)
+    }
+
+    /// A report in the form the feed sent one with a slash call on 27 Dec 2026: the topic writes the
+    /// slash as a dot, the payload keeps it. The calls are made up (`tx`, `rx` as the payload spells
+    /// them) and the locators cut short.
+    fn sent(tx: &str, rx: &str) -> (String, String) {
+        let dotted = |c: &str| c.replace('/', ".");
+        (
+            format!(
+                "pskr/filter/v2/30m/CW/{}/{}/JN55/JO11/248/209",
+                dotted(tx),
+                dotted(rx)
+            ),
+            format!(
+                r#"{{"sq":76394270298,"f":10129500,"md":"CW","rp":3,"t":1798369599,"t_tx":1798369599,"sc":"{tx}","sl":"JN55","rc":"{rx}","rl":"JO11","sa":248,"ra":209,"b":"30m"}}"#
+            ),
+        )
+    }
+
+    /// The country of a slash call is worked out from the call as the topic writes it. With the slash
+    /// back, the country rules would read these endings as places: SDR as Sweden, RE and U as Russia,
+    /// one letter as none. Getting Out still shows each station as it signs.
+    #[test]
+    fn a_slash_call_from_the_feed_keeps_its_country() {
+        for (call, country) in [
+            ("LA1AA/SDR", "Norway"),
+            ("F4AAA/SDR", "France"),
+            ("DL5AAA/SDR", "Fed. Rep. of Germany"),
+            ("HB9AAA/RE", "Switzerland"),
+            ("F4AAA/U", "France"),
+            ("KX4AA/T", "United States"),
+            ("IW5AAA/S", "Italy"),
+            ("OE3AAA/Q", "Austria"),
+            ("IZ3AAA/B", "Italy"),
+            ("VP2V/N3A", "British Virgin Islands"),
+            ("DL1AA/P", "Fed. Rep. of Germany"),
+        ] {
+            let read = |tx: &str, rx: &str| {
+                let (topic, payload) = sent(tx, rx);
+                parse_mqtt_report_payload(&topic, payload.as_bytes(), 1000).unwrap()
+            };
+            let (heard_me, sending) = (read("KD9TAW", call), read(call, "ON6AAA"));
+            for spot in [&heard_me, &sending] {
+                let map = crate::build_map_spots(1000, "KD9TAW", std::slice::from_ref(spot), 9);
+                assert_eq!(map[0].entity.as_deref(), Some(country), "{call}");
+            }
+            let near = crate::heard_near_me(&[sending], (51.5, 3.0));
+            let log = crate::LogNeeds::new();
+            let needs = crate::rank_needs(&near, &log, &log.slots());
+            assert_eq!(needs[0].entity, country, "{call}");
+            let out = crate::getting_out("KD9TAW", "EN52", &[heard_me], 1000, None);
+            assert_eq!((&*out.reports[0].call, &*out.marks[0].call), (call, call));
+        }
+    }
+
+    /// An operator who signs with a slash asks for that one call as the feed writes it, both ways,
+    /// and for nothing more: not the home call, not another portable one. Their reports then count
+    /// as theirs.
+    #[test]
+    fn an_operator_with_a_slash_gets_their_own_reports_and_no_others() {
+        let me = "kd9taw/p";
+        let filters = mqtt_topics(me);
+        assert_eq!(
+            filters,
+            [
+                "pskr/filter/v2/+/+/KD9TAW.P/#",
+                "pskr/filter/v2/+/+/+/KD9TAW.P/#"
+            ]
+        );
+        let delivered = |tx: &str, rx: &str| {
+            let (topic, _) = sent(tx, rx);
+            filters.iter().any(|f| filter_matches(f, &topic))
+        };
+        assert!(delivered("KD9TAW/P", "DL1AA") && delivered("DL1AA", "KD9TAW/P"));
+        assert!(!delivered("KD9TAW", "DL1AA") && !delivered("KD9TAW/7", "DL1AA"));
+        assert!(!delivered("KD9TAW", "P"));
+        let (topic, payload) = sent("KD9TAW/P", "DL1AA/P");
+        let spot = parse_mqtt_report_payload(&topic, payload.as_bytes(), 1000).unwrap();
+        let got = crate::getting_out(me, "EN52", &[spot], 1000, None);
+        assert_eq!(got.count, 1);
+        assert_eq!(got.marks[0].call, "DL1AA/P");
     }
 
     /// An MQTT topic filter applied as the broker applies it: `+` is one level, `#` the rest.

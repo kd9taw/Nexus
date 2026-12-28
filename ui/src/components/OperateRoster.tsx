@@ -44,6 +44,8 @@ import { useSignalOrder } from '../features/signalOrder'
 import { leadSignal, stationSignals } from '../features/needSignals'
 import { OsnCredit, OsnScoreChip } from './OsnScoreChip'
 import { scoreFor, useOsnScores } from '../features/osnScores'
+import { HeardMeMark } from './HeardMeMark'
+import { heardMeWords, useHeardMe } from '../features/heardMe'
 
 interface Props {
   /** THE PANE'S OWN ✕ (panelHost.closeProps) — the SAME setPanelState the ⊞ Panels tick
@@ -211,6 +213,8 @@ export function OperateRoster({
 }: Props) {
   // The Open Spotting Network's scores this window may show: none unless "Show scores" is on.
   const osn = useOsnScores()
+  // #714 — who reported hearing me, by band and mode.
+  const heardMe = useHeardMe()
   // QTH magnetic declination (WMM) — the Brg column's tooltip shows the compass
   // heading a rotator zeroed on magnetic north needs.
   const units = useUnits()
@@ -696,6 +700,7 @@ export function OperateRoster({
             const chips = watch ? needAll.filter((t) => t !== 'Wanted') : needAll
             const ignoredRow = isIgnored(ignoredCalls ?? EMPTY_IGNORES, s.call)
             const signal = signalOrder ? leadSignal(stationSignals(needAll, watch != null, s.lotwUser), signalOrder) : null
+            const heardMeSays = heardMeWords(heardMe, s.call, band, feedMode)
             const rp = roving.rowProps(i)
             return (
               <div
@@ -704,7 +709,7 @@ export function OperateRoster({
                 role="row"
                 data-signal={signal ?? undefined}
                 aria-selected={s.call === selectedCall}
-                // Five optional clauses, each interpolated WHOLE with its own separator —
+                // Seven optional clauses, each interpolated WHOLE with its own separator —
                 // never a sentence glued from fragments. `{{need}}` is a need TAG, a token.
                 // The watch clause is the WATCH tile's words: this label replaces the row's
                 // content for a screen reader, so the tile's own tooltip is never read.
@@ -716,6 +721,7 @@ export function OperateRoster({
                   watch: watch ? t('operate.roster.row.aria.watch', { what: watchLabel(watch) }) : '',
                   worked: s.worked ? t('operate.roster.row.aria.worked') : '',
                   working: s.call === workingCall ? t('operate.roster.row.aria.working') : '',
+                  heardMe: heardMeSays?.aria ?? '',
                 })}
                 tabIndex={rp.tabIndex}
                 ref={rp.ref as (el: HTMLDivElement | null) => void}
@@ -879,6 +885,9 @@ export function OperateRoster({
                   )
                 })()}
                 <span className={`or-snr snr-${snrClass(s.snr)}`}>
+                  {/* How they hear me, beside how I hear them. Here and not in the call cell, which a
+                      six-character call with B4 and L already fills to its ↗. */}
+                  <HeardMeMark words={heardMeSays?.title} />
                   {s.snr > 0 ? '+' : ''}
                   {s.snr}
                 </span>

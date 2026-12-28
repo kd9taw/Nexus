@@ -59,7 +59,7 @@ const SHIPPED: readonly AreaDef[] = [
   { id: 'hunt', labelKey: 'frame.area.hunt', sections: ['needed', 'spots', 'dxped', 'sats'] },
   { id: 'log', labelKey: 'frame.area.log', sections: ['logbook', 'awards', 'stats'] },
   { id: 'events', labelKey: 'frame.area.events', sections: ['fieldDay', 'pota'] },
-  { id: 'station', labelKey: 'frame.area.station', sections: ['memories', 'program'] },
+  { id: 'station', labelKey: 'frame.area.station', sections: ['memories', 'program', 'card'] },
   // Mail (Winlink over the internet) is its first screen and ships off, so a station that has not turned
   // it on sees the reserved place it always saw; the rest of its screens arrive with the Networks feature.
   { id: 'networks', labelKey: 'frame.area.networks', sections: ['mail'], holdsPlace: true },

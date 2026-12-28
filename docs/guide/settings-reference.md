@@ -2362,12 +2362,15 @@ The rules data behind every contest on the list, in one file: dates, exchanges,
 scoring and multipliers. It is the last section on the tab, whichever contest is
 picked.
 
-- The first line says which rules year and data date are in use. Under it, when
+- The first line says which year's rules and which data date are in use. It names
+  two years, such as "2026–2027 rules", while some sponsors have published next
+  year's rules and others have not. Under it, when
   they apply: what the last check found (the rules were current, a newer file was
   put in use, a newer file waits for the contest you are running, or a file was
   refused and why, or a newer file that could not be saved on this computer),
-  that a downloaded update is waiting for the next start, that the rules are from
-  an earlier year, or why the last press of the button failed.
+  that a downloaded update is waiting for the next start, that the rules for the
+  contest that comes next are from an earlier year and no check has reached the
+  server in the last seven days, or why the last press of the button failed.
 - **Check for updates by itself** — on by default. A newer rules file is put in
   use at once, with no restart, so a contest it adds is on the list straight
   away. A contest you are running keeps the rules it started with: a file that
@@ -3002,7 +3005,7 @@ doesn't cry wolf.
     two of these nodes connected for SSB/phone spots and spreads operators across
     them. A node that stops answering for five minutes, while your other spot
     feeds are working, is skipped for a day and another takes its place." The
-    eight nodes built into the release are listed read-only, each **In use**,
+    nine nodes built into the release are listed read-only, each **In use**,
     **Connecting…**, **Standby** or **Not answering** with the reason — and, while
     it is skipped, until when.
   - **Use my list**. "We connect to ALL listed nodes and union their human
@@ -3116,7 +3119,9 @@ HF grids back.
 
 ### Alert sounds
 
-How the alert sounds and the cues play. Whether an alert is on at all
+How the alert sounds and the cues play. A text at the top of the section, always shown, says that a
+sound can go out on the air; once a sound is set to a file or the voice, a second one, under the first
+such sound, says for how long and how often. More of it is below. Whether an alert is on at all
 stays with its own switch, under Alerts above; the TX / RX earcon, the decode tick, the CW turn
 sound and the log prompt sound have their switches here. Nothing here
 changes until you change it.
@@ -3145,12 +3150,94 @@ is not there while the sounds can play.
   **Lower**, **Higher**, **Bright** or **Buzzer**. A tone changes a sound's pitch or its
   character and keeps its pattern (one note or two, rising or falling), so the sounds stay
   tellable apart. A watch-list hit shares the tone of New DXCC and grid alerts.
+- **My own sound file**, in the same menu — plays a WAV file of yours for that sound. **Choose…**
+  picks it and **Test** plays it once. Up to 10 MB, of which the first 10 seconds play. A file that is missing,
+  too large, damaged or on another computer is named in a message, and the standard tone
+  plays instead. Nexus reads the file as it starts and whenever settings are saved, so one you
+  move while Nexus runs still plays until then. The file belongs to this computer: a backup
+  restored elsewhere plays the standard tone.
+- **Spoken**, in the same menu — your computer's own voice says what happened, in the language
+  Nexus is set to: "Calling you", "New one", "Rare grid", "On your watch list", "CQ", "New park",
+  "Your turn", "Logged", "Log this contact" or "Receiving". It works offline and needs no screen
+  reader. Where one runs, it reads the pop-up, with the callsign, once the voice is over. The
+  decode tick has no voice. A voice that takes longer than 10 seconds over a phrase is given up:
+  a message says so and the standard tone plays. The same goes for a computer with no voice for
+  the language: Windows and macOS can add one in their speech settings, and on Linux install
+  `espeak-ng`.
+- Your files and the voice follow **Volume** and play at about the level of the standard beep: one
+  that is louder is turned down, and a quiet one stays as it is. A file with nothing to hear in its
+  first 10 seconds counts as one that cannot be played.
+- **When a sound can go out on the air.** Just before a file or the voice starts, Nexus checks two
+  things: that it does not see the radio transmitting, and that the computer's default output is not,
+  and cannot be, a radio's transmit audio. While one plays it goes on checking, about five times a
+  second. An open microphone can still pick up a sound that is playing when the radio is keyed. How
+  long it goes on then depends on what keys the radio:
+    - **Nexus keys it**, or the computer's default output becomes a radio's: at most about 0.4
+      seconds. A single standard beep lasts about a quarter of a second.
+    - **You key at the radio** (microphone, foot switch, VOX, the radio's own tuner) or another
+      program keys it: about 1.4 seconds, because Nexus asks the radio whether it is keyed only
+      about once a second. It is longer if the radio answers slowly. Until Nexus has the answer, a
+      sound can also start.
+    - **The radio does not tell Nexus that it is keyed**, for example one without a CAT connection,
+      or a second radio you are not using in Nexus: the sound plays to its end, up to 10 seconds,
+      sounds that wait their turn play one after another, and a sound can start at any moment of your
+      over.
+
+  A Bluetooth headset or speaker adds its own delay to each of these. Nexus knows a radio's sound
+  output from the **Output Device (TX)** set for it. If the computer's default output is a radio's
+  sound card that is not set in Nexus, no sound is held back, and all of it goes to that radio. An
+  alert that sounds while you record a voice-keyer message through a microphone can be recorded with
+  it, and then goes out with every sending of that message.
+- **On VOX, a sound can key the radio by itself.** If your radio is on VOX and its microphone hears
+  the computer's speakers, any alert sound can key it and go out on the air with nobody there. A
+  standard beep does that too, as it always could. How long it is on the air, with the radio's own
+  VOX delay on top of each:
+
+    | | Standard beep | Your own file, or the voice |
+    |---|---|---|
+    | The radio reports its key to Nexus | a quarter to half a second | about 1.4 seconds, longer if the radio answers slowly |
+    | The radio does not report it | a quarter to half a second | to its end, up to 10 seconds, and several alerts one after another |
+
+  After that over the TX / RX earcon stays silent, so most sounds key the radio only once. **Two things
+  can still key it over and over, without end, with nobody there:**
+    - **A radio that is slow to report its key.** If it takes about 2 seconds or more to tell Nexus
+      that it is keyed, Nexus can learn of the over too late to leave the earcon out. The earcon then
+      keys the radio again, and so on, for as long as the TX / RX earcon is on.
+    - **A screen reader that speaks through the speakers.** Nexus has it say "Transmitting" and
+      "Receiving" each time the radio changes over, also with every alert sound switched off. On a
+      radio that reports its key, those words can key it again each time.
+
+  These can key the radio more than once, and then end:
+    - **A file with pauses in it** can key the radio again after each pause that is longer than the VOX
+      delay, until the file ends: in a simulation, up to 20 times for one file of 10 seconds. This
+      happens whether or not the radio reports its key, because overs that short can end before Nexus
+      asks the radio.
+    - **An alarm that repeats**, for a satellite pass or a DXpedition, plays its tone about every 1.6
+      seconds for up to a minute, and each one can key the radio.
+    - **A JS8 sound** (Settings ▸ JS8 ▸ Sounds) is not an alert sound, so the earcon still plays after
+      an over it keyed, and can key the radio once more.
+
+  To avoid all of this, use headphones, or turn VOX off when you do not need it.
+- If the checks are answered too slowly, as they can be on a busy computer, the sound is cut
+  short, or the standard tone or nothing plays in its place. The first time this happens after
+  Nexus is started, a message says so.
+- On a computer driving a station, both play the standard tone instead, and each menu says so. That
+  computer only has the last news the station sent, so it cannot ask again in time.
 - **TX / RX earcon** — "A falling tone when you unkey: know by ear that an over has
-  ended. Nexus plays no sound while you transmit, so none can go out on the air."
+  ended. Nexus starts no sound while it sees the radio transmitting. A file or the voice plays
+  only after an over that Nexus keyed; after one you key at the radio itself you hear the standard
+  tone, or nothing if you keyed it within about 3 seconds of any alert sound, this one included."
+  That way a sound that keyed the radio through VOX does not start the next one, unless the radio is
+  slow to report its key, as above. Nexus cannot tell
+  such an over from one you key yourself, so in quick exchanges with a foot switch or a paddle at
+  the radio some of your overs end without the tone, also when VOX is off. An over that Nexus keyed
+  still ends with it, and no other alert is left out. A file or the voice, though, is not heard when
+  the radio is keyed again within about 0.6 seconds of such an over, because Nexus first checks that
+  the radio is off the air.
 - **Decode-batch tick** — "A soft tick each cycle new signals are decoded — the
   band's rhythm, eyes-free."
 - **CW turn sound** — "A short rising chirp when the CW turn cue says it is your
-  turn to send. Never while you transmit." Off as it comes. The cue itself is on
+  turn to send. It does not start while Nexus sees the radio transmitting." Off as it comes. The cue itself is on
   the CW screen ([Turn cue](cw.md#turn-cue)).
 - **Log prompt sound** — "A short falling two-tone when a finished contact asks to
   be logged, or when Auto-log logs one for you." Off as it comes. It sounds once
@@ -3181,8 +3268,10 @@ say-so: both switches below are off as Nexus ships, and the one box on the welco
 once, unticked) turns both on only if you tick it and continue. The same tick also starts the band
 figures in Conditions, with their opening and closing notices. If you said yes in 1.26.0-beta.6,
 where the box started ticked, that yes still counts: both stay on until you turn them off here. Nothing is asked
-or sent while a contest is running, or until Nexus has your callsign and a four-character locator,
-and only FT8 and FT4 calls are recorded.
+or sent while a contest is running. Until Nexus has your callsign and a four-character locator nothing
+is asked or sent either, except a callsign when you press for a report card. Only FT8 and FT4 calls are
+recorded. The [report card](report-card.md) under Station is not one of
+these switches: it asks the server only when you press its button, whatever is set here.
 
 Turning any of these switches off, or pressing **Stop using the band figures**, takes effect at once. Turning one on
 waits for **Apply**.
@@ -3214,8 +3303,15 @@ waits for **Apply**.
   by period, with your callsign without prefix or suffix, your four-character locator, the band and
   dial frequency, and the name and version of Nexus. Each message goes as decoded, with its signal
   report, time offset, audio offset and the decoder's marks for a-priori and low-confidence decodes.
-  A period in which nothing was decoded is sent as such. A period you transmitted in carries the
-  message you sent, any locator in it cut to four characters, its audio offset and, only if you
+  A period in which nothing was decoded is sent as such, but only if sound came in for nearly all of
+  it. If you have set up CAT, it is also left out while the radio does not answer: when it has stopped
+  answering, and when it has not answered since you started Nexus, switched to it or changed its
+  connection. The same goes when the audio of a Flex or of an SDR program over TCI has stopped and
+  Nexus went back to the sound card. Nexus knows only that sound came in, not where it came from. So
+  two cases are still sent as a quiet band: a radio without CAT that is off while its sound card makes
+  noise of its own, and the wrong sound device picked in Settings, such as an open microphone. A period you
+  transmitted in carries the message you sent, any locator in it cut to four characters, its audio
+  offset and, only if you
   entered your radio's **Rated power** in Settings ▸ Power and safety, its power: the level your radio reports,
   at that rated power, never your **Station power** setting. A period Nexus did not
   finish decoding, in which the dial moved, or that was already under way when you turned this on
@@ -3754,9 +3850,9 @@ is told. All of it applies at once.
   callsigns, grid squares, and band and mode names are never translated or
   reformatted: a dial reads the same in every language.
 - **Date format** — Automatic, ISO (YYYY-MM-DD), DD-MM-YYYY or MM-DD-YYYY. How
-  dates read everywhere in the app: the log, lists, status lines. Automatic
-  keeps every screen as it is. It is display only: your log, ADIF files and
-  exports keep their own format.
+  dates read everywhere in the app: the log, lists, status lines, and how you
+  type one in the log forms. Automatic keeps every screen as it is. Your log,
+  ADIF files and exports keep their own format.
 - **UI scale** — **Auto (fit)** scales the whole interface to the window so
   nothing is cut off, with **Max scale** cap chips so auto never overshoots on a
   big monitor. A cap this window can't reach is disabled and its tooltip says

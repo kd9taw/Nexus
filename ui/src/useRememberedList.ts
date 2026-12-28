@@ -1,6 +1,7 @@
 // A filter list that outlives the app: the Spots view's hidden modes and picked bands, and a cockpit pane's picked
 // bands and allowed modes, each pane its own copy (`<key>.<scope>`). Kept per window (`surfaceGet`/`surfaceSet`, as
 // the Needed board's filter record is), so the Pop out has a copy of its own and neither window moves the other's.
+// `useRememberedChoice` is the same for one pick from a list: how far back Hide worked reaches.
 // storage-scope.test.ts classifies every key as this seam's.
 import { useEffect, useState } from 'react'
 import { surfaceGet, surfaceSet } from './features/windowScope'
@@ -53,4 +54,31 @@ export function useRememberedList(
     if (remembered) surfaceSet(key, JSON.stringify(list))
   }, [remembered, key, list])
   return remembered ? [list, setList] : session
+}
+
+/** One choice that outlives the app, for the view (`host` omitted) and for every pane, each its own copy under
+ *  `<base>.<scope>`. Written when it is picked and not before, so a window nobody picked in has nothing of its own.
+ *  Anything stored that `isValid` refuses reads as `init`. */
+export function useRememberedChoice<T>(
+  base: string,
+  host: string | undefined,
+  isValid: (value: unknown) => value is T,
+  init: T,
+): [T, (value: T) => void] {
+  const key = host ? `${base}.${host}` : base
+  const [choice, setChoice] = useState<T>(() => {
+    try {
+      const stored: unknown = JSON.parse(surfaceGet(key) ?? 'null')
+      return isValid(stored) ? stored : init
+    } catch {
+      return init
+    }
+  })
+  return [
+    choice,
+    (value) => {
+      setChoice(value)
+      surfaceSet(key, JSON.stringify(value))
+    },
+  ]
 }

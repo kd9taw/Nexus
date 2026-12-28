@@ -87,4 +87,29 @@ describe('the Satellites screen', () => {
     await mountOn('sats')
     await waitFor(() => expect(shown()).toBe(1))
   })
+
+  // A restart releases the satellite; the log forms stay on its mode, which this window kept.
+  it('hands back the log mode it kept as the app opens on it, and only then', async () => {
+    localStorage.setItem('nexus.satLogMode', 'ssb')
+    await mountOn('sats')
+    await waitFor(() => expect(vi.mocked(api.satScreenShown).mock.calls).toEqual([['ssb']]))
+    await navTo('Conditions')
+    await navTo('Satellites')
+    await waitFor(() => expect(vi.mocked(api.satScreenShown).mock.calls).toEqual([['ssb'], [null]]))
+  })
+
+  it('keeps the station’s word for the next start, the empty one too', async () => {
+    localStorage.setItem('nexus.satLogMode', 'fm')
+    const at = (heldLogMode: string) => ({ ...APP_SNAPSHOT, radio: { ...APP_SNAPSHOT.radio, heldLogMode } })
+    let push: (s: unknown) => void = () => {}
+    vi.mocked(api.subscribeSnapshot).mockImplementationOnce(((cb: (s: unknown) => void) => {
+      push = cb
+      cb(at('ssb'))
+      return () => {}
+    }) as never)
+    await mountOn('sats')
+    await waitFor(() => expect(localStorage.getItem('nexus.satLogMode')).toBe('ssb'))
+    await act(async () => push(at('')))
+    expect(localStorage.getItem('nexus.satLogMode')).toBe('')
+  })
 })

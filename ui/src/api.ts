@@ -6,7 +6,7 @@
 
 import type { RemoteStationAction, RemoteStationStatus } from './remote-native/types'
 import { pollSingleFlight } from './singleFlight'
-import { setSoundsOnAir, setSoundsOutputRefused } from './alerts'
+import { setHoldsAsk, setSoundsOnAir, setSoundsOutputRefused, type SoundClip } from './alerts'
 import { isOnAir } from './types'
 import { t } from './i18n'
 import { isStreamInput } from './remote-native/stream-input'
@@ -459,6 +459,8 @@ export async function startSatTrack(
   return invoke<import('./types').SatTrackStatus | null>('start_sat_track', { name, aosUnix })
 }
 
+/** End the track, or the Moon follow, and stop the rotator. Rejects when the rotator did not take the
+ *  STOP: the track has ended, but the antenna may still be turning. */
 export async function stopSatTrack(): Promise<void> {
   return invoke('stop_sat_track')
 }
@@ -509,9 +511,12 @@ export async function setSatTransponder(
 
 /** The main window entered the Satellites screen (#725): a bird held there is worked by hand, so
  * the station commands its sideband plain (USB, not DATA-USB) until an operating section is
- * entered. Moves no dial and keys nothing. */
-export async function satScreenShown(): Promise<void> {
-  return invoke('sat_screen_shown')
+ * entered. Moves no dial and keys nothing.
+ *
+ * `kept`, at launch only: the `RadioStatus.heldLogMode` this window last read before the app was closed. A restart
+ * releases a satellite, and the log forms stay on its mode as after any release. */
+export async function satScreenShown(kept?: string | null): Promise<void> {
+  return invoke('sat_screen_shown', { kept: kept ?? null })
 }
 
 /** The transponder the ENGINE holds right now (bird + the raw index into the
@@ -654,6 +659,11 @@ export async function fetchCty(): Promise<CtyStatus> {
 export interface FdRulesStatus {
   /** Newest rules year in the ACTIVE table. */
   rulesYear: number
+  /** Oldest rules year in the ACTIVE table: one file may hold sets of two years. An older station
+   *  leaves it and `nextRulesYear` out, and `rulesYear` then stands for both. */
+  oldestRulesYear?: number
+  /** The rules year of the contest running now, else the next to start. */
+  nextRulesYear?: number
   activeGenerated: string
   installedGenerated: string
   /** Unix seconds of the last check that reached the server, whatever it found (0: none):
@@ -3174,9 +3184,10 @@ export async function qrzCorrectApply(
 }
 
 /** Delete the duplicate a missed replace created — the only delete Nexus can send to QRZ, and
- *  only for the record QRZ itself reported adding during this session. Permanent; no undo. */
-export async function qrzCorrectUndoMiss(): Promise<string> {
-  return invoke<string>('qrz_correct_undo_miss')
+ *  only for the record QRZ itself reported adding during this session. Permanent; no undo.
+ *  `message` is the miss's own (`QrzCorrectResult.message`): the duplicate it names is the one removed. */
+export async function qrzCorrectUndoMiss(message: string): Promise<string> {
+  return invoke<string>('qrz_correct_undo_miss', { message })
 }
 
 /** Store the ClubLog Application Password in the OS keychain (write-only; empty
@@ -4653,6 +4664,15 @@ export function getOsnDxcc(): Promise<import('./features/osnFigures').OsnAnswer<
 export function getOsnReach(band: string): Promise<import('./features/osnFigures').OsnAnswer<import('./features/osnFigures').OsnReachReply>> {
   return invoke('osn_reach', { band })
 }
+/** The report card the station holds, and how the last press ended. Reads alone: it asks the network nothing. */
+export function getOsnCardState(): Promise<import('./features/osnCard').OsnCardState> {
+  return invoke('osn_card_state')
+}
+/** ⛔ The operator pressed for a report card, or for one band of the card on screen: at most one request to the Open
+ *  Spotting Network, which carries `call`. For a click in ReportCardView, and for nothing else. */
+export function askOsnCard(call: string, band: string | null): Promise<import('./features/osnCard').OsnCardState> {
+  return invoke('osn_card_ask', { call, band })
+}
 /** The notices of this run numbered after `after` (0 for all), oldest first. */
 export function getOsnNotices(after: number): Promise<import('./features/osnFigures').OsnNotice[]> {
   return invoke('osn_notices', { after })
@@ -4908,10 +4928,14 @@ export async function probeCatPorts(radioId?: number): Promise<CatProbeResult> {
 
 /** Point the antenna rotator at an absolute azimuth (degrees) via rotctld. An az/el rotator's
  *  elevation stays where it is, unless `elDeg` gives the one to go with it (the Rotor pane, while
- *  an elevation it set is still on its way). Without it the call is exactly `{ azDeg }`, the only
- *  shape the Remote transport takes. */
-export async function pointRotator(azDeg: number, elDeg?: number): Promise<void> {
-  return invoke('point_rotator', elDeg === undefined ? { azDeg } : { azDeg, elDeg })
+ *  an elevation it set is still on its way). It ends whatever tracker has the mast and halts it
+ *  first, as one press; `keepArmed` leaves a pass that still waits for its AOS armed. */
+export async function pointRotator(azDeg: number, elDeg?: number, keepArmed?: boolean): Promise<void> {
+  return invoke('point_rotator', {
+    azDeg,
+    ...(elDeg === undefined ? {} : { elDeg }),
+    ...(keepArmed ? { keepArmed } : {}),
+  })
 }
 
 /** Point an az/el rotator at an elevation (degrees, inside the range its backend declares). The
@@ -4990,7 +5014,8 @@ export async function tciServerDisconnect(id: number): Promise<AppSnapshot> {
   return invoke<AppSnapshot>('tci_server_disconnect', { id })
 }
 
-/** Stop the rotator immediately (rotctld S). */
+/** Stop the rotator immediately (rotctld S), and whatever tracker has it. One press is this one
+ *  command: a second one behind it would be a later STOP, and end a move asked for in between. */
 export async function stopRotator(): Promise<void> {
   return invoke('stop_rotator')
 }
@@ -5840,6 +5865,19 @@ export async function playJs8SoundHere(event: string, file: string | null, route
   return invoke<{ fileRefused: string | null }>('play_js8_sound', { event, file, device: route?.device ?? null, txDevices: route?.txDevices ?? null })
 }
 
+/** The samples of the operator's own WAV file for an alert sound (`alert_sound_samples`,
+ *  src-tauri/src/js8_sounds.rs): one Settings holds or the picker returned. Plays nothing; rejects
+ *  with why it cannot be played, by the names JS8's files use. */
+export async function alertSoundSamples(file: string): Promise<SoundClip> {
+  return invoke<SoundClip>('alert_sound_samples', { file })
+}
+
+/** `words` in this computer's own voice for `lang`, as samples (`alert_speech_samples`,
+ *  src-tauri/src/speech.rs). Plays nothing; rejects 'noVoice' or 'failed'. */
+export async function alertSpeechSamples(words: string, lang: string): Promise<SoundClip> {
+  return invoke<SoundClip>('alert_speech_samples', { words, lang })
+}
+
 /** Where Settings' Test plays a JS8 sound before Save: the form's output ('' = the system default),
  *  refused against the form's TX audio devices as well as the saved ones. */
 export interface Js8SoundRoute {
@@ -6617,20 +6655,28 @@ export function subscribeSnapshot(fn: (snap: AppSnapshot) => void): () => void {
   const stopSnapshots = pollSingleFlight(
     'snapshot',
     300,
-    (owns) =>
-      invoke<AppSnapshot>('get_snapshot')
+    (owns) => {
+      const askedAt = performance.now()
+      return invoke<AppSnapshot>('get_snapshot')
         .then((snap) => {
           if (!owns()) return
-          if (snap?.radio) setSoundsOnAir(isOnAir(snap.radio))
+          if (snap?.radio) setSoundsOnAir(isOnAir(snap.radio), askedAt, isOnAir({ ...snap.radio, rigKeyed: false }))
           fn(snap)
         })
-        .catch(() => {}),
+        .catch(() => {})
+    },
     { leading: false },
   )
   const stopOutputCheck = watchSoundOutput()
+  // A file or a voice needs both answers fresher than these polls give them.
+  const stopAsk = setHoldsAsk(() => {
+    stopSnapshots.now()
+    stopOutputCheck?.now()
+  })
   return () => {
+    stopAsk()
     stopSnapshots()
-    stopOutputCheck()
+    stopOutputCheck?.()
   }
 }
 
@@ -6645,15 +6691,16 @@ const SOUND_OUTPUT_CHECK_MS = 5000
  * Only in the desktop shell: a browser plays on the computer at hand, which has no TX device of
  * the station's.
  */
-function watchSoundOutput(): () => void {
-  if (!isTauri()) return () => {}
+function watchSoundOutput(): ReturnType<typeof pollSingleFlight> | null {
+  if (!isTauri()) return null
   setSoundsOutputRefused('unknown')
-  return pollSingleFlight('sound-output', SOUND_OUTPUT_CHECK_MS, (owns) =>
-    invoke<string | null>('ui_sounds_refused').then(
-      (why) => owns() && setSoundsOutputRefused(why ?? null),
+  return pollSingleFlight('sound-output', SOUND_OUTPUT_CHECK_MS, (owns) => {
+    const askedAt = performance.now()
+    return invoke<string | null>('ui_sounds_refused').then(
+      (why) => owns() && setSoundsOutputRefused(why ?? null, askedAt),
       () => owns() && setSoundsOutputRefused('unknown'),
-    ),
-  )
+    )
+  })
 }
 
 /** Fetch the next waterfall row (a real Spectrum from the core). */

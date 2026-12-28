@@ -106,6 +106,8 @@ pub enum SoundRefusal {
     NoDevice,
     /// The output would not open or play.
     Failed,
+    /// This computer has no voice for the language asked (`speech`).
+    NoVoice,
 }
 
 impl From<SoundFileRefusal> for SoundRefusal {
@@ -304,11 +306,67 @@ fn refusal_of(e: tempo_audio::notify_sound::PlayRefusal, what: &str) -> SoundRef
     }
 }
 
+/// A sound for the window to play with its beeps (`ui/src/alerts.ts`), which holds it off the air
+/// and off a TX audio device as it holds them: mono samples at `rate`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AlertClip {
+    rate: u32,
+    samples: Vec<i16>,
+}
+
+impl From<SoundClip> for AlertClip {
+    /// More than 48,000 samples a second are averaged down: they are not heard, and all of them
+    /// cross to the window.
+    fn from(clip: SoundClip) -> Self {
+        let every = clip.rate.div_ceil(48_000).max(1);
+        Self {
+            rate: clip.rate / every,
+            samples: clip
+                .samples
+                .chunks(every as usize)
+                .map(|c| (c.iter().sum::<f32>() / c.len() as f32 * f32::from(i16::MAX)) as i16)
+                .collect(),
+        }
+    }
+}
+
+/// The samples of the operator's own WAV file for an alert sound (#637), read and checked as JS8's
+/// files are. Only a file the operator chose: one Settings holds for an alert sound, or one the
+/// picker returned this run. Plays nothing.
+#[tauri::command]
+pub async fn alert_sound_samples(
+    state: State<'_, SharedEngine>,
+    file: String,
+) -> Result<AlertClip, SoundRefusal> {
+    let settings = crate::with_engine(&state, |eng| eng.settings().clone())
+        .await
+        .map_err(|_| SoundRefusal::Failed)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let picked = PICKED.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        alert_clip(&settings, &file, &picked)
+    })
+    .await
+    .map_err(|_| SoundRefusal::Failed)?
+}
+
+fn alert_clip(
+    settings: &Settings,
+    file: &str,
+    picked: &BTreeSet<String>,
+) -> Result<AlertClip, SoundRefusal> {
+    let path = file.trim();
+    if !settings.sound_files.values().any(|f| f.trim() == path) && !picked.contains(path) {
+        return Err(SoundRefusal::NotPicked);
+    }
+    Ok(read_sound_file(Path::new(path))?.into())
+}
+
 /// Whether the window's own beeps may play now: `None`, or why not. They are WebAudio sounds
 /// (`ui/src/alerts.ts`), which play on this computer's system default output, so that output is
 /// held to the JS8 sounds' guard: against every TX audio device as the settings are now, and the TX
 /// output the radio holds open (`tempo_audio::notify_sound::refuse_default_output`). The window asks
-/// every few seconds and plays no beep while this gives a reason. Opens nothing, writes nothing.
+/// every few seconds, and five times a second while a file or a voice sounds, and plays nothing
+/// while this gives a reason. Opens nothing, writes nothing.
 #[tauri::command]
 pub async fn ui_sounds_refused(
     state: State<'_, SharedEngine>,
@@ -347,7 +405,7 @@ fn play_on(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::path::PathBuf;
 
@@ -363,7 +421,7 @@ mod tests {
     }
 
     /// A 44-byte PCM WAV header and two samples.
-    fn tiny_wav() -> Vec<u8> {
+    pub(crate) fn tiny_wav() -> Vec<u8> {
         let mut b = Vec::new();
         b.extend_from_slice(b"RIFF");
         b.extend_from_slice(&40u32.to_le_bytes());
@@ -413,6 +471,67 @@ mod tests {
             "picked this run, before Save"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// An alert's file (#637) is read only when the operator chose it, for any alert sound, and
+    /// one that cannot play says why, a network share unopened.
+    #[test]
+    fn an_alerts_file_is_read_only_when_chosen_and_says_why_it_cannot_play() {
+        let dir = scratch("alert");
+        let own = dir.join("call.wav");
+        std::fs::write(&own, tiny_wav()).unwrap();
+        let own = own.to_string_lossy().into_owned();
+        let text = dir.join("notes.wav");
+        std::fs::write(&text, b"just some words").unwrap();
+        let text = text.to_string_lossy().into_owned();
+        let gone = dir.join("gone.wav").to_string_lossy().into_owned();
+        let huge = dir.join("huge.wav");
+        std::fs::File::create(&huge)
+            .unwrap()
+            .set_len(tempo_codec::sound_file::MAX_SOUND_FILE_BYTES + 1)
+            .unwrap();
+        let huge = huge.to_string_lossy().into_owned();
+        let share = r"\\server\share\call.wav".to_string();
+        let mut settings = Settings::default();
+        let none = BTreeSet::new();
+        assert_eq!(
+            alert_clip(&settings, &own, &none),
+            Err(SoundRefusal::NotPicked),
+            "never chosen"
+        );
+        let clip = Ok(AlertClip {
+            rate: 12_000,
+            samples: vec![0, 16_383],
+        });
+        assert_eq!(
+            alert_clip(&settings, &own, &[own.clone()].into()),
+            clip,
+            "picked this run"
+        );
+        settings
+            .sound_files
+            .insert("myCall".into(), format!(" {own}"));
+        assert_eq!(alert_clip(&settings, &own, &none), clip, "saved");
+        for (path, why) in [
+            (&text, SoundRefusal::NotWav),
+            (&gone, SoundRefusal::Missing),
+            (&huge, SoundRefusal::TooLarge),
+            (&share, SoundRefusal::Network),
+        ] {
+            settings.sound_files.insert("cq".into(), path.clone());
+            assert_eq!(alert_clip(&settings, path, &none), Err(why), "{path}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_clip_of_a_high_rate_is_averaged_down_for_the_window() {
+        let clip = AlertClip::from(SoundClip {
+            rate: 96_000,
+            samples: vec![1.0, 0.0, -1.0, -1.0, 0.5],
+        });
+        assert_eq!(clip.rate, 48_000);
+        assert_eq!(clip.samples, [16_383, -32_767, 16_383]);
     }
 
     /// The window's path is trimmed before it is matched, so the saved one is too: a saved path
@@ -495,6 +614,7 @@ mod tests {
             SoundRefusal::TxUnsure,
             SoundRefusal::NoDevice,
             SoundRefusal::Failed,
+            SoundRefusal::NoVoice,
         ]
         .iter()
         .map(|r| serde_json::to_string(r).unwrap())
@@ -514,7 +634,8 @@ mod tests {
                 "\"txDefault\"",
                 "\"txUnsure\"",
                 "\"noDevice\"",
-                "\"failed\""
+                "\"failed\"",
+                "\"noVoice\""
             ]
         );
         let ev: Js8SoundEvent = serde_json::from_str("\"callNew\"").unwrap();
@@ -630,9 +751,14 @@ mod tests {
             .and_then(|(_, rest)| rest.split_once("])"))
             .map(|(list, _)| list)
             .expect("lib.rs has a generate_handler! list");
-        for command in ["pick_js8_sound_file", "play_js8_sound", "ui_sounds_refused"] {
-            let named = format!("js8_sounds::{command},");
-            assert_eq!(handlers.matches(&named).count(), 1, "{named}");
+        for named in [
+            "js8_sounds::pick_js8_sound_file,",
+            "js8_sounds::play_js8_sound,",
+            "js8_sounds::ui_sounds_refused,",
+            "js8_sounds::alert_sound_samples,",
+            "speech::alert_speech_samples,",
+        ] {
+            assert_eq!(handlers.matches(named).count(), 1, "{named}");
         }
         assert!(!src.contains("read_js8_sound_file"));
     }

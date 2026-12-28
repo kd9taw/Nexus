@@ -102,6 +102,11 @@ import { bandLabelForMhz } from './band'
 import { wheelDialOf, wheelTuneOpen } from './wheelTuningPolicy'
 import { sameCall } from './callsign'
 import { MemoriesView } from './components/MemoriesView'
+import { Logbook } from './components/Logbook'
+import { Announcer } from './components/Announcer'
+import { radioLogMode, useLogbookColumns } from './features/logbookHost'
+import { logSaveLane, logWaitsLane } from './features/logSave'
+import { setStatus } from './status'
 import { NeededPanel } from './components/NeededPanel'
 import { SpotsPanel } from './components/SpotsPanel'
 import { PotaSotaView, type OtaSpotClickArg } from './components/PotaSotaView'
@@ -310,6 +315,16 @@ function DetachedPanelBody({ panel }: { panel: string }) {
   // the same grid square and the same sun as the main window.
   useNight(snap?.mygrid ?? '')
   const [settings, setSettings] = useState<Settings | null>(null)
+  const logbookColumns = useLogbookColumns(settings, setSettings)
+  // The Logbook's window says when the log has not taken a change, on the Logbook's own line, as the main window does
+  // (App's two lanes). Said there only: the pop-up that goes with it is the main window's, and is not told twice.
+  const isLogbook = panel === 'logbook'
+  useEffect(() => {
+    if (isLogbook) setStatus('logSave', logSaveLane(snap?.logSaveTrouble))
+  }, [isLogbook, snap?.logSaveTrouble])
+  useEffect(() => {
+    if (isLogbook) setStatus('logWaits', logWaitsLane(snap?.logWaits))
+  }, [isLogbook, snap?.logWaits])
   // The club board's window, the contest logger's and the contest screen's: the station's preview of
   // the picked contest, which says whether the rules it loaded carry it (`rulesCarry`) — so a refused
   // club says why here too — and which rules the contest screen's lines and advisories read.
@@ -864,6 +879,40 @@ function DetachedPanelBody({ panel }: { panel: string }) {
     )
   }
 
+  if (panel === 'logbook') {
+    // THE LOGBOOK, torn off (#574): the same view over the same log. It sends the log's own commands and nothing to the
+    // radio. Each edit names the contact and the version it was opened on, so one the other window changed meanwhile is
+    // refused and said (components/Logbook); the columns and the saved filters are shared (features/logbookHost).
+    // Settings is in the main window, which this one cannot send anywhere, so the LoTW signpost is not drawn.
+    if (!snap) {
+      return (
+        <DetachedShell>
+          <div className="app loading">
+            <span>{t('detached.connecting')}</span>
+          </div>
+        </DetachedShell>
+      )
+    }
+    return (
+      <DetachedShell>
+        <main className="layout single">
+          <Logbook
+            logTick={snap.logTick}
+            activation={snap.activation ?? null}
+            {...logbookColumns}
+            defaultBand={snap.radio.band}
+            defaultFreqMhz={snap.radio.dialMhz}
+            // Of the same snapshot as the band and the frequency: the mode Nexus has the radio in, not the saved one.
+            // The settings stand in only for a station that does not say it.
+            defaultMode={radioLogMode(snap.radio, snap.link.tier, settings?.phoneMode)}
+          />
+        </main>
+        {/* This document's screen-reader voice, for a column moved from the keyboard. */}
+        <Announcer />
+      </DetachedShell>
+    )
+  }
+
   if (panel === 'memories') {
     // Memories, torn off. The bank lives in localStorage and the store already syncs
     // across windows via the 'storage' event, so edits here appear in the main window
@@ -1005,13 +1054,9 @@ function DetachedPanelBody({ panel }: { panel: string }) {
           // The bar above is this window's clock; Connect's header draws none of its own.
           hostBar
           onPoint={
-            // Same rotator gate as App (model-launched rotctld OR external host). This failure
-            // IS still swallowed — but that is a gap, not a constraint. A detached window has a
-            // toast host: `DetachedShell` mounts `<Toasts/>`, and `onWorkSpot` above reports a
-            // failed hunt through it. Nothing has been wired to report a failed point yet.
-            (settings?.rotatorModel ?? 0) > 0 || settings?.rotatorHost?.trim()
-              ? (call) => void pointRotatorAtCall(call).catch(() => {})
-              : undefined
+            // Same rotator gate as App (model-launched rotctld OR external host), and a point that
+            // fails says so here too.
+            (settings?.rotatorModel ?? 0) > 0 || settings?.rotatorHost?.trim() ? lentPoint : undefined
           }
         />
       </DetachedShell>

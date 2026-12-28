@@ -13,6 +13,7 @@ import { openingModeColor } from '../bandColors'
 import { bearingDeg, haversineKm, type LatLon } from '../grid'
 import { destinationPoint, sectorRing, spansRing } from '../mapGeo'
 import { t } from '../i18n'
+import { standingWords } from '../openingAlert'
 import type { OpeningView } from '../types'
 import { fmtDistanceKm, type Units } from '../units'
 import type { Box, Mark } from './ownStationTag'
@@ -49,7 +50,8 @@ export function wedgesOf(openings: readonly OpeningView[] | null | undefined): W
         farther: opening.maxKm >= km * 1.1,
         color: openingModeColor(opening.mode),
         // "Unknown" is the detector's word for a kind it cannot tell; on a map it read as a fault.
-        label: opening.mode === 'Unknown' ? t('map.opening.open', { band: opening.band }) : `${opening.band} ${opening.mode}`,
+        // A band that was not seen to open is "active", one that has gone quiet only its name; the hover says the rest.
+        label: opening.standing === 'quiet' ? opening.band : opening.standing ? t('map.opening.active', { band: opening.band }) : opening.mode === 'Unknown' ? t('map.opening.open', { band: opening.band }) : `${opening.band} ${opening.mode}`,
       }
     })
 }
@@ -438,7 +440,9 @@ export function wedgeHover({ opening: o, label, km }: Wedge, units: Units): stri
       : t('map.opening.farthest', { farthest }),
   ]
   if (km > (o.typicalKm && o.typicalKm > 0 ? o.typicalKm : o.maxKm)) lines.push(t('map.opening.drawnTo', { distance: fmtDistanceKm(km, units) }))
-  if (o.mode === 'Unknown') lines.push(t('map.opening.unknown'))
+  const standing = standingWords(o)
+  if (standing) lines.push(standing)
+  else if (o.mode === 'Unknown') lines.push(t('map.opening.unknown'))
   return lines.join('\n')
 }
 

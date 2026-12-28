@@ -117,13 +117,26 @@ annotations stock WSJT-X never had:
 - **AP** / low-confidence markers,
 - **JTAlert highlight colors** (honored over UDP if JTAlert is feeding them),
 - a teal **L** mark on calls known to upload to LoTW (populate the users list in
-  [Settings ▸ Logbook](settings-reference.md#lotw-users-list)).
+  [Settings ▸ Logbook](settings-reference.md#lotw-users-list)),
+- a green **H** mark on a station that reported hearing you (below).
 
 ![Band Activity on 20 m FT8: the filter chips, a count of stations heard, and decode rows carrying CQ, B4, NEW ONE and L marks with the country and bearing at the right.](../img/manual/operate-band-activity.webp)
 
 *Band Activity in Nexus 1.26.0-beta.7, with made-up callsigns. Rows worked before carry
 **B4**; **L** marks calls known to upload to LoTW; **NEW ONE** marks an entity you have never
 worked; the entity name and bearing sit at the right of every row.*
+
+**Who heard you.** A green **H** in Band Activity, Rx Frequency and the Call Roster marks a station
+that has reported hearing **you**: on the band and in the mode of its row, within the last 30
+minutes. In Band Activity and Rx Frequency it stands left of the audio frequency, in the Call
+Roster in the SNR column. Point at it for the signal report they gave you and for **report received
+at**, the time that report reached Nexus: they heard you before that, often by a minute or more.
+The reports are the ones
+[Getting Out](connect.md) lists, from PSK Reporter, so a mark comes a little after you transmit,
+not at once, and **Start fresh** there clears the marks from before it too. A station with no **H**
+may hear you very well: many stations never send reports, so no mark means only that there is no
+report. DL1AA and DL1AA/P are two stations here: a report from one does not mark the other. The mark changes nothing about the row: a
+double-click on it works the station as anywhere else on the line.
 
 **The transmit strip** sits directly under the waterfall, on every board.
 
@@ -338,7 +351,7 @@ size WSJT-X sends. JS8 spots by JS8Call's own rules ([JS8](js8.md)).
 With the **Open Spotting Network** on, Nexus takes part in an open research and data project
 that studies propagation, spotting activity and the chance that a call ends in a contact. The
 welcome screen offers it once (on a new install, a step after the setup wizard) with its box unticked; tick it there to take part, and left
-unticked nothing is sent. About once a minute
+unticked nothing is sent, except a callsign when you press for a [report card](report-card.md). About once a minute
 Nexus sends your callsign, four-character locator, band and mode and the callsigns you are
 decoding, and after each station you call at least twice it sends one record of how the call
 ended; your station power and antenna go from your settings, never asked again. With

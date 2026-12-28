@@ -119,6 +119,26 @@ fn nothing_is_built_or_sent_without_taking_part_and_the_heard_yes() {
     assert_eq!(o.heard_tick(T0 + 60).len(), 1);
 }
 
+/// Settings says, on a status line with nothing to report, that station details and what the radio
+/// decodes are not counted there. Both go, are taken, and leave the line empty: if one ever writes
+/// on it, that sentence changes (`osn.settings.status.none`).
+#[test]
+fn station_details_and_decodes_that_are_taken_leave_the_status_line_empty() {
+    let mut o = client(true, true);
+    feed(&mut o);
+    let m = Mutex::new(o);
+    let outbox = HeardOutbox::new(&dir("silent"));
+    let taken = || crate::osn::tests::ok(r#"{"accepted":1,"refused":[]}"#);
+    let mock = Mock::answering(vec![taken(), taken()]);
+    crate::osn::station_pass(&m, &mock, "", || T0 + 60);
+    heard_tick_pass(&m, &outbox, T0 + 60);
+    heard_upload_pass(&m, &outbox, &mock, "", || T0 + 60);
+    let asked: Vec<String> = mock.asked.borrow().iter().map(|a| a.0.clone()).collect();
+    assert_eq!(asked, ["/v0/station", "/v0/heard"]);
+    assert_eq!(outbox.contents(), "", "taken");
+    assert_eq!(m.lock().unwrap().status_line(), "");
+}
+
 /// Every case that pauses the trial pauses this too: any contest, Field Day, an Unassisted entry,
 /// no consent, no identity, a callsign the network does not take. Read through the settings as
 /// the shell reads them.
@@ -1801,4 +1821,78 @@ fn a_count_that_cannot_be_written_never_sends_a_batch_twice() {
             "{status}: the taken batch is still in the outbox"
         );
     }
+}
+
+// ---- no word of a period the radio's sound did not come in for ----
+
+/// What a full pass is given, as [`sound_throughout`] judges it: the last second may be missing
+/// (a card may be late), more may not, in FT8's full pass, the JTDX-style decoder's and FT4's.
+#[test]
+fn sound_is_sound_for_nearly_the_whole_period() {
+    // A step of the 16 bits up and down, once a block: the quietest there is.
+    let sound = |n: usize| -> Vec<f32> {
+        (0..n)
+            .map(|i| match i % 1_200 {
+                3 => 1.0 / 32_767.0,
+                600 => -1.0 / 32_767.0,
+                _ => 0.0,
+            })
+            .collect()
+    };
+    for (mode, pass) in [
+        ("FT8", 50 * 3_456),
+        ("FT8 JTDX", 48 * 3_456),
+        ("FT4", 21 * 3_456),
+    ] {
+        let framed = |heard: usize| {
+            let mut f = sound(heard);
+            f.resize(pass, 0.0);
+            f
+        };
+        assert!(sound_throughout(&framed(pass)), "{mode}: the full pass's");
+        assert!(
+            sound_throughout(&framed(pass - 9_600)),
+            "{mode}: 0.8 s late"
+        );
+        assert!(
+            !sound_throughout(&framed(pass - 14_400)),
+            "{mode}: 1.2 s missing"
+        );
+        assert!(!sound_throughout(&framed(0)), "{mode}: silence");
+        // A constant, with one step of rounding on it.
+        let still: Vec<f32> = (0..pass)
+            .map(|i| (100.0 + (i % 2) as f32) / 32_767.0)
+            .collect();
+        assert!(!sound_throughout(&still), "{mode}: a frozen value");
+    }
+    assert!(!sound_throughout(&[]), "no audio at all");
+    assert!(!sound_throughout(&[0.0; 6_000]), "half a second of silence");
+}
+
+/// Without the sound's proof an empty period is left out, one with decodes goes, and one
+/// transmitted in is told as transmitting, as ever.
+#[test]
+fn an_empty_period_without_sound_is_left_out() {
+    let mut b = builder();
+    b.finished_without_sound(h(T0), "20m", DIAL, "FT8");
+    b.decoded(
+        h(T0 + 15),
+        "20m",
+        DIAL,
+        "FT8",
+        &[dec("CQ K1ABC FN42", -5, 0.1, 1500.0)],
+    );
+    b.finished_without_sound(h(T0 + 15), "20m", DIAL, "FT8");
+    b.transmitted(h(T0 + 30), "20m", DIAL, "FT8", TxFacts::default());
+    b.finished_without_sound(h(T0 + 30), "20m", DIAL, "FT8");
+    // CONTROL: with it, a quiet band.
+    b.finished(h(T0 + 45), "20m", DIAL, "FT8");
+    let out = values(&b.tick(T0 + 120));
+    assert_eq!(out.len(), 1, "{out:?}");
+    let slots = out[0]["slots"].as_array().unwrap();
+    assert_eq!(slots.len(), 3, "{slots:?}");
+    assert_eq!(slots[0]["t"], json!(T0 + 15));
+    assert_eq!(slots[0]["dec"].as_array().unwrap().len(), 1);
+    assert_eq!(slots[1], json!({"t": T0 + 30, "tx": true}));
+    assert_eq!(slots[2], json!({"t": T0 + 45, "dec": []}));
 }

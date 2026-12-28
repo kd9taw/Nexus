@@ -777,8 +777,8 @@ pub struct JoinAccept {
     pub contest: String,
     /// ⭐ **This JOIN's hold on its position**, the backend's own number: never on the wire,
     /// handed back with every row ([`ClubBackend::merge`]) and at every tick
-    /// ([`ClubBackend::held`]). A host can give a position to another laptop, and a connection
-    /// whose hold is older than that sends nothing more as it.
+    /// ([`ClubBackend::held`]). A host can give a position to another laptop, or stop and start
+    /// hosting again, and a connection whose hold is older than that sends nothing more as it.
     pub hold: u64,
     /// ⭐ **This JOIN's link**, the backend's own number for the open connection it came in on:
     /// never on the wire, and handed back once, when that connection closes or JOINs again
@@ -828,9 +828,9 @@ pub trait ClubBackend: Send + Sync {
     /// loop refuses a row naming any other ([`ANOTHER_POSITIONS_ROW`]).
     ///
     /// `hold` is that JOIN's ([`JoinAccept::hold`]). `Err(msg)` = the host has given the
-    /// position to another laptop since: the row is not merged or acked, `msg` is sent
-    /// verbatim, and the connection closes. Decided under the same lock as the give, so no
-    /// row this connection sends after it reaches the club log.
+    /// position to another laptop since, or started hosting again: the row is not merged or
+    /// acked, `msg` is sent verbatim, and the connection closes. Decided under the same lock as
+    /// the give and the start, so no row this connection sends after it reaches the club log.
     fn merge(&self, hold: u64, row: &WireQso) -> Result<u64, String>;
     /// Does this connection still hold the position it JOINED as (`hold`, as for
     /// [`merge`](Self::merge))? `Err(msg)` once the host gave it to another laptop: sent

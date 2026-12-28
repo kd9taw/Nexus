@@ -56,7 +56,6 @@ describe('the long-path beam button on the Rotor pane', () => {
     expect(lp()).not.toBeNull()
 
     fireEvent.click(lp()!)
-    // After the tracker stop (rotorPointAt stops a pass or a Moon follow first).
     await waitFor(() => expect(api.pointRotatorAtCall).toHaveBeenCalledWith('DL1ABC', true))
 
     // ⭐ THE CONTROL: adding the reciprocal must not have turned Point into a long-path slew.
@@ -84,7 +83,7 @@ describe('the long-path beam button on the Rotor pane', () => {
     void container
   })
 
-  it('LP while the rotator follows the Moon ends the follow first, then turns the long way', async () => {
+  it('LP while the rotator follows the Moon turns the long way at once: the station ends the follow as part of it', async () => {
     const order: string[] = []
     api.getMoonStatus.mockImplementation(async () => ({
       azDeg: 104.7,
@@ -103,6 +102,6 @@ describe('the long-path beam button on the Rotor pane', () => {
     await waitFor(() => expect(screen.queryByText(t('rotor.pane.moon.following'))).not.toBeNull())
     await waitFor(() => expect(lp()).not.toBeNull())
     fireEvent.click(lp()!)
-    await waitFor(() => expect(order).toEqual(['stop', 'point long']))
+    await waitFor(() => expect(order).toEqual(['point long']))
   })
 })

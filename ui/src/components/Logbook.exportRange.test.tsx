@@ -16,6 +16,7 @@ import { render, waitFor, fireEvent, cleanup, screen } from '@testing-library/re
 import { Logbook } from './Logbook'
 import { openLogGroup } from './Logbook.testkit'
 import * as api from '../api'
+import { setDateFormatMirror } from '../features/dateFormat'
 import type { LogQuestion } from '../features/logAnswers'
 
 beforeAll(() => {
@@ -110,5 +111,18 @@ describe('the export date range is typed in UTC', () => {
     fireEvent.click(adifButton())
     await waitFor(() => expect(api.exportGeneralLog).toHaveBeenCalled())
     expect((api.exportGeneralLog as ReturnType<typeof vi.fn>).mock.calls[0]).toEqual(['adif', '', '', false, undefined])
+  })
+
+  it('is typed in the order chosen in Settings and asked for in ISO, whichever that is (#766)', async () => {
+    setDateFormatMirror('dmy')
+    const { from, to } = await openLogbook()
+    expect(from.placeholder).toBe('DD-MM-YYYY')
+    fireEvent.change(from, { target: { value: '03-04-2026' } })
+    fireEvent.change(to, { target: { value: '05-04-2026' } })
+    fireEvent.click(adifButton())
+    await waitFor(() => expect(api.exportGeneralLog).toHaveBeenCalled())
+    expect((api.exportGeneralLog as ReturnType<typeof vi.fn>).mock.calls[0]).toEqual([
+      'adif', '2026-04-03', '2026-04-05', false, undefined,
+    ])
   })
 })

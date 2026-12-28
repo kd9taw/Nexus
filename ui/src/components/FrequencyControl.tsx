@@ -29,9 +29,6 @@ interface Props {
    *  dot, and on the line that divides the segment from the readout (the sheet draws that line and
    *  takes its colour from here). The same button, menu and handler. */
   flush?: boolean
-  /** FT's radio line alone: its band menu drops straight below the button and may be drawn over Stop TX while it is
-   *  open, by the operator's ruling (ui/MenuParts.tsx). Every other screen's band menu keeps clear of the stops. */
-  overStops?: boolean
   /** Draw the band chip beside the menu (default). Off on FT's Guided board, whose radio line shows one band picker:
    *  the menu's own button already reads the band. */
   showBandTag?: boolean
@@ -80,7 +77,6 @@ export function FrequencyControl({
   showReadout = true,
   showModeToggle = true,
   flush = false,
-  overStops = false,
   showBandTag = true,
   onSet,
 }: Props) {
@@ -125,7 +121,6 @@ export function FrequencyControl({
         <div className="freq-channel-wrap">
           <BandMenu
             triggerClassName="freq-channel"
-            overStops={overStops}
             value={active ? chanKey(active) : null}
             onPick={selectChannel}
             // Off a listed channel the pill reads "(custom)" (#334, #184): say that this is all it

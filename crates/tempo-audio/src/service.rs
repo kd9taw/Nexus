@@ -7084,6 +7084,9 @@ struct RadioLoop {
     /// Last known CAT health (from connect/Test-CAT): `Some(false)` = configured but failing,
     /// so we skip the read-back poll to avoid blocking the loop on a dead read every cycle.
     cat_ok: Option<bool>,
+    /// The radio's CAT has answered a dial read on this connection, as the operator has it set up:
+    /// until then nothing says the radio is on ([`Self::audio_source_unknown`]).
+    cat_answered: bool,
     /// When (ms, loop clock) a tripped CAT breaker may try ONE probe read again.
     ///
     /// ⚠️ THE BUG THIS EXISTS FOR: `cat_ok = Some(false)` used to be a permanent latch. It gates
@@ -7827,6 +7830,7 @@ impl RadioLoop {
             sub_smeter_at: None,
             freq_misses: 0,
             cat_ok: None,
+            cat_answered: false,
             cat_retry_at: 0.0,
             cat_retry_ms: CAT_RETRY_BASE_MS,
             cat_dead_probes: 0,
@@ -14275,6 +14279,7 @@ impl RadioLoop {
         self.sub_smeter_at = None;
         self.freq_misses = 0;
         self.cat_ok = None; // re-establish CAT health from the new rig
+        self.cat_answered = false;
         self.cat_retry_at = 0.0;
         self.cat_retry_ms = CAT_RETRY_BASE_MS;
         // ⚠️ MUST reset with the radio. Carrying the OLD radio's frequency ranges over a handoff
@@ -14382,6 +14387,23 @@ impl RadioLoop {
             );
         }
         false
+    }
+
+    /// Whether the audio in the ring is not known to be the radio's: it has CAT set up that does
+    /// not answer, or has not answered yet on this connection (a radio switched off, its sound card
+    /// still running on USB power, noise and all), or its own audio (Flex native, TCI) stopped and
+    /// the sound card, whatever is on it, stands in. It is decoded as ever; only a period with
+    /// nothing in it is not told to the Open Spotting Network
+    /// ([`DecodeJob::with_source_unknown`]).
+    ///
+    /// `cat_ok` alone does not say CAT is silent: it is the keying's health too, false for a radio
+    /// with no CAT whose RTS or DTR port will not open (`probe_serial`), and true for one whose CAT
+    /// is gone while the cable on its port still keys (`open_serial_ptt`), which leaves `rig` no
+    /// CAT channel. And it is `None` from a launch or a handoff until the polls have missed.
+    fn audio_source_unknown(&self, rig: &Rig) -> bool {
+        let cat_silent = self.applied.cat_available()
+            && (!self.cat_answered || self.cat_ok == Some(false) || !rig.has_control());
+        cat_silent || self.flex_client_audio_failed || self.tci_rx_failed.is_some()
     }
 
     /// One radio-loop iteration: fold captured audio in, apply live reconfig
@@ -15503,6 +15525,9 @@ impl RadioLoop {
                         own_listener_moved: want.own_listener_moved(&self.applied),
                     },
                 ));
+                if !same_radio || want.connection_differs(&self.applied) {
+                    self.cat_answered = false; // another connection, which has answered nothing yet
+                }
                 self.rig_asserted = false; // fresh rig: unclaimed caches make the retune re-assert this tick
                 let old_rig = std::mem::replace(rig, new_rig);
                 self.carry_held_repeater(
@@ -17284,6 +17309,7 @@ impl RadioLoop {
                             }
                         }
                         self.forgive_what_was_not_answered();
+                        self.cat_answered = true;
                         self.freq_misses = 0; // a good read clears the breaker's miss run
                                               // A tripped breaker's re-probe answered: the link is BACK. Reset the health
                                               // verdict + the backoff and re-probe the rig's capabilities, exactly like
@@ -25562,7 +25588,12 @@ impl RadioLoop {
                     // boundary ingest's parity/history). The result folds in via the drain
                     // block: an early one publishes its spots there, a full one is kept for its
                     // boundary.
-                    let mut job = eng.build_decode_job(frame, slot + 1, pass);
+                    let mut job = eng
+                        .build_decode_job(frame, slot + 1, pass)
+                        .with_samples_due(n);
+                    if self.audio_source_unknown(rig) {
+                        job = job.with_source_unknown();
+                    }
                     // MSK144: only the audio the last pass of this period had not heard in full.
                     if tier_now == Tier::Msk144 {
                         job = job.with_decode_from(self.msk_early.dispatch(
@@ -25757,6 +25788,11 @@ impl RadioLoop {
                     // Nothing about the job changes.
                     let job = eng.build_decode_job(frame, slot, DecodePass::Boundary);
                     let job = if keyed_first { job } else { job.deferred() };
+                    let job = if self.audio_source_unknown(rig) {
+                        job.with_source_unknown()
+                    } else {
+                        job
+                    };
                     // MSK144: as its early passes do, only what the period's last one had not
                     // heard in full; the frame's place in the ring was taken with it, before the
                     // key above could clear the ring (`MskEarly::decode_from`).
@@ -29999,6 +30035,7 @@ mod tests {
     mod msk144_live;
     mod omnirig_coverage;
     mod omnirig_split;
+    mod osn_periods;
     mod pc_mic;
     mod po_derived;
     mod psk63_keying;

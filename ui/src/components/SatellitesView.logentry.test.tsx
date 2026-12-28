@@ -345,6 +345,15 @@ describe('Satellites — logging the contact you just made', () => {
     expect(cards.closest('.sats-plan'), 'the chooser left the planning column').not.toBeNull()
   })
 
+  it('reports the call in its log strip, for the maps, and withdraws it when the screen closes', async () => {
+    const heard = vi.fn()
+    const view = render(<SatellitesView focusSat="RS-44" snap={snap()} onEntryCall={heard} />)
+    fireEvent.change(await screen.findByPlaceholderText('Call'), { target: { value: 'K9AAA' } })
+    await waitFor(() => expect(heard).toHaveBeenLastCalledWith('K9AAA'))
+    view.unmount()
+    expect(heard).toHaveBeenLastCalledWith('')
+  })
+
   it('asks for no park row — there is no POTA/SOTA reference on a bird', async () => {
     // Operator, 0.28.1: "that section still has a pota/sota section, which is
     // shouldnt". NOT ASKED FOR rather than hidden: the section passes
@@ -635,6 +644,103 @@ describe('Satellites — logging the contact you just made', () => {
       />,
     )
     expect((await logCall('W1AW')).mode).toBe('FM')
+  })
+
+  it.each([
+    ['an FM bird after FT8', { operatingMode: 'digital', sideband: 'FM', heldLogMode: 'fm' }, 'FM'],
+    ['a linear bird by voice after FT8', { operatingMode: 'digital', heldLogMode: 'ssb' }, 'SSB'],
+    ['FT8 through a bird from the FT screen', { operatingMode: 'digital', heldLogMode: '' }, 'FT8'],
+    ['a linear bird by voice after RTTY', { operatingMode: 'rtty', heldLogMode: 'ssb' }, 'SSB'],
+    ['an FM bird after PSK', { operatingMode: 'keyboard', keyboardMode: 'PSK31', sideband: 'FM', heldLogMode: 'fm' }, 'FM'],
+    ['a linear bird after CW, the radio on CW', { operatingMode: 'cw', heldLogMode: 'cw' }, 'CW'],
+    ['CW up over an FM downlink', { operatingMode: 'cw', sideband: 'FM', heldLogMode: 'cw' }, 'CW'],
+    ['no bird tuned, CW before', { operatingMode: 'cw', heldLogMode: '' }, 'SSB'],
+    ['no bird tuned, RTTY before', { operatingMode: 'rtty', heldLogMode: '' }, 'SSB'],
+    ['no bird tuned, PSK before', { operatingMode: 'keyboard', keyboardMode: 'PSK31', heldLogMode: '' }, 'SSB'],
+    ['no bird tuned, JTTY before', { operatingMode: 'keyboard', keyboardMode: 'JTTY', heldLogMode: '' }, 'SSB'],
+    ['an FM bird after CW', { operatingMode: 'cw', sideband: 'FM', heldLogMode: 'fm' }, 'FM'],
+    ['an FM bird in Phone', { operatingMode: 'phone', sideband: 'FM', phoneMode: 'fm', heldLogMode: '' }, 'FM'],
+    ['AM picked in Phone', { operatingMode: 'phone', phoneMode: 'am', heldLogMode: '' }, 'AM'],
+  ])('starts on the mode the radio is in: %s', async (_what, radio, want) => {
+    render(<SatellitesView focusSat="RS-44" snap={snap(radio, { link: { tier: 'FT8' } })} />)
+    const rec = await logCall('W1AW')
+    expect([rec.mode, rec.rstSent]).toEqual([want, want === 'CW' ? '599' : '59'])
+  })
+
+  // THE CONTACT WAS MADE IN THE MODE THE STRIP SHOWED AS THE CALL WAS TYPED. What ends after that (the pass, the
+  // track, the station's word for it) changes nothing in the line; the next contact starts on the radio's mode again.
+  const AFTER: [string, Record<string, unknown>, string][] = [
+    ['FT8', { operatingMode: 'digital' }, 'FT8'],
+    ['CW', { operatingMode: 'cw' }, 'SSB'],
+    ['RTTY', { operatingMode: 'rtty' }, 'SSB'],
+    ['PSK', { operatingMode: 'keyboard', keyboardMode: 'PSK31' }, 'SSB'],
+    ['JTTY', { operatingMode: 'keyboard', keyboardMode: 'JTTY' }, 'SSB'],
+  ]
+  const strip = (radio: Record<string, unknown>, top: Record<string, unknown> = {}) => (
+    <SatellitesView focusSat="RS-44" snap={snap(radio, { link: { tier: 'FT8' }, ...top })} />
+  )
+  const poll = () => act(async () => { await new Promise((r) => setTimeout(r, 2100)) })
+  it.each(AFTER.flatMap(([after, section, own]) => [['ssb', 'SSB'], ['fm', 'FM'], ['cw', 'CW']].map(([held, want]) => ({ after, section, own, held, want }))))(
+    'after $after, a call typed on $want, then everything ends: $want, and the next contact $own',
+    async ({ section, own, held, want }) => {
+      const view = render(strip({ ...section, heldLogMode: held }))
+      fireEvent.change(await screen.findByPlaceholderText('Call'), { target: { value: 'W1AW' } })
+      view.rerender(strip({ ...section, heldLogMode: '' }))
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Log' })) })
+      await waitFor(() => expect(api.logQso).toHaveBeenCalled())
+      expect(lastLoggedRecord().mode).toBe(want)
+      api.logQso.mockClear()
+      expect((await logCall('K1ABC')).mode, 'the next contact').toBe(own)
+    },
+  )
+
+  it('a call typed, the hold gone and the station read again: the mode stands', async () => {
+    const view = render(strip({ operatingMode: 'digital', heldLogMode: 'ssb' }))
+    await poll()
+    fireEvent.change(await screen.findByPlaceholderText('Call'), { target: { value: 'W1AW' } })
+    api.getSatTransponder.mockImplementation(() => Promise.resolve(null))
+    view.rerender(strip({ operatingMode: 'digital', heldLogMode: '' }))
+    await poll()
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Log' })) })
+    expect(lastLoggedRecord().mode).toBe('SSB')
+  })
+
+  it('a transponder picked with a call typed is followed, and its mode stands when it ends', async () => {
+    api.getSatTransponder.mockImplementation(() => Promise.resolve(null))
+    const view = render(strip({ operatingMode: 'digital', heldLogMode: '' }))
+    fireEvent.change(await screen.findByPlaceholderText('Call'), { target: { value: 'W1AW' } })
+    api.getSatTransponder.mockImplementation(() => Promise.resolve(held()))
+    view.rerender(strip({ operatingMode: 'digital', heldLogMode: 'ssb' }))
+    await poll()
+    api.getSatTransponder.mockImplementation(() => Promise.resolve(null))
+    await poll()
+    view.rerender(strip({ operatingMode: 'digital', heldLogMode: '' }))
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Log' })) })
+    expect(lastLoggedRecord().mode).toBe('SSB')
+  })
+
+  it('a call left in the strip over a page switch comes back with its mode', async () => {
+    api.getSatTransponder.mockImplementation(() => Promise.resolve(null))
+    const view = render(strip({ operatingMode: 'digital', heldLogMode: 'ssb' }))
+    fireEvent.change(await screen.findByPlaceholderText('Call'), { target: { value: 'W1AW' } })
+    await act(async () => {})
+    view.unmount()
+    render(strip({ operatingMode: 'digital', heldLogMode: '' }))
+    expect(((await screen.findByPlaceholderText('Call')) as HTMLInputElement).value, 'control: the draft').toBe('W1AW')
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Log' })) })
+    expect(lastLoggedRecord().mode).toBe('SSB')
+  })
+
+  it('in Field Day the class stands with the mode: phone, not digital', async () => {
+    const fd = { fieldDay: fieldDay() }
+    const view = render(strip({ operatingMode: 'digital', heldLogMode: 'ssb' }, fd))
+    fireEvent.change(await screen.findByLabelText(/^Call/, { selector: 'input.le-fd-input-call' }), { target: { value: 'W1AW' } })
+    view.rerender(strip({ operatingMode: 'digital', heldLogMode: '' }, fd))
+    fireEvent.change(screen.getByLabelText(/^Class/), { target: { value: '1D' } })
+    fireEvent.change(screen.getByLabelText(/^Section/), { target: { value: 'IL' } })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Log FD' })) })
+    await waitFor(() => expect(api.contestLogSatellite).toHaveBeenCalled())
+    expect(lastContestArgs()[2]).toBe('PH')
   })
 
   it("the override's mode picker covers FT8/FT4 and no other digital tier", async () => {

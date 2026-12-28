@@ -1779,7 +1779,7 @@ fn write_before_file(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 #[cfg(test)]
 mod import_tests;

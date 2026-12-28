@@ -65,7 +65,7 @@ export function snapshotUsable(prop: PropagationSnapshot | null, nowS: number): 
 
 function modeOn(band: string, openings: readonly OpeningView[]): string | null {
   if (!VHF.has(band)) return null
-  for (const o of openings) if (o.band === band && MODE_TOKEN[o.mode]) return MODE_TOKEN[o.mode]
+  for (const o of openings) if (o.band === band && o.standing !== 'quiet' && MODE_TOKEN[o.mode]) return MODE_TOKEN[o.mode]
   return null
 }
 

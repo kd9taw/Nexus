@@ -271,6 +271,9 @@ struct Peer {
     axis: Mutex<Axis>,
     /// Whether an elevation above [`MAX_EL`] has been logged this episode (`p`).
     beyond: AtomicBool,
+    /// How many STOPs clients have sent. A move that waited for `EL?` is not sent behind one
+    /// ([`Peer::turn`]).
+    stops: Mutex<u64>,
 }
 
 impl Peer {
@@ -448,10 +451,35 @@ impl Peer {
                 return "RPRT -6\n";
             }
         }
+        self.confirmed()
+    }
+
+    fn confirmed(&self) -> &'static str {
         match self.azimuth() {
             Some(_) => "RPRT 0\n",
             None => "RPRT -5\n",
         }
+    }
+
+    fn stops(&self) -> std::sync::MutexGuard<'_, u64> {
+        self.stops.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Send a move that arrived when `stops_then` STOPs had, unless another came since: finding
+    /// out the elevation axis takes up to two seconds, and a STOP does not wait for it. The count
+    /// is held while the datagram goes out, so a STOP is counted before the move, which is then
+    /// not sent, or its own datagrams follow the move's.
+    fn turn(&self, stops_then: u64, datagram: &str) -> &'static str {
+        {
+            let stops = self.stops();
+            if *stops != stops_then {
+                return "RPRT -5\n";
+            }
+            if self.send(datagram).is_err() {
+                return "RPRT -6\n";
+            }
+        }
+        self.confirmed()
     }
 }
 
@@ -471,6 +499,7 @@ fn answer(peer: &Peer, line: &str) -> Option<String> {
             None => "RPRT -5\n".into(),
         },
         "P" | "\\set_pos" => {
+            let stops_then = *peer.stops();
             let num = |w: Option<&str>| w.and_then(|w| w.parse::<f64>().ok());
             match (num(words.next()), num(words.next())) {
                 // `P <az> 0`, the line an azimuth-only rotator is sent, finds nothing out: to a
@@ -478,7 +507,7 @@ fn answer(peer: &Peer, line: &str) -> Option<String> {
                 (Some(az), Some(el))
                     if el == 0.0 && (0.0..=360.0).contains(&az) && !peer.knows_elevation() =>
                 {
-                    peer.command(&[&azimuth_datagram(az)]).into()
+                    peer.turn(stops_then, &azimuth_datagram(az)).into()
                 }
                 // The ranges `\dump_state` declares, refused as Hamlib's frontend refuses them
                 // (`RPRT -1`), so the satellite track's elevation probe learns "azimuth only".
@@ -487,7 +516,7 @@ fn answer(peer: &Peer, line: &str) -> Option<String> {
                 // PstRotator would put a pass into azimuth-only.
                 (Some(az), Some(el)) if (0.0..=360.0).contains(&az) => match peer.has_elevation() {
                     Some(true) if (0.0..=MAX_EL).contains(&el) => {
-                        peer.command(&[&azel_datagram(az, el)]).into()
+                        peer.turn(stops_then, &azel_datagram(az, el)).into()
                     }
                     Some(_) => "RPRT -1\n".into(),
                     None => "RPRT -5\n".into(),
@@ -495,7 +524,10 @@ fn answer(peer: &Peer, line: &str) -> Option<String> {
                 _ => "RPRT -1\n".into(),
             }
         }
-        "S" | "\\stop" => peer.command(&[STOP_DATAGRAM, STOP_DATAGRAM]).into(),
+        "S" | "\\stop" => {
+            *peer.stops() += 1;
+            peer.command(&[STOP_DATAGRAM, STOP_DATAGRAM]).into()
+        }
         "K" | "\\park" => peer.command(&[PARK_DATAGRAM]).into(),
         "\\dump_state" if peer.has_elevation() == Some(true) => DUMP_STATE_AZEL.into(),
         "\\dump_state" => DUMP_STATE.into(),
@@ -606,6 +638,7 @@ impl PstRotatorLink {
             silent: AtomicBool::new(false),
             axis: Mutex::new(Axis::Unknown { misses: 0 }),
             beyond: AtomicBool::new(false),
+            stops: Mutex::new(0),
         });
         let halt = Arc::new(AtomicBool::new(false));
         let stop = Arc::clone(&halt);
@@ -879,7 +912,7 @@ mod tests {
         assert!(e.to_string().contains("RPRT -5"), "{e}");
         // The command still went out: it is the confirmation that is missing.
         assert_eq!(pst.commands(), vec!["<PST><AZIMUTH>90</AZIMUTH></PST>"]);
-        let e = rotator::stop(&a).expect_err("an unconfirmed STOP is not a STOP");
+        let e = rotator::halt(&a).expect_err("an unconfirmed STOP is not a STOP");
         assert!(e.to_string().contains("RPRT -5"), "{e}");
     }
 
@@ -1169,6 +1202,32 @@ mod tests {
         );
         assert!(e.to_string().contains("RPRT -5"), "{e}");
         assert!(pst.commands().is_empty(), "nothing undecided is sent");
+    }
+
+    /// A move that waits to find out the elevation axis (up to two seconds) is not sent behind a
+    /// STOP that came meanwhile.
+    #[test]
+    fn a_stop_ends_a_move_that_waits_for_the_elevation_axis() {
+        let (pst, link, lose) = fake_azel("AZ:12.0\r", "EL:45.0\r");
+        let a = addr(&link);
+        lose.store(1, Ordering::Relaxed);
+        let to = a.clone();
+        let mover = std::thread::spawn(move || rotator::point_azel(&to, 90.0, 30.0));
+        // The first `EL?` is out, and its answer is lost: a second of waiting.
+        while pst
+            .heard
+            .recv_timeout(Duration::from_secs(5))
+            .expect("a question")
+            != EL_QUESTION
+        {}
+        rotator::stop(&a).expect("RPRT 0");
+        mover.join().expect("the mover").expect_err("stopped");
+        let sent = pst.commands();
+        assert!(!sent.is_empty(), "the STOP went out");
+        assert!(sent.iter().all(|d| d == STOP_DATAGRAM), "{sent:?}");
+        // The next move goes: it was asked for after the STOP.
+        rotator::point_azel(&a, 90.0, 30.0).expect("RPRT 0");
+        assert_eq!(pst.commands(), [azel_datagram(90.0, 30.0)]);
     }
 
     /// Review F4: PstRotator with 180° elevation reports past 90°. That is outside the range the

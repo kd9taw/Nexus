@@ -48,7 +48,7 @@ set -u
 usage() {
   cat >&2 <<USAGE
 usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
-       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|contestpick|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|stripfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|menustop1|menustop2|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|shell1|shell2|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog|wheeltune|scopehead|cqdxmenu|journeygrid|needchip|awardsstate|wfpopout|guided|hiddenfeeds|neededrows|spotrev|mapkeys|spaceptt|potastay|owntag|globefills|openwedges|logmove|started|updatebanner|cardplace1|cardplace2|wxcards|stripalarm
+       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|contestpick|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|stripfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|menustop1|menustop2|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|shell1|shell2|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog|wheeltune|scopehead|cqdxmenu|journeygrid|needchip|awardsstate|wfpopout|guided|hiddenfeeds|neededrows|spotrev|mapkeys|spaceptt|potastay|owntag|globefills|openwedges|logmove|bandmenu|started|updatebanner|cardplace1|cardplace2|wxcards|stripalarm|screenpopout
        scripts/browser-probe --desktop-shard <n> <of>
 
   Window sizes: every --desktop probe takes its screens from ui/probe/sizes.mjs (the 2026-11-11
@@ -524,6 +524,11 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         screen, and five planted controls it must catch. STRIPALARM_LONG=1 walks nine languages at
                         nine windows to 3440×1440
                         (ui/probe/stripalarm-probe.mjs; it builds nothing)
+  --desktop screenpopout a real right-click on a screen's button in the real app, from FT at 1366×768 and at 175 %: the
+                        screen's window is asked for, FT stays, no menu is left and Stop TX is neither covered nor
+                        moved (a sheet over it must be caught: control); the Logbook's own window at its opening and
+                        smallest size in both themes; ⧉ Pop out in the Logbook's Tools tray in every language
+                        (ui/probe/screenpopout-probe.mjs; it builds nothing)
   --desktop wfpopout     FT's waterfall popped out in the real app (Roster and Classic), at 3840×2160 and 1920×1080:
                         on the factory board it leaves the head and the board takes the room; closed and ticked back
                         on in ⊞ Panels (it comes back in the canvas), popped with TX Off the board is drawn exactly as
@@ -576,7 +581,9 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         APRS's panels start folded on a small window; and on every board that offers the map, it
                         fills its panel at 1366×768, 1920×1080 and 3440×1440 and at Text size Large and Larger, with
                         Stop TX where it stood and every control of the other panels in reach; above the transmit strip
-                        its least height moves nothing, wherever the divider stands. A strip over the map, a hover off a
+                        its least height moves nothing, wherever the divider stands. The station of a contact is on
+                        Flat, Globe and Beam with its bearing, alone with Only the station you work on, and each layer
+                        that draws nothing says why inside its row, in all nine languages. A strip over the map, a hover off a
                         station, a map as tall as its bars and a least height put back above the strip must be caught
                         (controls) (ui/probe/mapkeys-probe.mjs; it builds nothing)
   --desktop owntag      your own station on every map in the real app: the callsign tag on Conditions (Flat, Globe, Beam,
@@ -697,6 +704,14 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         the bars do not change size, focus does not move; the keyboard opens and
                         closes it; a list forced over the transmit buttons must be caught (control)
                         (ui/probe/areamenu-probe.mjs)
+  --desktop bandmenu    the band menu on every screen that draws one, opened with a real click at the
+                        floor, 1080p, 1440p, under the floor, in German and Russian with larger text,
+                        and with its button low: its list opens right below its button, on its left
+                        edge, inside the window, scrolling to the ticked band where it is too long (above
+                        its button, with all the height there, where two rows do not fit below); one Esc
+                        closes it and stops, and Stop TX is there again; a press on a heading closes it;
+                        no scroll bar, and no press anywhere on the list leaves it open
+                        (ui/probe/bandmenu-probe.mjs)
   --desktop settings    Settings in the real app: every registry section, picked from the panel's
                         search, lands in view on its tab; every screen's gear names where it goes
                         and lands there; no tab scrolls sideways at 1366, 1920 and 3440 px; the
@@ -756,6 +771,13 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         held to ui/probe/perf-baseline.json × its factor; frame intervals and long
                         tasks printed only; planted per-frame work must be caught
                         (ui/probe/perf-probe.mjs; PERF_RECORD=1, PERF_REPORT_ONLY=1)
+  --desktop reportcard  Station ▸ Report card in the real app at the CORE screens and the smallest
+                        window, both themes, four languages, and at the floor in all nine: what a
+                        press sends is on screen whole from the floor up, the button, every Open
+                        and Stop TX are on top, the limits and the credit stay with the figures,
+                        nothing scrolls sideways, and only the presses ask;
+                        a planted wide line, a covered button and text under the edge must be caught
+                        (ui/probe/reportcard-probe.mjs; it builds nothing; REPORTCARD_SHOTS=<dir>)
   --desktop logbook     the Logbook in the app's own wrapper at the CORE screens,
                         asserting the panel spans the window and the table the
                         panel, nothing scrolls sideways at the page, the default table fits,
@@ -783,7 +805,7 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
   radioframematrix topbarnow logwaiting analog boardeditlangs overflow seamdrag contestlog jtty atu profiles
   freestage space recallcard laptopfit firstrun freeboard tempotall contestsetup contestpick aprsmap voicenote clublog
   headheight contactcard satblur radioswitch activation spots rotor callcard
-  mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead cqdxmenu journeygrid needchip awardsstate wfpopout guided hiddenfeeds neededrows spotrev mapkeys spaceptt potastay owntag started updatebanner cardplace1 cardplace2 wxcards stripalarm globefills openwedges ftdial logmove)
+  mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead cqdxmenu journeygrid needchip awardsstate wfpopout guided hiddenfeeds neededrows spotrev mapkeys spaceptt potastay owntag started updatebanner cardplace1 cardplace2 wxcards stripalarm globefills openwedges reportcard ftdial logmove bandmenu screenpopout)
 
 # THE DEAL, BY NAME: one list of scenario names per shard of the desktop-probes CI job, which runs shard <n> with
 # --desktop-shard <n> <of>. <of> must be the number of lists (16), and ci.yml's matrix is 0..15; scripts/gates.test.mjs
@@ -903,6 +925,10 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
 # 52041100041):
 #    9 1382: openwedges 900, wheeltune 175, spotrev 166, txmeters 71, globefills 70
 #   15 1367: boardeditwide 751, alarmcell 575, activation 41
+# reportcard (2026-12-27) joined list 15, the lightest, at one local run's time (about six minutes).
+# screenpopout (2026-12-27) joined list 9, the lightest in CI that day (1489 s with setup), at one local run's time (about a
+# minute and a half).
+# bandmenu (2026-12-27) joined list 9 as well (1542 s with screenpopout and setup), at one local run's time under load (about eleven minutes with its grid of presses).
 DESKTOP_SHARDS=(
   "radioframestage sstvlayout seamdrag besttimes rotor"
   "menustop1 rttyfit neededrows freestage jtty cardplace1 wxcards"
@@ -913,13 +939,13 @@ DESKTOP_SHARDS=(
   "stopvisible1 settings journeys profiles atu journeygrid"
   "toastcorner waterfalls header space aprsmap contactcard logmove"
   "boardedit satstop logbook recallcard awardsstate owntag"
-  "wheeltune txmeters spotrev globefills openwedges"
+  "wheeltune txmeters spotrev globefills openwedges screenpopout bandmenu"
   "boardsafety topbar areamenu cardcell needchip started"
   "digishell ftdock stopabove overflow radioswitch spaceptt potastay stripalarm"
   "overlaystop ftline guided logwaiting perf mapkeys ftdial"
   "radioframe simplestop wfpopout boardedit4k mail contestsetup"
   "stripfit radioframestagecw radioframematrix analog reportdialog voicenote"
-  "boardeditwide alarmcell activation"
+  "boardeditwide alarmcell activation reportcard"
 )
 
 SCENARIO='stream'
@@ -1036,6 +1062,7 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = atu ] && exec node "$ROOT/ui/probe/atu-probe.mjs"
   [ "$DESKTOP" = jtty ] && exec node "$ROOT/ui/probe/jtty-probe.mjs"
   [ "$DESKTOP" = mail ] && exec node "$ROOT/ui/probe/mail-probe.mjs"
+  [ "$DESKTOP" = reportcard ] && exec node "$ROOT/ui/probe/reportcard-probe.mjs"
   [ "$DESKTOP" = reportdialog ] && exec node "$ROOT/ui/probe/reportdialog-probe.mjs"
   [ "$DESKTOP" = waterfalls ] && exec node "$ROOT/ui/probe/waterfalls-probe.mjs"
   [ "$DESKTOP" = txmeters ] && exec node "$ROOT/ui/probe/txmeters-probe.mjs"
@@ -1102,6 +1129,7 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = potastay ] && exec node "$ROOT/ui/probe/potastay-probe.mjs"
   [ "$DESKTOP" = started ] && exec node "$ROOT/ui/probe/started-probe.mjs"
   [ "$DESKTOP" = spotrev ] && exec node "$ROOT/ui/probe/spotrev-probe.mjs"
+  [ "$DESKTOP" = screenpopout ] && exec node "$ROOT/ui/probe/screenpopout-probe.mjs"
   [ "$DESKTOP" = wfpopout ] && exec node "$ROOT/ui/probe/wfpopout-probe.mjs"
   [ "$DESKTOP" = clublog ] && exec node "$ROOT/ui/probe/clublog-probe.mjs"
   [ "$DESKTOP" = aprsmap ] && exec node "$ROOT/ui/probe/aprsmap-probe.mjs"
@@ -1132,6 +1160,7 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = shell ] && exec node "$ROOT/ui/probe/shell-probe.mjs"
   [ "$DESKTOP" = shell1 ] && SHELL_PARTS='nav,languages,order,stop' exec node "$ROOT/ui/probe/shell-probe.mjs"
   [ "$DESKTOP" = shell2 ] && SHELL_PARTS='timing,ftcount,still' exec node "$ROOT/ui/probe/shell-probe.mjs"
+  [ "$DESKTOP" = bandmenu ] && exec node "$ROOT/ui/probe/bandmenu-probe.mjs"
   [ "$DESKTOP" = areamenu ] && exec node "$ROOT/ui/probe/areamenu-probe.mjs"
   [ "$DESKTOP" = settings ] && exec node "$ROOT/ui/probe/settings-probe.mjs"
   [ "$DESKTOP" = boardsafety ] && exec node "$ROOT/ui/probe/boardsafety-probe.mjs"

@@ -75,7 +75,7 @@ vi.mock('./api', () => ({
 }))
 
 import { DetachedPanel } from './DetachedPanel'
-import { getSolarIndices, getWindowBehind, setWindowBehind } from './api'
+import { getSettings, getSolarIndices, getWindowBehind, pointRotatorAtCall, setWindowBehind } from './api'
 
 async function mount(panel: string) {
   let r!: ReturnType<typeof render>
@@ -134,6 +134,19 @@ describe('the Connect pop-out', () => {
     await mount('connect')
     expect(document.querySelector('.dash-bar'), 'control: the bar is there').not.toBeNull()
     expect(screen.queryByRole('button', { name: 'Stay behind' })).toBeNull()
+  })
+})
+
+describe('Point in the Connect pop-out', () => {
+  it('says so when the rotator did not go: the station’s own words', async () => {
+    vi.mocked(getSettings).mockResolvedValue({ rotatorModel: 603, rotatorHost: '' } as never)
+    await mount('connect')
+    const onPoint = seen.props[seen.props.length - 1]?.onPoint as (call: string) => void
+    expect(onPoint, 'offered once a rotator is set up').toBeTypeOf('function')
+    vi.mocked(pointRotatorAtCall).mockRejectedValueOnce('the rotator was stopped')
+    await act(async () => onPoint('K1ABC'))
+    expect(screen.getByText('the rotator was stopped')).toBeTruthy()
+    vi.mocked(getSettings).mockResolvedValue(null as never)
   })
 })
 

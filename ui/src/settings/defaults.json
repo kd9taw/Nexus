@@ -505,6 +505,7 @@
   "singleDecode": false,
   "soundCwTurn": false,
   "soundDecodeTick": false,
+  "soundFiles": {},
   "soundLogPrompt": false,
   "soundTones": {},
   "soundTxState": false,

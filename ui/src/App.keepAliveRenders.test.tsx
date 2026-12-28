@@ -284,6 +284,15 @@ describe('a snapshot poll renders only what it changed', () => {
     expect(snapOf('operate').recentDecodes).not.toBe(after.recentDecodes)
   })
 
+  it('with nothing polled and nothing typed, nothing draws again once a typed call would have settled', async () => {
+    await mount('operate')
+    zero()
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 500))
+    })
+    for (const c of COCKPITS) expect(renders[c], c).toBe(0)
+  })
+
   it('a hidden cockpit renders, with the new value, when what it is given changes', async () => {
     await mount('operate')
     zero()
