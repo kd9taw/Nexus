@@ -103,7 +103,9 @@ const MODES = `(() => {
   const bs = [...g.querySelectorAll('.ph-mode-btn')]
   const bad = bs.filter((b) => { const q = b.getBoundingClientRect(); const t = document.createRange(); t.selectNodeContents(b); const w = t.getBoundingClientRect(); return q.width === 0 || q.left < r.left - 0.5 || q.right > r.right + 0.5 || q.top < r.top - 0.5 || q.bottom > r.bottom + 0.5 || w.width > q.width + 0.5 }).map((b) => b.textContent)
   const pane = g.closest('.pane-body')
-  return { n: bs.length, rows: new Set(bs.map((b) => Math.round(b.getBoundingClientRect().top))).size, bad, side: g.scrollWidth > g.clientWidth + 1 || (pane ? pane.scrollWidth > pane.clientWidth + 1 : false) }
+  // The least room left in a button beside its word, px.
+  const room = Math.round(10 * Math.min(...bs.map((b) => { const t = document.createRange(); t.selectNodeContents(b); return b.getBoundingClientRect().width - t.getBoundingClientRect().width }))) / 10
+  return { room, n: bs.length, rows: new Set(bs.map((b) => Math.round(b.getBoundingClientRect().top))).size, bad, side: g.scrollWidth > g.clientWidth + 1 || (pane ? pane.scrollWidth > pane.clientWidth + 1 : false) }
 })()`
 const STOP = `(() => { const b = document.querySelector('main.board-frame[data-frame="phone"] > .cockpit-txstrip .op-btn.stop'); const r = b.getBoundingClientRect(); const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !b.disabled && (at === b || b.contains(at)) })()`
 
@@ -127,7 +129,7 @@ const moved = (a, b) => Object.keys(a).filter((k) => JSON.stringify(a[k]) !== JS
 let code = 0
 try {
   if (!process.env.FREEDV_SHOTS_ONLY) {
-    console.log('(a) (b) (c) (e): SSB, then a press on FreeDV')
+    console.log('(a) (b) (c) (e): SSB, then a press on RADEV2')
     const grid = [FLOOR, MID, FHD, QHD, BELOW_FLOOR].flatMap((s) => ['normal', 'large', 'larger'].map((t) => [s, t]))
     await pool(grid.map(([size, text]) => async () => {
       const tag = `${css(size)} text ${text}`
@@ -139,7 +141,7 @@ try {
       const fdv = await app.settle(p, READ)
       check(moved(ssb, fdv).length === 0, `${tag}: nothing moved`, moved(ssb, fdv).join('; '))
       const m = await p.evaluate(MODES)
-      check(m && m.n === 6 && m.bad.length === 0 && !m.side, `${tag}: six mode buttons inside their group (${m?.rows} row(s))`, JSON.stringify(m))
+      check(m && m.n === 6 && m.bad.length === 0 && !m.side, `${tag}: six mode buttons inside their group (${m?.rows} row(s), least room ${m?.room} px)`, JSON.stringify(m))
       check(pane && pane.cut.length === 0 && pane.over.length === 0 && !pane.wide && !/CUT/.test(pane.title), `${tag}: no label cut`, JSON.stringify(pane))
       if (size !== BELOW_FLOOR) check(pane?.status, `${tag}: the status line is in view`)
       console.log(`       ${tag}: title's rest ${pane?.title}; status ${pane?.status ? 'whole' : 'not in view'}, signal ${pane?.signal ? 'whole' : 'not in view'}; pane ${pane?.body} px of ${pane?.need}`)
