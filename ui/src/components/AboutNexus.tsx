@@ -103,8 +103,15 @@ export function AboutNexus({ open, onClose }: { open: boolean; onClose: () => vo
             onFocusOutside={(e) => e.preventDefault()}
           >
             <RD.Title className="ui-dialog-title">{t('about.title')}</RD.Title>
-            {/* Focusable, so the keyboard scrolls a long text. */}
-            <div className="about-body" key={page} tabIndex={0} role="region" aria-label={page === 'license' ? LICENSE_NAME : page === 'notices' ? t('about.notices') : t('about.title')}>
+            {/* Focusable, so the keyboard scrolls a long text; the CW screen under it takes Page Up and Down for its speed. */}
+            <div
+              className="about-body"
+              key={page}
+              tabIndex={0}
+              role="region"
+              aria-label={page === 'license' ? LICENSE_NAME : page === 'notices' ? t('about.notices') : t('about.title')}
+              onKeyDown={(e) => { if (e.key === 'PageUp' || e.key === 'PageDown') e.stopPropagation() }}
+            >
               {page === 'about' && <LegalNotices name={NEXUS} version={version} read={HOW_TO_READ} />}
               {page === 'license' && <LicenseText files={LICENSE_FILES} missing={t('about.licenseMissing', { license: LICENSE_NAME, url: LICENSE_ONLINE })} />}
               {page === 'notices' && <AllNotices />}

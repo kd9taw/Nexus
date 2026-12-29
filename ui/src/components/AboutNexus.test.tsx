@@ -144,6 +144,17 @@ describe('Stop TX', () => {
   })
 })
 
+it('Page Down scrolls the text, not the CW screen’s speed; Esc still reaches the screen', () => {
+  const heard: string[] = []
+  const screenKeys = (e: KeyboardEvent) => heard.push(e.key)
+  window.addEventListener('keydown', screenKeys)
+  render(<AboutNexus open onClose={vi.fn()} />)
+  const text = screen.getByRole('region', { name: 'About Nexus' })
+  for (const key of ['PageDown', 'PageUp', 'F1', 'Escape']) fireEvent.keyDown(text, { key })
+  window.removeEventListener('keydown', screenKeys)
+  expect(heard).toEqual(['F1', 'Escape'])
+})
+
 describe('before setup is finished', () => {
   it('the setup wizard’s first page has it, and closing it leaves the wizard where it was', async () => {
     const onSkip = vi.fn()
