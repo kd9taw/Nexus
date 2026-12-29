@@ -41,8 +41,10 @@ a time and then all at once, and look for the stop controls by name.
    strip on all ten. On the screens with no transmit strip (Needed, Spots,
    DXpeditions, Logbook, Awards, Stats, Contest, POTA/SOTA, Memories, Repeaters, Mail and
    Settings) it is at the right end of the row under the top bar, beside **Tune**. It is
-   never disabled and never hidden. Conditions and Satellites draw no **Stop TX**; `Esc` is
-   the stop there. On POTA/SOTA, and on Contest while a contest is running, either one stops.
+   never disabled and never hidden. On Satellites it stands there alone, without **Tune**, and
+   the Satellites window has it at the top right. Conditions draws no **Stop TX**; `Esc` is the
+   stop there. On Satellites, on POTA/SOTA, and on Contest while a contest is running, either
+   one stops.
    On the other screens without a strip `Esc` is not a stop, so use the button.
 3. **Press `TX Off`, in RTTY, PSK, JTTY, SSTV and APRS.** The strip's first button reads
    **TX On** while transmit is on; pressing it cuts what is on the air, drops what is queued,
@@ -74,7 +76,7 @@ The controls that stop a transmission, screen by screen, by the names they have 
 | JS8 | **Stop TX** · **Tune** (the tune carrier only) | — | `Esc` |
 | SSTV | **Stop TX** · **TX Off** · **Tune** (the tune carrier only) | **Stop**, beside **Send**, live while a picture is going out | `Esc` |
 | APRS | **Stop TX** · **TX Off** · **Tune** (the tune carrier only; offered where the radio reports a tuner) | — | `Esc` |
-| Satellites | No strip and no **Stop TX** | — | `Esc` |
+| Satellites | No strip: **Stop TX** alone at the right end of the row under the top bar; in the Satellites window, at the top right | — | `Esc` |
 | Conditions | No strip and no **Stop TX** | — | `Esc` |
 | Contest, while a contest is running | No strip: **Stop TX** and **Tune** at the right end of the row under the top bar | — | `Esc` |
 | POTA/SOTA | No strip: **Stop TX** and **Tune** at the right end of the row under the top bar | — | `Esc` |

@@ -260,7 +260,9 @@ read the cascade, not the screen, so geometry, stacking and hit-testing are chec
   Stop TX (→ `halt_tx`), Tune, Esc (App-bound); SSTV — Stop TX (TX strip → `halt_tx`), Tune, the
   dock's Stop (`.sstv-tx-stop`, disabled until an image is sending), the TX-enable latch, Esc
   (App-bound); APRS — Stop TX (TX strip → `halt_tx`), the TX-enable latch (TX On/Off), Tune (drawn
-  disabled where the rig reports no tuner), Esc (App-bound).
+  disabled where the rig reports no tuner), Esc (App-bound); Satellites, which has no TX strip — Stop TX
+  (alone at the right end of the shell's second row, outside its board → `halt_tx`), Esc (App-bound), and
+  in its own window Stop TX (header, `SatellitesView` `onHaltTx`) and Esc, both that window's `halt_tx`.
   **Tune reached RTTY and PSK on 2026-08-20**, with the RF-power slider it exists to set — the two
   keyboard cockpits had been shipping without the header's own declared base controls (power, Tune,
   ATU), which is the discoverability defect the triage found in a different form ("the ATU button is
@@ -288,13 +290,14 @@ read the cascade, not the screen, so geometry, stacking and hit-testing are chec
   JS8 and Tempo, slotted modes, the latch is not a stop (Operate's ruling).
   The shell's second row draws the transmit cluster (TX On/Off · Tune · Stop TX · Hold Tx, the old
   TopBar's four) only on screens with no cockpit, and never on Conditions or Satellites (`txCluster`
-  in `shell/screenChrome.ts`); it backstops none of the cockpits — FT, Tempo, Phone, CW, RTTY, PSK,
+  in `shell/screenChrome.ts`; Satellites' row draws Stop TX alone, `stopTx`); it backstops none of the cockpits — FT, Tempo, Phone, CW, RTTY, PSK,
   JTTY, SSTV, APRS, JS8 — so each cockpit stands on its own. **The sweeps do not match this census
   one for one** (no cockpit's list is a copy of its census): swept are Phone's PTT/Stop TX/Tune,
   CW's Stop TX/Tune, RTTY's Stop TX/Esc-Stop macro/Tune/latch (in its board frame its Esc Abort and
   Auto as well), PSK's and JTTY's Stop TX/Esc-Stop macro/Tune/latch, JS8's Stop TX/Tune, SSTV's dock
   Stop/latch and Operate's Stop TX/Tune in each of its layouts (all in `stop-line.test.tsx`); Tempo's
-  Stop TX/Tune (`stop-line.tempo.test.tsx`) and APRS's Stop TX/latch (`stop-line.aprs.test.tsx`), each
+  Stop TX/Tune (`stop-line.tempo.test.tsx`), APRS's Stop TX/latch (`stop-line.aprs.test.tsx`) and
+  Satellites' Stop TX (`stop-line.sats.test.tsx`; its window's in `DetachedPanel.satsStop.test.tsx`), each
   with every widget of its board hidden singly and all at once. Operate's structure test guards the
   whole TX/sequencer surface of the strip as well, which is not a stop-control list. Census-only:
   Phone's Space and every screen's Esc (keyboard-only; each Esc is named in `stop-line.test.tsx` and

@@ -39,6 +39,12 @@ transponder, Doppler, elements), the ■ that stops the track and the ✕ that c
 the bird. While a track runs, the head of the planning column names it too, with
 its own ■ stop.
 
+**Stop TX** is at the right end of the row under the top bar, and at the top right
+of the Satellites window when you pop it out. It ends what your station is
+transmitting, at once, as `Esc` does in both. It is not the ■ stop: that one ends
+the track, meaning the rotator and the Doppler correction, and does not unkey a
+transmission.
+
 **On the left, the planning column.** *Next* and *Best 24 h* lead with the two
 soonest workable passes and the two best ones, each with a ▶ Work this pass. Under
 them the **48 h schedule** for your ★ birds scrolls inside its own box — the rest
