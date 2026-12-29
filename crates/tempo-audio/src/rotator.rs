@@ -1449,7 +1449,7 @@ pub fn keeping_line(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::rig::tests::refused_addr;
     use std::io::BufRead;
@@ -1471,6 +1471,16 @@ mod tests {
         Late(u64, &'static str),
     }
 
+    /// A port for a new rotctld. The system gives a port out again, so what another test asked of its
+    /// rotctld there is over: a STOP still tried again, and the last move written.
+    fn new_port() -> TcpListener {
+        let l = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
+        let addr = l.local_addr().expect("its address").to_string();
+        done_with(&addr);
+        order().link(&addr).last = None;
+        l
+    }
+
     /// A rotctld on loopback that plays one script, and hands back the line it was sent.
     ///
     /// The suite had none of this: `rotator.rs`'s tests were two string-formatting assertions,
@@ -1478,7 +1488,7 @@ mod tests {
     /// about the rotctld protocol" while staging only a real daemon that always answers. The
     /// silent daemon — the shipped bug — was never staged anywhere.
     fn stage(b: Behave) -> (String, mpsc::Receiver<String>) {
-        let l = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
+        let l = new_port();
         let addr = l.local_addr().expect("its address").to_string();
         // A new server: nothing another test's server said on this port number is its.
         forget_controller(&addr);
@@ -1723,11 +1733,7 @@ mod tests {
         n: usize,
         answer: impl Fn(&str) -> String + Send + 'static,
     ) -> (String, mpsc::Receiver<String>) {
-        script_on(
-            TcpListener::bind("127.0.0.1:0").expect("a loopback port"),
-            n,
-            answer,
-        )
+        script_on(new_port(), n, answer)
     }
 
     /// [`script`] on a listener the test bound itself.
@@ -1789,10 +1795,7 @@ mod tests {
     fn crowd(
         answer: impl Fn(&str) -> String + Send + Sync + 'static,
     ) -> (String, mpsc::Receiver<String>, Ends) {
-        crowd_on(
-            TcpListener::bind("127.0.0.1:0").expect("a loopback port"),
-            answer,
-        )
+        crowd_on(new_port(), answer)
     }
 
     /// [`crowd`] on a listener the test bound itself.
@@ -1838,7 +1841,7 @@ mod tests {
 
     /// A test's rotctld that did not take a STOP is about to go: the STOP that is tried again there
     /// ends, as by a newer one. Its port can be another test's within those 5 s.
-    fn done_with(addr: &str) {
+    pub(crate) fn done_with(addr: &str) {
         let mut order = order();
         let now = order.next();
         order.link(addr).stopped = now;
@@ -2430,6 +2433,9 @@ mod tests {
             ["P 10.0 30.0", "S", "S"],
             "nothing moves after STOP"
         );
+        // The move held back closed its connection unsaid, and the server pressed STOP for that too:
+        // one more than it answers.
+        done_with(&addr);
     }
 
     #[test]
@@ -2758,12 +2764,14 @@ mod tests {
     }
 
     /// A rotctld that can go away and come back on its address. On Linux that is a loopback address
-    /// of its own, so no other test is given the port meanwhile.
+    /// of its own, another at each call, so no other test is given the port meanwhile.
     fn one_that_goes_away() -> TcpListener {
+        static CALLS: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(1);
         let ip = if cfg!(target_os = "linux") {
-            "127.0.0.93"
+            let n = CALLS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            std::net::Ipv4Addr::new(127, 0, 93, n)
         } else {
-            "127.0.0.1"
+            std::net::Ipv4Addr::LOCALHOST
         };
         TcpListener::bind((ip, 0)).expect("a loopback port")
     }
@@ -2890,6 +2898,12 @@ mod tests {
             mover.join().expect("the mover").expect_err("stopped");
             std::thread::sleep(Duration::from_millis(50));
             assert_eq!(lines(&rx), ["S", "S"], "{reply:?}: one S behind the move");
+            if reply.is_empty() {
+                // rotctld is done with the move at last, and an `S` follows that too. The server
+                // stays for it: its port can be another test's as soon as it goes.
+                let late = rx.recv_timeout(Duration::from_secs(5));
+                assert_eq!(late.as_deref(), Ok("S\n"), "one behind the late move");
+            }
         }
     }
 
@@ -3115,6 +3129,8 @@ mod tests {
                     g5500(cmd)
                 }
             });
+            // The second server can be given the first one's port.
+            TOLD.lock().expect("the list").clear();
             let pressed = asked_now();
             let started = Instant::now();
             if button {
