@@ -312,11 +312,33 @@ pub fn eme_window(
     if t > until {
         return None;
     }
-    let start = t;
+    // The step only finds the edge; the second it lies in is looked for, so the times given do not
+    // walk with the moment they were asked at.
+    let edge = |mut before: i64, mut after: i64, is_up: bool| {
+        while after - before > 1 {
+            let mid = before + (after - before) / 2;
+            if up(mid) == is_up {
+                after = mid;
+            } else {
+                before = mid;
+            }
+        }
+        after
+    };
+    let start = if t == from_unix {
+        t
+    } else {
+        edge(t - step, t, true)
+    };
     while t <= until && up(t) {
         t += step;
     }
-    Some((start, t.min(until)))
+    let end = if t > until {
+        until
+    } else {
+        edge(t - step, t, false)
+    };
+    Some((start, end))
 }
 
 #[cfg(test)]
@@ -457,6 +479,11 @@ mod tests {
             let t = start - 300;
             assert!(look(greenwich, t).el_deg < 0.0 || look(sydney, t).el_deg < 0.0);
         }
+        // Asked again two minutes later, an edge still ahead is where it was, to the second: the
+        // open window's end, and both edges of the one after it.
+        let ask = |at: i64| eme_window(greenwich, sydney, at, 48, 300, 0.0).unwrap();
+        assert_eq!(ask(from + 130).1, end);
+        assert_eq!(ask(end + 600), ask(end + 730));
         // The control: a station and its own antipode never share the Moon above the horizon.
         assert_eq!(
             eme_window((10.0, 20.0), (-10.0, -160.0), from, 48, 300, 0.0),

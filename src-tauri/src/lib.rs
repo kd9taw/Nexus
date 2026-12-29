@@ -21050,7 +21050,17 @@ struct EmeWindowDto {
     open_now: bool,
 }
 
-/// What the Rotor pane shows of the Moon.
+/// The Moon from the DX station, and what the path to it does to a signal.
+#[derive(serde::Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+struct MoonDxDto {
+    az_deg: f64,
+    el_deg: f64,
+    /// The shift between the two stations (WSJT-X's DxDop), on the dial frequency.
+    doppler_hz: f64,
+}
+
+/// What the Rotor pane and the FT screen's Moon panel show of the Moon.
 #[derive(serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 struct MoonStatusDto {
@@ -21062,6 +21072,42 @@ struct MoonStatusDto {
     /// The next EME window with `dx_grid` in the next 48 h, when one was asked for and there is
     /// one; `None` otherwise (the pane says which).
     window: Option<EmeWindowDto>,
+    /// The Moon above this station's own horizon: until when, or from when, in the next 48 h.
+    pass: Option<EmeWindowDto>,
+    /// The shift of the station's own echo (WSJT-X's SelfDop), on the dial frequency.
+    self_doppler_hz: f64,
+    /// How long that echo takes.
+    echo_delay_s: f64,
+    /// The same for `dx_grid`, when one was asked for.
+    dx: Option<MoonDxDto>,
+}
+
+/// The Moon at `now` for the station at `obs` and the one at `dx`, on `dial_mhz`.
+fn moon_status_dto(
+    obs: (f64, f64),
+    dx: Option<(f64, f64)>,
+    dial_mhz: f64,
+    now: i64,
+) -> MoonStatusDto {
+    let m = propagation::moon::look(obs, now);
+    let eme = propagation::moon::eme_figures(obs, dx, dial_mhz * 1e6, now);
+    MoonStatusDto {
+        az_deg: m.az_deg,
+        el_deg: m.el_deg,
+        track: moon_track_now(),
+        window: dx.and_then(|dx| eme_window_dto(obs, dx, now)),
+        pass: eme_window_dto(obs, obs, now),
+        self_doppler_hz: eme.self_doppler_hz,
+        echo_delay_s: eme.echo_delay_s,
+        dx: dx.zip(eme.dx_doppler_hz).map(|(dx, doppler_hz)| {
+            let m = propagation::moon::look(dx, now);
+            MoonDxDto {
+                az_deg: m.az_deg,
+                el_deg: m.el_deg,
+                doppler_hz,
+            }
+        }),
+    }
 }
 
 /// The first EME window with `dx` in the 48 hours from `now`, in 5-minute steps.
@@ -21074,29 +21120,25 @@ fn eme_window_dto(obs: (f64, f64), dx: (f64, f64), now: i64) -> Option<EmeWindow
 }
 
 /// The Moon from this station, and the follow's state. `None` when the station's own grid is not
-/// set: where the Moon stands depends on where you are. `dx_grid` asks for an EME window with
-/// that grid as well.
+/// set: where the Moon stands depends on where you are. `dx_grid` asks for the figures of that
+/// grid, and an EME window with it, as well.
 #[tauri::command]
 async fn moon_status(
     state: State<'_, SharedEngine>,
     dx_grid: Option<String>,
 ) -> Result<Option<MoonStatusDto>, String> {
-    let grid = with_engine(&state, |eng| eng.settings().mygrid.clone()).await?;
+    let (grid, dial_mhz) = with_engine(&state, |eng| {
+        let st = eng.settings();
+        (st.mygrid.clone(), st.dial_mhz)
+    })
+    .await?;
     let Some(obs) = propagation::geo::maidenhead_to_latlon(grid.trim()) else {
         return Ok(None);
     };
-    let now = now_unix();
-    let m = propagation::moon::look(obs, now);
-    let window = dx_grid
+    let dx = dx_grid
         .as_deref()
-        .and_then(|g| propagation::geo::maidenhead_to_latlon(g.trim()))
-        .and_then(|dx| eme_window_dto(obs, dx, now));
-    Ok(Some(MoonStatusDto {
-        az_deg: m.az_deg,
-        el_deg: m.el_deg,
-        track: moon_track_now(),
-        window,
-    }))
+        .and_then(|g| propagation::geo::maidenhead_to_latlon(g.trim()));
+    Ok(Some(moon_status_dto(obs, dx, dial_mhz, now_unix())))
 }
 
 /// Start following the Moon with the rotator. Refused, with the reason, when there is no rotator,
@@ -35383,6 +35425,49 @@ fn set_msk144_ftol(state: State<'_, SharedEngine>, hz: u32) -> Result<AppSnapsho
     eng.set_msk144_ftol(hz);
     persist_settings(eng.settings().clone(), |e| {
         eprintln!("tempo: set_msk144_ftol save failed: {e}")
+    });
+    Ok(eng.snapshot())
+}
+
+/// Set JT65's or Q65's F Tol (Hz), one of WSJT-X's values. A narrow write like
+/// `set_msk144_ftol`, saved so it survives a restart; receive only.
+#[tauri::command(async)]
+fn set_eme_ftol(
+    state: State<'_, SharedEngine>,
+    tier: tempo_app::dto::Tier,
+    hz: u32,
+) -> Result<AppSnapshot, String> {
+    let mut eng = engine_lock(&state);
+    eng.set_eme_ftol(tier, hz);
+    persist_settings(eng.settings().clone(), |e| {
+        eprintln!("tempo: set_eme_ftol save failed: {e}")
+    });
+    Ok(eng.snapshot())
+}
+
+/// Set JT65's Sync threshold (-1 to 10). A narrow write, saved; receive only.
+#[tauri::command(async)]
+fn set_jt65_sync(state: State<'_, SharedEngine>, sync: i8) -> Result<AppSnapshot, String> {
+    let mut eng = engine_lock(&state);
+    eng.set_jt65_sync(sync);
+    persist_settings(eng.settings().clone(), |e| {
+        eprintln!("tempo: set_jt65_sync save failed: {e}")
+    });
+    Ok(eng.snapshot())
+}
+
+/// Set JT65's or Q65's submode (0 for A), the value Settings edits: a narrow write, so a contact in
+/// progress goes on, saved. Keys nothing; the next over is sent in it.
+#[tauri::command(async)]
+fn set_eme_submode(
+    state: State<'_, SharedEngine>,
+    tier: tempo_app::dto::Tier,
+    submode: u8,
+) -> Result<AppSnapshot, String> {
+    let mut eng = engine_lock(&state);
+    eng.set_eme_submode(tier, submode);
+    persist_settings(eng.settings().clone(), |e| {
+        eprintln!("tempo: set_eme_submode save failed: {e}")
     });
     Ok(eng.snapshot())
 }
@@ -66120,6 +66205,9 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         stop_qso_recording,
         set_tx_enabled,
         set_tx_level,
+        set_eme_ftol,
+        set_eme_submode,
+        set_jt65_sync,
         set_msk144_ftol,
         set_msk144_period,
         set_rx_gain,
@@ -78468,6 +78556,36 @@ mod tests {
             },
         );
         (seen.into_inner(), gen)
+    }
+
+    /// The Moon panel's figures at Greenwich with Arecibo as the DX station, against JPL Horizons
+    /// (DE441) for that moment, 2027-01-01 03:00 UT: the Moon at 124.98°/6.72° and 391271 km there,
+    /// coming nearer at 0.1662266 km/s, and from Arecibo going away or nearer at its own rate. The
+    /// shifts are WSJT-X's arithmetic, on the dial frequency.
+    #[test]
+    fn the_moon_status_carries_the_moonbounce_figures_of_both_ends() {
+        let (greenwich, arecibo) = ((51.4769, 0.0), (18.3442, -66.7528));
+        let now = 1_798_772_400;
+        let m = super::moon_status_dto(greenwich, Some(arecibo), 144.120, now);
+        assert!((m.az_deg - 124.98).abs() < 0.02 && (m.el_deg - 6.72).abs() < 0.02);
+        assert!(
+            (m.self_doppler_hz - 159.8).abs() < 0.5,
+            "{}",
+            m.self_doppler_hz
+        );
+        assert!((m.echo_delay_s - 2.610).abs() < 0.001, "{}", m.echo_delay_s);
+        // It is up: until when, and that is when it goes down.
+        let pass = m.pass.expect("up now");
+        assert!(pass.open_now && pass.start == now);
+        let el = |t| propagation::moon::look(greenwich, t).el_deg;
+        assert!(el(pass.end - 1) >= 0.0 && el(pass.end) < 0.0);
+        let dx = m.dx.expect("a DX grid was given");
+        assert!((dx.doppler_hz - 215.8).abs() < 0.5, "{}", dx.doppler_hz);
+        assert!((dx.el_deg - propagation::moon::look(arecibo, now).el_deg).abs() < 1e-9);
+        // Nobody to work: the own figures alone. The dial is what they are on.
+        let alone = super::moon_status_dto(greenwich, None, 432.360, now);
+        assert_eq!((alone.dx, alone.window), (None, None));
+        assert!((alone.self_doppler_hz - 3.0 * 159.8).abs() < 1.5);
     }
 
     #[test]
