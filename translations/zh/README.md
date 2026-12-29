@@ -141,6 +141,8 @@ cd ui && npx vitest run src/i18n/placeholders.test.ts src/i18n/splash.test.ts sr
 
 ## 生成 TypeScript 目录（`zh.ts`）
 
+**这份 CSV 落后于程序已经自带的 `zh.ts`：在补齐更新之前，不要用它重新生成语言目录。**
+
 译文定稿后，生成程序真正 import 的目录：
 
 ```bash

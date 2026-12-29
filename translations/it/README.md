@@ -209,6 +209,9 @@ column and `ui/src/i18n/it.ts` is built from it. Refresh the kit only with
 `verify-it.py` holds a short, commented `DNT_OVERRIDES` list (DATA in NESSUN DATO LIVE, QSOs → QSO)
 where Italian usage overrules the do_not_translate column.
 
+**This CSV is behind the shipped `ui/src/i18n/it.ts`: do not rebuild the language from it until it has
+been brought up to date.**
+
 **The kit is built, never edited.** `python3 translations/it/make-kit.py` (Python 3 and Node 22.6
 or later) writes `nexus-it-translation.csv` fresh from `ui/src/i18n/en.ts` and the splash page,
 rewrites the pin block in `verify-it.py`, and fills the counts in this README and the glossary.
