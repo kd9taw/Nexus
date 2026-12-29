@@ -309,11 +309,15 @@ describe('everything needed to work a pass is on the first screen', () => {
     for (const sel of ['.sats-detail', '.sats-log', '.sats-favmgr']) {
       expect(document.querySelector(sel)!.closest('.sats-side'), `${sel} is not in column 2`).not.toBeNull()
     }
-    // The arm bar spans both and is a child of neither.
+    // The arm bar spans both and is a child of neither: it is in the box it shares with the header, which is no box
+    // at these sizes (styles.css `.sats-top`), so the two are the grid's first two rows.
     const bar = screen.getByTestId('sats-armbar')
     expect(bar.closest('.sats-plan')).toBeNull()
     expect(bar.closest('.sats-side')).toBeNull()
-    expect(bar.parentElement!.className).toBe('sats-view')
+    const top = bar.parentElement!
+    expect(top.className).toBe('sats-top')
+    expect(Array.from(top.children).map((c) => c.className.split(' ')[0])).toEqual(['sats-head', 'sats-armbar'])
+    expect(top.parentElement!.className).toBe('sats-view')
   })
 })
 
