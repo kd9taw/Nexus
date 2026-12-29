@@ -12,6 +12,14 @@ fn ms(n: u64) -> Duration {
     Duration::from_millis(n)
 }
 
+/// The numbers an operator was promised: 300 ms for the end signal, off after 300 ms without audio,
+/// ten minutes for one over.
+#[test]
+fn the_limits_of_an_over() {
+    assert_eq!(RELEASE_TAIL_MS, 300);
+    assert_eq!((FREEDV.gap_ms, FREEDV.max_latch_ms), (300, 600_000));
+}
+
 const VOICE: f32 = 0.5;
 /// The level of what the modem makes of speech, and of its end signal.
 const AIR: f32 = 0.25;
@@ -452,7 +460,11 @@ fn a_press_waits_for_the_radio() {
     let mut s = Over::on(ready());
     s.e.set_ptt(true);
     s.e.observe_key_waits(true);
-    s.ticks(50, VOICE);
+    for _ in 0..50 {
+        // A sound card gives it in larger blocks, too.
+        s.e.push_pc_mic(&[VOICE; SPEECH], s.t);
+        s.tick(VOICE);
+    }
     assert_eq!((s.given, s.e.pc_mic_keyed()), (0, false));
     s.e.observe_key_waits(false);
     s.ticks(5, VOICE);

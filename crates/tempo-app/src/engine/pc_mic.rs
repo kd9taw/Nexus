@@ -621,9 +621,6 @@ impl Engine {
             // the pause between words of a gated microphone, so it holds the gap like any audio;
             // an unbroken run of it ends the over at `DIGITAL_SILENCE_LIMIT_MS` (`poll_pc_mic`).
             if frame.iter().all(|&x| x == 0.0) {
-                if freedv && !self.pc_mic.over.keyed() {
-                    continue;
-                }
                 if !self.pc_mic.over.keyed() {
                     // Its moment passes on the microphone's clock all the same.
                     self.pc_mic.seq += 1;

@@ -42,6 +42,8 @@ for a in "$@"; do
     # A test build only: the switch that blocks one road to the shack at a time, for the bench.
     # Never a release: src-tauri's tests fail if a release workflow names it.
     --bench-road-switch) FEATURES+=,bench-road-switch ;;
+    # A test build only, like the one above: FreeDV can transmit.
+    --freedv-transmit) FEATURES+=,freedv-transmit ;;
     -h|--help) sed -n '2,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) die "unknown option: $a" ;;
   esac

@@ -8,6 +8,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
+use tempo_audio::capture_resample::CaptureResampler;
 use tempo_audio::freedv_proc::protocol::{EOO_SAMPLES, MODEM_SAMPLES, SPEECH_SAMPLES};
 use tempo_audio::freedv_proc::{FreedvProc, Helper, NotSent, Received};
 
@@ -124,9 +125,21 @@ fn the_real_program_works_comes_back_and_goes() {
     assert_eq!((a.audio.len(), a.last), (EOO_SAMPLES, true));
     air.extend(a.audio);
 
+    // As it leaves for a radio, at the rate Nexus transmits at and at half the level, and as it comes
+    // in from one.
+    let mut out = CaptureResampler::full_band(8_000, 12_000);
+    let mut back = CaptureResampler::new(12_000, 8_000);
+    let mut by_radio = Vec::new();
+    for some in air.chunks(MODEM_SAMPLES) {
+        let some: Vec<f32> = some.iter().map(|s| f32::from(*s) / 65_536.0).collect();
+        let some = back.process(&out.process(&some));
+        by_radio.extend(some.iter().map(|s| (s * 32_767.0) as i16));
+    }
+
     let (mut spoken, mut heard, mut in_sync) = (0, Vec::new(), 0);
     // In the smallest pieces a radio gives, and in the largest that fit.
-    for size in [80, 2_048] {
+    for (size, air) in [(80, &air), (2_048, &air), (MODEM_SAMPLES, &by_radio)] {
+        let calls = heard.len();
         p.rx_reset().unwrap();
         for some in air.chunks(size) {
             let asked = p.rx_audio(some).unwrap();
@@ -149,9 +162,10 @@ fn the_real_program_works_comes_back_and_goes() {
                 done.then_some(())
             });
         }
+        assert_eq!(heard.len() > calls, about.callsign, "in pieces of {size}");
     }
     let seconds = spoken as f32 / 48_000.0;
-    assert!((10.5..=12.5).contains(&seconds), "{seconds} s of 12");
+    assert!((15.5..=18.8).contains(&seconds), "{seconds} s of 18");
     assert!(in_sync > 500, "in sync {in_sync} times");
     assert_eq!(heard.is_empty(), !about.callsign);
     assert!(heard.iter().all(|c| c == "KH8/W1AW"), "{heard:?}");
