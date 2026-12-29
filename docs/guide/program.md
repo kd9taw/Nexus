@@ -77,10 +77,13 @@ are free and instant; a directory does not change hourly and this one does not
 pretend to.
 
 **Where the data comes from.** With no token, hearham.com — an open, no-account
-directory pulled whole (~22,000 rows worldwide) and cached. Add your own
-RepeaterBook token (`rbuapp_…`, from your RepeaterBook account's **API Apps**
-page) under **RepeaterBook** in Settings and US searches also pull RepeaterBook
-state exports under your own account. RepeaterBook's API has no radius query,
+directory pulled whole (~22,000 rows worldwide) and cached. With your own
+RepeaterBook token (`rbuapp_…`) under **RepeaterBook** in Settings, a search
+around a place in the US also pulls RepeaterBook state exports under your own
+account. The token comes from your RepeaterBook account's **API Apps** page once
+RepeaterBook lists Nexus there; Nexus's request to be listed is still open. A
+token of your own is the only way to RepeaterBook's data in Nexus: without one
+Nexus asks nobody for it. RepeaterBook's API has no radius query,
 so Nexus pulls the origin's state plus whatever states sit under eight compass
 points at your radius and filters by distance locally — a search on a state line
 gets the neighbouring state too, rather than half a circle of results. Around
@@ -89,11 +92,9 @@ every state in that square. If RepeaterBook says it is asked too often,
 refuses your token, or does not answer for two states in a row, Nexus asks
 it for nothing more for 15 minutes, or longer when RepeaterBook says so, and
 names the states missing from the list. A token you save in the meantime is
-tried after that wait. Shared
-RepeaterBook access for every Nexus user is pending RepeaterBook's approval:
-until it is granted that path answers 503 and the search falls through to
-hearham, which is why an install with no token is a hearham install. hearham is
-read on every search, under the other lists, and only a list that reads as
+tried after that wait. A route never uses RepeaterBook, even with a token:
+see [Program the repeaters along a drive](#program-the-repeaters-along-a-drive).
+hearham is read on every search, under the other lists, and only a list that reads as
 hearham's is kept on your PC. When it cannot be read the search says so: an
 error with Retry when there is no other list, or a note when RepeaterBook's or
 the RSGB's machines are shown alone. It never reports an empty area instead.
@@ -287,11 +288,11 @@ renumber the exported CSV yourself before you import it.
 4. Set **Max name** and export as for a trip: **Export for CHIRP…** or
    **Export CSV**.
 
-A long drive in the US asks RepeaterBook about the first 14 states it
-reaches, and names the others ("the machines in NV, CA are hearham's alone");
-search the rest of the drive as a second route that starts where the first
-one's states end. A long drive in the UK does the same with RSGB's locator
-squares, nine at most.
+In the US the list along a drive is hearham's: RepeaterBook offers a route search
+of its own, on [its website](https://www.repeaterbook.com/), and Nexus asks it for
+nothing on a route, even with a token. A note under the search says so and links
+there. A long drive in the UK asks RSGB about the first nine locator squares it
+reaches, and names the others, where the machines are hearham's alone.
 
 ### See the repeaters on a map
 
@@ -430,8 +431,8 @@ handheld; **Save to Memories** on a result row is the one-machine version.
 - **hearham is the default source and it is incomplete in places.** The
   missing-band note catches the case where a whole major band is absent; it
   cannot tell you about the individual machines a directory never listed. A
-  RepeaterBook token is the fix, and shared access is not available until
-  RepeaterBook approves it.
+  RepeaterBook token of your own can fill the gap around a place in the US, once
+  RepeaterBook lists Nexus on your account's **API Apps** page.
 - **Repeaters has no ⧉ pop-out** — it renders in the main window only. (Memories
   does detach, if you want a channel list on a second monitor.)
 - **Nexus does not talk to your radio's programming port.** No cable, no CPS, no

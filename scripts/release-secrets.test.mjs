@@ -111,8 +111,7 @@ const SEEN = {
 // cargo run that compiles Nexus has to see it, and that same run compiles every crates.io build
 // script and proc macro. The key can be read out of any shipped binary anyway, so a build that
 // reads it learns nothing a download does not. No signing secret gets this exception. Another
-// key compiled in by option_env! (NEXUS_RB_CLIENT_KEY in repeaterbook.rs is one; no release job
-// sets it today) joins this set in the change that wires it, not before.
+// key compiled in by option_env! joins this set in the change that wires it, not before.
 const COMPILED_IN = new Set(['CLUBLOG_API_KEY']);
 
 // Rule 5's exception. Apple's codesign and notarization run inside tauri's bundler, which makes
@@ -2194,4 +2193,27 @@ test("fd-rules.yml publishes unsigned only on an empty key it read, and fails on
   }
   assert.equal(gated, 2, 'expected two minisign steps (install, sign) in publish');
   assert.ok(!/outputs\.pubkey|pubkey:/.test(FD_RULES_TEXT.split(/^  publish:/m)[0]), 'the validate job still hands out a key');
+});
+
+// ── RepeaterBook: only the operator's own token, never an access built in ────────────────────────
+// Until December 2026 the source held the address of a server of ours that was to fetch
+// RepeaterBook's data for everybody, and the name of a key to be compiled in for it. Both are gone, and
+// a build can hold neither while no tracked file names them. The names are put together here so that
+// this file is not one.
+test('no source names a shared RepeaterBook server or a key for one', () => {
+  const naming = (needle) => {
+    const r = spawnSync(
+      'git',
+      ['-C', ROOT, 'grep', '-lF', '-e', needle, '--', '.', ':!CHANGELOG.md', ':!docs/RELEASE_NOTES*'],
+      { encoding: 'utf8' },
+    );
+    // git grep: 0 found, 1 found nothing, anything else did not look.
+    assert.ok(r.status === 0 || r.status === 1, `git grep failed (${r.status}): ${r.stderr}`);
+    return r.stdout.split('\n').filter(Boolean);
+  };
+  // CONTROL: the address Nexus does ask, with the operator's token, is found.
+  assert.ok(naming('www.repeaterbook.com/api/export.php').includes('crates/propagation/src/live/repeaterbook.rs'));
+  for (const needle of [['rb', 'hamradiotools', 'io'].join('.'), ['NEXUS', 'RB', 'CLIENT', 'KEY'].join('_')]) {
+    assert.deepEqual(naming(needle), [], `${needle} is named again`);
+  }
 });

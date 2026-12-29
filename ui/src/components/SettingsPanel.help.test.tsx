@@ -221,7 +221,7 @@ describe('what is read without a press', () => {
     ['the ClubLog password', 'confirmations', {}, /not your main password\. Stored in the OS keychain/],
     ['the HRDLog code', 'confirmations', {}, /^The upload code from your HRDLog\.net account/],
     ['the World Radio League key', 'confirmations', {}, /stored write-only in the OS keychain/],
-    ['the RepeaterBook token', 'confirmations', {}, /under your own account instead\. Stored in the OS keychain/],
+    ['the RepeaterBook token', 'confirmations', {}, /under your own account\. Stored in the OS keychain/],
     ['the Cloudlog key', 'confirmations', {}, /a key with read\/write\. Stored in the OS keychain/],
   ])('%s', async (_, target, over, words) => {
     station(over)

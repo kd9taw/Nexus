@@ -8181,8 +8181,8 @@ export interface RepeaterSearchResult {
    * A directory that failed to fetch leaves a SHORT list that otherwise looks
    * complete, so the panel has to name the absent state rather than let it read
    * as "there are no repeaters near you": all of them when RepeaterBook refused the
-   * operator's token or did not answer. Empty when the list is hearham's with no
-   * token stored — that is one global feed, not per-state exports.
+   * operator's token or did not answer. Empty with no token stored and on a route,
+   * when RepeaterBook is not asked.
    */
   missingStates: string[]
   /** A UK origin whose RSGB list could not be read (the endpoint is a beta): the rows are
@@ -8194,9 +8194,9 @@ export interface RepeaterSearchResult {
   hearhamUnavailable?: boolean
   /** Locator squares the radius reaches that RSGB was not asked about (nine per search are). */
   rsgbBeyond: string[]
-  /** States a route's corridor crosses that RepeaterBook was not asked about (2-letter codes): a
-   * route asks about the 14 it reaches first. */
-  rbBeyond?: string[]
+  /** A route with an end in the US: the panel points to RepeaterBook's own route search, since a
+   * route shows nothing of RepeaterBook here. Absent from a station that predates it. */
+  rbRouteSearch?: boolean
   rows: RepeaterSearchRow[]
 }
 

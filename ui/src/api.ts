@@ -6908,8 +6908,9 @@ export async function qsyStop(): Promise<AppSnapshot> {
 
 // ── Program section (radio programming) ──────────────────────────────────────
 
-/** Search repeaters within a radius (km) of a point. Source (RepeaterBook with
- * a stored token on US ground, else hearham) is resolved backend-side. */
+/** Search repeaters within a radius (km) of a point, or of the line to a second one. Which
+ * directories it reads (RepeaterBook around a US place with a stored token, RSGB in the UK,
+ * hearham always) is resolved backend-side. */
 export async function repeaterSearch(
   lat: number,
   lon: number,
