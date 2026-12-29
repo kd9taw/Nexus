@@ -567,6 +567,7 @@ describe('an edit made in any section of Settings is saved', () => {
     'shared-log': 'the share, stop-sharing and stop-logging verbs, each asked first',
     configurations: 'the backup, restore and reset verbs',
     // Contest mode, the one field it saved through the form, is on the Contests page now.
+    'about-nexus': 'nothing: the legal notices',
     features: 'which sections show and the goal profile, kept on this computer (useFeatures)',
   }
 

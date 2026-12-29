@@ -87,12 +87,16 @@ describe('Help ▸ Getting started', () => {
 
   it('Welcome is first in the menu, opens the welcome screen, and "What moved" is gone (its table is inside)', () => {
     const onOpenWelcome = vi.fn()
-    renderBar(vi.fn(), { onOpenWelcome, onOpenWalk: vi.fn() })
+    const onOpenAbout = vi.fn()
+    renderBar(vi.fn(), { onOpenWelcome, onOpenWalk: vi.fn(), onOpenAbout })
     fireEvent.pointerDown(screen.getByRole('button', { name: 'Help' }), { button: 0, ctrlKey: false, pointerType: 'mouse' })
     const items = screen.getAllByRole('menuitem').map((i) => i.textContent)
-    expect(items).toEqual(['Welcome', 'Getting started', 'Your first FT8 contact', 'Support Nexus…'])
+    expect(items).toEqual(['Welcome', 'Getting started', 'Your first FT8 contact', 'About Nexus', 'Support Nexus…'])
     fireEvent.click(screen.getByText('Welcome'))
     expect(onOpenWelcome).toHaveBeenCalledTimes(1)
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Help' }), { button: 0, ctrlKey: false, pointerType: 'mouse' })
+    fireEvent.click(screen.getByRole('menuitem', { name: 'About Nexus' }))
+    expect(onOpenAbout).toHaveBeenCalledTimes(1)
   })
 
   it('survives every chrome-hiding flag a cockpit sets', () => {

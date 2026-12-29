@@ -13297,4 +13297,11 @@ export const JA: PartialCatalog = {
   "guided.why.busy": "{{call}} と対応中",
   "guided.why.notHeard": {"other": "{{count}} 分間受信なし"},
   "guided.dock.tx.label": "Tx メッセージ ▴",
+  "about.title": "Nexusについて",
+  "about.notices": "すべての告知とライセンス",
+  "about.close": "閉じる",
+  "about.source": "このバージョンそのもののソースコード：",
+  "about.thanks": "Joe Taylor, K1JT と WSJT Development Group、そしてNexusに含まれる成果の作者の皆さんに感謝します（一部：{{names}}）。",
+  "about.licenseMissing": "このビルドには {{license}} の全文が含まれていません。{{url}} で読めます。",
+  "about.settings.hint": "バージョン、著作権、無保証であること、ライセンス、Nexusの土台となったすべての成果の告知、ソースコードの場所。",
 }

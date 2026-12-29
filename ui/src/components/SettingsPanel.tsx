@@ -4301,7 +4301,7 @@ export function SettingsPanel({
             />
           )}
 
-          {shows('features', 'app-updates') && (
+          {shows('features', 'app-updates', 'about-nexus') && (
             <SettingsFeatures
               setForm={setForm}
               savedRef={savedRef}

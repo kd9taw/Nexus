@@ -97,9 +97,9 @@ export function foldsSettings(level: ExperienceLevel | null | undefined): boolea
 
 /** Sections that never fold, whatever the answer: someone who needs the screen reader or the
  *  sounds should not meet a fold first, Features is where the answer's own hint sends the operator, and
- *  what limits a transmission is always in view. */
+ *  what limits a transmission and the legal notices are always in view. */
 const NEVER_FOLDS: ReadonlySet<string> = new Set([
-  'screen-reader', 'alert-sounds', 'features', 'transmit-limits', 'who-may-transmit', 'power',
+  'screen-reader', 'alert-sounds', 'features', 'transmit-limits', 'who-may-transmit', 'power', 'about-nexus',
 ])
 
 /** Whether a Settings section starts folded to its heading for this answer: a top-level section

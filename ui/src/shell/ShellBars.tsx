@@ -927,7 +927,7 @@ function Gear({ home, onOpen }: { home: string | null; onOpen: () => void }) {
 /** THE SECOND ROW: the area's sections, then the screen's tools, then (on the screens with no
  *  cockpit) the transmit buttons at the right end. Not drawn on Conditions. `onOpenWelcome` opens the
  *  welcome screen from Help. */
-export function SectionRow({ tx, onOpenWelcome }: { tx: ShellTx; onOpenWelcome?: () => void }) {
+export function SectionRow({ tx, onOpenWelcome, onOpenAbout }: { tx: ShellTx; onOpenWelcome?: () => void; onOpenAbout?: () => void }) {
   const c = useShellChrome()
   const row = useRef<HTMLDivElement>(null)
   // THE ROW'S FIT LEVEL, on the screens with no cockpit from md up (below md the slot timing is not
@@ -1014,6 +1014,8 @@ export function SectionRow({ tx, onOpenWelcome }: { tx: ShellTx; onOpenWelcome?:
             ...(onOpenWelcome ? [{ label: t('frame.welcome.menu'), onSelect: onOpenWelcome }] : []),
             { label: t('gettingStarted.title'), onSelect: c.onOpenGuide },
             ...(c.onOpenWalk ? [{ label: t('firstContact.title'), onSelect: c.onOpenWalk }] : []),
+            // The legal notices, one item of the menu as the GPL asks (section 0) and as WSJT-X's Help has them.
+            ...(onOpenAbout ? [{ label: t('about.title'), onSelect: onOpenAbout }] : []),
             { label: t('support.menu'), onSelect: openDonatePage },
             // Always last: Report a problem (components/ReportProblemDialog), where someone with a problem looks first.
             ...(c.onOpenReport ? [{ label: t('report.menu'), onSelect: c.onOpenReport }] : []),

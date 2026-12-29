@@ -11,6 +11,8 @@ import { acceptStationKey, forgetStationKey, stationKeyView, type StationKeyView
 import { browserLabel } from './browser-label'
 import { BetaNote } from './BetaNote'
 import { BillingCountryField, billingCountryName, initialBillingCountry, type BillingCountryChoice } from './BillingCountryField'
+import { LegalNotices } from '../components/LegalNotices'
+import { LICENSE_NAME } from '../legalNotices'
 import { AddStation, RemoteLanding } from './RemoteLanding'
 import { NoticeAddress } from './NoticeAddress'
 import { shortFingerprint } from './stream-protocol'
@@ -561,7 +563,12 @@ export function RemoteApp() {
         </section>
       </>}
     </div>
-    <footer className="remote-site-footer"><Wordmark /><a href="/remote-licenses.txt">{t('remote.licenses')}</a></footer>
+    <footer className="remote-site-footer"><Wordmark /><a href="/remote-licenses.txt">{t('remote.licenses')}</a>
+      {/* The legal notices of this page (legalNotices.ts); the linked file starts with the license. */}
+      <details className="remote-site-about"><summary>{t('about.title')}</summary>
+        <LegalNotices name="Nexus Remote" version="" read={<a href="/remote-licenses.txt">{LICENSE_NAME}</a>} />
+      </details>
+    </footer>
     </main>
   </div>
 }

@@ -48,7 +48,7 @@ set -u
 usage() {
   cat >&2 <<USAGE
 usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
-       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|contestpick|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|stripfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|menustop1|menustop2|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|shell1|shell2|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog|wheeltune|scopehead|cqdxmenu|journeygrid|needchip|awardsstate|wfpopout|guided|hiddenfeeds|neededrows|spotrev|mapkeys|spaceptt|potastay|owntag|globefills|openwedges|logmove|bandmenu|decodetext|started|updatebanner|cardplace1|cardplace2|wxcards|stripalarm|screenpopout
+       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|contestpick|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|stripfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|menustop1|menustop2|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|shell1|shell2|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog|wheeltune|scopehead|cqdxmenu|journeygrid|needchip|awardsstate|wfpopout|guided|hiddenfeeds|neededrows|spotrev|mapkeys|spaceptt|potastay|owntag|globefills|openwedges|logmove|bandmenu|decodetext|started|updatebanner|cardplace1|cardplace2|wxcards|stripalarm|screenpopout|about
        scripts/browser-probe --desktop-shard <n> <of>
 
   Window sizes: every --desktop probe takes its screens from ui/probe/sizes.mjs (the 2026-11-11
@@ -165,6 +165,13 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         the dialog (must read as drawn through), and an action row forced
                         past the dialog (must not come back whole)
                         (ui/probe/reportdialog-probe.mjs; it builds nothing)
+  --desktop about       Help ▸ About Nexus in the real app, built as it ships: on every
+                        screen at 1366×768 and 1920×1080, and in all nine languages, the
+                        legal notices are whole with nothing scrolling, no stop control is
+                        covered and one click on Stop TX stops once; the license and the
+                        notices open whole, over the setup wizard too. Controls: the box
+                        over the whole window, and its text at twice the size
+                        (ui/probe/about-probe.mjs)
   --desktop jtty        the JTTY screen (the real cockpit) at the CORE screens:
                         the dock's Messages box, Edit keys and the eight
                         F-keys (and, while editing, the eight key boxes and Defaults)
@@ -819,7 +826,7 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
   radioframematrix topbarnow logwaiting analog boardeditlangs overflow seamdrag contestlog jtty atu profiles
   freestage space recallcard laptopfit firstrun freeboard tempotall contestsetup contestpick aprsmap voicenote clublog
   headheight contactcard satblur radioswitch activation spots rotor callcard
-  mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead cqdxmenu journeygrid needchip awardsstate wfpopout guided hiddenfeeds neededrows spotrev mapkeys spaceptt potastay owntag started updatebanner cardplace1 cardplace2 wxcards stripalarm globefills openwedges reportcard ftdial logmove bandmenu screenpopout decodetext)
+  mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead cqdxmenu journeygrid needchip awardsstate wfpopout guided hiddenfeeds neededrows spotrev mapkeys spaceptt potastay owntag started updatebanner cardplace1 cardplace2 wxcards stripalarm globefills openwedges reportcard ftdial logmove bandmenu screenpopout decodetext about)
 
 # THE DEAL, BY NAME: one list of scenario names per shard of the desktop-probes CI job, which runs shard <n> with
 # --desktop-shard <n> <of>. <of> must be the number of lists (16), and ci.yml's matrix is 0..15; scripts/gates.test.mjs
@@ -959,7 +966,7 @@ DESKTOP_SHARDS=(
   "digishell ftdock stopabove overflow radioswitch spaceptt potastay stripalarm"
   "overlaystop ftline guided logwaiting perf mapkeys ftdial"
   "radioframe simplestop wfpopout boardedit4k mail contestsetup"
-  "stripfit radioframestagecw radioframematrix analog reportdialog voicenote"
+  "stripfit radioframestagecw radioframematrix analog reportdialog voicenote about"
   "boardeditwide alarmcell activation reportcard decodetext"
 )
 
@@ -1078,6 +1085,7 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = jtty ] && exec node "$ROOT/ui/probe/jtty-probe.mjs"
   [ "$DESKTOP" = mail ] && exec node "$ROOT/ui/probe/mail-probe.mjs"
   [ "$DESKTOP" = reportcard ] && exec node "$ROOT/ui/probe/reportcard-probe.mjs"
+  [ "$DESKTOP" = about ] && exec node "$ROOT/ui/probe/about-probe.mjs"
   [ "$DESKTOP" = reportdialog ] && exec node "$ROOT/ui/probe/reportdialog-probe.mjs"
   [ "$DESKTOP" = waterfalls ] && exec node "$ROOT/ui/probe/waterfalls-probe.mjs"
   [ "$DESKTOP" = txmeters ] && exec node "$ROOT/ui/probe/txmeters-probe.mjs"

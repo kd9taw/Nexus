@@ -6,6 +6,7 @@
 // ADIF extensions and every `value` this dialog writes — the license `id`, the connection
 // kind, the pack id. The LABEL beside each of those moved; the token did not.
 import { useEffect, useRef, useState } from 'react'
+import { AboutButton } from './AboutNexus'
 import { Dialog } from './ui/Dialog'
 import { useFocusReturn } from '../focusReturn'
 import { t } from '../i18n'
@@ -1857,7 +1858,8 @@ export function SetupWizard({ settings, radio, onApply, onTestCat, onProveTx, on
       )}
 
       <div className="wizard-actions">
-        <span />
+        {/* The legal notices, readable before setup is finished. */}
+        <AboutButton className="wizard-skip" />
         <div className="wizard-actions-right">
           {((lead === null && step > 0) || leadBefore() !== null) && (
             <button

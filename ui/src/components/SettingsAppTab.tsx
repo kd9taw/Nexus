@@ -31,6 +31,7 @@ import { FEATURES, featureById, featureCategoryLabel } from '../features/registr
 import type { FeatureCategory, FeatureDef, FeatureId } from '../features/registry'
 import { PROFILE_LIST } from '../features/profiles'
 import { IS_LINUX } from '../platform'
+import { AboutButton } from './AboutNexus'
 import { SettingsGraphicsCard } from './SettingsGraphicsCard'
 import { Help, SettingsField } from './SettingsHelp'
 
@@ -252,6 +253,13 @@ export function SettingsFeatures({
               </button>
               <Help k="settings.betaUpdates.hint" />
             </SettingsField>
+          </SettingsSection>
+          <SettingsSection id="about-nexus" {...fold('about-nexus')}>
+            <legend>{t('about.title')}</legend>
+            <div className="settings-field">
+              <div><AboutButton className="settings-linkbtn" /></div>
+              <span className="settings-hint">{t('about.settings.hint')}</span>
+            </div>
           </SettingsSection>
     </>
   )

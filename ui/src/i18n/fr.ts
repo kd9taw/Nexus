@@ -13314,4 +13314,11 @@ export const FR: PartialCatalog = {
   "guided.why.busy": "Occupée avec {{call}}",
   "guided.why.notHeard": {"one": "Pas entendue depuis {{count}} minute", "other": "Pas entendue depuis {{count}} minutes"},
   "guided.dock.tx.label": "Messages Tx ▴",
+  "about.title": "À propos de Nexus",
+  "about.notices": "Tous les avis et licences",
+  "about.close": "Fermer",
+  "about.source": "Le code source de cette version exacte :",
+  "about.thanks": "Merci à Joe Taylor, K1JT, et au WSJT Development Group, ainsi qu’à tous ceux dont le travail fait partie de Nexus, parmi lesquels : {{names}}.",
+  "about.licenseMissing": "Ce build ne contient pas le texte de la {{license}}. Vous pouvez le lire à l’adresse {{url}}.",
+  "about.settings.hint": "Version, copyright, absence de garantie, la licence, les avis de tout ce qui a servi à construire Nexus et où se trouve le code source.",
 }
