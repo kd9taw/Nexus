@@ -149,6 +149,8 @@ struct Seen {
     spots: usize,
     /// Contacts written to the log.
     logged: u32,
+    /// How often the rest of an over on the air was replaced by another message.
+    switched: usize,
 }
 
 /// One period of `kind` as the sound card hands it over: Gaussian noise (twelve uniform draws) and
@@ -392,6 +394,7 @@ fn contact(case: Case, scene: Scene) -> Seen {
             .filter(|s| s.call == "N1AA")
             .count(),
         logged: e.snapshot().logged_tick - logged_before,
+        switched: backend.retunes,
     }
 }
 
@@ -686,11 +689,13 @@ fn a_change_during_the_late_over_waits_for_the_next_turn() {
         let seen =
             changed_during_a_long_decode(Q65_30A, 2_000.0, FREQUENCY, Some((9_000.0, press)));
         went_out_late_and_is_read(Q65_30A, &seen, 2_000.0);
+        assert_eq!(seen.switched, 0, "the over on the air was changed");
         assert_eq!(sent_in(&seen, 4).0, 0.0, "the next turn");
     }
 }
 
-/// ⛔ Stop TX, TX Off or a license class that does not cover the frequency while such an over waits for the decode: it never keys.
+/// ⛔ Stop TX, TX Off or a license class that does not cover the frequency while such an over waits
+/// for the decode: it never keys.
 #[test]
 fn a_stop_while_an_over_waits_for_the_decode_keys_nothing() {
     let _one = crate::one_modem_holder();
