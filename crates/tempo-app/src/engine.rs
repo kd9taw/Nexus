@@ -29011,6 +29011,7 @@ Pick the one you operate from on the Contests page in Settings.",
             split_reads_on: false,
             split_on_remembered: false,
             split_unread: false,
+            mode_failed: false,
         });
     }
 
@@ -29072,6 +29073,7 @@ Pick the one you operate from on the Contests page in Settings.",
             split_reads_on,
             split_on_remembered,
             split_unread: false,
+            mode_failed: false,
         });
     }
 
@@ -29086,6 +29088,16 @@ Pick the one you operate from on the Contests page in Settings.",
             .filter(|r| r.split_reads_on && !r.split_on_remembered)
         {
             refused.split_unread = true;
+        }
+    }
+
+    /// The refusal [`Self::halt_tx_for_refused_key`] just put on screen was the mode, or the dial
+    /// after it, that the over had to put the radio back in: PTT was never asked for, so the UI says
+    /// what the radio did not take instead of pointing at the PTT method. With no refusal on screen:
+    /// nothing.
+    pub fn explain_refused_mode(&mut self) {
+        if let Some(refused) = self.slot_key_refused.as_mut() {
+            refused.mode_failed = true;
         }
     }
 
@@ -29201,6 +29213,7 @@ Pick the one you operate from on the Contests page in Settings.",
             split_reads_on: false,
             split_on_remembered: false,
             split_unread: false,
+            mode_failed: false,
         });
     }
 
@@ -58881,6 +58894,24 @@ mod tests {
             radio["slotKeyRefused"]["flexAudio"],
             serde_json::json!({ "mode": "DIGU", "cause": "notYetDax" })
         );
+    }
+
+    /// The radio did not take the mode of an over again: the refusal on screen says it was the mode,
+    /// and nothing is explained while nothing was refused. A refused PTT says nothing about a mode, on
+    /// the wire either.
+    #[test]
+    fn a_refused_mode_is_told_apart_from_a_refused_ptt() {
+        let mut e = Engine::new("K2DEF", "FN31", 0);
+        let radio = |e: &Engine| serde_json::to_value(e.snapshot()).unwrap()["radio"].clone();
+        e.explain_refused_mode();
+        assert_eq!(e.snapshot().radio.slot_key_refused, None, "nothing refused");
+        e.halt_tx_for_refused_key("rigctld PTT error: \"RPRT -1\\n\"");
+        assert_eq!(radio(&e)["slotKeyRefused"].get("modeFailed"), None);
+        e.set_tx_enabled(true);
+        e.halt_tx_for_refused_key("PKTUSB at 14.0740 MHz not set: RPRT -9");
+        e.explain_refused_mode();
+        assert_eq!(radio(&e)["slotKeyRefused"]["modeFailed"], true);
+        assert!(!e.tx_enabled(), "TX stays halted");
     }
 
     /// The sound card's transmit audio would not open: nothing is keyed, TX halts as a refused key

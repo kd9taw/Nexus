@@ -720,6 +720,8 @@ export const ZH: PartialCatalog = {
   "shell.lane.parsecStop.what.tune": "Tune（调谐发射）",
   "shell.lane.slotKeyRefused.message": "PTT 被拒——发射停止",
   "shell.lane.slotKeyRefused.detail": "电台在 {{time}} UTC 未接受 PTT（{{why}}），因此该次发射未发出且发射已关闭。请检查你的 PTT 方式与 CAT/端口，然后再按 TX On（开启 TX）。",
+  "shell.lane.slotModeRefused.message": "模式被拒——发射停止",
+  "shell.lane.slotModeRefused.detail": "Nexus 未在 {{time}} UTC 键控电台：就在本次发射之前，Nexus 重新设置了自己的模式和频率，但电台没有接受（{{why}}）。没有发送任何内容，并已关闭 TX。请检查电台和 CAT 连接，然后再按 TX On（开启 TX）。",
   "shell.lane.slotKeyRefused.flex.notYetDax": "Nexus 未在 {{time}} UTC 键控本次 {{mode}} 发射：Flex 原生 DAX 音频已开启，但电台尚未从其经 DAX 接收来自 Nexus 的发射音频。未发出任何内容，发射已关闭。Nexus 会在片刻内完成电台设置；随后请再按 TX On（开启 TX）。",
   "shell.lane.slotKeyRefused.flex.daxUnfed": "Nexus 未在 {{time}} UTC 键控本次 {{mode}} 发射：Flex 原生 DAX 音频已关闭，但电台仍按 Nexus 所设从其经 DAX 接收发射音频，而此刻 DAX 无输入。未发出任何内容，发射已关闭。Nexus 会在片刻内将电台切回麦克风输入；随后请再按 TX On（开启 TX）。",
   "shell.lane.slotKeyRefused.txAudio": "Nexus 未在 {{time}} UTC 键控电台，因为发射音频输出无法打开（{{why}}）。未发出任何内容，发射已关闭。请检查设置中的输出设备（TX）（可能有其他程序占用，或设备已拔出），然后再按 TX On（开启 TX）。",

@@ -7879,6 +7879,10 @@ export interface SlotKeyRefused {
   /** With splitReadsOn: that ON is OmniRig's answer for a split it has not read yet, so the radio
    *  may well be simplex and the lane says OmniRig has not read it. Absent otherwise. */
   splitUnread?: boolean
+  /** Set when Nexus kept the key off the air itself because the radio did not take Nexus's mode,
+   *  or the frequency behind it, again before the over (`why` names both, with the rig link's
+   *  answer): the lane has its own headline and words. Absent otherwise. */
+  modeFailed?: boolean
 }
 
 /** Why Nexus's own Flex client kept a slot over's key off the air (mirror of the Rust

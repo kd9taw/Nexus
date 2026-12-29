@@ -10413,6 +10413,8 @@ export const JA: PartialCatalog = {
   "shell.lane.parsecStop.what.tune": "Tune",
   "shell.lane.slotKeyRefused.message": "PTT 拒否 — 送信停止",
   "shell.lane.slotKeyRefused.detail": "{{time}} UTC に無線機が PTT を受け付けませんでした（{{why}}）。そのためこの送信は出ず、TX はオフになりました。PTT方式と CAT／ポートを確認してから、TX をもう一度オンにしてください。",
+  "shell.lane.slotModeRefused.message": "モード拒否 — 送信停止",
+  "shell.lane.slotModeRefused.detail": "{{time}} UTC、送信の直前に Nexus がモードと周波数を設定し直しましたが、無線機が受け付けなかったため（{{why}}）、Nexus は無線機をキーイングしませんでした。何も送信されず、TX はオフになりました。無線機と CAT 接続を確認してから、TX をもう一度オンにしてください。",
   "shell.lane.slotKeyRefused.flex.notYetDax": "{{time}} UTC、Nexus はこの {{mode}} の送信をキーイングしませんでした。FlexネイティブDAXオーディオはオンですが、無線機はまだ送信オーディオを Nexus の DAX から受けていませんでした。何も送信されず、TX はオフになりました。Nexus はまもなく無線機の準備を終えます。そのあと TX をもう一度オンにしてください。",
   "shell.lane.slotKeyRefused.flex.daxUnfed": "{{time}} UTC、Nexus はこの {{mode}} の送信をキーイングしませんでした。FlexネイティブDAXオーディオはオフですが、無線機は Nexus が設定したとおり、まだ送信オーディオを DAX から受けていて、いまは DAX に何も送られていません。何も送信されず、TX はオフになりました。Nexus はまもなく無線機をマイク入力に戻します。そのあと TX をもう一度オンにしてください。",
   "shell.lane.slotKeyRefused.txAudio": "{{time}} UTC、送信オーディオの出力を開けなかったため（{{why}}）、Nexus は無線機をキーイングしませんでした。何も送信されず、TX はオフになりました。設定の「出力デバイス (TX)」を確認してください（ほかのプログラムが使用中か、接続が外れている可能性があります）。そのあと TX をもう一度オンにしてください。",

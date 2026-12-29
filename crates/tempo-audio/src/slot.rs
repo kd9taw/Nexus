@@ -531,7 +531,7 @@ pub struct OwedMode {
 /// key nothing.
 ///
 /// WSJT-X 3.0.2 sends its mode and frequency at the start of every over, ahead of PTT
-/// (`widgets/mainwindow.cpp:7854-7855`), and the transceiver writes them when the mode differs from
+/// (`widgets/mainwindow.cpp:7809`, `:7855`), and the transceiver writes them when the mode differs from
 /// the one last read from the radio (`Transceiver/TransceiverBase.cpp`, `set`). An answer other than
 /// `RIG_OK` throws there (`Transceiver/HamlibTransceiver.cpp:277-284`), so PTT is never asserted and
 /// the rig-failure handler presses Halt Tx. Here too: the radio is in a mode the licence check did
@@ -565,6 +565,7 @@ fn put_back_owed_mode(
         owed.mode,
         owed.dial as f64 / 1e6
     ));
+    eng.explain_refused_mode();
     false
 }
 

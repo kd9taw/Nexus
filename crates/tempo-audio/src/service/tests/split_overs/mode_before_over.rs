@@ -5,7 +5,7 @@
 //! Nexus's, and went out in the hand's mode: LSB pressed during an FT8 run sent every over after it
 //! on the wrong sideband, where nobody decodes it, and the licence check judged the mode Nexus
 //! shows. WSJT-X 3.0.2 puts its own mode back at the start of the over, ahead of PTT
-//! (`widgets/mainwindow.cpp:7854-7855`, `setRig` then `transceiver_ptt (true)`;
+//! (`widgets/mainwindow.cpp:7809`, `setRig`, then `:7855`, `transceiver_ptt (true)`;
 //! `Configuration.cpp:5116`, `set_cached_mode`; `Transceiver/TransceiverBase.cpp`, `set`: the mode
 //! asked for against the one last read from the radio), and does not key when the radio refuses it.
 //!
@@ -300,6 +300,74 @@ fn an_over_whose_mode_the_radio_refuses_is_not_keyed_and_tx_halts() {
     assert!(!e.tx_enabled(), "TX halted");
     let why = e.snapshot().radio.slot_key_refused.expect("the reason");
     assert!(why.why.contains("PKTUSB"), "{why:?}");
+    assert!(why.mode_failed, "told as a refused PTT: {why:?}");
+}
+
+/// The same when the radio takes the mode and refuses the dial after it (a memory channel).
+#[test]
+fn an_over_whose_dial_the_radio_refuses_after_the_mode_says_the_same() {
+    let mut b = after_the_first_over(SplitMode::None);
+    hand(&b, "LSB");
+    b.ticks(TWO_READS);
+    b.radio.vfos.lock().unwrap().refuse_f = 1000;
+    assert_eq!(to_the_next_key(&mut b, 40), None);
+    let e = b.engine.lock().unwrap();
+    assert!(!e.tx_enabled(), "TX halted");
+    let why = e.snapshot().radio.slot_key_refused.expect("the reason");
+    assert!(
+        why.mode_failed && why.why.contains("14.0740 MHz"),
+        "{why:?}"
+    );
+}
+
+/// A satellite pass drives its own modes: LSB on the radio during one is not Nexus's to take back,
+/// and the over writes nothing but its key.
+#[test]
+fn during_a_satellite_pass_the_radios_mode_is_left_alone() {
+    let mut b = after_the_first_over(SplitMode::None);
+    b.engine.lock().unwrap().set_sat_pass_engaged(true);
+    b.ticks(50);
+    assert!(b.state.sat_pass_engaged, "premise: the loop has the pass");
+    hand(&b, "LSB");
+    let (key, rx) = to_the_next_key(&mut b, 40).expect("the second over keys");
+    assert_eq!((modes(&rx), key), (vec![], vec!["T 1".to_string()]));
+    assert_eq!(
+        mode_at_keys(&b)[1],
+        "LSB",
+        "premise: the radio was moved by hand"
+    );
+}
+
+/// The first mode read after Nexus wrote the mode can still be Hamlib's cache: it owes nothing. The
+/// read after it is believed.
+#[test]
+fn the_first_mode_read_after_a_mode_write_owes_nothing() {
+    let mut b = after_the_first_over(SplitMode::None);
+    hand(&b, "LSB");
+    let (key, _) = to_the_next_key(&mut b, 40).expect("the second over keys");
+    assert_eq!(
+        modes(&key),
+        ["M PKTUSB -1"],
+        "premise: Nexus wrote the mode"
+    );
+    b.radio.vfos.lock().unwrap().m_reads = Some("LSB");
+    let written = b.rig.mode_writes;
+    assert_ne!(b.state.mode_watch.writes, written, "premise: not read yet");
+    let mut ticks_to = |seen: &dyn Fn(&Bench<Hamlib>) -> bool, what: &str| {
+        for _ in 0..40 * 50 {
+            b.ticks(1);
+            if seen(&b) {
+                return b.state.mode_adopted_unwritten;
+            }
+        }
+        panic!("{what}");
+    };
+    let first = ticks_to(&|b| b.state.mode_watch.writes == written, "no first read");
+    assert!(!first, "the first read was believed");
+    ticks_to(
+        &|b| b.state.mode_adopted_unwritten,
+        "control: the second read is not believed either",
+    );
 }
 
 /// Split Operation moves the TX dial after the mode and the RX dial went out, so its shift stands.

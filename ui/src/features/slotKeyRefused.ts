@@ -24,13 +24,21 @@ import { t } from '../i18n'
  *  lane says to turn SPLIT off on the radio instead; and, when that ON is only remembered because
  *  Nexus cannot read the split now, to check the CAT connection or press Test CAT as well; and,
  *  when that ON is only OmniRig's answer for a split it has not read yet, that OmniRig has not read
- *  it, since the radio may well be simplex. */
+ *  it, since the radio may well be simplex. And one it kept off the air because the radio did not
+ *  take Nexus's mode again: PTT was never asked for, so the headline says so too. */
 export function slotKeyRefusedLane(
   r: SlotKeyRefused | null | undefined,
 ): Omit<StatusItem, 'id'> | null {
   if (!r) return null
   // UTC, as every time an operator logs is.
   const time = new Date(r.at * 1000).toISOString().slice(11, 19)
+  if (r.modeFailed) {
+    return {
+      tier: 'critical',
+      message: t('shell.lane.slotModeRefused.message'),
+      detail: t('shell.lane.slotModeRefused.detail', { time, why: r.why }),
+    }
+  }
   return {
     tier: 'critical',
     message: t('shell.lane.slotKeyRefused.message'),

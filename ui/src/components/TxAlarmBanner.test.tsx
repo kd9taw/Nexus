@@ -277,6 +277,7 @@ describe('every critical status-lane item is shown by Stop TX too', () => {
     ['computer microphone', pcMicLane({ at, cause: 'noDevice' })],
     ['PTT kept off the air', pttRefusedLane({ at, mode: 'USB' })],
     ['slot key refused', slotKeyRefusedLane({ at, why: 'busy' } as never)],
+    ['slot mode refused', slotKeyRefusedLane({ at, why: 'busy', modeFailed: true } as never)],
     ['slot audio lost', slotAudioLostLane({ at } as never)],
     ['slot unkey failed', slotUnkeyFailedLane({ at, why: 'no answer' } as never)],
     ['TX watchdog (App)', { tier: 'critical', message: t('remote.stream.mic.ended.watchdog') }],
