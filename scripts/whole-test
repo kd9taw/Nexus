@@ -1,0 +1,122 @@
+#!/usr/bin/env python3
+"""Cargo's runner on Linux (.cargo/config.toml): a test program that ends early is a failure.
+
+A test program says "running N tests" first and "test result: ..." last. If something in it ends
+the whole process with exit code 0 in between (an `exit(0)`, a Fortran STOP in a decoder), the
+tests that had not finished are lost, and cargo, which reads only the exit code, calls the program
+green. This passes the program's output on as it comes, looks for those two lines, and when the
+result is missing names the program and ends with 101, the code of a failed test program.
+
+Everything else stays as it is without this script: any other exit code, a death by a signal, and
+a program that hangs. What announces no tests (`-- --list`) is not judged. `cargo run`, examples
+and doc tests are not in cargo's `deps` folder and are started directly, with nothing in between.
+
+crates/tempo-core/tests/whole_test_runner.rs runs it through cargo on planted programs.
+"""
+
+import os
+import re
+import resource
+import select
+import signal
+import sys
+
+ANNOUNCED = re.compile(rb"running (\d+) tests?\b")
+RESULT = re.compile(
+    rb"test result: .*?(\d+) passed; (\d+) failed; (\d+) ignored; (\d+) measured;"
+)
+
+
+def become(argv):
+    """Turn this process into the program, with the signals and environment cargo gave us."""
+    for ignored_by_python in (signal.SIGPIPE, signal.SIGXFSZ):
+        signal.signal(ignored_by_python, signal.SIG_DFL)
+    # Not os.environ: Python adds LC_CTYPE to it when the locale is plain C.
+    with open("/proc/self/environ", "rb") as f:
+        pairs = (entry.partition(b"=") for entry in f.read().split(b"\0") if entry)
+        env = {name: value for name, _, value in pairs}
+    os.execve(argv[0], argv, env)
+
+
+def pass_on(data):
+    while data:
+        data = data[os.write(1, data) :]
+
+
+def main(argv):
+    if os.path.basename(os.path.dirname(argv[0])) != "deps":
+        become(argv)
+
+    # On a terminal the program gets a terminal, so it keeps its colors.
+    if os.isatty(1):
+        import tty
+
+        source, sink = os.openpty()
+        tty.setraw(sink)
+    else:
+        source, sink = os.pipe()
+    # stderr goes past us, unless it ends in the same place as stdout: then it comes along, so the
+    # two stay in the order they were written.
+    together = os.path.sameopenfile(1, 2)
+    program = os.fork()
+    if program == 0:
+        os.dup2(sink, 1)
+        if together:
+            os.dup2(sink, 2)
+        become(argv)
+    os.close(sink)
+    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP, signal.SIGQUIT):
+        if signal.getsignal(sig) != signal.SIG_IGN:
+            signal.signal(sig, lambda sig, _frame: os.kill(program, sig))
+
+    announced = finished = status = None
+    line = b""
+    while True:
+        # The end of the program is the end, not the end of its output: a process it left behind
+        # can hold that open for as long as it likes.
+        if status is None:
+            pid, ended = os.waitpid(program, os.WNOHANG)
+            status = ended if pid else None
+        if not select.select([source], [], [], 0.1 if status is None else 0)[0]:
+            if status is None:
+                continue
+            break
+        try:
+            data = os.read(source, 65536)
+            pass_on(data)
+        except OSError:  # a terminal's way to say the end, or our reader has gone
+            break
+        if not data:
+            break
+        *lines, line = (line + data).split(b"\n")
+        for text in lines:
+            if announced is None and (found := ANNOUNCED.search(text)):
+                announced = int(found[1])
+            if found := RESULT.search(text):
+                finished = sum(map(int, found.groups()))
+    os.close(source)
+    if status is None:
+        status = os.waitpid(program, 0)[1]
+
+    if os.WIFSIGNALED(status):
+        # Die of the same signal, so cargo names it.
+        sig = os.WTERMSIG(status)
+        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+        if sig != signal.SIGKILL:
+            signal.signal(sig, signal.SIG_DFL)
+        os.kill(os.getpid(), sig)
+    code = os.WEXITSTATUS(status)
+    if code == 0 and announced != finished:
+        print(
+            f"\nerror: {os.path.basename(argv[0])} ENDED EARLY with exit code 0: it announced "
+            f"{announced} test(s) and gave no result for them.\nSomething in it ended the whole "
+            "process, and the tests that had not finished are lost. Counted as failed "
+            "(scripts/whole-test).",
+            file=sys.stderr,
+        )
+        return 101
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
