@@ -3474,9 +3474,16 @@ fn a_picture_stopped_while_the_radio_takes_its_power_is_never_sent() {
 #[test]
 fn a_picture_just_after_voice_goes_out_at_the_power_set_for_it() {
     type By = fn(&mut Engine, f32);
-    let setters: [(&str, By); 2] = [
+    let setters: [(&str, By); 3] = [
         ("SSTV's own power", Engine::set_rf_power_once),
         ("the slider", Engine::set_rf_power),
+        ("SSTV's own power, the slider held on 90 %", |e, power| {
+            let mut set = e.settings().clone();
+            set.keep_set_power = true;
+            e.apply_settings(set);
+            e.set_rf_power(0.9);
+            e.set_rf_power_once(power);
+        }),
     ];
     let mut wrong = Vec::new();
     for model in [FT991, 1042, 3073] {
