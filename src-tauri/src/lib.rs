@@ -42311,6 +42311,26 @@ async fn start_confirmation_check(
     Ok(checks.start(window.label()))
 }
 
+/// A download from LoTW that says how many bytes have arrived and ends where it is told to
+/// ([`propagation::live::lotw::fetch_report_watched`]).
+type WatchedFetch<'a> = dyn Fn(&str, &dyn Fn(usize) -> bool) -> Result<String, String> + 'a;
+
+/// `fetch`, a watched download from LoTW, for the check `session`: the Connections log says how
+/// much has arrived, and Cancel ends the download, so it does not hold up the next one.
+fn until_cancel<'a>(
+    checks: &'a ConfirmationChecks,
+    session: u64,
+    fetch: &'a WatchedFetch<'a>,
+) -> impl Fn(&str) -> Result<String, String> + 'a {
+    move |url| {
+        let so_far = lotw_so_far(LOTW_SO_FAR_EVERY);
+        fetch(url, &|got| {
+            so_far(got);
+            checks.open(session)
+        })
+    }
+}
+
 /// Logbook ▸ Check confirmations, one service (`lotw`, `eqsl` or `qrz`) in the check `session`:
 /// its whole history downloaded once on the blocking pool (no sync cursor moves), with the account
 /// Settings and the keychain hold for it, and checked against the log read with the Engine lock
@@ -42334,14 +42354,9 @@ async fn confirmation_check(
     let checked = tauri::async_runtime::spawn_blocking(move || {
         checked_and_held(&checks, session, channel, || match channel {
             Channel::Lotw => one_lotw_download(|| {
-                lotw_check_on(&engine, &lotw_access(&engine)?, &|url| {
-                    let so_far = lotw_so_far(LOTW_SO_FAR_EVERY);
-                    // Cancel ends the download too, so it does not hold up the next one.
-                    propagation::live::lotw::fetch_report_watched(url, &|got| {
-                        so_far(got);
-                        checks.open(session)
-                    })
-                })
+                let fetch = &propagation::live::lotw::fetch_report_watched;
+                let fetch = until_cancel(&checks, session, fetch);
+                lotw_check_on(&engine, &lotw_access(&engine)?, &fetch)
             }),
             Channel::Eqsl => eqsl_check_on(&engine, &eqsl_access(&engine)?, &|url| {
                 propagation::live::eqsl::fetch_inbox(url)
@@ -84373,6 +84388,48 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Cancel ends the check's download from LoTW where it is: LoTW is told to go on only while the
+    /// check is open, its second list is not asked for, and the check says it was canceled, not
+    /// that LoTW failed.
+    #[test]
+    fn cancel_ends_the_checks_download_from_lotw() {
+        use tempo_core::reconcile::check::Channel;
+        let (dir, engine, lotw) = check_scene("check-cancel-download");
+        let checks = crate::ConfirmationChecks::default();
+        let check = |fetch: &crate::WatchedFetch| {
+            let session = checks.start("main");
+            crate::checked_and_held(&checks, session, Channel::Lotw, || {
+                let fetch = crate::until_cancel(&checks, session, fetch);
+                crate::lotw_check_on(&engine, &test_lotw(), &fetch)
+            })
+        };
+        // As `fetch_report_watched`: every piece that arrives asks whether to go on.
+        let sends = |cancel_at: usize| {
+            let (checks, lotw) = (&checks, &lotw);
+            move |url: &str, go_on: &dyn Fn(usize) -> bool| {
+                for got in 1..=3 {
+                    if got == cancel_at {
+                        checks.cancel();
+                    }
+                    if !go_on(got) {
+                        return Err("LoTW: the download was ended".to_string());
+                    }
+                }
+                lotw.fetch(url)
+            }
+        };
+        check(&sends(0)).expect("control: with no Cancel the whole check comes in");
+        assert_eq!(lotw.asked.borrow().len(), 2, "control: both lists");
+        lotw.asked.borrow_mut().clear();
+        assert_eq!(
+            check(&sends(2)),
+            Err(crate::CHECK_CANCELLED.to_string()),
+            "canceled while the first list arrives"
+        );
+        assert_eq!(lotw.asked.borrow().len(), 0, "it ended there");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// ★ The check uploads nothing and moves no cursor, for each service. Each is asked once for
     /// the whole of what it holds: LoTW twice, in the form a full re-download asks (the whole
     /// confirmation history of every call on the account, and the whole own-QSO list with no start
@@ -90665,13 +90722,37 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// One download from LoTW at a time, whichever screen starts it; the next may run when it is
-    /// over, however it ended.
+    /// One download from LoTW at a time, whichever screen starts it: Fetch LoTW and Check
+    /// confirmations, the commands themselves, are both refused while one runs. The next may run
+    /// when it is over, however it ended.
     #[test]
     fn a_second_lotw_download_waits_for_the_first() {
-        let second = crate::one_lotw_download(|| Ok(crate::one_lotw_download(|| Ok(()))));
-        let e = second.expect("the first runs").expect_err("the second");
-        assert!(e.contains("already running"), "{e}");
+        use tauri::Manager;
+        // No LoTW username is set, so a command that is let through says that and asks LoTW
+        // nothing.
+        let engine = crate::Engine::new("W9XYZ", "EN52", 0);
+        let engine: SharedEngine = std::sync::Arc::new(std::sync::Mutex::new(engine));
+        let app = tauri::test::mock_builder()
+            .manage(engine)
+            .manage(crate::SharedConfirmationChecks::default())
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .expect("a mock app");
+        let pressed = || {
+            let checks = app.state::<crate::SharedConfirmationChecks>();
+            let session = checks.start("main");
+            let fetch = crate::download_lotw_report(app.state());
+            let check = crate::confirmation_check(app.state(), checks, session, "lotw".into());
+            [
+                tauri::async_runtime::block_on(fetch).expect_err("Fetch LoTW"),
+                tauri::async_runtime::block_on(check).expect_err("Check confirmations"),
+            ]
+        };
+        for e in crate::one_lotw_download(|| Ok(pressed())).expect("the first runs") {
+            assert!(e.contains("already running"), "{e}");
+        }
+        for e in pressed() {
+            assert!(e.contains("LoTW username"), "control, none running: {e}");
+        }
         crate::one_lotw_download(|| Err::<(), _>("failed".into())).expect_err("runs, and fails");
         let panicked = std::panic::catch_unwind(|| {
             let _ = crate::one_lotw_download(|| -> Result<(), String> { panic!("mid-download") });

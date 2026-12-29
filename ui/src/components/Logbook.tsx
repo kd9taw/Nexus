@@ -867,16 +867,19 @@ export function Logbook({
   const [fetching, setFetching] = useState<'all' | 'lotw' | null>(null)
   const fetchingAll = fetching === 'all'
   // A large LoTW report can take many minutes: while one arrives, the Connections log's newest LoTW
-  // line ("… 6.6 MB so far") stands in the tray, in the station's own words.
+  // line ("… 6.6 MB so far") stands in the tray, in the station's own words. Never one from before
+  // this fetch: that would say an earlier download's end, or its refusal, of this one.
   const [lotwSays, setLotwSays] = useState('')
   useEffect(() => {
     if (!fetching) return
     let live = true
+    const began = Math.floor(Date.now() / 1000)
     const id = window.setInterval(() => {
       getConnectionLog()
-        .then((l) => live && setLotwSays(l.find((e) => e.connector === 'LoTW')?.message ?? ''))
-        // Kept to the station's own screen (its lines have carried keys): elsewhere none is shown.
-        .catch(() => {})
+        .then((l) => live && setLotwSays(l.find((e) => e.connector === 'LoTW' && e.tsUnix >= began)?.message ?? ''))
+        // Kept to the station's own screen (its lines have carried keys): elsewhere none is shown,
+        // and the one that stood here goes when somebody starts watching from away.
+        .catch(() => live && setLotwSays(''))
     }, 5_000)
     return () => {
       live = false
@@ -3229,7 +3232,10 @@ export function Logbook({
               {t('logbook.lotw.satFix.label', { count: satFixIds.length })}
             </button>
           )}
-          {lotwSays && <span className="log-tray-says" role="status">{lotwSays}</span>}
+          {/* A screen reader hears once that a download runs, and its toast says the end: the line
+              changes every few seconds for up to an hour, so it is no live region. */}
+          <span className="sr-only" role="status">{fetching ? t('logbook.confirmations.all.busy') : ''}</span>
+          {lotwSays && <span className="log-tray-says">{lotwSays}</span>}
           </>
         )}
         {tray === 'tools' && (
