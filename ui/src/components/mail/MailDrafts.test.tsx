@@ -247,6 +247,70 @@ describe('starting another message', () => {
     fireEvent.click(within(await question()).getByRole('button', { name: t('mail.draft.ask.continue') }))
     await waitFor(() => expect(body()?.value).toBe('from the last launch'))
   })
+
+  it('erased and New pressed at once: the erased text does not come back', async () => {
+    const first = await halfWritten('never mind')
+    await kept('never mind')
+    for (const key of ['mail.compose.to', 'mail.compose.subject', 'mail.compose.body'] as const) type(key, '')
+    fireEvent.click(button('mail.compose.new'))
+    first.unmount()
+    await waitFor(() => expect(disk).toBeNull())
+    await openMail()
+    expect(body()).toBeNull()
+  })
+
+  describe('when the kept message could not be read', () => {
+    const old = { to: 'W1AW', cc: '', subject: 'Bridge', body: 'an hour of typing' }
+    const unread = t('mail.draft.loadFailed', { why: 'link lost' })
+    /** Mail opened while the read fails; gives back the way to mend it. */
+    async function openUnread() {
+      disk = { draft: old, files: [] }
+      const read = answers.winlink_draft
+      answers.winlink_draft = new Error('link lost')
+      await openMail()
+      await screen.findByText(unread)
+      return () => { answers.winlink_draft = read }
+    }
+
+    for (const [name, start] of starts) {
+      it(`${name}: reads it again, and asks`, async () => {
+        const mend = await openUnread()
+        fireEvent.click(screen.getByText('Net tonight'))
+        await screen.findByText('Eight local')
+        mend()
+        await start()
+        fireEvent.click(within(await question()).getByRole('button', { name: t('mail.draft.ask.continue') }))
+        await waitFor(() => expect(body()?.value).toBe(old.body))
+        expect(screen.queryByText(unread)).toBeNull()
+        expect(disk?.draft).toEqual(old)
+      })
+    }
+
+    it('still no answer: it asks; Continue leaves it where it is, Discard starts the new one', async () => {
+      await openUnread()
+      fireEvent.click(button('mail.compose.new'))
+      fireEvent.click(within(await question()).getByRole('button', { name: t('mail.draft.ask.continue') }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      // There is nothing to show, and an empty composer would be written over it.
+      expect(body()).toBeNull()
+      expect(disk?.draft).toEqual(old)
+
+      fireEvent.click(button('mail.compose.new'))
+      fireEvent.click(within(await question()).getByRole('button', { name: t('mail.draft.ask.discard') }))
+      await waitFor(() => expect(body()?.value).toBe(''))
+      type('mail.compose.body', 'the new one')
+      await kept('the new one')
+    })
+
+    it('nothing was kept: read again, New message asks nothing', async () => {
+      const mend = await openUnread()
+      disk = null
+      mend()
+      fireEvent.click(button('mail.compose.new'))
+      await waitFor(() => expect(body()?.value).toBe(''))
+      expect(screen.queryByRole('dialog')).toBeNull()
+    })
+  })
 })
 
 describe('when the disk is the trouble', () => {
@@ -263,11 +327,74 @@ describe('when the disk is the trouble', () => {
     answers.winlink_draft_save = new Error('disk full')
     await halfWritten()
     attach(new File([new Uint8Array([7])], 'a.bin'))
-    await screen.findByText(t('mail.draft.diskFailed', { why: 'disk full' }))
+    await screen.findByText(t('mail.draft.diskFailed', { why: 'a.bin: disk full' }))
     answers.winlink_draft_save = save
     type('mail.compose.body', 'more')
     await kept('more')
     expect(disk!.files.map((f) => f.name)).toEqual(['a.bin'])
-    await waitFor(() => expect(screen.queryByText(t('mail.draft.diskFailed', { why: 'disk full' }))).toBeNull())
+    await waitFor(() => expect(screen.queryByText(t('mail.draft.diskFailed', { why: 'a.bin: disk full' }))).toBeNull())
+  })
+
+  it('a file that was not saved stays named until it is, though the text after it is saved', async () => {
+    const save = answers.winlink_draft_save as (a: unknown) => unknown
+    let fail = () => {}
+    const failing = new Promise((_, no) => { fail = () => no(new Error('disk full')) })
+    failing.catch(() => {})
+    let first = true
+    answers.winlink_draft_save = (a: { files?: Kept['files'] }) => {
+      if (!first || !a.files?.length) return save(a)
+      first = false
+      return failing
+    }
+    const view = await openMail()
+    fireEvent.click(button('mail.compose.new'))
+    attach(new File([new Uint8Array([7])], 'a.bin'))
+    await waitFor(() => expect(first).toBe(false))
+    // The next words wait behind the file.
+    type('mail.compose.body', 'and the last words')
+    await act(() => new Promise((r) => setTimeout(r, 700)))
+    fail()
+    await kept('and the last words')
+    expect(disk!.files).toEqual([])
+    const named = t('mail.draft.diskFailed', { why: 'a.bin: disk full' })
+    await act(() => new Promise((r) => setTimeout(r, 50)))
+    expect(screen.queryByText(named)).not.toBeNull()
+    // The next edit takes the file along, and leaving would have.
+    type('mail.compose.subject', 'Bridge')
+    await waitFor(() => expect(disk!.files.map((f) => f.name)).toEqual(['a.bin']))
+    await waitFor(() => expect(screen.queryByText(named)).toBeNull())
+    view.unmount()
+  })
+
+  it('a file saved by the very next save is not named as missing', async () => {
+    const save = answers.winlink_draft_save as (a: unknown) => unknown
+    let fail = () => {}
+    const failing = new Promise((_, no) => { fail = () => no(new Error('disk full')) })
+    failing.catch(() => {})
+    let saves = 0
+    answers.winlink_draft_save = (a: unknown) => (++saves === 1 ? failing : save(a))
+    await openMail()
+    fireEvent.click(button('mail.compose.new'))
+    attach(new File([new Uint8Array([7])], 'a.bin'))
+    await waitFor(() => expect(saves).toBe(1))
+    attach(new File([new Uint8Array([8])], 'b.bin'))
+    await screen.findByText(/^b\.bin: /)
+    await act(() => new Promise((r) => setTimeout(r, 700)))
+    fail()
+    await waitFor(() => expect(disk?.files.map((f) => f.name)).toEqual(['a.bin', 'b.bin']))
+    await act(() => new Promise((r) => setTimeout(r, 50)))
+    expect(screen.queryByText(t('mail.draft.diskFailed', { why: 'a.bin: disk full' }))).toBeNull()
+  })
+
+  it('leaving Mail saves a file that was not saved', async () => {
+    const save = answers.winlink_draft_save as (a: unknown) => unknown
+    answers.winlink_draft_save = new Error('disk full')
+    const view = await openMail()
+    fireEvent.click(button('mail.compose.new'))
+    attach(new File([new Uint8Array([7])], 'a.bin'))
+    await screen.findByText(t('mail.draft.diskFailed', { why: 'a.bin: disk full' }))
+    answers.winlink_draft_save = save
+    view.unmount()
+    await waitFor(() => expect(disk?.files.map((f) => f.name)).toEqual(['a.bin']))
   })
 })

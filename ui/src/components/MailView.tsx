@@ -27,9 +27,9 @@
 //
 // THE DRAFT OUTLIVES THIS SCREEN. There is one message being written. While it is worked on it is copied to
 // the mailbox folder, at most KEEP_MS behind, and once more when the screen is left; it is read back when
-// Mail opens, so leaving Mail or closing Nexus loses nothing. Queued or discarded, the copy goes. Anything
-// that would start another message asks first (`withFreeDraft`). A message started and not touched (a reply
-// opened and left) is no draft yet: there is nothing in it to lose.
+// Mail opens, so leaving Mail loses nothing, and closing Nexus at most the last half second. Queued or
+// discarded, the copy goes. Anything that would start another message asks first (`withFreeDraft`). A
+// message started and not touched (a reply opened and left) is no draft yet: there is nothing in it to lose.
 //
 // ATTACHMENTS. A picked file is read into the draft here, so it survives a tier flip like the text. A
 // picture's shrink offers arrive later and attach to the file by its id; only a click on one swaps the
@@ -159,6 +159,8 @@ export function MailView() {
   const keepTimer = useRef(0)
   /** What decides whether there is a draft, while it is under way: reading the kept one, or queueing it. */
   const draftSettles = useRef<Promise<void> | null>(null)
+  /** The kept draft could not be read: one may be there, so nothing is written over it unasked. */
+  const notRead = useRef(false)
   /** The address book is in the Message pane, in place of the reader. */
   const [bookOpen, setBookOpen] = useState(false)
   const addressBook = useAddressBook()
@@ -533,16 +535,24 @@ export function MailView() {
     keepTimer.current = 0
     const now = draftNow.current
     if (now === kept.current) return
+    const mine = openDraft.current
     const files = sameFiles(now.attachments, keptFiles.current) ? undefined : now.attachments
     kept.current = now
     keptFiles.current = now.attachments
     void (isBlank(now) ? removeDraft() : saveDraft(now, files)).then(
-      () => setDraftError(null),
+      () => {
+        if (files && openDraft.current === mine) keptFiles.current ??= files
+        // Text saved after a file that was not: the file is still missing, and stays named.
+        if (keptFiles.current || draftNow.current.attachments.length === 0) setDraftError(null)
+      },
       (e) => {
         // Not written after all: the next edit, or leaving, tries again, with the files.
-        if (kept.current === now) kept.current = EMPTY_DRAFT
-        keptFiles.current = null
-        setDraftError(t('mail.draft.diskFailed', { why: errorText(e) }))
+        if (openDraft.current === mine) {
+          kept.current = EMPTY_DRAFT
+          keptFiles.current = null
+        }
+        const names = (files ?? []).map((f) => f.name).join(', ')
+        setDraftError(t('mail.draft.diskFailed', { why: names ? `${names}: ${errorText(e)}` : errorText(e) }))
       },
     )
   }, [])
@@ -581,21 +591,24 @@ export function MailView() {
   }
 
   const startCompose = (seed: Draft = EMPTY_DRAFT) => {
+    keep() // a text erased a moment ago is erased on disk too
     setOut(seed)
     showDraft()
   }
 
   /** Runs `start`, which begins another message: at once when no message is unfinished, and otherwise
    *  only once the operator has said to discard that one. Anything else goes back to it. A message on its
-   *  way into the Outbox is waited for: it is only unfinished if it does not get there. */
+   *  way into the Outbox is waited for: it is only unfinished if it does not get there. A kept draft that
+   *  could not be read is read again, and asked about if that fails too. */
   const withFreeDraft = (start: () => void) => {
+    if (notRead.current) readKept()
     if (!draftSettles.current && !unfinished(draftNow.current)) {
       start()
       return
     }
     void (async () => {
       await draftSettles.current
-      if (unfinished(draftNow.current)) {
+      if (notRead.current || unfinished(draftNow.current)) {
         const discard = await confirmDialog({
           title: t('mail.draft.ask.title'),
           body: t('mail.draft.ask.body'),
@@ -604,9 +617,11 @@ export function MailView() {
           danger: true,
         })
         if (!discard) {
-          showDraft()
+          // One that was not read cannot be shown, and an empty composer would be written over it.
+          if (!notRead.current) showDraft()
           return
         }
+        notRead.current = false
         forgetDraft()
       }
       start()
@@ -643,13 +658,13 @@ export function MailView() {
 
   // The draft a last visit, or a last launch, left. It comes up as it was, unless a message has been
   // opened to read by then: the button beside New goes back to it.
-  useEffect(() => {
-    let live = true
-    const read = loadDraft()
+  const readKept = useCallback(() => {
+    notRead.current = false
+    const read: Promise<void> = loadDraft()
       .then(
         (got) => {
-          if (!live) return
-          if (got?.damaged?.length > 0) setDraftNotes([t('mail.file.damaged', { names: got.damaged.join(', ') })])
+          if (draftSettles.current !== read) return
+          setDraftNotes(got?.damaged?.length > 0 ? [t('mail.file.damaged', { names: got.damaged.join(', ') })] : [])
           if (!got?.draft) return
           const attachments = asDraftFiles(got.files)
           setOut({ ...got.draft, attachments })
@@ -661,17 +676,22 @@ export function MailView() {
           }
         },
         (e) => {
-          if (live) setDraftNotes([t('mail.draft.loadFailed', { why: errorText(e) })])
+          if (draftSettles.current !== read) return
+          notRead.current = true
+          setDraftNotes([t('mail.draft.loadFailed', { why: errorText(e) })])
         },
       )
       .finally(() => {
-        if (live) draftSettles.current = null
+        if (draftSettles.current === read) draftSettles.current = null
       })
     draftSettles.current = read
-    return () => {
-      live = false
-    }
   }, [setOut, asDraftFiles, offerSmaller])
+  useEffect(() => {
+    readKept()
+    return () => {
+      draftSettles.current = null
+    }
+  }, [readKept])
 
   const queue = () => {
     if (reading || queueing) return
