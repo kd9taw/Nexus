@@ -247,6 +247,10 @@ impl Link {
         }
     }
 
+    pub(crate) fn helper(&self) -> FreedvHelper {
+        self.lock().shown.helper
+    }
+
     pub fn heard(&self) -> Vec<FreedvNativeHeardDto> {
         self.lock().shown.heard.clone()
     }

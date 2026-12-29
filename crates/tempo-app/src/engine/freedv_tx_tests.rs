@@ -1,0 +1,561 @@
+//! The operator's voice in FreeDV at the engine: what keys, what ends an over and on which tick, with
+//! a modem that a test holds in its hand.
+use super::super::freedv_key_tests::{cat, mic_on, station, LOCKS};
+use super::*;
+use crate::dto::PcMicCause;
+use crate::freedv_native::{FreedvHelper, FreedvNativeDto};
+use crate::mic::{MicTick, FREEDV, PC_MIC};
+use crate::settings::Settings;
+use std::time::Duration;
+
+fn ms(n: u64) -> Duration {
+    Duration::from_millis(n)
+}
+
+const VOICE: f32 = 0.5;
+/// The level of what the modem makes of speech, and of its end signal.
+const AIR: f32 = 0.25;
+const END: f32 = 0.75;
+
+fn helper(e: &Engine, helper: FreedvHelper) {
+    e.freedv_link().show(FreedvNativeDto {
+        helper,
+        ..Default::default()
+    });
+}
+
+/// In FreeDV on 40 m, everything allowed, in a build that may transmit it.
+fn ready_with(set: fn(&mut Settings)) -> Engine {
+    let mut e = station(set);
+    // The microphone, but not the switch that has Phone use it.
+    mic_on(&mut e.settings);
+    e.settings.pc_mic = false;
+    e.build_freedv_transmit_for_test();
+    e.select_freedv(true);
+    helper(&e, FreedvHelper::Ready);
+    e
+}
+
+fn ready() -> Engine {
+    ready_with(cat)
+}
+
+/// An engine, a microphone and a modem, in ticks of 20 ms.
+struct Over {
+    e: Engine,
+    t: Instant,
+    /// What the modem says on the next tick; `true`: the end signal.
+    says: Vec<bool>,
+    ended: bool,
+    /// The modem says nothing.
+    mute: bool,
+    /// Pieces of speech it was given.
+    given: usize,
+    air: Vec<f32>,
+}
+
+impl Over {
+    fn on(e: Engine) -> Self {
+        Self {
+            e,
+            t: Instant::now(),
+            says: vec![],
+            ended: false,
+            mute: false,
+            given: 0,
+            air: vec![],
+        }
+    }
+
+    fn tick(&mut self, level: f32) -> MicTick {
+        self.t += ms(20);
+        let mic = vec![level; SPEECH_RATE as usize / 50];
+        self.e.push_pc_mic(&mic, self.t);
+        for last in std::mem::take(&mut self.says) {
+            let (n, level) = if last { (120, END) } else { (40, AIR) };
+            let audio = vec![level; PC_MIC.samples(n) as usize];
+            self.e.push_freedv_air(audio, last, self.t);
+        }
+        if let Some(speech) = self.e.freedv_speech() {
+            self.given += speech.pieces.len();
+            if !self.mute {
+                self.says.extend(speech.pieces.iter().map(|_| false));
+                if speech.ended && !std::mem::replace(&mut self.ended, true) {
+                    self.says.push(true);
+                }
+            }
+        }
+        let tick = self.e.poll_pc_mic(self.t, 20.0, 1);
+        if let MicTick::Samples(s) = &tick {
+            self.air.extend(s);
+        }
+        tick
+    }
+
+    fn ticks(&mut self, n: usize, level: f32) {
+        for _ in 0..n {
+            self.tick(level);
+        }
+    }
+
+    /// Pressed, spoken into and on the air.
+    fn keyed(e: Engine) -> Self {
+        let mut s = Self::on(e);
+        s.e.set_ptt(true);
+        assert!(s.e.freedv_over().is_some(), "premise: armed");
+        s.ticks(20, VOICE);
+        assert!(
+            s.e.pc_mic_keyed() && s.air.contains(&AIR),
+            "premise: on the air"
+        );
+        assert!(!s.e.take_pc_mic_abort(), "premise: not ended");
+        s
+    }
+
+    /// Off the air on this one tick, for good though PTT is still held, and flushed.
+    fn off_at_once(&mut self, what: &str) {
+        let air = self.air.len();
+        self.tick(VOICE);
+        assert!(!self.e.pc_mic_armed(), "{what}: still on");
+        assert!(
+            self.e.take_pc_mic_abort(),
+            "{what}: not flushed and unkeyed"
+        );
+        self.ticks(30, VOICE);
+        assert_eq!(self.air.len(), air, "{what}: more went out");
+        assert!(!self.air.contains(&END), "{what}: an end signal went out");
+        assert!(!self.e.manual_ptt(), "{what}: the radio's own key");
+    }
+}
+
+fn cause(e: &Engine) -> Option<PcMicCause> {
+    e.snapshot().radio.pc_mic_ended.map(|x| x.cause)
+}
+
+/// ⛔ Every build anyone has: receive only. No press arms, the microphone stays shut, the screen says
+/// why, and the radio is told nothing new. No settings file changes that: the whole of a saved file
+/// with every `freedv` word a hand could add gives the same.
+#[test]
+fn without_the_feature_freedv_is_receive_only_whatever_a_settings_file_says() {
+    let plain = || {
+        let mut e = station(cat);
+        mic_on(&mut e.settings);
+        e
+    };
+    let from_a_file = || {
+        let mut e = plain();
+        let mut file = serde_json::to_value(&e.settings).unwrap();
+        for word in [
+            "freedv_transmit",
+            "freedvTransmit",
+            "freedv-transmit",
+            "freedv_transmit_built",
+            "freedvTransmitBuilt",
+        ] {
+            file[word] = true.into();
+            for radio in file["radios"].as_array_mut().unwrap() {
+                radio[word] = true.into();
+            }
+        }
+        let s: Settings = serde_json::from_value(file).unwrap();
+        e.apply_restored_settings(s);
+        e.set_tx_enabled_by_operator(true);
+        e
+    };
+    for mut e in [plain(), from_a_file()] {
+        e.select_freedv(true);
+        helper(&e, FreedvHelper::Ready);
+        assert_eq!(e.freedv_transmits(), cfg!(feature = "freedv-transmit"));
+        if cfg!(feature = "freedv-transmit") {
+            continue;
+        }
+        let shown = e.snapshot().freedv_native.unwrap();
+        assert_eq!(shown.refusal, Some(FreedvTxRefusal::NotYet));
+        assert_eq!(e.rig_mode_effective(), "USB");
+        e.set_ptt(true);
+        assert!(!e.pc_mic_armed() && !e.manual_ptt());
+        assert_eq!(e.pc_mic_source(), None);
+        // CONTROL: the same station with the build's word.
+        e.build_freedv_transmit_for_test();
+        e.set_ptt(true);
+        assert!(e.freedv_over().is_some());
+    }
+}
+
+/// PTT held is on the air, let go is off it. The press alone keys nothing, the microphone alone keys
+/// nothing: the first of the modem's audio does. After the release no more speech goes to the modem,
+/// what it owes and its end signal play whole, and the radio is off within the deadline.
+#[test]
+fn the_press_arms_the_modem_keys_and_the_release_ends_with_the_signal() {
+    let mut s = Over::on(ready());
+    assert_eq!(s.e.pc_mic_source(), None, "open with no press");
+    s.ticks(5, VOICE);
+    assert_eq!((s.given, s.e.freedv_over()), (0, None));
+    s.e.set_ptt(true);
+    let source = s.e.pc_mic_source().expect("the press opens the microphone");
+    assert_eq!(source.rate_hz, 16_000);
+    assert!(!s.e.manual_ptt(), "the radio's own microphone");
+    // The modem says nothing yet: whatever the microphone brings, nothing keys.
+    s.mute = true;
+    for _ in 0..50 {
+        assert_eq!(s.tick(VOICE), MicTick::Armed);
+    }
+    assert!(s.given >= 24, "it was spoken to: {}", s.given);
+
+    let mut s = Over::on(ready());
+    s.e.set_ptt(true);
+    let first = (0..10).position(|_| s.tick(VOICE) == MicTick::Key);
+    assert_eq!(first, Some(2), "40 ms of speech, and the tick after it");
+    s.ticks(26, VOICE);
+    let (given, at) = (s.given, s.t);
+    s.e.release_pc_mic_at(at);
+    s.e.set_ptt(false);
+    let mut off = None;
+    for n in 1..=20 {
+        s.tick(0.9);
+        if off.is_none() && s.e.take_pc_mic_abort() {
+            off = Some(n * 20);
+        }
+    }
+    assert_eq!(s.given, given, "speech after the release went to the modem");
+    let off = off.expect("never unkeyed");
+    assert!(off <= RELEASE_TAIL_MS, "off after {off} ms");
+    let count = |level| s.air.iter().filter(|x| **x == level).count();
+    assert_eq!(count(AIR), given * 480, "all the modem made of the speech");
+    assert_eq!(count(END), 1_440, "the whole of the end signal");
+    assert!(!s.air.contains(&VOICE), "the microphone went out as it is");
+    assert_eq!(cause(&s.e), None);
+}
+
+/// ⛔ The deadline is the wall clock's: a modem that never sends its end signal, or a loop that comes
+/// back late, holds the radio no longer.
+#[test]
+fn a_release_without_an_end_signal_ends_at_the_deadline() {
+    let mut s = Over::keyed(ready());
+    s.mute = true;
+    s.e.release_pc_mic_at(s.t);
+    let off = (1..=40).find(|_| {
+        s.tick(VOICE);
+        s.e.take_pc_mic_abort()
+    });
+    assert_eq!(off.map(|n| n * 20), Some(RELEASE_TAIL_MS));
+    assert!(!s.air.contains(&END) && !s.e.pc_mic_armed());
+
+    let mut s = Over::keyed(ready());
+    s.e.release_pc_mic_at(s.t);
+    s.t += ms(RELEASE_TAIL_MS);
+    s.off_at_once("a loop held up");
+}
+
+/// A press let go of before the modem has said anything puts nothing on the air.
+#[test]
+fn a_tap_keys_nothing() {
+    let mut s = Over::on(ready());
+    s.e.set_ptt(true);
+    s.ticks(2, VOICE);
+    s.e.set_ptt(false);
+    s.ticks(20, VOICE);
+    assert!(s.air.is_empty() && !s.e.pc_mic_armed() && !s.e.take_pc_mic_abort());
+}
+
+type Do = fn(&mut Over);
+
+/// ⛔ Every stop is a stop on that tick, while the operator speaks and in the release, and with a
+/// modem that has gone silent: nothing waits for the end signal.
+#[test]
+fn every_stop_ends_an_over_on_that_tick() {
+    let stops: [(&str, Do); 12] = [
+        ("Stop TX, Esc", |s| s.e.halt_tx()),
+        ("TX Off", |s| s.e.set_tx_enabled(false)),
+        ("the program is gone", |s| s.e.freedv_modem_failed()),
+        ("the microphone is gone", |s| s.e.pc_mic_device_failed(true)),
+        ("the radio in other hands", |s| s.e.pc_mic_interrupted()),
+        ("FreeDV left", |s| s.e.select_freedv(false)),
+        ("LSB picked", |s| s.e.request_sideband_override(Some("LSB"))),
+        ("CW", |s| s.e.set_operating_mode("cw", false)),
+        ("Tune", |s| s.e.set_tune(true)),
+        ("another microphone", |s| {
+            s.e.settings.pc_mic_device = "Webcam".into()
+        }),
+        ("another callsign", |s| s.e.settings.mycall = "W1AW".into()),
+        ("out of the band", |s| s.e.set_frequency(7.35, "40m", "LSB")),
+    ];
+    for (what, stop) in stops {
+        for (when, before) in [
+            ("speaking", (|_| ()) as Do),
+            ("in the release", |s| s.e.release_pc_mic_at(s.t)),
+            ("the modem silent", |s| {
+                s.mute = true;
+                s.ticks(5, VOICE);
+            }),
+        ] {
+            let mut s = Over::keyed(ready());
+            before(&mut s);
+            stop(&mut s);
+            s.off_at_once(&format!("{what}, {when}"));
+        }
+    }
+}
+
+/// ⛔ Whatever locks the transmitter keeps FreeDV off the air as it keeps the computer microphone in
+/// USB: set before the press, and set under the over.
+#[test]
+fn every_lock_stands_in_front_of_freedv_as_of_the_microphone() {
+    let usb = || {
+        let mut e = station(cat);
+        mic_on(&mut e.settings);
+        e.request_sideband_override(Some("USB"));
+        e
+    };
+    let (mut wrong, mut shut) = (String::new(), 0);
+    for (what, lock) in LOCKS {
+        // Before the press.
+        let armed = |mut e: Engine| {
+            lock(&mut e);
+            e.set_ptt(true);
+            let armed = e.pc_mic_armed();
+            (armed, e.manual_ptt(), e.freedv_link().selected())
+        };
+        let (a, _, _) = armed(usb());
+        let (b, own, freedv) = armed(ready());
+        // A repeater and a satellite end FreeDV: the press is Phone's again, and none of this.
+        if own && freedv || b && (!a || !freedv) || freedv && a != b {
+            wrong += &format!("{what}, then the press: microphone {a}, FreeDV {b}, own {own}\n");
+        }
+        shut += u32::from(!a);
+        // Under the over.
+        let mut s = Over::keyed(ready());
+        let mut e = usb();
+        e.set_ptt(true);
+        for on in [true, false] {
+            let mic = vec![VOICE; PC_MIC.samples(20) as usize];
+            e.push_pc_mic(&mic, s.t);
+            e.poll_pc_mic(s.t, 20.0, 1);
+            assert!(!on || e.pc_mic_keyed(), "premise");
+            if on {
+                lock(&mut e);
+                lock(&mut s.e);
+            }
+        }
+        s.tick(VOICE);
+        let (a, b) = (e.pc_mic_keyed(), s.e.pc_mic_keyed());
+        let freedv = s.e.freedv_link().selected();
+        if b && (!a || !freedv) || freedv && a != b {
+            wrong += &format!("{what}, under the over: microphone {a}, FreeDV {b}\n");
+        }
+    }
+    assert!(shut >= 9, "the locks lock: {shut}");
+    assert!(wrong.is_empty(), "{wrong}");
+}
+
+/// ⛔ The ten minutes of one over and the transmit watchdog, which turns TX off too. The modem goes on
+/// and on: no audio extends either.
+#[test]
+fn the_ceiling_and_the_watchdog_end_an_over() {
+    let mut s = Over::keyed(ready());
+    s.e.pc_mic.over.age_for_test(FREEDV.max_latch_ms - 5_000);
+    s.tick(VOICE);
+    assert!(s.e.pc_mic_keyed(), "control: not yet");
+    s.e.pc_mic.over.age_for_test(5_000);
+    s.off_at_once("ten minutes");
+    assert!(s.e.tx_enabled());
+    assert_eq!(cause(&s.e), Some(PcMicCause::Ceiling));
+
+    let mut e = ready();
+    e.settings.tx_watchdog_min = 1;
+    let mut s = Over::keyed(e);
+    s.e.tx_watchdog_start = Some(super::super::now_unix_secs() - 61);
+    s.off_at_once("the watchdog");
+    assert!(!s.e.tx_enabled(), "TX stays off");
+    assert_eq!(cause(&s.e), Some(PcMicCause::Watchdog));
+}
+
+/// ⛔ A modem that stops answering ends the over after 300 ms without audio, though the microphone goes
+/// on, and TX stays on. It is not called the microphone's silence.
+#[test]
+fn a_silent_modem_ends_the_over_at_the_gap() {
+    let mut s = Over::keyed(ready());
+    s.mute = true;
+    let from = s.t;
+    while s.e.pc_mic_keyed() && s.t < from + ms(2_000) {
+        s.tick(VOICE);
+    }
+    let after = (s.t - from).as_millis() as u64;
+    let gap = FREEDV.gap_ms;
+    assert!((gap..=gap + 60).contains(&after), "{after} ms");
+    assert!(s.e.take_pc_mic_abort() && s.e.tx_enabled());
+    assert_eq!(cause(&s.e), Some(PcMicCause::Interrupted));
+}
+
+/// ⛔ Audio the modem was not asked for goes nowhere: before a press, before any speech, more than it
+/// was given, an end signal nobody asked for.
+#[test]
+fn a_modem_that_says_more_than_it_was_asked_adds_nothing() {
+    let burst = |e: &mut Engine, last, t| e.push_freedv_air(vec![0.9; 480], last, t);
+    let mut s = Over::on(ready());
+    for last in [false, true] {
+        burst(&mut s.e, last, s.t);
+    }
+    assert_eq!(s.tick(0.0), MicTick::Idle);
+    s.e.set_ptt(true);
+    for _ in 0..20 {
+        for last in [false, true] {
+            burst(&mut s.e, last, s.t);
+        }
+        assert_eq!(s.tick(0.0), MicTick::Armed, "no word was spoken");
+    }
+    s.ticks(20, VOICE);
+    assert!(s.e.pc_mic_keyed());
+    for _ in 0..50 {
+        s.tick(VOICE);
+        // The one it owes has been taken by now.
+        s.says.clear();
+        while s.e.freedv_modem_owes() {
+            burst(&mut s.e, false, s.t);
+        }
+        for last in [false, true] {
+            burst(&mut s.e, last, s.t);
+        }
+    }
+    let (sent, given) = (s.air.len(), s.given);
+    assert!(sent <= given * 480, "{sent} samples for {given} pieces");
+}
+
+/// A muted microphone's zeros key nothing and never reach the modem; under an over they are a pause
+/// for 4 seconds, and end it then.
+#[test]
+fn a_dead_microphone_keys_nothing_and_ends_an_over() {
+    let mut s = Over::on(ready());
+    s.e.set_ptt(true);
+    s.ticks(100, 0.0);
+    assert_eq!((s.given, s.e.pc_mic_keyed()), (0, false));
+    let mut s = Over::keyed(ready());
+    s.ticks(150, 0.0);
+    assert!(s.e.pc_mic_keyed(), "a pause of 3 s");
+    s.ticks(60, 0.0);
+    assert!(!s.e.pc_mic_armed(), "zeros for more than 4 s");
+    assert_eq!(cause(&s.e), Some(PcMicCause::NoAudio));
+}
+
+/// A new route to the transmitter under the over ends it.
+#[test]
+fn a_change_of_route_ends_the_over() {
+    let mut s = Over::keyed(ready());
+    assert_eq!(s.e.poll_pc_mic(s.t, 20.0, 2), MicTick::Idle);
+    assert!(s.e.take_pc_mic_abort() && !s.e.pc_mic_armed());
+}
+
+/// The radio does not answer yet: the press waits, the modem hears nothing said meanwhile, and the
+/// over keys once it answers.
+#[test]
+fn a_press_waits_for_the_radio() {
+    let mut s = Over::on(ready());
+    s.e.set_ptt(true);
+    s.e.observe_key_waits(true);
+    s.ticks(50, VOICE);
+    assert_eq!((s.given, s.e.pc_mic_keyed()), (0, false));
+    s.e.observe_key_waits(false);
+    s.ticks(5, VOICE);
+    assert!(s.e.pc_mic_keyed());
+}
+
+/// Why a press does nothing, on the screen, and that it does nothing.
+#[test]
+fn a_press_that_cannot_talk_says_why() {
+    use FreedvTxRefusal::*;
+    type Set = fn(&mut Engine);
+    let cases: [(Option<FreedvTxRefusal>, Set); 9] = [
+        (None, |_| ()),
+        (Some(TxOff), |e| e.set_tx_enabled(false)),
+        (Some(Licence), |e| e.set_frequency(7.35, "40m", "LSB")),
+        (Some(NoCall), |e| e.settings.mycall.clear()),
+        (Some(NoCall), |e| e.settings.mycall = "NOCALL".into()),
+        (Some(NotRunning), |e| helper(e, FreedvHelper::Starting)),
+        (Some(NotRunning), |e| helper(e, FreedvHelper::Restarting)),
+        (Some(NotRunning), |e| helper(e, FreedvHelper::GaveUp)),
+        (Some(NoMic), |e| e.settings.pc_mic_device.clear()),
+    ];
+    for (why, set) in cases {
+        let mut e = ready();
+        set(&mut e);
+        assert_eq!(e.snapshot().freedv_native.unwrap().refusal, why);
+        e.set_ptt(true);
+        assert_eq!(e.freedv_over().is_some(), why.is_none(), "{why:?}");
+        assert_eq!(e.pc_mic_source().is_some(), why.is_none(), "{why:?}");
+        assert!(!e.manual_ptt(), "{why:?}");
+    }
+}
+
+/// ⛔ One owner, and it is the operator's PTT: under the over, and with FreeDV just picked, no program,
+/// no message, no picture and no Remote keys. Tune does, between overs.
+#[test]
+fn nobody_else_keys_in_freedv_and_tune_still_does() {
+    for over in [false, true] {
+        let mut e = match over {
+            true => Over::keyed(ready()).e,
+            false => ready(),
+        };
+        assert!(!e.broker_ptt(true) && !e.manual_ptt(), "a logger");
+        assert!(e.send_voice(vec![0.2; 12_000]).is_err(), "the voice keyer");
+        assert!(e.sstv_tx_gate().is_err(), "a picture");
+        assert!(!e.arm_remote_mic(Instant::now()), "Remote");
+        assert!(!e.request_voice_mem(1) || e.take_voice_mem().is_none());
+        use tempo_net::tci::server::{KeyKind, Mic};
+        assert!(e.tci_key(1, KeyKind::Mic(Mic::Selected), false).is_err());
+        assert!(e.tci_key(1, KeyKind::Tci, true).is_err());
+        assert_eq!(e.freedv_over().is_some(), over, "none of them is an over");
+        if !over {
+            e.set_tune(true);
+            assert!(e.tuning(), "Tune");
+        }
+    }
+}
+
+/// The radio is in DATA on the upper sideband, on a radio set to plain sideband for data in that, and
+/// under the lower of the digital and the phone power limit.
+#[test]
+fn the_radio_is_in_data_under_the_lower_power_limit() {
+    let e = ready();
+    assert_eq!(e.rig_mode_effective(), "PKTUSB");
+    let e = ready_with(|s| {
+        cat(s);
+        s.data_modes_plain_ssb = true;
+    });
+    assert_eq!(e.rig_mode_effective(), "USB");
+    type Set = fn(&mut Settings);
+    let limits: [(Set, f32); 3] = [
+        (
+            |s| (s.max_power_phone, s.max_power_digital) = (Some(0.4), Some(0.2)),
+            0.2,
+        ),
+        (
+            |s| (s.max_power_phone, s.max_power_digital) = (Some(0.2), Some(0.4)),
+            0.2,
+        ),
+        (|s| s.max_power_digital = Some(0.3), 0.3),
+    ];
+    for (set, limit) in limits {
+        let mut e = ready_with(set);
+        e.set_rf_power(1.0);
+        assert_eq!(e.rf_power(), Some(limit));
+        e.select_freedv(false);
+        assert_eq!(e.rig_mode_effective(), "LSB", "the band's own again");
+    }
+}
+
+/// The callsign under the voice is one, in letters the signal carries.
+#[test]
+fn only_a_callsign_goes_out_under_the_voice() {
+    let mut e = ready();
+    for (set, sent) in [
+        ("W9XYZ", Some("W9XYZ")),
+        (" w9xyz ", Some("W9XYZ")),
+        ("KH8/W1AW", Some("KH8/W1AW")),
+        ("", None),
+        ("???", None),
+        ("W9XYZ W1AW", None),
+    ] {
+        e.settings.mycall = set.into();
+        assert_eq!(e.freedv_call().as_deref(), sent, "{set:?}");
+    }
+}

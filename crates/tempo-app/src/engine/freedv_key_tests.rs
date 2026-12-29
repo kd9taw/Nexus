@@ -8,7 +8,7 @@ use crate::remote_control::transmit::TransmitAuthority;
 use tempo_net::tci::server::{KeyKind, Mic, Refusal};
 
 /// On 40 m Phone with TX on, everything allowed, and programs allowed to key.
-fn station(set: fn(&mut Settings)) -> Engine {
+pub(super) fn station(set: fn(&mut Settings)) -> Engine {
     let mut e = Engine::new("W9XYZ", "EN52", 0);
     let mut s = e.settings.clone();
     s.ensure_radio_profiles();
@@ -39,7 +39,7 @@ struct Road {
     key: fn(&mut Engine) -> bool,
 }
 
-fn mic_on(s: &mut Settings) {
+pub(super) fn mic_on(s: &mut Settings) {
     s.pc_mic = true;
     s.pc_mic_device = "Desk Microphone".into();
     s.audio_in = "Radio Codec".into();
@@ -490,7 +490,7 @@ fn a_pick_on_an_fm_channel_takes_the_radio_out_of_fm() {
     assert!(e.freedv_link().selected(), "a move within the band");
 }
 
-type Do = fn(&mut Engine);
+pub(super) type Do = fn(&mut Engine);
 
 /// The ways out of FreeDV, and what is no way out. A key held at the pick and never let go comes
 /// back by none of them; the next press keys where FreeDV is left, with no new TX On.
@@ -582,7 +582,7 @@ fn no_way_out_brings_a_held_key_back_or_refuses_the_next_press() {
     assert!(wrong.is_empty(), "{wrong}");
 }
 
-fn cat(s: &mut Settings) {
+pub(super) fn cat(s: &mut Settings) {
     s.rig_model = 1035;
 }
 
@@ -626,44 +626,46 @@ fn gate(e: &mut Engine) -> Gate {
     }
 }
 
+/// What locks the transmitter, or ends an over.
+pub(super) const LOCKS: [(&str, Do); 14] = [
+    ("nothing", |_| ()),
+    ("VFO B pressed", |e| e.request_vfo(true)),
+    ("the VFOs swapped", |e| e.request_swap_vfo()),
+    ("outside the band", |e| e.set_frequency(7.35, "40m", "LSB")),
+    ("a Technician on 40 m", |e| {
+        e.set_license_class("technician");
+    }),
+    ("a General in the Extra part", |e| {
+        e.set_license_class("general");
+        e.set_frequency(14.16, "20m", "USB");
+    }),
+    ("split asked", |e| {
+        e.request_operator_split(Some(7.19)).unwrap()
+    }),
+    ("split at the radio, outside the band", |e| {
+        e.observe_rig_split(true, Some(7_350_000))
+    }),
+    ("a memory channel", |e| e.observe_rig_on_memory()),
+    ("a repeater", |e| {
+        e.repeater_tune(146.94, "minus", 600_000, 100.0).unwrap()
+    }),
+    ("a satellite, its uplink asked", satellite),
+    ("a satellite, its uplink refused", |e| {
+        satellite(e);
+        let up = e.take_split_request().flatten().expect("asked");
+        e.split_rejected(up);
+    }),
+    ("Stop TX", |e| e.halt_tx()),
+    ("TX Off", |e| e.set_tx_enabled(false)),
+];
+
 /// ⛔ Every other lock on the transmitter stands in FreeDV as it does in USB, Tune's too, set before
 /// the pick or after it, and stands again after each way out.
 #[test]
 fn every_other_lock_stands_in_freedv_and_after_it() {
-    let locks: [(&str, Do); 14] = [
-        ("nothing", |_| ()),
-        ("VFO B pressed", |e| e.request_vfo(true)),
-        ("the VFOs swapped", |e| e.request_swap_vfo()),
-        ("outside the band", |e| e.set_frequency(7.35, "40m", "LSB")),
-        ("a Technician on 40 m", |e| {
-            e.set_license_class("technician");
-        }),
-        ("a General in the Extra part", |e| {
-            e.set_license_class("general");
-            e.set_frequency(14.16, "20m", "USB");
-        }),
-        ("split asked", |e| {
-            e.request_operator_split(Some(7.19)).unwrap()
-        }),
-        ("split at the radio, outside the band", |e| {
-            e.observe_rig_split(true, Some(7_350_000))
-        }),
-        ("a memory channel", |e| e.observe_rig_on_memory()),
-        ("a repeater", |e| {
-            e.repeater_tune(146.94, "minus", 600_000, 100.0).unwrap()
-        }),
-        ("a satellite, its uplink asked", satellite),
-        ("a satellite, its uplink refused", |e| {
-            satellite(e);
-            let up = e.take_split_request().flatten().expect("asked");
-            e.split_rejected(up);
-        }),
-        ("Stop TX", |e| e.halt_tx()),
-        ("TX Off", |e| e.set_tx_enabled(false)),
-    ];
     let mut wrong = String::new();
     let mut shut = 0;
-    for (what, lock) in locks {
+    for (what, lock) in LOCKS {
         for first in [true, false] {
             let make = |freedv: bool| {
                 let mut e = station(cat);

@@ -193,6 +193,18 @@ pub const PC_MIC: MicMode = MicMode {
 
 const _: () = assert!(PC_MIC.max_push_ms <= PC_MIC.ahead_ms);
 
+/// The computer microphone's over in FreeDV (`engine/freedv_tx.rs`): the same numbers, counted on
+/// what comes back from FreeDV's modem and not on the microphone, so a modem that says nothing ends
+/// the over as a dead microphone does. Its frames are 40 ms, twice the microphone's, so the feed
+/// holds half as many.
+pub const FREEDV: MicMode = MicMode {
+    name: "FreeDV",
+    feed_cap: 13,
+    ..PC_MIC
+};
+
+const _: () = assert!(FREEDV.max_push_ms <= FREEDV.ahead_ms);
+
 /// One decoded frame of the page's microphone.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MicFrame {

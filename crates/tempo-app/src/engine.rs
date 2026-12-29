@@ -135,6 +135,7 @@ mod field_day_display;
 #[cfg(test)]
 mod freedv_key_tests;
 mod freedv_mode;
+pub mod freedv_tx;
 /// The CQ word picked for Tx6 (the dock's CQ chip) reaches the engine whatever it is doing, and a
 /// POTA or SOTA activation calls its own.
 #[cfg(test)]
@@ -7087,6 +7088,9 @@ pub struct Engine {
     freedv: crate::freedv::FreedvDto,
     /// FreeDV inside Nexus: shared with its receive thread ([`crate::freedv_native`]).
     freedv_native: std::sync::Arc<crate::freedv_native::Link>,
+    /// ⛔ This build can transmit FreeDV (`engine/freedv_tx.rs`). Set where the engine is made and by
+    /// nothing after it.
+    freedv_transmit_built: bool,
     scope_error: Option<String>,
     /// See `RadioStatus::scope_span_refused`.
     scope_span_refused: Option<String>,
@@ -10046,6 +10050,7 @@ impl Engine {
             tci_program_spots: tci_spots::ProgramSpots::default(),
             freedv: crate::freedv::FreedvDto::default(),
             freedv_native: Default::default(),
+            freedv_transmit_built: cfg!(feature = "freedv-transmit"),
             scope_error: None,
             scope_span_refused: None,
             scope_rate: None,
@@ -16173,6 +16178,10 @@ impl Engine {
                     "PKTUSB"
                 });
             }
+            // FreeDV's signal comes from the sound card as SSTV's does.
+            if self.freedv_transmits() {
+                return self.settings.plain_ssb_if_configured("PKTUSB");
+            }
             if let Some(m) = &self.sideband_override {
                 return m.clone();
             }
@@ -17755,7 +17764,7 @@ impl Engine {
     /// ⚠️ NEEDS-BENCH: verified by unit test only. There is no rig on the dev box, so the
     /// commanded level has not been read back off real hardware.
     pub fn active_power_ceiling(&self) -> f32 {
-        if self.sstv_sending || self.sstv_tx.is_some() {
+        if self.sstv_sending || self.sstv_tx.is_some() || self.freedv_transmits() {
             self.settings.rf_power_ceiling_high_duty()
         } else if self.am_in_force() {
             self.settings.rf_power_ceiling_am()
@@ -30944,11 +30953,16 @@ Pick the one you operate from on the Contests page in Settings.",
         }
     }
 
-    /// [`Self::tx_dial_unknown`] in the log's words.
+    /// [`Self::dial_unknown_log`], and before it that FreeDV refuses every key.
     fn dial_lock_log(&self) -> Option<&'static str> {
         if self.freedv_tx_refusal().is_some() {
             return Some(FREEDV_RECEIVES_ONLY);
         }
+        self.dial_unknown_log()
+    }
+
+    /// [`Self::tx_dial_unknown`] in the log's words.
+    fn dial_unknown_log(&self) -> Option<&'static str> {
         self.tx_dial_unknown().map(|why| match why {
             TxDialUnknown::VfoB => {
                 "B was pressed, and the radio has not confirmed that it transmits on VFO B"
@@ -40625,7 +40639,7 @@ contact yourself."
         s.freedv = self.freedv.is_shown().then(|| self.freedv.clone());
         s.freedv_native = self
             .freedv_native
-            .dto(self.settings.monitor_enabled, self.freedv_tx_refusal());
+            .dto(self.settings.monitor_enabled, self.freedv_press_refusal());
         s.pending_log = self.pending_log_shown().map(Into::into);
         s.spotted_park_logged = self.spotted_park_logged.clone();
         s.pending_qso_log_key = self.pending_qso_log_key();
