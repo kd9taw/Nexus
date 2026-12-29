@@ -722,6 +722,8 @@ export const ZH_HANT: PartialCatalog = {
   "shell.lane.parsecStop.what.tune": "Tune（調諧發射）",
   "shell.lane.slotKeyRefused.message": "PTT 被拒——發射停止",
   "shell.lane.slotKeyRefused.detail": "電台在 {{time}} UTC 未接受 PTT（{{why}}），因此該次發射未發出且發射已關閉。請檢查你的 PTT 方式與 CAT/連線埠，然後再按 TX On（開啟 TX）。",
+  "shell.lane.slotModeRefused.message": "模式被拒——發射停止",
+  "shell.lane.slotModeRefused.detail": "Nexus 未在 {{time}} UTC 鍵控電台：就在本次發射之前，Nexus 重新設定了自己的模式和頻率，但電台沒有接受（{{why}}）。沒有傳送任何內容，並已關閉 TX。請檢查電台和 CAT 連線，然後再按 TX On（開啟 TX）。",
   "shell.lane.slotKeyRefused.flex.notYetDax": "Nexus 未在 {{time}} UTC 鍵控本次 {{mode}} 發射：Flex 原生 DAX 音訊已開啟，但電台尚未從其經 DAX 接收來自 Nexus 的發射音訊。未發出任何內容，發射已關閉。Nexus 會在片刻內完成電台設定；隨後請再按 TX On（開啟 TX）。",
   "shell.lane.slotKeyRefused.flex.daxUnfed": "Nexus 未在 {{time}} UTC 鍵控本次 {{mode}} 發射：Flex 原生 DAX 音訊已關閉，但電台仍按 Nexus 所設從其經 DAX 接收發射音訊，而此刻 DAX 無輸入。未發出任何內容，發射已關閉。Nexus 會在片刻內將電台切回麥克風輸入；隨後請再按 TX On（開啟 TX）。",
   "shell.lane.slotKeyRefused.txAudio": "Nexus 未在 {{time}} UTC 鍵控電台，因為發射音訊輸出無法開啟（{{why}}）。未發出任何內容，發射已關閉。請檢查設定中的輸出裝置（TX）（可能有其他程式佔用，或裝置已拔出），然後再按 TX On（開啟 TX）。",

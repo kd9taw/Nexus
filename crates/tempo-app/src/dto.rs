@@ -1670,6 +1670,12 @@ pub struct SlotKeyRefused {
     /// radio may well be simplex. The UI says OmniRig has not read it yet. Absent otherwise.
     #[serde(default, skip_serializing_if = "is_false")]
     pub split_unread: bool,
+    /// Set when Nexus kept the key off the air itself because the radio, moved off Nexus's mode by
+    /// hand, did not take that mode or its dial again (`why` names both, with the rig link's
+    /// answer): the PTT was never asked for, so the UI says so in its own words. Absent for every
+    /// other refusal.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub mode_failed: bool,
 }
 
 /// What a FlexRadio reports about its own tune carrier, while Nexus's Flex client tunes with it

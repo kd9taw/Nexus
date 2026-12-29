@@ -531,6 +531,8 @@ pub struct CivBackend {
     /// refusal): [`Self::read_sub`] then skips its immediate second try, which a radio that has
     /// gone quiet would only hold the loop for one more deadline over.
     restore_unanswered: AtomicBool,
+    /// The last PTT read drew no answer ([`CivDaemon::ptt_unread`]).
+    ptt_unread: AtomicBool,
 }
 
 /// The operator's filter memories a mode change can land in, for [`CivBackend::fil_memory`]: an
@@ -620,6 +622,7 @@ impl CivBackend {
             keys_written: std::sync::atomic::AtomicU64::new(0),
             gate: Arc::new(TxGate::new(held)),
             restore_unanswered: AtomicBool::new(false),
+            ptt_unread: AtomicBool::new(false),
         }
     }
 
@@ -2025,11 +2028,12 @@ impl RigBackend for CivBackend {
     /// receiver and takes no lock — `1C 00` carries no band-directed mark on the IC-7610
     /// (A7380-7EX-4 p. 9) and the IC-9700 has no such form. Exactly the bytes it always sent.
     fn ptt(&self) -> bool {
-        self.read(commands::read_ptt(self.addr), 0x1C, Some(0x00))
+        let read = self
+            .read(commands::read_ptt(self.addr), 0x1C, Some(0x00))
             .ok()
-            .and_then(|f| commands::parse_ptt(&f))
-            .or(self.h.state().ptt)
-            .unwrap_or(false)
+            .and_then(|f| commands::parse_ptt(&f));
+        self.ptt_unread.store(read.is_none(), Ordering::Relaxed);
+        read.or(self.h.state().ptt).unwrap_or(false)
     }
 
     fn split(&self) -> bool {
@@ -2783,6 +2787,13 @@ impl CivDaemon {
             model,
             Link::port(virtual_port),
         )
+    }
+
+    /// The last `t` was answered with the state of before, or "off", because the radio did not
+    /// answer the read. The rigctld answer cannot say so, so the radio loop asks here: a stop must not
+    /// take it for the radio's word.
+    pub fn ptt_unread(&self) -> bool {
+        self.civ.ptt_unread.load(Ordering::Relaxed)
     }
 
     /// Does this daemon send an unanswered unkey once more before it answers (a shared bus,

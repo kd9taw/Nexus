@@ -489,6 +489,7 @@ pub struct SlotAction {
 }
 
 /// What the Split-Operation pre-key step did, for the loop's teardown.
+#[derive(Default)]
 pub(crate) struct SplitApply {
     pub fake_it_restore: Option<u64>,
     pub fake_it_tx_dial: Option<u64>,
@@ -507,9 +508,85 @@ pub(crate) struct SplitApply {
     /// With `split_reads_on`: the ON is only remembered ([`FakeItSplit::on_only_remembered`]), so
     /// the operator is pointed at the CAT connection too.
     pub split_on_remembered: bool,
-    /// The refusal is a Stop TX pressed during the writes ([`tempo_app::engine::StopTx`]): nothing
-    /// keys, and it is the stop's own halt, not a split the radio refused.
+    /// The refusal is a Stop TX pressed during the writes ([`tempo_app::engine::StopTx`]), or the
+    /// mode's ([`put_back_owed_mode`]): nothing keys, and it has its own halt, not a refused split's.
     pub stopped: bool,
+}
+
+/// The mode (and RX dial) an over must write before it keys: the radio was moved off Nexus's mode by
+/// hand ([`put_back_owed_mode`]).
+#[derive(Debug)]
+pub struct OwedMode {
+    pub mode: String,
+    pub width: i32,
+    /// The RX dial (Hz), written after the mode, which can move it; `0`: not known, not written.
+    pub dial: u64,
+    /// Did the radio take the mode? `None`: not sent.
+    pub mode_taken: Option<bool>,
+    /// The radio took the dial after it.
+    pub dial_taken: bool,
+}
+
+/// ⛔ PUT THE RADIO BACK IN NEXUS'S MODE, for an over that is about to key, and only for one. `false`:
+/// key nothing.
+///
+/// WSJT-X 3.0.2 sends its mode and frequency at the start of every over, ahead of PTT
+/// (`widgets/mainwindow.cpp:7809`, `:7855`), and the transceiver writes them when the mode differs from
+/// the one last read from the radio (`Transceiver/TransceiverBase.cpp`, `set`). An answer other than
+/// `RIG_OK` throws there (`Transceiver/HamlibTransceiver.cpp:277-284`), so PTT is never asserted and
+/// the rig-failure handler presses Halt Tx. Here too: the radio is in a mode the licence check did
+/// not judge. A Stop TX pressed meanwhile keys nothing, with nothing to report.
+fn put_back_owed_mode(
+    eng: &mut Engine,
+    rig: &mut Rig,
+    owed: Option<&mut OwedMode>,
+    stops: u64,
+) -> bool {
+    let Some(owed) = owed else { return true };
+    let stop = eng.stop_tx_handle();
+    if stop.presses() != stops {
+        return false;
+    }
+    let told = rig.set_mode(&owed.mode, owed.width);
+    owed.mode_taken = Some(told.is_ok());
+    let told = told.and_then(|()| match owed.dial {
+        0 => Ok(()),
+        hz => rig.set_freq(hz),
+    });
+    owed.dial_taken = told.is_ok();
+    let Err(e) = told else { return true };
+    if stop.presses() != stops {
+        // Cut short by the stop, not refused.
+        owed.mode_taken = owed.mode_taken.filter(|taken| *taken);
+        return false;
+    }
+    eng.halt_tx_for_refused_key(&format!(
+        "{} at {:.4} MHz not set: {e}",
+        owed.mode,
+        owed.dial as f64 / 1e6
+    ));
+    eng.explain_refused_mode();
+    false
+}
+
+/// [`put_back_owed_mode`], then [`apply_tx_dial_shift`], in that order: a mode write takes the RX
+/// dial with it. An over whose mode did not go writes no split and keys nothing.
+pub(crate) fn apply_mode_and_tx_dial_shift(
+    eng: &mut Engine,
+    rig: &mut Rig,
+    fake_it_split: &mut FakeItSplit,
+    stops: u64,
+    owed: Option<&mut OwedMode>,
+) -> SplitApply {
+    if put_back_owed_mode(eng, rig, owed, stops) {
+        return apply_tx_dial_shift(eng, rig, fake_it_split, stops);
+    }
+    let _ = eng.take_tx_dial_shift();
+    SplitApply {
+        refused: Some("the radio's mode was not set".to_string()),
+        stopped: true,
+        ..SplitApply::default()
+    }
 }
 
 /// Apply the WSJT-X Split-Operation dial shift for the over about to key (must
@@ -1184,6 +1261,7 @@ pub fn slot_tx_phase(
         prebuilt,
         held,
         stops,
+        None,
     )
 }
 
@@ -1217,6 +1295,8 @@ pub fn slot_tx_phase_since(
     // ⛔ The Stop TX count, taken by the caller before anything this key waits on: the build
     // here and the caller's own pre-key CAT.
     stops: u64,
+    // The mode this over must put the radio back in first ([`put_back_owed_mode`]).
+    owed: Option<&mut OwedMode>,
 ) -> SlotAction {
     // JS8CALL'S LATE START: a JS8 frame decided at or past it keys nothing and is not taken from the
     // queue, so it goes out in the next period, as JS8Call's waits (`js8_slot::past_late_start`). A
@@ -1307,9 +1387,9 @@ pub fn slot_tx_phase_since(
                 };
             }
         }
-        // Split Operation: move the TX dial (if the engine reduced the audio)
-        // BEFORE the carrier keys.
-        let split = apply_tx_dial_shift(eng, rig, fake_it_split, stops);
+        // The radio's mode, if it was moved by hand, then Split Operation: move the TX dial (if
+        // the engine reduced the audio) BEFORE the carrier keys.
+        let split = apply_mode_and_tx_dial_shift(eng, rig, fake_it_split, stops, owed);
         if let Some(why) = split.refused.as_ref().filter(|_| !split.stopped) {
             // The radio did not take the TX dial: no key, TX halted, and the split put back as
             // after any over (the native loop does it on its next idle tick).

@@ -8,7 +8,7 @@
 
 use super::*;
 use std::io::{BufRead, BufReader, Write};
-use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
 
 /// What a key-down gets: the answer, and how long it takes.
 type Answer = (&'static str, u64);
@@ -34,6 +34,10 @@ struct Radio {
     deaf: AtomicBool,
     /// It goes `deaf` with the next unkey, which it never hears.
     deaf_at_unkey: AtomicBool,
+    /// It does what it is told at once and answers its PTT read this many milliseconds late, or with
+    /// `all_late` everything.
+    late: AtomicU64,
+    all_late: AtomicBool,
     log: Mutex<Vec<String>>,
 }
 
@@ -81,6 +85,9 @@ impl Radio {
                             }
                             _ => "RPRT 0\n".to_string(),
                         };
+                        if line == "t" || radio.all_late.load(SeqCst) {
+                            std::thread::sleep(Duration::from_millis(radio.late.load(SeqCst)));
+                        }
                         if out.write_all(answer.as_bytes()).is_err() {
                             return;
                         }
@@ -738,6 +745,9 @@ fn no_halt_of_nexuss_own_and_no_press_on_a_quiet_radio_unkeys_one_it_never_keyed
     for silent in [false, true] {
         let mut s = Scene::new(OK);
         s.radio.no_ptt_read.store(silent, SeqCst);
+        if silent {
+            s.state.forget_keys_sent(); // nor has it ever said
+        }
         s.run(1_500);
         press(&s);
         s.run(2_000);
@@ -974,6 +984,96 @@ fn a_press_the_radio_does_not_answer_is_said() {
             });
         }
     });
+}
+
+/// ⛔ …AND THE UNKEY GOES OUT ALL THE SAME: last read as off is not known to be off. A copy of a key
+/// lands after its confirmed unkey, or the microphone is taken up, on a radio whose answers come later
+/// than Nexus waits for them: each stop ends it, though no answer ever says there is anything to end.
+/// `all`: every answer is late, so that the link reads as down in time.
+#[test]
+fn a_stop_ends_what_is_on_the_air_though_the_radio_answers_too_late() {
+    let button: Stop = ("the Stop TX button", |e| {
+        e.halt_tx();
+        e.note_stop_tx_pressed();
+    });
+    std::thread::scope(|scope| {
+        for (name, stop) in STOPS.into_iter().chain([button]) {
+            for (all, ours) in [(false, true), (true, true), (false, false), (true, false)] {
+                // Any other stop leaves a radio Nexus never keyed alone.
+                if !ours && name != button.0 {
+                    continue;
+                }
+                scope.spawn(move || {
+                    let mut s = Scene::new(OK);
+                    if ours {
+                        s.key_and_release(200);
+                    }
+                    s.run(1_800);
+                    assert!(!s.state.rig_keyed && !s.state.keyed_unread, "premise: off");
+                    s.radio.late.store(1_500, SeqCst);
+                    s.radio.all_late.store(all, SeqCst);
+                    for press in 1..=3 {
+                        s.land();
+                        s.run(if press == 3 { 9_000 } else { 2_500 });
+                        let told = format!("{name}, all late {all}, keyed before {ours}, {press}");
+                        assert!(s.on() && !s.state.rig_keyed, "{told}: premise: unseen");
+                        {
+                            let mut e = s.engine.lock().unwrap();
+                            e.set_tx_enabled(true);
+                            let _ = (e.take_cw_abort(), e.take_slot_tx_abort());
+                            stop(&mut e);
+                        }
+                        // (With every answer late the CW stop ahead of it is waited for as well.)
+                        let from = s.sent();
+                        s.run_until(if all { 9_000 } else { 1_900 }, |s| !s.on());
+                        assert!(!s.on(), "{told}: left on the air ({:?})", s.state.cat_ok);
+                        if name == "TX Off" || name == "the slot abort alone" {
+                            continue;
+                        }
+                        // It waits for one question at most, the one the press met.
+                        let voice =
+                            |s: &Scene| s.since(from).iter().any(|l| l == "\\stop_voice_mem");
+                        s.run_until(
+                            if name == "a cockpit's own stop" {
+                                100
+                            } else {
+                                3_000
+                            },
+                            voice,
+                        );
+                        let sent = s.since(from);
+                        let ahead =
+                            |l: &&String| *l != "T 0" && !l.starts_with("\\stop") && *l != "t";
+                        let waits = sent.iter().take_while(|l| *l != "T 0").filter(ahead);
+                        assert!(waits.count() <= 1, "{told}: {sent:?}");
+                        // …and holds the stop of a voice memory back from nobody.
+                        if name != "a cockpit's own stop" {
+                            assert!(voice(&s), "{told}: {sent:?}");
+                        }
+                    }
+                });
+            }
+        }
+    });
+}
+
+/// ⛔ An unkey that a silent radio never heard is made good once it answers again: on the air then, it
+/// is unkeyed with no other press. And what is only a guess holds nothing up: a radio that is off
+/// or unplugged is owed no unkey, so another one can be picked.
+#[test]
+fn a_press_a_silent_radio_never_heard_ends_the_key_once_it_answers() {
+    let mut s = Scene::new(OK);
+    s.key_and_release(200);
+    s.run(1_800);
+    s.radio.deaf.store(true, SeqCst);
+    s.land();
+    press(&s);
+    s.run(1_500);
+    assert!(s.on(), "premise: not heard");
+    assert!(!s.rig.keyed, "owed to a radio that may be switched off");
+    s.radio.deaf.store(false, SeqCst);
+    s.run_until(6_000, |s| !s.on());
+    assert!(!s.on(), "left on the air: {:?}", s.line());
 }
 
 /// …and only that: not a press the radio answers, not TX Off, and not a radio that never says

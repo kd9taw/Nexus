@@ -14677,8 +14677,8 @@ impl Engine {
             let sent = self.clarifiers_sent();
             sent.rit_hz = rit;
             // ⛔ Most radios keep one offset for RIT and XIT: this one may be the XIT's from now on. RIT
-            // off clears it, so the XIT is sent again; beside a RIT the radio may have either.
-            if xit != 0 && rit != 0 {
+            // off clears it, so the XIT is sent again. Until the radio has taken an XIT it may have either.
+            if xit != 0 {
                 sent.xit_unanswered.extend([rit, xit]);
             }
             self.xit_dirty |= xit != 0 && rit == 0;
@@ -15772,7 +15772,7 @@ impl Engine {
     /// ⛔ NEVER UP: a radio last read lower stays there (0.02 for rounding, and 0 % is no reading). A
     /// picture with SSTV's own power set goes by that one: the reading is from before it.
     fn limit_rf_power(&mut self, limit: f32) {
-        let sstvs = self.rf_power_sstvs && self.sstv_sending();
+        let sstvs = self.picture_has_its_own_power();
         let lower = |p: &f32| !sstvs && *p > ZERO_RF_POWER && *p + 0.02 < limit;
         let lower = self.rig_rf_power.filter(lower);
         self.rf_power_own |= lower.is_some();
@@ -17874,6 +17874,11 @@ impl Engine {
         self.rf_power_sstvs = true;
     }
 
+    /// A picture waits or goes out, and SSTV's own power was set for it.
+    pub fn picture_has_its_own_power(&self) -> bool {
+        self.rf_power_sstvs && self.sstv_sending()
+    }
+
     /// The power another program set, which may only lower it ([`Self::tci_set_drive`]): a held
     /// power comes down with it, and is neither raised nor made by it.
     pub(crate) fn lower_rf_power(&mut self, frac: f32) {
@@ -17952,7 +17957,9 @@ impl Engine {
     /// until something was read back from this one.
     pub fn rf_power_to_command(&mut self) -> Option<(f32, bool)> {
         let ceiling = self.active_power_ceiling();
-        let mut force = false;
+        // SSTV's own goes out for each picture, also where it is what was sent last: the radio's knob
+        // can have been turned since. The mark ends with the picture, so the knob then stands.
+        let mut force = self.picture_has_its_own_power();
         if self.rf_power.is_some_and(|p| p > ceiling) {
             self.limit_rf_power(ceiling);
             force = true;
@@ -29004,6 +29011,7 @@ Pick the one you operate from on the Contests page in Settings.",
             split_reads_on: false,
             split_on_remembered: false,
             split_unread: false,
+            mode_failed: false,
         });
     }
 
@@ -29065,6 +29073,7 @@ Pick the one you operate from on the Contests page in Settings.",
             split_reads_on,
             split_on_remembered,
             split_unread: false,
+            mode_failed: false,
         });
     }
 
@@ -29079,6 +29088,16 @@ Pick the one you operate from on the Contests page in Settings.",
             .filter(|r| r.split_reads_on && !r.split_on_remembered)
         {
             refused.split_unread = true;
+        }
+    }
+
+    /// The refusal [`Self::halt_tx_for_refused_key`] just put on screen was the mode, or the dial
+    /// after it, that the over had to put the radio back in: PTT was never asked for, so the UI says
+    /// what the radio did not take instead of pointing at the PTT method. With no refusal on screen:
+    /// nothing.
+    pub fn explain_refused_mode(&mut self) {
+        if let Some(refused) = self.slot_key_refused.as_mut() {
+            refused.mode_failed = true;
         }
     }
 
@@ -29194,6 +29213,7 @@ Pick the one you operate from on the Contests page in Settings.",
             split_reads_on: false,
             split_on_remembered: false,
             split_unread: false,
+            mode_failed: false,
         });
     }
 
@@ -58874,6 +58894,24 @@ mod tests {
             radio["slotKeyRefused"]["flexAudio"],
             serde_json::json!({ "mode": "DIGU", "cause": "notYetDax" })
         );
+    }
+
+    /// The radio did not take the mode of an over again: the refusal on screen says it was the mode,
+    /// and nothing is explained while nothing was refused. A refused PTT says nothing about a mode, on
+    /// the wire either.
+    #[test]
+    fn a_refused_mode_is_told_apart_from_a_refused_ptt() {
+        let mut e = Engine::new("K2DEF", "FN31", 0);
+        let radio = |e: &Engine| serde_json::to_value(e.snapshot()).unwrap()["radio"].clone();
+        e.explain_refused_mode();
+        assert_eq!(e.snapshot().radio.slot_key_refused, None, "nothing refused");
+        e.halt_tx_for_refused_key("rigctld PTT error: \"RPRT -1\\n\"");
+        assert_eq!(radio(&e)["slotKeyRefused"].get("modeFailed"), None);
+        e.set_tx_enabled(true);
+        e.halt_tx_for_refused_key("PKTUSB at 14.0740 MHz not set: RPRT -9");
+        e.explain_refused_mode();
+        assert_eq!(radio(&e)["slotKeyRefused"]["modeFailed"], true);
+        assert!(!e.tx_enabled(), "TX stays halted");
     }
 
     /// The sound card's transmit audio would not open: nothing is keyed, TX halts as a refused key

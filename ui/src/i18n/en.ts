@@ -16076,6 +16076,12 @@ export const EN = {
   'shell.lane.slotKeyRefused.message': 'PTT REFUSED — TX STOPPED',
   'shell.lane.slotKeyRefused.detail':
     'The radio did not accept PTT at {{time}} UTC ({{why}}), so that over was not sent and TX was turned off. Check your PTT method and CAT/port, then turn TX on again.',
+  // The radio was moved off Nexus's mode by hand, and did not take it (or the frequency behind it)
+  // again just before the over: PTT was never asked for, so the PTT advice above would be wrong.
+  // `{{why}}` names the mode and the frequency with the rig link's own answer, as data.
+  'shell.lane.slotModeRefused.message': 'MODE REFUSED — TX STOPPED',
+  'shell.lane.slotModeRefused.detail':
+    'Nexus did not key the radio at {{time}} UTC: just before the over it set its own mode and frequency again, and the radio did not take them ({{why}}). Nothing was sent and TX was turned off. Check the radio and the CAT connection, then turn TX on again.',
   // Nexus's own Flex client kept the key off the air itself, for where the radio takes its transmit
   // audio from: the radio refused nothing, so the PTT and CAT advice above would be wrong.
   // `{{mode}}` is the radio's own mode word (DIGU), as data.
