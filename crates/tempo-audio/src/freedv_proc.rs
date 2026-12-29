@@ -315,6 +315,7 @@ impl FreedvProc {
 
     /// An over begins. Answers to an earlier over no longer come. Answers to radio audio given before
     /// it still do: do not play them during the over.
+    /// The number that comes back is the program's that carries it ([`Self::carries`]).
     ///
     /// **Nothing here unkeys a radio.** Whoever keys one for this over has to
     ///
@@ -326,7 +327,7 @@ impl FreedvProc {
     /// * to stop, unkey and stop playing first, then call [`Self::tx_end`] and throw away what comes,
     ///   up to a second of speech;
     /// * when Nexus quits, unkey first and then drop this.
-    pub fn tx_begin(&self, call: &str) -> Result<(), NotSent> {
+    pub fn tx_begin(&self, call: &str) -> Result<u32, NotSent> {
         if !can_be_carried(call.as_bytes()) {
             return Err(NotSent::BadCall);
         }
@@ -338,8 +339,16 @@ impl FreedvProc {
         let run = s.running()?;
         run.tx_from = from;
         run.over = true;
+        let program = run.number;
         s.to_send.clear();
-        Ok(())
+        Ok(program)
+    }
+
+    /// The program that an over began with still runs, as far as is known. `false` for good once it
+    /// has failed, also when another has taken its place.
+    pub fn carries(&self, program: u32) -> bool {
+        let mut s = self.shared.lock();
+        s.running().is_ok_and(|run| run.number == program)
     }
 
     /// 40 ms of speech at 16 kHz.

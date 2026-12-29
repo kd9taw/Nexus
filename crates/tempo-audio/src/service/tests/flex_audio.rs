@@ -126,7 +126,7 @@ impl AudioBackend for TeeBackend {
     fn monitor_feed(&self) -> Option<crate::monitor::MonitorFeed> {
         Some(self.monitor.clone())
     }
-    fn set_pc_mic(&mut self, device: Option<&str>) -> Result<(), String> {
+    fn set_pc_mic(&mut self, device: Option<&str>, _rate_hz: u32) -> Result<(), String> {
         let mut mic = self.pc_mic.lock().unwrap();
         mic.calls.push(device.map(str::to_string));
         mic.open = device.is_some();

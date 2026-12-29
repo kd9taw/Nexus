@@ -1891,7 +1891,7 @@ impl PcMicStream {
     /// Open the named input device. The caller MUST already hold [`AUDIO_HOST_LOCK`]. Never the
     /// system default: a missing named device is an `Err`, because on a radio station the default
     /// input is often the radio's own receive audio, and putting that on the air is no microphone.
-    pub(crate) fn open(name: &str) -> Result<Self, String> {
+    pub(crate) fn open(name: &str, rate_hz: u32) -> Result<Self, String> {
         let host = cpal::default_host();
         let dev = pick_device(host.input_devices().ok(), Some(name), None)
             .ok_or_else(|| format!("microphone {name:?} not found"))?;
@@ -1926,13 +1926,13 @@ impl PcMicStream {
         Ok(Self {
             _stream: stream,
             ring,
-            resampler: CaptureResampler::new(rate, MODEM_RATE),
+            resampler: CaptureResampler::new(rate, rate_hz),
             dead,
             device: name.to_string(),
         })
     }
 
-    /// What the microphone delivered since the last call, at 12 kHz mono, or `Err` once the OS
+    /// What the microphone delivered since the last call, mono at the rate asked for, or `Err` once the OS
     /// has killed the stream.
     pub(crate) fn drain(&mut self) -> Result<Vec<f32>, String> {
         let dead = self.dead.lock().unwrap_or_else(|p| p.into_inner()).clone();
@@ -2842,7 +2842,7 @@ impl AudioBackend for CpalBackend {
 
     /// Open (`Some(name)`) or close (`None`) the computer's microphone, under [`AUDIO_HOST_LOCK`]
     /// like every cpal entry point. A second open on the same device is a no-op.
-    fn set_pc_mic(&mut self, device: Option<&str>) -> Result<(), String> {
+    fn set_pc_mic(&mut self, device: Option<&str>, rate_hz: u32) -> Result<(), String> {
         match device.map(str::trim).filter(|d| !d.is_empty()) {
             None => {
                 if self.pc_mic.is_some() {
@@ -2852,12 +2852,13 @@ impl AudioBackend for CpalBackend {
                 Ok(())
             }
             Some(name) => {
-                if self.pc_mic.as_ref().is_some_and(|m| m.device == name) {
+                let same = |m: &PcMicStream| m.device == name && m.resampler.out_rate() == rate_hz;
+                if self.pc_mic.as_ref().is_some_and(same) {
                     return Ok(());
                 }
                 let _guard = AUDIO_HOST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
                 self.pc_mic = None;
-                self.pc_mic = Some(PcMicStream::open(name)?);
+                self.pc_mic = Some(PcMicStream::open(name, rate_hz)?);
                 Ok(())
             }
         }

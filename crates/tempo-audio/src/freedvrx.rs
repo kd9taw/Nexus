@@ -10,7 +10,8 @@
 //! * **[`Link`]** carries what the operator asked for, and the status.
 //!
 //! **Nothing here can key a radio** or play into one. It has no radio, no engine and none of the
-//! program's calls for an over, and a test holds it to that.
+//! program's calls for an over, and a test holds it to that. The program has one modem for both ways,
+//! so the radio loop borrows it for an over of our own ([`FreedvRx::program`]).
 //!
 //! **Nobody waits for this thread.** It exists only while FreeDV is Phone's mode, and so does the
 //! program: one for all that time, because a new one forgets how often the last one failed. The radio
@@ -30,7 +31,7 @@
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 use tempo_app::freedv_native::{
@@ -46,7 +47,7 @@ const POLL: Duration = Duration::from_millis(10);
 /// The screens get news this often.
 const SHOW: Duration = Duration::from_millis(50);
 /// The program's rate for the radio's audio, and how much of it goes at a time: 20 ms.
-const RADIO_RATE: u32 = 8_000;
+pub(crate) const RADIO_RATE: u32 = 8_000;
 const PIECE: usize = 160;
 /// Without a status for so long nothing is known of a station.
 const SILENT: Duration = Duration::from_secs(1);
@@ -67,6 +68,8 @@ pub struct FreedvRx {
     /// the lock and finds nothing there knows that nothing more comes.
     speaker: Arc<Mutex<Option<MonitorFeed>>>,
     held: Option<MonitorFeed>,
+    /// The thread's, and gone when it ends.
+    program: Arc<Mutex<Weak<FreedvProc>>>,
 }
 
 impl FreedvRx {
@@ -87,7 +90,14 @@ impl FreedvRx {
             stop: Arc::default(),
             speaker: Arc::default(),
             held: None,
+            program: Arc::default(),
         }
+    }
+
+    /// The program while FreeDV is in use. Not to be kept: the last one to let go of it ends it.
+    pub fn program(&self) -> Option<Arc<FreedvProc>> {
+        let program = self.program.lock().unwrap_or_else(|e| e.into_inner());
+        program.upgrade()
     }
 
     /// The monitor's way in is FreeDV's, or is to be: no other source may take it.
@@ -127,12 +137,13 @@ impl FreedvRx {
 
     fn start_thread(&mut self) {
         let (link, audio, speaker) = (self.link.clone(), self.audio.clone(), self.speaker.clone());
-        let (stop, start) = (self.stop.clone(), self.start);
+        let (stop, start, program) = (self.stop.clone(), self.start, self.program.clone());
         let named = std::thread::Builder::new().name("freedv-rx".into());
         // Refused by the system: the next tick asks again.
         self.thread = named
             .spawn(move || {
                 let mut rx = Receiver::new(start(), link.clone(), audio, speaker);
+                *program.lock().unwrap_or_else(|e| e.into_inner()) = Arc::downgrade(&rx.proc);
                 while link.selected() && !stop.load(Ordering::Relaxed) {
                     rx.step(Instant::now(), now_unix());
                     std::thread::sleep(POLL);
@@ -158,7 +169,7 @@ fn now_unix() -> i64 {
 
 /// The thread's own.
 struct Receiver {
-    proc: FreedvProc,
+    proc: Arc<FreedvProc>,
     link: Arc<Link>,
     audio: Arc<ReceiveAudioFeed>,
     reader: Option<(ReceiveAudioReader, CaptureResampler)>,
@@ -189,7 +200,7 @@ impl Receiver {
             ..Station::default()
         };
         Self {
-            proc,
+            proc: Arc::new(proc),
             link,
             audio,
             reader: None,
