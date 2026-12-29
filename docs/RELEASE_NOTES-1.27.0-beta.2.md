@@ -75,7 +75,7 @@ transmissions into a dummy load. If something goes wrong, **Help ▸ Report a pr
   at that power. Set a power limit too.
 - **Still true from beta 1:** turn SPLIT off before you restore a backup, reset, or change the radio's port or model,
   and look at SPLIT before you key in a pile-up. For the rest see "What to know" in the beta 1 notes. Its advice on
-  VFO B, ISS voice and starting to host no longer applies.
+  VFO B, ISS voice, unusual repeater offsets and starting to host no longer applies.
 
 ## Everything else
 
