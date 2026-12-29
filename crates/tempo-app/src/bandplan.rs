@@ -201,7 +201,7 @@ pub fn ft8_band_plan() -> Vec<BandChannel> {
             5.3715,
             "USB",
             "60 m · FT8",
-            "US 60 m channel at 5373.0 kHz centre (dial = centre - 1.5 kHz), 100 W ERP - since \
+            "US 60 m channel at 5373.0 kHz center (dial = center - 1.5 kHz), 100 W ERP - since \
              13 Feb 2026 this is where US FT8 runs. Outside the US, and for QRP, use 5.357 in \
              the worldwide 5351.5-5366.5 kHz segment instead (9.15 W ERP): it is a Memories \
              preset. 60 m differs country to country - check your own band plan",
@@ -317,7 +317,7 @@ pub fn sstv_band_plan() -> Vec<BandChannel> {
     vec![
         ch("160m", "HF", 1.890, "LSB", "160 m · SSTV", "the conventional 160 m image frequency — rare, and a winter-night band"),
         ch("80m", "HF", 3.845, "LSB", "80 m · SSTV (US)", "NA SSTV calling frequency"),
-        ch("80m-eu", "HF", 3.730, "LSB", "80 m · SSTV (EU)", "EU SSTV calling (IARU R1 image centre 3.735) — below US General phone; Extra-class or DX"),
+        ch("80m-eu", "HF", 3.730, "LSB", "80 m · SSTV (EU)", "EU SSTV calling (IARU R1 image center 3.735) — below US General phone; Extra-class or DX"),
         ch("40m", "HF", 7.171, "LSB", "40 m · SSTV (US)", "US SSTV calling frequency"),
         ch("40m-eu", "HF", 7.165, "LSB", "40 m · SSTV (EU)", "EU/IARU R1 SSTV calling"),
         ch("20m", "HF", 14.230, "USB", "20 m · SSTV", "THE worldwide SSTV calling frequency — where images actually appear"),
@@ -326,7 +326,7 @@ pub fn sstv_band_plan() -> Vec<BandChannel> {
         // report came from 14.236) found their own frequency nowhere in the app. If a
         // watering hole is real enough to sit on, it is real enough to be pickable.
         ch("20m-alt", "HF", 14.233, "USB", "20 m · SSTV (alt)", "the first overflow when 14.230 is busy"),
-        ch("20m-alt2", "HF", 14.236, "USB", "20 m · SSTV (alt 2)", "the second overflow — commonly used during contests and nets; also FreeDV's 20 m centre (digital voice), so listen first"),
+        ch("20m-alt2", "HF", 14.236, "USB", "20 m · SSTV (alt 2)", "the second overflow — commonly used during contests and nets; also FreeDV's 20 m center (digital voice), so listen first"),
         ch("17m", "HF", 18.160, "USB", "17 m · SSTV", "the conventional 17 m image frequency"),
         ch("15m", "HF", 21.340, "USB", "15 m · SSTV", "worldwide 15 m SSTV calling"),
         ch("12m", "HF", 24.975, "USB", "12 m · SSTV", "the conventional 12 m image frequency"),
@@ -409,7 +409,7 @@ pub fn freedv_band_plan(us_station: bool) -> Vec<BandChannel> {
             5.4035,
             "USB",
             "60 m · FreeDV 5.4035",
-            "a FreeDV channel (FreeDV's own frequency list) - the US channel centred on 5405.0 kHz; \
+            "a FreeDV channel (FreeDV's own frequency list) - the US channel centered on 5405.0 kHz; \
              above the worldwide 60 m band (5.3515-5.3665), and 60 m differs country to country - \
              check your own band plan; 60 m is USB",
         ),
@@ -436,7 +436,7 @@ pub fn freedv_band_plan(us_station: bool) -> Vec<BandChannel> {
              below the 7.175 phone edge; 7.194 is clear",
         ),
         ch("40m-2", "HF", 7.194, "USB", "40 m · FreeDV 7.194", n),
-        ch("20m", "HF", 14.236, "USB", "20 m · FreeDV 14.236", "FreeDV's 20 m centre (FreeDV's own frequency list) - also the second SSTV overflow"),
+        ch("20m", "HF", 14.236, "USB", "20 m · FreeDV 14.236", "FreeDV's 20 m center (FreeDV's own frequency list) - also the second SSTV overflow"),
         ch("20m-2", "HF", 14.240, "USB", "20 m · FreeDV 14.240", n),
         ch("17m", "HF", 18.118, "USB", "17 m · FreeDV", n),
         ch("15m", "HF", 21.313, "USB", "15 m · FreeDV", n),
@@ -529,7 +529,7 @@ pub fn ft2_band_plan() -> Vec<BandChannel> {
             5.360000,
             "USB",
             "60 m · FT2",
-            "Decodium FT2 calling frequency (models/FrequencyList.cpp:116); 60 m is channelised \
+            "Decodium FT2 calling frequency (models/FrequencyList.cpp:116); 60 m is channelized \
              and the channels differ by country - check your own band plan",
         ),
         // :154
@@ -623,7 +623,7 @@ pub fn js8_band_plan() -> Vec<BandChannel> {
             5.363000,
             "USB",
             "60 m · JS8",
-            "JS8Call 3.0.3 default dial (JS8_Main/FrequencyList.cpp); 60 m is channelised and \
+            "JS8Call 3.0.3 default dial (JS8_Main/FrequencyList.cpp); 60 m is channelized and \
              the channels and power limits differ by country - check your own band plan",
         ),
         ch("40m", "HF", 7.078000, "USB", "40 m · JS8", n),
@@ -2127,7 +2127,7 @@ mod wsjtx_parity_tests {
         // itself refuses to transmit in; the note must say so.
         assert!(note("30m").contains("WSPR"));
         // 60 m is channelised and differs by country: the note must say so, as FT2's does.
-        assert!(note("60m").contains("channelised"), "{}", note("60m"));
+        assert!(note("60m").contains("channelized"), "{}", note("60m"));
     }
 
     /// The operator's own JS8 list replaces JS8Call's table: in its own order (the first row of a

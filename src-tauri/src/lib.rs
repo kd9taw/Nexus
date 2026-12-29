@@ -41884,7 +41884,7 @@ const CHECK_GONE: &str =
     "This check is no longer open, so nothing was changed. Run Check confirmations again.";
 
 /// What a check says when it lands after a newer one started or after Cancel: it is not held.
-const CHECK_CANCELLED: &str = "This check was cancelled, so nothing was kept from it.";
+const CHECK_CANCELLED: &str = "This check was canceled, so nothing was kept from it.";
 
 /// What Apply says of a ticked line that is not one of the check's lines.
 const CHECK_LINE_UNKNOWN: &str = "A ticked line is not one of this check's lines, so nothing \
@@ -54505,7 +54505,7 @@ fn cloudlog_refusal_line(
     Some(format!(
         "not retrying the QSO with {call}: {why}. Fix it in Settings ▸ Uploads and lookups ▸ \
          Confirmations ▸ Cloudlog / Wavelog. This contact is not sent again on its own — to add \
-         it afterwards, use Logbook ▸ Export ADIF and import the file into Wavelog or Cloudlog"
+         it afterward, use Logbook ▸ Export ADIF and import the file into Wavelog or Cloudlog"
     ))
 }
 

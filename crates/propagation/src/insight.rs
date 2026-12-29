@@ -420,7 +420,7 @@ pub fn generate_insights(
         Some((
             InsightLevel::Caution,
             format!(
-                "Low SFI {:.0}{} — high bands weak, favour 40/30/20m",
+                "Low SFI {:.0}{} — high bands weak, favor 40/30/20m",
                 wx.sfi,
                 dir_suffix(sfi_dir)
             ),
@@ -451,7 +451,7 @@ pub fn generate_insights(
             out.push(Insight {
                 kind: InsightKind::Greyline,
                 level: InsightLevel::Good,
-                plain: "Greyline now — 80/40m long-path enhancement for ~30–60 min".to_string(),
+                plain: "Grayline now — 80/40m long-path enhancement for ~30–60 min".to_string(),
                 technical: match format!("{:.0}", elev.abs()).as_str() {
                     "0" => "sun on your horizon".to_string(),
                     deg if elev > 0.0 => format!("sun {deg}° above your horizon"),

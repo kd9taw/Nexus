@@ -181,7 +181,7 @@ describe('beside the ATU, while the ATU is the radio’s own', () => {
 
   it('on a 60 m channel, says the tune carrier must sit on the channel centre, and that FT8 may transmit (#506)', () => {
     expect(note(radio({ dialMhz: 5.3715, band: '60m', atuCarrierRefusedMhz: 5.3715 }))).toBe(
-      "ATU keys nothing here: its tune carrier would go out at your dial, 5.3715 MHz, and on a 60 m channel a carrier must sit on the channel's centre. " +
+      "ATU keys nothing here: its tune carrier would go out at your dial, 5.3715 MHz, and on a 60 m channel a carrier must sit on the channel's center. " +
         'This refuses only the ATU: your current mode, FT8 included, may transmit here.',
     )
   })

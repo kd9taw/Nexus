@@ -24,7 +24,7 @@ from collections import Counter, defaultdict
 # ── What the kit shipped, so a missing row can be detected without a second file ───────────
 EXPECTED_ROWS = 7335
 EXPECTED_KEYS_SHA = 'f90abcf4811df4e885da829e50a16aad74df71cf85f778bf086000107058e6d4'
-EXPECTED_ENGLISH_SHA = '8e9abb701a5a5f56d3f46047a2c9daa906820e5e9edb869d6cb825401c1b2d26'
+EXPECTED_ENGLISH_SHA = 'a6ddfee17fd045d9500b91e7c2607e98b87e553474a17560c035d0b2dd24f1d6'
 EXPECTED_DNT_SHA = '7576e276afec0d9203cd5d7e411fb76372d28b403537030c86f4204f83f0aef7'
 EXPECTED_TIERS = {1: 745, 2: 320, 3: 1048, 4: 500, 5: 3284, 6: 1438}
 COLUMNS = ['priority', 'key', 'english', 'portuguese', 'do_not_translate', 'notes']

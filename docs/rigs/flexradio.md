@@ -138,7 +138,7 @@ Flex works the way it always does.
 transmit from their own mic in SSB unless DAX is on for voice. In SmartSDR's
 **P/CW** panel, turn on **DAX** so Nexus's voice messages go out; without it a
 message keys the radio (TX lights) with no RF. Nexus shows a note saying so the
-first time a message plays, until you dismiss it. Turn DAX back off afterwards if
+first time a message plays, until you dismiss it. Turn DAX back off afterward if
 you want the mic for live SSB. The Flex native client below switches this for
 each message itself.
 

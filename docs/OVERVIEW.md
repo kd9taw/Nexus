@@ -29,7 +29,7 @@ Five rules shape every feature, and knowing them makes the rest of this document
 4. **Part 97 first.** Nexus never transmits on launch; TX is an explicit operator latch. The
    declared license class is enforced as a real sub-band transmit lockout. Coordinated QSY is
    announced in the clear — Nexus contains no encryption, no obscured meaning, no secret hops.
-5. **Honest labels.** Modelled data says "modelled." A figure from the bench says so rather than
+5. **Honest labels.** Modeled data says "modeled." A figure from the bench says so rather than
    passing as an on-air measurement. WFD
    scoring that can't be computed in-app shows raw counts instead of a fake total. The UI never
    dresses an estimate as a measurement.
@@ -232,9 +232,9 @@ Reporter HTTP, RBN/DX-cluster telnet) and NOAA SWPC space weather into the same 
 
 The **map** renders in three projections — a 3-D shaded globe, an azimuthal-equidistant beam map
 (true great-circle headings from your QTH), and a flat world view — with 12 toggleable layers:
-greyline with civil/nautical/astronomical twilight, shaded relief (bundled offline), band-heat
+grayline with civil/nautical/astronomical twilight, shaded relief (bundled offline), band-heat
 auras, live spot dots (grid-placed, age-faded, need-colored), DXpedition markers, range rings,
-modelled MUF, and the NOAA aurora oval. Everything is interactive: hover for call/entity/
+modeled MUF, and the NOAA aurora oval. Everything is interactive: hover for call/entity/
 band/age/bearing tooltips, click for a detail rail, **double-click to work** — the same atomic
 QSY path as everywhere else. Four intent presets (Chase DX, POTA/SOTA, Ragchew, 6m/VHF)
 configure the whole surface in one tap.
@@ -251,7 +251,7 @@ with feed-health pills that distinguish "connected but quiet" from "down."
 
 *Honest labels:* the prediction engine is selectable — a native port of ITU-R P.533 (the VOACAP-class
 link-budget standard) with P.1240 operational MUF, the default, or a physics-lite in-house
-heuristic (MUF + D-layer); both labeled "modelled" in the UI. VOACAP itself is not integrated. PSKR MQTT
+heuristic (MUF + D-layer); both labeled "modeled" in the UI. VOACAP itself is not integrated. PSKR MQTT
 band topics carry no SNR, so SNR-derived features degrade gracefully where absent.
 
 ## Zero-config setup and rig control

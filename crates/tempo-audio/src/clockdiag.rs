@@ -334,7 +334,7 @@ pub fn decide(f: &Findings) -> ClockDiagnosis {
                 Repair::None
             },
             detail: format!(
-                "{} is running but has not synchronised — its server may be blocked",
+                "{} is running but has not synchronized — its server may be blocked",
                 os_service_name()
             ),
         };
@@ -688,7 +688,7 @@ pub fn repair_outcome_note(diag: &ClockDiagnosis, ok: bool) -> String {
     }
     match diag.repair {
         Repair::StartService => "started the Windows Time service".into(),
-        Repair::Resync { .. } => "asked the Windows Time service to re-synchronise".into(),
+        Repair::Resync { .. } => "asked the Windows Time service to re-synchronize".into(),
         Repair::None => diag.detail.clone(),
     }
 }

@@ -133,7 +133,7 @@ Drag one:
   narrowest each can usefully be. Hold **Shift** to move the whole line instead.
 - A corner moves two edges at once.
 - Edges snap to lines that are already on the board. Widths are counted in 24 units across the
-  board, and heights in twelfths of the room a list shares with its neighbour.
+  board, and heights in twelfths of the room a list shares with its neighbor.
 - While you drag, a badge on the handle reads both sides of the edge, by name.
 - A strip is as tall as what is in it, so its top and bottom handles are hollow and say
   **Fixed height**.
@@ -216,7 +216,7 @@ On a **board of your own**, panels also move and resize without entering Arrange
 
 - Carry a panel by its title bar. The same box follows the pointer and says what the drop will
   do. Only the empty part of a title bar carries a panel, never a button in it, and only once the
-  pointer has travelled a few pixels.
+  pointer has traveled a few pixels.
 - Point at a panel and thin handles appear in the gaps beside it. Drag one to resize.
 
 Each change shows one line with **Undo**.
@@ -239,7 +239,7 @@ want to nudge by accident. The entry shows a tick while it is on. Arrange still 
 ## Showing and hiding panels
 
 **⊞ Panels** lists the panels the screen's board can show, each with a tick box. Untick one and
-it leaves the screen, and its neighbours take the room; tick it to bring it back. The **✕** in a
+it leaves the screen, and its neighbors take the room; tick it to bring it back. The **✕** in a
 panel's own title bar does the same as unticking it.
 
 ![The Panels menu open on the FT screen's Roster board: tick boxes for Dashboard rail, Waterfall, RF scope, Call Roster, Band Activity, Rx Frequency, Needed on this band, Stations, Callsign card, Stats, Recent contacts, TX Meters with the note readings appear on transmit, and TX Meters large; then Undo last change and Reset layout.](../img/manual/boards-panels-menu.webp)

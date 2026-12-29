@@ -276,7 +276,7 @@ describe('Settings ▸ Workspace ▸ Look', () => {
     const g = await row()
     const hint = g.closest('.settings-field')!.querySelector('.settings-hint')!.textContent
     expect(hint).toBe(EN['settings.workspace.looks.hint'])
-    for (const w of ['theme', 'UI scale', 'colours']) expect(hint, w).toContain(w)
+    for (const w of ['theme', 'UI scale', 'colors']) expect(hint, w).toContain(w)
   })
 
   it('each chip’s tooltip lists exactly the settings it sets', async () => {

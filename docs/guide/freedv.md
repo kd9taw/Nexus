@@ -178,18 +178,18 @@ The list is this session's only; Nexus does not keep it.
 
 These are the HF frequencies FreeDV's own app lists as where FreeDV stations are, as the dial reads.
 Below 10 MHz the two versions show different dials for the same place: 3.0 uses USB, so its dial is
-3 kHz lower than the LSB dial of 2.4. The signal is centred 1.5 kHz from either.
+3 kHz lower than the LSB dial of 2.4. The signal is centered 1.5 kHz from either.
 
 | Band | FreeDV 3.0, USB | FreeDV 2.4 | Note |
 |---|---|---|---|
 | 160 m | 1.867 | 1.870 LSB | Europe, Africa and the rest of Region 1: only if your country allows 160 m above 1.850 |
 | 80 m | 3.622, 3.640, 3.690, 3.694 | 3.625, 3.643, 3.693, 3.697 LSB | US: Extra class only |
 | 80 m | 3.800 | 3.803 LSB | **Not in Europe, Africa and the rest of Region 1: 80 m ends at 3.800 there, and this signal is above it, with 3.0 and with 2.4.** US: Advanced and Extra; with 2.4 also General |
-| 60 m | 5.4035 | 5.4035 USB | the US channel centred on 5405.0 kHz; above the worldwide 60 m band |
+| 60 m | 5.4035 | 5.4035 USB | the US channel centered on 5405.0 kHz; above the worldwide 60 m band |
 | 60 m | 5.3685 | 5.3685 USB | not a US channel; above the worldwide 60 m band |
 | 40 m | 7.174 | 7.177 LSB | US: Advanced and Extra; Nexus refuses a General here |
 | 40 m | 7.194 | 7.197 LSB | US: General, Advanced and Extra |
-| 20 m | **14.236**, 14.240 | the same, USB | 14.236 is FreeDV's 20 m centre |
+| 20 m | **14.236**, 14.240 | the same, USB | 14.236 is FreeDV's 20 m center |
 | 17 m | 18.118 | the same, USB | |
 | 15 m | 21.313 | the same, USB | |
 | 12 m | 24.933 | the same, USB | |
@@ -218,7 +218,7 @@ below 10 MHz (except 60 m) down 3 kHz, once. A FreeDV frequency you starred in N
 it was: save it again 3 kHz lower, as USB.
 
 14.236 MHz is also the second SSTV overflow channel in Nexus's SSTV list, whose note now says it is
-FreeDV's 20 m centre. Check before sending an image there.
+FreeDV's 20 m center. Check before sending an image there.
 
 ## Related
 

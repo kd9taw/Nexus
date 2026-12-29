@@ -63,7 +63,7 @@ describe('#299 the watch list keeps a colour per entry', () => {
 
   it('the Settings manager sets an entry’s colour, and Default takes it off', () => {
     render(<WatchlistPanel />)
-    const pick = screen.getByRole('combobox', { name: /Colour for K1ABC/i })
+    const pick = screen.getByRole('combobox', { name: /Color for K1ABC/i })
     fireEvent.change(pick, { target: { value: 'cyan' } })
     expect(loadWatchlist().find((f) => f.id === 'w-plain')?.color).toBe('cyan')
     fireEvent.change(pick, { target: { value: '' } })

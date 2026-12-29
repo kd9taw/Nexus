@@ -38,10 +38,10 @@ const JS8_DIRECTED_CAP: usize = 5_000;
 /// JS8Call's end-of-transmission mark (`EOTCharacter`, default U+2662, Configuration.cpp:2146).
 const JS8_EOT: &str = "\u{2662}";
 
-const JS8_QSY_NOT_JS8: &str = "QSY to centre is a JS8 control: open JS8 first.";
-const JS8_QSY_ON_AIR: &str = "Not moved: QSY to centre waits until nothing is transmitting.";
+const JS8_QSY_NOT_JS8: &str = "QSY to center is a JS8 control: open JS8 first.";
+const JS8_QSY_ON_AIR: &str = "Not moved: QSY to center waits until nothing is transmitting.";
 const JS8_QSY_QUEUED: &str =
-    "Not moved: a JS8 message is still going out. QSY to centre once it has gone.";
+    "Not moved: a JS8 message is still going out. QSY to center once it has gone.";
 const JS8_QSY_NO_DIAL: &str = "Not moved: the rig's frequency is not known yet.";
 const JS8_HOP_GONE: &str = "That scheduled frequency change is no longer waiting.";
 
@@ -224,7 +224,7 @@ impl Engine {
         tempo_core::applog::info(
             "js8",
             &format!(
-                "QSY to centre: dial {:.6} → {mhz:.6} MHz, TX offset {center:.0} Hz",
+                "QSY to center: dial {:.6} → {mhz:.6} MHz, TX offset {center:.0} Hz",
                 dial_hz as f64 / 1_000_000.0
             ),
         );
@@ -447,7 +447,7 @@ impl Engine {
         };
         if !go {
             self.js8_hop.pending = None;
-            tempo_core::applog::info("js8", "band schedule: frequency change cancelled");
+            tempo_core::applog::info("js8", "band schedule: frequency change canceled");
             return Ok(());
         }
         p.fires_at_ms = 0;

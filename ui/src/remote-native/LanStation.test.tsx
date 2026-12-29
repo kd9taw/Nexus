@@ -256,7 +256,7 @@ describe('Windows\' own prompt, the firewall and the name', () => {
     const said: [NonNullable<LanStatus['firewall']>, RegExp][] = [
       ['ask', /^When Windows asks whether Nexus may use this network, allow Private networks only\.$/],
       ['public', /^Windows calls this network Public, so its firewall keeps other computers out\./],
-      ['blocked', /^Windows Firewall blocks Nexus on this network, as it does after its question is cancelled\./],
+      ['blocked', /^Windows Firewall blocks Nexus on this network, as it does after its question is canceled\./],
       ['blocksAll', /^Windows Firewall blocks every incoming connection on this network/],
       ['managed', /set by an administrator’s policy/],
       ['silent', /^Windows Firewall blocks new programs on this network without asking\./],

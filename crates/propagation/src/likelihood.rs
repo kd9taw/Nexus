@@ -336,7 +336,7 @@ impl PathModel {
             if low_band && width <= 2 * 3600 {
                 // A short low-band spike around the terminator → greyline label.
                 grayline = true;
-                format!("~{} greyline", hhmm_z(from_unix + peak_i as i64 * STEP))
+                format!("~{} grayline", hhmm_z(from_unix + peak_i as i64 * STEP))
             } else {
                 format!("{}–{}", hhmm(start), hhmm_z(end))
             }

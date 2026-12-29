@@ -122,12 +122,12 @@ safety**, **Antenna and rotator**. **Sound** opens the Radio page at its sound. 
 - a green dot: Nexus checked it, and it is good
 - an amber diamond: it works, or is starting, and needs a look
 - a red square: Nexus checked it, and it is failing
-- a hollow grey ring: **not checked**
+- a hollow gray ring: **not checked**
 
-Grey is not a fault. Nexus cannot see your antenna, and this page does not check whether
+Gray is not a fault. Nexus cannot see your antenna, and this page does not check whether
 your transmit audio reaches the radio, whether Nexus can key it (**Prove TX** on the
 Radio page does), or the radios you are not using: each says so. A light whose last
-answer is too old turns grey and gives the time of that answer. The rotator is grey
+answer is too old turns gray and gives the time of that answer. The rotator is gray
 unless another screen has just shown its heading, because asking it means sending it a
 question.
 
@@ -166,7 +166,7 @@ Your callsign and grid, your license, and where you start.
 - **Operator at the key** — for multi-operator only: the callsign of whoever is
   actually running the station, when that is not the station call. It is stamped
   on every contact you log (ADIF `OPERATOR`), so a shared activation can be split
-  per operator afterwards — POTA and Field Day both want each operator to submit
+  per operator afterward — POTA and Field Day both want each operator to submit
   their own. Blank means single-op: your station call is logged as the operator.
   Change it when you swap seats. It is the same setting as **Operator at the key** under
   [Who's who at this event](#whos-who-at-this-event); editing either one moves
@@ -285,8 +285,8 @@ Run more than one rig. Always shown — with one radio it is just a card and an
   port, so another program on the same computer can use that rig. The card shows a
   **Disabled** badge, auto band-routing skips the radio, and its pill leaves the header's radio
   switcher. It can't be made active until you enable it, here or from Nexus Remote: **Make active**
-  is greyed out. **Enable** opens its CAT port again and brings the pill back. The
-  radio you are operating can't be disabled (its **Disable** is greyed out): make another radio
+  is grayed out. **Enable** opens its CAT port again and brings the pill back. The
+  radio you are operating can't be disabled (its **Disable** is grayed out): make another radio
   active first.
 - **+ Add radio** — the discovery affordance. "Run two rigs at once — e.g. an HF
   radio plus a VHF/UHF radio on a different antenna?"
@@ -425,7 +425,7 @@ Its split, its scope source and **Receive audio on this computer** reach no radi
 - **Zero-config setup ▸ Detect my radio** — "One scan for everything: USB radios
   (fills model, port, sound device) AND FlexRadios on the network (fills the
   SmartSDR CAT config)." Check what it filled, then press **Apply and test**. Each hit gets a **Use this** button.
-  The list is honest about what it found: a recognised interface cable says so
+  The list is honest about what it found: a recognized interface cable says so
   and tells you to pick the rig yourself; a cable that shows only its bridge chip
   is called a USB serial port, because it could be a radio or anything else; a
   missing Windows driver links the driver. A radio with two ports is one row that
@@ -576,13 +576,13 @@ frequency, with the dial, the passband and spots drawn on it as usual.
   SDRplay's and loads none of its code. It serves every RSP except the original RSP1.
 - **SDRconnect computer** and **WebSocket API port** — 127.0.0.1 and 5454 unless SDRconnect runs
   elsewhere or you moved its port.
-- **Follow the dial** — the receiver's centre is set from the rig's dial: on every change (*Keep
-  the dial in the centre*), or only when the dial nears the edge of the span (*Retune only when
+- **Follow the dial** — the receiver's center is set from the rig's dial: on every change (*Keep
+  the dial in the center*), or only when the dial nears the edge of the span (*Retune only when
   the dial nears the edge*), which moves SDRconnect's own display far less. A retune in
   SDRconnect's window is drawn where it went; Nexus retunes again only when the dial moves.
 - Pick the receiver, and an RSPduo's tuner mode, in SDRconnect. Nexus uses the primary tuner.
 - Each radio keeps its own scope source, and this shows that of the radio you picked. The
-  receiver's centre follows whichever radio is active, but the receiver still hears only the rig
+  receiver's center follows whichever radio is active, but the receiver still hears only the rig
   whose RX OUT feeds it.
 - Receive only: Nexus never transmits through SDRconnect and sends it no CAT. Clicking a spot on
   the scope tunes the rig through Nexus's normal CAT path.
@@ -795,7 +795,7 @@ settings.
   antenna is sorted out. A single high reading is ignored, so a tuner stepping
   or a keyup transient will not cut you off.
 
-  The switch is **greyed out on most radios**, and that is deliberate. Nexus
+  The switch is **grayed out on most radios**, and that is deliberate. Nexus
   only trusts an SWR figure where it knows the radio's own scale: Icom over
   native CI-V, and FlexRadio. Everywhere else the number comes straight from
   Hamlib with no scale Nexus can vouch for, and it can be far out — one popular
@@ -851,7 +851,7 @@ What a transmission is sent with, whatever the mode.
   instead of sitting on the first mark. It is the radio's rating, not your power
   limit.
 - **Tune power (%)** — the power a tune-up keys at. Leave it empty and Nexus never touches your
-  power setting, which is the default behaviour. Where Nexus knows the power you are running, it
+  power setting, which is the default behavior. Where Nexus knows the power you are running, it
   can only turn the rig **down**, never up: it keys at whichever is lower, this figure or the
   power you are already running, so 50 % here while you run 25 % still tunes at 25 %. On a 100 W
   rig, 10 % is about 10 W — enough for an antenna tuner, kind to a loop. After the tune the
@@ -861,7 +861,7 @@ What a transmission is sent with, whatever the mode.
   Nexus may not know it yet: right after a start, after a change of radio, band or mode, or when
   the radio does not answer in time. Tune then goes out at the Tune power itself (or at your
   power limit for the mode where that is lower), also if the radio was on less. There is nothing
-  to give back afterwards, so the radio stays at the Tune power, and a line beside Tune says so
+  to give back afterward, so the radio stays at the Tune power, and a line beside Tune says so
   until you set your RF power. A power read on one band or in one mode is never given back on
   another, and neither is the one you set there, if the radio normally says its power but has not
   since the change, and does not answer as you press Tune (with **Keep my RF power** on, yours is
@@ -936,7 +936,7 @@ behave:
 | Readings | power out, SWR (at the antenna and before the tuner), temperature, volts, amps, alarms | the same set |
 | Operate ↔ Standby | a front-panel **keystroke** that *toggles* — there is no "go to operate". The button reads the amplifier's own status, never what was last sent, so a lost frame corrects itself on the next poll | names the state it wants (`^OS`), so a resent command is harmless |
 | Band | steps **one band at a time**; the protocol has no "set band" | names the band (`^BN`), clamped to the published ladder |
-| Temperature units | shown as a bare number — the protocol does not say whether the amplifier is reporting °C or °F, and it reports whatever its own display is set to | labelled, because Elecraft documents it as Celsius |
+| Temperature units | shown as a bare number — the protocol does not say whether the amplifier is reporting °C or °F, and it reports whatever its own display is set to | labeled, because Elecraft documents it as Celsius |
 
 - **Amplifier** — the family: SPE Expert 1.3K-FA / 1.5K-FA / 2K-FA, or Elecraft
   KPA500 / KPA1500. None is the default and the state of most stations; with None
@@ -990,7 +990,7 @@ configures each one on its own radio, and the pane follows the radio you are on.
 > on an SPE temperature, because the SPE protocol does not say which scale the
 > number is in — the amplifier reports whatever its own display is set to, so the
 > pane shows `41°` with no letter. The Elecraft temperature *is* documented as
-> Celsius and is labelled.
+> Celsius and is labeled.
 
 **What your log records**
 
@@ -1013,7 +1013,7 @@ The setup wizard's **Your station** step asks for the same things. All of it may
 
 - **Antenna type** — "For the predictions. It fills in the usual gain of the type,
   where there is one. The type you pick here is not sent to anyone." A dipole gets
-  2.15 dBi and a loop one wavelength round 3.3, both free-space figures. The other
+  2.15 dBi and a loop one wavelength around 3.3, both free-space figures. The other
   types stay blank, because one figure would be a guess: a vertical depends on its
   radials and the soil, a beam on its size (about 6 with 2 elements, 7 with 3, 10
   with 5), an end-fed on its length, and a magnetic loop on its size and the band. A
@@ -1250,7 +1250,7 @@ The dial frequency used when a band/mode is selected. These are **overrides** of
 the stock WSJT-X working-frequency table — "leave the list empty to use stock
 everywhere. An override replaces the stock row for its band + mode."
 
-![The foot of Working Frequencies: the last rows of the read-only table, then Your overrides reading None — the stock table is in effect, with Add override and a greyed Reset to standard.](../img/manual/settings-working-frequencies.webp)
+![The foot of Working Frequencies: the last rows of the read-only table, then Your overrides reading None — the stock table is in effect, with Add override and a grayed Reset to standard.](../img/manual/settings-working-frequencies.webp)
 
 *Working Frequencies in Nexus 1.26.0-beta.7 with no overrides set, which is how it ships.*
 
@@ -1501,7 +1501,7 @@ in WSJT-X.
 
 Everything JS8 keeps: the speeds it sends and decodes, its frequencies, the
 heartbeat and the automatic replies, your station text, the lists, the sounds,
-the colours and the JS8Call API.
+the colors and the JS8Call API.
 
 ### JS8
 
@@ -1559,12 +1559,12 @@ nothing until you enable TX in the cockpit, every session.
   comma-separated and empty by default, leaves those stations unanswered.
 - **Heartbeat networking** — off by default, as in JS8Call (its *Enable Heartbeat
   Networking*). On, the cockpit shows the **HB** button and **Answer heartbeats** can answer;
-  off, no heartbeat and no acknowledgement goes out. It is the cockpit's **HB NET** switch.
+  off, no heartbeat and no acknowledgment goes out. It is the cockpit's **HB NET** switch.
   Updating from a version without it turns it on if **Answer heartbeats** was on or a
   heartbeat interval was set, so the **HB** button stays.
-  Heartbeats and acknowledgements go out at Slow, Normal and Fast only, never at Turbo.
+  Heartbeats and acknowledgments go out at Slow, Normal and Fast only, never at Turbo.
 - **Allow heartbeats outside 500–1000 Hz** — off by default, as in JS8Call. On, heartbeats
-  and acknowledgements go out on your own TX offset instead of a free spot in 500–1000 Hz.
+  and acknowledgments go out on your own TX offset instead of a free spot in 500–1000 Hz.
 - **Pause heartbeats while a call is in the To box** — on by default, as in JS8Call's
   pause while in a QSO. While the To box holds a call the heartbeat repeat pauses (it starts
   again one interval after you clear the box), no heartbeat is acknowledged, and a repeating
@@ -1586,7 +1586,7 @@ nothing until you enable TX in the cockpit, every session.
   as JS8Call does, and `QUERY MSGS` is not answered.
 - **Ask for confirmation before sending automatic replies** — on by default, as in
   JS8Call. Every automatic reply (to a query, an `ACK`, a relay, a heartbeat
-  acknowledgement) waits in the cockpit for your **Yes**; **No**, or no answer within 89
+  acknowledgment) waits in the cockpit for your **Yes**; **No**, or no answer within 89
   seconds, sends nothing. Off, each goes by itself in the next period.
 - **Only auto-reply to these callsigns** / **Never auto-reply to these callsigns** —
   JS8Call's allow and deny lists, comma-separated, empty by default. A station is matched by
@@ -1629,7 +1629,7 @@ nothing until you enable TX in the cockpit, every session.
   or its base call), and the call list marks it ✕; it is still heard, answered and filed as
   before, and it still shows in Band activity. The call list's **Block this station** adds to
   it.
-- **Highlight these words or callsigns** — two lists, primary and secondary colour, empty by
+- **Highlight these words or callsigns** — two lists, primary and secondary color, empty by
   default as in JS8Call. A Band activity row holding one of the words, and the call list row of
   one of the calls, is tinted; a row both lists name takes the primary.
 - **End of transmission mark** — ♢ by default, as in JS8Call; up to two characters. It follows
@@ -1651,14 +1651,14 @@ default unless you pick one). It is never a device your radio transmits from: a 
 key a rig on VOX, so the radio's TX audio devices are shown but cannot be picked, and every sound
 is checked as it plays, so one is refused even if a TX audio device is changed to it later.
 
-**Colours and fonts**
+**Colors and fonts**
 
-- JS8Call's colours and fonts for the **RX pane** (background, received text, transmitted text, and a
+- JS8Call's colors and fonts for the **RX pane** (background, received text, transmitted text, and a
   font for each kind of text), **Band activity and the call list** (one set for both, as in JS8Call:
   background, text, selected row, traffic to you, CQ messages, the primary and secondary highlights,
-  and a font) and the **compose box** (background, text and a font). Each colour starts as the
-  theme's and opens a colour picker. What you pick is kept for the theme in use (Light or Dark); the
-  other theme keeps its own, so a colour chosen to read well on one never paints the other. A font
+  and a font) and the **compose box** (background, text and a font). Each color starts as the
+  theme's and opens a color picker. What you pick is kept for the theme in use (Light or Dark); the
+  other theme keeps its own, so a color chosen to read well on one never paints the other. A font
   (a family name, and a size in points) serves both themes; a family this computer lacks falls back
   to the theme's. A sample of each pane shows the result, a line under it says when a text would be
   hard to read on its background (under 4.5:1), and **Reset** gives that pane back to the theme.
@@ -1672,7 +1672,7 @@ is checked as it plays, so one is refused even if a TX audio device is changed t
   message into the next, and drops at once on Stop TX or TX Off.
 - **Allow TX offset changes while sending** — off by default, as in JS8Call: while a
   message is waiting to go or going out, the TX offset stays where it is, and the cockpit
-  says why when you try to move it (a list row's **Jump to … Hz** is greyed out). On, the move
+  says why when you try to move it (a list row's **Jump to … Hz** is grayed out). On, the move
   or the jump is taken at once: the frame on the air
   moves too, from where it has got to (a heartbeat on its own spot stays there), and the
   frames still to go are sent at the new offset.
@@ -1906,7 +1906,7 @@ just shorter.
 
 MSK144 transmits for nearly the whole period, sending the same 72 ms frame
 hundreds of times — that is how meteor scatter works, and a contact can take many
-minutes of apparent silence. The audio frequency is fixed at a 1500 Hz centre and
+minutes of apparent silence. The audio frequency is fixed at a 1500 Hz center and
 the signal is 1 kHz wide, so **there is nowhere to tune it**. Shorthand (MSK40)
 messages are off, matching WSJT-X's default.
 
@@ -2018,7 +2018,7 @@ SatNOGS.
 The status line always shows the bird count, the band coverage, the fetch date
 and the source. A failed refresh adds a plain-language "Last refresh" line.
 
-![Orbital elements: Update now and Import from file buttons beside a status line giving the number of birds, how many are ageing, the fetch date and the source.](../img/manual/settings-orbital-elements.webp)
+![Orbital elements: Update now and Import from file buttons beside a status line giving the number of birds, how many are aging, the fetch date and the source.](../img/manual/settings-orbital-elements.webp)
 
 *Orbital elements in Nexus 1.26.0-beta.7; the figures are an example. The status line is the thing to read — it says how fresh the elements actually are.*
 
@@ -2359,7 +2359,7 @@ narrow.
   callsign rather than an internal id if it somehow reaches the board empty.
 - **Operator at the key** — whoever is running this position right now. Change
   it every time someone takes the seat; their contacts are stamped with it
-  (ADIF `OPERATOR`) so the club can split the log by operator afterwards. Blank
+  (ADIF `OPERATOR`) so the club can split the log by operator afterward. Blank
   means the callsign above. It is the same setting as **Operator at the key** on
   the You tab and the OPERATOR box on the Contest screen.
 
@@ -2479,7 +2479,7 @@ fills in a station's name and grid, are on [Uploads and lookups](#uploads-and-lo
 
 - **Logbook columns** — the columns and widths you chose in the Logbook (its
   **Columns** button) are kept with your settings. **Reset** puts back the default
-  table; it is greyed out while nothing has been changed.
+  table; it is grayed out while nothing has been changed.
 - **Station card on hover** — off by default. A click on a call, or Enter on it,
   always opens its station card; turn this on and resting the pointer on a call for
   half a second opens it too. Remembered per computer, in every window.
@@ -2778,7 +2778,7 @@ does not say the password is saved.
 Each logbook service is **one line**: its
 name, a light and its state in words. Press the line to open its settings. Green
 means the last upload, lookup or connection worked, red that it failed, amber that
-it needs a look, and grey that it is off or has not been checked. The words also say
+it needs a look, and gray that it is off or has not been checked. The words also say
 when Cloudlog's address is plain http, where its API key travels unencrypted. A link or a search
 that leads to a service opens its line for you. With **Always show help** on, every
 line starts open.
@@ -2791,7 +2791,7 @@ round-trips the API without logging anything. Below it, a session **Connection l
 
 ![Connections: ten services, each with a dot, the account in use and a state, above the Connection log.](../img/manual/settings-connections.webp)
 
-*Connector health in Nexus 1.26.0-beta.7, with made-up states: read the shape, not the values. Green is a service that answered; grey is one with no credential, or with its upload switched off. At this window size the column cuts the state words short.*
+*Connector health in Nexus 1.26.0-beta.7, with made-up states: read the shape, not the values. Green is a service that answered; gray is one with no credential, or with its upload switched off. At this window size the column cuts the state words short.*
 
 The dot reports the **last time Nexus actually talked to the service**, not
 whether a password is on file. That distinction is the point: a revoked ClubLog
@@ -2805,7 +2805,7 @@ What you see instead:
   being skipped until you fix the credentials.
 - **stored — not verified yet** (amber) — a credential is saved but nothing has
   been sent through it yet. Not a fault, and deliberately not green.
-- **auto-upload off** / **no credential** / **lookup only** (grey) — nothing is
+- **auto-upload off** / **no credential** / **lookup only** (gray) — nothing is
   expected of this row.
 
 LoTW, eQSL, QRZ Logbook and ClubLog read their history from the per-QSO stamps in
@@ -2874,7 +2874,7 @@ whether or not something is stored. **Set** saves one, **Forget** removes it.
   accept eQSL) — a separate tier."
 - **Auto-upload QSOs to eQSL** — upload each logged QSO as you log it.
 
-![The top of the LoTW card: LoTW username, LoTW password with Set and Forget, two greyed download buttons under LoTW confirmations, and LoTW Station Location.](../img/manual/settings-confirmations-lotw.webp)
+![The top of the LoTW card: LoTW username, LoTW password with Set and Forget, two grayed download buttons under LoTW confirmations, and LoTW Station Location.](../img/manual/settings-confirmations-lotw.webp)
 
 *The top of the LoTW card in Nexus 1.26.0-beta.7, with nothing filled in. eQSL has a card of its own under it.*
 
@@ -3314,7 +3314,7 @@ is not there while the sounds can play.
 - **Near-region opening watch** — "Watch VHF/10 m activity near your QTH (not
   just your own contacts) so openings flag 'open around you' before you've worked
   anyone." Takes effect on restart.
-- **Prediction engine** — ITU-R P.533 (full physics, the default) or Modelled
+- **Prediction engine** — ITU-R P.533 (full physics, the default) or Modeled
   (fast heuristic). "P.533 is the real circuit-reliability method (validated against the
   ITU reference; ~0.1 s per prediction, uses your station power). **Live spots always win over any model.**"
   See [Conditions](connect.md). A station on the
@@ -3710,7 +3710,7 @@ reached: only **Approve** lets it back in.
 gives each still-approved browser back what it had, with the TX switch off. **End remote control**
 does the same for everyone at once: it turns Remote off (it stays off after a restart),
 disconnects every browser and every computer, and turns off Remote over this network; nobody
-is approved again afterwards, and turning Remote on gives each approved device back what it
+is approved again afterward, and turning Remote on gives each approved device back what it
 had. **Revoke station controls** takes a browser's station controls away and ends its stream.
 **Revoke station access**
 disconnects the station and removes its Remote pairing; pair again to reconnect.
@@ -3756,7 +3756,7 @@ Where Windows will not do that, the card says so: type the address the card show
 computer instead, which always works. The first time it listens, Windows asks whether Nexus may
 use networks: allow **Private networks** only. Nexus adds no firewall rule of its own. It reads
 what the firewall says of the network it listens on, and the card says what stands in the way: a
-network Windows calls Public, a question that was cancelled (which leaves Nexus blocked there), a
+network Windows calls Public, a question that was canceled (which leaves Nexus blocked there), a
 firewall set to block every incoming connection, or one an administrator's policy sets. What it
 cannot see from here is a network that keeps its devices apart, as guest Wi-Fi often does: on
 one of those, other computers cannot reach this one at all.
@@ -3773,7 +3773,7 @@ streaming browser: one controller at a time, and every transmission stops if its
 The station's network key and its paired computers are kept in this computer's password store,
 apart from the Remote pairing, so **Revoke station access** leaves them alone. **Reset network identity**
 (under **Network identity**) makes a new key and removes every paired computer; pair
-them again afterwards. **End remote control** turns this off too. Turning
+them again afterward. **End remote control** turns this off too. Turning
 it on or off, pairing, removing and resetting work only at the station itself, never through a
 stream.
 
@@ -3881,7 +3881,7 @@ often on a network with no route to the internet at all.
 
 ## Look
 
-How Nexus looks and moves: the workspace, the theme and the colours, and what a screen reader
+How Nexus looks and moves: the workspace, the theme and the colors, and what a screen reader
 is told. All of it applies at once.
 
 ### Workspace
@@ -3903,7 +3903,7 @@ is told. All of it applies at once.
   Normal and Standard. **Contest** (Compact), **Big & clear** (Larger text, High
   contrast, Comfortable) and **Touch** set the text size, density and contrast, and
   leave Field mode and Night as they are, so Contest works outdoors and Big & clear
-  after dark. No look changes your theme, UI scale, colours, waterfall palettes or
+  after dark. No look changes your theme, UI scale, colors, waterfall palettes or
   motion, and a Night set to **Auto** stays on Auto (a look that turns Night off
   switches off only a Night you turned **On**). Field / POTA also keeps your own
   **High contrast** choice, which is what the screen goes back to when Field mode
@@ -3966,30 +3966,30 @@ is told. All of it applies at once.
   **Light** has the warmer, softer look that was the Silver chassis theme. If you had
   Silver chassis picked, you now see Light, which looks the same. The brighter Light of
   earlier versions is the **Bright** theme below.
-  Below them are ten ready-made themes, each card with a swatch of its colours. **Rig looks**:
+  Below them are ten ready-made themes, each card with a swatch of its colors. **Rig looks**:
   Amber LCD, Green LCD and Blue VFD. **Modern**: Midnight (true black), Slate,
   Lagoon, Ember, Nebula, Paper and Bright. Paper and Bright are light themes and the
   rest are dark. Picking **Light**, **Dark** or **System** again
   goes back to a standard theme. Every theme is checked for contrast like the standard
   two: the scopes and meters stay dark, and the transmit red, the ON AIR sign, alerts,
-  and the signal and Needed colours are the same in every theme. **High contrast** keeps
-  its own look whatever the theme, **Night** dims each theme in its own colours, and a
-  colour you pick in **Colours** wins over the theme's. On a dark theme the map's land,
-  sea and coastlines take the theme's colours; the light themes keep the standard light map.
+  and the signal and Needed colors are the same in every theme. **High contrast** keeps
+  its own look whatever the theme, **Night** dims each theme in its own colors, and a
+  color you pick in **Colors** wins over the theme's. On a dark theme the map's land,
+  sea and coastlines take the theme's colors; the light themes keep the standard light map.
 - **High contrast** — Off or On. Strengthens text against its background in
   whichever theme you are using, and changes nothing else — the interface stays
   exactly the size you have set it. This is the one to reach for if the screen
   is simply hard to read. If you want bigger as well as stronger, set **UI scale**
   or **Text size** in Workspace to taste; they are independent.
 - **Night** — Off, On or Auto. A darker, warmer screen for operating after dark, in
-  whichever theme you use: the panels, the text and the accent colour dim and warm up, and
+  whichever theme you use: the panels, the text and the accent color dim and warm up, and
   the meters and the frequency readout dim with them. **Auto** turns Night on at dusk and off
   at dawn at your grid square, when the sun is 6° below the horizon there. It needs your grid
   square (Settings ▸ You); until it has one, Night stays off and the row says so. The
-  transmit red, the ON AIR sign, alerts, and the signal and Needed colours never change. A
+  transmit red, the ON AIR sign, alerts, and the signal and Needed colors never change. A
   waterfall on the **Auto** palette turns Amber CRT at night; a palette you picked by name
   stays as it is. In the light theme the change is gentle, because the Needed and signal
-  colours were chosen for a white page and the page can only get a little darker before they
+  colors were chosen for a white page and the page can only get a little darker before they
   stop reading well; the Dark theme gives the darkest screen. With **High contrast** on, every
   word keeps at least 7:1 against its background at night. Remembered per computer.
 - **Field mode** — Off or On. The outdoor switch: maximum contrast *and* larger
@@ -3999,9 +3999,9 @@ is told. All of it applies at once.
   own, so the **High contrast** row above keeps showing your own standing
   choice, and that is what the screen goes back to when you turn Field mode off.
 
-### Colours
+### Colors
 
-Pick your own colour for five jobs a colour does on screen, from a few choices
+Pick your own color for five jobs a color does on screen, from a few choices
 each. Every choice has been checked for contrast in the light and dark themes,
 with High contrast or Field mode on, and on the dark displays (the frequency
 readout, the meters, the waterfall's scale). Changes apply at once and are
@@ -4011,36 +4011,36 @@ remembered per computer, like the theme.
   standard), Blue or Violet.
 - **Readout** — the frequency digits and other readouts. Cyan (the standard),
   Amber, Green or Violet. The digits still turn red when the dial is outside
-  your license privileges, whichever colour you pick.
+  your license privileges, whichever color you pick.
 - **OK / green** — good signal, RX, confirmed. Green (the standard), Teal or
-  Mint. Teal sits further from the reds, which helps with red-green colour
+  Mint. Teal sits further from the reds, which helps with red-green color
   blindness.
 - **Amber** — warnings and marginal signal. Amber (the standard), Gold or
   Yellow. In the light theme these keep the standard amber's weight on the
   page, so the change there is a shift of hue.
 - **Cyan** — information chips. Sky (the standard), Cyan or Blue.
 
-**Reset** puts a colour back to the standard one; it is greyed while the
-colour already is. The transmit red (including the ON AIR sign), the alert
-orange and the Needed colours stay fixed and have no setting, so a keyed
+**Reset** puts a color back to the standard one; it is grayed while the
+color already is. The transmit red (including the ON AIR sign), the alert
+orange and the Needed colors stay fixed and have no setting, so a keyed
 transmitter and an alert always look the same.
 
 ### Decode highlighting
 
-Which meanings colour a decode row, in what colour, and which one wins when
+Which meanings color a decode row, in what color, and which one wins when
 several apply, the way WSJT-X's own highlighting list works. Start from a
 preset: **Nexus standard** (CQ green, a message to your call red, your own
 transmission yellow, a new DXCC magenta, a new CQ zone violet, a new grid
 orange, a new US state teal), **WSJT-X** and **WSJT-X Default 2** (WSJT-X's two
-factory tables, colour for colour), **GridTracker** (its roster colours) or
-**Nexus classic** (the colours Nexus used before). Then switch any meaning on or
-off, pick its colour, and move it up or down with the arrows: a row takes the
-colour of the highest meaning that applies to it, and every other one still
+factory tables, color for color), **GridTracker** (its roster colors) or
+**Nexus classic** (the colors Nexus used before). Then switch any meaning on or
+off, pick its color, and move it up or down with the arrows: a row takes the
+color of the highest meaning that applies to it, and every other one still
 shows as its text tag. A paler shade is the same meaning on this band or mode.
-A row says so when its colour cannot be made readable in the theme you use.
-Picking a preset again starts over from it. By default a row shows its colour
+A row says so when its color cannot be made readable in the theme you use.
+Picking a preset again starts over from it. By default a row shows its color
 as a bar at its left edge and a faint wash, with the text in the theme's own
-ink; **Classic highlighting** fills the whole row in the colour instead, as
+ink; **Classic highlighting** fills the whole row in the color instead, as
 WSJT-X does (Needed on this band keeps its bars). The FT screen's Band
 Activity, Rx Frequency, Call Roster, Stations and Needed on this band follow
 this list. Remembered per computer.
@@ -4052,7 +4052,7 @@ throughout Nexus are **always on**. The sound cues for operating by ear (the TX 
 the decode tick, the CW turn sound and the log prompt sound) are in
 [Alert sounds](#alert-sounds).
 
-![The Settings tab list with the keyboard focus ring round the CW tab, and the CW tab's first card beside it.](../img/manual/settings-keyboard-focus.webp)
+![The Settings tab list with the keyboard focus ring around the CW tab, and the CW tab's first card beside it.](../img/manual/settings-keyboard-focus.webp)
 
 *Keyboard focus in Nexus 1.26.0-beta.7. Tab reaches the tab list and the arrow keys move along it, opening each tab as the ring lands on it. Every interactive control in Nexus carries the same ring.*
 
@@ -4068,7 +4068,7 @@ the decode tick, the CW turn sound and the log prompt sound) are in
   computer.
 - **Use the graphics card to draw the window** (Linux only) — off unless you tick
   it. Nexus normally has the processor draw its window on Linux, because the graphics
-  card's way made many laptops crawl. On some computers it is the other way round, and
+  card's way made many laptops crawl. On some computers it is the other way around, and
   typing lags a second or so per letter: tick this there. It takes effect the next time
   Nexus starts, and holds for every Nexus window on this computer. A
   `WEBKIT_DISABLE_DMABUF_RENDERER` you set yourself where Nexus starts wins over it.
@@ -4077,11 +4077,11 @@ the decode tick, the CW turn sound and the log prompt sound) are in
 
 ## Maps and waterfall
 
-The colours of the waterfalls and scopes, and the Logbook globe.
+The colors of the waterfalls and scopes, and the Logbook globe.
 
 ### Waterfall & scopes
 
-The colours of the waterfalls and scopes, the same two settings as the palette
+The colors of the waterfalls and scopes, the same two settings as the palette
 pickers in the cockpits' scope headers — a pick here and a pick there are the
 same thing.
 
@@ -4090,8 +4090,8 @@ same thing.
 - **FT8 and FT4** — the FT waterfall's own palette, separate from the others.
 
 **Turbo** is the default for both, and a palette you picked stays picked.
-**Cividis** is the colour-blind-safe choice: it looks almost the same to
-red-green colour-blind eyes as to everyone else. **Auto** follows the theme, and
+**Cividis** is the color-blind-safe choice: it looks almost the same to
+red-green color-blind eyes as to everyone else. **Auto** follows the theme, and
 turns Amber CRT while Night is on. On one of the ready-made themes, Auto is that
 theme's own palette: Amber CRT on Amber LCD, SDR Green on Green LCD, Blue on Blue
 VFD, Viridis on Slate and Lagoon, Cividis on Paper and Bright, and Inferno on the
@@ -4105,7 +4105,7 @@ computer.
   graphics cannot draw the globe never show it, whatever this says.
 
 The Conditions map's own choices — the view (Globe, Flat or Beam), its layers and its
-colours — are made on the map itself, and Conditions keeps a separate set for each
+colors — are made on the map itself, and Conditions keeps a separate set for each
 activity you pick there.
 
 ---
@@ -4184,7 +4184,7 @@ so. Remembered per computer.
 
 - **Back up** — writes your radios, operating preferences, memory channels,
   watchlist and chase sets to a single `.json`. For a new computer, or before a
-  rebuild. The file also carries how Nexus looks — the theme, colours, text size,
+  rebuild. The file also carries how Nexus looks — the theme, colors, text size,
   density, Night, motion, the waterfall palettes and the Logbook globe — and a
   restore puts that back too; a backup made before it existed restores exactly as
   it always did. Field mode and UI scale stay with each computer. **It holds no passwords or API keys**

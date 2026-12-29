@@ -12,7 +12,7 @@ a contest, waiting for a satellite pass) and shows the map and the boxes that jo
 One rule runs through the whole section: **evidence or it didn't happen.** A band is "open" when
 stations near *you* are demonstrably heard both ways, not when one big station far away has a good
 morning. A box that gives an answer says beside it whether the answer was **measured** or
-**modelled**.
+**modeled**.
 
 Nothing on Conditions transmits, and it has no transmit controls: no transmit strip and no Stop TX
 button. A double-click on the map, a box's **▶ Work** and **HUNT** move the radio and open an
@@ -55,23 +55,23 @@ second line. It is never cut.
 
 ![The left part of the board bar: the boards and the map views, with the board's question and its answer on the line below.](../img/manual/connect-board-bar.webp)
 *The boards, the map views and the answer line on the DX chase board, Nexus 1.26.0-beta.7. At
-this width the words "I'm here to" have given up their room. 3D is greyed because the computer
+this width the words "I'm here to" have given up their room. 3D is grayed because the computer
 that took the picture cannot draw the 3-D globe.*
 
 ### The boards
 
 Picking a board sets two things at once: which boxes are on screen and where they stand, and the
-map's view, layers and colouring. Each board remembers its own map, so changing the view on
+map's view, layers and coloring. Each board remembers its own map, so changing the view on
 **Contest** leaves **DX chase** as you had it.
 
 | Board | Its question | Map it opens on | Boxes on a 1920-wide window |
 |---|---|---|---|
 | **DX chase** | Which band, which way, right now? | Beam | Activity Matrix, Paths to the regions, Space Wx, Reach by band, Getting Out, Best times |
-| **POTA/SOTA** | Which activators can I actually hear? | Beam, zoomed to the region round your grid | Clock, Reach by band, Getting Out, POTA / SOTA, Activation |
-| **Contest** | Where are my rate and my multipliers this hour? | Beam | Available now, Activity Matrix, Greyline, Spots, 24h Band×Hour, Rate, Space Wx, Operators, Contests |
+| **POTA/SOTA** | Which activators can I actually hear? | Beam, zoomed to the region around your grid | Clock, Reach by band, Getting Out, POTA / SOTA, Activation |
+| **Contest** | Where are my rate and my multipliers this hour? | Beam | Available now, Activity Matrix, Grayline, Spots, 24h Band×Hour, Rate, Space Wx, Operators, Contests |
 | **Satellites** | What is the next pass I can work? | 3D (Globe where the 3-D globe cannot draw) | Pass time line, Next pass, Clock, Rotor, Satellite Passes |
 | **Band watch** | Where is it open, and who is on? | Flat | Bands by region, Coming up, Insights, Activity Matrix, Openings Log, NCDXF Beacons |
-| **Propagation** | What is the ionosphere doing? | Flat, with the MUF at your location on a card | Space Wx, Bands for you, Openings, Best times, Getting Out, Greyline |
+| **Propagation** | What is the ionosphere doing? | Flat, with the MUF at your location on a card | Space Wx, Bands for you, Openings, Best times, Getting Out, Grayline |
 | **6m/VHF** | Is the magic band open, and how? | Beam, zoomed to the region | Sporadic-E, Band ladder, Getting Out, Heard near you, Kp outlook, Openings Log |
 | **Rove/portable** | How far am I getting out from here? | Beam, zoomed to the region | Clock, Bands for you, Space Wx, Activation, Getting Out, Amplifier |
 
@@ -89,18 +89,18 @@ The factory boards are never changed. What you change on one (a box swapped, a t
 closed) is kept beside it for that window, and **⊞ Panels ▸ Reset layout** gives the factory board
 back.
 
-![The Propagation board: a flat map with the MUF at the station on a card, Space Wx, Bands for you and Openings beside it, and Best times, Getting Out and Greyline along the bottom.](../img/manual/connect-propagation-board.webp)
+![The Propagation board: a flat map with the MUF at the station on a card, Space Wx, Bands for you and Openings beside it, and Best times, Getting Out and Grayline along the bottom.](../img/manual/connect-propagation-board.webp)
 *The Propagation board in Nexus 1.26.0-beta.7. Fixture data.*
 
 ### The map
 
 The map is one panel of the board. Its controls are in two places: the board bar holds the view,
-the style and the layers, and the map's own head holds the zoom and the colouring.
+the style and the layers, and the map's own head holds the zoom and the coloring.
 
 **The view** (board bar):
 
 - **Globe**: a 2-D globe you can spin and zoom.
-- **3D**: the shaded WebGL globe. It is greyed out on a computer whose graphics cannot run it or
+- **3D**: the shaded WebGL globe. It is grayed out on a computer whose graphics cannot run it or
   have no WebGL2, and says why. If the globe stops working while it is shown, the map says so and
   shows Globe; your 3D pick is kept.
 - **Flat**: the world map with shaded relief.
@@ -121,8 +121,8 @@ every layer in four groups, each with a tick box and, on the 2-D maps, an opacit
 
 | Group | Layers |
 |---|---|
-| **Sun & sky** | Day / night (greyline), Sun and moon, Aurora oval, Flare blackout (D-RAP), Proton polar cap (PCA) |
-| **Propagation** | Ionosonde MUF, MUF bands (rings), Reach from here (modelled), Band heat (openings), Opening sectors (mode) |
+| **Sun & sky** | Day / night (grayline), Sun and moon, Aurora oval, Flare blackout (D-RAP), Proton polar cap (PCA) |
+| **Propagation** | Ionosonde MUF, MUF bands (rings), Reach from here (modeled), Band heat (openings), Opening sectors (mode) |
 | **Stations** | Live spots (cluster/RBN), My decodes, Heard-you paths (TX), Heard-by-you paths (RX), Line to the station you work, Only the station you work, DXpeditions, Parks on the air, Satellites (amateur), Tracked pass, APRS stations |
 | **Reference** | Coastlines, US states, Grid (20°×10°), Grid labels (AA…RR), CQ zones, ITU zones, Beam heading (rotator), Range rings, My coverage (worked), Relief (World view), City lights |
 
@@ -145,7 +145,7 @@ map's top right corner. The station is the one you turned to last: the station i
 station you selected, or the contact you are reading in the Logbook. When that ends, the one before
 it comes back. A station you pick on a board's own map is a turn like the others: a contact you start
 later takes that map too. The Logbook's contact counts while the Logbook is open, so have the map in
-its own window to see it. If only the country is known, the ring is dashed at the country's centre and
+its own window to see it. If only the country is known, the ring is dashed at the country's center and
 the corner says **approximate**; if nothing is known, it says **position not known**. In 3D, which has
 no such corner, **approximate** stands beside the call, and a position that is not known is said under
 the layer's name.
@@ -167,16 +167,16 @@ back. Both layers work on the 2-D maps and in 3D.
 
 What some of the layers draw:
 
-- **Day / night (greyline)** has graded civil, nautical and astronomical twilight.
+- **Day / night (grayline)** has graded civil, nautical and astronomical twilight.
 - **Sun and moon** puts each where it is overhead, the moon lit as much as the real one. During
   an M-class flare the flare layer's animated sun takes the sun's place.
-- **Reach from here (modelled)** draws where each band's first hop comes down from your grid,
+- **Reach from here (modeled)** draws where each band's first hop comes down from your grid,
   with the skip zone as the hole in the middle. Each solid ring is lettered with its band, and the
   dashed ring inside it is the edge of the skip zone. The Reach by band box gives the same reach as
   bars.
 - **Ionosonde MUF** shows the measured MUF at each ionosonde and between them. The
   **Propagation** board adds a card with the MUF at your location and the highest band open.
-- **Opening sectors (mode)** draws a wedge from your grid towards each live opening, in the colour
+- **Opening sectors (mode)** draws a wedge from your grid toward each live opening, in the color
   of its kind. It ends at the distance within which 8 of 10 of the opening's stations lie, and
   never past 5,000 km; a very short opening is drawn to 800 km, so that you can see it. A small
   arrow at its far edge means a path goes farther. Point at the wedge or its name for the band,
@@ -184,9 +184,9 @@ What some of the layers draw:
   longer than its stations reach, it says so. Its name stands on a solid tag just past the far
   edge, at one size however far you zoom; it follows your text size. Your callsign's tag keeps
   off the wedges, a little further out where spots take every side of your station. Where two
-  kinds overlap you see both colours. **20m open**, with no kind, means Nexus cannot tell which
+  kinds overlap you see both colors. **20m open**, with no kind, means Nexus cannot tell which
   kind of opening it is.
-- **Live spots** are placed by grid, fade with age, and are coloured by what they are worth to
+- **Live spots** are placed by grid, fade with age, and are colored by what they are worth to
   your log, or by signal strength.
 - **Satellites (amateur)** move in real time, each with a fading trail behind and a dashed path
   ahead (about 25 minutes). A chased bird is drawn larger, with its footprint ring.
@@ -201,7 +201,7 @@ map it moves further out along a longer line, and it never covers a spot or gets
 click. With no grid set there is no mark. Zoomed in to **Street**, the map outlines your grid square
 instead: Nexus knows your grid, not your address.
 
-**The map's own head** has **+** and **−** to zoom, **Need** or **Signal** (colour the spots by
+**The map's own head** has **+** and **−** to zoom, **Need** or **Signal** (color the spots by
 what you still need, or by signal strength), **From** your call and grid (or **No grid set**), a chip saying whether the data is live,
 **Reset** (the view and the layers) and **Full screen**. Full screen fills the window with the
 map and hides the boxes and the board bar; **Exit full screen**, or Esc, brings them back.
@@ -235,13 +235,13 @@ layers with the map style at its top; under **Flare blackout** it has **☀ prev
 drawn for 60 seconds, a picture only, with no alerts) and **⟲ replay 6 h** (the last six hours of
 the sun, the night side and the flare; every other layer stays live). **Propagation**, on the
 right, has the MUF with its trend, **Band conditions** (each band Open, Marginal or Closed),
-**Outlook** (what is changing, in plain words) and **Modelled band × hour**. On the 3D globe both
+**Outlook** (what is changing, in plain words) and **Modeled band × hour**. On the 3D globe both
 start folded in a window narrower than 1600 pixels; once you open or fold one, it stays as you left
 it. The key in the strip under the map (over the foot of the 3D globe) explains the dots and lines
 that are on.
 
-![The beam map on the DX chase board, centred on the station: spots as dots, dashed lines to the stations that heard it, the reach rings of the bands, the sun, and the Propagation card open on the right.](../img/manual/connect-map.webp)
-*The beam map with its Propagation card open, Nexus 1.26.0-beta.7. The rings round the station are
+![The beam map on the DX chase board, centered on the station: spots as dots, dashed lines to the stations that heard it, the reach rings of the bands, the sun, and the Propagation card open on the right.](../img/manual/connect-map.webp)
+*The beam map with its Propagation card open, Nexus 1.26.0-beta.7. The rings around the station are
 the bands' skip zones and first hops; since then each is lettered with its band alone and the key
 stands under the map. Fixture data: the spots, the paths and the MUF
 were made up for the picture.*
@@ -257,7 +257,7 @@ radio moves to it and its operating screen opens, exactly as from a spot list.
 downloaded once and kept on your computer, with your Conditions layers drawn on it. Until you
 download an area it carries a download badge, and pressing it opens the download sheet:
 
-- **Where** — around your station (from your grid square) or around the map's centre,
+- **Where** — around your station (from your grid square) or around the map's center,
 - **How big** — a square 50, 100, **200** or 400 km across,
 - **Detail** — **All streets** or Main roads.
 
@@ -269,7 +269,7 @@ On the street map, drag and the mouse wheel move the map, a double-click on a sp
 it as anywhere else, and a double-click elsewhere zooms in. From about city zoom, a station or spot
 known only by its grid square is drawn as that square's outline, not a pin (parks and APRS stations
 with their own coordinates stay pins), and grid labels run down to 6- and 8-character squares. The
-world-scale layers (MUF, aurora, flare, PCA, band heat) are greyed in **Layers** there: they show no
+world-scale layers (MUF, aurora, flare, PCA, band heat) are grayed in **Layers** there: they show no
 street-level detail. Street needs WebGL2; where a Street pick cannot draw (no area downloaded, or
 graphics without WebGL2) the map shows Flat and says why.
 
@@ -290,7 +290,7 @@ Map data © OpenStreetMap contributors, under the Open Database License (ODbL).
 
 ### The pane grid
 
-Round the map, a board is a grid of boxes. Every box has the same head:
+Around the map, a board is a grid of boxes. Every box has the same head:
 
 - **Its tabs**, where the box holds more than one pane. Click a tab to switch, or use ← →, Home
   and End on it. Each box reopens on the tab it was showing.
@@ -299,7 +299,7 @@ Round the map, a board is a grid of boxes. Every box has the same head:
   The menu is grouped by what the boxes are for: **Bands**, **Space weather**, **Activity** and
   **Station**. Every pane is offered on every board.
 - **⋯**, the box's own menu, described below.
-- **✕** closes the box. Its neighbour takes the space.
+- **✕** closes the box. Its neighbor takes the space.
 
 The **⋯** menu holds:
 
@@ -334,22 +334,22 @@ The panes you can assign:
 | Band Advisor | every HF band ranked best-first, with plain reasoning |
 | Bands for you | each band as a tile saying Open, Marginal or Closed for you now, with a dot when the band is being heard, ★ on the best band and a ring on your radio's band; click a tile to show that band on the map |
 | Selection | detail on the station/spot you clicked, with a ▶ Work button |
-| Band Outlook | modelled workable bands to DX (or the path to a selected call) |
+| Band Outlook | modeled workable bands to DX (or the path to a selected call) |
 | Openings | detected band openings around you |
 | Openings Log | every band opening Nexus has detected (6 m and 2 m tropo, sporadic-E, aurora), with its band, kind, start, length, longest path and the most stations heard, kept from one session to the next |
 | Space Wx | solar/geomagnetic gauges (the solar-wind speed among them), 30-day solar flux and sunspot-number lines from NOAA's daily indices, and the NOAA scales annunciator |
 | Kp outlook | NOAA's three-day planetary-K forecast as bars, the measured hours solid and the forecast hollow, with when a storm is expected to start or settle |
-| Path over the day | the selected station's path through the 24 UTC hours: per band, how well the model expects the short and long path to work and which way round it favours, the MUF ceiling, the grey line and the Kp ribbon; click an hour to move the 2-D map to it |
+| Path over the day | the selected station's path through the 24 UTC hours: per band, how well the model expects the short and long path to work and which way around it favors, the MUF ceiling, the gray line and the Kp ribbon; click an hour to move the 2-D map to it |
 | Paths to the regions | the same strip for ten DX regions, each on its best band (▸ for every band), the regions you need or have worked most first |
-| Best times | type a call (or a grid square) and see whether you can work it now and on which band, then the next good windows over the coming day, the days this week a Kp forecast reaches the path, and a band × hour chart. It says what the answer rests on: the station's grid and where Nexus got it, or only its country's centre |
-| Reach by band | where your signal lands on each band right now, and the skip zone it passes over: one bar per band, starting where that band's first hop comes down, with a sentence naming the close-in band. Every bar ends where one hop does, which is the same on every band and is not where the band stops (a second hop goes on). The same rings are the map's **Reach from here** layer. It is modelled from the nearest ionosondes' own readings and covers the first hop only: no second hop, no E layer and no absorption, so a band the band advice calls closed is shown closed |
+| Best times | type a call (or a grid square) and see whether you can work it now and on which band, then the next good windows over the coming day, the days this week a Kp forecast reaches the path, and a band × hour chart. It says what the answer rests on: the station's grid and where Nexus got it, or only its country's center |
+| Reach by band | where your signal lands on each band right now, and the skip zone it passes over: one bar per band, starting where that band's first hop comes down, with a sentence naming the close-in band. Every bar ends where one hop does, which is the same on every band and is not where the band stops (a second hop goes on). The same rings are the map's **Reach from here** layer. It is modeled from the nearest ionosondes' own readings and covers the first hop only: no second hop, no E layer and no absorption, so a band the band advice calls closed is shown closed |
 | Rate | while a contest runs: whether your rate is holding, falling or climbing (your last ten contacts against the last 60 minutes), the contest strip's own score line, the scoreboard's rate figures, and a bar for each ten minutes of the last two hours. It reads the contest log and counts nothing itself |
 | Available now | while a contest runs: what the spots would add, band by band (the stations you have not worked and the multipliers they would give you), with the richest band marked and the stations that would add a multiplier listed. Dupes and multipliers are judged by the contest's own rules, exactly as the Spots board's DUPE and MULT tags are; a multiplier only your call history predicts is tagged MULT? and not counted |
 | Pass time line | every satellite pass of the next eight hours as a bar on one line of time: where a bar stands is when the bird is up, its length is the pass's length, and it is drawn stronger the higher the bird gets, with what the bird is worked with beside it. The next pass is said first. It shows the same birds as Satellite Passes (your ★ birds while the ★ filter is on); you arm and track a pass in Satellites |
 | Next pass | the next satellite pass over your grid, the first row of the pass time line: a countdown to its rise (to its set while it is up), how high it gets and when, where it rises and sets, and its track across the sky on a small plot (north up, the horizon at the rim). Geometry only: it says nothing about whether the bird's transponder is on |
 | Coming up | what the band model expects to change over the next 12 hours: each band's next opening or closing with its UTC hour, soonest first, and the next change in a sentence. It is a forecast, read off the same band-by-hour model as the 24h Band×Hour chart (toward the long-haul DX directions); nothing on it was heard on the air |
 | Band ladder | 10 m, 6 m, 2 m and 70 cm against the five ways a VHF band opens (sporadic-E, F2/TEP, tropo, aurora, meteor scatter). A cell reading "open" with a direction and a count is an opening heard on the air; the others say what they rest on (the Es season, the band model's word, the measured Kp, a meteor shower at its yearly peak) or "no data". Nexus has no tropo forecast, so tropo reads "no data" unless an opening is heard |
-| Frequencies with Doppler | for the next pass, where to listen and where to transmit at its rise, its closest approach and its set, for each live transmitter the bird lists (a linear transponder at the centre of its passband; a simplex channel parked on its published frequency), with how far the downlink moves across the pass said first. The frequencies are the published ones shifted by the pass's range rate. It plans only: the tracker in Satellites corrects the radio through the pass |
+| Frequencies with Doppler | for the next pass, where to listen and where to transmit at its rise, its closest approach and its set, for each live transmitter the bird lists (a linear transponder at the center of its passband; a simplex channel parked on its published frequency), with how far the downlink moves across the pass said first. The frequencies are the published ones shifted by the pass's range rate. It plans only: the tracker in Satellites corrects the radio through the pass |
 | Heard near you | the stations that receivers close to your grid are copying right now, freshest first: the call, its band, mode and frequency, the nearest receiver that has it and how far that receiver is from you, how many near receivers have it, and the best report. Near is a distance from your grid, never a continent: 500 km (311 mi) on HF and 400 km (250 mi) on 6 m and up. It is a measurement, from the skimmers and monitoring stations whose place is known; your own decodes are not listed. A call selects that station |
 | Next hour by area | from the [Open Spotting Network](settings-reference.md#open-spotting-network)'s band figures: for each far area, which bands are open now between your area and it, and the chance each is open in the next hour, from FT8 reports; with a band picked, one row per area both ways. Its star picks the areas you get opening and closing notices for. It shows figures only once you use the band figures (Settings ▸ Spots and alerts ▸ Open Spotting Network), and none during a contest |
 | Entities heard here | from the same figures: the DXCC entities receivers in your area are hearing, and the chance each is heard there in the next hour, marked New or New band against your log on this computer; nothing about your log is sent |
@@ -361,7 +361,7 @@ The panes you can assign:
 | Insights | notable propagation events, narrated |
 | Chase | the "work THIS now" pane — needs fused with band openness |
 | Chase Feed | the ranked chase board (need × openness × rarity × ends-soon) |
-| Greyline | your next greyline window |
+| Grayline | your next grayline window |
 | 24h Band×Hour | a band × hour likelihood heatmap |
 | Sporadic-E | live VHF Es openings when present |
 | Measured MUF | real ionosonde MUF measurements |
@@ -390,10 +390,10 @@ spot or need list, and each box says so there; so does the Needed box on Nexus R
 many POTA / SOTA lists a window shows, it fetches them once a minute between them.
 
 ![The Reach by band box: one bar per band from 160 m to 10 m, each starting where that band's first hop comes down, under a sentence naming the close-in band.](../img/manual/connect-reach.webp)
-*Reach by band in Nexus 1.26.0-beta.7. Its sentence is tagged MODELLED: the bars come from
+*Reach by band in Nexus 1.26.0-beta.7. Its sentence is tagged MODELED: the bars come from
 ionosonde readings and a model, not from stations heard. Fixture data.*
 
-![The Paths to the regions box: ten DX regions, each a strip of the 24 UTC hours coloured by how well the model expects the path to work, with a band named beside it.](../img/manual/connect-paths-regions.webp)
+![The Paths to the regions box: ten DX regions, each a strip of the 24 UTC hours colored by how well the model expects the path to work, with a band named beside it.](../img/manual/connect-paths-regions.webp)
 *Paths to the regions in Nexus 1.26.0-beta.7. The marked column is the current hour; **Best**,
 **SP** and **LP** choose the route shown. Fixture data.*
 
@@ -432,7 +432,7 @@ The window is laid out differently from the main window's boards:
   is no live data, and a note when the numbers are old). In a storm Kp, X-ray and the solar wind
   turn amber when the Space Wx box's gauges reach their warning level.
 - **Four goal chips** (**Chase DX**, **POTA/SOTA**, **Ragchew**, **6m/VHF**) set the map's view,
-  layers and colouring.
+  layers and coloring.
 - **Seven slots** hold the boxes: two down each side of the map and three along the bottom. Each
   has the same head as a box on a board. Drag the edge of a side column to make it wider or
   narrower (200–720 px; the map never goes below 280 px), or drag between its two boxes. Both
@@ -444,7 +444,7 @@ The window is laid out differently from the main window's boards:
 |---|---|---|---|---|
 | Map first | Best band, Band Advisor | Chase, Space Wx | closed | the narrowest, 200 px |
 | List first | Chase, Chase Feed | Getting Out, Openings | closed | wide, 560 px |
-| Dashboard | Space Wx, Band Advisor | Chase, Getting Out | Openings, Band Outlook, Greyline | 400 px |
+| Dashboard | Space Wx, Band Advisor | Chase, Getting Out | Openings, Band Outlook, Grayline | 400 px |
 | Frame | Band Advisor, Space Wx | Getting Out, Chase | closed, so the map runs the full height (and Satellites turns on) | 400 px |
 | Frame + bar (default) | Bands for you, Openings | Chase, Getting Out | closed, so the map runs the full height | 400 px |
 
@@ -484,6 +484,7 @@ JS8, and each of them remembers its own choice and its own boxes.
   beside it hides the Dashboard.
 - Drag the column's left edge to make it wider or narrower, or the line between two boxes to
   share the height. Both also work from the keyboard, and a double-click puts the default back.
+  In a window about 1400 px wide or less the column has one width, so its edge cannot be dragged.
 - On an ultra-wide window (from 3200 px) it becomes a full side panel, with a width you can set
   and a choice in its head: **Dashboard** (these boxes, in two columns) or **Conditions** (the
   Conditions boards, with picks of their own that never move the Conditions screen).
@@ -518,10 +519,10 @@ amplifier strip, where you are transmitting. The temperature prints with a degre
 letter because the SPE protocol does not state the unit. No amplifier was connected for this
 capture; the readings are a documentation fixture.*
 
-**Operate/Standby, big and coloured.** Under the link line the pane has one control: a large
+**Operate/Standby, big and colored.** Under the link line the pane has one control: a large
 button that is **red, "OPERATE · Active"** with a lamp symbol while the amplifier is in Operate,
 and **green, "STANDBY · Not active"** with a pause symbol while it is in Standby, so the words and
-the shape say it as well as the colour. It shows what the amplifier last reported, never what you
+the shape say it as well as the color. It shows what the amplifier last reported, never what you
 just clicked: a click sends one Operate/Standby press (the protocol has only a toggle), and the
 button changes when the amplifier reports the new state, usually within a second or two. From the
 click until then the button is held and says **Sent — waiting for the amplifier**, so a second
@@ -615,7 +616,7 @@ last two hours, leaving out the latest half hour. A band has opened when it rise
 its usual. On a very busy band, with some 250 stations in ten minutes, that is one and a half times
 as much. With fewer it takes more, because they come and go by chance: by your own decodes, from ten
 stations to about thirty.
-On 6, 4 and 2 m and above only stations beyond 500 km (310 mi) count for that, so neighbours who
+On 6, 4 and 2 m and above only stations beyond 500 km (310 mi) count for that, so neighbors who
 are always on neither make an opening nor hide one.
 
 Until there are two hours of notes, less will do:
@@ -639,7 +640,7 @@ alert from a few chance reports can hide the real opening that follows.
 
 A radio that is switched off does not count as hearing nobody. Nexus sees that when the sound from
 it stops, or when rig control stops answering. If your sound interface keeps running without the
-radio and you use no rig control, Nexus cannot tell. The other way round, if rig control fails and
+radio and you use no rig control, Nexus cannot tell. The other way around, if rig control fails and
 the radio plays on, Nexus takes the radio for switched off while you decode nobody: after an hour
 and a half or so of that with no feed connected, the next opening is listed but not announced.
 
@@ -720,13 +721,13 @@ picker, or add it as a tab.
 2. Open the **Selection** box (on DX chase it is the tab beside **Best times**). It shows detail
    on that station, with a **▶ Work** button.
 3. For the bands, put **Band Outlook** in a box with the picker. With a station selected its
-   heading becomes **Path to** that call, and it lists the modelled path: its MUF ceiling and how
+   heading becomes **Path to** that call, and it lists the modeled path: its MUF ceiling and how
    workable each band is.
 
 With the P.533 engine, the default, Band Outlook also gives per-mode FT8/FT4/CW/SSB "workable
-now" chips, and says whether the model favours the short or the long path and which way to beam.
+now" chips, and says whether the model favors the short or the long path and which way to beam.
 
-Everything in those two boxes is *modelled*. The *observed* half is **Getting Out**, which lists
+Everything in those two boxes is *modeled*. The *observed* half is **Getting Out**, which lists
 the stations that actually reported hearing you. **Path over the day** shows the same station's
 path through the 24 UTC hours.
 
@@ -756,12 +757,12 @@ Every answer says what it rests on:
 - **Where the station is.** It uses the same place the rotator would point at: the grid on your
   log form, a grid they sent on the air, the callbook's answer, or your last contact with them
   from the same place (a contact with W1AW says nothing of where W1AW/KL7 is). If Nexus knows only
-  their country, it says "centre of … Rough." and asks the callbook once, after you asked for the
+  their country, it says "center of … Rough." and asks the callbook once, after you asked for the
   answer, never when you just hover. If a station is in your own country and only the country is
-  known, it gives no answer, because the centre of your own country says nothing about where they
+  known, it gives no answer, because the center of your own country says nothing about where they
   are. For a ship or aircraft mobile it asks for their grid. You can always type a grid for the
   call. For a portable call (EA8/DL1ABC) the callbook often answers with the home call's record. If
-  that address is in another country, Nexus leaves it out and uses the country centre, marked
+  that address is in another country, Nexus leaves it out and uses the country center, marked
   Rough. If it is in the same country, Nexus uses it, and the answer says it is the home call's
   address and they may be elsewhere.
   Under 300 km there is no answer: that close, the model calls nearly every band open all day.
@@ -788,10 +789,10 @@ Nothing in the box or the card transmits.
 
 In [Settings ▸ Spots and alerts](settings-reference.md#propagation),
 **Prediction engine** selects **ITU-R P.533 (full physics, default)** or
-**Modelled (fast heuristic)**. P.533 is the real circuit-reliability method (validated
+**Modeled (fast heuristic)**. P.533 is the real circuit-reliability method (validated
 against the ITU reference, ~0.1 s per prediction, and it uses your station power
 and antenna gain). **Live spots always win over any model.** If P.533 cannot run,
-the pane shows the heuristic's answer and says "modelled: P.533 could not run" where
+the pane shows the heuristic's answer and says "modeled: P.533 could not run" where
 the engine's name goes. A station on the heuristic moves to P.533 once when it
 updates to the version that made it the default; set it back here and it stays.
 
@@ -823,7 +824,7 @@ shows or hides [the Dashboard](#the-dashboard-beside-an-operating-screen).
   reads the word a band reaches toward at least half the directions. Both are *models*; live spots
   override both.
 - **Reach from here and Reach by band cover the first hop only.** No second hop, no E layer
-  and no absorption are modelled, so a bar ends where one hop ends, not where the band stops.
+  and no absorption are modeled, so a bar ends where one hop ends, not where the band stops.
 - **Coming up is a forecast.** It is read off the band-by-hour model; nothing on it was heard.
 - **There is no tropo forecast.** The Band ladder's tropo column reads "no data" unless an
   opening is heard.

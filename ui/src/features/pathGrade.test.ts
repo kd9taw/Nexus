@@ -85,7 +85,7 @@ describe('the Path cell', () => {
   it('says in the hover where the grade stands: modelled afterwards, or graded when logged', () => {
     const modelled = gradeCell(grade()).title
     expect(modelled).toMatch(/Short path, likely/)
-    expect(modelled).toMatch(/modelled afterwards/i)
+    expect(modelled).toMatch(/modeled afterward/i)
     expect(modelled).toMatch(/at least 6 dB better/)
     const logged = gradeCell(grade({ tier: 'logged', why: ['MARGIN_S', 'HEARD_S:2'] })).title
     expect(logged).toMatch(/other receivers along the short path heard the same signal: 2/)
@@ -103,10 +103,10 @@ describe('the Path cell', () => {
 describe('the reasons in words', () => {
   it('reads every token the shack writes, and nothing it does not', () => {
     expect(reasonText('OPEN_L')).toMatch(/only the long path/)
-    expect(reasonText('RELIAB_S')).toMatch(/short path was modelled much more reliable/)
+    expect(reasonText('RELIAB_S')).toMatch(/short path was modeled much more reliable/)
     expect(reasonText('WITHIN')).toMatch(/within 6 dB/)
-    expect(reasonText('CLOSED')).toMatch(/both paths were modelled closed/)
-    expect(reasonText('GREY_S')).toMatch(/grey line along the short path/)
+    expect(reasonText('CLOSED')).toMatch(/both paths were modeled closed/)
+    expect(reasonText('GREY_S')).toMatch(/gray line along the short path/)
     expect(reasonText('HEARD_L:3')).toMatch(/long path.*: 3/)
     expect(reasonText('LATEDT:60/12')).toMatch(/60 ms.*12/)
     expect(reasonText('LATEDT:60/12')).toMatch(/not evidence on its own/)

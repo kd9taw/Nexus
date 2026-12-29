@@ -165,7 +165,7 @@ you end up transmitting when you didn't mean to.
 - A broker client may key PTT **only when Nexus itself is idle**, with Enable TX on, and
   not after a band or radio change until you arm transmit again in Nexus — Nexus never
   lets an external key-down override an in-progress Nexus transmission.
-- The other way round holds too: **while a broker client holds PTT, Nexus's own FT8/FT4
+- The other way around holds too: **while a broker client holds PTT, Nexus's own FT8/FT4
   (or other timed-mode) run sends no over.** It stays armed and transmits in its first
   period after the client lets go, so one transmitter never carries two programs'
   signals. Stop TX, Esc and TX Off in Nexus drop the client's key as well, and so does

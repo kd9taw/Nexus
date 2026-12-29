@@ -119,7 +119,8 @@ collapsing them would hide the only fact that says anything about your station.
 `object` or `other`. **Position** carries lat/lon and, for a station under way,
 its speed and course. **Dist** is great-circle km plus an eight-point bearing
 from your grid, so it is blank until your grid is set. Clicking a row selects the
-station on the map; clicking it again clears it.
+station on the map and shows its card; clicking it again clears it. If the card
+stands behind another tab, such as **Messages**, that click brings it back instead.
 
 With no stations to show, the table is replaced by the decode chip's full
 explanation — the empty state answers the question the emptiness raises.
@@ -131,7 +132,7 @@ addressee, the sender's line number if any, and the text.
 
 **The map** opens on the local picture, not the planet — zoom 25, roughly 275 km
 in every direction, which keeps WIDE2-2 digipeated traffic on screen while a
-local net spreads across it instead of stacking into one smear. It centres on
+local net spreads across it instead of stacking into one smear. It centers on
 your grid (or, with no grid set, on the mean position of what you have heard).
 Your own station carries your callsign on a filled tag, as on every map; with no
 grid set it is not marked, because Nexus does not guess where you are.
@@ -139,13 +140,13 @@ Drag to pan, wheel to zoom. Relief, coastlines, state borders and the grid are
 on; nothing propagation-related is, because APRS is a local terrestrial picture.
 
 Each station draws as its **own APRS symbol** — the shape says what the station
-*is* (car, weather station, digipeater, balloon, boat…), colour-coded by family,
+*is* (car, weather station, digipeater, balloon, boat…), color-coded by family,
 and any overlay character rides on top unrotated. The **ring around the glyph**
 says how it reached you: solid for RF, doubled for both, dashed and dimmed for
 internet-only. Vehicles under way are drawn nose-up to their course with a short
 course/speed vector. Below zoom 4 symbols become plain dots, because a screen of
 18 px glyphs is unreadable mush and the question at that scale is "where is there
-traffic". Only the selection and moving stations are labelled — labelling
+traffic". Only the selection and moving stations are labeled — labeling
 everything turns a busy local net into a wall of text.
 
 When nothing is plotted the map says why, and *"No positions heard yet — status
@@ -335,13 +336,13 @@ channel in FM. The send gate does not check it for you — see the readiness che
 
 *The beacon line in Nexus 1.26.0-beta.7, staged and not sent; **Send beacon** stands at the far
 right of the same line, outside this crop. **Lat** and **Lon** are prefilled from the example
-grid DM79 — the centre of the square, not a fix — and Symbol, Comment and Path are the three
+grid DM79 — the center of the square, not a fix — and Symbol, Comment and Path are the three
 remembered fields. Nothing was transmitted to make this picture; the **TX Off** latch in the
 strip above holds the queue.*
 
 1. Turn **TX On**.
 2. Check the **Lat** and **Lon** in the beacon form. They are prefilled from your
-   Maidenhead grid, which is the *centre of the square*, not a fix — type real
+   Maidenhead grid, which is the *center of the square*, not a fix — type real
    coordinates if you want to be where you actually are.
 3. Pick a **Symbol**, set the **Comment** (43 characters) and the digipeater
    **Path** — `WIDE1-1, WIDE2-1` by default. All three are **remembered**, so
@@ -392,10 +393,10 @@ and nothing was uploaded to make this picture — the figures are a fixture.*
    upload queue at all.
 3. Every packet then passes, in order: the forbidden-path guards (`TCPIP`,
    `TCPXX`, `NOGATE`, `RFONLY` — a station asking to stay off the internet is
-   honoured, and no setting relaxes it), a bogus-source check, generic-query and
+   honored, and no setting relaxes it), a bogus-source check, generic-query and
    third-party-from-internet rejection, a 30-second duplicate window, and a cap
    of 60 uploads a minute. What survives is uploaded byte-for-byte with `,qAO,`
-   and your call appended — the RF path is evidence of how the packet travelled
+   and your call appended — the RF path is evidence of how the packet traveled
    and is never rewritten.
 4. The internet chip's tooltip carries the score: how many packets you have
    contributed, how many the rules held back, and the most recent reason.
@@ -418,7 +419,7 @@ and nothing was uploaded to make this picture — the figures are a fixture.*
 - **There is no periodic or smart beaconing, and no GPS input.** A beacon is a
   one-shot you pressed. Nexus will not beacon your position on a timer, will not
   beacon faster when you are moving, and reads no GPS receiver — the position in
-  the form is whatever you typed, prefilled from your grid square's centre.
+  the form is whatever you typed, prefilled from your grid square's center.
 - **You can beacon ten symbols.** Receiving resolves the full symbol space
   including alternate-table and overlaid symbols; sending offers car, house,
   person, bicycle, jeep, motorcycle, truck and dot on the primary `/` table,

@@ -280,7 +280,7 @@ impl fmt::Display for Counts {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "{} blocks kept, {} malformed, {} with no centre frequency, {} late, {} gaps, {} pairs \
+            "{} blocks kept, {} malformed, {} with no center frequency, {} late, {} gaps, {} pairs \
              dropped behind",
             self.blocks, self.malformed, self.unplaced, self.late, self.gaps, self.overflow
         )
