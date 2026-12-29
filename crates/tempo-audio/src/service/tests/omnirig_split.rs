@@ -3,7 +3,8 @@
 //! never be keyed anywhere but on the frequency Nexus shows and judged (#676).
 use super::omnirig_coverage::OmniScene;
 use super::*;
-use crate::omnirig::drops::DropOmni;
+use crate::omnirig::{drops::DropOmni, OmniRigClient};
+use std::sync::atomic::Ordering;
 use tempo_app::settings::{CwKeyerBackend, LicenseClass, SatVfoMap};
 
 type Scene = OmniScene<DropOmni>;
@@ -452,21 +453,29 @@ fn a_phone_key_waits_for_no_split_write_when_the_radio_reads_on_it() {
     let press = |s: &mut Scene| {
         s.mock.radio_log.lock().unwrap().clear();
         let n = s.mock.keyed_on.lock().unwrap().len();
+        let splits = s.mock.splits_asked.load(Ordering::Relaxed);
         let at = Instant::now();
         ptt(s, true);
         until(s, "the key", |s| s.mock.keyed_on.lock().unwrap().len() > n);
         let took = at.elapsed();
         let log = s.mock.radio_log.lock().unwrap().clone();
+        let splits = s.mock.splits_asked.load(Ordering::Relaxed) - splits;
         ptt(s, false);
         run(s, 300);
-        (took, log)
+        (took, log, splits)
     };
     let simplex = press(&mut s).0;
     ask(&s, Some(14.205));
-    run(&mut s, 300);
-    let (split, log) = press(&mut s);
+    // Judged from the moment OmniRig reads the radio on the split, however long that took it.
+    until(&mut s, "OmniRig reads the split", |s| {
+        let read = (s.mock.split(), s.mock.vfo_dials().1);
+        read == (Ok(true), Some(14_205_000)) && shown(s) == (Some(14.205), None)
+    });
+    let (split, log, splits) = press(&mut s);
     eprintln!("PTT to the key at OmniRig: simplex {simplex:?}, split {split:?}");
     assert_eq!(log, ["key true"]);
+    // The radio's log cannot show a split OmniRig dropped as the one it already reads.
+    assert_eq!(splits, 0, "the split was written again before the key");
 }
 
 /// ⭐ A SPOT WORKED IN SPLIT ON ANOTHER FREQUENCY, and OmniRig still showing the old dial: that reading is
@@ -684,8 +693,11 @@ fn a_split_the_loop_gave_up_on_turned_off_at_the_radio_keys_where_the_screen_say
     );
     assert!(s.mock.radio().split, "scene: the split went out");
     s.mock.poll_again(20);
-    std::thread::sleep(Duration::from_millis(150)); // OmniRig reads the radio in split
+    // OmniRig reads the radio in split, and the shim, which looks every 200 ms, has looked twice.
+    std::thread::sleep(Duration::from_millis(500));
     s.mock.change(None, |v| v.split = false);
+    // …and in simplex before the loop's next pass: its own split off could otherwise get there first.
+    std::thread::sleep(Duration::from_millis(40));
     run_told(&mut s, "split off at the radio", 1_000);
     ptt(&mut s, true);
     run_told(&mut s, "PTT", 400);

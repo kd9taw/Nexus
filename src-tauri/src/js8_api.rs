@@ -881,15 +881,19 @@ mod tests {
             .filter(|l| matches!(read_tcp_line(l, 0), TcpLine::Error(_)))
             .count();
         assert!(told >= 667, "{told}");
-        // Written from another thread while this one reads, as a program would: one that wrote
-        // all of this and read nothing back would fill its own queue and be dropped.
-        junk.extend_from_slice(br#"{"params":{"_ID":7},"type":"STATION.GET_CALLSIGN","value":""}"#);
-        junk.push(b'\n');
-        let mut out = p.out.try_clone().unwrap();
-        let writer = std::thread::spawn(move || out.write_all(&junk).unwrap());
-        let mut before = p.until_answer(7);
-        writer.join().unwrap();
-        assert_eq!(before.pop().unwrap()["value"], "KD9TAW");
+        // In parts, each read to its end before the next is written. Nexus holds 512 answers for a
+        // program and drops one that lets more wait; all 2000 lines at once can draw more than that
+        // before Nexus's own writer has had the processor, with a program that reads all it is sent.
+        let mut before = Vec::new();
+        for (n, part) in junk
+            .split_inclusive(|b| *b == b'\n')
+            .collect::<Vec<_>>()
+            .chunks(400)
+            .enumerate()
+        {
+            p.out.write_all(&part.concat()).unwrap();
+            before.extend(p.sentinel(7 + n as i64));
+        }
         assert_eq!(
             before.len(),
             told,

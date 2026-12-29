@@ -439,17 +439,10 @@ impl Drop for Simulator {
 
 impl Shared {
     fn record(&self, event: Event) {
-        let at = self.started.elapsed();
-        lock(&self.log).push(Logged { at, event });
-        self.logged.notify_all();
-    }
-
-    /// Log `event` at `at`, a time taken earlier on this thread, in its place among the events
-    /// other threads logged since, so the log stays in time order.
-    fn record_at(&self, at: Duration, event: Event) {
+        // The time is read under the lock, so two threads appending cannot land out of order.
         let mut log = lock(&self.log);
-        let place = log.iter().rposition(|l| l.at <= at).map_or(0, |i| i + 1);
-        log.insert(place, Logged { at, event });
+        let at = self.started.elapsed();
+        log.push(Logged { at, event });
         drop(log);
         self.logged.notify_all();
     }
@@ -1044,12 +1037,19 @@ fn write_line(shared: &Shared, conn: &Conn, tcp: &mut TcpStream, text: &str) -> 
         } if text.contains(containing.as_str()) => Some((cuts, *max_hold)),
         _ => None,
     });
-    // A line is logged at the time its last bytes start out, not once the write returns: a
-    // client's answer to it can be read and logged in between, by the reader thread, while this
-    // thread is preempted, and the log would then show the answer before the line it answers.
-    let mut at = shared.started.elapsed();
+    // A line is logged just before its last bytes go out, not once the write returns: a client's
+    // answer to it can be read and logged in between, by the reader thread, while this thread is
+    // preempted, and a test that then read the log found the answer without the line it answers.
+    // (One whose write fails is in the log too, with the connection's end after it.)
+    let sent = || {
+        shared.record(Event::Sent {
+            conn: conn.id,
+            line: text.to_string(),
+        });
+    };
     match split {
         None => {
+            sent();
             tcp.write_all(&bytes)?;
             tcp.flush()?;
         }
@@ -1072,19 +1072,14 @@ fn write_line(shared: &Shared, conn: &Conn, tcp: &mut TcpStream, text: &str) -> 
                     }
                     seen = lock(&conn.out).commands;
                 }
-                at = shared.started.elapsed();
+                if i + 1 == pieces.len() {
+                    sent();
+                }
                 tcp.write_all(piece)?;
                 tcp.flush()?;
             }
         }
     }
-    shared.record_at(
-        at,
-        Event::Sent {
-            conn: conn.id,
-            line: text.to_string(),
-        },
-    );
     Ok(())
 }
 
