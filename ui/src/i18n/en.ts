@@ -16143,6 +16143,12 @@ export const EN = {
   'shell.lane.slotKeyRefused.message': 'PTT REFUSED — TX STOPPED',
   'shell.lane.slotKeyRefused.detail':
     'The radio did not accept PTT at {{time}} UTC ({{why}}), so that over was not sent and TX was turned off. Check your PTT method and CAT/port, then turn TX on again.',
+  // The radio was moved off Nexus's mode by hand, and did not take it (or the frequency behind it)
+  // again just before the over: PTT was never asked for, so the PTT advice above would be wrong.
+  // `{{why}}` names the mode and the frequency with the rig link's own answer, as data.
+  'shell.lane.slotModeRefused.message': 'MODE REFUSED — TX STOPPED',
+  'shell.lane.slotModeRefused.detail':
+    'Nexus did not key the radio at {{time}} UTC: just before the over it set its own mode and frequency again, and the radio did not take them ({{why}}). Nothing was sent and TX was turned off. Check the radio and the CAT connection, then turn TX on again.',
   // Nexus's own Flex client kept the key off the air itself, for where the radio takes its transmit
   // audio from: the radio refused nothing, so the PTT and CAT advice above would be wrong.
   // `{{mode}}` is the radio's own mode word (DIGU), as data.
@@ -19059,6 +19065,26 @@ export const EN = {
   'report.notice': 'Nexus closed unexpectedly last time.',
   'report.notice.report': 'Report it…',
   'report.notice.dontAsk': 'Don’t ask about this one',
+  // A radio was plugged in: the message in the corner (usePlugInMessage), and the devices it is not shown for.
+  'plugIn.radio': 'New radio found: {{radio}} on {{port}}.',
+  'plugIn.looksLike.cat': 'New USB device found. It looks like a {{radio}}, CAT is {{port}}.',
+  'plugIn.looksLike': 'New USB device found. It looks like a {{radio}}, on {{port}}.',
+  'plugIn.interface': 'New radio cable found: {{cable}} on {{port}}.',
+  'plugIn.plain': 'New serial cable found on {{port}}. Is it a radio? Nexus has not opened the port: that can key some transmitters.',
+  'plugIn.another': 'Add it as another radio?',
+  'plugIn.several': 'New USB devices found: {{list}}.',
+  'plugIn.listed': '{{device}} on {{port}}',
+  'plugIn.listed.looksLike': 'looks like a {{radio}}, on {{port}}',
+  'plugIn.listed.plain': 'serial cable on {{port}}',
+  'plugIn.setUp': 'Set it up',
+  'plugIn.never': 'Never for this one',
+  'plugIn.neverThese': 'Never for these',
+  'plugIn.dot': 'A radio was plugged in. Nexus asks about it after the contest; Detect my radio in Settings shows it now.',
+  'plugIn.answer.failed': 'Could not keep your answer',
+  'settings.rigControl.quiet.label': 'Nexus does not ask about these devices when they are plugged in:',
+  'settings.rigControl.quiet.askAgain': 'Ask again',
+  'settings.rigControl.quiet.askAgain.aria': 'Ask again about {{device}}',
+  'settings.rigControl.quiet.failed': 'Could not change the list',
   // The Guided FT board (features/widgets/ft/guided).
   'operate.header.layout.guided.label': 'Guided',
   'operate.header.layout.guided.title': 'Guided: the stations you can call now, those you cannot yet and why, and the contact in five steps',

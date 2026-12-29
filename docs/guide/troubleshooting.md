@@ -197,10 +197,10 @@ sideband for phone — so you shouldn't have to set mode by hand. On some rigs
   `PKTUSB`; plain USB will pass FT8 audio, but turn off the rig's RX DSP (NR, NB,
   APF) so it doesn't chew up decodes.
 
-One thing to know: Nexus **commands** mode but does not read it back over CAT, so
-the sideband badge in the cockpit is computed from the dial frequency, not
-confirmed from the rig. If another program left the rig in the wrong mode, Nexus
-corrects it on the next section entry rather than the moment it happens.
+One thing to know: Nexus reads the radio's mode every few seconds. If the radio is on another sideband or mode than
+Nexus set, the cockpit says so, for example **rig: LSB**. While you receive, Nexus leaves the mode you picked at the
+radio alone. In FT8, FT4, JS8 and the other timed modes it sets its own mode again just before the next transmission.
+On the RTTY, PSK and JTTY screens it does not: pick the band again, or open the screen again, before you transmit.
 
 ### FlexRadio — CAT won't connect / an address error
 

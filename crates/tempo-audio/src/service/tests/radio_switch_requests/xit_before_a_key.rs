@@ -279,6 +279,37 @@ fn rit_off_leaves_the_xit_as_shown() {
     assert_eq!(s.a.sets(mark), ["U RIT 0", "J 0"]);
 }
 
+/// ⛔ RIT off clears the one offset, and the XIT sent again behind it is not answered, or refused: the
+/// radio may be on its dial, so that is judged too until it has taken an XIT.
+#[test]
+fn rit_off_and_an_xit_not_taken_again_open_nothing() {
+    for answer in [
+        None,
+        Some(("Z", "RPRT -5\n")),
+        Some(("U XIT", "RPRT -5\n")),
+        Some(("U XIT", "RPRT -9\n")),
+    ] {
+        let mut s = scene("phone", 14.224_700);
+        s.eng().request_xit(300);
+        s.polls(2);
+        assert_eq!(s.key(false, 20.0), (Some(14_225_000), true), "scene");
+        s.a.held.lock().unwrap().answers.extend(answer);
+        s.eng().request_rit(0);
+        s.polls(1);
+        let on = s.key(false, 20.0);
+        if answer.is_none() {
+            assert_eq!(on, (Some(14_225_000), true), "it answered: nothing locks");
+            continue;
+        }
+        assert_eq!(on, (None, false), "{answer:?}: it would key on 14.2247");
+        s.a.held.lock().unwrap().answers.clear();
+        s.polls(4);
+        s.eng().request_xit(310);
+        s.polls(1);
+        assert_eq!(s.key(false, 20.0), (Some(14_225_010), true), "{answer:?}");
+    }
+}
+
 /// ⛔ RIT on beside an XIT: the radio may have made its amount the XIT's too.
 #[test]
 fn a_rit_beside_an_xit_opens_nothing() {

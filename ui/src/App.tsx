@@ -69,6 +69,8 @@ import { FREEDV_ACTIONS } from './features/freedvActions'
 import { phoneTuneNeedsRearSource } from './features/yaesuTuneNote'
 import { useActivationNotices } from './useActivationNotices'
 import { useCrashReportNotice } from './useCrashReportNotice'
+import { usePlugInMessage } from './usePlugInMessage'
+import { isSetUp } from './features/usbDevices'
 import { ReportProblemDialog } from './components/ReportProblemDialog'
 import type { ReportSectionId } from './api'
 import { t } from './i18n'
@@ -79,7 +81,7 @@ import { setScaleDigitsMirror } from './features/scaleDigits'
 import { setZeroLowerDigitsMirror } from './features/zeroLowerDigits'
 import { setAddedBandsMirror, setHiddenBandsMirror, setRigBand } from './features/myBands'
 import { setSwrCutoffMirror } from './swrCutoff'
-import { doubleBeep, processDecodes, setAlertSounds, txEarcon, type NeededAlert } from './alerts'
+import { doubleBeep, engagedInQso, processDecodes, setAlertSounds, txEarcon, type NeededAlert } from './alerts'
 import { useLogPromptSound } from './useLogPromptSound'
 import { useAlertClips } from './alertClips'
 import { openingToastSpec, openingsToAnnounce } from './openingAlert'
@@ -120,7 +122,7 @@ import { sectionFeatures, featureById, type FeatureId } from './features/registr
 import { resolveBootView, coerceArea } from './features/bootView'
 import { visibleNeeds, boardNeeds, workTarget, modeClassOf, topNeedByCall, alertsByCall, activityTypeByCall, ownScreen, workTier, pskSubmode, workHintView, WORK_SECTION, spotNeed, type OwnScreen } from './features/needs'
 import { OPERATE_PANELS, CW_PANELS, PHONE_PANELS, PSK_PANELS, JTTY_PANELS, RTTY_PANELS, SSTV_PANELS, JS8_PANELS, boxEntries, ownShown, usePanelLayout, type PanelLayoutApi, type PanelVocabulary } from './features/panelState'
-import { surfaceGet, surfaceHasOwn, surfaceSet } from './features/windowScope'
+import { surfaceGet, surfaceHasOwn, surfaceId, surfaceSet } from './features/windowScope'
 import { ARRIVAL_OUTLOOK, DXPED_WINDOWS, KP_FORECAST, XRAY_NOW, watchFeed } from './features/connectFeeds'
 import { DASH_RAIL_FOLDS, DASH_SLOT_IDS, isDashRailSection, railOnScreen, useDashRailSections, type DashRailSection, type DashSlotId } from './features/dashRail'
 import { sharedPaneById, sharedPaneOf } from './features/sharedPanes'
@@ -447,6 +449,10 @@ const ENTRY_ARM: Record<DecoderScreen, () => Promise<unknown>> = {
   sstv: sstvAutoArm,
   aprs: aprsAutoArm,
 }
+
+/** Settings opened while the plug-in message waits: look at once, set nothing up. */
+const LOOK_FOR_USB = { port: null, look: true } as const
+
 function App() {
   // The date format (features/dateFormat.ts): a change re-renders this window's whole tree, so
   // every date on it reads the new choice.
@@ -552,6 +558,9 @@ function App() {
   // The first-run question ("How much have you done?") is asked only when the wizard opens by
   // itself on a fresh install; re-opened from Settings it does not ask again.
   const [wizardAsks, setWizardAsks] = useState(showWizard)
+  // "Set it up" on the plug-in message (usePlugInMessage): the port to set up, for the wizard or for
+  // Settings, whichever opens. A null port: several devices, so the place alone.
+  const [plugInSetUp, setPlugInSetUp] = useState<{ port: string | null } | null>(null)
   // The first-contact walk-through (Help ▸ Your first FT8 contact, and the wizard's offer). Like
   // the guide it writes nothing; asked for together with the guide, it opens once the guide closes.
   const [showWalk, setShowWalk] = useState(false)
@@ -3525,6 +3534,7 @@ function App() {
       // and writes nothing it did not change.
       if (wizardAsks) recordWizardSeen()
       setShowWizard(false)
+      setPlugInSetUp(null)
       setWizardGen((g) => g + 1)
     },
     [features.applyProfiles, applyWizardDraft, wizardAsks, recordWizardSeen],
@@ -3534,6 +3544,7 @@ function App() {
     markWizardSeen()
     if (wizardAsks) recordWizardSeen()
     setShowWizard(false)
+    setPlugInSetUp(null)
     setWizardGen((g) => g + 1)
   }, [recordWizardSeen, wizardAsks])
 
@@ -3763,6 +3774,28 @@ function App() {
   }, [loggerCall, reportEntry])
   useEffect(() => publishStation('contact', contactOnAir(snap, entryCalls, lastModeScreenRef.current)), [snap, entryCalls, view])
   useEffect(() => publishStation('selected', seatOf(activePeer)), [activePeer])
+
+  // A RADIO WAS PLUGGED IN (usePlugInMessage): one message in the corner of the main window of the computer the radio is
+  // on, never on one driving another station. It does not appear during an over, a contact or a contest. FT's contact is
+  // its sequence's, which keeps the last call long after it is done; every other screen's is the call in its log line.
+  const contactNow =
+    engagedInQso({ state: snap?.fieldDay?.state ?? snap?.qso?.state ?? null, dxcall: snap?.qso?.dxcall ?? null }) ||
+    snap?.qso?.cqRunning === true ||
+    contactOnAir(snap && { ...snap, qso: null, fieldDay: null }, entryCalls, lastModeScreenRef.current) != null
+  const radioSetUp = settings != null && [settings, ...(settings.radios ?? [])].some(isSetUp)
+  const pluggedIn = usePlugInMessage({
+    ready: stationAnswered && launchQuiet && isTauri() && surfaceId() === 'main' && !drivesAnotherStation(),
+    busy: txNow || contactNow,
+    inSettings: showWizard || effectiveView === 'settings',
+    contest: fdActive || snap?.mode === 'fieldDay',
+    another: radioSetUp,
+    onSetUp: (port) => {
+      setPlugInSetUp({ port })
+      if (radioSetUp) return openSettingsAt('rig-control')
+      setWizardAsks(false)
+      setShowWizard(true)
+    },
+  })
   if (!snap) {
     return (
       <div className="app loading">
@@ -4391,6 +4424,8 @@ function App() {
             key={`sp-wiz${wizardGen}`}
             onSaved={handleSettingsSaved}
             onReportProblem={() => setReportAsk({})}
+            plugIn={showWizard ? null : (plugInSetUp ?? (pluggedIn ? LOOK_FOR_USB : null))}
+            onPlugInTaken={() => setPlugInSetUp(null)}
             target={settingsTarget?.where}
             targetSeq={settingsTarget?.seq}
             radio={snap.radio}
@@ -4801,6 +4836,7 @@ function App() {
     onOpenWalk: () => setShowWalk(true),
     onOpenReport: () => setReportAsk({}),
     onOpenSettings: openSettingsAt,
+    pluggedIn: pluggedIn ?? undefined,
     now: {
       snap,
       prop,
@@ -4987,6 +5023,7 @@ function App() {
               onOpenServices={() => openSettingsAt('confirmations')}
               askExperience={wizardAsks}
               rerun={!wizardAsks}
+              plugIn={plugInSetUp}
               // Look and feel: App's own picks and setters, so a card pressed there is a pick here.
               // Its way on to Settings is given on a re-run only (it closes the wizard, which a first
               // run must not do by a stray click). The wizard applies the run's edits first, through

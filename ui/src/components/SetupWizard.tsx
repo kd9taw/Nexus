@@ -30,6 +30,7 @@ import {
   updateRadioProfile,
   type TciServerFound,
 } from '../api'
+import { onUsbDevicesChanged } from '../features/usbDevices'
 import { baudForRig, radioPatch } from './SettingsPanel'
 import { FREQ_BANDS } from './settingsPanelShared'
 import { RadioSetupWizard } from './RadioSetupWizard'
@@ -145,6 +146,9 @@ interface Props {
   /** Open Settings ▸ Confirmations once the wizard finishes, if the operator asked for it beside
    * the logbook services (the switching-apps journey). Omitted ⇒ no offer is shown. */
   onOpenServices?: () => void
+  /** "Set it up" on the plug-in message: open on the rig step, with the device on this port filled in
+   *  once the scan finds it (null: several, so the step alone). */
+  plugIn?: { port: string | null } | null
 }
 
 // License class → sets the transmit-privilege lockout + the licensed-segment band dropdown.
@@ -244,8 +248,8 @@ type Lead = 'about' | 'look'
  * Settings ▸ re-open path acts as an editor. Built on the Radix [`Dialog`].
  * See feature-modularity.md §4.6.
  */
-export function SetupWizard({ settings, radio, onApply, onTestCat, onProveTx, onSkip, onOpenGuide, onOpenWalk, onOpenServices, askExperience = false, rerun = false, look, layoutChoice }: Props) {
-  const [step, setStep] = useState(0) // 0 station · 1 rig · 2 log · (3 layout, where asked) · the last: finish
+export function SetupWizard({ settings, radio, onApply, onTestCat, onProveTx, onSkip, onOpenGuide, onOpenWalk, onOpenServices, askExperience = false, rerun = false, plugIn, look, layoutChoice }: Props) {
+  const [step, setStep] = useState(plugIn ? 1 : 0) // 0 station · 1 rig · 2 log · (3 layout, where asked) · the last: finish
   // THE LAYOUT STEP stands before the finish where it is asked, so the finish is the last step either way.
   const LAYOUT_STEP = layoutChoice ? 3 : -1
   const FINISH_STEP = layoutChoice ? 4 : 3
@@ -787,6 +791,8 @@ export function SetupWizard({ settings, radio, onApply, onTestCat, onProveTx, on
       setDetecting(false)
     })
   }
+  // Something was plugged in or out while the rig step is open: the list renews itself.
+  useEffect(() => (step === 1 ? onUsbDevicesChanged(runDetect) : undefined), [step])
   const modelRef = useRef<HTMLSelectElement>(null)
   const detectedPick = useDetectedPick(modelRef)
   const modelWanted = detectedPick.wanted({ rigConn, serialPort, rigModel: rigModel ?? settings?.rigModel })
@@ -841,6 +847,15 @@ export function SetupWizard({ settings, radio, onApply, onTestCat, onProveTx, on
       setProbeNote(null)
     }
   }
+  // The device "Set it up" was pressed for, once, when the scan has found it.
+  const toSetUp = useRef(plugIn?.port)
+  useEffect(() => {
+    const r = detected?.find((d) => d.portName === toSetUp.current && offersCat(d))
+    if (!r) return
+    toSetUp.current = null
+    applyDetected(r)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [detected])
   const applyDetectedFlex = (f: { model: string; nickname: string; ip: string }) => {
     // The WSJT-X-proven path: CAT rides the SmartSDR CAT app on THIS PC
     // (model 2036 @ SmartSDR CAT's default slice-A TCP port 5002), never the

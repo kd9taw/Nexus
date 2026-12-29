@@ -59,6 +59,7 @@ interface BarsProps extends Partial<ShellTx> {
   onOpenWalk?: () => void
   onOpenReport?: () => void
   onOpenSettings?: (where: string) => void
+  pluggedIn?: string
   field?: boolean
   onFieldChange?: (on: boolean) => void
   operator?: string
@@ -125,6 +126,7 @@ function chromeOf(p: BarsProps): ShellChrome {
     onOpenWalk: p.onOpenWalk,
     onOpenReport: p.onOpenReport,
     onOpenSettings: p.onOpenSettings,
+    pluggedIn: p.pluggedIn,
     now: {
       snap: { radio, link, mycall: p.mycall ?? 'KD9TAW', mygrid: p.mygrid ?? 'EN52' } as unknown as ShellChrome['now']['snap'],
       prop: null,
@@ -170,6 +172,7 @@ interface NavProps {
   contest?: string
   runningContest?: string
   contestOn?: string
+  pluggedIn?: string
   /** The Field Day master switch: the Club Board button shows. On unless a test turns it off. */
   clubBoard?: boolean
   now?: Partial<ShellChrome['now']>
@@ -184,6 +187,7 @@ export function ChromeNav(p: NavProps) {
     contest: p.contest,
     runningContest: p.runningContest,
     contestOn: p.contestOn,
+    pluggedIn: p.pluggedIn,
   })
   useCommitSlices()
   return (

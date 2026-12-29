@@ -1228,6 +1228,9 @@ pub struct OmniBackend {
     /// ([`Self::split`]). The rigctld answer can only say `1`, so the radio loop reads it here
     /// ([`OmniDaemon::split_unread`]) to tell the operator why Fake It did not key.
     split_unread: AtomicBool,
+    /// The last `t` was answered while OmniRig did not have the radio online: with what it last read,
+    /// or "off" ([`OmniDaemon::ptt_unread`]).
+    ptt_unread: AtomicBool,
 }
 
 /// `m` locked, whatever a panicking holder left.
@@ -1253,6 +1256,7 @@ impl OmniBackend {
             held: Mutex::new(None),
             last_tx: Mutex::new(None),
             split_unread: AtomicBool::new(false),
+            ptt_unread: AtomicBool::new(false),
         }
     }
 
@@ -1845,7 +1849,12 @@ impl RigBackend for OmniBackend {
     }
 
     fn ptt(&self) -> bool {
-        self.link.call(|c| c.ptt()).unwrap_or(false)
+        let read = self
+            .link
+            .call(|c| Ok((c.ptt()?, c.status().is_ok_and(|(st, _)| st.online()))));
+        let heard = matches!(read, Ok((_, true)));
+        self.ptt_unread.store(!heard, Ordering::Relaxed);
+        read.is_ok_and(|(on, _)| on)
     }
 
     /// ⛔ A SPLIT OMNIRIG HAS NOT READ ANSWERS ON where the rig file reads split (or will not say),
@@ -2242,6 +2251,12 @@ impl OmniDaemon {
     /// Why the last dial write was refused, in OmniRig's words (#161); `None` once one takes.
     pub fn dial_refusal(&self) -> Option<String> {
         self.backend.dial_refusal()
+    }
+
+    /// The last PTT read says nothing of the radio now ([`OmniBackend::ptt_unread`]): see
+    /// `CivDaemon::ptt_unread`.
+    pub fn ptt_unread(&self) -> bool {
+        self.backend.ptt_unread.load(Ordering::Relaxed)
     }
 
     /// The last split read answered on only because OmniRig has not read the radio's split yet.

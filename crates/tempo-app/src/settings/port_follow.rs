@@ -444,6 +444,26 @@ impl Settings {
         })
     }
 
+    /// Is the device at `port` one a setting already names: a radio's CAT or PTT port, a keyer, a
+    /// rotator, an amplifier? Judged as [`Self::radio_on`] does; a saved port whose device Nexus
+    /// has never seen counts by its name alone. Reads `present` only; opens nothing.
+    pub fn device_in_use(&self, port: &str, present: &[PresentPort]) -> bool {
+        self.named_ports().iter().any(|(saved, _)| {
+            let Some(was) = self.identity_of(saved) else {
+                return same_port(saved, port);
+            };
+            match refind(was, present) {
+                Refound::At(now) => same_port(&now, port),
+                _ => {
+                    same_port(saved, port)
+                        && present
+                            .iter()
+                            .any(|p| same_port(&p.name, port) && p.identity.as_ref() == Some(was))
+                }
+            }
+        })
+    }
+
     /// Remember the identity of every port setting whose port is here now, and forget the ones no
     /// setting names any more. Reads `present` only; opens nothing. Returns whether the map
     /// changed. An empty `present` (no enumeration, or it failed) says nothing and changes
@@ -628,6 +648,24 @@ mod tests {
         s.ensure_radio_profiles();
         s.sync_active_from_flat();
         s
+    }
+
+    /// Whatever a setting names is no news: the radio, moved or not, and its keyer, rotator and
+    /// amplifier too. Another device on a port Nexus knows is.
+    #[test]
+    fn a_device_a_setting_names_is_in_use() {
+        let mut s = ft891_station();
+        s.rotator_port = "COM9".into();
+        let here = cp2105("COM5", "COM6");
+        assert!(s.device_in_use("COM5", &here), "by its name, never seen");
+        assert!(s.device_in_use("com9", &here));
+        assert!(!s.device_in_use("COM7", &here));
+        s.remember_present_ports(&here);
+        assert!(s.device_in_use("COM5", &here));
+        let moved = cp2105("COM7", "COM8");
+        assert!(s.device_in_use("COM7", &moved));
+        let stranger = [usb("COM5", 0x10C4, 0xEA70, "00FFFFFF", Some(0))];
+        assert!(!s.device_in_use("COM5", &stranger));
     }
 
     /// A radio already set up is known by its device: at its own port, after a renumbering, and

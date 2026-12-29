@@ -49,7 +49,8 @@
 // width check cannot fail and the probe says so instead of passing. And the row sweep's own: the old
 // 22 px row buttons put back (`?control=thin`), which the target-size check must catch by name, the row's
 // padding put back round its buttons (`?control=padded`), which the row-height check must catch, and a row
-// button hidden the way the old rows hid theirs (`?control=blind`), which the blind sweep must catch. And the
+// button hidden the way the old rows hid theirs (`?control=blind`), which the blind sweep must catch, and a row
+// that sends a delete when it is clicked (`?control=clickasks`), which the click check must name. And the
 // dock sweep's: the card's least width in the sheet put out of step with the dock decision
 // (`?control=widecard`), which must squeeze the table beside the card and be caught.
 //
@@ -85,8 +86,12 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 /** What the full card asks the station when the dock shows a contact (a wide window): each a read of that
  *  contact, none a change. A click or a tap on a row may send these and nothing else. */
 const CARD_READS = new Set(['qso_history', 'ask_log', 'log_path_grades', 'contact_path_day'])
-/** How many commands the page has sent that are not one of the docked card's reads. */
-const NOT_READS = `window.__calls().filter((c) => !${JSON.stringify([...CARD_READS])}.includes(c)).length`
+/** What the Logbook asks by itself every 5 s, whatever is clicked (the shared log's state,
+ *  `useSharedLog`): it can fall into any click's window, and is none of the click's asking. */
+const OWN_QUESTION = 'shared_log_overview'
+/** The commands the page has sent that are neither the docked card's reads nor the Logbook's own question. */
+const NOT_READS_LIST = `window.__calls().filter((c) => !${JSON.stringify([...CARD_READS, OWN_QUESTION])}.includes(c))`
+const NOT_READS = `${NOT_READS_LIST}.length`
 
 /** The view's boxes, in window px, and every sideways scroll that could be the page's or the table's. */
 const MEASURE = `(() => {
@@ -385,6 +390,39 @@ async function open(size, query) {
   const at = (id, frac = 0.5) =>
     evaluate(`(() => { const h = document.querySelector('.logbook-row.head > [data-col="${id}"]'); if (!h) return null; const r = h.getBoundingClientRect(); return { x: r.left + r.width * ${frac}, y: r.top + r.height / 2 } })()`)
   return { evaluate, close, mouse, at, call, first: last }
+}
+
+/** A real click on the empty end of the third row's action cell, then a real touch tap mid-row: where
+ *  they landed (`spot`), and what they asked the station for (`asked`) until `wait` ms after the tap. */
+async function clickAndTap(page, wait = 300) {
+  const sent = (await page.evaluate(NOT_READS_LIST)).length
+  const spot = await page.evaluate(`(() => {
+    const rows = [...document.querySelectorAll('.logbook-row:not(.head):not(.placeholder)')]
+    const cell = rows[2]?.querySelector('.log-rowactions')
+    const first = cell?.firstElementChild
+    if (!cell || !first) return null
+    const c = cell.getBoundingClientRect(), f = first.getBoundingClientRect()
+    const x = (c.left + f.left) / 2, y = c.top + c.height / 2
+    if (y > innerHeight) return { below: true }
+    const hit = document.elementFromPoint(x, y)
+    // The tap lands mid-row: Chrome moves a tap that falls within a finger's width of a button
+    // onto that button (touch adjustment), which is right for a VISIBLE one, so a tap beside ✎
+    // edits. What must not happen is a tap on a blank part of the row doing anything.
+    const r = rows[2].getBoundingClientRect()
+    const tx = r.left + r.width / 2
+    const tapHit = document.elementFromPoint(tx, y)
+    return { x, y, tx, gap: +(f.left - c.left).toFixed(1), control: !!hit?.closest('button, select, [role="button"]') || !!tapHit?.closest('button, select, [role="button"]') }
+  })()`)
+  if (!spot || spot.below || spot.gap < 1) return { spot, asked: [] }
+  await page.mouse('mouseMoved', spot.x, spot.y)
+  await page.mouse('mousePressed', spot.x, spot.y)
+  await page.mouse('mouseReleased', spot.x, spot.y)
+  // Apart, so the two are not one double-click (which opens the contact card, as it should).
+  await sleep(700)
+  await page.call('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: spot.tx, y: spot.y }] })
+  await page.call('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await sleep(wait)
+  return { spot, asked: (await page.evaluate(NOT_READS_LIST)).slice(sent) }
 }
 
 let code = 0
@@ -697,38 +735,12 @@ try {
       await shoot(page, name)
 
       // A real click on the empty end of the action cell, then a real touch tap mid-row: nothing is sent.
-      const sent = await page.evaluate('window.__calls().length')
-      const spot = await page.evaluate(`(() => {
-        const rows = [...document.querySelectorAll('.logbook-row:not(.head):not(.placeholder)')]
-        const cell = rows[2]?.querySelector('.log-rowactions')
-        const first = cell?.firstElementChild
-        if (!cell || !first) return null
-        const c = cell.getBoundingClientRect(), f = first.getBoundingClientRect()
-        const x = (c.left + f.left) / 2, y = c.top + c.height / 2
-        if (y > innerHeight) return { below: true }
-        const hit = document.elementFromPoint(x, y)
-        // The tap lands mid-row: Chrome moves a tap that falls within a finger's width of a button
-        // onto that button (touch adjustment), which is right for a VISIBLE one, so a tap beside ✎
-        // edits. What must not happen is a tap on a blank part of the row doing anything.
-        const r = rows[2].getBoundingClientRect()
-        const tx = r.left + r.width / 2
-        const tapHit = document.elementFromPoint(tx, y)
-        return { x, y, tx, gap: +(f.left - c.left).toFixed(1), control: !!hit?.closest('button, select, [role="button"]') || !!tapHit?.closest('button, select, [role="button"]') }
-      })()`)
+      const { spot, asked } = await clickAndTap(page)
       if (spot?.below) console.log(`logbook-probe: ${tag}: no row on screen to click (the toolbar fills the window)`)
       else if (!spot || spot.gap < 1) red(`${tag}: the action cell has no empty end to click (${JSON.stringify(spot)})`)
       else {
         if (spot.control) red(`${tag}: the empty end of the action cell, or the middle of the row, is a control`)
-        await page.mouse('mouseMoved', spot.x, spot.y)
-        await page.mouse('mousePressed', spot.x, spot.y)
-        await page.mouse('mouseReleased', spot.x, spot.y)
-        // Apart, so the two are not one double-click (which opens the contact card, as it should).
-        await sleep(700)
-        await page.call('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: spot.tx, y: spot.y }] })
-        await page.call('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-        await sleep(300)
-        const after = (await page.evaluate('window.__calls()')).slice(sent).filter((c) => !CARD_READS.has(c))
-        if (after.length) red(`${tag}: a click on the empty end of the action cell and a tap mid-row sent ${JSON.stringify(after)}`)
+        if (asked.length) red(`${tag}: a click on the empty end of the action cell and a tap mid-row sent ${JSON.stringify(asked)}`)
       }
 
       // The ⋯ of the LAST row wholly on screen, opened by a real click: the menu must turn to stay
@@ -901,6 +913,21 @@ try {
     code = code || 1
   }
   await blindPage.close()
+
+  // The click check's control: a row that sends a delete when it is clicked, watched for longer than the 5 s
+  // between two of the Logbook's own questions. The check must name the click's and the tap's deletes, and
+  // nothing else, although the Logbook asked its own question meanwhile.
+  const asks = await open(FHD, '?sat=1&zoom=1&control=clickasks')
+  const own = `window.__calls().filter((c) => c === '${OWN_QUESTION}').length`
+  const ownBefore = await asks.evaluate(own)
+  const { asked: caught } = await clickAndTap(asks, 5500)
+  const ownAsked = (await asks.evaluate(own)) - ownBefore
+  console.log(`logbook-probe: CONTROL a row that sends a delete when clicked, window 1920×1080: ${JSON.stringify({ caught, ownAsked })}`)
+  if (JSON.stringify(caught) !== '["delete_qso","delete_qso"]' || ownAsked < 1) {
+    console.error("logbook-probe: CONTROL FAILED — the click check did not name exactly the click's and the tap's deletes, or the Logbook did not ask its own question meanwhile")
+    code = code || 1
+  }
+  await asks.close()
 
   // THE EXPORT TRAY at the comfort floor, in every language, then its control.
   for (const lang of EXPORT_LANGS) {
@@ -1104,7 +1131,7 @@ try {
     code = code || 1
   }
   await ctl.close()
-  if (code === 0) console.log(`logbook-probe: PASS — at ${SIZES.map((s) => s.name).join(', ')} the Logbook spans the window, nothing scrolls sideways at the page, the default table fits, every column scrolls inside the table with its header, a drag moves Notes first without sorting and a click still sorts, each row's ✎ and ⋯ are 32×32 targets 6 px apart inside a row no taller than they are with no row text cut short untold, call, date and time are whole from 1024 px up, nothing invisible in a row is clickable and its empty end sends nothing, the ⋯ menu and its submenu stay in the window with 32 px items and give the keyboard back, beside the docked card the table stands at its useful width and the card takes the rest, at Normal and Larger text the card docks exactly where it fits, its ✕ is in reach however far it is scrolled, closes it and gives the row the keyboard, a 20,000-contact log stays virtualised, the Export tray's made-as and ADIF-for pickers and Export ADIF with its count, and the Filters panel's My call picker, fit the comfort floor in every language, as do Log QSO's Band and Mode lists, which take the keys; the squeezed pickers and lists, the keys pressed elsewhere, the uncapped table beside the card, the card's head let scroll away, the card out of step with the dock decision, the old measure, the old 22 px buttons, the padded 41 px row and a hidden row button were caught`)
+  if (code === 0) console.log(`logbook-probe: PASS — at ${SIZES.map((s) => s.name).join(', ')} the Logbook spans the window, nothing scrolls sideways at the page, the default table fits, every column scrolls inside the table with its header, a drag moves Notes first without sorting and a click still sorts, each row's ✎ and ⋯ are 32×32 targets 6 px apart inside a row no taller than they are with no row text cut short untold, call, date and time are whole from 1024 px up, nothing invisible in a row is clickable and its empty end sends nothing, the ⋯ menu and its submenu stay in the window with 32 px items and give the keyboard back, beside the docked card the table stands at its useful width and the card takes the rest, at Normal and Larger text the card docks exactly where it fits, its ✕ is in reach however far it is scrolled, closes it and gives the row the keyboard, a 20,000-contact log stays virtualised, the Export tray's made-as and ADIF-for pickers and Export ADIF with its count, and the Filters panel's My call picker, fit the comfort floor in every language, as do Log QSO's Band and Mode lists, which take the keys; the squeezed pickers and lists, the keys pressed elsewhere, the uncapped table beside the card, the card's head let scroll away, the card out of step with the dock decision, the old measure, the old 22 px buttons, the padded 41 px row, a hidden row button and a row that sends a delete when clicked were caught`)
   process.exitCode = code
 } finally {
   await browser.stop()

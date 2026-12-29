@@ -231,6 +231,11 @@ impl CatDaemon {
             .filter(|d| d.keyed())
             .map(|d| Box::new(d.keyed_word()) as Box<dyn Fn() -> bool + Send>)
     }
+    /// The last PTT read was answered with what the CI-V daemon or the OmniRig shim last knew, the
+    /// radio having said nothing: no answer to a stop. (Flex and TCI radios tell of every change.)
+    fn ptt_is_from_before(&self) -> bool {
+        self.omni().is_some_and(|d| d.ptt_unread()) || self.native().is_some_and(|d| d.ptt_unread())
+    }
     /// What Nexus's own client (the Flex client or the TCI client) said about the transmitter, once
     /// its session has ended: the latest alarm, read up to the session's last event.
     fn client_alarm(&self) -> Option<String> {
@@ -2993,6 +2998,21 @@ struct DataWatch {
     /// The set came with a dial write that crossed a band: its plain reads may be the band stack.
     void: bool,
 }
+
+/// What the radio's mode reads say of the mode Nexus set, on the FT screens
+/// ([`RadioLoop::watch_for_a_mode_set_at_the_radio`]).
+#[derive(Debug, Default)]
+struct ModeWatch {
+    word: String,
+    /// `Rig::mode_writes` at the last look, and the loop time (ms) it was first seen.
+    writes: u64,
+    since: f64,
+    /// Overs told to write the mode with no read of it since; at [`MODE_DOUBTS`] the reads of this
+    /// link are not believed, which is also how each word starts.
+    doubts: u8,
+}
+/// How often a link that never reads Nexus's mode back is believed that the radio left it.
+const MODE_DOUBTS: u8 = 2;
 
 /// After this many consecutive failures, DATA-mode retries drop their explicit 3 kHz
 /// passband and go filter-agnostic (`M PKTUSB 0`) — the middle rung of the mode-set
@@ -6314,6 +6334,8 @@ struct RadioLoop {
     /// The DATA words this connection's radio has SHOWN it takes (read back as itself, past
     /// Hamlib's cache): latched, never judged again on this connection.
     data_taken: Vec<&'static str>,
+    /// Is the radio still in the mode Nexus set ([`Self::watch_for_a_mode_set_at_the_radio`])?
+    mode_watch: ModeWatch,
     /// Consecutive watches of Nexus's own DATA set that ended on the plain twin with no band
     /// crossing in them ([`Self::judge_data_word`]): two condemn the word.
     data_twin_watches: u8,
@@ -6860,6 +6882,8 @@ struct RadioLoop {
     /// next key exactly as it does after a launch: a knob move sends nothing while receiving, but
     /// every transmission Nexus starts first sets the mode that over needs (the 60 m USB-only
     /// rule and the soundcard CW keyer's DATA submode included). Cleared by any mode Nexus writes.
+    /// On the FT screens a mode set at the radio marks it too, `last_mode` still Nexus's own
+    /// ([`Self::watch_for_a_mode_set_at_the_radio`]).
     mode_adopted_unwritten: bool,
     /// A mode owed from the knob (`mode_adopted_unwritten`) that the radio refused at a key:
     /// handed to the retune ladder (`last_mode` cleared), but only on a tick where nothing of
@@ -7689,6 +7713,7 @@ impl RadioLoop {
             data_watch: None,
             data_seen_writes: u64::MAX,
             data_taken: Vec::new(),
+            mode_watch: ModeWatch::default(),
             data_twin_watches: 0,
             dial_band_crosses: 0,
             data_seen_crosses: 0,
@@ -11216,11 +11241,18 @@ impl RadioLoop {
             .is_some_and(|(at, by)| by != pressed && at.elapsed() < within)
     }
 
-    /// ⛔ A PRESS OF STOP TX ASKED WHETHER THE RADIO IS ON THE AIR, AND GOT NO ANSWER: nobody knows, so
-    /// the screen says the radio has not confirmed that it stopped, until it reads as off. Not of a
-    /// radio that has never said, where every Esc would raise it.
-    fn say_a_press_unanswered(&mut self, engine: &Arc<Mutex<Engine>>) {
-        if std::mem::take(&mut self.stop_asks_ptt) && self.stop_was_pressed && self.reads_ptt {
+    /// ⛔ A STOP ASKED WHETHER THE RADIO IS ON THE AIR, AND GOT NO ANSWER, OR NONE IN TIME: nobody
+    /// knows, and that it was off a moment ago says nothing of now. So the unkey goes out all the
+    /// same, once: sent once too often it does nothing, and it holds nothing up on a radio that is
+    /// switched off. After a press of Stop TX the screen says the radio has not confirmed that it
+    /// stopped, until it reads as off. Not of a radio that has never said, where every Esc would
+    /// raise it.
+    fn unkey_unanswered(&mut self, engine: &Arc<Mutex<Engine>>, rig: &mut Rig) {
+        if !std::mem::take(&mut self.stop_asks_ptt) || !self.reads_ptt {
+            return;
+        }
+        let _ = rig.ptt(false);
+        if self.stop_was_pressed {
             self.key_left_on_said = true;
             tempo_core::applog::warn(
                 "tx",
@@ -12371,11 +12403,107 @@ impl RadioLoop {
         }
     }
 
+    /// ⛔ A MODE SET AT THE RADIO IS TAKEN BACK BEFORE THE NEXT OVER on the FT screens, as WSJT-X
+    /// does, and not before: the hand stands while receiving. Judges one `m` read, `reported`, and
+    /// marks Nexus's mode owed to the next key (`mode_adopted_unwritten`), or no longer owed once
+    /// the radio reads it again. Nothing is read or written for this.
+    ///
+    /// Not every link reads a mode back as it was set, and one that does not must not cost every
+    /// over two more commands. So a link is believed only once it has read this word back, and at
+    /// most [`MODE_DOUBTS`] times in a row without reading it again; the plain twin of a DATA word
+    /// counts as the word on a link that never showed the DATA word itself. The first read after a
+    /// mode write, and any within [`DATA_CACHE_MS`], can be Hamlib's cache. A satellite pass drives
+    /// its own modes.
+    fn watch_for_a_mode_set_at_the_radio(&mut self, writes: u64, now: f64, reported: Option<&str>) {
+        use tempo_app::rig_modes::{data_word, plain_twin};
+        let Some(reported) = reported.map(str::trim).filter(|r| !r.is_empty()) else {
+            return;
+        };
+        let md = self.last_mode.trim();
+        if !self.cur_section_digital
+            || self.sat_pass_engaged
+            || !self.rig_asserted
+            || md.is_empty()
+            || self.cur_md != self.last_mode
+        {
+            return;
+        }
+        let watch = &mut self.mode_watch;
+        if watch.word != md || watch.writes != writes {
+            if watch.word != md {
+                watch.word = md.to_string();
+                watch.doubts = MODE_DOUBTS;
+            }
+            (watch.writes, watch.since) = (writes, now);
+            return;
+        }
+        if now - watch.since < DATA_CACHE_MS {
+            return;
+        }
+        let data = data_word(md);
+        let in_it = reported.eq_ignore_ascii_case(md)
+            || data.is_some_and(|word| {
+                data_word(reported) == data
+                    || (!self.data_taken.contains(&word)
+                        && plain_twin(word).is_some_and(|t| reported.eq_ignore_ascii_case(t)))
+            });
+        if in_it {
+            watch.doubts = 0;
+            self.mode_adopted_unwritten = false;
+        } else if watch.doubts < MODE_DOUBTS && !self.mode_adopted_unwritten {
+            watch.doubts += 1;
+            self.mode_adopted_unwritten = true;
+        }
+    }
+
+    /// The mode the next FT-screen over must write before it keys, if one is owed. ⛔ Never for a
+    /// radio already keyed, by Nexus or by hand.
+    fn owed_mode(&self, rig: &Rig, now: f64) -> Option<crate::slot::OwedMode> {
+        let owed = self.rig_asserted
+            && self.mode_adopted_unwritten
+            && self.cur_section_digital
+            && !self.cur_md.trim().is_empty()
+            && !rig.keyed
+            && !self.station_keyed(now);
+        owed.then(|| crate::slot::OwedMode {
+            mode: self.cur_md.clone(),
+            width: hamlib_mode_width(
+                &self.cur_md,
+                self.applied.rig_model,
+                passband_for(&self.cur_md),
+            ),
+            dial: self.cur_dial,
+            mode_taken: None,
+            dial_taken: false,
+        })
+    }
+
+    /// What the radio answered to an owed mode. A mode it refused goes to the retune ladder at the
+    /// first unkeyed moment, as at any key ([`Self::apply_owed_knob_mode`]); a dial it refused
+    /// leaves both owed.
+    fn settle_owed_mode(&mut self, owed: Option<crate::slot::OwedMode>) {
+        let Some(owed) = owed else { return };
+        match owed.mode_taken {
+            None => {}
+            Some(false) => self.knob_mode_refused = Some(owed.mode),
+            Some(true) => {
+                self.last_mode = owed.mode;
+                if owed.dial_taken {
+                    self.mode_adopted_unwritten = false;
+                }
+                if owed.dial_taken && owed.dial != 0 {
+                    self.last_dial = owed.dial;
+                }
+            }
+        }
+    }
+
     /// A new connection: nothing it showed about the DATA word carries over.
     fn forget_data_judgement(&mut self) {
         self.data_watch = None;
         self.data_seen_writes = u64::MAX;
         self.data_taken.clear();
+        self.mode_watch = ModeWatch::default();
         self.data_twin_watches = 0;
         self.data_reset_owed = None;
         self.data_verdict_owed = None;
@@ -15332,8 +15460,12 @@ impl RadioLoop {
         let tick_mono = self.mono_now(now);
         let tick_began = Instant::now();
 
-        // From here on a stop does not wait for a radio that does not answer (`rig::StopWait`).
-        rig.begin_pass(rig.keyed || self.station_keyed(now) || now < self.cw_busy_until);
+        // From here on a stop does not wait for a radio that does not answer (`rig::StopWait`). One that
+        // leaves its PTT read unanswered may be on the air as well ([`Self::unkey_unanswered`]).
+        let unanswered = self.reads_ptt && self.ptt_unanswered_since.is_some();
+        rig.begin_pass(
+            rig.keyed || unanswered || self.station_keyed(now) || now < self.cw_busy_until,
+        );
 
         // Anything the last tick, or the operator since, has set going stops the S-meter's own
         // reader before this tick does any of its work.
@@ -18864,6 +18996,8 @@ impl RadioLoop {
                             self.levels_mode_read(m.as_deref());
                             if !rig.keyed {
                                 self.judge_data_word(rig.mode_writes, now, m.as_deref());
+                                let writes = rig.mode_writes;
+                                self.watch_for_a_mode_set_at_the_radio(writes, now, m.as_deref());
                             }
                             // THE NATIVE CI-V DAEMON'S WIDTH IS ITS OWN VERB (`1A 03`), never `m`'s
                             // passband: `m` answers 0 there on purpose, so a client's `M PKTUSB
@@ -22902,6 +23036,10 @@ impl RadioLoop {
                 let job = {
                     let mut eng = engine_lock(engine);
                     eng.note_stops();
+                    if !self.sstv_power_seen && eng.picture_has_its_own_power() {
+                        // Tried once for each picture: one answer missed is no refusal for the next.
+                        self.rf_power_giveup = None;
+                    }
                     if self.radio_left() {
                         None // the picture waits for the radio just changed to
                     } else if eng.sstv_sending()
@@ -24212,7 +24350,7 @@ impl RadioLoop {
             // say nothing new. A lost poll keeps the last belief (no flapping); a CAT
             // trip clears it below with the meters.
             if !keyed_now && self.cat_ok == Some(false) {
-                self.say_a_press_unanswered(engine); // with the link down nothing is asked
+                self.unkey_unanswered(engine, rig); // with the link down nothing is asked
             }
             if !keyed_now && self.cat_ok != Some(false) {
                 // FIVE TIMES A SECOND WHILE A PASS IS UP (see SAT_PASS_PTT_POLL_MS).
@@ -24249,6 +24387,9 @@ impl RadioLoop {
                     self.ptt_unasked &= self.cat_hold_active;
                     let remote_read = self.remote_read(engine);
                     let ptt_read = rig.read_ptt();
+                    // The radio's own word, and of now: a stop goes by nothing less.
+                    let heard = ptt_read.is_some()
+                        && !(self.rigctld_proc.as_ref()).is_some_and(CatDaemon::ptt_is_from_before);
                     if ptt_read == Some(false) {
                         let radio = self.link_in_hand(engine, rig).0;
                         self.voice_mem_over(radio);
@@ -24262,8 +24403,8 @@ impl RadioLoop {
                     // the idle self-heal below, in this tick and until the radio takes it.
                     let stop_ends_it = self.stop_asks_ptt
                         && (ptt_read == Some(true) || (ptt_read.is_none() && self.keyed_unread));
-                    if ptt_read.is_none() && !stop_ends_it {
-                        self.say_a_press_unanswered(engine);
+                    if !heard && !stop_ends_it {
+                        self.unkey_unanswered(engine, rig);
                         if self.key_left_on_said {
                             // Up again if another line had the place.
                             self.say_unkey_unconfirmed(
@@ -24301,11 +24442,11 @@ impl RadioLoop {
                             self.cw_ended_watch
                                 .take_if(|until| *until <= Instant::now());
                         }
-                        if self.key_left_on_said {
+                        if self.key_left_on_said && heard {
                             self.take_down_left_on(&mut engine_lock(engine));
                         }
                     }
-                    self.reads_ptt |= ptt_read.is_some();
+                    self.reads_ptt |= heard;
                     engine_lock(engine).remote_observe_ptt(remote_read.as_ref(), ptt_read);
                     if let Some(on) = ptt_read {
                         // Two different facts, two different verbs, and the
@@ -26136,20 +26277,26 @@ impl RadioLoop {
                         // The RX dial, before Split Operation moves it, for `boundary_keyed`.
                         let dial_hz = eng.settings().dial_hz();
                         self.fake_it_write_back_before_key(rig, now);
+                        let mut owed = self.owed_mode(rig, now);
+                        // The radio's mode, if it was moved by hand, then
                         // Split Operation: the engine reduced this over's audio —
                         // move the TX dial before the carrier keys (same as the
                         // boundary path).
-                        let split = crate::slot::apply_tx_dial_shift(
+                        let split = crate::slot::apply_mode_and_tx_dial_shift(
                             &mut eng,
                             rig,
                             &mut self.fake_it_split,
                             stops,
+                            owed.as_mut(),
                         );
+                        self.settle_owed_mode(owed);
                         self.hold_fake_it_restore(split.fake_it_restore, split.fake_it_tx_dial);
                         if split.rig_split_engaged {
                             self.hold_rig_split(dial_hz);
                         }
-                        self.ensure_commanded(rig); // read-only launch: assert before key
+                        if !self.rig_asserted {
+                            self.ensure_commanded(rig); // read-only launch: assert before key
+                        }
                         self.publish_tx_intent_now(); // before keying
                         let held = self.holds_tx();
                         let asked = Instant::now();
@@ -27305,15 +27452,15 @@ impl RadioLoop {
         // on EVERY boundary including pure-RX monitoring, and an unarmed boundary must stay
         // read-only — asserting only when armed keeps "command on key-up" true while never
         // commanding a rig the operator is merely listening to.
-        // A mode taken from a move made at the radio (`mode_adopted_unwritten`) is owed to the
-        // next over, not to every armed boundary: those run on every screen, Phone and CW
-        // receiving included, and writing it there would be the knob move sending a mode after
-        // all. Here it is written only on this station's own TX period on the FT screens; every
-        // other over writes it at its own key.
+        // A mode moved at the radio (`mode_adopted_unwritten`) is owed to the next over, not to
+        // every armed boundary: those run on every screen, Phone and CW receiving included, and
+        // with nothing to send, and writing it there would be the knob move sending a mode after
+        // all. On the FT screens the slot core writes it once it has an over to key
+        // (`slot::apply_mode_and_tx_dial_shift`); every other over writes it at its own key.
         let owed_only_from_the_knob = self.rig_asserted && self.mode_adopted_unwritten;
         let may_key_an_ft_over =
             self.cur_section_digital && slot.is_multiple_of(2) == eng.tx_even();
-        if eng.tx_enabled() && (!owed_only_from_the_knob || may_key_an_ft_over) {
+        if eng.tx_enabled() && !owed_only_from_the_knob {
             self.ensure_commanded(rig);
         }
         // A slot over must not key on a rig the loop doesn't own ([`Self::may_key`]) — during
@@ -27341,6 +27488,7 @@ impl RadioLoop {
             self.fake_it_write_back_before_key(rig, now);
         }
         let held = self.holds_tx();
+        let mut owed = self.owed_mode(rig, now);
         let asked = Instant::now();
         // A slot over is Nexus's own audio: never the SDR program's microphone on TCI.
         self.mark_tci_nexus_key(true);
@@ -27359,7 +27507,9 @@ impl RadioLoop {
             prebuilt,
             held,
             stops,
+            owed.as_mut(),
         );
+        self.settle_owed_mode(owed);
         self.mark_tci_nexus_key(false);
         self.explain_flex_refusal(eng, asked);
         if armed && !eng.tx_enabled() {
@@ -31180,6 +31330,7 @@ mod tests {
     mod stale_audio;
     mod stop_during_build;
     mod stop_ends_what_it_sees;
+    mod stop_on_an_old_answer;
     mod stop_order;
     #[cfg(all(target_os = "linux", feature = "serial"))]
     mod stop_radio_gone;
@@ -47013,8 +47164,8 @@ mod tests {
             String::from_utf8_lossy(&out.stderr)
         );
         assert!(
-            shown.contains("running 1 test"),
-            "control: the child ran no test, so it proved nothing:\n{shown}"
+            shown.contains("1 passed"),
+            "control: the child passed no test, so it proved nothing:\n{shown}"
         );
         assert!(out.status.success(), "the child failed:\n{shown}");
         let log = std::fs::read_to_string(&path).unwrap_or_default();
@@ -55949,8 +56100,8 @@ mod tests {
         let shown = std::fs::read_to_string(&said).unwrap_or_default();
         let _ = std::fs::remove_dir_all(&dir);
         assert!(
-            shown.contains("running 1 test"),
-            "control: the child ran no test, so it proved nothing:\n{shown}"
+            shown.contains("1 passed"),
+            "control: the child passed no test, so it proved nothing:\n{shown}"
         );
         assert!(status.success(), "the child failed:\n{shown}");
     }

@@ -51,6 +51,7 @@ vi.mock('../api', () => {
     qrzPushQso: noop(), clublogPushQso: noop(), hrdlogPushQso: noop(), wrlPushQso: noop(),
     qsoHistory: vi.fn(async () => []), undoQsoChange: noop(), openQrzPage: noop(),
     getSettings: noop(), downloadLotwReport: noop(), downloadEqslReport: noop(), syncQrz: noop(),
+    getConnectionLog: noop(),
   }
 })
 vi.mock('../toast', () => ({
@@ -554,6 +555,86 @@ describe('Download confirmations (#348)', () => {
     await act(async () => finish({ newlyConfirmedAny: 0, newlyConfirmed: 0, newlyCredited: 0 }))
     await waitFor(() => expect(all().disabled).toBe(false))
     expect(api.downloadLotwReport).toHaveBeenCalledTimes(2)
+  })
+
+  const NOW = Math.floor(Date.now() / 1000)
+  const line = (message: string, tsUnix = NOW + 60, connector = 'LoTW') => ({ tsUnix, connector, level: 'info', message })
+  /** Fetch LoTW pressed, with LoTW still sending; `poll` is the tray's next look at the Connections log. */
+  const fetchingLotw = async (run: (poll: () => Promise<void>, finish: () => Promise<void>) => Promise<void>) => {
+    let end: (v: unknown) => void = () => {}
+    vi.mocked(api.downloadLotwReport).mockReset().mockImplementation(() => new Promise((r) => (end = r)) as never)
+    const finish = () => act(async () => end({ newlyConfirmedAny: 0, newlyConfirmed: 0, newlyCredited: 0 }))
+    await mountedSync()
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    try {
+      await act(async () => vi.advanceTimersByTime(60_000))
+      expect(api.getConnectionLog, 'no download, no question').not.toHaveBeenCalled()
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: t('logbook.fetchLotw.label') })))
+      await run(() => act(async () => void vi.advanceTimersByTime(5_000)), finish)
+    } finally {
+      await finish()
+      vi.useRealTimers()
+    }
+  }
+  const says = () => document.querySelector('.log-tray-says')?.textContent ?? null
+
+  it('while LoTW sends, the tray says how much has arrived, and nothing once it is over', async () => {
+    vi.mocked(api.getConnectionLog).mockReset().mockResolvedValue([
+      line('not this one', NOW + 60, 'eQSL'),
+      line('still arriving from LoTW: 6.6 MB so far'),
+      line('an older line'),
+    ])
+    await fetchingLotw(async (poll, finish) => {
+      await poll()
+      expect(says()).toBe('still arriving from LoTW: 6.6 MB so far')
+      await finish()
+      expect(says()).toBeNull()
+    })
+  })
+
+  it('before LoTW has sent anything the tray does not repeat what an earlier download said', async () => {
+    vi.mocked(api.getConnectionLog).mockReset().mockResolvedValue([
+      line('LoTW did not accept your username or password.', NOW - 60),
+      line('sync OK — 3 newly confirmed, 0 credited, 0 promoted', NOW - 600),
+    ])
+    await fetchingLotw(async (poll) => {
+      await poll()
+      expect(api.getConnectionLog, 'control: it looked').toHaveBeenCalled()
+      expect(says()).toBeNull()
+    })
+  })
+
+  it('the line goes when somebody starts watching this screen from away', async () => {
+    vi.mocked(api.getConnectionLog)
+      .mockReset()
+      .mockResolvedValueOnce([line('still arriving from LoTW: 6.6 MB so far')])
+      .mockRejectedValue('kept to the station')
+    await fetchingLotw(async (poll) => {
+      await poll()
+      expect(says(), 'control: it stood there').toBe('still arriving from LoTW: 6.6 MB so far')
+      await poll()
+      expect(says()).toBeNull()
+    })
+  })
+
+  it('a screen reader hears that a download runs once, and its end once, never the megabytes', async () => {
+    let mb = 0
+    vi.mocked(api.getConnectionLog).mockReset().mockImplementation(async () => [line(`still arriving from LoTW: ${++mb}.0 MB so far`)])
+    vi.mocked(pushToast).mockClear()
+    const LIVE = '[role="status"], [role="alert"], [role="log"], [aria-live]'
+    const heard = () => [...document.querySelectorAll('.log-tray')].flatMap((el) => [...el.querySelectorAll(LIVE)]).map((el) => el.textContent)
+    await fetchingLotw(async (poll, finish) => {
+      for (const n of [1, 2, 3]) {
+        await poll()
+        expect(says(), 'control: the line changed').toBe(`still arriving from LoTW: ${n}.0 MB so far`)
+        expect(document.querySelector('.log-tray-says')!.closest(LIVE), 'the megabytes are read aloud').toBeNull()
+        expect(heard()).toEqual([t('logbook.confirmations.all.busy')])
+      }
+      expect(pushToast).not.toHaveBeenCalled()
+      await finish()
+      expect(heard(), 'the region stays, with nothing to say').toEqual([''])
+      expect(pushToast, 'the end is the toast').toHaveBeenCalledTimes(1)
+    })
   })
 
   it('with none set up, says where to set one up and asks nothing', async () => {

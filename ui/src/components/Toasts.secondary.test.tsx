@@ -33,6 +33,15 @@ describe('a toast with a second action', () => {
     await waitFor(() => expect(screen.queryByText('two buttons')).toBeNull())
   })
 
+  it('a third button runs its own action and closes the toast', async () => {
+    const third = vi.fn()
+    render(<Toasts />)
+    ids.push(pushToast('three buttons', 'info', 0, { action: () => {}, actionLabel: 'Go', secondaryAction: () => {}, secondaryLabel: 'Later', tertiaryAction: third, tertiaryLabel: 'Never' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Never' }))
+    expect(third).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(screen.queryByText('three buttons')).toBeNull())
+  })
+
   it('a toast with no second action draws no second button', async () => {
     render(<Toasts />)
     ids.push(pushToast('one button', 'info', 0, { action: () => {}, actionLabel: 'Go' }))

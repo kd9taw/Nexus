@@ -232,7 +232,7 @@ export function Toasts() {
           // file confirmations) queue politely (background) so they never talk
           // over the operator mid-exchange.
           type={toast.kind === 'error' || toast.prominent ? 'foreground' : 'background'}
-          className={`ui-toast ${KIND_CLASS[toast.kind]}${toast.prominent ? ' prominent' : ''}`}
+          className={`ui-toast ${KIND_CLASS[toast.kind]}${toast.prominent ? ' prominent' : ''}${toast.tertiaryLabel ? ' button-row' : ''}`}
           open
           onOpenChange={(o) => {
             if (!o && !held.current.has(toast.id)) dismissToast(toast.id)
@@ -305,6 +305,20 @@ export function Toasts() {
                 }}
               >
                 {toast.secondaryLabel}
+              </button>
+            </RToast.Action>
+          )}
+          {toast.tertiaryAction && toast.tertiaryLabel && (
+            <RToast.Action asChild altText={toast.tertiaryLabel}>
+              <button
+                type="button"
+                className="ui-toast-action ui-toast-secondary"
+                onClick={() => {
+                  toast.tertiaryAction?.()
+                  dismissToast(toast.id)
+                }}
+              >
+                {toast.tertiaryLabel}
               </button>
             </RToast.Action>
           )}

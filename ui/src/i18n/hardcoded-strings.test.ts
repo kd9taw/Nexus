@@ -345,6 +345,7 @@ const MIGRATED = [
   // Report a problem: born migrated.
   'components/ReportProblemDialog.tsx',
   'useCrashReportNotice.ts',
+  'usePlugInMessage.ts',
   'components/BoardTagPicker.tsx',
   'components/BoardOffer.tsx',
   'components/CallStatsPane.tsx',
@@ -721,6 +722,7 @@ const MIGRATED = [
   'components/SetupWizard.tsx',
   // The words of a detected USB device, for the wizard and Settings both.
   'components/detectedRigs.tsx',
+  'components/QuietUsbDevices.tsx',
   // Batch 14 (2026-08-19) — the Connect board with its pane grid, the Tempo conversation,
   // and APRS. The densest CONCATENATION surface in the tree: `paneFormat.ts`'s Basic lines
   // and APRS's two health chips were sentences assembled from conditional fragments, and

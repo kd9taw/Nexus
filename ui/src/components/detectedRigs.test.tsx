@@ -230,6 +230,56 @@ describe('a detected USB device, as the operator reads it', () => {
   })
 })
 
+// SENT HERE BY THE MESSAGE a radio plugged in raises (usePlugInMessage), and a list that renews itself.
+describe('a radio plugged in', () => {
+  let plugged: () => void = () => {}
+  beforeEach(() => {
+    vi.stubGlobal('__TAURI__', { event: { listen: async (_: string, fn: () => void) => ((plugged = fn), () => {}) } })
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('Set it up opens the Setup wizard on the rig step with that device filled in', async () => {
+    list('FTDX10')
+    const cat = found.find((r) => r.civSide)!.portName
+    render(
+      <SetupWizard settings={structuredClone(station) as never} onApply={onApply} onTestCat={onTestCat as never} onProveTx={onProveTx} onSkip={vi.fn()} plugIn={{ port: cat }} />,
+    )
+    const row = await waitFor(() => document.querySelector('.wizard-detect-row.sel') ?? expect.fail('no row is taken'))
+    expect(flat(row)).toContain(cat)
+    for (const f of [onApply, onTestCat, api.get('probeCatPorts')]) expect(f).not.toHaveBeenCalled()
+  })
+
+  for (const [name, open, rows] of [
+    ['the Setup wizard', openWizard, '.wizard-detect-row'],
+    ['Settings', openSettings, '.rig-detect'],
+  ] as const) {
+    it(`${name}: the open list renews itself`, async () => {
+      await open()
+      await waitFor(() => expect(document.querySelectorAll(rows)).toHaveLength(0))
+      list('FTDX10')
+      plugged()
+      await waitFor(() => expect(document.querySelectorAll(rows)).toHaveLength(1))
+    })
+  }
+
+  it('Settings lists the devices Nexus does not ask about, and Ask again takes one back', async () => {
+    let quiet = [{ row: 1, name: 'Yaesu', port: 'COM5' }, { row: 2, name: '', port: 'COM9' }]
+    api.get('quietUsbDevices').mockImplementation(async () => quiet)
+    api.get('askAgainAboutUsbDevice').mockImplementation(async (row: number) => (quiet = quiet.filter((q) => q.row !== row)))
+    try {
+      await openSettings()
+      const group = await screen.findByRole('group', { name: /does not ask about/ })
+      expect(within(group).getAllByRole('listitem').map(flat)).toEqual(['Yaesu on COM5Ask again', 'serial cable on COM9Ask again'])
+      fireEvent.click(within(group).getByRole('button', { name: 'Ask again about Yaesu on COM5' }))
+      await waitFor(() => expect(within(group).getAllByRole('listitem')).toHaveLength(1))
+      fireEvent.click(within(group).getByRole('button', { name: /Ask again/ }))
+      await waitFor(() => expect(screen.queryByRole('group', { name: /does not ask about/ })).toBeNull())
+    } finally {
+      api.get('quietUsbDevices').mockImplementation(async () => null)
+    }
+  })
+})
+
 // A ROW WHOSE MODEL USB DOES NOT TELL. The click fills in its port and asks for the model. It never
 // starts Auto-test, which opens every USB port, a radio's keying port too.
 const BARE = 'a bare CP2102 cable'

@@ -526,6 +526,24 @@ html {
 .ui-toast-action:hover {
   filter: brightness(1.12);
 }
+/* Three buttons do not fit beside a message: they stand in a row under it, and × stays at its end. */
+.ui-toast.button-row {
+  flex-wrap: wrap;
+  /* Tight, so the row stays one row beside the column's scrollbar too. */
+  column-gap: var(--space-1);
+}
+.ui-toast.button-row .ui-toast-msg {
+  flex-basis: calc(100% - 40px);
+}
+.ui-toast.button-row .ui-toast-action {
+  order: 1;
+  padding-inline: var(--space-1);
+}
+.ui-toast.button-row .ui-toast-secondary {
+  background: none;
+  border-color: var(--border);
+  color: var(--text);
+}
 /* Slide + fade in so a new toast catches the eye (Radix sets data-state). */
 @keyframes ui-toast-in {
   from {

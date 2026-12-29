@@ -4921,12 +4921,12 @@ impl Rig {
         self.last_look()?;
         self.cat(&format!("\\send_voice_mem {ch}\n"))
     }
-    /// Abort a voice-memory playback in progress. While rigctld holds the line it goes out all the
-    /// same, as [`Self::stop_morse`] does.
+    /// Abort a voice-memory playback in progress. While rigctld holds the line, or still owes the
+    /// answer to the unkey sent ahead of this, it goes out all the same, as [`Self::stop_morse`] does.
     pub fn stop_voice_mem(&mut self) -> std::io::Result<()> {
         self.hold_smeter_reader();
         let line = "\\stop_voice_mem\n";
-        if self.control.is_some() && self.line_is_held() {
+        if self.control.is_some() && (self.line_is_held() || self.owed_replies > 0) {
             let reply = self.command_lines(line, Some(0), None, 1, true, true)?;
             return Self::cat_reply(line, &reply);
         }

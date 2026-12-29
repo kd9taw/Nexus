@@ -8,7 +8,7 @@
 use serde_json::{json, Value};
 use tempo_audio::ports::UsbPort;
 use tempo_audio::rigmodels::rig_model_name;
-use tempo_audio::usbrig::{detect_rigs, usb_report, DetectedRig, HostOs};
+use tempo_audio::usbrig::{detect_rigs, usb_devices, usb_report, DetectedRig, HostOs};
 
 fn cases() -> Vec<Value> {
     serde_json::from_str(include_str!("fixtures/usb-lists.json")).expect("the fixture is JSON")
@@ -96,6 +96,69 @@ fn every_list_of_usb_devices_gives_the_facts_written_beside_it() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// One radio is one device, however many ports it has, and so gets one message. A list whose
+/// sentences cannot pair the ports of two equal radios counts them by what tells them apart.
+#[test]
+fn the_ports_of_one_radio_are_one_device() {
+    let mut several = 0;
+    for case in cases() {
+        let ports = ports(&case);
+        let found = usb_devices(&ports);
+        let says = case["says"].as_array().expect("says").len();
+        let want = match ports
+            .iter()
+            .filter(|p| p.vid == 0x10C4 && p.pid == 0xEA70)
+            .count()
+        {
+            4 if ports.iter().all(|p| p.serial == ports[0].serial) => {
+                if ports[0].serial.is_empty() {
+                    2
+                } else {
+                    1
+                }
+            }
+            _ => says,
+        };
+        assert_eq!(found.len(), want, "{}: {found:?}", case["id"]);
+        let mut all: Vec<usize> = found.iter().flat_map(|(_, of)| of.clone()).collect();
+        all.sort_unstable();
+        assert_eq!(all, (0..ports.len()).collect::<Vec<_>>(), "{}", case["id"]);
+        several += usize::from(ports.len() > found.len());
+    }
+    assert!(several > 15, "{several}");
+}
+
+/// An answer about a device is found again by its own serial number wherever it is plugged in; a
+/// device without one is the one on that port, so its twin on another port is still asked about.
+#[test]
+fn a_device_is_known_again_by_its_serial_number_or_by_its_port() {
+    let id = |port: &str, serial: &str| {
+        let mut p = one("CP2102 USB to UART Bridge Controller", serial);
+        p.port_name = port.into();
+        usb_devices(&[p])[0].0.clone()
+    };
+    assert_eq!(id("COM5", "8A3F11"), id("COM9", "8A3F11"));
+    assert_ne!(id("COM5", "8A3F11"), id("COM5", "8A3F12"));
+    for none in ["", "0001", "6"] {
+        assert_eq!(id("COM5", none), id("COM5", none));
+        assert_ne!(id("COM5", none), id("COM9", none), "{none:?}");
+    }
+}
+
+/// Only what may be a radio is asked about: a board or a phone that names itself is not.
+#[test]
+fn a_device_that_calls_itself_something_else_is_not_taken_for_a_radio() {
+    let mut other = Vec::new();
+    for case in cases() {
+        for r in detect_rigs(&ports(&case), &[], &[], system(&case)) {
+            if !r.may_be_a_radio() {
+                other.push(r.product);
+            }
+        }
+    }
+    assert_eq!(other, ["Arduino Uno", "SAMSUNG_Android"]);
 }
 
 /// A sentence calls a radio by the name our own list gives the model that is filled in.
