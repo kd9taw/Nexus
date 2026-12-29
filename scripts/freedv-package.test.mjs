@@ -141,7 +141,7 @@ test('each build script stages the helper before the bundler runs, and looks in 
   // is not byte for byte the built one: linuxdeploy writes a library path into it.
   const linux = code('scripts/build-linux.sh');
   assert.match(linux, /check-freedv-package\.sh" "\$debdir" "\$REPO\/src-tauri\/resources\/freedv\/nexus-freedv"\n/);
-  assert.match(linux, /check-freedv-package\.sh" "\$work\/squashfs-root"\n/);
+  assert.match(linux, /check-freedv-package\.sh" "\$work\/final\/squashfs-root"\n/);
   // The Raspberry Pi's come out of the same script.
   assert.match(code('scripts/Dockerfile.pi'), /\.\/scripts\/build-linux\.sh/);
   assert.match(code('scripts/deb-install-test.sh'), /"\$freedv" --version/);

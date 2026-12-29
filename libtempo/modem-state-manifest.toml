@@ -1871,7 +1871,7 @@ file = "four2a.f90"
 line = 29
 class = 2
 size_bytes = 16800
-reason = "integer*8(NPMAX=2100), explicit SAVE :33. WRITTEN once per new plan at :76-82 (sfftw_plan_*); READ at :96 (sfftw_execute). It is a content-addressed memo table keyed on (nfft,isign,iform,nloc=loc(a)) — the key INCLUDES the buffer address, so an entry can only ever be reused for the exact buffer its plan was baked to. No signal data lives here; entries are immutable once created. Shareable. THREE CAVEATS: (1) the guarding !$omp critical(four2a_setup) is INERT — libtempo/CMakeLists.txt:65 sets only -fallow-argument-mismatch -ffree-line-length-none, no -fopenmp — so two chains in two OS threads race on the nplan slot allocation and can execute a foreign plan pointer; wrap four2a in a mutex. (2) nplan never resets (the :999 destroy path needs nfft<0 and NO caller in the tree ever passes it), so plan count only grows and two chains roughly double it against the hard `stop 'Too many FFTW plans requested.'` at :49. (3) Do not per-chain-copy this: FFTW plan handles are heap objects; duplicating the table is harmless but pointless."
+reason = "integer*8(NPMAX=2100), explicit SAVE :33. WRITTEN once per new plan at :76-82 (sfftw_plan_*); READ at :96 (sfftw_execute). It is a content-addressed memo table keyed on (nfft,isign,iform,nloc=loc(a)) — the key INCLUDES the buffer address, so an entry can only ever be reused for the exact buffer its plan was baked to. No signal data lives here; entries are immutable once created. Shareable. THREE CAVEATS: (1) the guarding !$omp critical(four2a_setup) is INERT — libtempo/CMakeLists.txt:65 sets only -fallow-argument-mismatch -ffree-line-length-none, no -fopenmp — so two chains in two OS threads race on the nplan slot allocation and can execute a foreign plan pointer; wrap four2a in a mutex. (2) nplan resets only on the :999 destroy path (nfft<0), and its one caller is fst4_decode_frame (fst4_cabi.f90), before each FST4/FST4W decode, because that decoder's FFT arrays are allocated per call and each new address is a new plan; between two such decodes the count only grows, against the hard `stop 'Too many FFTW plans requested.'` at :49. The drop frees plans of every mode, so it is safe only under MODEM_LOCK. (3) Do not per-chain-copy this: FFTW plan handles are heap objects; duplicating the table is harmless but pointless."
 
 [[symbol]]
 name = "nn"
@@ -1911,7 +1911,7 @@ file = "four2a.f90"
 line = 31
 class = 2
 size_bytes = 4
-reason = "DATA nplan/0/ plus explicit SAVE :33. Written :52 (nplan=nplan+1) and :110 (reset to 0 — DEAD, requires nfft<0 and no caller in the tree passes it). Read :41,:102. A shared monotone allocator index, not chain data; sharing is correct and per-chain copies would only waste plans. Unsynchronised without -fopenmp — this is the specific word two threads will corrupt."
+reason = "DATA nplan/0/ plus explicit SAVE :33. Written :52 (nplan=nplan+1) and :110 (reset to 0 — requires nfft<0, which only fst4_decode_frame in fst4_cabi.f90 passes, before each FST4/FST4W decode). Read :41,:102. A shared monotone allocator index, not chain data; sharing is correct and per-chain copies would only waste plans. Unsynchronised without -fopenmp — this is the specific word two threads will corrupt."
 
 [[symbol]]
 name = "npatience (COMMON /patience/)"
@@ -5768,9 +5768,10 @@ sizes_corrected = "osd174_91 /boxes/ 0->2160004 total; encode174_91(+_nocrc) gen
 #   4. `ft8_a7`'s -99.0 end-of-list sentinel is READ at ft8_cabi.f90:353 but NEVER WRITTEN
 #      anywhere (the roll zeroes to 0.0). The replay loop is bounded solely by ndec, which is
 #      why msg0/f0/dt0/ndec must move as one atomic unit.
-#   5. `four2a.f90` never resets nplan (the destroy path needs nfft<0 and no caller passes it),
-#      so FFTW plans only accumulate toward the hard `stop 'Too many FFTW plans requested.'` at
-#      :49 - and two chains roughly double the rate of approach.
+#   5. `four2a.f90` resets nplan only on its destroy path (nfft<0), and only fst4_decode_frame
+#      passes that, before each FST4/FST4W decode. Between two such decodes FFTW plans only
+#      accumulate toward the hard `stop 'Too many FFTW plans requested.'` at :49 - and two chains
+#      roughly double the rate of approach.
 #   6. `ft8/get_spectrum_baseline.f90:4 NF` is 93 where its own comment's formula gives 92,
 #      which is why the j-loop must exit early and column 93 of `s` is never written. Harmless
 #      today; it is a trap for anyone who 'fixes' the loop.
