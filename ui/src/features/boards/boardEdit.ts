@@ -443,19 +443,23 @@ export function addWidget(board: Board, widget: string, ctx: EditContext, region
   return gated(region === 'head' ? { ...board, head: next } : { ...board, layouts: next }, ctx, board)
 }
 
-/** Take a widget off a board, at every size and in both regions, by its key (its id, for a widget that stands
- *  once). Its cell closes up where it stood alone, and its options go with it. */
+/** Take a widget off a board, at every size and in both regions, by its key, or by its id for a widget that stands
+ *  once: that one goes whatever key each size keeps it under (FT's callsign card has one of its own where it is one
+ *  line, ftBoards `withExtras`). Its cell closes up where it stood alone, and its options go with it. */
 export function removeWidget(board: Board, key: string, ctx: EditContext): EditResult {
-  const item = allItems(board).find((i) => i.key === key)
+  const on = allItems(board)
+  const once = (i: BoardItem) => !ctx.catalog.get(i.widget)?.multiple
+  const item = on.find((i) => i.key === key) ?? on.find((i) => i.widget === key && once(i))
   if (!item) return { ok: false, reason: 'missing' }
   if (ctx.catalog.get(item.widget)?.permanent || ctx.catalog.get(item.widget)?.fixed) return { ok: false, reason: 'permanent' }
+  const goes = (i: BoardItem) => (once(item) ? i.widget === item.widget : i.key === key)
   const without = (r: Partial<Record<BoardTier, BoardLayout>>) => {
     const out: Partial<Record<BoardTier, BoardLayout>> = {}
     for (const t of BOARD_TIERS) {
       const l = r[t]
       if (!l) continue
       const cells = l.cells
-        .map((c) => ({ ...c, items: c.items.filter((i) => i.key !== key) }))
+        .map((c) => ({ ...c, items: c.items.filter((i) => !goes(i)) }))
         .filter((c) => c.items.length > 0)
         .map((c) => (c.tabs && c.items.length < 2 ? (({ tabs: _tabs, ...rest }) => rest)(c) : c))
       out[t] = { ...l, cells }
@@ -464,8 +468,9 @@ export function removeWidget(board: Board, key: string, ctx: EditContext): EditR
   }
   const next: Board = { ...board, layouts: without(board.layouts) }
   if (board.head) next.head = without(board.head)
-  if (board.settings && key in board.settings) {
-    const { [key]: _gone, ...rest } = board.settings
+  if (board.settings) {
+    const gone = new Set(on.filter(goes).map((i) => i.key))
+    const rest = Object.fromEntries(Object.entries(board.settings).filter(([k]) => !gone.has(k)))
     if (Object.keys(rest).length > 0) next.settings = rest
     else delete next.settings
   }

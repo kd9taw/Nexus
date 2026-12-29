@@ -47,6 +47,8 @@ fn report_on_its_way(s: &FlexScene, late: u64) -> bool {
 
 /// Back in RTTY with the radio reporting it, on the other dial than `mhz`, and every report of an
 /// earlier order in: one still on its way would answer for the order the next key waits on.
+/// ⚠️ Nexus takes it so today and keys before the radio has reported the new dial: a known fault
+/// of Nexus, not of the radio, that no test here meets.
 fn at_rest(s: &mut FlexScene, mhz: f64, late: u64) {
     let other = if mhz == 14.085 { 14.080 } else { 14.085 };
     {

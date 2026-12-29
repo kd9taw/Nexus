@@ -132,6 +132,26 @@ describe('removeWidget: a tick taken off', () => {
     expect(JSON.stringify(b)).toBe(before)
   })
 
+  it('a widget that stands once goes at every size, whatever key it has at each, asked for by its id or by either key', () => {
+    // One size keeps F1 under a key of its own, as FT's one-line callsign card is kept at one width class.
+    const mixed = (sizes: ('xs' | 'lg')[]) => {
+      const b = board()
+      for (const t of sizes) b.layouts[t] = { ...b.layouts[t]!, cells: b.layouts[t]!.cells.map((c) => ({ ...c, items: c.items.map((i) => (i.key === F1 ? { ...i, key: 'f1Line' } : i)) })) }
+      return valid({ ...b, settings: { ...b.settings, f1Line: { textScale: 0.9 } } })
+    }
+    for (const key of [F1, 'f1Line']) {
+      const off = ok(removeWidget(mixed(['lg']), key, ctx))
+      expect(boardHas(off, F1), key).toBe(false)
+      expect(off.settings, key).toEqual({ callRoster: { textScale: 1.1 } })
+    }
+    // …and where its id is a key at no size any more.
+    expect(boardHas(ok(removeWidget(mixed(['xs', 'lg']), F1, ctx)), F1)).toBe(false)
+    // A widget that may stand more than once goes by its key alone, and never by its id.
+    const two = ok(addWidget(ok(addWidget(board(), 'many', ctx, 'canvas', 'many-1')), 'many', ctx, 'canvas', 'many-2'))
+    expect(removeWidget(two, 'many', ctx)).toEqual({ ok: false, reason: 'missing' })
+    expect(items(ok(removeWidget(two, 'many-1', ctx)).layouts.lg).flat()).toContain('many-2')
+  })
+
   it('off then on again is on the board once, and boardHas reads both regions at every size', () => {
     const off = ok(removeWidget(board(), F1, ctx))
     expect(boardHas(off, F1)).toBe(false)
