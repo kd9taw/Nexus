@@ -157,6 +157,7 @@ mod path_grades;
 mod path_outlook;
 /// The region strips' sweep: ten DX regions' path over the day, kept in memory and on disk.
 mod path_regions;
+mod plug_message;
 mod pouncer;
 /// The licence-class band edges the scopes draw, read from the transmit gate's own table. Display
 /// only: the gate stays `privileges::tx_allowed`.
@@ -22136,6 +22137,7 @@ fn reset_settings(
     // #503: the reset removes every station profile, so the QRZ keys saved for them go too.
     let after = engine_lock(&engine).settings().clone();
     forget_qrz_profile_keys_left_behind(&before, &after, change_keychain);
+    plug_message::forget_answers();
     Ok(snap)
 }
 /// [`factory_settings`] for this window, with a number for their one radio that brings no old
@@ -29076,6 +29078,61 @@ struct DetectedRigDto {
     usb_report: String,
 }
 
+/// One detected device as the windows are told of it. No serial number in it.
+#[cfg(feature = "radio")]
+fn detected_rig_dto(
+    r: tempo_audio::usbrig::DetectedRig,
+    port: &tempo_audio::ports::UsbPort,
+    settings: &Settings,
+    present: &[tempo_app::serial_port::PresentPort],
+) -> DetectedRigDto {
+    use tempo_audio::usbrig::UsbSerialChip;
+    let known = settings.radio_on(&port.port_name, r.suggested_model, present);
+    // What the operator set up fills in a model USB does not name.
+    let known_model = known
+        .filter(|k| k.rig_model > 0 && r.suggested_model.is_none())
+        .map(|k| (k.rig_model, k.rig_model_name.clone()));
+    let chip = match (&r.driver, r.chip) {
+        (Some(d), _) => d.chip.to_string(),
+        (None, UsbSerialChip::Other) => "USB (native)".to_string(),
+        (None, c) => format!("{c:?}"),
+    };
+    DetectedRigDto {
+        port_name: r.port_name,
+        vid: r.vid,
+        pid: r.pid,
+        product: r.product,
+        manufacturer: r.manufacturer,
+        suggested_model: r.suggested_model.or(known_model.as_ref().map(|(m, _)| *m)),
+        suggested_model_name: r
+            .suggested_model_name
+            .map(|s| s.to_string())
+            .or(known_model.map(|(_, name)| name)),
+        chip,
+        driver_note: r.driver.as_ref().map(|d| d.note.to_string()),
+        driver_url: r
+            .driver
+            .as_ref()
+            .filter(|d| !d.url.is_empty())
+            .map(|d| d.url.to_string()),
+        driver_bundled: r.driver.as_ref().is_some_and(|d| d.bundled),
+        suggested_audio: r.suggested_audio,
+        suggested_audio_out: r.suggested_audio_out,
+        interface_name: r.interface.map(|i| i.name.to_string()),
+        interface_ptt_method: r.interface.map(|i| i.ptt_method.to_string()),
+        interface_shares_cat_port: r.interface.and_then(|i| i.shares_cat_port),
+        interface_note: r.interface.map(|i| i.note.to_string()),
+        civ_side: r.civ_side,
+        pair_port: r.pair_port,
+        second_keys: r.second_keys,
+        known_radio: known.map(|k| k.name.clone()),
+        device_name: r.device_name,
+        looks_like: r.looks_like,
+        purpose_unknown: r.purpose_unknown,
+        usb_report: tempo_audio::usbrig::usb_report(port, &settings.mycall),
+    }
+}
+
 /// Zero-config station setup: enumerate connected USB radios and resolve each to a
 /// suggested Hamlib model (from what USB says, or the radio already set up on that device),
 /// bridge-chip + OS-aware driver guidance, and a paired sound device. Empty without the `radio`
@@ -29087,7 +29144,6 @@ fn detect_rigs(state: State<'_, SharedEngine>) -> Vec<DetectedRigDto> {
     {
         // Read before the lock is taken: the enumeration reads the system's USB devices.
         let present = tempo_audio::ports::present_ports();
-        use tempo_audio::usbrig::UsbSerialChip;
         let ports = tempo_audio::ports::available_usb_ports();
         let (audio_in, audio_out) = tempo_audio::device::available_devices();
         let os = tempo_audio::usbrig::current_os();
@@ -29095,52 +29151,7 @@ fn detect_rigs(state: State<'_, SharedEngine>) -> Vec<DetectedRigDto> {
         tempo_audio::usbrig::detect_rigs(&ports, &audio_in, &audio_out, os)
             .into_iter()
             .zip(&ports)
-            .map(|(r, port)| {
-                let known = settings.radio_on(&port.port_name, r.suggested_model, &present);
-                // What the operator set up fills in a model USB does not name.
-                let known_model = known
-                    .filter(|k| k.rig_model > 0 && r.suggested_model.is_none())
-                    .map(|k| (k.rig_model, k.rig_model_name.clone()));
-                let chip = match (&r.driver, r.chip) {
-                    (Some(d), _) => d.chip.to_string(),
-                    (None, UsbSerialChip::Other) => "USB (native)".to_string(),
-                    (None, c) => format!("{c:?}"),
-                };
-                DetectedRigDto {
-                    port_name: r.port_name,
-                    vid: r.vid,
-                    pid: r.pid,
-                    product: r.product,
-                    manufacturer: r.manufacturer,
-                    suggested_model: r.suggested_model.or(known_model.as_ref().map(|(m, _)| *m)),
-                    suggested_model_name: r
-                        .suggested_model_name
-                        .map(|s| s.to_string())
-                        .or(known_model.map(|(_, name)| name)),
-                    chip,
-                    driver_note: r.driver.as_ref().map(|d| d.note.to_string()),
-                    driver_url: r
-                        .driver
-                        .as_ref()
-                        .filter(|d| !d.url.is_empty())
-                        .map(|d| d.url.to_string()),
-                    driver_bundled: r.driver.as_ref().is_some_and(|d| d.bundled),
-                    suggested_audio: r.suggested_audio,
-                    suggested_audio_out: r.suggested_audio_out,
-                    interface_name: r.interface.map(|i| i.name.to_string()),
-                    interface_ptt_method: r.interface.map(|i| i.ptt_method.to_string()),
-                    interface_shares_cat_port: r.interface.and_then(|i| i.shares_cat_port),
-                    interface_note: r.interface.map(|i| i.note.to_string()),
-                    civ_side: r.civ_side,
-                    pair_port: r.pair_port,
-                    second_keys: r.second_keys,
-                    known_radio: known.map(|k| k.name.clone()),
-                    device_name: r.device_name,
-                    looks_like: r.looks_like,
-                    purpose_unknown: r.purpose_unknown,
-                    usb_report: tempo_audio::usbrig::usb_report(port, &settings.mycall),
-                }
-            })
+            .map(|(r, port)| detected_rig_dto(r, port, &settings, &present))
             .collect()
     }
     #[cfg(not(feature = "radio"))]
@@ -65899,6 +65910,10 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         get_serial_ports_detailed,
         get_audio_devices,
         detect_rigs,
+        plug_message::new_usb_devices,
+        plug_message::answer_usb_devices,
+        plug_message::quiet_usb_devices,
+        plug_message::ask_again_about_usb_device,
         probe_cat_ports,
         point_rotator,
         point_rotator_elevation,
@@ -66600,6 +66615,9 @@ fn build_app(d: BuildDeps) -> tauri::Result<tauri::App> {
             }));
             // The IOTA list tells the windows when a background download changes it.
             iota_list::set_app(app.handle().clone());
+            // A radio plugged in from now on: the windows are told.
+            #[cfg(feature = "radio")]
+            plug_message::watch(app.handle().clone());
             {
                 use tauri::Emitter;
                 let windows = app.handle().clone();
