@@ -96,6 +96,16 @@ describe('the row last clicked on the Spots board', () => {
     expect(marked()).toEqual(['K3BAL 7.205'])
   })
 
+  it('is not taken by the same call on another band or in another mode', () => {
+    const view = render(panel())
+    fireEvent.click(row('W1AW 14.250'))
+    view.rerender(panel(SPOTS.filter((s) => s.band !== '20m')))
+    expect(marked(), 'another band').toEqual([])
+    fireEvent.click(row('W1AW 7.030'))
+    view.rerender(panel(SPOTS.filter((s) => s.mode !== 'CW')))
+    expect(marked(), 'another mode').toEqual([])
+  })
+
   it('stays through a sort and a filter, and no other row takes it while a filter hides it', () => {
     render(panel())
     fireEvent.click(row('W1AW 7.190'))
