@@ -298,6 +298,22 @@ impl Engine {
         {
             return Err(Reason::InvalidAction);
         }
+        if self.band_pick_stays(band, om) {
+            // The band the radio is on: done, with nothing for the radio, as at the station.
+            if self
+                .remote_radio_command
+                .as_ref()
+                .is_some_and(|r| matches!(r.completion.outcome(), Outcome::Pending))
+            {
+                return Err(Reason::StationBusy);
+            }
+            self.remote_radio_link(connection)?;
+            let receipt = Completion::guarded(permit);
+            receipt.finish(Outcome::Applied {
+                evidence: Evidence::ReceiverState,
+            });
+            return Ok(receipt);
+        }
         let (dial, sideband) = self
             .prepare_band_pick(band, om)
             .ok_or(Reason::UnsupportedAction)?;

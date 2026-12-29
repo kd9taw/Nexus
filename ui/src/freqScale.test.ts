@@ -107,12 +107,16 @@ describe('what a tick reads follows the view', () => {
     expect(t.map((x) => x.label)).toEqual(['0', '500', '1000', '1500', '2000', '2500', '3000', '3500', '4000', '4500', '5000'])
     expect(t[0].at).toBe(0) // the dial line
   })
-  it('Phone on LSB: the same audio hertz, rising to the left', () => {
+  it('Phone on LSB: the same audio hertz with a minus, so both scales rise to the right', () => {
     const t = scopeScaleTicks(axis({ carrierCentered: true, sideband: 'LSB' }), -5000, 625, W, gap)
     expect(t.map((x) => [x.at, x.label])).toEqual([
-      [-5000, '5000'], [-4500, '4500'], [-4000, '4000'], [-3500, '3500'], [-3000, '3000'], [-2500, '2500'],
-      [-2000, '2000'], [-1500, '1500'], [-1000, '1000'], [-500, '500'], [0, '0'],
+      [-5000, '-5000'], [-4500, '-4500'], [-4000, '-4000'], [-3500, '-3500'], [-3000, '-3000'], [-2500, '-2500'],
+      [-2000, '-2000'], [-1500, '-1500'], [-1000, '-1000'], [-500, '-500'], [0, '0'],
     ])
+  })
+  it('no minus on AM or FM below 10 MHz, nor on an LSB strip that rises to the right already', () => {
+    for (const over of [{ carrierCentered: true, sideband: 'AM' }, { carrierCentered: true, sideband: 'FM' }, { sideband: 'LSB' }, { sideband: 'CW-L' }])
+      expect(scopeScaleTicks(axis(over), 0, 3000, W, gap).map((x) => x.label)).toEqual(['0', '500', '1000', '1500', '2000', '2500', '3000'])
   })
   it('the CW window: audio hertz, the unit its pitch is set in', () => {
     const t = scopeScaleTicks(axis({ sideband: 'CW' }), 388, 1013, W, gap)

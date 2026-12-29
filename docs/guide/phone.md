@@ -67,6 +67,14 @@ My bands. The grid stays the same height however many bands you add: past twelve
 and the band you are on is always scrolled into view. To take a band you never use off the
 grid, right-click it and choose **Hide**, or untick it there.
 
+Another band's button takes you to the last frequency you used there in phone since Nexus
+started, or to a usual phone frequency if you have not been there yet. The button of the band
+the radio is already on leaves the radio alone: the frequency, the mode and a split stay as
+they are. Two cases differ. On a repeater, an APRS channel or a satellite that Nexus tuned
+for you, it brings back your own frequency on that band. And while the radio does not answer
+over CAT, or you have none, it sets the band like any other button. The band menu does the
+same, and so do both on CW.
+
 **Mode.** **AUTO**, **USB**, **LSB**, **FM** and **AM**. On AUTO the sideband follows the
 band, LSB below 10 MHz (except 60 m, which is USB) and USB above, and the button shows what it settled on
 (`AUTO·USB`), so when you change band in Nexus the rig lands on the right sideband for the
@@ -75,7 +83,10 @@ radio itself (its knob, a band key, a memory), Nexus sends no mode: the radio st
 whatever mode it is in there, C4FM or a band-stack recall included, until you key. The next
 transmission Nexus makes first sets the mode it needs for that over. If the rig's own mode
 disagrees with what Nexus asked for, a **rig:** note appears naming what the radio is
-actually on; logging and TX follow the commanded mode until you match it up. On 60 m a US
+actually on, and the log line takes the radio's mode if it is a phone mode. Nexus sends its own mode
+when you next tune from the screen, change band there or press a mode button. Until then, with TX
+already on, PTT can transmit in the mode the radio is in. To match them at once, press the lit
+mode button or turn the rig's mode knob. On 60 m a US
 license class may talk only upper sideband, so LSB, AM and FM are grayed out there, and
 hovering one says why. If TX is locked on 60 m only because the mode is not USB, the lock
 says "60 m allows only USB phone" and does not blame the frequency.
@@ -143,6 +154,9 @@ above the audio scope (Auto / Full / Voice / 1.5k / 800) zoom the view to the pa
 the passband you care about; Auto follows the filter width. To the right are how far the
 strongest signal stands above the noise, **G** and **Z** (visual gain and floor), **⚙**
 for the display settings, the 3D view, pause, the scroll direction and the color palette.
+The numbers along the foot of the audio passband are audio hertz. On LSB they carry a minus
+(−3000 to 0), because the audio lies below the dial: they rise to the right like the
+frequencies above them.
 On a window under 1600 pixels wide the radio's panadapter keeps its buttons to one row:
 **G**, **Z**, the 3D view, pause and the scroll direction are then behind **⚙**, which
 shows a mark for each one you have changed (**⏸** while the scope is paused).

@@ -57,6 +57,8 @@ pub mod cockpit_save;
 #[cfg(all(test, unix))]
 mod cockpit_save_tests;
 use cockpit_save::{CockpitSave, Field};
+#[cfg(test)]
+mod band_button_tests;
 mod contest_before;
 /// The station as it was before the contest changed it: taken, kept, let go, round-tripped.
 #[cfg(test)]
@@ -13880,7 +13882,8 @@ impl Engine {
 
     /// Band pick by NAME — the CW/Phone cockpit band dropdowns (`BandPicker`), and the only
     /// caller. Land on the operator's last dial for (band, mode) THIS SESSION, else the
-    /// default the dropdown has always used. This verb exists because the dropdown used to
+    /// default the dropdown has always used. The band the radio is already on is left alone
+    /// ([`Self::band_pick_stays`]). This verb exists because the dropdown used to
     /// compute that default dial CLIENT-side and call plain `set_frequency` — the engine could
     /// not tell a default band pick from an explicit MHz entry, and an explicit entry must
     /// stay authoritative (no memory overlay). Naming the band, not a dial, is what makes the
@@ -13897,6 +13900,26 @@ impl Engine {
         self.pick_band_with_reset(band, mode, reset_ft8_a7_without_waiting);
     }
 
+    /// Is `band` the one the radio is already on, on the Phone or CW screen that is in use? Then its
+    /// button leaves the radio alone (#793): the frequency, the mode and a split stand, and nothing
+    /// is sent. Not so, and the pick tunes as it always did:
+    /// - while the radio does not answer, because then where it is is not known;
+    /// - on a channel Nexus holds (APRS, a repeater, the ISS, a bird), where the button is the way
+    ///   back to the operator's own dial;
+    /// - on a band the operator gave to another radio, where the pick hands over to it.
+    pub(super) fn band_pick_stays(&self, band: &str, om: crate::settings::OperatingMode) -> bool {
+        use crate::settings::OperatingMode;
+        let s = &self.settings;
+        matches!(om, OperatingMode::Phone | OperatingMode::Cw)
+            && om == s.operating_mode
+            && band.eq_ignore_ascii_case(&s.band)
+            && self.cat_status.0 == Some(true)
+            && !self.machinery_holds_dial(band, s.dial_mhz)
+            && self
+                .remote_frequency_route(s.dial_mhz, band)
+                .is_none_or(|id| id == s.active_radio)
+    }
+
     fn pick_band_with_reset(&mut self, band: &str, mode: Option<&str>, reset: impl FnMut()) {
         use crate::settings::OperatingMode;
         let band = crate::bandplan::canonical_band(band);
@@ -13911,6 +13934,9 @@ impl Engine {
             Some(_) => (OperatingMode::Digital, false),
             None => (self.settings.operating_mode, self.jtty_section()),
         };
+        if self.band_pick_stays(&band, om) {
+            return;
+        }
         // A band pick is a leave-event for the cell it is about to READ, including — especially
         // — when that cell is the one the operator is sitting in. `set_frequency` banks on a
         // band CHANGE, so re-picking the band you are already on would otherwise restore a
