@@ -1015,6 +1015,7 @@ mod tests {
         assert!(!poll.is_finished(), "the poll had not given up yet");
         assert_eq!(poll.join().unwrap(), None);
         assert!(stop.join().unwrap().is_err(), "nobody confirmed it");
+        rotator::tests::done_with(&a);
     }
 
     #[test]
