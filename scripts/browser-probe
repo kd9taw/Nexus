@@ -169,7 +169,9 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         screen at 1366×768 and 1920×1080, and in all nine languages, the
                         legal notices are whole with nothing scrolling, no stop control is
                         covered and one click on Stop TX stops once; the license and the
-                        notices open whole, over the setup wizard too. Controls: the box
+                        notices open whole, over the setup wizard too. The TV page and
+                        Stations on this network: the closed line at the foot covers no
+                        control, and its text opens on top. Controls: the box
                         over the whole window, and its text at twice the size
                         (ui/probe/about-probe.mjs)
   --desktop jtty        the JTTY screen (the real cockpit) at the CORE screens:

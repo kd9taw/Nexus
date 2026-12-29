@@ -180,6 +180,7 @@ const MIGRATED = [
   // About Nexus: the frame around the legal texts, which stay English (legalNotices.ts).
   'components/AboutNexus.tsx',
   'components/LegalNotices.tsx',
+  'components/AboutFoot.tsx',
   'components/LicenseText.tsx',
   // The RTTY F-key surface (2026-09-17): the macro buttons, their editor and the set switch,
   // and the set model's caption keys. Migrated as they were written. RttyCockpit.tsx stays on

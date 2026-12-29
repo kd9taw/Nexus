@@ -83,8 +83,9 @@ export default defineConfig({
         source: readFileSync(new URL('../licenses/rust/THIRD-PARTY.txt', import.meta.url), 'utf8') })
       this.emitFile({ type: 'asset', fileName: 'NOTICE.txt',
         source: readFileSync(new URL('../NOTICE', import.meta.url), 'utf8') })
-      // The GPL itself, for About Nexus: the repository's COPYING, as it is.
-      this.emitFile({ type: 'asset', fileName: 'COPYING.txt',
+      // The GPL itself, for About Nexus: the repository's COPYING, as it is. Under assets/, where
+      // the Stations on this network page may read it too.
+      this.emitFile({ type: 'asset', fileName: 'assets/COPYING.txt',
         source: readFileSync(new URL('../COPYING', import.meta.url), 'utf8') })
     },
   }],
