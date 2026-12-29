@@ -14,12 +14,15 @@
 //       whole text is the tooltip); each shortened one is printed;
 //   (d) A DOPPLER METHOD TAKES A CLICK: each is whole and topmost, and a real click on one puts the state line on
 //       "not in this version" and leaves None chosen;
-//   (e) STOP TX is whole in the window and topmost in every state.
+//   (e) STOP TX is whole in the window and topmost in every state;
+//   (f) LARGE AND LARGER TEXT at the floor, English and German: no value and no unit of a figure is past the edge. The
+//       last figure's name gives way there instead (its whole text is the tooltip).
 // THE CONTROLS, run every time; if one is not caught its check cannot fail, and the probe says so:
 //   · the DX lines' and the sentences' heights let go must fail (a);
 //   · the panel made 200 px narrower must fail (c), and Rx Frequency made 340 px wide must fail (b);
 //   · the methods made to let the pointer through must fail (d);
-//   · the strip pushed off the window's top must fail (e).
+//   · the strip pushed off the window's top must fail (e);
+//   · the last figure's name kept whole must fail (f).
 // MOON_SHOTS=<dir> keeps a picture of each size and theme.
 //
 // exit: 0 every case holds · 1 a red, or a control that could not fail · 2 a page never drew
@@ -55,8 +58,8 @@ const MEASURE = `(() => {
   const box = (id) => { const e = document.querySelector('.board-widget[data-widget="' + id + '"]'); if (!e) return null; const b = e.getBoundingClientRect(); return { l: r1(b.left), t: r1(b.top), r: r1(b.right), b: r1(b.bottom) } }
   const under = box('recall') ?? box('stations')
   const past = [], cut = []
-  for (const f of panel.querySelectorAll('.moon-fig, .moon-method')) { const b = f.getBoundingClientRect(); if (b.right > q.right + 0.5) past.push(f.textContent) }
-  for (const s of panel.querySelectorAll('.moon-text, .moon-note')) if (s.scrollWidth > s.clientWidth + 1) cut.push(s.textContent)
+  for (const f of panel.querySelectorAll('.moon-fig, .moon-fig .mono, .moon-method')) { const b = f.getBoundingClientRect(); if (b.right > q.right + 0.5) past.push(f.textContent) }
+  for (const s of panel.querySelectorAll('.moon-text, .moon-note, .moon-name')) if (s.scrollWidth > s.clientWidth + 1) cut.push(s.textContent)
   for (const s of panel.querySelectorAll('.moon-two')) if (s.scrollHeight > s.clientHeight + 2) cut.push(s.textContent)
   // A message is cut when its own words reach past its cell (the chips after them may be).
   const words = (e) => { const r = document.createRange(); r.selectNodeContents(e.querySelector('.decode-msg-text') ?? [...e.childNodes].find((n) => n.nodeType === 3 && n.data.trim()) ?? e); return r.getBoundingClientRect() }
@@ -79,7 +82,7 @@ await server.listen()
 const origin = `http://127.0.0.1:${server.httpServer.address().port}`
 const browser = await chrome()
 
-async function openPage(size, theme, lang, css) {
+async function openPage(size, theme, lang, css, text = 'normal') {
   const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank', newWindow: true })
   const { sessionId } = await browser.call('Target.attachToTarget', { targetId, flatten: true })
   const call = (m, p) => browser.call(m, p, sessionId)
@@ -89,7 +92,7 @@ async function openPage(size, theme, lang, css) {
     return r.result.value
   }
   await call('Emulation.setDeviceMetricsOverride', metrics(size))
-  await call('Page.navigate', { url: `${origin}/probe/moon.html?${new URLSearchParams({ theme, lang })}` })
+  await call('Page.navigate', { url: `${origin}/probe/moon.html?${new URLSearchParams({ theme, lang, text })}` })
   let drawn = false
   for (let i = 0; i < 200 && !drawn; i++) {
     await sleep(100)
@@ -170,6 +173,19 @@ async function run(size, theme, lang, css = null) {
   }
 }
 
+/** (f) at the floor in one text size: the figures past the edge, or null when the page never drew. */
+async function bigText(text, lang, css = null) {
+  const p = await openPage(FLOOR, 'dark', lang, css, text)
+  try {
+    if (!p.drawn) return null
+    const m = await setState(p, 'jt65plain')
+    if (SHOTS && !css) await p.shot(join(SHOTS, `eme-${FLOOR.w}x${FLOOR.h}-${text}-${lang}.png`))
+    return [...new Set(m.past)]
+  } finally {
+    await p.close()
+  }
+}
+
 const t0 = Date.now()
 if (SHOTS) await mkdir(SHOTS, { recursive: true })
 const reds = []
@@ -191,6 +207,18 @@ try {
       if (all.length) reds.push(r.at)
     }
   }
+  for (const text of ['large', 'larger']) {
+    for (const lang of ['en', 'de']) {
+      cases++
+      const past = await bigText(text, lang)
+      if (!past) never++
+      console.log(`${!past ? 'NEVER' : past.length ? 'RED ' : 'ok  '} ${FLOOR.name} ${text} text ${lang}${past?.length ? `: past the edge: ${past.join(' | ')}` : ''}`)
+      if (past?.length) reds.push(`${text} text ${lang}`)
+    }
+  }
+  const kept = await bigText('large', 'en', '.moon-fig { flex-shrink: 0 !important }')
+  console.log(`control ${kept?.length ? 'caught' : 'NOT CAUGHT'}: the last figure's name kept whole`)
+  if (!kept?.length) reds.push("control: the last figure's name kept whole")
   const controls = [
     ['the fixed heights let go', '.moon-dx, .moon-two { height: auto !important }', (b) => b.height.length > 0],
     ['the panel made 200 px narrower', '.moon-panel { width: calc(100% - 200px) !important }', (b) => b.cut.length > 0],

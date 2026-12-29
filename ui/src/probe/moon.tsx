@@ -48,6 +48,8 @@ installCatalog('ru', RU)
 installCatalog('zh', ZH)
 installCatalog('zh-hant', ZH_HANT)
 setLocale(params.get('lang') ?? 'en')
+// Settings ▸ Look ▸ Text size, applied as the app applies it.
+document.documentElement.setAttribute('data-text-size', params.get('text') ?? 'normal')
 
 const now = Math.floor(Date.now() / 1000)
 const span = (from: number, to: number) => ({ start: now + Math.round(from * 3600), end: now + Math.round(to * 3600), openNow: from < 0 })
@@ -61,6 +63,8 @@ const STATES: Record<string, State> = {
   ft8: { tier: 'FT8', band: '20m', mhz: 14.074, moon: UP },
   ft8dx: { tier: 'FT8', band: '20m', mhz: 14.074, moon: { ...UP, dx: DX, window: span(-1, 2) }, dxGrid: 'JN02' },
   jt65: { ...JT65, moon: UP },
+  // As the engine answers while Submode, F Tol and Sync are not shown.
+  jt65plain: { ...JT65, eme: undefined, moon: { ...UP, dx: DX, window: span(-1, 2) }, dxGrid: 'JN02' },
   jt65dx: { ...JT65, moon: { ...UP, dx: DX, window: span(-1, 2) }, dxGrid: 'JN02' },
   jt65hf: { ...JT65, band: '20m', mhz: 14.076, moon: UP },
   q65: { tier: 'Q65', band: '23cm', mhz: 1296.12, eme: { submode: 3, ftolHz: 1000 }, moon: { ...UP, dx: DX, window: span(-1, 2) }, dxGrid: 'JN02', period: 120 },

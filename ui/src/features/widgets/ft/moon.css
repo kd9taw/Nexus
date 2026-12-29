@@ -15,6 +15,18 @@
 .moon-fig {
   flex: 0 0 auto;
 }
+/* Large text in a narrow column: the last figure's NAME gives way (its tooltip says it), never its value or unit. */
+.moon-line > .moon-fig:last-child {
+  display: flex;
+  align-items: baseline;
+  column-gap: 0.3em;
+  flex-shrink: 1;
+  min-width: 0;
+}
+.moon-line > .moon-fig:last-child > .moon-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .moon-name,
 .moon-dim {
   color: var(--text-dim);
