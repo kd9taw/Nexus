@@ -20,6 +20,11 @@ struct Scene {
     wire: Arc<Mutex<Vec<String>>>,
     origin: Instant,
     now: f64,
+    /// What the last tick took beside its 20 ms, on a radio that takes its time.
+    late: f64,
+    /// The microphone was open when the last tick began, and the level it hears.
+    mic_open: bool,
+    voice: f32,
     mute: bool,
     /// What the program was sent, but for the radio's audio.
     sent: Vec<(u8, Vec<u8>)>,
@@ -74,6 +79,9 @@ impl Scene {
             wire,
             origin,
             now: -20.0,
+            late: 0.0,
+            mic_open: false,
+            voice: VOICE,
             mute: false,
             sent: vec![],
             lines: vec![],
@@ -103,10 +111,15 @@ impl Scene {
     }
 
     fn tick(&mut self) {
-        self.now += 20.0;
-        if self.backend.pc_mic_open {
-            let samples = self.backend.pc_mic_rate as usize / 50;
-            self.backend.queue_pc_mic(vec![VOICE; samples]);
+        let ms = 20.0 + self.late;
+        self.now += ms;
+        let was_open = std::mem::replace(&mut self.mic_open, self.backend.pc_mic_open);
+        if self.mic_open {
+            // One opened at the end of the last tick heard nothing of it.
+            let ms = if was_open { ms } else { 20.0 };
+            let samples = f64::from(self.backend.pc_mic_rate) * ms / 1e3;
+            self.backend
+                .queue_pc_mic(vec![self.voice; samples as usize]);
         }
         let (sinks, mut ra, mut rr) = (no_sinks(), mock_reopen_audio(), mock_reopen_rig());
         let mut station = StationSinks::new();
@@ -368,6 +381,164 @@ fn an_output_that_will_not_open_keys_nothing() {
     s.eng(|e| e.set_ptt(true));
     s.ticks(50);
     assert!(s.keys().is_empty() && s.backend.played.is_empty());
+}
+
+/// A radio with a mode of its own, and the modes it was in at each key.
+struct Panel {
+    mode: String,
+    keyed_in: Vec<String>,
+    /// How long it takes over its dial or its mode.
+    slow: Duration,
+}
+
+/// A rigctld in front of that radio.
+fn rigctld_with_a_panel() -> (String, Arc<Mutex<Vec<String>>>, Arc<Mutex<Panel>>) {
+    use std::io::{BufRead, BufReader, Write};
+    let listener = crate::stand_in::listen();
+    let addr = format!("127.0.0.1:{}", listener.local_addr().unwrap().port());
+    let wire = Arc::new(Mutex::new(vec![]));
+    let panel = Arc::new(Mutex::new(Panel {
+        mode: "USB".into(),
+        keyed_in: vec![],
+        slow: Duration::ZERO,
+    }));
+    let (log, radio) = (wire.clone(), panel.clone());
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().map_while(Result::ok) {
+            let reader = BufReader::new(stream.try_clone().unwrap());
+            for line in reader.lines().map_while(Result::ok) {
+                let mut radio = radio.lock().unwrap();
+                log.lock().unwrap().push(line.clone());
+                let word = line.split(' ').nth(1).unwrap_or_default();
+                let reply = match line.split(' ').next().unwrap_or_default() {
+                    "f" => "14236000\n".into(),
+                    "m" => format!("{}\n2400\n", radio.mode),
+                    "t" => "0\n".into(),
+                    word_of @ ("F" | "M") => {
+                        std::thread::sleep(radio.slow);
+                        if word_of == "M" {
+                            radio.mode = word.into();
+                        }
+                        "RPRT 0\n".into()
+                    }
+                    "T" if word != "0" => {
+                        let mode = radio.mode.clone();
+                        radio.keyed_in.push(mode);
+                        "RPRT 0\n".into()
+                    }
+                    _ => "RPRT 0\n".to_string(),
+                };
+                if stream.write_all(reply.as_bytes()).is_err() {
+                    break;
+                }
+            }
+        }
+    });
+    (addr, wire, panel)
+}
+
+impl Scene {
+    /// On a radio with a mode of its own, which Nexus has just put it in.
+    fn with_a_panel(freedv: bool) -> (Self, Arc<Mutex<Panel>>) {
+        let mut s = Self::new(Key::Accepts);
+        s.eng(|e| {
+            let mut set = e.settings().clone();
+            set.pc_mic = true;
+            e.apply_settings(set);
+            e.select_freedv(freedv);
+        });
+        let (addr, wire, panel) = rigctld_with_a_panel();
+        s.rig = Rig::rigctld(&addr);
+        s.wire = wire;
+        s.state.last_mode.clear();
+        s.ticks(400);
+        let mode = panel.lock().unwrap().mode.clone();
+        assert_eq!(mode, if freedv { "PKTUSB" } else { "USB" }, "premise");
+        (s, panel)
+    }
+}
+
+/// ⛔ The radio's own mode key takes no FreeDV over out of DATA, where the radio may send its own
+/// microphone: DATA is written before every key, however short or long ago the hand was there.
+#[test]
+fn a_mode_picked_at_the_radio_is_taken_back_before_the_key() {
+    let (mut s, panel) = Scene::with_a_panel(true);
+    for hand in ["USB", "LSB", "FM"] {
+        for ticks in [5, 600] {
+            panel.lock().unwrap().mode = hand.into();
+            s.ticks(ticks);
+            let from = s.lines.len();
+            s.eng(|e| e.set_ptt(true));
+            s.ticks(30);
+            assert!(s.rig.keyed, "{hand}, {ticks} ticks: premise: keyed");
+            let keyed_in = std::mem::take(&mut panel.lock().unwrap().keyed_in);
+            assert_eq!(keyed_in, ["PKTUSB"], "{hand}, {ticks} ticks");
+            let lines: Vec<&str> = s.lines[from..].iter().map(|(_, l)| l.as_str()).collect();
+            let key = lines.iter().position(|l| *l == "T 1").unwrap();
+            let set = |l: &&str| l.starts_with("M ") || l.starts_with("F ");
+            assert!(!lines[key..].iter().any(set), "in the over: {lines:?}");
+            s.release();
+            s.ticks(30);
+            assert!(!s.rig.keyed);
+        }
+    }
+}
+
+/// Plain voice from the computer microphone: a mode picked at the radio stands, as it always did.
+#[test]
+fn a_mode_picked_at_the_radio_stands_for_plain_voice() {
+    let (mut s, panel) = Scene::with_a_panel(false);
+    panel.lock().unwrap().mode = "LSB".into();
+    s.ticks(600);
+    let from = s.lines.len();
+    s.eng(|e| e.set_ptt(true));
+    s.ticks(30);
+    assert!(s.rig.keyed, "premise: keyed");
+    assert_eq!(panel.lock().unwrap().keyed_in, ["LSB"]);
+    let set = |l: &&(f64, String)| l.1.starts_with("M ") || l.1.starts_with("F ");
+    assert_eq!(s.lines[from..].iter().find(set), None);
+}
+
+/// The same for a press that waited, its microphone muted, while the hand was at the radio.
+#[test]
+fn a_mode_picked_while_the_press_waits_is_taken_back_too() {
+    let (mut s, panel) = Scene::with_a_panel(true);
+    s.voice = 0.0;
+    s.eng(|e| e.set_ptt(true));
+    s.ticks(75);
+    assert!(!s.rig.keyed, "premise: silence keys nothing");
+    panel.lock().unwrap().mode = "USB".into();
+    s.voice = VOICE;
+    s.ticks(30);
+    assert!(s.rig.keyed);
+    assert_eq!(panel.lock().unwrap().keyed_in, ["PKTUSB"]);
+}
+
+/// The mode costs no over on a slow radio, 200 ms for each command of its dial and mode: on the air
+/// from the key to the release, and the end signal whole.
+#[test]
+fn a_radio_slow_to_take_the_mode_gets_a_whole_over() {
+    let (mut s, panel) = Scene::with_a_panel(true);
+    panel.lock().unwrap().slow = Duration::from_millis(200);
+    s.eng(|e| e.set_ptt(true));
+    for _ in 0..60 {
+        let began = Instant::now();
+        s.tick();
+        s.late = began.elapsed().as_secs_f64() * 1e3;
+    }
+    s.late = 0.0;
+    assert!(
+        s.rig.keyed,
+        "{:?}",
+        s.eng(|e| e.snapshot().radio.pc_mic_ended)
+    );
+    let from = s.now;
+    s.release();
+    s.ticks(30);
+    let off = s.up(from).expect("never unkeyed") - from;
+    assert!(off <= RELEASE_TAIL_MS as f64, "{off} ms");
+    let end = at(&s.backend.played, level(END));
+    assert!((end - 120.0).abs() < 5.0, "{end} ms of the end signal");
 }
 
 /// The data key, `T 3`, on a radio set to take its transmit audio from the rear, and only there.

@@ -6089,6 +6089,9 @@ struct AfterTune {
 /// The band and the mode a power belongs to.
 type PowerPlace = (Option<&'static str>, String);
 
+/// The longest a press in FreeDV may wait for its key on the mode it wrote.
+const FREEDV_MODE_STANDS_MS: f64 = 1_000.0;
+
 /// An over of ours that FreeDV's program carries ([`RadioLoop::freedv_over`]).
 struct FreedvOver {
     /// The press it is for (`Engine::freedv_over`), and the program ([`FreedvProc::carries`]).
@@ -7415,6 +7418,8 @@ struct RadioLoop {
     freedv: Option<crate::freedvrx::FreedvRx>,
     /// The over of ours that FreeDV's program carries ([`Self::freedv_over`]).
     freedv_over: Option<FreedvOver>,
+    /// When a press in FreeDV last wrote the radio's mode (loop clock).
+    freedv_mode_at: f64,
     /// The live meter bus. The rx-dsp thread writes the RX level; THIS loop writes the CAT
     /// S-meter at every place it observes/clears the engine mirror, so the lock-free reader
     /// (`get_meters`) and the snapshot can never disagree.
@@ -8064,6 +8069,7 @@ impl RadioLoop {
             rx_tap: cfg.rx_tap.clone(),
             freedv: None,
             freedv_over: None,
+            freedv_mode_at: 0.0,
             meter_feed: cfg.meter_feed.clone(),
             level_supported: [None; N_LEVELS],
             level_misses: [0; N_LEVELS],
@@ -23523,6 +23529,9 @@ impl RadioLoop {
                         let _ = eng.take_pc_mic_abort();
                     }
                     MicTick::Key => {
+                        // FreeDV's mode was written at the press; again for one that waited.
+                        self.mode_adopted_unwritten |= self.freedv_over.is_some()
+                            && now - self.freedv_mode_at > FREEDV_MODE_STANDS_MS;
                         self.ensure_commanded(rig); // read-only launch: assert before key
                         self.publish_tx_intent_now(); // before keying — the fail-safe must know
 
@@ -23633,6 +23642,18 @@ impl RadioLoop {
                     );
                     engine_lock(engine).pc_mic_refused(tempo_app::dto::PcMicCause::TxAudio);
                 } else {
+                    // ⛔ FreeDV's audio goes out in DATA, whatever mode the radio was put in by hand:
+                    // in USB the radio may send its own microphone. Phone does not watch for that
+                    // hand, so every press writes the mode, and owes it to the key where it could
+                    // not. Here and not at the key: an over does not outlive a wait for a slow radio
+                    // there, and the voice that came in meanwhile would stand before the end signal.
+                    if engine_lock(engine).freedv_over().is_some() {
+                        self.mode_adopted_unwritten = true;
+                        if !rig.keyed && !self.cat_key_waits {
+                            self.ensure_commanded(rig);
+                            self.freedv_mode_at = now_in_tick(now, tick_started);
+                        }
+                    }
                     match backend.set_pc_mic(Some(&device), rate_hz) {
                         Ok(()) => self.pc_mic_open = Some((device, gen)),
                         Err(e) => {
