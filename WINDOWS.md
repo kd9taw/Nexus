@@ -26,12 +26,13 @@ pacman -S --needed \
   mingw-w64-ucrt-x86_64-ninja \
   mingw-w64-ucrt-x86_64-fftw \
   mingw-w64-ucrt-x86_64-boost \
-  mingw-w64-ucrt-x86_64-pkgconf
+  mingw-w64-ucrt-x86_64-pkgconf \
+  make patch
 ```
 
 (These provide `gfortran`, `gcc`, `cmake`, `ninja`, FFTW3 single precision, the
 header-only Boost CRC, and `pkg-config`. The `quadmath`/`gfortran` runtime DLLs
-come with the gcc-fortran package.)
+come with the gcc-fortran package. `make` and `patch` are for the FreeDV library.)
 
 ## 2. Install Rust (GNU target) + Node + WebView2
 
@@ -63,9 +64,14 @@ npm --prefix ui install
 
 # Run the desktop app with the live radio loop (sound card + rig):
 cargo tauri dev   --features radio       # from src-tauri/, or: cargo tauri dev -d src-tauri ...
-# Production build:
+# Production build (first the program that decodes RADEV2; the build stops without it):
+bash scripts/build-freedv-helper.sh
 cargo tauri build --features radio
 ```
+
+The released installer is cross-built on Linux, and the FreeDV part has not been tried on Windows
+itself yet. If it fails there, leave that script out and set `NEXUS_ALLOW_MISSING_FREEDV=1`: you get
+a Nexus without RADEV2.
 
 Without `--features radio` the app builds and runs the full UI but does not key
 the radio (useful for trying the interface). The headless workspace

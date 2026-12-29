@@ -132,7 +132,7 @@ radio, which is what you want for UI work.
 with its own `[workspace]` (see [CONTRIBUTING.md](CONTRIBUTING.md)), so it is built and tested
 separately, with `--features radio`.
 
-Two things will stop a `cargo tauri build` that has otherwise succeeded:
+Three things will stop a `cargo tauri build` that has otherwise succeeded:
 
 - **The updater payload.** `createUpdaterArtifacts` is on and the updater's *public* key is in
   `tauri.conf.json`, so Tauri emits a self-update tarball and then fails signing it — the private
@@ -143,6 +143,10 @@ Two things will stop a `cargo tauri build` that has otherwise succeeded:
   so a fresh clone or a git worktree does not have it, and `src-tauri/build.rs` fails a *release*
   build rather than silently shipping an app with no AI CW decoder. Stage it (see
   `src-tauri/resources/deepcw/README.md`) or set `NEXUS_ALLOW_MISSING_AICW=1` to say you meant it.
+- **The program that decodes RADEV2.** It is built, not committed: run
+  `bash scripts/build-freedv-helper.sh` first, or set `NEXUS_ALLOW_MISSING_FREEDV=1` for a Nexus
+  without RADEV2. It and `cargo test --workspace` compile the FreeDV library, which needs `make`
+  (from the Command Line Tools) and `patch` (part of macOS).
 
 ## The Fortran runtimes are linked statically, and that is not a preference
 
