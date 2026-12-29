@@ -35,8 +35,6 @@ at its right end, outside this picture.*
 
 - **More ▾**, first on the line, holds what has no room on the line at this window width. On
   a laptop or Full HD window that is **RIT** and **XIT**; a dot on the dial shows one that is on.
-  On JT65 and Q65 it also holds the mode's **Submode** and **F Tol**, and JT65's **Sync**, as in
-  WSJT-X.
 - **The band menu** picks a channel for the mode. To go anywhere else, click the large MHz
   frequency, type a new one and press Enter. Clicking the top half of a digit steps it up by
   that digit's value, and the bottom half steps it down. The last digit is 10 Hz. To set the
@@ -225,11 +223,11 @@ Roster when you're scanning a busy band for the one call worth working.
 
 **EME, a board for moonbounce.** Pick **EME** in **Boards ▾** for Band Activity, Rx Frequency and
 the **Moon** panel side by side. The Moon panel shows where the Moon is and how long it stays up,
-the Doppler shift of your own echo and its delay, and how JT65 or Q65 decodes now. Type a DX grid
-and it adds the Moon as that station sees it, the shift of its signal, and until when you both
-see the Moon. Times are in UTC; point at one for your own time too. The panel lists WSJT-X's
-Doppler methods, but this version does not move the radio for Doppler: correct by hand with the
-figures. On any other board, tick **Moon** in **⊞ Panels**.
+the Doppler shift of your own echo and its delay. Type a DX grid and it adds the Moon as that
+station sees it, the shift of its signal, and until when you both see the Moon. Times are in UTC;
+point at one for your own time too. The panel lists WSJT-X's Doppler methods, but this version
+does not move the radio for Doppler: correct by hand with the figures. On any other board, tick
+**Moon** in **⊞ Panels**.
 
 **Boards.** **Boards ▾** lists this screen's factory boards — **Classic**, **Roster**,
 **EME** and **Simple** (Band Activity and Rx Frequency only) — and any of your own, with a tick on the one

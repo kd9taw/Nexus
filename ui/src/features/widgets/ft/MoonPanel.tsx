@@ -7,7 +7,7 @@
 //     the choice stays on None, and nothing is sent or kept.
 //   · IT KEEPS ITS PLACE (cockpit-panes.css, THE MOON PANEL): every line is one or two fixed lines, whatever the mode,
 //     the band, the DX grid or the state, so nothing under it moves. A sentence too long for its place is cut with
-//     its full text in the tooltip.
+//     its full text in the tooltip; where the last figure of a line has no room, its name is, and never its value.
 //   · A FIGURE IS THE STATION'S OWN ANSWER, for the DX grid and the band on screen: an answer to an earlier grid or
 //     band is not drawn as this one's. A figure not known is a dash.
 //   · A line says its times in UTC, for the room it has; its tooltip has them in both zones.
@@ -26,7 +26,7 @@ import { utcClock, zonePair, zoneRange } from '../../zoneTime'
 import type { CockpitWidgetProps } from '../cockpitWidgets'
 import { formOf } from '../formOption'
 import { useFtFrame } from './ftFrame'
-import { SYNC_LABEL, submodeLetter } from './emeDecode'
+import { SYNC_LABEL, isEmeTier, submodeLetter } from './emeDecode'
 import './moon.css'
 
 /** The Moon crosses a quarter of a degree a minute and the shift moves by a few Hz in it: ten seconds is current. */
@@ -68,10 +68,11 @@ function windowWords(w: MoonWindow | null): Words {
     : { line: t('moon.both.next', { time: utcSpan(w) }), full: t('moon.both.next', { time: zoneRange(w.start, w.end) }) }
 }
 
-/** How the mode in use decodes, and why the moonbounce way does not apply where it does not. */
+/** How the mode in use decodes, and why the moonbounce way does not apply where it does not. JT65 and Q65 say their
+ *  name alone while the station does not send their settings (`radio.emeDecode`). */
 function decodeWords(tier: Tier, radio: RadioStatus, periodSecs: number): { line: string; why: string } {
   const e = radio.emeDecode
-  if (!e) return { line: String(tier), why: t('moon.decode.otherMode') }
+  if (!e) return { line: String(tier), why: isEmeTier(tier) ? '' : t('moon.decode.otherMode') }
   const name = tier === 'Q65' ? `Q65-${periodSecs}${submodeLetter(e.submode)}` : `${tier}${submodeLetter(e.submode)}`
   const line = [name, `${FTOL_LABEL} ${e.ftolHz}`, ...(e.sync == null ? [] : [`${SYNC_LABEL} ${e.sync}`])].join(' · ')
   return { line, why: tier === 'JT65' && radio.dialMhz < EME_FROM_MHZ ? t('moon.decode.hf') : t('moon.decode.more', { more: t('radioLine.more.label'), radio: t('radioLine.radio.label') }) }

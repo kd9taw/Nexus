@@ -2558,7 +2558,8 @@ pub struct RadioStatus {
     /// of `rx_offset_hz`.
     #[serde(default = "default_msk144_ftol_dto")]
     pub msk144_ftol_hz: u32,
-    /// What the FT screen's More shows for JT65 and Q65. ABSENT on every other tier.
+    /// What the FT screen's More shows for JT65 and Q65. ABSENT on every other tier, and on these
+    /// two while the engine does not show them (`EME_CONTROLS_SHOWN`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub eme_decode: Option<EmeDecode>,
     /// Whether a QSO recording (audio bridge) is streaming live RX to disk. Drives the

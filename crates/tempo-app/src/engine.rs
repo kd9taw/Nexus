@@ -9291,9 +9291,9 @@ pub enum SatObservation {
 /// The generation counter closes the value-identical hole: Stop TX followed by a
 /// re-arm restores every value above, and the over planned before the stop must
 /// still refuse. `halt_tx` / `set_tx_enabled` / `set_tune` / `set_frequency` /
-/// `set_operating_mode` each bump it, and so does `apply_settings`, except for a form save that
-/// changes only fields listed as not affecting transmitting (`settings_save`) and neither enters
-/// nor leaves the contest.
+/// `set_operating_mode` / `set_eme_submode` each bump it, and so does `apply_settings`, except for
+/// a form save that changes only fields listed as not affecting transmitting (`settings_save`) and
+/// neither enters nor leaves the contest.
 #[derive(Debug, Clone, PartialEq)]
 struct TxGateStamp {
     /// The dial the gate was judged against — `None` while a satellite pass
@@ -9427,6 +9427,10 @@ fn reports_comment(mode: &str, sent: Option<&str>, rcvd: Option<&str>) -> Option
     }
     Some(t)
 }
+
+/// Whether the FT screen shows JT65's and Q65's own controls. Off while the decoder does not read F Tol
+/// and Sync.
+const EME_CONTROLS_SHOWN: bool = false;
 
 impl Engine {
     /// Construct from explicit identity (back-compat; uses default settings).
@@ -29713,7 +29717,8 @@ Pick the one you operate from on the Contests page in Settings.",
         self.settings.msk144_ftol_hz = self.msk144_ftol_hz();
     }
 
-    /// What More shows for JT65 and Q65 on the FT screen: the submode, F Tol, and JT65's Sync.
+    /// What More shows for JT65 and Q65 on the FT screen, once they are shown
+    /// ([`EME_CONTROLS_SHOWN`]): the submode, F Tol, and JT65's Sync.
     /// `None` on every other tier. A saved value WSJT-X's own controls could not hold reads as
     /// WSJT-X's default.
     pub fn eme_decode(&self) -> Option<crate::dto::EmeDecode> {
@@ -29785,6 +29790,8 @@ Pick the one you operate from on the Contests page in Settings.",
         if std::mem::replace(slot, submode) == submode {
             return;
         }
+        // An over planned in the old letter must not key in it, as after a settings save (`commit_tx`).
+        self.tx_gate_gen = self.tx_gate_gen.wrapping_add(1);
         if self.source_kind == SourceKind::Native && self.app.tier() == tier {
             if let Some(kind) = self.tier_mode_kind(tier) {
                 self.install_source(Box::new(NativeSource::from_kind(kind)));
@@ -40119,7 +40126,9 @@ contact yourself."
         s.radio.atu_failed = self.atu_failed.clone();
         s.radio.decode_depth = self.settings.decode_depth.clamp(1, 3);
         s.radio.msk144_ftol_hz = self.msk144_ftol_hz();
-        s.radio.eme_decode = self.eme_decode();
+        // THE ONE PLACE that shows or hides Submode, F Tol and Sync on the FT screen. Hidden until the
+        // decoder reads F Tol and Sync; the setting that turns the EME way of decoding on goes here.
+        s.radio.eme_decode = self.eme_decode().filter(|_| EME_CONTROLS_SHOWN);
         s.radio.rig_confirmed = self.rig_confirmed;
         s.radio.flex_dax_tx = self.flex_dax_tx;
         s.radio.flex_radio_has_mic = self.flex_radio_has_mic;

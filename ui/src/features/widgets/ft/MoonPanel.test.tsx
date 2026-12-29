@@ -210,11 +210,13 @@ describe('the decode line', () => {
     ['JT65 on 20 m', { band: '20m', dialMhz: 14.076, eme: { submode: 0, ftolHz: 50, sync: 0 } }, 'JT65A · F Tol 50 · Sync 0', 'JT65 below 50 MHz decodes the HF way'],
     ['Q65 at 60 s', { tier: 'Q65', eme: { submode: 1, ftolHz: 100 } }, 'Q65-60B · F Tol 100', 'Set under More'],
     ['FT8', { tier: 'FT8' }, 'FT8', 'Moonbounce is worked in JT65 or Q65'],
+    ['JT65 with its controls not shown', {}, 'JT65', ''],
   ])('%s', async (_, on, line, why) => {
     const { container } = await draw(on, UP)
     const [first, second] = [...container.querySelectorAll('.moon-block')[0].children].map((c) => c.textContent!)
     expect(first).toBe(line)
-    expect(second).toContain(why)
+    if (why) expect(second).toContain(why)
+    else expect(second).toBe('')
   })
 })
 

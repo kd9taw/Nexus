@@ -12,7 +12,7 @@ fn on(tier: Tier) -> Engine {
 }
 
 fn shown(e: &Engine) -> Option<EmeDecode> {
-    e.snapshot().radio.eme_decode
+    e.eme_decode()
 }
 
 #[test]
@@ -120,4 +120,38 @@ fn a_new_submode_is_what_is_decoded_and_sent_and_ends_no_contact() {
     e.set_eme_submode(Tier::Jt65, 1);
     e.set_eme_submode(Tier::Q65, 2);
     assert_eq!(e.decode_epoch, before);
+}
+
+/// A submode picked while an over is being built: that over is not keyed in the old letter, as after a
+/// settings save, and the same slot is planned again in the new one.
+#[test]
+fn an_over_planned_in_the_old_letter_is_not_keyed_after_a_pick() {
+    let over = |pick: Option<u8>| {
+        let mut e = on(Tier::Jt65);
+        e.set_frequency(144.120, "2m", "USB");
+        e.set_tx_enabled(true);
+        e.start_cq(None).unwrap();
+        let plan = (0..4)
+            .find_map(|s| e.plan_tx(s))
+            .expect("an over is planned");
+        let wave = plan.waveform.build();
+        if let Some(letter) = pick {
+            e.set_eme_submode(Tier::Jt65, letter);
+        }
+        let keyed = !e.commit_tx(&plan, wave.clone(), plan.slot).is_empty();
+        let again = e.plan_tx(plan.slot).map(|p| p.waveform.build());
+        (keyed, again.is_some_and(|w| w != wave))
+    };
+    assert!(over(None).0, "the control: nothing picked, it keys");
+    let (keyed, again_in_b) = over(Some(1));
+    assert!(!keyed, "keyed in JT65A with JT65B picked");
+    assert!(again_in_b, "the slot is not planned again in JT65B");
+}
+
+/// Submode, F Tol and Sync stay off the FT screen until the decoder reads the last two.
+#[test]
+fn the_ft_screen_is_not_told_of_them_yet() {
+    for tier in [Tier::Jt65, Tier::Q65] {
+        assert_eq!(on(tier).snapshot().radio.eme_decode, None, "{tier:?}");
+    }
 }

@@ -2475,7 +2475,7 @@ export interface RadioStatus {
    *  20 to 500, default 50). Absent from a station older than it. */
   msk144FtolHz?: number
   /** JT65's or Q65's own controls (submode 0 for A, F Tol in Hz, JT65's Sync threshold): there on those two tiers
-   *  only, and on none from a station older than them. */
+   *  only, and on none while the station does not show them, or is older than them. */
   emeDecode?: { submode: number; ftolHz: number; sync?: number }
   /** Whether a QSO recording (audio bridge) is streaming live RX to disk. Persists across
    * nav — drives the Phone cockpit's REC badge. */
