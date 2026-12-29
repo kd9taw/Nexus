@@ -171,6 +171,7 @@ contains
     integer            :: nutc, nexp_decode, ntol, iwspr
     real               :: emedelay
     logical            :: lagain, lapcqonly, lprinthash22
+    complex            :: cdummy(1)
 
     ndec = 0
     if (max_out <= 0) return
@@ -235,6 +236,15 @@ contains
     lapcqonly    = .false.
     iwspr        = iwspr_in
     lprinthash22 = .false.
+
+    ! four2a caches an FFTW plan per array ADDRESS and never forgets one; at 2100 it STOPs the
+    ! process (`stop 'Too many FFTW plans requested.'`): exit code 0, no unkey, no crash report.
+    ! The decoder allocates its two FFT arrays anew on every call, so wherever memory moves each
+    ! decode adds two plans. So the plans are dropped here and made again (FFTW_ESTIMATE planning:
+    ! fast). They are every mode's plans, and four2a's own critical sections do nothing (it is
+    ! compiled without -fopenmp): this is safe because every caller of four2a holds MODEM_LOCK for
+    ! its whole decode (crates/tempo-fast-sys), and looks its plan up again on every transform.
+    call four2a(cdummy, -1, 1, 1, 1)
 
     decoder%callback => fst4_collect_cb
     call decoder%decode(fst4_collect_cb, iwave_l, nutc, nqso_progress, &
