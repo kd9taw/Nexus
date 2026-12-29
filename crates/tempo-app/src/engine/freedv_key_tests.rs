@@ -788,7 +788,7 @@ fn nothing_queued_goes_out_in_freedv_or_after_it() {
             ("aprs", e.poll_aprs_tx().is_some()),
             ("voice", e.poll_voice().is_some()),
             ("slot", (0..4).any(|s| !e.poll_tx(s).is_empty())),
-            ("atu", e.take_atu_tune() && e.tx_allowed()),
+            ("atu", e.take_atu_tune()),
         ];
         let out = asked.into_iter().filter(|(_, out)| *out);
         out.map(|(what, _)| what).collect::<Vec<_>>()
@@ -820,6 +820,67 @@ fn nothing_queued_goes_out_in_freedv_or_after_it() {
             if !under.is_empty() || !after.is_empty() {
                 wrong += &format!("{what}, already {already}: {under:?}, after {after:?}\n");
             }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong}");
+}
+
+/// ⛔ A CW message or the tuner asked for WHILE FreeDV is on does not reach the radio, in FreeDV or
+/// after it. Without FreeDV each does.
+#[test]
+fn no_cw_message_or_tuner_pressed_in_freedv_goes_out() {
+    type Sent = fn(&mut Engine) -> bool;
+    let senders: [(&str, Do, Sent); 2] = [
+        (
+            "a CW message",
+            |e| e.send_cw("CQ TEST"),
+            |e| e.poll_cw_one().is_some(),
+        ),
+        (
+            "the tuner",
+            |e| {
+                e.rig_tuner = Some(true);
+                let _ = e.atu_tune();
+            },
+            |e| e.take_atu_tune(),
+        ),
+    ];
+    let mut wrong = String::new();
+    for (what, send, sent) in senders {
+        for freedv in [false, true] {
+            let mut e = station(cat);
+            e.select_freedv(freedv);
+            e.freedv_tick();
+            send(&mut e);
+            let under = sent(&mut e);
+            e.request_sideband_override(Some("LSB"));
+            arm(&mut e);
+            let after = sent(&mut e);
+            if under == freedv || after {
+                wrong += &format!("{what}, FreeDV {freedv}: {under}, after {after}\n");
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong}");
+}
+
+/// ⛔ A key pressed in FreeDV while Tune is on, and held, never keys: not when Tune ends, and not when
+/// FreeDV is left.
+#[test]
+fn a_key_pressed_during_a_tune_in_freedv_never_keys() {
+    let mut wrong = String::new();
+    for road in ROADS.iter().filter(|r| r.what != TUNE) {
+        let mut e = station(road.set);
+        e.select_freedv(true);
+        e.set_tune(true);
+        assert!(e.tuning());
+        let pressed = (road.key)(&mut e);
+        e.set_tune(false);
+        let held = anything_keys(&mut e);
+        e.select_freedv(false);
+        let back = anything_keys(&mut e);
+        if pressed || held || back {
+            wrong += &format!("{}: {pressed}, held {held}, back {back}\n", road.what);
         }
     }
     assert!(wrong.is_empty(), "{wrong}");
