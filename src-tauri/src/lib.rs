@@ -9439,7 +9439,7 @@ mod data_folder_tests {
             data: "NzM=".into(),
         };
         drafts::open(&current.join("winlink"))
-            .save(&text, Some(std::slice::from_ref(&file)))
+            .keep(&text, Some(std::slice::from_ref(&file)))
             .expect("kept");
         let someone = Contact {
             name: "Net control".into(),

@@ -103,7 +103,7 @@ impl Drafts {
 
     /// Keeps the text, and with `Some` the files too; `None` leaves the files as they were last
     /// kept for this draft.
-    pub fn save(&self, text: &DraftText, files: Option<&[MailFile]>) -> io::Result<()> {
+    pub fn keep(&self, text: &DraftText, files: Option<&[MailFile]>) -> io::Result<()> {
         let _g = DRAFT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let (draft_path, files_path) =
             (self.root.join(DRAFT_FILE), self.root.join(DRAFT_FILES_FILE));
@@ -158,7 +158,7 @@ mod tests {
         assert!(!root.exists(), "and looking for one makes nothing");
         // Half an address and letters the wire cannot carry: a draft is not judged.
         let files = [file("a.txt", "NzM="), file("b.bin", "AAE=")];
-        d.save(&text("Die Brücke ist"), Some(&files)).unwrap();
+        d.keep(&text("Die Brücke ist"), Some(&files)).unwrap();
         // Another handle, as another launch has.
         let again = open(&root).load().unwrap();
         assert_eq!(again.draft, Some(text("Die Brücke ist")));
@@ -172,13 +172,13 @@ mod tests {
         let root = tmp("text-only");
         let d = open(&root);
         let files = [file("a.txt", "NzM=")];
-        d.save(&text("one"), Some(&files)).unwrap();
-        d.save(&text("one two"), None).unwrap();
+        d.keep(&text("one"), Some(&files)).unwrap();
+        d.keep(&text("one two"), None).unwrap();
         let now = d.load().unwrap();
         assert_eq!(now.draft, Some(text("one two")));
         assert_eq!(now.files, files);
         // The last file taken off the message is off the draft.
-        d.save(&text("one two"), Some(&[])).unwrap();
+        d.keep(&text("one two"), Some(&[])).unwrap();
         assert!(d.load().unwrap().files.is_empty());
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -187,7 +187,7 @@ mod tests {
     fn a_removed_draft_leaves_nothing_for_the_next_one() {
         let root = tmp("remove");
         let d = open(&root);
-        d.save(&text("private"), Some(&[file("a.txt", "NzM=")]))
+        d.keep(&text("private"), Some(&[file("a.txt", "NzM=")]))
             .unwrap();
         d.remove().unwrap();
         assert_eq!(d.load().unwrap(), Loaded::default());
@@ -203,7 +203,7 @@ mod tests {
             d.load().unwrap().files.is_empty(),
             "files with no draft are none"
         );
-        d.save(&text("new"), None).unwrap();
+        d.keep(&text("new"), None).unwrap();
         assert!(d.load().unwrap().files.is_empty());
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -212,18 +212,18 @@ mod tests {
     fn a_write_that_cannot_finish_leaves_the_old_draft_whole() {
         let root = tmp("crash");
         let d = open(&root);
-        d.save(&text("old"), None).unwrap();
+        d.keep(&text("old"), None).unwrap();
         let old = std::fs::read(root.join(DRAFT_FILE)).unwrap();
         // The scratch file cannot be made, which stops the write before the rename, as a crash does.
         let scratch = root.join(format!("draft.tmp.{}", std::process::id()));
         std::fs::create_dir(&scratch).unwrap();
-        assert!(d.save(&text("new and longer"), None).is_err());
+        assert!(d.keep(&text("new and longer"), None).is_err());
         assert_eq!(std::fs::read(root.join(DRAFT_FILE)).unwrap(), old);
         std::fs::remove_dir(&scratch).unwrap();
         // Half a scratch file, as a crash leaves it, is not the draft.
         std::fs::write(&scratch, br#"{"to":"W1A"#).unwrap();
         assert_eq!(d.load().unwrap().draft, Some(text("old")));
-        d.save(&text("new"), None).unwrap();
+        d.keep(&text("new"), None).unwrap();
         assert_eq!(d.load().unwrap().draft, Some(text("new")));
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -245,7 +245,7 @@ mod tests {
         }
         assert_eq!(d.load().unwrap(), Loaded::default(), "said once");
         // Damaged files cost the files, not the text.
-        d.save(&text("kept"), None).unwrap();
+        d.keep(&text("kept"), None).unwrap();
         std::fs::write(root.join(DRAFT_FILES_FILE), b"[{").unwrap();
         let got = d.load().unwrap();
         assert_eq!(got.draft, Some(text("kept")));

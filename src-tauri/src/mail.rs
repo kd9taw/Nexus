@@ -498,7 +498,7 @@ pub(crate) fn winlink_draft_save(
     files: Option<Vec<MailFile>>,
 ) -> Result<(), String> {
     drafts::open(&winlink_dir())
-        .save(&draft, files.as_deref())
+        .keep(&draft, files.as_deref())
         .map_err(|e| e.to_string())
 }
 

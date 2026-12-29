@@ -268,7 +268,7 @@ fn a_message_that_cannot_be_queued_is_still_the_draft() {
         body: "Die Brücke".into(),
         ..Default::default()
     };
-    drafts::open(&root).save(&text, None).unwrap();
+    drafts::open(&root).keep(&text, None).unwrap();
     let mut draft = draft_with(Vec::new());
     draft.body = text.body.clone();
     assert_eq!(

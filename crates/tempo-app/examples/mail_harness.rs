@@ -296,7 +296,7 @@ fn command(world: &Arc<World>, cmd: &str, args: &Value) -> Result<Value, String>
             let files: Option<Vec<drafts::MailFile>> =
                 serde_json::from_value(args["files"].clone()).map_err(|e| e.to_string())?;
             drafts::open(&world.root)
-                .save(&text, files.as_deref())
+                .keep(&text, files.as_deref())
                 .map(|()| Value::Null)
                 .map_err(|e| e.to_string())
         }
