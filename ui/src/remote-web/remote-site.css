@@ -425,3 +425,7 @@
   .remote-site *, .remote-site *::before { transition: none !important; }
 }
 [data-motion='reduce'] .remote-site *, [data-motion='reduce'] .remote-site *::before { transition: none !important; }
+/* About Nexus, the page's legal notices (components/LegalNotices.tsx): opened, it takes the footer's whole width. */
+.remote-site-about[open] { flex-basis: 100%; }
+.remote-site-about summary { cursor: pointer; }
+.remote-site-about .legal-notices { padding-top: 0.75rem; }

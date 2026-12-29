@@ -1172,6 +1172,14 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
       'auto update', 'early access'],
   },
   {
+    // The legal notices the GPL asks for (components/AboutNexus.tsx), also in the Help menu.
+    id: 'about-nexus',
+    label: 'About Nexus',
+    tab: 'app',
+    keywords: ['about', 'version', 'copyright', 'license', 'licence', 'gpl', 'legal', 'legal notices', 'warranty',
+      'notice', 'credits', 'source code', 'wsjt-x'],
+  },
+  {
     id: 'start-at-sign-in',
     label: 'Start at sign-in',
     tab: 'app',

@@ -13246,4 +13246,11 @@ export const ZH: PartialCatalog = {
   "guided.why.busy": "正忙于 {{call}}",
   "guided.why.notHeard": {"other": "已 {{count}} 分钟未收到"},
   "guided.dock.tx.label": "Tx 消息 ▴",
+  "about.title": "关于 Nexus",
+  "about.notices": "所有声明与许可证",
+  "about.close": "关闭",
+  "about.source": "此版本对应的源代码：",
+  "about.thanks": "感谢 Joe Taylor, K1JT 和 WSJT Development Group，以及 Nexus 所依托的各项成果的作者：{{names}}。",
+  "about.licenseMissing": "此版本未附带 {{license}} 的全文。可在 {{url}} 阅读。",
+  "about.settings.hint": "版本、版权、无担保声明、许可证、Nexus 所依托的全部成果的声明，以及源代码的位置。",
 }

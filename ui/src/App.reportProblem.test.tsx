@@ -13,7 +13,7 @@ import type { ProblemReport, ReportLastRun } from './api'
 import defaultSettings from './components/__fixtures__/defaultSettings.json'
 import { EN } from './i18n'
 import { pushToast } from './toast'
-import { openExternalUrl } from './api'
+import { haltTx, openExternalUrl } from './api'
 
 const REPORT: ProblemReport = {
   id: 1,
@@ -296,5 +296,48 @@ describe('Support Nexus: Help and Settings', () => {
     vi.mocked(openExternalUrl).mockRejectedValue(new Error('no browser'))
     fireEvent.click(control)
     await waitFor(() => expect(pushToast).toHaveBeenCalledWith('Could not open the link: no browser', 'error'))
+  })
+})
+
+// The legal notices the GPL asks an interface to show: the way to them must not drop out of either place.
+describe('About Nexus: Help and Settings ▸ Nexus itself', () => {
+  const about = () => screen.queryByRole('dialog', { name: EN['about.title'] })
+  const closed = async (opener: HTMLElement) => {
+    fireEvent.click(within(about()!).getByRole('button', { name: EN['about.close'] }))
+    await waitFor(() => expect(about(), 'closed').toBeNull())
+    await waitFor(() => expect(document.activeElement, 'the keyboard is back where it was').toBe(opener))
+  }
+
+  it('Help ▸ About Nexus opens it from the keyboard over the screen in use, stops nothing, and gives the keyboard back', async () => {
+    window.location.hash = '#operate'
+    render(<App />)
+    await waitFor(() => expect(document.querySelector('.app.loading')).toBeNull())
+    const view = document.querySelector('main')
+    const help = screen.getByRole('button', { name: EN['topbar.help.label'] })
+    help.focus()
+    fireEvent.keyDown(help, { key: 'Enter' })
+    const item = await screen.findByRole('menuitem', { name: EN['about.title'] })
+    vi.mocked(haltTx).mockClear()
+    item.focus()
+    fireEvent.keyDown(item, { key: 'Enter' })
+    await waitFor(() => expect(about()).not.toBeNull())
+    expect(about()!.textContent).toContain('Copyright (C) 2026 KD9TAW')
+    await waitFor(() => expect(about()!.contains(document.activeElement), 'the keyboard is in it').toBe(true))
+    expect(document.querySelector('main'), 'the screen under it is the same one').toBe(view)
+    await closed(help)
+    expect(haltTx).not.toHaveBeenCalled()
+  })
+
+  it('Settings ▸ Nexus itself has it, never folded', async () => {
+    window.location.hash = '#settings'
+    render(<App />)
+    await waitFor(() => expect(document.querySelector('.app.loading')).toBeNull())
+    fireEvent.click(await screen.findByRole('tab', { name: 'Nexus itself' }))
+    const button = await screen.findByRole('button', { name: EN['about.title'] })
+    expect(button.closest('[data-folded]')).toBeNull()
+    button.focus()
+    fireEvent.click(button)
+    await waitFor(() => expect(about()).not.toBeNull())
+    await closed(button)
   })
 })

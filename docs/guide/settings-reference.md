@@ -97,9 +97,9 @@ The tabs, in the order they appear:
 
 The panel header carries the **build stamp** (confirm a fresh install actually
 took), a **Support Nexus…** button (opens the PayPal donation page in your browser), a
-**Check for updates** button and a **Licenses** button (the license
+**Check for updates** button and a **Licenses** button (Nexus's NOTICE file, the license
 texts of the packages built into the interface and of the Rust crates the app
-is built from), all at the right-hand end of the same row as the search box (**Find a setting…**,
+is built from; **About Nexus**, below, has them too, with Nexus's own license), all at the right-hand end of the same row as the search box (**Find a setting…**,
 Ctrl+K).
 
 ![The left side of Settings on the Station tab: the tab list in its four groups, the tab's section list, and the first Operator & Radio card.](../img/manual/settings-tabs.webp)
@@ -4145,6 +4145,18 @@ Turn sections on and off, and pick a goal profile.
 ### App updates
 
 Turn on **Receive beta (pre-release) updates** to have the updater offer pre-release builds — newer features sooner, but less tested; leave it off to stay on stable releases only.
+
+### About Nexus
+
+**About Nexus** opens the legal notices: the version you are running, whose copyright it is, that
+Nexus is a modified work built on WSJT-X, with WSJT-X's own copyright notice word for word, that
+there is no warranty, and that you may pass Nexus on under the GNU General Public License,
+version 3. The link in it goes to the source code of exactly the version you are running. Two
+buttons open the whole license and all the notices (Nexus's NOTICE file and the license texts of
+the parts it is built from) inside Nexus, with no internet needed.
+
+It is also in the **Help** menu, and on the setup wizard's first page. Over an operating screen it
+keeps clear of **Stop TX** and stops nothing.
 
 ### Start at sign-in
 

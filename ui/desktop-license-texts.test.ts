@@ -1,5 +1,6 @@
 // The desktop build's license texts, which Settings ▸ Licenses reads (src/components/SettingsLicenses.tsx):
-// NOTICE.txt, the repository's NOTICE as it is, then THIRD-PARTY.txt and rust/THIRD-PARTY.txt. Runs
+// NOTICE.txt, the repository's NOTICE as it is, then THIRD-PARTY.txt and rust/THIRD-PARTY.txt; and
+// COPYING.txt, the license, which About Nexus reads beside them (src/components/AboutNexus.tsx). Runs
 // the plugin vite.config.ts builds with, as the build runs it, so a NOTICE dropped from the build or
 // changed on its way is a red here and not a dialog that says the texts are not in this build.
 //
@@ -23,11 +24,13 @@ describe('the desktop build emits the texts Settings ▸ Licenses shows', () => 
     const emitted: Record<string, string> = {}
     const generate = plugin!.generateBundle as (this: unknown, options: unknown, bundle: unknown) => void
     generate.call({ emitFile: (file: { fileName: string; source: string }) => { emitted[file.fileName] = file.source } }, {}, bundle)
-    expect(Object.keys(emitted).sort()).toEqual(['NOTICE.txt', 'THIRD-PARTY.txt', 'rust/THIRD-PARTY.txt'])
+    expect(Object.keys(emitted).sort()).toEqual(['COPYING.txt', 'NOTICE.txt', 'THIRD-PARTY.txt', 'rust/THIRD-PARTY.txt'])
     // The country flags' licence, whole, and named as theirs.
     const flags = readFileSync(new URL('../licenses/ui/TWEMOJI-GRAPHICS-LICENSE.txt', import.meta.url), 'utf8')
     expect(emitted['THIRD-PARTY.txt']).toMatch(/Country flags[^\n]*Twemoji/)
     expect(emitted['THIRD-PARTY.txt']).toContain(flags)
     expect(emitted['NOTICE.txt']).toBe(readFileSync(new URL('../NOTICE', import.meta.url), 'utf8'))
+    // The license itself, which About Nexus shows.
+    expect(emitted['COPYING.txt']).toBe(readFileSync(new URL('../COPYING', import.meta.url), 'utf8'))
   })
 })

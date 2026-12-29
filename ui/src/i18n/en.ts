@@ -19072,4 +19072,13 @@ export const EN = {
   'guided.why.busy': 'Busy with {{call}}',
   'guided.why.notHeard': { one: 'Not heard for {{count}} minute', other: 'Not heard for {{count}} minutes' },
   'guided.dock.tx.label': 'Tx messages ▴',
+  // About Nexus (components/AboutNexus.tsx): the frame only; the legal texts are English in every language
+  // (legalNotices.ts). `names` is a list of names, `license` the license's own name: never translated.
+  'about.title': 'About Nexus',
+  'about.notices': 'All notices and licenses',
+  'about.close': 'Close',
+  'about.source': 'The source code of exactly this version:',
+  'about.thanks': 'Thanks to Joe Taylor, K1JT, and the WSJT Development Group, and to everyone whose work Nexus is built from: {{names}}.',
+  'about.licenseMissing': 'This build does not carry the text of the {{license}}. You can read it at {{url}}.',
+  'about.settings.hint': 'Version, copyright, no warranty, the license, the notices of everything Nexus is built from, and where the source code is.',
 } satisfies Record<string, Message>

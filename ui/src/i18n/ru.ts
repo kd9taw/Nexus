@@ -13255,4 +13255,11 @@ export const RU: PartialCatalog = {
   "guided.why.busy": "Занят с {{call}}",
   "guided.why.notHeard": {"one": "Не слышно {{count}} минуту", "few": "Не слышно {{count}} минуты", "many": "Не слышно {{count}} минут", "other": "Не слышно {{count}} минуты"},
   "guided.dock.tx.label": "Сообщения Tx ▴",
+  "about.title": "О программе Nexus",
+  "about.notices": "Все уведомления и лицензии",
+  "about.close": "Закрыть",
+  "about.source": "Исходный код именно этой версии:",
+  "about.thanks": "Спасибо Joe Taylor, K1JT, и WSJT Development Group, а также всем, на чьей работе построен Nexus: {{names}}.",
+  "about.licenseMissing": "Эта сборка не содержит текста {{license}}. Его можно прочитать по адресу {{url}}.",
+  "about.settings.hint": "Версия, авторские права, отсутствие гарантий, лицензия, уведомления обо всём, на чём построен Nexus, и где находится исходный код.",
 }

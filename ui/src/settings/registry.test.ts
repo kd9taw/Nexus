@@ -469,7 +469,7 @@ describe('the Settings regroup — every section keeps its id and lands on one t
       remote: ['remote-access', 'connect-web'],
       appearance: ['workspace', 'theme', 'colours', 'highlighting', 'screen-reader', 'performance'],
       maps: ['waterfall-scopes', 'map-globe'],
-      app: ['features', 'app-updates', 'start-at-sign-in', 'windows', 'configurations', 'fault-logs', 'this-computer'],
+      app: ['features', 'app-updates', 'about-nexus', 'start-at-sign-in', 'windows', 'configurations', 'fault-logs', 'this-computer'],
     })
     expect(Object.values(placed).flat().sort()).toEqual(SETTINGS_SECTIONS.map((s) => s.id).sort())
   })
