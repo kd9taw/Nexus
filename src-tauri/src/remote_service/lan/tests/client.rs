@@ -613,9 +613,20 @@ fn operate_at_a_typed_host_name_proves_the_pinned_key_and_is_tried_first_next_la
         );
         (client, screens, driving, dir)
     };
+    // One launch ended whole before the next one. The client says `Live` a moment before it notes
+    // the lease it took, and one let go between the two hands nothing back: its link stays open in
+    // this process, and the station keeps the lease its full five seconds, as long as the next
+    // launch is waited for. And the station has to have seen every connection close, or the next
+    // one can be dropped at its gate (`computer::let_go`).
     let end = |client: Arc<Client>, driving: tauri::async_runtime::JoinHandle<()>, dir| {
+        if client.status().phase == Phase::Live {
+            eventually("the lease noted", || client.lease_held().is_some());
+        }
         driving.abort();
-        tauri::async_runtime::block_on(client.let_go());
+        tauri::async_runtime::block_on(async {
+            client.let_go().await;
+            super::computer::let_go(&s).await;
+        });
         std::fs::remove_dir_all(dir).unwrap();
     };
     let paired = |pinned_ours: bool| {
