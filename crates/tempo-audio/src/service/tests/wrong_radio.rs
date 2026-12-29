@@ -247,7 +247,7 @@ fn stand_in_rigctld(dir: &std::path::Path) {
 }
 fn child() -> CatDaemon {
     CatDaemon::Spawned(crate::rigctld_proc::RigctldProc::from_child_for_test(
-        std::process::Command::new("sleep")
+        tempo_core::process::command("sleep")
             .arg("60")
             .spawn()
             .unwrap(),
