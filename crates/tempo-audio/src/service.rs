@@ -23674,7 +23674,9 @@ impl RadioLoop {
                     }
                 }
             }
-            self.sstv_power_seen = picture && !transmitting && !self.tuning_keyed;
+            // (A power a stop kept from the radio goes again next pass, and the picture waits for it.)
+            self.sstv_power_seen =
+                picture && !transmitting && !self.tuning_keyed && !rig.cut_for_a_stop();
             let mic = Some(engine_lock(engine)).and_then(|e| e.mic_gain());
             if let Some(mg) = mic {
                 // Same give-up, same reason — see the RF-power leg above.
