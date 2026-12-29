@@ -3,7 +3,9 @@
 //!
 //! ⛔ While it is the mode nothing but Tune keys the radio ([`Engine::freedv_tx_refusal`]): the radio
 //! is on USB, and any key would send plain USB voice. What is on the air at the pick ends. A release
-//! and every stop are never asked about it.
+//! and every stop are never asked about it. A build that can transmit FreeDV, which nobody is given
+//! yet, has one key more, the operator's PTT through its modem (`engine/freedv_tx.rs`), and puts the
+//! radio in DATA.
 //!
 //! While it is the mode the radio is on USB, on every band, by the same transient pick a press on
 //! USB makes ([`Engine::request_sideband_override`]), so the licence rules and the radio both see
