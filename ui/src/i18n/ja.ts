@@ -9791,6 +9791,7 @@ export const JA: PartialCatalog = {
   "sstv.tx.mode.title": "送信モード。VHF/2mの画像はPD-120 (ARISS)、HFはScottie 1 (北米) またはMartin 1 (欧州) が使われます。",
   "sstv.tx.send.label": "送信",
   "sstv.tx.send.noImage.title": "まず送信する画像を選択してください",
+  "sstv.tx.send.paneAway": "先に「送信」パネルを開いてください: ⊞ パネル ▸ 送信、またはそのタブ。送信されるのは画面に見えている画像だけです。",
   "sstv.tx.send.noCallsign.title": "設定 ▸ あなた でコールサインを設定してください — SSTVは画像に焼き込んで局を識別するため、未設定では送信できません",
   "sstv.tx.send.title": "{{call}}を焼き込んでこの画像を送信します — Phone (USB/LSB) に切り替えて無線機をキーイングします",
   "sstv.tx.send.noCallsign": "コールサインを設定してください — SSTVは画像に焼き込んで局を識別します",

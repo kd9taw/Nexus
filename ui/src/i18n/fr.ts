@@ -11115,6 +11115,7 @@ export const FR: PartialCatalog = {
   "sstv.tx.send.noCallsign.action": "Renseigner l'indicatif",
   "sstv.tx.send.noCallsign.title": "Renseignez votre indicatif dans Réglages ▸ Vous — la SSTV s'identifie en l'incrustant dans l'image, et n'émettra pas sans lui",
   "sstv.tx.send.noImage.title": "Choisissez d'abord une image à émettre",
+  "sstv.tx.send.paneAway": "Ouvrez d'abord le panneau Émission : ⊞ Panneaux ▸ Émission, ou son onglet. Seule une image visible à l'écran est envoyée.",
   "sstv.tx.send.radioHasMic": "La SSTV ne peut pas émettre tant que la radio utilise son microphone : avec l'audio DAX Flex natif actif, Phone au shack utilise le microphone de la radio, l'image ne partirait donc pas à l'air. Rien n'a été émis.",
   "sstv.tx.send.title": "Émettre cette image avec {{call}} incrusté — bascule en Phone (USB/LSB) et passe la radio en émission",
   "sstv.waterfall.hint": "la bande — une image prend cette place quand elle arrive",

@@ -7940,6 +7940,7 @@ export const IT: PartialCatalog = {
   "sstv.tx.mode.title": "Modo di trasmissione. Le immagini in VHF/2 m usano PD-120 (ARISS); in HF si usa Scottie 1 (Nord America) o Martin 1 (Europa).",
   "sstv.tx.send.label": "Invia",
   "sstv.tx.send.noImage.title": "Scegli prima un'immagine da trasmettere",
+  "sstv.tx.send.paneAway": "Apri prima il riquadro Trasmetti: ⊞ Pannelli ▸ Trasmetti, o la sua scheda. Si invia solo un'immagine visibile.",
   "sstv.tx.send.noCallsign.title": "Imposta il tuo nominativo in Impostazioni ▸ Tu — SSTV si identifica imprimendolo nell'immagine, e senza non trasmetterà",
   "sstv.tx.send.title": "Trasmetti questa immagine con {{call}} impresso — passa a Fonia (USB/LSB) e manda la radio in trasmissione",
   "sstv.tx.send.noCallsign": "Imposta il tuo nominativo — SSTV si identifica imprimendolo nell'immagine",

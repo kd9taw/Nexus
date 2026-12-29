@@ -11115,6 +11115,7 @@ export const ES: PartialCatalog = {
   "sstv.tx.send.noCallsign.action": "Poner indicativo",
   "sstv.tx.send.noCallsign.title": "Pon tu indicativo en Ajustes ▸ Usted — SSTV identifica incrustándolo en la imagen y no transmitirá sin él",
   "sstv.tx.send.noImage.title": "Elige antes una imagen para transmitir",
+  "sstv.tx.send.paneAway": "Abre antes el panel Transmitir: ⊞ Paneles ▸ Transmitir, o su pestaña. Solo se envía una imagen que esté a la vista.",
   "sstv.tx.send.radioHasMic": "La SSTV no puede transmitir mientras el equipo usa su micrófono: con el audio DAX nativo de Flex activado, Phone en la caseta usa el micrófono del propio equipo, así que la imagen no saldría al aire. No se ha transmitido nada.",
   "sstv.tx.send.title": "Transmitir esta imagen con {{call}} incrustado — cambia a Phone (USB/LSB) y activa el PTT del equipo",
   "sstv.waterfall.hint": "la banda — cuando llegue una imagen ocupará este espacio",

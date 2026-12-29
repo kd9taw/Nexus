@@ -10377,6 +10377,7 @@ export const DE: PartialCatalog = {
   "sstv.tx.mode.title": "Sendebetriebsart. Auf VHF/2 m gilt PD-120 (ARISS); auf KW Scottie 1 (NA) oder Martin 1 (EU).",
   "sstv.tx.send.label": "Senden",
   "sstv.tx.send.noImage.title": "Zuerst ein Bild zum Senden wählen",
+  "sstv.tx.send.paneAway": "Zuerst den Bereich „Senden“ öffnen: ⊞ Bereiche ▸ Senden oder sein Tab. Gesendet wird nur ein Bild, das zu sehen ist.",
   "sstv.tx.send.noCallsign.title": "Rufzeichen unter Einstellungen ▸ Sie festlegen — SSTV identifiziert sich, indem es ins Bild eingebrannt wird, und sendet ohne Rufzeichen nicht",
   "sstv.tx.send.title": "Dieses Bild mit eingebranntem {{call}} senden — schaltet auf Phone (USB/LSB) und tastet das Funkgerät",
   "sstv.tx.send.noCallsign": "Rufzeichen festlegen — SSTV identifiziert sich, indem es ins Bild eingebrannt wird",

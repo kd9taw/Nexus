@@ -196,7 +196,10 @@ the mode picker — grouped Scottie / Martin / Robot / PD, each option labelled
 with its airtime and pixel size (`Scottie 1 · ≈111s · 320×256`) — **Send**,
 **Stop**, and, while an image is going out, a progress bar reading
 "TX — Scottie 1 · 1:12 remaining". It sticks to the bottom of the scroll area, so
-on a short window **Stop** is on screen at every scroll position.
+on a short window **Stop** is on screen at every scroll position. While the
+**Transmit** pane is not on the screen (closed, not on your board, or behind
+another tab), **Send** is gray, because it sends only a picture you can see: tick
+**⊞ Panels ▸ Transmit**, or click the pane's tab.
 
 **⊞ Panels** offers **Waterfall**, **RF scope**, **TX Meters, large**,
 **Transmit** and **Gallery**, plus **Undo last change** and **Reset layout**. The picture, the transmit bar and the

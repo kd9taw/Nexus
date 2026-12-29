@@ -1083,10 +1083,12 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
       if (res === 'loaded') announce(t('sstv.gallery.edit.loaded', { mode: g.mode }))
       // The composer says why a picture was refused. Where it is not on screen, the reason is said here instead: a
       // picture that did not load brings no pane.
-      else if (!composeRef.current || tabInBack(composeRef.current)) return pushToast(res.refused, 'error')
+      else if (!composerOnScreen()) return pushToast(res.refused, 'error')
       revealComposer()
     }, t('sstv.gallery.edit.failed'))
   }
+
+  const composerOnScreen = () => composeRef.current != null && tabInBack(composeRef.current) == null
 
   /** ✎ and ⧉ put a picture into the composer, so they bring it on screen. Closed, it is shown the way its ⊞ Panels
    *  tick shows it, and drawn at once (`flushSync`), so what follows finds it; a tab behind another is turned to. A
@@ -1165,7 +1167,24 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
   const srcRef = useRef<{ img: CanvasImageSource; w: number; h: number } | null>(null)
   const txCanvasRef = useRef<HTMLCanvasElement | null>(null)
   // The composer's body, for ✎ and ⧉ to bring into view (revealComposer).
-  const composeRef = useRef<HTMLElement>(null)
+  const composeRef = useRef<HTMLElement | null>(null)
+  // WHETHER THE COMPOSER IS ON THE SCREEN: mounted, and not behind another tab of its place. Scrolled out of view
+  // counts as there. Send is gray while it is not, so nothing goes out that the operator cannot see (2026-12-28). A
+  // tab switch renders the board's cell and not this view, so the tab panel's own `hidden` is watched.
+  const [composerThere, setComposerThere] = useState(false)
+  const tabWatch = useRef<MutationObserver | null>(null)
+  const composerMounted = useCallback((el: HTMLElement | null) => {
+    composeRef.current = el
+    tabWatch.current?.disconnect()
+    const look = () => setComposerThere(composerOnScreen())
+    look()
+    const widget = el?.closest('.board-widget')
+    if (!widget) return
+    tabWatch.current = new MutationObserver(look)
+    tabWatch.current.observe(widget, { attributeFilter: ['hidden'] })
+    // composerOnScreen reads the ref alone, so the first render's is as good as the newest.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   // THE REPLY INSET: a received picture drawn small in a corner of the reply (sstvInset.ts). The
   // decoded picture lives in the ref renderTx reads; the state is what the composer row shows. It
   // survives a change of background picture on purpose, like the text overlays: replying is
@@ -1768,6 +1787,8 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
   // causes is not announced a second time when the engine reports it. A new picture clears it.
   const ownStop = useRef(false)
   const sendImage = async () => {
+    // Read off the page at the click, not from the last render: the button is gray by then, and says the same.
+    if (!sending && !composerOnScreen()) return pushToast(t('sstv.tx.send.paneAway'), 'info')
     if (!packed || sending) return
     // WHAT THESE PIXELS SAY, TAKEN WITH THEM. `packed` is the raster of the click; the affirmation
     // that travels with it (below) and the preset calls it carries must be the same click's, not
@@ -2301,7 +2322,7 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
           {/* Unnamed section: the frame above is the landmark ("Transmit"); the wrapper
               stays for its column layout, with `.pane-body > .panel` stripping the
               card-in-card chrome. */}
-          <section className="sstv-compose panel" ref={composeRef}>
+          <section className="sstv-compose panel" ref={composerMounted}>
             <div className="sstv-compose-row">
             <div className={`sstv-compose-stage${packed ? ' sstv-compose-stage-packed' : ''}`}>
             <div
@@ -2637,6 +2658,8 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
           </section>
         </CockpitPaneFrame>
   ) : null
+  // Gray and still in the Tab order, so its reason can be read (the ATU button's way). A picture on its way is Stop's.
+  const sendNeedsPane = !sending && !composerThere
   const txBar = (
       <div className="sstv-tx-bar" aria-label="SSTV transmit controls">
         <label className="sstv-tx-mode">
@@ -2663,8 +2686,10 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
             type="button"
             className="sstv-tx-send"
             onClick={() => void sendImage()}
-            disabled={!packed || sending || !callsign}
+            disabled={!sendNeedsPane && (!packed || sending || !callsign)}
+            aria-disabled={sendNeedsPane || undefined}
             title={
+              sendNeedsPane ? t('sstv.tx.send.paneAway') :
               !packed
                 ? t('sstv.tx.send.noImage.title')
                 : !callsign
