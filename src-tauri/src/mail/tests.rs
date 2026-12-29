@@ -226,6 +226,37 @@ fn the_draft_commands_work_in_the_mailbox_folder() {
     assert_eq!(super::winlink_draft().unwrap(), Default::default());
 }
 
+/// The address book's commands work in the mailbox folder too, and a refusal crosses as its token.
+#[test]
+fn the_address_book_commands_work_in_the_mailbox_folder() {
+    use tempo_core::winlink::contacts::{Contact, Group, CONTACTS_FILE};
+    let bob = Contact {
+        name: "Bob".into(),
+        address: "W1AW".into(),
+        note: String::new(),
+    };
+    let net = Group {
+        name: "Net".into(),
+        members: vec!["Bob".into()],
+    };
+    super::winlink_contact_save(None, bob.clone()).unwrap();
+    assert!(super::winlink_dir().join(CONTACTS_FILE).is_file());
+    let book = super::winlink_group_save(None, net.clone()).unwrap();
+    assert_eq!((&book.contacts, &book.groups), (&vec![bob], &vec![net]));
+    assert_eq!(super::winlink_contacts().unwrap(), book);
+    let nested = Group {
+        name: "All".into(),
+        members: vec!["Net".into()],
+    };
+    assert_eq!(
+        super::winlink_group_save(None, nested),
+        Err("groupInGroup".to_string())
+    );
+    super::winlink_group_remove("Net".into()).unwrap();
+    super::winlink_contact_remove("Bob".into()).unwrap();
+    assert_eq!(super::winlink_contacts().unwrap(), Default::default());
+}
+
 /// The screen removes the draft once the message is in the Outbox. Queueing never does, so whatever
 /// stops it, the text is still there.
 #[test]

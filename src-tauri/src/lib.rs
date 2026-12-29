@@ -9422,9 +9422,10 @@ mod data_folder_tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// A message being written moves with the mail, its files included.
+    /// A message being written moves with the mail, its files included, and so does the address book.
     #[test]
-    fn a_half_written_mail_moves_with_the_data_folder() {
+    fn a_half_written_mail_and_the_address_book_move_with_the_data_folder() {
+        use tempo_core::winlink::contacts::{self, Contact};
         use tempo_core::winlink::drafts::{self, DraftText, MailFile};
         let root = scratch("maildraft");
         let (base, current, target) = (root.join("base"), root.join("old"), root.join("new"));
@@ -9440,7 +9441,21 @@ mod data_folder_tests {
         drafts::open(&current.join("winlink"))
             .save(&text, Some(std::slice::from_ref(&file)))
             .expect("kept");
+        let someone = Contact {
+            name: "Net control".into(),
+            address: "W1AW".into(),
+            note: String::new(),
+        };
+        let book = contacts::open(&current.join("winlink"))
+            .save_contact(None, &someone)
+            .expect("saved");
         apply_data_folder(&base, &current, &target, true, None, None, None).expect("copy");
+        assert_eq!(
+            contacts::open(&target.join("winlink"))
+                .load()
+                .expect("read"),
+            book
+        );
         let moved = drafts::open(&target.join("winlink")).load().expect("read");
         assert_eq!((moved.draft, moved.files), (Some(text), vec![file]));
         let _ = std::fs::remove_dir_all(&root);
@@ -65850,6 +65865,11 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         mail::winlink_folder_list,
         mail::winlink_folder_message,
         mail::winlink_compose,
+        mail::winlink_contacts,
+        mail::winlink_contact_save,
+        mail::winlink_contact_remove,
+        mail::winlink_group_save,
+        mail::winlink_group_remove,
         mail::winlink_draft,
         mail::winlink_draft_save,
         mail::winlink_draft_remove,

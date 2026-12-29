@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 use tempo_app::dto::{
     winlink_attachment_list, WinlinkFolder, WinlinkMessage, WinlinkRow, WinlinkSession,
 };
+use tempo_core::winlink::contacts::{self, Book, Contact, ContactError, Group};
 use tempo_core::winlink::drafts::{self, DraftText, MailFile};
 use tempo_core::winlink::folders::{self, Folder, FolderError};
 
@@ -507,6 +508,61 @@ pub(crate) fn winlink_draft_remove() -> Result<(), String> {
     drafts::open(&winlink_dir())
         .remove()
         .map_err(|e| e.to_string())
+}
+
+// ── The address book ────────────────────────────────────────────────────────────────────────
+//
+// `tempo_core::winlink::contacts`, in the mailbox folder. Every change answers with the book as it now
+// stands. A refusal comes back as one of `contacts::CONTACT_ERROR_TOKENS`, a token the screen turns
+// into a sentence.
+
+fn winlink_book() -> contacts::Contacts {
+    contacts::open(&winlink_dir())
+}
+
+fn winlink_contact_error(e: ContactError) -> String {
+    match e {
+        ContactError::Refused(token) => token.to_string(),
+        ContactError::Io(e) => format!("the address book could not be changed: {e}"),
+    }
+}
+
+/// The address book, and the name a damaged one was set aside under.
+#[tauri::command(async)]
+pub(crate) fn winlink_contacts() -> Result<Book, String> {
+    winlink_book().load().map_err(|e| e.to_string())
+}
+
+/// Adds a contact, or changes the one named `was`.
+#[tauri::command(async)]
+pub(crate) fn winlink_contact_save(was: Option<String>, contact: Contact) -> Result<Book, String> {
+    winlink_book()
+        .save_contact(was.as_deref(), &contact)
+        .map_err(winlink_contact_error)
+}
+
+/// Deletes a contact and takes it out of its groups.
+#[tauri::command(async)]
+pub(crate) fn winlink_contact_remove(name: String) -> Result<Book, String> {
+    winlink_book()
+        .remove_contact(&name)
+        .map_err(winlink_contact_error)
+}
+
+/// Adds a group, or changes the one named `was`.
+#[tauri::command(async)]
+pub(crate) fn winlink_group_save(was: Option<String>, group: Group) -> Result<Book, String> {
+    winlink_book()
+        .save_group(was.as_deref(), &group)
+        .map_err(winlink_contact_error)
+}
+
+/// Deletes a group. Its people stay in the book.
+#[tauri::command(async)]
+pub(crate) fn winlink_group_remove(name: String) -> Result<Book, String> {
+    winlink_book()
+        .remove_group(&name)
+        .map_err(winlink_contact_error)
 }
 
 // ── Attachments ─────────────────────────────────────────────────────────────────────────────

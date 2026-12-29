@@ -126,6 +126,7 @@ export const API_NOT_TRANSMIT: readonly string[] = [
   'winlinkMark', 'winlinkMove', 'winlinkSearch', 'winlinkTrashEmpty', 'winlinkTrashPurge',
   // Attachments: read from the mailbox for Forward, or written into a folder the operator picked.
   'winlinkAttachmentReplace', 'winlinkAttachments', 'winlinkAttachmentSave',
-  // The message being written: a file in the mailbox folder.
+  // The address book and the message being written: files in the mailbox folder.
+  'winlinkContactRemove', 'winlinkContactSave', 'winlinkContacts', 'winlinkGroupRemove', 'winlinkGroupSave',
   'winlinkDraft', 'winlinkDraftRemove', 'winlinkDraftSave',
 ]

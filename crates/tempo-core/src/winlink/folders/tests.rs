@@ -581,6 +581,11 @@ fn a_mailbox_written_by_1_26_1_opens_with_nothing_lost() {
         "it has no message being written"
     );
     assert_eq!(
+        crate::winlink::contacts::open(&root).load().unwrap(),
+        Default::default(),
+        "and an empty address book"
+    );
+    assert_eq!(
         tree(&root),
         before,
         "opening and listing a 1.26.1 mailbox writes nothing"

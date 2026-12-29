@@ -23,7 +23,9 @@ use tempo_app::winlink::{Driver, SessionLog};
 use tempo_core::winlink::compose::{self, Draft};
 use tempo_core::winlink::fbb::{self, Frame, Framer};
 use tempo_core::winlink::message::{assemble_b2, parse_b2, Message};
-use tempo_core::winlink::{drafts, lzhuf, mailbox, outbox, restore, secure, ClientConfig};
+use tempo_core::winlink::{
+    contacts, drafts, lzhuf, mailbox, outbox, restore, secure, ClientConfig,
+};
 use tempo_net::wl2k::{self, ByteSession, Login, Outcome, SessionState, CMS_TELNET_PASSWORD};
 
 const GOOD_PASSWORD: &str = "NOT-A-REAL-PASSWORD";
@@ -281,6 +283,10 @@ fn command(world: &Arc<World>, cmd: &str, args: &Value) -> Result<Value, String>
                 .map_err(|_| "outboxWrite".to_string())?;
             Ok(json!(text(&msg.mid)))
         }
+        "winlink_contacts" => contacts::open(&world.root)
+            .load()
+            .map(|b| json!(b))
+            .map_err(|e| e.to_string()),
         "winlink_draft" => drafts::open(&world.root)
             .load()
             .map(|d| json!(d))

@@ -146,7 +146,7 @@ fn is_call(text: &str) -> bool {
 /// A callsign goes in upper case. `CALL@winlink.org` is that callsign, because the document
 /// reserves `SMTP:` for what is not a winlink.org address, and anything else with an `@` takes that
 /// prefix with its case untouched. A value already carrying the prefix is accepted as written.
-fn wire_address(typed: &str) -> Result<String, ComposeError> {
+pub(super) fn wire_address(typed: &str) -> Result<String, ComposeError> {
     let typed = typed.trim();
     let bare = match typed.get(..5) {
         Some(prefix) if prefix.eq_ignore_ascii_case("SMTP:") => typed[5..].trim(),
@@ -166,6 +166,22 @@ fn wire_address(typed: &str) -> Result<String, ComposeError> {
         return Ok(user.to_ascii_uppercase());
     }
     Ok(format!("SMTP:{bare}"))
+}
+
+/// The wire addresses in order, without a second copy of any, or of one in `already`: an address
+/// typed by hand and again as a member of a group is one recipient, however its letters are cased.
+fn once_each(addresses: Vec<String>, already: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for a in addresses {
+        if !already
+            .iter()
+            .chain(&out)
+            .any(|b| b.eq_ignore_ascii_case(&a))
+        {
+            out.push(a);
+        }
+    }
+    out
 }
 
 /// The `Date:` value: UTC, `YYYY/MM/DD HH:MM`.
@@ -220,12 +236,14 @@ pub fn build(draft: &Draft, mid: Vec<u8>, now_unix: i64) -> Result<Message, Comp
     if to.is_empty() {
         return Err(ComposeError::NoRecipient);
     }
+    let to = once_each(to, &[]);
     let cc = draft
         .cc
         .iter()
         .filter(|a| !a.trim().is_empty())
         .map(|a| wire_address(a))
         .collect::<Result<Vec<_>, _>>()?;
+    let cc = once_each(cc, &to);
 
     let subject = draft.subject.trim();
     if subject.is_empty() {
@@ -318,6 +336,27 @@ mod tests {
             .filter(|(n, _)| *n == name)
             .map(|(_, v)| String::from_utf8_lossy(v).into_owned())
             .collect()
+    }
+
+    #[test]
+    fn an_address_given_twice_is_one_recipient() {
+        let mut d = draft();
+        d.to = [
+            "w1aw",
+            "Bob@example.org",
+            "W1AW@winlink.org",
+            "SMTP:bob@example.org",
+        ]
+        .map(String::from)
+        .to_vec();
+        d.cc = ["K1ABC", "w1aw", "k1abc"].map(String::from).to_vec();
+        let msg = build(&d, b"ABCDEF123456".to_vec(), 1).unwrap();
+        assert_eq!(values(&msg, b"To"), ["W1AW", "SMTP:Bob@example.org"]);
+        assert_eq!(
+            values(&msg, b"Cc"),
+            ["K1ABC"],
+            "and one in To needs no copy"
+        );
     }
 
     #[test]

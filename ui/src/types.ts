@@ -4519,6 +4519,29 @@ export interface WinlinkMessage {
   attachmentsTotal: number
 }
 
+/** One person in the mail address book. */
+export interface WinlinkContact {
+  name: string
+  /** A callsign or an email address, as typed. */
+  address: string
+  note: string
+}
+
+/** Several people under one name. */
+export interface WinlinkGroup {
+  name: string
+  /** Each a contact's name, or an address. Never a group. */
+  members: string[]
+}
+
+/** The mail address book: no two entries share a name. */
+export interface WinlinkBook {
+  contacts: WinlinkContact[]
+  groups: WinlinkGroup[]
+  /** The name a file that could not be understood was set aside under. */
+  damaged: string | null
+}
+
 /** The boxes of a mail message being written, as typed. */
 export interface WinlinkDraftText {
   to: string

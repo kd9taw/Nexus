@@ -74,8 +74,11 @@ import type { WinlinkFolder, WinlinkMessage, WinlinkRow, WinlinkSession } from '
 import { usePinnedScroll } from '../usePinnedScroll'
 import { useRegionCols } from '../useRegionCols'
 import { base64Len, base64ToBytes, hasLocation, isPicture, PICTURE_NAME, readFile, shrinkOffers, type ShrinkOffer } from './mail/attachFiles'
+import { recipients } from './mail/addressBook'
 import { isBlank, loadDraft, removeDraft, sameFiles, saveDraft } from './mail/draftStore'
 import { MailAccountPane } from './mail/MailAccountPane'
+import { MailContacts } from './mail/MailContacts'
+import { useAddressBook } from './mail/useAddressBook'
 import { MailCompose } from './mail/MailCompose'
 import { MailFoldersPane, type Naming } from './mail/MailFoldersPane'
 import { MailListBar } from './mail/MailListBar'
@@ -83,7 +86,7 @@ import { MailMessagePane } from './mail/MailMessagePane'
 import { MailReader } from './mail/MailReader'
 import { MailSessionPane } from './mail/MailSessionPane'
 import {
-  addresses,
+  contactErrorText,
   composeErrorText,
   EMPTY_DRAFT,
   errorText,
@@ -156,6 +159,11 @@ export function MailView() {
   const keepTimer = useRef(0)
   /** What decides whether there is a draft, while it is under way: reading the kept one, or queueing it. */
   const draftSettles = useRef<Promise<void> | null>(null)
+  /** The address book is in the Message pane, in place of the reader. */
+  const [bookOpen, setBookOpen] = useState(false)
+  const addressBook = useAddressBook()
+  /** Addresses written to before. */
+  const [past, setPast] = useState<string[]>([])
   const [draftNotes, setDraftNotes] = useState<string[]>([])
   const [draftError, setDraftError] = useState<string | null>(null)
   const unfinished = (d: Draft) => d !== startedAs.current && !isBlank(d)
@@ -299,6 +307,7 @@ export function MailView() {
     const { mid } = row
     const where = rowFolder(row)
     setComposing(false)
+    setBookOpen(false)
     setQueuedNote(false)
     setSaveNotes([])
     setSelected(mid)
@@ -566,6 +575,7 @@ export function MailView() {
 
   const showDraft = () => {
     setComposing(true)
+    setBookOpen(false)
     setQueuedNote(false)
     showMessagePane()
   }
@@ -675,10 +685,15 @@ export function MailView() {
     setComposeError(null)
     setQueueing(true)
     try {
+      const { to, cc, empty } = recipients(await addressBook.whenRead(), draft)
+      if (empty.length > 0) {
+        setComposeError(contactErrorText('groupEmpty'))
+        return
+      }
       await winlinkCompose({
         callsign,
-        to: addresses(draft.to),
-        cc: addresses(draft.cc),
+        to,
+        cc,
         subject: draft.subject,
         body: draft.body,
         attachments:
@@ -696,6 +711,23 @@ export function MailView() {
       setQueueing(false)
     }
   }
+
+  // The addresses in the outbound lists, newest first, for finishing one being typed. Read when somebody
+  // may type one; without them the boxes only offer less.
+  const typesAddresses = composing || bookOpen
+  useEffect(() => {
+    if (!typesAddresses) return
+    let live = true
+    void Promise.all((['outbox', 'sent'] as const).map((f) => winlinkFolder(f))).then(
+      (lists) => {
+        if (live) setPast(lists.flatMap((rows) => (Array.isArray(rows) ? rows : []).flatMap((row) => row.to)))
+      },
+      () => {},
+    )
+    return () => {
+      live = false
+    }
+  }, [typesAddresses])
 
   const reply = () => {
     if (!message) return
@@ -949,6 +981,11 @@ export function MailView() {
       onFolder={switchFolder}
       onNew={() => withFreeDraft(() => startCompose())}
       onContinue={!composing && unfinished(draft) ? showDraft : null}
+      onBook={() => {
+        setComposing(false)
+        setBookOpen(true)
+        showMessagePane()
+      }}
       onRow={clickRow}
       onTick={tickRow}
       onStartNaming={startNaming}
@@ -962,7 +999,7 @@ export function MailView() {
 
   const messagePane = (
     <MailMessagePane key="message" paneRef={messageFrame}>
-      {[...draftNotes, ...(draftError ? [draftError] : [])].map((note) => (
+      {[...draftNotes, addressBook.bookNote, draftError].filter((note) => note !== null).map((note) => (
         <p className="mail-error mail-session-state" role="alert" key={note}>
           {note}
         </p>
@@ -971,6 +1008,8 @@ export function MailView() {
         <MailCompose
           draft={draft}
           onDraft={setDraft}
+          book={addressBook.book}
+          past={past}
           composeError={composeError}
           onQueue={queue}
           onDiscard={() => {
@@ -987,6 +1026,8 @@ export function MailView() {
           radioWarnKb={radioWarnKb}
           onRadioWarn={changeRadioWarn}
         />
+      ) : bookOpen ? (
+        <MailContacts state={addressBook} past={past} onClose={() => setBookOpen(false)} />
       ) : (
         <MailReader
           folder={openFolder}

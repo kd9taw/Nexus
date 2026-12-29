@@ -1,4 +1,4 @@
-//! One small JSON file of the operator's own beside the mail ([`super::drafts`]).
+//! One small JSON file of the operator's own beside the mail ([`super::drafts`], [`super::contacts`]).
 //!
 //! Unlike `index.json` neither can be derived again from the messages, so two rules hold here that a
 //! cache does not need. A write goes to a scratch file that is flushed and then renamed over the old

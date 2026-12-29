@@ -39,6 +39,7 @@ export function MailFoldersPane({
   onFolder,
   onNew,
   onContinue,
+  onBook,
   onRow,
   onTick,
   onStartNaming,
@@ -67,6 +68,8 @@ export function MailFoldersPane({
   onNew: () => void
   /** Back to the message being written; `null` when there is none or it is on screen. */
   onContinue: (() => void) | null
+  /** The address book, in the Message pane. */
+  onBook: () => void
   onRow: (row: WinlinkRow, how: { shift: boolean; toggle: boolean }) => void
   onTick: (row: WinlinkRow, shift: boolean) => void
   onStartNaming: (mode: Naming['mode']) => void
@@ -112,6 +115,9 @@ export function MailFoldersPane({
             {t('mail.draft.continue')}
           </button>
         )}
+        <button type="button" className="settings-test-btn" onClick={() => onBook()}>
+          {t('mail.book.open')}
+        </button>
         <button type="button" className="settings-test-btn" disabled={busy} onClick={() => onStartNaming('create')}>
           {t('mail.folders.new')}
         </button>

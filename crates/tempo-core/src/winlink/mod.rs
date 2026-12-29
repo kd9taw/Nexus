@@ -14,6 +14,7 @@
 pub mod attachments;
 pub mod b2f;
 pub mod compose;
+pub mod contacts;
 pub mod drafts;
 pub mod fbb;
 pub mod folders;

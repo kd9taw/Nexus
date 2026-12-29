@@ -2388,14 +2388,14 @@ fn the_mail_commands_answer_as_they_did_before_the_move() {
 
 #[test]
 fn the_mail_folder_commands_run_at_the_shack() {
-    // Folders, Trash, search, marks and the message being written act on the shack's mailbox, like
+    // Folders, Trash, search, marks, the address book and the message being written act on the shack's mailbox, like
     // every other mail command, and take exactly what the screen sends. Empty Trash is the one left
     // out: see below.
     let shack = shack();
     let run = "run".to_string();
     type Row<'a> = (&'a str, &'a [(&'a str, &'a str)], Value);
     let mids = json!(["ABC"]);
-    let commands: [Row; 12] = [
+    let commands: [Row; 17] = [
         ("winlink_folders", &[], json!({})),
         (
             "winlink_move",
@@ -2444,6 +2444,27 @@ fn the_mail_folder_commands_run_at_the_shack() {
             "winlink_search",
             &[("query", "String"), ("folder", "Option<String>")],
             json!({ "query": "net", "folder": null }),
+        ),
+        ("winlink_contacts", &[], json!({})),
+        (
+            "winlink_contact_save",
+            &[("was", "Option<String>"), ("contact", "Contact")],
+            json!({ "was": null, "contact": { "name": "Bob", "address": "W1AW", "note": "" } }),
+        ),
+        (
+            "winlink_contact_remove",
+            &[("name", "String")],
+            json!({ "name": "Bob" }),
+        ),
+        (
+            "winlink_group_save",
+            &[("was", "Option<String>"), ("group", "Group")],
+            json!({ "was": "Net", "group": { "name": "Net", "members": ["Bob"] } }),
+        ),
+        (
+            "winlink_group_remove",
+            &[("name", "String")],
+            json!({ "name": "Net" }),
         ),
         ("winlink_draft", &[], json!({})),
         (
