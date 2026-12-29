@@ -31,6 +31,11 @@ export function isTauri(): boolean { return usb.length > 0 }
 export async function newUsbDevices(): Promise<any> { return usb }
 export function subscribeSnapshot(fn: (s: any) => void): () => void { listener = fn; return () => { listener = null } }
 export async function getSnapshot(): Promise<any> { return snapshot }
+// An over begins once the page is up: the plug-in message stays through it.
+;(window as any).__probeKey = () => {
+  snapshot = { ...snapshot, radio: { ...snapshot.radio, transmitting: true, rigKeyed: true, txEnabled: true } }
+  listener?.(snapshot)
+}
 export async function setOperatingMode(): Promise<any> { return snapshot }
 export async function setArea(): Promise<any> { return snapshot }
 export async function getSettings(): Promise<any> { return settings }

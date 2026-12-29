@@ -33,7 +33,7 @@
 // any other transmit control. PROBE_SHOTS=<dir> also saves each page, dark and light, there.
 // THE PLUG-IN MESSAGE (usePlugInMessage.ts): the app's own again, for a plain cable (its longest words, three buttons), on
 // every operating screen at the floor in the default corner: check 1 holds, and the message is whole and has not taken
-// the focus. PROBE_SET=plugin runs it in every corner, and at 1920×1080 and below the floor as well
+// the focus, and through an over that begins then the same message stays and covers no transmit control either. PROBE_SET=plugin runs it in every corner, and at 1920×1080 and below the floor as well
 // (there the layout is best effort: a message with less room than it needs scrolls, and only check 1 holds).
 // THE CONTROL, at one page: Phone, the floor, bottom left, one toast, with the column forced back to the bare
 // corner (16 px, no height cap). The probe must see the toast over PTT; if it does not, the check cannot
@@ -283,7 +283,11 @@ async function run(screen, size, corner, n, control, scale = 'auto', then = null
       const more = await evaluate(`(() => { const t = document.querySelector('.ui-toast'); const b = t.getBoundingClientRect()
         const cut = [...t.querySelectorAll('button')].filter((e) => { const r = e.getBoundingClientRect(); return r.left < b.left || r.right > b.right || r.bottom > b.bottom || !e.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) })
         return { buttons: t.querySelectorAll('button').length, cut: cut.map((e) => e.textContent), widths: [...t.querySelectorAll('button')].map((e) => Math.round(e.getBoundingClientRect().width)), bar: t.parentElement.offsetWidth - t.parentElement.clientWidth, tall: Math.round(b.height), focused: t.contains(document.activeElement), view: document.querySelector('.shell-section.active')?.dataset.section ?? null } })()`)
-      return { ...m, ...more }
+      // The over that begins now: the very same message is still there, and covers nothing while the radio is keyed.
+      await evaluate(`document.querySelector('.ui-toast.button-row').dataset.before = '1'; window.__probeKey(); 1`)
+      await sleep(600)
+      const keyed = { ...(await evaluate(MEASURE(0, false))), same: await evaluate(`document.querySelector('.ui-toast.button-row')?.dataset.before === '1'`) }
+      return { ...m, ...more, keyed }
     }
     return await evaluate(MEASURE(n, control, then, big))
   } finally {
@@ -398,6 +402,8 @@ try {
           if (m.focused) faults.push('it took the focus')
           if (m.controls === 0) faults.push('no transmit control found on the page (the probe would see nothing)')
           for (const c of m.covered) faults.push(`the message covers ${c}`)
+          if (m.keyed.shown !== 1 || !m.keyed.same) faults.push('it did not stay through an over')
+          for (const c of m.keyed.covered) faults.push(`during an over the message covers ${c}`)
           if (faults.length) red++
           console.log(`${faults.length ? 'RED ' : 'ok  '} ${at}: column ${m.column}, ${m.tall} px tall, buttons ${m.widths.join('+')}, scrollbar ${m.bar}, ${m.controls} TX controls${faults.length ? '\n     ' + faults.join('\n     ') : ''}`)
         }
