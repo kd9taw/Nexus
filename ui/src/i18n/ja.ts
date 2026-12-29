@@ -10158,7 +10158,7 @@ export const JA: PartialCatalog = {
   "strip.notTaken.words": "シフトまたはトーン未設定：無線機は {{mhz}} MHz で送信します",
   "strip.notTakenUnknown.words": "シフトまたはトーン未設定：無線機で確認してください",
   "strip.noPower.short": "出力なし",
-  "strip.noPower.icom.short": "出力なし: {{menu}}",
+  "strip.noPower.icom.short": "0 W: {{menu}}",
   "strip.noPower.words": "出力がありません。無線機の送信音声の入力元と送信禁止の設定を確認してください。",
   "strip.noPower.title": "無線機は送信状態ですが、出力がゼロと報告されています。送信音声の入力元が Nexus の出力先と合っているか、送信禁止（TX inhibit）がオフか、アンテナ端子が送信に使えるかを確認してください。",
   "strip.noPower.icom.words": "出力がありません。Icom では {{menu}} を USB に設定してください（無線機のメニュー、Connectors）。",
