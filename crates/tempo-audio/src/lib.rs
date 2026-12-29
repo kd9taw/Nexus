@@ -59,7 +59,7 @@ pub mod clockdiag;
 /// keyline, serial PTT): the baud ladder that heals a rig refusing a given rate.
 /// Pure fallback logic, unit-tested; the real open rides the `serial` feature.
 pub mod control_line;
-/// The radio is unkeyed when Nexus dies without its quit, by `exit` or a Fortran `STOP`.
+/// The radio is unkeyed when Nexus dies without its quit: by `exit`, a Fortran `STOP`, or a crash.
 #[cfg(feature = "device")]
 pub mod dying;
 /// Whether a radio has a SECOND RECEIVER, and how its two receivers may be paired — a
