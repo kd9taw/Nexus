@@ -7,7 +7,7 @@
 // string comes from the catalog; a hardcoded one fails CI. What does NOT come from it: every
 // value a row prints (callsign, spotter, entity, US state, band, mode/submode, frequency,
 // comment) and the age column below — all data and measurement, invariant in every locale.
-import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { useSessionState } from '../useSessionState'
 import { useRememberedChoice, useRememberedList } from '../useRememberedList'
@@ -270,6 +270,33 @@ function adoptPopOutFilters(): void {
  *  and how many more each time the list is scrolled to the end of what is drawn (see `drawnMax`). */
 const SPOTS_FIRST_ROWS = 200
 const SPOTS_MORE_ROWS = 200
+
+// THE SPOT LAST CLICKED, whose row stays marked until another is (#795), as the Needed board's does (NeededPanel
+// `workedRow`): one per window, so the cockpit a click opens marks it in its own Spots pane, and held in memory only.
+// Not the window's selected station, which a band change clears.
+let workedSpot: SpotRow | null = null
+const workedSpotSubs = new Set<() => void>()
+function setWorkedSpot(spot: SpotRow) {
+  workedSpot = spot
+  workedSpotSubs.forEach((f) => f())
+}
+function subscribeWorkedSpot(f: () => void) {
+  workedSpotSubs.add(f)
+  return () => {
+    workedSpotSubs.delete(f)
+  }
+}
+
+/** The clicked spot's row in the list as it is now. A station spotted again is a new row, a little off in frequency
+ *  and by another spotter, so it is the call's nearest one on that band in that mode. */
+function workedRowIn(spots: SpotRow[], worked: SpotRow): SpotRow | null {
+  const off = (s: SpotRow) => Math.abs(s.freqMhz - worked.freqMhz)
+  let row: SpotRow | null = null
+  for (const s of spots) {
+    if (s.call === worked.call && s.band === worked.band && s.mode === worked.mode && (!row || off(s) < off(row))) row = s
+  }
+  return row
+}
 
 /**
  * The board, drawn again only when what it was handed changed in VALUE. Every host builds `pane` and `spotMe`
@@ -555,6 +582,12 @@ function SpotsPanelView({ spots, bandPlan, selectedCall, onSelect, onWork, onPop
     })
     return { rows: filtered, onHidden, workedHidden: worked, bandCounts: facet }
   }, [spots, allowModes, hiddenModes, shownModes, shownBands, states, spotterConts, spotterEntities, sort, query, licensedOnly, localOnly, hideWorked, workedWindow, needsByCall, watchOf, hides.entries, hides.scoped, keptBands, my, showHiddenBands])
+
+  // Looked for in the whole feed, not in the rows shown: while a filter hides the row, no other takes its mark.
+  const lastWorked = useSyncExternalStore(subscribeWorkedSpot, () => workedSpot)
+  const workedRow = useMemo(() => lastWorked && workedRowIn(spots, lastWorked), [spots, lastWorked])
+  // Until a row is clicked, the station selected elsewhere in the window (the map, a cockpit) is marked.
+  const isMarked = (s: SpotRow) => (lastWorked ? s === workedRow : s.call === selectedCall)
 
   // THE ROWS ARE DRAWN AS THEY ARE SCROLLED TO (#611). The feed keeps twenty minutes of spots, thousands on a
   // busy band, and every row drawn is a few dozen elements the page carries on every frame. So the board draws
@@ -876,9 +909,11 @@ function SpotsPanelView({ spots, bandPlan, selectedCall, onSelect, onWork, onPop
               <div
                 key={`${s.call}|${s.freqMhz}|${s.spotter}`}
                 role="row"
-                className={`np-row sp-row${s.call === selectedCall ? ' selected' : ''}${mark?.dupe ? ' contest-dupe' : ''}`}
+                aria-selected={isMarked(s)}
+                className={`np-row sp-row${isMarked(s) ? ' selected' : ''}${mark?.dupe ? ' contest-dupe' : ''}`}
                 title={markWords.length > 0 ? [rowTitle, ...markWords].join(' · ') : rowTitle}
                 onClick={() => {
+                  setWorkedSpot(s)
                   onSelect(s.call)
                   onWork(s)
                 }}

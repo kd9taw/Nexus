@@ -171,6 +171,11 @@ window comes back on the modes and bands you last chose in it.
    the rig still QSYs and you stay where you are rather than being dropped on a
    hidden view.
 
+The row you clicked last stays marked, with a line around it, until you click
+another, so you can see where you left off. It keeps the mark when the list is
+renewed, when the station is spotted again on that band, and in the Spots panel of
+the cockpit the click opened.
+
 An RTTY row opens the **digital** cockpit at the RTTY frequency, not the RTTY
 cockpit — only FT8 and FT4 route by submode; everything else routes by the
 frequency-derived class. The row's tooltip offers "Work *CALL* …" only when the

@@ -25129,8 +25129,12 @@ button.cq-skiptx1.on {
 .np-row:not(.np-header):hover {
   background: color-mix(in srgb, var(--accent) 10%, transparent);
 }
+/* The row last clicked, on Spots and Needed. The line around it is the NON-COLOR cue, told from the pointer's tint;
+   an outline, because a Needed row's box-shadow is its need's edge (below). */
 .np-row.selected {
   background: color-mix(in srgb, var(--accent) 18%, transparent);
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
 }
 /* A bold left edge in the row's need color so the board reads at a glance. */
 .np-row.need-entity {
