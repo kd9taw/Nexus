@@ -94,16 +94,18 @@ export function MailCompose({
         onChange={(to) => onDraft({ ...draft, to })}
         book={book}
         past={past}
-      />
-      {goesTo(draft.to, reach.to)}
+      >
+        {goesTo(draft.to, reach.to)}
+      </AddressBox>
       <AddressBox
         label={t('mail.compose.cc')}
         value={draft.cc}
         onChange={(cc) => onDraft({ ...draft, cc })}
         book={book}
         past={past}
-      />
-      {goesTo(draft.cc, reach.cc)}
+      >
+        {goesTo(draft.cc, reach.cc)}
+      </AddressBox>
       <p className="mail-note">{t('mail.compose.addressHint')}</p>
       <label>
         {t('mail.compose.subject')}

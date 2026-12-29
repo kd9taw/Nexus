@@ -262,7 +262,7 @@ function measure() {
     parts.deleteLast = document.querySelector('.mail-book-list:last-of-type li:last-child button:last-of-type')
   }
   if (state === 'group') {
-    parts.goesTo = document.querySelector('.mail-address + .mail-note')
+    parts.goesTo = document.querySelector('.mail-address > .mail-note')
     parts.firstOffer = document.querySelector('.mail-offers li')
     parts.lastOffer = document.querySelector('.mail-offers li:last-child')
   }

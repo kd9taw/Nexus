@@ -3,7 +3,7 @@
 // line marked, Enter does what it does in any other box.
 //
 // ⚠️ THIS FILE IS ON THE MIGRATED LIST (i18n/hardcoded-strings.test.ts).
-import { useId, useState } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import type { WinlinkBook } from '../../types'
 import { finish, offers, type Offer } from './addressBook'
 
@@ -13,12 +13,15 @@ export function AddressBox({
   onChange,
   book,
   past,
+  children,
 }: {
   label: string
   value: string
   onChange: (next: string) => void
   book: WinlinkBook
   past: readonly string[]
+  /** A line about what is in the box. It stands between the box and the list, which covers what is below. */
+  children?: ReactNode
 }) {
   const listId = useId()
   const [open, setOpen] = useState(false)
@@ -62,6 +65,7 @@ export function AddressBox({
           }}
         />
       </label>
+      {children}
       {list.length > 0 && (
         <ul className="mail-offers" id={listId} role="listbox" aria-label={label}>
           {list.map((offer, i) => (

@@ -38644,6 +38644,9 @@ td.aw-cc {
 .mail-address {
   position: relative;
 }
+.mail-address > .mail-note {
+  margin-top: var(--space-1);
+}
 .mail-offers {
   position: absolute;
   top: calc(100% + 2px);
