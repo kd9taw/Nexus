@@ -3549,3 +3549,26 @@ fn sstvs_own_power_ends_with_its_picture_and_with_the_slider() {
         assert_eq!(s.picture(), 0.1, "{what}: {:?}", s.power_writes());
     }
 }
+
+/// …AND ONLY A POWER THAT WAS SET, AND ONLY FOR A PICTURE: a radio turned up to 90 % at its knob comes down
+/// to the limit, not to the 10 % it was once read on, nor in FT8 to a slider left on 30 %.
+#[test]
+fn a_radio_turned_up_comes_down_to_the_limit_and_no_further() {
+    let mut s = Scene::for_a_picture(1042, 0.9);
+    s.eng().set_rf_power(0.9);
+    s.run(3_000.0);
+    s.radio().power = 0.1;
+    s.run(3_000.0);
+    assert_eq!(s.picture(), 0.1, "premise: turned down at its knob");
+    s.radio().power = 0.9;
+    s.run(3_000.0);
+    assert_eq!(s.picture(), 0.5, "a picture: {:?}", s.power_writes());
+
+    let mut s = Scene::for_a_picture(1042, 0.9);
+    s.eng().set_rf_power(0.3);
+    s.ft8_on_20m();
+    s.run(3_000.0);
+    s.radio().power = 0.9;
+    s.run(3_000.0);
+    assert_eq!(s.on_radio().0, 0.5, "FT8: {:?}", s.power_writes());
+}
