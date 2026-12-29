@@ -154,7 +154,7 @@ export const FT_EME_BOARD: Board = {
   layouts: {
     xs: layout([cell(0, 0, [item('bandActivity'), item('rxfreq'), item('moon'), item('stations'), item('recall')], true)]),
     sm: layout([cell(0, 0, [item('bandActivity')]), cell(1, 0, [item('rxfreq'), item('moon'), item('stations'), item('recall')], true)], [1.2, 1]),
-    md: layout([cell(0, 0, [item('bandActivity')]), cell(1, 0, [item('rxfreq')]), cell(2, 0, [item('moon'), { key: CARD_LINE_KEY, widget: 'recall' }, item('stations')])], [1.22, 1.08, 0.9]),
+    md: layout([cell(0, 0, [item('bandActivity')]), cell(1, 0, [item('rxfreq')]), cell(2, 0, [item('moon'), { key: CARD_LINE_KEY, widget: 'recall' }, item('stations')])], [1.18, 1.12, 0.9]),
     lg: layout([cell(0, 0, [item('bandActivity')]), cell(1, 0, [item('rxfreq')]), cell(2, 0, [item('moon'), item('recall'), item('stations')])], [1.3, 1, 0.8]),
   },
   settings: { waterfall: { form: 'compact' } },
