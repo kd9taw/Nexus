@@ -22,6 +22,8 @@
 //   2c. THE SPOT BOX, opened from the first row with a frequency in kHz typed into it ("14292.6"), at the smallest
 //      and default sizes: the line that asks for MHz, the frequency box, Cancel and Spot must each be inside the
 //      window and the topmost thing where they stand, and Spot must be off.
+//   2d. THE ROW CLICKED (#795), in both themes, with a station that refuses the tune: a real click on the second row
+//      leaves that row, and no other, marked, with a line around it that the rows beside it do not have.
 //   3. THE CONTROL, run every time: the smallest window 120 px narrower, at the same floor, where the columns
 //      cannot fit. It must come back NOT on screen; if it does not, the check cannot fail and the probe says so.
 //
@@ -174,6 +176,17 @@ const SPOT_BOX = `(async () => {
   return { asksForMhz: seen(box.querySelector('[role=alert]')), freq: seen(freq), cancel: seen(box.querySelector('.logconfirm-discard')), spot: seen(spot), spotOff: spot.disabled }
 })()`
 
+/** Step 2d: the rows, each with its mark and the line around it, and where to click the second one (its entity cell). */
+const MARKS = `(() => {
+  const rows = [...document.querySelectorAll('main.spots-panel .sp-row')]
+  const cell = rows[1]?.querySelector('.np-entity')?.getBoundingClientRect()
+  return cell && {
+    at: [cell.left + 4, cell.top + cell.height / 2],
+    marked: rows.flatMap((r, i) => (r.classList.contains('selected') ? [i] : [])),
+    lined: rows.flatMap((r, i) => { const s = getComputedStyle(r); return s.outlineStyle === 'solid' && parseFloat(s.outlineWidth) >= 1 ? [i] : [] }),
+  }
+})()`
+
 const cacheDir = await mkdtemp(join(tmpdir(), 'nexus-spots-probe-'))
 const server = await createServer({
   root: UI,
@@ -198,7 +211,10 @@ async function open(w, h, query) {
   }
   await size(w, h)
   await call('Page.navigate', { url: `${origin}/probe/spots.html?${query}` })
-  return { size, evaluate, close: () => browser.call('Target.closeTarget', { targetId }) }
+  const click = async ([x, y]) => {
+    for (const type of ['mousePressed', 'mouseReleased']) await call('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 })
+  }
+  return { size, evaluate, click, close: () => browser.call('Target.closeTarget', { targetId }) }
 }
 
 /** The page's measure once it is drawn and has stopped changing. Drawn: the feed listed, and the first snapshot
@@ -316,6 +332,22 @@ try {
       }
     }
 
+    // 2d. THE ROW CLICKED.
+    for (const theme of ['dark', 'light']) {
+      const win = await open(def.w, def.h, `panel=spots&theme=${theme}`)
+      const m = await settled(win)
+      const before = m ? await win.evaluate(MARKS) : null
+      if (before) await win.click(before.at)
+      await sleep(600)
+      const after = before && (await win.evaluate(MARKS))
+      await win.close()
+      console.log(`spots-probe: ${theme}, the second row clicked: ${JSON.stringify({ before, after })}`)
+      if (!after || before.marked.length || before.lined.length || String(after.marked) !== '1' || String(after.lined) !== '1') {
+        console.error(`spots-probe: RED, ${theme} — the row clicked is not the one row marked with a line around it`)
+        code = code || 1
+      }
+    }
+
     // 3. THE CONTROL: narrower than the smallest window, at the same floor, the columns cannot fit.
     const narrow = await open(min.w - 120, min.h, 'panel=spots&theme=dark')
     const c = await settled(narrow)
@@ -330,7 +362,7 @@ try {
         `spots-probe: PASS — the board fits its declared ${natural.w}×${natural.h} at 100%; the head, every filter chip, every column ` +
           `heading and the first rows on screen, nothing sideways and the last row reached, at ${def.w}×${def.h} (100%) and ` +
           `${min.w}×${min.h} (the 65% floor) in both themes; a feed of ${LONG_FEED} opened with at most ${MAX_DRAWN_AT_OPEN} ` +
-          `rows drawn and scrolled to its last; the Spot box asked for MHz; and the control below the smallest clipped`,
+          `rows drawn and scrolled to its last; the Spot box asked for MHz; the row clicked marked with a line around it; and the control below the smallest clipped`,
       )
     }
     process.exitCode = code
