@@ -8,11 +8,11 @@
 //! lock, allocates or talks to the radio: atomics, the clock and a sleep, no more, which a signal
 //! handler may use.
 //!
-//! Not covered: a crash on Windows (its `exit` is), the radio loop's own thread dying (nobody is
-//! left to send the unkey) or needing a lock the dead thread holds (the wait runs out), a second
-//! thread crashing during the wait (heavy heap damage does that), a process killed from outside, a
-//! key another program sent through Nexus's shared CAT, and a message the radio's own keyer or voice
-//! memory is playing.
+//! Not covered: `abort` and a corrupted heap on Windows (they pass no filter), the radio loop's own
+//! thread dying (nobody is left to send the unkey) or needing a lock the dead thread holds (the wait
+//! runs out), a second thread crashing during the wait (heavy heap damage does that), a process
+//! killed from outside, a key another program sent through Nexus's shared CAT, and a message the
+//! radio's own keyer or voice memory is playing.
 
 use crate::rig::{DYING, KEY_OUT};
 use crate::service::{SHUTDOWN, SHUTDOWN_DONE};
@@ -52,12 +52,29 @@ unsafe extern "C" fn crashed(sig: libc::c_int) {
     }
 }
 
+#[cfg(windows)]
+extern "system" {
+    fn SetUnhandledExceptionFilter(f: extern "system" fn(*const u8) -> i32) -> *const u8;
+}
+
+/// A crash nothing in the process handled: Windows asks this filter last, after the crash report is
+/// written, where a first look (as the report's) would also see faults that are handled. 0 = Windows
+/// goes on to its own crash handling. It replaces the filter of the C start-up code, which has
+/// nothing to do here.
+#[cfg(windows)]
+extern "system" fn crashed(_: *const u8) -> i32 {
+    unkey();
+    0
+}
+
 /// Unkey the radio if the process dies from here on. Call it ONCE, where the radio loop starts: a
 /// second call would put this handler back in place of the old one, and a crash would never end. A
 /// process without a loop ends as it always did.
 pub fn install() {
     unsafe {
         atexit(unkey);
+        #[cfg(windows)]
+        SetUnhandledExceptionFilter(crashed);
         #[cfg(unix)]
         for sig in [SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT, SIGTRAP] {
             let mut action: libc::sigaction = std::mem::zeroed();
