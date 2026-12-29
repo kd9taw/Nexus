@@ -3043,11 +3043,11 @@ mod tests {
         let mut rx = RxRing::new();
         // Steered last, so a scene decided near WSJT-X's latest key is decided there to within the
         // microseconds before `slot_tx_phase` reads its clock, not after the set-up above.
+        let kept_off_before = kept_off_the_cpu_ms(this_thread());
         align_to_slot_start(&mut eng, 0);
         let offset = eng.clock_offset_ms().unwrap_or(0) - decided_ms as i64;
         eng.set_clock_offset_ms(Some(offset));
         assert_eq!(eng.clock_offset_ms(), Some(offset), "premise: steered");
-        let kept_off_before = kept_off_the_cpu_ms(this_thread());
         let tick = steered_now_ms(&eng);
         let slot_start = (tick / period_ms).floor() * period_ms;
         let act = slot_tx_phase(
