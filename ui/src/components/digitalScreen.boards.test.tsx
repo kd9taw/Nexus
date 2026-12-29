@@ -62,12 +62,14 @@ function partOf(el: Element): string {
 const stops = (c: Case<any>) =>
   Object.fromEntries([...stopsOnScreen(c.stopControls)].map(([label, els]) => [label, els.map((e) => `${partOf(e)}${e.disabled ? ' (off)' : ''}`).join(',')]))
 /** The dock as the frame draws it: its own child, and every button in it by name and whether it is disabled (the
- *  keys, the send line, the dock's own stops). A stop list that holds no dock control would not see the dock go. */
+ *  keys, the send line, the dock's own stops). A stop list that holds no dock control would not see the dock go.
+ *  `aria-disabled` is off too: SSTV's Send is off that way while no composer is on the board. */
+const off = (b: HTMLButtonElement) => b.disabled || b.getAttribute('aria-disabled') === 'true'
 const dockOf = (id: string) => {
   // The dock is the frame's last part (features/boards/frames), whatever class the screen gives it.
   const last = document.querySelector(`main.board-frame[data-frame="${id}"]`)?.lastElementChild
   const dock = last && !last.classList.contains('board-canvas') && !last.classList.contains('board-head') ? last : null
-  return dock ? [...dock.querySelectorAll('button')].map((b) => `${(b.getAttribute('aria-label') ?? b.textContent ?? '').trim()}${(b as HTMLButtonElement).disabled ? ' (off)' : ''}`) : null
+  return dock ? [...dock.querySelectorAll('button')].map((b) => `${(b.getAttribute('aria-label') ?? b.textContent ?? '').trim()}${off(b) ? ' (off)' : ''}`) : null
 }
 const own = (home: OperatingFrameId) => boardLibraryState().library.homes[home]?.boards ?? []
 
