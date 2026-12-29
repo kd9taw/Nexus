@@ -176,7 +176,9 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   addRadio: 'outward',
   answerRemoteAutostartOffer: 'outward',
   answerSavedKey: 'outward',
+  answerUsbDevices: 'outward',
   applyConfirmationCheck: 'outward',
+  askAgainAboutUsbDevice: 'outward',
   askOsnCard: 'outward', // one request to the Open Spotting Network for a station's report card
   applyLogFixes: 'outward',
   applyParkStates: 'outward',
@@ -522,6 +524,8 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   problemReportLastRun: 'read', // how the last run ended, from the log's tail
   problemReportRender: 'read', // renders the held report for other tick-boxes; writes nothing
   askLog: 'read',
+  newUsbDevices: 'read',
+  quietUsbDevices: 'read',
   bulkEditPreview: 'read',
   callbookCacheCount: 'read',
   callbookUpdatePreview: 'read',

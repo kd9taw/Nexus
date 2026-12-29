@@ -6349,6 +6349,32 @@ export async function detectRigs(): Promise<DetectedRig[]> {
   return invoke<DetectedRig[]>('detect_rigs')
 }
 
+/** The devices just plugged in that may be a radio and have no answer yet, one row each. */
+export async function newUsbDevices(): Promise<DetectedRig[]> {
+  return invoke<DetectedRig[]>('new_usb_devices')
+}
+
+/** Keep the operator's answer about the devices on `ports`: `never`, or not until plugged in again. */
+export async function answerUsbDevices(ports: string[], never: boolean): Promise<void> {
+  return invoke<void>('answer_usb_devices', { ports, never })
+}
+
+/** A device Nexus does not ask about any more. `name` is empty for a plain serial cable. */
+export interface QuietUsbDevice {
+  row: number
+  name: string
+  port: string
+}
+
+export async function quietUsbDevices(): Promise<QuietUsbDevice[]> {
+  return invoke<QuietUsbDevice[]>('quiet_usb_devices')
+}
+
+/** Ask about one of them again. Answers with the list as it is then. */
+export async function askAgainAboutUsbDevice(row: number): Promise<QuietUsbDevice[]> {
+  return invoke<QuietUsbDevice[]>('ask_again_about_usb_device', { row })
+}
+
 /** What `getOtaSpots('SOTA')` rejects with when SOTAwatch has retired the spots address the
  *  station asks (propagation's `SOTA_SPOTS_RETIRED`, matched exactly): the board says so in a
  *  line of its own, where any other rejection is a failed fetch. */

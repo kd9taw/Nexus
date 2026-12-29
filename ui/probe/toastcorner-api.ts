@@ -25,7 +25,10 @@ const calls: string[] = []
 ;(window as any).__probeCalls = calls
 let listener: ((s: any) => void) | null = null
 
-export function isTauri(): boolean { return false }
+// `probe.usb` (JSON): the devices just plugged in, for the plug-in message's pages. It is the desktop app's alone.
+const usb: any[] = JSON.parse(localStorage.getItem('probe.usb') ?? '[]')
+export function isTauri(): boolean { return usb.length > 0 }
+export async function newUsbDevices(): Promise<any> { return usb }
 export function subscribeSnapshot(fn: (s: any) => void): () => void { listener = fn; return () => { listener = null } }
 export async function getSnapshot(): Promise<any> { return snapshot }
 export async function setOperatingMode(): Promise<any> { return snapshot }
@@ -79,6 +82,24 @@ export async function getJttyState(): Promise<any> { return jtty }
 export async function jttyAutoArm(): Promise<any> { return jtty }
 export async function jttyArm(): Promise<any> { return jtty }
 export async function jttySetBand(lo: number, hi: number): Promise<any> { return { ...jtty, lowHz: lo, highHz: hi } }
+// JS8's and APRS's state, as their cockpits read it on mount (the plug-in message's pages).
+const js8: any = { speed: 'normal', rxSpeeds: 15, txEnabled: false, sending: false, hbOn: false, hbNextAtMs: null, hbIntervalMin: 0, autoreply: true,
+  relay: true, hbAck: false, armed: { autoreply: false, relay: false, hbAck: false, hb: false }, idleMinutes: 0, idleLimitMin: 60, idleTripped: false,
+  activity: [], stations: [], inbox: [], queue: [], pendingReply: null, lastError: null }
+export async function getJs8State(): Promise<any> { return js8 }
+export async function js8Enter(): Promise<any> { return js8 }
+export async function getAprsStations(): Promise<any> { return { ttlMin: 60, fadeAfterMin: 20, stations: [] } }
+export async function getAprsHeard(): Promise<any> { return [] }
+export async function getAprsHealth(): Promise<any> {
+  return { arm: 'explicit', audioPeak: 0.2, lastAudioUnix: null, drains: 0, framesSeen: 0, framesDecoded: 0, lastDecodeUnix: null, lastFrameUnix: null }
+}
+export async function getAprsIsStatus(): Promise<any> {
+  return { enabled: false, connected: false, verified: false, packets: 0, lastPacketUnix: null, uplinkEnabled: false, uploaded: 0, gateRejected: 0, lastReject: null }
+}
+export async function getAprsTxNotice(): Promise<any> { return null }
+export async function aprsAutoArm(): Promise<any> { return true }
+export async function aprsArm(): Promise<any> { return [] }
+export async function aprsTune(): Promise<any> { return snapshot }
 export async function cwDecode(): Promise<any> {
   return { text: '', pending: '', wpm: null, sent: [], keyerError: null, paddleTookOver: false, unassisted: false, candidates: [],
     workedCall: null, rst: null, name: null, turn: null }

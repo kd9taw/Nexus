@@ -422,6 +422,26 @@ Its split, its scope source and **Receive audio on this computer** reach no radi
   opens. **If your radio transmits as soon as Nexus starts, this is the setting.**
   Leave it off when a plain serial cable runs straight to the rig: that radio may
   be using the line for flow control, and taking it away can cost you CAT.
+- **When you plug a radio in** — Nexus says so once, in a small message in the corner of the
+  window: "New radio found: Icom IC-7300 on COM3." It names a radio only when USB does. A two-port
+  Yaesu reads "It looks like a Yaesu, CAT is COM5", and a plain serial cable is a question: "Is it a
+  radio?" Nexus reads only what the computer lists. It opens no port for this, because at some
+  stations opening one keys the transmitter. The message has three buttons:
+  - **Set it up** opens this page with a new radio and the device filled in, or the Setup wizard
+    when you have no radio yet. Nothing is kept until you press **Apply and test** or finish the
+    wizard; the new, empty radio is in your list from the start.
+  - **Not now** (or ✕) asks again the next time you plug it in. A plain cable is asked about once.
+  - **Never for this one** stops asking about that device. Such devices are listed under
+    **Detect my radio**, each with **Ask again**.
+
+  The message waits while you transmit, during a contact, and while Settings or the wizard is open.
+  During a contest it does not come at all until the contest mode is off; a dot on **Settings** shows
+  that something was plugged in. A radio that is already set up, and a port you use for a keyer, a
+  rotator or an amplifier, brings no message. It is shown at the computer the radio is plugged in
+  to, never on a computer or a browser that drives this station from elsewhere. Nexus remembers a
+  device by its USB serial number, in a file on this computer (`usb-answers.json`) that is in no
+  backup and no report. A cable without a serial number is remembered by its port. On a Mac the
+  message can take a few seconds longer.
 - **Zero-config setup ▸ Detect my radio** — "One scan for everything: USB radios
   (fills model, port, sound device) AND FlexRadios on the network (fills the
   SmartSDR CAT config)." Check what it filled, then press **Apply and test**. Each hit gets a **Use this** button.

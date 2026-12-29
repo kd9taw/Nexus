@@ -351,13 +351,17 @@ mod tests {
 
     #[test]
     fn a_radio_already_set_up_is_not_asked_about() {
-        let mut s = Settings::default();
-        s.serial_port = "COM5".into();
+        let mut s = Settings {
+            serial_port: "COM5".into(),
+            ..Default::default()
+        };
         s.remember_present_ports(&present(&yaesu()));
         assert!(asked(&yaesu(), &s, &[]).is_empty());
         // Named by its second port only, it is still that radio.
-        let mut s = Settings::default();
-        s.ptt_serial_port = "COM6".into();
+        let s = Settings {
+            ptt_serial_port: "COM6".into(),
+            ..Default::default()
+        };
         assert!(asked(&yaesu(), &s, &[]).is_empty());
         assert_eq!(asked(&[yaesu(), icom()].concat(), &s, &[]), ["COM3"]);
     }

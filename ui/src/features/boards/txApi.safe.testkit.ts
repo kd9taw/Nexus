@@ -19,6 +19,8 @@
 // starts, arms or directs a transmission.
 export const API_NOT_TRANSMIT: readonly string[] = [
   'addFreqMarker', 'addRadio', 'allTxtLocation', 'answerRemoteAutostartOffer', 'appVersion',
+  // The message for a radio plugged in: what there is to ask about, and the answers kept. No port is opened.
+  'answerUsbDevices', 'askAgainAboutUsbDevice', 'newUsbDevices', 'quietUsbDevices',
   // One request to the Open Spotting Network's server for a report card; nothing reaches the radio.
   'askOsnCard',
   'applyConfirmationCheck', 'applyLogFixes', 'applyParkStates', 'archiveConversation', 'askLog', 'benchRoadSwitch',

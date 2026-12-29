@@ -23,7 +23,7 @@
 // the one in use, they changed the radio in use anyway, and the radio in use's live drive was
 // mirrored into the edited radio's form, so Save gave the edited radio that drive.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { act, render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
 import { pageRow } from './settingsPages.testkit'
 import { saveAll, saveSomethingElse } from './settingsSave.testkit'
 import { SettingsPanel, radioPatch } from './SettingsPanel'
@@ -212,7 +212,7 @@ const features: FeaturesApi = {
 } as unknown as FeaturesApi
 
 /** The panel with radio 0 in use, unless told another; `radio` is the live status the app hands it (the cockpit's Pwr). */
-function panel(radio?: Partial<RadioStatus>, activeRadioId = 0) {
+function panel(radio?: Partial<RadioStatus>, activeRadioId = 0, more: Partial<Parameters<typeof SettingsPanel>[0]> = {}) {
   return (
     <SettingsPanel
       activeRadioId={activeRadioId}
@@ -226,6 +226,7 @@ function panel(radio?: Partial<RadioStatus>, activeRadioId = 0) {
       onDensityChange={() => {}}
       onResetLayout={() => {}}
       features={features}
+      {...more}
     />
   )
 }
@@ -345,6 +346,57 @@ describe('each radio keeps its own port, baud and sound card', () => {
     expect(api.get('addRadio')).not.toHaveBeenCalled()
     expect(station.radios).toHaveLength(1)
     expect(shown().baud).toBe(19200)
+  })
+
+  // "Set it up" on the message a radio plugged in raises (usePlugInMessage).
+  const FOUND = [
+    { portName: 'COM5', suggestedModel: null, looksLike: ['Yaesu'], civSide: true, pairPort: 'COM6', suggestedAudio: 'USB Audio Device', suggestedAudioOut: 'USB Audio Device', chip: 'CP210x' },
+    { portName: 'COM6', suggestedModel: null, looksLike: ['Yaesu'], civSide: false, pairPort: 'COM5', suggestedAudio: null, suggestedAudioOut: null, chip: 'CP210x' },
+  ]
+  const setUp = (port: string | null, model: object = {}) => {
+    api.get('detectRigs').mockImplementation(async () => [{ ...FOUND[0], ...model }, FOUND[1]])
+    const taken = vi.fn()
+    const plugIn = { port }
+    render(panel(undefined, 0, { plugIn, onPlugInTaken: taken }))
+    return { taken }
+  }
+
+  it('Set it up adds a radio and fills the plugged-in one in, and saves nothing of it before Apply', async () => {
+    installStation([FT710])
+    const { taken } = setUp('COM5', { suggestedModel: 1035, suggestedModelName: 'Yaesu FT-991' })
+    await openRadioTab()
+    await waitFor(() => expect(shown().serialPort).toBe('COM5'))
+    expect(shown().audioIn).toBe('USB Audio Device')
+    expect(taken).toHaveBeenCalledTimes(1)
+    expect(api.get('addRadio')).toHaveBeenCalledTimes(1)
+    expect(station.radios).toHaveLength(2)
+    expect(held(profile(0)), 'the radio in use is as it was').toEqual(held(FT710))
+    expect(profile(1).serialPort).toBe('')
+    expect(api.get('probeCatPorts')).not.toHaveBeenCalled()
+    expect(api.get('testCat')).not.toHaveBeenCalled()
+    await save()
+    expect(profile(1).serialPort).toBe('COM5')
+    expect(held(profile(0))).toEqual(held(FT710))
+  })
+
+  it('Set it up fills nothing in when no radio was added', async () => {
+    installStation([FT710])
+    api.get('addRadio').mockImplementation(async () => null)
+    setUp('COM5')
+    await openRadioTab()
+    await waitFor(() => expect(api.get('addRadio')).toHaveBeenCalled())
+    await act(async () => {})
+    expect(shown()).toEqual(held(FT710))
+    expect(api.get('detectRigs')).not.toHaveBeenCalled()
+  })
+
+  it('sent here for several devices, Settings lists them and adds nothing', async () => {
+    installStation([FT710])
+    setUp(null)
+    await openRadioTab()
+    await waitFor(() => expect(document.querySelectorAll('.rig-detect')).toHaveLength(1))
+    expect(api.get('addRadio')).not.toHaveBeenCalled()
+    expect(shown()).toEqual(held(FT710))
   })
 
   it('a radio opened for Edit again after a Save shows what was saved, and saving it again keeps it', async () => {

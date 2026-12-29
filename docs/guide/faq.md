@@ -196,6 +196,12 @@ Amateur Extra segments and the grandfathered Novice and Advanced ones, including
 subband; transmitter power limits are not checked). Non-US operators should leave the class set to
 Open. No other national band plans are modeled.
 
+### Nexus says a radio was plugged in. What did it do to my radio?
+
+Nothing. It read the computer's own list of USB devices and opened no port. **Never for this one**
+stops the message for that device; see
+[Settings ▸ Radio ▸ Rig & CAT](settings-reference.md#rig--cat) for what each button does.
+
 ### How does "Detect my radio" work?
 
 Click **Detect** in [Settings ▸ Radio ▸ Rig & CAT](settings-reference.md#rig--cat). Nexus reads
