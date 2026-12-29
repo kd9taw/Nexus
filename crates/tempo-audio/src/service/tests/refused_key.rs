@@ -67,7 +67,7 @@ pub(super) fn rigctld(key: Key) -> (String, Arc<Mutex<Vec<String>>>) {
 }
 
 /// [`rigctld`], its dial at `dial_hz`.
-fn rigctld_on(key: Key, dial_hz: u64) -> (String, Arc<Mutex<Vec<String>>>) {
+pub(super) fn rigctld_on(key: Key, dial_hz: u64) -> (String, Arc<Mutex<Vec<String>>>) {
     use std::io::{BufRead, BufReader, Write};
     let listener = crate::stand_in::listen();
     let addr = format!("127.0.0.1:{}", listener.local_addr().unwrap().port());

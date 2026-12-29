@@ -31027,6 +31027,7 @@ mod tests {
     mod failed_unkey;
     mod filter_width;
     mod flex_audio;
+    mod freedv_keys;
     #[cfg(feature = "serial")]
     mod fsk_port_log;
     mod ft_decoder_start;
