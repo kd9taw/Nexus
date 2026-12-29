@@ -523,9 +523,11 @@ function DetachedPanelBody({ panel }: { panel: string }) {
   // A FREE BOARD'S OWN WINDOW IS ONE OF THEM (operator, 2026-11-28): the same board on Conditions halts on Esc, and a
   // board left up on a second monitor is where the keyboard often is. In edit mode too: the editor's own Esc (cancel
   // a move, close the palette) happens on the same press and never takes the stop's place.
-  useEscStop(CONTEST_ESC_STOP_PANELS.has(panel) || boardOfWindowPanel(panel) != null, () => {
+  // THE SATELLITES WINDOW IS ONE TOO (operator, 2026-12-29), and its header's Stop TX is this same halt.
+  const haltNow = () => {
     void withErrorToast(() => haltTx(), t('shell.halt.failed')).then((s) => s && setSnap(s))
-  })
+  }
+  useEscStop(CONTEST_ESC_STOP_PANELS.has(panel) || boardOfWindowPanel(panel) != null || panel === 'sats', haltNow)
 
   // `freqMhz` is the spot's exact frequency (source of truth — DXpeditions run off the
   // standard dial); fall back to the band's dial only when the spot has no frequency.
@@ -1136,7 +1138,7 @@ function DetachedPanelBody({ panel }: { panel: string }) {
   if (panel === 'sats') {
     return (
       <DetachedShell>
-        <SatellitesView snap={snap} onSnap={setSnap} />
+        <SatellitesView snap={snap} onSnap={setSnap} onHaltTx={haltNow} />
       </DetachedShell>
     )
   }

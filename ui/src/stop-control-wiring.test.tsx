@@ -858,7 +858,7 @@ describe('Phone, over the stream', () => {
 // SSTV and APRS; on Phone it stopped only the voice keyer; and on Satellites, where App hides the
 // top bar's transmit controls, there was no stop of any kind, by key or by button. On those five
 // the stop is halt_tx: Tempo's Stop TX is the top bar's (App's handleHaltTx), Phone's and SSTV's
-// header Stop TX call haltTx alone, and APRS and Satellites draw none. So App binds Esc to that halt
+// header Stop TX call haltTx alone, and APRS and Satellites drew none then. So App binds Esc to that halt
 // while one of the five is on show, and these tests hold it at the wire:
 //   · Esc sends exactly what the screen's Stop TX sends (Phone: then the voice keyer's own stop);
 //   · from inside a text field as well: Esc is an abort key, not an editing key, as it is on FT;
@@ -932,7 +932,7 @@ describe('Esc on Tempo, Phone, SSTV, APRS and Satellites sends the same halt as 
     expect(await fire(() => pressEsc())).toEqual(s.esc)
   })
 
-  it.each(ESC_SCREENS.filter((s) => s.view !== 'aprs' && s.view !== 'sats' && s.view !== 'connect').map((s) => [s.view, s] as const))(
+  it.each(ESC_SCREENS.filter((s) => s.view !== 'aprs' && s.view !== 'connect').map((s) => [s.view, s] as const))(
     "%s: Esc sends what the screen's own Stop TX sends",
     async (_view, s) => {
       await mountScreen(s)
@@ -1284,6 +1284,7 @@ describe('every command this file sends exists in the Rust command surface', () 
 // press sends halt_tx, and its row is not marked an FT screen; Operate and Tempo, the two that are,
 // carry the mark and no transmit button in the chrome. The CSS half (no rule in any sheet hides the
 // four at any size) is shell/ShellBars.small.test.tsx; the geometry is the real-browser sweep's.
+// Satellites has a frame of its own and is not among the thirteen; its row draws Stop TX alone.
 describe("the second row's Stop TX on every screen without a cockpit", () => {
   const COCKPITS: View[] = ['operate', 'chat', 'phone', 'cw', 'rtty', 'psk', 'jtty', 'sstv', 'aprs', 'js8', 'sats']
   const BAR_STOP = sectionFeatures()
@@ -1330,6 +1331,29 @@ describe("the second row's Stop TX on every screen without a cockpit", () => {
     const before = bridgeCalls.length
     await press(/^hold tx$/i)
     expect(bridgeCalls.slice(before).filter((c) => c.cmd === 'set_hold_tx_freq').map((c) => c.args)).toEqual([{ on: true }])
+  })
+
+  // Satellites has Stop TX alone there: nothing on it starts a transmission, so there is nothing to arm or to tune.
+  it('sats: Stop TX alone at the row\'s right end, enabled, and it sends the halt and never the track\'s stop', async () => {
+    everySectionOn()
+    await mountOn('sats')
+    await waitFor(() => expect(shown('.sats-lead'), 'control: Satellites drew its own content').not.toBeNull())
+    const row = document.querySelector<HTMLElement>('.shell-row')!
+    const cluster = row.lastElementChild as HTMLElement
+    expect([...cluster.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Stop TX'])
+    const stop = onScreenButton(STOP_TX)
+    expect(stop.closest('.op-controls'), 'Stop TX stands in the frame the other rows\' does').toBe(cluster)
+    expect(stop.dataset.stopControl).toBe('stop-tx')
+    expect(stop.disabled).toBe(false)
+    const before = bridgeCalls.length
+    expect(await fire(() => fireEvent.click(stop))).toEqual(['halt_tx'])
+    expect(bridgeCalls.slice(before).map((c) => c.cmd), 'Stop TX stopped the satellite track').not.toContain('stop_sat_track')
+    // The same button, word for word, as on a screen with the four.
+    const words = [stop.className, stop.title, stop.textContent]
+    cleanup()
+    await mountOn('logbook')
+    const other = onScreenButton(STOP_TX)
+    expect(words).toEqual([other.className, other.title, other.textContent])
   })
 
   // Mail is the one screen in this census where an operator sits typing for minutes, with a rig

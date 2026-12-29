@@ -28268,8 +28268,21 @@ button.cq-skiptx1.on {
   width: 12px;
   margin: 0;
 }
+/* THE HEADER AND THE ARM BAR IN ONE BOX (SatellitesView). From md up it is no box at all: the two are rows 1 and 2 of
+   the grid. In a narrow window it is the one box that sticks (the sm/xs rules at the end of this section). */
+.sats-top {
+  display: contents;
+}
+/* The header: its words and chips, then Stop TX at the right end, which never wraps with them. */
 .sats-head {
   grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.sats-head-line {
+  flex: 1 1 auto;
+  min-width: 0;
   display: flex;
   align-items: baseline;
   gap: var(--space-2);
@@ -28327,7 +28340,7 @@ button.cq-skiptx1.on {
    where the page genuinely scrolls (`main.layout.single`), it sticks to the top
    with an OPAQUE background (the contract's rule for sticky surfaces) so the
    ■ stop and the ✕ stay reachable however far the page has scrolled — see the
-   `[data-viewport='sm'] .sats-armbar` rule and the two `.sats-view` conditions
+   `[data-viewport='sm'] .sats-top` rule and the two `.sats-view` conditions
    that have to hold for it to be anything but decoration.
 
    THE WRAP POINT IS CHOSEN, NOT CONTENT-DEPENDENT (the FT8 console's `.cq-break`
@@ -29951,6 +29964,11 @@ button.sat-chip:disabled {
      their content height and the page scroller does its job. */
   height: auto;
   min-height: 100%;
+  /* ⚠️ AND IT NEVER SHRINKS: in the pop-out this box is a flex item of `.app.detached`, which is exactly the window's
+     height. Free to shrink it was squeezed to the window, the two columns in it (min-height 0) shrank under what they
+     draw, and the pass circle stood over the frequencies and the schedule (560×520). Held to its content, the page
+     scrolls. */
+  flex: none;
 }
 /* THE DOME, AND THE ONE PLACE THE ZOOM-INVARIANCE IS FIXED RATHER THAN
    DISCLOSED. `0.31 · --vh-eff` layout px is `0.31 · innerHeight` DEVICE px at
@@ -30015,10 +30033,11 @@ button.sat-chip:disabled {
   max-height: none;
   overflow: visible;
 }
-/* The arm bar carries the ■ stop and the ✕, and here the page genuinely scrolls
-   (`main.layout.single`, NOT `.sats-view` — see that rule) — so it sticks, with
-   an opaque surface (the contract's rule for sticky surfaces; --bg-elev exists
-   in both themes). At md+ it is a non-scrolling grid row and needs none of this.
+/* The header carries Stop TX, the arm bar the ■ stop and the ✕, and here the page
+   genuinely scrolls (the window, NOT `.sats-view` — see that rule) — so the two
+   stick, as ONE box (two sticky rows would cover each other), with an opaque
+   surface (the contract's rule for sticky surfaces; --bg exists in both themes).
+   At md+ they are non-scrolling grid rows and need none of this.
 
    ⚠️ THIS RULE SHIPPED DEAD ONCE AND THE TWO REASONS ARE BOTH IN `.sats-view`
    ABOVE: a grid item's sticky containing block is its own auto-sized grid area
@@ -30026,12 +30045,18 @@ button.sat-chip:disabled {
    scroll container while `height: auto` meant it could never scroll. Both are
    fixed there, not defended here. `panel-overflow.test.ts` computes all three
    conditions together — a sticky rule alone proves nothing. */
-[data-viewport='sm'] .sats-armbar,
-[data-viewport='xs'] .sats-armbar {
+[data-viewport='sm'] .sats-top,
+[data-viewport='xs'] .sats-top {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
   position: sticky;
   top: 0;
   z-index: 2;
-  background: var(--bg-elev);
+  background: var(--bg);
+  /* The page's own top padding goes with it, so the header keeps its margin when it is stuck. */
+  margin-top: calc(-1 * var(--space-2));
+  padding-top: var(--space-2);
 }
 /* …but the TABLE keeps its horizontal escape. The 11-column nowrap table's
    min-content (~700–800 px) exceeds these widths while .sats-view clips

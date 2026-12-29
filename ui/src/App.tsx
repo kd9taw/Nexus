@@ -3711,8 +3711,8 @@ function App() {
   // PSK and JS8 each bind their own Esc while shown, to the function their Stop TX calls. These five
   // bound none: Esc did nothing on Tempo, SSTV and APRS, stopped only the voice keyer on Phone, and
   // Satellites had no stop at all. On all five the stop is halt_tx — Tempo's and APRS's TX-strip Stop TX
-  // are this handleHaltTx; Phone's and SSTV's call haltTx alone; Satellites draws no stop control (the
-  // second row draws no transmit buttons there) — so App sends that halt while
+  // are this handleHaltTx; Phone's and SSTV's call haltTx alone; Satellites' is the Stop TX alone at
+  // the right end of its row (the operator, 2026-12-29), this handleHaltTx — so App sends that halt while
   // one of them is on show, on the shared listener the cockpits' own Esc rides too (useEscStop:
   // capture phase, never preventDefault, stop authority only). So on the same press a menu or dialog
   // still closes, Satellites still closes the bird detail, and the voice keyer still stops itself.
