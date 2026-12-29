@@ -51,7 +51,7 @@ transmissions into a dummy load. If something goes wrong, **Help ▸ Report a pr
 - **Repeaters:** a route no longer lists RepeaterBook's machines. In the US it links to RepeaterBook's own route
   search.
 
-## Known limits
+## Known issues
 
 - **VFO B:** transmit stays locked on radios that cannot confirm it (such as the FT-991A, older Icoms, the Elecraft
   K3, Xiegu and FT-857). Press A in Nexus.
@@ -77,4 +77,6 @@ transmissions into a dummy load. If something goes wrong, **Help ▸ Report a pr
   and look at SPLIT before you key in a pile-up. For the rest see "What to know" in the beta 1 notes. Its advice on
   VFO B, ISS voice and starting to host no longer applies.
 
-**The full list of changes is in the CHANGELOG.**
+## Everything else
+
+The full list of changes is in the CHANGELOG.
