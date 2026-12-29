@@ -990,6 +990,13 @@ jobs:
       - name: The macOS bundle check refuses build-machine paths and a too-new minimum macOS
         run: node --test scripts/check-macho-bundle.test.mjs
 
+      # Every AppImage build refuses a file or folder that not everyone may use
+      # (scripts/check-appimage-permissions.sh), and that too only says anything when a build goes
+      # wrong. Its suite plants each fault in a small AppDir and runs build-linux.sh's own repack
+      # block with a stand-in packer. Hermetic (no network, no AppImage tooling).
+      - name: The AppImage check refuses files that not everyone may use
+        run: bash scripts/check-appimage-permissions.test.sh
+
       # The xcrun the macOS release bundler runs (scripts/xcrun-staple-retry.sh): stapling the
       # notarization ticket is retried a bounded number of times and logged, every other call
       # passes through. It only runs for real inside a release; its tests use a fake xcrun.
