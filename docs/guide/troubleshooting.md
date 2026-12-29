@@ -397,6 +397,7 @@ Full setup guide: [Antenna rotator setup](../rigs/rotators.md).
 ### The radio keys but no power goes out
 
 After two seconds of an over without power the transmit strip says **No power out**, if your radio reports its power over CAT.
+Through FLRig the line does not appear.
 On an Icom, set **DATA MOD** to **USB** (MENU ▸ SET ▸ Connectors): an IC-7300 comes from the factory on ACC. With **Data
 modes use plain SSB** on, Nexus shows no such line, and the item is **DATA OFF MOD**. On any radio, check that it takes its
 transmit audio from the USB cable or interface you use.
