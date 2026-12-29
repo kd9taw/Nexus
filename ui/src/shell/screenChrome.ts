@@ -29,6 +29,8 @@ export interface ScreenChrome {
   dialControl: boolean
   /** TX Off, Tune, Stop TX and Hold Tx are at the right end of the row. */
   txCluster: boolean
+  /** Stop TX alone is at the right end of the row (Satellites). */
+  stopTx: boolean
   /** The screen's TX strip draws the transmitter alarm cell, so the bar's lane may be cut. */
   alarmCell: boolean
   /** The row holds a place for the screen's board tools (⊞ Panels and its kind): the screens drawn in a board
@@ -45,11 +47,13 @@ export const COCKPITS: ReadonlySet<View> = new Set<View>(['operate', 'chat', 'ph
 /**
  * One screen's chrome. The whole table, so no screen's stop line depends on a prop someone forgot.
  *
- * ⚠️ THE TRANSMIT BUTTONS. Every screen without a cockpit has them in the row, with two exceptions
- * that are rulings, not omissions, and are the same two the top bar had:
+ * ⚠️ THE TRANSMIT BUTTONS. Every screen without a cockpit has the four in the row, with two exceptions
+ * that are rulings, not omissions:
  *   · Conditions has no radio control at all (the operator: "remove all radio control from
  *     connect"); a transmission there is stopped by Esc or by leaving the screen.
- *   · Satellites: the bird's own surfaces are the frequency and transmit authority there.
+ *   · Satellites has Stop TX alone (`stopTx`, the operator 2026-12-29): the bird's own surfaces are the
+ *     frequency and transmit authority there and nothing on it starts a transmission, but one started
+ *     elsewhere can be on the air while it is on show.
  * ⚠️ THE CONTEST SCREEN IS DELIBERATELY NOT A COCKPIT HERE. It is the setup, score and log screen,
  * and draws no header of its own with a Stop TX on it; contest contacts are made in the cockpits.
  * Taking the row's buttons from it would take the only stop on the screen from an operator parked
@@ -75,6 +79,7 @@ export function chromeFor(view: View): ScreenChrome {
     // radio control.
     dialControl: !cockpit && view !== 'sats' && view !== 'connect',
     txCluster,
+    stopTx: view === 'sats',
     alarmCell: ALARM_CELL_VIEWS.has(view),
     // (Satellites too: its board is edited from the row, features/sections/SectionBoard.)
     boardTools: ft || view === 'phone' || view === 'cw' || DIGITAL_FRAMED.has(view) || view === 'sats',

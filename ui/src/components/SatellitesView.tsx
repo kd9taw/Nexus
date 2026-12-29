@@ -108,6 +108,7 @@ import { useFocusReturn } from '../focusReturn'
 import { useTheme } from '../useTheme'
 import { fmtDistanceKm, fmtSpeedKmS, useUnits } from '../units'
 import { SectionToolbar } from './SectionToolbar'
+import { StopTxButton } from './StopTxButton'
 import { satSlotsNow, subscribeSatSlots, useSatSlots, type SatSlot } from '../features/sections/satSlots'
 import { displayDate } from '../features/dateFormat'
 
@@ -131,6 +132,9 @@ interface Props {
   onEntryCall?: (call: string) => void
   /** Apply a snapshot the log strip's hunt-tag ✕ answered (LogEntry's `onSnap`). */
   onSnap?: (s: AppSnapshot) => void
+  /** Stop TX (the station's halt), at the right end of the window's header line. The pop-out window passes it; on the
+   *  section's board Stop TX is the shell row's, and this is not read. */
+  onHaltTx?: () => void
   /** The lead of the Satellites section's board (features/sections/satsBoard): the same view and the same state,
    *  its header the section toolbar (the tracking ■ stop in it, so no tab or place can hide it), the schedule pane
    *  tabbed (Schedule, Birds on a laptop-wide board, Sked), and the Pass, Frequencies · transponder, Log
@@ -2253,7 +2257,7 @@ function SatLockOn({ onLockOn }: { onLockOn: () => void }) {
  *  and the pass column's. */
 const SATS_COLUMN_VARS = ['--sats-col-a', '--sats-col-b'] as const
 
-export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLogbook, onEntryCall, onSnap, section = false }: Props) {
+export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLogbook, onEntryCall, onSnap, onHaltTx, section = false }: Props) {
   const [nativeView, setView] = useState<SatView | null>(null)
   const [favs, setFavs] = useState<Set<string>>(() => satChasingSet())
   const [nativeSchedule, setSchedule] = useState<SatPass[]>([])
@@ -4740,7 +4744,11 @@ export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLog
 
   return (
     <div className="sats-view" ref={viewRef} style={columnShareStyle(colShare, SATS_COLUMN_VARS)}>
+      {/* The header and the arm bar are one box: two rows of the grid from md up, and one sticky box over the
+          scrolling page in a narrow window, so Stop TX and the ■ stop both stay on screen (styles.css `.sats-top`). */}
+      <div className="sats-top">
       <header className="sats-head">
+        <div className="sats-head-line">
         <h1>{t('sat.head.title')}</h1>
         {/* ONE LINE (2026-08-03 pass rebuild). The header used to wrap to two
             lines at the 1024×768 floor — and it wrapped EXACTLY when a pass went
@@ -4754,6 +4762,12 @@ export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLog
         {refreshChips}
         {popOutBtn}
         {seedNoticeEl}
+        </div>
+        {onHaltTx && (
+          <div className="op-controls shell-tx" role="group" aria-label={t('topbar.txControls.aria')}>
+            <StopTxButton onStop={onHaltTx} />
+          </div>
+        )}
       </header>
 
       {/* ================= THE ARM BAR (2026-08-03 pass rebuild) =============
@@ -4790,6 +4804,7 @@ export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLog
           {railEl}
         </div>
       )}
+      </div>
 
       {/* THE GATE LADDER, reordered (2026-08 schedule rethink): only !gridSet
           short-circuits — no grid, no passes, nothing honest to show. The old

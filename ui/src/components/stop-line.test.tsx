@@ -639,7 +639,7 @@ describe('Esc is a stop on every operating screen and on Satellites', () => {
     phone: 'App, while Phone is on show → handleHaltTx (halt_tx, as its TX strip Stop TX); the voice keyer also stops itself',
     sstv: 'App, while SSTV is on show → handleHaltTx (halt_tx, as its TX strip Stop TX)',
     aprs: 'App, while APRS is on show → handleHaltTx (halt_tx, as its TX strip Stop TX)',
-    sats: 'App, while Satellites is on show → handleHaltTx (halt_tx); Satellites draws no stop control',
+    sats: 'App, while Satellites is on show → handleHaltTx (halt_tx, as the Stop TX at the right end of its row)',
   }
   // Filed under Operate in the registry and never transmit: manager views that do not touch the rig.
   const NEVER_TRANSMIT = ['memories', 'program']

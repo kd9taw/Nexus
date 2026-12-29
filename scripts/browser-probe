@@ -665,7 +665,12 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         tab of the schedule pane shown and with a bird open, in English (German and Russian at the
                         floor, the smallest window and 1080p): the tracking ■ stop is drawn once, in the section
                         toolbar, wholly inside the window and the topmost thing over its whole face, in no tab. A box
-                        planted over it must be caught (ui/probe/satstop-probe.mjs; it builds nothing)
+                        planted over it must be caught. And Stop TX, whole and topmost: at the right end of the
+                        shell's row, where it moves nothing on the board, and at the top right of the Satellites
+                        window from 420x360 up, with the page scrolled, a menu open and the arm question open; a real
+                        press and a real Esc each ask for one halt, and in that window no part is drawn over
+                        another. SATSTOP_ONLY=tx (or window, section) runs that half alone, SATSTOP_FULL=1 in all
+                        nine languages (ui/probe/satstop-probe.mjs, satstop-tx.mjs; it builds nothing)
   --desktop satblur     the Satellites section's Log box in the real app, a call half-typed, the window walked across
                         the board's frame lines and back, with Field Day running and without: the call stays, the caret
                         stays in the box, and the box's blur (a commit: contest_working, a lookup) is never heard. A real

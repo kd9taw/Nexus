@@ -3,9 +3,9 @@
 //
 // It replaces the lists App used to pass the top bar one prop at a time. Three things are held:
 //   · THE TRANSMIT BUTTONS are in the second row on exactly the screens that have no cockpit strip of
-//     their own, with the two ruled exceptions (Conditions: no radio control at all; Satellites: the
-//     bird's surfaces are the authority). A screen added to the registry lands in one list or the
-//     other here, on purpose, before it can ship without a stop line.
+//     their own, with two ruled exceptions (Conditions: no radio control at all; Satellites: the
+//     bird's surfaces are the authority, so of the four its row has Stop TX alone). A screen added to
+//     the registry lands in one list or the other here, on purpose, before it can ship without a stop line.
 //   · THE SATELLITES SCREEN IS NOT HANDED THE DIGITAL FREQUENCY CONTROL. Operator field report: "my
 //     dropdowns for frequencies are still showing FT8 frequencies under satellite": the bar's control
 //     is fed the FT8 watering holes, so it offered 14.074 beside a bird on 435 MHz. Phone, CW, RTTY,
@@ -36,9 +36,13 @@ describe('the chrome, screen by screen', () => {
     ])
   })
 
-  it('every screen is one of: a cockpit (its own strip), a row with the four buttons, or a ruled exception', () => {
+  it('Stop TX alone at the right end of the row: Satellites, and no other screen', () => {
+    expect(where((v) => chromeFor(v).stopTx)).toEqual(['sats'])
+  })
+
+  it('every screen is one of: a cockpit (its own strip), a row with the four buttons, a row with Stop TX alone, or the ruled exception', () => {
     for (const v of SCREENS) {
-      const kinds = [COCKPITS.has(v), chromeFor(v).txCluster, v === 'connect' || v === 'sats'].filter(Boolean)
+      const kinds = [COCKPITS.has(v), chromeFor(v).txCluster, chromeFor(v).stopTx, v === 'connect'].filter(Boolean)
       expect(kinds, `${v} has no stop line the table knows of, or two`).toHaveLength(1)
     }
     // The Contest screen is the setup, score and log screen, not a cockpit: its stop is the row's.

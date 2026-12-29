@@ -1284,6 +1284,9 @@ const PARTIAL = [
   // tooltips until the transmit-path batch, with the stop-line sweeps re-run. Everything else it
   // draws (the group's name, the TX state, Hold Tx, a remote stop's progress) is catalogued.
   'components/CockpitTxStrip.tsx',
+  // StopTxButton.tsx (2026-12-29) — the shell row's Stop TX, moved out of ShellBars.tsx unchanged so Satellites' row
+  // and its window draw the same one. Its label and tooltip move with the transmit-path batch.
+  'components/StopTxButton.tsx',
   'shell/ShellBars.tsx',
   'components/UtcClock.tsx',
   'components/SetupHealth.tsx',
