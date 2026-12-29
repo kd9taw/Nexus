@@ -1895,6 +1895,9 @@ opens it.
   B or C as Doppler spread on the higher bands smears the tones. Both stations
   must use the same submode."
 
+The submode is also under **More ▾** on the FT screen, with **F Tol** and **Sync**. For the Moon's
+place and Doppler shift, see the EME board in [Operate — FT8/FT4 digital](operate-digital.md).
+
 JT65 transmits and receives. Its messages are the older 22-character format, not
 the 37-character one FT8 and friends use — nothing downstream cares, decodes are
 just shorter.

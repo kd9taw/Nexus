@@ -96,6 +96,8 @@ const LIST = [
   { id: 'guidedCallers', transmits: 'starts', frames: ['ft'] },
   { id: 'guidedWorkable', transmits: 'starts', frames: ['ft'] },
   { id: 'guidedWatching', transmits: 'starts', frames: ['ft'] },
+  // The moonbounce figures (features/widgets/ft/MoonPanel): it reads, and moves no radio.
+  { id: 'moon', transmits: 'never', frames: ['ft'] },
   { id: 'stations', transmits: 'starts', frames: ['ft'] },
   { id: 'recall', transmits: 'never', frames: 'any' },
   { id: 'stats', transmits: 'never', frames: 'any' },

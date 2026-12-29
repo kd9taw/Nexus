@@ -1,5 +1,5 @@
 // FT'S FACTORY BOARDS AND HOW FT DRAWS A WIDGET — the boards the FT screen ships with (Roster, the stock
-// one, Classic, the Simple layout's and Guided), and the one way a widget is drawn in FT's board frame, shared by the cockpit and the
+// one, Classic, the Simple layout's, Guided and EME), and the one way a widget is drawn in FT's board frame, shared by the cockpit and the
 // probe pages so neither draws a pane differently.
 //
 // WHAT IT GUARANTEES
@@ -137,6 +137,29 @@ export const FT_GUIDED_BOARD: Board = {
   settings: { radioLine: { form: 'compact' }, waterfall: { form: 'compact' }, bandActivity: { form: 'compact' } },
 }
 
+/** The EME board's head: the waterfall in its compact form, so its picture is taller than Classic's at the 1366 class in
+ *  less of the window (its tools are behind its ⚙), and taller again where there is room: half the work on a weak signal. */
+const FT_EME_HEAD_FILL: Board['headFill'] = { md: 6.9, lg: 10, xl: 12, xxl: 12, xxxl: 12 }
+
+/** THE EME BOARD (moonbounce): the two decode windows, and the Moon (MoonPanel) over the callsign card and Stations,
+ *  which takes the rest of its column. At the 1366 class the card is its one line, so the column stands whole there.
+ *  Narrower, the three are tabs beside Rx Frequency. Drawn AS IT IS, like the Simple board; no board comes on by itself. */
+export const FT_EME_BOARD: Board = {
+  v: 1,
+  id: 'factory:ft-eme',
+  name: '',
+  frame: 'ft',
+  head: FT_HEAD,
+  headFill: FT_EME_HEAD_FILL,
+  layouts: {
+    xs: layout([cell(0, 0, [item('bandActivity'), item('rxfreq'), item('moon'), item('stations'), item('recall')], true)]),
+    sm: layout([cell(0, 0, [item('bandActivity')]), cell(1, 0, [item('rxfreq'), item('moon'), item('stations'), item('recall')], true)], [1.2, 1]),
+    md: layout([cell(0, 0, [item('bandActivity')]), cell(1, 0, [item('rxfreq')]), cell(2, 0, [item('moon'), { key: CARD_LINE_KEY, widget: 'recall' }, item('stations')])], [1.22, 1.08, 0.9]),
+    lg: layout([cell(0, 0, [item('bandActivity')]), cell(1, 0, [item('rxfreq')]), cell(2, 0, [item('moon'), item('recall'), item('stations')])], [1.3, 1, 0.8]),
+  },
+  settings: { waterfall: { form: 'compact' } },
+}
+
 /** The FT screen's two layouts, by the name the operator picks them by. */
 export type FtLayoutMode = 'roster' | 'classic'
 
@@ -148,7 +171,7 @@ export function ftFactoryBoard(mode: FtLayoutMode): Board {
 }
 
 /** The widgets FT's ⊞ Panels list shows and hides (its ticks and each pane's ✕), by the ids the board names. */
-export const FT_TOGGLED: readonly string[] = ['waterfall', 'rfScope', 'callRoster', 'bandActivity', 'rxfreq', 'neededBand', 'stations', 'recall', 'stats', 'recent', 'txMetersPane', 'guidedContact', 'guidedCallers', 'guidedWorkable', 'guidedWatching']
+export const FT_TOGGLED: readonly string[] = ['waterfall', 'rfScope', 'callRoster', 'bandActivity', 'rxfreq', 'neededBand', 'stations', 'recall', 'stats', 'recent', 'txMetersPane', 'guidedContact', 'guidedCallers', 'guidedWorkable', 'guidedWatching', 'moon']
 /** The widgets that follow the factory board where the operator has made no choice (Needed on this band, which no
  *  factory board holds: it once stood at some width classes, and a record that never named it must not bring it
  *  back). Ticked on, they stand at every width, as an extra where the board lacks them; unticked, nowhere. So
@@ -162,7 +185,7 @@ export function ftFactoryHas(base: Board, tier: BoardTier | null, widget: string
 }
 /** Where a widget the factory board lacks stands when it is ticked on: the card, the stats and the recent contacts at
  *  the top of the last column (they are their own height, so the column still ends in a feed), the feeds at its foot. */
-const CONTENT_EXTRAS = new Set(['recall', 'stats', 'recent'])
+const CONTENT_EXTRAS = new Set(['moon', 'recall', 'stats', 'recent'])
 
 /** A layout with only the widgets `keep` keeps, its emptied cells gone and its tracks closed up. */
 function keepOnly(l: BoardLayout, keep: (widget: string) => boolean): BoardLayout | null {
