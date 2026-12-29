@@ -172,6 +172,8 @@ describe('the census contract (compareCensus)', () => {
     expect(normalise('Tune up 100 Hz')).toBe('Tune up <n> Hz')
     expect(normalise('ATT 12 dB')).toBe('ATT <n> dB')
     expect(normalise('14.074MHz')).toBe('<n>MHz')
+    // The link to this build's source code is the same control in the next commit.
+    expect(normalise('https://github.com/kd9taw/Nexus/tree/5f84fa1db')).toBe('https://github.com/kd9taw/Nexus/tree/<commit>')
   })
 })
 
