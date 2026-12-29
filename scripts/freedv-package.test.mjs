@@ -147,6 +147,69 @@ test('each build script stages the helper before the bundler runs, and looks in 
   assert.match(code('scripts/deb-install-test.sh'), /"\$freedv" --version/);
 });
 
+// One step of release.yml, by its name: from its `- name:` line to the next step or job.
+function step(name) {
+  const text = code('.github/workflows/release.yml');
+  const at = text.indexOf(`- name: ${name}\n`);
+  assert.ok(at > 0, `release.yml has no step "${name}"`);
+  return { at, run: text.slice(at).split(/\n {6}- |\n {2}\w/)[0] };
+}
+
+test('the macOS release stages the helper before it compiles, signs it with the others, and looks in the app', () => {
+  const [stage, compile, sign, bundle] = [
+    'Stage the FreeDV helper (nexus-freedv)', 'Compile the app', 'Sign the bundled Hamlib binaries', 'Bundle, sign and notarize the DMG',
+  ].map(step);
+  assert.match(stage.run, /bash scripts\/build-freedv-helper\.sh/);
+  assert.ok(stage.at < compile.at && compile.at < sign.at && sign.at < bundle.at);
+  assert.match(sign.run, /fd=src-tauri\/resources\/freedv\n/);
+  assert.match(sign.run, /find "\$hl" "\$fd" -type f/);
+  assert.match(step('Check every Mach-O against the minimum macOS before signing').run, /--require nexus-freedv src-tauri\/resources\/freedv/);
+  assert.match(step('Verify the artifacts').run, /check-freedv-package\.sh "\$app"/);
+});
+
+test('the release looks for the helper in what it ships on every platform, and starts it on Windows and a clean Mac', () => {
+  for (const [name, looks] of [
+    ['Verify artifacts', /check-freedv-package\.sh \/tmp\/dc src-tauri\/resources\/freedv\/nexus-freedv\n/],
+    ['Verify artifacts', /check-freedv-package\.sh "\$appdir\/squashfs-root"\n/],
+    ['Verify installer', /check-freedv-package\.sh \/tmp\/setup src-tauri\/resources\/freedv\/nexus-freedv\.exe/],
+    ['The installed FreeDV helper starts and answers', /check-freedv-package\.sh "\$\(dirname "\$exe"\)"/],
+    ['Mount the DMG and Gatekeeper-assess the app', /check-freedv-package\.sh "\$RUNNER_TEMP\/Nexus\.app"/],
+  ]) assert.match(step(name).run, looks, name);
+});
+
+// The step itself, run as GitHub runs it, on a made-up install; `cygpath` is all it needs of Windows.
+// `find` ends with 1 when it could not read some folder, also when it found the program.
+const root = process.getuid?.() === 0 && 'root can read every folder';
+test('smoke-windows goes on past a folder it cannot read, and says so when Nexus is not there', { skip: root }, (t) => {
+  let locked = [];
+  t.after(() => locked.forEach((dir) => chmodSync(dir, 0o755))); // first, so that the rest can be removed
+  const at = unpacked(t).root;
+  const local = path.join(at, 'usr/lib');
+  const bin = path.join(at, 'bin');
+  mkdirSync(bin);
+  writeFileSync(path.join(bin, 'cygpath'), '#!/bin/sh\necho "$2"\n', { mode: 0o755 });
+  // On both sides of Nexus, whatever order the folder is read in.
+  locked = Array.from({ length: 40 }, (_, i) => path.join(local, `${i % 2 ? 'A' : 'Z'}${i}`));
+  const nexus = path.join(local, 'Nexus/Nexus.exe');
+  locked.slice(0, 20).forEach((dir) => mkdirSync(dir, { mode: 0 }));
+  writeFileSync(nexus, '');
+  locked.slice(20).forEach((dir) => mkdirSync(dir, { mode: 0 }));
+  const plain = spawnSync('find', [local, '-maxdepth', '4', '-name', 'Nexus.exe', '-print', '-quit'], { encoding: 'utf8' });
+  assert.deepEqual([plain.status, plain.stdout.trim()], [1, nexus], 'find met no locked folder: this proves nothing');
+
+  const script = step('The installed FreeDV helper starts and answers').run.split('run: |\n')[1];
+  const run = () => {
+    const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, LOCALAPPDATA: local };
+    const r = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', script], { cwd: REPO, env, encoding: 'utf8' });
+    return { ok: r.status === 0, said: r.stdout + r.stderr };
+  };
+  const found = run();
+  assert.ok(found.ok, `it stopped, saying: "${found.said}"`);
+  assert.match(found.said, /says nexus-freedv/);
+  rmSync(nexus);
+  refused(run(), /Nexus\.exe not found under/);
+});
+
 test('nothing is downloaded for the helper', () => {
   assert.doesNotMatch(code('scripts/build-freedv-helper.sh'), /curl|wget|https?:|git clone/);
 });
