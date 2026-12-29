@@ -1028,6 +1028,27 @@ fn a_connection_slow_to_open_does_not_key_a_press_long_forgotten() {
     });
 }
 
+/// ⛔ The same slow connection, and the press comes only as it has opened: that press is a fresh one, and
+/// keys the new radio.
+#[test]
+fn a_press_made_at_the_end_of_a_slow_opening_keys_the_new_radio() {
+    for road in [Ptt, Tune] {
+        let mut b = Bench::new(road, true);
+        b.on_the_tests_clock();
+        let to = b.s.b_id;
+        b.s.pool.lock().unwrap().clear();
+        let (addr, _, new) = serve(Radio {
+            vfo_a: 7_200_000,
+            ..Radio::default()
+        });
+        let engine = Arc::clone(&b.s.engine);
+        engine.lock().unwrap().set_active_radio(to);
+        b.s.tick_opening_with(Some(&addr), 12_000, || Bench::press(road, &engine));
+        b.audio_comes();
+        assert!(b.keys_within(&new), "{road:?}: {:?}", b.line());
+    }
+}
+
 /// ⛔ Saved settings are restored that put the other radio in use: what was held, queued or on the air
 /// on the radio before never keys that one. A new press does.
 #[test]

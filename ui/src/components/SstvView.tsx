@@ -7,6 +7,7 @@
 // readings, callsigns, FSK IDs and the picture's own painted text are invariant tokens and
 // stay in the code.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { confirmDialog } from '../confirm'
 import type { AppSnapshot, BandChannel, SstvGalleryEntry, SstvHealth, SstvState } from '../types'
 import { isOnAir } from '../types'
@@ -14,6 +15,7 @@ import { Waterfall } from './Waterfall'
 import { RfScopePane } from './RfScopePane'
 import { CockpitDial, CockpitHeader, CockpitPower, type CockpitHeaderPower } from './CockpitHeader'
 import { BoardFrame } from '../features/boards/BoardFrame'
+import { tabInBack } from '../features/boards/boardTabs'
 import { WIDGET_CATALOG } from '../features/widgets/registry'
 import { DigitalFrameProvider, type DigitalFramePanes } from '../features/widgets/digital/digitalFrame'
 import { SSTV_BOARD, digitalBoardShown, digitalTabLabel, renderDigitalWidget } from '../features/widgets/digital/digitalBoards'
@@ -1076,13 +1078,32 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
       const buf = driving ? await stationPictureBytes(g.path) : await (await fetch(src!)).arrayBuffer()
       // A FILE NAME is never built from a translated word (the batch-8 ruling).
       const name = g.path.split(/[\\/]/).pop() ?? 'received-image'
-      await loadImage(new File([buf], name))
-      announce(t('sstv.gallery.edit.loaded', { mode: g.mode }))
-      // The composer stands UNDER the gallery, so on a short window the picture just loaded was below the
-      // fold and the click seemed to do nothing. Scrolled to the nearest way, the next frame (the loaded
-      // preview has its size by then); focus stays on ✎.
-      requestAnimationFrame(() => composeRef.current?.scrollIntoView({ block: 'nearest' }))
+      const res = await loadImage(new File([buf], name))
+      if (res === 'superseded') return
+      if (res === 'loaded') announce(t('sstv.gallery.edit.loaded', { mode: g.mode }))
+      // The composer says why a picture was refused. Where it is not on screen, the reason is said here instead: a
+      // picture that did not load brings no pane.
+      else if (!composerOnScreen()) return pushToast(res.refused, 'error')
+      revealComposer()
     }, t('sstv.gallery.edit.failed'))
+  }
+
+  const composerOnScreen = () => composeRef.current != null && tabInBack(composeRef.current) == null
+
+  /** ✎ and ⧉ put a picture into the composer, so they bring it on screen. Closed, it is shown the way its ⊞ Panels
+   *  tick shows it, and drawn at once (`flushSync`), so what follows finds it; a tab behind another is turned to. A
+   *  pane on screen is only scrolled to: no board and no layout is written. */
+  const revealComposer = () => {
+    if (!composeRef.current && panels) {
+      flushSync(() => digitalBoard.api(panels).setPanelState('txcompose', 'docked'))
+      // The operator's own board could not be changed (making a first one says its own reason).
+      if (!composeRef.current && digitalBoard.own) pushToast(t('boards.toast.exportFailed'), 'error')
+    }
+    tabInBack(composeRef.current)?.click()
+    // The composer stands UNDER the gallery, so on a short window the picture just loaded was below the
+    // fold and the click seemed to do nothing. Scrolled to the nearest way, the next frame (the loaded
+    // preview has its size by then); focus stays on ✎.
+    requestAnimationFrame(() => composeRef.current?.scrollIntoView({ block: 'nearest' }))
   }
 
   // ---------------------------------------------------------------------------
@@ -1144,9 +1165,26 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
   // base64 RGB actually sent, and it is read straight back off the preview canvas, so
   // what the operator sees is what goes out — ID plate included.
   const srcRef = useRef<{ img: CanvasImageSource; w: number; h: number } | null>(null)
-  const txCanvasRef = useRef<HTMLCanvasElement>(null)
-  // The composer's body, for ✎ Edit & resend to bring into view.
-  const composeRef = useRef<HTMLElement>(null)
+  const txCanvasRef = useRef<HTMLCanvasElement | null>(null)
+  // The composer's body, for ✎ and ⧉ to bring into view (revealComposer).
+  const composeRef = useRef<HTMLElement | null>(null)
+  // WHETHER THE COMPOSER IS ON THE SCREEN: mounted, and not behind another tab of its place. Scrolled out of view
+  // counts as there. Send is gray while it is not, so nothing goes out that the operator cannot see (2026-12-28). A
+  // tab switch renders the board's cell and not this view, so the tab panel's own `hidden` is watched.
+  const [composerThere, setComposerThere] = useState(false)
+  const tabWatch = useRef<MutationObserver | null>(null)
+  const composerMounted = useCallback((el: HTMLElement | null) => {
+    composeRef.current = el
+    tabWatch.current?.disconnect()
+    const look = () => setComposerThere(composerOnScreen())
+    look()
+    const widget = el?.closest('.board-widget')
+    if (!widget) return
+    tabWatch.current = new MutationObserver(look)
+    tabWatch.current.observe(widget, { attributeFilter: ['hidden'] })
+    // composerOnScreen reads the ref alone, so the first render's is as good as the newest.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   // THE REPLY INSET: a received picture drawn small in a corner of the reply (sstvInset.ts). The
   // decoded picture lives in the ref renderTx reads; the state is what the composer row shows. It
   // survives a change of background picture on purpose, like the text overlays: replying is
@@ -1294,6 +1332,16 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
       pushToast(t('sstv.tx.pixels.failed'), 'error')
     }
   }
+
+  // A canvas that is mounted again is blank (the pane was closed and came back, its board was switched), and a picture
+  // loaded meanwhile was never drawn or packed: the loaded picture is drawn and packed again, so the preview and Send
+  // hold the same one.
+  const txCanvasMounted = useCallback((el: HTMLCanvasElement | null) => {
+    txCanvasRef.current = el
+    if (el) renderTx(modeSlugRef.current, true)
+    // renderTx reads refs alone, so the first render's is as good as the newest.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   // rAF-coalesced redraw for the drag: at most one render per frame, no packing.
   const rafRef = useRef(0)
@@ -1457,7 +1505,8 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
    *  (the gallery is newest-first). Live QSO data with zero configuration. */
   const lastHeardCall = gallery.find((g) => g.fskId)?.fskId ?? null
 
-  const loadImage = async (file: File) => {
+  /** Says how it went: ✎ brings the composer on screen only for a picture that loaded. */
+  const loadImage = async (file: File): Promise<'loaded' | 'superseded' | { refused: string }> => {
     // THIS LOAD'S GENERATION. Every await below is a point where the operator may already have
     // picked another picture; a load that has been superseded commits nothing — not the picture,
     // not a notice, and above all not a tick. Without it, a slow unticked picture landing after
@@ -1475,44 +1524,40 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
     } catch {
       /* no Blob.slice/arrayBuffer here — fall through and let the decoder answer */
     }
-    if (superseded()) return
+    if (superseded()) return 'superseded'
     const kind = sniffImageKind(head)
     const refusal = refusalFor(kind)
     if (refusal) {
       // Keep the previous picture and its crop loaded: a refusal must not also cost the
       // operator the framing they had already set up.
       setNotice({ kind: 'error', text: refusal })
-      return
+      return { refused: refusal }
     }
     const decoded = await decodeImage(file)
-    if (superseded()) return
+    if (superseded()) return 'superseded'
     if (!decoded || decoded.w <= 0 || decoded.h <= 0) {
-      setNotice({
-        kind: 'error',
-        text:
-          kind === 'unknown' && head.length >= 4
-            ? t('sstv.tx.notice.notImage', { magic: magicHex(head) })
-            : t('sstv.tx.notice.damaged'),
-      })
-      return
+      const refused =
+        kind === 'unknown' && head.length >= 4
+          ? t('sstv.tx.notice.notImage', { magic: magicHex(head) })
+          : t('sstv.tx.notice.damaged')
+      setNotice({ kind: 'error', text: refused })
+      return { refused }
     }
     const mp = (decoded.w * decoded.h) / 1e6
     if (mp > MAX_MEGAPIXELS) {
-      setNotice({
-        kind: 'error',
-        text: t('sstv.tx.notice.tooLarge', {
-          w: decoded.w,
-          h: decoded.h,
-          mp: mp.toFixed(0),
-        }),
+      const refused = t('sstv.tx.notice.tooLarge', {
+        w: decoded.w,
+        h: decoded.h,
+        mp: mp.toFixed(0),
       })
-      return
+      setNotice({ kind: 'error', text: refused })
+      return { refused }
     }
 
     // The picture's content key, for the remembered "already shows my callsign" tick. Taken
     // only once the picture is accepted (the decode above has read the whole file already).
     const key = await pictureKey(file)
-    if (superseded()) return
+    if (superseded()) return 'superseded'
 
     // ⭐ ORIENTATION FIRST, and only when the decode did not already do it.
     const tag = readExifOrientation(head)
@@ -1520,7 +1565,7 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
     // the only way to get orientation 3 (upside down) right, which changes no dimensions
     // and so is invisible to the size comparison. Cached, so this awaits real work once.
     const decoderApplies = await probeDecoderAppliesOrientation()
-    if (superseded()) return
+    if (superseded()) return 'superseded'
     const eff = effectiveOrientation(tag, readIntrinsicSize(head), { w: decoded.w, h: decoded.h }, decoderApplies)
     srcRef.current = eff === 1 ? decoded : orientOnto(decoded, eff)
     centreRef.current = CENTRE
@@ -1537,6 +1582,7 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
       setNotice({ kind: 'warn', text: t('sstv.tx.notice.gif') })
     }
     renderTx(modeSlugRef.current, true)
+    return 'loaded'
   }
 
   /** Gallery → the reply's inset. The same fetch bridge as ✎ Edit & resend, then the ordinary
@@ -1568,7 +1614,7 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
       setInset({ call: g.fskId ?? null, mode: g.mode, when: fmtUtc(g.finishedUtc) })
       renderTx(modeSlugRef.current, true)
       announce(t('sstv.tx.inset.added'))
-      requestAnimationFrame(() => composeRef.current?.scrollIntoView({ block: 'nearest' }))
+      revealComposer()
     }, t('sstv.tx.inset.failed'))
   }
   const removeInset = () => {
@@ -1741,6 +1787,8 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
   // causes is not announced a second time when the engine reports it. A new picture clears it.
   const ownStop = useRef(false)
   const sendImage = async () => {
+    // Read off the page at the click, not from the last render: the button is gray by then, and says the same.
+    if (!sending && !composerOnScreen()) return pushToast(t('sstv.tx.send.paneAway'), 'info')
     if (!packed || sending) return
     // WHAT THESE PIXELS SAY, TAKEN WITH THEM. `packed` is the raster of the click; the affirmation
     // that travels with it (below) and the preset calls it carries must be the same click's, not
@@ -1830,7 +1878,7 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
       // skipped entirely when the setting is blank, which is the shipped behaviour unchanged.
       // A power command that fails must not block a send.
       if (!powerTouched.current && txPowerPct != null) {
-        await setRfPower(Math.min(100, Math.max(0, Math.round(txPowerPct))) / 100).catch(() => {})
+        await setRfPower(Math.min(100, Math.max(0, Math.round(txPowerPct))) / 100, true).catch(() => {})
       }
       // ⭐ THE AFFIRMATION HAS TO TRAVEL. `Engine::sstv_send` re-burns the plate into the
       // pixels it is handed unless this flag is set, so the COMPUTED form of the same
@@ -2274,7 +2322,7 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
           {/* Unnamed section: the frame above is the landmark ("Transmit"); the wrapper
               stays for its column layout, with `.pane-body > .panel` stripping the
               card-in-card chrome. */}
-          <section className="sstv-compose panel" ref={composeRef}>
+          <section className="sstv-compose panel" ref={composerMounted}>
             <div className="sstv-compose-row">
             <div className={`sstv-compose-stage${packed ? ' sstv-compose-stage-packed' : ''}`}>
             <div
@@ -2294,7 +2342,7 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
                   drawing a marquee INTO the canvas would transmit the marquee. */}
               <div className="sstv-stage-wrap">
                 <canvas
-                  ref={txCanvasRef}
+                  ref={txCanvasMounted}
                   className={`sstv-tx-preview${packed ? '' : ' empty'} drag-${axis}`}
                   role="img"
                   tabIndex={packed ? 0 : -1}
@@ -2610,6 +2658,8 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
           </section>
         </CockpitPaneFrame>
   ) : null
+  // Gray and still in the Tab order, so its reason can be read (the ATU button's way). A picture on its way is Stop's.
+  const sendNeedsPane = !sending && !composerThere
   const txBar = (
       <div className="sstv-tx-bar" aria-label="SSTV transmit controls">
         <label className="sstv-tx-mode">
@@ -2636,8 +2686,10 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
             type="button"
             className="sstv-tx-send"
             onClick={() => void sendImage()}
-            disabled={!packed || sending || !callsign}
+            disabled={!sendNeedsPane && (!packed || sending || !callsign)}
+            aria-disabled={sendNeedsPane || undefined}
             title={
+              sendNeedsPane ? t('sstv.tx.send.paneAway') :
               !packed
                 ? t('sstv.tx.send.noImage.title')
                 : !callsign
@@ -2786,7 +2838,7 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
         alarm={<TxAlarmBanner alarms={snap.txAlarms} onSnap={onSnap} />}
         power={<CockpitPower power={sstvPower()} />}
         meters={<TxMeters radio={snap.radio} strip digital />}
-        metersPane={panels?.setPanelState ? { shown: hasMetersPane, onToggle: () => panels.setPanelState('txMetersPane', hasMetersPane ? 'removed' : 'docked') } : undefined}
+        metersPane={panels?.setPanelState ? { shown: hasMetersPane, onToggle: () => digitalBoard.api(panels).setPanelState('txMetersPane', hasMetersPane ? 'removed' : 'docked') } : undefined}
         rotor={rotorEl}
       />
     ) : (
@@ -2979,7 +3031,7 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
           meters={chrome.wide ? <TxMeters radio={snap.radio} strip digital /> : undefined}
           // The way to the large meters, after the strip's meters (CW's and Phone's button): it opens a
           // readout and moves no control in the strip.
-          metersPane={panels?.setPanelState ? { shown: hasMetersPane, onToggle: () => panels.setPanelState('txMetersPane', hasMetersPane ? 'removed' : 'docked') } : undefined}
+          metersPane={panels?.setPanelState ? { shown: hasMetersPane, onToggle: () => digitalBoard.api(panels).setPanelState('txMetersPane', hasMetersPane ? 'removed' : 'docked') } : undefined}
         />
       )}
 

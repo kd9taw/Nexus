@@ -21,6 +21,7 @@ import { FtFrameProvider } from './ftFrame'
 import { FrameInfoProvider } from '../../boards/BoardFrame'
 import { BOARD_TIERS, columnsWithNoFeed, layoutForTier, resolveLayout, type BoardLayout, type BoardTier } from '../../boards/boardGrid'
 import { coerceBoard, sizingOf, type Board } from '../../boards/boardSchema'
+import { boardHas, removeWidget } from '../../boards/boardEdit'
 import { WIDGET_CATALOG, widgetById } from '../registry'
 import { FULL_FEEDS, FULL_FT, FULL_LENT, resetWidgetStores } from '../widgets.testkit'
 
@@ -195,6 +196,21 @@ describe('the board as the ⊞ Panels list has it', () => {
     expect([rf.y, rf.x]).toEqual([wf.y, wf.x + 1])
     expect(head.cells.find((c) => c.items[0].widget === 'radioLine')!.w).toBe(head.cols)
     expect(coerceBoard(on, WIDGET_CATALOG, { factory: true }).ok).toBe(true)
+  })
+
+  it('every panel an own board made from one holds comes off it at every width, by the id its tick and its ✕ give', () => {
+    for (const [name, base] of BOARDS) {
+      const all = ftBoardShown(base, () => true, () => true)
+      const res = coerceBoard({ ...all, id: 'mine', name: 'Mine', base: base.id }, WIDGET_CATALOG, { home: 'ft' })
+      if (!res.ok) throw new Error(res.reason)
+      const here = FT_TOGGLED.filter((w) => boardHas(res.board, w))
+      expect(here, name).toContain('recall')
+      const left = here.filter((w) => {
+        const off = removeWidget(res.board, w, { catalog: WIDGET_CATALOG, home: 'ft' })
+        return !off.ok || boardHas(off.board, w)
+      })
+      expect(left, name).toEqual([])
+    }
   })
 
   it('at md the card stands at the top of the roster\'s column, so Band Activity keeps its rows; from lg it heads the decode windows\' column', () => {

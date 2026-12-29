@@ -693,3 +693,22 @@ describe("a radio's settings changed elsewhere survive a save of the form", () =
   })
 })
 
+// A memory's repeater shift ends with its band (`rptrMemoryMhz`, the memory's frequency); one set by hand stays.
+it('a repeater shift set by hand after a memory is no longer the memory’s', async () => {
+  openOn({ phoneMode: 'fm', rptrShift: 'minus', ctcssToneHz: 100, rptrMemoryMhz: 146.94 })
+  await loaded()
+  fireEvent.click(pageRow('Phone'))
+  fireEvent.change(await screen.findByRole('combobox', { name: /Repeater shift/ }), { target: { value: 'plus' } })
+  await save()
+  expect(station).toMatchObject({ rptrShift: 'plus', ctcssToneHz: 100, rptrMemoryMhz: 0 })
+})
+
+// The tone of a memory, changed: it still ends with the memory's band.
+it('a CTCSS tone changed on a memory’s repeater stays the memory’s', async () => {
+  openOn({ phoneMode: 'fm', rptrShift: 'minus', ctcssToneHz: 103.5, rptrMemoryMhz: 146.94 })
+  await loaded()
+  fireEvent.click(pageRow('Phone'))
+  fireEvent.change(await screen.findByRole('combobox', { name: /CTCSS/ }), { target: { value: '100' } })
+  await save()
+  expect(station).toMatchObject({ rptrShift: 'minus', ctcssToneHz: 100, rptrMemoryMhz: 146.94 })
+})

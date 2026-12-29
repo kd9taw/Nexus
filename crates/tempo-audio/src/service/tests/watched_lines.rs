@@ -78,15 +78,24 @@ impl Hamlib {
         let log = self.dir.join("launches");
         let _ = std::fs::remove_file(&log);
         let opened = open();
-        // The stand-in writes its line down as it starts: give it time before it is stopped.
+        // The stand-in writes its line down as it starts: give it time before it is stopped. Its
+        // shell makes the file first and writes the line after, so what is waited for is the whole
+        // line, never the file alone.
         let until = std::time::Instant::now() + Duration::from_secs(3);
-        while !log.exists() && std::time::Instant::now() < until {
+        let mut written = std::fs::read_to_string(&log).ok();
+        while !written.as_ref().is_some_and(|s| s.ends_with('\n'))
+            && std::time::Instant::now() < until
+        {
             std::thread::sleep(Duration::from_millis(20));
+            written = std::fs::read_to_string(&log).ok();
         }
         drop(opened);
-        std::fs::read_to_string(&log)
-            .ok()
-            .map(|s| s.trim().to_string())
+        let line = written?;
+        assert!(
+            line.ends_with('\n'),
+            "the stand-in started but wrote no whole command line within 3 s: {line:?}"
+        );
+        Some(line.trim().to_string())
     }
 }
 

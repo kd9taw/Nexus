@@ -155,6 +155,10 @@ export const ROTATOR_MODELS: { model: number; label: string }[] = [
   { model: 1, label: 'Dummy (testing — no hardware)' },
 ]
 
+/** The FT-991/991A (Hamlib 1035, both share it): the one radio Nexus sends its power to again after a band or mode
+ *  change, and only with its own switch on (`puts_old_levels_back` in tempo-audio's rigmodels.rs). */
+const BRINGS_ITS_POWER_BACK = 1035
+
 /** What the rotator does when a pass ends. The stored `value` is the token the backend reads;
  * only the LABEL is prose, so it resolves from the catalog at the call site. */
 const ROT_POST_PASS: { value: string; labelKey: MessageKey }[] = [
@@ -214,6 +218,8 @@ interface SettingsRotatorAmpLimitsProps {
   locked: (key: FieldKey) => boolean
   setAtStation: (key: FieldKey) => JSX.Element | null
   thisRadio: () => JSX.Element | null
+  /** The model of the radio shown, as the station has it: not one picked and still waiting for Apply. */
+  savedRigModel: number | undefined
   goTo: (section: string) => void
   parsecPresence: ParsecPresence | null | undefined
   freedv: FreedvState | null | undefined
@@ -235,6 +241,7 @@ export function SettingsRotatorAmpLimits({
   locked,
   setAtStation,
   thisRadio,
+  savedRigModel,
   goTo,
   parsecPresence,
   freedv,
@@ -891,6 +898,28 @@ export function SettingsRotatorAmpLimits({
                   </span>
                 )}
               </div>
+
+              {/* #707. By the model the station has saved: a radio given another model starts with this off, so
+                  a yes to a model still waiting for Apply would be lost at that Apply. */}
+              {savedRigModel === BRINGS_ITS_POWER_BACK && (
+                <div className="settings-field">
+                  <label className="settings-toggle">
+                    <span className="settings-label">{t('settings.power.keepSet.label')}</span>
+                    <button disabled={locked('keepSetPower')} data-setting="keepSetPower"
+                      type="button"
+                      role="switch"
+                      aria-checked={form.keepSetPower === true}
+                      className={`toggle${form.keepSetPower === true ? ' on' : ''}`}
+                      onClick={() => updateBool('keepSetPower', form.keepSetPower !== true)}
+                    >
+                      <span className="toggle-knob" />
+                    </button>
+                  </label>
+                  {setAtStation('keepSetPower')}
+                  <span className="settings-hint">{t('settings.power.keepSet.hint')}</span>
+                  <span className="settings-hint settings-warn">{t('settings.power.keepSet.amplifier')}</span>
+                </div>
+              )}
             </div>
           </SettingsSection>
 

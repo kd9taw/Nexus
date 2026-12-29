@@ -45,6 +45,8 @@ export const SETTINGS_KEYS = [
   'js8ResetActivity',
   'js8PaneStyle',
   'rptrOffsetOverrideHz',
+  'rptrMemoryMhz',
+  'rptrLeft',
   'fdActive',
   'fdClass',
   'fdEvent',
@@ -100,6 +102,7 @@ export const SETTINGS_KEYS = [
   'sstvHoldDataSubmode',
   'aprsDataFm',
   'logStationPowerWithAmp',
+  'keepSetPower',
   'setRigMode',
   'operatingMode',
   'licenseClass',
@@ -430,6 +433,8 @@ export const NEWER_SETTINGS = {
   // A station that predates the "an amplifier Nexus can't read is inline" switch logs the radio's
   // measured power: that setting off.
   logStationPowerWithAmp: false,
+  // …and one that predates keeping the set power over a band change never sends it again: off.
+  keepSetPower: false,
   // A station that predates the Open Spotting Network neither asks for scores nor sends a record:
   // both of its switches off, as they ship.
   osn: { takePart: false, showScores: false },
@@ -439,6 +444,9 @@ export const NEWER_SETTINGS = {
   // A station that predates "Erase decodes after band change" emptied its decode panes on every
   // band change: that setting on.
   eraseDecodesAfterBandChange: true,
+  // …and one that predates where a repeater's shift came from keeps it on every band, as one set by hand.
+  rptrMemoryMhz: 0,
+  rptrLeft: [],
 } as const
 /** The per-radio withheld list, mirroring Rust RADIO_WITHHELD_KEYS. Empty today by design: it
  *  exists so the first per-radio credential has somewhere to go that is not the wire, and so the
@@ -526,6 +534,8 @@ export const SETTINGS_SHAPES = {
   "js8ResetActivity": "boolean",
   "js8PaneStyle": "object",
   "rptrOffsetOverrideHz": "number",
+  "rptrMemoryMhz": "number",
+  "rptrLeft": "array",
   "fdActive": "boolean",
   "fdClass": "string",
   "fdEvent": "string",
@@ -581,6 +591,7 @@ export const SETTINGS_SHAPES = {
   "sstvHoldDataSubmode": "boolean",
   "aprsDataFm": "boolean",
   "logStationPowerWithAmp": "boolean",
+  "keepSetPower": "boolean",
   "setRigMode": "boolean",
   "operatingMode": "string",
   "licenseClass": "string",

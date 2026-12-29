@@ -54,7 +54,7 @@ describe('a memory with no recorded screen plans exactly as it always did', () =
       view: 'phone',
       freqMhz: 146.94,
       mode: 'FM',
-      settingsPatch: { phoneMode: 'fm', rptrShift: 'minus', rptrOffsetOverrideHz: 600000, ctcssToneHz: 88.5 },
+      settingsPatch: { phoneMode: 'fm', rptrShift: 'minus', rptrOffsetOverrideHz: 600000, ctcssToneHz: 88.5, rptrMemoryMhz: 146.94 },
     })
   })
 })
@@ -70,7 +70,7 @@ describe('a memory with a recorded screen opens it', () => {
     const plan = planRecall(
       mem({ rxMhz: 145.5, mode: 'FM', offsetDir: 'minus', offsetMhz: 0.6, toneMode: 'tone', ctcssEncHz: 100, screen: 'sstv' }),
     )
-    expect(plan.settingsPatch).toEqual({ rptrShift: 'minus', rptrOffsetOverrideHz: 600000, ctcssToneHz: 100 })
+    expect(plan.settingsPatch).toEqual({ rptrShift: 'minus', rptrOffsetOverrideHz: 600000, ctcssToneHz: 100, rptrMemoryMhz: 145.5 })
   })
 
   it('an SSTV sideband memory writes no settings at all', () => {

@@ -331,6 +331,17 @@
   background: color-mix(in srgb, var(--state-warn) 12%, transparent);
   border-inline-start-color: var(--state-warn);
 }
+/* The no-power line has the whole cell, not its own words' width: `AlarmWords` keeps room for an ellipsis at the box's
+   end, so words that hugged their box were always judged cut. */
+.cockpit-ftstrip .ftstrip-note[data-note='nopower'] > .ftstrip-note-words {
+  flex-grow: 1;
+}
+/* …and in the narrow note cell its short words ("DATA1 MOD" is one line of it) in 11 px, regular and a little closer set. */
+.cockpit-ftstrip:is([data-strip-form='two'], [data-strip-form='twoOwn'], [data-strip-form='three'], [data-strip-form='four'], [data-strip-form='five']) .ftstrip-note[data-note='nopower'] .alarm-short {
+  font-size: 0.917em;
+  font-weight: 400;
+  letter-spacing: -0.04em;
+}
 /* The HOUND badge pinned beside whatever note is on top (NoteCell `pin`): its own width, never folded away. */
 .cockpit-ftstrip .ftstrip-note-pin {
   flex: none;

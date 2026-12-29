@@ -4071,9 +4071,11 @@ export async function workSpot(
 }
 
 /** Set (`txMhz`) or clear (`null`) manual rig split — the TX dial when working split
- * (e.g. "up 5"). `null` returns to simplex. The radio loop applies it to the rig. */
-export async function setSplit(txMhz: number | null): Promise<AppSnapshot> {
-  return invoke<AppSnapshot>('set_split', { txMhz })
+ * (e.g. "up 5"). `null` returns to simplex. The radio loop applies it to the rig. `step`: SPLIT − or +
+ * ('button') or a digit of VFO B ('digit') moves a split that stands. Without it this is SPLIT itself, which
+ * with a satellite held is its uplink, whatever `txMhz` says. */
+export async function setSplit(txMhz: number | null, step?: 'button' | 'digit'): Promise<AppSnapshot> {
+  return invoke<AppSnapshot>('set_split', step ? { txMhz, step } : { txMhz })
 }
 
 /** Set ('USB'|'LSB'|'FM') or clear (null = AUTO) the transient Phone mode override. The radio
@@ -4294,9 +4296,10 @@ export async function releaseStreamMic(): Promise<void> {
   await invoke<void>('release_stream_mic')
 }
 
-/** Set RF output power as a 0.0–1.0 fraction. */
-export async function setRfPower(power: number): Promise<AppSnapshot> {
-  return invoke<AppSnapshot>('set_rf_power', { power })
+/** Set RF output power as a 0.0–1.0 fraction. `once`: not from the power slider (SSTV's own power from Settings, as a
+ *  picture goes out), so it is never the power held on the next bands. */
+export async function setRfPower(power: number, once = false): Promise<AppSnapshot> {
+  return invoke<AppSnapshot>('set_rf_power', once ? { power, once } : { power })
 }
 
 /** Set mic gain as a 0.0–1.0 fraction. */
@@ -4800,6 +4803,9 @@ export interface RadioProfilePatch {
   /** Log Settings ▸ Station power instead of the radio's measured power: an amplifier Nexus can't
    * read is inline (#534). Per radio, off by default; logging only. */
   logStationPowerWithAmp: boolean
+  /** Send the power set in Nexus again after a band or mode change, on a radio that brings its own
+   * back (the FT-991/991A, #707). Per radio, off by default; an amplifier can be overdriven by it. */
+  keepSetPower: boolean
   /** Phone's PTT feeds this computer's microphone to the radio, from `pcMicDevice` at `pcMicGainDb`.
    * Per radio, so it rides the patch like its neighbours. */
   pcMic: boolean
@@ -7036,6 +7042,8 @@ export type PttRefusal =
   | 'vfoB'
   | 'vfoA'
   | 'splitBehindA'
+  | 'satUplink'
+  | 'satUplinkRefused'
   | 'tuning'
   | 'otherOwner'
   | 'clockRepair'

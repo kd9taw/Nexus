@@ -2334,6 +2334,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   // and that resolves to UNKNOWN, never to simplex: resolving an absent value to "no shift"
   // is the one default that puts the confident wrong number back.
   const [rptrShift, setRptrShift] = useState<string | null>(null)
+  const emittedOffDialHz = Math.round(((snap.radio.txEmissionMhz ?? 0) - snap.radio.dialMhz) * 1e6)
   useEffect(() => {
     let alive = true
     void getSettings()
@@ -2345,9 +2346,10 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
     return () => {
       alive = false
     }
-    // Re-read on the two events that change it: the operator switching to FM, and a memory
-    // recall (which lands as a band change and rewrites the shift in the same patch).
-  }, [commandedMode, snap.radio.band])
+    // Re-read on the events that change it: the operator switching to FM, a memory recall (which
+    // lands as a band change and rewrites the shift in the same patch), and another receiver used on
+    // the same band, where the engine's figure moves with the shift.
+  }, [commandedMode, snap.radio.band, emittedOffDialHz])
 
   // ── THE TRANSMIT CONTRACT — read, never computed ───────────────────────────────────
   // `txEmissionMhz` is `Engine::tx_emission_mhz()`, which resolves `tx_freq_verdict()` — THE
@@ -4078,7 +4080,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   )
   // VFO B: where the rig transmits in split, or the radio's own VFO B with split off (VfoBPanel).
   const vfoBPane = framed && (
-    <VfoBPanel radio={snap.radio} splitMode={observedMode} splitTitle={t('phone.txContract.split.title')}>
+    <VfoBPanel radio={snap.radio} splitMode={observedMode} splitTitle={t('phone.txContract.split.title')} onSnap={onSnap} wheelSensitivity={wheelSensitivity}>
       <VfoBandActivity radio={snap.radio} sub markers={hasBandPane} spots={spots ?? []} tciSpots={tciSpots} onTciSpot={onTciSpot} fieldDay={fieldDay} needByCall={needByCall} typeByCall={typeByCall} onWorkSpot={onWorkSpot} />
     </VfoBPanel>
   )

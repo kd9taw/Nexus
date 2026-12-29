@@ -13,7 +13,8 @@
 //   4. The map draws: its canvas is the map's size and has stations and land painted on it.
 //   5. A station picked in the list opens its card (in its own widget, in the window; or inside the map, below the
 //      toolbar, where the board holds no card widget), with Follow on screen,
-//      and Stop TX and the latch are still on screen with the card open.
+//      and Stop TX and the latch are still on screen with the card open. Where the board holds the card as a tab beside
+//      Messages, Messages is in front as the station is picked, and the card must come in front of it.
 //   6. The internet chip opens its panel where it can be seen and used: the topmost thing at the panel's centre is
 //      the panel, and every control in it (the feed switch, Radius, Watched calls) is in the window and the topmost
 //      thing where it stands. The chip stands in the radio line, whose row clips what runs past it (radioLine.css), so
@@ -100,7 +101,7 @@ const MEASURE = `(() => {
       // In its own widget the card scrolls in its pane, as the operator scrolls it: Follow is judged scrolled to.
       if (cardOwn && follow) follow.scrollIntoView({ block: 'nearest' })
       const inWin = c.top >= -0.5 && c.left >= -0.5 && c.right <= innerWidth + 0.5
-      return { own: cardOwn, inMap: cardOwn ? inWin : inMap(card), belowBar: cardOwn || c.top >= b.bottom - 0.5, follow: follow ? reach(follow) : null }
+      return { own: cardOwn, front: vis(card), inMap: cardOwn ? inWin : inMap(card), belowBar: cardOwn || c.top >= b.bottom - 0.5, follow: follow ? reach(follow) : null }
     })() : null,
   }
 })()`
@@ -197,7 +198,9 @@ async function measure(size, css = null) {
     if (!m) return null
     if (css) await evaluate(`(() => { const s = document.createElement('style'); s.textContent = ${JSON.stringify(css)}; document.head.appendChild(s); return 1 })()`)
     const before = await settle()
-    // Pick the car in the station list: its card opens over the map.
+    // Pick the car in the station list, with Messages in front where it is a tab: its card opens.
+    const tabbed = await evaluate(`(() => { const t = [...document.querySelectorAll('main.board-frame[data-frame="aprs"] [role="tab"]')].find((x) => x.textContent === 'Messages'); t?.click(); return t?.getAttribute('role') === 'tab' })()`)
+    await sleep(300)
     await evaluate(`(() => { const r = [...document.querySelectorAll('.aprs-table tbody tr')].find((x) => x.textContent.includes('KD9TAW-9')); r?.click(); return !!r })()`)
     const after = await settle()
     // Open the internet chip's panel.
@@ -207,7 +210,7 @@ async function measure(size, css = null) {
       await sleep(150)
       inet = await evaluate(INET)
     }
-    return { before, after, inet }
+    return { before, after, inet, tabbed }
   } finally {
     await browser.call('Target.closeTarget', { targetId })
   }
@@ -225,6 +228,7 @@ function reds(tag, { before: m, after: a, inet: i }) {
   if (!(m.canvas.painted > 50)) out.push(`${tag}: the map canvas is blank (${m.canvas.painted} painted samples)`)
   if (!a.card) out.push(`${tag}: picking a station in the list opened no card`)
   else {
+    if (!a.card.front) out.push(`${tag}: the card of the station picked stands behind another tab`)
     if (!a.card.inMap) out.push(`${tag}: the station card runs outside ${a.card.own ? 'the window' : 'the map'}`)
     if (!a.card.belowBar) out.push(`${tag}: the station card covers the map toolbar`)
     if (a.card.follow !== true) out.push(`${tag}: the card's Follow is ${a.card.follow === null ? 'missing' : 'not on screen'}`)
@@ -290,6 +294,7 @@ const red = (msg) => {
   console.error(`aprsmap-probe: RED — ${msg}`)
   code = 1
 }
+let tabs = 0
 try {
   for (const size of SIZES) {
     const tag = size.name
@@ -300,9 +305,11 @@ try {
       throw new Error('no APRS')
     }
     const m = r.before
-    console.log(`aprsmap-probe: ${tag.padEnd(18)} viewport ${m.vp}, map ${m.wrap.w}×${m.wrap.h}, ${m.tools} toolbar controls, canvas painted ${m.canvas.painted}, card ${r.after.card ? 'open' : 'none'}, internet panel ${r.inet ? r.inet.box.join(',') : 'none'}`)
+    if (r.tabbed) tabs++
+    console.log(`aprsmap-probe: ${tag.padEnd(18)} viewport ${m.vp}, map ${m.wrap.w}×${m.wrap.h}, ${m.tools} toolbar controls, canvas painted ${m.canvas.painted}, card ${r.after.card ? 'open' : 'none'}${r.tabbed ? ' (picked with Messages in front)' : ''}, internet panel ${r.inet ? r.inet.box.join(',') : 'none'}`)
     for (const x of reds(tag, r)) red(x)
   }
+  if (!tabs) red('no screen had Messages as a tab: the card behind a tab was never looked at')
   // THE CONTROL.
   const r = await measure(SIZES[0], PLANT + ' ' + INET_PLANT)
   const planted = r ? reds(`${SIZES[0].name} (planted)`, r) : []

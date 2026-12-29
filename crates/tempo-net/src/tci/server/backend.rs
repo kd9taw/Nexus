@@ -115,6 +115,8 @@ pub enum Refusal {
     /// The radio is on one of its memory channels, where it does not say on which frequency it
     /// transmits (item 5).
     OnMemory,
+    /// The uplink of the satellite picked is not on the radio: it would transmit on the downlink.
+    SatUplink,
     /// The operator pressed B, and the radio has not confirmed that it transmits on VFO B (item 5).
     VfoB,
     /// The radio has not confirmed VFO A, or the split behind it, that Nexus asked it for (item 5).
@@ -184,6 +186,10 @@ impl Refusal {
             Refusal::OnMemory => {
                 "the radio is on a memory channel, and Nexus cannot tell which frequency it \
                  transmits on there: press V/M on the radio"
+            }
+            Refusal::SatUplink => {
+                "the satellite's uplink is not set on the radio, so it would transmit on the wrong \
+                 frequency: Nexus says why and what to do"
             }
             Refusal::VfoB => {
                 "B was pressed in Nexus, and the radio has not confirmed that it transmits on \

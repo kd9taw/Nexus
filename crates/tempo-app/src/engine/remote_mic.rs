@@ -95,6 +95,7 @@ impl Engine {
             return false;
         };
         self.mic.arm();
+        self.mic_armed_at = Some(now);
         feed.open();
         self.mic_presence = Some(presence);
         self.mic_rf_seen = false;
@@ -164,6 +165,14 @@ impl Engine {
     /// as the page's own PTT's does when it is let go.
     pub fn release_remote_mic(&mut self) {
         self.drop_mic_latch_for(MicEnded::Released);
+    }
+
+    /// When the press of an over armed and not keyed yet was made: as its first hold arrived, which may be
+    /// long before a radio loop that stood still armed it.
+    pub(super) fn remote_mic_pressed(&self) -> Option<Instant> {
+        let held = self.remote_ptt_hold.as_ref().and_then(|h| h.pressed_at());
+        held.or(self.mic_armed_at)
+            .filter(|_| self.mic.active() && !self.mic.keyed())
     }
 
     /// Whether a microphone over is armed or keyed.

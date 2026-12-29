@@ -77,6 +77,25 @@ const PRESENCE: Duration = Duration::from_secs(5);
 /// Long enough to say "nothing came": many times the road's own round trip on loopback.
 const NOTHING: Duration = Duration::from_millis(500);
 
+/// A held press ends this long after its last hold, and a microphone over this long after its last
+/// audio; written here for the same reason.
+const PRESS_GAP: Duration = Duration::from_millis(200);
+
+/// ⛔ A test that keeps a press alive measures how long it went without holding it, from `holds` up to
+/// `end`. One the PC kept off its processors for [`PRESS_GAP`] let its own over end: it says so, and
+/// fails all the same.
+fn never_held_up(holds: &[Instant], end: Instant) {
+    let before = holds.iter().copied().filter(|&at| at < end);
+    let next = before.clone().skip(1).chain([end]);
+    let longest = before.zip(next).map(|(at, next)| next - at).max();
+    let longest = longest.expect("a hold before the end");
+    assert!(
+        longest < PRESS_GAP,
+        "the test itself was held: no hold went out for {longest:?}, and a press ends {PRESS_GAP:?} \
+         after its last"
+    );
+}
+
 /// Runs `test` on a runtime of its own (`workers` threads, or 0 for this thread alone): the shape
 /// of a test that holds the satellite badge's guard, which may not be held across an await point.
 fn on_a_runtime(workers: usize, test: impl std::future::Future<Output = ()>) {
@@ -2471,7 +2490,8 @@ async fn a_frame_from_afar_never_feeds_an_over_another_press_armed() {
         .unwrap()
         .set_operating_mode("phone", false);
     seat.renewed().await;
-    r.ptt.hold(PAGE, Instant::now());
+    let mut holds = vec![Instant::now()];
+    r.ptt.hold(PAGE, holds[0]);
     let done = Arc::new(AtomicBool::new(false));
     let radio = radio_loop(
         r.s.shared.engine.clone(),
@@ -2491,7 +2511,8 @@ async fn a_frame_from_afar_never_feeds_an_over_another_press_armed() {
     let mut encoder = MicEncoder::new().unwrap();
     for frame in 1..=50u32 {
         if frame % 5 == 1 {
-            r.ptt.hold(PAGE, Instant::now());
+            holds.push(Instant::now());
+            r.ptt.hold(PAGE, holds[holds.len() - 1]);
         }
         let voice: Vec<f32> = (0..MIC_FRAME_SAMPLES)
             .map(|i| {
@@ -2508,6 +2529,7 @@ async fn a_frame_from_afar_never_feeds_an_over_another_press_armed() {
             })
             .await;
         tokio::time::sleep(Duration::from_millis(20)).await;
+        never_held_up(&holds, Instant::now());
         let e = r.s.shared.engine.lock().unwrap();
         assert!(e.mic_armed(), "premise: the over stayed armed");
         assert!(

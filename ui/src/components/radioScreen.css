@@ -135,6 +135,15 @@
   color: var(--text-dim);
   white-space: nowrap;
 }
+/* In split the digits are the shared readout, whose digits step: drawn as this panel draws them. */
+.radio-vfo-read .readout {
+  gap: inherit;
+}
+.radio-vfo-read .readout.compact .readout-val {
+  font: inherit;
+  color: inherit;
+  letter-spacing: inherit;
+}
 .radio-vfo-read[data-off] {
   color: var(--text-faint);
 }
@@ -148,7 +157,8 @@
   line-height: 1.2;
   white-space: normal;
 }
-.radio-vfo-unit {
+.radio-vfo-unit,
+.radio-vfo-read .readout-unit {
   font-size: var(--fs-label);
   font-weight: 600;
   color: var(--text-faint);

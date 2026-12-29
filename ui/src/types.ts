@@ -1203,6 +1203,9 @@ export interface SatTransponderHeld {
   /** Which radio the pick BOUND to and what it actually wrote. Null when no
    * pick has been made. */
   binding: SatBinding | null
+  /** While the pick waits for an over to end (`binding.waits`): the bird that
+   * over is on, null for none. */
+  working?: string | null
 }
 
 /** Which rig a satellite pick routed to, and what the tune-on-pick actually
@@ -1233,6 +1236,9 @@ export interface SatBinding {
   pendingUplinkMhz: number | null
   /** Why nothing (or one leg only) moved. Null = it all landed. */
   note: string | null
+  /** Picked while the radio transmits: nothing has been sent yet, and all of it
+   * goes out when the transmission ends. */
+  waits?: boolean
 }
 
 /** Real-time solar wind (DSCOVR) — the leading geomagnetic indicator (leads Kp/A). */
@@ -2240,6 +2246,19 @@ export interface RadioStatus {
   /** A Tune press was refused because a slot over was on the air with Split Operation Rig or Fake
    * It: shown beside Tune while that over is on the air. Absent when false. */
   tuneOverRefused?: boolean
+  /** The Tune power (percent) a Tune left the radio on, because its own power was not known and so
+   * could not be given back: shown beside Tune until a power is set. Absent otherwise. */
+  tuneLeftAtPct?: number | null
+  /** The Tune now on, or one of the last seconds, went out at the power set on the radio though a
+   * Tune power is set: Nexus cannot set this radio's (no CAT, or the radio has no power setting).
+   * Shown beside Tune. Absent when false. */
+  tunePowerNotSettable?: boolean
+  /** The radio is keyed for an over of Nexus's own and reports no power going out (the station's "keyed but no RF"
+   * watch): the transmit strip says so while it is true. Absent when false. */
+  noPowerOut?: boolean
+  /** While `noPowerOut`: the item of an Icom's own menu that decides whether it takes this over's audio from the USB
+   * cable ("DATA MOD"). Absent where that is not known. */
+  noPowerMenu?: string
   /** The radio reports a tuner, and the licence refuses its own ATU carrier at the transmit dial
    * (this MHz) though it allows the section's emission: an ATU press keys nothing, and the note
    * beside it says why. Absent otherwise. */
@@ -2329,6 +2348,10 @@ export interface RadioStatus {
   receiverUnsaidTick?: number
   /** Goes up each time a split pressed on was not sent because the receiver had been changed at the radio. Absent = never. */
   splitDroppedTick?: number
+  /** Goes up each time a satellite picked while transmitting was refused once the key went up. Absent = never. */
+  satPickRefusedTick?: number
+  /** …the last one, and why. */
+  satPickRefused?: string
   rxLevel: number
   /** Whether transmit is enabled (Monitor on). Off = muted/listening only. */
   txEnabled: boolean
@@ -2369,6 +2392,10 @@ export interface RadioStatus {
   txVfoAUnconfirmed?: boolean
   /** …or that it has not confirmed the split behind VFO A. */
   txSplitUnconfirmed?: boolean
+  /** …or that the uplink of the satellite held is not set on the radio. */
+  txSatUplinkMissing?: boolean
+  /** Beside it: the radio, or Nexus for it, refused that uplink, so SPLIT on is no way out. */
+  txSatUplinkRefused?: boolean
   /** The lock is an XIT Nexus only remembers from before a change of radio: the radio may have lost it, and
    *  without it, or with another it may have, the next over is outside the licence. Absent when false. */
   txXitRemembered?: boolean
@@ -2479,6 +2506,9 @@ export interface RadioStatus {
   /** A split change the radio does not have yet: asked for while it transmits, and sent when it stops
    *  (`txMhz` null = split off). `splitTxMhz` is then still the split the radio has. Absent otherwise. */
   splitWaiting?: { txMhz: number | null } | null
+  /** That split is the uplink of a satellite pass, which Nexus steers: neither VFO B's digits nor SPLIT − and + move it.
+   *  Absent otherwise. */
+  splitUplinkSteered?: boolean
   /** The radio's VFO B with split OFF, as the radio reports it: display only, never a TX frequency
    *  (that is `splitTxMhz`). Absent until there is something to say. `unreadable`: Nexus cannot read
    *  it on this radio; `splitOff`: the radio itself has just said it transmits on VFO A. */
@@ -6143,6 +6173,11 @@ export interface Settings {
   /** FM repeater offset override in Hz (0 = band convention). Set by the
    * Program section's tune-now for odd-split machines. */
   rptrOffsetOverrideHz?: number
+  /** Receive frequency (MHz) of the memory or repeater the shift, offset and tone came from: they end
+   * with its band. 0 = set by hand, and they stand on every band. */
+  rptrMemoryMhz?: number
+  /** The last repeaters left, the engine's own: a save from a screen does not change them. */
+  rptrLeft?: unknown[]
   fdClass: string
   fdSection: string
   /** The current operator at the key (call/initials) — FD rotates ops, so this
@@ -6254,6 +6289,9 @@ export interface Settings {
   /** Log Station power instead of the radio's measured power: an amplifier Nexus can't read is
    * inline (#534). Per radio, off by default; logging only. */
   logStationPowerWithAmp: boolean
+  /** Send the power set in Nexus again after a band or mode change, on a radio that brings its own
+   * back (the FT-991/991A, #707). Per radio, off by default; an amplifier can be overdriven by it. */
+  keepSetPower: boolean
   /** Phone's PTT feeds THIS computer's microphone to the radio (its transmit audio route), instead
    * of keying the radio's own microphone. Per radio (flat mirror of the active radio), off by
    * default; Phone only. */
@@ -7361,6 +7399,9 @@ export interface RadioProfile {
   /** Log Station power instead of the radio's measured power: an amplifier Nexus can't read is
    * inline (#534). Per radio, off by default; logging only. */
   logStationPowerWithAmp: boolean
+  /** Send the power set in Nexus again after a band or mode change, on a radio that brings its own
+   * back (the FT-991/991A, #707). Per radio, off by default; an amplifier can be overdriven by it. */
+  keepSetPower: boolean
   /** Phone's PTT feeds this computer's microphone to this radio. Off by default. */
   pcMic: boolean
   pcMicDevice: string

@@ -230,6 +230,10 @@ fn a_key_does_not_wait_for_ever() {
         b.run(100);
         assert!(b.engine.lock().unwrap().key_waiting(), "{ask:?}: it waits");
         b.state.key_waiting_since = Instant::now().checked_sub(KEY_WAIT_MAX);
+        b.engine
+            .lock()
+            .unwrap()
+            .age_held_presses_for_test(KEY_WAIT_MAX);
         b.step();
         {
             let e = b.engine.lock().unwrap();

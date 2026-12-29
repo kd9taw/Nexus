@@ -19234,7 +19234,10 @@ fn pick_sat_transponder(
     // Asked HERE and not in the engine for the one thing the engine cannot know:
     // whether a human clicked. An operator choosing another transponder mid-pass
     // is what the picker is for, and it re-pins (`Engine::set_sat_transponder`).
-    if auto && engine_lock(state).sat_row_pinned_against(index) {
+    let another_row = |eng: &tempo_app::engine::Engine| {
+        eng.sat_row_pinned_against(&name, index) || eng.sat_waits_on_another_row(&name, index)
+    };
+    if auto && another_row(&engine_lock(state)) {
         return Err(format!(
             "{name}: a pass is being worked on another transponder — keeping it"
         ));
@@ -19328,26 +19331,6 @@ fn hold_sat_row(
         .filter_map(|(_, t)| t.uplink_centre_hz())
         .filter(|&hz| hz != 0 && hz != uplink)
         .collect();
-    let mut eng = engine_lock(state);
-    let seen = eng.retune_from_a_screen(seen);
-    // A bird no radio here can receive is refused before anything is held, and the reason is
-    // the pick's answer: a hold that can drive nothing would still take the dial from FT8, FT4
-    // and the TX gate (`Engine::hold_sat_transponder`). Everything below describes a hold made.
-    eng.hold_sat_transponder((
-        label,
-        index,
-        tempo_core::doppler::Transponder {
-            uplink_centre_hz: uplink,
-            downlink_centre_hz: down,
-            invert: tp.invert,
-            half_width_hz: half,
-        },
-    ))?;
-    // AFTER the pick, which clears the list — see `Engine::set_sat_alt_uplinks`.
-    eng.set_sat_alt_uplinks(alt_uplinks);
-    // ⭐ AND WHAT KIND OF BIRD THIS IS, on the same terms and for the same reason: the
-    // pick clears it, so the outgoing transponder's classification can never outlive it.
-    //
     // ARRL Field Day limits a SINGLE-CHANNEL FM satellite to one QSO per station and
     // allows the additional contact through a linear transponder, so the contest log
     // needs the two told apart. Both halves are already in hand and already used above:
@@ -19364,23 +19347,41 @@ fn hold_sat_row(
     // declared `type` it falls back to "an uplink passband wider than a channel" rather
     // than to the zero. A CW/telemetry beacon is excluded for free — `downlink_class`
     // puts it in the SSB class, not FM.
-    eng.set_sat_single_channel_fm(!tp.is_linear() && class.is_fm());
-    // …and, on the same terms, whether its uplink takes CW over that FM downlink (KOSEN-1).
-    // The downlink cannot say so, and the TX VFO's mode is otherwise derived from it
-    // (`Engine::sat_tx_mode`), which put FM on a CW-only uplink.
-    eng.set_sat_uplink_cw(tp.uplink_is_cw_only());
-    // …and whether it takes SSB over that FM downlink, on which side (HADES-L, #724): the same
-    // gap, the other emission (`Engine::sat_tx_mode`).
-    eng.set_sat_uplink_sideband(tp.uplink_sideband());
+    let single_channel_fm = !tp.is_linear() && class.is_fm();
+    // A bird no radio here can receive is refused before anything is held, and the reason is
+    // the pick's answer: a hold that can drive nothing would still take the dial from FT8, FT4
+    // and the TX gate (`Engine::hold_sat_transponder`).
+    //
     // TUNE ON PICK — the click IS the consent for the dial, exactly as it is for
-    // a spot, a repeater favourite or a band-map click. The hold is set FIRST so
-    // the tune reads the transponder it is tuning to; a refused tune (Doppler
+    // a spot, a repeater favourite or a band-map click. A refused tune (Doppler
     // off, "None — leave the dial to me", a rig that can't reach the band) never
     // disturbs the hold, and its reason is stored for the readiness rail. NO TX
     // gate is involved: this moves the dial and the split RX state, nothing else.
-    eng.sat_tune_nominal(class, (now_unix().max(0) as u64).saturating_mul(1_000));
-    eng.retune_seen_on(seen);
-    Ok(())
+    //
+    // While the radio transmits the whole of it waits for the key to go up (`Engine::pick_sat`).
+    engine_lock(state).pick_sat(
+        tempo_app::engine::SatPick {
+            label,
+            index,
+            transponder: tempo_core::doppler::Transponder {
+                uplink_centre_hz: uplink,
+                downlink_centre_hz: down,
+                invert: tp.invert,
+                half_width_hz: half,
+            },
+            alt_uplinks,
+            single_channel_fm,
+            // The downlink cannot say whether the uplink takes CW over it (KOSEN-1), and the TX
+            // VFO's mode is otherwise derived from the downlink (`Engine::sat_tx_mode`), which put
+            // FM on a CW-only uplink…
+            uplink_cw: tp.uplink_is_cw_only(),
+            // …nor whether it takes SSB, and on which side (HADES-L, #724).
+            uplink_sideband: tp.uplink_sideband(),
+            class,
+            seen: seen.map(str::to_string),
+        },
+        (now_unix().max(0) as u64).saturating_mul(1_000),
+    )
 }
 
 /// Per-bird detail for the Satellites section: SatNOGS status + transponders
@@ -20132,7 +20133,7 @@ fn arm_sat_track(
             effective_rotator_addr(st),
             st.rotator_config(),
             SatDopplerConsent::read(&eng),
-            eng.sat_transponder_held().is_some(),
+            eng.sat_transponder_held().is_some() || eng.sat_pick_waiting().is_some(),
             eng.sat_tx_mode(),
         )
     };
@@ -20295,6 +20296,13 @@ struct SatTrackRun {
     standing: Option<tempo_app::remote_control::Standing>,
 }
 
+/// The held transponder's row, where it is one of the tracked bird's: a row of another bird's list
+/// would mark, and pick again, whatever this bird has on that row.
+fn row_of_the_tracked_bird(tracked: &str, held: &tempo_app::engine::SatTuningNow) -> Option<usize> {
+    let bird = held.label.split('|').next().unwrap_or("").trim();
+    held.index.filter(|_| bird == tracked.trim())
+}
+
 /// THE TRACK LOOP — pass clock, geometry, Doppler and the rotator until the
 /// bird sets, then whatever the pass still owes the operator on its way out.
 ///
@@ -20392,7 +20400,7 @@ fn run_sat_track(run: SatTrackRun, clock: &dyn Fn() -> i64, tick_wait: &dyn Fn()
         downlink_shift_hz: dop.and_then(|d| d.downlink_shift_hz),
         uplink_shift_hz: dop.and_then(|d| d.uplink_shift_hz),
         transponder: dop.map(|d| d.label.clone()),
-        transponder_index: dop.and_then(|d| d.index),
+        transponder_index: dop.and_then(|d| row_of_the_tracked_bird(&name, d)),
         inverting: dop.is_some_and(|d| d.inverting),
         offset_hz: dop.map(|d| d.offset_hz),
         half_width_hz: dop.map(|d| d.half_width_hz),
@@ -20486,7 +20494,8 @@ fn run_sat_track(run: SatTrackRun, clock: &dyn Fn() -> i64, tick_wait: &dyn Fn()
             // is not working the bird until it is up.
             eng.set_sat_pass_engaged(t >= pass.aos_unix);
             let con = SatDopplerConsent::read(&eng);
-            let held = eng.sat_transponder_held().is_some();
+            // A bird waiting for a key to go up is as good as held: this pass will tune.
+            let held = eng.sat_transponder_held().is_some() || eng.sat_pick_waiting().is_some();
             (
                 tempo_app::settings::sat_track_mode(
                     mast.is_some(),
@@ -20588,13 +20597,21 @@ fn run_sat_track(run: SatTrackRun, clock: &dyn Fn() -> i64, tick_wait: &dyn Fn()
                 };
                 let now_ms = (t as u64).saturating_mul(1_000);
                 let mut eng = engine_lock(&dop_engine);
-                let _ = eng.sat_doppler_tick(rate, now_ms, keyed);
+                // Another bird is still held while this one waits for a key to go up.
+                if !eng.sat_waits_for(&name) {
+                    let _ = eng.sat_doppler_tick(rate, now_ms, keyed);
+                }
             }
         }
         // What the radio is ACTUALLY tuned to under Doppler, straight from
         // the engine — never inferred from the dial, which is the uplink
         // under an uplink-only mapping and ordinary split otherwise.
-        let dop = live_rate.and_then(|rate| engine_lock(&dop_engine).sat_tuning_now(rate));
+        let dop = live_rate.and_then(|rate| {
+            let eng = engine_lock(&dop_engine);
+            (!eng.sat_waits_for(&name))
+                .then(|| eng.sat_tuning_now(rate))
+                .flatten()
+        });
         // NO MAST: the pass clock, geometry and the Doppler tick above are
         // the entire job — there is no antenna to command, so the
         // driver/wire half is skipped rather than faked. `cmd` stays None
@@ -20897,7 +20914,7 @@ fn run_sat_track(run: SatTrackRun, clock: &dyn Fn() -> i64, tick_wait: &dyn Fn()
     // at that ask and in `SatTrackLoss::ends_pass` — changing this line alone
     // changes nothing.
     if ending.ends_pass() {
-        engine_lock(&dop_engine).set_sat_transponder(None);
+        engine_lock(&dop_engine).end_sat_pass(&name);
     }
     if let Ok(mut g) = SAT_TRACK.lock() {
         if SAT_TRACK_GEN.load(Ordering::SeqCst) == gen {
@@ -21349,6 +21366,9 @@ struct SatTransponderHeldDto {
     /// Rides the existing 2 s read-back rather than a second command: the rail
     /// already polls this, and a binding without its hold means nothing.
     binding: Option<SatBindingDto>,
+    /// The bird still being worked while this pick waits for the over to end
+    /// ([`SatBindingDto::waits`]): the one a contact made now is on.
+    working: Option<String>,
 }
 
 /// The readiness rail's "which rig will move" line — see [`tempo_app::SatBinding`].
@@ -21375,6 +21395,9 @@ struct SatBindingDto {
     pending_uplink_mhz: Option<f64>,
     /// Why nothing (or one leg only) moved. `None` = it all landed.
     note: Option<String>,
+    /// Picked while the radio transmits: nothing has been sent yet, and all of it goes out when
+    /// the transmission ends (`Engine::pick_sat`).
+    waits: bool,
 }
 
 #[tauri::command]
@@ -21396,8 +21419,33 @@ fn satellite_held(eng: &tempo_app::engine::Engine) -> Option<SatTransponderHeldD
         pending_downlink_mhz: b.pending_downlink_mhz,
         pending_uplink_mhz: b.pending_uplink_mhz,
         note: b.note.clone(),
+        waits: false,
     });
-    eng.sat_transponder_held().map(|(label, index)| {
+    // The operator's newest pick is the one shown, also while it waits for a key to go up.
+    let working = eng
+        .sat_pick_waiting()
+        .and_then(|_| eng.sat_transponder_held())
+        .map(|(label, _)| label.split('|').next().unwrap_or(label).to_string());
+    let (held, binding) = match eng.sat_pick_waiting() {
+        Some(p) => (
+            Some((p.label.as_str(), Some(p.index))),
+            Some(SatBindingDto {
+                radio_id: None,
+                radio_name: String::new(),
+                band: String::new(),
+                fm: p.class.is_fm(),
+                simplex: p.transponder.is_simplex(),
+                downlink_mhz: None,
+                uplink_mhz: None,
+                pending_downlink_mhz: None,
+                pending_uplink_mhz: None,
+                note: None,
+                waits: true,
+            }),
+        ),
+        None => (eng.sat_transponder_held(), binding),
+    };
+    held.map(|(label, index)| {
         // The engine label is "BIRD|description" (see set_sat_transponder).
         let (name, description) = label
             .split_once('|')
@@ -21408,6 +21456,7 @@ fn satellite_held(eng: &tempo_app::engine::Engine) -> Option<SatTransponderHeldD
             index,
             description,
             binding,
+            working,
         }
     })
 }
@@ -23014,6 +23063,7 @@ mod contest_session_tests {
             "maxPowerCw": 1.0,
             "maxPowerDigital": 1.0,
             "maxPowerAm": 1.0,
+            "keepSetPower": true,
             "parsecPresenceStop": false,
             "remoteStream": true,
             "tciServerTx": true,
@@ -23230,6 +23280,94 @@ mod contest_session_tests {
             (vec![(0, Some(0.3)), (1, None)], Some(0.3)),
             "A keeps its 30 %, in force on A; B keeps none"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// ⛔ A BACKUP NEVER TURNS ON "KEEP MY RF POWER WHEN THE BAND OR MODE CHANGES" (#707), which can
+    /// overdrive an amplifier: not for a radio that has it off here, not for one this station does
+    /// not have, nor for one that is another model here, and not in a saved profile. CONTROL: a
+    /// radio that has it on here keeps it, also where the file says off.
+    #[test]
+    fn a_restore_never_starts_keeping_the_set_power() {
+        let (dir, engine) = super::durable_command_tests::engine_on_store("restore-keep-power", 0);
+        let station_ui = with_station_paths_set(&engine, "C:\\Shack");
+        for _ in 0..3 {
+            engine_lock(&engine).add_radio();
+        }
+        // Radio 0 (in use) and 1: off. Radio 2: on. Radio 3: on, and another model in the file.
+        let station = |on: [bool; 4]| {
+            // The models first: a radio given another model starts with it off.
+            for switches in [false, true] {
+                let mut s = engine_lock(&engine).settings().clone();
+                for (r, on) in s.radios.iter_mut().zip(on) {
+                    r.rig_model = 1035;
+                    r.keep_set_power = switches && on;
+                }
+                s.active_radio = 0;
+                s.sync_flat_from_active();
+                engine_lock(&engine).apply_replacement_settings(s);
+            }
+        };
+        let restore = |file_says: bool| {
+            let text = settings_bundle(&engine, station_ui.clone(), None).unwrap();
+            let mut v: serde_json::Value = serde_json::from_str(&text).unwrap();
+            v["settings"]["mycall"] = serde_json::json!("W9NEW");
+            v["settings"]["keepSetPower"] = serde_json::json!(file_says);
+            let radios = v["settings"]["radios"].as_array_mut().unwrap();
+            for r in radios.iter_mut() {
+                r["keepSetPower"] = serde_json::json!(file_says);
+            }
+            radios[3]["rigModel"] = serde_json::json!(1042);
+            let mut new = radios[1].clone();
+            new["id"] = serde_json::json!(9);
+            new["name"] = serde_json::json!("Radio 9");
+            radios.retain(|r| r["id"] != 9);
+            radios.push(new);
+            let mut profiles: serde_json::Value = serde_json::from_str(
+                v["uiState"][crate::command_dispatch::PROFILES]
+                    .as_str()
+                    .unwrap(),
+            )
+            .unwrap();
+            profiles[0]["settings"]["keepSetPower"] = serde_json::json!(file_says);
+            v["uiState"][crate::command_dispatch::PROFILES] =
+                serde_json::Value::String(profiles.to_string());
+            let mut saved = None;
+            restore_settings_bundle(
+                &engine,
+                v.to_string(),
+                || station_ui.clone(),
+                |ui| {
+                    saved = Some(ui);
+                    true
+                },
+                no_key_change,
+            )
+            .unwrap();
+            let profiles: serde_json::Value =
+                serde_json::from_str(&saved.unwrap()[crate::command_dispatch::PROFILES]).unwrap();
+            assert_ne!(
+                profiles[0]["settings"].get("keepSetPower"),
+                Some(&serde_json::json!(true)),
+                "the saved profile does not carry it on"
+            );
+            let e = engine_lock(&engine);
+            let s = e.settings();
+            assert_eq!(s.mycall, "W9NEW", "the rest lands");
+            (
+                s.keep_set_power,
+                s.radios
+                    .iter()
+                    .map(|r| (r.id, r.keep_set_power))
+                    .collect::<Vec<_>>(),
+            )
+        };
+        let kept = vec![(0, false), (1, false), (2, true), (3, false), (9, false)];
+        station([false, false, true, true]);
+        assert_eq!(restore(true), (false, kept), "the file says on");
+        station([true, false, true, true]);
+        let kept = vec![(0, true), (1, false), (2, true), (3, false), (9, false)];
+        assert_eq!(restore(false), (true, kept), "CONTROL: the file says off");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -26753,7 +26891,11 @@ const STATION_PATHS: [&str; 4] = [
 /// The cost: a backup restored onto a new computer brings none of these, and the operator sets
 /// them in Settings there (the restore says so). The export still writes them, so an older build
 /// restores the file as it always did.
-const STATION_TX_SAFETY: [&str; 16] = [
+///
+/// Nor does a file turn on sending the set power again after a band or mode change
+/// (`keepSetPower`), which can overdrive an amplifier; it is each radio's own
+/// ([`keep_the_stations_power_switches`]).
+const STATION_TX_SAFETY: [&str; 17] = [
     "licenseClass",
     tempo_app::settings::LICENSE_CLASS_EXACT_KEY,
     "txWatchdogMin",
@@ -26765,6 +26907,7 @@ const STATION_TX_SAFETY: [&str; 16] = [
     "maxPowerCw",
     "maxPowerDigital",
     "maxPowerAm",
+    "keepSetPower",
     "parsecPresenceStop",
     "remoteStream",
     "tciServerTx",
@@ -26963,6 +27106,27 @@ fn settings_from_bundle(
     // for an upgraded file, note included; otherwise the live marker would keep its "heuristic".
     settings.move_prop_engine_in_memory();
     Ok(settings)
+}
+
+/// ⛔ A restore never turns on sending the set power again after a band or mode change
+/// ([`STATION_TX_SAFETY`]), and it is each radio's own, so each radio the bundle brings takes the
+/// station's answer for the radio with its id. A radio that is another model here, or that the
+/// station does not have, has it off.
+fn keep_the_stations_power_switches(
+    settings: &mut tempo_app::settings::Settings,
+    own: &tempo_app::settings::Settings,
+) {
+    for r in settings.radios.iter_mut() {
+        r.keep_set_power = own
+            .radios
+            .iter()
+            .any(|p| p.id == r.id && p.rig_model == r.rig_model && p.keep_set_power);
+    }
+    // The restore folds the flat field into the bundle's radio.
+    settings.keep_set_power = settings
+        .radios
+        .iter()
+        .any(|r| r.id == settings.active_radio && r.keep_set_power);
 }
 
 /// ⛔ A restore never sets a power cap ([`STATION_TX_SAFETY`]), and the caps are each radio's own,
@@ -27222,6 +27386,7 @@ fn restore_settings_bundle(
     keep_the_stations_profile_keys(&mut v, &station_ui);
     let mut settings = settings_from_bundle(v.get("settings").cloned().unwrap_or_default())?;
     keep_the_stations_power_caps(&mut settings, &own);
+    keep_the_stations_power_switches(&mut settings, &own);
     // ⛔ Nothing of the Open Spotting Network that is off at this station is started by the backup
     // (`apply_restored_settings`).
     // Where uploads start is kept beside the log, never in the settings, so a restore leaves it as
@@ -37391,11 +37556,20 @@ fn release_stream_mic(state: State<'_, SharedEngine>) -> Result<(), String> {
     Ok(())
 }
 
-/// Set RF output power as a 0.0–1.0 fraction; the radio loop applies it to the rig.
+/// Set RF output power as a 0.0–1.0 fraction; the radio loop applies it to the rig. `once`: not the
+/// slider's, but SSTV's own power as a picture goes out, which is never held (#707).
 #[tauri::command(async)]
-fn set_rf_power(state: State<'_, SharedEngine>, power: f32) -> Result<AppSnapshot, String> {
+fn set_rf_power(
+    state: State<'_, SharedEngine>,
+    power: f32,
+    once: Option<bool>,
+) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
-    eng.set_rf_power(power);
+    if once == Some(true) {
+        eng.set_rf_power_once(power);
+    } else {
+        eng.set_rf_power(power);
+    }
     Ok(eng.snapshot())
 }
 
@@ -37583,17 +37757,26 @@ fn set_agc(state: State<'_, SharedEngine>, speed: String) -> Result<AppSnapshot,
 
 /// Set (`Some`) or clear (`None`) the desired split TX dial (MHz); the radio loop applies it.
 /// `Some(tx)` = TX split to that dial (e.g. "up 5"), `None` = back to simplex. A TX dial the
-/// licence would refuse is refused here with the reason, and nothing reaches the radio
-/// (`Engine::request_operator_split`). `seen_receiver`: the receiver the screen showed, whose
-/// dial the TX dial was computed from (`Engine::split_seen_on`).
+/// licence would refuse, and any while Nexus steers a satellite's uplink, is refused here with the
+/// reason, and nothing reaches the radio (`Engine::request_operator_split_by`). `step`: what moved
+/// the TX dial, "button" (SPLIT − or +) or "digit" (of VFO B); absent for SPLIT itself, which with a
+/// satellite held asks for its uplink. `seen_receiver`: the
+/// receiver the screen showed, whose dial the TX dial was computed from (`Engine::split_seen_on`).
 #[tauri::command(async)]
 fn set_split(
     state: State<'_, SharedEngine>,
     tx_mhz: Option<f64>,
+    step: Option<String>,
     seen_receiver: Option<String>,
 ) -> Result<AppSnapshot, String> {
+    use tempo_app::engine::SplitBy;
+    let by = match step.as_deref() {
+        Some("button") => SplitBy::Button,
+        Some("digit") => SplitBy::Digit,
+        _ => SplitBy::Toggle,
+    };
     let mut eng = engine_lock(&state);
-    eng.request_operator_split(tx_mhz)?;
+    eng.request_operator_split_by(tx_mhz, by)?;
     eng.split_seen_on(seen_receiver.as_deref());
     Ok(eng.snapshot())
 }
@@ -62895,6 +63078,23 @@ pub fn run() {
         }
         render_log::set_by(found.as_deref(), mark.as_deref())
     };
+    // On a processor without SSE4.1, WebKitGTK's optimizing script compiler crashes the page and
+    // the window goes white (#783), so it is turned off there. Here for the same reason: the page's
+    // process inherits this environment.
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    let no_sse41 = {
+        let sse41 = std::arch::is_x86_feature_detected!("sse4.1");
+        let found = std::env::var_os(render_log::SCRIPT_COMPILER);
+        let off = render_log::turn_script_compiler_off(sse41, found.as_deref());
+        if off {
+            std::env::set_var(render_log::SCRIPT_COMPILER, "0");
+        }
+        (!sse41).then_some(if off {
+            "0, set by Nexus"
+        } else {
+            "already set"
+        })
+    };
 
     // The AI CW decoder's matmul library probes the CPU cache by running `wmic`, with no
     // CREATE_NO_WINDOW — a command-prompt window on screen the first time CW decodes. It
@@ -62938,6 +63138,12 @@ pub fn run() {
                 ),
             ),
         );
+        #[cfg(target_arch = "x86_64")]
+        if let Some(value) = no_sse41 {
+            let var = render_log::SCRIPT_COMPILER;
+            let line = format!("processor without SSE4.1; {var} {value}");
+            tempo_core::applog::info("startup", &line);
+        }
     }
     install_panic_logger();
     // The OpenMP runtime the FT8 decoder's threads run on (libtempo links it statically): checked
@@ -76634,6 +76840,87 @@ mod tests {
                 (14.074, "20m", "USB"),
             )
         );
+    }
+
+    /// ⭐ A BIRD PICKED WHILE THE RADIO TRANSMITS is shown as picked and waiting, with the bird the
+    /// over is on beside it, and nothing of the pick is in the radio's dial. The automatic pick does
+    /// not put another row of it in its place. When the key goes up it is held and tuned as any pick.
+    #[test]
+    fn a_pick_during_an_over_is_shown_as_waiting() {
+        let rows = propagation::live::satnogs::parse_transmitters(
+            r#"[{"norad_cat_id":43017,"description":"Mode U/V FM Voice (no CTCSS any longer)","alive":true,"type":"Transceiver","invert":false,"uplink_low":435250000,"uplink_high":null,"uplink_mode":"FM","downlink_low":145960000,"downlink_high":null,"mode":"FM"},{"norad_cat_id":44909,"description":"Mode V/U","alive":true,"type":"Transceiver","invert":false,"uplink_low":145965000,"uplink_high":null,"uplink_mode":"FM","downlink_low":435640000,"downlink_high":null,"mode":"FM"}]"#,
+        );
+        assert_eq!(rows.len(), 2, "scene: both parsed");
+        let shared = sat_pick_station("phone");
+        super::hold_sat_row(&shared, "AO-91", &[&rows[0]], 0, None).expect("the first pick");
+        engine_lock(&shared).hold_sat_picks(true, 0);
+        super::hold_sat_row(&shared, "RS-44", &[&rows[1]], 0, None).expect("the pick");
+        {
+            let e = engine_lock(&shared);
+            let shown = super::satellite_held(&e).expect("shown");
+            let binding = shown.binding.expect("its line");
+            assert_eq!(
+                (shown.name.as_str(), shown.working.as_deref(), binding.waits),
+                ("RS-44", Some("AO-91"), true)
+            );
+            assert_eq!(binding.pending_uplink_mhz, None);
+            assert_eq!(e.snapshot().radio.dial_mhz, 145.96);
+            assert!(e.sat_waits_on_another_row("RS-44", 1));
+            assert!(!e.sat_waits_on_another_row("RS-44", 0));
+            // The tracker on RS-44 does not steer AO-91 by its rate; one on AO-91 steers on.
+            assert!(e.sat_waits_for("RS-44") && !e.sat_waits_for("AO-91"));
+        }
+        {
+            // The pass that comes up is the waiting bird's: AO-91's row is not pinned for it.
+            let mut e = engine_lock(&shared);
+            e.set_sat_pass_engaged(true);
+            assert!(!e.sat_row_pinned_against("AO-91", 1));
+            e.set_sat_pass_engaged(false);
+            // AO-91 sets during the over: let go, and the next bird still waits.
+            e.end_sat_pass("AO-91");
+            assert!(e.sat_transponder_held().is_none());
+            assert!(e.sat_pick_waiting().is_some());
+        }
+        engine_lock(&shared).hold_sat_picks(false, 0);
+        let e = engine_lock(&shared);
+        let shown = super::satellite_held(&e).expect("held");
+        assert_eq!(
+            (
+                shown.name.as_str(),
+                shown.working,
+                e.snapshot().radio.dial_mhz
+            ),
+            ("RS-44", None, 435.64)
+        );
+        assert!(!shown.binding.expect("its line").waits);
+    }
+
+    /// ⭐ ANOTHER BIRD PICKED IN A PASS ON THE ROW THE OLD ONE HAS is tuned to its own frequencies, by a
+    /// click and by "Work this pass" alike; and the tracker of one bird marks no row of another's list.
+    #[test]
+    fn another_bird_picked_in_a_pass_on_the_same_row_brings_its_own_frequencies() {
+        let rows = propagation::live::satnogs::parse_transmitters(
+            r#"[{"norad_cat_id":43017,"description":"Mode U/V FM Voice (no CTCSS any longer)","alive":true,"type":"Transceiver","invert":false,"uplink_low":435250000,"uplink_high":null,"uplink_mode":"FM","downlink_low":145960000,"downlink_high":null,"mode":"FM"},{"norad_cat_id":44909,"description":"Mode V/U","alive":true,"type":"Transceiver","invert":false,"uplink_low":145965000,"uplink_high":null,"uplink_mode":"FM","downlink_low":435640000,"downlink_high":null,"mode":"FM"}]"#,
+        );
+        assert_eq!(rows.len(), 2, "scene: both parsed");
+        let shared = sat_pick_station("phone");
+        super::hold_sat_row(&shared, "AO-91", &[&rows[0]], 0, None).expect("the first pick");
+        engine_lock(&shared).set_sat_pass_engaged(true);
+        super::hold_sat_row(&shared, "RS-44", &[&rows[1]], 0, None).expect("the pick");
+        let e = engine_lock(&shared);
+        let shown = super::satellite_held(&e).expect("held");
+        let binding = shown.binding.expect("its line");
+        assert_eq!(
+            (
+                shown.name.as_str(),
+                e.snapshot().radio.dial_mhz,
+                binding.pending_uplink_mhz
+            ),
+            ("RS-44", 435.64, Some(145.965))
+        );
+        let now = e.sat_tuning_now(0.0).expect("tuned");
+        assert_eq!(super::row_of_the_tracked_bird("RS-44", &now), Some(0));
+        assert_eq!(super::row_of_the_tracked_bird("AO-91", &now), None);
     }
 
     /// …and nothing else moves. The FM birds stay FM through the same pick (SO-50 and PO-101

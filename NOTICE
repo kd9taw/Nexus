@@ -2099,7 +2099,12 @@ operators and communities who provide them:
 - **Reverse Beacon Network** — CW/digital skimmer spots.
 - **NOAA SWPC** (services.swpc.noaa.gov) — solar flux, K-index, X-ray/proton
   flux, aurora, solar-wind, and alert feeds (US government, **public domain**).
-- **prop.kc2g.com** (Andrew Rodland, KC2G) — real-time MUF map.
+- **prop.kc2g.com** (<https://prop.kc2g.com/>, Andrew Rodland, KC2G) — real-time MUF map. The
+  readings behind it come from ionosonde operators around the world, distributed through
+  **GIRO** (Global Ionosphere Radio Observatory, Lowell GIRO Data Center,
+  <https://giro.uml.edu/>) and **INGV** (Istituto Nazionale di Geofisica e Vulcanologia,
+  <http://www.eswua.ingv.it/>). Fetched on the operator's computer; **not** redistributed with
+  the app. None of them endorses Nexus.
 - **WA7BNM Contest Calendar** (<https://www.contestcalendar.com/>, Bruce Horn
   WA7BNM) — the upcoming-contests pane.
 - **Super Check Partial** (<https://www.supercheckpartial.com/>, maintained by W9KKN) — the

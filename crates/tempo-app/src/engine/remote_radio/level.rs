@@ -189,6 +189,8 @@ impl Engine {
         match level {
             RadioLevel::Power => {
                 self.set_rf_power(desired);
+                // The radio has it already.
+                self.rf_power_asked = false;
                 self.observe_rig_power(observed);
             }
             RadioLevel::MicGain => {

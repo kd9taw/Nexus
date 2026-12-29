@@ -640,6 +640,8 @@ export interface RecallSettingsPatch {
   rptrShift?: 'simplex' | 'plus' | 'minus'
   ctcssToneHz?: number
   rptrOffsetOverrideHz?: number
+  /** The memory's receive frequency: its shift and tone end when the operator leaves its band. */
+  rptrMemoryMhz?: number
 }
 
 export interface RecallPlan {
@@ -726,6 +728,7 @@ export function planRecall(m: Memory, screenOn: (screen: MemoryScreen) => boolea
       patch.rptrOffsetOverrideHz = m.offsetMhz !== undefined ? Math.round(m.offsetMhz * 1e6) : 0
     }
     patch.ctcssToneHz = m.toneMode === 'tone' || m.toneMode === 'tsql' ? (m.ctcssEncHz ?? 0) : 0
+    patch.rptrMemoryMhz = m.rxMhz
   }
   if (screen === 'sstv') {
     // SSTV leaves the station-wide phone mode alone: its tune holds FM on the channel by itself and

@@ -63,17 +63,13 @@ impl Engine {
             projected.rptr_shift = shift.into();
             projected.rptr_offset_override_hz = offset;
             projected.ctcss_tone_hz = tone;
+            projected.rptr_memory_mhz = projected.dial_mhz;
         }
         let mode_target = sideband
             .map(str::to_string)
             .unwrap_or_else(|| projected.rig_mode());
-        let repeater = matches!(mode_target.as_str(), "FM" | "PKTFM").then(|| {
-            (
-                projected.rptr_shift.clone(),
-                projected.rptr_offset_hz(),
-                projected.ctcss_tone_hz,
-            )
-        });
+        let repeater =
+            matches!(mode_target.as_str(), "FM" | "PKTFM").then(|| projected.fm_repeater());
         let input_mhz = fm.map(|(shift, ..)| {
             let offset = projected.rptr_offset_hz() as f64 / 1e6;
             match shift {

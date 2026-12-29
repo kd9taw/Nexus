@@ -394,6 +394,14 @@ Full setup guide: [Antenna rotator setup](../rigs/rotators.md).
 - **TX watchdog** — after ~6 minutes of continuous unattended TX the engine
   auto-halts and shows a watchdog chip. Re-arm Enable TX to clear it.
 
+### The radio keys but no power goes out
+
+After two seconds of an over without power the transmit strip says **No power out**, if your radio reports its power over CAT.
+Through FLRig the line does not appear.
+On an Icom, set **DATA MOD** to **USB** (MENU ▸ SET ▸ Connectors): an IC-7300 comes from the factory on ACC. With **Data
+modes use plain SSB** on, Nexus shows no such line, and the item is **DATA OFF MOD**. On any radio, check that it takes its
+transmit audio from the USB cable or interface you use.
+
 ### TX won't stop / stuck PTT
 
 Hit **Esc** in any cockpit — it drops PTT and halts the sequencer immediately.
@@ -454,6 +462,11 @@ if you set `XDG_CONFIG_HOME`). With no file the box is off, and Nexus draws as b
 A `WEBKIT_DISABLE_DMABUF_RENDERER` you set yourself always wins over the box for that
 start: `0` draws with the graphics card, `1` with the processor. The box stays clickable
 then, and applies to the starts without the variable.
+
+**The picture freezes a while after FT8 comes up, then the whole window goes white:** on some
+processors made before about 2012 (those where `lscpu | grep sse4_1` prints nothing) the
+system's web engine crashed on Nexus 1.26.4 and earlier and on 1.27.0-beta.1, so update
+Nexus, or start the version you have with `JSC_useDFGJIT=0 Nexus`.
 
 ---
 

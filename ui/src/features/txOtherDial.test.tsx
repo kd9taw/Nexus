@@ -108,6 +108,38 @@ describe('the TX lock on a radio with two receivers', () => {
     expect(new Set([DE, ES, FR, IT, JA, RU, ZH, ZH_HANT, EN].map((w) => (w as Record<string, string>)['txLock.rememberedXit'])).size).toBe(9)
   })
 
+  it("says that the satellite's uplink is not on the radio, in every language, and never the licence", () => {
+    expect(txOtherDialWords(radio({ txSatUplinkMissing: true }))).toBe(EN['txLock.satUplink'])
+    const licence = /licen[csz]|lizenz|免許|лиценз|授权|授權|执照|執照/i
+    const all = [EN, DE, ES, FR, IT, JA, RU, ZH, ZH_HANT].map((w) => (w as Readonly<Record<string, string>>)['txLock.satUplink'])
+    for (const said of all) {
+      // The two ways out that are controls, by the names on the screen.
+      expect(said).toMatch(/SPLIT/)
+      expect(said).toMatch(/VFO/)
+      expect(said).not.toMatch(licence)
+    }
+    expect(new Set(all).size).toBe(9)
+    const snap = { radio: radio({ txSatUplinkMissing: true, txEmissionMhz: 435.647 }) } as AppSnapshot
+    render(<BandPicker snap={snap} mode="phone" />)
+    expect(document.querySelector('.tx-lock')?.getAttribute('title')).toBe(EN['txLock.satUplink'])
+  })
+
+  it('names no button that fails again where the radio refused the uplink, in every language', () => {
+    const refused = radio({ txSatUplinkMissing: true, txSatUplinkRefused: true })
+    expect(txOtherDialWords(refused)).toBe(EN['txLock.satUplinkRefused'])
+    expect(EN['txLock.satUplinkRefused']).not.toContain('Turn SPLIT on')
+    const words = [EN, DE, ES, FR, IT, JA, RU, ZH, ZH_HANT] as Readonly<Record<string, string>>[]
+    for (const w of words) {
+      const said = w['txLock.satUplinkRefused']
+      expect(said).toMatch(/VFO/)
+      expect(said).toMatch(/CAT/)
+      expect(said).not.toMatch(/licen[csz]|lizenz|免許|лиценз|授权|授權|执照|執照/i)
+      // The ways out come first; SPLIT, which only tries again, comes behind them.
+      expect(said.indexOf('SPLIT')).toBeGreaterThan(said.length / 3)
+    }
+    expect(new Set(words.map((w) => w['txLock.satUplinkRefused'])).size).toBe(9)
+  })
+
   it('is what the band maps, Tune, ATU and Enter Sends Message say; where it is the licence they still say that', () => {
     const at = 'You: 14.250 MHz'
     const said = (r: AppSnapshot['radio']) => {

@@ -216,6 +216,7 @@ describe('planRecall (auto-switch routing)', () => {
       rptrShift: 'minus',
       rptrOffsetOverrideHz: 600_000,
       ctcssToneHz: 103.5,
+      rptrMemoryMhz: 14.074,
     })
   })
 

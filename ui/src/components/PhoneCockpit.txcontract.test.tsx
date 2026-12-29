@@ -240,6 +240,21 @@ describe('FM through a repeater: no confident wrong number', () => {
     expect(markIn('freq')!.textContent).toMatch(/⊘/)
   })
 
+  it('reads the shift again when another receiver on the same band has another one', async () => {
+    vi.mocked(getSettings).mockResolvedValue({ rptrShift: 'minus' } as never)
+    const shown = (radio: Record<string, unknown>) => (
+      <PhoneCockpit snap={snapWith({ rigMode: 'FM', band: '2m', ...radio })} theme="dark" phoneMode="fm" />
+    )
+    const { rerender } = render(shown({ dialMhz: 146.94, txEmissionMhz: 146.34 }))
+    await act(async () => { await Promise.resolve() })
+    expect(cell('freq')!.textContent, 'scene: through a repeater').not.toContain('146.')
+    vi.mocked(getSettings).mockResolvedValue({ rptrShift: 'simplex' } as never)
+    rerender(shown({ dialMhz: 146.52, txEmissionMhz: 146.52 }))
+    await act(async () => { await Promise.resolve() })
+    expect(cell('freq')!.textContent).toContain('146.5200')
+    expect(markIn('freq')!.textContent).not.toMatch(/⊘/)
+  })
+
   it('leaves SSB alone, whatever the shift setting says', async () => {
     // The shift is an FM setting; a stale 'plus' left in settings must not blank the
     // contract on 20 m sideband.

@@ -782,6 +782,21 @@ pub(crate) mod tests_support {
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
+    /// See [`Regs::split_fault`].
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum SplitFault {
+        None,
+        /// The split off is refused.
+        RefusesOff,
+        /// …or said to be done, and is not.
+        StaysOn,
+        /// The state cannot be read: no answer, or `FA`.
+        ReadLost,
+        ReadRefused,
+        /// A split on is taken, and its answer lost.
+        OnLost,
+    }
+
     /// The fake rig's REGISTER FILE, shared out via [`FakeRadio::regs`] so a
     /// test can assert what the wire ACTUALLY did after the radio has been
     /// moved into the engine. Models the IC-9700's dual-band reality: Main and
@@ -838,6 +853,8 @@ pub(crate) mod tests_support {
         /// Fault injection — swallow the next N `16 5A` READ replies: a lost
         /// CI-V reply (the request times out while the rig's state stands).
         pub drop_satmode_reads: u32,
+        /// Fault injection — what is wrong with the A/B split's command (`0F`).
+        pub split_fault: SplitFault,
         /// Scope CENTER/FIXED position (`27 14`): false = Center, true = Fixed. Modelled so a
         /// scope SPAN (`27 15`) can be REFUSED — issue #275 reports an IC-7300 rejecting a span
         /// while its scope is in Fixed mode, and a fixture that acks everything cannot exercise
@@ -1251,11 +1268,20 @@ pub(crate) mod tests_support {
             }
             // Same-band split / duplex — the 9700 accepts these.
             (0x0F, Some(v @ (0x00 | 0x01))) => {
-                r.split = v != 0;
-                None
+                let on = v != 0;
+                match r.split_fault {
+                    SplitFault::RefusesOff if !on => return Some((0xFA, Vec::new())),
+                    SplitFault::StaysOn if !on => return None,
+                    _ => r.split = on,
+                }
+                (on && r.split_fault == SplitFault::OnLost).then(|| (SILENT, Vec::new()))
             }
-            (0x0F, None) => Some((0x0F, vec![u8::from(r.split)])), // the split, read
-            (0x0F, _) => None,                                     // duplex shift
+            (0x0F, None) => Some(match r.split_fault {
+                SplitFault::ReadLost => (SILENT, Vec::new()),
+                SplitFault::ReadRefused => (0xFA, Vec::new()),
+                _ => (0x0F, vec![u8::from(r.split)]), // the split, read
+            }),
+            (0x0F, _) => None, // duplex shift
             // A band's dial or mode BY NAME (`25 <band>` / `26 <band>`): the IC-7610's form, `00`
             // MAIN / `01` SUB whichever band is selected (A7380-7EX-4 p. 13). No value reads, and
             // the reply names the band back; a value writes that band. See [`Regs::dial_by_band`].
@@ -1657,6 +1683,14 @@ pub(crate) mod tests_support {
         pub dead: bool,
     }
     impl FakeRadio {
+        /// The same radio on another connection.
+        #[cfg(feature = "device")]
+        pub fn again(addr: u8, regs: &Arc<Mutex<Regs>>) -> Self {
+            let mut radio = Self::new(addr).0;
+            radio.regs = Arc::clone(regs);
+            radio
+        }
+
         pub fn new(addr: u8) -> (Self, Arc<Mutex<Vec<u8>>>) {
             let push = Arc::new(Mutex::new(Vec::new()));
             (
@@ -1684,6 +1718,7 @@ pub(crate) mod tests_support {
                         nak_main_select: 0,
                         nak_satmode_set: 0,
                         drop_satmode_reads: 0,
+                        split_fault: SplitFault::None,
                         scope_fixed: false,
                         scope_speed: 0x01, // MID
                         scope_on: true,

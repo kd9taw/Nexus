@@ -90,7 +90,11 @@ half to step it up or its bottom half to step it down, or click **MHz** (or pres
 and type a frequency. The last digit is 10 Hz. **Zero the lower digits**, in Settings ▸ Radio ▸
 More radio settings, also sets the digits to the right of the one you step to zero; it is off
 until you turn it on. The band button beside it opens the band menu. **VFO B** shows where
-the rig transmits when you work split. With split off it shows the frequency VFO B is set to on
+the rig transmits when you work split. In split its digits step the same way, by a scroll, a click
+or the arrow keys, and move your transmit frequency: Nexus refuses one your license does not
+allow, and drops a step made while you transmit; key with the radio's own microphone and Nexus
+can take up to a second to notice. During a satellite pass whose uplink Nexus steers,
+neither VFO B's digits nor **SPLIT**'s **−** and **+** move it, and they say why. With split off it shows the frequency VFO B is set to on
 an Icom with **Native Icom CI-V (early access)** turned on (Settings ▸ Radio ▸ More radio settings ▸
 Advanced; it is off by default) or on the Icom network connection, on an SDR program over TCI, and the Sub receiver on
 an FTDX101; on any other radio it shows a dash and a short reason. On an Icom it is the VFO you are
@@ -220,7 +224,14 @@ attenuator and the preamp. **Transmit** holds RF power, Mic, COMP with its depth
 (the radio's SSB transmit bandwidth, where it reports one: each click is the radio's next step, and
 never while you transmit; the same button as beside COMP in the transmit strip) and the
 monitor level. The RF power slider follows the rig: turn the rig's power knob and the
-slider tracks it, and your drags win while you are dragging. Both panels only ever offer
+slider tracks it, and your drags win while you are dragging. A Yaesu FT-991 or FT-991A can bring
+back an old power and mic gain when the band or the mode changes. Nexus then sends the mic gain you
+set in Nexus again in a voice mode, about a second later and never while you transmit. The power
+stays the radio's own, and the slider shows it, unless you turn on **Settings ▸ Power and safety ▸
+Power ▸ Keep my RF power when the band or mode changes** (off by default). It does not protect an
+amplifier: until Nexus has sent yours, the radio transmits with its own power, which can be higher. A
+level you turned on the radio itself is left alone until you move the slider in Nexus. Both panels
+only ever offer
 what your radio reports. What it does not is named in one line at the foot, "Not on this
 radio: …", so there is no dead control to press.
 
@@ -249,11 +260,11 @@ TX▸ readout and the meters.*
 Left to right:
 
 - **TX Off / TX On** is a lamp here: it says whether transmit is switched on. On this screen PTT is what switches it on.
-- **Tune** keys a steady carrier for an antenna tuner or an amplifier, and stops itself on the tune watchdog. Click it again to stop.
+- **Tune** keys a steady carrier for an antenna tuner or an amplifier, and stops itself on the tune watchdog. Click it again to stop. With a **Tune power** set (**Settings ▸ Power and safety ▸ Power**), a radio that cannot say its own power stays at the Tune power afterwards, and a line beside Tune says so. A radio whose power Nexus cannot set (one without CAT, through OmniRig, or with no power setting over CAT) is tuned at the power set on the radio, and a line says that too.
 - **ATU** appears where the radio reports a built-in tuner.
 - **Stop TX** stops whatever is going out. **Esc** does the same.
 - The state word says whether transmit is off, the rig is receiving, or it is **TRANSMITTING**.
-- **SPLIT** works split: click it, and **−** and **+** move your transmit frequency down and up from the dial, in kHz. With two radios, a radio you left in a split set in Nexus comes back with split off: Nexus turns it off at the radio and does not transmit until the radio has taken it. If the radio reports it is transmitting, Nexus waits for it to stop, and the TX strip says **SPLIT on/off if radio idle**: if the radio is not really transmitting, turn **SPLIT** on and off to end the wait. A split you set at the radio's own panel is left on, with two exceptions. Where split was set in Nexus on that radio and Nexus has not read it off since, Nexus takes the split for its own and turns it off, also when you changed it at the panel. And when you change from a radio that is in a split set in Nexus, Nexus turns split off on the radio you change **to** as well. With "Follow the radio's split" off, Nexus does not know of a split you set at the panel: you transmit on that split while your license privileges are checked on the dial. **VOX** is here too where the radio reports it.
+- **SPLIT** works split: click it, and **−** and **+** move your transmit frequency down and up, 1 kHz a press, from where it is now. During a satellite pass whose uplink Nexus steers, **−** and **+** change nothing and say why; **SPLIT** still turns the split off, which locks transmit, and on again, which sets the [satellite's uplink](satellites.md). With two radios, a radio you left in a split set in Nexus comes back with split off: Nexus turns it off at the radio and does not transmit until the radio has taken it. If the radio reports it is transmitting, Nexus waits for it to stop, and the TX strip says **SPLIT on/off if radio idle**: if the radio is not really transmitting, turn **SPLIT** on and off to end the wait. A split you set at the radio's own panel is left on, with two exceptions. Where split was set in Nexus on that radio and Nexus has not read it off since, Nexus takes the split for its own and turns it off, also when you changed it at the panel. And when you change from a radio that is in a split set in Nexus, Nexus turns split off on the radio you change **to** as well. With "Follow the radio's split" off, Nexus does not know of a split you set at the panel: you transmit on that split while your license privileges are checked on the dial. **VOX** is here too where the radio reports it.
 - **TX▸** is what goes out when you key: the frequency, the mode, the split and the XIT offset. A green **✓rig** after a value means the radio confirmed it; an amber **⌁cmd** means it is what Nexus last commanded and the radio does not report it back. With no transmit frequency reported the strip says so and does not print your receive dial in its place. **⊘shift/tone not set** means the radio does not have the FM shift and tone on the screen: the frequency before it is where the radio transmits, with the shift and tone it already had, or a dash where Nexus does not know the shift it has.
 - **SWR, ALC, PO, COMP** (and **TEMP**, the finals' temperature, where the radio reports it) read on transmit, and the last over's readings stay after you unkey, dimmed, so you can look at what your drive did without watching a meter while you talk. On an FT-991A, FT-710 or FTDX10 the ALC bar is the radio's own, and its colours follow the radio's ALC zone, which ends at half scale: amber from 40 %, red from 48 %.
 
@@ -436,10 +447,26 @@ channel with a tone), it switches the radio's repeater tone and tone squelch off
 set by hand included. A few radios have no tone switch Nexus can reach through
 Hamlib (the TS-480 and TS-590, for example); there you switch the tone at the radio.
 
+The shift and tone of a memory, or of a repeater you tuned on the Repeaters screen, stay while you
+tune within its band. They end when you go to another band, and when you change to the other receiver
+(Main or Sub, VFO A or B) or to another radio, which transmits on its own dial. Go back to the frequency
+you left, and they are there again: Nexus remembers the last few repeaters you used, by their
+frequency. Turning the radio's knob slowly past that frequency does not bring them back. A jump of more
+than 50 kHz exactly onto it does, because that is how A/B at most radios looks to Nexus. So does a
+frequency typed at the radio, one of the radio's own memories, or a tuning step of 100 kHz, and the
+shift then stays while you tune on in the band. **TX▸** shows it. A shift or tone you set yourself in
+Settings, with no memory in use, stays on every band and every receiver.
+
+Some things Nexus cannot follow. Many radios do not say that you pressed A/B at the radio, and to Nexus
+that looks like the tuning knob. Between two VFOs in the same band, the shift on the screen then stays,
+unless the VFO you go to stands on a repeater or memory you used in Nexus. So look at **TX▸** before you
+transmit, press A/B in Nexus instead, or recall the memory. Nexus also does not
+see a repeater shift you set at the radio itself, or one from the radio's own memories.
+
 The shift and tone follow the repeater's frequency. Pick another repeater while you are
 transmitting and it reaches the radio when you stop. If the radio does not take the
 frequency, it stays on the one it had. Nexus then shows that one, the CAT line says so, and the
-radio gets the shift and tone you picked there. If the radio does not take the shift or the
+radio gets the shift and tone you picked there, or, back on a repeater you left, that one's own. If the radio does not take the shift or the
 tone, **TX▸** shows where the radio transmits, marked **⊘shift/tone not set**. Nexus also checks
 your license on that frequency, and does not transmit where it is outside your privileges,
 also after the CAT connection is lost or switched off. To clear it, pick the channel again, or

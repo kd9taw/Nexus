@@ -126,7 +126,7 @@ export interface CockpitHeaderProps {
  *  by accident. One more deliberate gesture goes straight past. Calling that an error told the
  *  operator they had been refused when they had not, and `error` speaks it into the assertive
  *  live region on top. */
-function edgeMessage(dialMhz: number, targetMhz: number): string {
+export function edgeMessage(dialMhz: number, targetMhz: number): string {
   const label = bandLabelForMhz(dialMhz)
   const range = label ? bandRangeForLabel(label) : null
   if (!range) return ''

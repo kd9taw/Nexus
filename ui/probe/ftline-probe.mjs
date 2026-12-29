@@ -358,8 +358,10 @@ const WORDS_READ = `(() => {
   return { form: strip.dataset.stripForm, words: el.textContent, whole, room: R(b.width), title: box.title, stop: [s.left, s.top, s.width, s.height].map(R), hit: !!hit && stop.contains(hit), h: R(strip.getBoundingClientRect().height) }
 })()`
 const UNKEY = { audioError: 'The radio has not confirmed the unkey.', audioErrorKind: 'unkeyUnconfirmed' }
-const QUIET = { audioError: null, audioErrorKind: null, filterWidthHz: 3000, ifShiftHz: 0, transmitting: false, txEnabled: true }
-const WORD_STATES = [['an unkey alarm and one note', { ...UNKEY, filterWidthHz: 500 }], ['an unkey alarm and two notes', { ...UNKEY, filterWidthHz: 500, ifShiftHz: 300 }]]
+const QUIET = { audioError: null, audioErrorKind: null, noPowerOut: false, noPowerMenu: null, filterWidthHz: 3000, ifShiftHz: 0, transmitting: false, txEnabled: true }
+const WORD_STATES = [['an unkey alarm and one note', { ...UNKEY, filterWidthHz: 500 }], ['an unkey alarm and two notes', { ...UNKEY, filterWidthHz: 500, ifShiftHz: 300 }],
+  // An over that puts out no power (features/noPower.ts), with the longest menu name.
+  ['no power out on an Icom', { transmitting: true, noPowerOut: true, noPowerMenu: 'DATA1 MOD' }], ['no power out', { transmitting: true, noPowerOut: true }]]
 const WORD_JOBS = [
   ['full', 'large', [[780, 438]]], // the top bar's hidden words once gave this window a scroll bar, and Stop TX rose 10 px
   ['full', null, [[780, 438], [820, 514], [LAPTOP.w, LAPTOP.h], [2133, 1200]]], ['full', 'larger', [[900, 600], [1000, 700], [2400, 1350], [QHD.w, QHD.h]]],
@@ -391,7 +393,7 @@ async function wordSweep(layout, textSize, sizes, locales = LOCALES, css = null)
         const m = await read(radio, { qso })
         if (!m) { row.error = `no measurement with ${what}`; break }
         if (!m.whole) row.faults.push(`${what}: "${m.words}" is cut in ${m.room} px`)
-        if (!m.title.includes(radio.audioError ?? qso.txNow)) row.faults.push(`${what}: not whole on hover`)
+        if (!m.title.includes(radio.noPowerOut ? radio.noPowerMenu ?? 'Nexus' : radio.audioError ?? qso.txNow)) row.faults.push(`${what}: not whole on hover`)
         if (!m.hit) row.faults.push(`${what}: Stop TX does not take the click`)
         if (m.stop.some((v, i) => Math.abs(v - idle.stop[i]) > 0.5) || Math.abs(m.h - idle.strip[3]) > 0.5) row.faults.push(`${what}: Stop TX or the strip moved, ${JSON.stringify([idle.stop, idle.strip[3]])} to ${JSON.stringify([m.stop, m.h])}`)
       }

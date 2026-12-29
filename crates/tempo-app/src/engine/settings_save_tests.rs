@@ -227,6 +227,7 @@ pub(super) fn other_values(v: &serde_json::Value) -> Vec<serde_json::Value> {
         json!([{"band": "20m", "mode": "FT8", "mhz": 14.09}]),
         json!([{"mhz": 14.09, "fromMin": 1, "untilMin": 2}]),
         json!([{"mhz": 14.09}]),
+        json!([[146.94, 146.94, "minus", 0, 88.5]]),
         json!([{"bands": ["20m"]}]),
         json!([7]),
         json!(["6m"]),

@@ -41,6 +41,11 @@ const SAT_TONE_SENTENCE = new RegExp(
   EN['settings.rigControl.satSplitToneChanged'].split('{{tone}}').map(escaped).join('([0-9.]+)'),
 )
 
+/** …and the one that leaves the tone to the operator. */
+const SAT_TONE_BY_HAND = new RegExp(
+  EN['settings.rigControl.satToneByHand'].split('{{tone}}').map(escaped).join('([0-9.]+)'),
+)
+
 /** The detail to show: those sentences translated where they appear, everything else as sent. */
 export function catDetailText(detail: string): string {
   return detail
@@ -58,6 +63,7 @@ export function catDetailText(detail: string): string {
       t('settings.rigControl.netRigctl.notConnected', { port }),
     )
     .replace(SAT_TONE_SENTENCE, (_, tone: string) => t('settings.rigControl.satSplitToneChanged', { tone }))
+    .replace(SAT_TONE_BY_HAND, (_, tone: string) => t('settings.rigControl.satToneByHand', { tone }))
     .replace(EN['settings.rigControl.satSplitToneOff'], () => t('settings.rigControl.satSplitToneOff'))
     .replace(EN['settings.rigControl.splitOffUnconfirmed'], () => t('settings.rigControl.splitOffUnconfirmed'))
 }
