@@ -229,6 +229,11 @@ impl CatDaemon {
             .filter(|d| d.keyed())
             .map(|d| Box::new(d.keyed_word()) as Box<dyn Fn() -> bool + Send>)
     }
+    /// The last PTT read was answered with what the CI-V daemon or the OmniRig shim last knew, the
+    /// radio having said nothing: no answer to a stop. (Flex and TCI radios tell of every change.)
+    fn ptt_is_from_before(&self) -> bool {
+        self.omni().is_some_and(|d| d.ptt_unread()) || self.native().is_some_and(|d| d.ptt_unread())
+    }
     /// What Nexus's own client (the Flex client or the TCI client) said about the transmitter, once
     /// its session has ended: the latest alarm, read up to the session's last event.
     fn client_alarm(&self) -> Option<String> {
@@ -11093,11 +11098,18 @@ impl RadioLoop {
             .is_some_and(|(at, by)| by != pressed && at.elapsed() < within)
     }
 
-    /// ⛔ A PRESS OF STOP TX ASKED WHETHER THE RADIO IS ON THE AIR, AND GOT NO ANSWER: nobody knows, so
-    /// the screen says the radio has not confirmed that it stopped, until it reads as off. Not of a
-    /// radio that has never said, where every Esc would raise it.
-    fn say_a_press_unanswered(&mut self, engine: &Arc<Mutex<Engine>>) {
-        if std::mem::take(&mut self.stop_asks_ptt) && self.stop_was_pressed && self.reads_ptt {
+    /// ⛔ A STOP ASKED WHETHER THE RADIO IS ON THE AIR, AND GOT NO ANSWER, OR NONE IN TIME: nobody
+    /// knows, and that it was off a moment ago says nothing of now. So the unkey goes out all the
+    /// same, once: sent once too often it does nothing, and it holds nothing up on a radio that is
+    /// switched off. After a press of Stop TX the screen says the radio has not confirmed that it
+    /// stopped, until it reads as off. Not of a radio that has never said, where every Esc would
+    /// raise it.
+    fn unkey_unanswered(&mut self, engine: &Arc<Mutex<Engine>>, rig: &mut Rig) {
+        if !std::mem::take(&mut self.stop_asks_ptt) || !self.reads_ptt {
+            return;
+        }
+        let _ = rig.ptt(false);
+        if self.stop_was_pressed {
             self.key_left_on_said = true;
             tempo_core::applog::warn(
                 "tx",
@@ -15209,8 +15221,12 @@ impl RadioLoop {
         let tick_mono = self.mono_now(now);
         let tick_began = Instant::now();
 
-        // From here on a stop does not wait for a radio that does not answer (`rig::StopWait`).
-        rig.begin_pass(rig.keyed || self.station_keyed(now) || now < self.cw_busy_until);
+        // From here on a stop does not wait for a radio that does not answer (`rig::StopWait`). One that
+        // leaves its PTT read unanswered may be on the air as well ([`Self::unkey_unanswered`]).
+        let unanswered = self.reads_ptt && self.ptt_unanswered_since.is_some();
+        rig.begin_pass(
+            rig.keyed || unanswered || self.station_keyed(now) || now < self.cw_busy_until,
+        );
 
         // Anything the last tick, or the operator since, has set going stops the S-meter's own
         // reader before this tick does any of its work.
@@ -24087,7 +24103,7 @@ impl RadioLoop {
             // say nothing new. A lost poll keeps the last belief (no flapping); a CAT
             // trip clears it below with the meters.
             if !keyed_now && self.cat_ok == Some(false) {
-                self.say_a_press_unanswered(engine); // with the link down nothing is asked
+                self.unkey_unanswered(engine, rig); // with the link down nothing is asked
             }
             if !keyed_now && self.cat_ok != Some(false) {
                 // FIVE TIMES A SECOND WHILE A PASS IS UP (see SAT_PASS_PTT_POLL_MS).
@@ -24124,6 +24140,9 @@ impl RadioLoop {
                     self.ptt_unasked &= self.cat_hold_active;
                     let remote_read = self.remote_read(engine);
                     let ptt_read = rig.read_ptt();
+                    // The radio's own word, and of now: a stop goes by nothing less.
+                    let heard = ptt_read.is_some()
+                        && !(self.rigctld_proc.as_ref()).is_some_and(CatDaemon::ptt_is_from_before);
                     if ptt_read == Some(false) {
                         let radio = self.link_in_hand(engine, rig).0;
                         self.voice_mem_over(radio);
@@ -24137,8 +24156,8 @@ impl RadioLoop {
                     // the idle self-heal below, in this tick and until the radio takes it.
                     let stop_ends_it = self.stop_asks_ptt
                         && (ptt_read == Some(true) || (ptt_read.is_none() && self.keyed_unread));
-                    if ptt_read.is_none() && !stop_ends_it {
-                        self.say_a_press_unanswered(engine);
+                    if !heard && !stop_ends_it {
+                        self.unkey_unanswered(engine, rig);
                         if self.key_left_on_said {
                             // Up again if another line had the place.
                             self.say_unkey_unconfirmed(
@@ -24176,11 +24195,11 @@ impl RadioLoop {
                             self.cw_ended_watch
                                 .take_if(|until| *until <= Instant::now());
                         }
-                        if self.key_left_on_said {
+                        if self.key_left_on_said && heard {
                             self.take_down_left_on(&mut engine_lock(engine));
                         }
                     }
-                    self.reads_ptt |= ptt_read.is_some();
+                    self.reads_ptt |= heard;
                     engine_lock(engine).remote_observe_ptt(remote_read.as_ref(), ptt_read);
                     if let Some(on) = ptt_read {
                         // Two different facts, two different verbs, and the
@@ -31052,6 +31071,7 @@ mod tests {
     mod stale_audio;
     mod stop_during_build;
     mod stop_ends_what_it_sees;
+    mod stop_on_an_old_answer;
     mod stop_order;
     #[cfg(all(target_os = "linux", feature = "serial"))]
     mod stop_radio_gone;
