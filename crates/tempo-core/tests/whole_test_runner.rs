@@ -9,11 +9,13 @@ use std::path::{Path, PathBuf};
 use std::process::Output;
 
 /// The planted crate. `quits` ends its process in the middle of its tests, and the test it never
-/// gets to would have failed.
-const FILES: [(&str, &str); 6] = [
+/// gets to would have failed. `noisy` prints what a run looks like when a thread that a test left
+/// behind writes to stderr, in the same place as stdout, while the result line is being written.
+const FILES: [(&str, &str); 7] = [
     (
         "Cargo.toml",
-        "[package]\nname = \"planted\"\nversion = \"0.0.0\"\nedition = \"2021\"\n[workspace]\n",
+        "[package]\nname = \"planted\"\nversion = \"0.0.0\"\nedition = \"2021\"\n[workspace]\n\
+         [[test]]\nname = \"noisy\"\nharness = false\n",
     ),
     ("src/lib.rs", ""),
     (
@@ -35,6 +37,14 @@ const FILES: [(&str, &str); 6] = [
         "#[test] fn fails() { panic!(\"planted\") }\n\
          #[test] #[ignore] fn exits_with_3() { std::process::exit(3) }\n\
          #[test] #[ignore] fn aborts() { std::process::abort() }\n",
+    ),
+    (
+        "tests/noisy.rs",
+        "fn main() {\n\
+         println!(\"running 1 test\\ntest result: a log line\");\n\
+         if std::env::args().any(|a| a == \"early\") { return }\n\
+         println!(\"ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\");\n\
+         }\n",
     ),
 ];
 
@@ -101,13 +111,18 @@ fn a_test_program_that_ends_early_with_code_0_is_red_and_named() {
         assert!(!shown.contains("error: whole-"), "in {from}:\n{shown}");
         assert!(shown.contains("ok. 1 passed; 0 failed; 1 ignored"));
     }
+    let (code, shown) = planted.cargo(".", &["test", "--test", "noisy", "--", "early"]);
+    assert_eq!(code, Some(101), "{shown}");
+    assert!(shown.contains("error: noisy-"), "{shown}");
 }
 
 #[test]
 fn every_other_end_is_what_it_was() {
     let planted = Planted::new("other");
-    let ends: [(&[&str], i32); 7] = [
+    let ends: [(&[&str], i32); 8] = [
         (&["test", "--test", "whole"], 0),
+        // A line that lands inside the result line does not hide the result.
+        (&["test", "--test", "noisy"], 0),
         // No test matches, and nothing announced: neither is an early end.
         (&["test", "--test", "whole", "--", "no_such_test"], 0),
         (&["test", "--test", "quits", "--", "--list"], 0),

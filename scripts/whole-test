@@ -22,8 +22,10 @@ import signal
 import sys
 
 ANNOUNCED = re.compile(rb"running (\d+) tests?\b")
+# Without the words before it: they are written on their own, and a stray line on stderr can land
+# in between.
 RESULT = re.compile(
-    rb"test result: .*?(\d+) passed; (\d+) failed; (\d+) ignored; (\d+) measured;"
+    rb"(\d+) passed; (\d+) failed; (\d+) ignored; (\d+) measured;"
 )
 
 
@@ -88,7 +90,7 @@ def main(argv):
             break
         if not data:
             break
-        *lines, line = (line + data).split(b"\n")
+        *lines, line = (line[-4096:] + data).split(b"\n")
         for text in lines:
             if announced is None and (found := ANNOUNCED.search(text)):
                 announced = int(found[1])
