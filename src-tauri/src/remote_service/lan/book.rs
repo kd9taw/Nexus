@@ -283,7 +283,7 @@ pub struct Book {
     revision: watch::Sender<u64>,
     /// The same count, read without a lock ([`Book::revisions`]).
     revisions: AtomicU64,
-    /// Whether the store may still list a computer that memory does not ([`Book::behind`]).
+    /// Whether the store may not hold what memory holds ([`Book::behind`]).
     behind: AtomicBool,
     /// One write to the store at a time. Never held with `kept` or `window`, and never on the
     /// path that refuses a computer: that is memory's.
@@ -747,8 +747,8 @@ impl Book {
         gone
     }
 
-    /// Whether the store may still list a computer taken out of memory: it has not been read yet, or
-    /// it did not take the last [`Book::keep`].
+    /// Whether the store may still list a computer taken out of memory, or has lost those still
+    /// paired: it has not been read yet, or it did not take the last [`Book::keep`] as it was.
     pub fn behind(&self) -> bool {
         self.behind.load(Ordering::SeqCst)
     }
@@ -778,14 +778,16 @@ impl Book {
                 _ => return loggers,
             }
         };
-        let operators =
-            if !record.devices.is_empty() && self.vault.save_lan_devices(&record).is_ok() {
-                Ok(())
-            } else {
-                self.vault.remove_lan_devices()
-            };
+        let refused = !record.devices.is_empty() && self.vault.save_lan_devices(&record).is_err();
+        let operators = if refused || record.devices.is_empty() {
+            self.vault.remove_lan_devices()
+        } else {
+            Ok(())
+        };
         let kept = operators.and(loggers);
-        self.behind.store(kept.is_err(), Ordering::SeqCst);
+        // Refused and so deleted, the list is still to be written, for those who stay paired.
+        self.behind
+            .store(refused || kept.is_err(), Ordering::SeqCst);
         kept
     }
 

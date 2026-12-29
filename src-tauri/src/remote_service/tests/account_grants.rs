@@ -4289,6 +4289,78 @@ async fn a_computer_removed_on_the_web_stays_out_when_the_store_refuses_the_chan
     }
 }
 
+/// ★ ONE REFUSED WRITE COSTS NOBODY ELSE THEIR PAIRING: two computers removed on the web at once, and
+/// the LAN's store refuses that one write of the paired list but takes the delete that follows. The
+/// next list writes the others back, so after a restart they are still paired, and the two are not.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_write_of_the_paired_list_is_written_again_at_the_next_list() {
+    const SECOND: [u8; 32] = [9; 32];
+    let cloud = fake_cloud().await;
+    let vault = owned_vault(&cloud.origin, Vec::new());
+    let (service, store, _scratch, _) = on_both_roads(
+        &cloud,
+        &vault,
+        &[(&DEN_PC, "Den PC"), (&SECOND, "Second")],
+        vec![computer_row(&token("computer"), "operate")],
+    )
+    .await;
+    // The second one in on its sign-in as well.
+    let second = CachedDevice {
+        pin: tempo_client::hex(&SECOND),
+        role: Role::Operate,
+        guest: false,
+        issued_at: cases()["issuedAt"].as_u64().unwrap(),
+        confirmed_at: 0,
+    };
+    keep_cached(&service, &vault, second);
+
+    // The store refuses from its first write on, until the paired list has been deleted.
+    let dropped = Arc::new(AtomicBool::new(false));
+    let (full, devices, seen) = (store.full.clone(), store.devices.clone(), dropped.clone());
+    *store.after.lock().unwrap() = Some(Box::new(move || {
+        if devices.lock().unwrap().is_none() {
+            seen.store(true, Ordering::SeqCst);
+        }
+        full.store(!seen.load(Ordering::SeqCst), Ordering::SeqCst);
+    }));
+    let den = vec![lan::device_id(&DEN_PC)];
+    let status = listed(&service, &cloud, vec![]).await;
+    assert_eq!(in_book(&status), den, "both out at once");
+    assert!(dropped.load(Ordering::SeqCst), "premise: refused, deleted");
+    assert!(!store.full.load(Ordering::SeqCst), "premise: well again");
+
+    let _ = listed(&service, &cloud, vec![]).await;
+    *store.after.lock().unwrap() = None;
+    drop(service);
+    let (book, kept) = after_a_restart(&cloud, &vault.copied(), &store.copied()).await;
+    assert_eq!((book, kept), (den, (false, false)), "after a restart");
+    let cached = vault.device_cache().unwrap().unwrap().devices;
+    assert_eq!(cached, vec![], "and the removals are put away");
+}
+
+/// ★ REMOVED ON THE WEB WHILE NEXUS IS STILL STARTING, with no LAN yet to take a computer out of: the
+/// list leaves the device cache as it is, so the first list once there is one takes it out.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_list_before_there_is_a_lan_leaves_the_device_cache_as_it_is() {
+    let cloud = fake_cloud().await;
+    let vault = owned_vault(&cloud.origin, Vec::new());
+    let (service, store, _scratch, _) = on_both_roads(
+        &cloud,
+        &vault,
+        &[(&DEN_PC, "Den PC")],
+        vec![computer_row(&token("computer"), "operate")],
+    )
+    .await;
+    drop(service);
+    let starting = launch_owned(&cloud, &vault);
+    let status = listed(&starting, &cloud, vec![]).await;
+    assert!(status.lan.is_none(), "premise: no LAN yet");
+    assert_eq!(kept_on_the_lan(&store, &vault), (true, true));
+    drop(starting);
+    let restarted = after_a_restart(&cloud, &vault, &store).await;
+    assert_eq!(restarted, (vec![lan::device_id(&DEN_PC)], (false, false)));
+}
+
 /// ★ REMOVED ON THE WEB WITH A DEVICE CACHE THAT CANNOT BE WRITTEN: out of the LAN and its store all
 /// the same, now and after a restart.
 #[tokio::test(flavor = "multi_thread")]

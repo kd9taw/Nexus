@@ -2464,3 +2464,18 @@ async fn presses_in_a_row_leave_the_newest_on_disk() {
         "the switch is on, as the newest press left it"
     );
 }
+
+/// ★ A COMPUTER TAKEN OUT KEEPS NO STATION CONTROL: with no session open whose end would take it away,
+/// its grant goes with the removal.
+#[test]
+fn taking_a_computer_out_revokes_its_station_control() {
+    let s = shack(home());
+    let authority = &s.shared.authority;
+    let granted = || authority.local_status()["controlDevices"].clone();
+    authority.permit_station(&s.device, true).unwrap();
+    assert_eq!(granted(), json!([s.device]), "premise");
+    let pins = [tempo_client::hex(&s.computer.pin)];
+    let book = &s.shared.desk.as_ref().unwrap().book;
+    assert!(super::take_out(book, authority, &pins));
+    assert_eq!(granted(), json!([]));
+}
