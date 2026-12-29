@@ -62851,6 +62851,23 @@ pub fn run() {
         }
         render_log::set_by(found.as_deref(), mark.as_deref())
     };
+    // On a processor without SSE4.1, WebKitGTK's optimizing script compiler crashes the page and
+    // the window goes white (#783), so it is turned off there. Here for the same reason: the page's
+    // process inherits this environment.
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    let no_sse41 = {
+        let sse41 = std::arch::is_x86_feature_detected!("sse4.1");
+        let found = std::env::var_os(render_log::SCRIPT_COMPILER);
+        let off = render_log::turn_script_compiler_off(sse41, found.as_deref());
+        if off {
+            std::env::set_var(render_log::SCRIPT_COMPILER, "0");
+        }
+        (!sse41).then_some(if off {
+            "0, set by Nexus"
+        } else {
+            "already set"
+        })
+    };
 
     // The AI CW decoder's matmul library probes the CPU cache by running `wmic`, with no
     // CREATE_NO_WINDOW — a command-prompt window on screen the first time CW decodes. It
@@ -62894,6 +62911,12 @@ pub fn run() {
                 ),
             ),
         );
+        #[cfg(target_arch = "x86_64")]
+        if let Some(value) = no_sse41 {
+            let var = render_log::SCRIPT_COMPILER;
+            let line = format!("processor without SSE4.1; {var} {value}");
+            tempo_core::applog::info("startup", &line);
+        }
     }
     install_panic_logger();
     // The OpenMP runtime the FT8 decoder's threads run on (libtempo links it statically): checked

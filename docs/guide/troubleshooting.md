@@ -462,6 +462,11 @@ A `WEBKIT_DISABLE_DMABUF_RENDERER` you set yourself always wins over the box for
 start: `0` draws with the graphics card, `1` with the processor. The box stays clickable
 then, and applies to the starts without the variable.
 
+**The picture freezes a while after FT8 comes up, then the whole window goes white:** on some
+processors made before about 2012 (those where `lscpu | grep sse4_1` prints nothing) the
+system's web engine crashed on Nexus 1.26.4 and earlier and on 1.27.0-beta.1, so update
+Nexus, or start the version you have with `JSC_useDFGJIT=0 Nexus`.
+
 ---
 
 ## UI — themes and scaling

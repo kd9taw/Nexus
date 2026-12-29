@@ -874,6 +874,10 @@ export function curveForPalette(name: ColormapName, curve: (t: number) => number
  * Pre-bake a colormap to a `size`×RGBA lookup table (default 256) so the render
  * hot path is `lut[round(t*255)*4]` instead of a per-pixel linear-light
  * `sampleLut`. Alpha is fully opaque. Throws (via sampleLut) on an unknown map.
+ *
+ * ⚠️ The `Math.round`s look spare (sampleLut's numbers are whole already) and are not: on a
+ * processor without SSE4.1, WebKitGTK's script compiler crashes the page over a pixel store it
+ * cannot prove to be a whole number, and it cannot for numbers unpacked from an array (#783).
  */
 export function bakeLut(name: ColormapName, size = 256, curve?: (t: number) => number): Uint8ClampedArray {
   const out = new Uint8ClampedArray(size * 4)
@@ -881,9 +885,9 @@ export function bakeLut(name: ColormapName, size = 256, curve?: (t: number) => n
   for (let i = 0; i < size; i++) {
     const [r, g, b] = sampleLut(name, curve ? curve(i / denom) : i / denom)
     const o = i * 4
-    out[o] = r
-    out[o + 1] = g
-    out[o + 2] = b
+    out[o] = Math.round(r)
+    out[o + 1] = Math.round(g)
+    out[o + 2] = Math.round(b)
     out[o + 3] = 255
   }
   return out
