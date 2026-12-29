@@ -939,6 +939,12 @@ jobs:
       - name: Test the IOTA list download retry
         run: node --test scripts/gen-iota-groups.test.mjs
 
+      # cty.yml publishes AD1C's country file every week, unattended. The fetch must ask under
+      # Nexus's own name, never a browser's, and must refuse an HTML page or a short file. A fake
+      # curl stands in for the network.
+      - name: Test the country file fetch
+        run: node --test scripts/gen-cty.test.mjs
+
       # Same argument for the street map's host: street-maps.yml copies and deletes unattended,
       # and the index it publishes is what every street-map download reads. Its rules are tested
       # here too, and here, after `npm ci`, the test can also hold the icons the hosting job
