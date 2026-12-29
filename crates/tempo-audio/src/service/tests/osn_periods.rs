@@ -478,9 +478,35 @@ fn without_the_radios_sound(mode: Mode) {
     assert!(wrong.is_empty(), "told as a quiet band: {wrong:#?}");
 }
 
+/// In a process of its own. WSJT-X's standard decoder keeps the stations of the last periods in one
+/// table for the whole process and tries each again 30 s later: a station another test decoded was
+/// "heard" again in this one's frozen sound, on a computer busy enough that a scene outlasts the
+/// 22.5 s for which such lines are hidden after a mode switch.
 #[test]
 fn an_ft8_period_without_the_radios_sound_is_not_told() {
-    without_the_radios_sound(FT8);
+    const CHILD: &str = "NEXUS_TEST_OSN_PERIODS_ALONE";
+    if std::env::var_os(CHILD).is_some() {
+        return without_the_radios_sound(FT8);
+    }
+    let me = format!(
+        "{}::an_ft8_period_without_the_radios_sound_is_not_told",
+        module_path!().split_once("::").map_or("", |(_, rest)| rest)
+    );
+    let out = tempo_core::process::command(std::env::current_exe().expect("test binary"))
+        .args([me.as_str(), "--exact", "--test-threads=1"])
+        .env(CHILD, "1")
+        .output()
+        .expect("run the child");
+    let shown = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        shown.contains("running 1 test"),
+        "control: the child ran no test, so it proved nothing:\n{shown}"
+    );
+    assert!(out.status.success(), "the child failed:\n{shown}");
 }
 
 #[test]
