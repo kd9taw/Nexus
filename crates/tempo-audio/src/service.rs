@@ -31043,6 +31043,7 @@ mod tests {
     mod sdrconnect_scope;
     mod shutdown_keyers;
     mod silent_radio_keys;
+    mod slow_answer;
     mod slow_radio;
     mod smeter_reader;
     mod smeter_reader_keys;
