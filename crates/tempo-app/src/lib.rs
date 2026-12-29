@@ -302,6 +302,8 @@ impl AppState {
                 tune_over_refused: false,
                 tune_left_at_pct: None,
                 tune_power_not_settable: false,
+                no_power_out: false,
+                no_power_menu: None,
                 atu_carrier_refused_mhz: None,
                 flex_atu: None,
                 flex_atu_refused: false,

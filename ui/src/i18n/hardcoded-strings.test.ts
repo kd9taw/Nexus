@@ -245,6 +245,7 @@ const MIGRATED = [
   'features/catDetail.ts',
   // Why TX is locked for the dial that is not shown.
   'features/txOtherDial.ts',
+  'features/noPower.ts',
   // The one-window radio refusal in the operator's language (its English is the backend's, matched, never shown).
   'radioRefusal.ts',
   // PTT Method VOX keys nothing, said on a Phone PTT press (2026-12-11), born migrated.

@@ -65,6 +65,7 @@ import { StreetDownloadSheet } from './StreetDownloadSheet'
 import type { RadioStatus } from '../types'
 import { isOnAir } from '../types'
 import { BoardFrame, useFrameInfo } from '../features/boards/BoardFrame'
+import { tabInBack } from '../features/boards/boardTabs'
 import { WIDGET_CATALOG } from '../features/widgets/registry'
 import { DigitalFrameProvider, type DigitalFramePanes } from '../features/widgets/digital/digitalFrame'
 import { APRS_BOARD, APRS_BOARD_MAP_RIGHT, digitalBoardShown, digitalTabLabel, renderDigitalWidget } from '../features/widgets/digital/digitalBoards'
@@ -776,6 +777,13 @@ export function AprsCockpit({
   // decode chip, which can therefore never disagree.
   // One selection shared by the list and the map — clicking either highlights both.
   const [selected, setSelected] = useState<string | null>(null)
+  // The operator's click on a station, in the list or on the map, opens its card: where the card stands behind another
+  // tab of the board, the click turns to it. Only the click does: no packet and no fresh list moves a tab.
+  const cardRef = useRef<HTMLDivElement>(null)
+  const pickStation = (call: string) => {
+    setSelected(call)
+    tabInBack(cardRef.current)?.click()
+  }
   // ⚠️ NULL UNTIL SETTINGS ARRIVE, and this is not stylistic. The auto-tune effect below latches
   // on its first render with `active`, so a `freq` that starts at a number commands the rig to
   // THAT channel a tick before the operator's real one is known — and the latch then blocks the
@@ -1784,7 +1792,7 @@ export function AprsCockpit({
                 style={{
                   opacity: ageFade(st.lastHeardUnix, now, roster.fadeAfterMin, roster.ttlMin),
                 }}
-                onClick={() => setSelected(selected === st.call ? null : st.call)}
+                onClick={() => (selected === st.call ? setSelected(null) : pickStation(st.call))}
                 title={
                   st.lat != null && st.lon != null
                     ? t('aprs.row.title.highlight', { call: st.call })
@@ -1831,7 +1839,7 @@ export function AprsCockpit({
             aprsFadeAfterMin={roster.fadeAfterMin}
             aprsTtlMin={roster.ttlMin}
             selectedAprs={selected}
-            onSelectAprs={setSelected}
+            onSelectAprs={pickStation}
             aprsTracks={mapPrefs.tracks}
             aprsTrailMin={mapPrefs.ageMin}
             aprsLabels={mapPrefs.labels}
@@ -2025,7 +2033,7 @@ export function AprsCockpit({
       ),
       aprsStationCard: (
         <CockpitPaneFrame title={t('aprs.pane.card.title')} paneId="aprsStationCard">
-          <div className="aprs-card-pane">{cardEl ?? <div className="np-empty">{t('aprs.pane.card.empty')}</div>}</div>
+          <div className="aprs-card-pane" ref={cardRef}>{cardEl ?? <div className="np-empty">{t('aprs.pane.card.empty')}</div>}</div>
         </CockpitPaneFrame>
       ),
     }

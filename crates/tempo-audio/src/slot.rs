@@ -2877,16 +2877,21 @@ mod tests {
     /// `split_ms`, the key after `key_ms`, everything else at once; every line logged with when it
     /// came ([`now_unix_ms`]). Each connection is served on a thread of its own, so a command that
     /// outlives its deadline (the client then drops the connection) holds up nothing after it.
-    fn slow_split_rigctld(split_ms: u64, key_ms: u64) -> (String, LinesWithTimes) {
+    fn slow_split_rigctld(split_ms: u64, key_ms: u64) -> (String, LinesWithTimes, Threads) {
         use std::io::{BufRead, BufReader, Write};
         let listener = crate::stand_in::listen();
         let addr = listener.local_addr().unwrap().to_string();
         let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let log_w = log.clone();
+        let threads = Threads::default();
+        let threads_w = threads.clone();
         std::thread::spawn(move || {
+            threads_w.lock().unwrap().push(this_thread());
             for stream in listener.incoming().flatten() {
                 let log = log_w.clone();
+                let threads = threads_w.clone();
                 std::thread::spawn(move || {
+                    threads.lock().unwrap().push(this_thread());
                     let mut w = stream.try_clone().unwrap();
                     for line in BufReader::new(stream).lines().map_while(Result::ok) {
                         let t = line.trim().to_string();
@@ -2909,7 +2914,37 @@ mod tests {
                 });
             }
         });
-        (addr, log)
+        (addr, log, threads)
+    }
+
+    /// The threads of a stand-in, by the system's own numbers.
+    type Threads = std::sync::Arc<std::sync::Mutex<Vec<i32>>>;
+
+    #[cfg(target_os = "linux")]
+    fn this_thread() -> i32 {
+        // SAFETY: takes nothing and cannot fail.
+        unsafe { libc::gettid() }
+    }
+
+    /// How long the system has kept `thread` waiting for a CPU while it was ready to run, in ms: the
+    /// second number of its `schedstat`. Time it slept, waited for an answer or ran is not in it.
+    #[cfg(target_os = "linux")]
+    fn kept_off_the_cpu_ms(thread: i32) -> f64 {
+        std::fs::read_to_string(format!("/proc/self/task/{thread}/schedstat"))
+            .ok()
+            .and_then(|s| s.split_whitespace().nth(1)?.parse::<f64>().ok())
+            .map_or(0.0, |ns| ns / 1e6)
+    }
+
+    /// Not measured here: nothing is taken off.
+    #[cfg(not(target_os = "linux"))]
+    fn this_thread() -> i32 {
+        0
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn kept_off_the_cpu_ms(_thread: i32) -> f64 {
+        0.0
     }
 
     /// An engine on `tier` in Split Operation Rig with a CQ to send whose 750 Hz TX offset needs a
@@ -2964,6 +2999,9 @@ mod tests {
         lines: Vec<(String, f64)>,
         /// Where the slot was when the TX phase returned.
         returned_ms: f64,
+        /// How long the system kept the TX phase and the rigctld it asks, which take turns, off the
+        /// CPU between the decision and that return, ms.
+        kept_off_ms: f64,
         slot_start: f64,
         period_ms: f64,
     }
@@ -2997,7 +3035,7 @@ mod tests {
         held: bool,
     ) -> SlowSplit {
         let period_ms = eng.active_slot_secs() * 1000.0;
-        let (addr, log) = slow_split_rigctld(split_ms, key_ms);
+        let (addr, log, threads) = slow_split_rigctld(split_ms, key_ms);
         let mut rig = Rig::rigctld_split_off(&addr);
         rig.set_slow_transport(true);
         rig.test_reply_deadline_ms = Some(SLOW_SPLIT_DEADLINE_MS);
@@ -3009,6 +3047,7 @@ mod tests {
         let offset = eng.clock_offset_ms().unwrap_or(0) - decided_ms as i64;
         eng.set_clock_offset_ms(Some(offset));
         assert_eq!(eng.clock_offset_ms(), Some(offset), "premise: steered");
+        let kept_off_before = kept_off_the_cpu_ms(this_thread());
         let tick = steered_now_ms(&eng);
         let slot_start = (tick / period_ms).floor() * period_ms;
         let act = slot_tx_phase(
@@ -3029,6 +3068,9 @@ mod tests {
         // an over laid exactly on its key outside the window.
         let at = |t: f64| t - offset as f64 - slot_start;
         let returned_ms = at(now_unix_ms());
+        let rigctld = threads.lock().unwrap().clone();
+        let kept_off_ms = kept_off_the_cpu_ms(this_thread()) - kept_off_before
+            + rigctld.into_iter().map(kept_off_the_cpu_ms).sum::<f64>();
         let lines = log
             .lock()
             .unwrap()
@@ -3042,6 +3084,7 @@ mod tests {
             wave,
             lines,
             returned_ms,
+            kept_off_ms,
             slot_start,
             period_ms,
         }
@@ -3338,8 +3381,9 @@ mod tests {
     }
 
     /// ⛔ STOP TX LANDS BETWEEN THE SPLIT WRITES, NOT AFTER THEM ALL. A radio at 300 ms a split write,
-    /// Stop TX pressed 400 ms into the over's key-time writes (counted without the engine's lock,
-    /// which the over holds): the write in flight finishes, nothing more is sent, and nothing keys.
+    /// Stop TX pressed as the radio gets the second of the over's key-time writes (counted without the
+    /// engine's lock, which the over holds): the write in flight finishes, nothing more is sent, and
+    /// nothing keys.
     /// The over is back within one write's time of the press.
     #[test]
     fn stop_tx_during_the_split_writes_keys_nothing_and_lands_within_one_write() {
@@ -3354,8 +3398,13 @@ mod tests {
         rig.set_slow_transport(true);
         let eng = rig_split_cq_at(750.0);
         let stop = eng.stop_tx_handle();
+        let writes = log.clone();
         let press = std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(400));
+            let began = std::time::Instant::now();
+            while writes.lock().unwrap().len() < 2 {
+                assert!(began.elapsed().as_secs() < 10, "no second write");
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
             stop.press();
             std::time::Instant::now()
         });
@@ -3416,11 +3465,14 @@ mod tests {
         // from the slot's start and ends on WSJT-X's window, as before.
         let mut fast = slow_split_boundary(tempo_app::dto::Tier::Ft8, 0.0, 0, 0);
         fast.played_in_its_own_period(0, Some(13_640.0), "FT8, a fast key");
+        // Whole but for the 100 ms Nexus may take to its key: what the system kept its threads off
+        // the CPU, measured, is none of Nexus's time.
+        let skipped_ms = (fast.wave.len() - fast.played.len()) as f64 / 12.0;
         assert!(
-            fast.played.len() + 12 * 100 > fast.wave.len(),
-            "{} of {} samples played: not the whole over",
-            fast.played.len(),
-            fast.wave.len()
+            skipped_ms - fast.kept_off_ms < 100.0,
+            "{skipped_ms} ms of the over not played, {} ms of them kept off the CPU: not the whole \
+             over",
+            fast.kept_off_ms
         );
     }
 

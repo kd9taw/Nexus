@@ -2844,6 +2844,16 @@ pub struct RadioStatus {
     /// Shown beside Tune. Absent when false.
     #[serde(default, skip_serializing_if = "is_false")]
     pub tune_power_not_settable: bool,
+    /// The radio is keyed for an over of Nexus's own and reports no power going out: the radio
+    /// loop's "keyed but no RF" watch said so for the over on the air now. It goes with the first
+    /// power read, and with the over (`Engine::observe_no_power_out`). Absent when false.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub no_power_out: bool,
+    /// While `no_power_out`: the item of the radio's own menu that decides whether it takes this
+    /// over's audio from the USB cable ("DATA MOD"), as Icom's manual names it. Only for the
+    /// Icoms, the connection and the mode where that is known; absent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub no_power_menu: Option<String>,
     /// While the radio reports a tuner and the licence refuses the radio's own ATU carrier at the
     /// transmit dial (this MHz) though it allows the section's emission (`Engine::atu_tune_gate`):
     /// an ATU press keys nothing, and the note beside the ATU says why. Absent otherwise.

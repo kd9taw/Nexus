@@ -60,6 +60,11 @@ const IDLE: Duration = Duration::from_millis(50);
 pub const JOIN: Duration = Duration::from_secs(2);
 /// How long a client has to finish its WebSocket handshake.
 const HANDSHAKE: Duration = Duration::from_secs(5);
+/// How long one write waits for room before the connection's thread goes back to reading. What is
+/// left stays in the WebSocket's own buffer, ahead of everything sent after it.
+const SEND_TURN: Duration = Duration::from_millis(1);
+/// The room a [`Fault::DeafWhileSending`] program has for what is on its way out, bytes.
+const DEAF_ROOM: usize = 16 * 1024;
 /// The largest client message read; larger ones end the connection.
 const MAX_CLIENT_MESSAGE: usize = 1 << 20;
 
@@ -113,9 +118,11 @@ pub struct Simulator {
 struct Shared {
     started: Instant,
     stop: AtomicBool,
-    /// The faults the writers apply ([`Fault::SplitConcat`], [`Fault::Slow`]).
+    /// The faults the writers apply ([`Fault::SplitConcat`], [`Fault::Slow`],
+    /// [`Fault::DeafWhileSending`]).
     cut: Option<Option<Cut>>,
     slow: Duration,
+    deaf: bool,
     log: Mutex<Vec<Logged>>,
     logged: Condvar,
     state: Mutex<State>,
@@ -232,7 +239,9 @@ impl Link {
 }
 
 /// The stream under a connection's WebSocket. Reading takes what the reader thread got from the
-/// socket and never waits (`WouldBlock` when nothing is there); writing goes to the socket.
+/// socket and never waits (`WouldBlock` when nothing is there); writing goes to the socket, and
+/// waits for room no longer than [`SEND_TURN`] (`WouldBlock` again), so a client that takes nothing
+/// is still read.
 struct Wire {
     tcp: TcpStream,
     link: Arc<Link>,
@@ -254,7 +263,10 @@ impl Read for Wire {
 
 impl Write for Wire {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.tcp.write(buf)
+        self.tcp.write(buf).map_err(|e| match would_block(&e) {
+            true => io::ErrorKind::WouldBlock.into(),
+            false => e,
+        })
     }
 
     fn flush(&mut self) -> io::Result<()> {
@@ -299,6 +311,7 @@ impl Simulator {
             _ => None,
         })
         .unwrap_or(Duration::ZERO);
+        let deaf = config.faults.contains(&Fault::DeafWhileSending);
         let radio = Radio::new(
             config.dialect,
             config.faults,
@@ -312,6 +325,7 @@ impl Simulator {
             stop: AtomicBool::new(false),
             cut,
             slow,
+            deaf,
             log: Mutex::new(Vec::new()),
             logged: Condvar::new(),
             state: Mutex::new(State {
@@ -720,6 +734,12 @@ fn connection(shared: &Arc<Shared>, tcp: TcpStream, link: &Arc<Link>) {
     if shared.stopping() {
         return;
     }
+    let room = if shared.deaf {
+        socket2::SockRef::from(&shutdown).set_send_buffer_size(DEAF_ROOM)
+    } else {
+        shutdown.set_write_timeout(Some(SEND_TURN))
+    };
+    room.expect("a socket option of our own socket");
     let conn = {
         let mut state = lock(&shared.state);
         let id = state.next_conn;
@@ -753,6 +773,8 @@ fn connection(shared: &Arc<Shared>, tcp: TcpStream, link: &Arc<Link>) {
 
 /// A connection's I/O, until it ends; returns who ended it.
 fn run(shared: &Shared, conn: &Conn, ws: &mut WebSocket<Wire>) -> Closer {
+    // How long to wait for the client: shorter while it owes room for what is still to go out.
+    let mut turn;
     loop {
         if shared.stopping() {
             return Closer::Stopped;
@@ -770,6 +792,10 @@ fn run(shared: &Shared, conn: &Conn, ws: &mut WebSocket<Wire>) -> Closer {
             Ok(false) => return Closer::Simulator,
             Err(_) => return Closer::Dropped,
         }
+        turn = match ws.flush() {
+            Err(tungstenite::Error::Io(e)) if would_block(&e) => SEND_TURN,
+            _ => IDLE, // the read says how a connection ended
+        };
         match ws.read() {
             Ok(Message::Text(text)) => {
                 let text = text.as_str().to_string();
@@ -795,13 +821,21 @@ fn run(shared: &Shared, conn: &Conn, ws: &mut WebSocket<Wire>) -> Closer {
             Ok(_) => {} // ping (answered by tungstenite), pong
             // Nothing whole has arrived: wait for more bytes, or for the next message due out.
             Err(tungstenite::Error::Io(e)) if would_block(&e) => {
-                conn.link.wait(Instant::now() + IDLE);
+                conn.link.wait(Instant::now() + turn);
             }
             Err(tungstenite::Error::ConnectionClosed | tungstenite::Error::AlreadyClosed) => {
                 return Closer::Client
             }
             Err(_) => return Closer::Dropped,
         }
+    }
+}
+
+/// What a send came to: a client with no room for it yet is no error, the WebSocket keeps the rest.
+fn kept(sent: tungstenite::Result<()>) -> tungstenite::Result<()> {
+    match sent {
+        Err(tungstenite::Error::Io(e)) if would_block(&e) => Ok(()),
+        sent => sent,
     }
 }
 
@@ -825,7 +859,7 @@ fn write_due(shared: &Shared, conn: &Conn, ws: &mut WebSocket<Wire>) -> tungsten
                     let at = shared.started.elapsed();
                     let header = Header::decode(&bytes);
                     let len = bytes.len();
-                    ws.send(Message::binary(bytes))?;
+                    kept(ws.send(Message::binary(bytes)))?;
                     shared.record_at(
                         at,
                         Event::FrameOut {
@@ -835,7 +869,7 @@ fn write_due(shared: &Shared, conn: &Conn, ws: &mut WebSocket<Wire>) -> tungsten
                         },
                     );
                 }
-                What::Ping => ws.send(Message::Ping(Bytes::new()))?,
+                What::Ping => kept(ws.send(Message::Ping(Bytes::new())))?,
                 What::Drop => {
                     let _ = conn.tcp.shutdown(Shutdown::Both);
                     return Ok(false);
@@ -879,7 +913,7 @@ fn flush_texts(
     };
     for text in messages {
         let at = shared.started.elapsed();
-        ws.send(Message::text(text.clone()))?;
+        kept(ws.send(Message::text(text.clone())))?;
         shared.record_at(
             at,
             Event::TextOut {

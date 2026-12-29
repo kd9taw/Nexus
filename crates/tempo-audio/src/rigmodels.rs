@@ -480,6 +480,27 @@ pub fn hamlib_rfpower_read_writes_power(model: u32) -> bool {
     )
 }
 
+/// Is a forward power of 0 W (`l RFPOWER_METER_WATTS`) this radio's own answer? Some drivers answer
+/// 0 without asking the radio, and that says nothing about what goes out:
+///
+/// - TS-590S, TS-590SG and FX4: whenever Hamlib itself did not key the radio (`ts590.c`,
+///   `ts590_get_level`, looks at Hamlib's own PTT memory). Keyed by VOX, or by RTS/DTR on a port of
+///   Nexus's own, they read 0 through every over.
+/// - NET rigctl: whatever radio is at the other end, so the same doubt.
+/// - FLRig: for every radio FLRig has no power meter for (an IC-718, a QDX), however it is keyed.
+/// - Dummy: there is no radio.
+///
+/// Read in the source of the bundled Hamlib 4.7.1 for every model that declares the level, and the
+/// Kenwood ones run against a simulated radio: a TS-890S, PowerSDR and Thetis ask the radio.
+/// ⚠️ Look again when the bundled Hamlib changes.
+pub fn zero_watts_is_the_radios(model: u32, keyed_over_cat: bool) -> bool {
+    match model {
+        1 | 4 => false,
+        2 | 2031 | 2037 | 2053 => keyed_over_cat,
+        _ => true,
+    }
+}
+
 /// The Hamlib models whose CAT PTT can choose the radio's MIC or DATA input
 /// (`RIG_PTT_RIG_MICDATA`), and so the only ones Settings offers "Transmit audio source (CAT PTT):
 /// Rear/Data" on (#381). Rear/Data keys with rigctld `T 3`, `RIG_PTT_ON_DATA`, which such a driver

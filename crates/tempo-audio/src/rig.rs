@@ -5821,6 +5821,11 @@ pub(crate) mod tests {
             "the trace changed what the radio was sent"
         );
         let captured = crate::cat_trace::CAPTURED.lock().unwrap().clone();
+        // One trace runs for the whole process, so other tests' radios are in it too: this one's
+        // lines name its port.
+        let (_, port) = on_addr.rsplit_once(':').unwrap();
+        let link = format!(" :{port} ");
+        let mine: Vec<&String> = captured.iter().filter(|l| l.contains(&link)).collect();
         for sent in [
             "F 14074123 -> RPRT 0",
             "M PKTUSB 3000 -> RPRT 0",
@@ -5833,22 +5838,25 @@ pub(crate) mod tests {
             "L RFPOWER 0.500 -> RPRT 0",
             "U TUNER 1 -> RPRT 0",
             "raw CAT SS (value not recorded) -> answered",
-            "PTT on via VOX (CAT keying with no CAT link; nothing sent)",
+            "other command (not recorded)",
         ] {
             assert!(
-                captured.iter().any(|l| l.contains(sent)),
-                "{sent:?} is not in the trace: {captured:#?}"
+                mine.iter().any(|l| l.contains(sent)),
+                "{sent:?} is not in the trace: {mine:#?}"
             );
         }
+        // The key with no link names no port.
         assert!(
             captured
                 .iter()
-                .any(|l| l.contains("other command (not recorded)")),
+                .any(|l| l.contains("PTT on via VOX (CAT keying with no CAT link; nothing sent)")),
             "{captured:#?}"
         );
+        // A line that names no port may be this one's too: only another radio's port clears a line.
         assert!(
             !captured
                 .iter()
+                .filter(|l| l.contains(&link) || !l.contains("s :"))
                 .any(|l| l.contains("W1AW") || l.contains("KY") || l.contains("0570000")),
             "the trace wrote a callsign, keyer text or a raw value: {captured:#?}"
         );

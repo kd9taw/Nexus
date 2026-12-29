@@ -23,12 +23,14 @@ The six with a network port built in can also connect over your LAN or Wi-Fi
 
 <!-- TODO: capture screenshot — Icom IC-7300 auto-detected with model, port, and audio filled -->
 
-### The IC-7300 class — one cable, done
+### The IC-7300 class — one cable, one menu item
 
 The IC-7300 (and the 705/7610/905/9700) carry CAT and a USB Audio Codec over a
-single USB cable. That's the whole hardware setup: one cable, Detect fills
-everything, Test CAT confirms. This is the smoothest first-contact path in Nexus
-for a brand-new operator.
+single USB cable: Detect fills everything, Test CAT confirms.
+
+**Then set the radio's DATA MOD to USB** (MENU ▸ SET ▸ Connectors, on some models under MOD Input; **DATA1 MOD** on the
+IC-7610 and IC-7760). The IC-7300, IC-9700 and IC-7610 leave the factory on ACC, and FT8 then keys them with no power out.
+With **Data modes use plain SSB** on, the item that counts is **DATA OFF MOD**.
 
 ---
 

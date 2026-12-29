@@ -237,6 +237,15 @@ pub enum Fault {
     /// write as the answer to a new one.
     Slow { delay: Duration },
 
+    /// **Deaf while it sends.** The program sends and reads on one thread, and has little room for
+    /// what is on its way out: while a client takes none of it, the program is stuck in its send and
+    /// reads nothing that client says, a stop included. Without this fault the simulator reads on.
+    ///
+    /// *Guard:* a stop counts only once it is read: while the client's own thread is held, its second
+    /// one reads for it, so that the program gets back to reading. Which real programs are built so
+    /// is not known.
+    DeafWhileSending,
+
     /// **Transmit meters late.** No `tx_sensors` is pushed until `after` past the radio's first
     /// key: until then the transmit meters have never been reported, as with a server that pushes
     /// them only once it transmits (ExpertSDR3 with a SunSDR, as reported).
@@ -285,6 +294,7 @@ impl Fault {
             Fault::HoldsCw => "HoldsCw",
             Fault::UnknownVersion { .. } => "UnknownVersion",
             Fault::Slow { .. } => "Slow",
+            Fault::DeafWhileSending => "DeafWhileSending",
             Fault::TxSensorsLate { .. } => "TxSensorsLate",
         }
     }
@@ -489,6 +499,7 @@ mod tests {
             Fault::Slow {
                 delay: Duration::ZERO,
             },
+            Fault::DeafWhileSending,
             Fault::TxSensorsLate {
                 after: Duration::ZERO,
             },
