@@ -18,11 +18,11 @@ station you want to work.
 On the Phone screen press **RADEV2**, the sixth mode button. Nexus sets the radio to USB, on every
 band, and you hear the decoded voice where you hear the radio's receive audio (**Settings ▸ Radio ▸
 Receive audio on this computer ▸ Play receive audio here**; the panel says so when that is off, with
-a button). RADEV2 is FreeDV 3.0's mode; FreeDV 2.4 and older cannot be heard with it. A grey
+a button). RADEV2 is FreeDV 3.0's mode; FreeDV 2.4 and older cannot be heard with it. A gray
 RADEV2 button means that your build of Nexus came without it.
 
 The **RADEV2** panel shows whether a station is received, its signal, how far off tune it is
-(**Centre** moves the dial), the squelch, and the calls heard. **Voice** and **Band** switch between
+(**Center** moves the dial), the squelch, and the calls heard. **Voice** and **Band** switch between
 the decoded voice and the band as it is. A call that is dimmed and says **heard once** may be wrong:
 wait for it again, or listen for it by voice. A click on a call puts it in the log line, which logs
 as FreeDV while RADEV2 is on. Nexus logs nothing by itself.

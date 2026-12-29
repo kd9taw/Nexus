@@ -109,7 +109,7 @@ describe('each state says its sentence, with at most one button', () => {
     draw(STATES['not answering'])
     expect(document.querySelector('.fdv-call')).toBeNull()
     expect(screen.getByRole('meter').getAttribute('aria-valuetext')).toBe('—')
-    expect((screen.getByRole('button', { name: 'Centre' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: 'Center' }) as HTMLButtonElement).disabled).toBe(true)
   })
 
   it('gone quiet during an over, the line still says Transmitting', () => {
@@ -180,22 +180,22 @@ describe('the calls heard', () => {
 })
 
 describe('tuning and receive settings', () => {
-  it('Centre moves the dial by the offset, the way the signal lies', () => {
+  it('Center moves the dial by the offset, the way the signal lies', () => {
     const low = draw({ inSync: true, squelchOpen: true, snrDb: 5, offsetHz: -35 })
-    fireEvent.click(screen.getByRole('button', { name: 'Centre' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Center' }))
     expect(low.onTune).toHaveBeenCalledWith(14.235965)
     cleanup()
     const high = draw({ inSync: true, squelchOpen: true, snrDb: 5, offsetHz: 40 })
-    fireEvent.click(screen.getByRole('button', { name: 'Centre' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Center' }))
     expect(high.onTune).toHaveBeenCalledWith(14.23604)
   })
 
-  it('Centre is dead with no signal in sync, and on frequency', () => {
+  it('Center is dead with no signal in sync, and on frequency', () => {
     draw({})
-    expect((screen.getByRole('button', { name: 'Centre' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: 'Center' }) as HTMLButtonElement).disabled).toBe(true)
     cleanup()
     draw(STATES['hearing the band'])
-    expect((screen.getByRole('button', { name: 'Centre' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: 'Center' }) as HTMLButtonElement).disabled).toBe(true)
   })
 
   it('the dial’s channel is marked, another tunes, one outside the licence is dead and says why', () => {

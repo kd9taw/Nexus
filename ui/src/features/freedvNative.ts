@@ -12,7 +12,7 @@ import type { AppSnapshot, FreedvNative, FreedvNativeHeard } from '../types'
 import { surfaceGet, surfaceSet } from './windowScope'
 
 /** What the screen asks of the station. Each answers with a fresh snapshot where the command has one, and rejects
- *  where the station refused. Tuning is not here: the pane's channel and Centre buttons use the screen's own dial. */
+ *  where the station refused. Tuning is not here: the pane's channel and Center buttons use the screen's own dial. */
 export interface FreedvActions {
   /** FreeDV on as Phone's mode, or off. Another mode's own command ends it as well. */
   select: (on: boolean) => Promise<AppSnapshot | void>

@@ -1,6 +1,6 @@
 # vendor/
 
-Other projects' source, pinned, for FreeDV digital voice. Licences and credits: [NOTICE](../NOTICE),
+Other projects' source, pinned, for FreeDV digital voice. Licenses and credits: [NOTICE](../NOTICE),
 *FreeDV digital voice*. Built by `crates/freedv-sys`, with no network. Do not edit these files:
 that crate's tests compare them with upstream's hashes.
 
@@ -21,7 +21,7 @@ that crate's tests compare them with upstream's hashes.
 | `src/lpcnet_demo.c`, `src/rade_*_wav.c`, `src/rade_*_iq.c`, `src/real2iq.c` | command-line tools |
 | `src/*_test.c`, `src/kiss_fft*`, `src/_kiss_fft_guts.h`, `src/public_headers_check/`, `test/`, `cmake/CheckExports.cmake` | tests, and the FFT only a test uses |
 | `src/rade.map`, `src/rade.pc.in`, `src/radeConfig.cmake.in` | for building and installing the shared library, which Nexus does not |
-| `wav/`, `FDV_offair.wav`, `input_sample.wav` | recordings of people's voices, with no licence statement |
+| `wav/`, `FDV_offair.wav`, `input_sample.wav` | recordings of people's voices, with no license statement |
 | `RadeAPIUse.md`, `.github/`, `.gitattributes`, `.gitignore` | not part of the build |
 
 Version 1's hand-written code stays, because `rade_api.c` calls it and is not edited. With no model
@@ -30,7 +30,7 @@ data it cannot run: `rade_open()` without `RADE_MODE_V2` returns NULL.
 ## Left out of freedv-backend
 
 Everything but `src/pipeline/rade_text.{h,cpp}`, `ldpc_code.h` and `HRA_56_56.h`. Of its near
-neighbours:
+neighbors:
 
 | Files | Why |
 |---|---|
@@ -58,4 +58,4 @@ warning, so the rest of the workspace still builds; its `build.rs` has the list.
 
 Clone the new tag, copy the same files, and make its `.sha256` from the clone, not from the copy.
 The patch is applied with no fuzz, so it stops the build if the lines around it changed. Repeat the
-licence walk of every file, and update NOTICE.
+license walk of every file, and update NOTICE.

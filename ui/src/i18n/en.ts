@@ -15563,7 +15563,7 @@ export const EN = {
   'phone.freedvNative.high': "{{hz}} Hz high",
   'phone.freedvNative.above': "signal above: tune up",
   'phone.freedvNative.below': "signal below: tune down",
-  'phone.freedvNative.centre': "Centre",
+  'phone.freedvNative.centre': "Center",
   'phone.freedvNative.centre.title': "Move the dial so the signal sits in the middle",
   'phone.freedvNative.channels': "RADEV2 channels on this band",
   'phone.freedvNative.channel.title': "Tune to the RADEV2 channel {{mhz}} MHz, upper sideband",
