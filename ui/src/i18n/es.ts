@@ -13297,7 +13297,7 @@ export const ES: PartialCatalog = {
   "about.notices": "Todos los avisos y licencias",
   "about.close": "Cerrar",
   "about.source": "El código fuente de exactamente esta versión:",
-  "about.thanks": "Gracias a Joe Taylor, K1JT, y al WSJT Development Group, y a todos aquellos con cuyo trabajo está hecho Nexus: {{names}}.",
+  "about.thanks": "Gracias a Joe Taylor, K1JT, y al WSJT Development Group, y a todos aquellos cuyo trabajo forma parte de Nexus, entre ellos: {{names}}. Todos figuran en «Todos los avisos y licencias».",
   "about.licenseMissing": "Este build no incluye el texto de la {{license}}. Puede leerlo en {{url}}.",
   "about.settings.hint": "Versión, copyright, ausencia de garantía, la licencia, los avisos de todo aquello con lo que está hecho Nexus y dónde está el código fuente.",
 }

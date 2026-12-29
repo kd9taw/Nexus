@@ -13280,7 +13280,7 @@ export const JA: PartialCatalog = {
   "about.notices": "すべての告知とライセンス",
   "about.close": "閉じる",
   "about.source": "このバージョンそのもののソースコード：",
-  "about.thanks": "Joe Taylor, K1JT と WSJT Development Group、そしてNexusの土台となった成果の作者の皆さんに感謝します：{{names}}。",
+  "about.thanks": "Joe Taylor, K1JT と WSJT Development Group、そしてNexusに含まれる成果の作者の皆さんに感謝します（一部：{{names}}）。全員は「すべての告知とライセンス」にあります。",
   "about.licenseMissing": "このビルドには {{license}} の全文が含まれていません。{{url}} で読めます。",
   "about.settings.hint": "バージョン、著作権、無保証であること、ライセンス、Nexusの土台となったすべての成果の告知、ソースコードの場所。",
 }
