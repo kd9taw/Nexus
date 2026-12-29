@@ -503,8 +503,8 @@ fn an_ft8_period_without_the_radios_sound_is_not_told() {
         String::from_utf8_lossy(&out.stderr)
     );
     assert!(
-        shown.contains("running 1 test"),
-        "control: the child ran no test, so it proved nothing:\n{shown}"
+        shown.contains("1 passed"),
+        "control: the child passed no test, so it proved nothing:\n{shown}"
     );
     assert!(out.status.success(), "the child failed:\n{shown}");
 }
