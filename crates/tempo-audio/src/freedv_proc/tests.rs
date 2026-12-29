@@ -242,58 +242,66 @@ pub(crate) mod answers {
         proc(ready(true).0)
     }
 
-    /// The frames for the programs below, by the address of their state.
-    static FRAMES: Mutex<std::collections::BTreeMap<usize, Receiver<Vec<u8>>>> =
-        Mutex::new(std::collections::BTreeMap::new());
+    /// For the tests of the radio loop: a program that answers when a test says so.
+    #[cfg(feature = "device")]
+    mod served {
+        use super::*;
 
-    /// A program that is ready and answers when [`serve`] says so.
-    pub(crate) fn served_program() -> FreedvProc {
-        let (state, frames) = ready(true);
-        let program = proc(state);
-        let at = Arc::as_ptr(&program.shared) as usize;
-        FRAMES.lock().unwrap().insert(at, frames);
-        program
-    }
+        /// The frames for the programs below, by the address of their state.
+        static FRAMES: Mutex<std::collections::BTreeMap<usize, Receiver<Vec<u8>>>> =
+            Mutex::new(std::collections::BTreeMap::new());
 
-    /// What the modem makes of speech, and its end signal, by their level.
-    pub(crate) const AIR: i16 = 8_192;
-    pub(crate) const END: i16 = 24_576;
+        /// A program that is ready and answers when [`serve`] says so.
+        pub(crate) fn served_program() -> FreedvProc {
+            let (state, frames) = ready(true);
+            let program = proc(state);
+            let at = Arc::as_ptr(&program.shared) as usize;
+            FRAMES.lock().unwrap().insert(at, frames);
+            program
+        }
 
-    /// The frames `program` was sent since the last time, as kind and payload, answered unless
-    /// `mute`.
-    pub(crate) fn serve(program: &FreedvProc, mute: bool) -> Vec<(u8, Vec<u8>)> {
-        let all = FRAMES.lock().unwrap();
-        let frames = &all[&(Arc::as_ptr(&program.shared) as usize)];
-        let mut sent = vec![];
-        for bytes in frames.try_iter() {
-            let (head, payload) = bytes.split_at(HEADER);
-            let (kind, _, sequence) = header(head.try_into().unwrap(), to_program).unwrap();
-            let answer = match kind {
-                RX_AUDIO => Some((RX_STATUS, status())),
-                TX_SPEECH => Some((TX_MODEM, to_bytes(&[AIR; MODEM_SAMPLES]))),
-                TX_END => Some((TX_EOO, to_bytes(&[END; EOO_SAMPLES]))),
-                _ => None,
-            };
-            if let Some((kind, payload)) = answer.filter(|_| !mute) {
-                let mut s = program.shared.lock();
-                s.answer(kind, sequence, &payload).unwrap();
+        /// What the modem makes of speech, and its end signal, by their level.
+        pub(crate) const AIR: i16 = 8_192;
+        pub(crate) const END: i16 = 24_576;
+
+        /// The frames `program` was sent since the last time, as kind and payload, answered unless
+        /// `mute`.
+        pub(crate) fn serve(program: &FreedvProc, mute: bool) -> Vec<(u8, Vec<u8>)> {
+            let all = FRAMES.lock().unwrap();
+            let frames = &all[&(Arc::as_ptr(&program.shared) as usize)];
+            let mut sent = vec![];
+            for bytes in frames.try_iter() {
+                let (head, payload) = bytes.split_at(HEADER);
+                let (kind, _, sequence) = header(head.try_into().unwrap(), to_program).unwrap();
+                let answer = match kind {
+                    RX_AUDIO => Some((RX_STATUS, status())),
+                    TX_SPEECH => Some((TX_MODEM, to_bytes(&[AIR; MODEM_SAMPLES]))),
+                    TX_END => Some((TX_EOO, to_bytes(&[END; EOO_SAMPLES]))),
+                    _ => None,
+                };
+                if let Some((kind, payload)) = answer.filter(|_| !mute) {
+                    let mut s = program.shared.lock();
+                    s.answer(kind, sequence, &payload).unwrap();
+                }
+                sent.push((kind, payload.to_vec()));
             }
-            sent.push((kind, payload.to_vec()));
+            sent
         }
-        sent
-    }
 
-    /// The program ends by itself; `again`: and another is ready in its place before anyone looks.
-    pub(crate) fn die(program: &FreedvProc, again: bool) {
-        let mut s = program.shared.lock();
-        s.fail(Stopped::Ended, "");
-        if again {
-            let (run, _) = Run::new(1, true);
-            s.run = Some(run);
-            s.run.as_mut().unwrap().ready = Some((Instant::now(), about(true)));
-            s.helper = Helper::Ready;
+        /// The program ends by itself; `again`: and another is ready in its place before anyone looks.
+        pub(crate) fn die(program: &FreedvProc, again: bool) {
+            let mut s = program.shared.lock();
+            s.fail(Stopped::Ended, "");
+            if again {
+                let (run, _) = Run::new(1, true);
+                s.run = Some(run);
+                s.run.as_mut().unwrap().ready = Some((Instant::now(), about(true)));
+                s.helper = Helper::Ready;
+            }
         }
     }
+    #[cfg(feature = "device")]
+    pub(crate) use served::*;
 
     /// A program that ends at once, every time, and is given up within a second.
     #[cfg(all(unix, feature = "serial"))]
