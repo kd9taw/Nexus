@@ -16,3 +16,11 @@ paths-ignore:
   - '**/target'
   - '**/dist'
   - '**/node_modules'
+
+# One query is left out, by its id: a table of counts about the analysed code, which raises no alert.
+# On this repository it alone ran for 59 minutes and up, beside at most 32 for everything else, and
+# three Rust runs in a row were cut off in it and uploaded nothing. Every security query stays.
+# The id is a Rust one, so the other languages lose nothing either.
+query-filters:
+  - exclude:
+      id: rust/summary/summary-statistics
