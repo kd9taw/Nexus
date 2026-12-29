@@ -939,6 +939,12 @@ jobs:
       - name: Test the IOTA list download retry
         run: node --test scripts/gen-iota-groups.test.mjs
 
+      # cty.yml publishes AD1C's country file every week, unattended. The fetch must ask under
+      # Nexus's own name, never a browser's, and must refuse an HTML page or a short file. A fake
+      # curl stands in for the network.
+      - name: Test the country file fetch
+        run: node --test scripts/gen-cty.test.mjs
+
       # Same argument for the street map's host: street-maps.yml copies and deletes unattended,
       # and the index it publishes is what every street-map download reads. Its rules are tested
       # here too, and here, after `npm ci`, the test can also hold the icons the hosting job
@@ -989,6 +995,13 @@ jobs:
       # must refuse, and the clean bundle it must pass.
       - name: The macOS bundle check refuses build-machine paths and a too-new minimum macOS
         run: node --test scripts/check-macho-bundle.test.mjs
+
+      # Every AppImage build refuses a file or folder that not everyone may use
+      # (scripts/check-appimage-permissions.sh), and that too only says anything when a build goes
+      # wrong. Its suite plants each fault in a small AppDir and runs build-linux.sh's own repack
+      # block with a stand-in packer. Hermetic (no network, no AppImage tooling).
+      - name: The AppImage check refuses files that not everyone may use
+        run: bash scripts/check-appimage-permissions.test.sh
 
       # The xcrun the macOS release bundler runs (scripts/xcrun-staple-retry.sh): stapling the
       # notarization ticket is retried a bounded number of times and logged, every other call

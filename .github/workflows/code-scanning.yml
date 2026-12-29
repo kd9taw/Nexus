@@ -98,11 +98,15 @@ jobs:
 
   # The same steps for Rust alone, weekly and on dispatch (see the header). Kept a separate job rather
   # than a matrix entry so its trigger and its longer timeout are each one plain line.
+  #
+  # The time: extracting the sources and running the queries took 16 to 32 minutes in the five runs
+  # from 2026-12-07 to 2026-12-29, without the one statistics query that the config file leaves out. A run that is
+  # cut off uploads no results at all, security ones included, so the limit leaves room to grow.
   codeql-rust:
     name: CodeQL (rust)
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 90
     permissions:
       contents: read
       security-events: write
