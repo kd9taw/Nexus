@@ -309,7 +309,6 @@ else
   alert tones cannot work. Is gstreamer1.0-plugins-base/-good installed on this machine?"
     done
     ok "bundled $copied GStreamer plugins ($(du -sh "$gst_dst" | cut -f1)) — alert tones will sound"
-    repack_needed=1
   fi
 fi
 
@@ -352,7 +351,6 @@ else
       grep -q 'GST_PLUGIN_SCANNER="\$APPDIR' "$hook"         || die "the GST_PLUGIN_SCANNER export did not reach $(basename "$hook") — refusing to repack"
     fi
     ok "bundled gst-plugin-scanner + exported GST_PLUGIN_SCANNER — the loader warning goes away"
-    repack_needed=1
   fi
 fi
 
@@ -404,7 +402,6 @@ else
     || die "the AppImage's GTK_PATH still does not reach the host's GTK 3 modules
   ($(hook_gtk_path "$gtk_hook")) — refusing to repack"
   ok "GTK_PATH: bundled modules first, then the host's ($host_gtk3)"
-  repack_needed=1
 fi
 
 if [ -e "$work/squashfs-root/usr/lib/libwayland-client.so.0" ]; then
@@ -414,33 +411,35 @@ if [ -e "$work/squashfs-root/usr/lib/libwayland-client.so.0" ]; then
   # bug while reporting success, which is the failure mode this whole section exists to prevent.
   [ ! -e "$work/squashfs-root/usr/lib/libwayland-client.so.0" ] \
     || die "libwayland-client.so.0 survived removal — refusing to repack"
-  repack_needed=1
   ok "libwayland-client.so.0 dropped; the host's copy is used instead"
 else
   warn "libwayland-client.so.0 is not in this AppImage — nothing to strip (upstream may have"
   warn "fixed it)."
 fi
 
-# ONE repack for whatever the steps above changed. This used to hang off the libwayland
-# branch alone, so a bundle that only needed the GStreamer plugins would have been rebuilt in
-# the work directory and then thrown away — the plugins copied, the report cheerful, the
-# shipped file unchanged.
-if [ "${repack_needed:-0}" = "1" ]; then
-  bold "Repacking the AppImage"
-  # The pinned packer placed above, the one that produced the original, so the repack adds no new
-  # dependency. LDAI_RUNTIME_FILE (exported above) hands it the pinned runtime again.
-  packer="$tauri_tools/linuxdeploy-plugin-appimage.AppImage"
-  [ -x "$packer" ] || die "linuxdeploy's appimage plugin is not in $tauri_tools — expected the pinned
+# ONE repack, always. Unpacking gives every folder the umask's mode, not the one it has in the
+# package, so a folder closed to others can only be ruled out in the AppDir that is packed here.
+bold "Repacking the AppImage"
+# The pinned packer placed above, the one that produced the original, so the repack adds no new
+# dependency. LDAI_RUNTIME_FILE (exported above) hands it the pinned runtime again.
+packer="$tauri_tools/linuxdeploy-plugin-appimage.AppImage"
+[ -x "$packer" ] || die "linuxdeploy's appimage plugin is not in $tauri_tools — expected the pinned
   copy placed before 'cargo tauri build'."
-  ( cd "$work" && APPIMAGE_EXTRACT_AND_RUN=1 ARCH="${ARCH:-x86_64}" OUTPUT=repacked.AppImage \
-      "$packer" --appdir squashfs-root >/dev/null 2>&1 ) \
-    || die "repacking the AppImage failed"
-  mv "$work/repacked.AppImage" "$appimage"
-  chmod +x "$appimage"
-  ok "AppImage repacked"
-else
-  ok "nothing to change in this AppImage — leaving it exactly as the bundler produced it"
-fi
+# Everyone may read every file and enter every folder, whatever umask and tools this machine has.
+chmod -R a+rX "$work/squashfs-root"
+"$REPO/scripts/check-appimage-permissions.sh" "$work/squashfs-root" \
+  || die "the AppImage would not start for everyone — refusing to repack"
+( cd "$work" && APPIMAGE_EXTRACT_AND_RUN=1 ARCH="${ARCH:-x86_64}" OUTPUT=repacked.AppImage \
+    "$packer" --appdir squashfs-root >/dev/null 2>&1 ) \
+  || die "repacking the AppImage failed"
+mv "$work/repacked.AppImage" "$appimage"
+chmod +x "$appimage"
+ok "AppImage repacked"
+# And the files in the finished AppImage, which do come out with the modes they have in it.
+( umask 022; mkdir "$work/final" && cd "$work/final" && "$appimage" --appimage-extract >/dev/null ) \
+  || die "could not unpack the finished AppImage"
+"$REPO/scripts/check-appimage-permissions.sh" "$work/final/squashfs-root" \
+  || die "the finished AppImage would not start for everyone — refusing to ship it"
 rm -rf "$work"
 
 # --- Sign, now that the bytes are final ---------------------------------------------------------
