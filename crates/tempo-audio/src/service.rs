@@ -46885,8 +46885,8 @@ mod tests {
             String::from_utf8_lossy(&out.stderr)
         );
         assert!(
-            shown.contains("running 1 test"),
-            "control: the child ran no test, so it proved nothing:\n{shown}"
+            shown.contains("1 passed"),
+            "control: the child passed no test, so it proved nothing:\n{shown}"
         );
         assert!(out.status.success(), "the child failed:\n{shown}");
         let log = std::fs::read_to_string(&path).unwrap_or_default();
@@ -55821,8 +55821,8 @@ mod tests {
         let shown = std::fs::read_to_string(&said).unwrap_or_default();
         let _ = std::fs::remove_dir_all(&dir);
         assert!(
-            shown.contains("running 1 test"),
-            "control: the child ran no test, so it proved nothing:\n{shown}"
+            shown.contains("1 passed"),
+            "control: the child passed no test, so it proved nothing:\n{shown}"
         );
         assert!(status.success(), "the child failed:\n{shown}");
     }

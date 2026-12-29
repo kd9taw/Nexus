@@ -97,11 +97,12 @@ CMake, the Rust build needs the native modem toolchain available. On
 Debian/Ubuntu (or WSL2):
 
 ```sh
-sudo apt install gfortran cmake ninja-build libfftw3-dev libboost-dev pkg-config
+sudo apt install gfortran cmake ninja-build libfftw3-dev libboost-dev pkg-config python3
 ```
 
 You need **single-precision FFTW3** (libfftw3-single, included in
 `libfftw3-dev`), **Boost headers**, **CMake**, **Ninja**, and **gfortran**.
+On Linux, `cargo test` and `cargo run` start programs through a **python3** script, `scripts/whole-test`.
 
 > **That list runs the TESTS, not the app.** Building the desktop app needs the GTK/WebKit stack as
 > well (`libwebkit2gtk-4.1-dev` is the one people miss). The complete list, and the tests whose
