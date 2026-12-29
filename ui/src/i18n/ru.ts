@@ -13259,7 +13259,7 @@ export const RU: PartialCatalog = {
   "about.notices": "Все уведомления и лицензии",
   "about.close": "Закрыть",
   "about.source": "Исходный код именно этой версии:",
-  "about.thanks": "Спасибо Joe Taylor, K1JT, и WSJT Development Group, а также всем, чья работа вошла в Nexus, в том числе: {{names}}. Все они указаны в разделе «Все уведомления и лицензии».",
+  "about.thanks": "Спасибо Joe Taylor, K1JT, и WSJT Development Group, а также всем, чья работа вошла в Nexus, в том числе: {{names}}.",
   "about.licenseMissing": "Эта сборка не содержит текста {{license}}. Его можно прочитать по адресу {{url}}.",
   "about.settings.hint": "Версия, авторские права, отсутствие гарантий, лицензия, уведомления обо всём, на чём построен Nexus, и где находится исходный код.",
 }

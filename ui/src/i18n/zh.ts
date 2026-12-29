@@ -13250,7 +13250,7 @@ export const ZH: PartialCatalog = {
   "about.notices": "所有声明与许可证",
   "about.close": "关闭",
   "about.source": "此版本对应的源代码：",
-  "about.thanks": "感谢 Joe Taylor, K1JT 和 WSJT Development Group，以及其成果被 Nexus 采用的所有作者，其中包括：{{names}}。全部名单见“所有声明与许可证”。",
+  "about.thanks": "感谢 Joe Taylor, K1JT 和 WSJT Development Group，以及其成果被 Nexus 采用的所有作者，其中包括：{{names}}。",
   "about.licenseMissing": "此版本未附带 {{license}} 的全文。可在 {{url}} 阅读。",
   "about.settings.hint": "版本、版权、无担保声明、许可证、Nexus 所依托的全部成果的声明，以及源代码的位置。",
 }

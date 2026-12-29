@@ -19078,7 +19078,7 @@ export const EN = {
   'about.notices': 'All notices and licenses',
   'about.close': 'Close',
   'about.source': 'The source code of exactly this version:',
-  'about.thanks': 'Thanks to Joe Taylor, K1JT, and the WSJT Development Group, and to everyone whose work is in Nexus, among them: {{names}}. All of them are under “All notices and licenses”.',
+  'about.thanks': 'Thanks to Joe Taylor, K1JT, and the WSJT Development Group, and to everyone whose work is in Nexus, among them: {{names}}.',
   'about.licenseMissing': 'This build does not carry the text of the {{license}}. You can read it at {{url}}.',
   'about.settings.hint': 'Version, copyright, no warranty, the license, the notices of everything Nexus is built from, and where the source code is.',
 } satisfies Record<string, Message>
