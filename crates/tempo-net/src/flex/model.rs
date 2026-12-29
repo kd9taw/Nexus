@@ -88,6 +88,8 @@ pub struct ProfileState {
 pub struct StatusModel {
     pub radio: RadioDelta,
     pub slices: BTreeMap<u8, SliceDelta>,
+    /// How many times the radio has reported a frequency of each slice.
+    pub dial_reports: BTreeMap<u8, u64>,
     pub pans: BTreeMap<u32, PanDelta>,
     pub waterfalls: BTreeMap<u32, WaterfallDelta>,
     pub meters: BTreeMap<u16, MeterDef>,
@@ -121,6 +123,9 @@ impl StatusModel {
                 if *removed {
                     self.slices.remove(index);
                 } else {
+                    if delta.frequency_mhz.is_some() {
+                        *self.dial_reports.entry(*index).or_default() += 1;
+                    }
                     self.slices.entry(*index).or_default().merge(delta);
                 }
             }

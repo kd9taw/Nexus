@@ -669,6 +669,55 @@ fn rtty_not_left(snap: &Snapshot, state: &ClientState) -> bool {
     still
 }
 
+/// How long an RTTY key goes by [`DialOrder::crossed`]: a radio that reports nothing for a dial that
+/// went away and came back holds no key for longer.
+const DIAL_REPORTS_WITHIN: Duration = Duration::from_secs(2);
+
+/// The last dial ordered of a slice.
+#[derive(Clone, Copy)]
+pub(crate) struct DialOrder {
+    slice: u8,
+    hz: u64,
+    at: Instant,
+    /// Its own report is the slice's this many'th.
+    report: u64,
+    /// It went out before the order ahead of it was reported.
+    crossed: bool,
+}
+
+impl DialOrder {
+    /// `hz` is about to be ordered, with the radio's reports as in `snap`.
+    fn note(state: &ClientState, snap: &Snapshot, slice: u8, hz: u64) {
+        let mut last = lock(&state.dial_order);
+        let ahead = last.filter(|o| o.slice == slice && o.at.elapsed() < DIAL_REPORTS_WITHIN);
+        if ahead.is_some_and(|o| o.hz == hz) {
+            return; // written again: nothing new to report
+        }
+        let seen = dial_reports(snap, slice);
+        let due = ahead.map_or(seen, |o| o.report.max(seen));
+        *last = Some(DialOrder {
+            slice,
+            hz,
+            at: Instant::now(),
+            report: due + 1,
+            crossed: due > seen,
+        });
+    }
+}
+
+fn dial_reports(snap: &Snapshot, slice: u8) -> u64 {
+    snap.model.dial_reports.get(&slice).copied().unwrap_or(0)
+}
+
+/// ⛔ Is what the radio reports of its dial older than the last order? Orders that crossed their
+/// reports leave one of an earlier order standing, which can name the very dial wanted now; an over
+/// keyed on it is cut short when the report of the order in between comes in.
+fn dial_report_is_old(snap: &Snapshot, state: &ClientState) -> bool {
+    lock(&state.dial_order).is_some_and(|o| {
+        o.crossed && dial_reports(snap, o.slice) < o.report && o.at.elapsed() < DIAL_REPORTS_WITHIN
+    })
+}
+
 /// Has the radio yet to report what Nexus wrote for sound-card RTTY in the radio's own RTTY mode,
 /// or that it left that mode? The radio loop asks on every pass before anything may key, and holds
 /// the key back meanwhile ([`RTTY_REPORT_WAIT`]).
@@ -680,7 +729,9 @@ pub(crate) fn rtty_key_not_yet(snap: &Snapshot, state: &ClientState) -> bool {
     let wanted = *lock(&state.rtty);
     match wanted {
         Some(want) => {
-            rtty_unreported(snap, want).is_some() || state.rtty_owed.load(Ordering::Relaxed)
+            rtty_unreported(snap, want).is_some()
+                || dial_report_is_old(snap, state)
+                || state.rtty_owed.load(Ordering::Relaxed)
         }
         None => rtty_not_left(snap, state),
     }
@@ -717,6 +768,11 @@ pub(crate) fn rtty_held_back(
 ) -> Option<String> {
     if let Some(why) = rtty_unreported(snap, want) {
         return Some(format!("{RTTY_NOT_KEYING}{why}"));
+    }
+    if dial_report_is_old(snap, state) {
+        return Some(format!(
+            "{RTTY_NOT_KEYING}the radio has not yet reported the new frequency. Try again"
+        ));
     }
     if state.rtty_owed.load(Ordering::Relaxed) {
         return Some(format!(
@@ -1689,6 +1745,9 @@ impl RigBackend for FlexShim {
                         })?;
                 }
             }
+        }
+        if let Some((_, snap, slice)) = self.served() {
+            DialOrder::note(&self.state, &snap, slice, hz);
         }
         self.try_write(|slice| {
             Some(Command::SliceTune {

@@ -202,6 +202,9 @@ pub(crate) struct ClientState {
     /// What the slice must report before an over may key in the radio's own RTTY mode, while the
     /// operator runs sound-card RTTY in it ([`FlexDaemon::set_rtty_tones`]).
     pub(crate) rtty: Mutex<Option<RttyTones>>,
+    /// The last dial the shim ordered, for the RTTY key that waits for its report
+    /// ([`shim::DialOrder`]).
+    pub(crate) dial_order: Mutex<Option<shim::DialOrder>>,
     /// When the shim last wrote a slice's RTTY mark or shift.
     pub(crate) rtty_asked: Mutex<Option<Instant>>,
     /// The shim put a slice in RTTY for sound-card RTTY, and the radio has not been seen out of
