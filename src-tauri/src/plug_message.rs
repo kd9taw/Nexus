@@ -17,7 +17,8 @@
 //! (`tempo_client::classes`), and the event does not cross to another computer.
 //!
 //! ⛔ **No port is opened here**, by the thread or by a command: opening one can raise a line that
-//! keys a transmitter. Everything is read from the system's list of devices.
+//! keys a transmitter. Everything is read from the system's list of devices, by
+//! `plugwatch::usb_ports`: the list the rest of Nexus reads can open a port on Linux.
 
 use std::path::Path;
 
@@ -149,7 +150,7 @@ fn after_unplugging(mut answers: Vec<Answer>, ports: &[UsbPort]) -> Vec<Answer> 
 #[cfg(feature = "radio")]
 pub(crate) fn watch(app: tauri::AppHandle) {
     use tauri::Emitter;
-    use tempo_audio::{plugwatch, ports::available_usb_ports};
+    use tempo_audio::plugwatch;
     if crate::bound_radio_id().is_some() {
         return;
     }
@@ -164,10 +165,10 @@ pub(crate) fn watch(app: tauri::AppHandle) {
     };
     let run = move || {
         let mut notice = plugwatch::PlugNotice::new();
-        let mut last = available_usb_ports();
+        let mut last = plugwatch::usb_ports();
         forget_unplugged(&last);
         loop {
-            let change = plugwatch::next_change(|d| notice.wait(d), available_usb_ports, &last);
+            let change = plugwatch::next_change(|d| notice.wait(d), plugwatch::usb_ports, &last);
             if let Some(now) = change {
                 forget_unplugged(&now);
                 last = now;
@@ -188,8 +189,8 @@ pub(crate) fn new_usb_devices(state: State<'_, SharedEngine>) -> Vec<DetectedRig
         if crate::bound_radio_id().is_some() {
             return Vec::new();
         }
-        let ports = tempo_audio::ports::available_usb_ports();
-        let present = tempo_audio::ports::present_ports();
+        let ports = tempo_audio::plugwatch::usb_ports();
+        let present = tempo_audio::plugwatch::present(&ports);
         let settings = engine_lock(&state).settings().clone();
         let answers = {
             let _held = keep();
@@ -221,8 +222,8 @@ pub(crate) fn answer_usb_devices(
 ) -> Result<(), String> {
     #[cfg(feature = "radio")]
     {
-        let here = tempo_audio::ports::available_usb_ports();
-        let present = tempo_audio::ports::present_ports();
+        let here = tempo_audio::plugwatch::usb_ports();
+        let present = tempo_audio::plugwatch::present(&here);
         let settings = engine_lock(&state).settings().clone();
         let _held = keep();
         let dir = crate::config_dir();
@@ -450,25 +451,49 @@ mod tests {
     }
 
     /// ⛔ NO PORT IS OPENED: no call that opens one, or that starts a program that does, is written
-    /// in this file or in the watcher's, for any system. (That the reading of the list opens none
-    /// is measured in `tempo_audio::plugwatch`.)
+    /// in this file or in the watcher's, for any system. A file is read, and the library's list
+    /// asked for, in the places named here alone, once each. (That the reading of the list opens
+    /// none is measured in `tempo_audio::plugwatch`.)
     #[test]
     fn no_call_that_opens_a_port_is_written_here() {
         let ours = include_str!("plug_message.rs");
         let watcher = include_str!("../../crates/tempo-audio/src/plugwatch.rs");
         let openers = [
             "serialport::",
-            "File::open",
-            "OpenOptions",
-            "CreateFile",
+            "available_",
+            "present_ports",
+            "File",
+            "fs::",
+            "Options",
             "libc::open",
             "rigctld",
             "port_prober",
             "open_native",
             "Command",
         ];
-        for (what, src) in [("plug_message.rs", ours), ("plugwatch.rs", watcher)] {
+        let ours_may = [
+            "std::fs::read(dir.join(FILE))",
+            "std::fs::remove_file(crate::config_dir().join(FILE))",
+        ];
+        let watcher_may = [
+            "std::fs::read_dir(dev)",
+            "std::fs::read_dir(class_tty)",
+            "std::fs::read_to_string(dir.join(file))",
+            "#[cfg(not(target_os = \"linux\"))]\npub fn usb_ports() -> Vec<UsbPort> {\n    \
+             crate::ports::available_usb_ports()",
+            "crate::ports::present_ports()",
+        ];
+        for (what, src, may) in [
+            ("plug_message.rs", ours, &ours_may[..]),
+            ("plugwatch.rs", watcher, &watcher_may[..]),
+        ] {
+            let src = src.replace("\r\n", "\n");
             let (code, _) = src.split_once("mod tests {").expect("tests stand last");
+            let mut code = code.to_string();
+            for m in may {
+                assert!(code.contains(m), "{what} no longer has {m}");
+                code = code.replacen(m, "", 1);
+            }
             for o in openers {
                 assert!(!code.contains(o), "{what} has {o}");
             }

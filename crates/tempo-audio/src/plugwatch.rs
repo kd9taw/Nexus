@@ -13,9 +13,15 @@
 //! [`SETTLE`] without a further notice ([`next_change`]): a radio arrives in pieces (its hub, its
 //! ports, its sound card).
 //!
-//! ⛔ Nothing here opens a port. Opening one can raise a line that keys a transmitter.
+//! ⛔ Nothing here opens a port. Opening one can raise a line that keys a transmitter. So on Linux
+//! the list is read here ([`usb_ports`]): the library's own list opens every port whose driver is
+//! called `serial8250`, to see whether it is there.
 
 use std::time::Duration;
+
+use tempo_app::serial_port::PresentPort;
+
+use crate::ports::UsbPort;
 
 /// A radio has arrived when nothing more has changed for this long.
 pub const SETTLE: Duration = Duration::from_millis(1500);
@@ -55,11 +61,6 @@ impl PlugNotice {
         Self { system, names }
     }
 
-    /// Does this system tell, or are the names looked at?
-    pub fn is_told(&self) -> bool {
-        self.system.is_some()
-    }
-
     /// Wait for a change, at most `up_to` (`None`: for as long as it takes). True for a change.
     pub fn wait(&mut self, up_to: Option<Duration>) -> bool {
         if let Some(system) = &mut self.system {
@@ -74,6 +75,85 @@ impl PlugNotice {
         self.names = now;
         changed
     }
+}
+
+/// The USB serial ports here now, read without opening one.
+#[cfg(not(target_os = "linux"))]
+pub fn usb_ports() -> Vec<UsbPort> {
+    crate::ports::available_usb_ports()
+}
+
+/// `ports` as a saved port is looked for among them.
+#[cfg(not(target_os = "linux"))]
+pub fn present(_ports: &[UsbPort]) -> Vec<PresentPort> {
+    // Not made from `ports`: Windows cuts an Icom's serial number, and the saved one is cut too.
+    crate::ports::present_ports()
+}
+
+/// The USB serial ports here now, read from what the kernel says of them in `/sys`.
+#[cfg(target_os = "linux")]
+pub fn usb_ports() -> Vec<UsbPort> {
+    usb_ports_in(std::path::Path::new("/sys/class/tty"))
+}
+
+/// `ports` as a saved port is looked for among them.
+#[cfg(target_os = "linux")]
+pub fn present(ports: &[UsbPort]) -> Vec<PresentPort> {
+    let of = |p: &UsbPort| PresentPort {
+        name: p.port_name.clone(),
+        identity: Some(tempo_app::serial_port::PortIdentity {
+            vid: p.vid,
+            pid: p.pid,
+            serial: p.serial.clone(),
+            product: tempo_app::serial_port::normalized_product(&p.product),
+            interface: p.interface,
+        }),
+    };
+    ports.iter().map(of).collect()
+}
+
+/// In the order of the devices, so the ports of one stand together. The texts are written as the
+/// list everywhere else has them from udev (its `usb_id`): a radio already set up is known by them.
+#[cfg(target_os = "linux")]
+fn usb_ports_in(class_tty: &std::path::Path) -> Vec<UsbPort> {
+    let text = |dir: &std::path::Path, file: &str| {
+        let text = std::fs::read_to_string(dir.join(file)).ok()?;
+        Some(text.trim().to_string())
+    };
+    let mut found = Vec::new();
+    for tty in std::fs::read_dir(class_tty).into_iter().flatten().flatten() {
+        let port = || {
+            let at = tty.path().join("device").canonicalize().ok()?;
+            let interface = (at.ancestors()).find(|d| d.join("bInterfaceNumber").exists())?;
+            let device = interface.parent()?;
+            let (vid, pid) = (text(device, "idVendor")?, text(device, "idProduct")?);
+            let port = UsbPort {
+                port_name: format!("/dev/{}", tty.file_name().to_str()?),
+                vid: u16::from_str_radix(&vid, 16).ok()?,
+                pid: u16::from_str_radix(&pid, 16).ok()?,
+                product: text(device, "product").unwrap_or(pid).replace('_', " "),
+                manufacturer: (text(device, "manufacturer").unwrap_or(vid)).replace('_', " "),
+                serial: text(device, "serial").map_or(String::new(), |s| udev_serial(&s)),
+                interface: u8::from_str_radix(&text(interface, "bInterfaceNumber")?, 16).ok(),
+            };
+            Some((at, port))
+        };
+        found.extend(port());
+    }
+    found.sort_by(|a, b| a.0.cmp(&b.0));
+    found.into_iter().map(|(_, port)| port).collect()
+}
+
+/// A USB serial number as udev writes it: one with a comma or a character that is not plain ASCII
+/// is none, and a space or anything unusual is a `_`.
+#[cfg(target_os = "linux")]
+fn udev_serial(serial: &str) -> String {
+    if !(serial.bytes()).all(|b| (0x20..0x80).contains(&b) && b != b',') {
+        return String::new();
+    }
+    let words: Vec<&str> = serial.split_whitespace().collect();
+    let plain = |c: char| c.is_ascii_alphanumeric() || "#+-.:=@_".contains(c);
+    words.join("_").replace(|c| !plain(c), "_")
 }
 
 /// The names in `/dev` that can be a serial port, sorted.
@@ -296,7 +376,10 @@ mod tests {
         std::fs::remove_file(dir.join("ttyUSB0")).unwrap();
         assert_eq!(n.wait(soon), Some(true), "it went");
         std::fs::remove_dir(&dir).unwrap();
-        assert!(PlugNotice::new().is_told(), "/dev itself can be watched");
+        assert!(
+            PlugNotice::new().system.is_some(),
+            "/dev itself can be watched"
+        );
     }
 
     /// Where the system gives no notice, the port names are looked at, and only those.
@@ -311,6 +394,95 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
         let mut looking = PlugNotice::from(None);
         assert!(!looking.wait(Some(Duration::from_millis(1))));
+    }
+
+    /// Linux' list, read from a tree laid out as `/sys` is: a radio with two ports, a modem-class
+    /// port, a cable without a serial number, and a port of the motherboard's, which is no USB one.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_lists_the_usb_ports_from_sys_as_udev_writes_them() {
+        let dir = tempfile_dir("sys");
+        let device = |at: &str, texts: &[(&str, &str)]| {
+            std::fs::create_dir_all(dir.join(at)).unwrap();
+            for (file, text) in texts {
+                std::fs::write(dir.join(at).join(file), format!("{text}\n")).unwrap();
+            }
+        };
+        let tty = |name: &str, of: &str| {
+            std::fs::create_dir_all(dir.join(of)).unwrap();
+            let entry = dir.join("class/tty").join(name);
+            std::fs::create_dir_all(&entry).unwrap();
+            std::os::unix::fs::symlink(dir.join(of), entry.join("device")).unwrap();
+        };
+        let cp2105 = "CP2105 Dual USB to UART Bridge Controller";
+        let ids = [("idVendor", "10c4"), ("idProduct", "ea70")];
+        device("usb1/1-1", &ids);
+        device("usb1/1-1", &[("product", cp2105), ("serial", "00A5B1C2")]);
+        device("usb1/1-1", &[("manufacturer", "Silicon_Labs")]);
+        device("usb1/1-1/1-1:1.0", &[("bInterfaceNumber", "00")]);
+        device("usb1/1-1/1-1:1.1", &[("bInterfaceNumber", "01")]);
+        tty("ttyUSB1", "usb1/1-1/1-1:1.0/ttyUSB1");
+        tty("ttyUSB0", "usb1/1-1/1-1:1.1/ttyUSB0");
+        device("usb1/1-2", &[("idVendor", "0c26"), ("idProduct", "0036")]);
+        device(
+            "usb1/1-2",
+            &[("product", "IC-705"), ("serial", "IC-705 12001234 A")],
+        );
+        device("usb1/1-2/1-2:1.0", &[("bInterfaceNumber", "00")]);
+        tty("ttyACM0", "usb1/1-2/1-2:1.0");
+        device("usb1/1-3", &[("idVendor", "1a86"), ("idProduct", "7523")]);
+        device("usb1/1-3/1-3:1.0", &[("bInterfaceNumber", "00")]);
+        tty("ttyUSB2", "usb1/1-3/1-3:1.0/ttyUSB2");
+        tty("ttyS0", "platform/serial8250");
+        std::fs::create_dir_all(dir.join("class/tty/tty0")).unwrap();
+
+        let ports = usb_ports_in(&dir.join("class/tty"));
+        std::fs::remove_dir_all(&dir).unwrap();
+        let port = |name: &str, (vid, pid), product: &str, maker: &str, serial: &str, i| UsbPort {
+            port_name: name.into(),
+            vid,
+            pid,
+            product: product.into(),
+            manufacturer: maker.into(),
+            serial: serial.into(),
+            interface: Some(i),
+        };
+        let (yaesu, icom) = ((0x10C4, 0xEA70), (0x0C26, 0x0036));
+        let want = [
+            port("/dev/ttyUSB1", yaesu, cp2105, "Silicon Labs", "00A5B1C2", 0),
+            port("/dev/ttyUSB0", yaesu, cp2105, "Silicon Labs", "00A5B1C2", 1),
+            port(
+                "/dev/ttyACM0",
+                icom,
+                "IC-705",
+                "0c26",
+                "IC-705_12001234_A",
+                0,
+            ),
+            port("/dev/ttyUSB2", (0x1A86, 0x7523), "7523", "1a86", "", 0),
+        ];
+        assert_eq!(ports, want);
+        // As udev gave it when the operator saved it: the same device.
+        let saved = tempo_app::serial_port::PortIdentity {
+            vid: 0x0C26,
+            pid: 0x0036,
+            serial: "IC-705_12001234_A".into(),
+            product: "IC-705".into(),
+            interface: Some(0),
+        };
+        let here = tempo_app::serial_port::refind(&saved, &present(&ports));
+        assert_eq!(
+            here,
+            tempo_app::serial_port::Refound::At("/dev/ttyACM0".into())
+        );
+        for (raw, udev) in [
+            ("  AB  C1 ", "AB_C1"),
+            ("A/B(1)", "A_B_1_"),
+            ("A,1", ""),
+            ("Ä1", ""),
+        ] {
+            assert_eq!(udev_serial(raw), udev, "{raw:?}");
+        }
     }
 
     /// ⛔ NO PORT IS OPENED. Everything that is read between the notice and the message, over the
@@ -350,8 +522,8 @@ mod tests {
             for n in &mut notices {
                 n.wait(Some(Duration::from_millis(5)));
             }
-            let ports = crate::ports::available_usb_ports();
-            crate::ports::present_ports();
+            let ports = usb_ports();
+            present(&ports);
             crate::usbrig::usb_devices(&ports);
             crate::usbrig::detect_rigs(&ports, &[], &[], crate::usbrig::current_os());
         });
