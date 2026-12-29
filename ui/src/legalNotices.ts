@@ -10,8 +10,8 @@ export const COPYRIGHT = 'Copyright (C) 2026 KD9TAW'
 
 /** Section 5a: that the work was modified, by whom, and when. */
 export const MODIFIED_WORK =
-  'Nexus is a modified work built on WSJT-X. KD9TAW took modem code from WSJT-X, changed it and built it ' +
-  'into Nexus in 2026. Nexus is a separate program, not a release of WSJT-X.'
+  'Nexus is a modified work built on WSJT-X. Its modem is built from WSJT-X source code, modified by KD9TAW ' +
+  'in 2026. Nexus is a separate program, not a release of WSJT-X.'
 
 /** WSJT-X 3.0.2, Help ▸ Copyright Notice (widgets/mainwindow.cpp), word for word, as NOTICE carries it. */
 export const WSJTX_NOTICE =

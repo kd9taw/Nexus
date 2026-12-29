@@ -18,7 +18,9 @@ describe('the legal notices', () => {
     expect(NOTICE).toContain('GNU General Public License, version 3')
     expect(MAY_CONVEY).toContain(`${LICENSE_NAME}, version 3.`)
     expect(MAY_CONVEY).not.toMatch(/later/)
-    expect(MODIFIED_WORK).toContain('modified work built on WSJT-X')
+    // Section 5a: that it was modified, by whom and when.
+    expect(MODIFIED_WORK).toBe('Nexus is a modified work built on WSJT-X. Its modem is built from WSJT-X source code, modified by KD9TAW in 2026. ' +
+      'Nexus is a separate program, not a release of WSJT-X.')
     expect(NO_WARRANTY).toContain('NO WARRANTY')
   })
 
