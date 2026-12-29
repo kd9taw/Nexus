@@ -2,7 +2,7 @@
 
 Answers for new operators and for hams evaluating Nexus against the tools they
 already run. **Nexus left beta at 1.0.0**: the FT8/FT4 core is production-grade
-and verified against WSJT-X behaviour, and where a number still comes from the bench
+and verified against WSJT-X behavior, and where a number still comes from the bench
 rather than the air these answers say so. Field reports are still what closes those
 gaps.
 
@@ -13,7 +13,7 @@ gaps.
 ### Is this a WSJT-X replacement?
 
 For **FT8 and FT4 operating**, that is the goal. The sequencer is built to WSJT-X's
-behaviour and verified against a 207-row parity matrix, and Nexus adds things stock
+behavior and verified against a 207-row parity matrix, and Nexus adds things stock
 WSJT-X doesn't have — country and worked-before flags on every decode, one-click
 "work it" that jumps band/mode/frequency together, and a Needed board that ranks the
 stations on the air by what they are worth to *your* log.
@@ -54,7 +54,7 @@ The modes work on the air: first TempoFast decode 2026-07-21, first two-station 
 on 6 m 2026-07-26. The **numbers** come from AWGN and Rayleigh-fading bench sweeps,
 re-checked in the test suite and the Windows cross-build, rather than from the air.
 Decode-rate-versus-SNR on real bands is the project's #1 remaining gate, and on-air
-reports are what close it. Every dB figure Nexus publishes is labelled "simulated" for
+reports are what close it. Every dB figure Nexus publishes is labeled "simulated" for
 exactly this reason.
 
 ### How do I help close that gap?
@@ -193,7 +193,7 @@ The default license class is **Open** (no lockout), so Nexus does not restrict t
 install. The lockout enforces US FCC Part 97 Region 2 sub-band rules only (Technician / General /
 Amateur Extra segments and the grandfathered Novice and Advanced ones, including the 2026 60 m
 subband; transmitter power limits are not checked). Non-US operators should leave the class set to
-Open. No other national band plans are modelled.
+Open. No other national band plans are modeled.
 
 ### How does "Detect my radio" work?
 
@@ -232,7 +232,7 @@ Yes, once you turn on **WSJT-X UDP API** in Settings ▸ Other programs ▸ WSJT
 else needs setting. Nexus then sends the standard WSJT-X UDP datagrams (Decode, Status,
 QsoLogged, LoggedADIF, Heartbeat) and accepts HaltTx, Clear, Replay, Location,
 HighlightCallsign, FreeText and Reply. During Field Day the Status message sets
-`special_op = 3`, so JTAlert and GridTracker switch to their Field Day behaviour.
+`special_op = 3`, so JTAlert and GridTracker switch to their Field Day behavior.
 
 ### Can I keep my existing logger (N1MM+, HRD, Log4OM)?
 
