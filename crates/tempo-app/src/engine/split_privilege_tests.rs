@@ -791,3 +791,135 @@ fn a_split_asked_for_as_the_key_went_down_waits_and_a_qsy_drops_it() {
     e.hold_split_changes(false);
     assert_ne!(e.take_split_request(), Some(Some(14.342)));
 }
+
+/// A split at 0 MHz or below is no frequency: refused for every licence class, Open included, whose
+/// privileges ask nothing, and from every source (a press, a digit, a spot).
+#[test]
+fn a_split_at_or_below_zero_is_refused_for_every_class() {
+    for class in [
+        LicenseClass::Extra,
+        LicenseClass::General,
+        LicenseClass::Technician,
+        LicenseClass::Open,
+    ] {
+        let mut e = station();
+        e.settings.license_class = class;
+        e.set_frequency(0.5, "", "USB");
+        let _ = e.take_split_request();
+        for mhz in [0.0, -0.5, 0.000_000_4, f64::NAN, f64::INFINITY] {
+            assert!(
+                e.request_operator_split(Some(mhz)).is_err(),
+                "{class:?} {mhz}"
+            );
+            assert_eq!(e.split_tx_mhz(), None, "{class:?} {mhz}");
+            assert_eq!(e.take_split_request(), None, "{class:?} {mhz}");
+        }
+        e.work_spot_split("phone", 0.004, "", Some(-5.0));
+        assert_eq!(e.split_tx_mhz(), None, "{class:?}: a spot's own split");
+    }
+    // The control: the same press on a frequency goes through.
+    let mut e = station();
+    e.settings.license_class = LicenseClass::Open;
+    assert!(e.request_operator_split(Some(0.5)).is_ok());
+}
+
+/// ON A PASS WHOSE UPLINK NEXUS STEERS, NO PRESS MOVES IT: not a digit of VFO B, not Split +/-. The
+/// uplink is known by its exact frequency, so any other one is an ordinary split: 10 Hz took an
+/// IC-9700's transmitter from the Sub VFO in LSB to VFO B in USB, and nothing said so. The buttons
+/// count from the receive dial, so theirs landed on the downlink's band.
+#[test]
+fn no_press_moves_an_uplink_nexus_steers() {
+    use super::tx_gate_table::{loop_applies_sat_split, sat_pass, RS44};
+    let mut e = sat_pass(3081, "general", "phone", RS44);
+    let on_the_uplink = |e: &Engine, when: &str| {
+        let hz = (e.split_tx_mhz().unwrap() * 1e6).round() as u64;
+        assert_eq!(
+            e.sat_split_tx_vfo(hz, SatCatBackend::NativeCiv),
+            Ok("Sub"),
+            "{when}"
+        );
+        assert_eq!(
+            e.sat_tx_mode_for_split(hz).as_deref(),
+            Some("LSB"),
+            "{when}"
+        );
+    };
+    // Picked, the bird not up yet; then up and corrected.
+    for when in ["picked", "corrected"] {
+        if when == "corrected" {
+            e.set_sat_pass_engaged(true);
+            assert!(e.sat_doppler_tick(5.0, 2_000_000, false).is_some());
+        }
+        assert_eq!(
+            loop_applies_sat_split(&mut e, SatCatBackend::NativeCiv),
+            Some("Sub")
+        );
+        let _ = e.take_split_request();
+        on_the_uplink(&e, when);
+        assert!(
+            e.snapshot().radio.split_uplink_steered,
+            "{when}: the screen is told"
+        );
+        let up = e.split_tx_mhz().unwrap();
+        let dial = e.settings.dial_mhz;
+        for tx in [up + 1e-5, up - 1e-5, up + 1e-3, dial - 0.09, dial + 0.006] {
+            assert_eq!(
+                e.request_operator_split(Some(tx)),
+                Err(SPLIT_STEERED.to_string()),
+                "{when} {tx}"
+            );
+            assert_eq!(
+                e.take_split_request(),
+                None,
+                "{when} {tx}: nothing is queued"
+            );
+            on_the_uplink(&e, when);
+        }
+    }
+    // Moved off the uplink during the pass by something else, even onto the downlink's band: Nexus
+    // still steers it, so still no press.
+    let up = e.split_tx_mhz().unwrap();
+    for off in [up + 0.001, 435.64] {
+        e.request_split(Some(off));
+        assert!(e.snapshot().radio.split_uplink_steered);
+        assert_eq!(
+            e.request_operator_split(Some(up)),
+            Err(SPLIT_STEERED.to_string())
+        );
+    }
+    // Split off is never refused.
+    assert_eq!(e.request_operator_split(None), Ok(()));
+    assert_eq!(e.take_split_request(), Some(None));
+    e.request_split(Some(up));
+    // The hold given back: an ordinary split, and an ordinary step.
+    e.set_sat_transponder(None);
+    let _ = e.take_split_request();
+    assert!(!e.snapshot().radio.split_uplink_steered);
+    assert!(e.request_operator_split(Some(up)).is_ok());
+}
+
+/// The other direction: where Nexus does not steer the uplink, a press goes through.
+#[test]
+fn a_press_goes_through_where_nexus_steers_no_uplink() {
+    use super::tx_gate_table::{sat_pass, RS44};
+    let steps = |e: &mut Engine, tx: f64, what: &str| {
+        let _ = e.take_split_request();
+        assert!(!e.snapshot().radio.split_uplink_steered, "{what}");
+        assert_eq!(e.request_operator_split(Some(tx)), Ok(()), "{what}");
+        assert_eq!(e.take_split_request(), Some(Some(tx)), "{what}");
+    };
+    let mut e = station();
+    e.request_operator_split(Some(14.345)).unwrap();
+    steps(&mut e, 14.344, "no pass");
+    // A bird picked for later, and the operator on 20 m meanwhile.
+    let mut e = sat_pass(3081, "extra", "phone", RS44);
+    e.set_frequency(14.2, "20m", "USB");
+    e.request_operator_split(Some(14.205)).unwrap();
+    steps(&mut e, 14.206, "20 m before the pass");
+    // The operator steers the uplink by hand: Doppler correction is off.
+    let mut e = sat_pass(3081, "general", "phone", RS44);
+    e.settings.sat_doppler_off = true;
+    e.set_sat_pass_engaged(true);
+    let up = e.split_tx_mhz().unwrap();
+    steps(&mut e, up + 0.001, "Doppler off");
+}

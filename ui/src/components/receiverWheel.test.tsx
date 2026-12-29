@@ -101,5 +101,5 @@ it('every wheel in the app is told whose dial it turns', () => {
       expect(m[0], f).toMatch(/\bdialOf=/)
     }
   }
-  expect([calls, maps]).toEqual([7, 3])
+  expect([calls, maps]).toEqual([8, 3])
 })

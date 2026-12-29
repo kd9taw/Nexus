@@ -121,13 +121,7 @@ impl RadioLoop {
                     return;
                 }
             };
-        let fm = matches!(target.mode(), "FM" | "PKTFM").then(|| {
-            (
-                request.settings().rptr_shift.clone(),
-                request.settings().rptr_offset_hz(),
-                request.settings().ctcss_tone_hz,
-            )
-        });
+        let fm = matches!(target.mode(), "FM" | "PKTFM").then(|| request.settings().fm_repeater());
         let prepared = (|| {
             let (hz, mode) = request.expected();
             let outgoing = Position::new(hz, mode)?;
@@ -431,7 +425,7 @@ impl RadioLoop {
             match level {
                 RadioLevel::Power => {
                     self.last_rf_power = Some(desired);
-                    engine.set_rf_power(desired);
+                    engine.carry_rf_power(desired);
                 }
                 RadioLevel::MicGain => self.last_mic_gain = Some(desired),
                 RadioLevel::NoiseReduction => self.last_nr_level = Some(desired),
@@ -457,7 +451,7 @@ impl RadioLoop {
         if let Some(power) = readback.radio().power() {
             if configuration.adopt_limited_power {
                 self.last_rf_power = Some(power);
-                engine.set_rf_power(power);
+                engine.carry_rf_power(power);
             }
             engine.observe_rig_power(power);
         }

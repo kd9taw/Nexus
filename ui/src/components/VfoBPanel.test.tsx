@@ -19,7 +19,7 @@ function panel(radio: Partial<Radio>) {
   )
   const q = (s: string) => container.querySelector(s)
   return {
-    digits: q('.radio-vfo-read')!.firstChild!.textContent,
+    digits: (q('.radio-vfo-read .readout-val') ?? q('.radio-vfo-read')!.firstChild!).textContent,
     off: q('.radio-vfo-read')!.hasAttribute('data-off'),
     title: q('.radio-vfo-read')!.getAttribute('title'),
     tags: [...container.querySelectorAll('.radio-vfo-tag')].map((e) => e.textContent),

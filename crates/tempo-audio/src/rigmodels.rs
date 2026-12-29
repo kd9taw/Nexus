@@ -1272,6 +1272,17 @@ pub(crate) fn raw_alc_query(model: u32) -> Option<&'static str> {
     matches!(model, FT991 | FT710 | FTDX10 | FT450 | FT450D | FTX1).then_some("RM4;")
 }
 
+/// Whether the radio brings a band's or a mode's old power and microphone gain back when either
+/// changes, and Nexus sends its own again (`crate::level_hold`, #707).
+///
+/// The FT-991/991A alone (Hamlib 1035), on its operator's report. Other radios keep a power per band
+/// too, and on many of them the operator wants it (less drive for the amplifier on 6 m): adding one
+/// here makes Nexus's slider win over it, which is the maintainer's decision, model by model.
+#[cfg_attr(not(feature = "device"), allow(dead_code))] // caller lives in service.rs (device)
+pub(crate) fn puts_old_levels_back(model: u32) -> bool {
+    model == 1035
+}
+
 /// `RIG_MODEL_FT450` and `RIG_MODEL_FT450D` in Hamlib's `include/hamlib/riglist.h`.
 const FT450: u32 = 1027;
 const FT450D: u32 = 1046;

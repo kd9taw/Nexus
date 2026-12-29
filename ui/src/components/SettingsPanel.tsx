@@ -671,6 +671,7 @@ export function radioPatch(s: Partial<RadioProfilePatch>): RadioProfilePatch {
     sstvHoldDataSubmode: s.sstvHoldDataSubmode ?? false,
     aprsDataFm: s.aprsDataFm ?? false,
     logStationPowerWithAmp: s.logStationPowerWithAmp ?? false,
+    keepSetPower: s.keepSetPower ?? false,
     pcMic: s.pcMic ?? false,
     pcMicDevice: s.pcMicDevice ?? '',
     pcMicGainDb: s.pcMicGainDb ?? 0,
@@ -2099,6 +2100,8 @@ export function SettingsPanel({
         const num = raw === '' ? 0 : Number(raw)
         return { ...prev, [key]: Number.isNaN(num) ? (prev[key] as number) : num }
       }
+      // Set by hand: no longer a memory's, whose shift ends with its band.
+      if (key === 'rptrShift') return { ...prev, rptrShift: raw, rptrMemoryMhz: 0 }
       return { ...prev, [key]: raw }
     })
   }
@@ -6788,6 +6791,7 @@ export function SettingsPanel({
               locked={locked}
               setAtStation={setAtStation}
               thisRadio={thisRadio}
+              savedRigModel={savedRef.current?.rigModel}
               goTo={goTo}
               parsecPresence={parsecPresence}
               freedv={freedv}

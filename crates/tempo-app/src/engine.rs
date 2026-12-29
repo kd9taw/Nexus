@@ -240,6 +240,10 @@ pub mod remote_transmit;
 /// Stop and disarming never touched.
 #[cfg(test)]
 mod remote_transmit_hold_tests;
+/// A repeater's shift and tone end with its band, and come back with its frequency.
+mod repeater_kept;
+#[cfg(test)]
+mod repeater_kept_tests;
 /// A logger's UDP Reply arms TX only when it works the station it names.
 #[cfg(test)]
 mod reply_arms_tests;
@@ -250,6 +254,13 @@ mod restore_session_tests;
 pub mod rtty_air;
 #[cfg(test)]
 mod rtty_sideband_tests;
+mod sat_pick;
+/// SPLIT on, SPLIT off and the steps between, with a satellite held.
+#[cfg(test)]
+mod sat_split_tests;
+mod sat_uplink_lock;
+#[cfg(test)]
+mod sat_uplink_lock_tests;
 /// Which settings a save may change without dropping what waits to be sent.
 mod settings_save;
 #[cfg(test)]
@@ -349,6 +360,10 @@ mod unchecked_decode_tests;
 pub mod vfo_b;
 mod vfo_b_lock;
 pub use radio_requests::XitAnswer;
+pub use repeater_kept::LeftRepeater;
+use repeater_kept::Moved;
+pub use sat_pick::{SatPick, CAT_WENT_DOWN as SAT_PICK_CAT_WENT_DOWN};
+use sat_uplink_lock::UplinkRefusedBy;
 pub use vfo_b_lock::{SplitFromA, VfoSelect};
 /// A spot worked from afar arms nothing at the shack, and its hint says where it came from.
 #[cfg(test)]
@@ -2402,7 +2417,7 @@ pub const MAIN_SUB_HAMLIB_REFUSAL: &str =
 /// them would fire on 5 W of a 100 W radio, which is somebody's deliberate QRP.
 /// `the_zero_power_threshold_is_below_almost_every_rigs_own_floor_and_must_stay_there` holds
 /// the measurement and fails if this moves.
-const ZERO_RF_POWER: f32 = 0.005;
+pub const ZERO_RF_POWER: f32 = 0.005;
 
 /// #529: the most contacts the TCP ADIF output holds for a logger that is not there, as HRD's
 /// queue: past it the oldest goes.
@@ -2681,6 +2696,10 @@ enum TxDialUnknown {
     /// The split behind VFO A is not confirmed.
     SplitBehindA,
     MemoryChannel,
+    /// The held satellite's uplink is not on the radio ([`Engine::sat_uplink_missing`]).
+    SatUplink,
+    /// …because the radio, or Nexus for it, refused that uplink: SPLIT on only asks for it again.
+    SatUplinkRefused,
 }
 /// The TX lock of a B press the radio has not confirmed ([`vfo_b_lock`]), at a press.
 const VFO_B_LOCKED: &str = "TX locked — you pressed B, and the radio has not confirmed that it \
@@ -2702,10 +2721,54 @@ const SPLIT_BEHIND_A_LOCKED: &str =
      Nexus to set the split again.";
 const REFUSED_SPLIT_BEHIND_A: &str = "Not sent: Nexus is setting the split, and the radio has not \
      confirmed it yet. Send it again when the TX lock is off.";
+/// The held satellite's uplink is not on the radio ([`sat_uplink_lock`]), and nobody refused it: with
+/// every way out.
+const SAT_UPLINK_LOCKED: &str =
+    "TX locked — this satellite's uplink is not set on the radio, so you would \
+     transmit on the wrong frequency, usually its downlink. Turn SPLIT on to set \
+     the uplink, let the satellite go, or tune away from it. If you set the uplink \
+     on the radio yourself, set VFO mapping to “Downlink only”. That applies to all \
+     your radios.";
+const REFUSED_SAT_UPLINK: &str =
+    "Not sent: this satellite's uplink is not set on the radio, so it would have \
+     gone out on the wrong frequency, usually its downlink. Turn SPLIT on to set \
+     the uplink, then send it again.";
+/// …and the radio, or Nexus for it, refused that uplink: SPLIT on is no way out then, and is not named
+/// as one.
+const SAT_UPLINK_REFUSED_LOCKED: &str =
+    "TX locked — the radio did not take this satellite's uplink, so you would \
+     transmit on the wrong frequency, usually its downlink. Let the satellite go, \
+     or tune away from it. SPLIT on only tries the uplink again. If you set the \
+     uplink on the radio yourself, set VFO mapping to “Downlink only”. That applies \
+     to all your radios. If transmit stays locked then, read the CAT status.";
+const REFUSED_SAT_UPLINK_REFUSED: &str =
+    "Not sent: the radio did not take this satellite's uplink, so it would have \
+     gone out on the wrong frequency, usually its downlink. Let the satellite go, \
+     or tune away from it, then send it again.";
 /// The operator's split press that would put the transmitter outside the licence
 /// ([`Engine::request_operator_split`]).
 pub const SPLIT_REFUSED_PRIVILEGES: &str =
     "Split not set: that transmit frequency is outside your license privileges.";
+/// The operator's split press refused because Nexus steers that split
+/// ([`Engine::request_operator_split`]). A code: the screen says it in the operator's language.
+pub const SPLIT_STEERED: &str = "splitSteered";
+/// Why SPLIT on is refused with a satellite held of which Nexus knows no uplink: the split it asks
+/// for would be on the downlink. A code, as [`SPLIT_STEERED`].
+pub const SPLIT_NO_UPLINK: &str = "splitNoUplink";
+/// A step of a VFO B digit that came too late: split is off by now, or the radio transmits. Nothing
+/// is sent, and the screen says nothing. A code, as [`SPLIT_STEERED`].
+pub const SPLIT_STEP_DROPPED: &str = "splitStepDropped";
+
+/// What the operator pressed to ask for a split ([`Engine::request_operator_split_by`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SplitBy {
+    /// SPLIT itself, on or off.
+    Toggle,
+    /// SPLIT − or +.
+    Button,
+    /// A digit of VFO B.
+    Digit,
+}
 
 /// The acknowledged split the radio is on ([`Engine::split_standing`]): the TX dial, the receiver
 /// it rides, and whether it was the satellite's own uplink, as the acknowledgement recorded them.
@@ -2714,6 +2777,8 @@ struct StandingSplit {
     hz: u64,
     rx: crate::dualrx::ReceiverId,
     sat_uplink_acked_hz: Option<u64>,
+    /// [`Engine::sat_hold`] when the rig acknowledged it: which bird's uplink it was.
+    sat_hold: u64,
     /// [`Engine::split_qsy_gen`] when the rig acknowledged it: a QSY since then returned the
     /// split to simplex, and a keyed refusal of the request that replaced that return gives the
     /// return back ([`Engine::split_refused_while_keyed`]). A count, never the dial: a Doppler
@@ -2776,6 +2841,8 @@ impl<'a> ProposedSplit<'a> {
         // …and the memory channel, which would refuse any split in the licence's name: the key
         // itself stays locked by it.
         let on_memory = std::mem::take(&mut engine.observed_on_memory);
+        // …and the satellite's missing uplink, for the same reason: a split the radio takes ends it.
+        engine.split_proposed = true;
         engine.tx_split_confirmed_hz = Some(tx_hz);
         engine.tx_split_confirmed_rx = rx;
         engine.sat_uplink_acked_hz = engine.sat_uplink_acked_for(tx_hz);
@@ -2806,6 +2873,7 @@ impl Drop for ProposedSplit<'_> {
             e.sub_selected,
         ) = self.held;
         e.observed_on_memory = self.on_memory;
+        e.split_proposed = false;
     }
 }
 const CW_ARMED_CW_PRIVILEGES: &str =
@@ -4918,6 +4986,17 @@ pub enum KeyAsked {
     Program,
 }
 
+/// A press a hand or a program holds now, as it was made ([`Engine::held_presses`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HeldPress {
+    /// [`KeyAsked::Ptt`], [`KeyAsked::Tune`] or one of the microphones' overs.
+    pub key: KeyAsked,
+    /// Which press of that kind it is.
+    pub nth: u64,
+    /// When it was made.
+    pub at: Instant,
+}
+
 /// What dropped a PTT press the operator still holds ([`Engine::drop_held_ptt`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum PttDropped {
@@ -5008,8 +5087,9 @@ pub enum RetuneDropped {
     ReceiverUnsaid,
 }
 
-/// Phone's mode, the repeater shift, its offset override (Hz) and the CTCSS tone, from Settings.
-type FmSettings = (String, String, i64, f32);
+/// Phone's mode, the repeater shift, its offset override (Hz), the CTCSS tone and the memory they
+/// came from (MHz), from Settings.
+type FmSettings = (String, String, i64, f32, f64);
 
 /// What a retune replaced besides the dial ([`Engine::note_before_retune`]).
 #[derive(Debug)]
@@ -5088,6 +5168,7 @@ struct SplitBefore {
     qsy_gen: u64,
     standing: Option<StandingSplit>,
     unknown: bool,
+    sat_uplink_owed: bool,
 }
 
 /// ⛔ NO IF SHIFT AND NO CONTOUR IN A DATA MODE, by the width's rule
@@ -5333,8 +5414,9 @@ pub struct Engine {
     /// [`Engine::poll_tx`] suppresses normal slot TX (the radio loop plays a
     /// continuous carrier instead).
     tuning: bool,
-    /// How many times Tune has gone on, whoever pressed it ([`Self::tune_presses`]).
+    /// How many times Tune has gone on, whoever pressed it ([`Self::tune_presses`]), and when last.
     tune_presses: u64,
+    tune_pressed_at: Instant,
     /// Whether the transmit watchdog has tripped (auto-halted TX).
     tx_watchdog: bool,
     /// The over on the air, or the last one sent: WSJT-X's `m_currentMessage`, the Tx Message
@@ -5981,6 +6063,8 @@ pub struct Engine {
     mic_feed: Option<crate::mic::MicFeed>,
     /// The presence permit the over armed under: G5 is "presence, for THIS over".
     mic_presence: Option<crate::remote_control::transmit::TransmitPermit>,
+    /// When that over was armed.
+    mic_armed_at: Option<Instant>,
     /// One-shot microphone abort: the loop flushes the output ring + unkeys, then clears it.
     mic_abort: bool,
     /// Why the next drop of the over happens, when a caller knows better than "a stop".
@@ -6046,8 +6130,12 @@ pub struct Engine {
     /// Always false with no hold — releasing the transponder ends the pass by
     /// definition.
     sat_pass_engaged: bool,
-    /// The row the pass ENGAGED on: `(row index, the transponder as it stood at
-    /// engage)`. `None` outside an engaged pass.
+    /// The row the pass ENGAGED on: `("BIRD|description", row index, the transponder
+    /// as it stood at engage)`. `None` outside an engaged pass.
+    ///
+    /// ⛔ THE LABEL IS PART OF WHICH ROW IT IS. Compared by the index alone, another
+    /// bird picked on the same row (0, as a rule) kept this one's frequencies under
+    /// its own name, and the next key went out on the old bird's uplink.
     ///
     /// ⚠️ Why the frequencies are carried and not just the index. The index is a
     /// position in the SatNOGS transmitter list for this bird, and that list is
@@ -6057,7 +6145,7 @@ pub struct Engine {
     /// 145.200 and 144.490 against the same 145.800 downlink — that is what put
     /// two uplinks on the split TX dial a second apart mid-pass (CI-V capture,
     /// 2026-08-16). Pinning the VALUES is what makes the row stand.
-    sat_row_pin: Option<(usize, tempo_core::doppler::Transponder)>,
+    sat_row_pin: Option<(String, usize, tempo_core::doppler::Transponder)>,
     /// The bird's OTHER documented uplink centres (Hz) — every row of the same
     /// satellite except the one held. Set by the command layer right after
     /// [`Engine::set_sat_transponder`] (which clears it, so a stale list can
@@ -6135,6 +6223,13 @@ pub struct Engine {
     /// The radio loop's word that the radio is transmitting and takes no split change until it stops
     /// ([`Self::hold_split_changes`]).
     split_changes_held: bool,
+    /// The radio loop's word that the radio is transmitting ([`Self::hold_sat_picks`]); `None`: no
+    /// loop has ticked.
+    sat_picks_held: Option<bool>,
+    /// …and the loop's clock when it said so.
+    sat_picks_told_ms: Option<u64>,
+    /// The bird picked meanwhile ([`sat_pick`]).
+    sat_pick_waiting: Option<SatPick>,
     /// The last split asked for meanwhile, with [`Self::split_qsy_gen`] when it was: a QSY since
     /// then is the newer change, and drops it.
     split_held: Option<(Option<f64>, u64)>,
@@ -6218,11 +6313,27 @@ pub struct Engine {
     /// ([`TxFreqVerdict::SplitUnverified`]) until a split write settles it. A QSY sends `S 0`
     /// again for it.
     split_unknown: bool,
+    /// A split is being judged before it is written ([`ProposedSplit`]).
+    split_proposed: bool,
+    /// The radio or Nexus refused the uplink of the bird held, and it has not been taken since
+    /// ([`Self::sat_uplink_to_ask_again`]).
+    sat_uplink_refused: Option<UplinkRefusedBy>,
+    /// The uplink of the bird held goes out once the split off ahead of it is answered
+    /// ([`Self::ask_sat_uplink`]).
+    sat_uplink_owed: bool,
+    /// …missing, for Nexus cannot put it on this radio, but the radio says that it is in satellite
+    /// mode: the operator set the uplink on its Sub band ([`Self::observe_satellite_mode`]).
+    sat_mode_by_hand: bool,
+    /// Counts the transponders held, so that a split still on the radio is not taken for the uplink
+    /// of the bird held now ([`StandingSplit::sat_hold`]).
+    sat_hold: u64,
     /// The radios Nexus switched away from while a split of its own stood on them, was asked of
     /// them, or was in doubt. Nothing turned that split off, so the radio may still transmit on
     /// it. Back on such a radio its split is unknown ([`Self::split_unknown`]) until the radio
     /// confirms split off, takes a new split, or itself reads split off.
     left_in_split: std::collections::BTreeSet<u32>,
+    /// The repeaters used and left, by their frequency.
+    repeaters: repeater_kept::KeptRepeaters,
     /// The split off waiting, or not confirmed, is only the one every radio switched to from a
     /// split is sent: this radio was in none that Nexus knows of, so a refusal of it is no split
     /// to remember in [`Self::left_in_split`]. Ends when the radio loop takes a split for it.
@@ -6297,6 +6408,9 @@ pub struct Engine {
     /// Splits pressed in Nexus and not sent, because the receiver had been changed at the radio
     /// ([`Self::drop_split_press`], [`Self::drop_retune_for_receiver`]).
     split_dropped_tick: u32,
+    /// Birds picked while the radio transmitted and refused once it stopped, and the last one with its
+    /// reason ([`Self::hold_sat_picks`]).
+    sat_pick_refused: (u32, Option<String>),
     /// Retunes not sent because the receiver had been changed at the radio
     /// ([`Self::drop_retune_for_receiver`]).
     receiver_moved_tick: u32,
@@ -6464,6 +6578,9 @@ pub struct Engine {
     manual_ptt: bool,
     /// How many presses have keyed PTT, whoever made them ([`Self::ptt_presses`]).
     ptt_presses: u64,
+    /// When the operator's PTT, and a CAT-broker client's, was pressed last.
+    ptt_pressed_at: Instant,
+    broker_pressed_at: Instant,
     /// The operator's hand is on a press the engine took, until [`Self::set_ptt`] lets go of it.
     ptt_down: bool,
     /// …and that press is over, dropped under the hand by this ([`Self::drop_held_ptt`]).
@@ -6477,6 +6594,24 @@ pub struct Engine {
     /// Desired RF output power as a 0.0–1.0 fraction; `None` = leave the rig's power
     /// alone. The radio loop applies it via `rig.set_power` when it changes.
     rf_power: Option<f32>,
+    /// `rf_power` is the radio's own level, read off it for a Tune ([`Self::adopt_rig_power`]) or at
+    /// a mode's entry, and nobody's set: never sent to another band or mode after a Tune.
+    rf_power_own: bool,
+    /// A power was set since the radio loop last looked ([`Self::take_rf_power_asked`]).
+    rf_power_asked: bool,
+    /// `rf_power` is SSTV's own, set for a picture ([`Self::set_rf_power_once`]).
+    rf_power_sstvs: bool,
+    /// The power the OPERATOR set for the radio in use ([`Self::held_rf_power`]).
+    rf_power_held: Option<f32>,
+    /// The radio in use is one changed to, and has not read its power out yet: until it has, a
+    /// mode's limit is not a reason to send it one ([`Self::note_radio_change`]).
+    rf_power_unread: bool,
+    /// The Tune power a Tune left the radio on, there being no level known to give back, and the band
+    /// and mode it did so in ([`Self::left_at_the_tune_power`]).
+    tune_left_at: Option<(f32, (String, String))>,
+    /// When a Tune last went out at the power set on the radio, one Nexus cannot set
+    /// ([`Self::tuned_at_the_radios_own_power`]).
+    tuned_unset_at: Option<Instant>,
     /// RF power as READ BACK from the rig (the knob's truth) — kept separate from
     /// the commanded `rf_power` so a 750 ms poll can never clobber a just-issued
     /// set that the radio loop hasn't applied yet.
@@ -8130,6 +8265,9 @@ pub const TUNE_TONE_HZ: f32 = 1500.0;
 /// The longest a refused Tune press during a slot over is shown beside Tune (seconds): an FT8
 /// period. The note goes sooner, with the over ([`Engine::set_tune_for`]).
 const TUNE_OVER_REFUSED_SECS: u64 = 15;
+/// How long, from its key, a Tune shorter than this is said to have gone out at the power set on the
+/// radio (seconds); a longer one for as long as it lasts ([`Engine::tuned_at_the_radios_own_power`]).
+const TUNED_UNSET_SECS: u64 = 15;
 /// Why an ATU press keys nothing while Nexus's own Flex client runs the radio's ATU and the
 /// licence allows the section's emission but not CW where the radio transmits
 /// ([`Engine::atu_tune_gate`]).
@@ -9050,6 +9188,16 @@ pub struct SatBinding {
     pub note: Option<String>,
 }
 
+/// What SPLIT on asks for ([`Engine::split_on_with_a_satellite`]).
+enum SplitOn {
+    /// The TX dial pressed.
+    Ordinary,
+    /// The held satellite's uplink.
+    Uplink,
+    /// Nothing: the dial is on a satellite of which no uplink is known.
+    NoUplink,
+}
+
 /// The satellite tuning in force: which transponder, where the operator sits
 /// inside it, and what was last written to the radio (for the rate limit).
 #[derive(Debug, Clone)]
@@ -9458,6 +9606,7 @@ impl Engine {
             skip_tx1: false,
             tuning: false,
             tune_presses: 0,
+            tune_pressed_at: Instant::now(),
             tx_watchdog: false,
             tx_message: String::new(),
             tx_over_text: None,
@@ -9622,6 +9771,7 @@ impl Engine {
             mic: crate::mic::MicLatch::default(),
             mic_feed: None,
             mic_presence: None,
+            mic_armed_at: None,
             mic_abort: false,
             mic_end: None,
             mic_ended: None,
@@ -9660,7 +9810,13 @@ impl Engine {
             sat_uplink_acked_hz: None,
             split_standing: None,
             split_unknown: false,
+            split_proposed: false,
+            sat_uplink_refused: None,
+            sat_uplink_owed: false,
+            sat_mode_by_hand: false,
+            sat_hold: 0,
             left_in_split: std::collections::BTreeSet::new(),
+            repeaters: Default::default(),
             split_off_for_switch: false,
             split_sent: false,
             split_qsy_gen: 0,
@@ -9669,6 +9825,9 @@ impl Engine {
             observed_split_held_since: None,
             split_dirty: false,
             split_changes_held: false,
+            sat_picks_held: None,
+            sat_picks_told_ms: None,
+            sat_pick_waiting: None,
             split_held: None,
             pending_voice_mem: None,
             pending_voice_mem_stand_down: 0,
@@ -9688,6 +9847,7 @@ impl Engine {
             retune_seen_on: None,
             split_press: None,
             split_dropped_tick: 0,
+            sat_pick_refused: (0, None),
             receiver_moved_tick: 0,
             receiver_unsaid_tick: 0,
             rit_dirty: false,
@@ -9727,11 +9887,20 @@ impl Engine {
             cw_abort: false,
             manual_ptt: false,
             ptt_presses: 0,
+            ptt_pressed_at: Instant::now(),
+            broker_pressed_at: Instant::now(),
             ptt_down: false,
             ptt_dropped: None,
             ptt_released: std::collections::HashMap::new(),
             page_stops: std::collections::HashMap::new(),
             rf_power: None,
+            rf_power_own: false,
+            rf_power_asked: false,
+            rf_power_sstvs: false,
+            rf_power_held: None,
+            rf_power_unread: false,
+            tune_left_at: None,
+            tuned_unset_at: None,
             rig_rf_power: None,
             rig_rf_power_radio: None,
             rig_rf_power_floor_milli: None,
@@ -10134,7 +10303,9 @@ impl Engine {
     /// radio from the engine — see `apply_settings_inner`. A RESTORE does the opposite and takes
     /// the bundle's; that is `apply_restored_settings`, and the two must never be the same call.
     pub fn apply_settings(&mut self, s: Settings) {
+        let was_missing = self.sat_uplink_missing();
         self.apply_settings_inner(s, true);
+        self.sat_uplink_after_new_settings(was_missing);
     }
 
     /// Apply a RESTORED BACKUP. The bundle is the authority for everything in it, including the
@@ -10181,7 +10352,9 @@ impl Engine {
         // A restore is not a form: a backup's own move is due its note.
         let note_due = s.prop_engine_note_due;
         self.end_drive_edit();
+        let was_missing = self.sat_uplink_missing();
         self.apply_settings_inner(s, false);
+        self.sat_uplink_after_new_settings(was_missing);
         self.settings.prop_engine_note_due = note_due;
     }
 
@@ -10287,6 +10460,12 @@ impl Engine {
         // `ensure_radio_profiles` can remap a stale id (else the "removed radio" guard is dead code).
         let live_source_radios = std::mem::take(&mut self.settings.radios);
         let live_active = self.settings.active_radio;
+        // The model of each radio before the save: one given another starts without
+        // `keep_set_power`, below.
+        let models_were: Vec<(u32, u32)> = live_source_radios
+            .iter()
+            .map(|p| (p.id, p.rig_model))
+            .collect();
         let live_pegged = self.settings.radio_pegged;
         // MSK144's F Tol is the FT cockpit's control, like JTTY's F Tol below: read before the
         // new settings land, so a form save keeps it.
@@ -10483,7 +10662,14 @@ impl Engine {
         // (`crate::rig_modes`), and a save must not make the link be judged again.
         let link_refusals = std::mem::take(&mut self.settings.link_refusals);
         let rtty_run = self.settings.rtty_run;
+        if self.settings.rptr_memory_mhz > 0.0 && s.rptr_memory_mhz <= 0.0 {
+            self.settings.rptr_left.clear(); // set by hand over a memory's: none comes back
+        } else if self.settings.rptr_memory_mhz != s.rptr_memory_mhz {
+            self.repeater_replaced();
+        }
+        let rptr_left = std::mem::take(&mut self.settings.rptr_left);
         self.settings = s;
+        self.settings.rptr_left = rptr_left;
         self.settings.link_refusals = link_refusals;
         self.settings.rtty_run = rtty_run;
         if rtty_home_moved {
@@ -10657,6 +10843,11 @@ impl Engine {
         // dead-CAT symptom that flipped to whichever radio was the monitor. `sync_flat_from_active`
         // copies rig/audio/rotator fields only (NOT dial/band/sideband), so the tune selection below is
         // unaffected.
+        // ⛔ Sending the set power again is the operator's yes for ONE radio (#707): given another
+        // model, or new to this station, it starts with that off.
+        for p in &mut self.settings.radios {
+            p.keep_set_power &= models_were.contains(&(p.id, p.rig_model));
+        }
         self.settings.sync_flat_from_active();
         let (app_dial, app_band, app_sideband) = if form_active == live_active {
             (
@@ -11665,6 +11856,7 @@ impl Engine {
                 return;
             }
         }
+        self.sat_pick_waiting = None; // the radio chosen since is the newer choice
         self.remote_readings.invalidate();
         // Where the dial was, for a contact a handoff onto another band ends (`on_band_change`).
         let made_on = self.made_on_now();
@@ -11771,6 +11963,7 @@ impl Engine {
         self.split_standing = None; // …and the split the OLD radio had is not the new one's
                                     // The new radio gets `S 0` (below) when either was in doubt.
         self.split_qsy_gen = self.split_qsy_gen.wrapping_add(1);
+        self.forget_the_sat_uplink_asked(); // …and was about the OLD radio
         let was_unknown = std::mem::take(&mut self.split_unknown);
         if self.split_tx_mhz.take().is_some() || was_unknown {
             self.split_dirty = true;
@@ -11816,6 +12009,7 @@ impl Engine {
         // not a change. Read before the tune is applied, while the context is the outgoing one.
         let band_changed =
             self.context_band_changed(&crate::bandplan::canonical_band(&tune.band), &made_on);
+        self.repeater_follows_dial(tune.dial_mhz, Moved::Receiver);
         tune.apply(&mut self.settings);
         // …and WSJT-X's hide after a band change, as `set_frequency` starts it, when the new
         // radio is on another band.
@@ -11827,6 +12021,7 @@ impl Engine {
         }
         self.app
             .set_radio(tune.dial_mhz, &tune.band, &tune.sideband);
+        self.ask_sat_uplink_of_this_radio();
         if !tune.monitored {
             // Retain the native handoff attribution for a saved-profile restore.
             eprintln!(
@@ -11875,7 +12070,9 @@ impl Engine {
             return;
         }
         let map = map.unwrap_or(self.settings.sat_vfo_map);
+        let was_missing = self.sat_uplink_missing();
         self.settings.confirm_sat_uplink(id, map);
+        self.sat_uplink_after_new_settings(was_missing);
     }
 
     /// Add a radio to the roster. Returns the new id.
@@ -11988,7 +12185,10 @@ impl Engine {
         let mut drive_was = None;
         if let Some(p) = edited.radios.iter_mut().find(|p| p.id == id) {
             drive_was = Some(p.tx_level);
+            let model_was = p.rig_model;
             patch.apply_to(p);
+            // As in a form save: another model starts without it.
+            p.keep_set_power &= p.rig_model == model_was;
         }
         // Keep each radio's daemon ports distinct (a bumped port must not collide).
         edited.ensure_distinct_radio_ports();
@@ -12142,7 +12342,10 @@ impl Engine {
         } else {
             self.rtty_channel_dial(dial_mhz)
         };
+        // The app's own channel, not a newer choice of the operator's than a bird that waits.
+        let waits = self.sat_pick_waiting.take();
         self.machinery_tune(dial, band, mode);
+        self.sat_pick_waiting = waits;
         if hold_fm {
             self.fm_channel = true;
             // One of the app's own channels: simplex, no tone (`fm_channel_simplex`).
@@ -12248,6 +12451,7 @@ impl Engine {
         // Where the dial was, for a contact a band change below ends (`on_band_change`): read
         // BEFORE the routing, which can hand off to a radio on the same band at another dial.
         let made_on = self.made_on_now();
+        let made_on_radio = self.settings.active_radio;
         // Leaving the band is a leave-event for the per-(band, mode) dial memory. The
         // residency carries the band it was RECORDED on, so this asks the only question
         // that matters ("is the operator leaving the cell they were in?") without reading
@@ -12261,6 +12465,8 @@ impl Engine {
         {
             self.bank_dial_memory();
         }
+        // Newer than a bird waiting for a key to go up.
+        self.sat_pick_waiting = None;
         self.note_before_retune();
         // A fresh QSY request is a fresh attempt: drop any earlier refusal so a stale "the radio
         // refused 144.390" can't sit on screen next to a frequency that worked.
@@ -12440,6 +12646,12 @@ impl Engine {
         // commit_tx re-checks nothing else (the stamp + generation are the check).
         self.tx_gate_gen = self.tx_gate_gen.wrapping_add(1);
         self.remote_actuation.revoke();
+        let how = if self.settings.active_radio == made_on_radio {
+            Moved::Tuned
+        } else {
+            Moved::Receiver
+        };
+        self.repeater_follows_dial(dial_mhz, how);
         self.settings.dial_mhz = dial_mhz;
         self.settings.band = band.to_string();
         self.settings.sideband = mode.to_string();
@@ -12460,6 +12672,7 @@ impl Engine {
         self.split_tx_on_vfo_a_hz = None; // …and a reversed split with it
         self.split_qsy_gen = self.split_qsy_gen.wrapping_add(1);
         self.observed_split = None; // …and what the rig said about the OLD dial says nothing here
+        self.sat_uplink_after_a_tune(self.settings.dial_hz());
         if self.split_tx_mhz.take().is_some() || self.split_unknown {
             self.split_dirty = true;
         }
@@ -12651,6 +12864,7 @@ impl Engine {
             self.tx_split_confirmed_hz = None; // the radio moved — the confirmation is void
             self.split_qsy_gen = self.split_qsy_gen.wrapping_add(1);
             self.observed_split = None; // …and what the rig said about the OLD dial says nothing here
+            self.sat_uplink_after_a_tune(hz);
             if self.split_tx_mhz.take().is_some() || self.split_unknown {
                 self.split_dirty = true;
             }
@@ -12685,6 +12899,12 @@ impl Engine {
                 }
             }
         }
+        let how = if vfo_select {
+            Moved::Receiver
+        } else {
+            Moved::Knob
+        };
+        self.repeater_follows_dial(mhz, how);
         self.settings.dial_mhz = mhz;
         // `None` = the knob left the ham bands entirely; `context_band_changed` reads that as
         // a listen rather than a QSY, and remembers the band being left.
@@ -12804,6 +13024,7 @@ impl Engine {
     pub fn seed_rig_dial(&mut self, hz: u64) {
         let mhz = hz as f64 / 1_000_000.0;
         self.rig_dial_seen = true;
+        self.repeater_follows_dial(mhz, Moved::Knob); // turned while Nexus was not running
         self.settings.dial_mhz = mhz;
         // A seed says where the rig IS and never where it came from, so it can leave no
         // band behind: whatever earlier excursion this field described, it does not describe
@@ -13765,6 +13986,7 @@ impl Engine {
         // transactions need this same decision before attempting hardware I/O.
         let entry = self.prepare_mode_entry(mode, follow_freq);
         self.enter_section_with_reset(entry, arm_manual, reset);
+        self.judge_the_sat_uplink_again();
     }
 
     /// The Phone tab pressed on the SSTV screen: [`Self::set_operating_mode`], except that the
@@ -13781,6 +14003,7 @@ impl Engine {
     ) {
         let entry = self.prepare_mode_entry_keeping_dial(mode, follow_freq);
         self.enter_section_with_reset(entry, arm_manual, reset_ft8_a7_without_waiting);
+        self.judge_the_sat_uplink_again();
     }
 
     /// Enter the section `entry` names, at the destination it prepared.
@@ -13940,9 +14163,14 @@ impl Engine {
         // exists for the new mode, command at most the cap — carrying the current level when it's
         // already under it. No cap ⇒ leave the commanded power untouched.
         let ceiling = self.active_power_ceiling();
-        if ceiling < 1.0 {
-            let cur = self.rf_power.or(self.rig_rf_power).unwrap_or(ceiling);
-            self.rf_power = Some(cur.min(ceiling));
+        // ⛔ Not on a radio just changed to: it keeps its own power until the operator sets one,
+        // and one over the cap is brought down by its first reading (`Self::rf_power_to_command`).
+        if ceiling < 1.0 && !self.rf_power_unread {
+            // ⛔ One taken from what the radio is on is its own: no Tune takes it to another band.
+            self.rf_power_own |= self.rf_power.is_none()
+                && (self.rig_rf_power.is_some() || self.tune_left_at.is_some());
+            let under = self.rf_power_under(ceiling);
+            self.limit_rf_power(under);
         }
         // Explicit operating-section entry → the (current band, new mode) memory cell
         // FIRST: the dial the operator was on the last time they ran this mode on this
@@ -14314,7 +14542,7 @@ impl Engine {
     /// which is a receive-only space channel and never "this band's" SSTV frequency.
     pub fn sstv_tune_on_open(&mut self, dial_mhz: f64, band: &str, mode: &str) -> bool {
         let iss = crate::bandplan::is_iss_sstv_downlink(dial_mhz);
-        if self.sat_dial_owner.is_some() || iss {
+        if self.a_bird_owns_the_dial() || iss {
             return false;
         }
         // Never the Enable-TX latch: a tune the app makes on its own arms nothing.
@@ -14514,6 +14742,7 @@ impl Engine {
         self.vfo_dirty.then(|| {
             self.vfo_dirty = false;
             self.vfo_select_out = Some(self.active_vfo_b);
+            self.repeater_vfo_pressed();
             self.active_vfo_b
         })
     }
@@ -14530,7 +14759,11 @@ impl Engine {
     /// the press landed would sit there claiming the old VFO until the next read three seconds
     /// later.
     pub fn observe_rig_vfo(&mut self, vfo_b: bool) {
-        self.observed_vfo = Some((vfo_b, now_unix_secs()));
+        let before = self.observed_vfo.replace((vfo_b, now_unix_secs()));
+        if before.is_some_and(|(was_b, _)| was_b != vfo_b) {
+            self.repeater_receiver_changed();
+            self.repeater_receiver_told();
+        }
     }
 
     /// The radio loop's report of which receiver the radio says is selected, `None` when it names
@@ -14555,6 +14788,9 @@ impl Engine {
                     }),
                     (Main, false) => read,
                 };
+                if self.sub_selected != (on == Sub) {
+                    self.repeater_receiver_changed();
+                }
                 self.sub_selected = on == Sub;
             }
             _ => {}
@@ -14773,6 +15009,7 @@ impl Engine {
             s.rptr_shift.clone(),
             s.rptr_offset_override_hz,
             s.ctcss_tone_hz,
+            s.rptr_memory_mhz,
         )
     }
 
@@ -14807,6 +15044,7 @@ impl Engine {
             qsy_gen: self.split_qsy_gen,
             standing: self.split_standing,
             unknown: self.split_unknown,
+            sat_uplink_owed: self.sat_uplink_owed,
         }
     }
 
@@ -14825,6 +15063,7 @@ impl Engine {
         self.observed_split = split.observed;
         self.observed_on_memory = split.on_memory;
         self.split_qsy_gen = split.qsy_gen;
+        self.sat_uplink_owed = split.sat_uplink_owed;
         true
     }
 
@@ -14888,6 +15127,7 @@ impl Engine {
                         s.rptr_shift,
                         s.rptr_offset_override_hz,
                         s.ctcss_tone_hz,
+                        s.rptr_memory_mhz,
                     ) = was;
                 }
             }
@@ -15112,6 +15352,17 @@ impl Engine {
                 );
             }
         }
+        // ⛔ A STEP OF THE UPLINK THAT STANDS, REFUSED OR NOT ANSWERED, IS NOT SIMPLEX: the radio is on the
+        // step before it, or on this one, of the same bird's uplink. So that split goes on standing,
+        // shown and judged, and whatever ends it sends the split off.
+        if self.is_sat_uplink(tx_mhz) && self.own_sat_uplink_stands() {
+            if !self.split_dirty && self.split_tx_mhz.is_some_and(|t| (t - tx_mhz).abs() < 1e-9) {
+                self.split_tx_mhz = self.split_standing.map(|s| s.hz as f64 / 1e6);
+            }
+            self.split_sent = true;
+            self.acknowledge_standing_split();
+            return;
+        }
         // Clear the badge only while the desired state IS the refused request.
         // A dirty flag or a different dial means a request from the round-trip
         // gap is still awaiting its own apply — it must survive to the next
@@ -15122,6 +15373,12 @@ impl Engine {
         // Not sent, or not taken: only a split that stood before may still be on the radio. (One it
         // may have taken is the loop's to say, [`Self::split_may_stand`].)
         self.split_sent = self.split_standing.is_some();
+        // ⛔ A bird's uplink refused, with none of its own on the radio: the dial is its downlink,
+        // and what still stands on the radio is another bird's uplink or another split.
+        if self.is_sat_uplink(tx_mhz) {
+            self.sat_uplink_refused = Some(UplinkRefusedBy::Radio);
+            self.split_unknown |= self.split_standing.is_some();
+        }
         // The rig refused: whatever we thought it acknowledged is no longer true.
         self.tx_split_confirmed_hz = None;
         self.split_tx_on_vfo_a_hz = None; // …and a reversed split with it
@@ -15133,6 +15390,115 @@ impl Engine {
         }
     }
 
+    /// Ask the radio loop for the held bird's uplink. ⛔ BEHIND THE SPLIT OFF THAT IS STILL TO GO TO A RADIO
+    /// WHOSE SPLIT IS IN DOUBT, never in its place: it may be on another bird's uplink, or in the
+    /// satellite mode of one, which only the split off ends. Transmit is shut until then.
+    fn ask_sat_uplink(&mut self, tx_mhz: f64) {
+        if self.split_off_goes_first() {
+            self.sat_uplink_owed = true;
+        } else {
+            self.request_split(Some(tx_mhz));
+        }
+    }
+
+    /// The split off ahead of the uplink ([`Self::ask_sat_uplink`]) has been answered, whatever the
+    /// answer: the uplink goes out, as last corrected, and the radio taking it settles both.
+    fn ask_the_owed_sat_uplink(&mut self) {
+        if !std::mem::take(&mut self.sat_uplink_owed) || self.split_dirty {
+            return;
+        }
+        let Some(hz) = self.sat_tune.as_ref().map(|st| st.sent.uplink_hz) else {
+            return;
+        };
+        let mhz = hz as f64 / 1e6;
+        if hz != 0 && self.split_tx_allowed(mhz, self.sat_split_rx_for(hz)) {
+            self.queue_split(Some(mhz));
+        } else {
+            self.sat_uplink_outside_the_licence();
+        }
+    }
+
+    /// ⛔ ANOTHER RADIO IS IN USE, AND IT IS ON THE BIRD HELD: back on the one the pass is worked with, as a
+    /// rule. Its split went, or goes, off with the change, so the dial is the bird's own downlink:
+    /// the uplink is asked for again, and transmit is shut until the radio takes it. Not where the
+    /// uplink is not Nexus's to set, nor on a radio tuned elsewhere.
+    fn ask_sat_uplink_of_this_radio(&mut self) {
+        let legs = self.sat_doppler_legs();
+        let on_the_bird = self.sat_left_this_radio_at().is_some()
+            || self.near_held_downlink(self.settings.dial_hz());
+        if !legs.uplink || !on_the_bird {
+            return;
+        }
+        let rate = self.sat_last_rate.filter(|_| self.sat_pass_engaged);
+        let Some(st) = self.sat_tune.as_mut() else {
+            return;
+        };
+        if !st.sent.sent || st.sent.uplink_hz == 0 {
+            // Picked on a radio whose uplink was not Nexus's to set.
+            let want =
+                tempo_core::doppler::tuning(&st.transponder, st.state, rate.unwrap_or_default());
+            if legs.downlink && st.sent.downlink_hz == 0 {
+                st.sent.downlink_hz = want.downlink_hz;
+            }
+            st.sent.uplink_hz = want.uplink_hz;
+            st.sent.sent = true;
+        }
+        self.sat_uplink_owed = true;
+        if !self.split_dirty {
+            self.ask_the_owed_sat_uplink();
+        }
+    }
+
+    /// ⛔ A SPLIT CHANGE UNDER A KEY MAY BE ANSWERED "OK" AND NEVER SENT: Hamlib does so with split on and off
+    /// while it knows of the key. So the end of a satellite's uplink, and the first uplink of a bird,
+    /// wait for the key to go up ([`Self::hold_split_changes`]): kept until then, no "OK" is taken for
+    /// a change that did not happen. A step of the uplink that stands goes into the over, as ever.
+    pub fn sat_split_waits_for_a_key_up(&self) -> bool {
+        // The one kept is the newer.
+        let Some(asked) = self
+            .held_split()
+            .or(self.split_dirty.then_some(self.split_tx_mhz))
+        else {
+            return false;
+        };
+        match asked {
+            None => self
+                .split_standing
+                .is_some_and(|s| s.sat_uplink_acked_hz.is_some()),
+            Some(mhz) => self.is_sat_uplink(mhz) && !self.own_sat_uplink_stands(),
+        }
+    }
+
+    /// Is `tx_hz` the uplink of a pick that the radio has yet to answer, and not a Doppler step?
+    pub fn sat_pick_awaits_uplink(&self, tx_hz: u64) -> bool {
+        self.sat_binding
+            .as_ref()
+            .and_then(|b| b.pending_uplink_mhz)
+            .is_some_and(|mhz| (mhz * 1e6).round() as u64 == tx_hz)
+    }
+
+    /// Is transmit shut for an uplink that Nexus itself cannot put on this radio, so that the
+    /// operator may have set it by hand, in the radio's satellite mode?
+    pub fn sat_uplink_may_be_by_hand(&self, cat: SatCatBackend) -> bool {
+        self.sat_uplink_missing()
+            && self.sat_tune.as_ref().is_some_and(|st| {
+                st.sent.sent && self.sat_split_tx_vfo(st.sent.uplink_hz, cat).is_err()
+            })
+    }
+
+    /// The radio's own word on its satellite mode, asked while [`Self::sat_uplink_may_be_by_hand`]. In that
+    /// mode it transmits on its Sub band, where the operator has the uplink, and not on the dial, so
+    /// transmit is open; it is judged on the dial, as it always was for these stations.
+    pub fn observe_satellite_mode(&mut self, on: bool) {
+        self.sat_mode_by_hand = on && self.sat_uplink_missing();
+    }
+
+    /// Is the split on the radio an uplink of the transponder held now?
+    fn own_sat_uplink_stands(&self) -> bool {
+        self.split_standing
+            .is_some_and(|s| s.sat_uplink_acked_hz.is_some() && s.sat_hold == self.sat_hold)
+    }
+
     /// The radio loop, about a split it has just reported rejected ([`Self::split_rejected`]): the
     /// radio took split on, or may have, and refused the rest. It may be in split until it confirms
     /// the split off the loop sends it now, also when the operator changes radio before it does.
@@ -15140,9 +15506,10 @@ impl Engine {
         self.split_sent = true;
     }
 
-    /// The operator's own split press (the cockpits' SPLIT and +/-): [`Self::request_split`],
-    /// except that a TX dial the licence would refuse is REFUSED here, and nothing is queued for
-    /// the radio. Clearing the split is never refused.
+    /// The operator's own split press (the cockpits' SPLIT and +/-, a digit of VFO B, Remote):
+    /// [`Self::request_split`], except that a TX dial the licence would refuse, and any while Nexus
+    /// steers the split for a satellite pass ([`Self::split_uplink_steered`]), is REFUSED here, and
+    /// nothing is queued for the radio. Clearing the split is never refused.
     ///
     /// ⛔ THE GATE USED TO SEE THIS PRESS ONLY AT THE NEXT KEY. Under a PTT already held, the
     /// radio loop writes a split request at once (it must, for a satellite uplink's Doppler), and
@@ -15150,8 +15517,52 @@ impl Engine {
     /// dial the gate judged the RX dial: a + past the band edge reached the transmitting radio,
     /// and the drop came a tick after the write. Refused at the press, it never gets that far;
     /// the loop's own check ([`Self::split_tx_allowed`]) covers every other source of a split.
+    ///
+    /// ⛔ AN UPLINK NEXUS STEERS IS NOT THE OPERATOR'S TO STEP. The +/- buttons count from the
+    /// receive dial, on a pass the bird's downlink: with 145.960 up and 435.640 down, one press asked
+    /// for 435.550, and the transmitter went to the downlink's band until the next correction. And the
+    /// uplink is known by its exact frequency ([`Self::sat_split_tx_vfo`],
+    /// [`Self::sat_tx_mode_for_split`]), so a digit's step of 10 Hz made it an ordinary split: on an
+    /// IC-9700 the transmitter went from the Sub VFO in LSB to VFO B in USB.
+    ///
+    /// ⭐ SPLIT ON WITH THE SATELLITE HELD IS THE UPLINK, whatever TX dial the press names
+    /// ([`Self::split_on_the_uplink`]). The screen counts from the receive dial, there the
+    /// downlink: +5 on a screen just opened asked for 435.652.
     pub fn request_operator_split(&mut self, tx_mhz: Option<f64>) -> Result<(), String> {
+        self.request_operator_split_by(tx_mhz, SplitBy::Toggle)
+    }
+
+    /// [`Self::request_operator_split`], told what was pressed. Only SPLIT itself turns the split on
+    /// during a pass: − and + are refused with the reason, also from a screen that has not seen it go
+    /// off. A digit's step never turns one on, anywhere: it left the screen before SPLIT was turned
+    /// off. Nor does it go into a radio the engine knows is keyed, by its own mic included.
+    pub fn request_operator_split_by(
+        &mut self,
+        tx_mhz: Option<f64>,
+        by: SplitBy,
+    ) -> Result<(), String> {
         if let Some(tx) = tx_mhz {
+            // A bird picked in an over waits for its end, and its uplink with it: that is the split to come.
+            if self.sat_pick_waiting.is_some() {
+                return Err(SPLIT_STEERED.to_string());
+            }
+            if self.split_uplink_steered() {
+                return Err(SPLIT_STEERED.to_string());
+            }
+            let off = self.held_split().unwrap_or(self.split_tx_mhz).is_none();
+            if by == SplitBy::Digit && (off || self.on_air() || self.split_inferred_keyed) {
+                return Err(SPLIT_STEP_DROPPED.to_string());
+            }
+            if off {
+                match self.split_on_with_a_satellite() {
+                    SplitOn::Ordinary => {}
+                    SplitOn::Uplink if by == SplitBy::Button => {
+                        return Err(SPLIT_STEERED.to_string())
+                    }
+                    SplitOn::Uplink => return self.split_on_the_uplink(),
+                    SplitOn::NoUplink => return Err(SPLIT_NO_UPLINK.to_string()),
+                }
+            }
             if !self.split_tx_allowed(tx, crate::dualrx::ReceiverId::Main) {
                 return Err(SPLIT_REFUSED_PRIVILEGES.to_string());
             }
@@ -15167,7 +15578,42 @@ impl Engine {
         Ok(())
     }
 
+    /// What SPLIT on means now: the operator's own split, or the held satellite's uplink
+    /// ([`Self::split_on_is_the_uplink`]).
+    fn split_on_with_a_satellite(&self) -> SplitOn {
+        let no_uplink = self
+            .sat_tune
+            .as_ref()
+            .is_some_and(|st| st.transponder.uplink_centre_hz == 0);
+        if self.split_on_is_the_uplink() {
+            SplitOn::Uplink
+        } else if no_uplink
+            && self.settings.sat_doppler_uplink()
+            && self.near_held_downlink(self.settings.dial_hz())
+        {
+            SplitOn::NoUplink
+        } else {
+            SplitOn::Ordinary
+        }
+    }
+
+    /// Is the split the uplink of a satellite pass, which Nexus steers? Asked of the legs the
+    /// Doppler tick writes by ([`Self::sat_doppler_legs`]). While the pass is up any split is, for the
+    /// next correction overwrites it; before it, one on the uplink's band, so an operator who works
+    /// another band until the bird rises keeps an ordinary split there.
+    pub fn split_uplink_steered(&self) -> bool {
+        let asked = self.held_split().unwrap_or(self.split_tx_mhz);
+        let (Some(split), Some(st)) = (asked, self.sat_tune.as_ref()) else {
+            return false;
+        };
+        let up_mhz = st.transponder.uplink_centre_hz as f64 / 1e6;
+        self.sat_doppler_legs().uplink
+            && (self.sat_pass_engaged
+                || crate::bandplan::band_for_dial(split) == crate::bandplan::band_for_dial(up_mhz))
+    }
+
     /// Would the licence let the transmitter out on split TX dial `tx_mhz`, riding receiver `rx`?
+    /// Never on 0 MHz or below, whatever the class: that is no frequency.
     ///
     /// ⛔ THE KEY-TIME GATE ITSELF, NOT A COPY OF IT. The split is put in as the acknowledgement
     /// the radio loop would record for it ([`Self::rig_split_applied_on`]), the gate's own
@@ -15182,6 +15628,10 @@ impl Engine {
     /// this call: the borrowed acknowledgement is put back by a guard, even on a panic
     /// ([`ProposedSplit`]).
     pub fn split_tx_allowed(&mut self, tx_mhz: f64, rx: crate::dualrx::ReceiverId) -> bool {
+        // At least 1 Hz, and finite.
+        if !(tx_mhz.is_finite() && tx_mhz * 1e6 >= 1.0) {
+            return false;
+        }
         let tx_hz = (tx_mhz * 1e6).round() as u64;
         let proposed = ProposedSplit::new(self, tx_hz, rx);
         let frame = proposed.tx_data_frame();
@@ -15279,6 +15729,7 @@ impl Engine {
         self.other_receiver = self
             .other_receiver
             .map(|o| OtherReceiver { split: None, ..o });
+        self.ask_the_owed_sat_uplink();
     }
 
     /// How many times the active radio has changed. What the radio loop asked for or read before
@@ -15290,8 +15741,86 @@ impl Engine {
 
     /// Another radio is in use from here on: nothing more is keyed on the one before
     /// ([`StopTx::radio_left`]).
-    fn note_radio_change(&self) {
+    ///
+    /// ⛔ AND NO POWER IS SENT TO IT (operator, 2026-12-26). The power commanded and the power read
+    /// are the radio before's: sent on, 90 % set on a small radio went to one that stood at 10 %
+    /// with an amplifier behind it. The new radio keeps its own, the slider shows it once it is
+    /// read, and only the operator's own set, or a mode's limit it is over, sends one.
+    fn note_radio_change(&mut self) {
         self.stop_tx.counts.radio_changes.fetch_add(1, SeqCst);
+        self.forget_rf_power();
+        self.rf_power_asked = false;
+        self.rf_power_held = None;
+        self.rig_rf_power = None;
+        self.rig_rf_power_radio = None;
+        self.rig_rf_power_floor_milli = None;
+        self.rf_power_unread = true;
+        self.tune_left_at = None;
+        self.tuned_unset_at = None;
+    }
+
+    /// The power to go on with under a mode's limit of `ceiling`: the one commanded, read, or left
+    /// by a Tune, or the limit where none is known or it is lower.
+    pub(crate) fn rf_power_under(&self, ceiling: f32) -> f32 {
+        let left = self.tune_left_at.as_ref().map(|(p, _)| *p);
+        let known = self.effective_rf_power().or(left);
+        known.unwrap_or(ceiling).min(ceiling)
+    }
+
+    /// A limit in force puts the commanded power on `limit`.
+    ///
+    /// ⛔ NEVER UP: a radio last read lower stays there (0.02 for rounding, and 0 % is no reading). A
+    /// picture with SSTV's own power set goes by that one: the reading is from before it.
+    fn limit_rf_power(&mut self, limit: f32) {
+        let sstvs = self.rf_power_sstvs && self.sstv_sending();
+        let lower = |p: &f32| !sstvs && *p > ZERO_RF_POWER && *p + 0.02 < limit;
+        let lower = self.rig_rf_power.filter(lower);
+        self.rf_power_own |= lower.is_some();
+        self.rf_power = Some(lower.unwrap_or(limit));
+    }
+
+    /// The radio in use cannot read its power out, so no reading is waited for any more: the next mode
+    /// chosen brings its limit.
+    ///
+    /// ⛔ NOTHING IS SENT FOR IT: what the radio is on is not known, and a limit sent by itself put one
+    /// that stood at 10 % up to 50 %.
+    pub fn rf_power_cannot_be_read(&mut self) {
+        self.rf_power_unread = false;
+    }
+
+    /// A Tune has just been set to `power`, the Tune power, on a radio whose own level nothing says
+    /// (a radio that cannot report it, a read not answered, an answer of 0 %). There is nothing to
+    /// give back after it, and a guess could be more than the radio was on: it stays there, and the
+    /// screen says so (`RadioStatus::tune_left_at_pct`) until a power is set, or read as another.
+    ///
+    /// ⛔ The last reading is from before it, so it goes: a mode's limit under that reading would be
+    /// sent, and put the radio up to it.
+    pub fn left_at_the_tune_power(&mut self, power: f32) {
+        self.tune_left_at = Some((power, self.power_place()));
+        self.rig_rf_power = None;
+    }
+
+    /// The band and mode a power belongs to.
+    fn power_place(&self) -> (String, String) {
+        (self.settings.band.clone(), self.rig_mode_effective())
+    }
+
+    /// Nothing is commanded any more: the power there was is not known to be this radio's here.
+    pub fn forget_rf_power(&mut self) {
+        self.rf_power = None;
+        self.rf_power_own = false;
+    }
+
+    /// Whether the commanded power is the radio's own, read off it ([`Self::adopt_rig_power`]).
+    pub fn rf_power_is_the_radios_own(&self) -> bool {
+        self.rf_power_own
+    }
+
+    /// A Tune was keyed with a Tune power set, on a radio whose power Nexus cannot set: it has no CAT,
+    /// or no power setting. It went out at the power set on the radio, and the screen says so
+    /// (`RadioStatus::tune_power_not_settable`).
+    pub fn tuned_at_the_radios_own_power(&mut self) {
+        self.tuned_unset_at = Some(Instant::now());
     }
 
     /// Whether the split is unknown ([`Self::rig_split_unknown`]): the radio did not confirm a
@@ -15308,6 +15837,7 @@ impl Engine {
         self.tx_split_confirmed_hz = None;
         self.split_tx_on_vfo_a_hz = None; // …and a reversed split with it
         self.split_unknown = true;
+        self.ask_the_owed_sat_uplink();
     }
 
     /// Set (`Some(tx_mhz)`) or clear (`None`) the DESIRED split TX dial from the operator/UI;
@@ -15840,11 +16370,7 @@ impl Engine {
         } else if self.sat_fm() {
             ("simplex".to_string(), 0, self.sat_uplink_tone_hz())
         } else {
-            (
-                self.settings.rptr_shift.clone(),
-                self.settings.rptr_offset_hz(),
-                self.settings.ctcss_tone_hz,
-            )
+            self.settings.fm_repeater()
         }
     }
 
@@ -15862,6 +16388,7 @@ impl Engine {
             "open" => LicenseClass::Open,
             _ => return false,
         };
+        self.judge_the_sat_uplink_again();
         true
     }
 
@@ -16915,7 +17442,10 @@ impl Engine {
         }
         let held = on && self.tx_enabled && self.tx_allowed();
         if held {
-            self.ptt_presses += u64::from(!self.manual_ptt);
+            if !self.manual_ptt {
+                self.ptt_presses += 1;
+                self.ptt_pressed_at = Instant::now();
+            }
             self.ptt_down = true;
             self.ptt_dropped = None;
         }
@@ -17047,6 +17577,55 @@ impl Engine {
         self.ptt_presses
     }
 
+    /// ⛔ THE PRESSES AS THE HAND MAKES THEM, for the time a key may wait: what is held, and since
+    /// when, whatever lock is shut over it. [`Self::manual_ptt`] and [`Self::tuning`] say "not held"
+    /// under a lock, so a press read there looks like a new one each time a lock opens. One held by
+    /// two (the operator's PTT beside a program's) is as old as the newer of them. A microphone's or
+    /// a program's over is one until its sound has keyed it.
+    pub fn held_presses(&self) -> impl Iterator<Item = HeldPress> {
+        let press = |key, nth, at| HeldPress { key, nth, at };
+        let tci = self.tci_pressed();
+        let ptt = [
+            self.manual_ptt.then_some(self.ptt_pressed_at),
+            self.broker_ptt.then_some(self.broker_pressed_at),
+            tci.and_then(|(mic, at)| mic.then_some(at)),
+        ];
+        let ptt = ptt.into_iter().flatten().max();
+        let program = tci.filter(|(mic, _)| !mic && !self.tci.over.keyed());
+        [
+            ptt.map(|at| press(KeyAsked::Ptt, self.ptt_presses, at)),
+            (self.tuning).then(|| press(KeyAsked::Tune, self.tune_presses, self.tune_pressed_at)),
+            (self.pc_mic_pressed()).map(|(nth, at)| press(KeyAsked::PcMic, nth, at)),
+            (self.remote_mic_pressed()).map(|at| press(KeyAsked::RemoteMic, 0, at)),
+            program.map(|(_, at)| press(KeyAsked::Program, 0, at)),
+        ]
+        .into_iter()
+        .flatten()
+    }
+
+    /// The radio loop's word that a transmit gate cut the over of the PTT press `nth`, which may
+    /// still be held. ⛔ It is over, as one TX Off dropped is: the gate opening again keys nothing,
+    /// and the screen says to press again.
+    pub fn end_cut_ptt(&mut self, nth: u64) {
+        if self.ptt_presses == nth && (self.manual_ptt || self.broker_ptt) {
+            self.drop_held_ptt(PttDropped::TxOff);
+        }
+    }
+
+    /// For tests outside this crate (the radio loop's): what is held now was pressed `by` earlier.
+    #[cfg(any(test, feature = "test-util"))]
+    pub fn age_held_presses_for_test(&mut self, by: std::time::Duration) {
+        let back = |at: &mut Instant| *at = at.checked_sub(by).expect("the clock goes back so far");
+        back(&mut self.ptt_pressed_at);
+        back(&mut self.broker_pressed_at);
+        back(&mut self.tune_pressed_at);
+        self.pc_mic.armed_at.iter_mut().for_each(back);
+        self.tci.age_key_for_test(back);
+        if let Some(hold) = &self.remote_ptt_hold {
+            hold.age_for_test(by);
+        }
+    }
+
     /// Whether the press the operator still holds is over: Stop TX, TX Off or another end of TX
     /// dropped it. Until PTT is let go or pressed again; the button draws no ON AIR meanwhile.
     pub fn ptt_dropped(&self) -> bool {
@@ -17075,6 +17654,7 @@ impl Engine {
         }
         if !self.broker_ptt {
             self.ptt_presses += 1;
+            self.broker_pressed_at = Instant::now();
         }
         self.broker_ptt = true;
         true
@@ -17278,13 +17858,82 @@ impl Engine {
         !picked_here && self.held_log_mode().is_empty()
     }
 
+    /// THE OPERATOR'S OWN SET, by a slider at the shack or in a browser, and so the one writer of
+    /// [`Self::held_rf_power`]. Anything else that sets a power has a road of its own below.
     pub fn set_rf_power(&mut self, frac: f32) {
+        self.carry_rf_power(frac);
+        self.rf_power_asked = true;
+        self.rf_power_held = self.rf_power;
+    }
+
+    /// A power for now that is not the slider's: SSTV's own from Settings, set as a picture goes
+    /// out. As [`Self::set_rf_power`], and never held.
+    pub fn set_rf_power_once(&mut self, frac: f32) {
+        self.carry_rf_power(frac);
+        self.rf_power_asked = true;
+        self.rf_power_sstvs = true;
+    }
+
+    /// The power another program set, which may only lower it ([`Self::tci_set_drive`]): a held
+    /// power comes down with it, and is neither raised nor made by it.
+    pub(crate) fn lower_rf_power(&mut self, frac: f32) {
+        self.carry_rf_power(frac);
+        self.rf_power_asked = true;
+        self.rf_power_held = self.rf_power_held.map(|held| held.min(frac));
+    }
+
+    /// The power a Remote change of radio has just put on the radio: nobody set it now.
+    pub fn carry_rf_power(&mut self, frac: f32) {
         self.remote_actuation.revoke();
         // SAFETY CEILING: never command the rig above the current mode's per-mode cap (FT8/FT4/
         // RTTY duty-cycle protection). The single chokepoint — every power set, from any UI path,
         // passes through here — so the cap cannot be bypassed.
         let ceiling = self.active_power_ceiling();
         self.rf_power = Some(frac.clamp(0.0, ceiling));
+        self.rf_power_own = false;
+        self.rf_power_sstvs = false;
+        self.tune_left_at = None;
+    }
+
+    /// The power to hold on a radio with `Settings::keep_set_power` on (#707): the one the operator
+    /// set for the radio in use, or the limit in force where that is lower.
+    ///
+    /// ⛔ A VALUE OF ITS OWN BESIDE `rf_power`, because it is sent on every band and too much of it
+    /// can destroy an amplifier. A Tune, a mode's limit, a reading and the radio before all write
+    /// `rf_power`; none of them writes this.
+    pub fn held_rf_power(&self) -> Option<f32> {
+        self.rf_power_held
+            .map(|p| p.min(self.active_power_ceiling()))
+    }
+
+    /// The held power is due again: it is the one commanded from here on.
+    pub fn hold_rf_power(&mut self) -> Option<f32> {
+        let held = self.held_rf_power()?;
+        self.rf_power = Some(held);
+        self.rf_power_own = false;
+        Some(held)
+    }
+
+    /// The radio does not answer, or its connection was opened anew: which radio comes back, and on
+    /// what, is not known, so no power is held, or its own given back, until one is set or read.
+    ///
+    /// ⛔ WHERE A TUNE LEFT IT STAYS KNOWN: dropped, a mode's limit would put the radio up from there.
+    pub fn power_lost_with_the_link(&mut self) {
+        self.rf_power_held = None;
+        if self.rf_power_own {
+            self.forget_rf_power();
+        }
+    }
+
+    /// Whether a power was set since the last call, be it the one that already stood: a radio that
+    /// brought a power of its own back is not on it any more (#707).
+    pub fn take_rf_power_asked(&mut self) -> bool {
+        std::mem::take(&mut self.rf_power_asked)
+    }
+
+    /// The power the radio last read out, if it has.
+    pub fn rig_rf_power(&self) -> Option<f32> {
+        self.rig_rf_power
     }
 
     /// The RF power the radio loop should COMMAND, plus whether to FORCE the command even if it
@@ -17296,7 +17945,8 @@ impl Engine {
     /// clamped the commanded value but never re-asserted against the rig's actual level. Enforcement
     /// only ever LOWERS power, so it is safe-direction. Called each radio-loop tick.
     ///
-    /// A commanded level above the ceiling is brought down to it too, whatever the rig reads:
+    /// A commanded level above the ceiling is brought down to it too, or to what the rig reads
+    /// where that is lower:
     /// the ceiling is the radio in use's own caps, so a switch onto a radio capped lower, or a
     /// cap lowered in Settings, would otherwise leave the last radio's level to be commanded
     /// until something was read back from this one.
@@ -17304,7 +17954,7 @@ impl Engine {
         let ceiling = self.active_power_ceiling();
         let mut force = false;
         if self.rf_power.is_some_and(|p| p > ceiling) {
-            self.rf_power = Some(ceiling);
+            self.limit_rf_power(ceiling);
             force = true;
         }
         if ceiling < 1.0 {
@@ -17313,7 +17963,14 @@ impl Engine {
                 .rig_rf_power
                 .is_some_and(|observed| observed > ceiling + 0.02)
             {
-                self.rf_power = Some(ceiling);
+                // …or to the power held on this radio, which is never above it.
+                let held = self.held_rf_power();
+                let held = held.filter(|_| self.settings.keep_set_power);
+                // …and one set for a picture stays, under the ceiling by now: the reading can be from
+                // before it.
+                let own = self.rf_power;
+                let own = own.filter(|_| !self.rf_power_own && self.sstv_sending());
+                self.rf_power = Some(own.or(held).unwrap_or(ceiling));
                 force = true;
             }
         }
@@ -17347,12 +18004,17 @@ impl Engine {
     /// the air" case this app already has a warning lane for ([`Self::tx_power_is_zero`]) — the
     /// answer to it is to TELL the operator, never to adopt it as their intent. Returns whether
     /// the level was taken, so the caller can decline to lower a rig it learned nothing about.
+    ///
+    /// ⛔ IT IS THE RADIO'S OWN FOR THIS BAND AND MODE, unless it is the power the operator set all
+    /// along ([`Self::rf_power_is_the_radios_own`]): 90 % read on one band is not given back on another,
+    /// where the radio kept 30 %.
     pub fn adopt_rig_power(&mut self, frac: f32) -> bool {
         if !frac.is_finite() || frac <= ZERO_RF_POWER {
             return false;
         }
-        let ceiling = self.active_power_ceiling();
-        self.rf_power = Some(frac.clamp(0.0, ceiling));
+        let frac = frac.clamp(0.0, self.active_power_ceiling());
+        self.rf_power_own |= !self.rf_power.is_some_and(|set| (set - frac).abs() <= 0.02);
+        self.rf_power = Some(frac);
         true
     }
 
@@ -17376,8 +18038,13 @@ impl Engine {
     /// Deliberately BESIDE `rf_power()` and not a change to it: other callers depend on
     /// "commanded" meaning commanded, and an observed value reaching the command path would
     /// re-assert a level the operator never asked for.
+    ///
+    /// ⛔ One that is the radio's own ([`Self::rf_power_own`]) can be the last band's: the reading, then.
     pub fn effective_rf_power(&self) -> Option<f32> {
-        self.rf_power.or(self.rig_rf_power)
+        let read = self.rig_rf_power;
+        read.filter(|_| self.rf_power_own)
+            .or(self.rf_power)
+            .or(read)
     }
 
     /// Adopt the rig's reported RF power (radio-loop poll). Observed-only —
@@ -17397,6 +18064,13 @@ impl Engine {
     pub fn observe_rig_power_read_from(&mut self, frac: f32, radio: Option<u32>) {
         if frac.is_finite() {
             self.rig_rf_power = Some(frac.clamp(0.0, 1.0));
+            self.rf_power_unread = false;
+            // Still on what a Tune left it on, the radio is on that here too; another power ends it.
+            if let Some((left, _)) = self.tune_left_at.take_if(|_| frac > ZERO_RF_POWER) {
+                if (left - frac).abs() <= 0.02 {
+                    self.tune_left_at = Some((left, self.power_place()));
+                }
+            }
             self.rig_rf_power_radio = radio;
             // ONE line per transition — this runs every radio-loop tick, and a line per tick
             // would bury the log that the issue templates now ask reporters to attach. The
@@ -17886,6 +18560,9 @@ impl Engine {
     /// ([`Self::radio_loop_running`]).
     pub fn set_radio_loop_running(&mut self, running: bool) {
         self.radio_loop_running = running;
+        if !running {
+            self.sat_picks_held = None;
+        }
     }
 
     /// Whether a radio loop ticks in this process: the only thing that takes a stop the engine
@@ -27209,7 +27886,7 @@ Pick the one you operate from on the Contests page in Settings.",
         // watering-hole QSY here was the second door (after section entry) that yanked the
         // rig off a bird the moment the operator reached for FT4. Skip the QSY outright;
         // decoder, slot clock and TX periods still switch above.
-        if self.source_kind == SourceKind::Native && self.sat_dial_owner.is_none() {
+        if self.source_kind == SourceKind::Native && !self.a_bird_owns_the_dial() {
             // ⭐ FALL BACK TO THE MODE'S PRIMARY CHANNEL when the current band has
             // none. The tier-aware plans are not all all-band: MSK144 and Q65 are
             // VHF+ only, FST4 is 2200/630/160 m only. `find()` therefore
@@ -27341,7 +28018,7 @@ Pick the one you operate from on the Contests page in Settings.",
         band: &str,
         dial_mhz: f64,
     ) -> Option<crate::bandplan::BandChannel> {
-        if self.source_kind != SourceKind::Native || self.sat_dial_owner.is_some() {
+        if self.source_kind != SourceKind::Native || self.a_bird_owns_the_dial() {
             return None;
         }
         let plan = self.band_plan_for_tier(tier);
@@ -29282,6 +29959,8 @@ Pick the one you operate from on the Contests page in Settings.",
         if tp.is_some() && (another || self.sat_mode.is_none()) {
             self.sat_since_section = true;
         }
+        // The newest choice of bird, or of none: one waiting for a key to go up is older.
+        self.sat_pick_waiting = None;
         match tp {
             Some((label, index, t)) => {
                 // ⚠️ THE ROW PIN. While a pass is ENGAGED, a re-pick naming the
@@ -29291,15 +29970,32 @@ Pick the one you operate from on the Contests page in Settings.",
                 // "the same transponder" are not the same claim, and the
                 // difference put two uplinks on the rig a second apart.
                 //
-                // A pick naming a DIFFERENT row is the operator choosing another
-                // transponder, which is theirs to do mid-pass; it re-pins. What
-                // cannot reach here is the work-pass chain's AUTO pick — the
-                // command layer refuses that one against `sat_row_pinned_against`
-                // rather than letting machinery change the operator's row.
+                // A pick naming a DIFFERENT row, or another bird or transponder on the
+                // same one, is the operator choosing another transponder, which is
+                // theirs to do mid-pass; it re-pins. What cannot reach here is
+                // another row of this bird from the work-pass chain's AUTO pick:
+                // the command layer refuses that one against
+                // `sat_row_pinned_against` rather than letting machinery change
+                // the operator's row.
                 let t = match self.sat_row_pin.as_ref() {
-                    Some((pinned, tp)) if self.sat_pass_engaged && *pinned == index => *tp,
+                    Some((worked, row, tp))
+                        if self.sat_pass_engaged && *row == index && *worked == label =>
+                    {
+                        *tp
+                    }
                     _ => t,
                 };
+                // Another transponder than the one held: until its own uplink is on the radio, or
+                // a tune has taken the old one's off, no key.
+                if self
+                    .sat_tune
+                    .as_ref()
+                    .is_none_or(|st| st.label != label || st.transponder != t)
+                {
+                    self.sat_hold = self.sat_hold.wrapping_add(1);
+                    self.forget_the_sat_uplink_asked();
+                }
+                self.sat_uplink_refused = None;
                 self.sat_tune = Some(SatTune {
                     label: label.clone(),
                     index: Some(index),
@@ -29321,7 +30017,7 @@ Pick the one you operate from on the Contests page in Settings.",
                 // Remembered past this hold's release — see `sat_last_worked`.
                 self.sat_last_worked = self.sat_tune.clone();
                 if self.sat_pass_engaged {
-                    self.sat_row_pin = Some((index, t));
+                    self.sat_row_pin = Some((label.clone(), index, t));
                 }
                 self.set_sat_dial_owner(Some((label, 0)));
                 // Picking a transponder is the operator asking for this bird's
@@ -29338,7 +30034,19 @@ Pick the one you operate from on the Contests page in Settings.",
                         self.held_log_mode()
                     });
                 }
-                self.sat_tune = None;
+                // Its first uplink, kept for the end of an over, is not sent any more.
+                if let Some(Some(tx_mhz)) = self.held_split() {
+                    if self.is_sat_uplink(tx_mhz) && !self.own_sat_uplink_stands() {
+                        self.split_held = None;
+                    }
+                }
+                // Shut for its uplink: open on the dial, once the radio is out of a satellite's split.
+                let shut = self.sat_uplink_missing();
+                let held = self.sat_tune.take().is_some();
+                self.forget_the_sat_uplink_asked();
+                if held && self.split_unknown || shut && self.sat_split_stands() {
+                    self.request_split(None);
+                }
                 self.set_sat_dial_owner(None);
                 self.sat_mode_released = false;
                 // A binding names the rig a HOLD is about to drive. With the
@@ -29380,7 +30088,14 @@ Pick the one you operate from on the Contests page in Settings.",
         &mut self,
         tp: (String, usize, tempo_core::doppler::Transponder),
     ) -> Result<(), String> {
-        let downlink_mhz = tp.2.downlink_centre_hz as f64 / 1_000_000.0;
+        self.sat_hold_refusal(&tp.2)?;
+        self.set_sat_transponder(Some(tp));
+        Ok(())
+    }
+
+    /// Why [`Self::hold_sat_transponder`] holds nothing for `tp`, if it does not.
+    fn sat_hold_refusal(&self, tp: &tempo_core::doppler::Transponder) -> Result<(), String> {
+        let downlink_mhz = tp.downlink_centre_hz as f64 / 1_000_000.0;
         let another_radio = self
             .settings
             .radios
@@ -29397,7 +30112,6 @@ Pick the one you operate from on the Contests page in Settings.",
                 ),
             });
         }
-        self.set_sat_transponder(Some(tp));
         Ok(())
     }
 
@@ -29415,18 +30129,21 @@ Pick the one you operate from on the Contests page in Settings.",
         }
         self.sat_pass_engaged = on;
         if on {
+            // The pass may be the waiting pick's, which pins its own row when it is made.
             self.sat_row_pin = self
                 .sat_tune
                 .as_ref()
-                .and_then(|st| st.index.map(|i| (i, st.transponder)));
+                .filter(|_| self.sat_pick_waiting.is_none())
+                .and_then(|st| st.index.map(|i| (st.label.clone(), i, st.transponder)));
         } else {
             self.sat_row_pin = None;
             self.sat_inferred_keyed = false;
         }
     }
 
-    /// Would a pick of `index` change the row this engaged pass is being worked
-    /// on? The AUTOMATIC pick — the work-pass chain's, which runs whenever that
+    /// Would a pick of `bird`'s row `index` change the row this engaged pass is being
+    /// worked on? Not where it is another bird: that is another pass, asked for.
+    /// The AUTOMATIC pick — the work-pass chain's, which runs whenever that
     /// chain is re-entered — asks this before acting, and stands down when the
     /// answer is yes.
     ///
@@ -29434,11 +30151,13 @@ Pick the one you operate from on the Contests page in Settings.",
     /// engine cannot settle: only the caller knows whether a human clicked. An
     /// operator picking another transponder mid-pass is doing exactly what the
     /// picker is for; machinery doing it is the defect.
-    pub fn sat_row_pinned_against(&self, index: usize) -> bool {
+    pub fn sat_row_pinned_against(&self, bird: &str, index: usize) -> bool {
         self.sat_pass_engaged
             .then_some(self.sat_row_pin.as_ref())
             .flatten()
-            .is_some_and(|(pinned, _)| *pinned != index)
+            .is_some_and(|(worked, row, _)| {
+                sat_pick::bird_of(worked) == bird.trim() && *row != index
+            })
     }
 
     /// The bird's other documented uplink centres — see [`Self::sat_alt_uplinks`].
@@ -29945,11 +30664,12 @@ Pick the one you operate from on the Contests page in Settings.",
                 st.sent = sent;
             }
             if allowed {
-                self.request_split(Some(up_mhz));
+                self.ask_sat_uplink(up_mhz);
                 self.mark_sat_left_at();
                 binding.pending_uplink_mhz = Some(up_mhz);
             } else {
                 uplink_refused = true;
+                self.sat_uplink_outside_the_licence();
             }
         }
         // Name the rig the writes are ACTUALLY headed to, not the one routing
@@ -30166,6 +30886,7 @@ Pick the one you operate from on the Contests page in Settings.",
             self.split_standing = None;
             self.split_unknown = false;
             self.split_sent = false;
+            self.sat_uplink_read_as_off();
         }
     }
 
@@ -30202,7 +30923,8 @@ Pick the one you operate from on the Contests page in Settings.",
             Some(VfoLockWhy::Split) => Some(TxDialUnknown::SplitBehindA),
             None => self
                 .locked_on_memory()
-                .then_some(TxDialUnknown::MemoryChannel),
+                .then_some(TxDialUnknown::MemoryChannel)
+                .or_else(|| self.sat_uplink_lock_why()),
         }
     }
 
@@ -30217,6 +30939,8 @@ Pick the one you operate from on the Contests page in Settings.",
             TxDialUnknown::MemoryChannel => {
                 "the radio is on a memory channel, and its transmit frequency is unknown"
             }
+            TxDialUnknown::SatUplink => "the satellite's uplink is not set on the radio",
+            TxDialUnknown::SatUplinkRefused => "the radio did not take the satellite's uplink",
         })
     }
 
@@ -30305,10 +31029,16 @@ Pick the one you operate from on the Contests page in Settings.",
         // while the rig still transmits on this one ([`Self::sat_uplink_word`]).
         self.sat_uplink_acked_hz = self.sat_uplink_acked_for(tx_hz);
         self.split_unknown = false;
+        // Not where another split change is asked for since: this answer is of a step before it, of the
+        // bird worked until then.
+        if !self.split_dirty {
+            self.forget_the_sat_uplink_asked();
+        }
         self.split_standing = Some(StandingSplit {
             hz: tx_hz,
             rx,
             sat_uplink_acked_hz: self.sat_uplink_acked_hz,
+            sat_hold: self.sat_hold,
             qsy_gen: self.split_qsy_gen,
         });
         if let Some(b) = self.sat_binding.as_mut() {
@@ -31223,6 +31953,9 @@ Pick the one you operate from on the Contests page in Settings.",
         if !legs.downlink && !legs.uplink {
             return None;
         }
+        if legs.uplink && legs.downlink && self.over_away_from_the_bird() {
+            return None;
+        }
         let limits = dop::SteerLimits {
             min_shift_hz: self.settings.sat_min_shift_hz,
             min_interval_ms: self.settings.sat_update_ms,
@@ -31251,14 +31984,18 @@ Pick the one you operate from on the Contests page in Settings.",
         };
         let st = self.sat_tune.as_ref()?;
         let want = dop::tuning(&st.transponder, st.state, range_rate_km_s);
-        let c = dop::correction(
-            want,
-            st.sent,
-            now_ms,
-            limits,
-            legs,
-            policy.may_steer(keyed, now_ms),
-        );
+        let sent = st.sent;
+        let steer = policy.may_steer(keyed, now_ms);
+        let mut c = dop::correction(want, sent, now_ms, limits, legs, steer);
+        // The uplink that is not on the radio is due, however little it moved since it was sent.
+        let dial_hz = c.downlink_hz.unwrap_or(self.settings.dial_hz());
+        if legs.uplink && self.sat_uplink_to_ask_again(dial_hz, !c.is_empty()) {
+            let forgotten = dop::SentTuning {
+                uplink_hz: 0,
+                ..sent
+            };
+            c = dop::correction(want, forgotten, now_ms, limits, legs, steer);
+        }
         if c.is_empty() {
             return None;
         }
@@ -31286,10 +32023,13 @@ Pick the one you operate from on the Contests page in Settings.",
                 // The uplink rides the SPLIT TX dial — the same mechanism a
                 // cluster "work split" uses, so the radio loop applies it through
                 // the existing one-shot rather than a second parallel path.
-                self.queue_split(Some(mhz));
+                self.queue_sat_uplink(mhz);
                 self.mark_sat_left_at();
-            } else if let Some(b) = self.sat_binding.as_mut() {
-                b.note = Some(SPLIT_REFUSED_PRIVILEGES.to_string());
+            } else {
+                self.sat_uplink_outside_the_licence();
+                if let Some(b) = self.sat_binding.as_mut() {
+                    b.note = Some(SPLIT_REFUSED_PRIVILEGES.to_string());
+                }
             }
         }
         Some(c)
@@ -31453,10 +32193,12 @@ Pick the one you operate from on the Contests page in Settings.",
         }
         if self.tuning && !was_tuning {
             self.tune_presses += 1;
+            self.tune_pressed_at = Instant::now();
         }
         self.osn_heard_tune(was_tuning);
         if on {
             self.tune_over_refused_at = None; // a press that got past the over answers anew
+            self.tuned_unset_at = None;
         }
         if on && !self.tuning && self.tx_allowed() && !self.tune_tone_allowed() {
             // The cockpit says so beside Tune for as long as it holds (`tune_tone_refused`).
@@ -32656,8 +33398,13 @@ Pick the one you operate from on the Contests page in Settings.",
     /// A pass already on that channel takes up the APRS context as ever, on the radio the pass is
     /// on: the routing is not asked, since a hand-off would be a tune away from the pass.
     ///
-    /// A hold that moved nothing, or one the operator has since tuned away from, does not count.
+    /// A hold that moved nothing, or one the operator has since tuned away from, does not count. A
+    /// bird that waits for a key to go up does: it is about to have the radio.
     pub fn aprs_open(&mut self, dial_mhz: f64) -> Result<(), String> {
+        if self.sat_pick_waiting.is_some() {
+            self.aprs_channel_hz = Some((dial_mhz * 1e6).round() as u64);
+            return Ok(());
+        }
         if self.sat_dial_owner.is_none() || self.sat_left_this_radio_at().is_none() {
             return self.aprs_tune(dial_mhz);
         }
@@ -32691,7 +33438,7 @@ Pick the one you operate from on the Contests page in Settings.",
     /// the radio is not on the channel chosen for APRS. ⛔ No APRS frame goes out from there, an automatic
     /// ack included: on another bird it would land on that bird's downlink or its repeater input.
     fn aprs_off_channel_on_a_pass(&self) -> bool {
-        if self.sat_dial_owner.is_none() && self.sat_left_this_radio_at().is_none() {
+        if !self.a_bird_owns_the_dial() && self.sat_left_this_radio_at().is_none() {
             return false;
         }
         let dial = self.settings.dial_hz();
@@ -32794,10 +33541,12 @@ Pick the one you operate from on the Contests page in Settings.",
         // carries this machine's shift and tone (fm_repeater_config reads these three fields).
         let was = self.fm_settings();
         self.note_before_retune();
+        self.repeater_replaced();
         self.settings.phone_mode = "fm".to_string();
         self.settings.rptr_shift = shift.to_string();
         self.settings.rptr_offset_override_hz = offset_hz;
         self.settings.ctcss_tone_hz = tone_hz;
+        self.settings.rptr_memory_mhz = output_mhz;
         let picked = self.fm_settings();
         if let Some(before) = &mut self.before_retune {
             let was = before.fm.take().map_or(was, |(first, _)| first);
@@ -35795,9 +36544,11 @@ contact yourself."
         std::mem::take(&mut self.sstv_abort)
     }
 
-    /// Stamp whether the radio loop is currently streaming an SSTV image (loop-only).
+    /// Stamp whether the radio loop is currently streaming an SSTV image (loop-only). SSTV's own
+    /// power speaks for the picture it was set for, and ends with it.
     pub fn set_sstv_sending(&mut self, on: bool) {
         self.sstv_sending = on;
+        self.rf_power_sstvs &= on;
     }
 
     /// Publish the in-flight SSTV TX progress `(played_ms, total_ms)` (loop-only).
@@ -35869,6 +36620,33 @@ contact yourself."
             && matches!(self.standing_split(), Some((_, true)))
         {
             self.sat_tone_note = Some(note);
+        }
+    }
+
+    /// What to say of the tone on a held satellite's uplink VFO, in place of what was said
+    /// ([`Self::note_sat_tone_changed`]).
+    pub fn set_sat_tone_note(&mut self, note: Option<String>) {
+        self.sat_tone_note = note.filter(|_| self.sat_tune.is_some());
+    }
+
+    /// The held satellite's uplink where Nexus has it on the radio as the split, or asks for it: the
+    /// transponder's uplink, and as last corrected (Hz). `lost`: also where the radio did not take
+    /// it, and may transmit elsewhere for that.
+    pub fn sat_uplink_on_the_radio(&self, lost: bool) -> Option<(u64, u64)> {
+        let st = self.sat_tune.as_ref()?;
+        let asked = self.split_is_a_pass_s() || (lost && self.split_unknown && !self.split_dirty);
+        (asked && st.sent.sent && st.sent.uplink_hz != 0)
+            .then_some((st.transponder.uplink_centre_hz, st.sent.uplink_hz))
+    }
+
+    /// The radio loop asks for the held satellite's uplink again, as last corrected
+    /// ([`Self::sat_uplink_on_the_radio`]). Any split asked for since is the later order.
+    pub fn ask_for_the_sat_uplink(&mut self, lost: bool) {
+        if self.split_dirty {
+            return;
+        }
+        if let Some((_, hz)) = self.sat_uplink_on_the_radio(lost) {
+            self.apply_split_request(Some(hz as f64 / 1e6));
         }
     }
 
@@ -36865,6 +37643,8 @@ contact yourself."
             Some(TxDialUnknown::VfoA) => REFUSED_VFO_A,
             Some(TxDialUnknown::SplitBehindA) => REFUSED_SPLIT_BEHIND_A,
             Some(TxDialUnknown::MemoryChannel) => REFUSED_ON_MEMORY,
+            Some(TxDialUnknown::SatUplink) => REFUSED_SAT_UPLINK,
+            Some(TxDialUnknown::SatUplinkRefused) => REFUSED_SAT_UPLINK_REFUSED,
             None if self.remembered_xit_refused() => REFUSED_REMEMBERED_XIT,
             None if self.other_dial_refused().is_some() => REFUSED_OTHER_DIAL,
             None => usual,
@@ -36879,6 +37659,10 @@ contact yourself."
             Some(TxDialUnknown::VfoA) => return Some(VFO_A_LOCKED.to_string()),
             Some(TxDialUnknown::SplitBehindA) => return Some(SPLIT_BEHIND_A_LOCKED.to_string()),
             Some(TxDialUnknown::MemoryChannel) => return Some(ON_MEMORY_LOCKED.to_string()),
+            Some(TxDialUnknown::SatUplink) => return Some(SAT_UPLINK_LOCKED.to_string()),
+            Some(TxDialUnknown::SatUplinkRefused) => {
+                return Some(SAT_UPLINK_REFUSED_LOCKED.to_string())
+            }
             None if self.remembered_xit_refused() => {
                 return Some(REMEMBERED_XIT_LOCKED.to_string())
             }
@@ -37280,6 +38064,20 @@ contact yourself."
         if self.on_memory() {
             return TxFreqVerdict::SplitUnverified;
         }
+        // Not on the uplink of the bird held, whatever the radio is on; or on the one the operator set
+        // in its satellite mode.
+        if self.sat_uplink_missing() {
+            return if self.sat_mode_by_hand {
+                TxFreqVerdict::Simplex(self.settings.dial_mhz)
+            } else {
+                TxFreqVerdict::SplitUnverified
+            };
+        }
+        self.split_verdict()
+    }
+
+    /// [`Self::tx_freq_verdict`] past the memory channel and the satellite: what is known of the split.
+    fn split_verdict(&self) -> TxFreqVerdict {
         if let Some(hz) = self.tx_split_confirmed_hz {
             // Reversed (VFO B selected on an Icom that transmits on A then): VFO A transmits.
             let hz = self.split_tx_on_vfo_a_hz.unwrap_or(hz);
@@ -39161,6 +39959,9 @@ contact yourself."
         s.radio.tx_vfo_b_unconfirmed = unknown == Some(TxDialUnknown::VfoB);
         s.radio.tx_vfo_a_unconfirmed = unknown == Some(TxDialUnknown::VfoA);
         s.radio.tx_split_unconfirmed = unknown == Some(TxDialUnknown::SplitBehindA);
+        s.radio.tx_sat_uplink_refused = unknown == Some(TxDialUnknown::SatUplinkRefused);
+        s.radio.tx_sat_uplink_missing =
+            s.radio.tx_sat_uplink_refused || unknown == Some(TxDialUnknown::SatUplink);
         s.radio.tx_locked_on_memory = !s.radio.tx_allowed && self.locked_on_memory();
         s.radio.tx_xit_remembered = !s.radio.tx_allowed && self.remembered_xit_refused();
         s.radio.data_mode_refusal = self.data_mode_refusal();
@@ -39289,6 +40090,7 @@ contact yourself."
             .held_split()
             .or((self.split_changes_held && self.split_dirty).then_some(self.split_tx_mhz))
             .map(|tx_mhz| crate::dto::SplitWaiting { tx_mhz });
+        s.radio.split_uplink_steered = self.split_uplink_steered();
         s.radio.vfo_b = self.vfo_b_status();
         s.radio.cw_keyer = match self.settings.cw_keyer {
             crate::settings::CwKeyerBackend::Cat => "cat",
@@ -39355,7 +40157,17 @@ contact yourself."
         s.radio.rx_offset_hz = self.rx_offset_hz;
         s.radio.tx_level = self.settings.tx_level;
         // Rig read-back wins (the knob's truth); else the last commanded value.
-        s.radio.rf_power = self.rig_rf_power.or(self.rf_power);
+        // Where a Tune left the radio is said of that band and mode alone: on another it can be on more.
+        let left = self.tune_left_at.as_ref();
+        let left = left.filter(|(_, at)| *at == self.power_place());
+        let left = left.map(|(p, _)| *p);
+        s.radio.rf_power = self.rig_rf_power.or(self.rf_power).or(left);
+        s.radio.tune_left_at_pct = left
+            .filter(|_| !self.tuning)
+            .map(|p| (p * 100.0).round() as u8);
+        s.radio.tune_power_not_settable = self
+            .tuned_unset_at
+            .is_some_and(|at| self.tuning || at.elapsed() < Duration::from_secs(TUNED_UNSET_SECS));
         s.radio.tx_power_zero = self.tx_power_is_zero();
         s.radio.mic_gain = self.rig_mic_gain.or(self.mic_gain);
         s.radio.nr_level = self.rig_nr_level.or(self.nr_level);
@@ -39437,6 +40249,7 @@ contact yourself."
         });
         s.radio.receiver_moved_tick = self.receiver_moved_tick;
         s.radio.split_dropped_tick = self.split_dropped_tick;
+        (s.radio.sat_pick_refused_tick, s.radio.sat_pick_refused) = self.sat_pick_refused.clone();
         s.radio.receiver_unsaid_tick = self.receiver_unsaid_tick;
         s.radio.hold_tx_freq = self.hold_tx_freq;
         s.radio.skip_tx1 = self.skip_tx1;
@@ -57870,6 +58683,7 @@ mod tests {
             assert_ne!(e.fm_settings(), was);
             if saved_since {
                 e.settings.ctcss_tone_hz = 67.0;
+                e.settings.rptr_memory_mhz = 0.0; // as a save by hand writes it
             }
             let now = e.fm_settings();
             e.drop_retune_for_receiver(50_125_000, true, None);
@@ -81673,6 +82487,7 @@ mod tests {
             sstv_hold_data_submode: p.sstv_hold_data_submode,
             aprs_data_fm: p.aprs_data_fm,
             log_station_power_with_amp: Some(p.log_station_power_with_amp),
+            keep_set_power: Some(p.keep_set_power),
             pc_mic: None,
             pc_mic_device: None,
             pc_mic_gain_db: None,
@@ -86230,11 +87045,11 @@ mod tests {
         // The AUTO pick — machinery, not a human — is refused a row change
         // outright, which is the half the engine cannot decide for itself.
         assert!(
-            e.sat_row_pinned_against(1),
+            e.sat_row_pinned_against("ISS", 1),
             "an automatic pick of another row while the pass is engaged: refused"
         );
         assert!(
-            !e.sat_row_pinned_against(0),
+            !e.sat_row_pinned_against("ISS", 0),
             "…and re-picking the row being worked is not a change at all"
         );
 
@@ -86250,14 +87065,14 @@ mod tests {
             "the operator's own change of transponder is honored"
         );
         assert!(
-            e.sat_row_pinned_against(0),
+            e.sat_row_pinned_against("ISS", 0),
             "and the NEW row is the pinned one"
         );
 
         // LOS: the pin goes with the pass.
         e.set_sat_pass_engaged(false);
         assert!(
-            !e.sat_row_pinned_against(0),
+            !e.sat_row_pinned_against("ISS", 0),
             "nothing is pinned when no pass is being worked"
         );
     }
@@ -91560,6 +92375,7 @@ mod tests {
             hz: 145_850_000,
             rx: crate::dualrx::ReceiverId::Main,
             sat_uplink_acked_hz: sat.then_some(145_850_000),
+            sat_hold: 0,
             qsy_gen: 0,
         });
         e.note_sat_tone_changed(was, 67.0, "Tone changed.".into());

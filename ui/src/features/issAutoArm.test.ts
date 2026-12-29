@@ -118,6 +118,17 @@ describe('tickIssAutoArm', () => {
     expect(d.setFrequency).toHaveBeenCalledWith(14.074, '20m', 'USB')
   })
 
+  it('at LOS leaves the dial to a satellite picked meanwhile, held or waiting', () => {
+    const d = deps()
+    const now = 1_900_000_000
+    const p = pass(now - 60)
+    tickIssAutoArm(p, OFF_FREQ, true, d, now, 'sstv')
+    // An operator's tune (`setFrequency`) drops a satellite that waits for a transmission to end.
+    tickIssAutoArm(p, ON_CHANNEL, true, d, p.losUnix + 60, 'sstv', false, true)
+    expect(d.sstvAutoDisarm).toHaveBeenCalledTimes(1)
+    expect(d.setFrequency).not.toHaveBeenCalled()
+  })
+
   it('unwinds when the pass is no longer reported while enabled (the 30 d refusal path)', () => {
     const d = deps()
     const now = 1_900_000_000

@@ -34,7 +34,7 @@ describe('the transmit safety values', () => {
 describe("a radio's own fields", () => {
   // Saved like any other setting: nothing opens, closes or keys on them alone.
   const BY_ITSELF = [
-    'ampFollowBand', 'ampTxDelayMs', 'flexNativePan', 'flexSpots', 'logStationPowerWithAmp', 'nativeScope',
+    'ampFollowBand', 'ampTxDelayMs', 'flexNativePan', 'flexSpots', 'keepSetPower', 'logStationPowerWithAmp', 'nativeScope',
     'pcMic', 'pcMicDevice', 'pcMicGainDb', 'ratedWatts', 'ratedWattsTyped', 'tciPan', 'tciSpots', 'yaesuRfScope',
     // Not on the page.
     'rotctldPort',

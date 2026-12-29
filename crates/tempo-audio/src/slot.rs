@@ -2871,12 +2871,12 @@ mod tests {
     // has left its window (`:7715`, `:7859`, `:8219`), a window in this station's own period
     // (`:7676-7679`).
 
-    type LinesWithTimes = std::sync::Arc<std::sync::Mutex<Vec<(String, std::time::Instant)>>>;
+    type LinesWithTimes = std::sync::Arc<std::sync::Mutex<Vec<(String, f64)>>>;
 
     /// A rigctld on a slow link: each of Split Operation's commands (`S`, `I`, `X`) answered after
     /// `split_ms`, the key after `key_ms`, everything else at once; every line logged with when it
-    /// came. Each connection is served on a thread of its own, so a command that outlives its
-    /// deadline (the client then drops the connection) holds up nothing after it.
+    /// came ([`now_unix_ms`]). Each connection is served on a thread of its own, so a command that
+    /// outlives its deadline (the client then drops the connection) holds up nothing after it.
     fn slow_split_rigctld(split_ms: u64, key_ms: u64) -> (String, LinesWithTimes, Threads) {
         use std::io::{BufRead, BufReader, Write};
         let listener = crate::stand_in::listen();
@@ -2898,9 +2898,7 @@ mod tests {
                         if t.is_empty() {
                             continue;
                         }
-                        log.lock()
-                            .unwrap()
-                            .push((t.clone(), std::time::Instant::now()));
+                        log.lock().unwrap().push((t.clone(), now_unix_ms()));
                         let stall = if ["S ", "I ", "X "].iter().any(|p| t.starts_with(p)) {
                             split_ms
                         } else if t == "T 1" {
@@ -3045,12 +3043,12 @@ mod tests {
         let mut rx = RxRing::new();
         // Steered last, so a scene decided near WSJT-X's latest key is decided there to within the
         // microseconds before `slot_tx_phase` reads its clock, not after the set-up above.
+        let kept_off_before = kept_off_the_cpu_ms(this_thread());
         align_to_slot_start(&mut eng, 0);
         let offset = eng.clock_offset_ms().unwrap_or(0) - decided_ms as i64;
         eng.set_clock_offset_ms(Some(offset));
         assert_eq!(eng.clock_offset_ms(), Some(offset), "premise: steered");
-        let kept_off_before = kept_off_the_cpu_ms(this_thread());
-        let (base, tick) = (std::time::Instant::now(), steered_now_ms(&eng));
+        let tick = steered_now_ms(&eng);
         let slot_start = (tick / period_ms).floor() * period_ms;
         let act = slot_tx_phase(
             &mut eng,
@@ -3065,8 +3063,11 @@ mod tests {
             None,
             held,
         );
-        let at = |t: std::time::Instant| tick - slot_start + (t - base).as_secs_f64() * 1000.0;
-        let returned_ms = at(std::time::Instant::now());
+        // On the clock the TX phase itself reads. Timed on a second clock instead, the gap between
+        // this scene's two first readings moved every time here by as much, and a gap of 0.1 ms put
+        // an over laid exactly on its key outside the window.
+        let at = |t: f64| t - offset as f64 - slot_start;
+        let returned_ms = at(now_unix_ms());
         let rigctld = threads.lock().unwrap().clone();
         let kept_off_ms = kept_off_the_cpu_ms(this_thread()) - kept_off_before
             + rigctld.into_iter().map(kept_off_the_cpu_ms).sum::<f64>();

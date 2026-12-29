@@ -1043,6 +1043,45 @@ fn a_level_moved_as_an_over_ends_reaches_a_slow_radio() {
     assert_eq!(said, "", "a write the stop cut is no refusal");
 }
 
+/// …AND A PICTURE WAITS FOR ITS LIMIT THAT WAS KEPT BACK SO. Sent together with a press of the
+/// microphone key, it stands behind that over; the limit went into the pass of the cut question, was
+/// taken for sent, and the picture went out at 90 %.
+#[test]
+fn a_picture_behind_an_over_let_go_on_a_slow_radio_goes_out_at_its_limit() {
+    let mut s = Scene::new(false, Key::Cat, Over::Ptt);
+    {
+        let mut e = s.engine.lock().unwrap();
+        let mut set = e.settings().clone();
+        set.max_power_digital = Some(0.5);
+        e.apply_settings(set);
+        e.set_rf_power(0.9);
+    }
+    s.run(2_500, |_| false);
+    let mark = s.radio.log.lock().unwrap().len();
+    {
+        let mut e = s.engine.lock().unwrap();
+        e.sstv_send(vec![0.1; 24_000], "Robot 36".into()).unwrap();
+        e.set_ptt(true);
+    }
+    s.run(400, |_| false);
+    assert!(s.rig.keyed && s.engine.lock().unwrap().sstv_sending());
+    cut_a_question(&mut s, |e| e.set_ptt(false));
+    let keyed_at = |s: &Scene| {
+        let log = s.radio.log.lock().unwrap();
+        let (mut on, mut keys) = ("0.900".to_string(), Vec::new());
+        for (_, line) in &log[mark..] {
+            if let Some(power) = line.strip_prefix("L RFPOWER ") {
+                on = power.into();
+            } else if line == "T 1" {
+                keys.push(on.clone());
+            }
+        }
+        keys
+    };
+    s.run(9_000, |s| keyed_at(s).len() > 1);
+    assert_eq!(keyed_at(&s), ["0.900", "0.500"], "the voice, the picture");
+}
+
 /// …and one the stop did not wait for, sent and not yet answered, is not taken for refused either: it
 /// goes again, and so does the old value when the operator moves back to it.
 #[test]

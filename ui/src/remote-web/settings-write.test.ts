@@ -46,7 +46,7 @@ it('writes only settings on the allow-list, each in its own type, against the do
   for (const values of [
     { rigPort: 'COM3' }, { serialPort: '/dev/ttyUSB0' }, { rigModel: 1 }, { licenseClass: 'Extra' }, { mycall: 'W1AW' },
     { audioOut: 'Speakers' }, { betaUpdates: true }, { clusterHosts: [] }, { saveWav: 'all' }, { txEven: true }, { dialMhz: 14.074 },
-    { tunePowerPct: 100 }, { alertCq: true }, { soundTxState: true }, { specialOp: 'hound' }, { fdActive: true }, { lotwAutoUpload: true },
+    { tunePowerPct: 100 }, { keepSetPower: true }, { alertCq: true }, { soundTxState: true }, { specialOp: 'hound' }, { fdActive: true }, { lotwAutoUpload: true },
     { clublogApiKey: 'secret' }, { autoLog: true, rigPort: 'COM3' }, {},
     { autoLog: 'yes' }, { decodeDepth: '2' }, { contestCheck: 7 }, { macros: [] }, { units: null },
     // JS8 groups, the two JS8Call will not let be joined above all, change only at the station.
@@ -88,7 +88,7 @@ it('keeps the browser allow-list inside the exposed settings and off anything th
     expect(WITHHELD_SETTINGS_KEYS as readonly string[], key).not.toContain(key)
   }
   for (const key of ['mycall', 'licenseClass', 'serialPort', 'rigModel', 'audioIn', 'audioOut', 'txLevel', 'betaUpdates', 'clusterHosts',
-    'saveWav', 'saveQsoWav', 'dialMhz', 'band', 'txEven', 'txWatchdogMin', 'tunePowerPct', 'soundTxState', 'announceVerbosity', 'alertCq',
+    'saveWav', 'saveQsoWav', 'dialMhz', 'band', 'txEven', 'txWatchdogMin', 'tunePowerPct', 'keepSetPower', 'soundTxState', 'announceVerbosity', 'alertCq',
     'specialOp', 'qsyEnabled', 'radios', 'activeRadio', 'ampFollowBand', 'rxGain', 'fdActive', 'lotwAutoUpload', 'js8Autoreply',
     'js8Groups', 'js8RxBlocklist', 'js8AvoidAllcall', 'js8ResetActivity', 'js8PaneStyle',
     'wantedCalls', 'blockedCalls', 'pounceThreshold', 'satDopplerOff', 'rotatorPort', 'unassistedMode', 'openingRegional'])

@@ -106,6 +106,7 @@ fn repeater_commit_matches_native_repeater_tune_and_never_arms() {
             "phoneMode",
             "rptrShift",
             "rptrOffsetOverrideHz",
+            "rptrMemoryMhz",
             "ctcssToneHz",
             "dialMhz",
             "band",
@@ -359,5 +360,76 @@ fn a_local_tune_to_the_same_channel_takes_the_hold_back_from_the_browser() {
             "a {local_verb} tune at the station owns the hold again"
         );
         assert!(s.engine.take_remote_radio().is_none());
+    }
+}
+
+/// A band change made by a computer driving the station expects back what the station would send: no
+/// shift and no tone once the band is not the repeater's, the repeater's own while it is.
+#[test]
+fn a_band_change_from_afar_expects_no_shift_on_another_band() {
+    let mut s = station(OperatingMode::Phone, 145.5, "2m");
+    s.engine
+        .repeater_tune(146.94, "minus", 600_000, 100.0)
+        .unwrap();
+    assert_eq!(
+        s.engine.remote_target_repeater(145_310_000, "FM"),
+        Some(("minus".into(), 600_000, 100.0))
+    );
+    assert_eq!(
+        s.engine.remote_target_repeater(446_000_000, "FM"),
+        Some(("simplex".into(), 5_000_000, 0.0))
+    );
+}
+
+/// A shift held back on the radio in use is not expected on the next band, but on the memory's own
+/// frequency; also where a rule sends the dial back to the radio it was held back from.
+#[test]
+fn a_dial_from_afar_does_not_expect_a_shift_held_back() {
+    for routed in [false, true] {
+        for (dial, want) in [
+            (146.52, ("simplex", 600_000, 0.0)),
+            (146.94, ("minus", 600_000, 100.0)),
+        ] {
+            let mut s = station(OperatingMode::Phone, 145.5, "2m");
+            let a = s.engine.settings.active_radio;
+            let b = s.engine.add_radio();
+            s.engine.settings.radio_pegged = true;
+            s.engine.set_active_radio(b);
+            s.engine.set_frequency(446.0, "70cm", "FM");
+            s.engine.set_active_radio(a);
+            s.engine.settings.phone_mode = "fm".into();
+            s.engine.settings.rptr_shift = "minus".into();
+            s.engine.settings.ctcss_tone_hz = 100.0;
+            s.engine.settings.rptr_memory_mhz = 146.94;
+            s.engine.set_frequency(146.94, "2m", "FM");
+            s.engine.set_active_radio(b);
+            s.engine.split_dirty = false; // sent by the loop
+            if routed {
+                s.engine.settings.radio_pegged = false;
+                s.engine.set_radio_bands(a, vec!["2m".into()]);
+                s.engine.set_radio_bands(b, vec!["70cm".into()]);
+                s.engine.configure_remote_selection_host(true);
+            }
+            s.engine.take_immediate_retune();
+            s.connection = s.engine.remote_open_radio().unwrap();
+            s.sample(446_000_000, "FM");
+            let connection = link(&s);
+            let permit = s.authority.permit(unexpired_deadline()).unwrap();
+            s.engine
+                .queue_remote_frequency(dial, "2m", "FM", connection, permit)
+                .unwrap();
+            let told = if routed {
+                let request = s.engine.take_remote_radio_selection().unwrap();
+                assert_eq!(request.settings().active_radio, a, "scene");
+                request.settings().fm_repeater()
+            } else {
+                let request = s.engine.take_remote_radio().unwrap();
+                let (shift, offset, tone) = request.repeater().unwrap();
+                (shift.to_string(), offset, tone)
+            };
+            assert_eq!((told.0.as_str(), told.1, told.2), want, "{routed}, {dial}");
+            s.engine.set_frequency(dial, "2m", "FM");
+            assert_eq!(told, s.engine.fm_repeater_config(), "{routed}, {dial}");
+        }
     }
 }
