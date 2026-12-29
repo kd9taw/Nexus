@@ -5994,7 +5994,7 @@ pub struct Engine {
     /// Split Operation — the audio was reduced into 1500–2000 Hz and the loop
     /// must move the TX dial by this much before keying. 0 = no shift.
     tx_dial_shift_hz: i64,
-    /// The FT8/FT4 over built most recently ahead of its key: the one this station keyed last
+    /// The over built most recently ahead of its key: the one this station keyed last
     /// ([`Engine::commit_tx`]), or the next one, built before the early decode took the modem
     /// ([`Engine::keep_prebuilt_wave`]). A key whose plan asks for exactly this over uses it rather
     /// than build it again, which would wait for a decode still holding the modem
@@ -8764,7 +8764,7 @@ impl TxWaveform {
     }
 }
 
-/// An FT8/FT4/FT2 over's audio built ahead of its key, with what it was built from
+/// An over's audio built ahead of its key, with what it was built from
 /// ([`Engine::prebuilt_wave`]).
 struct PrebuiltOver {
     kind: modes::ModeKind,
@@ -41532,7 +41532,7 @@ contact yourself."
         self.app.set_transmitting(on);
     }
 
-    /// The audio already built for `waveform`, when this station built exactly this FT8/FT4/FT2 over
+    /// The audio already built for `waveform`, when this station built exactly this over
     /// ahead of its key: the same mode, text and audio frequency, so what keys is always what the
     /// plan asked for. Used where the over would otherwise be built at its key, which waited for
     /// any decode then holding the modem, and the key with it; WSJT-X's decoder is another process
@@ -41548,13 +41548,18 @@ contact yourself."
             .map(|p| p.wave.as_slice())
     }
 
-    /// Keep `wave`, built from `waveform`, for [`Self::prebuilt_wave`]. FT8, FT4 and FT2 only: the
-    /// tiers whose early decode can still hold the modem when their slot keys.
+    /// Keep `wave`, built from `waveform`, for [`Self::prebuilt_wave`]. Only for the modes whose
+    /// decode begins before the boundary and can still hold the modem when their slot keys.
     pub fn keep_prebuilt_wave(&mut self, waveform: &TxWaveform, wave: &[f32]) {
         if let TxWaveform::Native { kind, text, f0 } = waveform {
             if matches!(
                 kind,
-                modes::ModeKind::Ft8 | modes::ModeKind::Ft4 | modes::ModeKind::Ft2
+                modes::ModeKind::Ft8
+                    | modes::ModeKind::Ft4
+                    | modes::ModeKind::Ft2
+                    | modes::ModeKind::Jt65 { .. }
+                    | modes::ModeKind::Q65 { .. }
+                    | modes::ModeKind::Fst4 { wspr: false, .. }
             ) && !wave.is_empty()
             {
                 self.prebuilt_over = Some(PrebuiltOver {
@@ -41567,17 +41572,20 @@ contact yourself."
         }
     }
 
-    /// The FT8/FT4/FT2 over this station would send in `slot` if it were planned now and nothing
-    /// changed first, so the radio loop can build it before the early decode takes the modem. A
-    /// guess, never a plan: it reads what [`Self::plan_tx`] would choose and changes nothing, and
-    /// its audio goes out only to a plan that asks for exactly this over
+    /// The FT8, FT4, FT2, JT65, Q65 or FST4 over this station would send in `slot` if it were
+    /// planned now and nothing changed first, so the radio loop can build it before the decode takes
+    /// the modem. A guess, never a plan: it reads what [`Self::plan_tx`] would choose and changes
+    /// nothing, and its audio goes out only to a plan that asks for exactly this over
     /// ([`Self::prebuilt_wave`]). `None` where it cannot say, or `slot` is not this station's.
     pub fn next_over_hint(&self, slot: u64) -> Option<TxWaveform> {
         let tier = self.app.tier();
         if !self.slot_tx_armed()
             || self.tuning
             || slot % 2 != self.tx_parity
-            || !matches!(tier, Tier::Ft8 | Tier::Ft4 | Tier::Ft2)
+            || !matches!(
+                tier,
+                Tier::Ft8 | Tier::Ft4 | Tier::Ft2 | Tier::Jt65 | Tier::Q65 | Tier::Fst4
+            )
         {
             return None;
         }
@@ -59140,6 +59148,49 @@ mod tests {
         assert_eq!(e.prebuilt_wave(&plan.waveform), Some(wave.as_slice()));
         assert_eq!(e.commit_tx(&plan, wave.clone(), 0), vec![wave.clone()]);
         assert_eq!(e.prebuilt_wave(&plan.waveform), Some(wave.as_slice()));
+    }
+
+    /// So do JT65, Q65 and FST4, whose encoders always need the modem: calling CQ, in a contact and
+    /// in a contest. Never a beacon, which is planned another way.
+    #[test]
+    fn a_jt65_q65_or_fst4_over_is_built_ahead_and_a_beacon_is_not() {
+        for tier in [Tier::Jt65, Tier::Q65, Tier::Fst4] {
+            for scene in ["CQ", "contact", "contest"] {
+                let mut e = Engine::new("K2DEF", "FN31", 0);
+                e.set_tier(tier);
+                e.set_tx_enabled(true);
+                match scene {
+                    "CQ" => e.broadcast("CQ K2DEF FN31"),
+                    "contact" => e.call_station("W9XYZ"),
+                    _ => {
+                        let mut st = e.settings().clone();
+                        st.fd_class = "2A".into();
+                        st.fd_section = "NLI".into();
+                        e.apply_settings(st);
+                        e.set_mode("fieldday-run").unwrap();
+                    }
+                }
+                let hint = e
+                    .next_over_hint(0)
+                    .unwrap_or_else(|| panic!("{tier:?} {scene}: no over"));
+                let wave = hint.build();
+                assert!(!wave.is_empty(), "premise: {tier:?} {scene} builds");
+                e.keep_prebuilt_wave(&hint, &wave);
+                let plan = e.plan_tx(0).expect("the over");
+                assert_eq!(
+                    e.prebuilt_wave(&plan.waveform),
+                    Some(wave.as_slice()),
+                    "{tier:?} {scene}: the plan asks for another over"
+                );
+            }
+        }
+        for tier in [Tier::Wspr, Tier::Fst4w] {
+            let mut e = Engine::new("K2DEF", "FN31", 0);
+            e.set_tier(tier);
+            e.set_tx_enabled(true);
+            e.broadcast("CQ K2DEF FN31");
+            assert!(e.next_over_hint(0).is_none(), "{tier:?}");
+        }
     }
 
     /// The hint says nothing where no over of this station's would go out: another station's slot,
