@@ -14677,8 +14677,8 @@ impl Engine {
             let sent = self.clarifiers_sent();
             sent.rit_hz = rit;
             // ⛔ Most radios keep one offset for RIT and XIT: this one may be the XIT's from now on. RIT
-            // off clears it, so the XIT is sent again; beside a RIT the radio may have either.
-            if xit != 0 && rit != 0 {
+            // off clears it, so the XIT is sent again. Until the radio has taken an XIT it may have either.
+            if xit != 0 {
                 sent.xit_unanswered.extend([rit, xit]);
             }
             self.xit_dirty |= xit != 0 && rit == 0;
