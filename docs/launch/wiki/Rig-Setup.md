@@ -71,12 +71,13 @@ in the rig menu before sending macros. (Same on the **FT-991/991A** and similar 
 
 ---
 
-## Icom — one cable, done
+## Icom — one cable, one menu item
 
 Icom rigs connect over **Serial** and speak CI-V. Modern Icoms report their model
 in the USB product string, so Detect usually identifies the exact radio in one
 scan. The IC-7300 (and 705 / 7610 / 905 / 9700) carry CAT and a USB Audio Codec
-over a single cable — the smoothest first-contact path in Nexus. The six with a
+over a single cable. Then set the radio's **DATA MOD** (**DATA1 MOD** on the 7610) to **USB**
+in its SET ▸ Connectors menu: a radio left on ACC keys in FT8 with no power out. The six with a
 network port built in (IC-7610, IC-9700, IC-705, IC-905, IC-7760 and IC-7300MK2) can
 also connect over your LAN or Wi-Fi with **Icom network (LAN / Wi-Fi) — Beta**:
 receive and control only, with no audio over it yet, so keep the USB cable for audio.

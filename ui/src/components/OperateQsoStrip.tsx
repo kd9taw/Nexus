@@ -65,6 +65,7 @@ import { useSimpleForm } from '../features/boards/simpleForm'
 import { useFrameSheets } from '../features/boards/frameSheets'
 import { AnchoredSheet, SheetButton, useSheetDomId, useSheetOwner } from './FrameSheet'
 import { txOtherDialWords } from '../features/txOtherDial'
+import { noPowerWords } from '../features/noPower'
 import './ftStrip.css'
 
 /** `TX` on the now-sending label and `AUTO-CQ` on the run pill are annunciator tokens, not
@@ -462,7 +463,7 @@ function NoteCell({ notes, onSnap, className, cell, pin }: { notes: StripNote[];
   // Words that may stand alone where the room is short (`AlarmWords`; ftStrip.css drops the "+N" beside them) carry the
   // notes that wait in their own hover.
   const whole = (n: StripNote) => n.title ?? n.text
-  const title = top && (top.level === 'alarm' && top.node ? notes.map(whole).filter(Boolean).join('\n') : whole(top))
+  const title = top && ((top.level === 'alarm' && top.node) || top.key === 'nopower' ? notes.map(whole).filter(Boolean).join('\n') : whole(top))
   const dismiss = (id: number) =>
     void withErrorToast(() => dismissTxAlarm(id), t('cockpit.txAlarm.dismiss.failed')).then((s) => {
       if (s) onSnap?.(s)
@@ -1045,7 +1046,7 @@ export function OperateQsoStrip({
   // A CAT outage turned transmit off: said in the note cell (`catSaysTxOff`).
   const catOff = radio && !radio.txEnabled ? catSaysTxOff(radio.catDetail) : null
 
-  // THE NOTE CELL'S ENTRIES, highest first: transmitter alarm · critical lane · TX refusal · watchdog stop ·
+  // THE NOTE CELL'S ENTRIES, highest first: transmitter alarm · critical lane · no power out · TX refusal · watchdog stop ·
   // tune note · CAT says TX is off · the log is not saved · rig-mode mismatch · narrow filter · SuperFox / Hound · contest advisories ·
   // contest chip · IF shift · contour.
   const notes: StripNote[] = []
@@ -1055,6 +1056,11 @@ export function OperateQsoStrip({
     return { key: `lane-${i.id}`, level: 'alarm', text: i.brief ?? whole, title: whole, node: i.short ? <AlarmWords item={i} short={i.short} /> : undefined }
   }
   notes.push(...critical.filter((i) => i.id !== 'logSave').map(laneNote))
+  const noPower = radio && noPowerWords(radio)
+  if (noPower) {
+    const { text, short, title } = noPower
+    notes.push({ key: 'nopower', level: 'caution', text, title, node: <AlarmWords item={{ id: 'nopower', tier: 'warning', message: text }} short={short} /> })
+  }
   if (radio?.txRefusal && !onAir) notes.push({ key: 'refusal', level: 'caution', text: t('operate.strip.state.connectionNoTx'), title: radio.txRefusal })
   if (watchdogStopped) notes.push({ key: 'watchdog', level: 'caution', text: t('operate.strip.state.watchdog'), title: t('operate.strip.state.watchdog.title') })
   if (radio && tuneNoteShown(radio)) notes.push({ key: 'tune', level: 'caution', text: '', node: <RadioTuneNote radio={radio} /> })

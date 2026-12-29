@@ -23794,8 +23794,11 @@ impl RadioLoop {
                     };
                     // The same reading, asked a question as well as rendered. `None` (this
                     // cycle read another meter, or the rig reports no Po at all) can never
-                    // raise anything — see [`TxRfWatch`].
-                    let no_rf = self.tx_rf.observe_po(now, po);
+                    // raise anything — see [`TxRfWatch`]. Nor can a zero the radio was never
+                    // asked for.
+                    let judged =
+                        crate::rigmodels::zero_watts_is_the_radios(model, self.ptt_over_cat);
+                    let no_rf = self.tx_rf.observe_po(now, po.filter(|_| judged));
                     let ok = self.cat_ok;
                     if let Some(mut eng) = self.engine_for_answer(engine) {
                         // ALC goes with its zone below, in one call, so the meter bus never
@@ -23826,6 +23829,7 @@ impl RadioLoop {
                         // does not touch the transmit path. Once per over.
                         if no_rf {
                             eng.set_cat_status(ok, NO_RF_NOTE.to_string());
+                            eng.observe_no_power_out();
                         }
                     }
                 }

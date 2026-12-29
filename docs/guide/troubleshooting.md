@@ -394,6 +394,13 @@ Full setup guide: [Antenna rotator setup](../rigs/rotators.md).
 - **TX watchdog** — after ~6 minutes of continuous unattended TX the engine
   auto-halts and shows a watchdog chip. Re-arm Enable TX to clear it.
 
+### The radio keys but no power goes out
+
+After two seconds of an over without power the transmit strip says **No power out**, if your radio reports its power over CAT.
+On an Icom, set **DATA MOD** to **USB** (MENU ▸ SET ▸ Connectors): an IC-7300 comes from the factory on ACC. With **Data
+modes use plain SSB** on, Nexus shows no such line, and the item is **DATA OFF MOD**. On any radio, check that it takes its
+transmit audio from the USB cable or interface you use.
+
 ### TX won't stop / stuck PTT
 
 Hit **Esc** in any cockpit — it drops PTT and halts the sequencer immediately.
