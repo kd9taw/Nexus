@@ -17,7 +17,8 @@
 // the row sweep's CONTROL: the old 22 px row buttons put back, which the probe must see fail the
 // target size, `?control=padded` is the row height's: the row's padding put back round the buttons'
 // cell, which the probe must see make the row taller than its targets, and `?control=blind` is the blind-tap check's: a row button hidden the way the old
-// rows hid theirs (opacity 0, still clickable), which the probe must see reported. `?text=larger` (or
+// rows hid theirs (opacity 0, still clickable), which the probe must see reported. `?control=clickasks` is the
+// click check's: a row that sends a delete when it is clicked, which the probe must name. `?text=larger` (or
 // `large`) is the Text size setting, applied as the app applies it (`data-text-size` on <html>), and
 // `?control=widecard` is the dock sweep's CONTROL: the sheet's card least width put out of step with the
 // dock decision (22.5rem against its 18), which the probe must see squeeze the table beside the card.
@@ -157,6 +158,11 @@ window.__TAURI_INTERNALS__ = {
     refused.add(cmd)
     return Promise.reject(new Error(`${cmd} is not answered in the Logbook probe`))
   },
+}
+if (params.get('control') === 'clickasks') {
+  document.addEventListener('click', (e) => {
+    if ((e.target as Element).closest('.logbook-row:not(.head)')) calls.push('delete_qso')
+  })
 }
 const probe = window as unknown as { __refused: () => string[]; __calls: () => string[]; __saved: (LogColumnsSaved | null)[] }
 probe.__refused = () => [...refused]
