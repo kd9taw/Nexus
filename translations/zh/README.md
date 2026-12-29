@@ -131,7 +131,7 @@ python3 translations/zh/csv-to-catalog.py translations/zh/nexus-zh-translation.c
 cd ui && npx vitest run src/i18n/placeholders.test.ts src/i18n/splash.test.ts src/i18n/locale-switch.test.ts src/features/macroSets.test.ts
 ```
 
-转换器 `csv-to-catalog.py` 会拒绝生成并说明原因：列名不对、文件不是 UTF-8、同一个 key 出现两次、复数四行只填了一部分或缺 `other`、启动页文字只填了一部分。英文已改动或已删除的行会被跳过（那句显示当前英文），输出里会报出条数。
+转换器 `csv-to-catalog.py` 会拒绝生成并说明原因：列名不对、文件不是 UTF-8、同一个 key 出现两次、复数四行只填了一部分或缺 `other`、启动页文字只填了一部分。英文已改动或已删除的行会被跳过（那句显示当前英文），输出里会报出条数。2026 年 12 月 29 日之前发出的 CSV，请先运行 `python3 translations/respell-english.py 文件.csv`：英文原文已改为美式拼写，不先统一拼写，约 200 行好译文会被当作“英文已改动”而跳过。
 
 `placeholders.test.ts` 逐条查：占位符 `{{...}}` 和格式标记与英文一致、技术数字没有冒出逗号、没有写成文字的 `\uXXXX`、复数没有被拼成两遍，以及英文的每个 key 在 `zh.ts` 里都有译文。`splash.test.ts` 查启动页文字齐全，`macroSets.test.ts` 查宏按钮的名字不会是“停止”这类词。
 
@@ -140,6 +140,8 @@ cd ui && npx vitest run src/i18n/placeholders.test.ts src/i18n/splash.test.ts sr
 ---
 
 ## 生成 TypeScript 目录（`zh.ts`）
+
+**这份 CSV 落后于程序已经自带的 `zh.ts`：在补齐更新之前，不要用它重新生成语言目录。**
 
 译文定稿后，生成程序真正 import 的目录：
 
