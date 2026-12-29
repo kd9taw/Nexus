@@ -230,7 +230,7 @@ impl CatDaemon {
             .map(|d| Box::new(d.keyed_word()) as Box<dyn Fn() -> bool + Send>)
     }
     /// The last PTT read was answered with what the CI-V daemon or the OmniRig shim last knew, the
-    /// radio having said nothing: that is no answer. (Flex and TCI radios tell of every change.)
+    /// radio having said nothing: no answer to a stop. (Flex and TCI radios tell of every change.)
     fn ptt_is_from_before(&self) -> bool {
         self.omni().is_some_and(|d| d.ptt_unread()) || self.native().is_some_and(|d| d.ptt_unread())
     }
@@ -24139,9 +24139,10 @@ impl RadioLoop {
                     // is not this radio's answer.
                     self.ptt_unasked &= self.cat_hold_active;
                     let remote_read = self.remote_read(engine);
-                    let ptt_read = rig.read_ptt().filter(|_| {
-                        !(self.rigctld_proc.as_ref()).is_some_and(CatDaemon::ptt_is_from_before)
-                    });
+                    let ptt_read = rig.read_ptt();
+                    // The radio's own word, and of now: a stop goes by nothing less.
+                    let heard = ptt_read.is_some()
+                        && !(self.rigctld_proc.as_ref()).is_some_and(CatDaemon::ptt_is_from_before);
                     if ptt_read == Some(false) {
                         let radio = self.link_in_hand(engine, rig).0;
                         self.voice_mem_over(radio);
@@ -24155,7 +24156,7 @@ impl RadioLoop {
                     // the idle self-heal below, in this tick and until the radio takes it.
                     let stop_ends_it = self.stop_asks_ptt
                         && (ptt_read == Some(true) || (ptt_read.is_none() && self.keyed_unread));
-                    if ptt_read.is_none() && !stop_ends_it {
+                    if !heard && !stop_ends_it {
                         self.unkey_unanswered(engine, rig);
                         if self.key_left_on_said {
                             // Up again if another line had the place.
@@ -24194,11 +24195,11 @@ impl RadioLoop {
                             self.cw_ended_watch
                                 .take_if(|until| *until <= Instant::now());
                         }
-                        if self.key_left_on_said {
+                        if self.key_left_on_said && heard {
                             self.take_down_left_on(&mut engine_lock(engine));
                         }
                     }
-                    self.reads_ptt |= ptt_read.is_some();
+                    self.reads_ptt |= heard;
                     engine_lock(engine).remote_observe_ptt(remote_read.as_ref(), ptt_read);
                     if let Some(on) = ptt_read {
                         // Two different facts, two different verbs, and the
