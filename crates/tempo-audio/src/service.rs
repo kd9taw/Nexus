@@ -711,6 +711,7 @@ fn spawn_cat_daemon(
     }
     #[cfg(not(feature = "serial"))]
     let _ = native_civ_addr(t); // native CI-V needs the serial feature; classic path below
+    crate::rigctld_proc::port_must_be_free(t.rigctld_port)?;
     crate::rigctld_proc::spawn_rigctld_at(
         t.rig_model,
         target,
@@ -1101,6 +1102,9 @@ fn clip(line: &str) -> String {
 /// glance, and for an Icom adds the dual-USB-port gotcha (the IC-7610/9700 expose two serial ports,
 /// only one of which carries CI-V — picking the wrong one looks exactly like this).
 fn cat_down_message(t: &Transport, err: &std::io::Error) -> String {
+    if crate::rig::wrong_radio(err) {
+        return err.to_string();
+    }
     if t.is_icom_lan() {
         return format!(
             "CAT can't reach the radio over the network ({err}). If the session was lost, Nexus \
@@ -1365,24 +1369,10 @@ fn foreign_daemon_refusal(t: &Transport, addr: &str) -> Option<String> {
     // 2. No local process to read (remote daemon, or a platform without the lookup) — fall back
     //    to the protocol. Model only, which is weaker but reaches further.
     let served = crate::rigctld_server::served_rig_model(addr, Duration::from_millis(400))?;
-    // A daemon that answers with Hamlib's own NET/dummy/software class is a RELAY, not a radio:
-    // `rigctld -m 2 -r otherhost:4532` chains to a rig whose real model it never reports, and a
-    // test harness or a broker answers the same way. Its model is therefore not evidence about
-    // the rig at the far end, and "cannot tell" is the only honest reading. The LOCAL case that
-    // motivated all of this is not lost by this: a stray daemon on this machine is identified by
-    // its arguments above, which carry the model AND the device.
-    if served <= 4 || crate::rigmodels::is_software_cat_profile(served) {
-        return None;
-    }
-    (served != t.rig_model).then(|| {
-        format!(
-            "The rigctld on :{} is serving Hamlib model {served}, but this radio is model {}. \
-             Nexus did not connect to it — it would have been commanding a different rig. Stop \
-             that daemon, or give this radio its own rigctld port in Settings ▸ \
-             Other programs.",
-            t.rigctld_port, t.rig_model,
-        )
-    })
+    // The LOCAL case that motivated all of this is not lost where the answer names no radio: a
+    // stray daemon on this machine is identified by its arguments above, which carry the model AND
+    // the device.
+    crate::rigctld_server::wrong_radio_words(served, t.rig_model, addr)
 }
 
 ///
@@ -4414,6 +4404,7 @@ fn open_read_only(
                 return (Rig::vox(), None, Some(false));
             }
             let mut rig = Rig::with_control(Some(addr), PttMode::Vox);
+            rig.radio_asked = matches!(proc, CatDaemon::Spawned(_)).then_some(u64::MAX);
             // Native-daemon transports are LOCAL TCP but their serve path can take up to
             // ~1.3 s (engine queue) — the client deadline must outlast it or every busy
             // moment reads as CAT-dead (the flapping pill).
@@ -30637,6 +30628,7 @@ fn open_cat(
             }
             // Auto-coexist: connect THROUGH it instead of fighting for the serial port.
             let mut rig = Rig::with_control(Some(addr.clone()), ptt_mode);
+            rig.radio_asked = Some(u64::MAX); // asked at each new connection
             rig.set_slow_transport(t.is_network() || t.is_slow_serial_link());
             // network chains + slow serial links (Xiegu / vintage Kenwood / any rig ≤ 19200
             // baud) get the long command deadline
@@ -30686,6 +30678,7 @@ fn open_cat(
             // Give the daemon a moment to bind its TCP port before connecting.
             std::thread::sleep(Duration::from_millis(700));
             let mut rig = Rig::with_control(Some(addr), ptt_mode);
+            rig.radio_asked = matches!(proc, CatDaemon::Spawned(_)).then_some(u64::MAX);
             rig.set_slow_transport(
                 network
                     || native_civ_addr(t).is_some()
@@ -30845,7 +30838,7 @@ fn rigctld_launch_failed_for(mac: bool, e: &std::io::Error) -> String {
     // A launch Nexus refused itself (a declared Hardware handshake on a port where RTS keys the
     // transmitter, or a Hamlib that cannot confirm the line holds) is already the operator's
     // sentence: no daemon ran, so no Hamlib prefix.
-    if crate::rigctld_proc::is_launch_refusal(e) {
+    if crate::rigctld_proc::is_launch_refusal(e) || e.kind() == std::io::ErrorKind::AddrInUse {
         return e.to_string();
     }
     crate::rigctld_proc::hamlib_missing_for(mac, "rigctld", e)
@@ -31231,6 +31224,8 @@ mod tests {
     #[cfg(unix)]
     mod watched_lines;
     mod wfview;
+    #[cfg(unix)]
+    mod wrong_radio;
     mod yaesu_alc;
     use super::should_command_rf_power;
 

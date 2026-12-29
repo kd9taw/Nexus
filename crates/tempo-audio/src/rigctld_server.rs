@@ -1717,7 +1717,10 @@ fn is_chk_vfo_answer(line: &str) -> bool {
 /// thing that changes between Hamlib versions, so it must fail to `None` rather than guess.
 pub fn parse_dump_state_model(bytes: &[u8]) -> Option<u32> {
     let text = String::from_utf8_lossy(bytes);
-    let mut lines = text.lines().filter(|l| !l.trim().is_empty());
+    // (Under the extended-response prefix the reply opens with its own name, `dump_state:`.)
+    let mut lines = text
+        .lines()
+        .filter(|l| !l.trim().is_empty() && !l.trim_end().ends_with(':'));
     let _protocol = lines.next()?;
     lines.next()?.trim().parse::<u32>().ok()
 }
@@ -1749,6 +1752,24 @@ pub fn served_rig_model(addr: &str, timeout: std::time::Duration) -> Option<u32>
         }
     }
     parse_dump_state_model(&buf)
+}
+
+/// Why the rigctld at `addr`, which says it serves Hamlib model `served`, is not this radio's
+/// (model `want`); `None` when it may be. A daemon that answers with Hamlib's own
+/// NET/dummy/software class is a RELAY, not a radio: `rigctld -m 2 -r otherhost:4532` chains to a
+/// rig whose real model it never reports, and a test harness or a broker answers the same way. Its
+/// model is therefore not evidence about the rig at the far end, and "cannot tell" is the only
+/// honest reading.
+pub(crate) fn wrong_radio_words(served: u32, want: u32, addr: &str) -> Option<String> {
+    if served <= 4 || crate::rigmodels::is_software_cat_profile(served) || served == want {
+        return None;
+    }
+    let port = addr.rsplit(':').next().unwrap_or_default();
+    Some(format!(
+        "The rigctld on :{port} is serving Hamlib model {served}, but this radio is model {want}. \
+         Nexus did not connect to it — it would have been commanding a different rig. Stop that \
+         daemon, or give this radio its own rigctld port in Settings ▸ Other programs."
+    ))
 }
 
 pub fn probe_cat_port(addr: &str, timeout: std::time::Duration) -> PortReply {
