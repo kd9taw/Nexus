@@ -25,6 +25,8 @@
 //! is measured on the real clock (`slot::slot_tx_phase`), as in `failed_unkey`.
 
 use super::*;
+/// The mode the radio is in when an over keys.
+mod mode_before_over;
 use crate::civ::broker::CivDaemon;
 use crate::civ::commands::IcomModel;
 use crate::civ::engine::tests_support::{FakeRadio, Regs};
@@ -635,6 +637,15 @@ struct Vfos {
     split_off_while_receiving: bool,
     /// When the last split off was taken.
     split_off_at: Option<std::time::Instant>,
+    /// The operator's hand on the radio's mode key: the radio is in this mode from the next line it
+    /// gets.
+    hand_mode: Option<&'static str>,
+    /// A link that misreports: the mode read (`m`) answers this, whatever the radio is in.
+    m_reads: Option<&'static str>,
+    /// Every line the radio gets answered this many ms late.
+    line_delay_ms: u64,
+    /// The mode the radio was in at each key (`T 1`).
+    mode_at_key: Vec<String>,
 }
 
 struct Hamlib {
@@ -684,6 +695,12 @@ fn hamlib_bench_on(engine: Arc<Mutex<Engine>>, dial: u64, own_split: Option<u64>
     let peer = retuning_peer(dial, "PKTUSB", move |line, radio| {
         let mut v = v.lock().unwrap();
         let ok = || Some("RPRT 0\n".to_string());
+        if let Some(mode) = v.hand_mode.take() {
+            radio.mode = mode.to_string();
+        }
+        if v.line_delay_ms > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(v.line_delay_ms));
+        }
         if v.split_write_delay_ms > 0 && line.starts_with(['S', 'I', 'X']) {
             std::thread::sleep(std::time::Duration::from_millis(v.split_write_delay_ms));
         }
@@ -701,9 +718,13 @@ fn hamlib_bench_on(engine: Arc<Mutex<Engine>>, dial: u64, own_split: Option<u64>
             }
         }
         match line {
+            "m" if v.m_reads.is_some() => {
+                Some(format!("{}\n2400\n", v.m_reads.unwrap_or_default()))
+            }
             "T 1" | "T 3" => {
                 radio.keyed = true;
                 k.store(true, Ordering::SeqCst);
+                v.mode_at_key.push(radio.mode.clone());
                 let on = if v.split { v.b } else { radio.dial };
                 v.tx_at_key.push(on);
                 if let Some(at) = v.split_off_at.take() {
