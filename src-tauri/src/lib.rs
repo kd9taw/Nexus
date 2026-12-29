@@ -63945,7 +63945,8 @@ fn radio_config_now(
 }
 
 /// Start the radio loop on its own thread: at the launch, or when the radio picker's "use one radio"
-/// releases it ([`PICKER_HELD_RADIO`]). From here on the radio is unkeyed however the process ends.
+/// releases it ([`PICKER_HELD_RADIO`]). From here on a keyed radio is unkeyed first if the process
+/// exits or crashes ([`tempo_audio::dying`] says what that leaves out).
 #[cfg(feature = "radio")]
 fn start_radio_loop((radio_engine, radio_cfg): (SharedEngine, tempo_audio::service::RadioConfig)) {
     tempo_audio::dying::install();

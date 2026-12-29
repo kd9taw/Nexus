@@ -13,7 +13,7 @@ use std::sync::atomic::Ordering::SeqCst;
 
 /// Set in the child: how it ends, a colon, what else is so (see [`scene`]).
 const SCENE: &str = "NEXUS_DYING_SCENE";
-/// Set in the child: the rigctld's address.
+/// Set in the child: the radio's address (a rigctld, a TCI program; a Flex's TCP and UDP ones).
 const RIG: &str = "NEXUS_DYING_RIG";
 
 extern "C" {
@@ -55,7 +55,66 @@ fn die(how: &str) {
     unreachable!("`{how}` ends the process");
 }
 
+/// A link to the radio at `at`, `kind` "tci" or "flex", with the Tune of its own up.
+fn tuning(kind: &str, at: &str) -> (RadioLoop, Rig) {
+    const WAIT: Duration = Duration::from_secs(10);
+    let mut state = loop_state();
+    let daemon = if kind == "tci" {
+        let program: std::net::SocketAddr = at.parse().unwrap();
+        let target = crate::tci::Target {
+            host: program.ip().to_string(),
+            port: program.port(),
+            trx: 0,
+            dialect: tempo_app::settings::TciDialect::Auto,
+            audio: true,
+            rigctld_port: 0,
+        };
+        CatDaemon::Tci(crate::tci::TciDaemon::start_with_receive(&target).expect("the client"))
+    } else {
+        let (tcp, udp) = at.split_once(' ').expect("two addresses");
+        let station = tempo_net::flex::encode::Station::new("Nexus").unwrap();
+        let mut config = tempo_net::flex::session::Config::new(station);
+        config.unbenched = true;
+        let options = crate::flex::Options {
+            vita: udp.parse().unwrap(),
+            registration: udp.parse().unwrap(),
+            memory: Arc::new(crate::flex::routing::FileMemory::new(None)),
+        };
+        let d = crate::flex::FlexDaemon::start_full(tcp.parse().unwrap(), 0, config, options)
+            .expect("the client");
+        assert!(d.session().wait_until(WAIT, |s| s.transmit_ready), "ready");
+        CatDaemon::Flex(d)
+    };
+    let port = match &daemon {
+        CatDaemon::Tci(d) => d.local_addr().port(),
+        CatDaemon::Flex(d) => d.local_addr().port(),
+        _ => unreachable!(),
+    };
+    let rig = Rig::rigctld(&format!("127.0.0.1:{port}"));
+    state.rigctld_proc = Some(daemon);
+    let mut e = Engine::new("W9XYZ", "EN37", 0);
+    e.set_license_class("extra");
+    e.set_operating_mode("phone", true);
+    e.set_frequency(14.250, "20m", "USB");
+    e.set_tune(true);
+    let engine = Arc::new(Mutex::new(e));
+    assert_eq!(state.key_radio_tune(&engine, 20_000, None), None, "tuned");
+    let up = match state.rigctld_proc.as_ref().unwrap() {
+        CatDaemon::Tci(d) => d.session().wait_until(WAIT, |s| {
+            let trx = tempo_net::tci::Trx::new(0).unwrap();
+            s.model.trx(trx).tuning.known() == Some(&true)
+        }),
+        CatDaemon::Flex(d) => d
+            .session()
+            .wait_until(WAIT, |s| s.model.transmit.tune == Some(true)),
+        _ => unreachable!(),
+    };
+    assert!(up, "the radio reports its carrier");
+    (state, rig)
+}
+
 /// The child's part. The radio is keyed, unless `idle` (then an over has just ended).
+/// - `tci`, `flex`: by the Tune of its own, over that client ([`tuning`]);
 /// - `stuck`: the radio loop answers nothing;
 /// - `again`: another thread crashes half a second later;
 /// - `late`: the loop is about to key as the process dies;
@@ -77,8 +136,14 @@ fn scene() {
         libc::prctl(libc::PR_SET_DUMPABLE, 0);
     }
     crate::dying::install();
-    let mut rig = Rig::rigctld(&std::env::var(RIG).expect("the rigctld"));
-    rig.ptt(true).expect("keyed");
+    let at = std::env::var(RIG).expect("the radio");
+    let (mut state, mut rig) = if matches!(so, "tci" | "flex") {
+        tuning(so, &at)
+    } else {
+        let mut rig = Rig::rigctld(&at);
+        rig.ptt(true).expect("keyed");
+        (loop_state(), rig)
+    };
     if so == "idle" {
         rig.ptt(false).expect("unkeyed");
     }
@@ -89,7 +154,7 @@ fn scene() {
     if !matches!(so, "stuck" | "again" | "idle" | "quit") {
         std::thread::spawn(move || {
             let engine = Arc::new(Mutex::new(Engine::new("W9XYZ", "EN52", 0)));
-            let (mut state, mut backend) = (loop_state(), MockBackend::new());
+            let mut backend = MockBackend::new();
             while !SHUTDOWN.load(SeqCst) {
                 std::thread::sleep(Duration::from_millis(20));
             }
@@ -101,6 +166,7 @@ fn scene() {
                 assert!(rig.send_voice_mem(1).is_err(), "its voice memory");
             }
             state.stop_for_shutdown(&engine, &mut backend, &mut rig);
+            drop(state.rigctld_proc.take()); // as `run_radio`'s quit
             SHUTDOWN_DONE.store(true, SeqCst);
         });
     }
@@ -153,10 +219,24 @@ fn death(scene: &str, deaf: bool) -> Death {
             }
         }
     });
+    let (status, took, stderr) = end(scene, &addr);
+    let keying = heard.lock().unwrap().clone();
+    eprintln!("{scene} deaf={deaf}: {status}, {took:?}, {keying:?}");
+    Death {
+        status,
+        took,
+        keying,
+        stderr,
+    }
+}
+
+/// Run `scene` in a process of its own, on the radio at `at`: how it ended, how long that took from
+/// the end's beginning, and what it said.
+fn end(scene: &str, at: &str) -> (ExitStatus, Duration, String) {
     let mut child = tempo_core::process::command(std::env::current_exe().expect("test binary"))
         .args(["--exact", "service::tests::dying::scene", "--nocapture"])
         .env(SCENE, scene)
-        .env(RIG, addr)
+        .env(RIG, at)
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .spawn()
@@ -175,16 +255,7 @@ fn death(scene: &str, deaf: bool) -> Death {
         .unwrap()
         .read_to_string(&mut stderr)
         .unwrap();
-    let status = child.wait().unwrap();
-    let took = begun.elapsed();
-    let keying = heard.lock().unwrap().clone();
-    eprintln!("{scene} deaf={deaf}: {status}, {took:?}, {keying:?}");
-    Death {
-        status,
-        took,
-        keying,
-        stderr,
-    }
+    (child.wait().unwrap(), begun.elapsed(), stderr)
 }
 
 /// Every way to die here, and the exit code or signal it has without [`crate::dying`].
@@ -235,6 +306,51 @@ fn a_radio_keyed_when_the_process_crashes_is_unkeyed_first() {
         assert_eq!(d.keying, ["T 1", "T 0"], "{how}");
         assert!(d.took < Duration::from_secs(3), "{how}: {:?}", d.took);
         ended_as_always(how, &d);
+    }
+}
+
+/// Run `scene` on the radio at `at`; `sent` is every command that radio got. Its Tune commands.
+fn tunes(scene: &str, at: &str, sent: impl Fn() -> Vec<String>) -> Vec<String> {
+    let tunes = || -> Vec<String> {
+        let tune = |c: &String| c.starts_with("tune:") || c.starts_with("transmit tune ");
+        sent().into_iter().filter(tune).collect()
+    };
+    let (status, took, stderr) = end(scene, at);
+    // What the process sent may be read by the simulator a moment after it is gone.
+    let since = Instant::now();
+    while tunes().len() < 2 && since.elapsed() < Duration::from_secs(2) {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let got = tunes();
+    eprintln!("{scene}: {status}, {took:?}, {got:?}");
+    assert!(took < Duration::from_secs(3), "{scene}: {took:?} {stderr}");
+    got
+}
+
+/// ⛔ The SDR program's own Tune, which does not key through [`Rig`]. This program leaves the
+/// carrier of a lost client up.
+#[test]
+fn a_tune_over_tci_is_ended_when_the_process_dies() {
+    use tempo_tcisim::{Config, Dialect, Simulator};
+    for how in ["exit", "segv"] {
+        let sim = Simulator::start(Config::dialect(Dialect::expert_sdr3())).unwrap();
+        let at = sim.addr().to_string();
+        let got = tunes(&format!("{how}:tci"), &at, || sim.commands());
+        assert_eq!(got, ["tune:0,true", "tune:0,false"], "{how}");
+        assert!(!sim.radio().trx[0].tuning(), "{how}: off the air");
+    }
+}
+
+/// ⛔ ...and a Flex's own.
+#[test]
+fn a_flex_tune_of_its_own_is_ended_when_the_process_dies() {
+    use tempo_flexsim::{Session, Simulator};
+    for how in ["exit", "segv"] {
+        let sim = Simulator::start(Session::v4_gui_client(), Default::default()).unwrap();
+        let at = format!("{} {}", sim.tcp_addr(), sim.udp_addr());
+        let got = tunes(&format!("{how}:flex"), &at, || sim.commands());
+        assert_eq!(got.first().unwrap(), "transmit tune 1", "{how}");
+        assert_eq!(got.last().unwrap(), "transmit tune 0", "{how}: {got:?}");
     }
 }
 

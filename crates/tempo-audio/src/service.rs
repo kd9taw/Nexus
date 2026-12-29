@@ -11851,6 +11851,8 @@ impl RadioLoop {
         hold_ms: u64,
         tci_tune_drive: Option<crate::tci::TuneDrive>,
     ) -> Option<String> {
+        // This key does not go through `Rig::key`, which says so to a dying process.
+        crate::rig::KEY_OUT.store(true, std::sync::atomic::Ordering::SeqCst);
         let started = match self.rigctld_proc.as_ref() {
             Some(CatDaemon::Flex(d)) => Some(
                 d.tune_on(hold_ms)

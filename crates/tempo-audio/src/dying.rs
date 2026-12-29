@@ -9,8 +9,10 @@
 //! handler may use.
 //!
 //! Not covered: a crash on Windows (its `exit` is), the radio loop's own thread dying (nobody is
-//! left to send the unkey) or needing a lock the dead thread holds (the wait runs out), a process
-//! killed from outside, and a message the radio's own keyer or voice memory is playing.
+//! left to send the unkey) or needing a lock the dead thread holds (the wait runs out), a second
+//! thread crashing during the wait (heavy heap damage does that), a process killed from outside, a
+//! key another program sent through Nexus's shared CAT, and a message the radio's own keyer or voice
+//! memory is playing.
 
 use crate::rig::{DYING, KEY_OUT};
 use crate::service::{SHUTDOWN, SHUTDOWN_DONE};
@@ -50,8 +52,9 @@ unsafe extern "C" fn crashed(sig: libc::c_int) {
     }
 }
 
-/// Unkey the radio if the process dies from here on. Called once, where the radio loop starts: a
-/// process without one ends as it always did.
+/// Unkey the radio if the process dies from here on. Call it ONCE, where the radio loop starts: a
+/// second call would put this handler back in place of the old one, and a crash would never end. A
+/// process without a loop ends as it always did.
 pub fn install() {
     unsafe {
         atexit(unkey);
