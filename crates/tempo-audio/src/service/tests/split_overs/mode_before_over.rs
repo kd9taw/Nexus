@@ -296,7 +296,7 @@ fn an_over_whose_mode_the_radio_refuses_is_not_keyed_and_tx_halts() {
     b.ticks(TWO_READS);
     b.radio.vfos.lock().unwrap().refuse_m = true;
     assert_eq!(to_the_next_key(&mut b, 40), None);
-    let mut e = b.engine.lock().unwrap();
+    let e = b.engine.lock().unwrap();
     assert!(!e.tx_enabled(), "TX halted");
     let why = e.snapshot().radio.slot_key_refused.expect("the reason");
     assert!(why.why.contains("PKTUSB"), "{why:?}");
