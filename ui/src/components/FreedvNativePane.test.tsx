@@ -23,7 +23,7 @@ function draw(over: Partial<FreedvNative>, props: Partial<FreedvNativePaneProps>
     onStartAgain: vi.fn(),
     onChooseMicrophone: vi.fn(),
   }
-  const view = render(<FreedvNativePane native={{ ...idleFreedv(NOW), ...over }} mycall="KD9TAW" dialMhz={14.236} canTune nowUnix={NOW} {...asked} {...props} />)
+  const view = render(<FreedvNativePane native={{ ...idleFreedv(NOW), ...over }} mycall="KD9TAW" dialMhz={14.236} canTune radioKeyed={false} nowUnix={NOW} {...asked} {...props} />)
   return { ...asked, ...view }
 }
 const status = () => document.querySelector('.fdv-status [role="status"]')?.textContent
@@ -41,7 +41,7 @@ describe('each state says its sentence, with at most one button', () => {
     ['in sync', 'Receiving', '35 Hz low', []],
     ['call heard', 'Receiving', '+8 dB', ['Put in log']],
     ['call uncertain', 'Receiving', 'heard once', ['Put in log']],
-    ['over ended', 'K1ABC finished. Your turn.', null, []],
+    ['over ended', 'K1ABC finished.', null, []],
     ['squelched', 'Receiving, below your squelch: silent', '−1 dB', []],
     ['hearing the band', 'Receiving', 'on frequency', []],
     ['speaker off', 'Receiving', 'Receive audio to your speaker is off, so RADEV2 is silent.', ['Turn it on']],
@@ -51,7 +51,7 @@ describe('each state says its sentence, with at most one button', () => {
     ['given up', 'FreeDV did not come back after 3 tries and stays off.', 'Its last words: “bad frame: type 0x40”. You hear the radio’s plain sound again. SSB still works: pick USB.', ['Start again']],
     ['given up, speaker off', 'FreeDV did not come back after 3 tries and stays off.', 'SSB still works: pick USB.', ['Start again']],
     ['not in this build', 'RADEV2 is not part of this build of Nexus.', 'SSB, FM and AM work as always.', []],
-    ['too slow', 'Listening. No RADEV2 signal.', 'This computer is not keeping up with RADEV2: 14 gaps in the last minute.', []],
+    ['too slow', 'Listening. No RADEV2 signal.', 'This computer is not keeping up with RADEV2: 14 gaps in the last minute. Close other programs.', []],
     ['first seconds of an over', 'Transmitting 0:02', 'goes out after 3 more s of talking', []],
     ['transmitting', 'Transmitting 0:07', 'sent ✓', []],
     ['over too short', 'Listening. No RADEV2 signal.', 'That over was too short to carry your call. Say it by voice.', []],
@@ -99,7 +99,7 @@ describe('each state says its sentence, with at most one button', () => {
     expect(text()).not.toContain('plain sound')
   })
 
-  it('your-turn and the short-over note go by themselves', () => {
+  it('the end of an over and the short-over note go by themselves', () => {
     draw({ overEndedUnix: NOW - 4, overEndedCall: 'K1ABC', shortOverUnix: NOW - 6 })
     expect(status()).toBe('Listening. No RADEV2 signal.')
     expect(document.querySelector('[data-notice]')).toBeNull()
@@ -110,6 +110,20 @@ describe('each state says its sentence, with at most one button', () => {
     expect(document.querySelector('.fdv-call')).toBeNull()
     expect(screen.getByRole('meter').getAttribute('aria-valuetext')).toBe('—')
     expect((screen.getByRole('button', { name: 'Center' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('keyed at the radio, the line says that plain USB voice goes out, over whatever was heard; a fault of FreeDV keeps its own line', () => {
+    const said = (name: string, radioKeyed: boolean) => {
+      draw(STATES[name], { radioKeyed })
+      const line = status()
+      cleanup()
+      return line
+    }
+    for (const name of ['listening', 'in sync', 'call heard', 'squelched', 'over ended', 'speaker off', 'not answering', 'refused: not yet']) {
+      expect(said(name, true), name).toBe('Your radio is sending plain USB voice, not RADEV2.')
+      expect(said(name, false), name).not.toContain('plain USB voice')
+    }
+    for (const name of ['starting', 'helper stopped', 'given up', 'not in this build', 'transmitting']) expect(said(name, true), name).toBe(said(name, false))
   })
 
   it('gone quiet during an over, the line still says Transmitting', () => {

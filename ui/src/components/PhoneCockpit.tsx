@@ -845,6 +845,8 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   // window can ask for it. `freedvOn`: it is the mode now.
   const freedvNative = freedvPane === true && freedvActions ? (snap.freedvNative ?? null) : null
   const freedvOn = freedvNative?.selected === true
+  // Keyed by something that is not Nexus: what goes out is the radio's plain USB voice.
+  const radioKeyed = snap.radio.rigKeyed === true && !snap.radio.txBusyReason && !snap.radio.transmitting
   const [freedvClosed, setFreedvClosed] = useFreedvPaneClosed()
   // The live S-meter (shared 100 ms poll, lock-free backend) is read by the scope itself (`liveSmeter`): held
   // here, every reading drew this whole screen again to change one strip of the scope's (#611).
@@ -1661,10 +1663,10 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   // FreeDV's band on the scope, and where the middle of the signal in sync stands against it.
   const freedvMark = useMemo(() => {
     if (!freedvOn || !freedvNative) return null
-    const status = freedvStatus(freedvNative, Date.now() / 1000)
+    const status = freedvStatus(freedvNative, Date.now() / 1000, radioKeyed)
     const heard = (status === 'receiving' || status === 'squelched') && freedvNative.offsetHz != null
     return { ...FREEDV_BAND, signalHz: heard ? FREEDV_BAND.centreHz + (freedvNative.offsetHz ?? 0) : null }
-  }, [freedvOn, freedvNative])
+  }, [freedvOn, freedvNative, radioKeyed])
   // A FreeDV channel or a centring: the dial, on upper sideband on every band.
   const tuneFreedv = (mhz: number) => {
     void setFrequency(mhz, bandLabelForMhz(mhz), 'USB')
@@ -2687,6 +2689,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
             mycall={snap.mycall}
             dialMhz={snap.radio.dialMhz}
             canTune={catOk && !snap.radio.txBusyReason && !snap.radio.transmitting}
+            radioKeyed={radioKeyed}
             onTune={tuneFreedv}
             onPickCall={(call) => setFreedvWork({ call, ts: Date.now() })}
             onSquelch={(db) => askFreedv((a) => a.setSquelch(db))}

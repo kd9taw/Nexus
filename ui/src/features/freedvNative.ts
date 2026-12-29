@@ -38,21 +38,24 @@ export const SNR_MAX = 25
 /** The squelch slider's ends, in dB; one step under the least is Off. */
 export const SQUELCH_MIN = -5
 export const SQUELCH_MAX = 15
-/** How long "finished, your turn" stands after the other station's over. */
+/** How long "finished" stands after the other station's over. */
 export const OVER_ENDED_SECS = 3
 /** How long the note about an over too short for the call stands. */
 export const SHORT_OVER_SECS = 5
 /** The talking time after which the over has carried the call: 112 modem frames of 40 ms. */
 export const CALL_SECS = 4.48
 
-export type FreedvStatusKind = 'absent' | 'gaveUp' | 'restarting' | 'starting' | 'transmitting' | 'receiving' | 'squelched' | 'overEnded' | 'notAnswering' | 'listening'
+export type FreedvStatusKind = 'absent' | 'gaveUp' | 'restarting' | 'starting' | 'transmitting' | 'radioKeyed' | 'receiving' | 'squelched' | 'overEnded' | 'notAnswering' | 'listening'
 
 /** The one state the status line says. The helper's own state wins: with it down nothing else is true. One that has
- *  gone quiet has no sync and no call, whatever its last status said; an over still says it is on the air. */
-export function freedvStatus(n: FreedvNative, nowUnix: number): FreedvStatusKind {
+ *  gone quiet has no sync and no call, whatever its last status said; an over still says it is on the air.
+ *  `radioKeyed`: the radio reports its PTT on and Nexus holds no key (the radio's own microphone key, foot switch or
+ *  VOX), so plain USB voice goes out. */
+export function freedvStatus(n: FreedvNative, nowUnix: number, radioKeyed: boolean): FreedvStatusKind {
   if (n.helper === 'absent' || n.helper === 'gaveUp' || n.helper === 'restarting') return n.helper
   if (n.helper !== 'ready' && n.helper !== 'notAnswering') return 'starting'
   if (n.txState === 'onAir' || n.txState === 'tail') return 'transmitting'
+  if (radioKeyed) return 'radioKeyed'
   if (n.helper === 'notAnswering') return 'notAnswering'
   if (n.inSync) return n.squelchOpen ? 'receiving' : 'squelched'
   if (n.overEndedUnix != null && nowUnix - n.overEndedUnix < OVER_ENDED_SECS) return 'overEnded'

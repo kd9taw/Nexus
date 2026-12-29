@@ -25,6 +25,8 @@ export interface FreedvNativePaneProps {
   dialMhz: number
   /** The dial may be moved now (the radio answers, nothing is on the air). */
   canTune: boolean
+  /** The radio is keyed, and not by Nexus. */
+  radioKeyed: boolean
   /** Move the dial. */
   onTune: (mhz: number) => void
   /** Put a call in the log line's call field. */
@@ -77,6 +79,7 @@ function statusWords(n: FreedvNative, status: FreedvStatusKind, now: number): st
       const s = Math.max(0, Math.floor(now - (n.overStartUnix ?? now)))
       return t('phone.freedvNative.transmitting', { clock: `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` })
     }
+    case 'radioKeyed': return t('phone.freedvNative.radioKeyed')
     case 'receiving': return t('phone.freedvNative.receiving')
     case 'squelched': return t('phone.freedvNative.squelched')
     case 'overEnded': return n.overEndedCall ? t('phone.freedvNative.overEnded', { call: n.overEndedCall }) : t('phone.freedvNative.overEnded.noCall')
@@ -106,9 +109,9 @@ function tuningWords(offset: number | null, mistuned: number): string {
   return '—'
 }
 
-export function FreedvNativePane({ native: n, mycall, dialMhz, canTune, onTune, onPickCall, onSquelch, onHearBand, onSpeakerOn, onStartAgain, onChooseMicrophone, listener, nowUnix }: FreedvNativePaneProps) {
+export function FreedvNativePane({ native: n, mycall, dialMhz, canTune, radioKeyed, onTune, onPickCall, onSquelch, onHearBand, onSpeakerOn, onStartAgain, onChooseMicrophone, listener, nowUnix }: FreedvNativePaneProps) {
   const now = useNow(nowUnix)
-  const status = freedvStatus(n, now)
+  const status = freedvStatus(n, now, radioKeyed)
   const live = status === 'receiving' || status === 'squelched'
   const down = status === 'absent' || status === 'gaveUp' || status === 'restarting' || status === 'starting'
   const tx = status === 'transmitting'

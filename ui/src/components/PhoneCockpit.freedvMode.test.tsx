@@ -269,16 +269,32 @@ describe('the mode button, the tag and the scope', () => {
     expect([...document.querySelectorAll('.ph-mode-six .ph-mode-btn.active')].map((b) => b.textContent)).toEqual(['RADEV2'])
   })
 
-  it('the pane is named RADEV2 with FreeDV digital voice after it, its tab and ⊞ entry RADEV2; the log keeps FREEDV', () => {
+  it('the pane is named RADEV2 and says that it only receives, its tab and ⊞ entry RADEV2; the log keeps FREEDV', () => {
     render(<Live framed native={{}} />)
-    expect(pane()!.getAttribute('aria-label')).toBe('RADEV2 · FreeDV digital voice')
-    expect([...pane()!.querySelectorAll('.pane-title > span')].map((e) => e.textContent)).toEqual(['RADEV2', '· FreeDV digital voice'])
+    expect(pane()!.getAttribute('aria-label')).toBe('RADEV2 · FreeDV voice, receive only')
+    expect([...pane()!.querySelectorAll('.pane-title > span')].map((e) => e.textContent)).toEqual(['RADEV2', '· FreeDV voice, receive only'])
     expect(within(openMenu()).getByRole('checkbox', { name: 'RADEV2' })).toBeTruthy()
     expect(document.querySelector('.radio-vfo-tag')!.textContent).toBe('RADEV2')
     expect(log()).toBe('|FREEDV')
     // Nothing else on the screen calls the mode FreeDV.
     const left = [...document.querySelectorAll('button, option, .radio-vfo-tag, [role="tab"], [role="status"]')].filter((e) => /FreeDV/.test(e.textContent ?? ''))
     expect(left.map((e) => e.textContent)).toEqual([])
+  })
+
+  it('keyed at the radio, by nothing of Nexus’s, the pane says what goes out and the scope drops the signal; in Tune, in SSB and unkeyed it does not', () => {
+    const plain = 'Your radio is sending plain USB voice, not RADEV2.'
+    const said = (radio: Record<string, unknown>, native: Partial<FreedvNative> = {}) => {
+      const { container } = render(<Live framed native={{ ...freedvStates(NOW())['call heard'], refusal: 'notYet', ...native }} radio={radio} />)
+      const out = [container.textContent!.includes(plain), (scope.freedv as { signalHz: number | null } | null)?.signalHz ?? null]
+      cleanup()
+      return out
+    }
+    expect(said({ rigKeyed: true })).toEqual([true, null])
+    expect(said({ rigKeyed: false })).toEqual([false, 1465])
+    expect(said({}), 'a radio that does not report its PTT').toEqual([false, 1465])
+    expect(said({ rigKeyed: true, tuning: true, txBusyReason: 'Tune' })).toEqual([false, 1465])
+    expect(said({ rigKeyed: true }, { selected: false })).toEqual([false, null])
+    for (const f of TRANSMIT) if (f !== 'setPtt') expect(api[f], f).not.toHaveBeenCalled()
   })
 
   it('another mode is that one request: the station leaves RADEV2 by itself', async () => {

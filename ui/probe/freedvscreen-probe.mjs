@@ -12,7 +12,9 @@
 //   (d) NO LABEL IS CUT OR LAID OVER ANOTHER in the pane, in every language, and nothing in it runs past its sides.
 //       With Larger text at 1366×768, where the board shows one line of the pane, the status and the signal are both
 //       whole on screen, in every language (above the parked dock, not only inside the pane).
-//       The pane's title keeps RADEV2; the rest of it is whole or not drawn.
+//       The pane's title keeps RADEV2; the rest of it is whole or not drawn, and at 1366×768 it is there in every
+//       language: it is what says that RADEV2 only receives. The same with the radio itself keyed, whose sentence is the
+//       longest status, and there the status is whole in both text sizes.
 //   (f) A BOARD WITHOUT THE PANE (the Simple board, one of the operator's own): "RADEV2 panel is hidden" with Show stands
 //       in the shell's second row, whole, in one line and over nothing, in every language with Larger text; the row keeps
 //       its height and nothing under it moves, neither as the line comes nor as Show is pressed, which puts the pane on
@@ -110,7 +112,10 @@ const PANE = `(() => {
   // The status dot stands beside its sentence, never on a line of its own.
   const dot = root.querySelector('.fdv-dot').getBoundingClientRect(), said = root.querySelector('.fdv-status strong').getBoundingClientRect()
   if (dot.bottom <= said.top || dot.top >= said.bottom) cut.push('DOT ALONE')
-  return { title, status: whole(root.querySelector('.fdv-status')), signal: whole(root.querySelector('[role="meter"]')), cut, over, wide: root.scrollWidth > root.clientWidth + 1, body: Math.round(body.height), need: root.scrollHeight }
+  const slow = root.querySelector('[data-notice="slow"]'), range = document.createRange()
+  if (slow) range.selectNodeContents(slow)
+  const slowLines = slow ? new Set([...range.getClientRects()].map((q) => Math.round(q.top))).size : 0
+  return { slowLines, said: root.querySelector('.fdv-status strong').textContent, title, status: whole(root.querySelector('.fdv-status')), signal: whole(root.querySelector('[role="meter"]')), cut, over, wide: root.scrollWidth > root.clientWidth + 1, body: Math.round(body.height), need: root.scrollHeight }
 })()`
 const MODES = `(() => {
   const g = document.querySelector('.ph-mode-six')
@@ -239,7 +244,7 @@ try {
         await p.evaluate(`localStorage.setItem('probe.freedv', ${JSON.stringify(JSON.stringify(native(name)))})`)
         await sleep(1200)
         const m = await app.settle(p, PANE)
-        check(m && m.cut.length === 0 && m.over.length === 0 && !m.wide && !/CUT/.test(m.title), `${locale}: ${name}`, JSON.stringify(m))
+        check(m && m.cut.length === 0 && m.over.length === 0 && !m.wide && m.title === 'whole' && m.slowLines <= 2, `${locale}: ${name}${m?.slowLines ? ` (the notice in ${m.slowLines} line(s))` : ''}`, JSON.stringify(m))
       }
       const six = await p.evaluate(MODES)
       check(six && six.n === 6 && six.bad.length === 0 && !six.side, `${locale}: the mode buttons`, JSON.stringify(six))
@@ -253,6 +258,15 @@ try {
       check(m && m.status && m.signal && !/CUT/.test(m.title) && m.cut.length === 0 && m.over.length === 0, `${locale}: a call heard`, JSON.stringify(m))
       await p.close()
     }), 3)
+
+    console.log('(d) the radio itself keyed, every language')
+    await pool(LOCALES.flatMap((locale) => ['normal', 'larger'].map((text) => async () => {
+      const p = await open(FLOOR, { freedv: today('call heard'), radio: { rigKeyed: true }, locale, text })
+      const m = await app.settle(p, PANE)
+      check(m && /USB/.test(m.said) && /RADEV2/.test(m.said) && m.status && m.cut.length === 0 && m.over.length === 0 && !m.wide && !/CUT/.test(m.title), `${locale} text ${text}: ${m?.said} (title's rest ${m?.title})`, JSON.stringify(m))
+      check(await p.evaluate(STOP), `${locale} text ${text}: Stop TX is topmost and live`)
+      await p.close()
+    })), 3)
 
     console.log('(g) Stop TX and Tune in every state')
     await pool(['normal', 'larger'].flatMap((text) => [0, 1].map((half) => async () => {

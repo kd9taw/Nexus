@@ -28,11 +28,14 @@ wait for it again, or listen for it by voice. A click on a call puts it in the l
 as FreeDV while RADEV2 is on. Nexus logs nothing by itself.
 
 **RADEV2 only receives.** PTT, the Space bar, the voice keyer, a logger and Nexus Remote are all
-refused while it is on, and a press says so: choose USB or LSB to talk. **Tune** works as ever and
-sends a plain carrier, and Stop TX stops it.
+refused while it is on, and a press says so: choose USB or LSB to talk. **Tune** still sends
+its plain carrier, and Stop TX stops it.
 
 - **The radio's own microphone key, a foot switch at the radio and the radio's VOX are not Nexus's.**
   They key the radio in RADEV2 too, and what goes out is plain USB voice. Nexus cannot stop them.
+  While one of them is on, the panel says **Your radio is sending plain USB voice, not RADEV2.** It
+  can say so only where the radio reports its PTT to Nexus over CAT; with one that does not, nothing
+  on the screen shows it.
 - **RADEV2 stays on** when you press a band button, change to your other radio, or go to CW or FT8 and
   come back to Phone. It ends when you press another mode button, click a phone spot, or tune to a
   repeater, an FM channel or an SSTV channel.

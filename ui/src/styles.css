@@ -24859,6 +24859,7 @@ button.cq-skiptx1.on {
 }
 [data-status='restarting'] .fdv-dot,
 [data-status='notAnswering'] .fdv-dot,
+[data-status='radioKeyed'] .fdv-dot,
 [data-status='starting'] .fdv-dot {
   background: var(--state-warn);
 }
