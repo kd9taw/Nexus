@@ -5269,7 +5269,11 @@ mod picker_radio_hold_tests {
             !launch.contains("run_radio("),
             "the launch never starts the loop around the gate"
         );
-        assert!(body_of("fn start_radio_loop(").contains("run_radio("));
+        let start = body_of("fn start_radio_loop(");
+        assert!(
+            at(start, "tempo_audio::dying::install();") < at(start, "run_radio("),
+            "a crash from the loop's first tick on unkeys the radio"
+        );
 
         let escape = body_of("fn use_single_radio(");
         assert!(
@@ -63941,9 +63945,10 @@ fn radio_config_now(
 }
 
 /// Start the radio loop on its own thread: at the launch, or when the radio picker's "use one radio"
-/// releases it ([`PICKER_HELD_RADIO`]).
+/// releases it ([`PICKER_HELD_RADIO`]). From here on the radio is unkeyed however the process ends.
 #[cfg(feature = "radio")]
 fn start_radio_loop((radio_engine, radio_cfg): (SharedEngine, tempo_audio::service::RadioConfig)) {
+    tempo_audio::dying::install();
     std::thread::spawn(move || {
         // The radio loop is the heartbeat — if it dies (error OR panic), TX/RX
         // is silently dead. Surface it loudly in the UI (the audio_error lane

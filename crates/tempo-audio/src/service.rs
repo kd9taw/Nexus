@@ -31140,6 +31140,7 @@ mod tests {
     mod cw_tune_keyer;
     mod daemon_no_answer;
     mod decode_in_flight;
+    mod dying;
     mod failed_unkey;
     mod filter_width;
     mod flex_audio;
