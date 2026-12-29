@@ -2798,6 +2798,10 @@ const RIG_FUNCS: [&str; 7] = ["NB", "NR", "ANF", "COMP", "VOX", "MN", "MON"];
 ///
 /// Length-by-derivation makes that unrepresentable. A seventh func is now ONE edit.
 const N_FUNCS: usize = RIG_FUNCS.len();
+/// The order in which the switches a radio HAS answered for are read again, one a poll, so a key
+/// pressed at the radio shows within one round. The two notches are neighbours: one key on the
+/// radio steps from one to the other, and the screen should not show both, or neither, for long.
+const FUNC_FOLLOW: [usize; N_FUNCS] = [0, 1, 2, 5, 3, 4, 6];
 /// First re-probe delay for a DSP func that latched unsupported, in heavy polls (40 × 750 ms
 /// ≈ 30 s — the old fixed cadence, now only the FIRST retry).
 const FUNC_RETRY_BACKOFF_BASE: u32 = 40;
@@ -7328,6 +7332,11 @@ struct RadioLoop {
     /// `rig_poll_ticks`: a read the budget deferred lands on a later tick than its own, and an
     /// index taken from that tick would skip a func (#385).
     func_read_next: usize,
+    /// …and where the reads of [`FUNC_FOLLOW`] stand.
+    func_follow_next: usize,
+    /// The last of them used up its poll's read budget: none until the other reads have had
+    /// their lap ([`ReadTurns`]).
+    func_follow_waits: bool,
     /// Whose turn it is on the heavy poll's read budget — see [`ReadTurns`].
     read_turns: ReadTurns,
     /// The PA temperature and SSB transmit-bandwidth driver (`crate::txextras`): configured per
@@ -8008,6 +8017,8 @@ impl RadioLoop {
             func_retry_at: [0; N_FUNCS],
             func_retry_backoff: [FUNC_RETRY_BACKOFF_BASE; N_FUNCS],
             func_read_next: 0,
+            func_follow_next: 0,
+            func_follow_waits: false,
             read_turns: ReadTurns::default(),
             tx_extras: Default::default(),
             tuner_probed: false,
@@ -18270,6 +18281,39 @@ impl RadioLoop {
                         let have_budget =
                             || poll_started.elapsed().as_millis() < HEAVY_POLL_BUDGET_MS;
                         self.read_turns.start_poll();
+                        // One switch the radio HAS answered for, first in every poll: a key
+                        // pressed at the radio shows within a round of seven polls, not after 21
+                        // seconds. First, because the reads below can take more than one poll. A
+                        // switch it has not answered for keeps its slow turn at the end of this
+                        // block (a refusal may cost a whole CAT timeout), and one that stops
+                        // answering goes back there, its last state still shown.
+                        //
+                        // ⛔ Not on a link so slow that it leaves the poll no budget: read first
+                        // every time it would be the only read-back there is (#385 again), so
+                        // there it goes once a lap. And not in the keyed states this poll runs
+                        // through (a CW message on a link that missed its dial, an inferred key).
+                        if self.read_turns.resume.is_none() {
+                            self.func_follow_waits = false;
+                        }
+                        let follow = (0..N_FUNCS)
+                            .map(|k| (self.func_follow_next + k) % N_FUNCS)
+                            .find(|&at| self.func_supported[FUNC_FOLLOW[at]] == Some(true))
+                            .filter(|_| !self.func_follow_waits && !self.station_keyed(now))
+                            .filter(|_| have_budget());
+                        if let Some(at) = follow {
+                            self.func_follow_next = at + 1;
+                            let i = FUNC_FOLLOW[at];
+                            match rig.read_func(RIG_FUNCS[i]) {
+                                Some(on) => {
+                                    self.func_state[i] = Some(on);
+                                    if let Some(mut eng) = self.engine_for_answer(engine) {
+                                        eng.observe_rig_funcs(self.func_state);
+                                    }
+                                }
+                                None => self.func_supported[i] = None,
+                            }
+                            self.func_follow_waits = !have_budget();
+                        }
                         self.levels_changed(engine);
                         // RF power / mic gain / NR / AGC read-backs mirror the rig's real knob
                         // positions into the UI slider (kept separate from the commanded value —
@@ -19595,7 +19639,8 @@ impl RadioLoop {
                         if self.read_turns.take_owed(HeavyRead::Func, have_budget()) {
                             let i = self.func_read_next % RIG_FUNCS.len();
                             self.func_read_next = self.func_read_next.wrapping_add(1);
-                            if self.func_supported[i] != Some(false) {
+                            // One that has answered is followed at the head of the poll (above).
+                            if self.func_supported[i].is_none() {
                                 match rig.read_func(RIG_FUNCS[i]) {
                                     Some(on) => {
                                         self.func_supported[i] = Some(true);
@@ -31055,6 +31100,7 @@ mod tests {
     mod stop_order;
     #[cfg(all(target_os = "linux", feature = "serial"))]
     mod stop_radio_gone;
+    mod switches_at_the_radio;
     mod tci;
     mod tci_cw;
     mod tci_pan;
