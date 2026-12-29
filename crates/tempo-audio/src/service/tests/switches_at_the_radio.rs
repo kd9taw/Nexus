@@ -41,6 +41,9 @@ struct Radio {
     on: [bool; N_FUNCS],
     /// The switches it answers "no such function" for.
     refuses: [bool; N_FUNCS],
+    /// Split set at its own panel, and VFO B selected.
+    split: bool,
+    on_b: bool,
     log: Vec<String>,
 }
 
@@ -96,10 +99,22 @@ impl Shack {
                     let func = |t: Option<&str>| RIG_FUNCS.iter().position(|f| Some(*f) == t);
                     let mut w = l.split_whitespace();
                     let reply = match (w.next(), w.next(), w.next()) {
-                        (Some("f"), ..) => "14250000\n".to_string(),
+                        (Some("f"), ..) if r.on_b => "14270000\n".to_string(),
+                        (Some("f"), ..) => "14250000\n".into(),
+                        (Some("i"), ..) => "14260000\n".into(),
+                        (Some("s"), ..) => format!(
+                            "{}\nVFO{}\n",
+                            u8::from(r.split),
+                            if r.split != r.on_b { "B" } else { "A" }
+                        ),
                         (Some("m"), ..) => "USB\n2400\n".into(),
                         (Some("t"), ..) => "0\n".into(),
+                        (Some("v"), ..) if r.on_b => "VFOB\n".into(),
                         (Some("v"), ..) => "VFOA\n".into(),
+                        (Some("V"), vfo, _) => {
+                            r.on_b = vfo == Some("VFOB");
+                            "RPRT 0\n".into()
+                        }
                         (Some("l"), Some("STRENGTH"), _) => "-3\n".into(),
                         (Some("l"), Some("NOTCHF"), _) => "1000\n".into(),
                         (Some("l"), Some("AGC"), _) => "5\n".into(),
@@ -395,6 +410,122 @@ fn a_slow_link_still_reads_everything_else() {
     }
     let never = missing(&s);
     assert!(never.is_empty(), "never asked for: {never:?}");
+}
+
+/// A radio over the internet, `delay_ms` an answer, that says itself which VFO it is on and whether
+/// it is split; every switch answered for, "Follow the radio's split" on.
+fn far_away(delay_ms: u64) -> Shack {
+    let mut s = Shack::hamlib(delay_ms, |_| Box::new(|_| {}));
+    {
+        let mut e = s.engine.lock().unwrap();
+        let mut set = e.settings().clone();
+        set.split_detect_enabled = true;
+        e.apply_settings(set);
+        e.set_tx_enabled(true);
+    }
+    s.now += RIG_POLL_MS;
+    s.tick(); // connected
+    s.state.split_detect = Some(crate::baud_ladder::SplitDetect::Native);
+    s.state.vfo_read_native = Some(true);
+    let caps = crate::baud_ladder::RigCaps {
+        model: Some(1042),
+        ..Default::default()
+    };
+    s.state.vfo_confirm.caps_read(Some(&caps));
+    s.state.func_supported = [Some(true); N_FUNCS];
+    s
+}
+
+/// The next receive-time poll. `followed`: with the switch at its head. Without, a switch is read
+/// on the slow turn alone, one every fourth poll at most.
+fn next_poll(s: &mut Shack, followed: bool) {
+    if !followed {
+        s.state.func_supported = [None; N_FUNCS];
+    }
+    s.now += RIG_POLL_MS;
+    s.tick();
+}
+
+/// `scene` at 70 and 100 ms an answer, each with the followed switch and without it, all four side
+/// by side so that a busy computer slows them alike: `(ms, with, without)`.
+fn with_and_without<T: Send + 'static>(scene: fn(u64, bool) -> T) -> Vec<(u64, T, T)> {
+    let run = |ms, followed| std::thread::spawn(move || scene(ms, followed));
+    [70, 100]
+        .map(|ms| (ms, run(ms, true), run(ms, false)))
+        .into_iter()
+        .map(|(ms, with, without)| (ms, with.join().unwrap(), without.join().unwrap()))
+        .collect()
+}
+
+/// ⛔ A SPLIT SET AT THE RADIO STAYS TRUSTED ON A SLOW LINK. The engine keys on the radio's own word
+/// about its split for six seconds, then refuses. The split is read once in a round of the poll's
+/// reads. Where a poll has room for two or three reads, a switch read in every one made that round
+/// up to twice as long, and PTT was refused half of the time at 100 ms an answer.
+#[test]
+fn a_split_set_at_the_radio_stays_trusted_on_a_slow_link() {
+    /// The share of a minute of receive in which the last split read is older than six seconds.
+    fn refused(ms: u64, followed: bool) -> f64 {
+        let mut s = far_away(ms);
+        s.radio.lock().unwrap().split = true;
+        let (mut read_at, mut reads, mut old, mut polls) = (s.now, 0, 0, 0);
+        let mut from = s.mark();
+        let end = s.now + 75_000.0; // the first round, and a minute
+        while s.now < end {
+            next_poll(&mut s, followed);
+            if s.radio.lock().unwrap().log[from..].iter().any(|l| l == "s") {
+                read_at = s.now;
+                reads += 1;
+            }
+            from = s.mark();
+            if reads > 0 {
+                polls += 1;
+                old += usize::from(s.now - read_at > 6_000.0);
+            }
+        }
+        assert!(reads > 2, "premise: the split is read, {reads} times");
+        old as f64 / polls as f64
+    }
+    for (ms, with, without) in with_and_without(refused) {
+        println!("{ms} ms an answer: refused {with:.2} of the time, {without:.2} without");
+        assert!(
+            with <= without + 0.05,
+            "{ms} ms an answer: PTT refused {with:.2} of the time, {without:.2} without the switch"
+        );
+    }
+}
+
+/// ⛔ …AND VFO B, PRESSED IN NEXUS, OPENS TRANSMIT AS SOON, but for one poll: the radio must first say
+/// that it is on B, and that question waits for its place in the round too. It came six polls later.
+#[test]
+fn vfo_b_opens_transmit_as_soon_on_a_slow_link() {
+    /// Polls from each B press to transmit open.
+    fn opens_after(ms: u64, followed: bool) -> Vec<usize> {
+        let mut s = far_away(ms);
+        let until = |s: &mut Shack, on_b: bool| {
+            s.engine.lock().unwrap().request_vfo(on_b);
+            (1..=60)
+                .find(|_| {
+                    next_poll(s, followed);
+                    s.radio.lock().unwrap().on_b == on_b && s.engine.lock().unwrap().tx_allowed()
+                })
+                .expect("transmit opens")
+        };
+        (0..8)
+            .map(|press| {
+                until(&mut s, false);
+                (0..press).for_each(|_| next_poll(&mut s, followed));
+                until(&mut s, true)
+            })
+            .collect()
+    }
+    for (ms, with, without) in with_and_without(opens_after) {
+        println!("{ms} ms an answer: open after {with:?} polls, {without:?} without");
+        let later = with.iter().sum::<usize>() as f64 - without.iter().sum::<usize>() as f64;
+        assert!(
+            later < 2.0 * with.len() as f64,
+            "{ms} ms an answer: open after {with:?} polls, {without:?} without the switch"
+        );
+    }
 }
 
 /// ⛔ A SWITCH THE RADIO DOES NOT HAVE IS NOT ASKED FOR ANY FASTER: its refusal can cost a whole CAT

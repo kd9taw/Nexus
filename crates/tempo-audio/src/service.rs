@@ -7334,8 +7334,8 @@ struct RadioLoop {
     func_read_next: usize,
     /// …and where the reads of [`FUNC_FOLLOW`] stand.
     func_follow_next: usize,
-    /// The last of them used up its poll's read budget: none until the other reads have had
-    /// their lap ([`ReadTurns`]).
+    /// The last of them and the dial took half their poll's read budget: none until the other
+    /// reads have had their lap ([`ReadTurns`]).
     func_follow_waits: bool,
     /// Whose turn it is on the heavy poll's read budget — see [`ReadTurns`].
     read_turns: ReadTurns,
@@ -18288,10 +18288,13 @@ impl RadioLoop {
                         // block (a refusal may cost a whole CAT timeout), and one that stops
                         // answering goes back there, its last state still shown.
                         //
-                        // ⛔ Not on a link so slow that it leaves the poll no budget: read first
-                        // every time it would be the only read-back there is (#385 again), so
-                        // there it goes once a lap. And not in the keyed states this poll runs
-                        // through (a CW message on a link that missed its dial, an inferred key).
+                        // ⛔ Not on a link so slow that dial and switch take half the budget: a
+                        // poll has room for two or three reads there, and one more in every poll
+                        // doubles the lap. The split read and the VFO B question wait for that
+                        // lap, and PTT for them; slower still, the switch would be the only
+                        // read-back there is (#385 again). So there it goes once a lap. And not
+                        // in the keyed states this poll runs through (a CW message on a link that
+                        // missed its dial, an inferred key).
                         if self.read_turns.resume.is_none() {
                             self.func_follow_waits = false;
                         }
@@ -18312,7 +18315,8 @@ impl RadioLoop {
                                 }
                                 None => self.func_supported[i] = None,
                             }
-                            self.func_follow_waits = !have_budget();
+                            self.func_follow_waits =
+                                poll_started.elapsed().as_millis() >= HEAVY_POLL_BUDGET_MS / 2;
                         }
                         self.levels_changed(engine);
                         // RF power / mic gain / NR / AGC read-backs mirror the rig's real knob
@@ -19621,10 +19625,11 @@ impl RadioLoop {
                         } else if have_budget() {
                             self.tend_other_receiver(engine, rig, now);
                         }
-                        // DSP funcs (NB/NR/notch=ANF/COMP/VOX): one GET per still-supported func on
-                        // the slow sub-cadence, mirroring the S-meter's lazy-capability + miss-
-                        // tolerance. A GET miss on this proven-alive link means the rig lacks the
-                        // func (hide it); a read failure on a supported func keeps the last state.
+                        // DSP funcs (NB/NR/notch=ANF/COMP/VOX): one GET on the slow sub-cadence, only
+                        // for a func with no answer yet; one that has answered is followed at the
+                        // head of the poll. Lazy capability and miss tolerance as the S-meter's: a
+                        // third GET miss on this proven-alive link means the rig lacks the func (hide
+                        // it), and until then a miss keeps the last state.
                         // Read ONE DSP func per cycle, round-robin — NOT all five at once, and on a
                         // different sub-tick than the mode read above. A func GET on a rig that
                         // doesn't cleanly reject an unsupported func blocks to the ~2.5 s CAT
@@ -19639,7 +19644,6 @@ impl RadioLoop {
                         if self.read_turns.take_owed(HeavyRead::Func, have_budget()) {
                             let i = self.func_read_next % RIG_FUNCS.len();
                             self.func_read_next = self.func_read_next.wrapping_add(1);
-                            // One that has answered is followed at the head of the poll (above).
                             if self.func_supported[i].is_none() {
                                 match rig.read_func(RIG_FUNCS[i]) {
                                     Some(on) => {
