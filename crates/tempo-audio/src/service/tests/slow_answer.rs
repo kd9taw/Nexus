@@ -13,7 +13,9 @@
 //! The clock is stepped 20 ms at a time and the audio arrives as it is played. The test holds the
 //! decode worker (`HeldWorker`), so it says how long a decode takes on the loop's clock, whatever
 //! this computer and the other tests are doing. What went out is read twice: the message the loop
-//! names on the air, and what this mode's own decoder finds in the audio the loop played.
+//! names on the air, and what K1ABC's decoder finds, on his clock: the audio where it was in the
+//! period, up to the moment he decodes. An over that starts late and is sent from its beginning is
+//! not found there.
 
 use super::ft_midover::HeldWorker;
 use super::ft_window::a_decode_holding_the_modem;
@@ -81,6 +83,16 @@ const Q65_30A: Case = Case {
     dial: (50.275, "6m"),
     steps: 96.0,
 };
+const Q65_15A: Case = Case {
+    name: "Q65-15A 50 MHz",
+    tier: Tier::Q65,
+    kind: ModeKind::Q65 {
+        period_s: 15,
+        submode: 0,
+    },
+    dial: (50.275, "6m"),
+    steps: 48.0,
+};
 const FST4_60: Case = Case {
     name: "FST4-60 1.8 MHz",
     tier: Tier::Fst4,
@@ -113,12 +125,13 @@ const PLAIN: Scene = Scene {
     operator: Vec::new(),
 };
 
-/// An over that went out: the period it keyed in (0 = our first), how far into it, the message the
-/// loop named, and what the mode's decoder reads in the audio.
+/// An over that went out: the period it keyed in (0 = our first), how far into it, how far into it
+/// PTT dropped, the message the loop named, and what K1ABC reads.
 #[derive(Debug)]
 struct Over {
     period: u64,
     into_ms: f64,
+    off_ms: f64,
     named: Option<String>,
     heard: Vec<String>,
 }
@@ -164,15 +177,18 @@ fn period_of(kind: ModeKind, signals: &[(&str, f32)], late_s: f64) -> Vec<f32> {
     out
 }
 
-/// What `kind`'s decoder reads in the audio of an over, at about the level of [`period_of`]'s in
-/// the noise a receiver adds: JT65's finds nothing in audio with none, and in a very strong JT65B
-/// signal it finds a second, false message beside the right one.
-fn read_back(kind: ModeKind, played: &[f32]) -> Vec<String> {
-    let mut heard = period_of(kind, &[], 0.0);
-    for (h, p) in heard.iter_mut().zip(played) {
+/// What K1ABC reads of an over whose audio began `into_ms` into the period: the audio at its place
+/// on his clock, up to WSJT-X's decode moment, at about the level of [`period_of`]'s in the noise a
+/// receiver adds: JT65's decoder finds nothing in audio with none, and in a very strong JT65B signal
+/// it finds a second, false message beside the right one.
+fn read_back(case: Case, into_ms: f64, played: &[f32]) -> Vec<String> {
+    let mut heard = period_of(case.kind, &[], 0.0);
+    let begins = (into_ms * 12.0) as usize;
+    for (h, p) in heard.iter_mut().skip(begins).zip(played) {
         *h += 0.009 * p;
     }
-    wsjt_messages_played(kind, &heard)
+    heard.truncate(case.steps as usize * 3456);
+    wsjt_messages_played(case.kind, &heard)
 }
 
 /// Run the contact for five periods.
@@ -318,11 +334,16 @@ fn contact(case: Case, scene: Scene) -> Seen {
                 Over {
                     period,
                     into_ms: into,
+                    off_ms: f64::NAN,
                     named,
                     heard: Vec::new(),
                 },
                 played,
             ));
+        }
+        if keyed && !rig.keyed {
+            let over = &mut overs.last_mut().unwrap().0;
+            over.off_ms = ms - over.period as f64 * period_ms;
         }
         keyed = rig.keyed;
         let mut buf = [0u8; 4096];
@@ -349,7 +370,7 @@ fn contact(case: Case, scene: Scene) -> Seen {
         .into_iter()
         .zip(ends)
         .map(|((mut o, from), to)| {
-            o.heard = read_back(case.kind, &backend.played[from..to]);
+            o.heard = read_back(case, o.into_ms, &backend.played[from..to]);
             o
         })
         .collect();
@@ -374,7 +395,7 @@ fn contact(case: Case, scene: Scene) -> Seen {
     }
 }
 
-/// The over keyed in `period`: how far into it, and its message from its audio.
+/// The over keyed in `period`: how far into it, and its message as K1ABC reads it.
 fn sent_in(seen: &Seen, period: u64) -> (f64, &str) {
     let overs = &seen.overs;
     let mut found = overs.iter().filter(|o| o.period == period);
@@ -382,7 +403,7 @@ fn sent_in(seen: &Seen, period: u64) -> (f64, &str) {
         panic!("no over in period {period}: {overs:?}");
     });
     assert!(found.next().is_none(), "one over a period: {overs:?}");
-    assert_eq!(over.heard.len(), 1, "one message in the audio: {over:?}");
+    assert_eq!(over.heard.len(), 1, "K1ABC reads one message: {over:?}");
     assert_eq!(over.named.as_ref(), over.heard.first(), "named as sent");
     (over.into_ms, &over.heard[0])
 }
@@ -511,48 +532,161 @@ fn a_decode_still_running_at_the_boundary_does_not_delay_the_over() {
     }
 }
 
-/// `case` on a computer whose decode runs two seconds into our period, the operator pressing
-/// `presses` half a second after it began, and `then` a second into our period.
-fn changed_during_a_long_decode(case: Case, press: Press, then: Option<Press>) -> Seen {
+const FREQUENCY: Press = |e| {
+    e.set_tx_offset(1_600.0);
+};
+const CALL_CQ: Press = |e| {
+    e.start_cq(None).unwrap();
+};
+const STOP_TX: Press = |e| {
+    e.stop_tx_handle().press();
+    e.halt_tx();
+};
+
+/// `case` on a computer whose decode runs `late_ms` into our period, the operator pressing `press`
+/// half a second after it began, and `then` so many ms into our period.
+fn changed_during_a_long_decode(
+    case: Case,
+    late_ms: f64,
+    press: Press,
+    then: Option<(f64, Press)>,
+) -> Seen {
     let period_ms = case.kind.slot_secs() as f64 * 1000.0;
     let moment = case.steps * 288.0;
     contact(
         case,
         Scene {
-            decode_ms: period_ms - moment + 2_000.0,
+            decode_ms: period_ms - moment + late_ms,
             operator: std::iter::once((period_ms + moment + 500.0, press))
-                .chain(then.map(|t| (2.0 * period_ms + 1_000.0, t)))
+                .chain(then.map(|(at, t)| (2.0 * period_ms + at, t)))
                 .collect(),
             ..PLAIN
         },
     )
 }
 
-/// An over the operator changed while the decode ran (another audio frequency, or Call CQ) is not
+/// The late over of such a scene: keyed as the decode ended, `late_ms` into our period, read by
+/// K1ABC as the R-report, and off at the same second as an over that began on time.
+fn went_out_late_and_is_read(case: Case, seen: &Seen, late_ms: f64) {
+    let (at, next) = sent_in(seen, 2);
+    assert!(
+        (late_ms..late_ms + 100.0).contains(&at) && next.starts_with(R_REPORT),
+        "{} {late_ms} ms late: {at} {next}",
+        case.name
+    );
+    let off = |period| {
+        seen.overs
+            .iter()
+            .find(|o| o.period == period)
+            .unwrap()
+            .off_ms
+    };
+    assert_eq!(
+        off(2),
+        off(0),
+        "{} {late_ms} ms late: not off with an over that began on time",
+        case.name
+    );
+}
+
+/// ⭐ An over the operator changed while the decode ran (another audio frequency, or Call CQ) is not
 /// built, and cannot be until the decode lets go of the modem: it keys then, once, with what the
-/// decode found, and the loop stands still at no time.
+/// decode found, and the loop stands still at no time. It is sent without the part that has gone
+/// by, as a late start in WSJT-X, so K1ABC reads it, and it ends when it would have ended on time.
+/// Sent whole from its beginning, no decoder found it.
 #[test]
-fn an_over_changed_during_a_decode_that_outlasts_the_period_keys_when_it_ends() {
+fn an_over_changed_during_a_decode_that_outlasts_the_period_goes_out_late_and_is_read() {
     let _one = crate::one_modem_holder();
-    let other_frequency: Press = |e| {
-        e.set_tx_offset(1_600.0);
-    };
-    let call_cq: Press = |e| {
-        e.start_cq(None).unwrap();
-    };
-    for (case, press) in [
-        (JT65B, other_frequency),
-        (Q65_30A, other_frequency),
-        (Q65_30A, call_cq),
-        (FST4_60, other_frequency),
+    for (case, late_ms, press) in [
+        (Q65_15A, 500.0, FREQUENCY),
+        (Q65_15A, 4_000.0, FREQUENCY),
+        (Q65_30A, 2_000.0, FREQUENCY),
+        (Q65_30A, 2_000.0, CALL_CQ),
+        (Q65_30A, 11_000.0, FREQUENCY),
+        (Q65_60A, 4_000.0, FREQUENCY),
+        (Q65_60A, 10_000.0, FREQUENCY),
+        (FST4_60, 2_000.0, FREQUENCY),
+        (FST4_60, 13_000.0, FREQUENCY),
+        (JT65B, 10_000.0, FREQUENCY),
+        (JT65B, 20_000.0, FREQUENCY),
     ] {
-        let seen = changed_during_a_long_decode(case, press, None);
-        let (at, next) = sent_in(&seen, 2);
+        let seen = changed_during_a_long_decode(case, late_ms, press, None);
+        went_out_late_and_is_read(case, &seen, late_ms);
+        assert_eq!(sent_in(&seen, 4).0, 0.0, "{}: the next turn", case.name);
+    }
+}
+
+/// ⭐ WSJT-X keys no over past three quarters of its period. A decode that ends just before leaves
+/// the over its last seconds; one that ends on it or later, or outlasts our whole period, leaves
+/// none, and our next turn is on time with the same message.
+#[test]
+fn a_decode_that_ends_past_the_latest_start_keys_nothing_until_the_next_turn() {
+    let _one = crate::one_modem_holder();
+    for (case, late_ms, keys) in [
+        (Q65_30A, 22_460.0, true),
+        (Q65_30A, 22_480.0, false),
+        (Q65_30A, 27_000.0, false),
+        (Q65_15A, 15_500.0, false),
+    ] {
+        let what = format!("{}: the decode ends {late_ms} ms in", case.name);
+        let seen = changed_during_a_long_decode(case, late_ms, FREQUENCY, None);
+        let ours: Vec<f64> = seen
+            .overs
+            .iter()
+            .filter(|o| o.period == 2)
+            .map(|o| o.into_ms)
+            .collect();
+        let expected: &[f64] = if keys { &[22_480.0] } else { &[] };
+        assert_eq!(ours, expected, "{what}");
         assert!(
-            (2_000.0..2_100.0).contains(&at) && next.starts_with(R_REPORT),
-            "{}: {at} {next}",
-            case.name
+            seen.overs.iter().all(|o| matches!(o.period, 0 | 2 | 4)),
+            "{what}: an over in K1ABC's period: {:?}",
+            seen.overs
         );
+        let (at, next) = sent_in(&seen, 4);
+        assert!(
+            at == 0.0 && (keys || next.starts_with(R_REPORT)),
+            "{what}: the next turn: {at} {next}"
+        );
+    }
+}
+
+/// ⛔ Stop TX around the tick on which the decode ends (2.02 s into our period): one tick before it
+/// and on it nothing keys; one tick after it, and in the middle of the late over, the radio is off
+/// on the tick of the press and nothing more goes out.
+#[test]
+fn a_stop_around_the_end_of_the_decode_stops_the_late_over() {
+    let _one = crate::one_modem_holder();
+    for (at, keyed) in [
+        (2_000.0, false),
+        (2_020.0, false),
+        (2_040.0, true),
+        (9_000.0, true),
+    ] {
+        let seen = changed_during_a_long_decode(Q65_30A, 2_000.0, FREQUENCY, Some((at, STOP_TX)));
+        let late: Vec<(u64, f64, f64)> = seen
+            .overs
+            .iter()
+            .skip(1)
+            .map(|o| (o.period, o.into_ms, o.off_ms))
+            .collect();
+        let expected: &[(u64, f64, f64)] = if keyed { &[(2, 2_020.0, at)] } else { &[] };
+        assert_eq!(late, expected, "Stop TX {at} ms into our period");
+    }
+}
+
+/// A late over on the air is not touched by what the operator changes during it, as every over of
+/// these modes: K1ABC reads it, it ends when it would have, and the change is in our next turn.
+#[test]
+fn a_change_during_the_late_over_waits_for_the_next_turn() {
+    let _one = crate::one_modem_holder();
+    let tx_button: Press = |e| e.override_next_tx("K1ABC", Some("FN42"), "K1ABC W9XYZ RR73");
+    let other_frequency: Press = |e| e.set_tx_offset(1_700.0);
+    for press in [other_frequency, CALL_CQ, tx_button] {
+        let seen =
+            changed_during_a_long_decode(Q65_30A, 2_000.0, FREQUENCY, Some((9_000.0, press)));
+        went_out_late_and_is_read(Q65_30A, &seen, 2_000.0);
+        assert_eq!(sent_in(&seen, 4).0, 0.0, "the next turn");
     }
 }
 
@@ -560,26 +694,16 @@ fn an_over_changed_during_a_decode_that_outlasts_the_period_keys_when_it_ends() 
 #[test]
 fn a_stop_while_an_over_waits_for_the_decode_keys_nothing() {
     let _one = crate::one_modem_holder();
-    let stop: Press = |e| {
-        e.stop_tx_handle().press();
-        e.halt_tx();
-    };
     let tx_off: Press = |e| e.set_tx_enabled(false);
     let license: Press = |e| {
         e.set_license_class("technician");
     };
     for (what, case, then) in [
-        ("Stop TX", Q65_30A, stop),
+        ("Stop TX", Q65_30A, STOP_TX),
         ("TX Off", Q65_30A, tx_off),
         ("the license check", JT65A, license),
     ] {
-        let seen = changed_during_a_long_decode(
-            case,
-            |e| {
-                e.set_tx_offset(1_600.0);
-            },
-            Some(then),
-        );
+        let seen = changed_during_a_long_decode(case, 2_000.0, FREQUENCY, Some((1_000.0, then)));
         let periods: Vec<u64> = seen.overs.iter().map(|o| o.period).collect();
         assert_eq!(periods, [0], "{what}: an over went out");
     }
@@ -602,9 +726,7 @@ fn the_watchdog_still_stops_an_over_that_waited_for_the_decode() {
                 silent: true,
                 decode_ms: period_ms - moment + 2_000.0,
                 operator: vec![
-                    (period_ms + moment + 500.0, |e| {
-                        e.set_tx_offset(1_600.0);
-                    }),
+                    (period_ms + moment + 500.0, FREQUENCY),
                     (2.0 * period_ms + 1_000.0, press),
                 ],
                 ..PLAIN

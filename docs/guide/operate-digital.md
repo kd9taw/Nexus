@@ -322,6 +322,16 @@ end) is not implemented.
   The rest of that over becomes the new message; the over keeps its start and
   end, and ALL.TXT gets a second Tx line. Once an over carries your RR73 or 73,
   no reply changes it. A Tx button clicked during an over switches it too.
+- **JT65, Q65 and FST4 decode shortly before the period ends**, at the same
+  moment as WSJT-X (JT65 at 50.1 s, Q65-60 at 56.4 s, FST4-60 at 53.9 s), so your
+  next over already answers what you heard. On a slow computer the decode can run
+  into your period: your over then starts on time with the old message, and the
+  answer goes out one turn later. If you change your over while such a decode
+  runs, it starts when the decode is done and leaves out the part that has gone
+  by, as a late start does in WSJT-X, so the other station can still read it if
+  enough of it is left. From three quarters of the period on (10.6 s in FST4-15)
+  it waits for your next turn. In these modes a message already on the air is not
+  changed.
 - **Decode depth** (Fast / Normal / Deep) and the **decoder passband**
   (default 200–2900 Hz) are in
   [Settings ▸ FT8 and FT4](settings-reference.md#ft8-and-ft4).

@@ -27078,7 +27078,8 @@ impl RadioLoop {
     /// JT65, Q65 or FST4 one that was not built before the decode began, because the operator
     /// changed it since. Building it takes the modem the decode holds, so it can be keyed no
     /// earlier than the decode's end; keyed then, neither the loop nor the engine is held up
-    /// meanwhile. FT8, FT4 and FT2 overs are built without the modem and never wait.
+    /// meanwhile, and what has gone by is left out of it, as in WSJT-X (`slot::play_keyed_over`).
+    /// FT8, FT4 and FT2 overs are built without the modem and never wait.
     fn over_waits_for_the_decode(&self, eng: &Engine, slot: u64) -> bool {
         self.decode_in_flight
             && slow_full_pass_steps(self.cur_tier, self.cur_slot_secs).is_some()
