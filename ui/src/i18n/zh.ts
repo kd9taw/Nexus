@@ -7728,6 +7728,7 @@ export const ZH: PartialCatalog = {
   "sstv.tx.mode.title": "发射模式。VHF/2 m 图像使用 PD-120（ARISS）；HF 使用 Scottie 1（北美）或 Martin 1（欧洲）。",
   "sstv.tx.send.label": "发送",
   "sstv.tx.send.noImage.title": "请先选择要发射的图像",
+  "sstv.tx.send.paneAway": "请先打开“发射”面板：⊞ 面板 ▸ 发射，或它的标签页。只会发送您能看到的图像。",
   "sstv.tx.send.noCallsign.title": "请在 设置 ▸ 您 中设置呼号 — SSTV 通过把呼号烧入图像来标识，没有呼号将无法发射",
   "sstv.tx.send.title": "发射该图像并烧入 {{call}} — 会切换到电话模式（USB/LSB）并发射",
   "sstv.tx.send.noCallsign": "请设置呼号 — SSTV 通过把呼号烧入图像来标识",

@@ -8,6 +8,9 @@
 //   · a pane on screen is only scrolled to: nothing stored changes and no Undo step is made;
 //   · a picture that cannot be loaded says why and brings no pane;
 //   · no stop control moves, and none is any less operable.
+// SEND SENDS ONLY A PICTURE YOU CAN SEE (the operator's rule, 2026-12-28). While the composer is not on the screen (its ✕, its
+// ⊞ Panels tick, a board without it, behind another tab) Send is gray and says why, and no press of it sends; with the
+// pane back it sends the picture in it, in the mode the bar shows. Every stop control is as it was throughout.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 
@@ -33,6 +36,16 @@ import { sstvFramed, stopsOnScreen } from './stop-line.testkit'
 import * as api from '../api'
 import { pushToast } from '../toast'
 import { t } from '../i18n'
+import { EN } from '../i18n/en'
+import { DE } from '../i18n/de'
+import { ES } from '../i18n/es'
+import { FR } from '../i18n/fr'
+import { IT } from '../i18n/it'
+import { JA } from '../i18n/ja'
+import { RU } from '../i18n/ru'
+import { ZH } from '../i18n/zh'
+import { ZH_HANT } from '../i18n/zh-hant'
+import { ShellSlotHost } from '../shell/shellSlots'
 import { SSTV_PANELS, usePanelLayout } from '../features/panelState'
 import { __resetDurableForTest } from '../features/durableStore'
 import { __resetBoardHostForTests, boardLibraryState } from '../features/widgets/boardHost'
@@ -89,7 +102,7 @@ beforeEach(() => {
     if (!contexts.has(this)) {
       let grey = 0
       contexts.set(this, {
-        clearRect: () => {}, save: () => {}, restore: () => {}, setTransform: () => {}, fillRect: () => {}, fillText: () => {}, strokeRect: () => {},
+        clearRect: () => void (grey = 0), save: () => {}, restore: () => {}, setTransform: () => {}, fillRect: () => {}, fillText: () => {}, strokeRect: () => {},
         measureText: () => ({ width: 10 }),
         drawImage: (img: { grey?: number }) => void (grey = grey || (img.grey ?? 0)),
         getImageData: (_x: number, _y: number, iw: number, ih: number) => ({ data: new Uint8ClampedArray(iw * ih * 4).fill(grey) }),
@@ -112,7 +125,13 @@ let canUndo = false
 function Host({ framed, snap = snapOf() }: { framed: boolean; snap?: AppSnapshot }) {
   const panels = usePanelLayout(SSTV_PANELS)
   canUndo = panels.canUndo
-  return <SstvView snap={snap} panels={panels} onSetTxEnabled={() => {}} framed={framed} />
+  // ⊞ Panels stands in the shell's second row in the board frame, in the header without it.
+  return (
+    <>
+      <ShellSlotHost name="boardTools" className="tools" />
+      <SstvView snap={snap} panels={panels} onSetTxEnabled={() => {}} framed={framed} />
+    </>
+  )
 }
 const settle = () => act(async () => { for (let i = 0; i < 12; i++) await new Promise((r) => setTimeout(r, 5)) })
 const show = async (framed: boolean, snap?: AppSnapshot) => { const r = render(<Host framed={framed} snap={snap} />); await settle(); return r }
@@ -136,6 +155,141 @@ const stops = () =>
 
 const PEN = '.sstv-thumb-edit'
 const INSET = '.sstv-thumb-inset'
+
+/** The composer's own tick in ⊞ Panels. */
+const tick = async () => {
+  const menu = document.querySelector<HTMLButtonElement>('.panels-menu-btn')!
+  fireEvent.click(menu)
+  fireEvent.click(screen.getByRole('checkbox', { name: t('sstv.panel.txcompose') }))
+  fireEvent.click(menu)
+  await settle()
+}
+const change = async (edit: Parameters<typeof editOwnBoard>[2]) => {
+  act(() => void editOwnBoard('sstv', own()[0].id, edit))
+  await settle()
+}
+const tabOf = () => document.getElementById(pane()!.closest('[role="tabpanel"]')!.getAttribute('aria-labelledby')!)!
+/** The composer as a tab behind the picture being received, on a board of the operator's own. */
+const putBehind = async () => {
+  await tick()
+  await tick()
+  await change((b, ctx) => (['xs', 'sm', 'md'] as const).reduce((r, tier) => (r.ok ? moveWidget(r.board, 'sstvComposer', { to: 'tab', anchor: 'sstvReceive' }, ctx, tier) : r), { ok: true, board: b } as ReturnType<typeof moveWidget>))
+}
+/** Every way the composer leaves the screen, and the way it comes back. */
+const WAYS: [name: string, framed: boolean, away: () => Promise<void>, back: () => Promise<void>][] = [
+  ['its ✕', true, () => close(), tick],
+  ['its ✕, no board frame', false, () => close(), tick],
+  ['its ⊞ Panels tick', true, tick, tick],
+  ['its ⊞ Panels tick, no board frame', false, tick, tick],
+  ['a board of the operator’s own without it', true, async () => { await tick(); await tick(); await change((b, ctx) => removeWidget(b, 'sstvComposer', ctx)) }, tick],
+  ['another tab in front of it', true, putBehind, async () => { fireEvent.click(tabOf()); await settle() }],
+]
+const WHY = t('sstv.tx.send.paneAway')
+const sent = () => vi.mocked(api.sstvSend).mock.calls.map((c) => ({ grey: atob(c[0]).charCodeAt(0), size: `${c[1]}×${c[2]}`, mode: c[3] }))
+/** Nothing that sends, switches the radio or keys was called. */
+const nothingWentOut = () => {
+  for (const f of [api.sstvSend, api.setOperatingMode, api.setRfPower, api.setPtt, api.setTune] as unknown as ReturnType<typeof vi.fn>[]) expect(f).not.toHaveBeenCalled()
+}
+
+describe('Send, with the Transmit pane not on the screen', () => {
+  beforeEach(() => {
+    for (const f of [api.setOperatingMode, api.setRfPower, api.setPtt, api.setTune, api.sstvStop, api.haltTx] as unknown as ReturnType<typeof vi.fn>[]) f.mockClear()
+  })
+
+  it.each(WAYS)('%s: Send is gray and says why, a press sends nothing; with the pane back it sends the picture in it', async (_n, framed, away, back) => {
+    await show(framed)
+    await press(PEN, 'p1')
+    expect(send().getAttribute('aria-disabled'), 'gray with the pane on the screen').toBeNull()
+    expect(send().disabled).toBe(false)
+    const before = stops()
+    await away()
+    expect(send().getAttribute('aria-disabled'), 'Send is not gray').toBe('true')
+    expect(send().title).toBe(WHY)
+    // Never `disabled`: Tab still reaches it, so its reason is read by keyboard and by a screen reader.
+    send().focus()
+    expect(document.activeElement).toBe(send())
+    vi.mocked(pushToast).mockClear()
+    fireEvent.click(send())
+    await settle()
+    nothingWentOut()
+    expect(said(), 'a press did not say why').toEqual([WHY])
+    expect(stops(), 'a stop control changed').toEqual(before)
+    await back()
+    expect(send().getAttribute('aria-disabled')).toBeNull()
+    expect(send().title).not.toBe(WHY)
+    expect(drawn()).toBe(11)
+    expect(await sentGrey()).toBe(11)
+  })
+
+  it.each(WAYS)('%s, with no picture loaded: the same reason, and the pane back asks for a picture', async (_n, framed, away, back) => {
+    await show(framed)
+    await away()
+    expect([send().getAttribute('aria-disabled'), send().title]).toEqual(['true', WHY])
+    await back()
+    expect([send().disabled, send().title]).toEqual([true, t('sstv.tx.send.noImage.title')])
+  })
+
+  it.each(WAYS)('%s while a picture is being sent: it goes on, Stop stays on, Send is as it was', async (_n, framed, away) => {
+    vi.mocked(api.getSstvState).mockResolvedValue({ ...STATE, sending: true, txMode: 'Scottie 1' } as SstvState)
+    await show(framed)
+    const before = [stops(), send().disabled, send().title, send().getAttribute('aria-disabled')]
+    expect(before[0], 'Stop is not live: the case is vacuous').toContain('Stop: bar')
+    await away()
+    expect([stops(), send().disabled, send().title, send().getAttribute('aria-disabled')]).toEqual(before)
+    expect(api.sstvStop).not.toHaveBeenCalled()
+    expect(api.haltTx).not.toHaveBeenCalled()
+  })
+
+  it.each(WAYS.flatMap((way) => [0, 20, 200].map((ms) => [way[0], ms, way[1], way[2]] as const)))('%s, then ✎ and Send after %i ms: never the picture before', async (_n, ms, framed, away) => {
+    await show(framed)
+    await press(PEN, 'p1')
+    await away()
+    // The picture takes a moment to arrive, as it does from a station far away.
+    vi.mocked(fetch).mockImplementation(async () => {
+      await new Promise((r) => setTimeout(r, 60))
+      return { arrayBuffer: async () => new ArrayBuffer(8) } as Response
+    })
+    fireEvent.click(button(PEN, 'p2'))
+    if (ms) await act(async () => { await new Promise((r) => setTimeout(r, ms)) })
+    fireEvent.click(send())
+    await settle()
+    await settle()
+    expect(sent().filter((s) => s.grey !== 22), 'the picture before went out').toEqual([])
+    vi.mocked(api.sstvSend).mockClear()
+    expect(await sentGrey()).toBe(22)
+  })
+
+  it.each(WAYS)('%s, and the mode changed meanwhile: the picture comes back in the new mode, and goes out in it', async (_n, framed, away, back) => {
+    await show(framed)
+    await press(PEN, 'p1')
+    await away()
+    fireEvent.change(screen.getByRole('combobox', { name: t('sstv.tx.mode.aria') }), { target: { value: 'pd120' } })
+    await settle()
+    await back()
+    const c = pane()!.querySelector('canvas') as HTMLCanvasElement
+    expect(`${c.width}×${c.height}`).toBe('640×496')
+    await sentGrey()
+    expect(sent()).toEqual([{ grey: 11, size: '640×496', mode: 'pd120' }])
+  })
+
+  it.each(Object.entries({ en: EN, de: DE, es: ES, fr: FR, it: IT, ja: JA, ru: RU, zh: ZH, 'zh-hant': ZH_HANT } as Record<string, Record<string, unknown>>))(
+    '%s: the reason names the pane and the way to it as the screen does',
+    (_lang, cat) => {
+      expect(cat['sstv.tx.send.paneAway']).toContain(`${cat['panels.button']} ▸ ${cat['sstv.panel.txcompose']}`)
+    },
+  )
+
+  it.each([[true], [false]])('✎ and ⧉ never send by themselves, the pane closed or not (board frame: %s)', async (framed) => {
+    await show(framed)
+    await press(PEN, 'p1')
+    await press(INSET, 'p2')
+    await close()
+    await press(PEN, 'p2')
+    await close()
+    await press(INSET, 'p1')
+    nothingWentOut()
+  })
+})
 
 describe.each([[true], [false]])('the board frame: %s', (framed) => {
   it('✕, then ✎: the pane is back with the new picture drawn in it, in view, and Send sends that one', async () => {

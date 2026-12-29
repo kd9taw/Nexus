@@ -7730,6 +7730,7 @@ export const ZH_HANT: PartialCatalog = {
   "sstv.tx.mode.title": "發射模式。VHF/2 m 影像使用 PD-120（ARISS）；HF 使用 Scottie 1（北美）或 Martin 1（歐洲）。",
   "sstv.tx.send.label": "傳送",
   "sstv.tx.send.noImage.title": "請先選擇要發射的影像",
+  "sstv.tx.send.paneAway": "請先開啟「發射」面板：⊞ 面板 ▸ 發射，或它的分頁。只會傳送您能看到的影像。",
   "sstv.tx.send.noCallsign.title": "請在 設定 ▸ 您 中設定呼號 — SSTV 透過把呼號燒入影像來標識，沒有呼號將無法發射",
   "sstv.tx.send.title": "發射該影像並燒入 {{call}} — 會切換到電話模式（USB/LSB）並發射",
   "sstv.tx.send.noCallsign": "請設定呼號 — SSTV 透過把呼號燒入影像來標識",

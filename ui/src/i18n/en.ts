@@ -15058,6 +15058,8 @@ export const EN = {
     'Transmit mode. VHF/2 m images use PD-120 (ARISS); HF uses Scottie 1 (NA) or Martin 1 (EU).',
   'sstv.tx.send.label': 'Send',
   'sstv.tx.send.noImage.title': 'Choose an image to transmit first',
+  // "Transmit" is this pane's title and "⊞ Panels" the menu's, in every locale (SstvView.composerBack.test).
+  'sstv.tx.send.paneAway': 'Open the Transmit pane first: ⊞ Panels ▸ Transmit, or its tab. Send sends only a picture you can see.',
   'sstv.tx.send.noCallsign.title':
     'Set your callsign in Settings ▸ You — SSTV identifies by burning it into the picture, and will not transmit without one',
   'sstv.tx.send.title':

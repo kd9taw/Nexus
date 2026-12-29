@@ -31,6 +31,9 @@
 //   7. ✎ BRINGS A CLOSED COMPOSER BACK (2026-12-28): the composer closed with its own ✕ and ✎ clicked on a gallery picture,
 //      each with a real mouse click, the composer is on screen with that picture on its canvas, the canvas topmost at
 //      its centre, and neither stop control has moved. From the comfort floor up.
+//   8. SEND SENDS ONLY A PICTURE ON THE SCREEN (2026-12-28): with the composer closed Send is gray with a reason, a real
+//      click on it and a real Enter send nothing, and it and the bar keep their size and place; with the composer back it
+//      is on again. In check 7's walk.
 //   And it prints whether the composer reads sideways or stacked at each size. It PRINTS, and does not fail on, the
 //   strip's Stop TX under a bar grown by its alert on a small window at a large zoom (the bar's own Stop stays on
 //   screen and is checked): the strip and the bar are not this layout's, and main does the same there. sm and xs
@@ -282,6 +285,13 @@ const COMPOSER = `(() => {
   return { pane: true, ink, seen: t != null && c.parentElement.contains(t) }
 })()`
 
+/** Check 8: Send as it stands: whether it is gray, whether it says something, its box and the bar's. */
+const SEND = `(() => {
+  const b = document.querySelector(${JSON.stringify(SEL)} + ' > .sstv-tx-bar'), e = b.querySelector('.sstv-tx-send')
+  const box = (x) => { const q = x.getBoundingClientRect(); return [q.left, q.top, q.width, q.height].map(Math.round).join(',') }
+  return { gray: e.getAttribute('aria-disabled') === 'true' && Number(getComputedStyle(e).opacity) < 1, why: e.title, focus: document.activeElement === e, box: box(e) + ' ' + box(b), sent: (window.__sstvSent ?? 0) }
+})()`
+
 const cacheDir = await mkdtemp(join(tmpdir(), 'nexus-sstvlayout-probe-'))
 const server = await createServer({
   root: UI, configFile: join(UI, 'vite.config.ts'), cacheDir, logLevel: 'warn', plugins: [swap],
@@ -399,11 +409,20 @@ async function run([cls, W, H, scale, D = 1], lang, plant = null) {
         await sleep(600)
         return true
       }
+      const open = await evaluate(SEND)
       const closed = (await click('[data-pane="txcompose"] .pane-head .cockpit-pane-acts > button:last-child')) && !(await evaluate(COMPOSER)).pane
       const before = await settle()
+      const away = await evaluate(SEND)
+      await click('.sstv-tx-send')
+      await evaluate(`document.querySelector(${JSON.stringify(SEL)} + ' .sstv-tx-send').focus({ preventScroll: true }); 1`)
+      await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' })
+      await call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
+      await sleep(300)
+      const pressed = await evaluate(SEND)
       await click('.sstv-thumb-edit')
       const got = await evaluate(COMPOSER)
       m.pen = { closed, ...got, stops: JSON.stringify(await settle()) === JSON.stringify(before) }
+      m.send = { open, away, pressed, back: await evaluate(SEND) }
     }
     return m
   } finally {
@@ -437,6 +456,14 @@ function reds(name, m, best = false) {
   else if (!m.pen.pane) out.push(`${name}: ✎ did not bring the closed composer back`)
   else if (!m.pen.ink || !m.pen.seen) out.push(`${name}: ✎ brought the composer back ${m.pen.ink ? 'off screen or covered' : 'without the picture'}`)
   if (m.pen && !m.pen.stops) out.push(`${name}: a stop control moved as ✎ brought the composer back`)
+  if (m.send) {
+    const { open, away, pressed, back } = m.send
+    if (open.gray || back.gray) out.push(`${name}: Send is gray with the composer on the screen`)
+    if (!away.gray || !away.why || away.why === open.why) out.push(`${name}: Send is not gray with its reason while the composer is closed`)
+    if (!pressed.focus) out.push(`${name}: the gray Send cannot be reached by keyboard`)
+    if (pressed.sent !== open.sent) out.push(`${name}: Send sent a picture while the composer was closed`)
+    if ([away, pressed, back].some((x) => x.box !== open.box)) out.push(`${name}: Send or its bar moved or changed size as the composer closed and came back (${[open, away, pressed, back].map((x) => x.box).join(' | ')})`)
+  }
   if (m.divider.none) out.push(`${name}: no waterfall divider`)
   // sm and xs hide every divider in the app (styles.css, the narrow-window rule), SSTV's included, as before.
   else if (m.divider.hidden) { if (!['xs', 'sm'].includes(m.vp)) out.push(`${name}: the waterfall divider is hidden at ${m.vp}`) }
