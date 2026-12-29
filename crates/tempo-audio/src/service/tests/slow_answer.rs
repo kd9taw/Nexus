@@ -94,6 +94,8 @@ const FST4_60: Case = Case {
 
 /// What a scene changes from the plain contact.
 struct Scene {
+    /// K1ABC is not heard again after his CQ.
+    silent: bool,
     /// How late K1ABC's signal starts, in seconds.
     late_s: f64,
     /// How long a full decode takes on the loop's clock, in ms.
@@ -105,6 +107,7 @@ struct Scene {
 type Press = fn(&mut Engine);
 
 const PLAIN: Scene = Scene {
+    silent: false,
     late_s: 0.0,
     decode_ms: 0.0,
     operator: Vec::new(),
@@ -239,8 +242,11 @@ fn contact(case: Case, scene: Scene) -> Seen {
     let worker = HeldWorker::install(&mut state);
     let mut station = StationSinks::new();
     station.last_psk_flush = t0;
-    let said = [REPORT, RR73]
-        .map(|msg| period_of(case.kind, &[(msg, 1500.0), (OTHER, 2200.0)], scene.late_s));
+    let said = [REPORT, RR73].map(|msg| {
+        let both = [(OTHER, 2200.0), (msg, 1500.0)];
+        let heard = if scene.silent { &both[..1] } else { &both };
+        period_of(case.kind, heard, scene.late_s)
+    });
     println!("== {}", case.name);
 
     let (mut overs, mut decodes) = (Vec::<(Over, usize)>::new(), Vec::new());
@@ -481,11 +487,16 @@ fn a_station_a_second_late_is_answered_in_the_next_period() {
 fn a_decode_still_running_at_the_boundary_does_not_delay_the_over() {
     let _one = crate::one_modem_holder();
     for case in [JT65B, Q65_30A, FST4_60] {
-        let into_ours = case.kind.slot_secs() as f64 * 1000.0 - case.steps * 288.0 + 2_000.0;
+        let period_ms = case.kind.slot_secs() as f64 * 1000.0;
         let seen = contact(
             case,
             Scene {
-                decode_ms: into_ours,
+                decode_ms: period_ms - case.steps * 288.0 + 2_000.0,
+                // Another audio frequency, early in K1ABC's period: not the over keyed last,
+                // which is kept.
+                operator: vec![(period_ms + 1_000.0, |e| {
+                    e.set_tx_offset(1_600.0);
+                })],
                 ..PLAIN
             },
         );
@@ -517,9 +528,9 @@ fn changed_during_a_long_decode(case: Case, press: Press, then: Option<Press>) -
     )
 }
 
-/// An over the operator changed while the decode ran (another audio frequency, or Call CQ, which
-/// asks to key at once) is not built, and cannot be until the decode lets go of the modem: it keys
-/// then, once, with what the decode found, and the loop stands still at no time.
+/// An over the operator changed while the decode ran (another audio frequency, or Call CQ) is not
+/// built, and cannot be until the decode lets go of the modem: it keys then, once, with what the
+/// decode found, and the loop stands still at no time.
 #[test]
 fn an_over_changed_during_a_decode_that_outlasts_the_period_keys_when_it_ends() {
     let _one = crate::one_modem_holder();
@@ -545,7 +556,7 @@ fn an_over_changed_during_a_decode_that_outlasts_the_period_keys_when_it_ends() 
     }
 }
 
-/// ⛔ Stop TX or TX Off pressed while such an over waits for the decode: it never keys.
+/// ⛔ Stop TX, TX Off or a license class that does not cover the frequency while such an over waits for the decode: it never keys.
 #[test]
 fn a_stop_while_an_over_waits_for_the_decode_keys_nothing() {
     let _one = crate::one_modem_holder();
@@ -554,16 +565,57 @@ fn a_stop_while_an_over_waits_for_the_decode_keys_nothing() {
         e.halt_tx();
     };
     let tx_off: Press = |e| e.set_tx_enabled(false);
-    for then in [stop, tx_off] {
+    let license: Press = |e| {
+        e.set_license_class("technician");
+    };
+    for (what, case, then) in [
+        ("Stop TX", Q65_30A, stop),
+        ("TX Off", Q65_30A, tx_off),
+        ("the license check", JT65A, license),
+    ] {
         let seen = changed_during_a_long_decode(
-            Q65_30A,
+            case,
             |e| {
                 e.set_tx_offset(1_600.0);
             },
             Some(then),
         );
         let periods: Vec<u64> = seen.overs.iter().map(|o| o.period).collect();
-        assert_eq!(periods, [0], "an over went out after the stop");
+        assert_eq!(periods, [0], "{what}: an over went out");
+    }
+}
+
+/// ⛔ The watchdog runs out while such an over waits for the decode, and the decode brings nothing
+/// new in the contact (an answer restarts the watchdog, as in every mode): the over never keys, and
+/// TX is off. Half a minute into its time the over keys.
+#[test]
+fn the_watchdog_still_stops_an_over_that_waited_for_the_decode() {
+    let _one = crate::one_modem_holder();
+    let half_a_minute: Press = |e| e.age_tx_watchdog_for_test(30);
+    let run_out: Press = |e| e.age_tx_watchdog_for_test(24 * 3600);
+    for (press, periods) in [(half_a_minute, &[0, 2, 4][..]), (run_out, &[0])] {
+        let period_ms = 30_000.0;
+        let moment = Q65_30A.steps * 288.0;
+        let seen = contact(
+            Q65_30A,
+            Scene {
+                silent: true,
+                decode_ms: period_ms - moment + 2_000.0,
+                operator: vec![
+                    (period_ms + moment + 500.0, |e| {
+                        e.set_tx_offset(1_600.0);
+                    }),
+                    (2.0 * period_ms + 1_000.0, press),
+                ],
+                ..PLAIN
+            },
+        );
+        let keyed: Vec<u64> = seen.overs.iter().map(|o| o.period).collect();
+        assert_eq!(keyed, periods);
+        assert!(
+            seen.overs.iter().all(|o| o.heard == [TX1]),
+            "the grid again"
+        );
     }
 }
 

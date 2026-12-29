@@ -25955,12 +25955,8 @@ impl RadioLoop {
         // whichever comes first (a later tick with the rig owned, or the slot boundary, which
         // drains it exactly as it always has) decides. The one outcome this rules out is the
         // over going up on the radio the operator switched away from.
-        let slot_now = self.clock.slot_index(now);
-        if self.tx_until_ms.is_none()
-            && eng.peek_immediate_tx()
-            && self.may_key_a_slot()
-            && !self.over_waits_for_the_decode(&eng, slot_now)
-        {
+        if self.tx_until_ms.is_none() && eng.peek_immediate_tx() && self.may_key_a_slot() {
+            let slot_now = self.clock.slot_index(now);
             let on_our_parity = slot_now.is_multiple_of(2) == eng.tx_even();
             let room_ms = self.clock.ms_to_next_slot(now);
             // Fit on AUDIO length only — TX_TAIL is PTT hold after the audio ends
