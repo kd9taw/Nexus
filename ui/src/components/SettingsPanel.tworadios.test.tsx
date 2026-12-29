@@ -353,10 +353,10 @@ describe('each radio keeps its own port, baud and sound card', () => {
     { portName: 'COM5', suggestedModel: null, looksLike: ['Yaesu'], civSide: true, pairPort: 'COM6', suggestedAudio: 'USB Audio Device', suggestedAudioOut: 'USB Audio Device', chip: 'CP210x' },
     { portName: 'COM6', suggestedModel: null, looksLike: ['Yaesu'], civSide: false, pairPort: 'COM5', suggestedAudio: null, suggestedAudioOut: null, chip: 'CP210x' },
   ]
-  const setUp = (port: string | null, model: object = {}) => {
+  const setUp = (port: string | null, model: object = {}, look?: true) => {
     api.get('detectRigs').mockImplementation(async () => [{ ...FOUND[0], ...model }, FOUND[1]])
     const taken = vi.fn()
-    const plugIn = { port }
+    const plugIn = { port, look }
     render(panel(undefined, 0, { plugIn, onPlugInTaken: taken }))
     return { taken }
   }
@@ -390,9 +390,23 @@ describe('each radio keeps its own port, baud and sound card', () => {
     expect(api.get('detectRigs')).not.toHaveBeenCalled()
   })
 
-  it('sent here for several devices, Settings lists them and adds nothing', async () => {
+  it('Set it up for several devices adds a radio too, so the one picked never lands on the radio in use', async () => {
     installStation([FT710])
-    setUp(null)
+    setUp(null, { suggestedModel: 1035, suggestedModelName: 'Yaesu FT-991' })
+    await openRadioTab()
+    await waitFor(() => expect(document.querySelectorAll('.rig-detect')).toHaveLength(1))
+    expect(api.get('addRadio')).toHaveBeenCalledTimes(1)
+    expect(shown().serialPort, 'nothing is picked for the operator').toBe('')
+    fireEvent.click(document.querySelector('.rig-detect button')!)
+    await waitFor(() => expect(shown().serialPort).toBe('COM5'))
+    await save()
+    expect(profile(1).serialPort).toBe('COM5')
+    expect(held(profile(0))).toEqual(held(FT710))
+  })
+
+  it('opened by the operator while a message waits, Settings lists the devices and adds nothing', async () => {
+    installStation([FT710])
+    setUp(null, {}, true)
     await openRadioTab()
     await waitFor(() => expect(document.querySelectorAll('.rig-detect')).toHaveLength(1))
     expect(api.get('addRadio')).not.toHaveBeenCalled()

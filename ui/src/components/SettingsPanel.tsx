@@ -267,9 +267,10 @@ interface Props {
   onSaved?: () => void
   /** Report a problem…, beside the diagnostic log's Reveal in folder (components/ReportProblemDialog). */
   onReportProblem?: () => void
-  /** "Set it up" on the plug-in message: add a radio and fill in the device on this port. A null port
-   *  only looks at once, so the list shows what was plugged in. */
-  plugIn?: { port: string | null } | null
+  /** "Set it up" on the plug-in message: add a radio and fill in the device on this port (null: several,
+   *  so the operator picks one from the list). `look`: the message still waits and the operator came here
+   *  unasked, so only the list is shown. */
+  plugIn?: { port: string | null; look?: boolean } | null
   /** `plugIn` was taken up: it is for one time. */
   onPlugInTaken?: () => void
   /** Where to land. Accepts a section id (`'audio'`), a tab id, a tab label, a legacy tab name
@@ -2705,7 +2706,7 @@ export function SettingsPanel({
     if (!plugIn || !formLoaded) return
     onPlugInTaken?.()
     void (async () => {
-      if (plugIn.port && !(await handleAddRadio())) return
+      if (!plugIn.look && !(await handleAddRadio())) return
       const r = (await lookAtUsb()).find((d) => d.portName === plugIn.port && offersCat(d))
       if (r) applyDetectedRig(r)
     })()

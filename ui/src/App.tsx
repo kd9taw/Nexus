@@ -69,6 +69,7 @@ import { phoneTuneNeedsRearSource } from './features/yaesuTuneNote'
 import { useActivationNotices } from './useActivationNotices'
 import { useCrashReportNotice } from './useCrashReportNotice'
 import { usePlugInMessage } from './usePlugInMessage'
+import { isSetUp } from './features/usbDevices'
 import { ReportProblemDialog } from './components/ReportProblemDialog'
 import type { ReportSectionId } from './api'
 import { t } from './i18n'
@@ -449,7 +450,7 @@ const ENTRY_ARM: Record<DecoderScreen, () => Promise<unknown>> = {
 }
 
 /** Settings opened while the plug-in message waits: look at once, set nothing up. */
-const LOOK_FOR_USB = { port: null }
+const LOOK_FOR_USB = { port: null, look: true } as const
 
 function App() {
   // The date format (features/dateFormat.ts): a change re-renders this window's whole tree, so
@@ -3774,16 +3775,17 @@ function App() {
   useEffect(() => publishStation('selected', seatOf(activePeer)), [activePeer])
 
   // A RADIO WAS PLUGGED IN (usePlugInMessage): one message in the corner of the main window of the computer the radio is
-  // on, never on one driving another station. It waits out an over, a contact and a contest. FT's contact is its
-  // sequence's, which keeps the last call long after it is done; every other screen's is the call in its log line.
+  // on, never on one driving another station. It does not appear during an over, a contact or a contest. FT's contact is
+  // its sequence's, which keeps the last call long after it is done; every other screen's is the call in its log line.
   const contactNow =
     engagedInQso({ state: snap?.fieldDay?.state ?? snap?.qso?.state ?? null, dxcall: snap?.qso?.dxcall ?? null }) ||
     snap?.qso?.cqRunning === true ||
     contactOnAir(snap && { ...snap, qso: null, fieldDay: null }, entryCalls, lastModeScreenRef.current) != null
-  const radioSetUp = settings != null && (settings.rigModel > 0 || settings.radios?.some((r) => r.rigModel > 0) === true)
+  const radioSetUp = settings != null && [settings, ...(settings.radios ?? [])].some(isSetUp)
   const pluggedIn = usePlugInMessage({
     ready: stationAnswered && launchQuiet && isTauri() && surfaceId() === 'main' && !drivesAnotherStation(),
-    held: txNow || contactNow || showWizard || effectiveView === 'settings',
+    busy: txNow || contactNow,
+    inSettings: showWizard || effectiveView === 'settings',
     contest: fdActive || snap?.mode === 'fieldDay',
     another: radioSetUp,
     onSetUp: (port) => {

@@ -58,7 +58,7 @@ const setUp = vi.fn()
 let dot: string | null = null
 type Props = Partial<Parameters<typeof usePlugInMessage>[0]>
 function Host(p: Props) {
-  dot = usePlugInMessage({ ready: true, held: false, contest: false, another: false, onSetUp: setUp, ...p })
+  dot = usePlugInMessage({ ready: true, busy: false, inSettings: false, contest: false, another: false, onSetUp: setUp, ...p })
   return <Toasts />
 }
 const settle = () => act(async () => {
@@ -119,12 +119,43 @@ describe('when it is shown', () => {
     await settle()
     expect(words()).toEqual([])
   })
-  it('waits while it is held, stands down if that begins, and comes afterwards', async () => {
-    const v = await show({ held: true })
+  it('waits for the end of an over, and once shown stays the same message through the next', async () => {
+    const v = await show({ busy: true })
     expect(words()).toEqual([])
     await v.to({})
+    const first = toasts.map((t) => t.id)
+    expect(first).toHaveLength(1)
+    for (const during of [{ busy: true }, { contest: true }, { busy: true, contest: true }]) {
+      await v.to(during)
+      expect(toasts.map((t) => t.id)).toEqual(first)
+      expect(dot).toBeNull()
+      await v.to({})
+      expect(toasts.map((t) => t.id)).toEqual(first)
+    }
+    await v.to({ busy: true })
+    vi.mocked(api.newUsbDevices).mockResolvedValue([])
+    await act(async () => plugged())
+    await settle()
+    expect(words(), 'unplugged during the over').toEqual([])
+  })
+  it('one plugged in during an over is told after it, also when the message on show was answered meanwhile', async () => {
+    const v = await show()
+    const first = words()
+    await v.to({ busy: true })
+    vi.mocked(api.newUsbDevices).mockResolvedValue([ICOM, YAESU])
+    await act(async () => plugged())
+    await settle()
+    expect(words()).toEqual(first)
+    await press(/Not now/)
+    expect(api.answerUsbDevices).toHaveBeenCalledExactlyOnceWith(['COM3'], false)
+    expect(words()).toEqual([])
+    await v.to({})
+    expect(words()).toEqual(['New USB device found. It looks like a Yaesu, CAT is COM5.'])
+  })
+  it('is not shown over Settings or the wizard, and not after them for what was set up there', async () => {
+    const v = await show()
     expect(words()).toHaveLength(1)
-    await v.to({ held: true })
+    await v.to({ inSettings: true })
     expect(words()).toEqual([])
     vi.mocked(api.newUsbDevices).mockResolvedValue([])
     await v.to({})

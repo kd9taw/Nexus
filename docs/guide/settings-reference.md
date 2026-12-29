@@ -428,20 +428,23 @@ Its split, its scope source and **Receive audio on this computer** reach no radi
   radio?" Nexus reads only what the computer lists. It opens no port for this, because at some
   stations opening one keys the transmitter. The message has three buttons:
   - **Set it up** opens this page with a new radio and the device filled in, or the Setup wizard
-    when you have no radio yet. Nothing is kept until you press **Apply and test** or finish the
-    wizard; the new, empty radio is in your list from the start.
+    when you have no radio yet. It never changes a radio you already have. The new, empty radio is
+    in your list from the start; the rest is kept when you press **Apply and test**, or in the
+    wizard when you press **Test CAT** or finish.
   - **Not now** (or ✕) asks again the next time you plug it in. A plain cable is asked about once.
   - **Never for this one** stops asking about that device. Such devices are listed under
     **Detect my radio**, each with **Ask again**.
 
-  The message waits while you transmit, during a contact, and while Settings or the wizard is open.
-  During a contest it does not come at all until the contest mode is off; a dot on **Settings** shows
-  that something was plugged in. A radio that is already set up, and a port you use for a keyer, a
-  rotator or an amplifier, brings no message. It is shown at the computer the radio is plugged in
-  to, never on a computer or a browser that drives this station from elsewhere. Nexus remembers a
-  device by its USB serial number, in a file on this computer (`usb-answers.json`) that is in no
-  backup and no report. A cable without a serial number is remembered by its port. On a Mac the
-  message can take a few seconds longer.
+  The message does not appear while you transmit, during a contact, or while Settings or the
+  wizard is open. During a contest it does not come at all until the contest mode is off; a dot on
+  **Settings** shows that something was plugged in. Once it is there it stays until you answer it.
+  A radio that is already set up, and a port you use for a keyer, a rotator or an amplifier,
+  brings no message. The exception is a radio you use through FLRig, OmniRig or NET rigctl: Nexus
+  does not know its USB port and takes it for a new one. Press **Never for this one**. The message
+  is shown at the computer the radio is plugged in to, never on a computer or a browser that
+  drives this station from elsewhere. Nexus remembers a device by its USB serial number, in a file
+  on this computer (`usb-answers.json`) that is in no backup and no report. A cable without a
+  serial number is remembered by its port. On a Mac the message can take a few seconds longer.
 - **Zero-config setup ▸ Detect my radio** — "One scan for everything: USB radios
   (fills model, port, sound device) AND FlexRadios on the network (fills the
   SmartSDR CAT config)." Check what it filled, then press **Apply and test**. Each hit gets a **Use this** button.

@@ -6,9 +6,11 @@
 //   · IT SAYS WHAT IS KNOWN AND NO MORE. A model USB names is named; a likeness is called one; a
 //     plain cable is a question, with why Nexus has not looked further: opening its port can key a
 //     transmitter. Nothing here opens one.
-//   · IT WAITS (`held`) while the radio is keyed, during a contact, and while Settings or the wizard
-//     is open, and is shown afterwards. In a contest it waits too, and a dot on Settings says so
-//     (what this hook returns: the dot's words).
+//   · IT NEVER APPEARS while the radio is keyed, during a contact (`busy`) or in a contest: it waits,
+//     and in a contest a dot on Settings says so (what this hook returns: the dot's words). ONCE
+//     SHOWN IT STAYS through all of them until it is answered or the device is unplugged: taken away
+//     and brought back it would be a new message to a screen reader after every over.
+//   · Settings and the wizard show the devices themselves, so it is not shown there.
 //   · IT TAKES NO FOCUS AND NO KEY. The corner keeps off every transmit control (Toasts.tsx).
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { answerUsbDevices, newUsbDevices } from './api'
@@ -45,24 +47,31 @@ export function plugInWords(devices: DetectedRig[], another: boolean): string {
   return another ? `${words} ${t('plugIn.another')}` : words
 }
 
+const NONE: DetectedRig[] = []
+
 export function usePlugInMessage({
   ready,
-  held,
+  busy,
+  inSettings,
   contest,
   another,
   onSetUp,
 }: {
   /** The station is known, and this is the main window of the computer the radio is on. */
   ready: boolean
-  /** The radio is keyed, a contact is under way, or Settings or the wizard is open. */
-  held: boolean
+  /** The radio is keyed, or a contact is under way. */
+  busy: boolean
+  /** Settings or the wizard is open. */
+  inSettings: boolean
   contest: boolean
   /** A radio is set up here already. */
   another: boolean
   /** Open the place to set up what is on `port` (null: several, so the list). */
   onSetUp: (port: string | null) => void
 }): string | null {
-  const [devices, setDevices] = useState<DetectedRig[]>([])
+  const [devices, setDevices] = useState(NONE)
+  /** The devices the message on show is about. */
+  const [said, setSaid] = useState(NONE)
   const latest = useRef(onSetUp)
   latest.current = onSetUp
 
@@ -86,21 +95,27 @@ export function usePlugInMessage({
     return onUsbDevicesChanged(look)
   }, [ready, look])
 
-  // Settings and the wizard may have set it up, or taken a "Never" back: look again as `held` ends.
-  const wasHeld = useRef(held)
+  // Settings and the wizard may have set it up, or taken a "Never" back: look again as they close.
+  const wasIn = useRef(inSettings)
   useEffect(() => {
-    if (ready && wasHeld.current && !held) look()
-    wasHeld.current = held
-  }, [ready, held, look])
+    if (ready && wasIn.current && !inSettings) look()
+    wasIn.current = inSettings
+  }, [ready, inSettings, look])
 
   useEffect(() => {
-    if (!ready || held || contest || devices.length === 0) return
-    const ports = devices.map((d) => d.portName)
+    if (!ready || inSettings || devices.length === 0) setSaid(NONE)
+    else if (!busy && !contest) setSaid(devices)
+  }, [ready, inSettings, busy, contest, devices])
+
+  useEffect(() => {
+    if (said.length === 0) return
+    const ports = said.map((d) => d.portName)
     const answer = (never: boolean) => {
-      setDevices([])
+      // One plugged in since waits for its own turn.
+      setDevices((now) => now.filter((d) => !ports.includes(d.portName)))
       void withErrorToast(() => answerUsbDevices(ports, never), t('plugIn.answer.failed'))
     }
-    const id = pushToast(plugInWords(devices, another), 'info', 0, {
+    const id = pushToast(plugInWords(said, another), 'info', 0, {
       action: () => {
         answer(false)
         latest.current(ports.length === 1 ? ports[0] : null)
@@ -113,7 +128,7 @@ export function usePlugInMessage({
       onClose: () => answer(false),
     })
     return () => dismissToast(id)
-  }, [ready, held, contest, another, devices])
+  }, [said, another])
 
-  return ready && contest && devices.length > 0 ? t('plugIn.dot') : null
+  return ready && contest && devices.length > 0 && said.length === 0 ? t('plugIn.dot') : null
 }

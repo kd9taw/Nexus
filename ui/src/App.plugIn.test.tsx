@@ -1,14 +1,14 @@
 // @vitest-environment jsdom
 //
-// The message when a radio is plugged in, wired into the REAL App: it waits out an over, a contact and a
-// contest, says nothing on a computer driving another station, and "Set it up" opens the wizard where no
+// The message when a radio is plugged in, wired into the REAL App: it does not appear during an over, a contact or a
+// contest and stays through one, says nothing on a computer driving another station, and "Set it up" opens the wizard where no
 // radio is set up and Settings where one is. What it says and keeps is usePlugInMessage.test.tsx's.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, cleanup, act, waitFor, fireEvent, screen } from '@testing-library/react'
 import { dismissToast, subscribeToasts, type Toast } from './toast'
 import type { AppSnapshot } from './types'
 import settingsFixture from './components/__fixtures__/defaultSettings.json'
-import { answerUsbDevices, getSettings } from './api'
+import { answerUsbDevices, getSettings, newUsbDevices } from './api'
 
 const base = {
   mycall: 'KD9TAW', mygrid: 'EN52', mode: 'Normal',
@@ -128,6 +128,7 @@ afterEach(() => {
   // The toast bus is module state: clear it so no test inherits another's notice.
   for (const toast of toasts) dismissToast(toast.id)
   unsubscribe()
+  delete (window as unknown as { __TAURI__?: unknown }).__TAURI__
   vi.clearAllMocks()
   vi.useRealTimers()
 })
@@ -141,8 +142,22 @@ const push = async (over: Record<string, unknown>) => {
   await act(async () => {})
 }
 
-async function openApp() {
-  state.usb = [ICOM]
+let changed: () => void = () => {}
+/** The station's word that a device came or went, with what is there now. */
+const plug = async (usb: unknown[]) => {
+  state.usb = usb
+  await act(async () => changed())
+  await act(async () => {})
+}
+
+async function openApp(usb: unknown[] = [ICOM]) {
+  state.usb = usb
+  ;(window as unknown as { __TAURI__: unknown }).__TAURI__ = {
+    event: { listen: async (name: string, fn: () => void) => {
+      if (name === 'usb-devices-changed') changed = fn
+      return () => {}
+    } },
+  }
   window.location.hash = '#conditions'
   render(<App />)
   await waitFor(() => expect(state.push).not.toBeNull())
@@ -152,27 +167,55 @@ async function openApp() {
 }
 
 describe('the plug-in message in the app', () => {
-  it('waits out an over, an FT contact, a CQ run and a call in the log line, and comes back', async () => {
-    await openApp()
-    await waitFor(() => expect(shown()).toHaveLength(1))
-    const ft = { dxcall: 'K1ABC', cqRunning: false, running: true }
-    for (const [what, over] of [
-      ['an over', { radio: { ...base.radio, transmitting: true } }],
-      ['an FT contact', { qso: { ...ft, state: 'AwaitReport' } }],
-      ['a CQ run', { qso: { ...ft, dxcall: null, state: 'CallingCq', cqRunning: true } }],
-    ] as const) {
+  const ft = { dxcall: 'K1ABC', cqRunning: false, running: true }
+  const BUSY = [
+    ['an over', { radio: { ...base.radio, transmitting: true } }],
+    ['an FT contact', { qso: { ...ft, state: 'AwaitReport' } }],
+    ['a CQ run', { qso: { ...ft, dxcall: null, state: 'CallingCq', cqRunning: true } }],
+    ['a call in the log line', { contestEntry: { call: 'K1ABC' } }],
+  ] as const
+
+  it('never appears during an over, an FT contact, a CQ run or a call in the log line, and comes after it', async () => {
+    for (const [what, over] of BUSY) {
+      await openApp([])
       await push(over)
+      // A call typed in the log line counts once the typing has settled (App's ENTRY_SETTLE_MS).
+      await act(async () => vi.advanceTimersByTime(2_000))
+      await plug([ICOM])
+      expect(vi.mocked(newUsbDevices).mock.calls.length, what).toBeGreaterThan(1)
       expect(shown(), what).toHaveLength(0)
       await push({})
-      expect(shown(), `after ${what}`).toHaveLength(1)
+      await waitFor(() => expect(shown(), `after ${what}`).toHaveLength(1))
+      cleanup()
+      vi.mocked(newUsbDevices).mockClear()
     }
-    await push({ contestEntry: { call: 'K1ABC' } })
-    await waitFor(() => expect(shown(), 'a call in the log line').toHaveLength(0))
-    await push({})
-    await waitFor(() => expect(shown(), 'the line empty again').toHaveLength(1))
+    await openApp()
     await push({ qso: { ...ft, state: 'Done' } })
-    expect(shown(), 'a contact that is done').toHaveLength(1)
+    await waitFor(() => expect(shown(), 'a contact that is done').toHaveLength(1))
     expect(dot()).toBeNull()
+  })
+
+  it('once shown it stays the same message through ten overs, a contact and a contest', async () => {
+    await openApp()
+    await waitFor(() => expect(shown()).toHaveLength(1))
+    const [{ id }] = shown()
+    const still = (what: string) => expect(shown().map((x) => x.id), what).toEqual([id])
+    for (let i = 0; i < 10; i++) {
+      for (const [what, over] of BUSY) {
+        await push(over)
+        if (i === 0) await act(async () => vi.advanceTimersByTime(2_000))
+        still(what)
+        await push({})
+        still(`after ${what}`)
+      }
+    }
+    await push({ mode: 'fieldDay' })
+    still('a contest')
+    expect(dot(), 'no dot beside the message itself').toBeNull()
+    await push({})
+    still('after the contest')
+    await plug([])
+    expect(shown(), 'unplugged').toHaveLength(0)
   })
 
   it('in a contest it is a dot on Settings', async () => {
@@ -182,18 +225,43 @@ describe('the plug-in message in the app', () => {
     expect(shown()).toHaveLength(0)
   })
 
-  it('with a radio set up, Set it up opens Settings', async () => {
-    await openApp()
-    await waitFor(() => expect(shown()).toHaveLength(1))
-    expect(shown()[0].message).toContain('Add it as another radio?')
-    fireEvent.click(screen.getByRole('button', { name: /Set it up/ }))
-    expect(vi.mocked(answerUsbDevices)).toHaveBeenCalledWith(['COM3'], false)
-    await waitFor(() => expect(document.querySelector('.shell-area[data-area="settings"]')!.getAttribute('aria-current')).toBe('page'))
-    expect(document.querySelector('.wizard-detect-row')).toBeNull()
-  })
+  // Every way a radio can be connected, as Settings saves it. A radio that is set up is never the one "Set it up"
+  // fills in: Settings adds one, where the wizard writes over the radio in use as soon as Test CAT is pressed.
+  const NET = { rigConn: 'network', rigAddr: '127.0.0.1:4532' }
+  const KINDS: [string, Record<string, unknown>][] = [
+    ['a serial port', { rigModel: 3073, serialPort: 'COM8', pttMethod: 'cat' }],
+    ['FLRig', { ...NET, rigModel: 4 }],
+    ['NET rigctl', { ...NET, rigModel: 2 }],
+    ['a network connection without a model', NET],
+    ['OmniRig', { rigConn: 'omnirig' }],
+    ['the Icom network connection', { rigConn: 'icomlan', rigModel: 3081 }],
+    ['the Icom network connection without a model', { rigConn: 'icomlan' }],
+    ['TCI', { rigConn: 'tci' }],
+    ['SmartSDR CAT', { ...NET, rigModel: 2036 }],
+    ['a Flex of its own', { rigModel: 23005 }],
+    ['no CAT, VOX and a sound card', { audioIn: 'USB Audio CODEC', audioOut: 'USB Audio CODEC' }],
+    ['no CAT, keyed by a line', { pttMethod: 'rts', pttSerialPort: 'COM4' }],
+  ]
+  for (const [kind, radio] of KINDS)
+    for (const inUse of [true, false])
+      it(`Set it up leaves a radio on ${kind} alone${inUse ? '' : ', the second in the list'}: it opens Settings`, async () => {
+        const fresh = settingsFixture.radios[0]
+        state.settings = {
+          ...(state.settings as object), rigModel: 0, rigModelName: '',
+          ...(inUse ? radio : {}),
+          radios: inUse ? [{ ...fresh, ...radio }] : [fresh, { ...fresh, id: 1, ...radio }],
+        }
+        await openApp()
+        await waitFor(() => expect(shown()).toHaveLength(1))
+        expect(shown()[0].message).toContain('Add it as another radio?')
+        fireEvent.click(screen.getByRole('button', { name: /Set it up/ }))
+        expect(vi.mocked(answerUsbDevices)).toHaveBeenCalledWith(['COM3'], false)
+        await waitFor(() => expect(document.querySelector('.shell-area[data-area="settings"]')!.getAttribute('aria-current')).toBe('page'))
+        expect(document.querySelector('.wizard-detect-row')).toBeNull()
+      })
 
   it('with no radio set up, Set it up opens the Setup wizard on the rig step', async () => {
-    state.settings = { ...(state.settings as object), rigModel: 0, rigModelName: '', radios: [] }
+    state.settings = { ...(state.settings as object), rigModel: 0, rigModelName: '', radios: settingsFixture.radios }
     await openApp()
     await waitFor(() => expect(shown()).toHaveLength(1))
     expect(shown()[0].message).not.toContain('another')
