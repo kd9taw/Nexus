@@ -684,6 +684,58 @@ fn device_key(port: &UsbPort) -> (u16, u16, String) {
     (port.vid, port.pid, serial)
 }
 
+/// The devices these ports belong to, each with the numbers of its ports in `ports`: two ports of
+/// one radio are one device. The first of the pair names the device for as long as Nexus must
+/// remember an answer about it: its own serial number, or, for a device without one (a chip's
+/// factory number is none), the port it stands on, so a twin on another port is not taken for it.
+///
+/// ⛔ The name holds the serial number. It stays on this computer: never in a log, a report, a
+/// copied text or anything sent to another computer.
+pub fn usb_devices(ports: &[UsbPort]) -> Vec<(String, Vec<usize>)> {
+    let mut out: Vec<(String, Vec<usize>)> = Vec::new();
+    for (i, port) in ports.iter().enumerate() {
+        let key = device_key(port);
+        let own = tempo_app::serial_port::PortIdentity {
+            vid: key.0,
+            serial: key.2.clone(),
+            ..Default::default()
+        };
+        let own = own.serial_key().map(str::to_string);
+        let of_it = match &own {
+            Some(_) => out
+                .iter()
+                .position(|(_, of)| device_key(&ports[of[0]]) == key),
+            // Without a number, the port after another port of the same kind is its second one.
+            None => out.iter().rposition(|(_, of)| {
+                let last = &ports[of[of.len() - 1]];
+                device_key(last) == key
+                    && last.interface.is_some()
+                    && last.interface < port.interface
+            }),
+        };
+        match of_it {
+            Some(d) => out[d].1.push(i),
+            None => {
+                let which = own.unwrap_or_else(|| format!("at {}", port.port_name));
+                out.push((format!("{:04X}:{:04X} {which}", key.0, key.1), vec![i]));
+            }
+        }
+    }
+    out
+}
+
+impl DetectedRig {
+    /// Is this a radio, a radio's cable or a plain serial cable? Not one: a device that calls
+    /// itself something else (a GPS receiver, a microcontroller board).
+    pub fn may_be_a_radio(&self) -> bool {
+        self.suggested_model.is_some()
+            || self.device_name.is_some()
+            || self.interface.is_some()
+            || !self.looks_like.is_empty()
+            || self.purpose_unknown
+    }
+}
+
 /// What must not be in a copied text, as [`normalize`] writes it: the device's serial number, whole
 /// and in its parts (of an Icom's, all but the model), and the operator's callsign, whole and
 /// without what stands before or after a slash.

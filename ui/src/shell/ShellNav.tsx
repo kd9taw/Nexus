@@ -501,7 +501,7 @@ export function AreaNav() {
           const words = area.sections.length === 1 && !reserved ? sectionWords(area.sections[0], c.contest) : undefined
           const named = words?.label === label
           const on = orderedSections(area, saved).filter(isOn)
-          const waiting = active ? null : waitingWords(on)
+          const waiting = active ? null : (waitingWords(on) ?? (area.id === 'settings' ? c.pluggedIn : null))
           const alone = words && (named ? words.title : `${label} — ${words.title}`)
           const single = alone && waiting ? `${alone} — ${waiting}` : alone
           // More than one section to choose from: the area opens their list (AreaMenu.tsx).

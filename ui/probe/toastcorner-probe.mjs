@@ -31,6 +31,10 @@
 // launch (`catOk: false`), the default corner. Nothing is pushed by the probe: the page waits for the app's own notice
 // (features/connectionNotices.ts, raised after its 20 s grace), then check 1 holds for it — it covers neither Stop TX nor
 // any other transmit control. PROBE_SHOTS=<dir> also saves each page, dark and light, there.
+// THE PLUG-IN MESSAGE (usePlugInMessage.ts): the app's own again, for a plain cable (its longest words, three buttons), on
+// every operating screen at the floor in the default corner: check 1 holds, and the message is whole and has not taken
+// the focus, and through an over that begins then the same message stays and covers no transmit control either. PROBE_SET=plugin runs it in every corner, and at 1920×1080 and below the floor as well
+// (there the layout is best effort: a message with less room than it needs scrolls, and only check 1 holds).
 // THE CONTROL, at one page: Phone, the floor, bottom left, one toast, with the column forced back to the bare
 // corner (16 px, no height cap). The probe must see the toast over PTT; if it does not, the check cannot
 // fail and the probe says so instead of passing.
@@ -81,6 +85,10 @@ const FOLDED = [['rtty', offMatrix(514, 342), '100'], ['rtty', offMatrix(400, 45
 const BIG_MESSAGE =
   'The radio stopped answering CAT on COM7 at 9600 baud. Nexus tried the other speeds and the second port and got no reply, so the dial and the band shown here may be stale until it answers again.'
 const BIG_LABEL = 'Open the radio setup and test CAT again →'
+const PLUG_SCREENS = process.env.PROBE_SCREENS?.split(',') ?? ['operate', 'phone', 'cw', 'rtty', 'psk', 'jtty', 'js8', 'sstv', 'aprs', 'chat']
+// PROBE_LANG=de (any of the nine) says it in that language; PROBE_SCREENS=aprs,cw runs those screens alone.
+const PLUG_LANG = process.env.PROBE_LANG ?? 'en'
+const PLUGGED = [{ portName: 'COM9', vid: 0x1a86, pid: 0x7523, product: '', chip: 'CH340', suggestedModel: null, looksLike: [], purposeUnknown: true }]
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 // The CAT notice's words as the app says them for the stub's radio, checked against the en catalogue so the two cannot drift.
 const CAT_WORDS = 'is not answering CAT'
@@ -210,9 +218,9 @@ const server = await createServer({
 await server.listen()
 const origin = `http://127.0.0.1:${server.httpServer.address().port}`
 const browser = await chrome()
-const FEATURES = JSON.stringify({ profile: 'custom', enabled: { js8: true, jtty: true, rtty: true, psk: true, sstv: true } })
+const FEATURES = JSON.stringify({ profile: 'custom', enabled: { js8: true, jtty: true, rtty: true, psk: true, sstv: true, aprs: true, chat: true } })
 
-async function run(screen, size, corner, n, control, scale = 'auto', then = null, big = false, rtty = null, cat = null) {
+async function run(screen, size, corner, n, control, scale = 'auto', then = null, big = false, rtty = null, cat = null, plug = false) {
   const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank' })
   const { sessionId } = await browser.call('Target.attachToTarget', { targetId, flatten: true })
   const call = (method, params) => browser.call(method, params, sessionId)
@@ -247,6 +255,7 @@ async function run(screen, size, corner, n, control, scale = 'auto', then = null
       'nexus-ui-scale-mode': scale,
       ...(rtty ? { 'probe.rtty': JSON.stringify(rtty) } : {}),
       ...(cat ? { 'probe.catDown': '1' } : {}),
+      ...(plug ? { 'probe.usb': JSON.stringify(PLUGGED), 'nexus.locale': PLUG_LANG, 'nexus.workspace': screen === 'chat' ? 'msg' : 'dx' } : {}),
     }
     await evaluate(`localStorage.clear(); ${Object.entries(store).map(([k, v]) => `localStorage.setItem(${JSON.stringify(k)}, ${JSON.stringify(v)})`).join(';')}; 1`)
     await call('Page.navigate', { url: `${origin}/#${screen}` })
@@ -265,6 +274,20 @@ async function run(screen, size, corner, n, control, scale = 'auto', then = null
         const shot = await call('Page.captureScreenshot', { format: 'png' })
         await writeFile(join(cat.shots, `cat-notice-${screen}-${size.name.replace(/[^\w.-]+/g, '_')}-${cat.theme}.png`), Buffer.from(shot.data, 'base64'))
       }
+    }
+    if (plug) {
+      const said = await until(`document.querySelector('.ui-toast.button-row')?.textContent.includes('COM9')`)
+      if (!said) return { error: 'the plug-in message never appeared' }
+      await sleep(600)
+      const m = await evaluate(MEASURE(0, false))
+      const more = await evaluate(`(() => { const t = document.querySelector('.ui-toast'); const b = t.getBoundingClientRect()
+        const cut = [...t.querySelectorAll('button')].filter((e) => { const r = e.getBoundingClientRect(); return r.left < b.left || r.right > b.right || r.bottom > b.bottom || !e.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) })
+        return { buttons: t.querySelectorAll('button').length, cut: cut.map((e) => e.textContent), widths: [...t.querySelectorAll('button')].map((e) => Math.round(e.getBoundingClientRect().width)), bar: t.parentElement.offsetWidth - t.parentElement.clientWidth, tall: Math.round(b.height), focused: t.contains(document.activeElement), view: document.querySelector('.shell-section.active')?.dataset.section ?? null } })()`)
+      // The over that begins now: the very same message is still there, and covers nothing while the radio is keyed.
+      await evaluate(`document.querySelector('.ui-toast.button-row').dataset.before = '1'; window.__probeKey(); 1`)
+      await sleep(600)
+      const keyed = { ...(await evaluate(MEASURE(0, false))), same: await evaluate(`document.querySelector('.ui-toast.button-row')?.dataset.before === '1'`) }
+      return { ...m, ...more, keyed }
     }
     return await evaluate(MEASURE(n, control, then, big))
   } finally {
@@ -358,6 +381,32 @@ try {
         console.log(`${faults.length ? 'RED ' : 'ok  '} ${at}: column ${m.column}, ${m.shown} toast(s) shown, ${m.controls} TX controls${faults.length ? '\n     ' + faults.join('\n     ') : ''}`)
       }
   }
+  if (SET === 'all' || SET === 'plugin')
+    for (const size of SET === 'plugin' ? [LAPTOP, FHD, BELOW_FLOOR] : [LAPTOP])
+      for (const screen of PLUG_SCREENS)
+        for (const corner of SET === 'plugin' ? CORNERS : ['bottom-right']) {
+          const at = `${screen} ${size.name} ${corner}, the plug-in message`
+          const m = await run(screen, size, corner, 0, false, 'auto', null, false, null, null, true)
+          if (m.error) {
+            undrawn++
+            console.log(`NOT DRAWN ${at}: ${m.error}`)
+            continue
+          }
+          const faults = []
+          if (m.shown !== 1) faults.push(`${m.shown} toast(s) shown, not the one message`)
+          if (!m.inside) faults.push(`the column is not inside the window (${m.column})`)
+          if (m.view !== screen) faults.push(`the screen drawn is ${m.view}`)
+          if (m.clipped && size !== BELOW_FLOOR) faults.push(`the message ${m.clipped[0]} px tall is clipped by a ${m.clipped[1]} px column`)
+          if (m.buttons !== 4) faults.push(`${m.buttons} buttons, not its three and ✕`)
+          if (size !== BELOW_FLOOR) for (const c of m.cut) faults.push(`its button "${c}" is cut or covered`)
+          if (m.focused) faults.push('it took the focus')
+          if (m.controls === 0) faults.push('no transmit control found on the page (the probe would see nothing)')
+          for (const c of m.covered) faults.push(`the message covers ${c}`)
+          if (m.keyed.shown !== 1 || !m.keyed.same) faults.push('it did not stay through an over')
+          for (const c of m.keyed.covered) faults.push(`during an over the message covers ${c}`)
+          if (faults.length) red++
+          console.log(`${faults.length ? 'RED ' : 'ok  '} ${at}: column ${m.column}, ${m.tall} px tall, buttons ${m.widths.join('+')}, scrollbar ${m.bar}, ${m.controls} TX controls${faults.length ? '\n     ' + faults.join('\n     ') : ''}`)
+        }
   const c = await run('phone', SIZES[0], 'bottom-left', 1, true)
   if (c.error || c.covered.length === 0) {
     red++

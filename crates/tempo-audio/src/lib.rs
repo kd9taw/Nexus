@@ -109,6 +109,7 @@ pub mod notify_sound;
 /// OmniRig (VE3NEA's Windows COM rig-control server) as a CAT backend — a local
 /// rigctld-protocol shim over COM, so `Rig` and every CAT verb are unchanged.
 pub mod omnirig;
+pub mod plugwatch;
 pub mod port_prober;
 pub mod ports;
 pub mod proc_util;

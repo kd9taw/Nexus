@@ -29,6 +29,10 @@ export interface Toast {
    *  toast closes. Shown only with its label. */
   secondaryAction?: () => void
   secondaryLabel?: string
+  /** A third, as light as the second (the plug-in message's "Never for this one"). The buttons then
+   *  stand in a row of their own under the message. */
+  tertiaryAction?: () => void
+  tertiaryLabel?: string
   /** Why its action did not happen, shown under the message once it failed (`keepToast`). */
   note?: string
   /** An ALERT about the world — a decode, a spot, a band opening, space weather — that the app
@@ -48,6 +52,8 @@ export interface ToastOptions {
   actionLabel?: string
   secondaryAction?: () => void
   secondaryLabel?: string
+  tertiaryAction?: () => void
+  tertiaryLabel?: string
   alert?: boolean
   spoken?: boolean
   onClose?: () => void

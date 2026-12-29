@@ -86,6 +86,8 @@ export interface ShellChrome {
   onOpenReport?: () => void
   /** Open Settings at a section id (`''`: Settings plainly): the gear in the second row. */
   onOpenSettings?: (where: string) => void
+  /** A radio was plugged in while a contest runs (usePlugInMessage): the words of a dot on Settings. */
+  pluggedIn?: string
 
   // ── the NOW chips ────────────────────────────────────────────────────────────────────────────
   now: {

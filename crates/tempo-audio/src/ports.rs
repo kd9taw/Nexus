@@ -217,7 +217,7 @@ fn pty_links_in(dirs: &[std::path::PathBuf], hardware: &[String]) -> Vec<String>
 ///
 /// Takes the key so it is testable without touching the real registry.
 #[cfg(all(feature = "serial", windows))]
-fn windows_registry_ports_in(key_path: &str) -> Vec<String> {
+pub(crate) fn windows_registry_ports_in(key_path: &str) -> Vec<String> {
     use std::os::windows::ffi::{OsStrExt, OsStringExt};
     // Hand-rolled rather than adding a registry crate for one read: this is ~40 lines against a
     // new dependency on the operator's serial path, and dependencies here are permanent.

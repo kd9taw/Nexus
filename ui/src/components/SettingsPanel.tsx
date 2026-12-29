@@ -131,6 +131,8 @@ import { getFdRulesStatus, type FdRulesStatus } from '../api'
 import { contestWindows, getFdRuleset, previewFdRuleset, type ContestWindow, type FdRulesetDto } from '../api'
 import { getTleStatus, type TleStatus } from '../api'
 import { discoverFlex } from '../api'
+import { onUsbDevicesChanged } from '../features/usbDevices'
+import { QuietUsbDevices } from './QuietUsbDevices'
 import { civDiagnosticLog, civDiagnosticStatus } from '../api'
 import { catTrace, catTraceStatus } from '../api'
 import { allTxtLocation, diagLogLocation, recordingsLocation, revealAllTxt, revealDiagLog, revealRecordings } from '../api'
@@ -265,6 +267,12 @@ interface Props {
   onSaved?: () => void
   /** Report a problem…, beside the diagnostic log's Reveal in folder (components/ReportProblemDialog). */
   onReportProblem?: () => void
+  /** "Set it up" on the plug-in message: add a radio and fill in the device on this port (null: several,
+   *  so the operator picks one from the list). `look`: the message still waits and the operator came here
+   *  unasked, so only the list is shown. */
+  plugIn?: { port: string | null; look?: boolean } | null
+  /** `plugIn` was taken up: it is for one time. */
+  onPlugInTaken?: () => void
   /** Where to land. Accepts a section id (`'audio'`), a tab id, a tab label, a legacy tab name
    * (`'Logbook & QSL'`) or a path (`'Settings ▸ Radio ▸ Audio'`) — see `resolveTarget`. The panel
    * opens that tab, scrolls the section into view and expands it if it is a collapsed
@@ -814,6 +822,8 @@ export function SettingsPanel({
   clubLink,
   onSaved,
   onReportProblem,
+  plugIn,
+  onPlugInTaken,
   target,
   targetSeq,
   radio,
@@ -2344,7 +2354,8 @@ export function SettingsPanel({
       onSaved?.()
     })
   }
-  const handleAddRadio = async () => {
+  /** True once the new radio is the one on the form. */
+  const handleAddRadio = async (): Promise<boolean> => {
     // Selecting the new radio for editing (below) replaces what the rig form holds, so unsaved
     // edits get the same confirm as Edit gives them.
     await saving.settle()
@@ -2357,24 +2368,28 @@ export function SettingsPanel({
         danger: true,
       }))
     ) {
-      return
+      return false
     }
     agree()
     // Adding does not switch the station onto the new radio -- see Engine::add_radio. Select it
     // for EDITING instead, so the operator lands on the profile they just made and can configure
     // it, while the rig they are actually operating keeps running.
-    void orRefused(() => addRadio(), t('settings.radios.add.failed')).then(async (s) => {
-      if (!s) return agreedRef.current.clear()
+    return orRefused(() => addRadio(), t('settings.radios.add.failed')).then(async (s) => {
+      if (!s) {
+        agreedRef.current.clear()
+        return false
+      }
       reloadRadios()
       const fresh = await saving.settled(getSettings)
       const added = fresh.radios?.[fresh.radios.length - 1]
-      if (!added) return
+      if (!added) return false
       // …with ITS config in the form, as Edit loads one. Selected without it, the form still held
       // the radio it was editing before, and the first Save copied that radio's port, baud and
       // sound card onto the new one (two Yaesus on a Mac, 2026-10-14).
       showRadio(added)
       setEditingRadioId(added.id)
       dirtyRef.current = false
+      return true
     })
   }
   const handleRemoveRadio = async (id: number) => {
@@ -2678,9 +2693,30 @@ export function SettingsPanel({
     }
   }
 
+  // The list renews itself when a device is plugged in or out, and looks at once when the plug-in
+  // message sent the operator here (`plugIn`). Its USB half only, and quietly: nobody pressed Detect.
+  const lookAtUsb = async (): Promise<DetectedRig[]> => {
+    const rigs = await detectRigs().catch(() => null)
+    if (rigs) setDetected(rigs)
+    return rigs ?? []
+  }
+  useEffect(() => onUsbDevicesChanged(() => void lookAtUsb()), [])
+  const formLoaded = form != null
+  useEffect(() => {
+    if (!plugIn || !formLoaded) return
+    onPlugInTaken?.()
+    void (async () => {
+      if (!plugIn.look && !(await handleAddRadio())) return
+      const r = (await lookAtUsb()).find((d) => d.portName === plugIn.port && offersCat(d))
+      if (r) applyDetectedRig(r)
+    })()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [plugIn, formLoaded])
+
   // One-click apply a detected rig: fill model (if identified) + port + paired audio. Into the form
   // only: the radio set up stays as it is until the operator applies.
   const applyDetectedRig = (r: DetectedRig) => {
+    const form = formRef.current
     if (!form) return
     markDirty()
     const baud = r.suggestedModel != null ? baudForRig(r.suggestedModel, form.baud) : null
@@ -5114,6 +5150,7 @@ export function SettingsPanel({
                 )}
                 <CopyUsbDetails rigs={detected} buttonClass="settings-refresh" hintClass="settings-hint" />
                 <Help k="settings.rigControl.detect.hint" />
+                <QuietUsbDevices />
               </SettingsField>
 
               <Waits group="radio">
