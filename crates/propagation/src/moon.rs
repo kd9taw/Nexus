@@ -219,7 +219,11 @@ fn station_ecef(lat_deg: f64, lon_deg: f64) -> [f64; 3] {
 /// Where the Moon stands from the station at `observer` (geodetic latitude, longitude in degrees)
 /// at `unix`: topocentric, parallax included, geometric (no refraction).
 pub fn look(observer: (f64, f64), unix: i64) -> MoonLook {
-    let u = unix as f64;
+    look_at(observer, unix as f64)
+}
+
+/// [`look`] at a moment that need not be a whole second.
+fn look_at(observer: (f64, f64), u: f64) -> MoonLook {
     let t = centuries_tt(u);
     let g = geocentric_at(t);
     // The Moon in Earth-fixed coordinates: its apparent RA/dec turned by the apparent sidereal
@@ -244,6 +248,44 @@ pub fn look(observer: (f64, f64), unix: i64) -> MoonLook {
         az_deg: east.atan2(north).to_degrees().rem_euclid(360.0),
         el_deg: (up / range_km).asin().to_degrees(),
         range_km,
+    }
+}
+
+/// How fast the range to the Moon changes from the station at `observer`, in km/s: positive while
+/// it grows. The range five seconds later less the range five seconds earlier; almost all of it is
+/// the Earth turning the station (up to 0.46 km/s at the equator), so it is as good as [`look`]'s
+/// geometry. Held to JPL Horizons in `tests/moon_range_rate.rs`.
+pub fn range_rate_km_s(observer: (f64, f64), unix: i64) -> f64 {
+    const HALF_S: f64 = 5.0;
+    let u = unix as f64;
+    let range = |t: f64| look_at(observer, t).range_km;
+    (range(u + HALF_S) - range(u - HALF_S)) / (2.0 * HALF_S)
+}
+
+/// Speed of light, km/s.
+const C_KM_S: f64 = 299_792.458;
+
+/// What a moonbounce signal goes through between two stations, as WSJT-X names it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EmeFigures {
+    /// Shift of the station's own echo (WSJT-X's SelfDop): its one-way shift there and back.
+    pub self_doppler_hz: f64,
+    /// Shift of the DX station's signal here, and of ours there (WSJT-X's DxDop): both stations'
+    /// one-way shifts added. `None` without a DX station.
+    pub dx_doppler_hz: Option<f64>,
+    /// How long the own signal takes to the Moon and back (WSJT-X's Delay).
+    pub echo_delay_s: f64,
+}
+
+/// The moonbounce figures for the station at `own`, and with the one at `dx`, on `freq_hz`.
+pub fn eme_figures(own: (f64, f64), dx: Option<(f64, f64)>, freq_hz: f64, unix: i64) -> EmeFigures {
+    // The Moon coming nearer raises the frequency (WSJT-X, `lib/astro.f90`: doppler=-freq8*vr/c).
+    let one_way = |at| -freq_hz * range_rate_km_s(at, unix) / C_KM_S;
+    let here = one_way(own);
+    EmeFigures {
+        self_doppler_hz: 2.0 * here,
+        dx_doppler_hz: dx.map(|at| here + one_way(at)),
+        echo_delay_s: 2.0 * look(own, unix).range_km / C_KM_S,
     }
 }
 
