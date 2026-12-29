@@ -22778,6 +22778,10 @@ impl RadioLoop {
                 let job = {
                     let mut eng = engine_lock(engine);
                     eng.note_stops();
+                    if !self.sstv_power_seen && eng.picture_has_its_own_power() {
+                        // Tried once for each picture: one answer missed is no refusal for the next.
+                        self.rf_power_giveup = None;
+                    }
                     if self.radio_left() {
                         None // the picture waits for the radio just changed to
                     } else if eng.sstv_sending()

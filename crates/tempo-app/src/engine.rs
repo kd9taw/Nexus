@@ -15772,7 +15772,7 @@ impl Engine {
     /// ⛔ NEVER UP: a radio last read lower stays there (0.02 for rounding, and 0 % is no reading). A
     /// picture with SSTV's own power set goes by that one: the reading is from before it.
     fn limit_rf_power(&mut self, limit: f32) {
-        let sstvs = self.rf_power_sstvs && self.sstv_sending();
+        let sstvs = self.picture_has_its_own_power();
         let lower = |p: &f32| !sstvs && *p > ZERO_RF_POWER && *p + 0.02 < limit;
         let lower = self.rig_rf_power.filter(lower);
         self.rf_power_own |= lower.is_some();
@@ -17874,6 +17874,11 @@ impl Engine {
         self.rf_power_sstvs = true;
     }
 
+    /// A picture waits or goes out, and SSTV's own power was set for it.
+    pub fn picture_has_its_own_power(&self) -> bool {
+        self.rf_power_sstvs && self.sstv_sending()
+    }
+
     /// The power another program set, which may only lower it ([`Self::tci_set_drive`]): a held
     /// power comes down with it, and is neither raised nor made by it.
     pub(crate) fn lower_rf_power(&mut self, frac: f32) {
@@ -17952,7 +17957,9 @@ impl Engine {
     /// until something was read back from this one.
     pub fn rf_power_to_command(&mut self) -> Option<(f32, bool)> {
         let ceiling = self.active_power_ceiling();
-        let mut force = false;
+        // SSTV's own goes out for each picture, also where it is what was sent last: the radio's knob
+        // can have been turned since. The mark ends with the picture, so the knob then stands.
+        let mut force = self.picture_has_its_own_power();
         if self.rf_power.is_some_and(|p| p > ceiling) {
             self.limit_rf_power(ceiling);
             force = true;

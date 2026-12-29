@@ -3390,7 +3390,7 @@ fn a_picture_is_not_held_by_a_power_the_radio_does_not_take() {
 }
 
 /// ⛔ STOPPED WHILE IT WAITS, A PICTURE IS NEVER SENT: not then, and not by itself once TX is on again.
-/// CONTROL: left alone, the same picture keys.
+/// CONTROL: left alone, the same picture keys. Its power is the limit's, or SSTV's own with no limit.
 #[test]
 fn a_picture_stopped_while_it_waits_for_its_power_is_never_sent() {
     type Act = fn(&mut Scene);
@@ -3416,8 +3416,17 @@ fn a_picture_stopped_while_it_waits_for_its_power_is_never_sent() {
             0,
         ),
     ];
-    for (what, act, keys) in acts {
-        let mut s = Scene::for_a_picture(1042, 0.9);
+    let of_its_own = [false, true];
+    for ((what, act, keys), own) in acts.into_iter().flat_map(|a| of_its_own.map(|o| (a, o))) {
+        let mut s = if own {
+            Scene::knob_after_a_picture(1042, 0.9)
+        } else {
+            Scene::for_a_picture(1042, 0.9)
+        };
+        if own {
+            s.radio().carriers.clear();
+            s.eng().set_rf_power_once(0.3);
+        }
         s.send_picture();
         s.run(50.0);
         assert!(!s.radio().keyed, "premise: it waits");
@@ -3426,7 +3435,7 @@ fn a_picture_stopped_while_it_waits_for_its_power_is_never_sent() {
         s.run(5_000.0);
         s.eng().set_tx_enabled(true);
         s.run(10_000.0);
-        assert_eq!(s.radio().carriers.len(), keys, "{what}");
+        assert_eq!(s.radio().carriers.len(), keys, "{what}, own {own}");
         assert!(!s.eng().sstv_sending(), "{what}: nothing waits");
     }
 }
@@ -3505,11 +3514,14 @@ fn a_picture_just_after_voice_goes_out_at_the_power_set_for_it() {
     assert!(wrong.is_empty(), "{}: {wrong:#?}", wrong.len());
 }
 
-/// …AND SO DO THIRTY IN A ROW, with voice at 90 % between them, turned up in Nexus or at the knob.
+/// …AND SO DO THIRTY IN A ROW, with voice at 90 % between them, turned up in Nexus or at the knob, with a
+/// power limit and with none.
 #[test]
 fn thirty_pictures_with_voice_between_go_out_at_sstvs_own_power() {
-    for model in [FT991, 1042, 3073] {
+    let radios = [FT991, 1042, 3073];
+    for (model, limit) in radios.into_iter().flat_map(|m| [(m, Some(0.5)), (m, None)]) {
         let mut s = Scene::for_a_picture(model, 0.9);
+        s.limits(None, limit);
         let mut wrong = Vec::new();
         for i in 0..30u8 {
             match i % 3 {
@@ -3529,7 +3541,7 @@ fn thirty_pictures_with_voice_between_go_out_at_sstvs_own_power() {
                 wrong.push((i, on));
             }
         }
-        assert!(wrong.is_empty(), "{model}: {wrong:?}");
+        assert!(wrong.is_empty(), "{model}, limit {limit:?}: {wrong:?}");
         s.none_into_a_key();
     }
 }
@@ -3578,4 +3590,135 @@ fn a_radio_turned_up_comes_down_to_the_limit_and_no_further() {
     s.radio().power = 0.9;
     s.run(3_000.0);
     assert_eq!(s.on_radio().0, 0.5, "FT8: {:?}", s.power_writes());
+}
+
+// SSTV'S OWN POWER WITH NO POWER LIMIT SET.
+
+impl Scene {
+    /// No limit, and a picture has gone out at SSTV's own 30 %; then the radio's own knob is turned to
+    /// `knob` for voice.
+    fn knob_after_a_picture(model: u32, knob: f32) -> Self {
+        let mut s = Self::for_a_picture(model, 0.9);
+        s.limits(None, None);
+        assert_eq!(s.picture_at(0.3), 0.3, "premise: the first picture");
+        s.radio().power = knob;
+        s.run(3_000.0);
+        s.radio().log.clear();
+        s
+    }
+    /// Send with an RF power of SSTV's own in Settings, as its screen does it.
+    fn picture_at(&mut self, own: f32) -> f32 {
+        self.eng().set_rf_power_once(own);
+        self.picture()
+    }
+}
+
+/// ⛔ THE KNOB TURNED SINCE THE LAST PICTURE does not carry the next one: it goes out at SSTV's own power,
+/// sent once and before the key. Nexus had sent that power for the last picture and took it to stand.
+#[test]
+fn a_picture_goes_out_at_sstvs_own_power_whatever_the_knob_is_on() {
+    for model in [FT991, 1042, 3073] {
+        for knob in [0.9, 0.1, 0.3] {
+            for wait in [0.0, 50.0, 800.0] {
+                let what = format!("{model}, knob on {knob}, {wait} ms");
+                let mut s = Scene::knob_after_a_picture(model, knob);
+                s.eng().set_rf_power_once(0.3);
+                s.run(wait);
+                assert_eq!(s.picture(), 0.3, "{what}: {:?}", s.power_writes());
+                s.none_above(0.3, &what);
+                s.none_into_a_key();
+            }
+        }
+    }
+}
+
+/// …AND THE KNOB IS THE OPERATOR'S AGAIN ONCE THE PICTURE IS OVER: nothing is sent in voice, in FT8 or for
+/// a picture without a power of SSTV's own.
+#[test]
+fn sstvs_own_power_is_sent_for_its_own_picture_alone() {
+    for model in [1042, 3073] {
+        for knob in [0.9, 0.1] {
+            let what = format!("{model}, knob on {knob}");
+            let mut s = Scene::knob_after_a_picture(model, knob);
+            s.eng().set_ptt(true);
+            s.run(2_000.0);
+            s.eng().set_ptt(false);
+            s.run(3_000.0);
+            assert_eq!(s.picture(), knob, "{what}: none of SSTV's own");
+            s.ft8_on_20m();
+            s.run(6_000.0);
+            assert_eq!(s.on_radio().0, knob, "{what}");
+            assert_eq!(s.power_writes(), Vec::<String>::new(), "{what}");
+        }
+    }
+}
+
+/// A radio that does not take SSTV's own power still sends the picture, after one try for each; and once it
+/// takes it again, the next picture is right.
+#[test]
+fn a_picture_is_not_held_by_a_power_of_sstvs_own_the_radio_does_not_take() {
+    for silent in [false, true] {
+        let mut s = Scene::knob_after_a_picture(1042, 0.9);
+        s.radio().refuse = !silent;
+        s.radio().silent_on_power = silent;
+        for nth in ["first", "second"] {
+            s.radio().log.clear();
+            assert_eq!(s.picture_at(0.3), 0.9, "silent {silent}, {nth}: as it is");
+            assert_eq!(s.power_writes().len(), 1, "silent {silent}, {nth}: one try");
+        }
+        s.radio().refuse = false;
+        s.radio().silent_on_power = false;
+        assert_eq!(s.picture_at(0.3), 0.3, "silent {silent}: taken again");
+    }
+}
+
+/// The same on Nexus's own CI-V: the power each of three pictures goes out on, the knob turned to 90 %
+/// after the first and to 10 % after the second; and with none of SSTV's own, the knob's.
+#[test]
+fn a_picture_on_nexus_s_own_civ_goes_out_at_sstvs_own_power() {
+    const POWER: u8 = 0x0A;
+    for (own, then) in [(Some(0.3_f32), [76, 76, 76]), (None, [230, 230, 26])] {
+        let (d, rig, regs) = civ_daemon_rig_at(0x94, crate::civ::commands::IcomModel::Ic7300);
+        let engine = engine_on(3073);
+        {
+            let mut e = engine.lock().unwrap();
+            e.set_license_class("extra");
+            e.set_operating_mode("phone", false);
+            e.set_frequency(14.230, "20m", "USB");
+            e.set_tx_enabled(true);
+        }
+        {
+            let mut r = regs.lock().unwrap();
+            r.ack_ptt = true;
+            r.levels.insert(POWER, 230);
+        }
+        let went_out = Arc::new(Mutex::new(Vec::new()));
+        let (e2, r2, w2) = (
+            Arc::clone(&engine),
+            Arc::clone(&regs),
+            Arc::clone(&went_out),
+        );
+        let mut tick = 0;
+        ticks_20ms(&engine, rig, Some(CatDaemon::Native(d)), 1_000, move |_| {
+            let mut r = r2.lock().unwrap();
+            let mut w = w2.lock().unwrap();
+            while w.len() < r.keyed_hz.len() {
+                w.push(r.levels[&POWER]);
+            }
+            match tick {
+                350 => drop(r.levels.insert(POWER, 230)),
+                650 => drop(r.levels.insert(POWER, 26)),
+                100 | 400 | 700 => {
+                    let mut e = e2.lock().unwrap();
+                    if let Some(own) = own {
+                        e.set_rf_power_once(own);
+                    }
+                    e.sstv_send(vec![0.1; 12_000], "Robot 36".into()).unwrap();
+                }
+                _ => {}
+            }
+            tick += 1;
+        });
+        assert_eq!(*went_out.lock().unwrap(), then, "own {own:?}");
+    }
 }
