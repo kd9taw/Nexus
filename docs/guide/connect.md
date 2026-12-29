@@ -176,6 +176,8 @@ What some of the layers draw:
   bars.
 - **Ionosonde MUF** shows the measured MUF at each ionosonde and between them. The
   **Propagation** board adds a card with the MUF at your location and the highest band open.
+  The readings come from prop.kc2g.com by KC2G, with data from ionosonde operators distributed
+  through GIRO and INGV.
 - **Opening sectors (mode)** draws a wedge from your grid towards each live opening, in the colour
   of its kind. It ends at the distance within which 8 of 10 of the opening's stations lie, and
   never past 5,000 km; a very short opening is drawn to 800 km, so that you can see it. A small
