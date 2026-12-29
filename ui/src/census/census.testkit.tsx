@@ -474,7 +474,7 @@ const TRANSMIT_EXCEPTIONS: readonly { name: RegExp; why: string }[] = [
   { name: /^(?:Show|Hide)\b|^hiding this stops a voice message/, why: 'shows or hides a pane, a meter or a filter' },
   { name: /^Drag, or use the arrow keys, to resize\b|^Tx messages height$/, why: 'resizes a pane' },
   { name: /^Sort by\b|^Shift-click to add this column as the next sort key$/, why: 'sorts a list' },
-  { name: /^Show\/hide the colour \+ type key$/, why: 'shows the colour legend' },
+  { name: /^Show\/hide the color \+ type key$/, why: 'shows the color legend' },
   { name: /\(live-confirmed\)$|^Globe, need-colored, live openings$|^Chase this expedition\b/, why: 'a DXpedition card, the globe or an alert: selects or watches, never works' },
   { name: /^Heartbeat menu$|^Edit keys$|^Edit the F\d+ macro\b/, why: 'opens a menu or an editor; its items are under the rule themselves' },
   { name: /^Open the contest logger\b|^Contest mode is on\b|^Opens QO-100 on the Satellites screen\b/, why: 'opens a window or another screen' },

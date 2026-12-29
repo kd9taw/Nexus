@@ -476,11 +476,11 @@ Nexus, or start the version you have with `JSC_useDFGJIT=0 Nexus`.
   **Light**, and **System**, which follows your computer's light or dark setting.
   On Windows, System is the default until you pick one; on Linux, the Raspberry Pi
   and macOS, Nexus opens Dark until you pick. They apply instantly, no restart.
-- **Nexus is dark on a computer set to light (or the other way round)?** A theme you
+- **Nexus is dark on a computer set to light (or the other way around)?** A theme you
   picked stays picked, earlier versions saved Dark for everyone who never picked one,
   and on Linux, the Raspberry Pi and macOS Nexus opens Dark until you pick. Pick
   **System** in Settings ▸ Look ▸ Theme. On Linux, Nexus learns
-  the setting from your desktop's colour-scheme preference (GNOME, KDE) or from a GTK
+  the setting from your desktop's color-scheme preference (GNOME, KDE) or from a GTK
   theme whose name ends in `-dark`; a desktop that offers neither reads as light, so
   pick **Dark** there.
 - **UI scale** fits the interface to the window (**Auto**) or holds a fixed size
@@ -717,8 +717,8 @@ event starts. Push failures after that go to the Connector log, not to a toast.
 - **SuperFox mode** is permanently removed — the QPC table license bars use outside WSJT-X.
 - **VOACAP itself** is not integrated; per-path predictions come from the native ITU-R P.533
   engine (the same standard class VOACAP implements) or the statistical heuristic, both labeled
-  "modelled" in Conditions.
-- **Unmodelled ADIF fields** (contest exchanges, QSL dates, …) survive import and export
+  "modeled" in Conditions.
+- **Unmodeled ADIF fields** (contest exchanges, QSL dates, …) survive import and export
   verbatim but are not displayed.
 - **Transmit-privilege lockout** models US FCC Part 97 / ITU Region 2 rules only. Non-US
   operators should set license class to **Open**.

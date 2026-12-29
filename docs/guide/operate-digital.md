@@ -100,7 +100,7 @@ a cursor or not. WSPR, MSK144, FT2 and the Tempo modes keep a single line.
 *The waterfall in Nexus 1.26.0-beta.7, with made-up callsigns. The legend beside the word
 WATERFALL is the gesture table above.*
 
-**Callsigns on the waterfall.** Each station decoded in the last period is labelled along the top
+**Callsigns on the waterfall.** Each station decoded in the last period is labeled along the top
 of the waterfall, over its own audio frequency. The station in the DX Call box is shown in red.
 When the labels crowd, they stack in up to three rows: the DX Call station first, then a station
 calling you, then the strongest. A count says how many had no room. Clicking a label moves your
@@ -184,7 +184,7 @@ writes Tx 6 again and sends nothing by itself.
 only the stations worked on the band you are on, so a station you have worked only on another
 band stays on screen and you can work it for a new band. The Rx Frequency pane follows the same
 choice, and Nexus remembers it. Under the **B4** chip, which shows only the stations you have
-worked, −B4 does nothing, so it is greyed out there; on the other chips it is back as you left it.
+worked, −B4 does nothing, so it is grayed out there; on the other chips it is back as you left it.
 
 **Countries** hides the stations of the countries you tick, or of a whole continent under **Hide
 whole continents**. Stations calling you and the one you are working always show, and so, unless
@@ -227,11 +227,11 @@ in use. Under the list it can duplicate a board, make a blank one, rename, tag, 
 and import, and start editing. **Arrange**, beside it, moves, resizes and swaps the panels of
 the board on screen; on a narrower window the row has no room for the button and the same
 thing is **Edit this board…** in Boards ▾. **⊞ Panels** shows or hides panels: untick one and
-its neighbours expand into the space it leaves. The [Boards](boards.md) chapter covers all of
+its neighbors expand into the space it leaves. The [Boards](boards.md) chapter covers all of
 it, including the panels of [Conditions](connect.md) that a board can hold.
 
 ![The Boards menu open on the FT screen: Classic, Roster (ticked) and Simple, each marked Factory board, then Duplicate this board, New blank board, Rename, Tags, Delete this board, Export, Import a board, Edit this board, Lock layout and Restore factory board.](../img/manual/operate-boards-menu.webp)
-*Boards ▾ on the FT screen in Nexus 1.26.0-beta.7. Rename, Tags and Delete are greyed because
+*Boards ▾ on the FT screen in Nexus 1.26.0-beta.7. Rename, Tags and Delete are grayed because
 the board in use is a factory board.*
 
 ## Core workflows
@@ -333,9 +333,9 @@ end) is not implemented.
   `Alt+R` and `Ctrl+R` make Tx4 RR73 or RRR, `Ctrl+L` opens the QRZ page, `Ctrl+E` and
   `Shift+E` pick the 1st or 2nd period, `Ctrl+F` goes to the free-text box, `F11` and `F12`
   move the Rx offset by 1 Hz (with `Ctrl`, Tx too when it sits on Rx), `Shift+F11` and
-  `Shift+F12` move the Tx offset by 60 Hz (90 Hz in FT4; the `Shift` and `Ctrl` forms do nothing on WSPR or FST4W), and `Ctrl+1` to `Ctrl+6` send the Tx messages. A favourite
+  `Shift+F12` move the Tx offset by 60 Hz (90 Hz in FT4; the `Shift` and `Ctrl` forms do nothing on WSPR or FST4W), and `Ctrl+1` to `Ctrl+6` send the Tx messages. A favorite
   memory is recalled with `Ctrl+Shift+1` to `Ctrl+Shift+9`. A key does what clicking its
-  control does, so a greyed-out control is a key that does nothing.
+  control does, so a grayed-out control is a key that does nothing.
 
 ## Working with the rest of the shack
 
@@ -458,7 +458,7 @@ Two questions live here and they have different answers. **Do the tiers work on 
 first two-station Tempo QSO (KD9TAW and N9UM, 6 m) completed on 2026-07-26, which
 retires the question every new waveform faces. **Did the threshold numbers come from the air? No.**
 Every TempoFast and TempoDeep performance figure above is a
-**bench number** from AWGN and fading sweeps, and it is labelled that way for that
+**bench number** from AWGN and fading sweeps, and it is labeled that way for that
 reason. **TempoFast does not beat FT8 on raw sensitivity — it trades roughly 6 dB of raw single-shot sensitivity for a nearly 4× faster cycle plus HARQ.**
 What is
 still owed is decode rate against signal level on real paths, and an on-air report

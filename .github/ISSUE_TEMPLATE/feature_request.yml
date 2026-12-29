@@ -27,7 +27,7 @@ body:
     id: proposal
     attributes:
       label: What you would like it to do
-      description: Be as specific as you can about behaviour, and about anything that touches transmit.
+      description: Be as specific as you can about behavior, and about anything that touches transmit.
     validations:
       required: false
 

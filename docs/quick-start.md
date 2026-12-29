@@ -85,7 +85,7 @@ then asks which radio does which bands and modes.
 
 Every theme is a card with a small picture of it. Press a card and the whole window changes at
 once, so try a few and keep the one you like. **Text size** (Normal, Large, Larger) is on the
-same step. An install that never chooses a theme is Dark. The finer options — night colours,
+same step. An install that never chooses a theme is Dark. The finer options — night colors,
 contrast, motion — are in
 [Settings ▸ Look](guide/settings-reference.md#look).
 
@@ -98,7 +98,7 @@ Enter your **callsign** and **grid square**. The grid is the anchor for
 everything location-based: the propagation map, satellite passes, DXpedition
 windows, and the range rings all compute from it. Give it **all six** characters,
 which is what the app asks for under the box: four (`DM79`) only pins you to the
-middle of a ~100-mile square, and that centre is where every distance and bearing
+middle of a ~100-mile square, and that center is where every distance and bearing
 is then measured from.
 
 **Your antenna and power**, under them, is optional: the antenna type, its gain and your
@@ -120,7 +120,7 @@ computer. What you see depends on the radio:
 - **A Yaesu with two ports** (FTDX10, FT-991A, FT-710 class) shows as *"Looks like a
   Yaesu, model not known"* with *"COM5 is CAT, COM6 is keying"*. One click takes
   the CAT port and opens nothing. Pick your model from the dropdown, then press
-  **Test CAT**, which stays greyed until you do. Without a model, **Finish** saves
+  **Test CAT**, which stays grayed until you do. Without a model, **Finish** saves
   the port with no radio on it.
 - **A bridge-chip cable** (CH340, FTDI, CP210x, or Prolific reporting only "USB
   Serial") can't tell Nexus what radio is on the far end, or whether it is a radio
@@ -132,7 +132,7 @@ computer. What you see depends on the radio:
   too if yours does not answer.
 - **Changing from another radio?** The one you click is keyed over CAT, not by the
   old radio's RTS or DTR line or its VOX, and the step says so. If you key through a
-  cable of its own, choose RTS or DTR again afterwards in Settings ▸ Radio.
+  cable of its own, choose RTS or DTR again afterward in Settings ▸ Radio.
 - **A FlexRadio on the LAN** shows up as *"FLEX-6400 on the network"*. One click
   configures the WSJT-X-proven path — CAT through the SmartSDR CAT app on this PC
   (`127.0.0.1:5002`, slice A) — and offers a **⚡ Pair DAX audio** button for the
@@ -161,7 +161,7 @@ rather than a filled light: transmit is switched on, and not yet proven until
 **Prove TX** has keyed. The dB figure is this station's own; anything from about 15 to 70 decodes, and 0 means no audio is
 arriving at all.*
 
-![The same strip with the first two lights red and the third grey: Rig not answering, RX audio error, TX off.](img/manual/wizard-setup-health-fail.webp)
+![The same strip with the first two lights red and the third gray: Rig not answering, RX audio error, TX off.](img/manual/wizard-setup-health-fail.webp)
 
 *The same strip with nothing connected. **Rig not answering** is CAT — wrong
 port, wrong baud, or the cable; hover the light for the radio's own reply, then
@@ -207,7 +207,7 @@ at the right end of the top bar, or in
 
 What starts on depends on your answer at step 1: answered **Experienced**, every mode and
 every section starts on — FT8/FT4, Phone, CW, RTTY, SSTV, APRS, satellites, the maps, the
-lot. Sections come off and on one at a time afterwards in
+lot. Sections come off and on one at a time afterward in
 [Settings ▸ Nexus itself ▸ Features](guide/settings-reference.md#features).
 
 The step asks for your **license class**: Novice, Technician, General, Advanced, Amateur
@@ -221,7 +221,7 @@ recommendation.
 Further down the step, **Start with some channels?** offers ready-made sets of common
 frequencies and nets for your [Memories](guide/memories.md), and two walkthroughs can be
 ticked: **Show me Getting started** and **Walk me through my first FT8 contact** (four short
-lines after Finish; it changes nothing and sends nothing). Both stay under **Help** afterwards.
+lines after Finish; it changes nothing and sends nothing). Both stay under **Help** afterward.
 
 Click **Finish**, and Nexus drops you onto the FT screen. A new install is then shown one more
 screen, once: the Open Spotting Network, with one box, **Take part in the Open Spotting Network**,

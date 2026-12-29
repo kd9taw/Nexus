@@ -40,7 +40,7 @@ your antenna reaches. Nexus scores openings on receivers near you, and every
 Needed row shows who nearby actually heard the station and when. On 2 m and 4 m a
 single genuine path past 700 km opens a band; 6 m asks for two, because one station
 at that distance is meteor scatter. Predictions come from a native in-app port
-of ITU-R P.533, the VOACAP-class standard, and are labelled modelled. What it does
+of ITU-R P.533, the VOACAP-class standard, and are labeled modeled. What it does
 not yet do is map your own antenna pattern, so it can tell you a path is open and
 still not know your null is pointing at it.
 
@@ -64,7 +64,7 @@ decodes and earcons let you operate by ear. Nothing changes for sighted operator
 - **On the air in minutes.** A four-step wizard — station, rig, log, finish —
   finds your radio over USB or the network, fills in CAT and audio, pairs the
   sound device, and imports your existing ADIF log. Around fifty rigs
-  curated, Hamlib bundled, Digirig and RIGblaster recognised by name. Your license
+  curated, Hamlib bundled, Digirig and RIGblaster recognized by name. Your license
   class becomes a hard transmit lockout in every keying path. Opening the app
   never touches your rig.
 - **Fifteen modes, all of them transmitting.** FT8 and FT4 plus **Q65, FST4,
@@ -84,7 +84,7 @@ decodes and earcons let you operate by ear. Nothing changes for sighted operator
   through the last few minutes of the band, with a 3-D stacked-spectrum view. Rig
   control recovers on its own, where a wedged link used to need a restart.
 - **APRS with the whole network.** Stations draw as their real APRS symbol,
-  coloured by what they are, with a ring saying whether your own antenna heard
+  colored by what they are, with a ring saying whether your own antenna heard
   them or the internet did. Click one for its meaning in words, distance and
   bearing, digipeater path, and decoded weather readings. Connect to APRS-IS to
   see what the wider network reports near you, and run a **receive-only iGate** to
@@ -95,7 +95,7 @@ decodes and earcons let you operate by ear. Nothing changes for sighted operator
   instant handoff.
 - **DX chasing.** The Needed board with heard-by evidence, **Pounce** alerts the
   instant a new one appears (it never moves the radio itself), a DXpedition
-  calendar with one coloured bar per operation and modelled best windows, and
+  calendar with one colored bar per operation and modeled best windows, and
   DXCC, Challenge, Honor Roll, WAS, WAZ, per-band VUCC and IOTA computed offline.
 - **Every mode is first-class.** Phone with a bandscope, TX meters and voice
   keyer. CW with keying through CAT, a serial keyline, a K1EL WinKeyer or the

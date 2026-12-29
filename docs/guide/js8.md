@@ -55,11 +55,11 @@ each row has a **⋯** of its own (a right-click on the row opens it too).
   time delta and speed too, as JS8Call's; **⋯ ▸ Show columns ▸ Minimal column labels** (off, one
   switch for both lists, as JS8Call's) shortens the headings to JS8Call's (Off, SN, TD, Sp, Call,
   Dist) and drops Hz and ms from the cells; **⋯ ▸ Sort by** offers JS8Call's orders; **⋯ ▸ Show band heartbeats and ACKs**
-  (on) hides heartbeats and their acknowledgements. CQ rows are
+  (on) hides heartbeats and their acknowledgments. CQ rows are
   tinted green, traffic to you carries a bar, and the two highlight lists in Settings tint their
   words. Double-click a row to move RX there. A row's **⋯**: **Jump to … Hz** (both your RX and
   TX offsets, as JS8Call's one offset; while a message is queued or going out, only with **Allow TX offset changes while sending**
-  on, as in JS8Call), **Centre filter at … Hz** (while the
+  on, as in JS8Call), **Center filter at … Hz** (while the
   decode filter is on), **Jump to … speed**, **Remove activity**.
 - **Stations** — JS8Call's call list: `@ALLCALL` and your groups on top, then everyone heard,
   sorted by callsign (or any of JS8Call's orders from **⋯ ▸ Sort by**), a station with a
@@ -72,7 +72,7 @@ each row has a **⋯** of its own (a right-click on the row opens it too).
   distance and azimuth. Click a callsign to address it; the five quick buttons send **SNR? · GRID? · INFO? · HEARING? · QUERY MSGS**
   to that station, which answers by itself if its
   auto-reply is on; **HB** and **✉ n** chips show a heartbeat and messages you hold for it. A
-  row's **⋯**: jump to its offset or speed (and, while the decode filter is on, centre the filter
+  row's **⋯**: jump to its offset or speed (and, while the decode filter is on, center the filter
   there), **Show message inbox**, **Pin to the top**, **Add new station or group…**
   (a call, or a `@GROUP` to join), **Remove this station** (until it is
   heard again) or **Remove this group** (leaves it; on `@ALLCALL` it turns on Settings' *Do not
@@ -120,14 +120,14 @@ each row has a **⋯** of its own (a right-click on the row opens it too).
 right-click **HB**); the **AUTOREPLY · RELAY · HB ACK** chips; an automatic
 reply's question, **Yes** or **No**; the queue with **Drop queue**; and the
 idle-watchdog readout. **CQ**, **HB**, **REPLY**, **SNR**, **INFO**, **STATUS** and **Saved** are
-greyed out while a message is waiting to go or going out, as JS8Call's are.
+grayed out while a message is waiting to go or going out, as JS8Call's are.
 
-**Colours and fonts.** Settings ▸ JS8 ▸ **Colours and fonts** holds JS8Call's: for the RX
+**Colors and fonts.** Settings ▸ JS8 ▸ **Colors and fonts** holds JS8Call's: for the RX
 pane its background, received text and transmitted text, each text with its font; for Band
 activity and the call list (one set for both, as in JS8Call) the background, text, selected row,
 traffic to you, CQ messages and the two highlights, with a font; and for the compose box its
-background, text and font. Each colour starts as the theme's and opens a colour picker. What you
-pick is kept for the theme in use, Light or Dark, and the other theme keeps its own, so a colour
+background, text and font. Each color starts as the theme's and opens a color picker. What you
+pick is kept for the theme in use, Light or Dark, and the other theme keeps its own, so a color
 chosen to read well on one never paints the other; a font serves both, and a family this computer
 lacks falls back to the theme's. A sample of each pane shows the result, a line under it says when
 a text would be hard to read on its background, and **Reset** gives the pane back to the theme.
@@ -164,7 +164,7 @@ see it: only JS8Call 3.0 and later decode it.
 The compose box works as JS8Call 3.0's does. Its switches and texts are in
 [Settings ▸ JS8](settings-reference.md#js8), under **Composing**.
 
-- **Pills.** As you type, the parts of a message JS8Call recognises are drawn as coloured
+- **Pills.** As you type, the parts of a message JS8Call recognizes are drawn as colored
   pills: who it goes to (a call, a relay route such as `W7XYZ>K1ABC`, or a `@GROUP`), who it is
   from, and the command (`SNR?`, `MSG`, `QUERY CALL K1ABC?` and the rest). Point at a pill to
   read what it does. A command typed with no address goes to the call in the **To** box, and
@@ -200,7 +200,7 @@ The compose box works as JS8Call 3.0's does. Its switches and texts are in
 **Frequencies.** The band picker holds JS8Call 3.0.3's suggested frequencies: 1.8435,
 3.578, 5.363, 7.078, 10.130, 14.078, 18.104, 21.078, 24.922, 28.078, 50.318 and
 144.178 MHz, all USB. JS8Call 3 moved 160 m up to 1.8435 and added 60 m at 5.363; 60 m is
-channelised and differs by country, so check your own band plan there. Your own list is
+channelized and differs by country, so check your own band plan there. Your own list is
 in [Settings ▸ JS8](settings-reference.md#js8) under **Frequencies**: change, add
 or remove a row and the list becomes yours, each row with a description if you like.
 **Reset** puts JS8Call's list back, **Export…** saves yours to Downloads, and **Import…**
@@ -210,14 +210,14 @@ the frequency you last used in JS8 instead.
 
 **The decode filter.** The **Filter** plate on the waterfall says what the decoder listens to,
 **Filter 500–2500 Hz** out of the box as JS8Call ships it, and opens the waterfall
-controls. Switch the filter off to decode the whole passband, or set its centre and width;
-**Centre on my RX offset** puts it on the station you are listening to. While it is on, a row's
-**⋯** in Band activity or the call list has **Centre filter at … Hz**, which centres it on that
+controls. Switch the filter off to decode the whole passband, or set its center and width;
+**Center on my RX offset** puts it on the station you are listening to. While it is on, a row's
+**⋯** in Band activity or the call list has **Center filter at … Hz**, which centers it on that
 row, as JS8Call's row menus do. While the filter is on, the waterfall darkens the audio outside it
 to half, as JS8Call's does, with a yellow line at each edge, so you can see what is left out.
 
-**QSY to centre**, in the same controls, moves the rig's dial so your TX offset sits on the
-passband centre (1500 Hz unless you change it): for narrow filters, and rigs whose passband
+**QSY to center**, in the same controls, moves the rig's dial so your TX offset sits on the
+passband center (1500 Hz unless you change it): for narrow filters, and rigs whose passband
 is uneven. Your RX offset moves with it, so you stay on the same station, and the stations
 heard move to their new offsets. It never moves the rig while you are transmitting or while
 a message is going out.
@@ -264,27 +264,27 @@ session-only. A chip lights only when what it switches can go out now. One that 
 cannot says why when you point at it (TX is off, the idle watchdog holds it, or it needs
 another switch), and nothing keys.
 Replies about held messages read as JS8Call 3.0's: `YES MSG ID 4 +2` says two more wait after
-message 4, a delivery ends `NEXT MSG ID 5` when another waits, and a heartbeat acknowledgement
+message 4, a delivery ends `NEXT MSG ID 5` when another waits, and a heartbeat acknowledgment
 carries `MSG ID 4 +2)`, as JS8Call 3.0.3 sends it.
 
 **Heartbeats, as JS8Call 3.0 has them.** **HB NET** is JS8Call's *Enable Heartbeat
 Networking*: off by default and remembered, it sends nothing by itself, and without it there
-is no **HB** button and no heartbeat acknowledgement. **HB** starts the repeat (Settings sets
+is no **HB** button and no heartbeat acknowledgment. **HB** starts the repeat (Settings sets
 the interval; the first heartbeat goes one interval after you switch it on), or at interval 0
 sends one heartbeat. Its menu has **Send heartbeat now** and, with an interval set, **Start**
-or **Stop heartbeat timer**. Heartbeats and acknowledgements go out at Slow, Normal and Fast
-only: at JS8 40 and JS8 60 **HB** disappears, **HB NET** is greyed out, and a running repeat stops. As in
+or **Stop heartbeat timer**. Heartbeats and acknowledgments go out at Slow, Normal and Fast
+only: at JS8 40 and JS8 60 **HB** disappears, **HB NET** is grayed out, and a running repeat stops. As in
 JS8Call, a heartbeat counts as @ALLCALL traffic: a station's heartbeat is acknowledged at most once
 in 15 minutes, and a station just acknowledged, or just answered on @ALLCALL, gets neither again
 for 15 minutes; the log says when a heartbeat goes unacknowledged for this. With the
 **QSO pause** (on by default), a call in the **To** box pauses the heartbeat repeat until you
-clear the box, holds back every acknowledgement, and stops a repeating CQ; switching **HB** on
+clear the box, holds back every acknowledgment, and stops a repeating CQ; switching **HB** on
 clears the **To** box. When **HB ACK** is on but held back for one of these reasons (the speed,
 the QSO pause, or a message still arriving) it shows as not armed and says why. Settings also
 has JS8Call's *Allow heartbeats outside 500–1000 Hz* (your own TX offset instead of a free
 spot), *Don't acknowledge stations that heartbeat more often than every 55 minutes* (such a
 station is added to *Never acknowledge heartbeats from these callsigns*, as JS8Call adds it to
-its list, and gets no acknowledgement again; **HB ACK** names the ones the rule added; take a
+its list, and gets no acknowledgment again; **HB ACK** names the ones the rule added; take a
 station off that list to acknowledge it again, and turning the option off leaves the list as it
 is; once the list holds 500 calls the rule adds no more, but a station it stops is still not
 acknowledged until you turn the option off) and *Do not take part in @ALLCALL* (nothing to @ALLCALL is answered or marked as yours), all
@@ -312,7 +312,7 @@ judges each frame from your TX offset up the width its speed takes: 25 Hz at Slo
 80 at Fast, 160 at JS8 40 and 250 at JS8 60. Near the edge of your privileges the top of the frame
 counts too. A General on 5.363 MHz, where the 60 m segment ends at 5366.5 kHz, keys a Normal frame
 at a TX offset up to 3449 Hz and sees TX LOCKED from 3450 Hz, where the frame would reach the edge.
-A heartbeat or acknowledgement on its own spot in 500–1000 Hz is judged on that spot: on a dial just
+A heartbeat or acknowledgment on its own spot in 500–1000 Hz is judged on that spot: on a dial just
 below the bottom of a segment, with your TX offset inside it, a heartbeat whose spot falls below the
 segment is not sent, and the screen says why.
 
@@ -324,7 +324,7 @@ Text typed after the last frame has gone goes straight after it, as a message of
 everything still to go and the message ends after the frame on the air. **Enter** and **Send** do
 not queue a new message while yours is going out. A MSG or relay message cannot be changed while it
 goes out (the box is read-only), as in JS8Call. While it goes out, **REPLY**, **SNR**, **INFO**,
-**STATUS** and **Saved** are greyed out and a button that fills the box adds nothing, as JS8Call
+**STATUS** and **Saved** are grayed out and a button that fills the box adds nothing, as JS8Call
 adds no text then. A macro typed into the box meanwhile is replaced as **Send** replaces it, except
 `<CALL>`, `<SNR>` and `<TDELTA>`, which stay as typed. The box empties when the message has gone,
 or when you press **Stop TX**.
@@ -354,12 +354,12 @@ at once on **Stop TX** or **TX Off**.
 
 **Moving the TX offset while sending.** While a message is waiting to go or going out, the TX
 offset stays where it is, as in JS8Call: a right-click on the waterfall is refused and the screen
-says why, and a list row's **Jump to … Hz** is greyed out. Turn on **Allow TX offset changes while sending**
+says why, and a list row's **Jump to … Hz** is grayed out. Turn on **Allow TX offset changes while sending**
 and the move (or the jump) is taken at once, as in
 JS8Call: the frame on the air moves to the new offset a tenth of a second later, from where it has
 got to (receivers lose that frame, as they lose JS8Call's), and the frames still to go are sent
 there. At Slow, a move in the first few seconds of a frame lands near its end instead: the sound
-card already holds more than 20 seconds of it. A heartbeat or acknowledgement on its own spot in
+card already holds more than 20 seconds of it. A heartbeat or acknowledgment on its own spot in
 500–1000 Hz stays on it, and so does a frame when the move would leave your license's privileges;
 on a Flex radio's own audio (DAX) the frame on the air finishes where it started. Moving RX is
 never held.
@@ -438,7 +438,7 @@ On the air: JS8Call 2.2 and later, and JS8Call-improved, at Slow, Normal, Fast a
 For other programs: JS8Call 3.0's API, read-only, as above.
 On Nexus Remote: the JS8 screen shows what the station's shows, HB NET, the call list's marks,
 the Inbox's notes, the filter plate and the RX pane's lines among them, and it follows the station's
-groups, RX block list and @ALLCALL choice; the decode filter, QSY to centre, the band schedule, the
+groups, RX block list and @ALLCALL choice; the decode filter, QSY to center, the band schedule, the
 groups and the block list are changed at the station only. A station on 1.18.0 or earlier shows its
 JS8 screen there without them, as before.
 The full protocol reference is

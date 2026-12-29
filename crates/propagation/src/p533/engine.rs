@@ -174,7 +174,7 @@ pub(crate) fn best_window(scores: &[f32; 24], day0: i64, band: Band) -> (String,
         let low_band = matches!(band, Band::B160 | Band::B80 | Band::B40);
         if low_band && width <= 2 * 3600 {
             grayline = true;
-            format!("~{} greyline", hhmm_z(day0 + peak_i as i64 * STEP))
+            format!("~{} grayline", hhmm_z(day0 + peak_i as i64 * STEP))
         } else {
             format!("{}–{}", hhmm(start), hhmm_z(end))
         }

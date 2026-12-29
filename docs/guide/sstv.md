@@ -18,7 +18,7 @@ goal, so the five goal profiles in
 **Everything (expert)** keeps it on. If the rail has no SSTV button, switch it
 back on there.
 
-![The SSTV screen armed on 20 m: the radio line carries the band pick on the 20 m SSTV calling channel (it reads “20 m · SSTV · 14…”, cut short at this width), the 20m band chip, the SSTV badge and a 14.2300 MHz readout; the waterfall runs across 0–3 kHz under its Turbo, Std, gain and zoom controls; the transmit strip holds TX Off, Tune, ATU, Stop TX and the RF power slider. Below, the SSTV Image pane has the Slant trim, an Armed button, the Start in mode picker and a status line saying four images decoded since arming, the last one 80 s ago, and listening for the next header, over a hint that between pictures this radio goes back to plain USB, with a Hold the data mode link; beside it the Gallery runs four made-up pictures — three landscapes, one of them speckled with noise, and a colour-bar card — and the Transmit pane's drop zone is empty, over the Mode picker (Scottie 1 · ≈111s · 320×256), Send and Stop.](../img/manual/sstv.webp)
+![The SSTV screen armed on 20 m: the radio line carries the band pick on the 20 m SSTV calling channel (it reads “20 m · SSTV · 14…”, cut short at this width), the 20m band chip, the SSTV badge and a 14.2300 MHz readout; the waterfall runs across 0–3 kHz under its Turbo, Std, gain and zoom controls; the transmit strip holds TX Off, Tune, ATU, Stop TX and the RF power slider. Below, the SSTV Image pane has the Slant trim, an Armed button, the Start in mode picker and a status line saying four images decoded since arming, the last one 80 s ago, and listening for the next header, over a hint that between pictures this radio goes back to plain USB, with a Hold the data mode link; beside it the Gallery runs four made-up pictures — three landscapes, one of them speckled with noise, and a color-bar card — and the Transmit pane's drop zone is empty, over the Mode picker (Scottie 1 · ≈111s · 320×256), Send and Stop.](../img/manual/sstv.webp)
 
 ## The tour
 
@@ -129,7 +129,7 @@ rotation tag first (so a portrait phone photo is not sent sideways), crops it to
 the mode's shape from the middle, and scales it down in steps so fine detail
 softens rather than breaking up into speckle. **Drag the preview** to choose which
 part of the picture survives the crop; arrow keys nudge it a pixel at a time,
-shift ten, Home re-centres, and double-click does the same. Only the over-long
+shift ten, Home re-centers, and double-click does the same. Only the over-long
 axis moves — the cursor tells you which — and when the picture already matches the
 mode it says so instead of offering a control that would do nothing.
 
@@ -139,7 +139,7 @@ image. **CQ** and **73** drop in a line built from your own call
 the newest FSK ID in the gallery, and is disabled until a station with one has
 been received; **+ Text** adds a free line. Each line gets a row of controls —
 the text itself, **Crisp** (the ident's own pixel font, proven through the
-decoder) or **Banner** (big display type with an outline), a size, eight colours,
+decoder) or **Banner** (big display type with an outline), a size, eight colors,
 and **Plate** or **Outline** for what keeps it readable at the far end. Drag a
 line on the preview to place it, click to select, arrows nudge, Delete removes.
 Text draws under the ID plate, never over it.
@@ -192,7 +192,7 @@ readings. The waterfall's height is set by dragging the divider under it, and a
 double-click puts it back.
 
 **The transmit bar** is pinned across the bottom and is not a panel. It carries
-the mode picker — grouped Scottie / Martin / Robot / PD, each option labelled
+the mode picker — grouped Scottie / Martin / Robot / PD, each option labeled
 with its airtime and pixel size (`Scottie 1 · ≈111s · 320×256`) — **Send**,
 **Stop**, and, while an image is going out, a progress bar reading
 "TX — Scottie 1 · 1:12 remaining". It sticks to the bottom of the scroll area, so
@@ -372,7 +372,7 @@ necessarily carry your call.
 
 Some detail about the plate, because "there is a callsign in the bitmap" is not
 the same as "the other station can read it". The figures below are the plate's.
-A **Crisp** text line uses the same pixel font, but its size, colour and place on
+A **Crisp** text line uses the same pixel font, but its size, color and place on
 the picture are yours — and a callsign that lives in your own artwork was never
 measured at all. Both of those paths hand the identification back to you:
 
@@ -450,8 +450,8 @@ measured at all. Both of those paths hand the identification back to you:
   runs and is gone on restart; your original file is untouched and is the only copy
   Nexus keeps. Sent images do not go into the Gallery — that folder means "what I
   received".
-- **Robot 24 and Robot 36 carry a colour cast on the very top row**, an artifact
-  of how those modes alternate colour information between lines. It is faithful
+- **Robot 24 and Robot 36 carry a color cast on the very top row**, an artifact
+  of how those modes alternate color information between lines. It is faithful
   to the reference decoder and it is in the saved image too.
 - **Transmit is sound card and PTT**, the same path FT8 uses: Nexus generates the
   audio and keys the rig. There is no rig-side SSTV generator, and a station whose

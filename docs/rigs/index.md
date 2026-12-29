@@ -92,7 +92,7 @@ sets the dial and mode, transmits through the program, takes its receive
 audio, can draw its panadapter and can mark the stations you need on it. See
 [TCI: connect to an SDR program's TCI server](tci.md).
 
-The other way round, Nexus can be the TCI server for programs on this
+The other way around, Nexus can be the TCI server for programs on this
 computer, such as WSJT-X, JTDX, MSHV and Log4OM, whatever radio Nexus runs.
 See [Share by TCI](tci-server.md).
 
@@ -126,7 +126,7 @@ goes through OmniRig.
 Two things to know before you pick it:
 
 - **It is Windows only.** OmniRig is a Windows COM server, so on macOS and Linux
-  the choice is shown greyed out with that reason. Use Serial or Network there.
+  the choice is shown grayed out with that reason. Use Serial or Network there.
 - **OmniRig has to be installed.** Install it from
   [dxatlas.com/OmniRig](https://dxatlas.com/OmniRig/) and run it once so it
   registers itself with Windows. If it isn't there, Nexus says so plainly rather

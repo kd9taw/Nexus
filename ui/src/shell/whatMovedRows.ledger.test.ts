@@ -56,6 +56,7 @@ const COVERS: Cover[] = [
   { note: '2m joined the always-on band chips', none: 'One chip where two tabs each drew their own, in the same row: nothing to find.' },
   { note: 'The setup wizard gained a Layout step', none: "The setup wizard's own step count: a new install's, with nothing to unlearn." },
   { note: 'The pass row the detail opens from now reads its time in UTC and local', none: "The same controls in the same place, reached from a pass row whose name now carries both times: nothing to find." },
+  { note: 'Same control, reached by the same click. The text on screen is written in American spelling now', none: 'The same control in the same place; the name of the button that opens it is spelled the American way.' },
 ]
 
 /** The place-change reasons of `rows` that no cover tells. */

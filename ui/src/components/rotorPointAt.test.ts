@@ -46,7 +46,7 @@ describe('the point-at-call toast names what it aimed at', () => {
 
   it('only the centre of its country, and says no grid is known', async () => {
     expect(await toastFor(TO_COUNTRY)).toBe(
-      'Rotator → EC1DD: 207° (the centre of Spain: no grid known for them)',
+      'Rotator → EC1DD: 207° (the center of Spain: no grid known for them)',
     )
   })
 
@@ -62,7 +62,7 @@ describe('the point-at-call toast names what it aimed at', () => {
 
   it('a browser, which gets nothing back, keeps its own words', async () => {
     const text = await toastFor(null)
-    expect(text).not.toMatch(/grid|centre|callbook/)
+    expect(text).not.toMatch(/grid|center|callbook/)
     expect(text).toContain('EC1DD')
   })
 
@@ -70,7 +70,7 @@ describe('the point-at-call toast names what it aimed at', () => {
     expect([pointedTo(TO_GRID), pointedTo(TO_POSITION), pointedTo(TO_COUNTRY)]).toEqual([
       'their grid IN52TK',
       'their callbook position',
-      'the centre of Spain: no grid known for them',
+      'the center of Spain: no grid known for them',
     ])
   })
 })

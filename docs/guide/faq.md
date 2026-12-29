@@ -194,7 +194,7 @@ The default license class is **Open** (no lockout), so Nexus does not restrict t
 install. The lockout enforces US FCC Part 97 Region 2 sub-band rules only (Technician / General /
 Amateur Extra segments and the grandfathered Novice and Advanced ones, including the 2026 60 m
 subband; transmitter power limits are not checked). Non-US operators should leave the class set to
-Open. No other national band plans are modelled.
+Open. No other national band plans are modeled.
 
 ### How does "Detect my radio" work?
 

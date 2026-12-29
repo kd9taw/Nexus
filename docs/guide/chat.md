@@ -61,8 +61,8 @@ as one of five glyphs. Hover the glyph — or read it with a screen reader — f
 | ⋯ | "Waiting to send", or "Waiting to send — *call* not heard yet" | Queued. If it names a station, they have not been heard yet — see store-and-forward below. |
 | ↻*n* | "Sending — try *n*" | On the air now, attempt *n*. |
 | ✓ | "Sent" | It went out. |
-| ✓✓ | "On air" · "Delivered" · "Confirmed — they answered after this went out" | Three different states share this mark. **Delivered** means a real acknowledgement came back; **Confirmed** means they answered afterwards, which tells you the same thing by inference. Hover to see which one you have. |
-| ⚠ | "Sent *n*× — no acknowledgement. Tap to send it again." · "Not sent — abandoned on restart. Tap to send it again." | Either it went out repeatedly and nothing came back, or it was still queued when Nexus closed. **Tap the bubble to send it again.** |
+| ✓✓ | "On air" · "Delivered" · "Confirmed — they answered after this went out" | Three different states share this mark. **Delivered** means a real acknowledgment came back; **Confirmed** means they answered afterward, which tells you the same thing by inference. Hover to see which one you have. |
+| ⚠ | "Sent *n*× — no acknowledgment. Tap to send it again." · "Not sent — abandoned on restart. Tap to send it again." | Either it went out repeatedly and nothing came back, or it was still queued when Nexus closed. **Tap the bubble to send it again.** |
 
 A partly-received *incoming* message shows how much arrived as its own badge — "⚠ 3 of 5
 received" — rather than pretending it is whole or throwing it away.
@@ -96,7 +96,7 @@ bubble's state. Keep overs short — this is a mode where a sentence is a transm
 ![A Tempo thread with K1ABC: two inbound bubbles carrying SNR, audio frequency and dT, and two outbound bubbles each ending in a double tick.](../img/manual/tempo-delivered.webp)
 
 *A finished exchange in Nexus 1.26.1, with made-up calls. The double tick on an outbound bubble is
-**Delivered**: an acknowledgement carrying that message's own id came back. It is
+**Delivered**: an acknowledgment carrying that message's own id came back. It is
 not inferred from the reply that followed.*
 
 ### Call CQ and be found
@@ -132,7 +132,7 @@ Marginal paths are the normal case here, so failures are visible rather than sil
 *An outbound bubble mid-send in Nexus 1.26: `↻1` is attempt one. The mark changes as the
 message progresses; hover it for the sentence.*
 
-A bubble carrying ⚠, whose hover reads "Sent 4× — no acknowledgement", is telling you the
+A bubble carrying ⚠, whose hover reads "Sent 4× — no acknowledgment", is telling you the
 truth: it went out four times and nothing came back. Tap it to re-queue the same text. Do not
 retype it — tapping re-sends the identical message, which is what the error-correction
 machinery below wants.
@@ -152,7 +152,7 @@ FT8/FT4 auto-sequencer and Field Day never see it.
 1. **Select your partner first.** Pick the station in the roster; turning Roam on takes the
    selected station as your roaming partner and the channel you are on as **home**.
 2. **Open ⚙ Roam settings** (beside the Roam chip) and read the note at the top.
-3. **Turn it on** with the Roam chip or **Enable**; the channel and cadence settings below stay greyed out until you do. Of the two callsigns, the one that sorts
+3. **Turn it on** with the Roam chip or **Enable**; the channel and cadence settings below stay grayed out until you do. Of the two callsigns, the one that sorts
    first (character by character, digits before letters) is the **initiator**: it announces
    each move as a plain-text `QSY <channel>` message naming the slot to move on, and both
    stations retune on that same period boundary. The other station **follows**. The status line shows the role, the channel

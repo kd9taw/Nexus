@@ -24,7 +24,7 @@ own kind (`release.yml`'s `macos` job has one leg per architecture), and a unive
 would have doubled every Apple Silicon download besides. Nothing below is arm-specific:
 `tempo-fast-sys/build.rs` asks the toolchain where its own libraries are rather than
 hardcoding a prefix, so it is correct on both `/opt/homebrew` and `/usr/local`. An Intel-built
-`.dmg` will not run on Apple Silicon, nor the other way round.
+`.dmg` will not run on Apple Silicon, nor the other way around.
 
 ## The minimum macOS is 12, and the build has to be told
 

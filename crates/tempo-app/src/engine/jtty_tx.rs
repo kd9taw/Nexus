@@ -87,7 +87,7 @@ pub const JTTY_SPAN_HZ: f32 = 4.0 * jtty::BAUD;
 const ECHO_MARGIN_MS: i64 = 1888;
 
 /// What the cockpit's notice line says: WSJT-X's own words where it has them.
-const CANCELLED: &str = "JTTY transmission cancelled; some text may already have transmitted.";
+const CANCELLED: &str = "JTTY transmission canceled; some text may already have transmitted.";
 const COMPLETE: &str = "JTTY transmission complete.";
 const SUBSTITUTED: &str =
     "Unsupported characters were replaced. Hover over Send to review the text.";

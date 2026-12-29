@@ -163,7 +163,7 @@ describe('RecallPanel — the full card', () => {
     const { container } = render(<RecallPanel call="EC1DD" band="20m" country="Spain" myGrid="JO21EV" hist={hist()} />)
     await waitFor(() => expect(container.querySelector('.recall-geo')?.textContent).toBe('1419 km · 208°'))
     expect(container.querySelector('.recall-geo')!.getAttribute('title')).toBe(
-      'Great-circle distance · true bearing from your QTH (the centre of Spain: no grid known for them)',
+      'Great-circle distance · true bearing from your QTH (the center of Spain: no grid known for them)',
     )
   })
 

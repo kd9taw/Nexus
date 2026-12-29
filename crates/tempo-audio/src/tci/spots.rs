@@ -467,7 +467,7 @@ fn put_up(shared: &Shared, conn: &Weak<Connection>, server: SocketAddr) {
     if forms == Forms::AetherSdr {
         tempo_core::applog::info(
             "cat",
-            &format!("TCI ({server}): spots in AetherSDR's forms (#AARRGGBB colours, no clear)"),
+            &format!("TCI ({server}): spots in AetherSDR's forms (#AARRGGBB colors, no clear)"),
         );
     }
     lock(&shared.state).forms = forms;

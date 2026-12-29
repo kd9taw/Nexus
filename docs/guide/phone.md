@@ -76,7 +76,7 @@ whatever mode it is in there, C4FM or a band-stack recall included, until you ke
 transmission Nexus makes first sets the mode it needs for that over. If the rig's own mode
 disagrees with what Nexus asked for, a **rig:** note appears naming what the radio is
 actually on; logging and TX follow the commanded mode until you match it up. On 60 m a US
-license class may talk only upper sideband, so LSB, AM and FM are greyed out there, and
+license class may talk only upper sideband, so LSB, AM and FM are grayed out there, and
 hovering one says why. If TX is locked on 60 m only because the mode is not USB, the lock
 says "60 m allows only USB phone" and does not blame the frequency.
 
@@ -105,12 +105,12 @@ comes back until CAT reconnects.
 **Band activity is on the dials.** Under each VFO's digits is a bar of the band, marked
 CW, DATA and PHONE from the band plan, with a caret where you are. The SSB stations the
 cluster has spotted on that band stand on it as markers at their frequencies, in the
-colours the Spots and Needed boards give them. Click a marker to work that station: Nexus
+colors the Spots and Needed boards give them. Click a marker to work that station: Nexus
 tunes to it and puts the call in the log line. Stations too close together to tell apart
 share one marker with a count; click it for the list. Tab reaches the markers, ← and →
 move along them and Enter is the click. The line under the bar names the station under
-the pointer, and **Legend** shows the colour key. **⧉ Band map** opens the vertical band
-map in its own window. The band-plan colours are a guide only and never limit where you
+the pointer, and **Legend** shows the color key. **⧉ Band map** opens the vertical band
+map in its own window. The band-plan colors are a guide only and never limit where you
 transmit; your license does that. **Band Activity** in ⊞ Panels turns the markers off and
 on.
 
@@ -142,7 +142,7 @@ otherwise it is the receiver's audio passband, and its title says which. **Span 
 above the audio scope (Auto / Full / Voice / 1.5k / 800) zoom the view to the part of
 the passband you care about; Auto follows the filter width. To the right are how far the
 strongest signal stands above the noise, **G** and **Z** (visual gain and floor), **⚙**
-for the display settings, the 3D view, pause, the scroll direction and the colour palette.
+for the display settings, the 3D view, pause, the scroll direction and the color palette.
 On a window under 1600 pixels wide the radio's panadapter keeps its buttons to one row:
 **G**, **Z**, the 3D view, pause and the scroll direction are then behind **⚙**, which
 shows a mark for each one you have changed (**⏸** while the scope is paused).
@@ -183,7 +183,7 @@ One click of the mouse wheel is the radio's own smallest step. Many radios have 
 or the next one up, so a few seconds later the number shows the width your radio really
 took. If a press of **−** or **+** comes back to the same width, press again: each press
 then reaches further, until your radio moves. That can take up to five presses, and a press
-may pass over a width your radio has; type that width to get it. BW's **−**, **+** and the number between them are greyed out
+may pass over a width your radio has; type that width to get it. BW's **−**, **+** and the number between them are grayed out
 while the radio reports a DATA mode (DATA pressed on the radio), and the mouse wheel over the
 number does nothing: that filter is the one FT8 uses, so Nexus does not change it. Turn DATA
 off on the radio to set a Phone filter width.
@@ -195,10 +195,10 @@ controls, **Not controlled from Nexus on this radio**. That line speaks of Nexus
 have the control on its own panel. On an Icom with Twin PBT, turning both rings to the same
 position shifts the IF. **−** and **+** step by your radio's own step (20 Hz on an FTDX10), and
 the number can be typed in Hz the same way as the width, with a minus sign for down: −300
-moves the passband 300 Hz down, and 0 centres it again. The filter picture moves with the
+moves the passband 300 Hz down, and 0 centers it again. The filter picture moves with the
 shift. The range is your radio's own
 (±1200 Hz on an FTDX10). The shift is never sent while the radio is in a data mode (its
-**−**, **+** and number are greyed out there, as BW's are), and a
+**−**, **+** and number are grayed out there, as BW's are), and a
 shift you asked for just before changing mode, band or radio is dropped rather than sent
 there. The radio keeps the shift until you change it, so put it back to 0 when you are done.
 While it is not 0 the FT8 screen says so in its note line ("IF shift +600 Hz"), because a
@@ -215,7 +215,7 @@ be typed the same way as the width; **−** and **+** move the frequency 10 Hz a
 wait until the radio has reported a number. A typed frequency goes to the nearest step your
 radio takes (100 Hz on an FTDX5000). Each number is the one your radio reports, and one your
 radio gives no range for is not shown. Nothing is sent while you transmit, nor while the radio
-is in a data mode, the same as the IF shift: there the controls are greyed out and say why. The
+is in a data mode, the same as the IF shift: there the controls are grayed out and say why. The
 radio keeps the contour, so while it is on, the FT8 screen says so in its note line ("Contour
 on"). The contour's width is set on the radio's own menu.
 
@@ -260,13 +260,13 @@ TX▸ readout and the meters.*
 Left to right:
 
 - **TX Off / TX On** is a lamp here: it says whether transmit is switched on. On this screen PTT is what switches it on.
-- **Tune** keys a steady carrier for an antenna tuner or an amplifier, and stops itself on the tune watchdog. Click it again to stop. With a **Tune power** set (**Settings ▸ Power and safety ▸ Power**), a radio that cannot say its own power stays at the Tune power afterwards, and a line beside Tune says so. A radio whose power Nexus cannot set (one without CAT, through OmniRig, or with no power setting over CAT) is tuned at the power set on the radio, and a line says that too.
+- **Tune** keys a steady carrier for an antenna tuner or an amplifier, and stops itself on the tune watchdog. Click it again to stop. With a **Tune power** set (**Settings ▸ Power and safety ▸ Power**), a radio that cannot say its own power stays at the Tune power afterward, and a line beside Tune says so. A radio whose power Nexus cannot set (one without CAT, through OmniRig, or with no power setting over CAT) is tuned at the power set on the radio, and a line says that too.
 - **ATU** appears where the radio reports a built-in tuner.
 - **Stop TX** stops whatever is going out. **Esc** does the same.
 - The state word says whether transmit is off, the rig is receiving, or it is **TRANSMITTING**.
 - **SPLIT** works split: click it, and **−** and **+** move your transmit frequency down and up, 1 kHz a press, from where it is now. During a satellite pass whose uplink Nexus steers, **−** and **+** change nothing and say why; **SPLIT** still turns the split off, which locks transmit, and on again, which sets the [satellite's uplink](satellites.md). With two radios, a radio you left in a split set in Nexus comes back with split off: Nexus turns it off at the radio and does not transmit until the radio has taken it. If the radio reports it is transmitting, Nexus waits for it to stop, and the TX strip says **SPLIT on/off if radio idle**: if the radio is not really transmitting, turn **SPLIT** on and off to end the wait. A split you set at the radio's own panel is left on, with two exceptions. Where split was set in Nexus on that radio and Nexus has not read it off since, Nexus takes the split for its own and turns it off, also when you changed it at the panel. And when you change from a radio that is in a split set in Nexus, Nexus turns split off on the radio you change **to** as well. With "Follow the radio's split" off, Nexus does not know of a split you set at the panel: you transmit on that split while your license privileges are checked on the dial. **VOX** is here too where the radio reports it.
 - **TX▸** is what goes out when you key: the frequency, the mode, the split and the XIT offset. A green **✓rig** after a value means the radio confirmed it; an amber **⌁cmd** means it is what Nexus last commanded and the radio does not report it back. With no transmit frequency reported the strip says so and does not print your receive dial in its place. **⊘shift/tone not set** means the radio does not have the FM shift and tone on the screen: the frequency before it is where the radio transmits, with the shift and tone it already had, or a dash where Nexus does not know the shift it has.
-- **SWR, ALC, PO, COMP** (and **TEMP**, the finals' temperature, where the radio reports it) read on transmit, and the last over's readings stay after you unkey, dimmed, so you can look at what your drive did without watching a meter while you talk. On an FT-991A, FT-710 or FTDX10 the ALC bar is the radio's own, and its colours follow the radio's ALC zone, which ends at half scale: amber from 40 %, red from 48 %.
+- **SWR, ALC, PO, COMP** (and **TEMP**, the finals' temperature, where the radio reports it) read on transmit, and the last over's readings stay after you unkey, dimmed, so you can look at what your drive did without watching a meter while you talk. On an FT-991A, FT-710 or FTDX10 the ALC bar is the radio's own, and its colors follow the radio's ALC zone, which ends at half scale: amber from 40 %, red from 48 %.
 
 Where the line cannot hold all of that (a laptop, a larger **Text size**, a transmitter alarm), what does not fit
 leaves it whole, one thing at a time, in this order: the power and last-over reading, XIT, the split offset, the mode,
@@ -407,7 +407,7 @@ of this window on, you talk on your own microphone, not the rig's.
    **Armed — talk to transmit** until your voice keys the rig, then
    **ON AIR — release to stop**. Whichever you hold, the transmit strip does not read
    **TRANSMITTING** until your voice keys the rig, and the page's **Hold PTT**, held, shows the
-   accent colour until then and the transmit colour from then on.
+   accent color until then and the transmit color from then on.
 4. If you sound quiet, raise **Mic level**, beside **Mic on**. Talk as you would
    on the air and raise it until your loudest words reach the end of its bar.
    The page holds every peak 3 dB under full scale, so your voice never clips on

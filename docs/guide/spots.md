@@ -89,7 +89,7 @@ them work in opposite directions, which is the thing to learn:
   **Selected means *show only these*.** Nothing selected shows every band.
 - **Mode chips** — the specific modes actually in the feed right now, plus any you have
   hidden, in operating order (CW, Phone, then the digital submodes). These work the other way
-  round: everything is shown by default and clicking a chip *hides* that mode ("Hide FT4
+  around: everything is shown by default and clicking a chip *hides* that mode ("Hide FT4
   spots"). Nexus stores what you hid, not what you kept, so a mode that first
   turns up later, even after a restart, shows rather than arriving silently hidden.
 - **US state chips** — the states resolved for the spots in hand. **Selected means *show only these***,
@@ -145,7 +145,7 @@ and restart Nexus.** Everything else (the other chips, search text, sort column 
 section and coming back, is held for the life of the app run, and goes when you quit.
 The popped-out window keeps a set of its own: it starts
 on the filters, search and sort your Spots view had when you pressed Pop out, and
-nothing set in it moves the main window's board, or the other way round. Its modes and bands
+nothing set in it moves the main window's board, or the other way around. Its modes and bands
 are remembered too: if your Spots view has no mode or band chosen when you press Pop out, the
 window comes back on the modes and bands you last chose in it.
 
@@ -200,7 +200,7 @@ A worked pass, from that starting state:
 | **Start** | nothing | `18 of 24`. Filter reads **Filtered**, because "Heard on my continent" and "Hide worked" are on by default. |
 | **See everything** | the **Heard on my continent** chip, then **Hide worked**, turning each off | The 4 come back (`22 of 24`), then the 2. The header drops the "of *N*" — nothing is narrowing any more. |
 | **Include a band** | **20m** | Only 20 m rows remain. Add **40m** and you get 20 m *and* 40 m — band chips are a show-only-these set, so each one you add *widens* the result. |
-| **Exclude a mode** | **FT8** | FT8 rows go. Mode chips run the other way — everything shows until you click, and each click *narrows*. The hover says which way round you are: "Show FT8 spots" or "Hide FT8 spots". |
+| **Exclude a mode** | **FT8** | FT8 rows go. Mode chips run the other way — everything shows until you click, and each click *narrows*. The hover says which way around you are: "Show FT8 spots" or "Hide FT8 spots". |
 | **Include a state** | **TX** | Only Texas rows survive — *and* every row whose state never resolved drops too, so this cuts harder than it looks. |
 | **Search** | type `cq` in the box | Terms AND together across call, entity, spotter, mode, band and frequency, on top of whatever the chips left. |
 | **Reset** | **Clear** | Every chip, **My privileges**, the continent filter and Hide worked go back to nothing selected. **The search box still says `cq`** — Clear does not touch it. Clear that with `Esc` or its own ✕. |
@@ -228,14 +228,14 @@ is not shown as "maybe", it's gone while the filter is on.
 ### Find one station in a contest weekend
 
 Type into the search box. A call fragment, an entity, a spotter's call or a
-frequency all match, and terms stack: `ja 15m` is Japan on 15 metres. When the
+frequency all match, and terms stack: `ja 15m` is Japan on 15 meters. When the
 board is empty it says which case you're in — "No spots match the current filters
 — clear to see all", or "No spots yet — cluster/RBN spots appear here as they
 arrive."
 
 ## Honest limits
 
-- **No ranking and no log awareness.** No need chips, no ATNO colouring, no
+- **No ranking and no log awareness.** No need chips, no ATNO coloring, no
   worked-before marking, no evidence line, and no dedupe against your log — a row
   is a report, not an opportunity. Everything that judges a station's value to
   *your* log lives on the [Needed board](needed-dx.md).
@@ -243,7 +243,7 @@ arrive."
   decodes never appear here, however good the path they prove. And since RBN
   skimmers only spot CW and digital, phone coverage is exactly as wide as the
   human cluster nodes you are connected to.
-- **The Mode column is a judgement about frequency**, except where an RBN skimmer
+- **The Mode column is a judgment about frequency**, except where an RBN skimmer
   named the mode. A DX SSB station parked below the US phone edge on 40 or 80 m
   (7.085, say) falls in the data window and reads Digital. That is deliberate: the
   free-text mode token in a spot comment is unreliable everywhere else, so the

@@ -87,7 +87,7 @@ the one strip that does **not** take the band off your dial. It files each
 contact on the band of the transponder you were holding, so you can work the
 pass, turn the rotator by hand, and write the contact up once your hands are
 free — the band, the frequency and the satellite tag all come from the bird, not
-from whatever the radio moved to afterwards.
+from whatever the radio moved to afterward.
 
 Everywhere else, **log as you work**: the FD log stamps each contact with the
 band the radio is on at the moment you type it, so a contact entered after you
@@ -146,7 +146,7 @@ operate; the log stays below it. It reads your contest log and nothing else:
   window (test contacts before the start) are counted under the chart, not drawn.
 - **Distance**: your longest contact, with its call and country, and the average. Each is measured
   from your grid (Settings) to the grid the station sent, where the exchange carries one, otherwise
-  to the centre of its country.
+  to the center of its country.
 - **Bands**, **Modes** and **Countries**, busiest first, with **Show all** past ten countries, the
   number of DX contacts, and the grids worked where the contest exchanges a grid.
 - **Score** and **Multipliers**: the score's arithmetic, and the contest's own multiplier board,
@@ -342,11 +342,11 @@ Logged a contact you should not have, or stopped your TU after the contact was a
 
 Nothing is deleted. The contact leaves the QSO count, the score, the multipliers, the rate, the dupe check, the Cabrillo, the contest ADIF, the summary and a later merge into your logbook, and the contest screen keeps it under **Removed**. **Restore** there puts it back exactly as it was, with the same time, serial number and club-sync number, unless you have worked that station again on that band and mode since; then it stays removed and the screen says why. A removed contact's serial number and club-sync number are never handed to another contact, not even after a restart, because the journal keeps the removed contact, marked as removed.
 
-The contact may already have gone elsewhere, and Nexus cannot take it back from there. The strip says where: N3FJP, the N1MM broadcast and WSJT-X listeners, once a slot boundary had sent it on to them, and your logbook if you had merged the contest, with the services that copy was uploaded to. Delete it in those places yourself if you need to. Removing it from the contest log never touches your logbook. The other way round does work: deleting a contact in the Logbook that you merged from the contest still running also removes it from the contest log (it appears under Removed, and Restore brings it back), the way an edit of its call or band in the Logbook already corrects the contest log.
+The contact may already have gone elsewhere, and Nexus cannot take it back from there. The strip says where: N3FJP, the N1MM broadcast and WSJT-X listeners, once a slot boundary had sent it on to them, and your logbook if you had merged the contest, with the services that copy was uploaded to. Delete it in those places yourself if you need to. Removing it from the contest log never touches your logbook. The other way around does work: deleting a contact in the Logbook that you merged from the contest still running also removes it from the contest log (it appears under Removed, and Restore brings it back), the way an edit of its call or band in the Logbook already corrects the contest log.
 
 **At a club the club takes it back too**, at a position or at the host: the host keeps the contact marked taken back, never deleted, every laptop's club dupe check and the club board drop it, and the club Cabrillo and the club's counts leave it out. **Restore** brings it back everywhere the same way. The strip says when: as soon as the host has it while this laptop is with the host, or once the link is back, and the club chip counts the take-back until then. Each laptop takes back only contacts it logged itself, the host's own included: a contact another position logged is taken back on that laptop, or, if that laptop is gone, in the club's Cabrillo file before you send it in. Every laptop in the club must run the same Nexus release, because an older one cannot take a contact back: the host turns it away when it joins and says to update it. Removal is not offered on the hosted Remote page or in the Remote client.
 
-**Clear test contacts**, beside the exports on the Contest screen, takes every contact of this running out of the contest log at once, for the contacts you logged as a test before the start. The first click names how many, and a second click within 5 seconds clears them; a contact logged in between cancels it, and nothing is cleared. Each goes as Remove takes one: it waits under **Removed**, where **Restore** puts it back, it leaves the score, the dupe check and every export, and its club-sync number is never handed to another contact. Unlike Remove, Clear test contacts starts the serial numbers again: in a contest that sends a serial, the next contact is 001, after a restart too, and only in such a contest do the button's question, its tooltip and the notice after it say so. A contact you restore afterwards keeps the number it was sent and does not move the numbers on, so a later contact can send that number again. At a club only this laptop's contacts go, and the club drops them on every laptop as it drops a removed one. Clear test contacts is not offered on the hosted Remote page or in the Remote client.
+**Clear test contacts**, beside the exports on the Contest screen, takes every contact of this running out of the contest log at once, for the contacts you logged as a test before the start. The first click names how many, and a second click within 5 seconds clears them; a contact logged in between cancels it, and nothing is cleared. Each goes as Remove takes one: it waits under **Removed**, where **Restore** puts it back, it leaves the score, the dupe check and every export, and its club-sync number is never handed to another contact. Unlike Remove, Clear test contacts starts the serial numbers again: in a contest that sends a serial, the next contact is 001, after a restart too, and only in such a contest do the button's question, its tooltip and the notice after it say so. A contact you restore afterward keeps the number it was sent and does not move the numbers on, so a later contact can send that number again. At a club only this laptop's contacts go, and the club drops them on every laptop as it drops a removed one. Clear test contacts is not offered on the hosted Remote page or in the Remote client.
 
 Remember that most sponsors check logs against each other: if the other station logged you, a contact you remove becomes a not-in-log for them. When in doubt, keep it.
 
@@ -507,7 +507,7 @@ From then on:
 *The club section on a joined position's Contest screen, Nexus 1.26.0-beta.7, with made-up
 calls. The chip beside **Club** is the sync state, the event and host are named next to it, and
 the club totals sit on the right beside **⧉ Pop out board**. The grid places each position on
-its band and mode; each row below it is one operating position, and the greyed **GOTA** row carries a ⚠ because the host has not heard from
+its band and mode; each row below it is one operating position, and the grayed **GOTA** row carries a ⚠ because the host has not heard from
 it inside the stale line. **This is fixture state, not two instances that actually synced** —
 no second Nexus was running, so the picture shows what the board looks like, not evidence that
 a club sync worked.*
@@ -527,14 +527,14 @@ a club sync worked.*
   worked, so everyone sees what the club still needs: a county, state or
   section another position logs turns green with a ✓ on the host's board and
   on every other laptop's within a second, and this laptop's own are marked ⌂
-  in the colour its name has in the grid below, with a legend over the board
+  in the color its name has in the grid below, with a legend over the board
   and both counts ("34/102 worked · 12 on this laptop"). A laptop or host on an
   earlier release shows only its own, as before.
 - A live **band board** shows where every position is (band, mode, operator,
   rate), stale-marked the moment one goes quiet; a position the host removes
   reads **Removed** after its name on every laptop's board within a heartbeat
   (5 seconds). Above it a grid puts each
-  position's name in the cell of its band and mode, coloured on the host by its
+  position's name in the cell of its band and mode, colored on the host by its
   link (green Connected, amber Reconnecting, red Lost), so a band and mode
   nobody is on is an empty cell. It has its own **Club Board**
   button in the left rail under Contest, and its own window — one click, on a
@@ -678,7 +678,7 @@ on the Contest screen. Under **Your contests**, press **Build your own…** and 
    and the points a CW, phone or digital contact is worth. There are no multipliers: the score is the
    points of every contact added up. When the exchange has a 6-character grid, you can instead **score one point per km between the locators, plus one**,
    the IARU Region 1 VHF rule (the distance between the
-   centres of the two locator squares, truncated to whole km, plus one; a contact in your own square
+   centers of the two locator squares, truncated to whole km, plus one; a contact in your own square
    scores 1; a 4-character locator received counts as its `MM` square). A 4-character grid exchange
    does not offer it: the rule measures between 6-character locators. That is how the EU VHF contests and
    the monthly activity days score. The rule's locator multiplier for the 50 and 70 MHz MGM contests
@@ -687,7 +687,7 @@ on the Contest screen. Under **Your contests**, press **Build your own…** and 
    the contest from being saved, what it is. **Save contest** installs it and picks it; the usual
    setup steps follow, then Start.
 
-Next stays greyed while a box the step needs is empty, and the line above the buttons says which.
+Next stays grayed while a box the step needs is empty, and the line above the buttons says which.
 
 **Your age, name or text** is typed on the setup's exchange step, or in Settings ▸ Contests ▸ Your
 station data while the contest is picked, as one word of letters, digits and `/`. It is kept on this
@@ -872,7 +872,7 @@ tells you where the file is.
 - **You can't tell the Field Day log which band a contact was on** — it records
   a band per contact, but always the one the radio is on at the moment you type
   the entry; nothing lets you name a different one. Log as you work, not
-  afterwards.
+  afterward.
 
 ## Related guides
 

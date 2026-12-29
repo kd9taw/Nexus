@@ -9,7 +9,7 @@ rigs don't — an FT-857, an FT-818, an IC-7100 or a Xiegu G90 needs an outboard
 box that provides the sound card and the keying line. That box is what this page
 is about.
 
-An interface is **a cable, not a radio**. Nexus recognises the ones that name
+An interface is **a cable, not a radio**. Nexus recognizes the ones that name
 themselves, but it will never guess which rig is on the other end — you still
 pick your **Rig Model** yourself.
 
@@ -60,7 +60,7 @@ and it follows the radio you switch to.
 West Mountain's family spans both shapes. A PTT-only box (Plug & Play) provides
 a keying port and no CAT — set **PTT Method** to `RTS` and leave Rig Model
 unset if the radio has no CAT of its own. A model that also carries CAT follows
-whichever of the two layouts above matches your cabling. Nexus recognises a
+whichever of the two layouts above matches your cabling. Nexus recognizes a
 RIGblaster by name but deliberately does **not** pre-fill the port question,
 because guessing it wrong keys the wrong thing.
 
@@ -69,7 +69,7 @@ because guessing it wrong keys the wrong thing.
 ## Detect my radio
 
 **Detect my radio** reads your USB devices and fills what it can. For a
-recognised interface it names the cable, pre-fills `RTS`, and pairs the sound
+recognized interface it names the cable, pre-fills `RTS`, and pairs the sound
 device — a Digirig enumerates on Windows as *USB PnP Sound Device*, which is why
 it used to pair nothing at all.
 

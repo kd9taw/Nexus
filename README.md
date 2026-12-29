@@ -63,7 +63,7 @@ WSJT-X muscle memory works unchanged inside a UI built this decade.
   as their **actual APRS symbol** rather than identical dots: cars, trucks, bicycles and people,
   weather stations, digipeaters and iGates, campsites, balloons, boats and aircraft, with vehicles
   under way pointing their heading and an operator's overlay character (the `I` on a full iGate, the
-  `R` on a receive-only one, a digipeater's hop count) drawn on top. Colour says what a station *is*,
+  `R` on a receive-only one, a digipeater's hop count) drawn on top. Color says what a station *is*,
   and the ring around it says how it reached you: solid for your own RF, doubled when you heard it
   both ways, dashed and dimmed for internet-only. **Click any station** for a detail card with what
   the symbol means in words, per-source ages kept separate ("your receiver decoded this 4 min ago;
@@ -87,7 +87,7 @@ WSJT-X muscle memory works unchanged inside a UI built this decade.
   callsigns that come through from anywhere, and read-only access that needs no passcode. It doubles
   as a diagnostic: internet stations arriving while your RF chip stays silent tells you the fault is
   in the radio chain rather than the app. You can also run a **receive-only iGate** and contribute
-  what your own antenna hears to the global map. Nexus honours every rule the network asks of an
+  what your own antenna hears to the global map. Nexus honors every rule the network asks of an
   iGate (never re-gates an internet packet, respects `NOGATE` and `RFONLY`, suppresses duplicates,
   caps its own upload rate) and **never gates the other way**, because that direction means a radio
   keying up unattended.
@@ -141,8 +141,8 @@ WSJT-X muscle memory works unchanged inside a UI built this decade.
   ask "how many real 2 m openings this month, and did I catch them?"
 - **🛰️ Satellites and DXpeditions.** Pass schedules, polar plots, Doppler, favorites, true 3-D
   orbits at real altitude with footprint rings, and **rotor auto-track through a pass**. A
-  DXpedition month calendar where each operation is a single coloured bar across the days it is on
-  the air, carrying its announced bands low-first, with the modelled best band and time for each,
+  DXpedition month calendar where each operation is a single colored bar across the days it is on
+  the air, carrying its announced bands low-first, with the modeled best band and time for each,
   wake-me alarms, and one click through to the team's own page (or the callsign's QRZ page when
   there isn't one).
 - **🏞️ POTA, SOTA and Field Day.** Live activator spots with **NEW PARK** and **BAND OPEN** badges
@@ -150,7 +150,7 @@ WSJT-X muscle memory works unchanged inside a UI built this decade.
   (per-mode points, dupes per band *per mode*, legal power tiers, live bonus checklist), a
   worked-sections board for all 85 sections, submittable Cabrillo 3.0, and every contact pushed in
   real time to the club's **N3FJP** master log over its official TCP API and broadcast as native
-  **N1MM+** `<contactinfo>` datagrams. The event log is journalled, so a mid-event crash comes back
+  **N1MM+** `<contactinfo>` datagrams. The event log is journaled, so a mid-event crash comes back
   with your log intact.
 - **♿ Accessibility that is always on.** Screen-reader support for JAWS and NVDA with no
   "accessibility mode" to enable and nothing changed for sighted users: the QSO sequencer is
@@ -160,7 +160,7 @@ WSJT-X muscle memory works unchanged inside a UI built this decade.
   per-cycle decode tick are there for operating by ear.
 - **🔌 Zero-config setup, with a real transmit lockout.** Plug in the radio and click **Detect my
   radio**: Nexus reads the USB descriptors, matches the rig model, pairs the audio CODEC, and links
-  the one driver you need if it's missing. Digirig and RIGblaster interfaces are recognised by name.
+  the one driver you need if it's missing. Digirig and RIGblaster interfaces are recognized by name.
   Hamlib ships inside every installer. A goal-driven first-run wizard shapes the app to you, and your
   declared license class becomes a real Part 97 transmit lockout, a software guard in **every** TX
   path. Launching Nexus opens the rig **read-only** and commands nothing until you act, so a radio
@@ -210,7 +210,7 @@ rig's real panadapter, and seven more modes without launching anything else.
 
 **The DX chaser.** ATNO / new-band / new-mode / new-zone ranking across **all** bands
 simultaneously rather than just the one you're tuned to, DXpedition tracking with workable-now
-cards and modelled windows, cluster split comments ("UP 2") parsed and applied to the rig at click
+cards and modeled windows, cluster split comments ("UP 2") parsed and applied to the rig at click
 time, Pounce on the skimmer feed, Honor Roll math, and confirmation diagnostics that explain
 exactly why a QSO isn't credited yet, with a one-click fix where one exists.
 
@@ -513,7 +513,7 @@ Nexus is **free software under the [GNU GPL v3](COPYING)** (GPL-3.0-only).
 - **[AD1C Country Files](https://www.country-files.com/)** (MIT) — **Jim Reisert AD1C**. `cty.dat`
   maps callsigns to DXCC entities and CQ/ITU zones for the awards, the map and the Needed board
   (see **[NOTICE](NOTICE)**).
-- **[IOTA](https://www.iota-world.org/)** — **RSGB and IOTA Ltd**. Data of the IOTA programme: the
+- **[IOTA](https://www.iota-world.org/)** — **RSGB and IOTA Ltd**. Data of the IOTA program: the
   island-group list ships in the installer with IOTA Ltd's permission, and the islands list is used
   with written permission from IOTA Ltd and the RSGB (neither is in this repository). They name the
   group beside an IOTA reference and list a group's islands for you to pick from when you log; Nexus

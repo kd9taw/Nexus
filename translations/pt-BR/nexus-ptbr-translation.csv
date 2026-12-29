@@ -2560,7 +2560,7 @@
 "4","settings.waterfallScopes.ft.label","FT8 and FT4","","FT4 | FT8","Short label on: Settings ▸ Appearance ▸ Waterfall & scopes: the FT waterfall's own palette picker."
 "4","settings.waterfallScopes.ft.hint","The FT waterfall keeps a palette of its own.","","",""
 "4","settings.mapGlobe.legend","Map & globe","","","Section heading on: Settings ▸ Appearance: the Logbook's globe and the Conditions map."
-"4","settings.mapGlobe.note","The Conditions map’s view (globe, flat or beam), its layers and its colours are chosen on the map itself, and Conditions keeps a separate set for each activity you pick there.","","","Globe, flat and beam are the map's view choices (map.projection.globe.label, map.projection.world.label, map.projection.beam.label): use the same words."
+"4","settings.mapGlobe.note","The Conditions map’s view (globe, flat or beam), its layers and its colors are chosen on the map itself, and Conditions keeps a separate set for each activity you pick there.","","","Globe, flat and beam are the map's view choices (map.projection.globe.label, map.projection.world.label, map.projection.beam.label): use the same words."
 "4","settings.performance.legend","Performance","","","Section heading on: Settings ▸ Appearance."
 "4","settings.performance.motion.label","Motion","","","Short label on: Settings ▸ Appearance ▸ Performance: whether the screen animates (fades, pulses)."
 "4","settings.performance.motion.system","Follow the computer","","","Short control on: Settings ▸ Appearance ▸ Performance ▸ Motion: use the computer's own reduce-motion setting."

@@ -37,7 +37,7 @@ describe('the JS8 lists, marks and sounds in Settings', () => {
   it('reads a list as JS8Call does — comma separated, trimmed, upper-cased — and a mark as typed', () => {
     expect(parseJs8Words(' w1aw, ,K1abc ')).toEqual(['W1AW', 'K1ABC'])
     const { setList, setMark } = mount({ js8RxBlocklist: ['N0BAD'], js8Eot: '♢' })
-    fireEvent.change(screen.getByLabelText('Highlight these words or callsigns (primary colour)'), { target: { value: 'net, k1abc' } })
+    fireEvent.change(screen.getByLabelText('Highlight these words or callsigns (primary color)'), { target: { value: 'net, k1abc' } })
     expect(setList).toHaveBeenCalledWith('js8HighlightPrimary', ['NET', 'K1ABC'])
     fireEvent.change(screen.getByLabelText('End of transmission mark'), { target: { value: '#' } })
     expect(setMark).toHaveBeenCalledWith('js8Eot', '#')

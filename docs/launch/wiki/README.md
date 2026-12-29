@@ -34,9 +34,8 @@ exactly until the next regeneration.
 
 The generator only does the mechanical things: it drops the screenshot markers,
 turns docs-relative links into wiki page names or absolute GitHub URLs, points the
-download at GitHub Releases (the docs point at SourceForge), applies the wiki's
-en-GB spellings, condenses the heading time estimates, and swaps in each page's own
-nav block. It rewrites no prose. The transforms are keyed on exact source text and
+download at GitHub Releases (the docs point at SourceForge), condenses the heading
+time estimates, and swaps in each page's own nav block. It rewrites no prose. The transforms are keyed on exact source text and
 the run **fails loudly** if a key stops matching, so a source rewrite cannot quietly
 produce a page with a transform missing.
 

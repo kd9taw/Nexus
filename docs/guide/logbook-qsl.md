@@ -72,7 +72,7 @@ it comes back at the next start.
 ### The table
 
 Each row is one QSO. A click on a header sorts by that column, and a second click turns the
-order round; Shift-click a header to add it as the next sort key. **Date (UTC)** and
+order around; Shift-click a header to add it as the next sort key. **Date (UTC)** and
 **Time (UTC)** are two columns that sort on the same moment.
 
 - **Call, band, frequency, mode, date, time, reports** — the contact itself.
@@ -80,7 +80,7 @@ order round; Shift-click a header to add it as the next sort key. **Date (UTC)**
   from its callsign, with its flag where the column has room for one. Click it to
   [set it by hand](#set-a-contacts-country-by-hand). A few entities show no flag: the disputed
   ones (Western Sahara, Spratly Islands, Scarborough Reef, Pratas Island and the Chagos Islands),
-  the Antarctic ones, and those that are no country (the ITU, the Vienna centre and the Order of
+  the Antarctic ones, and those that are no country (the ITU, the Vienna center and the Order of
   Malta). Nor does a contact whose country is not certain: a `/MM` or `/AM` station, one whose callsign
   places it nowhere, and, unless it was logged with a DXCC number, a call whose suffix does not say
   where it is (`/R`, `/4`) or with more than one slash.
@@ -120,7 +120,7 @@ as a grid:
 | **C** | Club Log |
 | **P** | Paper QSL card |
 
-The colour of a letter is its state, and the **QSL key** at the right of the summary line
+The color of a letter is its state, and the **QSL key** at the right of the summary line
 names each one:
 
 - **Confirmed** (green) — that service confirmed the contact, or for **P**, you marked the
@@ -255,7 +255,7 @@ carries:
   A index and solar flux (K_INDEX, A_INDEX, SFI), and nothing when the latest reading is more
   than 3 hours old.
 - **The path it took**, when the Path card had worked out the path to that station within six
-  hours of the contact: whether the signal most likely went the short or the long way round,
+  hours of the contact: whether the signal most likely went the short or the long way around,
   how sure, and why. Nexus keeps this in your own log and its exports only; no service is sent
   it. Nexus never fills in the antenna heading or antenna path (ANT_AZ, ANT_PATH) itself; set
   ANT_PATH yourself on the contact card when you know it. A contact that did not go by the
@@ -306,7 +306,7 @@ The date and time boxes take UTC, and a blank time stamps the contact now. The d
 the order **Settings ▸ Look ▸ Workspace ▸ Date format** says, which the empty box shows:
 DD-MM-YYYY, MM-DD-YYYY, or YYYY-MM-DD with ISO and Automatic. 03-04-2026 is 3 April in the first
 and 4 March in the second; a date with the year first is taken in all of them, and one that does not exist in
-the chosen order is refused, never turned round. Once a time is
+the chosen order is refused, never turned around. Once a time is
 typed, a line under the box reads the same moment on this computer's clock. **End (UTC)** is
 when the contact ended (ADIF TIME_OFF).
 
@@ -382,7 +382,7 @@ or a Cabrillo contest log, and shows what the file holds before anything is writ
 records, their range of dates, how many are new and how many are already in your log, and any
 problems it found. **Import** adds the new contacts and brings the confirmations and award
 credits the file carries onto the ones you already hold; **Import new only** leaves the
-contacts already in your log exactly as they are. Afterwards a report accounts for every
+contacts already in your log exactly as they are. Afterward a report accounts for every
 field of the file, and the notice offers **Undo**.
 
 ### Upload to LoTW
@@ -507,7 +507,7 @@ and marks the cards sent only when you say they did.
 Earlier versions of Nexus copied the sender's own "QSL sent, electronic" mark
 from each eQSL card onto your contact. While any contact still holds such a
 mark, **Sync** shows **Check eQSL sent marks** with how many. Untick any you
-set yourself in another program, press **Clear**, and the notice afterwards
+set yourself in another program, press **Clear**, and the notice afterward
 offers **Undo**. A mark you set in Nexus carries a date and is never listed.
 
 ### Mark a paper QSL card received
@@ -524,8 +524,8 @@ A notice confirms it ("QSL card recorded for EA4XYZ") and the contact's **P** tu
 ![A contact's ⋯ menu with QSL open, and Card received highlighted.](../img/manual/logbook-qsl-menu.webp)
 *Row **⋯** ▸ **QSL** ▸ **Card received**, in Nexus 1.26.0-beta.7.*
 
-![The same row afterwards: the P among its QSL letters is green.](../img/manual/logbook-card-received.webp)
-*Afterwards, in Nexus 1.26.0-beta.7: the contact's **P** is green, and its card says "Paper card received (award-eligible)".*
+![The same row afterward: the P among its QSL letters is green.](../img/manual/logbook-card-received.webp)
+*Afterward, in Nexus 1.26.0-beta.7: the contact's **P** is green, and its card says "Paper card received (award-eligible)".*
 
 **A card you mark received counts toward your awards exactly as a LoTW confirmation does**,
 straight away. The contact becomes award-confirmed, so its entity counts as confirmed for
@@ -590,7 +590,7 @@ remove it there too.
 explains, contact by contact, why award credit hasn't landed yet — no
 upload sent, waiting on the partner, a date mismatch — with one-click fixes where
 they exist. Reconciliation tolerates ±1 day of midnight skew and matches by
-mode-class, so an FT4-vs-FT8 labelling difference doesn't orphan a confirmation.
+mode-class, so an FT4-vs-FT8 labeling difference doesn't orphan a confirmation.
 
 In the Logbook itself, the **Unconfirmed only** chip lists the contacts still waiting, and
 **Filters ▸ Award need** narrows them to the ones whose confirmation would add credit to an
@@ -612,7 +612,7 @@ anywhere.
   **Keep deleted contacts for (days)** in
   [Settings ▸ Logbook ▸ Deleted contacts](settings-reference.md#deleted-contacts).
 - **Purge log** deletes every contact in the local logbook. It asks you to type a word
-  first, and the notice afterwards offers **Undo**.
+  first, and the notice afterward offers **Undo**.
 
 ## How uploads flow
 
@@ -657,16 +657,16 @@ from the **last round trip**, never from whether a credential exists — a
 revoked ClubLog app-password or a rotated QRZ key used to sit green forever
 because the secret had not stopped existing. The row says one of seven things:
 
-- **no credential** (grey) — nothing configured. There is nothing to be
+- **no credential** (gray) — nothing configured. There is nothing to be
   healthy about.
 - **paused — auth failed, fix credentials** (red) — a kill-switch is holding
   every upload back. Fix the credential, then clear it.
 - **failing** (red) — the last thing that happened was a failure. A second
   line gives the service's own words and how long ago: "failed 10m ago — …".
-- **auto-upload off** (grey) — it can upload; you turned it off.
+- **auto-upload off** (gray) — it can upload; you turned it off.
 - **working** (green) — an upload got through and nothing has failed since.
   The second line reads "last upload 3h ago".
-- **lookup only** (grey) — it never uploads, so it cannot be behind. This is
+- **lookup only** (gray) — it never uploads, so it cannot be behind. This is
   what QRZ lookup and HamQTH read.
 - **stored — not verified yet** (amber) — configured, on, and never once
   exercised. **This is not a problem and it is not a pass.** No news is no

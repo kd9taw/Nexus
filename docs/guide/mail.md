@@ -3,7 +3,7 @@
 > **Mail is hidden for now.** Winlink's production server refuses client software it has
 > not registered, and it refuses Nexus, so Mail cannot get or send mail for anyone. Nexus
 > hides the screen until that is resolved: Mail is not in Settings ▸ Nexus itself ▸ Features, and
-> **Networks** in the bar stays greyed, even if you had turned Mail on. Mail you have saved,
+> **Networks** in the bar stays grayed, even if you had turned Mail on. Mail you have saved,
 > and your Winlink password in this computer's keychain, are kept as they are. The rest of
 > this page describes the screen as it was before it was hidden.
 
@@ -20,7 +20,7 @@ Nexus works with the Winlink system but is not affiliated with or endorsed by Wi
 or the Amateur Radio Safety Foundation (ARSFI).
 
 Mail ships off. Once it returns, turn it on in [Settings ▸ Nexus itself ▸ Features](settings-reference.md#features),
-and **Networks** in the bar across the top opens it. Until then Networks stays greyed.
+and **Networks** in the bar across the top opens it. Until then Networks stays grayed.
 
 ## Set up your account
 

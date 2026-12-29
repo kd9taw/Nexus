@@ -214,7 +214,7 @@ export function azimuthTitle(
 ): string {
   const mag = magnetic != null ? ` · ${magnetic}° magnetic (WMM)` : ''
   if (!az.approx) return `${az.deg}° true, short path${mag}`
-  const where = entity ? `the centre of ${entity}` : 'the centre of its DXCC entity'
+  const where = entity ? `the center of ${entity}` : 'the center of its DXCC entity'
   return `~${az.deg}° true, short path${mag} — to ${where}, not to this station (no grid heard), so it is a rough heading only`
 }
 
