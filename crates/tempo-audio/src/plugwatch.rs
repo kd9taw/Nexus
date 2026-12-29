@@ -318,12 +318,13 @@ mod tests {
     #[cfg(all(target_os = "linux", feature = "serial"))]
     #[test]
     fn nothing_in_dev_is_opened_from_the_notice_to_the_list() {
-        let opened = |f: &mut dyn FnMut()| -> Vec<String> {
+        let opened = |dir: &std::path::Path, f: &mut dyn FnMut()| -> Vec<String> {
+            let dir = std::ffi::CString::new(dir.to_str().unwrap()).unwrap();
             // SAFETY: an inotify descriptor owned here and closed before returning; `read` writes
             // at most `buf.len()` bytes, and each event is read within what it wrote.
             unsafe {
                 let fd = libc::inotify_init1(libc::IN_NONBLOCK | libc::IN_CLOEXEC);
-                assert!(libc::inotify_add_watch(fd, c"/dev".as_ptr(), libc::IN_OPEN) >= 0);
+                assert!(libc::inotify_add_watch(fd, dir.as_ptr(), libc::IN_OPEN) >= 0);
                 f();
                 let mut buf = vec![0u8; 1 << 16];
                 let n = libc::read(fd, buf.as_mut_ptr().cast(), buf.len()).max(0) as usize;
@@ -341,10 +342,11 @@ mod tests {
                 names
             }
         };
-        let control = opened(&mut || drop(std::fs::File::open("/dev/zero").unwrap()));
+        let dev = std::path::Path::new("/dev");
+        let control = opened(dev, &mut || drop(std::fs::File::open("/dev/zero").unwrap()));
         assert!(control.contains(&"zero".to_string()), "an open is seen");
         let mut notices = [PlugNotice::new(), PlugNotice::from(None)];
-        let mine = opened(&mut || {
+        let mine = opened(dev, &mut || {
             for n in &mut notices {
                 n.wait(Some(Duration::from_millis(5)));
             }
@@ -355,6 +357,28 @@ mod tests {
         });
         let ports: Vec<_> = mine.iter().filter(|n| n.starts_with("tty")).collect();
         assert!(ports.is_empty(), "{ports:?}");
+
+        // A port this user may not open is refused, and the kernel does not report that try. So the
+        // same over names anybody may open.
+        let dir = tempfile_dir("open");
+        std::fs::write(dir.join("ttyUSB0"), "").unwrap();
+        let mut told = system::Notice::on(&dir).expect("inotify");
+        let mine = opened(&dir, &mut || {
+            std::fs::write(dir.join("ttyUSB1"), "").unwrap();
+            told.wait(Some(Duration::from_millis(5)));
+            assert_eq!(names_in(&dir).len(), 2);
+        });
+        assert_eq!(
+            mine.iter().filter(|n| *n == "ttyUSB0").count(),
+            0,
+            "{mine:?}"
+        );
+        assert_eq!(
+            mine.iter().filter(|n| *n == "ttyUSB1").count(),
+            1,
+            "the write above"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// What the slow look costs, for the record: `cargo test ... -- --ignored --nocapture`.
