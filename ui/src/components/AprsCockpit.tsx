@@ -1783,7 +1783,7 @@ export function AprsCockpit({
           <tbody>
             {rows.map(({ st, dist, brg }) => (
               // Selecting here selects on the map and vice versa — one selection,
-              // two views of it. Clicking the same row again clears it.
+              // two views of it. Clicking the same row again clears it, or brings its card back from behind a tab.
               <tr
                 key={st.call}
                 className={selected === st.call ? 'sel' : undefined}
@@ -1792,7 +1792,7 @@ export function AprsCockpit({
                 style={{
                   opacity: ageFade(st.lastHeardUnix, now, roster.fadeAfterMin, roster.ttlMin),
                 }}
-                onClick={() => (selected === st.call ? setSelected(null) : pickStation(st.call))}
+                onClick={() => (selected === st.call && !tabInBack(cardRef.current) ? setSelected(null) : pickStation(st.call))}
                 title={
                   st.lat != null && st.lon != null
                     ? t('aprs.row.title.highlight', { call: st.call })

@@ -816,6 +816,11 @@ describe('the Inbox is JS8Call’s message panel', () => {
       state.current = { ...f }
       await poll()
       expect(front()).toEqual(['Stations'])
+      // Another station's ask shows that station's messages.
+      r.rerender(<Framed ask={{ call: 'W0IND', seq: 2 }} />)
+      await poll()
+      expect(front()).toEqual(['Inbox'])
+      expect(station()).toBe('W0IND')
     })
   })
 })

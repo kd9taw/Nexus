@@ -95,23 +95,30 @@ describe('a station clicked brings its card in front of the tab before it', () =
       fireEvent.click(row('W9CAR-9'))
       expect(front()).toBe('Station card')
       expect(cardOnScreen()).toBe('W9CAR-9')
+      // Another station's click shows that station's card.
+      fireEvent.click(row('W9FIX'))
+      expect(cardOnScreen()).toBe('W9FIX')
     })
 
-  it('from the map', async () => {
+  it('from the map, and again for the same station once the operator has turned back', async () => {
     await mount('md', 1366)
-    fireEvent.click(tab('Messages'))
-    fireEvent.click(screen.getByText('on the map'))
-    expect(front()).toBe('Station card')
-    expect(cardOnScreen()).toBe('W9CAR-9')
+    for (let i = 0; i < 2; i++) {
+      fireEvent.click(tab('Messages'))
+      fireEvent.click(screen.getByText('on the map'))
+      expect(front()).toBe('Station card')
+      expect(cardOnScreen()).toBe('W9CAR-9')
+    }
   })
 
-  it('a second click on the row, which puts the station away, leaves the tab where the operator turned it', async () => {
+  it('a second click on the row brings the card back from behind Messages, and puts the station away where the card is on screen', async () => {
     await mount('md', 1366)
     fireEvent.click(row('W9CAR-9'))
     fireEvent.click(tab('Messages'))
     fireEvent.click(row('W9CAR-9'))
+    expect(cardOnScreen()).toBe('W9CAR-9')
+    fireEvent.click(row('W9CAR-9'))
     expect(row('W9CAR-9').className).not.toContain('sel')
-    expect(front()).toBe('Messages')
+    expect(cardOnScreen()).toBeNull()
   })
 })
 
