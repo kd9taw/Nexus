@@ -1324,7 +1324,8 @@ pub struct Rig {
     hamlib_model: u32,
     /// The connection last asked which radio answers on it ([`Self::know_the_radio`]), by its number
     /// ([`Self::connection_drops`]). `u64::MAX`: none yet, ask each new one, as for a rigctld on this
-    /// computer, started by Nexus or shared. `None`: this link is never asked.
+    /// computer, started by Nexus or shared (not shared for an SDR program's profile). `None`: this
+    /// link is never asked.
     pub(crate) radio_asked: Option<u64>,
     /// Whether this radio's repeater tone is switched by `U TONE`, apart from its frequency
     /// ([`Self::learn_tone_switch`]). `None` = not known yet.
@@ -2229,9 +2230,10 @@ impl Rig {
     /// radio's gets nothing and is let go of; the next command opens, and asks, anew.
     ///
     /// Asked in the extended form, whose `RPRT` ends the answer (the plain one has no end to wait
-    /// for). ⛔ ONLY AN ANSWER THAT NAMES ANOTHER RADIO REFUSES. A rigctld answers this without its
-    /// radio, but not while another client's command is at work. Unanswered in a key's own deadline,
-    /// a command fails as it would have itself, and a `key` goes on, for the over's sake; the
+    /// for). ⛔ ONLY AN ANSWER THAT NAMES ANOTHER RADIO REFUSES. A rigctld that has opened its radio
+    /// answers this without asking it, but not while another client's command is at work, nor while
+    /// it cannot open the radio (switched off, port gone). Unanswered in a key's own deadline, a
+    /// command fails as it would have itself, and a `key` goes on, for the over's sake; the
     /// connection opened next is not asked, so a server that never answers this still works.
     fn know_the_radio(&mut self, key: bool) -> std::io::Result<()> {
         let before = self.connection_drops;

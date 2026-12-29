@@ -2291,8 +2291,9 @@ pub fn civ_addr_args(civ_addr: Option<u8>) -> Vec<String> {
 
 /// `Err`, with the operator's words, when somebody already listens on `port`, where Nexus is about
 /// to start its own rigctld. ⛔ A second rigctld there does not always fail: Hamlib's asks to share
-/// the port, two of them then both listen, and each new connection reaches one or the other by
-/// chance, a key for this radio included.
+/// the port, two of them then both listen, and a connection can reach the other one, a key for this
+/// radio included: by chance on Linux; on Windows the one listening on 127.0.0.1 first got every
+/// connection (measured with Hamlib 4.7.1).
 ///
 /// Asked by connecting, not by binding: a port Nexus's own last rigctld has just left (TIME_WAIT)
 /// has no listener and is free. A listener on this computer takes a connection at once, so the

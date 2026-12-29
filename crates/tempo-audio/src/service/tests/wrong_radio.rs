@@ -1,6 +1,7 @@
 //! ⛔ NEXUS NEVER KEYS ANOTHER PROGRAM'S RADIO. A CAT port can change hands while Nexus runs: the
 //! rigctld it shared ends and one for another radio takes the port, its own rigctld ends and another
-//! program is quicker, or two listen there at once and each new connection reaches one by chance.
+//! program is quicker, or two listen there at once and a connection reaches the other one (by chance
+//! on Linux; on Windows the one listening on 127.0.0.1 first got them all).
 //! Each new connection is asked which model answers before anything but a release goes out on it
 //! (`Rig::know_the_radio`), and Nexus starts no rigctld beside a listener
 //! (`rigctld_proc::port_must_be_free`).
@@ -445,5 +446,52 @@ fn a_port_just_let_go_of_is_free() {
             "{n}: taken"
         );
         a.go(); // the server's side closes first
+    }
+}
+
+/// An SDR program behind a shared rigctld run as another model, a TS-2000 most often: the open lets
+/// such a profile share it, so no later question may take it away.
+#[test]
+fn a_software_profile_shares_a_rigctld_of_another_model() {
+    for want in [5, 7, 2036, 2040, 2048, 2051, 2054, 2056, 23005] {
+        let a = Peer::on(0, 2014);
+        let mut t = cat_transport(a.port, None);
+        t.rig_model = want;
+        let (mut rig, _, probe) = open_rig(&t, true);
+        assert_eq!(probe.ok, Some(true), "{want}: {}", probe.detail);
+        rig.reconnect_for_test();
+        rig.ptt(true).expect("keyed");
+        rig.ptt(false).unwrap();
+        assert_eq!(a.keys(), (1, 1), "{want}");
+    }
+}
+
+/// …and that door is theirs alone: a radio's own model, the numbers beside theirs among them, is
+/// refused a rigctld of another one, at the open and on a later connection.
+#[test]
+fn a_radio_is_still_refused_a_shared_rigctld_of_another_model() {
+    for want in [1035, 2014, 2037, 2041, 2050, 2057, OURS] {
+        let other = if want == 2014 { OTHER } else { 2014 };
+        let mut t = cat_transport(0, None);
+        t.rig_model = want;
+
+        let b = Peer::on(0, other);
+        t.rigctld_port = b.port;
+        let (rig, _, probe) = open_rig(&t, true);
+        assert!(!rig.has_control(), "{want}: shared at the open");
+        assert_eq!(probe.ok, Some(false), "{want}: {}", probe.detail);
+        b.go();
+
+        let a = Peer::on(0, want);
+        t.rigctld_port = a.port;
+        let (mut rig, _, probe) = open_rig(&t, true);
+        assert_eq!(probe.ok, Some(true), "premise, {want}: {}", probe.detail);
+        a.go();
+        let b = Peer::on(t.rigctld_port, other);
+        rig.reconnect_for_test();
+        let e = rig.ptt(true).expect_err("kept back");
+        let said = format!("is serving Hamlib model {other}, but this radio is model {want}");
+        assert!(e.to_string().contains(&said), "{e}");
+        assert_eq!(b.keys(), (0, 0), "{want}: ANOTHER RADIO WAS KEYED");
     }
 }

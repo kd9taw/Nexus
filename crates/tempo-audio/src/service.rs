@@ -4385,10 +4385,9 @@ fn open_read_only(
     // port, because `probe_rigctld` can only tell that a RIGCTLD is listening (it reads the reply
     // now — see `classify_probe_reply`), never WHICH radio that daemon serves; coexisting onto
     // another radio's daemon is the dual-radio crossed-CAT bug (a monitor
-    // reading + commanding the wrong rig). If the port is already taken, our spawned rigctld can't
-    // bind and exits immediately → `is_alive()` is false → we report DISCONNECTED (fail safe) instead
-    // of connecting to the foreign daemon. Distinct ports (validated on every save) make this the
-    // normal, clean path.
+    // reading + commanding the wrong rig). If the port is already taken, none is started
+    // (`port_must_be_free`) and we report DISCONNECTED (fail safe) instead of connecting to the
+    // foreign daemon. Distinct ports (validated on every save) make this the normal, clean path.
     let addr = format!("127.0.0.1:{}", t.rigctld_port);
     let (target, network) = if t.is_network() {
         (t.rig_addr.as_str(), true)
@@ -30628,7 +30627,10 @@ fn open_cat(
             }
             // Auto-coexist: connect THROUGH it instead of fighting for the serial port.
             let mut rig = Rig::with_control(Some(addr.clone()), ptt_mode);
-            rig.radio_asked = Some(u64::MAX); // asked at each new connection
+            // Asked at each new connection, but for a profile `foreign_daemon_refusal` exempts:
+            // a rigctld run as a TS-2000 in front of Thetis or SDR Console is that program's radio.
+            rig.radio_asked =
+                (!crate::rigmodels::is_software_cat_profile(t.rig_model)).then_some(u64::MAX);
             rig.set_slow_transport(t.is_network() || t.is_slow_serial_link());
             // network chains + slow serial links (Xiegu / vintage Kenwood / any rig ≤ 19200
             // baud) get the long command deadline
