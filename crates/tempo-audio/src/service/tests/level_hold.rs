@@ -3468,3 +3468,114 @@ fn a_picture_stopped_while_the_radio_takes_its_power_is_never_sent() {
         assert_eq!(s.radio().carriers, Vec::<f32>::new(), "{what}");
     }
 }
+
+/// ⛔ A POWER SET BELOW THE LIMIT IS WHAT THE PICTURE GOES OUT ON, also right after voice at 90 %: the last
+/// power read is from before it was set, and by that one the limit went out behind it, before the key.
+#[test]
+fn a_picture_just_after_voice_goes_out_at_the_power_set_for_it() {
+    type By = fn(&mut Engine, f32);
+    let setters: [(&str, By); 3] = [
+        ("SSTV's own power", Engine::set_rf_power_once),
+        ("the slider", Engine::set_rf_power),
+        ("SSTV's own power, the slider held on 90 %", |e, power| {
+            let mut set = e.settings().clone();
+            set.keep_set_power = true;
+            e.apply_settings(set);
+            e.set_rf_power(0.9);
+            e.set_rf_power_once(power);
+        }),
+    ];
+    let mut wrong = Vec::new();
+    for model in [FT991, 1042, 3073] {
+        for (by, set) in setters {
+            for (power, then) in [(0.3, 0.3), (0.5, 0.5), (0.9, 0.5)] {
+                for wait in [0.0, 100.0, 400.0, 800.0] {
+                    let mut s = Scene::for_a_picture(model, 0.9);
+                    set(&mut s.eng(), power);
+                    s.run(wait);
+                    let on = s.picture();
+                    if on != then {
+                        wrong.push(format!("{model}, {by} on {power}, {wait} ms: {on}"));
+                    }
+                    s.none_into_a_key();
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}: {wrong:#?}", wrong.len());
+}
+
+/// …AND SO DO THIRTY IN A ROW, with voice at 90 % between them, turned up in Nexus or at the knob.
+#[test]
+fn thirty_pictures_with_voice_between_go_out_at_sstvs_own_power() {
+    for model in [FT991, 1042, 3073] {
+        let mut s = Scene::for_a_picture(model, 0.9);
+        let mut wrong = Vec::new();
+        for i in 0..30u8 {
+            match i % 3 {
+                0 => {}
+                1 => s.eng().set_rf_power(0.9),
+                _ => s.radio().power = 0.9,
+            }
+            s.run(1_000.0 + f64::from(i % 4) * 500.0);
+            s.eng().set_ptt(true);
+            s.run(500.0);
+            s.eng().set_ptt(false);
+            s.run(100.0 + f64::from(i * 7 % 30) * 50.0);
+            s.eng().set_rf_power_once(0.3);
+            s.run(f64::from(i % 8) * 50.0);
+            let on = s.picture();
+            if on != 0.3 {
+                wrong.push((i, on));
+            }
+        }
+        assert!(wrong.is_empty(), "{model}: {wrong:?}");
+        s.none_into_a_key();
+    }
+}
+
+/// SSTV'S OWN POWER SPEAKS FOR THE PICTURE IT WAS SET FOR: not once the slider was moved, and not for a
+/// later picture sent without one. A radio turned down to 10 % at its knob since stays there.
+#[test]
+fn sstvs_own_power_ends_with_its_picture_and_with_the_slider() {
+    type Since = fn(&mut Scene);
+    let scenes: [(&str, Since); 2] = [
+        ("the slider moved", |s| s.eng().set_rf_power(0.9)),
+        ("its picture sent, then a lower limit", |s| {
+            assert_eq!(s.picture(), 0.5, "premise: on the limit");
+            s.limits(None, Some(0.3));
+        }),
+    ];
+    for (what, since) in scenes {
+        let mut s = Scene::for_a_picture(1042, 0.9);
+        s.eng().set_rf_power_once(0.9);
+        since(&mut s);
+        s.run(3_000.0);
+        s.radio().power = 0.1;
+        s.run(3_000.0);
+        assert_eq!(s.picture(), 0.1, "{what}: {:?}", s.power_writes());
+    }
+}
+
+/// …AND ONLY A POWER THAT WAS SET, AND ONLY FOR A PICTURE: a radio turned up to 90 % at its knob comes down
+/// to the limit, not to the 10 % it was once read on, nor in FT8 to a slider left on 30 %.
+#[test]
+fn a_radio_turned_up_comes_down_to_the_limit_and_no_further() {
+    let mut s = Scene::for_a_picture(1042, 0.9);
+    s.eng().set_rf_power(0.9);
+    s.run(3_000.0);
+    s.radio().power = 0.1;
+    s.run(3_000.0);
+    assert_eq!(s.picture(), 0.1, "premise: turned down at its knob");
+    s.radio().power = 0.9;
+    s.run(3_000.0);
+    assert_eq!(s.picture(), 0.5, "a picture: {:?}", s.power_writes());
+
+    let mut s = Scene::for_a_picture(1042, 0.9);
+    s.eng().set_rf_power(0.3);
+    s.ft8_on_20m();
+    s.run(3_000.0);
+    s.radio().power = 0.9;
+    s.run(3_000.0);
+    assert_eq!(s.on_radio().0, 0.5, "FT8: {:?}", s.power_writes());
+}
