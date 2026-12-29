@@ -15713,9 +15713,11 @@ export const EN = {
   // (see `phoneAdifMode` in PhoneCockpit). Nothing replaces the claim here because the log
   // strip states the mode it will write, in full, three lines below this chip — and unlike a
   // sentence here it stays exact for a rig reporting PKTUSB, which logs as SSB, not PKTUSB.
+  // The TX half was untrue as well: with TX already on a PTT press keys the radio as it stands. It
+  // says "can", because the first over after a start or a band change at the radio does set the mode.
   'phone.rigMismatch.chip': 'rig: {{mode}}',
   'phone.rigMismatch.title':
-    "Your rig is on {{rigMode}}, but Phone is set to {{mode}}. TX uses {{mode}} — turn the rig's mode knob (or re-pick the band) to match.",
+    "Your rig is on {{rigMode}}, but Phone is set to {{mode}}. With TX already on, PTT can transmit in {{rigMode}}. To match them, press the lit mode button here (it sets the rig to {{mode}}) or turn the rig's mode knob.",
   // `{{freq}}` is the split TX dial and `{{step}}` the nudge in kHz — both supplied by the
   // call site, never written here.
   'phone.split.on.title': 'Split ON — TX {{freq}} MHz. Click for simplex.',
@@ -17598,7 +17600,7 @@ export const EN = {
   // `{{rig}}` and `{{believed}}` are mode names, straight through.
   'topbar.rigMode.chip': 'rig: {{mode}}',
   'topbar.rigMode.title':
-    "Your rig is on {{rig}}, but Nexus has {{believed}}. Turn the rig's mode knob (or pick the band in an operating cockpit) to match.",
+    "Your rig is on {{rig}}, but Nexus has {{believed}}. Turn the rig's mode knob to match.",
   'topbar.rxLevel.label': 'RX audio level',
   'topbar.rxLevel.title': 'RX audio level (aim ~30 dB, like WSJT-X)',
   'topbar.recording.title': 'Recording this QSO to a WAV — click to stop',

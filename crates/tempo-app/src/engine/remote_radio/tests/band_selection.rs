@@ -193,3 +193,30 @@ fn band_selection_refuses_invalid_context_and_a_changed_memory_before_commit() {
     assert!(matches!(receipt.outcome(), Outcome::Rejected { .. }));
     assert!(!s.path.exists());
 }
+
+/// The band the radio is on, pressed from a browser: answered as done, with nothing for the radio.
+#[test]
+fn the_band_in_use_is_answered_without_a_word_to_the_radio() {
+    for (mode, name, hz) in [
+        (OperatingMode::Cw, "cw", 14_012_000),
+        (OperatingMode::Phone, "phone", 14_310_000),
+    ] {
+        let mut s = Station::new(mode);
+        s.engine.seed_rig_dial(hz);
+        s.engine.set_cat_status(Some(true), String::new());
+        s.engine.take_immediate_retune();
+        s.sample(hz, &s.engine.rig_mode_effective());
+        let before = serde_json::to_value(s.engine.settings()).unwrap();
+        let receipt = queue(&mut s, "20m", name).unwrap();
+        assert!(
+            matches!(receipt.outcome(), Outcome::Applied { .. }),
+            "{name}"
+        );
+        assert!(s.engine.take_remote_radio().is_none(), "{name}");
+        assert!(!s.engine.take_immediate_retune(), "{name}");
+        assert_eq!(serde_json::to_value(s.engine.settings()).unwrap(), before);
+        // Another band is still a request to the radio.
+        let _receipt = queue(&mut s, "40m", name).unwrap();
+        assert!(s.engine.take_remote_radio().is_some(), "{name}");
+    }
+}

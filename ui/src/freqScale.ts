@@ -10,8 +10,9 @@
 // 
 // WHAT A TICK READS follows the view's convention:
 // - an AUDIO view reads audio hertz (`500`, `1000` …), what the FT waterfall reads. On Phone's
-//   carrier-centred axis that is the pitch a point is heard at, so on LSB the numbers rise to the
-//   left, and the guard band beyond the dial (no audio there) carries no tick. The CW window reads
+//   carrier-centred axis that is the pitch a point is heard at, and on LSB, where the audio lies below
+//   the dial, it carries a minus (`-3000` … `0`), so it rises to the right as the MHz above it do. The
+//   guard band beyond the dial (no audio there) carries no tick. The CW window reads
 //   audio hertz too, the unit its pitch is set in, so the dashed pitch line stands on its own number.
 // - an RF panadapter reads the OFFSET FROM THE DIAL (`-5k` … `0` … `+5k`), as a radio's own scope
 //   does; the absolute MHz stays on PhoneScope's in-picture scale above the strip. With the dial
@@ -100,7 +101,7 @@ export function scopeScaleTicks(axis: AxisKind, lo: number, hi: number, widthPx:
   for (const t of scaleTicks(lo, hi, widthPx, minGapPx)) {
     const audio = sign * t + 0
     // Below 0 Hz there is no audio: the carrier-centred guard band beyond the dial.
-    if (audio >= 0) out.push({ at: t, label: `${audio}` })
+    if (audio >= 0) out.push({ at: t, label: `${sign < 0 ? t : audio}` })
   }
   return out
 }

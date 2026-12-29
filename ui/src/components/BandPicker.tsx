@@ -65,7 +65,8 @@ export function useLicensedBandPick(mode: string, radioId: AppSnapshot['activeRa
  * (pickBand) rather than computing a dial here, so the pick can consult the per-(band, mode)
  * dial memory: the VFO lands on the last dial used on that band in this mode THIS SESSION,
  * and on the START of the licensed segment (CW-segment start in CW, phone-segment start in
- * Phone) when there is none — the same dial this dropdown always sent. Explicit MHz entry
+ * Phone) when there is none — the same dial this dropdown always sent. The band the radio is
+ * already on is left alone, with nothing sent (`Engine::band_pick_stays`). Explicit MHz entry
  * (setFrequency) stays authoritative. Plus a TX-LOCK chip when the current dial/mode is
  * outside privileges (transmit hard-blocked by the engine). Open-mode operators see all bands
  * and never the lock.

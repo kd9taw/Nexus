@@ -31123,6 +31123,7 @@ impl MskEarly {
 #[cfg(test)]
 mod tests {
     mod amp_tx_delay;
+    mod band_button;
     mod bound_monitor;
     mod capture_drain;
     mod civ_coverage;
