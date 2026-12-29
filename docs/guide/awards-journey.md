@@ -57,7 +57,7 @@ required to *see* where you stand:
 - **WAP** (Worked All Provinces): the 13 Canadian provinces and territories, from
   the province logged on a Canadian contact, with the ones still to confirm listed,
 - **WPX** (CQ): distinct prefixes worked and confirmed, by the prefix rule CQ
-  publishes for its WPX programme (<https://www.cqwpx.com/rules/>): a portable
+  publishes for its WPX program (<https://www.cqwpx.com/rules/>): a portable
   designator becomes the prefix (PA/N8BJQ counts PA0), a call with no numeral
   takes a zero after its first two letters, and /P, /M, /MM and the license-class
   suffixes do not count. CQ's award page could not be read when this was built,

@@ -81,7 +81,7 @@ When a program asks for PTT, Nexus checks these guards first. It refuses the key
   your approval;
 - **after a band or radio change**, until you arm transmit again in Nexus (section 5).
 
-The other way round holds too: while a program holds the key, Nexus's own FT8/FT4 run sends no
+The other way around holds too: while a program holds the key, Nexus's own FT8/FT4 run sends no
 over. It stays armed and goes out in its first period after the program lets go.
 
 **Playing a voice memory counts as keying.** A program can ask the radio to play one of its stored

@@ -56,7 +56,7 @@ of in steps. Two named cursors replace the usual RX/TX markers — a green **M**
 the mark tone and an orange **S** at the space tone, drawn from exactly the tone
 pair the demodulator built its filters from, so what you see and what you decode
 can never disagree. The hint above the canvas reads **click nets the decoder and your transmit tones**:
-any click moves the decode centre, and the AFSK tones you
+any click moves the decode center, and the AFSK tones you
 transmit, to that audio frequency (clamped 300–3700 Hz) and drops the demodulator
 for a clean re-acquire. While you transmit the click does nothing and the hint
 reads **tuning held while transmitting**. Palette, view span, the G/Z
@@ -88,7 +88,7 @@ head carries, in order:
   off is itself a stop: the queue is cleared and the rig unkeyed.
 - **The AFC pill**, shown while armed: a signed offset such as `+12 Hz`, gaining
   a 🔒 once the correction has acquired and frozen. It freezes on purpose — a
-  locked decoder that keeps tracking walks onto a stronger neighbour mid-QSO.
+  locked decoder that keeps tracking walks onto a stronger neighbor mid-QSO.
 - **Re-tune**, shown while armed: "drop and rebuild the demodulator (use when it
   froze on the wrong signal)."
 - **Clear** wipes the transcript and re-pins it to the bottom, so an emptied pane
@@ -117,9 +117,9 @@ tone pair rather than the rest of the passband. The W7AY SNR-optimized ATC slice
 leans each decision on whichever of the two tones currently has the better
 signal-to-noise, which is what holds copy together through the selective fading
 that takes one tone of a pair down. Straddle-point bit-clock recovery judges every
-bit at the middle of its window and re-centres on each character's start bit, so a
+bit at the middle of its window and re-centers on each character's start bit, so a
 sender running a little off 45.45 baud does not slide into garbage part-way down a
-line. Phase-difference AFC is clamped so it can never cross onto the neighbouring
+line. Phase-difference AFC is clamped so it can never cross onto the neighboring
 tone (±45% of your shift — about ±76 Hz at 170). A signal-presence squelch gates
 the printed output, so an armed decoder on a quiet band stays silent instead of
 streaming garbage. It runs
@@ -139,7 +139,7 @@ the pane becomes that contest's entry strip — Call and one box per value it as
 you to copy — and double-clicking a word in the transcript puts it in the box it
 belongs to: a zone in the Zone box, a section or a state in the Section or State box. What fits
 where is the contest's own rules, not a fixed list, so this works for the next
-contest without an update. Nexus only fills what it can recognise: a word that
+contest without an update. Nexus only fills what it can recognize: a word that
 could be two things, or a value Nexus has no list for, is left for you to type, and
 a callsign is always a callsign. **Enter** in any of those boxes logs the contact,
 exactly as the **Log** button does.
@@ -307,13 +307,13 @@ It changes at most once a second while only the number moves.
 
 To tune, click the signal on the waterfall first (step 3 above), then use
 **◀** and **▶** beside the square to move the decoder 5 Hz at a time; hold one
-down to keep stepping. Move towards the words: **Signal 20 Hz high** wants ▶.
+down to keep stepping. Move toward the words: **Signal 20 Hz high** wants ▶.
 The figure between the buttons is the mark tone in hertz.
 
 ⚠️ **The nudges move your transmit tone as well.** In AFSK the transmitter
-follows the decoder's centre, exactly as a waterfall click does, so a nudge is
+follows the decoder's center, exactly as a waterfall click does, so a nudge is
 also a change to where your own signal lands. That is why both buttons are
-greyed out while you transmit (an over, continuous TX or Tune): a held button
+grayed out while you transmit (an over, continuous TX or Tune): a held button
 cannot slide your tone in the middle of an over. Nexus also refuses any net while
 RTTY is transmitting, so a click on the waterfall mid-over does not move your
 tone either; net between overs.
@@ -484,7 +484,7 @@ offered, because Nexus could not check the radio's mark there.
   1275 Hz tones set **Low tone (Hz)** to 1275 in Nexus, not in SmartSDR. It does
   not key until the radio reports its RTTY mode with that mark and shift on your
   frequency, and says why when it holds an over back. Nexus's mark and shift stay in the
-  radio afterwards, so set your own again before you run RTTY from another program.
+  radio afterward, so set your own again before you run RTTY from another program.
 - **Nothing moves during an over.** A setting you save while transmitting, continuous TX
   and Tune included, takes effect after the unkey. If you change the frequency, or
   another program changes the slice's mode, mark, shift or frequency, Nexus ends the over
@@ -558,7 +558,7 @@ spot so you can work it from wherever you are.
 - **Send-and-done between overs, unless you latch TX.** Sent a line at a time,
   the transmitter unkeys the moment the final stop bit ends — no idle mark is
   held between overs, which some stations' AGC and some contest software expect.
-  The **TX** button is the way round it: it holds the carrier up and idles on
+  The **TX** button is the way around it: it holds the carrier up and idles on
   diddle. See [Key up and type](#key-up-and-type).
 - **The character set is ITA2 and nothing else** — A–Z, 0–9 and the classic
   punctuation. Everything is uppercased, and anything with no Baudot code (`+`,

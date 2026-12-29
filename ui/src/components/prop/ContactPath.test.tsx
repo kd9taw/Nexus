@@ -39,11 +39,11 @@ describe("the contact card's Path", () => {
     )
     const { container } = render(<ContactPath q={q} canPick picked={null} onPick={() => {}} />)
     await screen.findByText(/Long path, possible\./)
-    expect(container.querySelector('.contact-card-path-line .route-lp-badge')?.textContent).toBe('modelled, unvalidated for long path')
+    expect(container.querySelector('.contact-card-path-line .route-lp-badge')?.textContent).toBe('modeled, unvalidated for long path')
     const why = container.querySelector('details.contact-card-path-why') as HTMLDetailsElement
     expect(why.open).toBe(false)
-    expect(why.textContent).toMatch(/only the long path was modelled open/)
-    expect(why.textContent).toMatch(/Modelled afterwards/)
+    expect(why.textContent).toMatch(/only the long path was modeled open/)
+    expect(why.textContent).toMatch(/Modeled afterward/)
     expect(container.querySelector('.path-day')).not.toBeNull()
     expect(vi.mocked(contactPathDay).mock.calls[0][0]).toEqual({
       whenUnix: 1_778_150_000, band: '20m', grid: 'QF56', myGrid: 'FN42', propMode: null, extra: [['SFI', '150']],

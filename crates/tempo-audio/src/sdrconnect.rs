@@ -181,7 +181,7 @@ impl State {
                     .to_string(),
             ),
             State::Undrawable(counts) => Some(if counts.unplaced > 0 {
-                "SDRconnect sends IQ but has not said the receiver's centre frequency, so it \
+                "SDRconnect sends IQ but has not said the receiver's center frequency, so it \
                  cannot be placed on the scope."
                     .to_string()
             } else if counts.malformed > 0 {

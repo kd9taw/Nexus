@@ -360,10 +360,10 @@ describe('Band activity is JS8Call’s', () => {
     await renderCockpit()
     const names = (await menuEntries(stationRow('W0IND').querySelector('.js8-row-menu')!)).map(([n, off]) => (off ? `(${n})` : n))
     // Best times leads every call menu (BestTimesCard); JS8Call's own entries follow in its order.
-    expect(names.slice(0, 4)).toEqual(['Best times', 'Jump to 1503 Hz', 'Centre filter at 1503 Hz', 'Jump to Fast speed'])
+    expect(names.slice(0, 4)).toEqual(['Best times', 'Jump to 1503 Hz', 'Center filter at 1503 Hz', 'Jump to Fast speed'])
     cleanup()
     await renderCockpit()
-    await pick(document.querySelectorAll('[data-pane="offsets"] .js8-offset-row')[1].querySelector('.js8-row-menu')!, 'Centre filter at 900 Hz')
+    await pick(document.querySelectorAll('[data-pane="offsets"] .js8-offset-row')[1].querySelector('.js8-row-menu')!, 'Center filter at 900 Hz')
     await waitFor(() => expect(api.js8SetFilter).toHaveBeenCalledWith({ enabled: true, centerHz: 900, widthHz: 500 }))
     cleanup()
     state.current = { ...js8Fixture(), controls: { filter: { ...filter, enabled: false }, qsyCenterHz: 1500, hop: null } }

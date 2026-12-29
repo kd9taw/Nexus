@@ -12,7 +12,7 @@ sections, switch it back on in
 your grid set in [Settings ▸ You](settings-reference.md#you) to compute
 passes.
 
-![The pass box for FO-29: the bird's line reading JAS-2 (FO-29), NORAD 24278, ALIVE, then a sky dome with the pass arc drawn from AOS 10° N to LOS 210° SW and a 60° elevation ring, beside a ground-track globe with the bird labelled. Under them a rise/set line, then the pass timeline reading AOS 14:09 UTC, TCA 14:16 UTC max 57°, LOS 14:24 UTC with "next pass in 9 min", and a GRID ×2 badge naming DN70 and DM68.](../img/manual/satellites-pass-column.webp)
+![The pass box for FO-29: the bird's line reading JAS-2 (FO-29), NORAD 24278, ALIVE, then a sky dome with the pass arc drawn from AOS 10° N to LOS 210° SW and a 60° elevation ring, beside a ground-track globe with the bird labeled. Under them a rise/set line, then the pass timeline reading AOS 14:09 UTC, TCA 14:16 UTC max 57°, LOS 14:24 UTC with "next pass in 9 min", and a GRID ×2 badge naming DN70 and DM68.](../img/manual/satellites-pass-column.webp)
 
 *The pass box in Nexus 1.26.1 — FO-29 open, nothing armed yet. Fixture passes: nothing here was
 computed from current orbital elements.*
@@ -214,7 +214,7 @@ pick between overs there.
 
 *The passband readout in Nexus 1.26.1 on a **simulated** FO-29 pass. **DOPPLER** prints each
 leg's corrected dial and its shift. **PASSBAND** draws where you are sitting inside the
-transponder — downlink marker above, uplink below, on a ±50 kHz scale from the passband centre
+transponder — downlink marker above, uplink below, on a ±50 kHz scale from the passband center
 — and says in words which way an inverting transponder moves. The transponder chooser beside it
 is the pick the readout follows. The pass, the shifts and the marker positions are fixture
 values: no elements were propagated and no radio was tuned.*
@@ -302,7 +302,7 @@ fewer thing between the Doppler readout and the sky dome in this column.
 
 **It tags a satellite contact for you.** This is worth being plain about,
 because it decides whether a contact can ever earn satellite credit. LoTW
-recognises a satellite QSO by two ADIF fields:
+recognizes a satellite QSO by two ADIF fields:
 
 - `PROP_MODE=SAT` — the propagation mode.
 - `SAT_NAME` — the satellite, spelled the way LoTW spells it (`AO-7`, not
@@ -312,7 +312,7 @@ recognises a satellite QSO by two ADIF fields:
 Log a QSO while a transponder is held — or after the bird sets, until you
 pick another transponder or restart Nexus — **and the record's frequency sits in that bird's downlink passband**
 — half the passband width either side
-of centre, plus 20 kHz for residual Doppler and FM fine-tuning — and the
+of center, plus 20 kHz for residual Doppler and FM fine-tuning — and the
 record gets `PROP_MODE=SAT` plus the LoTW-spelled designator (`SO-50`, parsed
 out of the catalog name `SAUDISAT 1C (SO-50)`). Always as a pair, because TQSL
 refuses a half-tag in either direction and one lone field wedges the whole
@@ -330,7 +330,7 @@ Phone cockpit with the transponder held gets the same pair.
 **The ISS is tagged as `ARISS`**, the name LoTW lists it under. Its catalog name
 (`ISS (ZARYA)`) carries no designator, so Nexus carries LoTW's spelling for it as a
 known fact rather than deriving one. A bird whose name LoTW does not list is still
-logged untagged — a `SAT_NAME` LoTW does not recognise gets the whole record
+logged untagged — a `SAT_NAME` LoTW does not recognize gets the whole record
 rejected at signing.
 
 The note under the log strip says the same, and the Awards screen's **Sat VUCC**
@@ -385,7 +385,7 @@ while a session is running.
 The band is the one thing it does differently, and it is what the old caveat
 here was about. Everywhere else in Nexus the FD log stamps each contact with the
 band the radio is on *at the moment you type it*, so a 70 cm pass written up
-afterwards went into the contest log — and out to N1MM or N3FJP — on whatever
+afterward went into the contest log — and out to N1MM or N3FJP — on whatever
 band you had since moved to. Here the band, the frequency and the satellite tag
 come from the transponder you were holding. **You can work the pass with both hands on the rotator and log when the bird has set.**
 If you had no transponder
@@ -409,7 +409,7 @@ limits a single-channel FM satellite to one completed QSO, so the mode drops out
 of the dupe check for SO-50, AO-91, the TEVELs and the packet digipeaters. A
 *linear* transponder is not limited that way and Nexus does not pretend
 otherwise — RS-44 on SSB and again on CW is two contacts. Nexus tells the two
-apart from the satellite catalogue's own record of each transponder, not from a
+apart from the satellite catalog's own record of each transponder, not from a
 guess about its passband.
 
 **The 100-point satellite bonus is on the checklist.** ARRL pays it for
@@ -421,9 +421,9 @@ birds you work: ARRL pays nothing extra for contacting different satellites.
 **If you ran 0.24.0 through 0.27.x, check your log.** In those versions a
 contact logged while a transponder was held picked up `PROP_MODE=SAT` and a
 `SAT_NAME` taken from the *catalog* name of the bird — "SAUDISAT 1C (SO-50)",
-not "SO-50". LoTW does not recognise those, and the hold is only handed back
+not "SO-50". LoTW does not recognize those, and the hold is only handed back
 when the pass ends (a transponder picked without arming a pass is never handed
-back at all), so ordinary contacts made afterwards were tagged too. Nexus no
+back at all), so ordinary contacts made afterward were tagged too. Nexus no
 longer writes any of it.
 
 Existing records are left exactly as they are. Nexus will not rewrite contacts
@@ -513,7 +513,7 @@ handed to you, so the antenna stays where you left it.
   the predictions can't run.
 - The bird list is **not everything in orbit** — it is the amateur population:
   satellites with an amateur transmitter on record. It runs to a few hundred
-  birds and the number moves with the catalogue, so read it off the header
+  birds and the number moves with the catalog, so read it off the header
   line rather than from here. That line — "372 birds · 1 past 14 d · 39 sit
   out past 30 d" on the day these screenshots were taken — counts every bird
   with a readable element epoch, then how many of those are drifting and how
@@ -558,7 +558,7 @@ ITU amateur-satellite allocation (the band test is what keeps SO-50, whose
 transmitters are all filed as "Unknown"). Orbital elements for those birds are
 then assembled from three sources, freshest epoch winning: CelesTrak's
 `amateur` group, CelesTrak's `satnogs` group, and the SatNOGS element service.
-That last one matters — it is the only source for a bird still catalogued
+That last one matters — it is the only source for a bird still cataloged
 under a placeholder number, and for birds CelesTrak has no elements for at all.
 
 The list is rebuilt every six hours by the project's mirror, so **a bird going on or offline reaches you within six hours of SatNOGS recording it**
@@ -570,13 +570,13 @@ update needed.
 A bird's row can carry up to four different claims, and they answer different
 questions. Read them apart:
 
-1. **Orbital status** — what the catalogue says about the object itself. The
+1. **Orbital status** — what the catalog says about the object itself. The
    chip beside a bird's name is that word.
 2. **Elements** — whether Nexus has orbital elements for it, and how old they
    are. No elements means no position, no pass, no Doppler.
 3. **A predicted pass** — geometry, computed from those elements. It says the
    object will be above your horizon. It says nothing about what is aboard.
-4. **A transponder** — whether the catalogue lists a working amateur
+4. **A transponder** — whether the catalog lists a working amateur
    transmitter, and on what frequencies. This is the only one of the four that
    bears on whether there is anything to work.
 
@@ -588,12 +588,12 @@ listed for this bird (SatNOGS DB)" is the answer that matters.
 
 #### What the status chip says
 
-Nexus does not invent a status. It prints what the catalogue reported, and it
+Nexus does not invent a status. It prints what the catalog reported, and it
 knows four of SatNOGS's own words:
 
 - **alive** — in orbit. A bird that is alive *and* has a working amateur
   transmitter gets **no chip at all**: nothing to flag.
-- **silent** — alive in orbit, but the catalogue lists no working amateur
+- **silent** — alive in orbit, but the catalog lists no working amateur
   transmitter any more. The pass geometry would still be real; there is
   nothing to work on it.
 - **dead** — reported silent.
@@ -601,12 +601,12 @@ knows four of SatNOGS's own words:
   favorite that stops working has a row that says why, then dropped.
 - **pre-launch** — on record but not yet deployed. Nothing to work yet.
 
-**Anything else the catalogue sends is printed as it arrived**, in the amber
+**Anything else the catalog sends is printed as it arrived**, in the amber
 "we cannot judge this" style, with the tooltip "SatNOGS reports this bird's
 status as …". That is honest rather than tidy, and it is what you will
 usually see: in 1.10.3 the mirror is serving `in orbit`, which is not one of
-the four words above, so **every** bird in the catalogue is chipped `IN ORBIT`.
-Read that chip as "the catalogue said something Nexus does not recognise" —
+the four words above, so **every** bird in the catalog is chipped `IN ORBIT`.
+Read that chip as "the catalog said something Nexus does not recognize" —
 **it is not a report that the bird works.** Two more chips are Nexus's own,
 about its data rather than the bird: **no elements** and **stale elements**.
 

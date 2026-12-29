@@ -1524,7 +1524,7 @@ pub fn serve_connection(stream: TcpStream, backend: Arc<dyn RigBackend>) {
             unknown_run += 1;
             if unknown_run >= MAX_CONSECUTIVE_UNKNOWN {
                 crate::civ::diag::note(
-                    "rigctld_server: too many unrecognised lines in a row — dropping the connection",
+                    "rigctld_server: too many unrecognized lines in a row — dropping the connection",
                 );
                 break;
             }

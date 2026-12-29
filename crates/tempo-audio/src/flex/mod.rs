@@ -1315,7 +1315,7 @@ fn bring_up(conn: &Connection) -> Result<(), String> {
         .pans
         .get(&pan)
         .and_then(|p| p.center_mhz)
-        .ok_or("the panadapter has no centre")?;
+        .ok_or("the panadapter has no center")?;
     verdict(conn.request(
         Command::SliceCreate {
             pan: Some(pan),

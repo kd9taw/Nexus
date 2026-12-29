@@ -153,11 +153,11 @@ describe('the path why line', () => {
     const one: PathHour = { layer: 'E', hops: 1, takeoffDeg: 6, estimated: false }
     const geo = hours((h) => (h === 12 ? { greyDx: true } : {}))
     expect(pathWhyLine(pathWhyFacts(pred([band('40m', 0.9, one)], geo)))).toBe(
-      '40m short path, 1 E hop, grey line at their end.',
+      '40m short path, 1 E hop, gray line at their end.',
     )
     const both = hours((h) => (h === 12 ? { greyDx: true, greyMe: true } : {}))
     expect(pathWhyLine(pathWhyFacts(pred([band('40m', 0.9)], both)))).toBe(
-      '40m short path, grey line at both ends.',
+      '40m short path, gray line at both ends.',
     )
   })
 
@@ -199,7 +199,7 @@ describe('the path why line', () => {
       'Mode 2F2, take-off 11.2° (P.533 monthly median)',
       'Auroral zone and polar cap: 23% of the path (poleward of 64° geomagnetic at Kp 2.3, latest reading, no forecast for this hour)',
       'Highest geomagnetic latitude on the path: 71°',
-      'Grey line: 40% of the path · in daylight: 60%',
+      'Gray line: 40% of the path · in daylight: 60%',
       'The model is a monthly median and does not include storms; the auroral zone, the polar cap and the aurora are laid over it from space weather. Kp this hour: latest reading, no forecast for this hour.',
     ])
     // The heuristic carries no mode: the row is absent, not invented.
@@ -220,7 +220,7 @@ describe('the path why line', () => {
       'Mode 2F2, take-off 11.2° (P.533 monthly median)',
       'Auroral zone and polar cap: unknown, because Kp is unknown',
       'Highest geomagnetic latitude on the path: 65°',
-      'Grey line: 0% of the path · in daylight: 100%',
+      'Gray line: 0% of the path · in daylight: 100%',
       'The model is a monthly median and does not include storms; the auroral zone, the polar cap and the aurora are laid over it from space weather. Kp this hour: unknown (no Kp reading).',
     ])
     // Negative control: a path that never reaches the edge at any Kp loses nothing by it.

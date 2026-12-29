@@ -135,7 +135,7 @@ does not. So a call heard only once is plain text, and nothing looks it up.
 
 Clicking a confirmed call puts it in the log strip's call box, and the log strip looks it up
 in your callbook. The same rule keeps single decodes off PSK Reporter and off the
-[Needed](needed-dx.md) board: a JTTY station appears there, labelled JTTY, once it has been heard
+[Needed](needed-dx.md) board: a JTTY station appears there, labeled JTTY, once it has been heard
 twice. A spot of a message that carries the sender's grid (`CQ K1ABC FN42`)
 includes the grid, as WSJT-X's does.
 

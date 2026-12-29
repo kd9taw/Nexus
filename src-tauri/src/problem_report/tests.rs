@@ -1422,6 +1422,8 @@ const MESSAGE_LINES: &[&str] = &[
 const NOT_MESSAGE_LINES: &[&str] = &[
     "2026-12-02 21:21:00Z  INFO   js8: band schedule: changed to 7.078000 MHz",
     "2026-12-02 21:21:01Z  INFO   js8: band schedule: frequency change held until the transmission ends",
+    "2026-12-02 21:21:02Z  INFO   js8: QSY to center: dial 7.078000 → 7.079000 MHz, TX offset 1500 Hz",
+    // The same record as Nexus 1.26 and older spell it: a log on disk can still hold it.
     "2026-12-02 21:21:02Z  INFO   js8: QSY to centre: dial 7.078000 → 7.079000 MHz, TX offset 1500 Hz",
     "2026-12-02 21:21:03Z  INFO   js8: Inbox full: oldest stored messages evicted",
     "2026-12-02 21:21:04Z  INFO   js8: Group message held 48 hours removed",

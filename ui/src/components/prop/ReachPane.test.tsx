@@ -42,7 +42,7 @@ describe('Reach by band', () => {
     expect(parseFloat(bar.style.left)).toBeLessThan(100)
     expect(row('10m').querySelector('.reach-bar')).toBeNull()
     expect(row('10m').textContent).toContain('does not come back')
-    expect(container.querySelector('.reach-note')!.textContent).toContain('Modelled from the nearest ionosondes')
+    expect(container.querySelector('.reach-note')!.textContent).toContain('Modeled from the nearest ionosondes')
   })
 
   it('a band the band model calls closed is said closed, whatever the geometry gives, and leaves the answer', () => {

@@ -190,7 +190,7 @@ describe('what is read without a press', () => {
     ['native CI-V through OmniRig', 'rig-advanced', { ...NATIVE, rigConn: 'omnirig' }, /^Not available through OmniRig/],
     ['native CI-V over the Icom network', 'rig-advanced', { ...NATIVE, rigConn: 'icomlan' }, /^Always on over the Icom network connection/],
     ['no scope rate yet', 'rig-advanced', { ...NATIVE, rigConn: 'serial' }, /^Measured while the radio's own scope streams/],
-    ['OmniRig off Windows', 'rig-control', {}, /It is greyed out here because OmniRig is a Windows program/],
+    ['OmniRig off Windows', 'rig-control', {}, /It is grayed out here because OmniRig is a Windows program/],
     ['the sizes a window is too small for', 'workspace', {}, /this window allows up to|This window fits up to|This window maxes out/],
     ['the built-in contest steps', 'contest-keys', {}, /^This profile uses the built-in sets/],
     ['the join address of a host', 'field-day-club', { fdHostEnable: true }, /^Hosting — this position joins its own event/],

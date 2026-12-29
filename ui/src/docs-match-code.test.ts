@@ -678,6 +678,7 @@ describe('settings-reference.md matches SETTINGS_TABS', () => {
       'integrations--feeds': 'where-spots-come-from-and-who-hears-you',
       'accessibility--eyes-free': 'screen-reader',
       'digital-ft8ft4': 'ft8-and-ft4',
+      colours: 'colors', // the same section, in American spelling
     }
     const anchors = new Set(headings(md).map((h) => slug(h.text)))
     const lost = BEFORE.filter((a) => !anchors.has(a) && !(a in GONE))

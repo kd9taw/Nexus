@@ -56,7 +56,7 @@ fading text is a real signal that the copy is getting hard. Its head carries:
   every time you come back.
 - A **carrier** indicator that shows the AFC offset from where you netted. The AFC is
   slew-limited and never pulls more than ±25 Hz, so it tracks a drifting station without
-  wandering onto a neighbour.
+  wandering onto a neighbor.
 - **Re-acquire** — drops and rebuilds the demodulator for a fresh AFC pull from the netted
   frequency. Use it when the AFC has pulled onto the wrong signal.
 - **Clear** — empties the transcript.
@@ -79,7 +79,7 @@ Digital.
 field for the station you are working, the compose bar and **Send**, the continuous-TX latch,
 and **Esc / Stop**.
 
-![The PSK dock: macro keys F1 CQ, F2 Answer, F3 Exchange, F4 73 and four empty keys F5 to F8, the Everyday and Contest set buttons and Reset set; under them a THEIR CALL… field, the compose bar reading "Type PSK31 to send… (Enter)", Send, a TX key labelled Continuous and an Esc key labelled Stop.](../img/manual/psk-tx-dock.webp)
+![The PSK dock: macro keys F1 CQ, F2 Answer, F3 Exchange, F4 73 and four empty keys F5 to F8, the Everyday and Contest set buttons and Reset set; under them a THEIR CALL… field, the compose bar reading "Type PSK31 to send… (Enter)", Send, a TX key labeled Continuous and an Esc key labeled Stop.](../img/manual/psk-tx-dock.webp)
 
 *The dock's transmit half in Nexus 1.26.1; the log line stands to its right. **Continuous** is
 the latch that holds the transmitter up so you can type into a live over; **Esc / Stop** cuts
@@ -187,8 +187,8 @@ Normal is USB, the convention this section uses throughout.
 
 **PSK63** is PSK31's modulation and alphabet at twice the symbol rate: twice the typing speed,
 about twice the bandwidth, and about 3 dB less sensitive. Both ends have to be on it — a PSK31
-decoder prints nothing from a PSK63 signal, and the other way round — so if a trace looks twice
-as wide as its neighbours and will not print, try PSK63. Like PSK31 it does not care about the
+decoder prints nothing from a PSK63 signal, and the other way around — so if a trace looks twice
+as wide as its neighbors and will not print, try PSK63. Like PSK31 it does not care about the
 sideband, so it has no **Rev** toggle. A contact made on it logs as PSK63.
 
 ## Honest limits
@@ -210,7 +210,7 @@ sideband, so it has no **Rev** toggle. A contact made on it logs as PSK63.
   been checked on the air against another program.
 - **QPSK31's absolute rotation sense is not bench-confirmed.** Loopback proves Nexus agrees
   with itself, which is not the same as agreeing with the rest of the world. If you work a
-  QPSK31 station with another program and the polarity is backwards, the **Rev** toggle is the
+  QPSK31 station with another program and the polarity is backward, the **Rev** toggle is the
   fix and a bug report is very welcome.
 - **No cockpit-wide screenshot yet.** The panes above are captured; a whole-screen tour shot
   of this cockpit is still owed.

@@ -67,10 +67,10 @@ width your radio really took. If a press of **−** or **+** comes back to the s
 press again: each press then reaches further, until your radio moves. That can take up to
 five presses, and a press may pass over a width your radio has; type that width to get it.
 BW's **−**, **+** and the number between them are
-greyed out on the soundcard keyer, and the mouse wheel over the number does nothing: that
+grayed out on the soundcard keyer, and the mouse wheel over the number does nothing: that
 keyer runs the radio in a DATA mode, and that filter is the one FT8 uses, so Nexus does not
 change it. To set a CW filter width, pick the CAT keyer in the **Keyer** menu. They are
-greyed out too while the radio itself reports DATA; turn DATA off on the radio. Hover one
+grayed out too while the radio itself reports DATA; turn DATA off on the radio. Hover one
 and it says which.
 
 **In split, VFO B is where you transmit**, and its digits step like the main dial's: scroll
@@ -87,7 +87,7 @@ stand on it as markers; click one to work that station, exactly as on Phone. Tun
 the CW segment, the display is the whole band again.
 
 **The scope** is titled **CW audio · zero-beat**. Its span chips are **Filter** (your
-radio's filter, centred on your pitch: the view for zero-beating), **Std** (the usual
+radio's filter, centered on your pitch: the view for zero-beating), **Std** (the usual
 waterfall view) and **Full** (all the receive audio). **HiDef** analyses the CW passband
 on its own, so a steady carrier draws only a few hertz wide and keying keeps its gaps, at
 the cost of running about a quarter of a second behind the audio; click it for the fast
@@ -113,7 +113,7 @@ frequencies your license class may not send CW on; the transmit lock still decid
 ![The CW scope with the zero-beat light on, a spotted station tagged and the filter shaded.](../img/manual/cw-scope.webp)
 
 *The CW scope in Nexus 1.26.0-beta.7: the span chips at the left, **Zero beat** reading ON
-PITCH at the top right, the shaded filter round the pitch line, and a tag on a spotted
+PITCH at the top right, the shaded filter around the pitch line, and a tag on a spotted
 station.*
 
 **The zero-beat light**, at the top right of the scope, goes further: Nexus measures the

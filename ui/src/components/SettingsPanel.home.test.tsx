@@ -159,7 +159,7 @@ describe('My station', () => {
   it('with no fault it claims only what was checked, with no light of its own', async () => {
     await open()
     const quiet = document.querySelector('[data-home-quiet]')!
-    expect(quiet.textContent).toContain('Grey lights are things it has not checked')
+    expect(quiet.textContent).toContain('Gray lights are things it has not checked')
     expect(quiet.querySelector('.station-light')).toBeNull()
   })
 })

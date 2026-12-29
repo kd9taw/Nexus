@@ -119,7 +119,7 @@ describe('the heading hint on the station card', () => {
     const { container } = card(true)
     await waitFor(() => expect(container.querySelector('.station-route .route-hint')?.textContent).toBe(HINT))
     expect(container.querySelector('.station-route .route-lp-badge')?.textContent).toBe(
-      'modelled, unvalidated for long path',
+      'modeled, unvalidated for long path',
     )
     // The long route crosses the cap and a storm is forecast: the chip names it as a forecast.
     expect(container.querySelector('.station-route .route-polar-chip')?.textContent).toBe(
@@ -127,7 +127,7 @@ describe('the heading hint on the station card', () => {
     )
     // The reason and the numbers, one hover away.
     const title = container.querySelector('.station-route')!.getAttribute('title')!
-    expect(title).toContain('the short path is modelled closed now')
+    expect(title).toContain('the short path is modeled closed now')
     expect(title).toContain('long path 80°, reliability 92%')
     expect(vi.mocked(api.getPathOutlook).mock.calls).toEqual([['QF56']])
   })

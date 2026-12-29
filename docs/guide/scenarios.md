@@ -286,7 +286,7 @@ cross-cutting pieces:
   the ragchew set. [CW](cw.md) has both tables.
 - **Dupes are shared live.** With club sync on, each position's contacts stream
   to the host as they are logged, and the host pushes back the club-wide dupe
-  list that drives the while-typing dupe warning. It is not a merge afterwards.
+  list that drives the while-typing dupe warning. It is not a merge afterward.
 - **While hosting is on, anyone who can reach the host can join**, on any
   network it is on, public Wi-Fi included: there is no join password. Turn
   hosting off when you are not at a club site. Contacts logged while the

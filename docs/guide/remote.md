@@ -247,8 +247,8 @@ Sign in on the Nexus Remote page. The **Your account** card has two buttons:
   file: your trial and plan, your stations, their devices and your invitations.
 - **Delete account** asks you to type DELETE, then removes the account, your stations with their
   devices and the invitations made there, and your devices at other people's stations. Every one
-  of them is disconnected at once, and people you invited lose access. A paid plan is cancelled
-  first, at once and without a refund for the rest of the period; if it cannot be cancelled,
+  of them is disconnected at once, and people you invited lose access. A paid plan is canceled
+  first, at once and without a refund for the rest of the period; if it cannot be canceled,
   nothing is deleted. Nexus at your shack keeps working.
 
 What is kept after a delete is what stops a second free trial (fingerprints of your address,
@@ -283,7 +283,7 @@ and an approved browser on the same network still operate the station.
 | **This computer runs Nexus … and the station runs Nexus …** | The two PCs run different versions | Update the one the banner names |
 | **The station has eight devices already** | Eight browsers and computers are approved | Remove one at the shack |
 | **Nexus did not find the station on this network** | Name lookup did not reach it, or the PC is elsewhere | Type the address the shack's card shows, or press **Not on this network** |
-| The second PC cannot reach the station on your network | A network Windows calls Public, the firewall question cancelled, or guest Wi-Fi that keeps devices apart | Read what the shack's card says under **Remote over this network**, and use a home network set to Private |
+| The second PC cannot reach the station on your network | A network Windows calls Public, the firewall question canceled, or guest Wi-Fi that keeps devices apart | Read what the shack's card says under **Remote over this network**, and use a home network set to Private |
 | **Another program is using port 42078** | Something else holds the port Nexus signs in through | Close it, then sign in again |
 
 For a stuck transmission, see [Scenarios & troubleshooting](scenarios.md).

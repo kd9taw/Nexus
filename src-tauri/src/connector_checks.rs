@@ -28,7 +28,7 @@ type Fetch<'a, T> = &'a dyn Fn(&str) -> Result<T, String>;
 /// What a Test answers the operator when the service's answer was neither a yes nor a no.
 fn cannot_tell(service: &str, words: Option<String>) -> String {
     let base = format!(
-        "{service} answered, but not in a way Nexus recognises, so it cannot tell whether the \
+        "{service} answered, but not in a way Nexus recognizes, so it cannot tell whether the \
          login works. Try again shortly."
     );
     match words {

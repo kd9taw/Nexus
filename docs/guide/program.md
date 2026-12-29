@@ -86,7 +86,7 @@ token of your own is the only way to RepeaterBook's data in Nexus: without one
 Nexus asks nobody for it. RepeaterBook's API has no radius query,
 so Nexus pulls the origin's state plus whatever states sit under eight compass
 points at your radius and filters by distance locally — a search on a state line
-gets the neighbouring state too, rather than half a circle of results. Around
+gets the neighboring state too, rather than half a circle of results. Around
 Rhode Island and Delaware, which are smaller than a locator square, it pulls
 every state in that square. If RepeaterBook says it is asked too often,
 refuses your token, or does not answer for two states in a row, Nexus asks
@@ -113,13 +113,13 @@ and an output within 2.5 kHz, or, with no callsign, the same output and input
 within 2.5 kHz less than 5 km apart. Each field comes from the highest of the
 coordinator, then RepeaterBook, then hearham that has it, so a coordinator
 listing with no tone takes hearham's. Where they disagree about the tone, the
-input (the shift), the modes or a DMR colour code, the row programs the higher
+input (the shift), the modes or a DMR color code, the row programs the higher
 source's value and says so on a line of its own: **Sources differ** — "Tone
 RSGB 88.5 is programmed (also listed: hearham 82.5)". Around Manchester that is
 GB3BW's tone and GB3XN's input (hearham has it as simplex, so a radio
 programmed from hearham alone could not open it). A machine hearham lists only
 by its DMR side, like GB3XL, is one FM row with the coordinator's CTCSS tone and
-colour code, and a machine hearham lists once per mode or per linked node is
+color code, and a machine hearham lists once per mode or per linked node is
 one row.
 
 The attribution line under the results credits every directory that answered —
@@ -167,7 +167,7 @@ the absolute input for a true split, `—` for simplex), tone (`103.5`, `D023`,
 `—`), then distance in miles and compass octant from your origin, with the city
 and state on hover. A machine hearham lists with an AllStar or IRLP node, or
 with its DMR ID, carries a line under the row with those numbers and its DMR
-colour code: "AllStar 2462 · IRLP 3570 · CC1" (a node hearham gives without
+color code: "AllStar 2462 · IRLP 3570 · CC1" (a node hearham gives without
 naming its network reads "node 7230"). The exported files write the same after
 the town in that channel's comment, "Rockford; IRLP 3570; CC1", as neither file
 has a column for them. RepeaterBook's own node columns are not read, and the RSGB
@@ -178,9 +178,9 @@ updated 2026-05-14"), otherwise "no date" and the age of the list it came in
 single machine). FM machines carry three actions, each with its own icon:
 **Tune** (only while CAT is up), **Save to Memories** (the bookmark; it becomes
 an **In Memories** badge once saved) and **Add to channel list** (the list; it
-reads **In channel list** afterwards, and clicking it again takes the channel
+reads **In channel list** afterward, and clicking it again takes the channel
 back out). Memories is the station's saved channels; the channel list, on the
-right, is for programming a radio. Digital-only machines are listed, greyed and badged DMR /
+right, is for programming a radio. Digital-only machines are listed, grayed and badged DMR /
 D-STAR / YSF, with Add disabled — "Digital repeater — programming
 DMR/D-STAR/Fusion comes in a later version". An FM machine that also runs Fusion
 badges **+YSF** and programs as plain FM. Off-air machines are dimmed with an
@@ -240,14 +240,14 @@ list is empty:
    take the whole filtered list at once — it confirms first past 50 and adds at
    most 200.
 
-   ![The Results card after a search: the filter bar reading 12 of 12 shown, the map with a labelled dot for each machine inside the 50 mi circle, and the list beside it.](../img/manual/program-repeaters.webp)
+   ![The Results card after a search: the filter bar reading 12 of 12 shown, the map with a labeled dot for each machine inside the 50 mi circle, and the list beside it.](../img/manual/program-repeaters.webp)
 
    *Fetched results in Nexus 1.26, with made-up machines — twelve found and twelve
    showing, under the 2 m and 70 cm band chips, FM and On-air only. Each row gives the
    callsign, output frequency, offset, tone, and distance with a compass direction, over
    its **Tune**, **Save to Memories** and **Add to channel list** buttons.*
 
-5. Put the list in order with **▲ ▼**, rename anything you want to recognise on
+5. Put the list in order with **▲ ▼**, rename anything you want to recognize on
    the radio's display, and drop the rest with **✕**.
 6. **Export for CHIRP…**, then follow the three steps the dialog gives:
    open CHIRP → **File ▸ Import** and pick the saved file → connect the
@@ -323,7 +323,7 @@ list and off the map.
    on the map. It goes into Memories as a channel, not starred: its frequency,
    offset, tone or DCS code, narrow FM where the directory says the machine is
    narrow, its callsign and site, and in its notes the town, the links (AllStar,
-   IRLP, DMR ID) and the DMR colour code, written the way the CHIRP export's
+   IRLP, DMR ID) and the DMR color code, written the way the CHIRP export's
    comment writes them (`Seattle; IRLP 3570; CC1`). It is named the way it is
    said out loud (`W9ABC 94`).
 2. **Save all to Memories**, beside **Add all to channel list**, saves every FM repeater the
@@ -404,7 +404,7 @@ handheld; **Save to Memories** on a result row is the one-machine version.
   later version". The DMR/D-STAR/Fusion fields are stored in the saved list so
   today's work survives that version — they are not written to any file yet.
 - **The name cap applies to the CHIRP export, not the plain CSV.** Export CSV
-  writes names as typed, uncapped and unsanitised; the CHIRP file is the one
+  writes names as typed, uncapped and unsanitized; the CHIRP file is the one
   that matches the preview.
 - **Nothing merges two rows that program the same machine.** Rows are tracked by
   their directory id, so a linked system listed once per node adds once per
@@ -412,7 +412,7 @@ handheld; **Save to Memories** on a result row is the one-machine version.
   builder list does not.
 - **Max name and Start at reset each launch**, and a list restored after a
   restart keeps the names it had — those rows count as hand-edited, so changing
-  Max name afterwards does not re-derive them. The CHIRP export still truncates
+  Max name afterward does not re-derive them. The CHIRP export still truncates
   to the current cap.
 - **Save list to Memories does not carry the machine's coordinates**, so channels
   saved that way show no distance or bearing in Memories. **Save to Memories**

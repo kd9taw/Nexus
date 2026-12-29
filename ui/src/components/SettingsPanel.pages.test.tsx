@@ -216,7 +216,7 @@ describe('the twelve things people come to Settings for', () => {
     ['the transmit watchdog', 'power', 'transmit-limits', 'Tx Watchdog'],
     ['CW speed match', 'cw', 'cw', 'Speed match'],
     ['who hears me', 'spots', 'spot-sources', 'PSK Reporter'],
-    ['night colours', 'appearance', 'theme', 'Night'],
+    ['night colors', 'appearance', 'theme', 'Night'],
     ['share the log', 'logbook', 'shared-log', 'Shared station log'],
     ['an antenna for a band', 'antenna', 'antenna-gain', 'Antenna gain'],
     ['a FlexRadio', 'radio', 'rig-control', 'FlexRadios on the network'],

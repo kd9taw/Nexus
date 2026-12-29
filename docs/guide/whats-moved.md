@@ -65,7 +65,7 @@ bar, after Hunt.
 
 | What | Where it was | Where it is now |
 |---|---|---|
-| Recalling a favourite memory by key | Ctrl+1 to Ctrl+9 | Ctrl+Shift+1 to Ctrl+Shift+9. Ctrl+1 to Ctrl+6 now send FT's Tx rows. |
+| Recalling a favorite memory by key | Ctrl+1 to Ctrl+9 | Ctrl+Shift+1 to Ctrl+Shift+9. Ctrl+1 to Ctrl+6 now send FT's Tx rows. |
 | The FT8, FT4 and FT2 mode buttons | The top bar, on every screen | The radio line at the top of the FT screen. The other modes are in **More modes** beside them. |
 | The Tx cycle (even, odd or auto) | The top bar | The period button in the transmit strip |
 | Tx1 to Tx6 and the DX call and grid boxes | The Tx messages pane, in the Classic layout only | The dock at the foot of the FT screen, on every board |
@@ -96,7 +96,7 @@ Ctrl+Shift+1 before you next operate.
 | WSJT-X UDP, N3FJP, N1MM+, DXKeeper, Ham Radio Deluxe, and sharing the radio with other programs | Services and Radio | **Other programs** |
 | PSK Reporter, the DX cluster, the prediction engine, the Open Spotting Network | Services and App | **Spots and alerts** |
 | The palettes of the waterfalls, and the Logbook globe | Appearance | **Maps and waterfall** |
-| The theme, the colours, the text size | Appearance | **Look** |
+| The theme, the colors, the text size | Appearance | **Look** |
 | Features, updates, Backup & reset, the logs for fault finding | App and Services | **Nexus itself** |
 | Dashboard | Beside the screen only on a window 1600 px wide or more | Beside the operating screen at every window size; a narrow column on a small window |
 
@@ -171,7 +171,7 @@ Each layout keeps its own boards and UI scale.
   revised. Where a chapter and this page disagree about where a control is, this page and the
   app's own welcome table are right.
 - **Mail is the Networks area's only screen so far**, and it is hidden for now (see the
-  [Mail guide](mail.md)), so Networks is greyed in the bar.
+  [Mail guide](mail.md)), so Networks is grayed in the bar.
 
 ## Related guides
 

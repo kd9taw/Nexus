@@ -49,7 +49,7 @@ const CALLING: Pack = {
     { name: '6 m SSB Calling', rxMhz: 50.125, mode: 'USB', kind: 'calling', notes: '6 m weak-signal SSB calling; make contact then QSY up. R1 uses 50.150.' },
     { name: '2 m SSB Calling', rxMhz: 144.2, mode: 'USB', kind: 'calling', notes: '2 m weak-signal/horizontal SSB calling; primary VHF-contest/rover call. R1 uses 144.300.' },
     { name: '70 cm SSB Calling', rxMhz: 432.1, mode: 'USB', kind: 'calling', notes: '70 cm weak-signal SSB/CW calling. R1 uses 432.200.' },
-    { name: '23 cm SSB Calling', rxMhz: 1296.1, mode: 'USB', kind: 'calling', notes: '1296 MHz weak-signal SSB/CW calling. R1 centre of activity 1296.200.' },
+    { name: '23 cm SSB Calling', rxMhz: 1296.1, mode: 'USB', kind: 'calling', notes: '1296 MHz weak-signal SSB/CW calling. R1 center of activity 1296.200.' },
   ],
 }
 
@@ -60,7 +60,7 @@ const DIGITAL: Pack = {
   region: 'Worldwide',
   memories: [
     { name: 'FT8 80 m', rxMhz: 3.573, mode: 'FT8', kind: 'digital', notes: 'WSJT-X default USB dial.' },
-    { name: 'FT8 60 m (US ch, 100 W)', rxMhz: 5.3715, mode: 'FT8', kind: 'digital', notes: 'The US 60 m channel centred on 5373.0 kHz — 100 W ERP, and since 13 Feb 2026 this is where US FT8 runs. US-only: most countries have no allocation here. WSJT-X ships no 60 m default, so this is our choice.' },
+    { name: 'FT8 60 m (US ch, 100 W)', rxMhz: 5.3715, mode: 'FT8', kind: 'digital', notes: 'The US 60 m channel centered on 5373.0 kHz — 100 W ERP, and since 13 Feb 2026 this is where US FT8 runs. US-only: most countries have no allocation here. WSJT-X ships no 60 m default, so this is our choice.' },
     { name: 'FT8 60 m (worldwide, 9.15 W)', rxMhz: 5.357, mode: 'FT8', kind: 'digital', notes: 'Inside the WRC-15 segment 5351.5–5366.5 kHz — the allocation most of the world has, so this is where the 60 m DX is. In the US it is 9.15 W ERP (15 W EIRP), not 100 W: the old 5358.5 kHz channel was eliminated on 13 Feb 2026 and folded into this segment. Check your own band plan — 60 m differs country to country.' },
     { name: 'FT8 40 m', rxMhz: 7.074, mode: 'FT8', kind: 'digital', notes: 'WSJT-X default. Busiest evening/NVIS FT8 band.' },
     { name: 'FT8 30 m', rxMhz: 10.136, mode: 'FT8', kind: 'digital', notes: 'WSJT-X default; reliable low-noise WARC band.' },
@@ -146,9 +146,9 @@ const EMCOMM: Pack = {
   memories: [
     { name: 'Hurricane Watch Net (Day)', rxMhz: 14.325, mode: 'USB', kind: 'emcomm', notes: 'Activation-only: stands up when a hurricane is ~300 mi from landfall. Surface reports relayed to WX4NHC at NHC Miami. Switches to 7.268 LSB at night. Monitor during storms, not a daily net.' },
     { name: 'Hurricane Watch Net (Night)', rxMhz: 7.268, mode: 'LSB', kind: 'emcomm', notes: 'Night/short-skip HWN during activations — same net as 14.325. (Waterway Radio & Cruising Club shares this dial daytime ~1145 UTC; HWN has priority during storms.)' },
-    { name: 'Maritime Mobile Service Net', rxMhz: 14.3, mode: 'USB', kind: 'hfnet', notes: '20 m maritime safety/health-welfare net, daily ~1600–0200 UTC. 14.300 is the IARU global emergency Centre of Activity — the most-monitored HF emergency SSB freq. Shares dial with Intercon & Pacific Seafarers nets.' },
-    { name: 'IARU Emergency COA 17 m', rxMhz: 18.16, mode: 'USB', kind: 'emcomm', notes: 'IARU global emergency Centre of Activity (all 3 regions). Keep clear during declared emergencies.' },
-    { name: 'IARU Emergency COA 15 m', rxMhz: 21.36, mode: 'USB', kind: 'emcomm', notes: 'IARU global emergency Centre of Activity (all 3 regions).' },
+    { name: 'Maritime Mobile Service Net', rxMhz: 14.3, mode: 'USB', kind: 'hfnet', notes: '20 m maritime safety/health-welfare net, daily ~1600–0200 UTC. 14.300 is the IARU global emergency Center of Activity — the most-monitored HF emergency SSB freq. Shares dial with Intercon & Pacific Seafarers nets.' },
+    { name: 'IARU Emergency COA 17 m', rxMhz: 18.16, mode: 'USB', kind: 'emcomm', notes: 'IARU global emergency Center of Activity (all 3 regions). Keep clear during declared emergencies.' },
+    { name: 'IARU Emergency COA 15 m', rxMhz: 21.36, mode: 'USB', kind: 'emcomm', notes: 'IARU global emergency Center of Activity (all 3 regions).' },
     { name: '60 m Interop Channel 1', rxMhz: 5.3305, mode: 'USB', kind: 'emcomm', notes: 'US 60 m channelized ham/federal (SHARES) interop + daytime NVIS. Since 13 Feb 2026 there are FOUR channels at 100 W ERP — 5330.5/5346.5/5371.5/5403.5 kHz USB. The old 5357.0 channel is gone; that spectrum is now part of the 5351.5–5366.5 kHz segment at 9.15 W ERP.' },
     { name: 'GMRS/FRS Channel 1', rxMhz: 462.5625, mode: 'FM', kind: 'simplex', notes: 'Most common consumer bubble-pack channel; de-facto neighborhood calling in a grid-down scenario. Simplex, monitor with CTCSS off.' },
     { name: 'GMRS/FRS Channel 3 (prepper)', rxMhz: 462.6125, mode: 'FM', kind: 'simplex', notes: 'Widely promoted preparedness monitoring/calling channel. Unofficial convention — no FCC designation, adoption varies.' },

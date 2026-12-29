@@ -679,7 +679,7 @@ impl Outcome {
             }
             Outcome::MissedAndDuplicated { subject, recovery } => {
                 let mut s = format!(
-                    "QRZ did NOT correct {subject}. Its matcher did not recognise the record as \
+                    "QRZ did NOT correct {subject}. Its matcher did not recognize the record as \
                      the same contact, so instead of overwriting it, QRZ added a SECOND copy."
                 );
                 match recovery {

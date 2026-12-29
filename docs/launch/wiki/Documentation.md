@@ -10,7 +10,7 @@ always-current version, updated alongside the code it documents.
 > **Nexus left beta at 1.0.0, and the habit the beta was written with stays.** Where
 > a feature is opt-in, or a number comes from the bench rather than the air, these
 > pages say so, and each section guide ends with what that section does **not** do.
-> The FT8/FT4 core is the production tier and is built to WSJT-X's behaviour.
+> The FT8/FT4 core is the production tier and is built to WSJT-X's behavior.
 > TempoFast and TempoDeep have closed real links on the air, and their sensitivity
 > figures are still bench numbers.
 
@@ -46,7 +46,7 @@ are indexed at
 |---|---|
 | [Needed — DX on the air now](https://github.com/kd9taw/Nexus/blob/main/docs/guide/needed-dx.md) | Every station ranked by value to *your* log, each row carrying the evidence |
 | [Spots](https://github.com/kd9taw/Nexus/blob/main/docs/guide/spots.md) | The same cluster and RBN traffic raw: the last twenty minutes, unranked and unscored, sorted however you like |
-| [DXpeditions](https://github.com/kd9taw/Nexus/blob/main/docs/guide/dxpeditions.md) | Active and upcoming expeditions, your modelled best window per day, wake-me alarms |
+| [DXpeditions](https://github.com/kd9taw/Nexus/blob/main/docs/guide/dxpeditions.md) | Active and upcoming expeditions, your modeled best window per day, wake-me alarms |
 | [Logbook & QSL](https://github.com/kd9taw/Nexus/blob/main/docs/guide/logbook-qsl.md) | The ADIF logbook, confirmation sources, and the LoTW / QRZ / ClubLog / eQSL / HRDLog connectors |
 | [Awards & Journey](https://github.com/kd9taw/Nexus/blob/main/docs/guide/awards-journey.md) | Offline DXCC / Challenge / Honor Roll / WAS / WAZ, plus the local-only Journey layer |
 | [Stats](https://github.com/kd9taw/Nexus/blob/main/docs/guide/stats.md) | The same logbook counted rather than judged: QSOs by band, mode, year, hour, entity and confirmation |
@@ -55,7 +55,7 @@ are indexed at
 
 | Guide | What it covers |
 |---|---|
-| [Connect — map + propagation](https://github.com/kd9taw/Nexus/blob/main/docs/guide/connect.md) | The shaded 3-D globe, greyline, live spots, aurora, MUF, moving satellites, the opening detector, and the assignable pane grid |
+| [Connect — map + propagation](https://github.com/kd9taw/Nexus/blob/main/docs/guide/connect.md) | The shaded 3-D globe, grayline, live spots, aurora, MUF, moving satellites, the opening detector, and the assignable pane grid |
 | [Satellites](https://github.com/kd9taw/Nexus/blob/main/docs/guide/satellites.md) | Pass predictions for your grid, favorites, polar plots, frequencies, and rotor auto-track |
 
 ### Contesting & portable
@@ -77,7 +77,7 @@ are indexed at
 
 The weak-signal protocol references. Every performance figure in them is a **bench
 number**. Both tiers have closed real links on the air, including a completed
-two-station QSO on 6 m, and a proper characterisation of decode rate against signal
+two-station QSO on 6 m, and a proper characterization of decode rate against signal
 level on real paths is the open gate.
 
 - [Protocol overview](https://github.com/kd9taw/Nexus/blob/main/docs/protocols/index.md)

@@ -346,7 +346,7 @@ impl OmniStatus {
                 "is not responding — check the radio is on and its CAT settings match OmniRig"
             }
             OmniStatus::Online => "is online",
-            OmniStatus::Other(_) => "reported a status this build does not recognise",
+            OmniStatus::Other(_) => "reported a status this build does not recognize",
         };
         format!("OmniRig {} {what}", slot.label())
     }

@@ -125,7 +125,7 @@ Selectable in the dropdown; `rotctl -l` lists every model your Hamlib knows, and
 > Connections log says so: close that program, or move PstRotatorAz to another
 > UDP Control Port (say 12002) and enter the same number here; its replies then
 > come on 12003. Pointing, STOP and the compass all work; STOP is sent twice,
-> because UDP has no acknowledgement. Every command is checked with PstRotatorAz's
+> because UDP has no acknowledgment. Every command is checked with PstRotatorAz's
 > position query, so when it does not answer the compass shows "—" and the
 > command reports that nothing confirmed it. Leave **External rotctld
 > (advanced)** empty: that box is for a `rotctld`, which PstRotatorAz is not.

@@ -177,7 +177,7 @@ Sixteen panels tear off into their own OS window — see
 - **[Spots](spots.md)** — the same cluster and RBN traffic raw: the last twenty
   minutes unranked and unscored, sorted however you like.
 - **[DXpeditions](dxpeditions.md)** — active and upcoming expeditions, your
-  modelled best window per day, and a wake-me alarm.
+  modeled best window per day, and a wake-me alarm.
 - **[Logbook & QSL](logbook-qsl.md)** — the ADIF logbook, confirmation sources,
   and the online-service connectors (LoTW/QRZ/ClubLog/eQSL/HRDLog).
 - **[Awards & Journey](awards-journey.md)** — offline DXCC/Challenge/Honor
@@ -186,7 +186,7 @@ Sixteen panels tear off into their own OS window — see
   band, mode, year, hour, entity and confirmation.
 
 ### Propagation & satellites
-- **[Conditions — map + propagation](connect.md)** — the shaded 3-D globe, greyline,
+- **[Conditions — map + propagation](connect.md)** — the shaded 3-D globe, grayline,
   live spots, aurora, MUF, moving satellites, the opening detector, and the
   assignable pane grid.
 - **[Satellites](satellites.md)** — pass predictions for your grid, favorites,

@@ -142,7 +142,7 @@ transmissions still applies:
   program's own audio Nexus cannot know where in the passband the program
   puts its signal, so it checks the whole passband against your privileges.
 - One transmitter: while a program transmits, Nexus's own transmissions wait,
-  and the other way round. Run one FT8 program at a time.
+  and the other way around. Run one FT8 program at a time.
 - A program that disconnects or stops answering stops transmitting at once.
 
 A program's own audio, a logger's voice macro for one, goes out on the Phone

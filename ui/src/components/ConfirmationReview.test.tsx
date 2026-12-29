@@ -390,7 +390,7 @@ describe('Check confirmations', () => {
     fireEvent.click(checkButton(dialog))
     await waitFor(() => expect(check).toHaveBeenCalledTimes(6))
     // The first check's downloads land now, and its cancelled one fails: none of it is shown.
-    const cancelled = 'This check was cancelled, so nothing was kept from it.'
+    const cancelled = 'This check was canceled, so nothing was kept from it.'
     await act(async () => {
       for (const land of late) land(FOUND.lotw as ConfirmationCheck)
       fail(cancelled)

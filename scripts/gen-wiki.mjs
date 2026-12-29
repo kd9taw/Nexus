@@ -27,9 +27,8 @@
 //      ([Install & Verify](install.md) -> [Install](Install)); every other relative
 //      docs link becomes an absolute GitHub URL, because the wiki is not in the tree
 //   3. Download source: docs/ points at SourceForge, the wiki at GitHub Releases
-//   4. US -> en-GB spelling, the house style of the wiki
-//   5. Heading time estimates condense: "(about 3 minutes)" -> "(~3 min)"
-//   6. Per-page head/tail: the download button and the wiki's own nav block, which
+//   4. Heading time estimates condense: "(about 3 minutes)" -> "(~3 min)"
+//   5. Per-page head/tail: the download button and the wiki's own nav block, which
 //      differ by construction because the wiki has different pages than docs/
 //
 // Deterministic: same input bytes -> same output bytes, no clock, no network.
@@ -75,17 +74,6 @@ const LINK_LABELS = {
   'protocols/tempodeep.md': 'TempoDeep',
   'guide/troubleshooting.md': 'Troubleshooting',
 }
-
-// US -> en-GB. Only words that actually occur in the three sources; adding one is
-// cheap, guessing at a list is how a generator starts mangling quoted UI strings.
-// "license" is left alone on purpose: it is the FCC Part 97 term ("license class")
-// and the wiki keeps the US spelling for it.
-const SPELLING = [
-  [/\bbehavior\b/g, 'behaviour'],
-  [/\bbehaviors\b/g, 'behaviours'],
-  [/\blabeled\b/g, 'labelled'],
-  [/\bprioritizes\b/g, 'prioritises'],
-]
 
 // --- transforms ------------------------------------------------------------
 
@@ -144,8 +132,6 @@ const rewriteRepoUrls = (s) =>
     // GitHub splits repo from tracker, so an "issue tracker" pointer must be re-aimed
     .split(`issue tracker at <${REPO}>`)
     .join(`issue tracker at <${ISSUES}>`)
-
-const rewriteSpelling = (s) => SPELLING.reduce((acc, [re, to]) => acc.replace(re, to), s)
 
 // "## 1. Install ... (about 3 minutes)" -> "## 1. Install ... (~3 min)"
 const condenseTimes = (s) => s.replace(/\(about (\d+) minutes?\b/g, '(~$1 min')
@@ -266,7 +252,6 @@ function render(page) {
   s = rebaseLinks(s, path.posix.dirname(page.source))
   s = rewriteLinks(s)
   s = rewriteRepoUrls(s)
-  s = rewriteSpelling(s)
   s = condenseTimes(s)
   s = setTitle(s, page.title)
 

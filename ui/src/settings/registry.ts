@@ -504,7 +504,12 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
     id: 'js8',
     label: 'JS8',
     tab: 'js8',
-    groups: groups('js8', 'Speed & receiving', 'Frequencies', 'Automatic transmissions', 'Station text', 'Sending', 'Composing', 'Spotting and APRS-IS', 'Lists and marks', 'Sounds', 'Colours and fonts', 'JS8Call API'),
+    groups: [
+      ...groups('js8', 'Speed & receiving', 'Frequencies', 'Automatic transmissions', 'Station text', 'Sending', 'Composing', 'Spotting and APRS-IS', 'Lists and marks', 'Sounds'),
+      // Its id is a public name and keeps the spelling it was given.
+      { id: 'js8--colours-and-fonts', label: 'Colors and fonts' },
+      ...groups('js8', 'JS8Call API'),
+    ],
     keywords: ['js8', 'js8call', 'heartbeat', 'hb', 'autoreply', 'relay', 'inbox',
       'store and forward', 'slow', 'normal', 'fast', 'turbo', 'js8 40', 'js8 60', 'ultra', '7.078', '14.078',
       'cq message', 'reply message', 'saved messages', 'macros', 'send at once', 'immediately transmit',
@@ -1086,7 +1091,7 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
     // frequency digits and the OK / amber / info colours. Both spellings, and the words an
     // operator reaches for when a colour is the thing they want to change.
     id: 'colours',
-    label: 'Colours',
+    label: 'Colors',
     tab: 'appearance',
     keywords: ['color', 'colors', 'colour', 'accent', 'palette', 'readout', 'frequency digits',
       'vfo colour', 'vfo color', 'digits colour', 'chip colour', 'personalise', 'personalize',
@@ -1375,7 +1380,7 @@ function withGroup(target: SettingsTarget, words: string | undefined): SettingsT
   if (!words) return target
   const pool = target.section ? SETTINGS_SECTIONS.filter((s) => s.id === target.section) : sectionsForTab(target.tab)
   for (const s of pool) {
-    const g = s.groups?.find((x) => norm(x.label) === norm(words) || x.id === norm(words))
+    const g = s.groups?.find((x) => norm(x.label) === norm(words) || x.id === norm(words) || x.id === `${s.id}--${sectionSlug(words)}`)
     if (g) return { tab: s.tab, section: s.id, group: g.id }
   }
   return target
