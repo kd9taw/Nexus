@@ -4170,6 +4170,215 @@ async fn a_removal_the_lan_store_did_not_keep_holds_after_a_restart() {
     assert!(!kept().contains(&lan_pin), "still in the store");
 }
 
+/// The LAN pin of the computer paired by code beside the fixture's computer below.
+const DEN_PC: [u8; 32] = [7; 32];
+/// Whether the LAN's `store` lists the fixture's computer, and whether the device cache in `vault`
+/// holds it.
+fn kept_on_the_lan(
+    store: &crate::remote_service::lan::tests::LanStore,
+    vault: &MemoryVault,
+) -> (bool, bool) {
+    let pin = sha256(&key("computerLan"));
+    let listed = store.devices.lock().unwrap().clone().unwrap_or_default();
+    let cache = vault.device_cache().unwrap().unwrap();
+    (listed.contains(&pin), cache.find(&pin).is_some())
+}
+/// Nexus started again on `vault` and `store`, and the service's list, which no longer names the
+/// fixture's computer, heard twice: whom the LAN book then holds, and [`kept_on_the_lan`].
+async fn after_a_restart(
+    cloud: &FakeCloud,
+    vault: &MemoryVault,
+    store: &crate::remote_service::lan::tests::LanStore,
+) -> (Vec<String>, (bool, bool)) {
+    let scratch = crate::remote_service::lan::tests::Scratch::new();
+    let service = relaunched(cloud, vault, store, &scratch, fixture_now);
+    eventually(&service, "the book read", |s| {
+        s.lan.as_ref().is_some_and(|lan| lan.key.is_some())
+    })
+    .await;
+    let _ = listed(&service, cloud, vec![]).await;
+    let status = listed(&service, cloud, vec![]).await;
+    (in_book(&status), kept_on_the_lan(store, vault))
+}
+
+/// ★ REMOVED ON THE WEB, OUT WHEREVER NEXUS STOPS: the station hears that a computer signed in on
+/// this network was removed, and Nexus ends before or after any one of the writes that follow.
+/// Started again on what the stores held at that moment, the computer is out of the LAN once the
+/// list is heard, and as long as the LAN's store lists it the device cache holds its entry. The
+/// computer paired by code stays all through.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_computer_removed_on_the_web_is_out_wherever_nexus_stops() {
+    let cloud = fake_cloud().await;
+    let vault = owned_vault(&cloud.origin, Vec::new());
+    let (service, store, _scratch, _) = on_both_roads(
+        &cloud,
+        &vault,
+        &[(&DEN_PC, "Den PC")],
+        vec![computer_row(&token("computer"), "operate")],
+    )
+    .await;
+    assert_eq!(kept_on_the_lan(&store, &vault), (true, true), "premise");
+    let stops = Arc::new(Mutex::new(vec![(vault.copied(), store.copied())]));
+    for after in [&vault.after, &store.after] {
+        let (vault, store, stops) = (vault.clone(), store.clone(), stops.clone());
+        *after.lock().unwrap() = Some(Box::new(move || {
+            let now = (vault.copied(), store.copied());
+            stops.lock().unwrap().push(now);
+        }));
+    }
+    let status = listed(&service, &cloud, vec![]).await;
+    for after in [&vault.after, &store.after] {
+        *after.lock().unwrap() = None;
+    }
+    let den = vec![lan::device_id(&DEN_PC)];
+    assert_eq!(in_book(&status), den, "removed on the web");
+    drop(service);
+
+    let stops = std::mem::take(&mut *stops.lock().unwrap());
+    let held: Vec<(bool, bool)> = stops.iter().map(|(v, s)| kept_on_the_lan(s, v)).collect();
+    assert_eq!(held.first(), Some(&(true, true)), "premise: from the first");
+    assert_eq!(held.last(), Some(&(false, false)), "to the last");
+    let mut after = Vec::new();
+    for (vault, store) in &stops {
+        after.push(after_a_restart(&cloud, vault, store).await);
+    }
+    assert_eq!(after, vec![(den, (false, false)); stops.len()], "{held:?}");
+    assert!(
+        !held.contains(&(true, false)),
+        "its entry went first: {held:?}"
+    );
+}
+
+/// ★ REMOVED ON THE WEB WITH A STORE THAT TAKES NO WRITE: the computer is off the LAN at once, and
+/// stays off it. While the LAN's store refuses the change its entry in the device cache stays too,
+/// so the next list, in this run or after a restart, takes it out of the store; and the computer
+/// paired by code, which a full disk drops from the store with it, is written back as soon as there
+/// is room.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_computer_removed_on_the_web_stays_out_when_the_store_refuses_the_change() {
+    let den = vec![lan::device_id(&DEN_PC)];
+    for (what, deletes) in [("a locked store", false), ("a full disk", true)] {
+        let cloud = fake_cloud().await;
+        let vault = owned_vault(&cloud.origin, Vec::new());
+        let (service, store, _scratch, _) = on_both_roads(
+            &cloud,
+            &vault,
+            &[(&DEN_PC, "Den PC")],
+            vec![computer_row(&token("computer"), "operate")],
+        )
+        .await;
+        let refusing = if deletes { &store.full } else { &store.locked };
+        refusing.store(true, Ordering::SeqCst);
+        let status = listed(&service, &cloud, vec![]).await;
+        assert_eq!(in_book(&status), den, "{what}: out at once");
+        assert_eq!(kept_on_the_lan(&store, &vault), (!deletes, true), "{what}");
+
+        // Nexus ends here, and starts again with the store well.
+        let (vault_then, store_then) = (vault.copied(), store.copied());
+        let (book, kept) = after_a_restart(&cloud, &vault_then, &store_then).await;
+        let left = if deletes { Vec::new() } else { den.clone() };
+        assert_eq!((book, kept), (left, (false, false)), "{what}: restarted");
+
+        // Or it runs on, and the next list finds the store well.
+        refusing.store(false, Ordering::SeqCst);
+        let status = listed(&service, &cloud, vec![]).await;
+        assert_eq!(in_book(&status), den, "{what}");
+        assert_eq!(kept_on_the_lan(&store, &vault), (false, false), "{what}");
+        let listed = store.devices.lock().unwrap().clone().unwrap_or_default();
+        assert!(listed.contains("Den PC"), "{what}: the other computer");
+    }
+}
+
+/// ★ REMOVED ON THE WEB WITH A DEVICE CACHE THAT CANNOT BE WRITTEN: out of the LAN and its store all
+/// the same, now and after a restart.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_computer_removed_on_the_web_is_out_when_the_device_cache_cannot_be_written() {
+    let cloud = fake_cloud().await;
+    let vault = owned_vault(&cloud.origin, Vec::new());
+    let (service, store, _scratch, _) = on_both_roads(
+        &cloud,
+        &vault,
+        &[(&DEN_PC, "Den PC")],
+        vec![computer_row(&token("computer"), "operate")],
+    )
+    .await;
+    vault.refusing.lock().unwrap().insert("account-devices");
+    let status = listed(&service, &cloud, vec![]).await;
+    let den = vec![lan::device_id(&DEN_PC)];
+    assert_eq!(in_book(&status), den, "out at once");
+    assert_eq!(kept_on_the_lan(&store, &vault), (false, true));
+    drop(service);
+    let restarted = after_a_restart(&cloud, &vault.copied(), &store).await;
+    assert_eq!(restarted, (den, (false, false)));
+}
+
+/// ★ REMOVED ON THE WEB BEFORE THE LAN'S STORE HAS BEEN READ (locked since Nexus started): the list
+/// leaves the device cache as it is, so once the store reads, the computer is taken out.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_computer_removed_on_the_web_before_the_lan_store_is_read_does_not_stay() {
+    let cloud = fake_cloud().await;
+    let vault = owned_vault(&cloud.origin, Vec::new());
+    let (service, store, scratch, _) = on_both_roads(
+        &cloud,
+        &vault,
+        &[(&DEN_PC, "Den PC")],
+        vec![computer_row(&token("computer"), "operate")],
+    )
+    .await;
+    drop(service);
+    store.locked.store(true, Ordering::SeqCst);
+    let service = relaunched(&cloud, &vault, &store, &scratch, fixture_now);
+    let status = listed(&service, &cloud, vec![]).await;
+    assert!(in_book(&status).is_empty(), "premise: not read");
+    drop(service);
+    store.locked.store(false, Ordering::SeqCst);
+    let restarted = after_a_restart(&cloud, &vault, &store).await;
+    let den = vec![lan::device_id(&DEN_PC)];
+    assert_eq!(restarted, (den, (false, false)));
+}
+
+/// ★ NOBODY ELSE'S ACCESS IS TOUCHED: a list that names the computer, no answer from the service, the
+/// same list again after a removal on the web, and the list after a Remove at the shack write
+/// nothing to the LAN's store and leave everybody else in the book.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_list_with_nobody_new_to_take_out_writes_nothing_to_the_lan_store() {
+    let den = vec![lan::device_id(&DEN_PC)];
+    for at_the_shack in [false, true] {
+        let cloud = fake_cloud().await;
+        let vault = owned_vault(&cloud.origin, Vec::new());
+        let row = computer_row(&token("computer"), "operate");
+        let (service, store, _scratch, lan_id) =
+            on_both_roads(&cloud, &vault, &[(&DEN_PC, "Den PC")], vec![row.clone()]).await;
+        let writes = || store.writes.load(Ordering::SeqCst);
+        let before = writes();
+        let status = listed(&service, &cloud, vec![row]).await;
+        assert_eq!(in_book(&status).len(), 2);
+        cloud.refusing.store(true, Ordering::SeqCst);
+        let _ = service.action(Action::Refresh {}).await;
+        cloud.refusing.store(false, Ordering::SeqCst);
+        assert_eq!(in_book(&service.status().unwrap()).len(), 2);
+        assert_eq!(writes(), before, "nobody was removed");
+
+        if at_the_shack {
+            *cloud.devices.lock().unwrap() = json!({ "devices": [] }).to_string();
+            let _ = service
+                .action(Action::LanRevoke { device_id: lan_id })
+                .await;
+        } else {
+            let _ = listed(&service, &cloud, vec![]).await;
+        }
+        assert_eq!(in_book(&service.status().unwrap()), den);
+        let removed = writes();
+        assert!(removed > before, "premise: the removal was written");
+        for _ in 0..2 {
+            let status = listed(&service, &cloud, vec![]).await;
+            assert_eq!(in_book(&status), den);
+        }
+        assert_eq!(writes(), removed, "at the shack: {at_the_shack}");
+        assert_eq!(kept_on_the_lan(&store, &vault), (false, false));
+    }
+}
+
 /// ★ APPROVED AGAIN AT THE SHACK, A REMOVED COMPUTER STAYS: removed, it asks again and the
 /// operator approves it at the shack. Its key is the operator's again: the next list leaves it
 /// pinned, and keeps no removal for it.

@@ -574,33 +574,39 @@ pub(crate) async fn vouch(
 }
 
 /// The service's device list for the station, heard at `now_s`: every kept device it no longer
-/// lists as approved is taken out of the LAN's cache, and its pin returned for the caller to take
-/// out of the LAN and the pins before a LAN session is admitted again; every one it does list is
-/// confirmed. A cache kept for another station is dropped whole. The cache held from its read to its
-/// save ([`DevicesHeld`]).
+/// lists as approved is taken out of the LAN by `take_out`, then out of the LAN's cache, and its pin
+/// returned; every one it does list is confirmed. A cache kept for another station is dropped whole,
+/// the same way. The cache held from its read to its save ([`DevicesHeld`]).
+///
+/// ⛔ The LAN first, the cache last: the cache keeps an entry until `take_out` says the LAN's store no
+/// longer lists that computer, and until then each list asks again.
 pub(crate) fn sweep(
     rows: &[Value],
     vault: &dyn AccountVault,
     station_id: &str,
     now_s: u64,
+    take_out: impl FnOnce(&[String]) -> bool,
 ) -> Result<Vec<String>, &'static str> {
     let held = DevicesHeld::take(vault);
     let Some(mut cache) = vault.device_cache()? else {
         return Ok(Vec::new());
     };
-    if cache.station_id != station_id {
-        let gone = cache.devices.into_iter().map(|d| d.pin).collect();
-        vault.save_device_cache(&held, &DeviceCache::new(station_id))?;
-        return Ok(gone);
+    let gone = if cache.station_id != station_id {
+        std::mem::replace(&mut cache, DeviceCache::new(station_id)).devices
+    } else {
+        let listed: Vec<String> = rows
+            .iter()
+            .filter(|row| row["approved"] == 1)
+            .filter_map(|row| listed_keys(row).map(|(_, lan)| pin(&lan)))
+            .collect();
+        cache.sweep(&listed, now_s)
+    };
+    let gone: Vec<String> = gone.into_iter().map(|device| device.pin).collect();
+    if !gone.is_empty() && !take_out(&gone) {
+        return Err("credentialStoreUnavailable");
     }
-    let listed: Vec<String> = rows
-        .iter()
-        .filter(|row| row["approved"] == 1)
-        .filter_map(|row| listed_keys(row).map(|(_, lan)| pin(&lan)))
-        .collect();
-    let gone = cache.sweep(&listed, now_s);
     vault.save_device_cache(&held, &cache)?;
-    Ok(gone.into_iter().map(|device| device.pin).collect())
+    Ok(gone)
 }
 
 #[cfg(test)]

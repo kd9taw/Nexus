@@ -3162,8 +3162,8 @@ impl Controller {
         }
     }
     /// The service's list, heard: every device the station keeps for the LAN on a proof that the
-    /// service no longer lists as approved is taken out of that keeping (`account::sweep`), and out
-    /// of the LAN at once, as a removal at the shack takes it out.
+    /// service no longer lists as approved is taken out of the LAN at once, as a removal at the shack
+    /// takes it out, and then out of that keeping (`account::sweep`).
     fn sweep(&self, devices: &[Device], now_s: u64) {
         let Some(binding) = &self.binding else {
             return;
@@ -3177,18 +3177,12 @@ impl Controller {
                 row
             })
             .collect();
-        let Ok(gone) = account::sweep(&rows, &*self.accounts.vault, &binding.station_id, now_s)
-        else {
-            return;
-        };
         let lan = self.control.lock().ok().and_then(|c| c.lan.clone());
-        for pin in gone {
-            let pin = lan::pairing::hex32(&pin);
-            if let (Some(lan), Some(pin)) = (&lan, pin) {
-                // Not every kept device is in the LAN's book (a browser never is).
-                let _ = lan.revoke(&lan::device_id(&pin));
-            }
-        }
+        let vault = &*self.accounts.vault;
+        // With no LAN yet (Nexus is starting), its store may still list them: the next list.
+        let _ = account::sweep(&rows, vault, &binding.station_id, now_s, |gone| {
+            lan.is_some_and(|lan| lan.take_out(gone))
+        });
     }
     fn reflect_account(&self) {
         if let Ok(mut status) = self.status.lock() {

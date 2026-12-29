@@ -106,7 +106,12 @@ pub(crate) struct LanStore {
     pub(crate) loggers_removed: Arc<Mutex<Option<String>>>,
     pub(crate) locked: Arc<AtomicBool>,
     pub(crate) writes: Arc<AtomicUsize>,
+    /// While set, nothing more is taken in, and deleting still works: a full disk.
+    pub(crate) full: Arc<AtomicBool>,
+    pub(crate) after: AfterWrite,
 }
+/// Called after each write a test's stores took: what a computer cut off there would start with.
+pub(crate) type AfterWrite = Arc<Mutex<Option<Box<dyn Fn() + Send>>>>;
 
 impl LanStore {
     /// A store holding the station key `pkcs8` for `station`, with these computers paired.
@@ -137,12 +142,35 @@ impl LanStore {
     }
 
     fn put(&self, slot: &Mutex<Option<String>>, value: String) -> Result<(), &'static str> {
-        if self.locked.load(Ordering::SeqCst) || value.encode_utf16().count() * 2 > 2560 {
+        if self.locked.load(Ordering::SeqCst)
+            || self.full.load(Ordering::SeqCst)
+            || value.encode_utf16().count() * 2 > 2560
+        {
             return Err("credentialStoreUnavailable");
         }
-        self.writes.fetch_add(1, Ordering::SeqCst);
         *slot.lock().unwrap() = Some(value);
+        self.wrote();
         Ok(())
+    }
+
+    fn wrote(&self) {
+        self.writes.fetch_add(1, Ordering::SeqCst);
+        if let Some(after) = &*self.after.lock().unwrap() {
+            after();
+        }
+    }
+
+    /// What the store holds now, in a store of its own.
+    pub(crate) fn copied(&self) -> Self {
+        let copy =
+            |slot: &Mutex<Option<String>>| Arc::new(Mutex::new(slot.lock().unwrap().clone()));
+        Self {
+            key: copy(&self.key),
+            devices: copy(&self.devices),
+            loggers: copy(&self.loggers),
+            loggers_removed: copy(&self.loggers_removed),
+            ..Self::default()
+        }
     }
 
     fn get<T: serde::de::DeserializeOwned>(
@@ -176,8 +204,8 @@ impl LanVault for LanStore {
         if self.locked.load(Ordering::SeqCst) {
             return Err("credentialStoreUnavailable");
         }
-        self.writes.fetch_add(1, Ordering::SeqCst);
         *self.devices.lock().unwrap() = None;
+        self.wrote();
         Ok(())
     }
     fn lan_loggers(&self) -> Result<Option<LanDevices>, &'static str> {
@@ -207,8 +235,8 @@ impl LanVault for LanStore {
         if self.locked.load(Ordering::SeqCst) || self.loggers_locked.load(Ordering::SeqCst) {
             return Err("credentialStoreUnavailable");
         }
-        self.writes.fetch_add(1, Ordering::SeqCst);
         *self.loggers.lock().unwrap() = None;
+        self.wrote();
         Ok(())
     }
 }
