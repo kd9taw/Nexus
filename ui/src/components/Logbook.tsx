@@ -138,6 +138,7 @@ import {
   lotwSatBandFixes,
   lotwFixSatBands,
   downloadEqslReport,
+  getConnectionLog,
   getSettings,
 } from '../api'
 import { failureText, pushToast, withErrorToast } from '../toast'
@@ -865,6 +866,24 @@ export function Logbook({
   // One download at a time: while this runs, LoTW's own button waits, and the other way round.
   const [fetching, setFetching] = useState<'all' | 'lotw' | null>(null)
   const fetchingAll = fetching === 'all'
+  // A large LoTW report can take many minutes: while one arrives, the Connections log's newest LoTW
+  // line ("… 6.6 MB so far") stands in the tray, in the station's own words.
+  const [lotwSays, setLotwSays] = useState('')
+  useEffect(() => {
+    if (!fetching) return
+    let live = true
+    const id = window.setInterval(() => {
+      getConnectionLog()
+        .then((l) => live && setLotwSays(l.find((e) => e.connector === 'LoTW')?.message ?? ''))
+        // Kept to the station's own screen (its lines have carried keys): elsewhere none is shown.
+        .catch(() => {})
+    }, 5_000)
+    return () => {
+      live = false
+      window.clearInterval(id)
+      setLotwSays('')
+    }
+  }, [fetching])
   const onDownloadConfirmations = async () => {
     if (fetching) return
     setFetching('all')
@@ -3210,6 +3229,7 @@ export function Logbook({
               {t('logbook.lotw.satFix.label', { count: satFixIds.length })}
             </button>
           )}
+          {lotwSays && <span className="log-tray-says" role="status">{lotwSays}</span>}
           </>
         )}
         {tray === 'tools' && (

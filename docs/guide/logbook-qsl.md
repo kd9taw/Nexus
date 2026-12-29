@@ -430,6 +430,13 @@ reached LoTW.*
    marks which of *your* uploads LoTW holds on file, so a pending contact reads
    "waiting on the other op," not "never uploaded."
 
+   A first pull of a large log asks LoTW for one year of contacts at a time and can take a
+   while. As long as data keeps arriving Nexus goes on, for up to an hour a year, and the **Sync**
+   tray and the Connection log (Settings ▸ Uploads and lookups ▸ Connections) say how many MB
+   have come in so far. If a year does not come through, press **Fetch LoTW** again later: each
+   time it brings your new confirmations first and then goes on from that year. Only one download
+   from LoTW runs at a time.
+
    Purging the logbook resets that incremental position, so the next sync after a
    purge pulls your whole history again rather than only what LoTW has matched
    since you last synced.

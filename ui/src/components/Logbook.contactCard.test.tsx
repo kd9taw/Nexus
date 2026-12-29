@@ -51,6 +51,7 @@ vi.mock('../api', () => {
     qrzPushQso: noop(), clublogPushQso: noop(), hrdlogPushQso: noop(), wrlPushQso: noop(),
     qsoHistory: vi.fn(async () => []), undoQsoChange: noop(), openQrzPage: noop(),
     getSettings: noop(), downloadLotwReport: noop(), downloadEqslReport: noop(), syncQrz: noop(),
+    getConnectionLog: noop(),
   }
 })
 vi.mock('../toast', () => ({
@@ -554,6 +555,31 @@ describe('Download confirmations (#348)', () => {
     await act(async () => finish({ newlyConfirmedAny: 0, newlyConfirmed: 0, newlyCredited: 0 }))
     await waitFor(() => expect(all().disabled).toBe(false))
     expect(api.downloadLotwReport).toHaveBeenCalledTimes(2)
+  })
+
+  it('while LoTW sends, the tray says how much has arrived, and nothing once it is over', async () => {
+    const line = (connector: string, message: string) => ({ tsUnix: 1, connector, level: 'info', message })
+    vi.mocked(api.getConnectionLog).mockResolvedValue([
+      line('eQSL', 'not this one'),
+      line('LoTW', 'still arriving from LoTW: 6.6 MB so far'),
+      line('LoTW', 'an older line'),
+    ])
+    let finish: (v: unknown) => void = () => {}
+    vi.mocked(api.downloadLotwReport).mockReset().mockImplementation(() => new Promise((r) => (finish = r)) as never)
+    await mountedSync()
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    try {
+      await act(async () => vi.advanceTimersByTime(60_000))
+      expect(api.getConnectionLog, 'no download, no question').not.toHaveBeenCalled()
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: t('logbook.fetchLotw.label') })))
+      await act(async () => vi.advanceTimersByTime(5_000))
+      expect(screen.getByText('still arriving from LoTW: 6.6 MB so far')).toBeTruthy()
+      expect(screen.queryByText('an older line')).toBeNull()
+      await act(async () => finish({ newlyConfirmedAny: 0, newlyConfirmed: 0, newlyCredited: 0 }))
+      expect(screen.queryByText(/so far/)).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('with none set up, says where to set one up and asks nothing', async () => {

@@ -42233,7 +42233,14 @@ fn checked_and_held(
     if !checks.open(session) {
         return Err(CHECK_CANCELLED.to_string());
     }
-    let (report, found) = run()?;
+    let (report, found) = run().map_err(|e| {
+        // Cancel ends a download from LoTW: that is no fault of LoTW's.
+        if checks.open(session) {
+            e
+        } else {
+            CHECK_CANCELLED.to_string()
+        }
+    })?;
     let records = tempo_core::logbook::parse_adif(&report).len();
     let dto = ConfirmationCheckDto::of(session, channel, records, &found);
     let held = checks.hold(
@@ -42326,8 +42333,15 @@ async fn confirmation_check(
     let (engine, checks) = (Arc::clone(&state), Arc::clone(&checks));
     let checked = tauri::async_runtime::spawn_blocking(move || {
         checked_and_held(&checks, session, channel, || match channel {
-            Channel::Lotw => lotw_check_on(&engine, &lotw_access(&engine)?, &|url| {
-                propagation::live::lotw::fetch_report(url)
+            Channel::Lotw => one_lotw_download(|| {
+                lotw_check_on(&engine, &lotw_access(&engine)?, &|url| {
+                    let so_far = lotw_so_far(LOTW_SO_FAR_EVERY);
+                    // Cancel ends the download too, so it does not hold up the next one.
+                    propagation::live::lotw::fetch_report_watched(url, &|got| {
+                        so_far(got);
+                        checks.open(session)
+                    })
+                })
             }),
             Channel::Eqsl => eqsl_check_on(&engine, &eqsl_access(&engine)?, &|url| {
                 propagation::live::eqsl::fetch_inbox(url)
@@ -46796,18 +46810,59 @@ fn reset_lotw_cursor(state: State<'_, SharedEngine>) {
     );
 }
 
+/// Run `download`, unless a download from LoTW is running already: LoTW is a shared service and a
+/// report can take an hour, while the Logbook, Settings and Check confirmations each start one.
+fn one_lotw_download<T>(download: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    static RUNNING: Mutex<()> = Mutex::new(());
+    let _running = match RUNNING.try_lock() {
+        Ok(held) => held,
+        // A download that panicked is not running.
+        Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
+        Err(std::sync::TryLockError::WouldBlock) => {
+            return Err(
+                "A download from LoTW is already running. Try again when it finishes.".into(),
+            )
+        }
+    };
+    let done = download();
+    conn_log_standing_ends("LoTW");
+    done
+}
+
+/// How often the Connections log says how much of a LoTW report has arrived.
+const LOTW_SO_FAR_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Says in the Connections log, on one standing line at most once in `every`, how much of a LoTW
+/// report has arrived: only the count, never anything of the request.
+fn lotw_so_far(every: std::time::Duration) -> impl Fn(usize) {
+    let said = std::cell::Cell::new(std::time::Instant::now());
+    move |got| {
+        if said.get().elapsed() >= every {
+            said.set(std::time::Instant::now());
+            let mb = got as f64 / (1024.0 * 1024.0);
+            conn_log_standing(
+                "LoTW",
+                "info",
+                format!("still arriving from LoTW: {mb:.1} MB so far"),
+            );
+        }
+    }
+}
+
 #[tauri::command]
 async fn download_lotw_report(state: State<'_, SharedEngine>) -> Result<LotwSyncResult, String> {
     // The impl blocks on the LoTW fetch (its own note below) and shells out to
     // `tqsl`. A full first pull is minutes, not seconds — `propagation::live::lotw`
-    // bounds it at ten. `spawn_blocking`, not `#[tauri::command(async)]`: the latter
+    // bounds each request at an hour. `spawn_blocking`, not `#[tauri::command(async)]`: the latter
     // only moves the body off the UI thread, onto a tokio WORKER, and a hold that
     // long there starves every other async task in the app. This is the
     // `qrz_push_qso` pattern — the blocking pool is where blocking work belongs.
     let engine = state.inner().clone();
-    let res = tauri::async_runtime::spawn_blocking(move || download_lotw_report_impl(&engine))
-        .await
-        .map_err(|e| format!("LoTW sync task failed: {e}"))?;
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        one_lotw_download(|| download_lotw_report_impl(&engine))
+    })
+    .await
+    .map_err(|e| format!("LoTW sync task failed: {e}"))?;
     conn_logged(
         "LoTW",
         |r| {
@@ -46838,7 +46893,13 @@ fn download_lotw_report_impl(state: &SharedEngine) -> Result<LotwSyncResult, Str
         &username,
         &password,
         u64::try_from(now_unix()).unwrap_or(0),
-        &|url| propagation::live::lotw::fetch_report(url),
+        &|url| {
+            let so_far = lotw_so_far(LOTW_SO_FAR_EVERY);
+            propagation::live::lotw::fetch_report_watched(url, &|got| {
+                so_far(got);
+                true
+            })
+        },
         &|updated| {
             persist_settings(updated, |e| {
                 conn_log(
@@ -46879,6 +46940,10 @@ fn lotw_not_a_report(body: &str) -> String {
 /// With a cursor it is one download of what LoTW matched since ([`lotw_since_cursor`]). Without
 /// one — a first download, a changed username, Download everything again, a purged log — it is
 /// the whole history, a year of contacts at a time ([`lotw_history_by_year`]).
+///
+/// While such a history is not whole yet, what LoTW matched since its newest year was asked for
+/// comes first, as with a cursor, and only then the year still owed: a year LoTW cannot deliver
+/// must not hold back today's confirmations (#791).
 fn download_lotw_report_on(
     state: &SharedEngine,
     username: &str,
@@ -46890,12 +46955,50 @@ fn download_lotw_report_on(
     // Both pulls ask for every call on the account, and the cursor is one a download of every
     // call made (`Settings::lotw_sync_cursor`), so the first download after the update is a full
     // one.
-    let since = engine_lock(state).settings().lotw_sync_cursor().to_string();
-    let mut result = if since.is_empty() {
-        lotw_history_by_year(state, username, password, now, fetch, persist)?
-    } else {
-        lotw_since_cursor(state, username, password, &since, fetch, persist)?
+    let (cursor, owed_year, owed_since) = {
+        let eng = engine_lock(state);
+        let s = eng.settings();
+        (
+            s.lotw_sync_cursor().to_string(),
+            s.lotw_sweep_year,
+            s.lotw_sweep_since.clone(),
+        )
     };
+    let since = if cursor.is_empty() {
+        owed_since
+    } else {
+        cursor.clone()
+    };
+    let mut result = if since.is_empty() {
+        let mut whole = tempo_core::reconcile::ReconcileSummary::default().into();
+        lotw_history_by_year(state, username, password, now, fetch, persist, &mut whole)?;
+        whole
+    } else {
+        lotw_since_cursor(state, username, password, &since, owed_year, fetch, persist)?
+    };
+    lotw_own_echo(state, username, password, fetch, &mut result)?;
+    // The place is gone when the username changed, or Download everything again started over,
+    // meanwhile: the next download then starts it.
+    let still_owed = || engine_lock(state).settings().lotw_sweep_year == owed_year;
+    if cursor.is_empty() && !since.is_empty() && still_owed() {
+        let new = std::mem::take(&mut result.orphans);
+        lotw_history_by_year(state, username, password, now, fetch, persist, &mut result)?;
+        // A confirmation of a contact that is not in the log can be in both: listed once.
+        let both = |o: &tempo_app::dto::LotwOrphan| result.orphans.contains(o);
+        let only_new: Vec<_> = new.into_iter().filter(|o| !both(o)).collect();
+        result.orphans.extend(only_new);
+    }
+    Ok(result)
+}
+
+/// Pull 2: promote the uploads in flight that LoTW holds, counted in `result`.
+fn lotw_own_echo(
+    state: &SharedEngine,
+    username: &str,
+    password: &str,
+    fetch: &dyn Fn(&str) -> Result<String, String>,
+    result: &mut LotwSyncResult,
+) -> Result<(), String> {
     // The own-echo lower bound (the oldest in-flight upload) is read from the store once the
     // merge is on disk.
     let rows = engine_lock(state).log_rows();
@@ -46957,16 +47060,20 @@ fn download_lotw_report_on(
         }
     }
 
-    Ok(result)
+    Ok(())
 }
 
 /// Pull 1 with a cursor: the confirmations LoTW matched since `since` (qso_qsl=yes), merged, and
-/// the cursor advanced to the download's high-water.
+/// the cursor advanced to the download's high-water. While `owed_year` of a year-by-year download
+/// is still to come there is no cursor, `since` is the one that download leaves when it is whole
+/// (`Settings::lotw_sweep_since`), and that is what advances: every confirmation up to the
+/// high-water is then in, or comes with the years owed.
 fn lotw_since_cursor(
     state: &SharedEngine,
     username: &str,
     password: &str,
     since: &str,
+    owed_year: i32,
     fetch: &dyn Fn(&str) -> Result<String, String>,
     persist: &dyn Fn(Settings),
 ) -> Result<LotwSyncResult, String> {
@@ -47015,6 +47122,10 @@ fn lotw_since_cursor(
             // TX-queue clear).
             if lotw_cursor_may_advance(eng.settings(), &body, &used_username, &used_since) {
                 persist(eng.set_lotw_cursor(high_water));
+            } else if is_complete_lotw_body(&body)
+                && lotw_sweep_may_advance(eng.settings(), &used_username, owed_year, &used_since)
+            {
+                persist(eng.set_lotw_sweep(owed_year, high_water));
             }
         }
     } // engine lock released before the wait and the second network fetch
@@ -47040,6 +47151,8 @@ fn lotw_since_cursor(
 /// confirmation a later year's request missed (matched after it was asked) is matched after the
 /// cursor and comes with the next download. A newest year with no confirmation has no
 /// high-water, and the day before it was asked, by this computer's clock, stands in.
+///
+/// What it merges is added to `result`, which holds what this Fetch LoTW brought already.
 fn lotw_history_by_year(
     state: &SharedEngine,
     username: &str,
@@ -47047,7 +47160,8 @@ fn lotw_history_by_year(
     now: u64,
     fetch: &dyn Fn(&str) -> Result<String, String>,
     persist: &dyn Fn(Settings),
-) -> Result<LotwSyncResult, String> {
+    result: &mut LotwSyncResult,
+) -> Result<(), String> {
     let year_of = |unix: u64| -> i32 {
         tempo_core::logbook::lotw_pull_date(unix)[..4]
             .parse()
@@ -47073,7 +47187,6 @@ fn lotw_history_by_year(
         password: password.to_string(),
         qsl_since: None,
     };
-    let mut result: LotwSyncResult = tempo_core::reconcile::ReconcileSummary::default().into();
     let mut year = if held_year != 0 { held_year } else { newest };
     loop {
         let piece = (newest - year + 1).clamp(1, pieces);
@@ -47085,10 +47198,15 @@ fn lotw_history_by_year(
             ),
         );
         let stopped = |why: String, result: &LotwSyncResult| {
+            let new_first = if held_since.is_empty() {
+                ""
+            } else {
+                " Your new confirmations always come in first."
+            };
             format!(
                 "LoTW did not send the confirmations of your {year} contacts (piece {piece} of \
                  {pieces}: {why}). Nexus saved {} newly confirmed contacts and everything newer \
-                 than {year}, and the next Fetch LoTW continues from {year}.",
+                 than {year}, and the next Fetch LoTW continues from {year}.{new_first}",
                 result.newly_confirmed
             )
         };
@@ -47096,23 +47214,23 @@ fn lotw_history_by_year(
             &query, year, newest, oldest,
         )) {
             Ok(b) if !tempo_core::lotw::is_lotw_adif(&b) => {
-                return Err(stopped(lotw_not_a_report(&b), &result))
+                return Err(stopped(lotw_not_a_report(&b), result))
             }
             // A year cut off before its end marker is not in: what it holds would be merged, and
             // the place moved past what it lost.
             Ok(b) if !is_complete_lotw_body(&b) => {
                 return Err(stopped(
                     "the download stopped before its end".into(),
-                    &result,
+                    result,
                 ))
             }
             Ok(b) => b,
-            Err(e) => return Err(stopped(e, &result)),
+            Err(e) => return Err(stopped(e, result)),
         };
         let (summary, merged) = tempo_app::logwrite::until_written(|| {
             tempo_app::logwrite::merge_lotw_report(state, &body)
         });
-        add_lotw_piece(&mut result, summary?.into());
+        add_lotw_piece(result, summary?.into());
         // The year is on disk before the place moves past it.
         merged
             .wait(tempo_app::logstore::DURABLE_WAIT)
@@ -47121,7 +47239,7 @@ fn lotw_history_by_year(
         if !lotw_sweep_may_advance(eng.settings(), username, held_year, &held_since) {
             // The username changed, or Download everything again started over, while this year
             // was downloading: the place this download holds is no longer the account's.
-            return Ok(result);
+            return Ok(());
         }
         if held_since.is_empty() {
             held_since = tempo_core::lotw::extract_last_qsl(&body)
@@ -47129,7 +47247,7 @@ fn lotw_history_by_year(
         }
         if year <= oldest {
             persist(eng.set_lotw_cursor(held_since));
-            return Ok(result);
+            return Ok(());
         }
         held_year = year - 1;
         persist(eng.set_lotw_sweep(held_year, held_since.clone()));
@@ -90370,10 +90488,11 @@ mod tests {
         assert_eq!(
             lotw.bounds_asked(),
             [
+                (None, None, "2026-10-15%2008%3A00%3A00".to_string()),
                 (y("2025-01-01"), y("2025-12-31"), from_1900.clone()),
                 (None, y("2024-12-31"), from_1900),
             ],
-            "it goes on from 2025"
+            "what is new since, then on from 2025"
         );
         assert_eq!(
             cursor_and_place(&engine),
@@ -90381,6 +90500,195 @@ mod tests {
             "the newest year's high-water, not the last year's"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A log with an old pull owed: 2026 is in, LoTW does not answer 2025, 2024 waits. The
+    /// contact of 2025 waits for LoTW's word that it holds the upload.
+    fn owed_scene(tag: &str) -> (std::path::PathBuf, SharedEngine, LargeLotw) {
+        let log = tempo_core::logbook::parse_adif(
+            &[
+                dated_row("N0SUP", "20240115", ""),
+                dated_row(
+                    "K1ABC",
+                    "20250601",
+                    "<APP_TEMPO_UL_LOTW:19>pending|1748779200|",
+                ),
+                dated_row("W1AW", "20260301", ""),
+            ]
+            .concat(),
+        );
+        let (dir, engine) = store_holding(tag, &log);
+        let named = crate::Settings {
+            lotw_username: "k2def-test".into(),
+            ..engine.lock().unwrap().settings().clone()
+        };
+        engine.lock().unwrap().apply_settings(named);
+        let lotw = LargeLotw::scene();
+        lotw.fail_years.borrow_mut().push(2025);
+        let saved = std::cell::RefCell::new(Vec::new());
+        fetch_lotw(&engine, &lotw, &saved).expect_err("2025 is not answered");
+        assert_eq!(
+            cursor_and_place(&engine),
+            (
+                String::new(),
+                false,
+                2025,
+                "2026-10-15 08:00:00".to_string()
+            ),
+            "premise: 2025 is owed"
+        );
+        lotw.asked.borrow_mut().clear();
+        (dir, engine, lotw)
+    }
+
+    /// ★ An old year LoTW cannot deliver does not hold back today's confirmations. While it is
+    /// owed, every Fetch LoTW first asks for what LoTW matched since the last one, and for the
+    /// uploads it holds, and only then for the old year; the place keeps the old year and moves on
+    /// to what is in. When the old year does come, nothing is counted or listed twice, and the
+    /// cursor left is the newest high-water. The password is in no message and no log line.
+    #[test]
+    fn todays_confirmations_come_in_while_an_old_year_is_owed() {
+        let (dir, engine, mut lotw) = owed_scene("lotw-owed-new-first");
+        let unlogged = dated_row("W9ZZZ", "20250701", "<QSL_RCVD:1>Y");
+        lotw.since_answer = year_answer(
+            "2026-10-17 10:00:00",
+            &[
+                dated_row("N0SUP", "20240115", "<QSL_RCVD:1>Y"),
+                unlogged.clone(),
+            ],
+        );
+        let year_2025 = [dated_row("K1ABC", "20250601", "<QSL_RCVD:1>Y"), unlogged];
+        lotw.years
+            .insert(2025, year_answer("2026-09-01 07:00:00", &year_2025));
+        let saved = std::cell::RefCell::new(Vec::new());
+
+        crate::CONN_SEEN.with(|s| *s.borrow_mut() = Some(Vec::new()));
+        let e = fetch_lotw(&engine, &lotw, &saved).expect_err("2025 is still not answered");
+        assert_eq!(confirmed(&engine), ["N0SUP", "W1AW"], "the new one is in");
+        assert!(e.contains("Nexus saved 1 newly confirmed"), "{e}");
+        assert!(e.contains("your 2025 contacts (piece 2 of 3"), "{e}");
+        assert!(e.contains("new confirmations always come in first"), "{e}");
+        let from_1900 = "1900-01-01".to_string();
+        let the_2025_piece = (y("2025-01-01"), y("2025-12-31"), from_1900.clone());
+        assert_eq!(
+            lotw.bounds_asked(),
+            [
+                (None, None, "2026-10-15%2008%3A00%3A00".to_string()),
+                the_2025_piece.clone(),
+            ],
+            "what is new first, then the year owed, each once"
+        );
+        let own = |u: &String| u.contains("&qso_qsl=no");
+        assert_eq!(
+            lotw.asked.borrow().iter().position(own),
+            Some(1),
+            "the uploads LoTW holds are asked for before the year owed"
+        );
+        assert_eq!(lotw.asked.borrow().len(), 3, "and once");
+        let place = (
+            String::new(),
+            false,
+            2025,
+            "2026-10-17 10:00:00".to_string(),
+        );
+        assert_eq!(cursor_and_place(&engine), place);
+        assert_eq!(
+            saved.borrow().last().map(|s| s.lotw_sweep_since.clone()),
+            Some("2026-10-17 10:00:00".to_string()),
+            "the place reaches the settings file"
+        );
+        let said = crate::CONN_SEEN.with(|s| s.take()).expect("kept above");
+        assert!(!said.is_empty(), "control: lines were kept");
+        for line in said.iter().map(|l| l.2.as_str()).chain([e.as_str()]) {
+            for secret in ["not-a-password", "password=", "login=", "https://"] {
+                assert!(!line.contains(secret), "{secret} in: {line}");
+            }
+        }
+
+        lotw.fail_years.borrow_mut().clear();
+        lotw.asked.borrow_mut().clear();
+        let r = fetch_lotw(&engine, &lotw, &saved).expect("the rest");
+        assert_eq!(r.newly_confirmed, 1, "only K1ABC is new");
+        assert_eq!(
+            r.orphans.len(),
+            1,
+            "one contact not in the log, listed once"
+        );
+        assert_eq!(confirmed(&engine), ["K1ABC", "N0SUP", "W1AW"]);
+        assert_eq!(
+            lotw.bounds_asked(),
+            [
+                (None, None, "2026-10-17%2010%3A00%3A00".to_string()),
+                the_2025_piece,
+                (None, y("2024-12-31"), from_1900),
+            ]
+        );
+        assert_eq!(
+            cursor_and_place(&engine),
+            ("2026-10-17 10:00:00".to_string(), true, 0, String::new())
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// While an old year is owed: a download of what is new that stops before its end does not
+    /// move the place past what it lost, and one LoTW refuses ends the Fetch there, with no
+    /// further request to a LoTW that is busy.
+    #[test]
+    fn a_failed_download_of_what_is_new_moves_no_place_and_asks_nothing_more() {
+        let (dir, engine, mut lotw) = owed_scene("lotw-owed-new-fails");
+        let place = cursor_and_place(&engine);
+        let saved = std::cell::RefCell::new(Vec::new());
+        lotw.since_answer = year_answer(
+            "2026-10-17 10:00:00",
+            &[dated_row("N0SUP", "20240115", "<QSL_RCVD:1>Y")],
+        )
+        .replace("<APP_LoTW_EOF>\n", "");
+        fetch_lotw(&engine, &lotw, &saved).expect_err("2025 is still not answered");
+        assert_eq!(cursor_and_place(&engine), place, "a cut answer");
+
+        lotw.asked.borrow_mut().clear();
+        let asked = std::cell::Cell::new(0);
+        let refused = crate::download_lotw_report_on(
+            &engine,
+            "k2def-test",
+            "not-a-password",
+            SWEEP_NOW,
+            &|_| {
+                asked.set(asked.get() + 1);
+                Err("LoTW: server returned HTTP 503".into())
+            },
+            &|s| saved.borrow_mut().push(s),
+        );
+        assert_eq!(refused.unwrap_err(), "LoTW: server returned HTTP 503");
+        assert_eq!(asked.get(), 1, "one request, refused, and no more");
+        assert_eq!(cursor_and_place(&engine), place, "a refusal");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// One download from LoTW at a time, whichever screen starts it; the next may run when it is
+    /// over, however it ended.
+    #[test]
+    fn a_second_lotw_download_waits_for_the_first() {
+        let second = crate::one_lotw_download(|| Ok(crate::one_lotw_download(|| Ok(()))));
+        let e = second.expect("the first runs").expect_err("the second");
+        assert!(e.contains("already running"), "{e}");
+        crate::one_lotw_download(|| Err::<(), _>("failed".into())).expect_err("runs, and fails");
+        let panicked = std::panic::catch_unwind(|| {
+            let _ = crate::one_lotw_download(|| -> Result<(), String> { panic!("mid-download") });
+        });
+        assert!(panicked.is_err());
+        assert_eq!(crate::one_lotw_download(|| Ok(7)), Ok(7));
+    }
+
+    /// The Connections log says how much has arrived, in MB, and not with every packet.
+    #[test]
+    fn the_connections_log_says_how_much_of_a_lotw_report_has_arrived() {
+        crate::CONN_SEEN.with(|s| *s.borrow_mut() = Some(Vec::new()));
+        crate::lotw_so_far(std::time::Duration::ZERO)(6_920_601);
+        crate::lotw_so_far(crate::LOTW_SO_FAR_EVERY)(6_920_601); // too soon to say it again
+        let said = crate::CONN_SEEN.with(|s| s.take()).expect("kept above");
+        let line = "still arriving from LoTW: 6.6 MB so far".to_string();
+        assert_eq!(said, [("LoTW".to_string(), "info".to_string(), line)]);
     }
 
     /// LoTW's answer to a wrong username or password: its sign-in page, sent with HTTP 200 in

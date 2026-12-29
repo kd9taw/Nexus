@@ -150,6 +150,13 @@
   text-transform: uppercase;
   color: var(--text-faint);
 }
+/* What a running download says: a line of its own under the buttons, so none of them moves. */
+.log-tray > .log-tray-says {
+  flex: 0 0 100%;
+  text-align: end;
+  font-size: calc(12px * var(--text-scale));
+  color: var(--text-dim);
+}
 .logbook .log-tray .settings-input {
   min-height: var(--touch);
 }
