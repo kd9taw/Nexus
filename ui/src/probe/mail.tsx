@@ -6,7 +6,7 @@
 // `?state=` picks what the bridge answers: `picked` ticks two rows first, to bring the selection's
 // actions on screen; `open` opens a message whose attachments take every line the reader has; `compose` writes
 // one with a photo and a plain file attached, the photo large enough for all three smaller sizes and carrying
-// where it was taken; `many` answers 2,000 messages, and `__mailTiming()` measures them. `?backend=<url>` sends every command to
+// where it was taken; `draft` opens on a message kept from the last visit, then a message to read; `many` answers 2,000 messages, and `__mailTiming()` measures them. `?backend=<url>` sends every command to
 // crates/tempo-app/examples/mail_harness.rs instead: the real driver, folders and socket, against the
 // mock server inside it. `?zoom=` is the app's UI zoom. `&control=1` lays a box over the Connect button.
 import '../styles.css'
@@ -67,6 +67,13 @@ const answers: Record<string, () => unknown> = {
     attachmentsTotal: 600_000,
   }),
   winlink_mark_read: () => null,
+  winlink_draft: () => ({
+    draft: state === 'draft' ? { to: 'W1AW', cc: '', subject: 'Bridge', body: 'The bridge is out and' } : null,
+    files: [],
+    damaged: state === 'draft' ? ['draft-files-damaged.json'] : [],
+  }),
+  winlink_draft_save: () => null,
+  winlink_draft_remove: () => null,
   winlink_folders: () => [
     { key: 'inbox', name: '', total: COUNT, unread: 2 },
     { key: 'outbox', name: '', total: 3, unread: 0 },
@@ -141,7 +148,8 @@ async function photo(): Promise<File> {
 /** Opens a message, or starts one and gives its file box two files. True once all of it is drawn. */
 let begun = false
 function staged(): boolean {
-  if (state === 'open') {
+  if (state === 'open' || state === 'draft') {
+    if (state === 'draft' && !begun && !document.querySelector('.mail-compose')) return false
     if (!begun) document.querySelector<HTMLButtonElement>('.mail-row')!.click()
     begun = true
     return document.querySelector('.mail-body') != null
@@ -222,6 +230,10 @@ function measure() {
     parts.programLine = saying(t('mail.reader.programWarning', { name: `${'a-long-name-'.repeat(9)}.exe` }))
     parts.tooManyLine = saying(t('mail.reader.tooMany', { total: 600_000, shown: 2 }))
     parts.saveAll = byText(t('mail.reader.saveAll'))
+  }
+  if (state === 'draft') {
+    parts.continueDraft = byText(t('mail.draft.continue'))
+    parts.damagedLine = document.querySelector('[data-pane="message"] .mail-error')
   }
   if (state === 'compose') {
     parts.attach = byText(t('mail.attach.add'))

@@ -7,7 +7,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react'
 
-const kept = vi.hoisted(() => ({ draft: null as unknown }))
+const kept = vi.hoisted(() => ({ draft: null as unknown, files: [] as unknown[] }))
 
 vi.mock('./api', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>()
@@ -22,9 +22,10 @@ vi.mock('./api', async (importOriginal) => {
     winlinkFolder: vi.fn(async () => []),
     winlinkFolders: vi.fn(async () => []),
     winlinkSessionStatus: vi.fn(async () => null),
-    winlinkDraft: vi.fn(async () => kept.draft),
+    winlinkDraft: vi.fn(async () => ({ ...kept, damaged: [] })),
     winlinkDraftSave: vi.fn(async (draft: object, files?: unknown[]) => {
-      kept.draft = { ...draft, attachments: files ?? [] }
+      kept.draft = draft
+      kept.files = files ?? kept.files
     }),
     winlinkDraftRemove: vi.fn(async () => {
       kept.draft = null

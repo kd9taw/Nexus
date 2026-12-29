@@ -9422,6 +9422,30 @@ mod data_folder_tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// A message being written moves with the mail, its files included.
+    #[test]
+    fn a_half_written_mail_moves_with_the_data_folder() {
+        use tempo_core::winlink::drafts::{self, DraftText, MailFile};
+        let root = scratch("maildraft");
+        let (base, current, target) = (root.join("base"), root.join("old"), root.join("new"));
+        station(&current);
+        let text = DraftText {
+            body: "The bridge is out and".into(),
+            ..Default::default()
+        };
+        let file = MailFile {
+            name: "a.txt".into(),
+            data: "NzM=".into(),
+        };
+        drafts::open(&current.join("winlink"))
+            .save(&text, Some(std::slice::from_ref(&file)))
+            .expect("kept");
+        apply_data_folder(&base, &current, &target, true, None, None, None).expect("copy");
+        let moved = drafts::open(&target.join("winlink")).load().expect("read");
+        assert_eq!((moved.draft, moved.files), (Some(text), vec![file]));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// The log's automatic copy goes on after a move: its choice and its record go with the log.
     #[test]
     fn the_log_copys_choice_moves_with_the_log() {
@@ -65826,6 +65850,9 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         mail::winlink_folder_list,
         mail::winlink_folder_message,
         mail::winlink_compose,
+        mail::winlink_draft,
+        mail::winlink_draft_save,
+        mail::winlink_draft_remove,
         mail::winlink_attachments,
         mail::winlink_attachment_save,
         mail::winlink_attachment_replace,

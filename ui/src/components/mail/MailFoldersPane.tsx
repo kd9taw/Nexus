@@ -38,6 +38,7 @@ export function MailFoldersPane({
   busy,
   onFolder,
   onNew,
+  onContinue,
   onRow,
   onTick,
   onStartNaming,
@@ -64,6 +65,8 @@ export function MailFoldersPane({
   busy: boolean
   onFolder: (next: Folder) => void
   onNew: () => void
+  /** Back to the message being written; `null` when there is none or it is on screen. */
+  onContinue: (() => void) | null
   onRow: (row: WinlinkRow, how: { shift: boolean; toggle: boolean }) => void
   onTick: (row: WinlinkRow, shift: boolean) => void
   onStartNaming: (mode: Naming['mode']) => void
@@ -104,6 +107,11 @@ export function MailFoldersPane({
         <button type="button" className="settings-test-btn" onClick={() => onNew()}>
           {t('mail.compose.new')}
         </button>
+        {onContinue && (
+          <button type="button" className="settings-test-btn" onClick={() => onContinue()}>
+            {t('mail.draft.continue')}
+          </button>
+        )}
         <button type="button" className="settings-test-btn" disabled={busy} onClick={() => onStartNaming('create')}>
           {t('mail.folders.new')}
         </button>

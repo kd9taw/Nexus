@@ -91,6 +91,9 @@ function segmentHasLocation(segment: Uint8Array): boolean {
   }
 }
 
+/** A picture by its name alone, for a file that came back from disk without its type. */
+export const PICTURE_NAME = /\.(jpe?g|png|gif|webp|bmp)$/i
+
 /** A file the webview may be able to draw. */
 export const isPicture = (file: Blob) => file.type.startsWith('image/')
 

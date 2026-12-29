@@ -4519,6 +4519,22 @@ export interface WinlinkMessage {
   attachmentsTotal: number
 }
 
+/** The boxes of a mail message being written, as typed. */
+export interface WinlinkDraftText {
+  to: string
+  cc: string
+  subject: string
+  body: string
+}
+
+/** `winlink_draft`'s answer. */
+export interface WinlinkDraft {
+  draft: WinlinkDraftText | null
+  files: { name: string; data: string }[]
+  /** Files that could not be understood, by the names they were set aside under. */
+  damaged: string[]
+}
+
 /** The mail session (`WinlinkSession` in dto.rs). */
 export interface WinlinkSession {
   /** A session has been started and has not ended. */

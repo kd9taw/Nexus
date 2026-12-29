@@ -503,6 +503,8 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   winlinkConnect: 'outward', // opens a mail session to the Winlink server over the internet; keys nothing
   winlinkDelete: 'outward', // moves mail to the Winlink Trash
   winlinkDisconnect: 'outward', // ends the Winlink mail session
+  winlinkDraftRemove: 'outward', // removes the kept copy of the mail message being written
+  winlinkDraftSave: 'outward', // keeps the mail message being written, in the mailbox folder
   winlinkFolderCreate: 'outward', // makes a mail folder of the operator's own
   winlinkFolderRemove: 'outward', // removes one of the operator's mail folders; its mail goes to Trash
   winlinkFolderRename: 'outward', // renames one of the operator's mail folders
@@ -755,6 +757,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   updateInstallBlock: 'read',
   uploadBacklog: 'read',
   winlinkAttachments: 'read', // a mail message's attachments, for Forward
+  winlinkDraft: 'read', // the mail message being written
   winlinkFolder: 'read',
   winlinkFolderMessage: 'read',
   winlinkInbox: 'read',

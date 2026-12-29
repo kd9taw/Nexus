@@ -3016,6 +3016,25 @@ export function winlinkCompose(draft: {
   return invoke('winlink_compose', draft)
 }
 
+/** Winlink mail: the message being written, if there is one, with its files as base64, and the names of
+ *  files that were damaged and have been set aside. */
+export function winlinkDraft(): Promise<import('./types').WinlinkDraft> {
+  return invoke('winlink_draft')
+}
+
+/** Winlink mail: keep the message being written. Without `files` they stay as last kept. */
+export function winlinkDraftSave(
+  draft: import('./types').WinlinkDraftText,
+  files?: { name: string; data: string }[],
+): Promise<void> {
+  return invoke('winlink_draft_save', { draft, files })
+}
+
+/** Winlink mail: the message being written was queued or discarded. */
+export function winlinkDraftRemove(): Promise<void> {
+  return invoke('winlink_draft_remove')
+}
+
 /** A message's attachments, names and base64 bytes, for Forward. */
 export function winlinkAttachments(folder: string, mid: string): Promise<{ name: string; data: string }[]> {
   return invoke('winlink_attachments', { folder, mid })

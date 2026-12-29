@@ -576,6 +576,11 @@ fn a_mailbox_written_by_1_26_1_opens_with_nothing_lost() {
         .expect("the unreadable file is still listed");
     assert!(!unreadable.parsed);
     assert_eq!(
+        crate::winlink::drafts::open(&root).load().unwrap(),
+        Default::default(),
+        "it has no message being written"
+    );
+    assert_eq!(
         tree(&root),
         before,
         "opening and listing a 1.26.1 mailbox writes nothing"

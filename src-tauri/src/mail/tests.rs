@@ -206,6 +206,48 @@ fn composing_queues_in_the_outbox_and_a_refusal_is_a_token_the_ui_can_translate(
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// The commands keep the draft in the mailbox folder, which is what the data folder's move copies.
+#[test]
+fn the_draft_commands_work_in_the_mailbox_folder() {
+    use tempo_core::winlink::drafts::{DraftText, MailFile, DRAFT_FILE};
+    let text = DraftText {
+        body: "half".into(),
+        ..Default::default()
+    };
+    let files = vec![MailFile {
+        name: "a.txt".into(),
+        data: "NzM=".into(),
+    }];
+    super::winlink_draft_save(text.clone(), Some(files.clone())).unwrap();
+    assert!(super::winlink_dir().join(DRAFT_FILE).is_file());
+    let kept = super::winlink_draft().unwrap();
+    assert_eq!((kept.draft, kept.files), (Some(text), files));
+    super::winlink_draft_remove().unwrap();
+    assert_eq!(super::winlink_draft().unwrap(), Default::default());
+}
+
+/// The screen removes the draft once the message is in the Outbox. Queueing never does, so whatever
+/// stops it, the text is still there.
+#[test]
+fn a_message_that_cannot_be_queued_is_still_the_draft() {
+    use tempo_core::winlink::drafts::{self, DraftText};
+    let root = folder_root("draft-kept");
+    let text = DraftText {
+        to: "W1AW".into(),
+        body: "Die Brücke".into(),
+        ..Default::default()
+    };
+    drafts::open(&root).save(&text, None).unwrap();
+    let mut draft = draft_with(Vec::new());
+    draft.body = text.body.clone();
+    assert_eq!(
+        super::winlink_compose_at(&root, draft, 0, 1),
+        Err("bodyNotAscii".to_string())
+    );
+    assert_eq!(drafts::open(&root).load().unwrap().draft, Some(text));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// Taking a message back while a session runs must be refused, because the session already
 /// read the outbox when it started and will offer the message anyway. Allowed, the mail
 /// crosses and then lands in no folder at all: not Sent, not Unconfirmed, only one failed line
