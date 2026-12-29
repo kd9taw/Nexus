@@ -17922,7 +17922,11 @@ impl Engine {
                 // …or to the power held on this radio, which is never above it.
                 let held = self.held_rf_power();
                 let held = held.filter(|_| self.settings.keep_set_power);
-                self.rf_power = Some(held.unwrap_or(ceiling));
+                // …and one set for a picture stays, under the ceiling by now: the reading can be from
+                // before it.
+                let own = self.rf_power;
+                let own = own.filter(|_| !self.rf_power_own && self.sstv_sending());
+                self.rf_power = Some(own.or(held).unwrap_or(ceiling));
                 force = true;
             }
         }
@@ -36485,9 +36489,11 @@ contact yourself."
         std::mem::take(&mut self.sstv_abort)
     }
 
-    /// Stamp whether the radio loop is currently streaming an SSTV image (loop-only).
+    /// Stamp whether the radio loop is currently streaming an SSTV image (loop-only). SSTV's own
+    /// power speaks for the picture it was set for, and ends with it.
     pub fn set_sstv_sending(&mut self, on: bool) {
         self.sstv_sending = on;
+        self.rf_power_sstvs &= on;
     }
 
     /// Publish the in-flight SSTV TX progress `(played_ms, total_ms)` (loop-only).
