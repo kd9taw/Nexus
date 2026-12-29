@@ -5313,6 +5313,7 @@ export const ES: PartialCatalog = {
   "mail.book.delete.contactInGroups": "El contacto se elimina de la libreta de direcciones y se quita de estos grupos: {{names}}.",
   "mail.book.delete.group": "El grupo se elimina. Sus contactos siguen en la libreta de direcciones.",
   "mail.book.goesTo": "Va a: {{addresses}}",
+  "mail.book.loose": "No está en tu libreta de direcciones: {{names}}. Se envía a una dirección Winlink con ese nombre.",
   "mail.error.contactNameEmpty": "Escribe un nombre.",
   "mail.error.contactNameComma": "Un nombre no puede llevar comas: las comas separan las direcciones de un mensaje.",
   "mail.error.contactNameTaken": "Ya hay un contacto o un grupo con ese nombre.",

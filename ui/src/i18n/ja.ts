@@ -10862,6 +10862,7 @@ export const JA: PartialCatalog = {
   "mail.book.delete.contactInGroups": "連絡先をアドレス帳から削除し、次のグループからも外します: {{names}}。",
   "mail.book.delete.group": "グループを削除します。含まれる連絡先はアドレス帳に残ります。",
   "mail.book.goesTo": "送信先: {{addresses}}",
+  "mail.book.loose": "アドレス帳にありません: {{names}}。その名前の Winlink アドレスに送信されます。",
   "mail.error.contactNameEmpty": "名前を入力してください。",
   "mail.error.contactNameComma": "名前にコンマは使えません。コンマはメッセージの宛先を区切る記号です。",
   "mail.error.contactNameTaken": "同じ名前の連絡先またはグループがすでにあります。",

@@ -5313,6 +5313,7 @@ export const FR: PartialCatalog = {
   "mail.book.delete.contactInGroups": "Le contact est supprimé du carnet d’adresses et retiré de ces groupes : {{names}}.",
   "mail.book.delete.group": "Le groupe est supprimé. Ses contacts restent dans le carnet d’adresses.",
   "mail.book.goesTo": "Envoyé à : {{addresses}}",
+  "mail.book.loose": "Absent de votre carnet d’adresses : {{names}}. Le message part vers une adresse Winlink de ce nom.",
   "mail.error.contactNameEmpty": "Saisissez un nom.",
   "mail.error.contactNameComma": "Un nom ne peut pas contenir de virgule : les virgules séparent les adresses d’un message.",
   "mail.error.contactNameTaken": "Un contact ou un groupe porte déjà ce nom.",

@@ -1140,6 +1140,7 @@ export const ZH: PartialCatalog = {
   "mail.book.delete.contactInGroups": "该联系人将从通讯录中删除，并移出以下群组：{{names}}。",
   "mail.book.delete.group": "该群组将被删除，其中的联系人仍保留在通讯录中。",
   "mail.book.goesTo": "发送给：{{addresses}}",
+  "mail.book.loose": "不在通讯录中：{{names}}。邮件会发送到使用该名称的 Winlink 地址。",
   "mail.error.contactNameEmpty": "请输入名称。",
   "mail.error.contactNameComma": "名称中不能有逗号：逗号用来分隔邮件地址。",
   "mail.error.contactNameTaken": "已有同名联系人或群组。",

@@ -25,6 +25,8 @@ export interface Recipients {
   cc: string[]
   /** Groups that were named and have nobody in them any more. */
   empty: string[]
+  /** Words that are no contact and no group and do not look like an address. They go out as typed. */
+  loose: string[]
 }
 
 /** The addresses the two boxes stand for, each mailbox once: a second one in To, and one in Cc that is
@@ -32,11 +34,13 @@ export interface Recipients {
 export function recipients(book: WinlinkBook, draft: { to: string; cc: string }): Recipients {
   const seen = new Set<string>()
   const empty: string[] = []
+  const loose: string[] = []
   const reach = (box: string) =>
     addresses(box)
       .flatMap((typed) => {
         const group = findGroup(book, typed)
         if (group?.members.length === 0) empty.push(group.name)
+        if (!group && !findContact(book, typed) && !/[@\d]/.test(typed)) loose.push(typed)
         return group ? group.members : [typed]
       })
       .map((name) => findContact(book, name)?.address ?? name)
@@ -47,7 +51,7 @@ export function recipients(book: WinlinkBook, draft: { to: string; cc: string })
         return true
       })
   const to = reach(draft.to)
-  return { to, cc: reach(draft.cc), empty }
+  return { to, cc: reach(draft.cc), empty, loose }
 }
 
 /** The groups a contact is in. */

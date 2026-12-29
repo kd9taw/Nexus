@@ -16738,6 +16738,7 @@ export const EN = {
   'mail.book.delete.contactInGroups': 'The contact is deleted from the address book and taken out of these groups: {{names}}.',
   'mail.book.delete.group': 'The group is deleted. The contacts in it stay in the address book.',
   'mail.book.goesTo': 'Goes to: {{addresses}}',
+  'mail.book.loose': 'Not in your address book: {{names}}. It is sent to a Winlink address of that name.',
   'mail.error.contactNameEmpty': 'Enter a name.',
   'mail.error.contactNameComma': 'A name cannot have a comma in it: commas separate the addresses of a message.',
   'mail.error.contactNameTaken': 'A contact or group already has that name.',

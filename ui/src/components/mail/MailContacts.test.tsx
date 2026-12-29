@@ -49,6 +49,7 @@ const type = (key: Key, value: string) => fireEvent.change(box(key), { target: {
 // The list under a box; the sort menu of the folder list has options of its own.
 const offered = () => [...document.querySelectorAll<HTMLElement>('.mail-offers [role="option"]')]
 const goesTo = (addresses: string) => t('mail.book.goesTo', { addresses })
+const loose = (names: string) => t('mail.book.loose', { names })
 
 async function openMail() {
   render(
@@ -109,7 +110,7 @@ describe('who a message goes to', () => {
 
   it('the same address from a group and by hand goes once, however it is written', () => {
     expect(recipients(BOOK, { to: 'w1aw, Net, ZOE@example.org', cc: 'k1abc, Alan, KE7G' })).toEqual({
-      to: ['w1aw', 'zoe@example.org', 'K1ABC'], cc: ['KE7G'], empty: [],
+      to: ['w1aw', 'zoe@example.org', 'K1ABC'], cc: ['KE7G'], empty: [], loose: [],
     })
     expect(recipients(BOOK, { to: 'SMTP:zoe@example.org, Zoe', cc: '' }).to).toEqual(['SMTP:zoe@example.org'])
   })
@@ -138,6 +139,47 @@ describe('who a message goes to', () => {
     answer()
     await waitFor(() => expect(called('winlink_compose')[0]).toMatchObject({ to: ['zoe@example.org'] }))
   })
+
+  it('a word that is no contact, no group and no address is pointed out, not refused', async () => {
+    expect(recipients(BOOK, { to: 'Zoey, zoe, NET, W1AW-7', cc: 'ann@example.org, RELIEF' }).loose).toEqual(['Zoey', 'RELIEF'])
+    await compose()
+    type('mail.compose.to', 'Zoe, K1ABC')
+    type('mail.compose.cc', 'Alan')
+    expect(document.querySelector('.mail-compose > .mail-note-warn')).toBeNull()
+    type('mail.compose.to', 'Zoey, K1ABC')
+    expect(document.querySelector('.mail-compose > .mail-note-warn')?.textContent).toBe(loose('Zoey'))
+    // Tactical addresses made of letters are real ones.
+    fireEvent.click(button('mail.compose.queue'))
+    await screen.findByText(t('mail.compose.queued'))
+    expect(called('winlink_compose')[0]).toMatchObject({ to: ['Zoey', 'K1ABC'] })
+  })
+
+  it('a contact renamed while a message names it is pointed out', async () => {
+    answers.winlink_contact_save = { ...BOOK, contacts: [BOOK.contacts[0], { ...BOOK.contacts[1], name: 'Zoe Smith' }] }
+    await compose()
+    type('mail.compose.to', 'Zoe')
+    await screen.findByText(goesTo('zoe@example.org'))
+    fireEvent.click(button('mail.book.open'))
+    fireEvent.click(button('mail.book.editNamed', { name: 'Zoe' }))
+    type('mail.book.name', 'Zoe Smith')
+    fireEvent.click(button('mail.book.save'))
+    await screen.findByRole('button', { name: t('mail.book.editNamed', { name: 'Zoe Smith' }) })
+    fireEvent.click(button('mail.draft.continue'))
+    screen.getByText(loose('Zoe'))
+  })
+
+  for (const [what, answer, note] of [
+    ['could not be read', new Error('link lost'), t('mail.book.loadFailed', { why: 'link lost' })],
+    ['was damaged', { contacts: [], groups: [], damaged: 'contacts-damaged.json' }, t('mail.file.damaged', { names: 'contacts-damaged.json' })],
+  ] as const) {
+    it(`an address book that ${what}: a contact named in To is pointed out`, async () => {
+      answers.winlink_contacts = answer
+      await compose()
+      await screen.findByText(note)
+      type('mail.compose.to', 'Zoe')
+      screen.getByText(loose('Zoe'))
+    })
+  }
 })
 
 describe('finishing an address', () => {

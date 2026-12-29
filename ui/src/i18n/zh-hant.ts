@@ -1142,6 +1142,7 @@ export const ZH_HANT: PartialCatalog = {
   "mail.book.delete.contactInGroups": "該聯絡人將從通訊錄中刪除，並移出以下群組：{{names}}。",
   "mail.book.delete.group": "該群組將被刪除，其中的聯絡人仍保留在通訊錄中。",
   "mail.book.goesTo": "傳送給：{{addresses}}",
+  "mail.book.loose": "不在通訊錄中：{{names}}。郵件會傳送到使用該名稱的 Winlink 地址。",
   "mail.error.contactNameEmpty": "請輸入名稱。",
   "mail.error.contactNameComma": "名稱中不能有逗號：逗號用來分隔郵件地址。",
   "mail.error.contactNameTaken": "已有同名聯絡人或群組。",

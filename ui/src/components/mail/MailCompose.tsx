@@ -106,6 +106,9 @@ export function MailCompose({
       >
         {goesTo(draft.cc, reach.cc)}
       </AddressBox>
+      {reach.loose.length > 0 && (
+        <p className="mail-note mail-note-warn">{t('mail.book.loose', { names: reach.loose.join(', ') })}</p>
+      )}
       <p className="mail-note">{t('mail.compose.addressHint')}</p>
       <label>
         {t('mail.compose.subject')}

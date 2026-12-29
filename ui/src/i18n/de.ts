@@ -10947,6 +10947,7 @@ export const DE: PartialCatalog = {
   "mail.book.delete.contactInGroups": "Der Kontakt wird aus dem Adressbuch gelöscht und aus diesen Gruppen genommen: {{names}}.",
   "mail.book.delete.group": "Die Gruppe wird gelöscht. Die Kontakte darin bleiben im Adressbuch.",
   "mail.book.goesTo": "Geht an: {{addresses}}",
+  "mail.book.loose": "Nicht in deinem Adressbuch: {{names}}. Die Nachricht geht an eine Winlink-Adresse dieses Namens.",
   "mail.error.contactNameEmpty": "Gib einen Namen ein.",
   "mail.error.contactNameComma": "Ein Name darf kein Komma enthalten: Kommas trennen die Adressen einer Nachricht.",
   "mail.error.contactNameTaken": "Es gibt schon einen Kontakt oder eine Gruppe mit diesem Namen.",

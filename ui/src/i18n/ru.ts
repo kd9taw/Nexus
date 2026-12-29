@@ -1365,6 +1365,7 @@ export const RU: PartialCatalog = {
   "mail.book.delete.contactInGroups": "Контакт будет удалён из адресной книги и из этих групп: {{names}}.",
   "mail.book.delete.group": "Группа будет удалена. Её контакты останутся в адресной книге.",
   "mail.book.goesTo": "Кому уйдёт: {{addresses}}",
+  "mail.book.loose": "Нет в адресной книге: {{names}}. Письмо уйдёт на адрес Winlink с таким именем.",
   "mail.error.contactNameEmpty": "Введите имя.",
   "mail.error.contactNameComma": "В имени не может быть запятой: запятые разделяют адреса сообщения.",
   "mail.error.contactNameTaken": "Контакт или группа с таким именем уже есть.",

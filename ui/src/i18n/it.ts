@@ -13085,6 +13085,7 @@ export const IT: PartialCatalog = {
   "mail.book.delete.contactInGroups": "Il contatto viene eliminato dalla rubrica e tolto da questi gruppi: {{names}}.",
   "mail.book.delete.group": "Il gruppo viene eliminato. I suoi contatti restano nella rubrica.",
   "mail.book.goesTo": "Va a: {{addresses}}",
+  "mail.book.loose": "Non è nella tua rubrica: {{names}}. Viene inviato a un indirizzo Winlink con quel nome.",
   "mail.error.contactNameEmpty": "Inserisci un nome.",
   "mail.error.contactNameComma": "Un nome non può contenere virgole: le virgole separano gli indirizzi di un messaggio.",
   "mail.error.contactNameTaken": "Esiste già un contatto o un gruppo con questo nome.",
