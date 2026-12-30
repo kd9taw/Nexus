@@ -935,6 +935,7 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
 # updatebanner (2026-12-22) joined list 11 (1579 s), at under ten minutes in one local run under load.
 # cardplace (2026-12-22) runs as two, by board: cardplace1 joined list 1, by then the lightest at 1588 s, and cardplace2 list 3, one
 # of the next (1594 s), at one local run's time each (about six minutes and four and a half).
+# cardplace1 checks the Stations panel as well since 2026-12-30: about eleven minutes in one local run under load, from six.
 # wxcards (2026-12-22) joined list 1, by then the lightest at 1588 s, at one local run's time (under two minutes).
 # updatebanner (2026-12-23) moved to list 5, the lightest in CI (1380 s), at its CI time of 323 s: list 11 was the heaviest
 # (2112 s) before stripalarm.
