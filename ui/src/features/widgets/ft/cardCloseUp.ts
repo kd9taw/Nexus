@@ -8,11 +8,14 @@
 //     double-click a desktop offers, 900 ms);
 //   · NOT WHILE THE MOUSE IS ON ITS WAY: it has stood still for half a second, or has left the window;
 //   · NEVER UNDER THE MOUSE: the change is made and measured before the screen is painted, and taken back at once if
-//     what is under the pointer is not the same thing at the same place. So with the mouse on a list the card would
-//     move, the card waits until the mouse is elsewhere; on a list that stays put it does not have to;
+//     what is under the pointer is not the same thing at the same place, or its panel not of the same height: a list
+//     made higher or lower goes back to its newest line, but only once it notices, after this has measured. So with the
+//     mouse on a list the card would move, the card waits until the mouse is elsewhere; on a list that stays put it does
+//     not have to;
 //   · NOT AS THE HAND SETS OFF: a mouse that begins to move within a fifth of a second of the change was aimed before it (no
 //     hand answers the eye sooner), so the change is taken back at that first move, and comes when the mouse is still
-//     again. Later than that, the hand has seen where the rows stand now.
+//     again. Later than that, the hand has seen where the rows stand now. A finger is seen only as it lands, its whole
+//     way to the glass behind it: there it is half a second.
 // Nothing here reads the transmitter or the receiver, or works a station.
 import { useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
@@ -23,6 +26,8 @@ export const STILL_MS = 500
 export const CLICK_MS = 1000
 /** How soon after the card changed a mouse that sets off takes the change back. */
 export const UNSEEN_MS = 200
+/** The same for a finger that lands. */
+export const UNSEEN_TOUCH_MS = 500
 
 const POINTER = ['pointermove', 'pointerover', 'pointerdown', 'pointerup', 'pointercancel'] as const
 
@@ -41,11 +46,13 @@ interface Mouse {
 /** Whether `change` moves what is under the point: made, and measured. (No point, or nothing there: nothing moves.) */
 function movesUnder(at: Mouse['at'], change: () => void): boolean {
   const el = at && document.elementFromPoint(at.x, at.y)
-  const was = el?.getBoundingClientRect()
+  const panel = el?.closest('.board-widget')
+  const stands = () => [el, panel].flatMap((e) => { const q = e?.getBoundingClientRect(); return q ? [q.top, q.left, q.height] : [] })
+  const was = stands()
   change()
-  if (!at || !el || !was) return false
-  const is = el.getBoundingClientRect()
-  return document.elementFromPoint(at.x, at.y) !== el || Math.abs(is.top - was.top) > 0.5 || Math.abs(is.left - was.left) > 0.5
+  if (!at || !el) return false
+  const is = stands()
+  return document.elementFromPoint(at.x, at.y) !== el || is.some((n, i) => Math.abs(n - was[i]) > 0.5)
 }
 
 /** Where every scrolled box of the boards stands, and the way back: a list that grows for a moment loses its scroll. */
@@ -78,8 +85,9 @@ export function useCloseUp(on: boolean, nobody: boolean): boolean {
     const seen = (e: PointerEvent) => {
       const still = m.at?.x === e.clientX && m.at.y === e.clientY
       place({ x: e.clientX, y: e.clientY })
-      if (e.type === 'pointermove' && !still) {
-        if (m.changed && performance.now() - m.changed.at < UNSEEN_MS) m.changed.back()
+      // (Whatever tells it first: a move that enters another element is a pointerover before it is a pointermove.)
+      if (!still) {
+        if (m.changed && performance.now() - m.changed.at < (e.pointerType === 'touch' ? UNSEEN_TOUCH_MS : UNSEEN_MS)) m.changed.back()
         m.changed = null
       }
       if (e.type === 'pointerdown' || e.type === 'pointerup') m.pressedAt = performance.now()

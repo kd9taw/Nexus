@@ -170,7 +170,7 @@ under it get its room. It comes back, as tall as you set it, when you pick a sta
 starts. It never comes or goes under your mouse, because a double-click calls the station it lands
 on: it waits until the mouse has been still for half a second and your last click is a second old,
 and while the mouse is on a list that the card would move, it waits until you move the mouse away.
-So after one click in the list under the card, move the mouse off that list to see the card. As a
+So after one click in the list under or over the card, move the mouse off that list to see the card. As a
 tab it always stays. To have it stay put again, open **Edit this board…**, where the card is always
 drawn, and turn the switch off.
 

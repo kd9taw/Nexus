@@ -4,13 +4,15 @@
 // A double-click calls the station it lands on, and transmits. The card once came and went as a station did, the lists
 // beside it jumped, and the second click called another station. The operator can have it come and go again, by a switch
 // in the card's ⚙; the rule that keeps the rows still is features/widgets/ft/cardCloseUp. Held here, with real mouse
-// events, on Classic, Roster, Guided and EME's one-line card and with the card in a column of its own:
+// events, on Classic, Roster, Guided and EME's one-line card, with the card in a column of its own and under Band Activity:
 //   THE ROOM    switched on, with nobody picked the card is gone and its room is the lists'; with a station it is back at
 //               the height kept; switched off it stands there with nobody;
 //   THE CLICKS  a double-click at 60 to 900 ms between its clicks, in every list, with nobody picked, with a caller taken
 //               or a contact ended just before it and between its clicks, and begun with a quick move of the mouse just as
-//               the card is due: each works the station aimed at, once. And FRAME BY FRAME, for as long as the page is
-//               open, whatever stands under a mouse that is not moving stays there (0 px);
+//               the card is due: each works the station aimed at, once. With the card under Band Activity also by a mouse
+//               that rests there as a caller is taken or a contact ends: that list goes back to its newest line when its
+//               height changes. And FRAME BY FRAME, for as long as the page is open, whatever stands under a mouse that is
+//               not moving stays there (0 px);
 //   IT COMES    the mouse resting on a list the card does not move: about a second after the click that picked; on one it
 //               does move: not until the mouse has left;
 //   THE FRAME   Stop TX (topmost), Tune, the transmit strip and the dock stand at one place through all of it;
@@ -52,7 +54,7 @@ const PAGE = `(() => {
   if (!fr()?.querySelector('.op-btn.stop') || !globalThis.__push) return false
   if (window.__cc) return true
   // FRAME BY FRAME: what is under the mouse, while the mouse does not move. A row the app itself puts elsewhere (a new
-  // station heard) never happens here: nothing is heard after the start.
+  // station heard) never happens here: nothing is heard after the start but with the mouse off the lists.
   const mouse = { x: -1, y: -1 }, seen = { frames: 0, moved: [] }
   let was = null
   for (const t of ['pointermove', 'pointerdown']) window.addEventListener(t, (e) => { if (e.clientX !== mouse.x || e.clientY !== mouse.y) { mouse.x = e.clientX; mouse.y = e.clientY; was = null } }, true)
@@ -100,6 +102,7 @@ const BOARDS = {
   roster: { layouts: lay([col(0, 'callRoster'), col(1, 'recall', 'bandActivity', 'rxfreq')], [1.2, 1]), lists: ['bandActivity', 'callRoster', 'rxfreq'] },
   guided: { layouts: lay([col(0, 'guidedContact', 'guidedWorkable'), col(1, 'guidedCallers', 'guidedWatching'), col(2, 'recall', 'bandActivity')], [1.5, 1, 0.95]), lists: ['bandActivity', 'guidedWorkable'] },
   line: { layouts: lay([col(0, 'recallLine', 'callRoster'), col(1, 'bandActivity', 'rxfreq')], [1.5, 1]), lists: ['callRoster', 'bandActivity'] },
+  under: { layouts: lay([col(0, 'bandActivity', 'recall'), col(1, 'rxfreq'), col(2, 'stations')], [1.25, 1, 0.7]), lists: ['bandActivity', 'rxfreq'] },
   column: { layouts: lay([col(0, 'bandActivity'), col(1, 'recall'), col(2, 'rxfreq')], [3, 2, 3]), lists: ['rxfreq', 'bandActivity'] },
 }
 
@@ -113,6 +116,8 @@ async function open(size, name, { on = true, text = 'normal', stock = null } = {
   }
   p.read = () => app.settle(p, 'window.__cc.read()', 60)
   p.push = (o) => p.evaluate(`globalThis.__push(${JSON.stringify(o)})`)
+  let slot = HEARD.radio.slot
+  p.hear = () => p.push({ recentDecodes: HEARD.recentDecodes, radio: { slot: ++slot } })
   p.rows = (w) => p.evaluate(`window.__cc.rows(${JSON.stringify(w)})`)
   p.mouse = (type, at, more = {}) => p.call('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, ...more })
   p.move = (at) => p.mouse('mouseMoved', at)
@@ -135,6 +140,8 @@ const CASES = [
   // hand sets off EYE_MS after what it aimed at was on screen: before the card is due, just after it, long after it.
   ...[150, 400, 700].map((d) => [`aimed ${d} ms after a caller is taken`, { before: QSO, dash: d }]),
   ...[150, 400, 700].map((d) => [`aimed ${d} ms after a contact ended`, { open: true, before: NOBODY, dash: d }]),
+  // The mouse at rest on a row in the upper half while the card is due, in a list that has just heard a new period.
+  ['the mouse resting there as a caller is taken', { before: QSO, rest: true }], ['the mouse resting there as a contact ends', { open: true, before: NOBODY, rest: true }],
 ]
 const EYE_MS = 200
 let unseen = 0
@@ -158,17 +165,19 @@ async function clicks(size, name) {
     let n = 0
     for (const [i, w] of lists.entries()) for (const [k, [what, c]] of CASES.entries()) {
       // CI: on the three layouts every case in the list that the card moves (the first), every fourth one in the others;
-      // with the one-line card and the column, every second one and every fourth.
-      if (!ALL && (k + i) % (i > 0 ? 4 : name === 'line' || name === 'column' ? 2 : 1)) continue
+      // with the one-line card, the column and the card under Band Activity, every second one and every fourth; the resting
+      // mouse there alone, always.
+      if (c.rest ? name !== 'under' || i > 0 : !ALL && (k + i) % (i > 0 ? 4 : ['line', 'column', 'under'].includes(name) ? 2 : 1)) continue
       /** One double-click; false where the hand's timing slipped and it has to be made again. */
       const once = async () => {
         await p.reset()
-        if (c.open) { await p.push(QSO); await sleep(700) }
+        if (c.open) { await p.push(QSO); await sleep(1000) }
         if (c.dash) { await p.push(c.before); await sleep(c.dash) }
+        if (c.rest) { await p.hear(); await sleep(400) }
         const aimed = await p.evaluate('performance.now()')
         const rows = (await p.rows(w)).filter((r) => r.call !== CALLER)
         if (!rows.length) { say(false, `${tag}, ${w}: no row in reach`); return true }
-        const at = rows[Math.floor(rows.length / 2)]
+        const at = rows[Math.floor(rows.length / (c.rest ? 4 : 2))]
         if (c.dash) {
           await sleep(EYE_MS - 30)
           await p.evaluate('window.__cc.setOff = null, 1')
@@ -181,7 +190,8 @@ async function clicks(size, name) {
           for (let s = 1; s <= 4; s++) { await p.move({ x: 3 + ((at.x - 3) * s) / 4, y: 3 + ((at.y - 3) * s) / 4 }); await sleep(15) }
         } else {
           await p.move(at)
-          if (c.before) { await p.push(c.before); await sleep(100) }
+          if (c.rest) await sleep(600)
+          if (c.before) { await p.push(c.before); await sleep(c.rest ? 800 : 100) }
         }
         await p.press(at, 1)
         if (c.between) { await sleep(60); await p.push(c.between) }

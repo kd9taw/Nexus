@@ -34,6 +34,8 @@ const board = (cells: unknown[], cols: number, recall: Record<string, unknown> |
 }
 /** Band Activity beside the card over Stations, as Classic has them. */
 const STACK = (recall?: Record<string, unknown> | null) => board([cell(0, 0, ['bandActivity']), cell(1, 0, ['recall', 'stations'])], 2, recall)
+/** The card under Band Activity, whose panel is then that much lower while the card is drawn. */
+const UNDER = () => board([cell(0, 0, ['bandActivity', 'recall']), cell(1, 0, ['rxfreq'])], 2)
 const COLUMN = () => board([cell(0, 0, ['bandActivity']), cell(1, 0, ['recall']), cell(2, 0, ['rxfreq'])], 3)
 
 const frameOf = (key: string) => document.querySelector<HTMLElement>(`.board-widget[data-item="${key}"]`)!
@@ -70,10 +72,12 @@ beforeEach(() => {
   document.documentElement.dataset.viewport = 'lg'
   under = null
   document.elementFromPoint = () => under
-  // A row under the card stands 126 px lower while the card is drawn; every other one stands still.
+  // A row under the card stands 126 px lower while the card is drawn; every other one stands still. The panels that share
+  // the card's stack are 126 px less high then.
   HTMLElement.prototype.getBoundingClientRect = function () {
     const top = this.dataset.row === 'stations' && drawn() ? 126 : 0
-    return { x: 0, y: top, left: 0, top, right: 100, bottom: top + 20, width: 100, height: 20, toJSON: () => ({}) }
+    const height = !this.dataset.item ? 20 : drawn() && this.closest('.board-cell')!.contains(frameOf('recall')) ? 300 : 426
+    return { x: 0, y: top, left: 0, top, right: 100, bottom: top + height, width: 100, height, toJSON: () => ({}) }
   }
   const SNAP = { ...APP_SNAPSHOT, qso: null } as unknown as AppSnapshot
   act(() => publishFtSlices(ftSlicesFrom(SNAP, 'FT8', { needByCall: new Map() }, { markerWidthHz: 50, theme: 'dark' }, false)))
@@ -176,6 +180,25 @@ describe('never under the mouse', () => {
     expect(drawn()).toBe(false)
   })
 
+  it('the mouse on a list the card shortens from below: it waits there too, for the list goes back to its newest line', () => {
+    show(UNDER())
+    over('bandActivity')
+    pick('K1ABC')
+    wait(60_000)
+    expect(drawn()).toBe(false)
+    over('rxfreq', 300)
+    wait(600)
+    expect(drawn(), 'on the list beside it, which keeps its height').toBe(true)
+    wait(400)
+    over('bandActivity')
+    pick(null)
+    wait(60_000)
+    expect(drawn()).toBe(true)
+    leave()
+    wait(600)
+    expect(drawn()).toBe(false)
+  })
+
   it('a change taken back leaves every list scrolled as it was', () => {
     show(STACK())
     const list = frameOf('stations').querySelector<HTMLElement>('[data-row]')!
@@ -256,6 +279,42 @@ describe('never under the mouse', () => {
     wait(220)
     send('pointermove', 300, 5)
     expect(drawn(), 'set off after it was seen').toBe(true)
+  })
+
+  it('the first move taken back is the one that enters another element, which a browser tells first as that', () => {
+    show(STACK())
+    over(null, 900, 5)
+    wait(5000)
+    pick('K1ABC')
+    wait(650)
+    expect(drawn(), 'the control is vacuous: the card had not come').toBe(true)
+    send('pointerover', 900, 5)
+    expect(drawn(), 'the change itself put another element under a mouse that rests').toBe(true)
+    send('pointerover', 700, 5)
+    send('pointermove', 700, 5)
+    expect(drawn()).toBe(false)
+  })
+
+  it('a finger that lands within half a second of the change takes it back, before its tap; later it stands', () => {
+    const tap = (x: number) => {
+      for (const type of ['pointerover', 'pointerdown', 'pointerup']) send(type, x, 5, { pointerType: 'touch', buttons: type === 'pointerdown' ? 1 : 0 })
+    }
+    show(STACK())
+    tap(900)
+    wait(5000)
+    pick('K1ABC')
+    wait(500)
+    expect(drawn(), 'the control is vacuous: the card had not come').toBe(true)
+    wait(450)
+    tap(700)
+    expect(drawn(), 'aimed before the eye had seen it').toBe(false)
+    wait(950)
+    expect(drawn(), 'within a second of the tap').toBe(false)
+    wait(100)
+    expect(drawn()).toBe(true)
+    wait(550)
+    tap(300)
+    expect(drawn(), 'landed after it was seen').toBe(true)
   })
 
   it('a contact that ends and another that starts at once leave it standing', () => {
