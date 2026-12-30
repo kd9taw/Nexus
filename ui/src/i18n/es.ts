@@ -2960,6 +2960,8 @@ export const ES: PartialCatalog = {
   "hideCountries.hidden": { "one": "{{count}} país oculto", "other": "{{count}} países ocultos" },
   "hideCountries.note": "Solo es un filtro de vista — la decodificación, el log y las alertas no se tocan. Las estaciones que te llaman, la que estás trabajando y las entidades o slots de banda nuevos se siguen viendo.",
   "hideCountries.hideNeeded": "Ocultarlas aunque sean nuevas para ti",
+  "hideCountries.hideNeeded.hint": "Así tampoco se ven los países nuevos ni los slots de banda nuevos, ni aquí ni en el Call Roster. Una estación que te llama, la que estás trabajando y un indicativo de país desconocido se siguen viendo.",
+  "hideCountries.none": "Aún no hay nada oculto",
   "hideCountries.note.hideNeeded": "Solo es un filtro de vista — la decodificación, el log y las alertas no se tocan. Las estaciones que te llaman y la que estás trabajando se siguen viendo; el resto de un país oculto se oculta aunque sea nuevo para ti (entidad o slot de banda nuevo).",
   "hideCountries.other.head": "Otro país…",
   "hideCountries.continents.head": "Ocultar continentes enteros",

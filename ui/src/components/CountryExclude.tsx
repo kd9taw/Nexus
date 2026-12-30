@@ -14,7 +14,7 @@
 // (EU, NA…) are cty.dat tokens; only the continent NAMES beside them are prose.
 import * as RM from '@radix-ui/react-dropdown-menu'
 import { MenuContent, MenuRoot, MenuSubContent } from './ui/MenuParts'
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { CONTINENT_CODES, EXCLUDABLE_COUNTRIES, countryLabel } from '../features/countryExclude'
 import { getDxccEntityNames } from '../api'
 import { t } from '../i18n'
@@ -92,6 +92,7 @@ export function CountryExcludePicker({
   const shown = held ?? face
   const [allEntities, setAllEntities] = useState<string[]>([])
   const [q, setQ] = useState('')
+  const hintId = useId()
   // Load the full table lazily on first open (small, cached after).
   const loadAll = () => {
     if (allEntities.length === 0 && onToggleEntity) {
@@ -127,6 +128,9 @@ export function CountryExcludePicker({
               `.app`'s zoom:var(--ui-zoom), so the content must re-apply it. */}
           <div style={{ zoom: 'var(--ui-zoom, 1)' }}>
             <div className="country-menu-head">{t('hideCountries.head')}</div>
+            {/* In Pause's place until something is ticked, so the first tick moves the rows as little
+                as it can. */}
+            {n === 0 && <div className="country-menu-hint">{t('hideCountries.none')}</div>}
             {onPauseChange && n > 0 && (
               <RM.CheckboxItem
                 className="ui-menu-item country-item"
@@ -138,16 +142,23 @@ export function CountryExcludePicker({
               </RM.CheckboxItem>
             )}
             {/* #680: off by default, so needed still outranks excluded unless the operator says
-                otherwise. Shown, like Pause, once something is ticked to apply it to. */}
-            {onHideNeededChange && n > 0 && (
-              <RM.CheckboxItem
-                className="ui-menu-item country-item"
-                checked={hideNeeded}
-                onSelect={(e) => e.preventDefault()}
-                onCheckedChange={() => onHideNeededChange(!hideNeeded)}
-              >
-                {t('hideCountries.hideNeeded')}
-              </RM.CheckboxItem>
+                otherwise. Always shown (#822): while it waited for a first tick, the operators who
+                wanted it did not know it was there. */}
+            {onHideNeededChange && (
+              <>
+                <RM.CheckboxItem
+                  className="ui-menu-item country-item"
+                  checked={hideNeeded}
+                  aria-describedby={hintId}
+                  onSelect={(e) => e.preventDefault()}
+                  onCheckedChange={() => onHideNeededChange(!hideNeeded)}
+                >
+                  {t('hideCountries.hideNeeded')}
+                </RM.CheckboxItem>
+                <div className="country-menu-hint" id={hintId}>
+                  {t('hideCountries.hideNeeded.hint')}
+                </div>
+              </>
             )}
             {EXCLUDABLE_COUNTRIES.map((c) => (
               <RM.CheckboxItem

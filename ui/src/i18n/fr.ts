@@ -2960,6 +2960,8 @@ export const FR: PartialCatalog = {
   "hideCountries.hidden": { "one": "{{count}} pays masqué", "other": "{{count}} pays masqués" },
   "hideCountries.note": "Filtre d'affichage seulement — décodage, journal et alertes ne changent pas. Les stations qui vous appellent, celle que vous contactez, et les nouvelles entités ou nouveaux créneaux bande restent visibles.",
   "hideCountries.hideNeeded": "Les masquer même quand elles sont nouvelles pour vous",
+  "hideCountries.hideNeeded.hint": "Les nouveaux pays et les nouveaux créneaux bande restent alors masqués aussi, ici et dans le Call Roster. Une station qui vous appelle, celle que vous contactez et un indicatif de pays inconnu restent visibles.",
+  "hideCountries.none": "Rien n'est masqué pour l'instant",
   "hideCountries.note.hideNeeded": "Filtre d'affichage seulement — décodage, journal et alertes ne changent pas. Les stations qui vous appellent et celle que vous contactez restent visibles ; le reste d'un pays masqué est masqué même s'il est nouveau pour vous (nouvelle entité ou nouveau créneau bande).",
   "hideCountries.other.head": "Autre pays…",
   "hideCountries.continents.head": "Masquer des continents entiers",

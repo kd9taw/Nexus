@@ -3125,6 +3125,8 @@ export const ZH_HANT: PartialCatalog = {
   "hideCountries.search.placeholder": "搜尋所有實體…",
   "hideCountries.note": "僅為檢視篩選——解碼、記錄與提醒不受影響。呼叫你的電台、你正在通聯的電台，以及新實體或新波段槽仍然顯示。",
   "hideCountries.hideNeeded": "即使對你是新的也隱藏",
+  "hideCountries.hideNeeded.hint": "開啟後，新國家和新波段槽的電台在這裡和呼號名冊中也會隱藏。呼叫你的電台、你正在通聯的電台，以及國家未知的呼號仍然顯示。",
+  "hideCountries.none": "目前沒有隱藏任何內容",
   "hideCountries.note.hideNeeded": "僅為檢視篩選——解碼、記錄與提醒不受影響。呼叫你的電台和你正在通聯的電台仍然顯示；被隱藏國家的其他電台即使對你是新的（新實體或新波段槽）也會隱藏。",
   "hideCountries.hidden": "{{count}} 個國家已隱藏",
   "hideCountries.clear.label": "清除",

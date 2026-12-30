@@ -191,7 +191,10 @@ worked, −B4 does nothing, so it is grayed out there; on the other chips it is 
 whole continents**. Stations calling you and the one you are working always show, and so, unless
 you say otherwise, does a station that is new to you: a new entity, or one new on this band. With a
 young log that is much of a continent, so to hide those too, tick **Hide them even when they're new
-to you** in the same menu. It is off until you tick it, and the Call Roster follows it as well.
+to you** near the top of the menu. A station whose country Nexus does not know always shows. The
+tick is off until you set it, and you can set it before you hide anything: it hides nothing by
+itself. The menu says **Nothing is hidden yet** until you tick a country or a continent. The Call
+Roster follows everything you set here.
 
 **Classic and Roster.** The two buttons in the row under the top bar switch between this
 screen's two main boards:

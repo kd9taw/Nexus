@@ -84,8 +84,9 @@ describe('Band Activity — hide whole continents (#229)', () => {
 
     fireEvent.keyDown(screen.getByRole('button', { name: /countries/i }), { key: 'Enter' })
     const menu = screen.getByRole('menu')
-    // The main list keeps exactly its 18 quick picks; the continents sit one level down.
-    expect(within(menu).getAllByRole('menuitemcheckbox')).toHaveLength(18)
+    // The main list keeps exactly its 18 quick picks, under the "even when new" switch; the continents sit one
+    // level down.
+    expect(within(menu).getAllByRole('menuitemcheckbox')).toHaveLength(19)
     const sub = within(menu).getByRole('menuitem', { name: /hide whole continents/i })
     sub.focus()
     fireEvent.keyDown(sub, { key: 'ArrowRight' })

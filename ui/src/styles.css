@@ -26447,6 +26447,14 @@ button.cq-skiptx1.on {
   line-height: 1.35;
   color: var(--text-faint);
 }
+/* A line of words inside the list, set in to the labels' edge. */
+.country-menu-hint {
+  max-width: 26em;
+  padding: 0 var(--space-2) var(--space-1) calc(var(--space-2) + 1em);
+  font-size: var(--fs-label);
+  line-height: 1.35;
+  color: var(--text-faint);
+}
 .country-hidden-chip {
   display: inline-flex;
   align-items: center;

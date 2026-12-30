@@ -3123,6 +3123,8 @@ export const ZH: PartialCatalog = {
   "hideCountries.search.placeholder": "搜索所有实体…",
   "hideCountries.note": "仅为视图筛选——解码、记录与提醒不受影响。呼叫你的电台、你正在通联的电台，以及新实体或新波段槽仍然显示。",
   "hideCountries.hideNeeded": "即使对你是新的也隐藏",
+  "hideCountries.hideNeeded.hint": "开启后，新国家和新波段槽的电台在这里和呼号名册中也会隐藏。呼叫你的电台、你正在通联的电台，以及国家未知的呼号仍然显示。",
+  "hideCountries.none": "目前没有隐藏任何内容",
   "hideCountries.note.hideNeeded": "仅为视图筛选——解码、记录与提醒不受影响。呼叫你的电台和你正在通联的电台仍然显示；被隐藏国家的其他电台即使对你是新的（新实体或新波段槽）也会隐藏。",
   "hideCountries.hidden": "{{count}} 个国家已隐藏",
   "hideCountries.clear.label": "清除",
