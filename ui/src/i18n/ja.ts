@@ -8338,6 +8338,7 @@ export const JA: PartialCatalog = {
   "pathDay.scrub.map": "地図：{{time}}",
   "pathDay.scrub.back": "現在",
   "pathDay.region.eu": "ヨーロッパ",
+  "pathDay.region.na": "北アメリカ",
   "pathDay.region.ja": "日本・東アジア",
   "pathDay.region.vk": "オーストラリア・ニュージーランド",
   "pathDay.region.pacific": "太平洋",

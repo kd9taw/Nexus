@@ -1,9 +1,9 @@
-//! The region strips' sweep, kept: ten fixed DX regions' path over the day from the operator's
+//! The region strips' sweep, kept: the fixed DX regions' path over the day from the operator's
 //! grid ([`propagation::sweep_regions`]), computed once and served from memory and disk.
 //!
 //! # Budget
 //!
-//! With P.533 a sweep is ten regions × two routes of the full prediction chain — about two
+//! With P.533 a sweep is ten or eleven regions × two routes of the full prediction chain — about two
 //! seconds of pure compute, on a blocking thread, with no lock held but this module's own. The
 //! answer is a monthly-median climatology, so it is kept for six hours or until the inputs move
 //! (UTC day, grid, engine, power and antenna gain, sunspot number), and written beside
@@ -81,7 +81,8 @@ pub(crate) struct PathRegionsView {
     pub(crate) power: Option<propagation::AssumedPower>,
 }
 
-/// Everything a sweep's answer depends on, besides the clock's hour.
+/// Everything a sweep's answer depends on, besides the clock's hour. The number of regions this
+/// build knows is part of it, so a sweep kept by a build with fewer is not served.
 pub(crate) fn sweep_key(
     t: i64,
     mygrid: &str,
@@ -91,10 +92,11 @@ pub(crate) fn sweep_key(
     wx: &SpaceWx,
 ) -> String {
     format!(
-        "{}|{}|{engine}|{ant_gain_dbi}|{station_power_w:?}|{}",
+        "{}|{}|{engine}|{ant_gain_dbi}|{station_power_w:?}|{}|{}",
         t.div_euclid(86_400),
         mygrid.trim().to_ascii_uppercase(),
         crate::ssn_key(wx),
+        PATH_REGIONS.len(),
     )
 }
 
@@ -339,6 +341,32 @@ mod tests {
         }
     }
 
+    /// A sweep kept by a Nexus that knew ten regions is swept again, not served without the eleventh
+    /// until it is six hours old.
+    #[test]
+    fn a_sweep_kept_before_a_region_was_added_is_not_served() {
+        let old_key = "20588|IO91|p533|0|Some(100.0)|ssn105";
+        let key = sweep_key(
+            T,
+            "IO91",
+            "p533",
+            Some(100.0),
+            0.0,
+            &SpaceWx {
+                ssn: Some(105.0),
+                ..SpaceWx::default()
+            },
+        );
+        assert!(
+            key.starts_with(old_key),
+            "CONTROL: the rest is as it was: {key}"
+        );
+        let path = crate::test_dirs::root().join("path_regions.json");
+        save(&path, &stored(old_key, T));
+        assert!(load(&path, old_key, T).is_some(), "CONTROL");
+        assert_eq!(load(&path, &key, T), None);
+    }
+
     #[test]
     fn with_no_sunspot_number_held_an_sfi_change_is_another_key_and_misses_the_file() {
         let at = |sfi: f32, ssn: Option<f32>| {
@@ -479,7 +507,8 @@ mod tests {
         );
         assert_eq!(view.engine, "heuristic");
         let ids: Vec<&str> = view.regions.iter().map(|r| r.id).collect();
-        assert_eq!(ids, PATH_REGIONS.iter().map(|r| r.id).collect::<Vec<_>>());
+        let ten = PATH_REGIONS.iter().map(|r| r.id).filter(|id| *id != "na");
+        assert_eq!(ids, ten.collect::<Vec<_>>(), "Boston is in North America");
         assert!(view.regions.iter().all(|r| r.day.hours.len() == 24));
         assert!(!path.exists(), "the heuristic is never kept");
     }

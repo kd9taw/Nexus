@@ -1,4 +1,4 @@
-// Path over the day — the selected station's strip (the `pathDay` box) and the ten DX regions'
+// Path over the day — the selected station's strip (the `pathDay` box) and the DX regions'
 // strips (the `pathRegions` box), drawn from the shack's day grid (features/pathDay).
 //
 // One grid per box: the hour axis on top (its 24 buttons scrub the map to that hour), a row per
@@ -73,6 +73,8 @@ function regionName(id: string): string | null {
   switch (id) {
     case 'eu':
       return t('pathDay.region.eu')
+    case 'na':
+      return t('pathDay.region.na')
     case 'ja':
       return t('pathDay.region.ja')
     case 'vk':
@@ -399,7 +401,7 @@ export function PathDayPane({
   )
 }
 
-/** The ten DX regions' strips: each collapsed to its best band, ▸ to show every band. Ordered by
+/** The DX regions' strips: each collapsed to its best band, ▸ to show every band. Ordered by
  * the operator's needed stations, then logged contacts, per region (fixed order on an empty log). */
 export function PathRegionsPane({
   needs,

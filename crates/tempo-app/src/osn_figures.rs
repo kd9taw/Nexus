@@ -57,9 +57,23 @@ pub const GIVEN_NAME: &str = "osn-notices-given.json";
 /// A notice of the same kind, area and band is not given again within this long.
 const GIVEN_S: u64 = 3600;
 
-/// The areas watched until the operator picks their own: the fields that hold the ten DX regions'
+/// The areas watched until the operator picks their own: the fields that hold the DX regions'
 /// anchor points (`propagation::pathday::PATH_REGIONS`, in its order; a test holds the two equal).
-pub const DEFAULT_WATCH: [&str; 10] = ["JO", "PM", "QF", "RH", "GG", "KI", "FK", "LL", "ML", "GC"];
+/// [`NORTH_AMERICA`] is watched from outside it only.
+pub const DEFAULT_WATCH: [&str; 11] = [
+    "JO",
+    NORTH_AMERICA,
+    "PM",
+    "QF",
+    "RH",
+    "GG",
+    "KI",
+    "FK",
+    "LL",
+    "ML",
+    "GC",
+];
+const NORTH_AMERICA: &str = "EN";
 
 /// Whether the band figures are in use ([`Settings::osn_figures`]).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
@@ -195,8 +209,8 @@ fn replaces(as_of: u64, last: u64, now: u64) -> bool {
 }
 
 /// What the rules need from the settings before each pass of the shell's worker. Its fields are
-/// private and [`Context::from_settings`] the only way to fill them: ⛔ no caller can open the gate
-/// by hand. The default is off.
+/// private and [`Context::from_settings`] the only way to fill them, but for the one
+/// [`Context::with_north_america`] sets: ⛔ no caller can open the gate by hand. The default is off.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Context {
     gate: Gate,
@@ -205,6 +219,8 @@ pub struct Context {
     notices: bool,
     /// The operator's own watch list, if they changed it.
     watch: Option<Vec<String>>,
+    /// North America is one of the far regions: the station is outside it.
+    north_america: bool,
     /// The bands left out of "My bands".
     hidden_bands: Vec<String>,
     /// The band the radio is on.
@@ -222,8 +238,18 @@ impl Context {
                 .filter(|f| f.bytes().all(|b| (b'A'..=b'R').contains(&b))),
             notices: s.osn.notices,
             watch: s.osn.watch_fields.clone(),
+            north_america: false,
             hidden_bands: s.hidden_bands.clone(),
             radio_band: s.band.trim().to_ascii_lowercase(),
+        }
+    }
+
+    /// Whether North America is one of the far regions, which the shell knows from the locator
+    /// (`propagation::in_north_america`).
+    pub fn with_north_america(self, north_america: bool) -> Self {
+        Context {
+            north_america,
+            ..self
         }
     }
 
@@ -234,6 +260,7 @@ impl Context {
             None => DEFAULT_WATCH
                 .iter()
                 .filter(|f| Some(**f) != self.field.as_deref())
+                .filter(|f| self.north_america || **f != NORTH_AMERICA)
                 .map(|f| (*f).to_string())
                 .collect(),
         }
@@ -319,6 +346,8 @@ pub struct FiguresState {
     pub notices: bool,
     pub watch: Vec<String>,
     pub watch_is_default: bool,
+    /// North America is one of the far regions here, so the screens name its area so.
+    pub north_america: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -549,6 +578,7 @@ impl Figures {
             notices: self.ctx.notices,
             watch: self.ctx.watched(),
             watch_is_default: self.ctx.watch.is_none(),
+            north_america: self.ctx.north_america,
         }
     }
 

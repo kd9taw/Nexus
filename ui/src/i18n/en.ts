@@ -12945,7 +12945,7 @@ export const EN = {
   'map.path.long.suggested':
     'The model favors the long path now (modeled, unvalidated for long path). Advice only: the rotator does not move.',
   // Path over the day (components/prop/PathDayStrip.tsx, features/pathDay.ts): the selected
-  // station's band x UTC-hour strip and the ten DX regions' strips. Every figure is the model's
+  // station's band x UTC-hour strip and the DX regions' strips. Every figure is the model's
   // monthly median, never a measurement; the long path is unvalidated (pathRoute.lpBadge shows
   // beside it). Kp is labelled with its source (pathWhy.kpSource.*). `{{time}}`, `{{from}}` and
   // `{{to}}` are UTC hours (14Z), `{{band}}` (20m), `{{pct}}` a whole percent, `{{kp}}` a number;
@@ -12984,6 +12984,7 @@ export const EN = {
   'pathDay.scrub.map': 'Map at {{time}}',
   'pathDay.scrub.back': 'Now',
   'pathDay.region.eu': 'Europe',
+  'pathDay.region.na': 'North America',
   'pathDay.region.ja': 'Japan & East Asia',
   'pathDay.region.vk': 'Australia & New Zealand',
   'pathDay.region.pacific': 'Pacific',

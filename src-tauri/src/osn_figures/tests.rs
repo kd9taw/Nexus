@@ -861,9 +861,46 @@ fn each_command_reads_its_own_figures_and_off_where_no_worker_runs() {
         state,
         json!({
             "gate":"on","field":"EN","notices":false,"watchIsDefault":true,
-            "watch":["JO","PM","QF","RH","GG","KI","FK","LL","ML","GC"]
+            "watch":["JO","PM","QF","RH","GG","KI","FK","LL","ML","GC"],"northAmerica":false
         })
     );
+}
+
+/// The areas watched until the operator picks their own: North America's among them for a station
+/// outside it alone, as in "Paths to the regions". An operator's own list is theirs, the ten they
+/// started from included, and what is asked of the server names the station's own field alone.
+#[test]
+fn a_station_outside_north_america_watches_it_unless_it_has_a_list_of_its_own() {
+    const TEN: [&str; 10] = ["JO", "PM", "QF", "RH", "GG", "KI", "FK", "LL", "ML", "GC"];
+    let state = |grid: &str, own: Option<&[&str]>| {
+        let engine = engine(|s| {
+            s.mygrid = grid.into();
+            s.osn.watch_fields = own.map(|l| l.iter().map(|f| f.to_string()).collect());
+        });
+        let mut figures = Figures::default();
+        figures.configure(context(&engine_lock(&engine)));
+        serde_json::to_value(figures.state()).unwrap()
+    };
+    let less = |own: &str| TEN.into_iter().filter(|f| *f != own).collect::<Vec<_>>();
+    for grid in ["EN52", "FN42", "FN03", "EK09", "FK68", "GP44"] {
+        let s = state(grid, None);
+        assert_eq!(s["watch"], json!(less(&grid[..2])), "{grid}");
+        assert_eq!(s["northAmerica"], json!(false), "{grid}");
+    }
+    for grid in ["IO91", "JO62", "PM95", "QF56", "BL11", "FK60"] {
+        let mut want = less(&grid[..2]);
+        want.insert(usize::from(!grid.starts_with("JO")), "EN");
+        let s = state(grid, None);
+        assert_eq!(s["watch"], json!(want), "{grid}");
+        assert_eq!(s["northAmerica"], json!(true), "{grid}");
+    }
+    for own in [&TEN[..], &["CM", "JO"], &[]] {
+        let s = state("IO91", Some(own));
+        assert_eq!(
+            (&s["watch"], &s["watchIsDefault"]),
+            (&json!(own), &json!(false))
+        );
+    }
 }
 
 /// ⛔ A computer driving another station runs them itself, where they answer "off", and the station

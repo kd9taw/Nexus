@@ -951,7 +951,7 @@ export const PANES: PaneDef[] = [
     ),
   },
   {
-    // PATHS TO THE REGIONS — the same strip for ten fixed DX regions (self-fetching get_path_regions,
+    // PATHS TO THE REGIONS — the same strip for the fixed DX regions (self-fetching get_path_regions,
     // which the shack keeps six hours), ordered by the operator's needs and contacts there.
     id: 'pathRegions',
     get title() {

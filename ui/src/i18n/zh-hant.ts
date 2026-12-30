@@ -11417,6 +11417,7 @@ export const ZH_HANT: PartialCatalog = {
   "pathDay.scrub.map": "{{time}} 的地圖",
   "pathDay.scrub.back": "現在",
   "pathDay.region.eu": "歐洲",
+  "pathDay.region.na": "北美洲",
   "pathDay.region.ja": "日本與東亞",
   "pathDay.region.vk": "澳大利亞與紐西蘭",
   "pathDay.region.pacific": "太平洋",
