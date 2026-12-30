@@ -6551,6 +6551,9 @@ pub struct Engine {
     /// dropped ([`Self::cw_operator_break`]): the CW screen's information line, until the next
     /// send.
     cw_paddle_took_over: bool,
+    /// The characters of the last CW message its keyer does not send, so they were left out
+    /// ([`Self::cw_left_out`]): the CW screen's information line, until the next send.
+    cw_left_out: String,
     /// Worked-station QRZ info for the `{HISNAME}`/`{HISSTATE}` CW-macro tokens, pushed by the
     /// frontend on a callbook lookup and keyed to the contact (`cw_peer_call`) so a stale
     /// lookup can't key the wrong name. All empty until a lookup resolves. See `set_cw_peer_info`.
@@ -9892,6 +9895,7 @@ impl Engine {
             cw_sent: VecDeque::new(),
             cw_keyer_error: None,
             cw_paddle_took_over: false,
+            cw_left_out: String::new(),
             cw_peer_call: String::new(),
             cw_peer_name: String::new(),
             cw_peer_state: String::new(),
@@ -16835,8 +16839,9 @@ impl Engine {
 
     /// [`Self::send_cw`], saying whether the message ANSWERS a station (`reply`): CW speed match
     /// keys an answer at that station's measured speed ([`Self::cw_reply_wpm`]). A CQ, typed
-    /// text and any message not marked as an answer keys at the operator's own speed.
-    pub fn send_cw_as(&mut self, text: &str, reply: bool) {
+    /// text and any message not marked as an answer keys at the operator's own speed. Answers
+    /// whether the message was queued: false when it was refused or came out empty.
+    pub fn send_cw_as(&mut self, text: &str, reply: bool) -> bool {
         let expanded = self.expand_cw(text);
         // A clock repair holds transmit ([`Self::hold_tx_for_clock_repair`]): the send is refused
         // before it arms or queues anything, and the CW cockpit's warning line says so.
@@ -16846,7 +16851,7 @@ impl Engine {
                 "CW not keyed: a clock repair is in progress (dropped)",
             );
             self.cw_keyer_error = Some(CLOCK_REPAIR_DROPPED.to_string());
-            return;
+            return false;
         }
         // ⛔ A SIGN-IN AUTO-GRANTED DEVICE HOLDS TRANSMIT (the 2026-10-23 sign-in decision): a CW send self-arms the
         // latch, so the arm gate in `set_tx_enabled` does not see it — refuse it here, before it
@@ -16857,7 +16862,7 @@ impl Engine {
                 "CW not keyed: a newly signed-in device is on hold (dropped)",
             );
             self.cw_keyer_error = Some(REMOTE_HOLD_DROPPED.to_string());
-            return;
+            return false;
         }
         // ⛔ So is a message the radio's own keyer would not take whole
         // ([`Self::cw_message_refusal`]): nothing of it keys, nothing is armed and no pending stop
@@ -16865,9 +16870,10 @@ impl Engine {
         if let Some(why) = self.cw_message_refusal(&expanded) {
             tempo_core::applog::info("tx", &format!("CW not keyed: {why} (dropped)"));
             self.cw_keyer_error = Some(why);
-            return;
+            return false;
         }
-        if !expanded.trim().is_empty() {
+        let taken = !expanded.trim().is_empty();
+        if taken {
             // A deliberate CW send (F-key macro or typed text) IS the transmit action, so RE-ARM
             // TX. Without this, a prior Stop TX / halt_tx (which disables tx_enabled to stop the
             // FT8 auto-sequencer) leaves `poll_cw_one` gated off, so the next F-key silently queues
@@ -16896,6 +16902,7 @@ impl Engine {
             let wpm = if reply { self.cw_reply_wpm() } else { None };
             self.queue_cw(expanded, wpm);
         }
+        taken
     }
 
     /// ⭐ **Queue CW for Enter Sends Message: [`Self::send_cw`] WITHOUT its re-arm, and with
@@ -16976,11 +16983,12 @@ impl Engine {
     /// ⛔ Why an EXPANDED CW message is refused WHOLE before anything of it keys, in the CW
     /// screen's words, or `None` when it may go. On the radio's own keyer ([`Self::cw_cat_keyer`]),
     /// it is the first character of any of its words that keyer is never handed
-    /// ([`tempo_core::cw::sendable`]): the keyer refuses such a word only when its turn comes, after
+    /// ([`tempo_core::cw::sendable_by`]): the keyer refuses such a word only when its turn comes, after
     /// the words before it have keyed, and by then Enter Sends Message has logged the contact with
     /// its exchange cut short. So every word is asked here, before any is queued, and the keyer
-    /// still checks each word it is handed. The other keyers put no text inside a radio command,
-    /// and their messages go as before. Before either, a keyline or WinKeyer with no port
+    /// still checks each word it is handed. The other keyers put no text inside a radio command:
+    /// their messages go without such a character, and the CW screen names it
+    /// ([`Self::cw_left_out`]). Before either, a keyline or WinKeyer with no port
     /// ([`Self::cw_keyer_port_refusal`]) refuses any message at all.
     fn cw_message_refusal(&self, expanded: &str) -> Option<String> {
         if !expanded.trim().is_empty() {
@@ -16994,7 +17002,7 @@ impl Engine {
         expanded
             .split_whitespace()
             .flat_map(str::chars)
-            .find(|c| !tempo_core::cw::sendable(*c))
+            .find(|c| !tempo_core::cw::sendable_by(self.settings.rig_model, *c))
             .map(tempo_core::cw::keyer_refusal)
     }
 
@@ -17014,11 +17022,25 @@ impl Engine {
         }
     }
 
-    /// What every CW send does before its words are queued: the paddle's line is read, and the TX
-    /// echo shows what goes out. [`Self::queue_cw`]'s, and a TCI program's (`engine/tci/cw.rs`).
+    /// What every CW send does before its words are queued: the paddle's line is read, the
+    /// characters the keyer will leave out are named, and the TX echo shows the message. [`Self::queue_cw`]'s, and a TCI program's (`engine/tci/cw.rs`).
     fn note_cw_send(&mut self, text: &str) {
         // A new send is the operator's next key: the paddle's line has been read.
         self.cw_paddle_took_over = false;
+        let winkeyer = self.cw_winkeyer_port().is_some();
+        let sends = |c: char| {
+            if winkeyer {
+                tempo_core::cw::winkeyer_sends(c)
+            } else {
+                tempo_core::cw::morse_code(c).is_some()
+            }
+        };
+        self.cw_left_out.clear();
+        for c in text.chars().filter(|c| !c.is_whitespace() && !sends(*c)) {
+            if !self.cw_left_out.contains(c) {
+                self.cw_left_out.push(c);
+            }
+        }
         // TX echo: show the operator what actually went out (tokens resolved).
         self.cw_sent.push_back(text.to_string());
         while self.cw_sent.len() > 50 {
@@ -17150,6 +17172,7 @@ impl Engine {
         self.remote_actuation.revoke();
         use crate::settings::CwKeyerBackend;
         self.cw_keyer_error = None; // a keyer change invalidates a prior keyer error
+        self.cw_left_out.clear(); // …and what the keyer before left out
         self.settings.cw_keyer = match backend.to_ascii_lowercase().as_str() {
             "soundcard" => CwKeyerBackend::Soundcard,
             "winkeyer" => CwKeyerBackend::WinKeyer,
@@ -17351,6 +17374,14 @@ impl Engine {
     /// ([`Self::cw_operator_break`]), until the next send.
     pub fn cw_paddle_took_over(&self) -> bool {
         self.cw_paddle_took_over
+    }
+
+    /// The characters left out of the last CW message because its keyer (a WinKeyer, the key line
+    /// or the soundcard) does not send them, each once, for the CW screen to name; empty when the
+    /// message goes out whole. The radio's own keyer refuses such a message instead
+    /// ([`Self::cw_message_refusal`]).
+    pub fn cw_left_out(&self) -> &str {
+        &self.cw_left_out
     }
 
     /// The radio refused the key for the CW word the loop just took from [`Self::poll_cw_one`]
@@ -39794,6 +39825,17 @@ contact yourself."
         })
     }
 
+    /// Unix seconds the B4 marks count contacts from; 0 is all time ([`Settings::b4_cutoff`]).
+    /// All time while a contest is open: a dupe is the contest's to decide, across a New Year too.
+    ///
+    /// ⚠️ FOR MARKS ONLY. Whom Nexus calls or answers never asks this.
+    pub fn b4_since(&self) -> u64 {
+        if self.settings.fd_active && matches!(self.mode, Mode::FieldDay { .. }) {
+            return 0;
+        }
+        self.settings.b4_cutoff(now_unix_secs())
+    }
+
     /// The contest scoring class of what the operator is running right now.
     ///
     /// One function, because the club band board and the DUPE badge must not disagree
@@ -39895,11 +39937,14 @@ contact yourself."
         // Keyed as the roster is (`lookup_call`): a hashed sender is its plain call,
         // `<...>` no call.
         let key = from.as_deref().and_then(lookup_call);
-        let worked = key.as_deref().is_some_and(|c| hot.worked_call(c));
+        let since = self.b4_since();
+        let worked = key
+            .as_deref()
+            .is_some_and(|c| hot.worked_call_since(c, since));
         // The stronger scope, same set as the roster above.
         let worked_band = key
             .as_deref()
-            .is_some_and(|c| hot.worked_call_band(c, cur_band_key, fold_mode));
+            .is_some_and(|c| hot.worked_call_band_since(c, cur_band_key, fold_mode, since));
         // New-grid (B3): the decode carries a Maidenhead grid we've never
         // worked ON THIS BAND. Grid is present on CQ/grid forms. Per band
         // because that is how grids are awarded (VUCC) — a grid worked on
@@ -40061,6 +40106,8 @@ contact yourself."
         // operator asked (`b4_match_mode`, default off — its HighlightByMode).
         let fold_mode = self.settings.b4_match_mode;
         s.b4_match_mode = fold_mode;
+        let since = self.b4_since();
+        s.b4_since = since;
         s.new_mode_by_class = self.settings.new_mode_by_class;
         let cur_band_key = tempo_core::logbook::Logbook::band_key(
             &self.settings.band,
@@ -40090,13 +40137,18 @@ contact yourself."
                     st.worked_band = b4.is_dupe(&key);
                 }
                 (None, Some(key)) => {
-                    st.worked = hot.worked_call(&key);
-                    st.worked_band = hot.worked_call_band(&key, &cur_band_key, fold_mode);
+                    st.worked = hot.worked_call_since(&key, since);
+                    st.worked_band =
+                        hot.worked_call_band_since(&key, &cur_band_key, fold_mode, since);
+                    st.worked_band_earlier = !st.worked_band
+                        && since > 0
+                        && hot.worked_call_band(&key, &cur_band_key, fold_mode);
                 }
             }
             // How long ago, for the roster's timed Hide worked: the spot row's rule, a contact
             // stamped ahead of this clock reading as "just now".
-            if let Some(last) = hot.last_worked(&up).and_then(|t| i64::try_from(t).ok()) {
+            let last = hot.last_worked(&up).filter(|t| *t >= since);
+            if let Some(last) = last.and_then(|t| i64::try_from(t).ok()) {
                 st.worked_ago_secs = Some(now.saturating_sub(last).max(0));
                 st.worked_today_utc = last >= now - now.rem_euclid(86_400);
             }
@@ -46228,12 +46280,14 @@ contact yourself."
         self.station.marks().key_rev
     }
 
-    /// Worked before (B4), call scope, for each of `keys` — a call as the hot index keys it,
-    /// ASCII upper-cased and untrimmed — from the hot index (SPEC-2 v3 C17a: the band map's
-    /// worked calls). No pass over the log.
-    pub fn log_b4_worked(&self, keys: &[String]) -> Vec<bool> {
+    /// Worked before (B4), call scope, from `since` on (0 is all time), for each of `keys` — a call
+    /// as the hot index keys it, ASCII upper-cased and untrimmed — from the hot index (SPEC-2 v3
+    /// C17a: the band map's worked calls). No pass over the log.
+    pub fn log_b4_worked(&self, keys: &[String], since: u64) -> Vec<bool> {
         let hot = self.station.hot();
-        keys.iter().map(|k| hot.worked_call(k)).collect()
+        keys.iter()
+            .map(|k| hot.worked_call_since(k, since))
+            .collect()
     }
 
     /// The hot index's worked-before (B4) call keys that hold a character outside ASCII: the
@@ -56884,6 +56938,188 @@ mod tests {
         let w3 = st("W3CCC");
         assert_eq!(w3.worked_ago_secs, None, "control: never worked");
         assert!(!w3.worked_today_utc);
+    }
+
+    /// An engine on 20 m FT8 that worked W1OLD in the last second of last year, W2NEW in the first
+    /// of this one and W3FAR this year on 40 m, and hears all three and W4NIL call CQ.
+    fn worked_around_new_year() -> Engine {
+        let mut e = Engine::new("KD9TAW", "EN52", 0);
+        e.set_tier(Tier::Ft8);
+        assert_eq!(e.settings.band, "20m", "fixture: the band scope is 20m");
+        let year = tempo_core::logbook::datetime_utc(now_unix_secs()).0;
+        let (new_year, _) =
+            tempo_core::logbook::day_bounds_utc(&format!("{year:04}-01-01")).unwrap();
+        for (call, band, when_unix) in [
+            ("W1OLD", "20m", new_year - 1),
+            ("W2NEW", "20m", new_year),
+            ("W3FAR", "20m", new_year - 90 * 86_400),
+            ("W3FAR", "40m", new_year + 1),
+        ] {
+            e.log_qso(QsoRecord {
+                when_unix,
+                ..qrec(call, band)
+            });
+        }
+        let rows: Vec<modes::Decode> = ["W1OLD", "W2NEW", "W3FAR", "W4NIL"]
+            .iter()
+            .map(|c| dec_snr(&format!("CQ {c} FN31"), -8))
+            .collect();
+        e.ingest_decodes_for_test(&rows, 2);
+        e
+    }
+
+    /// (worked, worked_band) of each station of [`worked_around_new_year`], the feed and the
+    /// roster agreeing.
+    fn new_year_marks(e: &Engine) -> [(bool, bool); 4] {
+        let snap = e.snapshot();
+        ["W1OLD", "W2NEW", "W3FAR", "W4NIL"].map(|call| {
+            let row = snap
+                .recent_decodes
+                .iter()
+                .find(|d| d.from.as_deref() == Some(call))
+                .expect("a decode row");
+            let st = snap.stations.iter().find(|s| s.call == call).unwrap();
+            assert_eq!(
+                (st.worked, st.worked_band),
+                (row.worked, row.worked_band),
+                "{call}: the roster and the feed disagree"
+            );
+            assert_eq!(st.worked, st.worked_ago_secs.is_some(), "{call}: how long");
+            (row.worked, row.worked_band)
+        })
+    }
+
+    #[test]
+    fn b4_counts_from_the_cutoff_and_nothing_else_moves() {
+        const HERE: (bool, bool) = (true, true);
+        const ELSEWHERE: (bool, bool) = (true, false);
+        const NEW: (bool, bool) = (false, false);
+        let mut e = worked_around_new_year();
+        assert_eq!(new_year_marks(&e), [HERE, HERE, HERE, NEW], "all time");
+        let stripped = |e: &Engine| {
+            let mut s = e.snapshot();
+            s.b4_since = 0;
+            for r in &mut s.recent_decodes {
+                (r.worked, r.worked_band) = NEW;
+            }
+            for st in &mut s.stations {
+                (st.worked, st.worked_band) = NEW;
+                st.worked_band_earlier = false;
+                st.worked_ago_secs = None;
+                st.worked_today_utc = false;
+            }
+            serde_json::to_value(&s).unwrap()
+        };
+        let all_time = stripped(&e);
+
+        e.settings.b4_since = "year".into();
+        assert_eq!(
+            new_year_marks(&e),
+            [NEW, HERE, ELSEWHERE, NEW],
+            "this year: the first second of it counts, the last of the year before does not"
+        );
+        // A needed confirmation still knows a station worked here before the cutoff.
+        let earlier: Vec<String> = e
+            .snapshot()
+            .stations
+            .into_iter()
+            .filter(|s| s.worked_band_earlier)
+            .map(|s| s.call)
+            .collect();
+        assert_eq!(earlier.len(), 2, "{earlier:?}");
+        assert!(earlier.contains(&"W1OLD".into()) && earlier.contains(&"W3FAR".into()));
+        assert_eq!(stripped(&e), all_time, "needs, DXCC, grids and the rest");
+
+        // Mode matching goes on as set: the contacts are FT8, the radio now on FT4.
+        e.settings.b4_match_mode = true;
+        assert_eq!(new_year_marks(&e), [NEW, HERE, ELSEWHERE, NEW]);
+        e.app.set_tier(Tier::Ft4);
+        assert_eq!(new_year_marks(&e), [NEW, ELSEWHERE, ELSEWHERE, NEW]);
+    }
+
+    /// The year turns by itself, and costs no pass over the log and no index built again.
+    #[test]
+    fn this_year_turns_at_new_year_without_building_anything() {
+        let e = worked_around_new_year();
+        let settings = Settings {
+            b4_since: "year".into(),
+            ..Settings::default()
+        };
+        let year = tempo_core::logbook::datetime_utc(now_unix_secs()).0;
+        let (turn, _) =
+            tempo_core::logbook::day_bounds_utc(&format!("{:04}-01-01", year + 1)).unwrap();
+        #[cfg(debug_assertions)]
+        tempo_core::logbook::hot::HOT_REBUILDS.with(|c| c.set(0));
+        let hot = e.station.hot();
+        let worked = |now: u64| hot.worked_call_since("W2NEW", settings.b4_cutoff(now));
+        assert!(worked(turn - 1), "the last second of the year");
+        assert!(!worked(turn), "January 1, 00:00:00 UTC");
+        #[cfg(debug_assertions)]
+        assert_eq!(
+            tempo_core::logbook::hot::HOT_REBUILDS.with(|c| c.get()),
+            0,
+            "no index built"
+        );
+    }
+
+    /// A contest's dupes are the contest's: the cutoff rests while one is open, so a run over a
+    /// New Year keeps every mark it had.
+    #[test]
+    fn the_b4_cutoff_rests_while_a_contest_is_open() {
+        let mut e = fd_session("W9XYZ");
+        e.settings.b4_since = "year".into();
+        assert_eq!(e.b4_since(), 0);
+        e.settings.fd_active = false;
+        assert!(
+            e.b4_since() > 0,
+            "control: with the contest closed it counts"
+        );
+    }
+
+    /// ⭐ THE CUTOFF IS FOR MARKS: whom a CQ run answers, and what it sends, is the same with it and
+    /// without it, for every way of choosing a caller, whichever caller was worked before.
+    #[test]
+    fn the_b4_cutoff_changes_nothing_nexus_sends_or_chooses() {
+        let run = |b4_since: &str, strategy: &str, old: &str| {
+            let mut e = Engine::new("W9XYZ", "EN37", 0);
+            e.settings.best_caller = strategy.into();
+            e.settings.b4_since = b4_since.into();
+            e.log_qso(QsoRecord {
+                when_unix: 1_600_000_000,
+                ..qrec(old, "20m")
+            });
+            e.set_mode("qso-run").unwrap();
+            let mut sent = vec![format!("{:?}", e.poll_tx(0))];
+            e.ingest_decodes_for_test(
+                &[
+                    dec_snr("CQ K1ABC FN42", -18),
+                    dec_snr("W9XYZ K1ABC FN42", -18),
+                    dec_snr("W9XYZ W5LOUD EM12", -3),
+                    dec_snr("W9XYZ JA1FAR PM95", -12),
+                ],
+                1,
+            );
+            let marked = e.snapshot().stations.iter().any(|s| s.worked);
+            for slot in 2..5 {
+                sent.push(format!("{:?}", e.poll_tx(slot)));
+            }
+            (marked, e.snapshot().qso.unwrap().dxcall, sent)
+        };
+        let mut chosen = std::collections::HashSet::new();
+        for strategy in ["first", "strongest", "farthest", "cq_first"] {
+            for old in ["K1ABC", "W5LOUD", "JA1FAR"] {
+                let (marked, dx, sent) = run("", strategy, old);
+                assert!(marked, "control: {old} is marked over all time");
+                for since in ["year", "2024-02-29"] {
+                    let (marked, dx_since, sent_since) = run(since, strategy, old);
+                    assert!(!marked, "control: {old} is not marked since {since}");
+                    assert_eq!(dx_since, dx, "{strategy}, {old} worked, {since}");
+                    assert_eq!(sent_since, sent, "{strategy}, {old} worked, {since}");
+                }
+                chosen.insert(dx.expect("the run answers a caller"));
+            }
+        }
+        assert_eq!(chosen.len(), 3, "control: the ways do choose: {chosen:?}");
     }
 
     /// The B4 sets are kept against the log's revision, so EVERY kind of change must reach the

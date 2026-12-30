@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// Path over the day: the selected station's strip and the ten regions' strips. What a cell shows
+// Path over the day: the selected station's strip and the regions' strips. What a cell shows
 // (the route the model favours, its modelled figure, the polar underline, the MUF ceiling), the Kp
 // ribbon's three sources drawn three ways, the hours that scrub the map, the long-path label
 // wherever a long-path figure can show, and the regions in the operator's order.
@@ -251,6 +251,12 @@ describe('the region strips', () => {
     fireEvent.click(container.querySelector('.pd-region')!)
     expect(rows(container)).toHaveLength(4)
     expect(container.querySelector('.pd-region')!.getAttribute('aria-expanded')).toBe('true')
+  })
+
+  it('shows North America where the sweep has it', async () => {
+    fx.regions = { engine: 'p533', computedUnix: T0, regions: [region('eu', [14]), region('na', [3, 4, 5]), region('ja', [25]), region('vk', [30])] } satisfies PathRegions
+    const { container } = render(<PathRegionsPane needs={[]} scrub={null} />)
+    await waitFor(() => expect(names(container)).toEqual(['Europe', 'North America', 'Japan & East Asia', 'Australia & New Zealand']))
   })
 
   it('the now column follows the clock within a minute, with no new sweep asked for', async () => {

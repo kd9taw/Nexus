@@ -1052,6 +1052,7 @@ impl AppState {
             // Set by the engine from the logbook (worked-before); default false here.
             worked: false,
             worked_band: false,
+            worked_band_earlier: false,
             worked_ago_secs: None,
             worked_today_utc: false,
             // Resolved by the engine from the DXCC resolver; None at this layer.
@@ -1101,6 +1102,7 @@ impl AppState {
             ft8_step_down: None,
             decode_load: None,
             b4_match_mode: false,
+            b4_since: 0,
             new_mode_by_class: false,
             link: self.link.clone(),
             chat_cq: String::new(), // Engine fills the run state in snapshot()

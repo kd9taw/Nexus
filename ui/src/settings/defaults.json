@@ -54,6 +54,7 @@
   "audioOut": "",
   "autoLog": true,
   "b4MatchMode": false,
+  "b4Since": "",
   "band": "20m",
   "bandEdgeTones": true,
   "baud": 38400,

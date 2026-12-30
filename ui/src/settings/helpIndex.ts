@@ -97,6 +97,7 @@ export const HELP_INDEX: readonly HelpEntry[] = [
   { name: 'settings.aprs.is.objects.hint', at: 'aprs', label: 'settings.aprs.is.objects.label' },
   { name: 'settings.aprs.is.messages.hint', at: 'aprs', label: 'settings.aprs.is.messages.label' },
   { name: 'settings.aprs.stationTtl.hint', at: 'aprs', label: 'settings.aprs.stationTtl.label' },
+  { name: 'settings.b4.since.hint', at: 'connections-b4' },
   { name: 'settings.integrations.clusterNodes.autoHint', at: 'spot-sources' },
   { name: 'settings.integrations.clusterNodes.hint', at: 'spot-sources' },
   { name: 'palette.accent.hint', at: 'colours' },

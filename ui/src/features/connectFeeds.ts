@@ -133,7 +133,7 @@ export const ARRIVAL_OUTLOOK: Feed<ArrivalOutlook> = { name: 'arrivalOutlook', l
 /** NOAA's active regions for the sun disc: the shack asks NOAA at most hourly (a daily file), so
  *  ten minutes only picks up a new day. Polled only while a map shows the sun or the flare layer. */
 export const SOLAR_REGIONS: Feed<SolarRegionsView> = { name: 'solarRegions', load: () => getSolarRegions(), everyMs: 600_000 }
-/** The ten DX regions' path over the day: the shack keeps the model six hours, so this poll only
+/** The DX regions' path over the day: the shack keeps the model six hours, so this poll only
  *  picks up the hours' Kp as the outlook moves (SWPC republishes every 30 minutes). */
 export const PATH_REGIONS: Feed<PathRegions> = { name: 'pathRegions', load: () => getPathRegions(), everyMs: 900_000 }
 /** The outlook along the path to the selected station's grid, asked again every minute while the

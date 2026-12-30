@@ -360,7 +360,7 @@ export async function pathGradingStatus(): Promise<import('./types').PathGrading
   return invoke<import('./types').PathGradingStatus>('path_grading_status')
 }
 
-/** The ten DX regions' path over the day from the operator's grid (the region strips). The model
+/** The DX regions' path over the day from the operator's grid (the region strips). The model
  * part is kept six hours at the shack; each hour's Kp is current at every ask. */
 export async function getPathRegions(): Promise<import('./types').PathRegions> {
   return invoke<import('./types').PathRegions>('get_path_regions')
@@ -4228,9 +4228,10 @@ export async function setRigFunc(
 
 /** Queue CW to transmit (CAT keyer). `text` is an F-key macro template or literal
  * type-ahead — the engine expands the tokens and the rig keys it. `reply`: the message answers a
- * station, so CW speed match may key it at that station's speed (`cwSendsAnswer`). */
-export async function sendCw(text: string, reply = false): Promise<AppSnapshot> {
-  return invoke<AppSnapshot>('send_cw', { text, reply, ...numbered() })
+ * station, so CW speed match may key it at that station's speed (`cwSendsAnswer`). `taken` false:
+ * nothing of it was queued. Absent from an older station. */
+export async function sendCw(text: string, reply = false): Promise<AppSnapshot & { taken?: boolean }> {
+  return invoke<AppSnapshot & { taken?: boolean }>('send_cw', { text, reply, ...numbered() })
 }
 
 /** Queue CW for Enter Sends Message. Unlike `sendCw` it NEVER turns TX on: it rejects, with the

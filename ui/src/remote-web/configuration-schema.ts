@@ -278,6 +278,7 @@ export const SETTINGS_KEYS = [
   'alertDxccBands',
   'alertGridBands',
   'b4MatchMode',
+  'b4Since',
   'alertRareGridBands',
   'alertContinents',
   'alertEntities',
@@ -428,6 +429,8 @@ export const NEWER_SETTINGS = {
   showCountyNeeds: false,
   // …and one that predates counting a new mode by class counts each mode on its own: that setting off.
   newModeByClass: false,
+  // …and one that predates the B4 cutoff marks a station worked at any time: all time.
+  b4Since: '',
   // …and one that predates JS8Call's startup reset keeps its lists from one run to the next: off.
   js8ResetActivity: false,
   // …and one that predates JS8Call's colours and fonts draws every JS8 pane in the theme's.
@@ -773,6 +776,7 @@ export const SETTINGS_SHAPES = {
   "alertDxccBands": "string",
   "alertGridBands": "string",
   "b4MatchMode": "boolean",
+  "b4Since": "string",
   "alertRareGridBands": "string",
   "alertContinents": "array",
   "alertEntities": "array",

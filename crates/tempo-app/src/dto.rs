@@ -60,6 +60,11 @@ pub struct Station {
     /// second, stronger B4 scope (its `Highlight::CallBand` beside `Highlight::Call`).
     #[serde(default)]
     pub worked_band: bool,
+    /// Worked on the current band, but only before the B4 cutoff (`Settings::b4_since`), so
+    /// `worked_band` is false. What a needed confirmation asks beside it (#350): needs go by the
+    /// whole log. Off the wire while false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub worked_band_earlier: bool,
     /// Seconds since the most recent contact with this station, on any band or mode, matched
     /// on the base call — the spot row's field of the same name, for the roster's timed Hide
     /// worked. `None` when the log holds no contact with it.
@@ -5994,6 +5999,11 @@ pub struct AppSnapshot {
     /// one setting must never disagree about what "worked before" means.
     #[serde(default)]
     pub b4_match_mode: bool,
+    /// Where the B4 marks start counting, unix seconds ([`crate::engine::Engine::b4_since`]), for a
+    /// view that asks the log its own worked-before question (the band map window). Absent while
+    /// they count all time.
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    pub b4_since: u64,
     /// Mirror of `Settings::new_mode_by_class`, so the callsign cards' "New mode-slot" counts a
     /// mode as the needs model does. Absent while each mode counts on its own, as it ships.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -6519,6 +6529,7 @@ mod tests {
             presence: Presence::Active,
             worked: false,
             worked_band: false,
+            worked_band_earlier: false,
             worked_ago_secs: None,
             worked_today_utc: false,
             country: None,

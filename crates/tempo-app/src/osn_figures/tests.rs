@@ -1607,13 +1607,13 @@ fn a_notice_is_not_repeated_within_the_hour_even_after_a_restart() {
     assert!(saved.contains("PM") && !saved.contains("JO"), "{saved}");
 }
 
-/// The default watch list is the fields of the ten DX regions' anchor points, less the operator's
-/// own; the operator's list is theirs.
+/// The default watch list is the fields of the DX regions' anchor points, less the operator's own;
+/// the operator's list is theirs.
 #[test]
-fn the_default_watch_list_is_the_ten_regions_anchor_fields() {
+fn the_default_watch_list_is_the_regions_anchor_fields() {
     let source = include_str!("../../../propagation/src/pathday.rs");
     let table = source
-        .split_once("pub const PATH_REGIONS: [PathRegion; 10] = [")
+        .split_once("pub const PATH_REGIONS: [PathRegion; 11] = [")
         .and_then(|(_, rest)| rest.split_once("\n];"))
         .expect("the regions' table")
         .0;
@@ -1633,7 +1633,7 @@ fn the_default_watch_list_is_the_ten_regions_anchor_fields() {
         })
         .collect();
     assert_eq!(fields, DEFAULT_WATCH);
-    let state = figures(with(|s| s.mygrid = "JO62".into())).state();
+    let state = figures(with(|s| s.mygrid = "JO62".into()).with_north_america(true)).state();
     assert!(state.watch_is_default);
     assert_eq!(state.watch, DEFAULT_WATCH[1..], "less their own");
     let mine = figures(with(|s| s.osn.watch_fields = Some(vec!["AA".into()]))).state();
@@ -1673,8 +1673,9 @@ fn the_surfaces_read_the_agreed_shapes() {
     let mut f = noticing(|_| {});
     assert_eq!(
         serde_json::to_value(f.state()).unwrap(),
-        json!({"gate": "on", "field": "EN", "notices": true, "watch": DEFAULT_WATCH,
-               "watchIsDefault": true})
+        json!({"gate": "on", "field": "EN", "notices": true,
+               "watch": ["JO", "PM", "QF", "RH", "GG", "KI", "FK", "LL", "ML", "GC"],
+               "watchIsDefault": true, "northAmerica": false})
     );
     assert_eq!(
         serde_json::to_value(look(&mut f, Route::Bands, T)).unwrap(),

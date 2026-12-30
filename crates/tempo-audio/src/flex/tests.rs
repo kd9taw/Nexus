@@ -1570,28 +1570,31 @@ fn the_radios_beta_setting_switches_the_clients_cw_tune_and_atu() {
 
 /// ⭐ A word with a character Nexus has no Morse for is not sent, and the CW line names the
 /// character: Nexus cannot time it (`morse_duration_ms` skips it), while the radio's keyer may send
-/// it, so the word could outlast the window its readback holds open and end in a false alarm. The
-/// same word without it goes out.
+/// it, so the word could outlast the window its readback holds open and end in a false alarm. Nor is
+/// one with a `'`. The same word without it goes out.
 #[test]
 fn a_cw_word_nexus_cannot_time_is_refused_by_name() {
     let sim = simulator(with_mode_echo(), vec![]);
     let d = cw_daemon(&sim);
     let mut c = Client::connect(&d);
     in_cw(&mut c, &d);
-    for (word, c_) in [("W9XYZ!", '!'), ("OP'S", '\''), ("5NN#", '#')] {
+    let no_morse = |c| {
+        format!(
+            "CW not sent: Nexus has no Morse for \"{c}\", so it cannot tell how long the radio takes \
+             to send it. Take it out of the message, or use another keyer."
+        )
+    };
+    let apostrophe =
+        "CW not sent: Nexus does not send ' with this radio's own keyer. Take it out of \
+                      the message, or pick another keyer.";
+    for (word, why) in [
+        ("W9XYZ!", no_morse('!')),
+        ("OP'S", apostrophe.to_string()),
+        ("5NN#", no_morse('#')),
+    ] {
         let asked = Instant::now();
         assert_eq!(c.ask(&format!("b {word}"), 1), "RPRT -1\n", "{word}");
-        assert_eq!(
-            d.key_refused_since(asked),
-            Some((
-                format!(
-                    "CW not sent: Nexus has no Morse for \"{c_}\", so it cannot tell how long the \
-                     radio takes to send it. Take it out of the message, or use another keyer."
-                ),
-                None
-            )),
-            "{word}"
-        );
+        assert_eq!(d.key_refused_since(asked), Some((why, None)), "{word}");
     }
     assert_eq!(cwx_wire(&sim), Vec::<String>::new());
     assert_eq!(c.ask("b W9XYZ", 1), "RPRT 0\n", "the control");

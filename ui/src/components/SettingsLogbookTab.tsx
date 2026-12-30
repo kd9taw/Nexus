@@ -27,6 +27,7 @@ import type { LoginGroup } from '../settings/howSaves'
 import type { FieldKey } from './settingsPanelShared'
 import { IotaListSettings } from './Iota'
 import { LogCopySettings } from './SettingsLogCopy'
+import { SettingsB4Since } from './SettingsB4Since'
 import { displayUtcDay } from '../features/dateFormat'
 import { Help, SettingsField } from './SettingsHelp'
 
@@ -570,6 +571,7 @@ export function SettingsLogbookTab({
                 </button>
                 <Help k="settings.b4.matchMode.hint" />
               </SettingsField>
+              <SettingsB4Since value={form.b4Since ?? ''} disabled={locked('b4Since')} onChange={(v) => update('b4Since', v)} />
             </div>
           </SettingsSection>
           <SettingsSection id="lotw-users" {...fold('lotw-users')}>

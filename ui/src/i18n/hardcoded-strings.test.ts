@@ -206,6 +206,8 @@ const MIGRATED = [
   'components/KeyboardTxLine.tsx',
   // The date format field (#554) — born migrated: its patterns are named format tokens.
   'components/SettingsDateFormat.tsx',
+  // How far back B4 counts — born migrated: its three stored values are not words.
+  'components/SettingsB4Since.tsx',
   // The graphics card choice (#670) — born migrated: the command it names is a named constant.
   'components/SettingsGraphicsCard.tsx',
   // JTTY's cockpit (receive): every string through `t()`, its tokens held as named constants.

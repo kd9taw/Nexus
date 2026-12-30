@@ -94,7 +94,7 @@ export const SHARED_PANES = [
   // The selected station's path over the day: a band × hour strip of fixed rows, from the same path
   // outlook the Band Outlook box reads (which the hosted page has).
   { id: 'pathDay', pane: 'pathDay', role: 'content', remote: true },
-  // The ten regions' strips, which grow when a region is opened and scroll in their box. Not on the
+  // The regions' strips, which grow when a region is opened and scroll in their box. Not on the
   // hosted page until its region sweep is checked there.
   { id: 'pathRegions', pane: 'pathRegions', role: 'fill', weight: 1, remote: false },
   // Best times to work a call: its answer and chart grow with the call asked and scroll in their box.

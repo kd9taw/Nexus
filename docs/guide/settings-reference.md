@@ -2564,6 +2564,24 @@ Turn it on and 40m FT8 and 40m phone become separate contacts — the solid chip
 badge then require the mode to match as well. The hollow any-band chip is unaffected either
 way. Most awards count band slots, not band-and-mode slots, which is why off is the default.
 
+**B4 counts from** says how far back the marks look:
+
+- **All time** (the default): one contact, however old, marks a station B4.
+- **This year (UTC)**: only contacts since January 1, 00:00 UTC. It turns over by itself at New
+  Year, also while Nexus is running, so a yearly challenge starts with a clean slate.
+- **From a date (UTC)**: only contacts from 00:00 UTC on the day you type. It starts at January 1
+  of this year.
+
+A station you last worked before that shows as not worked: no B4 chip, no worked color, and
+neither **−B4** nor **Hide worked** holds it back. That goes for Band Activity, the Call Roster,
+Guided, the maps, the Spots board and the band map windows, at the shack and in Remote. Band and
+mode matching go on as set.
+
+It changes the marks and nothing else. Your log, the earlier contacts on a station's card, awards,
+what you still need, uploads and the **Dupe** badge go by every contact you have, and so does
+everything Nexus sends: no caller is chosen or passed over because of it. While a contest is open
+the setting rests, and the contest decides what a dupe is.
+
 ### Automatic log copy
 
 **Keep a copy of the log in a folder** — off by default. Nexus keeps your whole log as one

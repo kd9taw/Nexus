@@ -47,6 +47,8 @@ export interface OsnFiguresState {
   /** The far areas (two-letter fields) the operator gets notices for; the stock list until they change it. */
   watch: string[]
   watchIsDefault: boolean
+  /** The station is outside North America, which is then one of the regions named (`areaLabel`). */
+  northAmerica?: boolean
 }
 
 /** A route as the station holds it: the server's reply as received, or why there is none. */
@@ -148,14 +150,22 @@ const NO_STATION: OsnFiguresSource = {
 }
 
 let source: OsnFiguresSource = NO_STATION
+/** Whether the station last said that North America is one of its far regions. */
+let northAmerica = false
 /** Answer from another source: the station's (main.tsx), the tests' and the browser probe's. No argument: none. */
 export function setOsnFiguresSource(next: OsnFiguresSource = NO_STATION): void {
   source = next
+  northAmerica = false
 }
 ;(globalThis as { __nexusTestResets?: Set<() => void> }).__nexusTestResets?.add(() => setOsnFiguresSource())
 
 const EVERY_MS = 30_000
-export const OSN_STATE: Feed<OsnFiguresState> = { name: 'osnState', load: () => source.state(), everyMs: EVERY_MS }
+async function readState(): Promise<OsnFiguresState> {
+  const state = await source.state()
+  northAmerica = state.northAmerica === true
+  return state
+}
+export const OSN_STATE: Feed<OsnFiguresState> = { name: 'osnState', load: readState, everyMs: EVERY_MS }
 export const OSN_BANDS_NOW: Feed<OsnAnswer<OsnBandsReply>> = { name: 'osnBands', load: () => source.bands(), everyMs: EVERY_MS }
 export const OSN_DXCC: Feed<OsnAnswer<OsnDxccReply>> = { name: 'osnDxcc', load: () => source.dxcc(), everyMs: EVERY_MS }
 export const OSN_REACH: KeyedFeed<OsnAnswer<OsnReachReply>> = { name: 'osnReach', load: (band) => source.reach(band), everyMs: EVERY_MS }
@@ -221,8 +231,13 @@ export function noteOsnSettings(settings: Settings | null, contestSession: boole
 /** Whether this window's saved settings have the figures in use and nothing holding them back (no contest). */
 export const osnFiguresOn = (): boolean => known && held == null
 
-/** The station's notices numbered after `after`: the one read the notices' pop-ups make (features/osnNotices). */
-export const readOsnNotices = (after: number): Promise<OsnNotice[]> => source.notices(after)
+/** The station's notices numbered after `after`: the one read the notices' pop-ups make (features/osnNotices). With
+ *  no box open nothing else reads the state, which says how North America's area is named. */
+export async function readOsnNotices(after: number): Promise<OsnNotice[]> {
+  const notices = await source.notices(after)
+  if (notices.some((n) => n.areas.includes(NORTH_AMERICA))) await readState().catch(() => {})
+  return notices
+}
 
 /** What the saved settings in this window hold against the figures now (null: nothing). */
 export function useOsnSettingsGate(): OsnGate | null {
@@ -301,9 +316,12 @@ export function chanceWords(p: number): string {
   return pct <= 0 ? t('osn.reach.under1') : pct >= 100 ? '99%+' : `${pct}%`
 }
 
-/** The fields that hold the ten DX regions' anchor points (propagation `PATH_REGIONS`), by region name. */
+const NORTH_AMERICA = 'EN'
+/** The fields that hold the DX regions' anchor points (propagation `PATH_REGIONS`), by region name. North America's
+ *  has none for a station in it, where that field is one of its own areas. */
 export const REGION_OF_FIELD: Readonly<Record<string, () => string>> = {
   JO: () => t('pathDay.region.eu'),
+  [NORTH_AMERICA]: () => (northAmerica ? t('pathDay.region.na') : ''),
   PM: () => t('pathDay.region.ja'),
   QF: () => t('pathDay.region.vk'),
   RH: () => t('pathDay.region.pacific'),
@@ -315,7 +333,7 @@ export const REGION_OF_FIELD: Readonly<Record<string, () => string>> = {
   GC: () => t('pathDay.region.polar'),
 }
 
-/** An area as it is named: its field code always, a region's name with it for the ten. */
+/** An area as it is named: its field code always, a region's name with it where one stands on it. */
 export function areaLabel(field: string): string {
   const region = REGION_OF_FIELD[field]?.()
   return region ? `${region} (${field})` : field
