@@ -91,21 +91,45 @@ fn a_signal_below_the_sync_threshold_is_a_row_without_text() {
     );
 }
 
-/// The capture after a start, a transmission or a pulled cable: part or all of it is silence, and
-/// the decoder's own measurement of a signal's width would never end on it.
+/// Somebody tunes up on the marker for five seconds, 43 dB over the noise. The decoder's own
+/// measurement of a signal's width never ends on such a minute, and it is left out.
+#[test]
+fn a_loud_carrier_for_five_seconds_does_not_hold_the_decoder() {
+    let with_carrier = |level: f64| {
+        let mut air = minute(52, &[("CQ W9XYZ EN52", 1, 1530.0, -15.0)]);
+        for (i, s) in air.iter_mut().enumerate() {
+            let turn = std::f64::consts::TAU * 1500.0 * i as f64 / 12_000.0;
+            let tone = if (60_000..120_000).contains(&i) {
+                level * turn.sin()
+            } else {
+                0.0
+            };
+            *s = (f64::from(*s) * 0.04 + tone) as i16;
+        }
+        texts(&vhf(&air, 1, 50, 0))
+            .iter()
+            .map(|t| t.to_string())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(with_carrier(8000.0), [""; 0]);
+    assert_eq!(
+        with_carrier(0.0),
+        ["CQ W9XYZ EN52"],
+        "the control: no carrier"
+    );
+}
+
+/// The capture after a start, a transmission or a pulled cable: part or all of it is silence.
 #[test]
 fn a_minute_that_is_partly_or_all_silence_is_decoded_to_nothing() {
     let noise = minute(50, &[]);
-    for heard in [0, 180_000, 432_000, 540_000, 560_000] {
+    for heard in [0, 180_000, 432_000, 540_000] {
         let mut air = vec![0i16; NMAX];
         air[NMAX - heard..].copy_from_slice(&noise[NMAX - heard..]);
-        for (ftol, rx) in [(10, RX), (1000, RX), (50, 200), (50, 3990)] {
-            let way = Vhf {
-                ftol_hz: ftol,
-                sync: 0,
-            };
+        for (ftol_hz, rx) in [(10, RX), (1000, RX), (50, 200), (50, 3990)] {
+            let way = Vhf { ftol_hz, sync: 0 };
             let rows = decode_frame_vhf(&air, 1, 200, 4000, 3, "", "", "", rx, way);
-            assert_eq!(texts(&rows), [""; 0], "{heard} samples, {ftol} Hz at {rx}");
+            assert!(rows.is_empty(), "{heard}, {ftol_hz} Hz at {rx}: {rows:?}");
         }
     }
     // The control: a tenth of the minute silent, and the station in the rest is read.

@@ -153,13 +153,14 @@ contains
 
   !-------------------------------------------------------------------------
   ! peak_height : the highest line of the average spectrum the VHF way measures a signal's
-  !               width on (jt65_decode.f90:160-166), over the noise.
+  !               width on (jt65_decode.f90:160-166), over the noise. 0 where over 28% of
+  !               the minute is silent, as the first one after a start may be: there is no
+  !               noise to measure by, and flat65.f90 says so with a reference of exactly 1.
   !
   ! lorentzian.f90:68-69 steps that height by 0.1 until its fit changes. Over silence the
   ! fit never changes, and from 2**21 up a REAL plus 0.1 is the same REAL: both step for
-  ! ever, and the decoder with them. A line is that high where over 28% of the minute is
-  ! silent or 60 dB below the rest: the first minute after a start, or a gain turned up half
-  ! way through one.
+  ! ever, and the decoder with them. A line is that high where a carrier or the gain comes up
+  ! part way through a minute, far over the noise of the rest.
   !-------------------------------------------------------------------------
   real function peak_height(dd, nfa, nfb, nfqso, ntol)
     real,    intent(in) :: dd(JT65_NMAX)
@@ -168,6 +169,8 @@ contains
     real,    parameter :: DF = 12000.0/8192.0
     real    :: savg(NSZ)
     integer :: ia, ib, nqsym
+    real    :: dfref, ref(NSZ)
+    common/refspec/dfref, ref                      ! symspec65 leaves its reference here
 
     call symspec65(dd, JT65_NPTS, nqsym, savg)
     ia = nfa
@@ -176,7 +179,10 @@ contains
        ia = max(200, nfqso - ntol)
        ib = min(4000, nfqso + ntol)
     end if
-    peak_height = maxval(savg(max(1, nint((ia-100)/DF)):min(NSZ, nint((ib+100)/DF))))
+    ia = max(1, nint((ia-100)/DF))
+    ib = min(NSZ, nint((ib+100)/DF))
+    peak_height = maxval(savg(ia:ib))
+    if (any(ref(ia:ib) == 1.0)) peak_height = 0.0
   end function peak_height
 
   !-------------------------------------------------------------------------
