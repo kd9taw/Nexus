@@ -64496,7 +64496,8 @@ fn start_on_the_logbook(
         }
         if persisted_source == SourceKind::Companion {
             if let Err(e) = eng.set_source(SourceKind::Companion) {
-                eprintln!("tempo: could not restore Companion source ({e}); using native");
+                // The screen says so (`RadioStatus::companion_not_opened`).
+                tempo_core::applog::warn("decode", &format!("{e}; Nexus decodes by itself"));
             }
         }
     }

@@ -1287,3 +1287,276 @@ fn after_the_clock_is_set_back_sharing_goes_on() {
         "nothing is sent for the hour"
     );
 }
+
+// ---- an empty period only where Nexus was really listening for FT8 or FT4 ----
+
+/// What the record sends of two periods, the first with nothing decoded in it and the second with
+/// one decode, after `act` was done before both.
+fn told_after(act: impl Fn(&mut Engine)) -> Vec<serde_json::Value> {
+    let (mut e, osn) = station(true);
+    act(&mut e);
+    assert_eq!(e.tier(), Tier::Ft8, "premise: still decoding FT8");
+    e.begin_slot_capture();
+    let quiet = result(&e, Vec::new(), DecodePass::Boundary, SLOT);
+    e.apply_decode_result(quiet);
+    let full = result(
+        &e,
+        vec![decode(A, -5, 1500.0)],
+        DecodePass::Boundary,
+        SLOT + 1,
+    );
+    e.apply_decode_result(full);
+    batches(&osn, T0 + 120)
+        .iter()
+        .flat_map(|b| b["slots"].as_array().unwrap().clone())
+        .collect()
+}
+
+fn the_decode_alone() -> Vec<serde_json::Value> {
+    vec![json!({"t": T0 + 15, "dec": [{"df": 1500, "snr": -5, "dt": 0.1, "msg": A}]})]
+}
+
+fn both_periods() -> Vec<serde_json::Value> {
+    let mut both = vec![json!({"t": T0, "dec": []})];
+    both.extend(the_decode_alone());
+    both
+}
+
+/// Works `class`'s bird, on 435.640 MHz down.
+fn on_a_bird(e: &mut Engine, class: tempo_core::doppler::DownlinkClass) {
+    let t = tempo_core::doppler::Transponder::channel(145_850_000, 435_640_000);
+    e.set_sat_transponder(Some(("a bird".into(), 0, t)));
+    e.sat_tune_nominal(class, 1_000_000);
+}
+
+/// THE FT8 DECODER RUNS ON UNDER EVERY OTHER SCREEN, at the dial that screen put the radio on.
+/// Nothing decoded there says nothing about FT8 on the band: the period is left out. One with a
+/// decode in it goes. CONTROL: the FT screen's own periods all go, with a linear bird held too.
+#[test]
+fn an_empty_period_of_another_screen_is_not_told() {
+    use tempo_core::doppler::DownlinkClass;
+    type Act = fn(&mut Engine);
+    let others: [(&str, Act); 13] = [
+        ("Phone", |e| e.set_operating_mode("phone", true)),
+        ("Phone, the dial kept", |e| {
+            e.set_operating_mode("phone", false)
+        }),
+        ("CW", |e| e.set_operating_mode("cw", true)),
+        ("RTTY", |e| e.set_operating_mode("rtty", true)),
+        ("PSK", |e| e.set_operating_mode("keyboard", true)),
+        ("JTTY", |e| e.set_operating_mode("jtty", true)),
+        ("SSTV", |e| e.sstv_tune(14.230, "20m", "USB")),
+        ("SSTV, the ISS downlink", |e| {
+            e.tune_channel(145.800, "2m", "FM")
+        }),
+        ("APRS", |e| e.aprs_tune(144.390).unwrap()),
+        ("a repeater", |e| {
+            e.repeater_tune(146.940, "minus", 0, 0.0).unwrap()
+        }),
+        ("Satellites, an FM bird", |e| {
+            on_a_bird(e, DownlinkClass::Fm);
+            e.set_sat_screen_shown(None);
+        }),
+        ("Satellites, a linear bird", |e| {
+            on_a_bird(e, DownlinkClass::Usb);
+            e.set_sat_screen_shown(None);
+        }),
+        ("Satellites, a linear bird, plain SSB", |e| {
+            e.settings.data_modes_plain_ssb = true;
+            on_a_bird(e, DownlinkClass::Usb);
+            e.set_sat_screen_shown(None);
+        }),
+    ];
+    let mut wrong = Vec::new();
+    for (screen, act) in others {
+        let told = told_after(act);
+        if told != the_decode_alone() {
+            wrong.push(format!("{screen}: {told:?}"));
+        }
+    }
+    let ft: [(&str, Act); 5] = [
+        ("FT8", |_| {}),
+        ("back in FT8 from Phone", |e| {
+            e.set_operating_mode("phone", true);
+            e.set_operating_mode("digital", true);
+        }),
+        ("the Satellites screen, no bird held", |e| {
+            e.set_sat_screen_shown(None)
+        }),
+        ("a linear bird on the FT screen", |e| {
+            on_a_bird(e, DownlinkClass::Usb);
+            e.set_operating_mode("digital", false);
+        }),
+        ("FT8 off the usual dial", |e| {
+            e.set_frequency(14.090, "20m", "USB")
+        }),
+    ];
+    for (screen, act) in ft {
+        let told = told_after(act);
+        if told != both_periods() {
+            wrong.push(format!("CONTROL {screen}: {told:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// A period begun on another screen is left out too when it is empty, though the FT screen was
+/// opened before it ended and the dial never moved; the next one goes.
+#[test]
+fn a_period_begun_on_another_screen_is_not_told_empty() {
+    let (mut e, osn) = station(true);
+    e.set_operating_mode("cw", false);
+    e.begin_slot_capture();
+    e.set_operating_mode("digital", false);
+    let quiet = result(&e, Vec::new(), DecodePass::Boundary, SLOT);
+    e.apply_decode_result(quiet);
+    e.begin_slot_capture();
+    let quiet = result(&e, Vec::new(), DecodePass::Boundary, SLOT + 1);
+    e.apply_decode_result(quiet);
+    let out = batches(&osn, T0 + 120);
+    assert_eq!(out.len(), 1, "{out:?}");
+    assert_eq!(out[0]["slots"], json!([{"t": T0 + 15, "dec": []}]));
+}
+
+/// With Single decode on Nexus searches 25 Hz either side of the receive mark: nothing found there
+/// is not a quiet band.
+#[test]
+fn an_empty_period_under_single_decode_is_not_told() {
+    let told = told_after(|e| e.settings.single_decode = true);
+    assert_eq!(told, the_decode_alone());
+}
+
+/// WSJT-X IS THE SOURCE THE OPERATOR CHOSE AND ITS PORT WAS TAKEN AT START, so Nexus decodes by
+/// itself, from a sound input that may not be the radio's: an empty period is not told. CONTROL:
+/// the operator picks Nexus's own decoder, and they are.
+#[test]
+fn an_empty_period_while_the_chosen_source_could_not_be_opened_is_not_told() {
+    let holder = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let taken = holder.local_addr().unwrap().to_string();
+    // As the app starts it: the choice is in the settings, the engine opens on its own decoder.
+    let start = |e: &mut Engine| {
+        e.settings.companion_addr = taken.clone();
+        e.settings.source = SourceKind::Companion;
+        assert!(e.set_source(SourceKind::Companion).is_err(), "premise");
+        assert_eq!(e.source_kind(), SourceKind::Native, "premise");
+    };
+    assert_eq!(told_after(start), the_decode_alone());
+    let own = told_after(|e| {
+        start(e);
+        e.set_source(SourceKind::Native).unwrap();
+    });
+    assert_eq!(own, both_periods(), "CONTROL");
+}
+
+/// The same start, as the operator sees it: the screen says which address could not be opened and
+/// that another program had it, a settings save does not forget the choice, and opening it (the
+/// port free again) or picking Nexus's own decoder ends it.
+#[test]
+fn a_chosen_source_that_could_not_be_opened_is_said_and_stays_the_choice() {
+    let holder = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let taken = holder.local_addr().unwrap().to_string();
+    let mut e = Engine::with_settings(Settings {
+        companion_addr: taken.clone(),
+        source: SourceKind::Companion,
+        ..Settings::default()
+    });
+    assert_eq!(e.snapshot().radio.companion_not_opened, None);
+    assert!(e.set_source(SourceKind::Companion).is_err(), "premise");
+    let said = e.snapshot().radio.companion_not_opened.expect("said");
+    assert_eq!((said.addr, said.in_use), (taken, true));
+    let mut st = e.settings().clone();
+    st.source = SourceKind::Native;
+    e.apply_settings(st);
+    assert_eq!(e.settings().source, SourceKind::Companion);
+    assert_eq!(e.source_kind(), SourceKind::Native, "still Nexus's own");
+    drop(holder);
+    e.set_source(SourceKind::Companion).unwrap();
+    assert_eq!(e.snapshot().radio.companion_not_opened, None);
+    e.set_source(SourceKind::Native).unwrap();
+    assert_eq!(e.settings().source, SourceKind::Native);
+    // CONTROL: a switch to WSJT-X that fails while Nexus's own decoder is the choice is refused to
+    // the operator's face (the caller's error) and changes nothing.
+    e.settings.companion_addr = "not an address".into();
+    assert!(e.set_source(SourceKind::Companion).is_err());
+    assert_eq!(e.snapshot().radio.companion_not_opened, None);
+    assert_eq!(e.settings().source, SourceKind::Native);
+}
+
+/// ORDINARY FT8 AND FT4, whatever is set: every empty period goes as it always did, byte for byte.
+#[test]
+fn every_empty_period_of_ordinary_operation_goes() {
+    use crate::settings::{DecoderStyle, SpecialOp, SplitMode};
+    let mut x = 0x9E37_79B9_7F4A_7C15u64;
+    let mut n = |m: u64| {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        (x >> 33) % m
+    };
+    let bands = [
+        (14.074, "20m"),
+        (7.074, "40m"),
+        (5.357, "60m"),
+        (50.313, "6m"),
+        (144.174, "2m"),
+    ];
+    let ft4 = [(14.080, "20m"), (7.0475, "40m"), (3.575, "80m")];
+    for run in 0..300 {
+        let (mut e, osn) = station(true);
+        let four = n(3) == 0;
+        let (dial, band) = if four {
+            ft4[n(3) as usize]
+        } else {
+            bands[n(5) as usize]
+        };
+        if four {
+            e.set_tier(Tier::Ft4);
+        }
+        let mut st = e.settings().clone();
+        st.ft8_decoder = [DecoderStyle::Jtdx, DecoderStyle::Standard][n(2) as usize];
+        st.decode_depth = 1 + n(3) as u8;
+        st.decode_flow_hz = [0, 200, 600][n(3) as usize];
+        st.decode_fhigh_hz = [2_900, 4_000, 5_000][n(3) as usize];
+        st.special_op = [SpecialOp::None, SpecialOp::Hound][n(2) as usize];
+        st.split_mode = [SplitMode::None, SplitMode::Rig, SplitMode::FakeIt][n(3) as usize];
+        st.data_modes_plain_ssb = n(2) == 0;
+        st.ap_decode = n(2) == 0;
+        st.companion_addr = format!("127.0.0.1:{}", n(60_000));
+        st.phone_mode = ["ssb", "fm"][n(2) as usize].into();
+        e.apply_settings(st);
+        let offset = n(1_000) as f64 / 1e6;
+        e.set_frequency(dial + offset, band, ["USB", "LSB"][n(2) as usize]);
+        e.set_rx_offset(300.0 + n(2_400) as f32);
+        e.begin_slot_capture();
+        let halves = if four { 15 } else { 30 };
+        let slot = 2 * T0 / halves + 1;
+        for p in 0..3 {
+            let quiet = result(&e, Vec::new(), DecodePass::Boundary, slot + p);
+            e.apply_decode_result(quiet);
+        }
+        let lines = crate::osn_heard::lines(crate::osn::lock(&osn).heard_tick(T0 + 120));
+        let t = if four {
+            [
+                format!("{T0}"),
+                format!("{}.5", T0 + 7),
+                format!("{}", T0 + 15),
+            ]
+        } else {
+            [T0, T0 + 15, T0 + 30].map(|t| t.to_string())
+        };
+        let want = format!(
+            r#""band":"{band}","dial":{},"mode":"{}","slots":[{{"t":{},"dec":[]}},{{"t":{},"dec":[]}},{{"t":{},"dec":[]}}]}}"#,
+            dial_hz(dial + offset),
+            if four { "FT4" } else { "FT8" },
+            t[0],
+            t[1],
+            t[2],
+        );
+        assert_eq!(lines.len(), 1, "run {run}: {lines:?}");
+        assert!(
+            lines[0].ends_with(&want),
+            "run {run}: {} not {want}",
+            lines[0]
+        );
+    }
+}

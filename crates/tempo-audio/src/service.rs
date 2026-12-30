@@ -24422,6 +24422,10 @@ impl RadioLoop {
                             // Every time, not on a change alone: the loop may know of a key the
                             // engine was not told of (below).
                             eng.observe_rig_ptt(on);
+                            // Not the tail of Nexus's own over.
+                            if on && !rig.released_within(UNKEY_SHOWS_WITHIN) {
+                                eng.osn_keyed_elsewhere(self.clock.slot_index(now));
+                            }
                             if on != self.rig_keyed {
                                 self.rig_keyed = on;
                                 self.log_foreign_ptt(on, now, "the radio reports its PTT off");

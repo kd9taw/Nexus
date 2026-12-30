@@ -2069,8 +2069,9 @@ struct HeardOn {
     dial_held: bool,
     /// The audio is the radio's sound, as far as is known: true until the radio loop says its
     /// source is not known ([`DecodeJob::with_source_unknown`]) or a full pass was given no sound
-    /// ([`crate::osn_heard::sound_throughout`]). Read by the trial's heard record alone; what is
-    /// decoded and shown never depends on it.
+    /// ([`crate::osn_heard::sound_throughout`]), and false from the start where Nexus was not
+    /// listening for FT8 or FT4 on the band ([`Engine::osn_listens`]). Read by the trial's heard
+    /// record alone; what is decoded and shown never depends on it.
     sound: bool,
     /// How many samples from the frame's start the pass could have had by its moment; what follows
     /// them is padding, not sound that failed to come in ([`DecodeJob::with_samples_due`]).
@@ -2100,6 +2101,8 @@ const OSN_CARRIERS_HELD: usize = 64;
 /// `first` to `last` (period indices of `halves` half seconds) was transmitting, on the band,
 /// dial and mode it was marked on.
 struct OsnCarrier {
+    /// Not Nexus's own: the radio said it was transmitting ([`Engine::osn_keyed_elsewhere`]).
+    elsewhere: bool,
     first: u64,
     last: u64,
     halves: u64,
@@ -2131,6 +2134,10 @@ fn osn_take_carriers(held: &mut Vec<OsnCarrier>, dropped: &mut usize) -> Vec<Osn
 fn osn_tell_carriers(osn: &mut crate::osn::Osn, carriers: Vec<OsnCarrier>) {
     for c in carriers {
         for index in c.first..=c.last {
+            if c.elsewhere {
+                osn.on_heard_keyed_elsewhere(index * c.halves, &c.band, c.mode);
+                continue;
+            }
             osn.on_heard_tx(
                 index * c.halves,
                 &c.band,
@@ -5300,6 +5307,8 @@ pub struct Engine {
     /// [`capture_epoch`](Self::capture_epoch): a job whose dial differs was received across a
     /// retune ([`HeardOn::dial_held`]). `None` before the first capture.
     capture_dial_hz: Option<u64>,
+    /// [`Engine::osn_listens`] when the IN-PROGRESS slot capture began.
+    capture_listens: bool,
     /// The period a band or mode change caught while it was being decoded — see [`LatePeriod`].
     late: Option<LatePeriod>,
     /// What the early pass of that period had already folded (and written to ALL.TXT) when the
@@ -5312,6 +5321,9 @@ pub struct Engine {
     /// live companion isn't clobbered, and so [`ingest`](Engine::ingest) routes
     /// companion decodes off the network regardless of the selected tier.
     source_kind: SourceKind,
+    /// The source the operator chose (`Settings::source`) is WSJT-X's UDP, its address could not be
+    /// opened, and Nexus's own decoder stands in for it ([`Engine::set_source`]).
+    companion_not_opened: Option<crate::dto::CompanionNotOpened>,
     mode: Mode,
     /// Host-role Field Day club log (`None` = not hosting). Lives behind the
     /// engine lock; the fdsync accept loop reaches it ONLY through the
@@ -9583,10 +9595,12 @@ impl Engine {
             live_decode_epoch: Arc::default(),
             capture_epoch: 0,
             capture_dial_hz: None,
+            capture_listens: false,
             late: None,
             late_early_seen: None,
             a7_hide: A7Hide::default(),
             source_kind: SourceKind::Native,
+            companion_not_opened: None,
             mode: Mode::Chat,
             fd_club: None,
             fd_club_opening: None,
@@ -10711,7 +10725,11 @@ impl Engine {
         }
         // Implicit-ACK toggle lives app-side (the observe loop consumes it).
         self.app.set_implicit_ack(self.settings.chat_implicit_ack);
-        self.settings.source = live_source;
+        // …but WSJT-X chosen and not opened stays the choice, or this save would forget it.
+        self.settings.source = match self.companion_not_opened {
+            Some(_) => SourceKind::Companion,
+            None => live_source,
+        };
         if keep_live_roster {
             self.settings.radios = live_source_radios;
         }
@@ -28138,7 +28156,9 @@ Pick the one you operate from on the Contests page in Settings.",
 
     /// Switch the RX signal source between the native engine and a WSJT-X/JTDX/MSHV
     /// companion stream over UDP. Companion binds [`Settings::companion_addr`];
-    /// returns `Err` (and stays on the previous source) if the socket can't bind.
+    /// returns `Err` (and stays on the previous source) if the socket can't bind. At start the
+    /// source to restore is the one in the settings: not opened, it is kept as the choice and said
+    /// on the screen (`companion_not_opened`) until a source is opened or picked.
     pub fn set_source(&mut self, kind: SourceKind) -> Result<(), String> {
         self.remote_actuation.revoke();
         // Source switch invalidates the decode context — in particular a stale
@@ -28153,13 +28173,27 @@ Pick the one you operate from on the Contests page in Settings.",
                 self.install_source(Box::new(NativeSource::from_kind(mode_kind)));
             }
             SourceKind::Companion => {
-                let addr = &self.settings.companion_addr;
-                let sock = WsjtxUdpSource::bind(addr)
-                    .map_err(|e| format!("Can't listen on {addr} for WSJT-X UDP: {e}"))?;
+                let addr = self.settings.companion_addr.clone();
+                let sock = match WsjtxUdpSource::bind(&addr) {
+                    Ok(sock) => sock,
+                    Err(e) => {
+                        let said = format!("Can't listen on {addr} for WSJT-X UDP: {e}");
+                        let chosen = self.settings.source == SourceKind::Companion;
+                        if chosen && self.source_kind == SourceKind::Native {
+                            self.companion_not_opened = Some(crate::dto::CompanionNotOpened {
+                                addr,
+                                in_use: e.kind() == std::io::ErrorKind::AddrInUse,
+                                why: e.to_string(),
+                            });
+                        }
+                        return Err(said);
+                    }
+                };
                 self.install_source(Box::new(sock));
             }
         }
         self.source_kind = kind;
+        self.companion_not_opened = None;
         // Record the choice so the shell can persist it (restored at startup).
         self.settings.source = kind;
         Ok(())
@@ -40219,6 +40253,7 @@ contact yourself."
         s.radio.slot_key_refused = self.slot_key_refused.clone();
         s.radio.slot_unkey_failed = self.slot_unkey_failed.clone();
         s.radio.slot_audio_lost = self.slot_audio_lost.clone();
+        s.radio.companion_not_opened = self.companion_not_opened.clone();
         // A dropped over's lane says TX was left on, so it goes while TX is off (a Stop TX, TX Off,
         // a failed unkey's halt, the TX watchdog).
         s.radio.slot_over_dropped = self.slot_over_dropped.clone().filter(|_| self.tx_enabled);
@@ -42066,8 +42101,7 @@ contact yourself."
         // Without this resync a caller that QSYs and then ingests fresh audio would
         // see its decodes dropped as stale (#103's guard misfiring on a path that
         // has no staleness to guard against).
-        self.capture_epoch = self.decode_epoch;
-        self.capture_dial_hz = Some(dial_hz(self.settings.dial_mhz));
+        self.begin_slot_capture();
         let job = self.build_decode_job(frame.to_vec(), slot, DecodePass::Boundary);
         let result = run_decode_job(job);
         match self.apply_decode_result(result) {
@@ -42083,6 +42117,7 @@ contact yourself."
     pub fn begin_slot_capture(&mut self) {
         self.capture_epoch = self.decode_epoch;
         self.capture_dial_hz = Some(dial_hz(self.settings.dial_mhz));
+        self.capture_listens = self.osn_listens();
     }
 
     /// Build the OWNED decode job for `frame`/`slot` under the engine lock: capture
@@ -42739,7 +42774,7 @@ contact yourself."
                 tier: self.app.tier(),
                 period_secs: self.active_slot_secs(),
                 dial_held: self.capture_dial_hz == Some(dial_hz(self.settings.dial_mhz)),
-                sound: true,
+                sound: self.capture_listens && self.osn_listens(),
                 samples_due,
             }),
             // Single-radio today: the chain owner attaches its own context with
@@ -43029,8 +43064,7 @@ contact yourself."
         }
         // Synchronous driver: the frame is handed in, no capture ring — same resync
         // as `ingest` (see there).
-        self.capture_epoch = self.decode_epoch;
-        self.capture_dial_hz = Some(dial_hz(self.settings.dial_mhz));
+        self.begin_slot_capture();
         let job = self.build_decode_job(frame.to_vec(), slot, DecodePass::Early);
         let result = run_decode_job(job);
         match self.apply_decode_result(result) {
@@ -43306,6 +43340,27 @@ contact yourself."
         self.source_kind == SourceKind::Native
     }
 
+    /// Whether nothing decoded in a period now says something of FT8 or FT4 on the band. The FT8
+    /// decoder runs on under every other screen, at that screen's dial, and there it does not. The
+    /// FT screen owns the radio in the Digital section with the mode that section commands: not on
+    /// an FM channel (APRS, a repeater, the ISS downlink, an FM bird), nor on a bird worked by hand
+    /// from the Satellites screen. Nor while Single decode searches 25 Hz either side of the
+    /// receive mark, nor while Nexus only stands in for WSJT-X, on a sound input that may not be the
+    /// radio's. Read by the heard record alone; a period with decodes in it goes all the same.
+    fn osn_listens(&self) -> bool {
+        self.settings.operating_mode == crate::settings::OperatingMode::Digital
+            && self.rig_mode_effective() == self.settings.rig_mode()
+            && !(self.sat_screen_voice && self.sat_linear_mode().is_some())
+            && !self.settings.single_decode
+            && self.companion_not_opened.is_none()
+    }
+
+    /// The radio said, in period `index`, that it is transmitting, and Nexus holds no key: its
+    /// microphone, or another program. Never waits ([`Self::osn_heard_mark`]).
+    pub fn osn_keyed_elsewhere(&mut self, index: u64) {
+        self.osn_heard_mark(index, index, true);
+    }
+
     /// What the heard record is told of an over handed to the radio with `text`, or `None` while
     /// it is told nothing ([`Self::osn_heard_decoder`]). The audio offset is the TX offset as the
     /// operator set it, not the tone Split Operation moves it to. The power follows
@@ -43431,18 +43486,26 @@ contact yourself."
     /// before the record's tick can send it as listened in. A stop never waits on whoever holds
     /// the trial's client.
     fn osn_heard_carrier(&mut self, from_ms: f64, to_ms: f64) {
-        if self.osn.is_none() || !self.osn_heard_decoder() {
-            return;
-        }
         let period_ms = self.active_slot_secs() * 1000.0;
         if !(period_ms > 0.0 && from_ms.is_finite() && to_ms.is_finite()) {
             return;
         }
         let to_ms = to_ms.max(from_ms);
         let from_ms = from_ms.max(to_ms - OSN_CARRIER_MAX_MS).max(0.0);
+        let (first, last) = ((from_ms / period_ms) as u64, (to_ms / period_ms) as u64);
+        self.osn_heard_mark(first, last, false);
+    }
+
+    /// Mark the periods `first` to `last` as [`OsnCarrier`] says, without ever waiting
+    /// ([`Self::osn_heard_carrier`]).
+    fn osn_heard_mark(&mut self, first: u64, last: u64, elsewhere: bool) {
+        if self.osn.is_none() || !self.osn_heard_decoder() {
+            return;
+        }
         let carrier = OsnCarrier {
-            first: (from_ms / period_ms) as u64,
-            last: (to_ms / period_ms) as u64,
+            elsewhere,
+            first,
+            last,
             halves: self.osn_period_halves(),
             band: self.settings.band.clone(),
             dial: dial_hz(self.settings.dial_mhz),

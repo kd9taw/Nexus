@@ -991,6 +991,13 @@ impl Osn {
         }
     }
 
+    /// The radio said it was transmitting without Nexus in the period that starts at `t_half`.
+    pub fn on_heard_keyed_elsewhere(&mut self, t_half: u64, band: &str, mode: &str) {
+        if let Some((b, _)) = self.heard_builder.as_mut() {
+            b.keyed_elsewhere(t_half, band, mode);
+        }
+    }
+
     /// `over` was handed to the radio for the period that starts at `t_half`.
     pub fn on_heard_tx(
         &mut self,
