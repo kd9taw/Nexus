@@ -1926,8 +1926,8 @@ opens it.
 - **Decode after EME delay (JT65 and Q65)** — off by default. For moonbounce, as in WSJT-X, where an echo
   comes about 2.5 s late. On, Q65 finds a station up to 5.5 s late (4 s at the 15 s period) instead of
   about 1 s, which is too little for an echo. JT65 is decoded 1.4 s and Q65-30 1.2 s later,
-  once the echo is in, which leaves a slow computer less time before your next over. When you transmit
-  does not change.
+  once the echo is in, which leaves a slow computer less time before your next over. An over that is
+  ready still goes out on time; one you change while a decode runs waits for it to end.
 
 For the Moon's place and Doppler shift, see the EME board in [Operate — FT8/FT4 digital](operate-digital.md).
 

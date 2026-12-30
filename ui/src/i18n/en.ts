@@ -10808,7 +10808,7 @@ export const EN = {
     'For moonbounce, as in WSJT-X. JT65 looks for one weak station within F Tol of your Rx marker, shows OOO after a message sent with the report, and reads the short messages RO, RRR and 73. Q65 looks within F Tol too; for signals off the Moon, also turn on Decode after EME delay. Submode, F Tol and Sync appear under More on the FT screen. Off, every station in the passband is decoded, which is what you want on HF. This changes what you receive; the short messages are answered with ordinary ones.',
   'settings.jt65.emeDelay.label': 'Decode after EME delay (JT65 and Q65)',
   'settings.jt65.emeDelay.hint':
-    'For moonbounce, as in WSJT-X: an echo comes about 2.5\u00a0s late. On, Q65 finds a station up to 5.5\u00a0s late (4\u00a0s at the 15\u00a0s period); off, up to about 1\u00a0s, which is too little for an echo. JT65 and Q65-30 are decoded a little over a second later, once the echo is in, which leaves a slow computer less time before your next over. Stations on the ground are still read. This changes what you receive, never when you transmit.',
+    'For moonbounce, as in WSJT-X: an echo comes about 2.5\u00a0s late. On, Q65 finds a station up to 5.5\u00a0s late (4\u00a0s at the 15\u00a0s period); off, up to about 1\u00a0s, which is too little for an echo. JT65 and Q65-30 are decoded a little over a second later, once the echo is in, which leaves a slow computer less time before your next over. Stations on the ground are still read. An over that is ready still goes out on time.',
   'settings.jt65.hint':
     'The classic weak-signal and moonbounce mode, decoded and transmitted. Messages are the older 22-character format, not the 37-character one FT8 and friends use.',
 

@@ -255,13 +255,15 @@ either way; the switch gives it the last of the signal too. DT shows how late a 
 about 2.5 off the Moon.
 
 JT65 is then decoded at 51.6 s instead of 50.1 s and Q65-30 at 28.8 s instead of 27.6 s, as in WSJT-X.
-The other Q65 periods keep their moment. When you transmit does not change: if a slow computer is still
-decoding when your period starts, the over you had ready goes out on time, and the answer to what was
-just decoded follows in your next one. Q65-15 and Q65-30 leave the decoder 1.2 s, about what a fast
-computer needs at **Decode depth** Deep. If yours is slower, set it to Normal or Fast, or use Q65-60,
-which leaves 3.5 s.
+The other Q65 periods keep their moment. If a slow computer is still decoding when your period starts,
+the over you had ready goes out on time, and the answer to what was just decoded follows in your next
+one. An over you change while that decode runs waits for it to end and starts late. Q65-15 and Q65-30
+leave the decoder 1.2 s, about what a fast computer needs at **Decode depth** Deep. If yours is slower,
+set it to Normal or Fast, or use Q65-60, which leaves 3.5 s.
 
-Turn the switch off again for JT65 on HF, where you want every station in the passband.
+For JT65 on HF, turn **VHF and submode features** off again, so that every station in the passband is
+decoded. Turn **Decode after EME delay** off too: there is no echo to wait for, and while it is on,
+Nexus does not use JT65 and Q65 signals to check your computer's clock.
 
 **Boards.** **Boards ▾** lists this screen's factory boards — **Classic**, **Roster**,
 **EME** and **Simple** (Band Activity and Rx Frequency only) — and any of your own, with a tick on the one

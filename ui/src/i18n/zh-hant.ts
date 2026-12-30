@@ -10249,7 +10249,7 @@ export const ZH_HANT: PartialCatalog = {
   "settings.jt65.vhf.label": "VHF 與子模式功能（JT65 和 Q65）",
   "settings.jt65.vhf.hint": "用於月面反射，與 WSJT-X 相同。JT65 在 Rx 標記兩側 F Tol 範圍內尋找一個弱訊號電台，在帶報告傳送的訊息後顯示 OOO，並讀取短訊息 RO、RRR 和 73。Q65 也在 F Tol 範圍內尋找；要接收經月面反射的訊號，還請開啟「EME 延遲後解碼」。子模式、F Tol 和 Sync 會出現在 FT 畫面的「更多」中。關閉時解碼通帶內的所有電台，HF 上應保持關閉。這只改變接收；短訊息用普通訊息回覆。",
   "settings.jt65.emeDelay.label": "EME 延遲後解碼（JT65 和 Q65）",
-  "settings.jt65.emeDelay.hint": "用於月面反射，與 WSJT-X 相同：回波約晚到 2.5\u00a0s。開啟後，Q65 能找到最多晚 5.5\u00a0s 的電台（15\u00a0s 週期為 4\u00a0s）；關閉時最多約 1\u00a0s，不足以接收回波。JT65 和 Q65-30 會晚一秒多解碼，等回波收完，因此較慢的電腦在您下一次發射前的時間更少。地面電台仍可讀取。這只改變接收，不會改變發射的時刻。",
+  "settings.jt65.emeDelay.hint": "用於月面反射，與 WSJT-X 相同：回波約晚到 2.5\u00a0s。開啟後，Q65 能找到最多晚 5.5\u00a0s 的電台（15\u00a0s 週期為 4\u00a0s）；關閉時最多約 1\u00a0s，不足以接收回波。JT65 和 Q65-30 會晚一秒多解碼，等回波收完，因此較慢的電腦在您下一次發射前的時間更少。地面電台仍可讀取。已準備好的發射仍會準時開始。",
   "settings.jt65.hint": "經典的弱訊號與月面反射模式，可解碼也可發射。訊息使用較早的 22 字元格式，而非 FT8 一類使用的 37 字元格式。",
   "settings.msk144.legend": "MSK144 — 流星散射",
   "settings.msk144.period.label": "收發週期",
