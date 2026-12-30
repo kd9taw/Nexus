@@ -1,4 +1,4 @@
-//! Starts `nexus-freedv`, the program that runs FreeDV's modem, watches it and ends it.
+//! Starts `nexus-radev2`, the program that runs FreeDV's modem, watches it and ends it.
 //!
 //! [`protocol`] is what the two say to each other. This is Nexus's side of it, and it trusts nothing
 //! the program says:
@@ -42,7 +42,7 @@ pub mod protocol;
 use protocol::*;
 
 /// The program's file name without `.exe`, and its name in the ledger.
-const NAME: &str = "nexus-freedv";
+const NAME: &str = "nexus-radev2";
 
 /// Frames of audio that may be without an answer before the next is refused, and frames of any kind.
 /// The program gives up at [`MAX_WAITING`].
@@ -667,11 +667,11 @@ impl State {
         self.last_words = plain(words);
         if self.last_words.is_empty() {
             self.last_words = match why {
-                Stopped::NotStarted => "FreeDV's program did not start.",
-                Stopped::Ended => "FreeDV's program ended.",
-                Stopped::Silent => "FreeDV's program stopped answering.",
-                Stopped::Wrong => "FreeDV's program sent something wrong.",
-                Stopped::Fatal => "FreeDV's program gave up.",
+                Stopped::NotStarted => "RADEV2's program did not start.",
+                Stopped::Ended => "RADEV2's program ended.",
+                Stopped::Silent => "RADEV2's program stopped answering.",
+                Stopped::Wrong => "RADEV2's program sent something wrong.",
+                Stopped::Fatal => "RADEV2's program gave up.",
             }
             .into();
         }
@@ -694,7 +694,7 @@ impl State {
             self.has_stopped(f.why, words);
         }
         tempo_core::applog::info(
-            "freedv",
+            "radev2",
             &format!("stopped ({:?}, code {code:?}): {}", f.why, self.last_words),
         );
     }
@@ -871,13 +871,13 @@ fn run(shared: &Arc<Shared>, program: &Path, number: u32) {
     let mut process = match Process::start(program, &launch.args) {
         Ok(process) => process,
         Err(e) => {
-            tempo_core::applog::info("freedv", &format!("not started: {e}"));
+            tempo_core::applog::info("radev2", &format!("not started: {e}"));
             let mut s = shared.lock();
             // The system also says "not found" when something the program needs is not there.
             if e.kind() == std::io::ErrorKind::NotFound && !program.exists() {
                 s.helper = Helper::Absent;
             } else {
-                let words = format!("FreeDV's program is there and does not start: {e}");
+                let words = format!("RADEV2's program is there and does not start: {e}");
                 s.has_stopped(Stopped::NotStarted, &words);
             }
             return;

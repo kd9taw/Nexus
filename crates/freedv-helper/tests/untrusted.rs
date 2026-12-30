@@ -150,7 +150,7 @@ fn it_says_its_version_and_what_it_can_do() {
     let version = env!("CARGO_PKG_VERSION");
     assert_eq!(
         String::from_utf8(out.stdout).unwrap().trim_end(),
-        format!("nexus-freedv {version}, protocol {VERSION}, RADE V2 (rade_c 2.5), {has}")
+        format!("nexus-radev2 {version}, protocol {VERSION}, RADE V2 (rade_c 2.5), {has}")
     );
     let out = command().arg("--listen").output().unwrap();
     assert_eq!((out.status.code(), out.stdout.len()), (Some(2), 0));

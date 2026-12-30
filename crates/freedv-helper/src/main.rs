@@ -1,4 +1,4 @@
-//! `nexus-freedv`: FreeDV's RADE V2 as a program of its own, for Nexus to start and talk to.
+//! `nexus-radev2`: FreeDV's RADE V2 as a program of its own, for Nexus to start and talk to.
 //!
 //! Speech and radio audio go in on stdin and come out on stdout. [`protocol`] says how, and what
 //! the program does when it is behind, is told nonsense, or is no longer wanted.
@@ -40,6 +40,6 @@ fn main() {
 
 #[cfg(not(freedv_built))]
 fn main() {
-    eprintln!("nexus-freedv was built without the FreeDV library: it has not been tried here");
+    eprintln!("nexus-radev2 was built without the FreeDV library: it has not been tried here");
     std::process::exit(2);
 }

@@ -20,14 +20,14 @@ pub fn run() {
             let (major, minor) = modem::library_version();
             let has = if Callsign::BUILT_IN { "" } else { "no " };
             println!(
-                "nexus-freedv {}, protocol {VERSION}, RADE V2 (rade_c {major}.{minor}), {has}callsign",
+                "nexus-radev2 {}, protocol {VERSION}, RADE V2 (rade_c {major}.{minor}), {has}callsign",
                 env!("CARGO_PKG_VERSION")
             );
             return;
         }
         Some(_) => {
             end_within_a_second(BROKEN);
-            eprintln!("nexus-freedv is started by Nexus and takes no argument but --version");
+            eprintln!("nexus-radev2 is started by Nexus and takes no argument but --version");
             end(BROKEN);
         }
     }

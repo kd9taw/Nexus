@@ -56,7 +56,7 @@ fn programs() -> usize {
         .flatten()
         .filter_map(|d| {
             let stat = std::fs::read_to_string(d.path().join("stat")).ok()?;
-            let mut fields = stat.split_once(" (nexus-freedv) ")?.1.split(' ');
+            let mut fields = stat.split_once(" (nexus-radev2) ")?.1.split(' ');
             (fields.next() != Some("Z") && fields.next() == Some(mine.as_str())).then_some(())
         });
     stats.count()
@@ -226,7 +226,7 @@ type Change = fn(&mut Shack);
 fn signal(which: &str) {
     let mine = std::process::id().to_string();
     let sent = tempo_core::process::command("pkill")
-        .args([which, "-P", &mine, "nexus-freedv"])
+        .args([which, "-P", &mine, "nexus-radev2"])
         .status();
     assert!(sent.unwrap().success(), "{which}");
 }

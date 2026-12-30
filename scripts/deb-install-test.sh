@@ -15,11 +15,11 @@
 # WHAT IT CHECKS, inside the container:
 #   1. `apt-get install --no-install-recommends` of the .deb succeeds — Depends alone must be
 #      enough, so Recommends cannot hide a missing dependency.
-#   2. `ldd` on the app binary, the bundled rigctld and nexus-freedv reports nothing "not found" (a missing
+#   2. `ldd` on the app binary, the bundled rigctld and nexus-radev2 reports nothing "not found" (a missing
 #      library, or a glibc symbol version newer than the distro has).
 #   3. Positive control for 2: ldd's output for the app must name libwebkit2gtk-4.1. An ldd that
 #      failed outright, or ran on the wrong file, would otherwise "find nothing missing".
-#   4. The bundled rigctld and nexus-freedv run (`--version`). The app itself needs a display and has no
+#   4. The bundled rigctld and nexus-radev2 run (`--version`). The app itself needs a display and has no
 #      --version, so this is the no-display proof that the package's executables execute here.
 #
 # A .deb of another architecture than the container FAILS step 1 (apt reports every dependency as
@@ -47,7 +47,7 @@ docker run --rm -v "$dir:/debs:ro" -e "DEB=/debs/$name" -e DEBIAN_FRONTEND=nonin
     rig=/usr/lib/Nexus/resources/hamlib/rigctld
     [ -x "$bin" ] || { echo "the package installed no $bin"; exit 1; }
     [ -x "$rig" ] || { echo "the package installed no $rig"; exit 1; }
-    freedv=/usr/lib/Nexus/resources/freedv/nexus-freedv
+    freedv=/usr/lib/Nexus/resources/freedv/nexus-radev2
     [ -x "$freedv" ] || { echo "the package installed no $freedv"; exit 1; }
     for f in "$bin" "$rig" "$freedv"; do
       out=$(ldd "$f" 2>&1) || { echo "ldd $f failed:"; echo "$out"; exit 1; }
@@ -57,5 +57,5 @@ docker run --rm -v "$dir:/debs:ro" -e "DEB=/debs/$name" -e DEBIAN_FRONTEND=nonin
       || { echo "ldd of $bin does not name libwebkit2gtk-4.1 — the check is broken, not the package"; exit 1; }
     "$rig" --version
     "$freedv" --version
-    echo "installed, every library resolves, rigctld and nexus-freedv run — ok"
+    echo "installed, every library resolves, rigctld and nexus-radev2 run — ok"
   '

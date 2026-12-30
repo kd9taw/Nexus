@@ -1,4 +1,4 @@
-//! What Nexus and `nexus-freedv` say to each other, over the program's stdin and stdout.
+//! What Nexus and `nexus-radev2` say to each other, over the program's stdin and stdout.
 //!
 //! This file uses the standard library only and holds both directions, so the side that starts the
 //! program can take it as it is.

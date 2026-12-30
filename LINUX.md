@@ -78,7 +78,7 @@ files only:
   `NEXUS_ALLOW_MISSING_AICW=1` to say you meant it.
 - **`src-tauri/resources/hamlib/*.exe` / `*.dll`** — the bundled Windows Hamlib, used by the
   Windows installer and by `scripts/gen-hamlib-serial-speeds.mjs`.
-- **`src-tauri/resources/freedv/nexus-freedv`** — the program that decodes RADEV2, built from
+- **`src-tauri/resources/freedv/nexus-radev2`** — the program that decodes RADEV2, built from
   `vendor/`. `build-linux.sh` stages it, on a Raspberry Pi too. For a `cargo tauri build` of your own,
   run `./scripts/build-freedv-helper.sh` first: a release build with the radio stops without it.
 

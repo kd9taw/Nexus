@@ -5,14 +5,14 @@ version = "0.1.0"
 edition.workspace = true
 license.workspace = true
 authors.workspace = true
-description = "nexus-freedv: the program of its own that runs FreeDV's RADE V2 for Nexus, over stdin and stdout"
+description = "nexus-radev2: the program of its own that runs FreeDV's RADE V2 for Nexus, over stdin and stdout"
 build = "build.rs"
 
 [lints]
 workspace = true
 
 [[bin]]
-name = "nexus-freedv"
+name = "nexus-radev2"
 path = "src/main.rs"
 
 [dependencies]

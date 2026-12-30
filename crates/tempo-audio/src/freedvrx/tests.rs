@@ -407,7 +407,7 @@ fn the_radio_loop_never_waits_for_the_receiver() {
     let tap = RxTap::new();
     let s = Speaker::new();
     let absent: fn() -> FreedvProc =
-        || FreedvProc::start_program("/no such folder/nexus-freedv".into(), true);
+        || FreedvProc::start_program("/no such folder/nexus-radev2".into(), true);
     let mut rx = FreedvRx::with(link.clone(), tap.freedv_audio(), absent);
     e.select_freedv(true);
     let speaker = rx.speaker.clone();

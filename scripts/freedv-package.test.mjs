@@ -20,7 +20,7 @@ const VERSION = read('crates/freedv-helper/Cargo.toml').match(/^version = "(.*)"
 
 /** A program that says `version` and, half a second after a HELLO, a frame of type 0x81 (or `answer`).
  *  Like the real one it ends without an answer when its input has closed by then. */
-function helper(file, { version = `nexus-freedv ${VERSION}, protocol 1, RADE V2 (rade_c 2.5), callsign`, answer = '\\201', bytes = 11_000_000 } = {}) {
+function helper(file, { version = `nexus-radev2 ${VERSION}, protocol 1, RADE V2 (rade_c 2.5), callsign`, answer = '\\201', bytes = 11_000_000 } = {}) {
   const script = `#!/bin/bash\nif [ "$1" = --version ]; then echo '${version}'; exit 0; fi\nhead -c 11 >/dev/null; if IFS= read -t 0.5 -r _; then exit 1; elif [ $? -le 128 ]; then exit 1; fi; printf '${answer}'; exit 0\n`;
   writeFileSync(file, script + '\n'.repeat(bytes));
   chmodSync(file, 0o755);
@@ -33,7 +33,7 @@ function unpacked(t, options) {
   const dir = path.join(root, 'usr/lib/Nexus/resources/freedv');
   mkdirSync(dir, { recursive: true });
   cpSync(path.join(REPO, 'licenses/freedv'), dir, { recursive: true });
-  const program = path.join(dir, 'nexus-freedv');
+  const program = path.join(dir, 'nexus-radev2');
   helper(program, options);
   return { root, dir, program };
 }
@@ -52,19 +52,33 @@ test('a right package goes through, and is started', (t) => {
   const { root, program } = unpacked(t);
   const run = check(root, program);
   assert.ok(run.ok, run.said);
-  assert.match(run.said, /says nexus-freedv/);
+  assert.match(run.said, /says nexus-radev2/);
 });
 
 test('a package without the helper is refused, or with two, or with one where Nexus does not look', (t) => {
   const { root, dir, program } = unpacked(t);
-  const elsewhere = path.join(root, 'usr/lib/Nexus/nexus-freedv');
+  const elsewhere = path.join(root, 'usr/lib/Nexus/nexus-radev2');
   cpSync(program, elsewhere);
   refused(check(root), /more than one/);
   rmSync(program);
   refused(check(root), /where Nexus does not look/);
   rmSync(elsewhere);
   assert.ok(existsSync(dir));
-  refused(check(root), /there is no nexus-freedv/);
+  refused(check(root), /there is no nexus-radev2/);
+});
+
+test('the helper under the name it had before is no part of a package', (t) => {
+  const { root, dir, program } = unpacked(t);
+  for (const old of ['nexus-freedv', 'nexus-freedv.exe']) {
+    const left = path.join(dir, old);
+    cpSync(program, left);
+    refused(check(root), /under its old name/);
+    rmSync(left);
+  }
+  assert.ok(check(root).ok, 'CONTROL: without it the package is right');
+  // The bundler takes everything in the folder, and a tree that was built in before still holds it.
+  const clean = code('scripts/build-freedv-helper.sh').split('\n').filter((l) => l.startsWith('rm -f ')).join('\n');
+  for (const old of ['nexus-freedv', 'nexus-freedv.exe']) assert.ok(clean.includes(`"$DEST/${old}"`), `${old} is taken out of the folder before a build`);
 });
 
 test('a license text that is missing or changed is refused', (t) => {
@@ -86,9 +100,9 @@ test('another program than the one that was built is refused', (t) => {
 test('a stand-in, another version, no callsigns, no answer, not executable: each is refused', (t) => {
   const wrong = [
     [{ bytes: 500_000 }, /without the FreeDV library/],
-    [{ version: 'nexus-freedv 0.0.9, protocol 1, RADE V2 (rade_c 2.5), callsign' }, /it says/],
-    [{ version: `nexus-freedv ${VERSION}, protocol 9, RADE V2 (rade_c 2.5), callsign` }, /it says/],
-    [{ version: `nexus-freedv ${VERSION}, protocol 1, RADE V2 (rade_c 2.5), no callsign` }, /it says/],
+    [{ version: 'nexus-radev2 0.0.9, protocol 1, RADE V2 (rade_c 2.5), callsign' }, /it says/],
+    [{ version: `nexus-radev2 ${VERSION}, protocol 9, RADE V2 (rade_c 2.5), callsign` }, /it says/],
+    [{ version: `nexus-radev2 ${VERSION}, protocol 1, RADE V2 (rade_c 2.5), no callsign` }, /it says/],
     [{ answer: '\\211' }, /does not answer HELLO/],
     [{ answer: '' }, /does not answer HELLO/],
   ];
@@ -140,7 +154,7 @@ test('each build script stages the helper before the bundler runs, and looks in 
   // Both packages of the Linux build: the .deb and the finished AppImage. In the AppImage the program
   // is not byte for byte the built one: linuxdeploy writes a library path into it.
   const linux = code('scripts/build-linux.sh');
-  assert.match(linux, /check-freedv-package\.sh" "\$debdir" "\$REPO\/src-tauri\/resources\/freedv\/nexus-freedv"\n/);
+  assert.match(linux, /check-freedv-package\.sh" "\$debdir" "\$REPO\/src-tauri\/resources\/freedv\/nexus-radev2"\n/);
   assert.match(linux, /check-freedv-package\.sh" "\$work\/final\/squashfs-root"\n/);
   // The Raspberry Pi's come out of the same script.
   assert.match(code('scripts/Dockerfile.pi'), /\.\/scripts\/build-linux\.sh/);
@@ -157,21 +171,21 @@ function step(name) {
 
 test('the macOS release stages the helper before it compiles, signs it with the others, and looks in the app', () => {
   const [stage, compile, sign, bundle] = [
-    'Stage the FreeDV helper (nexus-freedv)', 'Compile the app', 'Sign the bundled Hamlib binaries', 'Bundle, sign and notarize the DMG',
+    'Stage the FreeDV helper (nexus-radev2)', 'Compile the app', 'Sign the bundled Hamlib binaries', 'Bundle, sign and notarize the DMG',
   ].map(step);
   assert.match(stage.run, /bash scripts\/build-freedv-helper\.sh/);
   assert.ok(stage.at < compile.at && compile.at < sign.at && sign.at < bundle.at);
   assert.match(sign.run, /fd=src-tauri\/resources\/freedv\n/);
   assert.match(sign.run, /find "\$hl" "\$fd" -type f/);
-  assert.match(step('Check every Mach-O against the minimum macOS before signing').run, /--require nexus-freedv src-tauri\/resources\/freedv/);
+  assert.match(step('Check every Mach-O against the minimum macOS before signing').run, /--require nexus-radev2 src-tauri\/resources\/freedv/);
   assert.match(step('Verify the artifacts').run, /check-freedv-package\.sh "\$app"/);
 });
 
 test('the release looks for the helper in what it ships on every platform, and starts it on Windows and a clean Mac', () => {
   for (const [name, looks] of [
-    ['Verify artifacts', /check-freedv-package\.sh \/tmp\/dc src-tauri\/resources\/freedv\/nexus-freedv\n/],
+    ['Verify artifacts', /check-freedv-package\.sh \/tmp\/dc src-tauri\/resources\/freedv\/nexus-radev2\n/],
     ['Verify artifacts', /check-freedv-package\.sh "\$appdir\/squashfs-root"\n/],
-    ['Verify installer', /check-freedv-package\.sh \/tmp\/setup src-tauri\/resources\/freedv\/nexus-freedv\.exe/],
+    ['Verify installer', /check-freedv-package\.sh \/tmp\/setup src-tauri\/resources\/freedv\/nexus-radev2\.exe/],
     ['The installed FreeDV helper starts and answers', /check-freedv-package\.sh "\$\(dirname "\$exe"\)"/],
     ['Mount the DMG and Gatekeeper-assess the app', /check-freedv-package\.sh "\$RUNNER_TEMP\/Nexus\.app"/],
   ]) assert.match(step(name).run, looks, name);
@@ -205,7 +219,7 @@ test('smoke-windows goes on past a folder it cannot read, and says so when Nexus
   };
   const found = run();
   assert.ok(found.ok, `it stopped, saying: "${found.said}"`);
-  assert.match(found.said, /says nexus-freedv/);
+  assert.match(found.said, /says nexus-radev2/);
   rmSync(nexus);
   refused(run(), /Nexus\.exe not found under/);
 });

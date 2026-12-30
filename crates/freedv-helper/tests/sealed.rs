@@ -29,7 +29,7 @@ fn it_opens_no_file_no_device_and_no_socket() {
     let mut command = Command::new(trace);
     command
         .arg(&log)
-        .arg(env!("CARGO_BIN_EXE_nexus-freedv"))
+        .arg(env!("CARGO_BIN_EXE_nexus-radev2"))
         .env_remove("LD_LIBRARY_PATH")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -106,7 +106,7 @@ fn it_is_not_linked_to_anything_that_makes_a_connection() {
         ];
         names.filter(|n| of.contains(n)).count()
     };
-    let ours = imports(env!("CARGO_BIN_EXE_nexus-freedv"));
+    let ours = imports(env!("CARGO_BIN_EXE_nexus-radev2"));
     assert!(ours.contains(" write"), "{ours}");
     assert_eq!(network(&ours), 0, "{ours}");
     assert!(

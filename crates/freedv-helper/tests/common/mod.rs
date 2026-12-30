@@ -22,7 +22,7 @@ pub struct Frame {
 }
 
 pub fn command() -> Command {
-    let mut c = Command::new(env!("CARGO_BIN_EXE_nexus-freedv"));
+    let mut c = Command::new(env!("CARGO_BIN_EXE_nexus-radev2"));
     c.stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());

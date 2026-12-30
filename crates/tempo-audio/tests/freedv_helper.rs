@@ -1,4 +1,4 @@
-//! `freedv_proc` with the real `nexus-freedv`: an over there and back, a crash, and the end.
+//! `freedv_proc` with the real `nexus-radev2`: an over there and back, a crash, and the end.
 //!
 //! The program is another crate's, and that crate may not depend on this one or the other way
 //! round: a copy of Opus comes with each. So cargo is asked to build it, which takes no time when
@@ -76,7 +76,7 @@ fn pid() -> Option<u32> {
     let mine = std::process::id().to_string();
     std::fs::read_dir("/proc").unwrap().flatten().find_map(|d| {
         let stat = std::fs::read_to_string(d.path().join("stat")).ok()?;
-        let after = stat.split_once(" (nexus-freedv) ")?.1;
+        let after = stat.split_once(" (nexus-radev2) ")?.1;
         let mut fields = after.split(' ');
         (fields.next() != Some("Z") && fields.next() == Some(&mine)).then_some(())?;
         d.file_name().to_str()?.parse().ok()
@@ -219,7 +219,7 @@ fn the_real_program_works_comes_back_and_goes() {
 
     let of = |what: &str| PathBuf::from(format!("/proc/{first}/{what}"));
     assert_eq!(std::fs::read(of("environ")).unwrap(), b"");
-    assert_eq!(std::fs::read(of("cmdline")).unwrap(), b"nexus-freedv\0");
+    assert_eq!(std::fs::read(of("cmdline")).unwrap(), b"nexus-radev2\0");
     assert_eq!(std::fs::read_link(of("cwd")).unwrap(), Path::new("/"));
 
     // It crashes in the middle of an over, and comes back without one.

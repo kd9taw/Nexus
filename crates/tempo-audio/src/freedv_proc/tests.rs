@@ -227,7 +227,7 @@ pub(crate) mod answers {
         FreedvProc {
             shared: Arc::new(Shared {
                 launch: Launch {
-                    program: Some("/no such folder/nexus-freedv".into()),
+                    program: Some("/no such folder/nexus-radev2".into()),
                     args: vec![],
                     widening: false,
                 },
@@ -626,11 +626,11 @@ pub(crate) mod answers {
 #[test]
 fn it_is_found_where_each_package_puts_it() {
     for (exe, place) in [
-        ("Nexus", "resources/freedv/nexus-freedv.exe"),
-        ("bin/Nexus", "lib/Nexus/resources/freedv/nexus-freedv"),
+        ("Nexus", "resources/freedv/nexus-radev2.exe"),
+        ("bin/Nexus", "lib/Nexus/resources/freedv/nexus-radev2"),
         (
             "Contents/MacOS/Nexus",
-            "Contents/Resources/resources/freedv/nexus-freedv",
+            "Contents/Resources/resources/freedv/nexus-radev2",
         ),
     ] {
         let root = folder(&exe.replace('/', "-"));
@@ -638,6 +638,10 @@ fn it_is_found_where_each_package_puts_it() {
         let dir = exe.parent().unwrap();
         std::fs::create_dir_all(dir).unwrap();
         std::fs::create_dir_all(place.parent().unwrap()).unwrap();
+        assert_eq!(bundled_in(dir, "Nexus"), None);
+        // The name it had before, which an update may leave there: never started.
+        let before = place.to_str().unwrap().replace(NAME, "nexus-freedv");
+        std::fs::write(before, "").unwrap();
         assert_eq!(bundled_in(dir, "Nexus"), None);
         std::fs::write(&place, "").unwrap();
         let found = bundled_in(dir, "Nexus").expect("not found");
@@ -1093,7 +1097,7 @@ mod unix {
     #[test]
     fn without_the_program_there_is_no_freedv_and_no_error_loop() {
         let restart = [Duration::from_millis(1); 3];
-        let missing = std::env::temp_dir().join("no-such-folder/nexus-freedv");
+        let missing = std::env::temp_dir().join("no-such-folder/nexus-radev2");
         let launch = Launch {
             program: Some(missing),
             args: vec![],
@@ -1326,5 +1330,33 @@ mod unix {
             assert_eq!(left, 0, "records left, {quit:?}");
             std::fs::remove_dir_all(&dir).unwrap();
         }
+    }
+
+    /// One that a Nexus from before the program's change of name left running, on its ledger by the
+    /// name of then: the first Nexus after the update ends it.
+    #[test]
+    fn one_left_running_under_its_name_before_is_ended() {
+        let dir = folder("before");
+        let ledger = dir.join("ledger");
+        std::fs::create_dir_all(&ledger).unwrap();
+        let program = dir.join("nexus-freedv");
+        write_program(&program, &format!("#!/bin/sh\n{STUCK}\n"));
+        let mut gone = tempo_core::process::command("true").spawn().unwrap();
+        gone.wait().unwrap();
+        let mut left = tempo_core::process::command(&program).spawn().unwrap();
+        let record = ledger.join(format!("{}.pid", left.id()));
+        std::fs::write(&record, format!("{} nexus-freedv", gone.id())).unwrap();
+
+        let next = tempo_core::process::command(std::env::current_exe().unwrap())
+            .args(["--ignored", "--exact"])
+            .arg("freedv_proc::tests::unix::play_the_next_nexus")
+            .env(PLAY, &dir)
+            .stdout(Stdio::null())
+            .status()
+            .unwrap();
+        assert!(next.success());
+        wait_for("its end", || left.try_wait().unwrap());
+        assert!(!record.exists(), "its record is still there");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

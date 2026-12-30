@@ -1009,7 +1009,7 @@ jobs:
       - name: The macOS release retries stapling the notarization ticket, and gives up loudly
         run: node --test scripts/xcrun-staple-retry.test.mjs
 
-      # nexus-freedv, the program that decodes RADEV2, is built and not committed, so a package can
+      # nexus-radev2, the program that decodes RADEV2, is built and not committed, so a package can
       # come out without it and still install and run. scripts/check-freedv-package.sh looks for it in
       # each finished package; here it is shown to refuse each kind of wrong one, on made-up packages,
       # and every build road is shown to stage the program and to look for it.
@@ -1778,7 +1778,7 @@ jobs:
         run: |
           bash scripts/build-freedv-helper.sh
           node scripts/check-macho-bundle.mjs --floor "$MACOSX_DEPLOYMENT_TARGET" --arch arm64 \
-            --require nexus-freedv src-tauri/resources/freedv
+            --require nexus-radev2 src-tauri/resources/freedv
 
       # radio, as every shipped build; the model-less AI CW decoder only warns in a debug build, and
       # this binary is never run.

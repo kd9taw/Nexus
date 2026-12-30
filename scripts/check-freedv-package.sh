@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Is nexus-freedv, the program that decodes RADEV2, in a package, whole and able to start?
+# Is nexus-radev2, the program that decodes RADEV2, in a package, whole and able to start?
 #
 #   scripts/check-freedv-package.sh <unpacked package> [<the program as built>]
 #   scripts/check-freedv-package.sh <the program>
@@ -20,10 +20,12 @@ die() { echo "FreeDV helper: $*" >&2; exit 1; }
 
 program="$1"
 if [ -d "$1" ]; then
-  found=$(find "$1" -type f \( -name nexus-freedv -o -name nexus-freedv.exe \))
-  [ -n "$found" ] || die "there is no nexus-freedv in $1"
+  found=$(find "$1" -type f \( -name nexus-radev2 -o -name nexus-radev2.exe \))
+  [ -n "$found" ] || die "there is no nexus-radev2 in $1"
   [ "$(printf '%s\n' "$found" | wc -l)" -eq 1 ] || die "more than one in $1:
 $found"
+  old=$(find "$1" -type f \( -name nexus-freedv -o -name nexus-freedv.exe \))
+  [ -z "$old" ] || die "it is there under its old name too: $old"
   program="$found"
   dir=$(dirname "$program")
   case "$dir" in */resources/freedv) ;; *) die "it is in $dir, where Nexus does not look" ;; esac
@@ -67,7 +69,7 @@ if [ "$run" = no ]; then
   exit 0
 fi
 crate="$REPO/crates/freedv-helper"
-want="nexus-freedv $(sed -n 's/^version = "\(.*\)"$/\1/p' "$crate/Cargo.toml" | head -1)"
+want="nexus-radev2 $(sed -n 's/^version = "\(.*\)"$/\1/p' "$crate/Cargo.toml" | head -1)"
 want="$want, protocol $(sed -n 's/^pub const VERSION: u16 = \([0-9]*\);$/\1/p' "$crate/src/protocol.rs"),"
 said=$("$program" --version) || die "$program does not start"
 case "$said" in

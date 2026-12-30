@@ -202,7 +202,7 @@ export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }--remap-path-prefix=$HOME=~"
 export CFLAGS="${CFLAGS:+$CFLAGS }-ffile-prefix-map=$HOME=~"
 export CXXFLAGS="${CXXFLAGS:+$CXXFLAGS }-ffile-prefix-map=$HOME=~"
 export CMAKE_Fortran_COMPILER_LAUNCHER="$REPO/scripts/fortran-remap-home.sh${CMAKE_Fortran_COMPILER_LAUNCHER:+;$CMAKE_Fortran_COMPILER_LAUNCHER}"
-# nexus-freedv, the program that decodes RADEV2: built from vendor/, after the paths above are mapped.
+# nexus-radev2, the program that decodes RADEV2: built from vendor/, after the paths above are mapped.
 bash "$REPO/scripts/build-freedv-helper.sh"
 ok "FreeDV helper staged"
 # The signature Tauri makes HERE is over bytes the repack below replaces, so it is deleted the
@@ -261,7 +261,7 @@ appimage=$(find "$REPO/src-tauri/target/release/bundle/appimage" -name '*.AppIma
 deb=$(ls -t "$REPO/src-tauri/target/release/bundle/deb"/*.deb | head -1)
 debdir=$(mktemp -d)
 dpkg-deb -x "$deb" "$debdir" || die "could not unpack the .deb"
-bash "$REPO/scripts/check-freedv-package.sh" "$debdir" "$REPO/src-tauri/resources/freedv/nexus-freedv"
+bash "$REPO/scripts/check-freedv-package.sh" "$debdir" "$REPO/src-tauri/resources/freedv/nexus-radev2"
 rm -rf "$debdir"
 if [ -z "$appimage" ]; then
   ok "no AppImage in this bundle set (.deb-only build) — nothing to repack or sign"

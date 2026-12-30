@@ -489,7 +489,7 @@ test('the build steps are recognised as third-party, and the signing steps are n
     ['macos', 'Build FFTW from source for the app\'s minimum macOS'],
     ['macos', 'Build the web UI'],
     ['macos', 'Stage Hamlib (bundled rigctld — no brew install for the user)'],
-    ['macos', 'Stage the FreeDV helper (nexus-freedv)'],
+    ['macos', 'Stage the FreeDV helper (nexus-radev2)'],
     ['macos', 'Compile the app'],
     ['macos', 'Verify the artifacts'],
     ['pi', 'Build .deb in a debian:${{ matrix.base }} container'],

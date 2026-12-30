@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build nexus-freedv, the program that decodes RADEV2 for Nexus, and stage it at
+# Build nexus-radev2, the program that decodes RADEV2 for Nexus, and stage it at
 # src-tauri/resources/freedv/, from where the bundler takes it as it takes Hamlib's programs from
 # src-tauri/resources/hamlib/. Its license texts come from licenses/freedv/ (tauri.conf.json).
 #
@@ -18,15 +18,17 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DEST="$REPO/src-tauri/resources/freedv"
 TARGET="${1:-$(rustc -vV | sed -n 's/^host: //p')}"
 case "$TARGET" in
-  *windows*) name=nexus-freedv.exe ;;
-  *)         name=nexus-freedv ;;
+  *windows*) name=nexus-radev2.exe ;;
+  *)         name=nexus-radev2 ;;
 esac
 
 # Both names: the folder is one for every target, and what another build left there would be packed.
+rm -f "$DEST/nexus-radev2" "$DEST/nexus-radev2.exe"
+# Its name before: the bundler would pack one that a build of then left here.
 rm -f "$DEST/nexus-freedv" "$DEST/nexus-freedv.exe"
 ( cd "$REPO" && cargo build --release -p freedv-helper --target "$TARGET" )
 built="${CARGO_TARGET_DIR:-$REPO/target}/$TARGET/release/$name"
 # Where freedv-sys does not know the platform a stand-in is built. This refuses it.
 "$REPO/scripts/check-freedv-package.sh" "$built"
 cp "$built" "$DEST/$name"
-echo "nexus-freedv for $TARGET staged → $DEST ($(wc -c < "$DEST/$name" | tr -d ' ') bytes)"
+echo "nexus-radev2 for $TARGET staged → $DEST ($(wc -c < "$DEST/$name" | tr -d ' ') bytes)"

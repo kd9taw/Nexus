@@ -508,9 +508,9 @@ jobs:
           floor_ok "AppImage inner binary" "$appdir/squashfs-root/usr/bin/Nexus"
           # The program that decodes RADEV2: in both, with its license texts, and it starts.
           # (In the AppImage it is not byte for byte the built one: linuxdeploy adds a library path.)
-          bash scripts/check-freedv-package.sh /tmp/dc src-tauri/resources/freedv/nexus-freedv
+          bash scripts/check-freedv-package.sh /tmp/dc src-tauri/resources/freedv/nexus-radev2
           bash scripts/check-freedv-package.sh "$appdir/squashfs-root"
-          floor_ok "FreeDV helper" /tmp/dc/usr/lib/Nexus/resources/freedv/nexus-freedv
+          floor_ok "FreeDV helper" /tmp/dc/usr/lib/Nexus/resources/freedv/nexus-radev2
           # THE WAYLAND CLIENT LIBRARY MUST NOT BE IN HERE (#138). It has to match the host's
           # compositor, which is why it is on AppImage's own excludelist; linuxdeploy's GTK plugin
           # copies it in anyway and build-linux.sh removes it again before signing. That removal is
@@ -724,7 +724,7 @@ jobs:
           # The program that decodes RADEV2: inside, with its license texts, needing no DLL that
           # Windows lacks. smoke-windows starts it.
           7z x -y -o/tmp/setup "$exe" >/dev/null
-          bash scripts/check-freedv-package.sh /tmp/setup src-tauri/resources/freedv/nexus-freedv.exe
+          bash scripts/check-freedv-package.sh /tmp/setup src-tauri/resources/freedv/nexus-radev2.exe
           mkdir -p out && cp "$exe" out/
           # The installer goes out UNSIGNED. Its updater signature is made in the sign-updaters
           # job from this artifact, and that job fails when the key exists and no .sig appears.
@@ -1194,7 +1194,7 @@ jobs:
 
       # The program that decodes RADEV2, from the source in vendor/: built, started and asked once.
       # Explicit here for the same reason. "Compile the app" stops without it (src-tauri/build.rs).
-      - name: Stage the FreeDV helper (nexus-freedv)
+      - name: Stage the FreeDV helper (nexus-radev2)
         run: bash scripts/build-freedv-helper.sh
 
       # EVERY COMPILE HAPPENS HERE, with no signing secret in its environment: `--no-bundle` stops
@@ -1251,7 +1251,7 @@ jobs:
             --require rigctld --require rigctl --require rotctld --require rotctl \
             --require libhamlib.4.dylib --require libusb-1.0.0.dylib src-tauri/resources/hamlib
           node scripts/check-macho-bundle.mjs --floor "$MACOSX_DEPLOYMENT_TARGET" --arch ${{ matrix.arch }} \
-            --require nexus-freedv src-tauri/resources/freedv
+            --require nexus-radev2 src-tauri/resources/freedv
           fc="${FC:-gfortran}"
           gcc_lib=$(dirname "$("$fc" -print-file-name=libgfortran.dylib)")
           node scripts/check-macho-bundle.mjs --arch ${{ matrix.arch }} \
@@ -1443,7 +1443,7 @@ jobs:
             --require Contents/Resources/resources/hamlib/rigctld \
             --require Contents/Resources/resources/hamlib/libhamlib.4.dylib \
             --require Contents/Resources/resources/hamlib/libusb-1.0.0.dylib \
-            --require Contents/Resources/resources/freedv/nexus-freedv "$app"
+            --require Contents/Resources/resources/freedv/nexus-radev2 "$app"
           mkdir -p out
           ver=$(grep -m1 '"version"' src-tauri/tauri.conf.json | sed -E 's/.*"version": *"([^"]+)".*/\1/')
           sfx=${{ matrix.suffix }}

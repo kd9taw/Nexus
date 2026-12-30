@@ -1,4 +1,4 @@
-//! Is `nexus-freedv`, the program that decodes RADEV2, where the bundler takes it from? Asked by
+//! Is `nexus-radev2`, the program that decodes RADEV2, where the bundler takes it from? Asked by
 //! `build.rs`; its tests run with the library's (`src/lib.rs`).
 //!
 //! The same hole as Hamlib's: the program is built, not committed, and the glob
@@ -10,11 +10,11 @@
 /// Nexus has no package for it. In step with the platforms in `crates/freedv-sys/build.rs`.
 pub fn package(os: &str, arch: &str) -> Option<(&'static str, &'static str)> {
     match (os, arch) {
-        ("windows", "x86_64") => Some(("Windows", "nexus-freedv.exe")),
-        ("linux", "x86_64") => Some(("Linux on a PC", "nexus-freedv")),
-        ("linux", "aarch64") => Some(("the Raspberry Pi", "nexus-freedv")),
-        ("macos", "aarch64") => Some(("macOS on Apple silicon", "nexus-freedv")),
-        ("macos", "x86_64") => Some(("macOS on Intel", "nexus-freedv")),
+        ("windows", "x86_64") => Some(("Windows", "nexus-radev2.exe")),
+        ("linux", "x86_64") => Some(("Linux on a PC", "nexus-radev2")),
+        ("linux", "aarch64") => Some(("the Raspberry Pi", "nexus-radev2")),
+        ("macos", "aarch64") => Some(("macOS on Apple silicon", "nexus-radev2")),
+        ("macos", "x86_64") => Some(("macOS on Intel", "nexus-radev2")),
         _ => None,
     }
 }
