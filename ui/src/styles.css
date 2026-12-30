@@ -37664,8 +37664,8 @@ tr.sel .aprs-sym {
   z-index: 1;
   bottom: 0;
   left: var(--space-3);
-  font-size: 10px;
-  line-height: 12px;
+  font-size: calc(10px * var(--text-scale));
+  line-height: 1.2;
   color: var(--text-faint);
 }
 /* Open, over the map's own panels. */
