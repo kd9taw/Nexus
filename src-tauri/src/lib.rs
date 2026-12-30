@@ -16922,7 +16922,7 @@ struct TleSnapshot {
 #[derive(serde::Deserialize)]
 #[serde(untagged)]
 enum TleSnapshotOnDisk {
-    Snapshot(TleSnapshot),
+    Snapshot(Box<TleSnapshot>),
     Legacy(Vec<propagation::sat::Tle>),
 }
 
@@ -16937,7 +16937,7 @@ fn load_tle_snapshot_from(path: &std::path::Path) -> Option<TleSnapshot> {
 }
 fn parse_tle_snapshot(text: &str) -> Option<TleSnapshot> {
     match serde_json::from_str::<TleSnapshotOnDisk>(text).ok()? {
-        TleSnapshotOnDisk::Snapshot(s) => Some(s),
+        TleSnapshotOnDisk::Snapshot(s) => Some(*s),
         TleSnapshotOnDisk::Legacy(v) if !v.is_empty() => Some(TleSnapshot {
             schema: 1,
             fetched_at: 0,
