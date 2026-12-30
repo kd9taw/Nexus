@@ -706,6 +706,8 @@ fn an_over_changed_during_a_decode_that_outlasts_the_period_goes_out_late_and_is
         (FST4_60, 13_000.0, FREQUENCY),
         (JT65B, 10_000.0, FREQUENCY),
         (JT65B, 20_000.0, FREQUENCY),
+        (Q65_30A_EME, 2_000.0, FREQUENCY),
+        (JT65B_EME, 10_000.0, FREQUENCY),
     ] {
         let seen = changed_during_a_long_decode(case, late_ms, press, None);
         went_out_late_and_is_read(case, &seen, late_ms);
