@@ -484,11 +484,11 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         (ui/probe/guided-probe.mjs; it builds nothing; GUIDED_SHOTS=<dir> keeps screenshots)
   --desktop moonpanel   the Moon panel on FT's EME board (ui/probe/moon.html: the real frame, board, strip and dock over
                         published FT slices) at 1366×768 and 1920×1080, dark and light, and in all nine languages,
-                        through eleven states (FT8, JT65, Q65, with and without a DX grid, the Moon down, no
-                        window, no grid) and with a Doppler method picked: the panel holds its height, the three
-                        columns stand whole with no decoded message cut, no figure past the edge, a method takes
-                        a real click and stays on None, Stop TX is whole and topmost; five planted faults it must
-                        catch (ui/probe/moon-probe.mjs; it builds nothing; MOON_SHOTS=<dir> keeps screenshots)
+                        through every state (FT8, JT65, Q65, with and without a DX grid, the Moon down, no
+                        window, no grid): the panel holds its height, the three columns stand whole with no
+                        decoded message cut, no figure past the edge (in Large and Larger text too), no Doppler
+                        method is drawn and no room left for one, Stop TX is whole and topmost; planted faults it
+                        must catch (ui/probe/moon-probe.mjs; it builds nothing; MOON_SHOTS=<dir> keeps screenshots)
   --desktop cardcell    an empty callsign card on a board of the operator's own in the real app, at 1366×768 and
                         1920×1080: on FT, with the card in a column of its own, the column keeps its saved share
                         with no station, with one and cleared, the feeds beside it as wide as they were, with no

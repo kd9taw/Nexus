@@ -5,6 +5,8 @@
 //     fixed heights cockpit-panes.css gives the lines it draws (jsdom lays nothing out; ui/probe/moon-probe.mjs
 //     measures the same states in Chrome);
 //   · its figures are the station's answer, asked for the DX grid on screen, while FT is the screen on screen;
+//   · the Doppler methods, the Sked line and the state line are not drawn while DOPPLER_CHOICES_SHOWN is off, as it is in
+//     the app, and leave no empty block or line; switched on, they are all there;
 //   · it transmits nothing: no control in it is a transmit control, and a Doppler method picked sends nothing, stays on
 //     None and says so in words;
 //   · the decode line says how JT65 or Q65 decodes now, and why the moonbounce way does not apply where it does not.
@@ -14,6 +16,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 
 vi.mock('../../../api', async (importOriginal) => (await import('../widgets.api.testkit')).widgetApi(await importOriginal<Record<string, unknown>>()))
+
+// The one switch for the Doppler methods, off until a test turns it on.
+const doppler = vi.hoisted(() => ({ shown: false }))
+vi.mock('./emeDecode', async (importOriginal) => {
+  const real = await importOriginal<Record<string, unknown>>()
+  return Object.defineProperty({ ...real }, 'DOPPLER_CHOICES_SHOWN', { enumerable: true, get: () => doppler.shown })
+})
 
 import * as api from '../../../api'
 import { DOPPLER_METHODS, MoonPanel } from './MoonPanel'
@@ -47,6 +56,7 @@ function publish({ tier = 'JT65', band = '2m', dialMhz = 144.12, eme, periodSecs
 const moonStatus = vi.mocked(api.getMoonStatus)
 
 beforeEach(() => {
+  doppler.shown = false
   vi.useFakeTimers({ now: NOW * 1000 })
   localStorage.clear()
   resetWidgetStores(FULL_LENT, FULL_FEEDS, FULL_FT)
@@ -108,20 +118,23 @@ describe('one height, whatever it says', () => {
     ['no Moon for 48 hours', { eme: JT65B }, { ...DOWN, pass: null }, null],
   ]
 
-  it('the same in every mode, with and without a DX grid, and in every state line', async () => {
+  it.each([false, true])('the same in every mode, with and without a DX grid, and in every state line (Doppler methods shown: %s)', async (shown) => {
+    doppler.shown = shown
     const heights = new Map<string, number>()
     for (const [name, on, moon, dxGrid] of STATES) {
       const { container, unmount } = await draw(on, moon, { dxGrid })
       heights.set(name, bodyHeight(container))
-      // A method picked: the other state line.
-      fireEvent.click(screen.getByRole('radio', { name: DOPPLER_METHODS[1] }))
-      expect(container.querySelector('.moon-panel')!.getAttribute('data-moon-state'), name).toBe('notYet')
-      heights.set(`${name}, a method picked`, bodyHeight(container))
+      if (shown) {
+        // A method picked: the other state line.
+        fireEvent.click(screen.getByRole('radio', { name: DOPPLER_METHODS[1] }))
+        expect(container.querySelector('.moon-panel')!.getAttribute('data-moon-state'), name).toBe('notYet')
+        heights.set(`${name}, a method picked`, bodyHeight(container))
+      }
       unmount()
     }
-    expect(heights.size).toBe(STATES.length * 2)
+    expect(heights.size).toBe(STATES.length * (shown ? 2 : 1))
     expect(new Set(heights.values()), JSON.stringify([...heights])).toEqual(new Set([heights.get(STATES[0][0])!]))
-    expect([...heights.values()][0]).toBeGreaterThan(10)
+    expect([...heights.values()][0]).toBeGreaterThan(6)
   })
 
   it('every fixed height is a height, never a floor a sentence could push past, and a sentence is cut at two lines', () => {
@@ -182,7 +195,8 @@ describe('the figures', () => {
 })
 
 describe('the compact form', () => {
-  it('is where the Moon is, the own echo and the state line, at one height in every state too', async () => {
+  it.each([false, true])('is where the Moon is and the own echo, at one height in every state too (the state line with the Doppler methods: %s)', async (shown) => {
+    doppler.shown = shown
     publish({ eme: JT65B })
     const heights = new Set<number>()
     for (const [moon, dxGrid] of [[UP, null], [WITH_DX, 'JN02'], [DOWN, null], [null, null]] as const) {
@@ -196,7 +210,7 @@ describe('the compact form', () => {
       expect(text(container)).toContain('Self Doppler')
       expect(text(container)).not.toContain('Sked')
       expect(container.querySelectorAll('input')).toHaveLength(0)
-      expect(screen.getByRole('status').textContent).toBe(t('moon.state.off'))
+      expect(screen.queryByRole('status')?.textContent).toBe(shown ? t('moon.state.off') : undefined)
       heights.add(bodyHeight(container))
       unmount()
     }
@@ -213,15 +227,47 @@ describe('the decode line', () => {
     ['JT65 with its controls not shown', {}, 'JT65', ''],
   ])('%s', async (_, on, line, why) => {
     const { container } = await draw(on, UP)
-    const [first, second] = [...container.querySelectorAll('.moon-block')[0].children].map((c) => c.textContent!)
-    expect(first).toBe(line)
-    if (why) expect(second).toContain(why)
-    else expect(second).toBe('')
+    const block = container.querySelector('.moon-block')!
+    expect(block.children, 'one line in every mode').toHaveLength(1)
+    const [first, ...beside] = block.children[0].children
+    expect(first.textContent).toBe(line)
+    expect(first.getAttribute('title') ?? '').toContain(why)
+    // In words where there is room: beside a mode with no settings of its own to show.
+    expect(beside.map((e) => e.textContent)).toEqual(on.eme || !why ? [] : [expect.stringContaining(why)])
   })
 })
 
 describe('the Doppler methods, and what the panel may do', () => {
+  it('the app ships with them off', async () => {
+    const real = await vi.importActual<typeof import('./emeDecode')>('./emeDecode')
+    expect(real.DOPPLER_CHOICES_SHOWN).toBe(false)
+  })
+
+  it('are not drawn, nor the Sked line, nor a word on correction, and leave no empty block or line; the figures stay', async () => {
+    const { container } = await draw({}, WITH_DX, { dxGrid: 'JN02' })
+    const drawn = () => ({
+      methods: screen.queryAllByRole('radio').length,
+      group: screen.queryAllByRole('radiogroup').length,
+      sked: container.querySelectorAll(`[title="${t('moon.sked.title')}"]`).length,
+      state: screen.queryAllByRole('status').length,
+      blocks: container.querySelectorAll('.moon-block').length,
+    })
+    expect(drawn()).toEqual({ methods: 0, group: 0, sked: 0, state: 0, blocks: 1 })
+    for (const s of [...DOPPLER_METHODS, 'Sked', 'Rx', 'Tx', 'No Doppler correction', 'does not steer']) expect(text(container)).not.toContain(s)
+    for (const s of ['Self Doppler -424 Hz', 'DX Doppler -307 Hz', 'Echo delay 2.52 s', 'Az 123.4°', 'El 31.2°', 'up for 4 h 10 min', 'Both see the Moon until', 'JT65'])
+      expect(text(container)).toContain(s)
+    for (const b of container.querySelectorAll('.moon-block, .moon-line')) expect(b.textContent!.trim(), b.outerHTML).not.toBe('')
+    cleanup()
+    doppler.shown = true
+    const on = await draw({}, WITH_DX, { dxGrid: 'JN02' })
+    expect(on.container.querySelectorAll('.moon-block')).toHaveLength(2)
+    expect(screen.queryAllByRole('radio')).toHaveLength(DOPPLER_METHODS.length)
+    expect(text(on.container)).toContain('Sked 144.12000')
+    expect(screen.getByRole('status').textContent).toBe(t('moon.state.off'))
+  })
+
   it('a method picked sends nothing, stays on None and says that steering is not in this version; None takes it back', async () => {
+    doppler.shown = true
     const { container } = await draw({ eme: JT65B }, WITH_DX, { dxGrid: 'JN02' })
     const radio = (n: string) => screen.getByRole('radio', { name: n }) as HTMLInputElement
     expect(DOPPLER_METHODS.map((m) => radio(m).checked)).toEqual([true, false, false])
@@ -242,9 +288,10 @@ describe('the Doppler methods, and what the panel may do', () => {
     expect(status()).toBe(t('moon.state.off'))
   })
 
-  it('holds no transmit and no stop control, and the registry says it never transmits, on FT’s screen alone', async () => {
+  it.each([false, true])('holds no transmit and no stop control, and the registry says it never transmits, on FT’s screen alone (Doppler methods shown: %s)', async (shown) => {
+    doppler.shown = shown
     const { container } = await draw({ eme: JT65B }, WITH_DX, { dxGrid: 'JN02', paneClose: () => ({ onRemove: () => {} }) })
-    expect(controlsIn(container).length).toBeGreaterThan(3)
+    expect(controlsIn(container).length).toBeGreaterThan(shown ? 3 : 0)
     expect(txControls('moon', container)).toEqual([])
     const def = widgetById('moon')!
     expect([def.transmits, def.frames, def.role, def.remote]).toEqual(['never', ['ft'], 'content', false])

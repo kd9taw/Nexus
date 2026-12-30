@@ -1,10 +1,11 @@
 // THE MOON PANEL — what a moonbounce operator reads beside the decodes: where the Moon is, until when, the shift of
-// the own echo and of the DX station's signal, the echo's delay, how JT65 or Q65 decodes now, and the Doppler method.
+// the own echo and of the DX station's signal, the echo's delay, and how JT65 or Q65 decodes now.
 //
 // WHAT IT GUARANTEES
 //   · IT TRANSMITS NOTHING AND MOVES NO RADIO. It holds no transmit or stop control, and its one command is a read
-//     (`moon_status`). The Doppler methods are drawn, and a pick says in words that steering is not in this version:
-//     the choice stays on None, and nothing is sent or kept.
+//     (`moon_status`). The Doppler methods, the Sked/Rx/Tx line and the state line are not drawn until the radio is
+//     steered (`DOPPLER_CHOICES_SHOWN` in emeDecode.ts). Drawn, a pick says in words that steering is not in this
+//     version: the choice stays on None, and nothing is sent or kept.
 //   · IT KEEPS ITS PLACE (cockpit-panes.css, THE MOON PANEL): every line is one or two fixed lines, whatever the mode,
 //     the band, the DX grid or the state, so nothing under it moves. A sentence too long for its place is cut with
 //     its full text in the tooltip; where the last figure of a line has no room, its name is, and never its value.
@@ -26,7 +27,7 @@ import { utcClock, zonePair, zoneRange } from '../../zoneTime'
 import type { CockpitWidgetProps } from '../cockpitWidgets'
 import { formOf } from '../formOption'
 import { useFtFrame } from './ftFrame'
-import { SYNC_LABEL, isEmeTier, submodeLetter } from './emeDecode'
+import { DOPPLER_CHOICES_SHOWN, SYNC_LABEL, isEmeTier, submodeLetter } from './emeDecode'
 import './moon.css'
 
 /** The Moon crosses a quarter of a degree a minute and the shift moves by a few Hz in it: ten seconds is current. */
@@ -107,7 +108,7 @@ function Figure({ name, value, title }: { name: string; value: string; title?: s
 }
 
 export function MoonPanel({ settings }: CockpitWidgetProps) {
-  // The compact form: where the Moon is, the own echo, and the state line.
+  // The compact form: where the Moon is and the own echo (and the state line, with the Doppler methods).
   const compact = formOf('moon', settings) === 'compact'
   const frame = useFtFrame()
   const radio = useFtRadio()
@@ -168,40 +169,45 @@ export function MoonPanel({ settings }: CockpitWidgetProps) {
             </div>
             <div className="moon-block">
               <div className="moon-line">
-                <span className="moon-text mono">{decode.line}</span>
-              </div>
-              <div className="moon-line">
-                <span className="moon-text moon-dim" title={decode.why}>
-                  {decode.why}
+                <span className="moon-text mono" title={decode.why || undefined}>
+                  {decode.line}
                 </span>
+                {/* One line in every mode: beside the settings of JT65 and Q65 there is no room, so there it is the tooltip. */}
+                {!radio.emeDecode && decode.why && (
+                  <span className="moon-note" title={decode.why}>
+                    {decode.why}
+                  </span>
+                )}
               </div>
             </div>
           </>
         )}
-        <div className="moon-block">
-          {!compact && (
-            <>
-              <div className="moon-methods" role="radiogroup" aria-label={t('moon.method.aria')}>
-                <span className="moon-name">{t('moon.method.label')}</span>
-                {DOPPLER_METHODS.map((m, i) => (
-                  <label key={m} className="moon-method">
-                    {/* The choice stays on None: steering is not built, and the state line says so. */}
-                    <input type="radio" name="moon-doppler" checked={i === 0} onChange={() => setRefused(true)} onClick={() => i === 0 && setRefused(false)} />
-                    {m}
-                  </label>
-                ))}
-              </div>
-              <div className="moon-line">
-                <Figure name={t('moon.sked')} value={formatDialMhz(radio.dialMhz)} title={t('moon.sked.title')} />
-                <Figure name="Rx" value={hz(0)} />
-                <Figure name="Tx" value={hz(0)} />
-              </div>
-            </>
-          )}
-          <p className="moon-two moon-state" role="status" title={state}>
-            {state}
-          </p>
-        </div>
+        {DOPPLER_CHOICES_SHOWN && (
+          <div className="moon-block">
+            {!compact && (
+              <>
+                <div className="moon-methods" role="radiogroup" aria-label={t('moon.method.aria')}>
+                  <span className="moon-name">{t('moon.method.label')}</span>
+                  {DOPPLER_METHODS.map((m, i) => (
+                    <label key={m} className="moon-method">
+                      {/* The choice stays on None: steering is not built, and the state line says so. */}
+                      <input type="radio" name="moon-doppler" checked={i === 0} onChange={() => setRefused(true)} onClick={() => i === 0 && setRefused(false)} />
+                      {m}
+                    </label>
+                  ))}
+                </div>
+                <div className="moon-line">
+                  <Figure name={t('moon.sked')} value={formatDialMhz(radio.dialMhz)} title={t('moon.sked.title')} />
+                  <Figure name="Rx" value={hz(0)} />
+                  <Figure name="Tx" value={hz(0)} />
+                </div>
+              </>
+            )}
+            <p className="moon-two moon-state" role="status" title={state}>
+              {state}
+            </p>
+          </div>
+        )}
       </div>
     </div>
   )

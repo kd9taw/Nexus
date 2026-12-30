@@ -27,8 +27,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.moon-name,
-.moon-dim {
+.moon-name {
   color: var(--text-dim);
 }
 .moon-note,

@@ -225,9 +225,8 @@ Roster when you're scanning a busy band for the one call worth working.
 the **Moon** panel side by side. The Moon panel shows where the Moon is and how long it stays up,
 the Doppler shift of your own echo and its delay. Type a DX grid and it adds the Moon as that
 station sees it, the shift of its signal, and until when you both see the Moon. Times are in UTC;
-point at one for your own time too. The panel lists WSJT-X's Doppler methods, but this version
-does not move the radio for Doppler: correct by hand with the figures. On any other board, tick
-**Moon** in **⊞ Panels**.
+point at one for your own time too. The panel only shows the figures: tune for the Doppler shift by
+hand. On any other board, tick **Moon** in **⊞ Panels**.
 
 **Boards.** **Boards ▾** lists this screen's factory boards — **Classic**, **Roster**,
 **EME** and **Simple** (Band Activity and Rx Frequency only) — and any of your own, with a tick on the one

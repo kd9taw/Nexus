@@ -2,6 +2,10 @@
 // holds each to the same lists (crates/tempo-app settings.rs `EME_FTOL_VALUES_HZ`, `JT65_SYNC_RANGE`).
 import type { EmeTier } from '../../../api'
 
+/** THE ONE PLACE that shows or hides the Moon panel's Doppler methods, its Sked/Rx/Tx line and its state line. Hidden
+ *  until the radio is steered for Doppler: a choice that moves nothing is no choice. */
+export const DOPPLER_CHOICES_SHOWN: boolean = false
+
 /** WSJT-X's own name for the control, kept as it is in every language, as F Tol is. */
 export const SYNC_LABEL = 'Sync'
 /** The values F Tol takes (WSJT-X 3.0.2 widgets/mainwindow.cpp:11685). */

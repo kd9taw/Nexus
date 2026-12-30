@@ -29,6 +29,7 @@ import { BoardFrame, useFrameInfo } from '../features/boards/BoardFrame'
 import { WIDGET_CATALOG } from '../features/widgets/registry'
 import { FT_EME_BOARD, ftTabLabel, renderFtWidget } from '../features/widgets/ft/ftBoards'
 import { FtFrameProvider, type FtFrameActions } from '../features/widgets/ft/ftFrame'
+import { DOPPLER_CHOICES_SHOWN } from '../features/widgets/ft/emeDecode'
 import { publishFtSlices, type FtSlices } from '../features/selfFed/ft'
 import settings from '../components/__fixtures__/defaultSettings.json'
 
@@ -117,6 +118,7 @@ let setName: (n: string) => void = noop
 const probe = {
   ready: '',
   states: Object.keys(STATES),
+  choices: DOPPLER_CHOICES_SHOWN,
   counts,
   refused: () => [...refused],
   set: (name: string) => {

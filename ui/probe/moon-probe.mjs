@@ -12,15 +12,18 @@
 //   (c) NOTHING THE PANEL SAYS IS CUT in English: no figure past its edge, no line shortened, no sentence past its two
 //       lines. In the other eight languages no figure is past the edge (a long sentence may be shortened there: its
 //       whole text is the tooltip); each shortened one is printed;
-//   (d) A DOPPLER METHOD TAKES A CLICK: each is whole and topmost, and a real click on one puts the state line on
-//       "not in this version" and leaves None chosen;
+//   (d) THE DOPPLER METHODS, by the panel's one switch (features/widgets/ft/emeDecode `DOPPLER_CHOICES_SHOWN`). Off:
+//       no method, no Sked line and no state line is drawn, and the panel ends where its last line of words ends. On: each
+//       method is whole and topmost, and a real click on one puts the state line on "not in this version" and leaves
+//       None chosen;
 //   (e) STOP TX is whole in the window and topmost in every state;
-//   (f) LARGE AND LARGER TEXT at the floor, English and German: no value and no unit of a figure is past the edge. The
+//   (f) LARGE AND LARGER TEXT at both sizes, English and German: no value and no unit of a figure is past the edge. The
 //       last figure's name gives way there instead (its whole text is the tooltip).
 // THE CONTROLS, run every time; if one is not caught its check cannot fail, and the probe says so:
 //   · the DX lines' and the sentences' heights let go must fail (a);
 //   · the panel made 200 px narrower must fail (c), and Rx Frequency made 340 px wide must fail (b);
-//   · the methods made to let the pointer through must fail (d);
+//   · room left under the last line must fail (d) with the methods off, and the methods made to let the pointer
+//     through with them on;
 //   · the strip pushed off the window's top must fail (e);
 //   · the last figure's name kept whole must fail (f).
 // MOON_SHOTS=<dir> keeps a picture of each size and theme.
@@ -37,6 +40,8 @@ import { FHD, FLOOR, metrics } from './sizes.mjs'
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const SHOTS = process.env.MOON_SHOTS || ''
+/** The most room under the panel's last line of words: less than a line. */
+const MAX_GAP = 4
 const LANGS = ['de', 'es', 'fr', 'it', 'ja', 'ru', 'zh', 'zh-hant']
 
 /** In the page: everything the checks read, in one pass. */
@@ -72,7 +77,8 @@ const MEASURE = `(() => {
     under: under && under.t, band: box('bandActivity'), rx: box('rxfreq'), moon: box('moon'), card: box('recall'), stations: box('stations'), scroll: r1(frame.scrollHeight - frame.clientHeight),
     past, cut, rows: rows.length, messages, stop: whole(document.querySelector('.cockpit-ftstrip [data-stop-control="stop-tx"]')),
     methods: [...panel.querySelectorAll('.moon-method')].map((m) => { const b = m.getBoundingClientRect(); return { why: whole(m), x: b.left + b.width / 2, y: b.top + b.height / 2, name: m.textContent } }),
-    state: panel.dataset.moonState, none: panel.querySelector('.moon-method input').checked,
+    state: panel.dataset.moonState, none: !!panel.querySelector('.moon-method input')?.checked,
+    blocks: panel.querySelectorAll('.moon-block').length, status: panel.querySelectorAll('[role="status"]').length, gap: r1(q.bottom - Math.max(...[...panel.querySelectorAll('.moon-line, .moon-two')].filter((e) => e.textContent.trim()).map((e) => e.getBoundingClientRect().bottom))),
   }
 })()`
 
@@ -135,6 +141,7 @@ async function run(size, theme, lang, css = null) {
   try {
     if (!p.drawn) return { at, error: 'the page never drew' }
     const states = await p.evaluate('window.__moon.states')
+    const choices = await p.evaluate('window.__moon.choices')
     let base = null
     const read = (name, m) => {
       base ??= m
@@ -142,6 +149,8 @@ async function run(size, theme, lang, css = null) {
       if (m.past.length) bad.cut.push(`${name}: past the edge: ${m.past.join(' | ')}`)
       if (lang === 'en' && m.cut.length) bad.cut.push(`${name}: shortened: ${m.cut.join(' | ')}`)
       for (const c of m.cut) shortened.add(c)
+      if (!choices && (m.methods.length || m.blocks !== 1 || m.status)) bad.click.push(`${name}: ${m.methods.length} Doppler methods, ${m.blocks} blocks and ${m.status} state lines are drawn`)
+      if (!choices && m.gap > MAX_GAP) bad.click.push(`${name}: ${m.gap} px are left under the last line`)
       if (!m.rows) bad.board.push(`${name}: no decoded message is drawn`)
       if (m.messages.length) bad.board.push(`${name}: ${m.messages.length} decoded messages are cut, the first ${m.messages[0]}`)
       if (m.stop) bad.stop.push(`${name}: Stop TX ${m.stop}`)
@@ -157,7 +166,7 @@ async function run(size, theme, lang, css = null) {
       if (SHOTS && !css && lang === 'en' && ['jt65dx', 'ft8'].includes(name)) await p.shot(join(SHOTS, `eme-${size.w}x${size.h}-${theme}-${name}.png`))
       if (SHOTS && !css && lang === 'de' && name === 'jt65dx') await p.shot(join(SHOTS, `eme-${size.w}x${size.h}-${theme}-${name}-de.png`))
     }
-    for (const i of [1, 2]) {
+    for (const i of choices ? [1, 2] : []) {
       const m = await setState(p, 'jt65dx')
       const at = m.methods[i]
       if (at.why) bad.click.push(`${at.name}: ${at.why}`)
@@ -167,19 +176,19 @@ async function run(size, theme, lang, css = null) {
       read(`${at.name} picked`, after)
       if (SHOTS && !css && lang === 'en' && i === 2) await p.shot(join(SHOTS, `eme-${size.w}x${size.h}-${theme}-picked.png`))
     }
-    return { at, bad, base, shortened: [...shortened] }
+    return { at, bad, base, choices, shortened: [...shortened] }
   } finally {
     await p.close()
   }
 }
 
-/** (f) at the floor in one text size: the figures past the edge, or null when the page never drew. */
-async function bigText(text, lang, css = null) {
-  const p = await openPage(FLOOR, 'dark', lang, css, text)
+/** (f) at one window size and text size: the figures past the edge, or null when the page never drew. */
+async function bigText(size, text, lang, css = null) {
+  const p = await openPage(size, 'dark', lang, css, text)
   try {
     if (!p.drawn) return null
     const m = await setState(p, 'jt65plain')
-    if (SHOTS && !css) await p.shot(join(SHOTS, `eme-${FLOOR.w}x${FLOOR.h}-${text}-${lang}.png`))
+    if (SHOTS && !css) await p.shot(join(SHOTS, `eme-${size.w}x${size.h}-${text}-${lang}.png`))
     return [...new Set(m.past)]
   } finally {
     await p.close()
@@ -191,6 +200,7 @@ if (SHOTS) await mkdir(SHOTS, { recursive: true })
 const reds = []
 let never = 0
 let cases = 0
+let drawnChoices = false
 try {
   for (const size of [FLOOR, FHD]) {
     for (const [theme, lang] of [['dark', 'en'], ['light', 'en'], ...LANGS.map((l) => ['dark', l])]) {
@@ -201,29 +211,34 @@ try {
         console.log(`NEVER ${r.at}: ${r.error}`)
         continue
       }
+      drawnChoices = r.choices
       const all = Object.values(r.bad).flat()
-      console.log(`${all.length ? 'RED ' : 'ok  '} ${r.at}: panel ${r.base.w}×${r.base.h}, card ${r.base.card ? Math.round(r.base.card.b - r.base.card.t) : 'none'}, Stations ${r.base.stations ? Math.round(r.base.stations.b - r.base.stations.t) : 'none'}, spare under the panel ${Math.round(r.base.cellBottom - r.base.bottom)}${all.length ? '\n      ' + all.join('\n      ') : ''}`)
+      console.log(`${all.length ? 'RED ' : 'ok  '} ${r.at}: panel ${r.base.w}×${r.base.h}, card ${r.base.card ? Math.round(r.base.card.b - r.base.card.t) : 'none'}, Stations ${r.base.stations ? Math.round(r.base.stations.b - r.base.stations.t) : 'none'}, under its last line ${r.base.gap}, spare under the panel ${Math.round(r.base.cellBottom - r.base.bottom)}${all.length ? '\n      ' + all.join('\n      ') : ''}`)
       if (r.shortened.length) console.log(`      shortened (whole in the tooltip): ${r.shortened.join(' | ')}`)
       if (all.length) reds.push(r.at)
     }
   }
-  for (const text of ['large', 'larger']) {
-    for (const lang of ['en', 'de']) {
-      cases++
-      const past = await bigText(text, lang)
-      if (!past) never++
-      console.log(`${!past ? 'NEVER' : past.length ? 'RED ' : 'ok  '} ${FLOOR.name} ${text} text ${lang}${past?.length ? `: past the edge: ${past.join(' | ')}` : ''}`)
-      if (past?.length) reds.push(`${text} text ${lang}`)
+  for (const size of [FLOOR, FHD]) {
+    for (const text of ['large', 'larger']) {
+      for (const lang of ['en', 'de']) {
+        cases++
+        const past = await bigText(size, text, lang)
+        if (!past) never++
+        console.log(`${!past ? 'NEVER' : past.length ? 'RED ' : 'ok  '} ${size.name} ${text} text ${lang}${past?.length ? `: past the edge: ${past.join(' | ')}` : ''}`)
+        if (past?.length) reds.push(`${size.name} ${text} text ${lang}`)
+      }
     }
   }
-  const kept = await bigText('large', 'en', '.moon-fig { flex-shrink: 0 !important }')
+  const kept = await bigText(FLOOR, 'large', 'en', '.moon-fig { flex-shrink: 0 !important }')
   console.log(`control ${kept?.length ? 'caught' : 'NOT CAUGHT'}: the last figure's name kept whole`)
   if (!kept?.length) reds.push("control: the last figure's name kept whole")
   const controls = [
     ['the fixed heights let go', '.moon-dx, .moon-two { height: auto !important }', (b) => b.height.length > 0],
     ['the panel made 200 px narrower', '.moon-panel { width: calc(100% - 200px) !important }', (b) => b.cut.length > 0],
     ['Rx Frequency made 340 px wide', '.board-widget[data-widget="rxfreq"] { max-width: 340px !important }', (b) => b.board.some((w) => /messages are cut/.test(w))],
-    ['the methods let the pointer through', '.moon-method, .moon-method * { pointer-events: none !important }', (b) => b.click.length > 0],
+    drawnChoices
+      ? ['the methods let the pointer through', '.moon-method, .moon-method * { pointer-events: none !important }', (b) => b.click.length > 0]
+      : ['room left under the last line', '.moon-body { padding-bottom: 60px !important }', (b) => b.click.length > 0],
     ['the strip pushed off the top', '.cockpit-ftstrip { margin-top: -400px !important }', (b) => b.stop.length > 0],
   ]
   for (const [name, css, caught] of controls) {
