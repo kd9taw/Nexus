@@ -65,6 +65,8 @@ is K1JT's `sync4d` with a single IU8LMC change, and the decoder chain
 (`ft2_triggered_decode`, `decode174_91_ft2`, `get_ft2_bitmetrics`, `ft2_channel_est`,
 `ft2_params`) is IU8LMC's. `gfsk_pulse.f90` in the same directory predates this and is
 upstream's. Same license terms as the rest of the tree (GPL-3.0-only, no per-file headers).
+`ft2_triggered_decode.f90` is changed and says so in a `MODIFIED FOR NEXUS` note; the change left
+`decode174_91_ft2.f90` without a caller.
 
 ## JTDX FT4 — `lib/ft4jtdx/`, vendored from JTDX
 

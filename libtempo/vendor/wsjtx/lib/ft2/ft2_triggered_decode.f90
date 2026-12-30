@@ -1,6 +1,12 @@
 subroutine ft2_triggered_decode(iwave, nqsoprogress, nfqso, nfa, nfb, &
      ndepth, ncontest, mycall, hiscall, outlines, nout)
 
+! MODIFIED FOR NEXUS (KD9TAW, 2026-12-30): the error correction is WSJT-X's own decode174_91, as
+! in FT8 and FT4, in place of decode174_91_ft2, which no longer has a caller. That one gave the
+! answer of every parity check over an odd number of bits (24 of the 83) the wrong sign, so without
+! the slow search behind it (ndepth 1 and 2) most stations were lost, strong ones too.
+! See "Soft-bit scale" at the call.
+
 ! Level 2: Sync-Triggered FT2 Decoder — Decodium v2
 ! ===================================================
 ! Improvements over v1:
@@ -387,8 +393,12 @@ subroutine ft2_triggered_decode(iwave, nqsoprogress, nfqso, nfa, nfb, &
       if(.not.doosd) maxosd = -1
 
       Keff = 91
-      call decode174_91_ft2(llr, Keff, maxosd, 3, apmask, message91, cw, &
-                            ntype, nharderror, dmin)
+! Soft-bit scale: decode174_91 works with tanh and needs the soft bits as large as FT8 and FT4
+! hand them over, 2.83 x unit rms (their scalefac). Here normalizebmet comes after scalefac and
+! undoes it, so they arrive at unit rms. The a-priori bits keep their weight against the others.
+! It takes at most 3 rounds of the slow search, whatever maxosd says.
+      call decode174_91(2.83*llr, Keff, maxosd, 3, apmask, message91, cw, &
+                        ntype, nharderror, dmin)
       message77 = message91(1:77)
 
       if(sum(message77).eq.0) cycle
