@@ -2525,7 +2525,7 @@ fn build_tx_stream_fmt<T: DeviceSample + Send + 'static>(
 /// The body of the TX output callback: one block of `out_ch`-channel frames, every channel the
 /// same mono sample. A function of its own so the tests drive what the sound card runs, not a copy
 /// of it. Returns whether the block counted an underrun ([`TxBlock::finish`]).
-fn fill_tx_block<T: DeviceSample>(
+pub(crate) fn fill_tx_block<T: DeviceSample>(
     data: &mut [T],
     out_ch: usize,
     ring: &SpscRing,

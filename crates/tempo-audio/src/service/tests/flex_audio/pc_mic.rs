@@ -92,6 +92,19 @@ fn a_held_over_waits_for_dax_carries_the_microphone_and_gives_the_mic_back() {
         voice_trace(&s, since)
     );
     assert_eq!(keys(&s), 1);
+    // On the client's own route the audio stays 40 ms ahead of real time (the sound card alone gets
+    // it further: `MicMode::reach_ms`). 30 ms more for the test's own clock.
+    {
+        let (heard, played) = (
+            s.backend.heard.lock().unwrap(),
+            s.backend.played.lock().unwrap(),
+        );
+        let fed = heard.len() as u128 / 12;
+        let took = played[played.len() - 1]
+            .duration_since(played[0])
+            .as_millis();
+        assert!(fed <= took + 70, "{fed} ms fed in {took} ms");
+    }
     ptt(&s, false);
     let told_after = run_until_seen(&mut s, since, "radio dax=0");
     s.run(200);
