@@ -190,7 +190,8 @@ const RTTY: &str = "RTTY 22 dB 45 BPS CQ";
 /// through the radio's sideband and filter into the decoder at the tones the screen listens on.
 #[test]
 fn an_rtty_spot_is_printed_by_the_screen_it_opens() {
-    let ways: [(&str, fn(&mut Settings), f64); 4] = [
+    type Way = (&'static str, fn(&mut Settings), f64);
+    let ways: [Way; 4] = [
         ("AFSK", |_| {}, 2.125),
         (
             "AFSK, saved tones 1275/1445",
