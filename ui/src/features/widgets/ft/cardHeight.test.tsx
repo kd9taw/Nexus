@@ -4,8 +4,8 @@
 // what the board keeps for that card, and nothing else on the board. The card draws what the board keeps, with a
 // station or with none. Every other screen's card, and the one-line card, keep their own height. jsdom lays nothing
 // out: how tall the card is, what shows in it and that no list moves are the cardheight and cardplace probes' to hold.
-import { afterEach, describe, expect, it } from 'vitest'
-import { act, cleanup, render } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { act, cleanup, render, waitFor } from '@testing-library/react'
 import { CallsignCardWidget, CARD_LINE_KEY } from './FtWidgets'
 import { FtFrameProvider } from './ftFrame'
 import { FT_CLASSIC_BOARD, FT_GUIDED_BOARD } from './ftBoards'
@@ -19,7 +19,15 @@ import { BOARD_TIERS } from '../../boards/boardGrid'
 import { OPERATING_FRAME_IDS } from '../../boards/frames'
 import { factoryBoards } from '../factoryBoards'
 import { WIDGET_CATALOG } from '../registry'
-import type { AppSnapshot } from '../../../types'
+import type { AppSnapshot, LoggedQso } from '../../../types'
+import type { LogQuestion } from '../../logAnswers'
+
+// The station's log: one contact with K1ABC, none with anyone else.
+vi.mock('../../../api', async (real) => ({
+  ...(await real<object>()),
+  askLog: async (q: LogQuestion) =>
+    (await import('../../logAnswers.testkit')).answerAs(q, [{ call: 'K1ABC', band: '40m', mode: 'FT8', freqMhz: 7.074, whenUnix: Date.UTC(2026, 2, 14) / 1000 } as LoggedQso]),
+}))
 
 const ft = boardEditContext('ft')
 const own = (b: Board): Board => ({ ...b, id: 'mine', name: 'Mine', base: b.id })
@@ -127,6 +135,16 @@ describe('the card draws the height its board keeps', () => {
     expect(share()).toBe('1.6')
     await act(async () => selectStation(null))
     expect(share()).toBe('1.6')
+  })
+
+  it('it says the last contact’s date, band and mode under the name, and nothing there for a station not in the log', async () => {
+    mount('ft.recall')
+    const last = () => document.querySelector('.recall-name-row + .recall-last')?.textContent ?? null
+    await act(async () => selectStation('K1ABC'))
+    await waitFor(() => expect(last()).toBe('14 Mar 2640m FT8'))
+    await act(async () => selectStation('W9XYZ'))
+    await waitFor(() => expect(document.querySelector('.recall-name')?.textContent).toBe('W9XYZ'))
+    expect(last()).toBeNull()
   })
 
   it('with nothing kept it is its usual height; the one-line card and another screen’s card are not in the box', () => {

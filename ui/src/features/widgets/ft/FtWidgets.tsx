@@ -331,10 +331,10 @@ function useCardCall(): string | null {
 export const CARD_LINE_KEY = 'recallLine'
 
 /** The callsign card. IT KEEPS ITS PLACE: one height on a board, whoever it is about and with nobody picked
- *  (`cockpit-recall-hold`, cockpit-panes.css; the line its own), on FT the one the operator set by its handle, so no list moves when it fills or empties. It comes
- *  and goes with no click (a CQ takes a caller, a contact ends), and while it took room only when filled, a
- *  double-click begun just after worked the station that had slid under the pointer (the cardplace probe). Its ✕ is the
- *  one way it gives the room back. */
+ *  (`cockpit-recall-hold`, cockpit-panes.css; the line its own), on FT the one the operator set by its handle, so no
+ *  list moves when it fills or empties. It comes and goes with no click (a CQ takes a caller, a contact ends), and
+ *  while it took room only when filled, a double-click begun just after worked the station that had slid under the
+ *  pointer (the cardplace probe). Its ✕ is the one way it gives the room back. */
 export function CallsignCardWidget({ instance, settings }: CockpitWidgetProps) {
   const r = useFtRoster()
   const radio = useFtRadio()
@@ -345,8 +345,8 @@ export function CallsignCardWidget({ instance, settings }: CockpitWidgetProps) {
   // One line where the board puts it as one (over the roster at the 1366-class width, ftBoards `CARD_LINE_KEY`), its
   // whole self behind its ⤢; everywhere else it is whole.
   const line = instance.endsWith(`.${CARD_LINE_KEY}`)
-  // On FT the card stands in a box that says how tall it is: the share its board keeps, of the usual height for the
-  // box's own width (styles.css `.cockpit-recall-box`).
+  // On FT the card stands in a box that says how tall it is: the share its board keeps of the usual height
+  // (cockpit-panes.css `.cockpit-recall-box`), which is enough for the last contact's date under the name.
   const sized = instance.startsWith('ft.') && !line
   const boxed = (card: ReactNode) =>
     sized ? (
@@ -381,7 +381,7 @@ export function CallsignCardWidget({ instance, settings }: CockpitWidgetProps) {
       kept
       board
       line={line}
-      noteLast={sized}
+      lastFirst={sized}
       {...frame.paneClose?.('recall')}
       paneTitle={t('operate.panel.recall')}
     />,

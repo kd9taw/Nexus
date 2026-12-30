@@ -139,9 +139,10 @@ Drag one:
   **Fixed height**. The **Callsign card** on the FT screen is the exception: drag the handle on its
   lower edge (its upper one where the card is the last panel of its column) and it stays that tall
   for every station, so the list under it never moves when you pick another. It goes from 60 % to
-  200 % of its usual height, which is tall enough to show when you last worked the station, and it
-  is never more than half the window. The one-line card over the Call Roster on a laptop-sized
-  window keeps its one line.
+  200 % of its usual height, and it is never more than half the window. At its usual height the
+  date, band and mode of your last contact with the station, straight under the name and call, are
+  in view; set much lower, you may have to scroll to them. The one-line card over the Call Roster
+  on a laptop-sized window keeps its one line.
 
 ![The left edge of Band Activity being dragged in Arrange: a badge on the handle reads Band Activity 13 · Call Roster 11.](../img/manual/boards-resize.webp)
 *Dragging the edge between Call Roster and Band Activity. The badge says what letting go would

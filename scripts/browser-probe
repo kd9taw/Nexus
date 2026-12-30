@@ -526,8 +526,10 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         message held to one line and columns left at their width must be caught (controls)
                         (ui/probe/decodetext-probe.mjs; it builds nothing)
   --desktop cardheight  the height of FT's callsign card in the real app, on Classic, Roster and Guided at 1366×768 and
-                        1920×1080, standard and Large text: as it comes the last contact's row is whole without
-                        scrolling; at 60, 100, 150 and 200 % it is one height for nobody and three stations, no list
+                        1920×1080, standard and Large text: as it comes the last contact's date, band and mode are
+                        whole without scrolling, straight under the name, in nine languages, with a bearing and a
+                        station that answers you; a station new to the log has no such line; Stations keeps its room;
+                        at 60, 100, 150 and 200 % it is one height for nobody and four stations, no list
                         moves or stands under its least height, and Stop TX, Tune, the strip and the dock stand still;
                         dragged by its handle, stepped by the keyboard, kept over a reload, said in the Size dialog;
                         a damaged or outsized height and a shrinking window are clamped. The card at its old height
@@ -976,7 +978,7 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
 # bandmenu (2026-12-27) joined list 9 as well (1542 s with screenpopout and setup), at one local run's time under load (about eleven minutes with its grid of presses).
 # decodetext (2026-12-28) joined list 15, at one local run's time under load (about four minutes).
 # moonpanel (2026-12-29) joined list 0, among the lightest (1594 s), at one local run's time (about two minutes and a half).
-# cardheight (2026-12-29) joined list 0, among the lightest, at one local run's time under load (about five minutes).
+# cardheight (2026-12-29) joined list 0, among the lightest, at one local run's time under load (about nine minutes with its nine languages).
 DESKTOP_SHARDS=(
   "radioframestage sstvlayout seamdrag besttimes rotor moonpanel cardheight"
   "menustop1 rttyfit neededrows freestage jtty cardplace1 wxcards"

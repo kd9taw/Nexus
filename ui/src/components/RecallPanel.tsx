@@ -66,9 +66,9 @@ interface Props {
    *  line, the call, the name, the country and its badges, beside its ✕ and its ⤢, which opens the whole card in its
    *  floating box. Nothing the card offers is dropped: the rest is one click (or Enter) away. Only with `bounded`. */
   line?: boolean
-  /** The operator's note stands UNDER the earlier contacts, not over them (FT's boards): in a card of a set height the
-   *  last contact comes first, a note above it pushed it out of sight. */
-  noteLast?: boolean
+  /** THE LAST CONTACT FIRST (FT's boards): its date, band and mode straight under the name and the call, over the place.
+   *  That card is a set height, and in the list of earlier contacts, under all the rest, the date was out of sight. */
+  lastFirst?: boolean
   /** Does the HOST offer a callbook Lookup button? The empty-QTH line is an instruction
    *  ("Tab or press Lookup for name / QTH") and it names a control that exists in the log
    *  strip and nowhere else. The FT cockpit resolves a call by itself and has no such
@@ -224,7 +224,7 @@ export function RecallIdle({ line, hint, paneTitle, onRemove, hideNote }: { line
 }
 
 export function RecallPanel(props: Props) {
-  const { call, band, name, qth, state, grid, country, entity, image, myGrid, hist, newEntity, newBandSlot, newModeSlot, contestDupe = 'none', contestLogsDupes = false, contestDupeByBand = true, activating = false, potaDupe = null, hasLookup = true, bounded = false, kept = false, board = false, line = false, noteLast = false, onOpenLog, latestNote, historyNotice, calling, onShowCall, onRemove, hideNote, paneTitle, grip, full = false } = props
+  const { call, band, name, qth, state, grid, country, entity, image, myGrid, hist, newEntity, newBandSlot, newModeSlot, contestDupe = 'none', contestLogsDupes = false, contestDupeByBand = true, activating = false, potaDupe = null, hasLookup = true, bounded = false, kept = false, board = false, line = false, lastFirst = false, onOpenLog, latestNote, historyNotice, calling, onShowCall, onRemove, hideNote, paneTitle, grip, full = false } = props
   const units = useUnits()
   const c = call.trim()
   const cu = c.toUpperCase()
@@ -467,7 +467,7 @@ export function RecallPanel(props: Props) {
   const close = <PaneCloseButton title={paneTitle ?? cu} onRemove={onRemove} hideNote={hideNote} />
   const fullCard = opened && (
     <RecallCardPopover anchor={opened.anchor} keyboard={opened.keyboard} label={t('recall.full.aria', { call: cu })} onClose={closeFull}>
-      <RecallPanel {...props} bounded={false} kept={false} board={false} line={false} noteLast={false} onRemove={undefined} grip={undefined} full />
+      <RecallPanel {...props} bounded={false} kept={false} board={false} line={false} lastFirst={false} onRemove={undefined} grip={undefined} full />
     </RecallCardPopover>
   )
 
@@ -500,14 +500,8 @@ export function RecallPanel(props: Props) {
       </div>
     )
 
-  const note = lastNote && (
-    <div className="recall-note" title={t('recall.note.title')}>
-      📝 {lastNote}
-    </div>
-  )
-
   return (
-    <div className={`${recallCardClass(bounded && !full, kept && !full, board && !full)}${rail && board ? ' cockpit-recall-hold' : ''}${rail ? ' recall-rail' : ''}${full ? ' recall-card-full' : ''}`}>
+    <div className={`${recallCardClass(bounded && !full, kept && !full, board && !full)}${rail && board ? ' cockpit-recall-hold' : ''}${rail ? ' recall-rail' : ''}${lastFirst ? ' recall-dated' : ''}${full ? ' recall-card-full' : ''}`}>
       <div className="recall-head" data-pane-grip={full ? undefined : grip}>
         {/* Same open_qrz_page path as the roster/logbook ↗ buttons: the Rust command derives
             and sanitizes https://www.qrz.com/db/<base call>, so nothing URL-shaped is built
@@ -546,6 +540,12 @@ export function RecallPanel(props: Props) {
                 card they sit beside the call and add no height; on a narrow one they wrap under the name. */}
             {rail && badges}
           </div>
+          {lastFirst && prior[0] && (
+            <div className="recall-last">
+              <span className="recall-log-date mono">{fmtDate(prior[0].whenUnix)}</span>
+              <span className="recall-log-bm">{[prior[0].band, prior[0].mode].filter(Boolean).join(' ')}</span>
+            </div>
+          )}
           <div className="recall-where">
             {/* Names the button the operator actually sees: the log strip's callbook button is
                 "Lookup" (it answers from QRZ or HamQTH), not "QRZ". */}
@@ -588,7 +588,11 @@ export function RecallPanel(props: Props) {
       </div>
 
       {historyNotice}
-      {!noteLast && note}
+      {lastNote && (
+        <div className="recall-note" title={t('recall.note.title')}>
+          📝 {lastNote}
+        </div>
+      )}
 
       {prior.length > 0 && (
         <div className="recall-log">
@@ -680,7 +684,6 @@ export function RecallPanel(props: Props) {
           </div>
         </div>
       )}
-      {noteLast && note}
       {fullCard}
     </div>
   )

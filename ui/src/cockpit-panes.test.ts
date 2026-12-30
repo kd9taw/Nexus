@@ -917,15 +917,11 @@ describe('the card on a board keeps one height, whoever it is about', () => {
     expect(blockOverflowY(RULES.find((r) => r.selector === '.cockpit-recall')!.body)).toBe('auto')
   })
 
-  it('on FT its usual height follows the width of the box it stands in, taller where the card is narrower, and is set nowhere else', () => {
-    const sheets = `${STYLES}\n${CSS}`
-    const usual = [...sheets.matchAll(/@container ([^{]+?)\s*\{\s*\.recall-card\s*\{\s*--card-usual:\s*([^;]+);[^}]*\}\s*\}/g)].map((m) => [m[1], m[2]])
-    expect(usual).toEqual([['recall-box (min-width: 0)', '10.7em'], ['recall-box (max-width: 25em)', '12.4em'], ['recall-box (max-width: 20em)', '13.2em']])
-    expect(sheets.match(/--card-usual\s*:/g)).toHaveLength(3)
-    expect([...STYLES_RULES, ...RULES].filter((r) => /--card-share\s*:/.test(r.body))).toEqual([])
-    const box = [...STYLES_RULES, ...RULES].filter((r) => r.selector === '.cockpit-recall-box')
-    expect(box.map((r) => blockDecl('container')(r.body)).filter(Boolean)).toEqual(['recall-box / inline-size'])
-    expect(box.map((r) => blockDecl('flex')(r.body)).filter(Boolean)).toEqual(['1 0 auto'])
+  it('on FT its usual height is one number of its own, whatever the card’s width, and is set nowhere else', () => {
+    const all = [...STYLES_RULES, ...RULES]
+    expect(all.filter((r) => /--card-usual\s*:/.test(r.body)).map((r) => [r.selector, blockDecl('--card-usual')(r.body)])).toEqual([['.cockpit-recall-box', '8.6em']])
+    expect(all.filter((r) => /--card-share\s*:/.test(r.body))).toEqual([])
+    expect(all.filter((r) => r.selector === '.cockpit-recall-box').map((r) => blockDecl('flex')(r.body))).toEqual(['1 0 auto'])
   })
 })
 

@@ -1,12 +1,15 @@
 // THE HEIGHT OF FT'S CALLSIGN CARD, in the real app in real Chrome: `scripts/browser-probe --desktop cardheight`.
 //
 // The card is one height whoever it is about, so that no list under it moves; the operator sets that height by its
-// handle, and it starts tall enough for the last contact's date. On FT's Classic, Roster and Guided boards at 1366×768
-// and 1920×1080, at the standard and the Large text size, over a station with every badge, a callbook name and a note,
-// one with a long place, one new to the log, and nobody, held here:
-//   THE DATE    as the board comes, the last contact's row is whole inside the card with nothing scrolled (Roster at
-//               1366 draws the one-line card, which has no row);
-//   NOTHING MOVES  at 60, 100, 150 and 200 % the card is one height for all four, and no row of any list moves;
+// handle, and it starts tall enough for the last contact's date, which stands straight under the name. On FT's Classic,
+// Roster and Guided boards at 1366×768 and 1920×1080, at the standard and the Large text size, over a station with every
+// badge, a callbook name and a note, one that answers the operator, one with a long name and place that answers too, one
+// new to the log, and nobody, each with its distance and bearing, held here:
+//   THE DATE    as the board comes, the last contact's date, band and mode are whole inside the card with nothing
+//               scrolled, under the name and over the place, in the nine languages; a station new to the log has no
+//               such line (Roster at 1366 draws the one-line card, which has none);
+//   THE ROOM    in Classic at 1366×768 Stations keeps at least 160 px of the 196 it had under the old card;
+//   NOTHING MOVES  at 60, 100, 150 and 200 % the card is one height for all five, and no row of any list moves;
 //   THE LISTS   none stands under its own least height, at any of them;
 //   THE FRAME   Stop TX (topmost), Tune, the transmit strip and the dock stand where they stood as the board came;
 //   BY HAND     the handle under the card dragged 60 px: the card is taller by that within half a step, the board kept
@@ -29,31 +32,34 @@ const NOW = Math.floor(Date.now() / 1000)
 const Q = (call: string, notes: string) => [
   { id: 'a' + call, call, whenUnix: NOW - 86400 * 40, band: '20m', mode: 'FT8', rstSent: '-07', rstRcvd: '-12', comment: 'tnx QSO', notes, confirmed: true },
   { id: 'b' + call, call, whenUnix: NOW - 86400 * 400, band: '40m', mode: 'FT8', rstSent: '-10', rstRcvd: '-15', comment: '', notes: '', confirmed: false } ]
-const LOG: any = { N9BNE: Q('N9BNE', 'Barry, Indy club'), W9XYZ: Q('W9XYZ', '') }
+const LOG: any = { N9BNE: Q('N9BNE', 'Barry, Indy club'), W9XYZ: Q('W9XYZ', ''), DL1ABC: Q('DL1ABC', '') }
+export async function rotatorBearingToCall(): Promise<any> { return { km: 412, pointed: { bearing: 132, to: 'grid', grid: 'EM69', country: null } } }
 export async function askLog(q: any): Promise<any> {
   if (q.kind === 'callHistory') { const qsos = LOG[q.call] ?? []; return { qsos, count: qsos.length, workedBefore: qsos.length > 0, dupeThisBand: qsos.length > 0, lastUnix: qsos[0]?.whenUnix ?? null, confirmedCount: qsos.length ? 1 : 0, bands: [], modes: [] } }
   if (q.kind === 'entity') return { newEntity: false, slots: { workedEver: true, bandUnknown: false, bandsWorked: ['20m', '40m'], modesWorked: ['SSB'] } }
   throw new Error('no log')
 }
-const BOOK: any = { N9BNE: { name: 'Barry N Evans', qth: 'Indianapolis', grid: 'EM69vu', state: 'IN' }, W9XYZ: { name: 'Dale R Hughes', qth: 'Fort Wayne', grid: 'EN71', state: 'IN' } }
+const BOOK: any = { N9BNE: { name: 'Barry N Evans', qth: 'Indianapolis', grid: 'EM69vu', state: 'IN' }, W9XYZ: { name: 'Dale R Hughes', qth: 'Fort Wayne', grid: 'EN71', state: 'IN' }, DL1ABC: { name: 'Hans-Joachim Oberhauser', qth: 'Garmisch-Partenkirchen', grid: 'JN57nm', state: null, country: 'Fed. Rep. of Germany' } }
 export async function qrzLookup(call: string): Promise<any> { const b = BOOK[call]; return b ? { call, nickname: null, country: 'United States', dxcc: 291, cqZone: 4, ituZone: 8, image: null, ...b } : null }
 `
-const CALLS = ['K0ABC', 'W7XYZ', 'N4QQA', 'K1ZZB', 'W8XXC', 'N5QZD', 'K2ZQE', 'W9XQF', 'N6QXG', 'K3ZXH', 'W0XZI', 'N7QQJ', 'K4ZZK', 'W1XXL']
+const CALLS = ['K0ABC', 'W7XYZ', 'N4QQA', 'K1ZZB', 'W8XXC', 'N5QZD', 'K2ZQE', 'W9XQF', 'N6QXG', 'K3ZXH', 'W0XZI', 'N7QQJ', 'K4ZZK', 'W1XXL', 'W9XYZ', 'DL1ABC']
 const HEARD = {
-  stations: CALLS.map((call, i) => ({ call, grid: 'EM28', snr: 10 - i, lastHeardSlot: 100, heardCount: 1, presence: 'heard', worked: false, freqHz: 400 + i * 40, calling: null, country: 'United States' })),
+  stations: CALLS.map((call, i) => ({ call, grid: 'EM28', snr: 10 - i, lastHeardSlot: 100, heardCount: 1, presence: 'heard', worked: false, freqHz: 400 + i * 40, calling: i > 13 ? 'KD9TAW' : null, country: 'United States' })),
   recentDecodes: CALLS.map((from, i) => ({ from, snr: 10 - i, dtSec: 0.1, freqHz: i % 2 ? 1500 : 300 + i * 40, message: `CQ ${from} EM28`, isCq: true, directedToMe: false, worked: false, country: 'United States', tier: 'FT8', rv: 0 })),
   radio: { slot: 100 },
 }
-const WHO = [null, 'N9BNE', 'W9XYZ', 'K4ZZK']
+const WHO = [null, 'N9BNE', 'W9XYZ', 'DL1ABC', 'K4ZZK']
+const WORKED = WHO.slice(1, 4)
 const SEEN = Object.fromEntries(['tempo-onboarded', 'nexus.features.wizardSeen', 'nexus.shell.welcomeSeen', 'nexus.shell.movedSeen', 'nexus.shell.lookSeen', 'nexus.shell.zoomResetDone',
   'nexus-layout-offered', 'nexus.shell.osnSeen', 'nexus.firstRunDismissed'].map((k) => [k, '1']))
 const READ = `(() => { const ft = document.querySelector('main.board-frame[data-frame=ft]'), vis = (e) => !!e && !e.closest('[hidden]') && e.getBoundingClientRect().height > 0
   const box = (e) => { const q = e.getBoundingClientRect(); return [q.left, q.top, q.width, q.height].map((n) => Math.round(n * 2) / 2).join() }
   const c = [...ft.querySelectorAll('[data-widget=recall] .recall-card')].find(vis); if (!c) return null
-  const r = c.getBoundingClientRect(), row = c.querySelector('.recall-log-row')?.getBoundingClientRect(), stop = [...ft.querySelectorAll('.op-btn.stop')].find(vis), q = stop.getBoundingClientRect()
+  const r = c.getBoundingClientRect(), last = c.querySelector('.recall-last, .recall-log-row'), row = last?.getBoundingClientRect(), stop = [...ft.querySelectorAll('.op-btn.stop')].find(vis), q = stop.getBoundingClientRect()
   const lists = [...ft.querySelectorAll('.board-canvas .board-widget')].filter((e) => vis(e) && !['recall', 'guidedContact'].includes(e.dataset.widget))
   const top = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2)
-  return { line: c.classList.contains('recall-line'), h: Math.round(r.height * 2) / 2, w: Math.round(r.width), scrolled: c.scrollTop, bar: c.offsetHeight - c.clientHeight > 4, date: row ? row.bottom <= r.top + c.clientTop + c.clientHeight + 0.5 && row.top >= r.top && row.height > 0 : null, needs: row ? Math.ceil(row.bottom - r.top + c.scrollTop + r.height - c.clientHeight - c.clientTop) : null, vh: innerHeight,
+  return { line: c.classList.contains('recall-line'), h: Math.round(r.height * 2) / 2, w: Math.round(r.width), scrolled: c.scrollTop, bar: c.offsetHeight - c.clientHeight > 4, date: row ? row.bottom <= r.top + c.clientTop + c.clientHeight + 0.5 && row.top >= r.top && row.height > 0 && [...last.children].slice(0, 2).every((e) => e.getBoundingClientRect().right <= r.right && e.scrollWidth <= e.clientWidth + 1) : null,
+    says: last?.textContent ?? null, under: row ? row.top >= c.querySelector('.recall-name-row').getBoundingClientRect().bottom - 0.5 && row.bottom <= c.querySelector('.recall-where').getBoundingClientRect().top + 0.5 : null, geo: !!c.querySelector('.recall-geo'), calling: !!c.querySelector('.recall-calling'), needs: row ? Math.ceil(row.bottom - r.top + c.scrollTop + r.height - c.clientHeight - c.clientTop) : null, vh: innerHeight,
     lists: Object.fromEntries(lists.map((e) => [e.dataset.widget, box(e)])), low: lists.filter((e) => e.getBoundingClientRect().height + 1 < parseFloat(getComputedStyle(e).minHeight || 0)).map((e) => e.dataset.widget),
     column: (() => { const l = c.closest('.board-cell'); return l.scrollHeight - l.clientHeight })(),
     frame: { stop: box(stop), tune: box([...ft.querySelectorAll('.op-btn.tune')].find(vis)), strip: box([...ft.children].find((k) => k.contains(stop))), dock: box(ft.lastElementChild) }, stopTop: stop.contains(top),
@@ -75,6 +81,7 @@ async function open(size, name, { text = 'normal', own = null } = {}) {
   p.read = () => app.settle(p, READ, 60)
   await p.drawn()
   p.about = async (call) => { await p.evaluate(`globalThis.__push({ qso: ${call ? JSON.stringify({ dxcall: call, dxgrid: null, state: 'report', txNow: null }) : 'null'} })`); await sleep(700); return p.read() }
+  p.speak = async (locale) => { await p.evaluate(`import('/src/i18n/index.ts').then((m) => { m.setLocale(${JSON.stringify(locale)}); return m.getLocale() })`); await sleep(120) }
   p.mouse = (type, x, y, more = {}) => p.call('Input.dispatchMouseEvent', { type, x, y, ...more })
   p.at = (expr) => p.evaluate(`(() => { const e = ${expr}; if (!e) return null; const q = e.getBoundingClientRect(); return { x: q.left + q.width / 2, y: q.top + q.height / 2 } })()`)
   p.click = async (expr) => { const at = await p.at(expr); if (!at) throw new Error(`nothing to press: ${expr}`); await p.mouse('mouseMoved', at.x, at.y); for (const type of ['mousePressed', 'mouseReleased']) await p.mouse(type, at.x, at.y, { button: 'left', clickCount: 1 }); await sleep(350) }
@@ -93,6 +100,7 @@ async function everybody(p) {
 try {
   const first = await open(FHD)
   boards = await first.evaluate(`import('/src/features/widgets/ft/ftBoards.tsx').then((m) => JSON.parse(JSON.stringify({ Classic: m.FT_CLASSIC_BOARD, Roster: m.FT_ROSTER_BOARD, Guided: m.FT_GUIDED_BOARD })))`)
+  const LOCALES = await first.evaluate(`import('/src/i18n/index.ts').then((m) => m.availableLocales())`)
   await first.close()
   // (The stock Roster board's card is put on by the screen, over Band Activity: here it is on the board itself.)
   const col = (x, ...ks) => ({ x, y: 0, w: 1, h: 1, items: ks.map((k) => ({ key: k, widget: k })) })
@@ -106,9 +114,21 @@ try {
     const { all, still, moved } = await everybody(p)
     const [idle, ...some] = all
     say(!idle.dialog && idle.stopTop, `${tag}: drawn, nothing over it, Stop TX on top`)
-    say(some.every((m) => m.scrolled === 0) && (idle.line ? name === 'Roster' && size === FLOOR : some[0].date === true && some[1].date === true && some[2].date === null), `${tag}: ${idle.line ? 'the one-line card' : `the last contact's row is whole in the card as it comes (${idle.h} px tall, ${idle.w} wide; the row needs ${some.map((m) => m.needs ?? 0)})`}`)
+    say(some.every((m) => m.scrolled === 0) && (idle.line ? name === 'Roster' && size === FLOOR : some.slice(0, 3).every((m) => m.date === true) && some[3].date === null), `${tag}: ${idle.line ? 'the one-line card' : `the last contact's date is whole in the card as it comes (${idle.h} px tall, ${idle.w} wide; it needs ${some.map((m) => m.needs ?? 0)})`}`)
+    if (!idle.line) {
+      say(some.slice(0, 3).every((m) => m.under && /^\d\d [A-Z][a-z]{2} \d\d20m FT8/.test(m.says)) && some[3].says === null, `${tag}: it says "${some[0].says}", under the name and over the place; a station new to the log has no such line`)
+      say(some.every((m) => m.geo) && some[1].calling && some[2].calling, `${tag}: each card has its bearing, and two say whom they are calling`)
+      const cut = []
+      for (const call of WORKED) {
+        await p.about(call)
+        for (const locale of LOCALES) { await p.speak(locale); const m = await p.read(); if (!m.date || !m.under || m.scrolled) cut.push(`${call} ${locale} needs ${m.needs} of ${m.h}`) }
+        await p.speak('en')
+      }
+      say(LOCALES.length === 9 && cut.length === 0, `${tag}: whole in the nine languages${cut.length ? `: ${cut.length} cut, ${cut[0]}` : ''}`)
+    }
+    if (name === 'Classic' && size === FLOOR && text === 'normal') { const h = Number(idle.lists.stations.split(',')[3]); say(h >= 160, `${tag}: Stations keeps ${h} px`) }
     say(some.every((m) => !m.bar), `${tag}: no sideways scrollbar in the card`)
-    say(still && moved.length === 0, `${tag}: one height for nobody and three stations, no list moved${still ? '' : `: ${all.map((m) => m.h)} px`}${moved.length ? `: ${moved[0]}` : ''}`)
+    say(still && moved.length === 0, `${tag}: one height for nobody and four stations, no list moved${still ? '' : `: ${all.map((m) => m.h)} px`}${moved.length ? `: ${moved[0]}` : ''}`)
     say(idle.low.length === 0, `${tag}: no list under its least height${idle.low.length ? `: ${idle.low}` : ''} (its column scrolls ${idle.column} px)`)
     if (process.env.CARDHEIGHT_SHOTS) { await p.about('N9BNE'); const { data } = await p.call('Page.captureScreenshot', { format: 'png' }); await writeFile(join(process.env.CARDHEIGHT_SHOTS, `card-${name}-${size.w}x${size.h}-${text}.png`), Buffer.from(data, 'base64')) }
     if (name === 'Classic' && text === 'normal' && size === FLOOR) {
