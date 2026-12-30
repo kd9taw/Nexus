@@ -186,7 +186,8 @@ impl DecodeType {
 /// A signal recovered by [`decode_frame`].
 #[derive(Debug, Clone)]
 pub struct Decode {
-    /// Decoded message text. At most 22 characters — see the module docs.
+    /// Decoded message text. At most 22 characters — see the module docs. Empty only from
+    /// [`decode_frame_vhf`]: a signal seen and not decoded.
     pub message: String,
     /// Sync correlation metric.
     pub sync: f32,
@@ -232,6 +233,56 @@ pub fn decode_frame(
     hisgrid: &str,
     nfqso: i32,
 ) -> Vec<Decode> {
+    let calls = [mycall, hiscall, hisgrid];
+    run(iwave, submode, nfa, nfb, ndepth, calls, nfqso, None)
+}
+
+/// WSJT-X's VHF way of decoding, the one its setting "Enable VHF and submode features" turns on
+/// and moonbounce uses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Vhf {
+    /// F Tol (Hz): one signal is looked for this far either side of the Rx marker. 1000 searches
+    /// all of `nfa..=nfb`.
+    pub ftol_hz: i32,
+    /// Sync (dB): a signal below it is a row without text.
+    pub sync: i32,
+}
+
+/// Decode one 60 s period the VHF way ([`Vhf`]): the strongest signal within F Tol of `nfqso`
+/// and the next one once that is taken away, `OOO` after its message when the station sends the report by inverted sync tones, and the
+/// short messages `RO`, `RRR` and `73`. [`Decode::message`] is empty for a signal seen and not
+/// decoded. As WSJT-X, the depth changes nothing here.
+///
+/// # Panics
+/// As [`decode_frame`].
+#[allow(clippy::too_many_arguments)]
+pub fn decode_frame_vhf(
+    iwave: &[i16],
+    submode: u8,
+    nfa: i32,
+    nfb: i32,
+    ndepth: i32,
+    mycall: &str,
+    hiscall: &str,
+    hisgrid: &str,
+    nfqso: i32,
+    vhf: Vhf,
+) -> Vec<Decode> {
+    let calls = [mycall, hiscall, hisgrid];
+    run(iwave, submode, nfa, nfb, ndepth, calls, nfqso, Some(vhf))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run(
+    iwave: &[i16],
+    submode: u8,
+    nfa: i32,
+    nfb: i32,
+    ndepth: i32,
+    [mycall, hiscall, hisgrid]: [&str; 3],
+    nfqso: i32,
+    vhf: Option<Vhf>,
+) -> Vec<Decode> {
     assert!(
         submode < NSUBMODES,
         "JT65 submode {submode} out of range (0..={} for A..C)",
@@ -260,6 +311,9 @@ pub fn decode_frame(
                 hisc.as_ptr(),
                 hisg.as_ptr(),
                 nfqso,
+                i32::from(vhf.is_some()),
+                vhf.map_or(0, |v| v.ftol_hz),
+                vhf.map_or(0, |v| v.sync),
                 out.as_mut_ptr(),
                 out.len() as i32,
             )

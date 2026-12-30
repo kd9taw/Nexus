@@ -228,6 +228,24 @@ station sees it, the shift of its signal, and until when you both see the Moon. 
 point at one for your own time too. The panel only shows the figures: tune for the Doppler shift by
 hand. On any other board, tick **Moon** in **⊞ Panels**.
 
+**Decoding JT65 off the Moon.** Turn on **VHF and submode features** in Settings ▸ Weak signal ▸
+JT65, as you would in WSJT-X. Then **Submode**, **F Tol** and **Sync** stand under **More**:
+
+- Put the Rx marker where you expect the station. **F Tol** is how far to either side JT65 looks: at
+  50, a station 120 Hz away is not found, at 200 it is, and at 1000 the whole passband is searched.
+- **Sync** is how strong a signal must be for JT65 to try to read it. A signal below it, or one it
+  tried and could not read, is a row with no text.
+- **OOO** after a message is the report. **RO**, **RRR** and **73** are the short messages that follow
+  it, and they carry no callsigns. Nexus only shows them: it starts nothing, changes no Tx message and
+  logs nothing because of one. You go on by hand, with the ordinary messages.
+- **Submode** is the one you decode and the one you send, so set what the other station uses.
+
+**Q65** looks within its F Tol with the switch on, and finds a weak station more easily once you have
+its call and grid in the contact. It does not read signals off the Moon yet: they arrive 2.5 s late,
+and Q65 finds one up to about 1 s late. Work moonbounce in JT65.
+
+Turn the switch off again for JT65 on HF, where you want every station in the passband.
+
 **Boards.** **Boards ▾** lists this screen's factory boards — **Classic**, **Roster**,
 **EME** and **Simple** (Band Activity and Rx Frequency only) — and any of your own, with a tick on the one
 in use. Under the list it can duplicate a board, make a blank one, rename, tag, delete, export

@@ -36,13 +36,21 @@
 !   nor invokes KVASD. See NOTICE: the ftrsd RS codec is Phil Karn's, under a
 !   separate and explicitly stated GPL grant.
 !
-! RX-ONLY, DELIBERATELY. There is no JT65 encode or gen_wave here. The Rust
-! ModeKind reports `Capabilities { tx: false }` so modes::tx_mode() refuses the
-! transmit path.
+! TWO WAYS OF DECODING, chosen by the caller (`nvhf`), as WSJT-X's setting "Enable VHF
+! and submode features" chooses them (mainwindow.cpp:5497, `nexp_decode += 64`):
+!
+!   * nvhf = 0, the ordinary way: every signal in nfa..nfb.
+!   * nvhf = 1, the VHF way, the one moonbounce uses: ONE weak signal within `ntol` of
+!     nfqso (jt65_decode.f90:154), the short messages RO, RRR and 73, OOO after a message
+!     whose sync tones are inverted, and a row without text below the Sync threshold.
+!     Averaging and deep search stay off, as WSJT-X starts.
+!
+! TRANSMIT. jt65_encode_msg below makes the tones; the Rust crate `jt65` makes the wave.
 
 module jt65_cabi
   use iso_c_binding
   use jt65_decode, only: jt65_decoder
+  use jt65_mod, only: jt65_width => width
   implicit none
 
   integer, parameter :: JT65_NMAX    = 60 * 12000   ! 720000 — the buffer contract
@@ -78,6 +86,8 @@ module jt65_cabi
 
   type(jt65_result_rec), save :: gj_results(JT65_MAXDEC)
   integer,               save :: gj_count = 0
+  logical,               save :: gj_vhf = .false.   ! the decode under way is the VHF way
+  character(len=22),     save :: gj_decoded(JT65_MAXDEC)   ! gj_results' texts as decoded
 
 contains
 
@@ -85,14 +95,18 @@ contains
   ! jt65_collect_cb : collector matching the jt65_decode_callback interface
   !                   (jt65_decode.f90:12-30).
   !
-  ! JT65's callback is the widest in this tree — 13 values. Four are dropped:
+  ! JT65's callback is the widest in this tree — 13 values. Three are dropped:
   !   drift  Hz/min frequency drift. Genuinely useful for EME and worth surfacing
   !          one day, but the shared 64-byte record has two spare int slots and
   !          ft/qual answer the more important question (how the decode was
   !          obtained and how much to trust it).
-  !   nflip  whether the sync vector was inverted; an internal detail.
   !   width  fitted signal width; diagnostic.
-  !   nsmo / nsum / minsync  echoes of what we passed in.
+  !   nsmo / nsum  how the decode was smoothed and averaged; diagnostic.
+  !
+  ! `nflip` and `minsync` make the text the operator reads, on the VHF way only, as
+  ! WSJT-X's own callback does (decoder.f90:1512-1547): a row whose sync is below the
+  ! Sync threshold has no text, and inverted sync tones are the report OOO, written
+  ! after the message.
   !-------------------------------------------------------------------------
   subroutine jt65_collect_cb(this, sync, snr, dt, freq, drift, nflip, width, &
        decoded, ft, qual, nsmo, nsum, minsync)
@@ -111,16 +125,59 @@ contains
     integer,           intent(in) :: nsum
     integer,           intent(in) :: minsync
 
+    character(len=22) :: text
+    integer           :: i
+
     if (gj_count >= JT65_MAXDEC) return
+    text = decoded
+    if (gj_vhf) then
+       ! The second pass says nothing twice (jt65_decode.f90:314-320).
+       if (any(gj_decoded(1:gj_count) == decoded)) return
+       if (ft == 0 .and. minsync >= 0 .and. int(sync) < minsync) then
+          text = ' '
+       else if (nflip == -1 .and. sync >= max(0.0, float(minsync)) .and. text /= ' ') then
+          i = min(len_trim(text), 18)
+          text(i+2:i+4) = 'OOO'
+       end if
+    end if
     gj_count = gj_count + 1
+    gj_decoded(gj_count) = decoded
     gj_results(gj_count)%sync    = sync
     gj_results(gj_count)%snr     = snr
     gj_results(gj_count)%dt      = dt
     gj_results(gj_count)%freq    = real(freq)
-    gj_results(gj_count)%message = decoded
+    gj_results(gj_count)%message = text
     gj_results(gj_count)%ft      = ft
     gj_results(gj_count)%qual    = qual
   end subroutine jt65_collect_cb
+
+  !-------------------------------------------------------------------------
+  ! peak_height : the highest line of the average spectrum the VHF way measures a signal's
+  !               width on (jt65_decode.f90:160-166), over the noise.
+  !
+  ! lorentzian.f90:68-69 steps that height by 0.1 until its fit changes. Over silence the
+  ! fit never changes, and from 2**21 up a REAL plus 0.1 is the same REAL: both step for
+  ! ever, and the decoder with them. A line is that high where over 28% of the minute is
+  ! silent or 60 dB below the rest: the first minute after a start, or a gain turned up half
+  ! way through one.
+  !-------------------------------------------------------------------------
+  real function peak_height(dd, nfa, nfb, nfqso, ntol)
+    real,    intent(in) :: dd(JT65_NMAX)
+    integer, intent(in) :: nfa, nfb, nfqso, ntol
+    integer, parameter :: NSZ = 3413               ! symspec65's own
+    real,    parameter :: DF = 12000.0/8192.0
+    real    :: savg(NSZ)
+    integer :: ia, ib, nqsym
+
+    call symspec65(dd, JT65_NPTS, nqsym, savg)
+    ia = nfa
+    ib = nfb
+    if (ntol < 1000) then
+       ia = max(200, nfqso - ntol)
+       ib = min(4000, nfqso + ntol)
+    end if
+    peak_height = maxval(savg(max(1, nint((ia-100)/DF)):min(NSZ, nint((ib+100)/DF))))
+  end function peak_height
 
   !-------------------------------------------------------------------------
   ! jt65_decode_frame : decode EVERY JT65 signal in one 60 s T/R period.
@@ -133,7 +190,12 @@ contains
   !   ndepth     : 1..3. Also sets the Reed-Solomon trial budget; see below.
   !   mycall/hiscall : NUL/space-terminated callsigns for AP (may be empty)
   !   hisgrid    : NUL/space-terminated 6-char grid for AP (may be empty)
-  !   nfqso      : QSO/RX audio freq (Hz). 0 / out of band => band centre.
+  !   nfqso      : QSO/RX audio freq (Hz). 0 / out of band => band centre. The VHF
+  !                way takes it as it is, as WSJT-X does.
+  !   nvhf       : 1 = the VHF way (see the banner), 0 = the ordinary way, which
+  !                reads neither of the next two.
+  !   ntol_in    : F Tol (Hz) either side of nfqso; 1000 searches nfa..nfb.
+  !   minsync_in : Sync threshold (dB).
   !   out        : caller array of jt65_decode_t (capacity max_out)
   !   max_out    : capacity of out
   !
@@ -143,11 +205,12 @@ contains
   ! decoder keeps SAVE state besides. Classified in modem-state-manifest.toml.
   !-------------------------------------------------------------------------
   function jt65_decode_frame(iwave, nsubmode, nfa, nfb, ndepth, mycall, &
-       hiscall, hisgrid, nfqso_in, out, max_out) result(ndec) &
-       bind(C, name="jt65_decode_frame")
+       hiscall, hisgrid, nfqso_in, nvhf, ntol_in, minsync_in, out, max_out) &
+       result(ndec) bind(C, name="jt65_decode_frame")
     integer(c_int16_t),     intent(in)  :: iwave(JT65_NMAX)
     integer(c_int), value,  intent(in)  :: nsubmode, nfa, nfb, ndepth
     integer(c_int), value,  intent(in)  :: nfqso_in, max_out
+    integer(c_int), value,  intent(in)  :: nvhf, ntol_in, minsync_in
     character(kind=c_char), intent(in)  :: mycall(*)
     character(kind=c_char), intent(in)  :: hiscall(*)
     character(kind=c_char), intent(in)  :: hisgrid(*)
@@ -160,10 +223,10 @@ contains
     real, allocatable  :: dd(:)
     character(len=12)  :: mycall_f, hiscall_f
     character(len=6)   :: hisgrid_f
-    integer            :: nfqso, ndepth_l, i, j, n, ncopy
+    integer            :: nfqso, ndepth_l, i, j, n, ncopy, ipass
     integer            :: nutc, ntol, minsync, n2pass, ntrials, naggressive
     integer            :: nexp_decode, nqso_progress
-    real               :: emedelay
+    real               :: emedelay, peak
     logical            :: newdat, nagain, nrobust, clearave, ljt65apon
 
     ndec = 0
@@ -175,6 +238,7 @@ contains
     end if
 
     gj_count = 0
+    gj_vhf = nvhf /= 0
     allocate(dd(JT65_NMAX))
     ! Upstream does exactly this widening at decoder.f90:1328
     ! (`dd(1:npts65)=id2(1:npts65)`); the tail beyond JT65_NPTS is never read but
@@ -238,12 +302,48 @@ contains
        ntrials = 10000
     end select
 
+    ! The VHF way, with the values WSJT-X 3.0.2 starts with. The depth chooses nothing
+    ! here: jt65_decode.f90:105-107 takes its passes and trials from n2pass and ntrials.
+    !   ntrials 1000     — "Random erasure patterns" at its default 6 (decoder.f90:140-142).
+    !   n2pass 1         — WSJT-X's two passes are made here, one call each, so that the
+    !            spectrum of the second can be looked at too (peak_height).
+    !   ljt65apon .false. — "Enable AP for JT65" starts off (mainwindow.cpp:1997). The
+    !            calls and grid ride along for the day AP or deep search is asked for.
+    if (gj_vhf) then
+       nexp_decode = 64
+       nfqso       = nfqso_in
+       ntol        = ntol_in
+       minsync     = minsync_in
+       n2pass      = 1
+       ntrials     = 1000
+       ljt65apon   = .false.
+    end if
+
     decoder%callback => jt65_collect_cb
-    call decoder%decode(jt65_collect_cb, dd, JT65_NPTS, newdat, nutc,       &
-         nfa, nfb, nfqso, ntol, nsubmode, minsync, nagain, n2pass, nrobust, &
-         ntrials, naggressive, ndepth_l, emedelay, clearave, mycall_f,      &
-         hiscall_f, hisgrid_f, nexp_decode, nqso_progress, ljt65apon)
+    do ipass = 1, merge(2, 1, gj_vhf)
+       if (gj_vhf) then
+          ! Not where the width cannot be measured. WSJT-X leaves out only a minute that
+          ! starts silent (decoder.f90:92-93).
+          peak = peak_height(dd, nfa, nfb, nfqso, ntol)
+          if (.not. (peak > 0.0 .and. peak < 1.0e6)) exit
+       end if
+       call decoder%decode(jt65_collect_cb, dd, JT65_NPTS, newdat, nutc,       &
+            nfa, nfb, nfqso, ntol, nsubmode, minsync, nagain, n2pass, nrobust, &
+            ntrials, naggressive, ndepth_l, emedelay, clearave, mycall_f,      &
+            hiscall_f, hisgrid_f, nexp_decode, nqso_progress, ljt65apon)
+       ! What the first pass found is taken away (jt65_decode.f90:307-311), so that the
+       ! second finds a weak station beside a strong one.
+       if (gj_vhf .and. ipass == 1) then
+          do i = 1, gj_count
+             call subtract65(dd, JT65_NPTS, gj_results(i)%freq, gj_results(i)%dt + 1.0)
+          end do
+       end if
+    end do
     deallocate(dd)
+    ! Only the VHF way measures a signal's width, and the ordinary way reads it for
+    ! submodes B and C (decode65a.f90:95), where it has always been 0. Put it back, or a
+    ! decode the ordinary way would depend on the last one the VHF way.
+    if (gj_vhf) jt65_width = 0.0
 
     ncopy = min(gj_count, max_out)
     do i = 1, ncopy

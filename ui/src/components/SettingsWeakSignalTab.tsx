@@ -17,6 +17,7 @@ interface SettingsWeakSignalTabProps {
   tab: SettingsTabId
   form: Settings
   updateNum: (key: FieldKey, value: number) => void
+  updateBool: (key: FieldKey, value: boolean) => void
   locked: (key: FieldKey) => boolean
   setAtStation: (key: FieldKey) => JSX.Element | null
 }
@@ -27,6 +28,7 @@ export function SettingsWeakSignalTab({
   tab,
   form,
   updateNum,
+  updateBool,
   locked,
   setAtStation,
 }: SettingsWeakSignalTabProps) {
@@ -38,7 +40,8 @@ export function SettingsWeakSignalTab({
           <SettingsSection id="weak-signal" {...fold('weak-signal')} {...cards('weak-signal')}>
             <legend>{t('settings.weakSignal.legend')}</legend>
             <div className="settings-subsections">
-          {/* ---- JT65: submode only. One fixed 60 s period, unlike the others. ---- */}
+          {/* ---- JT65: its submode, and the moonbounce way of decoding, which is Q65's too. One fixed
+              60 s period, unlike the others. ---- */}
           {tab === 'weaksignal' && (
           <SettingsSection id="jt65" {...fold('jt65')}>
             <legend>{t('settings.jt65.legend')}</legend>
@@ -57,6 +60,21 @@ export function SettingsWeakSignalTab({
                   <option value="2">{t('settings.jt65.submode.c')}</option>
                 </select>
                 <Help k="settings.jt65.submode.hint" />
+              </SettingsField>
+              <SettingsField as="div">
+                <label className="settings-toggle">
+                  <span className="settings-label">{t('settings.jt65.vhf.label')}</span>
+                  <button disabled={locked('vhfFeatures')}
+                    type="button"
+                    role="switch"
+                    aria-checked={!!form.vhfFeatures}
+                    className={`toggle${form.vhfFeatures ? ' on' : ''}`}
+                    onClick={() => updateBool('vhfFeatures', !form.vhfFeatures)}
+                  >
+                    <span className="toggle-knob" />
+                  </button>
+                </label>
+                <Help k="settings.jt65.vhf.hint" />
               </SettingsField>
             </div>
             <Help k="settings.jt65.hint" />

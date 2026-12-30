@@ -77,6 +77,21 @@ pub struct DecodeRequest<'a> {
     /// FT8 full pass, or `None` for the standard decoder. Read only by FT8 on the authoritative
     /// full pass (`a7_final`, not `partial`); every other pass and mode ignores it.
     pub jtdx: Option<&'a crate::JtdxRequest>,
+    /// Decode JT65 or Q65 with WSJT-X's "VHF and submode features" on ([`EmeRequest`]), or `None`
+    /// for the ordinary way. Read by [`SignalSource::decode_streaming`]; every other mode ignores it.
+    pub eme: Option<&'a EmeRequest>,
+}
+
+/// What WSJT-X's setting "Enable VHF and submode features" adds to a JT65 or Q65 decode, the way
+/// moonbounce is worked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EmeRequest {
+    /// F Tol (Hz) either side of the Rx marker ([`DecodeRequest::nfqso`]).
+    pub ftol_hz: i32,
+    /// JT65's Sync (dB): a signal below it is a row without text. Q65 has none.
+    pub sync: i32,
+    /// The grid of the station worked (`""` if unknown), beside [`DecodeRequest::hiscall`].
+    pub hisgrid: String,
 }
 
 impl<'a> DecodeRequest<'a> {
@@ -98,6 +113,7 @@ impl<'a> DecodeRequest<'a> {
             activity: false,   // stock WSJT-X: no Special Operating Activity
             partial: false,    // full frame
             jtdx: None,        // the standard decoder
+            eme: None,         // stock WSJT-X: VHF and submode features off
         }
     }
 }
@@ -304,6 +320,12 @@ impl SignalSource for NativeSource {
             }
         }
         let kind = self.mode.kind();
+        if let Some(mut decs) = req.eme.and_then(|eme| self.mode.decode_frame_eme(req, eme)) {
+            for d in &mut decs {
+                d.mode = Some(kind);
+            }
+            return decs;
+        }
         // The JTDX-style decoder runs the authoritative full pass when the request asks for it
         // and the mode has one (FT8); the early pass and the F6 re-decode stay the standard
         // decoder, as WSJT-X runs them ([`Mode::decode_frame_var`]).

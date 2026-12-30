@@ -19,6 +19,7 @@ export const SETTINGS_KEYS = [
   'fst4PeriodS',
   'msk144PeriodS',
   'jt65Submode',
+  'vhfFeatures',
   'q65Submode',
   'js8Speed',
   'js8RxSpeeds',
@@ -447,6 +448,8 @@ export const NEWER_SETTINGS = {
   // …and one that predates where a repeater's shift came from keeps it on every band, as one set by hand.
   rptrMemoryMhz: 0,
   rptrLeft: [],
+  // …and one that predates the moonbounce way of decoding JT65 and Q65 decodes them the ordinary way: off.
+  vhfFeatures: false,
 } as const
 /** The per-radio withheld list, mirroring Rust RADIO_WITHHELD_KEYS. Empty today by design: it
  *  exists so the first per-radio credential has somewhere to go that is not the wire, and so the
@@ -508,6 +511,7 @@ export const SETTINGS_SHAPES = {
   "fst4PeriodS": "number",
   "msk144PeriodS": "number",
   "jt65Submode": "number",
+  "vhfFeatures": "boolean",
   "q65Submode": "number",
   "js8Speed": "number",
   "js8RxSpeeds": "number",

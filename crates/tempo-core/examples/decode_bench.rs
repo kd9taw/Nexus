@@ -503,5 +503,6 @@ fn req_for<'a>(
         activity: false,
         partial,
         jtdx: None,
+        eme: None,
     }
 }

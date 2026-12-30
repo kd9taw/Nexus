@@ -1483,6 +1483,12 @@ pub struct Settings {
     /// as the default ([`crate::engine::Engine::msk144_ftol_hz`]).
     #[serde(default = "default_msk144_ftol_hz")]
     pub msk144_ftol_hz: u32,
+    /// WSJT-X's "Enable VHF and submode features" (`VHFUHF`, off at first: WSJT-X 3.0.2
+    /// `Configuration.cpp:2629`), the way moonbounce is worked: JT65 is decoded with WSJT-X's VHF
+    /// flag, JT65 and Q65 with the F Tol and Sync below, and the FT screen shows them. Off, both
+    /// decode as they always have, on every band. Receive only.
+    #[serde(default)]
+    pub vhf_features: bool,
     /// JT65's and Q65's F Tol in Hz, kept per mode as WSJT-X keeps them (`Ftol_JT65`, `Ftol_Q65`,
     /// default 50: WSJT-X 3.0.2 `widgets/mainwindow.cpp:1758`, `:1764`), and JT65's Sync threshold
     /// (`MinSync`, default 0, -1 to 10: `:1883` and `mainwindow.ui`). The FT screen's More holds
@@ -7889,6 +7895,7 @@ impl Default for Settings {
             fst4_period_s: default_fst4_period_s(),
             msk144_period_s: default_msk144_period_s(),
             msk144_ftol_hz: default_msk144_ftol_hz(),
+            vhf_features: false,
             jt65_ftol_hz: default_eme_ftol_hz(),
             q65_ftol_hz: default_eme_ftol_hz(),
             jt65_sync: 0,

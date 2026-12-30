@@ -46537,6 +46537,7 @@ mod tests {
             activity: true,
             partial: false,
             jtdx: None,
+            eme: None,
         };
         NativeSource::from_kind(kind)
             .decode_a7(&req, false)

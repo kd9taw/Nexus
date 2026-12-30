@@ -1917,6 +1917,12 @@ opens it.
   spacing is the only choice. A is what you want on HF; EME operators move up to
   B or C as Doppler spread on the higher bands smears the tones. Both stations
   must use the same submode."
+- **VHF and submode features (JT65 and Q65)** — off by default. For moonbounce, as in WSJT-X. On,
+  JT65 looks for one weak station within **F Tol** of your Rx marker, shows **OOO** after a message
+  sent with the report and reads the short messages **RO**, **RRR** and **73**; Q65 looks within its
+  F Tol, but does not read signals off the Moon yet (they come 2.5 s late); and **Submode**, **F Tol** and **Sync** appear under **More** on the FT screen. Off, JT65
+  decodes every station in the passband, which is what you want on HF. It changes what you receive;
+  the short messages are answered with ordinary ones.
 
 For the Moon's place and Doppler shift, see the EME board in [Operate — FT8/FT4 digital](operate-digital.md).
 

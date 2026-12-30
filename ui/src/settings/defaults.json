@@ -553,6 +553,7 @@
   "txWatchdogMin": 6,
   "unassistedMode": false,
   "units": "auto",
+  "vhfFeatures": false,
   "voiceMessages": [
     {
       "file": "",

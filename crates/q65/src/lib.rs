@@ -257,6 +257,70 @@ pub fn decode_frame(
     nqso_progress: i32,
     nfqso: i32,
 ) -> Vec<Decode> {
+    let calls = [mycall, hiscall, hisgrid];
+    run(
+        iwave,
+        period_s,
+        submode,
+        nfa,
+        nfb,
+        ndepth,
+        calls,
+        nqso_progress,
+        nfqso,
+        0,
+    )
+}
+
+/// [`decode_frame`] with the operator's F Tol (`ftol_hz` either side of `nfqso`), decoded as
+/// WSJT-X's own first call is: at `nfqso` it also tries the list of messages the two calls and
+/// the grid allow (`nqd=1`).
+///
+/// # Panics
+/// As [`decode_frame`].
+#[allow(clippy::too_many_arguments)]
+pub fn decode_frame_ftol(
+    iwave: &[i16],
+    period_s: u16,
+    submode: u8,
+    nfa: i32,
+    nfb: i32,
+    ndepth: i32,
+    mycall: &str,
+    hiscall: &str,
+    hisgrid: &str,
+    nqso_progress: i32,
+    nfqso: i32,
+    ftol_hz: i32,
+) -> Vec<Decode> {
+    let calls = [mycall, hiscall, hisgrid];
+    run(
+        iwave,
+        period_s,
+        submode,
+        nfa,
+        nfb,
+        ndepth,
+        calls,
+        nqso_progress,
+        nfqso,
+        ftol_hz,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run(
+    iwave: &[i16],
+    period_s: u16,
+    submode: u8,
+    nfa: i32,
+    nfb: i32,
+    ndepth: i32,
+    [mycall, hiscall, hisgrid]: [&str; 3],
+    nqso_progress: i32,
+    nfqso: i32,
+    ntol: i32,
+) -> Vec<Decode> {
     assert!(
         period_supported(period_s),
         "Q65 period {period_s}s is not supported (must be one of {PERIODS:?})"
@@ -292,6 +356,7 @@ pub fn decode_frame(
                 hisg.as_ptr(),
                 nqso_progress,
                 nfqso,
+                ntol,
                 out.as_mut_ptr(),
                 out.len() as i32,
             )
