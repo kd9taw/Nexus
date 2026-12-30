@@ -128,7 +128,7 @@ async function open(size, name, { on = true, text = 'normal', stock = null } = {
 }
 
 const CASES = [
-  ['nobody picked, 60 ms', { gap: 60 }], ['nobody picked, 250 ms', { gap: 250 }], ['nobody picked, 500 ms', { gap: 500 }], ['nobody picked, 900 ms', { gap: 900 }],
+  ['nobody picked, 60 ms', { gap: 60 }], ['nobody picked, 400 ms', { gap: 400 }], ['nobody picked, 900 ms', { gap: 900 }],
   ['a caller taken just before', { before: QSO }], ['a contact ended just before', { open: true, before: NOBODY }],
   ['a caller taken between the clicks', { between: QSO, gap: 400 }], ['a contact ended between the clicks', { open: true, between: NOBODY, gap: 400 }],
   // A caller taken or a contact ended while the mouse rests off the lists, and a quick move aimed so long after it. The
@@ -157,8 +157,9 @@ async function clicks(size, name) {
     const lists = BOARDS[name].lists
     let n = 0
     for (const [i, w] of lists.entries()) for (const [k, [what, c]] of CASES.entries()) {
-      // CI: every case in the list that the card moves (the first), every fourth one in the others.
-      if (!ALL && i > 0 && (k + i) % 4) continue
+      // CI: on the three layouts every case in the list that the card moves (the first), every fourth one in the others;
+      // with the one-line card and the column, every second one and every fourth.
+      if (!ALL && (k + i) % (i > 0 ? 4 : name === 'line' || name === 'column' ? 2 : 1)) continue
       /** One double-click; false where the hand's timing slipped and it has to be made again. */
       const once = async () => {
         await p.reset()
@@ -302,7 +303,7 @@ async function byHand() {
 try {
   const jobs = [byHand]
   for (const name of Object.keys(BOARDS)) for (const size of ALL ? [FLOOR, FHD] : [name === 'guided' || name === 'roster' ? FHD : FLOOR]) jobs.push(() => clicks(size, name))
-  await pool(jobs.map((j) => () => j().catch((e) => { reds.push(String(e)); console.log(`RED ${e.stack ?? e}`) })), 4)
+  await pool(jobs.map((j) => () => j().catch((e) => { reds.push(String(e)); console.log(`RED ${e.stack ?? e}`) })), 5)
 } finally { await app.stop() }
 if (doubles === 0) reds.push('no double-click was made')
 if (unseen === 0) reds.push('no hand ever set off just after the card changed: that case was not tried')

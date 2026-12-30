@@ -179,9 +179,11 @@ describe('never under the mouse', () => {
   it('a change taken back leaves every list scrolled as it was', () => {
     show(STACK())
     const list = frameOf('stations').querySelector<HTMLElement>('[data-row]')!
-    // A list that loses its scroll as it changes size, as a browser's does.
+    // A list that loses its scroll as it is laid out at another size, as a browser's does.
     let at = 40
-    Object.defineProperty(list, 'scrollTop', { get: () => (drawn() ? (at = 0) : at), set: (v: number) => (at = v) })
+    const place = list.getBoundingClientRect.bind(list)
+    list.getBoundingClientRect = () => ((at = drawn() ? 0 : at), place())
+    Object.defineProperty(list, 'scrollTop', { get: () => at, set: (v: number) => (at = v) })
     over('stations')
     pick('K1ABC')
     wait(5000)
