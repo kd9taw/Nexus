@@ -1974,8 +1974,7 @@ on these tiers. Transmit still has to be armed as usual: **the schedule never ke
 tier selector. Both transmit; the difference is that only FST4 has an exchange to
 sequence, so FST4W keys on the schedule set under **Beacons** above. FST4W hashed
 callsigns show as `<...>`: the lookup table upstream fills from a file this build
-does not carry. (The fieldset's in-app note still says Nexus transmits neither;
-that text is stale — both report `tx: true`.)
+does not carry.
 
 #### Q65 — EME / VHF+ scatter
 

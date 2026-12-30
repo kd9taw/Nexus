@@ -198,7 +198,7 @@ describe('what is read without a press', () => {
     ['the last QRZ pull', 'confirmations', { qrzLastSyncUnix: 1_700_000_000 }, /^Last pull: /],
     ['N1MM packets, contest only', 'n1mm', { n1mmUpload: false }, /^An address alone sends only/],
     ['N1MM packets, all', 'n1mm', { n1mmUpload: true, n1mmAddr: '127.0.0.1:12060' }, /^Sending for every logged QSO/],
-    ['a mode Nexus does not transmit', 'fst4', {}, /transmits neither/],
+    ['whether Nexus transmits FST4 and FST4W', 'fst4', {}, /Nexus receives and transmits both/],
     // Who else may command the radio.
     ['sharing the radio, on', 'rig-sharing', { catBroker: true }, /Both programs can command the rig/],
     ['sharing the radio, off', 'rig-sharing', { catBroker: false }, /other programs cannot use the radio/],
