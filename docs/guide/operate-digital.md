@@ -234,10 +234,12 @@ JT65, as you would in WSJT-X. Then **Submode**, **F Tol** and **Sync** stand und
 - Put the Rx marker where you expect the station. **F Tol** is how far to either side JT65 looks: at
   50, a station 120 Hz away is not found, at 200 it is, and at 1000 the whole passband is searched.
 - **Sync** is how strong a signal must be for JT65 to try to read it. A signal below it, or one it
-  tried and could not read, is a row with no text.
+  tried and could not read, is a row with no text. Expect one almost every minute, on an empty band
+  too: it does not mean that a station is there.
 - **OOO** after a message is the report. **RO**, **RRR** and **73** are the short messages that follow
   it, and they carry no callsigns. Nexus only shows them: it starts nothing, changes no Tx message and
-  logs nothing because of one. You go on by hand, with the ordinary messages.
+  logs nothing because of one. You go on by hand, with the ordinary messages: after OOO, pick **Tx 3**.
+  A double-click on that row starts the contact again, at Tx 1 (Tx 2 with **Skip Tx1** on).
 - **Submode** is the one you decode and the one you send, so set what the other station uses.
 
 **Q65** looks within its F Tol with the switch on, and finds a weak station more easily once you have
