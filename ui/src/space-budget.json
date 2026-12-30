@@ -41,8 +41,8 @@
           "tailPx": 0
         },
         "1920×1080": {
-          "content": 63.5,
-          "unalloc": 7.8,
+          "content": 64.5,
+          "unalloc": 6.8,
           "top": 141,
           "bottom": 89,
           "strips": {
@@ -56,8 +56,8 @@
           "tailPx": 0
         },
         "3840×2160 @150 % maximised": {
-          "content": 76.8,
-          "unalloc": 5.5,
+          "content": 77.8,
+          "unalloc": 4.5,
           "top": 141,
           "bottom": 61,
           "strips": {
@@ -71,8 +71,8 @@
           "tailPx": 0
         },
         "3440×1440": {
-          "content": 77.6,
-          "unalloc": 5.2,
+          "content": 78.6,
+          "unalloc": 4.2,
           "top": 141,
           "bottom": 61,
           "strips": {
@@ -86,8 +86,8 @@
           "tailPx": 0
         },
         "3840×1600": {
-          "content": 79.9,
-          "unalloc": 4.7,
+          "content": 80.8,
+          "unalloc": 3.8,
           "top": 141,
           "bottom": 61,
           "strips": {
@@ -101,8 +101,8 @@
           "tailPx": 0
         },
         "3840×2160": {
-          "content": 85,
-          "unalloc": 3.6,
+          "content": 85.6,
+          "unalloc": 2.9,
           "top": 141,
           "bottom": 61,
           "strips": {
@@ -116,8 +116,8 @@
           "tailPx": 0
         },
         "5120×2160": {
-          "content": 85.1,
-          "unalloc": 3.5,
+          "content": 85.7,
+          "unalloc": 2.8,
           "top": 141,
           "bottom": 61,
           "strips": {
@@ -9833,96 +9833,96 @@
       "size": "1920×1080",
       "field": "content",
       "from": 65.8,
-      "to": 63.5,
-      "reason": "FT's callsign card starts taller on Classic, Roster and Guided, 150 px where it was 90, so that the date of the last contact with a station shows without scrolling; the operator asked for it on 2026-12-29, with a handle that sets it back as low as before. It is the same height with nobody picked, so no list moves, and then its one line of hint counts as unallocated."
+      "to": 64.5,
+      "reason": "FT's callsign card starts taller on Classic, Roster and Guided, 120 px where it was 90, so that the date, band and mode of the last contact with a station show under its name without scrolling; the operator picked it on 2026-12-30, with a handle that sets it lower again. It is the same height with nobody picked, so no list moves, and then its one line of hint counts as unallocated."
     },
     {
       "screen": "operate",
       "size": "1920×1080",
       "field": "unalloc",
       "from": 5.5,
-      "to": 7.8,
-      "reason": "FT's callsign card starts taller on Classic, Roster and Guided, 150 px where it was 90, so that the date of the last contact with a station shows without scrolling; the operator asked for it on 2026-12-29, with a handle that sets it back as low as before. It is the same height with nobody picked, so no list moves, and then its one line of hint counts as unallocated."
+      "to": 6.8,
+      "reason": "FT's callsign card starts taller on Classic, Roster and Guided, 120 px where it was 90, so that the date, band and mode of the last contact with a station show under its name without scrolling; the operator picked it on 2026-12-30, with a handle that sets it lower again. It is the same height with nobody picked, so no list moves, and then its one line of hint counts as unallocated."
     },
     {
       "screen": "operate",
       "size": "3840×2160 @150 % maximised",
       "field": "content",
       "from": 78.6,
-      "to": 76.8,
-      "reason": "FT's callsign card starts taller on Classic, Roster and Guided, 150 px where it was 90, so that the date of the last contact with a station shows without scrolling; the operator asked for it on 2026-12-29, with a handle that sets it back as low as before. It is the same height with nobody picked, so no list moves, and then its one line of hint counts as unallocated."
+      "to": 77.8,
+      "reason": "FT's callsign card starts taller on Classic, Roster and Guided, 120 px where it was 90, so that the date, band and mode of the last contact with a station show under its name without scrolling; the operator picked it on 2026-12-30, with a handle that sets it lower again. It is the same height with nobody picked, so no list moves, and then its one line of hint counts as unallocated."
     },
     {
       "screen": "operate",
       "size": "3840×2160 @150 % maximised",
       "field": "unalloc",
       "from": 3.7,
-      "to": 5.5,
-      "reason": "FT's callsign card starts taller on Classic, Roster and Guided, 150 px where it was 90, so that the date of the last contact with a station shows without scrolling; the operator asked for it on 2026-12-29, with a handle that sets it back as low as before. It is the same height with nobody picked, so no list moves, and then its one line of hint counts as unallocated."
+      "to": 4.5,
+      "reason": "FT's callsign card starts taller on Classic, Roster and Guided, 120 px where it was 90, so that the date, band and mode of the last contact with a station show under its name without scrolling; the operator picked it on 2026-12-30, with a handle that sets it lower again. It is the same height with nobody picked, so no list moves, and then its one line of hint counts as unallocated."
     },
     {
       "screen": "operate",
       "size": "3440×1440",
       "field": "content",
       "from": 79.4,
-      "to": 77.6,
-      "reason": "FT's callsign card starts taller on Classic, Roster and Guided, 150 px where it was 90, so that the date of the last contact with a station shows without scrolling; the operator asked for it on 2026-12-29, with a handle that sets it back as low as before. It is the same height with nobody picked, so no list moves, and then its one line of hint counts as unallocated."
+      "to": 78.6,
+      "reason": "FT's callsign card starts taller on Classic, Roster and Guided, 120 px where it was 90, so that the date, band and mode of the last contact with a station show under its name without scrolling; the operator picked it on 2026-12-30, with a handle that sets it lower again. It is the same height with nobody picked, so no list moves, and then its one line of hint counts as unallocated."
     },
     {
       "screen": "operate",
       "size": "3440×1440",
       "field": "unalloc",
       "from": 3.4,
-      "to": 5.2,
-      "reason": "FT's callsign card starts taller on Classic, Roster and Guided, 150 px where it was 90, so that the date of the last contact with a station shows without scrolling; the operator asked for it on 2026-12-29, with a handle that sets it back as low as before. It is the same height with nobody picked, so no list moves, and then its one line of hint counts as unallocated."
+      "to": 4.2,
+      "reason": "FT's callsign card starts taller on Classic, Roster and Guided, 120 px where it was 90, so that the date, band and mode of the last contact with a station show under its name without scrolling; the operator picked it on 2026-12-30, with a handle that sets it lower again. It is the same height with nobody picked, so no list moves, and then its one line of hint counts as unallocated."
     },
     {
       "screen": "operate",
       "size": "3840×1600",
       "field": "content",
       "from": 81.4,
-      "to": 79.9,
-      "reason": "FT's callsign card starts taller on Classic, Roster and Guided, 150 px where it was 90, so that the date of the last contact with a station shows without scrolling; the operator asked for it on 2026-12-29, with a handle that sets it back as low as before. It is the same height with nobody picked, so no list moves, and then its one line of hint counts as unallocated."
+      "to": 80.8,
+      "reason": "FT's callsign card starts taller on Classic, Roster and Guided, 120 px where it was 90, so that the date, band and mode of the last contact with a station show under its name without scrolling; the operator picked it on 2026-12-30, with a handle that sets it lower again. It is the same height with nobody picked, so no list moves, and then its one line of hint counts as unallocated."
     },
     {
       "screen": "operate",
       "size": "3840×1600",
       "field": "unalloc",
       "from": 3.1,
-      "to": 4.7,
-      "reason": "FT's callsign card starts taller on Classic, Roster and Guided, 150 px where it was 90, so that the date of the last contact with a station shows without scrolling; the operator asked for it on 2026-12-29, with a handle that sets it back as low as before. It is the same height with nobody picked, so no list moves, and then its one line of hint counts as unallocated."
+      "to": 3.8,
+      "reason": "FT's callsign card starts taller on Classic, Roster and Guided, 120 px where it was 90, so that the date, band and mode of the last contact with a station show under its name without scrolling; the operator picked it on 2026-12-30, with a handle that sets it lower again. It is the same height with nobody picked, so no list moves, and then its one line of hint counts as unallocated."
     },
     {
       "screen": "operate",
       "size": "3840×2160",
       "field": "content",
       "from": 86.1,
-      "to": 85,
-      "reason": "FT's callsign card starts taller on Classic, Roster and Guided, 150 px where it was 90, so that the date of the last contact with a station shows without scrolling; the operator asked for it on 2026-12-29, with a handle that sets it back as low as before. It is the same height with nobody picked, so no list moves, and then its one line of hint counts as unallocated."
+      "to": 85.6,
+      "reason": "FT's callsign card starts taller on Classic, Roster and Guided, 120 px where it was 90, so that the date, band and mode of the last contact with a station show under its name without scrolling; the operator picked it on 2026-12-30, with a handle that sets it lower again. It is the same height with nobody picked, so no list moves, and then its one line of hint counts as unallocated."
     },
     {
       "screen": "operate",
       "size": "3840×2160",
       "field": "unalloc",
       "from": 2.4,
-      "to": 3.6,
-      "reason": "FT's callsign card starts taller on Classic, Roster and Guided, 150 px where it was 90, so that the date of the last contact with a station shows without scrolling; the operator asked for it on 2026-12-29, with a handle that sets it back as low as before. It is the same height with nobody picked, so no list moves, and then its one line of hint counts as unallocated."
+      "to": 2.9,
+      "reason": "FT's callsign card starts taller on Classic, Roster and Guided, 120 px where it was 90, so that the date, band and mode of the last contact with a station show under its name without scrolling; the operator picked it on 2026-12-30, with a handle that sets it lower again. It is the same height with nobody picked, so no list moves, and then its one line of hint counts as unallocated."
     },
     {
       "screen": "operate",
       "size": "5120×2160",
       "field": "content",
       "from": 86.2,
-      "to": 85.1,
-      "reason": "FT's callsign card starts taller on Classic, Roster and Guided, 150 px where it was 90, so that the date of the last contact with a station shows without scrolling; the operator asked for it on 2026-12-29, with a handle that sets it back as low as before. It is the same height with nobody picked, so no list moves, and then its one line of hint counts as unallocated."
+      "to": 85.7,
+      "reason": "FT's callsign card starts taller on Classic, Roster and Guided, 120 px where it was 90, so that the date, band and mode of the last contact with a station show under its name without scrolling; the operator picked it on 2026-12-30, with a handle that sets it lower again. It is the same height with nobody picked, so no list moves, and then its one line of hint counts as unallocated."
     },
     {
       "screen": "operate",
       "size": "5120×2160",
       "field": "unalloc",
       "from": 2.3,
-      "to": 3.5,
-      "reason": "FT's callsign card starts taller on Classic, Roster and Guided, 150 px where it was 90, so that the date of the last contact with a station shows without scrolling; the operator asked for it on 2026-12-29, with a handle that sets it back as low as before. It is the same height with nobody picked, so no list moves, and then its one line of hint counts as unallocated."
+      "to": 2.8,
+      "reason": "FT's callsign card starts taller on Classic, Roster and Guided, 120 px where it was 90, so that the date, band and mode of the last contact with a station show under its name without scrolling; the operator picked it on 2026-12-30, with a handle that sets it lower again. It is the same height with nobody picked, so no list moves, and then its one line of hint counts as unallocated."
     }
   ]
 }
