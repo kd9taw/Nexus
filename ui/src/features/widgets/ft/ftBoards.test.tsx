@@ -15,7 +15,7 @@ import { cleanup, render } from '@testing-library/react'
 
 vi.mock('../../../api', async (importOriginal) => (await import('../widgets.api.testkit')).widgetApi(await importOriginal<Record<string, unknown>>()))
 
-import { FT_CLASSIC_BOARD, FT_ROSTER_BOARD, FT_TOGGLED, ftBoardShown, ftFactoryBoard, ftFactoryHas, renderFtWidget } from './ftBoards'
+import { FT_CLASSIC_BOARD, FT_EME_BOARD, FT_ROSTER_BOARD, FT_TOGGLED, ftBoardShown, ftFactoryBoard, ftFactoryHas, renderFtWidget } from './ftBoards'
 import { RadioLineWidget } from './RadioLine'
 import { FtFrameProvider } from './ftFrame'
 import { FrameInfoProvider } from '../../boards/BoardFrame'
@@ -28,6 +28,7 @@ import { FULL_FEEDS, FULL_FT, FULL_LENT, resetWidgetStores } from '../widgets.te
 const BOARDS: Array<[string, Board]> = [
   ['Roster', FT_ROSTER_BOARD],
   ['Classic', FT_CLASSIC_BOARD],
+  ['EME', FT_EME_BOARD],
 ]
 const sizing = sizingOf(WIDGET_CATALOG)
 const at = (layouts: Partial<Record<BoardTier, BoardLayout>> | undefined, tier: BoardTier) => layoutForTier(layouts ?? {}, tier)!

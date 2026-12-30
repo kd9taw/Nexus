@@ -133,6 +133,9 @@ mod cw_whole_message_tests;
 mod data_mode_licence_tests;
 /// The receive decoders a screen started, stopped when the operator leaves for another section.
 pub mod decoder_screens;
+/// JT65's and Q65's submode, F Tol and Sync, from the FT screen to the engine and over a restart.
+#[cfg(test)]
+mod eme_decode_tests;
 mod field_day_display;
 /// The CQ word picked for Tx6 (the dock's CQ chip) reaches the engine whatever it is doing, and a
 /// POTA or SOTA activation calls its own.
@@ -9290,9 +9293,9 @@ pub enum SatObservation {
 /// The generation counter closes the value-identical hole: Stop TX followed by a
 /// re-arm restores every value above, and the over planned before the stop must
 /// still refuse. `halt_tx` / `set_tx_enabled` / `set_tune` / `set_frequency` /
-/// `set_operating_mode` each bump it, and so does `apply_settings`, except for a form save that
-/// changes only fields listed as not affecting transmitting (`settings_save`) and neither enters
-/// nor leaves the contest.
+/// `set_operating_mode` / `set_eme_submode` each bump it, and so does `apply_settings`, except for
+/// a form save that changes only fields listed as not affecting transmitting (`settings_save`) and
+/// neither enters nor leaves the contest.
 #[derive(Debug, Clone, PartialEq)]
 struct TxGateStamp {
     /// The dial the gate was judged against — `None` while a satellite pass
@@ -9426,6 +9429,10 @@ fn reports_comment(mode: &str, sent: Option<&str>, rcvd: Option<&str>) -> Option
     }
     Some(t)
 }
+
+/// Whether the FT screen shows JT65's and Q65's own controls. Off while the decoder does not read F Tol
+/// and Sync.
+const EME_CONTROLS_SHOWN: bool = false;
 
 impl Engine {
     /// Construct from explicit identity (back-compat; uses default settings).
@@ -10472,6 +10479,12 @@ impl Engine {
         // MSK144's F Tol is the FT cockpit's control, like JTTY's F Tol below: read before the
         // new settings land, so a form save keeps it.
         let live_msk144_ftol = self.settings.msk144_ftol_hz;
+        // JT65's and Q65's F Tol and JT65's Sync too: the FT screen's More edits them, no form does.
+        let live_eme_rx = (
+            self.settings.jt65_ftol_hz,
+            self.settings.q65_ftol_hz,
+            self.settings.jt65_sync,
+        );
         // The routing rules + default radio are part of that same live roster state (they key on
         // `RadioProfile::id`), owned by `set_routing_rules`/`set_default_radio`. They MUST be
         // captured here too: while the operator is editing a NON-ACTIVE radio the panel saves via
@@ -10891,6 +10904,11 @@ impl Engine {
             self.settings.jtty_ftol_hz = self.jtty_ftol_setting();
             self.settings.jtty_serial = self.jtty_serial();
             self.settings.msk144_ftol_hz = live_msk144_ftol;
+            (
+                self.settings.jt65_ftol_hz,
+                self.settings.q65_ftol_hz,
+                self.settings.jt65_sync,
+            ) = live_eme_rx;
         } else {
             self.tx_offset_hz = self.settings.tx_offset_hz;
             // A restored RX offset is held to what the tier in use allows, as every later move of
@@ -29750,6 +29768,89 @@ Pick the one you operate from on the Contests page in Settings.",
         self.settings.msk144_ftol_hz = self.msk144_ftol_hz();
     }
 
+    /// What More shows for JT65 and Q65 on the FT screen, once they are shown
+    /// ([`EME_CONTROLS_SHOWN`]): the submode, F Tol, and JT65's Sync.
+    /// `None` on every other tier. A saved value WSJT-X's own controls could not hold reads as
+    /// WSJT-X's default.
+    pub fn eme_decode(&self) -> Option<crate::dto::EmeDecode> {
+        use crate::settings::{EME_FTOL_DEFAULT_HZ, EME_FTOL_VALUES_HZ, JT65_SYNC_RANGE};
+        let (submode, ftol, sync) = match self.app.tier() {
+            Tier::Jt65 => {
+                let sync = self.settings.jt65_sync;
+                (
+                    self.settings.jt65_submode,
+                    self.settings.jt65_ftol_hz,
+                    Some(if JT65_SYNC_RANGE.contains(&sync) {
+                        sync
+                    } else {
+                        0
+                    }),
+                )
+            }
+            Tier::Q65 => (self.settings.q65_submode, self.settings.q65_ftol_hz, None),
+            _ => return None,
+        };
+        Some(crate::dto::EmeDecode {
+            submode,
+            ftol_hz: if EME_FTOL_VALUES_HZ.contains(&ftol) {
+                ftol
+            } else {
+                EME_FTOL_DEFAULT_HZ
+            },
+            sync,
+        })
+    }
+
+    /// Set JT65's or Q65's F Tol (Hz), the FT screen's narrow write, as [`Self::set_msk144_ftol`]
+    /// is: one of WSJT-X's values, else its default 50. Receive only. Any other tier: nothing.
+    pub fn set_eme_ftol(&mut self, tier: Tier, hz: u32) {
+        use crate::settings::{EME_FTOL_DEFAULT_HZ, EME_FTOL_VALUES_HZ};
+        self.remote_actuation.revoke();
+        let hz = if EME_FTOL_VALUES_HZ.contains(&hz) {
+            hz
+        } else {
+            EME_FTOL_DEFAULT_HZ
+        };
+        match tier {
+            Tier::Jt65 => self.settings.jt65_ftol_hz = hz,
+            Tier::Q65 => self.settings.q65_ftol_hz = hz,
+            _ => {}
+        }
+    }
+
+    /// Set JT65's Sync threshold, held to WSJT-X's -1 to 10. Receive only.
+    pub fn set_jt65_sync(&mut self, sync: i8) {
+        let range = crate::settings::JT65_SYNC_RANGE;
+        self.remote_actuation.revoke();
+        self.settings.jt65_sync = sync.clamp(*range.start(), *range.end());
+    }
+
+    /// Set JT65's (A to C) or Q65's (A to E) submode: the value Settings edits, written alone, so
+    /// a contact in progress and the queue stay as they are. The tone spacing goes with it: the
+    /// decoder is taken anew where the tier is in use, as a settings save takes it, and the next
+    /// over is sent in it. A letter the mode does not have, or any other tier, changes nothing.
+    pub fn set_eme_submode(&mut self, tier: Tier, submode: u8) {
+        self.remote_actuation.revoke();
+        let slot = match tier {
+            Tier::Jt65 if submode < modes::ModeKind::JT65_SUBMODES => {
+                &mut self.settings.jt65_submode
+            }
+            Tier::Q65 if submode < modes::ModeKind::Q65_SUBMODES => &mut self.settings.q65_submode,
+            _ => return,
+        };
+        if std::mem::replace(slot, submode) == submode {
+            return;
+        }
+        // An over planned in the old letter must not key in it, as after a settings save (`commit_tx`).
+        self.tx_gate_gen = self.tx_gate_gen.wrapping_add(1);
+        if self.source_kind == SourceKind::Native && self.app.tier() == tier {
+            if let Some(kind) = self.tier_mode_kind(tier) {
+                self.install_source(Box::new(NativeSource::from_kind(kind)));
+                self.clear_decode_context();
+            }
+        }
+    }
+
     /// Set the RX capture gain (≥1.0 multiplier on received audio before decode). Headroom for a
     /// quiet interface; clamped to 1.0–8.0 (+18 dB). Applied live by the audio service. The active
     /// radio's profile takes the same value, for the reason [`Self::set_tx_level`] gives.
@@ -40076,6 +40177,9 @@ contact yourself."
         s.radio.atu_failed = self.atu_failed.clone();
         s.radio.decode_depth = self.settings.decode_depth.clamp(1, 3);
         s.radio.msk144_ftol_hz = self.msk144_ftol_hz();
+        // THE ONE PLACE that shows or hides Submode, F Tol and Sync on the FT screen. Hidden until the
+        // decoder reads F Tol and Sync; the setting that turns the EME way of decoding on goes here.
+        s.radio.eme_decode = self.eme_decode().filter(|_| EME_CONTROLS_SHOWN);
         s.radio.rig_confirmed = self.rig_confirmed;
         s.radio.flex_dax_tx = self.flex_dax_tx;
         s.radio.flex_radio_has_mic = self.flex_radio_has_mic;

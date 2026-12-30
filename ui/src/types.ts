@@ -2474,6 +2474,9 @@ export interface RadioStatus {
   /** MSK144's F Tol, Hz: how far either side of the Rx marker the decoder searches (WSJT-X's
    *  20 to 500, default 50). Absent from a station older than it. */
   msk144FtolHz?: number
+  /** JT65's or Q65's own controls (submode 0 for A, F Tol in Hz, JT65's Sync threshold): there on those two tiers
+   *  only, and on none while the station does not show them, or is older than them. */
+  emeDecode?: { submode: number; ftolHz: number; sync?: number }
   /** Whether a QSO recording (audio bridge) is streaming live RX to disk. Persists across
    * nav — drives the Phone cockpit's REC badge. */
   qsoRecording: boolean
@@ -4358,7 +4361,20 @@ export interface MoonStatus {
   azDeg: number
   elDeg: number
   track: MoonTrack | null
-  window: { start: number; end: number; openNow: boolean } | null
+  window: MoonWindow | null
+  /** The Moon above this station's own horizon, now or next (48 h); absent from an older station, as are the rest. */
+  pass?: MoonWindow | null
+  /** Moonbounce on the dial frequency: the shift of the station's own echo (WSJT-X's SelfDop) and how long it takes. */
+  selfDopplerHz?: number
+  echoDelayS?: number
+  /** The Moon from the grid asked about, and the shift between the two stations (WSJT-X's DxDop). */
+  dx?: { azDeg: number; elDeg: number; dopplerHz: number } | null
+}
+/** A span with the Moon up, in unix seconds; `start` is now while it is open. */
+export interface MoonWindow {
+  start: number
+  end: number
+  openNow: boolean
 }
 
 /** What a point-at-call aimed at (`point_rotator_at_call`): the bearing, and what it was taken

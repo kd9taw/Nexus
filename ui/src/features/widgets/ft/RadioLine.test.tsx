@@ -9,6 +9,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 
 vi.mock('../../../api', async (importOriginal) => (await import('../widgets.api.testkit')).widgetApi(await importOriginal<Record<string, unknown>>()))
 
+import * as api from '../../../api'
 import { FtTierGroup, OTHER_TIERS, RadioLineWidget, TEMPO_TIERS, radioLineRows } from './RadioLine'
 import { WaterfallWidget } from './FtWidgets'
 import { FtFrameProvider, type FtFrameActions } from './ftFrame'
@@ -655,5 +656,77 @@ describe('on MSK144 at md, where the waterfall would hold the decode tools, they
     menu = await screen.findByRole('menu')
     expect(within(menu).getByRole('group', { name: DECODE_NAME() })).toBeTruthy()
     expect(within(menu).getByRole('combobox', { name: t('operate.header.msk144Ftol.aria') })).toBeTruthy()
+  })
+})
+
+describe('JT65’s and Q65’s own controls: Submode, F Tol and Sync, in More ▾', () => {
+  type Eme = NonNullable<typeof FULL_FT.radio.emeDecode>
+  const on = (tier: 'JT65' | 'Q65' | 'FT8', emeDecode?: Eme) =>
+    publishFtSlices({ ...FULL_FT, waterfall: { ...FULL_FT.waterfall, tier }, radio: { ...FULL_FT.radio, emeDecode } })
+  const JT65: Eme = { submode: 1, ftolHz: 50, sync: 0 }
+  const more = () => document.querySelector<HTMLElement>('.radio-line .rl-more')
+  const openMore = async () => {
+    fireEvent.pointerDown(more()!, { button: 0, ctrlKey: false })
+    await screen.findByRole('menu')
+  }
+  const box = (name: string) => screen.queryByRole('combobox', { name }) as HTMLSelectElement | null
+  const names = (mode: string) => [t('radioLine.eme.submode.aria', { mode }), t('radioLine.eme.ftol.aria', { mode }), t('radioLine.eme.sync.aria')]
+  const values = (el: HTMLSelectElement | null) => [...el!.options].map((o) => o.textContent)
+
+  it.each(BOARD_TIERS.map((b) => [b]))('at %s they stand in More on JT65, and are nowhere on FT8', async (tier) => {
+    on('JT65', JT65)
+    const { unmount } = line(tier)
+    await openMore()
+    for (const n of names('JT65')) expect(box(n), n).not.toBeNull()
+    unmount()
+    on('FT8')
+    line(tier)
+    if (more()) await openMore()
+    for (const n of [...names('JT65'), ...names('Q65')]) expect(box(n), n).toBeNull()
+  })
+
+  it('JT65 has submodes A to C, WSJT-X’s F Tol values and Sync -1 to 10; Q65 has A to E and no Sync', async () => {
+    on('JT65', JT65)
+    const { unmount } = line('xl')
+    await openMore()
+    const [sub, ftol, sync] = names('JT65').map(box)
+    expect(values(sub)).toEqual(['A', 'B', 'C'])
+    expect(values(ftol)).toEqual(['1', '2', '5', '10', '20', '50', '100', '150', '200', '250', '300', '350', '400', '450', '500', '600', '700', '800', '900', '1000'])
+    expect(values(sync)).toEqual(['-1', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10'])
+    expect([sub!.value, ftol!.value, sync!.value]).toEqual(['1', '50', '0'])
+    unmount()
+    on('Q65', { submode: 3, ftolHz: 100 })
+    line('xl')
+    await openMore()
+    expect(values(box(names('Q65')[0]))).toEqual(['A', 'B', 'C', 'D', 'E'])
+    expect(box(names('Q65')[1])!.value).toBe('100')
+    expect(box(names('Q65')[2])).toBeNull()
+  })
+
+  it('each makes its own narrow call for the mode in use and hands the frame the snapshot it answers', async () => {
+    const snap = { answered: true } as never
+    const calls = { sub: vi.mocked(api.setEmeSubmode).mockResolvedValue(snap), ftol: vi.mocked(api.setEmeFtol).mockResolvedValue(snap), sync: vi.mocked(api.setJt65Sync).mockResolvedValue(snap) }
+    const onSnap = vi.fn()
+    on('JT65', JT65)
+    line('md', { onSnap })
+    await openMore()
+    const [sub, ftol, sync] = names('JT65')
+    for (const [name, value] of [[sub, '2'], [ftol, '200'], [sync, '-1']]) {
+      fireEvent.change(box(name)!, { target: { value } })
+      await act(async () => {})
+    }
+    expect(calls.sub.mock.calls).toEqual([['JT65', 2]])
+    expect(calls.ftol.mock.calls).toEqual([['JT65', 200]])
+    expect(calls.sync.mock.calls).toEqual([[-1]])
+    expect(onSnap.mock.calls).toEqual([[snap], [snap], [snap]])
+  })
+
+  it('at xl More comes and goes with the mode after the spring, so nothing on the line’s left moves', () => {
+    on('JT65', JT65)
+    const { container } = line('xl')
+    const kids = [...container.querySelector('.rl-row')!.children]
+    const at = (c: string) => kids.findIndex((k) => k.classList.contains(c))
+    expect(at('rl-more')).toBe(at('rl-spring') + 1)
+    expect(at('rl-band')).toBe(0)
   })
 })

@@ -49,8 +49,8 @@ describe('where each one stands', () => {
 
   it('and every setting the station starts with is placed, but the ones no page of Settings draws', () => {
     expect(Object.keys(DEFAULTS).filter((k) => !(k in SETTING_PLACES))).toEqual([
-      'aiCwEnabled', 'catDtrState', 'catRtsState', 'cwWpm', 'directedMaxCalls', 'jttySerial', 'logPropMode', 'lotwCursorEveryCall',
-      'lotwSweepSince', 'lotwSweepYear', 'maxPowerAm', 'msk144FtolHz', 'propEngineMoved', 'setRigMode', 'source',
+      'aiCwEnabled', 'catDtrState', 'catRtsState', 'cwWpm', 'directedMaxCalls', 'jt65FtolHz', 'jt65Sync', 'jttySerial', 'logPropMode', 'lotwCursorEveryCall',
+      'lotwSweepSince', 'lotwSweepYear', 'maxPowerAm', 'msk144FtolHz', 'propEngineMoved', 'q65FtolHz', 'setRigMode', 'source',
     ])
   })
 })
