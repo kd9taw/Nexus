@@ -304,12 +304,18 @@ impl Engine {
         std::mem::take(&mut self.mic_abort)
     }
 
+    /// How far ahead (ms) the loop may queue this over's voice, given whether it waits for the
+    /// high-SWR cutoff's `reads` in it ([`crate::mic::MicLatch::reach`]).
+    pub fn mic_reach_ms(&mut self, reads: bool) -> u64 {
+        self.mic.reach(reads)
+    }
+
     /// One radio-loop tick of the microphone over: the ONLY path from the page's audio to the
     /// transmitter, and the per-tick predicate ([`crate::mic::MicLatch::tick`]).
     ///
     /// `budget_ms` is how much audio the loop's output ring can take this tick; the engine clamps
-    /// it to [`crate::mic::MicMode::max_push_ms`] as well, so the bound does not rest on the
-    /// caller alone. `route` is the loop's transmit-route generation (G7).
+    /// it to the over's own reach ([`Self::mic_reach_ms`]) as well, so the bound does not rest on
+    /// the caller alone. `route` is the loop's transmit-route generation (G7).
     pub fn poll_mic(&mut self, now: Instant, budget_ms: f64, route: u64) -> MicTick {
         if !self.mic.active() {
             return MicTick::Idle;
@@ -345,7 +351,7 @@ impl Engine {
         if self.key_waits && !self.mic.keyed() {
             arrived.clear();
         }
-        let budget_ms = budget_ms.clamp(0.0, MIC.max_push_ms as f64);
+        let budget_ms = budget_ms.clamp(0.0, self.mic.reach_ms() as f64);
         let budget = (budget_ms * f64::from(MIC.rate_hz) / 1000.0) as usize;
         let res = self.mic.tick(gates, arrived, budget);
         if let Some(start) = res.watchdog_start {

@@ -610,6 +610,7 @@ mod icom_native {
     use crate::civ::broker::CivDaemon;
     use crate::civ::commands::{self, IcomModel};
     use crate::civ::engine::tests_support::{FakeRadio, Regs};
+    use tempo_net::tci::{server::KeyKind, wire::Word};
 
     const ADDR: u8 = 0x94;
 
@@ -951,6 +952,91 @@ mod icom_native {
         }
         assert!(s.ptt_at(false).is_empty(), "control: still keyed");
         reads
+    }
+
+    /// The high-SWR cutoff at 1.0 through the real native daemon at `baud`, the radio's SWR meter at
+    /// 1.3: a connected program's voice, or a tune. How long the radio was keyed, in the time of the
+    /// loop's steps, and every frame it got meanwhile.
+    fn cut_by_swr(baud: u32, tune: bool) -> (Option<Duration>, Vec<Vec<u8>>) {
+        let mut s = Scene::with_settings(Some(IcomModel::Ic7300), |s| {
+            s.icom_native_cat = true;
+            s.rig_conn = "serial".into();
+            s.serial_port = "COM4".into();
+            s.baud = baud;
+            s.swr_stop_enabled = true;
+            s.swr_stop_threshold = 1.0;
+            s.tci_server_tx = true;
+        });
+        s.rig.set_slow_transport(true);
+        {
+            let mut r = s.regs.lock().unwrap();
+            r.tx_meters_raw = Some(30);
+            r.ack_ptt = true;
+        }
+        {
+            let mut e = s.engine.lock().unwrap();
+            e.set_operating_mode("phone", true);
+            e.set_frequency(14.250, "20m", "USB");
+        }
+        s.run_until(20, |s| s.radio().tx_proc_switch);
+        {
+            let mut e = s.engine.lock().unwrap();
+            e.set_tx_enabled(true);
+            if tune {
+                e.set_tune(true);
+            } else {
+                e.tci_note_modulation(1, &Word::new("usb").unwrap());
+                e.tci_key(1, KeyKind::Tci, true).unwrap();
+            }
+        }
+        let voice = vec![0.5f32; tempo_app::mic::TCI_OVER.samples(20) as usize];
+        let (start, mut frames, mut keyed) = (Instant::now(), 0, None);
+        while start.elapsed() < Duration::from_secs(6) {
+            while !tune && start.elapsed() >= Duration::from_millis(20 * frames) {
+                let mut e = s.engine.lock().unwrap();
+                e.tci_tx_audio(1, &voice, Instant::now());
+                frames += 1;
+            }
+            s.step();
+            keyed = keyed.or_else(|| (!s.ptt_at(true).is_empty()).then(Instant::now));
+            if !s.ptt_at(false).is_empty() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let keyed = keyed.expect("premise: it keyed");
+        let on = s.ptt_at(true)[0];
+        let off = s.ptt_at(false).first().copied();
+        let r = s.regs.lock().unwrap();
+        let between = r.wire[on + 1..off.unwrap_or(r.wire.len())].to_vec();
+        (off.map(|_| keyed.elapsed()), between)
+    }
+
+    /// ⭐ THE HIGH-SWR CUTOFF IN A VOICE OVER, THROUGH THE REAL NATIVE DAEMON: it unkeys an over with
+    /// little sound ahead as soon as it unkeys a tune, at both speeds of the link, and sends the
+    /// radio nothing for it but the question.
+    #[test]
+    fn on_the_native_icom_link_the_swr_cutoff_ends_a_voice_as_soon_as_a_tune() {
+        for baud in [19_200, 115_200] {
+            let (tune, _) = cut_by_swr(baud, true);
+            let (voice, frames) = cut_by_swr(baud, false);
+            let (meters, other): (Vec<_>, Vec<_>) =
+                frames.iter().partition(|f| f.get(4) == Some(&0x15));
+            println!("{baud} baud: tune {tune:?}, voice {voice:?}, frames {frames:02X?}");
+            let tune = tune.expect("control: a tune is cut");
+            let voice = voice.expect("the voice is cut");
+            assert!(
+                tune > Duration::from_millis(400),
+                "control: by its second reading"
+            );
+            assert!(voice <= tune + Duration::from_millis(400), "{baud} baud");
+            assert_eq!(meters.len(), 2, "{baud} baud: {meters:02X?}");
+            assert!(meters.iter().all(|f| f[5] == commands::METER_SWR));
+            // A read carries no value: `FE FE to from cmd [sub] FD`. (`27` is the scope's own
+            // switch, which the loop sends at its own time.)
+            let wrote = |f: &&Vec<u8>| f.len() > 7 && f[4] != 0x27;
+            assert!(!other.iter().any(wrote), "{baud}: {other:02X?}");
+        }
     }
 
     /// How many of `reads` asked each meter: [SWR, ALC, Po, COMP].

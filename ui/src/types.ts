@@ -2283,6 +2283,9 @@ export interface RadioStatus {
    * — the first is true and this is false, which is a cutoff the operator was told they had
    * and does not; Settings warns on exactly that pair. Display-only; it gates nothing. */
   flexMeterStream?: boolean
+  /** The high-SWR stop is on, and for two seconds of a transmission (this one, or the last) no SWR
+   * reading came in: it cannot act. The next reading takes it back. Absent when false. */
+  swrStopUnread?: boolean
   /** The ACTIVE radio's rated output in watts — full scale for the analog meter's PO arc, so a
    *  QRP set does not sit on the first tick and an amp does not pin. Follows a radio switch.
    *  ⚠️ NOT the power cap: that is a FRACTION of this, and is drawn as a mark ON the scale. */

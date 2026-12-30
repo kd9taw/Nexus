@@ -2909,6 +2909,11 @@ pub struct RadioStatus {
     /// does not. Settings warns on exactly that pair. Display-only; it gates nothing.
     #[serde(default)]
     pub flex_meter_stream: bool,
+    /// The high-SWR cutoff is on, and for two seconds of a transmission (this one, or the last that
+    /// long) no SWR reading came in: it cannot act. The next reading takes it back
+    /// (`Engine::swr_stop_unread`). Display-only; it gates nothing. Absent when false.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub swr_stop_unread: bool,
     /// The ACTIVE radio's rated output in watts — full scale for the Phone analog meter's PO
     /// arc. Per-radio (`RadioProfile::rated_watts`), so it follows a radio switch; 100 until
     /// the operator says otherwise.

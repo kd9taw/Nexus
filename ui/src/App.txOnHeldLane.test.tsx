@@ -6,6 +6,8 @@
 //
 // This mounts the REAL App and the real status bus: what is proved is the wiring from the snapshot
 // to the lane. The words are pinned in features/txOnHeld.test.ts.
+//
+// Also the lane's line for a high-SWR stop that cannot act, on the same App.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, cleanup, act, waitFor } from '@testing-library/react'
 import { subscribeStatus, type StatusItem } from './status'
@@ -111,12 +113,12 @@ const held = (txHold: TxHold | null) =>
   ({ ...base, radio: { ...base.radio, txOnHeld: true, txHold } }) as AppSnapshot
 
 /** The lane's item on the status bus. */
-function lane(): StatusItem | undefined {
+function lane(id = 'txOnHeld'): StatusItem | undefined {
   let items: StatusItem[] = []
   subscribeStatus((next) => {
     items = next
   })()
-  return items.find((it) => it.id === 'txOnHeld')
+  return items.find((it) => it.id === id)
 }
 
 const left = (minutes: string) => EN['client.ptt.refusal.onHoldLeft'].replace('{{minutes}}', minutes)
@@ -133,5 +135,17 @@ describe('the held lane on a computer driving the station', () => {
     await waitFor(() => expect(lane()?.detail).toBe(left('3')))
     act(() => state.push?.({ ...base } as AppSnapshot))
     await waitFor(() => expect(lane()).toBeUndefined())
+  })
+})
+
+describe('the high-SWR stop that cannot act', () => {
+  it('is said on every screen while the station says so, and goes with the next reading', async () => {
+    await openApp()
+    act(() => state.push?.({ ...base, radio: { ...base.radio, swrStopUnread: true } } as AppSnapshot))
+    await waitFor(() => expect(lane('swrStop')).toMatchObject({
+      tier: 'warning', message: EN['settings.home.power.swrDead'], detail: EN['settings.home.power.swrWaits'],
+    }))
+    act(() => state.push?.({ ...base } as AppSnapshot))
+    await waitFor(() => expect(lane('swrStop')).toBeUndefined())
   })
 })
