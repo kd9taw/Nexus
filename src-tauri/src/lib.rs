@@ -33334,6 +33334,9 @@ struct CwDecodeResult {
     /// The operator's own paddle took over from Nexus's CW and the rest of the message was dropped
     /// (Nexus's Flex client): an information line, not a warning, until the next send.
     paddle_took_over: bool,
+    /// The characters the keyer left out of the last message, each once, or empty: an information
+    /// line until the next send (`Engine::cw_left_out`).
+    left_out: String,
     /// Ranked worked-station callsign candidates from the decode (click to confirm).
     candidates: Vec<CwCandidateDto>,
     /// The RST they sent us, read from the decode (e.g. "599"), else null.
@@ -33403,6 +33406,7 @@ fn read_cw_state(eng: &tempo_app::engine::Engine) -> CwDecodeResult {
         sent,
         keyer_error: eng.cw_keyer_error(),
         paddle_took_over: eng.cw_paddle_took_over(),
+        left_out: eng.cw_left_out().to_string(),
         candidates: assist
             .candidates
             .into_iter()

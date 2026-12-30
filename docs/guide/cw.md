@@ -190,6 +190,14 @@ The dock has two rows on the left and the log line on the right.
 decoded call fills it in; type over it to answer someone else, then press Enter or a macro
 key.
 
+**What it can send**: letters, digits and `. , ? / = + -`, and with most keyers `( ) : @` too.
+An apostrophe and a quotation mark go out on the Serial, WinKeyer and Soundcard keyers. The CAT
+keyer sends no quotation mark, and an apostrophe with a radio whose manual lists it (Nexus knows
+this of the IC-7300, IC-7300MK2, IC-9700, IC-905, TS-590S, TS-590SG, TS-890S and TS-990S). Curly quotes and long dashes become
+the plain ones. Anything else is named on the screen: the CAT keyer sends nothing of a message
+the radio would not take whole, and says which character to take out; the other keyers send the
+message without it.
+
 **The turn cue** is a lamp at the start of the send line: whose turn it is, read from the
 decoder's copy, in a few words such as "K1ABC sending", "Your turn · F3" or "73 · log it".
 The key it suggests is marked on the macro row. It is a readout and never sends: you press

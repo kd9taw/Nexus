@@ -8567,6 +8567,7 @@ export const RU: PartialCatalog = {
   "cw.record.off.title": "Записывать принимаемый звук в WAV в папку записей",
   "cw.record.on.title": "Запись — нажмите, чтобы остановить запись этого QSO",
   "cw.paddleTookOver": "Управление перехватил манипулятор: Nexus остановил своё сообщение.",
+  "cw.leftOut": "Пропущено в вашем сообщении: {{chars}} — с этим ключом CW Nexus это не передаёт.",
   "cw.record.startFailed": "Не удалось начать запись",
   "cw.record.stopFailed": "Не удалось остановить запись",
   "cw.scope.tuneHint": "Прокрутите здесь, чтобы настроить VFO",

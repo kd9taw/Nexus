@@ -21503,13 +21503,11 @@ impl RadioLoop {
                             Some(_) => {}
                         }
                         // ⛔ A WORD THE RADIO'S OWN KEYER IS NEVER HANDED (a `;`, a control
-                        // character, a character with no Morse: `rig::cw_text_refusal`) was refused
+                        // character, a character with no Morse: `Rig::cw_text_refusal`) was refused
                         // before anything was sent, so nothing waits on it, and the rest of the
                         // message is dropped with it, as a refused key drops it: never keyed part
                         // way with a word missing. The CW screen says which character, once.
-                        let unsendable = cw_err
-                            .as_ref()
-                            .and_then(|_| crate::rig::cw_text_refusal(&text));
+                        let unsendable = cw_err.as_ref().and_then(|_| rig.cw_text_refusal(&text));
                         // ⛔ So is one kept back from a radio that has stopped answering: the word
                         // is lost, so the rest of its message goes with it, and none of it starts
                         // by itself later. Let go of meanwhile, there is nothing to say.

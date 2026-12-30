@@ -23,6 +23,14 @@ fn no_morse(c: &str) -> String {
     )
 }
 
+/// The CW screen's words for a `'` or a `"` the radio's own keyer is not handed, by value.
+fn not_by_radio(c: char) -> String {
+    format!(
+        "CW not sent: Nexus does not send {c} with this radio's own keyer. Take it out of the \
+         message, or pick another keyer."
+    )
+}
+
 /// The second command an earlier measurement saw a TS-2000 read after a CW word's `;`: VFO A to
 /// 7.000 MHz.
 const RETUNE: &str = "FA00007000000";
@@ -111,15 +119,16 @@ fn a_typed_message_with_a_word_the_radios_keyer_refuses_queues_nothing_and_says_
     );
     assert_eq!(e.poll_cw_one(), None, "nothing keys");
     for (text, c) in [
-        ("CQ CQ DE O'BRIEN", "'"),
-        ("TU {HISNAM} 73", "{"),
-        ("TNX JOS\u{c9} 73", "\u{c9}"),
+        ("CQ CQ DE O'BRIEN", not_by_radio('\'')),
+        ("TU \u{201C}BOB\u{201D} 73", not_by_radio('"')),
+        ("TU {HISNAM} 73", no_morse("{")),
+        ("TNX JOS\u{c9} 73", no_morse("\u{c9}")),
     ] {
         e.send_cw(text);
         assert_eq!(untouched(&e), before, "{text:?}: nothing queued");
         assert_eq!(
             e.cw_keyer_error(),
-            Some(no_morse(c)),
+            Some(c),
             "{text:?}: the CW screen says which character"
         );
     }
@@ -258,5 +267,43 @@ fn only_a_message_the_radios_own_keyer_will_key_is_refused_before_it_is_queued()
                 "{scene}: Enter, queued as before"
             );
         }
+    }
+}
+
+/// `'` GOES TO THE RADIO'S OWN KEYER WHERE ITS MANUAL LISTS IT, a curly one as the plain one; `"` to
+/// no radio's.
+#[test]
+fn a_radio_whose_manual_lists_the_apostrophe_is_handed_it() {
+    let mut e = cat_station();
+    e.settings.rig_model = 3073; // IC-7300
+    e.send_cw("I\u{2019}M A\u{2014}B");
+    assert_eq!(queued(&e), ["I'M", "A-B"]);
+    assert_eq!((e.cw_keyer_error(), e.cw_left_out()), (None, ""));
+    e.send_cw("\"OK\"");
+    assert_eq!(e.cw_keyer_error(), Some(not_by_radio('"')));
+}
+
+/// ⛔ NOTHING IS LEFT OUT IN SILENCE. A WinKeyer, the key line and the soundcard send a message
+/// without the characters they have no code for, as they always did, and the CW screen names each of
+/// them once, for typed text and Enter's send alike, until the next send or another keyer. `'` and
+/// `"` are sent, so they are not named.
+#[test]
+fn a_character_the_keyer_leaves_out_is_named_until_the_next_send() {
+    let text = "I'M \"OK\" & JOS\u{c9} & #1 (KN)";
+    for (keyer, winkeyer_port, key_port, left_out) in [
+        ("winkeyer", "/dev/ttyUSB0", "", "&\u{c9}#()"),
+        ("serial", "", "/dev/ttyUSB1", "&\u{c9}#"),
+        ("soundcard", "", "", "&\u{c9}#"),
+    ] {
+        let mut e = station_on(keyer, winkeyer_port, key_port);
+        e.send_cw(text);
+        assert_eq!(e.cw_left_out(), left_out, "{keyer}: typed");
+        assert_eq!(queued(&e).join(" "), text, "{keyer}: the message goes");
+        e.send_cw("TU 73");
+        assert_eq!(e.cw_left_out(), "", "{keyer}: CONTROL, a whole message");
+        assert_eq!(e.send_cw_armed(text), Ok(()));
+        assert_eq!(e.cw_left_out(), left_out, "{keyer}: Enter");
+        e.set_cw_keyer("cat", 600.0);
+        assert_eq!(e.cw_left_out(), "", "{keyer}: another keyer picked");
     }
 }

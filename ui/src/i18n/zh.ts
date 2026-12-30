@@ -7902,6 +7902,7 @@ export const ZH: PartialCatalog = {
   "cw.record.off.title": "把接收音频录成 WAV 存到录音文件夹",
   "cw.record.on.title": "正在录音 — 点击停止录制本次 QSO",
   "cw.paddleTookOver": "你的拨片接管了发射：Nexus 已停止它正在发送的消息。",
+  "cw.leftOut": "消息中略去的字符：{{chars}} — 使用此 CW 键控器时 Nexus 不发送它们。",
   "cw.record.startFailed": "无法开始录音",
   "cw.record.stopFailed": "无法停止录音",
   "cw.scope.tuneHint": "在此滚动即可调节 VFO",

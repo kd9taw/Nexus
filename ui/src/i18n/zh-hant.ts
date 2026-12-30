@@ -7904,6 +7904,7 @@ export const ZH_HANT: PartialCatalog = {
   "cw.record.off.title": "把接收音訊錄成 WAV 存到錄音資料夾",
   "cw.record.on.title": "正在錄音 — 點選停止錄製本次 QSO",
   "cw.paddleTookOver": "你的撥片接管了發射：Nexus 已停止它正在傳送的訊息。",
+  "cw.leftOut": "訊息中略去的字元：{{chars}} — 使用此 CW 鍵控器時 Nexus 不傳送它們。",
   "cw.record.startFailed": "無法開始錄音",
   "cw.record.stopFailed": "無法停止錄音",
   "cw.scope.tuneHint": "在此捲動即可調節 VFO",

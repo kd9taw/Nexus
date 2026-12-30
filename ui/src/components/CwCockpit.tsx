@@ -1077,6 +1077,7 @@ export function CwCockpit({
   // The operator's own paddle took over from Nexus's CW (Nexus's Flex client): the rest of the
   // message was dropped. Information, not a failure: it reads as a notice until the next send.
   const [paddleTookOver, setPaddleTookOver] = useState(false)
+  const [leftOut, setLeftOut] = useState('')
   // --- CW copilot: decoded-call chips only (Expert). The Guided/Expert selector + its bar were
   //     removed to reclaim vertical space for the decode transcript (operator ask). ---
   const [cand, setCand] = useState<{ call: string; best: boolean }[]>([])
@@ -1218,6 +1219,7 @@ export function CwCockpit({
             setSent(d.sent)
             setKeyerError(d.keyerError)
             setPaddleTookOver(d.paddleTookOver === true)
+            setLeftOut(d.leftOut ?? '')
             setUnassisted(d.unassisted === true)
             setCand(d.candidates)
             setGuide({
@@ -3245,7 +3247,7 @@ export function CwCockpit({
     )
   }
 
-  // THE KEYER'S NOTICES (an error, the paddle taking over, the unproven-keyer caution): shell children under the
+  // THE KEYER'S NOTICES (an error, the paddle taking over, characters left out, the unproven-keyer caution): shell children under the
   // header in the cockpit; in the frame, at the top of the dock, over the keys they are about.
   const keyerNotes = (
     <>
@@ -3261,6 +3263,13 @@ export function CwCockpit({
       {paddleTookOver && (
         <div className="cw-keyer-warn info" role="status">
           {t('cw.paddleTookOver')}
+        </div>
+      )}
+
+      {/* The characters this keyer left out of the message just sent, until the next send. */}
+      {leftOut && (
+        <div className="cw-keyer-warn info" role="status">
+          {t('cw.leftOut', { chars: [...leftOut].join(' ') })}
         </div>
       )}
 

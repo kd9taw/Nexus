@@ -8068,6 +8068,7 @@ export const IT: PartialCatalog = {
   "cw.record.off.title": "Registra l'audio ricevuto in un WAV nella cartella delle registrazioni",
   "cw.record.on.title": "Registrazione in corso — clic per fermare la registrazione di questo QSO",
   "cw.paddleTookOver": "Il tuo tasto ha preso il controllo: Nexus ha fermato il suo messaggio.",
+  "cw.leftOut": "Omesso dal tuo messaggio: {{chars}} — Nexus non lo invia con questo keyer CW.",
   "cw.record.startFailed": "Impossibile avviare la registrazione",
   "cw.record.stopFailed": "Impossibile fermare la registrazione",
   "cw.scope.tuneHint": "Scorri qui per sintonizzare il VFO",

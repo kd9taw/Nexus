@@ -1272,6 +1272,10 @@ impl FlexShim {
                     .to_string(),
             );
         };
+        // `'` and `"` have Morse, but are not known to be sent by the radio's keyer.
+        if let Some(c) = text.as_str().chars().find(|c| matches!(c, '\'' | '"')) {
+            return Err(tempo_core::cw::keyer_refusal(c));
+        }
         if let Some(c) = text
             .as_str()
             .chars()

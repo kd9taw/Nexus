@@ -2663,6 +2663,9 @@ export interface CwDecodeResult {
   /** The operator's own paddle took over from Nexus's CW and the rest of the message was dropped
    *  (Nexus's Flex client): an information line until the next send. Absent from an older station. */
   paddleTookOver?: boolean
+  /** The characters the keyer left out of the last message, each once, or empty: an information
+   *  line until the next send. Absent from an older station. */
+  leftOut?: string
   /** CW copilot: ranked worked-station callsign candidates from the decode (click to confirm). */
   candidates: { call: string; best: boolean }[]
   /** RST they sent us, read from the decode (e.g. "599"), else null. */

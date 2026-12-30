@@ -9170,6 +9170,7 @@ export const DE: PartialCatalog = {
   "cw.record.off.title": "Das Empfangsaudio als WAV in den Aufnahmeordner mitschneiden",
   "cw.record.on.title": "Zeichnet auf — klicken, um die Aufzeichnung dieses QSOs zu beenden",
   "cw.paddleTookOver": "Ihr Paddle hat übernommen: Nexus hat seine Nachricht gestoppt.",
+  "cw.leftOut": "Aus Ihrer Nachricht weggelassen: {{chars}} — das sendet Nexus mit diesem CW-Keyer nicht.",
   "cw.record.startFailed": "Aufzeichnung konnte nicht gestartet werden",
   "cw.record.stopFailed": "Aufzeichnung konnte nicht beendet werden",
   "cw.scope.tuneHint": "Hier scrollen, um den VFO abzustimmen",
