@@ -646,3 +646,64 @@ fn a_link_opened_again_leaves_the_sked() {
         assert_eq!((b.sked(), b.says().as_str()), (SKED, "follows"));
     }
 }
+
+/// Tuned up and back, and again twenty minutes later over the same dials: the sked frequency goes by
+/// what the knob was turned, and the radio stays where the operator stopped. Clicks of 100 Hz, and a
+/// spin that covers more between two readings than a VFO is taken to be away from the other.
+#[test]
+fn a_knob_turned_over_the_same_dials_again_moves_the_sked_by_what_it_was_turned() {
+    for by in [100, 15_000] {
+        let (mut b, (radio, _)) = Bench::on_hamlib(1);
+        b.pick(moving);
+        b.run(20_000.0);
+        let mut sked = SKED;
+        for (lap, up) in [(1, true), (1, false), (2, true), (2, false)] {
+            for i in 1..=20 {
+                while b.state.moon_asked_ptt {
+                    b.tick();
+                }
+                let to = SKED + 2_000 + by * if up { i } else { 20 - i };
+                let was = std::mem::replace(&mut radio.lock().unwrap().dial, to);
+                sked = sked + to - was;
+                b.run(200.0);
+            }
+            let stopped = radio.lock().unwrap().dial;
+            b.run(3_000.0);
+            let ran = radio.lock().unwrap().dial.abs_diff(stopped);
+            let what = format!("by {by}, lap {lap}, up {up}");
+            assert_eq!(b.sked(), sked, "{what}");
+            assert!(ran <= 2, "{what}: ran {ran} Hz from where it was stopped");
+            if !up {
+                b.run(1_200_000.0);
+            }
+        }
+    }
+}
+
+/// While a VFO just selected has not been read nothing is written, and a "not keyed" heard before that
+/// reading does not count for the write after it.
+#[test]
+fn a_write_held_for_a_vfo_just_selected_asks_for_the_ptt_again() {
+    let mut state = loop_state();
+    (state.cat_ok, state.reads_ptt) = (Some(true), true);
+    let engine = engine_on(IC9700);
+    let mut e = engine.lock().unwrap();
+    e.set_operating_mode("digital", false);
+    e.set_tier(Tier::Jt65);
+    e.set_frequency(SKED as f64 / 1e6, "23cm", "USB");
+    e.set_cat_status(Some(true), String::new());
+    e.moon_pick(Some(MoonMethod::Constant), "", still).unwrap();
+    let rig = Rig::vox();
+    state.moon_step(&mut e, &rig, T0, true);
+    assert_eq!(state.last_ptt_poll, 0.0, "premise: it asks first");
+    state.last_ptt_poll = T0;
+    state.vfo_select_unread = Some(true);
+    state.moon_step(&mut e, &rig, T0 + 100.0, true);
+    state.vfo_select_unread = None;
+    state.moon_step(&mut e, &rig, T0 + 200.0, true);
+    assert_eq!((e.rig_dial_hz(), state.last_ptt_poll), (SKED, 0.0));
+    // CONTROL: the answer of now, and it goes out.
+    state.last_ptt_poll = T0 + 200.0;
+    state.moon_step(&mut e, &rig, T0 + 300.0, true);
+    assert_eq!(e.rig_dial_hz(), SKED + 1_500);
+}

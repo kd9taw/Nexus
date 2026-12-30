@@ -243,6 +243,30 @@ fn the_other_vfo_picked_at_the_radio_and_back_leaves_the_sked() {
     }
 }
 
+/// B was picked and A again; later the knob comes over the very dial A was left on, and stands for
+/// what it was turned, not for the sked frequency of then.
+#[test]
+fn the_knob_on_a_dial_a_vfo_was_left_on_is_still_the_knob() {
+    let mut e = picked(MoonMethod::Constant, moving);
+    let mut radio = Radio::new(1);
+    radio.second(&mut e, T);
+    let left = radio.dial;
+    for (on_b, dial) in [(true, SKED + 40_000), (false, left)] {
+        e.request_vfo(on_b);
+        assert_eq!(e.take_vfo_apply(), Some(on_b));
+        (radio.dial, radio.last) = (dial, dial);
+        e.observe_rig_freq_after_vfo_select(dial, false);
+        assert_eq!(e.settings.dial_hz() == SKED, !on_b, "premise");
+    }
+    for s in 1..=300 {
+        radio.second(&mut e, T + 1e3 * f64::from(s));
+    }
+    assert_eq!(radio.dial, left + 300, "premise: it followed");
+    (radio.dial, radio.last) = (left, left);
+    e.observe_rig_freq(left);
+    assert_eq!(e.settings.dial_hz(), SKED - 300);
+}
+
 /// THE RULE: a dial Nexus steered the radio to is never the sked frequency, whoever hands it in as
 /// the dial of a newly selected VFO or receiver, and as often as it comes.
 #[test]

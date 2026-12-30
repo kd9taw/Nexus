@@ -25,6 +25,12 @@ impl RadioLoop {
         let Some(write) = eng.moon_due(now, self.cat_ok == Some(true), may_write) else {
             return;
         };
+        // A VFO just selected keeps its dial until that has been read: the figure is still worked out
+        // from the other one's.
+        if self.vfo_select_unread.is_some() && !write.qsy {
+            self.moon_asked_ptt = false;
+            return;
+        }
         if self.reads_ptt && !write.qsy {
             if !self.moon_asked_ptt {
                 self.moon_asked_ptt = true;

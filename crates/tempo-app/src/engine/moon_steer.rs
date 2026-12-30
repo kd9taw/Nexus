@@ -34,6 +34,9 @@ const TRIES: u32 = 3;
 const SLOW_GAP_MS: f64 = 10_000.0;
 /// How far the Moon moves the VFO in use within the minutes after the other was made equal to it.
 const COPY_HZ: u64 = 100;
+/// Further than the knob comes between two readings of the dial, but for a fast spin in steps of a
+/// kilohertz or more: the other VFO, picked at the radio.
+const JUMP_HZ: u64 = 10_000;
 
 /// The Moon's shifts on a frequency in Hz at a Unix time, for the own grid square and the DX
 /// station's: WSJT-X's SelfDop, and its DxDop with a DX grid. `None` for an own grid that is none.
@@ -81,6 +84,8 @@ pub(super) struct MoonSteer {
     /// What the radio last confirmed or read back, and the sked frequency it stands for.
     held: u64,
     held_sked: u64,
+    /// Nexus steered it there; the knob has not moved it since.
+    steered: bool,
     /// The next write goes at once: just picked, or CAT was away.
     at_once: bool,
     /// The last write has no answer, and how many before it had none.
@@ -148,6 +153,7 @@ impl Engine {
             dial,
             held: dial,
             held_sked: dial,
+            steered: false,
             at_once: true,
             waiting: false,
             unanswered: 0,
@@ -285,7 +291,7 @@ impl Engine {
     /// The radio took the dial `hz`.
     pub(super) fn moon_took(&mut self, hz: u64) {
         if let Some(m) = self.moon.as_mut().filter(|m| m.dial == hz) {
-            (m.held, m.held_sked) = (hz, m.sked);
+            (m.held, m.held_sked, m.steered) = (hz, m.sked, true);
             (m.waiting, m.unanswered, m.unread) = (false, 0, true);
         }
     }
@@ -323,7 +329,10 @@ impl Engine {
     pub(super) fn moon_reading(&mut self, hz: u64, vfo_select: bool) -> Option<u64> {
         let sked = self.settings.dial_hz();
         // Back on one that was left: it is still beside its sked frequency by the figure of then.
-        let left = |v: &&(u64, u64)| v.0 == hz || (vfo_select && rounded(hz, v.0));
+        // (Never for a turning knob, which passes the same dial again with another figure.)
+        let held = self.moon.as_ref().map_or(hz, |m| m.held);
+        let jump = vfo_select || hz.abs_diff(held) > JUMP_HZ;
+        let left = |v: &&(u64, u64)| jump && (v.0 == hz || (vfo_select && rounded(hz, v.0)));
         let left = self.moon_vfos.iter().rev().find(left).map(|v| v.1);
         if self.moon.is_none() {
             return Some(left.filter(|_| vfo_select).unwrap_or(hz));
@@ -335,13 +344,13 @@ impl Engine {
             return (sked != m.held_sked).then_some(m.held_sked);
         }
         if hz == m.asked || (m.unread && !m.exact && rounded(hz, m.asked)) {
-            (m.held, m.held_sked, m.dial) = (hz, m.sked, hz);
+            (m.held, m.held_sked, m.dial, m.steered) = (hz, m.sked, hz, true);
             (m.waiting, m.unanswered, m.unread) = (false, 0, false);
             return None;
         }
-        // The other VFO picked at the radio looks like a turn of the knob, so one of those may leave
-        // a VFO too. (Under way in a turn it is no longer where Nexus steered it.)
-        let leaves = vfo_select || !m.turned;
+        // The other VFO picked at the radio looks like a far turn of the knob, so one of those may
+        // leave a VFO too. (Not one under way in a fast spin: no dial of that was steered to.)
+        let leaves = vfo_select || (jump && m.steered);
         let knob = (m.held_sked).saturating_add_signed(hz as i64 - m.held as i64);
         // A VFO never steered is on its own sked frequency, one made equal to the other at the radio
         // (A=B) a moment ago is not.
@@ -359,7 +368,7 @@ impl Engine {
         let m = self.moon.as_mut()?;
         (m.held, m.held_sked, m.dial, m.sked) = (hz, to, hz, to);
         m.asked = hz.saturating_add_signed(off);
-        (m.waiting, m.unread) = (false, false);
+        (m.waiting, m.unread, m.steered) = (false, false, false);
         (m.turned, m.at_once) = (!vfo_select, m.at_once || vfo_select);
         Some(to)
     }
