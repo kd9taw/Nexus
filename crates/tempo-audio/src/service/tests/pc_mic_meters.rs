@@ -24,6 +24,9 @@ const BLOCK_MS: f64 = 10.0;
 const TICK_MS: f64 = 22.0;
 const VOICE: f32 = 0.5;
 
+/// What makes a scene's radio another one than the FTDX10.
+type Edit = fn(&mut Settings);
+
 /// The sound card: a microphone, and the output's ring behind the real producer.
 struct Card {
     tx: TxProducer,
@@ -258,7 +261,7 @@ fn icom_with_cutoff(s: &mut Settings) {
 /// CONTROL: a radio that takes 200 ms leaves holes, so the card's silence is seen.
 #[test]
 fn reading_the_meters_makes_no_hole_in_a_computer_microphone_over() {
-    let radios: [(&str, fn(&mut Settings)); 2] = [("FTDX10", |_| {}), ("IC-7300", icom)];
+    let radios: [(&str, Edit); 2] = [("FTDX10", |_| {}), ("IC-7300", icom)];
     let mut bad = Vec::new();
     for (radio, edit) in radios {
         for answer in [0.0, 5.0, 10.0, 20.0, 40.0, 60.0] {
@@ -446,7 +449,7 @@ fn the_high_swr_cutoff_acts_as_soon_as_it_did() {
         a.rig.set_slow_transport(false);
         a.press();
         let mut keyed = None;
-        while a.now < 10_000.0 && !(keyed.is_some() && !a.rig.keyed) {
+        while a.now < 10_000.0 && (keyed.is_none() || a.rig.keyed) {
             a.tick();
             if a.rig.keyed && keyed.is_none() {
                 keyed = Some(a.now);
@@ -471,7 +474,7 @@ fn the_high_swr_cutoff_acts_as_soon_as_it_did() {
 /// before is not shown as this over's.
 #[test]
 fn an_over_whose_meters_are_not_read_shows_none() {
-    let radios: [(&str, fn(&mut Settings)); 2] = [
+    let radios: [(&str, Edit); 2] = [
         ("FTDX10 at 19200", |s| s.baud = 19_200),
         ("built-in Icom", |s| {
             icom(s);
