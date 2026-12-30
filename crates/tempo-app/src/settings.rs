@@ -1492,7 +1492,7 @@ pub struct Settings {
     /// WSJT-X's "Decode after EME delay" (`Decode52`, off at first: WSJT-X 3.0.2
     /// `Configuration.cpp:2630`), by itself as there: Q65 is found up to 5.5 s late (4 s at 15 s)
     /// instead of 1 s, and a JT65 period and a Q65 one of 30 s are decoded 1.4 and 1.2 s later, once
-    /// the echo is in. Receive only: no over starts later for it.
+    /// the echo is in. An over that is ready starts on time; one changed meanwhile waits for the decode.
     #[serde(default)]
     pub eme_delay: bool,
     /// JT65's and Q65's F Tol in Hz, kept per mode as WSJT-X keeps them (`Ftol_JT65`, `Ftol_Q65`,
