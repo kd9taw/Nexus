@@ -18,15 +18,20 @@ use super::*;
 const TWO_READS: usize = 350;
 
 /// Tick until the radio goes from receiving to keyed, at most `secs`: the writes of the tick that
-/// keyed it, up to the key, and every write while it received before that tick. The key is the
-/// radio's own line: an over whose build waited for the modem past the end of its period, which a
-/// decode in another test can cause, is keyed and unkeyed in one tick, and was a key all the same.
+/// keyed it, up to the key, and every write while it received before that tick. An over whose build
+/// waited for the modem past the end of its period, which a decode in another test can cause, is
+/// keyed and unkeyed in one tick, and was a key all the same. A key gone again in a tick that took
+/// less than the period is none.
 fn to_the_next_key<R: Radio>(b: &mut Bench<R>, secs: usize) -> Option<(Vec<String>, Vec<String>)> {
     let mut before = Vec::new();
     for _ in 0..secs * 50 {
-        let was = b.radio.keyed();
+        let (was, began) = (b.radio.keyed(), std::time::Instant::now());
         let mut writes = b.ticks(1);
-        if let Some(at) = writes.iter().position(|l| !was && is_key(l)) {
+        // The tick's own 20 ms: how far into the period it can have begun.
+        let took_secs = began.elapsed().as_secs_f64() + 0.02;
+        let past_its_period = took_secs >= b.engine.lock().unwrap().active_slot_secs();
+        let keyed = !was && (b.radio.keyed() || past_its_period);
+        if let Some(at) = writes.iter().position(|l| keyed && is_key(l)) {
             writes.truncate(at + 1);
             return Some((writes, before));
         }
