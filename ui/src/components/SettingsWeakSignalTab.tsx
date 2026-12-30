@@ -76,6 +76,21 @@ export function SettingsWeakSignalTab({
                 </label>
                 <Help k="settings.jt65.vhf.hint" />
               </SettingsField>
+              <SettingsField as="div">
+                <label className="settings-toggle">
+                  <span className="settings-label">{t('settings.jt65.emeDelay.label')}</span>
+                  <button disabled={locked('emeDelay')}
+                    type="button"
+                    role="switch"
+                    aria-checked={!!form.emeDelay}
+                    className={`toggle${form.emeDelay ? ' on' : ''}`}
+                    onClick={() => updateBool('emeDelay', !form.emeDelay)}
+                  >
+                    <span className="toggle-knob" />
+                  </button>
+                </label>
+                <Help k="settings.jt65.emeDelay.hint" />
+              </SettingsField>
             </div>
             <Help k="settings.jt65.hint" />
           </SettingsSection>

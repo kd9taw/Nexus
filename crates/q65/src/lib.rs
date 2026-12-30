@@ -269,12 +269,16 @@ pub fn decode_frame(
         nqso_progress,
         nfqso,
         0,
+        false,
     )
 }
 
 /// [`decode_frame`] with the operator's F Tol (`ftol_hz` either side of `nfqso`), decoded as
 /// WSJT-X's own first call is: at `nfqso` it also tries the list of messages the two calls and
-/// the grid allow (`nqd=1`).
+/// the grid allow (`nqd=1`). `ftol_hz` 0 is [`decode_frame`]'s own 20 Hz without that list.
+///
+/// `eme_delay` is WSJT-X's "Decode after EME delay": an echo off the Moon comes about 2.5 s late, and
+/// a signal is then looked for up to 5.5 s after its time (4 s at the 15 s period) instead of 1 s.
 ///
 /// # Panics
 /// As [`decode_frame`].
@@ -292,6 +296,7 @@ pub fn decode_frame_ftol(
     nqso_progress: i32,
     nfqso: i32,
     ftol_hz: i32,
+    eme_delay: bool,
 ) -> Vec<Decode> {
     let calls = [mycall, hiscall, hisgrid];
     run(
@@ -305,6 +310,7 @@ pub fn decode_frame_ftol(
         nqso_progress,
         nfqso,
         ftol_hz,
+        eme_delay,
     )
 }
 
@@ -320,6 +326,7 @@ fn run(
     nqso_progress: i32,
     nfqso: i32,
     ntol: i32,
+    eme_delay: bool,
 ) -> Vec<Decode> {
     assert!(
         period_supported(period_s),
@@ -357,6 +364,8 @@ fn run(
                 nqso_progress,
                 nfqso,
                 ntol,
+                // WSJT-X's own figure (3.0.2 `widgets/mainwindow.cpp:5490`).
+                if eme_delay { 2.5 } else { 0.0 },
                 out.as_mut_ptr(),
                 out.len() as i32,
             )

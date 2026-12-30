@@ -621,6 +621,7 @@
 "SettingsStreetMaps.tsx button onClick={() => void check()}",
 "SettingsStreetMaps.tsx button onClick={() => void install()}",
 "SettingsWeakSignalTab.tsx button onClick={() => updateBool('vhfFeatures', !form.vhfFeatures)}",
+"SettingsWeakSignalTab.tsx button onClick={() => updateBool('emeDelay', !form.emeDelay)}",
 "SettingsWeakSignalTab.tsx select onChange={(e) => updateNum('jt65Submode', Number(e.target.value))}",
 "SettingsWeakSignalTab.tsx select onChange={(e) => updateNum('msk144PeriodS', Number(e.target.value))}",
 "SettingsWeakSignalTab.tsx input onChange={(e) => updateNum('beaconTxPercent', Number(e.target.value))}",

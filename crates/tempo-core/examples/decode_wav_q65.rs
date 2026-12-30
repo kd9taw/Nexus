@@ -34,11 +34,23 @@
 //! one parser reads all of them, plus a trailing idec field:
 //!     <slot_offset_s> <freq_hz> <snr_db> <dt_s> <message> [idec=<n>]
 //!
+//! WSJT-X's two settings for moonbounce are `--ftol HZ` ("VHF and submode features", around `--rx`)
+//! and `--eme-delay` ("Decode after EME delay"); without them the decode is the ordinary one. The
+//! time each decode took goes to stderr.
+//!
 //! Usage:  cargo run -q -p tempo-core --example decode_wav_q65 -- FILE.wav [...]
 
-use modes::{DecodeRequest, ModeKind, NativeSource, SignalSource};
+use modes::{
+    Decode, DecodeRequest, DecodeSink, EmeRequest, ModeKind, NativeSource, SignalSource, VhfRequest,
+};
 use tempo_core::channel::capture_to_i16;
 use tempo_core::wavfile::read_wav_i16;
+
+/// The list the pass returns is read, not the decodes as they come.
+struct Unheard;
+impl DecodeSink for Unheard {
+    fn found(&mut self, _: &Decode) {}
+}
 
 const MODEM_RATE: u32 = 12000;
 
@@ -62,7 +74,13 @@ fn resample_linear(x: &[f32], from: u32, to: u32) -> Vec<f32> {
     out
 }
 
-fn decode_file(path: &str, kind: ModeKind, period_s: usize) -> Result<usize, String> {
+fn decode_file(
+    path: &str,
+    kind: ModeKind,
+    period_s: usize,
+    [rx, depth]: [i32; 2],
+    eme: Option<&EmeRequest>,
+) -> Result<usize, String> {
     let (samples, sr) = read_wav_i16(path).map_err(|e| e.to_string())?;
     let f: Vec<f32> = samples.iter().map(|&s| s as f32 / 32768.0).collect();
     let f12 = if sr == MODEM_RATE {
@@ -90,21 +108,23 @@ fn decode_file(path: &str, kind: ModeKind, period_s: usize) -> Result<usize, Str
             iwave: &frame,
             nfa: 200,
             nfb: 2900,
-            ndepth: 3,
+            ndepth: depth,
             mycall: "",
             hiscall: "",
             nqso_progress: 0,
-            nfqso: 0,
-            nftx: 0,
+            nfqso: rx,
+            nftx: rx,
             frame_time_ms: (slot as i64) * (period_s as i64) * 1000,
             ap: true, // stock (FT8/FT4 AP controls; inert for Q65)
             ap_cq_only: false,
             activity: false,
             partial: false,
             jtdx: None,
-            eme: None,
+            eme,
         };
-        let mut decs = src.decode(&req);
+        let began = std::time::Instant::now();
+        let mut decs = src.decode_streaming(&req, true, &mut Unheard);
+        eprintln!("# decode_ms {}", began.elapsed().as_millis());
         decs.sort_by(|a, b| {
             a.freq
                 .partial_cmp(&b.freq)
@@ -132,6 +152,7 @@ fn main() {
     let mut period_s: u16 = 60;
     let mut submode: u8 = 0;
     let mut files: Vec<String> = Vec::new();
+    let (mut ftol, mut rx, mut depth, mut eme_delay) = (None, 0, 3, false);
 
     let mut it = argv.iter();
     while let Some(a) = it.next() {
@@ -152,13 +173,23 @@ fn main() {
                     std::process::exit(2);
                 }
             },
+            "--eme-delay" => eme_delay = true,
+            "--ftol" | "--rx" | "--depth" => match it.next().and_then(|v| v.parse::<i32>().ok()) {
+                Some(v) if a == "--ftol" => ftol = Some(v),
+                Some(v) if a == "--rx" => rx = v,
+                Some(v) => depth = v,
+                None => {
+                    eprintln!("{a} needs a whole number");
+                    std::process::exit(2);
+                }
+            },
             other => files.push(other.to_string()),
         }
     }
 
     if files.is_empty() {
         eprintln!(
-            "usage: decode_wav_q65 [--period 15|30|60|120|300] [--submode A..E] FILE.wav [...]"
+            "usage: decode_wav_q65 [--period 15|30|60|120|300] [--submode A..E] [--ftol HZ] [--rx HZ] [--depth N] [--eme-delay] FILE.wav [...]"
         );
         std::process::exit(2);
     }
@@ -168,15 +199,23 @@ fn main() {
     }
 
     let kind = ModeKind::Q65 { period_s, submode };
+    let eme = (ftol.is_some() || eme_delay).then(|| EmeRequest {
+        vhf: ftol.map(|ftol_hz| VhfRequest {
+            ftol_hz,
+            sync: 0,
+            hisgrid: String::new(),
+        }),
+        eme_delay,
+    });
     eprintln!(
-        "# mode: {} (blind, ndepth 3, 200-2900 Hz, {} s period, {} samples/frame)",
+        "# mode: {} (blind, ndepth {depth}, 200-2900 Hz, {} s period, {} samples/frame)",
         kind.as_str(),
         period_s,
         kind.frame_samples()
     );
     for path in &files {
         eprintln!("# file: {path}");
-        match decode_file(path, kind, period_s as usize) {
+        match decode_file(path, kind, period_s as usize, [rx, depth], eme.as_ref()) {
             Ok(n) => eprintln!("# {path}: {n} decode(s)"),
             Err(e) => eprintln!("# {path}: ERROR {e}"),
         }

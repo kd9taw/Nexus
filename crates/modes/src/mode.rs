@@ -689,8 +689,8 @@ pub trait Mode: Send + Sync {
         None
     }
 
-    /// The period decoded with WSJT-X's "VHF and submode features" on, for a mode whose decoder
-    /// knows them (JT65 and Q65), or `None`, and the caller decodes as without it.
+    /// The period decoded with WSJT-X's settings for moonbounce, for a mode whose decoder knows them
+    /// (JT65 and Q65), or `None`, and the caller decodes as without them.
     fn decode_frame_eme(
         &self,
         req: &crate::DecodeRequest,
@@ -2256,6 +2256,7 @@ impl Mode for Q65Mode {
         req: &crate::DecodeRequest,
         eme: &crate::EmeRequest,
     ) -> Option<Vec<Decode>> {
+        let vhf = eme.vhf.as_ref();
         let decs = q65::decode_frame_ftol(
             req.iwave,
             self.period_s,
@@ -2265,10 +2266,11 @@ impl Mode for Q65Mode {
             req.ndepth,
             req.mycall,
             req.hiscall,
-            &eme.hisgrid,
+            vhf.map_or("", |v| &v.hisgrid),
             req.nqso_progress,
             req.nfqso,
-            eme.ftol_hz,
+            vhf.map_or(0, |v| v.ftol_hz),
+            eme.eme_delay,
         );
         Some(decs.into_iter().map(Into::into).collect())
     }
@@ -2515,6 +2517,7 @@ impl Mode for Jt65Mode {
         req: &crate::DecodeRequest,
         eme: &crate::EmeRequest,
     ) -> Option<Vec<Decode>> {
+        let vhf = eme.vhf.as_ref()?;
         let decs = jt65::decode_frame_vhf(
             req.iwave,
             self.submode,
@@ -2523,11 +2526,11 @@ impl Mode for Jt65Mode {
             req.ndepth,
             req.mycall,
             req.hiscall,
-            &eme.hisgrid,
+            &vhf.hisgrid,
             req.nfqso,
             jt65::Vhf {
-                ftol_hz: eme.ftol_hz,
-                sync: eme.sync,
+                ftol_hz: vhf.ftol_hz,
+                sync: vhf.sync,
             },
         );
         Some(decs.into_iter().map(Into::into).collect())

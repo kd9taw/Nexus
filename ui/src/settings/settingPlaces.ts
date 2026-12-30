@@ -80,6 +80,7 @@ export const SETTING_PLACES: Record<keyof Settings, Place | 'yours' | 'kept'> = 
   beaconRrSlots: at('beacons-wspr-fst4w', 'settings.beacons.rrSlots.label'),
   jt65Submode: at('jt65', 'settings.jt65.submode.label'),
   vhfFeatures: at('jt65', 'settings.jt65.vhf.label'),
+  emeDelay: at('jt65', 'settings.jt65.emeDelay.label'),
   js8Speed: at('js8', 'settings.js8.speed.label'),
   js8RxSpeeds: at('js8', 'settings.js8.rxSpeeds.label'),
   js8Frequencies: 'yours',

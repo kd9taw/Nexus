@@ -241,8 +241,19 @@ JT65, as you would in WSJT-X. Then **Submode**, **F Tol** and **Sync** stand und
 - **Submode** is the one you decode and the one you send, so set what the other station uses.
 
 **Q65** looks within its F Tol with the switch on, and finds a weak station more easily once you have
-its call and grid in the contact. It does not read signals off the Moon yet: they arrive 2.5 s late,
-and Q65 finds one up to about 1 s late. Work moonbounce in JT65.
+its call and grid in the contact.
+
+**Decode after EME delay**, the switch below it, is what lets Q65 read a station off the Moon: an echo
+arrives about 2.5 s late, and without it Q65 finds a station up to about 1 s late. With it, up to
+5.5 s late (4 s at the 15 s period), and stations on the ground are still read. JT65 finds an echo
+either way; the switch gives it the last of the signal too. DT shows how late a station was heard, so
+about 2.5 off the Moon.
+
+JT65 is then decoded at 51.6 s instead of 50.1 s and Q65-30 at 28.8 s instead of 27.6 s, as in WSJT-X.
+The other Q65 periods keep their moment. When you transmit does not change: if a slow computer is still
+decoding when your period starts, the over you had ready goes out on time, and the answer to what was
+just decoded follows in your next one. For Q65-30 there are 1.2 s, for Q65-15 also 1.2 s; if yours
+needs longer, use Q65-60 or set a lower decode depth.
 
 Turn the switch off again for JT65 on HF, where you want every station in the passband.
 

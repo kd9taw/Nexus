@@ -77,15 +77,25 @@ pub struct DecodeRequest<'a> {
     /// FT8 full pass, or `None` for the standard decoder. Read only by FT8 on the authoritative
     /// full pass (`a7_final`, not `partial`); every other pass and mode ignores it.
     pub jtdx: Option<&'a crate::JtdxRequest>,
-    /// Decode JT65 or Q65 with WSJT-X's "VHF and submode features" on ([`EmeRequest`]), or `None`
-    /// for the ordinary way. Read by [`SignalSource::decode_streaming`]; every other mode ignores it.
+    /// Decode JT65 or Q65 with WSJT-X's settings for moonbounce ([`EmeRequest`]), or `None` for the
+    /// ordinary way. Read by [`SignalSource::decode_streaming`]; every other mode ignores it.
     pub eme: Option<&'a EmeRequest>,
 }
 
-/// What WSJT-X's setting "Enable VHF and submode features" adds to a JT65 or Q65 decode, the way
-/// moonbounce is worked.
+/// WSJT-X's two settings for moonbounce, each on or off by itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EmeRequest {
+    /// "Enable VHF and submode features", or `None` with it off.
+    pub vhf: Option<VhfRequest>,
+    /// "Decode after EME delay": look for a Q65 signal up to 5.5 s late. JT65's decoder has no use
+    /// for it, as in WSJT-X: it finds a late signal either way.
+    pub eme_delay: bool,
+}
+
+/// What "Enable VHF and submode features" adds to a JT65 or Q65 decode, the way moonbounce is
+/// worked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VhfRequest {
     /// F Tol (Hz) either side of the Rx marker ([`DecodeRequest::nfqso`]).
     pub ftol_hz: i32,
     /// JT65's Sync (dB): a signal below it is a row without text. Q65 has none.

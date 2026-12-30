@@ -161,7 +161,8 @@ fn job(e: &Engine) -> DecodeJob {
 
 /// The calls, the step and the grid a job hands the decoder.
 fn told(job: &DecodeJob) -> (&str, &str, i32, Option<&str>) {
-    let grid = job.eme.as_ref().map(|r| r.hisgrid.as_str());
+    let vhf = job.eme.as_ref().and_then(|r| r.vhf.as_ref());
+    let grid = vhf.map(|r| r.hisgrid.as_str());
     (&job.mycall, &job.hiscall, job.nqso_progress, grid)
 }
 
@@ -170,6 +171,7 @@ fn told(job: &DecodeJob) -> (&str, &str, i32, Option<&str>) {
 #[test]
 fn with_the_setting_off_nothing_is_shown_and_the_decoder_is_asked_as_before() {
     assert!(!Settings::default().vhf_features);
+    assert!(!Settings::default().eme_delay);
     for tier in [Tier::Jt65, Tier::Q65] {
         for (mhz, band) in [(14.076, "20m"), (144.12, "2m"), (432.065, "70cm")] {
             let mut e = on(tier);
@@ -179,6 +181,7 @@ fn with_the_setting_off_nothing_is_shown_and_the_decoder_is_asked_as_before() {
             assert_eq!(e.snapshot().radio.eme_decode, None, "{tier:?} on {band}");
             let job = job(&e);
             assert_eq!(told(&job), ("", "", 0, None), "{tier:?} on {band}");
+            assert_eq!(job.eme, None, "{tier:?} on {band}");
         }
     }
 }
@@ -189,10 +192,14 @@ fn with_the_setting_on_both_modes_decode_with_the_operators_f_tol_and_sync() {
     e.set_eme_ftol(Tier::Jt65, 200);
     e.set_jt65_sync(3);
     let request = |ftol_hz, sync| {
+        let hisgrid = String::new();
         Some(modes::EmeRequest {
-            ftol_hz,
-            sync,
-            hisgrid: String::new(),
+            vhf: Some(modes::VhfRequest {
+                ftol_hz,
+                sync,
+                hisgrid,
+            }),
+            eme_delay: false,
         })
     };
     assert_eq!(job(&e).eme, request(200, 3));
@@ -208,6 +215,66 @@ fn with_the_setting_on_both_modes_decode_with_the_operators_f_tol_and_sync() {
         assert_eq!(job(&e).eme, None, "{tier:?}");
         assert_eq!(e.snapshot().radio.eme_decode, None, "{tier:?}");
     }
+}
+
+/// "Decode after EME delay" is a setting by itself, as in WSJT-X: alone it tells the decoder that and
+/// nothing else, and it stays with the settings.
+#[test]
+fn the_eme_delay_reaches_the_decoder_with_and_without_the_vhf_features() {
+    for tier in [Tier::Jt65, Tier::Q65] {
+        let mut e = late(tier);
+        e.call_station_with_grid("K1ABC", Some("FN42"));
+        let alone = Some(modes::EmeRequest {
+            vhf: None,
+            eme_delay: true,
+        });
+        assert_eq!(job(&e).eme, alone, "{tier:?}");
+        assert_eq!(told(&job(&e)), ("", "", 0, None), "{tier:?}");
+        assert_eq!(e.snapshot().radio.eme_decode, None, "{tier:?}");
+        e.settings.vhf_features = true;
+        let both = job(&e).eme.unwrap();
+        assert!(both.eme_delay && both.vhf.is_some(), "{tier:?}: {both:?}");
+    }
+    for tier in [Tier::Ft8, Tier::Ft4, Tier::Msk144, Tier::Fst4] {
+        assert_eq!(job(&late(tier)).eme, None, "{tier:?}");
+    }
+    let saved = serde_json::to_string(late(Tier::Q65).settings()).unwrap();
+    assert!(serde_json::from_str::<Settings>(&saved).unwrap().eme_delay);
+}
+
+/// `on`, with "Decode after EME delay" set.
+fn late(tier: Tier) -> Engine {
+    let mut e = on(tier);
+    e.settings.eme_delay = true;
+    e
+}
+
+/// ⭐ The whole way from the sound to the pane: a Q65 station off the Moon, 2.5 s late, is read with
+/// the setting on and not with it off, and stands there with the DT it was heard at.
+#[test]
+fn a_q65_echo_reaches_the_pane_with_the_eme_delay_on_and_not_with_it_off() {
+    let mode = modes::make_mode(modes::ModeKind::Q65 {
+        period_s: 60,
+        submode: 0,
+    });
+    let echo = minute_of(
+        &mode.gen_wave(&mode.encode("CQ K1ABC FN42"), 12_000.0, 1500.0),
+        2.5,
+    );
+    let shown = |mut e: Engine| -> Vec<(String, f32)> {
+        e.settings.q65_period_s = 60;
+        e.set_tier(Tier::Q65);
+        e.set_frequency(144.120, "2m", "USB");
+        e.ingest(&echo, 10);
+        let rows = e.snapshot().recent_decodes;
+        rows.into_iter().map(|r| (r.message, r.dt_sec)).collect()
+    };
+    let rows = shown(late(Tier::Q65));
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0].0, "CQ K1ABC FN42");
+    assert!((2.3..2.7).contains(&rows[0].1), "{rows:?}");
+    assert_eq!(shown(on(Tier::Q65)), []);
+    assert_eq!(shown(vhf(Tier::Q65)), [], "F Tol alone is not the delay");
 }
 
 #[test]
@@ -363,14 +430,15 @@ fn a_row_without_text_is_shown_and_goes_no_further() {
 /// An echo is 2.5 s late with every clock right.
 #[test]
 fn an_echo_does_not_say_the_clock_is_wrong() {
-    let late = |mut e: Engine| {
+    let steady = |mut e: Engine| {
         for slot in 10..16 {
             e.fold_decode_for_test(row("CQ K1ABC FN42", 2.5), slot);
         }
         e.time_sync_ok()
     };
-    assert!(late(vhf(Tier::Jt65)));
-    assert!(!late(on(Tier::Jt65)), "the control: off, as before");
+    assert!(steady(vhf(Tier::Jt65)));
+    assert!(steady(late(Tier::Jt65)));
+    assert!(!steady(on(Tier::Jt65)), "the control: off, as before");
 }
 
 /// The whole way from the sound to the pane, with the setting on and off.
@@ -391,13 +459,19 @@ fn the_report_ooo_reaches_the_pane_with_the_setting_on_and_not_with_it_off() {
 /// A minute with `text` in it at 1500 Hz in JT65B, strong, over noise the decoder can measure.
 fn jt65_minute(text: &str) -> Vec<f32> {
     let mode = modes::make_mode(modes::ModeKind::Jt65 { submode: 1 });
-    let wave = mode.gen_wave(&mode.encode(text), 12_000.0, 1500.0);
+    minute_of(&mode.gen_wave(&mode.encode(text), 12_000.0, 1500.0), 0.0)
+}
+
+/// A minute with `wave` in it, strong, `late` seconds after its time.
+fn minute_of(wave: &[f32], late: f32) -> Vec<f32> {
+    let from = (late * 12_000.0) as usize;
     let mut x = 0x5EED_u32;
-    (0..720_000)
+    (0..720_000_usize)
         .map(|i| {
             x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
             let noise = (x >> 16) as f32 / 65_536.0 - 0.5;
-            0.1 * noise + 0.02 * wave.get(i).copied().unwrap_or(0.0)
+            let heard = i.checked_sub(from).and_then(|i| wave.get(i));
+            0.1 * noise + 0.02 * heard.copied().unwrap_or(0.0)
         })
         .collect()
 }

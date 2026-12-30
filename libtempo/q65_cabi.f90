@@ -160,6 +160,9 @@ contains
   !   ntol_in       : the operator's F Tol (Hz) either side of nfqso, decoded as
   !                   WSJT-X's first call is: with the list of messages the two
   !                   calls and the grid allow. 0 => 20 Hz and no list.
+  !   emedelay_in   : WSJT-X's "Decode after EME delay": 2.5 on, 0.0 off. On, the
+  !                   start is looked for up to 5.5 s late (4 s at 15 s) instead of
+  !                   1 s (q65.f90 lag2).
   !   out           : caller array of q65_decode_t (capacity max_out)
   !   max_out       : capacity of out
   !
@@ -171,12 +174,14 @@ contains
   ! symbols, ~12.3 MB of class-1 state.
   !-------------------------------------------------------------------------
   function q65_decode_frame(iwave, ntrperiod, nsubmode, nfa, nfb, ndepth, &
-       mycall, hiscall, hisgrid, nqso_progress, nfqso_in, ntol_in, out, max_out) &
+       mycall, hiscall, hisgrid, nqso_progress, nfqso_in, ntol_in,       &
+       emedelay_in, out, max_out) &
        result(ndec) bind(C, name="q65_decode_frame")
     integer(c_int16_t),     intent(in)  :: iwave(*)
     integer(c_int), value,  intent(in)  :: ntrperiod, nsubmode
     integer(c_int), value,  intent(in)  :: nfa, nfb, ndepth, nqso_progress
     integer(c_int), value,  intent(in)  :: nfqso_in, ntol_in, max_out
+    real(c_float), value,   intent(in)  :: emedelay_in
     character(kind=c_char), intent(in)  :: mycall(*)
     character(kind=c_char), intent(in)  :: hiscall(*)
     character(kind=c_char), intent(in)  :: hisgrid(*)
@@ -263,7 +268,7 @@ contains
     ntol          = 20
     max_drift     = 0
     ncontest      = 0
-    emedelay      = 0.0
+    emedelay      = emedelay_in
     lclearave     = .true.
     lnewdat       = .true.
     single_decode = .false.

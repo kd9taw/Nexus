@@ -3104,7 +3104,7 @@ pub struct DecodeJob {
     /// The JTDX-style decoder's request for FT8's full pass ([`Engine::jtdx_request`]), or
     /// `None` for the standard decoder. Native branch only.
     jtdx: Option<modes::JtdxRequest>,
-    /// JT65 and Q65 decoded with WSJT-X's VHF features ([`Engine::eme_request`]), or `None`.
+    /// JT65 and Q65 decoded with WSJT-X's settings for moonbounce ([`Engine::eme_request`]), or `None`.
     /// Native branch only.
     eme: Option<modes::EmeRequest>,
     /// What `jtdx` was resolved from, for the controller.
@@ -29808,11 +29808,18 @@ Pick the one you operate from on the Contests page in Settings.",
         })
     }
 
-    /// The decoder's half of [`Settings::vhf_features`]: F Tol and Sync as the FT screen shows
-    /// them, and the grid of the station in contact. `None` with the setting off and on every
-    /// other tier, which decode as if the setting were not there.
+    /// The decoder's half of [`Settings::vhf_features`] (F Tol and Sync as the FT screen shows them,
+    /// and the grid of the station in contact) and of [`Settings::eme_delay`]. `None` with both off
+    /// and on every other tier, which decode as if the settings were not there.
     fn eme_request(&self) -> Option<modes::EmeRequest> {
-        let shown = self.eme_decode().filter(|_| self.settings.vhf_features)?;
+        let shown = self.eme_decode()?;
+        let eme_delay = self.settings.eme_delay;
+        if !self.settings.vhf_features {
+            return eme_delay.then_some(modes::EmeRequest {
+                vhf: None,
+                eme_delay,
+            });
+        }
         let hisgrid = match &self.mode {
             Mode::Qso { station, .. } => station
                 .dxcall
@@ -29821,9 +29828,12 @@ Pick the one you operate from on the Contests page in Settings.",
             _ => None,
         };
         Some(modes::EmeRequest {
-            ftol_hz: shown.ftol_hz as i32,
-            sync: i32::from(shown.sync.unwrap_or(0)),
-            hisgrid: hisgrid.unwrap_or_default(),
+            vhf: Some(modes::VhfRequest {
+                ftol_hz: shown.ftol_hz as i32,
+                sync: i32::from(shown.sync.unwrap_or(0)),
+                hisgrid: hisgrid.unwrap_or_default(),
+            }),
+            eme_delay,
         })
     }
 
@@ -42594,7 +42604,8 @@ contact yourself."
         //
         // JT65 and Q65 are here with WSJT-X's VHF features on, and there alone.
         let eme = self.eme_request();
-        let ap = eme.is_some() || matches!(self.app.tier(), Tier::Ft8 | Tier::Ft4 | Tier::Ft2);
+        let vhf = eme.as_ref().is_some_and(|e| e.vhf.is_some());
+        let ap = vhf || matches!(self.app.tier(), Tier::Ft8 | Tier::Ft4 | Tier::Ft2);
         let (ap_mycall, ap_hiscall, ap_progress) = match &self.mode {
             Mode::Qso { station, .. } if ap => (
                 self.settings.mycall.clone(),
@@ -43549,8 +43560,9 @@ contact yourself."
                 self.station.all_txt_pending.drain(0..len - 5000);
             }
         }
-        // Track recent decode DT magnitudes for the time-sync health estimate. With the VHF
-        // features on, a JT65 or Q65 signal may be an echo off the Moon, 2.5 s late on a right clock.
+        // Track recent decode DT magnitudes for the time-sync health estimate. With WSJT-X's
+        // settings for moonbounce, a JT65 or Q65 signal may be an echo off the Moon, 2.5 s late on a
+        // right clock.
         let echoes = self.eme_request().is_some();
         for d in decodes.iter().filter(|_| !echoes) {
             self.seen_decode = true;

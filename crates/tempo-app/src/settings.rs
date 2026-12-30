@@ -1489,6 +1489,12 @@ pub struct Settings {
     /// decode as they always have, on every band. Receive only.
     #[serde(default)]
     pub vhf_features: bool,
+    /// WSJT-X's "Decode after EME delay" (`Decode52`, off at first: WSJT-X 3.0.2
+    /// `Configuration.cpp:2630`), by itself as there: Q65 is found up to 5.5 s late (4 s at 15 s)
+    /// instead of 1 s, and a JT65 period and a Q65 one of 30 s are decoded 1.4 and 1.2 s later, once
+    /// the echo is in. Receive only: no over starts later for it.
+    #[serde(default)]
+    pub eme_delay: bool,
     /// JT65's and Q65's F Tol in Hz, kept per mode as WSJT-X keeps them (`Ftol_JT65`, `Ftol_Q65`,
     /// default 50: WSJT-X 3.0.2 `widgets/mainwindow.cpp:1758`, `:1764`), and JT65's Sync threshold
     /// (`MinSync`, default 0, -1 to 10: `:1883` and `mainwindow.ui`). The FT screen's More holds
@@ -7896,6 +7902,7 @@ impl Default for Settings {
             msk144_period_s: default_msk144_period_s(),
             msk144_ftol_hz: default_msk144_ftol_hz(),
             vhf_features: false,
+            eme_delay: false,
             jt65_ftol_hz: default_eme_ftol_hz(),
             q65_ftol_hz: default_eme_ftol_hz(),
             jt65_sync: 0,

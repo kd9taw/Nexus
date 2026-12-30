@@ -970,6 +970,8 @@ typedef struct {
  *                   center on it. 0 / out of [nfa,nfb] = band mid
  *   ntol          : F Tol (Hz) either side of nfqso, with the full-AP message list;
  *                   0 = 20 Hz and no list
+ *   emedelay      : "Decode after EME delay": 2.5 on, 0 off. On, a signal is found
+ *                   up to 5.5 s late (4 s at 15 s) instead of 1 s
  *   out           : caller array of q65_decode_t (capacity max_out)
  *   max_out       : capacity of out
  *
@@ -988,6 +990,7 @@ int q65_decode_frame(const int16_t *iwave /*[ntrperiod*12000]*/,
                      const char *mycall, const char *hiscall,
                      const char *hisgrid,
                      int nqso_progress, int nfqso, int ntol,
+                     float emedelay,
                      q65_decode_t *out, int max_out);
 
 /*===========================================================================

@@ -21,7 +21,9 @@
 //! with callsigns supplied, deep search is handed the answer and "yield" measures
 //! the candidate list rather than the demodulator, exactly as with Q65's q3.
 
-use modes::{Decode, DecodeRequest, DecodeSink, EmeRequest, ModeKind, NativeSource, SignalSource};
+use modes::{
+    Decode, DecodeRequest, DecodeSink, EmeRequest, ModeKind, NativeSource, SignalSource, VhfRequest,
+};
 use tempo_core::channel::capture_to_i16;
 use tempo_core::wavfile::read_wav_i16;
 
@@ -158,9 +160,12 @@ fn main() {
 
     let kind = ModeKind::Jt65 { submode };
     let eme = vhf.then(|| EmeRequest {
-        ftol_hz: ftol,
-        sync,
-        hisgrid: String::new(),
+        vhf: Some(VhfRequest {
+            ftol_hz: ftol,
+            sync,
+            hisgrid: String::new(),
+        }),
+        eme_delay: false,
     });
     eprintln!(
         "# mode: {} (blind, ndepth 3, 200-2900 Hz, 60 s period, {} samples/frame, 52 s decoded)",

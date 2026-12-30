@@ -1920,9 +1920,14 @@ opens it.
 - **VHF and submode features (JT65 and Q65)** — off by default. For moonbounce, as in WSJT-X. On,
   JT65 looks for one weak station within **F Tol** of your Rx marker, shows **OOO** after a message
   sent with the report and reads the short messages **RO**, **RRR** and **73**; Q65 looks within its
-  F Tol, but does not read signals off the Moon yet (they come 2.5 s late); and **Submode**, **F Tol** and **Sync** appear under **More** on the FT screen. Off, JT65
+  F Tol; and **Submode**, **F Tol** and **Sync** appear under **More** on the FT screen. Off, JT65
   decodes every station in the passband, which is what you want on HF. It changes what you receive;
   the short messages are answered with ordinary ones.
+- **Decode after EME delay (JT65 and Q65)** — off by default. For moonbounce, as in WSJT-X, where an echo
+  comes about 2.5 s late. On, Q65 finds a station up to 5.5 s late (4 s at the 15 s period) instead of
+  about 1 s, which is too little for an echo. JT65 is decoded 1.4 s and Q65-30 1.2 s later,
+  once the echo is in, which leaves a slow computer less time before your next over. When you transmit
+  does not change.
 
 For the Moon's place and Doppler shift, see the EME board in [Operate — FT8/FT4 digital](operate-digital.md).
 

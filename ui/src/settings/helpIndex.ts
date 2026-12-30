@@ -395,6 +395,7 @@ export const HELP_INDEX: readonly HelpEntry[] = [
   { name: 'settings.station.frequency.hint', at: 'operator-radio' },
   { name: 'settings.jt65.submode.hint', at: 'jt65', label: 'settings.jt65.submode.label' },
   { name: 'settings.jt65.vhf.hint', at: 'jt65', label: 'settings.jt65.vhf.label' },
+  { name: 'settings.jt65.emeDelay.hint', at: 'jt65', label: 'settings.jt65.emeDelay.label' },
   { name: 'settings.jt65.hint', at: 'jt65' },
   { name: 'settings.msk144.period.hint', at: 'msk144', label: 'settings.msk144.period.label' },
   { name: 'settings.fst4.period.hint', at: 'fst4', label: 'settings.fst4.period.label' },

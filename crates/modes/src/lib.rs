@@ -26,7 +26,7 @@ pub use mode::{
     Js8Speed, Mode, ModeKind, PassCarry,
 };
 pub use source::{
-    DecodeRequest, DecodeSink, EmeRequest, NativeSource, SignalSource, WsjtxUdpSource,
+    DecodeRequest, DecodeSink, EmeRequest, NativeSource, SignalSource, VhfRequest, WsjtxUdpSource,
 };
 
 /// Clear FT8's a7 cross-cycle decode table (prior-slot call pairs). The engine
