@@ -9,7 +9,8 @@
 //     the app, and leave no empty block or line; switched on, they are all there;
 //   · it transmits nothing: no control in it is a transmit control, and a Doppler method picked sends nothing, stays on
 //     None and says so in words;
-//   · the decode line says how JT65 or Q65 decodes now, and why the moonbounce way does not apply where it does not.
+//   · the decode line says how JT65 or Q65 decodes now, on every band alike, and where to turn the moonbounce way on
+//     while it is off.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -221,10 +222,11 @@ describe('the compact form', () => {
 describe('the decode line', () => {
   it.each<[string, On, string, string]>([
     ['JT65 on 2 m', { eme: { submode: 1, ftolHz: 50, sync: -1 } }, 'JT65B · F Tol 50 · Sync -1', 'Set under More'],
-    ['JT65 on 20 m', { band: '20m', dialMhz: 14.076, eme: { submode: 0, ftolHz: 50, sync: 0 } }, 'JT65A · F Tol 50 · Sync 0', 'JT65 below 50 MHz decodes the HF way'],
+    ['JT65 on 20 m', { band: '20m', dialMhz: 14.076, eme: { submode: 0, ftolHz: 50, sync: 0 } }, 'JT65A · F Tol 50 · Sync 0', 'Set under More'],
     ['Q65 at 60 s', { tier: 'Q65', eme: { submode: 1, ftolHz: 100 } }, 'Q65-60B · F Tol 100', 'Set under More'],
     ['FT8', { tier: 'FT8' }, 'FT8', 'Moonbounce is worked in JT65 or Q65'],
-    ['JT65 with its controls not shown', {}, 'JT65', ''],
+    ['JT65 with the setting off', {}, 'JT65', 'VHF features are off (see Settings)'],
+    ['Q65 with the setting off', { tier: 'Q65' }, 'Q65', 'VHF features are off (see Settings)'],
   ])('%s', async (_, on, line, why) => {
     const { container } = await draw(on, UP)
     const block = container.querySelector('.moon-block')!

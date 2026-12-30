@@ -32,8 +32,6 @@ import './moon.css'
 
 /** The Moon crosses a quarter of a degree a minute and the shift moves by a few Hz in it: ten seconds is current. */
 const POLL_MS = 10_000
-/** Below it nobody works off the Moon, and JT65 is decoded the HF way. */
-export const EME_FROM_MHZ = 50
 
 /** The Doppler methods offered, by WSJT-X's own names. A row more or less here is all a different choice takes. */
 export const DOPPLER_METHODS = ['None', 'Constant frequency on Moon', 'Full Doppler to DX Grid'] as const
@@ -69,14 +67,14 @@ function windowWords(w: MoonWindow | null): Words {
     : { line: t('moon.both.next', { time: utcSpan(w) }), full: t('moon.both.next', { time: zoneRange(w.start, w.end) }) }
 }
 
-/** How the mode in use decodes, and why the moonbounce way does not apply where it does not. JT65 and Q65 say their
- *  name alone while the station does not send their settings (`radio.emeDecode`). */
+/** How the mode in use decodes. The station sends JT65's and Q65's settings (`radio.emeDecode`) while its VHF and submode
+ *  features are on; without them the line says the mode's name, and where to turn them on. */
 function decodeWords(tier: Tier, radio: RadioStatus, periodSecs: number): { line: string; why: string } {
   const e = radio.emeDecode
-  if (!e) return { line: String(tier), why: isEmeTier(tier) ? '' : t('moon.decode.otherMode') }
+  if (!e) return { line: String(tier), why: isEmeTier(tier) ? t('moon.decode.ordinary') : t('moon.decode.otherMode') }
   const name = tier === 'Q65' ? `Q65-${periodSecs}${submodeLetter(e.submode)}` : `${tier}${submodeLetter(e.submode)}`
   const line = [name, `${FTOL_LABEL} ${e.ftolHz}`, ...(e.sync == null ? [] : [`${SYNC_LABEL} ${e.sync}`])].join(' · ')
-  return { line, why: tier === 'JT65' && radio.dialMhz < EME_FROM_MHZ ? t('moon.decode.hf') : t('moon.decode.more', { more: t('radioLine.more.label'), radio: t('radioLine.radio.label') }) }
+  return { line, why: t('moon.decode.more', { more: t('radioLine.more.label'), radio: t('radioLine.radio.label') }) }
 }
 
 /** The Moon as the station answers it for `dxGrid`, asked while the FT screen is the one on screen. */
