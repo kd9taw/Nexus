@@ -5273,9 +5273,9 @@ impl FieldDayStation {
     }
 
     /// Addressed to my call in a NEW caller's Field Day exchange: exactly, as always, or — my
-    /// call being nonstandard — hashed. Field Day's message carries each call in a 28-bit field,
-    /// which holds a nonstandard call only as its hash (`pack28`), so a caller names it
-    /// `<K1ABC/QRP>`. A standard call is matched exactly, as before.
+    /// call having a slash or being nonstandard — hashed. Field Day's message carries each call in
+    /// a 28-bit field, which holds such a call only as its hash (`pack28`), so a caller names it
+    /// `<K1ABC/QRP>` or `<W1AW/P>`. Any other call is matched exactly, as before.
     ///
     /// Exactly, not by base call: WSJT-X 3.0.2 answers a caller to its CQ only when the call it
     /// names is its own whole call (`for_us`, mainwindow.cpp 7276-7285, which turns a caller to
@@ -5283,7 +5283,8 @@ impl FieldDayStation {
     /// replies inside a contact are taken by base call ([`to_me`](Self::to_me)).
     fn to_my_call(&self, to: &str) -> bool {
         let me = self.mycall();
-        to == me || (!crate::message::is_std_call(me) && crate::message::unhash_call(to) == me)
+        let hashed = me.contains('/') || !crate::message::is_std_call(me);
+        to == me || (hashed && crate::message::unhash_call(to) == me)
     }
 
     /// Addressed to my call in a NEW caller's first message in the standard and ARRL VHF message
@@ -5485,7 +5486,16 @@ impl FieldDayStation {
     /// prefixed call it refuses bracketed: `chkcall` reads `K1ABC>` as the base call, so
     /// WSJT-X 3.0.2's own `W9XYZ <PJ4/K1ABC> 2B EMA` goes out as the free text `W9XYZ  PJ4/K1`,
     /// where `W9XYZ PJ4/K1ABC 2B EMA` goes out as the exchange with the call hashed.
+    ///
+    /// The other station's call likewise, where it came hashed: `<W9XYZ/M>` stays as WSJT-X
+    /// writes it, and one `chkcall` refuses in brackets (`<KD9TAW/P>`: its digit stands fourth
+    /// then) goes whole. Bracketed, the answer to it went out as the free text `KD9TAW/P  K1`.
     fn my_exch_msg(&self, to: &str, roger: bool) -> Msg {
+        let to = if to.contains('/') && !modes::wsjt77::pack::chkcall_ok(to) {
+            crate::message::unhash_call(to)
+        } else {
+            to
+        };
         Msg::FieldDay {
             to: to.to_string(),
             de: self.mycall().to_string(),
@@ -9371,7 +9381,12 @@ mod tests {
                 run.observe(&[dec(&format!("{me} {h} 1D WI"))], 1);
                 assert_eq!(
                     next(&run),
-                    format!("{h} {me} R 2B EMA"),
+                    // `<PJ4/W9XYZ>` packs as free text, not as the exchange: that one goes whole.
+                    if his == "PJ4/W9XYZ" {
+                        format!("{his} {me} R 2B EMA")
+                    } else {
+                        format!("{h} {me} R 2B EMA")
+                    },
                     "{what}: the run's R and exchange"
                 );
                 run.after_tx();
@@ -9605,6 +9620,41 @@ mod tests {
                 "{what}: nothing closed"
             );
             assert!(run.log.qsos().is_empty(), "{what}: nothing logged");
+        }
+    }
+
+    /// ⛔ A RUN SIGNING `/P` ANSWERS ITS CALLERS, AND A CALLER SIGNING `/P` IS ANSWERED. Field Day's
+    /// message holds a call with a slash only as its hash, so the caller names this station
+    /// `<W1AW/P>`, and signs `<KD9TAW/P>`. The run passed the first by; the second it answered with
+    /// `<KD9TAW/P> K1ABC R 2B EMA`, which packs as free text (the bracketed call's digit stands
+    /// fourth). Its answer now packs to the exchange's own frame, the call hashed. Not taken:
+    /// another suffix, the plain call, a hash the decoder could not resolve.
+    #[test]
+    fn a_portable_run_takes_its_callers_and_answers_a_portable_caller() {
+        for me in ["W1AW/P", "KD9TAW/P", "K1ABC/R", "K1ABC/QRP"] {
+            for not_me in [
+                "<...>".to_string(),
+                format!("<{}>", crate::message::base_call(me)),
+                format!("<{}/B>", crate::message::base_call(me)),
+            ] {
+                let mut run = contest_station(me, "arrlfd", true);
+                run.observe(&[dec(&format!("{not_me} W9XYZ 1D WI"))], 1);
+                assert_eq!(run.state, FdState::CallingCq, "{me}: {not_me} is not me");
+            }
+            let mut run = contest_station(me, "arrlfd", true);
+            run.observe(&[dec(&format!("<{me}> W9XYZ 1D WI"))], 1);
+            assert_eq!(next(&run), format!("W9XYZ {me} R 2B EMA"), "{me}");
+        }
+        for his in ["W1AW/P", "W9XYZ/M", "KD9TAW/P", "KD9TAW/M", "PJ4/W9XYZ"] {
+            let mut run = contest_station("K1ABC", "arrlfd", true);
+            run.observe(&[dec(&format!("K1ABC <{his}> 1D WI"))], 1);
+            let frame = |t: &str| modes::wsjt77::message_bits(t).expect("it packs");
+            assert_eq!(
+                frame(&next(&run)),
+                frame(&format!("{his} K1ABC R 2B EMA")),
+                "{his}: {}",
+                next(&run)
+            );
         }
     }
 
