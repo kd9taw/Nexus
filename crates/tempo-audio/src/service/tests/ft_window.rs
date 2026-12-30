@@ -802,7 +802,7 @@ const BOUNDARY_WAIT: Duration = Duration::from_secs(10);
 ///
 /// A test that calls it holds [`crate::one_modem_holder`] for its whole body, so no other test's
 /// stand-in holds the modem beside it.
-fn a_decode_holding_the_modem(
+pub(super) fn a_decode_holding_the_modem(
     hold: Duration,
 ) -> (
     std::sync::mpsc::Sender<()>,

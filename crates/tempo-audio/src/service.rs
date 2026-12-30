@@ -5799,6 +5799,30 @@ const FT8_RESIDUAL_SAMPLES: usize = 47 * 3456;
 /// subtracts the rest (`:157-160`).
 const FT8_RESIDUAL_GIVE_UP_MS: f64 = 14_300.0;
 
+/// The moment of the one decode WSJT-X makes of a JT65, Q65 or FST4 period, in its half-symbol
+/// steps of 3456 samples (`m_hsymStop`, set by `fixStop()` and compared in `dataSink()`:
+/// `widgets/mainwindow.cpp:2195-2208`, `:2229-2241`, `:2379`, v3.0.2): JT65 at 50.1 s, Q65-60 at
+/// 56.4 s, FST4-60 at 53.9 s. `None` for every other tier (the beacons, FST4W among them, answer
+/// nobody). The later moments of its "Decode after EME delay" option are not here.
+fn slow_full_pass_steps(tier: Tier, period_secs: f64) -> Option<u16> {
+    Some(match (tier, period_secs as u32) {
+        (Tier::Jt65, _) => 174,
+        (Tier::Q65, 15) => 48,
+        (Tier::Q65, 30) => 96,
+        (Tier::Q65, 60) => 196,
+        (Tier::Q65, 120) => 408,
+        (Tier::Q65, 300) => 1030,
+        (Tier::Fst4, 15) => 39,
+        (Tier::Fst4, 30) => 85,
+        (Tier::Fst4, 60) => 187,
+        (Tier::Fst4, 120) => 387,
+        (Tier::Fst4, 300) => 1003,
+        (Tier::Fst4, 900) => 3107,
+        (Tier::Fst4, 1800) => 6232,
+        _ => return None,
+    })
+}
+
 /// The receive tap's ring for TCI audio: about 2.7 s at the modem rate, many times what the
 /// waterfall's thread drains in one of its 20 ms ticks.
 const TCI_TAP_RING_CAP: usize = 1 << 15;
@@ -6799,10 +6823,10 @@ struct RadioLoop {
     /// per RX slot; the boundary decode then ingests only the stragglers).
     early_done_slot: Option<u64>,
     /// Slot index whose FULL pass already ran: WSJT-X's `m_hsymStop` decode, FT8 at 14.40 s
-    /// (13.824 s on the JTDX-style decoder, [`Engine::ft8_full_pass_steps`]) and
-    /// FT4 at 6.048 s into the slot. It is that slot's authoritative decode, in place of the one
-    /// the boundary would dispatch, so its decodes are folded before the boundary's TX decision
-    /// whenever it finishes in time.
+    /// (13.824 s on the JTDX-style decoder, [`Engine::ft8_full_pass_steps`]),
+    /// FT4 at 6.048 s into the slot, JT65, Q65 and FST4 at [`slow_full_pass_steps`]. It is that
+    /// slot's authoritative decode, in place of the one the boundary would dispatch, so its decodes
+    /// are folded before the boundary's TX decision whenever it finishes in time.
     full_done_slot: Option<u64>,
     /// A full pass that finished BEFORE its boundary: the boundary slot it decodes for and its
     /// frame. Its decodes are already folded; the boundary named here runs its TX decision and
@@ -26604,7 +26628,9 @@ impl RadioLoop {
         //   with the rest of the buffer zero (`d2` is zeroed at each period start, :2610); the
         //   JTDX-style decoder's at JTDX's own 48 steps = 13.824 s
         //   (`Engine::ft8_full_pass_steps`);
-        // - FT4's only pass at `m_hsymStop` = 21 steps = 6.048 s (:2226), the whole FT4 frame.
+        // - FT4's only pass at `m_hsymStop` = 21 steps = 6.048 s (:2226), the whole FT4 frame;
+        // - JT65's, Q65's and FST4's only pass at theirs (`slow_full_pass_steps`), the rest of the
+        //   buffer zero as in WSJT-X.
         // The full pass is the period's authoritative decode: it replaces the boundary's, and
         // the boundary keys with its decodes when it has finished. WSJT-X's third FT8 moment
         // (`m_earlyDecode2` = 47 steps = 13.536 s, :2223) decodes nothing: it subtracts the early
@@ -26629,7 +26655,8 @@ impl RadioLoop {
             let full_at_ms = match tier_now {
                 Tier::Ft8 => Some(f64::from(eng.ft8_full_pass_steps()) * HSYM_MS),
                 Tier::Ft4 => Some(21.0 * HSYM_MS),
-                _ => None,
+                _ => slow_full_pass_steps(tier_now, self.cur_slot_secs)
+                    .map(|steps| f64::from(steps) * HSYM_MS),
             };
             let early_at_ms = match tier_now {
                 _ if self.early_done_slot == Some(slot) => None,
@@ -26847,10 +26874,11 @@ impl RadioLoop {
                 self.rx.is_empty() || stale,
             ) {
                 if let Some((_, frame)) = full_pass {
-                    // The just-ended period's full pass (FT8 13.824 or 14.40 s, FT4 6.048 s) finished
-                    // before this boundary, so its decodes are already folded: run the TX
-                    // decision with them now, then the housekeeping, as the deferred path does
-                    // once a boundary decode drains. Nothing is decoded again.
+                    // The just-ended period's full pass (FT8 13.824 or 14.40 s, FT4 6.048 s, JT65,
+                    // Q65 and FST4 at `slow_full_pass_steps`) finished before this boundary, so its
+                    // decodes are already folded: run the TX decision with them now, then the
+                    // housekeeping, as the deferred path does once a boundary decode drains.
+                    // Nothing is decoded again.
                     self.last_slot = Some(slot);
                     let lead = js8_lead_waves.take();
                     self.finish_boundary(
@@ -26874,11 +26902,17 @@ impl RadioLoop {
                     // doing: `m_transmitting = true` at :8214); the pass's decodes reach the
                     // sequencer the moment it drains, and that drain is this slot's
                     // housekeeping only (`finish_boundary` sees `boundary_keyed`).
+                    //
+                    // A JT65, Q65 or FST4 over the operator changed since the pass began is not
+                    // built yet and cannot be before the pass ends: its TX decision is left to that
+                    // drain, which keys it then (`over_waits_for_the_decode`).
                     self.last_slot = Some(slot);
                     let lead = js8_lead_waves.take();
-                    let _ = self.key_boundary_tx(
-                        &mut eng, rig, backend, now, slot, false, None, lead, None,
-                    );
+                    if !self.over_waits_for_the_decode(&eng, slot) {
+                        let _ = self.key_boundary_tx(
+                            &mut eng, rig, backend, now, slot, false, None, lead, None,
+                        );
+                    }
                 } else if !self.decode_in_flight {
                     self.last_slot = Some(slot);
                     // Capture the just-ended slot's audio BEFORE any keying — a TX
@@ -26921,11 +26955,13 @@ impl RadioLoop {
                     //
                     // ⭐ AND FOR EVERY TIER THAT HAS NO EARLY PASS AT ALL.
                     // `early_done_slot` is set only by the early-pass block, whose
-                    // trigger table is FT8 11.8 s (early) / FT4 6.05 s (full) / FT2
+                    // trigger table was FT8 11.8 s (early) / FT4 6.05 s (full) / FT2
                     // 2.6 s / everything else None (MSK144's repeating passes clear it)
                     // — so Q65, FST4, MSK144, WSPR and FST4W could NEVER satisfy the
                     // condition above and always fell through to the deferred path,
                     // keyed late by however long the previous period's decode took.
+                    // (JT65, Q65 and FST4 have a full pass before the boundary now and come
+                    // here only when it could not run.)
                     //
                     // On the air (operator report, 2026-07-28): MSK144 started ~8 s
                     // into a 15 s slot, so a 14.7 s over ran well past the boundary;
@@ -27224,6 +27260,20 @@ impl RadioLoop {
     /// Which JS8 speeds are due for a decode right now (see [`js8_due_speeds`]).
     fn js8_multi_decode_due(&mut self, now_ms: u64, enabled: u8) -> Vec<(Js8Speed, u64)> {
         js8_due_speeds(&mut self.js8_done, now_ms, enabled)
+    }
+
+    /// Whether the over this station would send in `slot` has to wait for the decode now running: a
+    /// JT65, Q65 or FST4 one that was not built before the decode began, because the operator
+    /// changed it since. Building it takes the modem the decode holds, so it can be keyed no
+    /// earlier than the decode's end; keyed then, neither the loop nor the engine is held up
+    /// meanwhile, and what has gone by is left out of it, as in WSJT-X (`slot::play_keyed_over`).
+    /// FT8, FT4 and FT2 overs are built without the modem and never wait.
+    fn over_waits_for_the_decode(&self, eng: &Engine, slot: u64) -> bool {
+        self.decode_in_flight
+            && slow_full_pass_steps(self.cur_tier, self.cur_slot_secs).is_some()
+            && eng
+                .next_over_hint(slot)
+                .is_some_and(|over| eng.prebuilt_wave(&over).is_none())
     }
 
     /// WSJT-X's FT8 47 step for `slot` (`DecodePass::Residual`), the decoder being free, `elapsed_ms`
@@ -31241,6 +31291,7 @@ mod tests {
     mod sdrconnect_scope;
     mod shutdown_keyers;
     mod silent_radio_keys;
+    mod slow_answer;
     mod slow_radio;
     mod smeter_reader;
     mod smeter_reader_keys;
