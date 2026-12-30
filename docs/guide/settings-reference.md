@@ -1491,9 +1491,6 @@ watchdog on its own — and every send is refused up front, with a reason, if TX
 not armed, the dial is outside your license privileges, another section owns the
 rig, or a tune carrier is up.
 
-(The PSK entry in the Features list still ends "(receive)". That wording is stale —
-the mode transmits.)
-
 - **Start receiving when PSK opens** — on by default: entering the screen arms
   the decoder, so a signal on the band prints without touching anything. Turn
   it off to arm by hand (the Arm RX button in the decoded-text pane) — for
@@ -1507,8 +1504,8 @@ setting is here too.
 - **Start receiving when JTTY opens** — on by default, as for PSK: entering the JTTY
   screen arms its decoder. Turn it off to arm by hand (the Arm RX button in the All
   decodes pane). Stopping the receiver yourself is remembered for the rest of the
-  session. **This arms the receiver only**; this build of the JTTY screen does not
-  transmit.
+  session. **This arms the receiver only**; JTTY transmits too, and you send from the
+  [JTTY screen](jtty.md).
 
 JTTY's F Tol is set on the JTTY screen and kept between sessions, as WSJT-X keeps it.
 Its Rx frequency goes back to 1500 Hz each time JTTY is opened from another mode, as
@@ -1516,7 +1513,7 @@ in WSJT-X.
 
 ![The PSK section: Start receiving when PSK opens on, Macro keys set to 8 keys, and the JTTY card with Start receiving when JTTY opens on.](../img/manual/settings-psk.webp)
 
-*PSK and JTTY in Nexus 1.26.0-beta.7. Transmitting is done from the PSK screen, not from here.*
+*PSK and JTTY in Nexus 1.26.0-beta.7. Transmitting is done from the PSK and JTTY screens, not from here.*
 
 ---
 

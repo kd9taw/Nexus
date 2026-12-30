@@ -16522,9 +16522,9 @@ export const EN = {
     'Tempo — two-way free-text calling (TempoFast / TempoDeep), with Roam (coordinated QSY) inside',
   'nav.digital.rtty.title': 'RTTY — Baudot teletype (45.45 baud): streaming decode + F-key macros',
   'nav.digital.psk.title':
-    'PSK31 — narrow-band keyboard mode: click a trace on the waterfall, read the ragchew (receive)',
+    'PSK31 — narrow-band keyboard mode: click a trace on the waterfall, read the ragchew',
   'nav.digital.jtty.title':
-    'JTTY — the WSJT-X keyboard mode: RTTY-style keyboard and contest text with weak-signal decoding (receive)',
+    'JTTY — the WSJT-X keyboard mode: RTTY-style keyboard and contest text with weak-signal decoding',
   'nav.digital.sstv.title': 'SSTV — slow-scan TV: received images decode into the gallery',
   'nav.digital.aprs.title':
     'APRS — AFSK-1200 packet: decode positions/messages, send a position beacon',
@@ -17859,9 +17859,9 @@ export const EN = {
   'features.rtty.oneLine':
     'RTTY operating — 45.45 baud Baudot: streaming decode, F-key macros, FSK/AFSK keying.',
   'features.psk.oneLine':
-    'PSK31 — narrow-band keyboard mode: click a trace, read the ragchew (receive).',
+    'PSK31 — narrow-band keyboard mode: click a trace, read the ragchew.',
   'features.jtty.oneLine':
-    'JTTY — the WSJT-X keyboard mode: RTTY-style keyboard and contest text with weak-signal decoding (receive).',
+    'JTTY — the WSJT-X keyboard mode: RTTY-style keyboard and contest text with weak-signal decoding.',
   'features.sstv.oneLine':
     'SSTV — slow-scan images auto-decode into a gallery (Martin/Scottie/Robot/PD).',
   'features.aprs.oneLine':
