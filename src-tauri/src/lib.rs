@@ -66685,6 +66685,80 @@ fn context() -> tauri::Context<tauri::Wry> {
     tauri::generate_context!()
 }
 
+/// How many app handles [`hold_window_count`] holds.
+const WINDOW_HANDLES_HELD: usize = 1_000_000;
+
+/// ⛔ WORKAROUND for a fault in tauri-runtime-wry before 2.13.0. On Windows and Linux every app,
+/// window and webview handle shares ONE plain count of tao's (an `Rc`), yet handles are copied and
+/// dropped on many threads: on a worker thread by each command from a Remote computer, and as each
+/// async command ends. Two at once can lose a count; at zero the event loop's state is freed in use
+/// and Nexus dies, after minutes with a Remote computer connected, the radio perhaps keyed.
+///
+/// So this many handles are held for good, and the lost counts never reach zero. A handle here is
+/// only counts, so nothing is allocated. On macOS the handles hold no such count.
+///
+/// tauri-runtime-wry 2.13.0 keeps the count on the main thread: take this out with it, as
+/// `the_held_handles_go_when_the_library_is_repaired` will say.
+pub(crate) fn hold_window_count<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    if cfg!(target_os = "macos") {
+        return;
+    }
+    for _ in 0..WINDOW_HANDLES_HELD {
+        std::mem::forget(app.clone());
+    }
+}
+
+#[cfg(test)]
+mod window_count_tests {
+    /// Both apps that run commands on worker threads, the station's and client mode's, hold the
+    /// handles first thing in their setup, before a thread of theirs has a handle to copy.
+    /// Source-scanned: the tests' own runtime has no such count to lose.
+    #[test]
+    fn both_apps_hold_the_window_count_from_the_start() {
+        for (app, src, sig) in [
+            ("station", include_str!("lib.rs"), "\nfn build_app("),
+            (
+                "client mode",
+                include_str!("client_mode.rs"),
+                "\npub(crate) fn run(",
+            ),
+        ] {
+            let build = &src[src.find(sig).expect(sig)..];
+            let setup = ".setup(move |app| {";
+            let hook = &build[build.find(setup).expect(setup) + setup.len()..];
+            let first = hook
+                .lines()
+                .map(str::trim)
+                .find(|l| !l.is_empty() && !l.starts_with("//") && !l.starts_with("use "));
+            assert!(
+                first.is_some_and(|l| l.ends_with("hold_window_count(app.handle());")),
+                "{app}: the setup starts with {first:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_held_handles_go_when_the_library_is_repaired() {
+        let lock = include_str!("../Cargo.lock").replace('\r', "");
+        let name = "name = \"tauri-runtime-wry\"\nversion = \"";
+        let locked: Vec<&str> = lock
+            .split(name)
+            .skip(1)
+            .filter_map(|rest| rest.split('"').next())
+            .collect();
+        assert!(!locked.is_empty(), "tauri-runtime-wry is in Cargo.lock");
+        for version in locked {
+            let mut parts = version.split('.').map(|n| n.parse::<u32>().unwrap_or(0));
+            let minor = (parts.next().unwrap_or(0), parts.next().unwrap_or(0));
+            assert!(
+                minor < (2, 13),
+                "tauri-runtime-wry {version} no longer loses counts of its window handles (repaired \
+                 in 2.13.0): take out `hold_window_count`, its two calls and these tests"
+            );
+        }
+    }
+}
+
 /// One attempt at building the Tauri application.
 ///
 /// Split out of [`run`] for exactly one reason: it has to be callable TWICE. `build()` used to
@@ -66761,6 +66835,7 @@ fn build_app(d: BuildDeps) -> tauri::Result<tauri::App> {
             // (`finish_launch`), which swaps the splash for the main window once the logbook is
             // attached.
             use tauri::Manager;
+            hold_window_count(app.handle());
             // Capture the bundled-resource dir FIRST: it is the only handle-derived path
             // the TLE seed loader can use, and the first satellite/Now-Bar poll may arrive
             // the moment setup returns. See RESOURCE_DIR / `tle_seed_path`.
