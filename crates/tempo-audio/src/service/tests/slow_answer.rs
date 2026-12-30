@@ -592,6 +592,41 @@ fn went_out_late_and_is_read(case: Case, seen: &Seen, late_ms: f64) {
     );
 }
 
+/// Whether this is a process of its own for the test `name` of this file. In the suite's process it
+/// runs the test there, alone, and says no.
+///
+/// ⚠️ For a test that reads when an over ENDS. The modem is the whole process's: a decode of another
+/// test can hold it in the tick that builds our over, and that wait passes in real time while this
+/// file's clock stands still. The over is then keyed on time by the one clock and seconds late by the
+/// other, and what the period has left caps it: at 5.3 s of waiting a Q65-30 over ended 1.28 s
+/// early. On one clock, as on the air, a late key ends when an over on time does.
+fn in_a_process_of_its_own(name: &str) -> bool {
+    const CHILD: &str = "NEXUS_TEST_SLOW_ANSWER_ALONE";
+    if std::env::var_os(CHILD).is_some() {
+        return true;
+    }
+    let me = format!(
+        "{}::{name}",
+        module_path!().split_once("::").map_or("", |(_, rest)| rest)
+    );
+    let out = tempo_core::process::command(std::env::current_exe().expect("test binary"))
+        .args([me.as_str(), "--exact", "--test-threads=1"])
+        .env(CHILD, "1")
+        .output()
+        .expect("run the child");
+    let shown = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.status.success(), "the child failed:\n{shown}");
+    assert!(
+        shown.contains("1 passed"),
+        "control: the child passed no test, so it proved nothing:\n{shown}"
+    );
+    false
+}
+
 /// ⭐ An over the operator changed while the decode ran (another audio frequency, or Call CQ) is not
 /// built, and cannot be until the decode lets go of the modem: it keys then, once, with what the
 /// decode found, and the loop stands still at no time. It is sent without the part that has gone
@@ -599,7 +634,11 @@ fn went_out_late_and_is_read(case: Case, seen: &Seen, late_ms: f64) {
 /// Sent whole from its beginning, no decoder found it.
 #[test]
 fn an_over_changed_during_a_decode_that_outlasts_the_period_goes_out_late_and_is_read() {
-    let _one = crate::one_modem_holder();
+    if !in_a_process_of_its_own(
+        "an_over_changed_during_a_decode_that_outlasts_the_period_goes_out_late_and_is_read",
+    ) {
+        return;
+    }
     for (case, late_ms, press) in [
         (Q65_15A, 500.0, FREQUENCY),
         (Q65_15A, 4_000.0, FREQUENCY),
@@ -682,7 +721,9 @@ fn a_stop_around_the_end_of_the_decode_stops_the_late_over() {
 /// these modes: K1ABC reads it, it ends when it would have, and the change is in our next turn.
 #[test]
 fn a_change_during_the_late_over_waits_for_the_next_turn() {
-    let _one = crate::one_modem_holder();
+    if !in_a_process_of_its_own("a_change_during_the_late_over_waits_for_the_next_turn") {
+        return;
+    }
     let tx_button: Press = |e| e.override_next_tx("K1ABC", Some("FN42"), "K1ABC W9XYZ RR73");
     let other_frequency: Press = |e| e.set_tx_offset(1_700.0);
     for press in [other_frequency, CALL_CQ, tx_button] {
