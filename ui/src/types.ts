@@ -2398,6 +2398,8 @@ export interface RadioStatus {
   txVfoAUnconfirmed?: boolean
   /** …or that it has not confirmed the split behind VFO A. */
   txSplitUnconfirmed?: boolean
+  /** …or that the satellite picked only sends: nothing is keyed while it is picked. */
+  txSatReceiveOnly?: boolean
   /** …or that the uplink of the satellite held is not set on the radio. */
   txSatUplinkMissing?: boolean
   /** Beside it: the radio, or Nexus for it, refused that uplink, so SPLIT on is no way out. */

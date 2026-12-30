@@ -1,5 +1,6 @@
 //! A satellite that only sends (a weather satellite's pictures on 137 MHz): picking it moves the
-//! receiver, asks for nothing of a transmission, and leaves nothing behind.
+//! receiver, asks for nothing of a transmission, shuts every key for as long as it is picked, and
+//! leaves nothing behind.
 
 use super::*;
 use crate::settings::SatVfoMap;
@@ -48,6 +49,8 @@ fn pick(e: &mut Engine, label: &str, transponder: Transponder) -> Result<(), Str
         single_channel_fm: false,
         uplink_cw: false,
         uplink_sideband: None,
+        // As the command says it, from the satellite's transmitters.
+        receive_only: label.starts_with("METEOR"),
         class: tempo_core::doppler::DownlinkClass::Fm,
         seen: None,
     };
@@ -122,19 +125,6 @@ fn letting_it_go_leaves_nothing_of_it_on_the_transmitter() {
     assert!(e.tx_allowed());
 }
 
-/// The frequency gate as it stands: a US class has nothing on 137 MHz.
-#[test]
-fn a_licensed_us_class_cannot_key_on_it() {
-    for class in ["technician", "general", "extra"] {
-        let mut e = station(class);
-        pick(&mut e, "METEOR M2-4|LRPT", METEOR).expect("held");
-        radio_answers(&mut e);
-        e.set_tx_enabled(true);
-        e.set_ptt(true);
-        assert!(!e.tx_allowed() && !e.manual_ptt, "{class}");
-    }
-}
-
 #[test]
 fn a_radio_that_cannot_tune_137_mhz_is_sent_nothing_and_says_so() {
     let mut e = station("extra");
@@ -161,4 +151,319 @@ fn a_radio_whose_ranges_are_unknown_is_asked_and_its_refusal_is_shown() {
         note.as_deref(),
         Some("The radio refused 137.9000 MHz — the downlink was not tuned.")
     );
+}
+
+/// Picked, with the dial left where it is: what is shut is shut for the pick, not for the frequency.
+fn hold(e: &mut Engine) {
+    e.set_sat_transponder(Some(("METEOR M2-4|LRPT".into(), 0, METEOR)));
+    e.set_sat_receive_only(true);
+}
+
+/// The lock, and its own words everywhere the engine says them.
+#[track_caller]
+fn shut_for_it(e: &Engine, what: &str) {
+    let radio = e.snapshot().radio;
+    assert!(!e.tx_allowed() && !radio.tx_allowed, "{what}");
+    assert!(radio.tx_sat_receive_only, "{what}");
+    assert!(radio.tx_refusal.is_none(), "{what}: not the connection's");
+    assert!(
+        !radio.tx_sat_uplink_missing && radio.tx_other_dial.is_none(),
+        "{what}"
+    );
+    assert_eq!(
+        e.other_dial_lock_text().as_deref(),
+        Some(SAT_RECEIVE_ONLY_LOCKED),
+        "{what}"
+    );
+}
+
+/// Every key that answers by keying or not: its section, and the press. True: it keys.
+type Key = (&'static str, &'static str, fn(&mut Engine) -> bool);
+const KEYS: [Key; 9] = [
+    ("PTT", "phone", |e| {
+        e.set_ptt(true);
+        e.manual_ptt()
+    }),
+    ("Tune", "phone", |e| {
+        e.set_tune(true);
+        e.tuning()
+    }),
+    ("Tune in CW", "cw", |e| {
+        e.set_tune(true);
+        e.tuning()
+    }),
+    ("a program's key on the shared CAT port", "phone", |e| {
+        e.settings.cat_broker_ptt = true;
+        e.broker_ptt(true)
+    }),
+    ("…in the Digital section", "digital", |e| {
+        e.settings.cat_broker_ptt = true;
+        e.broker_ptt(true)
+    }),
+    ("a voice memory a program asks for", "phone", |e| {
+        e.settings.cat_broker_ptt = true;
+        e.program_may_start_voice_mem()
+    }),
+    ("Tune of a program on TCI", "phone", |e| {
+        e.settings.tci_server_tx = true;
+        e.tci_tune_on(1).is_ok()
+    }),
+    ("an FT8 over", "digital", |e| {
+        e.broadcast("CQ TEST W9XYZ EN37");
+        !e.poll_tx(0).is_empty()
+    }),
+    ("an FT4 over", "digital", |e| {
+        e.set_tier(Tier::Ft4);
+        e.broadcast("CQ TEST W9XYZ EN37");
+        !e.poll_tx(0).is_empty()
+    }),
+];
+
+/// A station whose class is not set, as Nexus starts: no frequency is outside it.
+fn open_station(section: &str) -> Engine {
+    let mut e = station("open");
+    e.set_operating_mode(section, false);
+    e
+}
+
+/// ⛔ While it is picked nothing keys, by any of them; let go with the dial left on 137 MHz, each is
+/// again what it is there without the satellite.
+#[test]
+fn nothing_keys_while_it_is_picked_and_let_go_everything_is_as_before() {
+    let mut wrong = Vec::new();
+    for (what, section, key) in KEYS {
+        for class in ["open", "extra"] {
+            let mut e = open_station(section);
+            e.set_license_class(class);
+            pick(&mut e, "METEOR M2-4|LRPT", METEOR).expect("held");
+            radio_answers(&mut e);
+            e.set_tx_enabled(true);
+            assert!((e.settings.dial_mhz - 137.9).abs() < 0.01, "scene");
+            if key(&mut e) {
+                wrong.push(format!("{what}, {class}: keyed while it is picked"));
+            }
+            // Let go, the dial where it stands.
+            let mut e = open_station(section);
+            e.set_license_class(class);
+            pick(&mut e, "METEOR M2-4|LRPT", METEOR).expect("held");
+            radio_answers(&mut e);
+            e.set_sat_transponder(None);
+            e.set_tx_enabled(true);
+            assert!((e.settings.dial_mhz - 137.9).abs() < 0.01, "scene");
+            assert!(!e.snapshot().radio.tx_sat_receive_only, "{what}, {class}");
+            if key(&mut e) != (class == "open") {
+                wrong.push(format!("{what}, {class}: let go, not as before"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
+
+/// ⛔ Every press that answers in words names the satellite and what to do, never the licence, with the
+/// dial on a frequency where the same press is allowed without it.
+#[test]
+fn every_press_says_why_and_never_the_licence() {
+    let mut wrong = Vec::new();
+    for (press, section, legal, _, mode, before, key) in memory_channel_tests::PRESSES {
+        let band = if legal > 100.0 { "2m" } else { "20m" };
+        let mut e = memory_channel_tests::station(section, legal, band, mode);
+        before(&mut e);
+        assert!(e.tx_allowed(), "premise: {press} is allowed on {legal}");
+        hold(&mut e);
+        shut_for_it(&e, press);
+        let said = key(&mut e);
+        if !said.contains("satellite you picked is receive only")
+            || !said.contains("None — leave the dial to me")
+            || ["license", "licence", "memory", "SPLIT"]
+                .iter()
+                .any(|w| said.contains(w))
+        {
+            wrong.push(format!("{press}: {said}"));
+        }
+    }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
+
+/// Another reason beside it: the satellite is named first, and once it is let go the other one is.
+#[test]
+fn it_is_named_ahead_of_the_other_locks() {
+    let mut e = memory_channel_tests::station("phone", 14.250, "20m", "USB");
+    hold(&mut e);
+    e.observe_rig_on_memory();
+    shut_for_it(&e, "on a memory channel");
+    e.request_vfo(true);
+    shut_for_it(&e, "with B pressed");
+    e.set_sat_transponder(None);
+    assert_eq!(e.other_dial_lock_text().as_deref(), Some(VFO_B_LOCKED));
+}
+
+/// ⛔ PICKED IN THE MIDDLE OF AN OVER OR A TUNE: the pick waits, the over goes on and ends where the
+/// operator ends it, and only then is the satellite there and transmit shut.
+#[test]
+fn picked_during_an_over_it_waits_for_its_end() {
+    type Act = fn(&mut Engine);
+    type Keyed = fn(&Engine) -> bool;
+    let overs: [(&str, Act, Keyed, Act); 3] = [
+        (
+            "PTT",
+            |e| e.set_ptt(true),
+            |e| e.manual_ptt(),
+            |e| e.set_ptt(false),
+        ),
+        (
+            "Tune",
+            |e| e.set_tune(true),
+            |e| e.tuning(),
+            |e| e.set_tune(false),
+        ),
+        (
+            "a program's key",
+            |e| {
+                e.settings.cat_broker_ptt = true;
+                assert!(e.broker_ptt(true));
+            },
+            |e| e.broker_ptt_active(),
+            |e| {
+                e.broker_ptt(false);
+            },
+        ),
+    ];
+    for (what, key, keyed, release) in overs {
+        let mut e = station("extra");
+        e.set_tx_enabled(true);
+        key(&mut e);
+        assert!(keyed(&e), "scene: {what}");
+        e.hold_sat_picks(true, 1_000);
+        pick(&mut e, "METEOR M2-4|LRPT", METEOR).expect("taken");
+        assert!(e.sat_pick_waiting().is_some() && keyed(&e), "{what}");
+        assert!(e.tx_allowed(), "{what}: nothing shut under the over");
+        assert_eq!(e.settings.dial_mhz, 146.52, "{what}");
+        release(&mut e);
+        assert!(!keyed(&e), "{what}: it ends as ever");
+        e.hold_sat_picks(false, 2_000);
+        shut_for_it(&e, what);
+        key_again_is_refused(&mut e, what);
+    }
+}
+
+#[track_caller]
+fn key_again_is_refused(e: &mut Engine, what: &str) {
+    e.set_ptt(true);
+    e.set_tune(true);
+    assert!(!e.manual_ptt() && !e.tuning(), "{what}: the next key");
+}
+
+/// ⛔ …and should the lock ever fall under a key, it ends that key as the licence does in the same
+/// place: at the loop's next step, with no carrier left up. Every stop works under it.
+#[test]
+fn a_lock_under_a_key_ends_it_as_the_licence_does() {
+    let keyed = |e: &Engine| (e.manual_ptt(), e.tuning(), e.broker_ptt_active());
+    for key in 0..3 {
+        let on = |e: &mut Engine| match key {
+            0 => e.set_ptt(true),
+            1 => e.set_tune(true),
+            _ => {
+                e.settings.cat_broker_ptt = true;
+                assert!(e.broker_ptt(true));
+            }
+        };
+        let scene = || {
+            let mut e = memory_channel_tests::station("phone", 14.250, "20m", "USB");
+            on(&mut e);
+            assert_ne!(keyed(&e), (false, false, false), "scene");
+            e
+        };
+        let (mut licence, mut satellite) = (scene(), scene());
+        licence.set_license_class("technician");
+        hold(&mut satellite);
+        for e in [&mut licence, &mut satellite] {
+            assert!(!e.tx_allowed());
+            e.drop_masked_broker_key();
+        }
+        assert_eq!(keyed(&satellite), keyed(&licence), "key {key}");
+        assert_eq!(keyed(&satellite), (false, false, false), "key {key}");
+        // The releases are never refused, and nothing comes back with the lock gone.
+        satellite.set_ptt(false);
+        satellite.broker_ptt(false);
+        satellite.set_tune(false);
+        satellite.halt_tx();
+        satellite.set_sat_transponder(None);
+        assert_eq!(keyed(&satellite), (false, false, false), "key {key}");
+    }
+}
+
+/// What is not such a satellite is as before: one to work, a beacon in an amateur band, and an
+/// amateur satellite's telemetry outside them, which has no uplink either.
+#[test]
+fn amateur_satellites_are_as_before() {
+    let beacon = |mhz: f64| Transponder {
+        downlink_centre_hz: (mhz * 1e6) as u64,
+        ..METEOR
+    };
+    for (label, bird, class, open) in [
+        ("SO-50|FM voice", SO50, "extra", true),
+        ("AO-7|beacon", beacon(145.9775), "extra", true),
+        ("AO-7|beacon", beacon(145.9775), "open", true),
+        ("CUBESAT|telemetry", beacon(401.5), "open", true),
+        ("CUBESAT|telemetry", beacon(401.5), "extra", false),
+    ] {
+        let mut e = station(class);
+        pick(&mut e, label, bird).expect("held");
+        radio_answers(&mut e);
+        e.set_tx_enabled(true);
+        assert!(!e.snapshot().radio.tx_sat_receive_only, "{label}");
+        assert_eq!(e.tx_allowed(), open, "{label}, {class}");
+        e.set_ptt(true);
+        assert_eq!(e.manual_ptt(), open, "{label}, {class}");
+    }
+}
+
+/// Another satellite picked after it is keyed as ever.
+#[test]
+fn another_satellite_opens_transmit_again() {
+    let mut e = station("extra");
+    pick(&mut e, "METEOR M2-4|LRPT", METEOR).expect("held");
+    radio_answers(&mut e);
+    shut_for_it(&e, "picked");
+    pick(&mut e, "SO-50|FM voice", SO50).expect("held");
+    radio_answers(&mut e);
+    assert!(e.tx_allowed() && !e.snapshot().radio.tx_sat_receive_only);
+}
+
+/// Tuning away and changing the section do not let it go, so they do not open transmit; the end of the
+/// pass does, as the dial is handed back then.
+#[test]
+fn only_letting_it_go_opens_transmit() {
+    let mut e = station("extra");
+    pick(&mut e, "METEOR M2-4|LRPT", METEOR).expect("held");
+    radio_answers(&mut e);
+    e.set_frequency(14.250, "20m", "USB");
+    shut_for_it(&e, "tuned away, still picked");
+    e.set_operating_mode("cw", false);
+    e.set_frequency(14.040, "20m", "CW");
+    shut_for_it(&e, "in another section, still picked");
+    e.end_sat_pass("METEOR M2-4");
+    assert!(e.tx_allowed(), "the pass is over");
+}
+
+/// A restart lets every satellite go, this one too: the dial stays, and transmit is what it is there
+/// without it. Picked again, it is shut again.
+#[test]
+fn after_a_restart_it_is_not_picked_and_a_pick_shuts_again() {
+    for class in ["open", "extra"] {
+        let mut e = open_station("phone");
+        e.set_license_class(class);
+        pick(&mut e, "METEOR M2-4|LRPT", METEOR).expect("held");
+        radio_answers(&mut e);
+        shut_for_it(&e, class);
+        let stored = serde_json::to_string(e.settings()).unwrap();
+        let mut e = Engine::new("W9XYZ", "EN37", 0);
+        e.apply_settings(serde_json::from_str(&stored).unwrap());
+        assert!(e.sat_transponder_held().is_none(), "{class}");
+        assert!((e.settings.dial_mhz - 137.9).abs() < 0.01, "{class}");
+        assert!(!e.snapshot().radio.tx_sat_receive_only, "{class}");
+        assert_eq!(e.tx_allowed(), class == "open", "{class}");
+        pick(&mut e, "METEOR M2-4|LRPT", METEOR).expect("held");
+        shut_for_it(&e, class);
+    }
 }

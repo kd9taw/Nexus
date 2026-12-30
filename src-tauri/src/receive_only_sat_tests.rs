@@ -1,11 +1,12 @@
 //! Weather satellites that send pictures on 137 MHz (#773): in the list, marked receive only, with
-//! passes, track and transmitters like any bird, and never offered as one to work.
+//! passes, track and transmitters like any bird, never offered as one to work, and never keyed on.
 
 use super::*;
 use propagation::sat::Tle;
 
 /// The real rows the publisher's rule was read from.
 const ROWS: &str = include_str!("../../scripts/fixtures/weather-satellites.json");
+const METEOR_3: u32 = 57_166;
 const METEOR_4: u32 = 59_051;
 
 /// Meteor-M2 4's elements with today's epoch, so the 30-day ceiling lets them through on any day.
@@ -61,10 +62,14 @@ fn snapshot(receive_only: Option<Vec<Tle>>) -> TleSnapshot {
 }
 
 fn transmitters() -> Vec<propagation::live::satnogs::Transmitter> {
+    transmitters_of(METEOR_4)
+}
+
+fn transmitters_of(norad: u32) -> Vec<propagation::live::satnogs::Transmitter> {
     let rows: serde_json::Value = serde_json::from_str(ROWS).unwrap();
     propagation::live::satnogs::parse_transmitters(&rows["transmitters"].to_string())
         .into_iter()
-        .filter(|t| t.norad == METEOR_4)
+        .filter(|t| t.norad == norad)
         .collect()
 }
 
@@ -238,4 +243,85 @@ fn an_older_name_of_it_still_finds_it_and_a_hand_import_does_not_double_it() {
         1,
         "without the set, as before"
     );
+}
+
+/// ⛔ The command's pick shuts transmit on every live row of both satellites, whatever the row's own
+/// frequency, and with no word from the list: that mark may be older than the satellite.
+#[test]
+fn picking_any_row_of_one_shuts_transmit_until_it_is_let_go() {
+    for (name, norad) in [("METEOR-M2 3", METEOR_3), ("METEOR-M2 4", METEOR_4)] {
+        let rows = transmitters_of(norad);
+        let refs: Vec<_> = rows.iter().collect();
+        let live = rows.iter().enumerate().filter(|(_, t)| t.alive);
+        let mut picked = 0;
+        for (i, row) in live {
+            // No class set: every frequency is inside it.
+            let shared: SharedEngine = std::sync::Arc::new(std::sync::Mutex::new(
+                tempo_app::engine::Engine::new("W9XYZ", "EN37", 0),
+            ));
+            engine_lock(&shared).set_operating_mode("phone", false);
+            hold_sat_row(&shared, name, &refs, i, None).expect("held");
+            let mut e = engine_lock(&shared);
+            let what = format!("{name}: {}", row.description);
+            e.set_ptt(true);
+            assert!(!e.tx_allowed() && !e.manual_ptt(), "{what}");
+            assert!(e.snapshot().radio.tx_sat_receive_only, "{what}");
+            e.set_sat_transponder(None);
+            e.set_ptt(true);
+            assert!(e.manual_ptt(), "{what}: let go");
+            picked += 1;
+        }
+        assert!(picked >= 2, "{name}: {picked} rows");
+    }
+}
+
+/// …and only of those: with any live uplink it can be worked, and a picture elsewhere or a beacon
+/// is no weather satellite of the list.
+#[test]
+fn a_satellite_that_can_be_worked_or_sends_no_weather_pictures_is_not_one() {
+    let weather = transmitters();
+    let says = |change: &dyn Fn(&mut propagation::live::satnogs::Transmitter)| {
+        let mut rows = weather.clone();
+        rows.iter_mut().for_each(change);
+        only_sends_pictures(&rows.iter().collect::<Vec<_>>())
+    };
+    assert!(says(&|_| {}), "control");
+    assert!(!says(&|t| t.uplink_low_hz = Some(145_900_000)));
+    assert!(!says(&|t| t.downlink_low_hz = Some(145_935_000)));
+    assert!(!says(&|t| t.mode = Some("CW".into())));
+    assert!(!says(&|t| t.alive = false));
+    let mut with_a_dead_uplink = weather.clone();
+    let mut dead = weather[0].clone();
+    (dead.alive, dead.uplink_low_hz) = (false, Some(145_900_000));
+    with_a_dead_uplink.push(dead);
+    assert!(only_sends_pictures(
+        &with_a_dead_uplink.iter().collect::<Vec<_>>()
+    ));
+    assert!(!only_sends_pictures(&[]));
+}
+
+/// Meteor-M2 3 is in the amateur catalogue too, for telemetry in an amateur band and nothing to work:
+/// it is receive only all the same.
+#[test]
+fn one_the_amateur_catalogue_has_as_a_beacon_only_is_receive_only() {
+    let mut snap = snapshot(Some(vec![meteor()]));
+    let entry = |classes: Option<&[&str]>| propagation::live::tle::SatCatalogEntry {
+        norad: METEOR_4,
+        name: "METEOR M2-4".into(),
+        status: "in orbit".into(),
+        amateur: true,
+        decayed: false,
+        classes: classes.map(|c| c.iter().map(|c| c.to_string()).collect()),
+        src: None,
+        receive_only: false,
+    };
+    for (classes, marked) in [
+        (Some(&["beacon"][..]), true),
+        (Some(&["beacon", "linear"][..]), false),
+        (None, true),
+    ] {
+        snap.catalog = vec![entry(classes)];
+        let cat = catalog_of(&snap);
+        assert_eq!(is_receive_only(&cat, Some(METEOR_4)), marked, "{classes:?}");
+    }
 }

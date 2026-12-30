@@ -41,6 +41,8 @@ pub struct SatPick {
     pub uplink_cw: bool,
     /// [`Engine::set_sat_uplink_sideband`].
     pub uplink_sideband: Option<tempo_core::doppler::DownlinkClass>,
+    /// [`Engine::set_sat_receive_only`].
+    pub receive_only: bool,
     pub class: tempo_core::doppler::DownlinkClass,
     /// The receiver the screen showed ([`Engine::retune_from_a_screen`]).
     pub seen: Option<String>,
@@ -88,6 +90,7 @@ impl Engine {
         self.set_sat_single_channel_fm(pick.single_channel_fm);
         self.set_sat_uplink_cw(pick.uplink_cw);
         self.set_sat_uplink_sideband(pick.uplink_sideband);
+        self.set_sat_receive_only(pick.receive_only);
         self.sat_tune_nominal(pick.class, now_ms);
         self.retune_seen_on(seen);
         Ok(())
@@ -242,6 +245,7 @@ mod tests {
             single_channel_fm: false,
             uplink_cw: false,
             uplink_sideband: None,
+            receive_only: false,
             class: tempo_core::doppler::DownlinkClass::Fm,
             seen: None,
         };

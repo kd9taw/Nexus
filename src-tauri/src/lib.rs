@@ -17914,8 +17914,8 @@ fn tle_catalog() -> std::collections::HashMap<u32, propagation::live::tle::SatCa
         .unwrap_or_default()
 }
 
-/// The amateur catalog of `s`, and an entry for each satellite that only sends: in orbit, no amateur
-/// transmitter, classified with nothing to work. So every surface that suggests a bird to work or
+/// The amateur catalog of `s`, and an entry for each satellite that only sends: in orbit, nothing
+/// amateur on it, classified with nothing to work. So every surface that suggests a bird to work or
 /// stars one by itself passes them over, as it does a silent bird, and `receive_only` says why.
 fn catalog_of(
     s: &TleSnapshot,
@@ -17933,11 +17933,18 @@ fn catalog_of(
             receive_only: true,
         })
     });
-    // The amateur catalog last: a bird that can be worked is never receive only.
-    sending
-        .chain(s.catalog.iter().cloned())
-        .map(|c| (c.norad, c))
-        .collect()
+    // A bird that can be worked is never receive only; one listed for a beacon alone may be.
+    let workable = |c: &propagation::live::tle::SatCatalogEntry| {
+        (c.classes.iter().flatten()).any(|class| class != "beacon")
+    };
+    let mut entries: std::collections::HashMap<_, _> =
+        s.catalog.iter().cloned().map(|c| (c.norad, c)).collect();
+    for c in sending {
+        if !entries.get(&c.norad).is_some_and(workable) {
+            entries.insert(c.norad, c);
+        }
+    }
+    entries
 }
 
 /// The serving snapshot's alias map (a clone — dozens of entries at most).
@@ -19377,6 +19384,22 @@ fn pick_sat_transponder(
     hold_sat_row(state, &name, &rows, index, seen)
 }
 
+/// Is the satellite whose transmitters `rows` are one that only sends: a weather satellite with a live
+/// picture transmitter on 137-138 MHz and no live uplink at all? Then nothing is keyed while it is
+/// picked, on any of its rows (`Engine::sat_receive_only`).
+///
+/// The rule of the published list (`derivePictureSatellites` in `scripts/gen-tles.mjs`), asked of the
+/// rows themselves: so it holds with a list from before that mark, and for a satellite put in by hand.
+fn only_sends_pictures(rows: &[&propagation::live::satnogs::Transmitter]) -> bool {
+    let mut live = rows.iter().filter(|t| t.alive);
+    let pictures = live.clone().any(|t| {
+        matches!(t.mode.as_deref(), Some("LRPT" | "APT"))
+            && t.downlink_low_hz
+                .is_some_and(|hz| (137_000_000..=138_000_000).contains(&hz))
+    });
+    pictures && live.all(|t| t.uplink_low_hz.is_none())
+}
+
 /// The pick's engine half: hold row `index` of `rows` — the list `get_sat_detail` showed for
 /// bird `name` — tell the engine what the catalogue says about it, and tune. It reads no
 /// global, so a test drives the real pick with catalogue records instead of a hand-copied
@@ -19482,6 +19505,7 @@ fn hold_sat_row(
             },
             alt_uplinks,
             single_channel_fm,
+            receive_only: only_sends_pictures(rows),
             // The downlink cannot say whether the uplink takes CW over it (KOSEN-1), and the TX
             // VFO's mode is otherwise derived from the downlink (`Engine::sat_tx_mode`), which put
             // FM on a CW-only uplink…

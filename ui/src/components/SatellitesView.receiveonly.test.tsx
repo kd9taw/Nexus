@@ -163,6 +163,16 @@ describe('a weather satellite that only sends', () => {
     expect(screen.queryByTestId('sat-receive-only')).toBeNull()
   })
 
+  it('picked, it says that transmit is locked and how to let it go', async () => {
+    const snap = (locked: boolean) =>
+      ({ link: { tier: 'FT8' }, radio: { dialMhz: 137.9, band: '', txAllowed: !locked, ...(locked && { txSatReceiveOnly: true }) } }) as never
+    const { unmount } = render(<SatellitesView focusSat={METEOR} snap={snap(false)} />)
+    expect((await screen.findByTestId('sat-receive-only')).textContent).not.toMatch(/TX locked/)
+    unmount()
+    render(<SatellitesView focusSat={METEOR} snap={snap(true)} />)
+    expect((await screen.findByTestId('sat-receive-only')).textContent).toMatch(/TX locked.*None — leave the dial to me/)
+  })
+
   it('is suggested nowhere and never starred by the app, though its pass is the next and the highest', async () => {
     const { container } = render(<SatellitesView />)
     await waitFor(() => expect(groups(container).length).toBeGreaterThan(0))

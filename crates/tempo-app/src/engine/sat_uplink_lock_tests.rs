@@ -43,6 +43,7 @@ fn pick(e: &mut Engine, label: &str, transponder: Transponder) {
         single_channel_fm: false,
         uplink_cw: false,
         uplink_sideband: None,
+        receive_only: false,
         class: tempo_core::doppler::DownlinkClass::Fm,
         seen: None,
     };

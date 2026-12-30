@@ -137,6 +137,7 @@ function refusalLine(refusal: PttRefusal): string {
     case 'vfoB': return t('txLock.vfoB')
     case 'vfoA': return t('txLock.vfoA')
     case 'splitBehindA': return t('txLock.splitBehindA')
+    case 'satReceiveOnly': return t('txLock.satReceiveOnly')
     case 'satUplink': return t('txLock.satUplink')
     case 'satUplinkRefused': return t('txLock.satUplinkRefused')
     case 'tuning': return t('client.ptt.refusal.tuning')

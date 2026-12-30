@@ -2036,6 +2036,7 @@ impl Pass {
             single_channel_fm: class.is_fm(),
             uplink_cw: false,
             uplink_sideband: None,
+            receive_only: false,
             class,
             seen: None,
         };

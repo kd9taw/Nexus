@@ -4066,6 +4066,7 @@ export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLog
           {detailReceiveOnly && (
             <div className="sat-tp-state" data-testid="sat-receive-only">
               {t('sat.health.receiveOnly.title')}
+              {snap?.radio.txSatReceiveOnly && ` ${t('txLock.satReceiveOnly')}`}
             </div>
           )}
           {detail != null && detail.transmitters.length > 0 ? (

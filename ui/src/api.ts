@@ -7114,6 +7114,7 @@ export type PttRefusal =
   | 'vfoB'
   | 'vfoA'
   | 'splitBehindA'
+  | 'satReceiveOnly'
   | 'satUplink'
   | 'satUplinkRefused'
   | 'tuning'

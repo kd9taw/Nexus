@@ -583,8 +583,15 @@ that stops leaves the list, also when you had starred it.
 - **You get their passes, track and Doppler on receive**, as for any bird: open
   one and pick a downlink under **Transponder**. A radio that cannot tune
   137 MHz is not sent there, and Nexus says so.
-- **There is nothing on them to transmit to.** Picking one sets no uplink, no
-  SPLIT and no tone, and takes off the uplink of the bird you had before.
+- **There is nothing on them to transmit to, so Nexus does not transmit while
+  one is picked**: no PTT, Tune or ATU, no message in any mode, and no key from
+  another program that shares the radio. That holds wherever you tune, for as
+  long as it is picked, and the reason is shown where you press. To transmit
+  again, pick another satellite, or let it go with **None — leave the dial to
+  me**. It is also let go when the pass you work ends, and when Nexus restarts.
+  Picked during an over, it waits until the over ends.
+- **Picking one sets no uplink**, no SPLIT and no tone, and takes off the uplink
+  of the bird you had before.
 - **Nexus does not decode the pictures.** That takes a receiver and a program
   made for them.
 - **They stay out of your way.** They are never offered as the next pass, in

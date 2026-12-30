@@ -2,8 +2,8 @@
 //! press says that and never the licence. Where it is the licence, the licence is still named.
 use super::*;
 
-type Press = fn(&mut Engine) -> String;
-type Row = (
+pub(super) type Press = fn(&mut Engine) -> String;
+pub(super) type Row = (
     &'static str,
     &'static str,
     f64,
@@ -18,7 +18,7 @@ fn hz(mhz: f64) -> u64 {
 }
 
 /// A General in `section`, transmit on, following the radio's split, which is off.
-fn station(section: &str, dial: f64, band: &str, mode: &str) -> Engine {
+pub(super) fn station(section: &str, dial: f64, band: &str, mode: &str) -> Engine {
     let mut e = Engine::new("W9XYZ", "EN52", 0);
     e.set_license_class("general");
     e.set_cw_keyer("cat", 600.0);
@@ -39,7 +39,7 @@ fn dropped(keyed: bool, said: Option<&str>) -> String {
 
 /// Every press an operator reads an answer to from the engine: its section, a legal dial, one
 /// outside a General's licence, the mode, what is queued first while transmit is allowed, the press.
-const PRESSES: [Row; 14] = [
+pub(super) const PRESSES: [Row; 14] = [
     (
         "voice keyer",
         "phone",
