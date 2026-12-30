@@ -336,7 +336,10 @@ fn a_tune_over_tci_is_ended_when_the_process_dies() {
         let sim = Simulator::start(Config::dialect(Dialect::expert_sdr3())).unwrap();
         let at = sim.addr().to_string();
         let got = tunes(&format!("{how}:tci"), &at, || sim.commands());
-        assert_eq!(got, ["tune:0,true", "tune:0,false"], "{how}");
+        // Closing the client sends the stop again, if the process still lives by then.
+        assert_eq!(got[0], "tune:0,true", "{how}");
+        let off = got.len() > 1 && got[1..].iter().all(|c| c == "tune:0,false");
+        assert!(off, "{how}: {got:?}");
         assert!(!sim.radio().trx[0].tuning(), "{how}: off the air");
     }
 }
