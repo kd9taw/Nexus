@@ -2558,7 +2558,8 @@ way. Most awards count band slots, not band-and-mode slots, which is why off is 
 - **All time** (the default): one contact, however old, marks a station B4.
 - **This year (UTC)**: only contacts since January 1, 00:00 UTC. It turns over by itself at New
   Year, also while Nexus is running, so a yearly challenge starts with a clean slate.
-- **From a date (UTC)**: only contacts from 00:00 UTC on the day you type.
+- **From a date (UTC)**: only contacts from 00:00 UTC on the day you type. It starts at January 1
+  of this year.
 
 A station you last worked before that shows as not worked: no B4 chip, no worked color, and
 neither **−B4** nor **Hide worked** holds it back. That goes for Band Activity, the Call Roster,

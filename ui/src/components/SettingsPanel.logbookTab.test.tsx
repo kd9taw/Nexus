@@ -236,7 +236,7 @@ describe('each moved control reads and writes the same setting', () => {
     expect(since.value, 'all time unless chosen').toBe('')
     expect(date()).toBeNull()
     fireEvent.change(since, { target: { value: 'date' } })
-    expect(date()!.value, 'today, in UTC').toBe(new Date().toISOString().slice(0, 10))
+    expect(date()!.value, 'January 1 of this year, UTC').toBe(`${new Date().getUTCFullYear()}-01-01`)
     // Half a date is not stored, and leaving the box puts the stored day back.
     fireEvent.change(date()!, { target: { value: '2026-12-31' } })
     fireEvent.change(date()!, { target: { value: '2026-1' } })

@@ -5,7 +5,7 @@
 // as the station reads it.
 import { useState } from 'react'
 import { t } from '../i18n'
-import { parseUtcDate, utcDate } from '../features/utcLog'
+import { parseUtcDate } from '../features/utcLog'
 import { Help, SettingsField } from './SettingsHelp'
 import { UtcDateInput } from './UtcDateInput'
 
@@ -23,7 +23,8 @@ export function SettingsB4Since({ value, disabled, onChange }: { value: string; 
           value={choice}
           onChange={(e) => {
             setTyped(null)
-            onChange(e.target.value === 'date' ? utcDate(Date.now() / 1000) : e.target.value)
+            // A date starts at January 1 of this year: from today, every mark would go until one is typed.
+            onChange(e.target.value === 'date' ? `${new Date().getUTCFullYear()}-01-01` : e.target.value)
           }}
         >
           <option value="">{t('settings.b4.since.all')}</option>
