@@ -332,8 +332,9 @@
   border-inline-start-color: var(--state-warn);
 }
 /* The no-power line has the whole cell, not its own words' width: `AlarmWords` keeps room for an ellipsis at the box's
-   end, so words that hugged their box were always judged cut. */
-.cockpit-ftstrip .ftstrip-note[data-note='nopower'] > .ftstrip-note-words {
+   end, so words that hugged their box were always judged cut. So has the note that FT2 on Deep runs late. */
+.cockpit-ftstrip .ftstrip-note[data-note='nopower'] > .ftstrip-note-words,
+.cockpit-ftstrip .ftstrip-note[data-note='deeplate'] > .ftstrip-note-words {
   flex-grow: 1;
 }
 /* …and in the narrow note cell its short words ("DATA1 MOD" is one line of it) in 11 px, regular and a little closer set. */

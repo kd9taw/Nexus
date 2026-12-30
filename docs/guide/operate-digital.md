@@ -332,6 +332,13 @@ end) is not implemented.
   The rest of that over becomes the new message; the over keeps its start and
   end, and ALL.TXT gets a second Tx line. Once an over carries your RR73 or 73,
   no reply changes it. A Tx button clicked during an over switches it too.
+- **FT2 on Deep can run late.** FT2's decode starts 2.6 s into its 3.75 s
+  period, and on **Deep** many computers need more than the 1.15 s left, on a
+  quiet band most of all. The stations it finds then show late, and your answer can go
+  out one turn later. When 4 of the last 8 decodes ran past the end of the
+  period, the transmit strip says **Deep runs late**, and the note goes when 8 in
+  a row were in time. Nexus never changes the depth by itself: **Norm** is faster,
+  but hears fewer stations.
 - **JT65, Q65 and FST4 decode shortly before the period ends**, at the same
   moment as WSJT-X (JT65 at 50.1 s, Q65-60 at 56.4 s, FST4-60 at 53.9 s), so your
   next over already answers what you heard. On a slow computer the decode can run

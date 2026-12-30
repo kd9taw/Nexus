@@ -5917,6 +5917,8 @@ export interface DecodeLoad {
   droppedCount: number
   /** A period was dropped in the last ten minutes. */
   droppedRecently?: boolean
+  /** FT2 on Decode depth Deep keeps running past the end of its period on this computer. */
+  deepLate?: boolean
 }
 
 export interface Settings {

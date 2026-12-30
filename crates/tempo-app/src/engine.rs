@@ -292,6 +292,9 @@ mod decode_refill_tests;
 /// The experience answer's one writer (the first-run wizard and Settings ▸ Station).
 #[cfg(test)]
 mod experience_level_tests;
+/// FT2's note that Deep runs late on this computer: when it comes, when it goes, and that it is all.
+#[cfg(test)]
+mod ft2_deep_late_tests;
 #[cfg(test)]
 mod ft4_jtdx_tests;
 /// ⛔ TX Off drops a held PTT, as Stop TX does.
@@ -26693,6 +26696,7 @@ Pick the one you operate from on the Contests page in Settings.",
             }
         }
         self.ft8_period_dropped = false;
+        self.decode_load.deep_afresh();
         // The over owed to a partner the run has already left (#170, #153) is owed on THIS
         // band, in THIS mode. Slot indices from the old context are meaningless for its
         // deadline, and answering a station worked before the switch on the tier or band we
@@ -40499,6 +40503,10 @@ contact yourself."
         s.decode_load = self
             .decode_load
             .readout(self.app.tier(), std::time::Instant::now());
+        // Said of Deep only: picking another depth ends it at once, not at its first pass.
+        if let Some(load) = s.decode_load.as_mut() {
+            load.deep_late &= s.radio.decode_depth == 3;
+        }
         // No AI copy or status from an unassisted entry, however it was declared (`cw_decode`).
         let decoding = self.settings.cw_decoder_active();
         s.ai_cw = crate::dto::AiCwStatus {
@@ -42231,8 +42239,8 @@ contact yourself."
     }
 
     /// The radio loop dropped this period's decode: the worker was still busy at its boundary. For
-    /// the readout ([`crate::decode_load`]), and on FT8 for the pass it was dropped behind, when
-    /// that lands ([`Self::adaptive_step`]).
+    /// the readout ([`crate::decode_load`], which on FT2 also says that Deep runs late), and on FT8
+    /// for the pass it was dropped behind, when that lands ([`Self::adaptive_step`]).
     pub fn note_dropped_decode(&mut self) {
         self.ft8_period_dropped = self.app.tier() == Tier::Ft8;
         self.decode_load
@@ -42767,6 +42775,11 @@ contact yourself."
         if let Some(m) = result.measured {
             self.decode_load.record(m);
         }
+        // Every pass that lands says so: a period that ended behind another pass is not held against
+        // FT2's own.
+        let ft2 = result.measured.is_some_and(|m| m.spec.tier == Tier::Ft2);
+        let deep = self.settings.decode_depth.clamp(1, 3) == 3;
+        self.decode_load.landed(ft2.then_some(deep));
         let probed = result
             .measured
             .is_some_and(|m| m.spec.kind == crate::decode_load::PassKind::Full);

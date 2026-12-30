@@ -1968,6 +1968,7 @@ export function OperateCockpit({
       alarms={snap.txAlarms}
       onSnap={onSnap}
       superFoxCalls={superFoxCalls}
+      deepLate={snap.decodeLoad?.deepLate}
       noCredit={noCreditNote(fdActive, fdRuleset, tier)}
       contestChip={contestChip}
       qso={snap.qso}

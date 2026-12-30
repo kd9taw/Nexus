@@ -31,6 +31,15 @@
 //! FT8's early pass (11.808 s, the standard decoder, stopping itself by 13.4 s) is timed too, as a
 //! record of its own ([`PassKind::Early`]) for the diagnostic log. It is not a full pass and never
 //! reaches the readout.
+//!
+//! # FT2 on Deep
+//!
+//! FT2's pass starts at 2.6 s of a 3.75 s period, and on Decode depth Deep many computers need more
+//! than the 1.15 s left, on a quiet band most of all: its decodes then show after the period's end,
+//! and an answer goes out a turn later. A pass is late when the radio loop found it still running at
+//! that end, in real time. When [`DEEP_LATE_ON`] of the last [`WINDOW`] were, the FT screen says so
+//! ([`crate::dto::DecodeLoad::deep_late`]), until [`WINDOW`] in a row were in time. Said only: the
+//! depth stays the operator's.
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -40,6 +49,9 @@ use crate::settings::JtdxPreset;
 
 /// How many recent passes the readout's typical time is the median of.
 pub const WINDOW: usize = 8;
+
+/// How many of the last [`WINDOW`] FT2 passes on Deep must be late before it is said.
+pub const DEEP_LATE_ON: usize = 4;
 
 /// How long a dropped period keeps the readout's headroom word in the warning tone.
 pub const DROPPED_RECENT: Duration = Duration::from_secs(10 * 60);
@@ -134,6 +146,11 @@ pub struct LoadTracker {
     /// Periods dropped since this tier began, and when the last one was.
     dropped: u32,
     dropped_at: Option<Instant>,
+    /// A period ended with the pass that lands next still running.
+    overran: bool,
+    /// FT2 on Deep: whether each of the last passes was late, and whether that is said.
+    deep: VecDeque<bool>,
+    deep_late: bool,
 }
 
 impl LoadTracker {
@@ -161,12 +178,38 @@ impl LoadTracker {
         }
     }
 
+    /// A decode landed, of any kind: `ft2_deep` for FT2's 2.6 s pass on Decode depth Deep, the only
+    /// one counted as late or in time. Such a pass on another depth (`Some(false)`) starts the
+    /// count over.
+    pub fn landed(&mut self, ft2_deep: Option<bool>) {
+        let late = std::mem::take(&mut self.overran);
+        match ft2_deep {
+            Some(true) => {}
+            Some(false) => return self.deep_afresh(),
+            None => return,
+        }
+        if self.deep.len() == WINDOW {
+            self.deep.pop_front();
+        }
+        self.deep.push_back(late);
+        let lates = self.deep.iter().filter(|l| **l).count();
+        self.deep_late = lates >= DEEP_LATE_ON || (self.deep_late && lates > 0);
+    }
+
+    /// Another band, mode, receive source or depth: whether Deep runs late is counted afresh.
+    pub fn deep_afresh(&mut self) {
+        self.overran = false;
+        self.deep.clear();
+        self.deep_late = false;
+    }
+
     /// The radio loop dropped a period of `tier` at `now`: the worker was still busy at its
     /// boundary.
     pub fn note_dropped(&mut self, tier: Tier, now: Instant) {
         self.enter(tier);
         self.dropped = self.dropped.saturating_add(1);
         self.dropped_at = Some(now);
+        self.overran = true;
     }
 
     /// The readout for `tier` at `now`: `None` until a pass of that tier has been measured.
@@ -195,6 +238,7 @@ impl LoadTracker {
             dropped_recently: self
                 .dropped_at
                 .is_some_and(|at| now.saturating_duration_since(at) < DROPPED_RECENT),
+            deep_late: self.deep_late,
         })
     }
 }

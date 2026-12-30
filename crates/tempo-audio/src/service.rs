@@ -31241,6 +31241,7 @@ mod tests {
     mod flex_audio;
     #[cfg(feature = "serial")]
     mod fsk_port_log;
+    mod ft2_deep_late;
     mod ft_decoder_start;
     mod ft_drive;
     mod ft_key_readback;
