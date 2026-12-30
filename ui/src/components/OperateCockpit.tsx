@@ -70,7 +70,6 @@ import {
   GUIDED_PANEL_IDS,
   OPERATE_ARRANGE,
   OPERATE_PANELS,
-  WATERFALL_DETACHED_KEY,
   boxEntries,
   extrasIn,
   isBoxId,
@@ -1001,26 +1000,16 @@ export function OperateCockpit({
 
   // Waterfall pop-out: 'popped' unmounts the docked copy so the decode lists + roster
   // reclaim the space (that's the whole point of popping it out) and leaves the re-dock
-  // bar behind; 'removed' renders nothing at all. The torn-off window clears the
-  // app-global legacy flag in its `beforeunload` (localStorage is shared across Tauri
-  // windows), and closing it re-docks automatically (below) — but only a POPPED waterfall
-  // follows, or the close would resurrect one the operator deleted.
+  // bar behind; 'removed' renders nothing at all. Closing the torn-off window re-docks
+  // it (below) — but only a POPPED waterfall follows, or the close would resurrect one
+  // the operator deleted.
   const wfStateRef = useRef(wfState)
   wfStateRef.current = wfState
-  useEffect(() => {
-    const onStorage = (e: StorageEvent) => {
-      if (e.key !== WATERFALL_DETACHED_KEY || e.newValue === '1') return
-      if (wfStateRef.current === 'popped') setPanelState('waterfall', 'docked')
-    }
-    window.addEventListener('storage', onStorage)
-    return () => window.removeEventListener('storage', onStorage)
-  }, [setPanelState])
-  // A close does not run that `beforeunload`: on Windows wry closes the webview with WebView2's
-  // `Close`, which "is synchronous and won't trigger the beforeunload event", and on Linux the
-  // real app's close left the flag set too (2026-10-12). So the close is heard as Tauri's own
-  // `tauri://destroyed` for that window, which arrives however it went, as
-  // `useContestScreenWindow` hears its window. `panel-waterfall` is `open_panel_window`'s label
-  // for the slug (`chains::panel_label`).
+  // The close is heard as Tauri's own `tauri://destroyed` for that window, which arrives however
+  // it went, as `useContestScreenWindow` hears its window, and never as something its page says on
+  // the way out: a close runs no `beforeunload` (WebView2's `Close` "won't trigger" it), and a page
+  // that only reloads does (#718). `panel-waterfall` is `open_panel_window`'s label for the slug
+  // (`chains::panel_label`).
   useEffect(() => {
     const listen = window.__TAURI__?.event?.listen
     if (!listen) return
@@ -1043,19 +1032,20 @@ export function OperateCockpit({
       unlisten?.()
     }
   }, [setPanelState])
-  const popOutWaterfall = () => {
-    setPanelState('waterfall', 'popped')
-    void openPanelWindow('waterfall')
-  }
-  // #263: re-dock also closes the torn-off window. It used to flip the state only, so the
-  // strip came back in the cockpit while the pop-out stayed up beside it — two waterfalls.
-  // The window's close then reaches the listeners above (its flag where its webview fires
-  // `beforeunload`, and Tauri's destroyed event), which see a waterfall that is already docked
-  // and do nothing.
-  const redockWaterfall = () => {
-    setPanelState('waterfall', 'docked')
-    void closePanelWindow('waterfall').catch(() => {})
-  }
+  const popOutWaterfall = () => setPanelState('waterfall', 'popped')
+  const redockWaterfall = () => setPanelState('waterfall', 'docked')
+  // THE WINDOW FOLLOWS THE RECORD, whatever changed it: the ⧉ and the re-dock buttons, and ⊞ Panels'
+  // Undo and Reset. #263, #718: the waterfall came back in the cockpit while its window stayed up
+  // beside it — two waterfalls; an Undo of a re-dock left none. The window's own close comes through
+  // here too, and closing a window that is gone does nothing.
+  const wfWas = useRef(wfState)
+  useEffect(() => {
+    const was = wfWas.current
+    wfWas.current = wfState
+    if (was === wfState) return
+    if (wfState === 'popped') void openPanelWindow('waterfall')
+    else if (was === 'popped') void closePanelWindow('waterfall').catch(() => {})
+  }, [wfState])
 
   // --- WSJT-X Tx1–Tx6 message machine (the Classic layout's Tx panel; FT's dock runs the same hook) ---
   // #204 — AND THE CALLSIGN CARD, which is the half that was missing from every clear. Two owners, so two

@@ -23,7 +23,7 @@ import { ZH } from './i18n/zh'
 import { ZH_HANT } from './i18n/zh-hant'
 import { installExternalLinkInterceptor } from './externalLinks'
 import { installFilePickerNotice } from './filePickerNotice'
-import { clientStatus, isTauri, mailDev, openExternalUrl, runningAsAdmin } from './api'
+import { clientStatus, closePanelWindow, isTauri, mailDev, openExternalUrl, runningAsAdmin } from './api'
 import { pushToast } from './toast'
 import { setOsnFiguresSource } from './features/osnFigures'
 import { OSN_STATION } from './features/osnStation'
@@ -57,9 +57,10 @@ if (panel) document.documentElement.dataset.panel = panel
 if (!asksLogFolder) void reloadContestTable()
 if (!asksLogFolder) followContestTableChanges(window.__TAURI__?.event?.listen)
 
-// Fresh main-window boot: clear any stale "popped out" state. A detached panel window never
-// survives an app restart (only the main window is restored), so a leftover pop-out — e.g. from
-// a crash while popped out — would otherwise hide the docked panel with no window to re-dock it.
+// Fresh main-window boot: clear any stale "popped out" state. A detached waterfall window never
+// survives an app restart, so a leftover pop-out — e.g. from a crash while popped out — would
+// otherwise hide the docked panel with no window to re-dock it. It does survive a reload of this
+// page alone, so it is closed as well (nothing where there is none): one waterfall, not two (#718).
 // Panels the operator explicitly REMOVED are untouched; those are meant to stay gone.
 //
 // EVERY vocabulary, not just Operate's — this ran on OPERATE_PANELS alone, which left a stored
@@ -69,6 +70,7 @@ if (!panel && !asksLogFolder) {
   // (features/keyerFold), BEFORE anything below rewrites a record and drops the id it no longer knows.
   migrateKeyerFold()
   redockAllStalePopouts()
+  void closePanelWindow('waterfall').catch(() => {})
   try {
     localStorage.removeItem('nexus.waterfall.detached')
   } catch {

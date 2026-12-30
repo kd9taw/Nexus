@@ -621,8 +621,8 @@ export function savePanelLayout<P extends string>(key: string, layout: PanelLayo
   }
 }
 
-/** The app-global pop-out flag this record replaces. Still written by the torn-off
- *  waterfall window as its open/close signal until Step 4's real window event lands. */
+/** The app-global pop-out flag this record replaced. Nothing writes it any more; the bridge
+ *  below still reads one an older build left. */
 export const WATERFALL_DETACHED_KEY = 'nexus.waterfall.detached'
 /** Marker so the bridge below runs exactly once, ever (migrateChaseDefault idiom). */
 const WATERFALL_MIGRATED_KEY = 'nexus.panels.wfDetached.v1'
