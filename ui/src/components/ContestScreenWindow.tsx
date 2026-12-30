@@ -118,7 +118,7 @@ export function ContestScreenWindow({
  * Out only once the window exists (`openPanelWindow` answered), and back the moment it is gone, however it
  * went: its own close button, Alt+F4, Bring it back, or Nexus quitting. That is Tauri's `tauri://destroyed`
  * for that window, which the app sends from the window's Destroyed event. Not a flag the window clears on
- * its way out, as the torn-off waterfall's is: on Windows its webview is closed by WebView2's `Close`, which
+ * its way out, as the torn-off waterfall's was: on Windows its webview is closed by WebView2's `Close`, which
  * "is synchronous and won't trigger the beforeunload event", so a window closed from its title bar would
  * leave the section away with nothing to bring it back but the button.
  *

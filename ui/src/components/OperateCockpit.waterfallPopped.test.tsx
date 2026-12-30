@@ -44,7 +44,7 @@ import { ShellSlotHost } from '../shell/shellSlots'
 import { FULL_FEEDS, FULL_FT, FULL_LENT, resetWidgetStores } from '../features/widgets/widgets.testkit'
 import { t } from '../i18n'
 import type { AppSnapshot } from '../types'
-import { OPERATE_PANELS, WATERFALL_DETACHED_KEY, type OperatePanelId, type PanelState } from '../features/panelState'
+import { OPERATE_PANELS, type OperatePanelId, type PanelState } from '../features/panelState'
 import { __resetBoardHostForTests, boardLibraryState } from '../features/widgets/boardHost'
 import { loadBoardPlaces } from '../features/boards/boardStore'
 import { __resetDurableForTest } from '../features/durableStore'
@@ -65,9 +65,19 @@ beforeEach(() => {
   } as unknown as typeof ResizeObserver
   HTMLCanvasElement.prototype.getContext = (() => null) as unknown as HTMLCanvasElement['getContext']
   resetWidgetStores(FULL_LENT, FULL_FEEDS, FULL_FT)
+  ;(window as unknown as { __TAURI__: unknown }).__TAURI__ = {
+    event: {
+      listen: async (event: string, handler: () => void) => {
+        if (event === 'tauri://destroyed') destroyed = handler
+        return () => {}
+      },
+    },
+  }
 })
 afterEach(() => {
   cleanup()
+  destroyed = null
+  delete (window as unknown as { __TAURI__?: unknown }).__TAURI__
   selectStation(null)
   document.documentElement.removeAttribute('data-viewport')
   resetWidgetStores(null)
@@ -186,9 +196,13 @@ const chip = () => screen.queryByRole('button', { name: t('operate.waterfall.red
 const stops = () => screen.queryAllByRole('button', { name: /^stop tx$/i }).length
 const library = () => JSON.stringify(boardLibraryState().library)
 const popOut = async () => act(async () => void fireEvent.click(screen.getByRole('button', { name: 'pop out' })))
-/** The pop-out window closed: its flag cleared, which the main window hears as a storage event. */
-const windowClosed = async () =>
-  act(async () => void window.dispatchEvent(new StorageEvent('storage', { key: WATERFALL_DETACHED_KEY, newValue: '0' })))
+/** The pop-out window closed: Tauri's `tauri://destroyed`, which the cockpit listens for (App.waterfallRedock.test.tsx
+ *  holds it to the right window). */
+let destroyed: (() => void) | null = null
+const windowClosed = async () => {
+  expect(destroyed, 'control: the cockpit listens for the window’s close').not.toBeNull()
+  await act(async () => destroyed!())
+}
 
 describe('#604 — a popped-out waterfall frees the head on the FT board', () => {
   beforeEach(() => {
