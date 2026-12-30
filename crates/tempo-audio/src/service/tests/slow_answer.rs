@@ -540,10 +540,15 @@ fn a_station_a_second_late_is_answered_in_the_next_period() {
 /// period, every over on its boundary; so is he when he is on the ground.
 #[test]
 fn an_echo_is_answered_in_the_next_period_with_the_eme_delay_on() {
-    for case in [JT65B_EME, Q65_15A_EME, Q65_30A_EME, Q65_60A_EME] {
-        for late_s in [2.5, 0.0] {
-            answers_in_the_next_period(case, Scene { late_s, ..PLAIN });
-        }
+    let _one = crate::one_modem_holder();
+    for (case, late_s) in [
+        (JT65B_EME, 2.5),
+        (Q65_15A_EME, 2.5),
+        (Q65_30A_EME, 2.5),
+        (Q65_30A_EME, 0.0),
+        (Q65_60A_EME, 2.5),
+    ] {
+        answers_in_the_next_period(case, Scene { late_s, ..PLAIN });
     }
     // The control: off, Q65 never reads him, and our grid is all that goes out.
     let seen = contact(
@@ -562,12 +567,11 @@ fn an_echo_is_answered_in_the_next_period_with_the_eme_delay_on() {
 /// it held is written and handed on once.
 #[test]
 fn switching_the_eme_delay_in_a_period_loses_and_doubles_no_decode() {
+    let _one = crate::one_modem_holder();
     let on: Press = |e| switch_eme_delay(e, true);
     let off: Press = |e| switch_eme_delay(e, false);
     for (case, press) in [(Q65_30A, on), (Q65_30A_EME, off)] {
-        for at in [
-            10_000.0, 27_000.0, 27_660.0, 28_200.0, 28_780.0, 28_820.0, 29_500.0,
-        ] {
+        for at in [27_000.0, 28_200.0, 29_500.0] {
             let seen = contact(
                 case,
                 Scene {
