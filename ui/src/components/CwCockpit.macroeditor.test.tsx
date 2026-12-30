@@ -300,6 +300,18 @@ describe('Send once', () => {
     expect(field(/^message$/i).value, 'the send failed and the draft was lost').toBe('! DE {MYCALL} PSE K')
   })
 
+  it('when the station did not take the message, the editor stays open with the draft', async () => {
+    sendCw().mockImplementation(async () => ({ taken: false }))
+    await renderCockpit()
+    fireEvent.contextMenu(key('F2'))
+    fireEvent.change(field(/^message$/i), { target: { value: "! DON'T K" } })
+    fireEvent.click(button('Send once'))
+    await flush()
+    expect(sendCw()).toHaveBeenCalledWith("! DON'T K")
+    expect(editor(), 'nothing was sent and the editor closed').not.toBeNull()
+    expect(field(/^message$/i).value).toBe("! DON'T K")
+  })
+
   it('keys ONCE however often it is pressed while the engine answers; refused, it can be pressed again', async () => {
     const answers = sendCwHeld()
     await renderCockpit()
@@ -641,5 +653,62 @@ describe('Esc with the editor open', () => {
     fireEvent.contextMenu(key('F1'))
     fireEvent.keyDown(field(/^message$/i), { key: 'Escape' })
     expect(api.get('haltTx')).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('typed text leaves its field only when it is taken', () => {
+  const typed = () => document.querySelector('.cw-type') as HTMLInputElement
+  const enter = async (text: string) => {
+    fireEvent.change(typed(), { target: { value: text } })
+    press('Enter', {}, typed())
+    await flush()
+  }
+
+  it('taken, the field is empty; an older station, which does not say, counts as taken', async () => {
+    for (const answer of [{ taken: true }, {}]) {
+      sendCw().mockImplementation(async () => answer)
+      await renderCockpit()
+      await enter('GM OM')
+      expect(sendCw()).toHaveBeenLastCalledWith('GM OM')
+      expect(typed().value).toBe('')
+      cleanup()
+    }
+  })
+
+  it('refused by the station, or never answered, the text is in the field again', async () => {
+    const refusals = [
+      async () => ({ taken: false }),
+      async () => {
+        throw new Error('the station did not answer')
+      },
+    ]
+    for (const refusal of refusals) {
+      sendCw().mockImplementation(refusal)
+      await renderCockpit()
+      await enter("DON'T QRT OM")
+      expect(typed().value).toBe("DON'T QRT OM")
+      cleanup()
+    }
+  })
+
+  it('outside the privileges, where nothing is asked of the station, the text stays', async () => {
+    await renderCockpit(snap({ txAllowed: false }))
+    await enter('GM OM')
+    expect(sendCw()).not.toHaveBeenCalled()
+    expect(typed().value).toBe('GM OM')
+  })
+
+  it('a second Enter before the answer sends nothing twice, and text typed meanwhile is kept', async () => {
+    let answer = (_: unknown) => {}
+    sendCw().mockImplementation(() => new Promise((resolve) => (answer = resolve)))
+    await renderCockpit()
+    await enter('GM OM')
+    press('Enter', {}, typed())
+    await flush()
+    expect(sendCw()).toHaveBeenCalledTimes(1)
+    fireEvent.change(typed(), { target: { value: 'ES GL' } })
+    await act(async () => answer({ taken: false }))
+    await flush()
+    expect(typed().value).toBe('GM OM ES GL')
   })
 })

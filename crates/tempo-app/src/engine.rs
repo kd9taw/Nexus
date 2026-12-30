@@ -16814,8 +16814,9 @@ impl Engine {
 
     /// [`Self::send_cw`], saying whether the message ANSWERS a station (`reply`): CW speed match
     /// keys an answer at that station's measured speed ([`Self::cw_reply_wpm`]). A CQ, typed
-    /// text and any message not marked as an answer keys at the operator's own speed.
-    pub fn send_cw_as(&mut self, text: &str, reply: bool) {
+    /// text and any message not marked as an answer keys at the operator's own speed. Answers
+    /// whether the message was queued: false when it was refused or came out empty.
+    pub fn send_cw_as(&mut self, text: &str, reply: bool) -> bool {
         let expanded = self.expand_cw(text);
         // A clock repair holds transmit ([`Self::hold_tx_for_clock_repair`]): the send is refused
         // before it arms or queues anything, and the CW cockpit's warning line says so.
@@ -16825,7 +16826,7 @@ impl Engine {
                 "CW not keyed: a clock repair is in progress (dropped)",
             );
             self.cw_keyer_error = Some(CLOCK_REPAIR_DROPPED.to_string());
-            return;
+            return false;
         }
         // ⛔ A SIGN-IN AUTO-GRANTED DEVICE HOLDS TRANSMIT (the 2026-10-23 sign-in decision): a CW send self-arms the
         // latch, so the arm gate in `set_tx_enabled` does not see it — refuse it here, before it
@@ -16836,7 +16837,7 @@ impl Engine {
                 "CW not keyed: a newly signed-in device is on hold (dropped)",
             );
             self.cw_keyer_error = Some(REMOTE_HOLD_DROPPED.to_string());
-            return;
+            return false;
         }
         // ⛔ So is a message the radio's own keyer would not take whole
         // ([`Self::cw_message_refusal`]): nothing of it keys, nothing is armed and no pending stop
@@ -16844,9 +16845,10 @@ impl Engine {
         if let Some(why) = self.cw_message_refusal(&expanded) {
             tempo_core::applog::info("tx", &format!("CW not keyed: {why} (dropped)"));
             self.cw_keyer_error = Some(why);
-            return;
+            return false;
         }
-        if !expanded.trim().is_empty() {
+        let taken = !expanded.trim().is_empty();
+        if taken {
             // A deliberate CW send (F-key macro or typed text) IS the transmit action, so RE-ARM
             // TX. Without this, a prior Stop TX / halt_tx (which disables tx_enabled to stop the
             // FT8 auto-sequencer) leaves `poll_cw_one` gated off, so the next F-key silently queues
@@ -16875,6 +16877,7 @@ impl Engine {
             let wpm = if reply { self.cw_reply_wpm() } else { None };
             self.queue_cw(expanded, wpm);
         }
+        taken
     }
 
     /// ⭐ **Queue CW for Enter Sends Message: [`Self::send_cw`] WITHOUT its re-arm, and with

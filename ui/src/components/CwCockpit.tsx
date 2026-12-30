@@ -1623,10 +1623,10 @@ export function CwCockpit({
   // `line`, not `t` — the catalog lookup is `t()` in every migrated file, so a parameter by
   // that name would shadow it here and nowhere else.
   //
-  // It answers false when the line was refused here, and otherwise whether the `send_cw` call
-  // succeeded, for the macro editor's Send once, which keeps the operator's draft open when the send
-  // was refused here or the call failed. `send_cw` answers Ok for a message the engine then drops
-  // (a clock repair holding TX, a keyer that will not take it), so that one closes the editor.
+  // It answers false when the line was refused here, and otherwise whether the station took it, for
+  // the send field and the macro editor's Send once, which keep the operator's text when it did not:
+  // the call failed, or the engine refused the message (`taken` false: a clock repair holding TX, a
+  // keyer that will not take it). An older station does not say, and counts as having taken it.
   const send = (line: string, key: string | null = null): false | Promise<boolean> => {
     if (!line.trim()) return false
     // The engine blocks keying outside privileges anyway; surface why up front.
@@ -1647,7 +1647,7 @@ export function CwCockpit({
       await committing
       if (stops !== stopsPressed.current) return null
       return answer ? sendCw(line, true) : sendCw(line)
-    }, t('cw.send.failed')).then((s) => s !== null)
+    }, t('cw.send.failed')).then((s) => s !== null && s?.taken !== false)
   }
   /** One F-key macro, from its button or the editor's Send once: `send()` and Enter Sends
    *  Message hearing the key, as the F-key itself does. */
@@ -1657,8 +1657,14 @@ export function CwCockpit({
     return sent
   }
   const sendTyped = () => {
-    send(text)
+    const sent = send(text)
+    if (!sent) return
+    // Emptied at once, so a second Enter sends nothing twice; not taken, the text comes back, before
+    // whatever was typed since.
     setText('')
+    void sent.then((taken) => {
+      if (!taken) setText((now) => (now ? `${text} ${now}` : text))
+    })
   }
   const abort = () => {
     stopsPressed.current++
@@ -1786,8 +1792,8 @@ export function CwCockpit({
     const stock = builtInOf(key)
     void writeKey(key, { label: stock.label, text: stock.text })
   }
-  // Sent, the editor closes; refused here, or the `send_cw` call failed, it stays open with the
-  // draft, as a failed Save does. A press while one is in flight sends nothing.
+  // Sent, the editor closes; refused here or by the station, or the `send_cw` call failed, it stays
+  // open with the draft, as a failed Save does. A press while one is in flight sends nothing.
   const sendOnce = (key: string, message: string) => {
     if (sendingOnce.current !== null) return
     const sent = macros.some((x) => x.key === key) ? sendMacro({ key, text: message }) : false

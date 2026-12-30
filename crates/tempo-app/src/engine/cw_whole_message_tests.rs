@@ -124,7 +124,10 @@ fn a_typed_message_with_a_word_the_radios_keyer_refuses_queues_nothing_and_says_
         ("TU {HISNAM} 73", no_morse("{")),
         ("TNX JOS\u{c9} 73", no_morse("\u{c9}")),
     ] {
-        e.send_cw(text);
+        assert!(
+            !e.send_cw_as(text, false),
+            "{text:?}: answered as not taken"
+        );
         assert_eq!(untouched(&e), before, "{text:?}: nothing queued");
         assert_eq!(
             e.cw_keyer_error(),
@@ -133,7 +136,7 @@ fn a_typed_message_with_a_word_the_radios_keyer_refuses_queues_nothing_and_says_
         );
     }
     // CONTROL: ordinary text, and the punctuation Nexus's table has, are queued as before.
-    e.send_cw("CQ TEST DE KD9TAW K");
+    assert!(e.send_cw_as("CQ TEST DE KD9TAW K", false));
     assert_eq!(queued(&e), ["CQ", "TEST", "DE", "KD9TAW", "K"]);
     e.cw_queue.clear();
     e.send_cw("TU 5NN? = + R/ (KN)");

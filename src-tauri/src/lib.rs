@@ -37402,13 +37402,23 @@ fn work_spot_split_offset(
         .find_map(|cs| cs.split_offset_khz())
 }
 
+/// [`send_cw`]'s answer: the snapshot, and whether the message was taken, so the CW screen keeps
+/// text that was not.
+#[derive(serde::Serialize)]
+struct CwSent {
+    #[serde(flatten)]
+    snapshot: AppSnapshot,
+    taken: bool,
+}
+
 /// Queue CW to transmit (CAT keyer path). `text` is an F-key macro template or literal
 /// type-ahead; the engine expands it (mycall/name/grid + the worked call + a 599 report)
 /// and the radio loop keys it via the rig. Operator-initiated; respects Monitor. `afar`: as
 /// [`set_tx_enabled`]'s. `reply`: the message answers a station, so CW speed match may key it
 /// at that station's speed (`Engine::send_cw_as`); absent is not an answer. `page` and `nth`
 /// number the page's transmit calls: a send made before an Esc, Stop TX or TX Off the engine has
-/// already heard is dropped, as a send refused for TX off is (`Engine::stopped_since`).
+/// already heard is dropped, as a send refused for TX off is (`Engine::stopped_since`). A send
+/// dropped or refused answers `taken` false ([`CwSent`]).
 #[tauri::command(async)]
 fn send_cw(
     state: State<'_, SharedEngine>,
@@ -37417,16 +37427,22 @@ fn send_cw(
     afar: Option<command_dispatch::Afar>,
     page: Option<String>,
     nth: Option<u64>,
-) -> Result<AppSnapshot, String> {
+) -> Result<CwSent, String> {
     let mut eng = engine_lock(&state);
     command_dispatch::still_bound(&eng, afar.as_ref())?;
     if eng.stopped_since(page.as_deref(), nth, &CW_STOPS) {
         tempo_core::applog::info("tx", "CW not keyed: stopped after it was sent (dropped)");
-        return Ok(eng.snapshot());
+        return Ok(CwSent {
+            snapshot: eng.snapshot(),
+            taken: false,
+        });
     }
-    eng.send_cw_as(&text, reply == Some(true));
+    let taken = eng.send_cw_as(&text, reply == Some(true));
     command_dispatch::started_from_afar(&mut eng, afar.as_ref());
-    Ok(eng.snapshot())
+    Ok(CwSent {
+        snapshot: eng.snapshot(),
+        taken,
+    })
 }
 
 /// Queue CW for Enter Sends Message: `Engine::send_cw_armed`, which never turns TX on and asks
@@ -79214,7 +79230,9 @@ mod tests {
         };
         let numbered = |nth: u64| json!({"page": "a", "nth": nth});
         let cw = |nth: u64| json!({"text": "CQ", "page": "a", "nth": nth});
-        assert!(ask("send_cw", cw(1)).is_ok());
+        // Whether the answer to `send_cw` says the message was taken: the CW screen keeps it if not.
+        let taken = |sent: Result<serde_json::Value, String>| sent.unwrap()["taken"].as_bool();
+        assert_eq!(taken(ask("send_cw", cw(1))), Some(true));
         assert!(keys(), "premise: a send keys");
         for (stop, args) in [
             ("stop_cw", numbered(3)),
@@ -79226,7 +79244,7 @@ mod tests {
         ] {
             let nth = args["nth"].as_u64().unwrap();
             assert!(ask(stop, args).is_ok(), "{stop} is never refused");
-            assert!(ask("send_cw", cw(nth - 1)).is_ok());
+            assert_eq!(taken(ask("send_cw", cw(nth - 1))), Some(false));
             assert!(!keys(), "a send made before {stop} keyed after it");
         }
         assert!(ask("send_cw", cw(8)).is_ok());
@@ -88790,7 +88808,8 @@ mod tests {
         let text = "CQ TEST;FA00007000000 DE KD9TAW";
         let now = engine_lock(&engine).remote_transmit_stand_down_generation();
         let sent = ask("send_cw", json!({"text": text, "afar": {"standDown": now}}));
-        assert!(sent.is_ok(), "premise: the start from afar ran: {sent:?}");
+        let sent = sent.expect("premise: the start from afar ran");
+        assert_eq!(sent["taken"], false, "the CW screen there keeps the text");
         key_what_is_queued();
         assert_eq!(
             wire.lock().unwrap().clone(),
