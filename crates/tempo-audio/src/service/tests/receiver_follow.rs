@@ -2831,6 +2831,29 @@ fn the_other_receiver_picked_at_the_radio_and_back_leaves_both_skeds() {
     }
 }
 
+/// The wheel still turning for Main as Sub is picked at the radio, on a frequency nearer to it than
+/// the Moon's figure: what is left of the spin is told from a step on Sub by where the radio is.
+#[test]
+fn a_spin_under_way_never_moves_a_receiver_nearer_than_the_figure() {
+    let mut s = Scene::steered(("Main", "Sub"), moon_still);
+    // Steered, it stands among the sked frequencies the spin goes through.
+    let sub = SKED - 1_000;
+    s.stub.lock().unwrap().hz[1] = sub;
+    for i in 1..=12 {
+        if i == 3 {
+            s.press_at_the_radio(true);
+        }
+        s.tune_to(SKED + i * 100);
+        s.run_ms(120);
+    }
+    s.run_ms(5_000);
+    s.assert_steered(1, sub, "on Sub");
+    // CONTROL: a step on Sub goes out.
+    s.tune_to(sub + 100);
+    s.run_ms(3_000);
+    s.assert_steered(1, sub + 100, "a step on Sub");
+}
+
 /// The A and B buttons in Nexus.
 #[test]
 fn nexuss_a_and_b_buttons_leave_each_vfo_its_sked() {

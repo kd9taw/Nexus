@@ -266,12 +266,13 @@ fn a_steered_dial_handed_back_is_never_the_sked() {
     e.moon_pick(None, "", moving).unwrap();
     e.drop_retune_for_receiver(radio.dial, false, None);
     assert_eq!(e.settings.dial_hz(), SKED);
-    // The same where it ends by itself.
+    // The same where it ends by itself, far from every dial left above.
     e.moon_pick(Some(MoonMethod::Constant), "", moving).unwrap();
     let mut radio = Radio::new(1);
-    radio.second(&mut e, T + 100e3);
+    radio.second(&mut e, T + 2_000e3);
+    assert_eq!(radio.dial, SKED + 2_200, "premise: steered");
     e.request_rit(50);
-    assert_eq!(e.moon_due(T + 101e3, true, true), None);
+    assert_eq!(e.moon_due(T + 2_001e3, true, true), None);
     assert_eq!(state(&e), "rit", "premise");
     e.drop_retune_for_receiver(radio.dial, false, None);
     assert_eq!(e.settings.dial_hz(), SKED);
@@ -493,6 +494,10 @@ fn another_radio_ends_the_steering_and_the_one_left_is_owed_the_sked_frequency()
     e.moon_pick(Some(MoonMethod::Constant), "", figures)
         .unwrap();
     Radio::new(1).second(&mut e, T);
+    // B is picked, on the same dial: A is left on it.
+    e.request_vfo(true);
+    assert_eq!(e.take_vfo_apply(), Some(true));
+    assert_eq!(e.moon_vfos, [(SKED + 212, SKED)], "premise");
     e.set_active_radio(other);
     assert_eq!(e.settings.active_radio, other, "premise: changed");
     assert_eq!(state(&e), "radio");
