@@ -11,6 +11,7 @@
 
 use std::io::{Read, Write};
 use std::net::TcpStream;
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::time::Duration;
 use tempo_app::dualrx::ReceiverId;
 use tempo_app::remote_control::WritePermission;
@@ -1569,6 +1570,19 @@ pub(crate) const STOPPED: &str = "not keying: Stop TX was pressed";
 /// The refusal of a key for a radio that is no longer the one in use, on every road.
 pub(crate) const RADIO_LEFT: &str = "not keying: another radio is in use now";
 
+/// The refusal of a key once the process is ending without its quit ([`DYING`]).
+const CLOSING: &str = "not keying: Nexus is closing";
+
+/// A key of Nexus's may be out: up before a key goes, down once the radio has taken the unkey. What
+/// a dying process waits on (`crate::dying`). It may stay up longer than the key (an unkey answered
+/// late), which costs that process the radio loop's answer, a few hundredths of a second.
+pub(crate) static KEY_OUT: AtomicBool = AtomicBool::new(false);
+
+/// The process is ending without its quit (`crate::dying`): nothing more is keyed. A key raises
+/// [`KEY_OUT`] before it looks here, and the dying thread raises this before it looks there, so
+/// a key either is refused or is waited for.
+pub(crate) static DYING: AtomicBool = AtomicBool::new(false);
+
 /// How long after a CW stop the second one goes out ([`Rig::stop_cw_again`]).
 const CW_STOP_AGAIN: std::time::Duration = std::time::Duration::from_millis(250);
 
@@ -2083,6 +2097,7 @@ impl Rig {
     /// Nexus's own in front of it, and Nexus's clients look once more where they write it.
     fn last_look(&self) -> std::io::Result<()> {
         match &self.stop_tx {
+            _ if DYING.load(SeqCst) => Err(std::io::Error::other(StopOvertook(CLOSING))),
             Some(stop) if stop.radio_left() => Err(std::io::Error::other(StopOvertook(RADIO_LEFT))),
             Some(stop) if stop.overtook() => Err(std::io::Error::other(StopOvertook(STOPPED))),
             _ => Ok(()),
@@ -3401,8 +3416,9 @@ impl Rig {
             self.know_the_radio(true)?;
         }
         // Building an over's audio or settling its split came before this key: look at Stop TX and
-        // TX Off again. Nothing is claimed or set yet.
+        // TX Off again. Nothing is claimed or set yet, but KEY_OUT, ahead of the look at DYING.
         if on {
+            KEY_OUT.store(true, SeqCst);
             self.last_look()?;
         }
         // ⛔ No key-down at all while the selection may stand on Sub ([`Self::set_tx_gate`]):
@@ -3494,6 +3510,7 @@ impl Rig {
             self.last_release_confirmed = result.is_ok() && self.release_path().is_some();
         }
         if !on && result.is_ok() {
+            KEY_OUT.store(false, SeqCst);
             self.keyed = false;
             self.unkey_is_a_guess = false;
             if let Some(g) = self.line_claim.take() {
