@@ -20,6 +20,7 @@ import { JA } from './ja'
 import { RU } from './ru'
 import { ZH } from './zh'
 import { ZH_HANT } from './zh-hant'
+import { lineOf, rustMessages } from './rustMessages.testkit'
 
 /** The British spelling as a word or the start of one; `outsideLicence` is a name, not a word. */
 const BRITISH = /\b(?:un|re)?licenc[ei]/i
@@ -35,33 +36,6 @@ const files = (dir: string, ext: string): string[] =>
 
 const inLines = (name: string, text: string) =>
   text.split('\n').flatMap((l, i) => (BRITISH.test(l) ? [`${name}:${i + 1}: ${l.trim()}`] : []))
-
-/** Rust's comments, literals and what the test needs to skip an item: the attribute, braces, `;`. */
-const RUST =
-  /\/\/[^\n]*|\/\*[\s\S]*?\*\/|\bb?r(#*)"[\s\S]*?"\1|"(?:[^"\\]|\\[\s\S])*"|'(?:[^'\\\n]|\\(?:x..|u\{[^}]*\}|.))'|#\[cfg\((?:test|all\(test\b[^\]]*)\)\]|[{};]/g
-
-/** The string literals of `src` outside comments and outside every item under `#[cfg(test)]`. */
-function rustMessages(src: string): { at: number; text: string }[] {
-  const out: { at: number; text: string }[] = []
-  let depth = 0
-  /** The depth a `#[cfg(test)]` item stands at while it is being skipped, else null. */
-  let skipping: number | null = null
-  for (const m of src.matchAll(RUST)) {
-    const tok = m[0]
-    if (tok === '{') depth++
-    else if (tok === '}') {
-      depth--
-      if (skipping === depth) skipping = null
-    } else if (tok === ';') {
-      if (skipping === depth) skipping = null
-    } else if (tok.startsWith('#[')) skipping ??= depth
-    else if (skipping === null && /^b?r?#*"/.test(tok))
-      out.push({ at: m.index, text: tok })
-  }
-  return out
-}
-
-const lineOf = (src: string, at: number) => src.slice(0, at).split('\n').length
 
 /** Messages that keep the old spelling, each with its reason. */
 const RUST_LEFT: { file: string; text: string; why: string }[] = [

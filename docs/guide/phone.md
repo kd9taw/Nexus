@@ -305,7 +305,8 @@ heads the first column only while your radio streams its own scope (CI-V or a Fl
 - **Recent contacts** lists what you have just logged, each call with its country's flag where there is room for one.
 
 **⊞ Panels** ticks the others in: **Needed** (the [Needed](needed-dx.md) board, opening on
-the phone needs), **Stats**, **FreeDV**, **TX Meters, large** and **Dashboard rail**.
+the phone needs), **Stats**, **FreeDV** (it reads **RADEV2** while that is the mode), **TX Meters,
+large** and **Dashboard rail**.
 **Rig Scope Controls** is ticked already. The menu also holds a tick for each part of the
 head: Scope, TX Meters, Receiver (Filter · DSP and the Receive levels), Transmitter (the
 Transmit levels), Band Activity (the markers on the dials), S / PO meter, Meters, VFO B and
@@ -324,7 +325,7 @@ panel keeps its own filters, apart from the Spots and Needed screens'.
 The **FreeDV** panel shows whether the FreeDV program is connected and the calls it has
 heard; click a call to put it in the log line. It is switched on in
 [Settings ▸ Other programs ▸ Contacts other programs log](settings-reference.md#contacts-other-programs-log).
-While **RADEV2** is the mode, the panel is RADEV2's own: Nexus receives FreeDV digital voice itself,
+While **RADEV2** is the mode, the panel is RADEV2's own: Nexus receives this digital voice itself,
 without the FreeDV program. It only receives, so choose USB or LSB to talk; see
 [Listening in Nexus](freedv.md#listening-in-nexus-radev2).
 

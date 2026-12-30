@@ -24,8 +24,9 @@ RADEV2 button means that your build of Nexus came without it.
 The **RADEV2** panel shows whether a station is received, its signal, how far off tune it is
 (**Center** moves the dial), the squelch, and the calls heard. **Voice** and **Band** switch between
 the decoded voice and the band as it is. A call that is dimmed and says **heard once** may be wrong:
-wait for it again, or listen for it by voice. A click on a call puts it in the log line, which logs
-as FreeDV while RADEV2 is on. Nexus logs nothing by itself.
+wait for it again, or listen for it by voice. A click on a call puts it in the log line. Contacts are
+logged as **FreeDV** while RADEV2 is on: that is this mode's name in ADIF, the format logs are kept
+in. Nexus logs nothing by itself.
 
 **RADEV2 only receives.** PTT, the Space bar, the voice keyer, a logger and Nexus Remote are all
 refused while it is on, and a press says so: choose USB or LSB to talk. **Tune** still sends
@@ -39,8 +40,8 @@ its plain carrier, and Stop TX stops it.
 - **RADEV2 stays on** when you press a band button, change to your other radio, or go to CW or FT8 and
   come back to Phone. It ends when you press another mode button, click a phone spot, or tune to a
   repeater, an FM channel or an SSTV channel.
-- **If the FreeDV part stops,** Nexus starts it again, three times at most. If it does not come back,
-  the panel says so and you hear the radio's plain sound again. PTT is still refused then: choose USB
+- **If RADEV2 stops,** Nexus starts it again, three times at most. It is a program of its own that
+  comes with Nexus, **nexus-radev2** in Task Manager. If it does not come back, the panel says so and you hear the radio's plain sound again. PTT is still refused then: choose USB
   or LSB, or press **Start again** in the panel.
 - **Listen in Nexus Remote** carries the band as the radio hears it, not the decoded voice.
 

@@ -1005,6 +1005,7 @@ export const EN = {
   // #343. "⊞ Panels" and "TX Meters" are the menu's and the pane's own names in this locale.
   'settings.search.panelHint.txMeters':
     'Meters are not a setting: on the FT8, Phone and CW screens, ⊞ Panels ▸ TX Meters shows power, ALC, SWR and compression.',
+  'settings.search.panelHint.radev2': 'RADEV2 digital voice is not a setting: on the station’s own Phone screen, RADEV2 is one of the mode buttons.',
 
   // ── First-run nudge ─────────────────────────────────────────────────────────────────
   // Stored as plain text with a real `&`. The panel's JSX wrote `&amp;`; React escapes text
@@ -15538,8 +15539,8 @@ export const EN = {
   'phone.freedv.heard.pick': "Put {{call}} in the log",
   // FreeDV as a mode of the Phone screen (components/FreedvNativePane). The mode and its signal are RADEV2;
   // FreeDV is the name of the FreeDV team's own program, and of what RADEV2 is a mode of. RADEV2, Hz, MHz, dB, USB, TX and ¼ are tokens.
-  'phone.freedvNative.title.more': "FreeDV, receive only",
-  'phone.freedvNative.mode.title': "RADEV2, FreeDV digital voice: receive only, upper sideband on every band",
+  'phone.freedvNative.title.more': "digital voice, receive only",
+  'phone.freedvNative.mode.title': "RADEV2 digital voice: receive only, upper sideband on every band",
   'phone.freedvNative.absent': "RADEV2 is not part of this build of Nexus.",
   'phone.freedvNative.absent.more': "This computer's version of Nexus was built without it. SSB, FM and AM work as always.",
   'phone.freedvNative.hidden': "RADEV2 panel is hidden",
@@ -15552,10 +15553,10 @@ export const EN = {
   'phone.freedvNative.overEnded.noCall': "The station finished.",
   'phone.freedvNative.transmitting': "Transmitting {{clock}}",
   'phone.freedvNative.radioKeyed': "Your radio is sending plain USB voice, not RADEV2.",
-  'phone.freedvNative.restarting': "FreeDV stopped. Starting again in {{secs}} s (try {{attempt}} of 3).",
+  'phone.freedvNative.restarting': "RADEV2 stopped. Starting again in {{secs}} s (try {{attempt}} of 3).",
   'phone.freedvNative.restarting.more': "No RADEV2 receive or transmit until it is back.",
-  'phone.freedvNative.gaveUp': "FreeDV did not come back after 3 tries and stays off.",
-  'phone.freedvNative.notAnswering': "FreeDV is not answering.",
+  'phone.freedvNative.gaveUp': "RADEV2 did not come back after 3 tries and stays off.",
+  'phone.freedvNative.notAnswering': "RADEV2 is not answering.",
   'phone.freedvNative.startAgain': "Start again",
   'phone.freedvNative.lastWords': "Its last words: “{{words}}”.",
   'phone.freedvNative.plainSound': "You hear the radio’s plain sound again.",
@@ -18778,7 +18779,7 @@ export const EN = {
   'palette.describe.spots': 'Spots for this mode, newest first',
   'palette.describe.needed': 'Needed stations spotted now',
   'palette.describe.rigscope': 'The radio’s own scope picture',
-  'palette.describe.freedv': 'FreeDV digital voice: sync, signal and the decoded text',
+  'palette.describe.freedv': 'RADEV2: signal, tuning and the calls heard. In the other modes: FreeDV, the program beside Nexus',
   'palette.describe.decode': 'The CW being decoded, as text',
   'palette.describe.sent': 'The CW you have sent',
   'palette.describe.copilot': 'Suggestions for the next thing to send',

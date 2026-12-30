@@ -653,7 +653,7 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         a problem, and with the pointer on a menu's item; with Lock on it presses once and keys
                         nothing. A planted press must be caught (control) (ui/probe/spaceptt-probe.mjs; it builds
                         nothing)
-  --desktop freedvscreen FreeDV as a mode of the Phone screen, on a made-up answer of the station's: a press
+  --desktop freedvscreen RADEV2 as a mode of the Phone screen, on a made-up answer of the station's: a press
                         on its mode button and PTT, Stop TX, Tune, the transmit strip, the dock and the scope keep
                         their boxes at five windows and every text size; six mode buttons inside their group; no
                         label of the pane cut in nine languages and every state; Stop TX topmost. A taller dock, six

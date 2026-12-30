@@ -1,4 +1,4 @@
-// FREEDV AS A MODE OF THE PHONE SCREEN, in the real app in real Chrome: `scripts/browser-probe --desktop freedvscreen`.
+// RADEV2 AS A MODE OF THE PHONE SCREEN, in the real app in real Chrome: `scripts/browser-probe --desktop freedvscreen`.
 //
 // WHY A BROWSER. jsdom lays nothing out, and what FreeDV must not do to Phone is a matter of boxes: move PTT, Stop TX,
 // Tune or the scope, or put a sixth mode button outside its group. The probe has no station: it serves the REAL app with
