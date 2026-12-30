@@ -22,7 +22,14 @@
 //     nobody picked its words are whole, in the nine languages.
 //   HIDDEN by its ✕, the lists of its column take all its room back.
 //   STOP TX, TUNE and THE TX STRIP stand at the same place in every state, and no dialog covers the page.
-// THE CONTROL, run every time: the card let go of its place (no height with nobody picked) must be caught.
+//   STATIONS IN REACH (cardplace1): under the card at 1366×768 the Stations panel is shorter than its own title, band row
+//     and filters, and its search box and every station were cut off where no wheel brought them back. In Classic (nine
+//     languages) and on a board of the operator's own, at 1366×768 and 1920×1080, Normal and Large text, at the panel's
+//     own height and held at 112 px (at 1920×1080 in English alone): the wheel, over its foot and over its title, and the Tab key bring every filter, the
+//     search box and whole stations under a press; nothing round the panel scrolls; a station heard or picked moves no
+//     row; a double-click on a station scrolled to works it.
+// THE CONTROLS, run every time: the card let go of its place (no height with nobody picked) must be caught, and so must
+// a Stations panel that cuts what it cannot show.
 //
 // CARDPLACE_BOARDS picks the boards (names below, comma-separated) and CARDPLACE_SIZES the sizes (`1920x1080`); each
 // run prints one JSON line a board with every box, so two builds can be compared.
@@ -113,6 +120,8 @@ const BOARDS = {
   ownstack: mine('ownstack', { cols: 2, colWeights: [1.2, 1], cells: [col(0, 'recall', 'callRoster'), col(1, 'bandActivity', 'rxfreq')] }),
   ownstats: mine('ownstats', { cols: 2, colWeights: [1.2, 1], cells: [col(0, 'callRoster'), col(1, 'recall', 'stats', 'bandActivity')] }),
 }
+// Not one of the boards above (its card is nowhere): Stations as the last of three lists in a column.
+const OWN_STATIONS = mine('ownstations', { cols: 2, colWeights: [1.5, 1], cells: [col(0, 'callRoster'), col(1, 'bandActivity', 'rxfreq', 'stations')] })
 const PICKED = (process.env.CARDPLACE_BOARDS ?? Object.keys(BOARDS).join(',')).split(',')
 const LISTS = ['bandActivity', 'rxfreq', 'stations', 'callRoster', 'guidedWorkable']
 
@@ -142,6 +151,21 @@ const PAGE = `(() => {
     whole: () => { const c = widget('recall')?.querySelector('.recall-card'); if (!c) return null; const h = c.querySelector('.recall-idle-hint'); return !!h && c.scrollHeight <= c.clientHeight + 1 && h.scrollWidth <= h.clientWidth + 1 },
     // How far the card's column scrolls: a list already at its floor gives the card its room by scrolling the column.
     over: () => { const c = widget('recall')?.closest('.board-cell'); return c ? c.scrollHeight - c.clientHeight : 0 },
+    // The Stations panel: its box, and what in it a press reaches whole (its middle and just inside its top and foot).
+    panel: () => { const q = widget('stations').getBoundingClientRect(); return { x: q.left + q.width / 2, top: q.top, h: q.height } },
+    reach: () => { const b = widget('stations'); const on = (e) => { const q = e.getBoundingClientRect(); return [q.top + 2, q.top + q.height / 2, q.bottom - 2].every((y) => { const t = document.elementFromPoint(q.left + q.width / 2, y); return !!t && e.contains(t) }) }
+      return [...b.querySelectorAll('.filter-chip, .station-search input, .station-card')].filter(on).map((e) => (e.matches('.station-card') ? callOf(e) : e.matches('input') ? 'search' : 'filter ' + e.textContent)) },
+    filters: () => [...widget('stations').querySelectorAll('.filter-chip')].map((e) => 'filter ' + e.textContent),
+    toTop: () => { for (const e of widget('stations').querySelectorAll('*')) e.scrollTop = 0; return 1 },
+    // Where every box round the panel is scrolled to.
+    round: () => { const out = []; for (let e = widget('stations'); e; e = e.parentElement) if (e.scrollTop) out.push(e.className + ' ' + Math.round(e.scrollTop)); return out.join(', ') },
+    // Where to turn the wheel for the rest of a column taller than its place (each panel in it at its least): the panels
+    // over Stations. Empty once the column stands at its end.
+    above: () => { const c = widget('stations').closest('.board-cell'); return c.scrollTop >= c.scrollHeight - c.clientHeight - 1 ? [] : [...c.querySelectorAll('[data-widget]')].filter((e) => vis(e) && e.dataset.widget !== 'stations').map((e) => { const q = e.getBoundingClientRect(); return { x: q.left + q.width / 2, y: Math.max(q.top, c.getBoundingClientRect().top) + 12 } }) },
+    // What the keyboard stands on, and whether a press reaches it.
+    focus: () => { const a = document.activeElement, b = widget('stations'); if (!b.contains(a)) return null; const q = a.getBoundingClientRect(), t = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2)
+      return { is: a.closest('.station-card') ? callOf(a.closest('.station-card')) : a.matches('input') ? 'search' : 'filter ' + a.textContent, ok: !!t && a.contains(t) } },
+    focusFirst: () => { widget('stations').querySelector('.filter-chip').focus({ preventScroll: true }); return 1 },
     hide: () => { const b = widget('recall')?.querySelector('button.cockpit-popout'); if (!b) return null; const q = b.getBoundingClientRect(); return { x: q.left + q.width / 2, y: q.top + q.height / 2 } },
   }
   return window.__cp.ready()
@@ -185,6 +209,9 @@ async function openPage(size, { layout = 'roster', board = null, library = null 
   }
   const move = (at) => call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y })
   const f4 = async () => { for (const type of ['rawKeyDown', 'keyUp']) await call('Input.dispatchKeyEvent', { type, key: 'F4', code: 'F4', windowsVirtualKeyCode: 115 }) }
+  const tab = async () => { for (const type of ['rawKeyDown', 'keyUp']) await call('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 }) }
+  const wheel = (at, deltaY) => call('Input.dispatchMouseEvent', { type: 'mouseWheel', x: at.x, y: at.y, deltaX: 0, deltaY })
+  const resize = (s) => call('Emulation.setDeviceMetricsOverride', metrics(s))
   const cp = (expr) => evaluate(`window.__cp.${expr}`)
   /** Nobody picked, no contact, nothing recorded, and the pointer off every list. */
   const reset = async () => {
@@ -194,7 +221,7 @@ async function openPage(size, { layout = 'roster', board = null, library = null 
     await sleep(550) // past any double-click and Guided's guard on a row that just moved
     await evaluate('globalThis.__worked(), globalThis.__sent(), 1')
   }
-  return { ok, evaluate, cp, push, press, move, f4, reset, close: () => browser.call('Target.closeTarget', { targetId }) }
+  return { ok, evaluate, cp, push, press, move, f4, tab, wheel, resize, reset, close: () => browser.call('Target.closeTarget', { targetId }) }
 }
 
 const t0 = Date.now()
@@ -339,6 +366,96 @@ async function boardChecks(size, name) {
   }
 }
 
+/** What the wheel cannot bring under a press in the Stations panel, turned over its foot and over its title. */
+async function cutOff(p) {
+  const want = [...(await p.cp('filters()')), 'search', 'a station']
+  const out = []
+  for (const [where, at] of [['foot', 0.9], ['title', 0.12]]) {
+    await p.cp('toTop()')
+    await sleep(120)
+    const b = await p.cp('panel()')
+    const got = new Set()
+    // 30 px a turn past the head, then 6: a card can be 89 px tall (Russian, Large) in the least panel's 96, and is not to
+    // be stepped over. 40 turns pass the head and the first station.
+    for (let i = 0; i < 40; i++) {
+      for (const k of await p.cp('reach()')) got.add(CALLS.includes(k) ? 'a station' : k)
+      if (want.every((k) => got.has(k))) break
+      await p.wheel({ x: b.x, y: b.top + b.h * at }, got.has('search') ? 6 : 30)
+      await sleep(70)
+    }
+    out.push(...want.filter((k) => !got.has(k)).map((k) => `${k} (wheel over its ${where})`))
+  }
+  return out
+}
+
+/** THE STATIONS PANEL IS IN REACH, on an open page: at both sizes, both text sizes, its own height and its least.
+ *  `whole`: with a station heard, one picked and a double-click besides. */
+async function stationsReach(p, tag, whole) {
+  for (const size of [FLOOR, FHD]) for (const text of ['normal', 'large']) for (const low of [false, true]) {
+    // The least height in the wider column at 1920×1080 is English's alone: at 1366×768 the filters and cards wrap further.
+    if (low && size === FHD && !whole) continue
+    const at = `${tag} ${size.name}, ${text} text${low ? ', held at 112 px' : ''}: Stations`
+    await p.resize(size)
+    await p.evaluate(`(() => { document.documentElement.setAttribute('data-text-size', ${JSON.stringify(text)}); document.getElementById('low')?.remove()
+      if (${low}) { const s = document.createElement('style'); s.id = 'low'; s.textContent = '[data-widget="stations"] { flex: 0 0 112px !important; min-height: 0 !important }'; document.head.appendChild(s) } return 1 })()`)
+    await sleep(600)
+    await p.reset()
+    for (let i = 0; i < 12; i++) { const over = await p.cp('above()'); if (!over.length) break; await p.wheel(over[i % over.length], 600); await sleep(300) }
+    if ((await p.cp('above()')).length) red(`${at}: the wheel over the panels above it never brought its column to the end`)
+    const round0 = await p.cp('round()')
+    const tx0 = await p.cp('tx()')
+    const h = Math.round((await p.cp('panel()')).h)
+    const cut = await cutOff(p)
+    if (cut.length) red(`${at} (${h} px): out of reach: ${cut.join(', ')}`)
+    const round = await p.cp('round()')
+    if (round !== round0) red(`${at}: the wheel over it scrolled what is round it (${round0 || 'nothing'}, then ${round || 'nothing'})`)
+    const tx = await p.cp('tx()')
+    for (const k of ['stop', 'tune', 'strip', 'dock']) if (!same(tx0[k], tx[k])) red(`${at}: ${k} moved from ${tx0[k]} to ${tx[k]}`)
+    if (!tx.top) red(`${at}: Stop TX is not topmost`)
+    // The keyboard: Tab from the first filter to the second station's card, each stop under a press as it is reached.
+    await p.cp('toTop()')
+    await p.cp('focusFirst()')
+    const stood = []
+    for (let i = 0; i < 12 && !stood.some((f) => f.is === CALLS[1]); i++) {
+      await p.tab()
+      await sleep(50)
+      const f = await p.cp('focus()')
+      if (!f) break
+      stood.push(f)
+    }
+    const lost = stood.filter((f) => !f.ok).map((f) => f.is)
+    if (lost.length || !stood.some((f) => f.is === CALLS[1])) red(`${at}: Tab ${lost.length ? `stands out of reach on ${lost.join(', ')}` : 'never reached the second station'}`)
+    reached++
+    if (!whole) continue
+    // Scrolled into the stations: one more heard, then one picked, moves no row; a double-click works the one aimed at.
+    await p.cp('toTop()')
+    const b = await p.cp('panel()')
+    for (let i = 0; i < 30 && !(await p.cp('reach()')).includes(CALLS[4]); i++) { await p.wheel({ x: b.x, y: b.top + b.h * 0.9 }, 30); await sleep(70) }
+    await sleep(200)
+    const still = async (what, act) => {
+      const a = await p.cp('lists()')
+      await act()
+      await sleep(450)
+      const after = await p.cp('lists()')
+      for (const r of a.stations) { const q = after.stations.find((x) => x.call === r.call); if (!q || Math.abs(q.top - r.top) > 1) { red(`${at}, ${what}: ${r.call} ${q ? `moved ${Math.round(q.top - r.top)} px` : 'went out of reach'}`); break } }
+    }
+    await still('one more station heard', () => p.push({ ...HEARD, stations: [...HEARD.stations, { ...HEARD.stations[0], call: 'KB9ZZZ', snr: -20 }] }))
+    const row = (await p.cp('lists()')).stations.find((r) => r.call === CALLS[4])
+    if (!row) { red(`${at}: ${CALLS[4]} never came under the pointer`); continue }
+    await still('a station picked', () => p.press(row, 1))
+    await sleep(500)
+    await p.press(row, 1)
+    await sleep(120)
+    await p.press(row, 2)
+    await sleep(300)
+    const worked = await p.evaluate('globalThis.__worked()')
+    doubles++
+    if (worked.join() !== CALLS[4]) red(`${at}: a double-click on ${CALLS[4]} worked ${worked.join(', ') || 'nobody'}`)
+    await p.push(HEARD)
+  }
+}
+let reached = 0
+
 try {
   for (const size of SIZES) for (const name of PICKED) await boardChecks(size, name)
 
@@ -352,9 +469,25 @@ try {
         await p.reset()
         const c = await p.cp('card()')
         if (!(await p.cp('whole()'))) red(`${locale}: the empty card's words are cut or scroll at ${FLOOR.name} ("${c?.idle}")`)
+        await stationsReach(p, `${locale} classic`, locale === 'en')
       } finally { await p.close() }
     }
     console.log(`languages: ${all.join(' ')}`)
+    const p = await openPage(FLOOR, OWN_STATIONS)
+    try {
+      if (!p.ok) red('ownstations: the board never drew')
+      else {
+        await stationsReach(p, 'ownstations', true)
+        // The control: the panel cutting what it cannot show, as it did, must be caught.
+        await p.resize(FLOOR)
+        await p.evaluate(`(() => { const s = document.createElement('style'); s.textContent = '.board-pane > .station-list { overflow: hidden !important }'; document.head.appendChild(s); return 1 })()`)
+        await sleep(400)
+        const cut = await cutOff(p)
+        console.log(`control, Stations cutting what it cannot show: ${cut[0] ?? 'nothing missed'}`)
+        if (!cut.some((x) => x.startsWith('a station'))) red('control: with the Stations panel cut every station was still reached — the check cannot fail')
+      }
+    } finally { await p.close() }
+    console.log(`Stations in reach: ${reached} panels`)
   }
 
   // THE CONTROL: a card that gives its place up with nobody picked must be caught, by the rows and by the double-click.
