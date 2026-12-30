@@ -926,7 +926,7 @@ test('data on 137 MHz that is no picture, and pictures elsewhere, do not count',
   }
 })
 
-test('a satellite of the amateur catalog is never receive only', () => {
+test('a satellite that can be worked is never receive only', () => {
   assert.deepEqual(pictures(weather(), new Set([59051])), [57166])
 })
 
@@ -941,6 +941,11 @@ const METEOR_4 = [
   '1 59051U 24039A   26357.19117347 -.00000032  00000+0  53053-5 0  9990',
   '2 59051  98.7301 314.3654 0006936 352.2989   7.8081 14.22446726146135',
 ]
+const METEOR_3 = [
+  'METEOR-M2 3',
+  '1 57166U 23091A   26364.34014683 -.00000032  00000-0  49387-5 0  9992',
+  '2 57166  98.5833  55.0276 0003287 334.3645  25.7370 14.24059229182436',
+]
 const withWeather = (day) => {
   const w = weather()
   return {
@@ -951,7 +956,7 @@ const withWeather = (day) => {
 }
 
 test('they publish under their own key, and the amateur set does not change by one byte', () => {
-  const plain = build().manifest
+  const plain = build({ ...withWeather('26212.19117347'), satcatWeather: null }).manifest
   const { manifest, threeLe, log } = build(withWeather('26212.19117347'))
   assert.deepEqual(manifest.receiveOnly.map((e) => e.name), ['METEOR-M2 4'])
   assert.deepEqual(Object.keys(manifest.receiveOnly[0]), ['name', 'line1', 'line2'])
@@ -962,6 +967,19 @@ test('they publish under their own key, and the amateur set does not change by o
   assert.ok(!threeLe.includes('METEOR'))
   // Meteor-M2 3 has no elements in this fixture: said, not published.
   assert.ok(log.some((l) => l.includes('57166') && l.includes('no current elements')))
+})
+
+test('one the amateur catalog lists for a beacon alone is receive only as well', () => {
+  // Meteor-M2 3 sends telemetry at 3405 MHz, in an amateur band, so the catalog has it. Nothing on it
+  // can be worked.
+  const w = withWeather('26212.19117347')
+  w.ctSatnogs += `${METEOR_3[0]}\n${onDay(METEOR_3[1], '26212.34014683')}\n${METEOR_3[2]}\n`
+  const { manifest } = build(w)
+  assert.deepEqual(manifest.catalog.find((b) => b.norad === 57166).classes, ['beacon'], 'premise')
+  assert.deepEqual(manifest.receiveOnly.map((e) => e.name), ['METEOR-M2 3', 'METEOR-M2 4'])
+  // The amateur set is the same one with it.
+  const { manifest: plain } = build({ ...w, satcatWeather: null })
+  assert.deepEqual([manifest.elements, manifest.catalog], [plain.elements, plain.catalog])
 })
 
 test('elements past the staleness ceiling are not published for them either', () => {

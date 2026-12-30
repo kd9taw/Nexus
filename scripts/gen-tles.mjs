@@ -797,10 +797,12 @@ export function deriveAmateurCatalog(satellites, transmitters, now) {
 /// they give Meteor-M2 3 and Meteor-M2 4. Meteor-M2 2 fails both, and NOAA 15, 18 and 19 fail the
 /// first: their APT is off, and what still comes down on 137 MHz is no picture.
 ///
-/// A satellite of the amateur catalog is never in here, whatever it sends: that one can be worked.
+/// One that can be worked is never in here, whatever it sends (`workableNorads`). A satellite the
+/// amateur catalog has for a beacon alone can be: Meteor-M2 3 is listed there for its telemetry at
+/// 3405 MHz, in an amateur band.
 const PICTURE_MODES = new Set(['LRPT', 'APT'])
 
-export function derivePictureSatellites(satellites, transmitters, satcat, amateurNorads) {
+export function derivePictureSatellites(satellites, transmitters, satcat, workableNorads) {
   const operational = new Set(
     satcat.filter((r) => r?.OPS_STATUS_CODE === '+').map((r) => Number(r.NORAD_CAT_ID)),
   )
@@ -813,7 +815,7 @@ export function derivePictureSatellites(satellites, transmitters, satcat, amateu
   }
   return satellites
     .filter((s) => isInOrbit(s?.status) && sending.has(s.norad_cat_id))
-    .filter((s) => operational.has(s.norad_cat_id) && !amateurNorads.has(s.norad_cat_id))
+    .filter((s) => operational.has(s.norad_cat_id) && !workableNorads.has(s.norad_cat_id))
     .map((s) => ({ norad: s.norad_cat_id, name: String(s.name ?? '').trim() }))
     .sort((a, b) => a.norad - b.norad)
 }
@@ -1167,12 +1169,16 @@ export function assemble({
     say('RECEIVE-ONLY SKIPPED: no usable SATCAT weather list, clients keep the set they have')
   } else {
     receiveOnly = []
-    const amateur = new Set(birds.flatMap((b) => [b.norad, b.satnogsNorad]))
+    const workable = new Set(
+      birds
+        .filter((b) => b.classes.some((c) => c !== 'beacon'))
+        .flatMap((b) => [b.norad, b.satnogsNorad]),
+    )
     for (const s of derivePictureSatellites(
       asArray(satellites, 'satnogs satellites'),
       asArray(transmitters, 'satnogs transmitters'),
       satcat,
-      amateur,
+      workable,
     )) {
       const e = pool.get(s.norad)
       if (!e || (now - e.epoch) / 86400 > MAX_ELEMENT_AGE_DAYS) {
