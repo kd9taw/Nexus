@@ -25,6 +25,7 @@ pub enum VfoAnswer {
     Receiver(ReceiverId),
 }
 
+mod radio_word;
 pub mod remote;
 pub(crate) mod tuning;
 
@@ -1346,6 +1347,8 @@ pub struct Rig {
     /// many times in a row it was not taken ([`Self::write_data_flag`]).
     civ_data_flag: Option<u8>,
     civ_data_missed: u8,
+    /// The questions this radio answers itself ([`Self::says_tx_hz`]).
+    word: radio_word::RadioWord,
     #[cfg(test)]
     before_remote_write: Option<Box<dyn FnOnce() + Send>>,
     /// A test's own reply deadline (ms) in place of the transport's 700 ms / 2.5 s, for a scene
@@ -1810,6 +1813,7 @@ impl Rig {
             command_25_echoed: false,
             comp_level_in_civ_steps: false,
             civ_data_flag: None,
+            word: Default::default(),
             civ_data_missed: 0,
             #[cfg(test)]
             before_remote_write: None,

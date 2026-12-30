@@ -1312,6 +1312,14 @@ impl CivBackend {
         }
     }
 
+    /// Ask `question`, a command and its sub command with no value behind them, and hand back what the
+    /// radio's own answer has there. Nothing here is served from what it said before.
+    pub(crate) fn ask(&self, question: [u8; 2]) -> Result<Vec<u8>, CivError> {
+        let [cmd, sub] = question;
+        let f = self.read(Frame::command(self.addr, cmd, &[sub]), cmd, Some(sub))?;
+        Ok(f.data.get(1..).unwrap_or_default().to_vec())
+    }
+
     /// VFO B's frequency, or its mode: the VFO that is not selected (`25 01`, `26 01`; the Sub on
     /// the radios whose `25`/`26` name a receiver), which is where [`RigBackend::set_split_freq`]
     /// writes the split TX dial. Named on the wire: nothing on the radio moves.
@@ -2867,6 +2875,12 @@ impl CivDaemon {
         let ask = commands::read_split(self.civ.addr);
         let f = self.civ.read(ask, 0x0F, None).ok()?;
         commands::parse_split(&f)
+    }
+
+    /// The backend, for the questions a `Rig` on this daemon asks the radio itself (`Rig::says_tx_hz`).
+    #[cfg_attr(not(feature = "device"), allow(dead_code))] // the radio loop (service.rs, device)
+    pub(crate) fn backend(&self) -> Arc<CivBackend> {
+        Arc::clone(&self.civ)
     }
 
     /// May the radio's selection stand on Sub, with Main not back yet? While it does, this

@@ -57,6 +57,7 @@ mod receiver_follow;
 mod remote_radio;
 mod remote_selection;
 mod repeat_guard;
+mod says_tx;
 mod selection_connection;
 mod uplink_tone;
 mod vfo_confirm;
@@ -604,6 +605,15 @@ fn unkey_retried_by(proc: Option<&CatDaemon>) -> bool {
 fn tx_gate_of(proc: Option<&CatDaemon>) -> Option<std::sync::Arc<crate::civ::broker::TxGate>> {
     proc.and_then(CatDaemon::native)
         .map(crate::civ::broker::CivDaemon::tx_gate)
+}
+
+/// Nexus's own CI-V daemon, for the questions a `Rig` on it asks the radio itself
+/// ([`Rig::set_own_civ`]). Not the Icom network connection's. Set beside [`tx_gate_of`].
+fn own_civ_of(proc: Option<&CatDaemon>) -> Option<std::sync::Arc<crate::civ::broker::CivBackend>> {
+    match proc {
+        Some(CatDaemon::Native(d)) => Some(d.backend()),
+        _ => None,
+    }
 }
 
 fn spawn_cat_daemon(
@@ -7192,6 +7202,8 @@ struct RadioLoop {
     reads_ptt: bool,
     /// The Moon's next write waits for a PTT reading of now ([`RadioLoop::moon_step`]).
     moon_asked_ptt: bool,
+    /// A tester's log of where the radio says it would transmit; `None` = not asked.
+    says_tx: Option<says_tx::SaysTx>,
     /// Last time we ran the FAST dial-only read-back (ms). The dial is mirrored on a much shorter
     /// cadence than the heavy reads so a manual VFO-knob turn tracks in ~⅕ s, not the
     /// 750 ms health poll — the heavy reads (S-meter/mode/funcs) stay slow to bound CAT traffic.
@@ -7979,6 +7991,7 @@ impl RadioLoop {
             key_left_on_said: false,
             reads_ptt: false,
             moon_asked_ptt: false,
+            says_tx: says_tx::SaysTx::from_env(),
             tx_meter_idx: 0,
             tx_meter_fast: false,
             tx_meter_fast_off: false,
@@ -15044,6 +15057,7 @@ impl RadioLoop {
         // The monitor opened its daemon as the active open would; its release now keys.
         rig.set_unkey_retried(unkey_retried_by(self.rigctld_proc.as_ref()));
         rig.set_tx_gate(tx_gate_of(self.rigctld_proc.as_ref()));
+        rig.set_own_civ(own_civ_of(self.rigctld_proc.as_ref()));
         self.applied.broker_self_port = want_active.broker_self_port;
         self.applied.ptt_serial_port = want_active.ptt_serial_port.clone();
         // …and nothing of the watch stays on it: what the settings say of its keying is the
@@ -18042,6 +18056,7 @@ impl RadioLoop {
                     self.if_shift_caps = None;
                     self.contour_caps = None;
                     self.vfo_b = Default::default();
+                    rig.ask_the_radio_anew();
                     self.receiver.forget();
                     self.split_detect = None;
                     self.sat_uplink_read_on = false;
@@ -18249,6 +18264,7 @@ impl RadioLoop {
                             self.if_shift_caps = None;
                             self.contour_caps = None;
                             self.vfo_b = Default::default();
+                            rig.ask_the_radio_anew();
                             self.receiver.forget();
                             self.ask_which_vfo_again();
                             self.split_detect = None;
@@ -20381,6 +20397,8 @@ impl RadioLoop {
                         }
                         None => eng.observe_vfo_b(ask, VfoBAnswer::Unreadable),
                     }
+                } else if let Some(says) = self.says_tx.as_mut().filter(|_| quiet) {
+                    says.ask(rig, now);
                 }
             }
 
@@ -30810,6 +30828,7 @@ fn open_cat(
             rig.set_writes_held(t.is_omnirig());
             rig.set_unkey_retried(unkey_retried_by(Some(&proc)));
             rig.set_tx_gate(tx_gate_of(Some(&proc)));
+            rig.set_own_civ(own_civ_of(Some(&proc)));
             let mut probe = finish_cat_open(&mut rig, t);
             // Say WHICH backend this result came from — a native-CI-V radio silently
             // falling back to rigctld otherwise reads as "native was tested and failed".
@@ -31306,6 +31325,7 @@ mod tests {
     mod repeater_tone;
     mod rf_pane;
     mod rf_power_read_from;
+    mod says_tx;
     mod sdrconnect_scope;
     mod shutdown_keyers;
     mod silent_radio_keys;

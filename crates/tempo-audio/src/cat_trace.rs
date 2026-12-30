@@ -123,6 +123,12 @@ fn emit(text: &str) {
     CAPTURED.lock().unwrap().push(text.to_string());
 }
 
+/// One line in the CAT log whether a trace runs or not, for a start switch made for testers.
+#[cfg_attr(not(feature = "device"), allow(dead_code))] // the radio loop (service.rs, device)
+pub(crate) fn note(text: &str) {
+    emit(text);
+}
+
 /// Whether a trace is running. Callers check this before building anything to record.
 pub fn is_on() -> bool {
     ON.load(Ordering::Relaxed)
