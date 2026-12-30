@@ -18,14 +18,15 @@ use super::*;
 const TWO_READS: usize = 350;
 
 /// Tick until the radio goes from receiving to keyed, at most `secs`: the writes of the tick that
-/// keyed it, up to the key, and every write while it received before that tick.
+/// keyed it, up to the key, and every write while it received before that tick. The key is the
+/// radio's own line: an over whose build waited for the modem past the end of its period, which a
+/// decode in another test can cause, is keyed and unkeyed in one tick, and was a key all the same.
 fn to_the_next_key<R: Radio>(b: &mut Bench<R>, secs: usize) -> Option<(Vec<String>, Vec<String>)> {
     let mut before = Vec::new();
     for _ in 0..secs * 50 {
         let was = b.radio.keyed();
         let mut writes = b.ticks(1);
-        if !was && b.radio.keyed() {
-            let at = writes.iter().position(|l| is_key(l)).expect("the key");
+        if let Some(at) = writes.iter().position(|l| !was && is_key(l)) {
             writes.truncate(at + 1);
             return Some((writes, before));
         }

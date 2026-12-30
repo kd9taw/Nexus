@@ -5289,30 +5289,38 @@ fn a_non_slot_key_right_after_connecting_never_keys_the_old_vfo_b() {
 /// ⛔ AN OVER IN A SLOT MODE SPLIT OPERATION HAS NO SHIFT FOR NEVER KEYS THE OLD VFO B EITHER.
 /// MSK144, Q65, JT65 and FST4 on 12 m, the radio left in its 10 m split: each first over used to
 /// key with nothing written, out of the 10 m VFO B. Now VFO B is on the 12 m dial, written and
-/// confirmed, before the key.
+/// confirmed, before the key. The radio connects 14.9 s before this station's own period, and as it
+/// begins, where the key's own writes are the only ones there can be.
 #[test]
 fn an_over_in_any_slot_mode_never_keys_the_old_vfo_b() {
-    for tier in [Tier::Msk144, Tier::Q65, Tier::Jt65, Tier::Fst4] {
+    for (tier, lead_ms) in [Tier::Msk144, Tier::Q65, Tier::Jt65, Tier::Fst4]
+        .into_iter()
+        .flat_map(|tier| [(tier, 14_900.0), (tier, 0.0)])
+    {
+        let what = format!("{tier:?}, {lead_ms} ms ahead");
         let engine = cq_engine_at(SplitMode::Rig, tier, 24.915, "12m", 1500.0);
+        let own_turn_ms = 2_000.0 * engine.lock().unwrap().active_slot_secs();
         let mut b = hamlib_bench_on(engine, FT8_12M_DIAL, Some(STALE_10M_VFO_B));
-        // JT65's and FST4's 60 s periods take up to 5000 ticks to reach an own boundary: the loop's
-        // clock starts 5 min ahead of the real one, on a minute, so a loaded machine running the
-        // ticks slowly never lets the real clock overtake it.
-        b.slot = ((now_unix_ms() + 300_000.0) / 60_000.0).ceil() * 60_000.0;
-        b.t = b.slot - 14_900.0;
-        let (at, before) = keyed_after(&mut b, 5_000);
+        // The start of an own period of this mode, whose length is its own (FST4's is 120 s), and
+        // 5 min or more ahead of the real clock, so a loaded machine running the ticks slowly never
+        // lets the real clock overtake it.
+        b.slot = ((now_unix_ms() + 300_000.0) / own_turn_ms).ceil() * own_turn_ms;
+        b.t = b.slot - lead_ms;
+        let (at, before) = keyed_after(&mut b, 1_000);
+        assert!(!at.is_empty(), "{what}: premise: keyed");
+        let into_ms = b.t - 20.0 - b.slot;
         assert!(
-            b.radio.keyed() || !at.is_empty(),
-            "{tier:?}: premise: keyed"
+            (0.0..20.0).contains(&into_ms),
+            "{what}: premise: keyed as the period begins, not {into_ms} ms into it"
         );
         assert_eq!(
             at.first(),
             Some(&FT8_12M_DIAL),
-            "{tier:?}: keyed off 12 m: {before:?}"
+            "{what}: keyed off 12 m: {before:?}"
         );
         assert!(
             ends_with_xit_0_on(&before, FT8_12M_DIAL),
-            "{tier:?}: keyed without VFO B written on the dial: {before:?}"
+            "{what}: keyed without VFO B written on the dial: {before:?}"
         );
     }
 }
