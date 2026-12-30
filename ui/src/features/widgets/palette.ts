@@ -20,6 +20,7 @@
 //     panel's ⚙: their screen sets them.
 import { t } from '../../i18n'
 import type { BoardOptionSpec } from '../boards/boardSchema'
+import type { FrameId } from '../boards/frames'
 
 /** The palette's groups, in the order they are listed. */
 export const WIDGET_GROUPS = ['radio', 'mode', 'contact', 'conditions', 'station'] as const
@@ -36,8 +37,8 @@ export const WIDGET_GROUP_LABEL: Record<WidgetGroup, () => string> = {
 
 /** A per-placement option as the registry declares it: what the board engine clamps by, and, where a panel's ⚙ offers
  *  it, its name. An option with no name is kept by the board and set by its screen's own controls (a Conditions box's
- *  tabs, the map's goal and pins), not from the ⚙. */
-export type WidgetOption = BoardOptionSpec & { readonly label?: () => string }
+ *  tabs, the map's goal and pins), not from the ⚙. `frames`: the only screens whose ⚙ offers it (absent: all). */
+export type WidgetOption = BoardOptionSpec & { readonly label?: () => string; readonly frames?: readonly FrameId[] }
 
 /** The text size of a placement drawn in the shared box frame. */
 export const TEXT_SIZE_OPTION: WidgetOption = Object.freeze({ key: 'textScale', kind: 'scale', default: 1, min: 0.8, max: 1.6, step: 0.1, portable: true, label: () => t('palette.option.textSize') })
@@ -72,8 +73,12 @@ export const DECODE_OPTIONS: readonly WidgetOption[] = Object.freeze([FORM_OPTIO
 /** The callsign card's height on FT, a share of its usual one: set by its edge on the board, so it has no name here. */
 const CARD_HEIGHT_OPTION: WidgetOption = Object.freeze({ key: 'height', kind: 'scale', default: 1, min: 0.6, max: 2, step: 0.1, portable: true })
 
+/** The callsign card gives its room up while nobody is picked (features/widgets/ft/cardCloseUp). FT's alone, as its height
+ *  is, and never written to a shared board: a card that is not there is a surprise on another station's screen. */
+const CARD_CLOSE_OPTION: WidgetOption = Object.freeze({ key: 'closeUp', kind: 'bool', default: false, portable: false, label: () => t('palette.option.closeUp'), frames: Object.freeze(['ft'] as const) })
+
 /** The options of the cockpit-list entries that declare any, by id; every other one declares none. */
-export const OWN_OPTIONS: Readonly<Record<string, readonly WidgetOption[]>> = { conditionsMap: MAP_OPTIONS, ...Object.fromEntries(FORM_WIDGETS.map((id) => [id, FORM_OPTIONS])), bandActivity: DECODE_OPTIONS, rxfreq: DECODE_OPTIONS, recall: Object.freeze([CARD_HEIGHT_OPTION]) }
+export const OWN_OPTIONS: Readonly<Record<string, readonly WidgetOption[]>> = { conditionsMap: MAP_OPTIONS, ...Object.fromEntries(FORM_WIDGETS.map((id) => [id, FORM_OPTIONS])), bandActivity: DECODE_OPTIONS, rxfreq: DECODE_OPTIONS, recall: Object.freeze([CARD_HEIGHT_OPTION, CARD_CLOSE_OPTION]) }
 
 export interface PaletteRow {
   readonly group: WidgetGroup

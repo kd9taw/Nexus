@@ -155,7 +155,7 @@ function publish(): void {
         },
         palette: { open: s.palette, entries: paletteEntries(s), close: () => setBoardPalette(false), add: addInBoardEdit, find: (widget) => revealInBoardEdit(keyOfWidget(s, widget)) },
         optionsOf: (key) => optionsOf(s, key),
-        setOption: (key, option, value) => void change((b, ctx) => setWidgetOptions(b, key, { [option]: value }, ctx), undefined, () => t('boardEdit.said.option', { name: nameOfKey(s, key) })),
+        setOption: (key, option, value) => void change((b, ctx) => setPanelOption(b, key, option, value, ctx), undefined, () => t('boardEdit.said.option', { name: nameOfKey(s, key) })),
       }
     : null
   setBoardEditApi(api)
@@ -212,13 +212,27 @@ export function paletteFor(frame: FrameId, home: string, board: Board | undefine
 
 const paletteEntries = (s: BoardEditSession): PaletteEntry[] => (s.palette ? paletteFor(s.frame, s.home, boardOf(s)) : [])
 
+/** Set one option from a panel's ⚙, wherever that panel stands on the board: a panel a board holds once can stand under
+ *  another key at another width (FT's callsign card, one line there), and it is the same panel to the operator. */
+function setPanelOption(board: Board, key: string, option: string, value: number | boolean | string | null, ctx: EditContext): EditResult {
+  const widget = itemsOf(board).find((i) => i.key === key)?.widget
+  const once = widget != null && !ctx.catalog.get(widget)?.multiple
+  const keys = once ? [...new Set(itemsOf(board).filter((i) => i.widget === widget).map((i) => i.key))] : [key]
+  let res: EditResult = { ok: false, reason: 'missing' }
+  for (const k of keys) {
+    res = setWidgetOptions(res.ok ? res.board : board, k, { [option]: value }, ctx)
+    if (!res.ok) return res
+  }
+  return res
+}
+
 /** A placement's options with the values its board holds now. */
 function optionsOf(s: BoardEditSession, key: string): OptionView[] {
   const widget = widgetOfKey(s, key)
   const entry = widget ? widgetById(widget) : undefined
   const stored = settingsOf(boardOf(s), key) ?? {}
   // Only what a panel's ⚙ offers: an option with a name. (What a screen stores for itself has none.)
-  return (entry?.options ?? []).flatMap(({ label, ...spec }) => (label && spec.kind !== 'ids' && spec.kind !== 'id' ? [{ ...spec, label: label(), value: (clampOption(spec, stored[spec.key]) ?? spec.default) as never }] : []))
+  return (entry?.options ?? []).flatMap(({ label, frames, ...spec }) => (label && (!frames || frames.includes(s.frame)) && spec.kind !== 'ids' && spec.kind !== 'id' ? [{ ...spec, label: label(), value: (clampOption(spec, stored[spec.key]) ?? spec.default) as never }] : []))
 }
 
 /** A refusal in the operator's words. */

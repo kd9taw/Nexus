@@ -18962,6 +18962,7 @@ export const EN = {
   'simple.tools.title': 'Display tools: open or close',
   'palette.option.form': 'Form',
   'palette.option.bold': 'Bold',
+  'palette.option.closeUp': 'Close up when nobody is picked',
   'layout.board.simple.cw.title': 'Simple: the decode, Spots and the contact under a one-line radio head. Everything else is one Panels tick away.',
   'layout.board.simple.phone.title': 'Simple: Spots, recent contacts and the contact under a one-line radio head. Everything else is one Panels tick away.',
   'simple.speed.slower': 'Slower by 1 wpm',

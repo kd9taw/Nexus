@@ -13178,6 +13178,7 @@ export const ES: PartialCatalog = {
   "simple.tools.title": "Herramientas de visualización: abrir o cerrar",
   "palette.option.form": "Forma",
   "palette.option.bold": "Negrita",
+  "palette.option.closeUp": "Plegar cuando no hay nadie elegido",
   "layout.board.simple.cw.title": "Simple: la decodificación, Spots y el contacto bajo una cabecera de radio de una línea. Todo lo demás queda a una marca en Paneles.",
   "layout.board.simple.phone.title": "Simple: Spots, contactos recientes y el contacto bajo una cabecera de radio de una línea. Todo lo demás queda a una marca en Paneles.",
   "simple.speed.slower": "1 ppm más lento",
