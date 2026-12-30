@@ -24092,6 +24092,23 @@ button.cq-skiptx1.on {
 .cockpit-roster .station-scroll {
   min-height: calc(var(--touch) + 2 * var(--space-2));
 }
+/* ON A BOARD the panel stands in a box of its own (`.cockpit-stations-box`, cockpit-panes.css: the container
+   `stations-box`), which the two rules above do not name, so a short one cut its search box and every station off with
+   nothing to scroll. SHORT, IT IS ONE SCROLL AREA: the title, the band row and the filters scroll away with the rows. Not
+   two, as above: the rows' own area takes the wheel first, so with the pointer over them the head never left, and one card
+   is 65 px in Classic's column at 1366×768, more than was kept for it. Tall enough for all that and one whole station, the
+   head stands still and only the rows scroll. The two heights are what that takes in the nine languages at the three text
+   sizes: 23em, and 31em in a narrow column, where the filters and a card's second line wrap further; the em is the box's
+   own, so it grows with Text size. */
+@container stations-box (max-height: 23em) or ((max-width: 20em) and (max-height: 31em)) {
+  .station-list {
+    overflow-y: auto;
+  }
+  .station-scroll {
+    flex: none;
+    overflow-y: visible;
+  }
+}
 /* The FT8 cockpit's Stations panel is the CALL ROSTER — the Tempo chat chrome
    inside the shared StationList either leaves (Recent chats = Tempo
    conversations, meaningless in FT8/FT4) or slims to one line (the band row),
