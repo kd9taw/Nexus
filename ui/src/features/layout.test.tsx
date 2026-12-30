@@ -158,9 +158,9 @@ describe('each layout shows its own boards; the library is one', () => {
   })
 
   it('the Simple board is one of FT’s factory boards in both layouts, and the stock one only in Simple', () => {
-    // Guided (stations first) is listed after them in both layouts.
-    expect(factoryBoardsFor('ft', 'full').map((b) => b.id)).toEqual(['factory:ft-roster', 'factory:ft-classic', 'factory:ft-simple', 'factory:ft-guided'])
-    expect(factoryBoardsFor('ft', 'simple').map((b) => b.id)).toEqual(['factory:ft-simple', 'factory:ft-roster', 'factory:ft-classic', 'factory:ft-guided'])
+    // Guided (stations first), then EME (moonbounce), are listed after them in both layouts.
+    expect(factoryBoardsFor('ft', 'full').map((b) => b.id)).toEqual(['factory:ft-roster', 'factory:ft-classic', 'factory:ft-simple', 'factory:ft-guided', 'factory:ft-eme'])
+    expect(factoryBoardsFor('ft', 'simple').map((b) => b.id)).toEqual(['factory:ft-simple', 'factory:ft-roster', 'factory:ft-classic', 'factory:ft-guided', 'factory:ft-eme'])
     // CW and Phone have one too; a home with no Simple board yet (the keyboard modes) shows its stock board in both.
     expect(factoryBoardsFor('cw', 'simple').map((b) => b.id)).toEqual(['factory:cw-simple', 'factory:cw'])
     expect(factoryBoardsFor('phone', 'simple').map((b) => b.id)).toEqual(['factory:phone-simple', 'factory:phone'])

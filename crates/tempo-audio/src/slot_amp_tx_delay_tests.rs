@@ -1,8 +1,8 @@
 //! The amplifier TX delay on the slot overs (`slot::play_keyed_over`, `js8_slot::play_frame`): no
 //! non-zero sample is handed to the output before the key plus the delay, whatever the tier, the
-//! delay and how late the key came; a delay of 0 changes not one sample or deadline; FT8 and JS8 keep
-//! their tones on the slot clock and blank, every other tier moves later by what its own lead-in
-//! does not cover; FT4 keeps WSJT-X's own 20 ms. Each over is the tier's real wave.
+//! delay and how late the key came; a delay of 0 changes not one sample or deadline; FT8, JS8, JT65,
+//! Q65 and FST4 keep their tones on the slot clock and blank, every other tier moves later by what
+//! its own lead-in does not cover; FT4 keeps WSJT-X's own 20 ms. Each over is the tier's real wave.
 
 use super::*;
 use crate::backend::MockBackend;
@@ -73,7 +73,8 @@ fn keyed_over(eng: &Engine, waves: &[Vec<f32>], keyed: f64, amp_ms: f64) -> Play
 }
 
 /// `play_keyed_over` as it was before the amplifier TX delay, line for line: the reference a delay
-/// of 0 must reproduce exactly.
+/// of 0 must reproduce exactly. JT65, Q65 and FST4 played whole from their key then; they are on the
+/// slot clock since, as in WSJT-X, and lose here what has gone by.
 fn before_play_keyed_over(
     eng: &Engine,
     backend: &mut impl AudioBackend,
@@ -84,7 +85,14 @@ fn before_play_keyed_over(
     let period_ms = eng.active_slot_secs() * 1000.0;
     let Some(window_ms) = wsjtx_tx_window_ms(eng.tier()) else {
         let mut secs = 0.0f32;
+        let mut skip = if SLOW.contains(&eng.tier()) {
+            samples(keyed_ms.rem_euclid(period_ms))
+        } else {
+            0
+        };
         for w in waves {
+            let w = &w[skip.min(w.len())..];
+            skip = 0;
             secs += w.len() as f32 / tempo_fast::SAMPLE_RATE;
             backend.play(w);
         }
@@ -147,6 +155,9 @@ fn before_play_frame(
         audio_until_ms: None,
     }
 }
+
+/// The slow modes that answer a station.
+const SLOW: [Tier; 3] = [Tier::Q65, Tier::Fst4, Tier::Jt65];
 
 /// Every transmitting tier the delay applies to, with the keys (ms into the slot: the key's own
 /// latency) each is swept at. The long-period tiers take fewer: their overs are long, and their
@@ -278,11 +289,11 @@ fn js8_stand_in() -> Vec<f32> {
     w
 }
 
-/// ⭐ T3. FT8 AND JS8 KEEP THE SLOT CLOCK: with any delay the over is the one a delay of 0 plays,
+/// ⭐ T3. FT8, JS8, JT65, Q65 AND FST4 KEEP THE SLOT CLOCK: with any delay the over is the one a delay of 0 plays,
 /// with what falls inside the delay blanked, never moved; the window's end does not move; and a
 /// delay the lead-in already covers changes nothing at all.
 #[test]
-fn ft8_and_js8_blank_inside_the_delay_and_keep_the_slot_clock() {
+fn a_tier_on_the_slot_clock_blanks_inside_the_delay_and_keeps_it() {
     let eng = engine_on(Tier::Ft8, 0);
     let waves = over_on(Tier::Ft8);
     let slot_start = 1_000.0 * FT8_PERIOD_MS_FOR_TESTS;
@@ -308,6 +319,28 @@ fn ft8_and_js8_blank_inside_the_delay_and_keep_the_slot_clock() {
             );
             if lat + f64::from(d) <= 500.0 {
                 assert_eq!(on, off, "FT8: the lead-in covers {lat} + {d} ms");
+            }
+        }
+    }
+    // JT65, Q65 and FST4 the same, at fewer delays: their overs are long.
+    for tier in SLOW {
+        let eng = engine_on(tier, 0);
+        let waves = over_on(tier);
+        let slot_start = 1_000.0 * eng.active_slot_secs() * 1000.0;
+        let lead_ms = first_tone(&waves.concat()).unwrap() as f64 / 12.0;
+        assert!(
+            lead_ms >= 500.0,
+            "{tier:?}: an over keyed on time covers any delay"
+        );
+        for d in DELAYS.step_by(100) {
+            for lat in [0.0, 300.0, 520.0, 1_200.0, 11_000.0] {
+                let keyed = slot_start + lat;
+                let mut want = keyed_over(&eng, &waves, keyed, 0.0);
+                want.samples[..samples(f64::from(d))].fill(0.0);
+                assert!(
+                    keyed_over(&eng, &waves, keyed, f64::from(d)) == want,
+                    "{tier:?} keyed {lat} ms in, delay {d} ms"
+                );
             }
         }
     }
@@ -352,11 +385,14 @@ fn ft8_and_js8_blank_inside_the_delay_and_keep_the_slot_clock() {
 const FT8_PERIOD_MS_FOR_TESTS: f64 = 15_000.0;
 
 /// ⭐ T4. A TIER PLAYED WHOLE FROM ITS KEY MOVES LATER BY WHAT ITS OWN LEAD-IN DOES NOT COVER, and
-/// is held that much longer, never past its slot: FT2 (no lead-in) by the whole delay, FT1 by what
-/// is past its 0.3 s lead-in, the long lead-ins not at all.
+/// is held that much longer, never past its slot: FT2 and MSK144 (no lead-in) by the whole delay, FT1
+/// by what is past its 0.3 s lead-in.
 #[test]
 fn a_tier_off_the_slot_clock_moves_later_by_its_shortfall() {
-    for (tier, lats) in tiers().into_iter().filter(|(t, _)| *t != Tier::Ft8) {
+    for (tier, lats) in tiers()
+        .into_iter()
+        .filter(|(t, _)| *t != Tier::Ft8 && !SLOW.contains(t))
+    {
         let eng = engine_on(tier, 0);
         let waves = over_on(tier);
         let lead = first_tone(&waves.concat()).unwrap();
@@ -398,9 +434,6 @@ fn a_tier_off_the_slot_clock_moves_later_by_its_shortfall() {
         (samples(300.0)..samples(300.0) + 12).contains(&lead(Tier::TempoFast)),
         "FT1 starts 0.3 s after its key"
     );
-    for t in [Tier::Q65, Tier::Fst4, Tier::Jt65] {
-        assert!(lead(t) >= samples(500.0), "{t:?} covers any delay");
-    }
 }
 
 /// T4, FT2's budget: keyed up to 480 ms late with the longest delay, the over still keeps its whole

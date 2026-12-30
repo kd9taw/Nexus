@@ -924,6 +924,9 @@ const MAY_REACH: &[&str] = &[
     // WebView2's browser keys off in each window as Tauri makes it: one setting of the webview's
     // own, and nothing else.
     "crate::browser_keys::init",
+    // More handles of the app client mode builds, held against a fault in the window library: counts,
+    // and nothing else.
+    "crate::hold_window_count",
     // A JS8 sound's event and its built-in tone, made as samples for this computer's headset: it
     // reads no file and opens nothing.
     "crate::js8_sounds::Js8SoundEvent",

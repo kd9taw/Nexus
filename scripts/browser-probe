@@ -48,7 +48,7 @@ set -u
 usage() {
   cat >&2 <<USAGE
 usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
-       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|contestpick|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|stripfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|menustop1|menustop2|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|shell1|shell2|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog|wheeltune|scopehead|cqdxmenu|journeygrid|needchip|awardsstate|wfpopout|guided|hiddenfeeds|neededrows|spotrev|mapkeys|spaceptt|potastay|owntag|globefills|openwedges|logmove|bandmenu|decodetext|freedvscreen|started|updatebanner|cardplace1|cardplace2|wxcards|stripalarm|screenpopout|about
+       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|contestpick|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|stripfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|menustop1|menustop2|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|shell1|shell2|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog|wheeltune|scopehead|cqdxmenu|journeygrid|needchip|awardsstate|wfpopout|guided|hiddenfeeds|neededrows|spotrev|mapkeys|spaceptt|potastay|owntag|globefills|openwedges|logmove|bandmenu|decodetext|freedvscreen|moonpanel|started|updatebanner|cardplace1|cardplace2|wxcards|stripalarm|screenpopout|about
        scripts/browser-probe --desktop-shard <n> <of>
 
   Window sizes: every --desktop probe takes its screens from ui/probe/sizes.mjs (the 2026-11-11
@@ -169,7 +169,9 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         screen at 1366×768 and 1920×1080, and in all nine languages, the
                         legal notices are whole with nothing scrolling, no stop control is
                         covered and one click on Stop TX stops once; the license and the
-                        notices open whole, over the setup wizard too. Controls: the box
+                        notices open whole, over the setup wizard too. The TV page and
+                        Stations on this network: the closed line at the foot covers no
+                        control, and its text opens on top. Controls: the box
                         over the whole window, and its text at twice the size
                         (ui/probe/about-probe.mjs)
   --desktop jtty        the JTTY screen (the real cockpit) at the CORE screens:
@@ -482,6 +484,13 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         ATU, one band picker, meters only on the air, and Hold Tx, S&P and the free text behind
                         Tx messages and ATU in ⋯ Radio are whole and take a click; five planted controls it must catch
                         (ui/probe/guided-probe.mjs; it builds nothing; GUIDED_SHOTS=<dir> keeps screenshots)
+  --desktop moonpanel   the Moon panel on FT's EME board (ui/probe/moon.html: the real frame, board, strip and dock over
+                        published FT slices) at 1366×768 and 1920×1080, dark and light, and in all nine languages,
+                        through every state (FT8, JT65, Q65, with and without a DX grid, the Moon down, no
+                        window, no grid): the panel holds its height, the three columns stand whole with no
+                        decoded message cut, no figure past the edge (in Large and Larger text too), no Doppler
+                        method is drawn and no room left for one, Stop TX is whole and topmost; planted faults it
+                        must catch (ui/probe/moon-probe.mjs; it builds nothing; MOON_SHOTS=<dir> keeps screenshots)
   --desktop cardcell    an empty callsign card on a board of the operator's own in the real app, at 1366×768 and
                         1920×1080: on FT, with the card in a column of its own, the column keeps its saved share
                         with no station, with one and cleared, the feeds beside it as wide as they were, with no
@@ -501,7 +510,12 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         works the station aimed at, never another; one click on a decode shows it in the card and
                         sends only the DX box; the card is one box empty, filled and with six contacts, its words
                         whole in nine languages; hidden, its column has the room back; Stop TX, Tune, the strip
-                        and the dock never move. A card that lets go of its place must be caught (control)
+                        and the dock never move. 1 also: every filter, the search box and whole stations of the
+                        Stations panel can be reached by wheel and by Tab, in nine languages at 1366×768 and
+                        in English and Russian at 1920×1080, Normal and Large text, also held at 112 px, and on a
+                        board of the operator's own; scrolled down, a stronger station heard moves no row.
+                        A card that lets go of its place, and a Stations panel that cuts what it cannot show, must
+                        be caught (controls)
                         (ui/probe/cardplace-probe.mjs; it builds nothing)
   --desktop decodetext  Band Activity's and Rx Frequency's own text size and bold (#764) in the real app, on Classic,
                         Roster and Simple at 1366×768 and 1920×1080: at 130 % and at 160 % bold the columns stand in
@@ -832,7 +846,7 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
   radioframematrix topbarnow logwaiting analog boardeditlangs overflow seamdrag contestlog jtty atu profiles
   freestage space recallcard laptopfit firstrun freeboard tempotall contestsetup contestpick aprsmap voicenote clublog
   headheight contactcard satblur radioswitch activation spots rotor callcard
-  mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead cqdxmenu journeygrid needchip awardsstate wfpopout guided hiddenfeeds neededrows spotrev mapkeys spaceptt potastay owntag started updatebanner cardplace1 cardplace2 wxcards stripalarm globefills openwedges reportcard ftdial logmove bandmenu screenpopout decodetext freedvscreen about)
+  mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead cqdxmenu journeygrid needchip awardsstate wfpopout guided hiddenfeeds neededrows spotrev mapkeys spaceptt potastay owntag started updatebanner cardplace1 cardplace2 wxcards stripalarm globefills openwedges reportcard ftdial logmove bandmenu screenpopout decodetext freedvscreen moonpanel about)
 
 # THE DEAL, BY NAME: one list of scenario names per shard of the desktop-probes CI job, which runs shard <n> with
 # --desktop-shard <n> <of>. <of> must be the number of lists (16), and ci.yml's matrix is 0..15; scripts/gates.test.mjs
@@ -937,6 +951,7 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
 # updatebanner (2026-12-22) joined list 11 (1579 s), at under ten minutes in one local run under load.
 # cardplace (2026-12-22) runs as two, by board: cardplace1 joined list 1, by then the lightest at 1588 s, and cardplace2 list 3, one
 # of the next (1594 s), at one local run's time each (about six minutes and four and a half).
+# cardplace1 checks the Stations panel as well since 2026-12-30: about ten minutes in one local run under load, from six.
 # wxcards (2026-12-22) joined list 1, by then the lightest at 1588 s, at one local run's time (under two minutes).
 # updatebanner (2026-12-23) moved to list 5, the lightest in CI (1380 s), at its CI time of 323 s: list 11 was the heaviest
 # (2112 s) before stripalarm.
@@ -958,8 +973,9 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
 # minute and a half).
 # bandmenu (2026-12-27) joined list 9 as well (1542 s with screenpopout and setup), at one local run's time under load (about eleven minutes with its grid of presses).
 # decodetext (2026-12-28) joined list 15, at one local run's time under load (about four minutes).
+# moonpanel (2026-12-29) joined list 0, among the lightest (1594 s), at one local run's time (about two minutes and a half).
 DESKTOP_SHARDS=(
-  "radioframestage sstvlayout seamdrag besttimes rotor"
+  "radioframestage sstvlayout seamdrag besttimes rotor moonpanel"
   "menustop1 rttyfit neededrows freestage jtty cardplace1 wxcards"
   "shell1 firstrun hiddenfeeds freeboard tempotall callcard"
   "stopvisible2 txmeterspane contestpick laptopfit clublog cqdxmenu cardplace2"
@@ -1197,6 +1213,7 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = settings ] && exec node "$ROOT/ui/probe/settings-probe.mjs"
   [ "$DESKTOP" = boardsafety ] && exec node "$ROOT/ui/probe/boardsafety-probe.mjs"
   [ "$DESKTOP" = guided ] && exec node "$ROOT/ui/probe/guided-probe.mjs"
+  [ "$DESKTOP" = moonpanel ] && exec node "$ROOT/ui/probe/moon-probe.mjs"
   exec node "$ROOT/ui/probe/desktop-probe.mjs" "$DESKTOP"
 fi
 

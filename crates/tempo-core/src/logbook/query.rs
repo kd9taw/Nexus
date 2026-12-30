@@ -1883,11 +1883,18 @@ pub mod reference {
         EntityAnswer { new_entity, slots }
     }
 
-    /// `workedCalls`: the asked calls some row's call upper-cases to, untrimmed, in the order
-    /// asked.
-    pub fn worked_calls<R: Borrow<QsoRecord>>(log: &[R], calls: &[String]) -> Vec<String> {
-        let worked: std::collections::HashSet<String> =
-            log.iter().map(|r| worked_key(&r.borrow().call)).collect();
+    /// `workedCalls`: the asked calls some row from `since` on upper-cases to, untrimmed, in the
+    /// order asked.
+    pub fn worked_calls<R: Borrow<QsoRecord>>(
+        log: &[R],
+        calls: &[String],
+        since: u64,
+    ) -> Vec<String> {
+        let worked: std::collections::HashSet<String> = log
+            .iter()
+            .filter(|r| (*r).borrow().when_unix >= since)
+            .map(|r| worked_key(&r.borrow().call))
+            .collect();
         calls
             .iter()
             .filter(|c| worked.contains(&worked_key(c)))

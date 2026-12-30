@@ -641,7 +641,7 @@ export interface BestTimesView {
   storm?: StormNote
   spaceNow?: SpaceNow
 }
-/** One of the ten fixed DX regions with its path over the day (`get_path_regions`). */
+/** One of the fixed DX regions with its path over the day (`get_path_regions`). */
 export interface RegionPathDay {
   id: string
   lat: number
@@ -1793,6 +1793,9 @@ export interface Station {
   /** Worked before ON THE CURRENT BAND (and mode when b4MatchMode is set) — WSJT-X's
    * stronger CallBand scope, shown as the solid B4 chip; call-anywhere is the hollow one. */
   workedBand?: boolean
+  /** Worked on the current band, but only before the B4 cutoff (Settings b4Since), so `workedBand`
+   *  is false. A needed confirmation asks it beside `workedBand`: needs go by the whole log. */
+  workedBandEarlier?: boolean
   /** Seconds since your most recent QSO with this station, any band or mode (base call), as on a
    *  spot row — for the roster's timed Hide worked. Null/absent = never worked, or an older
    *  station that does not send it. */
@@ -2474,6 +2477,9 @@ export interface RadioStatus {
   /** MSK144's F Tol, Hz: how far either side of the Rx marker the decoder searches (WSJT-X's
    *  20 to 500, default 50). Absent from a station older than it. */
   msk144FtolHz?: number
+  /** JT65's or Q65's own controls (submode 0 for A, F Tol in Hz, JT65's Sync threshold): there on those two tiers
+   *  only, and on none while the station does not show them, or is older than them. */
+  emeDecode?: { submode: number; ftolHz: number; sync?: number }
   /** Whether a QSO recording (audio bridge) is streaming live RX to disk. Persists across
    * nav — drives the Phone cockpit's REC badge. */
   qsoRecording: boolean
@@ -2663,6 +2669,9 @@ export interface CwDecodeResult {
   /** The operator's own paddle took over from Nexus's CW and the rest of the message was dropped
    *  (Nexus's Flex client): an information line until the next send. Absent from an older station. */
   paddleTookOver?: boolean
+  /** The characters the keyer left out of the last message, each once, or empty: an information
+   *  line until the next send. Absent from an older station. */
+  leftOut?: string
   /** CW copilot: ranked worked-station callsign candidates from the decode (click to confirm). */
   candidates: { call: string; best: boolean }[]
   /** RST they sent us, read from the decode (e.g. "599"), else null. */
@@ -4358,7 +4367,20 @@ export interface MoonStatus {
   azDeg: number
   elDeg: number
   track: MoonTrack | null
-  window: { start: number; end: number; openNow: boolean } | null
+  window: MoonWindow | null
+  /** The Moon above this station's own horizon, now or next (48 h); absent from an older station, as are the rest. */
+  pass?: MoonWindow | null
+  /** Moonbounce on the dial frequency: the shift of the station's own echo (WSJT-X's SelfDop) and how long it takes. */
+  selfDopplerHz?: number
+  echoDelayS?: number
+  /** The Moon from the grid asked about, and the shift between the two stations (WSJT-X's DxDop). */
+  dx?: { azDeg: number; elDeg: number; dopplerHz: number } | null
+}
+/** A span with the Moon up, in unix seconds; `start` is now while it is open. */
+export interface MoonWindow {
+  start: number
+  end: number
+  openNow: boolean
 }
 
 /** What a point-at-call aimed at (`point_rotator_at_call`): the bearing, and what it was taken
@@ -6318,6 +6340,9 @@ export interface Settings {
   /** Fold MODE into the worked-before (B4) and Dupe checks — WSJT-X's HighlightByMode,
    * default off: worked on 40m marks B4-on-band for 40m in every mode. */
   b4MatchMode?: boolean
+  /** How far back the B4 marks look: '' all time, 'year' since January 1, 00:00 UTC of the year
+   * running, 'YYYY-MM-DD' since that UTC day. Anything else reads as all time. */
+  b4Since?: string
   dataModesPlainSsb: boolean
   /** Hold the FM DATA submode for as long as the SSTV receiver is running, rather than only
    * around a send. Per radio (flat mirror of the active radio). Off by default. */
@@ -7600,6 +7625,8 @@ export interface AppSnapshot {
   decodeLoad?: DecodeLoad
   /** Mirror of Settings b4MatchMode — the B4/Dupe scope every surface applies. */
   b4MatchMode?: boolean
+  /** Where the B4 marks start counting, unix seconds (Settings b4Since). Absent = all time. */
+  b4Since?: number
   /** Mirror of Settings newModeByClass, for the callsign cards' "New mode-slot". Absent = off. */
   newModeByClass?: boolean
   /** AI CW decoder (beta): toggle state, status line, rolling stitched transcript. */

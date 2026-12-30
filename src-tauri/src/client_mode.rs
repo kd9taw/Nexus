@@ -2884,6 +2884,7 @@ pub(crate) fn run(station: String, typed: Option<Typed>) {
         .manage(crate::ask_before_close::Unsaved::default())
         .invoke_handler(move |invoke| routed.handle(invoke, &*local))
         .setup(move |app| {
+            crate::hold_window_count(app.handle());
             if let Ok(dir) = app.path().resource_dir() {
                 let _ = crate::RESOURCE_DIR.set(dir);
             }

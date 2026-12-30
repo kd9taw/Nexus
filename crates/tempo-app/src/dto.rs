@@ -60,6 +60,11 @@ pub struct Station {
     /// second, stronger B4 scope (its `Highlight::CallBand` beside `Highlight::Call`).
     #[serde(default)]
     pub worked_band: bool,
+    /// Worked on the current band, but only before the B4 cutoff (`Settings::b4_since`), so
+    /// `worked_band` is false. What a needed confirmation asks beside it (#350): needs go by the
+    /// whole log. Off the wire while false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub worked_band_earlier: bool,
     /// Seconds since the most recent contact with this station, on any band or mode, matched
     /// on the base call — the spot row's field of the same name, for the roster's timed Hide
     /// worked. `None` when the log holds no contact with it.
@@ -2004,6 +2009,19 @@ pub enum RepeaterNotTaken {
     Unknown,
 }
 
+/// The moonbounce modes' own controls, JT65's or Q65's, as the FT screen's More shows them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EmeDecode {
+    /// 0 for A, 1 for B: JT65 has A to C, Q65 A to E.
+    pub submode: u8,
+    /// WSJT-X's F Tol: how far either side of the RX marker a signal is looked for.
+    pub ftol_hz: u32,
+    /// WSJT-X's Sync threshold, -1 to 10. JT65 only, as there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sync: Option<i8>,
+}
+
 /// Current radio / slot-timing status.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -2553,6 +2571,10 @@ pub struct RadioStatus {
     /// of `rx_offset_hz`.
     #[serde(default = "default_msk144_ftol_dto")]
     pub msk144_ftol_hz: u32,
+    /// What the FT screen's More shows for JT65 and Q65. ABSENT on every other tier, and on these
+    /// two while the engine does not show them (`EME_CONTROLS_SHOWN`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub eme_decode: Option<EmeDecode>,
     /// Whether a QSO recording (audio bridge) is streaming live RX to disk. Drives the
     /// Phone cockpit's REC badge; persists across UI nav (it's loop-owned, not per-view).
     #[serde(default)]
@@ -5979,6 +6001,11 @@ pub struct AppSnapshot {
     /// one setting must never disagree about what "worked before" means.
     #[serde(default)]
     pub b4_match_mode: bool,
+    /// Where the B4 marks start counting, unix seconds ([`crate::engine::Engine::b4_since`]), for a
+    /// view that asks the log its own worked-before question (the band map window). Absent while
+    /// they count all time.
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    pub b4_since: u64,
     /// Mirror of `Settings::new_mode_by_class`, so the callsign cards' "New mode-slot" counts a
     /// mode as the needs model does. Absent while each mode counts on its own, as it ships.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -6508,6 +6535,7 @@ mod tests {
             presence: Presence::Active,
             worked: false,
             worked_band: false,
+            worked_band_earlier: false,
             worked_ago_secs: None,
             worked_today_utc: false,
             country: None,

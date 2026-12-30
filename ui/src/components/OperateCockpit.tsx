@@ -115,7 +115,7 @@ import { addWidget, boardHas, removeWidget, replaceWidget, type EditContext, typ
 import { restoreTarget } from '../features/boards/boardLibrary'
 import { isFactoryBoardId, type Board } from '../features/boards/boardSchema'
 import type { BoardLock } from './BoardControl'
-import { FT_GUIDED_BOARD, FT_TOGGLED, ftFactoryBoard, ftFactoryHas, ftHeadWithout, ftTabLabel, renderFtWidget } from '../features/widgets/ft/ftBoards'
+import { FT_EME_BOARD, FT_GUIDED_BOARD, FT_TOGGLED, ftFactoryBoard, ftFactoryHas, ftHeadWithout, ftTabLabel, renderFtWidget } from '../features/widgets/ft/ftBoards'
 import { useBoardEdit } from '../features/boards/boardEditMode'
 import { ftBoardOf, type FtStored } from '../features/widgets/ft/ftMigrate'
 import { FtFrameProvider, waterfallHold, type FtFrameActions } from '../features/widgets/ft/ftFrame'
@@ -358,6 +358,7 @@ const panelLabels = (): Record<Exclude<OperatePanelId, BoxId>, string> => ({
   guidedCallers: t('guided.panel.callers'),
   guidedWorkable: t('guided.panel.workable'),
   guidedWatching: t('guided.panel.watching'),
+  moon: t('moon.title'),
 })
 
 /** What each layout can render — the menu lists only these, so a panel the current layout has no
@@ -815,9 +816,9 @@ export function OperateCockpit({
   // THE SIMPLE BOARD (features/widgets/ft/ftBoards `FT_SIMPLE_BOARD`) IS A FACTORY BOARD DRAWN AS IT IS: this window's
   // panel record takes nothing off it and puts nothing on it, so its ⊞ Panels ticks read the board, as an own
   // board's do. It is never changed: the first tick makes the operator's own board from it, as on Roster or Classic.
-  // THE GUIDED BOARD (`FT_GUIDED_BOARD`) is drawn as it is too, for the same reason.
+  // THE GUIDED BOARD (`FT_GUIDED_BOARD`) and the EME board (`FT_EME_BOARD`) are drawn as they are too, for the same reason.
   const guidedOn = framed === true && boardInUse?.id === FT_GUIDED_BOARD.id
-  const fixedBoard = framed && boardInUse && (isSimpleBoardId('ft', boardInUse.id) || guidedOn) ? boardInUse : null
+  const fixedBoard = framed && boardInUse && (isSimpleBoardId('ft', boardInUse.id) || guidedOn || boardInUse.id === FT_EME_BOARD.id) ? boardInUse : null
   /** The board whose own widgets are what is on screen: the operator's own, or the Simple board. */
   const asStored = ownBoard ?? fixedBoard
   const boardHolds = (id: OperatePanelId) => asStored != null && FT_TOGGLED.includes(id)
@@ -867,10 +868,10 @@ export function OperateCockpit({
   // Guided's four are in the ⊞ Panels list where the board on screen is Guided or was made from it, or holds one.
   const guidedShown = guidedOn || (ownBoard != null && (ownBoard.base === FT_GUIDED_BOARD.id || GUIDED_PANEL_IDS.some((id) => boardHas(ownBoard, id))))
   const panelSpec: PanelHostSpec<OperatePanelId> = {
-    // The frame's menu also lists Needed on this band, after the decode windows; the cockpit draws it nowhere.
+    // The frame's menu also lists Needed on this band, after the decode windows, and the Moon, last of FT's own; the cockpit draws neither.
     // On the Guided board, or a board of the operator's own made from it, the list also offers Guided's four, first.
     menu: framed
-      ? [...(guidedShown ? GUIDED_PANEL_IDS : []), ...LAYOUT_PANELS[layoutMode].flatMap((id) => (id === 'rxfreq' ? [id, 'neededBand' as const] : [id]))]
+      ? [...(guidedShown ? GUIDED_PANEL_IDS : []), ...LAYOUT_PANELS[layoutMode].flatMap((id) => (id === 'rxfreq' ? [id, 'neededBand' as const] : id === 'txMetersPane' ? [id, 'moon' as const] : [id]))]
       : LAYOUT_PANELS[layoutMode],
     side: sidePanels,
     main: layoutMode === 'roster' ? 'callRoster' : 'bandActivity',
@@ -1833,6 +1834,7 @@ export function OperateCockpit({
       // The decode windows' Erase: the cockpit's one (above), redrawn when the mode changes (its tooltip, its right-click).
       eraseProps: (w) => frameLive.current.eraseProps(w),
       dxCall,
+      dxGrid,
       ignoredCalls: ignored,
       onToggleIgnore: (call) => frameLive.current.handleToggleIgnore(call),
       onSpot: (call) => frameLive.current.openSpot(call),
@@ -1861,7 +1863,7 @@ export function OperateCockpit({
       onAtuTune: () => frameLive.current.onAtuTune(),
       onAtuBypass: () => frameLive.current.onAtuBypass(),
     }),
-    [dxCall, ignored, active, hasLogbook, hasNeeded, hasSnap, wfState, wfHeld, specialOp, ownsBoard, guidedOn, alternateErase],
+    [dxCall, dxGrid, ignored, active, hasLogbook, hasNeeded, hasSnap, wfState, wfHeld, specialOp, ownsBoard, guidedOn, alternateErase],
   )
   // The board: the layout pick's factory board, named in the language on screen, as this window's ⊞ Panels list has it
   // (its record: what the operator unticked or closed, what it ticked on), with the window's own head height.

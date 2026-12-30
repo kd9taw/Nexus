@@ -10857,7 +10857,7 @@ export const EN = {
   'settings.fst4.period.hint':
     'Shared by both tiers. Longer periods hear weaker signals at fewer exchanges per hour. FST4W beacons run at 120/300/900/1800 s; FST4 QSO work is usually 15–60 s. Both stations (or the beacon you are listening for) must be on the same period.',
   'settings.fst4.hint':
-    '<b>FST4</b> is the QSO mode; <b>FST4W</b> is the WSPR-like beacon mode — pick which one on the tier selector. Nexus decodes both and transmits neither. Note that FST4W hashed callsigns show as <code><...></code>: the lookup table upstream fills from a file this build does not carry.',
+    '<b>FST4</b> is the QSO mode; <b>FST4W</b> is the WSPR-like beacon mode — pick which one on the tier selector. Nexus receives and transmits both. Note that FST4W hashed callsigns show as <code><...></code>: the lookup table upstream fills from a file this build does not carry.',
 
   // ── Settings ▸ Q65 ──────────────────────────────────────────────────────────────────
   // A…E are the submode names, and the multiplier beside each one is the tone spacing it
@@ -11593,6 +11593,12 @@ export const EN = {
   'settings.b4.matchMode.label': 'Match mode too',
   'settings.b4.matchMode.hint':
     'Off (the default, and WSJT-X’s): working a station on 40m marks them B4-on-band for 40m in every mode, and the log strip’s Dupe badge counts any mode on the band. On: 40m FT8 and 40m phone are separate contacts — the solid B4 chip and the Dupe badge require the mode to match as well. The hollow B4 chip (worked anywhere) is unaffected either way.',
+  'settings.b4.since.label': 'B4 counts from',
+  'settings.b4.since.all': 'All time',
+  'settings.b4.since.year': 'This year (UTC)',
+  'settings.b4.since.date': 'From a date (UTC)',
+  'settings.b4.since.hint':
+    'A station you last worked before this has no B4 mark, and Hide worked and −B4 leave it on screen. This year starts on January 1 at 00:00 UTC and turns over by itself. Match mode too still applies. For the marks only: your log, awards, what you still need, the Dupe badge, contest dupes and everything Nexus sends go by all your contacts, and the setting rests while a contest is open.',
 
   // ── Settings ▸ Services ▸ Integrations & Feeds ─────────────────────────
   // ⚠️ Everything this section names on the wire is invariant and stays in the panel: the
@@ -12945,7 +12951,7 @@ export const EN = {
   'map.path.long.suggested':
     'The model favors the long path now (modeled, unvalidated for long path). Advice only: the rotator does not move.',
   // Path over the day (components/prop/PathDayStrip.tsx, features/pathDay.ts): the selected
-  // station's band x UTC-hour strip and the ten DX regions' strips. Every figure is the model's
+  // station's band x UTC-hour strip and the DX regions' strips. Every figure is the model's
   // monthly median, never a measurement; the long path is unvalidated (pathRoute.lpBadge shows
   // beside it). Kp is labelled with its source (pathWhy.kpSource.*). `{{time}}`, `{{from}}` and
   // `{{to}}` are UTC hours (14Z), `{{band}}` (20m), `{{pct}}` a whole percent, `{{kp}}` a number;
@@ -12984,6 +12990,7 @@ export const EN = {
   'pathDay.scrub.map': 'Map at {{time}}',
   'pathDay.scrub.back': 'Now',
   'pathDay.region.eu': 'Europe',
+  'pathDay.region.na': 'North America',
   'pathDay.region.ja': 'Japan & East Asia',
   'pathDay.region.vk': 'Australia & New Zealand',
   'pathDay.region.pacific': 'Pacific',
@@ -15274,6 +15281,7 @@ export const EN = {
   'cw.record.off.title': 'Record the received audio to a WAV in the recordings folder',
   'cw.record.on.title': 'Recording — click to stop recording this QSO',
   'cw.paddleTookOver': 'Your paddle took over: Nexus stopped its message.',
+  'cw.leftOut': 'Left out of your message: {{chars}} — Nexus does not send that with this CW keyer.',
   'cw.record.startFailed': 'Could not start recording',
   'cw.record.stopFailed': 'Could not stop recording',
 
@@ -19223,4 +19231,42 @@ export const EN = {
   'about.thanks': 'Thanks to Joe Taylor, K1JT, and the WSJT Development Group, and to everyone whose work is in Nexus, among them: {{names}}.',
   'about.licenseMissing': 'This build does not carry the text of the {{license}}. You can read it at {{url}}.',
   'about.settings.hint': 'Version, copyright, no warranty, the license, the notices of everything Nexus is built from, and where the source code is.',
+  // The Moon panel, and JT65's and Q65's own controls (features/widgets/ft/MoonPanel, RadioLine).
+  'moon.title': 'Moon',
+  'moon.up': 'up for {{h}} h {{m}} min',
+  'moon.up.long': 'up for 48 h or more',
+  'moon.down': 'down, rises {{time}}',
+  'moon.down.long': 'down for 48 h or more',
+  'moon.self': 'Self Doppler',
+  'moon.self.title': 'The shift of your own echo at the dial frequency: up to the Moon and back',
+  'moon.delay': 'Echo delay',
+  'moon.delay.title': 'How long your signal takes to the Moon and back',
+  'moon.noGrid': 'Set your grid in Settings for the Moon figures',
+  'moon.dx.none': 'Enter a DX grid for the DX figures',
+  'moon.dxDoppler': 'DX Doppler',
+  'moon.dxDoppler.title': "The shift of the DX station's signal by way of the Moon, at the dial frequency",
+  'moon.both.none': 'No common window in the next 48 h',
+  'moon.both.until': 'Both see the Moon until {{end}}',
+  'moon.both.next': 'Both see the Moon {{time}}',
+  'moon.decode.otherMode': 'Moonbounce is worked in JT65 or Q65',
+  'moon.decode.hf': 'JT65 below 50 MHz decodes the HF way',
+  'moon.decode.more': 'Set under {{more}} ▾ (Simple layout: ⋯ {{radio}})',
+  'moon.method.aria': 'Doppler correction method',
+  'moon.method.label': 'Doppler',
+  'moon.sked': 'Sked',
+  'moon.sked.title': 'The frequency agreed with the other station: the dial frequency now',
+  'moon.state.off': 'No Doppler correction: the radio stays where you tune it',
+  'moon.state.notYet': 'This version does not steer the radio: correct by hand with the figures above.',
+  'palette.describe.moon': 'The Moon, the Doppler shift and echo delay for moonbounce, and until when both stations see the Moon',
+  'radioLine.eme.aria': 'JT65 and Q65 controls',
+  'radioLine.eme.failed': 'The setting was not changed',
+  'radioLine.eme.submode': 'Submode',
+  'radioLine.eme.submode.aria': '{{mode}} submode',
+  'radioLine.eme.submode.title': 'The tone spacing, for receive and transmit. Both stations must use the same. The same setting as in Settings.',
+  'radioLine.eme.ftol.aria': '{{mode}} F Tol',
+  'radioLine.eme.ftol.title': 'F Tol: how far the decoder searches on each side of Rx for a moonbounce signal. The WSJT-X control, kept between sessions.',
+  'radioLine.eme.sync.aria': 'JT65 Sync',
+  'radioLine.eme.sync.title': 'Sync: how strong the JT65 sync signal must be before a decode is tried. Lower finds weaker signals and takes longer. The WSJT-X control, kept between sessions.',
+  'operate.header.layout.eme.label': 'EME',
+  'operate.header.layout.eme.title': 'EME (moonbounce): Band Activity, Rx Frequency and the Moon side by side',
 } satisfies Record<string, Message>

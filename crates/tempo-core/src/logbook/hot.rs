@@ -16,6 +16,7 @@
 //! | worked before (B4), call scope | [`Logbook::worked_call_set`] |
 //! | the B4 calls with a character outside ASCII | [`Logbook::worked_call_set`]'s keys that are not ASCII |
 //! | B4, band and band·mode scope | [`Logbook::worked_band_set`], both folds |
+//! | B4 since a cutoff, every scope | those sets, of the rows from the cutoff on |
 //! | the contest session's sweep | [`Logbook::worked_keys_since`] |
 //! | NEW GRID / DXCC / BAND, confirmed, NEW PARK badges | a full rebuild of the station's worked index |
 //! | an activation day's contact count | the distinct POTA keys ([`pota_key`]) of the rows whose `MY_SIG_INFO` list names that park, on that UTC day |
@@ -296,6 +297,9 @@ struct Row {
     grid: Option<Box<str>>,
     /// Where the row's call says the station was ([`signed_place`]); `None` at home.
     place: Option<Box<str>>,
+    /// The row's B4 key, as `calls` counts it, where that is not the station's base call: what
+    /// "worked since" tells `W1AW` and `W1AW/P` apart by.
+    call: Option<Box<str>>,
     entity: Option<u32>,
     /// The row's fields as it was counted, as one number ([`digest`]) — what tells whether the
     /// index holds a row as a change read it ([`HotIndex::holds`]).
@@ -306,6 +310,13 @@ struct Row {
 fn place_of(call: &str) -> Option<Box<str>> {
     Some(signed_place(call))
         .filter(|p| !p.is_empty())
+        .map(Into::into)
+}
+
+/// A call's B4 key, as a [`Row`] under `base` holds it.
+fn call_of(call: &str, base: &str) -> Option<Box<str>> {
+    Some(call.to_ascii_uppercase())
+        .filter(|c| c != base)
         .map(Into::into)
 }
 
@@ -764,6 +775,7 @@ impl HotIndex {
     fn put(&mut self, r: &QsoRecord, order: u64, keys: &dyn HotKeys) {
         let p = project(r);
         let entity = keys.entity(p.call);
+        let base = base_call(p.call);
         let row = Row {
             id: r.id,
             order,
@@ -772,10 +784,11 @@ impl HotIndex {
             when: p.when,
             grid: p.grid.map(Into::into),
             place: place_of(p.call),
+            call: call_of(p.call, &base),
             entity: entity.as_deref().map(|e| self.entities.id(e)),
             digest: digest(&p),
         };
-        let rows = self.by_base.entry(base_call(p.call)).or_default();
+        let rows = self.by_base.entry(base).or_default();
         let at = rows.partition_point(|r| r.order < order);
         rows.insert(at, row);
         self.rows += 1;
@@ -989,6 +1002,39 @@ impl HotIndex {
         set.contains(&(call_upper.to_string(), band_key.to_string()))
     }
 
+    /// [`Self::worked_call`], of the contacts from `since` (unix seconds) on; 0 is the whole log.
+    /// Asked of that one station's rows, so a cutoff keeps no second set: one that moves, as at
+    /// New Year, costs nothing.
+    pub fn worked_call_since(&self, call_upper: &str, since: u64) -> bool {
+        self.worked_call(call_upper) && (since == 0 || self.has_since(call_upper, since, |_| true))
+    }
+
+    /// [`Self::worked_call_band`], of the contacts from `since` on, as [`Self::worked_call_since`].
+    pub fn worked_call_band_since(
+        &self,
+        call_upper: &str,
+        band_key: &str,
+        fold_mode: bool,
+        since: u64,
+    ) -> bool {
+        self.worked_call_band(call_upper, band_key, fold_mode)
+            && (since == 0
+                || self.has_since(call_upper, since, |r| {
+                    let (band, mode) = (self.bands.name(r.band), self.modes.name(r.mode));
+                    Logbook::band_key(band, mode, fold_mode) == band_key
+                }))
+    }
+
+    /// A row of the B4 key `call_upper`, from `since` on, that is `also`.
+    fn has_since(&self, call_upper: &str, since: u64, also: impl Fn(&Row) -> bool) -> bool {
+        let base = base_call(call_upper);
+        self.by_base.get(&base).is_some_and(|rows| {
+            rows.iter().any(|r| {
+                r.when >= since && r.call.as_deref().unwrap_or(&base) == call_upper && also(r)
+            })
+        })
+    }
+
     /// NEW GRID's question: `grid`'s square is worked on the band keyed `band_key`.
     pub fn grid_worked_on(&self, grid: &str, band_key: &str) -> bool {
         grid4(grid).is_some_and(|g4| self.grids.contains(&(g4, band_key.to_string())))
@@ -1159,6 +1205,7 @@ impl HotIndex {
                     when: p.when,
                     grid: p.grid.map(Into::into),
                     place: place_of(p.call),
+                    call: call_of(p.call, &base_call(p.call)),
                     entity: entity.as_deref().map(|e| recount.entities.id(e)),
                     digest: digest(&p),
                 });
@@ -1752,6 +1799,40 @@ mod tests {
             log.worked_band_set(true),
             "B4 by band and mode"
         );
+        // B4 since a cutoff: the same sets, of the log's rows from it on.
+        for since in [0, session.0, u64::MAX] {
+            let rows = log.records().iter().filter(|r| r.when_unix >= since);
+            let mut late = (HashSet::new(), HashSet::new(), HashSet::new());
+            for r in rows {
+                let call = r.call.to_ascii_uppercase();
+                late.1
+                    .insert((call.clone(), Logbook::band_key(&r.band, &r.mode, false)));
+                late.2
+                    .insert((call.clone(), Logbook::band_key(&r.band, &r.mode, true)));
+                late.0.insert(call);
+            }
+            for call in log.worked_call_set() {
+                prop_assert_eq!(
+                    index.worked_call_since(&call, since),
+                    late.0.contains(&call),
+                    "B4 {:?} since {}",
+                    call,
+                    since
+                );
+            }
+            for (fold, late) in [(false, &late.1), (true, &late.2)] {
+                for (call, band) in log.worked_band_set(fold) {
+                    prop_assert_eq!(
+                        index.worked_call_band_since(&call, &band, fold, since),
+                        late.contains(&(call.clone(), band.clone())),
+                        "B4 {:?} {:?} since {}",
+                        call,
+                        band,
+                        since
+                    );
+                }
+            }
+        }
         // The badges, whole.
         prop_assert_eq!(keys(&index.grids), old.worked_grids, "grids");
         prop_assert_eq!(keys(&index.worked), old.worked_entities.clone(), "entities");

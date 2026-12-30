@@ -112,7 +112,8 @@ when you scroll up and period separators between T/R cycles. Every row carries
 annotations stock WSJT-X never had:
 
 - the **country / DXCC entity** name,
-- a **B4** chip when you've worked the call before,
+- a **B4** chip when you've worked the call before (ever, this year, or since a date you pick in
+  [Settings ▸ Logbook](settings-reference.md#worked-before-b4--dupes)),
 - **new-DXCC** and **new-grid** tags,
 - **CQ** and **YOU** badges,
 - **AP** / low-confidence markers,
@@ -207,7 +208,9 @@ screen's two main boards:
   same window picker the Spots panel has: **Any time** (the default), **Today (UTC)**, **1 h**,
   **4 h**, **24 h** or **7 days**. A station you last worked before the window shows again,
   which suits special-event calls that are on the air all week. A station you still need for
-  something always shows. Nexus remembers the choice.
+  something always shows. Nexus remembers the choice. If you also set
+  [**B4 counts from**](settings-reference.md#worked-before-b4--dupes), a station is hidden only
+  when you worked it inside both: this year and in the last 7 days, say.
 
 Tx 1 to Tx 6, the DX call and grid boxes and Generate Std Msgs are in the dock on both.
 
@@ -221,8 +224,15 @@ dock.*
 Use Classic when you want the two familiar WSJT-X windows; use
 Roster when you're scanning a busy band for the one call worth working.
 
-**Boards.** **Boards ▾** lists this screen's factory boards — **Classic**, **Roster** and
-**Simple** (Band Activity and Rx Frequency only) — and any of your own, with a tick on the one
+**EME, a board for moonbounce.** Pick **EME** in **Boards ▾** for Band Activity, Rx Frequency and
+the **Moon** panel side by side. The Moon panel shows where the Moon is and how long it stays up,
+the Doppler shift of your own echo and its delay. Type a DX grid and it adds the Moon as that
+station sees it, the shift of its signal, and until when you both see the Moon. Times are in UTC;
+point at one for your own time too. The panel only shows the figures: tune for the Doppler shift by
+hand. On any other board, tick **Moon** in **⊞ Panels**.
+
+**Boards.** **Boards ▾** lists this screen's factory boards — **Classic**, **Roster**,
+**EME** and **Simple** (Band Activity and Rx Frequency only) — and any of your own, with a tick on the one
 in use. Under the list it can duplicate a board, make a blank one, rename, tag, delete, export
 and import, and start editing. **Arrange**, beside it, moves, resizes and swaps the panels of
 the board on screen; on a narrower window the row has no room for the button and the same
@@ -322,6 +332,16 @@ end) is not implemented.
   The rest of that over becomes the new message; the over keeps its start and
   end, and ALL.TXT gets a second Tx line. Once an over carries your RR73 or 73,
   no reply changes it. A Tx button clicked during an over switches it too.
+- **JT65, Q65 and FST4 decode shortly before the period ends**, at the same
+  moment as WSJT-X (JT65 at 50.1 s, Q65-60 at 56.4 s, FST4-60 at 53.9 s), so your
+  next over already answers what you heard. On a slow computer the decode can run
+  into your period: your over then starts on time with the old message, and the
+  answer goes out one turn later. If you change your over while such a decode
+  runs, it starts when the decode is done and leaves out the part that has gone
+  by, as a late start does in WSJT-X, so the other station can still read it if
+  enough of it is left. From three quarters of the period on (10.6 s in FST4-15)
+  it waits for your next turn. In these modes a message already on the air is not
+  changed.
 - **Decode depth** (Fast / Normal / Deep) and the **decoder passband**
   (default 200–2900 Hz) are in
   [Settings ▸ FT8 and FT4](settings-reference.md#ft8-and-ft4).

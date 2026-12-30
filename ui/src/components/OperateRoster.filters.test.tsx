@@ -276,6 +276,8 @@ describe('the filters and a need that is only a confirmation (#350)', () => {
   const ROWS = [
     // Worked on THIS band a moment ago; all the backend still says is "confirm it".
     station('JUSTWORKED1', { worked: true, workedBand: true }),
+    // Worked on this band, before the B4 cutoff only: unmarked, and the confirmation is as pending.
+    station('BEFORECUTOFF1', { worked: false, workedBand: false, workedBandEarlier: true }),
     // Worked, but on another band: here the same Confirm is a 20 m slot a contact can confirm.
     station('OTHERBAND1', { worked: true, workedBand: false }),
     // Never worked: the Confirm is a slot somebody else filled, which this station can confirm.
@@ -287,6 +289,7 @@ describe('the filters and a need that is only a confirmation (#350)', () => {
   ]
   const ALERTS = new Map<string, NeedAlert[]>([
     ['JUSTWORKED1', [confirmAlert('JUSTWORKED1', ['Confirm'])]],
+    ['BEFORECUTOFF1', [confirmAlert('BEFORECUTOFF1', ['Confirm'])]],
     ['OTHERBAND1', [confirmAlert('OTHERBAND1', ['Confirm'])]],
     ['NEVERWORKED1', [confirmAlert('NEVERWORKED1', ['Confirm'])]],
     ['PARKTOO1', [confirmAlert('PARKTOO1', ['NewPark', 'Confirm', 'Pota'])]],
@@ -321,6 +324,14 @@ describe('the filters and a need that is only a confirmation (#350)', () => {
   it('Needed only hides it too', () => {
     mountWith({ neededOnly: true, hideWorked: false })
     expect(shown('JUSTWORKED1'), 'the station just worked is still on the list').toBe(false)
+  })
+
+  it('a station worked here before the B4 cutoff shows under Hide worked, and is needed as little as before', () => {
+    mountWith({ neededOnly: false, hideWorked: true })
+    expect(shown('BEFORECUTOFF1'), 'Hide worked goes by the cutoff').toBe(true)
+    cleanup()
+    mountWith({ neededOnly: true, hideWorked: false })
+    expect(shown('BEFORECUTOFF1'), 'needs go by the whole log').toBe(false)
   })
 
   it('keeps the same confirmation when the station was worked on another band', () => {

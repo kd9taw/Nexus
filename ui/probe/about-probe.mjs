@@ -14,6 +14,9 @@
 // its texts scroll, and closing it leaves the wizard. Under the floor (780×438) and at the app's own 150 % it may
 // scroll, but 2 and 3 hold and Close is in reach.
 //
+// The TV page and Stations on this network (components/AboutFoot.tsx), at 1920×1080 and 390 wide: the closed line
+// stands in the window, last, over no control; opened, its text is on top of everything; the license opens whole.
+//
 // Its CONTROLS, at the floor on FT: the box stretched over the window must read as covering Stop TX (2), and its text
 // at twice the size as scrolling (1).
 //
@@ -31,6 +34,12 @@ const LANGS = ['de', 'es', 'fr', 'it', 'ja', 'ru', 'zh', 'zh-hant']
 const SHOTS = process.env.ABOUT_SHOTS
 const STUB = `
 export async function appVersion(): Promise<any> { return '1.27.0' }
+const PROP: any = ${JSON.stringify(JSON.parse(await readFile(join(UI, 'src/remote-web/__fixtures__/navigation-connect.json'), 'utf8')).prop)}
+export async function getPropagation(): Promise<any> { return location.pathname.includes('connect-tv') ? PROP : null }
+export async function getTvStation(): Promise<any> { return { call: 'KD9TAW', grid: 'EN52' } }
+${['getKc2gMuf', 'getSpaceWxScales', 'getXrayNow', 'getAurora', 'getPca', 'getKpForecast', 'getSolarIndices', 'getSolarRegions', 'getBandOutlook', 'getPathRegions', 'getGettingOut', 'getDxpedWindows', 'getOpeningsLog']
+    // The TV page with nothing but its first picture: a feed it cannot have is an error there, not an empty answer.
+    .map((n) => `export async function ${n}(): Promise<any> { if (location.pathname.includes('connect-tv')) throw new Error('no feed'); return {} }`).join('\n')}
 export async function haltTx(): Promise<any> { (globalThis as any).__halts = ((globalThis as any).__halts ?? 0) + 1; return snapshot }
 `
 /** Nothing of the first run or of an update stands over the screen. */
@@ -146,6 +155,36 @@ async function wizard() {
   } finally { await p.close() }
 }
 
+/** The two pages served outside the app's own window. */
+async function served(file, size) {
+  const p = await app.openPage('operate', size, SEEN)
+  const tag = `${file} ${size.name}`
+  const foot = `document.querySelector('.about-foot, .remote-site-about')`
+  try {
+    await p.call('Page.navigate', { url: `${app.origin}/${file}` })
+    const closed = await app.settle(p, `(() => { const f = ${foot}; if (!f || !document.querySelector('.connect .map-layers, .lan-advanced')) return null
+      const q = f.getBoundingClientRect(), t = document.elementFromPoint(q.left + 20, q.top + q.height / 2)
+      return { shut: !f.open, inside: q.left >= 0 && q.bottom <= innerHeight + 1, top: f.contains(t), over: [...document.querySelectorAll('button, select, input, summary')].filter((e) => !f.contains(e)).map((e) => [e, e.getBoundingClientRect()])
+        .filter(([, r]) => r.width > 0 && r.top < innerHeight && r.left < q.right && r.right > q.left && r.top < q.bottom && r.bottom > q.top && r.bottom <= innerHeight).map(([e]) => e.textContent) } })()`, 60)
+    if (!closed) return say(false, `${tag}: no About Nexus, or the page never drew`)
+    say(closed.shut && closed.inside && closed.top && closed.over.length === 0, `${tag}: ${JSON.stringify(closed)}`)
+    await clickOn(p, `${foot}.querySelector('summary')`)
+    const under = await app.settle(p, `(() => { const f = ${foot}, text = f.querySelector('.about-foot-text'); if (!f.open) return null
+      const q = text.getBoundingClientRect(), hid = []
+      for (let i = 1; i < 12; i++) for (let j = 1; j < 12; j++) { const x = q.left + q.width * i / 12, y = q.top + q.height * j / 12; const t = document.elementFromPoint(x, y); if (y < innerHeight && !text.contains(t)) hid.push(t?.className ?? '') }
+      return hid })()`, 40)
+    say(under?.length === 0, `${tag}: opened, its text is under [${[...new Set(under ?? ['nothing: it did not open'])]}]`)
+    await p.evaluate(`${foot}.querySelector('.about-foot-text summary').scrollIntoView({ block: 'center' })`)
+    await clickOn(p, `${foot}.querySelector('.about-foot-text summary')`)
+    await app.settle(p, `${foot}.querySelector('pre')?.textContent.length ?? null`, 60)
+    say(await p.evaluate(`${foot}.querySelector('pre')?.textContent`) === COPYING, `${tag}: the license, whole`)
+    if (file !== 'connect-tv.html') return
+    await clickOn(p, `${foot}.querySelector('summary')`)
+    await clickOn(p, `[...document.querySelectorAll('.connect button')].find((b) => b.textContent.trim() === 'Full screen')`)
+    say(await app.settle(p, `document.querySelector('.map-full') ? ${foot}.getBoundingClientRect().width : null`, 40) === 0, `${tag}: not drawn over the full-screen map`)
+  } finally { await p.close() }
+}
+
 async function controls() {
   const p = await app.openPage('operate', FLOOR, SEEN)
   try {
@@ -202,6 +241,7 @@ try {
     ...['operate', 'phone', 'logbook'].filter(on).map((route) => () => row(route, BELOW_FLOOR, 'en', { floor: false })),
     ...['operate', 'phone'].filter(on).map((route) => () => row(route, FHD, 'en', { floor: false, storage: { 'nexus-ui-scale-mode': '150' } })),
     ...(on('wizard') ? [wizard] : []),
+    ...['connect-tv.html', 'lan.html'].filter(on).flatMap((file) => [FHD, { name: '390', w: 390, h: 844, scale: 1 }].map((size) => () => served(file, size))),
     controls,
   ]
   await pool(jobs, 3)

@@ -49,6 +49,7 @@ import {
 } from './ft/FtWidgets'
 import { RadioLineWidget } from './ft/RadioLine'
 import { NeededBandWidget } from './ft/NeededBand'
+import { MoonPanel } from './ft/MoonPanel'
 import { GuidedCallersWidget, GuidedContactWidget, GuidedWatchingWidget, GuidedWorkableWidget } from './ft/guided/GuidedWidgets'
 import { RADIO_WIDGETS } from './radio/radioWidgetEntries'
 import { DIGITAL_WIDGETS } from './digital/digitalWidgets'
@@ -157,6 +158,8 @@ export const COCKPIT_WIDGETS = [
   { id: 'guidedCallers', title: () => t('guided.panel.callers'), role: 'content', minWidthEm: 18, usefulWidthEm: 36, frames: ['ft'], transmits: 'starts', remote: false, defaults: SETTINGS, links: NO_LINKS, component: GuidedCallersWidget },
   { id: 'guidedWorkable', title: () => t('guided.panel.workable'), role: 'fill', weight: 1, minWidthEm: 24, minHeightEm: 8, usefulWidthEm: 60, frames: ['ft'], transmits: 'starts', remote: false, defaults: SETTINGS, links: STATION, component: GuidedWorkableWidget },
   { id: 'guidedWatching', title: () => t('guided.panel.watching'), role: 'fill', weight: 1, minWidthEm: 18, minHeightEm: 8, usefulWidthEm: 40, frames: ['ft'], transmits: 'starts', remote: false, defaults: SETTINGS, links: STATION, component: GuidedWatchingWidget },
+  // The Moon and what it does to a signal, for moonbounce: one height always, so nothing under it moves.
+  { id: 'moon', title: () => t('moon.title'), role: 'content', minWidthEm: 20, usefulWidthEm: 34, frames: ['ft'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: MoonPanel },
   { id: 'stations', title: () => t('operate.panel.stations'), role: 'fill', weight: 1, minWidthEm: 16, minHeightEm: 8, usefulWidthEm: 30, frames: ['ft'], transmits: 'starts', remote: false, defaults: SETTINGS, links: STATION, component: StationsWidget },
   { id: 'recall', title: () => t('operate.panel.recall'), role: 'content', minWidthEm: 16, usefulWidthEm: 30, frames: 'any', transmits: 'never', remote: true, defaults: SETTINGS, links: READS_STATION, component: CallsignCardWidget, ownFrame: true },
   { id: 'stats', title: () => t('callStats.pane.title'), role: 'content', minWidthEm: 16, usefulWidthEm: 30, frames: 'any', transmits: 'never', remote: true, defaults: SETTINGS, links: READS_STATION, component: CallStatsWidget, ownFrame: true },

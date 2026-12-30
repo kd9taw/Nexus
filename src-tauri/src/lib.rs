@@ -158,7 +158,7 @@ mod parsec_presence;
 mod path_grades;
 /// `get_path_outlook`'s kept predictions: six hours per day, grids, engine, power and SSN.
 mod path_outlook;
-/// The region strips' sweep: ten DX regions' path over the day, kept in memory and on disk.
+/// The region strips' sweep: the DX regions' path over the day, kept in memory and on disk.
 mod path_regions;
 mod plug_message;
 mod pouncer;
@@ -13558,7 +13558,7 @@ fn path_grading_status() -> path_grades::Status {
     path_grades::status()
 }
 
-/// The region strips: ten fixed DX regions' path over the day from the operator's grid — both
+/// The region strips: the fixed DX regions' path over the day from the operator's grid — both
 /// routes per band and UTC hour, the route the model favours, and each hour's Kp with its source.
 /// With P.533 the sweep (~2 s of compute, on a blocking thread, no Engine lock held) is kept six
 /// hours in memory and beside settings.json (`path_regions`); the hours' Kp is re-read from the
@@ -21097,7 +21097,17 @@ struct EmeWindowDto {
     open_now: bool,
 }
 
-/// What the Rotor pane shows of the Moon.
+/// The Moon from the DX station, and what the path to it does to a signal.
+#[derive(serde::Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+struct MoonDxDto {
+    az_deg: f64,
+    el_deg: f64,
+    /// The shift between the two stations (WSJT-X's DxDop), on the dial frequency.
+    doppler_hz: f64,
+}
+
+/// What the Rotor pane and the FT screen's Moon panel show of the Moon.
 #[derive(serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 struct MoonStatusDto {
@@ -21109,6 +21119,42 @@ struct MoonStatusDto {
     /// The next EME window with `dx_grid` in the next 48 h, when one was asked for and there is
     /// one; `None` otherwise (the pane says which).
     window: Option<EmeWindowDto>,
+    /// The Moon above this station's own horizon: until when, or from when, in the next 48 h.
+    pass: Option<EmeWindowDto>,
+    /// The shift of the station's own echo (WSJT-X's SelfDop), on the dial frequency.
+    self_doppler_hz: f64,
+    /// How long that echo takes.
+    echo_delay_s: f64,
+    /// The same for `dx_grid`, when one was asked for.
+    dx: Option<MoonDxDto>,
+}
+
+/// The Moon at `now` for the station at `obs` and the one at `dx`, on `dial_mhz`.
+fn moon_status_dto(
+    obs: (f64, f64),
+    dx: Option<(f64, f64)>,
+    dial_mhz: f64,
+    now: i64,
+) -> MoonStatusDto {
+    let m = propagation::moon::look(obs, now);
+    let eme = propagation::moon::eme_figures(obs, dx, dial_mhz * 1e6, now);
+    MoonStatusDto {
+        az_deg: m.az_deg,
+        el_deg: m.el_deg,
+        track: moon_track_now(),
+        window: dx.and_then(|dx| eme_window_dto(obs, dx, now)),
+        pass: eme_window_dto(obs, obs, now),
+        self_doppler_hz: eme.self_doppler_hz,
+        echo_delay_s: eme.echo_delay_s,
+        dx: dx.zip(eme.dx_doppler_hz).map(|(dx, doppler_hz)| {
+            let m = propagation::moon::look(dx, now);
+            MoonDxDto {
+                az_deg: m.az_deg,
+                el_deg: m.el_deg,
+                doppler_hz,
+            }
+        }),
+    }
 }
 
 /// The first EME window with `dx` in the 48 hours from `now`, in 5-minute steps.
@@ -21121,29 +21167,25 @@ fn eme_window_dto(obs: (f64, f64), dx: (f64, f64), now: i64) -> Option<EmeWindow
 }
 
 /// The Moon from this station, and the follow's state. `None` when the station's own grid is not
-/// set: where the Moon stands depends on where you are. `dx_grid` asks for an EME window with
-/// that grid as well.
+/// set: where the Moon stands depends on where you are. `dx_grid` asks for the figures of that
+/// grid, and an EME window with it, as well.
 #[tauri::command]
 async fn moon_status(
     state: State<'_, SharedEngine>,
     dx_grid: Option<String>,
 ) -> Result<Option<MoonStatusDto>, String> {
-    let grid = with_engine(&state, |eng| eng.settings().mygrid.clone()).await?;
+    let (grid, dial_mhz) = with_engine(&state, |eng| {
+        let st = eng.settings();
+        (st.mygrid.clone(), st.dial_mhz)
+    })
+    .await?;
     let Some(obs) = propagation::geo::maidenhead_to_latlon(grid.trim()) else {
         return Ok(None);
     };
-    let now = now_unix();
-    let m = propagation::moon::look(obs, now);
-    let window = dx_grid
+    let dx = dx_grid
         .as_deref()
-        .and_then(|g| propagation::geo::maidenhead_to_latlon(g.trim()))
-        .and_then(|dx| eme_window_dto(obs, dx, now));
-    Ok(Some(MoonStatusDto {
-        az_deg: m.az_deg,
-        el_deg: m.el_deg,
-        track: moon_track_now(),
-        window,
-    }))
+        .and_then(|g| propagation::geo::maidenhead_to_latlon(g.trim()));
+    Ok(Some(moon_status_dto(obs, dx, dial_mhz, now_unix())))
 }
 
 /// Start following the Moon with the rotator. Refused, with the reason, when there is no rotator,
@@ -33337,6 +33379,9 @@ struct CwDecodeResult {
     /// The operator's own paddle took over from Nexus's CW and the rest of the message was dropped
     /// (Nexus's Flex client): an information line, not a warning, until the next send.
     paddle_took_over: bool,
+    /// The characters the keyer left out of the last message, each once, or empty: an information
+    /// line until the next send (`Engine::cw_left_out`).
+    left_out: String,
     /// Ranked worked-station callsign candidates from the decode (click to confirm).
     candidates: Vec<CwCandidateDto>,
     /// The RST they sent us, read from the decode (e.g. "599"), else null.
@@ -33406,6 +33451,7 @@ fn read_cw_state(eng: &tempo_app::engine::Engine) -> CwDecodeResult {
         sent,
         keyer_error: eng.cw_keyer_error(),
         paddle_took_over: eng.cw_paddle_took_over(),
+        left_out: eng.cw_left_out().to_string(),
         candidates: assist
             .candidates
             .into_iter()
@@ -35444,6 +35490,49 @@ fn set_msk144_ftol(state: State<'_, SharedEngine>, hz: u32) -> Result<AppSnapsho
     Ok(eng.snapshot())
 }
 
+/// Set JT65's or Q65's F Tol (Hz), one of WSJT-X's values. A narrow write like
+/// `set_msk144_ftol`, saved so it survives a restart; receive only.
+#[tauri::command(async)]
+fn set_eme_ftol(
+    state: State<'_, SharedEngine>,
+    tier: tempo_app::dto::Tier,
+    hz: u32,
+) -> Result<AppSnapshot, String> {
+    let mut eng = engine_lock(&state);
+    eng.set_eme_ftol(tier, hz);
+    persist_settings(eng.settings().clone(), |e| {
+        eprintln!("tempo: set_eme_ftol save failed: {e}")
+    });
+    Ok(eng.snapshot())
+}
+
+/// Set JT65's Sync threshold (-1 to 10). A narrow write, saved; receive only.
+#[tauri::command(async)]
+fn set_jt65_sync(state: State<'_, SharedEngine>, sync: i8) -> Result<AppSnapshot, String> {
+    let mut eng = engine_lock(&state);
+    eng.set_jt65_sync(sync);
+    persist_settings(eng.settings().clone(), |e| {
+        eprintln!("tempo: set_jt65_sync save failed: {e}")
+    });
+    Ok(eng.snapshot())
+}
+
+/// Set JT65's or Q65's submode (0 for A), the value Settings edits: a narrow write, so a contact in
+/// progress goes on, saved. Keys nothing; the next over is sent in it.
+#[tauri::command(async)]
+fn set_eme_submode(
+    state: State<'_, SharedEngine>,
+    tier: tempo_app::dto::Tier,
+    submode: u8,
+) -> Result<AppSnapshot, String> {
+    let mut eng = engine_lock(&state);
+    eng.set_eme_submode(tier, submode);
+    persist_settings(eng.settings().clone(), |e| {
+        eprintln!("tempo: set_eme_submode save failed: {e}")
+    });
+    Ok(eng.snapshot())
+}
+
 /// The Settings form behind a drive level, where one is.
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -37401,13 +37490,23 @@ fn work_spot_split_offset(
         .find_map(|cs| cs.split_offset_khz())
 }
 
+/// [`send_cw`]'s answer: the snapshot, and whether the message was taken, so the CW screen keeps
+/// text that was not.
+#[derive(serde::Serialize)]
+struct CwSent {
+    #[serde(flatten)]
+    snapshot: AppSnapshot,
+    taken: bool,
+}
+
 /// Queue CW to transmit (CAT keyer path). `text` is an F-key macro template or literal
 /// type-ahead; the engine expands it (mycall/name/grid + the worked call + a 599 report)
 /// and the radio loop keys it via the rig. Operator-initiated; respects Monitor. `afar`: as
 /// [`set_tx_enabled`]'s. `reply`: the message answers a station, so CW speed match may key it
 /// at that station's speed (`Engine::send_cw_as`); absent is not an answer. `page` and `nth`
 /// number the page's transmit calls: a send made before an Esc, Stop TX or TX Off the engine has
-/// already heard is dropped, as a send refused for TX off is (`Engine::stopped_since`).
+/// already heard is dropped, as a send refused for TX off is (`Engine::stopped_since`). A send
+/// dropped or refused answers `taken` false ([`CwSent`]).
 #[tauri::command(async)]
 fn send_cw(
     state: State<'_, SharedEngine>,
@@ -37416,16 +37515,22 @@ fn send_cw(
     afar: Option<command_dispatch::Afar>,
     page: Option<String>,
     nth: Option<u64>,
-) -> Result<AppSnapshot, String> {
+) -> Result<CwSent, String> {
     let mut eng = engine_lock(&state);
     command_dispatch::still_bound(&eng, afar.as_ref())?;
     if eng.stopped_since(page.as_deref(), nth, &CW_STOPS) {
         tempo_core::applog::info("tx", "CW not keyed: stopped after it was sent (dropped)");
-        return Ok(eng.snapshot());
+        return Ok(CwSent {
+            snapshot: eng.snapshot(),
+            taken: false,
+        });
     }
-    eng.send_cw_as(&text, reply == Some(true));
+    let taken = eng.send_cw_as(&text, reply == Some(true));
     command_dispatch::started_from_afar(&mut eng, afar.as_ref());
-    Ok(eng.snapshot())
+    Ok(CwSent {
+        snapshot: eng.snapshot(),
+        taken,
+    })
 }
 
 /// Queue CW for Enter Sends Message: `Engine::send_cw_armed`, which never turns TX on and asks
@@ -40577,8 +40682,9 @@ struct SpotRow {
     beacon: Option<propagation::beacons::BeaconKind>,
     /// Seconds since the operator's most recent QSO with this station, on ANY band or mode,
     /// matched on the base call (`W6A/P` in the log answers for `W6A` on a spot). `None` when the
-    /// log holds no contact with it. A FLAG, NOT A FILTER, for the reason `spotter_local` gives:
-    /// the panel decides what "worked recently" hides, and counts what it hides.
+    /// log holds no contact with it since the B4 cutoff (`tempo_app::engine::Engine::b4_since`).
+    /// A FLAG, NOT A FILTER, for the reason `spotter_local` gives: the panel decides what "worked
+    /// recently" hides, and counts what it hides.
     worked_ago_secs: Option<i64>,
     /// That contact fell on today's UTC day — since 0000Z on the STATION clock, the panel's
     /// default window. Decided here from unix seconds rather than by a browser, so a Remote
@@ -40842,6 +40948,7 @@ fn read_spots_with(
         class,
         my_call,
         roster_grids,
+        b4_since,
         last_worked,
         worked_here,
         contest_dupes,
@@ -40876,6 +40983,8 @@ fn read_spots_with(
                     .collect()
             })
             .unwrap_or_default();
+        // Where the B4 cutoff stands: a station last worked before it reads as not worked.
+        let b4_since = eng.as_ref().map_or(0, |e| e.b4_since());
         // When each spotted station was last worked — an O(1) lookup per spot into the index
         // `refresh_worked_index` keeps, so the firehose never scans the log.
         let last_worked: std::collections::HashMap<String, u64> = eng
@@ -40936,6 +41045,7 @@ fn read_spots_with(
             class,
             my_call,
             grids,
+            b4_since,
             last_worked,
             worked_here,
             contest_dupes,
@@ -41000,8 +41110,9 @@ fn read_spots_with(
             );
             let (spotter_conts, spotter_entities) =
                 spot_voice_origins(&cs.spotter, &cs.corroborators);
+            let last = last_worked.get(&cs.dx_call).copied();
             let (worked_ago_secs, worked_today_utc) =
-                spot_worked(last_worked.get(&cs.dx_call).copied(), now);
+                spot_worked(last.filter(|&t| t >= b4_since), now);
             let dupe = contest_dupes.as_ref().and_then(|d| d[i]);
             let worked_band = dupe.is_some_and(|d| d.on_band)
                 || propagation::Band::from_mhz(freq)
@@ -63187,7 +63298,7 @@ fn show_startup_failure(reason: &str) {
 ///
 /// Without this a panic in a release build goes to a stderr that `windows_subsystem =
 /// "windows"` has detached — the process dies leaving no trace whatsoever, since the native
-/// crash handler in `main.rs` only fires on ACCESS VIOLATIONS and a Rust panic is not one.
+/// crash handler in `main.rs` only fires on native faults and a Rust panic is not one.
 /// The payload and location are exactly what turns "it just closed" into a bug report.
 fn install_panic_logger() {
     let previous = std::panic::take_hook();
@@ -63294,7 +63405,7 @@ pub fn run() {
     // ── Diagnostic log ───────────────────────────────────────────────────────────────────
     // Opened before anything else can fail, because the failures worth diagnosing are the
     // EARLY ones: the binary is `windows_subsystem = "windows"`, so a startup death produces
-    // no window, no console and (unless it is an access violation) no file — which is exactly
+    // no window, no console and (unless it is a native fault) no file — which is exactly
     // why the 2026-08 Greek-Windows "it will not launch" report arrived with nothing
     // attachable. The milestones below are deliberately coarse: a truncated log whose last
     // line is "settings loaded" says which step never finished, and that alone would have
@@ -66369,6 +66480,9 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         stop_qso_recording,
         set_tx_enabled,
         set_tx_level,
+        set_eme_ftol,
+        set_eme_submode,
+        set_jt65_sync,
         set_msk144_ftol,
         set_msk144_period,
         set_rx_gain,
@@ -66733,13 +66847,87 @@ fn context() -> tauri::Context<tauri::Wry> {
     tauri::generate_context!()
 }
 
+/// How many app handles [`hold_window_count`] holds.
+const WINDOW_HANDLES_HELD: usize = 1_000_000;
+
+/// ⛔ WORKAROUND for a fault in tauri-runtime-wry before 2.13.0. On Windows and Linux every app,
+/// window and webview handle shares ONE plain count of tao's (an `Rc`), yet handles are copied and
+/// dropped on many threads: on a worker thread by each command from a Remote computer, and as each
+/// async command ends. Two at once can lose a count; at zero the event loop's state is freed in use
+/// and Nexus dies, after minutes with a Remote computer connected, the radio perhaps keyed.
+///
+/// So this many handles are held for good, and the lost counts never reach zero. A handle here is
+/// only counts, so nothing is allocated. On macOS the handles hold no such count.
+///
+/// tauri-runtime-wry 2.13.0 keeps the count on the main thread: take this out with it, as
+/// `the_held_handles_go_when_the_library_is_repaired` will say.
+pub(crate) fn hold_window_count<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    if cfg!(target_os = "macos") {
+        return;
+    }
+    for _ in 0..WINDOW_HANDLES_HELD {
+        std::mem::forget(app.clone());
+    }
+}
+
+#[cfg(test)]
+mod window_count_tests {
+    /// Both apps that run commands on worker threads, the station's and client mode's, hold the
+    /// handles first thing in their setup, before a thread of theirs has a handle to copy.
+    /// Source-scanned: the tests' own runtime has no such count to lose.
+    #[test]
+    fn both_apps_hold_the_window_count_from_the_start() {
+        for (app, src, sig) in [
+            ("station", include_str!("lib.rs"), "\nfn build_app("),
+            (
+                "client mode",
+                include_str!("client_mode.rs"),
+                "\npub(crate) fn run(",
+            ),
+        ] {
+            let build = &src[src.find(sig).expect(sig)..];
+            let setup = ".setup(move |app| {";
+            let hook = &build[build.find(setup).expect(setup) + setup.len()..];
+            let first = hook
+                .lines()
+                .map(str::trim)
+                .find(|l| !l.is_empty() && !l.starts_with("//") && !l.starts_with("use "));
+            assert!(
+                first.is_some_and(|l| l.ends_with("hold_window_count(app.handle());")),
+                "{app}: the setup starts with {first:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_held_handles_go_when_the_library_is_repaired() {
+        let lock = include_str!("../Cargo.lock").replace('\r', "");
+        let name = "name = \"tauri-runtime-wry\"\nversion = \"";
+        let locked: Vec<&str> = lock
+            .split(name)
+            .skip(1)
+            .filter_map(|rest| rest.split('"').next())
+            .collect();
+        assert!(!locked.is_empty(), "tauri-runtime-wry is in Cargo.lock");
+        for version in locked {
+            let mut parts = version.split('.').map(|n| n.parse::<u32>().unwrap_or(0));
+            let minor = (parts.next().unwrap_or(0), parts.next().unwrap_or(0));
+            assert!(
+                minor < (2, 13),
+                "tauri-runtime-wry {version} no longer loses counts of its window handles (repaired \
+                 in 2.13.0): take out `hold_window_count`, its two calls and these tests"
+            );
+        }
+    }
+}
+
 /// One attempt at building the Tauri application.
 ///
 /// Split out of [`run`] for exactly one reason: it has to be callable TWICE. `build()` used to
 /// end in `.expect(...)`, one of only two panic sites in `run`, and under
 /// `windows_subsystem = "windows"` a panic there produces nothing at all — no window, no
 /// dialog, no console, no crash file, because the native handler in `main.rs` only fires on
-/// access violations. That is the shape of the 2026-08 Greek-Windows report: the app simply
+/// native faults. That is the shape of the 2026-08 Greek-Windows report: the app simply
 /// does not start, and there is nothing to send.
 ///
 /// Everything the chain MOVES arrives in [`BuildDeps`], which clones, so the caller can hand a
@@ -66809,6 +66997,7 @@ fn build_app(d: BuildDeps) -> tauri::Result<tauri::App> {
             // (`finish_launch`), which swaps the splash for the main window once the logbook is
             // attached.
             use tauri::Manager;
+            hold_window_count(app.handle());
             // Capture the bundled-resource dir FIRST: it is the only handle-derived path
             // the TLE seed loader can use, and the first satellite/Now-Bar poll may arrive
             // the moment setup returns. See RESOURCE_DIR / `tle_seed_path`.
@@ -74280,6 +74469,7 @@ mod tests {
             presence: tempo_app::dto::Presence::Active,
             worked: false,
             worked_band: false,
+            worked_band_earlier: false,
             worked_ago_secs: None,
             worked_today_utc: false,
             country: None,
@@ -74355,6 +74545,7 @@ mod tests {
             presence: tempo_app::dto::Presence::Active,
             worked: true,
             worked_band: false,
+            worked_band_earlier: false,
             worked_ago_secs: None,
             worked_today_utc: false,
             country: None,
@@ -74431,6 +74622,7 @@ mod tests {
             presence: tempo_app::dto::Presence::Active,
             worked: false,
             worked_band: false,
+            worked_band_earlier: false,
             worked_ago_secs: None,
             worked_today_utc: false,
             country: None,
@@ -78722,6 +78914,36 @@ mod tests {
         (seen.into_inner(), gen)
     }
 
+    /// The Moon panel's figures at Greenwich with Arecibo as the DX station, against JPL Horizons
+    /// (DE441) for that moment, 2027-01-01 03:00 UT: the Moon at 124.98°/6.72° and 391271 km there,
+    /// coming nearer at 0.1662266 km/s, and from Arecibo going away or nearer at its own rate. The
+    /// shifts are WSJT-X's arithmetic, on the dial frequency.
+    #[test]
+    fn the_moon_status_carries_the_moonbounce_figures_of_both_ends() {
+        let (greenwich, arecibo) = ((51.4769, 0.0), (18.3442, -66.7528));
+        let now = 1_798_772_400;
+        let m = super::moon_status_dto(greenwich, Some(arecibo), 144.120, now);
+        assert!((m.az_deg - 124.98).abs() < 0.02 && (m.el_deg - 6.72).abs() < 0.02);
+        assert!(
+            (m.self_doppler_hz - 159.8).abs() < 0.5,
+            "{}",
+            m.self_doppler_hz
+        );
+        assert!((m.echo_delay_s - 2.610).abs() < 0.001, "{}", m.echo_delay_s);
+        // It is up: until when, and that is when it goes down.
+        let pass = m.pass.expect("up now");
+        assert!(pass.open_now && pass.start == now);
+        let el = |t| propagation::moon::look(greenwich, t).el_deg;
+        assert!(el(pass.end - 1) >= 0.0 && el(pass.end) < 0.0);
+        let dx = m.dx.expect("a DX grid was given");
+        assert!((dx.doppler_hz - 215.8).abs() < 0.5, "{}", dx.doppler_hz);
+        assert!((dx.el_deg - propagation::moon::look(arecibo, now).el_deg).abs() < 1e-9);
+        // Nobody to work: the own figures alone. The dial is what they are on.
+        let alone = super::moon_status_dto(greenwich, None, 432.360, now);
+        assert_eq!((alone.dx, alone.window), (None, None));
+        assert!((alone.self_doppler_hz - 3.0 * 159.8).abs() < 1.5);
+    }
+
     #[test]
     fn following_the_moon_points_at_it_while_it_is_up_and_holds_while_it_is_down() {
         let _alone = crate::sat_track_alone();
@@ -79258,7 +79480,9 @@ mod tests {
         };
         let numbered = |nth: u64| json!({"page": "a", "nth": nth});
         let cw = |nth: u64| json!({"text": "CQ", "page": "a", "nth": nth});
-        assert!(ask("send_cw", cw(1)).is_ok());
+        // Whether the answer to `send_cw` says the message was taken: the CW screen keeps it if not.
+        let taken = |sent: Result<serde_json::Value, String>| sent.unwrap()["taken"].as_bool();
+        assert_eq!(taken(ask("send_cw", cw(1))), Some(true));
         assert!(keys(), "premise: a send keys");
         for (stop, args) in [
             ("stop_cw", numbered(3)),
@@ -79270,7 +79494,7 @@ mod tests {
         ] {
             let nth = args["nth"].as_u64().unwrap();
             assert!(ask(stop, args).is_ok(), "{stop} is never refused");
-            assert!(ask("send_cw", cw(nth - 1)).is_ok());
+            assert_eq!(taken(ask("send_cw", cw(nth - 1))), Some(false));
             assert!(!keys(), "a send made before {stop} keyed after it");
         }
         assert!(ask("send_cw", cw(8)).is_ok());
@@ -87282,6 +87506,48 @@ mod tests {
         assert!(!k1abc.worked_today_utc);
     }
 
+    /// A station last worked before the B4 cutoff reads as not worked, so no period beside Hide
+    /// worked hides it. That it was worked on this band stays: the needs beside it ask that.
+    #[test]
+    fn a_spot_last_worked_before_the_b4_cutoff_reads_as_not_worked() {
+        use tempo_net::cluster::{ClusterSpot, SpotBuffer};
+        let now = crate::now_unix();
+        let day = 86_400;
+        let mut e = tempo_app::engine::Engine::new("KD9TAW", "EN52", 0);
+        e.log_qso(park_rec("W6OLD", None, now - 9 * day));
+        e.log_qso(park_rec("W6NEW", None, now - 5 * day));
+        let engine: SharedEngine = std::sync::Arc::new(std::sync::Mutex::new(e));
+        let mut buf = SpotBuffer::new(100);
+        for call in ["W6OLD", "W6NEW"] {
+            buf.push(ClusterSpot {
+                spotter: "W3LPL".into(),
+                dx_call: call.into(),
+                freq_khz: 14_025.0,
+                comment: String::new(),
+                time_utc: None,
+                received_unix: 0,
+                corroborators: Vec::new(),
+                rbn: false,
+            });
+        }
+        let spots: crate::SharedSpots = std::sync::Arc::new(std::sync::Mutex::new(buf));
+        let worked = |since: String| {
+            let settings = tempo_app::settings::Settings {
+                b4_since: since,
+                ..engine_lock(&engine).settings().clone()
+            };
+            engine_lock(&engine).apply_settings(settings);
+            let rows = crate::read_spots_with(&spots, &engine, false, &|| None).expect("rows");
+            ["W6OLD", "W6NEW"].map(|call| {
+                let r = rows.iter().find(|r| r.call == call).expect("a row");
+                (r.worked_ago_secs.is_some(), r.worked_band)
+            })
+        };
+        assert_eq!(worked(String::new()), [(true, true), (true, true)]);
+        let week = tempo_core::logbook::lotw_pull_date((now - 7 * day) as u64);
+        assert_eq!(worked(week), [(false, true), (true, true)]);
+    }
+
     /// #752: W1AW/1VT, worked a moment ago, stayed on the Spots board with 7 days picked. The needs
     /// the board is handed name it for the confirmation and nothing else, so its row has to say it
     /// is worked on this band; on a band it was not worked on, it must not.
@@ -88834,7 +89100,8 @@ mod tests {
         let text = "CQ TEST;FA00007000000 DE KD9TAW";
         let now = engine_lock(&engine).remote_transmit_stand_down_generation();
         let sent = ask("send_cw", json!({"text": text, "afar": {"standDown": now}}));
-        assert!(sent.is_ok(), "premise: the start from afar ran: {sent:?}");
+        let sent = sent.expect("premise: the start from afar ran");
+        assert_eq!(sent["taken"], false, "the CW screen there keeps the text");
         key_what_is_queued();
         assert_eq!(
             wire.lock().unwrap().clone(),

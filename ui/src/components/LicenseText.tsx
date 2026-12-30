@@ -4,6 +4,7 @@
 // read as all, and a text that is not there is said (`missing`), never an empty page.
 import { useEffect, useState, type ReactNode } from 'react'
 import { t } from '../i18n'
+import { LICENSE_NAME } from '../legalNotices'
 
 export function LicenseText({ files, missing }: { files: readonly string[]; missing: ReactNode }) {
   const [text, setText] = useState<string | null>(null)
@@ -21,6 +22,15 @@ export function LicenseText({ files, missing }: { files: readonly string[]; miss
   return text !== null
     ? <pre className="licenses-text">{text}</pre>
     : <p className="settings-note" role="status">{failed ? missing : t('settings.licenses.loading')}</p>
+}
+
+// Under assets/: all that the Stations on this network page is served (src-tauri/src/lan_client/origin.rs).
+const LICENSE_FILES = ['assets/COPYING.txt']
+const LICENSE_ONLINE = 'https://www.gnu.org/licenses/gpl-3.0.txt'
+
+/** The GPL, whole. */
+export function License() {
+  return <LicenseText files={LICENSE_FILES} missing={t('about.licenseMissing', { license: LICENSE_NAME, url: LICENSE_ONLINE })} />
 }
 
 const NOTICE_FILES = ['NOTICE.txt', 'THIRD-PARTY.txt', 'rust/THIRD-PARTY.txt']

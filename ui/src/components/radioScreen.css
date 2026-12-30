@@ -1161,6 +1161,8 @@ button.rw-band {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  /* Solid: the canvas under it must not shine through the words. */
+  background: var(--panel);
 }
 .cw-dock-notes:empty {
   display: none;
@@ -1169,6 +1171,7 @@ button.rw-band {
 .radio-dock-stack .cw-dock-notes {
   position: static;
   max-width: none;
+  background: none;
 }
 
 /* ── The large TX meters pane's height in these frames ─────────────────────────────────────── */
