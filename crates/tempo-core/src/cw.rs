@@ -50,7 +50,8 @@ pub struct CwContext<'a> {
 /// The FD tokens are empty outside Field Day, and `{HISNAME}`/`{HISSTATE}` are empty until a
 /// QRZ lookup resolves for the current call — an empty token collapses to nothing (like an
 /// unfilled `{NAME}`). Unknown `{...}` tokens are left as-is so typos are visible rather than
-/// silently dropped. Plain typed text (no tokens) passes through unchanged.
+/// silently dropped. Curly quotes and long dashes, as text pasted from elsewhere has them, become
+/// the plain ones; any other typed text passes through unchanged.
 pub fn expand(template: &str, ctx: &CwContext) -> String {
     let mut out = template.to_string();
     // Order matters only in that {RST} is cut; the rest are literal substitutions. The
@@ -78,6 +79,10 @@ pub fn expand(template: &str, ctx: &CwContext) -> String {
     out = out.replace("{EXCH}", exch.trim());
     // `!` = the worked station's call (the usual contest-macro shorthand).
     out = out.replace('!', ctx.hiscall);
+    out = out
+        .replace(['\u{2018}', '\u{2019}'], "'")
+        .replace(['\u{201C}', '\u{201D}'], "\"")
+        .replace(['\u{2013}', '\u{2014}'], "-");
     // Collapse runs of whitespace a substitution may have left (e.g. empty {NAME}),
     // and trim, so an unfilled token doesn't leave a double space mid-message.
     let collapsed = out.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -86,7 +91,7 @@ pub fn expand(template: &str, ctx: &CwContext) -> String {
 
 /// International Morse for a character (lowercased), as a dit/dah (`.`/`-`) string;
 /// `None` for an unsupported char (skipped when keying). Covers A–Z, 0–9, and the
-/// punctuation a casual op uses (`. , ? / = + - ( ) : ;`).
+/// punctuation a casual op uses (`. , ? / = + - ( ) : ; @ ' "`).
 pub fn morse_code(ch: char) -> Option<&'static str> {
     Some(match ch.to_ascii_lowercase() {
         'a' => ".-",
@@ -137,24 +142,46 @@ pub fn morse_code(ch: char) -> Option<&'static str> {
         ':' => "---...",
         ';' => "-.-.-.",
         '@' => ".--.-.",
+        '\'' => ".----.",
+        '"' => ".-..-.",
         _ => return None,
     })
 }
 
-/// ⛔ THE ONE RULE FOR THE CHARACTERS TEXT MAY HAND A CW KEYER: one with Morse in [`morse_code`]'s
-/// table, and never `;`. The radio's own keyer takes the text inside a CAT command (Hamlib's
+/// ⛔ THE ONE RULE FOR THE CHARACTERS TEXT MAY HAND ANY CW KEYER: one with Morse in [`morse_code`]'s
+/// table, but not `'` and `"`, which not every keyer is known to send ([`sendable_by`]), and never
+/// `;`. The radio's own keyer takes the text inside a CAT command (Hamlib's
 /// `send_morse`: `KY <text>;` to a Kenwood or an Elecraft, `KM1<text>;` to a newer Yaesu), and
 /// those radios end a command at the first `;`: one in the text would end the keyer's command
 /// early, and the radio would read the rest as a command of its own. No control character and
 /// nothing without Morse either; a space is a word gap, not a character. Nexus's CAT keyer
-/// (`tempo_audio::rig::cw_text_refusal`), a message that keyer would key, refused whole before
+/// (`tempo_audio::rig::Rig::cw_text_refusal`), a message that keyer would key, refused whole before
 /// anything keys (`Engine::send_cw`), a TCI program's CW and the callbook's name and state
 /// ([`sendable_text`]) all keep to this one rule, so they cannot drift apart.
 pub fn sendable(ch: char) -> bool {
-    ch != ';' && morse_code(ch).is_some()
+    !matches!(ch, ';' | '\'' | '"') && morse_code(ch).is_some()
 }
 
-/// Why the radio's own keyer is never handed `c`, a character [`sendable`] refuses, in the CW
+/// The Hamlib models whose own manual lists `'` among the characters the radio's keyer takes: Icom's
+/// command 17 table (IC-7300, IC-9700, IC-905, IC-7300MK2) and Kenwood's `KY` table (TS-590S,
+/// TS-590SG, TS-990S, TS-890S). Those tables list `"` too, but no radio's keyer is handed one:
+/// rigctld takes a `"` that starts a word, and the last one after it, as marks round its own
+/// argument, and leaves them out with nothing said.
+const KEYER_TAKES_APOSTROPHE: &[u32] = &[3073, 3081, 3090, 3094, 2031, 2037, 2039, 2041];
+
+/// [`sendable`] for the own keyer of the radio with this Hamlib model number: `'` too where its
+/// manual lists it.
+pub fn sendable_by(rig_model: u32, ch: char) -> bool {
+    sendable(ch) || (ch == '\'' && KEYER_TAKES_APOSTROPHE.contains(&rig_model))
+}
+
+/// Whether a WinKeyer is handed `ch`. Its data sheet (WinKeyer 3.1 IC, Rev 1.3, p. 17) keys `'` as WG
+/// and `"` as RR run together, which are their Morse.
+pub fn winkeyer_sends(ch: char) -> bool {
+    ch.is_ascii_alphanumeric() || " /?.,=+-'\"".contains(ch)
+}
+
+/// Why the radio's own keyer is not handed `c`, a character [`sendable_by`] refuses, in the CW
 /// screen's words: the one sentence the CAT keyer's own check and a message refused whole before
 /// anything keys both say.
 pub fn keyer_refusal(c: char) -> String {
@@ -162,6 +189,11 @@ pub fn keyer_refusal(c: char) -> String {
         "CW not sent: \";\" is never handed to the radio's own keyer, because Kenwood, Yaesu and \
          Elecraft radios read it as the end of a command. Take it out of the message."
             .to_string()
+    } else if matches!(c, '\'' | '"') {
+        format!(
+            "CW not sent: Nexus does not send {c} with this radio's own keyer. Take it out of the \
+             message, or pick another keyer."
+        )
     } else {
         let shown = if c.is_control() {
             c.escape_default().to_string()
@@ -485,6 +517,18 @@ mod tests {
         assert_eq!(expand("! DE {MYCALL} NAME {NAME} K", &c), "DE W9XYZ NAME K");
     }
 
+    /// Text pasted from a mail or a page has curly quotes and long dashes: the plain ones are keyed.
+    #[test]
+    fn curly_quotes_and_long_dashes_become_the_plain_ones() {
+        assert_eq!(
+            expand(
+                "I\u{2019}M \u{2018}OK\u{2019} \u{201C}73\u{201D} A\u{2013}B \u{2014} K",
+                &ctx()
+            ),
+            "I'M 'OK' \"73\" A-B - K"
+        );
+    }
+
     #[test]
     fn plain_text_passes_through() {
         let c = ctx();
@@ -499,6 +543,8 @@ mod tests {
         assert_eq!(morse_code('?'), Some("..--.."));
         assert_eq!(morse_code(' '), None); // spaces are word gaps, not a glyph
         assert_eq!(morse_code('#'), None);
+        assert_eq!(morse_code('\''), Some(".----."));
+        assert_eq!(morse_code('"'), Some(".-..-."));
     }
 
     /// ⛔ WHAT TEXT MAY HAND A KEYER, BY VALUE: the letters in either case, the digits and
@@ -516,6 +562,13 @@ mod tests {
             sendable_below_256,
             "()+,-./0123456789:=?@ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
         );
+        // `'` and `"` have Morse; a radio's keyer gets `'` where its manual lists it, and no `"`.
+        for c in ['\'', '"'] {
+            assert!(morse_code(c).is_some() && !sendable(c), "{c}");
+            assert_eq!(sendable_by(3073, c), c == '\'', "IC-7300: {c}");
+            assert!(!sendable_by(1042, c), "an FTDX10's manual lists no {c}");
+        }
+        assert!(!sendable_by(3073, ';') && sendable_by(1042, 'A'), "CONTROL");
         // A line separator, a dotless i, the Kelvin sign, a full-width A, 0 and `;`.
         for c in [
             '\u{2028}', '\u{131}', '\u{212A}', '\u{FF21}', '\u{FF10}', '\u{FF1B}',

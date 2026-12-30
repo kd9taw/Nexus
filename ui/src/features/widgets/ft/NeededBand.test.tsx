@@ -79,6 +79,8 @@ describe('the join', () => {
   it('an activity label is never a need, and a confirmation alone on a station worked on this band is none', () => {
     const got = calls(input([st('A1'), st('B2', { workedBand: true }), st('C3')], [alert('A1', ['Dxped', 'Pota']), alert('B2', ['Confirm']), alert('C3', ['Confirm'])]))
     expect(got).toEqual(['C3'])
+    // Worked on this band only before the B4 cutoff: the mark is gone, the need rule is not.
+    expect(calls(input([st('B2', { workedBandEarlier: true })], [alert('B2', ['Confirm'])]))).toEqual([])
   })
 
   it('a station heard before the recency window, or put away, is not listed', () => {

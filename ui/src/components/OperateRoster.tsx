@@ -311,7 +311,7 @@ export function OperateRoster({
         // the first contact on this band is already waiting on (#350) — and a station on the
         // watch list, which counts the way a new park does, worked or not (maintainer,
         // 2026-09-23: "always show it").
-        stillNeeded: (need != null && !confirmOnlyOnWorkedBand(needAll, s.workedBand)) || watch != null,
+        stillNeeded: (need != null && !confirmOnlyOnWorkedBand(needAll, s.workedBand || s.workedBandEarlier)) || watch != null,
         needRank: chaseRank(alerts, need),
         distKm: me && ll ? haversineKm(me, ll) : Infinity,
         // Sorts on the SAME number the Brg cell prints, centroid fallback included.

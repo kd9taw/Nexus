@@ -35,6 +35,7 @@ const decodeState = {
   sent: [] as string[],
   keyerError: null as string | null,
   paddleTookOver: false,
+  leftOut: '',
   candidates: [] as { call: string; best: boolean }[],
   state: 'listening',
   headline: '',
@@ -104,6 +105,7 @@ beforeEach(() => {
   decodeState.sent = []
   decodeState.keyerError = null
   decodeState.paddleTookOver = false
+  decodeState.leftOut = ''
   settingsState.rigModel = 0
   unprovenModels = []
   globalThis.ResizeObserver = class {
@@ -686,6 +688,22 @@ describe('the cockpit says when the paddle took over', () => {
   it('is absent when the paddle did not take over', async () => {
     await renderCockpit()
     expect(info()).toBeNull()
+  })
+})
+
+/** Nothing typed is left out in silence: the characters the keyer does not send are named. */
+describe('the cockpit names the characters the keyer left out', () => {
+  it('as a notice in the catalog words, a shell child of the sanctioned kind; none when none were', async () => {
+    decodeState.leftOut = '&É'
+    await renderCockpit()
+    const el = document.querySelector('.cw-keyer-warn')!
+    expect(el.textContent).toBe('Left out of your message: & É — Nexus does not send that with this CW keyer.')
+    expect(el.getAttribute('role')).toBe('status')
+    expect(el.parentElement!.matches('main.layout.single.cw-cockpit'), 'not a shell child').toBe(true)
+    cleanup()
+    decodeState.leftOut = ''
+    await renderCockpit()
+    expect(document.querySelector('.cw-keyer-warn')).toBeNull()
   })
 })
 

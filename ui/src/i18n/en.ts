@@ -11594,6 +11594,12 @@ export const EN = {
   'settings.b4.matchMode.label': 'Match mode too',
   'settings.b4.matchMode.hint':
     'Off (the default, and WSJT-X’s): working a station on 40m marks them B4-on-band for 40m in every mode, and the log strip’s Dupe badge counts any mode on the band. On: 40m FT8 and 40m phone are separate contacts — the solid B4 chip and the Dupe badge require the mode to match as well. The hollow B4 chip (worked anywhere) is unaffected either way.',
+  'settings.b4.since.label': 'B4 counts from',
+  'settings.b4.since.all': 'All time',
+  'settings.b4.since.year': 'This year (UTC)',
+  'settings.b4.since.date': 'From a date (UTC)',
+  'settings.b4.since.hint':
+    'A station you last worked before this has no B4 mark, and Hide worked and −B4 leave it on screen. This year starts on January 1 at 00:00 UTC and turns over by itself. Match mode too still applies. For the marks only: your log, awards, what you still need, the Dupe badge, contest dupes and everything Nexus sends go by all your contacts, and the setting rests while a contest is open.',
 
   // ── Settings ▸ Services ▸ Integrations & Feeds ─────────────────────────
   // ⚠️ Everything this section names on the wire is invariant and stays in the panel: the
@@ -15276,6 +15282,7 @@ export const EN = {
   'cw.record.off.title': 'Record the received audio to a WAV in the recordings folder',
   'cw.record.on.title': 'Recording — click to stop recording this QSO',
   'cw.paddleTookOver': 'Your paddle took over: Nexus stopped its message.',
+  'cw.leftOut': 'Left out of your message: {{chars}} — Nexus does not send that with this CW keyer.',
   'cw.record.startFailed': 'Could not start recording',
   'cw.record.stopFailed': 'Could not stop recording',
 

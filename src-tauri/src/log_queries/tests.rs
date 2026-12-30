@@ -295,7 +295,11 @@ fn reference_answer(
                 .map(|(c, s)| (c, serde_json::to_value(s).expect("json")))
                 .collect(),
         ),
-        "workedCalls" => json!(reference::worked_calls(log, &calls())),
+        "workedCalls" => json!(reference::worked_calls(
+            log,
+            &calls(),
+            q["since"].as_u64().unwrap_or(0)
+        )),
         "workedGrids" => json!(reference::fold(log, WorkedGrids::default())),
         "gridPoints" => json!(reference::fold(
             log,
@@ -433,7 +437,7 @@ fn every_golden_answer_on_both_homes_of_the_log() {
             assert_eq!(&normalise(q, got), want, "{home}: {q}");
             answered += 1;
         }
-        assert_eq!(answered, 80, "{home}: every question in the golden file");
+        assert_eq!(answered, 81, "{home}: every question in the golden file");
     }
 }
 
@@ -1847,7 +1851,7 @@ fn calls_the_folds_disagree_on_are_answered_as_the_ui_answers() {
         );
         assert_eq!(
             worked,
-            json!(reference::worked_calls(&held, &asked)),
+            json!(reference::worked_calls(&held, &asked, 0)),
             "{home}"
         );
         for call in &asked {
@@ -2033,18 +2037,24 @@ fn assert_parity(seed: u64, step: &str, engine: &SharedEngine, queries: &LogQuer
             .collect::<Vec<_>>());
         assert_eq!(got, expected, "{}", at(&format!("callHistory {call:?}")));
     }
-    let worked = ask(
-        queries,
-        engine,
-        json!({"kind": "workedCalls", "calls": calls}),
-        &resolve,
-    );
-    assert_eq!(
-        worked,
-        json!(reference::worked_calls(&held, &calls)),
-        "{}",
-        at("workedCalls")
-    );
+    // All time, from the middle of the log's contacts on, and from after the last of them.
+    let mut whens: Vec<u64> = held.iter().map(|r| r.when_unix).collect();
+    whens.sort_unstable();
+    let middle = whens.get(whens.len() / 2).copied().unwrap_or(1);
+    for since in [0, middle, u64::from(u32::MAX)] {
+        let worked = ask(
+            queries,
+            engine,
+            json!({"kind": "workedCalls", "calls": calls, "since": since}),
+            &resolve,
+        );
+        assert_eq!(
+            worked,
+            json!(reference::worked_calls(&held, &calls, since)),
+            "{}",
+            at(&format!("workedCalls since {since}"))
+        );
+    }
     let summary = ask(
         queries,
         engine,

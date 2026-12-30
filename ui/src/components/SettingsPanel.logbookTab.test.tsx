@@ -10,6 +10,7 @@ import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-li
 import { pageRow } from './settingsPages.testkit'
 import { keepsWhatItIsSent, saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
+import { SettingsB4Since } from './SettingsB4Since'
 import { openService } from './serviceLine.testkit'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
@@ -224,5 +225,32 @@ describe('each moved control reads and writes the same setting', () => {
     fireEvent.change(age, { target: { value: '200' } })
     const s = await saved()
     expect([s.b4MatchMode, s.lotwMaxAgeDays]).toEqual([false, 200])
+  })
+
+  it('how far back B4 counts: all time, this year, or a whole UTC date', async () => {
+    keepsWhatItIsSent(api)
+    await openTab('Logbook')
+    const b4 = section('connections-b4')
+    const since = b4.getByRole('combobox', { name: 'B4 counts from' }) as HTMLSelectElement
+    const date = () => b4.queryByRole('textbox', { name: 'From a date (UTC)' }) as HTMLInputElement | null
+    expect(since.value, 'all time unless chosen').toBe('')
+    expect(date()).toBeNull()
+    fireEvent.change(since, { target: { value: 'date' } })
+    expect(date()!.value, 'January 1 of this year, UTC').toBe(`${new Date().getUTCFullYear()}-01-01`)
+    // Half a date is not stored, and leaving the box puts the stored day back.
+    fireEvent.change(date()!, { target: { value: '2026-12-31' } })
+    fireEvent.change(date()!, { target: { value: '2026-1' } })
+    expect([date()!.value, date()!.getAttribute('aria-invalid')]).toEqual(['2026-1', 'true'])
+    fireEvent.blur(date()!)
+    expect([date()!.value, date()!.getAttribute('aria-invalid')]).toEqual(['2026-12-31', 'false'])
+    expect((await saved()).b4Since).toBe('2026-12-31')
+    fireEvent.change(since, { target: { value: 'year' } })
+    expect(date()).toBeNull()
+    expect((await saved()).b4Since).toBe('year')
+  })
+
+  it('a damaged B4 cutoff reads as all time, as the station reads it', async () => {
+    render(<SettingsB4Since value="2026-02-30" onChange={() => {}} />)
+    expect((screen.getByRole('combobox') as HTMLSelectElement).value).toBe('')
   })
 })

@@ -170,6 +170,7 @@ export const SETTING_PLACES: Record<keyof Settings, Place | 'yours' | 'kept'> = 
   nativeScope: at('rig-advanced', 'settings.rigControl.waterfallSource.label'),
   txAudioSource: 'yours',
   b4MatchMode: at('connections-b4', 'settings.b4.matchMode.label'),
+  b4Since: at('connections-b4', 'settings.b4.since.label', { year: 'settings.b4.since.year' }),
   dataModesPlainSsb: 'yours',
   sstvHoldDataSubmode: 'yours',
   aprsDataFm: 'yours',

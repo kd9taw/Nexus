@@ -33403,6 +33403,9 @@ struct CwDecodeResult {
     /// The operator's own paddle took over from Nexus's CW and the rest of the message was dropped
     /// (Nexus's Flex client): an information line, not a warning, until the next send.
     paddle_took_over: bool,
+    /// The characters the keyer left out of the last message, each once, or empty: an information
+    /// line until the next send (`Engine::cw_left_out`).
+    left_out: String,
     /// Ranked worked-station callsign candidates from the decode (click to confirm).
     candidates: Vec<CwCandidateDto>,
     /// The RST they sent us, read from the decode (e.g. "599"), else null.
@@ -33472,6 +33475,7 @@ fn read_cw_state(eng: &tempo_app::engine::Engine) -> CwDecodeResult {
         sent,
         keyer_error: eng.cw_keyer_error(),
         paddle_took_over: eng.cw_paddle_took_over(),
+        left_out: eng.cw_left_out().to_string(),
         candidates: assist
             .candidates
             .into_iter()
@@ -37510,13 +37514,23 @@ fn work_spot_split_offset(
         .find_map(|cs| cs.split_offset_khz())
 }
 
+/// [`send_cw`]'s answer: the snapshot, and whether the message was taken, so the CW screen keeps
+/// text that was not.
+#[derive(serde::Serialize)]
+struct CwSent {
+    #[serde(flatten)]
+    snapshot: AppSnapshot,
+    taken: bool,
+}
+
 /// Queue CW to transmit (CAT keyer path). `text` is an F-key macro template or literal
 /// type-ahead; the engine expands it (mycall/name/grid + the worked call + a 599 report)
 /// and the radio loop keys it via the rig. Operator-initiated; respects Monitor. `afar`: as
 /// [`set_tx_enabled`]'s. `reply`: the message answers a station, so CW speed match may key it
 /// at that station's speed (`Engine::send_cw_as`); absent is not an answer. `page` and `nth`
 /// number the page's transmit calls: a send made before an Esc, Stop TX or TX Off the engine has
-/// already heard is dropped, as a send refused for TX off is (`Engine::stopped_since`).
+/// already heard is dropped, as a send refused for TX off is (`Engine::stopped_since`). A send
+/// dropped or refused answers `taken` false ([`CwSent`]).
 #[tauri::command(async)]
 fn send_cw(
     state: State<'_, SharedEngine>,
@@ -37525,16 +37539,22 @@ fn send_cw(
     afar: Option<command_dispatch::Afar>,
     page: Option<String>,
     nth: Option<u64>,
-) -> Result<AppSnapshot, String> {
+) -> Result<CwSent, String> {
     let mut eng = engine_lock(&state);
     command_dispatch::still_bound(&eng, afar.as_ref())?;
     if eng.stopped_since(page.as_deref(), nth, &CW_STOPS) {
         tempo_core::applog::info("tx", "CW not keyed: stopped after it was sent (dropped)");
-        return Ok(eng.snapshot());
+        return Ok(CwSent {
+            snapshot: eng.snapshot(),
+            taken: false,
+        });
     }
-    eng.send_cw_as(&text, reply == Some(true));
+    let taken = eng.send_cw_as(&text, reply == Some(true));
     command_dispatch::started_from_afar(&mut eng, afar.as_ref());
-    Ok(eng.snapshot())
+    Ok(CwSent {
+        snapshot: eng.snapshot(),
+        taken,
+    })
 }
 
 /// Queue CW for Enter Sends Message: `Engine::send_cw_armed`, which never turns TX on and asks
@@ -40645,8 +40665,9 @@ struct SpotRow {
     beacon: Option<propagation::beacons::BeaconKind>,
     /// Seconds since the operator's most recent QSO with this station, on ANY band or mode,
     /// matched on the base call (`W6A/P` in the log answers for `W6A` on a spot). `None` when the
-    /// log holds no contact with it. A FLAG, NOT A FILTER, for the reason `spotter_local` gives:
-    /// the panel decides what "worked recently" hides, and counts what it hides.
+    /// log holds no contact with it since the B4 cutoff (`tempo_app::engine::Engine::b4_since`).
+    /// A FLAG, NOT A FILTER, for the reason `spotter_local` gives: the panel decides what "worked
+    /// recently" hides, and counts what it hides.
     worked_ago_secs: Option<i64>,
     /// That contact fell on today's UTC day — since 0000Z on the STATION clock, the panel's
     /// default window. Decided here from unix seconds rather than by a browser, so a Remote
@@ -40910,6 +40931,7 @@ fn read_spots_with(
         class,
         my_call,
         roster_grids,
+        b4_since,
         last_worked,
         worked_here,
         contest_dupes,
@@ -40944,6 +40966,8 @@ fn read_spots_with(
                     .collect()
             })
             .unwrap_or_default();
+        // Where the B4 cutoff stands: a station last worked before it reads as not worked.
+        let b4_since = eng.as_ref().map_or(0, |e| e.b4_since());
         // When each spotted station was last worked — an O(1) lookup per spot into the index
         // `refresh_worked_index` keeps, so the firehose never scans the log.
         let last_worked: std::collections::HashMap<String, u64> = eng
@@ -41004,6 +41028,7 @@ fn read_spots_with(
             class,
             my_call,
             grids,
+            b4_since,
             last_worked,
             worked_here,
             contest_dupes,
@@ -41068,8 +41093,9 @@ fn read_spots_with(
             );
             let (spotter_conts, spotter_entities) =
                 spot_voice_origins(&cs.spotter, &cs.corroborators);
+            let last = last_worked.get(&cs.dx_call).copied();
             let (worked_ago_secs, worked_today_utc) =
-                spot_worked(last_worked.get(&cs.dx_call).copied(), now);
+                spot_worked(last.filter(|&t| t >= b4_since), now);
             let dupe = contest_dupes.as_ref().and_then(|d| d[i]);
             let worked_band = dupe.is_some_and(|d| d.on_band)
                 || propagation::Band::from_mhz(freq)
@@ -74423,6 +74449,7 @@ mod tests {
             presence: tempo_app::dto::Presence::Active,
             worked: false,
             worked_band: false,
+            worked_band_earlier: false,
             worked_ago_secs: None,
             worked_today_utc: false,
             country: None,
@@ -74498,6 +74525,7 @@ mod tests {
             presence: tempo_app::dto::Presence::Active,
             worked: true,
             worked_band: false,
+            worked_band_earlier: false,
             worked_ago_secs: None,
             worked_today_utc: false,
             country: None,
@@ -74574,6 +74602,7 @@ mod tests {
             presence: tempo_app::dto::Presence::Active,
             worked: false,
             worked_band: false,
+            worked_band_earlier: false,
             worked_ago_secs: None,
             worked_today_utc: false,
             country: None,
@@ -79452,7 +79481,9 @@ mod tests {
         };
         let numbered = |nth: u64| json!({"page": "a", "nth": nth});
         let cw = |nth: u64| json!({"text": "CQ", "page": "a", "nth": nth});
-        assert!(ask("send_cw", cw(1)).is_ok());
+        // Whether the answer to `send_cw` says the message was taken: the CW screen keeps it if not.
+        let taken = |sent: Result<serde_json::Value, String>| sent.unwrap()["taken"].as_bool();
+        assert_eq!(taken(ask("send_cw", cw(1))), Some(true));
         assert!(keys(), "premise: a send keys");
         for (stop, args) in [
             ("stop_cw", numbered(3)),
@@ -79464,7 +79495,7 @@ mod tests {
         ] {
             let nth = args["nth"].as_u64().unwrap();
             assert!(ask(stop, args).is_ok(), "{stop} is never refused");
-            assert!(ask("send_cw", cw(nth - 1)).is_ok());
+            assert_eq!(taken(ask("send_cw", cw(nth - 1))), Some(false));
             assert!(!keys(), "a send made before {stop} keyed after it");
         }
         assert!(ask("send_cw", cw(8)).is_ok());
@@ -87476,6 +87507,48 @@ mod tests {
         assert!(!k1abc.worked_today_utc);
     }
 
+    /// A station last worked before the B4 cutoff reads as not worked, so no period beside Hide
+    /// worked hides it. That it was worked on this band stays: the needs beside it ask that.
+    #[test]
+    fn a_spot_last_worked_before_the_b4_cutoff_reads_as_not_worked() {
+        use tempo_net::cluster::{ClusterSpot, SpotBuffer};
+        let now = crate::now_unix();
+        let day = 86_400;
+        let mut e = tempo_app::engine::Engine::new("KD9TAW", "EN52", 0);
+        e.log_qso(park_rec("W6OLD", None, now - 9 * day));
+        e.log_qso(park_rec("W6NEW", None, now - 5 * day));
+        let engine: SharedEngine = std::sync::Arc::new(std::sync::Mutex::new(e));
+        let mut buf = SpotBuffer::new(100);
+        for call in ["W6OLD", "W6NEW"] {
+            buf.push(ClusterSpot {
+                spotter: "W3LPL".into(),
+                dx_call: call.into(),
+                freq_khz: 14_025.0,
+                comment: String::new(),
+                time_utc: None,
+                received_unix: 0,
+                corroborators: Vec::new(),
+                rbn: false,
+            });
+        }
+        let spots: crate::SharedSpots = std::sync::Arc::new(std::sync::Mutex::new(buf));
+        let worked = |since: String| {
+            let settings = tempo_app::settings::Settings {
+                b4_since: since,
+                ..engine_lock(&engine).settings().clone()
+            };
+            engine_lock(&engine).apply_settings(settings);
+            let rows = crate::read_spots_with(&spots, &engine, false, &|| None).expect("rows");
+            ["W6OLD", "W6NEW"].map(|call| {
+                let r = rows.iter().find(|r| r.call == call).expect("a row");
+                (r.worked_ago_secs.is_some(), r.worked_band)
+            })
+        };
+        assert_eq!(worked(String::new()), [(true, true), (true, true)]);
+        let week = tempo_core::logbook::lotw_pull_date((now - 7 * day) as u64);
+        assert_eq!(worked(week), [(false, true), (true, true)]);
+    }
+
     /// #752: W1AW/1VT, worked a moment ago, stayed on the Spots board with 7 days picked. The needs
     /// the board is handed name it for the confirmation and nothing else, so its row has to say it
     /// is worked on this band; on a band it was not worked on, it must not.
@@ -89028,7 +89101,8 @@ mod tests {
         let text = "CQ TEST;FA00007000000 DE KD9TAW";
         let now = engine_lock(&engine).remote_transmit_stand_down_generation();
         let sent = ask("send_cw", json!({"text": text, "afar": {"standDown": now}}));
-        assert!(sent.is_ok(), "premise: the start from afar ran: {sent:?}");
+        let sent = sent.expect("premise: the start from afar ran");
+        assert_eq!(sent["taken"], false, "the CW screen there keeps the text");
         key_what_is_queued();
         assert_eq!(
             wire.lock().unwrap().clone(),
