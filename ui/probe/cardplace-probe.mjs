@@ -390,6 +390,11 @@ async function cutOff(p) {
   return out
 }
 
+/** The wheel over the panels above Stations, until its column is at the end. */
+async function toEnd(p) {
+  for (let i = 0; i < 12; i++) { const over = await p.cp('above()'); if (!over.length) break; await p.wheel(over[i % over.length], 600); await sleep(300) }
+}
+
 /** THE STATIONS PANEL IS IN REACH, on an open page: at both sizes, both text sizes, its own height and its least.
  *  `whole`: with a station heard, one picked and a double-click besides. */
 async function stationsReach(p, tag, whole) {
@@ -403,7 +408,7 @@ async function stationsReach(p, tag, whole) {
       if (${low}) { const s = document.createElement('style'); s.id = 'low'; s.textContent = '[data-widget="stations"] { flex: 0 0 112px !important; min-height: 0 !important }'; document.head.appendChild(s) } return 1 })()`)
     await sleep(600)
     await p.reset()
-    for (let i = 0; i < 12; i++) { const over = await p.cp('above()'); if (!over.length) break; await p.wheel(over[i % over.length], 600); await sleep(300) }
+    await toEnd(p)
     if ((await p.cp('above()')).length) red(`${at}: the wheel over the panels above it never brought its column to the end`)
     const round0 = await p.cp('round()')
     const tx0 = await p.cp('tx()')
@@ -491,9 +496,15 @@ try {
       if (!p.ok) red('ownstations: the board never drew')
       else {
         await stationsReach(p, 'ownstations', true)
-        // The control: the panel cutting what it cannot show, as it did, must be caught.
+        // The control: the panel cutting what it cannot show, as it did, must be caught. At its own height and scrolled to,
+        // so that without the fault nothing is missed.
         await p.resize(FLOOR)
-        await p.evaluate(`(() => { const s = document.createElement('style'); s.textContent = '.board-pane > .station-list { overflow: hidden !important }'; document.head.appendChild(s); return 1 })()`)
+        await p.evaluate(`(document.getElementById('low')?.remove(), 1)`)
+        await sleep(600)
+        await toEnd(p)
+        const whole = await cutOff(p)
+        if (whole.length) red(`control: before the Stations panel is cut, out of reach: ${whole.join(', ')}`)
+        await p.evaluate(`(() => { const s = document.createElement('style'); s.textContent = '.cockpit-stations-box > .station-list { overflow: hidden !important }'; document.head.appendChild(s); return 1 })()`)
         await sleep(400)
         const cut = await cutOff(p)
         console.log(`control, Stations cutting what it cannot show: ${cut[0] ?? 'nothing missed'}`)
