@@ -5882,6 +5882,8 @@ export const ZH_HANT: PartialCatalog = {
   "contest.esm.stopped.logged": "{{step}} 已停止。{{call}} 已記錄。連按兩次 Ctrl+D 可移除。",
   "contest.esm.stopped.again": "{{step}} 已停止，視為未傳送：下一次Enter會重新傳送它。",
   "contest.esm.switch.failed": "「Enter傳送訊息」未儲存，開關仍保持原狀。",
+  "sat.health.receiveOnly.label": "僅接收",
+  "sat.health.receiveOnly.title": "氣象衛星，僅接收：它在 137 MHz 上發送影像，沒有可供發射的上行。Nexus 不解碼這些影像。",
   "sat.health.silent.label": "靜默",
   "sat.health.silent.title": "在軌，但目錄未列出任何在用的業餘發射機 — 過境幾何是真實的，但上面沒有可通聯的東西。",
   "sat.health.dead.label": "已失效",

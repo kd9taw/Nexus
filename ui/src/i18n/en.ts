@@ -7417,6 +7417,9 @@ export const EN = {
 
   // What a bird's catalog record says about it (features/satHealth.ts) — one chip, rendered
   // by every surface that names a bird. SatNOGS is the database's own name.
+  'sat.health.receiveOnly.label': 'receive only',
+  'sat.health.receiveOnly.title':
+    'Weather satellite, receive only: it sends pictures on 137 MHz and there is nothing on it to transmit to. Nexus does not decode these pictures.',
   'sat.health.silent.label': 'silent',
   'sat.health.silent.title':
     'In orbit, but the catalog lists no live amateur transmitter — the pass geometry is real, there is nothing to work on it.',

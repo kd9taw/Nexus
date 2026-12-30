@@ -7556,6 +7556,8 @@ export const ES: PartialCatalog = {
   "sat.health.preLaunch.title": "SatNOGS tiene este satélite registrado pero aún no desplegado — no hay nada que trabajar hasta que se lance.",
   "sat.health.reentered.label": "reentrado",
   "sat.health.reentered.title": "SatNOGS informa de que este satélite ha reentrado — ya no existe. Cualquier pasada que se muestre está modelada con los últimos elementos en ficha.",
+  "sat.health.receiveOnly.label": "solo recepción",
+  "sat.health.receiveOnly.title": "Satélite meteorológico, solo recepción: envía imágenes en 137 MHz y no hay nada en él hacia lo que transmitir. Nexus no decodifica estas imágenes.",
   "sat.health.silent.label": "en silencio",
   "sat.health.silent.title": "En órbita, pero el catálogo no lista ningún transmisor de aficionado activo — la geometría de la pasada es real, pero no hay nada que trabajar en él.",
   "sat.health.staleElements.label": "elementos caducados",

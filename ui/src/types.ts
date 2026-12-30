@@ -872,6 +872,9 @@ export interface SatView {
      * pre-classification behaviour, never to a guessed class. An EMPTY array
      * is a different answer: classified, with nothing live to work. */
     classes?: string[] | null
+    /** A satellite that only sends: a weather satellite with pictures on 137 MHz. `amateur` is
+     * false and `classes` empty beside it. Absent otherwise. */
+    receiveOnly?: boolean
   }[]
   /** Sorted by AOS; geometry only — no transponder/workability claim. */
   passes: SatPass[]

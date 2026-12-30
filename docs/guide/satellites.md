@@ -571,6 +571,27 @@ The list is rebuilt every six hours by the project's mirror, so **a bird going o
 — no app
 update needed.
 
+#### Weather satellites that send pictures (receive only)
+
+The list also has the weather satellites that send pictures on 137 MHz, marked
+**receive only**. They come in by a rule, not by a list of names: SatNOGS has a
+working picture transmitter (LRPT or APT) for the satellite between 137 and
+138 MHz, and CelesTrak lists the satellite as operational. In December 2026 that
+is Meteor-M2 3 and Meteor-M2 4. When the data changes, the list follows, so one
+that stops leaves the list, also when you had starred it.
+
+- **You get their passes, track and Doppler on receive**, as for any bird: open
+  one and pick a downlink under **Transponder**. A radio that cannot tune
+  137 MHz is not sent there, and Nexus says so.
+- **There is nothing on them to transmit to.** Picking one sets no uplink, no
+  SPLIT and no tone, and takes off the uplink of the bird you had before.
+- **Nexus does not decode the pictures.** That takes a receiver and a program
+  made for them.
+- **They stay out of your way.** They are never offered as the next pass, in
+  **Other birds overhead** or in the pass lists, and Nexus never stars one for
+  you. Star one yourself, and its passes are in your schedule and can carry an
+  alarm.
+
 #### Four separate facts, and none of them is "you can work it"
 
 A bird's row can carry up to four different claims, and they answer different

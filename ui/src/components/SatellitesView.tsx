@@ -2761,6 +2761,7 @@ export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLog
         norad: b.norad ?? null,
         status: b.status ?? null,
         amateur: b.amateur,
+        receiveOnly: b.receiveOnly,
         // How high it is RIGHT NOW (the subpoint's height), which is how an
         // operator tells a ten-minute LEO screamer from a bird loitering near
         // apogee before ever opening it. Null for the excluded rows below —
@@ -2784,6 +2785,7 @@ export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLog
         // the catalog does not know the bird is "not asked", which satHealth
         // must never read as "no transmitters".
         amateur: e.amateur ?? undefined,
+        receiveOnly: undefined,
         altKm: null,
         reason: e.reason,
       })
@@ -2929,6 +2931,10 @@ export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLog
   // the operator switched correction off (or mapped their one VFO to the
   // uplink), so saying nothing here would leave a live control looking dead.
   const dopplerLive = dopplerOn && vfoMap !== 'uplink-only'
+
+  // The bird on screen is a weather satellite: said in the open under Transponder, not only on a chip.
+  const detailReceiveOnly =
+    view?.birds.some((b) => b.receiveOnly && detail != null && b.norad === detail.norad) ?? false
 
   // Auto-track status, but only when it belongs to the bird on screen — a badge
   // for a different bird must never decorate this one's sky dome.
@@ -4057,6 +4063,11 @@ export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLog
         </div>
         <div className="sats-radio-cell">
           <h2 className="sats-radio-title">{t('sat.transponder.head')}</h2>
+          {detailReceiveOnly && (
+            <div className="sat-tp-state" data-testid="sat-receive-only">
+              {t('sat.health.receiveOnly.title')}
+            </div>
+          )}
           {detail != null && detail.transmitters.length > 0 ? (
             <>
               {/* THE TRANSPONDER CHOOSER — the most consequential control in
@@ -4519,7 +4530,7 @@ export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLog
             // What the CATALOG said (dead / re-entered / alive-but-silent),
             // and — for a ★ bird with no row of its own — why it could not
             // be placed. Both can be true at once; both are shown.
-            const health = satBirdHealth(b.status, b.amateur)
+            const health = satBirdHealth(b.status, b.amateur, b.receiveOnly)
             const gap = b.reason == null ? null : satExcludedHealth(b.reason)
             return (
               <li

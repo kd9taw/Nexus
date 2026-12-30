@@ -6,6 +6,7 @@
 import { disarmSatAlarm } from './satAlarm'
 import { surfaceGet, surfaceHasOwn, surfaceSet } from './windowScope'
 import { durableGet, durableSet } from './durableStore'
+import type { SatPass, SatView } from '../types'
 
 const KEY = 'nexus.sats.chasing'
 const NORAD_KEY = 'nexus.sats.chasingNorad'
@@ -163,6 +164,13 @@ export function isSatChased(
 ): boolean {
   if (typeof norad === 'number' && keys.norads.has(norad)) return true
   return keys.names.has(name.toUpperCase())
+}
+
+/** The passes a planning surface offers: every bird's, but a weather satellite's (receive only) only
+ * once it is a ★. Someone who never asked for them is not shown them as the next pass. */
+export function passesToOffer(view: SatView, keys: SatChaseKeys): SatPass[] {
+  const sending = new Set((view.birds ?? []).filter((b) => b.receiveOnly).map((b) => b.name))
+  return (view.passes ?? []).filter((p) => !sending.has(p.name) || isSatChased(p.name, p.norad, keys))
 }
 
 /** The ★-only view of a bird/pass list. ZERO stars must never render an empty

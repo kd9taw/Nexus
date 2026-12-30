@@ -6407,6 +6407,8 @@ export const RU: PartialCatalog = {
   "contest.esm.stopped.logged": "{{step}} остановлен. {{call}} записан. Ctrl+D дважды удаляет связь.",
   "contest.esm.stopped.again": "{{step}} остановлен, поэтому считается непереданным: следующий Enter передаст его снова.",
   "contest.esm.switch.failed": "Настройка «Enter передаёт сообщение» не сохранена, поэтому переключатель остался прежним.",
+  "sat.health.receiveOnly.label": "только приём",
+  "sat.health.receiveOnly.title": "Метеоспутник, только приём: он передаёт снимки на 137 МГц, и передавать на него нечего. Nexus не декодирует эти снимки.",
   "sat.health.silent.label": "молчит",
   "sat.health.silent.title": "На орбите, но в каталоге не указано ни одного работающего любительского передатчика — геометрия пролета реальна, но работать с этим нечего.",
   "sat.health.dead.label": "не работает",

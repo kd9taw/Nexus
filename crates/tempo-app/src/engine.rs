@@ -231,6 +231,9 @@ pub mod radio_selection;
 /// The radio setup: its preview, its read-only probe, and an untouched file staying untouched.
 #[cfg(test)]
 mod radio_setup_tests;
+/// A satellite that only sends: no uplink, split or tone, and nothing left behind.
+#[cfg(test)]
+mod receive_only_sat_tests;
 pub mod receivers;
 #[cfg(test)]
 mod remembered_xit_tests;

@@ -7,11 +7,12 @@
 //   · THE ★ FILTER IS THE SATELLITE SURFACES' OWN (features/satChase): with it on, the ★ birds; with nothing
 //     starred, every bird that can be worked (a beacon-only bird leaves, an unclassified one stays, since an
 //     absent class is never a guess). The Satellite Passes box, the map and the globe read the same choice.
+//   · A WEATHER SATELLITE (receive only) IS IN IT ONLY WHEN IT IS A ★, whatever the filter says.
 //   · GEOMETRY ONLY. A pass says the bird is above the horizon, not that its transponder is on.
 //
 // Pure: the caller supplies the view, the time and the ★ choice.
 import type { SatPass, SatView } from '../../types'
-import { filterSatsToChased, type SatChaseKeys } from '../satChase'
+import { filterSatsToChased, passesToOffer, type SatChaseKeys } from '../satChase'
 
 /** The planning window, hours from now. */
 export const PLAN_HOURS = 8
@@ -26,7 +27,7 @@ export function plannedPasses(sats: SatView, nowUnix: number, keys: SatChaseKeys
   const end = nowUnix + hours * 3600
   const classOf = new Map<string, string[] | null>()
   for (const b of sats.birds ?? []) classOf.set(b.name, b.classes ?? null)
-  const all = (sats.passes ?? [])
+  const all = passesToOffer(sats, keys)
     .filter((p) => p.losUnix > nowUnix && p.aosUnix < end)
     .map((p): PlannedPass => ({ ...p, classes: classOf.get(p.name) ?? null }))
   return (favOnly ? filterSatsToChased(all, keys) : all).sort((a, b) => a.aosUnix - b.aosUnix)

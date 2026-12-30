@@ -2758,6 +2758,8 @@ export const DE: PartialCatalog = {
   "settings.workspace.panes.label": "Bereichsgrößen",
   "settings.workspace.panes.reset": "Größen zurücksetzen",
   "settings.workspace.panes.hint": "Stellt die Standardbreiten des linken und rechten Bereichs wieder her.",
+  "sat.health.receiveOnly.label": "nur Empfang",
+  "sat.health.receiveOnly.title": "Wettersatellit, nur Empfang: Er sendet Bilder auf 137 MHz, und es gibt darauf nichts, wohin man senden könnte. Nexus dekodiert diese Bilder nicht.",
   "sat.health.silent.label": "stumm",
   "sat.health.silent.title": "Im Orbit, aber der Katalog führt keinen aktiven Amateurfunk-Sender — die Überflug-Geometrie stimmt, es gibt darüber nur nichts zu arbeiten.",
   "sat.health.dead.label": "tot",

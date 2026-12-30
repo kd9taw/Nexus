@@ -6020,6 +6020,8 @@ export const IT: PartialCatalog = {
   "contest.esm.stopped.logged": "{{step}} fermato. {{call}} è registrato. Ctrl+D due volte lo rimuove.",
   "contest.esm.stopped.again": "{{step}} è stato fermato, quindi conta come non inviato: il prossimo Invio lo invia di nuovo.",
   "contest.esm.switch.failed": "Enter Sends Message non è stato salvato, quindi l'interruttore è com'era.",
+  "sat.health.receiveOnly.label": "solo ricezione",
+  "sat.health.receiveOnly.title": "Satellite meteorologico, solo ricezione: invia immagini su 137 MHz e non c'è nulla verso cui trasmettere. Nexus non decodifica queste immagini.",
   "sat.health.silent.label": "muto",
   "sat.health.silent.title": "In orbita, ma il catalogo non elenca alcun trasmettitore radioamatoriale attivo: la geometria del passaggio è reale, ma non c'è nulla da collegare.",
   "sat.health.dead.label": "morto",

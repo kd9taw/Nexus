@@ -4815,6 +4815,8 @@ export const JA: PartialCatalog = {
   "settings.fdBoard.url.copy": "コピー",
   "settings.fdBoard.url.pending": "起動中です。まもなくここにアドレスが表示されます。",
   "settings.fdBoard.notHosting": "このステーションがポジションの場合、テレビには参加先ホストのボードが表示されます。ホスト側でも観客用スコアボードを同じポートでオンにしてください。クラブがない場合は、テレビにその旨と対処方法が表示されます。",
+  "sat.health.receiveOnly.label": "受信専用",
+  "sat.health.receiveOnly.title": "気象衛星、受信専用: 137 MHzで画像を送信しており、こちらから送信する相手はありません。Nexusはこの画像をデコードしません。",
   "sat.health.silent.label": "サイレント",
   "sat.health.silent.title": "軌道上にありますが、カタログに稼働中のアマチュア送信機の記載がありません — パスの計算は実軌道ですが、交信できる相手はありません。",
   "sat.health.dead.label": "停波",

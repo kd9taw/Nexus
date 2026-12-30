@@ -5880,6 +5880,8 @@ export const ZH: PartialCatalog = {
   "contest.esm.stopped.logged": "{{step}} 已停止。{{call}} 已记录。连按两次 Ctrl+D 可移除。",
   "contest.esm.stopped.again": "{{step}} 已停止，视为未发送：下一次回车会重新发送它。",
   "contest.esm.switch.failed": "“回车发送消息”未保存，开关仍保持原状。",
+  "sat.health.receiveOnly.label": "仅接收",
+  "sat.health.receiveOnly.title": "气象卫星，仅接收：它在 137 MHz 上发送图像，没有可供发射的上行。Nexus 不解码这些图像。",
   "sat.health.silent.label": "静默",
   "sat.health.silent.title": "在轨，但目录未列出任何在用的业余发射机 — 过境几何是真实的，但上面没有可通联的东西。",
   "sat.health.dead.label": "已失效",
