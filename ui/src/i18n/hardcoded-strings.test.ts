@@ -178,12 +178,16 @@ const MIGRATED = [
   // FT's Guided board (features/widgets/ft/guided): born migrated. Calls, grids, countries, reports and need tags
   // are data; ✓ and — are glyphs.
   'features/widgets/ft/guided/GuidedWidgets.tsx',
+  // The Moon panel (features/widgets/ft/MoonPanel): born migrated. WSJT-X's method and control names are its words
+  // in every language; the angles, the shifts and the grid are data.
+  'features/widgets/ft/MoonPanel.tsx',
   // Settings ▸ Licenses (2026-10-05) — born migrated: the header button, its dialog and the two
   // lines shown while the texts load or when a build does not carry them.
   'components/SettingsLicenses.tsx',
   // About Nexus: the frame around the legal texts, which stay English (legalNotices.ts).
   'components/AboutNexus.tsx',
   'components/LegalNotices.tsx',
+  'components/AboutFoot.tsx',
   'components/LicenseText.tsx',
   // The RTTY F-key surface (2026-09-17): the macro buttons, their editor and the set switch,
   // and the set model's caption keys. Migrated as they were written. RttyCockpit.tsx stays on
@@ -202,6 +206,8 @@ const MIGRATED = [
   'components/KeyboardTxLine.tsx',
   // The date format field (#554) — born migrated: its patterns are named format tokens.
   'components/SettingsDateFormat.tsx',
+  // How far back B4 counts — born migrated: its three stored values are not words.
+  'components/SettingsB4Since.tsx',
   // The graphics card choice (#670) — born migrated: the command it names is a named constant.
   'components/SettingsGraphicsCard.tsx',
   // JTTY's cockpit (receive): every string through `t()`, its tokens held as named constants.

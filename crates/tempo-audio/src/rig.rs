@@ -706,21 +706,6 @@ pub fn morse_line(text: &str) -> String {
         format!("b {text}\n")
     }
 }
-/// ⛔ Why the radio's own CW keyer is never handed `text` ([`Rig::send_morse`]), in the CW screen's
-/// words, or `None` when it may be. Hamlib puts the text inside a radio command (`KY <text>;` to a
-/// Kenwood or an Elecraft, `KM1<text>;` to a newer Yaesu), and those radios end a command at the
-/// first `;`, so a `;` in the text would end the keyer's command early and the radio would read
-/// the rest as a command of its own; a line break would end rigctld's own command. Only what
-/// [`tempo_core::cw::sendable`] keeps goes, with spaces between words: the rule a TCI program's
-/// CW keeps too. Nexus's own CW is refused whole by the same rule before any of it is queued
-/// (`Engine::send_cw`), so this is the backstop: a word reaches it only when the keyer was changed
-/// to this one under a message already queued, or from a caller outside the engine.
-pub fn cw_text_refusal(text: &str) -> Option<String> {
-    let c = text
-        .chars()
-        .find(|c| *c != ' ' && !tempo_core::cw::sendable(*c))?;
-    Some(tempo_core::cw::keyer_refusal(c))
-}
 /// Parse the S-meter reading (dB relative to S9) from a rigctld `l STRENGTH` reply.
 /// Hamlib reports STRENGTH as a signed integer dB value where S9 = 0 dB (S1 ≈ -48 dB,
 /// S9+20 = +20 dB) — NOT the 0.0–1.0 fraction `read_level` expects. Returns `None` when
@@ -4946,15 +4931,30 @@ impl Rig {
     pub fn set_keyspd(&mut self, wpm: u32) -> std::io::Result<()> {
         self.cat(&level_line("KEYSPD", &wpm.to_string()))
     }
+    /// ⛔ Why this radio's own CW keyer is never handed `text` ([`Self::send_morse`]), in the CW
+    /// screen's words, or `None` when it may be. Hamlib puts the text inside a radio command (`KY
+    /// <text>;` to a Kenwood or an Elecraft, `KM1<text>;` to a newer Yaesu), and those radios end a
+    /// command at the first `;`, so a `;` in the text would end the keyer's command early and the
+    /// radio would read the rest as a command of its own; a line break would end rigctld's own
+    /// command. Only what [`tempo_core::cw::sendable_by`] keeps for this radio goes, with spaces
+    /// between words. Nexus's own CW is refused whole by the same rule before any of it is queued
+    /// (`Engine::send_cw`), so this is the backstop: a word reaches it only when the keyer was
+    /// changed to this one under a message already queued, or from a caller outside the engine.
+    pub fn cw_text_refusal(&self, text: &str) -> Option<String> {
+        let c = text
+            .chars()
+            .find(|c| *c != ' ' && !tempo_core::cw::sendable_by(self.hamlib_model, *c))?;
+        Some(tempo_core::cw::keyer_refusal(c))
+    }
     /// Key CW from text via the rig's own keyer (Hamlib `send_morse`). Set the speed
     /// first with [`set_keyspd`](Self::set_keyspd). Best for canned/keyboard macros;
     /// CAT latency makes it poor for live paddle feel (use WinKeyer for that).
     ///
-    /// ⛔ Text the radio's keyer may not be handed ([`cw_text_refusal`]) is refused before anything
+    /// ⛔ Text the radio's keyer may not be handed ([`Self::cw_text_refusal`]) is refused before anything
     /// is sent (`InvalidInput`, with the CW screen's words), whoever asks.
     pub fn send_morse(&mut self, text: &str) -> std::io::Result<()> {
         self.hold_smeter_reader();
-        if let Some(why) = cw_text_refusal(text) {
+        if let Some(why) = self.cw_text_refusal(text) {
             return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, why));
         }
         // As in [`Self::key`]: refused, with nothing asked.
@@ -5286,7 +5286,8 @@ pub(crate) mod tests {
             ("TEST\u{7f}", r#""\u{7f}""#),
             ("A\0B", r#""\u{0}""#),
             ("73!", r#""!""#),
-            ("QRL'", r#""'""#),
+            ("QRL'", "not send '"),
+            ("\"QRL\"", "not send \""),
             ("CAFÉ", r#""É""#),
         ] {
             let res = rig.send_morse(bad);

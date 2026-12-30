@@ -68,6 +68,8 @@ export const QUESTIONS: LogQuestion[] = [
   ),
   { kind: 'callsSummary', calls: ['W1AW', 'K1ABC', 'PY2AA', 'NONE', 'w1aw', 'DS1X'] },
   { kind: 'workedCalls', calls: ['W1AW', 'K1ABC', 'NONE', 'DS1X', 'W1AW ', 'N0CALL'] },
+  // The same calls from DS1X's contact on: W1AW was worked later, K1ABC only before.
+  { kind: 'workedCalls', calls: ['W1AW', 'K1ABC', 'NONE', 'DS1X', 'W1AW ', 'N0CALL'], since: 1709434980 },
   { kind: 'workedGrids' },
   { kind: 'gridPoints', band: 'all' },
   { kind: 'gridPoints', band: '20m' },

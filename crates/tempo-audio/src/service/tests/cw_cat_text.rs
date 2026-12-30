@@ -303,6 +303,22 @@ fn a_message_queued_for_a_winkeyer_then_keyed_by_the_radio_never_hands_it_a_semi
     controls_key_as_before(&mut s, |e, text| e.send_cw(text));
 }
 
+/// `'` REACHES THE KEYER OF A RADIO WHOSE MANUAL LISTS IT, past the engine's rule and the
+/// rig's own, which each ask for the radio's model. CONTROL: any other radio's rig refuses the word, and every radio's one with a `"`.
+#[test]
+fn an_apostrophe_reaches_the_keyer_of_a_radio_whose_manual_lists_it() {
+    let mut s = Scene::new(station_with(|s| s.rig_model = 3073)); // IC-7300
+    s.rig.set_hamlib_model(3073);
+    s.engine.lock().unwrap().send_cw("I\u{2019}M OK K");
+    s.run(4);
+    assert_eq!(keyed(&s.lines(0)), ["b I'M", "b OK", "b K "]);
+    assert_eq!(s.keyer_error(), None);
+    assert!(s.rig.send_morse("\"OK\"").is_err(), "CONTROL");
+    s.rig.set_hamlib_model(2014); // TS-2000
+    assert!(s.rig.send_morse("I'M").is_err(), "CONTROL");
+    assert!(s.rig.send_morse("OK").is_ok(), "CONTROL");
+}
+
 /// ⛔ A CALLBOOK NAME OR STATE WITH A `;` KEYS THE REST, NEVER THE `;`. `{HISNAME}` and `{HISSTATE}`
 /// are the worked station's own callbook entry, put into Nexus's CW by an F-key macro. Each is kept
 /// to what the keyers send where it enters, so a `;` is taken out, and the name and the state still

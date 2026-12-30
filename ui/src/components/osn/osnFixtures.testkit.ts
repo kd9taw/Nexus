@@ -6,7 +6,7 @@ import type { OsnAnswer, OsnBandEntry, OsnBandsReply, OsnDxccReply, OsnFiguresSo
 /** 2026-12-15 20:30:00Z. */
 export const AS_OF = Date.UTC(2026, 11, 15, 20, 30) / 1000
 export const CREDIT = 'Test credit line,  as sent (example.org) <&> “quoted”.'
-/** The stock list for a station in EN: the fields of the ten regions. */
+/** The stock list for a station in EN: the fields of its ten far regions. */
 export const WATCH = ['JO', 'PM', 'QF', 'RH', 'GG', 'KI', 'FK', 'LL', 'ML', 'GC']
 
 const band = (b: string, open: boolean | null, next: number | null, usual = 3, days = 4): OsnBandEntry => ({ band: b, open, next, usual, days })

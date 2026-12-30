@@ -62,8 +62,8 @@ export const MAP_OPTIONS: readonly WidgetOption[] = Object.freeze([
  *  panels a Simple board holds, the same key on each. Its default is never stored (`clampOptions` drops it). */
 export const FORM_OPTION: WidgetOption = Object.freeze({ key: 'form', kind: 'choice', default: 'full', choices: Object.freeze(['full', 'compact']), portable: true, label: () => t('palette.option.form') })
 export const FORM_OPTIONS: readonly WidgetOption[] = Object.freeze([FORM_OPTION])
-/** The panels that declare it. (The POTA/SOTA hunt joins with its Simple screen.) */
-export const FORM_WIDGETS: readonly string[] = ['radioLine', 'waterfall', 'radioScope', 'bandActivity', 'rxfreq', 'spots']
+/** The panels that declare it: a Simple board's, and the Moon, for an own board in either layout. (The POTA/SOTA hunt joins with its Simple screen.) */
+export const FORM_WIDGETS: readonly string[] = ['radioLine', 'waterfall', 'radioScope', 'bandActivity', 'rxfreq', 'spots', 'moon']
 
 /** The two decode windows' (Band Activity, Rx Frequency): their form, the text size of their rows, and bold messages. */
 const BOLD_OPTION: WidgetOption = Object.freeze({ key: 'bold', kind: 'bool', default: false, portable: true, label: () => t('palette.option.bold') })
@@ -94,6 +94,7 @@ export const WIDGET_PALETTE: Readonly<Record<string, PaletteRow>> = {
   guidedCallers: { group: 'mode', describe: () => t('palette.describe.guidedCallers') },
   guidedWorkable: { group: 'mode', describe: () => t('palette.describe.guidedWorkable') },
   guidedWatching: { group: 'mode', describe: () => t('palette.describe.guidedWatching') },
+  moon: { group: 'mode', describe: () => t('palette.describe.moon') },
   stations: { group: 'mode', describe: () => t('palette.describe.stations') },
   recall: { group: 'contact', describe: () => t('palette.describe.recall') },
   stats: { group: 'contact', describe: () => t('palette.describe.stats') },

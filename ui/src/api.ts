@@ -360,7 +360,7 @@ export async function pathGradingStatus(): Promise<import('./types').PathGrading
   return invoke<import('./types').PathGradingStatus>('path_grading_status')
 }
 
-/** The ten DX regions' path over the day from the operator's grid (the region strips). The model
+/** The DX regions' path over the day from the operator's grid (the region strips). The model
  * part is kept six hours at the shack; each hour's Kp is current at every ask. */
 export async function getPathRegions(): Promise<import('./types').PathRegions> {
   return invoke<import('./types').PathRegions>('get_path_regions')
@@ -4228,9 +4228,10 @@ export async function setRigFunc(
 
 /** Queue CW to transmit (CAT keyer). `text` is an F-key macro template or literal
  * type-ahead — the engine expands the tokens and the rig keys it. `reply`: the message answers a
- * station, so CW speed match may key it at that station's speed (`cwSendsAnswer`). */
-export async function sendCw(text: string, reply = false): Promise<AppSnapshot> {
-  return invoke<AppSnapshot>('send_cw', { text, reply, ...numbered() })
+ * station, so CW speed match may key it at that station's speed (`cwSendsAnswer`). `taken` false:
+ * nothing of it was queued. Absent from an older station. */
+export async function sendCw(text: string, reply = false): Promise<AppSnapshot & { taken?: boolean }> {
+  return invoke<AppSnapshot & { taken?: boolean }>('send_cw', { text, reply, ...numbered() })
 }
 
 /** Queue CW for Enter Sends Message. Unlike `sendCw` it NEVER turns TX on: it rejects, with the
@@ -6914,6 +6915,21 @@ export async function setMsk144Period(secs: number): Promise<AppSnapshot> {
 export async function setMsk144Ftol(hz: number): Promise<AppSnapshot> {
   return invoke<AppSnapshot>('set_msk144_ftol', { hz })
 }
+
+/** JT65's and Q65's own controls (More, on the FT screen): F Tol in WSJT-X's values, JT65's Sync
+ *  threshold (-1 to 10), and the submode Settings edits, 0 for A. Narrow writes: a contact in progress
+ *  goes on. They key nothing; the next over is sent in the submode picked. */
+export async function setEmeFtol(tier: EmeTier, hz: number): Promise<AppSnapshot> {
+  return invoke<AppSnapshot>('set_eme_ftol', { tier, hz })
+}
+export async function setJt65Sync(sync: number): Promise<AppSnapshot> {
+  return invoke<AppSnapshot>('set_jt65_sync', { sync })
+}
+export async function setEmeSubmode(tier: EmeTier, submode: number): Promise<AppSnapshot> {
+  return invoke<AppSnapshot>('set_eme_submode', { tier, submode })
+}
+/** The tiers that have them. */
+export type EmeTier = 'JT65' | 'Q65'
 
 /** One Fast Graph power sample: raw 20 ms RMS, monotonic seq for delta polling. */
 export interface FastPowerSample {

@@ -1918,6 +1918,8 @@ opens it.
   B or C as Doppler spread on the higher bands smears the tones. Both stations
   must use the same submode."
 
+For the Moon's place and Doppler shift, see the EME board in [Operate — FT8/FT4 digital](operate-digital.md).
+
 JT65 transmits and receives. Its messages are the older 22-character format, not
 the 37-character one FT8 and friends use — nothing downstream cares, decodes are
 just shorter.
@@ -1972,8 +1974,7 @@ on these tiers. Transmit still has to be armed as usual: **the schedule never ke
 tier selector. Both transmit; the difference is that only FST4 has an exchange to
 sequence, so FST4W keys on the schedule set under **Beacons** above. FST4W hashed
 callsigns show as `<...>`: the lookup table upstream fills from a file this build
-does not carry. (The fieldset's in-app note still says Nexus transmits neither;
-that text is stale — both report `tx: true`.)
+does not carry.
 
 #### Q65 — EME / VHF+ scatter
 
@@ -2550,6 +2551,24 @@ them B4-on-band for 40m in every mode, and a 40m contact in any mode reads as a 
 Turn it on and 40m FT8 and 40m phone become separate contacts — the solid chip and the Dupe
 badge then require the mode to match as well. The hollow any-band chip is unaffected either
 way. Most awards count band slots, not band-and-mode slots, which is why off is the default.
+
+**B4 counts from** says how far back the marks look:
+
+- **All time** (the default): one contact, however old, marks a station B4.
+- **This year (UTC)**: only contacts since January 1, 00:00 UTC. It turns over by itself at New
+  Year, also while Nexus is running, so a yearly challenge starts with a clean slate.
+- **From a date (UTC)**: only contacts from 00:00 UTC on the day you type. It starts at January 1
+  of this year.
+
+A station you last worked before that shows as not worked: no B4 chip, no worked color, and
+neither **−B4** nor **Hide worked** holds it back. That goes for Band Activity, the Call Roster,
+Guided, the maps, the Spots board and the band map windows, at the shack and in Remote. Band and
+mode matching go on as set.
+
+It changes the marks and nothing else. Your log, the earlier contacts on a station's card, awards,
+what you still need, uploads and the **Dupe** badge go by every contact you have, and so does
+everything Nexus sends: no caller is chosen or passed over because of it. While a contest is open
+the setting rests, and the contest decides what a dupe is.
 
 ### Automatic log copy
 

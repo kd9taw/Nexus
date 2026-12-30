@@ -1,7 +1,8 @@
 // WHAT NEXUS SAYS ABOUT ITSELF IN LAW: the Appropriate Legal Notices the GPL (version 3, sections 0 and
 // 5d) asks an interactive interface to display, and the copyright notice WSJT-X asks every derivative
 // work to display. Help ▸ About Nexus, Settings ▸ Nexus itself and the setup wizard show them
-// (components/AboutNexus.tsx), and so does the Nexus Remote page (components/LegalNotices.tsx).
+// (components/AboutNexus.tsx), and so do the Nexus Remote page (components/LegalNotices.tsx), the TV page and
+// Stations on this network (components/AboutFoot.tsx).
 //
 // English in every language: these are the legal texts themselves, not words about them.
 // legalNotices.test.ts holds them to NOTICE and COPYING at the repository root.

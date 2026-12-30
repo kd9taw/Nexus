@@ -54,9 +54,9 @@ afterEach(() => {
 const html = (el: Element) => el.innerHTML.replace(/:r[0-9a-z]+:/g, ':id:')
 
 describe('every FT widget renders alone, from the stores', () => {
-  it('the sixteen are registered, each a cockpit widget with its component', () => {
-    // The Guided board's four stand after Needed on this band.
-    expect(FT_IDS).toEqual(['radioLine', 'waterfall', 'rfScope', 'callRoster', 'bandActivity', 'rxfreq', 'neededBand', 'guidedContact', 'guidedCallers', 'guidedWorkable', 'guidedWatching', 'stations', 'recall', 'stats', 'recent', 'txMetersPane'])
+  it('the seventeen are registered, each a cockpit widget with its component', () => {
+    // The Guided board's four stand after Needed on this band, then the Moon.
+    expect(FT_IDS).toEqual(['radioLine', 'waterfall', 'rfScope', 'callRoster', 'bandActivity', 'rxfreq', 'neededBand', 'guidedContact', 'guidedCallers', 'guidedWorkable', 'guidedWatching', 'moon', 'stations', 'recall', 'stats', 'recent', 'txMetersPane'])
     for (const id of FT_IDS) expect(widgetById(id)?.source, id).toBe('cockpit')
   })
 

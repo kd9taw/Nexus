@@ -29,7 +29,7 @@ vi.mock('../api', async (importOriginal) => {
 
 const root = (file: string) => readFileSync(`../${file}`, 'utf8')
 const TEXTS: Record<string, string> = {
-  'COPYING.txt': root('COPYING'),
+  'assets/COPYING.txt': root('COPYING'),
   'NOTICE.txt': root('NOTICE'),
   'THIRD-PARTY.txt': root('licenses/ui/THIRD-PARTY.txt'),
   'rust/THIRD-PARTY.txt': 'the Rust crates',
@@ -83,7 +83,7 @@ describe('the texts', () => {
   it('the license opens in it, whole', async () => {
     render(<AboutNexus open onClose={vi.fn()} />)
     press(LICENSE_NAME)
-    await waitFor(() => expect(document.querySelector('pre')?.textContent).toBe(TEXTS['COPYING.txt']))
+    await waitFor(() => expect(document.querySelector('pre')?.textContent).toBe(TEXTS['assets/COPYING.txt']))
   })
 
   it('every notice opens in it, whole: NOTICE, then the packages’ and the crates’ texts', async () => {

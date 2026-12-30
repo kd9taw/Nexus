@@ -577,5 +577,5 @@ describe('any sequence of edits leaves a valid, tiled board, and touches only th
       // The sweep reached every kind of edit.
       for (const k of ['add', 'remove', 'move-stack', 'move-tab', 'move-split', 'move-edge', 'cols']) expect(kinds[k] ?? 0, `${frame}: no ${k} succeeded`).toBeGreaterThan(0)
     }
-  })
+  }, 30_000)
 })

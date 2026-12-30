@@ -12,12 +12,10 @@ import { useFocusReturn } from '../focusReturn'
 import { t } from '../i18n'
 import { HOW_TO_READ, LICENSE_NAME } from '../legalNotices'
 import { LegalNotices } from './LegalNotices'
-import { AllNotices, LicenseText } from './LicenseText'
+import { AllNotices, License } from './LicenseText'
 import { EDGE, GAP, stopBoxes, type Rect } from './ui/menuClear'
 
 const NEXUS = 'Nexus'
-const LICENSE_FILES = ['COPYING.txt']
-const LICENSE_ONLINE = 'https://www.gnu.org/licenses/gpl-3.0.txt'
 /** The room the first page wants, CSS px. */
 const WANT = { width: 760, height: 480 }
 /** How often an open page asks whether a stop control has moved under it. */
@@ -113,7 +111,7 @@ export function AboutNexus({ open, onClose }: { open: boolean; onClose: () => vo
               onKeyDown={(e) => { if (e.key === 'PageUp' || e.key === 'PageDown') e.stopPropagation() }}
             >
               {page === 'about' && <LegalNotices name={NEXUS} version={version} read={HOW_TO_READ} />}
-              {page === 'license' && <LicenseText files={LICENSE_FILES} missing={t('about.licenseMissing', { license: LICENSE_NAME, url: LICENSE_ONLINE })} />}
+              {page === 'license' && <License />}
               {page === 'notices' && <AllNotices />}
             </div>
             <div className="about-actions">

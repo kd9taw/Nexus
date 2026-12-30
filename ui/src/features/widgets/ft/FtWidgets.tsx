@@ -271,7 +271,8 @@ const NO_CONVERSATIONS: never[] = []
 const nothing = () => {}
 
 /** Stations: the compact heard list (Classic's rail). Tempo's conversations are not FT's and are not fed. Memoised as
- *  the Call Roster is (above). */
+ *  the Call Roster is (above). It stands in a box that measures its room: too low for its head and a station, the panel
+ *  scrolls as one (cockpit-panes.css `.cockpit-stations-box`). */
 export const StationsWidget = memo(function StationsWidget(_: CockpitWidgetProps) {
   useLocale()
   const r = useFtRoster()
@@ -282,34 +283,36 @@ export const StationsWidget = memo(function StationsWidget(_: CockpitWidgetProps
   const [query, setQuery] = useState('')
   if (!r || !needs) return null
   return (
-    <StationList
-      {...closeWhenPressed(frame, 'stations')}
-      paneTitle={t('operate.panel.stations')}
-      stations={r.stations}
-      myGrid={r.myGrid}
-      currentSlot={r.slot}
-      activePeer={station}
-      unreadByPeer={NO_UNREAD}
-      needByCall={needs.needByCall}
-      needAlertsByCall={needs.needAlertsByCall}
-      band={r.band}
-      feedMode={r.tier}
-      onSelect={(call) => {
-        selectStation(call)
-        frame.onSelectStation?.(call)
-      }}
-      onCall={frame.onCall}
-      conversations={NO_CONVERSATIONS}
-      onArchive={nothing}
-      bandActive={false}
-      bandUnread={0}
-      onSelectBand={nothing}
-      dropAfterCycles={3}
-      filter={filter}
-      onFilter={setFilter}
-      query={query}
-      onQuery={setQuery}
-    />
+    <div className="cockpit-stations-box">
+      <StationList
+        {...closeWhenPressed(frame, 'stations')}
+        paneTitle={t('operate.panel.stations')}
+        stations={r.stations}
+        myGrid={r.myGrid}
+        currentSlot={r.slot}
+        activePeer={station}
+        unreadByPeer={NO_UNREAD}
+        needByCall={needs.needByCall}
+        needAlertsByCall={needs.needAlertsByCall}
+        band={r.band}
+        feedMode={r.tier}
+        onSelect={(call) => {
+          selectStation(call)
+          frame.onSelectStation?.(call)
+        }}
+        onCall={frame.onCall}
+        conversations={NO_CONVERSATIONS}
+        onArchive={nothing}
+        bandActive={false}
+        bandUnread={0}
+        onSelectBand={nothing}
+        dropAfterCycles={3}
+        filter={filter}
+        onFilter={setFilter}
+        query={query}
+        onQuery={setQuery}
+      />
+    </div>
   )
 }, quietlyEqual)
 

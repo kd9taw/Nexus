@@ -19,6 +19,7 @@
 // and the station records and does the cryptography (src-tauri/src/lan_client.rs).
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { t } from '../i18n'
+import { AboutFoot } from '../components/AboutFoot'
 import { useViewport } from '../useViewport'
 import { StreamView } from '../remote-web/StreamView'
 import type { StreamEnvironment } from '../remote-web/stream-link'
@@ -814,6 +815,7 @@ export function LanApp({ open = openSocket, page = typeof location === 'undefine
           </div>
         </form>
       </section>}
-    </div></main>
+    </div>
+      <footer className="remote-site-footer"><AboutFoot className="remote-site-about" /></footer></main>
   </div>
 }

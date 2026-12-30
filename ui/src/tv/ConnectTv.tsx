@@ -16,6 +16,7 @@
 //     desktop does offline: their fetches reject, their catch paths render the empty
 //     state. Honest emptiness, never fabricated data.
 import { useEffect, useRef, useState } from 'react'
+import { AboutFoot } from '../components/AboutFoot'
 import { ConnectView } from '../components/ConnectView'
 import { DashboardBar } from '../components/DashboardBar'
 import { TV_PRESETS } from '../features/connectPresets'
@@ -111,6 +112,7 @@ export function ConnectTv() {
           presets={TV_PRESETS}
         />
       )}
+      <AboutFoot className="about-foot" />
     </div>
   )
 }
