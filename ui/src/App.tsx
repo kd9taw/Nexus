@@ -2854,6 +2854,7 @@ function App() {
         let tier: 'FT8' | 'FT4' | 'JS8' | undefined
         const named = target.view === 'js8' ? 'JS8' : target.view === 'operate' ? workTier(alert) : null
         if (named && tierRef.current !== named) tier = named
+        const skimmed = worksSkimmed(alert, target.view)
         const hint = stayHintRef.current
         if (stay) {
           if (hint.calls.length === 0) hint.from = workNavRef.current ?? 0
@@ -2864,8 +2865,8 @@ function App() {
         // the call alone.
         const s = await withErrorToast(
           () =>
-            worksSkimmed(alert, target.view) && !park
-              ? workSpot(section, target.freqMhz, target.band, target.call, tier, null, alert.keepTx, true)
+            (skimmed || alert.keepTx) && !park
+              ? workSpot(section, target.freqMhz, target.band, target.call, tier, null, alert.keepTx, skimmed)
               : park && fillsLogLine
               ? workSpot(section, target.freqMhz, target.band, target.call, tier, park)
               // A HUNT that stays on the board leaves Enable TX as it is (the operator, 2026-12-22): the cockpit's own

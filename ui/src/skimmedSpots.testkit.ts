@@ -67,9 +67,9 @@ const CLASS: Record<string, Landing> = {
 export function landing(p: Place, word: Word): Landing {
   switch (word) {
     case 'CW':
-      return { section: 'cw', view: 'cw', keepTx: false, skimmed: true }
-    case 'RTTY':
       // Where the frequency said data the click opened FT, which arms nothing.
+      return { section: 'cw', view: 'cw', keepTx: p.guess === 'Digital', skimmed: false }
+    case 'RTTY':
       return { section: 'rtty', view: 'rtty', keepTx: p.guess === 'Digital', skimmed: true }
     case 'FT8':
     case 'FT4':
@@ -81,6 +81,13 @@ export function landing(p: Place, word: Word): Landing {
     default:
       return CLASS[p.guess]
   }
+}
+
+/** The same of a Needed row. An RTTY one opened RTTY before, and armed. A bare "PSK" one names no exact mode,
+ *  so it opens by its class. A CW one names the feed, and the station finds the skimmer's word if there is one. */
+export function neededLanding(p: Place, word: Word): Landing {
+  const l = word === 'PSK' ? CLASS.Digital : landing(p, word)
+  return { ...l, keepTx: false, skimmed: l.skimmed || l.view === 'cw' }
 }
 
 /** One `workSpot` call read as a [`Landing`], with the frequency, band and call it named. */

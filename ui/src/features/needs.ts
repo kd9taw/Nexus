@@ -608,20 +608,21 @@ export function workTarget(alert: NeedAlert, bandPlan: BandChannel[], own?: OwnS
 
 /** The mode a click on a spot goes by (#823): the skimmer's own word (`word`) where it names a screen,
  * else `guess`, what the spot's frequency or its source says. A program wrote the word; a human's
- * comment is never read for one. An RTTY spot whose frequency says data opened FT, which arms nothing,
- * so opening RTTY instead leaves Enable TX as it is. */
+ * comment is never read for one. Where the frequency says data the click opened FT, which arms nothing,
+ * so opening CW or RTTY instead leaves Enable TX as it is (PSK's the station sees to). */
 export function spotMode(
   word: string | null | undefined,
   guess: string,
 ): Pick<NeedAlert, 'mode' | 'exactMode' | 'rule' | 'keepTx'> {
+  const keepTx = modeClassOf(guess) === 'Digital'
   switch (word) {
     case 'FT8':
     case 'FT4':
       return { mode: word }
     case 'CW':
-      return { mode: word, rule: 'cluster' }
+      return keepTx ? { mode: word, keepTx } : { mode: word }
     case 'RTTY':
-      return { mode: word, rule: 'cluster', keepTx: modeClassOf(guess) === 'Digital' }
+      return { mode: word, rule: 'cluster', keepTx }
     case 'PSK':
     case 'PSK31':
     case 'PSK63':

@@ -664,9 +664,10 @@ function DetachedPanelBody({ panel }: { panel: string }) {
     // recreate the main window's default-dial-first double retune. JS8's screen rides it as
     // the JS8 tier.
     const spotTier = target.view === 'js8' ? 'JS8' : target.view === 'operate' ? (workTier(a) ?? undefined) : undefined
+    const skimmed = worksSkimmed(a, target.view)
     const work =
-      worksSkimmed(a, target.view) && !a.park
-        ? workSpot(section, target.freqMhz, target.band, target.call, spotTier, null, a.keepTx, true)
+      (skimmed || a.keepTx) && !a.park
+        ? workSpot(section, target.freqMhz, target.band, target.call, spotTier, null, a.keepTx, skimmed)
         : a.park && fillsLogLine
         ? workSpot(section, target.freqMhz, target.band, target.call, spotTier, a.park)
         : workSpot(section, target.freqMhz, target.band, target.call, spotTier)

@@ -96,7 +96,7 @@ vi.mock('./components/Waterfall', () => ({ Waterfall: () => null }))
 
 import App from './App'
 import * as api from './api'
-import { NAMING, PLACES, SILENT, asked, landing, mapSpot, needRow, spotRow, type Place, type Word } from './skimmedSpots.testkit'
+import { NAMING, PLACES, SILENT, asked, landing, mapSpot, neededLanding, needRow, spotRow, type Place, type Word } from './skimmedSpots.testkit'
 
 // Each case mounts the real App and opens up to nine cockpits: real work, which scales with the CPU it gets.
 vi.setConfig({ testTimeout: 90_000 })
@@ -124,16 +124,6 @@ const SURFACES = [
   }, () => given.map],
 ] as const
 
-/** The first Work each surface has not learned from the word: the Needed board's own, unchanged by #823. */
-function expected(surface: string, p: Place, w: Word) {
-  const l = landing(p, w)
-  // An RTTY row of the Needed board opened RTTY before, and armed.
-  if (surface === 'needed' && w === 'RTTY') return { ...l, keepTx: false }
-  // Its bare "PSK" row names no exact mode, so it opens by its class.
-  if (surface === 'needed' && w === 'PSK') return landing({ ...p, guess: 'Digital' } as Place, null)
-  return l
-}
-
 async function open(view: string, ready: () => unknown) {
   window.location.hash = `#${view}`
   render(<App />)
@@ -154,7 +144,7 @@ describe.each(SURFACES)('%s', (_name, view, work, ready) => {
   it.each([...NAMING, ...SILENT])('a spot tagged %s opens its screen at every place', async (word) => {
     await open(view, ready)
     for (const p of PLACES) {
-      const want = expected(view, p, word)
+      const want = (view === 'needed' ? neededLanding : landing)(p, word)
       const got = await click(() => work(p, word))
       const at = `${p.call} ${p.freqMhz} ${word}`
       expect(got, at).toEqual([
@@ -162,9 +152,7 @@ describe.each(SURFACES)('%s', (_name, view, work, ready) => {
           section: want.section, freqMhz: p.freqMhz, band: p.band, call: p.call, park: null,
           // The station starts on FT8; a tier it may be on already is not asked for again.
           tier: want.tier === 'FT4' && p === PLACES[0] ? 'FT4' : want.tier === 'FT4' ? got[0]?.tier : undefined,
-          keepTx: want.keepTx,
-          // A Needed CW row from a human names the feed too; the station finds no skimmer's word.
-          skimmed: want.skimmed || (view === 'needed' && want.view === 'cw'),
+          keepTx: want.keepTx, skimmed: want.skimmed,
         },
       ])
       expect(localStorage.getItem('nexus.view'), at).toBe(want.view)

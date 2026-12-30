@@ -45,7 +45,7 @@ vi.mock('./api', async (importOriginal) => {
 
 import { DetachedPanel } from './DetachedPanel'
 import * as api from './api'
-import { NAMING, PLACES, SILENT, asked, landing, mapSpot, needRow, spotRow, type Place, type Word } from './skimmedSpots.testkit'
+import { NAMING, PLACES, SILENT, asked, landing, mapSpot, neededLanding, needRow, spotRow, type Place, type Word } from './skimmedSpots.testkit'
 
 vi.setConfig({ testTimeout: 15_000 })
 
@@ -67,12 +67,14 @@ const SURFACES = [
   ['operatemap', dotTarget],
 ] as const
 
+const settled = () =>
+  act(async () => {
+    await new Promise((r) => setTimeout(r, 0))
+  })
 async function click(target: unknown) {
   vi.mocked(api.workSpot).mockClear()
   await act(async () => (given.work as unknown as (x: unknown) => void)(target))
-  await act(async () => {
-    await new Promise((r) => setTimeout(r, 0))
-  })
+  await settled()
   return vi.mocked(api.workSpot).mock.calls.map((c) => asked(c))
 }
 
@@ -82,14 +84,11 @@ describe.each(SURFACES)('the %s window', (panel, target) => {
     await waitFor(() => expect(given.work).toBeTruthy())
     for (const p of PLACES)
       for (const word of [...NAMING, ...SILENT]) {
-        let want = landing(p, word)
-        // A Needed RTTY row armed before, and its bare "PSK" row names only its class.
-        if (panel === 'needed' && word === 'RTTY') want = { ...want, keepTx: false }
-        if (panel === 'needed' && word === 'PSK') want = landing({ ...p, guess: 'Digital' } as Place, null)
+        const want = (panel === 'needed' ? neededLanding : landing)(p, word)
         expect(await click(target(p, word)), `${p.call} ${p.freqMhz} ${word}`).toEqual([
           {
             section: want.section, freqMhz: p.freqMhz, band: p.band, call: p.call, tier: want.tier, park: null,
-            keepTx: want.keepTx, skimmed: want.skimmed || (panel === 'needed' && want.view === 'cw'),
+            keepTx: want.keepTx, skimmed: want.skimmed,
           },
         ])
       }
@@ -99,6 +98,8 @@ describe.each(SURFACES)('the %s window', (panel, target) => {
     localStorage.setItem('nexus.features.v1', JSON.stringify({ profile: 'custom', enabled: { rtty: false } }))
     render(<DetachedPanel panel={panel} />)
     await waitFor(() => expect(given.work).toBeTruthy())
+    await waitFor(() => expect(api.getBandPlan).toHaveBeenCalled())
+    await settled() // the plan it asked for has come
     expect(await click(target(PLACES[2], 'RTTY'))).toEqual([])
     expect(vi.mocked(api.setFrequency).mock.calls.map((c) => c[0])).toEqual([7.0898])
   })
