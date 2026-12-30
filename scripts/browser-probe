@@ -511,8 +511,9 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         sends only the DX box; the card is one box empty, filled and with six contacts, its words
                         whole in nine languages; hidden, its column has the room back; Stop TX, Tune, the strip
                         and the dock never move. 1 also: every filter, the search box and whole stations of the
-                        Stations panel can be reached by wheel and by Tab, in nine languages, at 1366×768 and
-                        1920×1080, Normal and Large text, also held at 112 px, and on a board of the operator's own.
+                        Stations panel can be reached by wheel and by Tab, in nine languages at 1366×768 and
+                        in English and Russian at 1920×1080, Normal and Large text, also held at 112 px, and on a
+                        board of the operator's own; scrolled down, a stronger station heard moves no row.
                         A card that lets go of its place, and a Stations panel that cuts what it cannot show, must
                         be caught (controls)
                         (ui/probe/cardplace-probe.mjs; it builds nothing)
@@ -944,7 +945,7 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
 # updatebanner (2026-12-22) joined list 11 (1579 s), at under ten minutes in one local run under load.
 # cardplace (2026-12-22) runs as two, by board: cardplace1 joined list 1, by then the lightest at 1588 s, and cardplace2 list 3, one
 # of the next (1594 s), at one local run's time each (about six minutes and four and a half).
-# cardplace1 checks the Stations panel as well since 2026-12-30: about eleven minutes in one local run under load, from six.
+# cardplace1 checks the Stations panel as well since 2026-12-30: about ten minutes in one local run under load, from six.
 # wxcards (2026-12-22) joined list 1, by then the lightest at 1588 s, at one local run's time (under two minutes).
 # updatebanner (2026-12-23) moved to list 5, the lightest in CI (1380 s), at its CI time of 323 s: list 11 was the heaviest
 # (2112 s) before stripalarm.

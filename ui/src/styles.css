@@ -24099,14 +24099,15 @@ button.cq-skiptx1.on {
    is 65 px in Classic's column at 1366×768, more than was kept for it. Tall enough for all that and one whole station, the
    head stands still and only the rows scroll. The two heights are what that takes in the nine languages at the three text
    sizes: 23em, and 31em in a narrow column, where the filters and a card's second line wrap further; the em is the box's
-   own, so it grows with Text size. */
+   own, so it grows with Text size. The rows' `overflow` is NOT changed here: at their full height they have nothing to
+   scroll, and with `overflow-y: visible` in this rule Chrome no longer held the rows of a TALL panel still when a
+   stronger station came in above them, so a press landed on another station (measured; the cardplace1 probe). */
 @container stations-box (max-height: 23em) or ((max-width: 20em) and (max-height: 31em)) {
   .station-list {
     overflow-y: auto;
   }
   .station-scroll {
     flex: none;
-    overflow-y: visible;
   }
 }
 /* The FT8 cockpit's Stations panel is the CALL ROSTER — the Tempo chat chrome
