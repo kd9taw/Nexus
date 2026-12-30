@@ -625,7 +625,7 @@ describe('every widget with its menus, tabs and disclosures OPENED, read over th
     // The allowance is READ, not assumed: each reviewed call this sweep can reach was made, from its own panel
     // and no other. Two are out of this fixture's reach: the Satellites view's uplink confirm needs a pass in hand,
     // and the radio line's MSK144 period picker is drawn in MSK144 alone.
-    const OUT_OF_REACH = ['confirmSatUplink', 'setMsk144Period']
+    const OUT_OF_REACH = ['confirmSatUplink', 'setMsk144Period', 'setEmeSubmode']
     const reachable = PANEL_TX_REVIEWED.filter((r) => !r.calls.some((c) => OUT_OF_REACH.includes(c))).flatMap((r) => r.widgets.flatMap((w) => r.calls.map((c) => `${w} called ${c}`)))
     expect([...reviewedSeen].sort()).toEqual(reachable.sort())
     // A portal that appears is a red here until it is opened over Stop TX in Chrome and listed. The ones listed:

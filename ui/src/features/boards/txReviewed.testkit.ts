@@ -35,10 +35,10 @@ export const PANEL_TX_REVIEWED: readonly ReviewedPanelCall[] = [
   },
   {
     file: 'features/widgets/ft/RadioLine.tsx',
-    calls: ['setMsk144Period', 'setXit'],
+    calls: ['setEmeSubmode', 'setMsk144Period', 'setXit'],
     widgets: ['radioLine'],
     neverFree: true,
-    why: "the radio line's MSK144 period picker, shown in MSK144 alone: the transmit/receive period, beside the mode it belongs to; and its XIT beside its RIT (the line's More menu on a narrow frame), the transmit incremental tuning, as TuningStrip's. As Split above",
+    why: "the radio line's MSK144 period picker, shown in MSK144 alone: the transmit/receive period, beside the mode it belongs to; the JT65 and Q65 submode in its More, shown in those two alone; and its XIT beside its RIT (the line's More menu on a narrow frame), the transmit incremental tuning, as TuningStrip's. As Split above",
   },
   {
     file: 'components/useAmpControl.ts',

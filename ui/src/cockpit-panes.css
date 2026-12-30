@@ -2560,6 +2560,27 @@
   grid-template-areas: 'keys keys' 'send log';
   --radio-dock-row: 6.3em;
 }
+/* ══ THE MOON PANEL (features/widgets/ft/MoonPanel) ═════════════════════════════════════════════════════════════════
+   Its height is the same in every mode, on every band, with and without a DX grid and in every state: the callsign card
+   stands under it, and nothing there may move when a figure comes or goes. So every line is a fixed `height` in em
+   (it follows the text size): one line, or the two a sentence is cut to with its full text in the tooltip. What
+   changes the height is the panel's WIDTH alone, where the Doppler methods, once drawn (MoonPanel.tsx), take a line
+   more: their names are the same in every state. Held by features/widgets/ft/MoonPanel.test.tsx and measured in Chrome
+   (ui/probe/moon-probe.mjs). */
+.moon-line {
+  height: 1.4em;
+}
+.moon-dx {
+  height: 2.8em;
+}
+.moon-two {
+  height: 2.7em;
+  line-height: 1.35;
+}
+.moon-method {
+  height: 1.5em;
+}
+
 /* ══ THE GUIDED BOARD (features/widgets/ft/guided) ══════════════════════════════════════════════════════════════════
    FT's station-first board. Its contact card (`.gd-contact`) and its Calling-you slot (`.gd-callers`) are FIXED
    HEIGHTS, the same in every state (idle, calling CQ, each of the five steps, a notice; nobody calling, one caller,
