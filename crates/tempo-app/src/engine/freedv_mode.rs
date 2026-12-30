@@ -571,7 +571,9 @@ mod tests {
         assert!(sstv.iter().any(|c| c.dial_mhz == 14.236), "CONTROL");
         let mut e = on_phone(14.2, "20m");
         e.select_freedv(true);
-        for c in shown(&e).channels {
+        // There and back, so that 14.236 is tuned from another band and from its own.
+        let there = shown(&e).channels;
+        for c in there.iter().chain(there.iter().rev()) {
             e.set_frequency(c.mhz, &c.band, "USB");
             e.freedv_tick();
             assert!(shown(&e).selected, "{}", c.mhz);
