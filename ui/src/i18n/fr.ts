@@ -2107,6 +2107,7 @@ export const FR: PartialCatalog = {
   "cw.record.off.title": "Enregistrer l'audio reçu dans un WAV du dossier des enregistrements",
   "cw.record.on.title": "Enregistrement — cliquez pour arrêter l'enregistrement de ce QSO",
   "cw.paddleTookOver": "Votre manipulateur a pris la main : Nexus a arrêté son message.",
+  "cw.leftOut": "Omis de votre message : {{chars}} — Nexus ne l'envoie pas avec ce manipulateur CW.",
   "cw.record.start.aria": "Enregistrer l'audio du QSO",
   "cw.record.startFailed": "Impossible de démarrer l'enregistrement",
   "cw.record.stop.aria": "Arrêter l'enregistrement de ce QSO",

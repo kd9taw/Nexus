@@ -52,7 +52,7 @@ mod imp {
     use std::sync::mpsc;
     use std::sync::Arc;
     use std::thread;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     /// Put the key line down (`true`) or up; whether the write went out.
     fn set_key(sp: &mut SharedControlLines, line: KeyLine, down: bool) -> bool {
@@ -75,6 +75,23 @@ mod imp {
     enum Job {
         Word(String, u32),
         Hold(Duration),
+    }
+
+    /// The keying thread's clock: the computer's own ([`Computer`]), or a test's that sleeps late.
+    trait Clock {
+        fn now(&self) -> Instant;
+        fn sleep(&self, time: Duration);
+    }
+
+    struct Computer;
+
+    impl Clock for Computer {
+        fn now(&self) -> Instant {
+            Instant::now()
+        }
+        fn sleep(&self, time: Duration) {
+            thread::sleep(time);
+        }
     }
 
     /// The keying thread: block for a job, key a word's Morse elements on the line or hold a
@@ -108,6 +125,7 @@ mod imp {
     /// failure is held to coming up as one that went out. Only a port that has never taken a write
     /// keeps the one-try key-up.
     fn keyer_loop(
+        clock: impl Clock,
         mut set: impl FnMut(bool) -> bool,
         rx: mpsc::Receiver<(Job, u64)>,
         stops: Arc<AtomicU64>,
@@ -159,18 +177,17 @@ mod imp {
         };
         key_up(&mut set); // idle: key up
 
-        // Sleep `ms` in 8 ms slices; false the moment a stop lands.
-        let wait = |ms: u64, stop: u64| {
-            let mut left = ms;
-            while left > 0 {
-                if stops.load(Ordering::SeqCst) != stop {
-                    return false;
-                }
-                let chunk = left.min(8);
-                thread::sleep(Duration::from_millis(chunk));
-                left -= chunk;
+        // Wait until `due`, in sleeps of at most 8 ms; false the moment a stop lands. Until a
+        // moment, never for a time: a sleep that comes back late then never adds to the next one.
+        let wait = |due: Instant, stop: u64| loop {
+            if stops.load(Ordering::SeqCst) != stop {
+                return false;
             }
-            true
+            let left = due.saturating_duration_since(clock.now());
+            if left.is_zero() {
+                return true;
+            }
+            clock.sleep(left.min(Duration::from_millis(8)));
         };
         while let Ok((job, stop)) = rx.recv() {
             if stops.load(Ordering::SeqCst) != stop {
@@ -178,13 +195,19 @@ mod imp {
             }
             match job {
                 Job::Word(text, wpm) => {
+                    let mut on_time = clock.now();
                     for (key_down, ms) in tempo_core::cw::morse_key_events(&text, wpm) {
                         if key_down {
                             put_down(&mut set);
                         } else {
                             key_up(&mut set);
                         }
-                        if !wait(ms as u64, stop) {
+                        // On the word's own time, but never under three quarters of the element:
+                        // after a long stall the word catches up without crushing its dots.
+                        let length = Duration::from_millis(ms.into());
+                        on_time += length;
+                        let due = on_time.max(clock.now() + length * 3 / 4);
+                        if !wait(due, stop) {
                             break;
                         }
                     }
@@ -194,7 +217,7 @@ mod imp {
                 // key up, as a WinKeyer's 100 s tune watchdog does.
                 Job::Hold(limit) => {
                     put_down(&mut set);
-                    wait(limit.as_millis() as u64, stop);
+                    wait(clock.now() + limit, stop);
                 }
             }
             key_up(&mut set); // key up between jobs, and at once on a stop
@@ -271,6 +294,7 @@ mod imp {
             let down_thread = Arc::clone(&down);
             let handle = thread::spawn(move || {
                 keyer_loop(
+                    Computer,
                     set,
                     rx,
                     stops_thread,
@@ -373,6 +397,194 @@ mod imp {
             if let Some(h) = self.handle.take() {
                 let _ = h.join();
             }
+        }
+    }
+
+    /// The Morse a key line sends when the computer's sleeps come back late, on a clock that only
+    /// the keying thread's own sleeps move.
+    #[cfg(test)]
+    mod timing_tests {
+        use super::{keyer_loop, Clock, Job};
+        use std::cell::{Cell, RefCell};
+        use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+        use std::sync::{mpsc, Arc};
+        use std::time::{Duration, Instant};
+        use tempo_core::cw::{morse_code, morse_duration_ms, morse_key_events};
+
+        const LONG: &str =
+            "GM OM TNX FER CALL UR RST 579 579 HR IN MADISON WI = NAME IS PAT = RIG \
+             IS OLD BUT PLAYS FB ES ANT IS A DIPOLE UP 40 FT = WX IS COLD ES SNOW TODAY ABT 20 F = \
+             HW CPY ? ES WHAT IS UR RIG OM AR K";
+
+        /// A computer whose sleeps come back `late`, and one of them (`stall`: which, by how much)
+        /// very late. `stop`: the sleep Stop TX is pressed in.
+        struct Pc {
+            start: Instant,
+            now: Cell<Instant>,
+            late: Duration,
+            stall: Option<(usize, Duration)>,
+            stop: Option<usize>,
+            sleeps: RefCell<Vec<Duration>>,
+            stops: Arc<AtomicU64>,
+            /// The key line: when it moved, and whether down.
+            line: RefCell<Vec<(Instant, bool)>>,
+        }
+
+        impl Clock for &Pc {
+            fn now(&self) -> Instant {
+                self.now.get()
+            }
+            fn sleep(&self, time: Duration) {
+                let n = self.sleeps.borrow().len();
+                self.sleeps.borrow_mut().push(time);
+                let stall = self.stall.filter(|s| s.0 == n).map_or(self.late, |s| s.1);
+                self.now.set(self.now.get() + time + stall);
+                if self.stop == Some(n) {
+                    self.stops.fetch_add(1, Ordering::SeqCst);
+                }
+            }
+        }
+
+        impl Pc {
+            fn new(late_us: u64) -> Pc {
+                let start = Instant::now();
+                Pc {
+                    start,
+                    now: Cell::new(start),
+                    late: Duration::from_micros(late_us),
+                    stall: None,
+                    stop: None,
+                    sleeps: RefCell::default(),
+                    stops: Arc::default(),
+                    line: RefCell::default(),
+                }
+            }
+
+            /// The keying thread, over one job.
+            fn run(&self, job: Job) {
+                let (tx, rx) = mpsc::channel();
+                tx.send((job, self.stops.load(Ordering::SeqCst))).unwrap();
+                drop(tx);
+                let flag = || Arc::new(AtomicBool::new(false));
+                let key = |down: bool| {
+                    let mut line = self.line.borrow_mut();
+                    if line.last().map_or(down, |l| l.1 != down) {
+                        line.push((self.now.get(), down));
+                    }
+                    true
+                };
+                keyer_loop(self, key, rx, self.stops.clone(), flag(), flag(), flag());
+            }
+
+            /// How long the key was down and up in turn, in ms.
+            fn times(&self) -> Vec<f64> {
+                let line = self.line.borrow();
+                line.windows(2)
+                    .map(|w| (w[1].0 - w[0].0).as_secs_f64() * 1000.0)
+                    .collect()
+            }
+
+            /// The radio loop's side: a word at a time, the next once this one's reckoned length
+            /// and a word space have passed. Answers what a listener copies and the word spaces,
+            /// in units.
+            fn sends(&self, text: &str, wpm: u32) -> (String, Vec<f64>) {
+                let unit = 1200.0 / f64::from(wpm);
+                let mut hand_over = self.start;
+                for word in text.split_whitespace() {
+                    self.now.set(self.now.get().max(hand_over));
+                    self.run(Job::Word(word.to_string(), wpm));
+                    let window = morse_duration_ms(word, wpm) + 7.0 * unit;
+                    hand_over += Duration::from_secs_f64(window / 1000.0);
+                }
+                let (mut copy, mut code, mut spaces) = (String::new(), String::new(), vec![]);
+                let letter = |code: &str| {
+                    (' '..='Z')
+                        .find(|c| morse_code(*c) == Some(code))
+                        .unwrap_or('#')
+                };
+                for (i, ms) in self.times().iter().chain(&[f64::MAX]).enumerate() {
+                    let units = ms / unit;
+                    if i % 2 == 0 && units < 1e6 {
+                        code.push(if units > 2.0 { '-' } else { '.' });
+                    } else if units > 2.0 {
+                        copy.push(letter(&code));
+                        code.clear();
+                        if units > 5.0 && units < 1e6 {
+                            copy.push(' ');
+                            spaces.push(units);
+                        }
+                    }
+                }
+                (copy, spaces)
+            }
+        }
+
+        /// ⛔ A LONG TEXT IS SENT WHOLE, WITH ITS SPACES, ON A COMPUTER THAT WAKES LATE. The
+        /// lateness of every sleep used to add up through a word while the next word came by the
+        /// clock: spaces went first, then letters.
+        #[test]
+        fn a_long_text_keeps_its_letters_and_spaces_however_late_each_sleep_is() {
+            for late_us in [0, 500, 1000, 2000] {
+                for wpm in [15, 25, 35] {
+                    let (copy, spaces) = Pc::new(late_us).sends(LONG, wpm);
+                    assert_eq!(copy, LONG, "{wpm} WPM, each sleep {late_us} us late");
+                    assert!(
+                        spaces.iter().all(|s| (6.8..8.1).contains(s)),
+                        "{wpm} WPM, each sleep {late_us} us late, spaces: {spaces:.1?}"
+                    );
+                }
+            }
+        }
+
+        /// ⛔ AFTER ONE LONG STALL NOTHING IS CRUSHED TO CATCH UP: every dot, dash and gap keeps at
+        /// least three quarters of its length, and none is longer than it should be but the one
+        /// the stall fell in. The word is back on time at its end.
+        #[test]
+        fn after_a_long_stall_no_element_is_shorter_than_three_quarters() {
+            const WORD: &str = "MISSISSIPPI";
+            let mut pc = Pc::new(0);
+            pc.stall = Some((9, Duration::from_millis(200)));
+            pc.run(Job::Word(WORD.into(), 25));
+            let events = morse_key_events(WORD, 25);
+            let mut stalled = 0;
+            for (is, (down, ms)) in pc.times().iter().zip(&events) {
+                let ms = f64::from(*ms);
+                assert!(*is > ms * 0.75 - 0.01, "{down}: {is} ms of {ms}");
+                stalled += usize::from(*is > ms + 0.01);
+            }
+            assert_eq!(stalled, 1, "only the element the stall fell in is longer");
+            let whole: u32 = events.iter().map(|e| e.1).sum();
+            let took = pc.times().iter().sum::<f64>();
+            assert!(
+                (took - f64::from(whole)).abs() < 0.01,
+                "{took} ms of {whole}"
+            );
+        }
+
+        /// ⛔ A STOP IS LOOKED FOR EVERY 8 MS, in a word and in a tune, and the key is up as soon as
+        /// the sleep it fell in is over. CONTROL: with no stop the key goes down again.
+        #[test]
+        fn a_stop_lets_the_key_up_after_the_sleep_it_fell_in() {
+            let jobs: [fn() -> Job; 2] = [
+                || Job::Word("TTT".into(), 15),
+                || Job::Hold(Duration::from_secs(2)),
+            ];
+            for job in jobs {
+                let mut pc = Pc::new(1000);
+                pc.stop = Some(4);
+                pc.run(job());
+                assert!(pc
+                    .sleeps
+                    .borrow()
+                    .iter()
+                    .all(|s| *s <= Duration::from_millis(8)));
+                assert_eq!(pc.sleeps.borrow().len(), 5, "no sleep after the stop");
+                assert_eq!(pc.line.borrow().len(), 2, "down once, then up for good");
+                assert_eq!(pc.times(), [45.0]);
+            }
+            let pc = Pc::new(1000);
+            pc.run(jobs[0]());
+            assert_eq!(pc.line.borrow().len(), 6, "CONTROL");
         }
     }
 

@@ -6546,6 +6546,9 @@ pub struct Engine {
     /// dropped ([`Self::cw_operator_break`]): the CW screen's information line, until the next
     /// send.
     cw_paddle_took_over: bool,
+    /// The characters of the last CW message its keyer does not send, so they were left out
+    /// ([`Self::cw_left_out`]): the CW screen's information line, until the next send.
+    cw_left_out: String,
     /// Worked-station QRZ info for the `{HISNAME}`/`{HISSTATE}` CW-macro tokens, pushed by the
     /// frontend on a callbook lookup and keyed to the contact (`cw_peer_call`) so a stale
     /// lookup can't key the wrong name. All empty until a lookup resolves. See `set_cw_peer_info`.
@@ -9885,6 +9888,7 @@ impl Engine {
             cw_sent: VecDeque::new(),
             cw_keyer_error: None,
             cw_paddle_took_over: false,
+            cw_left_out: String::new(),
             cw_peer_call: String::new(),
             cw_peer_name: String::new(),
             cw_peer_state: String::new(),
@@ -16828,8 +16832,9 @@ impl Engine {
 
     /// [`Self::send_cw`], saying whether the message ANSWERS a station (`reply`): CW speed match
     /// keys an answer at that station's measured speed ([`Self::cw_reply_wpm`]). A CQ, typed
-    /// text and any message not marked as an answer keys at the operator's own speed.
-    pub fn send_cw_as(&mut self, text: &str, reply: bool) {
+    /// text and any message not marked as an answer keys at the operator's own speed. Answers
+    /// whether the message was queued: false when it was refused or came out empty.
+    pub fn send_cw_as(&mut self, text: &str, reply: bool) -> bool {
         let expanded = self.expand_cw(text);
         // A clock repair holds transmit ([`Self::hold_tx_for_clock_repair`]): the send is refused
         // before it arms or queues anything, and the CW cockpit's warning line says so.
@@ -16839,7 +16844,7 @@ impl Engine {
                 "CW not keyed: a clock repair is in progress (dropped)",
             );
             self.cw_keyer_error = Some(CLOCK_REPAIR_DROPPED.to_string());
-            return;
+            return false;
         }
         // ⛔ A SIGN-IN AUTO-GRANTED DEVICE HOLDS TRANSMIT (the 2026-10-23 sign-in decision): a CW send self-arms the
         // latch, so the arm gate in `set_tx_enabled` does not see it — refuse it here, before it
@@ -16850,7 +16855,7 @@ impl Engine {
                 "CW not keyed: a newly signed-in device is on hold (dropped)",
             );
             self.cw_keyer_error = Some(REMOTE_HOLD_DROPPED.to_string());
-            return;
+            return false;
         }
         // ⛔ So is a message the radio's own keyer would not take whole
         // ([`Self::cw_message_refusal`]): nothing of it keys, nothing is armed and no pending stop
@@ -16858,9 +16863,10 @@ impl Engine {
         if let Some(why) = self.cw_message_refusal(&expanded) {
             tempo_core::applog::info("tx", &format!("CW not keyed: {why} (dropped)"));
             self.cw_keyer_error = Some(why);
-            return;
+            return false;
         }
-        if !expanded.trim().is_empty() {
+        let taken = !expanded.trim().is_empty();
+        if taken {
             // A deliberate CW send (F-key macro or typed text) IS the transmit action, so RE-ARM
             // TX. Without this, a prior Stop TX / halt_tx (which disables tx_enabled to stop the
             // FT8 auto-sequencer) leaves `poll_cw_one` gated off, so the next F-key silently queues
@@ -16889,6 +16895,7 @@ impl Engine {
             let wpm = if reply { self.cw_reply_wpm() } else { None };
             self.queue_cw(expanded, wpm);
         }
+        taken
     }
 
     /// ⭐ **Queue CW for Enter Sends Message: [`Self::send_cw`] WITHOUT its re-arm, and with
@@ -16969,11 +16976,12 @@ impl Engine {
     /// ⛔ Why an EXPANDED CW message is refused WHOLE before anything of it keys, in the CW
     /// screen's words, or `None` when it may go. On the radio's own keyer ([`Self::cw_cat_keyer`]),
     /// it is the first character of any of its words that keyer is never handed
-    /// ([`tempo_core::cw::sendable`]): the keyer refuses such a word only when its turn comes, after
+    /// ([`tempo_core::cw::sendable_by`]): the keyer refuses such a word only when its turn comes, after
     /// the words before it have keyed, and by then Enter Sends Message has logged the contact with
     /// its exchange cut short. So every word is asked here, before any is queued, and the keyer
-    /// still checks each word it is handed. The other keyers put no text inside a radio command,
-    /// and their messages go as before. Before either, a keyline or WinKeyer with no port
+    /// still checks each word it is handed. The other keyers put no text inside a radio command:
+    /// their messages go without such a character, and the CW screen names it
+    /// ([`Self::cw_left_out`]). Before either, a keyline or WinKeyer with no port
     /// ([`Self::cw_keyer_port_refusal`]) refuses any message at all.
     fn cw_message_refusal(&self, expanded: &str) -> Option<String> {
         if !expanded.trim().is_empty() {
@@ -16987,7 +16995,7 @@ impl Engine {
         expanded
             .split_whitespace()
             .flat_map(str::chars)
-            .find(|c| !tempo_core::cw::sendable(*c))
+            .find(|c| !tempo_core::cw::sendable_by(self.settings.rig_model, *c))
             .map(tempo_core::cw::keyer_refusal)
     }
 
@@ -17007,11 +17015,25 @@ impl Engine {
         }
     }
 
-    /// What every CW send does before its words are queued: the paddle's line is read, and the TX
-    /// echo shows what goes out. [`Self::queue_cw`]'s, and a TCI program's (`engine/tci/cw.rs`).
+    /// What every CW send does before its words are queued: the paddle's line is read, the
+    /// characters the keyer will leave out are named, and the TX echo shows the message. [`Self::queue_cw`]'s, and a TCI program's (`engine/tci/cw.rs`).
     fn note_cw_send(&mut self, text: &str) {
         // A new send is the operator's next key: the paddle's line has been read.
         self.cw_paddle_took_over = false;
+        let winkeyer = self.cw_winkeyer_port().is_some();
+        let sends = |c: char| {
+            if winkeyer {
+                tempo_core::cw::winkeyer_sends(c)
+            } else {
+                tempo_core::cw::morse_code(c).is_some()
+            }
+        };
+        self.cw_left_out.clear();
+        for c in text.chars().filter(|c| !c.is_whitespace() && !sends(*c)) {
+            if !self.cw_left_out.contains(c) {
+                self.cw_left_out.push(c);
+            }
+        }
         // TX echo: show the operator what actually went out (tokens resolved).
         self.cw_sent.push_back(text.to_string());
         while self.cw_sent.len() > 50 {
@@ -17143,6 +17165,7 @@ impl Engine {
         self.remote_actuation.revoke();
         use crate::settings::CwKeyerBackend;
         self.cw_keyer_error = None; // a keyer change invalidates a prior keyer error
+        self.cw_left_out.clear(); // …and what the keyer before left out
         self.settings.cw_keyer = match backend.to_ascii_lowercase().as_str() {
             "soundcard" => CwKeyerBackend::Soundcard,
             "winkeyer" => CwKeyerBackend::WinKeyer,
@@ -17344,6 +17367,14 @@ impl Engine {
     /// ([`Self::cw_operator_break`]), until the next send.
     pub fn cw_paddle_took_over(&self) -> bool {
         self.cw_paddle_took_over
+    }
+
+    /// The characters left out of the last CW message because its keyer (a WinKeyer, the key line
+    /// or the soundcard) does not send them, each once, for the CW screen to name; empty when the
+    /// message goes out whole. The radio's own keyer refuses such a message instead
+    /// ([`Self::cw_message_refusal`]).
+    pub fn cw_left_out(&self) -> &str {
+        &self.cw_left_out
     }
 
     /// The radio refused the key for the CW word the loop just took from [`Self::poll_cw_one`]

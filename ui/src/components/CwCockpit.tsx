@@ -1077,6 +1077,7 @@ export function CwCockpit({
   // The operator's own paddle took over from Nexus's CW (Nexus's Flex client): the rest of the
   // message was dropped. Information, not a failure: it reads as a notice until the next send.
   const [paddleTookOver, setPaddleTookOver] = useState(false)
+  const [leftOut, setLeftOut] = useState('')
   // --- CW copilot: decoded-call chips only (Expert). The Guided/Expert selector + its bar were
   //     removed to reclaim vertical space for the decode transcript (operator ask). ---
   const [cand, setCand] = useState<{ call: string; best: boolean }[]>([])
@@ -1218,6 +1219,7 @@ export function CwCockpit({
             setSent(d.sent)
             setKeyerError(d.keyerError)
             setPaddleTookOver(d.paddleTookOver === true)
+            setLeftOut(d.leftOut ?? '')
             setUnassisted(d.unassisted === true)
             setCand(d.candidates)
             setGuide({
@@ -1621,10 +1623,10 @@ export function CwCockpit({
   // `line`, not `t` — the catalog lookup is `t()` in every migrated file, so a parameter by
   // that name would shadow it here and nowhere else.
   //
-  // It answers false when the line was refused here, and otherwise whether the `send_cw` call
-  // succeeded, for the macro editor's Send once, which keeps the operator's draft open when the send
-  // was refused here or the call failed. `send_cw` answers Ok for a message the engine then drops
-  // (a clock repair holding TX, a keyer that will not take it), so that one closes the editor.
+  // It answers false when the line was refused here, and otherwise whether the station took it, for
+  // the send field and the macro editor's Send once, which keep the operator's text when it did not:
+  // the call failed, or the engine refused the message (`taken` false: a clock repair holding TX, a
+  // keyer that will not take it). An older station does not say, and counts as having taken it.
   const send = (line: string, key: string | null = null): false | Promise<boolean> => {
     if (!line.trim()) return false
     // The engine blocks keying outside privileges anyway; surface why up front.
@@ -1645,7 +1647,7 @@ export function CwCockpit({
       await committing
       if (stops !== stopsPressed.current) return null
       return answer ? sendCw(line, true) : sendCw(line)
-    }, t('cw.send.failed')).then((s) => s !== null)
+    }, t('cw.send.failed')).then((s) => s !== null && s?.taken !== false)
   }
   /** One F-key macro, from its button or the editor's Send once: `send()` and Enter Sends
    *  Message hearing the key, as the F-key itself does. */
@@ -1655,8 +1657,14 @@ export function CwCockpit({
     return sent
   }
   const sendTyped = () => {
-    send(text)
+    const sent = send(text)
+    if (!sent) return
+    // Emptied at once, so a second Enter sends nothing twice; not taken, the text comes back, before
+    // whatever was typed since.
     setText('')
+    void sent.then((taken) => {
+      if (!taken) setText((now) => (now ? `${text} ${now}` : text))
+    })
   }
   const abort = () => {
     stopsPressed.current++
@@ -1784,8 +1792,8 @@ export function CwCockpit({
     const stock = builtInOf(key)
     void writeKey(key, { label: stock.label, text: stock.text })
   }
-  // Sent, the editor closes; refused here, or the `send_cw` call failed, it stays open with the
-  // draft, as a failed Save does. A press while one is in flight sends nothing.
+  // Sent, the editor closes; refused here or by the station, or the `send_cw` call failed, it stays
+  // open with the draft, as a failed Save does. A press while one is in flight sends nothing.
   const sendOnce = (key: string, message: string) => {
     if (sendingOnce.current !== null) return
     const sent = macros.some((x) => x.key === key) ? sendMacro({ key, text: message }) : false
@@ -3245,7 +3253,7 @@ export function CwCockpit({
     )
   }
 
-  // THE KEYER'S NOTICES (an error, the paddle taking over, the unproven-keyer caution): shell children under the
+  // THE KEYER'S NOTICES (an error, the paddle taking over, characters left out, the unproven-keyer caution): shell children under the
   // header in the cockpit; in the frame, at the top of the dock, over the keys they are about.
   const keyerNotes = (
     <>
@@ -3261,6 +3269,13 @@ export function CwCockpit({
       {paddleTookOver && (
         <div className="cw-keyer-warn info" role="status">
           {t('cw.paddleTookOver')}
+        </div>
+      )}
+
+      {/* The characters this keyer left out of the message just sent, until the next send. */}
+      {leftOut && (
+        <div className="cw-keyer-warn info" role="status">
+          {t('cw.leftOut', { chars: [...leftOut].join(' ') })}
         </div>
       )}
 
