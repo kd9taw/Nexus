@@ -1883,6 +1883,7 @@ export const ES: PartialCatalog = {
   "pathDay.scrub.map": "Mapa a las {{time}}",
   "pathDay.scrub.back": "Ahora",
   "pathDay.region.eu": "Europa",
+  "pathDay.region.na": "Norteamérica",
   "pathDay.region.ja": "Japón y Asia oriental",
   "pathDay.region.vk": "Australia y Nueva Zelanda",
   "pathDay.region.pacific": "Pacífico",

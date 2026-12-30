@@ -7457,6 +7457,7 @@ export const RU: PartialCatalog = {
   "pathDay.scrub.map": "Карта на {{time}}",
   "pathDay.scrub.back": "Сейчас",
   "pathDay.region.eu": "Европа",
+  "pathDay.region.na": "Северная Америка",
   "pathDay.region.ja": "Япония и Восточная Азия",
   "pathDay.region.vk": "Австралия и Новая Зеландия",
   "pathDay.region.pacific": "Тихий океан",

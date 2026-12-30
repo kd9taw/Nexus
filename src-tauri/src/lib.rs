@@ -155,7 +155,7 @@ mod parsec_presence;
 mod path_grades;
 /// `get_path_outlook`'s kept predictions: six hours per day, grids, engine, power and SSN.
 mod path_outlook;
-/// The region strips' sweep: ten DX regions' path over the day, kept in memory and on disk.
+/// The region strips' sweep: the DX regions' path over the day, kept in memory and on disk.
 mod path_regions;
 mod plug_message;
 mod pouncer;
@@ -13555,7 +13555,7 @@ fn path_grading_status() -> path_grades::Status {
     path_grades::status()
 }
 
-/// The region strips: ten fixed DX regions' path over the day from the operator's grid — both
+/// The region strips: the fixed DX regions' path over the day from the operator's grid — both
 /// routes per band and UTC hour, the route the model favours, and each hour's Kp with its source.
 /// With P.533 the sweep (~2 s of compute, on a blocking thread, no Engine lock held) is kept six
 /// hours in memory and beside settings.json (`path_regions`); the hours' Kp is re-read from the

@@ -142,8 +142,8 @@ pub use opening::{
     Receiver, Standing,
 };
 pub use pathday::{
-    day_is_well_formed, path_day, refresh_hours, refresh_regions, sweep_regions, PathDay,
-    PathDayBand, PathDayCell, PathDayHour, PathRegion, RegionDay, PATH_REGIONS,
+    day_is_well_formed, in_north_america, path_day, refresh_hours, refresh_regions, sweep_regions,
+    PathDay, PathDayBand, PathDayCell, PathDayHour, PathRegion, RegionDay, PATH_REGIONS,
 };
 pub use pathgeo::{
     path_geometry, path_geometry_route, KpSource, PathGeoHour, PathGeometry, PathSegment,

@@ -641,7 +641,7 @@ export interface BestTimesView {
   storm?: StormNote
   spaceNow?: SpaceNow
 }
-/** One of the ten fixed DX regions with its path over the day (`get_path_regions`). */
+/** One of the fixed DX regions with its path over the day (`get_path_regions`). */
 export interface RegionPathDay {
   id: string
   lat: number

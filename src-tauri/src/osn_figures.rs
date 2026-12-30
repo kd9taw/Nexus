@@ -126,7 +126,10 @@ impl Getter for Http {
 
 /// What the rules need from the engine now.
 fn context(eng: &Engine) -> Context {
-    Context::from_settings(eng.settings(), eng.in_field_day())
+    let s = eng.settings();
+    let me = propagation::geo::maidenhead_to_latlon(&s.mygrid);
+    Context::from_settings(s, eng.in_field_day())
+        .with_north_america(me.is_some_and(|me| !propagation::in_north_america(me)))
 }
 
 /// `getter`, with the settings read right before a request, which a busy engine puts off, and again

@@ -360,7 +360,7 @@ export async function pathGradingStatus(): Promise<import('./types').PathGrading
   return invoke<import('./types').PathGradingStatus>('path_grading_status')
 }
 
-/** The ten DX regions' path over the day from the operator's grid (the region strips). The model
+/** The DX regions' path over the day from the operator's grid (the region strips). The model
  * part is kept six hours at the shack; each hour's Kp is current at every ask. */
 export async function getPathRegions(): Promise<import('./types').PathRegions> {
   return invoke<import('./types').PathRegions>('get_path_regions')
