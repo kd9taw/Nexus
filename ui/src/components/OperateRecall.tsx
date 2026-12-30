@@ -56,6 +56,7 @@ export function OperateRecall({
   kept,
   board,
   line,
+  lastFirst,
   onOpenLog,
   onShowCall,
   onRemove,
@@ -73,6 +74,8 @@ export function OperateRecall({
   /** On a board (RecallPanel `board`), and drawn as one line there (RecallPanel `line`). */
   board?: boolean
   line?: boolean
+  /** The last contact's date, band and mode straight under the name (RecallPanel `lastFirst`). */
+  lastFirst?: boolean
   /** The card's own ✕ — #204 made the card a ⊞ entry (`recall`); this is the same tick. */
   onRemove?: () => void
   hideNote?: string
@@ -225,6 +228,7 @@ export function OperateRecall({
       kept={kept}
       board={board}
       line={line}
+      lastFirst={lastFirst}
       onOpenLog={onOpenLog}
       // #204: the station this one is calling, when its last frame named one.
       calling={station?.calling ?? null}

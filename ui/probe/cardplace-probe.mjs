@@ -8,8 +8,9 @@
 // card gave the column back, which moved the lists beside it sideways).
 //
 // The probe serves the REAL app (index.html, App) with src/api.ts swapped for probe/waterfalls-api.ts with a heard
-// roster and decodes pushed in, on the factory boards (Classic, Roster, Guided) and three of the operator's own (the
-// card in a column of its own; over the Call Roster; over Stats over Band Activity), at 1366×768, 1440×900, 1920×1080
+// roster and decodes pushed in, on the factory boards (Classic, Roster, Guided) and five of the operator's own (the
+// card in a column of its own; over the Call Roster; over Stats over Band Activity; at the shortest and the tallest it
+// can be set, over Band Activity), at 1366×768, 1440×900, 1920×1080
 // and 3440×1440, and checks, with real mouse events:
 //   NOTHING MOVES: a caller taken, a contact ended, one click in each list, F4, a contest's station and its next: no
 //     row of any list moves by more than 1 px. (Guided's Workable drops the station that became the contact: the rows
@@ -112,7 +113,7 @@ const HISTORY = { count: 6, confirmedCount: 1, dupeThisBand: true, qsos: Array.f
 
 const HEAD = { xs: { cols: 1, cells: [{ x: 0, y: 0, w: 1, h: 1, items: [{ key: 'radioLine', widget: 'radioLine' }] }, { x: 0, y: 1, w: 1, h: 1, items: [{ key: 'waterfall', widget: 'waterfall' }] }] } }
 const col = (x, ...ks) => ({ x, y: 0, w: 1, h: 1, items: ks.map((k) => ({ key: k, widget: k })) })
-const mine = (id, lay) => ({ board: id, library: [{ v: 1, id, name: id, frame: 'ft', head: HEAD, headFill: { md: 10.5 }, layouts: { md: lay, lg: lay, xl: lay } }] })
+const mine = (id, lay, settings) => ({ board: id, library: [{ v: 1, id, name: id, frame: 'ft', head: HEAD, headFill: { md: 10.5 }, layouts: { md: lay, lg: lay, xl: lay }, ...(settings ? { settings } : {}) }] })
 const BOARDS = {
   classic: { layout: 'classic' },
   roster: { layout: 'roster' },
@@ -120,6 +121,9 @@ const BOARDS = {
   ownmid: mine('ownmid', { cols: 3, colWeights: [3, 2, 3], cells: [col(0, 'bandActivity'), col(1, 'recall'), col(2, 'rxfreq')] }),
   ownstack: mine('ownstack', { cols: 2, colWeights: [1.2, 1], cells: [col(0, 'recall', 'callRoster'), col(1, 'bandActivity', 'rxfreq')] }),
   ownstats: mine('ownstats', { cols: 2, colWeights: [1.2, 1], cells: [col(0, 'callRoster'), col(1, 'recall', 'stats', 'bandActivity')] }),
+  // …and the card at the shortest and the tallest the operator can set it, over a list.
+  ownshort: mine('ownshort', { cols: 2, colWeights: [1.2, 1], cells: [col(0, 'callRoster'), col(1, 'recall', 'bandActivity')] }, { recall: { height: 0.6 } }),
+  owntall: mine('owntall', { cols: 2, colWeights: [1.2, 1], cells: [col(0, 'callRoster'), col(1, 'recall', 'bandActivity')] }, { recall: { height: 2 } }),
 }
 // Not one of the boards above (its card is nowhere): Stations as the last of three lists in a column.
 const OWN_STATIONS = mine('ownstations', { cols: 2, colWeights: [1.5, 1], cells: [col(0, 'callRoster'), col(1, 'bandActivity', 'rxfreq', 'stations')] })
