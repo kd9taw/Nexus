@@ -3016,6 +3016,57 @@ export function winlinkCompose(draft: {
   return invoke('winlink_compose', draft)
 }
 
+/** Winlink mail: the address book. */
+export function winlinkContacts(): Promise<import('./types').WinlinkBook> {
+  return invoke('winlink_contacts')
+}
+
+/** Winlink mail: add a contact, or change the one named `was`. Answers with the address book as it now
+ *  stands, as the three below do; a refusal is a token (`contacts.rs`' CONTACT_ERROR_TOKENS). */
+export function winlinkContactSave(
+  was: string | null,
+  contact: import('./types').WinlinkContact,
+): Promise<import('./types').WinlinkBook> {
+  return invoke('winlink_contact_save', { was, contact })
+}
+
+/** Winlink mail: delete a contact, and take it out of its groups. */
+export function winlinkContactRemove(name: string): Promise<import('./types').WinlinkBook> {
+  return invoke('winlink_contact_remove', { name })
+}
+
+/** Winlink mail: add a group, or change the one named `was`. */
+export function winlinkGroupSave(
+  was: string | null,
+  group: import('./types').WinlinkGroup,
+): Promise<import('./types').WinlinkBook> {
+  return invoke('winlink_group_save', { was, group })
+}
+
+/** Winlink mail: delete a group. Its people stay. */
+export function winlinkGroupRemove(name: string): Promise<import('./types').WinlinkBook> {
+  return invoke('winlink_group_remove', { name })
+}
+
+/** Winlink mail: the message being written, if there is one, with its files as base64, and the names of
+ *  files that were damaged and have been set aside. */
+export function winlinkDraft(): Promise<import('./types').WinlinkDraft> {
+  return invoke('winlink_draft')
+}
+
+/** Winlink mail: keep the message being written. Without `files` they stay as last kept. */
+export function winlinkDraftSave(
+  draft: import('./types').WinlinkDraftText,
+  files?: { name: string; data: string }[],
+): Promise<void> {
+  return invoke('winlink_draft_save', { draft, files })
+}
+
+/** Winlink mail: the message being written was queued or discarded. */
+export function winlinkDraftRemove(): Promise<void> {
+  return invoke('winlink_draft_remove')
+}
+
 /** A message's attachments, names and base64 bytes, for Forward. */
 export function winlinkAttachments(folder: string, mid: string): Promise<{ name: string; data: string }[]> {
   return invoke('winlink_attachments', { folder, mid })

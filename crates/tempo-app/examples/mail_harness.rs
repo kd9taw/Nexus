@@ -23,7 +23,9 @@ use tempo_app::winlink::{Driver, SessionLog};
 use tempo_core::winlink::compose::{self, Draft};
 use tempo_core::winlink::fbb::{self, Frame, Framer};
 use tempo_core::winlink::message::{assemble_b2, parse_b2, Message};
-use tempo_core::winlink::{lzhuf, mailbox, outbox, restore, secure, ClientConfig};
+use tempo_core::winlink::{
+    contacts, drafts, lzhuf, mailbox, outbox, restore, secure, ClientConfig,
+};
 use tempo_net::wl2k::{self, ByteSession, Login, Outcome, SessionState, CMS_TELNET_PASSWORD};
 
 const GOOD_PASSWORD: &str = "NOT-A-REAL-PASSWORD";
@@ -281,6 +283,27 @@ fn command(world: &Arc<World>, cmd: &str, args: &Value) -> Result<Value, String>
                 .map_err(|_| "outboxWrite".to_string())?;
             Ok(json!(text(&msg.mid)))
         }
+        "winlink_contacts" => contacts::open(&world.root)
+            .load()
+            .map(|b| json!(b))
+            .map_err(|e| e.to_string()),
+        "winlink_draft" => drafts::open(&world.root)
+            .load()
+            .map(|d| json!(d))
+            .map_err(|e| e.to_string()),
+        "winlink_draft_save" => {
+            let text = serde_json::from_value(args["draft"].clone()).map_err(|e| e.to_string())?;
+            let files: Option<Vec<drafts::MailFile>> =
+                serde_json::from_value(args["files"].clone()).map_err(|e| e.to_string())?;
+            drafts::open(&world.root)
+                .keep(&text, files.as_deref())
+                .map(|()| Value::Null)
+                .map_err(|e| e.to_string())
+        }
+        "winlink_draft_remove" => drafts::open(&world.root)
+            .remove()
+            .map(|()| Value::Null)
+            .map_err(|e| e.to_string()),
         "winlink_outbox_cancel" => outbox::open(&world.root)
             .cancel(arg(args, "mid").as_bytes())
             .map(|()| Value::Null)

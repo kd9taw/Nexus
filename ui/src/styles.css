@@ -38742,6 +38742,51 @@ td.aw-cc {
   margin: 0;
   color: var(--state-bad);
 }
+.mail-form h3 {
+  margin: 0;
+  font-size: 1em;
+}
+.mail-address {
+  position: relative;
+}
+.mail-address > .mail-note {
+  margin-top: var(--space-1);
+}
+.mail-offers {
+  position: absolute;
+  top: calc(100% + 2px);
+  left: 0;
+  right: 0;
+  z-index: 40;
+  max-height: 14em;
+  overflow-y: auto;
+  margin: 0;
+  padding: var(--space-1);
+  list-style: none;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 6px 18px var(--raw-000000-a35);
+}
+.mail-offers li {
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.mail-offers li[aria-selected='true'],
+.mail-offers li:hover {
+  background: var(--bg-elev-2);
+}
+.mail-book-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mail-book-list li {
+  padding: var(--space-1) 0;
+  border-bottom: 1px solid var(--border);
+}
 .mail-session-state {
   margin: 0;
   padding: var(--space-2);

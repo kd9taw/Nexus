@@ -25,6 +25,12 @@
 // count: Delete for good, Empty Trash and removing a folder; and Delete in Unconfirmed, because that
 // mail may have been delivered. Delete anywhere else goes to Trash and asks nothing.
 //
+// THE DRAFT OUTLIVES THIS SCREEN. There is one message being written. While it is worked on it is copied to
+// the mailbox folder, at most KEEP_MS behind, and once more when the screen is left; it is read back when
+// Mail opens, so leaving Mail loses nothing, and closing Nexus at most the last half second. Queued or
+// discarded, the copy goes. Anything that would start another message asks first (`withFreeDraft`). A
+// message started and not touched (a reply opened and left) is no draft yet: there is nothing in it to lose.
+//
 // ATTACHMENTS. A picked file is read into the draft here, so it survives a tier flip like the text. A
 // picture's shrink offers arrive later and attach to the file by its id; only a click on one swaps the
 // bytes. A read belongs to the draft it was picked for: one that ends after another message was started
@@ -67,8 +73,12 @@ import { t } from '../i18n'
 import type { WinlinkFolder, WinlinkMessage, WinlinkRow, WinlinkSession } from '../types'
 import { usePinnedScroll } from '../usePinnedScroll'
 import { useRegionCols } from '../useRegionCols'
-import { base64Len, base64ToBytes, hasLocation, isPicture, readFile, shrinkOffers, type ShrinkOffer } from './mail/attachFiles'
+import { base64Len, base64ToBytes, hasLocation, isPicture, PICTURE_NAME, readFile, shrinkOffers, type ShrinkOffer } from './mail/attachFiles'
+import { recipients } from './mail/addressBook'
+import { isBlank, loadDraft, removeDraft, sameFiles, saveDraft } from './mail/draftStore'
 import { MailAccountPane } from './mail/MailAccountPane'
+import { MailContacts } from './mail/MailContacts'
+import { useAddressBook } from './mail/useAddressBook'
 import { MailCompose } from './mail/MailCompose'
 import { MailFoldersPane, type Naming } from './mail/MailFoldersPane'
 import { MailListBar } from './mail/MailListBar'
@@ -76,7 +86,7 @@ import { MailMessagePane } from './mail/MailMessagePane'
 import { MailReader } from './mail/MailReader'
 import { MailSessionPane } from './mail/MailSessionPane'
 import {
-  addresses,
+  contactErrorText,
   composeErrorText,
   EMPTY_DRAFT,
   errorText,
@@ -90,6 +100,7 @@ import {
   RADIO_WARN_KB,
   sortRows,
   type Draft,
+  type DraftFile,
   type Folder,
   type SortKey,
 } from './mail/mailText'
@@ -100,6 +111,9 @@ export { composeErrorText }
 const CALLSIGN_KEY = 'nexus.mail.callsign'
 /** The operator's radio warning figure, kB. */
 const RADIO_WARN_KEY = 'nexus.mail.radioWarnKb'
+
+/** The longest the kept draft is behind the one on screen. */
+const KEEP_MS = 500
 
 /** A shrunk picture's name: the same, as a JPEG. */
 const asJpeg = (name: string) => `${name.replace(/\.[^.]*$/, '')}.jpg`
@@ -114,6 +128,9 @@ export function MailView() {
   /** The folder of the message being read: a search across every folder can open one elsewhere. */
   const [openFolder, setOpenFolder] = useState<Folder>('inbox')
   const [message, setMessage] = useState<WinlinkMessage | null>(null)
+  /** A message has been opened to read. */
+  const reads = useRef(false)
+  reads.current = selected !== null
 
   const [folders, setFolders] = useState<WinlinkFolder[]>([])
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
@@ -132,6 +149,26 @@ export function MailView() {
 
   const [composing, setComposing] = useState(false)
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT)
+  const draftNow = useRef(draft)
+  draftNow.current = draft
+  // An edit makes a new object: a draft that is not the one it was started as has been worked on, and one
+  // that is not `kept` is ahead of the copy on disk. `keptFiles` is null when that copy's files are not known.
+  const startedAs = useRef(draft)
+  const kept = useRef(draft)
+  const keptFiles = useRef<readonly DraftFile[] | null>(null)
+  const keepTimer = useRef(0)
+  /** What decides whether there is a draft, while it is under way: reading the kept one, or queueing it. */
+  const draftSettles = useRef<Promise<void> | null>(null)
+  /** The kept draft could not be read: one may be there, so nothing is written over it unasked. */
+  const notRead = useRef(false)
+  /** The address book is in the Message pane, in place of the reader. */
+  const [bookOpen, setBookOpen] = useState(false)
+  const addressBook = useAddressBook()
+  /** Addresses written to before. */
+  const [past, setPast] = useState<string[]>([])
+  const [draftNotes, setDraftNotes] = useState<string[]>([])
+  const [draftError, setDraftError] = useState<string | null>(null)
+  const unfinished = (d: Draft) => d !== startedAs.current && !isBlank(d)
   const [composeError, setComposeError] = useState<string | null>(null)
   const [attachErrors, setAttachErrors] = useState<string[]>([])
   /** Counts the drafts started, so what was begun for one draft can tell it is still the open one. */
@@ -272,6 +309,7 @@ export function MailView() {
     const { mid } = row
     const where = rowFolder(row)
     setComposing(false)
+    setBookOpen(false)
     setQueuedNote(false)
     setSaveNotes([])
     setSelected(mid)
@@ -490,35 +528,200 @@ export function MailView() {
     if (await act(() => winlinkFolderRemove(gone))) switchFolder('inbox')
   }
 
-  const startCompose = (seed: Draft = EMPTY_DRAFT) => {
+  // ── the message being written, and its copy on disk ───────────────────────────────────────────
+  /** Brings the copy on disk up to the draft on screen. */
+  const keep = useCallback(() => {
+    window.clearTimeout(keepTimer.current)
+    keepTimer.current = 0
+    const now = draftNow.current
+    if (now === kept.current) return
+    const mine = openDraft.current
+    const files = sameFiles(now.attachments, keptFiles.current) ? undefined : now.attachments
+    kept.current = now
+    keptFiles.current = now.attachments
+    void (isBlank(now) ? removeDraft() : saveDraft(now, files)).then(
+      () => {
+        if (files && openDraft.current === mine) keptFiles.current ??= files
+        // Text saved after a file that was not: the file is still missing, and stays named.
+        if (keptFiles.current || draftNow.current.attachments.length === 0) setDraftError(null)
+      },
+      (e) => {
+        // Not written after all: the next edit, or leaving, tries again, with the files.
+        if (openDraft.current === mine) {
+          kept.current = EMPTY_DRAFT
+          keptFiles.current = null
+        }
+        const names = (files ?? []).map((f) => f.name).join(', ')
+        setDraftError(t('mail.draft.diskFailed', { why: names ? `${names}: ${errorText(e)}` : errorText(e) }))
+      },
+    )
+  }, [])
+
+  // A timer already running is left to run out, so steady typing cannot put a save off for ever.
+  useEffect(() => {
+    if (draft !== kept.current && keepTimer.current === 0) keepTimer.current = window.setTimeout(keep, KEEP_MS)
+  }, [draft, keep])
+  useEffect(() => keep, [keep])
+
+  /** Makes `next` the draft, as something nobody has worked on yet: it is not written. */
+  const setOut = useCallback((next: Draft) => {
+    window.clearTimeout(keepTimer.current)
+    keepTimer.current = 0
     openDraft.current += 1
+    draftNow.current = startedAs.current = kept.current = next
+    keptFiles.current = null
     setReading(false)
-    setDraft(seed)
-    setComposing(true)
+    setDraft(next)
     setComposeError(null)
     setAttachErrors([])
+    setDraftError(null)
+  }, [])
+
+  /** The draft is done with: queued, or discarded. */
+  const forgetDraft = () => {
+    setOut(EMPTY_DRAFT)
+    removeDraft().catch((e) => setDraftError(t('mail.draft.diskFailed', { why: errorText(e) })))
+  }
+
+  const showDraft = () => {
+    setComposing(true)
+    setBookOpen(false)
     setQueuedNote(false)
     showMessagePane()
   }
 
-  const queue = async () => {
+  const startCompose = (seed: Draft = EMPTY_DRAFT) => {
+    keep() // a text erased a moment ago is erased on disk too
+    setOut(seed)
+    showDraft()
+  }
+
+  /** Runs `start`, which begins another message: at once when no message is unfinished, and otherwise
+   *  only once the operator has said to discard that one. Anything else goes back to it. A message on its
+   *  way into the Outbox is waited for: it is only unfinished if it does not get there. A kept draft that
+   *  could not be read is read again, and asked about if that fails too. */
+  const withFreeDraft = (start: () => void) => {
+    if (notRead.current) readKept()
+    if (!draftSettles.current && !unfinished(draftNow.current)) {
+      start()
+      return
+    }
+    void (async () => {
+      await draftSettles.current
+      if (notRead.current || unfinished(draftNow.current)) {
+        const discard = await confirmDialog({
+          title: t('mail.draft.ask.title'),
+          body: t('mail.draft.ask.body'),
+          confirmLabel: t('mail.draft.ask.discard'),
+          cancelLabel: t('mail.draft.ask.continue'),
+          danger: true,
+        })
+        if (!discard) {
+          // One that was not read cannot be shown, and an empty composer would be written over it.
+          if (!notRead.current) showDraft()
+          return
+        }
+        notRead.current = false
+        forgetDraft()
+      }
+      start()
+    })()
+  }
+
+  /** Files as the backend hands them over, as files on a draft. */
+  const asDraftFiles = useCallback(
+    (files: { name: string; data: string }[]): DraftFile[] =>
+      files.map((f) => ({
+        id: ++nextFileId.current,
+        name: f.name,
+        data: f.data,
+        size: base64Len(f.data),
+        location: hasLocation(base64ToBytes(f.data)),
+      })),
+    [],
+  )
+
+  /** Offers a picture's smaller sizes on the file it was made from, when they are ready. */
+  const offerSmaller = useCallback((id: number, picture: Blob) => {
+    void shrinkOffers(picture).then(
+      (offers) => {
+        if (offers.length === 0) return
+        setDraft((d) =>
+          d.attachments.some((f) => f.id === id)
+            ? { ...d, attachments: d.attachments.map((f) => (f.id === id ? { ...f, offers } : f)) }
+            : d,
+        )
+      },
+      () => {},
+    )
+  }, [])
+
+  // The draft a last visit, or a last launch, left. It comes up as it was, unless a message has been
+  // opened to read by then: the button beside New goes back to it.
+  const readKept = useCallback(() => {
+    notRead.current = false
+    const read: Promise<void> = loadDraft()
+      .then(
+        (got) => {
+          if (draftSettles.current !== read) return
+          setDraftNotes(got?.damaged?.length > 0 ? [t('mail.file.damaged', { names: got.damaged.join(', ') })] : [])
+          if (!got?.draft) return
+          const attachments = asDraftFiles(got.files)
+          setOut({ ...got.draft, attachments })
+          startedAs.current = EMPTY_DRAFT
+          keptFiles.current = attachments
+          if (!reads.current) setComposing(true)
+          for (const f of attachments) {
+            if (PICTURE_NAME.test(f.name)) offerSmaller(f.id, new Blob([base64ToBytes(f.data)]))
+          }
+        },
+        (e) => {
+          if (draftSettles.current !== read) return
+          notRead.current = true
+          setDraftNotes([t('mail.draft.loadFailed', { why: errorText(e) })])
+        },
+      )
+      .finally(() => {
+        if (draftSettles.current === read) draftSettles.current = null
+      })
+    draftSettles.current = read
+  }, [setOut, asDraftFiles, offerSmaller])
+  useEffect(() => {
+    readKept()
+    return () => {
+      draftSettles.current = null
+    }
+  }, [readKept])
+
+  const queue = () => {
     if (reading || queueing) return
+    draftSettles.current = putInOutbox().finally(() => {
+      draftSettles.current = null
+    })
+  }
+
+  const putInOutbox = async () => {
     const mine = openDraft.current
     setComposeError(null)
     setQueueing(true)
     try {
+      const { to, cc, empty } = recipients(await addressBook.whenRead(), draft)
+      if (empty.length > 0) {
+        setComposeError(contactErrorText('groupEmpty'))
+        return
+      }
       await winlinkCompose({
         callsign,
-        to: addresses(draft.to),
-        cc: addresses(draft.cc),
+        to,
+        cc,
         subject: draft.subject,
         body: draft.body,
         attachments:
           draft.attachments.length > 0 ? draft.attachments.map(({ name, data }) => ({ name, data })) : undefined,
       })
       if (openDraft.current === mine) {
+        forgetDraft()
         setComposing(false)
-        setDraft(EMPTY_DRAFT)
         setQueuedNote(true)
       }
       if (folder === 'outbox') void loadFolder('outbox')
@@ -528,6 +731,23 @@ export function MailView() {
       setQueueing(false)
     }
   }
+
+  // The addresses in the outbound lists, newest first, for finishing one being typed. Read when somebody
+  // may type one; without them the boxes only offer less.
+  const typesAddresses = composing || bookOpen
+  useEffect(() => {
+    if (!typesAddresses) return
+    let live = true
+    void Promise.all((['outbox', 'sent'] as const).map((f) => winlinkFolder(f))).then(
+      (lists) => {
+        if (live) setPast(lists.flatMap((rows) => (Array.isArray(rows) ? rows : []).flatMap((row) => row.to)))
+      },
+      () => {},
+    )
+    return () => {
+      live = false
+    }
+  }, [typesAddresses])
 
   const reply = () => {
     if (!message) return
@@ -562,13 +782,7 @@ export function MailView() {
       // On the wire and ASCII-only, as a reply's `Re:`. The original's headers and text follow.
       subject: /^fw:/i.test(subject) ? subject : `Fw: ${subject}`,
       body: `\n\n${message.headers.map(([n, v]) => `${n}: ${v}`).join('\n')}\n\n${message.body}`,
-      attachments: files.map((f) => ({
-        id: ++nextFileId.current,
-        name: f.name,
-        data: f.data,
-        size: base64Len(f.data),
-        location: hasLocation(base64ToBytes(f.data)),
-      })),
+      attachments: asDraftFiles(files),
     })
     if (message.attachmentsTotal > files.length) {
       setAttachErrors([t('mail.reader.tooMany', { total: message.attachmentsTotal, shown: files.length })])
@@ -604,15 +818,7 @@ export function MailView() {
         continue
       }
       setDraft((d) => ({ ...d, attachments: [...d.attachments, { id, name: file.name, size: file.size, ...read }] }))
-      if (isPicture(file)) {
-        void shrinkOffers(file).then(
-          (offers) => {
-            if (offers.length === 0) return
-            setDraft((d) => ({ ...d, attachments: d.attachments.map((f) => (f.id === id ? { ...f, offers } : f)) }))
-          },
-          () => {},
-        )
-      }
+      if (isPicture(file)) offerSmaller(id, file)
     }
     setReading(false)
   }
@@ -793,7 +999,13 @@ export function MailView() {
       naming={naming}
       busy={busy}
       onFolder={switchFolder}
-      onNew={() => startCompose()}
+      onNew={() => withFreeDraft(() => startCompose())}
+      onContinue={!composing && unfinished(draft) ? showDraft : null}
+      onBook={() => {
+        setComposing(false)
+        setBookOpen(true)
+        showMessagePane()
+      }}
       onRow={clickRow}
       onTick={tickRow}
       onStartNaming={startNaming}
@@ -807,13 +1019,23 @@ export function MailView() {
 
   const messagePane = (
     <MailMessagePane key="message" paneRef={messageFrame}>
+      {[...draftNotes, addressBook.bookNote, draftError].filter((note) => note !== null).map((note) => (
+        <p className="mail-error mail-session-state" role="alert" key={note}>
+          {note}
+        </p>
+      ))}
       {composing ? (
         <MailCompose
           draft={draft}
           onDraft={setDraft}
+          book={addressBook.book}
+          past={past}
           composeError={composeError}
-          onQueue={() => void queue()}
-          onDiscard={() => setComposing(false)}
+          onQueue={queue}
+          onDiscard={() => {
+            forgetDraft()
+            setComposing(false)
+          }}
           onAddFiles={(files) => void addFiles(files)}
           onRemoveFile={removeFile}
           onShrink={shrink}
@@ -824,6 +1046,8 @@ export function MailView() {
           radioWarnKb={radioWarnKb}
           onRadioWarn={changeRadioWarn}
         />
+      ) : bookOpen ? (
+        <MailContacts state={addressBook} past={past} onClose={() => setBookOpen(false)} />
       ) : (
         <MailReader
           folder={openFolder}
@@ -831,8 +1055,8 @@ export function MailView() {
           readerError={readerError}
           queuedNote={queuedNote}
           sessionBusy={running || claiming}
-          onReply={reply}
-          onForward={() => void forward()}
+          onReply={() => withFreeDraft(reply)}
+          onForward={() => withFreeDraft(() => void forward())}
           onTakeBack={() => void takeBack()}
           onSave={(index) => void save(index)}
           saveNotes={saveNotes}

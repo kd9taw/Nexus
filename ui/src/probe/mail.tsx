@@ -6,7 +6,7 @@
 // `?state=` picks what the bridge answers: `picked` ticks two rows first, to bring the selection's
 // actions on screen; `open` opens a message whose attachments take every line the reader has; `compose` writes
 // one with a photo and a plain file attached, the photo large enough for all three smaller sizes and carrying
-// where it was taken; `many` answers 2,000 messages, and `__mailTiming()` measures them. `?backend=<url>` sends every command to
+// where it was taken; `draft` opens on a message kept from the last visit, then a message to read; `book` the address book; `group` a message to a group, a name half typed; `many` answers 2,000 messages, and `__mailTiming()` measures them. `?backend=<url>` sends every command to
 // crates/tempo-app/examples/mail_harness.rs instead: the real driver, folders and socket, against the
 // mock server inside it. `?zoom=` is the app's UI zoom. `&control=1` lays a box over the Connect button.
 import '../styles.css'
@@ -67,6 +67,24 @@ const answers: Record<string, () => unknown> = {
     attachmentsTotal: 600_000,
   }),
   winlink_mark_read: () => null,
+  winlink_contacts: () =>
+    state === 'book' || state === 'group'
+      ? {
+          contacts: [
+            { name: 'Alan', address: 'W1AW@winlink.org', note: 'Net control on Tuesdays' },
+            { name: 'Zoe', address: 'zoe.with.a.long.address@emergency-services.example.org', note: '' },
+          ],
+          groups: [{ name: 'Tuesday net', members: ['Alan', 'Zoe', 'K1ABC', 'KE7G'] }],
+          damaged: null,
+        }
+      : { contacts: [], groups: [], damaged: null },
+  winlink_draft: () => ({
+    draft: state === 'draft' ? { to: 'W1AW', cc: '', subject: 'Bridge', body: 'The bridge is out and' } : null,
+    files: [],
+    damaged: state === 'draft' ? ['draft-files-damaged.json'] : [],
+  }),
+  winlink_draft_save: () => null,
+  winlink_draft_remove: () => null,
   winlink_folders: () => [
     { key: 'inbox', name: '', total: COUNT, unread: 2 },
     { key: 'outbox', name: '', total: 3, unread: 0 },
@@ -109,8 +127,8 @@ window.__TAURI_INTERNALS__ = {
 }
 
 /** The element whose own words are `text`. */
-const saying = (text: string) =>
-  [...document.querySelectorAll('.mail-note')].find((p) => p.textContent?.trim() === text) ?? null
+const saying = (text: string, among = '.mail-note') =>
+  [...document.querySelectorAll<HTMLElement>(among)].find((p) => p.textContent?.trim() === text) ?? null
 
 /** The photo's smaller sizes: the buttons that name a count of pixels. */
 const offerButtons = () =>
@@ -141,10 +159,25 @@ async function photo(): Promise<File> {
 /** Opens a message, or starts one and gives its file box two files. True once all of it is drawn. */
 let begun = false
 function staged(): boolean {
-  if (state === 'open') {
+  if (state === 'open' || state === 'draft') {
+    if (state === 'draft' && !begun && !document.querySelector('.mail-compose')) return false
     if (!begun) document.querySelector<HTMLButtonElement>('.mail-row')!.click()
     begun = true
     return document.querySelector('.mail-body') != null
+  }
+  if (state === 'book') {
+    if (!begun) saying(t('mail.book.open'), 'button')!.click()
+    begun = true
+    return document.querySelector('.mail-book-list') != null
+  }
+  if (state === 'group') {
+    const to = document.querySelector<HTMLInputElement>('.mail-address input')
+    if (!to) saying(t('mail.compose.new'), 'button')!.click()
+    else if (to.value === '') {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(to, 'Tuesday net, a')
+      to.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    return document.querySelector('.mail-offers') != null
   }
   if (state !== 'compose') return true
   if (!document.querySelector('.mail-compose')) {
@@ -222,6 +255,20 @@ function measure() {
     parts.programLine = saying(t('mail.reader.programWarning', { name: `${'a-long-name-'.repeat(9)}.exe` }))
     parts.tooManyLine = saying(t('mail.reader.tooMany', { total: 600_000, shown: 2 }))
     parts.saveAll = byText(t('mail.reader.saveAll'))
+  }
+  if (state === 'book') {
+    parts.newContact = byText(t('mail.book.newContact'))
+    parts.editFirst = document.querySelector('.mail-book-list button')
+    parts.deleteLast = document.querySelector('.mail-book-list:last-of-type li:last-child button:last-of-type')
+  }
+  if (state === 'group') {
+    parts.goesTo = document.querySelector('.mail-address > .mail-note')
+    parts.firstOffer = document.querySelector('.mail-offers li')
+    parts.lastOffer = document.querySelector('.mail-offers li:last-child')
+  }
+  if (state === 'draft') {
+    parts.continueDraft = byText(t('mail.draft.continue'))
+    parts.damagedLine = document.querySelector('[data-pane="message"] .mail-error')
   }
   if (state === 'compose') {
     parts.attach = byText(t('mail.attach.add'))

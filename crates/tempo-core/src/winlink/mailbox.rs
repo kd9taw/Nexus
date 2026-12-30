@@ -497,13 +497,13 @@ fn blob_mid(name: &Path) -> Option<Vec<u8>> {
 /// tmp pattern) so two Nexus *instances* sharing one mailbox cannot interleave writes into one
 /// scratch file and publish the splice. Two *threads* of one instance share a pid, so the pid does
 /// nothing for them; what covers them is that every caller of this function holds [`INDEX_LOCK`]
-/// (module header).
+/// (module header), and that [`super::json_file`]'s callers hold a lock of their own file.
 ///
 /// ⚠️ The parent directory is not fsynced, so on a crash immediately after the rename some
 /// filesystems can lose the directory entry — the blob is then missing, never half-written, and
 /// this is the project's established pattern (`sstv_store.rs`, `logbook.rs`). A crash can also
 /// leave the temp file behind; `rebuild_index` will not mistake it for a message.
-fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+pub(super) fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let tmp = path.with_extension(format!("tmp.{}", std::process::id()));
     {
         let mut f = std::fs::File::create(&tmp)?;

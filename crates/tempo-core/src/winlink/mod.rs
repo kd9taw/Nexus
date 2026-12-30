@@ -14,9 +14,12 @@
 pub mod attachments;
 pub mod b2f;
 pub mod compose;
+pub mod contacts;
+pub mod drafts;
 pub mod fbb;
 pub mod folders;
 pub mod journal;
+mod json_file;
 pub mod lzhuf;
 pub mod mailbox;
 pub mod message;

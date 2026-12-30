@@ -6,7 +6,8 @@
 //
 // With a message open, the attachments' Save, Save all and their warning lines are among those; with one being
 // written, the attach button, each smaller size of an attached photo, the line about where it was taken, Queue
-// and Discard. The smaller sizes must stand at least OFFER_GAP px apart, and the system's own file box, whose
+// and Discard. With a message to read opened over one kept from before, the button back to it and the line that
+// names a damaged file. The address book, its first and last entry; and the list under a To box being typed in, over what is below it. The smaller sizes must stand at least OFFER_GAP px apart, and the system's own file box, whose
 // words are the browser's, must not be on screen.
 //
 // THE CONTROL, run every time: the same page with a box laid over the session button, which must come
@@ -43,7 +44,7 @@ const SIZES = [
   { size: BELOW_FLOOR, zoom: 0.65 },
   { size: FLOOR, zoom: 1.75 },
 ]
-const STATES = ['read', 'running', 'dropped', 'picked', 'open', 'compose']
+const STATES = ['read', 'running', 'dropped', 'picked', 'open', 'compose', 'draft', 'book', 'group']
 const OFFER_GAP = 4
 // Generous on purpose: the point is "still usable", and a loaded build machine is slower than a desk.
 const LONG_FOLDER_MS = 2000
@@ -254,12 +255,19 @@ try {
     await walk(process.env.MAIL_BACKEND, process.env.MAIL_SHOTS ?? join(tmpdir(), 'mail-shots'))
   } else if (process.env.MAIL_SHOTS) {
     await mkdir(process.env.MAIL_SHOTS, { recursive: true })
-    for (const { size, zoom } of SIZES) {
-      const { targetId, call } = await open(size, `state=read&zoom=${zoom}`)
-      await sleep(2000)
-      const { data } = await call('Page.captureScreenshot', { format: 'png' })
-      await writeFile(join(process.env.MAIL_SHOTS, `fixture-${css(size)}-z${zoom}.png`), Buffer.from(data, 'base64'))
-      await browser.call('Target.closeTarget', { targetId })
+    for (const state of ['read', 'draft', 'book', 'group']) {
+      for (const { size, zoom } of SIZES) {
+        const { targetId, call } = await open(size, `state=${state}&zoom=${zoom}`)
+        await sleep(2000)
+        // Each call takes one step of the state's staging: open the composer, then type in it.
+        for (let step = 0; step < 3; step++) {
+          await call('Runtime.evaluate', { expression: '__mailProbe()' })
+          await sleep(300)
+        }
+        const { data } = await call('Page.captureScreenshot', { format: 'png' })
+        await writeFile(join(process.env.MAIL_SHOTS, `${state}-${css(size)}-z${zoom}.png`), Buffer.from(data, 'base64'))
+        await browser.call('Target.closeTarget', { targetId })
+      }
     }
   } else {
     for (const state of STATES) {

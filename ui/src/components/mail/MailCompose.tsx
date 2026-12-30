@@ -13,8 +13,12 @@
 // so. The system's own file box is kept off the screen: its words are the browser's, in its language.
 import { useRef } from 'react'
 import { t } from '../../i18n'
+import type { WinlinkBook } from '../../types'
+import { AddressBox } from './AddressBox'
+import { plainAddress, recipients } from './addressBook'
 import type { ShrinkOffer } from './attachFiles'
 import {
+  addresses,
   durationText,
   INTERNET_BYTES_PER_SEC,
   RADIO_BYTES_PER_SEC,
@@ -30,6 +34,8 @@ const netTime = (bytes: number) => durationText(bytes, INTERNET_BYTES_PER_SEC)
 export function MailCompose({
   draft,
   onDraft,
+  book,
+  past,
   composeError,
   onQueue,
   onDiscard,
@@ -45,6 +51,9 @@ export function MailCompose({
 }: {
   draft: Draft
   onDraft: (next: Draft) => void
+  book: WinlinkBook
+  /** Addresses written to before. */
+  past: readonly string[]
   composeError: string | null
   onQueue: () => void
   onDiscard: () => void
@@ -63,6 +72,13 @@ export function MailCompose({
 }) {
   const fileBox = useRef<HTMLInputElement>(null)
   const bodyBytes = new TextEncoder().encode(draft.body).length
+  const reach = recipients(book, draft)
+  /** Who a box goes to, where that is not simply what is typed in it. */
+  const goesTo = (typed: string, reached: string[]) =>
+    reached.length > 0 &&
+    reached.join() !== addresses(typed).join() && (
+      <p className="mail-note">{t('mail.book.goesTo', { addresses: reached.map(plainAddress).join(', ') })}</p>
+    )
   const total = bodyBytes + draft.attachments.reduce((sum, f) => sum + f.size, 0)
   return (
     <form
@@ -72,22 +88,27 @@ export function MailCompose({
         onQueue()
       }}
     >
-      <label>
-        {t('mail.compose.to')}
-        <input
-          className="settings-input"
-          value={draft.to}
-          onChange={(e) => onDraft({ ...draft, to: e.target.value })}
-        />
-      </label>
-      <label>
-        {t('mail.compose.cc')}
-        <input
-          className="settings-input"
-          value={draft.cc}
-          onChange={(e) => onDraft({ ...draft, cc: e.target.value })}
-        />
-      </label>
+      <AddressBox
+        label={t('mail.compose.to')}
+        value={draft.to}
+        onChange={(to) => onDraft({ ...draft, to })}
+        book={book}
+        past={past}
+      >
+        {goesTo(draft.to, reach.to)}
+      </AddressBox>
+      <AddressBox
+        label={t('mail.compose.cc')}
+        value={draft.cc}
+        onChange={(cc) => onDraft({ ...draft, cc })}
+        book={book}
+        past={past}
+      >
+        {goesTo(draft.cc, reach.cc)}
+      </AddressBox>
+      {reach.loose.length > 0 && (
+        <p className="mail-note mail-note-warn">{t('mail.book.loose', { names: reach.loose.join(', ') })}</p>
+      )}
       <p className="mail-note">{t('mail.compose.addressHint')}</p>
       <label>
         {t('mail.compose.subject')}
