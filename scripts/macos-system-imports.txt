@@ -32,6 +32,11 @@
 #   - _raise came with the unkey before a crash (2026-12-29): once the radio is told to stop, Nexus
 #     hands the signal on to end itself. A C89 function, exported for arm64-macos and x86_64-macos by
 #     usr/lib/system/libsystem_c.tbd in the macOS 11.3 SDK.
+#   - _waitid came with the FreeDV helper (2026-12-28): Nexus asks whether that program has ended and
+#     leaves it waitable (WNOWAIT). usr/lib/system/libsystem_kernel.tbd exports it for arm64-macos and
+#     x86_64-macos in the macOS 11.3 and 12.3 SDKs, and macOS 12's kernel (xnu-8019.41.5,
+#     bsd/kern/kern_exit.c) fills si_signo for an ended child and leaves the struct alone for a running
+#     one, which is what the caller reads.
 #   - Every name is exported by libSystem in the macOS 11.3 SDK (usr/lib/libSystem.B.tbd and the
 #     usr/lib/system/*.tbd it re-exports) for the architecture that imports it, so it exists on
 #     macOS 12.
@@ -414,6 +419,7 @@ _uselocale
 _utimes
 _vfprintf
 _vsnprintf
+_waitid
 _waitpid
 _write
 _writev

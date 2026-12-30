@@ -656,11 +656,16 @@ files — checksum-verified, not committed). At runtime `resolve_rigctld()` pref
 this bundled copy (§7), so CAT works offline. Hamlib is GPL/LGPL — compatible with
 Nexus's GPLv3.
 
+`resources/freedv/*` is bundled the same way on every platform: `nexus-freedv`, the program that
+decodes RADEV2, built from `vendor/` by `scripts/build-freedv-helper.sh`, with the license texts of
+`licenses/freedv/`. `src-tauri/build.rs` refuses a release build without it, and
+`scripts/check-freedv-package.sh` looks for it in each finished package.
+
 ### 9.5 Build entry points
 
 - **Native Windows (MSYS2 UCRT64):** `scripts/build-windows.sh`, or the PowerShell
   wrapper `scripts/build-windows.ps1`. Deps: `mingw-w64-ucrt-x86_64-{gcc,
-  gcc-fortran,cmake,ninja,fftw,boost,pkgconf}`, Rust GNU toolchain, Node LTS,
+  gcc-fortran,cmake,ninja,fftw,boost,pkgconf}`, `make`, `patch`, Rust GNU toolchain, Node LTS,
   `cargo install tauri-cli --version "^2"`, WebView2.
 - **Cross from Linux/WSL2:** `scripts/build-windows-cross.sh`. Deps:
   `gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 gfortran-mingw-w64-x86-64 cmake

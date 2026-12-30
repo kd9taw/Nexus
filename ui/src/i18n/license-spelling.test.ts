@@ -8,7 +8,7 @@
 //
 // Not read, because no operator does: code comments, names in code (`outsideLicence`,
 // 'settings.home.safety.licence'), test code, and the words of others
-// (licenses/, and the name of a file in another project that NOTICE gives).
+// (licenses/, and what NOTICE gives of other projects: the name of a file, and three quotations).
 import { describe, it, expect } from 'vitest'
 import { readFileSync, readdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -131,8 +131,15 @@ describe('"license" is spelled the American way', () => {
   it('in the CHANGELOG, the release notes and NOTICE', () => {
     const notes = files('docs', '.md').filter((f) => f.startsWith('docs/RELEASE_NOTES-'))
     expect(notes.length).toBeGreaterThan(20)
-    // One project names its license file `LICENCE`, and NOTICE gives a file's name as it is.
-    const text = (f: string) => (f === 'NOTICE' ? read(f).replace('`LICENCE`', '') : read(f))
+    // One project names its license file `LICENCE`, and NOTICE gives a file's name as it is. So it
+    // does with what the FreeDV project wrote, which it quotes.
+    const theirs = [
+      '`LICENCE`',
+      '"radae is under the BSD 2-Clause licence."',
+      `"where a file has none, it's under rade_c's licence, as its`,
+      'the BSD 3-Clause licence, in `COPYING` in its source',
+    ]
+    const text = (f: string) => (f === 'NOTICE' ? theirs.reduce((t, q) => t.replace(q, ''), read(f)) : read(f))
     expect([...notes, 'CHANGELOG.md', 'NOTICE'].flatMap((f) => inLines(f, text(f)))).toEqual([])
   })
 

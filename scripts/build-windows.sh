@@ -50,14 +50,15 @@ if command -v pacman >/dev/null; then
     mingw-w64-ucrt-x86_64-ninja \
     mingw-w64-ucrt-x86_64-fftw \
     mingw-w64-ucrt-x86_64-boost \
-    mingw-w64-ucrt-x86_64-pkgconf
+    mingw-w64-ucrt-x86_64-pkgconf \
+    make patch
 else
   warn "no pacman (not in MSYS2?) — skipping; relying on tools already on PATH"
 fi
-for t in gfortran gcc g++ cmake ninja pkg-config; do
+for t in gfortran gcc g++ cmake ninja pkg-config make patch; do
   command -v "$t" >/dev/null || die "'$t' not on PATH — are you in the MSYS2 UCRT64 shell?"
 done
-ok "gfortran / gcc / cmake / ninja / pkg-config present"
+ok "gfortran / gcc / cmake / ninja / pkg-config / make / patch present"
 
 # 2 — Rust (GNU toolchain) ---------------------------------------------------
 bold "2/6  Rust (GNU toolchain)"
@@ -107,6 +108,8 @@ npm --prefix "$REPO/ui" ci
 ok "ui dependencies installed (Tauri's beforeBuildCommand runs the build)"
 bash "$REPO/scripts/fetch-hamlib.sh"     # bundle rigctld so CAT needs no separate install
 ok "Hamlib staged (bundled into the installer)"
+bash "$REPO/scripts/build-freedv-helper.sh"   # the program that decodes RADEV2
+ok "FreeDV helper staged (bundled into the installer)"
 
 # 6 — Build / run ------------------------------------------------------------
 cd "$REPO/src-tauri"

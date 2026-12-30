@@ -506,6 +506,11 @@ jobs:
           }
           floor_ok "deb payload" /tmp/dc/usr/bin/Nexus
           floor_ok "AppImage inner binary" "$appdir/squashfs-root/usr/bin/Nexus"
+          # The program that decodes RADEV2: in both, with its license texts, and it starts.
+          # (In the AppImage it is not byte for byte the built one: linuxdeploy adds a library path.)
+          bash scripts/check-freedv-package.sh /tmp/dc src-tauri/resources/freedv/nexus-freedv
+          bash scripts/check-freedv-package.sh "$appdir/squashfs-root"
+          floor_ok "FreeDV helper" /tmp/dc/usr/lib/Nexus/resources/freedv/nexus-freedv
           # THE WAYLAND CLIENT LIBRARY MUST NOT BE IN HERE (#138). It has to match the host's
           # compositor, which is why it is on AppImage's own excludelist; linuxdeploy's GTK plugin
           # copies it in anyway and build-linux.sh removes it again before signing. That removal is
@@ -716,6 +721,10 @@ jobs:
           7z l "$exe" | grep -qi 'WebView2.*\.exe' \
             || { echo "NSIS listing has no WebView2 payload — webviewInstallMode broke"; 7z l "$exe" | tail -40; exit 1; }
           [ "$sz" -gt 190000000 ] || { echo "installer only $sz bytes — too small to contain the ~150 MB offline WebView2 runtime"; exit 1; }
+          # The program that decodes RADEV2: inside, with its license texts, needing no DLL that
+          # Windows lacks. smoke-windows starts it.
+          7z x -y -o/tmp/setup "$exe" >/dev/null
+          bash scripts/check-freedv-package.sh /tmp/setup src-tauri/resources/freedv/nexus-freedv.exe
           mkdir -p out && cp "$exe" out/
           # The installer goes out UNSIGNED. Its updater signature is made in the sign-updaters
           # job from this artifact, and that job fails when the key exists and no .sig appears.
@@ -1183,6 +1192,11 @@ jobs:
       - name: Stage Hamlib (bundled rigctld — no brew install for the user)
         run: bash scripts/fetch-hamlib-unix.sh
 
+      # The program that decodes RADEV2, from the source in vendor/: built, started and asked once.
+      # Explicit here for the same reason. "Compile the app" stops without it (src-tauri/build.rs).
+      - name: Stage the FreeDV helper (nexus-freedv)
+        run: bash scripts/build-freedv-helper.sh
+
       # EVERY COMPILE HAPPENS HERE, with no signing secret in its environment: `--no-bundle` stops
       # tauri-cli after the build, and the bundle step below only runs the bundler on the
       # binary this one left in target/ (tauri-cli 2.11.5 `bundle` compiles nothing). Until
@@ -1236,6 +1250,8 @@ jobs:
           node scripts/check-macho-bundle.mjs --floor "$MACOSX_DEPLOYMENT_TARGET" --arch ${{ matrix.arch }} \
             --require rigctld --require rigctl --require rotctld --require rotctl \
             --require libhamlib.4.dylib --require libusb-1.0.0.dylib src-tauri/resources/hamlib
+          node scripts/check-macho-bundle.mjs --floor "$MACOSX_DEPLOYMENT_TARGET" --arch ${{ matrix.arch }} \
+            --require nexus-freedv src-tauri/resources/freedv
           fc="${FC:-gfortran}"
           gcc_lib=$(dirname "$("$fc" -print-file-name=libgfortran.dylib)")
           node scripts/check-macho-bundle.mjs --arch ${{ matrix.arch }} \
@@ -1283,13 +1299,17 @@ jobs:
       - name: Sign the bundled Hamlib binaries
         run: |
           set -euo pipefail
+          # The FreeDV helper with them: a program we stage too, refused by Apple the same way.
           hl=src-tauri/resources/hamlib
+          fd=src-tauri/resources/freedv
           # `mapfile` is bash 4+; macOS runners are bash 3.2. while-read is portable.
           macho=()
           while IFS= read -r f; do macho+=("$f"); done < <(
-            find "$hl" -type f -exec sh -c \
+            find "$hl" "$fd" -type f -exec sh -c \
               'file -b "$1" | grep -q "Mach-O" && echo "$1"' _ {} \; | sort)
-          [ "${#macho[@]}" -gt 0 ] || { echo "no Mach-O staged under $hl — staging failed"; exit 1; }
+          for d in "$hl" "$fd"; do
+            case "${macho[*]:-}" in *"$d/"*) ;; *) echo "no Mach-O staged under $d — staging failed"; exit 1 ;; esac
+          done
           echo "signing ${#macho[@]} Mach-O file(s) as: $APPLE_SIGNING_IDENTITY"
           # dylibs first, then the programs that load them.
           for f in "${macho[@]}"; do case "$f" in *.dylib) : ;; *) continue ;; esac
@@ -1304,7 +1324,7 @@ jobs:
             codesign -dvv "$f" 2>&1 | grep -q "flags=.*runtime" \
               || { echo "$f: hardened runtime missing after signing"; exit 1; }
           done
-          echo "all staged Hamlib binaries signed, hardened and timestamped"
+          echo "all staged Hamlib and FreeDV binaries signed, hardened and timestamped"
 
       # The bundler, and only the bundler: codesign, notarytool and stapling for the .app and
       # the DMG, then the updater tarball and its signature. The updater key is in this step,
@@ -1413,13 +1433,17 @@ jobs:
                   | grep -vE '^@rpath/|^@loader_path/|^/usr/lib/|^/System/' || true)
             [ -z "$bad" ] || { echo "$f links outside the bundle — dead on a Mac without those paths:"; echo "$bad"; exit 1; }
           done
+          # The program that decodes RADEV2, in the signed app: with its license texts, and it starts
+          # under the hardened runtime. No comparison with the built file: signing changed it.
+          bash scripts/check-freedv-package.sh "$app"
           # And every Mach-O in the whole signed app (not only Hamlib), every load command, the
           # minimum macOS of each and the architecture, plus the Info.plist minimum Finder reads.
           node scripts/check-macho-bundle.mjs --floor "$MACOSX_DEPLOYMENT_TARGET" --arch ${{ matrix.arch }} \
             --plist "$app/Contents/Info.plist" --require Contents/MacOS/Nexus \
             --require Contents/Resources/resources/hamlib/rigctld \
             --require Contents/Resources/resources/hamlib/libhamlib.4.dylib \
-            --require Contents/Resources/resources/hamlib/libusb-1.0.0.dylib "$app"
+            --require Contents/Resources/resources/hamlib/libusb-1.0.0.dylib \
+            --require Contents/Resources/resources/freedv/nexus-freedv "$app"
           mkdir -p out
           ver=$(grep -m1 '"version"' src-tauri/tauri.conf.json | sed -E 's/.*"version": *"([^"]+)".*/\1/')
           sfx=${{ matrix.suffix }}
@@ -1535,6 +1559,7 @@ jobs:
           floor=$(jq -r '.bundle.macOS.minimumSystemVersion' src-tauri/tauri.conf.json)
           node scripts/check-macho-bundle.mjs --floor "$floor" --arch ${{ matrix.arch }} \
             --plist "$RUNNER_TEMP/Nexus.app/Contents/Info.plist" --require Contents/MacOS/Nexus "$RUNNER_TEMP/Nexus.app"
+          bash scripts/check-freedv-package.sh "$RUNNER_TEMP/Nexus.app"
 
       - name: Gate on the SIGNED entitlements + Info.plist (the dead-mic class)
         run: |
@@ -1868,6 +1893,18 @@ jobs:
           Write-Host "installing $($setup.Name) silently (per-user, /S)"
           $p = Start-Process -FilePath $setup.FullName -ArgumentList '/S' -PassThru -Wait
           if ($p.ExitCode -ne 0) { throw "installer exited $($p.ExitCode)" }
+
+      # A cross build can read the program that decodes RADEV2 but not run it. Here it is started, as
+      # installed, and asked for its version and for its answer to Nexus's first message.
+      - name: The installed FreeDV helper starts and answers
+        shell: bash
+        run: |
+          set -euo pipefail
+          # `|| true`: find ends with 1 for any folder it could not read, even when it found Nexus,
+          # and the step would end here without a word. The next line judges what was found.
+          exe=$(find "$(cygpath -u "$LOCALAPPDATA")" -maxdepth 4 -name Nexus.exe -print -quit 2>/dev/null || true)
+          [ -n "$exe" ] || { echo "Nexus.exe not found under $LOCALAPPDATA after install"; exit 1; }
+          bash scripts/check-freedv-package.sh "$(dirname "$exe")"
 
       - name: Launch the installed app and require it to stay alive
         shell: pwsh

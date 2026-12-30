@@ -313,8 +313,9 @@ Contact. A line under an entry says
 what you would want to know before you tick: that your radio is not streaming its own
 scope, say, or that the TX meters read only on transmit. **Undo last change** and
 **Reset layout** are at the foot of the menu. A panel's own **✕** hides it, and the tick in ⊞
-Panels brings it back. Each panel keeps its own filters, apart from the Spots and Needed
-screens'.
+Panels brings it back. While RADEV2 is the mode and its panel is not on your board, the line
+**RADEV2 panel is hidden** stands beside ⊞ Panels, and its **Show** button adds the panel. Each
+panel keeps its own filters, apart from the Spots and Needed screens'.
 
 ![The ⊞ Panels menu on the Phone screen.](../img/manual/phone-panels-menu.webp)
 
@@ -323,6 +324,9 @@ screens'.
 The **FreeDV** panel shows whether the FreeDV program is connected and the calls it has
 heard; click a call to put it in the log line. It is switched on in
 [Settings ▸ Other programs ▸ Contacts other programs log](settings-reference.md#contacts-other-programs-log).
+While **RADEV2** is the mode, the panel is RADEV2's own: Nexus receives FreeDV digital voice itself,
+without the FreeDV program. It only receives, so choose USB or LSB to talk; see
+[Listening in Nexus](freedv.md#listening-in-nexus-radev2).
 
 To move, resize or swap panels, or to add a Conditions panel such as the Clock or Space
 weather, use **⠿ Arrange**. The first change makes a board of your own; the factory board

@@ -20,33 +20,57 @@
 //!    It runs over this tree, which must give nothing, and over scratch copies of the same files,
 //!    one way of turning the switch on planted in each, which it must name: the same function at
 //!    another root, so a guard that read nothing could not pass.
+//!
+//!    **FreeDV's transmitter is held out the same way** (`freedv-transmit`, whose switch is the
+//!    engine's: `tempo_app::engine::freedv_tx`), by the same function with its own [`Switch`].
 //! 2. **A build without the feature has none of the switch**: no class, so both ends would refuse
 //!    the command; no handler; client mode refuses it with nothing run; and the banner's status
 //!    names no switch, so the screen draws none.
 use std::path::{Path, PathBuf};
 
-/// The feature, as every build command spells it.
-const FEATURE: &str = "bench-road-switch";
+/// A feature that no shipped build may have.
+struct Switch {
+    /// As every build command spells it.
+    feature: &'static str,
+    /// The option a test build passes the feature's cross-build, as its case arm reads.
+    option: &'static str,
+    /// The manifests that declare the feature, and each one's one declaration: src-tauri's, which
+    /// turns on the other crate's switch and nothing else, and that crate's, which enables nothing.
+    declarations: [(&'static str, &'static str); 2],
+}
+const ROADS: Switch = Switch {
+    feature: "bench-road-switch",
+    option: "--bench-road-switch)",
+    declarations: [
+        (
+            MANIFEST,
+            "bench-road-switch = [\"tempo-client/bench-road-switch\"]",
+        ),
+        (CORE, "bench-road-switch = []"),
+    ],
+};
+const FREEDV: Switch = Switch {
+    feature: "freedv-transmit",
+    option: "--freedv-transmit)",
+    declarations: [
+        (
+            MANIFEST,
+            "freedv-transmit = [\"tempo-app/freedv-transmit\"]",
+        ),
+        (APP, "freedv-transmit = []"),
+    ],
+};
 /// Where the release's builds begin. Every script they name is read too, and every script those
 /// name.
 const WORKFLOWS: [&str; 2] = [
     ".github/workflows/release.yml",
     ".github/workflows/publish.yml",
 ];
-/// The script a test build passes the feature's option to, and the option, as its case arm reads.
+/// The script a test build passes a feature's option to.
 const CROSS: &str = "scripts/build-windows-cross.sh";
-const OPTION: &str = "--bench-road-switch)";
-/// The manifests that declare the feature, and each one's one declaration: src-tauri's, which turns
-/// on the client core's switch and nothing else, and the client core's, which enables nothing.
 const MANIFEST: &str = "src-tauri/Cargo.toml";
 const CORE: &str = "crates/tempo-client/Cargo.toml";
-const DECLARATIONS: [(&str, &str); 2] = [
-    (
-        MANIFEST,
-        "bench-road-switch = [\"tempo-client/bench-road-switch\"]",
-    ),
-    (CORE, "bench-road-switch = []"),
-];
+const APP: &str = "crates/tempo-app/Cargo.toml";
 /// What else src-tauri's build reads a cfg from, when it is there.
 const BUILD_FILES: [&str; 3] = [
     "src-tauri/build.rs",
@@ -101,7 +125,8 @@ fn tauri_configs(root: &Path) -> Vec<String> {
 /// What would turn the switch on in a shipped build made from the tree at `root`: one line for each
 /// place, naming its file and line. Empty for a tree whose shipped builds never carry it. `read`
 /// gets every file it read, for the caller to check they are the files meant.
-fn refusals(root: &Path, read: &mut Vec<String>) -> Vec<String> {
+fn refusals(switch: &Switch, root: &Path, read: &mut Vec<String>) -> Vec<String> {
+    let feature = switch.feature;
     let mut found = Vec::new();
     let mut waiting: Vec<String> = WORKFLOWS.iter().map(|file| file.to_string()).collect();
     while let Some(file) = waiting.pop() {
@@ -123,15 +148,15 @@ fn refusals(root: &Path, read: &mut Vec<String>) -> Vec<String> {
             }
             let opts_in = file == CROSS && {
                 let line = line.trim_start();
-                line.starts_with('#') || line.starts_with(OPTION)
+                line.starts_with('#') || line.starts_with(switch.option)
             };
-            if line.contains(FEATURE) && !opts_in {
-                found.push(format!("{at}: names {FEATURE}"));
+            if line.contains(feature) && !opts_in {
+                found.push(format!("{at}: names {feature}"));
             }
             waiting.extend(scripts_named(line));
         }
     }
-    for (manifest, declaration) in DECLARATIONS {
+    for (manifest, declaration) in switch.declarations {
         match std::fs::read_to_string(root.join(manifest)) {
             Err(_) => found.push(format!("{manifest}: not there")),
             Ok(text) => {
@@ -139,17 +164,17 @@ fn refusals(root: &Path, read: &mut Vec<String>) -> Vec<String> {
                 let mut declared = 0;
                 for (n, line) in text.lines().enumerate() {
                     let code = line.split('#').next().unwrap_or_default();
-                    if !code.contains(FEATURE) {
+                    if !code.contains(feature) {
                         continue;
                     }
                     if code.trim() == declaration {
                         declared += 1;
                     } else {
-                        found.push(format!("{manifest}:{}: names {FEATURE}", n + 1));
+                        found.push(format!("{manifest}:{}: names {feature}", n + 1));
                     }
                 }
                 if declared != 1 {
-                    found.push(format!("{manifest}: declares {FEATURE} {declared} times"));
+                    found.push(format!("{manifest}: declares {feature} {declared} times"));
                 }
             }
         }
@@ -161,7 +186,7 @@ fn refusals(root: &Path, read: &mut Vec<String>) -> Vec<String> {
         .flatten()
         .flatten()
         .map(|entry| format!("crates/{}/Cargo.toml", entry.file_name().to_string_lossy()))
-        .filter(|manifest| manifest != CORE)
+        .filter(|manifest| manifest != switch.declarations[1].0)
         .collect();
     crates.sort();
     for manifest in crates {
@@ -170,8 +195,8 @@ fn refusals(root: &Path, read: &mut Vec<String>) -> Vec<String> {
         };
         read.push(manifest.clone());
         for (n, line) in text.lines().enumerate() {
-            if line.split('#').next().unwrap_or_default().contains(FEATURE) {
-                found.push(format!("{manifest}:{}: names {FEATURE}", n + 1));
+            if line.split('#').next().unwrap_or_default().contains(feature) {
+                found.push(format!("{manifest}:{}: names {feature}", n + 1));
             }
         }
     }
@@ -184,8 +209,8 @@ fn refusals(root: &Path, read: &mut Vec<String>) -> Vec<String> {
         };
         read.push(file.clone());
         for (n, line) in text.lines().enumerate() {
-            if line.contains(FEATURE) {
-                found.push(format!("{file}:{}: names {FEATURE}", n + 1));
+            if line.contains(feature) {
+                found.push(format!("{file}:{}: names {feature}", n + 1));
             }
         }
     }
@@ -226,7 +251,7 @@ fn scratch_copy(label: &str, files: &[String]) -> PathBuf {
 fn the_release_never_turns_the_road_switch_on() {
     let mut read = Vec::new();
     assert_eq!(
-        refusals(&repository(), &mut read),
+        refusals(&ROADS, &repository(), &mut read),
         Vec::<String>::new(),
         "read: {read:?}"
     );
@@ -248,7 +273,10 @@ fn the_release_never_turns_the_road_switch_on() {
 
     let untouched = scratch_copy("untouched", &read);
     let mut again = Vec::new();
-    assert_eq!(refusals(&untouched, &mut again), Vec::<String>::new());
+    assert_eq!(
+        refusals(&ROADS, &untouched, &mut again),
+        Vec::<String>::new()
+    );
     assert_eq!(again, read, "the copy is read as the tree is");
     std::fs::remove_dir_all(&untouched).unwrap();
 
@@ -342,12 +370,77 @@ fn the_release_never_turns_the_road_switch_on() {
             file
         };
         let mut planted_read = Vec::new();
-        let found = refusals(&root, &mut planted_read);
+        let found = refusals(&ROADS, &root, &mut planted_read);
         assert!(
             found.len() == 1
                 && found[0].starts_with(&format!("{named}:"))
                 && found[0].ends_with(says),
             "planted in {file} ({to:?}), the guard said {found:?}"
+        );
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+}
+
+/// ⛔ The release never turns FreeDV's transmitter on: over this tree nothing would, and in a scratch
+/// copy each way of doing it is named, at its file, and nothing else is.
+#[test]
+fn the_release_never_turns_freedvs_transmitter_on() {
+    let mut read = Vec::new();
+    let found = refusals(&FREEDV, &repository(), &mut read);
+    assert!(found.is_empty(), "{found:?}, read: {read:?}");
+    for file in WORKFLOWS.into_iter().chain([CROSS, MANIFEST, APP, CORE]) {
+        assert!(read.iter().any(|kept| kept == file), "never read {file}");
+    }
+    const RELEASE: &str = ".github/workflows/release.yml";
+    let build = "--features radio,custom-protocol";
+    let planted = [
+        (
+            RELEASE,
+            build,
+            "--features radio,custom-protocol,freedv-transmit",
+        ),
+        (RELEASE, build, "--all-features"),
+        (
+            RELEASE,
+            "bash scripts/build-windows-cross.sh\n",
+            "bash scripts/build-windows-cross.sh --freedv-transmit\n",
+        ),
+        (
+            CROSS,
+            "FEATURES=radio,custom-protocol",
+            "FEATURES=radio,custom-protocol,freedv-transmit",
+        ),
+        (
+            MANIFEST,
+            "\"tempo-audio/ai-cw\"]",
+            "\"tempo-audio/ai-cw\", \"freedv-transmit\"]",
+        ),
+        (
+            APP,
+            "freedv-transmit = []\n",
+            "freedv-transmit = []\ndefault = [\"freedv-transmit\"]\n",
+        ),
+        (
+            CORE,
+            "bench-road-switch = []\n",
+            "bench-road-switch = [\"tempo-app/freedv-transmit\"]\n",
+        ),
+        (
+            "src-tauri/tauri.windows.conf.json",
+            "",
+            "{ \"build\": { \"features\": [\"freedv-transmit\"] } }\n",
+        ),
+    ];
+    for (n, (file, from, to)) in planted.into_iter().enumerate() {
+        let root = scratch_copy(&format!("freedv-{n}"), &read);
+        let path = root.join(file);
+        let text = std::fs::read_to_string(&path).unwrap_or_default();
+        assert!(text.contains(from), "{file} no longer has {from:?}");
+        std::fs::write(&path, text.replacen(from, to, 1)).unwrap();
+        let found = refusals(&FREEDV, &root, &mut Vec::new());
+        assert!(
+            found.len() == 1 && found[0].starts_with(&format!("{file}:")),
+            "planted in {file} ({to:?}): {found:?}"
         );
         std::fs::remove_dir_all(&root).unwrap();
     }

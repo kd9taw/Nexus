@@ -193,6 +193,21 @@ const canvases = (screen: 'phone' | 'cw'): Record<RadioArrangement, Tiers> => ({
   strip: { xs: canvasXs(screen), sm: canvasSm(screen), md: canvasWithLevels(screen) },
 })
 const PHONE_CANVASES = canvases('phone')
+// PHONE WHILE FREEDV IS ITS MODE and the FreeDV pane is shown: the same panes, with FreeDV beside the Spots feed and
+// not on top of it. A wide board gives it a column of its own between the contact and the spots; a narrower one has
+// no room for four, so FreeDV and Spots share the band's cell as two tabs, FreeDV in front.
+const tabbedBand = (l: BoardLayout): BoardLayout => ({ ...l, cells: l.cells.map((c) => (c.items.some((i) => i.widget === 'freedv') ? { ...c, tabs: true as const } : c)) })
+const freedvFirst = (l: BoardLayout): BoardLayout => ({
+  ...l,
+  cells: l.cells.map((c) => (c.items.some((i) => i.widget === 'freedv') ? { ...c, items: [item('freedv'), ...c.items.filter((i) => i.widget !== 'freedv')] } : c)),
+})
+const FREEDV_LG = layout(4, [cell(0, 0, ['txMetersPane'], 3), cell(3, 0, LOGGED, 1, 2), cell(0, 1, who('phone')), cell(1, 1, ['freedv']), cell(2, 1, ['spots'])], [0.8, 0.85, 0.9, 0.8], METER_ROWS)
+const FREEDV_NARROW = { xs: freedvFirst(canvasXs('phone')), sm: freedvFirst(canvasSm('phone')) }
+const PHONE_FREEDV_CANVASES: Record<RadioArrangement, Tiers> = {
+  auto: { ...FREEDV_NARROW, md: tabbedBand(canvasWithLevels('phone')), lg: FREEDV_LG },
+  console: { ...FREEDV_NARROW, md: tabbedBand(canvasPlain('phone')), lg: FREEDV_LG },
+  strip: { ...FREEDV_NARROW, md: tabbedBand(canvasWithLevels('phone')) },
+}
 const CW_CANVASES = canvases('cw')
 
 /** The scope row's height, in em, by width class. At 1366×768 and at 1920×1080 it is what the frame has left once
@@ -284,6 +299,11 @@ export function radioBoardArranged(base: Board, arrangement: RadioArrangement): 
   const headFill = base.headFill === RADIO_HEAD_FILL || base.headFill === CW_HEAD_FILL ? FILLS[arrangement] : base.headFill === PHONE_FILLS.auto ? PHONE_FILLS[arrangement] : base.headFill
   const cw = base.frame === 'cw'
   return { ...base, head: (cw ? CW_HEADS : PHONE_HEADS)[arrangement], headFill, layouts: (cw ? CW_CANVASES : PHONE_CANVASES)[arrangement] }
+}
+
+/** Phone's factory board in an arrangement while FreeDV is its mode: another canvas, the head untouched. */
+export function phoneBoardFreedv(arrangement: RadioArrangement): Board {
+  return { ...radioBoardArranged(PHONE_BOARD, arrangement), layouts: PHONE_FREEDV_CANVASES[arrangement] }
 }
 
 /** The least effective window height at which `auto` stands the Console: its head and the canvas's floor need a

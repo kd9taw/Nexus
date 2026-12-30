@@ -67,17 +67,20 @@ This surprises people, and it has cost real time twice:
 
 So: `which rigctld` before drawing a conclusion from a green run in this area.
 
-## The two things that are NOT in the repo
+## The three things that are NOT in the repo
 
-Both are gitignored, and both fail quietly rather than loudly if you build without them — worth
-knowing when you build from a fresh clone or a **git worktree**, which checks out tracked files
-only:
+All are gitignored, and the first two fail quietly rather than loudly if you build without them —
+worth knowing when you build from a fresh clone or a **git worktree**, which checks out tracked
+files only:
 
 - **`src-tauri/resources/deepcw/model.onnx`** — the AI CW decoder weights (AGPL-3.0, © e04). Absent,
   the build succeeds and simply has no AI CW decoder. `build.rs` offers
   `NEXUS_ALLOW_MISSING_AICW=1` to say you meant it.
 - **`src-tauri/resources/hamlib/*.exe` / `*.dll`** — the bundled Windows Hamlib, used by the
   Windows installer and by `scripts/gen-hamlib-serial-speeds.mjs`.
+- **`src-tauri/resources/freedv/nexus-freedv`** — the program that decodes RADEV2, built from
+  `vendor/`. `build-linux.sh` stages it, on a Raspberry Pi too. For a `cargo tauri build` of your own,
+  run `./scripts/build-freedv-helper.sh` first: a release build with the radio stops without it.
 
 ## Which Linux
 

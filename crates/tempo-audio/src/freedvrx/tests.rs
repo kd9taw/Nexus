@@ -1,0 +1,580 @@
+use super::*;
+use crate::freedv_proc::protocol::Ready;
+use crate::monitor::{Playout, SpscRing};
+use crate::rxtap::RxTap;
+
+const ZERO: i64 = 1_700_000_000;
+
+/// What the program says, one 20 ms after the other, without a program.
+struct Heard {
+    station: Station,
+    want: Want,
+    now: Instant,
+    unix: i64,
+    asked: u32,
+    report: Report,
+}
+
+impl Heard {
+    fn new() -> Self {
+        let about = Ready {
+            protocol: 1,
+            library: (2, 0),
+            callsign: true,
+            speech_rate: 48_000,
+            program: "0.1.0".into(),
+        };
+        Self {
+            station: Station::default(),
+            want: Want {
+                listen: true,
+                dial_hz: 14_236_000,
+                ..Want::default()
+            },
+            now: Instant::now(),
+            unix: ZERO,
+            asked: 0,
+            report: Report {
+                helper: Helper::Ready,
+                ready: Some(about),
+                ..Report::default()
+            },
+        }
+    }
+
+    fn take(&mut self, what: Received) -> usize {
+        let a = RxAnswer {
+            asked: self.asked,
+            what,
+        };
+        self.station
+            .answer(a, &self.want, self.now, self.unix)
+            .len()
+    }
+
+    /// 20 ms with speech, perhaps a call and its doubt, and the status. How much speech is played.
+    fn next(&mut self, status: Status, call: Option<&str>) -> usize {
+        self.now += Duration::from_millis(20);
+        self.asked += 1;
+        self.station.asked_since.get_or_insert(self.now);
+        let mut played = self.take(Received::Speech(vec![1; 1_920]));
+        if let Some(text) = call {
+            let (text, uncertain) = (text.to_string(), status.call_uncertain);
+            played += self.take(Received::Heard { text, uncertain });
+        }
+        assert_eq!(played, 0, "played before it was known whose it is");
+        self.take(Received::Status(status))
+    }
+
+    fn shown(&mut self) -> FreedvNativeDto {
+        self.station.look(self.now, &self.report);
+        self.station.shown(&self.report)
+    }
+
+    /// The live call, whether it is sure, and what its row says: how often, and whether in doubt.
+    fn call(&mut self) -> (Option<String>, bool, u32, bool) {
+        let s = self.shown();
+        let row = s.heard.first();
+        let (times, uncertain) = row.map_or((0, false), |h| (h.times, h.uncertain));
+        (s.live_call, s.live_call_sure, times, uncertain)
+    }
+}
+
+const SYNC: Status = Status {
+    in_sync: true,
+    over_ended: false,
+    mistuned: 0,
+    call_uncertain: false,
+    snr_db: 10.0,
+    offset_hz: 5.0,
+};
+const DOUBT: Status = Status {
+    call_uncertain: true,
+    ..SYNC
+};
+const NONE: Status = Status {
+    in_sync: false,
+    snr_db: 0.0,
+    offset_hz: 0.0,
+    ..SYNC
+};
+const ENDED: Status = Status {
+    over_ended: true,
+    ..NONE
+};
+
+#[test]
+fn only_a_station_above_the_squelch_is_played() {
+    let mut h = Heard::new();
+    assert_eq!(h.next(NONE, None), 0, "no station");
+    assert_eq!(h.next(SYNC, None), 1);
+    h.want.squelch_db = Some(12.0);
+    assert_eq!(h.next(SYNC, None), 0, "10 dB is under 12");
+    let s = h.shown();
+    assert!(s.in_sync && !s.squelch_open);
+    h.want.squelch_db = Some(10.5);
+    assert_eq!(h.next(SYNC, None), 0, "it was closed");
+    h.want.squelch_db = Some(9.0);
+    assert_eq!(h.next(SYNC, None), 1);
+    h.want.squelch_db = Some(10.5);
+    assert_eq!(h.next(SYNC, None), 1, "it was open: no chatter");
+    assert_eq!(h.next(NONE, None), 0, "the station has gone");
+    // Speech whose own status never came: the one that did says nothing of it.
+    h.want.squelch_db = None;
+    h.next(SYNC, None);
+    h.take(Received::Speech(vec![1; 1_920]));
+    assert_eq!(h.next(SYNC, None), 1, "only its own");
+    // During an over of our own answers to audio from before it still come.
+    h.next(SYNC, None);
+    h.want.own_tx = true;
+    assert_eq!(h.next(SYNC, None), 0);
+}
+
+#[test]
+fn a_call_counts_when_it_was_heard_twice_without_doubt() {
+    let call = |c: &str| Some(c.to_string());
+    let mut h = Heard::new();
+    h.next(SYNC, Some("W1AW"));
+    assert_eq!(h.call(), (call("W1AW"), false, 1, false), "heard once");
+    h.next(SYNC, Some("W1AW"));
+    assert_eq!(h.call(), (call("W1AW"), true, 2, false));
+    // The doubt puts it back, and its going off changes nothing.
+    h.next(DOUBT, None);
+    assert_eq!(h.call(), (call("W1AW"), false, 1, true));
+    h.next(SYNC, None);
+    assert_eq!(h.call(), (call("W1AW"), false, 1, true));
+    h.next(DOUBT, Some("W1AW"));
+    h.next(DOUBT, Some("W1AW"));
+    assert_eq!(h.call(), (call("W1AW"), false, 1, true), "never without");
+    h.next(SYNC, Some("W1AW"));
+    assert_eq!(h.call(), (call("W1AW"), false, 1, false));
+    h.next(SYNC, Some("W1AW"));
+    assert_eq!(h.call(), (call("W1AW"), true, 2, false));
+    // One that comes with the doubt never counts, not even before the status that says it again.
+    let mut early = Heard::new();
+    early.next(SYNC, None);
+    for _ in 0..2 {
+        let text = "W1AW".to_string();
+        early.take(Received::Heard {
+            text,
+            uncertain: true,
+        });
+    }
+    assert_eq!(early.call(), (call("W1AW"), false, 1, true));
+    // Another one takes its place at once, and starts from the beginning.
+    h.next(SYNC, Some("K2ABC"));
+    assert_eq!(h.call(), (call("K2ABC"), false, 1, false));
+    // It goes with the station, not with the end of the over.
+    h.next(NONE, None);
+    assert_eq!(h.call().0, None);
+    let rows = h.shown().heard;
+    let rows: Vec<_> = rows.iter().map(|r| (r.call.as_str(), r.times)).collect();
+    assert_eq!(rows, [("K2ABC", 1), ("W1AW", 2)], "newest first");
+    // A new over: the call shown starts again, but the list knows it from before.
+    h.next(SYNC, Some("W1AW"));
+    assert_eq!(h.call(), (call("W1AW"), false, 2, false));
+    // And one that the noise makes up is not left standing.
+    h.next(NONE, Some("X0X"));
+    assert_eq!(h.call().0, None);
+}
+
+#[test]
+fn the_heard_list_is_short_and_says_where() {
+    let mut h = Heard::new();
+    for n in 0..60 {
+        h.next(SYNC, Some(&format!("W{n}AW")));
+    }
+    h.want.dial_hz = 7_177_000;
+    let louder = Status {
+        snr_db: 90.0,
+        ..SYNC
+    };
+    h.next(louder, None);
+    h.next(SYNC, Some("W59AW"));
+    let heard = h.shown().heard;
+    assert_eq!(heard.len(), HEARD_CAP);
+    assert_eq!(heard[0].call, "W59AW");
+    assert!(heard[0].snr_db > 10.5, "the best: {}", heard[0].snr_db);
+    assert_eq!(heard[0].frequency_hz, Some(7_177_000));
+    assert_eq!(heard[1].frequency_hz, Some(14_236_000));
+    assert_eq!(heard[0].last_unix, ZERO);
+}
+
+#[test]
+fn the_end_of_an_over_names_only_a_sure_call() {
+    let mut h = Heard::new();
+    for (calls, name) in [(1, None), (2, Some("W1AW".to_string()))] {
+        h.unix += 60;
+        for _ in 0..calls {
+            h.next(SYNC, Some("W1AW"));
+        }
+        h.next(NONE, None);
+        let s = h.shown();
+        assert!(!s.in_sync, "at once, not when the end is said");
+        h.next(ENDED, None);
+        h.next(NONE, None);
+        let s = h.shown();
+        assert_eq!((s.over_ended_unix, s.over_ended_call), (Some(h.unix), name));
+    }
+    // An over whose end is not heard is not the end of the one before.
+    h.unix += 60;
+    h.next(SYNC, None);
+    h.next(NONE, None);
+    assert_eq!(h.shown().over_ended_unix, Some(h.unix - 60));
+}
+
+/// After a second without an answer nothing is known, whatever was said last, and it says so.
+#[test]
+fn one_that_does_not_answer_is_said_to_and_shows_no_station() {
+    let mut h = Heard::new();
+    h.next(SYNC, Some("W1AW"));
+    h.station.asked_since = Some(h.now);
+    h.now += Duration::from_millis(990);
+    assert!(h.shown().in_sync, "not yet");
+    h.now += Duration::from_millis(20);
+    let s = h.shown();
+    assert_eq!(s.helper, FreedvHelper::NotAnswering);
+    assert_eq!((s.in_sync, s.live_call, s.snr_db), (false, None, None));
+    assert_eq!(h.shown().helper, FreedvHelper::NotAnswering, "and stays");
+    h.next(SYNC, None);
+    let s = h.shown();
+    assert_eq!((s.helper, s.in_sync), (FreedvHelper::Ready, true));
+    // Nothing was asked: the radio's audio has stopped, not the program.
+    h.now += Duration::from_millis(1_010);
+    let s = h.shown();
+    assert_eq!((s.helper, s.in_sync), (FreedvHelper::Ready, false));
+}
+
+#[test]
+fn a_program_that_is_down_is_shown_with_its_words_and_no_station() {
+    let mut h = Heard::new();
+    for (helper, attempt, shown, tries) in [
+        (Helper::Starting, 1, FreedvHelper::Starting, None),
+        (Helper::Restarting, 2, FreedvHelper::Restarting, Some(2)),
+        (Helper::GaveUp, 3, FreedvHelper::GaveUp, Some(3)),
+        (Helper::GaveUp, 0, FreedvHelper::GaveUp, None),
+        (Helper::Absent, 0, FreedvHelper::Absent, None),
+    ] {
+        h.report.helper = Helper::Ready;
+        h.next(SYNC, Some("W1AW"));
+        assert!(h.shown().in_sync);
+        h.report = Report {
+            helper,
+            attempt,
+            retry_in_secs: (helper == Helper::Restarting).then_some(5),
+            last_words: "It ended.".into(),
+            ..Report::default()
+        };
+        let s = h.shown();
+        assert_eq!((s.helper, s.attempt), (shown, tries));
+        assert_eq!((s.in_sync, s.live_call), (false, None), "{helper:?}");
+        let words = matches!(helper, Helper::Restarting | Helper::GaveUp);
+        assert_eq!(s.last_words.is_some(), words, "{helper:?}");
+        assert_eq!(s.retry_in_secs.is_some(), helper == Helper::Restarting);
+        assert!(s.callsigns, "what it said of itself stays");
+        assert_eq!(s.heard.len(), 1, "the list stays");
+    }
+}
+
+#[test]
+fn a_computer_that_does_not_keep_up_is_said_for_a_minute() {
+    let mut h = Heard::new();
+    for (lost, gaps) in [(0, 0), (3, 1), (3, 1), (9, 2), (0, 2), (1, 3)] {
+        h.report.lost = [lost, 0];
+        assert_eq!(h.shown().gaps_last_minute, gaps, "{lost}");
+    }
+    h.now += Duration::from_secs(61);
+    assert_eq!(h.shown().gaps_last_minute, 0);
+}
+
+/// All of Nexus that these files name, and no call that could put anything on the air.
+#[test]
+fn it_uses_nothing_that_could_key_a_radio() {
+    let code = |source: &str| -> String {
+        let source = source.split("#[cfg(test)]").next().unwrap();
+        let lines = source.lines().map(str::trim);
+        lines
+            .filter(|l| !l.starts_with("//"))
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let used = |source: &str| {
+        let code = code(source);
+        let mut all: Vec<String> = ["crate::", "tempo_", "super::"]
+            .iter()
+            .flat_map(|root| code.match_indices(*root))
+            .map(|(at, _)| {
+                let end = |c: char| !(c.is_alphanumeric() || "_:".contains(c));
+                code[at..].split(end).next().unwrap().to_string()
+            })
+            .collect();
+        all.sort_unstable();
+        all.dedup();
+        all
+    };
+    let mine = include_str!("../freedvrx.rs");
+    let link = include_str!("../../../tempo-app/src/freedv_native.rs");
+    let expected = [
+        "crate::capture_resample::CaptureResampler",
+        "crate::freedv_proc::",
+        "crate::monitor::MonitorFeed",
+        "crate::receive_audio::",
+        "tempo_app::freedv_native::",
+    ];
+    assert_eq!(used(mine), expected);
+    assert!(used(link).is_empty(), "{:?}", used(link));
+    // The program's own calls for an over, and the ways to a radio or a log.
+    let bad = [
+        "tx_begin",
+        "tx_speech",
+        "tx_end",
+        "take_to_send",
+        ".play(",
+        "ptt",
+        "engine",
+        "log",
+        "applog",
+        "println",
+    ];
+    let mut mine = code(mine).to_lowercase();
+    // This thread's own `play`, into the monitor.
+    assert_eq!(mine.matches("self.play(").count(), 1);
+    mine = mine.replace("self.play(", "");
+    for source in [mine, code(link).to_lowercase()] {
+        for word in bad {
+            assert!(!source.contains(word), "{word}");
+        }
+    }
+    let one = "// crate::monitor::MonitorFeed\nuse crate::rig::Rig;\nfn f() { r.ptt(true) }";
+    assert_eq!(used(one), ["crate::rig::Rig"], "or this sees nothing");
+}
+
+/// The monitor as the sound device sees it, and a radio that plays `BAND` through a sound card.
+struct Speaker {
+    card: SpscRing,
+    feed: MonitorFeed,
+    playout: Playout,
+}
+
+/// The sound card's own monitor plays this while the radio's sound is in the speaker. No 16-bit sample
+/// of speech has this value.
+const BAND: f32 = 0.1;
+const TICK: Duration = Duration::from_millis(20);
+const CARD_RATE: u32 = 48_000;
+const CARD_TICK: usize = 960;
+
+impl Speaker {
+    fn new() -> Self {
+        let on = Arc::new(AtomicBool::new(true));
+        Self {
+            card: SpscRing::new(4_096),
+            feed: MonitorFeed::new(CARD_RATE, on, Arc::default()),
+            playout: Playout::new(CARD_RATE, CARD_RATE),
+        }
+    }
+
+    /// 20 ms of what is heard.
+    fn heard(&mut self) -> Vec<f32> {
+        self.card.push_slice(&[BAND; CARD_TICK]);
+        let mut out = Vec::new();
+        self.playout
+            .fill(&self.card, &self.feed, CARD_TICK, |s| out.push(s));
+        out
+    }
+}
+
+fn is_band(sound: &[f32]) -> bool {
+    sound.iter().all(|s| *s == BAND)
+}
+
+fn is_silent(sound: &[f32]) -> bool {
+    sound.iter().all(|s| *s == 0.0)
+}
+
+fn engine() -> tempo_app::engine::Engine {
+    let mut e = tempo_app::engine::Engine::with_settings(Default::default());
+    e.set_operating_mode("phone", false);
+    e.set_frequency(14.236, "20m", "USB");
+    e.freedv_link().provide(true);
+    e
+}
+
+/// While the receive thread writes to the speaker, or hangs there, the radio loop goes on.
+#[test]
+fn the_radio_loop_never_waits_for_the_receiver() {
+    let mut e = engine();
+    let link = e.freedv_link();
+    let tap = RxTap::new();
+    let s = Speaker::new();
+    let absent: fn() -> FreedvProc =
+        || FreedvProc::start_program("/no such folder/nexus-freedv".into(), true);
+    let mut rx = FreedvRx::with(link.clone(), tap.freedv_audio(), absent);
+    e.select_freedv(true);
+    let speaker = rx.speaker.clone();
+    let hangs = speaker.lock().unwrap();
+    let (done, wait) = std::sync::mpsc::channel();
+    let feed = s.feed.clone();
+    let start = Instant::now();
+    let looped = std::thread::spawn(move || {
+        for _ in 0..1_000 {
+            rx.tick(Some(feed.clone()), true);
+        }
+        let _ = done.send(start.elapsed());
+        rx
+    });
+    let took = wait.recv_timeout(Duration::from_secs(20));
+    drop(hangs);
+    drop(looped.join().unwrap());
+    let took = took.expect("the radio loop waited for the receiver");
+    assert!(took < Duration::from_secs(5), "{took:?} for 1,000 ticks");
+}
+
+/// The Flex or a TCI session lets go first, and gets it back only when nothing more comes.
+#[test]
+fn the_speaker_has_one_source_at_a_time() {
+    let mut e = engine();
+    let link = e.freedv_link();
+    let s = Speaker::new();
+    let other = Speaker::new();
+    let mut rx = FreedvRx::with(link, RxTap::new().freedv_audio(), || unreachable!());
+    // No thread is wanted here: only who has the speaker.
+    rx.thread = Some(std::thread::spawn(|| {
+        std::thread::sleep(Duration::from_secs(5));
+    }));
+    rx.tick(Some(s.feed.clone()), true);
+    assert!(!rx.has_speaker() && !s.feed.is_active(), "FreeDV is off");
+    e.select_freedv(true);
+    assert!(rx.has_speaker(), "nobody else may take it from here on");
+    rx.tick(Some(s.feed.clone()), false);
+    assert!(rx.held.is_none(), "another source still has it");
+    rx.tick(Some(s.feed.clone()), true);
+    assert!(s.feed.is_active() && rx.speaker.lock().unwrap().is_some());
+    // The other source switched it off on its way out.
+    s.feed.set_active(false);
+    rx.tick(Some(s.feed.clone()), true);
+    assert!(s.feed.is_active());
+    // The sound device was opened again, with another monitor.
+    rx.tick(Some(other.feed.clone()), true);
+    assert!(!s.feed.is_active());
+    rx.tick(Some(other.feed.clone()), true);
+    assert!(other.feed.is_active());
+    // It is being written to: it stays FreeDV's until that is over.
+    e.set_freedv_hear_band(true);
+    let speaker = rx.speaker.clone();
+    let writing = speaker.lock().unwrap();
+    rx.tick(None, true);
+    assert!(rx.has_speaker());
+    drop(writing);
+    rx.tick(None, true);
+    assert!(!rx.has_speaker() && !other.feed.is_active());
+    assert!(speaker.lock().unwrap().is_none());
+}
+
+/// Given up, FreeDV lets go of the speaker by itself and the sound card's own sound is heard; started
+/// again, it takes the speaker back.
+#[test]
+fn the_plain_sound_comes_back_when_the_program_has_given_up() {
+    let mut e = engine();
+    let link = e.freedv_link();
+    let mut s = Speaker::new();
+    let mut rx = FreedvRx::with(link.clone(), RxTap::new().freedv_audio(), || unreachable!());
+    rx.thread = Some(std::thread::spawn(|| {
+        std::thread::sleep(Duration::from_secs(5));
+    }));
+    e.select_freedv(true);
+    let mut now = |helper| {
+        link.show(FreedvNativeDto {
+            helper,
+            ..Default::default()
+        });
+        for _ in 0..3 {
+            rx.tick(Some(s.feed.clone()), true);
+        }
+        s.heard();
+        s.heard()
+    };
+    assert!(is_silent(&now(FreedvHelper::Restarting)));
+    assert!(is_band(&now(FreedvHelper::GaveUp)), "the band again");
+    assert!(is_silent(&now(FreedvHelper::Starting)), "started again");
+}
+
+/// The receiver with a program that is ready, and a monitor at `rate`.
+fn receiver(rate: u32) -> (Receiver, MonitorFeed) {
+    let feed = MonitorFeed::new(rate, Arc::new(AtomicBool::new(true)), Arc::default());
+    feed.set_active(true);
+    let speaker = Arc::new(Mutex::new(Some(feed.clone())));
+    let proc = crate::freedv_proc::tests::answers::ready_program();
+    let audio = RxTap::new().freedv_audio();
+    let rx = Receiver::new(proc, engine().freedv_link(), audio, speaker);
+    (rx, feed)
+}
+
+/// Speech keeps its sibilants: it is not cut where the decoders' audio is.
+#[test]
+fn the_voice_is_played_at_its_full_width() {
+    let (mut rx, feed) = receiver(44_100);
+    let tone = |n: usize| (n as f32 * std::f32::consts::TAU * 8_000.0 / 48_000.0).sin();
+    let voice: Vec<i16> = (0..9_600).map(|n| (tone(n) * 16_384.0) as i16).collect();
+    rx.play(&voice);
+    let mut s = Speaker::new();
+    (s.playout, s.feed) = (Playout::new(44_100, 44_100), feed);
+    let mut heard = Vec::new();
+    for _ in 0..8 {
+        heard.extend(s.heard());
+    }
+    let loudest = heard.iter().fold(0f32, |m, x| m.max(x.abs()));
+    assert!(loudest > 0.4, "8 kHz comes out at {loudest}");
+}
+
+#[test]
+fn nothing_is_kept_for_a_speaker_that_is_off_or_muted() {
+    let (on, mute) = (
+        Arc::new(AtomicBool::new(true)),
+        Arc::new(AtomicBool::new(false)),
+    );
+    let (mut rx, _) = receiver(48_000);
+    let feed = MonitorFeed::new(48_000, on.clone(), mute.clone());
+    feed.set_active(true);
+    *rx.speaker.lock().unwrap() = Some(feed.clone());
+    for (is_on, is_mute, kept) in [(false, false, 0), (true, true, 0), (true, false, 1_920)] {
+        on.store(is_on, Ordering::Relaxed);
+        mute.store(is_mute, Ordering::Relaxed);
+        rx.play(&[8_000; 1_920]);
+        assert_eq!(feed.queued(), kept, "on {is_on}, muted {is_mute}");
+    }
+}
+
+/// Tuned away, the station before is not heard to its end.
+#[test]
+fn a_voice_on_its_way_to_the_speaker_goes_with_its_station() {
+    for tuned in [false, true] {
+        let (mut rx, feed) = receiver(CARD_RATE);
+        let mut s = Speaker::new();
+        s.feed = feed;
+        rx.play(&[16_384; 9_600]);
+        if tuned {
+            rx.forget();
+        }
+        let heard: Vec<f32> = (0..5).flat_map(|_| s.heard()).collect();
+        assert_eq!(heard.contains(&0.5), !tuned, "tuned {tuned}");
+    }
+}
+
+/// A Flex's own audio reaches the receiver, its samples and not only that it is there.
+#[test]
+fn a_flex_is_heard() {
+    let tap = RxTap::new();
+    let sound = [0.25f32; 240];
+    tap.publish_dax(12_000, Some(&sound));
+    let feed = tap.freedv_audio();
+    let reader = feed.subscribe(feed.source().unwrap()).unwrap();
+    // The first one after a reader has come only starts the copy.
+    for _ in 0..2 {
+        tap.publish_dax(12_000, Some(&sound));
+    }
+    let block = reader.read(Instant::now()).unwrap().expect("no audio");
+    assert_eq!(*block.samples, sound);
+}
+
+#[cfg(target_os = "linux")]
+mod real;

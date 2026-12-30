@@ -140,6 +140,9 @@ impl Engine {
         if !self.tx_enabled {
             return Some(PttRefusal::TxDisabled);
         }
+        if self.freedv_tx_refusal().is_some() {
+            return Some(PttRefusal::FreedvNotYet);
+        }
         if !self.tx_allowed() {
             return Some(PttRefusal::OutsideLicence);
         }

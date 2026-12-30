@@ -126,7 +126,7 @@ impl AudioBackend for TeeBackend {
     fn monitor_feed(&self) -> Option<crate::monitor::MonitorFeed> {
         Some(self.monitor.clone())
     }
-    fn set_pc_mic(&mut self, device: Option<&str>) -> Result<(), String> {
+    fn set_pc_mic(&mut self, device: Option<&str>, _rate_hz: u32) -> Result<(), String> {
         let mut mic = self.pc_mic.lock().unwrap();
         mic.calls.push(device.map(str::to_string));
         mic.open = device.is_some();
@@ -1397,6 +1397,28 @@ fn a_flex_radio_switched_away_stops_feeding_the_headphones() {
         0,
         "the pooled Flex queued audio for the monitor"
     );
+}
+
+/// FREEDV TAKES THE HEADPHONES FROM A FLEX'S OWN AUDIO AND GIVES THEM BACK, and gets that audio.
+#[cfg(unix)]
+#[test]
+fn freedv_has_the_headphones_of_a_flex() {
+    let mut s = native_audio_with_the_monitor_on(HEADSET);
+    run_until(&mut s, "the monitor never played the Flex", |s| {
+        s.backend.monitor.queued() > 0
+    });
+    super::tci::freedv_picked(&s.engine, &mut s.state);
+    super::tci::freedv_waits_for_the_headphones(&s.engine, &mut s.state, &s.backend);
+    s.run(200);
+    let _ = drain_monitor(&s);
+    s.run(1_000);
+    assert!(s.state.flex_monitor.is_none() && s.backend.monitor.is_active());
+    assert_eq!(s.backend.monitor.queued(), 0, "two sources");
+    assert!(s.state.rx_tap.freedv_audio().source().is_some());
+    s.engine.lock().unwrap().set_freedv_hear_band(true);
+    run_until(&mut s, "the Flex never came back", |s| {
+        s.state.flex_monitor.is_some() && s.backend.monitor.queued() > 0
+    });
 }
 
 /// ⛔ A FLEX REPLACED WITHOUT THE HANDOFF LEAVES THE HEADPHONES TO THE NEXT RADIO: the operator

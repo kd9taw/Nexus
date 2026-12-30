@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/tempo-fast-sys",
+    "crates/freedv-sys",
     "crates/tempo-fast",
     "crates/ft8",
     "crates/ft4",
@@ -28,6 +29,7 @@ members = [
     "crates/tempo-stream",
     "crates/tempo-client",
     "crates/deepcw",
+    "crates/freedv-helper",
 ]
 
 [workspace.package]

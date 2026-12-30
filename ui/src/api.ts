@@ -255,7 +255,7 @@ function worded(error: unknown): never {
  *  could not be made again. */
 export const RETUNES: ReadonlySet<string> = new Set([
   'aprs_tune', 'click_tci_spot', 'freq_marker_qsy', 'js8_hop_answer', 'js8_qsy_to_centre', 'pick_band',
-  'repeater_tune', 'set_area', 'set_frequency', 'set_mode', 'set_operating_mode', 'set_sat_transponder',
+  'repeater_tune', 'select_freedv', 'set_area', 'set_frequency', 'set_mode', 'set_operating_mode', 'set_sat_transponder',
   'set_sideband_override', 'set_split', 'set_tier', 'sstv_tune', 'sstv_tune_on_open', 'sstv_tune_recall',
   'tune_channel', 'work_spot', 'work_spot_recall',
 ])
@@ -4135,6 +4135,26 @@ export async function setSidebandOverride(mode: 'USB' | 'LSB' | 'FM' | 'AM' | nu
   return invoke<AppSnapshot>('set_sideband_override', { mode })
 }
 
+/** FreeDV inside Nexus as Phone's mode, or off, back to the band's own sideband. Receive only. */
+export async function selectFreedv(on: boolean): Promise<AppSnapshot> {
+  return invoke<AppSnapshot>('select_freedv', { on })
+}
+
+/** FreeDV's squelch in dB of signal to noise; null = off. */
+export async function setFreedvSquelch(db: number | null): Promise<AppSnapshot> {
+  return invoke<AppSnapshot>('set_freedv_squelch', { db })
+}
+
+/** In FreeDV, the speaker plays the band as it is, or the voice in it. */
+export async function setFreedvHearBand(band: boolean): Promise<AppSnapshot> {
+  return invoke<AppSnapshot>('set_freedv_hear_band', { band })
+}
+
+/** Start FreeDV's program again after it gave up. */
+export async function startFreedvAgain(): Promise<AppSnapshot> {
+  return invoke<AppSnapshot>('start_freedv_again')
+}
+
 /** Set the rig RX filter / passband width (Hz); the radio loop applies it via set_mode. */
 export async function setFilterWidth(hz: number): Promise<AppSnapshot> {
   return invoke<AppSnapshot>('set_filter_width', { hz })
@@ -7094,6 +7114,7 @@ export type PttRefusal =
   | 'notPhone'
   | 'txDisabled'
   | 'outsideLicence'
+  | 'freedvNotYet'
   | 'onMemory'
   | 'vfoB'
   | 'vfoA'

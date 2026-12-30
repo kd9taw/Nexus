@@ -33,6 +33,7 @@ export function AllNotices() {
     <p className="settings-note">{t('credit.pskReporter')}</p>
     {/* CC BY 4.0 asks for a credit where the pictures are: this one is the operator's to read. */}
     <p className="settings-note">{t('credit.twemoji')}</p>
+    <p className="settings-note">{t('credit.freedv')}</p>
     <LicenseText files={NOTICE_FILES} missing={t('settings.licenses.unavailable')} />
   </>
 }
