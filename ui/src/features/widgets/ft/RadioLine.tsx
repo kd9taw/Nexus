@@ -39,8 +39,8 @@ import { ChevronDown } from 'lucide-react'
 import { t } from '../../../i18n'
 import { isRxOnly, type AppSnapshot, type RadioStatus, type Settings, type SourceKind, type Tier } from '../../../types'
 import { bandLabelForMhz } from '../../../band'
-import { redecode, setDecodeDepth, setMsk144Period, setRit, setXit, startQsoRecording, stopQsoRecording } from '../../../api'
-import { pushToast } from '../../../toast'
+import { redecode, setDecodeDepth, setEmeFtol, setEmeSubmode, setJt65Sync, setMsk144Period, setRit, setXit, startQsoRecording, stopQsoRecording } from '../../../api'
+import { pushToast, withErrorToast } from '../../../toast'
 import { CockpitDial } from '../../../components/CockpitHeader'
 import { FtAtuButton } from '../../../components/FtAtuButton'
 import { FrequencyControl } from '../../../components/FrequencyControl'
@@ -59,6 +59,7 @@ import type { BoardTier } from '../../boards/boardGrid'
 import { useShellSlot } from '../../../shell/shellSlots'
 import type { CockpitWidgetProps } from '../cockpitWidgets'
 import { useFtFrame } from './ftFrame'
+import { EME_FTOL_VALUES_HZ, EME_SUBMODES, JT65_SYNC_VALUES, SYNC_LABEL, isEmeTier, submodeLetter } from './emeDecode'
 import { SHELL_TIERS, toolHomes, waterfallHasBar, type ToolHomes } from './toolHomes'
 import { formOf } from '../formOption'
 import { useFrameSheets } from '../../boards/frameSheets'
@@ -81,6 +82,9 @@ export const TEMPO_TIERS: readonly Tier[] = ['TempoFast', 'TempoDeep']
 const LAST_OTHER_KEY = 'nexus.ft.lastOtherTier'
 /** The slot length on FT8's pill: a token, like the tier names. */
 const FT8_SLOT = '15s'
+
+/** The unit after F Tol. */
+const HZ_UNIT = 'Hz'
 
 /** Rows of the line by the frame's width class: two below md, one from md. */
 export function radioLineRows(tier: BoardTier | null): 1 | 2 {
@@ -490,6 +494,49 @@ function DecodeMenuItems() {
   )
 }
 
+/** JT65'S AND Q65'S OWN CONTROLS: the submode, F Tol, and JT65's Sync, by WSJT-X's names and in its values. They stand
+ *  in More ▾ (a compact line: in ⋯ Radio's drawer), on those two modes alone, at every width: the line's height does
+ *  not change with the mode, a menu may. F Tol and Sync are receive settings. The submode is the one Settings edits: the
+ *  tone spacing the station decodes, and sends its next over in; a pick keys nothing and ends no contact. */
+function EmeTools({ inMenu }: { inMenu: boolean }) {
+  const radio = useFtRadio()
+  const tier = useFtWaterfall()?.tier
+  const frame = useFtFrame()
+  const eme = radio?.emeDecode
+  if (!eme || !isEmeTier(tier)) return null
+  const pick = (p: () => Promise<AppSnapshot>) => void withErrorToast(p, t('radioLine.eme.failed')).then((s) => s && frame.onSnap?.(s))
+  const field = (label: string, name: string, title: string, value: number, values: readonly number[], text: (n: number) => string, set: (n: number) => Promise<AppSnapshot>, unit?: string) => {
+    const box = (
+      <label key={label} className="df-field" title={title}>
+        <span className="df-label">{label}</span>
+        <select value={String(value)} aria-label={name} onChange={(e) => pick(() => set(Number(e.target.value)))}>
+          {(values.includes(value) ? values : [...values, value]).map((v) => (
+            <option key={v} value={v}>
+              {text(v)}
+            </option>
+          ))}
+        </select>
+        {unit && <span className="df-unit">{unit}</span>}
+      </label>
+    )
+    return inMenu ? (
+      <MenuField key={label} label={label} name={name}>
+        {box}
+      </MenuField>
+    ) : (
+      box
+    )
+  }
+  const letters = Array.from({ length: EME_SUBMODES[tier] }, (_, i) => i)
+  return (
+    <div className={inMenu ? 'rl-menu-group' : 'rl-decode'} role="group" aria-label={t('radioLine.eme.aria')}>
+      {field(t('radioLine.eme.submode'), t('radioLine.eme.submode.aria', { mode: tier }), t('radioLine.eme.submode.title'), eme.submode, letters, submodeLetter, (n) => setEmeSubmode(tier, n))}
+      {field(FTOL_LABEL, t('radioLine.eme.ftol.aria', { mode: tier }), t('radioLine.eme.ftol.title'), eme.ftolHz, EME_FTOL_VALUES_HZ, String, (n) => setEmeFtol(tier, n), HZ_UNIT)}
+      {eme.sync != null && field(SYNC_LABEL, t('radioLine.eme.sync.aria'), t('radioLine.eme.sync.title'), eme.sync, JT65_SYNC_VALUES, String, setJt65Sync)}
+    </div>
+  )
+}
+
 /** THE CLARIFIERS AS ROWS OF THE LINE'S MENU (at md and lg, toolHomes): per clarifier its value, which clears it, then − and +,
  *  10 Hz each. The same calls, the same CAT gate and the same no-XIT rule as the tuning strip's own buttons; every row
  *  leaves the menu open, so a clarifier walks in steps as it does in the strip. */
@@ -638,7 +685,12 @@ export function RadioLineWidget({ settings }: CockpitWidgetProps) {
   if (!radio || !wf || !line) return null
   const commitDial = (mhz: number) => frame.onSetFrequency?.(mhz, bandLabelForMhz(mhz), radio.sideband || 'USB')
   const rows = radioLineRows(info.tier)
+  const eme = radio.emeDecode != null && isEmeTier(wf.tier)
+  // Where More ▾ holds none of the line's own tools (from xl) it is drawn for JT65 and Q65 alone, and stands after the
+  // spring: a mode pick then moves nothing on the line's left, where the band, the modes and the dial are.
+  const moreLeads = homes.clarifiers === 'more' || homes.decode === 'more' || homes.station === 'more'
   const more = [
+    eme ? <EmeTools key="e" inMenu /> : null,
     homes.clarifiers === 'more' ? <ClarifierMenuItems key="c" /> : null,
     homes.decode === 'more' ? <DecodeMenuItems key="d" /> : null,
     homes.station === 'more' ? <StationMenuItems key="s" /> : null,
@@ -714,6 +766,7 @@ export function RadioLineWidget({ settings }: CockpitWidgetProps) {
             )}
             {step}
             {split}
+            <EmeTools inMenu={false} />
             {homes.decode === 'drawer' && <DecodeTools />}
             <StationTools />
           </CanvasDrawer>
@@ -726,15 +779,16 @@ export function RadioLineWidget({ settings }: CockpitWidgetProps) {
         // More ▾ comes FIRST, as on two rows: at md and lg it holds the clarifiers (toolHomes), and a window narrower
         // than its class's comfortable width cuts the row's end, where More ▾ stood wholly cut and inert (measured at
         // 1100 and 1180 on md; lg's line needed 1782 px in Russian, and the class starts at 1600). From xl it
-        // holds nothing and is not drawn.
+        // holds nothing and is not drawn, but for JT65's and Q65's own controls, after the spring.
         <div className="rl-row">
-          {moreMenu}
+          {moreLeads && moreMenu}
           {band}
           {tiers}
           {dial}
           {step}
           {split}
           <span className="rl-spring" />
+          {!moreLeads && moreMenu}
           {homes.decode === 'line' && <DecodeTools />}
           {homes.station === 'line' && <StationTools />}
         </div>

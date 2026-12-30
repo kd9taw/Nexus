@@ -64,6 +64,8 @@ export interface FtFrameActions {
   onTune?: (freqHz: number, target: 'tx' | 'rx' | 'both') => void
   /** The dock's DX call: the row the decode windows and the waterfall's labels mark. */
   dxCall?: string | null
+  /** The dock's DX grid: whose Moon the Moon panel shows beside the operator's own. */
+  dxGrid?: string | null
   /** The blocked calls, and the toggle (Alt+double-click). */
   ignoredCalls?: ReadonlySet<string>
   onToggleIgnore?: (call: string) => void

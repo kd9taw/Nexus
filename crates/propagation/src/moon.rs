@@ -219,7 +219,11 @@ fn station_ecef(lat_deg: f64, lon_deg: f64) -> [f64; 3] {
 /// Where the Moon stands from the station at `observer` (geodetic latitude, longitude in degrees)
 /// at `unix`: topocentric, parallax included, geometric (no refraction).
 pub fn look(observer: (f64, f64), unix: i64) -> MoonLook {
-    let u = unix as f64;
+    look_at(observer, unix as f64)
+}
+
+/// [`look`] at a moment that need not be a whole second.
+fn look_at(observer: (f64, f64), u: f64) -> MoonLook {
     let t = centuries_tt(u);
     let g = geocentric_at(t);
     // The Moon in Earth-fixed coordinates: its apparent RA/dec turned by the apparent sidereal
@@ -247,6 +251,44 @@ pub fn look(observer: (f64, f64), unix: i64) -> MoonLook {
     }
 }
 
+/// How fast the range to the Moon changes from the station at `observer`, in km/s: positive while
+/// it grows. The range five seconds later less the range five seconds earlier; almost all of it is
+/// the Earth turning the station (up to 0.46 km/s at the equator), so it is as good as [`look`]'s
+/// geometry. Held to JPL Horizons in `tests/moon_range_rate.rs`.
+pub fn range_rate_km_s(observer: (f64, f64), unix: i64) -> f64 {
+    const HALF_S: f64 = 5.0;
+    let u = unix as f64;
+    let range = |t: f64| look_at(observer, t).range_km;
+    (range(u + HALF_S) - range(u - HALF_S)) / (2.0 * HALF_S)
+}
+
+/// Speed of light, km/s.
+const C_KM_S: f64 = 299_792.458;
+
+/// What a moonbounce signal goes through between two stations, as WSJT-X names it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EmeFigures {
+    /// Shift of the station's own echo (WSJT-X's SelfDop): its one-way shift there and back.
+    pub self_doppler_hz: f64,
+    /// Shift of the DX station's signal here, and of ours there (WSJT-X's DxDop): both stations'
+    /// one-way shifts added. `None` without a DX station.
+    pub dx_doppler_hz: Option<f64>,
+    /// How long the own signal takes to the Moon and back (WSJT-X's Delay).
+    pub echo_delay_s: f64,
+}
+
+/// The moonbounce figures for the station at `own`, and with the one at `dx`, on `freq_hz`.
+pub fn eme_figures(own: (f64, f64), dx: Option<(f64, f64)>, freq_hz: f64, unix: i64) -> EmeFigures {
+    // The Moon coming nearer raises the frequency (WSJT-X, `lib/astro.f90`: doppler=-freq8*vr/c).
+    let one_way = |at| -freq_hz * range_rate_km_s(at, unix) / C_KM_S;
+    let here = one_way(own);
+    EmeFigures {
+        self_doppler_hz: 2.0 * here,
+        dx_doppler_hz: dx.map(|at| here + one_way(at)),
+        echo_delay_s: 2.0 * look(own, unix).range_km / C_KM_S,
+    }
+}
+
 /// When the Moon is next above the horizon at BOTH stations — an EME window — searching from
 /// `from_unix` for `hours`, in steps of `step_s` seconds: `Some((start, end))` of the first window
 /// found (`start` is `from_unix` itself when the window is open now; `end` is clipped to the
@@ -270,11 +312,33 @@ pub fn eme_window(
     if t > until {
         return None;
     }
-    let start = t;
+    // The step only finds the edge; the second it lies in is looked for, so the times given do not
+    // walk with the moment they were asked at.
+    let edge = |mut before: i64, mut after: i64, is_up: bool| {
+        while after - before > 1 {
+            let mid = before + (after - before) / 2;
+            if up(mid) == is_up {
+                after = mid;
+            } else {
+                before = mid;
+            }
+        }
+        after
+    };
+    let start = if t == from_unix {
+        t
+    } else {
+        edge(t - step, t, true)
+    };
     while t <= until && up(t) {
         t += step;
     }
-    Some((start, t.min(until)))
+    let end = if t > until {
+        until
+    } else {
+        edge(t - step, t, false)
+    };
+    Some((start, end))
 }
 
 #[cfg(test)]
@@ -415,6 +479,11 @@ mod tests {
             let t = start - 300;
             assert!(look(greenwich, t).el_deg < 0.0 || look(sydney, t).el_deg < 0.0);
         }
+        // Asked again two minutes later, an edge still ahead is where it was, to the second: the
+        // open window's end, and both edges of the one after it.
+        let ask = |at: i64| eme_window(greenwich, sydney, at, 48, 300, 0.0).unwrap();
+        assert_eq!(ask(from + 130).1, end);
+        assert_eq!(ask(end + 600), ask(end + 730));
         // The control: a station and its own antipode never share the Moon above the horizon.
         assert_eq!(
             eme_window((10.0, 20.0), (-10.0, -160.0), from, 48, 300, 0.0),

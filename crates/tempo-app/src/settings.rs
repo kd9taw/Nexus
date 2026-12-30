@@ -1483,6 +1483,17 @@ pub struct Settings {
     /// as the default ([`crate::engine::Engine::msk144_ftol_hz`]).
     #[serde(default = "default_msk144_ftol_hz")]
     pub msk144_ftol_hz: u32,
+    /// JT65's and Q65's F Tol in Hz, kept per mode as WSJT-X keeps them (`Ftol_JT65`, `Ftol_Q65`,
+    /// default 50: WSJT-X 3.0.2 `widgets/mainwindow.cpp:1758`, `:1764`), and JT65's Sync threshold
+    /// (`MinSync`, default 0, -1 to 10: `:1883` and `mainwindow.ui`). The FT screen's More holds
+    /// their one editor; a value it could not hold reads as the default
+    /// ([`crate::engine::Engine::eme_decode`]).
+    #[serde(default = "default_eme_ftol_hz")]
+    pub jt65_ftol_hz: u32,
+    #[serde(default = "default_eme_ftol_hz")]
+    pub q65_ftol_hz: u32,
+    #[serde(default)]
+    pub jt65_sync: i8,
     /// JT65 submode: 0/1/2 for A/B/C. A is the HF standard; B and C widen the tone
     /// spacing 2x and 4x, which EME operators move up to as Doppler spread grows.
     /// JT65 has one fixed 60 s period, so there is no period setting to go with it.
@@ -7662,6 +7673,20 @@ fn default_msk144_period_s() -> u16 {
     15
 }
 
+/// JT65's and Q65's F Tol at WSJT-X's default. See [`Settings::jt65_ftol_hz`].
+fn default_eme_ftol_hz() -> u32 {
+    EME_FTOL_DEFAULT_HZ
+}
+
+/// JT65's and Q65's F Tol where nobody picked one, WSJT-X's own.
+pub const EME_FTOL_DEFAULT_HZ: u32 = 50;
+/// The values JT65's and Q65's F Tol takes, WSJT-X's own list (3.0.2 `widgets/mainwindow.cpp:11685`).
+pub const EME_FTOL_VALUES_HZ: [u32; 20] = [
+    1, 2, 5, 10, 20, 50, 100, 150, 200, 250, 300, 350, 400, 450, 500, 600, 700, 800, 900, 1000,
+];
+/// The range of JT65's Sync threshold, WSJT-X's own (`mainwindow.ui`, `syncSpinBox`).
+pub const JT65_SYNC_RANGE: std::ops::RangeInclusive<i8> = -1..=10;
+
 /// MSK144's F Tol at WSJT-X's default, 50 Hz. See [`Settings::msk144_ftol_hz`].
 fn default_msk144_ftol_hz() -> u32 {
     modes::MSK144_FTOL_DEFAULT_HZ as u32
@@ -7864,6 +7889,9 @@ impl Default for Settings {
             fst4_period_s: default_fst4_period_s(),
             msk144_period_s: default_msk144_period_s(),
             msk144_ftol_hz: default_msk144_ftol_hz(),
+            jt65_ftol_hz: default_eme_ftol_hz(),
+            q65_ftol_hz: default_eme_ftol_hz(),
+            jt65_sync: 0,
             jt65_submode: 0,
             q65_submode: 0,
             js8_speed: default_js8_speed(),
