@@ -76,8 +76,14 @@ impl Over {
     }
 
     fn tick(&mut self, level: f32) -> MicTick {
-        self.t += ms(20);
-        let mic = vec![level; SPEECH_RATE as usize / 50];
+        self.tick_after(20, level)
+    }
+
+    /// A tick that comes `after` ms after the one before it. The microphone and the modem did not
+    /// wait for the loop.
+    fn tick_after(&mut self, after: u64, level: f32) -> MicTick {
+        self.t += ms(after);
+        let mic = vec![level; (u64::from(SPEECH_RATE) * after / 1_000) as usize];
         self.e.push_pc_mic(&mic, self.t);
         for last in std::mem::take(&mut self.says) {
             let (n, level) = if last { (120, END) } else { (40, AIR) };
@@ -393,6 +399,68 @@ fn a_silent_modem_ends_the_over_at_the_gap() {
     assert!((gap..=gap + 60).contains(&after), "{after} ms");
     assert!(s.e.take_pc_mic_abort() && s.e.tx_enabled());
     assert_eq!(cause(&s.e), Some(PcMicCause::Interrupted));
+}
+
+/// ⛔ The gap is the modem's silence, not the loop's: a loop that stood still, on the tick that keys or
+/// later in the over, had asked it for nothing meanwhile, and the over goes on. One that is silent
+/// after that ends the over at the gap, and so does a microphone that brought nothing.
+#[test]
+fn a_loop_that_stood_still_is_no_silence_of_the_modem() {
+    // Pressed, `before` ticks of speech, keyed, and `on` ticks more.
+    let over = |before: usize, on: usize| {
+        let mut s = Over::on(ready());
+        s.e.set_ptt(true);
+        s.ticks(before, 0.0);
+        let keyed = (0..10).any(|_| s.tick(VOICE) == MicTick::Key);
+        assert!(keyed, "premise: keyed");
+        s.ticks(on, VOICE);
+        s
+    };
+    for on in [0, 1, 2, 3, 20, 21] {
+        for stood in [280, 320, 420, 500] {
+            let what = format!("{stood} ms, {on} ticks after the key");
+            let mut s = over(4, on);
+            s.tick_after(stood, VOICE);
+            assert!(s.e.pc_mic_keyed(), "{what}: {:?}", cause(&s.e));
+            let air = s.air.len();
+            s.ticks(50, VOICE);
+            assert!(s.e.pc_mic_keyed(), "{what}: later, {:?}", cause(&s.e));
+            let voice = s.air[air..].iter().filter(|x| **x == AIR).count() / 12;
+            assert!(voice >= 900, "{what}: {voice} ms of a second");
+
+            // Silent from the moment the loop came back: the gap, from then.
+            let mut s = over(4, on);
+            s.mute = true;
+            s.says.clear();
+            s.tick_after(stood, VOICE);
+            let off = (1..=50).find(|_| {
+                s.tick(VOICE);
+                !s.e.pc_mic_keyed()
+            });
+            let off = off.map_or(0, |n| n * 20);
+            assert!(
+                (1..=FREEDV.gap_ms).contains(&off),
+                "{what}: off after {off} ms"
+            );
+        }
+    }
+    // It was asked before the loop stood still, and did not answer: off on the tick that finds it.
+    let mut s = over(4, 20);
+    s.mute = true;
+    s.ticks(3, VOICE);
+    s.tick_after(280, VOICE);
+    assert!(!s.e.pc_mic_keyed(), "a silent modem");
+    // A microphone that brought nothing meanwhile: the same.
+    let mut s = over(4, 20);
+    s.says.clear();
+    while s.e.freedv_modem_owes() {
+        let audio = vec![AIR; PC_MIC.samples(40) as usize];
+        s.e.push_freedv_air(audio, false, s.t);
+    }
+    s.t += ms(320);
+    s.e.freedv_speech();
+    s.e.poll_pc_mic(s.t, 20.0, 1);
+    assert!(!s.e.pc_mic_keyed(), "a silent microphone");
 }
 
 /// ⛔ Audio the modem was not asked for goes nowhere: before a press, before any speech, more than it

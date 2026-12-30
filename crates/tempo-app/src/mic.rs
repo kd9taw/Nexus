@@ -664,6 +664,18 @@ impl MicLatch {
         }
     }
 
+    /// The loop came back at `now` after `stood`, and only now could ask for the audio of that time
+    /// (FreeDV's modem says nothing it is not asked for): where the gap (M2) would end the keyed over
+    /// on this tick, that time does not count toward it. No other bound moves.
+    pub(crate) fn loop_stood_still(&mut self, stood: Duration, now: Instant) {
+        let gap = Duration::from_millis(self.mode.gap_ms);
+        if let Phase::Keyed(over) = &mut self.phase {
+            if now.saturating_duration_since(over.last_arrival) >= gap {
+                over.last_arrival += stood;
+            }
+        }
+    }
+
     /// How far behind the audio arriving for it the keyed over plays because of an amplifier TX
     /// delay ([`MicGates::amp_delay_ms`]): the delay plus the radio's key time ([`Self::keyed_at`]),
     /// from the first frame's arrival to the first sample. Zero without a delay, or with no over

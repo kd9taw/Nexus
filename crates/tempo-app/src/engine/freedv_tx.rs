@@ -8,7 +8,8 @@
 //! - The microphone's audio goes to the modem in pieces of 40 ms ([`Engine::freedv_speech`]). What the
 //!   modem makes of it is the over's audio ([`Engine::push_freedv_air`]), and nothing else is. So the
 //!   first of that keys the radio, and none for [`crate::mic::FREEDV`]'s gap ends the over, whatever
-//!   the microphone or the program that runs the modem does.
+//!   the microphone or the program that runs the modem does. The loop's own standing still is not the
+//!   modem's silence ([`Engine::freedv_gap_counts_from`]).
 //! - No more is taken from the modem than it was given speech for.
 //! - A modem that is gone ends the over on that tick ([`Engine::freedv_modem_failed`]).
 //! - After the release no speech goes to the modem. It is told that the over ends, and what it still
@@ -44,6 +45,8 @@ pub(crate) struct ToModem {
     speech: Vec<[i16; SPEECH]>,
     /// Pieces of speech handed on whose audio has not come back.
     owed: usize,
+    /// It owed nothing until it was handed speech on this tick.
+    just_asked: bool,
     /// The operator let go: no more speech.
     ended: bool,
     /// The end-of-over signal has come.
@@ -145,6 +148,7 @@ impl Engine {
     pub fn freedv_speech(&mut self) -> Option<FreedvSpeech> {
         let modem = self.pc_mic.modem.as_mut()?;
         let pieces = std::mem::take(&mut modem.speech);
+        modem.just_asked = modem.owed == 0 && !pieces.is_empty();
         modem.owed += pieces.len();
         Some(FreedvSpeech {
             call: modem.call.clone(),
@@ -202,6 +206,18 @@ impl Engine {
     pub(super) fn freedv_end_owed(&self) -> bool {
         let modem = self.pc_mic.modem.as_ref();
         modem.is_some_and(|m| m.ended && !m.signed_off)
+    }
+
+    /// ⛔ The gap is the modem's silence. A loop that stood still since its last tick (it waits for the
+    /// radio in the tick that keys) handed it no speech meanwhile, so that time is not the modem's: not
+    /// where it had answered everything, and the microphone has brought it more on this tick. One that
+    /// already owed audio had that time to answer in, and a microphone that brought nothing is silent.
+    pub(super) fn freedv_gap_counts_from(&mut self, last_tick: Option<Instant>, now: Instant) {
+        let asked = self.pc_mic.modem.as_ref().is_some_and(|m| m.just_asked);
+        if let Some(last) = last_tick.filter(|_| asked) {
+            let stood = now.saturating_duration_since(last);
+            self.pc_mic.over.loop_stood_still(stood, now);
+        }
     }
 
     /// The modem has been given speech and has not answered it.

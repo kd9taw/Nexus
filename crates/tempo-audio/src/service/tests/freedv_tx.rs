@@ -543,6 +543,58 @@ fn a_radio_slow_to_take_the_mode_gets_a_whole_over() {
     assert!((end - 120.0).abs() < 5.0, "{end} ms of the end signal");
 }
 
+/// The same for a press that waited more than a second for its first word: mode and dial are written
+/// again in the tick that keys, no speech reaches the program meanwhile, and that silence is the
+/// loop's own. The over goes on to the release. With a program that is silent it does not.
+#[test]
+fn a_press_that_waited_on_a_slow_radio_gets_a_whole_over() {
+    for (slow, mute) in [(100, false), (150, false), (200, false), (200, true)] {
+        let what = format!("{slow} ms a command, silent program: {mute}");
+        let (mut s, panel) = Scene::with_a_panel(true);
+        panel.lock().unwrap().slow = Duration::from_millis(slow);
+        let run = |s: &mut Scene, until: &dyn Fn(&Scene) -> bool| {
+            for _ in 0..90 {
+                let began = Instant::now();
+                s.tick();
+                s.late = began.elapsed().as_secs_f64() * 1e3;
+                if until(s) {
+                    break;
+                }
+            }
+        };
+        s.voice = 0.0;
+        s.eng(|e| e.set_ptt(true));
+        s.ticks(75);
+        assert!(!s.rig.keyed, "{what}: premise: silence keys nothing");
+        let waited = s.lines.len();
+        s.voice = VOICE;
+        run(&mut s, &|s| s.rig.keyed);
+        assert!(s.rig.keyed, "{what}: premise: keyed");
+        let wrote = |l: &(f64, String)| l.1.starts_with("M PKTUSB");
+        assert!(s.lines[waited..].iter().any(wrote), "{what}: premise");
+        let from = s.now;
+        s.mute = mute;
+        run(&mut s, &|s| s.now > from + s.late + 1_500.0);
+        s.late = 0.0;
+        let ended = s.eng(|e| e.snapshot().radio.pc_mic_ended);
+        if mute {
+            let off = s.up(from).expect("never unkeyed") - from;
+            let most = 2.0 * slow as f64 + 400.0 + 40.0;
+            assert!(off <= most, "{what}: off after {off} ms");
+            continue;
+        }
+        assert!(s.rig.keyed, "{what}: {ended:?}");
+        assert_eq!(s.up(from), None, "{what}");
+        let from = s.now;
+        s.release();
+        s.ticks(30);
+        let off = s.up(from).expect("never unkeyed") - from;
+        assert!(off <= RELEASE_TAIL_MS as f64, "{what}: {off} ms");
+        let end = at(&s.backend.played, level(END));
+        assert!((end - 120.0).abs() < 5.0, "{what}: {end} ms of the end");
+    }
+}
+
 /// The data key, `T 3`, on a radio set to take its transmit audio from the rear, and only there.
 #[test]
 fn a_rear_data_radio_gets_the_data_key() {

@@ -117,6 +117,8 @@ pub(crate) struct PcMicState {
     /// When the over armed (the press): a release of an over that never keyed says why only when
     /// PTT was held [`SILENT_PRESS`] or more.
     pub(super) armed_at: Option<Instant>,
+    /// The over's last tick ([`Engine::poll_pc_mic`]).
+    polled_at: Option<Instant>,
     /// What this over has handed the transmitter: samples, and the loudest of them (full scale 1.0),
     /// for the diagnostic log's line at its end. A "PTT keys but no audio goes out" report reads
     /// there whether any voice reached the sound card, and how loud.
@@ -145,6 +147,7 @@ impl Default for PcMicState {
             dax_hold: None,
             on_dax: false,
             armed_at: None,
+            polled_at: None,
             sent: 0,
             peak: 0.0,
         }
@@ -711,6 +714,8 @@ impl Engine {
         }
         let budget_ms = budget_ms.clamp(0.0, PC_MIC.max_push_ms as f64);
         let budget = (budget_ms * f64::from(PC_MIC.rate_hz) / 1000.0) as usize;
+        let last_tick = self.pc_mic.polled_at.replace(now);
+        self.freedv_gap_counts_from(last_tick, now);
         let mut res = self.pc_mic.over.tick(gates, arrived, budget);
         // A gap the latch raised with the microphone's audio still arriving is the station's own
         // stall, where the loop came back to the over late. (The digital-silence limit below raises
