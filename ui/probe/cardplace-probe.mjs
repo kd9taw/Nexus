@@ -8,8 +8,9 @@
 // card gave the column back, which moved the lists beside it sideways).
 //
 // The probe serves the REAL app (index.html, App) with src/api.ts swapped for probe/waterfalls-api.ts with a heard
-// roster and decodes pushed in, on the factory boards (Classic, Roster, Guided) and three of the operator's own (the
-// card in a column of its own; over the Call Roster; over Stats over Band Activity), at 1366×768, 1440×900, 1920×1080
+// roster and decodes pushed in, on the factory boards (Classic, Roster, Guided) and five of the operator's own (the
+// card in a column of its own; over the Call Roster; over Stats over Band Activity; at the shortest and the tallest it
+// can be set, over Band Activity), at 1366×768, 1440×900, 1920×1080
 // and 3440×1440, and checks, with real mouse events:
 //   NOTHING MOVES: a caller taken, a contact ended, one click in each list, F4, a contest's station and its next: no
 //     row of any list moves by more than 1 px. (Guided's Workable drops the station that became the contact: the rows
@@ -112,7 +113,7 @@ const HISTORY = { count: 6, confirmedCount: 1, dupeThisBand: true, qsos: Array.f
 
 const HEAD = { xs: { cols: 1, cells: [{ x: 0, y: 0, w: 1, h: 1, items: [{ key: 'radioLine', widget: 'radioLine' }] }, { x: 0, y: 1, w: 1, h: 1, items: [{ key: 'waterfall', widget: 'waterfall' }] }] } }
 const col = (x, ...ks) => ({ x, y: 0, w: 1, h: 1, items: ks.map((k) => ({ key: k, widget: k })) })
-const mine = (id, lay) => ({ board: id, library: [{ v: 1, id, name: id, frame: 'ft', head: HEAD, headFill: { md: 10.5 }, layouts: { md: lay, lg: lay, xl: lay } }] })
+const mine = (id, lay, settings) => ({ board: id, library: [{ v: 1, id, name: id, frame: 'ft', head: HEAD, headFill: { md: 10.5 }, layouts: { md: lay, lg: lay, xl: lay }, ...(settings ? { settings } : {}) }] })
 const BOARDS = {
   classic: { layout: 'classic' },
   roster: { layout: 'roster' },
@@ -120,6 +121,9 @@ const BOARDS = {
   ownmid: mine('ownmid', { cols: 3, colWeights: [3, 2, 3], cells: [col(0, 'bandActivity'), col(1, 'recall'), col(2, 'rxfreq')] }),
   ownstack: mine('ownstack', { cols: 2, colWeights: [1.2, 1], cells: [col(0, 'recall', 'callRoster'), col(1, 'bandActivity', 'rxfreq')] }),
   ownstats: mine('ownstats', { cols: 2, colWeights: [1.2, 1], cells: [col(0, 'callRoster'), col(1, 'recall', 'stats', 'bandActivity')] }),
+  // …and the card at the shortest and the tallest the operator can set it, over a list.
+  ownshort: mine('ownshort', { cols: 2, colWeights: [1.2, 1], cells: [col(0, 'callRoster'), col(1, 'recall', 'bandActivity')] }, { recall: { height: 0.6 } }),
+  owntall: mine('owntall', { cols: 2, colWeights: [1.2, 1], cells: [col(0, 'callRoster'), col(1, 'recall', 'bandActivity')] }, { recall: { height: 2 } }),
 }
 // Not one of the boards above (its card is nowhere): Stations as the last of three lists in a column.
 const OWN_STATIONS = mine('ownstations', { cols: 2, colWeights: [1.5, 1], cells: [col(0, 'callRoster'), col(1, 'bandActivity', 'rxfreq', 'stations')] })
@@ -390,6 +394,11 @@ async function cutOff(p) {
   return out
 }
 
+/** The wheel over the panels above Stations, until its column is at the end. */
+async function toEnd(p) {
+  for (let i = 0; i < 12; i++) { const over = await p.cp('above()'); if (!over.length) break; await p.wheel(over[i % over.length], 600); await sleep(300) }
+}
+
 /** THE STATIONS PANEL IS IN REACH, on an open page: at both sizes, both text sizes, its own height and its least.
  *  `whole`: with a station heard, one picked and a double-click besides. */
 async function stationsReach(p, tag, whole) {
@@ -403,7 +412,7 @@ async function stationsReach(p, tag, whole) {
       if (${low}) { const s = document.createElement('style'); s.id = 'low'; s.textContent = '[data-widget="stations"] { flex: 0 0 112px !important; min-height: 0 !important }'; document.head.appendChild(s) } return 1 })()`)
     await sleep(600)
     await p.reset()
-    for (let i = 0; i < 12; i++) { const over = await p.cp('above()'); if (!over.length) break; await p.wheel(over[i % over.length], 600); await sleep(300) }
+    await toEnd(p)
     if ((await p.cp('above()')).length) red(`${at}: the wheel over the panels above it never brought its column to the end`)
     const round0 = await p.cp('round()')
     const tx0 = await p.cp('tx()')
@@ -491,9 +500,15 @@ try {
       if (!p.ok) red('ownstations: the board never drew')
       else {
         await stationsReach(p, 'ownstations', true)
-        // The control: the panel cutting what it cannot show, as it did, must be caught.
+        // The control: the panel cutting what it cannot show, as it did, must be caught. At its own height and scrolled to,
+        // so that without the fault nothing is missed.
         await p.resize(FLOOR)
-        await p.evaluate(`(() => { const s = document.createElement('style'); s.textContent = '.board-pane > .station-list { overflow: hidden !important }'; document.head.appendChild(s); return 1 })()`)
+        await p.evaluate(`(document.getElementById('low')?.remove(), 1)`)
+        await sleep(600)
+        await toEnd(p)
+        const whole = await cutOff(p)
+        if (whole.length) red(`control: before the Stations panel is cut, out of reach: ${whole.join(', ')}`)
+        await p.evaluate(`(() => { const s = document.createElement('style'); s.textContent = '.cockpit-stations-box > .station-list { overflow: hidden !important }'; document.head.appendChild(s); return 1 })()`)
         await sleep(400)
         const cut = await cutOff(p)
         console.log(`control, Stations cutting what it cannot show: ${cut[0] ?? 'nothing missed'}`)

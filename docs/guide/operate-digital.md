@@ -234,6 +234,40 @@ station sees it, the shift of its signal, and until when you both see the Moon. 
 point at one for your own time too. The panel only shows the figures: tune for the Doppler shift by
 hand. On any other board, tick **Moon** in **⊞ Panels**.
 
+**Decoding JT65 off the Moon.** Turn on **VHF and submode features** in Settings ▸ Weak signal ▸
+JT65, as you would in WSJT-X. Then **Submode**, **F Tol** and **Sync** stand under **More**:
+
+- Put the Rx marker where you expect the station. **F Tol** is how far to either side JT65 looks: at
+  50, a station 120 Hz away is not found, at 200 it is, and at 1000 the whole passband is searched.
+- **Sync** is how strong a signal must be for JT65 to try to read it. A signal below it, or one it
+  tried and could not read, is a row with no text. Expect one almost every minute, on an empty band
+  too: it does not mean that a station is there.
+- **OOO** after a message is the report. **RO**, **RRR** and **73** are the short messages that follow
+  it, and they carry no callsigns. Nexus only shows them: it starts nothing, changes no Tx message and
+  logs nothing because of one. You go on by hand, with the ordinary messages: after OOO, pick **Tx 3**.
+  A double-click on that row starts the contact again, at Tx 1 (Tx 2 with **Skip Tx1** on).
+- **Submode** is the one you decode and the one you send, so set what the other station uses.
+
+**Q65** looks within its F Tol with the switch on, and finds a weak station more easily once you have
+its call and grid in the contact.
+
+**Decode after EME delay**, the switch below it, is what lets Q65 read a station off the Moon: an echo
+arrives about 2.5 s late, and without it Q65 finds a station up to about 1 s late. With it, up to
+5.5 s late (4 s at the 15 s period), and stations on the ground are still read. JT65 finds an echo
+either way; the switch gives it the last of the signal too. DT shows how late a station was heard, so
+about 2.5 off the Moon.
+
+JT65 is then decoded at 51.6 s instead of 50.1 s and Q65-30 at 28.8 s instead of 27.6 s, as in WSJT-X.
+The other Q65 periods keep their moment. If a slow computer is still decoding when your period starts,
+the over you had ready goes out on time, and the answer to what was just decoded follows in your next
+one. An over you change while that decode runs waits for it to end and starts late. Q65-15 and Q65-30
+leave the decoder 1.2 s, about what a fast computer needs at **Decode depth** Deep. If yours is slower,
+set it to Normal or Fast, or use Q65-60, which leaves 3.5 s.
+
+For JT65 on HF, turn **VHF and submode features** off again, so that every station in the passband is
+decoded. Turn **Decode after EME delay** off too: there is no echo to wait for, and while it is on,
+Nexus does not use JT65 and Q65 signals to check your computer's clock.
+
 **Boards.** **Boards ▾** lists this screen's factory boards — **Classic**, **Roster**,
 **EME** and **Simple** (Band Activity and Rx Frequency only) — and any of your own, with a tick on the one
 in use. Under the list it can duplicate a board, make a blank one, rename, tag, delete, export

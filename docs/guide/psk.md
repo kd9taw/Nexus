@@ -200,11 +200,6 @@ sideband, so it has no **Rev** toggle. A contact made on it logs as PSK63.
 - **No dedicated PSK settings beyond the receive default.** There is one option
   ([Settings ▸ RTTY and PSK ▸ PSK](settings-reference.md#psk)): whether the decoder arms itself when
   the screen opens. Everything else is on this screen.
-- **One label in the app still calls PSK receive-only.** The PSK entry in
-  [Settings ▸ Nexus itself ▸ Features](settings-reference.md#features) ends "click a trace, read
-  the ragchew (receive)". That wording is left over from the phase when the decoder shipped
-  ahead of the transmitter. PSK31 and QPSK31 both transmit in 1.10.3 — **Send**, the macros
-  and the continuous latch on this screen all key the rig.
 - **PSK63 is proven against Nexus's own transmitter only.** The rate is the standard one
   (62.5 baud, PSK31's doubled), and the loopback tests copy it end to end, but it has not yet
   been checked on the air against another program.
