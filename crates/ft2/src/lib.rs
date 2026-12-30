@@ -60,9 +60,10 @@ pub struct Decode {
     pub dt: f32,
     /// Audio frequency (Hz).
     pub freq: f32,
-    /// 0 = ordinary decode; 1..=4 = a-priori decode of AP type n (the decoder's
-    /// `a1`..`a4` annotation). An AP decode leaned on the known calls — same
-    /// meaning as FT8's AP types, worth the same display treatment.
+    /// 0 = ordinary decode; 1..=3 = a-priori decode of AP type n (the decoder's
+    /// `a1`..`a3` annotation): CQ, my call, my call and the other station's. An AP
+    /// decode leaned on the known calls — same meaning as FT8's AP types, worth the
+    /// same display treatment.
     pub ap_type: i32,
 }
 

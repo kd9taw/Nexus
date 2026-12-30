@@ -7,10 +7,15 @@ subroutine ft2_triggered_decode(iwave, nqsoprogress, nfqso, nfa, nfb, &
 ! the slow search behind it (ndepth 1 and 2) most stations were lost, strong ones too.
 ! See "Soft-bit scale" at the call.
 
+! MODIFIED FOR NEXUS (KD9TAW, 2026-12-30): the help from known calls expects the frames this station
+! RECEIVES, my call first and his second, as WSJT-X's does (ft4_decode.f90, ft8b.f90: MyCall ??? ???
+! and MyCall DxCall ???). It expected HIS CALL MY CALL, the frames this station sends, and CQ MY CALL.
+! See the types below, and the note on the slow search at maxosd.
+
 ! Level 2: Sync-Triggered FT2 Decoder — Decodium v2
 ! ===================================================
 ! Improvements over v1:
-!  - AP type 4: hiscall+mycall (61 AP bits)
+!  - AP type 3: mycall+hiscall (58 AP bits)
 !  - Soft AP injection (weighted by confidence, not hard +/-1)
 
   use packjt77
@@ -56,7 +61,7 @@ subroutine ft2_triggered_decode(iwave, nqsoprogress, nfqso, nfa, nfb, &
   integer*1 apmask_cq(2*ND), apmask_mycall(2*ND), apmask_hiscall(2*ND)
   integer*1 mcq(77), mmycall(77), mhiscall(77)
   character*77 c77_ap
-  character*37 apmsg
+  character*37 apmsg, apsent
   integer nap_type, nap_i3, nap_n3
 
 ! Soft AP variables
@@ -93,9 +98,10 @@ subroutine ft2_triggered_decode(iwave, nqsoprogress, nfqso, nfa, nfb, &
 
 ! ── AP (A-Priori) mask setup ──────────────────────────────
 ! AP type 1: CQ           (29 bits)
-! AP type 2: mycall        (29 bits)
-! AP type 3: CQ + mycall   (58 bits)
-! AP type 4: hiscall + mycall (58 bits + 3 type = 61 AP bits) — NEW v2
+! AP type 2: mycall ??? ???     (28 bits)
+! AP type 3: mycall hiscall ??? (58 bits), only within 50 Hz of the QSO frequency
+! The numbers are WSJT-X's. Types 2 and 3 only for calls that pack as standard ones. Type 2 leaves
+! bit 29 open: in a Field Day frame that is the first bit of his call, not a flag of mine.
 
   apmask_cq = 0
   apmask_mycall = 0
@@ -114,27 +120,29 @@ subroutine ft2_triggered_decode(iwave, nqsoprogress, nfqso, nfa, nfb, &
     apmask_cq(1:29) = 1
   endif
 
-! Pack mycall bit pattern (bits 30-58)
+! Pack mycall bit pattern (bits 1-28)
   if(len_trim(mycall).ge.3) then
-    apmsg = 'CQ '//mycall(1:12)//' AA00'
+    apmsg = trim(mycall)//' K1JT RR73'
     nap_i3 = -1; nap_n3 = -1
     call pack77(apmsg, nap_i3, nap_n3, c77_ap)
-    if(nap_i3.ge.0) then
+    call unpack77(c77_ap, 0, apsent, unpk77_success)
+    if(nap_i3.eq.1 .and. unpk77_success .and. apsent.eq.apmsg) then
       read(c77_ap, '(77i1)') mmycall
       mmycall = mod(mmycall + rvec, 2)
-      apmask_mycall(30:58) = 1
+      apmask_mycall(1:28) = 1
     endif
   endif
 
-! Pack hiscall bit pattern (bits 1-29) for AP type 4
-  if(len_trim(hiscall).ge.3) then
-    apmsg = hiscall(1:12)//' K1JT FN20'
+! Pack mycall hiscall bit pattern (bits 1-58) for AP type 3
+  if(len_trim(hiscall).ge.3 .and. any(apmask_mycall.eq.1)) then
+    apmsg = trim(mycall)//' '//trim(hiscall)//' RR73'
     nap_i3 = -1; nap_n3 = -1
     call pack77(apmsg, nap_i3, nap_n3, c77_ap)
-    if(nap_i3.ge.0) then
+    call unpack77(c77_ap, 0, apsent, unpk77_success)
+    if(nap_i3.eq.1 .and. unpk77_success .and. apsent.eq.apmsg) then
       read(c77_ap, '(77i1)') mhiscall
       mhiscall = mod(mhiscall + rvec, 2)
-      apmask_hiscall(1:29) = 1
+      apmask_hiscall(1:58) = 1
     endif
   endif
 
@@ -293,18 +301,17 @@ subroutine ft2_triggered_decode(iwave, nqsoprogress, nfqso, nfa, nfb, &
       llre(i) = (llra(i) + llrb(i) + llrc(i))/3.0
     enddo
 
-! ── Decode passes: 5 metric × (no-AP + 5 AP types) ──────
+! ── Decode passes: 5 metrics without AP, 4 with ──────
 ! Pass  1-5: no AP (a, b, c, best-of, avg)
 ! Pass  6:   AP1 — CQ (29 bits)
-! Pass  7:   AP2 — mycall (29 bits)
-! Pass  8:   AP3 — CQ + mycall (58 bits)
-! Pass  9:   AP4 — hiscall + mycall (58 bits) — NEW v2
-! Pass 10:   AP4 with average metric
+! Pass  7:   AP2 — mycall (28 bits)
+! Pass  8:   AP3 — mycall + hiscall (58 bits)
+! Pass  9:   AP3 with average metric
 !
 ! AP uses SOFT injection: ap_weight proportional to sync quality.
 
     nap_type = 0
-    do ipass = 1, 10
+    do ipass = 1, 9
       if(ipass.eq.1) then; llr = llra; apmask = 0; endif
       if(ipass.eq.2) then; llr = llrb; apmask = 0; endif
       if(ipass.eq.3) then; llr = llrc; apmask = 0; endif
@@ -323,74 +330,39 @@ subroutine ft2_triggered_decode(iwave, nqsoprogress, nfqso, nfa, nfb, &
       endif
 
 ! ── AP type 2: mycall ──
-      if(ipass.eq.7 .and. len_trim(mycall).ge.3) then
+      if(ipass.eq.7) then
+        if(all(apmask_mycall.eq.0)) cycle
         llr = llrd
         apmask = apmask_mycall
         ap_weight = min(4.0, max(1.5, smax * 3.0))
-        do i = 30, 58
-          if(apmask(i).eq.1) llr(i) = (mmycall(i)*2.0-1.0) * ap_weight
+        do i = 1, 28
+          llr(i) = (mmycall(i)*2.0-1.0) * ap_weight
         enddo
         nap_type = 2
       endif
 
-! ── AP type 3: CQ + mycall (58 AP bits) ──
-      if(ipass.eq.8 .and. len_trim(mycall).ge.3) then
+! ── AP type 3: mycall + hiscall, best-of and average metric ──
+      if(ipass.ge.8) then
+        if(all(apmask_hiscall.eq.0) .or. abs(f1-nfqso).gt.50.0) cycle
         llr = llrd
-        apmask = 0
-        apmask(1:29) = apmask_cq(1:29)
-        apmask(30:58) = apmask_mycall(30:58)
+        if(ipass.eq.9) llr = llre
+        apmask = apmask_hiscall
         ap_weight = min(4.0, max(1.5, smax * 3.0))
-        do i = 1, 29
-          if(apmask_cq(i).eq.1) llr(i) = (mcq(i)*2.0-1.0) * ap_weight
-        enddo
-        do i = 30, 58
-          if(apmask_mycall(i).eq.1) llr(i) = (mmycall(i)*2.0-1.0) * ap_weight
+        do i = 1, 58
+          llr(i) = (mhiscall(i)*2.0-1.0) * ap_weight
         enddo
         nap_type = 3
-      endif
-
-! ── AP type 4: hiscall + mycall (58 AP bits) — NEW v2 ──
-! When both hiscall and mycall are known, inject both as AP.
-! hiscall = bits 1-29 (first callsign), mycall = bits 30-58.
-! 58+3=61 AP bits — massive help at very low SNR.
-      if(ipass.eq.9 .and. len_trim(mycall).ge.3 .and.                   &
-         len_trim(hiscall).ge.3) then
-        llr = llrd
-        apmask = 0
-        apmask(1:29) = apmask_hiscall(1:29)
-        apmask(30:58) = apmask_mycall(30:58)
-        ap_weight = min(4.0, max(1.5, smax * 3.0))
-        do i = 1, 29
-          if(apmask_hiscall(i).eq.1) llr(i) = (mhiscall(i)*2.0-1.0) * ap_weight
-        enddo
-        do i = 30, 58
-          if(apmask_mycall(i).eq.1) llr(i) = (mmycall(i)*2.0-1.0) * ap_weight
-        enddo
-        nap_type = 4
-      endif
-
-! ── AP type 4 with average metric ──
-      if(ipass.eq.10 .and. len_trim(mycall).ge.3 .and.                  &
-         len_trim(hiscall).ge.3) then
-        llr = llre
-        apmask = 0
-        apmask(1:29) = apmask_hiscall(1:29)
-        apmask(30:58) = apmask_mycall(30:58)
-        ap_weight = min(4.0, max(1.5, smax * 3.0))
-        do i = 1, 29
-          if(apmask_hiscall(i).eq.1) llr(i) = (mhiscall(i)*2.0-1.0) * ap_weight
-        enddo
-        do i = 30, 58
-          if(apmask_mycall(i).eq.1) llr(i) = (mmycall(i)*2.0-1.0) * ap_weight
-        enddo
-        nap_type = 4
       endif
 
       message77 = 0
       dmin = 0.0
       maxosd = 4
       if(ndepth0.ge.3) maxosd = 7
-      if(.not.doosd) maxosd = -1
+! The slow search makes frames to me out of noise once my call is given to it. So with my call alone
+! it does not run, and what it finds with both calls (ntype 2, below) must reach WSJT-X's quality
+! line, 1-(nharderrors+dmin)/60 of 0.17: under it WSJT-X prints a decode with a '?' (decoder.f90),
+! and these lines have no place for one.
+      if(.not.doosd .or. ipass.eq.7) maxosd = -1
 
       Keff = 91
 ! Soft-bit scale: decode174_91 works with tanh and needs the soft bits as large as FT8 and FT4
@@ -402,6 +374,7 @@ subroutine ft2_triggered_decode(iwave, nqsoprogress, nfqso, nfa, nfb, &
       message77 = message91(1:77)
 
       if(sum(message77).eq.0) cycle
+      if(ipass.ge.8 .and. ntype.eq.2 .and. nharderror+dmin.gt.50.0) cycle
       if(nharderror.ge.0) then
         message77 = mod(message77 + rvec, 2)
         write(c77, '(77i1)') message77(1:77)
