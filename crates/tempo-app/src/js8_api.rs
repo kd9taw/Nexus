@@ -1544,10 +1544,10 @@ impl Engine {
     pub(crate) fn js8_api_note_tx(&mut self, tf: &TxFrame, speed: Js8Speed, f0: f32) {
         let now_ms = tempo_core::timing::now_unix_ms() as u64;
         if tf.first || !self.js8_api.tx_open {
-            let line = format!("{} - ({}) - {}", hms(now_ms), f0 as i32, tf.display);
+            let line = format!("{} - ({}) - {}", hms(now_ms), f0 as i32, tf.text());
             self.js8_api.pane_line(line);
         } else if let Some(open) = self.js8_api.pane.back_mut() {
-            open.push_str(&tf.display);
+            open.push_str(&tf.text());
         }
         if tf.last {
             if let Some(open) = self.js8_api.pane.back_mut() {
@@ -3405,6 +3405,9 @@ mod tests {
             .all(|t| t.len() == 79 && t[..7] == [4, 2, 5, 6, 1, 3, 0]));
         // The pane holds the transmission as one block, closed with the end mark.
         assert_eq!(pane.matches(" - (1500) - ").count(), 1, "{pane:?}");
-        assert!(pane.ends_with(" \u{2662} "), "{pane:?}");
+        assert!(
+            pane.ends_with(" - (1500) - KD9TAW: W1AW  HELLO THERE FROM NEXUS \u{2662} "),
+            "{pane:?}"
+        );
     }
 }
