@@ -319,6 +319,23 @@ mod tests {
         assert_eq!(r.active_vfo, "A");
     }
 
+    /// ⛔ A switch clicked in Nexus is not turned back by a reading the radio gave before it was sent
+    /// the click: only the one it is asked for. Once sent, what the radio says counts.
+    #[test]
+    fn a_switch_just_clicked_is_not_turned_back_by_an_older_reading() {
+        let (mut e, _) = two_radios(1042);
+        e.observe_rig_funcs([Some(false); 7]);
+        e.request_rig_func("nb", true);
+        let mut read = [Some(false); 7];
+        read[1] = Some(true); // NR, pressed at the radio meanwhile
+        e.observe_rig_funcs(read);
+        let r = e.snapshot().radio;
+        assert_eq!((r.nb, r.nr), (Some(true), Some(true)), "before it is sent");
+        assert_eq!(e.take_func_requests()[0], Some(true), "it is still sent");
+        e.observe_rig_funcs([Some(false); 7]);
+        assert_eq!(e.snapshot().radio.nb, Some(false), "the radio's own word");
+    }
+
     fn sent(e: &mut Engine, xit: i32) {
         e.request_xit(xit);
         assert_eq!(e.take_xit_apply(), Some(xit), "scene");

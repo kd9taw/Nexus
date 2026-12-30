@@ -19021,8 +19021,13 @@ impl Engine {
 
     /// Adopt the rig's CAT DSP-function states `[nb, nr, notch, comp, vox]` from the radio-loop
     /// poll. A `None` slot = the rig doesn't support that func (its toggle hides). Observed-only.
+    /// A switch just clicked and not sent yet keeps what was clicked: this reading is older.
     pub fn observe_rig_funcs(&mut self, funcs: [Option<bool>; 7]) {
-        self.rig_funcs = funcs;
+        for (i, f) in funcs.into_iter().enumerate() {
+            if self.pending_func[i].is_none() {
+                self.rig_funcs[i] = f;
+            }
+        }
     }
 
     /// Adopt the radio's RX frequency ranges (Hz) from the radio loop's capability probe.
