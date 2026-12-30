@@ -253,6 +253,13 @@ pub(crate) const EHOSTDOWN: Option<i32> = if cfg!(any(target_os = "linux", targe
     None
 };
 
+/// Whether `e` is a command [`Rig`] kept back, nothing sent, because the rigctld answering now serves
+/// another radio ([`Rig::know_the_radio`]); its words are the operator's. The only error of this kind
+/// with words of Nexus's own: a connection the system aborted carries the system's code.
+pub(crate) fn wrong_radio(e: &std::io::Error) -> bool {
+    e.kind() == std::io::ErrorKind::ConnectionAborted && e.get_ref().is_some()
+}
+
 /// Whether `e` says the CAT host, or the network to it, cannot be reached — a network rigctld
 /// whose machine is switched off or unplugged — rather than a radio behind a reached rigctld
 /// that did not answer, or one that said no. The radio loop counts it as the link not answering
@@ -1315,6 +1322,11 @@ pub struct Rig {
     /// width ([`tuning::hamlib_mode_width`]) and the FTX-1's AGC codes
     /// ([`crate::rigmodels::hamlib_agc_to_wire`]). Set where the link is opened.
     hamlib_model: u32,
+    /// The connection last asked which radio answers on it ([`Self::know_the_radio`]), by its number
+    /// ([`Self::connection_drops`]). `u64::MAX`: none yet, ask each new one, as for a rigctld on this
+    /// computer, started by Nexus or shared (not shared for an SDR program's profile). `None`: this
+    /// link is never asked.
+    pub(crate) radio_asked: Option<u64>,
     /// Whether this radio's repeater tone is switched by `U TONE`, apart from its frequency
     /// ([`Self::learn_tone_switch`]). `None` = not known yet.
     tone_switch: Option<bool>,
@@ -1785,6 +1797,7 @@ impl Rig {
             split_writes_seen: 0,
             never_send: &[],
             hamlib_model: 0,
+            radio_asked: None,
             tone_switch: None,
             tone_squelch_switch: false,
             tone_switch_unanswered: false,
@@ -2002,6 +2015,7 @@ impl Rig {
     /// and answers `false`, so a caller holding receive for a key holds it for those. Reads only.
     pub fn key_definitely_refused(&self, e: &std::io::Error) -> bool {
         if refused_for_a_stranded_selection(e)
+            || wrong_radio(e)
             || e.get_ref().is_some_and(|inner| inner.is::<StopOvertook>())
         {
             return true; // refused before any line moved
@@ -2207,6 +2221,45 @@ impl Rig {
         // A split last seen on is not this connection's to forget: the radio loop keeps it with
         // the radio ([`crate::fake_it_split::FakeItSplit`]).
         self.split_unreadable = false;
+    }
+
+    /// ⛔ NEXUS COMMANDS NO OTHER PROGRAM'S RADIO. The port a connection is opened on may be another
+    /// rigctld's by now (the shared one ended and one for another radio took its place, or two
+    /// listen there at once), so each new connection is asked, on that same connection, which
+    /// Hamlib model answers, before anything but a release or a stop, which never wait. Another
+    /// radio's gets nothing and is let go of; the next command opens, and asks, anew.
+    ///
+    /// Asked in the extended form, whose `RPRT` ends the answer (the plain one has no end to wait
+    /// for). ⛔ ONLY AN ANSWER THAT NAMES ANOTHER RADIO REFUSES. A rigctld that has opened its radio
+    /// answers this without asking it, but not while another client's command is at work, nor while
+    /// it cannot open the radio (switched off, port gone). Unanswered in a key's own deadline, a
+    /// command fails as it would have itself, and a `key` goes on, for the over's sake; the
+    /// connection opened next is not asked, so a server that never answers this still works.
+    fn know_the_radio(&mut self, key: bool) -> std::io::Result<()> {
+        let before = self.connection_drops;
+        let asked = self.radio_asked.is_none_or(|at| at == before);
+        if asked || self.hamlib_model <= 4 || (key && self.owed_replies > 0) {
+            return Ok(());
+        }
+        self.radio_asked = Some(before); // the question itself asks nothing first
+        let (line, ms) = ("+\\dump_state\n", Some(PTT_DEADLINE_MS));
+        let answer = self.command_lines_inner(line, ms, None, usize::MAX, false, false);
+        let unanswered = answer.as_ref().is_err_and(deadline_passed);
+        let now = self.connection_drops;
+        let done = answer.is_ok() || (unanswered && now != before);
+        self.radio_asked = Some(if done { now } else { u64::MAX });
+        if unanswered && key {
+            return Ok(());
+        }
+        let served = crate::rigctld_server::parse_dump_state_model(answer?.as_bytes());
+        let (want, at) = (self.hamlib_model, self.control.as_deref());
+        let words = served
+            .zip(at)
+            .and_then(|(served, at)| crate::rigctld_server::wrong_radio_words(served, want, at));
+        let Some(words) = words else { return Ok(()) };
+        self.drop_connection();
+        let kind = std::io::ErrorKind::ConnectionAborted;
+        Err(std::io::Error::new(kind, words)) // [`wrong_radio`]
     }
 
     /// How many times the connection has been dropped: unchanged across a run of commands, they
@@ -2463,6 +2516,9 @@ impl Rig {
         }
         if self.stop_wait.cut && watch.as_ref().is_some_and(StopWatch::stop_came) {
             return Err(stop_goes_first()); // nothing sent
+        }
+        if !ordered || line.starts_with("T ") && line.trim() != "T 0" {
+            self.know_the_radio(ordered)?;
         }
         if !ordered {
             let window = deadline_ms.unwrap_or(self.transport_deadline_ms());
@@ -3339,6 +3395,10 @@ impl Rig {
             && self.silent
         {
             return Err(std::io::Error::other(RadioSilent));
+        }
+        // ⛔ Nor a key to another program's radio, and nothing is owed for one kept back.
+        if on && matches!(self.ptt_mode, PttMode::Cat | PttMode::CatData) {
+            self.know_the_radio(true)?;
         }
         // Building an over's audio or settling its split came before this key: look at Stop TX and
         // TX Off again. Nothing is claimed or set yet.

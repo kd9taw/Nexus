@@ -2289,6 +2289,29 @@ pub fn civ_addr_args(civ_addr: Option<u8>) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// `Err`, with the operator's words, when somebody already listens on `port`, where Nexus is about
+/// to start its own rigctld. ⛔ A second rigctld there does not always fail: Hamlib's asks to share
+/// the port, two of them then both listen, and a connection can reach the other one, a key for this
+/// radio included: by chance on Linux; on Windows the one listening on 127.0.0.1 first got every
+/// connection (measured with Hamlib 4.7.1).
+///
+/// Asked by connecting, not by binding: a port Nexus's own last rigctld has just left (TIME_WAIT)
+/// has no listener and is free. A listener on this computer takes a connection at once, so the
+/// bound is only for a closed port on Windows, which tries again for up to 2 s before it says so.
+pub fn port_must_be_free(port: u16) -> std::io::Result<()> {
+    let at = ([127, 0, 0, 1], port).into();
+    if std::net::TcpStream::connect_timeout(&at, std::time::Duration::from_millis(250)).is_err() {
+        return Ok(());
+    }
+    let words = format!(
+        "Another program is already listening on :{port}, the port this radio's rigctld needs. \
+         Nexus did not start its own beside it — it could have been commanding a different rig. \
+         Stop that program, or give this radio its own rigctld port in Settings ▸ Other programs."
+    );
+    tempo_core::applog::warn("cat", &words);
+    Err(std::io::Error::new(std::io::ErrorKind::AddrInUse, words))
+}
+
 /// [`spawn_rigctld`] talking to the radio on `civ_addr` (see [`civ_addr_args`]).
 #[allow(clippy::too_many_arguments)]
 pub fn spawn_rigctld_at(
