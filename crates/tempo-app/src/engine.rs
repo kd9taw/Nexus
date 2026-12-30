@@ -7404,6 +7404,8 @@ pub struct Engine {
     moon: Option<moon_steer::MoonSteer>,
     moon_ended: Option<&'static str>,
     moon_left: Option<u64>,
+    /// The VFOs and receivers of this radio left where they were steered to: dial and sked, in Hz.
+    moon_vfos: Vec<(u64, u64)>,
     /// The rig is parked on an FM CHANNEL — a repeater or FM simplex frequency (session-only, never
     /// persisted). Set by [`Engine::repeater_tune`], the SSTV strip's FM rows (`sstv_tune`) and an
     /// FM channel the app parks (`tune_channel`, the ISS downlink); makes `rig_mode_effective`
@@ -10144,6 +10146,7 @@ impl Engine {
             moon: None,
             moon_ended: None,
             moon_left: None,
+            moon_vfos: Vec::new(),
             fm_channel: false,
             fm_channel_kept: false,
             fm_channel_simplex: false,
@@ -14816,6 +14819,7 @@ impl Engine {
         self.vfo_dirty.then(|| {
             self.vfo_dirty = false;
             self.vfo_select_out = Some(self.active_vfo_b);
+            self.moon_leaves_a_vfo();
             self.repeater_vfo_pressed();
             self.active_vfo_b
         })

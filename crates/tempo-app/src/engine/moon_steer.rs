@@ -16,6 +16,10 @@
 //!   the radio loop for the link's whole waiting time.
 //! - **The knob moves the sked frequency** by as much as it was turned, as in WSJT-X
 //!   (`mainwindow.cpp:12516`: the sked frequency is the reading less the correction).
+//! - **⛔ Only the operator moves the sked frequency: a dial Nexus steered to never becomes it.**
+//!   [`Engine::moon_reading`] is the one place that sees to it, as every reading of the radio in use
+//!   passes it. The dial of a VFO or receiver just selected is that one's own, unless Nexus steered
+//!   it there: the VFO in use, handed in once more, or one left ([`Engine::moon_leaves_a_vfo`]).
 //! - **One list of reasons** ([`Engine::moon_refusal`]) refuses a pick and ends the steering.
 
 use super::*;
@@ -28,6 +32,8 @@ const GAP_MS: f64 = 1_000.0;
 /// Writes in a row without an answer, after which the next ones wait longer.
 const TRIES: u32 = 3;
 const SLOW_GAP_MS: f64 = 10_000.0;
+/// How far the Moon moves the VFO in use within the minutes after the other was made equal to it.
+const COPY_HZ: u64 = 100;
 
 /// The Moon's shifts on a frequency in Hz at a Unix time, for the own grid square and the DX
 /// station's: WSJT-X's SelfDop, and its DxDop with a DX grid. `None` for an own grid that is none.
@@ -111,6 +117,7 @@ impl Engine {
         figures: MoonFigures,
     ) -> Result<(), &'static str> {
         let Some(method) = method else {
+            self.moon_leaves_a_vfo();
             self.moon = None;
             self.moon_ended = None;
             return Ok(());
@@ -206,6 +213,18 @@ impl Engine {
         (self.moon.as_ref()).map_or_else(|| self.settings.dial_hz(), |m| m.dial)
     }
 
+    /// [`Self::rig_dial_hz`] with a frequency just tuned in Nexus already in it, before the loop
+    /// sends that one. It is what tells a retune still waiting from the Moon's own correction
+    /// (`service/receiver_follow.rs`): the sked frequency never can, as the radio is beside it.
+    pub fn rig_dial_asked_hz(&self) -> u64 {
+        let dial = self.settings.dial_hz();
+        match &self.moon {
+            Some(m) if dial == m.sked => m.dial,
+            Some(m) => dial.saturating_add_signed(m.rx),
+            None => dial,
+        }
+    }
+
     /// The radio loop, every tick, before it reads the dial it is to push: the write that is due
     /// now, if any. `cat_up`: the radio answers. `may_write`: nothing is keyed, by Nexus or at the
     /// radio, and a dial can go out. Ends the steering where it may not go on.
@@ -214,6 +233,7 @@ impl Engine {
         let rx = match self.moon_refusal(m.method, &m.dx_grid, m.figures, (now_ms / 1e3) as i64) {
             Ok(rx) => rx,
             Err(why) => {
+                self.moon_leaves_a_vfo();
                 self.moon = None;
                 self.moon_ended = Some(why);
                 return None;
@@ -243,8 +263,9 @@ impl Engine {
         } else {
             SLOW_GAP_MS
         };
+        // (`abs`: the wall clock may step back.)
         let quiet = (now_ms / 1e3).rem_euclid(60.0) >= QUIET_FROM_S;
-        ((m.waiting || due.hz != m.asked) && !quiet && now_ms - m.last_write_ms >= gap)
+        ((m.waiting || due.hz != m.asked) && !quiet && (now_ms - m.last_write_ms).abs() >= gap)
             .then_some(due)
     }
 
@@ -287,21 +308,27 @@ impl Engine {
         }
     }
 
+    /// The VFO or receiver in use is left where it was steered to: that dial stands for this sked
+    /// frequency from here on, after the steering has ended too.
+    pub(super) fn moon_leaves_a_vfo(&mut self) {
+        if let Some(m) = &self.moon {
+            self.moon_vfos.retain(|v| v.0 != m.held);
+            self.moon_vfos.push((m.held, m.held_sked));
+        }
+    }
+
     /// A reading that is not the dial the loop had, turned into the operator's: `None` when it is
     /// Nexus's own write (as it stands or rounded by the radio), else the sked frequency the knob, or
-    /// a VFO selected in Nexus, moved to.
+    /// a VFO or receiver selected, moved to.
     pub(super) fn moon_reading(&mut self, hz: u64, vfo_select: bool) -> Option<u64> {
         let sked = self.settings.dial_hz();
-        let Some(m) = self.moon.as_mut() else {
-            return Some(hz);
-        };
-        if vfo_select {
-            // The other VFO was never steered: it is on its own sked frequency.
-            (m.held, m.held_sked, m.asked, m.dial) = (hz, hz, hz, hz);
-            (m.sked, m.waiting) = (hz, false);
-            m.at_once = true;
-            return Some(hz);
+        // Back on one that was left: it is still beside its sked frequency by the figure of then.
+        let left = |v: &&(u64, u64)| v.0 == hz || (vfo_select && rounded(hz, v.0));
+        let left = self.moon_vfos.iter().rev().find(left).map(|v| v.1);
+        if self.moon.is_none() {
+            return Some(left.filter(|_| vfo_select).unwrap_or(hz));
         }
+        let m = self.moon.as_mut()?;
         if hz == m.held {
             // Where it was: a dial tuned in Nexus did not go out, so that dial stands again.
             m.sked = m.held_sked;
@@ -312,23 +339,35 @@ impl Engine {
             (m.waiting, m.unanswered, m.unread) = (false, 0, false);
             return None;
         }
-        let moved = hz as i64 - m.held as i64;
-        let to = m.held_sked.saturating_add_signed(moved);
+        // The other VFO picked at the radio looks like a turn of the knob, so one of those may leave
+        // a VFO too. (Under way in a turn it is no longer where Nexus steered it.)
+        let leaves = vfo_select || !m.turned;
+        let knob = (m.held_sked).saturating_add_signed(hz as i64 - m.held as i64);
+        // A VFO never steered is on its own sked frequency, one made equal to the other at the radio
+        // (A=B) a moment ago is not.
+        let own = vfo_select && hz.abs_diff(m.held) > COPY_HZ;
+        let to = left.unwrap_or(if own { hz } else { knob });
         // A radio that rounds stays off the write by what it rounded away.
-        let off = if m.waiting {
+        let off = if m.waiting || vfo_select {
             0
         } else {
             m.asked as i64 - m.held as i64
         };
+        if leaves {
+            self.moon_leaves_a_vfo();
+        }
+        let m = self.moon.as_mut()?;
         (m.held, m.held_sked, m.dial, m.sked) = (hz, to, hz, to);
         m.asked = hz.saturating_add_signed(off);
-        (m.waiting, m.unread, m.turned) = (false, false, true);
+        (m.waiting, m.unread) = (false, false);
+        (m.turned, m.at_once) = (!vfo_select, m.at_once || vfo_select);
         Some(to)
     }
 
     /// Another radio is chosen, or Nexus closes: the steering ends, and the one being left owes a
     /// last write, to the sked frequency ([`Self::take_moon_left`]).
     pub fn moon_leaves(&mut self) {
+        self.moon_vfos.clear();
         if self.moon.take().is_some() {
             self.moon_left = Some(self.settings.dial_hz());
             self.moon_ended = Some("radio");

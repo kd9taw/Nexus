@@ -41,13 +41,14 @@ impl RadioLoop {
     }
 
     /// The radio is being left, by a switch or by Nexus closing, after its unkey: back to the sked
-    /// frequency, unless it is keyed or not answering.
+    /// frequency, unless it is keyed or not answering. Asked twice where the first has no answer:
+    /// left beside it, the steered dial would be this radio's own when it is chosen again.
     pub(super) fn moon_leaves_the_radio(&self, rig: &mut Rig, sked: Option<u64>) {
         let Some(sked) = sked.filter(|_| self.cat_ok == Some(true)) else {
             return;
         };
         if rig.read_ptt() != Some(true) {
-            let _ = rig.set_freq(sked);
+            let _ = rig.set_freq(sked).or_else(|_| rig.set_freq(sked));
         }
     }
 }

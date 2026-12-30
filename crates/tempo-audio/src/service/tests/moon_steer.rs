@@ -44,6 +44,8 @@ struct Hamlib {
     keyed: bool,
     /// Dial writes it does not answer, and whether it is off altogether.
     deaf_to_writes: bool,
+    /// …the next so many alone.
+    deaf_to_next: u32,
     off: bool,
     /// Each dial write, and whether it was keyed then.
     writes: Vec<(u64, bool)>,
@@ -64,7 +66,9 @@ fn hamlib(step: u64) -> (String, Shared) {
         if let Some(hz) = line.strip_prefix("F ") {
             let (hz, keyed) = (hz.parse::<f64>().unwrap() as u64, r.keyed);
             r.writes.push((hz, keyed));
-            if !r.off && !r.deaf_to_writes {
+            let missed = r.deaf_to_next > 0;
+            r.deaf_to_next = r.deaf_to_next.saturating_sub(1);
+            if !r.off && !r.deaf_to_writes && !missed {
                 r.dial = (hz + r.step / 2) / r.step * r.step;
                 return Some("RPRT 0\n".into());
             }
@@ -593,4 +597,52 @@ fn udp_and_spots_carry_the_sked_frequency() {
     assert_eq!(told.dial_freq, SKED);
     let source = include_str!("../../service.rs");
     assert_eq!(source.matches("rig_dial_hz()").count(), 1);
+}
+
+/// Another radio is chosen just as this one misses one answer: it is asked a second time, so it is
+/// on the sked frequency when it is chosen again, and that is what Nexus takes from it.
+#[test]
+fn a_radio_that_is_left_with_one_answer_lost_still_gets_the_sked_frequency() {
+    let (mut b, (radio, _)) = Bench::on_hamlib(1);
+    b.pick(still);
+    b.run(3_000.0);
+    assert_eq!(radio.lock().unwrap().dial, SKED + 1_500, "premise");
+    radio.lock().unwrap().deaf_to_next = 1;
+    b.state.moon_leaves_the_radio(&mut b.rig, Some(SKED));
+    assert_eq!(radio.lock().unwrap().dial, SKED);
+    // A radio that answers nothing is not asked for ever.
+    radio.lock().unwrap().deaf_to_writes = true;
+    let had = radio.lock().unwrap().writes.len();
+    b.state.moon_leaves_the_radio(&mut b.rig, Some(SKED));
+    assert_eq!(radio.lock().unwrap().writes.len(), had + 2);
+}
+
+/// The PC clock set back ten minutes: the receiver goes on following.
+#[test]
+fn a_clock_set_back_is_followed_from_there() {
+    let (mut b, (radio, _)) = Bench::on_hamlib(1);
+    b.pick(fast);
+    b.run(5_000.0);
+    b.now -= 600_000.0;
+    radio.lock().unwrap().writes.clear();
+    b.run(30_000.0);
+    let had = radio.lock().unwrap().writes.len();
+    assert!(had > 20, "{had} writes in half a minute");
+    assert_eq!((b.sked(), b.says().as_str()), (SKED, "follows"));
+}
+
+/// CAT gone and the link opened again, with the radio still where it was steered to.
+#[test]
+fn a_link_opened_again_leaves_the_sked() {
+    let (mut b, (radio, _)) = Bench::on_hamlib(1);
+    b.pick(moving);
+    for _ in 0..3 {
+        b.run(5_000.0);
+        radio.lock().unwrap().off = true;
+        b.run(20_000.0);
+        assert_eq!(b.says(), "catDown", "premise");
+        radio.lock().unwrap().off = false;
+        b.run(60_000.0);
+        assert_eq!((b.sked(), b.says().as_str()), (SKED, "follows"));
+    }
 }

@@ -162,6 +162,180 @@ fn a_dial_tuned_in_nexus_is_the_new_sked_and_goes_out_steered_at_once() {
     assert_eq!(e.settings.dial_hz(), SKED + 5_000);
 }
 
+/// A on the sked frequency and B 40 kHz up, picked by the A and B buttons for an hour, with a
+/// figure that goes on moving. Each VFO keeps its own sked frequency, on a radio that rounds too.
+#[test]
+fn vfo_b_and_back_leaves_each_vfo_its_own_sked() {
+    const B: u64 = SKED + 40_000;
+    for step in [1, 10, 100] {
+        let mut e = picked(MoonMethod::Constant, moving);
+        let mut radio = Radio::new(step);
+        let mut other = B;
+        for s in 0..3600 {
+            let on_b = s / 60 % 2 == 1;
+            if s > 0 && s % 60 == 0 {
+                std::mem::swap(&mut radio.dial, &mut other);
+                radio.last = radio.dial;
+                e.observe_rig_freq_after_vfo_select(radio.dial, false);
+            }
+            radio.second(&mut e, T + 1e3 * f64::from(s));
+            let sked = if on_b { B } else { SKED };
+            assert_eq!(e.settings.dial_hz(), sked, "step {step}, second {s}");
+        }
+        // A knob turned nine times on B does not make the station forget A.
+        std::mem::swap(&mut radio.dial, &mut other);
+        radio.last = radio.dial;
+        e.observe_rig_freq_after_vfo_select(radio.dial, false);
+        let on = e.settings.dial_hz();
+        for s in 3600..3620 {
+            radio.dial += 1_000;
+            radio.last = radio.dial;
+            e.observe_rig_freq(radio.dial);
+            radio.second(&mut e, T + 2e3 * f64::from(s));
+        }
+        assert_eq!(e.settings.dial_hz(), on + 20_000, "step {step}");
+        // None on this VFO, and then the other one, still where it was steered to.
+        e.moon_pick(None, "", moving).unwrap();
+        e.observe_rig_freq_after_vfo_select(other, false);
+        assert!([SKED, B].contains(&e.settings.dial_hz()), "step {step}");
+        assert_ne!(e.settings.dial_hz(), on, "step {step}");
+    }
+}
+
+/// B stands on the very dial A was steered to, so the select changes nothing the loop could read. A
+/// is left there all the same.
+#[test]
+fn a_vfo_left_for_one_on_the_same_dial_keeps_its_sked() {
+    let mut e = picked(MoonMethod::Constant, moving);
+    let mut radio = Radio::new(1);
+    radio.second(&mut e, T);
+    let a = radio.dial;
+    e.request_vfo(true);
+    assert_eq!(e.take_vfo_apply(), Some(true));
+    for s in 1..40 {
+        radio.second(&mut e, T + 1e3 * f64::from(s));
+        assert_eq!(e.settings.dial_hz(), SKED, "on B");
+    }
+    e.request_vfo(false);
+    assert_eq!(e.take_vfo_apply(), Some(false));
+    e.observe_rig_freq_after_vfo_select(a, false);
+    assert_eq!(e.settings.dial_hz(), SKED, "back on A");
+}
+
+/// The other VFO picked at the radio, which no radio of this kind tells: it looks like a turn of the
+/// knob, and back on the first one its sked frequency stands to the hertz, however long it was left.
+#[test]
+fn the_other_vfo_picked_at_the_radio_and_back_leaves_the_sked() {
+    let mut e = picked(MoonMethod::Constant, moving);
+    let mut radio = Radio::new(1);
+    let mut other = SKED + 40_000;
+    for s in 0..1200 {
+        if s > 0 && s % 300 == 0 {
+            // Read before the next write, as the loop reads it.
+            std::mem::swap(&mut radio.dial, &mut other);
+            radio.last = radio.dial;
+            e.observe_rig_freq(radio.dial);
+        }
+        radio.second(&mut e, T + 1e3 * f64::from(s));
+        if s / 300 % 2 == 0 {
+            assert_eq!(e.settings.dial_hz(), SKED, "second {s}");
+        }
+    }
+}
+
+/// THE RULE: a dial Nexus steered the radio to is never the sked frequency, whoever hands it in as
+/// the dial of a newly selected VFO or receiver, and as often as it comes.
+#[test]
+fn a_steered_dial_handed_back_is_never_the_sked() {
+    let mut e = picked(MoonMethod::Constant, moving);
+    let mut radio = Radio::new(1);
+    for s in 0..50 {
+        radio.second(&mut e, T + 1e3 * f64::from(s));
+        assert_ne!(radio.dial, SKED, "premise: steered");
+        e.observe_rig_freq_after_vfo_select(radio.dial, false);
+        assert_eq!(e.settings.dial_hz(), SKED, "select {s}");
+        e.drop_retune_for_receiver(radio.dial, false, None);
+        assert_eq!(e.settings.dial_hz(), SKED, "dropped retune {s}");
+    }
+    // A frequency tuned in Nexus and dropped: back to the sked frequency before it.
+    e.set_frequency(144.130, "2m", "USB");
+    e.drop_retune_for_receiver(radio.dial, false, None);
+    assert_eq!(e.settings.dial_hz(), SKED);
+    // None is picked, and its way back to the sked frequency is dropped.
+    radio.second(&mut e, T + 50e3);
+    e.moon_pick(None, "", moving).unwrap();
+    e.drop_retune_for_receiver(radio.dial, false, None);
+    assert_eq!(e.settings.dial_hz(), SKED);
+    // The same where it ends by itself.
+    e.moon_pick(Some(MoonMethod::Constant), "", moving).unwrap();
+    let mut radio = Radio::new(1);
+    radio.second(&mut e, T + 100e3);
+    e.request_rit(50);
+    assert_eq!(e.moon_due(T + 101e3, true, true), None);
+    assert_eq!(state(&e), "rit", "premise");
+    e.drop_retune_for_receiver(radio.dial, false, None);
+    assert_eq!(e.settings.dial_hz(), SKED);
+    // CONTROL: another dial is the new VFO's own.
+    e.observe_rig_freq_after_vfo_select(SKED + 7_000, false);
+    assert_eq!(e.settings.dial_hz(), SKED + 7_000);
+}
+
+#[test]
+fn a_clock_set_back_does_not_stop_the_writes() {
+    let mut e = picked(MoonMethod::Constant, moving);
+    let mut radio = Radio::new(1);
+    radio.second(&mut e, T);
+    let back = T - 600e3;
+    for s in 0..10 {
+        radio.second(&mut e, back + 1e3 * f64::from(s));
+    }
+    assert!(radio.writes.len() >= 10, "{:?}", radio.writes);
+    assert_eq!(e.settings.dial_hz(), SKED);
+}
+
+/// The mic key at the radio transmits where the radio is, so the license is judged there and not on
+/// the sked frequency: at the pick, and when the figure moves across the edge.
+#[test]
+fn the_license_is_judged_where_the_radio_is_and_not_on_the_sked() {
+    let up: MoonFigures = |_, _, _, _| Some((10_000.0, None));
+    let down: MoonFigures = |_, _, _, _| Some((-10_000.0, None));
+    let at = |mhz: f64, figures| {
+        let mut e = station();
+        e.set_license_class("extra");
+        e.set_frequency(mhz, "2m", "USB");
+        let picked = e.moon_pick(Some(MoonMethod::Constant), "", figures);
+        (e, picked)
+    };
+    // Data is allowed from 144.100 on, the audio counted. The sked frequency inside, the radio out…
+    assert_eq!(at(144.102, down).1, Err("license"));
+    assert_eq!(at(144.102, up).1, Ok(()));
+    // …and the other way round.
+    assert_eq!(at(144.096, up).1, Ok(()));
+    assert_eq!(at(144.096, down).1, Err("license"));
+    // Under way: the figure takes the radio over the edge, and it is back on the sked frequency.
+    let falling: MoonFigures = |_, _, _, unix| {
+        let s = (unix - (T / 1e3) as i64).max(0);
+        Some((-400.0 * s as f64, None))
+    };
+    let (mut e, picked) = at(144.102, falling);
+    assert_eq!(picked, Ok(()));
+    let mut radio = Radio::new(1);
+    radio.dial = 144_102_000;
+    radio.last = radio.dial;
+    for s in 0..40 {
+        radio.second(&mut e, T + 1e3 * f64::from(s));
+        let (mhz, frame) = (radio.dial as f64 / 1e6, e.tx_data_frame());
+        let allowed = e.emission_in_use_allowed_as(OperatingMode::Digital, mhz, frame);
+        assert!(allowed, "second {s}: {mhz}");
+    }
+    assert!(radio.writes.len() > 5, "premise: it followed");
+    assert_eq!(state(&e), "license");
+    assert_eq!(
+        (radio.dial, e.settings.dial_hz()),
+        (144_102_000, 144_102_000)
+    );
+}
+
 #[test]
 fn a_write_without_an_answer_is_followed_by_the_one_of_its_own_second() {
     let mut e = picked(MoonMethod::Constant, moving);
@@ -324,6 +498,9 @@ fn another_radio_ends_the_steering_and_the_one_left_is_owed_the_sked_frequency()
     assert_eq!(state(&e), "radio");
     assert_eq!(e.take_moon_left(), Some(SKED));
     assert_eq!(e.take_moon_left(), None, "once");
+    // What was left on that radio says nothing of this one's VFOs.
+    e.observe_rig_freq_after_vfo_select(SKED + 212, false);
+    assert_eq!(e.settings.dial_hz(), SKED + 212);
     let left = e.settings.radios.iter().find(|p| p.id == from).unwrap();
     assert_eq!((left.last_dial_mhz * 1e6).round() as u64, SKED);
 }
