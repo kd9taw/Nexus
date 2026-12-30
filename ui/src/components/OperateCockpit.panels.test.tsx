@@ -184,9 +184,14 @@ describe('OperateCockpit — waterfall removal', () => {
     const api = await import('../api')
     const close = api.closePanelWindow as unknown as ReturnType<typeof vi.fn>
     close.mockClear()
-    const { container, panels } = renderCockpit({ waterfall: 'popped' })
+    const state: Partial<Record<OperatePanelId, PanelState>> = { waterfall: 'popped' }
+    const { container, panels, bumpDxClear } = renderCockpit(state)
     fireEvent.click(container.querySelector('.wf-redock')!)
     expect(panels.setPanelState).toHaveBeenCalledWith('waterfall', 'docked')
+    // The record takes it, as App's does; the window follows the record (#718).
+    state.waterfall = 'docked'
+    bumpDxClear(0)
+    expect(container.querySelector('.cockpit-waterfall'), 'control: the waterfall is back').not.toBeNull()
     expect(close, 're-dock left the torn-off window open').toHaveBeenCalledWith('waterfall')
   })
 })
