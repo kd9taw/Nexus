@@ -38,7 +38,8 @@ export type LogQuestion =
   /** Per-call detail for a roster (JS8): count, last time, and the latest contact's grid/name/comment. */
   | { kind: 'callsSummary'; calls: readonly string[] }
   /** Which of `calls` are in the log: `call.toUpperCase()` equality, UNTRIMMED (the band map). */
-  | { kind: 'workedCalls'; calls: readonly string[] }
+  /** `since`: unix seconds to count contacts from (the snapshot's `b4Since`). Absent = all time. */
+  | { kind: 'workedCalls'; calls: readonly string[]; since?: number }
   /** Every worked 4-char square (the map's and the globe's coverage layers). */
   | { kind: 'workedGrids' }
   /** The Logbook globe's dots for one band ('all' pools them). */
@@ -150,8 +151,9 @@ export function questionKey(q: LogQuestion): string {
     case 'entity':
       return `entity|${q.entity}`
     case 'callsSummary':
+      return `callsSummary|${q.calls.join(' ')}`
     case 'workedCalls':
-      return `${q.kind}|${q.calls.join(' ')}`
+      return `workedCalls|${q.since ?? 0}|${q.calls.join(' ')}`
     case 'gridPoints':
       return `gridPoints|${q.band}`
     case 'myCalls':
@@ -205,7 +207,8 @@ function compute(
       return callsSummary(log, q.calls)
     case 'workedCalls': {
       // The band map's rule, verbatim: the log's calls upper-cased and NOT trimmed.
-      const worked = new Set(log.map((r) => r.call.toUpperCase()))
+      const since = q.since ?? 0
+      const worked = new Set(log.filter((r) => r.whenUnix >= since).map((r) => r.call.toUpperCase()))
       return q.calls.filter((c) => worked.has(c.toUpperCase()))
     }
     case 'workedGrids':

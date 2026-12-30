@@ -114,7 +114,9 @@ them work in opposite directions, which is the thing to learn:
   says why beside *worked 3m ago*: *STATE*, *BAND*, *GRID*, or *LoTW* when you worked the
   station on another band and nothing here is confirmed yet. A station you already worked on
   this band never stays only because its confirmation has not come. The chip carries its count
-  as well — *Hide worked · 2*. Nexus remembers the period you picked after a restart.
+  as well — *Hide worked · 2*. Nexus remembers the period you picked after a restart. If you set
+  [**B4 counts from**](settings-reference.md#worked-before-b4--dupes) to this year or a date, a
+  station last worked before that shows whatever the period, **Always** included.
   **While Contest mode is on**, it hides only that contest's dupes, by the contest's own rule and
   whatever the period: a station you worked before the contest shows, and so does one that is a
   new contact on this band or mode. A dupe you still need stays too, marked **DUPE** with what it
