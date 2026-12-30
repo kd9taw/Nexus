@@ -1,6 +1,6 @@
-//! FT2 on a computer Deep runs late on, on the real loop: a pass that starts at 2.6 s and is still
-//! running at its period's end is a late one, and the fourth in eight brings the FT screen's note
-//! (`DecodeLoad::deep_late`). When the loop keys, and what, is the same with the note as without.
+//! FT2 on a computer Deep runs late on, on the real loop: a pass that starts at 2.6 s, is still
+//! running at its period's end and finds a station is a late one, and the fourth in eight brings the
+//! FT screen's note (`DecodeLoad::deep_late`). When the loop keys, and what, is the same with the note as without.
 
 use super::ft_midover::HeldWorker;
 use super::*;
@@ -48,9 +48,20 @@ impl Ft2 {
         );
     }
 
-    /// The period `slot`: its pass starts at 2.6 s and lands 50 ms before the period's end, or,
-    /// `late`, 50 ms after it.
+    /// The period `slot`, with a station in it: its pass starts at 2.6 s and lands 50 ms before the
+    /// period's end, or, `late`, 50 ms after it.
     fn period(&mut self, slot: u64, late: bool) {
+        self.period_over(slot, late, true);
+    }
+
+    /// [`Ft2::period`], silent when not `heard`.
+    fn period_over(&mut self, slot: u64, late: bool, heard: bool) {
+        use tempo_core::modes::{make_mode, ModeKind};
+        let mode = make_mode(ModeKind::Ft2);
+        let wave = mode.gen_wave(&mode.encode("CQ K1ABC FN42"), 12_000.0, 1_200.0);
+        let level = if heard { 0.1 } else { 0.0 };
+        let mut audio: Vec<f32> = wave.iter().map(|w| level * w).collect();
+        audio.resize(45_000, 0.0);
         let start = slot as f64 * PERIOD_MS;
         self.tick(start + 100.0);
         // The boundary's own pass over the period before, when that one was in time.
@@ -58,14 +69,15 @@ impl Ft2 {
             self.worker.land(r);
         }
         self.tick(start + 200.0);
-        self.backend.queue_capture(vec![0.0; 31_200]);
+        self.backend.queue_capture(audio[..31_200].to_vec());
         self.tick(start + 2_580.0);
         assert!(!self.state.decode_in_flight, "nothing before 2.6 s");
         self.tick(start + 2_600.0);
         assert!(self.state.decode_in_flight, "the pass starts at 2.6 s");
         let result = self.worker.decode();
         assert_eq!(result.pass(), DecodePass::Early);
-        self.backend.queue_capture(vec![0.0; 13_200]);
+        assert_eq!(!result.decodes().is_empty(), heard, "period {slot}");
+        self.backend.queue_capture(audio[31_200..44_400].to_vec());
         self.tick(start + 3_700.0);
         if late {
             self.tick(start + PERIOD_MS);
@@ -97,6 +109,19 @@ fn a_pass_still_running_at_the_periods_end_is_late_and_one_just_before_it_is_not
     for slot in 17..=24 {
         s.period(slot, false);
         assert_eq!(s.said(), slot < 24, "in time again, period {slot}");
+    }
+}
+
+#[test]
+fn a_late_pass_over_an_empty_band_brings_no_note() {
+    let mut s = Ft2::new();
+    for slot in 1..=20 {
+        s.period_over(slot, true, false);
+        assert!(!s.said(), "nobody there, period {slot}");
+    }
+    for slot in 21..=24 {
+        s.period(slot, true);
+        assert_eq!(s.said(), slot == 24, "a station, period {slot}");
     }
 }
 

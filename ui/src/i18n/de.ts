@@ -8204,7 +8204,7 @@ export const DE: PartialCatalog = {
   // FT2 on Deep runs late (#740): MACHINE TRANSLATIONS, for a native speaker to check.
   "operate.strip.deepLate.words": "„Tief“ ist zu spät fertig. Dekodiertiefe „Normal“ ist schneller, hört aber weniger Stationen.",
   "operate.strip.deepLate.short": "„Tief“ zu spät",
-  "operate.strip.deepLate.title": "Auf diesem Computer dekodiert FT2 oft noch, wenn der Durchgang schon zu Ende ist: Stationen erscheinen spät, und Ihre Antwort geht womöglich erst einen Durchgang später raus. Die Dekodiertiefe „Normal“ ist schneller, hört aber weniger Stationen. Nexus schaltet nicht von selbst um: mit Schnell / Normal / Tief auf diesem Bildschirm wählen oder unter Einstellungen ▸ FT8 und FT4.",
+  "operate.strip.deepLate.title": "Auf diesem Computer dekodiert FT2 oft noch, wenn der Durchgang schon zu Ende ist: Stationen erscheinen spät, und Ihre Antwort geht womöglich erst einen Durchgang später raus. Die Dekodiertiefe „Normal“ ist schneller, hört aber weniger Stationen. Nexus schaltet nicht von selbst um: mit Schnell / Normal / Tief auf diesem Bildschirm wählen oder unter Einstellungen ▸ FT8 und FT4. Diese Tiefe gilt auch für Ihre anderen Betriebsarten.",
   "operate.strip.autoCq.title": "Auto-CQ läuft — ruft ununterbrochen CQ, arbeitet jede antwortende Station und kehrt danach für die nächste zu CQ zurück. Zum Beenden auf S&P klicken.",
   "operate.strip.autoCq.contestTitle": "Das Running des Contests ruft CQ — es arbeitet die antwortende Station und stoppt nach der Verbindung: TX geht aus, bis wieder CQ gerufen wird (TX On, Running oder, auf FT8 und FT4, CQ rufen). Zum Beenden auf S&P klicken.",
   "operate.strip.report.title": "Empfangener Rapport über Ihr Signal",

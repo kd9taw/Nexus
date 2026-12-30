@@ -3307,7 +3307,7 @@ export const IT: PartialCatalog = {
   // FT2 on Deep runs late (#740): MACHINE TRANSLATIONS, for a native speaker to check.
   "operate.strip.deepLate.words": "Profonda è in ritardo. Profondità di decodifica Norm.: più veloce, ma sente meno stazioni.",
   "operate.strip.deepLate.short": "Profonda in ritardo",
-  "operate.strip.deepLate.title": "Su questo computer FT2 spesso sta ancora decodificando quando il periodo finisce: le stazioni compaiono in ritardo e la tua risposta può partire un turno più tardi. La profondità di decodifica Norm. è più veloce ma sente meno stazioni. Nexus non la cambia da solo: sceglila con Veloce / Norm. / Profonda in questa schermata, o in Impostazioni ▸ FT8 e FT4.",
+  "operate.strip.deepLate.title": "Su questo computer FT2 spesso sta ancora decodificando quando il periodo finisce: le stazioni compaiono in ritardo e la tua risposta può partire un turno più tardi. La profondità di decodifica Norm. è più veloce ma sente meno stazioni. Nexus non la cambia da solo: sceglila con Veloce / Norm. / Profonda in questa schermata, o in Impostazioni ▸ FT8 e FT4. È anche la profondità degli altri tuoi modi.",
   "operate.strip.autoCq.title": "CQ automatico attivo — chiama CQ di continuo, collega ogni stazione che risponde, poi torna a chiamare CQ per la successiva. Clic su S&P per fermare.",
   "operate.strip.autoCq.contestTitle": "Il Running del contest sta chiamando CQ — collega la stazione che risponde, poi si ferma dopo il collegamento: il TX si spegne finché non chiami di nuovo CQ (TX On, Running o Chiama CQ in FT8 e FT4). Clic su S&P per fermare.",
   "operate.strip.report.title": "Rapporto ricevuto sul tuo segnale",

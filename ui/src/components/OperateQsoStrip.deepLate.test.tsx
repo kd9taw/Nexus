@@ -54,6 +54,7 @@ describe('FT2 on Deep running late is said in the note cell', () => {
     const { rerender } = render(el({ deepLate: true }))
     expect(said()?.textContent).toBe('Deep runs late. Decode depth Norm is faster but hears fewer stations.')
     expect(said()?.title).toContain('Settings ▸ FT8 and FT4')
+    expect(said()?.title).toContain('It is the depth of your other modes too.')
     expect(document.querySelector('[data-note="deeplate"]')?.getAttribute('data-level')).toBe('info')
     for (const deepLate of [false, undefined]) {
       rerender(el({ deepLate }))
@@ -83,6 +84,12 @@ describe('FT2 on Deep running late is said in the note cell', () => {
     }
   })
 
+  it('a note that waits behind it is in its hover', () => {
+    render(el({ deepLate: true, radio: { ...RADIO, ifShiftHz: 300 } }))
+    expect(top()).toBe('deeplate')
+    expect(said()?.title).toContain(t('operate.strip.ifShift.title', { hz: '+300' }))
+  })
+
   it('in the cell it shares with the message, the message going out stays', () => {
     for (const [l, tier, forms] of [['full', 'lg', ['shared']], ['simple', 'lg', ['simple', 'simpleTwo']]] as [string, BoardTier, string[]][]) {
       layout(l)
@@ -92,6 +99,10 @@ describe('FT2 on Deep running late is said in the note cell', () => {
       rerender(el({ deepLate: true, qso: QSO }, tier))
       expect(top(), l).toBeUndefined()
       expect(document.querySelector('[data-cell="msgnote"]')?.textContent, l).toContain('JA1XYZ KD9TAW R-12')
+      // One on the air with none queued behind it, too.
+      rerender(el({ deepLate: true, txOnAir: 'JA1XYZ KD9TAW 73' }, tier))
+      expect(top(), l).toBeUndefined()
+      expect(document.querySelector('[data-cell="msgnote"]')?.textContent, l).toContain('JA1XYZ KD9TAW 73')
       cleanup()
     }
     // In a cell of its own it stands beside the message.

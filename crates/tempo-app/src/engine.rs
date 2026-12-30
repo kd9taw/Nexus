@@ -42779,7 +42779,8 @@ contact yourself."
         // FT2's own.
         let ft2 = result.measured.is_some_and(|m| m.spec.tier == Tier::Ft2);
         let deep = self.settings.decode_depth.clamp(1, 3) == 3;
-        self.decode_load.landed(ft2.then_some(deep));
+        let heard = result.measured.is_some_and(|m| m.decodes > 0);
+        self.decode_load.landed(ft2.then_some(deep), heard);
         let probed = result
             .measured
             .is_some_and(|m| m.spec.kind == crate::decode_load::PassKind::Full);

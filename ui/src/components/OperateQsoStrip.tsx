@@ -1123,7 +1123,7 @@ export function OperateQsoStrip({
     })
   }
   if (contestChip) notes.push({ key: 'contest', level: 'info', text: '', node: contestChip })
-  // FT2 on Deep can run late for as long as the band is quiet: a quiet note, and where the note shares the message's
+  // FT2 on Deep can run late all evening on a slow computer: a quiet note, and where the note shares the message's
   // cell it never takes the place of a message going out.
   const inMessageCell = form === 'shared' || isSimpleForm(form)
   if (deepLate && !(inMessageCell && (txOnAir ?? txNow))) {

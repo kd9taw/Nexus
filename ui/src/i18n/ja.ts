@@ -8822,7 +8822,7 @@ export const JA: PartialCatalog = {
   // FT2 on Deep runs late (#740): MACHINE TRANSLATIONS, for a native speaker to check.
   "operate.strip.deepLate.words": "ディープのデコードが遅れています。デコード深度「標準」は速くなりますが、聞こえる局は減ります。",
   "operate.strip.deepLate.short": "ディープが遅延",
-  "operate.strip.deepLate.title": "このコンピューターでは、FT2 のデコードがピリオドの終わりまでに終わらないことがよくあります。そのため局の表示が遅れ、応答が 1 ターン遅れることがあります。デコード深度の「標準」は速くなりますが、聞こえる局は減ります。Nexus が自動で切り替えることはありません。この画面の 高速 / 標準 / ディープ か、設定 ▸ FT8 と FT4 で選んでください。",
+  "operate.strip.deepLate.title": "このコンピューターでは、FT2 のデコードがピリオドの終わりまでに終わらないことがよくあります。そのため局の表示が遅れ、応答が 1 ターン遅れることがあります。デコード深度の「標準」は速くなりますが、聞こえる局は減ります。Nexus が自動で切り替えることはありません。この画面の 高速 / 標準 / ディープ か、設定 ▸ FT8 と FT4 で選んでください。この深度はほかのモードにも使われます。",
   "operate.strip.autoCq.title": "自動 CQ 実行中 — CQ を出し続け、応答局と交信しては次の CQ に戻ります。停止するには S&P をクリックしてください。",
   "operate.strip.autoCq.contestTitle": "コンテストのランニングで CQ を出しています — 応答局と交信し、交信後に停止します。再び CQ を出すまで（TX On、ランニング、FT8・FT4 では CQ 呼出し）TX はオフになります。停止するには S&P をクリックしてください。",
   "operate.strip.report.title": "自局の信号について受け取ったレポート",

@@ -5773,7 +5773,7 @@ export const FR: PartialCatalog = {
   // FT2 on Deep runs late (#740): MACHINE TRANSLATIONS, for a native speaker to check.
   "operate.strip.deepLate.words": "Profond est en retard. Profondeur de décodage Norm. : plus rapide, mais entend moins de stations.",
   "operate.strip.deepLate.short": "Profond en retard",
-  "operate.strip.deepLate.title": "Sur cet ordinateur, FT2 décode souvent encore quand la période se termine : les stations s'affichent en retard et votre réponse peut partir un tour plus tard. La profondeur de décodage Norm. est plus rapide mais entend moins de stations. Nexus ne change rien de lui-même : choisissez-la avec Rapide / Norm. / Profond sur cet écran, ou dans Réglages ▸ FT8 et FT4.",
+  "operate.strip.deepLate.title": "Sur cet ordinateur, FT2 décode souvent encore quand la période se termine : les stations s'affichent en retard et votre réponse peut partir un tour plus tard. La profondeur de décodage Norm. est plus rapide mais entend moins de stations. Nexus ne change rien de lui-même : choisissez-la avec Rapide / Norm. / Profond sur cet écran, ou dans Réglages ▸ FT8 et FT4. C'est aussi la profondeur de vos autres modes.",
   "operate.strip.nextSlot.label": "prochain {{secs}}s",
   "operate.strip.nextSlot.title": "Temps avant le prochain créneau",
   "operate.strip.now.beacon": "— balise : émet selon un planning",

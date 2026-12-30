@@ -3310,7 +3310,7 @@ export const ZH: PartialCatalog = {
   // FT2 on Deep runs late (#740): MACHINE TRANSLATIONS, for a native speaker to check.
   "operate.strip.deepLate.words": "深度解码偏慢。解码深度“标准”更快，但能听到的电台更少。",
   "operate.strip.deepLate.short": "深度解码偏慢",
-  "operate.strip.deepLate.title": "在这台计算机上，FT2 常常在周期结束时仍在解码，因此电台显示较晚，你的回复也可能晚一轮发出。解码深度“标准”更快，但能听到的电台更少。Nexus 不会自行切换：请用此界面上的 快速 / 标准 / 深度 选择，或在 设置 ▸ FT8 和 FT4 中选择。",
+  "operate.strip.deepLate.title": "在这台计算机上，FT2 常常在周期结束时仍在解码，因此电台显示较晚，你的回复也可能晚一轮发出。解码深度“标准”更快，但能听到的电台更少。Nexus 不会自行切换：请用此界面上的 快速 / 标准 / 深度 选择，或在 设置 ▸ FT8 和 FT4 中选择。其他模式也使用这个深度。",
   "operate.strip.autoCq.title": "自动 CQ 运行中 — 持续呼叫 CQ，通联每个应答的电台，然后回到 CQ 呼叫下一个。点击 S&P 停止。",
   "operate.strip.autoCq.contestTitle": "竞赛中的定点呼叫正在呼叫 CQ — 它通联应答的电台，然后在通联后停止：在再次呼叫 CQ 之前 TX 保持关闭（TX On（开启 TX）、定点呼叫或呼叫 CQ，FT8 与 FT4）。点击 S&P 停止。",
   "operate.strip.report.title": "收到关于你信号的报告",

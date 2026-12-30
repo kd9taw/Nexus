@@ -5773,7 +5773,7 @@ export const ES: PartialCatalog = {
   // FT2 on Deep runs late (#740): MACHINE TRANSLATIONS, for a native speaker to check.
   "operate.strip.deepLate.words": "Profunda va tarde. Profundidad de decodificación Norm: más rápida, pero oye menos estaciones.",
   "operate.strip.deepLate.short": "Profunda va tarde",
-  "operate.strip.deepLate.title": "En este ordenador FT2 a menudo sigue decodificando cuando termina el periodo: las estaciones aparecen tarde y tu respuesta puede salir un turno más tarde. La profundidad de decodificación Norm es más rápida pero oye menos estaciones. Nexus no la cambia por sí solo: elígela con Rápida / Norm / Profunda en esta pantalla o en Ajustes ▸ FT8 y FT4.",
+  "operate.strip.deepLate.title": "En este ordenador FT2 a menudo sigue decodificando cuando termina el periodo: las estaciones aparecen tarde y tu respuesta puede salir un turno más tarde. La profundidad de decodificación Norm es más rápida pero oye menos estaciones. Nexus no la cambia por sí solo: elígela con Rápida / Norm / Profunda en esta pantalla o en Ajustes ▸ FT8 y FT4. Es también la profundidad de tus otros modos.",
   "operate.strip.nextSlot.label": "próx. {{secs}}s",
   "operate.strip.nextSlot.title": "Tiempo hasta el próximo slot",
   "operate.strip.now.beacon": "— baliza: transmite según horario",

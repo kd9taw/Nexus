@@ -13752,7 +13752,7 @@ export const EN = {
   'operate.strip.contour.title': "The radio's contour is on, so FT8 may be hearing through a dip or lift in its audio. Nexus never sets the contour in DATA, so it does not switch this one off: switch it off on the Phone screen (in USB or LSB) or on the radio.",
   'operate.strip.deepLate.words': 'Deep runs late. Decode depth Norm is faster but hears fewer stations.',
   'operate.strip.deepLate.short': 'Deep runs late',
-  'operate.strip.deepLate.title': 'On this computer FT2 is often still decoding when the period ends, so stations show late and your answer can go out one turn later. Decode depth Norm is faster but hears fewer stations. Nexus does not switch by itself: pick it with Fast / Norm / Deep on this screen, or in Settings ▸ FT8 and FT4.',
+  'operate.strip.deepLate.title': 'On this computer FT2 is often still decoding when the period ends, so stations show late and your answer can go out one turn later. Decode depth Norm is faster but hears fewer stations. Nexus does not switch by itself: pick it with Fast / Norm / Deep on this screen, or in Settings ▸ FT8 and FT4. It is the depth of your other modes too.',
 
   'operate.strip.autoCq.title':
     'Auto CQ is running — calling CQ continuously, working each station that answers, then returning to CQ for the next one. Click S&P to stop.',

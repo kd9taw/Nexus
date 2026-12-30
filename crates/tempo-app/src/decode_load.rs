@@ -35,11 +35,12 @@
 //! # FT2 on Deep
 //!
 //! FT2's pass starts at 2.6 s of a 3.75 s period, and on Decode depth Deep many computers need more
-//! than the 1.15 s left, on a quiet band most of all: its decodes then show after the period's end,
-//! and an answer goes out a turn later. A pass is late when the radio loop found it still running at
-//! that end, in real time. When [`DEEP_LATE_ON`] of the last [`WINDOW`] were, the FT screen says so
-//! ([`crate::dto::DecodeLoad::deep_late`]), until [`WINDOW`] in a row were in time. Said only: the
-//! depth stays the operator's.
+//! than the 1.15 s left: its decodes then show after the period's end, and an answer goes out a turn
+//! later. A pass is late when the radio loop found it still running at that end, in real time, and it
+//! found a station: with nobody on the band nothing shows late and no answer waits. When
+//! [`DEEP_LATE_ON`] of the last [`WINDOW`] were late, the FT screen says so
+//! ([`crate::dto::DecodeLoad::deep_late`]), until [`WINDOW`] in a row were not. Said only: the depth
+//! stays the operator's.
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -179,10 +180,10 @@ impl LoadTracker {
     }
 
     /// A decode landed, of any kind: `ft2_deep` for FT2's 2.6 s pass on Decode depth Deep, the only
-    /// one counted as late or in time. Such a pass on another depth (`Some(false)`) starts the
-    /// count over.
-    pub fn landed(&mut self, ft2_deep: Option<bool>) {
-        let late = std::mem::take(&mut self.overran);
+    /// one counted as late or not. Such a pass on another depth (`Some(false)`) starts the count
+    /// over. `heard`: it found a station.
+    pub fn landed(&mut self, ft2_deep: Option<bool>, heard: bool) {
+        let late = std::mem::take(&mut self.overran) && heard;
         match ft2_deep {
             Some(true) => {}
             Some(false) => return self.deep_afresh(),
