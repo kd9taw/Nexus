@@ -417,6 +417,11 @@ mod tests {
             assert!(list
                 .iter()
                 .all(|c| c.locked == Some(FreedvChannelLock::License)));
+            // The menu lists the bands their license has no phone on too, so each lock is seen.
+            let menu = e.licensed_band_plan(OperatingMode::Phone);
+            for c in &list {
+                assert!(menu.iter().any(|b| b.band == c.band), "{}", c.band);
+            }
         }
         e.select_freedv(false);
         assert!(shown(&e).channels.is_empty());
