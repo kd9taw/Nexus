@@ -3413,7 +3413,13 @@ waits for **Apply**.
   it. If you have set up CAT, it is also left out while the radio does not answer: when it has stopped
   answering, and when it has not answered since you started Nexus, switched to it or changed its
   connection. The same goes when the audio of a Flex or of an SDR program over TCI has stopped and
-  Nexus went back to the sound card. Nexus knows only that sound came in, not where it came from. So
+  Nexus went back to the sound card. And an empty period is left out when Nexus was not really
+  listening for FT8 or FT4 on the band: while another screen has the radio (Phone, CW, RTTY, PSK,
+  JTTY, a frequency set from SSTV or APRS, a repeater or another FM channel, a satellite worked from
+  the Satellites screen), with **Single decode** on, when your radio says over CAT that it was
+  transmitting without Nexus, as with its microphone or from another program, and when you chose
+  WSJT-X as the source but its port was taken, so Nexus decodes by itself. A period with something decoded in it still
+  goes. Nexus knows only that sound came in, not where it came from. So
   two cases are still sent as a quiet band: a radio without CAT that is off while its sound card makes
   noise of its own, and the wrong sound device picked in Settings, such as an open microphone. A period you
   transmitted in carries the message you sent, any locator in it cut to four characters, its audio
@@ -3520,7 +3526,10 @@ hand it their contacts, and those that share the radio. Each program Nexus sends
   can keep it from tripping. Set at the station only: a save from a remote computer, a
   backup or a profile never changes it.
 - **Companion UDP address** — "Where Nexus listens for WSJT-X/JTDX in Companion
-  source mode."
+  source mode." If the port is taken when Nexus starts, usually by a logger, an alert program or a
+  second Nexus, a message says so and Nexus decodes the sound from its own audio input by itself.
+  Close the other program and pick **Companion** again on the FT screen, or start Nexus again:
+  WSJT-X stays your choice until you pick **Native**.
 
 ### Ham Radio Deluxe logging
 

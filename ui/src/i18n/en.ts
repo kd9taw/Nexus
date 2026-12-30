@@ -16499,6 +16499,12 @@ export const EN = {
   // `WSJT-X`, `JTDX` and `MSHV` are program names and `:2237` their agreed UDP port.
   'shell.source.companion': 'Source: {{source}} — listening for WSJT-X/JTDX/MSHV on :2237',
   'shell.source.set': 'Source: {{source}}',
+  // WSJT-X is the chosen source and its UDP address could not be opened when Nexus started.
+  // `{{companion}}` is the source button's own word; `{{why}}` the system's, untranslated.
+  'shell.source.notOpened.inUse':
+    'Nexus could not listen for WSJT-X on {{addr}}: another program is using that port, often a logger, an alert program or a second Nexus. Until you change it, Nexus decodes the sound from its own audio input by itself. To use WSJT-X again, close that program and pick {{companion}} on the FT screen: in the {{radio}} menu in the row under the top bar, or on the radio line on a wide window.',
+  'shell.source.notOpened.other':
+    'Nexus could not listen for WSJT-X on {{addr}}: {{why}}. Until you change it, Nexus decodes the sound from its own audio input by itself. To use WSJT-X again, check {{setting}} in Settings, then pick {{companion}} on the FT screen: in the {{radio}} menu in the row under the top bar, or on the radio line on a wide window.',
   'shell.wizard.saveFailed': "Setup didn't fully save: {{error}} — check Settings",
 
   // ── A torn-off panel window ─────────────────────────────────────────────────────────

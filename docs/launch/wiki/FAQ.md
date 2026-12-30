@@ -330,7 +330,8 @@ It starts with the first period that begins after your yes, or after a contest e
 While it is on, about once a minute Nexus sends the FT8 and FT4 messages your radio decoded, with
 your callsign and four-character locator: the start of each period, the band and dial frequency, and
 each message as decoded with its signal report, time offset and audio offset. It also says in which
-periods your radio decoded nothing and in which you were transmitting, and for those the message you
+periods your radio decoded nothing (only periods in which Nexus was really listening for FT8 or FT4
+on the band) and in which you were transmitting, and for those the message you
 sent, with any locator in it cut to four characters, its audio offset and, only if you entered your
 radio's rated power and the radio reports a level, its power (never your **Station power** setting). Only what Nexus decodes itself is sent, not what WSJT-X or JTDX passes to it. These are kept
 with no time limit and may be published with your callsign as the receiver, much as PSK Reporter

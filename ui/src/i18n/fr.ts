@@ -10903,6 +10903,8 @@ export const FR: PartialCatalog = {
   "shell.rotator.pointedLong": "↗ Antenne pointée par le chemin long sur {{bearing}}° ({{call}}, {{to}})",
   "shell.source.companion": "Source : {{source}} — écoute de WSJT-X/JTDX/MSHV sur :2237",
   "shell.source.set": "Source : {{source}}",
+  "shell.source.notOpened.inUse": "Nexus n'a pas pu écouter WSJT-X sur {{addr}} : un autre programme utilise ce port, souvent un logiciel de journal, un programme d'alertes ou un second Nexus. Tant que vous n'y changez rien, Nexus décode lui-même le son de sa propre entrée audio. Pour utiliser de nouveau WSJT-X, fermez ce programme et choisissez {{companion}} sur l'écran FT : dans le menu {{radio}} de la ligne sous la barre du haut, ou sur la ligne radio dans une fenêtre large.",
+  "shell.source.notOpened.other": "Nexus n'a pas pu écouter WSJT-X sur {{addr}} : {{why}}. Tant que vous n'y changez rien, Nexus décode lui-même le son de sa propre entrée audio. Pour utiliser de nouveau WSJT-X, vérifiez « {{setting}} » dans les Réglages, puis choisissez {{companion}} sur l'écran FT : dans le menu {{radio}} de la ligne sous la barre du haut, ou sur la ligne radio dans une fenêtre large.",
   "shell.source.switchFailed": "Impossible de changer de source de signal",
   "shell.tempo.open.failed": "Impossible d'ouvrir {{call}}",
   "shell.tempo.opened": "▶ {{call}} — ouvert dans Tempo",

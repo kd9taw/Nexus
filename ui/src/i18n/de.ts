@@ -10718,6 +10718,8 @@ export const DE: PartialCatalog = {
   "shell.rotator.failed": "Die Antenne konnte nicht auf {{call}} ausgerichtet werden",
   "shell.source.companion": "Quelle: {{source}} — lauscht auf :2237 nach WSJT-X/JTDX/MSHV",
   "shell.source.set": "Quelle: {{source}}",
+  "shell.source.notOpened.inUse": "Nexus konnte auf {{addr}} nicht auf WSJT-X hören: Ein anderes Programm benutzt diesen Port, oft ein Logprogramm, ein Alarmprogramm oder ein zweites Nexus. Bis du das änderst, dekodiert Nexus selbst den Ton von seinem eigenen Audioeingang. Um WSJT-X wieder zu verwenden, schließe jenes Programm und wähle {{companion}} auf dem FT-Bildschirm: im Menü {{radio}} in der Zeile unter der oberen Leiste oder in einem breiten Fenster in der Funkzeile.",
+  "shell.source.notOpened.other": "Nexus konnte auf {{addr}} nicht auf WSJT-X hören: {{why}}. Bis du das änderst, dekodiert Nexus selbst den Ton von seinem eigenen Audioeingang. Um WSJT-X wieder zu verwenden, prüfe „{{setting}}“ in den Einstellungen und wähle dann {{companion}} auf dem FT-Bildschirm: im Menü {{radio}} in der Zeile unter der oberen Leiste oder in einem breiten Fenster in der Funkzeile.",
   "shell.wizard.saveFailed": "Die Einrichtung wurde nicht vollständig gespeichert: {{error}} — Einstellungen prüfen",
   "detached.connecting": "Verbindung zum Funkgerät wird hergestellt…",
   "detached.fieldDay.inactive": "Es läuft kein Contest.",

@@ -906,6 +906,8 @@ export const ZH_HANT: PartialCatalog = {
   "shell.rotator.failed": "無法將天線指向 {{call}}",
   "shell.source.companion": "訊號源：{{source}} — 在 :2237 監聽 WSJT-X/JTDX/MSHV",
   "shell.source.set": "訊號源：{{source}}",
+  "shell.source.notOpened.inUse": "Nexus 無法在 {{addr}} 監聽 WSJT-X：該連接埠正被另一個程式使用，常見的是日誌程式、提醒程式或另一個 Nexus。在你變更之前，Nexus 會自行解碼自己音訊輸入的聲音。要重新使用 WSJT-X，請關閉那個程式，然後在 FT 畫面選擇 {{companion}}：在頂部列下面一行的「{{radio}}」選單中，視窗較寬時在電台列上。",
+  "shell.source.notOpened.other": "Nexus 無法在 {{addr}} 監聽 WSJT-X：{{why}}。在你變更之前，Nexus 會自行解碼自己音訊輸入的聲音。要重新使用 WSJT-X，請檢查設定中的「{{setting}}」，然後在 FT 畫面選擇 {{companion}}：在頂部列下面一行的「{{radio}}」選單中，視窗較寬時在電台列上。",
   "shell.wizard.saveFailed": "設定未完全儲存：{{error}} — 請檢查設定",
   "detached.connecting": "正在連線電台…",
   "detached.fieldDay.inactive": "目前沒有正在進行的比賽。",

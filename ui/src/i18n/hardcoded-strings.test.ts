@@ -1009,6 +1009,9 @@ const MIGRATED = [
   // …and of a slot over the station ended when its audio stopped reaching the radio — migrated
   // from birth.
   'features/slotAudioLost.ts',
+  // …and of a chosen WSJT-X source whose port could not be opened — migrated from birth. The
+  // address and the system's own error pass through as data.
+  'features/companionNotOpened.ts',
   // …and of a change the log has not taken yet — migrated from birth.
   'features/logSave.ts',
   // …and of an FT8/FT4 over the station dropped because the radio keyed it after its period had

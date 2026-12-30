@@ -10633,6 +10633,8 @@ export const JA: PartialCatalog = {
   "shell.rotator.failed": "{{call}}にアンテナを向けられませんでした",
   "shell.source.companion": "ソース: {{source}} — :2237でWSJT-X/JTDX/MSHVを待ち受け中",
   "shell.source.set": "ソース: {{source}}",
+  "shell.source.notOpened.inUse": "Nexusは{{addr}}でWSJT-Xを待ち受けできませんでした。別のプログラムがそのポートを使っています。多くの場合、ログソフト、アラートソフト、または2つ目のNexusです。変更するまでは、Nexusが自分の音声入力の音を自分でデコードします。WSJT-Xを再び使うには、そのプログラムを閉じてから、FT画面で{{companion}}を選んでください。上部バーの下の行にある「{{radio}}」メニュー、幅の広いウィンドウでは無線ラインにあります。",
+  "shell.source.notOpened.other": "Nexusは{{addr}}でWSJT-Xを待ち受けできませんでした: {{why}}。変更するまでは、Nexusが自分の音声入力の音を自分でデコードします。WSJT-Xを再び使うには、設定の「{{setting}}」を確認してから、FT画面で{{companion}}を選んでください。上部バーの下の行にある「{{radio}}」メニュー、幅の広いウィンドウでは無線ラインにあります。",
   "shell.wizard.saveFailed": "セットアップを完全に保存できませんでした: {{error}} — 設定を確認してください",
   "detached.connecting": "無線機に接続中…",
   "detached.fieldDay.inactive": "実行中のコンテストはありません。",
