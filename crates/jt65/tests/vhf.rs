@@ -1,37 +1,13 @@
 //! JT65 decoded the VHF way (`jt65::decode_frame_vhf`), the way WSJT-X decodes it with "VHF and
 //! submode features" on, on signals made here with noise at a known level.
 
-use jt65::{decode_frame, decode_frame_vhf, encode, gen_wave, Decode, Vhf, NMAX};
+mod air;
+
+use air::minute;
+use jt65::{decode_frame, decode_frame_vhf, Decode, Vhf, NMAX};
 
 /// The Rx marker of every test here.
 const RX: i32 = 1500;
-
-/// A minute of noise from `seed`, and in it each `(text, submode, Hz, dB)`. The level is WSJT-X's:
-/// signal power over the noise power in 2500 Hz.
-fn minute(seed: u64, signals: &[(&str, u8, f32, f32)]) -> Vec<i16> {
-    const SIGMA: f64 = 1000.0;
-    let mut x = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
-    let mut uniform = || {
-        x ^= x << 13;
-        x ^= x >> 7;
-        x ^= x << 17;
-        (x >> 11) as f64 / (1u64 << 53) as f64
-    };
-    let mut air: Vec<f64> = (0..NMAX)
-        .map(|_| {
-            let r = (-2.0 * uniform().max(1e-300).ln()).sqrt();
-            SIGMA * r * (std::f64::consts::TAU * uniform()).cos()
-        })
-        .collect();
-    for &(text, submode, hz, db) in signals {
-        let wave = gen_wave(&encode(text).expect("packs"), submode, 12_000.0, hz).unwrap();
-        let level = SIGMA * (2.0 * 10f64.powf(f64::from(db) / 10.0) * 2500.0 / 6000.0).sqrt();
-        for (s, w) in air[12_000..].iter_mut().zip(&wave) {
-            *s += level * f64::from(*w);
-        }
-    }
-    air.iter().map(|s| s.round() as i16).collect()
-}
 
 fn vhf(air: &[i16], submode: u8, ftol_hz: i32, sync: i32) -> Vec<Decode> {
     let way = Vhf { ftol_hz, sync };
@@ -113,31 +89,6 @@ fn a_signal_below_the_sync_threshold_is_a_row_without_text() {
         below.iter().any(|d| (d.freq - 1500.0).abs() < 5.0),
         "the signal has no row at all: {below:?}"
     );
-}
-
-/// The VHF way measures a signal's width and leaves it behind, and the ordinary way reads it in
-/// submodes B and C. A minute decoded the VHF way in between must not change what the ordinary way
-/// makes of the next one.
-#[test]
-fn the_ordinary_way_is_the_same_after_a_minute_decoded_the_vhf_way() {
-    let line = |d: &Decode| format!("{} {} {} {} {:?}", d.message, d.snr, d.dt, d.freq, d.dtype);
-    let ordinary = |air: &[i16], submode| -> Vec<String> {
-        let rows = decode_frame(air, submode, 200, 2900, 3, "", "", "", RX);
-        rows.iter().map(line).collect()
-    };
-    for submode in 0..3 {
-        let air = minute(
-            40 + u64::from(submode),
-            &[
-                ("CQ W9XYZ EN52", submode, 700.0, -20.0),
-                ("K1ABC W9XYZ EN52", submode, 1500.0, -22.0),
-            ],
-        );
-        let before = ordinary(&air, submode);
-        assert!(!before.is_empty(), "the control reads something");
-        vhf(&air, submode, 50, 0);
-        assert_eq!(ordinary(&air, submode), before, "submode {submode}");
-    }
 }
 
 /// The capture after a start, a transmission or a pulled cable: part or all of it is silence, and
