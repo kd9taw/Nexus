@@ -337,10 +337,10 @@ end) is not implemented.
   stations it finds then show late, and your answer can go out one turn later.
   When 4 of the last 8 decodes found a station and ran past the end of the
   period, the transmit strip says **Deep runs late**, and the note goes when 8 in
-  a row were in time or found nobody. An empty band brings no note. Nexus never
-  changes the depth by itself: **Norm** is faster, but hears fewer stations. The
-  depth is one setting for all your modes, so what you pick for FT2 stays for the
-  others until you change it back.
+  a row were in time or found nobody. An empty band brings no note. **Fast** and
+  **Norm** finish sooner, but FT2 then misses many stations, even strong ones.
+  Nexus never changes the depth by itself. It is one setting for all your modes,
+  so what you pick for FT2 stays for the others until you change it back.
 - **JT65, Q65 and FST4 decode shortly before the period ends**, at the same
   moment as WSJT-X (JT65 at 50.1 s, Q65-60 at 56.4 s, FST4-60 at 53.9 s), so your
   next over already answers what you heard. On a slow computer the decode can run

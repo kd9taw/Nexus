@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 //
 // FT2 ON DECODE DEPTH DEEP, ON A COMPUTER IT RUNS LATE ON (#740). The engine counts it and Nexus only says it: a quiet
-// note in the strip's note cell, with what the operator can do in it and the whole of it on hover. It moves nothing, takes no control away, never
+// note in the strip's note cell, with the whole of it on hover. It moves nothing, takes no control away, never
 // stands ahead of a caution or the contest chip, and leaves the message going out its cell where the two share one.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render } from '@testing-library/react'
@@ -50,10 +50,12 @@ const layout = (l: string) => {
 }
 
 describe('FT2 on Deep running late is said in the note cell', () => {
-  it('quietly, with the way out on hover, and only while it does', () => {
+  it('quietly, with the whole of it on hover, and only while it does', () => {
     const { rerender } = render(el({ deepLate: true }))
-    expect(said()?.textContent).toBe('Deep runs late. Decode depth Norm is faster but hears fewer stations.')
+    expect(said()?.textContent).toBe('Deep runs late: your answer can go out one turn later.')
     expect(said()?.title).toContain('Settings ▸ FT8 and FT4')
+    // Never as advice to turn the depth down: what FT2 loses there stands beside it.
+    expect(said()?.title).toContain('Fast and Norm finish sooner, but FT2 then misses many stations, even strong ones.')
     expect(said()?.title).toContain('It is the depth of your other modes too.')
     expect(document.querySelector('[data-note="deeplate"]')?.getAttribute('data-level')).toBe('info')
     for (const deepLate of [false, undefined]) {
@@ -118,7 +120,6 @@ describe('FT2 on Deep running late is said in the note cell', () => {
     for (const code of availableLocales()) {
       setLocale(code)
       const title = t('operate.strip.deepLate.title')
-      expect(t('operate.strip.deepLate.words'), code).toContain(t('operate.header.decodeDepth.norm'))
       for (const k of ['fast', 'norm', 'deep'] as const) expect(title, code).toContain(t(`operate.header.decodeDepth.${k}`))
       expect(title, code).toContain(t('settings.tabs.ft'))
     }
