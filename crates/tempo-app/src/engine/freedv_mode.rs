@@ -155,11 +155,11 @@ impl Engine {
         }
         let call = &self.settings.mycall;
         let us = is_us_callsign(call);
-        let continent = tempo_core::contest::resolve_call(call).map(|c| c.continent);
+        let place = tempo_core::contest::resolve_call(call);
         let there = |mhz| match us {
             // The list for a US station is the US's own, and the license says the rest.
             true => FreedvChannelThere::Inside,
-            false => freedv_channel_there(mhz, continent),
+            false => freedv_channel_there(mhz, place),
         };
         let row = |c: crate::bandplan::BandChannel| {
             let there = there(c.dial_mhz);
@@ -436,18 +436,19 @@ mod tests {
             .filter(|c| c.check)
             .map(|c| c.mhz)
             .collect();
-        // No country file is loaded here, so the continent is not known.
-        assert_eq!(ask, [1.867, 3.800, 5.4035, 5.3685]);
+        // No country file is loaded here, so the country is not known.
+        assert_eq!(
+            ask,
+            [1.867, 3.622, 3.640, 3.690, 3.694, 3.800, 5.4035, 5.3685]
+        );
         let phones = |e: &Engine, band: &str| {
             let rows = e.licensed_band_plan(OperatingMode::Phone);
             rows.iter().find(|c| c.band == band).unwrap().dial_mhz
         };
-        for band in ["160m", "60m"] {
+        for band in ["160m", "80m", "60m"] {
             e.pick_band(band, Some("phone"));
             assert_eq!(e.settings().dial_mhz, phones(&e, band), "{band}");
         }
-        e.pick_band("80m", Some("phone"));
-        assert_eq!(e.settings().dial_mhz, 3.622);
     }
 
     #[test]
@@ -493,6 +494,41 @@ mod tests {
             e.pick_band("15m", Some("cw"));
             e.set_operating_mode("phone", true);
             assert_eq!(e.settings().dial_mhz, mhz, "RADEV2 {radev2}");
+        }
+    }
+
+    /// RADEV2 is Phone's mode and no other section's: CW, RTTY, PSK and FT go where they go without
+    /// it, on entry, on every band pick and back on a band.
+    #[test]
+    fn the_other_sections_go_where_they_always_went() {
+        use LicenseClass::*;
+        let run = |class, radev2| {
+            let mut went = Vec::new();
+            for section in ["cw", "rtty", "keyboard", "digital"] {
+                let mut e = on_phone(14.2, "20m");
+                e.settings.license_class = class;
+                e.select_freedv(radev2);
+                // A dial of its own to remember on 40 m, then one dial to go from.
+                e.set_frequency(if radev2 { 7.194 } else { 7.2 }, "40m", "USB");
+                e.set_frequency(21.313, "15m", "USB");
+                e.set_operating_mode(section, true);
+                for band in ["", "160m", "80m", "40m", "20m", "17m", "15m", "10m", "40m"] {
+                    if !band.is_empty() {
+                        e.pick_band(band, Some(section));
+                    }
+                    let s = e.settings();
+                    let mode = e.rig_mode_effective();
+                    went.push(format!(
+                        "{section} {} {} {} {mode}",
+                        s.band, s.dial_mhz, s.sideband
+                    ));
+                }
+                assert_eq!(e.freedv_native.selected(), radev2, "or this proves nothing");
+            }
+            went
+        };
+        for class in [Open, Extra, General, Technician] {
+            assert_eq!(run(class, true), run(class, false), "{class:?}");
         }
     }
 
