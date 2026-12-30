@@ -19,6 +19,9 @@
 // faulting MODULE, which is the question that matters first — Nexus itself, the
 // Fortran runtime, WebView2, or Windows.
 //
+// It reports an ILLEGAL INSTRUCTION (0xC000001D) as well: that is how Rust code ends
+// the process on purpose when a reference count has gone wrong.
+//
 // It installs a vectored exception handler that fires FIRST-CHANCE, before the
 // process dies, and writes `nexus-crash.txt` next to the executable. It always
 // returns EXCEPTION_CONTINUE_SEARCH, so it only observes — the crash proceeds
@@ -38,6 +41,7 @@ mod crashlog {
     use std::sync::atomic::{AtomicBool, Ordering};
 
     const EXCEPTION_ACCESS_VIOLATION: u32 = 0xC000_0005;
+    const EXCEPTION_ILLEGAL_INSTRUCTION: u32 = 0xC000_001D;
     const CONTINUE_SEARCH: i32 = 0;
     const FROM_ADDRESS_UNCHANGED: u32 = 0x0000_0004 | 0x0000_0002;
     const GENERIC_WRITE: u32 = 0x4000_0000;
@@ -235,17 +239,24 @@ mod crashlog {
             return CONTINUE_SEARCH;
         }
         let record = (*info).record;
-        if record.is_null() || (*record).code != EXCEPTION_ACCESS_VIOLATION {
+        if record.is_null() {
             return CONTINUE_SEARCH;
         }
-        // Report the FIRST access violation only. Later ones are usually the
+        let name = match (*record).code {
+            EXCEPTION_ACCESS_VIOLATION => b"ACCESS_VIOLATION (0xc0000005)".as_slice(),
+            EXCEPTION_ILLEGAL_INSTRUCTION => b"ILLEGAL_INSTRUCTION (0xc000001d)".as_slice(),
+            _ => return CONTINUE_SEARCH,
+        };
+        // Report the FIRST such fault only. Later ones are usually the
         // unwinder tripping over the same broken state.
         if FIRED.swap(true, Ordering::SeqCst) {
             return CONTINUE_SEARCH;
         }
 
         put(b"Nexus native-crash report (see CHANGELOG for how to send this in)\r\n");
-        put(b"exception : ACCESS_VIOLATION (0xc0000005)\r\n");
+        put(b"exception : ");
+        put(name);
+        put(b"\r\n");
         put(b"faulting  : ");
         put_module_relative((*record).address);
         put(b"\r\nthread    : ");

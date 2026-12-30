@@ -63143,7 +63143,7 @@ fn show_startup_failure(reason: &str) {
 ///
 /// Without this a panic in a release build goes to a stderr that `windows_subsystem =
 /// "windows"` has detached — the process dies leaving no trace whatsoever, since the native
-/// crash handler in `main.rs` only fires on ACCESS VIOLATIONS and a Rust panic is not one.
+/// crash handler in `main.rs` only fires on native faults and a Rust panic is not one.
 /// The payload and location are exactly what turns "it just closed" into a bug report.
 fn install_panic_logger() {
     let previous = std::panic::take_hook();
@@ -63250,7 +63250,7 @@ pub fn run() {
     // ── Diagnostic log ───────────────────────────────────────────────────────────────────
     // Opened before anything else can fail, because the failures worth diagnosing are the
     // EARLY ones: the binary is `windows_subsystem = "windows"`, so a startup death produces
-    // no window, no console and (unless it is an access violation) no file — which is exactly
+    // no window, no console and (unless it is a native fault) no file — which is exactly
     // why the 2026-08 Greek-Windows "it will not launch" report arrived with nothing
     // attachable. The milestones below are deliberately coarse: a truncated log whose last
     // line is "settings loaded" says which step never finished, and that alone would have
@@ -66765,7 +66765,7 @@ mod window_count_tests {
 /// end in `.expect(...)`, one of only two panic sites in `run`, and under
 /// `windows_subsystem = "windows"` a panic there produces nothing at all — no window, no
 /// dialog, no console, no crash file, because the native handler in `main.rs` only fires on
-/// access violations. That is the shape of the 2026-08 Greek-Windows report: the app simply
+/// native faults. That is the shape of the 2026-08 Greek-Windows report: the app simply
 /// does not start, and there is nothing to send.
 ///
 /// Everything the chain MOVES arrives in [`BuildDeps`], which clones, so the caller can hand a
