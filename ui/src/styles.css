@@ -37664,8 +37664,10 @@ tr.sel .aprs-sym {
   z-index: 1;
   bottom: 0;
   left: var(--space-3);
-  font-size: calc(10px * var(--text-scale));
-  line-height: 1.2;
+}
+.about-foot > summary {
+  font-size: var(--fs-micro);
+  line-height: 1;
   color: var(--text-faint);
 }
 /* Open, over the map's own panels. */
@@ -37688,7 +37690,6 @@ tr.sel .aprs-sym {
   overflow-y: auto;
   padding: var(--space-3);
   background: var(--panel);
-  color: var(--text);
   border: 1px solid var(--border);
   border-radius: var(--radius);
 }
