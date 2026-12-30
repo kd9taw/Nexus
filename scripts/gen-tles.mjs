@@ -786,6 +786,48 @@ export function deriveAmateurCatalog(satellites, transmitters, now) {
   }
 }
 
+/// THE SATELLITES THAT ONLY SEND: weather satellites whose pictures come down on 137 MHz (#773).
+///
+/// By rule, never by a list of names, so the set follows the data:
+///   1. SatNOGS has the satellite in orbit, with a LIVE transmitter in 137-138 MHz whose mode is a
+///      picture mode ([`PICTURE_MODES`]);
+///   2. Celestrak's SATCAT calls it fully operational (`OPS_STATUS_CODE` `+`).
+/// The second clause is there because SatNOGS leaves transmitters marked alive on satellites long
+/// silent: the first alone gave METOP-A, Meteor-M 1 and Meteor-M 2 as well (2026-12-30). Together
+/// they give Meteor-M2 3 and Meteor-M2 4. Meteor-M2 2 fails both, and NOAA 15, 18 and 19 fail the
+/// first: their APT is off, and what still comes down on 137 MHz is no picture.
+///
+/// A satellite of the amateur catalog is never in here, whatever it sends: that one can be worked.
+const PICTURE_MODES = new Set(['LRPT', 'APT'])
+
+export function derivePictureSatellites(satellites, transmitters, satcat, amateurNorads) {
+  const operational = new Set(
+    satcat.filter((r) => r?.OPS_STATUS_CODE === '+').map((r) => Number(r.NORAD_CAT_ID)),
+  )
+  const sending = new Set()
+  for (const t of transmitters) {
+    const hz = Number(t?.downlink_low)
+    if (t?.alive === true && PICTURE_MODES.has(t.mode) && hz >= 137e6 && hz <= 138e6) {
+      sending.add(t.norad_cat_id)
+    }
+  }
+  return satellites
+    .filter((s) => isInOrbit(s?.status) && sending.has(s.norad_cat_id))
+    .filter((s) => operational.has(s.norad_cat_id) && !amateurNorads.has(s.norad_cat_id))
+    .map((s) => ({ norad: s.norad_cat_id, name: String(s.name ?? '').trim() }))
+    .sort((a, b) => a.norad - b.norad)
+}
+
+/// Celestrak's SATCAT answer as rows, or `null` when it is not one (prose, an error page, nothing).
+function satcatRows(text) {
+  try {
+    const rows = JSON.parse(text)
+    return Array.isArray(rows) && rows.length > 0 ? rows : null
+  } catch {
+    return null
+  }
+}
+
 /// A name that can always be written down. Upstream records do come through
 /// nameless; every consumer of this payload — the 3LE serializer above all —
 /// needs SOMETHING, and the catalog number is the honest fallback.
@@ -806,7 +848,7 @@ function parseNow(env) {
   fail(`TLES_NOW=${env} is neither unix seconds nor an ISO date`)
 }
 
-/// The whole pipeline minus I/O: five source payloads in, a gated manifest
+/// The whole pipeline minus I/O: six source payloads in, a gated manifest
 /// out. Throws [`GateError`] on any refusal — the caller publishes nothing.
 export function assemble({
   satellites,
@@ -814,6 +856,7 @@ export function assemble({
   satnogsTle,
   ctAmateur,
   ctSatnogs,
+  satcatWeather = null,
   now,
   prevCount = 0,
   prevCatalog = [],
@@ -1114,6 +1157,33 @@ export function assemble({
     fail('round-trip re-parse mismatch — parser drift')
   }
 
+  // --- the satellites that only send, beside the amateur set -----------------
+  // Their own key, so no gate above counts them and a Nexus from before they existed ignores them
+  // instead of listing them as birds to work. A status list that did not arrive is not an answer:
+  // the key is left out, clients keep what they have, and the amateur set publishes all the same.
+  let receiveOnly
+  const satcat = satcatRows(satcatWeather)
+  if (satcat === null) {
+    say('RECEIVE-ONLY SKIPPED: no usable SATCAT weather list, clients keep the set they have')
+  } else {
+    receiveOnly = []
+    const amateur = new Set(birds.flatMap((b) => [b.norad, b.satnogsNorad]))
+    for (const s of derivePictureSatellites(
+      asArray(satellites, 'satnogs satellites'),
+      asArray(transmitters, 'satnogs transmitters'),
+      satcat,
+      amateur,
+    )) {
+      const e = pool.get(s.norad)
+      if (!e || (now - e.epoch) / 86400 > MAX_ELEMENT_AGE_DAYS) {
+        say(`receive-only: ${s.name} (${s.norad}) has no current elements, not published`)
+        continue
+      }
+      receiveOnly.push({ name: label(e.name || s.name, s.norad), line1: e.line1, line2: e.line2 })
+    }
+    say(`receive-only: ${receiveOnly.map((e) => e.name).join(', ') || 'none'}`)
+  }
+
   say(
     `ok: ${elements.length} birds with elements of ${finalCatalog.length} listed ` +
       `(${Object.entries(sources).map(([k, v]) => `${k} ${v}`).join(', ')}), ` +
@@ -1144,6 +1214,7 @@ export function assemble({
       sources,
       elements,
       catalog: finalCatalog,
+      ...(receiveOnly && { receiveOnly }),
     },
     threeLe,
     log,
@@ -1153,9 +1224,9 @@ export function assemble({
 /// ONE fetch, no retry. A 403/404 is Celestrak's (and SatNOGS') "stop asking":
 /// retrying is how an IP reaches their firewall, so it fails the run and waits
 /// for a human, exactly as their M2M policy asks.
-async function fetchOnce(url) {
+async function fetchOnce(url, client = UA) {
   console.error(`fetching ${url} …`)
-  const resp = await fetch(url, { headers: { 'user-agent': UA } })
+  const resp = await fetch(url, { headers: { 'user-agent': client } })
   if (resp.status === 403 || resp.status === 404) {
     fail(`HTTP ${resp.status} from ${url} — a refusal, NOT retried; investigate before the next run`)
   }
@@ -1165,8 +1236,12 @@ async function fetchOnce(url) {
 
 const sleep = (s) => new Promise((r) => setTimeout(r, s * 1000))
 
-/// Read the five sources: from `TLES_FIXTURE_DIR` when set, else the network,
-/// strictly sequentially with a gap between requests.
+const CELESTRAK_SATCAT_WEATHER =
+  'https://celestrak.org/satcat/records.php?GROUP=weather&FORMAT=JSON'
+
+/// Read the six sources: from `TLES_FIXTURE_DIR` when set, else the network,
+/// strictly sequentially with a gap between requests. The sixth, the weather
+/// satellites' status, is the one a run can do without (see [`assemble`]).
 async function loadSources(fixtureDir) {
   const files = {
     satellites: 'satnogs-satellites.json',
@@ -1174,6 +1249,7 @@ async function loadSources(fixtureDir) {
     satnogsTle: 'satnogs-tle.json',
     ctAmateur: 'celestrak-amateur.tle',
     ctSatnogs: 'celestrak-satnogs.tle',
+    satcatWeather: 'celestrak-satcat-weather.json',
   }
   if (fixtureDir) {
     const out = {}
@@ -1194,6 +1270,11 @@ async function loadSources(fixtureDir) {
     first = false
     out[k] = await fetchOnce(url)
   }
+  await sleep(FETCH_GAP_SECS)
+  out.satcatWeather = await fetchOnce(CELESTRAK_SATCAT_WEATHER, 'satellite-list/1.0').catch((e) => {
+    console.error(`the SATCAT weather list did not arrive: ${e.message}`)
+    return null
+  })
   return out
 }
 

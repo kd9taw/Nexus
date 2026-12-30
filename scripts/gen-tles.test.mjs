@@ -19,6 +19,7 @@ import {
   assemble,
   classifyTransmitter,
   deriveAmateurCatalog,
+  derivePictureSatellites,
   FIXTURE_LIMITS,
   PROD_LIMITS,
   GateError,
@@ -44,6 +45,7 @@ const sources = () => ({
   satnogsTle: read('satnogs-tle.json'),
   ctAmateur: read('celestrak-amateur.tle'),
   ctSatnogs: read('celestrak-satnogs.tle'),
+  satcatWeather: read('celestrak-satcat-weather.json'),
 })
 
 const build = (over = {}) =>
@@ -882,6 +884,97 @@ test('the published text and JSON round-trip to the same elements', () => {
     line1: e.line1,
     line2: e.line2,
   })), manifest.elements)
+})
+
+// --- the satellites that only send -----------------------------------------
+
+const weather = () => JSON.parse(readFileSync(join(HERE, 'fixtures', 'weather-satellites.json'), 'utf8'))
+const pictures = (w = weather(), amateur = new Set()) =>
+  derivePictureSatellites(w.satellites, w.transmitters, w.satcat, amateur).map((s) => s.norad)
+
+test('the rule gives the weather satellites that send pictures on 137 MHz today, and no others', () => {
+  // Not METOP-A, Meteor-M 1 or Meteor-M 2 (silent, whatever their SatNOGS rows still say), not
+  // Meteor-M2 2, and not NOAA 15, 18 or 19, whose pictures are off.
+  assert.deepEqual(pictures(), [57166, 59051])
+})
+
+test('the set follows the data: each half of the rule takes a satellite out and lets one in', () => {
+  const off = weather()
+  for (const t of off.transmitters) if (t.norad_cat_id === 57166) t.alive = false
+  assert.deepEqual(pictures(off), [59051])
+
+  const status = weather()
+  for (const r of status.satcat) if (r.NORAD_CAT_ID === 59051) r.OPS_STATUS_CODE = '-'
+  assert.deepEqual(pictures(status), [57166])
+
+  const down = weather()
+  for (const s of down.satellites) if (s.norad_cat_id === 59051) s.status = 're-entered'
+  assert.deepEqual(pictures(down), [57166])
+
+  const next = weather()
+  next.satellites.push({ norad_cat_id: 70001, name: 'METEOR M2-5', status: 'in orbit' })
+  next.transmitters.push({ norad_cat_id: 70001, alive: true, mode: 'LRPT', downlink_low: 137_900_000 })
+  next.satcat.push({ NORAD_CAT_ID: 70001, OPS_STATUS_CODE: '+' })
+  assert.deepEqual(pictures(next), [57166, 59051, 70001])
+})
+
+test('data on 137 MHz that is no picture, and pictures elsewhere, do not count', () => {
+  for (const change of [{ mode: 'DSB' }, { mode: 'FSK' }, { downlink_low: 1_700_000_000 }]) {
+    const w = weather()
+    w.transmitters = w.transmitters.map((t) => (t.mode === 'LRPT' ? { ...t, ...change } : t))
+    assert.deepEqual(pictures(w), [], JSON.stringify(change))
+  }
+})
+
+test('a satellite of the amateur catalog is never receive only', () => {
+  assert.deepEqual(pictures(weather(), new Set([59051])), [57166])
+})
+
+/// A real element line, moved to another day and given its checksum again.
+const onDay = (line1, day) => {
+  const body = line1.slice(0, 18) + day + line1.slice(32, 68)
+  const sum = [...body].reduce((n, c) => n + (c === '-' ? 1 : c >= '0' && c <= '9' ? +c : 0), 0)
+  return body + (sum % 10)
+}
+const METEOR_4 = [
+  'METEOR-M2 4',
+  '1 59051U 24039A   26357.19117347 -.00000032  00000+0  53053-5 0  9990',
+  '2 59051  98.7301 314.3654 0006936 352.2989   7.8081 14.22446726146135',
+]
+const withWeather = (day) => {
+  const w = weather()
+  return {
+    satellites: JSON.stringify([...JSON.parse(read('satnogs-satellites.json')), ...w.satellites.filter((s) => s.norad_cat_id !== 25338)]),
+    transmitters: JSON.stringify([...JSON.parse(read('satnogs-transmitters.json')), ...w.transmitters]),
+    ctSatnogs: `${read('celestrak-satnogs.tle').trimEnd()}\n${METEOR_4[0]}\n${onDay(METEOR_4[1], day)}\n${METEOR_4[2]}\n`,
+  }
+}
+
+test('they publish under their own key, and the amateur set does not change by one byte', () => {
+  const plain = build().manifest
+  const { manifest, threeLe, log } = build(withWeather('26212.19117347'))
+  assert.deepEqual(manifest.receiveOnly.map((e) => e.name), ['METEOR-M2 4'])
+  assert.deepEqual(Object.keys(manifest.receiveOnly[0]), ['name', 'line1', 'line2'])
+  // An older Nexus reads only these.
+  assert.deepEqual(manifest.elements, plain.elements)
+  assert.deepEqual(manifest.catalog, plain.catalog)
+  assert.equal(manifest.count, plain.count)
+  assert.ok(!threeLe.includes('METEOR'))
+  // Meteor-M2 3 has no elements in this fixture: said, not published.
+  assert.ok(log.some((l) => l.includes('57166') && l.includes('no current elements')))
+})
+
+test('elements past the staleness ceiling are not published for them either', () => {
+  assert.deepEqual(build(withWeather('26150.19117347')).manifest.receiveOnly, [])
+})
+
+test('a status list that did not arrive leaves the key out and stops nothing', () => {
+  for (const satcatWeather of [null, '', '[]', 'No SATCAT data found', '{"a":1}']) {
+    const { manifest, log } = build({ ...withWeather('26212.19117347'), satcatWeather })
+    assert.ok(!('receiveOnly' in manifest), `${satcatWeather} is no answer, so no set is claimed`)
+    assert.equal(manifest.count, build().manifest.count)
+    assert.ok(log.some((l) => l.startsWith('RECEIVE-ONLY SKIPPED')))
+  }
 })
 
 // --- end to end ------------------------------------------------------------
