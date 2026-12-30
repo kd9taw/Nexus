@@ -1983,6 +1983,24 @@
  },
  {
   "q": {
+   "kind": "workedCalls",
+   "calls": [
+    "W1AW",
+    "K1ABC",
+    "NONE",
+    "DS1X",
+    "W1AW ",
+    "N0CALL"
+   ],
+   "since": 1709434980
+  },
+  "a": [
+   "W1AW",
+   "DS1X"
+  ]
+ },
+ {
+  "q": {
    "kind": "workedGrids"
   },
   "a": [

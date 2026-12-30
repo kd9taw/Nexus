@@ -40,6 +40,8 @@ const alert = (call: string, tags: NeedTag[]): NeedAlert => ({
 
 const STATIONS = [
   station('JUSTWORKED1', { worked: true, workedBand: true }),
+  // Worked on this band, but only before the B4 cutoff: no mark, and still nothing to work it for.
+  station('BEFORECUTOFF1', { workedBandEarlier: true }),
   station('OTHERBAND1', { worked: true, workedBand: false }),
   station('NEVERWORKED1'),
   station('PARKTOO1', { worked: true, workedBand: true }),
@@ -47,6 +49,7 @@ const STATIONS = [
 ]
 const ALERTS = new Map<string, NeedAlert[]>([
   ['JUSTWORKED1', [alert('JUSTWORKED1', ['Confirm'])]],
+  ['BEFORECUTOFF1', [alert('BEFORECUTOFF1', ['Confirm'])]],
   ['OTHERBAND1', [alert('OTHERBAND1', ['Confirm'])]],
   ['NEVERWORKED1', [alert('NEVERWORKED1', ['Confirm'])]],
   ['PARKTOO1', [alert('PARKTOO1', ['NewPark', 'Confirm', 'Pota'])]],
@@ -92,6 +95,7 @@ describe('the Classic station list and a need that is only a confirmation (#350)
     mount()
     fireEvent.click(neededChip())
     expect(shownCalls(), 'the station just worked is still "needed"').not.toContain('JUSTWORKED1')
+    expect(shownCalls(), 'what is needed goes by the whole log').not.toContain('BEFORECUTOFF1')
   })
 
   it('Needed keeps the confirmation elsewhere, and any real need beside it', () => {

@@ -112,7 +112,8 @@ when you scroll up and period separators between T/R cycles. Every row carries
 annotations stock WSJT-X never had:
 
 - the **country / DXCC entity** name,
-- a **B4** chip when you've worked the call before,
+- a **B4** chip when you've worked the call before (ever, this year, or since a date you pick in
+  [Settings ▸ Logbook](settings-reference.md#worked-before-b4--dupes)),
 - **new-DXCC** and **new-grid** tags,
 - **CQ** and **YOU** badges,
 - **AP** / low-confidence markers,
@@ -207,7 +208,9 @@ screen's two main boards:
   same window picker the Spots panel has: **Any time** (the default), **Today (UTC)**, **1 h**,
   **4 h**, **24 h** or **7 days**. A station you last worked before the window shows again,
   which suits special-event calls that are on the air all week. A station you still need for
-  something always shows. Nexus remembers the choice.
+  something always shows. Nexus remembers the choice. If you also set
+  [**B4 counts from**](settings-reference.md#worked-before-b4--dupes), a station is hidden only
+  when you worked it inside both: this year and in the last 7 days, say.
 
 Tx 1 to Tx 6, the DX call and grid boxes and Generate Std Msgs are in the dock on both.
 

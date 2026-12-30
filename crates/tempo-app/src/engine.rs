@@ -39657,6 +39657,17 @@ contact yourself."
         })
     }
 
+    /// Unix seconds the B4 marks count contacts from; 0 is all time ([`Settings::b4_cutoff`]).
+    /// All time while a contest is open: a dupe is the contest's to decide, across a New Year too.
+    ///
+    /// ⚠️ FOR MARKS ONLY. Whom Nexus calls or answers never asks this.
+    pub fn b4_since(&self) -> u64 {
+        if self.settings.fd_active && matches!(self.mode, Mode::FieldDay { .. }) {
+            return 0;
+        }
+        self.settings.b4_cutoff(now_unix_secs())
+    }
+
     /// The contest scoring class of what the operator is running right now.
     ///
     /// One function, because the club band board and the DUPE badge must not disagree
@@ -39755,11 +39766,14 @@ contact yourself."
         // Keyed as the roster is (`lookup_call`): a hashed sender is its plain call,
         // `<...>` no call.
         let key = from.as_deref().and_then(lookup_call);
-        let worked = key.as_deref().is_some_and(|c| hot.worked_call(c));
+        let since = self.b4_since();
+        let worked = key
+            .as_deref()
+            .is_some_and(|c| hot.worked_call_since(c, since));
         // The stronger scope, same set as the roster above.
         let worked_band = key
             .as_deref()
-            .is_some_and(|c| hot.worked_call_band(c, cur_band_key, fold_mode));
+            .is_some_and(|c| hot.worked_call_band_since(c, cur_band_key, fold_mode, since));
         // New-grid (B3): the decode carries a Maidenhead grid we've never
         // worked ON THIS BAND. Grid is present on CQ/grid forms. Per band
         // because that is how grids are awarded (VUCC) — a grid worked on
@@ -39921,6 +39935,8 @@ contact yourself."
         // operator asked (`b4_match_mode`, default off — its HighlightByMode).
         let fold_mode = self.settings.b4_match_mode;
         s.b4_match_mode = fold_mode;
+        let since = self.b4_since();
+        s.b4_since = since;
         s.new_mode_by_class = self.settings.new_mode_by_class;
         let cur_band_key = tempo_core::logbook::Logbook::band_key(
             &self.settings.band,
@@ -39950,13 +39966,18 @@ contact yourself."
                     st.worked_band = b4.is_dupe(&key);
                 }
                 (None, Some(key)) => {
-                    st.worked = hot.worked_call(&key);
-                    st.worked_band = hot.worked_call_band(&key, &cur_band_key, fold_mode);
+                    st.worked = hot.worked_call_since(&key, since);
+                    st.worked_band =
+                        hot.worked_call_band_since(&key, &cur_band_key, fold_mode, since);
+                    st.worked_band_earlier = !st.worked_band
+                        && since > 0
+                        && hot.worked_call_band(&key, &cur_band_key, fold_mode);
                 }
             }
             // How long ago, for the roster's timed Hide worked: the spot row's rule, a contact
             // stamped ahead of this clock reading as "just now".
-            if let Some(last) = hot.last_worked(&up).and_then(|t| i64::try_from(t).ok()) {
+            let last = hot.last_worked(&up).filter(|t| *t >= since);
+            if let Some(last) = last.and_then(|t| i64::try_from(t).ok()) {
                 st.worked_ago_secs = Some(now.saturating_sub(last).max(0));
                 st.worked_today_utc = last >= now - now.rem_euclid(86_400);
             }
@@ -46065,12 +46086,14 @@ contact yourself."
         self.station.marks().key_rev
     }
 
-    /// Worked before (B4), call scope, for each of `keys` — a call as the hot index keys it,
-    /// ASCII upper-cased and untrimmed — from the hot index (SPEC-2 v3 C17a: the band map's
-    /// worked calls). No pass over the log.
-    pub fn log_b4_worked(&self, keys: &[String]) -> Vec<bool> {
+    /// Worked before (B4), call scope, from `since` on (0 is all time), for each of `keys` — a call
+    /// as the hot index keys it, ASCII upper-cased and untrimmed — from the hot index (SPEC-2 v3
+    /// C17a: the band map's worked calls). No pass over the log.
+    pub fn log_b4_worked(&self, keys: &[String], since: u64) -> Vec<bool> {
         let hot = self.station.hot();
-        keys.iter().map(|k| hot.worked_call(k)).collect()
+        keys.iter()
+            .map(|k| hot.worked_call_since(k, since))
+            .collect()
     }
 
     /// The hot index's worked-before (B4) call keys that hold a character outside ASCII: the
@@ -56721,6 +56744,188 @@ mod tests {
         let w3 = st("W3CCC");
         assert_eq!(w3.worked_ago_secs, None, "control: never worked");
         assert!(!w3.worked_today_utc);
+    }
+
+    /// An engine on 20 m FT8 that worked W1OLD in the last second of last year, W2NEW in the first
+    /// of this one and W3FAR this year on 40 m, and hears all three and W4NIL call CQ.
+    fn worked_around_new_year() -> Engine {
+        let mut e = Engine::new("KD9TAW", "EN52", 0);
+        e.set_tier(Tier::Ft8);
+        assert_eq!(e.settings.band, "20m", "fixture: the band scope is 20m");
+        let year = tempo_core::logbook::datetime_utc(now_unix_secs()).0;
+        let (new_year, _) =
+            tempo_core::logbook::day_bounds_utc(&format!("{year:04}-01-01")).unwrap();
+        for (call, band, when_unix) in [
+            ("W1OLD", "20m", new_year - 1),
+            ("W2NEW", "20m", new_year),
+            ("W3FAR", "20m", new_year - 90 * 86_400),
+            ("W3FAR", "40m", new_year + 1),
+        ] {
+            e.log_qso(QsoRecord {
+                when_unix,
+                ..qrec(call, band)
+            });
+        }
+        let rows: Vec<modes::Decode> = ["W1OLD", "W2NEW", "W3FAR", "W4NIL"]
+            .iter()
+            .map(|c| dec_snr(&format!("CQ {c} FN31"), -8))
+            .collect();
+        e.ingest_decodes_for_test(&rows, 2);
+        e
+    }
+
+    /// (worked, worked_band) of each station of [`worked_around_new_year`], the feed and the
+    /// roster agreeing.
+    fn new_year_marks(e: &Engine) -> [(bool, bool); 4] {
+        let snap = e.snapshot();
+        ["W1OLD", "W2NEW", "W3FAR", "W4NIL"].map(|call| {
+            let row = snap
+                .recent_decodes
+                .iter()
+                .find(|d| d.from.as_deref() == Some(call))
+                .expect("a decode row");
+            let st = snap.stations.iter().find(|s| s.call == call).unwrap();
+            assert_eq!(
+                (st.worked, st.worked_band),
+                (row.worked, row.worked_band),
+                "{call}: the roster and the feed disagree"
+            );
+            assert_eq!(st.worked, st.worked_ago_secs.is_some(), "{call}: how long");
+            (row.worked, row.worked_band)
+        })
+    }
+
+    #[test]
+    fn b4_counts_from_the_cutoff_and_nothing_else_moves() {
+        const HERE: (bool, bool) = (true, true);
+        const ELSEWHERE: (bool, bool) = (true, false);
+        const NEW: (bool, bool) = (false, false);
+        let mut e = worked_around_new_year();
+        assert_eq!(new_year_marks(&e), [HERE, HERE, HERE, NEW], "all time");
+        let stripped = |e: &Engine| {
+            let mut s = e.snapshot();
+            s.b4_since = 0;
+            for r in &mut s.recent_decodes {
+                (r.worked, r.worked_band) = NEW;
+            }
+            for st in &mut s.stations {
+                (st.worked, st.worked_band) = NEW;
+                st.worked_band_earlier = false;
+                st.worked_ago_secs = None;
+                st.worked_today_utc = false;
+            }
+            serde_json::to_value(&s).unwrap()
+        };
+        let all_time = stripped(&e);
+
+        e.settings.b4_since = "year".into();
+        assert_eq!(
+            new_year_marks(&e),
+            [NEW, HERE, ELSEWHERE, NEW],
+            "this year: the first second of it counts, the last of the year before does not"
+        );
+        // A needed confirmation still knows a station worked here before the cutoff.
+        let earlier: Vec<String> = e
+            .snapshot()
+            .stations
+            .into_iter()
+            .filter(|s| s.worked_band_earlier)
+            .map(|s| s.call)
+            .collect();
+        assert_eq!(earlier.len(), 2, "{earlier:?}");
+        assert!(earlier.contains(&"W1OLD".into()) && earlier.contains(&"W3FAR".into()));
+        assert_eq!(stripped(&e), all_time, "needs, DXCC, grids and the rest");
+
+        // Mode matching goes on as set: the contacts are FT8, the radio now on FT4.
+        e.settings.b4_match_mode = true;
+        assert_eq!(new_year_marks(&e), [NEW, HERE, ELSEWHERE, NEW]);
+        e.app.set_tier(Tier::Ft4);
+        assert_eq!(new_year_marks(&e), [NEW, ELSEWHERE, ELSEWHERE, NEW]);
+    }
+
+    /// The year turns by itself, and costs no pass over the log and no index built again.
+    #[test]
+    fn this_year_turns_at_new_year_without_building_anything() {
+        let e = worked_around_new_year();
+        let settings = Settings {
+            b4_since: "year".into(),
+            ..Settings::default()
+        };
+        let year = tempo_core::logbook::datetime_utc(now_unix_secs()).0;
+        let (turn, _) =
+            tempo_core::logbook::day_bounds_utc(&format!("{:04}-01-01", year + 1)).unwrap();
+        #[cfg(debug_assertions)]
+        tempo_core::logbook::hot::HOT_REBUILDS.with(|c| c.set(0));
+        let hot = e.station.hot();
+        let worked = |now: u64| hot.worked_call_since("W2NEW", settings.b4_cutoff(now));
+        assert!(worked(turn - 1), "the last second of the year");
+        assert!(!worked(turn), "January 1, 00:00:00 UTC");
+        #[cfg(debug_assertions)]
+        assert_eq!(
+            tempo_core::logbook::hot::HOT_REBUILDS.with(|c| c.get()),
+            0,
+            "no index built"
+        );
+    }
+
+    /// A contest's dupes are the contest's: the cutoff rests while one is open, so a run over a
+    /// New Year keeps every mark it had.
+    #[test]
+    fn the_b4_cutoff_rests_while_a_contest_is_open() {
+        let mut e = fd_session("W9XYZ");
+        e.settings.b4_since = "year".into();
+        assert_eq!(e.b4_since(), 0);
+        e.settings.fd_active = false;
+        assert!(
+            e.b4_since() > 0,
+            "control: with the contest closed it counts"
+        );
+    }
+
+    /// ⭐ THE CUTOFF IS FOR MARKS: whom a CQ run answers, and what it sends, is the same with it and
+    /// without it, for every way of choosing a caller, whichever caller was worked before.
+    #[test]
+    fn the_b4_cutoff_changes_nothing_nexus_sends_or_chooses() {
+        let run = |b4_since: &str, strategy: &str, old: &str| {
+            let mut e = Engine::new("W9XYZ", "EN37", 0);
+            e.settings.best_caller = strategy.into();
+            e.settings.b4_since = b4_since.into();
+            e.log_qso(QsoRecord {
+                when_unix: 1_600_000_000,
+                ..qrec(old, "20m")
+            });
+            e.set_mode("qso-run").unwrap();
+            let mut sent = vec![format!("{:?}", e.poll_tx(0))];
+            e.ingest_decodes_for_test(
+                &[
+                    dec_snr("CQ K1ABC FN42", -18),
+                    dec_snr("W9XYZ K1ABC FN42", -18),
+                    dec_snr("W9XYZ W5LOUD EM12", -3),
+                    dec_snr("W9XYZ JA1FAR PM95", -12),
+                ],
+                1,
+            );
+            let marked = e.snapshot().stations.iter().any(|s| s.worked);
+            for slot in 2..5 {
+                sent.push(format!("{:?}", e.poll_tx(slot)));
+            }
+            (marked, e.snapshot().qso.unwrap().dxcall, sent)
+        };
+        let mut chosen = std::collections::HashSet::new();
+        for strategy in ["first", "strongest", "farthest", "cq_first"] {
+            for old in ["K1ABC", "W5LOUD", "JA1FAR"] {
+                let (marked, dx, sent) = run("", strategy, old);
+                assert!(marked, "control: {old} is marked over all time");
+                for since in ["year", "2024-02-29"] {
+                    let (marked, dx_since, sent_since) = run(since, strategy, old);
+                    assert!(!marked, "control: {old} is not marked since {since}");
+                    assert_eq!(dx_since, dx, "{strategy}, {old} worked, {since}");
+                    assert_eq!(sent_since, sent, "{strategy}, {old} worked, {since}");
+                }
+                chosen.insert(dx.expect("the run answers a caller"));
+            }
+        }
+        assert_eq!(chosen.len(), 3, "control: the ways do choose: {chosen:?}");
     }
 
     /// The B4 sets are kept against the log's revision, so EVERY kind of change must reach the

@@ -1793,6 +1793,9 @@ export interface Station {
   /** Worked before ON THE CURRENT BAND (and mode when b4MatchMode is set) — WSJT-X's
    * stronger CallBand scope, shown as the solid B4 chip; call-anywhere is the hollow one. */
   workedBand?: boolean
+  /** Worked on the current band, but only before the B4 cutoff (Settings b4Since), so `workedBand`
+   *  is false. A needed confirmation asks it beside `workedBand`: needs go by the whole log. */
+  workedBandEarlier?: boolean
   /** Seconds since your most recent QSO with this station, any band or mode (base call), as on a
    *  spot row — for the roster's timed Hide worked. Null/absent = never worked, or an older
    *  station that does not send it. */
@@ -6318,6 +6321,9 @@ export interface Settings {
   /** Fold MODE into the worked-before (B4) and Dupe checks — WSJT-X's HighlightByMode,
    * default off: worked on 40m marks B4-on-band for 40m in every mode. */
   b4MatchMode?: boolean
+  /** How far back the B4 marks look: '' all time, 'year' since January 1, 00:00 UTC of the year
+   * running, 'YYYY-MM-DD' since that UTC day. Anything else reads as all time. */
+  b4Since?: string
   dataModesPlainSsb: boolean
   /** Hold the FM DATA submode for as long as the SSTV receiver is running, rather than only
    * around a send. Per radio (flat mirror of the active radio). Off by default. */
@@ -7600,6 +7606,8 @@ export interface AppSnapshot {
   decodeLoad?: DecodeLoad
   /** Mirror of Settings b4MatchMode — the B4/Dupe scope every surface applies. */
   b4MatchMode?: boolean
+  /** Where the B4 marks start counting, unix seconds (Settings b4Since). Absent = all time. */
+  b4Since?: number
   /** Mirror of Settings newModeByClass, for the callsign cards' "New mode-slot". Absent = off. */
   newModeByClass?: boolean
   /** AI CW decoder (beta): toggle state, status line, rolling stitched transcript. */

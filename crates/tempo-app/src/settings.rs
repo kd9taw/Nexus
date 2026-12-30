@@ -4037,6 +4037,12 @@ pub struct Settings {
     /// ask, 2026-08-16 — a 'Dupe 40m' shown for a station worked on FT8 while running phone).
     #[serde(default)]
     pub b4_match_mode: bool,
+    /// How far back the worked-before (B4) marks look: empty is all time, `year` is since
+    /// January 1, 00:00 UTC of the year running, `YYYY-MM-DD` is since that UTC day. Anything else
+    /// reads as all time ([`Settings::b4_cutoff`]). Marks only: the log, awards, needs, duplicate
+    /// warnings and whatever Nexus sends go by every contact.
+    #[serde(default, deserialize_with = "lenient_string")]
+    pub b4_since: String,
     /// Geographic scope for decode alerts — cty.dat CONTINENT CODES ("EU", "NA", …) the
     /// operator wants to be interrupted about (#174, barnburner6503: "filter the spots and
     /// alerts ... by country or continent ... instead of having all world spots available").
@@ -8338,6 +8344,7 @@ impl Default for Settings {
             alert_continents: Vec::new(),
             alert_entities: Vec::new(),
             b4_match_mode: false,
+            b4_since: String::new(),
             alert_rare_grid_bands: default_alert_grid_bands(),
             wheel_tune_sensitivity: default_wheel_tune_sensitivity(),
             zero_lower_digits: false,
@@ -8595,6 +8602,22 @@ impl Settings {
     /// entry gets none, and nothing is downloaded while one is declared.
     pub fn scp_active(&self) -> bool {
         self.scp_enabled && !self.unassisted_mode
+    }
+
+    /// Unix seconds the B4 marks count contacts from ([`Settings::b4_since`]) at `now`; 0 is all
+    /// time. Worked out when asked, so "this year" turns by itself at New Year.
+    pub fn b4_cutoff(&self, now: u64) -> u64 {
+        use tempo_core::logbook::{datetime_utc, day_bounds_utc, lotw_pull_date};
+        let day = match self.b4_since.as_str() {
+            "" => return 0,
+            "year" => format!("{:04}-01-01", datetime_utc(now).0),
+            day => day.to_string(),
+        };
+        day_bounds_utc(&day)
+            .map(|(from, _)| from)
+            // February 30 reads as a day in March: not the day named, so not a day.
+            .filter(|&from| lotw_pull_date(from) == day)
+            .unwrap_or(0)
     }
 
     /// Is call history EFFECTIVELY on? The operator's switch, minus Unassisted mode, for the same
@@ -17816,6 +17839,55 @@ mod tests {
         );
         // CONTROL: the scan finds only what is declared.
         assert!(!declares("popupMinSecss") && !declares("popupMin"));
+    }
+
+    #[test]
+    fn the_b4_cutoff_is_all_time_this_year_or_a_day_and_survives_a_restart() {
+        // 2027-01-01 00:00:00 UTC, and the second before it.
+        const NEW_YEAR: u64 = 1_798_761_600;
+        let cutoff = |v: &str, now: u64| {
+            Settings {
+                b4_since: v.into(),
+                ..Settings::default()
+            }
+            .b4_cutoff(now)
+        };
+        assert_eq!(Settings::default().b4_cutoff(NEW_YEAR), 0, "the default");
+        assert_eq!(cutoff("year", NEW_YEAR), NEW_YEAR);
+        assert_eq!(cutoff("year", NEW_YEAR - 1), NEW_YEAR - 365 * 86_400);
+        assert_eq!(cutoff("2026-12-31", NEW_YEAR), NEW_YEAR - 86_400);
+        for damaged in [
+            "Year",
+            "2026-02-30",
+            "2026-13-01",
+            "2026-1-1",
+            "31-12-2026",
+            "x",
+        ] {
+            assert_eq!(cutoff(damaged, NEW_YEAR), 0, "{damaged}");
+        }
+
+        let dir = std::env::temp_dir().join(format!("nexus-b4-since-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        let s = Settings {
+            mycall: "KD9TAW".into(),
+            b4_since: "2026-12-31".into(),
+            ..Settings::default()
+        };
+        s.save(&path).unwrap();
+        assert_eq!(Settings::load(&path).b4_since, "2026-12-31");
+        // A value of the wrong kind costs this setting and nothing around it.
+        let file = std::fs::read_to_string(&path).unwrap();
+        for junk in ["7", "null", "[]"] {
+            let bad = file.replace("\"2026-12-31\"", junk);
+            assert_ne!(bad, file);
+            std::fs::write(&path, bad).unwrap();
+            let s = Settings::load(&path);
+            assert_eq!((s.b4_cutoff(NEW_YEAR), s.mycall.as_str()), (0, "KD9TAW"));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// #445's pop-up corner — ships bottom right (the corner as it always was), its exact wire key
