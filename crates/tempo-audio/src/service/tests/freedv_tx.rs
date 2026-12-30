@@ -17,7 +17,7 @@ struct Scene {
     state: RadioLoop,
     backend: MockBackend,
     rig: Rig,
-    wire: Arc<Mutex<Vec<String>>>,
+    wire: Wire,
     origin: Instant,
     now: f64,
     /// What the last tick took beside its 20 ms, on a radio that takes its time.
@@ -391,8 +391,10 @@ struct Panel {
     slow: Duration,
 }
 
+type Wire = Arc<Mutex<Vec<String>>>;
+
 /// A rigctld in front of that radio.
-fn rigctld_with_a_panel() -> (String, Arc<Mutex<Vec<String>>>, Arc<Mutex<Panel>>) {
+fn rigctld_with_a_panel() -> (String, Wire, Arc<Mutex<Panel>>) {
     use std::io::{BufRead, BufReader, Write};
     let listener = crate::stand_in::listen();
     let addr = format!("127.0.0.1:{}", listener.local_addr().unwrap().port());
