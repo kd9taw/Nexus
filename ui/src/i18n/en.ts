@@ -19175,7 +19175,7 @@ export const EN = {
   'moon.both.until': 'Both see the Moon until {{end}}',
   'moon.both.next': 'Both see the Moon {{time}}',
   'moon.decode.otherMode': 'Moonbounce is worked in JT65 or Q65',
-  'moon.decode.ordinary': 'VHF features are off (Settings ▸ Weak signal)',
+  'moon.decode.ordinary': 'VHF features are off (see Settings)',
   'moon.decode.more': 'Set under {{more}} ▾ (Simple layout: ⋯ {{radio}})',
   'moon.method.aria': 'Doppler correction method',
   'moon.method.label': 'Doppler',

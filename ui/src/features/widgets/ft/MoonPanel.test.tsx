@@ -225,8 +225,8 @@ describe('the decode line', () => {
     ['JT65 on 20 m', { band: '20m', dialMhz: 14.076, eme: { submode: 0, ftolHz: 50, sync: 0 } }, 'JT65A · F Tol 50 · Sync 0', 'Set under More'],
     ['Q65 at 60 s', { tier: 'Q65', eme: { submode: 1, ftolHz: 100 } }, 'Q65-60B · F Tol 100', 'Set under More'],
     ['FT8', { tier: 'FT8' }, 'FT8', 'Moonbounce is worked in JT65 or Q65'],
-    ['JT65 with the setting off', {}, 'JT65', 'VHF features are off (Settings ▸ Weak signal)'],
-    ['Q65 with the setting off', { tier: 'Q65' }, 'Q65', 'VHF features are off (Settings ▸ Weak signal)'],
+    ['JT65 with the setting off', {}, 'JT65', 'VHF features are off (see Settings)'],
+    ['Q65 with the setting off', { tier: 'Q65' }, 'Q65', 'VHF features are off (see Settings)'],
   ])('%s', async (_, on, line, why) => {
     const { container } = await draw(on, UP)
     const block = container.querySelector('.moon-block')!
