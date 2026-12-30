@@ -75,7 +75,7 @@ export function neededOnBand(i: NeededInput): NeededCard[] {
     for (const a of alerts ?? []) for (const t of a.tags) if (!isActivityTag(t)) seen.add(t)
     const tags = [...seen]
     const watch = i.watched(s)
-    const needed = lead != null && !confirmOnlyOnWorkedBand(tags, s.workedBand)
+    const needed = lead != null && !confirmOnlyOnWorkedBand(tags, s.workedBand || s.workedBandEarlier)
     if (!watch && !(needed && tags.some((t) => needListed(t, i.enabled)))) continue
     const rank = Math.max(needed ? chaseRank(alerts, lead) : 0, watch ? NEED_TIER.Wanted : 0)
     out.push({

@@ -158,6 +158,9 @@ pub enum LogQuestion {
     },
     WorkedCalls {
         calls: Vec<String>,
+        /// Unix seconds to count contacts from: the snapshot's `b4Since`. Absent is all time.
+        #[serde(default)]
+        since: u64,
     },
     // Struct variants with no fields rather than unit variants: serde checks an internally tagged
     // unit variant for unknown fields not at all, and a question it did not understand must be
@@ -365,7 +368,7 @@ struct EntityCache {
 /// as the hot index holds them, and each as the UI upper-cases it.
 struct OddCalls {
     keys: Vec<String>,
-    upper: HashSet<String>,
+    upper: Vec<String>,
 }
 
 #[derive(Default)]
@@ -429,7 +432,9 @@ impl LogQueries {
         counted: &dyn Fn(&QsoRecord) -> Option<String>,
     ) -> Result<Value, String> {
         match q {
-            LogQuestion::WorkedCalls { calls } => json(self.worked_calls(engine, calls)),
+            LogQuestion::WorkedCalls { calls, since } => {
+                json(self.worked_calls(engine, calls, *since))
+            }
             LogQuestion::CallHistory {
                 call,
                 band,
@@ -899,16 +904,22 @@ impl LogQueries {
         calls
     }
 
-    /// The band map's question: which of `calls` the log holds, each upper-cased and untrimmed
+    /// The band map's question: which of `calls` the log holds from `since` on, each upper-cased and untrimmed
     /// as the UI keys a call. Answered from the hot index under the Engine lock: an ASCII key
     /// is a worked-before lookup (the index keys ASCII calls exactly as the UI does), and the
     /// calls the index folds differently are compared as the UI folds them.
-    fn worked_calls(&self, engine: &SharedEngine, calls: &[String]) -> Vec<String> {
+    fn worked_calls(&self, engine: &SharedEngine, calls: &[String], since: u64) -> Vec<String> {
         let wanted: Vec<String> = calls.iter().map(|c| query::worked_key(c)).collect();
         let ascii: Vec<String> = wanted.iter().filter(|k| k.is_ascii()).cloned().collect();
         let (odd, hits) = {
             let eng = engine_lock(engine);
-            (self.odd_calls(&eng), eng.log_b4_worked(&ascii))
+            let calls = self.odd_calls(&eng);
+            let worked = eng.log_b4_worked(&calls.keys, since);
+            let odd: HashSet<String> = std::iter::zip(&calls.upper, worked)
+                .filter(|(_, w)| *w)
+                .map(|(k, _)| k.clone())
+                .collect();
+            (odd, eng.log_b4_worked(&ascii, since))
         };
         let hit: HashSet<&str> = ascii
             .iter()
@@ -919,7 +930,7 @@ impl LogQueries {
         calls
             .iter()
             .zip(&wanted)
-            .filter(|(_, k)| hit.contains(k.as_str()) || odd.upper.contains(k.as_str()))
+            .filter(|(_, k)| hit.contains(k.as_str()) || odd.contains(k.as_str()))
             .map(|(c, _)| c.clone())
             .collect()
     }

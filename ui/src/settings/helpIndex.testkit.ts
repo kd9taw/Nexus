@@ -17,6 +17,7 @@ const DRAWN_IN: Record<string, string> = {
   'Js8FrequencySettings.tsx': 'js8',
   'Js8ListsSettings.tsx': 'js8',
   'Js8PaneStyleSettings.tsx': 'js8',
+  'SettingsB4Since.tsx': 'connections-b4',
   'SettingsClusterNodes.tsx': 'spot-sources',
   'SettingsColours.tsx': 'colours',
   'SettingsDateFormat.tsx': 'workspace',

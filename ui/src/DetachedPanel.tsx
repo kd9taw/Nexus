@@ -387,7 +387,8 @@ function DetachedPanelBody({ panel }: { panel: string }) {
   // answer for the calls it covered (no strike-through drops for the round trip); a call that
   // answer did not cover shows "—".
   const spotCalls = useMemo(() => [...new Set(allSpots.map((s) => s.call.toUpperCase()))].sort(), [allSpots])
-  const workedQuestion = isBandMap ? ({ kind: 'workedCalls', calls: spotCalls } as const) : null
+  // `since` is the B4 cutoff: the map strikes through what the B4 marks call worked.
+  const workedQuestion = isBandMap ? ({ kind: 'workedCalls', calls: spotCalls, since: snap?.b4Since } as const) : null
   const worked = useLatestLogAnswer(workedQuestion, snap?.logTick)
   const workedFailed = failureToShow(useLogStatus(workedQuestion))
   const workedCalls = useMemo(() => new Set(worked?.answer ?? []), [worked])
