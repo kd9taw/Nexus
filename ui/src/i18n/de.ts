@@ -7318,7 +7318,7 @@ export const DE: PartialCatalog = {
   "hideCountries.hideNeeded": "Auch ausblenden, wenn sie für dich neu sind",
   "hideCountries.hideNeeded.hint": "Dann bleiben auch neue Länder und neue Band-Slots ausgeblendet, hier und im Call Roster. Eine Station, die dich ruft, die gerade gearbeitete Station und ein Rufzeichen mit unbekanntem Land erscheinen weiterhin.",
   "hideCountries.none": "Noch ist nichts ausgeblendet",
-  "hideCountries.note.hideNeeded": "Nur ein Anzeigefilter — Dekodierung, Logbuch und Alarme bleiben unberührt. Rufende Stationen und die gerade gearbeitete Station erscheinen weiterhin; alle anderen aus einem ausgeblendeten Land bleiben verborgen, auch wenn sie für dich neu sind (neues Gebiet oder neuer Band-Slot).",
+  "hideCountries.note.hideNeeded": "Nur ein Anzeigefilter — Dekodierung, Logbuch und Alarme bleiben unberührt.",
   "hideCountries.hidden": { "one": "{{count}} Land ausgeblendet", "other": "{{count}} Länder ausgeblendet" },
   "hideCountries.clear.label": "Zurücksetzen",
   "hideCountries.clear.aria": "Länderfilter zurücksetzen",

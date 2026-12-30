@@ -39,14 +39,14 @@ const decode = (from: string, message: string, freqHz: number, country: string):
   country,
 })
 
-function mount() {
+function mount(over: Partial<DecodeRow> = {}) {
   return render(
     <OperateDecodes
       decodes={[
         decode('DL1ABC', 'CQ DL1ABC JO31', 800, 'Fed. Rep. of Germany'),
         decode('F5XYZ', 'CQ F5XYZ JN18', 1500, 'France'),
         decode('JA1ABC', 'CQ JA1ABC PM95', 2000, 'Japan'),
-      ]}
+      ].map((d) => ({ ...d, ...over }))}
       slot={100}
       rxOffsetHz={1200}
       band="20m"
@@ -97,5 +97,15 @@ describe('Band Activity — hide whole continents (#229)', () => {
     expect(showsCall('F5XYZ'), 'France is in Europe too').toBe(false)
     expect(showsCall('JA1ABC'), 'Asia is untouched').toBe(true)
     expect(screen.getByTestId('od-hidden').textContent).toContain('1 continent hidden')
+  })
+
+  // #822: Europe ticked and the "even when new" switch on. Every row here is a new band slot.
+  it('with the "even when new" switch on, a European station that is a new band slot is hidden too', async () => {
+    localStorage.setItem('nexus.decodes.countryExclude.continents', '["EU"]')
+    localStorage.setItem('nexus.decodes.countryExclude.hideNeeded', '1')
+    mount({ newBand: true })
+    await vi.waitFor(() => expect(showsCall('DL1ABC')).toBe(false))
+    expect(showsCall('F5XYZ')).toBe(false)
+    expect(showsCall('JA1ABC'), 'Asia is untouched').toBe(true)
   })
 })

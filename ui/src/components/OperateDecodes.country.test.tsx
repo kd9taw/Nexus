@@ -287,14 +287,15 @@ describe('the opt-in "hide them even when they are new to you" tick (#680)', () 
     excludeGermany()
     mount({ decodes: [dl({ newBand: true }), fr({ newDxcc: true, country: 'Fed. Rep. of Germany' })] })
     const menu = openMenu()
-    // The note says what the current state does, in both states.
+    // The note says which new ones still show; ticked, the line under the switch says it, once.
     expect(menu.textContent).toMatch(/new entities or band slots still show/i)
     fireEvent.click(tick(menu))
     expect(localStorage.getItem(HIDE_NEEDED_KEY)).toBe('1')
     expect(showsCall('DL1ABC')).toBe(false)
     expect(showsCall('F5XYZ')).toBe(false)
     expect(tick(screen.getByRole('menu')).getAttribute('aria-checked')).toBe('true')
-    expect(screen.getByRole('menu').textContent).toMatch(/hidden even when new/i)
+    const note = screen.getByRole('menu').querySelector('.country-menu-note')?.textContent
+    expect(note).toBe('A view filter only — decoding, logging and alerts are untouched.')
     // Unticking restores today's rule.
     fireEvent.click(tick(screen.getByRole('menu')))
     expect(localStorage.getItem(HIDE_NEEDED_KEY)).toBe('0')

@@ -104,7 +104,7 @@ function slicesFor(name: string): FtSlices {
   } as unknown as RadioStatus
   return {
     decodes: { decodes: Array.from({ length: 24 }, (_, i) => row(i)), slot: 106, rxOffsetHz: 1500, band: s.band, tier, periodSecs: s.period ?? 60, clockOffsetMs: 0, harqRescues: 0, clearTick: 0, rxFreqClearTick: 0, myGrid: 'FN31', myCall: 'KD9TAW' },
-    roster: { stations: [st('DL1XYZ', 'Germany', -21), st('G4XYZ', 'England', -24)], slot: 106, band: s.band, tier, myGrid: 'FN31', workingCall: null },
+    roster: { stations: [st('DL1XYZ', 'Germany', -21), st('G4XYZ', 'England', -24)], slot: 106, band: s.band, tier, myGrid: 'FN31', myCall: 'KD9TAW', workingCall: null },
     qso: null,
     radio,
     needs: { needByCall: new Map(), needAlertsByCall: new Map() },

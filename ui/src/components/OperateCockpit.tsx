@@ -1567,6 +1567,7 @@ export function OperateCockpit({
             feedMode={tier}
             selectedCall={selectedCall}
             workingCall={snap.qso?.dxcall ?? snap.fieldDay?.dxcall ?? null}
+            myCall={snap.mycall}
             onSelect={handleSelectStation}
             onCall={onCall}
             ignoredCalls={ignored}
@@ -2663,6 +2664,7 @@ export function OperateCockpit({
                     // peer and is null throughout an FT8 session, so the roster had nothing to
                     // highlight and #16 was reported.
                     workingCall={snap.qso?.dxcall ?? snap.fieldDay?.dxcall ?? null}
+                    myCall={snap.mycall}
                     onSelect={handleSelectStation}
                     onCall={onCall}
                     ignoredCalls={ignored}

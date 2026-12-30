@@ -3120,7 +3120,7 @@ export const IT: PartialCatalog = {
   "hideCountries.hideNeeded": "Nascondile anche quando sono nuove per te",
   "hideCountries.hideNeeded.hint": "Così restano nascosti anche nuovi paesi e nuovi slot di banda, qui e nel Call Roster. Chi ti chiama, la stazione che stai collegando e i nominativi di paese sconosciuto compaiono comunque.",
   "hideCountries.none": "Per ora non è nascosto nulla",
-  "hideCountries.note.hideNeeded": "È solo un filtro di visualizzazione: decodifica, registrazione e avvisi non cambiano. Le stazioni che ti chiamano e quella che stai collegando compaiono comunque; il resto di un paese nascosto resta nascosto anche se è nuovo per te (nuova entità o slot di banda).",
+  "hideCountries.note.hideNeeded": "È solo un filtro di visualizzazione: decodifica, registrazione e avvisi non cambiano.",
   "hideCountries.hidden": { "one": "{{count}} paese nascosto", "other": "{{count}} paesi nascosti" },
   "hideCountries.clear.label": "Svuota",
   "hideCountries.clear.aria": "Azzera il filtro paesi",

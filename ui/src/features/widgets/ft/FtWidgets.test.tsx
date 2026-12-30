@@ -28,6 +28,9 @@ import { OperateRoster } from '../../../components/OperateRoster'
 import { DEFAULT_ROSTER_SORT } from '../../../components/OperateRoster'
 import { t } from '../../../i18n'
 import { isTransmitCall } from '../../boards/txApi.testkit'
+import { ftSlicesFrom } from '../../selfFed/ft'
+import { APP_SNAPSHOT } from '../../../appCockpits.testkit'
+import type { AppSnapshot } from '../../../types'
 
 vi.setConfig({ testTimeout: 60_000 })
 
@@ -121,6 +124,29 @@ describe('every FT widget renders alone, from the stores', () => {
     })
     for (let i = 0; i < 4; i++) await act(async () => {})
     expect(drawn).toBe(html(direct.container))
+  })
+
+  // #822: on a board the roster learns my call and the station being worked from the stores; in a contest the
+  // station being worked is the contest's.
+  it('a board’s Call Roster keeps a station calling me and the one being worked from a hidden country', async () => {
+    localStorage.setItem('nexus.decodes.countryExclude', '["dl"]')
+    localStorage.setItem('nexus.decodes.countryExclude.hideNeeded', '1')
+    const snap = APP_SNAPSHOT as unknown as AppSnapshot
+    const dl = (call: string, calling: string | null) =>
+      ({ ...FULL_FT.roster.stations[0], call, country: 'Fed. Rep. of Germany', calling, lastHeardSlot: snap.radio.slot })
+    const stations = [dl('DL1ABC', null), dl('DL2CAL', 'KD9TAW'), dl('DL3XX', 'W1AW')]
+    const partner = { state: 'Report', dxcall: 'DL1ABC' }
+    for (const [mode, over] of [
+      ['a contact', { qso: partner, fieldDay: null }],
+      ['a contest contact', { qso: null, fieldDay: { ...FULL_FT.log.fieldDay, ...partner } }],
+    ] as const) {
+      const heard = { ...snap, mycall: 'KD9TAW', stations, ...over } as unknown as AppSnapshot
+      resetWidgetStores(FULL_LENT, FULL_FEEDS, ftSlicesFrom(heard, 'FT8', { needByCall: new Map() }, { markerWidthHz: null, theme: 'dark' }, false))
+      const { container, unmount } = await renderWidgetAlone('callRoster')
+      const rows = [...container.querySelectorAll('.or-row')].map((r) => /DL\d[A-Z]+/.exec(r.textContent ?? '')?.[0]).filter(Boolean).sort()
+      expect(rows, mode).toEqual(['DL1ABC', 'DL2CAL'])
+      unmount()
+    }
   })
 
   // #714: a pane that is not told its band and mode marks nobody, and nothing else on it looks wrong.

@@ -27,6 +27,7 @@ import {
 import { useEntityCentroids } from '../features/entityCentroids'
 import { KM_PER_MI, fmtDistanceKm, useUnits } from '../units'
 import { getDeclination } from '../api'
+import { sameCall } from '../callsign'
 import { NEED_CHIP } from '../features/needVisuals'
 import { alertsForSurface, chaseRank, confirmOnlyOnWorkedBand, isActivityTag, strongestNeed } from '../features/needs'
 import { isIgnored } from '../txMessages'
@@ -82,6 +83,8 @@ interface Props {
    * button and the roving-focus model, and the station being worked is not a selection. A row can
    * be both, and then the working treatment wins. */
   workingCall?: string | null
+  /** My own callsign: a station calling it stays in view although its country is hidden. */
+  myCall?: string
   onSelect: (call: string) => void
   /** Work the station. Same positional signature as the cockpit's shared handler: the roster
    * passes the station's LAST-HEARD offset in the `freq` slot so RX/TX move onto them exactly
@@ -201,6 +204,7 @@ export function OperateRoster({
   needAlertsByCall,
   selectedCall,
   workingCall = null,
+  myCall = '',
   onSelect,
   onCall,
   ignoredCalls,
@@ -327,14 +331,18 @@ export function OperateRoster({
     let f = built.filter((x) => x.age <= ACTIVE_ROSTER_CYCLES)
     // The country exclusion, on the SAME predicate Band Activity uses so the two panes
     // cannot drift on what "protected" means. `needAll` is the surface-GATED need set, so a
-    // cross-band claim this roster could not close never rescues a row either.
+    // cross-band claim this roster could not close never rescues a row either. The station being
+    // worked stays, as under every filter here, and so does one calling me (`sameCall`, the
+    // engine's own rule for a row addressed to me).
     f = f.filter(
       (x) =>
+        x.s.call === workingCall ||
         !isHiddenByCountry(
           {
             entity: x.s.country,
             call: x.s.call,
             qsoPartner: selectedCall,
+            addressedToMe: !!myCall && !!x.s.calling && sameCall(x.s.calling, myCall),
             needed: hasOverridingNeed(x.needAll),
           },
           countries.hidden,
@@ -465,6 +473,7 @@ export function OperateRoster({
     watchOf,
     ignoredCalls,
     workingCall,
+    myCall,
     countries.hidden,
     countries.hideNeeded,
     selectedCall,

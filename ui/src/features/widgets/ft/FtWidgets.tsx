@@ -235,6 +235,7 @@ export const CallRosterWidget = memo(function CallRosterWidget(_: CockpitWidgetP
   useLocale()
   const r = useFtRoster()
   const needs = useFtNeeds()
+  const log = useFtLog()
   const frame = useFtFrame()
   const { station } = useWidgetSelection()
   const [sort, setSort] = useState<RosterSort>(DEFAULT_ROSTER_SORT)
@@ -251,7 +252,9 @@ export const CallRosterWidget = memo(function CallRosterWidget(_: CockpitWidgetP
       band={r.band}
       feedMode={r.tier}
       selectedCall={station}
-      workingCall={r.workingCall}
+      // In a contest the station being worked is the contest's (the cockpit reads the same two).
+      workingCall={r.workingCall ?? log?.fieldDay?.dxcall ?? null}
+      myCall={r.myCall}
       onSelect={(call) => {
         selectStation(call)
         frame.onSelectStation?.(call)

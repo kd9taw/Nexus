@@ -5339,8 +5339,7 @@ export const EN = {
     'New countries and new band slots then stay hidden too, here and in the Call Roster. A station calling you, the one you are working and a call whose country is unknown still show.',
   // In the picker while no country and no continent is ticked.
   'hideCountries.none': 'Nothing is hidden yet',
-  'hideCountries.note.hideNeeded':
-    'A view filter only — decoding, logging and alerts are untouched. Stations calling you and the one you are working still show; the rest of a hidden country is hidden even when new to you (a new entity or band slot).',
+  'hideCountries.note.hideNeeded': 'A view filter only — decoding, logging and alerts are untouched.',
   // The count is of COUNTRIES ticked, never of rows that vanished.
   'hideCountries.hidden': {
     one: '{{count}} country hidden',
