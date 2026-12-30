@@ -106,7 +106,7 @@ export function ChaseFeedPane({ ctx }: { ctx: PaneContext }) {
                   type="button"
                   className="chase-work"
                   onClick={() =>
-                    ctx.onWorkSpot!({ call: i.call, band: i.band, mode: i.mode, freqMhz: i.freqMhz })
+                    ctx.onWorkSpot!({ call: i.call, band: i.band, mode: i.mode, skimmed: i.skimmed, freqMhz: i.freqMhz })
                   }
                   title={t('chase.row.work.title')}
                 >

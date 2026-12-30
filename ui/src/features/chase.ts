@@ -15,6 +15,8 @@ export interface ChaseTarget {
   mode: string
   /** The mode it was heard in ('FT8'), or null when its source named only the class. */
   exactMode: string | null
+  /** That mode where a spot from the feed is the row: a click goes by it (`spotMode`). */
+  skimmed?: string | null
   freqMhz: number | null
   tags: NeedTag[]
   headline: string
@@ -73,6 +75,7 @@ export function buildChaseTargets(
       band: n.band,
       mode: n.mode,
       exactMode: n.exactMode ?? null,
+      skimmed: n.rule === 'cluster' ? n.exactMode : null,
       freqMhz: n.freqMhz,
       tags: n.tags,
       headline: n.headline,

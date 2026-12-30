@@ -158,6 +158,7 @@ export function ChasePane({ ctx }: { ctx: PaneContext }) {
                       call: target.call,
                       band: target.band,
                       mode: target.mode,
+                      skimmed: target.skimmed,
                       freqMhz: target.freqMhz,
                     })
                   }

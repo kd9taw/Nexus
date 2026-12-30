@@ -14690,6 +14690,42 @@ impl Engine {
         self.work_spot_split_with_arming(mode, freq_mhz, band, split_up_khz, arm_manual);
     }
 
+    /// [`Self::work_spot_split`] for a spot a SKIMMER named RTTY or PSK, in that mode's own section:
+    /// the dial goes where the screen hears the station. The spot's frequency is the signal's own
+    /// (RTTY's mark), and a DATA submode puts what is on the dial at 0 Hz of audio, which neither
+    /// decoder hears. So the dial stands off by the tone the screen listens on, as a channel pick's
+    /// does ([`Self::rtty_plan_dial`]) and as sound-card CW's does. With FSK the radio's own RTTY mode
+    /// reads the mark, and the dial is the spot.
+    ///
+    /// Not for a memory or a channel: those are dials already.
+    pub fn work_skimmed_spot(
+        &mut self,
+        mode: &str,
+        freq_mhz: f64,
+        band: &str,
+        split_up_khz: Option<f64>,
+        arm_manual: bool,
+    ) {
+        let dial = match mode {
+            "rtty" => self.rtty_spot_dial(freq_mhz),
+            "keyboard" => freq_mhz - f64::from(self.psk_center_hz()) / 1_000_000.0,
+            _ => freq_mhz,
+        };
+        self.work_spot_split_with_arming(mode, dial, band, split_up_khz, arm_manual);
+        // The programs told of the click hear the spot's own frequency.
+        self.work_spot_hz = Some((freq_mhz * 1_000_000.0).round() as i64);
+    }
+
+    /// The dial that puts a station's MARK on the tone the RTTY screen listens for. On the upper sideband
+    /// the dial is below the signal and the mark, the pair's higher frequency, is its higher tone.
+    fn rtty_spot_dial(&self, mark_mhz: f64) -> f64 {
+        if !self.settings.rtty_afsk_usb() {
+            return self.rtty_plan_dial(mark_mhz);
+        }
+        let mark_hz = self.rtty_mark_from_dial_hz() + f64::from(self.rtty_air().shift_hz);
+        mark_mhz - mark_hz / 1_000_000.0
+    }
+
     /// Record the callsign of the just-worked spot, right after [`work_spot_split`] (same lock).
     /// This is the cross-window prefill hint: a click in a pop-out band map can't touch the main
     /// window's log directly, so the call rides the snapshot and the main window prefills from it.

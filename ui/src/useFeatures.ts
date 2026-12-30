@@ -32,14 +32,15 @@ function readInitial(): FeatureState {
  * surfaces (e.g. the popped-out Needed panel) that fetch needs on their own
  * cadence and must gate CW/Phone rows the same way the docked Needed board does, and open a
  * JS8, JTTY or PSK row's own screen only while it is on. Falls back to the default state
- * (everything-except-Field-Day → all five on) if unreadable. */
-export function readEnabledModes(): { cw: boolean; phone: boolean; psk: boolean; js8: boolean; jtty: boolean } {
+ * (everything-except-Field-Day → all six on) if unreadable. */
+export function readEnabledModes(): { cw: boolean; phone: boolean; rtty: boolean; psk: boolean; js8: boolean; jtty: boolean } {
   try {
     const raw = durableGet(STORAGE_KEY)
     const state = raw != null ? normalizeState(JSON.parse(raw)) : defaultState()
     return {
       cw: state.enabled.cw !== false,
       phone: state.enabled.phone !== false,
+      rtty: state.enabled.rtty !== false,
       psk: state.enabled.psk !== false,
       js8: state.enabled.js8 !== false,
       jtty: state.enabled.jtty !== false,
@@ -49,6 +50,7 @@ export function readEnabledModes(): { cw: boolean; phone: boolean; psk: boolean;
     return {
       cw: d.enabled.cw !== false,
       phone: d.enabled.phone !== false,
+      rtty: d.enabled.rtty !== false,
       psk: d.enabled.psk !== false,
       js8: d.enabled.js8 !== false,
       jtty: d.enabled.jtty !== false,

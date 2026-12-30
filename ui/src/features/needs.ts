@@ -531,7 +531,8 @@ export function ownScreen(alert: Pick<NeedAlert, 'exactMode'>): 'js8' | 'psk' | 
   const m = modeKey(alert.exactMode)
   if (m === 'JS8') return 'js8'
   if (m === 'JTTY') return 'jtty'
-  return m === 'PSK31' || m === 'PSK63' || m === 'PSK125' || m === 'QPSK31' ? 'psk' : null
+  // Bare PSK: a skimmer's word that names no speed.
+  return m === 'PSK' || m === 'PSK31' || m === 'PSK63' || m === 'PSK125' || m === 'QPSK31' ? 'psk' : null
 }
 
 /** A row's own screen ([`ownScreen`]) as a window that can open it hands it to [`workTarget`]:
@@ -605,6 +606,37 @@ export function workTarget(alert: NeedAlert, bandPlan: BandChannel[], own?: OwnS
   return { call: alert.call, view, freqMhz, band: alert.band }
 }
 
+/** The mode a click on a spot goes by (#823): the skimmer's own word (`word`) where it names a screen,
+ * else `guess`, what the spot's frequency or its source says. A program wrote the word; a human's
+ * comment is never read for one. An RTTY spot whose frequency says data opened FT, which arms nothing,
+ * so opening RTTY instead leaves Enable TX as it is. */
+export function spotMode(
+  word: string | null | undefined,
+  guess: string,
+): Pick<NeedAlert, 'mode' | 'exactMode' | 'rule' | 'keepTx'> {
+  switch (word) {
+    case 'FT8':
+    case 'FT4':
+      return { mode: word }
+    case 'CW':
+      return { mode: word, rule: 'cluster' }
+    case 'RTTY':
+      return { mode: word, rule: 'cluster', keepTx: modeClassOf(guess) === 'Digital' }
+    case 'PSK':
+    case 'PSK31':
+    case 'PSK63':
+      return { mode: 'Digital', exactMode: word, rule: 'cluster' }
+    default:
+      return { mode: guess }
+  }
+}
+
+/** Is this Work on a spot from the feed, and onto a screen that hears a station off the dial or arms on
+ * entry? The station then looks the spot up (`workSpot`'s `skimmed`). */
+export function worksSkimmed(alert: NeedAlert, view: WorkTarget['view']): boolean {
+  return alert.rule === 'cluster' && (view === 'cw' || view === 'rtty' || view === 'psk')
+}
+
 /** A Spots row in the Needed-board shape the Work path takes. FT8/FT4 keep their submode so the
  * tier travels with the spot. */
 export function spotNeed(s: SpotRow): NeedAlert {
@@ -616,7 +648,7 @@ export function spotNeed(s: SpotRow): NeedAlert {
     tags: [],
     priority: 0,
     headline: '',
-    mode: s.submode === 'FT4' || s.submode === 'FT8' ? s.submode : s.mode,
+    ...spotMode(s.submode, s.mode),
     freqMhz: s.freqMhz,
   }
 }

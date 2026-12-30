@@ -119,7 +119,7 @@ import { useFeatures } from './useFeatures'
 import { useReveals } from './useReveals'
 import { sectionFeatures, featureById, type FeatureId } from './features/registry'
 import { resolveBootView, coerceArea } from './features/bootView'
-import { visibleNeeds, boardNeeds, workTarget, modeClassOf, topNeedByCall, alertsByCall, activityTypeByCall, ownScreen, workTier, pskSubmode, workHintView, WORK_SECTION, spotNeed, type OwnScreen } from './features/needs'
+import { visibleNeeds, boardNeeds, workTarget, modeClassOf, topNeedByCall, alertsByCall, activityTypeByCall, ownScreen, workTier, pskSubmode, workHintView, WORK_SECTION, spotMode, spotNeed, worksSkimmed, type OwnScreen } from './features/needs'
 import { OPERATE_PANELS, CW_PANELS, PHONE_PANELS, PSK_PANELS, JTTY_PANELS, RTTY_PANELS, SSTV_PANELS, JS8_PANELS, boxEntries, ownShown, usePanelLayout, type PanelLayoutApi, type PanelVocabulary } from './features/panelState'
 import { surfaceGet, surfaceHasOwn, surfaceId, surfaceSet } from './features/windowScope'
 import { ARRIVAL_OUTLOOK, DXPED_WINDOWS, KP_FORECAST, XRAY_NOW, watchFeed } from './features/connectFeeds'
@@ -2864,7 +2864,9 @@ function App() {
         // the call alone.
         const s = await withErrorToast(
           () =>
-            park && fillsLogLine
+            worksSkimmed(alert, target.view) && !park
+              ? workSpot(section, target.freqMhz, target.band, target.call, tier, null, alert.keepTx, true)
+              : park && fillsLogLine
               ? workSpot(section, target.freqMhz, target.band, target.call, tier, park)
               // A HUNT that stays on the board leaves Enable TX as it is (the operator, 2026-12-22): the cockpit's own
               // entry arms it, when Open brings it up. An FT Work never arms it.
@@ -2910,6 +2912,8 @@ function App() {
         if (target.view === 'cw' || target.view === 'phone') {
           setPendingWork({ call: target.call, view: target.view, ts: Date.now(), park })
         }
+        // A Work that armed nothing: opening its screen must not either (`afarEntryRef`).
+        if (s.workAfar === true) afarEntryRef.current = target.view
         setView(target.view)
         pushToast(
           t('shell.work.ready', { call: target.call, mode: alert.mode, band: target.band }),
@@ -2926,7 +2930,7 @@ function App() {
   // mode routes the cockpit: CW→CW, SSB/FM→Phone, FT8/unknown→Digital.
   const handleWorkMapSpot = useCallback(
     // `spot`, not `t` — `t` is the translator in this file.
-    async (spot: { call: string; band: string; mode: string | null; freqMhz: number | null; program?: string; reference?: string }) => {
+    async (spot: { call: string; band: string; mode: string | null; skimmed?: string | null; freqMhz: number | null; program?: string; reference?: string }) => {
       const alert: NeedAlert = {
         call: spot.call,
         entity: '',
@@ -2937,7 +2941,7 @@ function App() {
         headline: '',
         // Keep FT4/FT8 specific so the tier-switch guard fires (same as handleWorkSpot);
         // everything else collapses to its class for cockpit routing.
-        mode: spot.mode === 'FT4' || spot.mode === 'FT8' ? spot.mode : modeClassOf(spot.mode),
+        ...spotMode(spot.skimmed, spot.mode === 'FT4' || spot.mode === 'FT8' ? spot.mode : modeClassOf(spot.mode)),
         freqMhz: spot.freqMhz,
       }
       // Tag the hunt target BEFORE the QSY — same order as the POTA/SOTA board's own

@@ -193,6 +193,9 @@ mod shack_files;
 /// and a build without it has none of it.
 #[cfg(test)]
 mod shipped_without_the_road_switch;
+/// A click on a skimmer's spot goes by the mode word on the wire, to where that screen hears it.
+#[cfg(all(test, feature = "radio"))]
+mod skimmed_spot_tests;
 /// `get_solar_regions`: NOAA's numbered active regions for the sun disc, held only while current.
 mod solar_regions;
 /// `spectrum_backend_note`: which backend draws a window's waterfall, and why, to the diagnostic log.
@@ -13164,6 +13167,8 @@ async fn get_propagation(
     // fills with the cluster/RBN/PSKR firehose + own decodes, not just the native
     // roster. Capped so a busy RBN window can't flood the canvas.
     snap.spots = propagation::build_map_spots(now, &mycall, &wide, 400);
+    let window = std::time::Duration::from_secs(cfg.base_w as u64);
+    name_skimmed_map_spots(&mut snap.spots, &spots, window);
 
     // Heard near you: the stations a receiver close to the operator is copying, from the same
     // merged window, HF and 6 m and up each inside its own radius and cap. Nothing without a
@@ -37398,6 +37403,11 @@ fn set_operating_mode(
 /// `keep_tx`: a HUNT that stays on the POTA / SOTA board (the operator, 2026-12-22). Enable TX stays
 /// as it was, off or on, as for a Work from afar; opening the cockpit then arms it, by the rule every
 /// entry arms by (`set_operating_mode`). Absent everywhere else.
+///
+/// `skimmed`: the click was on a spot from the feed and opens the screen of the mode its skimmer named
+/// (`ClusterSpot::click_mode`). The dial then goes where that screen hears the station
+/// (`Engine::work_skimmed_spot`), and the click arms no more than it did when the frequency chose the
+/// screen. Absent everywhere else, so every other Work's frequency is the dial, as given.
 #[tauri::command(async)]
 #[allow(clippy::too_many_arguments)] // one per wire argument after the two managed states, and the lane's
 fn work_spot(
@@ -37410,6 +37420,7 @@ fn work_spot(
     tier: Option<String>,
     park: Option<tempo_app::dto::WorkPark>,
     keep_tx: Option<bool>,
+    skimmed: Option<bool>,
     afar: Option<command_dispatch::Afar>,
     seen_receiver: Option<String>,
 ) -> Result<AppSnapshot, String> {
@@ -37429,16 +37440,35 @@ fn work_spot(
     // call, names a listening offset ("UP 2" / "QSX …"), configure rig split so TX lands where
     // the DX is listening, using the spot we already hold. Tolerant
     // lookup (3Y0J/MM matches 3Y0J); no spot or no offset → simplex.
-    let split_up_khz = call.as_deref().and_then(|c| {
-        spots
-            .lock()
-            .ok()
-            .and_then(|buf| work_spot_split_offset(&buf, c, freq_mhz, std::time::Instant::now()))
-    });
+    let (split_up_khz, clicked) = call
+        .as_deref()
+        .zip(spots.lock().ok())
+        .map(|(c, buf)| {
+            let now = std::time::Instant::now();
+            (
+                work_spot_split_offset(&buf, c, freq_mhz, now),
+                clicked_spot(&buf, c, freq_mhz, now),
+            )
+        })
+        .unwrap_or_default();
     let mut eng = engine_lock(&state);
     let seen = eng.retune_from_a_screen(seen_receiver.as_deref());
-    let arm_manual = afar.is_none() && keep_tx != Some(true);
-    eng.work_spot_tiered_with_arming(tier, &mode, freq_mhz, &band, split_up_khz, arm_manual);
+    let clicked = clicked.filter(|_| skimmed == Some(true));
+    let word = clicked.as_ref().and_then(|cs| cs.click_mode());
+    let psk = mode == "keyboard" && word.is_some_and(|m| m.starts_with("PSK"));
+    // Where the frequency says data this click opened FT, whose entry arms nothing. The CW and PSK
+    // screens' would: Enable TX stays as it is there. RTTY's rows on the Needed board always armed.
+    let was_ft = clicked.as_ref().is_some_and(|cs| {
+        propagation::classify_spot_mode(cs.freq_mhz(), &cs.dx_call)
+            == propagation::ModeClass::Digital
+    });
+    let arms_anew = was_ft && (psk || (mode == "cw" && word == Some("CW")));
+    let arm_manual = afar.is_none() && keep_tx != Some(true) && !arms_anew;
+    if psk || (mode == "rtty" && word == Some("RTTY")) {
+        eng.work_skimmed_spot(&mode, freq_mhz, &band, split_up_khz, arm_manual);
+    } else {
+        eng.work_spot_tiered_with_arming(tier, &mode, freq_mhz, &band, split_up_khz, arm_manual);
+    }
     eng.note_work_call(call); // cross-window prefill hint (pop-out band map → main window log)
     eng.note_work_park(park); // …and a Needed row's park, which that log line fills with the call
     eng.retune_seen_on(seen);
@@ -37475,16 +37505,58 @@ fn work_spot_split_offset(
                 && (cs.freq_mhz() - freq_mhz).abs() < 0.05
         })
         .collect();
-    let off = |cs: &tempo_net::cluster::ClusterSpot| (cs.freq_khz - freq_mhz * 1000.0).abs();
-    let clicked = near
+    clicked_spot(spots, &call, freq_mhz, now)
         .iter()
-        .filter(|cs| cs.dx_call.eq_ignore_ascii_case(&call))
-        .filter(|cs| off(cs) <= tempo_net::cluster::MERGE_KHZ)
-        .min_by(|a, b| off(a).total_cmp(&off(b)));
-    clicked
-        .into_iter()
         .chain(&near)
         .find_map(|cs| cs.split_offset_khz())
+}
+
+/// The spot a Work was clicked on: this very call's nearest to `freq_mhz`, as near as one row reaches.
+fn clicked_spot(
+    spots: &tempo_net::cluster::SpotBuffer,
+    call: &str,
+    freq_mhz: f64,
+    now: std::time::Instant,
+) -> Option<tempo_net::cluster::ClusterSpot> {
+    let off = |cs: &tempo_net::cluster::ClusterSpot| (cs.freq_khz - freq_mhz * 1000.0).abs();
+    spots
+        .recent_within(now, std::time::Duration::from_secs(1800))
+        .into_iter()
+        .rev() // newest first
+        .filter(|cs| cs.dx_call.eq_ignore_ascii_case(call))
+        .filter(|cs| off(cs) <= tempo_net::cluster::MERGE_KHZ)
+        .min_by(|a, b| off(a).total_cmp(&off(b)))
+}
+
+/// The class of the mode a click on this spot opens: the skimmer's own word where it has one, else the band
+/// plan's for its frequency.
+fn spot_click_class(cs: &tempo_net::cluster::ClusterSpot) -> propagation::ModeClass {
+    match cs.click_mode() {
+        Some("CW") => propagation::ModeClass::Cw,
+        Some(_) => propagation::ModeClass::Digital,
+        None => propagation::classify_spot_mode(cs.freq_mhz(), &cs.dx_call),
+    }
+}
+
+/// Put the skimmer's mode word on each map dot whose frequency is that skimmer's spot's.
+fn name_skimmed_map_spots(
+    dots: &mut [propagation::MapSpot],
+    spots: &SharedSpots,
+    window: std::time::Duration,
+) {
+    let Ok(buf) = spots.lock() else { return };
+    let words: std::collections::HashMap<(String, u64), &str> = buf
+        .recent_within(std::time::Instant::now(), window)
+        .iter()
+        .filter_map(|cs| {
+            let at = (cs.dx_call.to_uppercase(), cs.freq_mhz().to_bits());
+            Some((at, cs.click_mode()?))
+        })
+        .collect();
+    for dot in dots {
+        let at = dot.freq_mhz.map(|f| (dot.call.clone(), f.to_bits()));
+        dot.skimmed = at.and_then(|at| words.get(&at)).map(|m| m.to_string());
+    }
 }
 
 /// [`send_cw`]'s answer: the snapshot, and whether the message was taken, so the CW screen keeps
@@ -41058,9 +41130,9 @@ fn read_spots_with(
             let licensed = tempo_app::privileges::tx_allowed(
                 class,
                 freq,
-                match mode_label {
-                    "Phone" => OperatingMode::Phone,
-                    "CW" => OperatingMode::Cw,
+                match spot_click_class(&cs) {
+                    propagation::ModeClass::Phone => OperatingMode::Phone,
+                    propagation::ModeClass::Cw => OperatingMode::Cw,
                     _ => OperatingMode::Digital,
                 },
             );
@@ -41264,7 +41336,7 @@ fn cluster_spot_heards(
             };
             voices = ordered;
         }
-        let class = propagation::classify_spot_mode(freq, &cs.dx_call);
+        let class = spot_click_class(cs);
         // PRIVILEGE GATE (operator 2026-07-22, "LU6HL on 7.140 shouldn't show"): a station
         // on a frequency the operator may not TRANSMIT to is not a need — the Needed board is
         // a "work these" list, and 7.140 SSB sits in the Extra-only 40 m phone segment a
@@ -41295,20 +41367,11 @@ fn cluster_spot_heards(
             out.push(propagation::Heard {
                 call: cs.dx_call.to_ascii_uppercase(),
                 band: band.label().to_string(),
-                // UPGRADE the display/routing label from the RBN skimmer wire's structured
-                // mode token (RTTY/FT8/FT4) so the board designates the SPECIFIC digital
-                // mode, not just "Digital" — the machine-generated wire's leading token,
-                // trusted like the OTA feed. Guard on the Digital class so a mistokened wire
-                // can never RECLASSIFY across classes (the anti-comment doctrine, 21.074-CW
-                // bug); everything else keeps its frequency-derived class label.
-                mode: match cs.skimmer_mode() {
-                    Some(m @ ("RTTY" | "FT8" | "FT4"))
-                        if class == propagation::ModeClass::Digital =>
-                    {
-                        m.to_string()
-                    }
-                    _ => class.label().to_string(),
-                },
+                // The skimmer's own mode word, which a program wrote and the row's click goes by
+                // (`click_mode`): trusted like the OTA feed's, also where the band plan would say
+                // another class (#823). A HUMAN's comment never names a mode (the 21.074-CW bug);
+                // without a skimmer's word the row keeps its frequency's class.
+                mode: cs.click_mode().unwrap_or(class.label()).to_string(),
                 freq_mhz: Some(freq),
                 // The spot's REAL receive time — stamping poll-time made
                 // every cluster row read "just now" forever.

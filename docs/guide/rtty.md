@@ -505,8 +505,10 @@ receiver that the mark is on the frequency shown and the space below it.
 
 ### Land here from the Needed board
 
-Click an RTTY row on the [Needed board](needed-dx.md) and Nexus QSYs to the
-spot's exact frequency and opens this cockpit. Unlike CW and Phone it does not
+Click an RTTY row on the [Needed board](needed-dx.md), or a skimmer's RTTY spot on the
+[Spots](spots.md) board, a band map or the map, and Nexus opens this cockpit with the
+station's mark on your mark tone: with FSK the dial is the spot's frequency, with AFSK it
+stands off by the tone, as it does when you pick an RTTY channel. Unlike CW and Phone it does not
 pre-fill a callsign — double-click it in the transcript, or type it into **Their call…**.
 If the RTTY section is switched off, the click still QSYs the rig to the
 spot so you can work it from wherever you are.
