@@ -430,6 +430,7 @@ impl AppState {
                 atu_failed: None,
                 decode_depth: 3,
                 msk144_ftol_hz: 50,
+                eme_decode: None,
                 qso_recording: false,
                 cat_ok: None,
                 cat_detail: String::new(),

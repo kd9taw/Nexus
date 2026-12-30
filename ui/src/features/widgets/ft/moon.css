@@ -1,0 +1,71 @@
+/* THE MOON PANEL'S LINES (MoonPanel.tsx, which imports this sheet). The height of each line, and so of the panel, is
+   structural and lives in cockpit-panes.css (THE MOON PANEL); here only how a line is laid out and coloured. */
+/* The panes' own head, as the decode windows have theirs: level with the lines under it. */
+.moon-panel > .panel-header {
+  flex-wrap: nowrap;
+  padding: 0 0 4px;
+}
+.moon-line {
+  display: flex;
+  align-items: center;
+  column-gap: 10px;
+  min-width: 0;
+  white-space: nowrap;
+}
+.moon-fig {
+  flex: 0 0 auto;
+}
+/* Large text in a narrow column: the last figure's NAME gives way (its tooltip says it), never its value or unit. */
+.moon-line > .moon-fig:last-child {
+  display: flex;
+  align-items: baseline;
+  column-gap: 0.3em;
+  flex-shrink: 1;
+  min-width: 0;
+}
+.moon-line > .moon-fig:last-child > .moon-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.moon-name {
+  color: var(--text-dim);
+}
+.moon-note,
+.moon-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.moon-note {
+  margin-left: auto;
+  color: var(--text-dim);
+}
+.moon-two {
+  margin: 0;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--text-dim);
+}
+.moon-state {
+  color: var(--text);
+}
+.moon-block {
+  border-top: 1px solid var(--border-soft);
+}
+.moon-methods {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 10px;
+}
+.moon-method {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.moon-method input {
+  margin: 0;
+}

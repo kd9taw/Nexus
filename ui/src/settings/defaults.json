@@ -282,7 +282,9 @@
   "js8TxDelayMs": 200,
   "js8TxOffsetWhileSending": false,
   "js8WordSuggestions": true,
+  "jt65FtolHz": 50,
   "jt65Submode": 0,
+  "jt65Sync": 0,
   "jtdxCustom": {
     "candThin": 100,
     "cycles": 2,
@@ -418,6 +420,7 @@
   "pskreporter": true,
   "pttMethod": "vox",
   "pttSerialPort": "",
+  "q65FtolHz": 50,
   "q65PeriodS": 60,
   "q65Submode": 0,
   "qrzAutoSync": false,

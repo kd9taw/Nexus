@@ -6915,6 +6915,21 @@ export async function setMsk144Ftol(hz: number): Promise<AppSnapshot> {
   return invoke<AppSnapshot>('set_msk144_ftol', { hz })
 }
 
+/** JT65's and Q65's own controls (More, on the FT screen): F Tol in WSJT-X's values, JT65's Sync
+ *  threshold (-1 to 10), and the submode Settings edits, 0 for A. Narrow writes: a contact in progress
+ *  goes on. They key nothing; the next over is sent in the submode picked. */
+export async function setEmeFtol(tier: EmeTier, hz: number): Promise<AppSnapshot> {
+  return invoke<AppSnapshot>('set_eme_ftol', { tier, hz })
+}
+export async function setJt65Sync(sync: number): Promise<AppSnapshot> {
+  return invoke<AppSnapshot>('set_jt65_sync', { sync })
+}
+export async function setEmeSubmode(tier: EmeTier, submode: number): Promise<AppSnapshot> {
+  return invoke<AppSnapshot>('set_eme_submode', { tier, submode })
+}
+/** The tiers that have them. */
+export type EmeTier = 'JT65' | 'Q65'
+
 /** One Fast Graph power sample: raw 20 ms RMS, monotonic seq for delta polling. */
 export interface FastPowerSample {
   seq: number

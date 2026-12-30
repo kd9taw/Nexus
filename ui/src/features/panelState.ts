@@ -1151,6 +1151,10 @@ export const OPERATE_PANEL_IDS = [
   // Resend; its End contact is the dock's Clear, which ends the contact and is NOT a stop control. None hosts a
   // control on Operate's stop-line census, none gates one, and none of their hides ends anything: no note.
   ...GUIDED_PANEL_IDS,
+  // THE MOON (features/widgets/ft/MoonPanel): the moonbounce figures. It reads, sends nothing and hosts no stop control,
+  // and its hide ends nothing: no note. The EME factory board holds it; every other board gains it by a tick, so it
+  // ships hidden (`defaultRemoved`). FT's board frame alone draws it, like the Guided four.
+  'moon',
   'stations',
   'txmeters',
   TX_METERS_PANE_ID,
@@ -1212,7 +1216,7 @@ export const OPERATE_ARRANGE: Readonly<Record<OperateLayout, ArrangeSpec<Operate
 export const OPERATE_PANELS: PanelVocabulary<OperatePanelId> = {
   view: 'operate',
   panelIds: OPERATE_PANEL_IDS,
-  defaultRemoved: ['rfScope', RECENT_PANEL_ID, STATS_PANEL_ID, TX_METERS_PANE_ID, ...GUIDED_PANEL_IDS, ...BOX_IDS],
+  defaultRemoved: ['rfScope', RECENT_PANEL_ID, STATS_PANEL_ID, TX_METERS_PANE_ID, ...GUIDED_PANEL_IDS, 'moon', ...BOX_IDS],
   arrangeBy: OPERATE_ARRANGE,
 }
 

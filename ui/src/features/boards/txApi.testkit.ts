@@ -82,6 +82,7 @@ export const TX_CALLS_REVIEWED: ReadonlyArray<[name: string, why: string]> = [
   ['setActiveRadio', 'puts the station on another radio, dropping the carrier of the one it leaves'],
   ['tciServerDisconnect', 'ends what a connected program keyed, then closes its connection'],
   ['setMsk144Period', 'sets the MSK144 transmit/receive period: when the station transmits'],
+  ['setEmeSubmode', 'sets the JT65 or Q65 submode: the tone spacing the next over is sent in'],
   ['js8SetSpeed', 'sets the JS8 transmit speed, and the slot clock with it'],
   ['js8StoreMessage', 'leaves a message this station sends when its addressee asks'],
   ['setCwWpm', 'sets the speed the CW keyer sends at'],
