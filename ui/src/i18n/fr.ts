@@ -8930,7 +8930,7 @@ export const FR: PartialCatalog = {
   "settings.fieldDay.section.invalid": "« {{section}} » n'est pas une section ARRL/RAC connue — choisissez-en une dans la liste.",
   "settings.fieldDay.section.retired": "« {{section}} » ({{name}}) n'est plus une section ARRL/RAC — elle a été remplacée par {{successors}}. Choisissez celle depuis laquelle vous opérez.",
   "settings.fieldDay.section.label": "Section ARRL",
-  "settings.fst4.hint": "<b>FST4</b> est le mode QSO ; <b>FST4W</b> est le mode balise façon WSPR — le choix se fait sur le sélecteur de tier. Nexus décode les deux et n'émet ni l'un ni l'autre. Les indicatifs hachés FST4W s'affichent en <code><...></code> : en amont, la table de correspondance se remplit depuis un fichier que cette version n'embarque pas.",
+  "settings.fst4.hint": "<b>FST4</b> est le mode QSO ; <b>FST4W</b> est le mode balise façon WSPR — le choix se fait sur le sélecteur de tier. Nexus reçoit et émet les deux. Les indicatifs hachés FST4W s'affichent en <code><...></code> : en amont, la table de correspondance se remplit depuis un fichier que cette version n'embarque pas.",
   "settings.fst4.legend": "FST4 (QSO) / FST4W (balise)",
   "settings.fst4.period.deepest": "1800 s — le plus profond",
   "settings.fst4.period.hint": "Commune aux deux tiers. Des périodes plus longues entendent des signaux plus faibles, au prix de moins d'échanges par heure. Les balises FST4W tournent en 120/300/900/1800 s ; le trafic QSO FST4 se fait plutôt en 15–60 s. Les deux stations (ou la balise que vous cherchez) doivent utiliser la même période.",

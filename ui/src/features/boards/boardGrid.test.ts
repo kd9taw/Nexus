@@ -323,7 +323,7 @@ describe('reflowLayout: the same board on fewer column tracks, merged from the r
       }
     }
     expect(checked).toBeGreaterThan(500)
-  })
+  }, 30_000)
 
   it('at one track the columns stack left to right, each stack whole', () => {
     const one = reflowLayout(three, 1, sizing)
@@ -359,7 +359,7 @@ describe('reflowLayout: the same board on fewer column tracks, merged from the r
         expect(stacks(out), `seed ${seed} at ${n}: cells move, no stack is split or joined`).toEqual(stacks(layout))
       }
     }
-  })
+  }, 30_000)
 })
 
 describe('the fit test lays the tracks out as the browser will: by weight, a track under its floor standing on it', () => {

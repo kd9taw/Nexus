@@ -7613,7 +7613,7 @@ export const DE: PartialCatalog = {
   "settings.fst4.period.shortestBeacon": "120 s — kürzestes FST4W-Bakenintervall",
   "settings.fst4.period.deepest": "1800 s — am tiefsten",
   "settings.fst4.period.hint": "Gilt für beide Stufen. Längere Perioden hören schwächere Signale, dafür bei weniger Durchgängen pro Stunde. FST4W-Baken laufen mit 120/300/900/1800 s; FST4-QSOs meist mit 15–60 s. Beide Stationen (bzw. die Bake, auf die Sie hören) müssen auf derselben Periode stehen.",
-  "settings.fst4.hint": "<b>FST4</b> ist die QSO-Betriebsart, <b>FST4W</b> die WSPR-artige Bakenbetriebsart — die Auswahl erfolgt über die Stufenwahl. Nexus dekodiert beide und sendet keine von beiden. Gehashte FST4W-Rufzeichen erscheinen als <code><...></code>: Die zugehörige Tabelle stammt im Original aus einer Datei, die dieser Build nicht mitbringt.",
+  "settings.fst4.hint": "<b>FST4</b> ist die QSO-Betriebsart, <b>FST4W</b> die WSPR-artige Bakenbetriebsart — die Auswahl erfolgt über die Stufenwahl. Nexus empfängt und sendet beide. Gehashte FST4W-Rufzeichen erscheinen als <code><...></code>: Die zugehörige Tabelle stammt im Original aus einer Datei, die dieser Build nicht mitbringt.",
   "settings.q65.legend": "Q65 — EME / Scatter auf VHF+",
   "settings.q65.period.label": "T/R-Periode",
   "settings.q65.period.tropo": "15 s — Troposcatter",

@@ -6911,7 +6911,7 @@ export const JA: PartialCatalog = {
   "settings.fst4.period.shortestBeacon": "120 s — FST4Wビーコンの最短インターバル",
   "settings.fst4.period.deepest": "1800 s — 最深",
   "settings.fst4.period.hint": "両ティア共通の設定です。周期が長いほど弱い信号まで聞こえますが、1時間あたりの交信数は減ります。FST4Wビーコンは120/300/900/1800 s、FST4のQSOは通常15–60 sです。周期は相手局（または受信したいビーコン）と一致させてください。",
-  "settings.fst4.hint": "<b>FST4</b>はQSOモード、<b>FST4W</b>はWSPR型のビーコンモードです — どちらを使うかはティアセレクターで選びます。Nexusは両方をデコードしますが、どちらも送信はしません。なおFST4Wのハッシュ化コールサインは<code><...></code>と表示されます。参照テーブルの元データがこのビルドには含まれていないためです。",
+  "settings.fst4.hint": "<b>FST4</b>はQSOモード、<b>FST4W</b>はWSPR型のビーコンモードです — どちらを使うかはティアセレクターで選びます。Nexusは両方を受信・送信できます。なおFST4Wのハッシュ化コールサインは<code><...></code>と表示されます。参照テーブルの元データがこのビルドには含まれていないためです。",
   "settings.q65.legend": "Q65 — EME / VHF+スキャッター",
   "settings.q65.period.label": "T/R周期",
   "settings.q65.period.tropo": "15 s — 対流圏散乱",
