@@ -346,6 +346,37 @@ pub fn sstv_band_plan() -> Vec<BandChannel> {
     ]
 }
 
+/// What is known of a channel of FreeDV's list in the country of a station.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FreedvChannelThere {
+    /// Its signal is inside the band.
+    Inside,
+    /// Its signal is outside the band in the whole region.
+    Outside,
+    /// Some countries allow it and others do not.
+    DependsOnTheCountry,
+}
+
+/// Where the channel at `mhz` of [`freedv_band_plan`] stands for a station outside the US, by its
+/// continent (`EU`, `AF`, `AS`, …; `None`: not known). The list's notes say why. Europe and Africa are
+/// IARU Region 1; Asia is in two regions, so there it depends on the country.
+pub fn freedv_channel_there(mhz: f64, continent: Option<&str>) -> FreedvChannelThere {
+    use FreedvChannelThere::*;
+    let region_1 = match continent {
+        Some("EU" | "AF") => Some(true),
+        Some("NA" | "SA" | "OC") => Some(false),
+        _ => None,
+    };
+    match (band_for_dial(mhz), region_1) {
+        // Above the worldwide segment, in every region.
+        (Some("60m"), _) => DependsOnTheCountry,
+        (Some("80m"), Some(true)) if mhz >= 3.8 => Outside,
+        (Some("80m"), None) if mhz >= 3.8 => DependsOnTheCountry,
+        (Some("160m"), Some(true) | None) if mhz > 1.85 => DependsOnTheCountry,
+        _ => Inside,
+    }
+}
+
 /// **FreeDV's channels** — where FreeDV stations are: the frequencies FreeDV's own app lists as
 /// its default reporting frequencies (freedv-gui, read as data; nothing of its code is here),
 /// 160 m to 10 m. The list is FreeDV 3's, and every row is USB: FreeDV 3 is USB on every band.
@@ -372,6 +403,8 @@ pub fn sstv_band_plan() -> Vec<BandChannel> {
 ///
 /// 14.236 is FreeDV's 20 m centre and also the second SSTV overflow; [`sstv_band_plan`]'s note on
 /// that channel says whose frequency it is.
+///
+/// The band menu lists these while RADEV2 is Phone's mode ([`crate::freedv_native::FreedvChannelDto`]).
 pub fn freedv_band_plan(us_station: bool) -> Vec<BandChannel> {
     let n = "a FreeDV channel (FreeDV's own frequency list)";
     let extra =
@@ -1932,6 +1965,23 @@ mod tests {
                 _ => c.note.contains("above the worldwide 60 m band"),
             };
             assert!(says, "{} is outside {out:?}: {}", c.dial_mhz, c.note);
+            // What the band menu goes by: a channel outside a region is never plainly allowed there.
+            for (region, continent) in [(1, "EU"), (1, "AF"), (2, "SA"), (3, "OC")] {
+                let there = freedv_channel_there(c.dial_mhz, Some(continent));
+                assert_eq!(
+                    there == FreedvChannelThere::Inside,
+                    !out.contains(&region),
+                    "{} in {continent}",
+                    c.dial_mhz
+                );
+                let locked = c.dial_mhz == 3.800 && region == 1;
+                assert_eq!(there == FreedvChannelThere::Outside, locked);
+            }
+            for continent in [Some("AS"), None] {
+                let there = freedv_channel_there(c.dial_mhz, continent);
+                assert_ne!(there, FreedvChannelThere::Outside);
+                assert_eq!(there == FreedvChannelThere::Inside, out.is_empty());
+            }
             if !out.is_empty() {
                 outside.push((c.dial_mhz, out));
             }

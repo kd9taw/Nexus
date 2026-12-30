@@ -271,8 +271,8 @@ describe('the mode button, the tag and the scope', () => {
 
   it('the pane is named RADEV2 and says that it only receives, its tab and ⊞ entry RADEV2; the log keeps FREEDV', () => {
     render(<Live framed native={{}} />)
-    expect(pane()!.getAttribute('aria-label')).toBe('RADEV2 · FreeDV, receive only')
-    expect([...pane()!.querySelectorAll('.pane-title > span')].map((e) => e.textContent)).toEqual(['RADEV2', '· FreeDV, receive only'])
+    expect(pane()!.getAttribute('aria-label')).toBe('RADEV2 · digital voice, receive only')
+    expect([...pane()!.querySelectorAll('.pane-title > span')].map((e) => e.textContent)).toEqual(['RADEV2', '· digital voice, receive only'])
     expect(within(openMenu()).getByRole('checkbox', { name: 'RADEV2' })).toBeTruthy()
     expect(document.querySelector('.radio-vfo-tag')!.textContent).toBe('RADEV2')
     expect(log()).toBe('|FREEDV')
@@ -310,7 +310,7 @@ describe('the mode button, the tag and the scope', () => {
 
   it('the button promises to receive, and no microphone', () => {
     render(<Live native={{ selected: false }} />)
-    expect(modeButton('RADEV2').title).toBe('RADEV2, FreeDV digital voice: receive only, upper sideband on every band')
+    expect(modeButton('RADEV2').title).toBe('RADEV2 digital voice: receive only, upper sideband on every band')
   })
 
   it('in a build without FreeDV the button is gray and says why', () => {

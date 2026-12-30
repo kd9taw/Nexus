@@ -7840,8 +7840,9 @@ export interface FreedvNative {
   shortOverUnix: number | null
   /** Why FreeDV cannot transmit now. `notYet`: this Nexus only receives it. */
   refusal: 'notYet' | 'licence' | 'txOff' | 'noCall' | 'notRunning' | 'noMic' | null
-  /** The FreeDV channels of the band the dial is on. `allowed`: the licence covers the channel. */
-  channels: { mhz: number; allowed: boolean }[]
+  /** The channels of FreeDV's list on every band, while this is the mode. `locked`: why it cannot be picked; `check`:
+   *  some countries do not allow it, and Nexus does not know whether the station's does. */
+  channels: { band: string; mhz: number; locked: 'license' | 'country' | null; check: boolean }[]
 }
 
 /** One call FreeDV inside Nexus heard this session. */

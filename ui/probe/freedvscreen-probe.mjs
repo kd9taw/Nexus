@@ -170,8 +170,8 @@ const HELD = `(() => {
   out.over = ['.ph-ptt', '.op-btn.stop', '.op-btn.tune'].filter((s) => { const p = document.querySelector('main.board-frame ' + s).getBoundingClientRect(); return Math.min(p.right, q.right) > Math.max(p.left, q.left) && Math.min(p.bottom, q.bottom) > Math.max(p.top, q.top) })
   return out
 })()`
-/** A state as a station answers it that only receives RADEV2 and names no channels. */
-const today = (name, over = {}) => native(name, { refusal: 'notYet', channels: [], ...over })
+/** A state as a station answers it that only receives RADEV2. It names the channels while RADEV2 is the mode. */
+const today = (name, over = {}) => native(name, { refusal: 'notYet', ...(over.selected === false && { channels: [] }), ...over })
 /** The states such a station can be in. */
 const RECEIVING = Object.keys(STATES).filter((n) => !/transmitting|over|refused|microphone/.test(n) || n === 'over ended')
 
@@ -258,6 +258,15 @@ try {
       check(m && m.status && m.signal && !/CUT/.test(m.title) && m.cut.length === 0 && m.over.length === 0, `${locale}: a call heard`, JSON.stringify(m))
       await p.close()
     }), 3)
+
+    console.log('(d) on 80 m, the band with the most channels, every language')
+    await pool(LOCALES.flatMap((locale) => ['normal', 'larger'].map((text) => async () => {
+      const p = await open(FLOOR, { freedv: today('call heard'), radio: { dialMhz: 3.64, band: '80m' }, locale, text })
+      const m = await app.settle(p, PANE)
+      const n = await p.evaluate(`document.querySelectorAll('.fdv-chans button').length`)
+      check(n === 5 && m.status && m.cut.length === 0 && m.over.length === 0 && !m.wide, `${locale} text ${text}: ${n} channels`, JSON.stringify(m))
+      await p.close()
+    })), 3)
 
     console.log('(d) the radio itself keyed, every language')
     await pool(LOCALES.flatMap((locale) => ['normal', 'larger'].map((text) => async () => {

@@ -13310,6 +13310,19 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
 .band-menu-item[data-highlighted] .band-menu-cond {
   color: inherit;
 }
+/* A channel under its band, set in. Its words are what a locked row has to say, so they do not fade with it. */
+.band-menu-channel {
+  padding-left: calc(var(--space-4) + var(--space-2));
+  font-weight: 500;
+}
+.band-menu-words {
+  font-family: var(--font-sans);
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+.band-menu-item[data-highlighted] .band-menu-words {
+  color: inherit;
+}
 .tx-lock {
   padding: 2px var(--space-2);
   font-size: calc(10px * var(--text-scale));

@@ -9,6 +9,19 @@ export const HEARD = (now: number): FreedvNativeHeard[] => [
   { call: 'W7XYZ', snrDb: 12, lastUnix: now - 1900, times: 9, uncertain: false, frequencyHz: 14_236_000 },
 ]
 
+type Channel = FreedvNative['channels'][number]
+/** The channels as the station names them, FreeDV's list whole, for one of two operators: a General in the US, and one
+ *  in Germany whose license Nexus does not know. */
+export const channelsOf = (who: 'General' | 'German'): Channel[] => {
+  const us = who === 'General'
+  const all: [string, number[]][] = [
+    ['160m', [1.867]], ['80m', [3.622, 3.64, 3.69, 3.694, 3.8]], ['60m', us ? [5.4035] : [5.4035, 5.3685]], ['40m', [7.174, 7.194]],
+    ['20m', [14.236, 14.24]], ['17m', [18.118]], ['15m', [21.313]], ['12m', [24.933]], ['10m', [28.33, 28.72]],
+  ]
+  const lock = (band: string, mhz: number) => (us ? (band === '80m' || mhz === 7.174 ? 'license' : null) : mhz === 3.8 ? 'country' : null)
+  return all.flatMap(([band, dials]) => dials.map((mhz) => ({ band, mhz, locked: lock(band, mhz), check: !us && (band === '160m' || band === '60m') })))
+}
+
 /** FreeDV is the mode, its program runs and no signal is there. */
 export const idleFreedv = (now: number): FreedvNative => ({
   selected: true,
@@ -37,10 +50,7 @@ export const idleFreedv = (now: number): FreedvNative => ({
   callSent: false,
   shortOverUnix: null,
   refusal: null,
-  channels: [
-    { mhz: 14.236, allowed: true },
-    { mhz: 14.24, allowed: true },
-  ],
+  channels: channelsOf('General'),
 })
 
 const sync = { inSync: true, squelchOpen: true, snrDb: 8, offsetHz: -35 } as const

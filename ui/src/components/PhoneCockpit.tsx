@@ -39,6 +39,7 @@ import { TxAlarmBanner, useTxAlarmUp } from './TxAlarmBanner'
 import { CockpitPaneFrame } from './panes/CockpitPaneFrame'
 import { FreedvPane } from './FreedvPane'
 import { FreedvNativePane, refusalWords } from './FreedvNativePane'
+import { bandMenuChannels } from '../features/radev2Channels'
 import { FREEDV_BAND, RADEV2, freedvStatus, useFreedvPaneClosed, type FreedvActions } from '../features/freedvNative'
 import { RegionColumnSeams } from './panes/RegionColumnSeams'
 import { LeftSide } from './panes/LeftSide'
@@ -1673,6 +1674,11 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
       .then((s) => s && onSnap?.(s))
       .catch(showWhenDriving)
   }
+  const canTuneFreedv = catOk && !snap.radio.txBusyReason && !snap.radio.transmitting
+  // They stand in the band menu too, under their bands, while RADEV2 is the mode.
+  const menuChannels = freedvOn && freedvNative
+    ? (band: string) => bandMenuChannels(freedvNative, band, snap.radio.dialMhz, canTuneFreedv, tuneFreedv)
+    : undefined
 
   // QSO recording (audio bridge): a session-level toggle driven by the snapshot (so the REC
   // badge survives nav + multi-window). Apply the returned snapshot immediately (no ~300 ms
@@ -2688,7 +2694,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
             native={freedvNative}
             mycall={snap.mycall}
             dialMhz={snap.radio.dialMhz}
-            canTune={catOk && !snap.radio.txBusyReason && !snap.radio.transmitting}
+            canTune={canTuneFreedv}
             radioKeyed={radioKeyed}
             onTune={tuneFreedv}
             onPickCall={(call) => setFreedvWork({ call, ts: Date.now() })}
@@ -3925,7 +3931,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
         snap={snap}
         onSnap={onSnap}
         modeIndicator={modePickEl}
-        bandControl={<BandPicker snap={snap} mode="phone" onSnap={onSnap} onOpenSatellite={onOpenSatellite} />}
+        bandControl={<BandPicker snap={snap} mode="phone" onSnap={onSnap} onOpenSatellite={onOpenSatellite} channels={menuChannels} />}
         onCommitDial={commitDial}
         actions={
           host && panels ? (
@@ -4055,7 +4061,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
       tags={
         <>
           <span className={`radio-vfo-state${onAir ? ' tx' : ''}`}>{onAir ? TX : RX}</span>
-          <BandPicker snap={snap} mode="phone" onSnap={onSnap} onOpenSatellite={onOpenSatellite} />
+          <BandPicker snap={snap} mode="phone" onSnap={onSnap} onOpenSatellite={onOpenSatellite} channels={menuChannels} />
           <span className="radio-vfo-tag">{freedvOn ? RADEV2 : observedMode}</span>
           {stateCell}
         </>
@@ -4501,7 +4507,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   const inDrawer = (id: string, pane: ReactNode): readonly [string, ReactNode] => [id, storedBoard != null && boardHas(storedBoard, id) ? null : pane]
   const radioHeadPane = headLineOn && (
     <RadioHeadLine
-      band={<BandPicker snap={snap} mode="phone" onSnap={onSnap} onOpenSatellite={onOpenSatellite} />}
+      band={<BandPicker snap={snap} mode="phone" onSnap={onSnap} onOpenSatellite={onOpenSatellite} channels={menuChannels} />}
       mode={
         <select
           className="theme-chip radio-head-modepick"

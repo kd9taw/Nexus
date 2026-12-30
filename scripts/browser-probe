@@ -751,8 +751,9 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         edge, inside the window, scrolling to the ticked band where it is too long (above
                         its button, with all the height there, where two rows do not fit below); one Esc
                         closes it and stops, and Stop TX is there again; a press on a heading closes it;
-                        no scroll bar, and no press anywhere on the list leaves it open
-                        (ui/probe/bandmenu-probe.mjs)
+                        no scroll bar, and no press anywhere on the list leaves it open; the same with
+                        RADEV2's channels under Phone's bands, whole in every language, the locked ones
+                        dead (ui/probe/bandmenu-probe.mjs)
   --desktop settings    Settings in the real app: every registry section, picked from the panel's
                         search, lands in view on its tab; every screen's gear names where it goes
                         and lands there; no tab scrolls sideways at 1366, 1920 and 3440 px; the

@@ -12,8 +12,9 @@
 //! what is really set. Any other pick of a mode ends it, and so does a tune to where the radio is
 //! put in FM. A change of band or radio does not.
 
-use super::{Engine, TxOwner};
-use crate::freedv_native::FreedvTxRefusal;
+use super::{DialResidency, Engine, TxOwner};
+use crate::bandplan::{freedv_band_plan, freedv_channel_there, is_us_callsign, FreedvChannelThere};
+use crate::freedv_native::{FreedvChannelDto, FreedvChannelLock, FreedvTxRefusal};
 use crate::settings::OperatingMode;
 
 /// The squelch may be set between these, in dB.
@@ -36,6 +37,7 @@ impl Engine {
             self.fm_channel = false;
             self.fm_channel_kept = false;
             self.freedv_native.select(true);
+            self.dial_is_radev2s_and_phones();
             self.end_keys_for_freedv();
             self.freedv_tick();
         } else {
@@ -132,6 +134,84 @@ impl Engine {
         });
     }
 
+    /// RADEV2 is the mode of section `om`: Phone's, while it is picked.
+    pub(super) fn radev2_in(&self, om: OperatingMode) -> bool {
+        om == OperatingMode::Phone && self.freedv_native.selected()
+    }
+
+    /// The license covers an upper-sideband voice signal on `mhz`, by the transmit gate's own answer.
+    /// A Novice and a Technician are held to analog voice on 10 m.
+    pub(super) fn radev2_licensed(&self, mhz: f64) -> bool {
+        self.emission_allowed(OperatingMode::Phone, mhz, "USB")
+            && self.phone_emission_allowed(mhz, "USB")
+            && !crate::privileges::cw_and_ssb_voice_only(self.settings.license_class, mhz)
+    }
+
+    /// The channels of FreeDV's list for this station, each with why it cannot be picked. None while
+    /// RADEV2 is not the mode.
+    pub(super) fn radev2_channels(&self) -> Vec<FreedvChannelDto> {
+        if !self.freedv_native.selected() {
+            return Vec::new();
+        }
+        let call = &self.settings.mycall;
+        let us = is_us_callsign(call);
+        let continent = tempo_core::contest::resolve_call(call).map(|c| c.continent);
+        let there = |mhz| match us {
+            // The list for a US station is the US's own, and the license says the rest.
+            true => FreedvChannelThere::Inside,
+            false => freedv_channel_there(mhz, continent),
+        };
+        let row = |c: crate::bandplan::BandChannel| {
+            let there = there(c.dial_mhz);
+            FreedvChannelDto {
+                band: crate::bandplan::canonical_band(&c.band),
+                mhz: c.dial_mhz,
+                locked: if there == FreedvChannelThere::Outside {
+                    Some(FreedvChannelLock::Country)
+                } else {
+                    (!self.radev2_licensed(c.dial_mhz)).then_some(FreedvChannelLock::License)
+                },
+                check: there == FreedvChannelThere::DependsOnTheCountry,
+            }
+        };
+        freedv_band_plan(us).into_iter().map(row).collect()
+    }
+
+    /// Where RADEV2 goes on `band` with no dial of its own remembered there: the first channel that
+    /// the station may use for certain. `None`: there is none, and it goes where Phone goes.
+    pub(super) fn radev2_home(&self, band: &str) -> Option<(f64, String)> {
+        self.radev2_channels()
+            .into_iter()
+            .find(|c| c.band == band && c.locked.is_none() && !c.check)
+            .map(|c| (c.mhz, "USB".to_string()))
+    }
+
+    /// RADEV2 has been picked or left, and the radio stays on the dial: it is remembered for both.
+    pub(super) fn dial_is_radev2s_and_phones(&mut self) {
+        let radev2 = self.freedv_native.selected();
+        let other = |r: &mut DialResidency| r.mode == OperatingMode::Phone && r.radev2 != radev2;
+        if let Some(r) = self.dial_residency.take_if(other) {
+            let now = DialResidency {
+                band: r.band.clone(),
+                sideband: r.sideband.clone(),
+                radev2,
+                ..r
+            };
+            self.dial_residency = Some(r);
+            self.bank_dial_memory();
+            self.dial_residency = Some(now);
+        }
+    }
+
+    /// The dial has just gone to what is worked in its own mode (a spot, an SSTV channel): the pick
+    /// for Phone ends, RADEV2 with it, and the dial is not RADEV2's.
+    pub(super) fn worked_in_its_own_mode(&mut self) {
+        self.drop_phone_mode_pick();
+        if let Some(r) = self.dial_residency.as_mut() {
+            r.radev2 = false;
+        }
+    }
+
     /// The threads an adaptive decoder may use beside FreeDV's modem, which takes one of them.
     pub(super) fn share_beside_freedv(&self) -> Option<u32> {
         use crate::adaptive::{budgets, shares, Claim, CoresFree};
@@ -153,7 +233,7 @@ impl Engine {
 mod tests {
     use super::*;
     use crate::freedv_native::{FreedvHelper, FreedvNativeDto};
-    use crate::settings::Settings;
+    use crate::settings::{LicenseClass, Settings};
 
     /// On the Phone screen at `mhz`, with a receiver to offer.
     fn on_phone(mhz: f64, band: &str) -> Engine {
@@ -278,6 +358,228 @@ mod tests {
         assert!(e.freedv_native.take_start_again());
         assert!(!e.freedv_native.take_start_again(), "once");
         assert_eq!(shown(&e).speaker_on, e.settings().monitor_enabled);
+    }
+
+    /// The band menu's list: FreeDV's own, each channel under its band, and locked exactly where the
+    /// transmit gate refuses the license an upper-sideband voice signal.
+    #[test]
+    fn the_channels_are_the_plans_and_one_the_license_refuses_is_locked() {
+        use LicenseClass::*;
+        let mut e = on_phone(14.2, "20m");
+        assert!(shown(&e).channels.is_empty(), "RADEV2 is not the mode");
+        e.select_freedv(true);
+        let below_3700 = [3.622, 3.640, 3.690, 3.694];
+        let general = [3.622, 3.640, 3.690, 3.694, 3.800, 7.174];
+        for (class, refused) in [
+            (Extra, &[][..]),
+            (Advanced, &below_3700[..]),
+            (General, &general[..]),
+            (Open, &[][..]),
+        ] {
+            e.settings.license_class = class;
+            let list = shown(&e).channels;
+            let plan: Vec<(String, f64)> = freedv_band_plan(true)
+                .into_iter()
+                .map(|c| (crate::bandplan::canonical_band(&c.band), c.dial_mhz))
+                .collect();
+            let got: Vec<(String, f64)> = list.iter().map(|c| (c.band.clone(), c.mhz)).collect();
+            assert_eq!(got, plan, "{class:?}");
+            for c in &list {
+                assert_eq!(crate::bandplan::band_for_dial(c.mhz), Some(&*c.band));
+                let locked = refused
+                    .contains(&c.mhz)
+                    .then_some(FreedvChannelLock::License);
+                assert_eq!(c.locked, locked, "{class:?} {}", c.mhz);
+                assert!(!c.check, "a US station's list is the US's own");
+                let mut gate = Engine::with_settings(Settings {
+                    operating_mode: OperatingMode::Phone,
+                    band: c.band.clone(),
+                    dial_mhz: c.mhz,
+                    sideband: "USB".into(),
+                    cat_broker_ptt: true,
+                    license_class: class,
+                    ..Settings::default()
+                });
+                gate.set_tx_enabled(true);
+                gate.request_sideband_override(Some("USB"));
+                assert_eq!(
+                    gate.program_may_key(),
+                    locked.is_none(),
+                    "{class:?} {}",
+                    c.mhz
+                );
+            }
+        }
+        // Digital voice is not theirs anywhere on HF, though analog voice is at 28.330.
+        for class in [Technician, Novice] {
+            e.settings.license_class = class;
+            let list = shown(&e).channels;
+            assert!(list
+                .iter()
+                .all(|c| c.locked == Some(FreedvChannelLock::License)));
+        }
+        e.select_freedv(false);
+        assert!(shown(&e).channels.is_empty());
+    }
+
+    /// Outside the US nobody has told Nexus the country's rules: what one country allows and another
+    /// does not is said, and a band pick does not go there.
+    #[test]
+    fn a_channel_that_depends_on_the_country_says_so() {
+        let mut e = on_phone(14.2, "20m");
+        e.settings.mycall = "DL1ABC".into();
+        e.settings.license_class = LicenseClass::Open;
+        e.select_freedv(true);
+        let ask: Vec<f64> = shown(&e)
+            .channels
+            .iter()
+            .filter(|c| c.check)
+            .map(|c| c.mhz)
+            .collect();
+        // No country file is loaded here, so the continent is not known.
+        assert_eq!(ask, [1.867, 3.800, 5.4035, 5.3685]);
+        let phones = |e: &Engine, band: &str| {
+            let rows = e.licensed_band_plan(OperatingMode::Phone);
+            rows.iter().find(|c| c.band == band).unwrap().dial_mhz
+        };
+        for band in ["160m", "60m"] {
+            e.pick_band(band, Some("phone"));
+            assert_eq!(e.settings().dial_mhz, phones(&e, band), "{band}");
+        }
+        e.pick_band("80m", Some("phone"));
+        assert_eq!(e.settings().dial_mhz, 3.622);
+    }
+
+    #[test]
+    fn a_band_pick_goes_to_the_first_channel_the_station_may_use() {
+        let mut e = on_phone(14.2, "20m");
+        e.settings.license_class = LicenseClass::General;
+        let phones: Vec<(String, f64)> = e
+            .licensed_band_plan(OperatingMode::Phone)
+            .into_iter()
+            .map(|c| (c.band, c.dial_mhz))
+            .collect();
+        let first = [
+            ("160m", 1.867),
+            ("60m", 5.4035),
+            ("40m", 7.194),
+            ("20m", 14.236),
+            ("17m", 18.118),
+            ("15m", 21.313),
+            ("12m", 24.933),
+            ("10m", 28.330),
+        ];
+        for radev2 in [false, true] {
+            for (band, mhz) in &phones {
+                let mut e = on_phone(1.0, "");
+                e.settings.license_class = LicenseClass::General;
+                e.select_freedv(radev2);
+                let channel = first.iter().find(|(b, _)| b == band).map(|c| c.1);
+                let goes = channel.filter(|_| radev2).unwrap_or(*mhz);
+                e.pick_band(band, Some("phone"));
+                assert_eq!(e.settings().dial_mhz, goes, "{band}, RADEV2 {radev2}");
+                if channel.is_some() && radev2 {
+                    assert!(e.freedv_native.selected(), "{band}");
+                    assert_eq!(e.rig_mode_effective(), "USB", "{band}");
+                }
+            }
+        }
+        // The same as Phone is entered from another screen while RADEV2 is still its mode.
+        for (radev2, mhz) in [(true, 21.313), (false, 21.275)] {
+            let mut e = on_phone(14.2, "20m");
+            e.settings.license_class = LicenseClass::General;
+            e.select_freedv(radev2);
+            e.set_operating_mode("cw", true);
+            e.pick_band("15m", Some("cw"));
+            e.set_operating_mode("phone", true);
+            assert_eq!(e.settings().dial_mhz, mhz, "RADEV2 {radev2}");
+        }
+    }
+
+    /// RADEV2 comes back to where RADEV2 was, and Phone to where Phone was.
+    #[test]
+    fn radev2_remembers_its_dials_apart_from_phones() {
+        let pick = |e: &mut Engine, band: &str| {
+            e.pick_band(band, Some("phone"));
+            e.settings().dial_mhz
+        };
+        let mut e = on_phone(14.2, "20m");
+        e.select_freedv(true);
+        e.set_frequency(14.24, "20m", "USB");
+        assert_eq!(pick(&mut e, "17m"), 18.118);
+        assert_eq!(pick(&mut e, "20m"), 14.24, "RADEV2's own");
+        // The operator turns the radio's knob: RADEV2's own too. (The link's first word is no turn.)
+        e.observe_rig_freq(14_240_000);
+        e.observe_rig_freq(14_241_000);
+        assert_eq!(pick(&mut e, "17m"), 18.118);
+        assert_eq!(pick(&mut e, "20m"), 14.241);
+        assert_eq!(pick(&mut e, "17m"), 18.118);
+        e.request_sideband_override(Some("USB"));
+        assert_eq!(pick(&mut e, "20m"), 14.2, "Phone's own");
+        assert_eq!(pick(&mut e, "17m"), 18.118, "Phone was picked here");
+        e.select_freedv(true);
+        assert_eq!(pick(&mut e, "20m"), 14.241);
+
+        // Where it was picked is RADEV2's too: another section and back, or the same one again,
+        // does not move the radio.
+        let mut e2 = on_phone(14.2, "20m");
+        e2.select_freedv(true);
+        for section in ["phone", "cw", "phone"] {
+            e2.set_operating_mode(section, true);
+        }
+        assert_eq!(e2.settings().dial_mhz, 14.2);
+        assert_eq!(pick(&mut e2, "17m"), 18.118);
+        assert_eq!(pick(&mut e2, "20m"), 14.2);
+
+        // A license that no longer covers it: the first channel it does.
+        e.set_frequency(7.174, "40m", "USB");
+        assert_eq!(pick(&mut e, "20m"), 14.241);
+        assert_eq!(pick(&mut e, "40m"), 7.174);
+        assert_eq!(pick(&mut e, "20m"), 14.241);
+        e.settings.license_class = LicenseClass::General;
+        assert_eq!(pick(&mut e, "40m"), 7.194);
+    }
+
+    /// A spot and an SSTV channel end RADEV2, and their dial is Phone's.
+    #[test]
+    fn what_ends_radev2_is_not_remembered_as_its_dial() {
+        type Work = fn(&mut Engine);
+        let work: [(f64, Work); 2] = [
+            (14.25, |e| e.work_spot("phone", 14.25, "20m")),
+            (14.23, |e| e.sstv_tune(14.23, "20m", "USB")),
+        ];
+        for (mhz, work) in work {
+            let mut e = on_phone(14.2, "20m");
+            e.select_freedv(true);
+            e.set_frequency(14.24, "20m", "USB");
+            work(&mut e);
+            assert!(!e.freedv_native.selected());
+            e.pick_band("17m", Some("phone"));
+            e.pick_band("20m", Some("phone"));
+            assert_eq!(e.settings().dial_mhz, mhz, "Phone's");
+            e.pick_band("17m", Some("phone"));
+            e.select_freedv(true);
+            e.pick_band("20m", Some("phone"));
+            assert_eq!(e.settings().dial_mhz, 14.24, "RADEV2's");
+        }
+    }
+
+    /// 14.236 is in the SSTV list too. A pick of a channel, there or anywhere, stays in RADEV2.
+    #[test]
+    fn a_pick_of_a_channel_stays_in_radev2() {
+        let sstv = crate::bandplan::sstv_band_plan();
+        assert!(sstv.iter().any(|c| c.dial_mhz == 14.236), "CONTROL");
+        let mut e = on_phone(14.2, "20m");
+        e.select_freedv(true);
+        for c in shown(&e).channels {
+            e.set_frequency(c.mhz, &c.band, "USB");
+            e.freedv_tick();
+            assert!(shown(&e).selected, "{}", c.mhz);
+            assert!(e.freedv_native.want().listen, "{}", c.mhz);
+            assert_eq!(e.rig_mode_effective(), "USB", "{}", c.mhz);
+            assert_eq!(e.settings().operating_mode, OperatingMode::Phone);
+            assert_eq!(e.settings().dial_mhz, c.mhz);
+        }
     }
 
     /// `ui/src/types.ts` reads exactly these.

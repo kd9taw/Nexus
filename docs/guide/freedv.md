@@ -40,6 +40,16 @@ its plain carrier, and Stop TX stops it.
 - **RADEV2 stays on** when you press a band button, change to your other radio, or go to CW or FT8 and
   come back to Phone. It ends when you press another mode button, click a phone spot, or tune to a
   repeater, an FM channel or an SSTV channel.
+- **The band menu lists the channels** while RADEV2 is the mode: FreeDV's own list
+  ([below](#7-where-freedv-is-the-channels)), each under its band. A press tunes there and stays in
+  RADEV2; the panel has the same channels of the band you are on as buttons. A channel with a lock
+  cannot be picked, and the row says why: your license does not cover it, or it is outside the band
+  where your call sign is from. **only where allowed** means that some countries do not allow it and
+  Nexus does not know whether yours does. The menu shows the bands it always shows: a band your
+  license has no phone on is not in it, and neither are its channels.
+- **A band button takes you to the band's first channel** that you may use for certain, until you
+  have tuned the band yourself in RADEV2; from then on it brings you back to where you were.
+  Nexus remembers RADEV2's frequencies apart from those of USB and LSB, until it is closed.
 - **If RADEV2 stops,** Nexus starts it again, three times at most. It is a program of its own that
   comes with Nexus, **nexus-radev2** in Task Manager. If it does not come back, the panel says so and you hear the radio's plain sound again. PTT is still refused then: choose USB
   or LSB, or press **Start again** in the panel.

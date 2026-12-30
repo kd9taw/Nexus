@@ -4561,6 +4561,9 @@ struct DialResidency {
     /// whatever `settings.sideband` happened to hold, which on a cross-band knob move is
     /// the departed band's; the restore resolves the band/mode default instead.
     sideband: Option<String>,
+    /// It was tuned with RADEV2 as Phone's mode, which remembers its dials apart from Phone's own
+    /// ([`Engine::radev2_in`]).
+    radev2: bool,
 }
 
 /// How many slots a partner the run has ALREADY LEFT may still be answered on (#170, #153).
@@ -6466,6 +6469,9 @@ pub struct Engine {
     /// sideband was chosen here" and the restore resolves the band/mode default.
     freq_memory:
         std::collections::HashMap<(String, crate::settings::OperatingMode), (f64, Option<String>)>,
+    /// The same for the dials tuned with RADEV2 as Phone's mode, by band: its stations are on
+    /// channels of their own, and Phone goes back to where Phone was.
+    radev2_dials: std::collections::HashMap<String, (f64, Option<String>)>,
     /// The operator's CURRENT dial residency — recorded at the write (with its band, mode,
     /// dial and sideband), consumed by the first leave-event. `None` = there is nothing of
     /// the operator's to bank: the dial belongs to machinery, the last residency was already
@@ -9880,6 +9886,7 @@ impl Engine {
             vfo_select_out: None,
             sideband_override: None,
             freq_memory: std::collections::HashMap::new(),
+            radev2_dials: std::collections::HashMap::new(),
             // NO boot residency. settings.json records the dial but never who wrote it, and
             // the machinery verbs persist theirs (aprs_tune, repeater_tune, tune_channel all
             // save dial/band/sideband on the way out), so the persisted dial may be the
@@ -13595,6 +13602,15 @@ impl Engine {
         match origin {
             DialOrigin::Operator | DialOrigin::OperatorKnob => {
                 self.machinery_park = None;
+                let radev2 = self.radev2_in(self.settings.operating_mode);
+                // One mode's dial does not end the other's unremembered.
+                if self
+                    .dial_residency
+                    .as_ref()
+                    .is_some_and(|r| r.radev2 != radev2)
+                {
+                    self.bank_dial_memory();
+                }
                 // JTTY keeps no dial memory: an entry or a band pick lands on WSJT-X's JTTY
                 // frequency (`jtty_channel`). So a JTTY dial is never a residency, and never
                 // banked into the (band, Keyboard) cell, which is PSK's: both modems are the
@@ -13605,6 +13621,7 @@ impl Engine {
                     dial_mhz: self.settings.dial_mhz,
                     sideband: matches!(origin, DialOrigin::Operator)
                         .then(|| self.settings.sideband.clone()),
+                    radev2,
                 })
             }
             DialOrigin::Machinery => {
@@ -13633,6 +13650,10 @@ impl Engine {
             if r.band.is_empty() {
                 return;
             }
+            if r.radev2 {
+                self.radev2_dials.insert(r.band, (r.dial_mhz, r.sideband));
+                return;
+            }
             self.freq_memory
                 .insert((r.band, r.mode), (r.dial_mhz, r.sideband));
         }
@@ -13653,7 +13674,12 @@ impl Engine {
         band: &str,
         om: crate::settings::OperatingMode,
     ) -> Option<(f64, String)> {
-        let (dial, sideband) = self.freq_memory.get(&(band.to_string(), om))?.clone();
+        let cell = if self.radev2_in(om) {
+            self.radev2_dials.get(band)
+        } else {
+            self.freq_memory.get(&(band.to_string(), om))
+        };
+        let (dial, sideband) = cell?.clone();
         self.resolve_dial_memory(band, om, dial, sideband)
     }
 
@@ -13672,7 +13698,8 @@ impl Engine {
         };
         (self.emission_allowed(om, dial, &sideband)
             && self.recall_fits_the_radio(band, om, dial)
-            && self.recall_fits_the_ft_window(band, om, dial))
+            && self.recall_fits_the_ft_window(band, om, dial)
+            && (!self.radev2_in(om) || self.radev2_licensed(dial)))
         .then_some((dial, sideband))
     }
 
@@ -13712,7 +13739,7 @@ impl Engine {
         let memory = if let Some(r) = self
             .dial_residency
             .as_ref()
-            .filter(|r| r.band == band && r.mode == om)
+            .filter(|r| r.band == band && r.mode == om && r.radev2 == self.radev2_in(om))
         {
             self.resolve_dial_memory(band, om, r.dial_mhz, r.sideband.clone())
         } else {
@@ -13731,6 +13758,11 @@ impl Engine {
         om: crate::settings::OperatingMode,
     ) -> Option<(f64, String)> {
         use crate::settings::OperatingMode;
+        if self.radev2_in(om) {
+            if let Some(channel) = self.radev2_home(band) {
+                return Some(channel);
+            }
+        }
         match om {
             // THE ROW THE PHONE/CW PICKER LISTED, read from the same function that lists it
             // (`Engine::licensed_band_plan`), so a listed band always tunes. These arms used to
@@ -13992,6 +14024,7 @@ impl Engine {
         } else {
             self.prepare_band_pick(&band, om)
         };
+        let radev2 = self.radev2_in(om);
         if let Some((dial, sideband)) = target {
             // Arms the retune, and opens the residency this pick should be remembered by.
             self.tune_dial_with_reset(dial, &band, &sideband, DialOrigin::Operator, reset);
@@ -14004,6 +14037,7 @@ impl Engine {
                 self.dial_residency = None;
             } else if let Some(r) = self.dial_residency.as_mut() {
                 r.mode = om;
+                r.radev2 = radev2;
             }
         }
     }
@@ -14298,6 +14332,7 @@ impl Engine {
                 mode: om,
                 dial_mhz: self.settings.dial_mhz,
                 sideband,
+                radev2: self.radev2_in(om),
             });
         }
         // ⭐ THE DIGITAL SECTION RE-DERIVES ITS SIDE EVEN WHEN IT DOES NOT QSY —
@@ -14558,7 +14593,7 @@ impl Engine {
         // Working a spot carries explicit mode intent — drop any manual override (even same-band)
         // so the spot's band-auto sideband applies (10 m mixes FM + SSB, so a stale FM override
         // must not key FM onto an SSB spot).
-        self.drop_phone_mode_pick();
+        self.worked_in_its_own_mode();
         if let Some(up) = split_up_khz {
             // ⛔ JUDGED WHEN IT IS ASKED, like the operator's press: a split outside the licence
             // is never queued, keyed or not (the loop sees a front-panel key only at its next
@@ -14653,7 +14688,7 @@ impl Engine {
         // A cockpit sideband override describes the section being LEFT, not this channel
         // (work_spot's rule) — without this a stale Phone-cockpit FM pick would key FM
         // onto an SSB image frequency.
-        self.drop_phone_mode_pick();
+        self.worked_in_its_own_mode();
         // An FM calling channel (145.800 ISS downlink, 144.500 VHF calling) must command
         // FM whatever the station-wide `phone_mode` says — the same re-arm as the repeater
         // tune, because `set_frequency` just cleared the hold. Dial-gated ≥ 29 MHz inside
@@ -15950,6 +15985,7 @@ impl Engine {
         self.remote_actuation.revoke();
         self.note_before_retune();
         self.freedv_native.select(false);
+        self.dial_is_radev2s_and_phones();
         // Whitelist the Phone voice modes — a broker/devtools caller can't smuggle "CW" etc. in.
         self.sideband_override = mode
             .map(|m| m.trim().to_ascii_uppercase())
@@ -40844,9 +40880,11 @@ contact yourself."
         s.contest_tx_now = self.contest_tx_now();
         s.tx_on_air = self.tx_on_air();
         s.freedv = self.freedv.is_shown().then(|| self.freedv.clone());
-        s.freedv_native = self
-            .freedv_native
-            .dto(self.settings.monitor_enabled, self.freedv_press_refusal());
+        s.freedv_native = self.freedv_native.dto(
+            self.settings.monitor_enabled,
+            self.freedv_press_refusal(),
+            self.radev2_channels(),
+        );
         s.pending_log = self.pending_log_shown().map(Into::into);
         s.spotted_park_logged = self.spotted_park_logged.clone();
         s.pending_qso_log_key = self.pending_qso_log_key();

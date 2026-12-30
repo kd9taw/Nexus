@@ -75,7 +75,8 @@ and a split stay as they are. Three cases differ. On a repeater, an APRS channel
 that Nexus tuned for you, it brings back your own frequency on that band. If you gave the band
 to another of your radios, it switches to that radio. And while the radio does not answer over
 CAT, or you have none, it sets the band like any other button. The band menu does the same, and
-so do both on CW.
+so do both on CW. While **RADEV2** is the mode, both go to that mode's own channels, and the band
+menu lists them under each band ([RADEV2](freedv.md#listening-in-nexus-radev2)).
 
 **Mode.** **AUTO**, **USB**, **LSB**, **FM** and **AM**. On AUTO the sideband follows the
 band, LSB below 10 MHz (except 60 m, which is USB) and USB above, and the button shows what it settled on

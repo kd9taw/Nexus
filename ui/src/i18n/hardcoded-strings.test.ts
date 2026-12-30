@@ -515,6 +515,7 @@ const MIGRATED = [
   'components/FreedvPane.tsx',
   // …and FreeDV inside Nexus (born migrated, the same tokens).
   'components/FreedvNativePane.tsx',
+  'features/radev2Channels.ts',
   'components/SpotDialog.tsx',
   'components/ParkStateReview.tsx',
   // Check confirmations (2026-10-07) — born migrated: LoTW, calls, bands, modes and credit codes

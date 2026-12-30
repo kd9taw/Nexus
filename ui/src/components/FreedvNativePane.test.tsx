@@ -4,7 +4,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { FreedvNativePane, type FreedvNativePaneProps } from './FreedvNativePane'
-import { freedvStates, idleFreedv } from './freedvNative.testkit'
+import { channelsOf, freedvStates, idleFreedv } from './freedvNative.testkit'
 import { analogOffences } from '../analogFaces'
 import type { FreedvNative } from '../types'
 
@@ -46,10 +46,10 @@ describe('each state says its sentence, with at most one button', () => {
     ['hearing the band', 'Receiving', 'on frequency', []],
     ['speaker off', 'Receiving', 'Receive audio to your speaker is off, so RADEV2 is silent.', ['Turn it on']],
     ['no microphone', 'Listening. No RADEV2 signal.', 'No computer microphone is chosen. You can listen, not talk.', ['Choose microphone']],
-    ['helper stopped', 'FreeDV stopped. Starting again in 5 s (try 2 of 3).', 'No RADEV2 receive or transmit until it is back.', []],
-    ['not answering', 'FreeDV is not answering.', null, []],
-    ['given up', 'FreeDV did not come back after 3 tries and stays off.', 'Its last words: “bad frame: type 0x40”. You hear the radio’s plain sound again. SSB still works: pick USB.', ['Start again']],
-    ['given up, speaker off', 'FreeDV did not come back after 3 tries and stays off.', 'SSB still works: pick USB.', ['Start again']],
+    ['helper stopped', 'RADEV2 stopped. Starting again in 5 s (try 2 of 3).', 'No RADEV2 receive or transmit until it is back.', []],
+    ['not answering', 'RADEV2 is not answering.', null, []],
+    ['given up', 'RADEV2 did not come back after 3 tries and stays off.', 'Its last words: “bad frame: type 0x40”. You hear the radio’s plain sound again. SSB still works: pick USB.', ['Start again']],
+    ['given up, speaker off', 'RADEV2 did not come back after 3 tries and stays off.', 'SSB still works: pick USB.', ['Start again']],
     ['not in this build', 'RADEV2 is not part of this build of Nexus.', 'SSB, FM and AM work as always.', []],
     ['too slow', 'Listening. No RADEV2 signal.', 'This computer is not keeping up with RADEV2: 14 gaps in the last minute. Close other programs.', []],
     ['first seconds of an over', 'Transmitting 0:02', 'goes out after 3 more s of talking', []],
@@ -213,13 +213,20 @@ describe('tuning and receive settings', () => {
   })
 
   it('the dial’s channel is marked, another tunes, one outside the licence is dead and says why', () => {
-    const asked = draw({ channels: [{ mhz: 14.236, allowed: true }, { mhz: 14.24, allowed: true }, { mhz: 5.4035, allowed: false }] })
+    const asked = draw({ channels: channelsOf('General').map((c) => (c.mhz === 14.24 ? { ...c, check: true } : c)) })
+    // Those of the band in use, of the whole list.
+    expect(within(screen.getByRole('group', { name: 'RADEV2 channels on this band' })).getAllByRole('button').map((b) => b.textContent)).toEqual(['14.236', '14.240'])
+    expect(screen.getByRole('button', { name: '14.240' }).title).toContain('Not every country allows this channel')
     expect(screen.getByRole('button', { name: '14.236' }).getAttribute('aria-pressed')).toBe('true')
     fireEvent.click(screen.getByRole('button', { name: '14.240' }))
     expect(asked.onTune).toHaveBeenCalledWith(14.24)
-    const shut = screen.getByRole('button', { name: '5.4035' }) as HTMLButtonElement
-    expect(shut.disabled).toBe(true)
-    expect(shut.title).toBe('Your license does not cover this channel')
+    for (const [locked, why] of [['license', 'Your license does not cover this channel'], ['country', 'This channel is outside the band where your station is']] as const) {
+      cleanup()
+      draw({ channels: [{ band: '20m', mhz: 14.236, locked, check: false }] })
+      const shut = screen.getByRole('button', { name: '14.236' }) as HTMLButtonElement
+      expect(shut.disabled).toBe(true)
+      expect(shut.title).toBe(why)
+    }
   })
 
   it('the squelch slider’s foot is Off, and off it can be set again', () => {

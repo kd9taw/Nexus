@@ -83,7 +83,8 @@ pub struct FreedvNativeDto {
     pub short_over_unix: Option<i64>,
     /// Why a press of PTT is refused now, whatever the licence says.
     pub refusal: Option<FreedvTxRefusal>,
-    /// The FreeDV channels of the band in use. Empty until the band plan has them.
+    /// The channels of the band plan ([`crate::bandplan::freedv_band_plan`]), on every band, while
+    /// this is the mode. Empty otherwise.
     pub channels: Vec<FreedvChannelDto>,
 }
 
@@ -110,8 +111,23 @@ pub enum FreedvTxRefusal {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FreedvChannelDto {
+    pub band: String,
     pub mhz: f64,
-    pub allowed: bool,
+    /// Why it cannot be picked. `None`: it can.
+    pub locked: Option<FreedvChannelLock>,
+    /// It is outside the band in some countries, and Nexus does not know whether in this station's:
+    /// it can be picked, and Nexus never goes there by itself.
+    pub check: bool,
+}
+
+/// Why a channel of the list cannot be picked. The words are the screen's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FreedvChannelLock {
+    /// The operator's license does not cover it.
+    License,
+    /// It is outside the band where the station is.
+    Country,
 }
 
 /// One call heard this session.
@@ -260,6 +276,7 @@ impl Link {
         &self,
         speaker_on: bool,
         refusal: Option<FreedvTxRefusal>,
+        channels: Vec<FreedvChannelDto>,
     ) -> Option<FreedvNativeDto> {
         let s = self.lock();
         s.provided.then(|| FreedvNativeDto {
@@ -269,6 +286,7 @@ impl Link {
             speaker_on,
             mic_ok: true,
             refusal,
+            channels,
             ..s.shown.clone()
         })
     }

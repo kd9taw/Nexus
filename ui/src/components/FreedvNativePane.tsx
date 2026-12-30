@@ -15,6 +15,8 @@
 import { useEffect, useState } from 'react'
 import { invariantNumber, t } from '../i18n'
 import { CALL_SECS, SNR_MAX, SNR_MIN, SQUELCH_MAX, SQUELCH_MIN, freedvNotices, freedvStatus, heardOnce, type FreedvNoticeKind, type FreedvStatusKind } from '../features/freedvNative'
+import { channelMhz, channelTitle, onChannel } from '../features/radev2Channels'
+import { bandLabelForMhz } from '../band'
 import type { FreedvNative, FreedvState } from '../types'
 import { FreedvPane } from './FreedvPane'
 
@@ -47,8 +49,6 @@ export interface FreedvNativePaneProps {
 const signed = (n: number) => (n > 0 ? `+${invariantNumber(n)}` : n < 0 ? `−${invariantNumber(-n)}` : '0')
 const db = (n: number) => `${signed(Math.round(n))} dB`
 const pct = (snr: number) => Math.max(0, Math.min(100, ((snr - SNR_MIN) / (SNR_MAX - SNR_MIN)) * 100))
-/** A channel is the dial's own within this: half the dial's 10 Hz digit would miss a signal just centred. */
-const ON_CHANNEL_HZ = 200
 /** The slider's end that means Off. */
 const SQUELCH_OFF = SQUELCH_MIN - 1
 
@@ -122,6 +122,7 @@ export function FreedvNativePane({ native: n, mycall, dialMhz, canTune, radioKey
   useEffect(() => setPicked(null), [n.squelchDb])
   const squelch = picked ?? n.squelchDb ?? SQUELCH_OFF
   const squelchWords = squelch <= SQUELCH_OFF ? t('phone.freedvNative.squelch.off') : db(squelch)
+  const channels = n.channels.filter((c) => c.band === bandLabelForMhz(dialMhz))
   const left = Math.max(1, Math.ceil(CALL_SECS - (now - (n.overStartUnix ?? now))))
 
   const notice = (kind: FreedvNoticeKind) => {
@@ -198,21 +199,21 @@ export function FreedvNativePane({ native: n, mycall, dialMhz, canTune, radioKey
                 <button type="button" className="np-chip" disabled={!canTune || !offset} title={t('phone.freedvNative.centre.title')} onClick={() => offset && onTune(Math.round(dialMhz * 1e6 + offset) / 1e6)}>
                   {t('phone.freedvNative.centre')}
                 </button>
-                {n.channels.length > 0 && (
+                {channels.length > 0 && (
                   <span className="fdv-chans" role="group" aria-label={t('phone.freedvNative.channels')}>
-                    {n.channels.map(({ mhz, allowed }) => {
-                      const on = Math.abs(mhz - dialMhz) * 1e6 <= ON_CHANNEL_HZ
+                    {channels.map((c) => {
+                      const on = onChannel(c, dialMhz)
                       return (
                         <button
-                          key={mhz}
+                          key={c.mhz}
                           type="button"
                           className={`np-chip mono${on ? ' fdv-on' : ''}`}
                           aria-pressed={on}
-                          disabled={!allowed || !canTune}
-                          title={allowed ? t('phone.freedvNative.channel.title', { mhz: mhz.toFixed(4).replace(/0$/, '') }) : t('phone.freedvNative.channel.licence')}
-                          onClick={() => onTune(mhz)}
+                          disabled={c.locked != null || !canTune}
+                          title={channelTitle(c)}
+                          onClick={() => onTune(c.mhz)}
                         >
-                          {mhz.toFixed(4).replace(/0$/, '')}
+                          {channelMhz(c)}
                         </button>
                       )
                     })}
