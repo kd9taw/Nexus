@@ -10266,7 +10266,7 @@ export const ZH_HANT: PartialCatalog = {
   "settings.fst4.period.shortestBeacon": "120 秒 — 最短 FST4W 信標間隔",
   "settings.fst4.period.deepest": "1800 秒 — 最深",
   "settings.fst4.period.hint": "兩個層級共用。週期越長越能聽到弱訊號，但每小時交換次數更少。FST4W 信標使用 120/300/900/1800 秒；FST4 QSO 通常為 15–60 秒。雙方（或你在收聽的信標）必須使用相同週期。",
-  "settings.fst4.hint": "<b>FST4</b> 是 QSO 模式；<b>FST4W</b> 是類似 WSPR 的信標模式 — 在層級選擇器中挑選。Nexus 兩者都能解碼，但都不發射。注意 FST4W 的雜湊呼號會顯示為 <code><...></code>：上游用於填充的查表檔案此版本未附帶。",
+  "settings.fst4.hint": "<b>FST4</b> 是 QSO 模式；<b>FST4W</b> 是類似 WSPR 的信標模式 — 在層級選擇器中挑選。Nexus 兩者都能接收和發射。注意 FST4W 的雜湊呼號會顯示為 <code><...></code>：上游用於填充的查表檔案此版本未附帶。",
   "settings.q65.legend": "Q65 — EME / VHF 以上散射",
   "settings.q65.period.label": "收發週期",
   "settings.q65.period.tropo": "15 秒 — 對流層散射",

@@ -10857,7 +10857,7 @@ export const EN = {
   'settings.fst4.period.hint':
     'Shared by both tiers. Longer periods hear weaker signals at fewer exchanges per hour. FST4W beacons run at 120/300/900/1800 s; FST4 QSO work is usually 15–60 s. Both stations (or the beacon you are listening for) must be on the same period.',
   'settings.fst4.hint':
-    '<b>FST4</b> is the QSO mode; <b>FST4W</b> is the WSPR-like beacon mode — pick which one on the tier selector. Nexus decodes both and transmits neither. Note that FST4W hashed callsigns show as <code><...></code>: the lookup table upstream fills from a file this build does not carry.',
+    '<b>FST4</b> is the QSO mode; <b>FST4W</b> is the WSPR-like beacon mode — pick which one on the tier selector. Nexus receives and transmits both. Note that FST4W hashed callsigns show as <code><...></code>: the lookup table upstream fills from a file this build does not carry.',
 
   // ── Settings ▸ Q65 ──────────────────────────────────────────────────────────────────
   // A…E are the submode names, and the multiplier beside each one is the tone spacing it

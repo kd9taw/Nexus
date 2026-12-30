@@ -10663,7 +10663,7 @@ export const IT: PartialCatalog = {
   "settings.fst4.period.shortestBeacon": "120 s — intervallo beacon FST4W più breve",
   "settings.fst4.period.deepest": "1800 s: il più profondo",
   "settings.fst4.period.hint": "Condiviso da entrambi i livelli. Periodi più lunghi sentono segnali più deboli, con meno scambi all'ora. I beacon FST4W usano 120/300/900/1800 s; il traffico QSO in FST4 di solito è 15–60 s. Entrambe le stazioni (o il beacon che stai ascoltando) devono usare lo stesso periodo.",
-  "settings.fst4.hint": "<b>FST4</b> è il modo per i QSO; <b>FST4W</b> è il modo beacon simile a WSPR: scegli quale nel selettore dei livelli. Nexus li decodifica entrambi e non trasmette con nessuno dei due. Nota che i nominativi hash FST4W compaiono come <code><...></code>: la tabella di ricerca originale si riempie da un file che questa versione non include.",
+  "settings.fst4.hint": "<b>FST4</b> è il modo per i QSO; <b>FST4W</b> è il modo beacon simile a WSPR: scegli quale nel selettore dei livelli. Nexus riceve e trasmette con entrambi. Nota che i nominativi hash FST4W compaiono come <code><...></code>: la tabella di ricerca originale si riempie da un file che questa versione non include.",
   "settings.q65.legend": "Q65 — EME / scatter VHF+",
   "settings.q65.period.label": "Periodo T/R",
   "settings.q65.period.tropo": "15 s — troposcatter",
