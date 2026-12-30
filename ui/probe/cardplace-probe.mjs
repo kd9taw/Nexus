@@ -408,6 +408,14 @@ async function stationsReach(p, tag, whole) {
     const cut = await cutOff(p)
     if (cut.length) red(`${at} (${h} px): out of reach: ${cut.join(', ')}`)
     const round = await p.cp('round()')
+    // Tall enough for its head and stations together (Classic at 1920×1080), only the stations scroll.
+    if (size === FHD && !low && tag.endsWith('classic')) {
+      const b = await p.cp('panel()')
+      await p.wheel({ x: b.x, y: b.top + b.h * 0.9 }, 200)
+      await sleep(300)
+      const seen = await p.cp('reach()')
+      if (seen.includes(CALLS[0]) || !(await p.cp('filters()')).every((f) => seen.includes(f))) red(`${at} (${h} px): its head did not stand still over the stations (in reach: ${seen.join(', ')})`)
+    }
     if (round !== round0) red(`${at}: the wheel over it scrolled what is round it (${round0 || 'nothing'}, then ${round || 'nothing'})`)
     const tx = await p.cp('tx()')
     for (const k of ['stop', 'tune', 'strip', 'dock']) if (!same(tx0[k], tx[k])) red(`${at}: ${k} moved from ${tx0[k]} to ${tx[k]}`)
