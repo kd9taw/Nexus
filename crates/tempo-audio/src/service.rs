@@ -23542,9 +23542,15 @@ impl RadioLoop {
                 }
                 self.freedv_over(&mut eng, mono);
                 let queued = (self.pc_mic_busy_until - now).max(0.0);
+                // The sound card gets the audio already here well ahead: a meter read below waits
+                // for the radio, and the card must not run dry behind it (`MicMode::reach_ms`). A
+                // Flex or a TCI program takes its own route, and answers its meters at once.
+                let ahead = match self.dax_tee_id {
+                    None => PC_MIC.reach_ms,
+                    Some(_) => PC_MIC.ahead_ms,
+                };
                 eng.note_stops();
-                let tick =
-                    eng.poll_pc_mic(mono, PC_MIC.ahead_ms as f64 - queued, self.tx_route_gen);
+                let tick = eng.poll_pc_mic(mono, ahead as f64 - queued, self.tx_route_gen);
                 // AFTER the poll, so an abort IT armed is consumed on this same tick.
                 (eng.take_pc_mic_abort(), tick)
             };
@@ -23650,7 +23656,10 @@ impl RadioLoop {
                         // audio ends.
                         self.pc_mic_busy_until = self.pc_mic_busy_until.max(now)
                             + buf.len() as f64 * 1000.0 / f64::from(PC_MIC.rate_hz);
-                        let until = self.pc_mic_busy_until + crate::slot::TX_TAIL_MS;
+                        // ⛔ The hold counts the look-ahead only, not the audio queued past it: it
+                        // also bounds how long a meter read may keep a stop waiting.
+                        let until = self.pc_mic_busy_until.min(now + PC_MIC.ahead_ms as f64)
+                            + crate::slot::TX_TAIL_MS;
                         self.extend_hold(until);
                     }
                     MicTick::Idle | MicTick::Armed | MicTick::Ahead => {}
@@ -31417,6 +31426,7 @@ mod tests {
     mod omnirig_split;
     mod osn_periods;
     mod pc_mic;
+    mod pc_mic_meters;
     mod po_derived;
     mod psk63_keying;
     mod ptt_after_stop;

@@ -98,12 +98,18 @@ pub struct MicMode {
     /// [`crate::keyboard::KeyboardMode::stream_ahead_ms`] is: raising it raises the stuck-carrier
     /// window by the same amount.
     pub ahead_ms: u64,
+    /// M3. How far ahead of real time audio the over has ALREADY ACCEPTED may be pushed, no less than
+    /// [`Self::ahead_ms`] and no more than `lead_in_ms + ahead_ms`, the time the over plays behind
+    /// its microphone: a frame that has not come is never filled with silence further ahead than
+    /// `ahead_ms`, so a late one still plays, and nothing reaches the air later for it.
+    pub reach_ms: u64,
     /// M3. The most one tick may push, whatever the loop asks for. EQUAL to the look-ahead, by
     /// the operator's ruling of 2026-09-27 ("Top up to 40 ms"): the design's 20 ms per push assumed
     /// a radio loop that ticks every 20 ms exactly, and this one ticks every 20 ms PLUS its own
     /// work (`run_radio` sleeps 20 ms after each step), so 20 ms a push fed less than real time and
     /// the over came out chopped. Each tick now tops the ring up to the look-ahead; the look-ahead
-    /// is what bounds a stuck carrier, and it is unchanged.
+    /// is what bounds a stuck carrier, and it is unchanged. (Up to [`Self::reach_ms`] where that is
+    /// further.)
     pub max_push_ms: u64,
     /// The transmit route's rate: `AudioBackend::play` takes 12 kHz mono.
     pub rate_hz: u32,
@@ -116,7 +122,7 @@ pub struct MicMode {
 }
 
 // The per-push cap is a cap inside the look-ahead, never a way past it.
-const _: () = assert!(MIC.max_push_ms <= MIC.ahead_ms);
+const _: () = assert!(MIC.max_push_ms <= MIC.reach_ms && MIC.reach_ms == MIC.ahead_ms);
 
 /// A frame this loud or louder counts as voiced (-40 dBFS): speech from a browser's microphone sits
 /// far above it and a quiet room far below. Used ONLY by the no-power warning, which is display:
@@ -148,6 +154,7 @@ pub const MIC: MicMode = MicMode {
     gap_ms: 200,
     lead_in_ms: 60,
     ahead_ms: 40,
+    reach_ms: 40,
     max_push_ms: 40,
     rate_hz: 12_000,
     feed_cap: 25,
@@ -166,32 +173,41 @@ pub const TCI_OVER: MicMode = MicMode {
     gap_ms: 300,
     lead_in_ms: 60,
     ahead_ms: 40,
+    reach_ms: 40,
     max_push_ms: 40,
     rate_hz: 12_000,
     feed_cap: 25,
     max_early_ms: 500,
 };
 
-const _: () = assert!(TCI_OVER.max_push_ms <= TCI_OVER.ahead_ms);
+const _: () =
+    assert!(TCI_OVER.max_push_ms <= TCI_OVER.reach_ms && TCI_OVER.reach_ms == TCI_OVER.ahead_ms);
 
 /// The station computer's own microphone, fed to the radio while the operator holds Phone's PTT
 /// (`engine/pc_mic.rs`): the same machinery with a sound card's numbers. Everything is the browser
 /// microphone's but the gap: 300 ms against 200, because a capture device delivers its audio in
 /// blocks of up to 100 ms ([`MicMode::gap_ms`] must outlast one late block, never two). A device
 /// that the OS reports dead ends the over on the tick it is reported, not after the gap.
+///
+/// ⭐ ITS ACCEPTED AUDIO IS PUSHED 100 ms AHEAD ([`MicMode::reach_ms`]), not 40: the loop that feeds
+/// it waits for one transmit-meter answer from the radio every 150 ms, and an answer that took longer
+/// than the 40 ms queued left a hole in the voice each time. The 100 ms are the over's own lead-in
+/// and look-ahead, audio it holds anyway, so the voice is on the air no later.
 pub const PC_MIC: MicMode = MicMode {
     name: "Computer microphone",
     max_latch_ms: 10 * 60 * 1000,
     gap_ms: 300,
     lead_in_ms: 60,
     ahead_ms: 40,
-    max_push_ms: 40,
+    reach_ms: 100,
+    max_push_ms: 100,
     rate_hz: 12_000,
     feed_cap: 25,
     max_early_ms: 500,
 };
 
-const _: () = assert!(PC_MIC.max_push_ms <= PC_MIC.ahead_ms);
+const _: () = assert!(PC_MIC.max_push_ms <= PC_MIC.reach_ms);
+const _: () = assert!(PC_MIC.reach_ms <= PC_MIC.lead_in_ms + PC_MIC.ahead_ms);
 
 /// The computer microphone's over in FreeDV (`engine/freedv_tx.rs`): the same numbers, counted on
 /// what comes back from FreeDV's modem and not on the microphone, so a modem that says nothing ends
@@ -203,7 +219,7 @@ pub const FREEDV: MicMode = MicMode {
     ..PC_MIC
 };
 
-const _: () = assert!(FREEDV.max_push_ms <= FREEDV.ahead_ms);
+const _: () = assert!(FREEDV.max_push_ms <= FREEDV.reach_ms);
 
 /// One decoded frame of the page's microphone.
 #[derive(Debug, Clone, PartialEq)]
@@ -868,7 +884,8 @@ impl Over {
     ///
     /// Everything is measured on the playout clock that starts at `start`: sample `n` of the over
     /// plays `n / rate` after it. A moment that has already gone by is skipped, never played late
-    /// (M4); nothing reaches further than `ahead_ms` past now (M3), or past the loop's budget.
+    /// (M4); nothing reaches further past now than `ahead_ms`, or for audio already here `reach_ms`
+    /// (M3), or past the loop's budget.
     fn feed(&mut self, mode: &MicMode, now: Instant, budget: usize) -> Option<Vec<f32>> {
         if now < self.start {
             return None; // the lead-in (M1)
@@ -876,7 +893,8 @@ impl Over {
         let elapsed = mode.samples_in(now - self.start);
         // The moments that went by while the loop was not feeding are gone.
         self.cursor = self.cursor.max(elapsed);
-        let end = (elapsed + mode.samples(mode.ahead_ms))
+        let filled = elapsed + mode.samples(mode.ahead_ms);
+        let end = (elapsed + mode.samples(mode.reach_ms))
             .min(self.cursor + budget as u64)
             .min(self.play_until.unwrap_or(u64::MAX));
         if end <= self.cursor {
@@ -894,6 +912,9 @@ impl Over {
                 .front()
                 .filter(|f| f.media as i128 <= at)
                 .map(|f| f.samples[(at - f.media as i128) as usize]);
+            if sample.is_none() && self.cursor >= filled {
+                break; // its frame may still come
+            }
             // Display only: a moment of the over's own audio whose frame never came is part of a
             // hole, counted once the audio resumes after it. The pre-roll is no hole.
             match sample {
@@ -908,7 +929,7 @@ impl Over {
             out.push(sample.unwrap_or(0.0));
             self.cursor += 1;
         }
-        Some(out)
+        (!out.is_empty()).then_some(out)
     }
 }
 
@@ -1601,6 +1622,41 @@ mod tests {
         let res = latch.tick(off, vec![frame(2, 240, off.now, 0.5)], PLENTY);
         assert_eq!(res.drop, None, "a zero limit tripped");
         assert_eq!(res.watchdog_start, None, "a zero limit reported a clock");
+    }
+
+    /// The computer's microphone queues what it has accepted up to 100 ms ahead, and nothing it has
+    /// not: a frame as late as its lead-in still plays at its moment, whole, and only a moment 40 ms
+    /// away is given up as silence.
+    #[test]
+    fn the_computer_microphone_queues_ahead_only_what_it_has() {
+        let t0 = Instant::now();
+        let twenty = PC_MIC.samples(20) as usize;
+        let run = |late: u64| {
+            let mut latch = MicLatch::new(PC_MIC);
+            latch.arm();
+            let (mut fed, mut furthest) = (Vec::new(), 0);
+            for k in 0..40u64 {
+                let now = t0 + ms(20 * k);
+                // Frame 10 comes `late` ms after its time, and holds up those behind it.
+                let here = (0..40u64)
+                    .filter(|n| 20 * n.max(&(if *n >= 10 { 10 + late / 20 } else { 0 })) == 20 * k)
+                    .map(|n| frame(n + 1, PC_MIC.samples(20) * n, now, 0.5))
+                    .collect();
+                if let MicTick::Samples(s) = latch.tick(up(now), here, PLENTY).tick {
+                    fed.extend(s);
+                }
+                if let Some(until) = latch.fed_until() {
+                    furthest = furthest.max(until.saturating_duration_since(now).as_millis());
+                }
+            }
+            let voice = &fed[PC_MIC.samples(PC_MIC.ahead_ms) as usize..];
+            (voice.iter().filter(|x| **x == 0.0).count(), furthest)
+        };
+        assert_eq!(run(0), (0, 100), "(silent samples, furthest ahead in ms)");
+        assert_eq!(run(60), (0, 100), "a frame as late as the lead-in");
+        // CONTROL: later than that, the 20 ms that came within 40 ms of playing went out as silence,
+        // and only those.
+        assert_eq!(run(100), (twenty, 100));
     }
 
     // ── M12: the backstops ────────────────────────────────────────────────────────────────────
