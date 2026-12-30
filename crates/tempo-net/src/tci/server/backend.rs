@@ -115,6 +115,8 @@ pub enum Refusal {
     OnMemory,
     /// The uplink of the satellite picked is not on the radio: it would transmit on the downlink.
     SatUplink,
+    /// A Doppler method for the Moon is picked, which steers the receiver alone (item 5).
+    MoonSteered,
     /// The operator pressed B, and the radio has not confirmed that it transmits on VFO B (item 5).
     VfoB,
     /// The radio has not confirmed VFO A, or the split behind it, that Nexus asked it for (item 5).
@@ -185,6 +187,10 @@ impl Refusal {
             Refusal::SatUplink => {
                 "the satellite's uplink is not set on the radio, so it would transmit on the wrong \
                  frequency: Nexus says why and what to do"
+            }
+            Refusal::MoonSteered => {
+                "a Doppler method is picked in Nexus's Moon panel, which steers only the receiver: \
+                 pick None there to transmit"
             }
             Refusal::VfoB => {
                 "B was pressed in Nexus, and the radio has not confirmed that it transmits on \

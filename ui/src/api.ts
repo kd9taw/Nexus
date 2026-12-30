@@ -476,6 +476,12 @@ export async function getMoonStatus(dxGrid?: string | null): Promise<import('./t
   return invoke<import('./types').MoonStatus | null>('moon_status', { dxGrid: dxGrid ?? null })
 }
 
+/** Pick a Doppler method: the receiver follows the Moon and TX is locked until `none`. Rejects with a code
+ *  (`whyNotSteering`) where the station refuses it. */
+export async function setMoonDoppler(method: 'none' | import('./types').MoonMethod, dxGrid?: string | null): Promise<AppSnapshot> {
+  return invoke<AppSnapshot>('set_moon_doppler', { method, dxGrid: dxGrid || null })
+}
+
 /** Turn the rotator to follow the Moon (`start_moon_track`). It ends with stopSatTrack — the one
  *  Stop for whatever tracker owns the mast — or when a pass is armed. */
 export async function startMoonTrack(): Promise<import('./types').MoonTrack> {
@@ -7115,6 +7121,7 @@ export type PttRefusal =
   | 'splitBehindA'
   | 'satUplink'
   | 'satUplinkRefused'
+  | 'moonSteered'
   | 'tuning'
   | 'otherOwner'
   | 'clockRepair'

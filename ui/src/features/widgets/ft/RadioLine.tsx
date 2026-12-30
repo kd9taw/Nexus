@@ -42,6 +42,7 @@ import { bandLabelForMhz } from '../../../band'
 import { redecode, setDecodeDepth, setEmeFtol, setEmeSubmode, setJt65Sync, setMsk144Period, setRit, setXit, startQsoRecording, stopQsoRecording } from '../../../api'
 import { pushToast, withErrorToast } from '../../../toast'
 import { CockpitDial } from '../../../components/CockpitHeader'
+import { formatDialMhz } from '../../../components/FrequencyReadout'
 import { FtAtuButton } from '../../../components/FtAtuButton'
 import { FrequencyControl } from '../../../components/FrequencyControl'
 import { RIT, TuningStrip, XIT, fmtOffset } from '../../../components/TuningStrip'
@@ -60,6 +61,7 @@ import { useShellSlot } from '../../../shell/shellSlots'
 import type { CockpitWidgetProps } from '../cockpitWidgets'
 import { useFtFrame } from './ftFrame'
 import { EME_FTOL_VALUES_HZ, EME_SUBMODES, JT65_SYNC_VALUES, SYNC_LABEL, isEmeTier, submodeLetter } from './emeDecode'
+import { moonSteering } from './moonSteer'
 import { SHELL_TIERS, toolHomes, waterfallHasBar, type ToolHomes } from './toolHomes'
 import { formOf } from '../formOption'
 import { useFrameSheets } from '../../boards/frameSheets'
@@ -732,7 +734,14 @@ export function RadioLineWidget({ settings }: CockpitWidgetProps) {
   // the well's light-on-dark ink in both themes, as a rig's display shows its RIT. The line is drawn always, empty when
   // both are off, so the number never moves when one comes on; the number and the line stay inside the row's height
   // (measured). Hidden from assistive tech: More ▾'s name already carries the offsets.
-  const dialCaption = homes.clarifiers === 'more' ? (
+  // …and while the Moon steers the receiver, the Sked frequency and the figure in the dial: no clarifier is on then.
+  const steer = moonSteering(radio)
+  const dialCaption = steer ? (
+    <span className="rl-dial-clar mono" data-moon="">
+      <span className="rl-dial-clar-item">{`${t('moon.sked')} ${formatDialMhz(radio.dialMhz)}`}</span>
+      <span className="rl-dial-clar-item">{`${t('moon.title')} ${DF_RX} ${fmtOffset(steer.rxHz)}`}</span>
+    </span>
+  ) : homes.clarifiers === 'more' ? (
     <span className="rl-dial-clar mono" aria-hidden="true">
       {clarWords.map((w) => <span key={w} className="rl-dial-clar-item">{w}</span>)}
     </span>

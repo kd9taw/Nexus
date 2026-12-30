@@ -59,6 +59,7 @@ import { CallStatsFrame } from './CallStatsPane'
 import { RecentQsosFrame } from './RecentQsosPane'
 import { TxPanel } from './TxPanel'
 import { useFtTxMachine } from './useFtTxMachine'
+import { useMoonDxGrid } from '../features/widgets/ft/moonSteer'
 import { CockpitHeader } from './CockpitHeader'
 import { PanelsMenu } from './PanelsMenu'
 import { ArrangePanes } from './panes/ArrangePanes'
@@ -1100,6 +1101,7 @@ export function OperateCockpit({
     clearDxAndContact,
     selectDecode,
   } = txMachine
+  useMoonDxGrid(snap.radio, dxGrid)
 
   // #312 — the last period's decodes as callsign tags along the top of the waterfall, each over
   // its own audio frequency, the RF scope's set (`rfFt`). The DX call is red, as WSJT-X marks it;

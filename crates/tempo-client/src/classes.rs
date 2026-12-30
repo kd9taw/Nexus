@@ -606,6 +606,7 @@ pub const CLASSES: &[(&str, Class, &str)] = &[
     ("set_lotw_password",              RefusedHere, "Credentials are set at the shack only."),
     ("set_mic_gain",                   RunsAtShack, "The shack's rig control."),
     ("set_mode",                       StartsTx,    "A run mode calls CQ and arms transmit."),
+    ("set_moon_doppler",               RunsAtShack, "Lets the shack's receiver follow the Moon; locks transmit while it does, and keys nothing."),
     ("set_monitor_gain",               RunsAtShack, "The shack's rig control."),
     ("set_msk144_ftol",                RunsAtShack, "The shack's MSK144 frequency tolerance, a receive setting; keys nothing."),
     ("set_msk144_period",              RunsAtShack, "The shack's MSK144 period setting; keys nothing."),

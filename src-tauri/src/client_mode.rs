@@ -1216,10 +1216,13 @@ impl Client {
             .and_then(|radio| radio.get("pttRefusal"))
             .and_then(|refusal| refusal.as_str())
             // The station's "outside the licence" with the VFO or split asked for not confirmed, on
-            // a memory channel, or without the satellite's uplink, which its snapshot says beside.
+            // a memory channel, without the satellite's uplink, or with the receiver following the
+            // Moon, which its snapshot says beside.
             .map(|refusal| {
                 let said = |lock: &str| radio.is_some_and(|r| r[lock] == true);
+                let moon = radio.and_then(|r| r["moonSteer"]["method"].as_str());
                 match refusal {
+                    "outsideLicence" if moon.is_some_and(|m| m != "none") => "moonSteered",
                     "outsideLicence" if said("txVfoBUnconfirmed") => "vfoB",
                     "outsideLicence" if said("txVfoAUnconfirmed") => "vfoA",
                     "outsideLicence" if said("txSplitUnconfirmed") => "splitBehindA",

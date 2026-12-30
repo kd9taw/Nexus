@@ -2,10 +2,10 @@
 // the own echo and of the DX station's signal, the echo's delay, and how JT65 or Q65 decodes now.
 //
 // WHAT IT GUARANTEES
-//   · IT TRANSMITS NOTHING AND MOVES NO RADIO. It holds no transmit or stop control, and its one command is a read
-//     (`moon_status`). The Doppler methods, the Sked/Rx/Tx line and the state line are not drawn until the radio is
-//     steered (`DOPPLER_CHOICES_SHOWN` in emeDecode.ts). Drawn, a pick says in words that steering is not in this
-//     version: the choice stays on None, and nothing is sent or kept.
+//   · IT TRANSMITS NOTHING. It holds no transmit or stop control. A Doppler method picked lets the radio's RECEIVER
+//     follow the Moon and locks TX until None (moonSteer.ts); the choice shown is the station's own, so one it refuses
+//     stays where it was, with the reason in words. The methods, the Sked/Rx/Tx line and the state line are drawn only
+//     with `DOPPLER_CHOICES_SHOWN` (emeDecode.ts).
 //   · IT KEEPS ITS PLACE (cockpit-panes.css, THE MOON PANEL): every line is one or two fixed lines, whatever the mode,
 //     the band, the DX grid or the state, so nothing under it moves. A sentence too long for its place is cut with
 //     its full text in the tooltip; where the last figure of a line has no room, its name is, and never its value.
@@ -15,8 +15,8 @@
 //   · The names of WSJT-X's own things (the methods, F Tol, Sync, DX, Az, El) are its words in every language.
 import { useEffect, useState } from 'react'
 import { t } from '../../../i18n'
-import { getMoonStatus } from '../../../api'
-import type { MoonStatus, MoonWindow, RadioStatus, Tier } from '../../../types'
+import { getMoonStatus, setMoonDoppler } from '../../../api'
+import type { MoonMethod, MoonStatus, MoonWindow, RadioStatus, Tier } from '../../../types'
 import { pollSingleFlight } from '../../../singleFlight'
 import { fmtOffset } from '../../../components/TuningStrip'
 import { formatDialMhz } from '../../../components/FrequencyReadout'
@@ -28,6 +28,7 @@ import type { CockpitWidgetProps } from '../cockpitWidgets'
 import { formOf } from '../formOption'
 import { useFtFrame } from './ftFrame'
 import { DOPPLER_CHOICES_SHOWN, SYNC_LABEL, isEmeTier, submodeLetter } from './emeDecode'
+import { moonSteering, steerWords, whyNotSteering } from './moonSteer'
 import './moon.css'
 
 /** The Moon crosses a quarter of a degree a minute and the shift moves by a few Hz in it: ten seconds is current. */
@@ -37,6 +38,8 @@ export const EME_FROM_MHZ = 50
 
 /** The Doppler methods offered, by WSJT-X's own names. A row more or less here is all a different choice takes. */
 export const DOPPLER_METHODS = ['None', 'Constant frequency on Moon', 'Full Doppler to DX Grid'] as const
+/** …and the station's names for them, in the same order. */
+const METHOD_CODES: readonly ('none' | MoonMethod)[] = ['none', 'constant', 'full']
 
 const NOT_KNOWN = '—'
 const AZ = 'Az'
@@ -116,7 +119,7 @@ export function MoonPanel({ settings }: CockpitWidgetProps) {
   const periodSecs = useFtDecodes()?.periodSecs ?? 60
   const dxGrid = (frame.dxGrid ?? '').trim().toUpperCase()
   const { moon, shifts, asked, at } = useMoon(frame.active !== false, dxGrid, radio?.band ?? null)
-  const [refused, setRefused] = useState(false)
+  const [refused, setRefused] = useState<string | null>(null)
   if (!radio || !tier) return null
   const title = t('moon.title')
   const up = upWords(moon?.pass, at)
@@ -125,9 +128,17 @@ export function MoonPanel({ settings }: CockpitWidgetProps) {
   const decode = decodeWords(tier, radio, periodSecs)
   // What stands in the DX station's two lines when there are no figures for one.
   const noDx = asked && !moon ? t('moon.noGrid') : t('moon.dx.none')
-  const state = refused ? t('moon.state.notYet') : t('moon.state.off')
+  const steer = moonSteering(radio)
+  const picked = steer?.method ?? 'none'
+  const pick = (method: 'none' | MoonMethod) => {
+    setRefused(null)
+    setMoonDoppler(method, dxGrid)
+      .then((s) => s && frame.onSnap?.(s))
+      .catch((e) => setRefused(String(e)))
+  }
+  const state = refused ? whyNotSteering(refused) : steerWords(radio.moonSteer)
   return (
-    <div className="moon-panel" data-moon-state={refused ? 'notYet' : 'off'}>
+    <div className="moon-panel" data-moon-state={refused ? 'refused' : (radio.moonSteer?.state ?? 'off')}>
       <div className="panel-header">
         <h2>{title}</h2>
         <PaneCloseButton title={title} {...frame.paneClose?.('moon')} />
@@ -190,16 +201,16 @@ export function MoonPanel({ settings }: CockpitWidgetProps) {
                   <span className="moon-name">{t('moon.method.label')}</span>
                   {DOPPLER_METHODS.map((m, i) => (
                     <label key={m} className="moon-method">
-                      {/* The choice stays on None: steering is not built, and the state line says so. */}
-                      <input type="radio" name="moon-doppler" checked={i === 0} onChange={() => setRefused(true)} onClick={() => i === 0 && setRefused(false)} />
+                      <input type="radio" name="moon-doppler" checked={picked === METHOD_CODES[i]} onChange={() => pick(METHOD_CODES[i])} />
                       {m}
                     </label>
                   ))}
                 </div>
                 <div className="moon-line">
                   <Figure name={t('moon.sked')} value={formatDialMhz(radio.dialMhz)} title={t('moon.sked.title')} />
-                  <Figure name="Rx" value={hz(0)} />
-                  <Figure name="Tx" value={hz(0)} />
+                  <Figure name="Rx" value={hz(steer?.rxHz ?? 0)} />
+                  {/* The receiver alone is steered: with a method there is no Tx figure. */}
+                  <Figure name="Tx" value={hz(steer ? null : 0)} />
                 </div>
               </>
             )}

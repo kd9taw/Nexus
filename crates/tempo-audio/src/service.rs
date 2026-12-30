@@ -49,6 +49,7 @@ use crate::smeter_reader::{GateHold, LinkPace, SmeterReader};
 
 mod js8_lead;
 mod monitor_claims;
+mod moon_steer;
 /// The diagnostic log's PTT lines (who keyed, how, and the radio keyed by something else). Log only.
 mod ptt_diag;
 /// Which receiver the dial belongs to, and the check ahead of a retune.
@@ -4820,6 +4821,9 @@ fn handoff_if_switched<B: AudioBackend>(
         // operator flipped back / band-routing bounced): the deferral guard protects only
         // the switch currently in flight, so it must vanish with the intent.
         state.handoff_deferred = false;
+        if state.handed_over_switches != switches {
+            engine_lock(engine).take_moon_left(); // still in hand: the dial's own push does it
+        }
         pending.store(false, Ordering::Relaxed);
         // …and so does any port claim a switch left behind.
         state.settle_port_claims(&pool.claims);
@@ -4922,6 +4926,9 @@ fn handoff_if_switched<B: AudioBackend>(
         // …and the power a tune took, which nothing else would give it back: the next radio is sent
         // none, and this one none when it is changed back to. Behind every stop, which it never delays.
         state.give_back_after_a_tune(rig);
+        // …and the sked frequency, where the Moon steered this radio.
+        let sked = engine_lock(engine).take_moon_left();
+        state.moon_leaves_the_radio(rig, sked);
     }
     // ⚠️ NEVER SWAP A STILL-KEYED RIG INTO THE BACKGROUND. The unkey above is one best-effort try,
     // and `Rig::ptt` clears `keyed` only on a SUCCESSFUL unkey — so `rig.keyed` still true here
@@ -7183,6 +7190,8 @@ struct RadioLoop {
     key_left_on_said: bool,
     /// This radio has said whether it is on the air.
     reads_ptt: bool,
+    /// The Moon's next write waits for a PTT reading of now ([`RadioLoop::moon_step`]).
+    moon_asked_ptt: bool,
     /// Last time we ran the FAST dial-only read-back (ms). The dial is mirrored on a much shorter
     /// cadence than the heavy reads so a manual VFO-knob turn tracks in ~⅕ s, not the
     /// 750 ms health poll — the heavy reads (S-meter/mode/funcs) stay slow to bound CAT traffic.
@@ -7969,6 +7978,7 @@ impl RadioLoop {
             key_left_on_since: None,
             key_left_on_said: false,
             reads_ptt: false,
+            moon_asked_ptt: false,
             tx_meter_idx: 0,
             tx_meter_fast: false,
             tx_meter_fast_off: false,
@@ -14443,8 +14453,13 @@ impl RadioLoop {
         let _ = self.key_up_tune_keyer(); // #500: a tune's keyer, before the unkey
         backend.flush_output();
         let _ = rig.ptt(false);
-        let at = SplitLetGo::of(&engine_lock(engine));
+        let (at, sked) = {
+            let mut eng = engine_lock(engine);
+            eng.moon_leaves();
+            (SplitLetGo::of(&eng), eng.take_moon_left())
+        };
         self.let_go_of_rig_split(rig, at);
+        self.moon_leaves_the_radio(rig, sked);
     }
 
     /// App shutdown: let go of the hardware keyers before the app is told it may exit.
@@ -14754,6 +14769,9 @@ impl RadioLoop {
                 let silent = is_link_fault(&e);
                 if silent && rig.has_control() && !rig.cut_for_a_stop() {
                     self.freq_misses = self.freq_misses.saturating_add(1);
+                }
+                if let Some(mut eng) = self.engine_for_answer(engine) {
+                    eng.moon_not_taken();
                 }
                 // OmniRig's own reason for a refused dial (#161: the rig file has no command for
                 // the VFO the radio is on). The rigctld answer only says RPRT -1.
@@ -15847,9 +15865,10 @@ impl RadioLoop {
                 // CAT's wait. The radio's own report (`operator_keyed`) is left out on purpose: a
                 // dead link can leave it stale, and Test CAT is the button for a dead link.
                 let keyed = self.holds_tx() || self.tuning_keyed || now < self.cw_keying_until;
+                self.moon_step(&mut eng, rig, now, can_retune);
                 (
                     want,
-                    eng.settings().dial_hz(),
+                    eng.rig_dial_hz(),
                     eng.rig_mode_effective(), // operator Phone mode override, else band-derived policy
                     if rebuild_tick {
                         false
@@ -31264,6 +31283,7 @@ mod tests {
     mod left_in_split;
     mod level_hold;
     mod meter_deadline;
+    mod moon_steer;
     mod msk144_live;
     mod notch_pos;
     mod omnirig_coverage;

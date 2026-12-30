@@ -2002,6 +2002,20 @@ pub enum RepeaterNotTaken {
     Unknown,
 }
 
+/// The radio's receiver following the Moon, as the FT screen shows it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MoonSteer {
+    /// `constant` or `full` (WSJT-X's "Constant frequency on Moon", "Full Doppler to DX Grid"), or
+    /// `none` once the steering ended by itself.
+    pub method: String,
+    /// WSJT-X's Rx figure in the radio's dial, and that dial.
+    pub rx_hz: i64,
+    pub dial_mhz: f64,
+    /// `follows`, `waiting` or `catDown`; with `none`, why it ended, a code of `moon_pick`'s.
+    pub state: String,
+}
+
 /// The moonbounce modes' own controls, JT65's or Q65's, as the FT screen's More shows them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -2568,6 +2582,11 @@ pub struct RadioStatus {
     /// two while the engine does not show them (`EME_CONTROLS_SHOWN`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub eme_decode: Option<EmeDecode>,
+    /// The Moon's Doppler steering (`engine/moon_steer.rs`). ABSENT while no method is picked and
+    /// none ended by itself. With a method in it transmit is locked, and `dial_mhz` above stays the
+    /// sked frequency.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moon_steer: Option<MoonSteer>,
     /// Whether a QSO recording (audio bridge) is streaming live RX to disk. Drives the
     /// Phone cockpit's REC badge; persists across UI nav (it's loop-owned, not per-view).
     #[serde(default)]

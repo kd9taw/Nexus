@@ -7,8 +7,8 @@
 //   · its figures are the station's answer, asked for the DX grid on screen, while FT is the screen on screen;
 //   · the Doppler methods, the Sked line and the state line are not drawn while DOPPLER_CHOICES_SHOWN is off, as it is in
 //     the app, and leave no empty block or line; switched on, they are all there;
-//   · it transmits nothing: no control in it is a transmit control, and a Doppler method picked sends nothing, stays on
-//     None and says so in words;
+//   · it transmits nothing: no control in it is a transmit control. A Doppler method picked is the station's to take:
+//     the one drawn is the one it steers by, with its figure and its state in words, and a refused pick says why;
 //   · the decode line says how JT65 or Q65 decodes now, and why the moonbounce way does not apply where it does not.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -32,7 +32,7 @@ import { FULL_FEEDS, FULL_FT, FULL_LENT, resetWidgetStores } from '../widgets.te
 import { widgetById } from '../registry'
 import { controlsIn, txControls } from '../txSweep.testkit'
 import { t } from '../../../i18n'
-import type { MoonStatus, RadioStatus, Tier } from '../../../types'
+import type { MoonStatus, MoonSteer, RadioStatus, Tier } from '../../../types'
 
 const NOW = 1_800_000_000
 const at = (h: number) => NOW + h * 3600
@@ -44,16 +44,19 @@ const WITH_DX: MoonStatus = { ...UP, dx: { azDeg: 251.2, elDeg: 18.1, dopplerHz:
 const DOWN: MoonStatus = { ...UP, elDeg: -12.5, pass: { start: at(5), end: at(12), openNow: false } }
 
 const JT65B = { submode: 1, ftolHz: 50, sync: 0 }
-type On = { tier?: Tier; band?: string; dialMhz?: number; eme?: RadioStatus['emeDecode']; periodSecs?: number }
-function publish({ tier = 'JT65', band = '2m', dialMhz = 144.12, eme, periodSecs = 60 }: On) {
+type On = { tier?: Tier; band?: string; dialMhz?: number; eme?: RadioStatus['emeDecode']; periodSecs?: number; steer?: MoonSteer }
+function publish({ tier = 'JT65', band = '2m', dialMhz = 144.12, eme, periodSecs = 60, steer }: On) {
   publishFtSlices({
     ...FULL_FT,
     decodes: { ...FULL_FT.decodes, tier, periodSecs },
     waterfall: { ...FULL_FT.waterfall, tier },
-    radio: { ...FULL_FT.radio, band, dialMhz, emeDecode: eme },
+    radio: { ...FULL_FT.radio, band, dialMhz, emeDecode: eme, moonSteer: steer },
   })
 }
 const moonStatus = vi.mocked(api.getMoonStatus)
+const pickDoppler = vi.mocked(api.setMoonDoppler)
+/** The station steering by "Constant frequency on Moon". */
+const STEERED: MoonSteer = { method: 'constant', rxHz: 212, dialMhz: 144.120212, state: 'follows' }
 
 beforeEach(() => {
   doppler.shown = false
@@ -125,9 +128,11 @@ describe('one height, whatever it says', () => {
       const { container, unmount } = await draw(on, moon, { dxGrid })
       heights.set(name, bodyHeight(container))
       if (shown) {
-        // A method picked: the other state line.
+        // A method picked and refused: another state line.
+        pickDoppler.mockRejectedValueOnce('license')
         fireEvent.click(screen.getByRole('radio', { name: DOPPLER_METHODS[1] }))
-        expect(container.querySelector('.moon-panel')!.getAttribute('data-moon-state'), name).toBe('notYet')
+        for (let i = 0; i < 3; i++) await act(async () => {})
+        expect(container.querySelector('.moon-panel')!.getAttribute('data-moon-state'), name).toBe('refused')
         heights.set(`${name}, a method picked`, bodyHeight(container))
       }
       unmount()
@@ -266,26 +271,60 @@ describe('the Doppler methods, and what the panel may do', () => {
     expect(screen.getByRole('status').textContent).toBe(t('moon.state.off'))
   })
 
-  it('a method picked sends nothing, stays on None and says that steering is not in this version; None takes it back', async () => {
+  const radio = (n: string) => screen.getByRole('radio', { name: n }) as HTMLInputElement
+  const checked = () => DOPPLER_METHODS.map((m) => radio(m).checked)
+  const status = () => screen.getByRole('status').textContent
+  const settle = async () => {
+    for (let i = 0; i < 3; i++) await act(async () => {})
+  }
+
+  it('a method picked goes to the station with the DX grid, and the one it steers by is drawn, with its figure and state', async () => {
     doppler.shown = true
-    const { container } = await draw({ eme: JT65B }, WITH_DX, { dxGrid: 'JN02' })
-    const radio = (n: string) => screen.getByRole('radio', { name: n }) as HTMLInputElement
-    expect(DOPPLER_METHODS.map((m) => radio(m).checked)).toEqual([true, false, false])
-    const status = () => screen.getByRole('status').textContent
-    expect(status()).toBe(t('moon.state.off'))
-    const calls = () => Object.entries(api).filter(([, f]) => vi.isMockFunction(f) && f !== api.getMoonStatus).flatMap(([n, f]) => vi.mocked(f as () => void).mock.calls.map(() => n))
-    const before = calls()
-    for (const m of DOPPLER_METHODS.slice(1)) {
-      fireEvent.click(radio(m))
-      expect(DOPPLER_METHODS.map((x) => radio(x).checked), m).toEqual([true, false, false])
-      expect(status(), m).toBe(t('moon.state.notYet'))
+    const answer = { answered: true } as never
+    pickDoppler.mockReset().mockResolvedValue(answer)
+    const onSnap = vi.fn()
+    const { container } = await draw({ eme: JT65B }, WITH_DX, { dxGrid: 'jn02', onSnap })
+    expect([checked(), status()]).toEqual([[true, false, false], t('moon.state.off')])
+    fireEvent.click(radio(DOPPLER_METHODS[1]))
+    fireEvent.click(radio(DOPPLER_METHODS[2]))
+    await settle()
+    expect(pickDoppler.mock.calls).toEqual([['constant', 'JN02'], ['full', 'JN02']])
+    expect(onSnap).toHaveBeenLastCalledWith(answer)
+    // Nothing is taken for picked before the station says so.
+    expect(checked()).toEqual([true, false, false])
+    for (const [state, words] of [['follows', t('moon.state.follows')], ['waiting', t('moon.state.waiting')], ['catDown', t('moon.state.catDown')]]) {
+      act(() => publish({ eme: JT65B, steer: { ...STEERED, state } }))
+      expect([checked(), status()]).toEqual([[false, true, false], words])
     }
-    expect(calls()).toEqual(before)
     expect(text(container)).toContain('Sked 144.12000')
-    expect(text(container)).toContain('Rx 0 Hz')
-    expect(text(container)).toContain('Tx 0 Hz')
+    expect(text(container)).toContain('Rx +212 Hz')
+    // The receiver alone is steered: no Tx figure is claimed.
+    expect(text(container)).toMatch(/Tx \D+$|Tx —/)
     fireEvent.click(radio(DOPPLER_METHODS[0]))
-    expect(status()).toBe(t('moon.state.off'))
+    expect(pickDoppler).toHaveBeenLastCalledWith('none', 'JN02')
+  })
+
+  it('a refused pick, and a steering that ended, each say why in words of their own; the next pick takes the words away', async () => {
+    doppler.shown = true
+    await draw({ eme: JT65B }, WITH_DX)
+    const codes = ['mode', 'below50', 'satellite', 'split', 'rit', 'xit', 'noGrid', 'noDxGrid', 'license', 'noCat', 'keyed', 'radio', 'no such code']
+    const said = new Set<string>()
+    for (const code of codes) {
+      pickDoppler.mockRejectedValueOnce(code)
+      fireEvent.click(radio(DOPPLER_METHODS[1]))
+      await settle()
+      const refused = status()!
+      expect(refused, code).not.toBe(t('moon.state.off'))
+      said.add(refused)
+      pickDoppler.mockResolvedValueOnce(null as never)
+      fireEvent.click(radio(DOPPLER_METHODS[1]))
+      await settle()
+      expect(status()).toBe(t('moon.state.off'))
+      act(() => publish({ eme: JT65B, steer: { method: 'none', rxHz: 0, dialMhz: 144.12, state: code } }))
+      expect([checked(), status()]).toEqual([[true, false, false], refused])
+      act(() => publish({ eme: JT65B }))
+    }
+    expect(said.size).toBe(codes.length)
   })
 
   it.each([false, true])('holds no transmit and no stop control, and the registry says it never transmits, on FT’s screen alone (Doppler methods shown: %s)', async (shown) => {

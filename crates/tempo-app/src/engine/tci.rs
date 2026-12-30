@@ -591,6 +591,7 @@ impl Engine {
             Some(TxDialUnknown::VfoA | TxDialUnknown::SplitBehindA) => Refusal::VfoA,
             Some(TxDialUnknown::MemoryChannel) => Refusal::OnMemory,
             Some(TxDialUnknown::SatUplink | TxDialUnknown::SatUplinkRefused) => Refusal::SatUplink,
+            Some(TxDialUnknown::MoonSteered) => Refusal::MoonSteered,
             None => Refusal::Licence,
         }
     }

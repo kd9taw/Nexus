@@ -124,6 +124,15 @@ describe('the TX lock on a radio with two receivers', () => {
     expect(document.querySelector('.tx-lock')?.getAttribute('title')).toBe(EN['txLock.satUplink'])
   })
 
+  it('names the Moon panel’s None while a Doppler method is picked, before every other reason, in every language', () => {
+    const moonSteer = { method: 'full', rxHz: -307, dialMhz: 144.119693, state: 'follows' } as const
+    expect(txOtherDialWords(radio({ moonSteer, txVfoBUnconfirmed: true }))).toBe(EN['txLock.moon'])
+    expect(txOtherDialWords(radio({ moonSteer: { ...moonSteer, method: 'none', state: 'mode' } }))).toBeFalsy()
+    const all = [EN, DE, ES, FR, IT, JA, RU, ZH, ZH_HANT].map((w) => (w as Readonly<Record<string, string>>)['txLock.moon'])
+    for (const said of all) expect(said).toMatch(/Doppler.*None|None.*Doppler/)
+    expect(new Set(all).size).toBe(9)
+  })
+
   it('names no button that fails again where the radio refused the uplink, in every language', () => {
     const refused = radio({ txSatUplinkMissing: true, txSatUplinkRefused: true })
     expect(txOtherDialWords(refused)).toBe(EN['txLock.satUplinkRefused'])
