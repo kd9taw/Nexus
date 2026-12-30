@@ -474,10 +474,10 @@ fn a_map_dot_carries_its_skimmers_word() {
     assert_eq!(word(dot("HI8X", here), RTTY, true), None, "another station");
 }
 
-/// The licence question both boards ask is about the mode the click opens: RTTY on 7.0898 is inside a
+/// The licence question the Needed board asks is about the mode the click opens: RTTY on 7.0898 is inside a
 /// US operator's data segment, and Phone there is not. A row nobody named is judged as before.
 #[test]
-fn the_boards_judge_the_licence_in_the_mode_the_click_opens() {
+fn the_needed_board_judges_the_licence_in_the_mode_the_click_opens() {
     let extra = LicenseClass::Extra;
     let rtty = needed("HI3K", 7089.8, RTTY, true, extra);
     assert_eq!(rtty.as_deref(), Some("RTTY"));
@@ -487,6 +487,12 @@ fn the_boards_judge_the_licence_in_the_mode_the_click_opens() {
         None,
         "no data there"
     );
+}
+
+/// The Spots boards' own question of the same kind, their My privileges filter: the row's class stays the
+/// band plan's.
+#[test]
+fn my_privileges_asks_about_the_mode_the_click_opens() {
     let licensed = |khz, rbn| {
         let engine: SharedEngine = Arc::new(Mutex::new(Engine::new("W9XYZ", "EN52", 0)));
         engine_lock(&engine).set_license_class("extra");
