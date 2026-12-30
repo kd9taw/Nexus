@@ -40,6 +40,8 @@ struct Case {
     kind: ModeKind,
     dial: (f64, &'static str),
     steps: f64,
+    /// "Decode after EME delay" on.
+    eme_delay: bool,
 }
 
 const FT8: Case = Case {
@@ -48,6 +50,7 @@ const FT8: Case = Case {
     kind: ModeKind::Ft8,
     dial: (14.074, "20m"),
     steps: 50.0,
+    eme_delay: false,
 };
 const JT65B: Case = Case {
     name: "JT65B 144 MHz",
@@ -55,6 +58,7 @@ const JT65B: Case = Case {
     kind: ModeKind::Jt65 { submode: 1 },
     dial: (144.120, "2m"),
     steps: 174.0,
+    eme_delay: false,
 };
 const JT65A: Case = Case {
     name: "JT65A 14 MHz",
@@ -62,6 +66,7 @@ const JT65A: Case = Case {
     kind: ModeKind::Jt65 { submode: 0 },
     dial: (14.076, "20m"),
     steps: 174.0,
+    eme_delay: false,
 };
 const Q65_60A: Case = Case {
     name: "Q65-60A 50 MHz",
@@ -72,6 +77,7 @@ const Q65_60A: Case = Case {
     },
     dial: (50.275, "6m"),
     steps: 196.0,
+    eme_delay: false,
 };
 const Q65_30A: Case = Case {
     name: "Q65-30A 50 MHz",
@@ -82,6 +88,7 @@ const Q65_30A: Case = Case {
     },
     dial: (50.275, "6m"),
     steps: 96.0,
+    eme_delay: false,
 };
 const Q65_15A: Case = Case {
     name: "Q65-15A 50 MHz",
@@ -92,6 +99,7 @@ const Q65_15A: Case = Case {
     },
     dial: (50.275, "6m"),
     steps: 48.0,
+    eme_delay: false,
 };
 const FST4_60: Case = Case {
     name: "FST4-60 1.8 MHz",
@@ -102,6 +110,30 @@ const FST4_60: Case = Case {
     },
     dial: (1.839, "160m"),
     steps: 187.0,
+    eme_delay: false,
+};
+/// The same with "Decode after EME delay" on (`widgets/mainwindow.cpp:2198`, `:2204`, v3.0.2).
+const JT65B_EME: Case = Case {
+    name: "JT65B after EME delay",
+    steps: 179.0,
+    eme_delay: true,
+    ..JT65B
+};
+const Q65_30A_EME: Case = Case {
+    name: "Q65-30A after EME delay",
+    steps: 100.0,
+    eme_delay: true,
+    ..Q65_30A
+};
+const Q65_60A_EME: Case = Case {
+    name: "Q65-60A after EME delay",
+    eme_delay: true,
+    ..Q65_60A
+};
+const Q65_15A_EME: Case = Case {
+    name: "Q65-15A after EME delay",
+    eme_delay: true,
+    ..Q65_15A
 };
 
 /// What a scene changes from the plain contact.
@@ -201,6 +233,7 @@ fn contact(case: Case, scene: Scene) -> Seen {
         let mut st = e.settings().clone();
         st.ft8_decoder = tempo_app::settings::DecoderStyle::Standard;
         st.write_all_txt = true;
+        st.eme_delay = case.eme_delay;
         match case.kind {
             ModeKind::Jt65 { submode } => st.jt65_submode = submode,
             ModeKind::Q65 { period_s, submode } => {
@@ -503,6 +536,67 @@ fn a_station_a_second_late_is_answered_in_the_next_period() {
     }
 }
 
+/// ⭐ "Decode after EME delay": K1ABC comes off the Moon, 2.5 s late, and is answered in the next
+/// period, every over on its boundary; so is he when he is on the ground.
+#[test]
+fn an_echo_is_answered_in_the_next_period_with_the_eme_delay_on() {
+    let _one = crate::one_modem_holder();
+    for (case, late_s) in [
+        (JT65B_EME, 2.5),
+        (Q65_15A_EME, 2.5),
+        (Q65_30A_EME, 2.5),
+        (Q65_30A_EME, 0.0),
+        (Q65_60A_EME, 2.5),
+    ] {
+        answers_in_the_next_period(case, Scene { late_s, ..PLAIN });
+    }
+    // The control: off, Q65 never reads him, and our grid is all that goes out.
+    let seen = contact(
+        Q65_60A,
+        Scene {
+            late_s: 2.5,
+            ..PLAIN
+        },
+    );
+    assert_eq!(seen.all_txt.len(), 0, "{:?}", seen.all_txt);
+    assert!(seen.overs.iter().all(|o| o.heard == [TX1]), "the grid");
+}
+
+/// "Decode after EME delay" switched in the middle of K1ABC's 30 s, before the earlier moment
+/// (27.6 s), between the two, and after the later one (28.8 s): the period is decoded once, and what
+/// it held is written and handed on once.
+#[test]
+fn switching_the_eme_delay_in_a_period_loses_and_doubles_no_decode() {
+    let _one = crate::one_modem_holder();
+    let on: Press = |e| switch_eme_delay(e, true);
+    let off: Press = |e| switch_eme_delay(e, false);
+    for (case, press) in [(Q65_30A, on), (Q65_30A_EME, off)] {
+        for at in [27_000.0, 28_200.0, 29_500.0] {
+            let seen = contact(
+                case,
+                Scene {
+                    operator: vec![(30_000.0 + at, press)],
+                    ..PLAIN
+                },
+            );
+            let what = format!("{}, switched at {at} ms: {:?}", case.name, seen.decodes);
+            let periods: Vec<u64> = seen.decodes.iter().map(|d| d.0).collect();
+            assert_eq!(periods, [1, 3], "{what}");
+            for (lines, whose) in [(&seen.all_txt, "ALL.TXT"), (&seen.udp, "to loggers")] {
+                let of = |said: &str| lines.iter().filter(|l| l.trim().ends_with(said)).count();
+                assert_eq!((of(REPORT), of(OTHER)), (1, 2), "{what}: {whose} {lines:?}");
+            }
+        }
+    }
+}
+
+/// A Settings save that changes "Decode after EME delay" and nothing else.
+fn switch_eme_delay(e: &mut Engine, on: bool) {
+    let mut st = e.settings().clone();
+    st.eme_delay = on;
+    e.apply_settings(st);
+}
+
 /// ⭐ A SLOW COMPUTER'S OVER STARTS ON THE BOUNDARY. The decode begun at WSJT-X's moment runs on two
 /// seconds into our period and holds the modem, which building one of these overs needs: the over
 /// was built before the decode began, keys at once and is the grid again, as every such over was
@@ -510,7 +604,7 @@ fn a_station_a_second_late_is_answered_in_the_next_period() {
 #[test]
 fn a_decode_still_running_at_the_boundary_does_not_delay_the_over() {
     let _one = crate::one_modem_holder();
-    for case in [JT65B, Q65_30A, FST4_60] {
+    for case in [JT65B, Q65_30A, FST4_60, JT65B_EME, Q65_30A_EME] {
         let period_ms = case.kind.slot_secs() as f64 * 1000.0;
         let seen = contact(
             case,
@@ -612,6 +706,8 @@ fn an_over_changed_during_a_decode_that_outlasts_the_period_goes_out_late_and_is
         (FST4_60, 13_000.0, FREQUENCY),
         (JT65B, 10_000.0, FREQUENCY),
         (JT65B, 20_000.0, FREQUENCY),
+        (Q65_30A_EME, 2_000.0, FREQUENCY),
+        (JT65B_EME, 10_000.0, FREQUENCY),
     ] {
         let seen = changed_during_a_long_decode(case, late_ms, press, None);
         went_out_late_and_is_read(case, &seen, late_ms);
@@ -750,17 +846,25 @@ fn the_watchdog_still_stops_an_over_that_waited_for_the_decode() {
 /// beacons, JS8, Tempo and the FT modes keep the moments they have.
 #[test]
 fn the_moments_are_wsjtx_s_and_no_other_mode_has_one() {
-    let steps = |tier, period_s: u16| slow_full_pass_steps(tier, f64::from(period_s));
+    let steps = |tier, period_s: u16| slow_full_pass_steps(tier, f64::from(period_s), false);
+    let eme = |tier, period_s: u16| slow_full_pass_steps(tier, f64::from(period_s), true);
     // `widgets/mainwindow.cpp:2197`, `:2200-2208`, `:2230`, v3.0.2.
     assert_eq!(steps(Tier::Jt65, 60), Some(174));
     let q65 = ModeKind::Q65_PERIODS.map(|p| steps(Tier::Q65, p).unwrap());
     assert_eq!(q65, [48, 96, 196, 408, 1030]);
     let fst4 = ModeKind::FST4_PERIODS.map(|p| steps(Tier::Fst4, p).unwrap());
     assert_eq!(fst4, [39, 85, 187, 387, 1003, 3107, 6232]);
+    // With "Decode after EME delay" (`:2198`, `:2204`), offered for JT65 and Q65 alone.
+    assert_eq!(eme(Tier::Jt65, 60), Some(179));
+    let q65 = ModeKind::Q65_PERIODS.map(|p| eme(Tier::Q65, p).unwrap());
+    assert_eq!(q65, [48, 100, 196, 408, 1030]);
+    let same = ModeKind::FST4_PERIODS.map(|p| eme(Tier::Fst4, p).unwrap());
+    assert_eq!(same, fst4);
     for tier in Tier::ALL {
         if !matches!(tier, Tier::Jt65 | Tier::Q65 | Tier::Fst4) {
             for period_s in 1..=1800 {
                 assert_eq!(steps(tier, period_s), None, "{tier:?} {period_s} s");
+                assert_eq!(eme(tier, period_s), None, "{tier:?} {period_s} s");
             }
         }
     }

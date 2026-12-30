@@ -208,7 +208,8 @@ pub mod service;
 /// window from where that key lands; a sibling's hold of up to 1.5 s taken in between pushes the
 /// key past the window, and the over is then keyed late or not at all, exactly as the product
 /// should. Holding this for the whole test keeps every such hold out of every other such test.
-/// Only these tests take it; ordinary decodes and builds elsewhere do not wait on it.
+/// Only these tests take it, and two that decode for minutes on end; ordinary decodes and builds
+/// elsewhere do not wait on it.
 #[cfg(test)]
 pub(crate) fn one_modem_holder() -> std::sync::MutexGuard<'static, ()> {
     static MODEM_HOLDERS: std::sync::Mutex<()> = std::sync::Mutex::new(());
