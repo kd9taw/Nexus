@@ -1,7 +1,7 @@
 # Six-hourly regeneration of the amateur-satellite CATALOG mirror that Nexus
 # installs refresh from (see scripts/gen-tles.mjs for the why, the sources and
 # the sanity gates). CI is the ONE consumer that touches Celestrak and SatNOGS
-# — six sequential requests per run, paced — so every install doesn't have
+# — five sequential requests per run, paced — so every install doesn't have
 # to be; the result publishes as a rolling GitHub Release asset (`tles`,
 # tles.json + tles.txt), no secrets beyond the built-in GITHUB_TOKEN.
 # hamradiotools.io/nexus/tles.* 302s to the release assets via Cloudflare
@@ -60,7 +60,7 @@ jobs:
           gh release download tles --pattern tles.json --output prev-tles.json \
             || echo "no previous release — the first run gates on the fixed floor only"
 
-      - name: Generate + gate (six sequential fetches; ANY gate failure publishes nothing)
+      - name: Generate + gate (five sequential fetches; ANY gate failure publishes nothing)
         env:
           TLES_PREV: prev-tles.json
           # Dispatch-only, and only when the operator asks for it: the schedule
