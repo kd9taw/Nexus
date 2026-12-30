@@ -48,7 +48,7 @@ set -u
 usage() {
   cat >&2 <<USAGE
 usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
-       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|contestpick|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|stripfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|menustop1|menustop2|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|shell1|shell2|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog|wheeltune|scopehead|cqdxmenu|journeygrid|needchip|awardsstate|wfpopout|guided|hiddenfeeds|neededrows|spotrev|mapkeys|spaceptt|potastay|owntag|globefills|openwedges|logmove|bandmenu|decodetext|started|updatebanner|cardplace1|cardplace2|wxcards|stripalarm|screenpopout|about
+       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|contestpick|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|stripfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|menustop1|menustop2|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|shell1|shell2|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog|wheeltune|scopehead|cqdxmenu|journeygrid|needchip|awardsstate|wfpopout|guided|hiddenfeeds|neededrows|spotrev|mapkeys|spaceptt|potastay|owntag|globefills|openwedges|logmove|bandmenu|decodetext|cardheight|started|updatebanner|cardplace1|cardplace2|wxcards|stripalarm|screenpopout|about
        scripts/browser-probe --desktop-shard <n> <of>
 
   Window sizes: every --desktop probe takes its screens from ui/probe/sizes.mjs (the 2026-11-11
@@ -495,7 +495,8 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         out of the layout, and a head held at its height, must be caught (controls)
                         (ui/probe/cardcell-probe.mjs; it builds nothing)
   --desktop cardplace1  FT's callsign card keeps its place in the real app (1: Classic and Roster at 1366×768, 1440×900,
-  --desktop cardplace2  1920×1080 and 3440×1440; 2: Guided and three own boards at 1366×768 and 1920×1080): a caller
+  --desktop cardplace2  1920×1080 and 3440×1440; 2: Guided and five own boards, two with the card
+                        set short and tall, at 1366×768 and 1920×1080): a caller
                         taken, a contact ended, one click in each list, F4 and a contest's stations move no row of
                         any list; a real double-click just after or across each, and a slow one on each top row,
                         works the station aimed at, never another; one click on a decode shows it in the card and
@@ -510,6 +511,14 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         about as fast; set by hand in Arrange, one list alone changes and a reload keeps it. A
                         message held to one line and columns left at their width must be caught (controls)
                         (ui/probe/decodetext-probe.mjs; it builds nothing)
+  --desktop cardheight  the height of FT's callsign card in the real app, on Classic, Roster and Guided at 1366×768 and
+                        1920×1080, standard and Large text: as it comes the last contact's row is whole without
+                        scrolling; at 60, 100, 150 and 200 % it is one height for nobody and three stations, no list
+                        moves or stands under its least height, and Stop TX, Tune, the strip and the dock stand still;
+                        dragged by its handle, stepped by the keyboard, kept over a reload, said in the Size dialog;
+                        a damaged or outsized height and a shrinking window are clamped. The card at its old height
+                        and one as tall as what it holds must be caught (controls)
+                        (ui/probe/cardheight-probe.mjs; it builds nothing)
   --desktop wheeltune   mouse-wheel tuning in the real app on FT, Phone, CW, RTTY and Tempo, Full and Simple, at
                         1366×768 and 1920×1080: a real wheel notch over the main dial's digits, the readout, the
                         scope and VFO A sends one set_frequency each way by that surface's step; with the snapshot
@@ -826,7 +835,7 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
   radioframematrix topbarnow logwaiting analog boardeditlangs overflow seamdrag contestlog jtty atu profiles
   freestage space recallcard laptopfit firstrun freeboard tempotall contestsetup contestpick aprsmap voicenote clublog
   headheight contactcard satblur radioswitch activation spots rotor callcard
-  mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead cqdxmenu journeygrid needchip awardsstate wfpopout guided hiddenfeeds neededrows spotrev mapkeys spaceptt potastay owntag started updatebanner cardplace1 cardplace2 wxcards stripalarm globefills openwedges reportcard ftdial logmove bandmenu screenpopout decodetext about)
+  mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead cqdxmenu journeygrid needchip awardsstate wfpopout guided hiddenfeeds neededrows spotrev mapkeys spaceptt potastay owntag started updatebanner cardplace1 cardplace2 wxcards stripalarm globefills openwedges reportcard ftdial logmove bandmenu screenpopout decodetext cardheight about)
 
 # THE DEAL, BY NAME: one list of scenario names per shard of the desktop-probes CI job, which runs shard <n> with
 # --desktop-shard <n> <of>. <of> must be the number of lists (16), and ci.yml's matrix is 0..15; scripts/gates.test.mjs
@@ -951,8 +960,9 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
 # minute and a half).
 # bandmenu (2026-12-27) joined list 9 as well (1542 s with screenpopout and setup), at one local run's time under load (about eleven minutes with its grid of presses).
 # decodetext (2026-12-28) joined list 15, at one local run's time under load (about four minutes).
+# cardheight (2026-12-29) joined list 0, among the lightest, at one local run's time under load (about five minutes).
 DESKTOP_SHARDS=(
-  "radioframestage sstvlayout seamdrag besttimes rotor"
+  "radioframestage sstvlayout seamdrag besttimes rotor cardheight"
   "menustop1 rttyfit neededrows freestage jtty cardplace1 wxcards"
   "shell1 firstrun hiddenfeeds freeboard tempotall callcard"
   "stopvisible2 txmeterspane contestpick laptopfit clublog cqdxmenu cardplace2"
@@ -1133,7 +1143,7 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = cardcell ] && exec node "$ROOT/ui/probe/cardcell-probe.mjs"
   # ONE PROBE FILE, TWO RUNS, by board.
   [ "$DESKTOP" = cardplace1 ] && CARDPLACE_BOARDS=classic,roster exec node "$ROOT/ui/probe/cardplace-probe.mjs"
-  [ "$DESKTOP" = cardplace2 ] && CARDPLACE_BOARDS=guided,ownmid,ownstack,ownstats CARDPLACE_SIZES=1366x768,1920x1080 exec node "$ROOT/ui/probe/cardplace-probe.mjs"
+  [ "$DESKTOP" = cardplace2 ] && CARDPLACE_BOARDS=guided,ownmid,ownstack,ownstats,ownshort,owntall CARDPLACE_SIZES=1366x768,1920x1080 exec node "$ROOT/ui/probe/cardplace-probe.mjs"
   [ "$DESKTOP" = wheeltune ] && exec node "$ROOT/ui/probe/wheeltune-probe.mjs"
   [ "$DESKTOP" = scopehead ] && exec node "$ROOT/ui/probe/scopehead-probe.mjs"
   [ "$DESKTOP" = stripalarm ] && exec node "$ROOT/ui/probe/stripalarm-probe.mjs"
@@ -1144,6 +1154,7 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = neededrows ] && exec node "$ROOT/ui/probe/neededrows-probe.mjs"
   [ "$DESKTOP" = owntag ] && exec node "$ROOT/ui/probe/owntag-probe.mjs"
   [ "$DESKTOP" = decodetext ] && exec node "$ROOT/ui/probe/decodetext-probe.mjs"
+  [ "$DESKTOP" = cardheight ] && exec node "$ROOT/ui/probe/cardheight-probe.mjs"
   [ "$DESKTOP" = openwedges ] && exec node "$ROOT/ui/probe/openwedges-probe.mjs"
   [ "$DESKTOP" = logmove ] && exec node "$ROOT/ui/probe/logmove-probe.mjs"
   [ "$DESKTOP" = globefills ] && exec node "$ROOT/ui/probe/globefills-probe.mjs"

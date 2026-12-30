@@ -12669,6 +12669,26 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   color: var(--text-faint);
   margin-bottom: var(--space-1);
 }
+/* The callsign card's usual height on FT, by the width of the box it stands in (cockpit-panes.css: that box is the
+   container `recall-box`, and `.cockpit-recall-hold` reads this): enough for the last contact's row, which stands lower
+   on a narrower card because the name's badges and the place take more lines there. Measured in Chrome at every text
+   size. A badge wider than a narrow card is cut at the card's edge, and draws no sideways scrollbar over that row. */
+@container recall-box (min-width: 0) {
+  .recall-card {
+    --card-usual: 10.7em;
+    overflow-x: hidden;
+  }
+}
+@container recall-box (max-width: 25em) {
+  .recall-card {
+    --card-usual: 12.4em;
+  }
+}
+@container recall-box (max-width: 20em) {
+  .recall-card {
+    --card-usual: 13.2em;
+  }
+}
 .recall-log-count {
   color: var(--text-dim);
   font-weight: 700;

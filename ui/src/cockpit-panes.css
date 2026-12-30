@@ -1537,9 +1537,23 @@
    took room only with a station, and a double-click begun just after worked the station that had slid under the
    pointer. The height is the BASIS, never the content's: what the card holds beyond it scrolls inside it (and its ⤢
    opens the whole card). It grows only into room its widget frame already has, a cell of its own, which it fills.
-   The one-line card is not held by this: the line is one height already. */
+   The one-line card is not held by this: the line is one height already.
+
+   ON FT THE HEIGHT IS THE OPERATOR'S (the card's handle, features/boards/boardEdit `ownHeightOf`). The card stands in
+   `.cockpit-recall-box`, which carries the share its board keeps (`--card-share`, 0.6 to 2, held to that range when
+   the board is read) of the card's usual height there (`--card-usual`, styles.css, by the box's own width: tall enough
+   for the last contact's date). Neither depends on the station, so the list under it stays put at every height. It is
+   never over half the window: a card set tall on a large screen leaves a small window its lists. Outside that box both
+   are unset, and the card is the 6.4em it is on every other screen. */
+.cockpit-recall-box {
+  container: recall-box / inline-size;
+  flex: 1 0 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
 .cockpit-recall-hold {
-  flex: 1 0 6.4em;
+  flex: 1 0 min(calc(var(--card-share, 1) * var(--card-usual, 6.4em)), calc(0.5 * var(--vh-eff)));
   min-height: 0;
   max-height: none;
   margin-top: 0;

@@ -33,7 +33,8 @@
 //   · WIDTHS SNAP TO A 24-UNIT GUIDE AND ARE STORED AS THE ENGINE'S OWN WEIGHTS (a weight is units ÷ 3, inside
 //     the engine's range), so the narrow-window reflow and every reader of a layout keep working, and a board
 //     that was never dragged holds exactly the weights it had. Heights are shared in twelfths of what two
-//     neighbours have together. A strip is its own height and has no share to drag.
+//     neighbours have together. A strip is its own height and has no share to drag, except one whose height the
+//     operator sets (`BoardWidgetSpec.ownHeight`): its edge changes that option of its placement and nothing else.
 //   · A PANEL'S OWN EDGE MOVES ONLY WHAT TOUCHES IT (`resizeEdge`). A left or right edge moves the boundary between
 //     the panel and the panels directly across it, in the rows they cover together; the other rows keep theirs (the
 //     track line is split there). The panel across gives way down to its useful minimum, then the one beyond it, to
@@ -51,7 +52,7 @@
 //     radio head). It moves and resizes like any widget; remove and replace refuse it (`permanent`).
 //   · THE BOARD HANDED IN IS NEVER CHANGED, and an edit that changes nothing answers `unchanged`.
 import { BOARD_GAP_PX, BOARD_TIERS, MAX_COLS, MAX_ITEMS, MAX_SPAN, TRACK_WEIGHT_MAX, TRACK_WEIGHT_MIN, cellMinEm, cellRole, layoutFits, layoutForTier, normalizeLayout, resolveLayout, rowCount, rowKinds, trackWidthsPx, type BoardCell, type BoardItem, type BoardLayout, type BoardTier } from './boardGrid'
-import { clampOption, clampOptions, coerceBoard, headFillValue, mayStandInHead, sizingOf, widgetAllowed, type Board, type BoardCatalog, type CoerceOptions, settingsOf } from './boardSchema'
+import { clampOption, clampOptions, coerceBoard, headFillValue, mayStandInHead, sizingOf, widgetAllowed, type Board, type BoardCatalog, type BoardOptionSpec, type CoerceOptions, settingsOf } from './boardSchema'
 import { isOperatingFrame } from './frames'
 
 /** The two parts of a frame a board arranges. Never the strip, never the dock. */
@@ -934,6 +935,24 @@ function edgePartners(layout: BoardLayout, at: { cell: BoardCell; index: number 
   return { kind: 'rows', own, others: down ? others : others.reverse() }
 }
 
+/** A strip whose height the operator sets (`BoardWidgetSpec.ownHeight`): the option that keeps it, its value now, and
+ *  the edge that moves it: its bottom one where anything stands under it, else its top one. No edge where the height
+ *  would show nowhere: behind a tab, or the last strip of a cell that grows without a feed, which fills the cell. */
+function ownHeightOf(board: Board, layout: BoardLayout, at: { cell: BoardCell; index: number }, ctx: EditContext): { opt: Extract<BoardOptionSpec, { kind: 'scale' }>; value: number; edge: 'top' | 'bottom' | null } | null {
+  const item = at.cell.items[at.index]
+  const spec = ctx.catalog.get(item.widget)
+  const own = spec?.ownHeight
+  const opt = spec?.options?.find((o) => o.key === own?.option)
+  if (!own || opt?.kind !== 'scale' || !own.frames.includes(board.frame) || own.except.includes(item.key)) return null
+  const value = (clampOption(opt, settingsOf(board, item.key)?.[opt.key]) as number | undefined) ?? opt.default
+  const last = at.index === at.cell.items.length - 1
+  const { kinds } = rowKinds(layout, sizingOf(ctx.catalog))
+  const fills = last && kinds.slice(at.cell.y, at.cell.y + at.cell.h).includes('fr') && at.cell.items.every((i) => ctx.catalog.get(i.widget)?.role !== 'fill')
+  const under = !last || at.cell.y + at.cell.h < rowCount(layout)
+  const over = at.index > 0 || at.cell.y > 0
+  return { opt, value, edge: at.cell.tabs || fills ? null : under ? 'bottom' : over ? 'top' : null }
+}
+
 /** A top or bottom edge moved by whole twelfths (see `resizeEdge`): the layout, or why not. Each twelfth is taken
  *  from the nearest neighbour that still has one to give. */
 function edgeShared(layout: BoardLayout, at: { cell: BoardCell; index: number }, edge: 'top' | 'bottom', steps: number, ctx: EditContext): BoardLayout | EditRefusal {
@@ -959,7 +978,7 @@ function edgeShared(layout: BoardLayout, at: { cell: BoardCell; index: number },
 
 /**
  * Drag one edge of a panel at one size (see the header). `steps`: whole guide units for a left or right edge, whole
- * twelfths for a top or bottom one; right and down are positive, so a right edge dragged by +2 is two units wider and
+ * twelfths for a top or bottom one (whole steps of its option for a strip whose height is set); right and down are positive, so a right edge dragged by +2 is two units wider and
  * a left edge dragged by +2 two units narrower. `line`: move the whole line the edge is on (every panel on it, on
  * every row), not only what this panel touches. Refused at the canvas's own edge and where nothing is left to give
  * (`limit`), for a strip's height (`rigid`), and where a panel would be under its minimum on the canvas in hand
@@ -970,6 +989,12 @@ export function resizeEdge(board: Board, key: string, edge: PanelEdge, steps: nu
   const at = layout ? locate(layout, key) : null
   if (!layout || !at) return { ok: false, reason: 'missing' }
   if (!Number.isInteger(steps) || steps === 0) return { ok: false, reason: 'unchanged' }
+  const own = edge === 'top' || edge === 'bottom' ? ownHeightOf(board, layout, at, ctx) : null
+  if (own) {
+    if (own.edge !== edge) return { ok: false, reason: 'limit' }
+    const to = Math.round((own.value + (edge === 'bottom' ? steps : -steps) * own.opt.step) * 100) / 100
+    return to < own.opt.min || to > own.opt.max ? { ok: false, reason: 'limit' } : setWidgetOptions(board, key, { [own.opt.key]: to }, ctx)
+  }
   const next = edge === 'left' || edge === 'right' ? edgeMoved(layout, at.cell, edge, steps, line, ctx) : edgeShared(layout, at, edge, steps, ctx)
   if (typeof next === 'string') return { ok: false, reason: next }
   const res = gated(withArrangement(board, region, tier, next), ctx, board)
@@ -1008,6 +1033,9 @@ export interface PanelSize {
   of: number
   /** Its height is its own (a strip): no top or bottom edge moves. */
   strip: boolean
+  /** The height set for a strip that has one to set (`BoardWidgetSpec.ownHeight`), as a share of its usual one;
+   *  absent for every other panel. */
+  tall?: number
   /** Which of its edges is a boundary with something that can give way (never the canvas's own edge). */
   left: boolean
   right: boolean
@@ -1025,6 +1053,9 @@ export function panelSize(board: Board, key: string, ctx: EditContext, tier: Boa
   if (!layout || !at) return null
   const u = columnUnits(layout)
   const units = u.slice(at.cell.x, at.cell.x + at.cell.w).reduce((a, b) => a + b, 0)
+  const sides = { left: at.cell.x > 0, right: at.cell.x + at.cell.w < layout.cols }
+  const own = ownHeightOf(board, layout, at, ctx)
+  if (own) return { units, of: GUIDE_UNITS, strip: false, tall: own.value, ...sides, top: own.edge === 'top', bottom: own.edge === 'bottom', twelfths: null }
   const strip = ctx.catalog.get(at.cell.items[at.index].widget)?.role !== 'fill'
   const partners = (edge: 'top' | 'bottom') => edgePartners(layout, at, edge, ctx)
   const [top, bottom] = [partners('top'), partners('bottom')]
@@ -1034,7 +1065,7 @@ export function panelSize(board: Board, key: string, ctx: EditContext, tier: Boa
     const w = trade.kind === 'stack' ? at.cell.items.map((i) => i.weight ?? 1) : Array.from({ length: rowCount(layout) }, (_, i) => layout.rowWeights?.[i] ?? 1)
     share = Math.min(11, Math.max(1, Math.round((w[trade.own] / (w[trade.own] + w[trade.others[0]])) * 12)))
   }
-  return { units, of: GUIDE_UNITS, strip, left: at.cell.x > 0, right: at.cell.x + at.cell.w < layout.cols, top: typeof top !== 'string', bottom: typeof bottom !== 'string', twelfths: share }
+  return { units, of: GUIDE_UNITS, strip, ...sides, top: typeof top !== 'string', bottom: typeof bottom !== 'string', twelfths: share }
 }
 
 /** The first panel across a panel's left or right edge at one size (the one highest on the edge), with its cell's

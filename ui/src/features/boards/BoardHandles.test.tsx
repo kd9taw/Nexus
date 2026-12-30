@@ -101,6 +101,8 @@ describe('handlesOf: four edges and four corners, from the panel’s own box', (
     expect(readoutOf(out, 'VFO A', name, { x: false, y: true })).toBe('height 7 of 12')
     expect(readoutOf(out, 'VFO A', name, { x: true, y: true })).toBe('VFO A 10 · <b> 14 · height 7 of 12')
     expect(readoutOf(null, 'VFO A', name, { x: true, y: true })).toBe('VFO A')
+    // A strip whose height is set: against its usual height.
+    expect(readoutOf({ size: size({ twelfths: null, tall: 1.3 }), across: null }, 'Card', name, { x: false, y: true })).toBe('height 130 %')
   })
 })
 
@@ -294,6 +296,25 @@ describe('the Size dialog: a panel’s size with numbers', () => {
     s.unmount()
     render(<BoardSizeDialog api={strip.a} at={AT} panel="k" name="VFO B" gear={false} onClose={() => {}} />)
     expect(document.querySelector('[data-size-height]')!.textContent).toBe('Fixed height: a strip is as tall as what is in it')
+  })
+
+  it('a strip whose height is set is said against its usual height; a step the engine refuses reads as off', () => {
+    const at = (tall: number, side: 'top' | 'bottom') => {
+      const heighten = vi.fn()
+      const resize = vi.fn((_k: string, by: Record<string, number>) => (tall + ((by.bottom ?? 0) - (by.top ?? 0)) / 10 <= 2 ? { size: size(), across: null } : null))
+      const a = api(12, 4, { heighten, resize, sizeOf: () => size({ left: false, right: false, top: side === 'top', bottom: side === 'bottom', twelfths: null, tall }) } as unknown as Partial<BoardEditApi>)
+      render(<BoardSizeDialog api={a.a} at={AT} panel="k" name="Card" gear={false} onClose={() => {}} />)
+      const [said, taller, shorter] = [document.querySelector('[data-size-height]')!.textContent, screen.getByRole('button', { name: 'Taller' }), screen.getByRole('button', { name: 'Shorter' })]
+      const off = [taller, shorter].map((b) => b.getAttribute('aria-disabled'))
+      fireEvent.click(taller)
+      fireEvent.click(shorter)
+      cleanup()
+      return { said, off, asked: heighten.mock.calls.map((c) => c[1]) }
+    }
+    for (const side of ['top', 'bottom'] as const) {
+      expect(at(1.3, side)).toEqual({ said: '130 % of its usual height', off: [null, null], asked: [1, -1] })
+      expect(at(2, side)).toEqual({ said: '200 % of its usual height', off: ['true', null], asked: [1, -1] })
+    }
   })
 
   it('paused (on the air) every step is off; at an end of the range the button is off', () => {

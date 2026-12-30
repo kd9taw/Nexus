@@ -249,7 +249,7 @@ describe('the fence: styles.css never names a structural class', () => {
   // size, from the sheet that has lost every one of these fights before.
   // The RF scope pane's modifier on FT's waterfall strip (2026-10-04) too: the strip's direction is
   // structure, and the styles.css `.panel` it overrides is exactly the kind of rule that wins a tie.
-  for (const cls of ['cockpit-panes', 'cockpit-col', 'cockpit-txdock', 'cockpit-txstrip', 'remote-observer-strip', 'cockpit-pane-acts', 'cockpit-recall', 'cockpit-recall-kept', 'cockpit-recall-hold', 'remote-cockpit-lower', 'remote-observer-dock', 'cockpit-colseam', 'cockpit-colseam-2', 'cockpit-colseam-3', 'dash-rail', 'dash-rail-seam', 'dash-rail-head', 'dash-rail-acts', 'dash-rail-col', 'cockpit-flat', 'cockpit-leftrow', 'cockpit-stage', 'cockpit-left', 'cockpit-left-col', 'cockpit-left-seam', 'cockpit-rfbeside', 'op-rail-floor', 'macro-bank', 'macro-bank-shared-12', 'macro-bank-shared-16', 'macro-quad', 'freedv-pane', 'freedv-heard',
+  for (const cls of ['cockpit-panes', 'cockpit-col', 'cockpit-txdock', 'cockpit-txstrip', 'remote-observer-strip', 'cockpit-pane-acts', 'cockpit-recall', 'cockpit-recall-kept', 'cockpit-recall-hold', 'cockpit-recall-box', 'remote-cockpit-lower', 'remote-observer-dock', 'cockpit-colseam', 'cockpit-colseam-2', 'cockpit-colseam-3', 'dash-rail', 'dash-rail-seam', 'dash-rail-head', 'dash-rail-acts', 'dash-rail-col', 'cockpit-flat', 'cockpit-leftrow', 'cockpit-stage', 'cockpit-left', 'cockpit-left-col', 'cockpit-left-seam', 'cockpit-rfbeside', 'op-rail-floor', 'macro-bank', 'macro-bank-shared-12', 'macro-bank-shared-16', 'macro-quad', 'freedv-pane', 'freedv-heard',
     // The 1080p pass (2026-11-01): the compact dock's meters cell and in-row status, the keyboard docks'
     // key floor, the folded top bar and now-bar, the header's ⋯ and the shorter CW speed slider. Each is a flat class a component adds; a styles.css rule naming
     // one could undo the fold or the tier from the sheet that has lost these fights before.
@@ -905,13 +905,24 @@ describe('the card on a board keeps one height, whoever it is about', () => {
       .pop()
 
   it('its height is a basis of its own, never its content’s, and what it cannot hold scrolls inside it', () => {
-    expect(held('flex')).toBe('1 0 6.4em')
+    expect(held('flex')).toBe('1 0 min(calc(var(--card-share, 1) * var(--card-usual, 6.4em)), calc(0.5 * var(--vh-eff)))')
     expect(held('min-height')).toBe('0')
     expect(held('max-height')).toBe('none')
     expect(held('height') ?? null).toBeNull()
     expect(held('margin-top')).toBe('0')
     expect(RULES.find((r) => r.selector === '.cockpit-recall-hold')).toBeDefined()
     expect(blockOverflowY(RULES.find((r) => r.selector === '.cockpit-recall')!.body)).toBe('auto')
+  })
+
+  it('on FT its usual height follows the width of the box it stands in, taller where the card is narrower, and is set nowhere else', () => {
+    const sheets = `${STYLES}\n${CSS}`
+    const usual = [...sheets.matchAll(/@container ([^{]+?)\s*\{\s*\.recall-card\s*\{\s*--card-usual:\s*([^;]+);[^}]*\}\s*\}/g)].map((m) => [m[1], m[2]])
+    expect(usual).toEqual([['recall-box (min-width: 0)', '10.7em'], ['recall-box (max-width: 25em)', '12.4em'], ['recall-box (max-width: 20em)', '13.2em']])
+    expect(sheets.match(/--card-usual\s*:/g)).toHaveLength(3)
+    expect([...STYLES_RULES, ...RULES].filter((r) => /--card-share\s*:/.test(r.body))).toEqual([])
+    const box = [...STYLES_RULES, ...RULES].filter((r) => r.selector === '.cockpit-recall-box')
+    expect(box.map((r) => blockDecl('container')(r.body)).filter(Boolean)).toEqual(['recall-box / inline-size'])
+    expect(box.map((r) => blockDecl('flex')(r.body)).filter(Boolean)).toEqual(['1 0 auto'])
   })
 })
 

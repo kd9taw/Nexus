@@ -66,6 +66,9 @@ interface Props {
    *  line, the call, the name, the country and its badges, beside its ✕ and its ⤢, which opens the whole card in its
    *  floating box. Nothing the card offers is dropped: the rest is one click (or Enter) away. Only with `bounded`. */
   line?: boolean
+  /** The operator's note stands UNDER the earlier contacts, not over them (FT's boards): in a card of a set height the
+   *  last contact comes first, a note above it pushed it out of sight. */
+  noteLast?: boolean
   /** Does the HOST offer a callbook Lookup button? The empty-QTH line is an instruction
    *  ("Tab or press Lookup for name / QTH") and it names a control that exists in the log
    *  strip and nowhere else. The FT cockpit resolves a call by itself and has no such
@@ -221,7 +224,7 @@ export function RecallIdle({ line, hint, paneTitle, onRemove, hideNote }: { line
 }
 
 export function RecallPanel(props: Props) {
-  const { call, band, name, qth, state, grid, country, entity, image, myGrid, hist, newEntity, newBandSlot, newModeSlot, contestDupe = 'none', contestLogsDupes = false, contestDupeByBand = true, activating = false, potaDupe = null, hasLookup = true, bounded = false, kept = false, board = false, line = false, onOpenLog, latestNote, historyNotice, calling, onShowCall, onRemove, hideNote, paneTitle, grip, full = false } = props
+  const { call, band, name, qth, state, grid, country, entity, image, myGrid, hist, newEntity, newBandSlot, newModeSlot, contestDupe = 'none', contestLogsDupes = false, contestDupeByBand = true, activating = false, potaDupe = null, hasLookup = true, bounded = false, kept = false, board = false, line = false, noteLast = false, onOpenLog, latestNote, historyNotice, calling, onShowCall, onRemove, hideNote, paneTitle, grip, full = false } = props
   const units = useUnits()
   const c = call.trim()
   const cu = c.toUpperCase()
@@ -464,7 +467,7 @@ export function RecallPanel(props: Props) {
   const close = <PaneCloseButton title={paneTitle ?? cu} onRemove={onRemove} hideNote={hideNote} />
   const fullCard = opened && (
     <RecallCardPopover anchor={opened.anchor} keyboard={opened.keyboard} label={t('recall.full.aria', { call: cu })} onClose={closeFull}>
-      <RecallPanel {...props} bounded={false} kept={false} board={false} line={false} onRemove={undefined} grip={undefined} full />
+      <RecallPanel {...props} bounded={false} kept={false} board={false} line={false} noteLast={false} onRemove={undefined} grip={undefined} full />
     </RecallCardPopover>
   )
 
@@ -496,6 +499,12 @@ export function RecallPanel(props: Props) {
         {fullCard}
       </div>
     )
+
+  const note = lastNote && (
+    <div className="recall-note" title={t('recall.note.title')}>
+      📝 {lastNote}
+    </div>
+  )
 
   return (
     <div className={`${recallCardClass(bounded && !full, kept && !full, board && !full)}${rail && board ? ' cockpit-recall-hold' : ''}${rail ? ' recall-rail' : ''}${full ? ' recall-card-full' : ''}`}>
@@ -579,11 +588,7 @@ export function RecallPanel(props: Props) {
       </div>
 
       {historyNotice}
-      {lastNote && (
-        <div className="recall-note" title={t('recall.note.title')}>
-          📝 {lastNote}
-        </div>
-      )}
+      {!noteLast && note}
 
       {prior.length > 0 && (
         <div className="recall-log">
@@ -675,6 +680,7 @@ export function RecallPanel(props: Props) {
           </div>
         </div>
       )}
+      {noteLast && note}
       {fullCard}
     </div>
   )

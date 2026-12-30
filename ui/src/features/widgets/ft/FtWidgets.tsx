@@ -17,7 +17,7 @@
 //   · A SELECT GOES TO THE BUS. A roster or Stations row's single click selects the station on the
 //     widgets' selection bus (the card and the stats follow it), never App's active peer; a decode's
 //     single click goes to the frame, which fills the dock's DX call and selects the station there too (#735).
-import { memo, useMemo, useState, useSyncExternalStore } from 'react'
+import { memo, useMemo, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
 import { t } from '../../../i18n'
 import { useLocale } from '../../../i18n/useLocale'
 import { quietlyEqual } from '../../../keepAliveProps'
@@ -328,11 +328,11 @@ function useCardCall(): string | null {
 export const CARD_LINE_KEY = 'recallLine'
 
 /** The callsign card. IT KEEPS ITS PLACE: one height on a board, whoever it is about and with nobody picked
- *  (`cockpit-recall-hold`, cockpit-panes.css; the line its own), so no list moves when it fills or empties. It comes
+ *  (`cockpit-recall-hold`, cockpit-panes.css; the line its own), on FT the one the operator set by its handle, so no list moves when it fills or empties. It comes
  *  and goes with no click (a CQ takes a caller, a contact ends), and while it took room only when filled, a
  *  double-click begun just after worked the station that had slid under the pointer (the cardplace probe). Its ✕ is the
  *  one way it gives the room back. */
-export function CallsignCardWidget({ instance }: CockpitWidgetProps) {
+export function CallsignCardWidget({ instance, settings }: CockpitWidgetProps) {
   const r = useFtRoster()
   const radio = useFtRadio()
   const log = useFtLog()
@@ -342,9 +342,20 @@ export function CallsignCardWidget({ instance }: CockpitWidgetProps) {
   // One line where the board puts it as one (over the roster at the 1366-class width, ftBoards `CARD_LINE_KEY`), its
   // whole self behind its ⤢; everywhere else it is whole.
   const line = instance.endsWith(`.${CARD_LINE_KEY}`)
+  // On FT the card stands in a box that says how tall it is: the share its board keeps, of the usual height for the
+  // box's own width (styles.css `.cockpit-recall-box`).
+  const sized = instance.startsWith('ft.') && !line
+  const boxed = (card: ReactNode) =>
+    sized ? (
+      <div className="cockpit-recall-box" style={{ '--card-share': typeof settings?.height === 'number' ? settings.height : 1 } as CSSProperties}>
+        {card}
+      </div>
+    ) : (
+      card
+    )
   // Nobody: no call, or one the card draws nothing for (an unresolved hash, a call half typed).
   if (!r || !radio || !log || !call || lookupCall(call).length < 3)
-    return <RecallIdle line={line} hint={typed ? t('recall.idle.typed') : t('recall.idle.picked')} paneTitle={t('operate.panel.recall')} {...frame.paneClose?.('recall')} />
+    return boxed(<RecallIdle line={line} hint={typed ? t('recall.idle.typed') : t('recall.idle.picked')} paneTitle={t('operate.panel.recall')} {...frame.paneClose?.('recall')} />)
   const snap = {
     stations: r.stations,
     radio,
@@ -356,7 +367,7 @@ export function CallsignCardWidget({ instance }: CockpitWidgetProps) {
     hunt: log.hunt,
     activation: log.activation,
   }
-  return (
+  return boxed(
     <OperateRecall
       snap={snap}
       call={call}
@@ -367,9 +378,10 @@ export function CallsignCardWidget({ instance }: CockpitWidgetProps) {
       kept
       board
       line={line}
+      noteLast={sized}
       {...frame.paneClose?.('recall')}
       paneTitle={t('operate.panel.recall')}
-    />
+    />,
   )
 }
 

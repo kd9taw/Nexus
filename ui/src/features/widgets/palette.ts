@@ -69,8 +69,11 @@ export const FORM_WIDGETS: readonly string[] = ['radioLine', 'waterfall', 'radio
 const BOLD_OPTION: WidgetOption = Object.freeze({ key: 'bold', kind: 'bool', default: false, portable: true, label: () => t('palette.option.bold') })
 export const DECODE_OPTIONS: readonly WidgetOption[] = Object.freeze([FORM_OPTION, TEXT_SIZE_OPTION, BOLD_OPTION])
 
+/** The callsign card's height on FT, a share of its usual one: set by its edge on the board, so it has no name here. */
+const CARD_HEIGHT_OPTION: WidgetOption = Object.freeze({ key: 'height', kind: 'scale', default: 1, min: 0.6, max: 2, step: 0.1, portable: true })
+
 /** The options of the cockpit-list entries that declare any, by id; every other one declares none. */
-export const OWN_OPTIONS: Readonly<Record<string, readonly WidgetOption[]>> = { conditionsMap: MAP_OPTIONS, ...Object.fromEntries(FORM_WIDGETS.map((id) => [id, FORM_OPTIONS])), bandActivity: DECODE_OPTIONS, rxfreq: DECODE_OPTIONS }
+export const OWN_OPTIONS: Readonly<Record<string, readonly WidgetOption[]>> = { conditionsMap: MAP_OPTIONS, ...Object.fromEntries(FORM_WIDGETS.map((id) => [id, FORM_OPTIONS])), bandActivity: DECODE_OPTIONS, rxfreq: DECODE_OPTIONS, recall: Object.freeze([CARD_HEIGHT_OPTION]) }
 
 export interface PaletteRow {
   readonly group: WidgetGroup
