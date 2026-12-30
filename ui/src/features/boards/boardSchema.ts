@@ -117,6 +117,10 @@ export interface BoardWidgetSpec {
    *  stands only where a factory board puts it (the Simple layout's one-line radio head on Phone's and CW's Simple
    *  boards), and a board that holds it, stored or imported, keeps it. */
   readonly unlisted?: boolean
+  /** A STRIP WHOSE HEIGHT THE OPERATOR SETS (FT's callsign card): the `scale` option that keeps it, a share of the
+   *  strip's usual height, on these frames, except under these keys. Its top or bottom edge changes that option
+   *  (features/boards/boardEdit `resizeEdge`). Absent: a strip's height is its own and no edge of it moves. */
+  readonly ownHeight?: { readonly option: string; readonly frames: readonly FrameId[]; readonly except: readonly string[] }
   /** The per-placement options it declares. Where it declares a list (even an empty one), what a board stores for a
    *  placement of it is held to that list wherever the board is read: a key not on it is dropped, a value is brought
    *  into its range, and a value at its default is not stored. Absent (a catalogue that says nothing): the stored

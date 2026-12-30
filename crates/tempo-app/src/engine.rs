@@ -3104,6 +3104,9 @@ pub struct DecodeJob {
     /// The JTDX-style decoder's request for FT8's full pass ([`Engine::jtdx_request`]), or
     /// `None` for the standard decoder. Native branch only.
     jtdx: Option<modes::JtdxRequest>,
+    /// JT65 and Q65 decoded with WSJT-X's settings for moonbounce ([`Engine::eme_request`]), or `None`.
+    /// Native branch only.
+    eme: Option<modes::EmeRequest>,
     /// What `jtdx` was resolved from, for the controller.
     jtdx_preset: Option<JtdxRan>,
     /// What `jtdx` runs instead when the key waits behind this pass ([`DecodeJob::deferred`]).
@@ -3721,6 +3724,7 @@ fn run_decode_job_inner(job: DecodeJob, progress: &mut dyn DecodeProgress) -> De
         ap_cq_only,
         activity,
         jtdx,
+        eme,
         jtdx_preset,
         key_wait: _,
         measure,
@@ -3822,6 +3826,7 @@ fn run_decode_job_inner(job: DecodeJob, progress: &mut dyn DecodeProgress) -> De
                 activity,
                 partial: pass.is_partial(),
                 jtdx: jtdx.as_ref(),
+                eme: eme.as_ref(),
             };
             src.decode_streaming(&req, pass.a7_final(), &mut sink)
         }
@@ -8684,6 +8689,12 @@ const FAST_DT_OK_THRESHOLD: f32 = 0.3;
 /// slot (`FT1_LEAD_IN_SECS`) and the decoder counts from 0.5 s.
 const FAST_ON_TIME_DT: f32 = -0.2;
 
+/// A signal seen and not decoded, which JT65's VHF way shows as a row without text
+/// (WSJT-X 3.0.2 `lib/decoder.f90:1512-1513`).
+fn no_text(d: &modes::Decode) -> bool {
+    d.message.is_empty()
+}
+
 /// How far off time a decode's `dt` is on `tier`, as a share of the most that tier allows: 1.0
 /// and up is out of time.
 fn clock_error(tier: Tier, dt: f32) -> f32 {
@@ -9432,10 +9443,6 @@ fn reports_comment(mode: &str, sent: Option<&str>, rcvd: Option<&str>) -> Option
     }
     Some(t)
 }
-
-/// Whether the FT screen shows JT65's and Q65's own controls. Off while the decoder does not read F Tol
-/// and Sync.
-const EME_CONTROLS_SHOWN: bool = false;
 
 impl Engine {
     /// Construct from explicit identity (back-compat; uses default settings).
@@ -29835,8 +29842,8 @@ Pick the one you operate from on the Contests page in Settings.",
         self.settings.msk144_ftol_hz = self.msk144_ftol_hz();
     }
 
-    /// What More shows for JT65 and Q65 on the FT screen, once they are shown
-    /// ([`EME_CONTROLS_SHOWN`]): the submode, F Tol, and JT65's Sync.
+    /// What More shows for JT65 and Q65 on the FT screen while [`Settings::vhf_features`] is on:
+    /// the submode, F Tol, and JT65's Sync.
     /// `None` on every other tier. A saved value WSJT-X's own controls could not hold reads as
     /// WSJT-X's default.
     pub fn eme_decode(&self) -> Option<crate::dto::EmeDecode> {
@@ -29865,6 +29872,35 @@ Pick the one you operate from on the Contests page in Settings.",
                 EME_FTOL_DEFAULT_HZ
             },
             sync,
+        })
+    }
+
+    /// The decoder's half of [`Settings::vhf_features`] (F Tol and Sync as the FT screen shows them,
+    /// and the grid of the station in contact) and of [`Settings::eme_delay`]. `None` with both off
+    /// and on every other tier, which decode as if the settings were not there.
+    fn eme_request(&self) -> Option<modes::EmeRequest> {
+        let shown = self.eme_decode()?;
+        let eme_delay = self.settings.eme_delay;
+        if !self.settings.vhf_features {
+            return eme_delay.then_some(modes::EmeRequest {
+                vhf: None,
+                eme_delay,
+            });
+        }
+        let hisgrid = match &self.mode {
+            Mode::Qso { station, .. } => station
+                .dxcall
+                .as_deref()
+                .and_then(|c| self.dx_grid_resolved(c, station.dxgrid.clone())),
+            _ => None,
+        };
+        Some(modes::EmeRequest {
+            vhf: Some(modes::VhfRequest {
+                ftol_hz: shown.ftol_hz as i32,
+                sync: i32::from(shown.sync.unwrap_or(0)),
+                hisgrid: hisgrid.unwrap_or_default(),
+            }),
+            eme_delay,
         })
     }
 
@@ -39890,7 +39926,10 @@ contact yourself."
         // Fox's call as sender — country, B4 and rarity are about the transmitter);
         // the first half contributes only its addressee and its RR73-ness below.
         let fox_mux = fox_multiplex(&d.message);
-        let parsed = Msg::parse(fox_mux.map_or(d.message.as_str(), |(_, b)| b));
+        // JT65's `OOO` is the report, sent beside the message rather than in it: the row is still
+        // that station calling whom it calls. The sequencer reads the whole line, and answers none.
+        let said = d.message.strip_suffix(" OOO").unwrap_or(&d.message);
+        let parsed = Msg::parse(fox_mux.map_or(said, |(_, b)| b));
         // #55: a WSPR spot is "CALL GRID DBM" — a different grammar entirely.
         // Run through the FT8 parser, the trailing dBm (typ. 23–47, inside the
         // −50..=49 report range) reads as a signal report and the GRID lands in
@@ -40265,9 +40304,9 @@ contact yourself."
         s.radio.atu_failed = self.atu_failed.clone();
         s.radio.decode_depth = self.settings.decode_depth.clamp(1, 3);
         s.radio.msk144_ftol_hz = self.msk144_ftol_hz();
-        // THE ONE PLACE that shows or hides Submode, F Tol and Sync on the FT screen. Hidden until the
-        // decoder reads F Tol and Sync; the setting that turns the EME way of decoding on goes here.
-        s.radio.eme_decode = self.eme_decode().filter(|_| EME_CONTROLS_SHOWN);
+        // THE ONE PLACE that shows or hides Submode, F Tol and Sync on the FT screen: they are there
+        // while the decoder reads them.
+        s.radio.eme_decode = self.eme_decode().filter(|_| self.settings.vhf_features);
         s.radio.rig_confirmed = self.rig_confirmed;
         s.radio.flex_dax_tx = self.flex_dax_tx;
         s.radio.flex_radio_has_mic = self.flex_radio_has_mic;
@@ -42566,6 +42605,7 @@ contact yourself."
                 ap_cq_only: false,
                 activity: false,
                 jtdx: None,
+                eme: None,
                 jtdx_preset: None,
                 key_wait: None,
                 measure: None,
@@ -42601,6 +42641,7 @@ contact yourself."
                 ap_cq_only: false,
                 activity: false,
                 jtdx: None,
+                eme: None,
                 jtdx_preset: None,
                 key_wait: None,
                 measure: None,
@@ -42648,15 +42689,18 @@ contact yourself."
         // `ap_progress` is carried for uniformity and is INERT for FT2:
         // `ft2_triggered_decode` declares `nqsoprogress` and never references it, so
         // `ft2_cabi.f90` pins it to 0 (see that file's dead-arguments banner).
-        let (ap_mycall, ap_hiscall, ap_progress) = match (&self.mode, self.app.tier()) {
-            (Mode::Qso { station, .. }, Tier::Ft8 | Tier::Ft4 | Tier::Ft2) => (
+        //
+        // JT65 and Q65 are here with WSJT-X's VHF features on, and there alone.
+        let eme = self.eme_request();
+        let vhf = eme.as_ref().is_some_and(|e| e.vhf.is_some());
+        let ap = vhf || matches!(self.app.tier(), Tier::Ft8 | Tier::Ft4 | Tier::Ft2);
+        let (ap_mycall, ap_hiscall, ap_progress) = match &self.mode {
+            Mode::Qso { station, .. } if ap => (
                 self.settings.mycall.clone(),
                 station.dxcall.clone().unwrap_or_default(),
                 station.state.nqso_progress(),
             ),
-            (Mode::FieldDay { .. }, Tier::Ft8 | Tier::Ft4 | Tier::Ft2) => {
-                (self.settings.mycall.clone(), String::new(), 0)
-            }
+            Mode::FieldDay { .. } if ap => (self.settings.mycall.clone(), String::new(), 0),
             _ => (String::new(), String::new(), 0),
         };
         // Operator decode controls (WSJT-X F Low / F High / depth), clamped to the
@@ -42749,6 +42793,7 @@ contact yourself."
             ap_cq_only: self.settings.ap_cq_only,
             activity: self.special_activity(),
             jtdx,
+            eme,
             // The controller measures FT8's full pass against FT8's budget. FT4's JTDX-style pass
             // (about 0.3 s against a 7.5 s period) follows the same preset, so a step-down FT8
             // made applies to it too, but never makes one itself.
@@ -43533,7 +43578,7 @@ contact yourself."
                 ),
             );
         }
-        if decodes.is_empty() {
+        if decodes.iter().all(no_text) {
             self.quiet_periods = self.quiet_periods.saturating_add(1);
             if self.quiet_periods == Self::DECODE_DROUGHT_PERIODS {
                 tempo_core::applog::warn(
@@ -43603,8 +43648,11 @@ contact yourself."
                 self.station.all_txt_pending.drain(0..len - 5000);
             }
         }
-        // Track recent decode DT magnitudes for the time-sync health estimate.
-        for d in &decodes {
+        // Track recent decode DT magnitudes for the time-sync health estimate. With WSJT-X's
+        // settings for moonbounce, a JT65 or Q65 signal may be an echo off the Moon, 2.5 s late on a
+        // right clock.
+        let echoes = self.eme_request().is_some();
+        for d in decodes.iter().filter(|_| !echoes) {
             self.seen_decode = true;
             self.recent_dt.push_back(clock_error(self.app.tier(), d.dt));
             if self.recent_dt.len() > DT_WINDOW {
@@ -43946,8 +43994,10 @@ contact yourself."
     /// never reached a logger's auto-reply or PSK Reporter. It stays marked `^` on screen. A
     /// message only ever heard unchecked never counts, and a guess with new content is new.
     ///
+    /// A row without text ([`no_text`]) never counts: there is nothing in it to act on or pass on.
+    ///
     /// Records the checked decodes of `slot` for the repeats to come. Borrowed when every decode
-    /// counts, which is always so for every decoder but the JTDX-style one.
+    /// counts, which is always so for every decoder but the JTDX-style one and JT65's VHF way.
     fn error_checked<'a>(
         &mut self,
         decodes: &'a [modes::Decode],
@@ -43958,10 +44008,11 @@ contact yourself."
             .retain(|_, heard| slot.saturating_sub(*heard) <= window);
         let heard = &self.checked_heard;
         let counts = |d: &modes::Decode| {
-            !d.unchecked
-                || heard
-                    .get(&message_words(&d.message))
-                    .is_some_and(|h| *h < slot && (slot - h).is_multiple_of(2))
+            !no_text(d)
+                && (!d.unchecked
+                    || heard
+                        .get(&message_words(&d.message))
+                        .is_some_and(|h| *h < slot && (slot - h).is_multiple_of(2)))
         };
         let all_count = decodes.iter().all(counts);
         let kept = if all_count {

@@ -689,6 +689,17 @@ pub trait Mode: Send + Sync {
         None
     }
 
+    /// The period decoded with WSJT-X's settings for moonbounce, for a mode whose decoder knows them
+    /// (JT65 and Q65), or `None`, and the caller decodes as without them.
+    fn decode_frame_eme(
+        &self,
+        req: &crate::DecodeRequest,
+        eme: &crate::EmeRequest,
+    ) -> Option<Vec<Decode>> {
+        let _ = (req, eme);
+        None
+    }
+
     /// WSJT-X's FT8 47 step, between the early and the full pass: subtract the early pass's
     /// decodes carried in `carry` from the period's first 13.536 s, `iwave`
     /// (`lib/ft8_decode.f90:124-149`), asking `sink`'s give-up after each. Decodes nothing.
@@ -2239,6 +2250,30 @@ impl Mode for Q65Mode {
         .map(Into::into)
         .collect()
     }
+
+    fn decode_frame_eme(
+        &self,
+        req: &crate::DecodeRequest,
+        eme: &crate::EmeRequest,
+    ) -> Option<Vec<Decode>> {
+        let vhf = eme.vhf.as_ref();
+        let decs = q65::decode_frame_ftol(
+            req.iwave,
+            self.period_s,
+            self.submode,
+            req.nfa,
+            req.nfb,
+            req.ndepth,
+            req.mycall,
+            req.hiscall,
+            vhf.map_or("", |v| &v.hisgrid),
+            req.nqso_progress,
+            req.nfqso,
+            vhf.map_or(0, |v| v.ftol_hz),
+            eme.eme_delay,
+        );
+        Some(decs.into_iter().map(Into::into).collect())
+    }
 }
 
 /// WSJT-X **MSK144** — the meteor-scatter mode. Transmits and receives.
@@ -2475,6 +2510,30 @@ impl Mode for Jt65Mode {
         .into_iter()
         .map(Into::into)
         .collect()
+    }
+
+    fn decode_frame_eme(
+        &self,
+        req: &crate::DecodeRequest,
+        eme: &crate::EmeRequest,
+    ) -> Option<Vec<Decode>> {
+        let vhf = eme.vhf.as_ref()?;
+        let decs = jt65::decode_frame_vhf(
+            req.iwave,
+            self.submode,
+            req.nfa,
+            req.nfb,
+            req.ndepth,
+            req.mycall,
+            req.hiscall,
+            &vhf.hisgrid,
+            req.nfqso,
+            jt65::Vhf {
+                ftol_hz: vhf.ftol_hz,
+                sync: vhf.sync,
+            },
+        );
+        Some(decs.into_iter().map(Into::into).collect())
     }
 }
 

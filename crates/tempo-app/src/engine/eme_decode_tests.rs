@@ -148,10 +148,330 @@ fn an_over_planned_in_the_old_letter_is_not_keyed_after_a_pick() {
     assert!(again_in_b, "the slot is not planned again in JT65B");
 }
 
-/// Submode, F Tol and Sync stay off the FT screen until the decoder reads the last two.
+/// `on`, with WSJT-X's "VHF and submode features" set.
+fn vhf(tier: Tier) -> Engine {
+    let mut e = on(tier);
+    e.settings.vhf_features = true;
+    e
+}
+
+fn job(e: &Engine) -> DecodeJob {
+    e.build_decode_job(Vec::new(), 10, DecodePass::Boundary)
+}
+
+/// The calls, the step and the grid a job hands the decoder.
+fn told(job: &DecodeJob) -> (&str, &str, i32, Option<&str>) {
+    let vhf = job.eme.as_ref().and_then(|r| r.vhf.as_ref());
+    let grid = vhf.map(|r| r.hisgrid.as_str());
+    (&job.mycall, &job.hiscall, job.nqso_progress, grid)
+}
+
+/// Off at first, and off means nothing: the FT screen does not show them, and the decoder is asked
+/// for JT65 and Q65 as it was before the setting existed, on every band and in a contact too.
 #[test]
-fn the_ft_screen_is_not_told_of_them_yet() {
+fn with_the_setting_off_nothing_is_shown_and_the_decoder_is_asked_as_before() {
+    assert!(!Settings::default().vhf_features);
+    assert!(!Settings::default().eme_delay);
     for tier in [Tier::Jt65, Tier::Q65] {
-        assert_eq!(on(tier).snapshot().radio.eme_decode, None, "{tier:?}");
+        for (mhz, band) in [(14.076, "20m"), (144.12, "2m"), (432.065, "70cm")] {
+            let mut e = on(tier);
+            e.set_frequency(mhz, band, "USB");
+            e.call_station_with_grid("K1ABC", Some("FN42"));
+            e.set_eme_ftol(tier, 200);
+            assert_eq!(e.snapshot().radio.eme_decode, None, "{tier:?} on {band}");
+            let job = job(&e);
+            assert_eq!(told(&job), ("", "", 0, None), "{tier:?} on {band}");
+            assert_eq!(job.eme, None, "{tier:?} on {band}");
+        }
     }
+}
+
+#[test]
+fn with_the_setting_on_both_modes_decode_with_the_operators_f_tol_and_sync() {
+    let mut e = vhf(Tier::Jt65);
+    e.set_eme_ftol(Tier::Jt65, 200);
+    e.set_jt65_sync(3);
+    let request = |ftol_hz, sync| {
+        let hisgrid = String::new();
+        Some(modes::EmeRequest {
+            vhf: Some(modes::VhfRequest {
+                ftol_hz,
+                sync,
+                hisgrid,
+            }),
+            eme_delay: false,
+        })
+    };
+    assert_eq!(job(&e).eme, request(200, 3));
+    assert_eq!(e.snapshot().radio.eme_decode, e.eme_decode());
+    let mut e = vhf(Tier::Q65);
+    assert_eq!(job(&e).eme, request(50, 0));
+    e.set_eme_ftol(Tier::Q65, 300);
+    assert_eq!(job(&e).eme, request(300, 0));
+    assert_eq!(e.snapshot().radio.eme_decode, e.eme_decode());
+    // Every other mode decodes as if the setting were not there.
+    for tier in [Tier::Ft8, Tier::Ft4, Tier::Msk144, Tier::Fst4] {
+        let e = vhf(tier);
+        assert_eq!(job(&e).eme, None, "{tier:?}");
+        assert_eq!(e.snapshot().radio.eme_decode, None, "{tier:?}");
+    }
+}
+
+/// "Decode after EME delay" is a setting by itself, as in WSJT-X: alone it tells the decoder that and
+/// nothing else, and it stays with the settings.
+#[test]
+fn the_eme_delay_reaches_the_decoder_with_and_without_the_vhf_features() {
+    for tier in [Tier::Jt65, Tier::Q65] {
+        let mut e = late(tier);
+        e.call_station_with_grid("K1ABC", Some("FN42"));
+        let alone = Some(modes::EmeRequest {
+            vhf: None,
+            eme_delay: true,
+        });
+        assert_eq!(job(&e).eme, alone, "{tier:?}");
+        assert_eq!(told(&job(&e)), ("", "", 0, None), "{tier:?}");
+        assert_eq!(e.snapshot().radio.eme_decode, None, "{tier:?}");
+        e.settings.vhf_features = true;
+        let both = job(&e).eme.unwrap();
+        assert!(both.eme_delay && both.vhf.is_some(), "{tier:?}: {both:?}");
+    }
+    for tier in [Tier::Ft8, Tier::Ft4, Tier::Msk144, Tier::Fst4] {
+        assert_eq!(job(&late(tier)).eme, None, "{tier:?}");
+    }
+    let saved = serde_json::to_string(late(Tier::Q65).settings()).unwrap();
+    assert!(serde_json::from_str::<Settings>(&saved).unwrap().eme_delay);
+}
+
+/// `on`, with "Decode after EME delay" set.
+fn late(tier: Tier) -> Engine {
+    let mut e = on(tier);
+    e.settings.eme_delay = true;
+    e
+}
+
+/// ⭐ The whole way from the sound to the pane: a Q65 station off the Moon, 2.5 s late, is read with
+/// the setting on and not with it off, and stands there with the DT it was heard at.
+#[test]
+fn a_q65_echo_reaches_the_pane_with_the_eme_delay_on_and_not_with_it_off() {
+    let mode = modes::make_mode(modes::ModeKind::Q65 {
+        period_s: 60,
+        submode: 0,
+    });
+    let echo = minute_of(
+        &mode.gen_wave(&mode.encode("CQ K1ABC FN42"), 12_000.0, 1500.0),
+        2.5,
+    );
+    let shown = |mut e: Engine| -> Vec<(String, f32)> {
+        e.settings.q65_period_s = 60;
+        e.set_tier(Tier::Q65);
+        e.set_frequency(144.120, "2m", "USB");
+        e.ingest(&echo, 10);
+        let rows = e.snapshot().recent_decodes;
+        rows.into_iter().map(|r| (r.message, r.dt_sec)).collect()
+    };
+    let rows = shown(late(Tier::Q65));
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0].0, "CQ K1ABC FN42");
+    assert!((2.3..2.7).contains(&rows[0].1), "{rows:?}");
+    assert_eq!(shown(on(Tier::Q65)), []);
+    assert_eq!(shown(vhf(Tier::Q65)), [], "F Tol alone is not the delay");
+}
+
+#[test]
+fn the_decoder_is_told_the_contact_in_progress_and_nothing_outside_one() {
+    for tier in [Tier::Jt65, Tier::Q65] {
+        let mut e = vhf(tier);
+        assert_eq!(
+            told(&job(&e)),
+            ("", "", 0, Some("")),
+            "{tier:?}, no contact"
+        );
+        e.call_station_with_grid("K1ABC", Some("FN42"));
+        let job = job(&e);
+        let (my, his, _, grid) = told(&job);
+        assert_eq!(
+            (my, his, grid),
+            ("W9XYZ", "K1ABC", Some("FN42")),
+            "{tier:?}"
+        );
+    }
+}
+
+/// A row the decoder hands on.
+fn row(message: &str, dt: f32) -> modes::Decode {
+    modes::Decode {
+        message: message.into(),
+        sync: 5.0,
+        snr: -20,
+        dt,
+        freq: 1500.0,
+        nap: 0,
+        qual: 0.0,
+        rv: None,
+        mode: Some(modes::ModeKind::Jt65 { submode: 1 }),
+        raw: None,
+        unchecked: false,
+    }
+}
+
+/// What a decode could move: the contact, its step and the over it sends next, whether TX is on,
+/// and the log.
+fn moved(e: &Engine) -> String {
+    let s = e.snapshot();
+    let (qso, logged) = (s.qso, (s.logged_tick, s.auto_logged_tick));
+    format!("{:?} {qso:?} {} {logged:?}", s.mode, e.tx_enabled())
+}
+
+/// OOO, RO, RRR and 73, and a row without text, are read and nothing more: at no step of a contact
+/// do they change a Tx row, start an over or log anything. Each step's own message is the control.
+#[test]
+fn the_short_messages_and_ooo_move_no_contact() {
+    fn start() -> Engine {
+        let mut e = vhf(Tier::Jt65);
+        e.set_frequency(144.120, "2m", "USB");
+        e.set_tx_enabled(true);
+        e
+    }
+    fn calling() -> Engine {
+        let mut e = start();
+        e.call_station_with_grid("K1ABC", Some("FN42"));
+        e
+    }
+    type Step = (&'static str, fn() -> Engine, &'static str);
+    let steps: Vec<Step> = vec![
+        (
+            "calling CQ",
+            || {
+                let mut e = start();
+                e.start_cq(None).unwrap();
+                e
+            },
+            "W9XYZ K1ABC FN42",
+        ),
+        ("waiting for a report", calling, "W9XYZ K1ABC -20"),
+        (
+            "waiting for a roger",
+            || {
+                let mut e = start();
+                e.start_cq(None).unwrap();
+                e.fold_decode_for_test(row("W9XYZ K1ABC FN42", 2.5), 10);
+                e
+            },
+            "W9XYZ K1ABC R-20",
+        ),
+        (
+            "waiting for RR73",
+            || {
+                let mut e = calling();
+                e.fold_decode_for_test(row("W9XYZ K1ABC -20", 2.5), 10);
+                e
+            },
+            "W9XYZ K1ABC RRR",
+        ),
+    ];
+    for (step, at, own) in steps {
+        let mut e = at();
+        let before = moved(&e);
+        for text in [
+            "W9XYZ K1ABC FN42 OOO",
+            "CQ K1ABC FN42 OOO",
+            "RO",
+            "RRR",
+            "73",
+            "",
+        ] {
+            e.fold_decode_for_test(row(text, 2.5), 12);
+            assert_eq!(moved(&e), before, "{step}: {text:?} moved something");
+        }
+        e.fold_decode_for_test(row(own, 2.5), 14);
+        assert_ne!(
+            moved(&e),
+            before,
+            "{step}: the control, {own:?}, moved nothing"
+        );
+    }
+    // Nor out of a contact, with TX on.
+    let mut e = start();
+    let before = moved(&e);
+    for text in ["W9XYZ K1ABC FN42 OOO", "RO", "RRR", "73", ""] {
+        e.fold_decode_for_test(row(text, 2.5), 12);
+        assert_eq!(moved(&e), before, "listening: {text:?} moved something");
+    }
+}
+
+#[test]
+fn a_row_with_ooo_is_that_station_calling_whom_it_calls() {
+    let mut e = vhf(Tier::Jt65);
+    e.fold_decode_for_test(row("W9XYZ K1ABC FN42 OOO", 2.5), 12);
+    let shown = e.snapshot().recent_decodes.remove(0);
+    assert_eq!(shown.message, "W9XYZ K1ABC FN42 OOO");
+    assert_eq!(shown.from.as_deref(), Some("K1ABC"));
+    assert!(shown.directed_to_me);
+    assert_eq!(shown.grid.as_deref(), Some("FN42"));
+}
+
+/// WSJT-X shows a signal it saw and could not decode. So does the pane; a logger, the spots and the
+/// list of stations have nothing to take from it.
+#[test]
+fn a_row_without_text_is_shown_and_goes_no_further() {
+    let mut e = vhf(Tier::Jt65);
+    e.settings.write_all_txt = true;
+    e.fold_decode_for_test(row("", 2.5), 12);
+    let rows = e.snapshot().recent_decodes;
+    assert_eq!(rows.len(), 1);
+    assert_eq!((rows[0].message.as_str(), rows[0].snr), ("", -20));
+    assert_eq!(e.take_all_txt_pending().len(), 1);
+    assert!(e.wire_decodes().is_empty());
+    assert_eq!(e.band_activity().count(), 0);
+    e.fold_decode_for_test(row("CQ K1ABC FN42", 2.5), 13);
+    assert_eq!(e.wire_decodes().len(), 1, "the control");
+}
+
+/// An echo is 2.5 s late with every clock right.
+#[test]
+fn an_echo_does_not_say_the_clock_is_wrong() {
+    let steady = |mut e: Engine| {
+        for slot in 10..16 {
+            e.fold_decode_for_test(row("CQ K1ABC FN42", 2.5), slot);
+        }
+        e.time_sync_ok()
+    };
+    assert!(steady(vhf(Tier::Jt65)));
+    assert!(steady(late(Tier::Jt65)));
+    assert!(!steady(on(Tier::Jt65)), "the control: off, as before");
+}
+
+/// The whole way from the sound to the pane, with the setting on and off.
+#[test]
+fn the_report_ooo_reaches_the_pane_with_the_setting_on_and_not_with_it_off() {
+    let wave = jt65_minute("K1ABC W1AW FN31 OOO");
+    let shown = |mut e: Engine| -> Vec<String> {
+        e.set_eme_submode(Tier::Jt65, 1);
+        e.set_frequency(144.120, "2m", "USB");
+        e.ingest(&wave, 10);
+        let rows = e.snapshot().recent_decodes;
+        rows.into_iter().map(|r| r.message).collect()
+    };
+    assert_eq!(shown(vhf(Tier::Jt65)), ["K1ABC W1AW FN31 OOO"]);
+    assert!(!shown(on(Tier::Jt65)).iter().any(|m| m.contains("OOO")));
+}
+
+/// A minute with `text` in it at 1500 Hz in JT65B, strong, over noise the decoder can measure.
+fn jt65_minute(text: &str) -> Vec<f32> {
+    let mode = modes::make_mode(modes::ModeKind::Jt65 { submode: 1 });
+    minute_of(&mode.gen_wave(&mode.encode(text), 12_000.0, 1500.0), 0.0)
+}
+
+/// A minute with `wave` in it, strong, `late` seconds after its time.
+fn minute_of(wave: &[f32], late: f32) -> Vec<f32> {
+    let from = (late * 12_000.0) as usize;
+    let mut x = 0x5EED_u32;
+    (0..720_000_usize)
+        .map(|i| {
+            x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let noise = (x >> 16) as f32 / 65_536.0 - 0.5;
+            let heard = i.checked_sub(from).and_then(|i| wave.get(i));
+            0.1 * noise + 0.02 * heard.copied().unwrap_or(0.0)
+        })
+        .collect()
 }

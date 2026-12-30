@@ -1491,9 +1491,6 @@ watchdog on its own — and every send is refused up front, with a reason, if TX
 not armed, the dial is outside your license privileges, another section owns the
 rig, or a tune carrier is up.
 
-(The PSK entry in the Features list still ends "(receive)". That wording is stale —
-the mode transmits.)
-
 - **Start receiving when PSK opens** — on by default: entering the screen arms
   the decoder, so a signal on the band prints without touching anything. Turn
   it off to arm by hand (the Arm RX button in the decoded-text pane) — for
@@ -1507,8 +1504,8 @@ setting is here too.
 - **Start receiving when JTTY opens** — on by default, as for PSK: entering the JTTY
   screen arms its decoder. Turn it off to arm by hand (the Arm RX button in the All
   decodes pane). Stopping the receiver yourself is remembered for the rest of the
-  session. **This arms the receiver only**; this build of the JTTY screen does not
-  transmit.
+  session. **This arms the receiver only**; JTTY transmits too, and you send from the
+  [JTTY screen](jtty.md).
 
 JTTY's F Tol is set on the JTTY screen and kept between sessions, as WSJT-X keeps it.
 Its Rx frequency goes back to 1500 Hz each time JTTY is opened from another mode, as
@@ -1516,7 +1513,7 @@ in WSJT-X.
 
 ![The PSK section: Start receiving when PSK opens on, Macro keys set to 8 keys, and the JTTY card with Start receiving when JTTY opens on.](../img/manual/settings-psk.webp)
 
-*PSK and JTTY in Nexus 1.26.0-beta.7. Transmitting is done from the PSK screen, not from here.*
+*PSK and JTTY in Nexus 1.26.0-beta.7. Transmitting is done from the PSK and JTTY screens, not from here.*
 
 ---
 
@@ -1917,6 +1914,17 @@ opens it.
   spacing is the only choice. A is what you want on HF; EME operators move up to
   B or C as Doppler spread on the higher bands smears the tones. Both stations
   must use the same submode."
+- **VHF and submode features (JT65 and Q65)** — off by default. For moonbounce, as in WSJT-X. On,
+  JT65 looks for one weak station within **F Tol** of your Rx marker, shows **OOO** after a message
+  sent with the report and reads the short messages **RO**, **RRR** and **73**; Q65 looks within its
+  F Tol; and **Submode**, **F Tol** and **Sync** appear under **More** on the FT screen. Off, JT65
+  decodes every station in the passband, which is what you want on HF. It changes what you receive;
+  the short messages are answered with ordinary ones.
+- **Decode after EME delay (JT65 and Q65)** — off by default. For moonbounce, as in WSJT-X, where an echo
+  comes about 2.5 s late. On, Q65 finds a station up to 5.5 s late (4 s at the 15 s period) instead of
+  about 1 s, which is too little for an echo. JT65 is decoded 1.4 s and Q65-30 1.2 s later,
+  once the echo is in, which leaves a slow computer less time before your next over. An over that is
+  ready still goes out on time; one you change while a decode runs waits for it to end.
 
 For the Moon's place and Doppler shift, see the EME board in [Operate — FT8/FT4 digital](operate-digital.md).
 
