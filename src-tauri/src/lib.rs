@@ -90,6 +90,7 @@ mod command_classes;
 mod command_dispatch;
 /// Settings ▸ Connections ▸ Test for LoTW, eQSL and ClubLog: sign in and read, never upload.
 mod connector_checks;
+mod contest_calendar;
 /// The contest strip's Super Check Partial download and call-history file: the HTTP and the
 /// commands, off the Engine lock. The rules are `tempo_app::scp` and `tempo_app::call_history`.
 mod contest_lists;
@@ -5540,6 +5541,7 @@ fn data_dir_entries(from: &Path) -> Vec<PathBuf> {
         .filter_map(|p| p.strip_prefix(from).ok().map(Path::to_path_buf))
         .collect();
     for name in [
+        contest_calendar::FILE_NAME,
         "cty.dat",
         "cty.meta.json",
         "fcc-states.bin",
@@ -17412,16 +17414,24 @@ async fn self_spot_activation(
     .map_err(|e| format!("self-spot task failed: {e}"))?
 }
 
-/// Upcoming amateur-radio contests from the WA7BNM calendar RSS feed. Off the
-/// async runtime (blocking HTTP + parse). Rejects if the feed is unreachable.
+/// Upcoming amateur-radio contests from the WA7BNM calendar RSS feed, asked at most once in
+/// 24 hours and kept ([`contest_calendar`]). Off the async runtime (blocking HTTP + parse).
+/// Rejects if the feed is unreachable and no list is kept.
 const CONTEST_RSS_URL: &str = "https://www.contestcalendar.com/calendar.rss";
 
 #[tauri::command]
 async fn get_contests() -> Result<Vec<propagation::live::contests::ContestEvent>, String> {
     tauri::async_runtime::spawn_blocking(
         || -> Result<Vec<propagation::live::contests::ContestEvent>, String> {
-            let xml = propagation::live::contests::fetch(CONTEST_RSS_URL)?;
-            Ok(propagation::live::contests::parse_contest_rss(&xml))
+            contest_calendar::contests(
+                &shared_data_dir(),
+                &contest_calendar::UNSAVED,
+                now_unix(),
+                || {
+                    let xml = propagation::live::contests::fetch(CONTEST_RSS_URL)?;
+                    Ok(propagation::live::contests::parse_contest_rss(&xml))
+                },
+            )
         },
     )
     .await
