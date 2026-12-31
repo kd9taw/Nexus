@@ -11733,7 +11733,7 @@ export const ZH_HANT: PartialCatalog = {
   "settings.audio.pcMic.radioInput": "在 Yaesu FTDX10 這類電台上，只有電台的 SSB MOD SOURCE 選單設為 REAR（USB）時，這支麥克風才會被發射出去。PTT 讓電台在 USB 或 LSB 下發射；若 SSB MOD SOURCE 為 MIC（出廠設定），電台發射的是它自己的麥克風，而不是這支麥克風。Nexus 不會更改電台的選單。",
   "settings.audio.pcMic.device.label": "麥克風",
   "settings.audio.pcMic.device.none": "選擇麥克風…",
-  "settings.audio.pcMic.device.hint": "絕不要用系統預設裝置，也絕不要用該電台的接收輸入。若發射過程中麥克風消失，電台會解除鍵控。",
+  "settings.audio.pcMic.device.hint": "RADEV2 一律使用這支麥克風；USB、LSB、FM 和 AM 只有在上方開關開啟時才使用它。絕不要用系統預設裝置，也絕不要用該電台的接收輸入。若發射過程中麥克風消失，電台會解除鍵控。",
   "settings.audio.pcMic.gain.label": "麥克風增益",
   "settings.audio.pcMic.gain.value": "{{db}} dB",
   "settings.audio.pcMic.gain.hint": "調到讓語音推動電台、峰值又不觸發 ALC 的程度。你的語音不會回放給你聽。",

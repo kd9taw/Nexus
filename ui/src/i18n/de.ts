@@ -1305,7 +1305,7 @@ export const DE: PartialCatalog = {
   "settings.audio.pcMic.radioInput": "Bei Funkgeräten wie dem Yaesu FTDX10 geht dieses Mikrofon nur auf Sendung, wenn das Menü SSB MOD SOURCE des Funkgeräts auf REAR (USB) steht. PTT tastet das Funkgerät in USB oder LSB, und mit SSB MOD SOURCE auf MIC, der Werkseinstellung, sendet das Funkgerät sein eigenes Mikrofon statt dieses. Nexus ändert keine Menüs des Funkgeräts.",
   "settings.audio.pcMic.device.label": "Mikrofon",
   "settings.audio.pcMic.device.none": "Mikrofon wählen…",
-  "settings.audio.pcMic.device.hint": "Nie der Systemstandard und nie der Empfangseingang dieses Funkgeräts. Verschwindet das Mikrofon während eines Durchgangs, wird das Funkgerät enttastet.",
+  "settings.audio.pcMic.device.hint": "RADEV2 nutzt immer dieses Mikrofon; USB, LSB, FM und AM nutzen es nur, wenn der Schalter oben eingeschaltet ist. Nie der Systemstandard und nie der Empfangseingang dieses Funkgeräts. Verschwindet das Mikrofon während eines Durchgangs, wird das Funkgerät enttastet.",
   "settings.audio.pcMic.gain.label": "Mikrofonverstärkung",
   "settings.audio.pcMic.gain.value": "{{db}} dB",
   "settings.audio.pcMic.gain.hint": "So einstellen, dass Ihre Stimme das Funkgerät ohne ALC in den Spitzen aussteuert. Ihre Stimme wird Ihnen nicht wiedergegeben.",

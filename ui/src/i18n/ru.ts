@@ -11960,7 +11960,7 @@ export const RU: PartialCatalog = {
   "settings.audio.pcMic.radioInput": "На трансиверах вроде Yaesu FTDX10 этот микрофон выходит в эфир, только если в меню трансивера SSB MOD SOURCE установлено REAR (USB). PTT включает передачу в USB или LSB, и при SSB MOD SOURCE = MIC (заводская настройка) трансивер передаёт свой собственный микрофон вместо этого. Nexus не меняет меню трансивера.",
   "settings.audio.pcMic.device.label": "Микрофон",
   "settings.audio.pcMic.device.none": "Выберите микрофон…",
-  "settings.audio.pcMic.device.hint": "Никогда не системный по умолчанию и никогда не вход приёма этого трансивера. Если микрофон пропадёт во время передачи, трансивер перейдёт на приём.",
+  "settings.audio.pcMic.device.hint": "RADEV2 всегда использует этот микрофон; USB, LSB, FM и AM — только когда включён переключатель выше. Никогда не системный по умолчанию и никогда не вход приёма этого трансивера. Если микрофон пропадёт во время передачи, трансивер перейдёт на приём.",
   "settings.audio.pcMic.gain.label": "Усиление микрофона",
   "settings.audio.pcMic.gain.value": "{{db}} dB",
   "settings.audio.pcMic.gain.hint": "Настройте так, чтобы голос раскачивал трансивер без ALC на пиках. Ваш голос вам не воспроизводится.",

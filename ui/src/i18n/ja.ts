@@ -6344,7 +6344,7 @@ export const JA: PartialCatalog = {
   "settings.audio.pcMic.radioInput": "Yaesu FTDX10のような無線機では、無線機のSSB MOD SOURCEメニューがREAR（USB）に設定されている場合にのみ、このマイクの音声が送信されます。PTTは無線機をUSBまたはLSBで送信状態にし、SSB MOD SOURCEがMIC（工場出荷時の設定）のままだと、このマイクではなく無線機自身のマイクの音声が送信されます。Nexusは無線機のメニューを変更しません。",
   "settings.audio.pcMic.device.label": "マイク",
   "settings.audio.pcMic.device.none": "マイクを選択…",
-  "settings.audio.pcMic.device.hint": "システムの既定デバイスやこの無線機の受信入力は使いません。送信中にマイクが外れると、無線機は受信に戻ります。",
+  "settings.audio.pcMic.device.hint": "RADEV2は常にこのマイクを使います。USB、LSB、FM、AMでは、上のスイッチがオンのときだけ使います。システムの既定デバイスやこの無線機の受信入力は使いません。送信中にマイクが外れると、無線機は受信に戻ります。",
   "settings.audio.pcMic.gain.label": "マイクゲイン",
   "settings.audio.pcMic.gain.value": "{{db}} dB",
   "settings.audio.pcMic.gain.hint": "ピークでALCがかからずに無線機をドライブできるよう調整してください。自分の声は再生されません。",

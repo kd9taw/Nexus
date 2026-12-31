@@ -9878,7 +9878,7 @@ export const EN = {
   'settings.audio.pcMic.device.label': 'Microphone',
   'settings.audio.pcMic.device.none': 'Choose a microphone…',
   'settings.audio.pcMic.device.hint':
-    'Never the system default, and never this radio\'s receive input. If the microphone goes away during an over, the radio unkeys.',
+    'RADEV2 always uses this microphone; USB, LSB, FM and AM use it only with the switch above on. Never the system default, and never this radio\'s receive input. If the microphone goes away during an over, the radio unkeys.',
   'settings.audio.pcMic.gain.label': 'Microphone gain',
   'settings.audio.pcMic.gain.value': '{{db}} dB',
   'settings.audio.pcMic.gain.hint':

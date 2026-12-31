@@ -8185,7 +8185,7 @@ export const ES: PartialCatalog = {
   "settings.audio.pcMic.radioInput": "En equipos como el Yaesu FTDX10, este micrófono solo sale al aire si el menú SSB MOD SOURCE del equipo está en REAR (USB). El PTT pone el equipo en transmisión en USB o LSB y, con SSB MOD SOURCE en MIC, el valor de fábrica, el equipo transmite su propio micrófono en lugar de este. Nexus no cambia los menús del equipo.",
   "settings.audio.pcMic.device.label": "Micrófono",
   "settings.audio.pcMic.device.none": "Elige un micrófono…",
-  "settings.audio.pcMic.device.hint": "Nunca el predeterminado del sistema, y nunca la entrada de recepción de este equipo. Si el micrófono desaparece durante un cambio, el equipo deja de transmitir.",
+  "settings.audio.pcMic.device.hint": "RADEV2 usa siempre este micrófono; USB, LSB, FM y AM lo usan solo con el interruptor de arriba activado. Nunca el predeterminado del sistema, y nunca la entrada de recepción de este equipo. Si el micrófono desaparece durante un cambio, el equipo deja de transmitir.",
   "settings.audio.pcMic.gain.label": "Ganancia del micrófono",
   "settings.audio.pcMic.gain.value": "{{db}} dB",
   "settings.audio.pcMic.gain.hint": "Ajústala para que tu voz excite el equipo sin ALC en los picos. Tu voz no se te reproduce.",

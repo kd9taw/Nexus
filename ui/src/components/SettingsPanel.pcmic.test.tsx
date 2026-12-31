@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 //
 // "Use this computer's microphone" (Settings ▸ Radio ▸ Audio): a PER-RADIO switch, off by default so
-// a station on the radio's own microphone sees no change. On, it offers the microphone picker (no
-// system-default entry: the engine never captures the default) and the gain. The save carries the
-// three fields on the radio's patch. The safety rules themselves are pinned in the engine
+// a station on the radio's own microphone sees no change. The microphone picker (no system-default
+// entry: the engine never captures the default) and the gain are there with it off too, because RADEV2
+// takes this microphone whatever the switch says. The save carries the three fields on the radio's patch. The safety rules themselves are pinned in the engine
 // (crates/tempo-app/src/engine/pc_mic_tests.rs) and the radio loop (service/tests/pc_mic.rs).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, cleanup, fireEvent } from '@testing-library/react'
+import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
 import { SettingsPanel, radioPatch } from './SettingsPanel'
+import { saveAll } from './settingsSave.testkit'
 import { EN } from '../i18n/en'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
@@ -168,7 +169,7 @@ const openRadioTab = async () => {
 }
 
 describe("Use this computer's microphone", () => {
-  it('is off by default, and on it offers the microphone and the gain', async () => {
+  const withDeskMic = () =>
     api.get('getAudioDevices').mockImplementation(() =>
       Promise.resolve({
         input: [
@@ -178,25 +179,57 @@ describe("Use this computer's microphone", () => {
         output: [{ name: 'out-0', label: 'out-0' }],
       }),
     )
+  const thePicker = async () => (await screen.findByText('Choose a microphone…')).closest('select')!
+
+  it('is off by default, and offers the microphone and the gain either way', async () => {
+    withDeskMic()
     renderPanel()
     await openRadioTab()
     const sw = await screen.findByRole('switch', { name: "Use this computer's microphone" })
     expect(sw.getAttribute('aria-checked')).toBe('false')
-    expect(screen.queryByRole('slider', { name: 'Microphone gain' })).toBeNull()
+    const picker = await thePicker()
+    expect(picker.disabled).toBe(false)
+    const gain = await screen.findByRole('slider', { name: 'Microphone gain' })
+    expect(gain.getAttribute('min')).toBe('-20')
+    expect(gain.getAttribute('max')).toBe('20')
+    // Why it is there with the switch off, and no word yet of what the radio needs in USB and LSB.
+    expect(screen.getByText(EN['settings.audio.pcMic.device.hint']).textContent).toMatch(/^RADEV2 always uses this microphone/)
     expect(screen.queryByText(EN['settings.audio.pcMic.radioInput'])).toBeNull()
     fireEvent.click(sw)
     expect(sw.getAttribute('aria-checked')).toBe('true')
     // On, it says where the radio must take this microphone from: a radio keyed on its microphone
     // input (an FTDX10 in SSB with SSB MOD SOURCE = MIC) keys and sends its own microphone instead.
     expect(await screen.findByText(EN['settings.audio.pcMic.radioInput'])).toBeTruthy()
-    const gain = await screen.findByRole('slider', { name: 'Microphone gain' })
-    expect(gain.getAttribute('min')).toBe('-20')
-    expect(gain.getAttribute('max')).toBe('20')
-    const picker = (await screen.findByText('Choose a microphone…')).closest('select')!
+    expect(await thePicker()).toBe(picker)
+    expect(screen.getByRole('slider', { name: 'Microphone gain' })).toBe(gain)
     const options = Array.from(picker.querySelectorAll('option')).map((o) => o.value)
     // The first entry chooses nothing; there is no "system default" entry to fall back to.
     expect(options[0]).toBe('')
     expect(picker.textContent).not.toContain('System default')
+  })
+
+  it('a microphone and a gain picked with the switch off leave it off, and nothing else changes', async () => {
+    withDeskMic()
+    // A station that keeps what it is sent: each change is a save of its own.
+    const before: Record<string, unknown> = { ...threeRadioSettings(), pcMic: false, pcMicDevice: '', pcMicGainDb: 0 }
+    let kept = structuredClone(before)
+    api.get('getSettings').mockImplementation(() => Promise.resolve(structuredClone(kept) as never))
+    api.get('setSettings').mockImplementation((s: Record<string, unknown>) => {
+      kept = structuredClone(s)
+      return Promise.resolve(null)
+    })
+    renderPanel()
+    await openRadioTab()
+    const picker = await thePicker()
+    await waitFor(() => expect(Array.from(picker.options).map((o) => o.value)).toContain('Desk Mic'))
+    fireEvent.change(picker, { target: { value: 'Desk Mic' } })
+    fireEvent.change(screen.getByRole('slider', { name: 'Microphone gain' }), { target: { value: '6' } })
+    expect(picker.value).toBe('Desk Mic')
+    expect(screen.getByRole('switch', { name: "Use this computer's microphone" }).getAttribute('aria-checked')).toBe('false')
+    await saveAll()
+    await waitFor(() => expect(kept).toMatchObject({ pcMic: false, pcMicDevice: 'Desk Mic', pcMicGainDb: 6 }))
+    expect(Object.keys(before).filter((k) => JSON.stringify(kept[k]) !== JSON.stringify(before[k])).sort()).toEqual(['pcMicDevice', 'pcMicGainDb'])
+    expect(api.get('updateRadioProfile')).not.toHaveBeenCalled()
   })
 
   it('rides the radio patch', () => {

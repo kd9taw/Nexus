@@ -772,6 +772,10 @@ computer. They are not the radio's own sound, which is under [Audio](#audio).
 The microphone Nexus sends on Phone when you talk through this computer instead of the
 radio's own microphone. Chosen for each radio.
 
+RADEV2 always sends this microphone. USB, LSB, FM and AM send it only while **Use this
+computer's microphone** is on. You can choose the microphone and set its gain with that switch
+off, and choosing one does not turn it on.
+
 #### Receive audio on this computer
 
 This plays the audio your radio is RECEIVING out of a device on this computer — headphones

@@ -8185,7 +8185,7 @@ export const FR: PartialCatalog = {
   "settings.audio.pcMic.radioInput": "Sur les radios comme le Yaesu FTDX10, ce micro ne part sur l'air que si le menu SSB MOD SOURCE de la radio est réglé sur REAR (USB). Le PTT passe la radio en émission en USB ou LSB, et avec SSB MOD SOURCE sur MIC, le réglage d'usine, la radio émet son propre micro au lieu de celui-ci. Nexus ne modifie pas les menus de la radio.",
   "settings.audio.pcMic.device.label": "Micro",
   "settings.audio.pcMic.device.none": "Choisir un micro…",
-  "settings.audio.pcMic.device.hint": "Jamais celui du système par défaut, et jamais l'entrée de réception de cette radio. Si le micro disparaît pendant une émission, la radio repasse en réception.",
+  "settings.audio.pcMic.device.hint": "RADEV2 utilise toujours ce micro ; USB, LSB, FM et AM ne l'utilisent que si l'interrupteur ci-dessus est activé. Jamais celui du système par défaut, et jamais l'entrée de réception de cette radio. Si le micro disparaît pendant une émission, la radio repasse en réception.",
   "settings.audio.pcMic.gain.label": "Gain du micro",
   "settings.audio.pcMic.gain.value": "{{db}} dB",
   "settings.audio.pcMic.gain.hint": "Réglez-le pour que votre voix module la radio sans ALC sur les crêtes. Votre voix ne vous est pas renvoyée.",

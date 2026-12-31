@@ -157,7 +157,8 @@ const PLACES: [place: string, target: string, about: RegExp][] = [
   ['the notice that the radio does not answer; the scope hint on CW and Phone: baud', 'rig-control', /Baud/],
   ['the scope hint on CW and Phone: native CI-V; SSTV: hold the data mode', 'rig-advanced', /Hold the data mode/],
   ['SSTV: open audio settings', 'audio', /Input Device/],
-  ['Phone in RADEV2: choose the microphone', 'computer-microphone', /microphone/i],
+  // The picker itself, by its own name: the switch above it is off here, as in a new installation.
+  ['Phone in RADEV2: choose the microphone', 'computer-microphone', /(^|\| )Microphone( \||$)/],
   ['the callsign nudge; SSTV with no callsign; the APRS grid note', 'operator-radio', /Callsign/],
   ['a spot feed that does not connect; Needed with its phone source off', 'spot-sources', /DX Cluster/],
   ['APRS-IS that does not connect; APRS: open them', 'aprs', /APRS-IS/],
