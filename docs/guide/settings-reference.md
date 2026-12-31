@@ -429,7 +429,7 @@ Its split, its scope source and **Receive audio on this computer** reach no radi
   stations opening one keys the transmitter. The message has three buttons:
   - **Set it up** opens this page with a new radio and the device filled in, or the Setup wizard
     when you have no radio yet. It never changes a radio you already have. The new, empty radio is
-    in your list from the start; the rest is kept when you press **Apply and test**, or in the
+    in your list from the start; the rest is kept when you press **Apply**, or in the
     wizard when you press **Test CAT** or finish.
   - **Not now** (or ✕) asks again the next time you plug it in. A plain cable is asked about once.
   - **Never for this one** stops asking about that device. Such devices are listed under

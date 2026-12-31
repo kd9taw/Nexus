@@ -2726,6 +2726,11 @@ export function SettingsPanel({
   }
   const awaitSoundCard = useLateSoundCard(lookAtUsb, () => formRef.current, fillSound)
 
+  // The button to press after a found radio is filled in, as it reads for the radio on the page: one not
+  // in use has nothing to test.
+  const applyButton = () =>
+    pickedRef.current === (activeRadioId ?? formRef.current?.activeRadio) ? t('settings.saving.applyTest') : t('settings.saving.apply')
+
   // One-click apply a detected rig: fill model (if identified) + port + its own sound card. Into the form
   // only: the radio set up stays as it is until the operator applies.
   const applyDetectedRig = (r: DetectedRig) => {
@@ -2767,6 +2772,7 @@ export function SettingsPanel({
         t('settings.detect.applied.interface', {
           device: r.interfaceName,
           port: r.portName,
+          button: applyButton(),
         }),
         'success',
       )
@@ -2781,6 +2787,7 @@ export function SettingsPanel({
         t('settings.detect.applied.review', {
           device: r.suggestedModelName ?? (r.product || t('settings.detect.unknownRadio')),
           port: r.portName,
+          button: applyButton(),
         }),
         'success',
       )
@@ -2822,7 +2829,7 @@ export function SettingsPanel({
     const named = `${f.model}${f.nickname ? ` "${f.nickname}"` : ''}`
     pushToast(
       IS_WINDOWS
-        ? t('settings.detect.flex.applied', { radio: named, ip: f.ip })
+        ? t('settings.detect.flex.applied', { radio: named, ip: f.ip, button: applyButton() })
         : t('settings.detect.flex.found', { radio: named, ip: f.ip }),
       'success',
     )

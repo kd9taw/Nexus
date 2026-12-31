@@ -27,6 +27,7 @@ import { act, render, screen, cleanup, fireEvent, waitFor } from '@testing-libra
 import { pageRow } from './settingsPages.testkit'
 import { saveAll, saveSomethingElse } from './settingsSave.testkit'
 import { SettingsPanel, radioPatch } from './SettingsPanel'
+import { pushToast } from '../toast'
 import { confirmDialog } from '../confirm'
 import { driveFormMoving } from '../settings/driveEdit'
 import { setRxGain, setTxLevel, type RadioProfilePatch } from '../api'
@@ -374,9 +375,23 @@ describe('each radio keeps its own port, baud and sound card', () => {
     expect(profile(1).serialPort).toBe('')
     expect(api.get('probeCatPorts')).not.toHaveBeenCalled()
     expect(api.get('testCat')).not.toHaveBeenCalled()
+    // The button it names is the one on the page.
+    expect(vi.mocked(pushToast).mock.lastCall?.[0]).toMatch(/then press Apply$/)
+    expect(screen.queryByRole('button', { name: 'Apply and test' })).toBeNull()
     await save()
     expect(profile(1).serialPort).toBe('COM5')
     expect(held(profile(0))).toEqual(held(FT710))
+  })
+
+  it('Use this for the radio in use names the button that tests it too', async () => {
+    installStation([FT710])
+    setUp(null, { suggestedModel: 1035, suggestedModelName: 'Yaesu FT-991' }, true)
+    await openRadioTab()
+    await waitFor(() => expect(document.querySelectorAll('.rig-detect')).toHaveLength(1))
+    fireEvent.click(document.querySelector('.rig-detect button')!)
+    await waitFor(() => expect(shown().serialPort).toBe('COM5'))
+    expect(vi.mocked(pushToast).mock.lastCall?.[0]).toMatch(/then press Apply and test$/)
+    expect(screen.getByRole('button', { name: 'Apply and test' })).toBeTruthy()
   })
 
   it('Set it up fills nothing in when no radio was added', async () => {

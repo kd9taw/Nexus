@@ -34,7 +34,8 @@
 // THE PLUG-IN MESSAGE (usePlugInMessage.ts): the app's own again, for a plain cable (its longest words, three buttons), on
 // every operating screen at the floor in the default corner: check 1 holds, and the message is whole and has not taken
 // the focus, and through an over that begins then the same message stays and covers no transmit control either. PROBE_SET=plugin runs it in every corner, and at 1920×1080 and below the floor as well
-// (there the layout is best effort: a message with less room than it needs scrolls, and only check 1 holds).
+// (there the layout is best effort: a message with less room than it needs scrolls, and only check 1 holds). And with Large
+// text on Phone and CW in the bottom corners, 1366×768 and 1920×1080, where the gap over the dock is lower than the message.
 // THE CONTROL, at one page: Phone, the floor, bottom left, one toast, with the column forced back to the bare
 // corner (16 px, no height cap). The probe must see the toast over PTT; if it does not, the check cannot
 // fail and the probe says so instead of passing.
@@ -220,7 +221,7 @@ const origin = `http://127.0.0.1:${server.httpServer.address().port}`
 const browser = await chrome()
 const FEATURES = JSON.stringify({ profile: 'custom', enabled: { js8: true, jtty: true, rtty: true, psk: true, sstv: true, aprs: true, chat: true } })
 
-async function run(screen, size, corner, n, control, scale = 'auto', then = null, big = false, rtty = null, cat = null, plug = false) {
+async function run(screen, size, corner, n, control, scale = 'auto', then = null, big = false, rtty = null, cat = null, plug = false, text = 'normal') {
   const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank' })
   const { sessionId } = await browser.call('Target.attachToTarget', { targetId, flatten: true })
   const call = (method, params) => browser.call(method, params, sessionId)
@@ -253,6 +254,7 @@ async function run(screen, size, corner, n, control, scale = 'auto', then = null
       'nexus.shell.osnSeen': '1',
       'probe.settings': JSON.stringify({ popupCorner: corner, ...(cat ? { rigModel: 3073, rigModelName: 'Icom IC-7300' } : {}) }),
       'nexus-ui-scale-mode': scale,
+      'nexus-text-size': text,
       ...(rtty ? { 'probe.rtty': JSON.stringify(rtty) } : {}),
       ...(cat ? { 'probe.catDown': '1' } : {}),
       ...(plug ? { 'probe.usb': JSON.stringify(PLUGGED), 'nexus.locale': PLUG_LANG, 'nexus.workspace': screen === 'chat' ? 'msg' : 'dx' } : {}),
@@ -381,12 +383,14 @@ try {
         console.log(`${faults.length ? 'RED ' : 'ok  '} ${at}: column ${m.column}, ${m.shown} toast(s) shown, ${m.controls} TX controls${faults.length ? '\n     ' + faults.join('\n     ') : ''}`)
       }
   }
-  if (SET === 'all' || SET === 'plugin')
-    for (const size of SET === 'plugin' ? [LAPTOP, FHD, BELOW_FLOOR] : [LAPTOP])
-      for (const screen of PLUG_SCREENS)
-        for (const corner of SET === 'plugin' ? CORNERS : ['bottom-right']) {
-          const at = `${screen} ${size.name} ${corner}, the plug-in message`
-          const m = await run(screen, size, corner, 0, false, 'auto', null, false, null, null, true)
+  if (SET === 'all' || SET === 'plugin' || SET === 'pluglarge') {
+    const pages = SET === 'pluglarge' ? [] : (SET === 'plugin' ? [LAPTOP, FHD, BELOW_FLOOR] : [LAPTOP]).flatMap((size) =>
+      PLUG_SCREENS.flatMap((screen) => (SET === 'plugin' ? CORNERS : ['bottom-right']).map((corner) => [size, screen, corner, 'normal'])))
+    for (const size of [LAPTOP, FHD])
+      for (const screen of ['phone', 'cw']) for (const corner of ['bottom-right', 'bottom-left']) pages.push([size, screen, corner, 'large'])
+    for (const [size, screen, corner, text] of pages) {
+          const at = `${screen} ${size.name} ${corner}, the plug-in message${text === 'normal' ? '' : `, ${text} text`}`
+          const m = await run(screen, size, corner, 0, false, 'auto', null, false, null, null, true, text)
           if (m.error) {
             undrawn++
             console.log(`NOT DRAWN ${at}: ${m.error}`)
@@ -406,7 +410,8 @@ try {
           for (const c of m.keyed.covered) faults.push(`during an over the message covers ${c}`)
           if (faults.length) red++
           console.log(`${faults.length ? 'RED ' : 'ok  '} ${at}: column ${m.column}, ${m.tall} px tall, buttons ${m.widths.join('+')}, scrollbar ${m.bar}, ${m.controls} TX controls${faults.length ? '\n     ' + faults.join('\n     ') : ''}`)
-        }
+    }
+  }
   const c = await run('phone', SIZES[0], 'bottom-left', 1, true)
   if (c.error || c.covered.length === 0) {
     red++

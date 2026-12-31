@@ -161,6 +161,17 @@ describe('when it is shown', () => {
     await v.to({})
     expect(words(), 'set up in Settings meanwhile').toEqual([])
   })
+  it('after Settings it waits for the list read since: what was new before may be set up now', async () => {
+    const v = await show()
+    await v.to({ inSettings: true })
+    let answer: (rigs: DetectedRig[]) => void = () => {}
+    vi.mocked(api.newUsbDevices).mockImplementation(() => new Promise((r) => (answer = r)))
+    await v.to({})
+    expect(words(), 'before the list is read').toEqual([])
+    await act(async () => answer([YAESU]))
+    await settle()
+    expect(words(), 'what is still new').toEqual(['New USB device found. It looks like a Yaesu, CAT is COM5.'])
+  })
   it('in a contest it is a dot alone, and the message comes after it', async () => {
     const v = await show({ contest: true })
     expect(words()).toEqual([])

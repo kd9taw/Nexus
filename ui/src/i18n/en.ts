@@ -9167,12 +9167,12 @@ export const EN = {
     'No radios found — USB: plug in + power on; Flex: must be on this network.',
   'settings.detect.unknownRadio': 'radio',
   'settings.detect.applied.interface':
-    'Filled in {{device}} on {{port}}. Now pick your Rig Model, then press Apply and test',
-  'settings.detect.applied.review': 'Applied {{device}} on {{port}}: check it, then press Apply and test',
+    'Filled in {{device}} on {{port}}. Now pick your Rig Model, then press {{button}}',
+  'settings.detect.applied.review': 'Applied {{device}} on {{port}}: check it, then press {{button}}',
   // ⚠️ The port numbers (5002, 60001) are what the operator types into SmartSDR CAT and into
   // Network Address. They are dial settings, not prose, and stay exactly as written.
   'settings.detect.flex.applied':
-    'Filled in {{radio}} at {{ip}} — SmartSDR CAT (slice A, port 5002); native panadapter/DAX ready to enable below. Review, then press Apply and test. Second slice? Use port 60001.',
+    'Filled in {{radio}} at {{ip}} — SmartSDR CAT (slice A, port 5002); native panadapter/DAX ready to enable below. Review, then press {{button}}. Second slice? Use port 60001.',
   'settings.detect.flex.found':
     'Found {{radio}} at {{ip}} — model and radio IP applied. SmartSDR CAT is Windows-only, so set Network Address yourself: the address of a Windows PC on this network running SmartSDR CAT (slice A is its port 5002). Native panadapter/DAX below talk to the radio directly and need no such PC.',
 
