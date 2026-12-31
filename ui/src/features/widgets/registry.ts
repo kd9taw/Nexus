@@ -313,7 +313,7 @@ export function boardSpecOf(w: WidgetEntry): BoardWidgetSpec {
     ...(w.unlisted ? { unlisted: true } : {}),
     ...(w.ownHeight ? { ownHeight: w.ownHeight } : {}),
     // What the engine clamps a placement's stored record by: the declaration without its name.
-    options: w.options.map(({ label: _label, ...spec }) => spec),
+    options: w.options.map(({ label: _label, frames: _frames, ...spec }) => spec),
   }
 }
 

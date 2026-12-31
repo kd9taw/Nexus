@@ -13139,6 +13139,7 @@ export const ZH_HANT: PartialCatalog = {
   "simple.tools.title": "顯示工具：開啟或關閉",
   "palette.option.form": "形式",
   "palette.option.bold": "粗體",
+  "palette.option.closeUp": "未選擇台站時收起",
   "layout.board.simple.cw.title": "簡潔：單行電台列下方是解碼、Spots 和聯絡。其餘內容在面板中勾選一次即可。",
   "layout.board.simple.phone.title": "簡潔：單行電台列下方是 Spots、最近聯絡和聯絡。其餘內容在面板中勾選一次即可。",
   "simple.speed.slower": "慢 1 wpm",

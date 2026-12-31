@@ -45,6 +45,8 @@ import { selectStation, useWidgetSelection } from '../selectionBus'
 import type { CockpitWidgetProps } from '../cockpitWidgets'
 import { useFtFrame, type FtFrameActions, type WaterfallHold } from './ftFrame'
 import { useFrameInfo } from '../../boards/BoardFrame'
+import { useBoardItemEmpty } from '../../boards/boardItemEmpty'
+import { useCloseUp } from './cardCloseUp'
 import { toolHomes, waterfallHasBar } from './toolHomes'
 import { DecodeTools } from './RadioLine'
 import { boardFormOf, formOf } from '../formOption'
@@ -334,7 +336,8 @@ export const CARD_LINE_KEY = 'recallLine'
  *  (`cockpit-recall-hold`, cockpit-panes.css; the line its own), on FT the one the operator set by its handle, so no
  *  list moves when it fills or empties. It comes and goes with no click (a CQ takes a caller, a contact ends), and
  *  while it took room only when filled, a double-click begun just after worked the station that had slid under the
- *  pointer (the cardplace probe). Its ✕ is the one way it gives the room back. */
+ *  pointer (the cardplace probe). It gives the room back by its ✕, and with nobody picked where the operator switched
+ *  that on (`closeUp`), only ever at a moment when no row moves under the mouse (./cardCloseUp). */
 export function CallsignCardWidget({ instance, settings }: CockpitWidgetProps) {
   const r = useFtRoster()
   const radio = useFtRadio()
@@ -357,7 +360,9 @@ export function CallsignCardWidget({ instance, settings }: CockpitWidgetProps) {
       card
     )
   // Nobody: no call, or one the card draws nothing for (an unresolved hash, a call half typed).
-  if (!r || !radio || !log || !call || lookupCall(call).length < 3)
+  const nobody = !r || !radio || !log || !call || lookupCall(call).length < 3
+  useBoardItemEmpty(useCloseUp(instance.startsWith('ft.') && settings?.closeUp === true, nobody))
+  if (nobody)
     return boxed(<RecallIdle line={line} hint={typed ? t('recall.idle.typed') : t('recall.idle.picked')} paneTitle={t('operate.panel.recall')} {...frame.paneClose?.('recall')} />)
   const snap = {
     stations: r.stations,

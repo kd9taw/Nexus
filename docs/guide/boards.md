@@ -154,7 +154,8 @@ area above the strip is.
 ### A panel's buttons: ⚙, ⋯ and ✕
 
 - **⚙**, where a panel has one, holds that panel's own options. Band Activity offers **Form: full**
-  and **Form: compact**, the **Text size** of its decodes and **Bold**, for example.
+  and **Form: compact**, the **Text size** of its decodes and **Bold**, for example. On the FT
+  screen the **Callsign card** offers **Close up when nobody is picked**, off as it comes (below).
 - **⋯** lists everything a drag can do, for the keyboard, a high zoom or an unsteady hand:
   **Move…** (pick the panel up and choose a place with the arrow keys), **Swap with ▸** (the
   other panels, by name), **Size…** and **Remove**.
@@ -162,6 +163,16 @@ area above the strip is.
 
 ![The ⋯ menu of Band Activity in Arrange: Move with the hint Enter, Swap with opened to a list of Call Roster, Callsign card and Rx Frequency, Size, and Remove with the hint Del.](../img/manual/boards-panel-menu.webp)
 *A panel's ⋯ menu, with **Swap with** open.*
+
+**The Callsign card can make room.** With **Close up when nobody is picked** on, the FT screen's
+Callsign card goes when no station is picked and no contact is running, and the lists beside or
+under it get its room. It comes back, as tall as you set it, when you pick a station or a contact
+starts. It never comes or goes under your mouse, because a double-click calls the station it lands
+on: it waits until the mouse has been still for half a second and your last click is a second old,
+and while the mouse is on a list that the card would move, it waits until you move the mouse away.
+So after one click in the list under or over the card, move the mouse off that list to see the card. As a
+tab it always stays. To have it stay put again, open **Edit this board…**, where the card is always
+drawn, and turn the switch off.
 
 **Size…** opens a small dialog with **−** and **+** for the width and the height, a box to type
 the width in, the size in units and percent, and the narrowest and widest the panel can be on
