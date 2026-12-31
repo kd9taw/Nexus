@@ -20,6 +20,7 @@
 //! (146.520 / 446.000 / 223.500), APRS, satellite, and repeater sub-bands.
 
 use serde::{Deserialize, Serialize};
+use tempo_core::contest::callsign::CallLocation;
 
 mod licensed;
 pub use licensed::{licensed_bands, licensed_bands_for};
@@ -357,23 +358,62 @@ pub enum FreedvChannelThere {
     DependsOnTheCountry,
 }
 
-/// Where the channel at `mhz` of [`freedv_band_plan`] stands for a station outside the US, by its
-/// continent (`EU`, `AF`, `AS`, …; `None`: not known). The list's notes say why. Europe and Africa are
-/// IARU Region 1; Asia is in two regions, so there it depends on the country.
-pub fn freedv_channel_there(mhz: f64, continent: Option<&str>) -> FreedvChannelThere {
+/// The kHz a country gives its amateurs on 160, 80 and 60 m, for the countries whose own table is
+/// known here, by the country file's names. Japan and Australia cut 80 m into pieces, and neither has
+/// 60 m. Sources: JARL band plan (17 July 2025); WIA band plan (February 2026); New Zealand's
+/// general user radio licence for amateurs (2025); Canada's RBR-4 (July 2022), whose four 60 m channels
+/// are 2.8 kHz wide.
+fn own_low_bands_khz(entity: &str) -> Option<&'static [(f64, f64)]> {
+    Some(match entity {
+        "Japan" | "Ogasawara" | "Minami Torishima" => &[
+            (1800.0, 1875.0),
+            (3500.0, 3580.0),
+            (3599.0, 3612.0),
+            (3662.0, 3687.0),
+            (3702.0, 3716.0),
+            (3745.0, 3770.0),
+            (3791.0, 3805.0),
+        ],
+        "Australia" => &[(1800.0, 1875.0), (3500.0, 3700.0), (3776.0, 3800.0)],
+        "New Zealand" => &[(1800.0, 1950.0), (3500.0, 3900.0), (5351.5, 5366.5)],
+        "Canada" => &[
+            (1800.0, 2000.0),
+            (3500.0, 4000.0),
+            (5330.6, 5333.4),
+            (5346.6, 5349.4),
+            (5351.5, 5366.5),
+            (5371.6, 5374.4),
+            (5403.6, 5406.4),
+        ],
+        _ => return None,
+    })
+}
+
+/// Where the channel at `mhz` of [`freedv_band_plan`] stands for a station outside the US that is `at`
+/// a place (`None`: not known). The whole signal has to be inside, not the dial alone.
+///
+/// A country with a table of its own is judged by it. For any other only the continent is known, and
+/// a channel is allowed there only where no country is known to keep it back: from 40 m up, where the
+/// band is the amateurs' own; on 80 m in Europe, by the European table (ERC Report 25), and below 3.750
+/// in the Americas, where it is the amateurs' alone. The rest of 160, 80 and 60 m is shared with other
+/// services, and some countries keep part of it back.
+pub fn freedv_channel_there(mhz: f64, at: Option<CallLocation>) -> FreedvChannelThere {
     use FreedvChannelThere::*;
-    let region_1 = match continent {
-        Some("EU" | "AF") => Some(true),
-        Some("NA" | "SA" | "OC") => Some(false),
-        _ => None,
-    };
-    match (band_for_dial(mhz), region_1) {
-        // Above the worldwide segment, in every region.
-        (Some("60m"), _) => DependsOnTheCountry,
-        (Some("80m"), Some(true)) if mhz >= 3.8 => Outside,
-        (Some("80m"), None) if mhz >= 3.8 => DependsOnTheCountry,
-        (Some("160m"), Some(true) | None) if mhz > 1.85 => DependsOnTheCountry,
-        _ => Inside,
+    let band = band_for_dial(mhz);
+    if !matches!(band, Some("160m" | "80m" | "60m")) {
+        return Inside;
+    }
+    if let Some(own) = at.and_then(|a| own_low_bands_khz(a.entity)) {
+        let (lo, hi) = (mhz * 1000.0 + 0.8, mhz * 1000.0 + 2.3);
+        let inside = own.iter().any(|b| b.0 <= lo && hi <= b.1);
+        return if inside { Inside } else { Outside };
+    }
+    match (band, at.map(|a| a.continent)) {
+        // IARU Region 1, where 80 m ends at 3.800.
+        (Some("80m"), Some("EU" | "AF")) if mhz >= 3.8 => Outside,
+        (Some("80m"), Some("EU")) => Inside,
+        (Some("80m"), Some("NA" | "SA")) if mhz < 3.75 => Inside,
+        _ => DependsOnTheCountry,
     }
 }
 
@@ -1965,22 +2005,28 @@ mod tests {
                 _ => c.note.contains("above the worldwide 60 m band"),
             };
             assert!(says, "{} is outside {out:?}: {}", c.dial_mhz, c.note);
-            // What the band menu goes by: a channel outside a region is never plainly allowed there.
-            for (region, continent) in [(1, "EU"), (1, "AF"), (2, "SA"), (3, "OC")] {
-                let there = freedv_channel_there(c.dial_mhz, Some(continent));
-                assert_eq!(
-                    there == FreedvChannelThere::Inside,
-                    !out.contains(&region),
-                    "{} in {continent}",
-                    c.dial_mhz
-                );
+            // What the band menu goes by, in a country it has no table of: a channel outside a region is
+            // never plainly allowed there.
+            let at = |continent| CallLocation {
+                entity: "",
+                continent,
+                cq_zone: None,
+            };
+            for (region, continent) in [(1, "EU"), (1, "AF"), (2, "NA"), (2, "SA"), (3, "OC")] {
+                let there = freedv_channel_there(c.dial_mhz, Some(at(continent)));
+                if out.contains(&region) {
+                    assert_ne!(there, FreedvChannelThere::Inside, "{}", c.dial_mhz);
+                }
                 let locked = c.dial_mhz == 3.800 && region == 1;
                 assert_eq!(there == FreedvChannelThere::Outside, locked);
             }
-            for continent in [Some("AS"), None] {
-                let there = freedv_channel_there(c.dial_mhz, continent);
+            // Asia is in two regions.
+            for place in [Some(at("AS")), None] {
+                let there = freedv_channel_there(c.dial_mhz, place);
                 assert_ne!(there, FreedvChannelThere::Outside);
-                assert_eq!(there == FreedvChannelThere::Inside, out.is_empty());
+                if !out.is_empty() {
+                    assert_ne!(there, FreedvChannelThere::Inside, "{}", c.dial_mhz);
+                }
             }
             if !out.is_empty() {
                 outside.push((c.dial_mhz, out));
