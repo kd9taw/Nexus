@@ -237,9 +237,7 @@ impl HeardDecode {
             dt: d.dt,
             msg: msg.to_string(),
             ap: d.nap > 0,
-            // WSJT-X's `?`: set only on a decode made with a-priori information, quality under
-            // 0.17 (WSJT-X 3.0.2 `lib/decoder.f90`, inside `if(nap.ne.0)`).
-            lowq: d.nap > 0 && d.qual < 0.17,
+            lowq: d.low_confidence(),
         };
         (d.freq >= 0.0
             && h.df <= 6000

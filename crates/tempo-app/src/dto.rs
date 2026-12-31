@@ -328,7 +328,7 @@ pub struct DecodeRow {
     /// WSJT-X 'a' marker: the decode used a-priori (AP) assistance.
     #[serde(default)]
     pub ap: bool,
-    /// WSJT-X '?' marker: low-confidence decode (quality below the stock line).
+    /// WSJT-X '?' marker: low-confidence decode ([`modes::Decode::low_confidence`]).
     #[serde(default)]
     pub low_conf: bool,
     /// JTDX '^' marker: no error check accepted the message (the JTDX-style decoder's FT8S/FT8SD

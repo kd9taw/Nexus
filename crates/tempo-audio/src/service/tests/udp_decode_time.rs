@@ -179,7 +179,7 @@ fn a_replay_sends_the_period_start() {
 }
 
 /// A Replay datagram from a logger.
-fn replay_datagram() -> Vec<u8> {
+pub(super) fn replay_datagram() -> Vec<u8> {
     let mut w = tempo_net::qds::QdsWriter::new();
     w.put_u32(tempo_net::wsjtx::MAGIC)
         .put_u32(tempo_net::wsjtx::SCHEMA)
@@ -230,6 +230,14 @@ fn three_periods_replayed() -> Vec<(bool, u32, String)> {
 /// `ticks` of datagrams, each tick's reaching the real radio loop before one step of it at
 /// 22:13:41; every Decode the consumer receives, as `(New, Time, Message)`.
 fn decodes_after(engine: Engine, ticks: &[&[Vec<u8>]]) -> Vec<(bool, u32, String)> {
+    decode_datagrams_after(engine, ticks)
+        .iter()
+        .map(|d| decode_on_the_wire(d))
+        .collect()
+}
+
+/// [`decodes_after`], as the datagrams themselves.
+pub(super) fn decode_datagrams_after(engine: Engine, ticks: &[&[Vec<u8>]]) -> Vec<Vec<u8>> {
     let engine = Arc::new(Mutex::new(engine));
     let (listener, server, id) = consumer();
     let sinks = Sinks {
@@ -271,7 +279,6 @@ fn decodes_after(engine: Engine, ticks: &[&[Vec<u8>]]) -> Vec<(bool, u32, String
             .map(|n| buf[..n].to_vec())
     })
     .filter(|d| d.get(8..12) == Some(&tempo_net::wsjtx::msg_type::DECODE.to_be_bytes()[..]))
-    .map(|d| decode_on_the_wire(&d))
     .collect()
 }
 

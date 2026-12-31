@@ -40142,9 +40142,9 @@ contact yourself."
             grid: grid.filter(|g| !g.is_empty()).map(str::to_string),
             grid_rarity,
             // WSJT-X decode markers: trailing 'a' = AP-assisted decode,
-            // '?' = low-confidence (qual below the stock 0.17 line).
+            // '?' = low-confidence.
             ap: d.nap > 0,
-            low_conf: d.qual < 0.17,
+            low_conf: d.low_confidence(),
             unchecked: d.unchecked,
             // Label each decode by the mode that actually produced it
             // (native source's mode, or a companion stream's per-decode
