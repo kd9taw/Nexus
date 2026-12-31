@@ -537,8 +537,8 @@ Nexus is **free software under the [GNU GPL v3](COPYING)** (GPL-3.0-only).
   out, and is built with a copy of **Opus** of its own whose speech networks (BSD-3-Clause,
   Xiph.Org and contributors) turn speech into the signal and back. The callsign sent under the
   voice is coded by four files of **[freedv-backend](https://github.com/freedv/freedv-backend)**
-  (BSD-2-Clause, **Mooneer Salem**). Nexus is not affiliated with the FreeDV project (see
-  **[NOTICE](NOTICE)**).
+  (BSD-2-Clause, **Mooneer Salem**; the code's table is also in **David Rowe**'s Codec 2). Nexus
+  is not affiliated with the FreeDV project (see **[NOTICE](NOTICE)**).
 - **[str0m](https://github.com/algesten/str0m)** (MIT OR Apache-2.0) — **Martin Algesten** and
   contributors. The Remote stream's WebRTC transport, with DTLS on the pure-Rust
   [dimpl](https://github.com/algesten/dimpl) and data channels on

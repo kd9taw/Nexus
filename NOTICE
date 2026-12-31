@@ -736,7 +736,8 @@ carried here. That file is byte for byte Codec 2's, and is headed "Created by Oc
 15 18:12:09 2017 ACDT <david@penetrator>". Both of freedv-backend's copies came with its commit
 `8b2f9fa96bfac7bfd5776afa1a41a1c1b581643f`, "Use own LDPC encoder/decoder instead of Codec2's.
 (#1)". Neither that commit's message nor the files say how the table came to carry the BSD header,
-and this file asserts nothing about it.
+and this file asserts nothing about it. Asked about this table, a FreeDV maintainer answered that it
+is probably fine to credit David Rowe, the author of Codec 2. Nexus credits David Rowe for it here.
 
 Either way it can be part of Nexus, which is GPL-3.0-only. Under the header it carries, it is
 BSD-2-Clause. If it counts as Codec 2's, section 3 of LGPL-2.1 lets a copy be used under the
