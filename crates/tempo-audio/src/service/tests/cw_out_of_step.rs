@@ -25,7 +25,7 @@ struct Scene {
 }
 
 fn a_rigctld_of_ours() -> CatDaemon {
-    let alive = std::process::Command::new("sleep")
+    let alive = tempo_core::process::command("sleep")
         .arg("300")
         .spawn()
         .unwrap();
