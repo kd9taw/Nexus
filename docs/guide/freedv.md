@@ -30,7 +30,7 @@ in. Nexus logs nothing by itself.
 
 **No callsign yet. Garbled? Tune ±100 Hz** stands in place of **Receiving** when RADEV2 has been in sync
 for 15 seconds without a break and no callsign has come. A radio tuned about 100 to 150 Hz off can do
-that: the panel shows sync, a good signal and hardly any tuning error, but the voice is garbled and no
+that: the panel shows sync, a good signal and at most about 30 Hz of tuning error, which **Center** does not cure, but the voice is garbled and no
 callsign ever comes. Tune about 100 Hz up or down until the voice is clear. Nexus does not move the dial
 by itself. If the voice is clear already, there is nothing to do: the station may send no callsign. The
 line goes when a callsign comes, when the signal goes, and when you tune.
@@ -113,7 +113,8 @@ once, and one over lasts ten minutes at most.
   records the band as it is. While you transmit it records what the radio sends to the computer at that
   time, as in the other modes: on many radios nothing. RADEV2 can be switched on or off in the
   middle of a recording.
-- **Save a WAV per logged QSO** still saves the radio's undecoded audio, in RADEV2 too.
+- **Save a WAV per logged QSO** does not do this: in RADEV2 too it saves the radio's undecoded
+  signal, not the voice.
 - **Listen in Nexus Remote** carries the band as the radio hears it, not the decoded voice.
 
 The rest of this page is about FreeDV's own app beside Nexus.
