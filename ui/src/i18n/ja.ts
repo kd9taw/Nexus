@@ -6082,6 +6082,7 @@ export const JA: PartialCatalog = {
   "settings.rigControl.detect.looksLike": "{{radio}}のようです（モデル不明）",
   "settings.rigControl.detect.looksLike.hint": "同じUSBチップは他のメーカーも使っています。下で機種を選んでください。",
   "settings.rigControl.detect.sound.found": "この機器のサウンドカード: {{card}}",
+  "settings.rigControl.detect.sound.likely": "ここで無線機のものと思われる唯一のサウンドカード: {{card}}。正しいものか確認してください。",
   "settings.rigControl.detect.sound.missing": "このUSB接続にはサウンドカードが見つかりません。オーディオデバイスは自分で選んでください。",
   "settings.rigControl.detect.sound.unclear": "どのサウンドカードがこの機器のものか、システムからは分かりません。オーディオデバイスは自分で選んでください。",
   "settings.rigControl.detect.anySerial": "USBシリアルポート: 無線機、ケーブル、またはその他の機器",

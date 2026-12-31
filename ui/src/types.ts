@@ -1738,8 +1738,9 @@ export interface DetectedRig {
   suggestedAudio: string | null
   /** Its own PLAYBACK device, from the output list: another name than the capture one on Windows. */
   suggestedAudioOut: string | null
-  /** Is its sound card known? "missing": none here is its own. "unclear": the system does not say. */
-  soundCard?: 'found' | 'missing' | 'unclear' | null
+  /** Is its sound card known? "likely": the only one here that looks like a radio's, for the only
+   * radio: filled in, and the operator is asked to check it. "missing": none here is its own. "unclear": the system does not say. */
+  soundCard?: 'found' | 'likely' | 'missing' | 'unclear' | null
   /** Set when this port is a recognised sound-card INTERFACE CABLE (Digirig, RIGblaster)
    * rather than a radio. It never implies a rig model — an interface can be wired to any
    * radio, so the operator still picks one. */

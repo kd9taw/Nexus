@@ -69,9 +69,11 @@ because guessing it wrong keys the wrong thing.
 ## Detect my radio
 
 **Detect my radio** reads your USB devices and fills what it can. For a
-recognized interface it names the cable, pre-fills `RTS`, and pairs the sound
-device — a Digirig enumerates on Windows as *USB PnP Sound Device*, which is why
-it used to pair nothing at all.
+recognized interface it names the cable and pre-fills `RTS`. A Digirig's sound
+device is found by its place, on the same USB hub as its port: its name on Windows,
+*USB PnP Sound Device*, is that of many cheap headsets too. A SignaLink has no port of
+its own. Beside a separate CAT cable it is filled in when there is one radio and no
+other sound card that looks like a radio's, and the row asks you to check it.
 
 It will **not** fill your Rig Model from an interface, on purpose. A stock
 Digirig is a Silicon Labs CP2102, USB id `10C4:EA60` — the **same id** as an

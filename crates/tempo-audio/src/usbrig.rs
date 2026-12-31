@@ -469,6 +469,9 @@ pub fn match_interface(
 pub enum SoundCard {
     /// It is the one in `suggested_audio` and `suggested_audio_out`.
     Found,
+    /// The one suggested is the only card here with a radio's name, for the only radio here. Where
+    /// they are plugged in does not say so: the operator is asked to check it.
+    Likely,
     /// None of the sound cards here belongs to it.
     Missing,
     /// There may be one, and the system does not say which.
@@ -937,6 +940,9 @@ pub fn detect_rigs(ports: &[UsbPort], os: HostOs) -> Vec<DetectedRig> {
 /// * where the system does not say where one of the two is, the one card that carries the name of
 ///   the one radio with that name.
 ///
+/// Else, with one radio here and one card with a radio's name ([`only_card`]), that card is suggested
+/// as [`SoundCard::Likely`]: an older radio on a CAT cable, with its sound in a box of its own.
+///
 /// Anything else is [`SoundCard::Missing`] or [`SoundCard::Unclear`], and nothing is suggested:
 /// the operator picks from the list. `ports` are the places by port name
 /// ([`crate::usbplace::port_places`]). The two directions are looked at one by one, because
@@ -950,21 +956,57 @@ pub fn pair_sound_cards(
     let found: Vec<_> = (0..rigs.len())
         .map(|i| {
             let of = |cards| own_card(i, rigs, ports, cards);
-            (of(input), of(output))
+            match (of(input), of(output)) {
+                (Ok(audio_in), Ok(audio_out)) => (SoundCard::Found, Some((audio_in, audio_out))),
+                (Err(no_in), Err(no_out)) => match only_card(i, rigs, ports, input, output) {
+                    Some(both) => (SoundCard::Likely, Some(both)),
+                    None if no_in == no_out => (no_in, None),
+                    None => (SoundCard::Unclear, None),
+                },
+                // Both or none: the operator who is told to choose finds both as they were.
+                _ => (SoundCard::Unclear, None),
+            }
         })
         .collect();
-    for (rig, (audio_in, audio_out)) in rigs.iter_mut().zip(found) {
-        rig.sound_card = Some(match (&audio_in, &audio_out) {
-            (Ok(_), Ok(_)) => SoundCard::Found,
-            (Err(SoundCard::Missing), Err(SoundCard::Missing)) => SoundCard::Missing,
-            _ => SoundCard::Unclear,
-        });
-        // Both or none: the operator who is told to choose finds both as they were.
-        if let (Ok(audio_in), Ok(audio_out)) = (audio_in, audio_out) {
+    for (rig, (word, both)) in rigs.iter_mut().zip(found) {
+        rig.sound_card = Some(word);
+        if let Some((audio_in, audio_out)) = both {
             rig.suggested_audio = Some(audio_in);
             rig.suggested_audio_out = Some(audio_out);
         }
     }
+}
+
+/// The names of the one card here with a radio's name, receive and transmit, when `rigs[i]` is the
+/// only radio here. A card in another device than this radio is that device's.
+fn only_card(
+    i: usize,
+    rigs: &[DetectedRig],
+    ports: &HashMap<String, UsbPlace>,
+    input: &[PlacedDevice],
+    output: &[PlacedDevice],
+) -> Option<(String, String)> {
+    let rig = &rigs[i];
+    let at = |r: &DetectedRig| ports.get(&r.port_name);
+    let others = || {
+        let of_this = |r: &DetectedRig| {
+            r.port_name == rig.port_name
+                || rig.pair_port.as_ref() == Some(&r.port_name)
+                || (at(r).is_some() && at(r) == at(rig))
+        };
+        rigs.iter().filter(move |r| !of_this(r))
+    };
+    if !rig.may_be_a_radio() || others().any(|r| r.may_be_a_radio()) {
+        return None;
+    }
+    let only = |cards: &[PlacedDevice]| {
+        let mut named = cards.iter().filter(|c| has_a_radios_name(&c.device, rig));
+        named.next().filter(|_| named.next().is_none()).cloned()
+    };
+    let (audio_in, audio_out) = (only(input)?, only(output)?);
+    let one_card = audio_in.place == audio_out.place;
+    let of_another = others().any(|r| at(r).is_some() && at(r) == audio_in.place.as_ref());
+    (one_card && !of_another).then_some((audio_in.device.name, audio_out.device.name))
 }
 
 /// The name of the card of `rigs[i]` in one direction's list, or why there is none.
@@ -1030,15 +1072,29 @@ fn names_the_radio(product: &str, card: &AudioDevice) -> bool {
     !product.is_empty() && normalize(&format!("{} {}", card.label, card.name)).contains(&product)
 }
 
+/// A name that says radio by itself, wherever the card is plugged in: the one of most radios, of a
+/// SignaLink and of most RIGblasters, or a box's own. "USB PnP Sound Device" is a Digirig's and any
+/// cheap headset's, so it counts only for a cable that says it is a Digirig.
+fn has_a_radios_name(card: &AudioDevice, rig: &DetectedRig) -> bool {
+    let label = normalize(&card.label); // "USB AUDIO  CODEC" is written with two spaces too
+    let digirig = (rig.interface).is_some_and(|cable| cable.name.starts_with("Digirig"));
+    ["USBAUDIOCODEC", "USBCODEC", "SIGNALINK", "DIGIRIG"]
+        .iter()
+        .any(|name| label.contains(name))
+        || (digirig && label.contains("USBPNPSOUND"))
+}
+
 /// Is this the kind of name a radio's or a radio cable's sound card has? "USB AUDIO CODEC" is the
 /// near-universal one of a radio, "USB PnP Sound Device" and "USB Audio Device" are the cables'.
-/// Every pattern has "USB" in it, so the computer's own sound (Realtek, "Microphone Array", HDMI)
-/// is never one, and each is short enough to be left of a name that a system cut off.
+/// Headsets and docks have such names too, so it counts only beside the radio's port. The sound of a
+/// board or a dock can itself be on USB ("Realtek USB Audio"), and is never a radio's. Each pattern
+/// is short enough to be left of a name that a system cut off.
 fn is_radio_codec(label: &str) -> bool {
     let label = label.to_ascii_uppercase();
-    ["USB AUDIO", "USB CODEC", "USB PNP"]
-        .iter()
-        .any(|kind| label.contains(kind))
+    !label.contains("REALTEK")
+        && ["USB AUDIO", "USB CODEC", "USB PNP"]
+            .iter()
+            .any(|kind| label.contains(kind))
 }
 
 #[cfg(test)]
@@ -1435,6 +1491,7 @@ mod tests {
             "Realtek High Definition Audio",
             "Microphone Array (Intel Smart Sound)",
             "Speakers (Realtek)",
+            "Speakers (Realtek USB Audio)", // a board's own sound, on USB inside the computer
             "HDMI Output",
         ] {
             assert!(!is_radio_codec(name), "{name} is not rig audio");

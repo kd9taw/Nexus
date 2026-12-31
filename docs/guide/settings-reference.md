@@ -467,7 +467,10 @@ Its split, its scope source and **Receive audio on this computer** reach no radi
 - **The radio's own sound card** — each row says which sound card belongs to that
   radio, and **Use this** picks it for receive and transmit. Nexus goes by where the
   card is plugged in: the same USB device or the same USB hub as the radio's port. So
-  two radios of the same model each get their own. When the row says "No sound card
+  two radios of the same model each get their own. "The only sound card here that looks
+  like a radio's" means that the place does not tell, but there is one radio here and
+  one sound card with a radio's name, such as a SignaLink beside a CAT cable. **Use this**
+  picks it too, so check that it is the right one. When the row says "No sound card
   found on its USB connection" or "The system does not say which sound card belongs to
   it", Nexus picks none and your sound devices stay as they were: choose them under
   **Audio**. A card that shows up a few seconds after the port is still filled in,

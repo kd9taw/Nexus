@@ -9567,6 +9567,7 @@ export const FR: PartialCatalog = {
   "settings.rigControl.detect.looksLike": "Ressemble à un {{radio}}, modèle inconnu",
   "settings.rigControl.detect.looksLike.hint": "D'autres fabricants utilisent la même puce USB. Choisissez votre modèle ci-dessous.",
   "settings.rigControl.detect.sound.found": "Sa carte son : {{card}}",
+  "settings.rigControl.detect.sound.likely": "La seule carte son ici qui ressemble à celle d'une radio : {{card}}. Vérifiez que c'est la bonne.",
   "settings.rigControl.detect.sound.missing": "Aucune carte son trouvée sur sa connexion USB. Choisissez vous-même vos périphériques audio.",
   "settings.rigControl.detect.sound.unclear": "Le système n'indique pas quelle carte son lui appartient. Choisissez vous-même vos périphériques audio.",
   "settings.rigControl.detect.anySerial": "Port série USB : une radio, un câble ou autre chose",

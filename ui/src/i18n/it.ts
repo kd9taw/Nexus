@@ -10138,6 +10138,7 @@ export const IT: PartialCatalog = {
   "settings.rigControl.detect.looksLike": "Sembra una {{radio}}, modello sconosciuto",
   "settings.rigControl.detect.looksLike.hint": "Altri produttori usano lo stesso chip USB. Scegli il tuo modello qui sotto.",
   "settings.rigControl.detect.sound.found": "La sua scheda audio: {{card}}",
+  "settings.rigControl.detect.sound.likely": "L'unica scheda audio qui che sembra quella di una radio: {{card}}. Controlla che sia quella giusta.",
   "settings.rigControl.detect.sound.missing": "Nessuna scheda audio trovata sulla sua connessione USB. Scegli tu i dispositivi audio.",
   "settings.rigControl.detect.sound.unclear": "Il sistema non dice quale scheda audio le appartiene. Scegli tu i dispositivi audio.",
   "settings.rigControl.detect.anySerial": "Porta seriale USB: una radio, un cavo o altro",

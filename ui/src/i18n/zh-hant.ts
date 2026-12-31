@@ -9790,6 +9790,7 @@ export const ZH_HANT: PartialCatalog = {
   "settings.rigControl.detect.looksLike": "看起來像 {{radio}}，型號未知",
   "settings.rigControl.detect.looksLike.hint": "其他廠家也用同樣的 USB 晶片。請在下面選擇你的型號。",
   "settings.rigControl.detect.sound.found": "它的音效卡：{{card}}",
+  "settings.rigControl.detect.sound.likely": "這裡唯一看起來像電台所用的音效卡：{{card}}。請確認它是否正確。",
   "settings.rigControl.detect.sound.missing": "在它的 USB 連線上沒有找到音效卡。請自行選擇音訊裝置。",
   "settings.rigControl.detect.sound.unclear": "系統沒有說明哪個音效卡屬於它。請自行選擇音訊裝置。",
   "settings.rigControl.detect.anySerial": "USB 序列埠：電台、連接線或其他裝置",

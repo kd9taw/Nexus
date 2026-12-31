@@ -9788,6 +9788,7 @@ export const ZH: PartialCatalog = {
   "settings.rigControl.detect.looksLike": "看起来像 {{radio}}，型号未知",
   "settings.rigControl.detect.looksLike.hint": "其他厂家也用同样的 USB 芯片。请在下面选择你的型号。",
   "settings.rigControl.detect.sound.found": "它的声卡：{{card}}",
+  "settings.rigControl.detect.sound.likely": "这里唯一看起来像电台所用的声卡：{{card}}。请确认它是否正确。",
   "settings.rigControl.detect.sound.missing": "在它的 USB 连接上没有找到声卡。请自行选择音频设备。",
   "settings.rigControl.detect.sound.unclear": "系统没有说明哪个声卡属于它。请自行选择音频设备。",
   "settings.rigControl.detect.anySerial": "USB 串口：电台、连接线或其他设备",

@@ -118,8 +118,9 @@ computer. What you see depends on the radio:
 - **A bridge-chip cable** (CH340, FTDI, CP210x, or Prolific reporting only "USB
   Serial") can't tell Nexus what radio is on the far end, or whether it is a radio
   at all, and the row says so. It fills the port
-  and audio and names the chip, but leaves the **model blank** — pick your rig
-  from the dropdown. If Windows is missing the chip's driver, Nexus shows the
+  and names the chip, but leaves the **model blank** — pick your rig
+  from the dropdown. The row also says which sound card it fills in, or that you
+  choose it yourself. If Windows is missing the chip's driver, Nexus shows the
   download link. This click opens nothing either: pick your model, then press
   **Test CAT**. It looks for the radio on the chosen port only, at other speeds
   too if yours does not answer.

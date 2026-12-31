@@ -29132,7 +29132,8 @@ struct DetectedRigDto {
     /// Its own playback device, from the OUTPUT list (Windows names the rig's input and output
     /// CODEC differently; reusing the input name sent TX to the speakers).
     suggested_audio_out: Option<String>,
-    /// "found", "missing" (no card here is its own) or "unclear" (the system does not say which).
+    /// "found", "likely" (the only card here with a radio's name, to be checked), "missing" (no card
+    /// here is its own) or "unclear" (the system does not say which).
     /// Null for what is no radio and no cable for one, and in the plug-in message.
     sound_card: Option<&'static str>,
     /// Set when this port is a recognised sound-card INTERFACE CABLE (Digirig, RIGblaster)
@@ -29185,6 +29186,7 @@ fn detected_rig_dto(
         .filter(|_| r.may_be_a_radio())
         .map(|s| match s {
             SoundCard::Found => "found",
+            SoundCard::Likely => "likely",
             SoundCard::Missing => "missing",
             SoundCard::Unclear => "unclear",
         });

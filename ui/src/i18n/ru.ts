@@ -10475,6 +10475,7 @@ export const RU: PartialCatalog = {
   "settings.rigControl.detect.looksLike": "Похоже на {{radio}}, модель неизвестна",
   "settings.rigControl.detect.looksLike.hint": "Такой же USB-чип используют и другие производители. Выберите свою модель ниже.",
   "settings.rigControl.detect.sound.found": "Его звуковая карта: {{card}}",
+  "settings.rigControl.detect.sound.likely": "Единственная звуковая карта здесь, похожая на карту трансивера: {{card}}. Проверьте, та ли это карта.",
   "settings.rigControl.detect.sound.missing": "На его USB-подключении звуковая карта не найдена. Выберите звуковые устройства сами.",
   "settings.rigControl.detect.sound.unclear": "Система не сообщает, какая звуковая карта ему принадлежит. Выберите звуковые устройства сами.",
   "settings.rigControl.detect.anySerial": "Последовательный порт USB: трансивер, кабель или что-то другое",

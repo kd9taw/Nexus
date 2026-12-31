@@ -1891,6 +1891,7 @@ export const DE: PartialCatalog = {
   "settings.rigControl.detect.looksLike": "Sieht nach {{radio}} aus, Modell nicht bekannt",
   "settings.rigControl.detect.looksLike.hint": "Andere Hersteller verwenden denselben USB-Chip. Wähle unten dein Modell.",
   "settings.rigControl.detect.sound.found": "Seine Soundkarte: {{card}}",
+  "settings.rigControl.detect.sound.likely": "Die einzige Soundkarte hier, die nach Funkgerät aussieht: {{card}}. Prüfe, ob es die richtige ist.",
   "settings.rigControl.detect.sound.missing": "An seinem USB-Anschluss wurde keine Soundkarte gefunden. Wähle deine Audiogeräte selbst.",
   "settings.rigControl.detect.sound.unclear": "Das System sagt nicht, welche Soundkarte dazugehört. Wähle deine Audiogeräte selbst.",
   "settings.rigControl.detect.anySerial": "Serieller USB-Port: ein Funkgerät, ein Kabel oder etwas anderes",

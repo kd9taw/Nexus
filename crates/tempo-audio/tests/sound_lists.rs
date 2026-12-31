@@ -12,7 +12,7 @@ use tempo_audio::ports::UsbPort;
 use tempo_audio::usbplace::{PlacedDevice, UsbPlace};
 use tempo_audio::usbrig::{detect_rigs, pair_sound_cards, HostOs, SoundCard};
 use HostOs::{Linux, MacOs, Windows};
-use SoundCard::{Found, Missing, Unclear};
+use SoundCard::{Found, Likely, Missing, Unclear};
 
 const SYSTEMS: [HostOs; 3] = [Linux, MacOs, Windows];
 const CP2105: (u16, u16, &str) = (0x10C4, 0xEA70, "CP2105 Dual USB to UART Bridge Controller");
@@ -142,6 +142,11 @@ impl Station {
 
 fn found(system: HostOs, way: &str) -> Got {
     (Found, Some(at(system, way)), Some(at(system, way)))
+}
+
+/// The only card named as a radio's, for the only radio: filled in, and said to be checked.
+fn likely(system: HostOs, way: &str) -> Got {
+    (Likely, Some(at(system, way)), Some(at(system, way)))
 }
 
 #[track_caller]
@@ -307,7 +312,8 @@ fn a_name_that_windows_cut_short_is_no_hindrance() {
     }
 }
 
-/// The ports are there first. Until the card has come there is none, and never another one.
+/// The ports are there first. Until the card has come, another one is at most the only one here,
+/// never said to be the radio's own.
 #[test]
 fn a_card_that_comes_later_than_the_port_is_found_when_it_is_there() {
     for s in SYSTEMS {
@@ -315,7 +321,8 @@ fn a_card_that_comes_later_than_the_port_is_found_when_it_is_there() {
             .yaesu(s, ("cat", "key"), "00A5B1C2", "2")
             .card(s, "USB AUDIO CODEC", "3");
         let card = station.cards.remove(0);
-        check(s, &station, &[("cat", NONE), ("key", NONE)]);
+        let other = likely(s, "3");
+        check(s, &station, &[("cat", other.clone()), ("key", other)]);
         station.cards.push(card);
         let own = found(s, "2.2");
         check(s, &station, &[("cat", own.clone()), ("key", own)]);
@@ -331,8 +338,10 @@ fn without_a_place_only_the_radios_own_name_counts() {
         let one = || Station::default().port(s, "cat", ic705, "IC-705 12001234 A", 0, "");
         let own = (Found, Some(None), Some(None));
         check(s, &one().card(s, "IC-705 Audio", ""), &[("cat", own)]);
-        check(s, &one().card(s, CODEC, ""), &[("cat", NOT_KNOWN)]);
-        check(s, &one().card(s, CODEC, "3"), &[("cat", NOT_KNOWN)]);
+        for name in ["USB PnP Sound Device", "USB Audio Device"] {
+            check(s, &one().card(s, name, ""), &[("cat", NOT_KNOWN)]);
+            check(s, &one().card(s, name, "3"), &[("cat", NOT_KNOWN)]);
+        }
         check(s, &one().card(s, "Realtek", ""), &[("cat", NONE)]);
         let two = one()
             .port(s, "cat2", ic705, "IC-705 12005678 A", 0, "")
@@ -354,5 +363,142 @@ fn a_card_with_one_direction_is_not_half_picked() {
             let got = (r.sound_card, &r.suggested_audio, &r.suggested_audio_out);
             assert_eq!(got, (Some(SoundCard::Unclear), &None, &None), "{s:?}");
         }
+    }
+}
+
+/// An older radio on a CAT cable, with its sound in a box of its own in another socket: the box is
+/// the only card here with a radio's name, and the row asks to check it.
+#[test]
+fn one_radio_and_one_radio_card_apart_are_put_together_and_to_be_checked() {
+    for s in SYSTEMS {
+        let cable = || {
+            Station::default()
+                .card(s, "Realtek High Definition Audio", "")
+                .port(s, "cat", CP2102, "0001", 0, "2")
+        };
+        // SignaLink and most RIGblasters; two spaces, as Windows and Linux write it; renamed.
+        for name in [
+            CODEC,
+            "USB AUDIO  CODEC",
+            "USB Audio CODEC",
+            "SignaLink USB",
+        ] {
+            let station = cable().card(s, name, "3");
+            check(s, &station, &[("cat", likely(s, "3"))]);
+        }
+        // Beside a headset, a webcam and a screen, none of which has a radio's name.
+        let desk = cable()
+            .card(s, "USB PnP Sound Device", "5")
+            .card(s, "USB Audio Device", "6")
+            .card(s, "HD Pro Webcam C920", "7")
+            .card(s, CODEC, "3");
+        check(s, &desk, &[("cat", likely(s, "3"))]);
+        // On one desk hub with the cable and a headset, the place does not tell the two apart.
+        let hub = Station::default()
+            .port(s, "cat", CP2102, "0001", 0, "4.1")
+            .card(s, "USB PnP Sound Device", "4.2")
+            .card(s, CODEC, "4.3");
+        check(s, &hub, &[("cat", likely(s, "4.3"))]);
+    }
+}
+
+/// The dock's own sound is on the hub the cable is on. It is the computer's, so the box counts.
+#[test]
+fn the_docks_own_sound_is_not_the_cables() {
+    for s in SYSTEMS {
+        let dock = || {
+            Station::default()
+                .port(s, "cat", CP2102, "0001", 0, "4.1")
+                .card(s, "Realtek USB Audio", "4.4")
+        };
+        check(s, &dock(), &[("cat", NOT_KNOWN)]);
+        check(s, &dock().card(s, CODEC, "3"), &[("cat", likely(s, "3"))]);
+    }
+}
+
+/// The system gives no place for the port, or none for the card: a radio alone with its card.
+#[test]
+fn one_radio_and_one_radio_card_without_a_place_are_put_together_and_to_be_checked() {
+    for s in SYSTEMS {
+        let mut no_port = Station::default().yaesu(s, ("cat", "key"), "0001", "2");
+        no_port.places.clear();
+        let got = likely(s, "2.2");
+        check(s, &no_port, &[("cat", got.clone()), ("key", got)]);
+        let mut no_card = Station::default().yaesu(s, ("cat", "key"), "0001", "2");
+        no_card.cards[0].1 = None;
+        let got = (Likely, Some(None), Some(None));
+        check(s, &no_card, &[("cat", got.clone()), ("key", got)]);
+        // A cable that names itself: its chip has the name of cheap headsets, which count for no other.
+        let digirig = (0x10C4, 0xEA60, "Digirig Mobile");
+        let cable = Station::default()
+            .port(s, "cat", digirig, "0001", 0, "")
+            .card(s, "USB PnP Sound Device", "2.3");
+        check(s, &cable, &[("cat", likely(s, "2.3"))]);
+    }
+}
+
+/// Two radios or two such cards: which belongs to which is not known, so nothing is filled in.
+#[test]
+fn two_radios_or_two_radio_cards_are_never_put_together() {
+    for s in SYSTEMS {
+        let cable = || Station::default().port(s, "cat", CP2102, "0001", 0, "2");
+        let cards = cable().card(s, CODEC, "3").card(s, CODEC, "5");
+        check(s, &cards, &[("cat", NONE)]);
+        let radios = cable()
+            .port(s, "other", CP2102, "0002", 0, "3")
+            .card(s, CODEC, "5");
+        check(s, &radios, &[("cat", NONE), ("other", NONE)]);
+        // The second radio's own card is never the cable's, nor is a box beside it.
+        let own = Station::default()
+            .yaesu(s, ("cat2", "key2"), "00A5B1C2", "3")
+            .port(s, "cat", CP2102, "0001", 0, "2");
+        let its = [("cat2", found(s, "3.2")), ("key2", found(s, "3.2"))];
+        let want = [its[0].clone(), its[1].clone(), ("cat", NONE)];
+        check(s, &own, &want);
+        check(s, &own.card(s, CODEC, "5"), &want);
+    }
+}
+
+/// Something on USB that is no radio does not stand in the way, and gets no sound card. A card in
+/// that very device is its own, whatever it is called.
+#[test]
+fn a_device_that_is_no_radio_gets_no_card_and_keeps_its_own() {
+    let gps = (0x1546, 0x01A7, "u-blox 7 - GPS/GNSS Receiver");
+    for s in SYSTEMS {
+        let station = || {
+            Station::default()
+                .port(s, "cat", CP2102, "0001", 0, "2")
+                .port(s, "gps", gps, "", 0, "4")
+        };
+        let beside = station().card(s, CODEC, "3");
+        check(s, &beside, &[("cat", likely(s, "3")), ("gps", NONE)]);
+        let no_radio = Station::default()
+            .port(s, "gps", gps, "", 0, "4")
+            .card(s, CODEC, "3");
+        check(s, &no_radio, &[("gps", NONE)]);
+        let inside = station().card(s, CODEC, "4");
+        check(s, &inside, &[("cat", NONE), ("gps", found(s, "4"))]);
+    }
+}
+
+/// One card that only receives and another that only sends are not one radio's.
+#[test]
+fn two_halves_of_two_cards_are_never_put_together() {
+    for s in SYSTEMS {
+        let station = |way: &str| {
+            Station::default()
+                .port(s, "cat", CP2102, "0001", 0, "2")
+                .card(s, CODEC, way)
+        };
+        let (one, other) = (station("3"), station("5"));
+        let mut rigs = detect_rigs(&one.ports, s);
+        let (input, output) = (one.list(s, "Microphone"), other.list(s, "Speakers"));
+        pair_sound_cards(&mut rigs, &one.places, &input, &output);
+        let got = (
+            rigs[0].sound_card,
+            &rigs[0].suggested_audio,
+            &rigs[0].suggested_audio_out,
+        );
+        assert_eq!(got, (Some(Missing), &None, &None), "{s:?}");
     }
 }

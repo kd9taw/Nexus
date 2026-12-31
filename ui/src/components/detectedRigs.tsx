@@ -57,6 +57,7 @@ export const NEW_RADIO_BAUD = 38400
 export function detectedSound(r: DetectedRig, labels: Record<string, string>): string | null {
   const card = r.suggestedAudio ?? r.suggestedAudioOut
   if (r.soundCard === 'found' && card) return t('settings.rigControl.detect.sound.found', { card: labels[card] ?? card })
+  if (r.soundCard === 'likely' && card) return t('settings.rigControl.detect.sound.likely', { card: labels[card] ?? card })
   // A radio that is set up has its sound devices picked already, and a second port has none.
   if (r.knownRadio || !offersCat(r)) return null
   if (r.soundCard === 'missing') return t('settings.rigControl.detect.sound.missing')
@@ -77,8 +78,8 @@ const LATE_CARD_MS = [3000, 8000]
 type PageSound = { serialPort: string; audioIn: string; audioOut: string }
 
 /** A radio's sound card can come some seconds after its port. Call the result with a picked row and
- * what the page then holds: the card is filled in when it comes, unless the operator has picked
- * another port or sound device since. */
+ * what the page then holds: the card is filled in when it comes, also in place of one that only looked
+ * like it, unless the operator has picked another port or sound device since. */
 export function useLateSoundCard(
   look: () => Promise<DetectedRig[]>,
   page: () => PageSound | null,
@@ -98,11 +99,14 @@ export function useLateSoundCard(
     const mine = LATE_CARD_MS.map((ms) =>
       window.setTimeout(async () => {
         const now = (await latest.current.look()).find((d) => d.portName === r.portName)
-        if (waiting.current !== mine || now?.soundCard !== 'found') return
-        stop()
+        if (waiting.current !== mine || !now) return
+        if (now.soundCard === 'found') stop()
+        const same = (a: PageSound, b: PageSound) => a.audioIn === b.audioIn && a.audioOut === b.audioOut
         const held = latest.current.page()
-        if (held && held.serialPort === then.serialPort && held.audioIn === then.audioIn && held.audioOut === then.audioOut)
-          latest.current.fill(soundOf(now))
+        const next = { ...then, ...soundOf(now) }
+        if (!held || held.serialPort !== then.serialPort || !same(held, then) || same(next, then)) return
+        then = next
+        latest.current.fill(soundOf(now))
       }, ms),
     )
     waiting.current = mine
