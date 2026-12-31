@@ -8144,9 +8144,13 @@ impl AprsReception {
         }
     }
 
-    /// Whether it proves more about the way than another reception of the same place.
-    fn at_least(&self, other: &AprsReception) -> bool {
-        self.how >= other.how
+    /// Whether it takes the place of an earlier reception of the same place: it proves more about
+    /// the way, or as much and is a new packet. A copy of the same packet is not: the digipeater's
+    /// comes a second after the station itself was heard. The earlier one keeps its time, so
+    /// "direct" outlasts the station's last direct packet by no more than that window.
+    fn replaces(&self, other: &AprsReception) -> bool {
+        self.how > other.how
+            || (self.how == other.how && self.at_unix - other.at_unix >= APRS_DUPE_MERGE_SECS)
     }
 }
 
@@ -8183,7 +8187,8 @@ pub struct AprsStation {
     /// Digipeater path of the most recent packet, either source; a hop that carried it is marked `*`.
     pub path: Vec<String>,
     /// The reception that gave the position above. The same place reported again by a weaker one
-    /// (the internet's copy, seconds later) does not replace it: it proved this very place.
+    /// (the internet's copy, seconds later), or by a digipeater's copy of the same packet, does not
+    /// replace it: it proved this very place.
     pub pos_from: Option<AprsReception>,
     /// The last reception by our radio, with or without a position; `None` = never on the radio.
     pub rf_last: Option<AprsReception>,
@@ -8299,7 +8304,7 @@ impl AprsStation {
         }
         if h.lat.is_some() && h.lon.is_some() {
             let same_place = (self.lat, self.lon) == (h.lat, h.lon);
-            if !same_place || self.pos_from.as_ref().is_none_or(|p| got.at_least(p)) {
+            if !same_place || self.pos_from.as_ref().is_none_or(|p| got.replaces(p)) {
                 self.pos_from = Some(got);
             }
             self.lat = h.lat;
@@ -86005,7 +86010,7 @@ mod tests {
                 .expect("aprs-ways.json parses");
         let now = table["now"].as_i64().unwrap();
         let cases = table["cases"].as_array().expect("cases");
-        assert!(cases.len() >= 37, "a kind of packet left the table");
+        assert!(cases.len() >= 41, "a kind of packet left the table");
         let mut wrong = Vec::new();
         for case in cases {
             let mut e = Engine::new("W9XYZ", "EN61", 0);
