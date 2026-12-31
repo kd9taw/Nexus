@@ -484,6 +484,11 @@ async function doubleClick(size) {
     await mouse(at, 1); await sleep(650); await mouse(at, 1); await sleep(200)
     r = await heard()
     if (r.heard.join() !== 'pointerdown,mousedown,click') bad.push(`a click in the same place, later: ${r.heard.join(' ') || 'nothing'}`)
+    // The browser's own count decides: a system set to a shorter double-click time calls this one a new click.
+    at = await ask()
+    await mouse(at, 1); await sleep(200); await mouse(at, 1); await sleep(200)
+    r = await heard()
+    if (!r.heard.includes('click')) bad.push(`a click in the same place, soon, that the browser counts as new: ${r.heard.join(' ') || 'nothing'}`)
     r = await twice(mouse, await ask(true), 150)
     if (!r.heard.includes('pointerdown') || !r.heard.includes('click')) bad.push(`a stop control under the answer, second click: ${r.heard.join(' ') || 'nothing'}`)
     at = await ask()

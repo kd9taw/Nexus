@@ -76,6 +76,12 @@ describe('a double click on a dialog’s button', () => {
     expect(heard).toEqual(['tune pointerdown', 'tune mousedown', 'tune click'])
   })
 
+  it('lets a click through that the browser counts as a new one, even at the same place and time', async () => {
+    const heard = await answered()
+    press(screen.getByText('Tune'), 1)
+    expect(heard).toEqual(['tune mousedown', 'tune click'])
+  })
+
   it('never keeps a press from a stop control, not even the second of a double click', async () => {
     const heard = await answered()
     press(screen.getByText('Stop TX'), 2)
