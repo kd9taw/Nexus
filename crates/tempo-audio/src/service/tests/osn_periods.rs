@@ -1,6 +1,8 @@
 //! What the Open Spotting Network is told of a period the radio's sound did not come in for:
 //! nothing. "Decoded, and found nothing" is a statement about the band, and a decoder given a
-//! switched-off radio's silence finds nothing just as surely as on a dead band.
+//! switched-off radio's silence finds nothing just as surely as on a dead band. Nor is an empty
+//! period told that was decoded under another screen, or in which the radio said it was
+//! transmitting without Nexus.
 //!
 //! These drive the real `RadioLoop::step` with the real decoder, every scene in FT8 with the
 //! standard and the JTDX-style decoder (each has its own moment for the full pass) and in FT4
@@ -11,6 +13,7 @@
 
 use super::ft_midover::HeldWorker;
 use super::*;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use tempo_app::osn::{Context, Osn, Switches};
 use tempo_app::settings::DecoderStyle;
 
@@ -161,6 +164,42 @@ enum Cat {
     /// The same, and the reopen can only key the cable on the port (`open_serial_ptt`), whose line
     /// opens: healthy keying, no CAT.
     DroppedKeysAlone,
+    /// CAT that answers throughout, and says the radio is keyed (its microphone, another program)
+    /// from the first to the second moment of period 2, in ms.
+    KeyedElsewhere(f64, f64),
+}
+
+/// A rigctld for a radio on `dial` Hz that says it is keyed while `keyed` is true, and counts how
+/// often it said so.
+fn keyed_rigctld(dial: u64, keyed: Arc<AtomicBool>, said: Arc<AtomicUsize>) -> String {
+    use std::io::{BufRead, BufReader, Write};
+    let listener = crate::stand_in::listen();
+    let addr = listener.local_addr().unwrap().to_string();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(stream) = stream else { return };
+            let Ok(mut out) = stream.try_clone() else {
+                return;
+            };
+            for line in BufReader::new(stream).lines() {
+                let Ok(line) = line else { break };
+                let reply = match line.trim() {
+                    "f" => format!("{dial}\n"),
+                    "m" => "USB\n2400\n".to_string(),
+                    "t" if keyed.load(SeqCst) => {
+                        said.fetch_add(1, SeqCst);
+                        "1\n".to_string()
+                    }
+                    "t" => "0\n".to_string(),
+                    _ => "RPRT 0\n".to_string(),
+                };
+                if out.write_all(reply.as_bytes()).is_err() {
+                    break;
+                }
+            }
+        }
+    });
+    addr
 }
 
 struct Told {
@@ -229,7 +268,8 @@ fn told(scene: &Scene) -> Told {
             Cat::NeverAnswered(Link::Serial)
             | Cat::AnswersLater(Link::Serial)
             | Cat::Dropped
-            | Cat::DroppedKeysAlone => {
+            | Cat::DroppedKeysAlone
+            | Cat::KeyedElsewhere(..) => {
                 st.ptt_method = "cat".into();
                 st.rig_model = 1035;
                 // A port that is there, or the loop waits for it to come back before it reopens.
@@ -248,7 +288,12 @@ fn told(scene: &Scene) -> Told {
         cat,
         Cat::NeverAnswered(_) | Cat::AnswersLater(_)
     )));
-    let (radio, _) = switchable_rigctld(on.clone(), (mode.dial_mhz * 1e6).round() as u64);
+    let dial = (mode.dial_mhz * 1e6).round() as u64;
+    let (keyed, said_keyed) = (Arc::new(AtomicBool::new(false)), Arc::default());
+    let radio = match cat {
+        Cat::KeyedElsewhere(..) => keyed_rigctld(dial, keyed.clone(), Arc::clone(&said_keyed)),
+        _ => switchable_rigctld(on.clone(), dial).0,
+    };
     let on_air = on.clone();
     let mut reopen_rig = move |t: &Transport, coexist: bool| -> RigOpen {
         if !t.cat_available() {
@@ -281,6 +326,12 @@ fn told(scene: &Scene) -> Told {
         if ms == 6_000.0 && cat == Cat::DroppedKeysAlone {
             state.cat_dead_probes = CAT_DEAD_PROBES_BEFORE_REBUILD;
             state.cat_rebuild_at = 0.0;
+        }
+        if let Cat::KeyedElsewhere(from, to) = cat {
+            keyed.store(p == 2 && (from..to).contains(&into), SeqCst);
+        }
+        if ms == 0.0 {
+            (scene.at_start)(&mut engine.lock().unwrap());
         }
         let from = (k * CHUNK).min(audio.len());
         let due = &audio[from..(from + CHUNK).min(audio.len())];
@@ -323,6 +374,10 @@ fn told(scene: &Scene) -> Told {
         let full = state.full_done_slot;
         assert!(full.is_none_or(|s| s < second), "{}: premise", scene.name);
     }
+    if matches!(cat, Cat::KeyedElsewhere(..)) {
+        let n = said_keyed.load(SeqCst);
+        assert!(n > 0, "{}: premise, the loop read the key", scene.name);
+    }
     let end = (T0 + PERIODS as f64 * mode.period) as u64 / 1000;
     let batches = osn.lock().unwrap().heard_tick(end + 60);
     let mut periods = vec![None; PERIODS];
@@ -353,6 +408,8 @@ struct Scene {
     emptied: bool,
     /// The decoder is busy at the full pass's moment, so a period is decoded at its boundary.
     busy: bool,
+    /// What the operator does as the run starts.
+    at_start: fn(&mut Engine),
 }
 
 fn scene(mode: Mode, name: &'static str, audio: Vec<f32>, delivery: Delivery) -> Scene {
@@ -364,6 +421,7 @@ fn scene(mode: Mode, name: &'static str, audio: Vec<f32>, delivery: Delivery) ->
         cat: Cat::None,
         emptied: false,
         busy: false,
+        at_start: |_| {},
     }
 }
 
@@ -388,7 +446,7 @@ fn wrong(scenes: Vec<Scene>, want: impl Fn(&Option<usize>) -> bool) -> Vec<Strin
         );
         let cat_ok = match s.cat {
             Cat::None => None,
-            Cat::DroppedKeysAlone | Cat::AnswersLater(_) => Some(true),
+            Cat::DroppedKeysAlone | Cat::AnswersLater(_) | Cat::KeyedElsewhere(..) => Some(true),
             _ => Some(false),
         };
         assert_eq!(t.cat_ok, cat_ok, "{}: premise", s.name);
@@ -722,4 +780,81 @@ fn another_connections_cat_answer_is_not_this_ones() {
     assert!(run(&mut state, 25_000.0), "nor does it answer");
     set(0);
     assert!(!run(&mut state, 30_000.0), "a radio with no CAT set up");
+}
+
+/// A name, and what the operator does as the run starts.
+type Act = (&'static str, fn(&mut Engine));
+
+/// ANOTHER SCREEN IN USE, or Single decode on: the FT8 or FT4 decoder runs on, and what it does not
+/// find says nothing of the band. An empty period is left out; one with decodes goes.
+#[test]
+fn an_empty_period_decoded_for_another_screen_is_not_told() {
+    let acts: [Act; 4] = [
+        ("Phone", |e| e.set_operating_mode("phone", true)),
+        ("CW", |e| e.set_operating_mode("cw", true)),
+        ("RTTY", |e| e.set_operating_mode("rtty", true)),
+        ("Single decode", |e| {
+            let mut st = e.settings().clone();
+            st.single_decode = true;
+            e.apply_settings(st);
+        }),
+    ];
+    let scenes = |audio: &dyn Fn(Mode) -> Vec<f32>, acts: &[Act]| {
+        let mut all = Vec::new();
+        for mode in [FT8, FT8_JTDX, FT4] {
+            for &(name, at_start) in acts {
+                all.push(Scene {
+                    at_start,
+                    ..scene(mode, name, audio(mode), all_of_it)
+                });
+            }
+        }
+        all
+    };
+    let empty = wrong(scenes(&|_| band(3.0), &acts), Option::is_none);
+    let heard = wrong(scenes(&|m| stations(m, 1.0), &acts[..3]), |n| {
+        n.is_some_and(|n| n > 0)
+    });
+    assert!(empty.is_empty(), "told as a quiet band: {empty:#?}");
+    assert!(heard.is_empty(), "with decodes, not told: {heard:#?}");
+}
+
+/// THE RADIO SAID IT WAS TRANSMITTING, AND NOT FOR NEXUS (its microphone, another program): the
+/// period is left out when it is empty, also when the key came after the period had been decoded.
+/// The periods beside it go, and so does one with decodes.
+#[test]
+fn an_empty_period_the_radio_was_keyed_in_elsewhere_is_not_told() {
+    let keyed = |mode, name, audio, from, to| Scene {
+        cat: Cat::KeyedElsewhere(from, to),
+        ..scene(mode, name, audio, all_of_it)
+    };
+    let mut wrong = Vec::new();
+    for mode in [FT8, FT8_JTDX, FT4] {
+        let most = mode.period - 2_000.0;
+        for s in [
+            keyed(mode, "keyed for most of it", band(3.0), 500.0, most),
+            keyed(mode, "keyed for 1.2 s of it", band(3.0), 3_000.0, 4_200.0),
+            Scene {
+                busy: true,
+                ..keyed(mode, "decoded at the boundary", band(3.0), 500.0, most)
+            },
+        ] {
+            let t = told(&s).decodes();
+            println!("{} {} | told {t:?}", mode.name, s.name);
+            if t != [Some(0), None, Some(0)] {
+                wrong.push(format!("{} {}: {t:?}", mode.name, s.name));
+            }
+        }
+        let t = told(&keyed(mode, "stations", stations(mode, 1.0), 500.0, most)).decodes();
+        println!("{} with decodes | told {t:?}", mode.name);
+        if !t.iter().all(|n| n.is_some_and(|n| n > 0)) {
+            wrong.push(format!("{} with decodes: {t:?}", mode.name));
+        }
+    }
+    let late = keyed(FT4, "keyed after its pass", band(3.0), 6_250.0, 7_450.0);
+    let t = told(&late).decodes();
+    if t != [Some(0), None, Some(0)] {
+        wrong.push(format!("FT4 keyed after its pass: {t:?}"));
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }

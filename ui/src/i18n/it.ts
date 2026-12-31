@@ -1107,6 +1107,8 @@ export const IT: PartialCatalog = {
   "shell.rotator.failed": "Impossibile puntare l'antenna verso {{call}}",
   "shell.source.companion": "Sorgente: {{source}} — in ascolto di WSJT-X/JTDX/MSHV su :2237",
   "shell.source.set": "Sorgente: {{source}}",
+  "shell.source.notOpened.inUse": "Nexus non è riuscito ad ascoltare WSJT-X su {{addr}}: un altro programma sta usando quella porta, spesso un programma di log, uno di avvisi o un secondo Nexus. Finché non lo cambi, Nexus decodifica da solo l'audio del proprio ingresso. Per usare di nuovo WSJT-X, chiudi quel programma e scegli {{companion}} nella schermata FT: nel menu {{radio}} della riga sotto la barra in alto, o nella riga radio in una finestra larga.",
+  "shell.source.notOpened.other": "Nexus non è riuscito ad ascoltare WSJT-X su {{addr}}: {{why}}. Finché non lo cambi, Nexus decodifica da solo l'audio del proprio ingresso. Per usare di nuovo WSJT-X, controlla «{{setting}}» nelle Impostazioni, poi scegli {{companion}} nella schermata FT: nel menu {{radio}} della riga sotto la barra in alto, o nella riga radio in una finestra larga.",
   "shell.wizard.saveFailed": "La configurazione non è stata salvata del tutto: {{error}} — controlla le Impostazioni",
   "detached.connecting": "Connessione alla radio…",
   "detached.fieldDay.inactive": "Nessun contest in corso.",

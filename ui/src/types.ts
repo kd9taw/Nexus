@@ -2446,6 +2446,9 @@ export interface RadioStatus {
    *  halted transmit.
    *  Kept until TX is turned on again; absent otherwise, and from a station older than it. */
   slotAudioLost?: SlotAudioLost | null
+  /** WSJT-X is the chosen signal source, its UDP address could not be opened, and the station
+   *  decodes by itself meanwhile. Until a source is opened or picked; absent otherwise. */
+  companionNotOpened?: CompanionNotOpened | null
   /** The last FT8 or FT4 over the station dropped because the radio keyed it only after its period
    *  had ended (a slow CAT link): it was unkeyed at once, nothing was sent, and TX was left on for
    *  the next over, however many in a row, as WSJT-X does. Cleared by the next over the radio keys
@@ -8011,6 +8014,16 @@ export interface SlotUnkeyFailed {
   /** When it happened (unix seconds). */
   at: number
   /** What came back for the unkey, in the rig link's own words: data, never translated. */
+  why: string
+}
+
+/** WSJT-X is the chosen signal source and its UDP address could not be opened (mirror of the Rust
+ *  CompanionNotOpened). The words are the UI's, in features/companionNotOpened.ts. */
+export interface CompanionNotOpened {
+  addr: string
+  /** Another program had the port. Which one, the system does not say. */
+  inUse: boolean
+  /** The system's own error: data, never translated. */
   why: string
 }
 

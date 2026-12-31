@@ -1913,6 +1913,19 @@ pub struct SlotUnkeyFailed {
     pub why: String,
 }
 
+/// WSJT-X is the chosen signal source and its UDP address could not be opened
+/// ([`RadioStatus::companion_not_opened`]). Data only: the UI owns the words.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompanionNotOpened {
+    /// The address Nexus tried to listen on.
+    pub addr: String,
+    /// Another program had it. Which one, the system does not say.
+    pub in_use: bool,
+    /// The system's own error, never translated.
+    pub why: String,
+}
+
 /// A slot over Nexus ended part way through because its audio stopped reaching the radio
 /// ([`RadioStatus::slot_audio_lost`]).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -2519,6 +2532,11 @@ pub struct RadioStatus {
     /// TX. ABSENT until it happens, so every snapshot before one is byte-identical.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slot_audio_lost: Option<SlotAudioLost>,
+    /// WSJT-X is the signal source the operator chose, its UDP address could not be opened, and
+    /// Nexus decodes by itself meanwhile. Until a source is opened or picked. ABSENT otherwise, so
+    /// every other snapshot is byte-identical.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub companion_not_opened: Option<CompanionNotOpened>,
     /// The last FT8 or FT4 over Nexus dropped because the radio keyed it only after its period had
     /// ended (a slow CAT link: Split Operation's commands and the key took the carrier past it): it
     /// unkeyed at once, sent nothing and left TX on for the next over, as WSJT-X starts no audio

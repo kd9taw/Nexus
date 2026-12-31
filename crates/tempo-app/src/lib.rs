@@ -422,6 +422,7 @@ impl AppState {
                 slot_key_refused: None,
                 slot_unkey_failed: None,
                 slot_audio_lost: None,
+                companion_not_opened: None,
                 slot_over_dropped: None,
                 ptt_refused: None,
                 ptt_dropped: None,

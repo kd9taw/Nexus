@@ -265,6 +265,7 @@ import { parsecStopLane } from './features/parsecPresence'
 import { slotKeyRefusedLane } from './features/slotKeyRefused'
 import { slotUnkeyFailedLane } from './features/slotUnkeyFailed'
 import { slotAudioLostLane } from './features/slotAudioLost'
+import { companionNotOpenedMessage } from './features/companionNotOpened'
 import { slotOverDroppedLane } from './features/slotOverDropped'
 import { pttRefusedLane } from './features/pttRefused'
 import { pcMicLane } from './features/pcMic'
@@ -1248,6 +1249,19 @@ function App() {
       pushToast(keptFileMessage(file), 'error', 0)
     }
   }, [snap?.keptFiles])
+
+  // WSJT-X is the chosen source and its port could not be opened at start, so Nexus decodes by
+  // itself: said once, sticky until dismissed, and gone by itself once a source is opened or picked.
+  const notOpenedToast = useRef<number | undefined>(undefined)
+  const notOpened = snap?.radio.companionNotOpened
+  useEffect(() => {
+    if (notOpened && notOpenedToast.current === undefined) {
+      notOpenedToast.current = pushToast(companionNotOpenedMessage(notOpened), 'error', 0)
+    } else if (!notOpened && notOpenedToast.current !== undefined) {
+      dismissToast(notOpenedToast.current)
+      notOpenedToast.current = undefined
+    }
+  }, [notOpened != null])
 
   // The activation said where the operator is, not on the POTA/SOTA view alone: one taken up at
   // launch, and the 0000Z rollover.

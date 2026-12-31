@@ -18,9 +18,12 @@
 //!   list when it found nothing. An empty one goes only with proof that the radio's sound came in
 //!   for (nearly) all of it ([`sound_throughout`], and a radio not known to be gone); without it
 //!   the period is left out ([`HeardBuilder::finished_without_sound`]): a decoder given a
-//!   switched-off radio's silence finds nothing too, and that says nothing about the band. One with
-//!   decodes is its own proof and always goes. A period the operator transmitted in goes as `tx: true`, with
-//!   what Nexus knows of the over ([`tx_slot`]): its audio offset as the operator set it, the
+//!   switched-off radio's silence finds nothing too, and that says nothing about the band. Nor
+//!   does an empty one go that was not listened in for FT8 or FT4 (the engine's `osn_listens`:
+//!   another screen in use, Single decode, WSJT-X chosen as the source and not opened), or in which
+//!   the radio said it was transmitting without Nexus ([`HeardBuilder::keyed_elsewhere`]). One with
+//!   decodes is its own proof and always goes. A period the operator transmitted in goes as
+//!   `tx: true`, with what Nexus knows of the over ([`tx_slot`]): its audio offset as the operator set it, the
 //!   power it went out at only where the operator entered the radio's rating ([`TxPower`]), and
 //!   the message itself with every
 //!   locator in it cut to four characters, never a callsign of a locator's shape
@@ -462,12 +465,23 @@ struct Slot {
     tx: Vec<TxFacts>,
     /// The decoder's full pass of the period was folded, and says something of the band.
     done: bool,
+    /// The radio said it was transmitting in the period, and not for Nexus
+    /// ([`HeardBuilder::keyed_elsewhere`]).
+    keyed_elsewhere: bool,
     /// Settled: given to a batch, or deleted unsent ([`HeardBuilder::forget_unsent`]). Later
     /// evidence for the period is dropped, so it is never sent (again).
     sent: bool,
     /// The dial moved inside the period, or its evidence disagrees on it: what was heard where is
     /// not known, and the period is never sent.
     unknown: bool,
+}
+
+impl Slot {
+    /// There is something to say of the period: an over of Nexus's own, or a full pass, which with
+    /// nothing decoded says something only of a radio that was receiving.
+    fn says_something(&self) -> bool {
+        !self.tx.is_empty() || self.done && !(self.keyed_elsewhere && self.dec.is_empty())
+    }
 }
 
 /// What the radio decoded and transmitted, period by period, until it is sent.
@@ -589,6 +603,17 @@ impl HeardBuilder {
         self.slot(t_half, band, None, mode);
     }
 
+    /// The radio said, in the period that starts at `t_half`, that it was transmitting, and not for
+    /// Nexus (its microphone, another program): with nothing decoded in it the period is left out,
+    /// whether its full pass comes later or was folded already. It says nothing of the dial.
+    pub fn keyed_elsewhere(&mut self, t_half: u64, band: &str, mode: &str) {
+        let mode = period_halves(mode).and(crate::osn_outcome::reported_mode(mode));
+        if let (Some(mode), Some((band, ..))) = (mode, band_named(band)) {
+            let slots = self.slots.entry((band, mode)).or_default();
+            slots.entry(t_half).or_default().keyed_elsewhere = true;
+        }
+    }
+
     /// The operator transmitted `over` in the period that starts at `t_half`.
     pub fn transmitted(
         &mut self,
@@ -638,7 +663,7 @@ impl HeardBuilder {
             slots.retain(|h, _| window.contains(h));
             let mut due: BTreeMap<u64, Vec<HeardSlot>> = BTreeMap::new();
             for (&h, s) in slots.iter_mut().filter(|(&h, s)| {
-                !s.sent && !s.unknown && (s.done || !s.tx.is_empty()) && h + period <= 2 * now
+                !s.sent && !s.unknown && s.says_something() && h + period <= 2 * now
             }) {
                 s.sent = true;
                 let dial = s.dial.expect("evidence is stamped with its dial");
@@ -661,7 +686,7 @@ impl HeardBuilder {
                 if s.sent || s.unknown {
                     age < 2 * KEEP_S
                 } else {
-                    age < 2 * HOLD_S || s.done || !s.tx.is_empty()
+                    age < 2 * HOLD_S || s.says_something()
                 }
             });
             for (dial, due) in due {
