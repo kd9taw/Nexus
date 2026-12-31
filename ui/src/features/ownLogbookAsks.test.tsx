@@ -4,7 +4,7 @@
 // the question names the logbook, how many contacts and the service; a no sends nothing; a yes goes with the upload by
 // the logbook's name, which the station wants (`own_logbook::upload_by_hand`). In every other window the same press
 // asks nothing new and sends what it always sent. So does Sync QRZ, the other way: it asks before it copies a QRZ
-// logbook in (`own_logbook::sync_by_hand`).
+// logbook in (`own_logbook::sync_by_hand`), and so does the switch that does it on a timer.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ReactElement } from 'react'
@@ -242,6 +242,62 @@ describe.each<[string, () => Promise<void>]>([
     await press()
     await waitFor(() => expect(api.get('syncQrz').mock.calls).toEqual([[]]))
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+})
+
+// Turned on, the timer copies the same contacts in by itself: the switch asks the same question, once, when it is turned on.
+describe('Settings, Pull confirmations automatically', () => {
+  /** Also behind the question, which hides the page under it. */
+  const theSwitch = () => screen.findByRole('switch', { name: t('settings.confirmations.qrz.autoSync.label'), hidden: true })
+  const isOn = async () => (await theSwitch()).getAttribute('aria-checked') === 'true'
+  const asks = () => screen.findByRole('dialog', { name: t('ownLogbook.qrzSync.title', { name: NAME }) })
+  const saved = () => api.get('setSettings').mock.calls.map(([s]) => (s as { qrzAutoSync: boolean }).qrzAutoSync)
+  /** Longer than a change on this page takes to be saved. */
+  const saveTime = () => act(async () => { await new Promise((r) => setTimeout(r, 1500)) })
+  const press = async (on = false) => {
+    const stored = { ...defaultSettings, mycall: 'K2DEF', mygrid: 'EN52', qrzAutoSync: on }
+    api.get('getSettings').mockImplementation(async () => stored)
+    settings()
+    expect(await isOn()).toBe(on)
+    fireEvent.click(await theSwitch())
+  }
+
+  describe('in a window on its own logbook', () => {
+    beforeEach(() => api.get('getOwnLogbook').mockImplementation(async () => own))
+
+    it.each<[string, () => void]>([
+      ['Cancel', () => fireEvent.click(button(t('logbook.lotw.noCall.cancel')))],
+      ['Escape', () => fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })],
+      ['no answer yet', () => {}],
+    ])('%s: asks what Sync QRZ asks, and it stays off', async (name, answer) => {
+      await press()
+      expect((await asks()).textContent).toContain(t('ownLogbook.qrzSync.body'))
+      answer()
+      await saveTime()
+      expect(await isOn()).toBe(false)
+      expect(saved()).not.toContain(true)
+      expect(api.get('syncQrz')).not.toHaveBeenCalled()
+      expect(screen.queryAllByRole('dialog')).toHaveLength(name === 'no answer yet' ? 1 : 0)
+    })
+    it('a yes turns it on', async () => {
+      await press()
+      await asks()
+      fireEvent.click(button(t('ownLogbook.qrzSync.copy')))
+      await waitFor(() => expect(saved()).toEqual([true]), { timeout: 5000 })
+      expect(await isOn()).toBe(true)
+    })
+    it('already on, it stays on and is turned off without a question', async () => {
+      await press(true)
+      await waitFor(() => expect(saved()).toEqual([false]), { timeout: 5000 })
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(await isOn()).toBe(false)
+    })
+  })
+  it('asks nothing in every other window', async () => {
+    await press()
+    await waitFor(() => expect(saved()).toEqual([true]), { timeout: 5000 })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(await isOn()).toBe(true)
   })
 })
 

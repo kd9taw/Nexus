@@ -337,7 +337,7 @@ describe('the Needed pane', () => {
     fireEvent.click(needed.getByRole('button', { name: /^Filter/ }))
     fireEvent.click(needed.getByRole('button', { name: 'Phone' }))
     expect(callsIn(pane('needed')).sort()).toEqual(['JA1CW', 'JA2CW', 'K1PHONE'])
-    expect(JSON.parse(localStorage.getItem('nexus.cw.neededFilters')!).modes).toEqual({ Digital: false, CW: true, Phone: true })
+    expect(JSON.parse(localStorage.getItem('nexus.cw.neededFilters')!).modes).toEqual({ Digital: false, CW: true, Phone: true, RADEV2: false })
     expect(localStorage.getItem('neededFilters'), 'the pane wrote the Needed view’s record').toBeNull()
     expect(localStorage.getItem('nexus.phone.neededFilters'), 'the pane wrote Phone’s record').toBeNull()
   })

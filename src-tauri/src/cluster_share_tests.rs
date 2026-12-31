@@ -1291,3 +1291,66 @@ fn the_desktop_holds_its_cluster_for_the_radio_picker() {
     }
     assert!(body("\nfn release_held_cluster(").contains("PICKER_HELD_CLUSTER.release("));
 }
+
+/// ★ The FreeDV list's share, on this file's real relay: the window that is connected hands each
+/// line to the window that follows, and the follower takes over when the holder lets go.
+#[test]
+fn a_freedv_line_reaches_the_window_that_follows() {
+    use crate::freedv_list::Relayed;
+
+    #[derive(Default)]
+    struct Fdv {
+        lines: Mutex<Vec<Relayed>>,
+        promoted: AtomicBool,
+    }
+    impl Hooks for Fdv {
+        fn active(&self) -> bool {
+            true
+        }
+        fn status(&self) -> HolderStatus {
+            HolderStatus::default()
+        }
+        fn post(&self, _line: String) {}
+        fn take(&self, _source: Source, _spot: &ClusterSpot) {}
+        fn take_past(&self, _spot: &ClusterSpot, _age: Duration) {}
+        fn next_post(&self) -> Option<String> {
+            None
+        }
+        fn promote(&self) {
+            self.promoted.store(true, Ordering::SeqCst);
+        }
+        fn take_freedv(&self, line: Relayed) {
+            lock(&self.lines).push(line);
+        }
+    }
+
+    let dir = std::env::temp_dir().join(format!("nexus-fdv-share-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (one, two) = (Arc::new(Fdv::default()), Arc::new(Fdv::default()));
+    let holder = Share::new(dir.clone(), one.clone());
+    let follower = Share::new(dir.clone(), two.clone());
+    assert_eq!(holder.claim("FREEDV_LIST"), Claim::Hold);
+    assert_eq!(follower.claim("FREEDV_LIST"), Claim::Follow);
+    let line: Relayed = serde_json::from_str(
+        r#"{"status":{"state":"connected","stations":3,"sending":1,"retrySecs":0},"spot":{"call":"K1AAA","grid":null,"freq_hz":14236000,"mode":"RADEV2","sending":true,"sent_ago":null,"heard":[]}}"#,
+    )
+    .unwrap();
+    let until = Instant::now() + Duration::from_secs(30);
+    while lock(&two.lines).is_empty() {
+        assert!(Instant::now() < until, "no line reached the follower");
+        holder.relay_freedv(&line);
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let got = lock(&two.lines)[0].clone();
+    assert_eq!(
+        (got.status.stations, got.spot.unwrap().call.as_str()),
+        (3, "K1AAA")
+    );
+    assert!(lock(&one.lines).is_empty());
+    holder.release();
+    while !two.promoted.load(Ordering::SeqCst) {
+        assert!(Instant::now() < until, "the follower never took over");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    follower.release();
+}

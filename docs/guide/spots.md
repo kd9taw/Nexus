@@ -32,6 +32,8 @@ unioned into one buffer. RBN carries CW and digital only, so phone rows come
 from the human nodes: with no node configured this board is nearly all CW and
 FT8. PSK Reporter does **not** feed it — that is the Needed board's evidence
 lane and the propagation nowcast's — and neither do your own radio's decodes.
+The stations on the FreeDV project's list can join them: see
+[FreeDV stations](#freedv-stations) below.
 A new spot is on screen within about a second of Nexus receiving it. While your
 pointer is on the list, it changes only every 15 seconds, so a row does not move
 as you click it. A spot ages out of the buffer at 20
@@ -73,6 +75,9 @@ stays fresh instead of filling the screen.
   free-text mode is never read as a mode.
 - **Spotter** — who reported it most recently.
 - **Comment** — the spot's comment text, verbatim.
+
+A row from the FreeDV list fills Mode, Spotter and Comment in its own way:
+[FreeDV stations](#freedv-stations).
 
 **Sorting.** Seven of the nine headings are buttons — Age, Call, Entity, St, Band,
 Freq, Mode. Click to sort, click the same one again to reverse it; an arrow marks
@@ -150,6 +155,37 @@ on the filters, search and sort your Spots view had when you pressed Pop out, an
 nothing set in it moves the main window's board, or the other way around. Its modes and bands
 are remembered too: if your Spots view has no mode or band chosen when you press Pop out, the
 window comes back on the modes and bands you last chose in it.
+
+## FreeDV stations
+
+FreeDV's programs report who is on the air to the FreeDV project's own server. Turn on
+**Show stations from the FreeDV list** in
+[Settings ▸ Spots and alerts](settings-reference.md#where-spots-come-from-and-who-hears-you)
+(off as Nexus ships) and those stations stand in this table, on the band maps and on the
+Conditions map, beside the cluster's.
+
+- **What makes a row.** A station that is sending now, one that sent within the last ten minutes,
+  and one that somebody says they decoded within the last ten minutes. A station that is only on
+  the list, or that only listens, makes none. A row goes ten minutes after the last of these, and
+  at once when the station leaves the list.
+- **Mode** is FreeDV's own name for it: **RADEV2**, **RADEV1**, **700D**. Each has its chip in the
+  filter drawer, and the search finds it.
+- **Spotter** is who decoded the station: somebody on your continent before anybody elsewhere,
+  the newest report first. With nobody, it reads **FreeDV list**.
+- **Comment** reads **sending now**, or **sent 4 min ago**, and how well the spotter heard it, such
+  as **+12 dB**.
+
+**Sending is not being heard.** "Sending now" is what the station's own program says. Whether anyone
+near you can hear it, only a row with a spotter near you tells. **Heard on my continent** goes by the
+spotters, and does not hide a row that has none.
+
+**A click** does what a click on any Phone spot does: the band, Phone and the frequency. It does not
+choose the sideband FreeDV needs or start FreeDV. On 160, 80 and 40 m it gives LSB, which is right
+for **RADEV1** and **700D** (FreeDV 2.4), but **RADEV2** (FreeDV 3.0) uses USB on every band, so for
+it pick **USB** in the Phone cockpit yourself. [FreeDV beside Nexus](freedv.md) has the rest.
+
+A station on a band Nexus has no plan for (11 m, the QO-100 satellite) is not shown, and neither is
+your own.
 
 ## Core workflows
 
@@ -253,7 +289,7 @@ arrive."
   worked-before marking, no evidence line, and no dedupe against your log — a row
   is a report, not an opportunity. Everything that judges a station's value to
   *your* log lives on the [Needed board](needed-dx.md).
-- **Cluster and RBN only.** PSK Reporter reception reports and your own radio's
+- **Cluster, RBN and, if you turn it on, the FreeDV list only.** PSK Reporter reception reports and your own radio's
   decodes never appear here, however good the path they prove. And since RBN
   skimmers only spot CW and digital, phone coverage is exactly as wide as the
   human cluster nodes you are connected to.
@@ -288,7 +324,7 @@ arrive."
   give. A node that refuses, or answers in another form, costs you nothing but the catching
   up: live spots come in as always, and the connection log says so in one line.
 - **Declaring an unassisted entry empties the board.** The switch stops cluster/RBN
-  ingestion *and* the read returns nothing, so a spot that arrived a second before
+  ingestion, drops the FreeDV list's stations as they come in, *and* the read returns nothing, so a spot that arrived a second before
   you flipped it is invisible immediately rather than lingering until the buffer
   drains.
 

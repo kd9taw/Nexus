@@ -177,6 +177,9 @@ pub mod rule {
     pub const DECODED_HERE: &str = "decodedHere";
     /// Spotted on the DX cluster or the Reverse Beacon Network.
     pub const CLUSTER: &str = "cluster";
+    /// A RADEV2 station on the FreeDV project's list. The board names the row's mode by it: the
+    /// awards know the mode only as FreeDV, a Phone one.
+    pub const FREEDV_LIST: &str = "freedvList";
     /// Heard by receivers near the operator ([`super::heard_near_me`]).
     pub const NEAR_RX: &str = "nearRx";
     /// The operator's own signal reaches the station's area ([`super::workable_by_getting_out`]).
@@ -186,9 +189,10 @@ pub mod rule {
     /// On the operator's watch list ([`super::watched_alert`]).
     pub const WATCHED: &str = "watched";
     /// Every name above.
-    pub const ALL: [&str; 6] = [
+    pub const ALL: [&str; 7] = [
         DECODED_HERE,
         CLUSTER,
+        FREEDV_LIST,
         NEAR_RX,
         GETS_OUT,
         ACTIVATION,
@@ -802,11 +806,15 @@ pub fn rank(spots: &[Heard], needs: &dyn OperatorNeeds, slots: &AwardSlots) -> V
     });
     // Dedup by (call, band, mode-class): the SAME station workable on 20m via both CW
     // and FT8 is two distinct opportunities (different cockpits), so keep both — but
-    // collapse exact duplicates within a mode.
-    let mut seen: HashSet<(String, String, String)> = HashSet::new();
+    // collapse exact duplicates within a mode. A RADEV2 station is Phone to the awards and a mode of
+    // its own on the board, so it stands beside the same station's SSB.
+    let mut seen: HashSet<(String, String, String, bool)> = HashSet::new();
     scored
         .into_iter()
-        .filter(|a| seen.insert((a.call.clone(), a.band.clone(), a.mode.clone())))
+        .filter(|a| {
+            let radev2 = a.rule == rule::FREEDV_LIST;
+            seen.insert((a.call.clone(), a.band.clone(), a.mode.clone(), radev2))
+        })
         .collect()
 }
 

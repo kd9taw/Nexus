@@ -550,7 +550,7 @@
 "SettingsServicesTab.tsx button onClick={onSaveQrzLogbookKey}",
 "SettingsServicesTab.tsx button onClick={onForgetQrzLogbookKey}",
 "SettingsServicesTab.tsx button onClick={() => updateBool('qrzLogbookUpload', !form.qrzLogbookUpload)}",
-"SettingsServicesTab.tsx button onClick={() => updateBool('qrzAutoSync', !form.qrzAutoSync)}",
+"SettingsServicesTab.tsx button onClick={onQrzAutoSync}",
 "SettingsServicesTab.tsx button onClick={onSyncQrz}",
 "SettingsServicesTab.tsx input onChange={(e) => update('clublogEmail', e.target.value)}",
 "SettingsServicesTab.tsx input onChange={(e) => update('clublogCallsign', e.target.value)}",

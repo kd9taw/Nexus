@@ -29,6 +29,7 @@ const ALWAYS_OPEN: readonly string[] = [
   'settings.beacons.rrSlot.hint',
   'settings.beacons.rrSlots.hint',
   'settings.beacons.rrSlots.hint.degenerate',
+  'settings.integrations.freedvList.hint',
   'settings.confirmations.lotw.autoUpload.hint',
   'settings.confirmations.cloudlog.note',
   'settings.confirmations.eqsl.upload.hint',
