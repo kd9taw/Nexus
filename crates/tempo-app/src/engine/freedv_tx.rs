@@ -24,7 +24,7 @@
 //! Every build that ships has it, by src-tauri's `radio`, and a test there holds that.
 use super::Engine;
 use crate::dto::PcMicCause;
-use crate::freedv_native::{FreedvHelper, FreedvTxRefusal};
+use crate::freedv_native::{FreedvHelper, FreedvNativeDto, FreedvTxRefusal, FreedvTxState};
 use crate::settings::OperatingMode;
 use std::time::Instant;
 
@@ -37,6 +37,9 @@ pub const SPEECH_RATE: u32 = 16_000;
 /// just before the release is left out: with it the signal would not fit.
 pub const RELEASE_TAIL_MS: u64 = 300;
 
+/// The pieces of the voice after which an over has carried the callsign: 4.48 s.
+const CALL_PIECES: usize = 112;
+
 /// What stands between the microphone and the modem, for one over.
 #[derive(Default)]
 pub(crate) struct ToModem {
@@ -45,6 +48,8 @@ pub(crate) struct ToModem {
     speech: Vec<[i16; SPEECH]>,
     /// Pieces of speech handed on whose audio has not come back.
     owed: usize,
+    /// Pieces whose audio came back and went to the over. For the panel only.
+    carried: usize,
     /// It owed nothing until it was handed speech on this tick.
     just_asked: bool,
     /// The operator let go: no more speech.
@@ -132,6 +137,29 @@ impl Engine {
         }
     }
 
+    /// The operator's own over, for the panel. Display only: nothing that keys or stops reads it.
+    pub(super) fn show_freedv_over(&self, shown: &mut FreedvNativeDto) {
+        let modem = self.pc_mic.modem.as_ref();
+        if let Some(modem) = modem.filter(|_| self.pc_mic.over.keyed()) {
+            shown.tx_state = match self.pc_mic.tail {
+                None => FreedvTxState::OnAir,
+                Some(_) => FreedvTxState::Tail,
+            };
+            shown.over_start_unix = self.pc_mic.over.keyed_unix();
+            shown.call_sent = modem.carried >= CALL_PIECES;
+        }
+        shown.short_over_unix = self.pc_mic.short_over_unix;
+        shown.mic_ok = !self.freedv_transmits() || !self.settings.pc_mic_device.trim().is_empty();
+    }
+
+    /// The over ends now: note for the panel when it was on the air too briefly for the callsign.
+    pub(super) fn note_short_freedv_over(&mut self) {
+        let modem = self.pc_mic.modem.as_ref();
+        if self.pc_mic.over.keyed() && modem.is_some_and(|m| m.carried < CALL_PIECES) {
+            self.pc_mic.short_over_unix = Some(super::now_unix_secs() as i64);
+        }
+    }
+
     /// The press whose over goes through the modem, while it is armed or keyed.
     pub fn freedv_over(&self) -> Option<u64> {
         let on = self.pc_mic.over.active() && self.pc_mic.modem.is_some();
@@ -171,6 +199,7 @@ impl Engine {
             return;
         }
         modem.owed = if last { 0 } else { modem.owed - 1 };
+        modem.carried += usize::from(!last);
         modem.signed_off = last;
         self.offer_pc_mic_frame(audio, at);
     }

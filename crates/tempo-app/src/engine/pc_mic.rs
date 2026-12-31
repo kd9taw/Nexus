@@ -124,6 +124,8 @@ pub(crate) struct PcMicState {
     /// there whether any voice reached the sound card, and how loud.
     sent: usize,
     peak: f32,
+    /// When the last over in FreeDV that was too short for its callsign ended. For the panel only.
+    pub(super) short_over_unix: Option<i64>,
 }
 
 impl Default for PcMicState {
@@ -150,6 +152,7 @@ impl Default for PcMicState {
             polled_at: None,
             sent: 0,
             peak: 0.0,
+            short_over_unix: None,
         }
     }
 }
@@ -402,6 +405,7 @@ impl Engine {
                 ),
             );
         }
+        self.note_short_freedv_over();
         self.pc_mic.feed.close();
         self.pc_mic.modem = None;
         self.pc_mic.partial.clear();

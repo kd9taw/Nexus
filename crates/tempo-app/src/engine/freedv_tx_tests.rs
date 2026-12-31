@@ -1,9 +1,10 @@
 //! The operator's voice in FreeDV at the engine: what keys, what ends an over and on which tick, with
 //! a modem that a test holds in its hand.
 use super::super::freedv_key_tests::{cat, mic_on, station, LOCKS};
+use super::super::now_unix_secs;
 use super::*;
 use crate::dto::PcMicCause;
-use crate::freedv_native::{FreedvHelper, FreedvNativeDto};
+use crate::freedv_native::{FreedvHelper, FreedvNativeDto, FreedvTxState};
 use crate::mic::{MicTick, FREEDV, PC_MIC};
 use crate::settings::Settings;
 use std::time::Duration;
@@ -407,6 +408,71 @@ fn a_receive_only_satellite_picked_locks_freedv_too() {
     let mut s = Over::keyed(ready());
     hold(&mut s.e);
     s.off_at_once("a satellite that only sends");
+}
+
+/// The panel follows the over: nothing until the radio is keyed, then on the air since the key, the call
+/// sent after 4.48 s of the voice, the tail, and nothing again. An over that ended before the call was
+/// out says so, however it ended, and one that carried it does not.
+#[test]
+fn the_panel_shows_the_over_and_whether_the_call_went_out() {
+    let shown = |e: &Engine| e.snapshot().freedv_native.unwrap();
+    let mut e = ready();
+    assert_eq!(shown(&e).tx_state, FreedvTxState::Idle);
+    e.set_ptt(true);
+    let armed = shown(&e);
+    assert_eq!(armed.tx_state, FreedvTxState::Idle, "armed is not on air");
+    assert_eq!(armed.over_start_unix, None);
+
+    let mut s = Over::keyed(ready());
+    let on = shown(&s.e);
+    assert_eq!(on.tx_state, FreedvTxState::OnAir);
+    let since = on.over_start_unix.expect("since the key");
+    assert!((now_unix_secs() as i64 - since).abs() <= 1, "{since}");
+    assert!(!on.call_sent);
+    while s.e.pc_mic.modem.as_ref().unwrap().carried < 111 {
+        s.tick(VOICE);
+    }
+    assert!(!shown(&s.e).call_sent, "not yet");
+    while s.e.pc_mic.modem.as_ref().unwrap().carried < 112 {
+        s.tick(VOICE);
+    }
+    assert!(shown(&s.e).call_sent);
+    assert_eq!(shown(&s.e).over_start_unix, Some(since), "the same over");
+    s.e.release_pc_mic_at(s.t);
+    assert_eq!(shown(&s.e).tx_state, FreedvTxState::Tail);
+    s.ticks(40, VOICE);
+    let after = shown(&s.e);
+    assert!(!s.e.pc_mic_armed(), "premise: over");
+    assert_eq!(
+        (after.tx_state, after.call_sent),
+        (FreedvTxState::Idle, false)
+    );
+    assert_eq!((after.over_start_unix, after.short_over_unix), (None, None));
+
+    let ends: [fn(&mut Over); 2] = [|s| s.e.release_pc_mic_at(s.t), |s| s.e.halt_tx()];
+    for end in ends {
+        let mut s = Over::keyed(ready());
+        end(&mut s);
+        s.ticks(40, VOICE);
+        assert!(!s.e.pc_mic_armed(), "premise: over");
+        assert!(shown(&s.e).short_over_unix.is_some(), "too short");
+    }
+    let mut tap = ready();
+    tap.set_ptt(true);
+    tap.set_ptt(false);
+    assert_eq!(shown(&tap).short_over_unix, None, "never on the air");
+}
+
+/// The panel offers its button where no microphone is chosen, and only where one is needed.
+#[test]
+fn the_panel_says_that_no_microphone_is_chosen() {
+    let mic_ok = |e: &Engine| e.snapshot().freedv_native.unwrap().mic_ok;
+    let mut e = ready();
+    assert!(mic_ok(&e));
+    e.settings.pc_mic_device = "  ".into();
+    assert!(!mic_ok(&e));
+    e.select_freedv(false);
+    assert!(mic_ok(&e), "not the mode");
 }
 
 /// ⛔ The ten minutes of one over and the transmit watchdog, which turns TX off too. The modem goes on

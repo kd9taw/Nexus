@@ -41043,6 +41043,9 @@ contact yourself."
             self.freedv_press_refusal(),
             self.radev2_channels(),
         );
+        if let Some(shown) = s.freedv_native.as_mut() {
+            self.show_freedv_over(shown);
+        }
         s.pending_log = self.pending_log_shown().map(Into::into);
         s.spotted_park_logged = self.spotted_park_logged.clone();
         s.pending_qso_log_key = self.pending_qso_log_key();

@@ -75,11 +75,14 @@ pub struct FreedvNativeDto {
     pub gaps_last_minute: u32,
     /// "Play receive audio here" is on.
     pub speaker_on: bool,
-    /// From here on: transmitting, which this Nexus does not do yet.
+    /// From here on: the operator's own over, from the engine (`engine/freedv_tx.rs`). A microphone is
+    /// chosen, or none is needed.
     pub mic_ok: bool,
     pub tx_state: FreedvTxState,
     pub over_start_unix: Option<i64>,
+    /// This over has carried the callsign.
     pub call_sent: bool,
+    /// When the last over that ended before it had carried the callsign ended.
     pub short_over_unix: Option<i64>,
     /// Why a press of PTT is refused now, whatever the licence says.
     pub refusal: Option<FreedvTxRefusal>,
@@ -93,6 +96,10 @@ pub struct FreedvNativeDto {
 pub enum FreedvTxState {
     #[default]
     Idle,
+    /// The radio is keyed and sends the voice.
+    OnAir,
+    /// PTT was let go of: the rest and the end signal go out.
+    Tail,
 }
 
 /// Why a press of PTT is refused in FreeDV. The words are the screen's.

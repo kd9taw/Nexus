@@ -712,6 +712,14 @@ impl MicLatch {
         matches!(self.phase, Phase::Keyed(_))
     }
 
+    /// When the over keyed, in Unix seconds. `None` when not keyed. For the screen only.
+    pub fn keyed_unix(&self) -> Option<i64> {
+        match &self.phase {
+            Phase::Keyed(over) => i64::try_from(over.keyed_ms / 1000).ok(),
+            _ => None,
+        }
+    }
+
     /// For tests: a keyed over's key moved `by_ms` earlier, as if it had keyed that long before,
     /// so its ceiling (C1, counted from the key) is reached without waiting it out. Nothing else
     /// moves; an over that is not keyed is left as it is.
