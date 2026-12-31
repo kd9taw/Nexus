@@ -104,8 +104,8 @@ const UNANSWERED_ASK_HOLDS_MS: u64 = 1_900;
 /// reads, so a read that has started runs this long whatever the deadline left.
 pub(crate) const SOCKET_READ_TIMEOUT_MS: u64 = 500;
 
-/// An Icom's answer to a raw question is in this long after the bytes that came ahead of it, down to
-/// 4800 baud ([`Rig::ask_icom_raw`]).
+/// An Icom's answer to a raw question is in this long after the bytes that came ahead of it
+/// ([`Rig::ask_icom_raw`]): behind one frame of its dial at 4800 baud, behind several at 19200.
 const ICOM_ANSWER_IS_IN: Duration = Duration::from_millis(50);
 
 /// Reply deadline (ms) for a PTT (`T`) command — a one-line RPRT that must answer fast. Kept off
