@@ -4702,9 +4702,8 @@ impl Rig {
     /// times at most, and until then the answer is no.
     ///
     /// On a link that echoes, the first question brings back only itself. The next one, a poll
-    /// later, when Hamlib has long dropped what was left, takes 13 bytes: the 7 of the echo and the
-    /// first 6 of the answer, all of a refusal and enough of a reading, so neither waits out
-    /// Hamlib's timeout.
+    /// later, takes 13 bytes: the 7 of the echo and the first 6 of the answer, all of a refusal and
+    /// enough of a reading, so neither waits out Hamlib's timeout.
     fn reads_the_other_receiver_still(&mut self, deadline_ms: u64) -> bool {
         let Some(default_addr) = may_lack_command_25(self.hamlib_model) else {
             return true;
