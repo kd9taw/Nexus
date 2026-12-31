@@ -3179,6 +3179,11 @@ pub struct Settings {
     /// CW + digital evidence, PLUS the human DX-cluster node in `cluster_host` for SSB/phone
     /// (which RBN doesn't carry). Multi-source aggregation.
     pub cluster_enabled: bool,
+    /// Show stations from the FreeDV project's list (qso.freedv.org) as spots. OFF by default, and
+    /// off for a settings file from before it: on, Nexus connects to that server, as a viewer that
+    /// sends neither the callsign nor the location.
+    #[serde(default)]
+    pub freedv_list: bool,
     /// LEGACY single human DX-cluster endpoint — kept only to seed `cluster_hosts` on
     /// upgrade (and for back-compat). `cluster_hosts` is the live source of truth.
     pub cluster_host: String,
@@ -8231,6 +8236,7 @@ impl Default for Settings {
             // endpoint, so this gives RBN spots free.
             pskreporter: true,
             cluster_enabled: true,
+            freedv_list: false,
             // A public human DX-cluster node for SSB/phone + human spots (the RBN CW +
             // digital skimmer feeds are wired automatically). VE7CC-1 is the community
             // default — CC-Cluster, human-spot-rich, and skimmer OFF by default, so it
@@ -8580,6 +8586,12 @@ impl Settings {
         self.cluster_enabled && !self.unassisted_mode
     }
 
+    /// Do stations from the FreeDV list EFFECTIVELY show? They are other people's spots, so
+    /// Unassisted mode hides them as it does the cluster's.
+    pub fn freedv_list_active(&self) -> bool {
+        self.freedv_list && !self.unassisted_mode
+    }
+
     /// Is the PSK Reporter feed EFFECTIVELY available as need EVIDENCE (who can I work)?
     ///
     /// Only the INBOUND direction is assistance. ARRL's glossary names PSKReporter in
@@ -8681,10 +8693,11 @@ impl Settings {
     /// The first is the CW decoder, the classic one included: it is on whenever any CW decoding
     /// runs ([`Settings::cw_decoder_active`]), with the AI switch on or off, because CQ WW's rule
     /// names "a CW decoder".
-    pub fn assistance_sources(&self) -> [(&'static str, bool); 5] {
+    pub fn assistance_sources(&self) -> [(&'static str, bool); 6] {
         [
             ("CW decoder", self.cw_decoder_active()),
             ("DX cluster / RBN", self.cluster_active()),
+            ("FreeDV list", self.freedv_list_active()),
             ("PSK Reporter needs", self.pskr_evidence_active()),
             (SCP_SOURCE, self.scp_active()),
             (CALL_HISTORY_SOURCE, self.call_history_active()),
@@ -12175,7 +12188,7 @@ mod tests {
         // rename, not a parser hole.
         assert_eq!(
             labels.len(),
-            5,
+            6,
             "assistance_sources changed shape: {labels:?}"
         );
         for needed in ["DX cluster / RBN", "PSK Reporter needs"] {
@@ -15728,6 +15741,27 @@ mod tests {
         };
         let back: Settings = serde_json::from_str(&serde_json::to_string(&on).unwrap()).unwrap();
         assert!(back.show_county_needs, "on survives a save and a load");
+    }
+
+    /// The FreeDV list ships off, on the wire key the UI writes, off in a file from before it, and
+    /// on survives a save. Unassisted mode suppresses it like every other source.
+    #[test]
+    fn the_freedv_list_ships_off_on_its_wire_key_and_round_trips() {
+        let s = Settings::default();
+        assert!(!s.freedv_list && !s.freedv_list_active());
+        let mut older = serde_json::to_value(&s).unwrap();
+        assert_eq!(older["freedvList"], false);
+        older.as_object_mut().unwrap().remove("freedvList");
+        let older: Settings = serde_json::from_value(older).unwrap();
+        assert!(!older.freedv_list);
+        let mut on = Settings {
+            freedv_list: true,
+            ..Settings::default()
+        };
+        let back: Settings = serde_json::from_str(&serde_json::to_string(&on).unwrap()).unwrap();
+        assert!(back.freedv_list && back.freedv_list_active());
+        on.unassisted_mode = true;
+        assert!(!on.freedv_list_active());
     }
 
     /// Counting a new mode by class ships off, on the exact wire key the UI writes, a settings
@@ -22771,6 +22805,7 @@ mod tests {
         // A maximally-assisted station: everything the operator can turn on, on.
         s.ai_cw_enabled = true;
         s.cluster_enabled = true;
+        s.freedv_list = true;
         s.pskreporter = true;
         assert!(
             s.assistance_sources().iter().all(|(_, on)| *on),
@@ -22822,6 +22857,7 @@ mod tests {
         s.ai_cw_enabled = true;
         s.cluster_enabled = true;
         s.pskreporter = true;
+        s.freedv_list = true;
 
         s.unassisted_mode = true;
         assert!(

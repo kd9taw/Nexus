@@ -173,6 +173,7 @@ import {
   type FieldKey,
 } from './settingsPanelShared'
 import { SettingsClusterNodes } from './SettingsClusterNodes'
+import { SettingsFreedvList } from './SettingsFreedvList'
 import { OsnSettingsSection } from './OsnSettings'
 import { markOsnFiguresSeen, markOsnHeardSeen } from '../shell/osnRule'
 import { sharePortClash } from './TciServerSettings'
@@ -7917,6 +7918,11 @@ export function SettingsPanel({
                 </label>
                 <Help k="settings.integrations.clusterSpots.hint" />
               </SettingsField>
+
+              <SettingsFreedvList
+                on={form.freedvList === true}
+                onChange={(on) => updateBool('freedvList', on)}
+              />
 
               <SettingsClusterNodes
                 auto={form.clusterNodesAuto ?? true}

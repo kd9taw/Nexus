@@ -5110,6 +5110,11 @@ export const EN = {
   'spots.row.title': '{{call}} @ {{freq}} MHz (spotted by {{spotter}})',
   'spots.row.mode.title': '{{mode}} spot',
   'spots.row.mode.submode.title': '{{submode}} spot ({{mode}})',
+  // Rows from the FreeDV list (features/freedvList). `{{mode}}` is FreeDV's own name for a mode.
+  'spots.freedv.spotter': 'FreeDV list',
+  'spots.freedv.sending': 'sending now',
+  'spots.freedv.sent': 'sent {{mins}} min ago',
+  'spots.freedv.mode.title': '{{mode}}: Nexus cannot decode it',
   'spots.row.worked': 'worked {{age}} ago',
   'spots.row.worked.title': 'You logged {{call}} {{age}} ago, on some band',
 
@@ -11694,6 +11699,16 @@ export const EN = {
   'settings.integrations.clusterSpots.label': 'DX Cluster / RBN spots',
   'settings.integrations.clusterSpots.hint':
     'Surface "new ones" from the Reverse Beacon Network on the Needed board + Conditions. Takes effect on restart.',
+  'settings.integrations.freedvList.label': 'Show stations from the FreeDV list',
+  'settings.integrations.freedvList.hint':
+    'Nexus connects to qso.freedv.org, the FreeDV project’s server, and only reads its list of stations. The server sees your internet address, as any server does, and that the program is Nexus. Your callsign and location are not sent.',
+  'settings.integrations.freedvList.connecting': 'FreeDV list: connecting',
+  'settings.integrations.freedvList.connected': {
+    one: 'FreeDV list: {{count}} station, {{sending}} sending',
+    other: 'FreeDV list: {{count}} stations, {{sending}} sending',
+  },
+  'settings.integrations.freedvList.waiting.secs': 'FreeDV list: not reachable, next try in {{secs}} s',
+  'settings.integrations.freedvList.waiting.mins': 'FreeDV list: not reachable, next try in {{mins}} min',
   'settings.integrations.clusterNodes.label': 'Phone/SSB cluster nodes',
   'settings.integrations.clusterNodes.empty':
     'No nodes — add one below to get SSB/phone needs (RBN only carries CW + digital).',

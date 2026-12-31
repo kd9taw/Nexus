@@ -31,6 +31,8 @@
 //! - [`tci`] — the TCI client's protocol core (Expert Electronics' Transceiver Control Interface
 //!   to an SDR program over one WebSocket): the codecs, the session, the admission a key must
 //!   pass, the reconnect ladder. Written from the MIT-licensed spec. Nothing in the app uses it yet.
+//! - [`freedv_list`] — the FreeDV project's list of stations, read as a silent viewer: the frames,
+//!   the table and what in it is a spot.
 //! - [`wl2k`] — the Winlink CMS telnet transport (`server.winlink.org:8772`). One
 //!   session per operator action, never a reconnect loop and never a poll; the B2F
 //!   protocol it carries lives in `tempo_core::winlink` and is joined to it through
@@ -56,6 +58,7 @@ pub mod flexcat;
 pub mod flexdisc;
 pub mod flexvita;
 pub mod freedv;
+pub mod freedv_list;
 pub mod icom;
 pub mod js8net;
 pub mod log_intake;

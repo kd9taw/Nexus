@@ -68,6 +68,9 @@
 //! - a window that logged in without a lease (here or in `claim`) never tries the lease again, so
 //!   once the lock path works, the next window to start takes it and logs in beside it.
 //!
+//! **The FreeDV list** ([`crate::freedv_list`]) has one connection per computer the same way: a
+//! share of its own, under a key that is no callsign, whose holder sends `F` lines.
+//!
 //! **Lifetime.** A holder keeps the lease while its feeds run, as the RBN feeds keep their
 //! once-latch. It lets go ([`Share::release`]) when its feeds have stopped and will not start again
 //! (a callsign change with the cluster off or no real call left), and swaps it when the callsign
@@ -205,6 +208,8 @@ pub(crate) trait Hooks: Send + Sync + 'static {
     fn next_post(&self) -> Option<String>;
     /// A follower took the lease: start this window's feeds, which find it the holder now.
     fn promote(&self);
+    /// As follower of the FreeDV list's holder: one line of it. The cluster's share has none.
+    fn take_freedv(&self, _line: crate::freedv_list::Relayed) {}
 }
 
 /// What [`Share::claim`] decided for this window.
@@ -594,6 +599,12 @@ impl Share {
         });
     }
 
+    /// As holder of the FreeDV list ([`crate::freedv_list`], a share of its own): hand one line of
+    /// it to every follower.
+    pub(crate) fn relay_freedv(&self, line: &crate::freedv_list::Relayed) {
+        self.send_followers('F', || line);
+    }
+
     fn send_followers<T: Serialize>(&self, letter: char, wire: impl FnOnce() -> T) {
         let cur = lock(&self.current);
         if let Some(Current {
@@ -817,6 +828,10 @@ impl Share {
             if let Ok(wire) = serde_json::from_str::<WirePast>(json) {
                 let (_, spot) = wire.spot.into_spot();
                 self.hooks.take_past(&spot, Duration::from_secs(wire.age));
+            }
+        } else if let Some(json) = text.strip_prefix("F ") {
+            if let Ok(line) = serde_json::from_str(json) {
+                self.hooks.take_freedv(line);
             }
         }
         false

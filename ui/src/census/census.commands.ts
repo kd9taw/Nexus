@@ -637,6 +637,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   getFdRulesStatus: 'read',
   getFdRuleset: 'read',
   getFeedHealth: 'read',
+  getFreedvListStatus: 'read',
   getFreqMarkers: 'read',
   getGettingOut: 'read',
   getIotaGroups: 'read',

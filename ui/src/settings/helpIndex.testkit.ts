@@ -21,6 +21,7 @@ const DRAWN_IN: Record<string, string> = {
   'SettingsClusterNodes.tsx': 'spot-sources',
   'SettingsColours.tsx': 'colours',
   'SettingsDateFormat.tsx': 'workspace',
+  'SettingsFreedvList.tsx': 'spot-sources',
   'SettingsHighlights.tsx': 'highlighting',
   'SettingsLayoutRow.tsx': 'workspace',
   'SettingsLooks.tsx': 'workspace',

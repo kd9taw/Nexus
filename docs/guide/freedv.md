@@ -220,6 +220,17 @@ it was: save it again 3 kHz lower, as USB.
 14.236 MHz is also the second SSTV overflow channel in Nexus's SSTV list, whose note now says it is
 FreeDV's 20 m center. Check before sending an image there.
 
+## 8. Who is on the air: the FreeDV list as spots
+
+FreeDV's programs report to the FreeDV project's server, qso.freedv.org, who is connected, on which
+frequency, who is sending and who decoded whom. With **Show stations from the FreeDV list** on, in
+[Settings ▸ Spots and alerts](settings-reference.md#where-spots-come-from-and-who-hears-you) (off as
+Nexus ships), Nexus reads that list and shows its active stations with your other spots:
+[Spots ▸ FreeDV stations](spots.md#freedv-stations) says which, and what their rows mean.
+
+Nexus only reads. It sends neither your callsign nor your location, so this does not put you on the
+list: FreeDV's own program does that, if you turn its reporting on.
+
 ## Related
 
 - [Interop](../interop.md#the-cat-broker--sharing-one-radio): the CAT broker and the other programs that share the radio.

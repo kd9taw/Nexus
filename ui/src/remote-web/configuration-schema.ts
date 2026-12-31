@@ -173,6 +173,7 @@ export const SETTINGS_KEYS = [
   'source',
   'pskreporter',
   'clusterEnabled',
+  'freedvList',
   'clusterHost',
   'clusterHosts',
   'clusterNodesAuto',
@@ -425,6 +426,8 @@ export const NEWER_SETTINGS = {
   // A station that predates the Needed board's WPX and WAE chips shows neither: both settings off.
   showWpxNeeds: false,
   showWaeNeeds: false,
+  // …and one that predates the FreeDV list connects to none: that setting off.
+  freedvList: false,
   // …and one that predates the county chip shows none: that setting off.
   showCountyNeeds: false,
   // …and one that predates counting a new mode by class counts each mode on its own: that setting off.
@@ -671,6 +674,7 @@ export const SETTINGS_SHAPES = {
   "source": "string",
   "pskreporter": "boolean",
   "clusterEnabled": "boolean",
+  "freedvList": "boolean",
   "clusterHost": "string",
   "clusterHosts": "array",
   "clusterNodesAuto": "boolean",

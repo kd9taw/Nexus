@@ -238,6 +238,7 @@ pub const CLASSES: &[(&str, Class, &str)] = &[
     ("get_fd_rules_status",            RunsAtShack, "The shack's Field Day rules."),
     ("get_fd_ruleset",                 RunsAtShack, "The shack's Field Day rules."),
     ("get_feed_health",                RunsAtShack, "The shack's live feeds."),
+    ("get_freedv_list_status",         RunsAtShack, "The shack's connection to the FreeDV list."),
     ("get_freq_markers",               RunsAtShack, "The shack's band map markers for this contest; changes nothing."),
     ("get_getting_out",                RunsAtShack, "Who is hearing the shack."),
     ("get_iota_groups",                RunsAtShack, "The shack's IOTA island-group list, for names beside a reference."),

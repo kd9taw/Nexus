@@ -102,6 +102,7 @@ mod data_folder_location;
 /// The contest rules file: its signature, the startup and daily check, and putting a newer one in
 /// use without a restart.
 mod fd_rules_feed;
+mod freedv_list;
 /// Band map frequency markers: a dial and a call to come back to, per contest session, local only.
 mod freq_markers;
 /// The IOTA island-group list on this machine: downloaded only with the operator's yes, never
@@ -828,6 +829,11 @@ fn set_operator_qth(mycall: &str, mygrid: &str) {
             propagation::geo::maidenhead_to_latlon(mygrid.trim()),
         );
     }
+}
+
+/// The operator's callsign as [`set_operator_qth`] last published it.
+fn operator_call() -> String {
+    OPERATOR_QTH.lock().map(|q| q.0.clone()).unwrap_or_default()
 }
 
 /// How much ADMISSION EVIDENCE one spotter callsign carries FOR A SPOT ON THIS
@@ -2792,6 +2798,13 @@ fn get_cluster_nodes() -> cluster_nodes::NodesView {
     cluster_nodes::view()
 }
 
+/// How this computer's connection to the FreeDV project's list of stations stands, for the line
+/// under its setting ([`freedv_list`]). Desktop only, as the setting is.
+#[tauri::command]
+fn get_freedv_list_status() -> freedv_list::Status {
+    freedv_list::status()
+}
+
 fn read_feed_health(health: &SharedHealth) -> FeedHealth {
     use std::sync::atomic::Ordering::Relaxed;
     let now = now_unix();
@@ -3865,6 +3878,7 @@ fn start_cluster_from_config((spots, health): (SharedSpots, SharedHealth)) {
 fn release_held_cluster() {
     #[cfg(any(feature = "radio", test))]
     PICKER_HELD_CLUSTER.release(start_cluster_from_config);
+    freedv_list::start();
 }
 
 /// Is this window's cluster held for the radio picker? Nothing starts it meanwhile.
@@ -13164,6 +13178,16 @@ async fn get_propagation(
         }
     }
     wide.extend(past);
+    // The FreeDV stations too only now, and for the same reason: a list that arrives all at once
+    // opens no band.
+    let freedv = freedv_list::spots();
+    wide.extend(freedv_paths(
+        &freedv,
+        &mycall,
+        me_ll_for_gate,
+        now,
+        cfg.base_w,
+    ));
 
     advise_for_now(&mut snap, &mycall, &mygrid, now, &anchored, &wide, &wx);
 
@@ -13173,6 +13197,7 @@ async fn get_propagation(
     snap.spots = propagation::build_map_spots(now, &mycall, &wide, 400);
     let window = std::time::Duration::from_secs(cfg.base_w as u64);
     name_skimmed_map_spots(&mut snap.spots, &spots, window);
+    name_freedv_map_spots(&mut snap.spots, &freedv);
 
     // Heard near you: the stations a receiver close to the operator is copying, from the same
     // merged window, HF and 6 m and up each inside its own radius and cap. Nothing without a
@@ -22507,6 +22532,7 @@ struct FeedSettings {
     node_config: cluster_nodes::NodeConfig,
     cluster_ssid: String,
     opening_regional: bool,
+    freedv_list: bool,
 }
 
 impl FeedSettings {
@@ -22516,6 +22542,7 @@ impl FeedSettings {
             node_config: cluster_nodes::NodeConfig::of(settings),
             cluster_ssid: settings.cluster_ssid.clone(),
             opening_regional: settings.opening_regional,
+            freedv_list: settings.freedv_list,
         }
     }
 }
@@ -22538,7 +22565,10 @@ fn feeds_follow_the_station(
         node_config,
         cluster_ssid,
         opening_regional,
+        freedv_list,
     } = feeds;
+    // Bound to no callsign, so a changed one is nothing to it.
+    freedv_list::want(freedv_list);
     // The live feeds (cluster telnet login, PSKR MQTT topic filters) are BOUND to
     // the callsign — a changed call tears them down, clears old-call buffers, and
     // restarts them under the new call (background drain; ~3 s blackout). The
@@ -33631,6 +33661,7 @@ fn set_unassisted_mode(
         if let Ok(mut b) = spots.lock() {
             b.clear();
         }
+        freedv_list::forget_spots();
         clear_spot_iota();
     }
     persist_settings(eng.settings().clone(), |e| {
@@ -37657,6 +37688,67 @@ fn spot_click_class(cs: &tempo_net::cluster::ClusterSpot) -> propagation::ModeCl
     }
 }
 
+/// FreeDV stations as the map's paths: one from each station that heard it, at that station's own
+/// grid, or one from nobody when only its own program speaks for it. On VHF only what a receiver in
+/// the operator's region heard, as for the cluster's spots.
+fn freedv_paths(
+    freedv: &[tempo_net::freedv_list::FreedvSpot],
+    own: &str,
+    me: Option<(f64, f64)>,
+    now: i64,
+    window_secs: i64,
+) -> Vec<propagation::PathSpot> {
+    let mut out = Vec::new();
+    for s in freedv {
+        let Some((spot, _)) = freedv_cluster_spot(s, own, now) else {
+            continue;
+        };
+        let Some(band) = propagation::Band::from_mhz(spot.freq_mhz()) else {
+            continue;
+        };
+        let path = |ago: u64, by: Option<&tempo_net::freedv_list::Hearer>| propagation::PathSpot {
+            time: now - i64::try_from(ago).unwrap_or(0),
+            tx_call: s.call.clone(),
+            tx_grid: s.grid.clone(),
+            rx_call: by.map(|h| h.call.clone()).unwrap_or_default(),
+            rx_grid: by.and_then(|h| h.grid.clone()),
+            band,
+            mode: Some(propagation::ModeClass::Phone.label().to_string()),
+            snr: by.and_then(|h| h.snr).map(|snr| snr as f32),
+            freq_mhz: Some(spot.freq_mhz()),
+        };
+        if s.heard.is_empty() {
+            out.push(path(s.age_secs(), None));
+        }
+        out.extend(s.heard.iter().map(|h| path(h.ago, Some(h))));
+    }
+    out.retain(|p| {
+        let near = || {
+            let rx = propagation::geo::maidenhead_to_latlon(p.rx_grid.as_deref()?)?;
+            Some(propagation::geo::haversine_km(me?, rx) <= REGION_RADIUS_KM)
+        };
+        now - p.time <= window_secs && (!p.band.is_vhf() || near() == Some(true))
+    });
+    out
+}
+
+/// Put FreeDV's mode word on each map dot at a FreeDV station's frequency. It names the dot; a
+/// click goes by the dot's own mode, Phone, as no such word opens a screen (`spotMode`).
+fn name_freedv_map_spots(
+    dots: &mut [propagation::MapSpot],
+    freedv: &[tempo_net::freedv_list::FreedvSpot],
+) {
+    for dot in dots.iter_mut().filter(|d| d.skimmed.is_none()) {
+        let of_dot = |s: &&tempo_net::freedv_list::FreedvSpot| {
+            s.call == dot.call
+                && dot
+                    .freq_mhz
+                    .is_some_and(|f| (f * 1e6 - s.freq_hz as f64).abs() < 1.0)
+        };
+        dot.skimmed = freedv.iter().find(of_dot).map(|s| s.mode.clone());
+    }
+}
+
 /// Put the skimmer's mode word on each map dot whose frequency is that skimmer's spot's.
 fn name_skimmed_map_spots(
     dots: &mut [propagation::MapSpot],
@@ -40870,6 +40962,64 @@ struct SpotRow {
     /// skimmer spot.
     #[serde(skip_serializing_if = "Option::is_none")]
     tci: Option<u64>,
+    /// What the FreeDV list says of this station, for a row that came from it ([`freedv_list`]):
+    /// the panel words its spotter and its comment from this. `None`, and off the wire, for every
+    /// other spot.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    freedv: Option<FreedvEvidence>,
+}
+
+/// [`SpotRow::freedv`]: a station is there because it sends, because it sent, or because somebody
+/// heard it (its spotters).
+#[derive(serde::Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+struct FreedvEvidence {
+    sending: bool,
+    /// Seconds since its last transmission ended.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sent_ago_secs: Option<u64>,
+    /// How well its spotter decoded it, in dB.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    snr: Option<i32>,
+}
+
+/// A FreeDV station as the spot the rest of this file reads: the best of its hearers as the
+/// spotter and the others beside it, by the rank the cluster's own voices get, or no spotter when
+/// only its own program speaks for it. Its mode is not in the comment, which is free text to every
+/// reader. `None` for a frequency on no band Nexus knows (27 MHz, a satellite's 10 GHz), and for
+/// the operator's own station (`own`).
+fn freedv_cluster_spot(
+    s: &tempo_net::freedv_list::FreedvSpot,
+    own: &str,
+    now: i64,
+) -> Option<(tempo_net::cluster::ClusterSpot, FreedvEvidence)> {
+    let freq_khz = s.freq_hz as f64 / 1_000.0;
+    propagation::Band::from_mhz(freq_khz / 1_000.0)?;
+    if tempo_core::message::same_call(&s.call, own) {
+        return None;
+    }
+    let mut heard: Vec<_> = s.heard.iter().collect();
+    heard.sort_by_key(|h| std::cmp::Reverse(spotter_evidence_rank(&h.call, freq_khz)));
+    let voices = heard.iter().map(|h| h.call.clone());
+    let spot = tempo_net::cluster::ClusterSpot {
+        spotter: heard.first().map(|h| h.call.clone()).unwrap_or_default(),
+        dx_call: s.call.clone(),
+        freq_khz,
+        comment: String::new(),
+        time_utc: None,
+        received_unix: u64::try_from(now).unwrap_or(0).saturating_sub(s.age_secs()),
+        corroborators: voices
+            .skip(1)
+            .take(tempo_net::cluster::CORROBORATOR_CAP)
+            .collect(),
+        rbn: false,
+    };
+    let evidence = FreedvEvidence {
+        sending: s.sending,
+        sent_ago_secs: s.sent_ago,
+        snr: heard.first().and_then(|h| h.snr),
+    };
+    Some((spot, evidence))
 }
 
 /// One multiplier the call history predicts for a spotted station (`SpotRow.contest_predicted`).
@@ -40999,6 +41149,7 @@ fn program_spot_row(
         contest_mults: Vec::new(),
         contest_predicted: Vec::new(),
         tci: Some(p.program),
+        freedv: None,
     }
 }
 
@@ -41049,13 +41200,21 @@ fn read_all_spots(
     state: &SharedEngine,
     nonblocking: bool,
 ) -> Result<Vec<SpotRow>, String> {
-    read_spots_with(spots, state, nonblocking, &contest_lists::loaded_history)
+    read_spots_with(
+        spots,
+        &freedv_list::spots(),
+        state,
+        nonblocking,
+        &contest_lists::loaded_history,
+    )
 }
 
-/// [`read_all_spots`] with the call-history file read through `history` — the imported file
-/// with the contest it is bound to — so a test can hand it one without the shared data folder.
+/// [`read_all_spots`] with the FreeDV stations handed in, and with the call-history file read
+/// through `history` — the imported file with the contest it is bound to — so a test can hand it
+/// one without the shared data folder.
 fn read_spots_with(
     spots: &SharedSpots,
+    freedv: &[tempo_net::freedv_list::FreedvSpot],
     state: &SharedEngine,
     nonblocking: bool,
     history: &dyn Fn() -> Option<(String, std::sync::Arc<tempo_app::call_history::CallHistory>)>,
@@ -41069,13 +41228,29 @@ fn read_spots_with(
         return Ok(Vec::new());
     }
     let now = now_unix();
-    let recent = match if nonblocking {
+    let mut recent = match if nonblocking {
         spots.try_lock().map_err(|_| ())
     } else {
         spots.lock().map_err(|_| ())
     } {
         Ok(buf) => buf.recent_within(std::time::Instant::now(), SPOTS_WINDOW),
         Err(_) => return Err("applicationBusy".into()),
+    };
+    // The FreeDV stations after the cluster's: from here on, `recent[i]` with `freedv_at(i)`.
+    let cluster_spots = recent.len();
+    let own = operator_call();
+    let freedv: Vec<_> = freedv
+        .iter()
+        .filter_map(|s| {
+            freedv_cluster_spot(s, &own, now).map(|(spot, evidence)| (s, spot, evidence))
+        })
+        .collect();
+    recent.extend(freedv.iter().map(|(_, spot, _)| spot.clone()));
+    let freedv_at = |i: usize| freedv.get(i.checked_sub(cluster_spots)?);
+    // A FreeDV station is Phone wherever its dial is; every other spot is what the band plan says.
+    let mode_of = |i: usize, cs: &tempo_net::cluster::ClusterSpot| match freedv_at(i) {
+        Some(_) => propagation::ModeClass::Phone,
+        None => propagation::classify_spot_mode(cs.freq_mhz(), &cs.dx_call),
     };
     // Take the engine lock ONLY long enough to snapshot what the rows need: the license class,
     // and the roster's cached grid for each spotted call (a station heard before → its grid →
@@ -41167,10 +41342,10 @@ fn read_spots_with(
             eng.as_ref().and_then(|e| e.contest_spot_dupes()).map(|d| {
                 recent
                     .iter()
-                    .map(|cs| {
-                        let freq = cs.freq_mhz();
-                        let band = propagation::Band::from_mhz(freq)?.label();
-                        let mode = propagation::classify_spot_mode(freq, &cs.dx_call).label();
+                    .enumerate()
+                    .map(|(i, cs)| {
+                        let band = propagation::Band::from_mhz(cs.freq_mhz())?.label();
+                        let mode = mode_of(i, cs).label();
                         d.ask(
                             &cs.dx_call,
                             band,
@@ -41223,6 +41398,7 @@ fn read_spots_with(
         .into_iter()
         .enumerate()
         .map(|(i, cs)| {
+            let fdv = freedv_at(i);
             let freq = cs.freq_mhz();
             let band = propagation::Band::from_mhz(freq)
                 .map(|b| b.label().to_string())
@@ -41233,7 +41409,11 @@ fn read_spots_with(
             // US state hint (drives New-State): FCC callsign→state baseline (precise, no grid
             // needed → covers this whole cluster/CW/SSB firehose), refined by the roster's cached
             // decode grid for rovers. See us_state_hint.
-            let roster_grid = roster_grids.get(&cs.dx_call).map(String::as_str);
+            // A FreeDV station's own program names its grid.
+            let roster_grid = roster_grids
+                .get(&cs.dx_call)
+                .map(String::as_str)
+                .or_else(|| fdv?.0.grid.as_deref());
             let state = us_state_hint(&cs.dx_call, roster_grid).map(|(st, _)| st);
             // Heading source, most-trusted first: our own decode cache, else the skimmer
             // wire's grid token (rbn-gated). Never human free-text.
@@ -41245,11 +41425,11 @@ fn read_spots_with(
             } else {
                 -1
             };
-            let mode_label = propagation::classify_spot_mode(freq, &cs.dx_call).label();
+            let mode_label = mode_of(i, &cs).label();
             let licensed = tempo_app::privileges::tx_allowed(
                 class,
                 freq,
-                match spot_click_class(&cs) {
+                match fdv.map_or_else(|| spot_click_class(&cs), |_| mode_of(i, &cs)) {
                     propagation::ModeClass::Phone => OperatingMode::Phone,
                     propagation::ModeClass::Cw => OperatingMode::Cw,
                     _ => OperatingMode::Digital,
@@ -41317,14 +41497,19 @@ fn read_spots_with(
                 mode: mode_label.to_string(),
                 // Trusted specific mode from the RBN skimmer wire, when present (never human
                 // free-text). The class-level `mode` above still drives the filter + privilege.
-                submode: cs.skimmer_mode().map(str::to_string),
+                // FreeDV's list names FreeDV's modes.
+                submode: fdv
+                    .map(|(s, ..)| s.mode.clone())
+                    .or_else(|| cs.skimmer_mode().map(str::to_string)),
                 spotter: cs.spotter.clone(),
                 corroborators: cs.corroborators.clone(),
                 age_secs,
                 iota: propagation::iota::in_comment(&cs.comment),
                 comment: cs.comment.clone(),
                 licensed,
-                spotter_local: {
+                // A FreeDV station nobody reports hearing has no voice on any continent, and is
+                // never hidden for it, like a program's spot.
+                spotter_local: cs.spotter.is_empty() && fdv.is_some() || {
                     // Every voice for this spot, the spotter first — one on my continent is
                     // enough, exactly as on the Needed board.
                     let mut voices: Vec<&str> = vec![cs.spotter.as_str()];
@@ -41342,6 +41527,7 @@ fn read_spots_with(
                 contest_mults,
                 contest_predicted,
                 tci: None,
+                freedv: fdv.map(|(_, _, evidence)| evidence.clone()),
             }
         })
         .collect();
@@ -62759,6 +62945,7 @@ fn quit_cleanup(app_handle: &tauri::AppHandle) {
     }
     // From here on nothing more starts towards the Open Spotting Network. A flag, and no wait.
     osn::closing();
+    freedv_list::leave();
     // Each step is timed for the `clean shutdown` line at the end: a slow quit says in the
     // operator's log where the time went. Timing only — the order and the steps are unchanged.
     tempo_core::applog::info("startup", "quit: started");
@@ -64023,6 +64210,7 @@ pub fn run() {
     );
     let node_config = cluster_nodes::NodeConfig::of(&settings);
     let cluster_ssid = settings.cluster_ssid.clone();
+    let freedv_list_on = settings.freedv_list;
     let cluster_call = settings.mycall.clone();
     let region_grid = settings.mygrid.clone();
     let region_enabled = settings.opening_regional;
@@ -64097,6 +64285,7 @@ pub fn run() {
     // The snapshot says when they change, so a window reads them then.
     if let Ok(b) = spots.lock() {
         engine_lock(&engine).set_spots_revision(b.revision());
+        freedv_list::follow_revision(b.revision());
     }
     let live_paths: SharedLivePaths = Arc::new(Mutex::new(propagation::LiveSpots::default()));
     // Live POTA/SOTA activator cache — warmed by a background poller (below) so the Needed
@@ -64126,6 +64315,8 @@ pub fn run() {
     if cluster_active {
         start_cluster_feeds(&spots, &cluster_call, &cluster_ssid, &health, false);
     }
+    // After the hold above, which it asks for itself.
+    freedv_list::want(freedv_list_on);
     start_pskr_feed(&live_paths, &cluster_call, &health);
     start_wspr_feed(&live_paths, &cluster_call);
     // The APRS-IS feed is independent of the APRS RF decoder's arm state by design, so it comes
@@ -66961,6 +67152,7 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         get_dxped_windows,
         get_feed_health,
         get_cluster_nodes,
+        get_freedv_list_status,
         qsy_set_enabled,
         qsy_configure,
         qsy_move_now,
@@ -87634,7 +87826,7 @@ mod tests {
         buf.push(mk("W6A"));
         buf.push(mk("K1ABC"));
         let spots: crate::SharedSpots = std::sync::Arc::new(std::sync::Mutex::new(buf));
-        let rows = crate::read_spots_with(&spots, &engine, false, &|| None).expect("rows");
+        let rows = crate::read_spots_with(&spots, &[], &engine, false, &|| None).expect("rows");
         let w6a = rows.iter().find(|r| r.call == "W6A").expect("W6A row");
         let ago = w6a.worked_ago_secs.expect("W6A was worked");
         assert!(
@@ -87677,7 +87869,7 @@ mod tests {
                 ..engine_lock(&engine).settings().clone()
             };
             engine_lock(&engine).apply_settings(settings);
-            let rows = crate::read_spots_with(&spots, &engine, false, &|| None).expect("rows");
+            let rows = crate::read_spots_with(&spots, &[], &engine, false, &|| None).expect("rows");
             ["W6OLD", "W6NEW"].map(|call| {
                 let r = rows.iter().find(|r| r.call == call).expect("a row");
                 (r.worked_ago_secs.is_some(), r.worked_band)
@@ -87739,7 +87931,7 @@ mod tests {
         )
         .expect("the board reads");
         assert_eq!(tags_on(&alerts, "W1AW/1VT", "20m"), vec![Confirm]);
-        let rows = crate::read_spots_with(&spots, &engine, false, &|| None).expect("rows");
+        let rows = crate::read_spots_with(&spots, &[], &engine, false, &|| None).expect("rows");
         let row = |call: &str, band: &str| {
             let r = rows
                 .iter()
@@ -87797,7 +87989,7 @@ mod tests {
         // Each call's answer on 20 m CW, 20 m phone and 40 m CW.
         let dupes = |e: tempo_app::engine::Engine| -> Vec<[Option<bool>; 3]> {
             let engine: SharedEngine = std::sync::Arc::new(std::sync::Mutex::new(e));
-            let rows = crate::read_spots_with(&spots, &engine, false, &|| None).expect("rows");
+            let rows = crate::read_spots_with(&spots, &[], &engine, false, &|| None).expect("rows");
             let at = |call: &str, mhz: f64| {
                 rows.iter()
                     .find(|r| r.call == call && (r.freq_mhz - mhz).abs() < 0.001)
@@ -88038,7 +88230,8 @@ mod tests {
                     rbn: !comment.is_empty(),
                 });
                 let spots: crate::SharedSpots = Arc::new(Mutex::new(buf));
-                let rows = crate::read_spots_with(&spots, &engine, false, &|| None).expect("rows");
+                let rows =
+                    crate::read_spots_with(&spots, &[], &engine, false, &|| None).expect("rows");
                 let r = &rows[0];
                 let dupe = r.contest_dupe == Some(true);
                 assert_eq!(
@@ -88108,7 +88301,7 @@ mod tests {
         buf.push(mk("F5XYZ", 14_030.0));
         let spots: crate::SharedSpots = std::sync::Arc::new(std::sync::Mutex::new(buf));
         let mults = |engine: &SharedEngine, call: &str, band: &str| {
-            let rows = crate::read_spots_with(&spots, engine, false, &|| None).expect("rows");
+            let rows = crate::read_spots_with(&spots, &[], engine, false, &|| None).expect("rows");
             let r = rows
                 .iter()
                 .find(|r| r.call == call && r.band == band)
@@ -88215,7 +88408,7 @@ mod tests {
         )>,
                          call: &str|
          -> Predicted {
-            let rows = crate::read_spots_with(&spots, engine, false, history).expect("rows");
+            let rows = crate::read_spots_with(&spots, &[], engine, false, history).expect("rows");
             rows.iter()
                 .find(|r| r.call == call)
                 .unwrap_or_else(|| panic!("{call}"))
