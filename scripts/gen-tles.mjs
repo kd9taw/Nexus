@@ -802,10 +802,7 @@ export function deriveAmateurCatalog(satellites, transmitters, now) {
 /// 3405 MHz, in an amateur band.
 const PICTURE_MODES = new Set(['LRPT', 'APT'])
 
-export function derivePictureSatellites(satellites, transmitters, satcat, workableNorads) {
-  const operational = new Set(
-    satcat.filter((r) => r?.OPS_STATUS_CODE === '+').map((r) => Number(r.NORAD_CAT_ID)),
-  )
+export function derivePictureSatellites(satellites, transmitters, operational, workableNorads) {
   const sending = new Set()
   for (const t of transmitters) {
     const hz = Number(t?.downlink_low)
@@ -815,7 +812,7 @@ export function derivePictureSatellites(satellites, transmitters, satcat, workab
   }
   return satellites
     .filter((s) => isInOrbit(s?.status) && sending.has(s.norad_cat_id))
-    .filter((s) => operational.has(s.norad_cat_id) && !workableNorads.has(s.norad_cat_id))
+    .filter((s) => operational.includes(s.norad_cat_id) &&!workableNorads.has(s.norad_cat_id))
     .map((s) => ({ norad: s.norad_cat_id, name: String(s.name ?? '').trim() }))
     .sort((a, b) => a.norad - b.norad)
 }
@@ -827,6 +824,33 @@ function satcatRows(text) {
     return Array.isArray(rows) && rows.length > 0 ? rows : null
   } catch {
     return null
+  }
+}
+
+/// The weather satellites Celestrak calls operational, asked for at most once a day (UTC): the
+/// SATCAT changes once or twice a day, and Celestrak asks for one download per update. `prev` is
+/// the published manifest's `weatherStatus`: the day of the last question and what is known, so the
+/// runs in between ask nothing. No usable answer keeps what is known and is not tried again that
+/// day. It is for a person to look at, so it goes out as the line GitHub shows as a warning on the
+/// run. `operational` is null for as long as no list ever arrived.
+export async function dailyWeatherStatus(prev, now, ask) {
+  const asked = new Date(now * 1000).toISOString().slice(0, 10)
+  const known = Array.isArray(prev?.operational) ? prev.operational : null
+  if (prev?.asked === asked) return { asked, operational: known }
+  try {
+    const rows = satcatRows(await ask())
+    if (rows === null) throw new Error('the answer is not a status list')
+    const operational = rows
+      .filter((r) => r?.OPS_STATUS_CODE === '+')
+      .map((r) => Number(r.NORAD_CAT_ID))
+    return { asked, operational }
+  } catch (e) {
+    const why = String(e.message).replace(/\s+/g, ' ')
+    console.log(
+      `::warning::Celestrak gave no weather satellite status (${why}). The last known states are ` +
+        `kept and it is not asked again today. If it refuses, a person has to find out why.`,
+    )
+    return { asked, operational: known }
   }
 }
 
@@ -858,7 +882,7 @@ export function assemble({
   satnogsTle,
   ctAmateur,
   ctSatnogs,
-  satcatWeather = null,
+  weatherStatus = null,
   now,
   prevCount = 0,
   prevCatalog = [],
@@ -1161,11 +1185,11 @@ export function assemble({
 
   // --- the satellites that only send, beside the amateur set -----------------
   // Their own key, so no gate above counts them and a Nexus from before they existed ignores them
-  // instead of listing them as birds to work. A status list that did not arrive is not an answer:
+  // instead of listing them as birds to work. A status list that never arrived is not an answer:
   // the key is left out, clients keep what they have, and the amateur set publishes all the same.
   let receiveOnly
-  const satcat = satcatRows(satcatWeather)
-  if (satcat === null) {
+  const operational = weatherStatus?.operational ?? null
+  if (operational === null) {
     say('RECEIVE-ONLY SKIPPED: no usable SATCAT weather list, clients keep the set they have')
   } else {
     receiveOnly = []
@@ -1177,7 +1201,7 @@ export function assemble({
     for (const s of derivePictureSatellites(
       asArray(satellites, 'satnogs satellites'),
       asArray(transmitters, 'satnogs transmitters'),
-      satcat,
+      operational,
       workable,
     )) {
       const e = pool.get(s.norad)
@@ -1221,6 +1245,8 @@ export function assemble({
       elements,
       catalog: finalCatalog,
       ...(receiveOnly && { receiveOnly }),
+      // For the next run alone ([`dailyWeatherStatus`]); no client reads it.
+      ...(weatherStatus && { weatherStatus }),
     },
     threeLe,
     log,
@@ -1245,9 +1271,9 @@ const sleep = (s) => new Promise((r) => setTimeout(r, s * 1000))
 const CELESTRAK_SATCAT_WEATHER =
   'https://celestrak.org/satcat/records.php?GROUP=weather&FORMAT=JSON'
 
-/// Read the six sources: from `TLES_FIXTURE_DIR` when set, else the network,
-/// strictly sequentially with a gap between requests. The sixth, the weather
-/// satellites' status, is the one a run can do without (see [`assemble`]).
+/// Read the five sources every run needs: from `TLES_FIXTURE_DIR` when set,
+/// else the network, strictly sequentially with a gap between requests. The
+/// sixth, [`weatherStatusText`], is not asked for by every run.
 async function loadSources(fixtureDir) {
   const files = {
     satellites: 'satnogs-satellites.json',
@@ -1255,7 +1281,6 @@ async function loadSources(fixtureDir) {
     satnogsTle: 'satnogs-tle.json',
     ctAmateur: 'celestrak-amateur.tle',
     ctSatnogs: 'celestrak-satnogs.tle',
-    satcatWeather: 'celestrak-satcat-weather.json',
   }
   if (fixtureDir) {
     const out = {}
@@ -1276,12 +1301,14 @@ async function loadSources(fixtureDir) {
     first = false
     out[k] = await fetchOnce(url)
   }
-  await sleep(FETCH_GAP_SECS)
-  out.satcatWeather = await fetchOnce(CELESTRAK_SATCAT_WEATHER, 'satellite-list/1.0').catch((e) => {
-    console.error(`the SATCAT weather list did not arrive: ${e.message}`)
-    return null
-  })
   return out
+}
+
+/// The sixth source, the weather satellites' status (see [`dailyWeatherStatus`]).
+async function weatherStatusText(fixtureDir) {
+  if (fixtureDir) return readFileSync(join(fixtureDir, 'celestrak-satcat-weather.json'), 'utf8')
+  await sleep(FETCH_GAP_SECS)
+  return fetchOnce(CELESTRAK_SATCAT_WEATHER, 'satellite-list/1.0')
 }
 
 async function main() {
@@ -1292,19 +1319,23 @@ async function main() {
   const src = await loadSources(fixtureDir)
   let prevCount = 0
   let prevCatalog = []
+  let prevStatus = null
   if (process.env.TLES_PREV) {
     try {
       const prev = JSON.parse(readFileSync(process.env.TLES_PREV, 'utf8'))
       prevCount = prev.count | 0
       if (Array.isArray(prev.catalog)) prevCatalog = prev.catalog
+      prevStatus = prev.weatherStatus
     } catch {
       console.error('no previous manifest — the count gate uses the fixed floor only')
     }
   }
 
+  const now = parseNow(process.env.TLES_NOW)
   const { manifest, threeLe, log } = assemble({
     ...src,
-    now: parseNow(process.env.TLES_NOW),
+    weatherStatus: await dailyWeatherStatus(prevStatus, now, () => weatherStatusText(fixtureDir)),
+    now,
     prevCount,
     prevCatalog,
     ratchetOverride: process.env.TLES_RATCHET_OVERRIDE === '1',

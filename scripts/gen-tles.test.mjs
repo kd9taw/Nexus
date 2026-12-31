@@ -11,13 +11,14 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync, existsSync, cpSync } from 'node:fs'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { join, dirname } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import {
   assemble,
   classifyTransmitter,
+  dailyWeatherStatus,
   deriveAmateurCatalog,
   derivePictureSatellites,
   FIXTURE_LIMITS,
@@ -39,13 +40,17 @@ const NOW = 1_785_542_400
 
 const read = (f) => readFileSync(join(FIX, f), 'utf8')
 
+/// The status list as it arrived, and what the generator makes of it.
+const WEATHER = read('celestrak-satcat-weather.json')
+const STATUS = await dailyWeatherStatus(null, NOW, async () => WEATHER)
+
 const sources = () => ({
   satellites: read('satnogs-satellites.json'),
   transmitters: read('satnogs-transmitters.json'),
   satnogsTle: read('satnogs-tle.json'),
   ctAmateur: read('celestrak-amateur.tle'),
   ctSatnogs: read('celestrak-satnogs.tle'),
-  satcatWeather: read('celestrak-satcat-weather.json'),
+  weatherStatus: STATUS,
 })
 
 const build = (over = {}) =>
@@ -890,7 +895,12 @@ test('the published text and JSON round-trip to the same elements', () => {
 
 const weather = () => JSON.parse(readFileSync(join(HERE, 'fixtures', 'weather-satellites.json'), 'utf8'))
 const pictures = (w = weather(), amateur = new Set()) =>
-  derivePictureSatellites(w.satellites, w.transmitters, w.satcat, amateur).map((s) => s.norad)
+  derivePictureSatellites(
+    w.satellites,
+    w.transmitters,
+    w.satcat.filter((r) => r.OPS_STATUS_CODE === '+').map((r) => r.NORAD_CAT_ID),
+    amateur,
+  ).map((s) => s.norad)
 
 test('the rule gives the weather satellites that send pictures on 137 MHz today, and no others', () => {
   // Not METOP-A, Meteor-M 1 or Meteor-M 2 (silent, whatever their SatNOGS rows still say), not
@@ -956,7 +966,7 @@ const withWeather = (day) => {
 }
 
 test('they publish under their own key, and the amateur set does not change by one byte', () => {
-  const plain = build({ ...withWeather('26212.19117347'), satcatWeather: null }).manifest
+  const plain = build({ ...withWeather('26212.19117347'), weatherStatus: null }).manifest
   const { manifest, threeLe, log } = build(withWeather('26212.19117347'))
   assert.deepEqual(manifest.receiveOnly.map((e) => e.name), ['METEOR-M2 4'])
   assert.deepEqual(Object.keys(manifest.receiveOnly[0]), ['name', 'line1', 'line2'])
@@ -978,7 +988,7 @@ test('one the amateur catalog lists for a beacon alone is receive only as well',
   assert.deepEqual(manifest.catalog.find((b) => b.norad === 57166).classes, ['beacon'], 'premise')
   assert.deepEqual(manifest.receiveOnly.map((e) => e.name), ['METEOR-M2 3', 'METEOR-M2 4'])
   // The amateur set is the same one with it.
-  const { manifest: plain } = build({ ...w, satcatWeather: null })
+  const { manifest: plain } = build({ ...w, weatherStatus: null })
   assert.deepEqual([manifest.elements, manifest.catalog], [plain.elements, plain.catalog])
 })
 
@@ -986,10 +996,77 @@ test('elements past the staleness ceiling are not published for them either', ()
   assert.deepEqual(build(withWeather('26150.19117347')).manifest.receiveOnly, [])
 })
 
-test('a status list that did not arrive leaves the key out and stops nothing', () => {
-  for (const satcatWeather of [null, '', '[]', 'No SATCAT data found', '{"a":1}']) {
-    const { manifest, log } = build({ ...withWeather('26212.19117347'), satcatWeather })
-    assert.ok(!('receiveOnly' in manifest), `${satcatWeather} is no answer, so no set is claimed`)
+// --- the status list, once a day --------------------------------------------
+
+const DAY = 86_400
+/// What `run` prints on stdout, where GitHub reads its warnings.
+async function printed(run) {
+  const { log } = console
+  const lines = []
+  console.log = (line) => lines.push(line)
+  try {
+    return [await run(), lines]
+  } finally {
+    console.log = log
+  }
+}
+const isWarning = (line) => /^::warning::[^\n]+$/.test(line)
+
+test('a second run of the same day does not ask for the status list, and a new day does', async () => {
+  let asked = 0
+  const ask = async () => {
+    asked += 1
+    return WEATHER
+  }
+  let status = null
+  // 00:00, 06:00, 12:00 and 18:00 of one day, then 00:00 of the next. Between them the manifest is
+  // written and read again.
+  for (const [hours, total] of [[0, 1], [6, 1], [12, 1], [18, 1], [24, 2]]) {
+    status = JSON.parse(JSON.stringify(await dailyWeatherStatus(status, NOW + hours * 3600, ask)))
+    assert.equal(asked, total, `${hours} h`)
+    assert.deepEqual(status.operational, [57166, 59051], `${hours} h: known all along`)
+  }
+})
+
+test('a refusal warns, keeps the last known states, and is asked once', async () => {
+  let asked = 0
+  const refuse = async () => {
+    asked += 1
+    throw new Error('HTTP 403:\nstop asking')
+  }
+  const [status, lines] = await printed(() => dailyWeatherStatus(STATUS, NOW + DAY, refuse))
+  assert.deepEqual(status.operational, [57166, 59051])
+  assert.equal(asked, 1)
+  assert.equal(lines.length, 1)
+  assert.ok(isWarning(lines[0]) && lines[0].includes('HTTP 403: stop asking'), lines[0])
+  // The set is published from what was known.
+  const { manifest } = build({ ...withWeather('26212.19117347'), weatherStatus: status })
+  assert.deepEqual(manifest.receiveOnly.map((e) => e.name), ['METEOR-M2 4'])
+  // The rest of that day: not asked, and nothing to warn of.
+  const [later, quiet] = await printed(() => dailyWeatherStatus(status, NOW + DAY + 6 * 3600, refuse))
+  assert.deepEqual([later, asked, quiet], [status, 1, []])
+})
+
+test('an answer that is no list warns and keeps the last known states too', async () => {
+  for (const text of ['', '[]', 'No SATCAT data found', '{"a":1}']) {
+    const [status, lines] = await printed(() => dailyWeatherStatus(STATUS, NOW + DAY, async () => text))
+    assert.deepEqual(status.operational, [57166, 59051], text)
+    assert.ok(lines.length === 1 && isWarning(lines[0]), text)
+  }
+})
+
+test('a status list that never arrived leaves the key out, stops nothing and is not asked for twice a day', async () => {
+  // No manifest at all, one from before the status was in it, and one that is damaged.
+  for (const prev of [null, undefined, {}, { asked: 5, operational: 'x' }]) {
+    const none = async () => {
+      throw new Error('HTTP 503')
+    }
+    const [status, lines] = await printed(() => dailyWeatherStatus(prev, NOW, none))
+    assert.equal(status.operational, null)
+    assert.ok(lines.length === 1 && isWarning(lines[0]))
+    assert.deepEqual(await dailyWeatherStatus(status, NOW + 3600, () => assert.fail('asked')), status)
+    const { manifest, log } = build({ ...withWeather('26212.19117347'), weatherStatus: status })
+    assert.ok(!('receiveOnly' in manifest), 'no set is claimed')
     assert.equal(manifest.count, build().manifest.count)
     assert.ok(log.some((l) => l.startsWith('RECEIVE-ONLY SKIPPED')))
   }
@@ -1018,4 +1095,65 @@ test('the script publishes from fixtures, and publishes nothing when they degrad
   writeFileSync(join(badFix, 'satnogs-transmitters.json'), '[]')
   assert.throws(() => run(badFix, bad), /Command failed|status 1/)
   assert.ok(!existsSync(join(bad, 'tles.json')), 'a failed gate publishes NOTHING')
+})
+
+test('the script takes the status from the last manifest that day and asks again the next', () => {
+  // The fixtures without the status list: asking for it fails, so a warning means it was asked for.
+  const noList = scratchDir('tles-nolist-')
+  for (const f of ['satnogs-satellites.json', 'satnogs-transmitters.json', 'satnogs-tle.json',
+    'celestrak-amateur.tle', 'celestrak-satnogs.tle']) cpSync(join(FIX, f), join(noList, f))
+  const run = (dir, now, prev) => {
+    const out = scratchDir('tles-day-')
+    const stdout = execFileSync(process.execPath, [SCRIPT, out], {
+      env: { ...process.env, TLES_FIXTURE_DIR: dir, TLES_NOW: String(now), TLES_PREV: prev },
+      encoding: 'utf8',
+      stdio: 'pipe',
+    })
+    const file = join(out, 'tles.json')
+    return { file, stdout, status: JSON.parse(readFileSync(file, 'utf8')).weatherStatus }
+  }
+  const first = run(FIX, NOW, join(noList, 'no-such-file.json'))
+  assert.deepEqual(first.status, { asked: '2026-08-01', operational: [57166, 59051] })
+  assert.equal(first.stdout, '')
+  const second = run(noList, NOW + 6 * 3600, first.file)
+  assert.deepEqual([second.status, second.stdout], [first.status, ''])
+  const nextDay = run(noList, NOW + DAY, second.file)
+  assert.deepEqual(nextDay.status, { asked: '2026-08-02', operational: [57166, 59051] })
+  assert.ok(isWarning(nextDay.stdout.trimEnd()), nextDay.stdout)
+})
+
+test('any answer but 200 is one request and one warning, and none on a day already asked', () => {
+  // The script's own requests, answered here: every fixture as its source, the status list refused.
+  // The fixtures are far too few for the published set, so the run ends at a gate, after them.
+  const dir = scratchDir('tles-wire-')
+  const answers = join(dir, 'answers.mjs')
+  writeFileSync(answers, `
+    import { readFileSync } from 'node:fs'
+    const files = [['api/satellites', 'satnogs-satellites.json'], ['api/transmitters', 'satnogs-transmitters.json'],
+      ['api/tle', 'satnogs-tle.json'], ['GROUP=amateur', 'celestrak-amateur.tle'], ['GROUP=satnogs', 'celestrak-satnogs.tle']]
+    globalThis.setTimeout = (f) => setImmediate(f)
+    globalThis.fetch = async (url) => {
+      console.log('asked ' + url)
+      const file = files.find(([part]) => String(url).includes(part))
+      return file
+        ? new Response(readFileSync(${JSON.stringify(FIX)} + '/' + file[1]))
+        : new Response('no', { status: Number(process.env.TEST_STATUS) })
+    }
+  `)
+  const run = (code, prev) => {
+    const prevFile = join(dir, 'prev.json')
+    writeFileSync(prevFile, JSON.stringify({ weatherStatus: prev }))
+    const env = { ...process.env, TLES_NOW: String(NOW), TLES_PREV: prevFile, TEST_STATUS: String(code) }
+    delete env.TLES_FIXTURE_DIR
+    const { stdout } = spawnSync(process.execPath, ['--import', pathToFileURL(answers).href, SCRIPT, dir], { env, encoding: 'utf8' })
+    const lines = stdout.split('\n')
+    const asked = lines.filter((l) => l.startsWith('asked '))
+    const status = asked.filter((l) => l.includes('/satcat/'))
+    assert.equal(asked.length - status.length, 5, 'scene: the other sources all answered')
+    return [status.length, lines.filter(isWarning).length]
+  }
+  for (const code of [403, 404, 429, 500, 503]) {
+    assert.deepEqual(run(code, { asked: '2026-07-31', operational: [59051] }), [1, 1], `${code}`)
+  }
+  assert.deepEqual(run(403, { asked: '2026-08-01', operational: [59051] }), [0, 0])
 })
