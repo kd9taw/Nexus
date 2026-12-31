@@ -34,7 +34,7 @@
 //!
 //! # FT2 on Deep
 //!
-//! FT2's pass starts at 2.6 s of a 3.75 s period, and on Decode depth Deep many computers need more
+//! FT2's pass starts at 2.6 s of a 3.75 s period, and on Decode depth Deep a slower computer can need more
 //! than the 1.15 s left: its decodes then show after the period's end, and an answer goes out a turn
 //! later. A pass is late when the radio loop found it still running at that end, in real time, and it
 //! found a station: with nobody on the band nothing shows late and no answer waits. When
