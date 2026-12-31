@@ -21,8 +21,13 @@ struct Radio {
     reads_tx: bool,
     /// An `M` with this word is refused, and not taken.
     refuse_mode: &'static str,
+    /// The next so many `X` are answered with these words (none: no answer at all), and not taken.
+    bad_x: (usize, &'static str),
     /// What each key of Nexus's went out on.
     keys: Vec<(u64, String)>,
+    /// What each CW word given to the radio's own keyer went out on.
+    words: Vec<(u64, String)>,
+    cw_stopped: bool,
     /// Every line but the reads.
     wire: Vec<String>,
 }
@@ -59,7 +64,16 @@ impl Radio {
             _ if line.starts_with("I ") => self.b.0 = word().parse().unwrap(),
             _ if line.starts_with("M ") && word() == self.refuse_mode => return "RPRT -1\n".into(),
             _ if line.starts_with("M ") => self.a.1 = word(),
+            _ if line.starts_with("X ") && self.bad_x.0 > 0 => {
+                self.bad_x.0 -= 1;
+                return self.bad_x.1.into();
+            }
             _ if line.starts_with("X ") => self.b.1 = word(),
+            _ if line.starts_with("b ") => {
+                let on = if self.split { self.b.0 } else { self.a.0 };
+                self.words.push((on, line[2..].trim().into()));
+            }
+            "\\stop_morse" => self.cw_stopped = true,
             _ => {}
         }
         "RPRT 0\n".into()
@@ -436,5 +450,157 @@ fn an_unkey_never_waits_for_a_split_off() {
             ticks
         });
         assert_eq!(took[0], took[1], "{what}: ticks to the unkey");
+    }
+}
+
+const CQ: &str = "CQ CQ CQ DE W9XYZ W9XYZ K";
+
+/// A CW message under way on the CW screen, in split 5 kHz up of 14.025, its first word sent.
+fn in_a_cw_message() -> Scene {
+    let mut s = Scene::new(|_| {});
+    s.press(|e| {
+        e.set_operating_mode("cw", false);
+        e.set_frequency(14.025, "20m", "CW");
+        e.set_tx_enabled(true);
+    });
+    s.press(|e| e.request_operator_split(Some(14.030)).unwrap());
+    s.clear();
+    s.engine.lock().unwrap().send_cw(CQ);
+    s.run(5);
+    assert_eq!(s.radio.lock().unwrap().words.len(), 1, "premise");
+    s
+}
+
+/// ⛔ A CW MESSAGE IS ONE OVER, the gaps between its words included: SPLIT pressed off in it held back
+/// the next word, went to the radio in the gap that made, and the rest was sent on the DX. Every word
+/// goes out on the split, at the time it would have, and the split goes off after the last.
+#[test]
+fn split_off_in_a_cw_message_waits_for_its_last_word() {
+    let sent_at = [false, true].map(|off| {
+        let mut s = in_a_cw_message();
+        if off {
+            s.press(|e| e.request_operator_split(None).unwrap());
+        }
+        let (began, mut at) = (s.now, vec![]);
+        for _ in 0..400 {
+            s.run(1);
+            let r = s.radio.lock().unwrap();
+            if r.words.len() > at.len() {
+                assert!(r.split, "the split went off ahead of {:?}", r.words.last());
+                at.resize(
+                    r.words.len(),
+                    s.now - began + if off { 2_000.0 } else { 0.0 },
+                );
+            }
+        }
+        let words = s.radio.lock().unwrap().words.clone();
+        let want: Vec<_> = CQ.split(' ').map(|w| (14_030_000, w.to_string())).collect();
+        assert_eq!(words, want, "off {off}");
+        assert_eq!(s.split(), (!off).then_some(14.030));
+        assert_eq!(s.wire(), if off { vec!["S 0 VFOA"] } else { vec![] });
+        at[2..].to_vec()
+    });
+    assert_eq!(sent_at[0], sent_at[1], "no word waits for the split off");
+}
+
+/// Stop TX (Esc is the same call) ends a CW message with a SPLIT off waiting as fast as without one,
+/// and nothing of it follows. SPLIT pressed on again leaves the split, for the message and after it.
+#[test]
+fn a_cw_message_with_a_split_off_waiting_stops_and_takes_split_on_again() {
+    let took = [false, true].map(|off| {
+        let mut s = in_a_cw_message();
+        if off {
+            s.engine
+                .lock()
+                .unwrap()
+                .request_operator_split(None)
+                .unwrap();
+        }
+        s.run(3);
+        let words = s.radio.lock().unwrap().words.len();
+        s.radio.lock().unwrap().cw_stopped = false;
+        s.engine.lock().unwrap().halt_tx();
+        let mut ticks = 0;
+        while !s.radio.lock().unwrap().cw_stopped {
+            s.run(1);
+            ticks += 1;
+            assert!(ticks < 50, "{:?}", s.wire());
+        }
+        s.run(100);
+        assert_eq!(
+            s.radio.lock().unwrap().words.len(),
+            words,
+            "nothing follows"
+        );
+        assert_eq!(s.radio.lock().unwrap().split, !off);
+        ticks
+    });
+    assert_eq!(took[0], took[1], "ticks to the stop");
+
+    let mut s = in_a_cw_message();
+    s.press(|e| e.request_operator_split(None).unwrap());
+    s.press(|e| e.request_operator_split(Some(14.030)).unwrap());
+    s.run(400);
+    assert!(
+        !s.wire().iter().any(|l| l.starts_with("S 0")),
+        "{:?}",
+        s.wire()
+    );
+    let words = s.radio.lock().unwrap().words.clone();
+    assert_eq!(words.len(), 7);
+    assert!(words.iter().all(|w| w.0 == 14_030_000), "{words:?}");
+}
+
+fn cat_line(s: &Scene) -> String {
+    s.engine.lock().unwrap().cat_detail().to_string()
+}
+
+/// ⛔ ONE MISSED ANSWER DOES NOT LEAVE THE OLD SIDEBAND: the radio refuses the mode for VFO B once, or
+/// does not answer it, and the next over goes out in the mode picked, PTT pressed with it too.
+#[test]
+fn a_mode_vfo_b_missed_once_is_sent_again_ahead_of_the_next_over() {
+    for answer in ["RPRT -9\n", ""] {
+        for ptt_with_it in [false, true] {
+            let mut s = Scene::in_split(|_| {});
+            s.radio.lock().unwrap().bad_x = (1, answer);
+            if ptt_with_it {
+                s.press(|e| {
+                    e.request_sideband_override(Some("LSB"));
+                    e.set_ptt(true);
+                });
+                s.press(|e| e.set_ptt(false));
+            } else {
+                s.mode(Some("LSB"));
+                s.key();
+            }
+            let keys = s.radio.lock().unwrap().keys.clone();
+            let what = format!("{answer:?}, PTT with it {ptt_with_it}: {:?}", s.wire());
+            assert_eq!(keys, [(14_241_000, "LSB".to_string())], "{what}");
+            assert!(!cat_line(&s).contains("by hand"), "{}", cat_line(&s));
+        }
+    }
+}
+
+/// A radio that refuses the mode for VFO B every time is asked twice, no more, and the CAT line says
+/// what to do in place of "rig set to LSB". A step of the split asks again and says so too; another
+/// mode picked is still followed, once the radio takes it.
+#[test]
+fn a_mode_vfo_b_never_takes_is_said_and_not_asked_without_end() {
+    let asked = |s: &Scene| s.wire().iter().filter(|l| l.starts_with("X ")).count();
+    let by_hand = "the TX mode was not set — put VFO B in LSB by hand";
+    for answer in ["RPRT -9\n", ""] {
+        let mut s = Scene::in_split(|_| {});
+        s.radio.lock().unwrap().bad_x = (99, answer);
+        s.mode(Some("LSB"));
+        s.run(200);
+        assert_eq!(asked(&s), 2, "{answer:?}: {:?}", s.wire());
+        assert_eq!(cat_line(&s), by_hand, "{answer:?}");
+        s.clear();
+        s.press(|e| e.request_operator_split(Some(14.242)).unwrap());
+        assert_eq!(asked(&s), 2, "{answer:?}: {:?}", s.wire());
+        assert_eq!(cat_line(&s), by_hand, "{answer:?}, a step of the split");
+        s.radio.lock().unwrap().bad_x.0 = 0;
+        s.mode(Some("AM"));
+        assert_eq!(s.key(), (14_242_000, "AM".into()), "{answer:?}");
     }
 }
