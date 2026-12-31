@@ -1,6 +1,313 @@
 {
   "contests": [
     {
+      "id": "a1club_awt",
+      "name": "A1 Club Weekly Test",
+      "short": "AWT",
+      "sponsor": "A1 Club",
+      "modes": ["CW"],
+      "bands": ["160m", "80m", "40m", "20m", "15m", "10m"],
+      "dates": {
+        "form": "weekly", "weekday": "wed",
+        "parts": [{ "start_hour_utc": 11, "start_minute": 45, "duration_hours": 1, "duration_minutes": 15 }]
+      },
+      "exchange": "Signal report and name",
+      "url": "https://a1club.org/contest/awt/",
+      "quote": "AWT is a CW contest held on every Wednesday from 11:45Z to 13:00Z (20:45-22:00JST).",
+      "read": "2026-12-31"
+    },
+    {
+      "id": "aadx_cw",
+      "name": "All Asian DX Contest (CW)",
+      "short": "All Asian CW",
+      "sponsor": "JARL",
+      "modes": ["CW"],
+      "bands": ["160m", "80m", "40m", "20m", "15m", "10m"],
+      "dates": {
+        "form": "nth_weekday", "month": 6, "weekday": "sat", "n": 3,
+        "parts": [{ "start_hour_utc": 0, "duration_hours": 48 }]
+      },
+      "exchange": "Signal report and the operator's age (01 if you prefer not to give it); multi-operator stations send the average age",
+      "url": "https://www.jarl.org/English/4_Library/A-4-3_Contests/aadx_eng.html",
+      "quote": "From 00:00 UTC on the third Saturday in June to 24:00 UTC on the following day",
+      "read": "2026-12-31",
+      "published": ["2026-06-20 00:00 to 2026-06-22 00:00"]
+    },
+    {
+      "id": "aadx_ssb",
+      "name": "All Asian DX Contest (Phone)",
+      "short": "All Asian Phone",
+      "sponsor": "JARL",
+      "modes": ["PH"],
+      "bands": ["160m", "80m", "40m", "20m", "15m", "10m"],
+      "dates": {
+        "form": "nth_weekday", "month": 9, "weekday": "sat", "n": 1,
+        "parts": [{ "start_hour_utc": 0, "duration_hours": 48 }]
+      },
+      "exchange": "Signal report and the operator's age (01 if you prefer not to give it); multi-operator stations send the average age",
+      "url": "https://www.jarl.org/English/4_Library/A-4-3_Contests/aadx_eng.html",
+      "quote": "From 00:00 UTC on the first Saturday in September to 24:00 UTC on the following day",
+      "read": "2026-12-31",
+      "published": ["2026-09-05 00:00 to 2026-09-07 00:00"]
+    },
+    {
+      "id": "arrl160",
+      "name": "ARRL 160-Meter Contest",
+      "short": "ARRL 160 m",
+      "sponsor": "ARRL",
+      "modes": ["CW"],
+      "bands": ["160m"],
+      "dates": {
+        "form": "nth_full", "month": 12, "n": 1,
+        "parts": [{ "start_day": -1, "start_hour_utc": 22, "duration_hours": 42 }]
+      },
+      "exchange": "US and Canada: signal report and ARRL/RAC section; other stations: signal report",
+      "url": "https://contests.arrl.org/ContestRules/160M-Rules.pdf",
+      "quote": "First full weekend in December. Begins 2200 UTC Friday and runs through 1559 UTC Sunday.",
+      "read": "2026-12-31",
+      "published": ["2026-12-04 22:00 to 2026-12-06 16:00"]
+    },
+    {
+      "id": "arrl_10ghz",
+      "name": "ARRL 10 GHz and Up Contest",
+      "short": "ARRL 10 GHz",
+      "sponsor": "ARRL",
+      "modes": ["CW", "PH", "DIG"],
+      "bands": ["3cm", "1.25cm"],
+      "dates": {
+        "form": "listed",
+        "overrides": {
+          "2026": [
+            "2026-08-15 09:00 to 2026-08-17 08:00",
+            "2026-09-19 09:00 to 2026-09-21 08:00"
+          ],
+          "2027": [
+            "2027-08-21 09:00 to 2027-08-23 08:00",
+            "2027-09-18 09:00 to 2027-09-20 08:00"
+          ],
+          "2028": [
+            "2028-08-19 09:00 to 2028-08-21 08:00",
+            "2028-09-16 09:00 to 2028-09-18 08:00"
+          ],
+          "2029": [
+            "2029-08-18 09:00 to 2029-08-20 08:00",
+            "2029-09-15 09:00 to 2029-09-17 08:00"
+          ],
+          "2030": [
+            "2030-08-17 09:00 to 2030-08-19 08:00",
+            "2030-09-21 09:00 to 2030-09-23 08:00"
+          ],
+          "2031": [
+            "2031-08-16 09:00 to 2031-08-18 08:00",
+            "2031-09-20 09:00 to 2031-09-22 08:00"
+          ]
+        }
+      },
+      "exchange": "Six-character grid; signal report optional",
+      "url": "https://www.arrl.org/10-ghz-up",
+      "quote": "Each contest weekend begins 0900 UTC Saturday and runs through 0759 UTC Monday.",
+      "read": "2026-12-31"
+    },
+    {
+      "id": "arrl_222",
+      "name": "ARRL 222 MHz and Up Distance Contest",
+      "short": "ARRL 222 Up",
+      "sponsor": "ARRL",
+      "modes": ["CW", "PH", "DIG"],
+      "bands": ["1.25m", "70cm", "33cm", "23cm", "13cm", "9cm", "6cm", "3cm", "1.25cm"],
+      "dates": {
+        "form": "nth_full", "month": 8, "n": 1,
+        "parts": [{ "start_hour_utc": 18, "duration_hours": 24 }]
+      },
+      "exchange": "Six-character grid; signal report optional",
+      "url": "https://www.arrl.org/222-mhz-and-up-distance-contest",
+      "quote": "Dates: The first full weekend of August.",
+      "read": "2026-12-31",
+      "published": [
+        "2026-08-01 18:00 to 2026-08-02 18:00",
+        "2027-08-07 18:00 to 2027-08-08 18:00",
+        "2028-08-05 18:00 to 2028-08-06 18:00",
+        "2029-08-04 18:00 to 2029-08-05 18:00",
+        "2030-08-03 18:00 to 2030-08-04 18:00",
+        "2031-08-02 18:00 to 2031-08-03 18:00"
+      ]
+    },
+    {
+      "id": "arrl_digital",
+      "name": "ARRL International Digital Contest",
+      "short": "ARRL Digital",
+      "sponsor": "ARRL",
+      "modes": ["DIG"],
+      "bands": ["160m", "80m", "40m", "20m", "15m", "10m", "6m"],
+      "dates": {
+        "form": "nth_full", "month": 6, "n": 1,
+        "parts": [{ "start_hour_utc": 18, "duration_hours": 30 }]
+      },
+      "exchange": "Four-character grid",
+      "url": "https://www.arrl.org/arrl-digital-contest",
+      "quote": "Dates: First full weekend of June",
+      "read": "2026-12-31",
+      "published": [
+        "2026-06-06 18:00 to 2026-06-08 00:00",
+        "2027-06-05 18:00 to 2027-06-07 00:00",
+        "2028-06-03 18:00 to 2028-06-05 00:00",
+        "2029-06-02 18:00 to 2029-06-04 00:00",
+        "2030-06-01 18:00 to 2030-06-03 00:00",
+        "2031-06-07 18:00 to 2031-06-09 00:00"
+      ]
+    },
+    {
+      "id": "arrl_eme",
+      "name": "ARRL International EME Contest",
+      "short": "ARRL EME",
+      "sponsor": "ARRL",
+      "modes": ["CW", "PH", "DIG"],
+      "bands": ["6m", "2m", "1.25m", "70cm", "33cm", "23cm", "13cm", "9cm", "6cm", "3cm", "1.25cm"],
+      "dates": {
+        "form": "listed",
+        "overrides": {
+          "2026": [
+            "2026-08-08 00:00 to 2026-08-10 00:00",
+            "2026-09-05 00:00 to 2026-09-07 00:00",
+            "2026-10-31 00:00 to 2026-11-02 00:00",
+            "2026-11-28 00:00 to 2026-11-30 00:00"
+          ],
+          "2027": [
+            "2027-08-28 00:00 to 2027-08-30 00:00",
+            "2027-09-25 00:00 to 2027-09-27 00:00",
+            "2027-10-23 00:00 to 2027-10-25 00:00",
+            "2027-11-13 00:00 to 2027-11-15 00:00"
+          ]
+        }
+      },
+      "exchange": "Four-character grid; first two weekends 2.3 GHz and up, last two 50 to 1296 MHz",
+      "url": "https://www.arrl.org/eme-contest",
+      "quote": "Weekends 3 and 4: 50 to 1296 MHz - October 23-24, 2027; November 13-14, 2027",
+      "read": "2026-12-31"
+    },
+    {
+      "id": "arrl_kids_day_jan",
+      "name": "ARRL Kids Day (January)",
+      "short": "Kids Day Jan",
+      "sponsor": "ARRL",
+      "modes": ["PH"],
+      "bands": ["80m", "40m", "20m", "17m", "15m", "12m", "10m"],
+      "dates": {
+        "form": "nth_weekday", "month": 1, "weekday": "sat", "n": 1,
+        "parts": [{ "start_hour_utc": 18, "duration_hours": 6 }],
+        "overrides": { "2028": ["2028-01-08 18:00 to 2028-01-09 00:00"] }
+      },
+      "exchange": "Name, age, location and favorite color",
+      "url": "https://www.arrl.org/kids-day",
+      "quote": "Generally the first Saturday in January, and the third Saturday in June",
+      "read": "2026-12-31",
+      "published": [
+        "2026-01-03 18:00 to 2026-01-04 00:00",
+        "2027-01-02 18:00 to 2027-01-03 00:00",
+        "2029-01-06 18:00 to 2029-01-07 00:00",
+        "2030-01-05 18:00 to 2030-01-06 00:00",
+        "2031-01-04 18:00 to 2031-01-05 00:00"
+      ]
+    },
+    {
+      "id": "arrl_kids_day_jun",
+      "name": "ARRL Kids Day (June)",
+      "short": "Kids Day Jun",
+      "sponsor": "ARRL",
+      "modes": ["PH"],
+      "bands": ["80m", "40m", "20m", "17m", "15m", "12m", "10m"],
+      "dates": {
+        "form": "nth_weekday", "month": 6, "weekday": "sat", "n": 3,
+        "parts": [{ "start_hour_utc": 18, "duration_hours": 6 }]
+      },
+      "exchange": "Name, age, location and favorite color",
+      "url": "https://www.arrl.org/kids-day",
+      "quote": "Generally the first Saturday in January, and the third Saturday in June",
+      "read": "2026-12-31",
+      "published": [
+        "2026-06-20 18:00 to 2026-06-21 00:00",
+        "2027-06-19 18:00 to 2027-06-20 00:00",
+        "2028-06-17 18:00 to 2028-06-18 00:00",
+        "2029-06-16 18:00 to 2029-06-17 00:00",
+        "2030-06-15 18:00 to 2030-06-16 00:00",
+        "2031-06-21 18:00 to 2031-06-22 00:00"
+      ]
+    },
+    {
+      "id": "arrl_rookie_cw",
+      "name": "ARRL Rookie Roundup (CW)",
+      "short": "Rookie CW",
+      "sponsor": "ARRL",
+      "modes": ["CW"],
+      "bands": ["80m", "40m", "20m", "15m", "10m"],
+      "dates": {
+        "form": "nth_full", "month": 12, "n": 3,
+        "parts": [{ "start_day": 1, "start_hour_utc": 18, "duration_hours": 6 }]
+      },
+      "exchange": "First name, two-digit year first licensed, and state, province, Mexican call area or DX",
+      "url": "https://www.arrl.org/rookie-roundup",
+      "quote": "Time period: The Sunday of the third full weekend of April, August and December from 1800 UTC through 2359 UTC.",
+      "read": "2026-12-31",
+      "published": [
+        "2026-12-20 18:00 to 2026-12-21 00:00",
+        "2027-12-19 18:00 to 2027-12-20 00:00",
+        "2028-12-17 18:00 to 2028-12-18 00:00",
+        "2029-12-16 18:00 to 2029-12-17 00:00",
+        "2030-12-22 18:00 to 2030-12-23 00:00",
+        "2031-12-21 18:00 to 2031-12-22 00:00"
+      ]
+    },
+    {
+      "id": "arrl_rookie_rtty",
+      "name": "ARRL Rookie Roundup (RTTY)",
+      "short": "Rookie RTTY",
+      "sponsor": "ARRL",
+      "modes": ["RTTY"],
+      "bands": ["80m", "40m", "20m", "15m", "10m"],
+      "dates": {
+        "form": "nth_full", "month": 8, "n": 3,
+        "parts": [{ "start_day": 1, "start_hour_utc": 18, "duration_hours": 6 }]
+      },
+      "exchange": "First name, two-digit year first licensed, and state, province, Mexican call area or DX",
+      "url": "https://www.arrl.org/rookie-roundup",
+      "quote": "Time period: The Sunday of the third full weekend of April, August and December from 1800 UTC through 2359 UTC.",
+      "read": "2026-12-31",
+      "published": [
+        "2026-08-16 18:00 to 2026-08-17 00:00",
+        "2027-08-22 18:00 to 2027-08-23 00:00",
+        "2028-08-20 18:00 to 2028-08-21 00:00",
+        "2029-08-19 18:00 to 2029-08-20 00:00",
+        "2030-08-18 18:00 to 2030-08-19 00:00",
+        "2031-08-17 18:00 to 2031-08-18 00:00"
+      ]
+    },
+    {
+      "id": "arrl_rookie_ssb",
+      "name": "ARRL Rookie Roundup (SSB)",
+      "short": "Rookie SSB",
+      "sponsor": "ARRL",
+      "modes": ["PH"],
+      "bands": ["80m", "40m", "20m", "15m", "10m"],
+      "dates": {
+        "form": "nth_full", "month": 4, "n": 3,
+        "parts": [{ "start_day": 1, "start_hour_utc": 18, "duration_hours": 6 }],
+        "overrides": {
+          "2028": ["2028-04-09 18:00 to 2028-04-10 00:00"],
+          "2030": ["2030-04-14 18:00 to 2030-04-15 00:00"]
+        }
+      },
+      "exchange": "First name, two-digit year first licensed, and state, province, Mexican call area or DX",
+      "url": "https://www.arrl.org/rookie-roundup",
+      "quote": "Time period: The Sunday of the third full weekend of April, August and December from 1800 UTC through 2359 UTC.",
+      "read": "2026-12-31",
+      "published": [
+        "2026-04-19 18:00 to 2026-04-20 00:00",
+        "2027-04-18 18:00 to 2027-04-19 00:00",
+        "2029-04-22 18:00 to 2029-04-23 00:00",
+        "2031-04-20 18:00 to 2031-04-21 00:00"
+      ]
+    },
+    {
       "id": "arrldx_cw",
       "name": "ARRL International DX Contest (CW)",
       "short": "ARRL DX CW",
@@ -16,6 +323,70 @@
       "quote": "CW: Third full weekend in February",
       "read": "2026-12-31",
       "published": ["2027-02-20 00:00 to 2027-02-22 00:00"]
+    },
+    {
+      "id": "arrldx_ssb",
+      "name": "ARRL International DX Contest (Phone)",
+      "short": "ARRL DX Phone",
+      "sponsor": "ARRL",
+      "modes": ["PH"],
+      "bands": ["160m", "80m", "40m", "20m", "15m", "10m"],
+      "dates": {
+        "form": "nth_full", "month": 3, "n": 1,
+        "parts": [{ "start_hour_utc": 0, "duration_hours": 48 }]
+      },
+      "exchange": "Signal report and state or province; Hawaii, Alaska and stations outside the US and Canada give their power",
+      "url": "https://contests.arrl.org/ContestRules/DX-Rules.pdf",
+      "quote": "Phone: First full weekend in March",
+      "read": "2026-12-31",
+      "published": ["2027-03-06 00:00 to 2027-03-08 00:00"]
+    },
+    {
+      "id": "bartg_rtty",
+      "name": "BARTG HF RTTY Contest",
+      "short": "BARTG RTTY",
+      "sponsor": "BARTG",
+      "modes": ["RTTY"],
+      "bands": ["80m", "40m", "20m", "15m", "10m"],
+      "dates": {
+        "form": "nth_full", "month": 3, "n": 3,
+        "parts": [{ "start_hour_utc": 2, "duration_hours": 48 }]
+      },
+      "exchange": "Signal report, serial number and the time in UTC",
+      "url": "https://bartg.org.uk/wp-content/uploads/2026/12/bartg-hf-rtty-rules-2027-v1.pdf",
+      "quote": "third full weekend of March from 0200 UTC on Saturday until 0159 UTC on the Monday",
+      "read": "2026-12-31",
+      "published": [
+        "2027-03-20 02:00 to 2027-03-22 02:00",
+        "2028-03-18 02:00 to 2028-03-20 02:00",
+        "2029-03-17 02:00 to 2029-03-19 02:00",
+        "2030-03-16 02:00 to 2030-03-18 02:00",
+        "2031-03-15 02:00 to 2031-03-17 02:00",
+        "2032-03-20 02:00 to 2032-03-22 02:00"
+      ]
+    },
+    {
+      "id": "cq160_cw",
+      "name": "CQ World-Wide 160-Meter Contest (CW)",
+      "short": "CQ 160 CW",
+      "sponsor": "CQ",
+      "modes": ["CW"],
+      "bands": ["160m"],
+      "dates": {
+        "form": "last_full", "month": 1,
+        "parts": [{ "start_day": -1, "start_hour_utc": 22, "duration_hours": 48 }]
+      },
+      "exchange": "Signal report and state or province; stations outside the US and Canada give their CQ zone",
+      "url": "https://cq160.com/",
+      "quote": "CW is always the last full weekend of January.",
+      "read": "2026-12-31",
+      "published": [
+        "2026-01-23 22:00 to 2026-01-25 22:00",
+        "2027-01-29 22:00 to 2027-01-31 22:00",
+        "2028-01-28 22:00 to 2028-01-30 22:00",
+        "2029-01-26 22:00 to 2029-01-28 22:00",
+        "2030-01-25 22:00 to 2030-01-27 22:00"
+      ]
     },
     {
       "id": "cq160_ssb",
@@ -63,6 +434,126 @@
       ]
     },
     {
+      "id": "cqvhf_digital",
+      "name": "CQ World-Wide VHF Contest (Digital)",
+      "short": "CQ VHF Digital",
+      "sponsor": "CQ",
+      "modes": ["DIG"],
+      "bands": ["6m", "2m"],
+      "dates": {
+        "form": "nth_full", "month": 7, "n": 3,
+        "parts": [{ "start_hour_utc": 14, "duration_hours": 24 }]
+      },
+      "exchange": "Four-character grid; no signal report needed",
+      "url": "https://cqww-vhf.com/",
+      "quote": "Digital mode contest is always the third weekend of July.",
+      "read": "2026-12-31",
+      "published": [
+        "2026-07-18 14:00 to 2026-07-19 14:00",
+        "2027-07-17 14:00 to 2027-07-18 14:00",
+        "2028-07-15 14:00 to 2028-07-16 14:00",
+        "2029-07-21 14:00 to 2029-07-22 14:00"
+      ]
+    },
+    {
+      "id": "cqwpx_rtty",
+      "name": "CQ World-Wide WPX Contest (RTTY)",
+      "short": "CQ WPX RTTY",
+      "sponsor": "CQ",
+      "modes": ["RTTY"],
+      "bands": ["80m", "40m", "20m", "15m", "10m"],
+      "dates": {
+        "form": "nth_full", "month": 2, "n": 2,
+        "parts": [{ "start_hour_utc": 0, "duration_hours": 48 }]
+      },
+      "exchange": "Signal report and serial number",
+      "url": "https://cqwpxrtty.com/",
+      "quote": "Contest is always second full weekend of February.",
+      "read": "2026-12-31",
+      "published": [
+        "2026-02-14 00:00 to 2026-02-16 00:00",
+        "2027-02-13 00:00 to 2027-02-15 00:00",
+        "2028-02-12 00:00 to 2028-02-14 00:00",
+        "2029-02-10 00:00 to 2029-02-12 00:00"
+      ]
+    },
+    {
+      "id": "csvhfs_spring_144",
+      "name": "Spring VHF Sprint, 144 MHz",
+      "short": "Spring 144 MHz",
+      "sponsor": "Central States VHF Society",
+      "modes": ["CW", "PH", "DIG"],
+      "bands": ["2m"],
+      "dates": {
+        "form": "listed",
+        "overrides": {
+          "2026": ["2026-04-13 23:00 to 2026-04-14 06:00"],
+          "2027": ["2027-04-12 23:00 to 2027-04-13 06:00"]
+        }
+      },
+      "exchange": "Four-character grid; operate at most four hours from first to last contact",
+      "url": "https://sites.google.com/site/springvhfupsprints/home/2027-information",
+      "quote": "144 MHz Monday April 12, 2027. 2300z (7pm EDT) to 0600z (11pm PDT)",
+      "read": "2026-12-31"
+    },
+    {
+      "id": "csvhfs_spring_222",
+      "name": "Spring VHF Sprint, 222 MHz",
+      "short": "Spring 222 MHz",
+      "sponsor": "Central States VHF Society",
+      "modes": ["CW", "PH", "DIG"],
+      "bands": ["1.25m"],
+      "dates": {
+        "form": "listed",
+        "overrides": {
+          "2026": ["2026-04-21 23:00 to 2026-04-22 06:00"],
+          "2027": ["2027-04-20 23:00 to 2027-04-21 06:00"]
+        }
+      },
+      "exchange": "Four-character grid; operate at most four hours from first to last contact",
+      "url": "https://sites.google.com/site/springvhfupsprints/home/2027-information",
+      "quote": "222 MHz Tuesday April 20, 2027. 2300z (7pm EDT) to 0600z (11pm PDT)",
+      "read": "2026-12-31"
+    },
+    {
+      "id": "csvhfs_spring_432",
+      "name": "Spring VHF Sprint, 432 MHz",
+      "short": "Spring 432 MHz",
+      "sponsor": "Central States VHF Society",
+      "modes": ["CW", "PH", "DIG"],
+      "bands": ["70cm"],
+      "dates": {
+        "form": "listed",
+        "overrides": {
+          "2026": ["2026-04-29 23:00 to 2026-04-30 06:00"],
+          "2027": ["2027-04-28 23:00 to 2027-04-29 06:00"]
+        }
+      },
+      "exchange": "Four-character grid; operate at most four hours from first to last contact",
+      "url": "https://sites.google.com/site/springvhfupsprints/home/2027-information",
+      "quote": "432 MHz Wednesday April 28, 2027. 2300z (7pm EDT) to 0600z (11pm PDT)",
+      "read": "2026-12-31"
+    },
+    {
+      "id": "csvhfs_spring_50",
+      "name": "Spring VHF Sprint, 50 MHz",
+      "short": "Spring 50 MHz",
+      "sponsor": "Central States VHF Society",
+      "modes": ["CW", "PH", "DIG"],
+      "bands": ["6m"],
+      "dates": {
+        "form": "listed",
+        "overrides": {
+          "2026": ["2026-05-09 23:00 to 2026-05-10 03:00"],
+          "2027": ["2027-05-08 23:00 to 2027-05-09 03:00"]
+        }
+      },
+      "exchange": "Four-character grid",
+      "url": "https://sites.google.com/site/springvhfupsprints/home/2027-information",
+      "quote": "50 MHz Saturday May 8, 2027. 2300z through Sunday",
+      "read": "2026-12-31"
+    },
+    {
       "id": "cwt",
       "name": "CWops Test",
       "short": "CWT",
@@ -90,6 +581,348 @@
       ]
     },
     {
+      "id": "fists_search_sprints",
+      "name": "FISTS G3ZQS Search Sprints",
+      "short": "FISTS Sprints",
+      "sponsor": "FISTS CW Club",
+      "modes": ["CW"],
+      "bands": ["160m", "80m", "40m", "20m", "15m", "10m", "2m"],
+      "dates": {
+        "form": "listed",
+        "overrides": {
+          "2027": [
+            "2027-02-03 06:00 to 2027-02-03 09:00",
+            "2027-04-04 09:00 to 2027-04-04 12:00",
+            "2027-06-05 12:00 to 2027-06-05 15:00",
+            "2027-08-06 15:00 to 2027-08-06 18:00",
+            "2027-10-07 18:00 to 2027-10-07 21:00",
+            "2027-12-08 21:00 to 2027-12-09 00:00"
+          ]
+        }
+      },
+      "exchange": "None required; one letter of each callsign counts toward a phrase",
+      "url": "https://fists.co.uk/activitiescalendar.html",
+      "quote": "G3ZQS Search Sprints 2027 06:00-08:59 Wednesday 3rd February UTC.",
+      "read": "2026-12-31"
+    },
+    {
+      "id": "ft_challenge",
+      "name": "International FT Challenge",
+      "short": "FT Challenge",
+      "sponsor": "rttycontesting.com",
+      "modes": ["DIG"],
+      "bands": ["80m", "40m", "20m", "15m", "10m"],
+      "dates": {
+        "form": "nth_full", "month": 12, "n": 1,
+        "parts": [{ "start_hour_utc": 18, "duration_hours": 30 }]
+      },
+      "exchange": "Four-character grid and the measured signal report",
+      "url": "https://www.rttycontesting.com/ft-challenge/rules/",
+      "quote": "First full weekend of December. Begins 1800 UTC Saturday, ends 2359 UTC Sunday (December 5-6, 2026).",
+      "read": "2026-12-31",
+      "published": ["2026-12-05 18:00 to 2026-12-07 00:00"]
+    },
+    {
+      "id": "iaru_hf",
+      "name": "IARU HF World Championship",
+      "short": "IARU HF",
+      "sponsor": "IARU",
+      "modes": ["CW", "PH"],
+      "bands": ["160m", "80m", "40m", "20m", "15m", "10m"],
+      "dates": {
+        "form": "nth_full", "month": 7, "n": 2,
+        "parts": [{ "start_hour_utc": 12, "duration_hours": 24 }]
+      },
+      "exchange": "Signal report and ITU zone; headquarters stations send the short name of their society",
+      "url": "https://contests.arrl.org/ContestRules/IARU-HF-Rules.pdf",
+      "quote": "Second full weekend in July",
+      "read": "2026-12-31",
+      "published": ["2027-07-10 12:00 to 2027-07-11 12:00"]
+    },
+    {
+      "id": "icwc_mst",
+      "name": "ICWC Medium Speed Test",
+      "short": "MST",
+      "sponsor": "International CW Council",
+      "modes": ["CW"],
+      "bands": ["160m", "80m", "40m", "20m", "15m", "10m"],
+      "dates": {
+        "form": "weekly", "weekday": "mon",
+        "parts": [
+          { "start_hour_utc": 13, "duration_hours": 1 },
+          { "start_hour_utc": 19, "duration_hours": 1 },
+          { "start_day": 1, "start_hour_utc": 3, "duration_hours": 1 }
+        ]
+      },
+      "exchange": "Name and serial number",
+      "url": "https://internationalcwcouncil.org/mst-contest/",
+      "quote": "Every Monday: 1300-1400Z and 1900-2000Z Every Tuesday: 0300-0400Z",
+      "read": "2026-12-31"
+    },
+    {
+      "id": "jidx_cw",
+      "name": "Japan International DX Contest (CW)",
+      "short": "JIDX CW",
+      "sponsor": "JIDX",
+      "modes": ["CW"],
+      "bands": ["160m", "80m", "40m", "20m", "15m", "10m"],
+      "dates": {
+        "form": "nth_full", "month": 4, "n": 2,
+        "parts": [{ "start_hour_utc": 7, "duration_hours": 30 }]
+      },
+      "exchange": "Signal report and CQ zone; stations in Japan send their prefecture number",
+      "url": "https://www.jidx.org/jidxrule-e.html",
+      "quote": "CW Start Sat. 0700 -Sun. 1300UTC 2nd full weekend of April",
+      "read": "2026-12-31",
+      "published": [
+        "2026-04-11 07:00 to 2026-04-12 13:00",
+        "2027-04-10 07:00 to 2027-04-11 13:00",
+        "2028-04-08 07:00 to 2028-04-09 13:00"
+      ]
+    },
+    {
+      "id": "jidx_ssb",
+      "name": "Japan International DX Contest (Phone)",
+      "short": "JIDX Phone",
+      "sponsor": "JIDX",
+      "modes": ["PH"],
+      "bands": ["160m", "80m", "40m", "20m", "15m", "10m"],
+      "dates": {
+        "form": "nth_full", "month": 11, "n": 2,
+        "parts": [{ "start_hour_utc": 7, "duration_hours": 30 }]
+      },
+      "exchange": "Signal report and CQ zone; stations in Japan send their prefecture number",
+      "url": "https://www.jidx.org/jidxrule-e.html",
+      "quote": "PH Start Sat. 0700 -Sun. 1300UTC 2nd full weekend of November",
+      "read": "2026-12-31",
+      "published": [
+        "2026-11-14 07:00 to 2026-11-15 13:00",
+        "2027-11-13 07:00 to 2027-11-14 13:00",
+        "2028-11-11 07:00 to 2028-11-12 13:00"
+      ]
+    },
+    {
+      "id": "k1usn_sst",
+      "name": "K1USN Slow Speed Test",
+      "short": "SST",
+      "sponsor": "K1USN Radio Club",
+      "modes": ["CW"],
+      "bands": ["160m", "80m", "40m", "20m", "15m", "10m"],
+      "dates": {
+        "form": "weekly", "weekday": "mon",
+        "parts": [
+          { "start_hour_utc": 0, "duration_hours": 1 },
+          { "start_day": 4, "start_hour_utc": 20, "duration_hours": 1 }
+        ]
+      },
+      "exchange": "Name and state or province; other stations send name and DX",
+      "url": "https://www.k1usn.com/sst_rules.html",
+      "quote": "Every Monday from 0000 UTC to 0100 UTC and every Friday from 2000 to 2100 UTC",
+      "read": "2026-12-31"
+    },
+    {
+      "id": "kingofspain_cw",
+      "name": "His Majesty The King of Spain Contest (CW)",
+      "short": "King of Spain CW",
+      "sponsor": "URE",
+      "modes": ["CW"],
+      "bands": ["160m", "80m", "40m", "20m", "15m", "10m"],
+      "dates": {
+        "form": "nth_full", "month": 5, "n": 3,
+        "parts": [{ "start_hour_utc": 12, "duration_hours": 24 }]
+      },
+      "exchange": "Signal report and serial number; Spanish stations send their province",
+      "url": "https://concursos.ure.es/en/s-m-el-rey-de-espana-cw/bases/",
+      "quote": "CW: 3rd full weekend of May, from 1200 UTC Saturday till 1159 UTC Sunday (May 16th and 17th, 2026).",
+      "read": "2026-12-31",
+      "published": ["2026-05-16 12:00 to 2026-05-17 12:00"]
+    },
+    {
+      "id": "kingofspain_ssb",
+      "name": "His Majesty The King of Spain Contest (SSB)",
+      "short": "King of Spain SSB",
+      "sponsor": "URE",
+      "modes": ["PH"],
+      "bands": ["160m", "80m", "40m", "20m", "15m", "10m"],
+      "dates": {
+        "form": "nth_full", "month": 6, "n": 4,
+        "parts": [{ "start_hour_utc": 12, "duration_hours": 24 }]
+      },
+      "exchange": "Signal report and serial number; Spanish stations send their province",
+      "url": "https://concursos.ure.es/en/s-m-el-rey-de-espana-ssb/bases/",
+      "quote": "SSB: 4rd full weekend of June, from 1200 UTC Saturday till 1159 UTC Sunday (June 27th and 28th, 2026).",
+      "read": "2026-12-31",
+      "published": ["2026-06-27 12:00 to 2026-06-28 12:00"]
+    },
+    {
+      "id": "naqp_cw_aug",
+      "name": "North American QSO Party (CW, August)",
+      "short": "NAQP CW Aug",
+      "sponsor": "NCJ",
+      "modes": ["CW"],
+      "bands": ["160m", "80m", "40m", "20m", "15m", "10m"],
+      "dates": {
+        "form": "nth_full", "month": 8, "n": 1,
+        "parts": [{ "start_hour_utc": 18, "duration_hours": 12 }]
+      },
+      "exchange": "Name and state, province or country; stations outside North America send the name only",
+      "url": "https://ncjweb.com/NAQP-Rules.pdf",
+      "quote": "18:00 UTC Aug 7 to 05:59 UTC Aug 8 ... 1st full weekend August",
+      "read": "2026-12-31",
+      "published": ["2027-08-07 18:00 to 2027-08-08 06:00"]
+    },
+    {
+      "id": "naqp_cw_jan",
+      "name": "North American QSO Party (CW, January)",
+      "short": "NAQP CW Jan",
+      "sponsor": "NCJ",
+      "modes": ["CW"],
+      "bands": ["160m", "80m", "40m", "20m", "15m", "10m"],
+      "dates": {
+        "form": "nth_full", "month": 1, "n": 2,
+        "parts": [{ "start_hour_utc": 18, "duration_hours": 12 }]
+      },
+      "exchange": "Name and state, province or country; stations outside North America send the name only",
+      "url": "https://ncjweb.com/NAQP-Rules.pdf",
+      "quote": "18:00 UTC Jan 9 to 05:59 UTC Jan 10 ... 2nd full weekend January",
+      "read": "2026-12-31",
+      "published": ["2027-01-09 18:00 to 2027-01-10 06:00"]
+    },
+    {
+      "id": "naqp_rtty_feb",
+      "name": "North American QSO Party (RTTY, February)",
+      "short": "NAQP RTTY Feb",
+      "sponsor": "NCJ",
+      "modes": ["RTTY"],
+      "bands": ["80m", "40m", "20m", "15m", "10m"],
+      "dates": {
+        "form": "last_weekday", "month": 2, "weekday": "sat",
+        "parts": [{ "start_hour_utc": 18, "duration_hours": 12 }]
+      },
+      "exchange": "Name and state, province or country; stations outside North America send the name only",
+      "url": "https://ncjweb.com/NAQP-Rules.pdf",
+      "quote": "18:00 UTC Feb 27 to 05:59 UTC Feb 28 ... Starts last Saturday in February",
+      "read": "2026-12-31",
+      "published": ["2027-02-27 18:00 to 2027-02-28 06:00"]
+    },
+    {
+      "id": "naqp_rtty_jul",
+      "name": "North American QSO Party (RTTY, July)",
+      "short": "NAQP RTTY Jul",
+      "sponsor": "NCJ",
+      "modes": ["RTTY"],
+      "bands": ["80m", "40m", "20m", "15m", "10m"],
+      "dates": {
+        "form": "nth_full", "month": 7, "n": 3,
+        "parts": [{ "start_hour_utc": 18, "duration_hours": 12 }]
+      },
+      "exchange": "Name and state, province or country; stations outside North America send the name only",
+      "url": "https://ncjweb.com/NAQP-Rules.pdf",
+      "quote": "18:00 UTC Jul 17 to 05:59 UTC Jul 18 ... 3rd full weekend July",
+      "read": "2026-12-31",
+      "published": ["2027-07-17 18:00 to 2027-07-18 06:00"]
+    },
+    {
+      "id": "naqp_ssb_aug",
+      "name": "North American QSO Party (SSB, August)",
+      "short": "NAQP SSB Aug",
+      "sponsor": "NCJ",
+      "modes": ["PH"],
+      "bands": ["160m", "80m", "40m", "20m", "15m", "10m"],
+      "dates": {
+        "form": "nth_full", "month": 8, "n": 3,
+        "parts": [{ "start_hour_utc": 18, "duration_hours": 12 }]
+      },
+      "exchange": "Name and state, province or country; stations outside North America send the name only",
+      "url": "https://ncjweb.com/NAQP-Rules.pdf",
+      "quote": "18:00 UTC Aug 21 to 05:59 UTC Aug 22 ... 3rd full weekend August",
+      "read": "2026-12-31",
+      "published": ["2027-08-21 18:00 to 2027-08-22 06:00"]
+    },
+    {
+      "id": "naqp_ssb_jan",
+      "name": "North American QSO Party (SSB, January)",
+      "short": "NAQP SSB Jan",
+      "sponsor": "NCJ",
+      "modes": ["PH"],
+      "bands": ["160m", "80m", "40m", "20m", "15m", "10m"],
+      "dates": {
+        "form": "nth_full", "month": 1, "n": 3,
+        "parts": [{ "start_hour_utc": 18, "duration_hours": 12 }]
+      },
+      "exchange": "Name and state, province or country; stations outside North America send the name only",
+      "url": "https://ncjweb.com/NAQP-Rules.pdf",
+      "quote": "18:00 UTC Jan 16 to 05:59 UTC Jan 17 ... 3rd full weekend January",
+      "read": "2026-12-31",
+      "published": ["2027-01-16 18:00 to 2027-01-17 06:00"]
+    },
+    {
+      "id": "nasprint_cw",
+      "name": "North American Sprint (CW)",
+      "short": "NA Sprint CW",
+      "sponsor": "NCJ",
+      "modes": ["CW"],
+      "bands": ["80m", "40m", "20m"],
+      "dates": {
+        "form": "listed",
+        "overrides": {
+          "2027": [
+            "2027-02-07 00:00 to 2027-02-07 04:00",
+            "2027-09-12 00:00 to 2027-09-12 04:00"
+          ]
+        }
+      },
+      "exchange": "Both call signs, serial number, name and state, province or country (DX is enough outside North America)",
+      "url": "https://ncjweb.com/Sprint-Rules.pdf",
+      "quote": "CW: 0000 until 0359 UTC, February 7, 2027",
+      "read": "2026-12-31"
+    },
+    {
+      "id": "nasprint_rtty",
+      "name": "North American Sprint (RTTY)",
+      "short": "NA Sprint RTTY",
+      "sponsor": "NCJ",
+      "modes": ["RTTY"],
+      "bands": ["80m", "40m", "20m"],
+      "dates": {
+        "form": "listed",
+        "overrides": {
+          "2027": [
+            "2027-03-14 00:00 to 2027-03-14 04:00",
+            "2027-09-19 00:00 to 2027-09-19 04:00"
+          ]
+        }
+      },
+      "exchange": "Both call signs, serial number, name and state, province or country (DX is enough outside North America)",
+      "url": "https://ncjweb.com/Sprint-Rules.pdf",
+      "quote": "RTTY: 0000 until 0359 UTC, March 14, 2027",
+      "read": "2026-12-31"
+    },
+    {
+      "id": "nccc_ns",
+      "name": "NCCC Sprint (CW)",
+      "short": "NCCC NS",
+      "sponsor": "Northern California Contest Club",
+      "modes": ["CW"],
+      "bands": ["160m", "80m", "40m", "20m", "15m"],
+      "dates": {
+        "form": "weekly", "weekday": "fri",
+        "parts": [{ "start_hour_utc": 2, "start_minute": 30, "duration_minutes": 30 }]
+      },
+      "exchange": "Serial number, name and state, province or country",
+      "url": "https://www.ncccsprint.com/rules.html",
+      "quote": "0230-0300 UTC Fridays (Thursday evening NA time, DST ignored)",
+      "read": "2026-12-31",
+      "published": [
+        "2026-08-07 02:30 to 2026-08-07 03:00",
+        "2026-08-14 02:30 to 2026-08-14 03:00",
+        "2026-08-21 02:30 to 2026-08-21 03:00",
+        "2026-08-28 02:30 to 2026-08-28 03:00",
+        "2026-09-04 02:30 to 2026-09-04 03:00",
+        "2026-09-11 02:30 to 2026-09-11 03:00"
+      ]
+    },
+    {
       "id": "neqp",
       "name": "New England QSO Party",
       "short": "NEQP",
@@ -112,6 +945,417 @@
         "2026-05-03 13:00 to 2026-05-04 00:00",
         "2027-05-01 20:00 to 2027-05-02 05:00",
         "2027-05-02 13:00 to 2027-05-03 00:00"
+      ]
+    },
+    {
+      "id": "ocdx_cw",
+      "name": "Oceania DX Contest (CW)",
+      "short": "Oceania DX CW",
+      "sponsor": "OCDX",
+      "modes": ["CW"],
+      "bands": ["160m", "80m", "40m", "20m", "15m", "10m"],
+      "dates": {
+        "form": "listed",
+        "overrides": {
+          "2026": ["2026-10-10 06:00 to 2026-10-11 06:00"],
+          "2027": ["2027-10-09 06:00 to 2027-10-10 06:00"]
+        }
+      },
+      "exchange": "Signal report and serial number",
+      "url": "https://www.oceaniadxcontest.com/",
+      "quote": "CW - 9th Oct 2027 0600z",
+      "read": "2026-12-31"
+    },
+    {
+      "id": "ocdx_ssb",
+      "name": "Oceania DX Contest (Phone)",
+      "short": "Oceania DX Phone",
+      "sponsor": "OCDX",
+      "modes": ["PH"],
+      "bands": ["160m", "80m", "40m", "20m", "15m", "10m"],
+      "dates": {
+        "form": "listed",
+        "overrides": {
+          "2026": ["2026-10-03 06:00 to 2026-10-04 06:00"],
+          "2027": ["2027-10-02 06:00 to 2027-10-03 06:00"]
+        }
+      },
+      "exchange": "Signal report and serial number",
+      "url": "https://www.oceaniadxcontest.com/",
+      "quote": "SSB - 2nd Oct 2027 0600z",
+      "read": "2026-12-31"
+    },
+    {
+      "id": "okom_cw",
+      "name": "OK-OM DX Contest (CW)",
+      "short": "OK-OM DX CW",
+      "sponsor": "CRK",
+      "modes": ["CW"],
+      "bands": ["160m", "80m", "40m", "20m", "15m", "10m"],
+      "dates": {
+        "form": "nth_full", "month": 11, "n": 2,
+        "parts": [{ "start_hour_utc": 12, "duration_hours": 24 }]
+      },
+      "exchange": "Signal report and serial number; Czech and Slovak stations send their county code",
+      "url": "https://okomdx.crk.cz/index.php?page=CW-rules-english",
+      "quote": "Second (full) weekend in November, i.e. 1200 UTC 14th November - 1159 UTC 15th November 2026.",
+      "read": "2026-12-31",
+      "published": ["2026-11-14 12:00 to 2026-11-15 12:00"]
+    },
+    {
+      "id": "okom_ssb",
+      "name": "OK-OM DX Contest (SSB)",
+      "short": "OK-OM DX SSB",
+      "sponsor": "CRK",
+      "modes": ["PH"],
+      "bands": ["160m", "80m", "40m", "20m", "15m", "10m"],
+      "dates": {
+        "form": "nth_full", "month": 4, "n": 2,
+        "parts": [{ "start_hour_utc": 12, "duration_hours": 24 }]
+      },
+      "exchange": "Signal report and serial number; Czech and Slovak stations send their county code",
+      "url": "https://okomdx.crk.cz/index.php?page=SSB-rules-english",
+      "quote": "second weekend in April, i.e. 1200 UTC 11 April - 1159 UTC 12 April 2026",
+      "read": "2026-12-31",
+      "published": ["2026-04-11 12:00 to 2026-04-12 12:00"]
+    },
+    {
+      "id": "qrparci_fall",
+      "name": "QRP ARCI Fall QSO Party",
+      "short": "QRP ARCI Fall",
+      "sponsor": "QRP ARCI",
+      "modes": ["CW"],
+      "bands": ["160m", "80m", "40m", "20m", "15m", "10m"],
+      "dates": {
+        "form": "nth_weekday", "month": 10, "weekday": "sat", "n": 2,
+        "parts": [{ "start_hour_utc": 0, "duration_hours": 24 }]
+      },
+      "exchange": "Signal report, state, province or country, and QRP ARCI number; non-members send their power",
+      "url": "https://qrparci.org/fall-qso-party/",
+      "quote": "Always the 2nd Saturday in October",
+      "read": "2026-12-31",
+      "published": ["2026-10-10 00:00 to 2026-10-11 00:00"]
+    },
+    {
+      "id": "qrparci_spring",
+      "name": "QRP ARCI Spring QSO Party",
+      "short": "QRP ARCI Spring",
+      "sponsor": "QRP ARCI",
+      "modes": ["CW"],
+      "bands": ["160m", "80m", "40m", "20m", "15m", "10m"],
+      "dates": {
+        "form": "nth_weekday", "month": 4, "weekday": "sat", "n": 2,
+        "parts": [{ "start_hour_utc": 0, "duration_hours": 6 }]
+      },
+      "exchange": "Signal report, state, province or country, and QRP ARCI number; non-members send their power",
+      "url": "https://qrparci.org/spring-qso-party/",
+      "quote": "Always 2nd Saturday of April",
+      "read": "2026-12-31",
+      "published": ["2025-04-12 00:00 to 2025-04-12 06:00"]
+    },
+    {
+      "id": "rdxc",
+      "name": "Russian DX Contest",
+      "short": "RDXC",
+      "sponsor": "SRR",
+      "modes": ["CW", "PH"],
+      "bands": ["160m", "80m", "40m", "20m", "15m", "10m"],
+      "dates": {
+        "form": "listed",
+        "overrides": { "2027": ["2027-03-20 12:00 to 2027-03-21 12:00"] }
+      },
+      "exchange": "Signal report and serial number; Russian stations send their oblast code",
+      "url": "https://www.rdxc.org/rules_eng",
+      "quote": "1200 UTC 20 March till 1159 UTC 21 March 2027",
+      "read": "2026-12-31"
+    },
+    {
+      "id": "rsgb_2m_ukac",
+      "name": "RSGB 144 MHz UK Activity Contest",
+      "short": "UKAC 2 m",
+      "sponsor": "RSGB",
+      "modes": ["CW", "PH", "DIG"],
+      "bands": ["2m"],
+      "dates": {
+        "form": "listed",
+        "overrides": {
+          "2027": [
+            "2027-01-05 20:00 to 2027-01-05 22:30",
+            "2027-02-02 20:00 to 2027-02-02 22:30",
+            "2027-03-02 20:00 to 2027-03-02 22:30",
+            "2027-04-06 19:00 to 2027-04-06 21:30",
+            "2027-05-04 19:00 to 2027-05-04 21:30",
+            "2027-06-01 19:00 to 2027-06-01 21:30",
+            "2027-07-06 19:00 to 2027-07-06 21:30",
+            "2027-08-03 19:00 to 2027-08-03 21:30",
+            "2027-09-07 19:00 to 2027-09-07 21:30",
+            "2027-10-05 19:00 to 2027-10-05 21:30",
+            "2027-11-02 20:00 to 2027-11-02 22:30",
+            "2027-12-07 20:00 to 2027-12-07 22:30"
+          ]
+        }
+      },
+      "exchange": "Signal report, serial number and six-character grid",
+      "url": "https://www.rsgbcc.org/cgi-bin/contest_rules.pl?year=2027&contest=2mukac",
+      "quote": "They take place on Tuesdays from 2000-2230 local time with 144 MHz on the 1st Tuesday of the month",
+      "read": "2026-12-31"
+    },
+    {
+      "id": "rsgb_iota",
+      "name": "RSGB IOTA Contest",
+      "short": "IOTA",
+      "sponsor": "RSGB",
+      "modes": ["CW", "PH"],
+      "bands": ["80m", "40m", "20m", "15m", "10m"],
+      "dates": {
+        "form": "listed",
+        "overrides": { "2027": ["2027-07-24 12:00 to 2027-07-25 12:00"] }
+      },
+      "exchange": "Signal report and serial number; island stations send their IOTA reference in place of the number",
+      "url": "https://www.rsgbcc.org/hf/rules/2027/riota.shtml",
+      "quote": "Saturday 24 - Sunday 25 July 2027",
+      "read": "2026-12-31"
+    },
+    {
+      "id": "sac_cw",
+      "name": "Scandinavian Activity Contest (CW)",
+      "short": "SAC CW",
+      "sponsor": "NRAU",
+      "modes": ["CW"],
+      "bands": ["80m", "40m", "20m", "15m", "10m"],
+      "dates": {
+        "form": "nth_full", "month": 9, "n": 3,
+        "parts": [{ "start_hour_utc": 12, "duration_hours": 24 }]
+      },
+      "exchange": "Signal report and serial number",
+      "url": "https://www.sactest.net/blog/scandinavian-activity-contest-2026-rules/",
+      "quote": "CW: 19-20 September 2026 (3rd full weekend of September each year)",
+      "read": "2026-12-31",
+      "published": ["2026-09-19 12:00 to 2026-09-20 12:00"]
+    },
+    {
+      "id": "sac_ssb",
+      "name": "Scandinavian Activity Contest (SSB)",
+      "short": "SAC SSB",
+      "sponsor": "NRAU",
+      "modes": ["PH"],
+      "bands": ["80m", "40m", "20m", "15m", "10m"],
+      "dates": {
+        "form": "nth_full", "month": 10, "n": 2,
+        "parts": [{ "start_hour_utc": 12, "duration_hours": 24 }]
+      },
+      "exchange": "Signal report and serial number",
+      "url": "https://www.sactest.net/blog/scandinavian-activity-contest-2026-rules/",
+      "quote": "SSB: 10-11 October 2026 (2nd full weekend of October each year)",
+      "read": "2026-12-31",
+      "published": ["2026-10-10 12:00 to 2026-10-11 12:00"]
+    },
+    {
+      "id": "skcc_sks",
+      "name": "SKCC Straight Key Sprint",
+      "short": "SKCC Sprint",
+      "sponsor": "Straight Key Century Club",
+      "modes": ["CW"],
+      "bands": ["160m", "80m", "40m", "20m", "15m", "10m", "6m"],
+      "dates": {
+        "form": "nth_weekday", "every_month": true, "weekday": "wed", "n": 4,
+        "parts": [{ "start_hour_utc": 0, "duration_hours": 2 }]
+      },
+      "exchange": "Signal report, state, province or country, name and SKCC number; non-members send NONE for the number",
+      "url": "https://www.skccgroup.com/operating_activities/weekday_sprint/",
+      "quote": "The two-hour Straight Key Sprint (SKS) occurs on the fourth Wednesday of each month starting at 0000 UTC.",
+      "read": "2026-12-31",
+      "published": [
+        "2026-01-28 00:00 to 2026-01-28 02:00",
+        "2026-02-25 00:00 to 2026-02-25 02:00",
+        "2026-03-25 00:00 to 2026-03-25 02:00",
+        "2026-04-22 00:00 to 2026-04-22 02:00",
+        "2026-05-27 00:00 to 2026-05-27 02:00",
+        "2026-06-24 00:00 to 2026-06-24 02:00",
+        "2026-07-22 00:00 to 2026-07-22 02:00",
+        "2026-08-26 00:00 to 2026-08-26 02:00",
+        "2026-09-23 00:00 to 2026-09-23 02:00",
+        "2026-10-28 00:00 to 2026-10-28 02:00",
+        "2026-11-25 00:00 to 2026-11-25 02:00",
+        "2026-12-23 00:00 to 2026-12-23 02:00",
+        "2027-01-27 00:00 to 2027-01-27 02:00"
+      ]
+    },
+    {
+      "id": "skcc_wes",
+      "name": "SKCC Weekend Sprintathon",
+      "short": "SKCC WES",
+      "sponsor": "Straight Key Century Club",
+      "modes": ["CW"],
+      "bands": ["160m", "80m", "40m", "20m", "15m", "10m", "6m"],
+      "dates": {
+        "form": "nth_weekday", "every_month": true, "weekday": "sat", "n": 2,
+        "parts": [{ "start_hour_utc": 12, "duration_hours": 36 }]
+      },
+      "exchange": "Signal report, state, province or country, name and SKCC number; non-members send none for the number",
+      "url": "https://www.skccgroup.com/operating_activities/weekend_sprintathon/",
+      "quote": "The event starts at 1200 UTC on the 2nd Saturday of each month and ends at 2359 UTC on Sunday.",
+      "read": "2026-12-31",
+      "published": [
+        "2026-01-10 12:00 to 2026-01-12 00:00",
+        "2026-02-14 12:00 to 2026-02-16 00:00",
+        "2026-03-14 12:00 to 2026-03-16 00:00",
+        "2026-04-11 12:00 to 2026-04-13 00:00",
+        "2026-05-09 12:00 to 2026-05-11 00:00",
+        "2026-06-13 12:00 to 2026-06-15 00:00",
+        "2026-07-11 12:00 to 2026-07-13 00:00",
+        "2026-08-08 12:00 to 2026-08-10 00:00",
+        "2026-09-12 12:00 to 2026-09-14 00:00",
+        "2026-10-10 12:00 to 2026-10-12 00:00",
+        "2026-11-14 12:00 to 2026-11-16 00:00",
+        "2026-12-12 12:00 to 2026-12-14 00:00"
+      ]
+    },
+    {
+      "id": "spdx",
+      "name": "SP DX Contest",
+      "short": "SP DX",
+      "sponsor": "PZK",
+      "modes": ["CW", "PH"],
+      "bands": ["160m", "80m", "40m", "20m", "15m", "10m"],
+      "dates": {
+        "form": "nth_full", "month": 4, "n": 1,
+        "parts": [{ "start_hour_utc": 15, "duration_hours": 24 }]
+      },
+      "exchange": "Signal report and serial number; Polish stations send the letter of their province",
+      "url": "https://spdxcontest.pzk.org.pl/2026/rules.php",
+      "quote": "The first full weekend of April from 04.04.2026 15:00:00 UTC (Saturday) to 05.04.2026 14:59:59 (Sunday).",
+      "read": "2026-12-31",
+      "published": ["2026-04-04 15:00 to 2026-04-05 15:00"]
+    },
+    {
+      "id": "stew_perry",
+      "name": "Stew Perry Topband Distance Challenge",
+      "short": "Stew Perry",
+      "sponsor": "Boring ARC",
+      "modes": ["CW"],
+      "bands": ["160m"],
+      "dates": {
+        "form": "listed",
+        "overrides": {
+          "2026": [
+            "2026-03-14 15:00 to 2026-03-15 15:00",
+            "2026-06-20 15:00 to 2026-06-21 15:00",
+            "2026-10-17 15:00 to 2026-10-18 15:00",
+            "2026-12-26 15:00 to 2026-12-27 15:00"
+          ]
+        }
+      },
+      "exchange": "Four-character grid; signal report optional",
+      "url": "https://www.kkn.net/stew/stew_rules.html",
+      "quote": "2026 Dates: March 14, June 20, October 17 and December 26",
+      "read": "2026-12-31"
+    },
+    {
+      "id": "tenten_sprint",
+      "name": "10-10 Sprint",
+      "short": "10-10 Sprint",
+      "sponsor": "10-10 International",
+      "modes": ["CW", "PH", "RTTY", "DIG"],
+      "bands": ["10m"],
+      "dates": {
+        "form": "date", "month": 10, "day": 10,
+        "parts": [{ "start_hour_utc": 0, "start_minute": 1, "duration_hours": 23, "duration_minutes": 59 }]
+      },
+      "exchange": "Name, 10-10 number and state, province or country; non-members have no number",
+      "url": "https://www.ten-ten.org/qso-party-rules/",
+      "quote": "Sprint – a 24 hour event held on October 10th (10-10) – 0001 UTC through 2359 UTC.",
+      "read": "2026-12-31",
+      "published": ["2027-10-10 00:01 to 2027-10-11 00:00"]
+    },
+    {
+      "id": "tenten_summer_ph",
+      "name": "10-10 Summer Phone QSO Party",
+      "short": "10-10 Summer",
+      "sponsor": "10-10 International",
+      "modes": ["PH"],
+      "bands": ["10m"],
+      "dates": {
+        "form": "nth_full", "month": 8, "n": 1,
+        "parts": [{ "start_hour_utc": 0, "start_minute": 1, "duration_hours": 47, "duration_minutes": 59 }]
+      },
+      "exchange": "Name, 10-10 number and state, province or country; non-members have no number",
+      "url": "https://www.ten-ten.org/qso-party-rules/",
+      "quote": "Summer Phone – held on the first full weekend in August – 0001 UTC Saturday through 2359 UTC Sunday.",
+      "read": "2026-12-31",
+      "published": ["2027-08-07 00:01 to 2027-08-09 00:00"]
+    },
+    {
+      "id": "tenten_winter_ph",
+      "name": "10-10 Winter Phone QSO Party",
+      "short": "10-10 Winter",
+      "sponsor": "10-10 International",
+      "modes": ["PH"],
+      "bands": ["10m"],
+      "dates": {
+        "form": "nth_full", "month": 2, "n": 1,
+        "parts": [{ "start_hour_utc": 0, "start_minute": 1, "duration_hours": 47, "duration_minutes": 59 }]
+      },
+      "exchange": "Name, 10-10 number and state, province or country; non-members have no number",
+      "url": "https://www.ten-ten.org/qso-party-rules/",
+      "quote": "Winter Phone – held on the first full weekend in February – 0001 UTC Saturday through 2359 UTC Sunday.",
+      "read": "2026-12-31",
+      "published": ["2027-02-06 00:01 to 2027-02-08 00:00"]
+    },
+    {
+      "id": "ubadx_cw",
+      "name": "UBA DX Contest (CW)",
+      "short": "UBA DX CW",
+      "sponsor": "UBA",
+      "modes": ["CW"],
+      "bands": ["80m", "40m", "20m", "15m", "10m"],
+      "dates": {
+        "form": "last_weekday", "month": 2, "weekday": "sat",
+        "parts": [{ "start_hour_utc": 13, "duration_hours": 24 }]
+      },
+      "exchange": "Signal report and serial number; Belgian stations add their UBA section",
+      "url": "https://www.uba.be/en/hf/contest-rules/uba-dx-contest",
+      "quote": "starts every year on the last Saturday of February",
+      "read": "2026-12-31",
+      "published": ["2027-02-27 13:00 to 2027-02-28 13:00"]
+    },
+    {
+      "id": "ubadx_ssb",
+      "name": "UBA DX Contest (SSB)",
+      "short": "UBA DX SSB",
+      "sponsor": "UBA",
+      "modes": ["PH"],
+      "bands": ["80m", "40m", "20m", "15m", "10m"],
+      "dates": {
+        "form": "last_weekday", "month": 1, "weekday": "sat",
+        "parts": [{ "start_hour_utc": 13, "duration_hours": 24 }]
+      },
+      "exchange": "Signal report and serial number; Belgian stations add their UBA section",
+      "url": "https://www.uba.be/en/hf/contest-rules/uba-dx-contest",
+      "quote": "starts every year on the last Saturday of January",
+      "read": "2026-12-31",
+      "published": ["2027-01-30 13:00 to 2027-01-31 13:00"]
+    },
+    {
+      "id": "ww_digi",
+      "name": "World Wide Digi DX Contest",
+      "short": "WW Digi",
+      "sponsor": "WWROF",
+      "modes": ["DIG"],
+      "bands": ["160m", "80m", "40m", "20m", "15m", "10m"],
+      "dates": {
+        "form": "last_full", "month": 8,
+        "parts": [{ "start_hour_utc": 12, "duration_hours": 24 }]
+      },
+      "exchange": "Four-character grid",
+      "url": "https://ww-digi.com/",
+      "quote": "Contest is always the last full weekend of August.",
+      "read": "2026-12-31",
+      "published": [
+        "2026-08-29 12:00 to 2026-08-30 12:00",
+        "2027-08-28 12:00 to 2027-08-29 12:00",
+        "2028-08-26 12:00 to 2028-08-27 12:00",
+        "2029-08-25 12:00 to 2029-08-26 12:00"
       ]
     }
   ]

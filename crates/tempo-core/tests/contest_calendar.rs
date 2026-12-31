@@ -26,7 +26,8 @@ fn faults(edit: impl FnOnce(&mut Value)) -> String {
     check(&list(edit)).join("\n")
 }
 
-/// ⭐ **The list in the program passes its own check**, and each row of it is read.
+/// ⭐ **The list in the program passes its own check**, and each row of it is read. The rows stand by
+/// id, so one is found and not typed twice.
 #[test]
 fn the_list_in_the_program_has_no_fault() {
     assert_eq!(check(LIST), [""; 0]);
@@ -34,15 +35,13 @@ fn the_list_in_the_program_has_no_fault() {
     assert_eq!(left_out, [""; 0]);
     assert_eq!(listed(), contests);
     let ids: Vec<&str> = listed().iter().map(|c| c.id.as_str()).collect();
-    assert_eq!(
-        ids,
-        ["arrldx_cw", "cq160_ssb", "cqvhf_analog", "cwt", "neqp"]
-    );
+    assert!(ids.is_sorted(), "{ids:?}");
+    assert_eq!(ids.len(), 66);
 }
 
-/// The dates of the five on their sponsors' pages (named in the list, read 2026-12-31), among
-/// those Nexus logs: a week of the CWops Test, the DX contest's weekend, and May's first weekend
-/// with a party in two parts.
+/// The dates on the sponsors' pages (named in the list, read 2026-12-31), among the contests Nexus
+/// logs: the days around the New Year with their weekly tests, the last weekend of January, and
+/// single contests, a party in two parts and one with a year of its own among them.
 #[test]
 fn what_runs_holds_the_list_and_the_contests_nexus_logs() {
     let between = |span: &str| -> Vec<String> {
@@ -58,15 +57,32 @@ fn what_runs_holds_the_list_and_the_contests_nexus_logs() {
             "cwt 2026-12-30 19:00 to 2026-12-30 20:00",
             "cwt 2026-12-31 03:00 to 2026-12-31 04:00",
             "cwt 2026-12-31 07:00 to 2026-12-31 08:00",
+            "nccc_ns 2027-01-01 02:30 to 2027-01-01 03:00",
+            "k1usn_sst 2027-01-01 20:00 to 2027-01-01 21:00",
+            "arrl_kids_day_jan 2027-01-02 18:00 to 2027-01-03 00:00",
             "arrlrtty 2027-01-02 18:00 to 2027-01-04 00:00",
+            "k1usn_sst 2027-01-04 00:00 to 2027-01-04 01:00",
         ]
     );
     assert_eq!(
-        between("2027-02-19 00:00 to 2027-02-22 00:00"),
+        between("2027-01-29 22:00 to 2027-02-01 00:00"),
+        [
+            "cq160_cw 2027-01-29 22:00 to 2027-01-31 22:00",
+            "ubadx_ssb 2027-01-30 13:00 to 2027-01-31 13:00",
+        ]
+    );
+    // One contest of the list alone.
+    let runs = |id: &str, span: &str| -> Vec<String> {
+        let mut runs = between(span);
+        runs.retain(|line| line.split(' ').next() == Some(id));
+        runs
+    };
+    assert_eq!(
+        runs("arrldx_cw", "2027-02-19 00:00 to 2027-02-22 00:00"),
         ["arrldx_cw 2027-02-20 00:00 to 2027-02-22 00:00"]
     );
     assert_eq!(
-        between("2027-05-01 00:00 to 2027-05-03 00:00"),
+        runs("neqp", "2027-05-01 00:00 to 2027-05-03 00:00"),
         [
             "neqp 2027-05-01 20:00 to 2027-05-02 05:00",
             "neqp 2027-05-02 13:00 to 2027-05-03 00:00",
@@ -74,11 +90,11 @@ fn what_runs_holds_the_list_and_the_contests_nexus_logs() {
     );
     // The year the sponsor went by another weekend than its own sentence, and the year after.
     assert_eq!(
-        between("2026-02-27 00:00 to 2026-03-02 00:00"),
+        runs("cq160_ssb", "2026-02-27 00:00 to 2026-03-02 00:00"),
         ["cq160_ssb 2026-02-27 22:00 to 2026-03-01 22:00"]
     );
     assert_eq!(
-        between("2027-02-26 00:00 to 2027-03-01 00:00"),
+        runs("cq160_ssb", "2027-02-26 00:00 to 2027-03-01 00:00"),
         ["cq160_ssb 2027-02-26 22:00 to 2027-02-28 22:00"]
     );
 }
