@@ -102,6 +102,7 @@ import { t } from '../i18n'
 import { auroraDismissal, kpLabel, setAuroraDismissal } from '../capsNow'
 import { loadGlobeLayers, saveGlobeLayers } from '../features/globeLayers'
 import type { AuroraOval, PcaView } from '../types'
+import { auroraInk, inkCss } from '../alertColors'
 
 type FakeGlobe = { paused: boolean; frames: number; scene: () => THREE_NS.Scene }
 const fake = (ReactGlobe as unknown as { __fake: FakeGlobe }).__fake
@@ -166,10 +167,12 @@ async function mount(kp: number) {
   return r
 }
 const group = (name: string) => fake.scene().children.find((o) => o.name === name) as THREE_NS.Group | undefined
-/** The aurora point cloud's drawn points: 0 when it is hidden or absent. */
+const layer = (name: string) => fake.scene().children.find((o) => o.name === name && o.visible)
+type Field = THREE_NS.Mesh<THREE_NS.BufferGeometry, THREE_NS.ShaderMaterial>
+/** How many cells of the aurora's picture are lit: 0 when it is hidden or absent. */
 const auroraDots = () => {
-  const c = fake.scene().children.find((o) => o.name === 'cloud:aurora') as THREE_NS.Points | undefined
-  return c && c.visible ? (c.geometry.getAttribute('position')?.count ?? 0) : 0
+  const px = (layer('field:aurora') as Field | undefined)?.material.uniforms.field.value.image.data as Uint16Array | undefined
+  return px ? px.filter((v, i) => i % 4 === 3 && v > 0).length : 0
 }
 const dashed = (g: THREE_NS.Group) => (g.children[0] as THREE_NS.Line).material instanceof THREE.LineDashedMaterial
 
@@ -472,5 +475,124 @@ describe('closing the proton and aurora cards on the 3-D globe', () => {
     feeds.pca = { ...PCA, sScale: 3 }
     r = await mount(6)
     expect(up()).toEqual([true, true])
+  })
+})
+
+// THE LAYERS NEVER ADD UP TO A GLARE. An operator's globe had a white patch over the whole U.S.: every dot layer was added as
+// light, and an evening's decodes stand on a few grid squares. The pixels are the globeglow probe's (real Chrome).
+describe('no layer adds up its dots', () => {
+  it('a pixel takes the brightest dot on it, never their sum: decodes, MUF and the polar cap', async () => {
+    feeds.pca = PCA
+    saveGlobeLayers({ ...loadGlobeLayers(true), decodes: true, muf: true, pca: true })
+    vi.useFakeTimers({ now: NOW })
+    const stations = Array.from({ length: 300 }, (_, i) => ({ call: `K${i}`, grid: 'EN52', snr: -10 }))
+    await act(async () => {
+      render(
+        <Globe3D myGrid="EN52" myCall="" prop={snap(3)} selectedCall={null} onSelectCall={() => {}} stations={stations as never} xrayLong={2e-7} muf={[{ lat: 40, lon: -105, mufMhz: 12 } as never]} />,
+      )
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10)
+    })
+    const clouds = fake.scene().children.filter((o) => o.name.startsWith('cloud:') && o.visible) as THREE_NS.Points[]
+    expect(clouds.map((c) => c.name).sort()).toEqual(['cloud:decodes', 'cloud:muf', 'cloud:pca'])
+    for (const c of clouds) {
+      const m = c.material as THREE_NS.PointsMaterial
+      expect([m.blending, m.blendEquation, m.premultipliedAlpha], c.name).toEqual([THREE.CustomBlending, THREE.MaxEquation, true])
+    }
+  })
+  it('the band heat and the aurora are blended over the ground, and lie under the lines and dots', async () => {
+    feeds.aurora = OVAL
+    saveGlobeLayers({ ...loadGlobeLayers(true), heat: true })
+    vi.useFakeTimers({ now: NOW })
+    const spots = Array.from({ length: 400 }, (_, i) => ({ call: `K${i}`, lat: 37.6, lon: -91.87, band: '40m', heardMe: false, ageSecs: 60, time: NOW_S, approx: true, freqMhz: null, mode: null }))
+    await act(async () => {
+      render(<Globe3D myGrid="EN52" myCall="" prop={{ ...snap(6), spots } as never} selectedCall={null} onSelectCall={() => {}} stations={[]} xrayLong={2e-7} />)
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10)
+    })
+    for (const name of ['field:heat', 'field:aurora']) {
+      const f = layer(name) as Field
+      expect(f, name).toBeDefined()
+      expect([f.material.blending, f.material.depthWrite], name).toEqual([THREE.NormalBlending, false])
+      expect(f.renderOrder, name).toBeLessThan(0)
+    }
+  })
+})
+
+describe('the aurora’s color is the storm’s, on the globe as on the flat map', () => {
+  const lineInk = () => ((group('auroraEdge')!.children[0] as THREE_NS.Line).material as THREE_NS.LineBasicMaterial).color.getHexString()
+  const inkHex = (g: number) => new THREE.Color(inkCss(auroraInk(g))).getHexString()
+  it('NOAA’s watch over a quiet field is the calm green; Kp 8 is deep crimson, on the oval and the card, with a rose edge', async () => {
+    feeds.aurora = OVAL
+    feeds.arrival = { watch: { serial: 1, code: '', issued: NOW_S, days: [], comment: null, window: null, maxG: 4 }, model: null, l1: null, rationale: null }
+    let r = await mount(2)
+    expect(lineInk()).toBe(inkHex(0))
+    const calm = (layer('field:aurora') as Field).material.uniforms.ink.value.getHexString()
+    expect((r.container.querySelector('.aurora-chip') as HTMLElement).style.borderLeftColor).toBe(inkCss(auroraInk(0)))
+    cleanup()
+    for (const o of [...fake.scene().children]) fake.scene().remove(o)
+    r = await mount(8)
+    expect(lineInk(), 'the crimson oval has a rose edge, which reads on the dark side').toBe(inkHex(2))
+    expect((layer('field:aurora') as Field).material.uniforms.ink.value.getHexString()).toBe(inkHex(4))
+    expect(calm).not.toBe(inkHex(4))
+    expect((r.container.querySelector('.aurora-chip') as HTMLElement).style.borderLeftColor).toBe(inkCss(auroraInk(4)))
+  })
+})
+
+describe('the aurora shimmers one frame a second, and not at all when nobody sees it or motion is reduced', () => {
+  const uniforms = () => (layer('field:aurora') as Field).material.uniforms
+  /** Frames drawn over 10 s (inside one minute of the globe's slow clock), once the opening has settled. */
+  const tenSeconds = async () => {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20_000)
+    })
+    const [frames, time] = [fake.frames, uniforms().time.value]
+    for (let i = 0; i < 10; i++) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_000)
+      })
+    }
+    return { frames: fake.frames - frames, moved: uniforms().time.value !== time }
+  }
+  it('shown: ten frames in ten seconds', async () => {
+    feeds.aurora = OVAL
+    await mount(6)
+    expect(uniforms().shimmer.value).toBeGreaterThan(0)
+    expect(await tenSeconds()).toEqual({ frames: 10, moved: true })
+  })
+  it('reduced motion, the system’s or the app’s: still, and no frame', async () => {
+    feeds.aurora = OVAL
+    document.documentElement.setAttribute('data-motion', 'reduce')
+    try {
+      await mount(6)
+      expect(uniforms().shimmer.value).toBe(0)
+      expect(await tenSeconds()).toEqual({ frames: 0, moved: false })
+    } finally {
+      document.documentElement.removeAttribute('data-motion')
+    }
+  })
+  it('a hidden window: no frame', async () => {
+    feeds.aurora = OVAL
+    await mount(6)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20_000)
+    })
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+    document.dispatchEvent(new Event('visibilitychange'))
+    expect(await tenSeconds()).toEqual({ frames: 0, moved: false })
+  })
+  it('CONTROL: with the layer off the globe draws nothing', async () => {
+    feeds.aurora = OVAL
+    await mount(3)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20_000)
+    })
+    const frames = fake.frames
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000)
+    })
+    expect(fake.frames - frames).toBe(0)
   })
 })

@@ -13,6 +13,7 @@ import { t } from '../../i18n'
 import { agoLabel } from './SpaceWxGauges'
 import { sScale, PROTONS_STALE_SECS, type AuroraPicture, type CapPicture } from '../../capsNow'
 import type { PcaView } from '../../types'
+import { auroraInk, inkCss } from '../../alertColors'
 import { zonePair } from '../../features/zoneTime'
 
 export function PcaChip({ pca, pic, nowMs }: { pca: PcaView; pic: CapPicture; nowMs: number }) {
@@ -53,7 +54,8 @@ export function PcaChip({ pca, pic, nowMs }: { pca: PcaView; pic: CapPicture; no
   )
 }
 
-export function AuroraChip({ pic, stormWhy }: { pic: AuroraPicture; stormWhy: string | null }) {
+/** `level`: the storm now (capsNow `stormLevels().kp`), whose color the oval has on the map. */
+export function AuroraChip({ pic, stormWhy, level }: { pic: AuroraPicture; stormWhy: string | null; level: number }) {
   const line =
     pic.mode === 'ovation'
       ? t('map.aurora.chip.ovation', { time: zonePair(pic.forecastAt) })
@@ -65,6 +67,7 @@ export function AuroraChip({ pic, stormWhy }: { pic: AuroraPicture; stormWhy: st
   return (
     <div
       className="flare-chip aurora-chip"
+      style={{ borderLeftColor: inkCss(auroraInk(level)) }}
       role="status"
       data-mode={pic.mode}
     >

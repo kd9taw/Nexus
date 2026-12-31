@@ -227,6 +227,11 @@ The countdown running on, or a newer reading of about the same strength, does no
 If no map is open for a day during a long event, its proton or aurora card shows once more when you
 open one.
 
+Each alert has its own color, the same on every map: a flare's blackout runs from yellow to red, a proton
+event's polar cap is violet, and the aurora is green in a quiet field and a G1 storm, rose in G2, crimson in
+G3 and deep crimson from G4. The aurora goes by the storm measured now, so under a storm watch it stays green
+until the storm is here. On the 3D globe it shimmers slightly, unless your system asks for reduced motion.
+
 **To turn the aurora off in a storm**, untick **Aurora oval** in the map's Layers panel (**Aurora
 (forecast)** on the 3D globe). In a geomagnetic storm, or with a NOAA storm watch in force, Nexus turns
 that layer on by itself (on the other maps the panel says **on for the storm** beside it). Your untick

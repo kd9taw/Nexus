@@ -129,7 +129,7 @@ async function open(scale) {
   for (const source of [GPU, HOOK]) await p.call('Page.addScriptToEvaluateOnNewDocument', { source })
   await p.call('Page.reload', {})
   for (const t0 = Date.now(); ; await sleep(500)) {
-    if (await p.evaluate(`!!window.__globe && __fills.wedges().length === ${PROP.openings.length} && !!__globe.scene.getObjectByName('coast') && !!__globe.scene.getObjectByName('cloud:aurora')`).catch(() => false)) break
+    if (await p.evaluate(`!!window.__globe && __fills.wedges().length === ${PROP.openings.length} && !!__globe.scene.getObjectByName('coast') && !!__globe.scene.getObjectByName('field:aurora')`).catch(() => false)) break
     if (Date.now() - t0 > 120_000) { await shot(p, 'never'); throw new Error('the 3-D globe and its wedges never came: ' + await p.evaluate(`JSON.stringify([!!window.__globe, window.__globe && __globe.scene.children.map((c) => c.name || c.type)])`)) }
   }
   await sleep(3000)

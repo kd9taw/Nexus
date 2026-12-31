@@ -48,7 +48,7 @@ set -u
 usage() {
   cat >&2 <<USAGE
 usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
-       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|contestpick|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|stripfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|menustop1|menustop2|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|shell1|shell2|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog|wheeltune|scopehead|cqdxmenu|journeygrid|needchip|awardsstate|wfpopout|guided|hiddenfeeds|neededrows|spotrev|mapkeys|spaceptt|potastay|owntag|globefills|openwedges|logmove|bandmenu|decodetext|moonpanel|cardheight|started|updatebanner|cardplace1|cardplace2|wxcards|stripalarm|screenpopout|about
+       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|contestpick|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|stripfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|menustop1|menustop2|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|shell1|shell2|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog|wheeltune|scopehead|cqdxmenu|journeygrid|needchip|awardsstate|wfpopout|guided|hiddenfeeds|neededrows|spotrev|mapkeys|spaceptt|potastay|owntag|globefills|globeglow|openwedges|logmove|bandmenu|decodetext|moonpanel|cardheight|started|updatebanner|cardplace1|cardplace2|wxcards|stripalarm|screenpopout|about
        scripts/browser-probe --desktop-shard <n> <of>
 
   Window sizes: every --desktop probe takes its screens from ui/probe/sizes.mjs (the 2026-11-11
@@ -638,6 +638,13 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         of a slow turn and at one and two device pixels, as pixels of the globe's own frame: every wedge
                         pixel is what its fills add up to and no layer fights the ground. Wedges that hide each other and
                         the library's own near plane must be caught (controls) (ui/probe/globefills-probe.mjs; it builds nothing)
+  --desktop globeglow   the light of the 3-D globe's layers in the real app, as an operator's station had it (18 layers,
+                        NOAA's own aurora grid, an evening's decodes, 400 spots), quiet, under a storm watch and in a strong
+                        storm, at three zooms and at one and two device pixels, as pixels of the globe's own frame before the
+                        bloom: no layer passes the bloom's threshold, the aurora and the band heat stay under a cap and are
+                        still seen, the coast and borders read through them, and a still globe draws at most one frame a
+                        second for the aurora, none with reduced motion. Dots added up as light must be caught (control)
+                        (ui/probe/globeglow-probe.mjs; it builds nothing)
   --desktop openwedges  the opening wedges on Conditions' Flat, Globe, Beam and 3-D maps in the real app, from North
                         America, Alaska, New Zealand and Europe at five zooms and dragged: each wedge in sight has its
                         name once, inside the map, off the panels, the other names and the callsign tag; no strip is
@@ -851,7 +858,7 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
   radioframematrix topbarnow logwaiting analog boardeditlangs overflow seamdrag contestlog jtty atu profiles
   freestage space recallcard laptopfit firstrun freeboard tempotall contestsetup contestpick aprsmap voicenote clublog
   headheight contactcard satblur radioswitch activation spots rotor callcard
-  mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead cqdxmenu journeygrid needchip awardsstate wfpopout guided hiddenfeeds neededrows spotrev mapkeys spaceptt potastay owntag started updatebanner cardplace1 cardplace2 wxcards stripalarm globefills openwedges reportcard ftdial logmove bandmenu screenpopout decodetext moonpanel cardheight about)
+  mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead cqdxmenu journeygrid needchip awardsstate wfpopout guided hiddenfeeds neededrows spotrev mapkeys spaceptt potastay owntag started updatebanner cardplace1 cardplace2 wxcards stripalarm globefills globeglow openwedges reportcard ftdial logmove bandmenu screenpopout decodetext moonpanel cardheight about)
 
 # THE DEAL, BY NAME: one list of scenario names per shard of the desktop-probes CI job, which runs shard <n> with
 # --desktop-shard <n> <of>. <of> must be the number of lists (18), and ci.yml's matrix is 0..17; scripts/gates.test.mjs
@@ -1004,6 +1011,7 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
 #   17 1794: alarmcell 654, mapkeys 648, areamenu 246, laptopfit 120, needchip 88, spots 38
 # cardheight (2026-12-30) joined list 2 at one local run's time under load (571 s), and logbook moved from there to
 # list 9: about 2010 s and 2100 s, at most 72 % of the cap with setup.
+# globeglow (2026-12-30) joined list 10, among the lightest, at one local run's time under load (about four minutes).
 DESKTOP_SHARDS=(
   "settings journeys profiles freeboard tempotall"
   "radioframestage sstvlayout contestpick globefills contestlog"
@@ -1015,7 +1023,7 @@ DESKTOP_SHARDS=(
   "menustop2 reportcard wfpopout about activation satblur"
   "boardedit firstrun opchip rosterdbl reportdialog voicenote"
   "shell1 satstop logbook rttyfit seamdrag mail"
-  "boardeditwide topbar guided logwaiting radiosetup rotor"
+  "boardeditwide topbar guided logwaiting radiosetup rotor globeglow"
   "shell2 ftdock radioframematrix overflow recallcard journeygrid"
   "bandmenu radioframestagecw header moonpanel potastay cqdxmenu"
   "boardsafety simplestop started wxcards freestage callcard"
@@ -1204,6 +1212,7 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = openwedges ] && exec node "$ROOT/ui/probe/openwedges-probe.mjs"
   [ "$DESKTOP" = logmove ] && exec node "$ROOT/ui/probe/logmove-probe.mjs"
   [ "$DESKTOP" = globefills ] && exec node "$ROOT/ui/probe/globefills-probe.mjs"
+  [ "$DESKTOP" = globeglow ] && exec node "$ROOT/ui/probe/globeglow-probe.mjs"
   [ "$DESKTOP" = mapkeys ] && exec node "$ROOT/ui/probe/mapkeys-probe.mjs"
   [ "$DESKTOP" = wxcards ] && exec node "$ROOT/ui/probe/wxcards-probe.mjs"
   [ "$DESKTOP" = spaceptt ] && exec node "$ROOT/ui/probe/spaceptt-probe.mjs"
