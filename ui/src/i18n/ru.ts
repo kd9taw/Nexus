@@ -11594,7 +11594,7 @@ export const RU: PartialCatalog = {
   "settings.confirmations.qrz.upload.label": "Автоотправка QSO в QRZ",
   "settings.confirmations.qrz.upload.hint": "Отправлять каждое записанное QSO в ваш журнал QRZ (нужен API-ключ журнала выше).",
   "settings.confirmations.qrz.autoSync.label": "Автоматически получать подтверждения",
-  "settings.confirmations.qrz.autoSync.hint": "Когда корреспонденты подтверждают связи на QRZ, подтверждения приходят сами — нажимать «Синхронизировать» не нужно. После первого запуска загружается только ИЗМЕНЁННОЕ. Подтверждения QRZ показываются как подтверждённые, но никогда не идут в зачёт DXCC или WAS — для них нужен LoTW или карточка QSL.",
+  "settings.confirmations.qrz.autoSync.hint": "Когда корреспонденты подтверждают связи на QRZ, подтверждения приходят сами — нажимать «Синхронизировать» не нужно. После первого запуска загружается только ИЗМЕНЁННОЕ. Добавляются и QSO, записанные в другом месте. Подтверждения QRZ показываются как подтверждённые, но никогда не идут в зачёт DXCC или WAS — для них нужен LoTW или карточка QSL.",
   "settings.confirmations.qrz.autoSync.lastPull": "Последняя загрузка: {{when}}.",
   "settings.confirmations.qrz.sync.label": "Двусторонняя синхронизация",
   "settings.confirmations.qrz.sync.title": "ЗАГРУЗИТЬ ваш онлайн-журнал QRZ и объединить его — подтягивает QSO, записанные в другом месте, вместе с их подтверждениями",

@@ -7696,7 +7696,7 @@ export const JA: PartialCatalog = {
   "settings.confirmations.qrz.upload.label": "QSOをQRZへ自動アップロード",
   "settings.confirmations.qrz.upload.hint": "記録した各QSOをQRZログブックへ送信します（上のログブックAPIキーが必要です）。",
   "settings.confirmations.qrz.autoSync.label": "コンファームを自動取得",
-  "settings.confirmations.qrz.autoSync.hint": "相手局がQRZでコンファームすると、自動的にログへ取り込まれます — Syncを押す必要はありません。初回以降は変更分のみ取得します。QRZのコンファームはコンファーム済みとして表示されますが、DXCCやWASには数えられません（LoTWかカードが必要です）。",
+  "settings.confirmations.qrz.autoSync.hint": "相手局がQRZでコンファームすると、自動的にログへ取り込まれます — Syncを押す必要はありません。初回以降は変更分のみ取得します。他の場所で記録したQSOも追加されます。QRZのコンファームはコンファーム済みとして表示されますが、DXCCやWASには数えられません（LoTWかカードが必要です）。",
   "settings.confirmations.qrz.autoSync.lastPull": "前回の取得: {{when}}。",
   "settings.confirmations.qrz.sync.label": "双方向同期",
   "settings.confirmations.qrz.sync.title": "オンラインのQRZログブックを取得してマージします — 他の場所で記録したQSOとそのコンファームを取り込みます",
