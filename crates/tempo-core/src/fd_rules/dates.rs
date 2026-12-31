@@ -16,13 +16,17 @@
 //! | `nth_weekday` / `last_weekday` | that weekday of the month | `month`, `weekday`, `n` 1 to 5 |
 //! | `date` | the same date every year | `month`, `day` |
 //! | `weekly` | that weekday, every week | `weekday` |
+//! | `listed` | none: the sponsor names the dates year by year | `overrides` and nothing else |
 //!
+//! * `every_month`: `true` in place of `month`, for the first four forms ("the fourth Wednesday of
+//!   each month").
 //! * `parts`: `start_day` (days from the rule's day, -1 is the day before), `start_hour_utc`,
 //!   `start_minute`, `duration_hours`, `duration_minutes`; only `start_hour_utc` is required.
 //! * `never_on` `{month, day}`: the rule's day is never that date, and a count goes on without it
 //!   ("first full weekend of January, but never on January 1"); a weekly contest skips it.
 //! * `overrides`: one year's own windows, all of them, in place of the rule's; `[]` is a year
-//!   it does not run.
+//!   it does not run. "2027 runs a week later" is
+//!   `"overrides": { "2027": ["2027-02-05 22:00 to 2027-02-07 22:00"] }` ([`window_from_text`]).
 //!
 //! A day that does not exist in a year (29 February, a fifth Monday) is a year or a month
 //! without the contest.
@@ -42,20 +46,22 @@ use std::collections::BTreeMap;
 const DAY_SECS: i64 = 86_400;
 /// The longest one part may be: a typing guard, over the longest a sponsor runs (a school week).
 const MAX_PART_SECS: i64 = 14 * DAY_SECS;
+/// The most parts one rule may have: twice a day for a week.
+const MAX_PARTS: usize = 14;
 /// The file's words for the weekdays, at the index [`weekday`] gives them.
 const WEEKDAYS: [&str; 7] = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 
-/// Which days of a year a rule finds.
+/// Which days of a year a rule finds. A `month` of `None` is every month.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DayRule {
     /// The Saturday of a weekend that is wholly in the month; `None` is the last one.
     FullWeekend {
-        month: u32,
+        month: Option<u32>,
         n: Option<usize>,
     },
     /// A weekday of the month; `None` is the last one.
     Weekday {
-        month: u32,
+        month: Option<u32>,
         weekday: i64,
         n: Option<usize>,
     },
@@ -66,6 +72,8 @@ enum DayRule {
     Weekly {
         weekday: i64,
     },
+    /// None by rule: only the years in `overrides`.
+    Listed,
 }
 
 /// When a contest runs. See the module header for the file's form of it.
@@ -86,15 +94,18 @@ struct DateSpec {
     #[serde(default)]
     month: u32,
     #[serde(default)]
+    every_month: bool,
+    #[serde(default)]
     n: usize,
     #[serde(default)]
     weekday: String,
     #[serde(default)]
     day: u32,
     never_on: Option<MonthDay>,
+    #[serde(default)]
     parts: Vec<PartSpec>,
     #[serde(default)]
-    overrides: BTreeMap<String, Vec<super::WindowOverrideSpec>>,
+    overrides: BTreeMap<String, Vec<String>>,
 }
 
 #[derive(serde::Deserialize)]
@@ -159,6 +170,14 @@ fn check_month(month: u32) -> Result<u32, String> {
     Ok(month)
 }
 
+fn check_months(s: &DateSpec) -> Result<Option<u32>, String> {
+    match (s.month, s.every_month) {
+        (0, true) => Ok(None),
+        (_, true) => Err("month and every_month".into()),
+        (month, false) => check_month(month).map(Some),
+    }
+}
+
 fn check_n(n: usize, most: usize) -> Result<Option<usize>, String> {
     if !(1..=most).contains(&n) {
         return Err(format!("n {n} (1 to {most})"));
@@ -174,19 +193,58 @@ fn check_weekday(word: &str) -> Result<i64, String> {
         .ok_or_else(|| format!("weekday {word:?} (one of {})", WEEKDAYS.join(" ")))
 }
 
+/// The start of a UTC minute written `2027-02-26 22:00`; `None` for any other text and for a time
+/// that does not exist.
+pub(crate) fn unix_from_text(text: &str) -> Option<u64> {
+    let num = |at: std::ops::Range<usize>| text.get(at)?.parse::<u32>().ok();
+    let (y, m, d) = (num(0..4)?, num(5..7)?, num(8..10)?);
+    let (h, min) = (num(11..13)?, num(14..16)?);
+    let year = i64::from(y);
+    let real = (1..=12).contains(&m) && (1..=days_in_month(year, m)).contains(&d);
+    // Written back, so a sign, a missing zero or another separator is not taken for a date.
+    if !real || h > 23 || min > 59 || format!("{y:04}-{m:02}-{d:02} {h:02}:{min:02}") != text {
+        return None;
+    }
+    let days = u64::try_from(days_from_civil(year, m, d)).ok()?;
+    Some(days * DAY_SECS as u64 + u64::from(h) * 3600 + u64::from(min) * 60)
+}
+
+/// ⭐ **How a file writes one window**: `2027-02-26 22:00 to 2027-02-28 22:00`, UTC. The end is the
+/// moment it is over, so a sponsor's "2359 UTC Sunday" is `00:00` of the Monday.
+pub fn window_from_text(text: &str) -> Result<EventWindow, String> {
+    let w = text.split_once(" to ").and_then(|(from, to)| {
+        Some(EventWindow {
+            start_unix: unix_from_text(from)?,
+            end_unix: unix_from_text(to)?,
+        })
+    });
+    w.filter(|w| (1..=MAX_PART_SECS).contains(&(w.end_unix as i64 - w.start_unix as i64)))
+        .ok_or_else(|| format!("{text:?} is not \"2027-02-26 22:00 to 2027-02-28 22:00\""))
+}
+
+/// A window as [`window_from_text`] reads it.
+pub fn window_text(w: EventWindow) -> String {
+    let at = |unix| {
+        let (y, m, d, h, min, _) = tempo_base::datetime_utc(unix);
+        format!("{y:04}-{m:02}-{d:02} {h:02}:{min:02}")
+    };
+    format!("{} to {}", at(w.start_unix), at(w.end_unix))
+}
+
 impl DateRule {
     /// Read one `dates` block. `Ok(None)` is a `form` this build does not know.
     pub fn parse(json: &serde_json::Value) -> Result<Option<Self>, String> {
         // The form is read alone first: what stands beside one of a later build may have any shape.
         match json["form"].as_str().ok_or("no form")? {
-            "nth_full" | "last_full" | "nth_weekday" | "last_weekday" | "date" | "weekly" => {}
+            "nth_full" | "last_full" | "nth_weekday" | "last_weekday" | "date" | "weekly"
+            | "listed" => {}
             _ => return Ok(None),
         }
         let s: DateSpec =
             serde::Deserialize::deserialize(json).map_err(|e: serde_json::Error| e.to_string())?;
         let day = match s.form.as_str() {
             "nth_full" | "last_full" => DayRule::FullWeekend {
-                month: check_month(s.month)?,
+                month: check_months(&s)?,
                 n: if s.form == "nth_full" {
                     check_n(s.n, 4)?
                 } else {
@@ -194,7 +252,7 @@ impl DateRule {
                 },
             },
             "nth_weekday" | "last_weekday" => DayRule::Weekday {
-                month: check_month(s.month)?,
+                month: check_months(&s)?,
                 weekday: check_weekday(&s.weekday)?,
                 n: if s.form == "nth_weekday" {
                     check_n(s.n, 5)?
@@ -206,18 +264,26 @@ impl DateRule {
                 let (month, day) = check_date(s.month, s.day)?;
                 DayRule::Date { month, day }
             }
-            _ => DayRule::Weekly {
+            "weekly" => DayRule::Weekly {
                 weekday: check_weekday(&s.weekday)?,
             },
+            _ => DayRule::Listed,
         };
+        if s.every_month && matches!(day, DayRule::Date { .. } | DayRule::Weekly { .. }) {
+            return Err(format!("every_month with the form {:?}", s.form));
+        }
         let never_on = s.never_on.map(|d| check_date(d.month, d.day)).transpose()?;
         let parts = s
             .parts
             .iter()
             .map(PartSpec::checked)
             .collect::<Result<Vec<_>, _>>()?;
-        if parts.is_empty() {
-            return Err("no parts".into());
+        if day == DayRule::Listed {
+            if s.overrides.is_empty() || !parts.is_empty() {
+                return Err("a listed contest has its windows in overrides, and no parts".into());
+            }
+        } else if parts.is_empty() || parts.len() > MAX_PARTS {
+            return Err(format!("{} parts (1 to {MAX_PARTS})", parts.len()));
         }
         if parts.windows(2).any(|p| p[0].0 + p[0].1 > p[1].0) {
             return Err("parts overlap or are out of order".into());
@@ -226,21 +292,23 @@ impl DateRule {
             return Err("overrides are a year's own dates, and this one is weekly".into());
         }
         let mut overrides = BTreeMap::new();
-        for (year, windows) in s.overrides {
-            let windows: Vec<EventWindow> = windows
+        for (key, windows) in s.overrides {
+            let year: u16 = key.parse().map_err(|_| format!("override year {key:?}"))?;
+            let windows = windows
                 .iter()
-                .map(|w| EventWindow {
-                    start_unix: w.start_unix,
-                    end_unix: w.end_unix,
-                })
-                .collect();
-            if windows.iter().any(|w| w.start_unix >= w.end_unix) {
-                return Err(format!("override {year} start ≥ end"));
+                .map(|w| window_from_text(w))
+                .collect::<Result<Vec<_>, _>>()?;
+            // A Friday start may stand in the old year; any other year is a slip.
+            let in_year = |w: &EventWindow| {
+                let friday = w.start_unix + 6 * DAY_SECS as u64;
+                [w.start_unix, friday]
+                    .map(civil_year_of_unix)
+                    .contains(&year)
+            };
+            if !windows.iter().all(in_year) {
+                return Err(format!("override {year} has a window of another year"));
             }
-            let key = year
-                .parse()
-                .map_err(|_| format!("override year {year:?}"))?;
-            overrides.insert(key, windows);
+            overrides.insert(year, windows);
         }
         Ok(Some(DateRule {
             day,
@@ -271,17 +339,40 @@ impl DateRule {
                 None => days.next_back(),
             }
         };
-        let one = match self.day {
+        let months = |month: Option<u32>| month.map_or(1..=12, |m| m..=m);
+        match self.day {
             // A Saturday on the month's last day has its Sunday in the next one.
-            DayRule::FullWeekend { month, n } => in_month(month, SATURDAY, 1, n),
-            DayRule::Weekday { month, weekday, n } => in_month(month, weekday, 0, n),
-            DayRule::Date { month, day } => on((month, day)).filter(|d| Some(*d) != never),
+            DayRule::FullWeekend { month, n } => months(month)
+                .filter_map(|m| in_month(m, SATURDAY, 1, n))
+                .collect(),
+            DayRule::Weekday { month, weekday, n } => months(month)
+                .filter_map(|m| in_month(m, weekday, 0, n))
+                .collect(),
+            DayRule::Date { month, day } => on((month, day))
+                .filter(|d| Some(*d) != never)
+                .into_iter()
+                .collect(),
             DayRule::Weekly { weekday } => {
                 let (first, end) = (days_from_civil(y, 1, 1), days_from_civil(y + 1, 1, 1));
-                return all(first, end, weekday).collect();
+                all(first, end, weekday).collect()
             }
-        };
-        one.into_iter().collect()
+            DayRule::Listed => Vec::new(),
+        }
+    }
+
+    /// Whether it runs more than once a year by rule: every week, or every month.
+    pub(crate) fn repeats(&self) -> bool {
+        matches!(
+            self.day,
+            DayRule::Weekly { .. }
+                | DayRule::FullWeekend { month: None, .. }
+                | DayRule::Weekday { month: None, .. }
+        )
+    }
+
+    /// The windows of the years it has by name, not by rule (`overrides`).
+    pub(crate) fn named(&self) -> impl Iterator<Item = EventWindow> + '_ {
+        self.overrides.values().flatten().copied()
     }
 
     /// Every window whose day is in `year`, in order. The first can begin in the old year and the

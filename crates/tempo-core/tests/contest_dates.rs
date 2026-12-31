@@ -108,10 +108,9 @@ fn a_start_on_the_friday_and_a_year_the_sponsor_moved() {
     assert_eq!(dates(&cw, 2029), ["2029-01-26 22:00 to 2029-01-28 22:00"]);
     assert_eq!(dates(&cw, 2030), ["2030-01-25 22:00 to 2030-01-27 22:00"]);
 
-    let start = midnight("2026-02-27") + 22 * 3600;
     let ssb = rule(json!({ "form": "last_full", "month": 2,
         "parts": [{ "start_day": -1, "start_hour_utc": 22, "duration_hours": 48 }],
-        "overrides": { "2026": [{ "start_unix": start, "end_unix": start + 48 * 3600 }] } }));
+        "overrides": { "2026": ["2026-02-27 22:00 to 2026-03-01 22:00"] } }));
     assert_eq!(dates(&ssb, 2026), ["2026-02-27 22:00 to 2026-03-01 22:00"]);
     assert_eq!(dates(&ssb, 2027), ["2027-02-26 22:00 to 2027-02-28 22:00"]);
     // A leap year's February.
@@ -286,6 +285,43 @@ fn a_weekly_contest_that_skips_a_date() {
     assert_eq!(r.windows_in(2027).len(), 53);
 }
 
+/// SKCC, skccgroup.com (read 2026-12-31). Straight Key Sprint: "the fourth Wednesday of each
+/// month", 0000 to 0200 UTC, the next on 27 January 2027. Weekend Sprintathon: 1200 UTC on "the
+/// 2nd Saturday of each month" to 2359 UTC Sunday, for 2026 January 10-11 and February 14-15.
+#[test]
+fn a_day_of_every_month() {
+    let sks = rule(
+        json!({ "form": "nth_weekday", "every_month": true, "weekday": "wed",
+        "n": 4, "parts": [{ "start_hour_utc": 0, "duration_hours": 2 }] }),
+    );
+    let year = dates(&sks, 2027);
+    assert_eq!(year.len(), 12);
+    assert_eq!(year[0], "2027-01-27 00:00 to 2027-01-27 02:00");
+    assert_eq!(year[11], "2027-12-22 00:00 to 2027-12-22 02:00");
+    let wes = rule(
+        json!({ "form": "nth_weekday", "every_month": true, "weekday": "sat",
+        "n": 2, "parts": [{ "start_hour_utc": 12, "duration_hours": 36 }] }),
+    );
+    let year = dates(&wes, 2026);
+    assert_eq!(year[0], "2026-01-10 12:00 to 2026-01-12 00:00");
+    assert_eq!(year[1], "2026-02-14 12:00 to 2026-02-16 00:00");
+}
+
+/// ARRL EME, arrl.org/contest-calendar (read 2026-12-31): "dates are determined year to year"; in
+/// 2027 28-29 August, 25-26 September and 23-24 October are named so far. A year nobody named has
+/// no dates, never made-up ones.
+#[test]
+fn a_contest_whose_sponsor_names_the_dates_year_by_year() {
+    let eme = rule(json!({ "form": "listed", "overrides": { "2027": [
+        "2027-08-28 00:00 to 2027-08-30 00:00",
+        "2027-09-25 00:00 to 2027-09-27 00:00",
+        "2027-10-23 00:00 to 2027-10-25 00:00"] } }));
+    assert_eq!(dates(&eme, 2027).len(), 3);
+    assert_eq!(dates(&eme, 2027)[1], "2027-09-25 00:00 to 2027-09-27 00:00");
+    assert_eq!(dates(&eme, 2026), [""; 0]);
+    assert_eq!(dates(&eme, 2028), [""; 0]);
+}
+
 /// Days a year or a month does not have: no contest then, never a date moved to a neighbor.
 /// May 2026 has five Saturdays and June 2026 four.
 #[test]
@@ -411,7 +447,40 @@ fn a_form_this_build_does_not_know_and_a_wrong_value() {
         (
             "backwards",
             json!({ "form": "last_full", "month": 1, "parts": part,
-            "overrides": { "2027": [{ "start_unix": 2, "end_unix": 1 }] } }),
+            "overrides": { "2027": ["2027-01-31 00:00 to 2027-01-30 00:00"] } }),
+        ),
+        (
+            "31 February",
+            json!({ "form": "last_full", "month": 2, "parts": part,
+            "overrides": { "2027": ["2027-02-31 00:00 to 2027-03-01 00:00"] } }),
+        ),
+        (
+            "a month too long",
+            json!({ "form": "last_full", "month": 1, "parts": part,
+            "overrides": { "2027": ["2027-01-30 00:00 to 2027-02-28 00:00"] } }),
+        ),
+        (
+            "2026 under 2027",
+            json!({ "form": "last_full", "month": 1, "parts": part,
+            "overrides": { "2027": ["2026-01-31 00:00 to 2026-02-01 00:00"] } }),
+        ),
+        (
+            "a month and every month",
+            json!({ "form": "nth_full", "month": 1, "every_month": true, "n": 2, "parts": part }),
+        ),
+        (
+            "a date every month",
+            json!({ "form": "date", "month": 1, "day": 1, "every_month": true, "parts": part }),
+        ),
+        (
+            "every month of a weekly",
+            json!({ "form": "weekly", "weekday": "wed", "every_month": true, "parts": part }),
+        ),
+        ("nothing listed", json!({ "form": "listed" })),
+        (
+            "listed and a rule",
+            json!({ "form": "listed", "parts": part,
+            "overrides": { "2027": ["2027-01-30 00:00 to 2027-01-31 00:00"] } }),
         ),
         (
             "one year of a weekly",
