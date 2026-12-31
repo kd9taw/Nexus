@@ -110,6 +110,9 @@ pub mod jttyrx;
 #[cfg(feature = "device")]
 mod level_hold;
 pub mod monitor;
+/// Hamlib as it is with an Icom: it answers from a note, and leaves what it did not read.
+#[cfg(test)]
+mod noted_hamlib;
 /// Notification sounds on an output the operator picks, never on a device the station transmits
 /// from (VOX safety). The guard and the tones are pure; the output is behind `device`.
 pub mod notify_sound;

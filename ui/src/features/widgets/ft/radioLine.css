@@ -137,6 +137,11 @@
   white-space: nowrap;
   color: var(--text);
 }
+/* From xl the caption is drawn for the Moon's steering alone: the number takes lg's size beside it, so the row keeps its
+   height and Stop TX its place. */
+.radio-line:not(.digital-line):is([data-frame-tier='xl'], [data-frame-tier='xxl'], [data-frame-tier='xxxl']) .rl-dial .ch-readout.well:has(> .rl-dial-clar) .readout.hero .readout-val {
+  font-size: calc(33px * var(--text-scale));
+}
 .rl-dial-clar-item + .rl-dial-clar-item::before {
   content: '·';
   margin-right: 4px;

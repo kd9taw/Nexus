@@ -436,7 +436,7 @@ impl RadioLoop {
     /// retune from a screen that showed the receiver selected now (`seen`) is none: it is for
     /// this one, though the radio is still asked ahead of it.
     fn drop_a_stray(&mut self, eng: &mut Engine, seen: Option<SeenOn>, now: f64) -> bool {
-        let dial = eng.settings().dial_hz();
+        let dial = eng.rig_dial_asked_hz();
         let mode_waiting = eng.rig_mode_effective() != self.last_mode;
         let for_this_one = self
             .receiver
@@ -568,7 +568,7 @@ impl RadioLoop {
             return;
         };
         let waiting = self.retune_waiting(&eng);
-        let hz = eng.settings().dial_hz();
+        let hz = eng.rig_dial_asked_hz();
         self.receiver.strays = Some(Strays::new(
             RetuneDropped::ReceiverUnsaid,
             hz,
@@ -742,7 +742,7 @@ impl RadioLoop {
         let under_way =
             dropped || before.is_some() || (now - self.receiver.retune_at).abs() < SPIN_GAP_MS;
         self.receiver.strays = if changed {
-            let for_the_other = before.map_or(eng.settings().dial_hz(), |s| s.hz);
+            let for_the_other = before.map_or(eng.rig_dial_asked_hz(), |s| s.hz);
             let told = dropped.then_some(now);
             let mut strays = Strays::new(RetuneDropped::ReceiverMoved, for_the_other, told);
             if !under_way {
@@ -806,7 +806,7 @@ impl RadioLoop {
     /// Will the retune block send a dial or a mode somebody asked for this tick, as far as the
     /// engine's side goes? (TX On has the mode set again too: that is no retune, and goes as ever.)
     fn retune_waiting(&self, eng: &Engine) -> bool {
-        let (dial, md) = (eng.settings().dial_hz(), eng.rig_mode_effective());
+        let (dial, md) = (eng.rig_dial_asked_hz(), eng.rig_mode_effective());
         eng.retune_asked()
             || (dial != 0 && dial != self.last_dial && self.dial_giveup != Some(dial))
             || (md != self.last_mode && self.mode_giveup.as_deref() != Some(md.as_str()))

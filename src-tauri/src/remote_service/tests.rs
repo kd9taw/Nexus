@@ -410,6 +410,7 @@ fn disable_preempts_a_full_command_queue() {
     let (commands, _receiver) = mpsc::channel(1);
     let (cancel, mut cancellation) = watch::channel(false);
     let service = Service {
+        refused: None,
         commands,
         status: Arc::new(Mutex::new(Status::default())),
         control: Arc::new(Mutex::new(Control {
@@ -436,6 +437,7 @@ fn refused_enable_does_not_change_local_authority() {
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let (commands, _receiver) = mpsc::channel(1);
     let service = Service {
+        refused: None,
         commands,
         status: Arc::new(Mutex::new(Status::default())),
         control: Arc::new(Mutex::new(Control::default())),

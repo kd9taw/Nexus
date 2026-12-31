@@ -62,6 +62,8 @@ function stepLabel(decade: number): string {
 
 interface Props {
   dialMhz: number
+  /** The number the entry field opens with, where that is not the one shown: the Sked frequency while the Moon steers. */
+  typeMhz?: number
   /** Band chip label rendered beside the number; omit to hide (e.g. when the caller shows its own). */
   band?: string
   /** hero = big focal readout (var(--fs-display)); compact = strip-sized (17px). */
@@ -123,6 +125,7 @@ interface Props {
  */
 export function FrequencyReadout({
   dialMhz,
+  typeMhz,
   band,
   size = 'hero',
   editable = false,
@@ -145,6 +148,7 @@ export function FrequencyReadout({
   // otherwise. Every judgement in this file that is not the digits themselves — TX blocking, the
   // band chip, what is announced — keeps reading `dialMhz`, which is the station's.
   const shown = provisionalMhz ?? dialMhz
+  const opens = typeMhz ?? shown
   const awaiting = provisionalMhz !== undefined && Math.round(provisionalMhz * 1e6) !== Math.round(dialMhz * 1e6)
   const text = formatDialMhz(shown)
   const digits = digitTune ? dialDigits(text) : null
@@ -166,7 +170,7 @@ export function FrequencyReadout({
     // Seed at 10 Hz, as displayed. From the number ON SCREEN, so opening the field never rewrites
     // the digits the operator was looking at (identical to the dial wherever there is no
     // provisional value, which is everywhere but the remote main dial).
-    setDraft(shown.toFixed(5))
+    setDraft(opens.toFixed(5))
     closedRef.current = false
     setEditing(true)
   }
@@ -182,7 +186,7 @@ export function FrequencyReadout({
     setEditing(false)
     if (!canEdit) return
     // Skip a no-op commit (opened + Enter/blur without changing) so it never fires a spurious QSY.
-    if (Number.isFinite(v) && v > 0 && Math.abs(v - shown) >= UNCHANGED_EPS) onCommit?.(v)
+    if (Number.isFinite(v) && v > 0 && Math.abs(v - opens) >= UNCHANGED_EPS) onCommit?.(v)
   }
 
   // ── The keyboard equivalent of hover-and-scroll ───────────────────────────────────────────

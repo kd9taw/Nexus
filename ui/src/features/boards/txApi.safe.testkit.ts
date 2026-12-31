@@ -50,7 +50,7 @@ export const API_NOT_TRANSMIT: readonly string[] = [
   'getAurora', 'getAwardStatus', 'getAwards', 'getBandOutlook', 'getBandPlan', 'getBestTimes', 'getCallHistory',
   'getCallHistoryStatus', 'getCallStats', 'getCallbookLogins', 'getCatCwNoMorseRigModels', 'getCatCwUnprovenRigModels',
   'getCloudlogStations', 'getClusterNodes', 'getConfirmationDiagnostics', 'getConnectionLog', 'getContests',
-  'getCredentialsStatus', 'getCtyStatus', 'getCustomAwards', 'getDataFolder', 'getLogCopy', 'setLogCopy', 'pickLogCopyFolder', 'logCopyNow', 'getUseGraphicsCard', 'getDeclination', 'getDecodeRefill',
+  'getCredentialsStatus', 'getCtyStatus', 'getCustomAwards', 'getDataFolder', 'getLogCopy', 'getOwnLogbook', 'setOwnLogbook', 'setLogCopy', 'pickLogCopyFolder', 'logCopyNow', 'getUseGraphicsCard', 'getDeclination', 'getDecodeRefill',
   // The shared station log: its state, and sharing turned on and off. The log only; nothing reaches the radio.
   'logToStation', 'sharedLogNotTaken', 'sharedLogOverview', 'shareStationLog', 'stopLoggingToHome', 'stopSharingStationLog',
   'getDisplayMetrics', 'getDxccChart', 'getDxccEntities', 'getDxccEntityContinents', 'getDxccEntityLocations',
@@ -99,7 +99,7 @@ export const API_NOT_TRANSMIT: readonly string[] = [
   'setActivation', 'setActivationGrid', 'setActivationState', 'setAfGain', 'setAgc', 'setAiCw',
   'setArea', 'setAttDb', 'setBetaUpdates', 'setBlockedCalls', 'setClientAudio', 'setClublogPassword',
   'setContour', 'setContourFreq', 'setContourLevel', 'setCustomAwards', 'setCwPeerInfo', 'setCwRstSent', 'setDataFolder',
-  'setDecodeDepth', 'setDefaultRadio', 'setDxBox', 'setDxccById', 'setEmeFtol', 'setEqslPassword', 'setExperienceLevel',
+  'setDecodeDepth', 'setDefaultRadio', 'setDxBox', 'setDxccById', 'setEmeFtol', 'setMoonDoppler', 'setEqslPassword', 'setExperienceLevel',
   'setFdOperator', 'setFdRulesAutoCheck', 'setFilterWidth', 'setFlexPanRef', 'setFlexPanSpan', 'setFreedvHearBand', 'setFreedvSquelch', 'setFrequency', 'setHamqthPassword',
   'setHrdlogCode', 'setHuntTarget', 'setIcomLanPassword', 'setIfShift', 'setIotaListEnabled', 'setJt65Sync', 'setLaunchAtLogin', 'setUseGraphicsCard', 'setLogFormGrid',
   'setLogbookColumns', 'setLogbookFilters', 'setLotwPassword', 'setMode', 'setMonitorGain', 'setMsk144Ftol',

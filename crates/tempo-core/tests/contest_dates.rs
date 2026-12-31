@@ -1,7 +1,7 @@
 //! When contests run: the dates of every contest in the bundled rules, frozen, and the calendar's
 //! date rules held to the dates the SPONSORS publish. Each test names the sponsor's own page.
 use serde_json::json;
-use tempo_core::fd_rules::dates::{contests_between, DateRule};
+use tempo_core::fd_rules::dates::{contests_between, window_from_text, window_text, DateRule};
 use tempo_core::fd_rules::{self, EventWindow};
 
 /// `YYYY-MM-DD HH:MM` of a Unix time, UTC, walked day by day: deliberately not the
@@ -108,10 +108,9 @@ fn a_start_on_the_friday_and_a_year_the_sponsor_moved() {
     assert_eq!(dates(&cw, 2029), ["2029-01-26 22:00 to 2029-01-28 22:00"]);
     assert_eq!(dates(&cw, 2030), ["2030-01-25 22:00 to 2030-01-27 22:00"]);
 
-    let start = midnight("2026-02-27") + 22 * 3600;
     let ssb = rule(json!({ "form": "last_full", "month": 2,
         "parts": [{ "start_day": -1, "start_hour_utc": 22, "duration_hours": 48 }],
-        "overrides": { "2026": [{ "start_unix": start, "end_unix": start + 48 * 3600 }] } }));
+        "overrides": { "2026": ["2026-02-27 22:00 to 2026-03-01 22:00"] } }));
     assert_eq!(dates(&ssb, 2026), ["2026-02-27 22:00 to 2026-03-01 22:00"]);
     assert_eq!(dates(&ssb, 2027), ["2027-02-26 22:00 to 2027-02-28 22:00"]);
     // A leap year's February.
@@ -286,6 +285,43 @@ fn a_weekly_contest_that_skips_a_date() {
     assert_eq!(r.windows_in(2027).len(), 53);
 }
 
+/// SKCC, skccgroup.com (read 2026-12-31). Straight Key Sprint: "the fourth Wednesday of each
+/// month", 0000 to 0200 UTC, the next on 27 January 2027. Weekend Sprintathon: 1200 UTC on "the
+/// 2nd Saturday of each month" to 2359 UTC Sunday, for 2026 January 10-11 and February 14-15.
+#[test]
+fn a_day_of_every_month() {
+    let sks = rule(
+        json!({ "form": "nth_weekday", "every_month": true, "weekday": "wed",
+        "n": 4, "parts": [{ "start_hour_utc": 0, "duration_hours": 2 }] }),
+    );
+    let year = dates(&sks, 2027);
+    assert_eq!(year.len(), 12);
+    assert_eq!(year[0], "2027-01-27 00:00 to 2027-01-27 02:00");
+    assert_eq!(year[11], "2027-12-22 00:00 to 2027-12-22 02:00");
+    let wes = rule(
+        json!({ "form": "nth_weekday", "every_month": true, "weekday": "sat",
+        "n": 2, "parts": [{ "start_hour_utc": 12, "duration_hours": 36 }] }),
+    );
+    let year = dates(&wes, 2026);
+    assert_eq!(year[0], "2026-01-10 12:00 to 2026-01-12 00:00");
+    assert_eq!(year[1], "2026-02-14 12:00 to 2026-02-16 00:00");
+}
+
+/// ARRL EME, arrl.org/contest-calendar (read 2026-12-31): "dates are determined year to year"; in
+/// 2027 28-29 August, 25-26 September and 23-24 October are named so far. A year nobody named has
+/// no dates, never made-up ones.
+#[test]
+fn a_contest_whose_sponsor_names_the_dates_year_by_year() {
+    let eme = rule(json!({ "form": "listed", "overrides": { "2027": [
+        "2027-08-28 00:00 to 2027-08-30 00:00",
+        "2027-09-25 00:00 to 2027-09-27 00:00",
+        "2027-10-23 00:00 to 2027-10-25 00:00"] } }));
+    assert_eq!(dates(&eme, 2027).len(), 3);
+    assert_eq!(dates(&eme, 2027)[1], "2027-09-25 00:00 to 2027-09-27 00:00");
+    assert_eq!(dates(&eme, 2026), [""; 0]);
+    assert_eq!(dates(&eme, 2028), [""; 0]);
+}
+
 /// Days a year or a month does not have: no contest then, never a date moved to a neighbor.
 /// May 2026 has five Saturdays and June 2026 four.
 #[test]
@@ -355,6 +391,31 @@ fn what_runs_between_two_moments_in_order() {
         .all(|p| p[0].1.start_unix <= p[1].1.start_unix));
 }
 
+/// The one way a file writes a window, there and back. Anything else, however near, is refused.
+#[test]
+fn how_a_window_is_written() {
+    let good = "2028-02-29 22:30 to 2028-03-01 00:00";
+    let w = window_from_text(good).expect("a window");
+    assert_eq!(w.end_unix - w.start_unix, 90 * 60);
+    assert_eq!(window_text(w), good);
+    assert_eq!(utc(w.start_unix), "2028-02-29 22:30");
+    for bad in [
+        "2027-02-29 22:30 to 2027-03-01 00:00",
+        "2028-02-29 23:00 to 2028-02-29 24:00",
+        "2028-02-29 22:60 to 2028-03-01 00:00",
+        "2028-02-29T22:30 to 2028-03-01 00:00",
+        "2028-2-29 022:30 to 2028-03-01 00:00",
+        "2028/02/29 22:30 to 2028-03-01 00:00",
+        "+028-02-29 22:30 to 2028-03-01 00:00",
+        "1969-12-31 22:30 to 1970-01-01 00:00",
+        "2028-02-29 22:30 to 2028-02-29 22:30",
+        "2028-02-29 22:30",
+        "",
+    ] {
+        assert!(window_from_text(bad).is_err(), "{bad}");
+    }
+}
+
 /// A form of a later Nexus is "unknown", not an error, so one row is left out and the rest of
 /// its file is kept. A known form with a wrong value is an error.
 #[test]
@@ -411,7 +472,40 @@ fn a_form_this_build_does_not_know_and_a_wrong_value() {
         (
             "backwards",
             json!({ "form": "last_full", "month": 1, "parts": part,
-            "overrides": { "2027": [{ "start_unix": 2, "end_unix": 1 }] } }),
+            "overrides": { "2027": ["2027-01-31 00:00 to 2027-01-30 00:00"] } }),
+        ),
+        (
+            "31 February",
+            json!({ "form": "last_full", "month": 2, "parts": part,
+            "overrides": { "2027": ["2027-02-31 00:00 to 2027-03-01 00:00"] } }),
+        ),
+        (
+            "a month too long",
+            json!({ "form": "last_full", "month": 1, "parts": part,
+            "overrides": { "2027": ["2027-01-30 00:00 to 2027-02-28 00:00"] } }),
+        ),
+        (
+            "2026 under 2027",
+            json!({ "form": "last_full", "month": 1, "parts": part,
+            "overrides": { "2027": ["2026-01-31 00:00 to 2026-02-01 00:00"] } }),
+        ),
+        (
+            "a month and every month",
+            json!({ "form": "nth_full", "month": 1, "every_month": true, "n": 2, "parts": part }),
+        ),
+        (
+            "a date every month",
+            json!({ "form": "date", "month": 1, "day": 1, "every_month": true, "parts": part }),
+        ),
+        (
+            "every month of a weekly",
+            json!({ "form": "weekly", "weekday": "wed", "every_month": true, "parts": part }),
+        ),
+        ("nothing listed", json!({ "form": "listed" })),
+        (
+            "listed and a rule",
+            json!({ "form": "listed", "parts": part,
+            "overrides": { "2027": ["2027-01-30 00:00 to 2027-01-31 00:00"] } }),
         ),
         (
             "one year of a weekly",
@@ -421,6 +515,84 @@ fn a_form_this_build_does_not_know_and_a_wrong_value() {
     ] {
         assert!(DateRule::parse(&bad).is_err(), "{why}: {bad}");
     }
+}
+
+/// A misspelled name is refused, never passed over: the date shown would be another one than the
+/// file means.
+#[test]
+fn a_misspelled_name_is_refused() {
+    let part = json!({ "start_hour_utc": 0, "duration_hours": 24 });
+    let good = json!({ "form": "nth_full", "month": 1, "n": 1, "parts": [part],
+        "never_on": { "month": 1, "day": 1 } });
+    assert!(DateRule::parse(&good).is_ok());
+    for (at, name) in [
+        ("", "neveron"),
+        ("", "override"),
+        ("/parts/0", "startday"),
+        ("/parts/0", "start_minutes"),
+        ("/never_on", "date"),
+    ] {
+        let mut bad = good.clone();
+        bad.pointer_mut(at).expect("a place in the rule")[name] = json!(1);
+        let why = DateRule::parse(&bad).expect_err(name);
+        assert!(why.contains(name), "{why}");
+    }
+}
+
+/// A name of another form is refused too: `nth_full` with a weekday would show the Saturday of a
+/// contest that runs on a Sunday.
+#[test]
+fn a_name_the_form_does_not_use_is_refused() {
+    let part = json!([{ "start_hour_utc": 0, "duration_hours": 24 }]);
+    let full = json!({ "form": "nth_full", "month": 1, "n": 1, "parts": part });
+    let last_full = json!({ "form": "last_full", "month": 1, "parts": part });
+    let nth = json!({ "form": "nth_weekday", "month": 1, "weekday": "sun", "n": 1, "parts": part });
+    let last = json!({ "form": "last_weekday", "month": 1, "weekday": "sun", "parts": part });
+    let date = json!({ "form": "date", "month": 1, "day": 1, "parts": part });
+    let weekly = json!({ "form": "weekly", "weekday": "sun", "parts": part });
+    let listed = json!({ "form": "listed",
+        "overrides": { "2027": ["2027-01-30 00:00 to 2027-01-31 00:00"] } });
+    for (good, name, value) in [
+        (&full, "weekday", json!("sun")),
+        (&full, "day", json!(3)),
+        (&last_full, "n", json!(1)),
+        (&last_full, "weekday", json!("sun")),
+        (&last_full, "day", json!(3)),
+        (&nth, "day", json!(3)),
+        (&last, "n", json!(1)),
+        (&last, "day", json!(3)),
+        (&date, "n", json!(1)),
+        (&date, "weekday", json!("sun")),
+        (&date, "every_month", json!(false)),
+        (&weekly, "month", json!(1)),
+        (&weekly, "n", json!(1)),
+        (&weekly, "day", json!(3)),
+        (&weekly, "overrides", json!({})),
+        (&listed, "month", json!(1)),
+        (&listed, "n", json!(1)),
+        (&listed, "weekday", json!("sun")),
+        (&listed, "never_on", json!({ "month": 1, "day": 1 })),
+        (&listed, "parts", json!([])),
+    ] {
+        assert!(DateRule::parse(good).is_ok(), "{good}");
+        let mut bad = good.clone();
+        bad[name] = value;
+        let why = DateRule::parse(&bad).expect_err(&format!("{name} in {good}"));
+        assert!(why.contains(&format!("{name:?}")), "{why}");
+    }
+}
+
+/// A PC whose clock starts at 1970 gets an answer: that week's Wednesday, 7 January.
+#[test]
+fn the_first_days_of_1970() {
+    let cwt = cwt();
+    assert_eq!(
+        of_row("1970-01-01", "1970-01-08", ("cwt", &cwt)),
+        [
+            "cwt 1970-01-07 13:00 to 1970-01-07 14:00",
+            "cwt 1970-01-07 19:00 to 1970-01-07 20:00"
+        ]
+    );
 }
 
 /// The rules file: a contest it logs may carry its true dates under `window.dates` beside the

@@ -605,8 +605,13 @@ export interface BestTimes {
   now: BestNow
   windows: BestWindow[]
   week: { forecastUntilUnix?: number; flags: { dayUnix: number; kp: number }[] }
-  /** Highest band first; cells by UTC hour. */
-  chart: { band: string; licensed: boolean; cells: { word: Workability; route?: 'short' | 'long' }[] }[]
+  /** Highest band first; cells by UTC hour. `word` is the favoured path's; `short` and `long` are each
+   *  path's own (no `long` where the engine models none, neither from an older shack). */
+  chart: {
+    band: string
+    licensed: boolean
+    cells: { word: Workability; route?: 'short' | 'long'; short?: Workability; long?: Workability }[]
+  }[]
   hours: PathDayHour[]
   nowHour: number
   longUsed: boolean
@@ -2291,6 +2296,9 @@ export interface RadioStatus {
    * — the first is true and this is false, which is a cutoff the operator was told they had
    * and does not; Settings warns on exactly that pair. Display-only; it gates nothing. */
   flexMeterStream?: boolean
+  /** The high-SWR stop is on, and for two seconds of a transmission (this one, or the last) no SWR
+   * reading came in: it cannot act. The next reading takes it back. Absent when false. */
+  swrStopUnread?: boolean
   /** The ACTIVE radio's rated output in watts — full scale for the analog meter's PO arc, so a
    *  QRP set does not sit on the first tick and an amp does not pin. Follows a radio switch.
    *  ⚠️ NOT the power cap: that is a FRACTION of this, and is drawn as a mark ON the scale. */
@@ -2493,6 +2501,8 @@ export interface RadioStatus {
   /** JT65's or Q65's own controls (submode 0 for A, F Tol in Hz, JT65's Sync threshold): there on those two tiers
    *  only, and on none while the station does not show them, or is older than them. */
   emeDecode?: { submode: number; ftolHz: number; sync?: number }
+  /** The receiver following the Moon: absent while no Doppler method is picked and none ended by itself. */
+  moonSteer?: MoonSteer
   /** Whether a QSO recording (audio bridge) is streaming live RX to disk. Persists across
    * nav — drives the Phone cockpit's REC badge. */
   qsoRecording: boolean
@@ -3407,6 +3417,25 @@ export interface DataFolderInfo {
   network: boolean
   /** The folder in use looks like a consumer sync folder. A guess — it warns, never refuses. */
   syncSuspected: boolean
+}
+
+/** The logbook of a profile the operator named (#738): the station's, or one of its own. */
+export interface OwnLogbook {
+  profile: string
+  /** This window works on the profile's own logbook now. */
+  open: boolean
+  /** What the profile's next start opens: its own (true) or the station's. */
+  next: boolean
+  /** Where the profile's own logbook is, or will be. */
+  folder: string
+  /** Where the station's logbook is. */
+  stationFolder: string
+  /** The file of a contact made on the logbook that is not open, and not logged yet. */
+  waiting: string | null
+  /** The port that brings other programs' contacts to the station's logbook, if one does. */
+  stationPort: number | null
+  /** That port, while this window is on its own logbook and no window takes what comes to it. */
+  unloggedPort: number | null
 }
 
 /** Why the log's copy was not made, or a folder not taken: `logcopy::Why`. */
@@ -4393,6 +4422,17 @@ export interface MoonStatus {
   echoDelayS?: number
   /** The Moon from the grid asked about, and the shift between the two stations (WSJT-X's DxDop). */
   dx?: { azDeg: number; elDeg: number; dopplerHz: number } | null
+}
+/** WSJT-X's Doppler methods offered beside None: "Constant frequency on Moon" and "Full Doppler to DX Grid". */
+export type MoonMethod = 'constant' | 'full'
+/** The receiver following the Moon (`radio.moonSteer`). With a method TX is locked and `radio.dialMhz` is the Sked
+ *  frequency; `rxHz` is WSJT-X's Rx figure in the radio's dial, `dialMhz` that dial. `state`: `follows`, `waiting` or
+ *  `catDown`; with `none`, why the steering ended by itself (`whyNotSteering`). */
+export interface MoonSteer {
+  method: 'none' | MoonMethod
+  rxHz: number
+  dialMhz: number
+  state: string
 }
 /** A span with the Moon up, in unix seconds; `start` is now while it is open. */
 export interface MoonWindow {

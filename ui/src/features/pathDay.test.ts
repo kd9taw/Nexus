@@ -7,7 +7,6 @@ import {
   daySummary,
   kpCell,
   orderRegions,
-  ROUTE_GLYPH,
 } from './pathDay'
 
 function hour(over: Partial<PathDayHour> = {}): PathDayHour {
@@ -33,18 +32,18 @@ const sp = (shortPct: number, longPct?: number, verdict?: PathDayCell['verdict']
 })
 
 describe('cellView', () => {
-  it('best follows the route the model favours and marks it', () => {
-    expect(cellView(sp(80, 5, 'short', 'likely'), hour(), 'best')).toMatchObject({ pct: 80, route: 'short', glyph: ROUTE_GLYPH.short })
-    expect(cellView(sp(5, 70, 'long', 'possible'), hour(), 'best')).toMatchObject({ pct: 70, route: 'long', glyph: ROUTE_GLYPH.long })
+  it('best follows the route the model favours and marks the long path alone', () => {
+    expect(cellView(sp(80, 5, 'short', 'likely'), hour(), 'best')).toMatchObject({ pct: 80, route: 'short', mark: false })
+    expect(cellView(sp(5, 70, 'long', 'possible'), hour(), 'best')).toMatchObject({ pct: 70, route: 'long', mark: true })
     // Either way: the better figure, and no route claimed.
-    expect(cellView(sp(40, 55, 'either'), hour(), 'best')).toMatchObject({ pct: 55, route: null, glyph: '' })
+    expect(cellView(sp(40, 55, 'either'), hour(), 'best')).toMatchObject({ pct: 55, route: null, mark: false })
     // Both closed: the better (closed) figure, no route.
     expect(cellView(sp(4, 6, 'unknown'), hour(), 'best')).toMatchObject({ pct: 6, route: null })
   })
 
   it('near the antipode (a long figure, no call) best names no route, as the card and the ribbon do', () => {
     const c = sp(60, 70)
-    expect(cellView(c, hour(), 'best')).toMatchObject({ pct: 70, route: null, glyph: '' })
+    expect(cellView(c, hour(), 'best')).toMatchObject({ pct: 70, route: null, mark: false })
     const d = day([{ band: '20m', cells: Array(24).fill(c) }])
     expect(daySummary(d, 'best')).toEqual([{ band: '20m', from: 0, to: 0, route: null }])
   })
@@ -57,7 +56,7 @@ describe('cellView', () => {
 
   it('short and long modes show that route whatever the verdict', () => {
     expect(cellView(sp(10, 70, 'long', 'likely'), hour(), 'short')).toMatchObject({ pct: 10, route: 'short' })
-    expect(cellView(sp(80, 5, 'short', 'likely'), hour(), 'long')).toMatchObject({ pct: 5, route: 'long' })
+    expect(cellView(sp(80, 5, 'short', 'likely'), hour(), 'long')).toMatchObject({ pct: 5, route: 'long', mark: false })
   })
 
   it('marks polar from the hour of the route shown', () => {

@@ -83,6 +83,8 @@ window.__TAURI_INTERNALS__ = {
   invoke: <T,>(cmd: string): Promise<T> => {
     if (cmd === 'get_settings') return Promise.resolve(settings as T)
     if (cmd === 'moon_status') return Promise.resolve(STATES[shown].moon as T)
+    // A pick this station refuses: the choice stays on None, with the reason in words.
+    if (cmd === 'set_moon_doppler') return Promise.reject('license')
     refused.add(cmd)
     return Promise.reject(new Error(`${cmd} is not answered in the moon probe`))
   },

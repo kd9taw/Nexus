@@ -24,6 +24,7 @@ import { PaneSeam } from './PaneSeam'
 import { surfaceGet, surfaceSet } from '../features/windowScope'
 import { VIEW_COLUMN_FLOOR, columnShareStyle, parseColumnShare } from '../features/viewColumns'
 import { askingForCall } from '../features/lotwNoCall'
+import { askUpload } from '../features/ownLogbook'
 import { LOTW_SKIP_TOAST_MS, lotwSkipNote } from '../features/lotwSkips'
 import { pushToast } from '../toast'
 import { StateBlock } from './StateBlock'
@@ -619,10 +620,12 @@ export function AwardsView({
    * contact or, once it is gone, nothing (the upload skips it). */
   async function upload(ids: string[], key: string) {
     if (observation) return
+    const yes = await askUpload('LoTW', ids.length)
+    if (!yes) return
     setBusyKey(key)
     setUploadMsg(null)
     try {
-      const r = await askingForCall((...say) => uploadLotwReportByIds(ids, ...say))
+      const r = await askingForCall((...say) => uploadLotwReportByIds(ids, ...say), yes)
       if (!r) return
       // Contacts that changed while TQSL signed are not marked (features/lotwSkips). A toast, as
       // the Logbook's upload says it — raised before the mount check, so it still reaches an
@@ -649,6 +652,8 @@ export function AwardsView({
    * One that was deleted meanwhile is not pushed. */
   async function push(id: string, service: PushService, key: string) {
     if (observation) return
+    const yes = await askUpload(service, 1)
+    if (!yes) return
     setBusyKey(key)
     setUploadMsg(null)
     try {
@@ -663,7 +668,7 @@ export function AwardsView({
       // the middle of one, which no language with another word order can reproduce.
       let msg: string
       if (service === 'QRZ') {
-        const r = await qrzPushQso(q)
+        const r = await qrzPushQso(q, ...yes)
         msg =
           r.result === 'ok' || r.result === 'replace'
             ? t('awards.push.qrz.ok', { call: q.call })
@@ -671,7 +676,7 @@ export function AwardsView({
               ? t('awards.push.qrz.duplicate', { call: q.call })
               : t('awards.push.qrz.rejected', { call: q.call, reason: r.reason ?? r.result })
       } else if (service === 'ClubLog') {
-        const r = await clublogPushQso(q)
+        const r = await clublogPushQso(q, ...yes)
         msg =
           r.result === 'duplicate'
             ? t('awards.push.clublog.duplicate', { call: q.call })
@@ -681,7 +686,7 @@ export function AwardsView({
       } else {
         // eQSL's classify_upload returns 'accepted' on success (never 'pending' —
         // that's the LoTW/TQSL batch convention on the shared DTO).
-        const r = await eqslPushQso(q)
+        const r = await eqslPushQso(q, ...yes)
         msg =
           r.outcome === 'duplicate'
             ? t('awards.push.eqsl.duplicate', { call: q.call })

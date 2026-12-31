@@ -567,6 +567,21 @@ impl MicLatch {
         }
     }
 
+    /// The loop's word, ahead of each tick, whether it waits for the radio's SWR `reads` while this
+    /// over runs (the high-SWR cutoff). With them, voice the over has ALREADY ACCEPTED may be queued
+    /// as far ahead as it plays behind its microphone, lead-in and look-ahead together, as the
+    /// computer's microphone always is ([`PC_MIC`]), so the wait leaves no hole; without, never past
+    /// [`MicMode::ahead_ms`]. Returns how far (ms).
+    pub fn reach(&mut self, reads: bool) -> u64 {
+        self.mode.reach_ms = self.mode.ahead_ms + if reads { self.mode.lead_in_ms } else { 0 };
+        self.mode.reach_ms
+    }
+
+    /// [`MicMode::reach_ms`] as [`Self::reach`] last left it: the most one tick may push.
+    pub(crate) fn reach_ms(&self) -> u64 {
+        self.mode.reach_ms
+    }
+
     /// Arm an over. Keys nothing (M1). The caller runs its up-front gate FIRST and opens the feed.
     /// Returns whether this call armed it (false: an over is already armed or keyed, and a second
     /// arm must not restart anything).

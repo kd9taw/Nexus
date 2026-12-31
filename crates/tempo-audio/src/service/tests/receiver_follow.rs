@@ -27,6 +27,8 @@ struct Stub {
     aimed_at_sub: bool,
     /// Dial reads fail while this is set.
     dial_silent: bool,
+    /// It has no answer to "keyed?".
+    ptt_unread: bool,
     /// `S 0` selects the first receiver, as Hamlib's FTDX101 does.
     split_off_selects_main: bool,
     /// The radio's split, as `S` sets it and `s` reads it. (Hamlib's FTX-1 reads only the split it
@@ -128,6 +130,7 @@ impl Stub {
                 self.shift = shift.to_string();
                 "RPRT 0\n".into()
             }
+            ["t"] if self.ptt_unread => "RPRT -11\n".into(),
             ["t"] => format!("{}\n", u8::from(self.keyed)),
             ["s"] if self.split_unreadable => "RPRT -11\n".into(),
             ["s"] if self.split_on => "1\nVFOB\n".into(),
@@ -193,6 +196,7 @@ impl Scene {
             mode: ["USB".into(), "FM".into()],
             aimed_at_sub: false,
             dial_silent: false,
+            ptt_unread: false,
             split_off_selects_main: false,
             split_on: false,
             split_unreadable: false,
@@ -2677,7 +2681,7 @@ fn a_radio_that_would_have_to_move_is_never_asked_for_its_other_receiver() {
             "the lock says why"
         );
         let asked = s.lines();
-        let asked = asked.iter().filter(|l| l.contains("send_raw")).count();
+        let asked = asked.iter().filter(|l| l.contains(":x25:x00:")).count();
         assert!((1..=4).contains(&asked), "asked {asked} times in a minute");
         // In split SUB transmits, the dial shown.
         s.stub.lock().unwrap().split_on = true;
@@ -2717,7 +2721,385 @@ fn an_ic7600_with_command_25_has_its_main_read() {
         s.run_ms(20_000);
         assert!(allowed(&s), "{:?}", s.lines());
         let asked = s.lines();
-        let asked = asked.iter().filter(|l| l.contains("send_raw")).count();
+        let asked = asked.iter().filter(|l| l.contains(":x25:x00:")).count();
         assert_eq!(asked, times, "echo {echoes}: no more once it has said");
+    }
+}
+
+// ---- The Moon steers the receiver, on a radio that names one ----------------------------------
+
+const SKED: u64 = 50_190_000;
+/// Another frequency on Sub, on the same band.
+const SUB_SKED: u64 = 50_290_000;
+
+/// 1500 Hz up; the second one from about there on, 1 Hz a second more.
+fn moon_still(_: &str, _: Option<&str>, _: f64, _: i64) -> Option<(f64, Option<f64>)> {
+    Some((3_000.0, None))
+}
+fn moon_moving(_: &str, _: Option<&str>, _: f64, unix: i64) -> Option<(f64, Option<f64>)> {
+    // The scenes begin a thousand seconds into the clock; a pick asks for the figure of the real one.
+    Some((1_000.0 + 2.0 * (unix % 3_600) as f64, None))
+}
+
+impl Scene {
+    /// JT65 on 6 m on the first dial, with the second on [`SUB_SKED`], and a Doppler method picked.
+    fn steered(
+        names: (&'static str, &'static str),
+        figures: tempo_app::engine::moon_steer::MoonFigures,
+    ) -> Self {
+        let mut s = Self::new(Some(names));
+        s.stub.lock().unwrap().hz[1] = SUB_SKED;
+        {
+            let mut e = s.engine.lock().unwrap();
+            e.set_operating_mode("digital", false);
+            e.set_tier(Tier::Jt65);
+            e.set_frequency(SKED as f64 / 1e6, "6m", "USB");
+        }
+        s.run_ms(10_000);
+        assert_eq!((s.dial(), s.radio().0[0]), (SKED, SKED), "scene: on it");
+        let constant = tempo_app::engine::moon_steer::MoonMethod::Constant;
+        let picked = s
+            .engine
+            .lock()
+            .unwrap()
+            .moon_pick(Some(constant), "", figures);
+        assert_eq!(picked, Ok(()), "scene");
+        s.run_ms(5_000);
+        s.assert_steered(0, SKED, "scene");
+        s
+    }
+
+    /// The sked frequency is `sked`, and the radio's dial `side` stands the Moon's figure above it.
+    fn assert_steered(&self, side: usize, sked: u64, what: &str) {
+        assert_eq!(self.dial(), sked, "{what}: sked");
+        let up = self.radio().0[side] as i64 - sked as i64;
+        assert!((1_500..1_800).contains(&up), "{what}: {up} Hz above it");
+        let says = self.engine.lock().unwrap().snapshot().radio.moon_steer;
+        assert_eq!(says.unwrap().state, "follows", "{what}");
+    }
+
+    fn moon_none(&self) {
+        let mut e = self.engine.lock().unwrap();
+        e.moon_pick(None, "", moon_still).unwrap();
+    }
+}
+
+/// While the steered dial was held against the sked frequency it looked like a retune waiting, all
+/// the time: `v` went out more than once a second, and one lost answer walked the sked frequency and
+/// the radio away by the figure at every step.
+#[test]
+fn a_radio_that_does_not_say_its_receiver_never_moves_the_sked() {
+    for (figures, lost_ms) in [
+        (moon_still as tempo_app::engine::moon_steer::MoonFigures, 0),
+        (moon_moving, 0),
+        (moon_moving, 20_000),
+    ] {
+        let mut s = Scene::steered(("Main", "Sub"), figures);
+        s.clear();
+        s.run_ms(12_000);
+        let asked = s.lines().iter().filter(|l| *l == "v").count();
+        // One answer lost, or none for a while.
+        let names = s.stub.lock().unwrap().names.take();
+        s.clear();
+        while !s.lines().iter().any(|l| l == "v") {
+            s.run_ms(20);
+        }
+        s.run_ms(lost_ms);
+        s.stub.lock().unwrap().names = names;
+        for _ in 0..30 {
+            s.run_ms(500);
+            assert_eq!(s.dial(), SKED);
+        }
+        s.assert_steered(0, SKED, "after it");
+        assert_eq!(s.radio().0[1], SUB_SKED, "Sub is not touched");
+        assert_eq!((s.shown().1, s.unsaid()), (0, 0), "nobody retuned");
+        assert!(asked <= 5, "asked {asked} times in 12 s");
+    }
+}
+
+/// Sub picked at the radio, a while later Main again. The Sub follows on its own frequency.
+#[test]
+fn the_other_receiver_picked_at_the_radio_and_back_leaves_both_skeds() {
+    for figures in [
+        moon_still as tempo_app::engine::moon_steer::MoonFigures,
+        moon_moving,
+    ] {
+        let mut s = Scene::steered(("Main", "Sub"), figures);
+        for lap in 0..3 {
+            for (side, sked) in [(1, SUB_SKED), (0, SKED)] {
+                s.press_at_the_radio(side == 1);
+                s.run_ms(12_000);
+                s.assert_steered(side, sked, &format!("lap {lap}, side {side}"));
+            }
+        }
+    }
+}
+
+/// The wheel still turning for Main as Sub is picked at the radio, on a frequency nearer to it than
+/// the Moon's figure: what is left of the spin is told from a step on Sub by where the radio is. The
+/// same where the radio at first does not say which receiver it is on.
+#[test]
+fn a_spin_under_way_never_moves_a_receiver_nearer_than_the_figure() {
+    // Steered, Main stands among the sked frequencies the spin goes through.
+    for (sub, unsaid) in [
+        (SKED - 1_000, false),
+        (SKED + 1_500, false),
+        (SKED + 1_500, true),
+    ] {
+        let what = format!("Sub on {sub}, unsaid {unsaid}");
+        let mut s = Scene::steered(("Main", "Sub"), moon_still);
+        s.stub.lock().unwrap().hz[1] = sub;
+        let names = s.stub.lock().unwrap().names;
+        for i in 1..=12 {
+            if i == 3 {
+                s.press_at_the_radio(true);
+                s.stub.lock().unwrap().names = names.filter(|_| !unsaid);
+            }
+            s.tune_to(SKED + i * 100);
+            s.run_ms(20);
+            if s.unsaid() == 1 && s.stub.lock().unwrap().names.is_none() {
+                // The slow poll says it, before the wheel's next step.
+                s.stub.lock().unwrap().names = names;
+                s.state.last_rig_poll = 0.0;
+                s.run_ms(40);
+                let on = s.engine.lock().unwrap().rig_receiver();
+                assert_eq!(on, Some(ReceiverId::Sub), "premise");
+            }
+            s.run_ms(120);
+        }
+        assert_eq!(s.unsaid(), u32::from(unsaid), "premise");
+        s.run_ms(5_000);
+        s.assert_steered(1, sub, &what);
+        // CONTROL: a step on Sub goes out.
+        s.tune_to(sub + 100);
+        s.run_ms(3_000);
+        s.assert_steered(1, sub + 100, &format!("{what}: a step on Sub"));
+    }
+}
+
+/// The A and B buttons in Nexus.
+#[test]
+fn nexuss_a_and_b_buttons_leave_each_vfo_its_sked() {
+    for names in [("VFOA", "VFOB"), ("Main", "Sub")] {
+        let mut s = Scene::steered(names, moon_moving);
+        for lap in 0..3 {
+            for (side, sked) in [(1, SUB_SKED), (0, SKED)] {
+                s.engine.lock().unwrap().request_vfo(side == 1);
+                s.run_ms(12_000);
+                s.assert_steered(side, sked, &format!("{names:?}, lap {lap}, side {side}"));
+            }
+        }
+        // None, and the other one is given back its own as it is picked.
+        s.moon_none();
+        s.run_ms(3_000);
+        assert_eq!((s.dial(), s.radio().0[0]), (SKED, SKED), "{names:?}");
+        s.engine.lock().unwrap().request_vfo(true);
+        s.run_ms(12_000);
+        assert_eq!(
+            (s.dial(), s.radio().0[1]),
+            (SUB_SKED, SUB_SKED),
+            "{names:?}"
+        );
+    }
+}
+
+/// B made equal to A at the radio, a moment before it is selected: it stands for A's sked frequency
+/// too, but for the hertz the Moon moved since. A keeps its own, and nothing of it adds up.
+#[test]
+fn a_vfo_made_equal_to_the_steered_one_stands_for_the_same_sked() {
+    let mut s = Scene::steered(("VFOA", "VFOB"), moon_moving);
+    {
+        let mut stub = s.stub.lock().unwrap();
+        stub.hz[1] = stub.hz[0];
+    }
+    for on_b in [true, false, true, false] {
+        s.engine.lock().unwrap().request_vfo(on_b);
+        s.run_ms(12_000);
+        let sked = if on_b { s.dial() } else { SKED };
+        assert!(sked.abs_diff(SKED) <= 2, "{sked}");
+        s.assert_steered(usize::from(on_b), sked, &format!("on B: {on_b}"));
+    }
+}
+
+/// A frequency tuned in Nexus and None picked, each at the moment the radio does not say which
+/// receiver it is on: the first is dropped and said, as with None; the way back to the sked
+/// frequency goes out once it has said it.
+#[test]
+fn a_retune_and_none_with_the_receiver_unsaid_leave_the_sked() {
+    let mut s = Scene::steered(("Main", "Sub"), moon_moving);
+    let names = s.stub.lock().unwrap().names.take();
+    s.pick(50.195, "6m", "USB");
+    s.run_ms(1_000);
+    assert_eq!((s.dial(), s.unsaid()), (SKED, 1), "dropped, and said");
+    s.stub.lock().unwrap().names = names;
+    s.run_ms(12_000);
+    s.assert_steered(0, SKED, "after it");
+    // CONTROL: said, it goes out, steered.
+    s.pick(50.195, "6m", "USB");
+    s.run_ms(5_000);
+    s.assert_steered(0, 50_195_000, "tuned");
+
+    let names = s.stub.lock().unwrap().names.take();
+    s.moon_none();
+    s.run_ms(1_000);
+    assert_eq!(s.dial(), 50_195_000);
+    s.stub.lock().unwrap().names = names;
+    s.run_ms(12_000);
+    assert_eq!((s.dial(), s.radio().0[0]), (50_195_000, 50_195_000));
+}
+
+/// With None picked everything here goes by the dial, as it did before there was a Doppler method.
+#[test]
+fn with_none_picked_the_dial_asked_of_the_radio_is_the_dial() {
+    let mut s = Scene::two_receivers();
+    let same = |s: &Scene, what: &str| {
+        let e = s.engine.lock().unwrap();
+        assert_eq!(e.rig_dial_asked_hz(), e.settings().dial_hz(), "{what}");
+    };
+    same(&s, "at rest");
+    s.pick(14.260, "20m", "USB");
+    same(&s, "a retune waiting");
+    s.run_ms(1_000);
+    same(&s, "sent");
+    s.press_at_the_radio(true);
+    s.run_ms(5_000);
+    same(&s, "on the other receiver");
+    s.moon_none();
+    same(&s, "None picked again");
+}
+
+/// The knob passed B's frequency while A was steered. None is picked, and later B: it is on its own.
+#[test]
+fn with_none_a_vfo_on_a_dial_the_knob_passed_is_on_its_own() {
+    let mut s = Scene::steered(("VFOA", "VFOB"), moon_moving);
+    for i in 1..=20 {
+        s.stub.lock().unwrap().hz[0] = SKED + 2_000 + 100 * i;
+        s.run_ms(200);
+    }
+    s.run_ms(3_000);
+    s.moon_none();
+    s.run_ms(3_000);
+    s.pick(50.313, "6m", "USB");
+    s.run_ms(3_000);
+    let b = SKED + 3_000;
+    s.stub.lock().unwrap().hz[1] = b;
+    s.engine.lock().unwrap().request_vfo(true);
+    s.run_ms(6_000);
+    assert_eq!((s.dial(), s.radio().0[1]), (b, b));
+}
+
+/// The A and B buttons pressed at every moment between two writes: the VFO just selected keeps its
+/// dial until it has been read, and is never written with the other one's.
+#[test]
+fn a_vfo_just_selected_is_never_written_with_the_other_ones_frequency() {
+    for ptt_unread in [false, true] {
+        let mut s = Scene::steered(("VFOA", "VFOB"), moon_moving);
+        s.stub.lock().unwrap().ptt_unread = ptt_unread;
+        s.state.reads_ptt = !ptt_unread;
+        for moment in 0..55 {
+            let on_b = moment % 2 == 0;
+            s.clear();
+            while !s.lines().iter().any(|l| l.starts_with("F ")) {
+                s.run_ms(20);
+            }
+            // The buttons wait for the next slow poll: it is due `moment` ticks after the write.
+            for _ in 0..moment {
+                s.state.last_rig_poll = s.now;
+                s.run_ms(20);
+            }
+            s.engine.lock().unwrap().request_vfo(on_b);
+            s.state.last_rig_poll = 0.0;
+            s.run_ms(4_000);
+            let sked = if on_b { SUB_SKED } else { SKED };
+            let what = format!("no PTT read {ptt_unread}, moment {moment}");
+            assert_eq!(s.state.reads_ptt, !ptt_unread, "premise");
+            assert_eq!(s.dial(), sked, "{what}");
+            let up = s.radio().0[usize::from(on_b)] - sked;
+            assert!((1_500..2_100).contains(&up), "{what}: {up} Hz above it");
+        }
+    }
+}
+
+/// …and a frequency tuned in Nexus before that reading goes to the VFO selected, as with None.
+#[test]
+fn a_frequency_tuned_just_after_b_was_picked_is_bs_new_sked() {
+    let mut s = Scene::steered(("VFOA", "VFOB"), moon_still);
+    s.engine.lock().unwrap().request_vfo(true);
+    while s.state.vfo_select_unread.is_none() {
+        s.run_ms(20);
+    }
+    s.pick(50.295, "6m", "USB");
+    s.run_ms(4_000);
+    s.assert_steered(1, 50_295_000, "tuned on B");
+    assert_eq!(s.radio().0[0], SKED + 1_500, "A is left where it was");
+}
+
+/// Minutes of steering with everything an operator does in a random order, against a book kept
+/// beside it: the knob, A and B, a frequency typed, answers missing, None and again.
+#[test]
+fn in_any_order_each_vfo_keeps_its_sked() {
+    for seed in 1..=2 {
+        let mut state = 0x9E37_79B9_7F4A_7C15 ^ (seed * 0x1234_5677);
+        let mut below = |n: u64| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state >> 11) % n
+        };
+        let names = [("VFOA", "VFOB"), ("Main", "Sub")][seed as usize % 2];
+        let mut s = Scene::steered(names, moon_moving);
+        let (mut sked, mut on, mut did) = ([SKED, SUB_SKED], 0, Vec::new());
+        for _ in 0..40 {
+            let what = below(6);
+            let some = below(15);
+            did.push((what, some));
+            match what {
+                0 | 1 => {
+                    for _ in 0..5 + some {
+                        while s.state.moon_asked_ptt {
+                            s.run_ms(20);
+                        }
+                        let was = s.radio().0[on];
+                        let at = was / 100;
+                        let to = 100 * if what == 0 { at + 1 } else { at - 1 };
+                        s.stub.lock().unwrap().hz[on] = to;
+                        sked[on] = sked[on] + to - was;
+                        s.run_ms(200);
+                    }
+                }
+                2 => {
+                    on = 1 - on;
+                    s.engine.lock().unwrap().request_vfo(on == 1);
+                }
+                3 => {
+                    sked[on] += 500 * (1 + some);
+                    s.tune_to(sked[on]);
+                }
+                4 => {
+                    let names = s.stub.lock().unwrap().names.take();
+                    s.run_ms(400 * some);
+                    s.stub.lock().unwrap().names = names;
+                    s.stub.lock().unwrap().dial_silent = true;
+                    s.run_ms(200 * (some / 2));
+                    s.stub.lock().unwrap().dial_silent = false;
+                }
+                _ => {
+                    s.moon_none();
+                    s.run_ms(4_000);
+                    assert!(s.dial().abs_diff(sked[on]) <= 3, "{seed}, None: {did:?}");
+                    let constant = tempo_app::engine::moon_steer::MoonMethod::Constant;
+                    let mut e = s.engine.lock().unwrap();
+                    e.moon_pick(Some(constant), "", moon_moving).unwrap();
+                }
+            }
+            s.run_ms(6_000 + 200 * some);
+            let figure = 500 + (s.now / 1e3) as u64 % 3_600;
+            let (off, up) = (s.dial().abs_diff(sked[on]), s.radio().0[on] - s.dial());
+            assert!(off <= 3, "{seed}: sked {off} Hz off: {did:?}");
+            assert!(
+                up.abs_diff(figure) <= 8,
+                "{seed}: {up}, not {figure}: {did:?}"
+            );
+        }
     }
 }

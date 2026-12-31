@@ -9,14 +9,17 @@
 import { chooseDialog } from '../confirm'
 import { t } from '../i18n'
 import type { LotwNoCallAnswer, UploadReport } from '../types'
+import type { UploadYes } from './ownLogbook'
 
 /** Run a LoTW upload, putting the station's question about contacts with no call to the operator;
  *  null when it was not answered. It is asked again only where the answer no longer fits: another
- *  call or grid in Settings by then, or a contact that was not asked about. */
+ *  call or grid in Settings by then, or a contact that was not asked about. `yes`: the operator's yes to the upload
+ *  itself (features/ownLogbook), which goes with every try. */
 export async function askingForCall(
-  upload: (...answer: [] | [LotwNoCallAnswer]) => Promise<UploadReport>,
+  upload: (...say: [noCall?: LotwNoCallAnswer, logbook?: string]) => Promise<UploadReport>,
+  yes: UploadYes = [],
 ): Promise<UploadReport | null> {
-  let r = await upload()
+  let r = await (yes.length ? upload(undefined, ...yes) : upload())
   while (r?.outcome === 'askCall' && r.noCall) {
     const { count, operators, call, grid } = r.noCall
     const rest = t('logbook.lotw.noCall.leave')
@@ -35,7 +38,7 @@ export async function askingForCall(
       cancelLabel: t('logbook.lotw.noCall.cancel'),
     })
     if (answer === false) return null
-    r = await upload({ ...r.noCall, send: answer === true })
+    r = await upload({ ...r.noCall, send: answer === true }, ...yes)
   }
   return r
 }

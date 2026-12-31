@@ -15,9 +15,6 @@ import type { PathDay, PathDayCell, PathDayHour, RegionPathDay } from '../types'
 /** Which route the strip colours by. */
 export type DayMode = 'best' | 'short' | 'long'
 
-/** The route marks — invariant glyphs, explained by the strip's legend. */
-export const ROUTE_GLYPH = { short: '▸', long: '◂' } as const
-
 /** A route counts as open from this modelled reliability (propagation::route OPEN_BCR). */
 export const OPEN_PCT = 50
 
@@ -26,7 +23,9 @@ export interface CellView {
   pct: number | null
   /** The route that figure is for; null when the model names neither (either way, both closed). */
   route: 'short' | 'long' | null
-  glyph: string
+  /** The cell carries the long-path mark: in Best, an hour the model gives to the long path. A strip
+   *  of one path needs none (its pressed button says which), and a short-path hour never has one. */
+  mark: boolean
   /** The route shown crosses the auroral zone or the polar cap at that hour's Kp. */
   polar: boolean
   /** The route that `polar` is about (the better figure's when the model names neither). */
@@ -38,7 +37,7 @@ export function cellView(c: PathDayCell, h: PathDayHour | undefined, mode: DayMo
   const view = (pct: number | null, route: 'short' | 'long' | null, polarRoute: 'short' | 'long' | null): CellView => ({
     pct,
     route,
-    glyph: route ? ROUTE_GLYPH[route] : '',
+    mark: mode === 'best' && route === 'long',
     polarRoute,
     polar: polarRoute === 'long' ? h?.polarLong === true : polarRoute === 'short' ? h?.polarShort === true : false,
   })

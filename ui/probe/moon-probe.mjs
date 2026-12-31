@@ -14,8 +14,8 @@
 //       whole text is the tooltip); each shortened one is printed;
 //   (d) THE DOPPLER METHODS, by the panel's one switch (features/widgets/ft/emeDecode `DOPPLER_CHOICES_SHOWN`). Off:
 //       no method, no Sked line and no state line is drawn, and the panel ends where its last line of words ends. On: each
-//       method is whole and topmost, and a real click on one puts the state line on "not in this version" and leaves
-//       None chosen;
+//       method is whole and topmost, and a real click on one the station here refuses puts the reason on the state line
+//       and leaves None chosen;
 //   (e) STOP TX is whole in the window and topmost in every state;
 //   (f) LARGE AND LARGER TEXT at both sizes, English and German: no value and no unit of a figure is past the edge. The
 //       last figure's name gives way there instead (its whole text is the tooltip).
@@ -172,7 +172,7 @@ async function run(size, theme, lang, css = null) {
       if (at.why) bad.click.push(`${at.name}: ${at.why}`)
       await p.click(at.x, at.y)
       const after = await settled(p)
-      if (after.state !== 'notYet' || !after.none) bad.click.push(`${at.name}: a click left the panel at "${after.state}", None ${after.none ? '' : 'not '}chosen`)
+      if (after.state !== 'refused' || !after.none) bad.click.push(`${at.name}: a click left the panel at "${after.state}", None ${after.none ? '' : 'not '}chosen`)
       read(`${at.name} picked`, after)
       if (SHOTS && !css && lang === 'en' && i === 2) await p.shot(join(SHOTS, `eme-${size.w}x${size.h}-${theme}-picked.png`))
     }

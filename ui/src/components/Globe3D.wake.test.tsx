@@ -147,6 +147,9 @@ class RO {
 }
 beforeEach(() => {
   vi.useFakeTimers()
+  // The light's own slow frames are held in Globe3D.light.test.tsx. Here the light stands still (reduced motion), so
+  // every frame counted below is one that a change asked for.
+  document.documentElement.setAttribute('data-motion', 'reduce')
   fake.loop.next = null
   localStorage.clear()
   ;(globalThis as unknown as { ResizeObserver: unknown }).ResizeObserver = RO
@@ -162,6 +165,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.clearAllTimers()
+  document.documentElement.removeAttribute('data-motion')
   vi.useRealTimers()
   vi.restoreAllMocks()
 })

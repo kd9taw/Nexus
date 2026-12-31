@@ -141,6 +141,7 @@ function refusalLine(refusal: PttRefusal): string {
     case 'satReceiveOnly': return t('txLock.satReceiveOnly')
     case 'satUplink': return t('txLock.satUplink')
     case 'satUplinkRefused': return t('txLock.satUplinkRefused')
+    case 'moonSteered': return t('txLock.moon')
     case 'tuning': return t('client.ptt.refusal.tuning')
     case 'otherOwner': return t('client.ptt.refusal.otherOwner')
     case 'clockRepair': return t('client.ptt.refusal.clockRepair')

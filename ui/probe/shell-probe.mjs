@@ -50,6 +50,13 @@
 //      row (and the global bar) never changes its fold level again. A button whose padding eases when a level
 //      changes it is measured half way, which changes the level, which changes the padding, with no end: the row
 //      flipped between one line and two several times a second, and Stop TX with it.
+//   8. THE LOG TAG FOLDS NOTHING AWAY. In a window on a profile's own logbook (the longest name it draws whole), on FT, CW
+//      and the Logbook at the comfort floor and under it, at the fit and pinned at 100 %, in LOGTAG_LOCALES (English,
+//      French and Russian; all nine by hand): the tag is on screen with LOG whole; and against the same window without it
+//      the bar has the same height and lines, every Stop TX stands where it stood, the call, the TX lamp, CAT and the
+//      clock are on screen, and off the operating screens the status lane keeps the whole room of an alarm's flag.
+//      THE STRIP THAT SAYS CONTACTS ARE LOGGED NOWHERE (OwnLogbookWarning.tsx) COVERS NOTHING: in the same windows with it
+//      drawn, its whole sentence is on screen, and every Stop TX is whole in the window, enabled and the topmost thing.
 //
 // THE CONTROLS, run every time; if one is not caught its check cannot fail, and the probe says so instead of passing:
 //   · the areas put in a box that scrolls sideways (promise 1 must name the hidden areas);
@@ -62,12 +69,13 @@
 //   · the timing's button made 30em wide on a full row (promise 5 must see Stop TX pushed off its line), and DT taken
 //     out of a wide row (promise 5 must name it missing);
 //   · FT's countdown made 30em wide at the floor (promise 6 must see something else move);
-//   · the row's buttons easing every property they have (promise 7 must see the level flip).
+//   · the row's buttons easing every property they have (promise 7 must see the level flip);
+//   · the strip of promise 8 laid over the window (it must say Stop TX is covered).
 //
 // SCOPE. The default is every part. CI runs it as two halves (scripts/browser-probe's shell1 and shell2), each a
 // SHELL_PARTS list of the parts of ALL_PARTS (./shell-parts.mjs), each part with its own controls; scripts/gates.test.mjs
 // holds the halves to every part exactly once, so a half may PASS. A name that is not a part is refused, never dropped.
-// SHELL_ONLY=nav|languages|order|stop|timing|ftcount|still narrows a local run; SHELL_LOCALES=en,ru narrows the languages.
+// SHELL_ONLY=nav|languages|order|stop|timing|ftcount|still|logtag narrows a local run; SHELL_LOCALES=en,ru narrows the languages.
 //
 // exit: 0 every promise holds · 1 a red, or a control that could not fail · 2 a screen never drew, or a SHELL_PARTS or
 // SHELL_ONLY name that is not a part of the probe
@@ -706,6 +714,108 @@ try {
       if (r.loops.length) red(`${at}: the fold level never settles at ${r.loops.join('; ')}`)
       if (!r.control) { console.error(`shell-probe: CONTROL FAILED — ${at}: with the buttons easing every property the level never flipped; promise 7 cannot fail`); code = code || 1 }
     }
+  }
+
+  // ── 8. the LOG tag folds nothing away ──────────────────────────────────────────────────────────────────────────
+  if (want('logtag')) {
+    const LOCS = (process.env.LOGTAG_LOCALES ?? 'en,fr,ru').split(',')
+    const TAGGED = { 'probe.ownLogbook': 'EVENT-2026-DX-15' }
+    const READ = `(() => { const m = ${NAV}
+      if (!m) return null
+      const box = (e) => { const q = e.getBoundingClientRect(); return [q.left, q.top, q.width, q.height].map((v) => Math.round(v * 10) / 10) }
+      const tag = document.querySelector('.shell-bar > .shell-logtag, .shell-logline'), log = tag?.querySelector('.shell-logtag-tag') ?? tag, lane = document.querySelector('.shell-bar > .status-lane')
+      const inWindow = (q) => q.width > 0 && q.left >= -0.5 && q.right <= innerWidth + 0.5 && q.top >= -0.5
+      return { ...m, stops: [...document.querySelectorAll('.op-btn.stop')].filter((b) => !b.closest('[hidden]') && b.getBoundingClientRect().width > 0).map(box),
+        tag: tag && { box: box(tag), text: tag.textContent, log: (() => { const q = log.getBoundingClientRect(), b = tag.getBoundingClientRect(); return inWindow(q) && q.left >= b.left && q.right <= b.right + 0.5 })() },
+        flag: !lane ? 'no status lane' : !lane.classList.contains('status-lane-keep') ? null : (() => { const q = lane.getBoundingClientRect(), min = parseFloat(getComputedStyle(lane).minWidth) * m.zoom
+          return min > 0 && q.width >= min - 0.5 && inWindow(q) ? null : 'the status lane is ' + q.width + ' px, an alarm flag needs ' + min })() } })()`
+    const SIZES = [LAPTOP, BELOW_FLOOR]
+    const read = async (view, storage, css) => {
+      const page = await app.openPage(view, SIZES[0], storage)
+      try {
+        const out = []
+        // The profile's name comes after the first paint.
+        for (let i = 0; storage['probe.ownLogbook'] && i < 80 && !(await page.evaluate(`!!document.querySelector('.shell-logtag, .shell-logline')`)); i++) await sleep(250)
+        if (css) await style(page, css) // the page is drawn by now, so it has a head
+        for (const s of SIZES) { await page.resize(s); out.push(await app.settle(page, READ)) }
+        return out
+      } finally {
+        await page.close()
+      }
+    }
+    const faults = (off, on) => {
+      const out = []
+      if (off.tag) out.push('the station’s own window has the tag')
+      if (!on.tag) return ['no LOG tag in the bar']
+      if (!on.tag.log) out.push(`LOG is cut (the tag ${on.tag.box[2]} px)`)
+      if (!on.stops.length || JSON.stringify(on.stops) !== JSON.stringify(off.stops)) out.push(`Stop TX moved ${JSON.stringify(off.stops)} → ${JSON.stringify(on.stops)}`)
+      if (on.barH !== off.barH || on.barLines !== off.barLines) out.push(`the bar went from ${off.barLines} line(s), ${off.barH} px to ${on.barLines}, ${on.barH} px`)
+      if (on.mustMissing.length) out.push(`off screen: ${on.mustMissing.join(', ')}`)
+      if (on.hidden.length || on.pastEdge > off.pastEdge) out.push(`hidden: ${on.hidden.join(', ')}; ${on.pastEdge} px past the edge`)
+      if (on.flag) out.push(on.flag)
+      return out
+    }
+    const jobs = LOCS.flatMap((loc) => ['operate', 'cw', 'logbook'].flatMap((view) => [['fit', {}], ['100 %', PIN], ['100 % and Larger text', { ...PIN, 'nexus-text-size': 'larger' }]].map(([scale, st]) => async () => {
+      const base = { 'nexus.locale': loc, ...st }
+      return [`${loc} ${view}, ${scale}`, await read(view, base), await read(view, { ...base, ...TAGGED })]
+    })))
+    for (const [name, off, on] of await pool(jobs, 4)) SIZES.forEach((s, i) => {
+      const at = `the LOG tag, ${name} at ${s.name}`
+      if (!off[i] || !on[i]) return never(`${at}: never drew`)
+      for (const f of faults(off[i], on[i])) red(`${at} (fit ${off[i].fit} → ${on[i].fit}): ${f}`)
+      console.log(`shell-probe: LOGTAG ${name} at ${s.name}: fit ${off[i].fit} → ${on[i].fit}, the tag ${on[i].tag?.box[2]} px, Stop TX ${JSON.stringify(on[i].stops)}`)
+    })
+    // CONTROL: LOG at a width of its own that the bar cannot fold for, in the line and under the call (where the last
+    // level puts it), and, on FT, where the tag is in the line, a tag too narrow for LOG.
+    for (const [what, view, css, says] of [['900 px wide', 'logbook', '.shell-logtag{flex:none!important;width:900px!important;min-width:900px!important;max-width:none!important}.shell-logline{width:900px!important}', 'the bar went'],
+      ['held to 1em', 'operate', '.shell-logtag{min-width:0!important;max-width:1em!important}', 'LOG is cut']]) {
+      const plain = await read(view, PIN), got = await read(view, { ...PIN, ...TAGGED }, css)
+      const f = plain[0] && got[0] ? faults(plain[0], got[0]) : []
+      console.log(`shell-probe: CONTROL the LOG tag ${what}: ${f.join('; ') || 'nothing wrong read'}`)
+      if (!f.some((x) => x.startsWith(says))) { console.error(`shell-probe: CONTROL FAILED — the LOG tag ${what} read as harmless; promise 8 cannot fail`); code = code || 1 }
+    }
+
+    // The strip that says contacts from other programs are logged nowhere now.
+    const STRIP = `(() => { const strip = document.querySelector('.own-log-warning')
+      if (!strip) return null
+      const whole = (q) => q.width > 0 && q.left >= -0.5 && q.right <= innerWidth + 0.5 && q.top >= -0.5 && q.bottom <= innerHeight + 0.5
+      const onTop = (e) => { const q = e.getBoundingClientRect()
+        return [[0.5, 0.5], [0.1, 0.2], [0.9, 0.2], [0.1, 0.8], [0.9, 0.8]].every(([x, y]) => e.contains(document.elementFromPoint(q.left + q.width * x, q.top + q.height * y))) }
+      const stops = [...document.querySelectorAll('.op-btn.stop')].filter((b) => !b.closest('[hidden]') && b.getBoundingClientRect().width > 0)
+      const out = []
+      if (!whole(strip.getBoundingClientRect()) || !onTop(strip) || strip.scrollWidth > strip.clientWidth + 1) out.push('the sentence is not whole on screen')
+      const hide = strip.querySelector('button')
+      if (!hide || !whole(hide.getBoundingClientRect()) || !onTop(hide) || hide.scrollWidth > hide.clientWidth + 1) out.push('Hide is not whole on screen')
+      if (!stops.length) out.push('Stop TX is not drawn')
+      for (const b of stops) {
+        if (!whole(b.getBoundingClientRect())) out.push('Stop TX is not whole in the window')
+        else if (!onTop(b)) out.push('Stop TX is covered')
+        if (b.disabled) out.push('Stop TX is disabled')
+      }
+      return { height: Math.round(strip.getBoundingClientRect().height), out } })()`
+    const readStrip = async (view, storage, css) => {
+      const page = await app.openPage(view, SIZES[0], { ...storage, ...TAGGED, 'probe.unloggedPort': '2239' })
+      try {
+        for (let i = 0; i < 80 && !(await page.evaluate(`!!document.querySelector('.own-log-warning')`)); i++) await sleep(250)
+        if (css) await style(page, css)
+        const out = []
+        for (const s of SIZES) { await page.resize(s); out.push(await app.settle(page, STRIP)) }
+        return out
+      } finally {
+        await page.close()
+      }
+    }
+    const strips = LOCS.flatMap((loc) => ['operate', 'cw', 'phone', 'logbook'].flatMap((view) => [['fit', {}], ['100 % and Larger text', { ...PIN, 'nexus-text-size': 'larger' }]]
+      .map(([scale, st]) => async () => [`${loc} ${view}, ${scale}`, await readStrip(view, { 'nexus.locale': loc, ...st })])))
+    for (const [name, got] of await pool(strips, 4)) SIZES.forEach((s, i) => {
+      const at = `the strip about contacts logged nowhere, ${name} at ${s.name}`
+      if (!got[i]) return never(`${at}: never drew`)
+      for (const f of got[i].out) red(`${at}: ${f}`)
+      console.log(`shell-probe: STRIP ${name} at ${s.name}: ${got[i].height} px${got[i].out.length ? '' : ', Stop TX free'}`)
+    })
+    const [over] = await readStrip('operate', {}, '.own-log-warning{position:fixed!important;inset:0!important;z-index:2147483647!important}')
+    console.log(`shell-probe: CONTROL the strip laid over the window: ${over?.out.join('; ') || 'nothing wrong read'}`)
+    if (!over?.out.includes('Stop TX is covered')) { console.error('shell-probe: CONTROL FAILED — the strip over Stop TX read as harmless; promise 8 cannot fail'); code = code || 1 }
   }
 
   if (code === 0 && HALF) console.log(`shell-probe: this run is the half SHELL_PARTS=${HALF.join(',')}; the parts ${ALL_PARTS.filter((p) => !HALF.includes(p)).join(', ')} run in the other half`)

@@ -503,6 +503,14 @@ fn stop_tx_pressed_while_the_busy_boundary_writes_the_radios_mode_keys_nothing()
     let mut s = Scene::with(Tier::Ft8, None, Some("M "));
     let _held = ft_midover::HeldWorker::install(&mut s.state);
     to_the_busy_boundary(&mut s, false);
+    // A text built without the modem. One that needs it waits behind any other test's decode, and past
+    // 75 % of the period the over rightly keys nothing, so no mode is written. As in
+    // [`Scene::ask_for_an_over`], not at once: the late start would write it ahead of the boundary.
+    {
+        let mut e = s.engine.lock().unwrap();
+        e.udp_free_text("TNX 73 GL", true).unwrap();
+        let _ = e.take_immediate_tx();
+    }
     s.owe(Owed::Knob);
     s.arm_press();
     s.run_to(s.t);

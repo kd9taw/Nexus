@@ -22,6 +22,7 @@ import { zeroLowerDigits } from '../features/zeroLowerDigits'
 import { t } from '../i18n'
 import { catDetailText } from '../features/catDetail'
 import { txOtherDialWords } from '../features/txOtherDial'
+import { steeredDialMhz } from '../features/widgets/ft/moonSteer'
 
 /** The header's annunciator plates — state, not prose: the CAT link's ✓/✗ pill. */
 const CAT_OK = 'CAT ✓'
@@ -380,7 +381,10 @@ export function CockpitDial({
       }
     >
       <FrequencyReadout
-        dialMhz={dial}
+        // Steered by the Moon the radio is beside the dial tuned: this shows where it is, and what is typed or turned
+        // here is the Sked frequency (`dial`).
+        dialMhz={steeredDialMhz(radio) ?? dial}
+        typeMhz={dial}
         size="hero"
         editable={onCommitDial != null}
         disabled={!catOk}

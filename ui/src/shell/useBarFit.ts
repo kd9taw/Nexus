@@ -12,6 +12,8 @@
 //   5  the bar's spacing is tightened
 //   6  the brand word is gone (the last thing that is not a reading or a control), and the UTC
 //      clock's unit word with it (its tooltip keeps it)
+//   7  only in a window on a profile's own logbook: the LOG tag leaves the line and stands in the
+//      grid's place under the call, so the line needs no more than it does with no tag
 // The callsign, the areas, the TX lamp, CAT, UTC and the Dashboard switch are never part of it: the
 // switch stays in the line at every level, as its icon from level 2. If level 6 still does not
 // fit (a small window, a long language, two radios and a second clock), the bar wraps onto another
@@ -43,7 +45,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 're
 import { flushSync } from 'react-dom'
 
 /** The level from which each thing gives way (see the header). */
-export const FIT = { noVersion: 1, foldRest: 2, foldAll: 3, shortDial: 4, tight: 5, noBrand: 6 } as const
+export const FIT = { noVersion: 1, foldRest: 2, foldAll: 3, shortDial: 4, tight: 5, noBrand: 6, logUnderCall: 7 } as const
 export const FIT_MAX = FIT.noBrand
 /** The second row's levels (see the header). */
 export const ROW_FIT = { noLabel: 1, fold: 2, tight: 3, gearInHelp: 4 } as const

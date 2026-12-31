@@ -10,6 +10,7 @@ import { Fragment, lazy, Suspense, useCallback, useDeferredValue, useEffect, use
 import { confirmDialog } from '../confirm'
 import { oneLineTyped } from '../typedInput'
 import { t } from '../i18n'
+import { askQrzSync, askUpload, useOwnLogbook } from '../features/ownLogbook'
 import { T } from '../i18n/T'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import type { Activation, ImportStats, LogExport, LoggedActivation, LoggedQso, UploadReport, UploadStatus } from '../types'
@@ -454,6 +455,7 @@ export function Logbook({
   onPopOut,
   ownWindow = false,
 }: Props) {
+  const ownLogbook = useOwnLogbook()
   // The desktop asks `LogSource` for the pages of the list it shows (below, after the sort and
   // search state they are cut by). The source follows `logTick`, so the list moves when the log
   // changes under this view — a Remote browser's delete or edit, another instance's contact, a
@@ -984,14 +986,14 @@ export function Logbook({
   const onFixSatBands = async () => {
     const ids = satFixIds
     if (ids.length === 0) return
-    const yes = await confirmDialog({
+    const yes = await askUpload('LoTW', ids.length, {
       title: t('logbook.lotw.satFix.confirm.title'),
       body: t('logbook.lotw.satFix.confirm.body', { count: ids.length }),
       confirmLabel: t('logbook.lotw.satFix.confirm.label'),
     })
     if (!yes) return
     setUploading(true)
-    const r = await withErrorToast(() => askingForCall((...say) => lotwFixSatBands(ids, ...say)), t('logbook.lotw.upload.failed'))
+    const r = await withErrorToast(() => askingForCall((...say) => lotwFixSatBands(ids, ...say), yes), t('logbook.lotw.upload.failed'))
     setUploading(false)
     if (r) reportLotwUpload(r)
     load()
@@ -999,8 +1001,10 @@ export function Logbook({
 
   // Sign + upload the unsent batch to LoTW via the operator's TQSL.
   const onUploadLotw = async () => {
+    const yes = await askUpload('LoTW', unsentLotw)
+    if (!yes) return
     setUploading(true)
-    const r = await withErrorToast(() => askingForCall(uploadLotwReport), t('logbook.lotw.upload.failed'))
+    const r = await withErrorToast(() => askingForCall(uploadLotwReport, yes), t('logbook.lotw.upload.failed'))
     setUploading(false)
     if (!r) return
     reportLotwUpload(r)
@@ -1221,8 +1225,10 @@ export function Logbook({
   // real contact you already made and check it lands on logbook.qrz.com. A
   // "duplicate" answer is the benign proof it was already there.
   const onPushQrz = async (q: LoggedQso) => {
+    const yes = await askUpload('QRZ Logbook', 1)
+    if (!yes) return
     try {
-      const r = await qrzPushQso(q)
+      const r = await qrzPushQso(q, ...yes)
       if (r.result === 'ok' || r.result === 'replace') {
         pushToast(t('logbook.push.qrz.ok', { call: q.call }), 'success', 4000)
       } else if (r.result === 'duplicate') {
@@ -1262,7 +1268,8 @@ export function Logbook({
     const q = qrzFix.q
     setQrzFix({ ...qrzFix, phase: 'sending' })
     try {
-      const r = await qrzCorrectApply(q, 1)
+      // The dialog names an own logbook (below), so its button is the yes to it.
+      const r = await (ownLogbook === null ? qrzCorrectApply(q, 1) : qrzCorrectApply(q, 1, ownLogbook))
       // ⚠️ `r.ok` is QRZ's RESULT=REPLACE and nothing else. A RESULT=OK means QRZ added a
       // SECOND copy instead of overwriting, and the dialog stays open saying so.
       setQrzFix({ q, phase: 'done', text: r.message, result: r })
@@ -1288,8 +1295,10 @@ export function Logbook({
   // Manual (re-)push of one logged QSO to ClubLog — same verification/bounce-
   // recovery role as onPushQrz; "duplicate" is the benign already-there answer.
   const onPushClublog = async (q: LoggedQso) => {
+    const yes = await askUpload('Club Log', 1)
+    if (!yes) return
     try {
-      const r = await clublogPushQso(q)
+      const r = await clublogPushQso(q, ...yes)
       if (r.result === 'ok' || r.result === 'modified') {
         pushToast(t('logbook.push.clublog.ok', { call: q.call }), 'success', 4000)
       } else if (r.result === 'duplicate') {
@@ -1310,8 +1319,10 @@ export function Logbook({
   // recovery role as onPushQrz. HRDLog.net is a live-logging/awards site, NOT an
   // ARRL confirmation source, so a success here is not DXCC/WAS credit.
   const onPushHrdlog = async (q: LoggedQso) => {
+    const yes = await askUpload('HRDLog', 1)
+    if (!yes) return
     try {
-      const r = await hrdlogPushQso(q)
+      const r = await hrdlogPushQso(q, ...yes)
       if (r.result === 'ok') {
         pushToast(t('logbook.push.hrdlog.ok', { call: q.call }), 'success', 4000)
       } else if (r.result === 'duplicate') {
@@ -1341,8 +1352,10 @@ export function Logbook({
     if (refused === 'confirmed') return pushToast(t('logbook.push.lotw.confirmed', { call: q.call }), 'info', 5000)
     if (refused === 'timeless') return pushToast(t('logbook.push.lotw.timeless', { call: q.call }), 'info', 6000)
     if (!ref) return
+    const yes = await askUpload('LoTW', 1)
+    if (!yes) return
     setUploading(true)
-    const r = await withErrorToast(() => askingForCall((...say) => uploadLotwReportByIds([ref.id], ...say)), t('logbook.lotw.upload.failed'))
+    const r = await withErrorToast(() => askingForCall((...say) => uploadLotwReportByIds([ref.id], ...say), yes), t('logbook.lotw.upload.failed'))
     setUploading(false)
     if (!r) return
     if (r.outcome === 'pending') pushToast(t('logbook.push.lotw.ok', { call: q.call }), 'success', 5000)
@@ -1371,8 +1384,10 @@ export function Logbook({
   // Manual (re-)push of one logged QSO to World Radio League — same role as the
   // HRDLog button. A live-logging service, not an ARRL confirmation source.
   const onPushWrl = async (q: LoggedQso) => {
+    const yes = await askUpload('World Radio League', 1)
+    if (!yes) return
     try {
-      const r = await wrlPushQso(q)
+      const r = await wrlPushQso(q, ...yes)
       if (r.result === 'accepted') {
         pushToast(t('logbook.push.wrl.ok', { call: q.call }), 'success', 4000)
       } else if (r.result === 'duplicate') {
@@ -3174,7 +3189,9 @@ export function Logbook({
               // Two-way QRZ Logbook sync existed but hid in Settings — the operator asked
               // for exactly this and couldn't find it (2026-07-21). Same command, surfaced
               // where log work happens; needs the per-logbook API key from Settings.
-              const r = await withErrorToast(() => syncQrz(), t('logbook.qrzSync.failed'))
+              const yes = await askQrzSync()
+              if (!yes) return
+              const r = await withErrorToast(() => syncQrz(...yes), t('logbook.qrzSync.failed'))
               if (r) {
                 pushToast(
                   t('logbook.qrzSync.done', {
@@ -3463,6 +3480,9 @@ export function Logbook({
         {/* THE SUMMARY LINE: the log, what the list shows of it, what waits to go out; then the QSL key. */}
         <div className="log-summary">
           <h2>{t('logbook.title')}</h2>
+          {ownLogbook !== null && (
+            <span className="log-own">{t('logbook.ownLogbook', { name: ownLogbook })}</span>
+          )}
           {askedLogSize !== undefined && (sizeCurrent || askedLogSize > 0) && (
             <span className="count-badge" title={sizeCurrent ? undefined : t('logbook.count.stale')}>
               {logSize}
@@ -4505,6 +4525,9 @@ export function Logbook({
                 ? t('logbook.qrzCorrect.reading', { call: qrzFix.q.call })
                 : qrzFix.text}
             </p>
+            {qrzFix.phase === 'confirm' && ownLogbook !== null && (
+              <p className="purge-warn">{t('ownLogbook.upload.title', { count: 1, name: ownLogbook, service: 'QRZ Logbook' })}</p>
+            )}
             <div className="logconfirm-actions">
               {qrzFix.phase === 'done' ? (
                 <>

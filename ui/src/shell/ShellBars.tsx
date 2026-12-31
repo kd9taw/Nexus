@@ -61,7 +61,8 @@ import { AreaNav, ModeBadge, SectionNav, useSatellitesArea } from './ShellNav'
 import { areaById, areaLabel, areaOf } from './areas'
 import { chromeFor } from './screenChrome'
 import { gearLabel, settingsHomeFor } from '../settings/gear'
-import { FIT, ROW_FIT, ROW_FIT_PLAIN, useBarFit } from './useBarFit'
+import { FIT, FIT_MAX, ROW_FIT, ROW_FIT_PLAIN, useBarFit } from './useBarFit'
+import { useOwnLogbook } from '../features/ownLogbook'
 import { LayoutSwitch } from './LayoutSwitch'
 import { useViewportClass, viewportAtLeast } from '../useViewport'
 import { TIER_PILLS, pillSmall, tierTitle } from '../features/tierPills'
@@ -79,6 +80,9 @@ const NEXUS = 'Nexus'
 const TX = 'TX'
 const RX = 'RX'
 const OP = 'OP'
+const LOG = 'LOG'
+/** The most of a profile's name the LOG tag draws; its tooltip has all of it. */
+const LOG_NAME_MAX = 16
 const REC = 'REC'
 const CAT_OK = 'CAT ✓'
 const CAT_BAD = 'CAT ✗'
@@ -347,7 +351,7 @@ function dialParts(mhz: number): { khz: string; hz: string } {
 
 /** The station's own call and grid; with two or more "My station" profiles it IS the picker (the
  *  select stands over the call and grid, out of the bar's line: cockpit-panes.css). */
-function StationCall({ c }: { c: ShellChrome }) {
+function StationCall({ c, log }: { c: ShellChrome; log: string | null }) {
   const { stationProfiles, activeStationProfile, stationProfileLocked, onSwitchStationProfile } = c
   const showStationPicker = stationProfiles != null && stationProfiles.length > 1
   // The bar draws only the call and grid, so the tooltip names the profile: two with one call and grid
@@ -356,7 +360,9 @@ function StationCall({ c }: { c: ShellChrome }) {
   return (
     <span className={`mycall${showStationPicker ? ' mycall-picker' : ''}`}>
       {c.mycall}
-      <span className="mygrid">{c.mygrid}</span>
+      {log === null ? <span className="mygrid">{c.mygrid}</span> : (
+        <span className="mygrid shell-logline" role="note" title={t('frame.ownLogbook.title', { name: log })} aria-label={t('frame.ownLogbook.title', { name: log })}>{LOG}</span>
+      )}
       {showStationPicker && (
         <select
           className="station-profile-picker"
@@ -380,6 +386,21 @@ function StationCall({ c }: { c: ShellChrome }) {
           ))}
         </select>
       )}
+    </span>
+  )
+}
+
+/** WHOSE LOGBOOK IS OPEN, where it is not the station's: a profile on its own logbook (#738) says so
+ *  beside the call, on every screen; no other window has the tag. The operator chip's box: only a small floor
+ *  counts toward the bar's line, which always shows LOG, and the name takes the bar's free room, never the room
+ *  of a control, the TX lamp or an alarm's flag (cockpit-panes.css `.shell-logtag`). Where the line has no
+ *  room even for the floor, LOG stands in the grid's place under the call (StationCall `log`). */
+function LogTag({ name }: { name: string }) {
+  const cut = [...name]
+  return (
+    <span className="shell-logtag" data-fit-floor="" role="note" title={t('frame.ownLogbook.title', { name })} aria-label={t('frame.ownLogbook.title', { name })}>
+      <span className="shell-logtag-tag">{LOG}</span>
+      <span className="shell-logtag-text">{cut.length > LOG_NAME_MAX ? `${cut.slice(0, LOG_NAME_MAX).join('')}…` : name}</span>
     </span>
   )
 }
@@ -602,7 +623,9 @@ export function GlobalBar() {
   const bar = useRef<HTMLElement>(null)
   // The words' widths change with the language, so the fit is taken again from the top.
   // Taken again when the words change, and when Satellites takes its own place in the bar (one more area).
-  const fit = useBarFit(bar, `${useLocale()}|${useSatellitesArea()}`)
+  const own = useOwnLogbook()
+  const fit = useBarFit(bar, `${useLocale()}|${useSatellitesArea()}|${own}`, own === null ? FIT_MAX : FIT.logUnderCall)
+  const logUnderCall = fit >= FIT.logUnderCall
   // The window's width class, for the one thing the bar draws by it: the layout switch (below).
   const barVc = useViewportClass()
   const narrowBar = barVc === 'xs' || barVc === 'sm'
@@ -630,7 +653,7 @@ export function GlobalBar() {
   const dialMode = screen.ft ? c.tier : believed
   const catOk = radio.catOk
   return (
-    <header className="shell-bar" ref={bar} data-fit={fit}>
+    <header className="shell-bar" ref={bar} data-fit={Math.min(fit, FIT_MAX)}>
       {/* The brand: its version is the first thing to leave a full line, its word the last. */}
       {fit < FIT.noBrand && (
         <span className="shell-brand">
@@ -638,7 +661,8 @@ export function GlobalBar() {
           {version && fit < FIT.noVersion && <span className="app-version">v{version}</span>}
         </span>
       )}
-      <StationCall c={c} />
+      <StationCall c={c} log={logUnderCall ? own : null} />
+      {own !== null && !logUnderCall && <LogTag name={own} />}
       {c.radios && c.radios.length > 1 && (
         <RadioSwitcher
           radios={c.radios}

@@ -760,8 +760,13 @@ fn how_whole(base: &Path, folder: &Path) -> Result<Option<Why>, String> {
     })
 }
 
-/// What this start asks before it opens any log, or none.
+/// What this start asks before it opens any log, or none. The question is about the station's log:
+/// a window on a profile's own logbook ([`crate::own_logbook`], which stops with its own words) does
+/// not open that one, so it neither waits for it nor answers for it.
 pub(crate) fn ask() -> Option<Question> {
+    if crate::log_in_use().own.is_some() {
+        return None;
+    }
     let base = config_dir_for(None);
     let (home, memory) = (home_now(&base), Memory::read(&base));
     let ran_before = base.join("settings.json").exists() || memory != Memory::default();
@@ -1466,26 +1471,7 @@ pub(crate) fn log_open(engine: &SharedEngine) {
             };
             let mut took = note();
             look_out(&engine);
-            let line = |who: &'static str| -> tempo_app::freedv::Note {
-                Arc::new(move |level, msg| crate::conn_log(who, level, msg))
-            };
-            let read = tempo_app::held_contacts::log_them(
-                &engine,
-                &held_path(),
-                &line("FreeDV"),
-                &line("Other programs"),
-            );
-            match read {
-                Ok(0) => {}
-                Ok(n) => tempo_core::applog::info(
-                    "logbook",
-                    &format!("{n} contacts other programs sent while no log was open: read back"),
-                ),
-                Err(e) => tempo_core::applog::error(
-                    "logbook",
-                    &format!("contacts other programs sent could not be read back, kept: {e}"),
-                ),
-            }
+            log_what_was_held(&engine);
             drop(engine);
             let Some(noted) = NOTED.get() else {
                 return;
@@ -1501,6 +1487,36 @@ pub(crate) fn log_open(engine: &SharedEngine) {
             "logbook",
             &format!("the log's folder is not looked at: {e}"),
         );
+    }
+}
+
+/// Log what other programs sent while the question was open, into the log now open.
+///
+/// ⛔ They were sent for the station's log. A window on a profile's own logbook leaves them where
+/// they wait, for the next window on the station's.
+pub(crate) fn log_what_was_held(engine: &Mutex<tempo_app::engine::Engine>) {
+    if crate::log_in_use().own.is_some() {
+        return;
+    }
+    let line = |who: &'static str| -> tempo_app::freedv::Note {
+        Arc::new(move |level, msg| crate::conn_log(who, level, msg))
+    };
+    let read = tempo_app::held_contacts::log_them(
+        engine,
+        &held_path(),
+        &line("FreeDV"),
+        &line("Other programs"),
+    );
+    match read {
+        Ok(0) => {}
+        Ok(n) => tempo_core::applog::info(
+            "logbook",
+            &format!("{n} contacts other programs sent while no log was open: read back"),
+        ),
+        Err(e) => tempo_core::applog::error(
+            "logbook",
+            &format!("contacts other programs sent could not be read back, kept: {e}"),
+        ),
     }
 }
 

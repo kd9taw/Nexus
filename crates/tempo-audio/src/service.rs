@@ -51,6 +51,7 @@ use crate::smeter_reader::{GateHold, LinkPace, SmeterReader};
 
 mod js8_lead;
 mod monitor_claims;
+mod moon_steer;
 /// The diagnostic log's PTT lines (who keyed, how, and the radio keyed by something else). Log only.
 mod ptt_diag;
 /// Which receiver the dial belongs to, and the check ahead of a retune.
@@ -58,6 +59,7 @@ mod receiver_follow;
 mod remote_radio;
 mod remote_selection;
 mod repeat_guard;
+mod says_tx;
 mod selection_connection;
 mod uplink_tone;
 mod vfo_confirm;
@@ -605,6 +607,15 @@ fn unkey_retried_by(proc: Option<&CatDaemon>) -> bool {
 fn tx_gate_of(proc: Option<&CatDaemon>) -> Option<std::sync::Arc<crate::civ::broker::TxGate>> {
     proc.and_then(CatDaemon::native)
         .map(crate::civ::broker::CivDaemon::tx_gate)
+}
+
+/// Nexus's own CI-V daemon, for the questions a `Rig` on it asks the radio itself
+/// ([`Rig::set_own_civ`]). Not the Icom network connection's. Set beside [`tx_gate_of`].
+fn own_civ_of(proc: Option<&CatDaemon>) -> Option<std::sync::Arc<crate::civ::broker::CivBackend>> {
+    match proc {
+        Some(CatDaemon::Native(d)) => Some(d.backend()),
+        _ => None,
+    }
 }
 
 fn spawn_cat_daemon(
@@ -2399,6 +2410,14 @@ const TX_METER_OVER_MIN_LEFT_MS: f64 = 150.0;
 /// one of each meter's (one is read every 150 ms); the SWR cutoff, which needs two readings in a
 /// row over its limit, loses at most one reading per over, at its very end.
 const TX_METER_OVER_MIN_LEFT_SLOW_MS: f64 = 600.0;
+/// ⛔ THE HIGH-SWR CUTOFF IN AN OVER WITH LITTLE SOUND AHEAD, on Nexus's own Icom USB connection (a
+/// slow link by its mark). A microphone's over, a TCI program's and RTTY typed live at 75 baud never
+/// have [`TX_METER_OVER_MIN_LEFT_SLOW_MS`] left, so no meter was read in them and a cutoff switched
+/// on could not act. With it on, SWR alone is asked there ([`RadioLoop::swr_alone_plan`]), on the
+/// cutoff's own beat and with a tune's deadline. A radio that lets this many in a row pass is asked
+/// no more in that over: each wait is a hole in the voice, and the screen says the cutoff cannot act
+/// (`Engine::swr_stop_unread`).
+const SWR_ALONE_MISSES: u8 = 3;
 /// …and the read is bounded to end this long BEFORE that end, one loop tick: a socket read's
 /// timeout expires on the kernel's timer, measured 2-10 ms late on a quiet machine and ~25 ms
 /// under load, so a read bounded at the end itself finished past it.
@@ -4822,6 +4841,9 @@ fn handoff_if_switched<B: AudioBackend>(
         // operator flipped back / band-routing bounced): the deferral guard protects only
         // the switch currently in flight, so it must vanish with the intent.
         state.handoff_deferred = false;
+        if state.handed_over_switches != switches {
+            engine_lock(engine).take_moon_left(); // still in hand: the dial's own push does it
+        }
         pending.store(false, Ordering::Relaxed);
         // …and so does any port claim a switch left behind.
         state.settle_port_claims(&pool.claims);
@@ -4924,6 +4946,9 @@ fn handoff_if_switched<B: AudioBackend>(
         // …and the power a tune took, which nothing else would give it back: the next radio is sent
         // none, and this one none when it is changed back to. Behind every stop, which it never delays.
         state.give_back_after_a_tune(rig);
+        // …and the sked frequency, where the Moon steered this radio.
+        let sked = engine_lock(engine).take_moon_left();
+        state.moon_leaves_the_radio(rig, sked);
     }
     // ⚠️ NEVER SWAP A STILL-KEYED RIG INTO THE BACKGROUND. The unkey above is one best-effort try,
     // and `Rig::ptt` clears `keyed` only on a SUCCESSFUL unkey — so `rig.keyed` still true here
@@ -7077,6 +7102,8 @@ struct RadioLoop {
     /// Chosen only at a cycle boundary (`tx_meter_idx` a multiple of the cycle's length), so a
     /// switch never skips a meter or moves SWR off its beat.
     tx_meter_fast: bool,
+    /// SWR reads asked alone in this over that brought nothing, in a row ([`SWR_ALONE_MISSES`]).
+    swr_alone_misses: u8,
     /// This link gave the fast cycle up: [`TX_METER_FAST_SLOW_READS`] of its meter reads in a
     /// row took longer than [`TX_METER_FAST_READ_MAX_MS`], or its port is a virtual one
     /// ([`crate::ports::virtual_port_node`]). For the rest of the link's life, reset
@@ -7210,6 +7237,10 @@ struct RadioLoop {
     key_left_on_said: bool,
     /// This radio has said whether it is on the air.
     reads_ptt: bool,
+    /// The Moon's next write waits for a PTT reading of now ([`RadioLoop::moon_step`]).
+    moon_asked_ptt: bool,
+    /// A tester's log of where the radio says it would transmit; `None` = not asked.
+    says_tx: Option<says_tx::SaysTx>,
     /// Last time we ran the FAST dial-only read-back (ms). The dial is mirrored on a much shorter
     /// cadence than the heavy reads so a manual VFO-knob turn tracks in ~⅕ s, not the
     /// 750 ms health poll — the heavy reads (S-meter/mode/funcs) stay slow to bound CAT traffic.
@@ -8003,8 +8034,11 @@ impl RadioLoop {
             key_left_on_since: None,
             key_left_on_said: false,
             reads_ptt: false,
+            moon_asked_ptt: false,
+            says_tx: says_tx::SaysTx::from_env(),
             tx_meter_idx: 0,
             tx_meter_fast: false,
+            swr_alone_misses: 0,
             tx_meter_fast_off: false,
             tx_meter_slow_reads: 0,
             smeter_reader: None,
@@ -11929,6 +11963,47 @@ impl RadioLoop {
         Some(audio_stop - now)
     }
 
+    /// Whether the high-SWR cutoff is on and in force on Nexus's own Icom USB connection.
+    fn own_icom_cutoff(&self, eng: &Engine) -> bool {
+        eng.settings().swr_stop_ratio().is_some() && native_civ_addr(&self.applied).is_some()
+    }
+
+    /// The SWR read asked alone in an over with too little left (`over_left` ms) for the ordinary
+    /// meter reads of a slow link ([`SWR_ALONE_MISSES`]), and how long after the last read it is due
+    /// (ms): SWR's own turn in the cycle, so the cutoff's two readings stand as far apart as in any
+    /// other over. Never in a timed-slot over: its audio is all queued, and its end is not touched.
+    /// Nor once the operator has let go: the unkey is next.
+    fn swr_alone_plan(
+        &self,
+        engine: &Arc<Mutex<Engine>>,
+        over_left: Option<f64>,
+    ) -> Option<(MeterReadPlan, f64)> {
+        let left = over_left?;
+        if !(TX_METER_OVER_MIN_LEFT_MS..TX_METER_OVER_MIN_LEFT_SLOW_MS).contains(&left)
+            || self.holds_slot_over()
+            || self.swr_alone_misses >= SWR_ALONE_MISSES
+        {
+            return None;
+        }
+        {
+            let eng = engine_lock(engine);
+            if !self.own_icom_cutoff(&eng) || eng.voice_let_go() {
+                return None;
+            }
+        }
+        let plan = MeterReadPlan {
+            deadline: TUNE_METER_DEADLINE_MS,
+            raw_strict: TUNE_METER_DEADLINE_MS,
+            backstop_counts: false,
+        };
+        let cycle = tx_meter_cycle_len(self.tx_meter_fast);
+        let turns = cycle + 1 - self.tx_meter_idx.clamp(1, cycle);
+        Some((
+            plan,
+            turns as f64 * tx_meter_interval_ms(self.tx_meter_fast),
+        ))
+    }
+
     /// ⭐ AN FT8/FT4 OVER'S WINDOW IS RE-TESTED FIRST IN EVERY TICK, BEFORE ANYTHING IN THE TICK
     /// CAN WAIT, AS WSJT-X RE-TESTS ITS OWN ON EVERY GUI TICK. WSJT-X asks every 100 ms whether the
     /// clock is still inside the over's window (`m_bTxTime`, `widgets/mainwindow.cpp:1011`,
@@ -14584,8 +14659,13 @@ impl RadioLoop {
         let _ = self.key_up_tune_keyer(); // #500: a tune's keyer, before the unkey
         backend.flush_output();
         let _ = rig.ptt(false);
-        let at = SplitLetGo::of(&engine_lock(engine));
+        let (at, sked) = {
+            let mut eng = engine_lock(engine);
+            eng.moon_leaves();
+            (SplitLetGo::of(&eng), eng.take_moon_left())
+        };
         self.let_go_of_rig_split(rig, at);
+        self.moon_leaves_the_radio(rig, sked);
     }
 
     /// App shutdown: let go of the hardware keyers before the app is told it may exit.
@@ -14896,6 +14976,9 @@ impl RadioLoop {
                 if silent && rig.has_control() && !rig.cut_for_a_stop() {
                     self.freq_misses = self.freq_misses.saturating_add(1);
                 }
+                if let Some(mut eng) = self.engine_for_answer(engine) {
+                    eng.moon_not_taken();
+                }
                 // OmniRig's own reason for a refused dial (#161: the rig file has no command for
                 // the VFO the radio is on). The rigctld answer only says RPRT -1.
                 let omni_why = (!silent)
@@ -15167,6 +15250,7 @@ impl RadioLoop {
         // The monitor opened its daemon as the active open would; its release now keys.
         rig.set_unkey_retried(unkey_retried_by(self.rigctld_proc.as_ref()));
         rig.set_tx_gate(tx_gate_of(self.rigctld_proc.as_ref()));
+        rig.set_own_civ(own_civ_of(self.rigctld_proc.as_ref()));
         self.applied.broker_self_port = want_active.broker_self_port;
         self.applied.ptt_serial_port = want_active.ptt_serial_port.clone();
         // …and nothing of the watch stays on it: what the settings say of its keying is the
@@ -15989,9 +16073,10 @@ impl RadioLoop {
                 // CAT's wait. The radio's own report (`operator_keyed`) is left out on purpose: a
                 // dead link can leave it stale, and Test CAT is the button for a dead link.
                 let keyed = self.holds_tx() || self.tuning_keyed || now < self.cw_keying_until;
+                self.moon_step(&mut eng, rig, now, can_retune);
                 (
                     want,
-                    eng.settings().dial_hz(),
+                    eng.rig_dial_hz(),
                     eng.rig_mode_effective(), // operator Phone mode override, else band-derived policy
                     if rebuild_tick {
                         false
@@ -18165,6 +18250,7 @@ impl RadioLoop {
                     self.if_shift_caps = None;
                     self.contour_caps = None;
                     self.vfo_b = Default::default();
+                    rig.ask_the_radio_anew();
                     self.receiver.forget();
                     self.split_detect = None;
                     self.sat_uplink_read_on = false;
@@ -18372,6 +18458,7 @@ impl RadioLoop {
                             self.if_shift_caps = None;
                             self.contour_caps = None;
                             self.vfo_b = Default::default();
+                            rig.ask_the_radio_anew();
                             self.receiver.forget();
                             self.ask_which_vfo_again();
                             self.split_detect = None;
@@ -20504,6 +20591,8 @@ impl RadioLoop {
                         }
                         None => eng.observe_vfo_b(ask, VfoBAnswer::Unreadable),
                     }
+                } else if let Some(says) = self.says_tx.as_mut().filter(|_| quiet) {
+                    says.ask(rig, now);
                 }
             }
 
@@ -23255,7 +23344,9 @@ impl RadioLoop {
                     // now. The engine clamps it to the per-push cap as well.
                     let queued = (self.mic_busy_until - now).max(0.0);
                     eng.note_stops();
-                    eng.poll_mic(mono, MIC.ahead_ms as f64 - queued, self.tx_route_gen)
+                    let reads = self.own_icom_cutoff(&eng);
+                    let ahead = eng.mic_reach_ms(reads);
+                    eng.poll_mic(mono, ahead as f64 - queued, self.tx_route_gen)
                 } else {
                     // `rig` is not the operator's radio this tick (a deferred handoff, a CAT
                     // hold). A queue could wait; a keyed transmitter cannot: the over ends.
@@ -23373,7 +23464,9 @@ impl RadioLoop {
                         // a wedged loop unkey instead of sticking.
                         self.mic_busy_until = self.mic_busy_until.max(now)
                             + buf.len() as f64 * 1000.0 / f64::from(MIC.rate_hz);
-                        let until = self.mic_busy_until + crate::slot::TX_TAIL_MS;
+                        // (Counting the look-ahead only, as the computer's microphone below.)
+                        let until = self.mic_busy_until.min(now + MIC.ahead_ms as f64)
+                            + crate::slot::TX_TAIL_MS;
                         self.extend_hold(until);
                     }
                     MicTick::Idle | MicTick::Armed | MicTick::Ahead => {}
@@ -23408,7 +23501,9 @@ impl RadioLoop {
                 }
                 let queued = (self.program_over_busy_until - now).max(0.0);
                 eng.note_stops();
-                let tick = eng.poll_tci(mono, TCI_OVER.ahead_ms as f64 - queued, self.tx_route_gen);
+                let reads = self.own_icom_cutoff(&eng);
+                let ahead = eng.tci_reach_ms(reads);
+                let tick = eng.poll_tci(mono, ahead as f64 - queued, self.tx_route_gen);
                 // AFTER the poll, so an abort IT armed is consumed on this same tick.
                 (eng.take_tci_abort(), tick)
             };
@@ -23483,7 +23578,11 @@ impl RadioLoop {
                         // audio ends. THIS is the bound that makes a wedged loop unkey.
                         self.program_over_busy_until = self.program_over_busy_until.max(now)
                             + buf.len() as f64 * 1000.0 / f64::from(TCI_OVER.rate_hz);
-                        let until = self.program_over_busy_until + crate::slot::TX_TAIL_MS;
+                        // (Counting the look-ahead only, as the computer's microphone below.)
+                        let until = self
+                            .program_over_busy_until
+                            .min(now + TCI_OVER.ahead_ms as f64)
+                            + crate::slot::TX_TAIL_MS;
                         self.extend_hold(until);
                     }
                     MicTick::Idle | MicTick::Armed | MicTick::Ahead => {}
@@ -24782,7 +24881,16 @@ impl RadioLoop {
                     rig.transport_deadline_ms(),
                     raw_alc_over_deadline_ms(rig),
                 );
-                let interval = tx_meter_interval_ms(self.tx_meter_fast);
+                // Too little left for that: the cutoff's own reading, if it is on (`SWR_ALONE_MISSES`).
+                let swr_alone = match plan {
+                    Some(_) => None,
+                    None => self.swr_alone_plan(engine, over_left),
+                };
+                let (plan, interval) = match swr_alone {
+                    Some((plan, due)) => (Some(plan), due),
+                    None => (plan, tx_meter_interval_ms(self.tx_meter_fast)),
+                };
+                let swr_alone = swr_alone.is_some();
                 if let Some(plan) =
                     // Not ahead of the unkey a stop is about to send (`cat_cw_stop_due`).
                     plan.filter(|_| {
@@ -24805,7 +24913,9 @@ impl RadioLoop {
                     // ALC are read three times as often as SWR and COMP (`TX_METER_FAST_CYCLE`),
                     // at twice the old rate. The cycle is chosen at its own boundary only, so a
                     // switch skips no meter.
-                    if self
+                    if swr_alone {
+                        self.tx_meter_idx = 0; // SWR's own turn, whatever the cycle was at
+                    } else if self
                         .tx_meter_idx
                         .is_multiple_of(tx_meter_cycle_len(self.tx_meter_fast))
                     {
@@ -24882,11 +24992,19 @@ impl RadioLoop {
                         } else {
                             read_tx_meter(rig, TX_METERS[i], model, raw_alc, deadline)
                         };
-                        note_ext_read(
-                            &mut self.tx_meter_supported[i],
-                            &mut self.tx_meter_misses[i],
-                            reading.is_some(),
-                        );
+                        // One asked alone that brings nothing says how this over goes, not that the
+                        // radio has no SWR meter: the next over, and a tune, ask as ever.
+                        self.swr_alone_misses = match reading {
+                            None if swr_alone => self.swr_alone_misses.saturating_add(1),
+                            _ => 0,
+                        };
+                        if !swr_alone || reading.is_some() {
+                            note_ext_read(
+                                &mut self.tx_meter_supported[i],
+                                &mut self.tx_meter_misses[i],
+                                reading.is_some(),
+                            );
+                        }
                         if refused {
                             // The rig has no watts meter (see `tx_po_share`): its meter's share
                             // is asked from the next Po turn on, with three strikes of its own.
@@ -25007,6 +25125,7 @@ impl RadioLoop {
                 // Just unkeyed (or CAT tripped): blank the bars once.
                 self.last_tx_meter_poll = 0.0;
                 self.tx_meter_idx = 0;
+                self.swr_alone_misses = 0;
                 {
                     let mut eng = engine_lock(engine);
                     eng.clear_rig_tx_meters();
@@ -30974,6 +31093,7 @@ fn open_cat(
             rig.set_writes_held(t.is_omnirig());
             rig.set_unkey_retried(unkey_retried_by(Some(&proc)));
             rig.set_tx_gate(tx_gate_of(Some(&proc)));
+            rig.set_own_civ(own_civ_of(Some(&proc)));
             let mut probe = finish_cat_open(&mut rig, t);
             // Say WHICH backend this result came from — a native-CI-V radio silently
             // falling back to rigctld otherwise reads as "native was tested and failed".
@@ -31448,6 +31568,7 @@ mod tests {
     mod left_in_split;
     mod level_hold;
     mod meter_deadline;
+    mod moon_steer;
     mod msk144_live;
     mod notch_pos;
     mod omnirig_coverage;
@@ -31473,6 +31594,7 @@ mod tests {
     mod repeater_tone;
     mod rf_pane;
     mod rf_power_read_from;
+    mod says_tx;
     mod sdrconnect_scope;
     mod shutdown_keyers;
     mod silent_radio_keys;

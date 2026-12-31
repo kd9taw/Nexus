@@ -156,6 +156,7 @@ import { markerWidthHz } from './waterfall'
 import { LinkPill } from './components/LinkPill'
 import type { View } from './features/registry'
 import { stageShellChrome, type DigitalMode } from './features/selfFed/shell'
+import { sayWhatWaitsElsewhere, useOwnLogbook } from './features/ownLogbook'
 import { contestName, isFieldDay } from './fdEvent'
 import { readActivities, tellActivities } from './features/boards/activityOffer'
 import { OperateCockpit as OperateCockpitView } from './components/OperateCockpit'
@@ -276,6 +277,7 @@ import { atuFailedLane } from './features/atuFailed'
 import { clockRepairHoldLane } from './features/clockRepairHold'
 import { useAprsIsStatus, useCallbookLogins, useConnectionNotices } from './features/connectionNotices'
 import { heldLine, txOnHeldLane } from './features/txOnHeld'
+import { swrStopLane } from './features/swrStop'
 import { drivesAnotherStation } from './features/durableStore'
 import { boardWindowNamesNow } from './features/widgets/boardHost'
 import { reopenWindowsAtStart } from './features/windowReopen'
@@ -318,6 +320,7 @@ import { PounceBanner } from './components/PounceBanner'
 import { UpdateBanner } from './components/UpdateBanner'
 import { ClientBanner } from './components/ClientBanner'
 import { KeyConfirmBanner } from './components/KeyConfirmBanner'
+import { OwnLogbookWarning } from './components/OwnLogbookWarning'
 import { useSelfUpdate } from './useSelfUpdate'
 import { usePounce, type PounceAlert } from './usePounce'
 import { useStationAlerts } from './useStationAlerts'
@@ -1135,6 +1138,11 @@ function App() {
   useEffect(() => {
     setStatus('clockRepairHold', clockRepairHoldLane(snap?.radio.clockRepairTxHeld))
   }, [snap?.radio.clockRepairTxHeld])
+
+  // The high-SWR stop is on and got no reading while the station transmitted: it cannot act.
+  useEffect(() => {
+    setStatus('swrStop', swrStopLane(snap?.radio.swrStopUnread))
+  }, [snap?.radio.swrStopUnread])
 
   // A TX On refused because a newly signed-in device that is not yet approved controls the station:
   // the latch stays dark, so the lane says why while the hold stands — where to approve it at the
@@ -3682,6 +3690,8 @@ function App() {
   }, [])
 
   // ── Eyes-free operating (a11y Phase A) — hooks BEFORE the `!snap` return ──
+  const ownLogbook = useOwnLogbook()
+  useEffect(() => { void sayWhatWaitsElsewhere((words) => pushToast(words, 'info', 0)) }, [])
   // Per-view window title + a polite "now on X" announcement (navigation is
   // otherwise silent to a screen reader).
   useEffect(() => {
@@ -3689,8 +3699,12 @@ function App() {
     // Conditions' title still says "(formerly Connect)"; its label, which Settings, this
     // announcement and the website's feature list read, is the plain name (operator, 2026-10-02).
     const section = effectiveView === 'connect' ? t('features.connect.windowTitle') : label
-    document.title = t('shell.windowTitle', { section })
-    announce(label)
+    document.title = ownLogbook === null
+      ? t('shell.windowTitle', { section })
+      : t('shell.windowTitle.ownLogbook', { section, name: ownLogbook })
+  }, [effectiveView, ownLogbook])
+  useEffect(() => {
+    announce(featureById(effectiveView)?.label ?? t('features.settings.label'))
   }, [effectiveView])
   // TX state → assertive announce + opt-in earcon. Snap-safe (null pre-connect). The arbiter the
   // ON AIR sign shows, never the FT slot flag alone: that kept a voice over, CW and a tune silent
@@ -4950,6 +4964,8 @@ function App() {
         <>
           <ClientBanner />
           <KeyConfirmBanner />
+          {/* A window on its profile's own logbook: contacts from other programs are logged nowhere now. */}
+          <OwnLogbookWarning />
           {/* The window's one station card: a call clicked anywhere on screen opens it (CallCard.tsx). */}
           <CallCardHost snap={snap} spots={allSpots} needAlertsByCall={needAlertsByCall} />
           {/* And its Best times card, from a call menu's Best times item (BestTimesCard.tsx). */}

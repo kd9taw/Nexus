@@ -18,6 +18,8 @@
 //   transmitting `capable`, with the station on the air (the snapshot says TX on; nothing is sent).
 //   issPath     `capable`, with APRS on the ISS channel and a path the ISS ignores (WIDE1-1), the radio on the
 //               channel: the strip's note offers "Use ARISS".
+//   ownLog      `capable`, in a window on its profile's own logbook with no window of the station open: the strip about
+//               the contacts other programs send, with its Hide.
 //
 // A fixture is DATA only: the snapshot the backend would send, the answers its api calls would give,
 // the settings and the storage keys. Nothing here asserts. The census's manifest is a function of
@@ -37,8 +39,8 @@ import dxpeditions from '../remote-web/__fixtures__/dxpeditions.json'
 import memories from '../remote-web/__fixtures__/memories.json'
 import programming from '../remote-web/__fixtures__/configuration-programming.json'
 
-export type FixtureId = 'bare' | 'capable' | 'contest' | 'activation' | 'satpass' | 'transmitting' | 'issPath'
-export const FIXTURE_IDS: readonly FixtureId[] = ['bare', 'capable', 'contest', 'activation', 'satpass', 'transmitting', 'issPath']
+export type FixtureId = 'bare' | 'capable' | 'contest' | 'activation' | 'satpass' | 'transmitting' | 'issPath' | 'ownLog'
+export const FIXTURE_IDS: readonly FixtureId[] = ['bare', 'capable', 'contest', 'activation', 'satpass', 'transmitting', 'issPath', 'ownLog']
 
 type Answer = (...args: unknown[]) => unknown
 export interface Fixture {
@@ -371,6 +373,20 @@ const PROPAGATION = {
     upcoming: dxpeditions.dxpeditions.upcoming.map((e) => ({ ...e, startUnix: NOW_S + 3 * 86_400, endUnix: NOW_S + 3 * 86_400 + (e.endUnix - e.startUnix) })),
   },
 }
+/** Paths to the regions with one region, whose engine models both paths: the strip and its Best / Short path / Long path
+ *  switch are drawn. Every hour is the same 11:00 UTC, which is the same day from UTC-11 to UTC+12: a button names the
+ *  day where the local one differs, so other hours would read by the time zone of the computer that runs the census. */
+const PATH_REGIONS = {
+  engine: 'p533', computedUnix: NOW_S,
+  regions: [{
+    id: 'eu', lat: 50, lon: 10, zones: [14, 15],
+    day: {
+      nowHour: 12, mufShort: Array(24).fill(16), mufLong: Array(24).fill(14),
+      bands: [{ band: '20m', cells: Array.from({ length: 24 }, (_, h) => ({ shortPct: 40, longPct: 60, verdict: h < 12 ? 'long' : 'short', confidence: 'clear' })) }],
+      hours: Array.from({ length: 24 }, () => ({ unix: NOW_S - 9 * 3_600, kp: 2, kpSource: 'forecast', polarShort: false, polarLong: false, greyMe: false, greyDx: false })),
+    },
+  }],
+}
 const PROGRAMMING = programming.projects.map((p) => ({ ...p, channels: p.channels.slice(0, 3) }))
 /** What a Repeaters search answers: three machines near the station, two on the air and one off it. */
 const repeater = (call: string, mhz: number, operational = true) => {
@@ -462,6 +478,7 @@ function capable(snapshot: AppSnapshot = CAPABLE_SNAPSHOT, settings = CAPABLE_SE
     getAllSpots: answer(SPOTS),
     getNeedAlerts: answer(NEEDS),
     getPropagation: answer(PROPAGATION),
+    getPathRegions: answer(PATH_REGIONS),
     getDxpedWindows: answer(dxpeditions.windows),
     radioprogListProjects: answer(PROGRAMMING),
     repeaterSearch: answer(REPEATERS),
@@ -514,6 +531,14 @@ function issPath(): Fixture {
   return capable({ ...CAPABLE_SNAPSHOT, radio } as unknown as AppSnapshot, { ...CAPABLE_SETTINGS, aprsChannelMhz: 145.825, aprsPath: ['WIDE1-1'] })
 }
 
+/** `capable`, in a window on its profile's own logbook while no window of the station is open: the strip about the
+ *  contacts other programs send, with its button, which nothing else puts on screen. */
+function ownLog(): Fixture {
+  const f = capable()
+  f.answers.getOwnLogbook = answer({ profile: 'EVENT-2026', open: true, next: true, folder: '/own', stationFolder: '/station', waiting: null, stationPort: 2239, unloggedPort: 2239 })
+  return f
+}
+
 /** What the census types into a dialog's empty box, by the box's accessible name, when the walk
  *  inside dialogs reaches it (census.testkit.tsx): the valid answers a wizard needs before its Next
  *  lets it on. Field Day's exchange: a class and an ARRL section. */
@@ -532,6 +557,7 @@ function build(): Record<FixtureId, Fixture> {
     satpass: satpass(),
     transmitting: transmitting(),
     issPath: issPath(),
+    ownLog: ownLog(),
   }
 }
 

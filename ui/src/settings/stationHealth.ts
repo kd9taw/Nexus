@@ -302,6 +302,8 @@ function swrStop(r: StationReads): Verdict {
   if (r.radio.catOk !== true || r.radio.audioErrorKind === 'engineStopped') {
     return { light: 'unknown', claim: t('settings.home.power.swrWaits'), to }
   }
+  // The radio answers, but gave no SWR while it transmitted.
+  if (r.radio.swrStopUnread) return { light: 'look', claim: t('settings.home.power.swrDead'), why: t('settings.home.power.swrWaits'), to }
   return { light: 'good', claim: t('settings.home.power.swrOn'), why: t('settings.home.power.swrOn.why'), to }
 }
 
@@ -482,6 +484,8 @@ function remote(r: StationReads): Also {
   if (!r.remote) return say('unknown', t('settings.home.waiting'))
   if (r.now - r.remote.at > READ_STALE_MS) return say('unknown', t('settings.home.notSince', { time: clock(r.remote.at) }))
   const v = r.remote.value
+  // A window on its own logbook has no Remote: not offered there, not a fault.
+  if (v.error === 'ownLogbook') return say('unknown', t('settings.home.notSetUp'))
   if (v.keyRefused || (v.error && v.phase !== 'connected')) return say('bad', t('settings.home.remote.failed'))
   switch (v.phase) {
     case 'connected':

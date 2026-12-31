@@ -560,6 +560,7 @@ describe('why a PTT press here did not key the station (the client-status refusa
       ['satReceiveOnly', EN['txLock.satReceiveOnly']],
       ['satUplink', EN['txLock.satUplink']],
       ['satUplinkRefused', EN['txLock.satUplinkRefused']],
+      ['moonSteered', EN['txLock.moon']],
       ['tuning', EN['client.ptt.refusal.tuning']],
       ['otherOwner', EN['client.ptt.refusal.otherOwner']],
       ['clockRepair', EN['client.ptt.refusal.clockRepair']],

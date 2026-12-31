@@ -6,6 +6,7 @@
 import { SettingsSection } from './SettingsSection'
 import { isStreamInput } from '../remote-native/stream-input'
 import { confirmDialog } from '../confirm'
+import { askQrzSync, askUpload } from '../features/ownLogbook'
 import {
   saveTextToDownloads,
   clearCloudlogKey,
@@ -513,12 +514,13 @@ export function SettingsLogPrograms({
     }
     if (owed == null) return undefined
     if (owed === 0) return false
-    return confirmDialog({
+    const yes = await askUpload(name, owed, {
       title: t('settings.connections.backlog.title', { count: owed, service: name }),
       body: t('settings.connections.backlog.body', { service: name }),
       confirmLabel: t('settings.connections.backlog.send'),
       cancelLabel: t('settings.connections.backlog.fromNow'),
     })
+    return yes !== null
   }
 
   const onSaveEqslPassword = async () => {
@@ -603,10 +605,12 @@ export function SettingsLogPrograms({
   }
 
   const onSyncQrz = async () => {
+    const yes = await askQrzSync()
+    if (!yes) return
     setQrzSyncing(true)
     // Two-way pull: FETCH the online QRZ logbook and merge it in (new QSOs +
     // confirmations). Uses the saved Logbook API key, so no form save is needed.
-    const r = await withErrorToast(syncQrz, t('settings.connections.qrz.sync.failed'))
+    const r = await withErrorToast(() => syncQrz(...yes), t('settings.connections.qrz.sync.failed'))
     setQrzSyncing(false)
     if (r) {
       const added = r.added ?? 0

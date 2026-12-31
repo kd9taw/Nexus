@@ -115,6 +115,24 @@ fn start(t: &Target) -> Result<IcomLanDaemon, StartError> {
     IcomLanDaemon::start_with(t, &creds, Arc::new(now_ms))
 }
 
+/// A simulated IC-9700 with the daemon connected to it, for the radio loop's own tests.
+pub(crate) struct LoopRadio {
+    pub(crate) daemon: IcomLanDaemon,
+    pub(crate) regs: Arc<Mutex<Regs>>,
+    _bench: Bench,
+}
+
+impl LoopRadio {
+    pub(crate) fn ic9700() -> Self {
+        let bench = bench(IcomModel::Ic9700);
+        Self {
+            daemon: start(&target(&bench, IcomModel::Ic9700)).expect("connects"),
+            regs: Arc::clone(&bench.regs),
+            _bench: bench,
+        }
+    }
+}
+
 /// Every datagram the simulated radio received, decoded.
 fn received(b: &Bench, from: usize) -> Vec<(Role, Packet)> {
     b.radio.with(|r| {

@@ -181,6 +181,7 @@ const MIGRATED = [
   // The Moon panel (features/widgets/ft/MoonPanel): born migrated. WSJT-X's method and control names are its words
   // in every language; the angles, the shifts and the grid are data.
   'features/widgets/ft/MoonPanel.tsx',
+  'features/widgets/ft/moonSteer.ts',
   // Settings ▸ Licenses (2026-10-05) — born migrated: the header button, its dialog and the two
   // lines shown while the texts load or when a build does not carry them.
   'components/SettingsLicenses.tsx',
@@ -210,6 +211,8 @@ const MIGRATED = [
   'components/SettingsB4Since.tsx',
   // The graphics card choice (#670) — born migrated: the command it names is a named constant.
   'components/SettingsGraphicsCard.tsx',
+  'components/SettingsOwnLogbook.tsx',
+  'features/ownLogbook.ts',
   // JTTY's cockpit (receive): every string through `t()`, its tokens held as named constants.
   'components/JttyCockpit.tsx',
   'features/pskMacros.ts',
@@ -266,6 +269,7 @@ const MIGRATED = [
   'voxNotice.ts',
   // The saved keys held back until the operator confirms them (2026-10-28), born migrated.
   'components/KeyConfirmBanner.tsx',
+  'components/OwnLogbookWarning.tsx',
   // This computer ▸ Audio (2026-10-08), born migrated: a driving computer's headset.
   'components/ThisComputerAudio.tsx',
   'components/ShackFilesSave.tsx',
@@ -461,6 +465,7 @@ const MIGRATED = [
   'features/pathRoute.ts',
   'features/pathRibbon.ts',
   'components/prop/PathDayStrip.tsx',
+  'components/prop/RouteSwitch.tsx',
   'features/pathDay.ts',
   // Every prediction and schedule time in both zones ("14:00 UTC · 08:00 local").
   'features/zoneTime.ts',
@@ -1034,6 +1039,7 @@ const MIGRATED = [
   // …and of a radio not answering CAT or a service that will not connect — migrated from birth.
   'features/connectionNotices.ts',
   // …and of a TX On the sign-in hold refused — migrated from birth.
+  'features/swrStop.ts',
   'features/txOnHeld.ts',
   // …and of an ATU press that came to nothing after the button accepted it — migrated from birth.
   'features/atuFailed.ts',

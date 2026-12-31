@@ -2341,6 +2341,14 @@ fn a_press_refused_for_the_vfo_in_use_is_not_told_as_the_licences() {
             "satUplink",
         ),
         (
+            json!({ "pttRefusal": "outsideLicence", "moonSteer": { "method": "full" } }),
+            "moonSteered",
+        ),
+        (
+            json!({ "pttRefusal": "outsideLicence", "moonSteer": { "method": "none" } }),
+            "outsideLicence",
+        ),
+        (
             json!({
                 "pttRefusal": "outsideLicence",
                 "txSatUplinkMissing": true,

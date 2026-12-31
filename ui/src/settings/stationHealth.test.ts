@@ -166,6 +166,7 @@ describe('also checked', () => {
     ['connecting', 'remote', { remote: { at: NOW, value: remote('connecting') } }, 'look'],
     ['off', 'remote', { remote: { at: NOW, value: remote('disabled') } }, 'unknown'],
     ['never paired', 'remote', { remote: { at: NOW, value: remote('unpaired') } }, 'unknown'],
+    ['a window on its own logbook, which has no Remote', 'remote', { remote: { at: NOW, value: remote('unpaired', { error: 'ownLogbook' }) } }, 'unknown'],
     ['a stale read', 'remote', { remote: { at: NOW - READ_STALE_MS - 1, value: remote('connected') } }, 'unknown'],
     ['reports on', 'heard', {}, 'unknown'],
     ['reports off', 'heard', { saved: { pskreporter: false } }, 'unknown'],
@@ -213,6 +214,10 @@ describe('what needs the operator', () => {
   it('an SWR stop that is on and cannot act is said, one that is off is not', () => {
     expect(needs({ radio: { swrScaleVerified: false } })).toEqual(['swr'])
     expect(needs({ saved: { swrStopEnabled: false } })).toEqual([])
+    // Trusted, answering, and yet no SWR came in while it transmitted.
+    expect(needs({ radio: { swrStopUnread: true } })).toEqual(['swr'])
+    expect(part('power', { radio: { swrStopUnread: true } }).light).toBe('look')
+    expect(needs({ radio: { swrStopUnread: true }, saved: { swrStopEnabled: false } })).toEqual([])
   })
 
   it('names every failing part and check', () => {

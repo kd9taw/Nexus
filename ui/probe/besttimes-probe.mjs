@@ -11,6 +11,14 @@
 // THE CONTROL, run every time: the same box drawn bare above the TX strip, outside any frame, where its
 // growth must push Stop TX down. If the probe does not see that move, the check cannot fail and it says so.
 //
+// THE CHART BY PATH (`?paths=1`): the switch over the Best times chart and over the path strip (Best / Short
+// path / Long path), and the mark on a long-path hour, in boxes 240 to 860 px wide, at 1366×768 and
+// 2560×1440, in the nine languages, at Normal and Larger text (both themes in English): every button is whole, inside its box, in type of the
+// text size and takes the press at its middle; every marked cell draws an L that fits the cell, tall enough to
+// read, in an ink of 4.5:1 or more on that cell's colour, and no other cell draws one; the legend's key is the
+// same size. Then a real mouse press and a real key press change the chart.
+// ITS CONTROLS, run every time: a switch cut to 40 px, a mark of 5 px and a mark in one fixed white must each be caught.
+//
 // exit: 0 every case clear · 1 a red, or a control that could not fail · 2 the page never drew the answer
 import { createServer } from 'vite'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -18,7 +26,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { LAPTOP, SAFETY_CORE, metrics, offMatrix } from './sizes.mjs'
+import { LAPTOP, QHD, SAFETY_CORE, metrics, offMatrix } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 // xs: 900×600 (the shell's own minimum window, off the matrix) at the app's 175 % is 514×343 effective — the
@@ -74,8 +82,108 @@ async function measure(size, zoom, control) {
 
 const moved = (m) => m.before.length === 0 || JSON.stringify(m.before.map((r) => r.slice(0, 5))) !== JSON.stringify(m.after.map((r) => r.slice(0, 5)))
 
+/** What is wrong with the switches and the marks on the page, one line a fault; [] when nothing is. */
+const PATHS = `(() => {
+  const out = [], root = document.documentElement
+  const scale = parseFloat(getComputedStyle(root).getPropertyValue('--text-scale'))
+  const boxes = [...document.querySelectorAll('[data-box]')]
+  if (!boxes.length || boxes.some((b) => !b.querySelector('.bt-chart') || !b.querySelector('.path-day'))) return ['a box did not draw its charts']
+  const lum = (s) => { const c = s.match(/[\\d.]+/g).slice(0, 3).map((v) => { const x = v / 255; return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4 }); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] }
+  const mark = (e) => { const s = getComputedStyle(e, '::before'); return s.content === 'none' || s.display === 'none' ? null : { w: parseFloat(s.width), h: parseFloat(s.height), ink: s.borderLeftColor } }
+  for (const box of boxes) {
+    const at = box.dataset.box + 'px ', edge = box.getBoundingClientRect()
+    const groups = [...box.querySelectorAll('.pd-routes')]
+    if (groups.length !== 2) out.push(at + groups.length + ' switches, not 2')
+    for (const b of groups.flatMap((g) => [...g.querySelectorAll('button')])) {
+      b.scrollIntoView({ block: 'center' })
+      const r = b.getBoundingClientRect(), top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+      const words = document.createRange(); words.selectNodeContents(b); const t = words.getBoundingClientRect()
+      if (t.left < r.left || t.right > r.right || t.top < r.top - 1 || t.bottom > r.bottom + 1) out.push(at + 'cut: ' + b.textContent)
+      if (r.right > edge.right + 0.5) out.push(at + 'past the edge: ' + b.textContent)
+      if (parseFloat(getComputedStyle(b).fontSize) < 11.9 * scale || r.height < 22) out.push(at + 'small: ' + b.textContent)
+      if (!top || !b.contains(top)) out.push(at + 'covered: ' + b.textContent)
+    }
+    const cells = [...box.querySelectorAll('.pd-cell')], marked = cells.filter((c) => mark(c))
+    if (marked.length !== 12 * 15) out.push(at + marked.length + ' marked cells, not 180')
+    if (marked.some((c) => !c.classList.contains('lp'))) out.push(at + 'a mark on a short-path hour')
+    const faults = new Set()
+    for (const c of marked) {
+      const m = mark(c), r = c.getBoundingClientRect()
+      if (m.w > r.width - 1 || m.h > r.height - 2) faults.add('a mark that does not fit its cell: ' + m.w + 'x' + m.h + ' in ' + r.width + 'x' + r.height)
+      if (m.w < 3.9 || m.h < 10.9 * scale) faults.add('a mark too small to read: ' + m.w + 'x' + m.h)
+      const [hi, lo] = [lum(m.ink), lum(getComputedStyle(c).backgroundColor)].sort((a, b) => b - a)
+      if ((hi + 0.05) / (lo + 0.05) < 4.5) faults.add('a mark that does not read on ' + getComputedStyle(c).backgroundColor)
+    }
+    out.push(...[...faults].map((f) => at + f))
+    const keys = [...box.querySelectorAll('.pd-key')]
+    if (keys.length !== 4 || keys.map((k) => !!mark(k)).join() !== 'true,false,true,false' || keys.some((k) => Math.abs(k.getBoundingClientRect().height - cells[0].getBoundingClientRect().height) > 0.5)) out.push(at + 'the legend does not draw the mark as a cell does')
+  }
+  return out
+})()`
+const LANGS = ['en', 'de', 'es', 'fr', 'it', 'ja', 'ru', 'zh', 'zh-hant']
+const PLANTS = [
+  ['a switch cut to 40 px', '.pd-route { width: 40px; overflow: hidden }', /cut: /],
+  ['a mark of 5 px', '.pd-cell.lp::before { height: 5px !important }', /too small to read/],
+  ['a white mark on every colour', '.pd-cell.lp::before { border-color: rgb(255, 255, 255) !important }', /does not read on/],
+]
+
+async function chartByPath(size) {
+  const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank' })
+  const { sessionId } = await browser.call('Target.attachToTarget', { targetId, flatten: true })
+  const call = (method, params) => browser.call(method, params, sessionId)
+  const evaluate = async (expression) => {
+    const r = await call('Runtime.evaluate', { expression, returnByValue: true })
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text)
+    return r.result.value
+  }
+  await call('Emulation.setDeviceMetricsOverride', metrics(size))
+  await call('Page.bringToFront', {})
+  const red = (why) => { console.error(`besttimes-probe: RED at ${size.name} — ${why}`); code = code || 1 }
+  const load = async (query) => {
+    await call('Page.navigate', { url: `${origin}/probe/besttimes.html?paths=1&${query}` })
+    for (let i = 0; i < 80; i++) {
+      await sleep(150)
+      if (await evaluate(`document.fonts.status === 'loaded' && document.documentElement.dataset.answered === 'yes' && document.querySelectorAll('.bt-chart').length === 4`).catch(() => false)) return true
+    }
+    console.error(`besttimes-probe: the charts never drew at ${size.name} (${query})`)
+    code = 2
+    return false
+  }
+  const queries = [...LANGS.flatMap((l) => ['normal', 'larger'].map((t) => `lang=${l}&text=${t}`)), 'theme=light', 'theme=light&text=larger']
+  for (const q of queries) if (await load(q)) for (const f of await evaluate(PATHS)) red(`${q}: ${f}`)
+  if (!(await load('lang=en'))) return
+  for (const [what, css, caught] of PLANTS) {
+    await evaluate(`document.head.insertAdjacentHTML('beforeend', ${JSON.stringify(`<style id="plant">${css}</style>`)}); 1`)
+    if (!(await evaluate(PATHS)).some((f) => caught.test(f))) red(`CONTROL FAILED: ${what} was not caught`)
+    await evaluate(`document.getElementById('plant').remove(); 1`)
+  }
+  // A real press on each chart's Long path, and Shift+Tab and Space from there to Short path.
+  for (const chart of ['.bt-chart', '.path-day']) {
+    const buttons = `[...document.querySelectorAll('[data-box="289"] ${chart} .pd-routes button')]`
+    const state = () => evaluate(`JSON.stringify([${buttons}.map((b) => b.getAttribute('aria-pressed')).join(), document.querySelector('[data-box="289"] ${chart} .pd-cell').title, document.querySelectorAll('[data-box="289"] ${chart} .pd-cell.lp').length])`)
+    const [x, y] = await evaluate(`(() => { const b = ${buttons}[2]; b.scrollIntoView({ block: 'center' }); const r = b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] })()`)
+    const start = JSON.parse(await state())
+    for (const type of ['mousePressed', 'mouseReleased']) await call('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 })
+    await sleep(200)
+    const long = JSON.parse(await state())
+    for (const [key, codeName, vk, modifiers, text] of [['Tab', 'Tab', 9, 8], [' ', 'Space', 32, 0, ' ']]) {
+      await call('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', key, code: codeName, windowsVirtualKeyCode: vk, modifiers, ...(text ? { text } : {}) })
+      await call('Input.dispatchKeyEvent', { type: 'keyUp', key, code: codeName, windowsVirtualKeyCode: vk, modifiers })
+      await sleep(200)
+    }
+    const short = JSON.parse(await state())
+    const want = ['true,false,false', 'false,false,true', 'false,true,false']
+    if ([start, long, short].some((s, i) => s[0] !== want[i])) red(`${chart}: the pressed button went ${start[0]} → ${long[0]} → ${short[0]}`)
+    if (chart === '.bt-chart' && (start[1] === long[1] || !/long path/.test(long[1]) || !/short path/.test(short[1]))) red(`${chart}: the hover said ${long[1]} on Long path and ${short[1]} on Short path`)
+    if (start[2] === 0 || long[2] !== 0 || short[2] !== 0) red(`${chart}: marks went ${start[2]} → ${long[2]} → ${short[2]}, not some → 0 → 0`)
+  }
+  await browser.call('Target.closeTarget', { targetId })
+}
+
 let code = 0
 try {
+  for (const size of [LAPTOP, QHD]) await chartByPath(size)
+  if (code === 0) console.log(`besttimes-probe: PASS — the chart by path, ${LANGS.length} languages, Normal and Larger text, both themes, at ${LAPTOP.name} and ${QHD.name}`)
   for (const size of SIZES) {
     const { zoom } = size
     const at = `${size.name}${zoom ? ` at ${zoom * 100}%` : ''}`

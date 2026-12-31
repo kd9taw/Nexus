@@ -62,6 +62,9 @@ const NOT_A_SETTING = [
   'theme.light.label', 'theme.dark.label', 'settings.features.profile.custom.label',
   'settings.contestKeys.cw.steps.label', 'settings.sounds.beep.label', 'settings.sounds.tone.label',
   'signals.list.label', 'settings.js8.macros.label',
+  // Drawn only in a window of a profile the operator named: the search, one list for every window, would send the others
+  // to a page without it.
+  'settings.ownLogbook.label',
 ]
 
 describe('the list of names', () => {

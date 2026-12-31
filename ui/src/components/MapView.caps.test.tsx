@@ -48,6 +48,7 @@ import { getAurora, getPca } from '../api'
 import { t } from '../i18n'
 import { kpLabel } from '../capsNow'
 import { zoneStamp } from '../features/zoneTime'
+import { auroraInk, inkCss } from '../alertColors'
 import type { AuroraOval, DrapGrid, PcaView, PropagationSnapshot } from '../types'
 import type { FlareNoaa } from '../flareNow'
 
@@ -87,7 +88,9 @@ const H = 400
 const NOW = Date.UTC(2026, 9, 31, 1, 30)
 const NOW_S = NOW / 1000
 const CAP_INK = 'rgb(200, 110, 240)'
-const AURORA_INK = 'rgb(120, 230, 140)'
+/** The aurora's color on a calm field, and in Kp 6's G2 storm (alertColors.ts). */
+const AURORA_INK = inkCss(auroraInk(0))
+const G2_INK = inkCss(auroraInk(2))
 
 function layersOn(on: string[], off: string[] = []): void {
   const table: Record<string, { visible: boolean }> = {}
@@ -401,7 +404,7 @@ describe('closing a card on the map', () => {
     await act(async () => void fireEvent.click(xOf(auroraChip(r.container)!)))
     expect(auroraChip(r.container)).toBeNull()
     expect(auroraBox(r.container).checked).toBe(true)
-    expect(strokes(r.container, AURORA_INK).length).toBeGreaterThan(0)
+    expect(strokes(r.container, G2_INK).length).toBeGreaterThan(0)
   })
 
   it('the aurora card comes back for a stronger Kp, not for the same G level, nor for a watch while a storm Kp is named', async () => {
@@ -440,8 +443,22 @@ describe('the aurora oval: OVATION while current, nothing when it is stale or mi
     const edge = strokes(r.container, AURORA_INK)
     expect(edge.length).toBe(2)
     expect(edge.every((s) => s.dash.length === 0)).toBe(true)
-    expect(auroraFills(r.container).length).toBeGreaterThan(0)
+    expect(new Set(auroraFills(r.container).map((m) => m.ink)), 'the dots have the edge’s color').toEqual(new Set([AURORA_INK]))
     expect(auroraChip(r.container), 'no chip on a quiet night with a current forecast').toBeNull()
+  })
+
+  it('takes the storm’s color, as the 3-D globe does: a watch over a quiet field is calm, Kp 6 is not', async () => {
+    layersOn(['aurora'])
+    feeds.aurora = OVAL
+    feeds.arrival = { watch: { serial: 8, code: 'WATA50', issued: NOW_S, days: [], comment: null, window: null, maxG: 4 }, model: null, l1: null, rationale: null }
+    let r = await mount()
+    expect(strokes(r.container, AURORA_INK).length).toBe(2)
+    expect(auroraChip(r.container)!.style.borderLeftColor).toBe(AURORA_INK)
+    r.unmount()
+    r = await mount({ prop: snap(6) })
+    expect(strokes(r.container, G2_INK).length).toBe(2)
+    expect(strokes(r.container, AURORA_INK)).toEqual([])
+    expect(new Set(auroraFills(r.container).map((m) => m.ink))).toEqual(new Set([G2_INK]))
   })
 
   it('a stale OVATION draws no oval line and no dots, in a storm too; the row and chip say it is out of date', async () => {
@@ -449,7 +466,7 @@ describe('the aurora oval: OVATION while current, nothing when it is stale or mi
     const f = NOW_S - 3600
     feeds.aurora = { ...OVAL, forecastAt: f }
     const r = await mount({ prop: snap(6) })
-    expect(strokes(r.container, AURORA_INK)).toEqual([])
+    expect(strokes(r.container, G2_INK)).toEqual([])
     expect(auroraFills(r.container)).toEqual([])
     expect(auroraRow(r.container).textContent).toContain(t('map.layer.aurora.stale', { time: zoneStamp(f) }))
     expect(auroraChip(r.container)!.textContent).toContain(t('map.aurora.chip.stale', { time: '00:30 UTC · 00:30 local' }))

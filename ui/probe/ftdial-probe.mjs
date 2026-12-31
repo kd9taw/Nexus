@@ -10,10 +10,12 @@
 //     floor with the Larger text size, where the row is read for height alone (it is wider than the floor holds, dial
 //     or not). At 1920×1080 with Larger text the dial has always been the row's tallest: there the line may be no
 //     taller than it was with the smaller digits (LARGER_FHD).
+//   · while the Moon steers the receiver (MOON), the dial's caption says the Sked frequency and the figure, whole inside
+//     the well, and Stop TX and the row's controls stand as they do on the same band without it.
 // Under the floor the row cuts controls with any dial, so there the size and the height are read and the cut is not.
 //
 // THE CONTROLS, run every time: digits planted at 60 px must be caught by the height, and at 45 px on a row that holds
-// 28 by the cut.
+// 28 by the cut; the steered dial's caption at 20 px must be caught by its well or by Stop TX.
 //
 // exit: 0 pass · 1 a red, or a control not caught · 2 a screen never drew
 import { FHD, FLOOR, FLOOR_150, MID, QHD } from './sizes.mjs'
@@ -38,8 +40,9 @@ const READ = `(() => {
   for (const row of line.querySelectorAll('.rl-row')) for (const c of row.querySelectorAll('button, select, input, [role="button"]')) {
     if (box(c).width > 0 && box(c).right > box(row).right + 0.5) cut.push(c.getAttribute('aria-label') || c.textContent || c.title)
   }
-  const v = box(val), w = box(line.querySelector('.rl-dial'))
-  return { lang: document.documentElement.lang, tier: line.dataset.frameTier, text: val.textContent, px: parseFloat(getComputedStyle(val).fontSize), inside: v.left >= w.left - 0.5 && v.right <= w.right + 0.5, line: Math.round(box(line).height * 10) / 10, stop: stop ? Math.round(box(stop).top * 10) / 10 : null, cut }
+  const v = box(val), w = box(line.querySelector('.rl-dial')), c = line.querySelector('.rl-dial-clar')
+  const capIn = !c || (box(c).left >= w.left - 0.5 && box(c).right <= w.right + 0.5 && box(c).top >= v.bottom - 0.5 && box(c).bottom <= box(line).bottom + 0.5)
+  return { cap: c?.textContent ?? '', capIn, lang: document.documentElement.lang, tier: line.dataset.frameTier, text: val.textContent, px: parseFloat(getComputedStyle(val).fontSize), inside: v.left >= w.left - 0.5 && v.right <= w.right + 0.5, line: Math.round(box(line).height * 10) / 10, stop: stop ? Math.round(box(stop).top * 10) / 10 : null, cut }
 })()`
 const style = (css) => `(() => { document.getElementById('planted')?.remove(); if (${JSON.stringify(css)}) { const s = document.createElement('style'); s.id = 'planted'; s.textContent = ${JSON.stringify(css)}; document.head.appendChild(s) } return 1 })()`
 const NO_DIGITS = '.radio-line .rl-dial .readout-val { display: none !important }'
@@ -50,11 +53,15 @@ const CASES = [
   ...[MID, FHD, QHD, FLOOR_150].flatMap((size) => ['de', 'ru'].map((lang) => ({ size, lang, text: 'normal' }))),
   ...[FLOOR, FHD].map((size) => ({ size, lang: 'de', text: 'larger' })),
 ]
+/** On 23 cm, the widest dial there is to steer, without the Moon and with it. */
+const PLAIN = { dialMhz: 1296.1, band: '23cm', ritHz: 0, xitHz: 0 }
+const MOON = { ...PLAIN, moonSteer: { method: 'constant', rxHz: -2212, dialMhz: 1296.097788, state: 'follows' } }
+const MOON_CASES = [FLOOR, MID, FHD, QHD].flatMap((size) => (size === FLOOR ? LANGS : ['de', 'ru']).map((lang) => ({ size, lang })))
 const app = await startApp('ftdial', { stub: STUB })
 const reds = []
 let never = 0
 let rows = 0
-const control = { height: false, cut: false }
+const control = { height: false, cut: false, caption: false }
 try {
   try { await fetch(app.origin + '/src/main.tsx') } catch {}
   const jobs = CASES.map(({ size, lang, text }) => async () => {
@@ -86,12 +93,34 @@ try {
       return `${reds.length === before ? 'ok  ' : 'RED '} ${at.padEnd(36)} ${m.text} at ${m.px} px ("${m.tier}"), line ${m.line} px, Stop TX at ${m.stop}, cut ${m.cut.length}`
     } finally { await p.close() }
   })
-  for (const l of await pool(jobs, 3)) console.log(l)
+  const moon = MOON_CASES.map(({ size, lang }) => async () => {
+    const at = `${size.name} ${lang}, steered by the Moon`
+    const open = (radio) => app.openPage('operate', size, { 'nexus.locale': lang, 'nexus-ui-scale-mode': '100', 'nexus-text-size': 'normal', 'nexus.features.v1': ALL_FEATURES, 'probe.radio': JSON.stringify(radio) })
+    const [was, p] = [await open(PLAIN), await open(MOON)]
+    try {
+      const [a, m] = [await app.settle(was, READ), await app.settle(p, READ)]
+      if (!a || !m) { never++; return `NEVER DREW ${at}` }
+      const before = reds.length
+      if (m.text !== '1296.09779' || !m.cap.includes('1296.10000') || !m.cap.includes('-2212')) reds.push(`${at}: the dial reads "${m.text}", its caption "${m.cap}"`)
+      if (!m.inside || !m.capIn) reds.push(`${at}: the digits or the caption stand outside the well`)
+      if (m.stop == null || m.stop !== a.stop) reds.push(`${at}: Stop TX stands at ${m.stop}, and at ${a.stop} without it`)
+      if (m.cut.length > a.cut.length) reds.push(`${at}: cut at the right end: ${m.cut.join(', ')}`)
+      if (size === FLOOR && lang === 'de') {
+        await p.evaluate(style('.rl-dial .rl-dial-clar { font-size: 20px !important }'))
+        const big = await app.settle(p, READ)
+        control.caption = !!big && (!big.capIn || big.stop !== a.stop)
+      }
+      rows++
+      return `${reds.length === before ? 'ok  ' : 'RED '} ${at.padEnd(36)} ${m.text} at ${m.px} px ("${m.tier}"), "${m.cap}", line ${m.line} px (${a.line}), Stop TX at ${m.stop}, cut ${m.cut.length} (${a.cut.length})`
+    } finally { await was.close(); await p.close() }
+  })
+  for (const l of await pool([...jobs, ...moon], 3)) console.log(l)
 } finally { await app.stop() }
 console.log(`CONTROL — digits planted at 60 px make the line taller: ${control.height ? 'caught' : 'NOT caught'}`)
 console.log(`CONTROL — digits planted at 45 px push a control off the line: ${control.cut ? 'caught' : 'NOT caught'}`)
+console.log(`CONTROL — the steered dial's caption at 20 px: ${control.caption ? 'caught' : 'NOT caught'}`)
 for (const r of reds) console.log('RED  ' + r)
 if (never) { console.log(`ftdial: ${never} screens never drew`); process.exit(2) }
-if (reds.length || rows !== CASES.length || !control.height || !control.cut) { console.log(`ftdial: RED — ${reds.length} reds, ${rows} of ${CASES.length} read`); process.exit(1) }
+if (reds.length || rows !== CASES.length + MOON_CASES.length || !control.height || !control.cut || !control.caption) { console.log(`ftdial: RED — ${reds.length} reds, ${rows} of ${CASES.length + MOON_CASES.length} read`); process.exit(1) }
 console.log('ftdial: PASS — the dial is large in every language, no control is lost for it, and Stop TX stands where it would without it')
 process.exit(0)

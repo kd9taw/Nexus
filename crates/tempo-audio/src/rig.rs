@@ -25,6 +25,7 @@ pub enum VfoAnswer {
     Receiver(ReceiverId),
 }
 
+mod radio_word;
 pub mod remote;
 pub(crate) mod tuning;
 
@@ -103,6 +104,10 @@ const UNANSWERED_ASK_HOLDS_MS: u64 = 1_900;
 /// One socket read's timeout (ms) on the CAT connection. A command's deadline is looked at between
 /// reads, so a read that has started runs this long whatever the deadline left.
 pub(crate) const SOCKET_READ_TIMEOUT_MS: u64 = 500;
+
+/// An Icom's answer to a raw question is in this long after the bytes that came ahead of it
+/// ([`Rig::ask_icom_raw`]): behind one frame of its dial at 4800 baud, behind several at 19200.
+const ICOM_ANSWER_IS_IN: Duration = Duration::from_millis(50);
 
 /// Reply deadline (ms) for a PTT (`T`) command — a one-line RPRT that must answer fast. Kept off
 /// the slow-transport 2.5 s read window so an un-key can never hang the single-threaded radio loop.
@@ -1083,11 +1088,8 @@ enum Command25 {
     Echo,
 }
 
-fn command_25_reply(reply: &str) -> Option<Command25> {
-    let frame = reply
-        .lines()
-        .find_map(|l| l.trim().strip_prefix("Send raw answer:"))?;
-    let bytes: Vec<&str> = frame.split_whitespace().collect();
+fn command_25_reply(bytes: &str) -> Option<Command25> {
+    let bytes: Vec<&str> = bytes.split_whitespace().collect();
     // The question is `FE FE <radio> E0 25 00 FD`, the answer `FE FE E0 <radio> 25 00 <dial> FD`
     // or `FE FE E0 <radio> FA FD`.
     let echoed = bytes.get(3) == Some(&"0xe0");
@@ -1346,6 +1348,8 @@ pub struct Rig {
     /// many times in a row it was not taken ([`Self::write_data_flag`]).
     civ_data_flag: Option<u8>,
     civ_data_missed: u8,
+    /// The questions this radio answers itself ([`Self::says_tx_hz`]).
+    word: radio_word::RadioWord,
     #[cfg(test)]
     before_remote_write: Option<Box<dyn FnOnce() + Send>>,
     /// A test's own reply deadline (ms) in place of the transport's 700 ms / 2.5 s, for a scene
@@ -1810,6 +1814,7 @@ impl Rig {
             command_25_echoed: false,
             comp_level_in_civ_steps: false,
             civ_data_flag: None,
+            word: Default::default(),
             civ_data_missed: 0,
             #[cfg(test)]
             before_remote_write: None,
@@ -3736,6 +3741,44 @@ impl Rig {
         }
     }
 
+    /// Ask an Icom at `addr` something raw, `body` in rigctld's spelling: the bytes that came first, as
+    /// many as `until` says (`icom` = one frame), or none.
+    ///
+    /// ⛔ THEY ARE NOT ALWAYS THE ANSWER. An Icom sends its dial by itself while its knob turns, and a
+    /// one-wire cable gives the question back first. What is still to come behind them, whole or cut in
+    /// two by rigctld, Hamlib took for the answer to its next command, whose own then went to the one
+    /// after it: a key was said to have failed on a radio that had keyed, and that stayed keyed for a
+    /// second or more (measured on 4.6.5 and 4.7.1). So unless the bytes end with the radio's whole
+    /// answer, the rest is waited for, and rigctld handed a frame to write and nothing to wait for
+    /// (`0`), at which it drops what has come. No radio acts on that frame: it goes from address `AA` to
+    /// `AA` and has no command in it. Hamlib passes over it where the cable gives it back
+    /// (`icom_one_transaction`, frame.c), as it does not over a lone end byte.
+    fn ask_icom_raw(
+        &mut self,
+        addr: u8,
+        body: &str,
+        until: &str,
+        deadline_ms: u64,
+        permission: Option<&WritePermission>,
+    ) -> std::io::Result<String> {
+        let line = format!("+\\send_raw {until} xfe:xfe:x{addr:02x}:xe0:{body}:xfd\n");
+        let reply = self.command_lines(&line, Some(deadline_ms), permission, 3, true, false)?;
+        let bytes = reply
+            .lines()
+            .find_map(|l| l.trim().strip_prefix("Send raw answer:"))
+            .map_or(String::new(), |bytes| bytes.trim().to_string());
+        let last = &bytes[bytes.rfind("0xfe 0xfe").unwrap_or(0)..];
+        let from_radio = last.starts_with(&format!("0xfe 0xfe 0xe0 0x{addr:02x}"));
+        let whole = from_radio && last.ends_with("0xfd");
+        if !whole && !bytes.is_empty() {
+            self.hold_smeter_reader(); // no read of its in between
+            std::thread::sleep(ICOM_ANSWER_IS_IN);
+            let line = "+\\send_raw 0 xfe:xfe:xaa:xaa:xfd\n";
+            let _ = self.command_lines(line, Some(PTT_DEADLINE_MS), None, 3, true, false);
+        }
+        Ok(bytes)
+    }
+
     /// Behind a mode the radio took: its DATA flag, on for a data mode and off for voice, where
     /// Hamlib does not send it ([`Self::set_civ_data_flag`]). Never while keyed.
     ///
@@ -3757,17 +3800,23 @@ impl Rig {
         else {
             return Ok(());
         };
+        let answer = |code: &str| format!("0xfe 0xfe 0xe0 0x{addr:02x} {code} 0xfd");
         for _ in 0..2 {
-            let until = [14, 6][usize::from(self.civ_data_missed % 2)];
-            let on = u8::from(data);
-            let line = format!("+\\send_raw {until} xfe:xfe:x{addr:02x}:xe0:x1a:x06:x0{on}:xfd\n");
-            let reply = self.command_lines(&line, Some(2_500), permission, 3, true, false);
-            if reply.as_ref().is_ok_and(|reply| reply.contains("0xfb")) {
+            let until = ["14", "6"][usize::from(self.civ_data_missed % 2)];
+            let body = format!("x1a:x06:x0{}", u8::from(data));
+            let said = self.ask_icom_raw(addr, &body, until, 2_500, permission);
+            let bytes = said.as_deref().unwrap_or("");
+            if bytes.ends_with(&answer("0xfb")) {
                 self.civ_data_missed %= 2; // the length that fits stays
                 return Ok(());
             }
-            self.civ_data_missed += 1;
-            reply?;
+            // Bytes of the dial it sends while its knob turns say nothing about the length that fits,
+            // nor about the radio.
+            let echo = until == "6" && bytes.starts_with(&format!("0xfe 0xfe 0x{addr:02x}"));
+            if bytes.is_empty() || echo || bytes.ends_with(&answer("0xfa")) {
+                self.civ_data_missed += 1;
+            }
+            said?;
         }
         Err(std::io::ErrorKind::TimedOut.into())
     }
@@ -4658,9 +4707,8 @@ impl Rig {
     /// times at most, and until then the answer is no.
     ///
     /// On a link that echoes, the first question brings back only itself. The next one, a poll
-    /// later, when Hamlib has long dropped what was left, takes 13 bytes: the 7 of the echo and the
-    /// first 6 of the answer, all of a refusal and enough of a reading, so neither waits out
-    /// Hamlib's timeout.
+    /// later, takes 13 bytes: the 7 of the echo and the first 6 of the answer, all of a refusal and
+    /// enough of a reading, so neither waits out Hamlib's timeout.
     fn reads_the_other_receiver_still(&mut self, deadline_ms: u64) -> bool {
         let Some(default_addr) = may_lack_command_25(self.hamlib_model) else {
             return true;
@@ -4669,9 +4717,8 @@ impl Rig {
             self.command_25_asked += 1;
             let addr = self.civ_addr.unwrap_or(default_addr);
             let until = if self.command_25_echoed { "13" } else { "icom" };
-            let line = format!("+\\send_raw {until} xfe:xfe:x{addr:02x}:xe0:x25:x00:xfd\n");
-            let reply = self.command_lines(&line, Some(deadline_ms), None, 3, true, false);
-            match reply.ok().and_then(|reply| command_25_reply(&reply)) {
+            let said = self.ask_icom_raw(addr, "x25:x00", until, deadline_ms, None);
+            match said.ok().and_then(|bytes| command_25_reply(&bytes)) {
                 Some(Command25::Said(has)) => self.command_25 = Some(has),
                 Some(Command25::Echo) => self.command_25_echoed = true,
                 None => {}
@@ -5660,6 +5707,115 @@ pub(crate) mod tests {
             } else {
                 "RPRT 0\n".to_string()
             }
+        }
+    }
+
+    /// A rigctld on an Icom, as 4.6.5 and 4.7.1 were seen to answer. A raw question gets the first
+    /// bytes that come: `firsts`, one entry a question, then `whole` for good. What comes behind them
+    /// 20 ms later is told to the next command as its answer, a failure whatever the radio did.
+    /// Only a raw write that waits for nothing drops it, and only once it has come.
+    fn mock_icom_raw(
+        firsts: &'static [&'static str],
+        whole: &'static str,
+    ) -> (String, Arc<Mutex<Vec<String>>>) {
+        let state = Mutex::new((0, None::<std::time::Instant>));
+        mock_rigctld(move |line| {
+            let (asked, left) = &mut *state.lock().unwrap();
+            if line.starts_with("+\\send_raw 0 ") {
+                *left = left.filter(|at| at.elapsed().as_millis() < 20);
+                return "send_raw:\nNo answer\nRPRT 0\n".into();
+            }
+            if line.starts_with("+\\send_raw") {
+                let bytes = firsts.get(*asked).copied().unwrap_or(whole);
+                *left = (bytes != whole).then(std::time::Instant::now);
+                *asked += 1;
+                return format!("send_raw:\nSend raw answer: {bytes} \nRPRT 0\n");
+            }
+            if left.take().is_some() {
+                return "RPRT -5\n".into();
+            }
+            match line {
+                "s" => "0\nMain\n".into(),
+                _ if line.starts_with("+\\get_vfo_info") => {
+                    "get_vfo_info:\nFreq: 14074000\nMode: USB\nWidth: 0\nSplit: 0\nSatMode: 0\nRPRT 0\n"
+                        .into()
+                }
+                _ => "RPRT 0\n".into(),
+            }
+        })
+    }
+
+    /// ⛔ A KEY BEHIND A RAW QUESTION IS NOT TOLD THAT QUESTION'S ANSWER. The dial an Icom sends while
+    /// its knob turns, or the echo of a one-wire cable, can come first, and what is left behind it is
+    /// dropped before anything else goes out. CONTROL: behind a whole answer nothing more is sent.
+    #[test]
+    fn a_key_behind_a_raw_question_is_not_told_its_late_answer() {
+        const TURNED: &str = "0xfe 0xfe 0x00 0x7a 0x00 0x10 0x40 0x07 0x14 0x00 0xfd";
+        const DIAL: &str = "0xfe 0xfe 0xe0 0x7a 0x25 0x00 0x00 0x40 0x07 0x14 0x00 0xfd";
+        const ECHO: &str = "0xfe 0xfe 0x7a 0xe0 0x25 0x00 0xfd";
+        const ECHO_AND_START: &str =
+            "0xfe 0xfe 0x7a 0xe0 0x25 0x00 0xfd 0xfe 0xfe 0xe0 0x7a 0x25 0x00";
+        for (firsts, whole, asks) in [
+            (&[][..], DIAL, &["icom"][..]),
+            (&[TURNED][..], DIAL, &["icom", "0", "icom"][..]),
+            (
+                &[ECHO, ECHO_AND_START][..],
+                DIAL,
+                &["icom", "0", "13", "0"][..],
+            ),
+        ] {
+            let (addr, log) = mock_icom_raw(firsts, whole);
+            let mut rig = Rig::rigctld(&addr);
+            rig.set_hamlib_model(3063);
+            for poll in 0..3 {
+                let read = rig.read_receiver_within(ReceiverId::Sub, 500);
+                assert!(
+                    read.is_some(),
+                    "{firsts:?}, poll {poll}: the read behind it"
+                );
+                rig.ptt(true)
+                    .unwrap_or_else(|e| panic!("{firsts:?}, poll {poll}: the key: {e}"));
+                rig.ptt(false).expect("the release");
+            }
+            let log = log.lock().unwrap();
+            let raw = log.iter().filter_map(|l| l.strip_prefix("+\\send_raw "));
+            let raw: Vec<&str> = raw.filter_map(|l| l.split(' ').next()).collect();
+            assert_eq!(raw, asks, "{firsts:?}");
+        }
+    }
+
+    /// The same for the DATA flag of an IC-746PRO, sent behind the mode Call CQ writes ahead of its key.
+    /// The dial of a turned knob says nothing about how long an answer is on this cable, so the length
+    /// asked for stays: another one waits in vain, and rigctld then closes the radio's port.
+    #[test]
+    fn a_key_behind_the_data_flag_is_not_told_its_late_answer() {
+        const ACK: &str = "0xfe 0xfe 0xe0 0x66 0xfb 0xfd";
+        const ECHO_ACK: &str =
+            "0xfe 0xfe 0x66 0xe0 0x1a 0x06 0x01 0xfd 0xfe 0xfe 0xe0 0x66 0xfb 0xfd";
+        const TURNED: &str = "0xfe 0xfe 0x00 0x66 0x00 0x10";
+        const TURNED_ECHO: &str =
+            "0xfe 0xfe 0x00 0x66 0x00 0x10 0x40 0x07 0x14 0x00 0xfd 0xfe 0xfe 0x66";
+        let ask = |until: &str| format!("+\\send_raw {until} xfe:xfe:x66:xe0:x1a:x06:x01:xfd");
+        let clear = "+\\send_raw 0 xfe:xfe:xaa:xaa:xfd".to_string();
+        for (missed, turned, whole, until) in [
+            (1, &[TURNED][..], ACK, "6"),
+            (0, &[TURNED_ECHO][..], ECHO_ACK, "14"),
+        ] {
+            let (addr, log) = mock_icom_raw(turned, whole);
+            let mut rig = Rig::rigctld(&addr);
+            rig.set_civ_data_flag(Some(0x66));
+            rig.civ_data_missed = missed; // the length of an answer here, found out before
+            rig.set_mode("PKTUSB", -1)
+                .expect("the mode, asked once more");
+            rig.ptt(true)
+                .unwrap_or_else(|e| panic!("{turned:?}: the key: {e}"));
+            rig.ptt(false).expect("the release");
+            assert_eq!(rig.civ_data_missed, missed, "the length stays");
+            let lines = log.lock().unwrap().clone();
+            assert_eq!(lines[0], "M PKTUSB -1");
+            let raw = [ask(until), clear.clone(), ask(until)];
+            assert_eq!(lines[1..lines.len() - 2], raw, "{turned:?}");
+            assert_eq!(lines[lines.len() - 2..], ["T 1", "T 0"]);
         }
     }
 

@@ -131,7 +131,7 @@ const longPaths = () => {
   return n
 }
 /** The decodes' cloud on screen, and how many spots the globe is given. */
-const decodes = () => scene.getObjectByName('cloud:decodes')?.visible ?? false
+const decodes = () => scene.getObjectByName('light:heard')?.visible ?? false
 const spots = () => Number(document.querySelector<HTMLElement>('[data-testid="globe"]')!.dataset.spots)
 async function globe(over: Partial<Parameters<typeof Globe3D>[0]> = {}) {
   const r = render(<Globe3D myGrid="EN52" myCall="" onSelectCall={() => {}} stations={[JA]} prop={PROP} selectedCall={null} {...over} />)

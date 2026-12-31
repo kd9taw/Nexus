@@ -102,6 +102,7 @@ import { t } from '../i18n'
 import { auroraDismissal, kpLabel, setAuroraDismissal } from '../capsNow'
 import { loadGlobeLayers, saveGlobeLayers } from '../features/globeLayers'
 import type { AuroraOval, PcaView } from '../types'
+import { auroraInk, inkCss } from '../alertColors'
 
 type FakeGlobe = { paused: boolean; frames: number; scene: () => THREE_NS.Scene }
 const fake = (ReactGlobe as unknown as { __fake: FakeGlobe }).__fake
@@ -166,10 +167,12 @@ async function mount(kp: number) {
   return r
 }
 const group = (name: string) => fake.scene().children.find((o) => o.name === name) as THREE_NS.Group | undefined
-/** The aurora point cloud's drawn points: 0 when it is hidden or absent. */
+const layer = (name: string) => fake.scene().children.find((o) => o.name === name && o.visible)
+type Field = THREE_NS.Mesh<THREE_NS.BufferGeometry, THREE_NS.ShaderMaterial>
+/** How many cells of the aurora's picture are lit: 0 when it is hidden or absent. */
 const auroraDots = () => {
-  const c = fake.scene().children.find((o) => o.name === 'cloud:aurora') as THREE_NS.Points | undefined
-  return c && c.visible ? (c.geometry.getAttribute('position')?.count ?? 0) : 0
+  const px = (layer('field:aurora') as Field | undefined)?.material.uniforms.field.value.image.data as Uint16Array | undefined
+  return px ? px.filter((v, i) => i % 4 === 3 && v > 0).length : 0
 }
 const dashed = (g: THREE_NS.Group) => (g.children[0] as THREE_NS.Line).material instanceof THREE.LineDashedMaterial
 
@@ -472,5 +475,68 @@ describe('closing the proton and aurora cards on the 3-D globe', () => {
     feeds.pca = { ...PCA, sScale: 3 }
     r = await mount(6)
     expect(up()).toEqual([true, true])
+  })
+})
+
+// THE LAYERS NEVER ADD UP TO A GLARE. An operator's globe had a white patch over the whole U.S.: every dot layer was added as
+// light, and an evening's decodes stand on a few grid squares. The pixels are the globeglow probe's (real Chrome).
+describe('no layer adds up its light', () => {
+  it('decodes and MUF are pools of light blended over the ground, not one of them a cloud of dots', async () => {
+    saveGlobeLayers({ ...loadGlobeLayers(true), decodes: true, muf: true })
+    vi.useFakeTimers({ now: NOW })
+    const stations = Array.from({ length: 300 }, (_, i) => ({ call: `K${i}`, grid: 'EN52', snr: -10 }))
+    await act(async () => {
+      render(
+        <Globe3D myGrid="EN52" myCall="" prop={snap(3)} selectedCall={null} onSelectCall={() => {}} stations={stations as never} xrayLong={2e-7} muf={[{ lat: 40, lon: -105, mufMhz: 12 } as never]} />,
+      )
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10)
+    })
+    const pools = fake.scene().children.filter((o) => o.name.startsWith('light:') && o.visible) as Field[]
+    expect(pools.map((c) => c.name).sort()).toEqual(['light:heard', 'light:muf'])
+    for (const c of pools) expect([c.material.blending, c.material.premultipliedAlpha, c.material.depthWrite], c.name).toEqual([THREE.NormalBlending, true, false])
+    // 300 stations in one grid square are ONE pool: nothing to add up.
+    expect(pools.find((c) => c.name === 'light:heard')!.geometry.getAttribute('position').count / 4).toBe(1)
+    expect(fake.scene().children.filter((o) => (o as THREE_NS.Points).isPoints && o.name)).toEqual([])
+  })
+  it('the band heat, the aurora, a flare and the polar cap are blended over the ground, and lie under the lines and pools', async () => {
+    feeds.aurora = OVAL
+    feeds.pca = PCA
+    saveGlobeLayers({ ...loadGlobeLayers(true), heat: true, flare: true, pca: true })
+    vi.useFakeTimers({ now: NOW })
+    const spots = Array.from({ length: 400 }, (_, i) => ({ call: `K${i}`, lat: 37.6, lon: -91.87, band: '40m', heardMe: false, ageSecs: 60, time: NOW_S, approx: true, freqMhz: null, mode: null }))
+    await act(async () => {
+      render(<Globe3D myGrid="EN52" myCall="" prop={{ ...snap(6), spots } as never} selectedCall={null} onSelectCall={() => {}} stations={[]} xrayLong={1.5e-5} />)
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10)
+    })
+    for (const name of ['field:heat', 'field:aurora', 'field:flare', 'field:pca']) {
+      const f = layer(name) as Field
+      expect(f, name).toBeDefined()
+      expect([f.material.blending, f.material.depthWrite], name).toEqual([THREE.NormalBlending, false])
+      expect(f.renderOrder, name).toBeLessThan(0)
+    }
+  })
+})
+
+describe('the aurora’s color is the storm’s, on the globe as on the flat map', () => {
+  const lineInk = () => ((group('auroraEdge')!.children[0] as THREE_NS.Line).material as THREE_NS.LineBasicMaterial).color.getHexString()
+  const inkHex = (g: number) => new THREE.Color(inkCss(auroraInk(g))).getHexString()
+  it('NOAA’s watch over a quiet field is the calm green; Kp 8 is deep crimson, on the oval and the card, with a rose edge', async () => {
+    feeds.aurora = OVAL
+    feeds.arrival = { watch: { serial: 1, code: '', issued: NOW_S, days: [], comment: null, window: null, maxG: 4 }, model: null, l1: null, rationale: null }
+    let r = await mount(2)
+    expect(lineInk()).toBe(inkHex(0))
+    const calm = (layer('field:aurora') as Field).material.uniforms.ink.value.getHexString()
+    expect((r.container.querySelector('.aurora-chip') as HTMLElement).style.borderLeftColor).toBe(inkCss(auroraInk(0)))
+    cleanup()
+    for (const o of [...fake.scene().children]) fake.scene().remove(o)
+    r = await mount(8)
+    expect(lineInk(), 'the crimson oval has a rose edge, which reads on the dark side').toBe(inkHex(2))
+    expect((layer('field:aurora') as Field).material.uniforms.ink.value.getHexString()).toBe(inkHex(4))
+    expect(calm).not.toBe(inkHex(4))
+    expect((r.container.querySelector('.aurora-chip') as HTMLElement).style.borderLeftColor).toBe(inkCss(auroraInk(4)))
   })
 })
