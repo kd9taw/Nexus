@@ -47,6 +47,13 @@
 // Discard are in view and on top as the prompt opens, with no scroll (the row it adds once put them below the capped
 // card's fold at 175 %), and Log is in the window and on top. In one column the box held ~125 px of a 229 px name — red on that layout.
 //
+// A DOUBLE CLICK ON A QUESTION'S ANSWER (the confirm question, 1366×768 and 1920×1080): a plain button lies on the page
+// right under the answer, and the answer is pressed twice at the pace of a hand (80 to 400 ms from press to press, by
+// mouse and by touch). The question is answered, and the button under it hears neither the second press nor its click;
+// the keyboard is back on the control that asked. At once after an answer: a single click a little beside it, and
+// one in the same place later on, reach the button; one click on Stop TX stops once; Esc and Space reach the page; and a
+// stop control lying under the answer does get the second click. Red before the dialog swallowed that click.
+//
 // exit: 0 every case clear · 1 a red, or a control that could not fail · 2 the page never drew
 import { createServer } from 'vite'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -403,6 +410,100 @@ async function measureIota(form, size, zoom, control, extra = '') {
   }
 }
 
+/** The double click on an answer, at `size`: what went wrong, in words (none: clear). */
+async function doubleClick(size) {
+  const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank' })
+  const { sessionId } = await browser.call('Target.attachToTarget', { targetId, flatten: true })
+  const call = (method, params) => browser.call(method, params, sessionId)
+  const evaluate = async (expression) => {
+    const r = await call('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text)
+    return r.result.value
+  }
+  const mouse = async ([x, y], count) => {
+    await call('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: count })
+    await sleep(30)
+    await call('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: count })
+  }
+  // The browser counts taps by itself.
+  const touch = async ([x, y]) => {
+    await call('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+    await sleep(30)
+    await call('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  }
+  const bad = []
+  /** Ask from a focused button, with `under` (a stop control if `stop`) lying under the answer; the answer's centre. */
+  const ask = (stop = false) => evaluate(`(async () => {
+    const { confirmDialog } = await import('/src/confirm.tsx')
+    document.querySelectorAll('.probe-asker, .probe-under').forEach((e) => e.remove())
+    const make = (cls, css) => { const b = document.createElement('button'); b.className = cls; b.textContent = cls; b.style.cssText = 'position:fixed;' + css; document.body.append(b); return b }
+    const asker = make('probe-asker', 'left:4px;bottom:4px'), under = make('probe-under', 'z-index:1')
+    ${stop ? `under.setAttribute('data-stop-control', 'stop-tx')` : ''}
+    window.__heard = []; window.__answers = []
+    for (const k of ['pointerdown', 'mousedown', 'click', 'dblclick']) under.addEventListener(k, () => window.__heard.push(k))
+    asker.focus()
+    void confirmDialog({ title: 'Post this spot?', body: 'The probe asks.', confirmLabel: 'Post' }).then((a) => window.__answers.push(a))
+    await new Promise((r) => setTimeout(r, 300))
+    const q = document.querySelector('.ui-dialog .settings-save').getBoundingClientRect()
+    Object.assign(under.style, { left: q.left - 60 + 'px', top: q.top - 20 + 'px', width: q.width + 120 + 'px', height: q.height + 40 + 'px' })
+    return [q.left + q.width / 2, q.top + q.height / 2]
+  })()`)
+  const heard = () => evaluate(`({ answers: window.__answers, heard: window.__heard, focus: document.activeElement?.className, open: !!document.querySelector('.ui-dialog') })`)
+  /** Two presses, `gap` ms from press to press. */
+  const twice = async (press, at, gap) => {
+    const from = Date.now()
+    await press(at, 1)
+    await sleep(Math.max(0, gap - (Date.now() - from)))
+    await press(at, 2)
+    await sleep(300)
+    return heard()
+  }
+  try {
+    await call('Emulation.setDeviceMetricsOverride', metrics(size))
+    await call('Page.navigate', { url: `${origin}/probe/stopabove.html?${LANG_Q}overlay=confirm` })
+    let drawn = false
+    for (let i = 0; i < 60 && !drawn; i++) { await sleep(150); drawn = await evaluate(`document.querySelector('.ui-dialog') != null && ${BOX} != null`).catch(() => false) }
+    if (!drawn) return ['the page never drew']
+    // The page's own question goes first: one asked over it would give the keyboard back to nothing.
+    for (let i = 0; i < 40 && (await evaluate(`document.querySelector('.ui-dialog') != null`)); i++) {
+      for (const type of ['keyDown', 'keyUp']) await call('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+      await sleep(150)
+    }
+    for (const [how, press] of [['mouse', mouse], ['touch', touch]]) for (const gap of [80, 150, 250, 400]) {
+      const r = await twice(press, await ask(), gap)
+      if (r.open || r.answers.join() !== 'true') bad.push(`${how} ${gap} ms: answered [${r.answers}], open ${r.open}`)
+      if (r.heard.length) bad.push(`${how} ${gap} ms: the button under the answer heard ${r.heard.join(' ')}`)
+      if (r.focus !== 'probe-asker') bad.push(`${how} ${gap} ms: the keyboard is on ${r.focus || 'the page'}`)
+    }
+    // What must get through at once.
+    let at = await ask()
+    await mouse(at, 1); await mouse([at[0] + 30, at[1]], 1); await sleep(200)
+    let r = await heard()
+    if (r.heard.join() !== 'pointerdown,mousedown,click') bad.push(`a click beside the answer, at once: ${r.heard.join(' ') || 'nothing'}`)
+    at = await ask()
+    await mouse(at, 1); await sleep(650); await mouse(at, 1); await sleep(200)
+    r = await heard()
+    if (r.heard.join() !== 'pointerdown,mousedown,click') bad.push(`a click in the same place, later: ${r.heard.join(' ') || 'nothing'}`)
+    r = await twice(mouse, await ask(true), 150)
+    if (!r.heard.includes('pointerdown') || !r.heard.includes('click')) bad.push(`a stop control under the answer, second click: ${r.heard.join(' ') || 'nothing'}`)
+    at = await ask()
+    const stop = (await evaluate(ON_TOP)).centre, before = await evaluate('window.__probeHalts()')
+    await mouse(at, 1); await mouse(stop, 1); await sleep(200)
+    const halts = (await evaluate('window.__probeHalts()')) - before
+    if (halts !== 1) bad.push(`Stop TX at once after an answer: ${halts} stops`)
+    at = await ask()
+    await evaluate(`window.__keys = []; for (const k of ['keydown', 'keyup']) document.body.addEventListener(k, (e) => window.__keys.push(k + ' ' + e.code)); 1`)
+    await mouse(at, 1)
+    for (const [code, key, vk] of [['Escape', 'Escape', 27], ['Space', ' ', 32]]) for (const type of ['keyDown', 'keyUp']) await call('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode: vk })
+    await sleep(100)
+    const keys = (await evaluate('window.__keys')).join()
+    if (keys !== 'keydown Escape,keyup Escape,keydown Space,keyup Space') bad.push(`keys at once after an answer: ${keys || 'none'}`)
+    return bad
+  } finally {
+    await browser.call('Target.closeTarget', { targetId })
+  }
+}
+
 // The app's own UI zoom at its two ends, on the floor screen and on 1080p, both unscaled by the OS.
 const IOTA_SIZES = [
   { ...LAPTOP, zoom: 0.65 },
@@ -526,6 +627,14 @@ function islandReds(m, base, at) {
 let code = 0
 let ran = 0
 try {
+  for (const size of [LAPTOP, FHD]) {
+    const bad = await doubleClick(size)
+    console.log(`stopabove-probe: double click on an answer, ${size.name}: ${bad.length ? bad.length + ' red' : 'clear'}`)
+    if (bad.length) {
+      console.error(`stopabove-probe: RED (double click on an answer) at ${size.name} — ${bad.join('; ')}`)
+      code = code || 1
+    }
+  }
   for (const size of PROPMODE_SIZES) {
     const at = propAt(size)
     const m = await measurePropMode(size)

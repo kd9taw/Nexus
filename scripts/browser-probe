@@ -257,6 +257,8 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         moves; each overlay closes its own way and Stop TX is back on top and
                         stops once; at 700×800 (xs) up to 5120×1440, with Stop TX lifted through
                         the dialog and a box planted over it after the close as the controls;
+                        a double click on a question's answer presses nothing under it, by mouse
+                        and touch, while Stop TX, a new click and the keys work at once;
                         and the prompt to log's and the log strip's
                         IOTA box filled from a spot under a very long group name at 1366×768 and
                         1920×1080 at 65 % and 175 %, the name whole covering nothing, no sideways
