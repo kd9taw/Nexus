@@ -37,6 +37,9 @@ import {
 } from '../features/satChase'
 import * as THREE from 'three'
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
+import { Line2 } from 'three/examples/jsm/lines/Line2.js'
+import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js'
+import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js'
 import Globe, { type GlobeMethods } from 'react-globe.gl'
 import earthNightUrl from '../assets/earth-night.webp'
 import { basemapAt, loadBasemap, type BasemapScale } from '../basemap'
@@ -223,7 +226,8 @@ const addField = (g: GlobeMethods, mesh: FieldMesh) => {
   return mesh
 }
 
-/** Create/update a line-overlay layer (range rings, CQ zones) as a Group of THREE.Lines. */
+/** Create/update a line-overlay layer (range rings, CQ zones) as a Group of THREE.Lines. A graphics card draws those one
+ *  device pixel wide whatever they ask, so a line whose color must be read says its width in `px` and is a Line2. */
 function syncLines(
   g: GlobeMethods,
   store: Record<string, THREE.Group>,
@@ -234,6 +238,7 @@ function syncLines(
   visible: boolean,
   alt = 0.002,
   dashed = false,
+  px = 0,
 ) {
   const prev = store[key]
   if (prev) {
@@ -252,16 +257,19 @@ function syncLines(
   const grp = new THREE.Group()
   // Dash lengths in world units (the globe's radius is 100). No depth write: a see-through line that wrote it cut a
   // gap into any fill drawn after it.
-  const mat = dashed
-    ? new THREE.LineDashedMaterial({ color, transparent: true, opacity, dashSize: 1.6, gapSize: 1.1, depthWrite: false })
-    : new THREE.LineBasicMaterial({ color, transparent: true, opacity, depthWrite: false })
+  const look = { color, transparent: true, opacity, depthWrite: false }
+  const dash = { dashSize: 1.6, gapSize: 1.1 }
+  const wide = px > 0 ? new LineMaterial({ ...look, ...dash, dashed, linewidth: px }) : null
+  const mat = wide ?? (dashed ? new THREE.LineDashedMaterial({ ...look, ...dash }) : new THREE.LineBasicMaterial(look))
   for (const line of polylines) {
     const pts = line.map(([la, lo]) => {
       const c = g.getCoords(la, lo, alt)
       return new THREE.Vector3(c.x, c.y, c.z)
     })
     if (pts.length < 2) continue
-    const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), mat)
+    const l = wide
+      ? new Line2(new LineGeometry().setFromPoints(pts), wide)
+      : new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), mat)
     if (dashed) l.computeLineDistances()
     grp.add(l)
   }
@@ -356,6 +364,10 @@ const GLOBE_STRETCHES = [
 const RIBBON_LABEL_SCALE: [number, number] = [30, 5.6]
 /** The ribbon sits just above the other line overlays (greyline 0.004). */
 const PATH_ALT = 0.005
+/** How wide its lines are (px): the short path the wider, as on the 2-D map until its LP is picked (this globe has no
+ *  such pick), and a stretch a little wider than the route it lies on. */
+const PATH_PX = { short: 2, long: 1.5 } as const
+const STRETCH_PX = 0.75
 
 /** Canvas-text sprite for the opening-sector labels ("6m Sporadic-E") — the 2-D map
  * labels its sectors; the globe must too (2D↔3D parity). */
@@ -2000,12 +2012,12 @@ function Globe3DView({
       const key = l.route === 'short' ? 'path-sp' : 'path-lp'
       const dashed = l.route === 'long'
       keys.push(key)
-      syncLines(g, linesRef.current, key, [asLatLng(l.points)], ribbonInk(l.ink), 0.95, true, PATH_ALT, dashed)
+      syncLines(g, linesRef.current, key, [asLatLng(l.points)], ribbonInk(l.ink), 0.95, true, PATH_ALT, dashed, PATH_PX[l.route])
       for (const [kind, ink] of GLOBE_STRETCHES) {
         const parts = l.stretches.filter((st) => st.kind === kind).map((st) => asLatLng(st.points))
         const k = `${key}-${kind}`
         keys.push(k)
-        syncLines(g, linesRef.current, k, parts, ink, 1, parts.length > 0, PATH_ALT + 0.001, dashed)
+        syncLines(g, linesRef.current, k, parts, ink, 1, parts.length > 0, PATH_ALT + 0.001, dashed, PATH_PX[l.route] + STRETCH_PX)
       }
     }
     const scene = g.scene()

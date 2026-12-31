@@ -6,6 +6,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { forwardRef, useEffect, useImperativeHandle } from 'react'
 import { render, cleanup, act, fireEvent } from '@testing-library/react'
 import * as THREE from 'three'
+import { Line2 } from 'three/examples/jsm/lines/Line2.js'
 import type { MapSpot, PropagationSnapshot, Station } from '../types'
 
 vi.mock('../api', () => ({
@@ -127,7 +128,7 @@ const words = () => {
 /** The long path: the globe's one dashed line of its kind. */
 const longPaths = () => {
   let n = 0
-  scene.traverse((o) => void (o instanceof THREE.Line && o.material instanceof THREE.LineDashedMaterial && n++))
+  scene.traverse((o) => void (o instanceof Line2 && o.material.dashed && n++))
   return n
 }
 /** The decodes' cloud on screen, and how many spots the globe is given. */
