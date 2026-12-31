@@ -212,7 +212,7 @@ impl Engine {
     /// meanwhile, so that time is not the modem's: not where it had answered everything, and the
     /// microphone has brought it more on the tick after. One that already owed audio had that time to
     /// answer in, and a microphone that brought nothing is silent. The loop calls it before
-    /// [`Engine::poll_pc_mic`], and only while the key's own PTT hold still runs.
+    /// [`Engine::poll_pc_mic`], and only where the radio did not take too long over the key.
     pub fn freedv_key_waited(&mut self, now: Instant) {
         let asked = self.pc_mic.modem.as_ref().is_some_and(|m| m.just_asked);
         if let Some(last) = self.pc_mic.polled_at.filter(|_| asked) {

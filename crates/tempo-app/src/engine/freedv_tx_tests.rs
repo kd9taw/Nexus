@@ -479,8 +479,8 @@ fn only_the_tick_that_keys_is_allowed_its_wait_and_only_once() {
         s.tick_after(340, VOICE);
         assert!(!s.e.pc_mic_keyed(), "{between} ticks between two waits");
     }
-    // A modem gone silent at the key, and every tick as long as the first: off within the first
-    // tick, the gap, and the tick that finds it.
+    // A modem gone silent at the key, and every tick as long as the first: off within the gap and the
+    // tick that finds it, and the first tick more only where that one outlasts the gap.
     for each in [20, 60, 100, 150, 200, 280, 320, 400, 800] {
         let mut s = keyed_and(0);
         s.mute = true;
@@ -490,8 +490,9 @@ fn only_the_tick_that_keys_is_allowed_its_wait_and_only_once() {
             s.tick_after(each, VOICE);
         }
         let off = (s.t - key).as_millis() as u64;
+        let first = if each >= FREEDV.gap_ms { each } else { 0 };
         assert!(
-            off <= each + FREEDV.gap_ms + each,
+            off <= first + FREEDV.gap_ms + each,
             "{each} ms a tick: {off}"
         );
     }

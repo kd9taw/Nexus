@@ -6110,6 +6110,11 @@ type PowerPlace = (Option<&'static str>, String);
 /// The longest a press in FreeDV may wait for its key on the mode it wrote.
 const FREEDV_MODE_STANDS_MS: f64 = 1_000.0;
 
+/// ⛔ The longest wait on the radio, from the key, that is not counted as the modem's silence
+/// ([`Engine::freedv_key_waited`]): PTT's hold at a key without an amplifier TX delay.
+const FREEDV_KEY_WAIT_MS: f64 =
+    (PC_MIC.lead_in_ms + PC_MIC.ahead_ms) as f64 + crate::slot::TX_TAIL_MS;
+
 /// An over of ours that FreeDV's program carries ([`RadioLoop::freedv_over`]).
 struct FreedvOver {
     /// The press it is for (`Engine::freedv_over`), and the program ([`FreedvProc::carries`]).
@@ -6655,6 +6660,8 @@ struct RadioLoop {
     pc_mic_keyed: bool,
     /// When that over's audio already queued runs out (loop ms).
     pc_mic_busy_until: f64,
+    /// When the key of that over went out (loop ms).
+    pc_mic_key_ms: f64,
     /// The last PTT hold ran out ([`Self::tx_until_ms`]) with no new one taken since. An over found
     /// unkeyed behind it was not stopped by anyone: this words its end, and decides nothing.
     hold_ran_out: bool,
@@ -7853,6 +7860,7 @@ impl RadioLoop {
             program_over_keyed: false,
             pc_mic_keyed: false,
             pc_mic_busy_until: 0.0,
+            pc_mic_key_ms: 0.0,
             hold_ran_out: false,
             pc_mic_open: None,
             program_over_busy_until: 0.0,
@@ -23541,8 +23549,8 @@ impl RadioLoop {
                     None => {}
                 }
                 self.freedv_over(&mut eng, mono);
-                // ⛔ A radio that took longer over the key than PTT is held for gets no allowance.
-                if self.tx_until_ms.is_some_and(|until| now < until) {
+                // ⛔ A radio that took longer over the key gets no allowance.
+                if now < self.pc_mic_key_ms + FREEDV_KEY_WAIT_MS {
                     eng.freedv_key_waited(mono);
                 }
                 let queued = (self.pc_mic_busy_until - now).max(0.0);
@@ -23640,6 +23648,7 @@ impl RadioLoop {
                         } else {
                             self.pc_mic_keyed = true;
                             self.pc_mic_busy_until = now;
+                            self.pc_mic_key_ms = sent;
                             // The hold runs from the moment the key went out (as the Remote
                             // microphone's). An amplifier TX delay is a longer lead-in, counted
                             // from the radio's answer (`keyed_at`): PTT is held across it.

@@ -599,7 +599,17 @@ fn a_radio_slow_to_take_the_mode_gets_a_whole_over() {
 /// A press that waited more than a second for its first word, on a radio that takes `answer` ms a
 /// question, and the tick that keyed. `then`: what every question takes from the key on.
 fn a_late_key(answer: u64, then: u64, silent: bool) -> (Scene, Arc<Mutex<Panel>>) {
+    a_late_key_behind(0, answer, then, silent)
+}
+
+/// The same with an amplifier TX delay of `amp` ms.
+fn a_late_key_behind(amp: u32, answer: u64, then: u64, silent: bool) -> (Scene, Arc<Mutex<Panel>>) {
     let (mut s, panel) = Scene::with_a_panel(true);
+    s.eng(|e| {
+        let mut set = e.settings().clone();
+        set.amp_tx_delay_ms = amp;
+        e.apply_restored_settings(set);
+    });
     s.voice = 0.0;
     s.eng(|e| e.set_ptt(true));
     s.ticks(75);
@@ -651,8 +661,8 @@ fn a_press_that_waited_on_a_slow_radio_gets_a_whole_over() {
 
 /// ⛔ The same key with a program that has stopped answering, or a microphone that brings nothing: the
 /// radio is on the air without speech for 770 ms at most, from the key it got to the unkey, also with
-/// answers of 400 ms after the key. A key that took longer than PTT is held for is off on the first
-/// tick after it: that wait is given no allowance.
+/// answers of 400 ms after the key, and with an amplifier TX delay. A key that took longer than PTT is
+/// held for is off on the first tick after it: that wait is given no allowance.
 #[test]
 fn a_slow_key_without_speech_is_off_the_air_within_the_bound() {
     const HOLD: u64 = 350;
@@ -669,20 +679,24 @@ fn a_slow_key_without_speech_is_off_the_air_within_the_bound() {
         (400, 400, false),
         (400, 400, true),
     ] {
-        let (mut s, panel) = a_late_key(answer, then, !microphone);
-        s.stuck = microphone;
-        let from = s.now;
-        while s.rig.keyed && s.now < from + 20_000.0 {
-            s.panel_tick(&panel);
+        for amp in [0, 500] {
+            let (mut s, panel) = a_late_key_behind(amp, answer, then, !microphone);
+            s.stuck = microphone;
+            let from = s.now;
+            while s.rig.keyed && s.now < from + 20_000.0 {
+                s.panel_tick(&panel);
+            }
+            let what = format!(
+                "{answer} ms, then {then} ms, the microphone: {microphone}, amplifier {amp} ms"
+            );
+            let radio = panel.lock().unwrap();
+            let air = radio.off.expect(&what) - radio.on.expect(&what);
+            // What Hamlib waits after the key, its question, a meter, and the loop's own 20 ms.
+            let back = AFTER_KEY + 2 * answer + 20;
+            let most = if back < HOLD { 770 } else { back };
+            println!("{what}: {air:.0} ms on the air");
+            assert!(air <= most as f64, "{what}: {air} ms");
         }
-        let what = format!("{answer} ms, then {then} ms, the microphone: {microphone}");
-        let radio = panel.lock().unwrap();
-        let air = radio.off.expect(&what) - radio.on.expect(&what);
-        // What Hamlib waits after the key, its question, a meter, and the loop's own 20 ms.
-        let back = AFTER_KEY + 2 * answer + 20;
-        let most = if back < HOLD { 770 } else { back };
-        println!("{what}: {air:.0} ms on the air");
-        assert!(air <= most as f64, "{what}: {air} ms");
     }
 }
 
