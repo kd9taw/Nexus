@@ -4,7 +4,7 @@
 // THE RULING (#604): out in its own window, the waterfall leaves FT's board, so the decode windows and the roster take
 // its room; never during a transmission. Popped out while one is on the air, its room is held, through the over's end and
 // between overs, until transmit is off, and closes on the next snapshot with nothing else done. With TX On and nothing on
-// the air the ⧉ itself closes it, at once: Stop TX moves up once, at the operator's own click, and no over moves it after. Re-dock
+// the air the ⧉ itself closes it, at once: Stop TX moves once, up or down, at the operator's own click, and no over moves it after. Re-dock
 // is its twin: with nothing on the air the waterfall is back at once; during an over nothing moves, nor when the over ends.
 // THE REPORT it was written for (4K screen): on the factory board a pop-out frees the room. But close the waterfall,
 // tick it back on in ⊞ Panels, and it comes back in the CANVAS, in a place of its own beside Band Activity (the board

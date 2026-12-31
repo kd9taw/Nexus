@@ -184,9 +184,9 @@ cockpit it opens, too.
 
 An RTTY row from a skimmer opens the **RTTY** cockpit and a PSK row the **PSK** one, with
 the dial where that cockpit hears the station, so it is not always the spot's own frequency:
-with AFSK the dial stands off by your RTTY tones (2.125 kHz above the spot on the usual
-2125/2295 Hz pair), with FSK it is the spot, and for PSK it stands 1 kHz below, or as
-far as the tone you last clicked in the PSK waterfall. An RTTY spot somebody typed in by hand goes by its
+with AFSK the dial stands off by your RTTY tones (on the usual 2125/2295 Hz
+pair, 2.125 kHz above the spot on LSB and 2.295 kHz below it on USB), with FSK it is the
+spot, and for PSK it stands 1 kHz below, or as far as the tone you last clicked in the PSK waterfall. An RTTY spot somebody typed in by hand goes by its
 frequency, whatever the comment says. The row's tooltip offers "Work *CALL* …" only when the
 spot's band is one your band plan knows; on any other band it just names the spot,
 frequency and spotter.
