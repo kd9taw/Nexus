@@ -22,6 +22,7 @@ const NAME = /free[\s-]?dv/i
 const CATALOGS: Record<string, object> = { EN, DE, ES, FR, IT, JA, RU, ZH, ZH_HANT }
 
 const THEIRS = 'their program, which runs beside Nexus'
+const LIST = "the FreeDV project's list of stations, by its name: every FreeDV mode is on it"
 /** The catalogue texts that may say FreeDV. */
 const TEXTS: Record<string, string> = {
   'settings.transmit.share.hint.on': THEIRS,
@@ -37,6 +38,14 @@ const TEXTS: Record<string, string> = {
   'phone.freedv.heard.label': THEIRS,
   'palette.describe.freedv': `the one panel is RADEV2's and that of ${THEIRS}: it names both`,
   'credit.freedv': 'the credits of the FreeDV project',
+  'spots.freedv.spotter': LIST,
+  'settings.integrations.freedvList.label': LIST,
+  'settings.integrations.freedvList.hint': LIST,
+  'settings.integrations.freedvList.connecting': LIST,
+  'settings.integrations.freedvList.connected': LIST,
+  'settings.integrations.freedvList.waiting.secs': LIST,
+  'settings.integrations.freedvList.waiting.mins': LIST,
+  'phone.freedvList.ask': `the stations on ${LIST}`,
 }
 /** The words written into a file of the screens, a data list among them. */
 const WRITTEN: Record<string, string> = {
@@ -47,10 +56,13 @@ const WRITTEN: Record<string, string> = {
 /** The messages of the Rust side, by file. */
 const MESSAGES: Record<string, string> = {
   'src-tauri/src/lib.rs': `the connection log of ${THEIRS}`,
+  'src-tauri/src/freedv_list.rs': LIST,
   'src-tauri/src/log_folder.rs': `the source of a contact logged by ${THEIRS}`,
   'crates/freedv-helper/src/main.rs': "the FreeDV project's library, by its name",
   'crates/tempo-app/src/bandplan.rs': "the FreeDV project's frequency list, by its name",
   'crates/tempo-app/src/freedv.rs': THEIRS,
+  'crates/tempo-app/src/settings.rs': LIST,
+  'crates/tempo-client/src/classes.rs': LIST,
   'crates/tempo-net/src/freedv.rs': `the name ${THEIRS} gives itself`,
 }
 
@@ -82,7 +94,7 @@ describe('our mode is RADEV2 and never FreeDV', () => {
   for (const [name, catalog] of Object.entries(CATALOGS)) {
     it(`in the texts of ${name}`, () => {
       expect(unlisted(catalog)).toEqual([])
-      const silent = Object.keys(TEXTS).filter((k) => !NAME.test(String((catalog as Record<string, unknown>)[k])))
+      const silent = Object.keys(TEXTS).filter((k) => !NAME.test(JSON.stringify((catalog as Record<string, unknown>)[k] ?? '')))
       expect(silent, 'listed, and it no longer says FreeDV').toEqual([])
       expect((catalog as Record<string, unknown>)['palette.describe.freedv']).toMatch(/RADEV2/)
     })

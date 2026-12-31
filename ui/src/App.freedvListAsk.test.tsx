@@ -156,7 +156,7 @@ async function pickedAndAsked() {
   await waitFor(() => expect(asked()).toHaveLength(1))
 }
 const button = (name: string | RegExp) => screen.getByRole('button', { name })
-const lastSaved = () => vi.mocked(setSettings).mock.calls.at(-1)?.[0] as { freedvList?: boolean } | undefined
+const lastSaved = () => vi.mocked(setSettings).mock.lastCall?.[0] as { freedvList?: boolean } | undefined
 
 describe('the question about FreeDV stations, on the Phone screen', () => {
   it('the press on RADEV2 goes to the station at once, before anything is asked, and nothing is saved', async () => {
@@ -181,7 +181,7 @@ describe('the question about FreeDV stations, on the Phone screen', () => {
     fireEvent.keyDown(from, { key: ' ', code: 'Space' })
     expect(vi.mocked(setPtt).mock.calls.map(([on]) => on)).toEqual([true])
     fireEvent.keyUp(from, { key: ' ', code: 'Space' })
-    await waitFor(() => expect(vi.mocked(setPtt).mock.calls.at(-1)![0]).toBe(false))
+    await waitFor(() => expect(vi.mocked(setPtt).mock.lastCall![0]).toBe(false))
     expect(asked(), 'Space presses nothing in the message').toHaveLength(1)
     fireEvent.click(button('Stop TX'))
     expect(vi.mocked(haltTx)).toHaveBeenCalledTimes(1)
