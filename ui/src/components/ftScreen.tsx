@@ -141,7 +141,8 @@ export function FtBoardTools({
   onPopOut?: () => void
   /** Bring the waterfall back from its own window, while the head it left is closed up (#604). Absent: no button. */
   onRedockWaterfall?: () => void
-  /** The waterfall is already re-docked but its head waits for transmit to go off: the button says so. */
+  /** The waterfall is already re-docked but its head waits for transmit to go off, or for this button pressed with
+   *  nothing on the air: the button says so. */
   redockWaits?: boolean
   /** The ⊞ Panels menu: which panes this window's board shows, and the way back to the factory board. */
   panels?: ReactNode

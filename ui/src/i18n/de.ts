@@ -8126,7 +8126,7 @@ export const DE: PartialCatalog = {
   "operate.waterfall.redock.label": "⧉ Wasserfall abgedockt — klicken zum Andocken",
   "operate.waterfall.redock.title": "Der Wasserfall ist in einem eigenen Fenster — klicken, um ihn hierher zurückzuholen",
   "operate.waterfall.redock.short": "⧉ Wasserfall andocken",
-  "operate.waterfall.redock.waitTitle": "Der Wasserfall ist wieder angedockt und kehrt hierher zurück, sobald TX aus ist",
+  "operate.waterfall.redock.waitTitle": "Der Wasserfall ist wieder angedockt und kehrt hierher zurück, sobald TX aus ist, oder per Klick hier, während nichts gesendet wird",
   "operate.waterfall.redock.held.tx": "⧉ Wasserfall abgedockt — Platz bleibt, solange TX an ist, und wird bei TX aus frei · klicken zum Andocken",
   "operate.waterfall.redock.held.rig": "⧉ Wasserfall abgedockt — Platz bleibt, solange das Funkgerät Senden meldet, und wird danach frei · klicken zum Andocken",
   "operate.waterfall.redock.held.tune": "⧉ Wasserfall abgedockt — Platz bleibt während des Abstimmens und wird danach frei · klicken zum Andocken",

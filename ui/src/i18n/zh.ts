@@ -3228,7 +3228,7 @@ export const ZH: PartialCatalog = {
   "operate.waterfall.redock.label": "⧉ 瀑布图已弹出 —— 点击重新停靠",
   "operate.waterfall.redock.title": "瀑布图已独立成窗 — 点击将其收回此处",
   "operate.waterfall.redock.short": "⧉ 重新停靠瀑布图",
-  "operate.waterfall.redock.waitTitle": "瀑布图已重新停靠，TX 关闭后将回到此处",
+  "operate.waterfall.redock.waitTitle": "瀑布图已重新停靠，TX 关闭后，或在没有发射时点击此处，将回到此处",
   "operate.waterfall.redock.held.tx": "⧉ 瀑布图已弹出 —— TX 开启期间保留此位置，TX 关闭后释放 · 点击重新停靠",
   "operate.waterfall.redock.held.rig": "⧉ 瀑布图已弹出 —— 电台报告正在发射期间保留此位置，停止后释放 · 点击重新停靠",
   "operate.waterfall.redock.held.tune": "⧉ 瀑布图已弹出 —— 调谐期间保留此位置，调谐结束后释放 · 点击重新停靠",
