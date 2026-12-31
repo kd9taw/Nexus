@@ -276,9 +276,8 @@ audio the decoder hears — for level/RFI diagnosis and listening to the band.
 If you enable it and hear nothing, check the audio-status line: Nexus refuses
 to open the monitor on the rig's TX output device (monitoring into the TX
 path would transmit the received band) — pick your actual headphones or
-speakers, not the rig codec / DAX TX. What is NOT built is a live
-mic-through-app bridge for your own voice: use the rig's own monitor for
-that.
+speakers, not the rig codec / DAX TX. It plays receive audio only: to hear
+your own voice while you transmit, use the rig's own monitor.
 
 ---
 

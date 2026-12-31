@@ -124,9 +124,8 @@ a timestamped WAV on disk with crash-safe headers and a 2-hour auto-stop. Licens
 enforcement hard-blocks PTT out of segment, the log strip pre-fills 59/SSB, and during Field Day
 it routes to the event log with class/section.
 
-*Not yet:* live mic-through-app audio bridge (use the rig's mic; Nexus handles canned
-messages, recording, scope, CAT/PTT). FM voice — simplex and repeaters with shift and CTCSS
-tones — has shipped since this section was first written.
+You talk on the rig's own microphone or, once you turn it on for a radio, on this computer's.
+FM voice works too, simplex and through repeaters with shift and CTCSS tones.
 
 ## The Needed board
 
