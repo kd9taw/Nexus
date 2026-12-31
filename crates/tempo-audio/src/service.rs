@@ -6309,13 +6309,13 @@ struct RadioLoop {
     split_on_sub: bool,
     /// The mode the operator's own split last put on VFO B, and the connection it went out on
     /// ([`Rig::connection_drops`]); `None` once anything may have changed VFO B's mode since:
-    /// VFO A's mode changing (an FT session's `PKTUSB`, a sideband change), split going off, a
-    /// reconnection. A press that finds this standing sends no `X`
+    /// VFO A's mode changing (VFO B is then owed the new one), split going off, a reconnection. A
+    /// press that finds this standing sends no `X`
     /// ([`Self::write_operator_split_mode`]).
     operator_split_mode: Option<(String, u64)>,
-    /// A [`Self::write_operator_split_mode`] the press could not send because the transmitter
-    /// was keyed: the mode VFO A was in then. Sent on the first unkeyed tick while the split
-    /// stands and VFO A's mode is unchanged; dropped with the split, a mode change or a new rig.
+    /// The mode VFO B is owed: that of a press that found the transmitter keyed
+    /// ([`Self::write_operator_split_mode`]), or VFO A's new one after a mode change in Nexus. Sent
+    /// on the first unkeyed tick while the split stands; dropped with the split or a new rig.
     operator_split_mode_owed: Option<String>,
     /// Consecutive failed `set_mode` attempts for the current target mode. Bounds the
     /// retune retry so a rig that flatly rejects a mode (e.g. no DATA/PKT submode)
@@ -14111,7 +14111,7 @@ impl RadioLoop {
     }
 
     /// Put VFO B in VFO A's mode `md` after the operator's own split press (a cockpit's SPLIT
-    /// and +/-, a spot's "UP 5"), with the width left alone (`-1`).
+    /// and +/-, a spot's "UP 5"), or a mode picked while it stands, with the width left alone (`-1`).
     ///
     /// ⭐ THE PRESS SET VFO B'S FREQUENCY AND NEVER ITS MODE, so the radio transmitted in whatever
     /// mode VFO B was left in: DATA-U after an FT8 session with Split Operation = Rig (whose
@@ -20466,21 +20466,14 @@ impl RadioLoop {
             // Apply a pending SPLIT request (after the dial/mode retune so the TX
             // VFO programs against the fresh dial). Pile-up spots ("UP 2") set it;
             // any plain QSY clears it back to simplex.
-            // VFO A's mode moved on (an FT session, a sideband change): VFO B's may have too, and
-            // a mode owed from a keyed press is no longer the one wanted.
-            if self
-                .operator_split_mode
-                .as_ref()
-                .is_some_and(|(m, _)| *m != md)
-            {
+            // ⭐ VFO A'S MODE MOVED ON UNDER THE SPLIT: VFO B IS OWED THE NEW ONE. Only a press in
+            // Nexus gets here (a mode button, another screen, a picture): the radio's own knob ends
+            // the split, and its mode key is not followed. Left as it was, VFO B transmitted in the
+            // old sideband. WSJT-X sets both VFOs too (`HamlibTransceiver::do_mode`).
+            let on_b = self.operator_split_mode.as_ref().map(|(m, _)| m);
+            if (on_b.or(self.operator_split_mode_owed.as_ref())).is_some_and(|m| *m != md) {
                 self.operator_split_mode = None;
-            }
-            if self
-                .operator_split_mode_owed
-                .as_ref()
-                .is_some_and(|m| *m != md)
-            {
-                self.operator_split_mode_owed = None;
+                self.operator_split_mode_owed = Some(md.clone());
             }
             // The split off a refused split still owes, at a quiet point ([`Self::settle_refused_split`]).
             // A split asked for this tick decides instead.
@@ -20499,9 +20492,13 @@ impl RadioLoop {
             if can_retune && split_req.is_none() {
                 split_req = self.ask_for_the_uplink_again(engine, rig, now);
             }
-            // A mode a keyed press owes VFO B goes out on the first unkeyed tick. A split press this
-            // tick does its own write below; the split going off drops it there.
-            if can_retune && split_req.is_none() && self.operator_split_mode_owed.is_some() {
+            // A mode owed to VFO B goes out on the first unkeyed tick, once VFO A has it. A split
+            // press this tick does its own write below; the split going off drops it there.
+            if can_retune
+                && split_req.is_none()
+                && self.operator_split_mode_owed.is_some()
+                && self.last_mode == md
+            {
                 self.write_operator_split_mode(engine, rig, &md, now);
             }
             if can_retune {
@@ -31313,6 +31310,7 @@ mod tests {
     mod smeter_reader;
     mod smeter_reader_keys;
     mod smeter_reader_roads;
+    mod split_mode_follows;
     mod split_on_a_memory_channel;
     mod split_overs;
     mod stale_audio;

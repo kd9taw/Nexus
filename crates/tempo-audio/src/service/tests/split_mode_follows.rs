@@ -1,0 +1,358 @@
+//! What VFO B is in when the radio is keyed in split. Nexus put VFO B in VFO A's mode at the SPLIT
+//! press and never again: after a press on LSB the radio received in LSB and transmitted in USB. The
+//! rig here is a rigctld in front of a radio that keeps a frequency and
+//! a mode in each VFO, its split and its key, and notes what each key went out on; the loop is the
+//! real `RadioLoop::step`.
+use super::*;
+
+const DIAL: u64 = 14_236_000;
+const UP_5: f64 = 14.241;
+
+#[derive(Default)]
+struct Radio {
+    split: bool,
+    /// Frequency and mode of VFO A, the receive one, and of VFO B.
+    a: (u64, String),
+    b: (u64, String),
+    /// Keyed by Nexus, and at its own microphone.
+    keyed: bool,
+    mic: bool,
+    /// Keyed in split the dial read answers VFO B, as an Icom does. Without it VFO A, as a Yaesu.
+    reads_tx: bool,
+    /// An `M` with this word is refused, and not taken.
+    refuse_mode: &'static str,
+    /// What each key of Nexus's went out on.
+    keys: Vec<(u64, String)>,
+    /// Every line but the reads.
+    wire: Vec<String>,
+}
+
+impl Radio {
+    fn on_air(&self) -> bool {
+        self.keyed || self.mic
+    }
+
+    fn answer(&mut self, line: &str) -> String {
+        let word = || line[2..].split_whitespace().next().unwrap().to_string();
+        if ["S ", "I ", "F ", "T ", "M ", "X "]
+            .iter()
+            .any(|v| line.starts_with(v))
+        {
+            let air = if self.on_air() { " (keyed)" } else { "" };
+            self.wire.push(format!("{line}{air}"));
+        }
+        match line {
+            "f" if self.reads_tx && self.split && self.on_air() => {
+                return format!("{}\n", self.b.0)
+            }
+            "f" => return format!("{}\n", self.a.0),
+            "s" => return format!("{}\nVFOB\n", u8::from(self.split)),
+            "t" => return format!("{}\n", u8::from(self.on_air())),
+            "T 0" => self.keyed = false,
+            _ if line.starts_with("T ") => {
+                self.keyed = true;
+                let on = if self.split { &self.b } else { &self.a };
+                self.keys.push(on.clone());
+            }
+            _ if line.starts_with("S ") => self.split = line.starts_with("S 1"),
+            _ if line.starts_with("F ") => self.a.0 = word().parse().unwrap(),
+            _ if line.starts_with("I ") => self.b.0 = word().parse().unwrap(),
+            _ if line.starts_with("M ") && word() == self.refuse_mode => return "RPRT -1\n".into(),
+            _ if line.starts_with("M ") => self.a.1 = word(),
+            _ if line.starts_with("X ") => self.b.1 = word(),
+            _ => {}
+        }
+        "RPRT 0\n".into()
+    }
+}
+
+struct Scene {
+    engine: Arc<Mutex<Engine>>,
+    state: RadioLoop,
+    backend: MockBackend,
+    rig: Rig,
+    radio: Arc<Mutex<Radio>>,
+    now: f64,
+}
+
+impl Scene {
+    /// Phone in USB on 14.236, transmit on, no split.
+    fn new(knob: fn(&mut Radio)) -> Scene {
+        use std::io::{BufRead, BufReader, Write};
+        let mut radio = Radio {
+            a: (DIAL, "USB".into()),
+            b: (14_150_000, "CW".into()),
+            ..Radio::default()
+        };
+        knob(&mut radio);
+        let radio = Arc::new(Mutex::new(radio));
+        let listener = crate::stand_in::listen();
+        let addr = listener.local_addr().unwrap().to_string();
+        let served = radio.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(stream) = stream else { return };
+                let mut out = stream.try_clone().unwrap();
+                for line in BufReader::new(stream).lines() {
+                    let Ok(line) = line else { break };
+                    let reply = served.lock().unwrap().answer(line.trim());
+                    if out.write_all(reply.as_bytes()).is_err() {
+                        break;
+                    }
+                }
+            }
+        });
+        let engine = engine_on(3073);
+        {
+            let mut e = engine.lock().unwrap();
+            let mut s = e.settings().clone();
+            s.license_class = tempo_app::settings::LicenseClass::Extra;
+            s.split_mode = tempo_app::settings::SplitMode::None;
+            e.apply_settings(s);
+            e.set_operating_mode("phone", false);
+            e.set_frequency(14.236, "20m", "USB");
+            e.set_tx_enabled(true);
+        }
+        let state = loop_state_for(&engine);
+        let mut s = Scene {
+            engine,
+            state,
+            backend: MockBackend::new(),
+            rig: Rig::rigctld(&addr),
+            radio,
+            now: 1_000.0,
+        };
+        s.run(20);
+        s.clear();
+        s
+    }
+
+    /// [`Self::new`] with the operator's split 5 kHz up.
+    fn in_split(knob: fn(&mut Radio)) -> Scene {
+        let mut s = Self::new(knob);
+        s.press(|e| e.request_operator_split(Some(UP_5)).unwrap());
+        assert_eq!(s.wire(), ["S 1 VFOB", "I 14241000", "X USB -1"], "premise");
+        s.clear();
+        s
+    }
+
+    /// `ticks` ticks, 100 ms of the loop's clock apart.
+    fn run(&mut self, ticks: usize) {
+        let (sinks, mut ra, mut rr) = (no_sinks(), mock_reopen_audio(), mock_reopen_rig());
+        let mut station = StationSinks::new();
+        for _ in 0..ticks {
+            self.now += 100.0;
+            self.state
+                .step(
+                    &self.engine,
+                    &mut self.backend,
+                    &mut self.rig,
+                    &sinks,
+                    self.now,
+                    &mut ra,
+                    &mut rr,
+                    &mut station,
+                )
+                .unwrap();
+        }
+    }
+
+    fn press(&mut self, f: impl FnOnce(&mut Engine)) {
+        f(&mut self.engine.lock().unwrap());
+        self.run(20);
+    }
+
+    fn mode(&mut self, mode: Option<&'static str>) {
+        self.press(|e| e.request_sideband_override(mode));
+    }
+
+    /// The radio's own microphone keyed or let go of.
+    fn mic(&mut self, on: bool) {
+        self.radio.lock().unwrap().mic = on;
+        self.run(20);
+    }
+
+    /// An over keyed at the radio's own microphone, or in Nexus, begun or ended.
+    fn air(&mut self, own_mic: bool, on: bool) {
+        if own_mic {
+            self.mic(on);
+        } else {
+            self.press(|e| e.set_ptt(on));
+        }
+    }
+
+    fn wire(&self) -> Vec<String> {
+        self.radio.lock().unwrap().wire.clone()
+    }
+
+    fn clear(&self) {
+        self.radio.lock().unwrap().wire.clear();
+    }
+
+    /// PTT in Nexus: what the radio goes on the air on.
+    fn key(&mut self) -> (u64, String) {
+        self.press(|e| e.set_ptt(true));
+        let on = self.radio.lock().unwrap().keys.last().cloned();
+        let on = on.unwrap_or_else(|| panic!("keyed: {:?}", self.wire()));
+        self.press(|e| e.set_ptt(false));
+        on
+    }
+}
+
+type Press = fn(&mut Engine);
+
+/// ⛔ A MODE PICKED IN NEXUS WITH A SPLIT ON GOES TO VFO B AS WELL. It went to VFO A only: from USB to
+/// LSB the radio received in LSB and the next PTT went out in USB, where nobody answered.
+#[test]
+fn a_mode_picked_with_a_split_on_goes_to_the_transmit_vfo_too() {
+    for (mode, to_a) in [("LSB", "M LSB -1"), ("AM", "M AM 6000"), ("FM", "M FM -1")] {
+        let mut s = Scene::in_split(|_| {});
+        s.mode(Some(mode));
+        let to_b = format!("X {mode} -1");
+        assert_eq!(s.wire(), [to_a, "F 14236000", &to_b], "{mode}");
+        assert_eq!(s.key(), (14_241_000, mode.into()));
+        s.clear();
+        s.mode(Some("USB"));
+        assert_eq!(s.wire(), ["M USB -1", "F 14236000", "X USB -1"], "back");
+        assert_eq!(s.key(), (14_241_000, "USB".into()));
+        // Once: a step of the split sends no mode again.
+        s.clear();
+        s.press(|e| e.request_operator_split(Some(14.242)).unwrap());
+        assert_eq!(s.wire(), ["S 1 VFOB", "I 14242000"]);
+    }
+}
+
+/// The same for another screen entered with the dial left where it is.
+#[test]
+fn a_split_kept_onto_another_screen_transmits_in_that_screens_mode() {
+    let screens: [(&str, Press); 3] = [
+        ("cw", |e| e.set_operating_mode("cw", false)),
+        ("rtty", |e| e.set_operating_mode("rtty", false)),
+        ("keyboard", |e| e.set_operating_mode("keyboard", false)),
+    ];
+    for (screen, enter) in screens {
+        let mut s = Scene::in_split(|_| {});
+        s.press(enter);
+        let (a, b) = {
+            let r = s.radio.lock().unwrap();
+            assert!(r.split, "{screen}: premise, the split stands");
+            (r.a.1.clone(), r.b.1.clone())
+        };
+        assert_ne!(a, "USB", "{screen}: premise, another mode");
+        assert_eq!(b, a, "{screen}: {:?}", s.wire());
+    }
+}
+
+/// A picture sent in split goes out in DATA, the mode that takes the computer's sound, and VFO B goes
+/// back to USB for the voice after it. In plain USB the radio sent its microphone instead.
+#[test]
+fn a_picture_sent_in_split_goes_out_in_the_data_mode() {
+    let mut s = Scene::in_split(|_| {});
+    s.press(|e| e.sstv_send(vec![0.1; 12_000], "test".into()).unwrap());
+    s.run(20);
+    let keys = s.radio.lock().unwrap().keys.clone();
+    assert_eq!(keys, [(14_241_000, "PKTUSB".into())], "{:?}", s.wire());
+    assert_eq!(s.key(), (14_241_000, "USB".into()));
+}
+
+/// CONTROL: what was right before is the same on the wire, line for line.
+#[test]
+fn the_roads_that_were_right_send_what_they_did() {
+    let roads: [(&str, Press, &[&str]); 7] = [
+        (
+            "the same mode pressed again",
+            |e| e.request_sideband_override(Some("USB")),
+            &["M USB -1"],
+        ),
+        (
+            "the dial moved",
+            |e| e.set_frequency(14.237, "20m", "USB"),
+            &["M USB -1", "F 14237000", "S 0 VFOA"],
+        ),
+        (
+            "a spot on 40 m",
+            |e| e.work_spot("phone", 7.180, "40m"),
+            &["M LSB -1", "F 7180000", "S 0 VFOA"],
+        ),
+        (
+            "a spot on 40 m, UP 5",
+            |e| e.work_spot_split("phone", 7.180, "40m", Some(5.0)),
+            &["M LSB -1", "F 7180000", "S 1 VFOB", "I 7185000", "X LSB -1"],
+        ),
+        (
+            "a memory in LSB",
+            |e| {
+                e.set_frequency(14.250, "20m", "LSB");
+                e.request_sideband_override(Some("LSB"));
+            },
+            &["M LSB -1", "F 14250000", "S 0 VFOA"],
+        ),
+        (
+            "SPLIT off",
+            |e| e.request_operator_split(None).unwrap(),
+            &["S 0 VFOA"],
+        ),
+        (
+            "a step of the split",
+            |e| e.request_operator_split(Some(14.242)).unwrap(),
+            &["S 1 VFOB", "I 14242000"],
+        ),
+    ];
+    for (road, press, wire) in roads {
+        let mut s = Scene::in_split(|_| {});
+        s.press(press);
+        assert_eq!(s.wire(), wire, "{road}");
+    }
+    // …and with no split nothing goes to VFO B.
+    let mut s = Scene::new(|_| {});
+    s.mode(Some("LSB"));
+    assert_eq!(s.wire(), ["M LSB -1", "F 14236000"]);
+}
+
+/// ⛔ TWO MODES SET AT THE RADIO STAY: only another mode picked in Nexus changes VFO B's. The mode key
+/// at the radio, its polls and the mode Nexus has already pressed again send nothing to VFO B.
+#[test]
+fn a_mode_given_to_either_vfo_at_the_radio_stays_until_one_is_picked_in_nexus() {
+    let mut s = Scene::in_split(|_| {});
+    s.radio.lock().unwrap().b.1 = "CW".into();
+    s.run(30);
+    s.mode(Some("USB"));
+    assert_eq!(s.wire(), ["M USB -1"]);
+    assert_eq!(s.key(), (14_241_000, "CW".into()));
+    s.radio.lock().unwrap().a.1 = "LSB".into();
+    s.clear();
+    s.run(30);
+    assert_eq!(s.wire(), [""; 0], "the radio's own mode key");
+    s.mode(Some("LSB"));
+    assert_eq!(s.key(), (14_241_000, "LSB".into()));
+}
+
+/// ⛔ NEVER INTO A KEYED RADIO: a mode picked during an over reaches VFO B after it, and ahead of the
+/// next key.
+#[test]
+fn a_mode_picked_during_an_over_reaches_the_transmit_vfo_after_it() {
+    for own_mic in [true, false] {
+        let mut s = Scene::in_split(|_| {});
+        s.air(own_mic, true);
+        s.mode(Some("LSB"));
+        let during = s.wire();
+        assert!(!during.iter().any(|l| l.starts_with("X ")), "{during:?}");
+        s.air(own_mic, false);
+        let all = s.wire();
+        assert!(all.iter().any(|l| l == "X LSB -1"), "{all:?}");
+        assert_eq!(s.key(), (14_241_000, "LSB".into()));
+    }
+}
+
+/// A mode the radio refuses for VFO A is not sent to VFO B.
+#[test]
+fn a_mode_vfo_a_refused_is_not_sent_to_vfo_b() {
+    let mut s = Scene::in_split(|r| r.refuse_mode = "AM");
+    s.mode(Some("AM"));
+    let sent = s.wire();
+    assert!(sent.iter().any(|l| l.starts_with("M AM")), "{sent:?}");
+    assert!(!sent.iter().any(|l| l.starts_with("X ")), "{sent:?}");
+    s.clear();
+    s.mode(Some("LSB"));
+    assert_eq!(s.wire(), ["M LSB -1", "F 14236000", "X LSB -1"]);
+}
