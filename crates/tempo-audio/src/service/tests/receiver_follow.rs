@@ -2677,7 +2677,7 @@ fn a_radio_that_would_have_to_move_is_never_asked_for_its_other_receiver() {
             "the lock says why"
         );
         let asked = s.lines();
-        let asked = asked.iter().filter(|l| l.contains("send_raw")).count();
+        let asked = asked.iter().filter(|l| l.contains(":x25:x00:")).count();
         assert!((1..=4).contains(&asked), "asked {asked} times in a minute");
         // In split SUB transmits, the dial shown.
         s.stub.lock().unwrap().split_on = true;
@@ -2717,7 +2717,7 @@ fn an_ic7600_with_command_25_has_its_main_read() {
         s.run_ms(20_000);
         assert!(allowed(&s), "{:?}", s.lines());
         let asked = s.lines();
-        let asked = asked.iter().filter(|l| l.contains("send_raw")).count();
+        let asked = asked.iter().filter(|l| l.contains(":x25:x00:")).count();
         assert_eq!(asked, times, "echo {echoes}: no more once it has said");
     }
 }
