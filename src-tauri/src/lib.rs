@@ -17416,20 +17416,21 @@ async fn self_spot_activation(
 ) -> Result<self_spot::Report, String> {
     let engine = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        // The Engine lock is released before anything is posted.
+        let refused = |refusal| match refusal {
+            self_spot::Refusal::NoActivation => "noActivation".to_string(),
+            self_spot::Refusal::Moved => "contextChanged".to_string(),
+            self_spot::Refusal::RfOnly => SPOT_RF_ONLY.to_string(),
+            self_spot::Refusal::Comment => "invalidComment".to_string(),
+        };
+        // The Engine lock is released before anything is posted, or waits for a post.
         let ctx = self_spot::Context::confirmed(
             &engine_lock_result(&engine).unwrap_or_else(std::sync::PoisonError::into_inner),
             &reference,
             dial_hz,
             comment.as_deref().unwrap_or_default(),
         )
-        .map_err(|refusal| match refusal {
-            self_spot::Refusal::NoActivation => "noActivation".to_string(),
-            self_spot::Refusal::Moved => "contextChanged".to_string(),
-            self_spot::Refusal::RfOnly => SPOT_RF_ONLY.to_string(),
-            self_spot::Refusal::Comment => "invalidComment".to_string(),
-        })?;
-        Ok(self_spot::send(&ctx))
+        .map_err(refused)?;
+        self_spot::send(&ctx).map_err(refused)
     })
     .await
     .map_err(|e| format!("self-spot task failed: {e}"))?
