@@ -39,10 +39,12 @@ const js8: any = { speed: 'normal', rxSpeeds: 15, txEnabled: false, sending: fal
 export function isTauri(): boolean { return false }
 export function subscribeSnapshot(_fn: unknown): () => void { return () => {} }
 export async function getSnapshot(): Promise<any> { return snapshot }
-/** The profile whose own logbook is open, when the page's storage names one (`probe.ownLogbook`); else the station's. */
+/** The profile whose own logbook is open, when the page's storage names one (`probe.ownLogbook`); else the station's.
+ *  `probe.unloggedPort`: the port whose contacts nobody takes now. */
 export async function getOwnLogbook(): Promise<any> {
   const profile = localStorage.getItem('probe.ownLogbook')
-  return profile ? { profile, open: true, next: true, folder: `/station/${profile}/logbook`, stationFolder: '/station', waiting: null, stationPort: 2239 } : null
+  return profile ? { profile, open: true, next: true, folder: `/station/${profile}/logbook`, stationFolder: '/station', waiting: null, stationPort: 2239,
+    unloggedPort: Number(localStorage.getItem('probe.unloggedPort')) || null } : null
 }
 export async function setOperatingMode(): Promise<any> { return snapshot }
 export async function setArea(): Promise<any> { return snapshot }

@@ -55,6 +55,8 @@
 //      French and Russian; all nine by hand): the tag is on screen with LOG whole; and against the same window without it
 //      the bar has the same height and lines, every Stop TX stands where it stood, the call, the TX lamp, CAT and the
 //      clock are on screen, and off the operating screens the status lane keeps the whole room of an alarm's flag.
+//      THE STRIP THAT SAYS CONTACTS ARE LOGGED NOWHERE (OwnLogbookWarning.tsx) COVERS NOTHING: in the same windows with it
+//      drawn, its whole sentence is on screen, and every Stop TX is whole in the window, enabled and the topmost thing.
 //
 // THE CONTROLS, run every time; if one is not caught its check cannot fail, and the probe says so instead of passing:
 //   · the areas put in a box that scrolls sideways (promise 1 must name the hidden areas);
@@ -67,7 +69,8 @@
 //   · the timing's button made 30em wide on a full row (promise 5 must see Stop TX pushed off its line), and DT taken
 //     out of a wide row (promise 5 must name it missing);
 //   · FT's countdown made 30em wide at the floor (promise 6 must see something else move);
-//   · the row's buttons easing every property they have (promise 7 must see the level flip).
+//   · the row's buttons easing every property they have (promise 7 must see the level flip);
+//   · the strip of promise 8 laid over the window (it must say Stop TX is covered).
 //
 // SCOPE. The default is every part. CI runs it as two halves (scripts/browser-probe's shell1 and shell2), each a
 // SHELL_PARTS list of the parts of ALL_PARTS (./shell-parts.mjs), each part with its own controls; scripts/gates.test.mjs
@@ -779,6 +782,46 @@ try {
       console.log(`shell-probe: CONTROL the LOG tag ${what}: ${f.join('; ') || 'nothing wrong read'}`)
       if (!f.some((x) => x.startsWith(says))) { console.error(`shell-probe: CONTROL FAILED — the LOG tag ${what} read as harmless; promise 8 cannot fail`); code = code || 1 }
     }
+
+    // The strip that says contacts from other programs are logged nowhere now.
+    const STRIP = `(() => { const strip = document.querySelector('.own-log-warning')
+      if (!strip) return null
+      const whole = (q) => q.width > 0 && q.left >= -0.5 && q.right <= innerWidth + 0.5 && q.top >= -0.5 && q.bottom <= innerHeight + 0.5
+      const onTop = (e) => { const q = e.getBoundingClientRect()
+        return [[0.5, 0.5], [0.1, 0.2], [0.9, 0.2], [0.1, 0.8], [0.9, 0.8]].every(([x, y]) => e.contains(document.elementFromPoint(q.left + q.width * x, q.top + q.height * y))) }
+      const stops = [...document.querySelectorAll('.op-btn.stop')].filter((b) => !b.closest('[hidden]') && b.getBoundingClientRect().width > 0)
+      const out = []
+      if (!whole(strip.getBoundingClientRect()) || !onTop(strip) || strip.scrollWidth > strip.clientWidth + 1) out.push('the sentence is not whole on screen')
+      if (!stops.length) out.push('Stop TX is not drawn')
+      for (const b of stops) {
+        if (!whole(b.getBoundingClientRect())) out.push('Stop TX is not whole in the window')
+        else if (!onTop(b)) out.push('Stop TX is covered')
+        if (b.disabled) out.push('Stop TX is disabled')
+      }
+      return { height: Math.round(strip.getBoundingClientRect().height), out } })()`
+    const readStrip = async (view, storage, css) => {
+      const page = await app.openPage(view, SIZES[0], { ...storage, ...TAGGED, 'probe.unloggedPort': '2239' })
+      try {
+        for (let i = 0; i < 80 && !(await page.evaluate(`!!document.querySelector('.own-log-warning')`)); i++) await sleep(250)
+        if (css) await style(page, css)
+        const out = []
+        for (const s of SIZES) { await page.resize(s); out.push(await app.settle(page, STRIP)) }
+        return out
+      } finally {
+        await page.close()
+      }
+    }
+    const strips = LOCS.flatMap((loc) => ['operate', 'cw', 'phone', 'logbook'].flatMap((view) => [['fit', {}], ['100 % and Larger text', { ...PIN, 'nexus-text-size': 'larger' }]]
+      .map(([scale, st]) => async () => [`${loc} ${view}, ${scale}`, await readStrip(view, { 'nexus.locale': loc, ...st })])))
+    for (const [name, got] of await pool(strips, 4)) SIZES.forEach((s, i) => {
+      const at = `the strip about contacts logged nowhere, ${name} at ${s.name}`
+      if (!got[i]) return never(`${at}: never drew`)
+      for (const f of got[i].out) red(`${at}: ${f}`)
+      console.log(`shell-probe: STRIP ${name} at ${s.name}: ${got[i].height} px${got[i].out.length ? '' : ', Stop TX free'}`)
+    })
+    const [over] = await readStrip('operate', {}, '.own-log-warning{position:fixed!important;inset:0!important;z-index:2147483647!important}')
+    console.log(`shell-probe: CONTROL the strip laid over the window: ${over?.out.join('; ') || 'nothing wrong read'}`)
+    if (!over?.out.includes('Stop TX is covered')) { console.error('shell-probe: CONTROL FAILED — the strip over Stop TX read as harmless; promise 8 cannot fail'); code = code || 1 }
   }
 } finally {
   await app.stop()
