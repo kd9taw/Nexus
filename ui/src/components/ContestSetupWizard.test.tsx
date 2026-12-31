@@ -890,7 +890,7 @@ describe('the pick step searches', () => {
 })
 
 describe('a portable call in Field Day and RTTY Roundup messages', () => {
-  const hint = (ending: string) => `In Field Day and RTTY Roundup messages, sign without ${ending}.`
+  const hint = (ending: string) => `In Field Day and RTTY Roundup messages on FT8 and FT4, sign without ${ending} if your license allows it.`
   const anyHint = /sign without/
   /** The exchange step for `event`, signing `call`, once the preview has answered. */
   const sendsStep = async (call: string, event: string) => {
