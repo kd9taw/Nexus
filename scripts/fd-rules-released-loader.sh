@@ -41,7 +41,9 @@ git -C "$root" archive "$tag" crates libtempo tests Cargo.toml Cargo.lock | tar 
   echo "cannot build $tag's fd-rules-check" >&2
   exit 2
 }
-"$work/target/debug/fd-rules-check" "$file"
+# `--installed`: a date form newer than that release is no fault of the file, its app passes over it.
+# Releases from before the option take no notice of it.
+"$work/target/debug/fd-rules-check" "$file" --installed
 rc=$?
 if [ "$rc" -ne 0 ]; then
   echo "Nexus $tag refuses $file (exit $rc): every install still on $tag would stop receiving rules updates." >&2

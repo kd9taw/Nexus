@@ -1443,6 +1443,24 @@ pub fn validate(text: &str) -> Result<RulesStats, String> {
     parse_spec(text).map(|s| stats_of(&s))
 }
 
+/// [`validate`] for a file about to be PUBLISHED: a `window.dates` form this build does not know is
+/// a fault too. An installed Nexus takes it for one of a later build and goes by the plain weekend
+/// ([`dates`]); here it is as likely a typing error, and the two look the same.
+pub fn validate_to_publish(text: &str) -> Result<RulesStats, String> {
+    let spec = parse_spec(text)?;
+    for r in &spec.rulesets {
+        if let Some(d) = &r.window.dates {
+            if dates::DateRule::parse(d)?.is_none() {
+                return Err(format!(
+                    "ruleset {}/{}: window dates: form {} is not one this build knows",
+                    r.event, r.rules_year, d["form"]
+                ));
+            }
+        }
+    }
+    Ok(stats_of(&spec))
+}
+
 /// Install a downloaded fd-rules.json as THE rules table for this process.
 /// Startup-only: call before anything reads [`ruleset`]/[`sections`] (the
 /// engine's FD scoring runs in its very first snapshot), because the

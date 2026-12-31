@@ -142,3 +142,21 @@ fn every_refuse_fixture_is_refused_with_the_expected_reason() {
         );
     }
 }
+
+/// ⭐ **A date form this build does not know is a fault before publishing, and never one in an
+/// installed copy**: it looks the same whether it is of a later Nexus or a typing error in the
+/// file. `--installed` is how `scripts/fd-rules-released-loader.sh` asks for a released Nexus's
+/// own answer, which keeps such a file.
+#[test]
+fn an_unknown_date_form_is_a_fault_only_before_publishing() {
+    let later = Path::new(ROOT).join("refuse/window-dates-later-form.json");
+    assert_eq!(gate(&later).status.code(), Some(1));
+    let installed = Command::new(GATE)
+        .arg(&later)
+        .arg("--installed")
+        .status()
+        .expect("runs");
+    assert!(installed.success());
+    let text = std::fs::read_to_string(&later).expect("the fixture");
+    assert!(tempo_core::fd_rules::validate(&text).is_ok(), "the app");
+}
