@@ -84,6 +84,12 @@ pub struct FreedvNativeDto {
     pub call_sent: bool,
     /// When the last over that ended before it had carried the callsign ended.
     pub short_over_unix: Option<i64>,
+    /// The loudest the microphone brings now, in dB of full scale. `None`: it is not open.
+    pub mic_db: Option<f32>,
+    /// What the microphone of this over, or of the last one, was like. `None`: not known yet.
+    pub mic_word: Option<FreedvMicWord>,
+    /// Nexus brings the voice to its level ([`crate::settings::Settings::radev2_mic_level`]).
+    pub mic_leveled: bool,
     /// Why a press of PTT is refused now, whatever the licence says.
     pub refusal: Option<FreedvTxRefusal>,
     /// The channels of the band plan ([`crate::bandplan::freedv_band_plan`]), on every band, while
@@ -100,6 +106,17 @@ pub enum FreedvTxState {
     OnAir,
     /// PTT was let go of: the rest and the end signal go out.
     Tail,
+}
+
+/// The operator's microphone in FreeDV, in one word.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FreedvMicWord {
+    /// No voice that Nexus could tell from the room, or, with the level off, a faint one.
+    Quiet,
+    Good,
+    /// It is at full scale: what is cut off there no level brings back.
+    Loud,
 }
 
 /// Why a press of PTT is refused in FreeDV. The words are the screen's.

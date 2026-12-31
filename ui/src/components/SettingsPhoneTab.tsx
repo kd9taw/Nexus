@@ -24,6 +24,7 @@ interface SettingsPhoneTabProps {
   fold: (sectionId: string) => { "data-folded"?: "true"; }
   cards: (sectionId: string) => { "data-cards"?: "true"; }
   update: (key: FieldKey, raw: string) => void
+  updateBool: (key: FieldKey, value: boolean) => void
   audioLabel: (name: string, kind: "input" | "output") => string
 }
 
@@ -33,6 +34,7 @@ export function SettingsPhoneTab({
   fold,
   cards,
   update,
+  updateBool,
   audioLabel,
 }: SettingsPhoneTabProps) {
   // Voice-mic device picker: the enumerated INPUT list (it's a microphone), keeping the
@@ -116,6 +118,20 @@ export function SettingsPhoneTab({
                   ))}
                 </select>
                 <Help k="settings.phone.voiceMic.hint" />
+              </SettingsField>
+              <SettingsField>
+                <span className="settings-label">{t('settings.phone.radev2Level.label')}</span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={form.radev2MicLevel ?? true}
+                  className={`toggle${(form.radev2MicLevel ?? true) ? ' on' : ''}`}
+                  onClick={() => updateBool('radev2MicLevel', !(form.radev2MicLevel ?? true))}
+                  aria-label={t('settings.phone.radev2Level.label')}
+                >
+                  <span className="toggle-knob" />
+                </button>
+                <Help k="settings.phone.radev2Level.hint" />
               </SettingsField>
               <Help k="settings.phone.mic.hint" />
             </div>

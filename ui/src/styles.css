@@ -25031,6 +25031,17 @@ button.cq-skiptx1.on {
   inset: 0 auto 0 0;
   background: var(--state-good);
 }
+.fdv-mic[data-word='quiet'] i {
+  background: var(--state-warn);
+}
+.fdv-mic[data-word='loud'] i {
+  background: var(--state-bad);
+}
+.fdv-mic[data-word='quiet'] > .fdv-micword,
+.fdv-mic[data-word='loud'] > .fdv-micword {
+  color: var(--state-warn);
+  font-weight: 700;
+}
 /* The squelch, marked on the signal's own bar. */
 .fdv-bar > b {
   position: absolute;

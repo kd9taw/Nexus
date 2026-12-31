@@ -6502,6 +6502,8 @@ export interface Settings {
   /** List the calls FreeDV hears (its callsign broadcast) in the Phone FreeDV pane. OFF by
    *  default: it joins FreeDV's group, so Windows may ask once about the network. */
   freedvHeard?: boolean
+  /** Bring the operator's voice to RADEV2's level before it is sent. ON by default. */
+  radev2MicLevel?: boolean
   /** UDP port of FreeDV's callsign broadcast (FreeDV's default 7177). */
   freedvHeardPort?: number
   /** The rig's serial HANDSHAKE as the operator DECLARES it (`cat_serial_handshake`):
@@ -7864,6 +7866,13 @@ export interface FreedvNative {
   callSent: boolean
   /** When an over ended before it had carried the call. */
   shortOverUnix: number | null
+  /** The loudest the microphone brings now, in dB of full scale, before anything is done to it. Null: it is not open;
+   *  Nexus opens it for an over only. */
+  micDb: number | null
+  /** What the microphone of this over, or of the last one, was like. Null: not known yet. */
+  micWord: 'quiet' | 'good' | 'loud' | null
+  /** Nexus brings the voice to its level (`Settings.radev2MicLevel`). */
+  micLeveled: boolean
   /** Why a press of PTT is refused in FreeDV now. `notYet`: this way of keying never sends it. */
   refusal: 'notYet' | 'licence' | 'txOff' | 'noCall' | 'notRunning' | 'noMic' | null
   /** The channels of FreeDV's list on every band, while this is the mode. `locked`: why it cannot be picked; `check`:

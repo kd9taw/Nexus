@@ -54,6 +54,9 @@ describe('each state says its sentence, with at most one button', () => {
     ['too slow', 'Listening. No RADEV2 signal.', 'This computer is not keeping up with RADEV2: 14 gaps in the last minute. Close other programs.', []],
     ['first seconds of an over', 'Transmitting 0:02', 'goes out after 3 more s of talking', []],
     ['transmitting', 'Transmitting 0:07', 'sent ✓', []],
+    ['microphone too quiet', 'Transmitting 0:07', 'too quiet', []],
+    ['microphone too loud', 'Transmitting 0:07', 'too loud', []],
+    ['last over too loud', 'Listening. No RADEV2 signal.', 'last over: too loud', []],
     ['over too short', 'Listening. No RADEV2 signal.', 'That over was too short to carry your call. Say it by voice.', []],
     ['refused: not yet', 'Listening. No RADEV2 signal.', null, []],
     ['refused: licence', 'Listening. No RADEV2 signal.', 'Cannot transmit: outside your license for voice on this frequency.', []],
@@ -68,7 +71,7 @@ describe('each state says its sentence, with at most one button', () => {
   })
 
   it('the table above covers every state of the kit', () => {
-    expect(Object.keys(STATES)).toHaveLength(25)
+    expect(Object.keys(STATES)).toHaveLength(28)
   })
 
   it('a notice stands directly under the status line, at most two, what stops a transmission first', () => {
@@ -121,7 +124,7 @@ describe('each state says its sentence, with at most one button', () => {
   it('a program that has gone quiet shows no sync: no call, no signal, nothing to centre, whatever its last status said', () => {
     draw(STATES['not answering'])
     expect(document.querySelector('.fdv-call')).toBeNull()
-    expect(screen.getByRole('meter').getAttribute('aria-valuetext')).toBe('—')
+    expect(screen.getByRole('meter', { name: 'Signal' }).getAttribute('aria-valuetext')).toBe('—')
     expect((screen.getByRole('button', { name: 'Center' }) as HTMLButtonElement).disabled).toBe(true)
   })
 
@@ -146,7 +149,7 @@ describe('each state says its sentence, with at most one button', () => {
 
   it('signal, tuning and the channels are not drawn during an over', () => {
     draw(STATES.transmitting)
-    expect(screen.queryByRole('meter')).toBeNull()
+    expect(screen.queryByRole('meter', { name: 'Signal' })).toBeNull()
     expect(screen.queryByRole('button', { name: '14.236' })).toBeNull()
   })
 })
@@ -256,6 +259,50 @@ describe('tuning and receive settings', () => {
     expect(screen.getByRole('button', { name: 'Voice' }).getAttribute('aria-pressed')).toBe('true')
     fireEvent.click(screen.getByRole('button', { name: 'Band' }))
     expect(asked.onHearBand).toHaveBeenCalledWith(true)
+  })
+})
+
+describe('the microphone', () => {
+  const row = () => document.querySelector<HTMLElement>('.fdv-mic')
+  const meter = () => screen.getByRole('meter', { name: 'Microphone' })
+
+  it('during an over the bar follows it and one word judges it', () => {
+    draw({ ...STATES.transmitting, micDb: -24 })
+    expect(meter().getAttribute('aria-valuetext')).toBe('−24 dBFS')
+    expect(meter().querySelector('i')!.style.width).toBe('60%')
+    expect(row()!.textContent).toBe('Microphonegood')
+    cleanup()
+    draw({ ...STATES.transmitting, micDb: -200, micWord: null })
+    expect(meter().getAttribute('aria-valuenow')).toBe('-60')
+    expect(row()!.textContent).toBe('Microphone—')
+  })
+
+  it('between two overs, with the microphone shut, the bar is empty and the word is the last over’s', () => {
+    draw({ ...STATES['in sync'] })
+    expect(meter().querySelector('i')).toBeNull()
+    expect(row()!.textContent).toBe('Microphonelast over: good')
+    cleanup()
+    draw({ ...STATES['in sync'], micWord: null })
+    expect(row()!.textContent).toBe('Microphoneshows when you talk')
+  })
+
+  it('is not there without a microphone, nor while RADEV2 is down', () => {
+    for (const name of ['no microphone', 'starting', 'helper stopped', 'given up', 'not in this build']) {
+      draw(STATES[name])
+      expect(row(), name).toBeNull()
+      cleanup()
+    }
+  })
+
+  it('says when the automatic level is off, and nothing of it when it is on', () => {
+    draw({ ...STATES.transmitting })
+    expect(text()).not.toContain('automatic level')
+    cleanup()
+    draw({ ...STATES.transmitting, micLeveled: false })
+    expect(text()).toContain('automatic level off')
+    cleanup()
+    draw({ ...STATES['in sync'], micLeveled: false })
+    expect(text()).toContain('automatic level off')
   })
 })
 

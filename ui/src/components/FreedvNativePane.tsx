@@ -7,6 +7,8 @@
 //     the log line's call and changes receive settings. PTT, Tune and Stop TX are the dock's and the TX strip's.
 //     Hiding the pane therefore ends nothing.
 //   · NOTHING IS LOGGED HERE. A click on a call puts it in the log line; the operator presses Log.
+//   · THE MICROPHONE'S ROW OPENS NO MICROPHONE. Nexus has it open for an over only, so between two the bar is empty and
+//     the word is the last over's.
 //   · PLAIN READOUTS: a number and a flat bar. No needle, no dial, no segment digits.
 //   · EVERY FAULT IS A SENTENCE, with at most one button.
 //   · A CALL HEARD ONCE SAYS SO, dimmed: noise can look like a call.
@@ -14,7 +16,7 @@
 // FreeDV, callsigns, frequencies, Hz and dB are invariant tokens; numbers go through `invariantNumber`.
 import { useEffect, useState } from 'react'
 import { invariantNumber, t } from '../i18n'
-import { CALL_SECS, SNR_MAX, SNR_MIN, SQUELCH_MAX, SQUELCH_MIN, freedvNotices, freedvStatus, heardOnce, type FreedvNoticeKind, type FreedvStatusKind } from '../features/freedvNative'
+import { CALL_SECS, MIC_MAX, MIC_MIN, SNR_MAX, SNR_MIN, SQUELCH_MAX, SQUELCH_MIN, freedvNotices, freedvStatus, heardOnce, type FreedvNoticeKind, type FreedvStatusKind } from '../features/freedvNative'
 import { channelMhz, channelTitle, onChannel } from '../features/radev2Channels'
 import { bandLabelForMhz } from '../band'
 import type { FreedvNative, FreedvState } from '../types'
@@ -111,6 +113,28 @@ function tuningWords(offset: number | null, mistuned: number): string {
   return '—'
 }
 
+const micWords = (word: NonNullable<FreedvNative['micWord']>): string =>
+  word === 'quiet' ? t('phone.freedvNative.mic.quiet') : word === 'loud' ? t('phone.freedvNative.mic.loud') : t('phone.freedvNative.mic.good')
+
+const DBFS = 'dBFS'
+
+/** The microphone: how loud it is now, and one word for it. During an over it has the signal's place (`fdv-signal`). */
+function MicRow({ native: n }: { native: FreedvNative }) {
+  const db = n.micDb != null ? Math.max(MIC_MIN, Math.min(MIC_MAX, Math.round(n.micDb))) : null
+  const word = n.micWord && micWords(n.micWord)
+  return (
+    <div className={`fdv-row fdv-mic${db != null ? ' fdv-signal' : ''}`} data-word={n.micWord ?? undefined}>
+      <span className="fdv-lbl">{t('phone.freedvNative.mic')}</span>
+      <span className="fdv-bar" role="meter" aria-label={t('phone.freedvNative.mic')} aria-valuemin={MIC_MIN} aria-valuemax={MIC_MAX} aria-valuenow={db ?? MIC_MIN} aria-valuetext={db != null ? `${signed(db)} ${DBFS}` : '—'}>
+        {db != null && <i style={{ width: `${((db - MIC_MIN) / (MIC_MAX - MIC_MIN)) * 100}%` }} />}
+      </span>
+      <span className="fdv-micword" title={t('phone.freedvNative.mic.title')}>{db != null ? (word ?? '—') : word ? t('phone.freedvNative.mic.last', { word }) : t('phone.freedvNative.mic.idle')}</span>
+    </div>
+  )
+}
+
+const LevelOff = () => <p className="dim fdv-small">{t('phone.freedvNative.mic.levelOff')}</p>
+
 export function FreedvNativePane({ native: n, mycall, dialMhz, canTune, radioKeyed, lockWords, onTune, onPickCall, onSquelch, onHearBand, onSpeakerOn, onStartAgain, onChooseMicrophone, listener, nowUnix }: FreedvNativePaneProps) {
   const now = useNow(nowUnix)
   const status = freedvStatus(n, now, radioKeyed)
@@ -177,11 +201,13 @@ export function FreedvNativePane({ native: n, mycall, dialMhz, canTune, radioKey
           {status === 'absent' && <p className="dim fdv-small">{t('phone.freedvNative.absent.more')}</p>}
           {tx && (
             <>
+              <MicRow native={n} />
               <p className="fdv-row">
                 <span className="fdv-lbl">{t('phone.freedvNative.yourCall')}</span>
                 <span className="fdv-val mono">{mycall}</span>
                 {n.callSent ? <span className="fdv-ok">{t('phone.freedvNative.callSent')}</span> : <span className="dim">{t('phone.freedvNative.callLeft', { secs: left })}</span>}
               </p>
+              {!n.micLeveled && <LevelOff />}
               <p className="dim fdv-small">{t('phone.freedvNative.txHint')}</p>
             </>
           )}
@@ -250,6 +276,8 @@ export function FreedvNativePane({ native: n, mycall, dialMhz, canTune, radioKey
               </span>
             </div>
           )}
+          {!down && !tx && n.micOk && <MicRow native={n} />}
+          {!down && !tx && n.micOk && !n.micLeveled && <LevelOff />}
         </div>
         {/* No FreeDV of its own in this build: the pane is what it is in the other modes, FreeDV's own program beside Nexus. */}
         {status === 'absent' ? (

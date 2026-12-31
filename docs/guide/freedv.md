@@ -42,6 +42,16 @@ Your callsign goes out with your voice, once you have talked for about 4.5 secon
 sooner, the other station does not get it: say it by voice. **Stop TX** and **Esc** stop an over at
 once, and one over lasts ten minutes at most.
 
+- **Nexus sets the level of your voice.** It raises a quiet voice by up to 24 dB and holds back a loud
+  one, so that the other station hears every microphone about equally loud. In a pause it leaves the
+  room as it is. A new microphone takes a few seconds of talking to settle; the next over begins where
+  the last one ended. To switch it off: **Settings ▸ Phone ▸ RADEV2: automatic microphone level**.
+  Short peaks are held back either way.
+- **Microphone** in the panel shows your microphone as it comes, with one word. **good** is all you
+  need. **too quiet** means that Nexus hears no clear voice: come closer or turn the microphone up.
+  **too loud** means that your voice is cut off at the microphone, which nothing can repair afterwards:
+  turn the microphone down in the computer's sound settings. Nexus opens the microphone only while you
+  hold PTT, so on receive the panel has the word for your last over.
 - **The radio is in its data mode (DATA-U, USB-D) while RADEV2 is on,** so that it takes the computer's
   audio and not its own microphone. If the radio transmits but no power comes out, look at which input
   the radio uses in that mode: it must be USB, or the rear connector your interface is on.

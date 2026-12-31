@@ -1325,6 +1325,11 @@ signal lives here, not with the radio.
   here." If it can't open, recording falls back to the input device — never
   silent.
 
+- **RADEV2: automatic microphone level** — on by default. Nexus raises a quiet voice and holds back a
+  loud one before RADEV2 sends it. Off, your voice is sent as loud as the microphone brings it. Short
+  peaks are held back either way. It changes nothing in SSB, FM, AM or the voice keyer. See
+  [FreeDV](freedv.md).
+
 Mic gain and voice-keyer message recording are in the Phone cockpit, not here.
 
 ![Phone settings: a Mode card with Phone mode set to SSB (USB/LSB by band), and a Microphone card with Voice mic (recording) set to Same as audio input (default).](../img/manual/settings-phone.webp)
