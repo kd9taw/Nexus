@@ -229,10 +229,8 @@ export const FEATURES: FeatureDef[] = [
     // Mode, not a goal — same doctrine as CW/Phone/RTTY: a goal profile never auto-enables it.
     intents: [],
     view: 'psk',
-    // Global (no workspace — RX-only this phase): entering asserts nothing on the
-    // rig; the receiver auto-arms (with the SSTV/APRS decline memory) and the
-    // waterfall click tunes the DECODER. Transmit arrives with Keyboard Modes
-    // Phase 2.
+    // Global (no workspace): the receiver auto-arms (with the SSTV/APRS decline memory) and
+    // the waterfall click tunes the DECODER. It transmits as well as receives.
     get oneLine() {
       return t('features.psk.oneLine')
     },
@@ -306,7 +304,7 @@ export const FEATURES: FeatureDef[] = [
     view: 'jtty',
     // WSJT-X's keyboard mode, a modem of the Keyboard section beside PSK: the view asserts the
     // Keyboard section with JTTY as its modem (rigModeForView: the JTTY band plan, PKTUSB) and the
-    // cockpit auto-arms its receiver. RECEIVE ONLY in this build — transmit is its own gated work.
+    // cockpit auto-arms its receiver. It transmits as well as receives.
     get oneLine() {
       return t('features.jtty.oneLine')
     },

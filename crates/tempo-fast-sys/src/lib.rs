@@ -1120,7 +1120,9 @@ extern "C" {
         hiscall: *const c_char,
         hisgrid: *const c_char,
         nqso_progress: c_int,
-        nfqso: c_int, // QSO/RX freq (Hz); deep AP center; 0/oob ⇒ band mid
+        nfqso: c_int,      // QSO/RX freq (Hz); deep AP center; 0/oob ⇒ band mid
+        ntol: c_int, // F Tol (Hz) either side of nfqso, with the message list; 0 ⇒ 20, no list
+        emedelay: c_float, // "Decode after EME delay": 2.5 on, 0 off
         out: *mut Q65DecodeT,
         max_out: c_int,
     ) -> c_int;
@@ -1388,6 +1390,9 @@ extern "C" {
         hiscall: *const c_char,
         hisgrid: *const c_char,
         nfqso: c_int,
+        nvhf: c_int,    // 1 = WSJT-X's VHF way, 0 = the ordinary way
+        ntol: c_int,    // nvhf only: F Tol (Hz) either side of nfqso
+        minsync: c_int, // nvhf only: Sync threshold (dB)
         out: *mut Jt65DecodeT,
         max_out: c_int,
     ) -> c_int;

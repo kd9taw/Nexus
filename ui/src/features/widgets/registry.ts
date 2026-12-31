@@ -177,6 +177,8 @@ interface WidgetBase {
   readonly fixed?: true
   /** Never offered in an Add-panel list (boardSchema `BoardWidgetSpec.unlisted`). */
   readonly unlisted?: true
+  /** A strip whose height the operator sets (boardSchema `BoardWidgetSpec.ownHeight`). */
+  readonly ownHeight?: BoardWidgetSpec['ownHeight']
   /** The palette's group for it, and the one line that says what it is (features/widgets/palette). */
   readonly group: WidgetGroup
   readonly describe: string
@@ -285,6 +287,7 @@ function fromCockpitDef(d: CockpitWidgetDef): WidgetEntry {
     ...(d.required ? { required: true as const } : {}),
     ...(d.fixed ? { fixed: true as const } : {}),
     ...(d.unlisted ? { unlisted: true as const } : {}),
+    ...(d.ownHeight ? { ownHeight: d.ownHeight } : {}),
     ...sizes,
     ...role,
   }
@@ -308,6 +311,7 @@ export function boardSpecOf(w: WidgetEntry): BoardWidgetSpec {
     ...(w.required ? { required: true } : {}),
     ...(w.fixed ? { fixed: true } : {}),
     ...(w.unlisted ? { unlisted: true } : {}),
+    ...(w.ownHeight ? { ownHeight: w.ownHeight } : {}),
     // What the engine clamps a placement's stored record by: the declaration without its name.
     options: w.options.map(({ label: _label, ...spec }) => spec),
   }

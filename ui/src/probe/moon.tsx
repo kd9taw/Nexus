@@ -64,7 +64,7 @@ const STATES: Record<string, State> = {
   ft8: { tier: 'FT8', band: '20m', mhz: 14.074, moon: UP },
   ft8dx: { tier: 'FT8', band: '20m', mhz: 14.074, moon: { ...UP, dx: DX, window: span(-1, 2) }, dxGrid: 'JN02' },
   jt65: { ...JT65, moon: UP },
-  // As the engine answers while Submode, F Tol and Sync are not shown.
+  // As the engine answers while VHF and submode features are off.
   jt65plain: { ...JT65, eme: undefined, moon: { ...UP, dx: DX, window: span(-1, 2) }, dxGrid: 'JN02' },
   jt65dx: { ...JT65, moon: { ...UP, dx: DX, window: span(-1, 2) }, dxGrid: 'JN02' },
   jt65hf: { ...JT65, band: '20m', mhz: 14.076, moon: UP },

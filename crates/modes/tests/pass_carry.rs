@@ -54,6 +54,7 @@ fn req(iwave: &[i16], partial: bool) -> DecodeRequest<'_> {
         activity: false,
         partial,
         jtdx: None,
+        eme: None,
     }
 }
 

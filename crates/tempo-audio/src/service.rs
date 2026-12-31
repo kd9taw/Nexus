@@ -5805,11 +5805,15 @@ const FT8_RESIDUAL_GIVE_UP_MS: f64 = 14_300.0;
 /// steps of 3456 samples (`m_hsymStop`, set by `fixStop()` and compared in `dataSink()`:
 /// `widgets/mainwindow.cpp:2195-2208`, `:2229-2241`, `:2379`, v3.0.2): JT65 at 50.1 s, Q65-60 at
 /// 56.4 s, FST4-60 at 53.9 s. `None` for every other tier (the beacons, FST4W among them, answer
-/// nobody). The later moments of its "Decode after EME delay" option are not here.
-fn slow_full_pass_steps(tier: Tier, period_secs: f64) -> Option<u16> {
+/// nobody). With `eme_delay`, its "Decode after EME delay" ([`tempo_app::settings::Settings::eme_delay`]),
+/// JT65 waits until 51.6 s and Q65-30 until 28.8 s for the echo (`:2198`, `:2204`); its other Q65
+/// periods keep their moment there too, and FST4 is not offered the option here.
+fn slow_full_pass_steps(tier: Tier, period_secs: f64, eme_delay: bool) -> Option<u16> {
     Some(match (tier, period_secs as u32) {
+        (Tier::Jt65, _) if eme_delay => 179,
         (Tier::Jt65, _) => 174,
         (Tier::Q65, 15) => 48,
+        (Tier::Q65, 30) if eme_delay => 100,
         (Tier::Q65, 30) => 96,
         (Tier::Q65, 60) => 196,
         (Tier::Q65, 120) => 408,
@@ -26822,7 +26826,7 @@ impl RadioLoop {
             let full_at_ms = match tier_now {
                 Tier::Ft8 => Some(f64::from(eng.ft8_full_pass_steps()) * HSYM_MS),
                 Tier::Ft4 => Some(21.0 * HSYM_MS),
-                _ => slow_full_pass_steps(tier_now, self.cur_slot_secs)
+                _ => slow_full_pass_steps(tier_now, self.cur_slot_secs, eng.settings().eme_delay)
                     .map(|steps| f64::from(steps) * HSYM_MS),
             };
             let early_at_ms = match tier_now {
@@ -27437,7 +27441,7 @@ impl RadioLoop {
     /// FT8, FT4 and FT2 overs are built without the modem and never wait.
     fn over_waits_for_the_decode(&self, eng: &Engine, slot: u64) -> bool {
         self.decode_in_flight
-            && slow_full_pass_steps(self.cur_tier, self.cur_slot_secs).is_some()
+            && slow_full_pass_steps(self.cur_tier, self.cur_slot_secs, false).is_some()
             && eng
                 .next_over_hint(slot)
                 .is_some_and(|over| eng.prebuilt_wave(&over).is_none())
@@ -46707,6 +46711,7 @@ mod tests {
             activity: true,
             partial: false,
             jtdx: None,
+            eme: None,
         };
         NativeSource::from_kind(kind)
             .decode_a7(&req, false)
