@@ -3764,8 +3764,9 @@ impl Rig {
             .find_map(|l| l.trim().strip_prefix("Send raw answer:"))
             .map_or(String::new(), |bytes| bytes.trim().to_string());
         let last = &bytes[bytes.rfind("0xfe 0xfe").unwrap_or(0)..];
-        let whole = last.starts_with(&format!("0xfe 0xfe 0xe0 0x{addr:02x}"));
-        if !bytes.is_empty() && !(whole && last.ends_with("0xfd")) {
+        let from_radio = last.starts_with(&format!("0xfe 0xfe 0xe0 0x{addr:02x}"));
+        let whole = from_radio && last.ends_with("0xfd");
+        if !whole && !bytes.is_empty() {
             self.hold_smeter_reader(); // no read of its in between
             std::thread::sleep(ICOM_ANSWER_IS_IN);
             let line = "+\\send_raw 0 xfe:xfe:xaa:xaa:xfd\n";
