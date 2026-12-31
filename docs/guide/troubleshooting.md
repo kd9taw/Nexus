@@ -245,8 +245,12 @@ most audio problems:
   This is what Nexus transmits.
 
 For a typical USB interface (SignaLink, DigiRig, the codec inside an IC-7300) the
-same device appears for both — **Detect** fills them from the USB product string,
-or pick the same device by hand. **Refresh** re-scans after you plug something in.
+same device appears for both. **Detect my radio** finds the card by where it is plugged
+in: in the radio, or on the same USB hub as its port. A SignaLink beside a separate CAT
+cable is filled in when that is your only radio and the SignaLink is the only sound card
+that looks like a radio's; the row then asks you to check it. With two radios, or two such
+cards, Nexus picks none: pick the device by hand, the same one for both. **Refresh**
+re-scans after you plug something in.
 
 ### FlexRadio — pair DAX
 

@@ -8,7 +8,7 @@ import { render, cleanup, act, waitFor, fireEvent, screen } from '@testing-libra
 import { dismissToast, subscribeToasts, type Toast } from './toast'
 import type { AppSnapshot } from './types'
 import settingsFixture from './components/__fixtures__/defaultSettings.json'
-import { answerUsbDevices, getSettings, newUsbDevices } from './api'
+import { answerUsbDevices, getSettings, newUsbDevices, setSettings } from './api'
 
 const base = {
   mycall: 'KD9TAW', mygrid: 'EN52', mode: 'Normal',
@@ -152,10 +152,14 @@ const plug = async (usb: unknown[]) => {
 
 async function openApp(usb: unknown[] = [ICOM]) {
   state.usb = usb
+  // Settings and the wizard listen for it too while they are open.
+  const listening = new Set<() => void>()
+  changed = () => listening.forEach((fn) => fn())
   ;(window as unknown as { __TAURI__: unknown }).__TAURI__ = {
     event: { listen: async (name: string, fn: () => void) => {
-      if (name === 'usb-devices-changed') changed = fn
-      return () => {}
+      if (name !== 'usb-devices-changed') return () => {}
+      listening.add(fn)
+      return () => listening.delete(fn)
     } },
   }
   window.location.hash = '#conditions'
@@ -267,5 +271,35 @@ describe('the plug-in message in the app', () => {
     expect(shown()[0].message).not.toContain('another')
     fireEvent.click(screen.getByRole('button', { name: /Set it up/ }))
     await waitFor(() => expect(document.querySelector('.wizard-detect-row')).not.toBeNull())
+  })
+
+  it('Finish in the wizard: nothing is asked about the radio it set up, also while that is being saved', async () => {
+    const radio = { rigModel: 1049, rigModelName: 'Yaesu FT-710', serialPort: 'COM8', pttMethod: 'cat' }
+    state.settings = { ...(state.settings as object), ...radio, setupWizardSeen: true, radios: [{ ...settingsFixture.radios[0], ...radio }] }
+    for (const k of ['movedSeen', 'lookSeen', 'osnSeen']) localStorage.setItem(`nexus.shell.${k}`, '1')
+    await openApp()
+    await waitFor(() => expect(shown()).toHaveLength(1))
+    // Run again from Settings, over the radio in use, with the device plugged in.
+    fireEvent.click(document.querySelector('.shell-area[data-area="settings"]')!)
+    fireEvent.click(await screen.findByRole('tab', { name: 'Radio' }))
+    fireEvent.click((await screen.findAllByRole('button', { name: /setup wizard/i }))[0])
+    const next = () => fireEvent.click(screen.getByRole('button', { name: /^Next/ }))
+    await screen.findByRole('button', { name: /^Next/ })
+    next()
+    fireEvent.click(await waitFor(() => document.querySelector('.wizard-detect-row') ?? expect.fail('no row')))
+    while (screen.queryByRole('button', { name: /^Next/ })) next()
+    let saved = () => {}
+    vi.mocked(setSettings).mockImplementation(() => new Promise((r) => (saved = () => (state.usb = [], r(state.snap as never)))))
+    fireEvent.click(screen.getByRole('button', { name: /^Finish/ }))
+    await waitFor(() => expect(vi.mocked(setSettings)).toHaveBeenCalled())
+    await act(async () => vi.advanceTimersByTime(500))
+    expect(document.querySelector('.setup-wizard')).toBeNull()
+    expect(document.querySelector('.shell-area[aria-current="page"]')!.getAttribute('data-area')).not.toBe('settings')
+    expect(shown(), 'while it is saved').toHaveLength(0)
+    await act(async () => saved())
+    await act(async () => vi.advanceTimersByTime(500))
+    expect(shown(), 'once it is saved').toHaveLength(0)
+    await plug([ICOM])
+    await waitFor(() => expect(shown(), 'CONTROL: another device is asked about').toHaveLength(1))
   })
 })

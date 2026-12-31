@@ -9177,12 +9177,12 @@ export const EN = {
     'No radios found — USB: plug in + power on; Flex: must be on this network.',
   'settings.detect.unknownRadio': 'radio',
   'settings.detect.applied.interface':
-    'Filled in {{device}} on {{port}}. Now pick your Rig Model, then press Apply and test',
-  'settings.detect.applied.review': 'Applied {{device}} on {{port}}: check it, then press Apply and test',
+    'Filled in {{device}} on {{port}}. Now pick your Rig Model, then press {{button}}',
+  'settings.detect.applied.review': 'Applied {{device}} on {{port}}: check it, then press {{button}}',
   // ⚠️ The port numbers (5002, 60001) are what the operator types into SmartSDR CAT and into
   // Network Address. They are dial settings, not prose, and stay exactly as written.
   'settings.detect.flex.applied':
-    'Filled in {{radio}} at {{ip}} — SmartSDR CAT (slice A, port 5002); native panadapter/DAX ready to enable below. Review, then press Apply and test. Second slice? Use port 60001.',
+    'Filled in {{radio}} at {{ip}} — SmartSDR CAT (slice A, port 5002); native panadapter/DAX ready to enable below. Review, then press {{button}}. Second slice? Use port 60001.',
   'settings.detect.flex.found':
     'Found {{radio}} at {{ip}} — model and radio IP applied. SmartSDR CAT is Windows-only, so set Network Address yourself: the address of a Windows PC on this network running SmartSDR CAT (slice A is its port 5002). Native panadapter/DAX below talk to the radio directly and need no such PC.',
 
@@ -9471,6 +9471,10 @@ export const EN = {
   'settings.rigControl.detect.known': 'Your {{radio}}',
   'settings.rigControl.detect.looksLike': 'Looks like a {{radio}}, model not known',
   'settings.rigControl.detect.looksLike.hint': 'Other makers use the same USB chip. Pick your model below.',
+  'settings.rigControl.detect.sound.found': 'Its sound card: {{card}}',
+  'settings.rigControl.detect.sound.likely': "The only sound card here that looks like a radio's: {{card}}. Check that it is the right one.",
+  'settings.rigControl.detect.sound.missing': 'No sound card found on its USB connection. Choose your sound devices yourself.',
+  'settings.rigControl.detect.sound.unclear': 'The system does not say which sound card belongs to it. Choose your sound devices yourself.',
   'settings.rigControl.detect.anySerial': 'USB serial port: a radio, a cable or something else',
   'settings.rigControl.detect.pair.keying': '{{cat}} is CAT, {{other}} is keying',
   'settings.rigControl.detect.pair.second': '{{cat}} is CAT, {{other}} is its second port',
@@ -10374,10 +10378,6 @@ export const EN = {
   'setup.rig.second.model.placeholder': 'Pick the model…',
   'setup.rig.second.model.seeded':
     'The port answered but the exact model is a guess — pick the radio so its real command set is used.',
-  // `<a>` is the "swap them" BUTTON, supplied by the call site — the catalog names the span,
-  // never the element. The non-breaking space keeps the link off a line of its own.
-  'setup.rig.second.swap':
-    'Both radios use identical USB sound cards, shared out one each. If you later see the <em>wrong</em> rig’s meters move when audio plays,\u00a0<a>swap them</a>.',
   'setup.rig.second.twoWindows':
     'To run both radios at the same time, open Nexus twice — each window drives one radio (the launcher asks which).',
 

@@ -1,6 +1,6 @@
 // What a detected USB device is called and which of its ports is which, in one sentence each: the
 // Setup wizard and Settings show the same words from here, so the two lists cannot drift apart.
-import { useEffect, useState, type RefObject } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import type { DetectedRig } from '../types'
 import { t } from '../i18n'
 import { copyText } from './ui/rightClickCopy'
@@ -51,6 +51,67 @@ export const asksForModel = (r: DetectedRig): boolean => r.suggestedModel == nul
 
 /** The speed of a radio nobody has set one for, as in the backend's settings. */
 export const NEW_RADIO_BAUD = 38400
+
+/** The radio's own sound card in one sentence, or that it is the operator's to pick; null for a row
+ * that has nothing to say of one. `labels`: what the pickers show for a device's name. */
+export function detectedSound(r: DetectedRig, labels: Record<string, string>): string | null {
+  const card = r.suggestedAudio ?? r.suggestedAudioOut
+  if (r.soundCard === 'found' && card) return t('settings.rigControl.detect.sound.found', { card: labels[card] ?? card })
+  if (r.soundCard === 'likely' && card) return t('settings.rigControl.detect.sound.likely', { card: labels[card] ?? card })
+  // A radio that is set up has its sound devices picked already, and a second port has none.
+  if (r.knownRadio || !offersCat(r)) return null
+  if (r.soundCard === 'missing') return t('settings.rigControl.detect.sound.missing')
+  return r.soundCard ? t('settings.rigControl.detect.sound.unclear') : null
+}
+
+/** What a picked row fills in for the sound: receive from the capture list, transmit from the OUTPUT
+ * list. Windows gives a radio's card another name in each, and the capture name filled in for transmit
+ * sent it to the computer's speakers. */
+export const soundOf = (r: DetectedRig): { audioIn?: string; audioOut?: string } => ({
+  ...(r.suggestedAudio ? { audioIn: r.suggestedAudio } : {}),
+  ...(r.suggestedAudioOut ? { audioOut: r.suggestedAudioOut } : {}),
+})
+
+/** When a picked radio's sound card was not there yet, the list is read again after these times. */
+const LATE_CARD_MS = [3000, 8000]
+
+type PageSound = { serialPort: string; audioIn: string; audioOut: string }
+
+/** A radio's sound card can come some seconds after its port. Call the result with a picked row and
+ * what the page then holds: the card is filled in when it comes, also in place of one that only looked
+ * like it, unless the operator has picked another port or sound device since. */
+export function useLateSoundCard(
+  look: () => Promise<DetectedRig[]>,
+  page: () => PageSound | null,
+  fill: (sound: { audioIn?: string; audioOut?: string }) => void,
+) {
+  const latest = useRef({ look, page, fill })
+  latest.current = { look, page, fill }
+  const waiting = useRef<number[]>([])
+  const stop = () => {
+    waiting.current.forEach((id) => window.clearTimeout(id))
+    waiting.current = []
+  }
+  useEffect(() => stop, [])
+  return (r: DetectedRig, then: PageSound) => {
+    stop()
+    if (!r.soundCard || r.soundCard === 'found') return
+    const mine = LATE_CARD_MS.map((ms) =>
+      window.setTimeout(async () => {
+        const now = (await latest.current.look()).find((d) => d.portName === r.portName)
+        if (waiting.current !== mine || !now) return
+        if (now.soundCard === 'found') stop()
+        const same = (a: PageSound, b: PageSound) => a.audioIn === b.audioIn && a.audioOut === b.audioOut
+        const held = latest.current.page()
+        const next = { ...then, ...soundOf(now) }
+        if (!held || held.serialPort !== then.serialPort || !same(held, then) || same(next, then)) return
+        then = next
+        latest.current.fill(soundOf(now))
+      }, ms),
+    )
+    waiting.current = mine
+  }
+}
 
 /** Do the model, speed and keying on the page belong to another radio than the one on `port`? They do
  * when the page had a radio on another port, or on no serial port at all. That radio's keying line
