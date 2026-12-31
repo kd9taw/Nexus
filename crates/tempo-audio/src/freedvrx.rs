@@ -216,6 +216,11 @@ impl Receiver {
             callsigns: true,
             ..Station::default()
         };
+        // What the feed lost before is not this receiver's.
+        let tally = Tally {
+            seen: (audio.lost(), 0, None),
+            ..Tally::default()
+        };
         Self {
             proc: Arc::new(proc),
             link,
@@ -223,7 +228,7 @@ impl Receiver {
             reader: None,
             waiting: Vec::new(),
             boost: Boost { db: MOST_DB },
-            tally: Tally::default(),
+            tally,
             speaker,
             voice: None,
             place: (0, 0),
@@ -333,19 +338,22 @@ impl Receiver {
         let speaker = self.speaker.lock().ok();
         let speaker = speaker.as_ref().and_then(|s| s.as_ref());
         let before = self.tally.seen;
-        // Without a speaker nothing is played, and it comes back with the counts that it had.
-        let (dry, skipped) = speaker.map_or((before.2, before.3), MonitorFeed::lapses);
+        // Without a speaker nothing is played, and it comes back with the counts that it had. Those that
+        // it first comes with are not this receiver's.
+        let played = speaker.map(MonitorFeed::lapses).or(before.2);
+        let (dry, skipped) = played.unwrap_or_default();
+        let (was_dry, was_skipped) = before.2.or(played).unwrap_or_default();
         let rate = speaker.map_or(1, MonitorFeed::rate);
-        let now = (self.audio.lost(), report.lost[0], dry, skipped);
+        let now = (self.audio.lost(), report.lost[0], played);
         self.tally.seen = now;
         // Another program or another monitor counts from nothing.
         let t = &mut self.tally;
         t.lost += now.0.saturating_sub(before.0);
         t.thrown += PIECE_TIME * now.1.saturating_sub(before.1);
-        t.skipped += Duration::from_secs(now.3.saturating_sub(before.3).into()) / rate;
+        t.skipped += Duration::from_secs(skipped.saturating_sub(was_skipped).into()) / rate;
         // The speaker is empty after every over as well.
         if self.station.in_sync && self.station.squelch_open {
-            t.dry += now.2.saturating_sub(before.2);
+            t.dry += dry.saturating_sub(was_dry);
         }
     }
 
@@ -412,8 +420,9 @@ struct Tally {
     /// Of the radio's audio, without a station and with one: the sum of the pieces' power, how many, and
     /// the most that one was raised.
     audio: [(f64, u32, f32); 2],
-    /// The feed's, the program's and the monitor's own counts at the last step.
-    seen: (Duration, u32, u32, u32),
+    /// The feed's, the program's and the monitor's own counts at the last step; the monitor's once it
+    /// has been there.
+    seen: (Duration, u32, Option<(u32, u32)>),
 }
 
 impl Tally {

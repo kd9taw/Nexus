@@ -756,6 +756,55 @@ fn what_was_lost_is_written_down_once_a_minute_with_the_receive_level() {
     assert!(line.starts_with("last minute, no station: "), "{line}");
 }
 
+/// The radio's audio and the speaker count for as long as Nexus runs. What was lost while RADEV2 was on
+/// earlier is not said again when it is picked again, and what is lost from then on is.
+#[test]
+fn a_second_stay_counts_only_what_it_lost_itself() {
+    let (first, feed) = receiver(CARD_RATE);
+    let mut s = Speaker::new();
+    s.feed = feed.clone();
+    let source = crate::receive_audio::ReceiveSource {
+        epoch: 1,
+        rate: CARD_RATE,
+    };
+    first.audio.replace_source(Some(source));
+    let _reader = first.audio.subscribe(source).unwrap();
+    let now = Instant::now();
+    first.audio.publish(source, now, &[0.0; CARD_TICK]);
+    // 120 ms of the radio's audio, more voice than fits, and a speaker that runs dry.
+    let lose = |s: &mut Speaker| {
+        first.audio.publish(source, now, &[0.0; 5_760]);
+        feed.push(&vec![0.1; 48_000]);
+        while feed.queued() > 0 {
+            s.heard();
+        }
+        s.heard();
+    };
+    lose(&mut s);
+    let before = feed.lapses();
+    assert!(before.0 > 0 && before.1 > 0, "{before:?}");
+
+    // The speaker comes a moment after the receiver.
+    let proc = crate::freedv_proc::tests::answers::ready_program();
+    let speaker = Arc::default();
+    let link = engine().freedv_link();
+    let mut rx = Receiver::new(proc, link, first.audio.clone(), Arc::clone(&speaker));
+    let report = rx.proc.report();
+    (rx.station.in_sync, rx.station.squelch_open) = (true, true);
+    rx.count(&report);
+    *speaker.lock().unwrap() = Some(feed.clone());
+    rx.count(&report);
+    let counted = |rx: &Receiver| (rx.tally.lost, rx.tally.dry, rx.tally.skipped);
+    assert_eq!(counted(&rx), (Duration::ZERO, 0, Duration::ZERO));
+
+    lose(&mut s);
+    rx.count(&report);
+    let after = feed.lapses();
+    let skipped = Duration::from_secs((after.1 - before.1).into()) / CARD_RATE;
+    let own = (Duration::from_millis(120), after.0 - before.0, skipped);
+    assert_eq!(counted(&rx), own);
+}
+
 /// A program that is 4 s behind takes no more, and what it does not take is counted.
 #[test]
 fn audio_that_the_program_refuses_counts_as_lost() {
