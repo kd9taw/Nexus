@@ -59,6 +59,7 @@ use std::collections::BTreeMap;
 use std::sync::{OnceLock, RwLock};
 
 pub mod custom;
+pub mod dates;
 
 /// The bundled parameters seed — the floor a downloaded file must beat, and
 /// what [`ruleset`] activates when nothing (valid) was installed.
@@ -305,6 +306,9 @@ pub struct WindowRule {
     /// is the window for every year, so a contest that has run reads as past and never as next
     /// year's. `None` for every ruleset a rules file carries.
     pub once: Option<EventWindow>,
+    /// The true dates of a contest that is no full weekend starting on the Saturday or Sunday
+    /// ([`dates`]); it wins over `month` to `duration_hours`, which released builds go by.
+    pub dates: Option<&'static dates::DateRule>,
 }
 
 /// The complete rules for one Field Day event in one year — the single source
@@ -808,6 +812,9 @@ impl FdRuleset {
             return w;
         }
         if let Some(&(_, w)) = self.window.overrides.iter().find(|(y, _)| *y == year) {
+            return w;
+        }
+        if let Some(w) = self.window.dates.and_then(|d| d.first_in(year)) {
             return w;
         }
         let month = self.window.month;
@@ -2650,6 +2657,10 @@ struct WindowSpec {
     duration_hours: u64,
     #[serde(default)]
     overrides: BTreeMap<String, WindowOverrideSpec>,
+    /// A [`dates::DateRule`], beside the plain weekend and never in place of it: released builds
+    /// ignore this key and go by the weekend and `overrides`, and refuse the whole file over a
+    /// `weekend` word they do not know. A `form` this build does not know is ignored the same way.
+    dates: Option<serde_json::Value>,
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -3887,6 +3898,11 @@ is against each logged call's BASE, so this one would never fire)",
             return Err(format!("{tag}: override {y} start ≥ end"));
         }
     }
+    if let Some(d) = &w.dates {
+        dates::DateRule::parse(d)
+            .and_then(|d| d.map_or(Ok(()), |d| d.check_one_a_year()))
+            .map_err(|e| format!("{tag}: window dates: {e}"))?;
+    }
     Ok(())
 }
 
@@ -4407,6 +4423,11 @@ fn build_ruleset(r: RulesetSpec, reserved: &Reserved) -> FdRuleset {
             duration_hours: r.window.duration_hours,
             overrides: Box::leak(overrides.into_boxed_slice()),
             once: None,
+            dates: r
+                .window
+                .dates
+                .and_then(|d| dates::DateRule::parse(&d).expect("validated"))
+                .map(|d| &*Box::leak(Box::new(d))),
         },
         custom: false,
         ft_activity: None,
@@ -5504,6 +5525,36 @@ mod tests {
         );
         // Other years still come from the rule.
         assert_eq!(sfd.event_window(2026).start_unix % 86_400, 18 * 3600);
+    }
+
+    /// ⭐ **`window.dates` is what a contest goes by**, a one-year correction still wins, and a
+    /// form of a later build leaves the plain weekend in charge. ARRL 160 m, 2026: Friday
+    /// 4 December 2200 UTC to Sunday 1559 (arrl.org/contest-calendar, read 2026-12-31).
+    #[test]
+    fn a_contest_goes_by_its_dates_and_an_unknown_form_by_its_weekend() {
+        let contest = |window: serde_json::Value| {
+            let mut spec: serde_json::Value = serde_json::from_str(SEED).unwrap();
+            spec["rulesets"][0]["window"] = window;
+            build(parse_spec(&spec.to_string()).expect("validates")).rulesets[0]
+        };
+        let friday = 1_796_421_600; // 2026-12-04T22:00:00Z
+        let window = |dates: serde_json::Value| {
+            serde_json::json!({ "month": 12, "weekend": "nth_full", "n": 1, "start_hour_utc": 0,
+                "duration_hours": 40, "overrides": { "2027": { "start_unix": 5, "end_unix": 6 } },
+                "dates": dates })
+        };
+        let known = contest(window(
+            serde_json::json!({ "form": "nth_full", "month": 12, "n": 1,
+            "parts": [{ "start_day": -1, "start_hour_utc": 22, "duration_hours": 42 }] }),
+        ));
+        let at = |start_unix, hours: u64| EventWindow {
+            start_unix,
+            end_unix: start_unix + hours * 3600,
+        };
+        assert_eq!(known.event_window(2026), at(friday, 42));
+        assert_eq!(known.event_window(2027).start_unix, 5, "the correction");
+        let later = contest(window(serde_json::json!({ "form": "easter" })));
+        assert_eq!(later.event_window(2026), at(friday + 2 * 3600, 40));
     }
 
     /// The structural validation, both directions: the seed passes (the
