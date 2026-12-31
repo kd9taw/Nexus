@@ -270,9 +270,10 @@ pub fn check(text: &str) -> Vec<String> {
                 c.id
             )
         }));
-        if logged.iter().any(|r| {
-            r.event == c.id || same(&r.meta.name, &c.name) || same(&r.meta.short, &c.short)
-        }) {
+        if logged
+            .iter()
+            .any(|r| r.event == c.id || same(r.meta.name, &c.name) || same(r.meta.short, &c.short))
+        {
             faults.push(format!(
                 "{}: Nexus logs it, so its rules have its dates",
                 c.id
