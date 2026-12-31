@@ -5,8 +5,9 @@
 //! that every Nexus install downloads — a seed the app would refuse must never
 //! ship.
 //!
-//! It is deliberately a thin shell around [`tempo_core::fd_rules::validate`],
-//! which is [`parse_spec`] — the very function the shipped app enforces. What it
+//! It is deliberately a thin shell around [`tempo_core::fd_rules::validate_to_publish`],
+//! which is [`parse_spec`] — the very function the shipped app enforces — and one fault
+//! more: a date form this build does not know, which the app keeps and passes over. What it
 //! replaces was a SECOND validator written in JavaScript, kept in step by a
 //! parity corpus. Four rounds of parity fixes each closed some divergence
 //! classes and revealed others, and the reason is structural: agreeing with the
@@ -19,8 +20,12 @@
 //! now ONE implementation, so parity is true by construction.
 //!
 //! ```text
-//! cargo run -p tempo-core --bin fd-rules-check -- <path>
+//! cargo run -p tempo-core --bin fd-rules-check -- <path> [--installed]
 //! ```
+//!
+//! `--installed` asks what an installed copy of this build does with the file, the later date
+//! form included: `scripts/fd-rules-released-loader.sh` passes it, or this release would one day
+//! hold back every rules file with a form newer than itself.
 //!
 //! Exit 0 = the app would load this file. Exit 1 = it would refuse it, and the
 //! reason printed is the loader's OWN message — the same text
@@ -49,7 +54,12 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    match tempo_core::fd_rules::validate(&text) {
+    let check = if std::env::args().nth(2).as_deref() == Some("--installed") {
+        tempo_core::fd_rules::validate
+    } else {
+        tempo_core::fd_rules::validate_to_publish
+    };
+    match check(&text) {
         Ok(stats) => {
             eprintln!(
                 "ok: {path} · generated {} · newest rules_year {} · {} sections",

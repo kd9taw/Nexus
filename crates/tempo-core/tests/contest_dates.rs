@@ -423,6 +423,41 @@ fn a_form_this_build_does_not_know_and_a_wrong_value() {
     }
 }
 
+/// A misspelled name is refused, never passed over: the date shown would be another one than the
+/// file means.
+#[test]
+fn a_misspelled_name_is_refused() {
+    let part = json!({ "start_hour_utc": 0, "duration_hours": 24 });
+    let good = json!({ "form": "nth_full", "month": 1, "n": 1, "parts": [part],
+        "never_on": { "month": 1, "day": 1 } });
+    assert!(DateRule::parse(&good).is_ok());
+    for (at, name) in [
+        ("", "neveron"),
+        ("", "override"),
+        ("/parts/0", "startday"),
+        ("/parts/0", "start_minutes"),
+        ("/never_on", "date"),
+    ] {
+        let mut bad = good.clone();
+        bad.pointer_mut(at).expect("a place in the rule")[name] = json!(1);
+        let why = DateRule::parse(&bad).expect_err(name);
+        assert!(why.contains(name), "{why}");
+    }
+}
+
+/// A PC whose clock starts at 1970 gets an answer: that week's Wednesday, 7 January.
+#[test]
+fn the_first_days_of_1970() {
+    let cwt = cwt();
+    assert_eq!(
+        of_row("1970-01-01", "1970-01-08", ("cwt", &cwt)),
+        [
+            "cwt 1970-01-07 13:00 to 1970-01-07 14:00",
+            "cwt 1970-01-07 19:00 to 1970-01-07 20:00"
+        ]
+    );
+}
+
 /// The rules file: a contest it logs may carry its true dates under `window.dates` beside the
 /// plain weekend every released build reads. This build goes by `dates`; a one-year correction
 /// still wins; a form it does not know leaves the plain weekend in charge.

@@ -29,10 +29,10 @@
 //!
 //! ⚠️ **A new meaning is a new `form`, never a new key or value inside one of these.** A form
 //! this build does not know is `None` from [`DateRule::parse`], so its reader can leave that one
-//! contest out, or fall back; an unknown key inside a known form would be ignored and the date
-//! shown would be wrong. This is also why a rules file carries a new form under `window.dates`
-//! and never as a new `weekend` word: released builds refuse the WHOLE file over an unknown
-//! `weekend`, and ignore a key they do not know.
+//! contest out, or fall back; an unknown key inside a known form is an error, because passed over
+//! it would show a wrong date. This is also why a rules file carries a new form under
+//! `window.dates` and never as a new `weekend` word: released builds refuse the WHOLE file over an
+//! unknown `weekend`, and ignore a key they do not know.
 
 use super::{
     civil_year_of_unix, days_from_civil, days_in_month, rulesets, weekday, EventWindow, SATURDAY,
@@ -80,6 +80,7 @@ pub struct DateRule {
 }
 
 #[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 struct DateSpec {
     form: String,
     #[serde(default)]
@@ -97,12 +98,14 @@ struct DateSpec {
 }
 
 #[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 struct MonthDay {
     month: u32,
     day: u32,
 }
 
 #[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 struct PartSpec {
     #[serde(default)]
     start_day: i8,
@@ -341,7 +344,7 @@ pub fn contests_between<'a>(
 ) -> Vec<(&'a str, EventWindow)> {
     // A year either side: a contest that began in the old year, and a Friday start before
     // a first weekend.
-    let years = civil_year_of_unix(from_unix).saturating_sub(1)
+    let years = civil_year_of_unix(from_unix).saturating_sub(1).max(1970)
         ..=civil_year_of_unix(to_unix).saturating_add(1);
     let mut out: Vec<(&'a str, EventWindow)> = Vec::new();
     for year in years {
