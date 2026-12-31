@@ -125,10 +125,10 @@
 // Output:
 //   tles.json — manifest-is-payload: {schema, generated, source, attribution,
 //               count, catalogCount, medianEpochAgeDays, sources, elements,
-//               catalog, receiveOnly?, weatherStatus?}. `receiveOnly` lists the
-//               weather satellites that only send, and `weatherStatus` is this
-//               script's own memory between runs (both optional: absent when
-//               the status list is not known). `elements` keys match
+//               catalog, receiveOnly?, weatherStatus}. `receiveOnly` lists the
+//               weather satellites that only send (absent as long as no status
+//               list ever arrived), and `weatherStatus` is this script's own
+//               memory between runs. `elements` keys match
 //               crates/propagation sat::Tle
 //               serde; `catalog` is the status-bearing bird list (norad, name,
 //               SatNOGS status, amateur, decayed, `classes`, element source).
@@ -819,7 +819,7 @@ export function derivePictureSatellites(satellites, transmitters, operational, w
   }
   return satellites
     .filter((s) => isInOrbit(s?.status) && sending.has(s.norad_cat_id))
-    .filter((s) => operational.includes(s.norad_cat_id) &&!workableNorads.has(s.norad_cat_id))
+    .filter((s) => operational.includes(s.norad_cat_id) && !workableNorads.has(s.norad_cat_id))
     .map((s) => ({ norad: s.norad_cat_id, name: String(s.name ?? '').trim() }))
     .sort((a, b) => a.norad - b.norad)
 }
@@ -1264,9 +1264,9 @@ export function assemble({
 /// ONE fetch, no retry. A 403/404 is Celestrak's (and SatNOGS') "stop asking":
 /// retrying is how an IP reaches their firewall, so it fails the run and waits
 /// for a human, exactly as their M2M policy asks.
-async function fetchOnce(url, client = UA) {
+async function fetchOnce(url) {
   console.error(`fetching ${url} …`)
-  const resp = await fetch(url, { headers: { 'user-agent': client } })
+  const resp = await fetch(url, { headers: { 'user-agent': UA } })
   if (resp.status === 403 || resp.status === 404) {
     fail(`HTTP ${resp.status} from ${url} — a refusal, NOT retried; investigate before the next run`)
   }
@@ -1316,7 +1316,7 @@ async function loadSources(fixtureDir) {
 async function weatherStatusText(fixtureDir) {
   if (fixtureDir) return readFileSync(join(fixtureDir, 'celestrak-satcat-weather.json'), 'utf8')
   await sleep(FETCH_GAP_SECS)
-  return fetchOnce(CELESTRAK_SATCAT_WEATHER, 'satellite-list/1.0')
+  return fetchOnce(CELESTRAK_SATCAT_WEATHER)
 }
 
 async function main() {
