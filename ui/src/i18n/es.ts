@@ -11731,7 +11731,7 @@ export const ES: PartialCatalog = {
   "contestSetup.sends.exchange": "Envías: {{exchange}}",
   "contestSetup.sends.none": "Este concurso no envía nada que tengas que rellenar.",
   "contestSetup.sends.checking": "Comprobando…",
-  "contestSetup.sends.noSlash": "En los mensajes de Field Day y RTTY Roundup, usa tu indicativo sin {{ending}}.",
+  "contestSetup.sends.noSlash": "En los mensajes de Field Day y RTTY Roundup en FT8 y FT4, usa tu indicativo sin {{ending}} si tu licencia lo permite.",
   "contestSetup.entry.title": "Tu participación",
   "contestSetup.entry.sub": "Lo que declara tu log Cabrillo, para las líneas que escribe {{contest}}.",
   "contestSetup.entry.unset": "Sin definir",

@@ -11714,7 +11714,7 @@ export const JA: PartialCatalog = {
   "contestSetup.sends.exchange": "送信: {{exchange}}",
   "contestSetup.sends.none": "このコンテストには入力が必要な送信項目はありません。",
   "contestSetup.sends.checking": "確認中…",
-  "contestSetup.sends.noSlash": "Field Day と RTTY Roundup のメッセージでは、コールサインに {{ending}} を付けずに送信してください。",
+  "contestSetup.sends.noSlash": "FT8 と FT4 での Field Day と RTTY Roundup のメッセージでは、免許で認められていれば、コールサインに {{ending}} を付けずに送信してください。",
   "contestSetup.entry.title": "参加情報",
   "contestSetup.entry.sub": "{{contest}} が書き出す行について、Cabrillo ログで申告する内容です。",
   "contestSetup.entry.unset": "未設定",

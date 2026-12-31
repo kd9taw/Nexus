@@ -6284,7 +6284,7 @@ export const EN = {
   'contestSetup.sends.none': 'This contest sends nothing you need to fill in.',
   'contestSetup.sends.checking': 'Checking…',
   // `{{ending}}` is the end of the operator's own call: /P, /R, /M or /QRP.
-  'contestSetup.sends.noSlash': 'In Field Day and RTTY Roundup messages, sign without {{ending}}.',
+  'contestSetup.sends.noSlash': 'In Field Day and RTTY Roundup messages on FT8 and FT4, sign without {{ending}} if your license allows it.',
   'contestSetup.entry.title': 'Your entry',
   'contestSetup.entry.sub': 'What your Cabrillo log declares, for the lines {{contest}} writes.',
   'contestSetup.entry.unset': 'Not set',

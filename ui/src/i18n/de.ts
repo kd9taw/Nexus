@@ -11721,7 +11721,7 @@ export const DE: PartialCatalog = {
   "contestSetup.sends.exchange": "Du sendest: {{exchange}}",
   "contestSetup.sends.none": "Dieser Contest sendet nichts, was du ausfüllen musst.",
   "contestSetup.sends.checking": "Wird geprüft…",
-  "contestSetup.sends.noSlash": "Sende dein Rufzeichen in Field-Day- und RTTY-Roundup-Nachrichten ohne {{ending}}.",
+  "contestSetup.sends.noSlash": "Sende dein Rufzeichen in Field-Day- und RTTY-Roundup-Nachrichten auf FT8 und FT4 ohne {{ending}}, wenn deine Lizenz es erlaubt.",
   "contestSetup.entry.title": "Deine Teilnahme",
   "contestSetup.entry.sub": "Was dein Cabrillo-Log angibt, für die Zeilen, die {{contest}} schreibt.",
   "contestSetup.entry.unset": "Nicht gesetzt",
