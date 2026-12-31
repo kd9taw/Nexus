@@ -716,13 +716,6 @@ try {
     }
   }
 
-  if (code === 0 && HALF) console.log(`shell-probe: this run is the half SHELL_PARTS=${HALF.join(',')}; the parts ${ALL_PARTS.filter((p) => !HALF.includes(p)).join(', ')} run in the other half`)
-  if (code === 0 && HALF && !ONLY) console.log(`shell-probe: PASS (SHELL_PARTS=${HALF.join(',')}) — ${HALF.join(', ')} held, each with its controls caught`)
-  else if (code === 0) console.log(`shell-probe: PASS${ONLY ? ` (${ONLY} only)` : ''} — navigation never scrolls at any matrix or spec screen; the bar and its row are one line at 1366 px in ${LOCALES.join(', ')}; a full bar gives way in its order; the second row's Stop TX is on screen, topmost and at the right end on the thirteen screens without a cockpit; the slot timing is on those screens from md up and never moves their Stop TX; the Dashboard switch never leaves the bar; FT's countdown is in its row and moves nothing but through the row's folds; the bars' fold level settles and stays; the ten controls are caught`)
-  else console.error(`shell-probe: ${reds} red`)
-  await sleep(50)
-  process.exitCode = code
-
   // ── 8. the LOG tag folds nothing away ──────────────────────────────────────────────────────────────────────────
   if (want('logtag')) {
     const LOCS = (process.env.LOGTAG_LOCALES ?? 'en,fr,ru').split(',')
@@ -773,11 +766,10 @@ try {
       console.log(`shell-probe: LOGTAG ${name} at ${s.name}: fit ${off[i].fit} → ${on[i].fit}, the tag ${on[i].tag?.box[2]} px, Stop TX ${JSON.stringify(on[i].stops)}`)
     })
     // CONTROL: LOG at a width of its own that the bar cannot fold for, in the line and under the call (where the last
-    // level puts it), and a tag too narrow for LOG.
-    const plain = await read('logbook', PIN)
-    for (const [what, css, says] of [['900 px wide', '.shell-logtag{flex:none!important;width:900px!important;min-width:900px!important;max-width:none!important}.shell-logline{width:900px!important}', 'the bar went'],
-      ['held to 1em', '.shell-logtag{min-width:0!important;max-width:1em!important}', 'LOG is cut']]) {
-      const got = await read('logbook', { ...PIN, ...TAGGED }, css)
+    // level puts it), and, on FT, where the tag is in the line, a tag too narrow for LOG.
+    for (const [what, view, css, says] of [['900 px wide', 'logbook', '.shell-logtag{flex:none!important;width:900px!important;min-width:900px!important;max-width:none!important}.shell-logline{width:900px!important}', 'the bar went'],
+      ['held to 1em', 'operate', '.shell-logtag{min-width:0!important;max-width:1em!important}', 'LOG is cut']]) {
+      const plain = await read(view, PIN), got = await read(view, { ...PIN, ...TAGGED }, css)
       const f = plain[0] && got[0] ? faults(plain[0], got[0]) : []
       console.log(`shell-probe: CONTROL the LOG tag ${what}: ${f.join('; ') || 'nothing wrong read'}`)
       if (!f.some((x) => x.startsWith(says))) { console.error(`shell-probe: CONTROL FAILED — the LOG tag ${what} read as harmless; promise 8 cannot fail`); code = code || 1 }
@@ -823,6 +815,13 @@ try {
     console.log(`shell-probe: CONTROL the strip laid over the window: ${over?.out.join('; ') || 'nothing wrong read'}`)
     if (!over?.out.includes('Stop TX is covered')) { console.error('shell-probe: CONTROL FAILED — the strip over Stop TX read as harmless; promise 8 cannot fail'); code = code || 1 }
   }
+
+  if (code === 0 && HALF) console.log(`shell-probe: this run is the half SHELL_PARTS=${HALF.join(',')}; the parts ${ALL_PARTS.filter((p) => !HALF.includes(p)).join(', ')} run in the other half`)
+  if (code === 0 && HALF && !ONLY) console.log(`shell-probe: PASS (SHELL_PARTS=${HALF.join(',')}) — ${HALF.join(', ')} held, each with its controls caught`)
+  else if (code === 0) console.log(`shell-probe: PASS${ONLY ? ` (${ONLY} only)` : ''} — navigation never scrolls at any matrix or spec screen; the bar and its row are one line at 1366 px in ${LOCALES.join(', ')}; a full bar gives way in its order; the second row's Stop TX is on screen, topmost and at the right end on the thirteen screens without a cockpit; the slot timing is on those screens from md up and never moves their Stop TX; the Dashboard switch never leaves the bar; FT's countdown is in its row and moves nothing but through the row's folds; the bars' fold level settles and stays; the ten controls are caught`)
+  else console.error(`shell-probe: ${reds} red`)
+  await sleep(50)
+  process.exitCode = code
 } finally {
   await app.stop()
 }
