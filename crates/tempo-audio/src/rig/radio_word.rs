@@ -35,9 +35,10 @@ const ASKER: u8 = 0xE1;
 /// How often a question may go unanswered before it is not asked again on this connection.
 const MOST_UNANSWERED: u8 = 4;
 
-/// How long rigctld holds the line for a silent Icom: a second for the answer (`.timeout` of each radio of
-/// [`civ_address`] in Hamlib 4.7.1), then it closes the port, waits another and opens it (`rigctld.c`).
-const RIGCTLD_REOPENS: Duration = Duration::from_millis(2_300);
+/// How long rigctld holds the line for a silent Icom: it waits for the answer, closes the port, waits a
+/// second and opens it (`rigctld.c`). Measured from the question to the next command answered: 2.55 s on
+/// Hamlib 4.7.1, 3.53 s on 4.6.5.
+const RIGCTLD_REOPENS: Duration = Duration::from_millis(3_600);
 
 /// On the own daemon, how long an answer may still come late.
 const LATE_ANSWER: Duration = Duration::from_millis(1_000);
@@ -61,28 +62,24 @@ fn civ_address(hamlib_model: u32) -> Option<u8> {
     })
 }
 
-/// One question: its command and sub command, and how many bytes the radio's answer has behind them.
+/// One question: its command and sub command.
 struct Question {
     number: usize,
     asks: [u8; 2],
-    answer: usize,
 }
 
 const TX_FREQUENCY: Question = Question {
     number: 0,
     asks: [0x1C, 0x03],
-    answer: 5,
 };
 const PTT: Question = Question {
     number: 1,
     asks: [0x1C, 0x00],
-    answer: 1,
 };
 /// The selected VFO's dial; on a radio with two receivers, Main's.
 const DIAL: Question = Question {
     number: 2,
     asks: [0x25, 0x00],
-    answer: 5,
 };
 
 /// What the answers to a question were so far, on this connection.
@@ -251,7 +248,8 @@ impl Rig {
     }
 
     /// One question through rigctld's `\send_raw`. The first frame back is the answer, unless another one
-    /// came ahead of it: then rigctld is cleared of the answer behind that one, and asked again.
+    /// came ahead of it: then rigctld is cleared of the answer behind that one, and asked again. Behind the
+    /// question itself, given back by the cable, it is cleared too, and not asked again.
     fn ask_through_rigctld(&mut self, radio: u8, question: &Question) -> Said {
         // No read of its in between.
         self.hold_smeter_reader();
@@ -267,14 +265,7 @@ impl Rig {
                 return Said::Nothing;
             };
             match Frame::parse(&first) {
-                Some(f) if f == asked => {
-                    // The answer is behind it. Asked once more, for an end that is known: that answer,
-                    // the echo and the second answer, all read.
-                    self.word.echoes = true;
-                    let rest = 2 * (7 + question.answer) + first.len();
-                    let _ = self.send_raw_civ(&asked.to_bytes(), &rest.to_string());
-                    return Said::NoValue;
-                }
+                Some(f) if f == asked => self.word.echoes = true,
                 Some(f) if f.to == ASKER && f.from == radio => {
                     if f.cmd == cmd && f.data.first() == Some(&sub) {
                         return Said::Answer(f.data[1..].to_vec());
@@ -290,6 +281,9 @@ impl Rig {
             let _ = self.send_raw_civ(&[END], "0");
             if self.line_is_held() {
                 return Said::Nothing;
+            }
+            if self.word.echoes {
+                break;
             }
         }
         Said::NoValue

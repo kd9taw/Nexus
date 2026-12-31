@@ -3,6 +3,7 @@
 use super::*;
 use crate::civ::broker::CivDaemon;
 use crate::civ::commands::IcomModel;
+use crate::civ::frame::freq_to_bcd;
 use crate::noted_hamlib::{lock, serve, Icom, Wire};
 use std::sync::Mutex;
 
@@ -238,26 +239,84 @@ fn a_frame_in_between_is_not_taken_and_leaves_nothing_behind() {
     });
 }
 
-/// A cable that gives each question back: no number over Hamlib, two questions in all, and the key after it
-/// goes through. The own daemon knows its own frames and answers.
+/// A cable that gives each question back, the answer behind it or in one piece with it: no number over
+/// Hamlib, asked once in all, the port left open, and the key right after it goes through. The own daemon
+/// knows its own frames and answers.
 #[test]
 fn a_cable_that_echoes_gives_no_wrong_number() {
-    on_both_links(|link, mut rig, radio| {
-        lock(&radio).echoes = true;
-        let tx = lock(&radio).tx_hz();
-        let want = (link != "Hamlib").then_some(tx);
-        for _ in 0..6 {
+    for together in [true, false] {
+        on_both_links(|link, mut rig, radio| {
+            let tx = {
+                let mut r = lock(&radio);
+                (r.echoes, r.together) = (true, together);
+                r.tx_hz()
+            };
+            let want = (link != "Hamlib").then_some(tx);
             assert_eq!(rig.says_tx_hz(), want, "{link}");
-        }
-        if link == "Hamlib" {
-            assert_eq!(questions(&radio), 2, "asked, read out, never again");
-            assert_eq!(lock(&radio).reopened, 0);
-            assert!(rig.why_no_tx_word().unwrap().contains("Echo Back"));
-        }
-        rig.ptt(true)
-            .unwrap_or_else(|e| panic!("{link}: the key: {e}"));
+            rig.ptt(true)
+                .unwrap_or_else(|e| panic!("{link}, together {together}: the key: {e}"));
+            rig.ptt(false).unwrap();
+            for _ in 0..5 {
+                assert_eq!(rig.says_tx_hz(), want, "{link}");
+            }
+            if link == "Hamlib" {
+                assert_eq!(questions(&radio), 1, "asked, and never again");
+                assert_eq!(lock(&radio).reopened, 0);
+                assert!(rig.why_no_tx_word().unwrap().contains("Echo Back"));
+            }
+        });
+    }
+}
+
+/// An answer to another controller (Hamlib's own to `1C 03`, which it asks too) and one to another question
+/// are not taken for this one's, and leave nothing behind.
+#[test]
+fn an_answer_meant_for_another_or_to_another_question_is_not_taken() {
+    let radio = Icom::new(0xA2);
+    let mut rig = hamlib(3081, &radio);
+    for (to, body) in [(0xE0, [0x1C, 0x03]), (0xE1, [0x25, 0x00])] {
+        let not_tx = freq_to_bcd(1_297_000_000);
+        lock(&radio).ahead = [&[0xFE, 0xFE, to, 0xA2], &body[..], &not_tx, &[END]].concat();
+        assert_eq!(
+            rig.says_tx_hz(),
+            Some(1_296_100_000),
+            "{to:02x} {body:02x?}"
+        );
+        assert!(lock(&radio).ahead.is_empty(), "CONTROL: it came");
+        rig.ptt(true).unwrap();
         rig.ptt(false).unwrap();
-    });
+    }
+}
+
+/// The S-meter's reader puts no read of its own in between.
+#[test]
+fn the_s_meter_reader_is_held_for_a_question() {
+    let radio = Icom::new(0xA2);
+    let mut rig = hamlib(3081, &radio);
+    let gate = Arc::new(crate::smeter_reader::Gate::default());
+    rig.set_smeter_gate(Some(Arc::clone(&gate)));
+    gate.open();
+    assert!(gate.is_open(), "CONTROL");
+    assert!(rig.says_tx_hz().is_some());
+    assert!(!gate.is_open());
+}
+
+/// After a question the radio left unanswered nothing is read until rigctld has its port open again: the
+/// first read that goes out is answered.
+#[test]
+fn nothing_is_read_while_rigctld_has_the_port_closed() {
+    let radio = Icom::new(0xA2);
+    let mut rig = hamlib(3081, &radio);
+    lock(&radio).silent = true;
+    assert_eq!(rig.says_tx_hz(), None);
+    lock(&radio).silent = false;
+    let until = Instant::now() + Duration::from_secs(6);
+    while rig.read_freq().is_err() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(rig.read_freq().unwrap(), 1_296_100_000);
+    let r = lock(&radio);
+    assert_eq!((r.reopened, r.into_closed), (1, 0));
 }
 
 /// A refusal (`FA`) and a blank memory (`FF`) are no number, and are asked four times at most. A radio
@@ -309,7 +368,7 @@ fn a_silent_radio_gives_none_in_time_and_is_asked_four_times() {
                     0,
                     "{link}: behind a silence"
                 );
-                std::thread::sleep(Duration::from_millis(2_300));
+                std::thread::sleep(Duration::from_millis(3_700));
             }
         }
     });

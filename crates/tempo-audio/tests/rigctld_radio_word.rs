@@ -32,6 +32,8 @@ struct Radio {
     /// The next answer to a question comes behind the radio's own dial.
     turning: bool,
     echoes: bool,
+    /// …in one piece with the answer, not ahead of it.
+    together: bool,
     /// `1C 03` is refused / not answered.
     refuses: bool,
     silent: bool,
@@ -94,6 +96,7 @@ fn fake_ic9700(listener: TcpListener) -> Arc<Mutex<Radio>> {
         keyed: false,
         turning: false,
         echoes: false,
+        together: false,
         refuses: false,
         silent: false,
         heard: Vec::new(),
@@ -108,6 +111,9 @@ fn fake_ic9700(listener: TcpListener) -> Arc<Mutex<Radio>> {
                 while let Some(end) = buf.iter().position(|&b| b == 0xfd) {
                     let frame: Vec<u8> = buf.drain(..=end).collect();
                     let Some(at) = frame.windows(2).position(|w| w == [0xfe, 0xfe]) else {
+                        if shared.lock().unwrap().echoes {
+                            let _ = conn.write_all(&frame);
+                        }
                         continue;
                     };
                     let frame = &frame[at..];
@@ -115,26 +121,30 @@ fn fake_ic9700(listener: TcpListener) -> Arc<Mutex<Radio>> {
                         continue;
                     }
                     let body = &frame[4..frame.len() - 1];
-                    let (echo, dial, answer) = {
+                    let (echo, together, dial, answer) = {
                         let mut r = shared.lock().unwrap();
                         let turned = matches!(body, [0x1c, 0x00 | 0x03] | [0x25, 0x00])
                             && std::mem::take(&mut r.turning);
                         let dial = turned.then(|| freq_to_bcd(r.dials[r.selected]));
-                        (r.echoes, dial, r.answer(body))
+                        (r.echoes, r.together, dial, r.answer(body))
                     };
+                    let mut out = Vec::new();
                     if echo {
-                        let _ = conn.write_all(frame);
+                        out.extend_from_slice(frame);
                     }
-                    std::thread::sleep(Duration::from_millis(4));
+                    if !together {
+                        let _ = conn.write_all(&std::mem::take(&mut out));
+                        std::thread::sleep(Duration::from_millis(4));
+                    }
                     if let Some(dial) = dial {
                         let own = [&[0xfe, 0xfe, 0x00, ADDR, 0x00], &dial[..], &[0xfd]].concat();
                         let _ = conn.write_all(&own);
                         std::thread::sleep(Duration::from_millis(3));
                     }
                     if let Some(answer) = answer {
-                        let out = [&[0xfe, 0xfe, frame[3], ADDR], &answer[..], &[0xfd]].concat();
-                        let _ = conn.write_all(&out);
+                        out.extend([&[0xfe, 0xfe, frame[3], ADDR], &answer[..], &[0xfd]].concat());
                     }
+                    let _ = conn.write_all(&out);
                 }
             }
         }
@@ -255,25 +265,26 @@ fn the_radios_own_frame_ahead_of_the_answer_costs_the_next_command_nothing() {
     }
 }
 
-/// A cable that gives each question back: no number, then never asked again, and the radio is driven as
-/// before. A refusal and a silence: no number, and the next key goes through.
+/// A cable that gives each question back, 4 ms ahead of the answer or in one piece with it: no number, then
+/// never asked again, and the radio is driven as before. A refusal and a silence: no number, and the next key goes through.
 #[test]
 fn an_echo_a_refusal_and_a_silence_are_no_number_and_the_key_goes_through() {
-    for fault in ["echo", "refusal", "silence"] {
+    for fault in ["echo, in one piece", "echo", "refusal", "silence"] {
+        let echo = fault.starts_with("echo");
         let Some((_daemon, mut rig, radio)) = station() else {
             return;
         };
         {
             let mut r = radio.lock().unwrap();
-            (r.echoes, r.refuses, r.silent) =
-                (fault == "echo", fault == "refusal", fault == "silence");
+            (r.echoes, r.refuses, r.silent) = (echo, fault == "refusal", fault == "silence");
+            r.together = fault.ends_with("in one piece");
         }
         let began = Instant::now();
         assert_eq!(rig.says_tx_hz(), None, "{fault}");
         assert!(began.elapsed() < Duration::from_millis(1_500), "{fault}");
         if fault == "silence" {
             // rigctld waits a second for the radio, closes its port, and opens it a second later.
-            std::thread::sleep(Duration::from_millis(2_600));
+            std::thread::sleep(Duration::from_millis(3_700));
         }
         rig.ptt(true)
             .unwrap_or_else(|e| panic!("{fault}: the key: {e}"));
@@ -284,11 +295,11 @@ fn an_echo_a_refusal_and_a_silence_are_no_number_and_the_key_goes_through() {
         for _ in 0..5 {
             assert_eq!(rig.says_tx_hz(), None, "{fault}");
             if fault == "silence" {
-                std::thread::sleep(Duration::from_millis(2_600));
+                std::thread::sleep(Duration::from_millis(3_700));
             }
         }
         let r = radio.lock().unwrap();
         let asked = r.heard.iter().filter(|b| **b == [0x1c, 0x03]).count();
-        assert_eq!(asked, if fault == "echo" { 2 } else { 4 }, "{fault}");
+        assert_eq!(asked, if echo { 1 } else { 4 }, "{fault}");
     }
 }

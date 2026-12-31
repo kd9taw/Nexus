@@ -18,8 +18,10 @@ use std::time::{Duration, Instant};
 
 const F_AND_T: Duration = Duration::from_millis(1_100);
 const S: Duration = Duration::from_millis(1_500);
-/// How long rigctld waits for a silent Icom, and then with the port closed before it opens it again.
+/// How long rigctld waits for a silent Icom, and how long after the question it answers again: it closes
+/// the port and opens it in between. Measured: 3.53 s on 4.6.5, 2.55 s on 4.7.1.
 const TIMEOUT: Duration = Duration::from_millis(1_000);
+const ANSWERS_AGAIN: Duration = Duration::from_millis(3_530);
 
 /// What the radio is set to: all that a question must leave alone.
 #[derive(Clone, Debug, PartialEq)]
@@ -48,10 +50,17 @@ pub(crate) struct Icom {
     pub silent: bool,
     /// Its cable gives every frame back ahead of the answer.
     pub echoes: bool,
+    /// …in one piece with the answer: rigctld, done with a raw question, drops all that is in, the answer
+    /// too. Behind an echo that comes first the answer is still on its way, and stays.
+    pub together: bool,
+    /// This frame, whole, comes ahead of the next answer.
+    pub ahead: Vec<u8>,
     /// This many more answers come behind a frame it sends by itself: its dial, as the knob turns.
     pub turning: u32,
     /// How often rigctld closed its port and opened it again.
     pub reopened: u32,
+    /// How many commands came to rigctld while it had the port closed.
+    pub into_closed: u32,
 }
 
 impl Icom {
@@ -71,8 +80,11 @@ impl Icom {
             blank: false,
             silent: false,
             echoes: false,
+            together: false,
+            ahead: Vec::new(),
             turning: 0,
             reopened: 0,
+            into_closed: 0,
         }))
     }
 
@@ -169,6 +181,7 @@ impl Icom {
         if self.silent {
             return back;
         }
+        back.append(&mut self.ahead);
         if self.turning > 0 {
             self.turning -= 1;
             let dial = freq_to_bcd(*self.dial());
@@ -272,18 +285,23 @@ impl Hamlib {
         let Some(n) = n else {
             std::thread::sleep(TIMEOUT);
             self.unread.clear();
-            self.closed = Some(Instant::now() + TIMEOUT);
+            self.closed = Some(Instant::now() + ANSWERS_AGAIN - TIMEOUT);
             lock(&self.radio).reopened += 1;
             return format!("{asked}RPRT -5\n");
         };
         let taken: String = (self.unread.drain(..n).map(|b| format!("0x{b:02x} "))).collect();
+        if lock(&self.radio).together {
+            self.unread.clear();
+        }
         format!("{asked}Send raw answer: {taken} \nRPRT 0\n")
     }
 
     fn answer(&mut self, line: &str) -> String {
         let fresh = |at: Instant, age: Duration| at.elapsed() < age;
         if let Some(closed) = self.closed.take() {
-            std::thread::sleep(closed.saturating_duration_since(Instant::now()));
+            let left = closed.saturating_duration_since(Instant::now());
+            lock(&self.radio).into_closed += u32::from(!left.is_zero());
+            std::thread::sleep(left);
         }
         let words: Vec<&str> = line.split_whitespace().collect();
         match words[..] {
