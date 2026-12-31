@@ -58,7 +58,7 @@ import {
 } from '../features/globeBasemap'
 import { usePaletteKey } from '../usePaletteRoles'
 import { gridOnEarth, gridToLatLon } from '../grid'
-import { presenceFade, spotFade } from '../features/mapMarks'
+import { drawRarityRing, presenceFade, rarityInk, spotFade } from '../features/mapMarks'
 import { placeHoverCard, MARKER_HALO, markerScaleFor, needColor } from './MapView'
 import { MOON_DISC, SUN_DISC, SUN_REACH, drawMoon, drawSun } from '../features/skyGlyphs'
 import { STANDARD_SKY, type SkyToken } from '../features/skins'
@@ -2148,6 +2148,21 @@ function Globe3DView({
       ...(show.muf ? (muf ?? []).filter((m) => m.mufMhz != null).map((m) => at(m.lat, m.lon, 5)) : []),
     ]
   }, [show.spots, show.decodes, show.dxped, show.muf, points, stations, qth, prop, muf])
+  /** The rare grid squares to ring, one ring each however many are heard in it: those with a station heard in them, and
+   *  those a spot stands on. */
+  const raresBuilt = useMemo(() => {
+    const out = new Map<string, { lat: number; lon: number; ink: string; fade: number; square: boolean }>()
+    const put = (at: { lat: number; lon: number } | null, ink: string | null, fade: number, square: boolean) => {
+      if (!at || !ink) return
+      const key = `${at.lat.toFixed(1)},${at.lon.toFixed(1)}`
+      const was = out.get(key)
+      out.set(key, { lat: at.lat, lon: at.lon, ink, fade: Math.max(fade, was?.fade ?? 0), square: square || !!was?.square })
+    }
+    for (const st of show.decodes ? (stations ?? []) : []) put(st.grid ? gridToLatLon(st.grid.slice(0, 4)) : null, rarityInk(st.gridRarity), presenceFade(st.presence), true)
+    for (const sp of show.spots ? spots : []) put(sp, rarityInk(sp.gridRarity), spotFade(sp.ageSecs), false)
+    return [...out.values()]
+  }, [show.decodes, show.spots, stations, spots])
+  const rares = useStableByKey(raresBuilt, JSON.stringify(raresBuilt))
   useEffect(() => {
     const g = globeRef.current
     const canvas = ownRef.current
@@ -2182,6 +2197,11 @@ function Globe3DView({
     const dxWords = station ? (station.approx ? `${station.call} (${t('map.path.approx')})` : station.call) : ''
     const dxWide = dx ? ctx.measureText(dxWords).width : 0
     const placed = markers.map((m) => ({ v: onGlobe(m.lat, m.lon, m.alt), r: m.r }))
+    // Each with a point half a square north of it, for how large the square is drawn.
+    const ringed = rares.map((r) => {
+      const alt = r.square ? 0 : SPOT_ALT
+      return { ...r, v: onGlobe(r.lat, r.lon, alt), edge: r.square ? onGlobe(r.lat + 0.5, r.lon, alt) : null }
+    })
     const wedgesOn = show.openings && qth ? wedges : []
     const nameSize = new Map(wedgesOn.map((wedge) => [wedge, wedgeTagSize(ctx, wedge, k)]))
     const scene = g.scene()
@@ -2213,8 +2233,20 @@ function Globe3DView({
       const last = wedgeTagsRef.current?.tags
       wedgeTagsRef.current = null
       const dxAt = dx && onScreen(dx)
-      if (!at && !dxAt && wedgesOn.length === 0) return
       const marks: Mark[] = []
+      // The ring round a rare square, the flat maps' own: a spot's size, and round a square as large as the square is
+      // drawn, up to twice that.
+      for (const { v, edge, ink: rare, fade } of ringed) {
+        const xy = onScreen(v)
+        if (!xy) continue
+        const north = edge && onScreen(edge)
+        const r = Math.max(5.5 * s, Math.min(11 * s, north ? 1.15 * Math.hypot(north[0] - xy[0], north[1] - xy[1]) : 0))
+        ctx.globalAlpha = fade
+        drawRarityRing(ctx, xy[0], xy[1], r, rare, s)
+        ctx.globalAlpha = 1
+        marks.push({ x: xy[0], y: xy[1], r: r + 0.6 * s })
+      }
+      if (!at && !dxAt && wedgesOn.length === 0) return
       for (const m of placed) {
         const xy = onScreen(m.v)
         if (xy) marks.push({ x: xy[0], y: xy[1], r: m.r })
@@ -2297,7 +2329,7 @@ function Globe3DView({
     return () => {
       scene.onBeforeRender = () => {}
     }
-  }, [ready, size, qth, myGrid, myCall, points, markers, wedges, show.openings, station, show.paths, show.onlyStation, panels, textScale, theme, paletteKey])
+  }, [ready, size, qth, myGrid, myCall, points, markers, wedges, show.openings, station, show.paths, show.onlyStation, panels, textScale, theme, paletteKey, rares])
 
   // Pointer event → wrap LAYOUT coords (the .map-hover tooltip is positioned in the
   // same layout space the globe is sized in). The .app UI zoom makes visual px ≠ layout
