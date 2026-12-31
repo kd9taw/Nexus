@@ -45,10 +45,10 @@ import { WxChipStack } from './prop/WxChipStack'
 import { agoLabel } from './prop/SpaceWxGauges'
 import { APRS_LAYERS_OPEN_PX, MapLayersPanel, OVERLAYS_SIDE_BY_SIDE_PX } from './MapLayersPanel'
 import type { Theme } from '../useTheme'
-import { getAurora, getDeclination, getPca, getSatellites, getLogStats, getOtaMapSpots, getPotaActivator, readRotatorState, setWindowFullscreen } from '../api'
-import { ROTATOR_POLL_MS } from '../features/rotorTargets'
+import { getAurora, getDeclination, getPca, getSatellites, getLogStats, getOtaMapSpots, getPotaActivator, setWindowFullscreen } from '../api'
+import { BEAM_LINE, beamLines, useBeamHeading } from '../features/beamHeading'
+import { drawRarityRing, presenceFade, rarityInk, spotFade } from '../features/mapMarks'
 import { withErrorToast } from '../toast'
-import { DEFAULT_BEAM_DEG } from '../features/widgets/radio/CompassDial'
 import type { MyPark } from '../api'
 import { logSource } from '../features/logSource'
 // CQ-zone boundaries (HB9HIL hamradio-zones-geojson, MIT — see NOTICE): bundled
@@ -420,14 +420,6 @@ const SUN_FADE = 'rgba(255, 170, 60, 0)'
 const FULL_KEY = 'nexus.connect.mapfull'
 function loadFull(): boolean {
   return surfaceHasOwn(FULL_KEY) && surfaceGet(FULL_KEY) === '1'
-}
-
-/** Grid-rarity → the dashed halo color (matches the .rarity-gem palette), or
- * null for tiers too common to decorate. */
-function rarityRing(r: import('../types').GridRarity | null | undefined): string | null {
-  if (r === 'ultraRare') return '#c084fc' // violet — water-only grid
-  if (r === 'rare') return '#f5a524' // amber — islet/sliver grid
-  return null
 }
 
 /** Need tier → a dot color (matches the decode/roster palette). `null` = no
@@ -1149,28 +1141,7 @@ export function MapView({
       clearInterval(id)
     }
   }, [satsOn])
-  // THE BEAM HEADING: the rotator's reported azimuth, read while the layer is on (the rotor pane's own cadence).
-  // A rotator that does not report gives no heading, and the layer draws nothing: never a guessed bearing.
-  const beamOn = layers.beam.visible && !embedded
-  // Undefined until the rotator has been asked.
-  const [beamAz, setBeamAz] = useState<number | null | undefined>(undefined)
-  useEffect(() => {
-    if (!beamOn) {
-      setBeamAz(undefined)
-      return
-    }
-    let live = true
-    const read = () =>
-      readRotatorState()
-        .then((r) => live && setBeamAz(r && typeof r.azDeg === 'number' && Number.isFinite(r.azDeg) ? r.azDeg : null))
-        .catch(() => live && setBeamAz(null))
-    read()
-    const id = setInterval(read, ROTATOR_POLL_MS)
-    return () => {
-      live = false
-      clearInterval(id)
-    }
-  }, [beamOn])
+  const beamAz = useBeamHeading(layers.beam.visible && !embedded)
   // Birds the ★ filter hides when it hides EVERYTHING: stars exist but none
   // matched (a starred bird aged past the backend's 30-day element cutoff, or
   // left the group file). filterSatsToChased is honest about zero stars (shows
@@ -2866,41 +2837,34 @@ export function MapView({
       ctx.globalAlpha = 1
     }
 
-    // THE BEAM HEADING: the rotator's bearing from the station as a great-circle line, and the beam's two edges
-    // (the default beam width) dashed, in the readout ink, as the compass dial draws its needle and wedge.
+    // THE BEAM HEADING (features/beamHeading): the rotator's bearing from the station as a great-circle line on a thin
+    // dark edge, and the beam's two sides dashed: the 3-D globe's own. Here the sides have the dark edge too: by day
+    // and in the light theme this map is pale, and near-white dashes alone are lost on it.
     if (layers.beam.visible && beamAz != null && me) {
-      const dest = (brg: number, km: number): { lat: number; lon: number } => {
-        const d = km / 6371
-        const b = (brg * Math.PI) / 180
-        const la1 = (me.lat * Math.PI) / 180
-        const lo1 = (me.lon * Math.PI) / 180
-        const la2 = Math.asin(Math.sin(la1) * Math.cos(d) + Math.cos(la1) * Math.sin(d) * Math.cos(b))
-        const lo2 = lo1 + Math.atan2(Math.sin(b) * Math.sin(d) * Math.cos(la1), Math.cos(d) - Math.sin(la1) * Math.sin(la2))
-        return { lat: (la2 * 180) / Math.PI, lon: ((((lo2 * 180) / Math.PI + 540) % 360) - 180) }
-      }
-      const line = (brg: number) => {
+      const { heading, sides } = beamLines(me, beamAz)
+      const { ink, px, sidePx, edgeInk, edgeAlpha, edgePx } = BEAM_LINE
+      const line = (pts: LatLon[], color: string, width: number, alpha: number) => {
         ctx.beginPath()
-        let pen = false
-        for (let km = 0; km <= 12000; km += 250) {
-          const p = placePoint(kind, proj, dest(brg, km))
-          if (!p) {
-            pen = false
-            continue
-          }
-          if (pen) ctx.lineTo(p[0], p[1])
-          else ctx.moveTo(p[0], p[1])
-          pen = true
+        let was: [number, number] | null = null
+        for (const ll of pts) {
+          const p = placePoint(kind, proj, ll)
+          // Half the world in one step is the World view's seam, not the beam.
+          if (p && was && Math.abs(p[0] - was[0]) < 3.2 * proj.scale()) ctx.lineTo(p[0], p[1])
+          else if (p) ctx.moveTo(p[0], p[1])
+          was = p
         }
+        ctx.strokeStyle = color
+        ctx.lineWidth = width * ms
+        ctx.globalAlpha = layers.beam.opacity * alpha
         ctx.stroke()
       }
-      ctx.globalAlpha = layers.beam.opacity
-      ctx.strokeStyle = cssVar('--readout', GREYLINE_INK)
-      ctx.lineWidth = 2 * ms
-      line(beamAz)
-      ctx.setLineDash([6 * ms, 5 * ms])
-      ctx.lineWidth = 1.2 * ms
-      line(beamAz - DEFAULT_BEAM_DEG / 2)
-      line(beamAz + DEFAULT_BEAM_DEG / 2)
+      const edged = (pts: LatLon[], width: number) => {
+        line(pts, edgeInk, width + 2 * edgePx, edgeAlpha)
+        line(pts, ink, width, 1)
+      }
+      edged(heading, px)
+      ctx.setLineDash([9 * ms, 5.5 * ms])
+      for (const side of sides) edged(side, sidePx)
       ctx.setLineDash([])
       ctx.globalAlpha = 1
     }
@@ -3209,12 +3173,11 @@ export function MapView({
       ctx.textAlign = 'left'
       ctx.textBaseline = 'middle'
       for (const { sp, xy: p } of placedSpots) {
-        const ageMin = sp.ageSecs / 60
         // AGE FADE, LIFTED (operator: "brighter"). The ordering is the information — recent
         // asserts more than stale — and it is untouched; only the FLOOR moved (0.6/0.35 →
         // 0.75/0.5), because a 35%-alpha dot the size of a full stop is not "old", it is
         // invisible on a screen read from across the room. The halo below does the rest.
-        const fade = ageMin < 10 ? 1 : ageMin < 30 ? 0.75 : 0.5
+        const fade = spotFade(sp.ageSecs)
         // Band focus: the focused band stays bright; everything else recedes.
         const focusF = dimBand(sp.band)
         const isSel = sp.call === selectedCall || atEnd(sp.call, p)
@@ -3231,7 +3194,7 @@ export function MapView({
           drawSquare(sq, ink, spotAlpha, sp.call, isSel || isHover)
           continue
         }
-        marks.push({ x: p[0], y: p[1], r: (isSel ? 7 : rarityRing(sp.gridRarity) ? 6.1 : sp.heardMe ? 5 : 3.3) * ms })
+        marks.push({ x: p[0], y: p[1], r: (isSel ? 7 : rarityInk(sp.gridRarity) ? 6.1 : sp.heardMe ? 5 : 3.3) * ms })
         ctx.beginPath()
         ctx.arc(p[0], p[1], (sp.heardMe ? 3.5 : 2.8) * ms, 0, Math.PI * 2)
         ctx.fillStyle = sp.heardMe ? GETTING_OUT : bandColor(sp.band)
@@ -3268,16 +3231,8 @@ export function MapView({
         }
         // Rarity ring: a station transmitting FROM a rare/water grid is a
         // hunting moment — the dashed halo makes it pop out of the firehose.
-        const rar = rarityRing(sp.gridRarity)
-        if (rar) {
-          ctx.beginPath()
-          ctx.setLineDash([2 * ms, 2 * ms])
-          ctx.arc(p[0], p[1], 5.5 * ms, 0, Math.PI * 2)
-          ctx.strokeStyle = rar
-          ctx.lineWidth = 1.2 * ms
-          ctx.stroke()
-          ctx.setLineDash([])
-        }
+        const rar = rarityInk(sp.gridRarity)
+        if (rar) drawRarityRing(ctx, p[0], p[1], 5.5 * ms, rar, ms)
       }
       ctx.globalAlpha = 1
     }
@@ -3367,7 +3322,7 @@ export function MapView({
         const isHover = s.call === hoverKey
         // Recency fade — heard recently pops, going stale fades toward the noise. Floor lifted
         // for the same reason as the spot fade above: still ordered, no longer invisible.
-        const ageF = s.presence === 'active' ? 1 : s.presence === 'idle' ? 0.75 : 0.5
+        const ageF = presenceFade(s.presence)
         const ringed = (byNeed && nc) || isSel
         // Needed stations are drawn larger so they pop out of the field.
         const r = (byNeed && nc ? baseR + 2.5 : baseR) * ms
@@ -3381,7 +3336,7 @@ export function MapView({
           drawSquare(sq, isSel ? cssVar('--accent') : fill, layers.stations.opacity * ageF * dim, s.call, isSel || isHover || !!ringed)
           continue
         }
-        marks.push({ x: xy[0], y: xy[1], r: r + (rarityRing(s.gridRarity) ? (ringed ? 5.6 : 3.1) : ringed ? 3.5 : 0.5) * ms })
+        marks.push({ x: xy[0], y: xy[1], r: r + (rarityInk(s.gridRarity) ? (ringed ? 5.6 : 3.1) : ringed ? 3.5 : 0.5) * ms })
         ctx.beginPath()
         ctx.arc(xy[0], xy[1], r, 0, Math.PI * 2)
         ctx.fillStyle = fill
@@ -3409,16 +3364,8 @@ export function MapView({
         }
         // Rarity ring — a second dashed halo (outside the need ring) for a
         // station in a rare/water-only grid, whatever the color-by mode.
-        const rar = rarityRing(s.gridRarity)
-        if (rar) {
-          ctx.beginPath()
-          ctx.setLineDash([2 * ms, 2 * ms])
-          ctx.arc(xy[0], xy[1], r + (ringed ? 5 : 2.5) * ms, 0, Math.PI * 2)
-          ctx.strokeStyle = rar
-          ctx.lineWidth = 1.2 * ms
-          ctx.stroke()
-          ctx.setLineDash([])
-        }
+        const rar = rarityInk(s.gridRarity)
+        if (rar) drawRarityRing(ctx, xy[0], xy[1], r + (ringed ? 5 : 2.5) * ms, rar, ms)
       }
       ctx.globalAlpha = 1
     }

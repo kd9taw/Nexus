@@ -669,8 +669,10 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         of the globe's own frame before the bloom: no layer passes the bloom's threshold, the aurora and the
                         band heat stay under a cap and are still seen, the coast and borders read through them, through a
                         flare's blackout and through the polar cap, and the light's slow motion draws few frames, hardly any
-                        on a slow graphics card and none with reduced motion. Light over its cap must be caught (control)
-                        (ui/probe/globeglow-probe.mjs; it builds nothing)
+                        on a slow graphics card and none with reduced motion. Light over its cap must be caught (control).
+                        And the marks drawn over it: the followed station's path and the rotator's heading as wide as they
+                        say, a ring round a rare square in sight, a stale square at half its light, none of them glowing
+                        or asking for a frame of its own (ui/probe/globeglow-probe.mjs; it builds nothing)
   --desktop openwedges  the opening wedges on Conditions' Flat, Globe, Beam and 3-D maps in the real app, from North
                         America, Alaska, New Zealand and Europe at five zooms and dragged: each wedge in sight has its
                         name once, inside the map, off the panels, the other names and the callsign tag; no strip is
@@ -1050,7 +1052,8 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
 # cqdxmenu (list 12) opens the Countries menu in nine languages as well since 2026-12-30: about 25 s in one local run, from 15 s.
 # freedvscreen (2026-12-30) joined list 12, among the lightest (1775 s), at one local run's time (about five minutes).
 # aprsgroups joined list 8, among the lightest (1781 s), at one local run's time (about six minutes).
-# globeglow (2026-12-30) joined list 10, among the lightest, at one local run's time under load (about four minutes).
+# globeglow (2026-12-30) joined list 10, among the lightest, at one local run's time under load (about four minutes). The marks
+# (2026-12-31) add about two and a half minutes (70 s at each of two scales).
 DESKTOP_SHARDS=(
   "settings journeys profiles freeboard tempotall"
   "radioframestage sstvlayout contestpick globefills contestlog"

@@ -13,6 +13,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { forwardRef, useEffect, useImperativeHandle } from 'react'
 import { render, cleanup, act } from '@testing-library/react'
 import * as THREE from 'three'
+import { Line2 } from 'three/examples/jsm/lines/Line2.js'
 import type { MapSpot, PathPrediction, PropagationSnapshot } from '../types'
 
 vi.mock('../api', () => ({
@@ -102,6 +103,11 @@ beforeEach(() => {
     disposed.add(this)
     md.call(this)
   })
+  const gd = THREE.BufferGeometry.prototype.dispose
+  vi.spyOn(THREE.BufferGeometry.prototype, 'dispose').mockImplementation(function (this: THREE.BufferGeometry) {
+    disposed.add(this)
+    gd.call(this)
+  })
   const td = THREE.Texture.prototype.dispose
   vi.spyOn(THREE.Texture.prototype, 'dispose').mockImplementation(function (this: THREE.Texture) {
     disposed.add(this)
@@ -117,17 +123,18 @@ const VK = { call: 'VK2ABC', lat: -33.87, lon: 151.21, band: '20m', heardMe: fal
 const snap = (): PropagationSnapshot =>
   ({ source: 'live', asOf: 1, spots: [{ ...VK }], openings: [], dxpeditions: { workableNow: [] } }) as unknown as PropagationSnapshot
 
-/** The ribbon's objects in the scene: lines drawn with a dashed or basic material that is not one
- * of the cartographic overlays (those are off in a fresh store except the grey line, whose ink is
- * the terminator gold), and the label sprites. */
+/** The ribbon's objects in the scene: its lines, the only wide ones here (the cartographic overlays are hairlines),
+ * and the label sprites. `hairlines`: every other line, for what the ribbon must not have become. */
 function ribbon() {
-  const lines: THREE.Line[] = []
+  const lines: Line2[] = []
+  const hairlines: THREE.Line[] = []
   const sprites: THREE.Sprite[] = []
   scene.traverse((o) => {
     if (o instanceof THREE.Sprite && o.material.map instanceof THREE.CanvasTexture) sprites.push(o)
-    if (o instanceof THREE.Line) lines.push(o)
+    if (o instanceof Line2) lines.push(o)
+    if (o instanceof THREE.Line) hairlines.push(o)
   })
-  return { lines, dashed: lines.filter((l) => l.material instanceof THREE.LineDashedMaterial), sprites }
+  return { lines, hairlines, dashed: lines.filter((l) => l.material.dashed), sprites }
 }
 
 function outlook(): PathPrediction {
@@ -164,6 +171,8 @@ describe('the path ribbon on the globe', () => {
     expect(on.lines.length - before.lines.length).toBe(2)
     expect(on.dashed.length - before.dashed.length).toBe(1)
     expect(on.sprites.length - before.sprites.length).toBe(2)
+    expect(before.lines, 'CONTROL: no wide line without a ribbon').toHaveLength(0)
+    expect(on.hairlines.length, 'no route is a hairline').toBe(before.hairlines.length)
 
     // The 300 ms snapshot: a new but identical prop. The same objects stay in the scene.
     r.rerender(<Globe3D {...base} prop={snap()} selectedCall="VK2ABC" />)
@@ -182,8 +191,9 @@ describe('the path ribbon on the globe', () => {
     expect(inked.lines.length - before.lines.length).toBe(4)
     // Every material and texture of the first build was disposed when it was replaced.
     const firstMats = on.lines.filter((l) => !before.lines.includes(l)).map((l) => l.material)
+    const firstGeo = on.lines.map((l) => l.geometry)
     const firstTex = on.sprites.filter((s) => !before.sprites.includes(s)).map((s) => s.material.map)
-    for (const m of [...firstMats, ...firstTex]) expect(disposed.has(m)).toBe(true)
+    for (const m of [...firstMats, ...firstGeo, ...firstTex]) expect(disposed.has(m)).toBe(true)
 
     // Deselect: back to the baseline, and the last build disposed too.
     r.rerender(<Globe3D {...base} prop={snap()} selectedCall={null} outlook={outlook()} />)
@@ -191,8 +201,22 @@ describe('the path ribbon on the globe', () => {
     const off = ribbon()
     expect(off.lines.length).toBe(before.lines.length)
     expect(off.sprites.length).toBe(before.sprites.length)
-    const lastMats = inked.lines.filter((l) => !before.lines.includes(l)).map((l) => l.material)
-    for (const m of lastMats) expect(disposed.has(m)).toBe(true)
+    const last = inked.lines.flatMap((l) => [l.material, l.geometry])
+    for (const m of last) expect(disposed.has(m)).toBe(true)
+  })
+
+  it('the short path is 2 px wide, the long one 1.5 px and dashed, and a stretch is a little wider than its route', async () => {
+    const r = render(<Globe3D myGrid="EN52" myCall="" onSelectCall={() => {}} stations={[]} prop={snap()} selectedCall="VK2ABC" outlook={outlook()} />)
+    await act(async () => {})
+    const look = (name: string) => {
+      const m = (scene.getObjectByName(name)!.children[0] as Line2).material
+      return [m.linewidth, m.dashed, m.worldUnits]
+    }
+    expect(look('path-sp')).toEqual([2, false, false])
+    expect(look('path-lp')).toEqual([1.5, true, false])
+    expect(look('path-sp-polar')).toEqual([2.75, false, false])
+    expect(look('path-lp-polar')).toEqual([2.25, true, false])
+    r.unmount()
   })
 
   it('draws what a flare hits NOW on the drawn band over each route, in its own ink, and drops it when the flare goes', async () => {
@@ -212,8 +236,8 @@ describe('the path ribbon on the globe', () => {
     await act(async () => {})
     const ink = (name: string) => {
       const grp = scene.getObjectByName(name)
-      const line = grp?.children[0] as THREE.Line | undefined
-      return line ? `#${(line.material as THREE.LineBasicMaterial).color.getHexString()}` : null
+      const line = grp?.children[0] as Line2 | undefined
+      return line ? `#${line.material.color.getHexString()}` : null
     }
     expect(ink('path-sp-flareOut')).toBe('#ff4d4d')
     expect(ink('path-lp-flareWeak')).toBe('#ffa64d')

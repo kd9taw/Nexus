@@ -37,6 +37,9 @@ import {
 } from '../features/satChase'
 import * as THREE from 'three'
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
+import { Line2 } from 'three/examples/jsm/lines/Line2.js'
+import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js'
+import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js'
 import Globe, { type GlobeMethods } from 'react-globe.gl'
 import earthNightUrl from '../assets/earth-night.webp'
 import { basemapAt, loadBasemap, type BasemapScale } from '../basemap'
@@ -55,6 +58,8 @@ import {
 } from '../features/globeBasemap'
 import { usePaletteKey } from '../usePaletteRoles'
 import { gridOnEarth, gridToLatLon } from '../grid'
+import { BEAM_LINE, beamLines, useBeamHeading } from '../features/beamHeading'
+import { drawRarityRing, presenceFade, rarityInk, spotFade } from '../features/mapMarks'
 import { placeHoverCard, MARKER_HALO, markerScaleFor, needColor } from './MapView'
 import { MOON_DISC, SUN_DISC, SUN_REACH, drawMoon, drawSun } from '../features/skyGlyphs'
 import { STANDARD_SKY, type SkyToken } from '../features/skins'
@@ -222,7 +227,8 @@ const addField = (g: GlobeMethods, mesh: FieldMesh) => {
   return mesh
 }
 
-/** Create/update a line-overlay layer (range rings, CQ zones) as a Group of THREE.Lines. */
+/** Create/update a line-overlay layer (range rings, CQ zones) as a Group of THREE.Lines. A graphics card draws those one
+ *  device pixel wide whatever they ask, so a line whose color must be read says its width in `px` and is a Line2. */
 function syncLines(
   g: GlobeMethods,
   store: Record<string, THREE.Group>,
@@ -233,6 +239,8 @@ function syncLines(
   visible: boolean,
   alt = 0.002,
   dashed = false,
+  px = 0,
+  dash: readonly [number, number] = [1.6, 1.1],
 ) {
   const prev = store[key]
   if (prev) {
@@ -251,16 +259,19 @@ function syncLines(
   const grp = new THREE.Group()
   // Dash lengths in world units (the globe's radius is 100). No depth write: a see-through line that wrote it cut a
   // gap into any fill drawn after it.
-  const mat = dashed
-    ? new THREE.LineDashedMaterial({ color, transparent: true, opacity, dashSize: 1.6, gapSize: 1.1, depthWrite: false })
-    : new THREE.LineBasicMaterial({ color, transparent: true, opacity, depthWrite: false })
+  const look = { color, transparent: true, opacity, depthWrite: false }
+  const dashes = { dashSize: dash[0], gapSize: dash[1] }
+  const wide = px > 0 ? new LineMaterial({ ...look, ...dashes, dashed, linewidth: px }) : null
+  const mat = wide ?? (dashed ? new THREE.LineDashedMaterial({ ...look, ...dashes }) : new THREE.LineBasicMaterial(look))
   for (const line of polylines) {
     const pts = line.map(([la, lo]) => {
       const c = g.getCoords(la, lo, alt)
       return new THREE.Vector3(c.x, c.y, c.z)
     })
     if (pts.length < 2) continue
-    const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), mat)
+    const l = wide
+      ? new Line2(new LineGeometry().setFromPoints(pts), wide)
+      : new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), mat)
     if (dashed) l.computeLineDistances()
     grp.add(l)
   }
@@ -355,6 +366,12 @@ const GLOBE_STRETCHES = [
 const RIBBON_LABEL_SCALE: [number, number] = [30, 5.6]
 /** The ribbon sits just above the other line overlays (greyline 0.004). */
 const PATH_ALT = 0.005
+/** How wide its lines are (px): the short path the wider, as on the 2-D map until its LP is picked (this globe has no
+ *  such pick), and a stretch a little wider than the route it lies on. */
+const PATH_PX = { short: 2, long: 1.5 } as const
+const STRETCH_PX = 0.75
+/** The beam's lines lie under the ribbon, over the grey line. */
+const BEAM_ALT = 0.0045
 
 /** Canvas-text sprite for the opening-sector labels ("6m Sporadic-E") — the 2-D map
  * labels its sectors; the globe must too (2D↔3D parity). */
@@ -442,6 +459,7 @@ type GlobeLayerKey =
   | 'sats'
   | 'pass'
   | 'rings'
+  | 'beam'
   | 'cqzones'
   | 'coverage'
   | 'states'
@@ -470,6 +488,7 @@ const LAYER_ROWS: readonly GlobeLayerRow[] = [
   { k: 'sunMoon', labelKey: 'globe.layer.sunMoon' },
   { k: 'sats', labelKey: 'globe.layer.sats' },
   { k: 'pass', labelKey: 'globe.layer.pass' },
+  { k: 'beam', labelKey: 'map.layer.beam.label' },
   { k: 'rings', labelKey: 'globe.layer.rings' },
   { k: 'cqzones', labelKey: 'globe.layer.cqzones' },
   { k: 'coverage', labelKey: 'globe.layer.coverage' },
@@ -771,6 +790,15 @@ function Globe3DView({
     [spots],
   )
   const points = useStableByKey(pointsBuilt, JSON.stringify(pointsBuilt))
+  // A spark fades with its spot's age, set on the element it has: an age in the datum would build every spark again.
+  const sparksRef = useRef({ age: new WeakMap<object, number>(), el: new WeakMap<object, HTMLElement>() })
+  useEffect(() => {
+    points.forEach((p, i) => {
+      const age = spotFade(spots[i].ageSecs)
+      sparksRef.current.age.set(p, age)
+      sparksRef.current.el.get(p)?.style.setProperty('--age', String(age))
+    })
+  }, [points, spots])
 
   // Great-circle arcs from the QTH: the SELECTED station, everyone who reported hearing ME
   // (TX), and — under its own toggle — everyone I decoded (RX).
@@ -1969,6 +1997,24 @@ function Globe3DView({
     }
   }, [ready, sectorFills, show.openings])
 
+  // THE BEAM HEADING (features/beamHeading): the rotator's bearing as a great circle on a thin dark edge, and the
+  // beam's two sides dashed, a hair under the path ribbon.
+  const beamAz = useBeamHeading(show.beam)
+  useEffect(() => {
+    const g = globeRef.current
+    if (!g || !ready || !qth || beamAz == null) return
+    const { heading, sides } = beamLines(qth, beamAz)
+    const { ink, px, sidePx, edgeInk, edgeAlpha, edgePx } = BEAM_LINE
+    const asLatLng = (line: { lat: number; lon: number }[]) => line.map((p) => [p.lat, p.lon] as [number, number])
+    const store = linesRef.current
+    syncLines(g, store, 'beam-edge', [asLatLng(heading)], edgeInk, edgeAlpha, true, BEAM_ALT - 0.0003, false, px + 2 * edgePx)
+    syncLines(g, store, 'beam', [asLatLng(heading)], ink, 0.95, true, BEAM_ALT, false, px)
+    syncLines(g, store, 'beam-sides', sides.map(asLatLng), ink, 0.9, true, BEAM_ALT, true, sidePx, [2.6, 1.6])
+    return () => {
+      for (const key of ['beam-edge', 'beam', 'beam-sides']) syncLines(g, store, key, [], '#000', 0, false)
+    }
+  }, [ready, qth, beamAz])
+
   // The path ribbon of the station the globe follows (features/pathRibbon — the 2-D map draws the same lines):
   // the short path solid and the long path dashed, in their modelled reliability inks on the band
   // in focus, the polar-cap and grey-line stretches over them, and a bearing label for each at the
@@ -1990,12 +2036,12 @@ function Globe3DView({
       const key = l.route === 'short' ? 'path-sp' : 'path-lp'
       const dashed = l.route === 'long'
       keys.push(key)
-      syncLines(g, linesRef.current, key, [asLatLng(l.points)], ribbonInk(l.ink), 0.95, true, PATH_ALT, dashed)
+      syncLines(g, linesRef.current, key, [asLatLng(l.points)], ribbonInk(l.ink), 0.95, true, PATH_ALT, dashed, PATH_PX[l.route])
       for (const [kind, ink] of GLOBE_STRETCHES) {
         const parts = l.stretches.filter((st) => st.kind === kind).map((st) => asLatLng(st.points))
         const k = `${key}-${kind}`
         keys.push(k)
-        syncLines(g, linesRef.current, k, parts, ink, 1, parts.length > 0, PATH_ALT + 0.001, dashed)
+        syncLines(g, linesRef.current, k, parts, ink, 1, parts.length > 0, PATH_ALT + 0.001, dashed, PATH_PX[l.route] + STRETCH_PX)
       }
     }
     const scene = g.scene()
@@ -2024,19 +2070,25 @@ function Globe3DView({
     const g = globeRef.current
     if (!g || !ready) return
     // MY DECODES, as light: every grid square with a station heard in it holds a pool, brighter the more are heard
-    // there, and over it a pool in the color of the strongest need among them.
-    const cells = new Map<string, { lat: number; lng: number; n: number; fresh: number; need: number }>()
+    // there, and over it a pool in the color of the strongest need among them. An old station counts for less, and the
+    // freshest one decides how bright its pool is.
+    const cells = new Map<string, { lat: number; lng: number; n: number; age: number; fresh: number; need: number; needAge: number }>()
     if (show.decodes) {
       for (const st of stations ?? []) {
         const ll = st.grid ? gridToLatLon(st.grid) : null
         if (!ll) continue
         const key = st.grid!.slice(0, 4).toUpperCase()
-        const c = cells.get(key) ?? { lat: ll.lat, lng: ll.lon, n: 0, fresh: 0, need: NEED_ORDER.length }
-        c.n++
+        const c = cells.get(key) ?? { lat: ll.lat, lng: ll.lon, n: 0, age: 0, fresh: 0, need: NEED_ORDER.length, needAge: 0 }
+        const age = presenceFade(st.presence)
+        c.n += age
+        c.age = Math.max(c.age, age)
         if (!st.worked) c.fresh++
         const tag = needs?.get(st.call.toUpperCase())
         const rank = tag ? NEED_ORDER.indexOf(tag) : -1
-        if (rank >= 0 && rank < c.need) c.need = rank
+        if (rank >= 0 && rank <= c.need) {
+          c.needAge = rank < c.need ? age : Math.max(c.needAge, age)
+          c.need = rank
+        }
         cells.set(key, c)
       }
     }
@@ -2044,25 +2096,27 @@ function Globe3DView({
     const needed: Pool[] = []
     for (const c of cells.values()) {
       const many = Math.min(1, Math.log1p(c.n) / Math.log1p(30))
-      heard.push({ lat: c.lat, lng: c.lng, rgb: c.fresh ? HEARD_RGB : WORKED_RGB, power: 0.12 + 0.2 * many, reach: 2.4 + 0.4 * many })
+      heard.push({ lat: c.lat, lng: c.lng, rgb: c.fresh ? HEARD_RGB : WORKED_RGB, power: (0.12 + 0.2 * many) * c.age, reach: 2.4 + 0.4 * many })
       const hex = c.need < NEED_ORDER.length ? needColor(NEED_ORDER[c.need]) : null
-      if (hex && NEED_ORDER[c.need] !== 'Confirm') needed.push({ lat: c.lat, lng: c.lng, rgb: hexRgb(hex), power: 0.5, reach: 1.9 })
+      if (hex && NEED_ORDER[c.need] !== 'Confirm') needed.push({ lat: c.lat, lng: c.lng, rgb: hexRgb(hex), power: 0.5 * c.needAge, reach: 1.9 })
     }
     syncPools(g, poolsRef.current, 'heard', heard, 0.003, 1)
     syncPools(g, poolsRef.current, 'needed', needed, 0.0034, 2)
     // THE SPOTS' light: each a small pool in its band's color; the spark that is the single station is its own element.
     // Many on one place are one pool, brighter: laid over each other they would fill up to a flat disc.
-    const places = new Map<string, { lat: number; lng: number; hex: string; n: number }>()
+    const places = new Map<string, { lat: number; lng: number; hex: string; n: number; age: number }>()
     for (const sp of show.spots ? spots : []) {
       const hex = sp.heardMe ? GETTING_OUT : bandColor(sp.band)
       const key = `${sp.lat.toFixed(1)},${sp.lon.toFixed(1)},${hex}`
-      const at = places.get(key) ?? { lat: sp.lat, lng: sp.lon, hex, n: 0 }
-      at.n++
+      const at = places.get(key) ?? { lat: sp.lat, lng: sp.lon, hex, n: 0, age: 0 }
+      const age = spotFade(sp.ageSecs)
+      at.n += age
+      at.age = Math.max(at.age, age)
       places.set(key, at)
     }
     syncPools(g, poolsRef.current, 'spots', [...places.values()].map((at) => {
       const many = Math.min(1, Math.log1p(at.n) / Math.log1p(50))
-      return { lat: at.lat, lng: at.lng, rgb: hexRgb(at.hex), power: 0.26 + 0.3 * many, reach: 1.4 + 0.5 * many }
+      return { lat: at.lat, lng: at.lng, rgb: hexRgb(at.hex), power: (0.26 + 0.3 * many) * at.age, reach: 1.4 + 0.5 * many }
     }), 0.0038, 2)
     const cards = prop?.dxpeditions?.workableNow ?? []
     syncPools(
@@ -2093,7 +2147,7 @@ function Globe3DView({
   // line overlays and labels, the satellite scene, the sun and the moon, and the 1 s breath.
   useEffect(() => {
     frameRef.current()
-  }, [stations, needs, prop, muf, xrayLong, auroraPts, stormG, pca, sats, cqzones, workedGrids, nowMs, pulseTick, satFav, satChaseRev, qth])
+  }, [stations, needs, prop, muf, xrayLong, auroraPts, stormG, pca, sats, cqzones, workedGrids, nowMs, pulseTick, satFav, satChaseRev, qth, beamAz])
 
   // YOUR OWN STATION, as on the 2-D maps: the same mark, placed and drawn by the same code (features/ownStationTag),
   // on a canvas over the globe that takes no pointer. Drawn as the scene is, frame for frame, so it follows the globe
@@ -2118,6 +2172,21 @@ function Globe3DView({
       ...(show.muf ? (muf ?? []).filter((m) => m.mufMhz != null).map((m) => at(m.lat, m.lon, 5)) : []),
     ]
   }, [show.spots, show.decodes, show.dxped, show.muf, points, stations, qth, prop, muf])
+  /** The rare grid squares to ring, one ring each however many are heard in it: those with a station heard in them, and
+   *  those a spot stands on. */
+  const raresBuilt = useMemo(() => {
+    const out = new Map<string, { lat: number; lon: number; ink: string; fade: number; square: boolean }>()
+    const put = (at: { lat: number; lon: number } | null, ink: string | null, fade: number, square: boolean) => {
+      if (!at || !ink) return
+      const key = `${at.lat.toFixed(1)},${at.lon.toFixed(1)}`
+      const was = out.get(key)
+      out.set(key, { lat: at.lat, lon: at.lon, ink, fade: Math.max(fade, was?.fade ?? 0), square: square || !!was?.square })
+    }
+    for (const st of show.decodes ? (stations ?? []) : []) put(st.grid ? gridToLatLon(st.grid.slice(0, 4)) : null, rarityInk(st.gridRarity), presenceFade(st.presence), true)
+    for (const sp of show.spots ? spots : []) put(sp, rarityInk(sp.gridRarity), spotFade(sp.ageSecs), false)
+    return [...out.values()]
+  }, [show.decodes, show.spots, stations, spots])
+  const rares = useStableByKey(raresBuilt, JSON.stringify(raresBuilt))
   useEffect(() => {
     const g = globeRef.current
     const canvas = ownRef.current
@@ -2152,6 +2221,11 @@ function Globe3DView({
     const dxWords = station ? (station.approx ? `${station.call} (${t('map.path.approx')})` : station.call) : ''
     const dxWide = dx ? ctx.measureText(dxWords).width : 0
     const placed = markers.map((m) => ({ v: onGlobe(m.lat, m.lon, m.alt), r: m.r }))
+    // Each with a point half a square north of it, for how large the square is drawn.
+    const ringed = rares.map((r) => {
+      const alt = r.square ? 0 : SPOT_ALT
+      return { ...r, v: onGlobe(r.lat, r.lon, alt), edge: r.square ? onGlobe(r.lat + 0.5, r.lon, alt) : null }
+    })
     const wedgesOn = show.openings && qth ? wedges : []
     const nameSize = new Map(wedgesOn.map((wedge) => [wedge, wedgeTagSize(ctx, wedge, k)]))
     const scene = g.scene()
@@ -2183,8 +2257,20 @@ function Globe3DView({
       const last = wedgeTagsRef.current?.tags
       wedgeTagsRef.current = null
       const dxAt = dx && onScreen(dx)
-      if (!at && !dxAt && wedgesOn.length === 0) return
       const marks: Mark[] = []
+      // The ring round a rare square, the flat maps' own: a spot's size, and round a square as large as the square is
+      // drawn, up to twice that.
+      for (const { v, edge, ink: rare, fade } of ringed) {
+        const xy = onScreen(v)
+        if (!xy) continue
+        const north = edge && onScreen(edge)
+        const r = Math.max(5.5 * s, Math.min(11 * s, north ? 1.15 * Math.hypot(north[0] - xy[0], north[1] - xy[1]) : 0))
+        ctx.globalAlpha = fade
+        drawRarityRing(ctx, xy[0], xy[1], r, rare, s)
+        ctx.globalAlpha = 1
+        marks.push({ x: xy[0], y: xy[1], r: r + 0.6 * s })
+      }
+      if (!at && !dxAt && wedgesOn.length === 0) return
       for (const m of placed) {
         const xy = onScreen(m.v)
         if (xy) marks.push({ x: xy[0], y: xy[1], r: m.r })
@@ -2267,7 +2353,7 @@ function Globe3DView({
     return () => {
       scene.onBeforeRender = () => {}
     }
-  }, [ready, size, qth, myGrid, myCall, points, markers, wedges, show.openings, station, show.paths, show.onlyStation, panels, textScale, theme, paletteKey])
+  }, [ready, size, qth, myGrid, myCall, points, markers, wedges, show.openings, station, show.paths, show.onlyStation, panels, textScale, theme, paletteKey, rares])
 
   // Pointer event → wrap LAYOUT coords (the .map-hover tooltip is positioned in the
   // same layout space the globe is sized in). The .app UI zoom makes visual px ≠ layout
@@ -2305,6 +2391,8 @@ function Globe3DView({
       const el = document.createElement('div')
       el.className = 'globe3d-spot'
       el.style.setProperty('--c', p.color)
+      el.style.setProperty('--age', String(sparksRef.current.age.get(d) ?? 1))
+      sparksRef.current.el.set(d, el)
       el.onclick = () => liveRef.current.onSelectCall(p.call)
       // Rich hover tooltip matching the 2-D map (call · band · mode · freq · age …),
       // rendered as the shared .map-hover element near the cursor. Read off the CURRENT
@@ -2372,6 +2460,7 @@ function Globe3DView({
     sats: sats === undefined ? null : (sats?.birds.length ?? 0),
     coverage: coverageKnown ? workedGrids.length : null,
     pass: livePass != null,
+    beam: beamAz === undefined ? null : beamAz != null,
     cap: pca === null ? 'none' : capPic,
     aurora: auroraOval == null ? null : auroraPic,
   })

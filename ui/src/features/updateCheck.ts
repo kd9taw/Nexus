@@ -70,7 +70,7 @@ function promptDownload(info: UpdateInfo): void {
     prominent: true,
     actionLabel: t('update.download'),
     action: () =>
-      openDownloadPage().then(
+      openDownloadPage(latest).then(
         () => {
           localStorage.setItem(LS_DISMISSED, latest)
         },

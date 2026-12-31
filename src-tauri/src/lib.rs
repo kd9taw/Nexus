@@ -62512,12 +62512,21 @@ const BEST_RELEASE_URL: &str = "https://sourceforge.net/projects/nexus-ham-radio
 /// lists every installer plus notes; SourceForge mirrors it.
 const DOWNLOAD_PAGE_URL: &str = "https://github.com/kd9taw/nexus/releases/latest";
 
+/// The page where the build of `version` is: a beta's own release page, because
+/// [`DOWNLOAD_PAGE_URL`] always shows the stable release, and that page for everything else.
+fn download_page(version: Option<&str>) -> String {
+    version
+        .and_then(tempo_app::update::beta_release_page)
+        .unwrap_or_else(|| DOWNLOAD_PAGE_URL.to_string())
+}
+
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 struct UpdateInfo {
     /// The running build's version (this crate's CARGO_PKG_VERSION).
     current: String,
-    /// Latest version parsed from best_release.json; null if it couldn't be read.
+    /// The newest version on offer, a beta only where [`notice_offers_betas`]; null if it
+    /// couldn't be read.
     latest: Option<String>,
     /// True only when `latest` is strictly newer than `current`.
     update_available: bool,
@@ -62613,20 +62622,47 @@ fn fetch_text_limited(url: &str, limit: u64) -> Result<String, String> {
     propagation::live::body::read_capped(resp, limit, "Update check")
 }
 
+/// Whether the notice's check offers betas too: the operator's "Receive beta updates", where the
+/// self-updater cannot replace this install ([`self_updates`]). Where it can, its own beta check
+/// offers them, and the notice stays on stable releases.
+fn notice_offers_betas(bundle: Option<&tauri::utils::config::BundleType>, betas: bool) -> bool {
+    betas && !self_updates(bundle)
+}
+
+/// This computer's "Receive beta updates" as it stands now: the engine's setting, or in client mode
+/// this computer's own, never the shack's.
+fn receives_betas<R: tauri::Runtime>(app: &impl tauri::Manager<R>) -> bool {
+    if let Some(client) = app.try_state::<Arc<client_mode::Client>>() {
+        return client.receives_betas();
+    }
+    app.try_state::<SharedEngine>()
+        .is_some_and(|engine| engine_lock(&engine).settings().beta_updates)
+}
+
 /// Resolve the latest released version: try our own endpoint first (authoritative `latest`), then
 /// fall back to SourceForge's best_release.json. `Ok(None)` = a feed was reachable but carried no
 /// usable version; `Err` = BOTH feeds failed to fetch (treated as offline → the frontend stays
-/// silent). Runs blocking HTTP, so call via `spawn_blocking`.
-fn fetch_latest_version() -> Result<Option<String>, String> {
+/// silent). With `betas` the endpoint's beta counts too; the fallback knows stable releases only.
+/// Runs blocking HTTP, so call via `spawn_blocking`.
+fn fetch_latest_version(betas: bool) -> Result<Option<String>, String> {
+    fetch_latest_version_from(VERSION_JSON_URL, BEST_RELEASE_URL, betas)
+}
+
+/// [`fetch_latest_version`] with its two feeds supplied.
+fn fetch_latest_version_from(
+    endpoint: &str,
+    fallback: &str,
+    betas: bool,
+) -> Result<Option<String>, String> {
     // Primary: our own endpoint.
-    if let Ok(body) = fetch_text(VERSION_JSON_URL) {
-        if let Some(v) = tempo_app::update::parse_latest_from_endpoint(&body) {
+    if let Ok(body) = fetch_text(endpoint) {
+        if let Some(v) = tempo_app::update::newest_from_endpoint(&body, betas) {
             return Ok(Some(v));
         }
         // Reachable but unparseable — fall through to the SF feed as a cross-check.
     }
     // Fallback: SourceForge. An error here (with the endpoint also unavailable) means offline.
-    let body = fetch_text(BEST_RELEASE_URL)?;
+    let body = fetch_text(fallback)?;
     Ok(tempo_app::update::parse_latest_version(&body))
 }
 
@@ -62635,9 +62671,13 @@ fn fetch_latest_version() -> Result<Option<String>, String> {
 /// offline or on a fetch error — the frontend treats that as a silent no-op (offline honesty).
 #[tauri::command]
 async fn check_for_update(app: tauri::AppHandle) -> Result<UpdateInfo, String> {
-    let latest = tauri::async_runtime::spawn_blocking(fetch_latest_version)
-        .await
-        .map_err(|e| e.to_string())??;
+    let asked = app.clone();
+    let latest = tauri::async_runtime::spawn_blocking(move || {
+        let bundle = tauri::utils::platform::bundle_type();
+        fetch_latest_version(notice_offers_betas(bundle.as_ref(), receives_betas(&asked)))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
     // Compare against the version Tauri actually shipped (tauri.conf.json) — the SAME source the
     // bundler derives the installer filename from — so the two can never drift into a false nag.
     let current = app.package_info().version.to_string();
@@ -62658,11 +62698,12 @@ async fn check_for_update(app: tauri::AppHandle) -> Result<UpdateInfo, String> {
             }
         ),
     );
+    let download_url = download_page(latest.as_deref());
     Ok(UpdateInfo {
         current,
         latest,
         update_available,
-        download_url: DOWNLOAD_PAGE_URL.to_string(),
+        download_url,
     })
 }
 
@@ -62823,7 +62864,8 @@ fn open_url_checked(url: &str) -> Result<(), String> {
     Err(format!("no launcher opened it ({})", refusals.join("; ")))
 }
 
-/// Open the download page (GitHub Releases) in the operator's default browser.
+/// Open the download page (GitHub Releases) in the operator's default browser: with the `version`
+/// the notice offers, the page that build is on ([`download_page`]).
 ///
 /// ⚠️ THE RESULT IS LOAD-BEARING: the frontend dismisses the update prompt and remembers the
 /// version on the strength of it, so one click on an open that never happened silences update
@@ -62834,27 +62876,27 @@ fn open_url_checked(url: &str) -> Result<(), String> {
 /// `async` so the launcher probe runs off the UI thread, and logged either way: `check_for_update`
 /// writes a line per check, and a reporter's log used to show "update available" and then silence.
 #[tauri::command(async)]
-fn open_download_page(app: tauri::AppHandle) -> Result<(), String> {
+fn open_download_page(app: tauri::AppHandle, version: Option<String>) -> Result<(), String> {
+    let page = download_page(version.as_deref());
     #[cfg(target_os = "linux")]
     let result = {
         let _ = &app;
-        open_url_checked(DOWNLOAD_PAGE_URL)
+        open_url_checked(&page)
     };
     #[cfg(not(target_os = "linux"))]
     let result = {
         use tauri_plugin_opener::OpenerExt;
         app.opener()
-            .open_url(DOWNLOAD_PAGE_URL, None::<&str>)
+            .open_url(&page, None::<&str>)
             .map_err(|e| e.to_string())
     };
     match &result {
-        Ok(()) => tempo_core::applog::info(
-            "updater",
-            &format!("opened the download page ({DOWNLOAD_PAGE_URL})"),
-        ),
+        Ok(()) => {
+            tempo_core::applog::info("updater", &format!("opened the download page ({page})"))
+        }
         Err(e) => tempo_core::applog::error(
             "updater",
-            &format!("could NOT open the download page ({DOWNLOAD_PAGE_URL}): {e}"),
+            &format!("could NOT open the download page ({page}): {e}"),
         ),
     }
     result
@@ -81375,6 +81417,55 @@ mod tests {
         }
     }
 
+    /// #831: a .deb hears of betas when the operator asked for them. Where the self-updater does
+    /// the work its own beta check offers them, and the notice stays on stable releases.
+    #[test]
+    fn the_notice_offers_betas_only_where_nothing_else_can_and_only_when_asked() {
+        use tauri::utils::config::BundleType;
+        for (bundle, expected) in [
+            (Some(BundleType::Deb), true),
+            (None, true),
+            (Some(BundleType::Nsis), false),
+            (Some(BundleType::AppImage), false),
+            (Some(BundleType::App), false),
+        ] {
+            let on = super::notice_offers_betas(bundle.as_ref(), true);
+            assert_eq!(on, expected, "{bundle:?}");
+            let off = super::notice_offers_betas(bundle.as_ref(), false);
+            assert!(!off, "{bundle:?}, switch off");
+        }
+    }
+
+    /// The check reads the switch as it stands, not as it stood at launch.
+    #[test]
+    fn the_beta_switch_is_read_live() {
+        use tauri::Manager as _;
+        use tempo_app::engine::{engine_lock, Engine};
+        let engine: super::SharedEngine =
+            std::sync::Arc::new(std::sync::Mutex::new(Engine::new("KD9TAW", "EN52", 0)));
+        let app = tauri::test::mock_app();
+        app.manage(engine.clone());
+        for on in [false, true, false] {
+            engine_lock(&engine).set_beta_updates(on);
+            assert_eq!(super::receives_betas(&app), on);
+        }
+    }
+
+    #[test]
+    fn the_download_page_is_the_one_the_offered_build_is_on() {
+        assert_eq!(
+            super::download_page(Some("1.27.0-beta.2")),
+            "https://github.com/kd9taw/Nexus/releases/tag/v1.27.0-beta.2"
+        );
+        for version in [None, Some("1.27.0"), Some("1.27.0-beta.2/../../x")] {
+            assert_eq!(
+                super::download_page(version),
+                super::DOWNLOAD_PAGE_URL,
+                "{version:?}"
+            );
+        }
+    }
+
     #[test]
     fn profile_names_are_sanitized_to_safe_dirs() {
         // Good names pass through untouched.
@@ -93659,6 +93750,21 @@ mod fetch_cap_tests {
             err.starts_with("Update check: ") && err.contains("larger than"),
             "{err}"
         );
+    }
+
+    /// #831: the check's two feeds, from pretend servers. The beta counts only when asked for, and
+    /// the SourceForge fallback answers with its stable release either way.
+    #[test]
+    fn the_update_check_offers_the_feeds_beta_only_when_asked() {
+        const FEED: &str = r#"{"latest":"1.26.4","beta":{"version":"1.27.0-beta.2"}}"#;
+        const FALLBACK: &str = r#"{"platform_releases":{"windows":{"filename":"/v1.26.3/Nexus_1.26.3_x64-setup.exe"}}}"#;
+        let url = |body: &str| format!("http://127.0.0.1:{}/feed", serve(body.into()));
+        let ask = |feed: &str, betas: bool| {
+            super::fetch_latest_version_from(&url(feed), &url(FALLBACK), betas)
+        };
+        assert_eq!(ask(FEED, false), Ok(Some("1.26.4".to_string())));
+        assert_eq!(ask("not json", true), Ok(Some("1.26.3".to_string())));
+        assert_eq!(ask(FEED, true), Ok(Some("1.27.0-beta.2".to_string())));
     }
 
     /// Ways a reqwest response is read to its end with no limit, matched with whitespace removed

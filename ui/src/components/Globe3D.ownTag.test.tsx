@@ -71,7 +71,7 @@ vi.mock('react-globe.gl', async () => {
 import Globe3D from './Globe3D'
 import { css, loadSheets } from '../cssCascade.testkit'
 
-let ops: { k: string; a: unknown[] }[] = []
+let ops: { k: string; a: unknown[]; ink?: unknown; alpha?: unknown }[] = []
 beforeEach(() => {
   localStorage.clear()
   ops = []
@@ -87,7 +87,7 @@ beforeEach(() => {
       ctxs.set(this, new Proxy({ getExtension: () => null } as Record<string | symbol, unknown>, {
         get: (t, k) => (k in t ? t[k] : (...a: unknown[]) => {
           if (own() && k === 'clearRect') ops = []
-          if (own()) ops.push({ k: String(k), a })
+          if (own()) ops.push({ k: String(k), a, ink: t.strokeStyle, alpha: t.globalAlpha })
           return k === 'measureText' ? { width: String(a[0]).length * 7 } : { addColorStop() {} }
         }),
       }))
@@ -325,5 +325,83 @@ describe("the openings' names on the 3-D globe", () => {
       expect(area / whole, grid).toBeLessThan(1.005)
       cleanup()
     }
+  })
+})
+
+describe('the ring round a rare grid on the 3-D globe', () => {
+  const AMBER = '#f5a524'
+  const VIOLET = '#c084fc'
+  const heard = (...at: [string, string | null, string?][]) => ({
+    stations: at.map(([grid, gridRarity, presence = 'active'], i) => ({ call: `K${i}AA`, grid, gridRarity, presence, snr: -5, lastHeardSlot: 1, heardCount: 1, worked: false })) as never,
+  })
+  const spotted = (lat: number, lon: number, gridRarity: string | null, ageSecs = 60) => ({
+    prop: { source: 'live', asOf: 1, openings: [], dxpeditions: { workableNow: [] }, spots: [{ call: 'K9XYZ', lat, lon, band: '20m', heardMe: false, ageSecs, approx: false, freqMhz: 14.074, mode: 'FT8', gridRarity }] } as never,
+  })
+  /** Every dashed circle of the last frame. */
+  const rings = () => {
+    let dash: number[] = []
+    let arc: number[] = []
+    return ops.flatMap((o) => {
+      if (o.k === 'setLineDash') dash = o.a[0] as number[]
+      if (o.k === 'arc') arc = o.a as number[]
+      return o.k === 'stroke' && dash.length > 0 ? [{ x: arc[0], y: arc[1], r: arc[2], ink: o.ink, alpha: o.alpha }] : []
+    })
+  }
+  /** One frame from `up` globe radii over (lat, lon). */
+  const from = (up: number, lat: number, lon: number) => {
+    const cam = new THREE.PerspectiveCamera(50, 800 / 600, 0.1, 2000)
+    const c = coords(lat, lon, up)
+    cam.position.set(c.x, c.y, c.z)
+    cam.lookAt(0, 0, 0)
+    cam.updateMatrixWorld()
+    ;((scene.now as THREE.Scene).onBeforeRender as unknown as (r: unknown, s: unknown, c: unknown) => void)(null, scene.now, cam)
+  }
+  // The markers' own size on a map of this size.
+  const S = 600 / 560
+
+  it('stands round a rare square and a rare spot in the flat maps’ inks, and round no other', async () => {
+    await mount({ ...heard(['EM12', 'rare'], ['EL58', 'ultraRare'], ['EN52', 'common'], ['EN61', null]), ...spotted(30, -100, 'rare') })
+    frame(35, -95)
+    expect(rings().map((r) => r.ink).sort()).toEqual([VIOLET, AMBER, AMBER].sort())
+  })
+  it('one ring a square, however many stations are in it, and one with a spot on the same square', async () => {
+    await mount({ ...heard(['EM12', 'rare'], ['EM12ab', 'rare'], ['EM12', 'rare']), ...spotted(32.5, -97, 'rare') })
+    frame(35, -95)
+    expect(rings()).toHaveLength(1)
+  })
+  it('is gone while its square is behind the globe', async () => {
+    await mount(heard(['EM12', 'rare']))
+    frame(35, -95)
+    expect(rings(), 'CONTROL').toHaveLength(1)
+    frame(-35, 85)
+    expect(rings()).toHaveLength(0)
+  })
+  it('is there without a grid of your own', async () => {
+    await mount({ myGrid: '', ...heard(['EM12', 'rare']) })
+    frame(35, -95)
+    expect(rings()).toHaveLength(1)
+  })
+  it('is 11 px across from far out, grows with its square close up, and stops at 22 px; a spot’s stays at 11', async () => {
+    await mount({ ...heard(['EM12', 'rare']) })
+    const across = (up: number) => (from(up, 32.5, -97), (rings()[0].r * 2) / S)
+    expect(across(3.2)).toBeCloseTo(11, 5)
+    const mid = across(0.7)
+    expect(mid).toBeGreaterThan(12)
+    expect(mid).toBeLessThan(21)
+    expect(across(0.05)).toBeCloseTo(22, 5)
+    cleanup()
+    await mount(spotted(32.5, -97, 'rare'))
+    expect(across(0.05)).toBeCloseTo(11, 5)
+  })
+  it.each([['active', 60, 1], ['idle', 700, 0.75], ['stale', 1900, 0.5]] as const)('fades with age: %s, or %i s old, at %f', async (presence, ageSecs, share) => {
+    await mount({ ...heard(['EM12', 'rare', presence]), ...spotted(40, -100, 'rare', ageSecs) })
+    frame(35, -95)
+    expect(rings().map((r) => r.alpha)).toEqual([share, share])
+  })
+  it('goes with its layer', async () => {
+    localStorage.setItem('nexus.connect.globe3d.layers', JSON.stringify({ decodes: false }))
+    await mount({ ...heard(['EM12', 'rare']), ...spotted(40, -100, 'ultraRare') })
+    frame(35, -95)
+    expect(rings().map((r) => r.ink)).toEqual([VIOLET])
   })
 })

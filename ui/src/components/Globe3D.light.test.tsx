@@ -117,7 +117,7 @@ const snap = (kp: number, spots: unknown[] = []) =>
   }) as unknown as PropagationSnapshot
 const LATS = Array.from({ length: 24 }, () => 60)
 const OVAL: AuroraOval = { points: [{ lat: 66, lon: -100, prob: 50 }], observedAt: NOW_S - 20 * 60, forecastAt: NOW_S + 40 * 60, edge: { north: LATS, south: LATS.map((l) => -l) } }
-const st = (call: string, grid: string, worked = false) => ({ call, grid, snr: -10, worked }) as unknown as Station
+const st = (call: string, grid: string, worked = false, presence: Station['presence'] = 'active') => ({ call, grid, snr: -10, worked, presence }) as unknown as Station
 /** Three squares: one with a new country in it, one heard and not needed, one where everybody is worked. */
 const ROSTER = [st('K1AA', 'EN52'), st('K1AB', 'EN52'), st('JA1XX', 'PM95'), st('DL1AA', 'JO62', true)]
 const NEEDS = new Map<string, NeedTag>([['JA1XX', 'NewEntity']])
@@ -154,6 +154,12 @@ const tintAt = (m: Light, lat: number, lng: number) => {
   const tint = m.geometry.getAttribute('tint')
   for (let i = 0; i < pos.count; i++) if (Math.abs(pos.getX(i) - lat) < 0.01 && Math.abs(pos.getY(i) - lng) < 0.01) return [tint.getX(i), tint.getY(i), tint.getZ(i)]
   return null
+}
+/** The strength a pool layer holds for the pool at `lat`, `lng`. */
+const powerAt = (m: Light, lat: number, lng: number) => {
+  const pos = m.geometry.getAttribute('position')
+  for (let i = 0; i < pos.count; i++) if (Math.abs(pos.getX(i) - lat) < 0.01 && Math.abs(pos.getY(i) - lng) < 0.01) return m.geometry.getAttribute('shape').getX(i)
+  return NaN
 }
 const linear = (hex: string) => new THREE.Color(hex).toArray().map((v) => expect.closeTo(v, 4))
 const ink = (rgb: readonly number[]) => new THREE.Color().setRGB(rgb[0] / 255, rgb[1] / 255, rgb[2] / 255, THREE.SRGBColorSpace).toArray().map((v) => expect.closeTo(v, 4))
@@ -296,6 +302,54 @@ describe('the stations heard are pools of light, in the legend’s colors', () =
     expect(spots.geometry.getAttribute('position').count / 4).toBe(2)
     expect(tintAt(spots, 41.7, -72.7)).toEqual(linear(bandColor('40m')))
     expect(tintAt(spots, 34, -118)).toEqual(linear(bandColor('20m')))
+  })
+})
+
+describe('an old station is a fainter light, in the flat maps’ steps', () => {
+  // EN52: 42.5° N, 89° W.
+  /** The next globe starts with an empty scene: the stub's is one for them all. */
+  const anew = () => {
+    cleanup()
+    fake.scene().clear()
+  }
+  const heardAt = async (roster: Station[]) => {
+    await mount({ stations: roster })
+    return powerAt(shown('light:heard')!, 42.5, -89)
+  }
+  it.each([['idle', 0.75], ['stale', 0.5]] as const)('a square with one %s station: %f of its light at most, and still there', async (presence, share) => {
+    const fresh = await heardAt([st('K1AA', 'EN52')])
+    anew()
+    const old = await heardAt([st('K1AA', 'EN52', false, presence)])
+    expect(old).toBeLessThanOrEqual(fresh * share)
+    expect(old).toBeGreaterThan(fresh * share * 0.8)
+  })
+  it('the freshest station decides: one heard just now among old ones is as bright as it is alone, or brighter', async () => {
+    const alone = await heardAt([st('K1AA', 'EN52')])
+    anew()
+    const among = await heardAt([st('K1AB', 'EN52', false, 'stale'), st('K1AA', 'EN52'), st('K1AC', 'EN52', false, 'stale')])
+    expect(among).toBeGreaterThanOrEqual(alone)
+    anew()
+    const three = await heardAt([st('K1AB', 'EN52'), st('K1AA', 'EN52'), st('K1AC', 'EN52')])
+    expect(among, 'an old one counts for less than a fresh one').toBeLessThan(three)
+  })
+  it('a needed station’s color fades with that station, not with its neighbors', async () => {
+    const needAt = async (roster: Station[]) => {
+      await mount({ stations: roster, needs: NEEDS })
+      return powerAt(shown('light:needed')!, 35.5, 139)
+    }
+    const fresh = await needAt([st('JA1XX', 'PM95')])
+    anew()
+    expect(await needAt([st('JA1XX', 'PM95', false, 'stale'), st('JA1YY', 'PM95')])).toBeCloseTo(fresh / 2, 5)
+  })
+  it.each([[599, 1], [600, 0.75], [1799, 0.75], [1800, 0.5]])('a spot %i s old: its pool at %f', async (ageSecs, share) => {
+    const at = (secs: number) => ({ ...spot('W1AW', 41.7, -72.7, '40m'), ageSecs: secs })
+    await mount({ spots: [at(0)] })
+    const fresh = powerAt(shown('light:spots')!, 41.7, -72.7)
+    anew()
+    await mount({ spots: [at(ageSecs)] })
+    const now = powerAt(shown('light:spots')!, 41.7, -72.7)
+    expect(now).toBeLessThanOrEqual(fresh * share)
+    expect(now).toBeGreaterThan(fresh * share * 0.8)
   })
 })
 

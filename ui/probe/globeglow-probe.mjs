@@ -15,11 +15,16 @@
 //   VEIL     a flare's blackout and the polar cap are there to see, orange and violet, and the coast, borders and states keep at least
 //            half their contrast under them;
 //   FRAMES   still, the globe draws at most RATE frames a second for the light's slow motion, none with reduced motion, and hardly
-//            any where the graphics card needs half a second for each. What the card needs is played, so a slow test machine judges the same.
+//            any where the graphics card needs half a second for each; and the curtains do move in them, and stand still without. What the card needs is played, so a slow test machine judges the same.
 // The aurora is its glow on the ground and the curtains standing on it; the stations heard, the spots, MUF and the rest are pools of light,
 // and a flare and the polar cap one soft veil each.
+// Then the marks drawn over that light (MARKS), at one and two device pixels per CSS pixel:
+//   the path to the station followed is as wide as it says and solid, its long way round dashed; a rare square in sight has its ring, a
+//   common one and one behind the globe none; the beam runs along the rotator's bearing, and without a heading there is not a pixel of it and
+//   the layer's row says why; a square of old stations has about half the light of the same square heard just now; none of the marks is over
+//   the bloom's threshold, nor takes contrast from the coast beside it; and none asks for a frame of its own, still or hidden.
 // CONTROL: curtains given a color brighter than their cap must be caught. GLOBEGLOW_SHOTS=<dir>: a picture of each view.
-// GLOBEGLOW_ONLY=<0..7>: one case of the eight (seven skies, then the frames), for a short run by hand.
+// GLOBEGLOW_ONLY=<0..9>: one case of the ten (seven skies, the frames, the marks at 1x and 2x), for a short run by hand.
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { inflateSync } from 'node:zlib'
@@ -61,6 +66,18 @@ const DECODES = some(1500, (_, i) => ({ call: `K${i}`, grid: square(30 + rnd() *
 const GRIDS = [...new Set([...some(700, () => square(29 + rnd() * 20, -124 + rnd() * 54)), ...some(250, () => square(37 + rnd() * 20, -9 + rnd() * 32)), ...some(150, () => square(-34 + rnd() * 55, -100 + rnd() * 55))])]
 const wedge = { band: '20m', mode: 'Unknown', octant: 'SW', bearingDeg: 230, maxKm: 3000, probability: 0.7, stations: 40, confidence: 'Likely', confidenceScore: 0.7, reciprocalPairs: 3, anomalyZ: 5, onsetSecs: 600, isNew: false, note: '' }
 
+// The marks: the station followed, far out over the Atlantic (JO62); three stations in one ordinary square, whose age is changed as we look; and
+// rare squares, one of water and one of a sliver of land in sight, one on the far side of the Earth.
+const HOME = [42.5, -89], FOLLOWED = [52.5, 13], ORDINARY = ['DN70', 40.5, -105], WATER = ['FM13', 33.5, -73], SLIVER = ['CN70', 40.5, -125], FAR = ['OF76', -33.5, 113]
+const heard = (call, [grid], gridRarity = null) => ({ call, grid, gridRarity, presence: 'active', snr: -10, lastHeardUnix: 0, worked: false })
+const AZ = 135
+// The outlook is the station's own only at its own distance (features/pathRibbon).
+const KM = (() => { const R = Math.PI / 180, [a, b] = [HOME[0] * R, FOLLOWED[0] * R]; return 6371 * Math.acos(Math.sin(a) * Math.sin(b) + Math.cos(a) * Math.cos(b) * Math.cos((FOLLOWED[1] - HOME[1]) * R)) })()
+const geometry = (distKm, bearingDeg, segmentsNow) => ({ distKm, bearingDeg, maxGmlatDeg: 60, nowHour: 0, hours: [], segmentsNow })
+const OUTLOOK = { engine: 'p533', bands: [], mufNow: 18, mufHourly: Array(24).fill(18), geometry: geometry(KM, 40, [{ from: 0.8, to: 0.9, kind: 'polar' }]),
+  longPath: { engine: 'p533', bands: [], mufNow: 18, mufHourly: Array(24).fill(18), geometry: geometry(40030 - KM, 220, []) },
+  routes: [{ band: '20m', verdict: 'long', confidence: 'likely', marginDb: 6, shortBcr: 0.3, longBcr: 0.8, reasons: [{ kind: 'margin', better: 'long' }] }] }
+
 /** The skies. `xray`: the X-rays now (W/m²); `protons`: the cap's absorption (dB at 30 MHz); `from`: where the globe is looked at from;
  * `clock`: the moment it all happens at (MOMENT where it has none); `shine`: the most light
  * the aurora may have in the mean. `kp`: the Kp now; `watch`: NOAA's G watch; `aurora`: what NOAA's chances are multiplied by. */
@@ -73,6 +90,8 @@ const SKIES = {
   proton: { kp: 2, watch: 0, aurora: 0, spots: [lone(), spot(45, -70, '20m', 60)], decodes: [], openings: [], protons: 1.4, from: [76, -88], clock: Date.UTC(2026, 5, 21, 6) },
   // Nothing moves but the aurora: the frames it asks for.
   shimmer: { kp: 2, watch: 1, aurora: 1, spots: [lone()], decodes: [], openings: [] },
+  marks: { kp: 2, watch: 0, aurora: 0, spots: [{ ...spot(...FOLLOWED, '40m', 60), call: 'DL1RR' }, { ...spot(48.5, 1, '40m', 2400), call: 'F1OLD' }], openings: [],
+    decodes: [heard('DL1RR', ['JO62']), heard('K0AA', ORDINARY), heard('K0AB', ORDINARY), heard('K0AC', ORDINARY), heard('K4SEA', WATER, 'ultraRare'), heard('K7ISL', SLIVER, 'rare'), heard('VK6ISL', FAR, 'rare')] },
 }
 const STUB = `
 const now = () => Math.floor(Date.now() / 1000)
@@ -102,14 +121,19 @@ export async function getSatellites(): Promise<any> { return null }
 export async function getOpeningsLog(): Promise<any> { return [] }
 export async function getDeclination(): Promise<any> { return null }
 export async function getMoonStatus(): Promise<any> { return null }
-export async function readRotatorState(): Promise<any> { return null }
+export async function readRotatorState(): Promise<any> { const az = localStorage.getItem('probe.az'); return az == null ? null : { azDeg: Number(az), reading: 'position' } }
+export async function getPathOutlook(): Promise<any> { return ${JSON.stringify(OUTLOOK)} }
+export async function selectPeer(call: any): Promise<any> { (snapshot as any).activePeer = call; return { ...snapshot } }
+const told = new Set<(s: any) => void>()
+export function subscribeSnapshot(fn: (s: any) => void): () => void { told.add(fn); return () => told.delete(fn) }
+;(window as any).__age = (presence: string) => { (snapshot as any).stations = (snapshot as any).stations.map((s: any) => ({ ...s, presence })); told.forEach((fn) => fn({ ...snapshot })) }
 ${['getLogStats', 'getBestTimes', 'getPathRegions', 'getSolarIndices', 'getKpForecast', 'getSolarRegions', 'getXray']
     .map((n) => `export async function ${n}(): Promise<any> { throw new Error('this station has none') }`).join('\n')}
 `
 const SEEN = Object.fromEntries(['tempo-onboarded', 'nexus.features.wizardSeen', 'nexus.shell.welcomeSeen', 'nexus.shell.movedSeen', 'nexus.shell.lookSeen',
   'nexus.shell.zoomResetDone', 'nexus-layout-offered', 'nexus.shell.osnSeen', 'nexus.shell.osnFiguresSeen', 'nexus.shell.osnHeardSeen'].map((k) => [k, '1']))
 const OFF = ['onlyStation', 'sats', 'pass', 'cqzones', 'grid']
-const LAYERS = JSON.stringify(Object.fromEntries(['spots', 'decodes', 'arcs', 'rxarcs', 'paths', 'onlyStation', 'dxped', 'heat', 'openings', 'flare', 'aurora', 'muf', 'pca', 'greyline', 'sunMoon', 'sats', 'pass', 'rings', 'cqzones', 'coverage', 'states', 'grid', 'lights'].map((k) => [k, !OFF.includes(k)])))
+const layers = (...more) => JSON.stringify(Object.fromEntries(['spots', 'decodes', 'arcs', 'rxarcs', 'paths', 'onlyStation', 'dxped', 'heat', 'openings', 'flare', 'aurora', 'muf', 'pca', 'greyline', 'sunMoon', 'sats', 'pass', 'rings', 'cqzones', 'coverage', 'states', 'grid', 'lights', ...more].map((k) => [k, !OFF.includes(k)])))
 const GPU = `(() => { for (const G of [WebGLRenderingContext, WebGL2RenderingContext]) { const get = G.prototype.getParameter; G.prototype.getParameter = function (p) { return p === 37446 ? 'ANGLE (probe)' : get.call(this, p) } } })()`
 // The page's clock set to a moment, running on from there.
 const clockAt = (ms) => `(() => { const real = Date, off = ${ms} - real.now(); window.Date = class extends real { constructor(...a) { if (a.length) super(...a); else super(real.now() + off) } static now() { return real.now() + off } } })()`
@@ -211,8 +235,51 @@ const HOOK = `(() => {
       G.size = [bare.w, bare.h]
       for (let p = 0; p < bare.lum.length; p++) { if (Math.abs(noLines.lum[p] - plain.lum[p]) <= .02) continue; const d = differ(bare, plain, p); if (d > .15) { n++; was += d; is += Math.min(d, differ(under, noLines, p)) } }
       const r3 = (v) => Array.isArray(v) ? v.map(r3) : +v.toFixed(3)
-      return { hot, brightest: r3(brightest), heat: r3(most(heat)), sum: Math.round(sum * (${HIGH} / bare.h) ** 2), aurora: r3(most(aurora)), glow: r3(most(glow)), busy: r3(on(heat, ${JSON.stringify(beside(BUSY))})), lone: r3(on(heat, ${JSON.stringify(beside(LONE))})), step: r3(step), covers, lines: n > 50 ? r3(is / was) : null, veil: lies ? { lies, tint: r3(tint.map((v) => v / lies)), lines: crossed > 50 ? r3(keeps / stood) : null } : null, shine: r3(shine / (covers || 1)) }
+      return { hot, brightest: r3(brightest), heat: r3(most(heat)), sum: Math.round(sum * (${HIGH} / bare.h) ** 2), aurora: r3(most(aurora)), glow: r3(most(glow)), busy: r3(on(heat, ${JSON.stringify(beside(BUSY))})), lone: on(heat, ${JSON.stringify(beside(LONE))}).map((v) => +v.toFixed(4)), step: r3(step), covers, lines: n > 50 ? r3(is / was) : null, veil: lies ? { lies, tint: r3(tint.map((v) => v / lies)), lines: crossed > 50 ? r3(keeps / stood) : null } : null, shine: r3(shine / (covers || 1)) }
     },
+    // Along a line of places [lat, lng], what the lines named re draw there, with hide left out of both pictures: how much of the way they are
+    // there (0 to 1), how wide (pixels; most at the widest), and in what color (the middle one).
+    along(re, places, hide = /^$/) {
+      const all = without(hide, frame), off = without(hide, () => without(re, frame)), cam = __globe.camera
+      const xy = places.map(([lat, lng]) => { const v = cam.position.clone().set(...at(lat, lng, 100.5)).project(cam); return [(v.x + 1) / 2 * all.w, (v.y + 1) / 2 * all.h] })
+      const drawn = (x, y) => { const i = (Math.floor(y) * all.w + Math.floor(x)) * 4; return Math.hypot(...[0, 1, 2].map((c) => table[all.px[i + c]] - table[off.px[i + c]])) > .03 ? i : -1 }
+      let there = 0, wide = 0, most = 0; const ink = []
+      for (let k = 0; k + 1 < xy.length; k++) {
+        const [x, y] = xy[k], dx = xy[k + 1][0] - x, dy = xy[k + 1][1] - y, n = Math.hypot(dx, dy) || 1
+        let run = 0
+        for (let s = -8; s <= 8; s += .25) if (drawn(x - dy / n * s, y + dx / n * s) >= 0) run += .25
+        const i = drawn(x, y)
+        if (i >= 0) { there++; wide += run; most = Math.max(most, run); ink.push([0, 1, 2].map((c) => +table[all.px[i + c]].toFixed(2))) }
+      }
+      return { there: +(there / (xy.length - 1)).toFixed(2), wide: +(wide / (there || 1)).toFixed(2), most, ink: ink[ink.length >> 1] ?? null }
+    },
+    // The pixels of the rare squares' two inks round a place on the canvas over the globe (or on all of it), drawn anew for the camera as it stands.
+    ringed(place) {
+      frame()
+      const c = document.querySelector('.globe3d-own'), v = place && __globe.camera.position.clone().set(...at(place[0], place[1], 100)).project(__globe.camera), k = c.width / c.clientWidth
+      const r = Math.round(24 * k), [x, y, w, h] = v ? [Math.round((v.x + 1) / 2 * c.width) - r, Math.round((1 - v.y) / 2 * c.height) - r, 2 * r, 2 * r] : [0, 0, c.width, c.height]
+      const d = c.getContext('2d').getImageData(x, y, w, h).data, count = (R, G, B) => { let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 90 && Math.abs(d[i] - R) + Math.abs(d[i + 1] - G) + Math.abs(d[i + 2] - B) < 40) n++; return n }
+      return { sliver: count(245, 165, 36), water: count(192, 132, 252) }
+    },
+    // The light of the decodes' pools on one place, alone over the bare globe: the mean of 9 x 9 pixels.
+    heardAt([lat, lng]) {
+      const bare = without(/^field:|^light:/, frame), lit = without(/^field:|^light:(?!heard$)/, frame), v = __globe.camera.position.clone().set(...at(lat, lng, 100)).project(__globe.camera)
+      const x0 = Math.round((v.x + 1) / 2 * bare.w), y0 = Math.round((v.y + 1) / 2 * bare.h)
+      let sum = 0
+      for (let y = y0 - 4; y <= y0 + 4; y++) for (let x = x0 - 4; x <= x0 + 4; x++) { const p = y * bare.w + x; sum += (lit.lum[p] - bare.lum[p]) / 81 }
+      return +sum.toFixed(4)
+    },
+    // The marks against the bloom's threshold; and the coast's pixels beside them, for read().
+    marks(re) {
+      const all = frame(), off = without(re, frame), plain = without(re, () => without(LINES, frame)), T = ${THRESHOLD}
+      let hot = 0, brightest = 0, covers = 0
+      const same = (p) => Math.abs(all.lum[p] - off.lum[p]) < .002
+      for (let p = 0; p < all.lum.length; p++) { if (!same(p)) { covers++; brightest = Math.max(brightest, all.lum[p]) } if (all.lum[p] > T && off.lum[p] <= T) hot++ }
+      G.size = [all.w, all.h]; G.pairs = []
+      for (let p = 4; p < all.lum.length - 4; p += 3) if (same(p) && Math.abs(off.lum[p] - plain.lum[p]) > .05) { const q = [p - 4, p + 4].find((k) => same(k) && Math.abs(off.lum[k] - plain.lum[k]) < .002); if (q != null) G.pairs.push([p, q]) }
+      return { hot, covers, brightest: +brightest.toFixed(3), coast: G.pairs.length }
+    },
+    mask(re, mask) { for (const o of named(re)) o.traverse((k) => { k.layers.mask = mask }) },
     // The same lines on the finished screen, bloom and all: how far a line stands from the ground beside it (0 to 1, the middle one of them all).
     async read(png) {
       const box = __globe.r.domElement.getBoundingClientRect(), img = await createImageBitmap(await (await fetch('data:image/png;base64,' + png)).blob()), c = new OffscreenCanvas(img.width, img.height), x = c.getContext('2d')
@@ -231,9 +298,9 @@ const red = (why) => { code = 1; console.error(`globeglow: RED — ${why}`) }
 const say = (s) => console.log(`globeglow: ${s}`)
 const app = await startApp('globeglow', { stub: STUB, switches: ['--enable-unsafe-swiftshader'] })
 const shot = async (p, name) => SHOTS && writeFile(join(SHOTS, `${name}.png`), Buffer.from((await p.call('Page.captureScreenshot', { format: 'png' })).data, 'base64'))
-async function open(sky, { scale = 1, theme = 'dark', reduced = false, card = null } = {}) {
+async function open(sky, { scale = 1, theme = 'dark', reduced = false, card = null, more = {} } = {}) {
   const size = process.env.GLOBEGLOW_BIG ? { w: 2560, h: 1000 } : FLOOR
-  const p = await app.openPage('connect', { ...size, scale }, { ...SEEN, 'tempo-theme': theme, 'probe.sky': sky, 'nexus.connect.intents': JSON.stringify({ dx: { map: '3d' } }), 'nexus.connect.globe3d.layers': LAYERS })
+  const p = await app.openPage('connect', { ...size, scale }, { ...SEEN, 'tempo-theme': theme, 'probe.sky': sky, 'nexus.connect.intents': JSON.stringify({ dx: { map: '3d' } }), 'nexus.connect.globe3d.layers': layers(), ...more })
   await p.call('Page.enable', {})
   if (reduced) await p.call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
   for (const source of [GPU, HOOK, clockAt(SKIES[sky].clock ?? MOMENT), ...(card ? [cardOf(card)] : [])]) await p.call('Page.addScriptToEvaluateOnNewDocument', { source })
@@ -260,8 +327,10 @@ function judge(tag, m, { aurora, shine, crowd, scale, alt, veil }) {
   if (m.glow > CAP) red(`CAP ${tag}: the aurora's glow on the ground adds ${m.glow} (cap ${CAP})`)
   if (m.aurora > CURTAIN_CAP) red(`CAP ${tag}: the aurora with its curtains adds ${m.aurora} (cap ${CURTAIN_CAP})`)
   if (shine && m.shine > shine) red(`CAP ${tag}: the aurora with its curtains has ${m.shine} of light in the mean (at most ${shine})`)
-  if (crowd && m.sum > WAS[scale][alt] / 2) red(`DIM ${tag}: the band heat puts ${m.sum} of light on the screen (it was ${WAS[scale][alt]}, half of that at most)`)
-  if (m.lone[2] < 0.02) red(`SEEN ${tag}: a lone 40 m spot's warmth is gone (${m.lone})`)
+  // The dots were as large in any window, the heat is not: WAS is this window's only.
+  if (crowd && !process.env.GLOBEGLOW_BIG && m.sum > WAS[scale][alt] / 2) red(`DIM ${tag}: the band heat puts ${m.sum} of light on the screen (it was ${WAS[scale][alt]}, half of that at most)`)
+  // 0.0195 is what 0.02 was while this value came rounded.
+  if (m.lone[2] < 0.0195) red(`SEEN ${tag}: a lone 40 m spot's warmth is gone (${m.lone})`)
   if (crowd && !(lum(m.busy) > 1.5 * lum(m.lone))) red(`SEEN ${tag}: a busy place is no warmer than one spot (${m.busy} against ${m.lone})`)
   if (crowd && !(m.busy[2] > 1.5 * m.busy[1] && m.busy[1] > 1.5 * m.busy[0])) red(`SEEN ${tag}: the busy place has lost 40 m's blue (${m.busy})`)
   if (aurora && m.covers < 500) red(`SEEN ${tag}: the aurora is not there to see (${m.covers} px)`)
@@ -279,6 +348,103 @@ function judge(tag, m, { aurora, shine, crowd, scale, alt, veil }) {
   return ok
 }
 const VIEWS = [0.8, 1.95, 3.2]
+/** Every 25 km of the great circle from HOME on this bearing, from `a` to `b` km out. */
+const out = (bearing, a, b) => some(Math.round((b - a) / 25), (_, i) => {
+  const R = Math.PI / 180, d = (a + i * 25) / 6371, th = bearing * R, la = HOME[0] * R
+  const la2 = Math.asin(Math.sin(la) * Math.cos(d) + Math.cos(la) * Math.sin(d) * Math.cos(th))
+  return [la2 / R, HOME[1] + Math.atan2(Math.sin(th) * Math.sin(d) * Math.cos(la), Math.cos(d) - Math.sin(la) * Math.sin(la2)) / R]
+})
+const toward = ([lat, lon]) => { const R = Math.PI / 180, dl = (lon - HOME[1]) * R; return Math.atan2(Math.sin(dl) * Math.cos(lat * R), Math.cos(HOME[0] * R) * Math.sin(lat * R) - Math.sin(HOME[0] * R) * Math.cos(lat * R) * Math.cos(dl)) / R }
+/** The marks drawn over the light, each against what it promises. */
+async function marks(scale) {
+  const tag = `${scale}x`, was = code
+  code = 0
+  const p = await open('marks', { scale, reduced: true, more: { 'nexus.connect.globe3d.layers': layers('beam'), 'nexus.connect.layersPanel.collapsed': '0' } })
+  const go = (alt, at) => p.evaluate(`__glow.place(${alt}, ${JSON.stringify(at)}); 1`)
+  const until = async (what, js) => { for (const t0 = Date.now(); Date.now() - t0 < 30_000; await sleep(250)) if (await p.evaluate(js)) return; throw new Error(`${what} never came (${await p.evaluate(`JSON.stringify([__glow.named(/./).map((o) => o.name), document.querySelectorAll('.globe3d-spot').length])`)})`) }
+  const why = () => p.evaluate(`document.querySelector('.globe3d-layers')?.textContent.includes('no heading from a rotator')`)
+  const beam = (places) => p.evaluate(`__glow.along(/^beam$/, ${JSON.stringify(places)}, /^beam-|^path-/)`)
+  // THE BEAM: none without a heading, and the row says so; along the bearing with one.
+  await go(1.95, HOME)
+  await until('the reason', `!!document.querySelector('.globe3d-layers')?.textContent.includes('no heading from a rotator')`).catch(() => red(`BEAM ${tag}: with no heading the layer's row does not say so`))
+  const none = await beam(out(AZ, 500, 5000)), objects = await p.evaluate('__glow.named(/^beam/).length')
+  if (none.there > 0 || objects > 0) red(`BEAM ${tag}: with no heading there is a line (${JSON.stringify(none)}, ${objects} objects)`)
+  await p.evaluate(`localStorage.setItem('probe.az', '${AZ}')`)
+  await until('the beam', '__glow.named(/^beam$/).length > 0')
+  const line = await beam(out(AZ, 500, 5000)), beside = await beam(out(AZ + 15, 500, 5000))
+  const edge = await p.evaluate(`__glow.along(/^beam-edge$/, ${JSON.stringify(out(AZ, 500, 5000))}, /^beam(-sides)?$|^path-/)`)
+  const sides = await Promise.all([-30, 30].map((d) => p.evaluate(`__glow.along(/^beam-sides$/, ${JSON.stringify(out(AZ + d, 1500, 5000))}, /^path-/)`)))
+  say(`beam ${tag}: ${JSON.stringify({ none, line, beside, edge, sides, why: await why() })}`)
+  if (line.there < 0.95 || line.wide < 2.2 * scale || Math.min(...(line.ink ?? [0])) < 0.6) red(`BEAM ${tag}: at ${AZ} degrees there is no solid near-white line of 2.5 px (${JSON.stringify(line)})`)
+  // Black on the night's black shows nowhere: the edge is judged where the ground has light.
+  if (edge.most < line.most + 1.2 * scale || !(Math.max(...(edge.ink ?? [1])) < 0.1)) red(`BEAM ${tag}: it has no dark edge (${JSON.stringify(edge)} under ${JSON.stringify(line)})`)
+  if (beside.there > 0.05) red(`BEAM ${tag}: a line where the rotator does not point`)
+  for (const s of sides) if (s.there < 0.4 || s.there > 0.85 || s.wide < 1.2 * scale) red(`BEAM ${tag}: a side is not a dashed line of 1.5 px (${JSON.stringify(s)})`)
+  if (await why()) red(`BEAM ${tag}: the row still says there is no heading`)
+  // THE PATH: click the station's spark, and its two ways round are drawn.
+  await go(1.95, [48, -40])
+  await p.evaluate(`(() => { const el = document.querySelector('.globe3d-spot'); if (!el) throw new Error('no spark'); el.click() })()`)
+  await until('the path', `__glow.named(/^path-lp$/).length > 0 && __glow.named(/^path-sp-polar$/).length > 0`)
+  const path = (which, places) => p.evaluate(`__glow.along(/^path-${which}$/, ${JSON.stringify(places)}, /^beam|^path-${which}-/)`)
+  const short = await path('sp', out(toward(FOLLOWED), 1000, 5500))
+  await go(1.95, HOME)
+  const long = await path('lp', out(toward(FOLLOWED) + 180, 1000, 5500))
+  say(`path ${tag}: ${JSON.stringify({ short, long })}`)
+  if (short.there < 0.95 || short.wide < 1.8 * scale) red(`PATH ${tag}: the short path is not a solid line of 2 px (${JSON.stringify(short)})`)
+  if (short.ink && !(short.ink[0] > 0.5 && short.ink[1] > 0.35 && short.ink[2] < 0.35)) red(`PATH ${tag}: a marginal short path is not yellow (${short.ink})`)
+  if (long.there < 0.4 || long.there > 0.8 || long.wide < 1.3 * scale) red(`PATH ${tag}: the long path is not a dashed line of 1.5 px (${JSON.stringify(long)})`)
+  // THE RINGS: there round a rare square in its ink, not round another, and not through the globe.
+  const at = (place) => p.evaluate(`__glow.ringed(${JSON.stringify(place)})`)
+  const [water, sliver, ordinary] = [await at(WATER.slice(1)), await at(SLIVER.slice(1)), await at(ORDINARY.slice(1))]
+  await go(1.95, [-33, 113])
+  const far = await at(null)
+  say(`rings ${tag}: ${JSON.stringify({ water, sliver, ordinary, far })}`)
+  if (water.water < 12 * scale || water.sliver > 0) red(`RING ${tag}: the water-only square has no violet ring (${JSON.stringify(water)})`)
+  if (sliver.sliver < 12 * scale || sliver.water > 0) red(`RING ${tag}: the rare square has no amber ring (${JSON.stringify(sliver)})`)
+  if (ordinary.water + ordinary.sliver > 0) red(`RING ${tag}: an ordinary square is ringed (${JSON.stringify(ordinary)})`)
+  if (far.sliver < 12 * scale || far.water > 0) red(`RING ${tag}: from the other side only the square there has a ring, and none shows through the globe (${JSON.stringify(far)})`)
+  // THE BLOOM AND THE COAST, with everything drawn, over the sunlit south-east.
+  await go(1.95, [20, -75])
+  const wake = async () => { const b = await p.evaluate(`(() => { const b = __globe.r.domElement.getBoundingClientRect(); return [b.left + 60, b.top + b.height * .8] })()`); for (const type of ['mousePressed', 'mouseReleased']) await p.call('Input.dispatchMouseEvent', { type, x: b[0], y: b[1], button: 'left', clickCount: 1 }); await sleep(2300) }
+  await wake()
+  const m = await p.evaluate(`__glow.marks(/^beam|^path-/)`)
+  const stands = async () => p.evaluate(`__glow.read(${JSON.stringify((await p.call('Page.captureScreenshot', { format: 'png' })).data)})`)
+  m.stands = await stands()
+  await shot(p, `marks-${tag}`)
+  await p.evaluate('__glow.mask(/^beam|^path-/, 0); 1'); await wake()
+  m.bare = await stands()
+  await p.evaluate('__glow.mask(/^beam|^path-/, 1); 1')
+  say(`marks ${tag}: ${JSON.stringify(m)}`)
+  if (m.covers < 500 || m.coast < 50) red(`MARKS ${tag}: there is nothing to judge (${JSON.stringify(m)})`)
+  if (m.hot > 0) red(`HOT ${tag}: ${m.hot} pixels of the marks are over the bloom's threshold (up to ${m.brightest})`)
+  if (m.stands < 0.95 * m.bare) red(`LINES ${tag}: beside the marks the coast stands out by ${m.stands}, and by ${m.bare} without them`)
+  // AGE: the same square, heard just now and then stale.
+  await go(1.2, ORDINARY.slice(1))
+  const fresh = await p.evaluate(`__glow.heardAt(${JSON.stringify(ORDINARY.slice(1))})`)
+  await p.evaluate(`__age('stale'); 1`)
+  await sleep(2500)
+  const old = await p.evaluate(`__glow.heardAt(${JSON.stringify(ORDINARY.slice(1))})`)
+  say(`age ${tag}: ${fresh} heard just now, ${old} stale (${(old / fresh).toFixed(2)})`)
+  if (!(fresh > 0.005) || old / fresh > 0.6 || old / fresh < 0.3) red(`AGE ${tag}: a square of stale stations has ${old} of light, and ${fresh} when they were fresh (about half)`)
+  // Close up, where a spot is a spark: the old one's is half as strong on the screen (only those in sight are in the page).
+  await go(0.4, [50.5, 7])
+  await until('the sparks', `document.querySelector('[style*="--spark"]')?.style.getPropertyValue('--spark') === '1.00'`)
+  await sleep(500)
+  const sparks = await p.evaluate(`[...document.querySelectorAll('.globe3d-spot')].map((e) => +getComputedStyle(e).opacity).sort()`)
+  say(`sparks ${tag}: one spot a minute old, one of forty minutes: ${sparks.reverse()}`)
+  if (sparks.join() !== '1,0.5') red(`SPARK ${tag}: the old spot's spark is not half as strong as the new one's (${sparks})`)
+  // FRAMES: with reduced motion the same heading, read every two seconds, draws nothing; and hidden, a new one does not either. The spots are
+  // asked for every 30 s and wake the globe, with these marks or without, so of two spans of 10 s the stiller one counts.
+  const still = Math.min(await frames(p, 10), await frames(p, 10))
+  const before = await p.evaluate(`Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')); localStorage.setItem('probe.az', '200'); __frames`)
+  await sleep(6000)
+  const hidden = await p.evaluate('__frames') - before
+  say(`frames of the marks ${tag}: ${still} in 10 s still, ${hidden} in 6 s hidden while the rotator turned`)
+  if (still > 0) red(`FRAMES ${tag}: the marks ask for ${still} frames in every 10 s, and nothing changes`)
+  if (hidden > 0) red(`FRAMES ${tag}: ${hidden} frames in a hidden window`)
+  await p.close()
+  code = was || code
+}
 const ONLY = process.env.GLOBEGLOW_ONLY
 const runs = (k) => ONLY == null || ONLY === String(k)
 /** Frames drawn over `secs` once everything that moves on a change has settled. */
@@ -313,11 +479,13 @@ try {
   }
   if (runs(7)) for (const [reduced, card] of [[false, 1], [true, 1], [false, 500]]) {
     const p = await open('shimmer', { reduced, card })
-    const n = await frames(p, 10)
-    say(`the aurora alone${reduced ? ', reduced motion' : ''}, a card that needs ${card} ms a frame: ${n} frames in 10 s`)
+    const clock = () => p.evaluate(`__glow.named(/^light:curtains$/)[0].material.uniforms.time.value`)
+    const from = await clock(), n = await frames(p, 10), moved = (await clock()) !== from
+    say(`the aurora alone${reduced ? ', reduced motion' : ''}, a card that needs ${card} ms a frame: ${n} frames in 10 s, the curtains ${moved ? 'moved' : 'stood still'}`)
     if (reduced ? n > 0 : n > RATE * 10 + 2) red(`FRAMES: ${n} frames in 10 s${reduced ? ' with reduced motion' : ''} (at most ${RATE} a second)`)
     if (card === 500 && n > 3) red(`FRAMES: ${n} frames in 10 s, and the card needs half a second for each`)
-    if (!reduced && card === 1 && n < 5) red(`FRAMES: the aurora does not move (${n} frames in 10 s)`)
+    if (!reduced && card === 1 && (n < 5 || !moved)) red(`FRAMES: the aurora does not move (${n} frames in 10 s)`)
+    if (reduced && moved) red('FRAMES: the aurora moves with reduced motion')
     await p.close()
   }
   if (runs(7)) {
@@ -325,6 +493,7 @@ try {
     say(`with an open band breathing too: ${await frames(p, 10)} frames in 10 s`)
     await p.close()
   }
+  for (const [k, scale] of [[8, 1], [9, 2]]) if (runs(k)) await marks(scale)
   if (!code) say(ONLY == null ? 'GREEN: no layer turns white, both are seen, and a still globe stays still' : `case ${ONLY} alone is green`)
 } catch (e) { console.error(`globeglow: could not be judged: ${e.stack ?? e}`); code = 2 }
 await app.stop()
