@@ -15820,10 +15820,10 @@ impl RadioLoop {
                     || (rig.has_control()
                         && !self.may_move_the_vfo(&eng, now)
                         && eng.split_change_needs_vfo_a(own_civ.is_some()))
-                    // …and the end of a satellite's uplink, and a bird's first one.
+                    // …and the end of a satellite's uplink, SPLIT pressed off, and a bird's first uplink.
                     || (rig.has_control()
                         && (rig.keyed || !self.may_move_the_vfo(&eng, now))
-                        && eng.sat_split_waits_for_a_key_up());
+                        && eng.split_change_waits_for_a_key_up());
                 eng.hold_split_changes(hold_split);
                 self.hold_split = hold_split;
                 self.split_write_pending = eng.split_request_pending();

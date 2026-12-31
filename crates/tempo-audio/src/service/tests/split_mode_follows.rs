@@ -1,6 +1,6 @@
 //! What VFO B is in when the radio is keyed in split. Nexus put VFO B in VFO A's mode at the SPLIT
-//! press and never again: after a press on LSB the radio received in LSB and transmitted in USB. The
-//! rig here is a rigctld in front of a radio that keeps a frequency and
+//! press and never again: after a press on LSB the radio received in LSB and transmitted in USB. And
+//! split off during an over. The rig here is a rigctld in front of a radio that keeps a frequency and
 //! a mode in each VFO, its split and its key, and notes what each key went out on; the loop is the
 //! real `RadioLoop::step`.
 use super::*;
@@ -197,6 +197,10 @@ impl Scene {
         self.press(|e| e.set_ptt(false));
         on
     }
+
+    fn split(&self) -> Option<f64> {
+        self.engine.lock().unwrap().split_tx_mhz()
+    }
 }
 
 type Press = fn(&mut Engine);
@@ -355,4 +359,82 @@ fn a_mode_vfo_a_refused_is_not_sent_to_vfo_b() {
     s.clear();
     s.mode(Some("LSB"));
     assert_eq!(s.wire(), ["M LSB -1", "F 14236000", "X LSB -1"]);
+}
+
+/// ⛔ SPLIT PRESSED OFF NEVER GOES INTO AN OVER: it moved the voice onto the receive frequency, in a
+/// pile-up onto the DX. Keyed at the radio's own microphone and in Nexus, on a radio that reads its
+/// transmit VFO while keyed and on one that does not.
+#[test]
+fn split_off_waits_for_the_end_of_the_over() {
+    let radios: [fn(&mut Radio); 2] = [|r| r.reads_tx = true, |_| {}];
+    for radio in radios {
+        for own_mic in [true, false] {
+            let mut s = Scene::in_split(radio);
+            s.air(own_mic, true);
+            s.clear();
+            s.press(|e| e.request_operator_split(None).unwrap());
+            assert_eq!(s.wire(), [""; 0], "nothing goes into the over");
+            assert_eq!(s.split(), Some(UP_5), "the screen shows what is sent on");
+            s.air(own_mic, false);
+            let unkey: &[&str] = if own_mic { &[] } else { &["T 0 (keyed)"] };
+            assert_eq!(s.wire(), [unkey, &["S 0 VFOA"]].concat());
+            assert_eq!(s.split(), None);
+            assert_eq!(s.key(), (DIAL, "USB".into()));
+        }
+    }
+}
+
+/// A radio that goes on answering "transmitting" keeps a SPLIT pressed off waiting. The way out is the
+/// one the message names: the frequency the radio is on, picked again.
+#[test]
+fn a_split_off_behind_a_ptt_read_stuck_at_keyed_goes_with_a_pick_of_the_dial() {
+    let mut s = Scene::in_split(|_| {});
+    s.air(true, true);
+    s.press(|e| e.request_operator_split(None).unwrap());
+    assert_eq!(s.wire(), [""; 0], "premise: it waits");
+    s.press(|e| e.set_frequency(14.236, "20m", "USB"));
+    assert!(s.wire().iter().any(|l| l.starts_with("S 0")));
+    assert_eq!(s.split(), None);
+}
+
+/// SPLIT pressed off and on again in one over: the split stands, and none goes off after it.
+#[test]
+fn split_off_and_on_again_during_an_over_leaves_the_split() {
+    let mut s = Scene::in_split(|_| {});
+    s.air(true, true);
+    s.press(|e| e.request_operator_split(None).unwrap());
+    s.press(|e| e.request_operator_split(Some(UP_5)).unwrap());
+    s.air(true, false);
+    let all = s.wire();
+    assert!(!all.iter().any(|l| l.starts_with("S 0")), "{all:?}");
+    assert_eq!(s.key(), (14_241_000, "USB".into()));
+}
+
+/// ⛔ NOTHING THAT ENDS AN OVER WAITS FOR THE SPLIT OFF: Stop TX (a high-SWR stop is that very call)
+/// and letting go of PTT unkey the radio in the same tick with one waiting as without, and the split
+/// goes off after.
+#[test]
+fn an_unkey_never_waits_for_a_split_off() {
+    let ends: [(&str, Press); 2] = [("Stop TX", |e| e.halt_tx()), ("PTT", |e| e.set_ptt(false))];
+    for (what, end) in ends {
+        let took = [false, true].map(|waiting| {
+            let mut s = Scene::in_split(|_| {});
+            s.air(false, true);
+            if waiting {
+                s.press(|e| e.request_operator_split(None).unwrap());
+            }
+            assert!(s.radio.lock().unwrap().keyed, "{what}: premise");
+            end(&mut s.engine.lock().unwrap());
+            let mut ticks = 0;
+            while s.radio.lock().unwrap().keyed {
+                s.run(1);
+                ticks += 1;
+                assert!(ticks < 50, "{what}: {:?}", s.wire());
+            }
+            s.run(20);
+            assert_eq!(s.radio.lock().unwrap().split, !waiting, "{what}");
+            ticks
+        });
+        assert_eq!(took[0], took[1], "{what}: ticks to the unkey");
+    }
 }
