@@ -846,7 +846,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   // window can ask for it. `freedvOn`: it is the mode now.
   const freedvNative = freedvPane === true && freedvActions ? (snap.freedvNative ?? null) : null
   const freedvOn = freedvNative?.selected === true
-  // Keyed by something that is not Nexus: what goes out is the radio's plain USB voice.
+  // Keyed by something that is not Nexus: what goes out is not RADEV2.
   const radioKeyed = snap.radio.rigKeyed === true && !snap.radio.txBusyReason && !snap.radio.transmitting
   const [freedvClosed, setFreedvClosed] = useFreedvPaneClosed()
   // The live S-meter (shared 100 ms poll, lock-free backend) is read by the scope itself (`liveSmeter`): held

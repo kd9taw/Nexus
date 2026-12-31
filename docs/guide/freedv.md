@@ -57,10 +57,10 @@ once, and one over lasts ten minutes at most.
 - **If RADEV2 or the microphone stops during an over,** the radio goes off the air within about 0.3
   seconds. A radio that answers very slowly can end an over too: press again.
 - **The radio's own microphone key, a foot switch at the radio and the radio's VOX are not Nexus's.**
-  They key the radio in RADEV2 too, and what goes out is plain USB voice. Nexus cannot stop them.
-  While one of them is on, the panel says **Your radio is sending plain USB voice, not RADEV2.** It
-  can say so only where the radio reports its PTT to Nexus over CAT; with one that does not, nothing
-  on the screen shows it.
+  They key the radio in RADEV2 too, and what goes out is not RADEV2: nothing, or plain voice, as the
+  radio is set up. Nexus cannot stop them. While one of them is on, the panel says **Your radio is
+  keyed, not by Nexus: this is not RADEV2.** It can say so only where the radio reports its PTT to
+  Nexus over CAT; with one that does not, nothing on the screen shows it.
 - **A split that is on goes off when you press RADEV2,** because the radio's transmit side is still in
   plain USB. If you want a split in RADEV2, put it on after you have pressed RADEV2.
 - **RADEV2 stays on** when you press a band button, change to your other radio, or go to CW or FT8 and

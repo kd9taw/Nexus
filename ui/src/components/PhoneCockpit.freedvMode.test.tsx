@@ -281,11 +281,11 @@ describe('the mode button, the tag and the scope', () => {
     expect(left.map((e) => e.textContent)).toEqual([])
   })
 
-  it('keyed at the radio, by nothing of Nexus’s, the pane says what goes out and the scope drops the signal; in Tune, in SSB and unkeyed it does not', () => {
-    const plain = 'Your radio is sending plain USB voice, not RADEV2.'
+  it('keyed at the radio, by nothing of Nexus’s, the pane says so and the scope drops the signal; in Tune, in SSB and unkeyed it does not', () => {
+    const notOurs = 'Your radio is keyed, not by Nexus: this is not RADEV2.'
     const said = (radio: Record<string, unknown>, native: Partial<FreedvNative> = {}) => {
       const { container } = render(<Live framed native={{ ...freedvStates(NOW())['call heard'], refusal: 'notYet', ...native }} radio={radio} />)
-      const out = [container.textContent!.includes(plain), (scope.freedv as { signalHz: number | null } | null)?.signalHz ?? null]
+      const out = [container.textContent!.includes(notOurs), (scope.freedv as { signalHz: number | null } | null)?.signalHz ?? null]
       cleanup()
       return out
     }

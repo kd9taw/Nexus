@@ -15572,7 +15572,7 @@ export const EN = {
   'phone.freedvNative.overEnded': "{{call}} finished.",
   'phone.freedvNative.overEnded.noCall': "The station finished.",
   'phone.freedvNative.transmitting': "Transmitting {{clock}}",
-  'phone.freedvNative.radioKeyed': "Your radio is sending plain USB voice, not RADEV2.",
+  'phone.freedvNative.radioKeyed': "Your radio is keyed, not by Nexus: this is not RADEV2.",
   'phone.freedvNative.restarting': "RADEV2 stopped. Starting again in {{secs}} s (try {{attempt}} of 3).",
   'phone.freedvNative.restarting.more': "No RADEV2 receive or transmit until it is back.",
   'phone.freedvNative.gaveUp': "RADEV2 did not come back after 3 tries and stays off.",
@@ -16298,7 +16298,7 @@ export const EN = {
   'shell.lane.pcMic.gateDown':
     'transmit stopped being allowed during the over (TX off, outside your license, a tune, leaving Phone, or another radio, microphone or audio route), so Nexus unkeyed the radio.',
   'shell.lane.pcMic.interrupted':
-    'the radio was unkeyed or taken over during the over (a radio switch, a CAT hold, or an unkey from elsewhere), so Nexus ended it. Press PTT again.',
+    'the radio was unkeyed or taken over during the over (a radio switch, a CAT hold, RADEV2 stopping, or an unkey from elsewhere), so Nexus ended it. Press PTT again.',
   'shell.lane.pcMic.keyRefused':
     'the radio did not accept the key, so nothing was sent.',
   'shell.lane.pcMic.txAudio':

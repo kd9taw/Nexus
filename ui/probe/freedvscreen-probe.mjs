@@ -268,7 +268,7 @@ try {
     await pool(LOCALES.flatMap((locale) => ['normal', 'larger'].map((text) => async () => {
       const p = await open(FLOOR, { freedv: native('call heard'), radio: { rigKeyed: true }, locale, text })
       const m = await app.settle(p, PANE)
-      check(m && /USB/.test(m.said) && /RADEV2/.test(m.said) && m.status && m.cut.length === 0 && m.over.length === 0 && !m.wide && !/CUT/.test(m.title), `${locale} text ${text}: ${m?.said} (title's rest ${m?.title})`, JSON.stringify(m))
+      check(m && /Nexus/.test(m.said) && /RADEV2/.test(m.said) && m.status && m.cut.length === 0 && m.over.length === 0 && !m.wide && !/CUT/.test(m.title), `${locale} text ${text}: ${m?.said} (title's rest ${m?.title})`, JSON.stringify(m))
       check(await p.evaluate(STOP), `${locale} text ${text}: Stop TX is topmost and live`)
       await p.close()
     })), 3)

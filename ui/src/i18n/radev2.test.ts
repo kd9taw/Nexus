@@ -31,8 +31,13 @@ it('says in no language that RADEV2 only receives, and names the computer microp
   }
 })
 
-it('says in nine languages that the radio sends USB voice and not RADEV2', () => {
+it('says in nine languages that the radio is keyed by something else than Nexus, and names no mode it may not be in', () => {
   const all = [EN, DE, ES, FR, IT, JA, RU, ZH, ZH_HANT].map((c) => (c as Record<string, unknown>)['phone.freedvNative.radioKeyed'])
-  for (const words of all) for (const name of ['RADEV2', 'USB']) expect(words).toContain(name)
+  for (const words of all) for (const name of ['RADEV2', 'Nexus']) expect(words).toContain(name)
+  for (const words of all) expect(words).not.toContain('USB')
   expect(new Set(all).size).toBe(9)
+})
+
+it('an over that ended because RADEV2 stopped finds its reason in nine languages', () => {
+  for (const c of [EN, DE, ES, FR, IT, JA, RU, ZH, ZH_HANT]) expect((c as Record<string, unknown>)['shell.lane.pcMic.interrupted']).toContain('RADEV2')
 })

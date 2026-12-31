@@ -125,7 +125,7 @@ describe('each state says its sentence, with at most one button', () => {
     expect((screen.getByRole('button', { name: 'Center' }) as HTMLButtonElement).disabled).toBe(true)
   })
 
-  it('keyed at the radio, the line says that plain USB voice goes out, over whatever was heard; a fault of FreeDV keeps its own line', () => {
+  it('keyed at the radio, the line says that it is not Nexus and not RADEV2, over whatever was heard; a fault of FreeDV keeps its own line', () => {
     const said = (name: string, radioKeyed: boolean) => {
       draw(STATES[name], { radioKeyed })
       const line = status()
@@ -133,8 +133,8 @@ describe('each state says its sentence, with at most one button', () => {
       return line
     }
     for (const name of ['listening', 'in sync', 'call heard', 'squelched', 'over ended', 'speaker off', 'not answering', 'refused: not yet']) {
-      expect(said(name, true), name).toBe('Your radio is sending plain USB voice, not RADEV2.')
-      expect(said(name, false), name).not.toContain('plain USB voice')
+      expect(said(name, true), name).toBe('Your radio is keyed, not by Nexus: this is not RADEV2.')
+      expect(said(name, false), name).not.toContain('not by Nexus')
     }
     for (const name of ['starting', 'helper stopped', 'given up', 'not in this build', 'transmitting']) expect(said(name, true), name).toBe(said(name, false))
   })

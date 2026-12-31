@@ -50,7 +50,7 @@ export type FreedvStatusKind = 'absent' | 'gaveUp' | 'restarting' | 'starting' |
 /** The one state the status line says. The helper's own state wins: with it down nothing else is true. One that has
  *  gone quiet has no sync and no call, whatever its last status said; an over still says it is on the air.
  *  `radioKeyed`: the radio reports its PTT on and Nexus holds no key (the radio's own microphone key, foot switch or
- *  VOX), so plain USB voice goes out. */
+ *  VOX), so what goes out is not RADEV2. */
 export function freedvStatus(n: FreedvNative, nowUnix: number, radioKeyed: boolean): FreedvStatusKind {
   if (n.helper === 'absent' || n.helper === 'gaveUp' || n.helper === 'restarting') return n.helper
   if (n.helper !== 'ready' && n.helper !== 'notAnswering') return 'starting'
