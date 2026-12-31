@@ -7927,11 +7927,16 @@ fn only_an_ic746pro_on_hamlib_is_sent_the_data_flag() {
     ];
     let lines = |t: &Transport| {
         let peer = retuning_peer(FT8_DIAL, "USB", |line, _| {
-            (!matches!(line, "f" | "m")).then(|| match line.starts_with("+\\send_raw") {
-                true => {
-                    "send_raw:\nSend raw answer: 0xfe 0xfe 0xe0 0x66 0xfb 0xfd\nRPRT 0\n".into()
+            // The radio answers from the address it was asked at.
+            let asked = line.strip_prefix("+\\send_raw 14 xfe:xfe:x");
+            (!matches!(line, "f" | "m")).then(|| match asked {
+                Some(to) => {
+                    let addr = &to[..2];
+                    format!(
+                        "send_raw:\nSend raw answer: 0xfe 0xfe 0xe0 0x{addr} 0xfb 0xfd\nRPRT 0\n"
+                    )
                 }
-                false => "RPRT 0\n".to_string(),
+                None => "RPRT 0\n".to_string(),
             })
         });
         let mut rig = Rig::rigctld(&peer.address);
