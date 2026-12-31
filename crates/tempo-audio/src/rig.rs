@@ -5000,8 +5000,11 @@ impl Rig {
     /// Why Hamlib refused a CW word with [`morse_refused_unsent`]. Asks the keyer speed, which
     /// Hamlib never answers from memory: a number means it still reads the radio's own answers, so
     /// the mode it names is the radio's. Refused (`RPRT -9`, `-8`), it is reading one question's
-    /// answer as another's. On a PTT's deadline, not a slow link's read window.
+    /// answer as another's. Hamlib cannot tell a late answer about another level (`14 xx`) from the
+    /// speed's, so the signal strength (`15 02`) is asked for first and its answer thrown away: one
+    /// that comes late then is no such level. On a PTT's deadline, not a slow link's read window.
     pub fn why_morse_refused(&mut self) -> MorseRefusal {
+        let _ = self.command_with_deadline("l STRENGTH\n", Some(PTT_DEADLINE_MS));
         match self.command_with_deadline("l KEYSPD\n", Some(PTT_DEADLINE_MS)) {
             Ok(reply) if matches!(rprt_code(&reply), Some(-9 | -8)) => MorseRefusal::OutOfStep,
             Ok(reply) if rprt_code(&reply).is_none() => match self.read_mode_passband().0 {

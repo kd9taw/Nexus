@@ -8713,9 +8713,14 @@ impl RadioLoop {
     /// that CAT is not carrying: the radio's VOX or a serial line can be keying them over a silent
     /// link. The retry waits for the end of it. Returning before the port watch leaves a port's
     /// return unconsumed, to fire on the tick after.
+    ///
+    /// ⛔ OUT OF STEP, ONLY A KEY THE RADIO REPORTS (`rig_keyed`) IS WAITED FOR, not one guessed from
+    /// the frequency: that guess ends on a clean "PTT off", which a Hamlib out of step may not give
+    /// for many seconds. The guess stands, and goes on holding dial and split writes back from a
+    /// radio that may be sending, until the new link reads the radio.
     fn cat_rebuild_due(&mut self, want: &Transport, now: f64, rig_has_control: bool) -> bool {
         if (self.cat_ok != Some(false) && !self.cat_out_of_step)
-            || self.operator_keyed()
+            || (self.operator_keyed() && (self.rig_keyed || !self.cat_out_of_step))
             || self.cat_hold_active
             || self.tx_until_ms.is_some()
             || self.tuning_keyed
@@ -16404,7 +16409,7 @@ impl RadioLoop {
                 let (ok, detail, refused) = (probe.ok, probe.detail, probe.refused);
                 self.cat_open_refusal = refused.then(|| detail.clone());
                 let detail = if suspect_rebuild && !daemon_died && !linkless {
-                    format!("the CAT link stayed silent — the port was reopened. {detail}")
+                    format!("the CAT link stayed silent or answered late — the port was reopened. {detail}")
                         .trim_end()
                         .to_string()
                 } else {

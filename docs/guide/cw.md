@@ -440,9 +440,9 @@ leaving you guessing:
   WinKeyer or Soundcard. "The radio's answers came late" means the link to the radio
   held an answer up for more than a second, as a radio shared over a network can: the
   rest of the message is dropped, Nexus connects CAT again, and you send it again
-  after a few seconds. If it keeps happening with an Icom, set the radio to **Native
-  Icom CI-V** in Settings ▸ Radio ▸ Rig & CAT. "The radio is in USB, not in CW" means
-  just that: set the radio to CW.
+  after a few seconds. If it keeps happening with an Icom, turn on **Native Icom CI-V
+  (early access)** (Settings ▸ Radio ▸ More radio settings ▸ Advanced). "The radio is in
+  USB, not in CW" means just that: set the radio to CW.
 - **Serial** — the operating system's own error on the port, verbatim, with the
   reminder that CAT or another program may be holding it.
 - **Soundcard** — "the rig didn't accept PTT". Audio-routing faults cannot be

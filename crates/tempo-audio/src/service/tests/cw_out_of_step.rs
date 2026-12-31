@@ -210,3 +210,152 @@ fn another_radio_is_not_restarted_for_the_last_one() {
     s.state.reset_for_handoff();
     assert!(!s.state.cat_out_of_step);
 }
+
+/// "TEST DE KD9TAW" in split (receive 7.030, transmit 7.032) on a radio that reports its transmit
+/// frequency from the first word on, as an Icom does while it sends, and answers `t` with `ptt`.
+fn split_scene(ptt: &Arc<Mutex<&'static str>>) -> Scene {
+    let mut s = scene(BEHIND, true);
+    let (sending, ptt) = (std::sync::atomic::AtomicBool::new(false), Arc::clone(ptt));
+    let (addr, log) = logging_rigctld(move |l| {
+        use std::sync::atomic::Ordering::Relaxed;
+        if l.starts_with("b ") {
+            sending.store(true, Relaxed);
+            return (l != "b TEST").then(|| BEHIND.0.to_string());
+        }
+        match l {
+            "l KEYSPD" => Some(BEHIND.1.to_string()),
+            "f" if sending.load(Relaxed) => Some("7032000\n".to_string()),
+            "t" => Some(ptt.lock().unwrap().to_string()),
+            _ => None,
+        }
+    });
+    (s.rig, s.log) = (Rig::rigctld(&addr), log);
+    let mut e = s.engine.lock().unwrap();
+    e.request_operator_split(Some(7.032)).unwrap();
+    drop(e);
+    s
+}
+
+/// Ticks until the second word is refused; the time of the next tick.
+fn until_refused(s: &mut Scene) -> f64 {
+    let mut t = 100.0;
+    while keyed(&s.log).len() < 2 {
+        s.tick(t);
+        t += 20.0;
+        assert!(t < 60_000.0, "premise: the second word is asked for");
+    }
+    assert!(s.state.cat_out_of_step, "premise: Hamlib is out of step");
+    t
+}
+
+fn guessed_keyed(s: &Scene) -> bool {
+    s.engine.lock().unwrap().split_inferred_keyed()
+}
+
+/// ⛔ With SPLIT on, the key guessed from the transmit frequency does not hold the restart: a Hamlib
+/// out of step may never give the clean "PTT off" that ends the guess.
+#[test]
+fn a_key_guessed_from_the_split_does_not_hold_the_restart() {
+    let mut s = split_scene(&Arc::new(Mutex::new("RPRT -9\n")));
+    let t = until_refused(&mut s);
+    // Read once more, as the dial poll does while Hamlib is out of step.
+    s.engine.lock().unwrap().observe_rig_freq(7_032_000);
+    assert!(guessed_keyed(&s), "premise: taken as keyed");
+    s.run(t, t + 100.0);
+    assert_eq!(s.opens, 1);
+    s.engine.lock().unwrap().send_cw("73 TU");
+    s.run(t + 6_000.0, t + 16_000.0);
+    assert_eq!(keyed(&s.fresh.1), ["b 73", "b TU"]);
+    assert_eq!(s.opens, 1);
+}
+
+/// ⛔ …but a key the radio itself reports does, for as long as it reports it.
+#[test]
+fn a_key_the_radio_reports_holds_the_restart_in_split() {
+    let ptt = Arc::new(Mutex::new("RPRT -9\n"));
+    let mut s = split_scene(&ptt);
+    let t = until_refused(&mut s);
+    *ptt.lock().unwrap() = "1\n";
+    s.state.rig_keyed = true;
+    s.engine.lock().unwrap().observe_rig_ptt(true);
+    s.run(t, t + 5_000.0);
+    assert_eq!(s.opens, 0, "the radio says it is transmitting");
+    *ptt.lock().unwrap() = "0\n";
+    s.run(t + 5_000.0, t + 7_000.0);
+    assert_eq!(s.opens, 1);
+}
+
+/// ⛔ …and so does every key of Nexus's, and the radio's own, with the guess standing beside it.
+#[test]
+fn every_real_key_holds_the_restart_beside_a_guessed_one() {
+    for what in ["mic", "tune", "ptt", "over", "word"] {
+        let mut s = scene(BEHIND, true);
+        let now = until_refused(&mut s) + 60_000.0;
+        let want = s.state.applied.clone();
+        let mut set = |on: bool| {
+            match what {
+                "mic" => s.state.rig_keyed = on,
+                "tune" => s.state.tuning_keyed = on,
+                "ptt" => s.state.manual_ptt_applied = on,
+                "over" => s.state.tx_until_ms = on.then_some(1e9),
+                _ => s.state.cw_keying_until = if on { 1e9 } else { 0.0 },
+            }
+            s.state.split_inferred_keyed = true;
+            s.state.sat_inferred_keyed = true;
+            s.state.cat_rebuild_due(&want, now, true)
+        };
+        assert!(!set(true), "{what}");
+        assert!(set(false), "{what}");
+    }
+}
+
+/// ⛔ The guess still holds back what it held back before: a transmit frequency picked while the last
+/// word sounds is not written to the radio sending in split, and goes out once CAT is back.
+#[test]
+fn a_split_picked_under_the_word_on_the_air_waits_for_the_restart() {
+    let mut s = split_scene(&Arc::new(Mutex::new("RPRT -9\n")));
+    s.run(100.0, 400.0);
+    let ends = s.state.cw_keying_until;
+    assert!(ends > 1_000.0, "premise: TEST is on the air");
+    // A second message's word is refused while the first word still sounds.
+    s.state.cw_busy_until = 0.0;
+    s.tick(400.0);
+    assert!(s.state.cat_out_of_step, "premise: Hamlib is out of step");
+    s.engine.lock().unwrap().observe_rig_freq(7_032_000);
+    s.run(420.0, 480.0);
+    let before = lines_since(&s.log, 0).len();
+    let picked = s.engine.lock().unwrap().request_operator_split(Some(7.033));
+    picked.unwrap();
+    s.run(480.0, ends - 20.0);
+    let writes = |log: &Mutex<Vec<String>>, from: usize| {
+        let mut lines = lines_since(log, from);
+        lines.retain(|l| ["F ", "S ", "I ", "M "].iter().any(|w| l.starts_with(w)));
+        lines
+    };
+    assert_eq!((writes(&s.log, before), s.opens), (vec![], 0));
+    s.run(ends, ends + 3_000.0);
+    assert_eq!(s.opens, 1);
+    let after = writes(&s.fresh.1, 0);
+    assert!(after.contains(&"I 7033000".to_string()), "{after:?}");
+}
+
+/// ⛔ Hamlib takes the late answer to another level for the keyer speed, and then named a mode the
+/// radio is not in. Asked for the signal strength first, it is found out.
+#[test]
+fn a_late_answer_of_another_level_names_no_wrong_mode() {
+    let mut s = scene(BEHIND, true);
+    let last = Mutex::new(String::new());
+    let (addr, log) = logging_rigctld(move |l| {
+        let before = std::mem::replace(&mut *last.lock().unwrap(), l.to_string());
+        match l {
+            l if l.starts_with("b ") && l != "b TEST" => Some(BEHIND.0.to_string()),
+            "l KEYSPD" if before == "l STRENGTH" => Some(BEHIND.1.to_string()),
+            "l KEYSPD" => Some("27\n".to_string()),
+            "m" => Some("PKTLSB\n2400\n".to_string()),
+            _ => None,
+        }
+    });
+    (s.rig, s.log) = (Rig::rigctld(&addr), log);
+    s.run(100.0, 20_000.0);
+    assert_eq!((s.said(), s.opens), (CW_ANSWERS_LATE.to_string(), 1));
+}
