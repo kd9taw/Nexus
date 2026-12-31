@@ -93,10 +93,15 @@ impl Engine {
     /// is put in the dial's mode, DATA. The uplink of a satellite that Nexus steers stays with the pass.
     ///
     /// Not [`Engine::request_split`]: it forgets that the radio is keyed at its own microphone, and the
-    /// split off would go into that over. The radio loop sends this one when the radio has stopped.
+    /// split off would go into that over. The radio loop sends this one when the radio has stopped, but
+    /// only where the radio's dial reads the transmit frequency while it transmits. From a radio that
+    /// shows its key only when asked for its PTT, with the dial still on the receive frequency, the split
+    /// off goes into that over all the same, as SPLIT off, a typed dial and a change to FT8 do.
     fn end_split_for_radev2(&mut self) {
         let split = self.held_split().unwrap_or(self.split_tx_mhz);
-        if split.is_none() || self.split_uplink_steered() {
+        // One set at the radio, where Nexus reads it.
+        let read = matches!(self.observed_split, Some((true, ..))) && !self.observed_on_memory;
+        if (split.is_none() && !read) || self.split_uplink_steered() {
             return;
         }
         self.void_split_before_retune();
@@ -255,6 +260,7 @@ impl Engine {
 mod tests {
     use super::*;
     use crate::engine::freedv_key_tests::radev2_word;
+    use crate::engine::{RetuneDropped, TxFreqVerdict};
     use crate::freedv_native::{FreedvHelper, FreedvNativeDto};
     use crate::settings::{LicenseClass, Settings};
 
@@ -806,5 +812,89 @@ mod tests {
         assert!(up.is_some(), "or this proves nothing");
         e.select_freedv(true);
         assert_eq!(e.split_tx_mhz(), up);
+    }
+
+    /// Phone on 14.236, split 5 kHz up, which the radio has acknowledged.
+    fn in_split() -> Engine {
+        let mut e = on_phone(14.236, "20m");
+        e.take_immediate_retune();
+        e.request_operator_split(Some(14.241)).unwrap();
+        e.take_split_request();
+        e.rig_split_applied(14_241_000);
+        assert_eq!(e.tx_freq_verdict(), TxFreqVerdict::Split(14.241), "premise");
+        e
+    }
+
+    /// Nothing is left of the split the pick ends: not for the license, not a press that waits, not
+    /// for a retune that is dropped, and not which way round it was.
+    #[test]
+    fn nothing_of_a_split_outlives_the_pick() {
+        // Judged on the dial at once.
+        let mut e = in_split();
+        e.select_freedv(true);
+        assert_eq!(e.tx_freq_verdict(), TxFreqVerdict::Simplex(14.236));
+
+        // Waiting for the end of an over: put on for the first time, or changed.
+        for mut e in [on_phone(14.236, "20m"), in_split()] {
+            e.hold_split_changes(true);
+            e.request_operator_split(Some(14.246)).unwrap();
+            e.select_freedv(true);
+            e.hold_split_changes(false);
+            assert_eq!(e.take_split_request(), Some(None));
+            assert_eq!(e.split_tx_mhz(), None);
+        }
+
+        // Pressed, and not yet with the loop, which would check it with the radio and put back what
+        // was before it.
+        let mut e = in_split();
+        e.request_operator_split(Some(14.246)).unwrap();
+        assert!(e.split_press_waiting(), "premise");
+        e.select_freedv(true);
+        assert!(!e.split_press_waiting());
+
+        // The pick's own retune is dropped, because the radio is on another receiver, and RADEV2 stays:
+        // the split does not come back.
+        let mut e = in_split();
+        e.select_freedv(true);
+        e.drop_retune_for_receiver(14_236_000, true, Some(RetuneDropped::ReceiverMoved));
+        assert!(e.freedv_native.selected(), "premise");
+        assert_eq!(e.split_tx_mhz(), None);
+        assert_eq!(e.take_split_request(), Some(None));
+
+        // The radio received on VFO B and transmitted on A. The next split is the ordinary way round.
+        let mut e = in_split();
+        e.observe_rig_freq_after_vfo_select(14_241_000, true);
+        assert!(!e.split_receives_on_vfo_a(), "premise");
+        e.select_freedv(true);
+        e.request_operator_split(Some(14.246)).unwrap();
+        assert!(e.split_receives_on_vfo_a());
+    }
+
+    /// A split set at the radio ends with the pick too, where Nexus reads it. A radio on a memory
+    /// channel names that as its transmit side, split or not: none to end.
+    #[test]
+    fn a_split_read_from_the_radio_ends_with_the_pick() {
+        type Read = fn(&mut Engine);
+        let reads: [(&str, Read, Option<Option<f64>>); 4] = [
+            (
+                "on",
+                |e| e.observe_rig_split(true, Some(14_241_000)),
+                Some(None),
+            ),
+            (
+                "on, where unknown",
+                |e| e.observe_rig_split(true, None),
+                Some(None),
+            ),
+            ("off", |e| e.observe_rig_split(false, None), None),
+            ("a memory", |e| e.observe_rig_on_memory(), None),
+        ];
+        for (what, read, sent) in reads {
+            let mut e = on_phone(14.236, "20m");
+            e.take_split_request();
+            read(&mut e);
+            e.select_freedv(true);
+            assert_eq!(e.take_split_request(), sent, "{what}");
+        }
     }
 }

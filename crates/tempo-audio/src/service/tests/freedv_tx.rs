@@ -391,6 +391,8 @@ fn an_output_that_will_not_open_keys_nothing() {
 struct Panel {
     mode: String,
     keyed_in: Vec<String>,
+    /// SPLIT put on at the radio: it transmits on VFO B, 14.241 in USB.
+    split: bool,
     /// How long the radio takes to answer one question, in ms on the scene's clock: Hamlib asks an
     /// FTDX10 three for a mode, two for a dial, one after a key and one for a meter.
     answer: u64,
@@ -419,6 +421,7 @@ fn rigctld_with_a_panel(tick: Arc<AtomicU64>) -> (String, Wire, Arc<Mutex<Panel>
     let panel = Arc::new(Mutex::new(Panel {
         mode: "USB".into(),
         keyed_in: vec![],
+        split: false,
         answer: 0,
         meters: 0,
         odd: None,
@@ -439,6 +442,12 @@ fn rigctld_with_a_panel(tick: Arc<AtomicU64>) -> (String, Wire, Arc<Mutex<Panel>
                     "f" => "14236000\n".into(),
                     "m" => format!("{}\n2400\n", radio.mode),
                     "t" => "0\n".into(),
+                    "s" if radio.split => "1\nVFOB\n".into(),
+                    "i" if radio.split => "14241000\n".into(),
+                    "S" => {
+                        radio.split = word == "1";
+                        "RPRT 0\n".into()
+                    }
                     word_of @ ("F" | "M") => {
                         let asks = if word_of == "M" { 3 } else { 2 };
                         radio.takes(asks * radio.answer);
@@ -448,7 +457,10 @@ fn rigctld_with_a_panel(tick: Arc<AtomicU64>) -> (String, Wire, Arc<Mutex<Panel>
                         "RPRT 0\n".into()
                     }
                     "T" if word != "0" => {
-                        let mode = radio.mode.clone();
+                        let mode = match radio.split {
+                            true => "USB on VFO B".to_string(),
+                            false => radio.mode.clone(),
+                        };
                         radio.keyed_in.push(mode);
                         let at = radio.now();
                         radio.on.get_or_insert(at);
@@ -840,6 +852,30 @@ fn picking_radev2_lets_go_of_a_held_split() {
     assert!(line("S 0").is_some_and(|off| off < key), "{set:?}");
     assert!(line("M PKTUSB").is_some_and(|m| m < key), "{set:?}");
     assert!(line("S 1").is_none() && line("X ").is_none(), "{set:?}");
+    assert!(at(&s.backend.played, level(AIR)) > 200.0, "on the air");
+}
+
+/// ⛔ The same for a split put on with the radio's own key, where Nexus reads it ("Follow the radio's
+/// split"): the license allowed the key, and the radio sent its own microphone on VFO B.
+#[test]
+fn picking_radev2_lets_go_of_a_split_put_on_at_the_radio() {
+    let (mut s, panel) = Scene::with_a_panel(false);
+    s.eng(|e| {
+        let mut set = e.settings().clone();
+        set.split_detect_enabled = true;
+        e.apply_settings(set);
+    });
+    s.state.split_detect = Some(crate::baud_ladder::SplitDetect::Native);
+    panel.lock().unwrap().split = true;
+    s.ticks(600);
+    let read = s.eng(|e| (e.tx_freq_verdict(), e.split_tx_mhz()));
+    let split = tempo_app::engine::TxFreqVerdict::Split(14.241);
+    assert_eq!(read, (split, None), "premise");
+    s.eng(|e| e.select_freedv(true));
+    s.ticks(200);
+    s.eng(|e| e.set_ptt(true));
+    s.ticks(60);
+    assert_eq!(panel.lock().unwrap().keyed_in, ["PKTUSB"]);
     assert!(at(&s.backend.played, level(AIR)) > 200.0, "on the air");
 }
 

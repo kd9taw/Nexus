@@ -61,8 +61,9 @@ once, and one over lasts ten minutes at most.
   radio is set up. Nexus cannot stop them. While one of them is on, the panel says **Your radio is
   keyed, not by Nexus: this is not RADEV2.** It can say so only where the radio reports its PTT to
   Nexus over CAT; with one that does not, nothing on the screen shows it.
-- **A split that is on goes off when you press RADEV2,** because the radio's transmit side is still in
-  plain USB. If you want a split in RADEV2, put it on after you have pressed RADEV2.
+- **No split goes with you into RADEV2,** because the radio's transmit side would still be in plain
+  USB. A split put on in Nexus goes off. Turn off one you set at the radio yourself. If you want a split
+  in RADEV2, put it on after you have pressed RADEV2.
 - **RADEV2 stays on** when you press a band button, change to your other radio, or go to CW or FT8 and
   come back to Phone. It ends when you press another mode button, click a phone spot, or tune to a
   repeater, an FM channel or an SSTV channel.
