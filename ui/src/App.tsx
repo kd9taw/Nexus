@@ -104,7 +104,7 @@ import { layoutLockReason } from './shell/LayoutSwitch'
 import { COCKPITS } from './shell/screenChrome'
 import { useLayoutOffer } from './useLayoutOffer'
 import { lotwSetUp } from './features/lotwSetUp'
-import { handLogMode, useLogbookColumns } from './features/logbookHost'
+import { handLogFreqMhz, handLogMode, useLogbookColumns } from './features/logbookHost'
 import { popOutScreen } from './features/popOutScreens'
 import { useBelowFloorHint } from './useBelowFloorHint'
 import { useViewport, useViewportClass, viewportAtLeast } from './useViewport'
@@ -4343,7 +4343,12 @@ function App() {
         </div>
       )
       break
-    case 'logbook':
+    case 'logbook': {
+      // Seed manual entries from the mode the operator was ACTUALLY running (`handLogMode`): in Phone the one
+      // Nexus has the radio in, and before any section the mode a repeater, a bird or APRS holds it in.
+      // The saved one stands in only for a station that does not say it. A channel picked on the SSTV screen
+      // enters Phone at the station and no section here, so the station's Phone comes before this window's last.
+      const logMode = handLogMode(snap.radio.operatingMode === 'phone' ? 'phone' : lastOpModeRef.current, snap.radio.phoneMode || settings?.phoneMode, snap.link.tier, snap.radio.heldLogMode)
       workspace = (
         <main className="layout single">
           <Logbook
@@ -4360,16 +4365,13 @@ function App() {
             {...logbookColumns}
             onPopOut={() => void openPanelWindow('logbook')}
             defaultBand={snap.radio.band}
-            defaultFreqMhz={snap.radio.dialMhz}
-            // Seed manual entries from the mode the operator was ACTUALLY running (`handLogMode`): in Phone the one
-            // Nexus has the radio in, and before any section the mode a repeater, a bird or APRS holds it in.
-            // The saved one stands in only for a station that does not say it. A channel picked on the SSTV screen
-            // enters Phone at the station and no section here, so the station's Phone comes before this window's last.
-            defaultMode={handLogMode(snap.radio.operatingMode === 'phone' ? 'phone' : lastOpModeRef.current, snap.radio.phoneMode || settings?.phoneMode, snap.link.tier, snap.radio.heldLogMode)}
+            defaultFreqMhz={handLogFreqMhz(snap.radio, logMode)}
+            defaultMode={logMode}
           />
         </main>
       )
       break
+    }
     case 'needed':
       // THE NEEDED SECTION'S BOARD (features/sections): its table first, the detail column and the map beside it as
       // the frame's width allows. The table is the Needed board as before, drawn by its host.

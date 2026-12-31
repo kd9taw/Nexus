@@ -126,6 +126,21 @@ describe('the Logbook’s window', () => {
     expect(seeded()).toEqual(['40m', '7.0250', 'CW'])
   })
 
+  // The sums are the RTTY screen's log line's (RttyCockpit.log.test.tsx): the dial and the mark's distance from it.
+  it.each([
+    ['AFSK on LSB', { operatingMode: 'rtty', dialMhz: 14.085125, rttyMarkOffsetHz: -2125 }, '14.0830', 'RTTY'],
+    ['AFSK on USB', { operatingMode: 'rtty', dialMhz: 14.080705, rttyMarkOffsetHz: 2295 }, '14.0830', 'RTTY'],
+    ['true FSK', { operatingMode: 'rtty', dialMhz: 14.083, rttyMarkOffsetHz: 0 }, '14.0830', 'RTTY'],
+    ['an older station', { operatingMode: 'rtty', dialMhz: 14.085125 }, '14.0851', 'RTTY'],
+    ['RTTY’s screen, the radio held in FM by a repeater', { operatingMode: 'rtty', band: '2m', dialMhz: 146.94, heldLogMode: 'fm', rttyMarkOffsetHz: -2125 }, '146.9400', 'FM'],
+    ['PSK', { operatingMode: 'keyboard', dialMhz: 14.07 }, '14.0700', 'PSK31'],
+  ])('starts on the frequency the contact is logged on, on RTTY the mark: %s', async (_how, over, freq, mode) => {
+    await open()
+    await radio(over)
+    pressForm('logbook.form.open')
+    expect(seeded().slice(1)).toEqual([freq, mode])
+  })
+
   it('never over a contact being typed: closed and opened again, it is as it was left', async () => {
     await open()
     pressForm('logbook.form.open')
@@ -273,6 +288,16 @@ describe('Log QSO left open, a new contact', () => {
     await edit()
     await radio(CW40)
     expect(seeded()).toEqual(['20m', '14.0740', 'FT8'])
+  })
+
+  it('nor on RTTY: it is saved on its own frequency, not on the mark', async () => {
+    await open()
+    await edit()
+    await radio({ operatingMode: 'rtty', dialMhz: 14.085125, rttyMarkOffsetHz: -2125 })
+    expect(seeded()).toEqual(['20m', '14.0740', 'FT8'])
+    fireEvent.submit(document.querySelector('.logbook-form')!)
+    await settle()
+    expect(JSON.stringify(vi.mocked(api.editQsoById).mock.calls)).not.toContain('14.083')
   })
 
   it('nor while its call is cleared to be typed again', async () => {
