@@ -268,6 +268,7 @@ interface Props {
     call: string
     band: string
     mode: string | null
+    skimmed?: string | null
     freqMhz: number | null
     program?: string
     reference?: string
@@ -4134,6 +4135,7 @@ export function MapView({
         call: hit.sp.call,
         band: hit.sp.band,
         mode: hit.sp.mode ?? null,
+        skimmed: hit.sp.skimmed,
         freqMhz: hit.sp.freqMhz ?? null,
       })
     } else if (hit.kind === 'dxped') {

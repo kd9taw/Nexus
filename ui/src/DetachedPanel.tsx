@@ -130,7 +130,7 @@ import { Waterfall } from './components/Waterfall'
 import { OffsetFields } from './features/widgets/ft/RadioLine'
 import { FT_PALETTE_SCOPE } from './waterfallPalette'
 import { StationList } from './components/StationList'
-import { visibleNeeds, boardNeeds, modeClassOf, workTarget, alertsByCall, activityTypeByCall, topNeedByCall, ownScreen, workTier, pskSubmode, WORK_SECTION, spotNeed, type OwnScreen } from './features/needs'
+import { visibleNeeds, boardNeeds, modeClassOf, workTarget, alertsByCall, activityTypeByCall, topNeedByCall, ownScreen, workTier, pskSubmode, WORK_SECTION, spotMode, spotNeed, worksSkimmed, type OwnScreen } from './features/needs'
 import { OPERATE_PANELS, usePanelLayout } from './features/panelState'
 import { useCommitSlices } from './features/selfFed/sliceStore'
 import { ftSlicesFrom, stageFtSlices } from './features/selfFed/ft'
@@ -161,6 +161,8 @@ type SpotTarget = {
   call: string
   band: string
   mode: string | null
+  /** The skimmer's own mode word, which the click goes by where it names a screen (`spotMode`). */
+  skimmed?: string | null
   freqMhz: number | null
   program?: string
   reference?: string
@@ -543,6 +545,12 @@ function DetachedPanelBody({ panel }: { panel: string }) {
   }
   // `spot`, not `t` — `t` is the translator in this file.
   const onWorkSpot = async (spot: SpotTarget) => {
+    // A skimmer's word chooses the screen, as from the Spots board. Without one: the class below.
+    if (spotMode(spot.skimmed, '').mode !== '') {
+      const { call, band, freqMhz } = spot
+      const how = spotMode(spot.skimmed, spot.mode)
+      return workNeed({ call, band, freqMhz, entity: '', zone: 0, tags: [], priority: 0, headline: '', ...how })
+    }
     const mode = modeClassOf(spot.mode).toLowerCase() as 'cw' | 'phone' | 'digital'
     // Nothing here can move the rig: no frequency of its own AND no channel for the band, which
     // is exactly the case `qsyBand` below silently does nothing about. Tagging anyway armed a
@@ -624,7 +632,11 @@ function DetachedPanelBody({ panel }: { panel: string }) {
     // If the target cockpit is disabled, the MAIN window's nav-hint effect refuses
     // to follow (same gate as handleWorkNeeded) — so a workSpot would silently
     // switch the rig into a hidden mode with no UI. Just QSY to the spot instead.
-    if ((target.view === 'cw' && !modes.cw) || (target.view === 'phone' && !modes.phone)) {
+    if (
+      (target.view === 'cw' && !modes.cw) ||
+      (target.view === 'phone' && !modes.phone) ||
+      (target.view === 'rtty' && !modes.rtty)
+    ) {
       qsyBand(a.band, a.freqMhz ?? undefined)
       return
     }
@@ -637,8 +649,11 @@ function DetachedPanelBody({ panel }: { panel: string }) {
     // recreate the main window's default-dial-first double retune. JS8's screen rides it as
     // the JS8 tier.
     const spotTier = target.view === 'js8' ? 'JS8' : target.view === 'operate' ? (workTier(a) ?? undefined) : undefined
+    const skimmed = worksSkimmed(a, target.view)
     const work =
-      a.park && fillsLogLine
+      skimmed || a.keepTx
+        ? workSpot(section, target.freqMhz, target.band, target.call, spotTier, fillsLogLine ? a.park : null, a.keepTx, skimmed)
+        : a.park && fillsLogLine
         ? workSpot(section, target.freqMhz, target.band, target.call, spotTier, a.park)
         : workSpot(section, target.freqMhz, target.band, target.call, spotTier)
     apply(work)
@@ -743,7 +758,7 @@ function DetachedPanelBody({ panel }: { panel: string }) {
           dialOf={wheelDialOf(snap.radio)}
           onSnap={setSnap}
           onWorkSpot={(s) =>
-            onWorkSpot({ call: s.call, band: s.band, mode: s.mode, freqMhz: s.freqMhz })
+            onWorkSpot({ call: s.call, band: s.band, mode: s.mode, skimmed: s.submode, freqMhz: s.freqMhz })
           }
           tciSpots={tciSpots}
           // ⛔ A program's spot only tunes; the station tells every program of the click.

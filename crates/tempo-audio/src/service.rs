@@ -45425,6 +45425,42 @@ mod tests {
         }
     }
 
+    /// An RTTY channel picked, at the radio: one mode and one dial, as before, and on USB the dial that
+    /// puts the mark on the plan's 14.083 (the pair is 2125 and 2295 Hz above it, mark the upper).
+    #[test]
+    fn an_rtty_channel_pick_sends_the_dial_of_its_sideband() {
+        let picked = |change: fn(&mut Settings)| {
+            let (addr, seen, _live) = band_stacking_rigctld_stub(7_074_000, &[]);
+            let engine = Arc::new(Mutex::new(Engine::new("W9XYZ", "EN37", 0)));
+            {
+                let mut e = engine.lock().unwrap();
+                let mut s = e.settings().clone();
+                change(&mut s);
+                e.apply_settings(s);
+                e.set_operating_mode("rtty", false);
+                e.pick_band("20m", Some("rtty"));
+            }
+            let mut rig = Rig::rigctld(&addr);
+            let mut state = loop_state_for(&engine);
+            run_loop_secs(&engine, &mut state, &mut rig, 0, 6);
+            let sent = seen.lock().unwrap();
+            let set =
+                |l: &&String| l.starts_with("M ") || l.starts_with("F ") || l.starts_with("T ");
+            sent.iter().filter(set).cloned().collect::<Vec<_>>()
+        };
+        assert_eq!(picked(|_| {}), ["M PKTLSB -1", "F 14085125"], "LSB");
+        assert_eq!(
+            picked(|s| s.rtty_afsk_sideband = "usb".into()),
+            ["M PKTUSB -1", "F 14080705"],
+            "USB"
+        );
+        assert_eq!(
+            picked(|s| s.rtty_backend = "fsk".into()),
+            ["M RTTY -1", "F 14083000"],
+            "FSK"
+        );
+    }
+
     #[test]
     fn the_mode_is_commanded_before_the_dial_on_a_cockpit_switch() {
         // ⭐ FIELD REPORT, v1.0.0 on an FTDX10 (2026-08-05): moving CW→Phone added 650 Hz to the

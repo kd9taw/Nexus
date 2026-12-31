@@ -442,7 +442,8 @@ export function bandConditionCell(b: BandReport): { word: string; sub: string; c
 export function spotTooltip(sp: MapSpot): string {
   const age = sp.ageSecs < 60 ? `${sp.ageSecs}s` : `${Math.round(sp.ageSecs / 60)}m`
   const freq = sp.freqMhz ? ` · ${sp.freqMhz.toFixed(4).replace(/\.?0+$/, '')} MHz` : ''
-  const mode = sp.mode ? ` ${sp.mode}` : ''
+  const named = sp.skimmed || sp.mode
+  const mode = named ? ` ${named}` : ''
   const line = t('prop.spotTooltip', { call: sp.call, band: sp.band, mode, freq, age })
   return `${line}${sp.heardMe ? t('prop.spotTooltip.heardMe') : ''}${sp.approx ? t('prop.spotTooltip.approx') : ''}`
 }

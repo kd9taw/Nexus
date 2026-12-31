@@ -1413,6 +1413,9 @@ export interface MapSpot {
   /** Mode named by the source ("CW", "FT8", "SSB"…) — routes click-to-work to the
    * right cockpit. Null = unknown (treated as digital). */
   mode?: string | null
+  /** The mode the skimmer whose spot this is named, where a click goes by it; `mode` is then the
+   * band plan's guess from the frequency. Absent for every other dot. */
+  skimmed?: string | null
   /** DXCC entity name (cty.dat) — the selected-spot card's "who/where". */
   entity?: string | null
   /** Rarity of the station's grid — only for spots placed by a real grid. */
@@ -4157,6 +4160,8 @@ export interface NeedAlert {
   admittedAt?: number | null
   /** Which rule put the station on the board, as a short fixed name ('nearRx', 'cluster'). */
   rule?: string
+  /** Working this row leaves Enable TX as it is (`spotMode`). Never sent by the station. */
+  keepTx?: boolean
   /** The board shows its work: "heard by K9LC (EN52, 26 km) + N9CO (62 km)". Each distance in it
    *  arrives as a km token (`{km:26.4}`), written in the operator's units by `fmtKmTokens`. */
   evidence?: string | null
@@ -4213,7 +4218,7 @@ export interface SpotRow {
   /** Band label ('20m'), '' if off the band plan. */
   band: string
   freqMhz: number
-  /** Frequency-derived class: 'CW' | 'Phone' | 'Digital' (drives the filter chips + privilege). */
+  /** Frequency-derived class: 'CW' | 'Phone' | 'Digital' (drives the filter chips). */
   mode: string
   /** Specific mode from the RBN skimmer wire ('FT8'/'FT4'/'RTTY'/'PSK'/'CW'), when carried;
    * null for human-node spots. Shown as `submode ?? mode` so digital modes don't all read 'Digital'. */
