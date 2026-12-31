@@ -7,13 +7,15 @@
 //! permission: a network adapter must separately authorize and retire its reader.
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const MAX_BLOCK_MS: usize = 100;
 const MAX_BUFFER_MS: usize = 200;
-const MAX_BLOCKS: usize = 16;
+/// Beside the limit on samples. A producer that hands its audio over in pieces of 20 ms leaves a short
+/// piece at the end of most ticks, so there are twice as many as there are ticks.
+const MAX_BLOCKS: usize = 32;
 /// Age since publication by the RX DSP thread, not a hardware capture timestamp.
 pub const MAX_MEDIA_AGE: Duration = Duration::from_millis(200);
 
@@ -116,8 +118,22 @@ impl State {
 pub struct ReceiveAudioFeed {
     active: AtomicBool,
     state: Mutex<State>,
+    /// See [`Self::lost`], in microseconds.
+    lost: AtomicU64,
 }
 impl ReceiveAudioFeed {
+    /// How much audio was published for a reader and never reached one, since this feed was made:
+    /// too much at once, too old, or published in the moment the reader held the lock. What a new
+    /// reader does not get by design, and what goes with its source, is not counted.
+    pub fn lost(&self) -> Duration {
+        Duration::from_micros(self.lost.load(Ordering::Relaxed))
+    }
+
+    fn lose(&self, source: ReceiveSource, samples: usize) {
+        let us = samples as u64 * 1_000_000 / u64::from(source.rate.max(1));
+        self.lost.fetch_add(us, Ordering::Relaxed);
+    }
+
     pub fn source(&self) -> Option<ReceiveSource> {
         self.state.lock().ok().and_then(|state| state.source)
     }
@@ -191,6 +207,7 @@ impl ReceiveAudioFeed {
             return;
         }
         let Ok(mut state) = self.state.try_lock() else {
+            self.lose(source, samples.len());
             return;
         };
         if state.source != Some(source) || state.reader.is_none() {
@@ -203,9 +220,11 @@ impl ReceiveAudioFeed {
         if samples.len() > source.samples_for(MAX_BLOCK_MS)
             || samples.iter().any(|sample| !sample.is_finite())
         {
+            self.lose(source, state.samples + samples.len());
             state.clear();
             return;
         }
+        let waiting = state.samples;
         while state.blocks.front().is_some_and(|block| {
             at.checked_duration_since(block.published_at)
                 .is_none_or(|age| age >= MAX_MEDIA_AGE)
@@ -217,6 +236,7 @@ impl ReceiveAudioFeed {
         {
             state.pop();
         }
+        self.lose(source, waiting - state.samples);
         state.blocks.push_back(ReceiveBlock {
             source,
             published_at: at,
@@ -243,6 +263,7 @@ impl ReceiveAudioReader {
             if fresh(now, block.published_at) {
                 return Ok(Some(block));
             }
+            self.feed.lose(block.source, block.samples.len());
         }
         Ok(None)
     }
@@ -474,6 +495,42 @@ mod tests {
         feed.publish(source, now, &[0.3; 960]);
         feed.publish(source, now, &[0.4; 960]);
         assert_eq!(next.read(now).unwrap().unwrap().samples, vec![0.4; 960]);
+    }
+
+    /// Each way a reader's audio is lost, and what a reader does not get by design.
+    #[test]
+    fn what_a_reader_loses_is_counted_and_nothing_else_is() {
+        let (feed, source, now) = fixture();
+        let ms = Duration::from_millis;
+        feed.publish(source, now, &[0.0; 960]);
+        let reader = feed.subscribe(source).unwrap();
+        feed.publish(source, now, &[0.0; 960]);
+        feed.publish(source, now, &[0.1; 960]);
+        reader.read(now).unwrap().unwrap();
+        assert_eq!(feed.lost(), ms(0), "nobody's, a reader's first, or read");
+        // Too much at once goes with all that waits.
+        feed.publish(source, now, &[0.1; 960]);
+        feed.publish(source, now, &[0.1; 4_848]);
+        assert_eq!(feed.lost(), ms(121));
+        // Not read in time: past 200 ms the oldest goes, for age as well, here or at the reader.
+        for _ in 0..11 {
+            feed.publish(source, now, &[0.1; 960]);
+        }
+        assert_eq!(feed.lost(), ms(141));
+        feed.publish(source, now + MAX_MEDIA_AGE, &[0.1; 960]);
+        assert_eq!(feed.lost(), ms(341));
+        assert!(reader.read(now + MAX_MEDIA_AGE * 2).unwrap().is_none());
+        assert_eq!(feed.lost(), ms(361));
+        // The reader is at it at this moment.
+        let held = feed.state.lock().unwrap();
+        feed.publish(source, now, &[0.1; 960]);
+        drop(held);
+        assert_eq!(feed.lost(), ms(381));
+        // The source has gone, or the reader.
+        feed.publish(source, now, &[0.1; 960]);
+        drop(reader);
+        feed.publish(source, now, &[0.1; 960]);
+        assert_eq!(feed.lost(), ms(381));
     }
 
     #[test]

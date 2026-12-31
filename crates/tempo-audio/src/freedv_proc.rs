@@ -263,6 +263,11 @@ impl FreedvProc {
         self.shared.lock().report()
     }
 
+    /// A line about the receiver in the diagnostic log, beside those about the program.
+    pub fn note(&self, words: &str) {
+        tempo_core::applog::info("radev2", words);
+    }
+
     /// Try again after [`Helper::GaveUp`] or [`Helper::Absent`]. Otherwise nothing.
     pub fn start_again(&self) {
         let mut s = self.shared.lock();

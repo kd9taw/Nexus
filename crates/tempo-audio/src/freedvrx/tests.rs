@@ -560,6 +560,189 @@ fn a_voice_on_its_way_to_the_speaker_goes_with_its_station() {
     }
 }
 
+/// Noise with this level on the RX Level meter.
+fn noise(meter: f32, samples: usize) -> Vec<f32> {
+    let mut x = 0x9E37_79B9u32;
+    let mut next = || {
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        x as f32 / u32::MAX as f32 * 2.0 - 1.0
+    };
+    let size = 10f32.powf((meter - METER_DB) / 20.0) * 3f32.sqrt();
+    (0..samples).map(|_| next() * size).collect()
+}
+
+/// What the program gets of this, as the RX Level meter would read each piece.
+fn raised(boost: &mut Boost, sound: &[f32]) -> Vec<f32> {
+    let level = |piece: &[f32]| {
+        let piece: Vec<f32> = boost.raise(piece).iter().map(|s| f32::from(*s)).collect();
+        dbfs(power(&piece) / 32_768f32.powi(2)) + METER_DB
+    };
+    sound.chunks(PIECE).map(level).collect()
+}
+
+#[test]
+fn quiet_audio_is_raised_for_the_program_and_loud_audio_is_as_it_was() {
+    let second = RADIO_RATE as usize;
+    for meter in [24.0, 30.0, 45.0, 60.0, 75.0] {
+        let mut boost = Boost { db: MOST_DB };
+        let levels = raised(&mut boost, &noise(meter, 6 * second));
+        let last = &levels[250..];
+        let (low, high) = last
+            .iter()
+            .fold((99f32, 0f32), |(l, h), x| (l.min(*x), h.max(*x)));
+        // The program raises 20 dB itself: from 45 on it has all it needs.
+        assert!(low > 60.0, "{meter} dB: {low}");
+        assert!(high < 77.0, "{meter} dB: {high}");
+        // It stands still on noise: the pieces differ no more than they did.
+        assert!(high - low < 4.0, "{meter} dB: {low} to {high}");
+    }
+    let mut boost = Boost { db: MOST_DB };
+    let loud = noise(80.0, 10 * second);
+    raised(&mut boost, &loud);
+    let as_before: Vec<i16> = loud[..PIECE]
+        .iter()
+        .map(|s| (s * 32_767.0) as i16)
+        .collect();
+    assert_eq!(boost.raise(&loud[..PIECE]), as_before);
+}
+
+/// 30 dB up at once, as loud as a sound card gives it: nothing is cut off, and it is soon in place.
+/// 30 dB down: it never gets as quiet as where the program's own 20 dB do not reach.
+#[test]
+fn a_strong_station_after_a_weak_one_is_not_cut_off_nor_the_other_way_round() {
+    let second = RADIO_RATE as usize;
+    let mut boost = Boost { db: MOST_DB };
+    raised(&mut boost, &noise(50.0, 5 * second));
+    let strong = noise(80.0, second);
+    let peak = strong.iter().fold(0f32, |m, s| m.max(s.abs()));
+    let top = |boost: &mut Boost, piece: &[f32]| {
+        let piece = boost.raise(piece);
+        piece.iter().filter(|s| s.unsigned_abs() >= 32_767).count()
+    };
+    assert!(peak < 1.0);
+    for piece in strong.chunks(PIECE) {
+        // The loudest sample of a piece may just reach full scale: one, and not a flat top.
+        assert!(top(&mut boost, piece) <= 1);
+    }
+    assert!(boost.db < 0.5, "{}", boost.db);
+    let levels = raised(&mut boost, &noise(50.0, 5 * second));
+    let low = levels.iter().fold(99f32, |m, l| m.min(*l));
+    assert!(low > 45.0, "{low}");
+    assert!(levels[200] > 65.0, "after four seconds: {}", levels[200]);
+}
+
+/// Neither a pause of 0.3 s nor a crash of static moves the gain by much: the program's own 20 dB cover it.
+#[test]
+fn the_gain_does_not_pump() {
+    let mut boost = Boost { db: MOST_DB };
+    raised(&mut boost, &noise(50.0, 40_000));
+    let steady = boost.db;
+    raised(&mut boost, &noise(20.0, 2_400));
+    assert!(boost.db - steady < 8.0, "{steady}, then {}", boost.db);
+    raised(&mut boost, &noise(50.0, 40_000));
+    raised(&mut boost, &noise(85.0, 320));
+    assert!(steady - boost.db < 8.0, "{steady}, then {}", boost.db);
+}
+
+/// The raised audio is the program's alone: with FreeDV on, every other listener has the same samples
+/// and the same meter to the last bit.
+#[test]
+fn nobody_else_hears_the_raised_audio() {
+    use crate::rxdsp::RxDsp;
+    use tempo_app::engine::{MeterFeed, SpectrumFeed};
+    let sound = noise(30.0, 96_000);
+    let heard = |freedv: bool| {
+        let tap = RxTap::new();
+        let ring = Arc::new(SpscRing::new(8_192));
+        tap.publish_card(ring.clone(), CARD_RATE);
+        let (mut rx, _) = receiver(CARD_RATE);
+        rx.audio = tap.freedv_audio();
+        let others = [tap.receive_audio(), tap.tci_audio()];
+        let others = others.map(|f| f.subscribe(f.source().unwrap()).unwrap());
+        let (mut dsp, spectrum, meters) =
+            (RxDsp::new(), SpectrumFeed::default(), MeterFeed::default());
+        let mut bits = Vec::new();
+        for tick in sound.chunks(CARD_TICK) {
+            ring.push_slice(tick);
+            dsp.tick(&tap, &spectrum, &meters);
+            for (n, other) in others.iter().enumerate() {
+                while let Ok(Some(block)) = other.read(Instant::now()) {
+                    bits.extend(block.samples.iter().map(|s| (n, s.to_bits())));
+                }
+            }
+            bits.push((9, meters.rx_level().to_bits()));
+            if freedv {
+                rx.hear(Instant::now());
+            }
+        }
+        (bits, rx.tally.audio[0].1)
+    };
+    let (without, none) = heard(false);
+    let (with, pieces) = heard(true);
+    assert!(none == 0 && pieces > 80, "FreeDV heard {pieces} pieces");
+    assert!(with == without, "another listener's audio has changed");
+    let first: Vec<u32> = sound[CARD_TICK..CARD_TICK * 2]
+        .iter()
+        .map(|s| s.to_bits())
+        .collect();
+    let remote = without.iter().filter(|(n, _)| *n == 0).map(|(_, s)| *s);
+    assert!(
+        remote.take(CARD_TICK).eq(first),
+        "nor is it what the card gave"
+    );
+}
+
+/// A report of a choppy voice is answered from the diagnostic file: at most a line a minute, and none
+/// when there is nothing to say.
+#[test]
+fn what_was_lost_is_written_down_once_a_minute_with_the_receive_level() {
+    let (mut rx, feed) = receiver(CARD_RATE);
+    let mut s = Speaker::new();
+    s.feed = feed;
+    let mut report = rx.proc.report();
+    let start = Instant::now();
+    let mut lines = Vec::new();
+    // By tenths of a second, with a station in the second minute, the third and the fourth.
+    for tenth in 0..3_600u32 {
+        let now = start + Duration::from_millis(100) * tenth;
+        let station = (601..2_400).contains(&tenth);
+        (rx.station.in_sync, rx.station.squelch_open) = (station, station);
+        rx.tally.piece(&noise(31.0, PIECE), station, 39.0);
+        if tenth == 700 {
+            report.lost[0] += 3;
+            rx.tally.lost += Duration::from_millis(40);
+        }
+        // Voice that ends in the middle of a station, and one that ends with it.
+        if tenth == 1_300 || tenth == 2_398 {
+            rx.play(&[8_000; 9_600]);
+        }
+        for _ in 0..5 {
+            s.heard();
+        }
+        rx.count(&report);
+        lines.extend(rx.tally.line(now).map(|l| (tenth, l)));
+    }
+    let what = |lost: u32, thrown: u32, dry: u32| {
+        format!(
+            "last minute, a station heard: receive level 31 dB, raised by up to 39 dB; receive audio \
+             lost before the program {lost} ms, in it {thrown} ms; speaker ran empty {dry} times, \
+             skipped 0 ms"
+        )
+    };
+    let expected = [
+        (1_200, what(40, 60, 0)),
+        (1_800, what(0, 0, 1)),
+        (2_400, what(0, 0, 0)),
+    ];
+    assert_eq!(lines, expected);
+    // Something lost and nobody there is said as well.
+    rx.tally.lost += PIECE_TIME;
+    let line = rx.tally.line(start + Duration::from_secs(420)).unwrap();
+    assert!(line.starts_with("last minute, no station: "), "{line}");
+}
+
 /// A Flex's own audio reaches the receiver, its samples and not only that it is there.
 #[test]
 fn a_flex_is_heard() {

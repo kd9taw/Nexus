@@ -37,6 +37,9 @@ fn program() -> PathBuf {
 
 static PROGRAM: OnceLock<PathBuf> = OnceLock::new();
 
+/// The tests here count and stop the programs of this process.
+static ALONE: Mutex<()> = Mutex::new(());
+
 /// The threads that asked for a program here.
 static MINE: Mutex<Vec<std::ffi::OsString>> = Mutex::new(Vec::new());
 
@@ -243,7 +246,8 @@ fn voice(sound: &[f32]) -> f32 {
 
 #[test]
 fn a_station_comes_out_of_the_speaker_and_nothing_stays_behind() {
-    PROGRAM.set(program()).unwrap();
+    let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
+    PROGRAM.get_or_init(program);
     // Elsewhere the FreeDV library may be left out, and the program with it.
     if !cfg!(all(target_arch = "x86_64", target_env = "gnu")) {
         return;
@@ -400,5 +404,99 @@ fn a_station_comes_out_of_the_speaker_and_nothing_stays_behind() {
     s.engine.select_freedv(true);
     s.until("ready", |s| s.shown().helper == FreedvHelper::Ready);
     drop(s);
+    all_gone();
+}
+
+/// How loud the voice is, for each 40 ms, of a station that the sound card gives with this level on the RX
+/// Level meter. The receiver's own steps in a time of the test's.
+fn voice_at(meter: f32, over: &[f32]) -> Vec<f32> {
+    let size = 10f32.powf((meter - METER_DB) / 20.0) / power(over).sqrt();
+    let mut e = engine();
+    e.select_freedv(true);
+    e.freedv_tick();
+    let link = e.freedv_link();
+    assert!(link.want().listen);
+    let audio = Arc::new(ReceiveAudioFeed::default());
+    let source = crate::receive_audio::ReceiveSource {
+        epoch: 1,
+        rate: CARD_RATE,
+    };
+    audio.replace_source(Some(source));
+    let mut s = Speaker::new();
+    s.feed.set_active(true);
+    let speaker = Arc::new(Mutex::new(Some(s.feed.clone())));
+    let mut rx = Receiver::new(start(), link, audio.clone(), speaker);
+    let begin = Instant::now();
+    while rx.proc.report().helper != Helper::Ready {
+        assert!(begin.elapsed() < PATIENCE, "{:?}", rx.proc.report());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let mut heard = Vec::new();
+    for (n, tick) in over.chunks_exact(CARD_TICK).enumerate() {
+        let now = begin + TICK * n as u32;
+        // A card of 16 bits.
+        let tick: Vec<f32> = tick
+            .iter()
+            .map(|x| (x * size * 32_768.0).round() / 32_768.0)
+            .collect();
+        audio.publish(source, now, &tick);
+        rx.step(now, ZERO);
+        let asked = Instant::now();
+        while rx.station.asked_since.is_some() {
+            assert!(asked.elapsed() < PATIENCE, "no answer");
+            std::thread::sleep(Duration::from_micros(200));
+            rx.step(now, ZERO);
+        }
+        heard.extend(s.heard());
+    }
+    // A minute has gone by: the line for the diagnostic file.
+    rx.step(begin + LINE, ZERO);
+    let level = |some: &[f32]| dbfs(power(some));
+    heard.chunks(CARD_TICK * 2).map(level).collect()
+}
+
+/// The voice of a good signal is whole however quiet the radio's audio is: at 30 dB on the meter, right for
+/// FT8, most of it was missing.
+#[test]
+fn a_quiet_radio_gives_the_same_voice_as_a_loud_one() {
+    let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
+    PROGRAM.get_or_init(program);
+    if !cfg!(all(target_arch = "x86_64", target_env = "gnu")) {
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("nexus-radev2-{}", std::process::id()));
+    tempo_core::applog::init(dir.join("diag"));
+    let mut over = station("W1AW", &speech(12));
+    // 15 dB over the noise in 3 kHz, all of which is 9 dB more in the 24 kHz here.
+    let level = dbfs(power(&over)) + METER_DB;
+    let noise = noise(level - 6.0, over.len());
+    over.iter_mut().zip(noise).for_each(|(x, n)| *x += n);
+    let good = voice_at(60.0, &over);
+    let loud = good.iter().filter(|x| **x > -40.0).count();
+    assert!(loud > 100, "{loud} pieces of voice");
+    for meter in [24.0, 30.0, 36.0, 45.0, 75.0] {
+        let voice = voice_at(meter, &over);
+        let pairs = good.iter().zip(&voice);
+        let missing = pairs
+            .filter(|(a, b)| **a > -40.0 && **b < **a - 15.0)
+            .count();
+        eprintln!("{meter} dB: {missing} of {loud} missing");
+        assert!(
+            missing * 100 < loud,
+            "{meter} dB: {missing} of {loud} missing"
+        );
+        // The file says how loud the radio's audio was.
+        let says = |level: f32| format!("a station heard: receive level {level:.0} dB,");
+        let begin = Instant::now();
+        loop {
+            let said = std::fs::read_to_string(dir.join("diag")).unwrap_or_default();
+            if said.contains(&says(meter)) || said.contains(&says(meter - 1.0)) {
+                break;
+            }
+            assert!(begin.elapsed() < PATIENCE, "{meter} dB: {said}");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
     all_gone();
 }

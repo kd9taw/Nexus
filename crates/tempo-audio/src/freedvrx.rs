@@ -39,7 +39,9 @@ use tempo_app::freedv_native::{
 };
 
 use crate::capture_resample::CaptureResampler;
-use crate::freedv_proc::{protocol::Status, FreedvProc, Helper, Received, Report, RxAnswer};
+use crate::freedv_proc::{
+    protocol::Status, FreedvProc, Helper, NotSent, Received, Report, RxAnswer,
+};
 use crate::monitor::MonitorFeed;
 use crate::receive_audio::{ReceiveAudioFeed, ReceiveAudioReader, MAX_MEDIA_AGE};
 
@@ -49,6 +51,19 @@ const SHOW: Duration = Duration::from_millis(50);
 /// The program's rate for the radio's audio, and how much of it goes at a time: 20 ms.
 pub(crate) const RADIO_RATE: u32 = 8_000;
 const PIECE: usize = 160;
+const PIECE_TIME: Duration = Duration::from_millis(20);
+/// Quiet audio is raised to this level before the program gets it, by [`MOST_DB`] at most. The program
+/// raises it by 20 dB itself and no more: below that the voice breaks up however good the signal is.
+const AIM_DBFS: f32 = -20.0;
+const MOST_DB: f32 = 40.0;
+/// How much of the way to where it should be the gain goes with each piece: down, most of it in 0.1 s,
+/// and up, in 1 s. In dB, so that a crash of static hardly moves it.
+const QUICK: f32 = 0.2;
+const SLOW: f32 = 0.02;
+/// What the RX Level meter reads at full scale.
+const METER_DB: f32 = 90.3;
+/// At most one line for the diagnostic file in so long.
+const LINE: Duration = Duration::from_secs(60);
 /// Without a status for so long nothing is known of a station.
 const SILENT: Duration = Duration::from_secs(1);
 /// How much each status moves the signal shown: most of a change in about half a second.
@@ -174,7 +189,9 @@ struct Receiver {
     audio: Arc<ReceiveAudioFeed>,
     reader: Option<(ReceiveAudioReader, CaptureResampler)>,
     /// Radio audio at [`RADIO_RATE`], less than a [`PIECE`].
-    waiting: Vec<i16>,
+    waiting: Vec<f32>,
+    boost: Boost,
+    tally: Tally,
     speaker: Arc<Mutex<Option<MonitorFeed>>>,
     /// From the program's rate to the monitor's, and both rates.
     voice: Option<((u32, u32), CaptureResampler)>,
@@ -205,6 +222,8 @@ impl Receiver {
             audio,
             reader: None,
             waiting: Vec::new(),
+            boost: Boost { db: MOST_DB },
+            tally: Tally::default(),
             speaker,
             voice: None,
             place: (0, 0),
@@ -244,6 +263,10 @@ impl Receiver {
             }
         }
         let report = self.proc.report();
+        self.count(&report);
+        if let Some(line) = self.tally.line(now) {
+            self.proc.note(&line);
+        }
         self.station.look(now, &report);
         if self.last_shown.is_none_or(|t| now - t >= SHOW) {
             self.last_shown = Some(now);
@@ -277,9 +300,7 @@ impl Receiver {
         let gone = loop {
             match reader.read(now) {
                 Ok(Some(block)) => {
-                    let audio = resampler.process(&block.samples);
-                    let to_i16 = |s: f32| (s.clamp(-1.0, 1.0) * 32_767.0) as i16;
-                    self.waiting.extend(audio.into_iter().map(to_i16));
+                    self.waiting.extend(resampler.process(&block.samples));
                 }
                 Ok(None) => break false,
                 Err(_) => break true,
@@ -293,13 +314,36 @@ impl Receiver {
         }
         let whole = self.waiting.len() / PIECE * PIECE;
         for piece in self.waiting.drain(..whole).as_slice().chunks(PIECE) {
+            self.tally.piece(piece, self.station.in_sync, self.boost.db);
+            let piece = self.boost.raise(piece);
             // Refused, it is lost and nothing is answered, which [`Station::look`] notices. Before the
             // program has forgotten the station it gets nothing at all.
             if !self.reset || self.proc.rx_reset().is_ok() {
                 self.reset = false;
-                let _ = self.proc.rx_audio(piece);
+                if self.proc.rx_audio(&piece) == Err(NotSent::Behind) {
+                    self.tally.lost += PIECE_TIME;
+                }
             }
             self.station.asked_since.get_or_insert(now);
+        }
+    }
+
+    /// What was lost since the last step.
+    fn count(&mut self, report: &Report) {
+        let speaker = self.speaker.lock().ok();
+        let speaker = speaker.as_ref().and_then(|s| s.as_ref());
+        let (dry, skipped) = speaker.map_or((0, 0), MonitorFeed::lapses);
+        let rate = speaker.map_or(1, MonitorFeed::rate);
+        let now = (self.audio.lost(), report.lost[0], dry, skipped);
+        let before = std::mem::replace(&mut self.tally.seen, now);
+        // Another program or another monitor counts from nothing.
+        let t = &mut self.tally;
+        t.lost += now.0.saturating_sub(before.0);
+        t.thrown += PIECE_TIME * now.1.saturating_sub(before.1);
+        t.skipped += Duration::from_secs(now.3.saturating_sub(before.3).into()) / rate;
+        // The speaker is empty after every over as well.
+        if self.station.in_sync && self.station.squelch_open {
+            t.dry += now.2.saturating_sub(before.2);
         }
     }
 
@@ -322,6 +366,89 @@ impl Receiver {
             let voice: Vec<f32> = voice.iter().map(|s| f32::from(*s) / 32_768.0).collect();
             feed.push(&resampler.process(&voice));
         }
+    }
+}
+
+/// Makes quiet audio louder for the program, and for nobody else. Never quieter, and never so loud that
+/// it is cut off.
+struct Boost {
+    db: f32,
+}
+
+impl Boost {
+    fn raise(&mut self, piece: &[f32]) -> Vec<i16> {
+        let wanted = (AIM_DBFS - dbfs(power(piece))).clamp(0.0, MOST_DB);
+        let part = if wanted < self.db { QUICK } else { SLOW };
+        self.db += (wanted - self.db) * part;
+        let peak = piece.iter().fold(0f32, |most, s| most.max(s.abs()));
+        let gain = 10f32.powf(self.db / 20.0).min(1.0 / peak).max(1.0);
+        let to_i16 = |s: &f32| ((s * gain).clamp(-1.0, 1.0) * 32_767.0) as i16;
+        piece.iter().map(to_i16).collect()
+    }
+}
+
+/// The mean of the squares.
+fn power(piece: &[f32]) -> f32 {
+    piece.iter().map(|s| s * s).sum::<f32>() / piece.len().max(1) as f32
+}
+
+fn dbfs(power: f32) -> f32 {
+    power.max(1e-12).ln() * 10.0 / std::f32::consts::LN_10
+}
+
+/// Why a voice was choppy, for the diagnostic file: what was lost since the last line, and how loud the
+/// radio's audio was.
+#[derive(Default)]
+struct Tally {
+    since: Option<Instant>,
+    /// Radio audio that did not reach the program, and that the program threw away.
+    lost: Duration,
+    thrown: Duration,
+    /// How often the speaker ran out of voice while a station was heard, and voice that it skipped.
+    dry: u32,
+    skipped: Duration,
+    /// Of the radio's audio, without a station and with one: the sum of the pieces' power, how many, and
+    /// the most that one was raised.
+    audio: [(f64, u32, f32); 2],
+    /// The feed's, the program's and the monitor's own counts at the last step.
+    seen: (Duration, u32, u32, u32),
+}
+
+impl Tally {
+    fn piece(&mut self, piece: &[f32], station: bool, raised: f32) {
+        let (sum, pieces, most) = &mut self.audio[usize::from(station)];
+        *sum += f64::from(power(piece));
+        *pieces += 1;
+        *most = most.max(raised);
+    }
+
+    /// Once a minute, when a station was heard or something was lost.
+    fn line(&mut self, now: Instant) -> Option<String> {
+        if now - *self.since.get_or_insert(now) < LINE {
+            return None;
+        }
+        let next = Self {
+            since: Some(now),
+            seen: self.seen,
+            ..Self::default()
+        };
+        let t = std::mem::replace(self, next);
+        let station = t.audio[1].1 > 0;
+        let nothing = (t.lost + t.thrown + t.skipped).is_zero() && t.dry == 0;
+        if nothing && !station {
+            return None;
+        }
+        let (sum, pieces, most) = t.audio[usize::from(station)];
+        let level = dbfs((sum / f64::from(pieces.max(1))) as f32) + METER_DB;
+        Some(format!(
+            "last minute, {}: receive level {level:.0} dB, raised by up to {most:.0} dB; receive audio \
+             lost before the program {} ms, in it {} ms; speaker ran empty {} times, skipped {} ms",
+            if station { "a station heard" } else { "no station" },
+            t.lost.as_millis(),
+            t.thrown.as_millis(),
+            t.dry,
+            t.skipped.as_millis(),
+        ))
     }
 }
 
