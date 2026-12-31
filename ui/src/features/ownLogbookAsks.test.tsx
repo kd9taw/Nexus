@@ -3,7 +3,8 @@
 // AN UPLOAD PRESSED BY HAND IN A WINDOW ON ITS PROFILE'S OWN LOGBOOK ASKS FIRST (#738), at every button that sends:
 // the question names the logbook, how many contacts and the service; a no sends nothing; a yes goes with the upload by
 // the logbook's name, which the station wants (`own_logbook::upload_by_hand`). In every other window the same press
-// asks nothing new and sends what it always sent.
+// asks nothing new and sends what it always sent. So does Sync QRZ, the other way: it asks before it copies a QRZ
+// logbook in (`own_logbook::sync_by_hand`).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ReactElement } from 'react'
@@ -197,10 +198,56 @@ describe('in every other window', () => {
   })
 })
 
+const settings = () => {
+  const features = { enabled: () => true, setEnabled: vi.fn(), all: () => [], profile: 'full', setProfile: vi.fn() } as unknown as FeaturesApi
+  show(<SettingsPanel target="confirmations" activeRadioId={0} scale={1 as never} scaleMode={'auto' as never} scaleCap={1 as never}
+    onScaleModeChange={() => {}} onScaleCapChange={() => {}} density={'comfortable' as never} onDensityChange={() => {}} onResetLayout={() => {}} features={features} />)
+}
+
+/** Every button that copies the QRZ logbook into the log. */
+describe.each<[string, () => Promise<void>]>([
+  ['Logbook, Sync QRZ', async () => {
+    await logbook()
+    await openLogGroup('Sync')
+    fireEvent.click(await screen.findByRole('button', { name: t('logbook.qrzSync.label') }))
+  }],
+  ['Settings, Sync from QRZ now', async () => {
+    settings()
+    fireEvent.click(await screen.findByRole('button', { name: t('settings.confirmations.qrz.sync.action') }))
+  }],
+])('%s', (_name, press) => {
+  const asks = () => screen.findByRole('dialog', { name: t('ownLogbook.qrzSync.title', { name: NAME }) })
+  beforeEach(() => {
+    api.get('syncQrz').mockImplementation(async () => ({ added: 1, newlyConfirmedAny: 0, orphans: [] }))
+  })
+
+  it('names both logbooks on an own one, and a no copies nothing', async () => {
+    api.get('getOwnLogbook').mockImplementation(async () => own)
+    expect(t('ownLogbook.qrzSync.title', { name: NAME })).toBe('Copy the contacts in your QRZ logbook into the logbook of EVENT-2026?')
+    await press()
+    expect((await asks()).textContent).toContain(t('ownLogbook.qrzSync.body'))
+    fireEvent.click(button(t('logbook.lotw.noCall.cancel')))
+    await settled()
+    expect(api.get('syncQrz')).not.toHaveBeenCalled()
+  })
+  it('a yes copies, with the logbook’s name', async () => {
+    api.get('getOwnLogbook').mockImplementation(async () => own)
+    await press()
+    await asks()
+    expect(api.get('syncQrz')).not.toHaveBeenCalled()
+    fireEvent.click(button(t('ownLogbook.qrzSync.copy')))
+    await waitFor(() => expect(api.get('syncQrz').mock.calls).toEqual([[NAME]]))
+  })
+  it('asks nothing in every other window', async () => {
+    await press()
+    await waitFor(() => expect(api.get('syncQrz').mock.calls).toEqual([[]]))
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+})
+
 // A login saved for the first time asks about the contacts never sent there; on an own logbook the question says whose
 // they are. The station counts them there even when the login is stored already (`backlog_question`).
 describe('a login saved in Settings', () => {
-  const features = { enabled: () => true, setEnabled: vi.fn(), all: () => [], profile: 'full', setProfile: vi.fn() } as unknown as FeaturesApi
   const LOGINS = [
     ['QRZ Logbook', 'settings.confirmations.qrz.apiKey.placeholder', 'setQrzLogbookKey'],
     ['ClubLog', 'settings.confirmations.clublog.password.placeholder', 'setClublogPassword'],
@@ -208,8 +255,7 @@ describe('a login saved in Settings', () => {
   ] as const
   const save = async (placeholder: (typeof LOGINS)[number][1]) => {
     api.get('uploadBacklog').mockImplementation(async () => 12)
-    show(<SettingsPanel target="confirmations" activeRadioId={0} scale={1 as never} scaleMode={'auto' as never} scaleCap={1 as never}
-      onScaleModeChange={() => {}} onScaleCapChange={() => {}} density={'comfortable' as never} onDensityChange={() => {}} onResetLayout={() => {}} features={features} />)
+    settings()
     const field = await screen.findByPlaceholderText(t(placeholder))
     fireEvent.change(field, { target: { value: 'FAKE-LOGIN' } })
     fireEvent.click(field.parentElement!.querySelector('button')!)

@@ -2910,9 +2910,10 @@ export async function downloadEqslReport(): Promise<LotwSyncResult> {
 }
 
 /** Two-way QRZ sync: FETCH the online QRZ logbook and merge it into the local log —
- *  pulls new QSOs (logged elsewhere) plus confirmations (uses the stored Logbook API key). */
-export async function syncQrz(): Promise<LotwSyncResult> {
-  return invoke<LotwSyncResult>('sync_qrz')
+ *  pulls new QSOs (logged elsewhere) plus confirmations (uses the stored Logbook API key).
+ *  `logbook`: the yes a window on its profile's own logbook asks for first (`askQrzSync`, features/ownLogbook). */
+export async function syncQrz(logbook?: string): Promise<LotwSyncResult> {
+  return invoke<LotwSyncResult>('sync_qrz', { logbook })
 }
 
 /** Whether this launch shows the Mail screen: Nexus was started with `NEXUS_MAIL_DEV=1`. Mail is

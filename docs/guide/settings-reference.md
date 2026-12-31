@@ -2859,9 +2859,16 @@ first: the question names the logbook, how many contacts would go and the servic
 sent unless you answer **Upload**. That holds for **Upload to LoTW** and the satellite band
 correction, for the uploads and the QRZ correction of a single contact in the Logbook, and for the
 buttons in Awards. Saving a login for QRZ Logbook, Club Log or eQSL here asks the same before it
-sends contacts you already have. A window on the station's logbook does not ask. ⚠️ **Sync QRZ** adds every contact in the QRZ
-logbook that its key opens. With the station's key those are the station's contacts, so leave that
-button alone unless the key is for the event's own QRZ logbook.
+sends contacts you already have, while that service's upload switch is off. With the switch already
+on, the switch is the yes, and saving the login sends them without asking. A window on the station's
+logbook does not ask.
+
+⚠️ **Sync QRZ** in the Logbook, and **Sync from QRZ now** in Settings, go the other way: they add
+every contact in the QRZ logbook that its key opens. With the station's key those are the station's
+contacts. So here they ask first, and the question names both logbooks: your QRZ logbook and this
+profile's. Nothing is fetched or added unless you answer **Copy**. **Pull confirmations
+automatically** adds the same contacts and does not ask: turn it on here only if the key is for the
+event's own QRZ logbook.
 
 Two things are not offered in such a window, because they give access to the station: Remote
 and the shared station log. Use the main Nexus window for both. A copy made by **Automatic log

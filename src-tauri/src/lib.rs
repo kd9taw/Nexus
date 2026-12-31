@@ -48701,7 +48701,11 @@ fn download_eqsl_report_on(
 /// confirmations land `confirmed` but NOT `award_confirmed`, so they can't inflate
 /// DXCC/WAS counts.
 #[tauri::command]
-async fn sync_qrz(state: State<'_, SharedEngine>) -> Result<LotwSyncResult, String> {
+async fn sync_qrz(
+    state: State<'_, SharedEngine>,
+    logbook: Option<String>,
+) -> Result<LotwSyncResult, String> {
+    own_logbook::sync_by_hand(logbook.as_deref())?;
     // Blocking HTTP against QRZ (a full logbook FETCH on the manual button) —
     // off the UI thread AND off the async executor, matching `qrz_push_qso`.
     let engine = state.inner().clone();
