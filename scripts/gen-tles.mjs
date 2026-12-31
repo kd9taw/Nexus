@@ -125,7 +125,11 @@
 // Output:
 //   tles.json — manifest-is-payload: {schema, generated, source, attribution,
 //               count, catalogCount, medianEpochAgeDays, sources, elements,
-//               catalog}. `elements` keys match crates/propagation sat::Tle
+//               catalog, receiveOnly?, weatherStatus?}. `receiveOnly` lists the
+//               weather satellites that only send, and `weatherStatus` is this
+//               script's own memory between runs (both optional: absent when
+//               the status list is not known). `elements` keys match
+//               crates/propagation sat::Tle
 //               serde; `catalog` is the status-bearing bird list (norad, name,
 //               SatNOGS status, amateur, decayed, `classes`, element source).
 //               THE CLIENT CONTRACT is `MirrorManifest` in crates/propagation
@@ -158,10 +162,13 @@
 //
 // ETIQUETTE: one run per 6 h, fetches strictly sequential with a delay
 // between them, an honest UA naming the project and a contact URL, and no
-// retry of anything — a non-200 fails the run and waits for a human.
+// retry of anything — a non-200 fails the run and waits for a human. The one
+// exception is CelesTrak's status list of weather satellites, asked for once a
+// UTC day: a refusal prints a warning, keeps the last known states, and the run
+// goes on.
 //
 // Run:  node scripts/gen-tles.mjs [outDir]
-//   TLES_FIXTURE_DIR      — THE TEST SEAM: read all five sources from files in
+//   TLES_FIXTURE_DIR      — THE TEST SEAM: read all six sources from files in
 //                           this directory instead of the network, and scale
 //                           the absolute count floors to fixture size (every
 //                           structural, ratio, canary and freshness gate still
@@ -1235,7 +1242,8 @@ export function assemble({
           'Satellite population, names and status derived from the SatNOGS DB ' +
           '(https://db.satnogs.org) © SatNOGS / Libre Space Foundation contributors, ' +
           'CC BY-SA 4.0. Orbital elements courtesy of CelesTrak (https://celestrak.org), ' +
-          'Dr. T.S. Kelso, and the SatNOGS TLE API. This derived catalog is offered ' +
+          'Dr. T.S. Kelso, and the SatNOGS TLE API. Operational status of weather ' +
+          'satellites courtesy of CelesTrak. This derived catalog is offered ' +
           'under CC BY-SA 4.0.',
       },
       count: elements.length,

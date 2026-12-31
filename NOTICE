@@ -1988,8 +1988,8 @@ file is ever copied out of the installer. The adapted catalog is offered under
 excerpts of the SatNOGS DB and TLE APIs (plus a few synthetic records), kept so
 the generator's derivation and sanity gates are tested without touching the
 network. **CC BY-SA 4.0**, as above. `scripts/fixtures/weather-satellites.json`
-is another such excerpt of the SatNOGS DB (**CC BY-SA 4.0**), with CelesTrak's
-status of the same satellites, and
+is another such excerpt of the SatNOGS DB (**CC BY-SA 4.0**), with a few rows of
+CelesTrak's status list, and
 `scripts/fixtures/tles/celestrak-satcat-weather.json` is an excerpt of
 CelesTrak's status list.
 
