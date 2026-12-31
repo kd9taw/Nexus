@@ -28,7 +28,7 @@ const UA: &str = "nexus-propagation/0.1 (+ham radio propagation nowcast)";
 
 /// One upcoming contest from the WA7BNM calendar. `start_unix`/`end_unix` are the
 /// UTC window; `url` is the detail page (`None` when the item carried no `<link>`).
-#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ContestEvent {
     pub name: String,

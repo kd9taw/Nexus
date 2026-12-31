@@ -37463,6 +37463,32 @@ tr.sel .aprs-sym {
   font-size: calc(12px * var(--text-scale));
   color: var(--text-dim);
 }
+/* The Contests box's source, held to the bottom edge of the pane body the list scrolls in, so it is seen
+   with the list wherever that is scrolled. Opaque: the rows pass under it. `bottom` cancels the body's
+   padding, so no row shows below it. Its height is won back from the group headings' browser margins, so
+   the box shows no contest fewer (`scripts/browser-probe --desktop contestbox`). A row's link the
+   keyboard lands on is kept clear of it. The section is a `.panel`, whose clip would make it the line's
+   scroller and leave the line at the list's end: it does not clip. */
+.contest-pane {
+  overflow: visible;
+}
+.cc-source {
+  position: sticky;
+  bottom: calc(-1 * var(--space-2));
+  margin: 0;
+  padding: 2px 0;
+  background: var(--bg);
+  font-size: var(--fs-micro);
+}
+.cc-source a {
+  color: var(--text-dim);
+}
+.cc-group-label {
+  margin: var(--space-1) 0;
+}
+.cc-name a {
+  scroll-margin-bottom: 4em;
+}
 /* The affirmative button of a DESTRUCTIVE confirm (`danger: true`). Without this the class was
    inert — there is no `.settings-save.danger` or bare `.danger` rule — so all eleven destructive
    confirms painted as an ordinary accent save button, and the one visual cue that this button

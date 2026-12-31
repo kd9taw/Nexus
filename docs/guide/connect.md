@@ -369,7 +369,7 @@ The panes you can assign:
 | Measured MUF | real ionosonde MUF measurements |
 | Satellite Passes | next amateur-satellite passes over your grid |
 | Rotor | rotator control + compass, and the elevation on an az/el rotator (appears once a rotctld is configured) |
-| Contests | upcoming HF and VHF contests from the WA7BNM calendar, grouped as on now, soon, this week and later |
+| Contests | upcoming HF and VHF contests from the WA7BNM calendar, grouped as on now, soon, this week and later; the calendar's name under the list opens its site. Nexus asks the calendar for its list at most once a day and keeps the last one, so it is there without internet too, for up to ten days |
 | Band Scope | a live spectrum of your radio's passband, band noise and signals at a glance; flat while the radio's audio is not reaching Nexus |
 | Amplifier | your linear's own readings (appears once an amplifier is configured) |
 | Clock | UTC and local time in large digits, the date, and today's sunrise and sunset at your grid |
