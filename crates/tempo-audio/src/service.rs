@@ -5422,6 +5422,15 @@ const ON_THE_AIR_AFTER_CW: (AudioErrorKind, &str) = (
 const CW_RADIO_SILENT: &str = "The radio did not answer, so the CW message was dropped. Send it \
                                again once the radio answers.";
 
+/// …and for one Hamlib refused because the radio's answers came late ([`RadioLoop::cat_out_of_step`]),
+/// where Nexus started that rigctld, and where another program did.
+const CW_ANSWERS_LATE: &str = "The radio's answers came late, so the rest of the CW message was \
+                               dropped. Nexus is connecting CAT again: send it again in a few \
+                               seconds.";
+const CW_ANSWERS_LATE_SHARED: &str =
+    "The radio's answers came late, so the rest of the CW message was dropped. The rigctld Nexus \
+     uses was started by another program: restart it there, then send the message again.";
+
 /// How long a key waits for a radio that does not answer ([`RadioLoop::settle_smeter_reader`])
 /// before it is dropped and transmit halted. Long enough for a radio that stops for a few seconds;
 /// short enough that one switched back on later never transmits on a press long forgotten.
@@ -7273,6 +7282,10 @@ struct RadioLoop {
     /// Failed breaker re-probes since the breaker tripped — the sustained-silence count that
     /// earns a daemon rebuild (see [`CAT_DEAD_PROBES_BEFORE_REBUILD`]).
     cat_dead_probes: u32,
+    /// The rigctld Nexus started reads one question's answer as another's
+    /// ([`crate::rig::MorseRefusal::OutOfStep`]) and does not find its way back by itself: it is
+    /// started again as after silence, once nothing is keyed ([`Self::cat_rebuild_due`]).
+    cat_out_of_step: bool,
     /// Why the breaker is open: true when the rig did not ANSWER (a link fault — off, unplugged,
     /// dead handle), false when it answered wrongly. Only the former holds the steady-path
     /// pushes back: a dead link would eat the tick's whole budget on every set, and the reads
@@ -8048,6 +8061,7 @@ impl RadioLoop {
             cat_retry_at: 0.0,
             cat_retry_ms: CAT_RETRY_BASE_MS,
             cat_dead_probes: 0,
+            cat_out_of_step: false,
             cat_down_link_fault: false,
             cat_rebuild_at: 0.0,
             cat_outage_halted: false,
@@ -8156,6 +8170,29 @@ impl RadioLoop {
     /// Nexus's own CI-V, OmniRig, Flex, Icom network and TCI daemons are not Hamlib's driver.
     fn cat_is_hamlib(&self) -> bool {
         matches!(self.rigctld_proc, None | Some(CatDaemon::Spawned(_)))
+    }
+
+    /// The CW screen's line for a word Hamlib refused with `e` before the radio's keyer got it
+    /// ([`crate::rig::morse_refused_unsent`]). A rigctld of Nexus's own that lost its place among the
+    /// radio's answers is started again ([`Self::cat_out_of_step`]).
+    fn why_hamlib_refused_cw(&mut self, rig: &mut Rig, e: &std::io::Error) -> String {
+        use crate::rig::MorseRefusal::*;
+        self.cw_busy_until = 0.0;
+        match rig.why_morse_refused() {
+            OutOfStep if self.rigctld_proc.is_some() => {
+                self.cat_out_of_step = true;
+                CW_ANSWERS_LATE.to_string()
+            }
+            OutOfStep => CW_ANSWERS_LATE_SHARED.to_string(),
+            NotInCw(mode) => format!(
+                "The radio is in {mode}, not in CW, so the rest of the CW message was dropped. Set \
+                 the radio to CW and send it again."
+            ),
+            Unknown => format!(
+                "The radio did not take this CW, so the rest of the message was dropped. Send it \
+                 again. ({e})"
+            ),
+        }
     }
 
     /// ⚠️ THE RIG IS TRANSMITTING AND NEXUS DID NOT ASK — the whole answer, from
@@ -8702,16 +8739,22 @@ impl RadioLoop {
     /// after being absent (the overnight case — rebuild at once), or sustained silence past
     /// [`CAT_DEAD_PROBES_BEFORE_REBUILD`] failed re-probes (or no daemon at all to probe with),
     /// rate-limited by [`CAT_REBUILD_BACKOFF_MS`]. Never while the port is known absent —
-    /// there is nothing to open yet.
+    /// there is nothing to open yet. A rigctld of Nexus's own that lost its place among the radio's
+    /// answers ([`Self::cat_out_of_step`]) needs no tripped breaker: it is replaced at once.
     ///
     /// ⛔ NEVER DURING A KEY OF NEXUS'S OWN. `operator_keyed` is what the RADIO reports, and a
     /// tripped breaker stops reading it, so it does not see an over, a tune, a mic PTT or a CW word
     /// that CAT is not carrying: the radio's VOX or a serial line can be keying them over a silent
     /// link. The retry waits for the end of it. Returning before the port watch leaves a port's
     /// return unconsumed, to fire on the tick after.
+    ///
+    /// ⛔ OUT OF STEP, ONLY A KEY THE RADIO REPORTS (`rig_keyed`) IS WAITED FOR, not one guessed from
+    /// the frequency: that guess ends on a clean "PTT off", which a Hamlib out of step may not give
+    /// for many seconds. The guess stands, and goes on holding dial and split writes back from a
+    /// radio that may be sending, until the new link reads the radio.
     fn cat_rebuild_due(&mut self, want: &Transport, now: f64, rig_has_control: bool) -> bool {
-        if self.cat_ok != Some(false)
-            || self.operator_keyed()
+        if (self.cat_ok != Some(false) && !self.cat_out_of_step)
+            || (self.operator_keyed() && (self.rig_keyed || !self.cat_out_of_step))
             || self.cat_hold_active
             || self.tx_until_ms.is_some()
             || self.tuning_keyed
@@ -8719,6 +8762,9 @@ impl RadioLoop {
             || now < self.cw_keying_until
         {
             return false;
+        }
+        if self.cat_out_of_step {
+            return true;
         }
         let port_returned = if !want.is_network()
             && !want.is_icom_lan()
@@ -15158,6 +15204,7 @@ impl RadioLoop {
         self.forget_data_judgement();
         self.last_dial = 0; // != any real dial → force the retune to command the restored freq
         self.last_mode = String::new(); // force the mode re-assert
+        self.cat_out_of_step = false; // that was the old radio's rigctld
         self.rig_asserted = false; // belt-and-braces: the retune re-asserts + re-latches same tick
         self.mode_fail_count = 0;
         self.mode_giveup = None;
@@ -16447,7 +16494,7 @@ impl RadioLoop {
                 let (ok, detail, refused) = (probe.ok, probe.detail, probe.refused);
                 self.cat_open_refusal = refused.then(|| detail.clone());
                 let detail = if suspect_rebuild && !daemon_died && !linkless {
-                    format!("the CAT link stayed silent — the port was reopened. {detail}")
+                    format!("the CAT link stayed silent or answered late — the port was reopened. {detail}")
                         .trim_end()
                         .to_string()
                 } else {
@@ -16702,6 +16749,7 @@ impl RadioLoop {
                     }
                 }
                 self.cat_dead_probes = 0;
+                self.cat_out_of_step = false;
                 if !only_silence {
                     self.cat_rebuild_backoff_ms = CAT_REBUILD_BACKOFF_MS;
                 }
@@ -21642,6 +21690,13 @@ impl RadioLoop {
                             .and(self.rigctld_proc.as_ref().and_then(CatDaemon::flex))
                             .and_then(|d| d.key_refused_since(asked))
                             .map(|(why, _)| why);
+                        // ⛔ A word Hamlib refused before the radio's keyer got it ends its message
+                        // too, and is never sent again by itself: where Hamlib is one answer behind
+                        // it refuses every word after it as well, until it is started again.
+                        let refused = cw_err
+                            .as_ref()
+                            .filter(|e| self.cat_is_hamlib() && crate::rig::morse_refused_unsent(e))
+                            .map(|e| self.why_hamlib_refused_cw(rig, e));
                         // ⛔ Overtaken by Stop TX or TX Off, which drop the rest of the message
                         // themselves: nothing went out, so nothing is waited for, and nothing is said.
                         if kept == Some(KeptBack::LetGo)
@@ -21658,7 +21713,7 @@ impl RadioLoop {
                             self.cw_busy_until = 0.0;
                         } else {
                             let mut eng = engine_lock(engine);
-                            if let Some(why) = unsendable.or(silent).or(flex_why) {
+                            if let Some(why) = unsendable.or(silent).or(flex_why).or(refused) {
                                 tempo_core::applog::info(
                                     "tx",
                                     &format!("CW not keyed: {why} (dropped)"),
@@ -31367,6 +31422,7 @@ mod tests {
     mod contour;
     mod cut_sites;
     mod cw_cat_text;
+    mod cw_out_of_step;
     mod cw_shared_port;
     mod cw_speed_match;
     mod cw_stop;
