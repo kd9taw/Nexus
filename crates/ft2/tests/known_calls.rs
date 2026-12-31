@@ -88,19 +88,60 @@ fn a_compound_call_of_mine_leaves_the_rest_alone() {
     );
 }
 
-/// Noise does not call me. Two passes on Deep would without the rules: with my call alone the slow
-/// search would make "W9XYZ/R TE8YKJ R QH99" of seed 50313, and both calls, tried 564 Hz from the
-/// QSO frequency, "W9XYZ AG23 50" of seed 91203.
+/// With a prefix a call packs as the plain call under it, so the help would look for another
+/// station's frames: "W9XYZ KD9TAW EN52" for PJ4/W9XYZ. It is given only for a call that comes back
+/// from the packing as it went in. Without that rule every seed here is a decode with help.
+#[test]
+fn a_call_with_a_prefix_is_not_taken_for_the_call_under_it() {
+    let sent = "W9XYZ KD9TAW EN52";
+    for seed in [1001, 1007, 1011] {
+        let iwave = early_pass(Some((sent, -14.0)), seed);
+        let found = decode_frame(&iwave, 200, 2900, 2, "PJ4/W9XYZ", "", 1500);
+        assert!(!found.iter().any(|d| d.ap_type == 2), "{seed}: {found:?}");
+        // The same frame does get the help when the plain call is mine.
+        let mine = decode(&iwave, 2, "");
+        assert!(mine.iter().any(|d| d.ap_type == 2), "{seed}: {mine:?}");
+    }
+    for seed in [1000, 1003, 1004] {
+        let iwave = early_pass(Some(("W9XYZ KD9TAW RR73", -14.5)), seed);
+        let found = decode(&iwave, 2, "PJ4/KD9TAW");
+        assert!(!found.iter().any(|d| d.ap_type == 3), "{seed}: {found:?}");
+        let his = decode(&iwave, 2, "KD9TAW");
+        assert!(his.iter().any(|d| d.ap_type == 3), "{seed}: {his:?}");
+    }
+}
+
+/// Noise does not call me. On Deep these passes would without the rules, each for one rule:
+/// - my call alone gets no slow search: "W9XYZ/R TE8YKJ R QH99", seed 50313;
+/// - both calls are tried within 50 Hz of the QSO frequency only: "W9XYZ AG23 50", seed 91203, on
+///   936 Hz, 564 Hz from the QSO frequency and then 64 Hz;
+/// - what the slow search finds with both calls must reach the quality line: "W9XYZ K1ABC R II27",
+///   seed 201020, and "W9XYZ K1ABC IQ24", seed 202143, both on the QSO frequency.
 #[test]
 fn noise_does_not_call_me() {
+    let deep = [
+        (50313, 1500),
+        (91203, 1500),
+        (91203, 1000),
+        (201020, 757),
+        (202143, 1907),
+    ];
     let passes = (0..40)
-        .map(|seed| (seed, 2))
-        .chain([(50313, 3), (91203, 3)]);
-    for (seed, ndepth) in passes {
-        let found = decode(&early_pass(None, seed), ndepth, "K1ABC");
+        .map(|seed| (seed, 2, 1500))
+        .chain(deep.map(|(seed, nfqso)| (seed, 3, nfqso)));
+    for (seed, ndepth, nfqso) in passes {
+        let found = decode_frame(
+            &early_pass(None, seed),
+            200,
+            2900,
+            ndepth,
+            ME,
+            "K1ABC",
+            nfqso,
+        );
         assert!(
             !found.iter().any(|d| d.message.starts_with(ME)),
-            "seed {seed}, depth {ndepth}: {found:?}"
+            "seed {seed}, depth {ndepth}, QSO on {nfqso} Hz: {found:?}"
         );
     }
 }
