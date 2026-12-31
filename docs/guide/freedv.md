@@ -91,6 +91,12 @@ once, and one over lasts ten minutes at most.
   [diagnostic log](troubleshooting.md#the-diagnostic-log--what-to-send-us-when-it-wont-start) shows it:
   while a station is received, Nexus writes one `radev2` line a minute there with the receive level, the audio
   that was lost and how often the speaker ran empty.
+- **● REC records what you hear:** the decoded voice, with silence where no station is decoded, so the
+  recording is as long as it took. It does so with **Play receive audio here** off too. With **Band** pressed it
+  records the band as it is. While you transmit it records what the radio sends to the computer at that
+  time, as in the other modes: on many radios nothing. RADEV2 can be switched on or off in the
+  middle of a recording.
+- **Save a WAV per logged QSO** still saves the radio's undecoded audio, in RADEV2 too.
 - **Listen in Nexus Remote** carries the band as the radio hears it, not the decoded voice.
 
 The rest of this page is about FreeDV's own app beside Nexus.
