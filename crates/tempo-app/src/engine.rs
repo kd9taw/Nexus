@@ -24280,6 +24280,12 @@ impl Engine {
         // contact handed in again as "USB" must still read as that contact. An FT contact is
         // already in that form (its band is the band plan's, its mode the tier's) and is untouched.
         tempo_core::logbook::canonical::contact(&mut rec);
+        // An RTTY contact is on its mark, which can be inside a band whose edge the dial is past (the
+        // top of 30 m on LSB): then the dial names no band and the mark does.
+        if rec.band.is_empty() && rec.mode == "RTTY" {
+            let band = crate::bandplan::band_for_dial(rec.freq_mhz);
+            rec.band = band.unwrap_or_default().to_string();
+        }
         // Every log path funnels through here, so this is the one place that can tell the UI a
         // contact was written — including a backend auto-log the frontend never initiated.
         self.logged_tick = self.logged_tick.wrapping_add(1);
@@ -40662,6 +40668,9 @@ contact yourself."
         s.radio.tr_period_secs = self.active_slot_secs();
         s.radio.beacon = self.beacon_enabled();
         s.radio.tx_offset_hz = self.tx_offset_hz;
+        s.radio.rtty_mark_offset_hz = (self.settings.operating_mode
+            == crate::settings::OperatingMode::Rtty)
+            .then(|| self.rtty_mark_offset_hz());
         s.radio.rx_offset_hz = self.rx_offset_hz;
         s.radio.tx_level = self.settings.tx_level;
         // Rig read-back wins (the knob's truth); else the last commanded value.
@@ -45065,20 +45074,11 @@ contact yourself."
                 let pitch = self.soundcard_cw_pitch_offset_mhz(self.settings.dial_mhz);
                 (pitch.abs(), pitch < 0.0)
             }
-            // RTTY is logged at its MARK. True FSK's dial reads the mark; AFSK's mark tone sits
-            // `rtty_tx_mark_hz` from the dial on the side the rig reports or is commanded
-            // (`rtty_afsk_usb_side`), and on the LSB side, RTTY's convention, when neither says.
-            // So one signal logs one frequency whichever backend keys it — the one the band plan
-            // quotes (`rtty_channel_dial`).
+            // RTTY is logged at its MARK, so one signal logs one frequency whichever backend and
+            // sideband send it.
             OperatingMode::Rtty => {
-                if self.rtty_fsk() {
-                    (0.0, false)
-                } else {
-                    (
-                        self.rtty_mark_from_dial_hz() / 1e6,
-                        self.rtty_afsk_usb_side() != Some(true),
-                    )
-                }
+                let mark = self.rtty_mark_offset_hz();
+                (mark.abs() / 1e6, mark < 0.0)
             }
             // PSK31: the netted centre; JTTY: its Tx frequency, as WSJT-X logs JTTY (the dial plus
             // `TxFreqSpinBox`, which JTTY's Tx box sets) — the low edge of `keyboard_span_hz`,

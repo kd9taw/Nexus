@@ -351,8 +351,8 @@ interface Props {
      *  call, into a box nobody has typed in, as `rst` fills the received one. */
     rstSent?: string | null
   } | null
-  /** Hz above the dial the contact was on, for hosts whose logged frequency is the dial plus the
-   *  audio offset (JS8Call logs `m_freqNominal + freq()`, mainwindow.cpp:3899). Absent = the
+  /** Hz above the dial (below, when negative) the contact was on, for hosts whose logged frequency is
+   *  the dial plus the audio offset (JS8Call logs `m_freqNominal + freq()`, mainwindow.cpp:3899). Absent = the
    *  dial, as before. An override's own frequency still wins. */
   logOffsetHz?: number
   /** When the contact started, as the host knows it, for the call it names: JS8Call's QSO start
