@@ -69,4 +69,18 @@ describe('the words on the picked station’s path', () => {
     const crowd = Array.from({ length: 400 }, (_, i) => [st(`N${i}`), (i % 20) * 45, Math.floor(i / 20) * 30] as [AprsStation, number, number])
     expect(at(crowd)).toBeTruthy()
   })
+  it('stand clear of the panels too where no place is clear of both, and cross marks instead', () => {
+    // A small map with the "Want streets here?" bar along its top, and marks all round a station near it.
+    const bar = { x0: 48, y0: 8, x1: 733, y1: 47 }
+    const marks = [[359, 67], [381, 113], [334, 109], [238, 132], [243, 134], [391, 131], [410, 139], [444, 106], [469, 79], [470, 50], [464, 169], [495, 174], [329, 181], [321, 211], [270, 179]]
+    const [now, old] = [NOW - 60, NOW - 3000].map((atUnix) => ({ atUnix, how: 'heard' as const, by: null, path: [] }))
+    const sel = st('W9OLD-9', { posFrom: { ...now, how: 'inet' }, rfLast: old, sourceKind: 'both' })
+    const at = (y: number, panel: typeof bar) =>
+      paint([[sel, 304, y], ...marks.map(([mx, my], i) => [st(`N${i}`), mx, my] as [AprsStation, number, number])], {
+        heard: [sel], selected: 'W9OLD-9', mePx: [370, 200], place: () => [304, y], labels: false, map: { w: 741, h: 398 }, keepOff: [panel],
+      }).find((n) => /APRS-IS/.test(n.text))!
+    for (const y of [55, 65, 80]) expect(at(y, bar).y0, `a station ${y} px down`).toBeGreaterThan(bar.y1)
+    // Panels everywhere: they still show.
+    expect(at(65, { x0: 0, y0: 0, x1: 741, y1: 398 })).toBeTruthy()
+  })
 })
