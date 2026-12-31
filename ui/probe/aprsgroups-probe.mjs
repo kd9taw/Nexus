@@ -10,6 +10,8 @@
 //            is not known is said to be so, with one question mark where the line stops;
 //   WHEEL    one notch in from the fitted view goes in, by a notch, on Globe, Flat and Beam;
 //   STILL    stations heard later move nothing that is drawn, and a map nothing changes on is not painted by the clock;
+//   FLAT     a map with no height, for a while, from the start, or while another map is picked, comes back with its
+//            height at the same place and reach, and the screen with it;
 //   OFFER    the street map's offer stands on the map clear of the Layers panel and the toolbar, every button of it on
 //            top; the sheet it opens is the first thing to ask for a size, nothing is downloaded, and no request left
 //            this computer; its X keeps it away over a reload;
@@ -336,6 +338,58 @@ try {
     const n = (await p.evaluate('__map.paints')) - from
     say(`still: ${n} paints in 10 s with nothing new`)
     if (n > 3) red(`${n} paints in 10 s with nothing new`)
+    await p.close()
+  })
+
+  const FLAT = `document.documentElement.append(Object.assign(document.createElement('style'), { id: 'flat', textContent: '.aprs-map .map-body { flex: none !important; height: 0 !important }' })); 1`
+  const flat = async (p) => { await p.evaluate(FLAT); await until(p, 'no height', js('return wrap?.clientWidth > 100 && wrap.clientHeight === 0')); await sleep(500) }
+  /** What the map shows: null where the screen is lost, and Stop TX with it. */
+  const shows = (p) => p.evaluate(js(`return wrap && stop && wrap.clientHeight > 100 ? { reach: parseFloat(wrap.querySelector('.aprs-scale')?.textContent) / parseFloat(wrap.querySelector('.aprs-scale span')?.style.width), names: __map.texts.filter((t) => /^W\\d/.test(t[0])).map((t) => t.map((v) => (typeof v === 'number' ? Math.round(v) : v)).join(' ')).sort().join(', ') } : null`))
+  /** The height given back: whether the screen is still there, a red where it shows anything but `was`. */
+  const back = async (p, tag, was, names = true) => {
+    await p.evaluate(`document.getElementById('flat').remove(); 1`)
+    await sleep(1000)
+    const now = await shows(p)
+    say(`flat, ${tag}: ${was.reach.toFixed(3)} mi a pixel, then ${now?.reach?.toFixed(3)}`)
+    if (!now) red(`flat, ${tag}: the APRS screen is lost, Stop TX with it`)
+    else if (!(Math.abs(now.reach / was.reach - 1) < 0.01) || !was.names || (names && now.names !== was.names)) red(`flat, ${tag}: ${JSON.stringify(was)} became ${JSON.stringify(now)}`)
+    return !!now
+  }
+  await part('flat for a while', async () => {
+    const p = await open(FLOOR)
+    await hear(p, net(24))
+    for (const [kind, next] of [['globe', 'world'], ['world', 'aeqd'], ['aeqd', 'globe']]) {
+      await pick(p, kind)
+      await button(p, 'Local')
+      await button(p, 'Zoom out')
+      await sleep(500)
+      const was = await shows(p)
+      await flat(p)
+      if (!(await back(p, `${kind} with no height for a while`, was))) return
+      await flat(p)
+      await pick(p, next)
+      if (!(await back(p, `${kind} changed to ${next} with no height`, was, false))) return
+    }
+    judgeStop('flat', FLOOR, await state(p))
+    await p.close()
+  })
+  await part('flat from the start', async () => {
+    const p = await open(FLOOR)
+    await hear(p, net(24))
+    // On the page before it has drawn anything.
+    await p.call('Page.addScriptToEvaluateOnNewDocument', { source: `if (sessionStorage.flat) new MutationObserver((_, o) => { if (document.body) { o.disconnect(); ${FLAT} } }).observe(document, { childList: true, subtree: true })` })
+    await p.evaluate(`sessionStorage.flat = 1`)
+    for (const kind of ['world', 'aeqd', 'globe']) {
+      await pick(p, kind)
+      await button(p, 'Local')
+      await sleep(500)
+      const was = await shows(p)
+      await p.call('Page.reload', {})
+      await until(p, 'the screen with no height', js('return wrap && stop && wrap.clientHeight === 0'), 120_000)
+      await hear(p, net(24))
+      if (!(await back(p, `${kind} opened with no height`, was))) return
+      judgeStop(`flat, ${kind}`, FLOOR, await state(p))
+    }
     await p.close()
   })
 
