@@ -94,6 +94,38 @@ describe('RecallPanel — the full card', () => {
     expect(dx.container.textContent).not.toContain(',')
   })
 
+  // FT's card starts about 120 px tall, so what it answers first stands first: when, on what band and in what mode.
+  describe('the last contact straight under the name (`lastFirst`, FT’s card)', () => {
+    const LOG = hist({ qsos: [qso({ band: '40m', mode: 'CW', whenUnix: Date.UTC(2025, 10, 2) / 1000 }), qso({ band: '20m', mode: 'FT8' })] })
+    const draw = (over: object) => {
+      const { container } = render(<RecallPanel call="W1ABC" band="20m" name="Ann" qth="Boston" country="United States" hist={LOG} bounded board lastFirst {...over} />)
+      return container.querySelectorAll('.recall-last')
+    }
+
+    it('says the date, band and mode of the newest contact, between the name and the place', () => {
+      const [last, ...more] = draw({})
+      expect(more).toEqual([])
+      expect([...last.children].map((e) => e.textContent)).toEqual(['14 Mar 26', '20m FT8'])
+      expect(last.previousElementSibling?.className).toBe('recall-name-row')
+      expect(last.nextElementSibling?.className).toBe('recall-where')
+      // The list under it is as it was: every contact, the newest among them.
+      expect(screen.getAllByRole('listitem')).toHaveLength(2)
+    })
+
+    it('without an earlier contact there is no such line, not even an empty one', () => {
+      expect(draw({ hist: hist({ qsos: [] }) })).toHaveLength(0)
+    })
+
+    it('no other card has it: not the one that does not ask, not the whole card behind the ⤢', () => {
+      expect(draw({ lastFirst: false })).toHaveLength(0)
+      cleanup()
+      draw({})
+      fireEvent.click(screen.getByRole('button', { name: 'Open W1ABC\'s whole card' }))
+      expect(document.querySelector('.recall-card-full')).not.toBeNull()
+      expect(document.querySelectorAll('.recall-last')).toHaveLength(1)
+    })
+  })
+
   it('lists previous contacts with date / band+mode / report readable', () => {
     render(
       <RecallPanel

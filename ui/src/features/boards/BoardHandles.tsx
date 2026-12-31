@@ -17,7 +17,8 @@
 //   · IT STOPS WHERE THE ENGINE STOPS. Each step is asked of the owner first (a dry run of the same edit, with the
 //     region's measured size): the handle goes no further than the last step the engine takes, and says so in words.
 //   · WHAT CANNOT MOVE SAYS SO, AND NOT BY COLOUR ALONE. A strip is its own height: its top and bottom handles are
-//     drawn hollow, take no drag and say "Fixed height". An edge that is the canvas's own has no handle.
+//     drawn hollow, take no drag and say "Fixed height". (One whose height the operator sets, FT's callsign card, has
+//     a handle that moves, on the one edge that sets it.) An edge that is the canvas's own has no handle.
 //   · ESC CANCELS A DRAG AND STILL HALTS (the key is read, not prevented or stopped). So do a transmission beginning
 //     (the handles go while edits are paused), the window losing the keyboard, the pointer found with no button held
 //     (it was let go where the window could not see), and the region changing size class under the drag. The drag is
@@ -137,7 +138,8 @@ export function readoutOf(out: ResizeOutcome | null, name: string, nameOfKey: (k
   if (!out) return name
   const parts: string[] = []
   if (axes.x) parts.push(out.across ? t('boardEdit.handle.both', { name, units: out.size.units, other: nameOfKey(out.across.key), otherUnits: out.across.units }) : t('boardEdit.handle.one', { name, units: out.size.units, of: GUIDE_UNITS }))
-  if (axes.y && out.size.twelfths != null) parts.push(t('boardEdit.handle.height', { n: out.size.twelfths }))
+  if (axes.y && out.size.tall != null) parts.push(t('boardEdit.handle.tall', { pct: Math.round(out.size.tall * 100) }))
+  else if (axes.y && out.size.twelfths != null) parts.push(t('boardEdit.handle.height', { n: out.size.twelfths }))
   return parts.join(' · ') || name
 }
 
@@ -167,8 +169,9 @@ export function BoardHandles({ region, gestures, at, active, live = false }: { r
       const next = {
         handles: handlesOf(p, box(cell), size, live, { w: el.clientWidth, h: Math.max(el.clientHeight, foot) }, z),
         unitPx: Math.max(1, (el.clientWidth - (cols - 1) * BOARD_GAP_PX) / GUIDE_UNITS),
-        // One twelfth of what the panel shares with its neighbour: its own height is `twelfths` of them.
-        twelfthPx: Math.max(1, p.h / (size.twelfths ?? 6)),
+        // One twelfth of what the panel shares with its neighbour: its own height is `twelfths` of them. A strip whose
+        // height is set goes by tenths of its usual height.
+        twelfthPx: Math.max(1, p.h / (size.tall != null ? size.tall * 10 : (size.twelfths ?? 6))),
         widget: panel.dataset.widget ?? active,
       }
       setDrawn((was) => (JSON.stringify(was) === JSON.stringify(next) ? was : next))
@@ -241,10 +244,10 @@ export function PanelHandle({ handle, panel, name, nameOfKey, gestures, at, unit
     let last = { cx: x0, cy: y0 }
     const follow = (cx: number, cy: number, line: boolean) => {
       last = { cx, cy }
-      // (No further than the guide is wide or a share is deep: past that there is nothing to ask the engine.)
+      // (No further than the guide is wide or a height can go: past that there is nothing to ask the engine.)
       const within = (v: number, most: number) => Math.max(-most, Math.min(most, v))
       const wantX = handle.x ? within(Math.round((cx - x0) / z / unitPx), GUIDE_UNITS) : 0
-      const wantY = handle.y ? within(Math.round((cy - y0) / z / twelfthPx), 12) : 0
+      const wantY = handle.y ? within(Math.round((cy - y0) / z / twelfthPx), 14) : 0
       const x = reach('x', wantX, line)
       const y = reach('y', wantY, line)
       now = { x, y, line }

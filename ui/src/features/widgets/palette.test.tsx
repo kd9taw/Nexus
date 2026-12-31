@@ -59,8 +59,9 @@ describe('none is missing', () => {
       expect(typeof w.remote, `${w.id}: remote`).toBe('boolean')
       // A shared box: its text size, and what a Conditions board stores for it. The Conditions map: its goal and pins.
       // The panels a Simple board holds compact: their form, full or compact. The two decode windows: their rows' text too.
+      // The callsign card: its height, set by its edge.
       const own = DECODES.includes(w.id) ? ['form', 'textScale', 'bold'] : FORM_WIDGETS.includes(w.id) ? ['form'] : []
-      expect(w.options.map((o) => o.key), w.id).toEqual(w.source === 'box' ? ['textScale', 'tabs', 'shown'] : w.id === 'conditionsMap' ? ['intent', 'pins'] : own)
+      expect(w.options.map((o) => o.key), w.id).toEqual(w.source === 'box' ? ['textScale', 'tabs', 'shown'] : w.id === 'conditionsMap' ? ['intent', 'pins'] : w.id === 'recall' ? ['height'] : own)
       // What a panel's ⚙ offers has a name; what its screen sets for itself has none.
       expect(w.options.filter((o) => o.label).map((o) => o.key), w.id).toEqual(w.source === 'box' ? ['textScale'] : own)
       for (const o of w.options) if (o.label) expect(o.label().length, `${w.id}.${o.key}`).toBeGreaterThan(2)

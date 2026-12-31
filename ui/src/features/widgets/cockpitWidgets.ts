@@ -34,8 +34,9 @@ import type { ComponentType } from 'react'
 import type { FrameId, OperatingFrameId } from '../boards/frames'
 import { t } from '../../i18n'
 import { WIDGET_DEFAULT_SETTINGS, type WidgetSettings } from './settings'
-import type { BoardSettings } from '../boards/boardSchema'
+import type { BoardSettings, BoardWidgetSpec } from '../boards/boardSchema'
 import {
+  CARD_LINE_KEY,
   BandActivityWidget,
   CallRosterWidget,
   CallStatsWidget,
@@ -117,6 +118,8 @@ interface CockpitWidgetBase {
   readonly fixed?: true
   /** Never offered in an Add-panel list (boardSchema `BoardWidgetSpec.unlisted`). */
   readonly unlisted?: true
+  /** A strip whose height the operator sets (boardSchema `BoardWidgetSpec.ownHeight`). */
+  readonly ownHeight?: BoardWidgetSpec['ownHeight']
 }
 
 /** One entry of the list (see the header). */
@@ -161,7 +164,7 @@ export const COCKPIT_WIDGETS = [
   // The Moon and what it does to a signal, for moonbounce: one height always, so nothing under it moves.
   { id: 'moon', title: () => t('moon.title'), role: 'content', minWidthEm: 20, usefulWidthEm: 34, frames: ['ft'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: MoonPanel },
   { id: 'stations', title: () => t('operate.panel.stations'), role: 'fill', weight: 1, minWidthEm: 16, minHeightEm: 8, usefulWidthEm: 30, frames: ['ft'], transmits: 'starts', remote: false, defaults: SETTINGS, links: STATION, component: StationsWidget },
-  { id: 'recall', title: () => t('operate.panel.recall'), role: 'content', minWidthEm: 16, usefulWidthEm: 30, frames: 'any', transmits: 'never', remote: true, defaults: SETTINGS, links: READS_STATION, component: CallsignCardWidget, ownFrame: true },
+  { id: 'recall', title: () => t('operate.panel.recall'), role: 'content', minWidthEm: 16, usefulWidthEm: 30, frames: 'any', transmits: 'never', remote: true, defaults: SETTINGS, links: READS_STATION, component: CallsignCardWidget, ownFrame: true, ownHeight: { option: 'height', frames: ['ft'], except: [CARD_LINE_KEY] } },
   { id: 'stats', title: () => t('callStats.pane.title'), role: 'content', minWidthEm: 16, usefulWidthEm: 30, frames: 'any', transmits: 'never', remote: true, defaults: SETTINGS, links: READS_STATION, component: CallStatsWidget, ownFrame: true },
   { id: 'recent', title: () => t('recentQsos.pane.title'), role: 'content', minWidthEm: 16, usefulWidthEm: 36, frames: 'any', transmits: 'never', remote: true, defaults: SETTINGS, links: NO_LINKS, component: RecentContactsWidget, ownFrame: true },
   { id: 'txMetersPane', title: () => t('meters.tx.pane.title'), role: 'fill', weight: 1, minWidthEm: 14, minHeightEm: 7.8, minHeightKnob: '--txmeters-pane-floor-ft', usefulWidthEm: 40, frames: ['ft', 'phone', 'cw', ...WATERFALL_FRAMES, 'free'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: TxMetersWidget, ownFrame: true },

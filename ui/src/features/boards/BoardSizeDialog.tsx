@@ -1,5 +1,5 @@
 // A PANEL'S SIZE, WITH NUMBERS — the Size… dialog of a panel in edit mode: its width in guide units and its share of
-// the height it trades with its neighbour, each with a − and a + button, and the width typed. For an operator who
+// the height it trades with its neighbour (or the height set for FT's callsign card, against its usual one), each with a − and a + button, and the width typed. For an operator who
 // cannot, or would rather not, hit an edge with a pointer (low vision at a high zoom, an unsteady hand).
 //
 // WHAT IT GUARANTEES
@@ -50,6 +50,9 @@ export function BoardSizeDialog({ api, at, panel, name, gear, onClose }: { api: 
   }
   const pct = Math.round((size.units / GUIDE_UNITS) * 100)
   const tall = size.top || size.bottom
+  // A strip whose height is set asks the engine how far it can go; a feed's share ends at one twelfth each way.
+  const can = (dir: 1 | -1) => (size.tall != null ? api.resize(panel, size.bottom ? { bottom: dir } : { top: -dir }, at, { dry: true }) != null : (size.twelfths ?? 0) + dir >= 1 && (size.twelfths ?? 0) + dir <= 11)
+  const height = size.tall != null ? t('boardEdit.size.tallValue', { pct: Math.round(size.tall * 100) }) : size.twelfths != null ? t('boardEdit.size.heightValue', { n: size.twelfths, pct: Math.round((size.twelfths / 12) * 100) }) : null
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()} title={t('boardEdit.size.title', { name })} description={t('boardEdit.size.about')} className="board-size-dialog">
       <div className="be-size-row" role="group" aria-label={t('boardEdit.size.width')}>
@@ -86,19 +89,19 @@ export function BoardSizeDialog({ api, at, panel, name, gear, onClose }: { api: 
       <p className="be-size-note">{range.min === range.max ? t('boardEdit.size.widthFixed') : t('boardEdit.size.range', { min: range.min, max: range.max, of: GUIDE_UNITS })}</p>
       <div className="be-size-row" role="group" aria-label={t('boardEdit.size.height')}>
         <span className="be-size-label">{t('boardEdit.size.height')}</span>
-        {size.strip || !tall || size.twelfths == null ? (
+        {size.strip || !tall || height == null ? (
           <span className="be-size-now" data-size-height="">
             {size.strip ? (gear ? t('boardEdit.size.fixedGear') : t('boardEdit.size.fixed')) : t('boardEdit.size.noShare')}
           </span>
         ) : (
           <>
-            <button type="button" className="theme-chip be-size-step" aria-label={t('boardEdit.size.shorter')} title={t('boardEdit.size.shorter')} aria-disabled={off || size.twelfths <= 1 || undefined} onClick={() => !off && api.heighten(panel, -1, at)}>
+            <button type="button" className="theme-chip be-size-step" aria-label={t('boardEdit.size.shorter')} title={t('boardEdit.size.shorter')} aria-disabled={off || !can(-1) || undefined} onClick={() => !off && api.heighten(panel, -1, at)}>
               −
             </button>
             <span className="be-size-now" data-size-height="">
-              {t('boardEdit.size.heightValue', { n: size.twelfths, pct: Math.round((size.twelfths / 12) * 100) })}
+              {height}
             </span>
-            <button type="button" className="theme-chip be-size-step" aria-label={t('boardEdit.size.taller')} title={t('boardEdit.size.taller')} aria-disabled={off || size.twelfths >= 11 || undefined} onClick={() => !off && api.heighten(panel, 1, at)}>
+            <button type="button" className="theme-chip be-size-step" aria-label={t('boardEdit.size.taller')} title={t('boardEdit.size.taller')} aria-disabled={off || !can(1) || undefined} onClick={() => !off && api.heighten(panel, 1, at)}>
               +
             </button>
           </>
