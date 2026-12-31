@@ -14,7 +14,7 @@ The six with a network port built in can also connect over your LAN or Wi-Fi
 1. Plug the rig into USB and power it on.
 2. **Settings ▸ Radio ▸ Rig & CAT ▸ Detect my radio.** For a radio that embeds its model
    in the USB descriptor (IC-705, IC-7300, IC-9700, and similar), Nexus fills the
-   **Rig Model**, the serial port, and the paired USB Audio Codec in one click.
+   **Rig Model**, the serial port, and the radio's own USB sound card in one click.
 3. On Windows, if the USB-serial driver is missing, Detect shows the exact
    download link — install it and re-scan.
 4. Set **Baud** to match the rig's CI-V menu (Nexus defaults to 38400; use the

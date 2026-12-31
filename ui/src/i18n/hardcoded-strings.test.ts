@@ -729,8 +729,8 @@ const MIGRATED = [
   // settles: a CONFIGURATION control on the transmit path is not a transmit control — Tx
   // Power's drive slider moved exactly as PTT Method did in batch 12, while `SetupHealth`'s
   // Prove TX, which really does key a carrier, did not (see PARTIAL below); and the wizard's
-  // 14 mid-sentence conditionals are each ONE entry with the variable clause interpolated
-  // whole, including the "swap them" sentence, whose BUTTON is supplied by the call site.
+  // 13 mid-sentence conditionals are each ONE entry with the variable clause interpolated
+  // whole.
   'components/SetupWizard.tsx',
   // The words of a detected USB device, for the wizard and Settings both.
   'components/detectedRigs.tsx',

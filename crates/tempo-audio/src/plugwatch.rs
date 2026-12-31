@@ -525,7 +525,7 @@ mod tests {
             let ports = usb_ports();
             present(&ports);
             crate::usbrig::usb_devices(&ports);
-            crate::usbrig::detect_rigs(&ports, &[], &[], crate::usbrig::current_os());
+            crate::usbrig::detect_rigs(&ports, crate::usbrig::current_os());
         });
         let ports: Vec<_> = mine.iter().filter(|n| n.starts_with("tty")).collect();
         assert!(ports.is_empty(), "{ports:?}");

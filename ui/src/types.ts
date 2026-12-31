@@ -1734,11 +1734,12 @@ export interface DetectedRig {
   driverNote: string | null
   driverUrl: string | null
   driverBundled: boolean
-  /** Best-guess paired CAPTURE device (the rig's USB-Audio CODEC input). */
+  /** The radio's own CAPTURE device, told by where it is plugged in. */
   suggestedAudio: string | null
-  /** Best-guess paired PLAYBACK device, matched against the output list (may differ from the
-   * capture name on Windows). Falls back to suggestedAudio when the output couldn't be paired. */
+  /** Its own PLAYBACK device, from the output list: another name than the capture one on Windows. */
   suggestedAudioOut: string | null
+  /** Is its sound card known? "missing": none here is its own. "unclear": the system does not say. */
+  soundCard?: 'found' | 'missing' | 'unclear' | null
   /** Set when this port is a recognised sound-card INTERFACE CABLE (Digirig, RIGblaster)
    * rather than a radio. It never implies a rig model — an interface can be wired to any
    * radio, so the operator still picks one. */

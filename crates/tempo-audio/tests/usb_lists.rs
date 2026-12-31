@@ -81,7 +81,7 @@ fn every_list_of_usb_devices_gives_the_facts_written_beside_it() {
     let all = cases();
     assert!(all.len() > 20, "the fixture was read: {}", all.len());
     for case in &all {
-        let got: Vec<Value> = detect_rigs(&ports(case), &[], &[], system(case))
+        let got: Vec<Value> = detect_rigs(&ports(case), system(case))
             .iter()
             .map(facts)
             .collect();
@@ -152,7 +152,7 @@ fn a_device_is_known_again_by_its_serial_number_or_by_its_port() {
 fn a_device_that_calls_itself_something_else_is_not_taken_for_a_radio() {
     let mut other = Vec::new();
     for case in cases() {
-        for r in detect_rigs(&ports(&case), &[], &[], system(&case)) {
+        for r in detect_rigs(&ports(&case), system(&case)) {
             if !r.may_be_a_radio() {
                 other.push(r.product);
             }
@@ -315,7 +315,7 @@ fn no_text_of_a_device_stops_the_look() {
             let port = one(text, serial);
             for os in [HostOs::Windows, HostOs::MacOs, HostOs::Linux] {
                 let look = || {
-                    detect_rigs(&[port.clone(), port.clone()], &[], &[], os);
+                    detect_rigs(&[port.clone(), port.clone()], os);
                     usb_report(&port, serial);
                     usb_report(&port, text);
                 };

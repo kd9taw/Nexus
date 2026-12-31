@@ -464,6 +464,16 @@ Its split, its scope source and **Receive audio on this computer** reach no radi
   own, choose RTS or DTR again in **PTT Method** and check **PTT Serial Port**.
   Until you apply, the radio you had stays as it was, and **Discard** brings it
   back.
+- **The radio's own sound card** — each row says which sound card belongs to that
+  radio, and **Use this** picks it for receive and transmit. Nexus goes by where the
+  card is plugged in: the same USB device or the same USB hub as the radio's port. So
+  two radios of the same model each get their own. When the row says "No sound card
+  found on its USB connection" or "The system does not say which sound card belongs to
+  it", Nexus picks none and your sound devices stay as they were: choose them under
+  **Audio**. A card that shows up a few seconds after the port is still filled in,
+  unless you have picked one yourself by then. No port is opened for this. If
+  you have two cards with the same name, check them again after you move a cable to
+  another USB socket.
 - **Copy USB details** — copies the USB names and numbers of the devices listed,
   and the model an Icom writes in its serial number. Not the serial number, your
   callsign or any port or file path. Nothing is sent anywhere.

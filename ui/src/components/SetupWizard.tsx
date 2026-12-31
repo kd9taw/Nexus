@@ -15,7 +15,7 @@ import { T } from '../i18n/T'
 import type { MessageKey } from '../i18n'
 import type { ProfileId } from '../features/profiles'
 import type { FeatureId, View } from '../features/registry'
-import { asksForModel, CopyUsbDetails, detectedName, detectedPair, detectedRows, detectedSide, fromAnotherRadio, isLikeness, keyedElsewhere, NEW_RADIO_BAUD, offersCat, useDetectedPick } from './detectedRigs'
+import { asksForModel, CopyUsbDetails, detectedName, detectedPair, detectedRows, detectedSide, detectedSound, fromAnotherRadio, isLikeness, keyedElsewhere, NEW_RADIO_BAUD, offersCat, soundOf, useDetectedPick, useLateSoundCard } from './detectedRigs'
 import type { AudioDevices, CatTestResult, DetectedRig, ExperienceLevel, ImportStats, Settings } from '../types'
 import { EXPERIENCE_LEVELS, featurePreset, finishDefaults } from '../settings/experience'
 import {
@@ -489,7 +489,6 @@ export function SetupWizard({ settings, radio, onApply, onTestCat, onProveTx, on
   }>(null)
   const [secondElapsed, setSecondElapsed] = useState(0)
   const [radioSetup, setRadioSetup] = useState<Settings | null>(null)
-  const [swapOffer, setSwapOffer] = useState(false)
   useEffect(() => {
     if (!second?.probing) return
     setSecondElapsed(0)
@@ -509,8 +508,7 @@ export function SetupWizard({ settings, radio, onApply, onTestCat, onProveTx, on
         setSecond({ id: newId, probing: false, note: r.detail })
         return
       }
-      // This port's roster row carries its 1:1-assigned codec (never radio 1's — the
-      // assignment pass hands generic codecs out one per rig).
+      // This port's row carries the radio's own sound card, told by where it is plugged in.
       const row = detected?.find((d) => d.portName === r.portName)
       const p = roster.find((x) => x.id === newId)
       await updateRadioProfile(
@@ -524,10 +522,7 @@ export function SetupWizard({ settings, radio, onApply, onTestCat, onProveTx, on
           rigConn: 'serial',
           // Never CAT for a radio Hamlib cannot key over CAT: the new profile keeps its own VOX.
           ...(NO_CAT_PTT_MODELS.includes(r.model) ? {} : { pttMethod: 'cat' }),
-          ...(row?.suggestedAudio ? { audioIn: row.suggestedAudio } : {}),
-          ...(row?.suggestedAudioOut || row?.suggestedAudio
-            ? { audioOut: row?.suggestedAudioOut ?? row?.suggestedAudio ?? '' }
-            : {}),
+          ...(row ? soundOf(row) : {}),
         }),
       )
       setSecond({
@@ -539,12 +534,6 @@ export function SetupWizard({ settings, radio, onApply, onTestCat, onProveTx, on
         modelName: r.modelName,
         seeded: r.modelSeeded,
       })
-      // Two rigs whose codecs both came from the generic pool are told apart only by
-      // position — the 1:1 pass makes the worst case a SWAP, and this is the one
-      // binary question that fixes it. Product-named codecs are unambiguous: no offer.
-      const generic = (name: string | null | undefined) =>
-        !!name && !/\b(FT|IC|TS|TX)-?\d/i.test(name)
-      setSwapOffer(generic(row?.suggestedAudio) && generic(audioIn))
       // "Two or more radios" on the first step: the second one is saved, so the radio setup opens
       // (which radio for which band and mode). Its Cancel writes nothing, as from the button.
       if (handsOffToRadioSetup(radioCount)) openRadioSetup()
@@ -571,27 +560,11 @@ export function SetupWizard({ settings, radio, onApply, onTestCat, onProveTx, on
     )
     setSecond({ ...second, model: num, modelName: name, seeded: false })
   }
-  /** The swap answer: exchange the two radios' audio devices in their profiles. */
-  const swapAudio = async () => {
-    if (!second || second.id < 0) return
-    const s = await getSettings()
-    const roster = s.radios ?? []
-    const b = roster.find((x) => x.id === second.id)
-    // Radio 1 = the radio this wizard pass configured (the active/flat one).
-    const a = roster.find((x) => x.id !== second.id && x.serialPort === serialPort) ?? roster[0]
-    if (!a || !b) return
-    await updateRadioProfile(a.id, radioPatch({ ...a, audioIn: b.audioIn, audioOut: b.audioOut }))
-    await updateRadioProfile(b.id, radioPatch({ ...b, audioIn: a.audioIn, audioOut: a.audioOut }))
-    // The wizard's own draft mirrors radio 1's new devices so the final apply agrees.
-    setAudioIn(b.audioIn)
-    setAudioOut(b.audioOut)
-    setSwapOffer(false)
-  }
 
   // "Set up radios" from here: radio 1, the radio this page sets up, is the radio in use, and this
   // page's Finish writes its own choices for it whole, AFTER anything the radio setup wrote. So the
   // setup opens showing this page's unsaved sound cards and keying for radio 1 (not what was stored
-  // before them), and a change it makes to them comes back into this page, as the audio swap's does,
+  // before them), and a change it makes to them comes back into this page,
   // or this page's Finish would put its older choice back over it.
   const kitSetters: Record<keyof RadioKit, (value: string) => void> = {
     audioIn: setAudioIn,
@@ -799,6 +772,25 @@ export function SetupWizard({ settings, radio, onApply, onTestCat, onProveTx, on
   const modelWanted = detectedPick.wanted({ rigConn, serialPort, rigModel: rigModel ?? settings?.rigModel })
   const nowCat = detectedPick.nowCat({ rigConn, serialPort, pttMethod }, settings?.pttMethod)
   const pickThenTest = t('settings.rigControl.detect.pickThenTest', { button: t('setup.rig.testCat.action') })
+  const fillSound = (sound: ReturnType<typeof soundOf>) => {
+    if (sound.audioIn) setAudioIn(sound.audioIn)
+    if (sound.audioOut) setAudioOut(sound.audioOut)
+  }
+  const awaitSoundCard = useLateSoundCard(
+    async () => {
+      const rigs = await detectRigs().catch(() => null)
+      if (rigs) setDetected(rigs)
+      return rigs ?? []
+    },
+    () => ({ serialPort, audioIn, audioOut }),
+    fillSound,
+  )
+  // A sound card that came after this page was opened is in the pickers too.
+  useEffect(() => {
+    if (detected?.some((r) => r.suggestedAudio && !audio.input.includes(r.suggestedAudio)))
+      getAudioDevices().then(applyAudio).catch(() => {})
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [detected])
   const applyDetected = (r: DetectedRig) => {
     const another = r.interfaceName == null && fromAnotherRadio(r.portName, { rigConn, serialPort })
     // Serial first, so a model it finds lands after TCI's number comes off (`pickConn`).
@@ -825,13 +817,9 @@ export function SetupWizard({ settings, radio, onApply, onTestCat, onProveTx, on
     } else if (r.interfacePttMethod) setPttMethod(r.interfacePttMethod)
     else if (keyedElsewhere(r.portName, { serialPort, pttMethod, pttSerialPort })) setPttMethod('cat')
     else if (catKeys && pttMethod === 'vox') setPttMethod('cat')
-    // RX from the capture list, TX from the OUTPUT list — the rig's CODEC enumerates under
-    // different input/output names on Windows, so reusing the input name for audioOut sent TX
-    // audio to the PC speakers. Fall back to the input name only if no output paired.
-    if (r.suggestedAudio) setAudioIn(r.suggestedAudio)
-    if (r.suggestedAudioOut || r.suggestedAudio) {
-      setAudioOut(r.suggestedAudioOut ?? r.suggestedAudio ?? '')
-    }
+    const sound = soundOf(r)
+    fillSound(sound)
+    awaitSoundCard(r, { serialPort: r.portName, audioIn: sound.audioIn ?? audioIn, audioOut: sound.audioOut ?? audioOut })
     // The port is known and the model is not: ask for it, then Test CAT, which searches no other
     // port. Never Auto-test from here: it opens every USB port, a radio's keying port too. A model
     // and speed from another radio go, on this page only: nothing is saved before the operator
@@ -1232,6 +1220,9 @@ export function SetupWizard({ settings, radio, onApply, onTestCat, onProveTx, on
                       {t('settings.rigControl.detect.looksLike.hint')}
                     </span>
                   ) : null}
+                  {detectedSound(r, audioLabels.input) && (
+                    <span className="wizard-field-hint wizard-detect-note">{detectedSound(r, audioLabels.input)}</span>
+                  )}
                 </>
               )
               // A radio's second port is shown, so nobody wonders where it went, and is no button.
@@ -1642,25 +1633,6 @@ export function SetupWizard({ settings, radio, onApply, onTestCat, onProveTx, on
                     {t('setup.rig.second.model.seeded')}
                   </span>
                 </label>
-              )}
-              {second && !second.probing && second.portName && swapOffer && (
-                <span className="wizard-field-hint">
-                  {/* The "swap them" control is supplied HERE — the catalog names the span it
-                      wraps and can never introduce an element of its own. */}
-                  <T
-                    k="setup.rig.second.swap"
-                    tags={{
-                      em: <em />,
-                      a: (
-                        <button
-                          type="button"
-                          className="settings-linkbtn"
-                          onClick={() => void swapAudio()}
-                        />
-                      ),
-                    }}
-                  />
-                </span>
               )}
               {second && !second.probing && second.portName && (
                 <span className="wizard-field-hint">{t('setup.rig.second.twoWindows')}</span>

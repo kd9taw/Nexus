@@ -19,11 +19,10 @@
 //! codec, which his system, `aplay -l`, KDE, pavucontrol and WSJT-X all call
 //! `USB AUDIO CODEC`, was simply absent.
 //!
-//! A third casualty nobody reported: [`crate::usbrig::pair_audio`] matches on
-//! `"USB AUDIO CODEC"` / `"USB PNP SOUND DEVICE"` / `"USB AUDIO"`. Against
-//! `hw:CARD=CODEC,DEV=0` every pattern misses, so zero-config rig-audio pairing has never
-//! worked on Linux — every Linux operator has been wiring audio by hand without knowing
-//! he should not have to. Naming devices by their description repairs that too.
+//! A third casualty nobody reported: the pairing of a found radio with its sound card matched
+//! on `"USB AUDIO CODEC"` and its like, which `hw:CARD=CODEC,DEV=0` never does, so on Linux it
+//! had never worked. It goes by where the two are plugged in now
+//! ([`crate::usbrig::pair_sound_cards`]), and asks the description only for the kind of card.
 
 use std::collections::HashMap;
 
@@ -105,8 +104,7 @@ pub struct PcmHint {
 /// 5. **Label = the first line of `DESC`**, which is the exact string `aplay -l`, KDE and
 ///    pavucontrol show. Never invented: a hint with no description falls back to its name.
 /// 6. **Hardware first** (in ALSA's hint order, which is card-index order), routing
-///    endpoints last. Not only presentation — [`crate::usbrig::pair_audio`] takes the
-///    first match.
+///    endpoints last.
 pub fn prune_alsa_hints(hints: &[PcmHint]) -> (Vec<AudioDevice>, Vec<AudioDevice>) {
     (
         prune_one_direction(hints, HintDir::Capture),

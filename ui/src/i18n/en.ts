@@ -9461,6 +9461,9 @@ export const EN = {
   'settings.rigControl.detect.known': 'Your {{radio}}',
   'settings.rigControl.detect.looksLike': 'Looks like a {{radio}}, model not known',
   'settings.rigControl.detect.looksLike.hint': 'Other makers use the same USB chip. Pick your model below.',
+  'settings.rigControl.detect.sound.found': 'Its sound card: {{card}}',
+  'settings.rigControl.detect.sound.missing': 'No sound card found on its USB connection. Choose your sound devices yourself.',
+  'settings.rigControl.detect.sound.unclear': 'The system does not say which sound card belongs to it. Choose your sound devices yourself.',
   'settings.rigControl.detect.anySerial': 'USB serial port: a radio, a cable or something else',
   'settings.rigControl.detect.pair.keying': '{{cat}} is CAT, {{other}} is keying',
   'settings.rigControl.detect.pair.second': '{{cat}} is CAT, {{other}} is its second port',
@@ -10366,8 +10369,6 @@ export const EN = {
     'The port answered but the exact model is a guess — pick the radio so its real command set is used.',
   // `<a>` is the "swap them" BUTTON, supplied by the call site — the catalog names the span,
   // never the element. The non-breaking space keeps the link off a line of its own.
-  'setup.rig.second.swap':
-    'Both radios use identical USB sound cards, shared out one each. If you later see the <em>wrong</em> rig’s meters move when audio plays,\u00a0<a>swap them</a>.',
   'setup.rig.second.twoWindows':
     'To run both radios at the same time, open Nexus twice — each window drives one radio (the launcher asks which).',
 

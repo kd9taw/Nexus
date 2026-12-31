@@ -37,6 +37,7 @@ use crate::backend::AudioBackend;
 use crate::capture_resample::CaptureResampler;
 use crate::monitor::{Monitor, SpscRing};
 use crate::resample::resample_linear;
+use crate::usbplace::PlacedDevice;
 
 const MODEM_RATE: u32 = 12_000;
 
@@ -866,6 +867,29 @@ pub(crate) static AUDIO_HOST_LOCK: Mutex<()> = Mutex::new(());
 /// READS; see [`AudioDevice`] for why those differ on Linux and why only the former is
 /// ever persisted.
 pub fn available_devices() -> (Vec<AudioDevice>, Vec<AudioDevice>) {
+    let (input, output) = devices_with_ids();
+    let names = |list: Vec<(AudioDevice, String)>| list.into_iter().map(|(d, _)| d).collect();
+    (names(input), names(output))
+}
+
+/// [`available_devices`], each with where it is plugged in: for telling whose sound card it is.
+pub fn placed_devices() -> (Vec<PlacedDevice>, Vec<PlacedDevice>) {
+    let (input, output) = devices_with_ids();
+    let placed = |list: Vec<(AudioDevice, String)>| {
+        let place = |(device, id): (AudioDevice, String)| PlacedDevice {
+            place: crate::usbplace::sound_place(&id),
+            device,
+        };
+        list.into_iter().map(place).collect()
+    };
+    (placed(input), placed(output))
+}
+
+/// The devices of [`available_devices`], each with the system's own id of it: Windows' endpoint
+/// id, macOS' device UID, on Linux the PCM name again. Empty when it has none.
+type DevicesWithIds = (Vec<(AudioDevice, String)>, Vec<(AudioDevice, String)>);
+
+fn devices_with_ids() -> DevicesWithIds {
     // cpal's host/device enumeration can PANIC deep in the platform backend (Windows WASAPI has
     // been seen to panic on a broken/virtual device — some Flex DAX, RDP-remote-audio, or bad-driver
     // setups). This runs when the Settings tab opens, so an un-isolated panic there crashes the whole
@@ -911,9 +935,16 @@ pub fn available_devices() -> (Vec<AudioDevice>, Vec<AudioDevice>) {
 /// dropped for being busy and the error flood disappears by construction. See
 /// [`crate::audiodev`] for the full account and the pruning policy.
 #[cfg(target_os = "linux")]
-fn enumerate_devices() -> (Vec<AudioDevice>, Vec<AudioDevice>) {
+fn enumerate_devices() -> DevicesWithIds {
     match alsa_hints() {
-        Ok(hints) => crate::audiodev::prune_alsa_hints(&hints),
+        Ok(hints) => {
+            let (input, output) = crate::audiodev::prune_alsa_hints(&hints);
+            let with_id = |list: Vec<AudioDevice>| {
+                let id = |d: AudioDevice| (d.clone(), d.name);
+                list.into_iter().map(id).collect()
+            };
+            (with_id(input), with_id(output))
+        }
         Err(e) => {
             // No cpal fallback on purpose: cpal's ALSA host reads the SAME hint list, so
             // if this failed cpal's enumeration has nothing left to offer either.
@@ -964,21 +995,29 @@ fn alsa_hints() -> Result<Vec<crate::audiodev::PcmHint>, String> {
 /// platform) and `tests::non_linux_devices_are_their_own_labels` below (the real path, run
 /// on the Windows/macOS runners).
 #[cfg(not(target_os = "linux"))]
-fn enumerate_devices() -> (Vec<AudioDevice>, Vec<AudioDevice>) {
+fn enumerate_devices() -> DevicesWithIds {
     use crate::audiodev::devices_from_cpal_names;
+    let named = |d: cpal::Device| {
+        let id = d.id().map_or(String::new(), |id| id.id().to_string());
+        Some((cpal_device_name(&d)?, id))
+    };
+    let with_ids = |list: Vec<(String, String)>| {
+        let (names, ids): (Vec<_>, Vec<_>) = list.into_iter().unzip();
+        devices_from_cpal_names(names)
+            .into_iter()
+            .zip(ids)
+            .collect()
+    };
     let host = cpal::default_host();
-    let inputs: Vec<String> = host
+    let inputs = host
         .input_devices()
-        .map(|it| it.filter_map(|d| cpal_device_name(&d)).collect())
+        .map(|it| it.filter_map(named).collect())
         .unwrap_or_default();
-    let outputs: Vec<String> = host
+    let outputs = host
         .output_devices()
-        .map(|it| it.filter_map(|d| cpal_device_name(&d)).collect())
+        .map(|it| it.filter_map(named).collect())
         .unwrap_or_default();
-    (
-        devices_from_cpal_names(inputs),
-        devices_from_cpal_names(outputs),
-    )
+    (with_ids(inputs), with_ids(outputs))
 }
 
 /// Read a cpal device's ADDRESSING name, FALLIBLY — the one place that conversion happens.

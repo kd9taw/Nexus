@@ -85,7 +85,7 @@ fn unanswered(
     answers: &[Answer],
 ) -> Vec<(String, usize)> {
     let os = tempo_audio::usbrig::current_os();
-    let rigs = tempo_audio::usbrig::detect_rigs(ports, &[], &[], os);
+    let rigs = tempo_audio::usbrig::detect_rigs(ports, os);
     tempo_audio::usbrig::usb_devices(ports)
         .into_iter()
         .filter(|(device, of)| {
@@ -115,7 +115,7 @@ fn answered(
     never: bool,
 ) -> Vec<Answer> {
     let os = tempo_audio::usbrig::current_os();
-    let rigs = tempo_audio::usbrig::detect_rigs(ports, &[], &[], os);
+    let rigs = tempo_audio::usbrig::detect_rigs(ports, os);
     for (device, i) in new {
         let rig = &rigs[i];
         if !asked.contains(&rig.port_name) {
@@ -198,7 +198,7 @@ pub(crate) fn new_usb_devices(state: State<'_, SharedEngine>) -> Vec<DetectedRig
         };
         let new = unanswered(&ports, &present, &settings, &answers);
         let os = tempo_audio::usbrig::current_os();
-        let rigs = tempo_audio::usbrig::detect_rigs(&ports, &[], &[], os);
+        let rigs = tempo_audio::usbrig::detect_rigs(&ports, os);
         rigs.into_iter()
             .enumerate()
             .filter(|(i, _)| new.iter().any(|(_, row)| row == i))
@@ -424,7 +424,7 @@ mod tests {
             let list = serde_json::to_string(&quiet(a)).unwrap();
             assert!(!list.contains(number), "{list}");
             let os = tempo_audio::usbrig::current_os();
-            for (rig, p) in tempo_audio::usbrig::detect_rigs(&ports, &[], &[], os)
+            for (rig, p) in tempo_audio::usbrig::detect_rigs(&ports, os)
                 .into_iter()
                 .zip(&ports)
             {
