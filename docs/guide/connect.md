@@ -194,8 +194,8 @@ What some of the layers draw:
   ahead (about 25 minutes). A chased bird is drawn larger, with its footprint ring.
 - **Proton polar cap (PCA)** shades the polar caps only during a real S1 or stronger proton
   event. On a quiet sun it draws nothing.
-- **Beam heading (rotator)** shows where your rotator points, as a line from your station out to
-  12,000 km, with the beam's two sides dashed. It is off until you tick it, on the 2-D maps and in
+- **Beam heading (rotator)** shows where your rotator points, as a near-white line from your station out
+  to 12,000 km, with the beam's two sides dashed. It is off until you tick it, on the 2-D maps and in
   3D, and it is drawn only while the rotator reports a heading; without one the layer's row says
   **no heading from a rotator**.
 

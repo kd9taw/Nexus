@@ -46,10 +46,9 @@ import { agoLabel } from './prop/SpaceWxGauges'
 import { APRS_LAYERS_OPEN_PX, MapLayersPanel, OVERLAYS_SIDE_BY_SIDE_PX } from './MapLayersPanel'
 import type { Theme } from '../useTheme'
 import { getAurora, getDeclination, getPca, getSatellites, getLogStats, getOtaMapSpots, getPotaActivator, setWindowFullscreen } from '../api'
-import { useBeamHeading } from '../features/beamHeading'
+import { BEAM_LINE, beamLines, useBeamHeading } from '../features/beamHeading'
 import { drawRarityRing, presenceFade, rarityInk, spotFade } from '../features/mapMarks'
 import { withErrorToast } from '../toast'
-import { DEFAULT_BEAM_DEG } from '../features/widgets/radio/CompassDial'
 import type { MyPark } from '../api'
 import { logSource } from '../features/logSource'
 // CQ-zone boundaries (HB9HIL hamradio-zones-geojson, MIT — see NOTICE): bundled
@@ -2838,41 +2837,34 @@ export function MapView({
       ctx.globalAlpha = 1
     }
 
-    // THE BEAM HEADING: the rotator's bearing from the station as a great-circle line, and the beam's two edges
-    // (the default beam width) dashed, in the readout ink, as the compass dial draws its needle and wedge.
+    // THE BEAM HEADING (features/beamHeading): the rotator's bearing from the station as a great-circle line on a thin
+    // dark edge, and the beam's two sides dashed: the 3-D globe's own. Here the sides have the dark edge too: by day
+    // and in the light theme this map is pale, and near-white dashes alone are lost on it.
     if (layers.beam.visible && beamAz != null && me) {
-      const dest = (brg: number, km: number): { lat: number; lon: number } => {
-        const d = km / 6371
-        const b = (brg * Math.PI) / 180
-        const la1 = (me.lat * Math.PI) / 180
-        const lo1 = (me.lon * Math.PI) / 180
-        const la2 = Math.asin(Math.sin(la1) * Math.cos(d) + Math.cos(la1) * Math.sin(d) * Math.cos(b))
-        const lo2 = lo1 + Math.atan2(Math.sin(b) * Math.sin(d) * Math.cos(la1), Math.cos(d) - Math.sin(la1) * Math.sin(la2))
-        return { lat: (la2 * 180) / Math.PI, lon: ((((lo2 * 180) / Math.PI + 540) % 360) - 180) }
-      }
-      const line = (brg: number) => {
+      const { heading, sides } = beamLines(me, beamAz)
+      const { ink, px, sidePx, edgeInk, edgeAlpha, edgePx } = BEAM_LINE
+      const line = (pts: LatLon[], color: string, width: number, alpha: number) => {
         ctx.beginPath()
-        let pen = false
-        for (let km = 0; km <= 12000; km += 250) {
-          const p = placePoint(kind, proj, dest(brg, km))
-          if (!p) {
-            pen = false
-            continue
-          }
-          if (pen) ctx.lineTo(p[0], p[1])
-          else ctx.moveTo(p[0], p[1])
-          pen = true
+        let was: [number, number] | null = null
+        for (const ll of pts) {
+          const p = placePoint(kind, proj, ll)
+          // Half the world in one step is the World view's seam, not the beam.
+          if (p && was && Math.abs(p[0] - was[0]) < 3.2 * proj.scale()) ctx.lineTo(p[0], p[1])
+          else if (p) ctx.moveTo(p[0], p[1])
+          was = p
         }
+        ctx.strokeStyle = color
+        ctx.lineWidth = width * ms
+        ctx.globalAlpha = layers.beam.opacity * alpha
         ctx.stroke()
       }
-      ctx.globalAlpha = layers.beam.opacity
-      ctx.strokeStyle = cssVar('--readout', GREYLINE_INK)
-      ctx.lineWidth = 2 * ms
-      line(beamAz)
-      ctx.setLineDash([6 * ms, 5 * ms])
-      ctx.lineWidth = 1.2 * ms
-      line(beamAz - DEFAULT_BEAM_DEG / 2)
-      line(beamAz + DEFAULT_BEAM_DEG / 2)
+      const edged = (pts: LatLon[], width: number) => {
+        line(pts, edgeInk, width + 2 * edgePx, edgeAlpha)
+        line(pts, ink, width, 1)
+      }
+      edged(heading, px)
+      ctx.setLineDash([9 * ms, 5.5 * ms])
+      for (const side of sides) edged(side, sidePx)
       ctx.setLineDash([])
       ctx.globalAlpha = 1
     }
