@@ -178,6 +178,39 @@ fn a_call_counts_when_it_was_heard_twice_without_doubt() {
     assert_eq!(h.call().0, None);
 }
 
+/// It says that the radio may be tuned wrong: only after 15 s in sync without a break and without a call.
+#[test]
+fn a_call_is_overdue_after_15_s_in_sync_without_one() {
+    let late = |h: &mut Heard, ms: usize| {
+        for _ in 0..ms / 20 {
+            h.next(SYNC, None);
+        }
+        h.shown().call_overdue
+    };
+    let mut h = Heard::new();
+    assert!(!late(&mut h, 14_980));
+    assert!(late(&mut h, 20));
+    assert!(late(&mut h, 60_000), "it stays");
+    // A break in the sync, the call, the dial or another radio, a program that is silent.
+    h.next(NONE, None);
+    assert!(!h.shown().call_overdue);
+    assert!(!late(&mut h, 14_980), "it counts from the break");
+    assert!(late(&mut h, 20));
+    h.next(SYNC, Some("W1AW"));
+    assert!(!h.shown().call_overdue);
+    assert!(!late(&mut h, 60_000), "the call was heard");
+    h.next(NONE, None);
+    assert!(late(&mut h, 15_000));
+    h.station.forget();
+    assert!(!h.shown().call_overdue && !late(&mut h, 14_980));
+    assert!(late(&mut h, 20));
+    h.now += SILENT;
+    assert!(!h.shown().call_overdue && !late(&mut h, 14_980));
+    // A program that hears no calls: none can be overdue.
+    h.report.ready.as_mut().unwrap().callsign = false;
+    assert!(!late(&mut h, 60_000));
+}
+
 #[test]
 fn the_heard_list_is_short_and_says_where() {
     let mut h = Heard::new();

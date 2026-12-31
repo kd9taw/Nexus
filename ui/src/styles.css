@@ -24944,6 +24944,10 @@ button.cq-skiptx1.on {
 .fdv-status > strong {
   max-width: calc(100% - 10px - var(--space-2));
 }
+/* No callsign yet: a hint, not a fault. */
+.fdv-status > strong[data-quiet] {
+  font-weight: 400;
+}
 /* Larger text on a laptop: the board has room for one line of this pane, and the signal must be seen with the status.
    It stands on the status line there, without its label (the bar keeps its name for a screen reader), and goes under
    it only where a long status leaves no room. A notice keeps its place directly under the status, above the signal. */

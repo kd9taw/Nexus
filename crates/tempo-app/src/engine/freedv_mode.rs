@@ -753,6 +753,7 @@ mod tests {
             "snrDb",
             "offsetHz",
             "mistuned",
+            "callOverdue",
             "overEndedUnix",
             "overEndedCall",
             "squelchOpen",

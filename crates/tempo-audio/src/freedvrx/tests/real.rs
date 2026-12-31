@@ -11,6 +11,8 @@ use std::path::PathBuf;
 use std::sync::OnceLock;
 use tempo_app::engine::{Engine, MeterFeed, SpectrumFeed};
 
+mod off_frequency;
+
 const PATIENCE: Duration = Duration::from_secs(60);
 
 /// The program is another crate's, and a copy of Opus comes with each: cargo is asked to build it, as

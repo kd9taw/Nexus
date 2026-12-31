@@ -6509,6 +6509,8 @@ export const FR: PartialCatalog = {
   "phone.freedvNative.listening": "À l'écoute. Aucun signal RADEV2.",
   "phone.freedvNative.receiving": "Réception",
   "phone.freedvNative.squelched": "Réception sous votre squelch : muet",
+  "phone.freedvNative.callOverdue": "Pas d'indicatif. Brouillé ? Réglez ±100 Hz",
+  "phone.freedvNative.callOverdue.title": "RADEV2 est synchronisé, mais aucun indicatif n'est arrivé depuis 15 s. Si la voix est brouillée, la radio est sans doute mal réglée : montez ou descendez d'environ 100 Hz. Si la voix est claire, tout va bien.",
   "phone.freedvNative.overEnded": "{{call}} a terminé.",
   "phone.freedvNative.overEnded.noCall": "La station a terminé.",
   "phone.freedvNative.transmitting": "Émission {{clock}}",

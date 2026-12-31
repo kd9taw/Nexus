@@ -6509,6 +6509,8 @@ export const ES: PartialCatalog = {
   "phone.freedvNative.listening": "A la escucha. Sin señal de RADEV2.",
   "phone.freedvNative.receiving": "Recibiendo",
   "phone.freedvNative.squelched": "Recibiendo por debajo del silenciador: sin audio",
+  "phone.freedvNative.callOverdue": "Sin indicativo. ¿Voz confusa? ±100 Hz",
+  "phone.freedvNative.callOverdue.title": "RADEV2 está sincronizado, pero en 15 s no ha llegado ningún indicativo. Si la voz es confusa, la radio probablemente está mal sintonizada: suba o baje unos 100 Hz. Si la voz es clara, todo está bien.",
   "phone.freedvNative.overEnded": "{{call}} ha terminado.",
   "phone.freedvNative.overEnded.noCall": "La estación ha terminado.",
   "phone.freedvNative.transmitting": "Transmitiendo {{clock}}",

@@ -11782,6 +11782,8 @@ export const ZH: PartialCatalog = {
   "phone.freedvNative.listening": "正在监听。没有 RADEV2 信号。",
   "phone.freedvNative.receiving": "正在接收",
   "phone.freedvNative.squelched": "正在接收，低于静噪门限：静音",
+  "phone.freedvNative.callOverdue": "尚无呼号。话音失真？请调 ±100 Hz",
+  "phone.freedvNative.callOverdue.title": "RADEV2 已同步，但 15 秒内没有收到呼号。如果话音失真，电台频率可能没有调准：请向上或向下调约 100 Hz。如果话音清晰，则一切正常。",
   "phone.freedvNative.overEnded": "{{call}} 已讲完。",
   "phone.freedvNative.overEnded.noCall": "对方已讲完。",
   "phone.freedvNative.transmitting": "正在发射 {{clock}}",

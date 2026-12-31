@@ -39,6 +39,7 @@ describe('each state says its sentence, with at most one button', () => {
     ['listening', 'Listening. No RADEV2 signal.', null, []],
     ['mistuned', 'Listening. No RADEV2 signal.', 'signal above: tune up', []],
     ['in sync', 'Receiving', '35 Hz low', []],
+    ['call overdue', 'No callsign yet. Garbled? Tune ±100 Hz', 'on frequency', []],
     ['call heard', 'Receiving', '+8 dB', ['Put in log']],
     ['call uncertain', 'Receiving', 'heard once', ['Put in log']],
     ['over ended', 'K1ABC finished.', null, []],
@@ -68,7 +69,7 @@ describe('each state says its sentence, with at most one button', () => {
   })
 
   it('the table above covers every state of the kit', () => {
-    expect(Object.keys(STATES)).toHaveLength(25)
+    expect(Object.keys(STATES)).toHaveLength(26)
   })
 
   it('a notice stands directly under the status line, at most two, what stops a transmission first', () => {
@@ -97,6 +98,23 @@ describe('each state says its sentence, with at most one button', () => {
     expect(said({ refusal: 'licence' }, { lockWords })).toBe(lockWords)
     expect(said({ refusal: 'licence' }, {})).toBe('Cannot transmit: outside your license for voice on this frequency.')
     expect(said({ refusal: 'txOff' }, { lockWords })).toBe('Cannot transmit: TX is off.')
+  })
+
+  it('the line about the missing call stands in the status line and nowhere else, and only while a voice is heard', () => {
+    const words = 'No callsign yet. Garbled? Tune ±100 Hz'
+    draw(STATES['call overdue'])
+    const main = document.querySelector('.fdv-main')!
+    const rows = [...main.children].map((e) => e.className)
+    expect(document.querySelector('[role="alert"]')).toBeNull()
+    expect(text().split(words)).toHaveLength(2)
+    cleanup()
+    draw(STATES['in sync'])
+    expect([...document.querySelector('.fdv-main')!.children].map((e) => e.className)).toEqual(rows)
+    for (const [over, radioKeyed] of [[{ inSync: false }, false], [{ squelchOpen: false }, false], [{ txState: 'onAir' }, false], [{ helper: 'notAnswering' }, false], [{}, true]] as const) {
+      cleanup()
+      draw({ ...STATES['call overdue'], ...over }, { radioKeyed })
+      expect(text(), JSON.stringify(over)).not.toContain(words)
+    }
   })
 
   it('a refusal this window does not know still gets a sentence', () => {
