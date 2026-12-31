@@ -2758,6 +2758,8 @@ export const DE: PartialCatalog = {
   "settings.workspace.panes.label": "Bereichsgrößen",
   "settings.workspace.panes.reset": "Größen zurücksetzen",
   "settings.workspace.panes.hint": "Stellt die Standardbreiten des linken und rechten Bereichs wieder her.",
+  "sat.health.receiveOnly.label": "nur Empfang",
+  "sat.health.receiveOnly.title": "Wettersatellit, nur Empfang: Er sendet Bilder auf 137 MHz, und es gibt darauf nichts, wohin man senden könnte. Nexus dekodiert diese Bilder nicht.",
   "sat.health.silent.label": "stumm",
   "sat.health.silent.title": "Im Orbit, aber der Katalog führt keinen aktiven Amateurfunk-Sender — die Überflug-Geometrie stimmt, es gibt darüber nur nichts zu arbeiten.",
   "sat.health.dead.label": "tot",
@@ -4991,6 +4993,7 @@ export const DE: PartialCatalog = {
   'txLock.vfoA': 'TX gesperrt — Nexus stellt das Funkgerät auf VFO A, und das Funkgerät hat das noch nicht bestätigt. Dauert das länger als zehn Sekunden, am Funkgerät selbst VFO A wählen und dann Nexus neu starten.',
   'txLock.splitBehindA': 'TX gesperrt — Nexus stellt den Split ein, und das Funkgerät hat das noch nicht bestätigt. Dauert das länger als zehn Sekunden, in Nexus SPLIT ausschalten oder in Nexus A drücken, um den Split erneut einzustellen.',
   'txLock.rememberedXit': 'TX gesperrt — das Funkgerät hat die XIT von vorhin evtl. nicht mehr, und eine der zwei Frequenzen liegt außerhalb der Lizenzrechte. Neben XIT + oder − drücken sendet sie neu, ein Klick auf XIT schaltet sie aus.',
+  'txLock.satReceiveOnly': 'TX gesperrt — der gewählte Satellit ist nur zum Empfang. Unter „Satelliten“ einen anderen wählen oder ihn mit „Keiner — Abstimmung mir überlassen“ freigeben.',
   'txLock.satUplink': "TX gesperrt — der Uplink dieses Satelliten ist am Funkgerät nicht eingestellt, Sie würden also auf der falschen Frequenz senden, meist auf seinem Downlink. SPLIT einschalten, um den Uplink zu setzen, den Satelliten freigeben oder von ihm wegdrehen. Wenn Sie den Uplink selbst am Funkgerät einstellen, die VFO-Zuordnung auf „Nur Downlink“ stellen. Das gilt für alle Ihre Funkgeräte.",
   'txLock.satUplinkRefused': "TX gesperrt — das Funkgerät hat den Uplink dieses Satelliten nicht angenommen, Sie würden also auf der falschen Frequenz senden, meist auf seinem Downlink. Den Satelliten freigeben oder von ihm wegdrehen. SPLIT einschalten versucht den Uplink nur noch einmal. Wenn Sie den Uplink selbst am Funkgerät einstellen, die VFO-Zuordnung auf „Nur Downlink“ stellen. Das gilt für alle Ihre Funkgeräte. Bleibt TX danach gesperrt, den CAT-Status lesen.",
   'bandPicker.txLock.splitTitle':

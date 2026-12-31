@@ -108,6 +108,26 @@ describe('the TX lock on a radio with two receivers', () => {
     expect(new Set([DE, ES, FR, IT, JA, RU, ZH, ZH_HANT, EN].map((w) => (w as Record<string, string>)['txLock.rememberedXit'])).size).toBe(9)
   })
 
+  it('says that the satellite picked is receive only and how to let it go, first of all, in every language', () => {
+    const own = { txSatReceiveOnly: true, txLockedOnMemory: true, txVfoBUnconfirmed: true, txSatUplinkMissing: true } as const
+    expect(txOtherDialWords(radio(own))).toBe(EN['txLock.satReceiveOnly'])
+    const licence = /licen[csz]|lizenz|免許|лиценз|授权|授權|执照|執照/i
+    const all = [EN, DE, ES, FR, IT, JA, RU, ZH, ZH_HANT] as Readonly<Record<string, string>>[]
+    for (const words of all) {
+      const said = words['txLock.satReceiveOnly']
+      // The choice that lets it go, as it reads in the list of that language, and the screen it is on.
+      expect(said).toContain(words['sat.transponder.none.label'])
+      expect(said).toContain(words['sat.head.title'])
+      // As every other lock begins.
+      expect(said.slice(0, 5)).toBe(words['txLock.onMemory'].slice(0, 5))
+      expect(said).not.toMatch(licence)
+      expect(said.length).toBeLessThanOrEqual(words['txLock.satUplink'].length)
+    }
+    expect(new Set(all.map((w) => w['txLock.satReceiveOnly'])).size).toBe(9)
+    render(<BandPicker snap={{ radio: radio({ txSatReceiveOnly: true }) } as AppSnapshot} mode="phone" />)
+    expect(document.querySelector('.tx-lock')?.getAttribute('title')).toBe(EN['txLock.satReceiveOnly'])
+  })
+
   it("says that the satellite's uplink is not on the radio, in every language, and never the licence", () => {
     expect(txOtherDialWords(radio({ txSatUplinkMissing: true }))).toBe(EN['txLock.satUplink'])
     const licence = /licen[csz]|lizenz|免許|лиценз|授权|授權|执照|執照/i

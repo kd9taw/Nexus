@@ -169,6 +169,8 @@ mod profile_sync;
 /// The quit when the logbook still has changes on their way to disk: the window is held while
 /// they are saved, with the radio stopped FIRST — see the module header for the order.
 mod quit;
+#[cfg(test)]
+mod receive_only_sat_tests;
 mod remote_monitor;
 mod remote_service;
 /// The Stations on this network window: the Connect to my station… window, on the PC an operator
@@ -16906,6 +16908,10 @@ struct TleSnapshot {
     /// entry is an upstream assertion, not an inference.
     #[serde(default)]
     catalog: Vec<propagation::live::tle::SatCatalogEntry>,
+    /// The satellites that only send (`MirrorManifest::receive_only`), kept like `catalog` across a
+    /// leg that says nothing about them. `None` = never told.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    receive_only: Option<Vec<propagation::sat::Tle>>,
     /// Operator file-imports, merged over `elements` by NORAD (newest epoch
     /// wins) and persisted across refreshes (phase 2 fills it).
     #[serde(default)]
@@ -16921,7 +16927,7 @@ struct TleSnapshot {
 #[derive(serde::Deserialize)]
 #[serde(untagged)]
 enum TleSnapshotOnDisk {
-    Snapshot(TleSnapshot),
+    Snapshot(Box<TleSnapshot>),
     Legacy(Vec<propagation::sat::Tle>),
 }
 
@@ -16936,7 +16942,7 @@ fn load_tle_snapshot_from(path: &std::path::Path) -> Option<TleSnapshot> {
 }
 fn parse_tle_snapshot(text: &str) -> Option<TleSnapshot> {
     match serde_json::from_str::<TleSnapshotOnDisk>(text).ok()? {
-        TleSnapshotOnDisk::Snapshot(s) => Some(s),
+        TleSnapshotOnDisk::Snapshot(s) => Some(*s),
         TleSnapshotOnDisk::Legacy(v) if !v.is_empty() => Some(TleSnapshot {
             schema: 1,
             fetched_at: 0,
@@ -16946,6 +16952,7 @@ fn parse_tle_snapshot(text: &str) -> Option<TleSnapshot> {
             count: v.len(),
             elements: v,
             catalog: Vec::new(),
+            receive_only: None,
             imported: Vec::new(),
             aliases: Default::default(),
         }),
@@ -17060,6 +17067,10 @@ struct SatBird {
     /// nothing left to work — and the two must stay distinguishable.
     #[serde(skip_serializing_if = "Option::is_none")]
     classes: Option<Vec<String>>,
+    /// A satellite that only sends (a weather satellite's pictures): nothing to work, and shown as
+    /// receive only rather than as a silent amateur bird.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    receive_only: bool,
 }
 
 /// The catalog marks a bird's row carries: SatNOGS's status verbatim, whether
@@ -17078,6 +17089,16 @@ fn catalog_marks(
         Some(c) => (Some(c.status.clone()), c.amateur, c.classes.clone()),
         None => (None, false, None),
     }
+}
+
+/// Is this one of the satellites that only send ([`TleSnapshot::receive_only`])?
+fn is_receive_only(
+    catalog: &std::collections::HashMap<u32, propagation::live::tle::SatCatalogEntry>,
+    norad: Option<u32>,
+) -> bool {
+    norad
+        .and_then(|n| catalog.get(&n))
+        .is_some_and(|c| c.receive_only)
 }
 
 /// A bird the amateur catalog knows about that has NO row in this view, and
@@ -17554,6 +17575,7 @@ async fn satellite_view_from_inputs(
                     status: status.clone(),
                     amateur,
                     classes,
+                    receive_only: is_receive_only(&catalog, norad),
                 });
                 if need_passes {
                     if let Some(obs) = observer {
@@ -17671,6 +17693,9 @@ fn tle_seed(now: i64) -> Option<propagation::live::tle::MirrorManifest> {
     let mut seed = propagation::live::tle::parse_mirror_manifest(&text).ok()?;
     seed.elements
         .retain(|t| propagation::live::tle::tle_bird_ok(t, now));
+    if let Some(r) = seed.receive_only.as_mut() {
+        r.retain(|t| propagation::live::tle::tle_bird_ok(t, now));
+    }
     (!seed.elements.is_empty() || !seed.catalog.is_empty()).then_some(seed)
 }
 
@@ -17705,6 +17730,7 @@ fn tle_seed_floor(
             count: seed.elements.len(),
             elements: seed.elements,
             catalog: seed.catalog,
+            receive_only: seed.receive_only,
             imported: Vec::new(),
             aliases: Default::default(),
         };
@@ -17712,6 +17738,7 @@ fn tle_seed_floor(
     if snap.catalog.is_empty() {
         snap.catalog = seed.catalog;
     }
+    snap.receive_only = snap.receive_only.or(seed.receive_only);
     tle_merge_newest_epoch(&mut snap.elements, seed.elements, now);
     snap.count = snap.elements.len();
     snap
@@ -17754,11 +17781,12 @@ fn tles_load_from_disk() {
     }
 }
 
-/// `elements` + `imported` merged by NORAD, newest epoch winning — the one
+/// `elements` + `receive_only` + `imported` merged by NORAD, newest epoch winning — the one
 /// element list every consumer sees (an operator import of a new launch beats
 /// the group file until the group catches up, and vice versa).
 fn tle_merged_elements(s: &TleSnapshot) -> Vec<propagation::sat::Tle> {
-    if s.imported.is_empty() {
+    let receive_only = s.receive_only.as_deref().unwrap_or_default();
+    if s.imported.is_empty() && receive_only.is_empty() {
         return s.elements.clone();
     }
     let now = now_unix();
@@ -17771,7 +17799,7 @@ fn tle_merged_elements(s: &TleSnapshot) -> Vec<propagation::sat::Tle> {
         .enumerate()
         .filter_map(|(i, t)| propagation::sat::norad_id(&t.line1).map(|n| (n, i)))
         .collect();
-    for t in &s.imported {
+    for t in receive_only.iter().chain(&s.imported) {
         let Some(n) = propagation::sat::norad_id(&t.line1) else {
             continue;
         };
@@ -17816,10 +17844,12 @@ fn tle_record_aliases(snap: &mut TleSnapshot) {
     let TleSnapshot {
         aliases,
         elements,
+        receive_only,
         imported,
         ..
     } = snap;
     tle_extend_aliases(aliases, elements);
+    tle_extend_aliases(aliases, receive_only.as_deref().unwrap_or_default());
     tle_extend_aliases(aliases, imported);
 }
 
@@ -17879,16 +17909,47 @@ fn resolve_birds<'a>(
 
 /// The serving snapshot's amateur catalog, NORAD-keyed. Empty when the cache
 /// predates schema 2 or came from the Celestrak leg — callers then stamp
-/// nothing, which is exactly the pre-catalog behavior.
+/// nothing, which is exactly the pre-catalog behavior. The satellites that only
+/// send are in it too, see [`catalog_of`].
 fn tle_catalog() -> std::collections::HashMap<u32, propagation::live::tle::SatCatalogEntry> {
     tles_load_from_disk();
     TLES.lock()
         .ok()
-        .and_then(|g| {
-            g.as_ref()
-                .map(|s| s.catalog.iter().map(|c| (c.norad, c.clone())).collect())
-        })
+        .and_then(|g| g.as_ref().map(catalog_of))
         .unwrap_or_default()
+}
+
+/// The amateur catalog of `s`, and an entry for each satellite that only sends: in orbit, nothing
+/// amateur on it, classified with nothing to work. So every surface that suggests a bird to work or
+/// stars one by itself passes them over, as it does a silent bird, and `receive_only` says why.
+fn catalog_of(
+    s: &TleSnapshot,
+) -> std::collections::HashMap<u32, propagation::live::tle::SatCatalogEntry> {
+    let sending = s.receive_only.iter().flatten().filter_map(|t| {
+        let norad = propagation::sat::norad_id(&t.line1)?;
+        Some(propagation::live::tle::SatCatalogEntry {
+            norad,
+            name: t.name.clone(),
+            status: "in orbit".into(),
+            amateur: false,
+            decayed: false,
+            classes: Some(Vec::new()),
+            src: None,
+            receive_only: true,
+        })
+    });
+    // A bird that can be worked is never receive only; one listed for a beacon alone may be.
+    let workable = |c: &propagation::live::tle::SatCatalogEntry| {
+        (c.classes.iter().flatten()).any(|class| class != "beacon")
+    };
+    let mut entries: std::collections::HashMap<_, _> =
+        s.catalog.iter().cloned().map(|c| (c.norad, c)).collect();
+    for c in sending {
+        if !entries.get(&c.norad).is_some_and(workable) {
+            entries.insert(c.norad, c);
+        }
+    }
+    entries
 }
 
 /// The serving snapshot's alias map (a clone — dozens of entries at most).
@@ -17945,6 +18006,9 @@ fn tle_absorb_foreign(snap: &mut TleSnapshot, disk: TleSnapshot, now: i64) {
     if snap.catalog.is_empty() {
         snap.catalog = disk.catalog;
     }
+    if snap.receive_only.is_none() {
+        snap.receive_only = disk.receive_only;
+    }
 }
 
 /// A mirror 304: the published set hasn't changed — bump the freshness stamp
@@ -17982,13 +18046,15 @@ fn tles_touch_fetched_at() {
 /// `catalog` is `None` for a leg that has no catalog to offer (Celestrak),
 /// and the previous one is KEPT: statuses change on a scale of weeks, so a
 /// six-hour-old catalog stamped on fresher elements is right, while dropping
-/// it because the fallback leg ran would blank every status pill.
+/// it because the fallback leg ran would blank every status pill. `receive_only`
+/// is the same: `None` keeps the set there is.
 fn tles_install(
     elements: Vec<propagation::sat::Tle>,
     source: &str,
     generated: Option<String>,
     etag: Option<String>,
     catalog: Option<Vec<propagation::live::tle::SatCatalogEntry>>,
+    receive_only: Option<Vec<propagation::sat::Tle>>,
 ) {
     use std::sync::atomic::Ordering;
     TLE_FAILS.store(0, Ordering::SeqCst);
@@ -18003,13 +18069,14 @@ fn tles_install(
             // Rename survival (phase 4): record the OUTGOING set's names
             // before this install replaces them, then the incoming names —
             // a bird renamed upstream keeps its old name resolving.
-            let (imported, mut aliases, prev_catalog) = match g.as_mut() {
+            let (imported, mut aliases, prev_catalog, prev_receive_only) = match g.as_mut() {
                 Some(prev) => {
                     tle_record_aliases(prev);
                     (
                         prev.imported.clone(),
                         prev.aliases.clone(),
                         prev.catalog.clone(),
+                        prev.receive_only.clone(),
                     )
                 }
                 None => Default::default(),
@@ -18024,6 +18091,7 @@ fn tles_install(
                 count: elements.len(),
                 elements,
                 catalog: catalog.unwrap_or(prev_catalog),
+                receive_only: receive_only.or(prev_receive_only),
                 imported,
                 aliases,
             };
@@ -18097,7 +18165,7 @@ fn tle_celestrak_leg(ratchet: usize, manual: bool) -> Result<(), (TleFailKind, S
         Ok(t) => match tle::validate_tles(&t, ratchet, now_unix()) {
             Ok(clean) => {
                 // No catalog on this leg — the previous one is kept.
-                tles_install(clean, "celestrak", None, None, None);
+                tles_install(clean, "celestrak", None, None, None, None);
                 Ok(())
             }
             Err(e) => Err((
@@ -18159,6 +18227,7 @@ fn tle_refresh_flight(
             Ok(TleMirrorFetch::Fresh {
                 elements,
                 catalog,
+                receive_only,
                 generated,
                 etag,
             }) => {
@@ -18167,7 +18236,11 @@ fn tle_refresh_flight(
                         // A schema-1 mirror (or a rollback) sends no catalog:
                         // keep the one we have rather than blanking every status.
                         let catalog = (!catalog.is_empty()).then_some(catalog);
-                        tles_install(clean, "mirror", generated, etag, catalog);
+                        let receive_only = receive_only.map(|mut r| {
+                            r.retain(|t| tle::tle_bird_ok(t, now_unix()));
+                            r
+                        });
+                        tles_install(clean, "mirror", generated, etag, catalog, receive_only);
                         Ok(())
                     }
                     Err(e) => Err((TleFailKind::Failed, format!("mirror TLE set refused: {e}"))),
@@ -18559,6 +18632,7 @@ fn tles_import(new: Vec<propagation::sat::Tle>) {
                 count: 0,
                 elements: Vec::new(),
                 catalog: Vec::new(),
+                receive_only: None,
                 imported: Vec::new(),
                 aliases: Default::default(),
             });
@@ -18984,14 +19058,14 @@ async fn get_sat_pass_needs(
         if let Some(sn) = satnogs_snapshot(norads) {
             status_by_norad.extend(sn.statuses.into_iter().map(|st| (st.norad, st.status)));
         }
-        Ok::<_, String>(satellite_needs_passes(
-            obs,
-            &mine,
-            hours,
-            &sat_needs,
-            &status_by_norad,
-            now,
-        ))
+        let mut rows = satellite_needs_passes(obs, &mine, hours, &sat_needs, &status_by_norad, now);
+        // A satellite that only sends earns no grid and no entity.
+        for p in &mut rows {
+            if is_receive_only(&catalog, p.norad) {
+                p.earn = None;
+            }
+        }
+        Ok::<_, String>(rows)
     })
     .await
     .map_err(|e| e.to_string())??;
@@ -19116,6 +19190,7 @@ async fn get_sat_sked(
         return Err("No satellite elements yet — fetch TLEs first".into());
     }
     let aliases = tle_aliases();
+    let catalog = tle_catalog();
     let now = now_unix();
     let days = days.clamp(1, propagation::satsked::MAX_HORIZON_DAYS);
 
@@ -19126,7 +19201,9 @@ async fn get_sat_sked(
         // the age at the PREDICTED time rather than at now — a stricter rule
         // than dropping the bird up front, and the one that makes a 14-day
         // horizon honest.
-        let mine = resolve_birds(&tles, &aliases, &names);
+        // A satellite that only sends is left out: two stations cannot meet on it.
+        let mut mine = resolve_birds(&tles, &aliases, &names);
+        mine.retain(|(_, t)| !is_receive_only(&catalog, propagation::sat::norad_id(&t.line1)));
         let birds: Vec<String> = mine.iter().map(|(label, _)| label.clone()).collect();
         let refs: Vec<&propagation::sat::Tle> = mine.iter().map(|(_, t)| *t).collect();
         let windows = propagation::satsked::mutual_schedule(
@@ -19312,6 +19389,22 @@ fn pick_sat_transponder(
     hold_sat_row(state, &name, &rows, index, seen)
 }
 
+/// Is the satellite whose transmitters `rows` are one that only sends: a weather satellite with a live
+/// picture transmitter on 137-138 MHz and no live uplink at all? Then nothing is keyed while it is
+/// picked, on any of its rows (`Engine::sat_receive_only`).
+///
+/// The rule of the published list (`derivePictureSatellites` in `scripts/gen-tles.mjs`), asked of the
+/// rows themselves: so it holds with a list from before that mark, and for a satellite put in by hand.
+fn only_sends_pictures(rows: &[&propagation::live::satnogs::Transmitter]) -> bool {
+    let mut live = rows.iter().filter(|t| t.alive);
+    let pictures = live.clone().any(|t| {
+        matches!(t.mode.as_deref(), Some("LRPT" | "APT"))
+            && t.downlink_low_hz
+                .is_some_and(|hz| (137_000_000..=138_000_000).contains(&hz))
+    });
+    pictures && live.all(|t| t.uplink_low_hz.is_none())
+}
+
 /// The pick's engine half: hold row `index` of `rows` — the list `get_sat_detail` showed for
 /// bird `name` — tell the engine what the catalogue says about it, and tune. It reads no
 /// global, so a test drives the real pick with catalogue records instead of a hand-copied
@@ -19417,6 +19510,7 @@ fn hold_sat_row(
             },
             alt_uplinks,
             single_channel_fm,
+            receive_only: only_sends_pictures(rows),
             // The downlink cannot say whether the uplink takes CW over it (KOSEN-1), and the TX
             // VFO's mode is otherwise derived from the downlink (`Engine::sat_tx_mode`), which put
             // FM on a CW-only uplink…
@@ -79624,6 +79718,7 @@ mod tests {
             count: 1,
             elements: serde_json::from_str(&format!("[{TLE_JSON_BIRD}]")).unwrap(),
             catalog: Vec::new(),
+            receive_only: None,
             imported: Vec::new(),
             aliases: Default::default(),
         };
@@ -79656,6 +79751,7 @@ mod tests {
             count: 1,
             elements: serde_json::from_str(&format!("[{TLE_JSON_BIRD}]")).unwrap(),
             catalog: Vec::new(),
+            receive_only: None,
             imported: Vec::new(),
             aliases: Default::default(),
         };
@@ -81253,6 +81349,7 @@ mod tests {
             count: elements.len(),
             elements,
             catalog: Vec::new(),
+            receive_only: None,
             imported: Vec::new(),
             aliases: Default::default(),
         }
@@ -81267,6 +81364,7 @@ mod tests {
             decayed: false,
             classes: Some(vec!["fm".into()]),
             src: Some("celestrak-amateur".into()),
+            receive_only: false,
         }
     }
 
@@ -81916,6 +82014,7 @@ mod tests {
             status: Some("alive".into()),
             amateur: false,
             classes,
+            receive_only: false,
         };
         let json = serde_json::to_value(row(Some(vec!["fm".into(), "beacon".into()]))).unwrap();
         assert_eq!(json.get("amateur").and_then(|v| v.as_bool()), Some(false));

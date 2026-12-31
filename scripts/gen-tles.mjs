@@ -125,7 +125,11 @@
 // Output:
 //   tles.json — manifest-is-payload: {schema, generated, source, attribution,
 //               count, catalogCount, medianEpochAgeDays, sources, elements,
-//               catalog}. `elements` keys match crates/propagation sat::Tle
+//               catalog, receiveOnly?, weatherStatus}. `receiveOnly` lists the
+//               weather satellites that only send (absent as long as no status
+//               list ever arrived), and `weatherStatus` is this script's own
+//               memory between runs. `elements` keys match
+//               crates/propagation sat::Tle
 //               serde; `catalog` is the status-bearing bird list (norad, name,
 //               SatNOGS status, amateur, decayed, `classes`, element source).
 //               THE CLIENT CONTRACT is `MirrorManifest` in crates/propagation
@@ -158,10 +162,13 @@
 //
 // ETIQUETTE: one run per 6 h, fetches strictly sequential with a delay
 // between them, an honest UA naming the project and a contact URL, and no
-// retry of anything — a non-200 fails the run and waits for a human.
+// retry of anything — a non-200 fails the run and waits for a human. The one
+// exception is CelesTrak's status list of weather satellites, asked for once a
+// UTC day: a refusal prints a warning, keeps the last known states, and the run
+// goes on.
 //
 // Run:  node scripts/gen-tles.mjs [outDir]
-//   TLES_FIXTURE_DIR      — THE TEST SEAM: read all five sources from files in
+//   TLES_FIXTURE_DIR      — THE TEST SEAM: read all six sources from files in
 //                           this directory instead of the network, and scale
 //                           the absolute count floors to fixture size (every
 //                           structural, ratio, canary and freshness gate still
@@ -786,6 +793,74 @@ export function deriveAmateurCatalog(satellites, transmitters, now) {
   }
 }
 
+/// THE SATELLITES THAT ONLY SEND: weather satellites whose pictures come down on 137 MHz (#773).
+///
+/// By rule, never by a list of names, so the set follows the data:
+///   1. SatNOGS has the satellite in orbit, with a LIVE transmitter in 137-138 MHz whose mode is a
+///      picture mode ([`PICTURE_MODES`]);
+///   2. Celestrak's SATCAT calls it fully operational (`OPS_STATUS_CODE` `+`).
+/// The second clause is there because SatNOGS leaves transmitters marked alive on satellites long
+/// silent: the first alone gave METOP-A, Meteor-M 1 and Meteor-M 2 as well (2026-12-30). Together
+/// they give Meteor-M2 3 and Meteor-M2 4. Meteor-M2 2 fails both, and NOAA 15, 18 and 19 fail the
+/// first: their APT is off, and what still comes down on 137 MHz is no picture.
+///
+/// One that can be worked is never in here, whatever it sends (`workableNorads`). A satellite the
+/// amateur catalog has for a beacon alone can be: Meteor-M2 3 is listed there for its telemetry at
+/// 3405 MHz, in an amateur band.
+const PICTURE_MODES = new Set(['LRPT', 'APT'])
+
+export function derivePictureSatellites(satellites, transmitters, operational, workableNorads) {
+  const sending = new Set()
+  for (const t of transmitters) {
+    const hz = Number(t?.downlink_low)
+    if (t?.alive === true && PICTURE_MODES.has(t.mode) && hz >= 137e6 && hz <= 138e6) {
+      sending.add(t.norad_cat_id)
+    }
+  }
+  return satellites
+    .filter((s) => isInOrbit(s?.status) && sending.has(s.norad_cat_id))
+    .filter((s) => operational.includes(s.norad_cat_id) && !workableNorads.has(s.norad_cat_id))
+    .map((s) => ({ norad: s.norad_cat_id, name: String(s.name ?? '').trim() }))
+    .sort((a, b) => a.norad - b.norad)
+}
+
+/// Celestrak's SATCAT answer as rows, or `null` when it is not one (prose, an error page, nothing).
+function satcatRows(text) {
+  try {
+    const rows = JSON.parse(text)
+    return Array.isArray(rows) && rows.length > 0 ? rows : null
+  } catch {
+    return null
+  }
+}
+
+/// The weather satellites Celestrak calls operational, asked for at most once a day (UTC): the
+/// SATCAT changes once or twice a day, and Celestrak asks for one download per update. `prev` is
+/// the published manifest's `weatherStatus`: the day of the last question and what is known, so the
+/// runs in between ask nothing. No usable answer keeps what is known and is not tried again that
+/// day. It is for a person to look at, so it goes out as the line GitHub shows as a warning on the
+/// run. `operational` is null for as long as no list ever arrived.
+export async function dailyWeatherStatus(prev, now, ask) {
+  const asked = new Date(now * 1000).toISOString().slice(0, 10)
+  const known = Array.isArray(prev?.operational) ? prev.operational : null
+  if (prev?.asked === asked) return { asked, operational: known }
+  try {
+    const rows = satcatRows(await ask())
+    if (rows === null) throw new Error('the answer is not a status list')
+    const operational = rows
+      .filter((r) => r?.OPS_STATUS_CODE === '+')
+      .map((r) => Number(r.NORAD_CAT_ID))
+    return { asked, operational }
+  } catch (e) {
+    const why = String(e.message).replace(/\s+/g, ' ')
+    console.log(
+      `::warning::Celestrak gave no weather satellite status (${why}). The last known states are ` +
+        `kept and it is not asked again today. If it refuses, a person has to find out why.`,
+    )
+    return { asked, operational: known }
+  }
+}
+
 /// A name that can always be written down. Upstream records do come through
 /// nameless; every consumer of this payload — the 3LE serializer above all —
 /// needs SOMETHING, and the catalog number is the honest fallback.
@@ -806,7 +881,7 @@ function parseNow(env) {
   fail(`TLES_NOW=${env} is neither unix seconds nor an ISO date`)
 }
 
-/// The whole pipeline minus I/O: five source payloads in, a gated manifest
+/// The whole pipeline minus I/O: six source payloads in, a gated manifest
 /// out. Throws [`GateError`] on any refusal — the caller publishes nothing.
 export function assemble({
   satellites,
@@ -814,6 +889,7 @@ export function assemble({
   satnogsTle,
   ctAmateur,
   ctSatnogs,
+  weatherStatus = null,
   now,
   prevCount = 0,
   prevCatalog = [],
@@ -1114,6 +1190,37 @@ export function assemble({
     fail('round-trip re-parse mismatch — parser drift')
   }
 
+  // --- the satellites that only send, beside the amateur set -----------------
+  // Their own key, so no gate above counts them and a Nexus from before they existed ignores them
+  // instead of listing them as birds to work. A status list that never arrived is not an answer:
+  // the key is left out, clients keep what they have, and the amateur set publishes all the same.
+  let receiveOnly
+  const operational = weatherStatus?.operational ?? null
+  if (operational === null) {
+    say('RECEIVE-ONLY SKIPPED: no usable SATCAT weather list, clients keep the set they have')
+  } else {
+    receiveOnly = []
+    const workable = new Set(
+      birds
+        .filter((b) => b.classes.some((c) => c !== 'beacon'))
+        .flatMap((b) => [b.norad, b.satnogsNorad]),
+    )
+    for (const s of derivePictureSatellites(
+      asArray(satellites, 'satnogs satellites'),
+      asArray(transmitters, 'satnogs transmitters'),
+      operational,
+      workable,
+    )) {
+      const e = pool.get(s.norad)
+      if (!e || (now - e.epoch) / 86400 > MAX_ELEMENT_AGE_DAYS) {
+        say(`receive-only: ${s.name} (${s.norad}) has no current elements, not published`)
+        continue
+      }
+      receiveOnly.push({ name: label(e.name || s.name, s.norad), line1: e.line1, line2: e.line2 })
+    }
+    say(`receive-only: ${receiveOnly.map((e) => e.name).join(', ') || 'none'}`)
+  }
+
   say(
     `ok: ${elements.length} birds with elements of ${finalCatalog.length} listed ` +
       `(${Object.entries(sources).map(([k, v]) => `${k} ${v}`).join(', ')}), ` +
@@ -1135,7 +1242,8 @@ export function assemble({
           'Satellite population, names and status derived from the SatNOGS DB ' +
           '(https://db.satnogs.org) © SatNOGS / Libre Space Foundation contributors, ' +
           'CC BY-SA 4.0. Orbital elements courtesy of CelesTrak (https://celestrak.org), ' +
-          'Dr. T.S. Kelso, and the SatNOGS TLE API. This derived catalog is offered ' +
+          'Dr. T.S. Kelso, and the SatNOGS TLE API. Operational status of weather ' +
+          'satellites courtesy of CelesTrak. This derived catalog is offered ' +
           'under CC BY-SA 4.0.',
       },
       count: elements.length,
@@ -1144,6 +1252,9 @@ export function assemble({
       sources,
       elements,
       catalog: finalCatalog,
+      ...(receiveOnly && { receiveOnly }),
+      // For the next run alone ([`dailyWeatherStatus`]); no client reads it.
+      ...(weatherStatus && { weatherStatus }),
     },
     threeLe,
     log,
@@ -1165,8 +1276,12 @@ async function fetchOnce(url) {
 
 const sleep = (s) => new Promise((r) => setTimeout(r, s * 1000))
 
-/// Read the five sources: from `TLES_FIXTURE_DIR` when set, else the network,
-/// strictly sequentially with a gap between requests.
+const CELESTRAK_SATCAT_WEATHER =
+  'https://celestrak.org/satcat/records.php?GROUP=weather&FORMAT=JSON'
+
+/// Read the five sources every run needs: from `TLES_FIXTURE_DIR` when set,
+/// else the network, strictly sequentially with a gap between requests. The
+/// sixth, [`weatherStatusText`], is not asked for by every run.
 async function loadSources(fixtureDir) {
   const files = {
     satellites: 'satnogs-satellites.json',
@@ -1197,6 +1312,13 @@ async function loadSources(fixtureDir) {
   return out
 }
 
+/// The sixth source, the weather satellites' status (see [`dailyWeatherStatus`]).
+async function weatherStatusText(fixtureDir) {
+  if (fixtureDir) return readFileSync(join(fixtureDir, 'celestrak-satcat-weather.json'), 'utf8')
+  await sleep(FETCH_GAP_SECS)
+  return fetchOnce(CELESTRAK_SATCAT_WEATHER)
+}
+
 async function main() {
   const outDir = process.argv[2] || process.cwd()
   const fixtureDir = process.env.TLES_FIXTURE_DIR || null
@@ -1205,19 +1327,23 @@ async function main() {
   const src = await loadSources(fixtureDir)
   let prevCount = 0
   let prevCatalog = []
+  let prevStatus = null
   if (process.env.TLES_PREV) {
     try {
       const prev = JSON.parse(readFileSync(process.env.TLES_PREV, 'utf8'))
       prevCount = prev.count | 0
       if (Array.isArray(prev.catalog)) prevCatalog = prev.catalog
+      prevStatus = prev.weatherStatus
     } catch {
       console.error('no previous manifest — the count gate uses the fixed floor only')
     }
   }
 
+  const now = parseNow(process.env.TLES_NOW)
   const { manifest, threeLe, log } = assemble({
     ...src,
-    now: parseNow(process.env.TLES_NOW),
+    weatherStatus: await dailyWeatherStatus(prevStatus, now, () => weatherStatusText(fixtureDir)),
+    now,
     prevCount,
     prevCatalog,
     ratchetOverride: process.env.TLES_RATCHET_OVERRIDE === '1',

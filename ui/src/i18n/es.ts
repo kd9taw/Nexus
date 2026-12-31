@@ -1504,6 +1504,7 @@ export const ES: PartialCatalog = {
   'txLock.vfoA': 'TX bloqueado — Nexus está poniendo la radio en el VFO A y la radio aún no lo ha confirmado. Si esto dura más de diez segundos, selecciona el VFO A en la propia radio y después reinicia Nexus.',
   'txLock.splitBehindA': 'TX bloqueado — Nexus está ajustando el split y la radio aún no lo ha confirmado. Si esto dura más de diez segundos, desactiva SPLIT en Nexus, o pulsa A en Nexus para ajustar el split de nuevo.',
   'txLock.rememberedXit': 'TX bloqueado — la radio quizá ha perdido el XIT que dejaste, y una de las dos frecuencias queda fuera de tu licencia. Pulsa + o − junto a XIT para reenviarlo, o haz clic en XIT para quitarlo.',
+  'txLock.satReceiveOnly': 'TX bloqueado — el satélite que elegiste es solo de recepción. En Satélites, elige otro o suéltalo con «Ninguno — déjame el dial».',
   'txLock.satUplink': "TX bloqueado — la subida de este satélite no está puesta en la radio, así que transmitirías en la frecuencia equivocada, normalmente su bajada. Activa SPLIT para poner la subida, suelta el satélite o sintoniza lejos de él. Si pones tú mismo la subida en la radio, deja la Asignación de VFO en «Solo bajada». Vale para todas tus radios.",
   'txLock.satUplinkRefused': "TX bloqueado — la radio no aceptó la subida de este satélite, así que transmitirías en la frecuencia equivocada, normalmente su bajada. Suelta el satélite o sintoniza lejos de él. Activar SPLIT solo vuelve a intentar la subida. Si pones tú mismo la subida en la radio, deja la Asignación de VFO en «Solo bajada». Vale para todas tus radios. Si TX sigue bloqueado después, lee el estado del CAT.",
   'bandPicker.txLock.splitTitle':
@@ -7558,6 +7559,8 @@ export const ES: PartialCatalog = {
   "sat.health.preLaunch.title": "SatNOGS tiene este satélite registrado pero aún no desplegado — no hay nada que trabajar hasta que se lance.",
   "sat.health.reentered.label": "reentrado",
   "sat.health.reentered.title": "SatNOGS informa de que este satélite ha reentrado — ya no existe. Cualquier pasada que se muestre está modelada con los últimos elementos en ficha.",
+  "sat.health.receiveOnly.label": "solo recepción",
+  "sat.health.receiveOnly.title": "Satélite meteorológico, solo recepción: envía imágenes en 137 MHz y no hay nada en él hacia lo que transmitir. Nexus no decodifica estas imágenes.",
   "sat.health.silent.label": "en silencio",
   "sat.health.silent.title": "En órbita, pero el catálogo no lista ningún transmisor de aficionado activo — la geometría de la pasada es real, pero no hay nada que trabajar en él.",
   "sat.health.staleElements.label": "elementos caducados",

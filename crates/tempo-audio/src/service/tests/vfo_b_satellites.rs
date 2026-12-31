@@ -1027,4 +1027,5 @@ fn the_mic_on_the_satellites_screen_logs_voice_and_the_end_of_a_cw_over_does_not
 mod keyed_pick;
 mod named_bird;
 mod not_confirmed;
+mod receive_only;
 mod split_before_satmode;

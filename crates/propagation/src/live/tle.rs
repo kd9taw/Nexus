@@ -232,6 +232,11 @@ pub struct SatCatalogEntry {
     /// must be able to say so.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub src: Option<String>,
+    /// A satellite that only sends: a weather satellite with pictures on 137 MHz (#773). Never in
+    /// the published catalog; the shell sets it for the satellites of
+    /// [`MirrorManifest::receive_only`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub receive_only: bool,
 }
 
 /// A conditional mirror-fetch outcome: the published set changed (new elements
@@ -242,6 +247,7 @@ pub enum TleMirrorFetch {
     Fresh {
         elements: Vec<Tle>,
         catalog: Vec<SatCatalogEntry>,
+        receive_only: Option<Vec<Tle>>,
         generated: Option<String>,
         etag: Option<String>,
     },
@@ -266,6 +272,12 @@ pub struct MirrorManifest {
     pub elements: Vec<Tle>,
     #[serde(default)]
     pub catalog: Vec<SatCatalogEntry>,
+    /// The satellites that only send, with their elements: weather satellites with pictures on
+    /// 137 MHz, picked by the publisher's rule (#773). Apart from `elements` because a client from
+    /// before the key would list them as birds to work. `None` = this payload does not say (an
+    /// older one, or a run without the status list), which is not the same as "there are none".
+    #[serde(default, rename = "receiveOnly")]
+    pub receive_only: Option<Vec<Tle>>,
 }
 
 /// Parse a mirror manifest from TEXT — the one entry point both the network
@@ -315,6 +327,7 @@ pub fn fetch_tles_mirror(etag: Option<&str>) -> Result<TleMirrorFetch, TleFetchE
     Ok(TleMirrorFetch::Fresh {
         elements: manifest.elements,
         catalog: manifest.catalog,
+        receive_only: manifest.receive_only,
         generated: manifest.generated,
         etag,
     })
@@ -839,6 +852,7 @@ BROKEN BIRD\r\n\
                 decayed: false,
                 classes: Some(vec!["digital".into()]),
                 src: Some("celestrak-amateur".into()),
+                receive_only: false,
             }
         );
         // THE bird the catalog exists for: known, alive, amateur — and no
@@ -912,6 +926,7 @@ BROKEN BIRD\r\n\
             decayed: false,
             classes: Some(vec!["fm".into(), "beacon".into()]),
             src: Some("celestrak-amateur".into()),
+            receive_only: false,
         };
         let json = serde_json::to_string(&entry).unwrap();
         assert_eq!(
@@ -942,6 +957,19 @@ BROKEN BIRD\r\n\
         assert!(!thin.decayed);
         assert_eq!(thin.src, None);
         assert_eq!(thin.classes, None);
+    }
+
+    /// The satellites that only send travel beside the amateur set (#773): a payload without the key
+    /// says nothing about them, an empty one says there are none.
+    #[test]
+    fn the_receive_only_set_is_read_and_its_absence_is_no_answer() {
+        let of = |json: &str| parse_mirror_manifest(json).unwrap().receive_only;
+        let with = of(
+            r#"{"elements":[],"receiveOnly":[{"name":"METEOR-M2 4","line1":"1 59051U","line2":"2 59051"}]}"#,
+        );
+        assert_eq!(with.unwrap()[0].name, "METEOR-M2 4");
+        assert_eq!(of(r#"{"elements":[]}"#), None);
+        assert_eq!(of(r#"{"elements":[],"receiveOnly":[]}"#), Some(Vec::new()));
     }
 
     // --- tle_fetch_target ----------------------------------------------------

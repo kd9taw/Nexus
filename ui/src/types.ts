@@ -872,6 +872,9 @@ export interface SatView {
      * pre-classification behaviour, never to a guessed class. An EMPTY array
      * is a different answer: classified, with nothing live to work. */
     classes?: string[] | null
+    /** A satellite that only sends: a weather satellite with pictures on 137 MHz. `amateur` is
+     * false and `classes` empty beside it. Absent otherwise. */
+    receiveOnly?: boolean
   }[]
   /** Sorted by AOS; geometry only — no transponder/workability claim. */
   passes: SatPass[]
@@ -2398,6 +2401,8 @@ export interface RadioStatus {
   txVfoAUnconfirmed?: boolean
   /** …or that it has not confirmed the split behind VFO A. */
   txSplitUnconfirmed?: boolean
+  /** …or that the satellite picked only sends: nothing is keyed while it is picked. */
+  txSatReceiveOnly?: boolean
   /** …or that the uplink of the satellite held is not set on the radio. */
   txSatUplinkMissing?: boolean
   /** Beside it: the radio, or Nexus for it, refused that uplink, so SPLIT on is no way out. */

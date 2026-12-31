@@ -2433,6 +2433,10 @@ pub struct RadioStatus {
     /// …or that it has not confirmed the split behind VFO A. Skipped when false.
     #[serde(default, skip_serializing_if = "is_false")]
     pub tx_split_unconfirmed: bool,
+    /// …or that the satellite picked only sends, so nothing is keyed while it is picked. Skipped when
+    /// false.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub tx_sat_receive_only: bool,
     /// …or that the uplink of the satellite held is not set on the radio, so a key would go out on
     /// another frequency. The CAT status or the satellite's line says why. Skipped when false.
     #[serde(default, skip_serializing_if = "is_false")]

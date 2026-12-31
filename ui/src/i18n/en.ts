@@ -7423,6 +7423,9 @@ export const EN = {
 
   // What a bird's catalog record says about it (features/satHealth.ts) — one chip, rendered
   // by every surface that names a bird. SatNOGS is the database's own name.
+  'sat.health.receiveOnly.label': 'receive only',
+  'sat.health.receiveOnly.title':
+    'Weather satellite, receive only: it sends pictures on 137 MHz and there is nothing on it to transmit to. Nexus does not decode these pictures.',
   'sat.health.silent.label': 'silent',
   'sat.health.silent.title':
     'In orbit, but the catalog lists no live amateur transmitter — the pass geometry is real, there is nothing to work on it.',
@@ -8715,6 +8718,8 @@ export const EN = {
   'txLock.splitBehindA': 'TX locked — Nexus is setting the split, and the radio has not confirmed it yet. If this lasts more than ten seconds, turn SPLIT off in Nexus, or press A in Nexus to set the split again.',
   // XIT left on, another radio used, and back: Nexus only remembers it. '+' and '−' are the buttons beside XIT.
   'txLock.rememberedXit': 'TX locked — the radio may have lost the XIT you left on, and one of the two frequencies is outside your privileges. Press + or − beside XIT to resend it, or click XIT to turn it off.',
+  // Names the choice in the Transponder list ('sat.transponder.none.label') as it reads there.
+  'txLock.satReceiveOnly': 'TX locked — the satellite you picked is receive only. In Satellites, pick another one, or let it go with “None — leave the dial to me”.',
   'txLock.satUplink': "TX locked — this satellite's uplink is not set on the radio, so you would transmit on the wrong frequency, usually its downlink. Turn SPLIT on to set the uplink, let the satellite go, or tune away from it. If you set the uplink on the radio yourself, set VFO mapping to “Downlink only”. That applies to all your radios.",
   'txLock.satUplinkRefused': "TX locked — the radio did not take this satellite's uplink, so you would transmit on the wrong frequency, usually its downlink. Let the satellite go, or tune away from it. SPLIT on only tries the uplink again. If you set the uplink on the radio yourself, set VFO mapping to “Downlink only”. That applies to all your radios. If transmit stays locked then, read the CAT status.",
   'bandPicker.txLock.splitTitle':

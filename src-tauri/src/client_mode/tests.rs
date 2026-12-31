@@ -2329,6 +2329,14 @@ fn a_press_refused_for_the_vfo_in_use_is_not_told_as_the_licences() {
             "splitBehindA",
         ),
         (
+            json!({
+                "pttRefusal": "outsideLicence",
+                "txSatReceiveOnly": true,
+                "txLockedOnMemory": true,
+            }),
+            "satReceiveOnly",
+        ),
+        (
             json!({ "pttRefusal": "outsideLicence", "txSatUplinkMissing": true }),
             "satUplink",
         ),

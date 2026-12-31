@@ -26,6 +26,7 @@ import { elementsMostlyPastLine, elementsPastLineLabel } from '../../features/el
 import {
   filterSatsToChased,
   isSatChased,
+  passesToOffer,
   satChaseKeys,
   satFavOnly,
   setSatFavOnly,
@@ -51,7 +52,7 @@ function timeLabel(unix: number, now: number): string {
 export function satPassesLine(sats: SatView | null): string {
   if (!sats) return t('sat.passesPane.noElements')
   const now = Date.now() / 1000
-  const next = sats.passes.find((p) => p.losUnix > now)
+  const next = passesToOffer(sats, satChaseKeys()).find((p) => p.losUnix > now)
   if (!next) return t('sat.passesPane.noPasses')
   return t('sat.passesPane.line', {
     name: next.name,
@@ -100,7 +101,7 @@ export function SatPassesPane() {
 
   if (!sats) return <p className="pane-basic">{t('connect.pane.satPasses.basic')}</p>
   const now = Date.now() / 1000
-  const upcoming = sats.passes.filter((p) => p.losUnix > now)
+  const upcoming = passesToOffer(sats, keys).filter((p) => p.losUnix > now)
   // ★ birds the view could not place at all. STARRED ONLY: the catalog knows
   // hundreds of unplaceable birds and none of them are this operator's
   // problem until they star one.

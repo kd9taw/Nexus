@@ -412,6 +412,7 @@ impl AppState {
                 tx_vfo_b_unconfirmed: false,
                 tx_vfo_a_unconfirmed: false,
                 tx_split_unconfirmed: false,
+                tx_sat_receive_only: false,
                 tx_sat_uplink_missing: false,
                 tx_sat_uplink_refused: false,
                 tx_xit_remembered: false,

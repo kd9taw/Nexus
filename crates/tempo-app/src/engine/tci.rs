@@ -584,12 +584,13 @@ impl Engine {
     }
 
     /// The licence's refusal of a program's key, or that the VFO or split asked for is not confirmed,
-    /// the radio is on a memory channel, or a satellite's uplink is not on it.
+    /// the radio is on a memory channel, a satellite's uplink is not on it, or the satellite only sends.
     fn tci_licence_refusal(&self) -> Refusal {
         match self.tx_dial_unknown() {
             Some(TxDialUnknown::VfoB) => Refusal::VfoB,
             Some(TxDialUnknown::VfoA | TxDialUnknown::SplitBehindA) => Refusal::VfoA,
             Some(TxDialUnknown::MemoryChannel) => Refusal::OnMemory,
+            Some(TxDialUnknown::SatReceiveOnly) => Refusal::SatReceiveOnly,
             Some(TxDialUnknown::SatUplink | TxDialUnknown::SatUplinkRefused) => Refusal::SatUplink,
             None => Refusal::Licence,
         }
@@ -1027,6 +1028,11 @@ mod tests {
         e.observe_rig_on_memory();
     }
 
+    fn receive_only(e: &mut Engine) {
+        super::super::sat_split_tests::pass_on_this_dial(e);
+        e.set_sat_receive_only(true);
+    }
+
     fn b_pressed_on_a_memory_channel(e: &mut Engine) {
         on_memory(e);
         e.request_vfo(true);
@@ -1145,6 +1151,24 @@ mod tests {
                 on_memory,
                 Try::Tune,
                 Err(Refusal::OnMemory),
+            ),
+            (
+                "an over with a satellite picked that only sends",
+                receive_only,
+                Try::Over(true),
+                Err(Refusal::SatReceiveOnly),
+            ),
+            (
+                "the microphone with a satellite picked that only sends",
+                receive_only,
+                Try::Mic,
+                Err(Refusal::SatReceiveOnly),
+            ),
+            (
+                "Tune with a satellite picked that only sends",
+                receive_only,
+                Try::Tune,
+                Err(Refusal::SatReceiveOnly),
             ),
             (
                 "an over on a satellite's downlink",

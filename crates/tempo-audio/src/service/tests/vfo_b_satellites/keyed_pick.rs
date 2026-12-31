@@ -58,6 +58,7 @@ pub(super) fn pick(
             single_channel_fm: false,
             uplink_cw: false,
             uplink_sideband: None,
+            receive_only: false,
             class: if fm { FM_BIRD } else { SSB_BIRD },
             seen: None,
         },

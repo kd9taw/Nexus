@@ -231,6 +231,9 @@ pub mod radio_selection;
 /// The radio setup: its preview, its read-only probe, and an untouched file staying untouched.
 #[cfg(test)]
 mod radio_setup_tests;
+/// A satellite that only sends: no uplink, split or tone, and nothing left behind.
+#[cfg(test)]
+mod receive_only_sat_tests;
 pub mod receivers;
 #[cfg(test)]
 mod remembered_xit_tests;
@@ -2708,6 +2711,8 @@ enum TxDialUnknown {
     /// The split behind VFO A is not confirmed.
     SplitBehindA,
     MemoryChannel,
+    /// The satellite picked only sends ([`Engine::sat_receive_only`]).
+    SatReceiveOnly,
     /// The held satellite's uplink is not on the radio ([`Engine::sat_uplink_missing`]).
     SatUplink,
     /// …because the radio, or Nexus for it, refused that uplink: SPLIT on only asks for it again.
@@ -2733,6 +2738,14 @@ const SPLIT_BEHIND_A_LOCKED: &str =
      Nexus to set the split again.";
 const REFUSED_SPLIT_BEHIND_A: &str = "Not sent: Nexus is setting the split, and the radio has not \
      confirmed it yet. Send it again when the TX lock is off.";
+/// The satellite picked only sends ([`Engine::sat_receive_only`]), at a press.
+const SAT_RECEIVE_ONLY_LOCKED: &str =
+    "TX locked — the satellite you picked is receive only. In Satellites, pick another one, or let \
+     it go with “None — leave the dial to me”.";
+/// …and of a send that lock dropped.
+const REFUSED_SAT_RECEIVE_ONLY: &str =
+    "Not sent: the satellite you picked is receive only. In Satellites, pick another one, or let it \
+     go with “None — leave the dial to me”, then send it again.";
 /// The held satellite's uplink is not on the radio ([`sat_uplink_lock`]), and nobody refused it: with
 /// every way out.
 const SAT_UPLINK_LOCKED: &str =
@@ -9265,6 +9278,10 @@ struct SatTune {
     /// [`Engine::sat_tx_mode`]; set and cleared on the terms of `uplink_cw` above — see
     /// [`Engine::set_sat_uplink_sideband`].
     uplink_sideband: Option<tempo_core::doppler::DownlinkClass>,
+    /// ⛔ **The satellite only sends**: nothing is keyed while it is picked. Set by the pick and
+    /// cleared by every pick, on the terms of `uplink_cw` above — see
+    /// [`Engine::set_sat_receive_only`].
+    receive_only: bool,
 }
 
 /// How far off a CHANNELISED bird's own frequency a rig-reported dial may be
@@ -30300,6 +30317,7 @@ Pick the one you operate from on the Contests page in Settings.",
                     // the downlink, so a pick that never states it changes nothing.
                     uplink_cw: false,
                     uplink_sideband: None,
+                    receive_only: false,
                 });
                 // Remembered past this hold's release — see `sat_last_worked`.
                 self.sat_last_worked = self.sat_tune.clone();
@@ -30547,6 +30565,16 @@ Pick the one you operate from on the Contests page in Settings.",
     pub fn set_sat_uplink_sideband(&mut self, side: Option<tempo_core::doppler::DownlinkClass>) {
         if let Some(st) = self.sat_tune.as_mut() {
             st.uplink_sideband = side.filter(|c| !c.is_fm());
+        }
+    }
+
+    /// ⛔ **Tell the engine the satellite picked only sends** (a weather satellite): while it is
+    /// picked nothing is keyed, wherever the dial is ([`Self::sat_receive_only`]). Stated by the
+    /// command layer from the catalogue's rows, on [`Self::set_sat_uplink_cw`]'s terms: after
+    /// [`Self::set_sat_transponder`], which clears it, and never past the live hold.
+    pub fn set_sat_receive_only(&mut self, on: bool) {
+        if let Some(st) = self.sat_tune.as_mut() {
+            st.receive_only = on;
         }
     }
 
@@ -31201,9 +31229,13 @@ Pick the one you operate from on the Contests page in Settings.",
     }
 
     /// Why it is not known on which frequency the radio transmits, if that is what locks transmit:
-    /// one order for the screen and every press, B ahead of the memory channel.
+    /// one order for the screen and every press: a satellite picked that only sends, where no word of the
+    /// radio's would help, then B ahead of the memory channel.
     fn tx_dial_unknown(&self) -> Option<TxDialUnknown> {
         use vfo_b_lock::VfoLockWhy;
+        if self.sat_receive_only() {
+            return Some(TxDialUnknown::SatReceiveOnly);
+        }
         match self.vfo_lock_why() {
             Some(VfoLockWhy::B) => Some(TxDialUnknown::VfoB),
             Some(VfoLockWhy::A) => Some(TxDialUnknown::VfoA),
@@ -31226,6 +31258,7 @@ Pick the one you operate from on the Contests page in Settings.",
             TxDialUnknown::MemoryChannel => {
                 "the radio is on a memory channel, and its transmit frequency is unknown"
             }
+            TxDialUnknown::SatReceiveOnly => "the satellite picked is receive only",
             TxDialUnknown::SatUplink => "the satellite's uplink is not set on the radio",
             TxDialUnknown::SatUplinkRefused => "the radio did not take the satellite's uplink",
         })
@@ -37930,6 +37963,7 @@ contact yourself."
             Some(TxDialUnknown::VfoA) => REFUSED_VFO_A,
             Some(TxDialUnknown::SplitBehindA) => REFUSED_SPLIT_BEHIND_A,
             Some(TxDialUnknown::MemoryChannel) => REFUSED_ON_MEMORY,
+            Some(TxDialUnknown::SatReceiveOnly) => REFUSED_SAT_RECEIVE_ONLY,
             Some(TxDialUnknown::SatUplink) => REFUSED_SAT_UPLINK,
             Some(TxDialUnknown::SatUplinkRefused) => REFUSED_SAT_UPLINK_REFUSED,
             None if self.remembered_xit_refused() => REFUSED_REMEMBERED_XIT,
@@ -37946,6 +37980,9 @@ contact yourself."
             Some(TxDialUnknown::VfoA) => return Some(VFO_A_LOCKED.to_string()),
             Some(TxDialUnknown::SplitBehindA) => return Some(SPLIT_BEHIND_A_LOCKED.to_string()),
             Some(TxDialUnknown::MemoryChannel) => return Some(ON_MEMORY_LOCKED.to_string()),
+            Some(TxDialUnknown::SatReceiveOnly) => {
+                return Some(SAT_RECEIVE_ONLY_LOCKED.to_string())
+            }
             Some(TxDialUnknown::SatUplink) => return Some(SAT_UPLINK_LOCKED.to_string()),
             Some(TxDialUnknown::SatUplinkRefused) => {
                 return Some(SAT_UPLINK_REFUSED_LOCKED.to_string())
@@ -37991,7 +38028,8 @@ contact yourself."
 
     /// Does `judge` pass every frequency the next over is emitted on, for a transmission judged
     /// as section `om`, whose connection refusal it applies ([`Self::connection_tx_refusal_as`])?
-    /// None while a B press waits for the radio's word ([`vfo_b_lock`]).
+    /// None while a B press waits for the radio's word ([`vfo_b_lock`]), nor with a satellite picked
+    /// that only sends ([`Self::sat_receive_only`]).
     /// The frame of [`Self::tx_allowed_as`], which asks it of the emission in use;
     /// [`Self::phone_mode_refused`] asks it of a USB pick, so the two never disagree about which
     /// frequencies count.
@@ -38001,6 +38039,7 @@ contact yourself."
         judge: impl Fn(f64) -> bool,
     ) -> bool {
         self.connection_tx_refusal_as(om).is_none()
+            && !self.sat_receive_only()
             && !self.vfo_b_locks_tx()
             && self.licence_frequencies(judge)
     }
@@ -40270,6 +40309,7 @@ contact yourself."
         s.radio.tx_vfo_b_unconfirmed = unknown == Some(TxDialUnknown::VfoB);
         s.radio.tx_vfo_a_unconfirmed = unknown == Some(TxDialUnknown::VfoA);
         s.radio.tx_split_unconfirmed = unknown == Some(TxDialUnknown::SplitBehindA);
+        s.radio.tx_sat_receive_only = unknown == Some(TxDialUnknown::SatReceiveOnly);
         s.radio.tx_sat_uplink_refused = unknown == Some(TxDialUnknown::SatUplinkRefused);
         s.radio.tx_sat_uplink_missing =
             s.radio.tx_sat_uplink_refused || unknown == Some(TxDialUnknown::SatUplink);

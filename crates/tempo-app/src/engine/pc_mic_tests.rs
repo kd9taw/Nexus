@@ -1540,3 +1540,18 @@ fn a_press_waits_for_the_radio_and_sends_nothing_said_meanwhile() {
     assert_eq!(e.poll_pc_mic(t, TICK, 1), MicTick::Idle);
     assert!(!e.pc_mic_armed());
 }
+
+/// A satellite picked that only sends: the press arms nothing. Let go, it arms as ever.
+#[test]
+fn a_press_with_a_receive_only_satellite_picked_arms_nothing() {
+    let mut e = station();
+    let weather = tempo_core::doppler::Transponder::channel(0, 137_900_000);
+    e.set_sat_transponder(Some(("METEOR M2-4|LRPT".into(), 0, weather)));
+    e.set_sat_receive_only(true);
+    e.set_ptt(true);
+    assert!(!e.pc_mic_armed() && !e.manual_ptt());
+    e.set_ptt(false);
+    e.set_sat_transponder(None);
+    e.set_ptt(true);
+    assert!(e.pc_mic_armed(), "control");
+}
