@@ -398,3 +398,103 @@ fn the_end_of_an_ft8_over_is_not_touched() {
     assert!(asks(400.0), "control");
     assert!(!asks(149.0), "too little left for an answer");
 }
+
+/// Every question of the cutoff's own is a tune's: 120 ms, or a silent radio holds the loop longer.
+#[test]
+fn the_question_waits_no_longer_than_a_tunes() {
+    let a = Air::new(20.0, own_icom(Tune, 115_200, Some(2.0)));
+    let (plan, _) = a
+        .state
+        .swr_alone_plan(&a.engine, Some(400.0))
+        .expect("premise: asked");
+    assert_eq!(plan.deadline, TUNE_METER_DEADLINE_MS);
+}
+
+/// Three in a ROW: an answer between them starts the count again.
+#[test]
+fn an_answer_starts_the_count_again() {
+    let mut t = Talk::new(PcMic, 20.0, 115_200, Some(9.0));
+    t.run(1_500.0);
+    t.a.state.swr_alone_misses = SWR_ALONE_MISSES - 1;
+    let before = t.swr().len();
+    t.run(1_500.0);
+    assert!(t.swr().len() > before, "premise: asked again");
+    assert_eq!(t.a.state.swr_alone_misses, 0);
+}
+
+/// After an over that gave up, the next VOICE over asks again.
+#[test]
+fn the_next_voice_over_asks_again() {
+    let mut t = Talk::new(PcMic, 20.0, 115_200, Some(9.0));
+    t.run(1_500.0);
+    t.a.state.swr_alone_misses = SWR_ALONE_MISSES;
+    let gave_up = t.swr().len();
+    t.run(1_500.0);
+    assert_eq!(t.swr().len(), gave_up, "premise: given up in this over");
+    t.a.release();
+    t.a.run(1_500.0);
+    assert!(!t.a.rig.keyed, "premise: unkeyed");
+    t.start();
+    t.run(1_500.0);
+    assert!(t.a.rig.keyed, "premise: keyed again");
+    assert!(t.swr().len() > gave_up, "asked again");
+}
+
+/// A Flex streams its SWR: the loop asks it nothing, though its cutoff is in force too.
+#[test]
+fn a_flex_is_asked_nothing() {
+    let mut a = Air::new(20.0, own_icom(Tune, 115_200, Some(2.0)));
+    {
+        let mut e = a.engine.lock().unwrap();
+        let mut s = e.settings().clone();
+        s.rig_model = 2036;
+        s.rig_conn = "network".into();
+        s.rig_addr = "192.0.2.50:4992".into();
+        e.apply_settings(s);
+        assert!(e.settings().swr_stop_ratio().is_some(), "premise: in force");
+    }
+    a.state.applied = Transport::from_settings(a.engine.lock().unwrap().settings());
+    assert!(a.state.swr_alone_plan(&a.engine, Some(400.0)).is_none());
+}
+
+/// Cutoff off: the Remote microphone and a program have the look-ahead they always had.
+#[test]
+fn the_look_ahead_is_longer_only_with_the_readings() {
+    let a = Air::new(20.0, own_icom(Tune, 115_200, None));
+    let mut e = a.engine.lock().unwrap();
+    for (reads, ahead) in [(false, 40), (true, 100), (false, 40)] {
+        assert_eq!(
+            (e.mic_reach_ms(reads), e.tci_reach_ms(reads)),
+            (ahead, ahead)
+        );
+    }
+}
+
+/// A program that let go: no question while its last sound plays.
+#[test]
+fn nothing_is_asked_once_a_program_let_go() {
+    let mut t = Talk::new(Program, 20.0, 115_200, Some(9.0));
+    t.run(1_500.0);
+    let asks = |t: &Talk| t.a.state.swr_alone_plan(&t.a.engine, Some(290.0)).is_some();
+    assert!(asks(&t), "premise");
+    t.a.engine.lock().unwrap().tci_release(PROGRAM);
+    assert!(
+        t.a.engine.lock().unwrap().voice_let_go(),
+        "premise: it plays out"
+    );
+    assert!(!asks(&t));
+}
+
+/// While readings come, a long over is never said to be one the cutoff cannot act in.
+#[test]
+fn a_long_over_with_readings_is_not_said_to_have_none() {
+    let mut t = Talk::new(PcMic, 20.0, 115_200, Some(9.0));
+    t.run(1_500.0);
+    // The engine counts by the wall clock: the readings have to come for longer than its limit.
+    let from = Instant::now();
+    while from.elapsed() < Duration::from_millis(2_600) {
+        t.run(100.0);
+        std::thread::sleep(Duration::from_millis(60));
+    }
+    assert!(t.a.rig.keyed && !t.a.engine.lock().unwrap().snapshot().radio.swr_stop_unread);
+}
