@@ -101,7 +101,7 @@ export interface HeatSpot {
 export const HEAT_REACH_DEG = 5
 /** The camera's distance (the globe's radius is 100) from which the heat is at its full strength: closer, one spot's
  *  warmth covers more and more of the screen, and at full strength a busy country lit up as a whole. */
-export const HEAT_SPREAD = 210
+export const HEAT_SPREAD = 232
 /** The activity (spots' weights added up at one place) that is as warm as it gets. */
 const HEAT_FULL_AT = 100
 
@@ -185,7 +185,7 @@ void main() {
   vec4 c = texture2D(field, at);
   c.rgb += ink * c.a;
   float rim = smoothstep(0.0, 0.3, dot(normalize(up), normalize(eye)));
-  float near = spread > 0.0 ? clamp(length(eye) / spread, 0.35, 1.0) : 1.0;
+  float near = spread > 0.0 ? clamp(length(eye) / spread, 0.34, 1.0) : 1.0;
   gl_FragColor = c * strength * rim * near;
 }`
 /** How much of its picture the aurora's glow on the ground shows: it lies under the curtains (features/globeLight),
