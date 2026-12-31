@@ -8,7 +8,8 @@ import { describe, it, expect, vi, beforeEach, afterEach, beforeAll, afterAll } 
 import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react'
 import { ContestSetupWizard, contestSoon, enteredContest, fdPowerAnswer, fdPowerFrom, SOON_SECS } from './ContestSetupWizard'
 import type { AppSnapshot, Settings } from '../types'
-import type { ContestWindow, FdRulesetDto } from '../api'
+import type { ContestWindow, CustomContestDef, FdRulesetDto } from '../api'
+import { setCustomContests } from '../features/customContests'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
@@ -885,5 +886,76 @@ describe('the pick step searches', () => {
     fireEvent.change(box(), { target: { value: 'illinois' } })
     expect(screen.queryByText(/^No contest matches/)).toBeNull()
     expect(names()).toEqual(['Illinois QSO Party'])
+  })
+})
+
+describe('a portable call in Field Day and RTTY Roundup messages', () => {
+  const hint = (ending: string) => `In Field Day and RTTY Roundup messages, sign without ${ending}.`
+  const anyHint = /sign without/
+  /** The exchange step for `event`, signing `call`, once the preview has answered. */
+  const sendsStep = async (call: string, event: string) => {
+    station = { ...station, mycall: call, fdEvent: event, fdClass: '1D', fdSection: 'WI', contestQthCounty: 'COOK' }
+    render(<ContestSetupWizard onClose={() => {}} startAt="sends" />)
+    await screen.findByText(/^You send: /)
+  }
+  const own = (over: Partial<CustomContestDef>): CustomContestDef => ({
+    format: 'nexus-custom-contest',
+    version: 1,
+    id: 'custom_club_ru',
+    name: 'Club RU',
+    cabrillo_contest: 'CLUB-RU',
+    modes: ['FT8'],
+    window: { kind: 'weekend', month: 1, weekend: 'nth_full', n: 1, start_hour_utc: 0, duration_hours: 24 },
+    exchange: [{ field: 'rst' }, { field: 'serial' }],
+    dupe: 'band',
+    ...over,
+  })
+  /** The station with `def` installed, whose FT8/FT4 messages it answers as `ftMessages`. */
+  const installed = (def: CustomContestDef, ftMessages: string) => {
+    api.get('listCustomContests').mockImplementation(() =>
+      Promise.resolve([{ def, enteredSlots: [], sentSettings: [], exchangeLocked: false }]),
+    )
+    api.get('previewCustomContest').mockImplementation(() => Promise.resolve({ refusal: '', ftMessages }))
+  }
+  afterEach(() => setCustomContests([]))
+
+  it.each(['/P', '/R', '/M', '/QRP'])('ARRL Field Day signing W1AW%s says to sign without it', async (ending) => {
+    await sendsStep(`W1AW${ending}`, 'arrlfd')
+    expect(screen.getByText(hint(ending))).toBeTruthy()
+  })
+
+  // A location the operator may have to sign (VE3/W1AW, W1AW/7) is not one to leave out.
+  it.each(['W1AW', 'VE3/W1AW', 'W1AW/7'])('ARRL Field Day signing %s says nothing', async (call) => {
+    await sendsStep(call, 'arrlfd')
+    expect(screen.queryByText(anyHint)).toBeNull()
+  })
+
+  it('a contest without these messages says nothing', async () => {
+    await sendsStep('W1AW/P', 'ilqp')
+    expect(screen.queryByText(anyHint)).toBeNull()
+  })
+
+  it('Winter Field Day says it only where its rules allow FT8 or FT4', async () => {
+    const rules = (bannedModes: string[]) =>
+      api.get('previewFdRuleset').mockImplementation((patch: Partial<Settings>) => Promise.resolve({ ...preview(patch), bannedModes }))
+    rules(['FT8', 'FT4'])
+    await sendsStep('W1AW/P', 'wfd')
+    expect(screen.queryByText(anyHint)).toBeNull()
+    cleanup()
+    rules([])
+    await sendsStep('W1AW/P', 'wfd')
+    expect(screen.getByText(hint('/P'))).toBeTruthy()
+  })
+
+  it('a contest of your own says it when it sends the RTTY Roundup messages, not with standard ones', async () => {
+    installed(own({ ft_roundup: true }), 'rtty_roundup')
+    await sendsStep('W1AW/P', 'custom_club_ru')
+    expect(await screen.findByText(hint('/P'))).toBeTruthy()
+    cleanup()
+    installed(own({}), 'standard')
+    await sendsStep('W1AW/P', 'custom_club_ru')
+    await waitFor(() => expect(api.get('previewCustomContest')).toHaveBeenCalledTimes(2))
+    await Promise.resolve()
+    expect(screen.queryByText(anyHint)).toBeNull()
   })
 })

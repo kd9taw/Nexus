@@ -10082,6 +10082,7 @@ export const RU: PartialCatalog = {
   "contestSetup.sends.exchange": "Вы передаёте: {{exchange}}",
   "contestSetup.sends.none": "В этом соревновании не нужно ничего заполнять для передачи.",
   "contestSetup.sends.checking": "Проверка…",
+  "contestSetup.sends.noSlash": "В сообщениях Field Day и RTTY Roundup передавайте позывной без {{ending}}.",
   "contestSetup.entry.title": "Ваша категория участия",
   "contestSetup.entry.sub": "Что заявляет ваш журнал Cabrillo в строках, которые пишет {{contest}}.",
   "contestSetup.entry.unset": "Не задано",

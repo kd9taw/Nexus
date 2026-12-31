@@ -2115,7 +2115,9 @@ headed **Contest**; the rules data every contest reads has its own section,
   be on with nothing running. Start never calls CQ. For ARRL Field Day the setup asks
   your power once (QRP, LOW or HIGH, with ×5, ×2 or ×1 beside it, and whether you run on
   battery or other natural power for ×5) and sets both Power category and the power
-  multiplier from it. **Stop contest…** opens the end-of-contest checklist. Both take effect
+  multiplier from it. With a call that ends in `/P`, `/R`, `/M` or `/QRP`, the setup says to
+  sign without it in Field Day and RTTY Roundup messages on FT8 and FT4, because many stations
+  cannot answer such a call there. **Stop contest…** opens the end-of-contest checklist. Both take effect
   at once. The mode stays on across restarts until you stop it. It
   was called Field Day mode; the setting is the same one. The same switch is at the top of
   the **Contest** screen (the tent in the left bar), beside **Set up a contest…** (or

@@ -9397,6 +9397,7 @@ export const ZH_HANT: PartialCatalog = {
   "contestSetup.sends.exchange": "你傳送：{{exchange}}",
   "contestSetup.sends.none": "本競賽不需要你填寫任何傳送內容。",
   "contestSetup.sends.checking": "正在校驗…",
+  "contestSetup.sends.noSlash": "在 Field Day 和 RTTY Roundup 訊息中，傳送呼號時請不要帶 {{ending}}。",
   "contestSetup.entry.title": "你的參賽組別",
   "contestSetup.entry.sub": "你的 Cabrillo 日誌為 {{contest}} 所寫各行宣告的內容。",
   "contestSetup.entry.unset": "未設定",
