@@ -64,7 +64,7 @@ beforeEach(() => {
   api.get('getSerialPortsDetailed').mockImplementation(() => Promise.resolve([]))
   api.get('getBandPlan').mockImplementation(() => Promise.resolve([]))
   api.get('getAudioDevices').mockImplementation(() => Promise.resolve({ input: [], output: [] }))
-  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve({}))
+  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve([]))
   api.get('detectRigs').mockImplementation(() => Promise.resolve([]))
   api.get('appVersion').mockImplementation(() => Promise.resolve('1.13.0'))
   api.get('getSettings').mockImplementation(() =>
@@ -73,7 +73,7 @@ beforeEach(() => {
 })
 afterEach(cleanup)
 
-async function openSection(tab: RegExp, id: string, over: Record<string, unknown> = {}) {
+async function openSection(tab: RegExp | string, id: string, over: Record<string, unknown> = {}) {
   if (Object.keys(over).length) {
     api.get('getSettings').mockImplementation(() =>
       Promise.resolve({ ...defaultSettings, ...RADIO, mycall: 'KD9TAW', mygrid: 'EN52', activeRadio: 0, radios: [RADIO], ...over }),
@@ -97,7 +97,7 @@ async function openSection(tab: RegExp, id: string, over: Record<string, unknown
   fireEvent.click(screen.getByRole('tab', { name: tab }))
   return document.getElementById(`settings-${id}`)
 }
-const openMapGlobe = () => openSection(/appearance/i, 'map-globe')
+const openMapGlobe = () => openSection('Maps and waterfall', 'map-globe')
 /** Settings ▸ Logbook ▸ Logbook display, where the columns' Reset moved on 2026-10-25. */
 const openLogbookDisplay = (over: Record<string, unknown> = {}) => openSection(/^logbook$/i, 'logbook-display', over)
 

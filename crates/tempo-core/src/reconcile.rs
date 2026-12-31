@@ -139,6 +139,37 @@ fn exact_key(r: &QsoRecord) -> Key {
     )
 }
 
+/// Whether two rows under two ids look like one contact: the same call, band, mode and second, by
+/// the same operator and station. A row that names none may be by either; two operators who worked
+/// one station in the same second made two contacts, and so did one who worked it for two parks. A
+/// time with no seconds is shared by contacts that differ, so there nothing the two rows both say may
+/// differ.
+pub fn same_by_one_operator(a: &QsoRecord, b: &QsoRecord) -> bool {
+    let agree = |a: &Option<String>, b: &Option<String>| {
+        let name = |s: &Option<String>| s.as_deref().unwrap_or("").trim().to_ascii_uppercase();
+        let (a, b) = (name(a), name(b));
+        a.is_empty() || b.is_empty() || a == b
+    };
+    let differ = |f: fn(&QsoRecord) -> &Option<String>| !agree(f(a), f(b));
+    // To the minute reads as second 0, and so does a contact made then: both are held to the rest.
+    let measured = |r: &QsoRecord| r.time_known && !r.when_unix.is_multiple_of(60);
+    exact_key(a) == exact_key(b)
+        && agree(&a.operator, &b.operator)
+        && agree(&a.station_callsign, &b.station_callsign)
+        && !differ(|r| &r.ota.my_ref)
+        && !differ(|r| &r.ota.their_ref)
+        && !differ(|r| &r.ota.iota)
+        && (measured(a) && measured(b)
+            || a.mode.eq_ignore_ascii_case(&b.mode)
+                && !differ(|r| &r.rst_sent)
+                && !differ(|r| &r.rst_rcvd)
+                && !differ(|r| &r.grid)
+                && !differ(|r| &r.name)
+                && !differ(|r| &r.comment)
+                && !differ(|r| &r.notes)
+                && (a.contest.is_none() || b.contest.is_none() || a.contest == b.contest))
+}
+
 /// Is `b` the same CONTACT as `a` — the same record, possibly with the sync state
 /// [`apply_match`] merges moved on?
 ///
@@ -2880,6 +2911,70 @@ mod tests {
             by_call.orphans.clear();
             any_call.orphans.clear();
             proptest::prop_assert_eq!(by_call, any_call);
+        }
+    }
+
+    /// A minute has room for a contact in FT8 and one in FT4 with the same station; a second has not.
+    #[test]
+    fn two_modes_in_one_minute_are_two_contacts() {
+        let row = |mode: &str, time: &str| {
+            let text = format!(
+                "<CALL:5>K9ONE<BAND:3>20m<MODE:{}>{mode}<QSO_DATE:8>20260102<TIME_ON:{}>{time}<EOR>",
+                mode.len(),
+                time.len()
+            );
+            crate::logbook::parse_adif(&text).remove(0)
+        };
+        assert!(!same_by_one_operator(
+            &row("FT8", "0505"),
+            &row("FT4", "0505")
+        ));
+        assert!(same_by_one_operator(
+            &row("FT8", "0505"),
+            &row("FT8", "0505")
+        ));
+        assert!(same_by_one_operator(
+            &row("FT8", "050507"),
+            &row("FT4", "050507")
+        ));
+    }
+
+    /// ⛔ Two rows that differ in who made the contact or for which park are two contacts at any time.
+    /// The rest tells two contacts apart only where the time has no seconds: a row logged twice may
+    /// have a report or a comment the other lacks or words differently.
+    #[test]
+    fn what_tells_two_contacts_of_one_time_apart() {
+        let row = |time: &str, name: &str, value: &str| {
+            let text = format!(
+                "<CALL:5>K9ONE<BAND:3>20m<MODE:2>CW<QSO_DATE:8>20260102{time}<{name}:{}>{value}<EOR>",
+                value.len()
+            );
+            crate::logbook::parse_adif(&text).remove(0)
+        };
+        let times = ["", "<TIME_ON:4>0505", "<TIME_ON:6>050507"];
+        for (name, a, b, always) in [
+            ("OPERATOR", "W1AAA", "W1BBB", true),
+            ("STATION_CALLSIGN", "W1AAA", "W1BBB", true),
+            ("MY_POTA_REF", "US-0001", "US-0002", true),
+            ("POTA_REF", "US-0001", "US-0002", true),
+            ("IOTA", "EU-005", "EU-006", true),
+            ("RST_SENT", "599", "579", false),
+            ("RST_RCVD", "599", "579", false),
+            ("GRIDSQUARE", "FN31", "EN52", false),
+            ("NAME", "Ann", "Bob", false),
+            ("COMMENT", "morning", "evening", false),
+            ("NOTES", "morning", "evening", false),
+        ] {
+            for time in times {
+                let same = same_by_one_operator(&row(time, name, a), &row(time, name, b));
+                let measured = time == times[2];
+                assert_eq!(same, measured && !always, "{name} at {time:?}");
+                let one = row(time, name, a);
+                assert!(
+                    same_by_one_operator(&one, &one),
+                    "{name} at {time:?}, one row"
+                );
+            }
         }
     }
 }

@@ -133,10 +133,10 @@ describe('the basis line', () => {
       "From your grid EN52 to their grid FN31, the callbook's address for W1AW, the home call. They may be elsewhere.",
     )
     expect(basisLine(view({ call: 'EA8/DL1ABC', basis: { kind: 'entity', base: 'DL1ABC' } }))).toBe(
-      "Worked out from the centre of Canary Islands. Rough. The callbook has only DL1ABC's home address, in another country, so it is not used.",
+      "Worked out from the center of Canary Islands. Rough. The callbook has only DL1ABC's home address, in another country, so it is not used.",
     )
     const centre = basisLine(view({ basis: { kind: 'entity' } }))
-    expect(centre).toBe('Worked out from the centre of Canary Islands. Rough.')
+    expect(centre).toBe('Worked out from the center of Canary Islands. Rough.')
     for (const from of ['typed', 'logForm', 'heard', 'callbook', 'logged'] as const)
       expect(basisLine(view({ basis: { kind: 'grid', from, grid: 'IL18' } }))).not.toMatch(/Rough/)
   })
@@ -170,13 +170,13 @@ describe('the answer', () => {
       'today 22:00–23:00 UTC · 17:00–18:00 local',
       'tomorrow 05:00–07:00 UTC · 00:00–02:00 local',
     ])
-    expect(rows[1].tags).toEqual(['greyline', 'long path', 'Kp 5 forecast'])
+    expect(rows[1].tags).toEqual(['grayline', 'long path', 'Kp 5 forecast'])
     expect(windowRows(view(), NOW, 1)).toHaveLength(1)
   })
 
   it('blames the licence, not the path, when the licence has no transmit band in the mode', () => {
     expect(noWindowLine(view({ answer: answer({ windows: [], now: { kind: 'notNow', allDay: false }, noTxBand: true, mode: 'SSB' }) }))).toBe(
-      'Your licence has no band to transmit SSB on, so there is nothing to suggest.',
+      'Your license has no band to transmit SSB on, so there is nothing to suggest.',
     )
   })
 

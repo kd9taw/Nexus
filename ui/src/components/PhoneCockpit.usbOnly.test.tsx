@@ -183,6 +183,16 @@ describe('the lock names the rule when the mode is the whole reason', () => {
     expect(pushToast).toHaveBeenCalledWith(FREQUENCY_TOAST, 'info', 3500)
   })
 
+  it('a lock that is the other receiver’s dial names that dial, on the button and in the toast', () => {
+    renderPhone({ txAllowed: false, txOtherDial: { receiver: 'main', mhz: 14.2 } })
+    const why =
+      'TX locked — the radio may transmit on MAIN, 14.2000 MHz, and that is outside your license privileges.'
+    expect(ptt().getAttribute('title')).toBe(why)
+    fireEvent.keyDown(window, { code: 'Space' })
+    expect(pushToast).toHaveBeenCalledWith(why, 'info', 3500)
+    expect(setPtt).not.toHaveBeenCalledWith(true)
+  })
+
   it("the connection's own refusal still comes first", () => {
     const why = 'This connection is receive and control only.'
     renderPhone({ txAllowed: false, txRefusal: why, phoneUsbOnly: true, phoneModeRefused: true })

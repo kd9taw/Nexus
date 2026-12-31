@@ -17,14 +17,17 @@
 // the row sweep's CONTROL: the old 22 px row buttons put back, which the probe must see fail the
 // target size, `?control=padded` is the row height's: the row's padding put back round the buttons'
 // cell, which the probe must see make the row taller than its targets, and `?control=blind` is the blind-tap check's: a row button hidden the way the old
-// rows hid theirs (opacity 0, still clickable), which the probe must see reported. `?text=larger` (or
+// rows hid theirs (opacity 0, still clickable), which the probe must see reported. `?control=clickasks` is the
+// click check's: a row that sends a delete when it is clicked, which the probe must name. `?text=larger` (or
 // `large`) is the Text size setting, applied as the app applies it (`data-text-size` on <html>), and
 // `?control=widecard` is the dock sweep's CONTROL: the sheet's card least width put out of step with the
 // dock decision (22.5rem against its 18), which the probe must see squeeze the table beside the card.
+// `?control=loosehead` is the docked card's ✕ check's CONTROL: its head let scroll away with the card.
 // `?lang=de` draws the page in that language, its catalog installed as main.tsx installs it (the export
 // tray's fit is checked in every language), `?control=narrowkind` is the export tray's CONTROL: the
 // ADIF-for picker squeezed narrower than its options, which the probe must see cut them, and
-// `?control=narrowcall` does the same to both pickers of your own call (the export's and the filter's).
+// `?control=narrowcall` does the same to both pickers of your own call (the export's and the filter's);
+// `?control=narrowlists` does it to the Band and Mode lists of Log QSO.
 import '../styles.css'
 import '../cockpit-panes.css'
 import { createRoot } from 'react-dom/client'
@@ -54,6 +57,11 @@ if (lang && lang in CATALOGS) {
   installCatalog(lang, CATALOGS[lang as keyof typeof CATALOGS])
   setLocale(lang)
 }
+if (params.get('control') === 'narrowlists') {
+  const s = document.createElement('style')
+  s.textContent = '.logbook-field select { max-width: 3em !important; }'
+  document.head.appendChild(s)
+}
 if (params.get('control') === 'narrowkind') {
   const s = document.createElement('style')
   s.textContent = 'select:has(option[value="otherLogger"]) { max-width: 4em !important; }'
@@ -70,6 +78,11 @@ document.documentElement.setAttribute('data-text-size', params.get('text') || 'n
 if (params.get('control') === 'widecard') {
   const s = document.createElement('style')
   s.textContent = '.log-dock { min-width: 22.5rem !important; flex-basis: 22.5rem !important; }'
+  document.head.appendChild(s)
+}
+if (params.get('control') === 'loosehead') {
+  const s = document.createElement('style')
+  s.textContent = '.log-dock-top { position: static !important; }'
   document.head.appendChild(s)
 }
 if (params.get('control') === 'cap') {
@@ -145,6 +158,11 @@ window.__TAURI_INTERNALS__ = {
     refused.add(cmd)
     return Promise.reject(new Error(`${cmd} is not answered in the Logbook probe`))
   },
+}
+if (params.get('control') === 'clickasks') {
+  document.addEventListener('click', (e) => {
+    if ((e.target as Element).closest('.logbook-row:not(.head)')) calls.push('delete_qso')
+  })
 }
 const probe = window as unknown as { __refused: () => string[]; __calls: () => string[]; __saved: (LogColumnsSaved | null)[] }
 probe.__refused = () => [...refused]

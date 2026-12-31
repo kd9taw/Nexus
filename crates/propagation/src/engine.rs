@@ -10,7 +10,8 @@ use crate::dxped::{DxpedDashboard, DxpeditionPlan, DxpeditionTracker, NeedsSet, 
 use crate::geo::compass_octant;
 use crate::model::{Band, Confidence, PathSpot, PropMode, SpaceWx};
 use crate::opening::{
-    detect as detect_opening_signals, BandFeatures, OpeningConfig, OpeningTracker,
+    detect as detect_opening_signals, BandFeatures, Feeds, Listening, OpeningConfig,
+    OpeningTracker, Standing,
 };
 
 /// The bands the opening detector evaluates: the F2-prone upper HF, VHF, and the UHF
@@ -37,6 +38,16 @@ pub struct OpeningView {
     pub octant: String,
     pub bearing_deg: f32,
     pub max_km: f32,
+    /// The distance within which 8 of 10 of the stations behind the opening are: how far the maps
+    /// draw it. Nothing else reads it.
+    pub typical_km: f32,
+    /// When the band rose above its usual (Unix seconds): with the band, the opening's own name,
+    /// by which a window knows what it has announced. `None` for a band listed as open without
+    /// that being known (its usual is not known, or it was open before Nexus started).
+    pub opened_utc: Option<i64>,
+    /// What can be said of a band that is only listed as open, or that has gone quiet; `None` for an
+    /// opening its stations carry now. Every screen that shows the band as open says it.
+    pub standing: Option<Standing>,
     /// Legacy 0..1 opening-strength score consumed by the map LUT (MapView).
     /// Currently equals `confidence_score`; kept distinct so the map render path
     /// is unaffected if the two are given separate meanings later.
@@ -53,7 +64,8 @@ pub struct OpeningView {
     /// Seconds since this opening's onset (0 until the stateful tracker stamps it
     /// in the command layer; the engine is rebuilt per call and can't persist it).
     pub onset_secs: i64,
-    /// Just opened this poll (tracker-stamped; false at the engine layer).
+    /// Opened within the last ten minutes (tracker-stamped; false at the engine layer). Every
+    /// reader is told; one that alerts remembers the band and `opened_utc` it has announced.
     pub is_new: bool,
     /// Extra guidance, e.g. the 6m→2m escalator hint.
     pub note: String,
@@ -302,6 +314,9 @@ fn project_opening(
         octant: compass_octant(f.bearing_mean_deg).to_string(),
         bearing_deg: f.bearing_mean_deg as f32,
         max_km: f.max_km as f32,
+        typical_km: f.typical_km as f32,
+        opened_utc: None,
+        standing: None,
         probability: confidence,
         stations,
         confidence: confidence_word(confidence).label().to_string(),
@@ -318,7 +333,9 @@ fn project_opening(
 /// onset stamping). Returns the UI views for currently-OPEN bands with
 /// `onset_secs`/`is_new` filled. Run this from the command layer once per poll
 /// (even on a cache hit) against a wide live-spot window so onset/alerting
-/// advances at the poll cadence, not the snapshot cache TTL.
+/// advances at the poll cadence, not the snapshot cache TTL. `connected` says which feeds
+/// are up, `listening` what the operator's receiver decodes now (`None` when nothing).
+#[allow(clippy::too_many_arguments)]
 pub fn detect_openings_tracked(
     me_call: &str,
     me_grid: &str,
@@ -327,24 +344,33 @@ pub fn detect_openings_tracked(
     wx: &SpaceWx,
     tracker: &mut OpeningTracker,
     regional_scope: bool,
+    connected: Feeds,
+    listening: Option<Listening>,
 ) -> Vec<OpeningView> {
     let cfg = OpeningConfig {
         regional_scope,
         ..OpeningConfig::default()
     };
     let signals = detect_opening_signals(spots, me_call, me_grid, now, wx, &cfg, &OPENING_BANDS);
+    let signals = tracker.judge(now, spots, me_call, connected, listening, signals, wx, &cfg);
     tracker
         .update(now, &signals)
         .into_iter()
         .map(|e| {
-            project_opening(
+            let mut view = project_opening(
                 e.band,
                 &e.features,
                 e.mode,
                 e.confidence,
                 e.onset_secs,
                 e.is_new,
-            )
+            );
+            view.opened_utc = e.opened_utc;
+            view.standing = e.standing;
+            if let Some(s) = e.standing {
+                view.note = s.words().to_string();
+            }
+            view
         })
         .collect()
 }

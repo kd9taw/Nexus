@@ -4,12 +4,13 @@
 // forgotten on leaving the tab. Unsaved text, a running test or scan, timers and the form itself live in
 // SettingsPanel and come in as props.
 import type { Settings } from '../types'
+import { SettingsSection } from './SettingsSection'
 import { t } from '../i18n'
-import { T } from '../i18n/T'
 import type { FieldKey } from './settingsPanelShared'
 // The SSTV default-mode picker's rows. A pure module — importing them from SstvView would drag
 // the cockpit's canvas/waterfall/api surface into every SettingsPanel test's `../api` mock.
 import { FSK_ID_SECONDS_LABEL, SSTV_TX_MODES, TX_MODE_GROUPS } from '../sstvModes'
+import { Help, SettingsField } from './SettingsHelp'
 
 /**
  * The FCC rule the SSTV callsign burn-in satisfies. A citation is an address into a legal
@@ -65,11 +66,11 @@ export function SettingsSstvTab({
           {/* ---- SSTV — what the SSTV screen starts on, and the ISS pass auto-arm. The ISS
                switch used to live in Rig & CAT, where nothing about it is a rig model, port,
                baud, framing or keying; it is here now, beside the rest of SSTV. ---- */}
-          <fieldset className="settings-section" id="settings-sstv" {...fold('sstv')} {...cards('sstv')}>
+          <SettingsSection id="sstv" {...fold('sstv')} {...cards('sstv')}>
             <legend>{t('settings.sstv.legend')}</legend>
             <div className="settings-featgroup">
               <span className="settings-featgroup-title">{t('settings.sstv.receiving.title')}</span>
-              <div className="settings-field">
+              <SettingsField as="div">
                 <label className="settings-toggle">
                   <span className="settings-label">{t('settings.sstv.rxAutoArm.label')}</span>
                   <button disabled={locked('sstvRxAutoArm')}
@@ -83,9 +84,9 @@ export function SettingsSstvTab({
                     <span className="toggle-knob" />
                   </button>
                 </label>
-                <span className="settings-hint">{t('settings.sstv.rxAutoArm.hint')}</span>
-              </div>
-              <div className="settings-field">
+                <Help k="settings.sstv.rxAutoArm.hint" />
+              </SettingsField>
+              <SettingsField as="div">
                 <label className="settings-toggle">
                   <span className="settings-label">{t('settings.sstv.tuneOnOpen.label')}</span>
                   <button disabled={locked('sstvTuneOnOpen')}
@@ -98,9 +99,9 @@ export function SettingsSstvTab({
                     <span className="toggle-knob" />
                   </button>
                 </label>
-                <span className="settings-hint">{t('settings.sstv.tuneOnOpen.hint', { freq: SSTV_20M_MHZ.toFixed(3), band: SSTV_20M_BAND })}</span>
-              </div>
-              <div className="settings-field">
+                <Help k="settings.sstv.tuneOnOpen.hint" vals={{ freq: SSTV_20M_MHZ.toFixed(3), band: SSTV_20M_BAND }} />
+              </SettingsField>
+              <SettingsField as="div">
                 <label className="settings-toggle">
                   <span className="settings-label">{t('settings.sstv.issAutoArm.label')}</span>
                   <button
@@ -115,16 +116,14 @@ export function SettingsSstvTab({
                 </label>
                 {/* The ISS downlink is a dial reading, so it is interpolated as a value and
                     never written inside the sentence (the invariant-token rule). */}
-                <span className="settings-hint">
-                  {t('settings.sstv.issAutoArm.hint', { freq: ISS_SSTV_MHZ.toFixed(3) })}
-                </span>
-              </div>
+                <Help k="settings.sstv.issAutoArm.hint" vals={{ freq: ISS_SSTV_MHZ.toFixed(3) }} />
+              </SettingsField>
             </div>
             <div className="settings-featgroup">
               <span className="settings-featgroup-title">
                 {t('settings.sstv.transmitting.title')}
               </span>
-              <label className="settings-field">
+              <SettingsField>
                 <span className="settings-label">{t('settings.sstv.txMode.label')}</span>
                 <select
                   className="settings-input"
@@ -142,10 +141,8 @@ export function SettingsSstvTab({
                     </optgroup>
                   ))}
                 </select>
-                <span className="settings-hint">
-                  <T k="settings.sstv.txMode.hint" tags={{ b: <strong /> }} />
-                </span>
-              </label>
+                <Help k="settings.sstv.txMode.hint" tags={{ b: <strong /> }} />
+              </SettingsField>
               <label className="settings-field">
                 <span className="settings-label">{t('settings.sstv.txPower.label')}</span>
                 <span className="settings-input-row">
@@ -194,7 +191,7 @@ export function SettingsSstvTab({
             <p className="settings-note">
               {t('settings.sstv.callsignNote', { rule: SSTV_ID_RULE })}
             </p>
-          </fieldset>
+          </SettingsSection>
     </>
   )
 }

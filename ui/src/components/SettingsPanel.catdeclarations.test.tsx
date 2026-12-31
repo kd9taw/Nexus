@@ -15,6 +15,7 @@
 // a pin. The hint has to say so; the tests below pin that it does.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import type { RadioStatus } from '../types'
@@ -137,11 +138,8 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-function clickSave() {
-  const save = screen
-    .getAllByRole('button', { name: 'Save' })
-    .find((b) => (b as HTMLButtonElement).type === 'submit')!
-  fireEvent.click(save)
+async function clickSave() {
+  await saveAll()
 }
 
 /** The saved payload — these are all STATION-WIDE fields, so they ride `setSettings`. */
@@ -152,12 +150,12 @@ async function savedPayload(): Promise<Record<string, unknown>> {
 }
 
 describe('Tune power — the fixed low level a tune-up keys at', () => {
-  it('is reachable on the Digital tab and saves as a percent', async () => {
+  it('is reachable on Power and safety and saves as a percent', async () => {
     renderPanel()
-    fireEvent.click(await screen.findByRole('tab', { name: 'FT8 / FT4' }))
+    fireEvent.click(await screen.findByRole('tab', { name: 'Power and safety' }))
     const input = await screen.findByLabelText(/Tune power/i)
     fireEvent.change(input, { target: { value: '10' } })
-    clickSave()
+    await clickSave()
     expect((await savedPayload()).tunePowerPct).toBe(10)
   })
 
@@ -166,11 +164,13 @@ describe('Tune power — the fixed low level a tune-up keys at', () => {
     // because leaving a rig at 10 W for the rest of a session is worse than the bug it fixes.
     // A generic numeric coercion would have saved 0 here, which reads as "tune at zero power".
     renderPanel()
-    fireEvent.click(await screen.findByRole('tab', { name: 'FT8 / FT4' }))
+    fireEvent.click(await screen.findByRole('tab', { name: 'Power and safety' }))
     const input = await screen.findByLabelText(/Tune power/i)
     fireEvent.change(input, { target: { value: '10' } })
+    await clickSave()
+    expect((await savedPayload()).tunePowerPct).toBe(10)
     fireEvent.change(input, { target: { value: '' } })
-    clickSave()
+    await clickSave()
     expect((await savedPayload()).tunePowerPct).toBeNull()
   })
 
@@ -179,7 +179,7 @@ describe('Tune power — the fixed low level a tune-up keys at', () => {
     // 50%" while running 25% would key at 25% and think the setting was broken — or worse,
     // set it high believing it raises power for a tune.
     renderPanel()
-    fireEvent.click(await screen.findByRole('tab', { name: 'FT8 / FT4' }))
+    fireEvent.click(await screen.findByRole('tab', { name: 'Power and safety' }))
     const field = (await screen.findByLabelText(/Tune power/i)).closest('.settings-field')!
     expect(field.textContent).toMatch(/lower|never raise|only.*down/i)
   })
@@ -190,7 +190,7 @@ describe('Tune power — the fixed low level a tune-up keys at', () => {
     // the radio's value. The control: a station without it reads as it always did.
     const flex = "With the Flex native client, Tune is the radio's own carrier at the tune power set in SmartSDR"
     const row = async () => {
-      fireEvent.click(await screen.findByRole('tab', { name: 'FT8 / FT4' }))
+      fireEvent.click(await screen.findByRole('tab', { name: 'Power and safety' }))
       return (await screen.findByLabelText(/Tune power/i)).closest('.settings-field')!.textContent
     }
     renderPanel({ flexTune: { powerPct: 10, txTimeoutMs: 0 } } as RadioStatus)
@@ -212,7 +212,7 @@ describe('the two CAT declarations (#145 — a rig that keys at launch)', () => 
     // They live in the Advanced disclosure, which is collapsed by default — correct for an
     // opt-in declaration that replaces an inference.
     // The disclosure's own toggle (collapsed), not its row in the section list.
-    const adv = await screen.findByRole('button', { name: /Advanced/i, expanded: false })
+    const adv = await screen.findByRole('button', { name: /^Advanced/i, expanded: false })
     fireEvent.click(adv)
   }
 
@@ -251,7 +251,7 @@ describe('the two CAT declarations (#145 — a rig that keys at launch)', () => 
     fireEvent.change(await screen.findByLabelText(/Keying line at startup/i), {
       target: { value: 'low' },
     })
-    clickSave()
+    await clickSave()
     const payload = await savedPayload()
     expect(payload.catSerialHandshake).toBe('none')
     expect(payload.catPttLineState).toBe('low')

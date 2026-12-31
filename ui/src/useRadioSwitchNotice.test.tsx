@@ -54,7 +54,7 @@ describe('the radio switch notice', () => {
     expect(selectRadio).toHaveBeenCalledWith(0)
     expect(n.secondaryLabel).toBe('Why?')
     n.secondaryAction?.()
-    expect(openSettingsAt).toHaveBeenCalledWith('radios')
+    expect(openSettingsAt).toHaveBeenCalledWith('radio-routing')
   })
 
   it('a switch refused because another Nexus window runs the radio is said, whatever the policy, with no Undo', () => {

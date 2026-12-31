@@ -55,7 +55,7 @@ describe('the FT8 decoder step-down notice', () => {
     const next = mount()
     next(step(3, 'easy', null))
     expect(toasts[0].message).toBe(
-      'FT8 decoding took 2900 ms on Easy, past the 2100 ms limit for an on-time reply. A late decode may change your message partway through your transmission, or its reply may go out one turn later. Easy is the lightest JTDX-style preset; the Standard decoder (Settings ▸ FT8 / FT4) is lighter still.',
+      'FT8 decoding took 2900 ms on Easy, past the 2100 ms limit for an on-time reply. A late decode may change your message partway through your transmission, or its reply may go out one turn later. Easy is the lightest JTDX-style preset; the Standard decoder (Settings ▸ FT8 and FT4) is lighter still.',
     )
   })
 
@@ -63,7 +63,7 @@ describe('the FT8 decoder step-down notice', () => {
     const next = mount()
     next(step(4, 'ludicrous', null))
     expect(toasts.map((t) => t.message)).toEqual([
-      'FT8 decoding took 2900 ms on Ludicrous, past the 2100 ms limit for an on-time reply. A late decode may change your message partway through your transmission, or its reply may go out one turn later. Ludicrous keeps running; a lighter preset (Settings ▸ FT8 / FT4) decodes faster.',
+      'FT8 decoding took 2900 ms on Ludicrous, past the 2100 ms limit for an on-time reply. A late decode may change your message partway through your transmission, or its reply may go out one turn later. Ludicrous keeps running; a lighter preset (Settings ▸ FT8 and FT4) decodes faster.',
     ])
   })
 

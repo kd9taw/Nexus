@@ -97,7 +97,8 @@ export function shardJobs(shard: number): Job[] {
  * `<grid>`, a clock time `<time>`, a date `<date>`, a decimal or a number with a unit (a frequency, a
  * level, a distance, a bearing) `<n>`, a count in brackets `(<n>)` and a signed number (a report, an
  * SNR) `-<n>`. Other digits stay: they are part of the control's own words (FT8, Tx1, F6, 20m, Alt+1,
- * CQ+73). Two controls that differ only by their data
+ * CQ+73). The commit in the link to this build's source code (About Nexus) reads `<commit>`: it is another one in
+ * every commit. Two controls that differ only by their data
  * (Tune up 100 Hz, Tune up 1000 Hz) become one entry with a count of two. Callsigns come from the
  * fixtures' own list rather than a pattern, because a pattern also takes an F-key caption (F1CQ).
  *
@@ -110,6 +111,7 @@ export function shardJobs(shard: number): Job[] {
 export function normalise(s: string): string {
   if (OWN_NUMBER_LABEL.test(s)) return s
   return s
+    .replace(/(?<=github\.com\/kd9taw\/Nexus\/tree\/)\S+/, '<commit>')
     .replace(CALL_RE, '<call>')
     .replace(/\b[A-R]{2}\d{2}(?:[A-Xa-x]{2}(?:\d{2})?)?\b/g, '<grid>')
     .replace(/\b\d{4}-\d{2}-\d{2}\b/g, '<date>')

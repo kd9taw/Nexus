@@ -12,7 +12,7 @@ import { render, cleanup, act, fireEvent, waitFor } from '@testing-library/react
 import { Js8Cockpit, type Js8ListSettings } from './Js8Cockpit'
 import { JS8_VIEW_KEY, JS8_LISTS_KEY, js8RunStart } from '../features/js8View'
 import type { AppSnapshot, Js8ActivityRow, Js8State } from '../types'
-import type { PanelLayoutApi, Js8PanelId } from '../features/panelState'
+import { JS8_PANELS, usePanelLayout, type PanelLayoutApi, type Js8PanelId } from '../features/panelState'
 
 const T0 = Date.now() - 30_000
 const P = 15_000
@@ -99,7 +99,8 @@ vi.mock('../toast', () => ({
 }))
 vi.mock('../confirm', () => ({ confirmDialog: vi.fn(async () => true) }))
 vi.mock('../alerts', () => ({ beep: vi.fn(), doubleBeep: vi.fn() }))
-vi.mock('./CockpitHeader', () => ({
+vi.mock('./CockpitHeader', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   CockpitHeader: (p: { modeIndicator?: ReactNode }) => <header className="cockpit-header">{p.modeIndicator}</header>,
 }))
 /** The waterfall's props at its latest render. */
@@ -359,10 +360,10 @@ describe('Band activity is JS8Call’s', () => {
     await renderCockpit()
     const names = (await menuEntries(stationRow('W0IND').querySelector('.js8-row-menu')!)).map(([n, off]) => (off ? `(${n})` : n))
     // Best times leads every call menu (BestTimesCard); JS8Call's own entries follow in its order.
-    expect(names.slice(0, 4)).toEqual(['Best times', 'Jump to 1503 Hz', 'Centre filter at 1503 Hz', 'Jump to Fast speed'])
+    expect(names.slice(0, 4)).toEqual(['Best times', 'Jump to 1503 Hz', 'Center filter at 1503 Hz', 'Jump to Fast speed'])
     cleanup()
     await renderCockpit()
-    await pick(document.querySelectorAll('[data-pane="offsets"] .js8-offset-row')[1].querySelector('.js8-row-menu')!, 'Centre filter at 900 Hz')
+    await pick(document.querySelectorAll('[data-pane="offsets"] .js8-offset-row')[1].querySelector('.js8-row-menu')!, 'Center filter at 900 Hz')
     await waitFor(() => expect(api.js8SetFilter).toHaveBeenCalledWith({ enabled: true, centerHz: 900, widthHz: 500 }))
     cleanup()
     state.current = { ...js8Fixture(), controls: { filter: { ...filter, enabled: false }, qsyCenterHz: 1500, hop: null } }
@@ -721,6 +722,106 @@ describe('the Inbox is JS8Call’s message panel', () => {
     await renderCockpit({ panels: fakePanels(['inbox']) })
     await pick(stationRow('W0IND').querySelector('.js8-row-menu')!, 'Show message inbox')
     expect(panelCalls).toContainEqual(['inbox', 'docked'])
+  })
+
+  // In the board frame closing a pane makes a board of the operator's own, which this window's record says nothing about.
+  it('in the board frame too, once the Inbox was closed with its ✕', async () => {
+    function Framed() {
+      return <Js8Cockpit snap={snap} panels={usePanelLayout(JS8_PANELS)} lists={lists()} framed />
+    }
+    render(<Framed />)
+    await poll()
+    const inbox = () => document.querySelector('[data-pane="inbox"]')
+    fireEvent.click(inbox()!.querySelector('button[aria-label^="Hide"]')!)
+    await poll()
+    expect(inbox(), 'the Inbox did not close: the case is vacuous').toBeNull()
+    await pick(stationRow('W0IND').querySelector('.js8-row-menu')!, 'Show message inbox')
+    expect(inbox()).not.toBeNull()
+    expect((inbox()!.querySelector('.js8-inbox-filter select') as HTMLSelectElement).value).toBe('W0IND')
+  })
+
+  // On a window under 1100 px the factory board holds the Inbox as a tab beside Stations, and so may a board of the
+  // operator's own at any width: the operator's click turns to it, and nothing else does.
+  describe('where the Inbox is a tab behind another', () => {
+    const width = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth')
+    beforeEach(() => {
+      Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 1024 })
+      document.documentElement.setAttribute('data-viewport', 'sm')
+    })
+    afterEach(() => {
+      document.documentElement.removeAttribute('data-viewport')
+      if (width) Object.defineProperty(HTMLElement.prototype, 'clientWidth', width)
+      else delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth
+    })
+    function Framed({ ask = null }: { ask?: { call: string; seq: number } | null }) {
+      return <Js8Cockpit snap={snap} panels={usePanelLayout(JS8_PANELS)} lists={lists()} onSetTxEnabled={() => {}} inboxRequest={ask} framed />
+    }
+    const inbox = () => document.querySelector('[data-pane="inbox"]')
+    const front = () => [...document.querySelectorAll('[role="tab"][aria-selected="true"]')].map((el) => el.textContent)
+    const station = () => (inbox()!.querySelector('.js8-inbox-filter select') as HTMLSelectElement).value
+    const strip = () => [...document.querySelectorAll('.cockpit-txstrip button')].filter((b) => /^(stop tx|tune|tx on|tx off)$/i.test(b.textContent!.trim()))
+
+    it('"Show message inbox" turns to it; a message being typed and the transmit strip stay as they are', async () => {
+      render(<Framed />)
+      await poll()
+      expect(front()).toEqual(['Stations'])
+      const text = document.querySelector<HTMLInputElement>('.js8-compose')!
+      fireEvent.change(text, { target: { value: 'QRV TONIGHT' } })
+      const before = strip()
+      expect(before.length).toBeGreaterThanOrEqual(2)
+      await pick(stationRow('W0IND').querySelector('.js8-row-menu')!, 'Show message inbox')
+      expect(front()).toEqual(['Inbox'])
+      expect(inbox()!.closest('[hidden]')).toBeNull()
+      expect(station()).toBe('W0IND')
+      expect(document.querySelector('.js8-compose')).toBe(text)
+      expect(text.value).toBe('QRV TONIGHT')
+      expect(strip()).toEqual(before)
+    })
+
+    it('and again for the same station, once the operator has turned back', async () => {
+      render(<Framed />)
+      await poll()
+      for (let i = 0; i < 2; i++) {
+        await pick(stationRow('W0IND').querySelector('.js8-row-menu')!, 'Show message inbox')
+        expect(front()).toEqual(['Inbox'])
+        fireEvent.click([...document.querySelectorAll('[role="tab"]')].find((el) => el.textContent === 'Stations')!)
+        expect(front()).toEqual(['Stations'])
+      }
+    })
+
+    it('a closed Inbox comes back in front, not behind the tab beside it', async () => {
+      render(<Framed />)
+      await poll()
+      fireEvent.click(inbox()!.querySelector('button[aria-label^="Hide"]')!)
+      await poll()
+      expect(inbox(), 'the Inbox did not close: the case is vacuous').toBeNull()
+      await pick(stationRow('W0IND').querySelector('.js8-row-menu')!, 'Show message inbox')
+      expect(inbox()).not.toBeNull()
+      expect(front()).toEqual(['Inbox'])
+    })
+
+    it('a new message’s Show turns to it; the message coming in, and the list read again after it, do not', async () => {
+      const r = render(<Framed />)
+      await poll()
+      const f = js8Fixture()
+      state.current = { ...f, inbox: [...f.inbox, { id: 3, from: 'K1HB', to: 'KD9TAW', text: 'HI', path: ['K1HB'], state: 'unread' as const, atMs: T0, freqHz: 600, snrDb: -12 }] }
+      await poll()
+      expect(inbox()!.textContent, 'the message did not come: the case is vacuous').toContain('K1HB')
+      expect(front()).toEqual(['Stations'])
+      r.rerender(<Framed ask={{ call: 'K1HB', seq: 1 }} />)
+      await poll()
+      expect(front()).toEqual(['Inbox'])
+      expect(station()).toBe('K1HB')
+      fireEvent.click([...document.querySelectorAll('[role="tab"]')].find((el) => el.textContent === 'Stations')!)
+      state.current = { ...f }
+      await poll()
+      expect(front()).toEqual(['Stations'])
+      // Another station's ask shows that station's messages.
+      r.rerender(<Framed ask={{ call: 'W0IND', seq: 2 }} />)
+      await poll()
+      expect(front()).toEqual(['Inbox'])
+      expect(station()).toBe('W0IND')
+    })
   })
 })
 

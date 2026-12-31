@@ -115,7 +115,7 @@ function backend(secs: number) {
 const openServices = async () => {
   mockSettings()
   renderPanel()
-  fireEvent.click(await screen.findByRole('tab', { name: 'Services' }))
+  fireEvent.click(await screen.findByRole('tab', { name: 'Nexus itself' }))
 }
 
 describe('Record CAT traffic', () => {

@@ -1215,7 +1215,23 @@ impl Client {
         let ptt_refusal = radio
             .and_then(|radio| radio.get("pttRefusal"))
             .and_then(|refusal| refusal.as_str())
-            .map(str::to_string);
+            // The station's "outside the licence" with the VFO or split asked for not confirmed, on
+            // a memory channel, with a satellite picked that only sends or without the satellite's
+            // uplink, which its snapshot says beside.
+            .map(|refusal| {
+                let said = |lock: &str| radio.is_some_and(|r| r[lock] == true);
+                match refusal {
+                    "outsideLicence" if said("txSatReceiveOnly") => "satReceiveOnly",
+                    "outsideLicence" if said("txVfoBUnconfirmed") => "vfoB",
+                    "outsideLicence" if said("txVfoAUnconfirmed") => "vfoA",
+                    "outsideLicence" if said("txSplitUnconfirmed") => "splitBehindA",
+                    "outsideLicence" if said("txLockedOnMemory") => "onMemory",
+                    "outsideLicence" if said("txSatUplinkRefused") => "satUplinkRefused",
+                    "outsideLicence" if said("txSatUplinkMissing") => "satUplink",
+                    other => other,
+                }
+                .to_string()
+            });
         // The hold beside it, the same way (`radio.txHold`); one the banner cannot read is none.
         let tx_hold = radio
             .and_then(|radio| radio.get("txHold"))
@@ -2867,8 +2883,10 @@ pub(crate) fn run(station: String, typed: Option<Typed>) {
         .manage(crate::BetaUpdateState::default())
         .manage(crate::street_map::StreetMapState::default())
         .manage(crate::remote_window::LanOrigin::default())
+        .manage(crate::ask_before_close::Unsaved::default())
         .invoke_handler(move |invoke| routed.handle(invoke, &*local))
         .setup(move |app| {
+            crate::hold_window_count(app.handle());
             if let Ok(dir) = app.path().resource_dir() {
                 let _ = crate::RESOURCE_DIR.set(dir);
             }
@@ -2931,6 +2949,7 @@ pub(crate) fn run(station: String, typed: Option<Typed>) {
                 }
                 // Closing the main window ends the app, and its pop-outs with it.
                 if window.label() == "main" {
+                    crate::ask_before_close::let_all_go(app);
                     for (label, w) in app.webview_windows() {
                         if label != "main" {
                             crate::capture_bandmap_window(&w);

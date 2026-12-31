@@ -209,6 +209,9 @@ column and `ui/src/i18n/it.ts` is built from it. Refresh the kit only with
 `verify-it.py` holds a short, commented `DNT_OVERRIDES` list (DATA in NESSUN DATO LIVE, QSOs → QSO)
 where Italian usage overrules the do_not_translate column.
 
+**This CSV is behind the shipped `ui/src/i18n/it.ts`: do not rebuild the language from it until it has
+been brought up to date.**
+
 **The kit is built, never edited.** `python3 translations/it/make-kit.py` (Python 3 and Node 22.6
 or later) writes `nexus-it-translation.csv` fresh from `ui/src/i18n/en.ts` and the splash page,
 rewrites the pin block in `verify-it.py`, and fills the counts in this README and the glossary.
@@ -219,7 +222,9 @@ return, no string change needs an Italian row, and a stale CSV in the tree is ha
 `make-kit.py --check` writes nothing and exits 1 when the kit is stale; it is deliberately **not** a
 CI gate, because that would make every string change an Italian chore again.
 
-**When the file comes back:**
+**When the file comes back:** if it went out before 29 December 2026, first run
+`python3 translations/respell-english.py their-file.csv`. The English is spelled the American way
+since then, and step 1 would otherwise empty about 200 good rows for a "colour" beside them.
 
 1. Rebuild with their work carried across:
    `python3 translations/it/make-kit.py --carry their-file.csv`. A filled cell is kept where its key

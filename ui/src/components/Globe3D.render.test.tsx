@@ -45,6 +45,7 @@ vi.mock('react-globe.gl', async () => {
       return () => s
     })(),
     postProcessingComposer: () => ({ addPass() {}, passes: [] }),
+    camera: () => ({ near: 0.05, updateProjectionMatrix: () => {} }),
     controls: () => controls,
     // What globeWebgl.tsx hands back when the globe goes (globeWebgl.test.tsx tests that part).
     renderer: () => renderer,
@@ -144,7 +145,9 @@ vi.mock('react-globe.gl', async () => {
   return { default: Globe, __fake: fake, __htmlLayer: htmlLayer, __ringLayer: ringLayer }
 })
 
-import Globe3D from './Globe3D'
+import * as globeGl from 'react-globe.gl'
+import Globe3D, { globeNear } from './Globe3D'
+import * as THREE from 'three'
 import { getSatTrackStatus } from '../api'
 import * as ReactGlobe from 'react-globe.gl'
 
@@ -671,16 +674,9 @@ describe('Globe3D keeps the QTH ping ring across a snapshot', () => {
 //    and the borders (features/globeBasemap.ts), built once per scale and theme, so no paths
 //    accessor is passed to globe.gl at all.
 describe('Globe3D hands globe.gl the same layer accessors across a snapshot', () => {
-  // Every accessor prop whose layer declares it `triggerUpdate: true` (the default). `ringColor`
-  // and its four siblings are deliberately absent: the rings layer declares them
-  // `triggerUpdate: false`, so pinning them would assert a reference the layer never reads back.
-  const ACCESSORS = [
-    'polygonGeoJsonGeometry',
-    'polygonCapColor',
-    'polygonSideColor',
-    'polygonStrokeColor',
-    'polygonAltitude',
-  ] as const
+  // Every function handed over, but two: the rings layer declares `ringColor` `triggerUpdate: false`, so pinning it
+  // would assert a reference the layer never reads back, and `onGlobeReady` is called once.
+  const accessorsOf = (p: Record<string, unknown>) => Object.keys(p).filter((k) => typeof p[k] === 'function' && k !== 'ringColor' && k !== 'onGlobeReady')
 
   it('five identical polls change none of them', async () => {
     const prop = snapshot([spot('DL1AA', 50, 8, true)])
@@ -689,20 +685,52 @@ describe('Globe3D hands globe.gl the same layer accessors across a snapshot', ()
       r = render(<Globe3D {...props(prop, ROSTER)} />)
     })
     const first = renders[renders.length - 1]
-    for (const k of ACCESSORS) {
-      expect(typeof first[k], `CONTROL: ${k} really is being passed to globe.gl`).toBe('function')
-    }
+    expect(accessorsOf(first), 'CONTROL: there are accessors to hold').toContain('htmlElement')
     for (let i = 0; i < 5; i++) {
       await act(async () => {
         r.rerender(<Globe3D {...props(prop, clone(ROSTER))} />)
       })
     }
     const last = renders[renders.length - 1]
-    for (const k of ACCESSORS) {
+    for (const k of accessorsOf(last)) {
       expect(last[k], `${k} is a new function, so its layer re-digests every object it holds`).toBe(
         first[k],
       )
     }
+  })
+})
+
+// 7. NO OPENING WEDGE HIDES ANOTHER, AND NONE DIPS INTO THE GROUND. An operator saw a big wedge in dark hatched
+//    patches: the library's cap material writes depth, so of two wedges that overlap the one nearer the camera hid the
+//    other, and which one that is changed from triangle to triangle. The pixels are held by the globefills probe in a
+//    real browser; here, the material and the triangles that decide it.
+describe('the opening wedges on the globe', () => {
+  const fakeScene = () => (globeGl as unknown as { __fake: { scene(): THREE.Scene } }).__fake.scene()
+  const opening = (mode: string, bearingDeg: number) => ({ band: '6m', mode, octant: 'S', bearingDeg, maxKm: 12000, typicalKm: 2100, probability: 0.7, stations: 9 })
+
+  it('every fill writes no depth, and the wedges of one colour are one fill', async () => {
+    const prop = { ...snapshot([]), openings: [opening('Unknown', 170), opening('Sporadic-E', 190), opening('Sporadic-E', 215), opening('Meteor scatter', 300)] } as unknown as PropagationSnapshot
+    let r!: ReturnType<typeof render>
+    await act(async () => {
+      r = render(<Globe3D {...props(prop, [])} />)
+    })
+    const fills = () => (fakeScene().children as THREE.Mesh[]).filter((o) => o.name.startsWith('openingFill:'))
+    // The two green ones overlap: one area, so that no strip of it is brighter.
+    expect(fills()).toHaveLength(3)
+    for (const { material } of fills()) {
+      const m = material as THREE.MeshBasicMaterial
+      expect(m.depthWrite, 'a fill that writes depth hides the wedge under it in patches').toBe(false)
+      expect([m.transparent, m.opacity]).toEqual([true, 0.16])
+    }
+    await act(async () => {
+      r.rerender(<Globe3D {...props(snapshot([]), [])} />)
+    })
+    expect(fills(), 'gone with the openings').toEqual([])
+  })
+
+  it('the near plane keeps one depth step under the lowest layer, at every zoom', () => {
+    // The lowest lift off the ground is the coast lines' 0.15 units; the farthest zoom is 100 radii.
+    for (let alt = 0.1; alt < 9900; alt *= 1.3) expect(alt ** 2 / (globeNear(alt) * 2 ** 24), `${alt} units up`).toBeLessThan(0.075)
   })
 })
 

@@ -303,7 +303,19 @@ pub struct TxFrame {
     pub origin: Origin,
     pub first: bool,
     pub last: bool,
+    /// The WHOLE message it belongs to, for the queue and "last sent"; what this frame alone
+    /// carries is [`Self::text`].
     pub display: String,
+}
+
+impl TxFrame {
+    /// What this frame puts on the air, as a receiver decodes it: JS8Call prints and logs each
+    /// frame it sends so (`DecodedText::message`, mainwindow.cpp:3652-3668, :6994-7019).
+    pub fn text(&self) -> String {
+        crate::proto::frame::decode_word(&self.word, self.speed)
+            .map(|(frame, _)| frame.render())
+            .unwrap_or_default()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]

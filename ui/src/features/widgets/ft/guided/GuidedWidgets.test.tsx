@@ -38,14 +38,14 @@ const st = (call: string, o: Partial<Station> = {}): Station =>
   ({ call, grid: 'JO62', snr: -10, lastHeardSlot: 0, heardCount: 2, presence: 'active', worked: false, country: 'Germany', calling: null, cqDir: null, freqHz: 1200, ...o }) as Station
 
 /** FT's slices with these stations, decodes and contact, the operator KD9TAW on 20 m. */
-function slices(stations: Station[], o: { decodes?: DecodeRow[]; qso?: QsoStatus | null; txAllowed?: boolean } = {}): FtSlices {
+function slices(stations: Station[], o: { decodes?: DecodeRow[]; qso?: QsoStatus | null; txAllowed?: boolean; txOtherDial?: NonNullable<FtSlices['radio']>['txOtherDial'] } = {}): FtSlices {
   return {
     ...FULL_FT,
     roster: { ...FULL_FT.roster, stations, slot: 0, workingCall: o.qso?.dxcall ?? null },
     decodes: { ...FULL_FT.decodes, decodes: o.decodes ?? [], myCall: 'KD9TAW' },
     needs: { needByCall: new Map([['NEED1', 'NewEntity']]), needAlertsByCall: new Map() },
     qso: o.qso ?? null,
-    radio: { ...FULL_FT.radio, txEnabled: true, txAllowed: o.txAllowed ?? true },
+    radio: { ...FULL_FT.radio, txEnabled: true, txAllowed: o.txAllowed ?? true, txOtherDial: o.txOtherDial },
   }
 }
 
@@ -121,6 +121,11 @@ describe('Workable', () => {
     const btn = within(rowOf(r, 'PLAIN')).getByRole('button', { name: t('guided.call.aria', { call: 'PLAIN' }) }) as HTMLButtonElement
     expect(btn.disabled).toBe(true)
     expect(btn.title).toBe(t('guided.call.notAllowed'))
+    r.unmount()
+    // …and where the reason is the other receiver's dial, the title names it.
+    const other = await draw('guidedWorkable', { onCall }, slices([st('PLAIN')], { txAllowed: false, txOtherDial: { receiver: 'main', mhz: 14.01 } }))
+    const its = within(rowOf(other, 'PLAIN')).getByRole('button', { name: t('guided.call.aria', { call: 'PLAIN' }) })
+    expect(its.title).toContain('may transmit on MAIN, 14.0100 MHz')
   })
 
   it('a station that heard the operator wears the mark', async () => {

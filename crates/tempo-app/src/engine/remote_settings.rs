@@ -200,6 +200,17 @@ impl Engine {
         Ok(())
     }
 
+    /// ⛔ A Remote save writes `settings.json` holding the Engine lock, because its result decides
+    /// the change, and Stop TX needs that lock: so none is made while the station transmits or is
+    /// armed to key at the next slot (the operator's yes). Asked before anything is written or
+    /// changed; Remote hears that the station is busy.
+    pub(super) fn remote_save_idle(&self) -> Result<(), Reason> {
+        if self.transmit_needs_the_lock() {
+            return Err(Reason::StationBusy);
+        }
+        Ok(())
+    }
+
     pub fn save_remote_amp_follow_band(
         &mut self,
         radio_id: u32,
@@ -207,6 +218,7 @@ impl Engine {
         follow: bool,
         permit: &Permit,
     ) -> Result<(), Reason> {
+        self.remote_save_idle()?;
         if radio_id != self.settings.active_radio
             || self.settings.amp_follow_band != expected
             || self
@@ -260,6 +272,7 @@ impl Engine {
         on: bool,
         permit: &Permit,
     ) -> Result<(), Reason> {
+        self.remote_save_idle()?;
         if expected == on {
             return Err(Reason::InvalidAction);
         }
@@ -302,47 +315,6 @@ impl Engine {
             return Err(Reason::StationBusy);
         }
         self.redecode();
-        Ok(())
-    }
-
-    /// Save operating preferences a Remote browser changed, then publish exactly those fields.
-    ///
-    /// `allowed` is the station's allow-list; the caller has checked the lease, the grant and the
-    /// Settings revision. The changes are applied to a copy of the current settings through serde,
-    /// and the copy must serialize back to exactly the request: a value serde would coerce, clamp or
-    /// default is refused, and so is anything that would move another field. Like the other remote
-    /// preference saves, this never runs the broad form-apply path, so it cannot tune, key, rebuild
-    /// the radio or touch the TX-enable latch. A failed save publishes nothing.
-    pub fn save_remote_preferences(
-        &mut self,
-        values: &serde_json::Map<String, serde_json::Value>,
-        allowed: &[&str],
-    ) -> Result<(), Reason> {
-        if values.is_empty() || values.keys().any(|key| !allowed.contains(&key.as_str())) {
-            return Err(Reason::InvalidAction);
-        }
-        let path = self
-            .remote_settings_path
-            .clone()
-            .ok_or(Reason::UnsupportedAction)?;
-        let mut expected =
-            serde_json::to_value(&self.settings).map_err(|_| Reason::InvalidAction)?;
-        let fields = expected.as_object_mut().ok_or(Reason::InvalidAction)?;
-        for (key, value) in values {
-            // Only a field the settings already carry: a key serde would ignore is not a change.
-            *fields.get_mut(key).ok_or(Reason::InvalidAction)? = value.clone();
-        }
-        let next: crate::settings::Settings =
-            serde_json::from_value(expected.clone()).map_err(|_| Reason::InvalidAction)?;
-        if serde_json::to_value(&next).map_err(|_| Reason::InvalidAction)? != expected {
-            return Err(Reason::InvalidAction);
-        }
-        SettingsWriter::of(&path)
-            .save_now(&next)
-            .map_err(|_| Reason::PersistenceFailed)?;
-        let link_refusals = std::mem::take(&mut self.settings.link_refusals);
-        self.settings = next;
-        self.settings.link_refusals = link_refusals;
         Ok(())
     }
 }

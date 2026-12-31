@@ -128,7 +128,7 @@ beforeEach(() => {
   api.get('getSerialPortsDetailed').mockImplementation(() => Promise.resolve([]))
   api.get('getBandPlan').mockImplementation(() => Promise.resolve([]))
   api.get('getAudioDevices').mockImplementation(() => Promise.resolve({ input: [], output: [] }))
-  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve({}))
+  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve([]))
   api.get('detectRigs').mockImplementation(() => Promise.resolve([]))
   api.get('appVersion').mockImplementation(() => Promise.resolve('1.6.1'))
   // jsdom has no scrollIntoView; the spy records which element a link scrolls to.
@@ -169,11 +169,11 @@ describe('#582 Audio says when audio comes over TCI', () => {
     expect(link, 'a way to the switch').toBeTruthy()
     expect(link!.textContent).toContain('Audio over TCI')
     // The link goes to Rig control, the section that holds the Audio over TCI switch.
-    const rigControl = document.getElementById('settings-rig-control')
-    expect(rigControl, 'precondition: Rig control is on the tab').toBeTruthy()
     const scroll = vi.mocked(Element.prototype.scrollIntoView)
     scroll.mockClear()
     fireEvent.click(link!)
+    const rigControl = document.getElementById('settings-rig-control')
+    expect(rigControl, 'Rig control is on the same page').toBeTruthy()
     await waitFor(() => expect(scroll.mock.contexts, 'the link scrolls to Rig control').toContain(rigControl))
     expect(rigControl!.hasAttribute('data-folded'), 'Rig control is open').toBe(false)
     expect(

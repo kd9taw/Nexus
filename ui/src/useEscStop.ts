@@ -1,7 +1,8 @@
 // ESC IS A STOP. The one listener every screen's Esc stop rides: App's, for Tempo, Phone, SSTV, APRS
 // and Satellites (2026-10-01), the Contest screen while its log line shows (2026-10-11) and POTA/SOTA (2026-12-22), and FT's,
 // CW's, RTTY's, PSK's and JS8's own (operator, 2026-10-01), the contest's pop-out windows'
-// (DetachedPanel, 2026-10-18), and a free board's own window (DetachedPanel, 2026-11-28).
+// (DetachedPanel, 2026-10-18), a free board's own window (DetachedPanel, 2026-11-28), and the Satellites
+// window (DetachedPanel, 2026-12-29).
 // What a screen's Esc does is the screen's own `stop`; only where the key is heard is decided here.
 //
 //   · CAPTURE phase on `window`, so nothing on the screen can swallow the key. The cockpits used to

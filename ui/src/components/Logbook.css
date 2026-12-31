@@ -150,6 +150,13 @@
   text-transform: uppercase;
   color: var(--text-faint);
 }
+/* What a running download says: a line of its own under the buttons, so none of them moves. */
+.log-tray > .log-tray-says {
+  flex: 0 0 100%;
+  text-align: end;
+  font-size: calc(12px * var(--text-scale));
+  color: var(--text-dim);
+}
 .logbook .log-tray .settings-input {
   min-height: var(--touch);
 }
@@ -383,6 +390,27 @@
 }
 .log-dock-title {
   margin-bottom: var(--space-3);
+}
+/* The head with a contact in it: the heading and the ✕, held at the top of the panel's own scroll, so a long
+   card is closed from anywhere in it (its Save row is held at the foot the same way). */
+.log-dock-top {
+  position: sticky;
+  top: calc(-1 * var(--space-3));
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin: calc(-1 * var(--space-2)) 0 var(--space-1);
+  padding: var(--space-2) 0;
+  background: var(--panel);
+}
+.log-dock-top > .log-dock-title {
+  margin: 0;
+}
+.log-dock-top > .pane-close {
+  min-width: 28px;
+  min-height: 28px;
 }
 .log-dock-empty {
   margin: 0;

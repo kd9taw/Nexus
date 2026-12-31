@@ -18,6 +18,10 @@ fn morse_to_char(code: &str) -> Option<char> {
         let mut m = HashMap::new();
         for u in 0x20u8..0x7f {
             let c = (u as char).to_ascii_uppercase();
+            // Sent, but not read: their codes are also two letters run together.
+            if matches!(c, '\'' | '"') {
+                continue;
+            }
             if let Some(code) = morse_code(c) {
                 m.entry(code).or_insert(c);
             }

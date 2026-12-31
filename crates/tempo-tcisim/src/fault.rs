@@ -96,6 +96,15 @@ pub enum Fault {
     /// the way the Flex route does, and says why.
     ChronoStall { after: Duration },
 
+    /// **TX_CHRONO pauses, then goes on.** Each key's chronos stop `after` its first one is due and
+    /// go on `hold` later, on the same grid: what was due meanwhile is not asked for. Everything
+    /// else the server sends goes on, and the radio stays keyed. With `after` zero the first chrono
+    /// itself is the late one.
+    ///
+    /// *Guard:* an SDR program that was busy for a moment does not cost the over: only one that
+    /// goes on asking for nothing does.
+    ChronoPause { after: Duration, hold: Duration },
+
     /// **`length` as frames.** Every frame the server sends counts `length` in frames (per
     /// channel) instead of sample values, and its TX_CHRONO then asks for `length` frames.
     ///
@@ -228,6 +237,15 @@ pub enum Fault {
     /// write as the answer to a new one.
     Slow { delay: Duration },
 
+    /// **Deaf while it sends.** The program sends and reads on one thread, and has little room for
+    /// what is on its way out: while a client takes none of it, the program is stuck in its send and
+    /// reads nothing that client says, a stop included. Without this fault the simulator reads on.
+    ///
+    /// *Guard:* a stop counts only once it is read: while the client's own thread is held, its second
+    /// one reads for it, so that the program gets back to reading. Which real programs are built so
+    /// is not known.
+    DeafWhileSending,
+
     /// **Transmit meters late.** No `tx_sensors` is pushed until `after` past the radio's first
     /// key: until then the transmit meters have never been reported, as with a server that pushes
     /// them only once it transmits (ExpertSDR3 with a SunSDR, as reported).
@@ -260,6 +278,7 @@ impl Fault {
             Fault::ChronoLate { .. } => "ChronoLate",
             Fault::ChronoBurst { .. } => "ChronoBurst",
             Fault::ChronoStall { .. } => "ChronoStall",
+            Fault::ChronoPause { .. } => "ChronoPause",
             Fault::LengthAsFrames => "LengthAsFrames",
             Fault::FormatCode4 => "FormatCode4",
             Fault::ForeignKey { .. } => "ForeignKey",
@@ -275,6 +294,7 @@ impl Fault {
             Fault::HoldsCw => "HoldsCw",
             Fault::UnknownVersion { .. } => "UnknownVersion",
             Fault::Slow { .. } => "Slow",
+            Fault::DeafWhileSending => "DeafWhileSending",
             Fault::TxSensorsLate { .. } => "TxSensorsLate",
         }
     }
@@ -435,6 +455,10 @@ mod tests {
             Fault::ChronoStall {
                 after: Duration::ZERO,
             },
+            Fault::ChronoPause {
+                after: Duration::ZERO,
+                hold: Duration::ZERO,
+            },
             Fault::LengthAsFrames,
             Fault::FormatCode4,
             Fault::ForeignKey {
@@ -475,6 +499,7 @@ mod tests {
             Fault::Slow {
                 delay: Duration::ZERO,
             },
+            Fault::DeafWhileSending,
             Fault::TxSensorsLate {
                 after: Duration::ZERO,
             },

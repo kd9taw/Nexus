@@ -548,7 +548,7 @@ fn selection_worker_adopts_desired_levels_and_actual_readback_without_replaying_
         &mut s,
         &pool,
         |s| {
-            // Six level writes per selection; a refused attempt wrote its six too.
+            // Five level writes per selection; a refused attempt wrote its five too.
             incoming.lines.lock().unwrap().clear();
             queue(s, 1)
         },
@@ -560,18 +560,20 @@ fn selection_worker_adopts_desired_levels_and_actual_readback_without_replaying_
             evidence: Evidence::RadioReadback
         }
     );
-    assert_eq!(s.state.last_rf_power, Some(0.2));
+    // ⛔ Not the power (#707): the 20 % was set on the radio before, and this one keeps its own.
+    assert_eq!(s.state.last_rf_power, None);
     assert_eq!(s.state.last_mic_gain, Some(0.3));
     assert_eq!(s.state.last_nr_level, Some(0.4));
     assert_eq!(s.state.last_comp_level, Some(0.5));
     assert_eq!(s.state.last_notch_freq_hz, Some(1200.0));
     assert_eq!(s.state.last_agc.as_deref(), Some("slow"));
-    assert_eq!(engine_lock(&s.engine).rf_power(), Some(0.2));
+    assert_eq!(engine_lock(&s.engine).rf_power(), None);
     let initial = writes(&incoming);
     assert_eq!(
         initial.iter().filter(|line| line.starts_with("L ")).count(),
-        6
+        5
     );
+    assert!(!initial.iter().any(|line| line.starts_with("L RFPOWER")));
     s.step();
     s.step();
     let following = writes(&incoming);
@@ -579,7 +581,7 @@ fn selection_worker_adopts_desired_levels_and_actual_readback_without_replaying_
         following[initial.len()..].iter().all(|line| line == "T 0"),
         "native follow-up writes: {following:?}"
     );
-    assert_eq!(engine_lock(&s.engine).rf_power(), Some(0.2));
+    assert_eq!(engine_lock(&s.engine).rf_power(), None);
 }
 
 #[test]
@@ -847,6 +849,8 @@ fn routed_mode_handoff_preserves_confirmed_power_and_never_replays_later() {
                 });
                 engine_lock(&s.engine).configure_remote_selection_host(true);
                 engine_lock(&s.engine).set_rf_power(0.8);
+                // Sent, as the loop's next tick would have: no power waits to go out.
+                engine_lock(&s.engine).take_rf_power_asked();
                 s.state.last_rf_power = Some(0.8);
                 let original = engine_lock(&s.engine).settings().clone();
                 let pool = Arc::new(MonitorConnections::new(if warm {
@@ -944,8 +948,16 @@ fn routed_mode_handoff_preserves_confirmed_power_and_never_replays_later() {
                     let saved: Settings =
                         serde_json::from_slice(&std::fs::read(&s.path).unwrap()).unwrap();
                     assert_eq!(saved.dial_mhz, 14.074);
-                    assert_eq!(e.rf_power(), Some(initial_power.min(0.4)));
-                    assert_eq!(s.state.last_rf_power, Some(initial_power.min(0.4)));
+                    // ⛔ The radio before's 80 % is not commanded here (#707): this one keeps its
+                    // own, brought down to the mode's limit where it is over it, and never raised.
+                    assert_eq!((e.rf_power(), s.state.last_rf_power), (None, None));
+                    let shown = e.snapshot().radio.rf_power;
+                    assert_eq!(shown, Some(initial_power.min(0.4)));
+                    let sent: Vec<_> = super::fm::writes(&incoming)
+                        .into_iter()
+                        .filter(|line| line.starts_with("L RFPOWER"))
+                        .collect();
+                    assert_eq!(sent.len(), usize::from(initial_power > 0.4), "{sent:?}");
                     assert_eq!(
                         saved.operating_mode,
                         tempo_app::settings::OperatingMode::Digital
@@ -2324,4 +2336,100 @@ fn a_selection_ends_the_outgoing_radios_unkey_episode() {
     );
     assert!(!s.state.unkey_owed_said);
     assert_eq!(engine_lock(&s.engine).audio_error_kind(), None);
+}
+
+/// ⛔ Another band's shift and tone are held back on the radio selected: it is told no shift and no
+/// tone, and nothing of the repeater again after it.
+#[test]
+fn a_radio_selected_on_another_band_is_told_no_shift() {
+    let _station = selection_test_lock();
+    let outgoing = retuning_peer(146_940_000, "FM", |_, _| None);
+    let held = Mutex::new(("None".to_string(), "0".to_string(), "0".to_string()));
+    let incoming = retuning_peer(446_500_000, "FM", move |line, _| {
+        let mut held = held.lock().unwrap();
+        let at = match line.chars().next()? {
+            'r' | 'R' => &mut held.0,
+            'o' | 'O' => &mut held.1,
+            'c' | 'C' => &mut held.2,
+            _ => return None,
+        };
+        match line.split_once(' ') {
+            Some((_, value)) => *at = value.into(),
+            None => return Some(format!("{at}\n")),
+        }
+        Some("RPRT 0\n".into())
+    });
+    let mut s = configured_station(&outgoing, |settings| {
+        settings.operating_mode = tempo_app::settings::OperatingMode::Phone;
+        settings.phone_mode = "FM".into();
+        (settings.dial_mhz, settings.band) = (146.94, "2m".into());
+        settings.rptr_shift = "minus".into();
+        settings.rptr_offset_override_hz = 600_000;
+        settings.ctcss_tone_hz = 103.5;
+        settings.rptr_memory_mhz = 146.94;
+        settings.radios[1].last_dial_mhz = 446.0;
+        settings.radios[1].last_band = "70cm".into();
+    });
+    let pool = Arc::new(MonitorConnections::new(vec![connection(&s, &incoming)]));
+    let receipt = apply_gesture(
+        &mut s,
+        &pool,
+        |s| queue(s, 1),
+        |_| panic!("warm radio must be reused"),
+    );
+    let evidence = Evidence::RadioReadback;
+    assert_eq!(receipt.outcome(), Outcome::Applied { evidence });
+    s.step();
+    s.step();
+    let lines = incoming.lines.lock().unwrap();
+    let told: Vec<_> = lines
+        .iter()
+        .filter(|l| ["R ", "O ", "C "].iter().any(|p| l.starts_with(p)))
+        .collect();
+    assert_eq!(told, ["O 5000000"], "it was on no shift and no tone");
+}
+
+/// A CHANGE OF RADIO FROM REMOTE, AWAY FROM AN IC-746PRO ON FT8 AND BACK TO IT. Hamlib reads its
+/// `PKTUSB` as `USB`; the radio left is still unkeyed and the one arriving is still put on FT8, and
+/// Nexus holds its mode as `PKTUSB`. CONTROL: the same radio really in LSB is left alone, refused.
+#[test]
+fn a_remote_selection_leaves_an_ic746pro_on_ft8_and_comes_back_to_it() {
+    let _station = selection_test_lock();
+    for (reads, applied) in [("USB", true), ("LSB", false)] {
+        let ic746pro = retuning_peer(14_074_000, reads, crate::rig::remote_tests::plain_reading);
+        let other = retuning_peer(7_074_000, "PKTUSB", |_, _| None);
+        let mut s = configured_station(&ic746pro, |settings| settings.radios[0].rig_model = 3046);
+        s.state.applied = Transport::from_settings(engine_lock(&s.engine).settings());
+        assert_eq!(s.state.applied.rig_model, 3046, "premise");
+        let _ = probe_cat(&mut s.rig, &s.state.applied);
+        let pool = Arc::new(MonitorConnections::new(vec![connection(&s, &other)]));
+        let select = |s: &mut Station, id| {
+            let warm = |_: &Transport| panic!("both radios are connected");
+            let receipt = apply_gesture(s, &pool, |s| queue(s, id), warm);
+            let done = matches!(receipt.outcome(), Outcome::Applied { .. });
+            assert_eq!(
+                done,
+                applied,
+                "{reads}, radio {id}: {:?}",
+                receipt.outcome()
+            );
+        };
+        select(&mut s, 1);
+        if !applied {
+            assert!(writes(&ic746pro).is_empty() && writes(&other).is_empty());
+            continue;
+        }
+        assert_eq!(s.state.remote_radio_id, Some(1));
+        s.step();
+        s.read_now();
+        ic746pro.lines.lock().unwrap().clear();
+        select(&mut s, 0);
+        assert_eq!(s.state.remote_radio_id, Some(0));
+        assert_eq!(s.state.last_mode, "PKTUSB");
+        assert_eq!(s.state.last_dial, 14_074_000);
+        let lines = ic746pro.lines.lock().unwrap();
+        let mode = lines.iter().position(|l| l.starts_with("M PKTUSB"));
+        let flag = lines.iter().position(|l| l.ends_with(":x1a:x06:x01:xfd"));
+        assert!(mode.is_some() && mode < flag, "USB-D: {lines:?}");
+    }
 }

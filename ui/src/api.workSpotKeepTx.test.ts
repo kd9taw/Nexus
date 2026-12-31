@@ -15,15 +15,17 @@ afterEach(() => {
   delete (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__
 })
 
-it('names keepTx only when asked, and sends every other Work as before', async () => {
+it('names keepTx and skimmed only when asked, and sends every other Work as before', async () => {
   const park = { program: 'POTA', reference: 'US-0001' }
   await workSpot('phone', 14.285, '20m', 'K9ABC')
   await workSpot('cw', 14.032, '20m', 'K9ABC', undefined, park)
   await workSpot('phone', 14.285, '20m', 'K9ABC', undefined, null, true)
+  await workSpot('rtty', 7.0898, '40m', 'K9ABC', undefined, null, undefined, true)
   const phone = { mode: 'phone', freqMhz: 14.285, band: '20m', call: 'K9ABC', tier: null }
   expect(sent).toEqual([
     ['work_spot', phone],
     ['work_spot', { ...phone, mode: 'cw', freqMhz: 14.032, park }],
     ['work_spot', { ...phone, keepTx: true }],
+    ['work_spot', { ...phone, mode: 'rtty', freqMhz: 7.0898, band: '40m', skimmed: true }],
   ])
 })

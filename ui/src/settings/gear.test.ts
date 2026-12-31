@@ -60,8 +60,8 @@ describe('settingsHomeFor', () => {
   })
 
   it('names where it goes: the tab, or Settings', () => {
-    expect(gearLabel('digital-ft8-ft4')).toBe('FT8 / FT4 settings')
-    expect(gearLabel('q65')).toBe('Weak-signal settings')
+    expect(gearLabel('digital-ft8-ft4')).toBe('FT8 and FT4 settings')
+    expect(gearLabel('q65')).toBe('Weak signal settings')
     expect(gearLabel('logbook-display')).toBe('Logbook settings')
     expect(gearLabel(null)).toBe('Settings')
   })

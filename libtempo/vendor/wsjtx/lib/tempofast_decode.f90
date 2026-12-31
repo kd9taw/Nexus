@@ -51,6 +51,7 @@ module ft1_decode
                                      ! is unchanged, so other implementers are unaffected)
       integer :: frame_time_ms = 0   ! wall-clock ms of this frame, for cross-frame
                                      ! IR-HARQ slot keying/expiry (set before decode())
+      integer :: fading_tries = 0    ! candidates of this frame that went to the fading search
    contains
       procedure :: decode
    end type ft1_decoder
@@ -224,6 +225,18 @@ contains
       real    :: sync_copy(49)               !Copy for peak finding
       real    :: vit_overall_best            !Best Viterbi metric across all peaks
 
+! Fading path: starts and frequencies to try, and the baseband at each
+      integer, parameter :: NFADE=3
+! The most candidates of one frame that get the fading search. Each costs about 20 ms on a desktop
+! PC (one thread): the search, then at most NFADE decodes of 8 iterations. So the frame's extra work
+! is bounded whatever is on the band. The fullest fading bands tried had up to about 55 misses in
+! the three subtraction passes, and a limit of 40 cost 4 of 2,326 lines there: keep it above that.
+      integer, parameter :: MAX_FADING_TRIES=64
+      real    :: df_fade(NFADE)
+      integer :: i0_fade(NFADE), nfade_found, ifade
+      complex :: cb_fade(0:NDMAX-1)
+      logical :: ap_tried                    !The AP pass has run for this candidate
+
       data first/.true./
       data     mcq/0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0/
       data   mcqru/0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,1,1,1,1,0,0,1,1,0,0/
@@ -348,6 +361,7 @@ contains
 ! Main decode loop
 ! ================================================================
       ndecodes=0
+      this%fading_tries=0
       decodes=' '
       fa=nfa
       fb=nfb
@@ -761,6 +775,36 @@ contains
                     snr_est,llr_out,message91,ntype,nharderror, &
                     dmin,0,ncheck_out)
 
+! ================================================================
+! Step 2d.2: Fading path. Only for a candidate the decode above could not
+! read: find the frame again, each sync group judged on its own strength,
+! and decode with the phase followed symbol by symbol. On a miss everything
+! below goes on as before. What is read here is subtracted too, with one
+! phase for the whole over, and that can cost a weak neighbour: on a full
+! fading band 16 of 2,696 lines read without this step were missed with it,
+! and 968 more were read.
+! ================================================================
+               if(nharderror.lt.0 .and. this%fading_tries.lt.MAX_FADING_TRIES) then
+                  this%fading_tries=this%fading_tries+1
+                  call ft1_fading_sync(cd2,NDMAX,NFADE,df_fade,i0_fade,nfade_found)
+                  do ifade=1,nfade_found
+                     do i=0,NDMAX-1
+                        t_samp_est = real(i) * dt_samp
+                        cb_fade(i) = cd2(i) * cmplx( &
+                             cos(-twopi*df_fade(ifade)*t_samp_est), &
+                             sin(-twopi*df_fade(ifade)*t_samp_est))
+                     enddo
+                     call ft1_fading_decode(cb_fade,NDMAX,i0_fade(ifade), &
+                          snr_est,message91,nharderror)
+                     if(nharderror.ge.0) then
+                        f1=f0+df_fade(ifade)
+                        ibest=i0_fade(ifade)
+                        dmin=0.0
+                        exit
+                     endif
+                  enddo
+               endif
+
                call timer('turbodec',1)
 
 ! ================================================================
@@ -812,6 +856,7 @@ contains
                if(ndepth.eq.1) npasses=0
                if(ncontest.ge.6) npasses=0
 
+               ap_tried=.false.
                do ipass=1,npasses
                   iaptype=naptypes(nQSOProgress,ipass)
                   if(lapcqonly) iaptype=1
@@ -821,6 +866,12 @@ contains
                      (abs(f1-nfqso).gt.napwid)) cycle
                   if(iaptype.ge.2 .and. apbits(1).gt.1) cycle
                   if(iaptype.ge.3 .and. apbits(30).gt.1) cycle
+
+! turbo_decode_ft1 takes neither the mask nor the LLRs built below, so a second pass would repeat
+! the first to the last bit. Once is enough: the time saved pays for the fading search above.
+! Depth 1 runs no AP pass, so it saves nothing there: a decode takes 8 to 19 % longer.
+                  if(ap_tried) exit
+                  ap_tried=.true.
 
 ! Build AP mask and inject known LLRs
                   apmask=0

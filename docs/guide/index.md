@@ -15,7 +15,7 @@ Nexus left beta at 1.0.0. The habit the beta was written with does not close wit
 it: where a feature is opt-in, or a number comes from simulation rather than the
 air, these pages say so, and each page ends with what its section does **not** do.
 
-**This guide documents Nexus 1.26.1.** These pages ship inside the app, and the same files are
+**This guide documents Nexus 1.27.0.** These pages ship inside the app, and the same files are
 synced to the website and built into the PDF and EPUB at each release — so a copy matches the
 release it came out with. It cannot promise to match the build *you* are running. The website
 and the downloads track the latest release; your installed copy may be older, or newer than a
@@ -36,7 +36,7 @@ If Nexus is not installed yet, [install it](../install.md) first, then run the
 What the app needs from you before it can do anything:
 
 - **Your callsign and grid.** Nothing else is required. Set them in
-  [Settings ▸ Station ▸ Operator & Radio](settings-reference.md#operator--radio).
+  [Settings ▸ You ▸ Operator & Radio](settings-reference.md#operator--radio).
 - **A radio, if you want CAT and transmit.** Receive-only operation works with
   audio alone. Rig setup is
   [Settings ▸ Radio ▸ Rig & CAT](settings-reference.md#rig--cat).
@@ -54,9 +54,10 @@ with transmit off, and nothing in the wizard keys your radio.
   Nexus will run: with two or more, you set up the first on the rig step and add the next
   there, and Nexus then asks which radio does which bands and modes.
 - **Look and feel** picks the theme and the text size. An install that never chooses is Dark.
-- **Your station**, **Your rig** and **Your log** take your callsign and grid, find and test
-  the radio, and import an ADIF log. Nothing is uploaded from the wizard: logins stay in
-  [Settings ▸ Confirmations](settings-reference.md#confirmations).
+- **Your station**, **Your rig** and **Your log** take your callsign and grid (and, if you
+  like, your antenna and power, for the predictions), find and test the radio, and import an
+  ADIF log. Nothing is uploaded from the wizard: logins stay in
+  [Settings ▸ Uploads and lookups ▸ Confirmations](settings-reference.md#confirmations).
 - **Layout** picks **Full** or **Simple**. The button at the right end of the top bar changes
   it at any time.
 - **Finish** asks for your license class, and says three things worth knowing: **Stop TX** is
@@ -64,8 +65,8 @@ with transmit off, and nothing in the wizard keys your radio.
   and **Help** has the guides and the way to report a problem.
 
 Every step is skippable and everything it sets stays editable later: the answer in
-[Settings ▸ Station](settings-reference.md#operator--radio), any section on or off in
-[Settings ▸ App ▸ Features](settings-reference.md#features). Run again from Settings, the
+[Settings ▸ You](settings-reference.md#operator--radio), any section on or off in
+[Settings ▸ Nexus itself ▸ Features](settings-reference.md#features). Run again from Settings, the
 wizard edits station, rig and log only and keeps the screens you have on. The
 [quick start](../quick-start.md) goes through the seven steps one at a time, with a picture
 of each.
@@ -110,7 +111,7 @@ where the report came from and how old it is. It has four forms:
 |---|---|---|
 | `decoded by YOUR radio on this band` | Your own receiver, this band, inside the freshness window. | None — the row exists only while the decode is fresh. |
 | `heard by <call> (<grid>, <km>) + …` | PSK Reporter reception reports from receivers near you, nearest first, three named then `+N more`. | Time of the most recent report. |
-| `spotted by <call> + … via cluster/RBN` | DX cluster and RBN skimmer spots. | The spot's own receive time off the wire. |
+| `spotted by <call> + … via cluster/RBN` | DX cluster and RBN skimmer spots. | The spot's own receive time off the wire; for a spot from before you connected, the time it was made. |
 | `your signal reaches their area (via <call>)` | An inference: a third party hears the DX, and your signal has been copied in that area on that band. Nobody near you has heard this station. | Time of the reception report the inference rests on. |
 
 Ages read `just now` under 90 seconds, then `N min ago`. Spots age out at 15
@@ -131,7 +132,7 @@ operating screen is drawn the same way: the radio at the top, the transmit strip
 under it, your panels in the middle, the dock at the foot. [Coming from 1.25](whats-moved.md#the-frame-on-every-screen)
 has the table of which section is in which area.
 
-Fourteen panels tear off into their own OS window — see
+Sixteen panels tear off into their own OS window — see
 [Windows you can tear off](#windows-you-can-tear-off) below.
 
 ## The sections
@@ -165,6 +166,8 @@ Fourteen panels tear off into their own OS window — see
 - **[Memories](memories.md)** — the saved-channel bank behind the cockpit MEM
   strip: one click tunes the rig, applies the shift and tone, and opens the
   cockpit that mode belongs in.
+- **[Report card](report-card.md)** — how strongly your station is heard and how well it
+  hears, band by band, asked for only when you press.
 - **[Tempo chat (TempoFast/TempoDeep)](operate-digital.md#the-tempo-chat-layer-tempofasttempodeep)** — the
   original weak-signal chat tiers, covered at the end of the Operate guide.
 
@@ -174,7 +177,7 @@ Fourteen panels tear off into their own OS window — see
 - **[Spots](spots.md)** — the same cluster and RBN traffic raw: the last twenty
   minutes unranked and unscored, sorted however you like.
 - **[DXpeditions](dxpeditions.md)** — active and upcoming expeditions, your
-  modelled best window per day, and a wake-me alarm.
+  modeled best window per day, and a wake-me alarm.
 - **[Logbook & QSL](logbook-qsl.md)** — the ADIF logbook, confirmation sources,
   and the online-service connectors (LoTW/QRZ/ClubLog/eQSL/HRDLog).
 - **[Awards & Journey](awards-journey.md)** — offline DXCC/Challenge/Honor
@@ -183,7 +186,7 @@ Fourteen panels tear off into their own OS window — see
   band, mode, year, hour, entity and confirmation.
 
 ### Propagation & satellites
-- **[Conditions — map + propagation](connect.md)** — the shaded 3-D globe, greyline,
+- **[Conditions — map + propagation](connect.md)** — the shaded 3-D globe, grayline,
   live spots, aurora, MUF, moving satellites, the opening detector, and the
   assignable pane grid.
 - **[Satellites](satellites.md)** — pass predictions for your grid, favorites,
@@ -228,32 +231,35 @@ of a page.
 
 | I want to… | Go to |
 |---|---|
-| Set my callsign, grid or license class | [Settings ▸ Station ▸ Operator & Radio](settings-reference.md#operator--radio) |
+| Set my callsign, grid or license class | [Settings ▸ You ▸ Operator & Radio](settings-reference.md#operator--radio) |
 | Pick a COM port, rig model or baud rate | [Settings ▸ Radio ▸ Rig & CAT](settings-reference.md#rig--cat) |
 | Connect a Hermes Lite 2, or another SDR run by Thetis or piHPSDR | [Hermes Lite 2 and SDR Program Setup](../rigs/sdr-programs.md) |
 | Pick the sound card the radio is on | [Settings ▸ Radio ▸ Audio](settings-reference.md#audio) |
 | Hear the radio through the computer's speakers | [Settings ▸ Radio ▸ Receive audio on this computer](settings-reference.md#receive-audio-on-this-computer) |
 | Check why the rig is not connecting | The [Setup health strip](settings-reference.md#setup-health) in Settings ▸ Radio |
 | Add a second radio, or route bands between radios | [Settings ▸ Radio ▸ Radios](settings-reference.md#radios) |
-| Cap transmit power or share the rig with another program | [Settings ▸ Radio ▸ Transmit limits & sharing](settings-reference.md#transmit-limits--sharing) |
-| Set up a rotator | [Settings ▸ Radio ▸ Rotator](settings-reference.md#rotator) |
-| Set up an amplifier | [Settings ▸ Radio ▸ Amplifier](settings-reference.md#amplifier) |
-| Turn auto-sequencing, TX enable or decode depth up or down | [Settings ▸ FT8 / FT4 ▸ FT8 and FT4](settings-reference.md#ft8-and-ft4) |
-| Change the dial frequency a mode starts on | [Settings ▸ FT8 / FT4 ▸ Working Frequencies](settings-reference.md#working-frequencies) |
+| Cap transmit power, or set the TX watchdog and what else stops a transmission | [Settings ▸ Power and safety ▸ What stops a transmission](settings-reference.md#what-stops-a-transmission) |
+| Share the rig with another program | [Settings ▸ Other programs ▸ Programs that use this radio (rigctld)](settings-reference.md#programs-that-use-this-radio-rigctld) |
+| Let another program key the radio | [Settings ▸ Power and safety ▸ Who else may transmit](settings-reference.md#who-else-may-transmit) |
+| Set up a rotator | [Settings ▸ Antenna and rotator ▸ Rotator](settings-reference.md#rotator) |
+| Set up an amplifier | [Settings ▸ Power and safety ▸ Amplifier](settings-reference.md#amplifier) |
+| Turn auto-sequencing, TX enable or decode depth up or down | [Settings ▸ FT8 and FT4](settings-reference.md#ft8-and-ft4) |
+| Change the dial frequency a mode starts on | [Settings ▸ FT8 and FT4 ▸ Working Frequencies](settings-reference.md#working-frequencies) |
 | Set keyer speed, sidetone or the keying backend | [Settings ▸ CW](settings-reference.md#cw) |
 | Set repeater shift, CTCSS tone or mic gain | [Settings ▸ Phone ▸ Phone (SSB / FM)](settings-reference.md#phone-ssb--fm) |
-| Add a DX cluster, RBN or PSK Reporter feed | [Settings ▸ Services ▸ Integrations & Feeds](settings-reference.md#integrations--feeds) |
-| Feed WSJT-X, GridTracker or JTAlert over UDP | [Settings ▸ Services ▸ Integrations & Feeds](settings-reference.md#integrations--feeds) |
-| Turn on LoTW, QRZ, ClubLog, eQSL or HRDLog upload | [Settings ▸ Services ▸ Confirmations](settings-reference.md#confirmations) |
-| See whether an upload actually went | [Settings ▸ Services ▸ Connections](settings-reference.md#connections) |
+| Add a DX cluster, RBN or PSK Reporter feed | [Settings ▸ Spots and alerts](settings-reference.md#where-spots-come-from-and-who-hears-you) |
+| Feed WSJT-X, GridTracker or JTAlert over UDP | [Settings ▸ Other programs ▸ WSJT-X and programs that speak its UDP](settings-reference.md#wsjt-x-and-programs-that-speak-its-udp) |
+| Turn on LoTW, QRZ, ClubLog, eQSL or HRDLog upload | [Settings ▸ Uploads and lookups ▸ Confirmations](settings-reference.md#confirmations) |
+| See whether an upload actually went | [Settings ▸ Uploads and lookups ▸ Connections](settings-reference.md#connections) |
 | Change how "worked before" is decided | [Settings ▸ Logbook ▸ Worked-before (B4) & dupes](settings-reference.md#worked-before-b4--dupes) |
-| Get an alert when a new one appears | [Settings ▸ Spots & Alerts ▸ Pounce](settings-reference.md#pounce--new-one-alert) |
-| Set the Field Day class, section and exchange | [Settings ▸ Contesting ▸ Field Day](settings-reference.md#field-day) |
-| Change theme, contrast or Night | [Settings ▸ Appearance ▸ Theme](settings-reference.md#theme) |
-| Change UI scale, text size or density, or pick a one-tap look | [Settings ▸ Appearance ▸ Workspace](settings-reference.md#workspace) |
-| Turn a whole section off | [Settings ▸ App ▸ Features](settings-reference.md#features) |
-| Turn on screen-reader announcements and earcons | [Settings ▸ Appearance ▸ Accessibility & eyes-free](settings-reference.md#accessibility--eyes-free) |
-| Back up, restore or reset everything | [Settings ▸ App ▸ Backup & reset](settings-reference.md#backup--reset) |
+| Get an alert when a new one appears | [Settings ▸ Spots and alerts ▸ Pounce](settings-reference.md#pounce--new-one-alert) |
+| Set the Field Day class, section and exchange | [Settings ▸ Contests ▸ Field Day](settings-reference.md#field-day) |
+| Change theme, contrast or Night | [Settings ▸ Look ▸ Theme](settings-reference.md#theme) |
+| Change UI scale, text size or density, or pick a one-tap look | [Settings ▸ Look ▸ Workspace](settings-reference.md#workspace) |
+| Turn a whole section off | [Settings ▸ Nexus itself ▸ Features](settings-reference.md#features) |
+| Turn on screen-reader announcements | [Settings ▸ Look ▸ Screen reader](settings-reference.md#screen-reader) |
+| Turn on sound cues for operating by ear | [Settings ▸ Spots and alerts ▸ Alert sounds](settings-reference.md#alert-sounds) |
+| Back up, restore or reset everything | [Settings ▸ Nexus itself ▸ Backup & reset](settings-reference.md#backup--reset) |
 | Stop a transmission that is already going out | [Scenarios ▸ Stop a transmission](scenarios.md#stop-a-transmission) |
 | Work out why nothing is decoding | [Scenarios ▸ Nothing is decoding](scenarios.md#nothing-is-decoding) |
 | Work out why the rig will not key | [Scenarios ▸ The rig will not key](scenarios.md#the-rig-will-not-key) |
@@ -291,7 +297,7 @@ the cursor.
 | `Alt+N` | FT — **fires while typing too** | TX On / TX Off, as the strip's button. |
 | `Alt+T` | FT — **fires while typing too** | Tune on / off. |
 | `Alt+D` | FT — **fires while typing too** | Decode the last period again, as `F6`. |
-| `Alt+E` | FT — **fires while typing too** | Erase, as WSJT-X 3.0.2: Band Activity (Rx Frequency with **Alternate Erase button behavior** off, Settings ▸ FT8 / FT4 ▸ Decoder, and then both windows in WSPR and FST4W); pressed again within half a second, both windows. Each window's own **Erase** empties only that window, and never counts toward this double press. |
+| `Alt+E` | FT — **fires while typing too** | Erase, as WSJT-X 3.0.2: Band Activity (Rx Frequency with **Alternate Erase button behavior** off, Settings ▸ FT8 and FT4 ▸ Decoder, and then both windows in WSPR and FST4W); pressed again within half a second, both windows. Each window's own **Erase** empties only that window, and never counts toward this double press. |
 | `Alt+G` | FT — **fires while typing too** | Generate the standard messages. |
 | `Alt+Q` | FT — **fires while typing too** | Log QSO. |
 | `Alt+R` | FT — **fires while typing too** | Make Tx4 RR73 when it is RRR, as WSJT-X does (the same switch as Settings' RRR choice). It changes the message only; nothing transmits. Already RR73, it does nothing. A compound call such as `/MM` that is not on WSJT-X's short list always sends RRR, so there it does nothing either. |
@@ -302,7 +308,7 @@ the cursor.
 | `F11` / `F12` | FT — **fire while typing too** | Move the Rx offset down / up by 1 Hz. |
 | `Shift+F11` / `Shift+F12` | FT — **fire while typing too** | Move the Tx offset down / up by 60 Hz in FT8, 90 Hz in FT4 and 60 Hz in the other modes, as WSJT-X does. It stops at the Tx box's 200 and 4000 Hz. It moves the box exactly as typing the number does, and never keys the transmitter. On WSPR and FST4W it does nothing: there the Tx box is the beacon's transmit frequency, which WSJT-X's key does not move. |
 | `Ctrl+F11` / `Ctrl+F12` | FT — **fire while typing too** | Move the Rx offset down / up by 1 Hz, and the Tx offset with it when the two are the same, as WSJT-X does. On WSPR and FST4W it does nothing. |
-| `Esc` | Tempo, JTTY, SSTV, APRS, Satellites, Conditions, POTA/SOTA — **fires while typing too** | Stop TX, as the transmit strip's **Stop TX** does (on POTA/SOTA, the one at the right end of the row under the top bar). Satellites and Conditions draw no **Stop TX**; this is their stop. |
+| `Esc` | Tempo, JTTY, SSTV, APRS, Satellites, Conditions, POTA/SOTA — **fires while typing too** | Stop TX, as the transmit strip's **Stop TX** does (on Satellites and POTA/SOTA, the one at the right end of the row under the top bar). Conditions draws no **Stop TX**; this is its stop. |
 | `F1`–`F8` | CW — **fire while typing too** | Send that macro (not while its editor is open). `F9`–`F12` too when the dock is set to 12 or 16 keys. Held down, a key sends once; with Alt, Ctrl or Cmd held it is left to the system. |
 | `Esc` | CW — **fires while typing too** | Abort keying: clears the queue and stops the rig. With a macro's editor open and nothing on the air, it closes the editor and leaves TX on. |
 | `PgUp` / `PgDn` | CW — **fire while typing too** | Nudge WPM ±2, with Shift ±4. |
@@ -322,7 +328,7 @@ the cursor.
 | `Alt+W` (`⌥+W` on macOS) or `Ctrl+W` | Every screen with a log line: Phone, CW, RTTY, PSK, JTTY, JS8 and Satellites, the Contest screen while a contest runs, and the logger window — `Alt+W` **fires while typing too**; `Ctrl+W` fires in the log line's own boxes and outside any text box, and is left to any other text box | Wipe the log line: the call and every box, exchange boxes included. `Alt+W` pressed again right after, with no other key between, puts the line back; `Ctrl+W` cannot be undone, as in N1MM Logger+. It never keys or stops TX. |
 | `Ctrl+O` | Any screen showing the contest log strip, the Contest screen while a contest runs, and the logger window — **fires while typing too** | Put the cursor in the operator box: the Contest screen opens with it, or in the logger window its own. The mode and the radio stay as they are. |
 | `Esc` | Contest screen, while a contest runs — **fires while typing too** | Stop TX, as the **Stop TX** at the right end of the row under the top bar does. The log line keeps what it holds. |
-| `Esc` | The contest's own windows (the logger, the Contest screen's second window, the scoreboard, the club board), a torn-off Phone or CW band map, and a board's own window — **fires while typing too** | Stop TX. In the logger window the same press clears the log line as well. |
+| `Esc` | The contest's own windows (the logger, the Contest screen's second window, the scoreboard, the club board), a torn-off Phone or CW band map, the Satellites window, and a board's own window — **fires while typing too** | Stop TX. In the logger window the same press clears the log line as well. |
 | `Ctrl+K` (`⌘K` on macOS) | Settings — **fires while typing too** | Put the cursor in **Find a setting**. |
 | `↑` `↓` `Home` `End` | List | Move between rows. The list is one Tab stop. |
 | `Enter` / `Space` | List | Work the focused row, once however long the key is held. On Phone only `Enter` does: `Space` is push-to-talk there, and with **Lock** on it does nothing to a row. |
@@ -346,24 +352,30 @@ the middle of a contact. With Alt, Ctrl or Cmd held a key is left to the system.
 
 ## Windows you can tear off
 
-Fifteen panels open in their own OS window for a multi-monitor shack. The
+Sixteen panels open in their own OS window for a multi-monitor shack. The
 control sits on the panel's own header — **⧉ Pop out** in most places, **↗ Pop out**
 on Memories, **⧉ Pop out board** on the club band board, and a bare **⧉**
 on Operate and Satellites. Where a panel has no such control, it does not
-detach, and **most sections do not**: there is no pop-out for the logbook,
-awards, stats, Repeaters, Settings, chat, or the Phone, CW, RTTY, PSK,
-SSTV, APRS and JS8 cockpits.
+detach, and **most sections do not**: there is no pop-out for awards, stats,
+Repeaters, Settings, chat, or the Phone, CW, RTTY, PSK, SSTV, APRS and JS8 cockpits.
+
+**Or right-click a screen's button**, without leaving the screen you are on: its area or its
+section in the two rows at the top, or its line in an area's quick list. The screen opens in its
+own window, the same one its ⧉ opens. An area's button opens the section a click on it would
+have taken you to. From the keyboard, press the Menu key or `Shift+F10` on the button. A screen
+with no window of its own says so and nothing opens.
 
 | Panel | Control | Notes |
 |---|---|---|
 | Operate cockpit | ⧉ in the cockpit header | The full cockpit, keyboard shortcuts included. |
-| Waterfall | ⧉ on the waterfall pane head, in Operate | One of two pop-outs that vacate their place in the main window (the Contest screen is the other); closing it re-docks the pane. There is also a manual re-dock control if it does not. |
+| Waterfall | ⧉ on the waterfall pane head, in Operate | One of two pop-outs that vacate their place in the main window (the Contest screen is the other); closing it re-docks the pane. There is also a manual re-dock control if it does not. Its room on the screen is free at once when you pop it out, and taken again at once when you re-dock it, also with TX on. During a transmission neither moves anything, so **Stop TX** stays where it is: the change waits until TX is off. If you re-docked it during a transmission, you can also click **Re-dock waterfall** again once nothing is being transmitted. |
 | Map | **Map** in the Operate header | Opens with the Parks layer on, independent of the Conditions map's layer picks. |
 | Conditions | ⧉ Pop out, Conditions header | The globe with its own pane grid. |
 | Needed board | ⧉ Pop out, Needed header | A header checkbox, **open at launch**, force-opens it every start. |
 | Spots board | ⧉ Pop out, Spots header | Its filters are its own and last while the window is open: it starts on the Spots view's filters as they are when you press Pop out. |
 | DXpeditions | ⧉ Pop out, DXpeditions header | |
 | Satellites | ⧉ in the Satellites header | |
+| Logbook | **Tools ▸ ⧉ Pop out**, Logbook toolbar | The whole Logbook, editing included. Both windows show the same log. [More](logbook-qsl.md#the-logbook-in-a-window-of-its-own) |
 | Memories | ↗ Pop out, Memories toolbar | |
 | POTA / SOTA | POTA/SOTA header | |
 | Contest scoreboard | ⧉ Pop out, over the Contest screen's score tiles | |

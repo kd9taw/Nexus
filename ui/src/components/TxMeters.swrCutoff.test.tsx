@@ -32,7 +32,7 @@ describe('the SWR tooltip follows the operator’s cutoff (#476)', () => {
     const t = title(render(<TxMeters radio={radio(true)} />).container)
     expect(t).toContain('3.0:1')
     expect(t).not.toContain('2:1')
-    expect(t).toContain('Transmit limits')
+    expect(t).toContain('What stops a transmission')
   })
 
   it('follows a save without a remount', () => {

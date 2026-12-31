@@ -103,6 +103,31 @@ describe('a state the search never heard from', () => {
     expect(note.textContent).toContain('MD')
   })
 
+  // Every state refused and nothing from hearham either: the area is not known to be empty.
+  it('with nothing to show, stands in the list\'s place, never "No repeaters"', async () => {
+    const words = async (missing: string[], over: Partial<RepeaterSearchResult> = {}) => {
+      cleanup()
+      repeaterSearch.mockResolvedValue({ ...result(missing), rows: [], ...over })
+      render(<RadioProgView myGrid="FN31" />)
+      fireEvent.click(screen.getByRole('button', { name: /fetch/i }))
+      return waitFor(() => {
+        const empty = document.querySelector('.rp-results .aw-empty')
+        expect(empty).toBeTruthy()
+        return empty!.textContent ?? ''
+      })
+    }
+    const refused = await words(['MA', 'RI'])
+    expect(refused).toMatch(/RepeaterBook did not answer for MA, RI/)
+    expect(refused).not.toMatch(/No (FM )?repeaters/)
+    expect(screen.getAllByText(/RepeaterBook did not answer for/)).toHaveLength(1)
+    // hearham's list missing as well: that takes the list's place, and the states keep their note.
+    const both = await words(['MA'], { hearhamUnavailable: true })
+    expect(both).toMatch(/hearham repeater list could not be read/)
+    expect(screen.getByText(/RepeaterBook did not answer for/).closest('.rp-note')).toBeTruthy()
+    // CONTROL: the same empty list with every state read is the area's own answer.
+    expect(await words([])).toMatch(/No FM repeaters/)
+  })
+
   it('says nothing when every planned state answered', async () => {
     await fetchWith([])
     expect(screen.queryByText(/RepeaterBook did not answer for/i)).toBeNull()

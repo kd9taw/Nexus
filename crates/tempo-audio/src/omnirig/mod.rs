@@ -346,7 +346,7 @@ impl OmniStatus {
                 "is not responding — check the radio is on and its CAT settings match OmniRig"
             }
             OmniStatus::Online => "is online",
-            OmniStatus::Other(_) => "reported a status this build does not recognise",
+            OmniStatus::Other(_) => "reported a status this build does not recognize",
         };
         format!("OmniRig {} {what}", slot.label())
     }
@@ -1216,6 +1216,8 @@ pub struct OmniBackend {
     /// ([`OmniDaemon::set_on_air`]). No write is held meanwhile, as the unkey waits behind it.
     keyed: AtomicBool,
     on_air: AtomicBool,
+    /// The engine's stops, for the last look before a key ([`OmniDaemon::set_stop_tx`]).
+    stop_tx: Mutex<Option<tempo_app::engine::StopTx>>,
     /// When a key was last let go: OmniRig's PTT reading may still show it for [`SETTLE`].
     key_up: Mutex<Option<Instant>>,
     /// The last split change asked for while the radio transmits ([`Self::hold_split`]).
@@ -1226,6 +1228,9 @@ pub struct OmniBackend {
     /// ([`Self::split`]). The rigctld answer can only say `1`, so the radio loop reads it here
     /// ([`OmniDaemon::split_unread`]) to tell the operator why Fake It did not key.
     split_unread: AtomicBool,
+    /// The last `t` was answered while OmniRig did not have the radio online: with what it last read,
+    /// or "off" ([`OmniDaemon::ptt_unread`]).
+    ptt_unread: AtomicBool,
 }
 
 /// `m` locked, whatever a panicking holder left.
@@ -1246,10 +1251,12 @@ impl OmniBackend {
             writing: Mutex::new(()),
             keyed: AtomicBool::new(false),
             on_air: AtomicBool::new(false),
+            stop_tx: Mutex::new(None),
             key_up: Mutex::new(None),
             held: Mutex::new(None),
             last_tx: Mutex::new(None),
             split_unread: AtomicBool::new(false),
+            ptt_unread: AtomicBool::new(false),
         }
     }
 
@@ -1842,7 +1849,12 @@ impl RigBackend for OmniBackend {
     }
 
     fn ptt(&self) -> bool {
-        self.link.call(|c| c.ptt()).unwrap_or(false)
+        let read = self
+            .link
+            .call(|c| Ok((c.ptt()?, c.status().is_ok_and(|(st, _)| st.online()))));
+        let heard = matches!(read, Ok((_, true)));
+        self.ptt_unread.store(!heard, Ordering::Relaxed);
+        read.is_ok_and(|(on, _)| on)
     }
 
     /// ⛔ A SPLIT OMNIRIG HAS NOT READ ANSWERS ON where the rig file reads split (or will not say),
@@ -2011,7 +2023,18 @@ impl RigBackend for OmniBackend {
         if on {
             self.keyed.store(true, Ordering::Relaxed);
         }
-        let taken = self.link.call(move |c| c.set_ptt(on)).is_ok();
+        // ⛔ The last look at Stop TX and TX Off, on the worker's thread: the call can wait there
+        // behind another. Never for an unkey.
+        let stop = locked(&self.stop_tx).clone().filter(|_| on);
+        let taken = self
+            .link
+            .call(move |c| {
+                if stop.is_some_and(|stop| stop.overtook()) {
+                    return Err(OmniError::Com(crate::rig::STOPPED.into()));
+                }
+                c.set_ptt(on)
+            })
+            .is_ok();
         if !on && taken {
             *locked(&self.key_up) = Some(Instant::now());
             self.keyed.store(false, Ordering::Relaxed);
@@ -2230,6 +2253,12 @@ impl OmniDaemon {
         self.backend.dial_refusal()
     }
 
+    /// The last PTT read says nothing of the radio now ([`OmniBackend::ptt_unread`]): see
+    /// `CivDaemon::ptt_unread`.
+    pub fn ptt_unread(&self) -> bool {
+        self.backend.ptt_unread.load(Ordering::Relaxed)
+    }
+
     /// The last split read answered on only because OmniRig has not read the radio's split yet.
     pub fn split_unread(&self) -> bool {
         self.backend.split_unread()
@@ -2256,6 +2285,11 @@ impl OmniDaemon {
         if on {
             *locked(&self.backend.last_tx) = Some(Instant::now());
         }
+    }
+
+    /// The engine's stops: a key one has overtaken is not sent.
+    pub fn set_stop_tx(&self, stop: tempo_app::engine::StopTx) {
+        *locked(&self.backend.stop_tx) = Some(stop);
     }
 
     /// Tell the shim whether the radio loop has a key down, on whatever line keys the radio: a write
@@ -2835,6 +2869,54 @@ pub(crate) mod tests {
         assert_eq!(CALL_TIMEOUT, Duration::from_millis(1500));
     }
 
+    /// ⛔ A Stop TX that comes while a key waits behind another call to OmniRig keeps it off the
+    /// radio. An unkey goes out whatever was pressed.
+    #[test]
+    fn a_stop_keeps_a_key_waiting_for_omnirig_off() {
+        let mock = Arc::new(MockOmni::online());
+        let (b, _w) = backend_over(mock.clone());
+        let stop = tempo_app::engine::StopTx::default();
+        *locked(&b.stop_tx) = Some(stop.clone());
+        std::thread::scope(|s| {
+            // The key's own look at OmniRig's status waits, another call joins the line behind it,
+            // and the key itself then waits behind that one.
+            let held = mock.status.lock().unwrap();
+            let key = s.spawn(|| reply("T 1", &b));
+            std::thread::sleep(Duration::from_millis(30));
+            s.spawn(|| {
+                b.link.call(|_| {
+                    std::thread::sleep(Duration::from_millis(150));
+                    Ok(())
+                })
+            });
+            std::thread::sleep(Duration::from_millis(30));
+            drop(held);
+            std::thread::sleep(Duration::from_millis(50));
+            stop.press();
+            assert_eq!(key.join().unwrap(), "RPRT -1\n");
+        });
+        assert!(!*mock.ptt.lock().unwrap());
+        *mock.ptt.lock().unwrap() = true;
+        assert_eq!(reply("T 0", &b), "RPRT 0\n");
+        assert!(!*mock.ptt.lock().unwrap(), "the unkey went out");
+        *locked(&b.stop_tx) = Some(Default::default());
+        assert_eq!(reply("T 1", &b), "RPRT 0\n");
+        assert!(*mock.ptt.lock().unwrap());
+    }
+
+    /// ⛔ Nor does a key go to a radio no longer in use; its unkey still does.
+    #[test]
+    fn nothing_keys_an_omnirig_radio_no_longer_in_use() {
+        let mock = Arc::new(MockOmni::online());
+        let (b, _w) = backend_over(mock.clone());
+        *locked(&b.stop_tx) = Some(crate::rig::tests::stops_of_a_radio_left());
+        assert_eq!(reply("T 1", &b), "RPRT -1\n");
+        assert!(!*mock.ptt.lock().unwrap());
+        *mock.ptt.lock().unwrap() = true;
+        assert_eq!(reply("T 0", &b), "RPRT 0\n");
+        assert!(!*mock.ptt.lock().unwrap(), "the unkey went out");
+    }
+
     #[test]
     fn omnirig_round_trips_frequency_mode_and_ptt_through_the_rigctld_protocol() {
         let mock = Arc::new(MockOmni::online());
@@ -3358,6 +3440,22 @@ pub(crate) mod tests {
             &format!("127.0.0.1:{port}"),
             Duration::from_millis(800)
         ));
+    }
+
+    /// OmniRig has no power setting to offer, and the daemon says so in both ways a Tune asks for
+    /// (`Rig::set_power_taken`): such a radio is tuned at the power set on it.
+    #[test]
+    fn omnirig_says_it_has_no_power_setting() {
+        let mock = Arc::new(MockOmni::online());
+        let d = OmniDaemon::start_with(
+            Box::new(move || Ok(Box::new(mock) as Box<dyn OmniRigClient>)),
+            RigSlot::Rig1,
+            0,
+        )
+        .expect("daemon starts");
+        let mut rig = crate::rig::Rig::rigctld(&format!("127.0.0.1:{}", d.local_addr().port()));
+        let word = rig.set_power_taken(0.1).expect("it answers");
+        assert_eq!(word, crate::rig::PowerSet::NoSetting);
     }
 
     /// TX SAFETY: a daemon torn down while the rig is keyed sends a key-up on the way out.

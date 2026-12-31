@@ -3,6 +3,7 @@
 // ⛔ KEEP NO STATE HERE THAT MUST OUTLIVE THE TAB. This is drawn only while its tab shows, so anything kept in it is
 // forgotten on leaving the tab. Unsaved text, a running test or scan, timers and the form itself live in
 // SettingsPanel and come in as props.
+import { SettingsSection } from './SettingsSection'
 import { JS8_ALL_SPEEDS_MASK, JS8_SPEED_LIST } from '../js8Vocab'
 import { Js8ComposeSettings } from './Js8ComposeSettings'
 import { Js8FrequencySettings } from './Js8FrequencySettings'
@@ -17,6 +18,8 @@ import { Js8PaneStyleSettings } from './Js8PaneStyleSettings'
 import { pickJs8SoundFile } from '../api'
 import type { Theme } from '../useTheme'
 import { upperTyped } from '../typedInput'
+import { Help, SettingsField } from './SettingsHelp'
+import { SafetySave } from './SettingsSaving'
 
 interface SettingsJs8TabProps {
   markDirty: () => void
@@ -126,11 +129,11 @@ export function SettingsJs8Tab({
                too), the idle watchdog, and the INFO / STATUS / group texts. HB on/off is
                deliberately NOT here: it is session-only (the cockpit's HB chip) and never
                persists (spec G3). Speed names are the mode's own vocabulary (js8Vocab). ---- */}
-          <fieldset className="settings-section" id="settings-js8" {...fold('js8')} {...cards('js8')}>
+          <SettingsSection id="js8" {...fold('js8')} {...cards('js8')}>
             <legend>{t('settings.js8.legend')}</legend>
             <div className="settings-featgroup">
               <span className="settings-featgroup-title">{t('settings.js8.receiving.title')}</span>
-              <label className="settings-field">
+              <SettingsField>
                 <span className="settings-label">{t('settings.js8.speed.label')}</span>
                 <select
                   className="settings-input"
@@ -143,9 +146,9 @@ export function SettingsJs8Tab({
                     </option>
                   ))}
                 </select>
-                <span className="settings-hint">{t('settings.js8.speed.hint')}</span>
-              </label>
-              <div className="settings-field">
+                <Help k="settings.js8.speed.hint" />
+              </SettingsField>
+              <SettingsField as="div">
                 <span className="settings-label">{t('settings.js8.rxSpeeds.label')}</span>
                 <div className="js8-rx-speeds">
                   {JS8_SPEED_LIST.map((s) => {
@@ -169,11 +172,11 @@ export function SettingsJs8Tab({
                     )
                   })}
                 </div>
-                <span className="settings-hint">{t('settings.js8.rxSpeeds.hint')}</span>
-              </div>
+                <Help k="settings.js8.rxSpeeds.hint" />
+              </SettingsField>
               {/* JS8Call's "Remove callsigns from call activity after" (CallsignAging): 0,
                   "Disabled", to 1440 minutes (Configuration.ui:464-490). */}
-              <label className="settings-field">
+              <SettingsField>
                 <span className="settings-label">{t('settings.js8.callsignAgingMin.label')}</span>
                 <input
                   className="settings-input"
@@ -186,11 +189,11 @@ export function SettingsJs8Tab({
                   onChange={(e) => updateMinutes('js8CallsignAgingMin', e.target.value, 1440)}
                   autoComplete="off"
                 />
-                <span className="settings-hint">{t('settings.js8.callsignAgingMin.hint')}</span>
-              </label>
+                <Help k="settings.js8.callsignAgingMin.hint" />
+              </SettingsField>
               {/* JS8Call's "Remove messages from band activity after" (ActivityAging): 0,
                   "Disabled", to 1440 minutes, 2 by default (Configuration.ui:506-531). */}
-              <label className="settings-field">
+              <SettingsField>
                 <span className="settings-label">{t('settings.js8.activityAgingMin.label')}</span>
                 <input
                   className="settings-input"
@@ -203,8 +206,8 @@ export function SettingsJs8Tab({
                   onChange={(e) => updateMinutes('js8ActivityAgingMin', e.target.value, 1440)}
                   autoComplete="off"
                 />
-                <span className="settings-hint">{t('settings.js8.activityAgingMin.hint')}</span>
-              </label>
+                <Help k="settings.js8.activityAgingMin.hint" />
+              </SettingsField>
             </div>
 
             {/* JS8Call's Settings ▸ Frequencies: the operator's own list, returning to the last
@@ -262,7 +265,7 @@ export function SettingsJs8Tab({
                 </label>
                 <span className="settings-hint">{t('settings.js8.hbAck.hint')}</span>
               </div>
-              <label className="settings-field">
+              <SettingsField>
                 <span className="settings-label">{t('settings.js8.hbAckDeny.label')}</span>
                 <ListInput
                   className="settings-input"
@@ -271,8 +274,8 @@ export function SettingsJs8Tab({
                   autoComplete="off"
                   spellCheck={false}
                 />
-                <span className="settings-hint">{t('settings.js8.hbAckDeny.hint')}</span>
-              </label>
+                <Help k="settings.js8.hbAckDeny.hint" />
+              </SettingsField>
               <Js8HeartbeatSettings form={form} update={updateBool} />
               <div className="settings-field">
                 <label className="settings-toggle">
@@ -306,7 +309,7 @@ export function SettingsJs8Tab({
                 </label>
                 <span className="settings-hint">{t('settings.js8.autoreplyConfirmation.hint')}</span>
               </div>
-              <label className="settings-field">
+              <SettingsField>
                 <span className="settings-label">{t('settings.js8.autoreplyAllow.label')}</span>
                 <ListInput
                   className="settings-input"
@@ -315,9 +318,9 @@ export function SettingsJs8Tab({
                   autoComplete="off"
                   spellCheck={false}
                 />
-                <span className="settings-hint">{t('settings.js8.autoreplyAllow.hint')}</span>
-              </label>
-              <label className="settings-field">
+                <Help k="settings.js8.autoreplyAllow.hint" stays />
+              </SettingsField>
+              <SettingsField>
                 <span className="settings-label">{t('settings.js8.autoreplyDeny.label')}</span>
                 <ListInput
                   className="settings-input"
@@ -326,8 +329,8 @@ export function SettingsJs8Tab({
                   autoComplete="off"
                   spellCheck={false}
                 />
-                <span className="settings-hint">{t('settings.js8.autoreplyDeny.hint')}</span>
-              </label>
+                <Help k="settings.js8.autoreplyDeny.hint" />
+              </SettingsField>
               <div className="settings-field">
                 <label className="settings-toggle">
                   <span className="settings-label">{t('settings.js8.relay.label')}</span>
@@ -344,7 +347,8 @@ export function SettingsJs8Tab({
                 </label>
                 <span className="settings-hint">{t('settings.js8.relay.hint')}</span>
               </div>
-              <label className="settings-field">
+              <div className="settings-field">
+              <label className="settings-field-in">
                 <span className="settings-label">{t('settings.js8.idleWatchdogMin.label')}</span>
                 <input disabled={locked('js8IdleWatchdogMin')} data-setting="js8IdleWatchdogMin"
                   className="settings-input"
@@ -359,11 +363,13 @@ export function SettingsJs8Tab({
                 {setAtStation('js8IdleWatchdogMin')}
                 <span className="settings-hint">{t('settings.js8.idleWatchdogMin.hint')}</span>
               </label>
+              <SafetySave keys={['js8IdleWatchdogMin']} />
+              </div>
             </div>
 
             <div className="settings-featgroup">
               <span className="settings-featgroup-title">{t('settings.js8.station.title')}</span>
-              <label className="settings-field">
+              <SettingsField>
                 <span className="settings-label">{t('settings.js8.info.label')}</span>
                 <input
                   className="settings-input"
@@ -372,9 +378,9 @@ export function SettingsJs8Tab({
                   autoComplete="off"
                   spellCheck={false}
                 />
-                <span className="settings-hint">{t('settings.js8.info.hint')}</span>
-              </label>
-              <label className="settings-field">
+                <Help k="settings.js8.info.hint" />
+              </SettingsField>
+              <SettingsField>
                 <span className="settings-label">{t('settings.js8.status.label')}</span>
                 <input
                   className="settings-input"
@@ -383,9 +389,9 @@ export function SettingsJs8Tab({
                   autoComplete="off"
                   spellCheck={false}
                 />
-                <span className="settings-hint">{t('settings.js8.status.hint')}</span>
-              </label>
-              <label className="settings-field">
+                <Help k="settings.js8.status.hint" />
+              </SettingsField>
+              <SettingsField>
                 <span className="settings-label">{t('settings.js8.groups.label')}</span>
                 <ListInput
                   className="settings-input"
@@ -394,8 +400,8 @@ export function SettingsJs8Tab({
                   autoComplete="off"
                   spellCheck={false}
                 />
-                <span className="settings-hint">{t('settings.js8.groups.hint')}</span>
-              </label>
+                <Help k="settings.js8.groups.hint" />
+              </SettingsField>
             </div>
 
             {/* Sending: two of JS8Call's transmit options, both off by default as there. */}
@@ -416,7 +422,7 @@ export function SettingsJs8Tab({
                 </label>
                 <span className="settings-hint">{t('settings.js8.holdPtt.hint')}</span>
               </div>
-              <div className="settings-field">
+              <SettingsField as="div">
                 <label className="settings-toggle">
                   <span className="settings-label">{t('settings.js8.txOffsetWhileSending.label')}</span>
                   <button
@@ -430,7 +436,7 @@ export function SettingsJs8Tab({
                   </button>
                 </label>
                 <span className="settings-hint">{t('settings.js8.txOffsetWhileSending.hint')}</span>
-              </div>
+              </SettingsField>
               {/* JS8Call's Tx delay: its spin box's 0.1 to 0.5 s, 0.2 s by default. */}
               <label className="settings-field">
                 <span className="settings-label">{t('settings.js8.txDelay.label')}</span>
@@ -534,7 +540,7 @@ export function SettingsJs8Tab({
                 Remote page: the keys are withheld from Remote's settings projection, so the page
                 could only show a guess. */}
             <Js8ApiSettings form={form} onSwitch={updateBool} onPort={updateNum} locked={locked} setAtStation={setAtStation} />
-          </fieldset>
+          </SettingsSection>
     </>
   )
 }

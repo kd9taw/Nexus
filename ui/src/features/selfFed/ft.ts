@@ -40,6 +40,8 @@ import { sliceStore } from './sliceStore'
 
 export interface FtDecodeFeed {
   decodes: DecodeRow[]
+  /** The period's earlier decode passes, for the calls over the waterfall (`AppSnapshot.earlierDecodes`). */
+  earlierDecodes?: DecodeRow[]
   lateDecodes?: LateDecodes
   highlights?: AppSnapshot['highlights']
   slot: number
@@ -62,6 +64,8 @@ export interface FtRosterFeed {
   band: string
   tier: Tier
   myGrid: string
+  /** The operator's callsign: the Call Roster never hides the country of a station calling it. */
+  myCall: string
   /** The call the QSO in progress is with, or null. */
   workingCall: string | null
 }
@@ -121,6 +125,7 @@ export function ftSlicesFrom(
   return {
     decodes: {
       decodes: snap.recentDecodes,
+      ...(snap.earlierDecodes ? { earlierDecodes: snap.earlierDecodes } : {}),
       ...(snap.lateDecodes ? { lateDecodes: snap.lateDecodes } : {}),
       ...(snap.highlights ? { highlights: snap.highlights } : {}),
       slot: r.slot,
@@ -141,6 +146,7 @@ export function ftSlicesFrom(
       band: r.band,
       tier,
       myGrid: snap.mygrid,
+      myCall: snap.mycall,
       workingCall: snap.qso?.dxcall ?? null,
     },
     qso: snap.qso,

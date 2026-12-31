@@ -12,7 +12,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { act, render, screen, cleanup, waitFor, fireEvent } from '@testing-library/react'
 import { useState } from 'react'
-import { confirmDialog, ConfirmHost } from './confirm'
+import { chooseDialog, confirmDialog, ConfirmHost } from './confirm'
 
 // THE BUDGET (2026-10-09). The slowest case here, "shows the question and resolves true only on the…", takes 0.21 s
 // and 0.52 s on one core (two runs); a loaded full suite on this box has run cases up to 20 times slower than one
@@ -65,6 +65,40 @@ describe('confirmDialog', () => {
     await waitFor(() => expect(screen.getByText('Reset everything?')).toBeTruthy())
     screen.getByRole('button', { name: 'Cancel' }).click()
     await expect(answer).resolves.toBe(false)
+  })
+})
+
+// A question with a second thing to do: each button gives its own answer, and what is not one of the two is
+// still a no, so a caller that acts on either never acts on a dismissal.
+describe('chooseDialog', () => {
+  const ask = () =>
+    chooseDialog({ title: 'Which?', confirmLabel: 'All', otherLabel: 'The rest', cancelLabel: 'Neither' })
+
+  it.each([
+    ['All', true],
+    ['The rest', 'other'],
+    ['Neither', false],
+  ])('%s answers %s', async (name, expected) => {
+    render(<ConfirmHost />)
+    const answer = ask()
+    fireEvent.click(await screen.findByRole('button', { name }))
+    await expect(answer).resolves.toBe(expected)
+  })
+
+  it('answers false on Esc, when another question takes its place, and with no host', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+    await expect(ask()).resolves.toBe(false)
+    err.mockRestore()
+    render(<ConfirmHost />)
+    const escaped = ask()
+    fireEvent.keyDown(await screen.findByRole('dialog'), { key: 'Escape' })
+    await expect(escaped).resolves.toBe(false)
+    const replaced = ask()
+    await screen.findByRole('button', { name: 'The rest' })
+    void confirmDialog({ title: 'Another?' })
+    await expect(replaced).resolves.toBe(false)
+    // The question that took its place offers no second thing.
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'The rest' })).toBeNull())
   })
 })
 

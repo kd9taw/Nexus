@@ -340,7 +340,7 @@ fn sub_mode_name(mode: Mode, data: Option<u8>) -> String {
 fn level_names_a_receiver(name: &str) -> bool {
     matches!(
         name,
-        "STRENGTH" | "ATT" | "PREAMP" | "RF" | "AGC" | "NR" | "NB" | "AF" | "SQL"
+        "STRENGTH" | "ATT" | "PREAMP" | "RF" | "AGC" | "NR" | "NB" | "AF" | "SQL" | "NOTCHF_RAW"
     )
 }
 
@@ -376,6 +376,9 @@ struct SatSplit {
     /// engaged as the split itself: this is a state we found and borrowed, so
     /// the release puts it back. Never set from a state we did not change.
     op_satmode_off: bool,
+    /// An A/B split (`0F 01`) this daemon sent may be on the radio: taken, or not answered, and no
+    /// split off taken since ([`CivBackend::ab_split_is_off`]).
+    ab_may_stand: bool,
 }
 
 /// rigctld-protocol backend that translates every verb to CI-V through the engine.
@@ -487,6 +490,8 @@ pub struct CivBackend {
     /// broker's disconnect fail-safe unkey can skip while Nexus is on the air (its own Rig is a
     /// client here, and a transient reconnect must not steal the over). See `owner_transmitting`.
     tx_intent: Arc<AtomicBool>,
+    /// The engine's stops, for the last look before a key ([`CivDaemon::set_stop_tx`]).
+    stop_tx: Mutex<Option<tempo_app::engine::StopTx>>,
     /// Satellite-mode split state — and the lock is LOAD-BEARING, not
     /// decoration: the daemon serves one shared backend to a thread per TCP
     /// connection, so without it a `f` poll (Nexus's own Rig, or WSJT-X) can
@@ -526,6 +531,8 @@ pub struct CivBackend {
     /// refusal): [`Self::read_sub`] then skips its immediate second try, which a radio that has
     /// gone quiet would only hold the loop for one more deadline over.
     restore_unanswered: AtomicBool,
+    /// The last PTT read drew no answer ([`CivDaemon::ptt_unread`]).
+    ptt_unread: AtomicBool,
 }
 
 /// The operator's filter memories a mode change can land in, for [`CivBackend::fil_memory`]: an
@@ -561,7 +568,20 @@ fn cache_fresh(last_ok: Option<std::time::Instant>, now: std::time::Instant) -> 
     last_ok.is_some_and(|t| now.saturating_duration_since(t) <= CIV_CACHE_GRACE)
 }
 
+/// The last look at Stop TX and TX Off for a key frame ([`CivHandle::key`]).
+fn unless(stop: &Option<tempo_app::engine::StopTx>) -> Option<super::engine::Unless> {
+    let stop = stop.clone()?;
+    Some(Box::new(move || stop.overtook()))
+}
+
 impl CivBackend {
+    fn stop_tx(&self) -> Option<tempo_app::engine::StopTx> {
+        self.stop_tx
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
     pub fn new(
         h: CivHandle,
         addr: u8,
@@ -588,11 +608,13 @@ impl CivBackend {
             data_mode: std::sync::atomic::AtomicU8::new(data_mode.clamp(1, 3)),
             split: AtomicBool::new(false),
             tx_intent,
+            stop_tx: Mutex::new(None),
             band: Mutex::new(SatSplit {
                 engaged: false,
                 cap: None,
                 sel_stray: held,
                 op_satmode_off: false,
+                ab_may_stand: false,
             }),
             rx_addressing,
             keying: KeyingPolicy::Allowed,
@@ -600,6 +622,7 @@ impl CivBackend {
             keys_written: std::sync::atomic::AtomicU64::new(0),
             gate: Arc::new(TxGate::new(held)),
             restore_unanswered: AtomicBool::new(false),
+            ptt_unread: AtomicBool::new(false),
         }
     }
 
@@ -895,6 +918,39 @@ impl CivBackend {
         .map(|f| commands::parse_dsp_func(&f, commands::FUNC_SATMODE))
     }
 
+    /// ⛔ NO A/B SPLIT UNDER SATELLITE MODE. Nexus's split for a bird on one band stood when the next
+    /// bird, on two, asked for satellite mode; ending that mode brought the split back on the first
+    /// bird's uplink, with Nexus showing simplex. Icom does not say what satellite mode does to a
+    /// split (IC-9700 CI-V Reference Guide A7508-3EX-4, `0F` and `16 5A`), so it goes off while the
+    /// radio is still out of that mode, and is read back.
+    ///
+    /// `false` = it may still be on, and satellite mode must not be sent. `FA` to the read is a radio
+    /// without it: its "OK" to the split off is its word. With no split known of, only a radio that
+    /// says it is in one (left there by an earlier connection) is sent anything, and one that does
+    /// not say goes on as ever.
+    fn ab_split_is_off(&self, g: &mut SatSplit) -> bool {
+        let read = || {
+            self.read(commands::read_split(self.addr), 0x0F, None)
+                .map(|f| commands::parse_split(&f))
+        };
+        if !g.ab_may_stand && read() != Ok(Some(true)) {
+            return true;
+        }
+        g.ab_may_stand = true;
+        let off = self.ack(commands::set_split(self.addr, false))
+            && matches!(read(), Ok(Some(false)) | Err(CivError::Nak));
+        if off {
+            g.ab_may_stand = false;
+            self.split.store(false, Ordering::Relaxed);
+        } else {
+            super::diag::note(
+                "cross-band split: the same-band split was not confirmed off, so satellite mode \
+                 was not sent",
+            );
+        }
+        off
+    }
+
     /// Engage satellite mode as the cross-band split (`S 1 Sub`). Returns true
     /// only when the rig's own `16 5A` read-back confirms it.
     fn engage_sat_split(&self, g: &mut SatSplit) -> bool {
@@ -939,6 +995,9 @@ impl CivBackend {
         // downlink back on Main.
         if !self.ensure_main(g) {
             return false; // a stray selection would read SUB as "the dial"
+        }
+        if !self.ab_split_is_off(g) {
+            return false;
         }
         let dial = self
             .read(commands::read_freq(self.addr), 0x03, None)
@@ -991,7 +1050,10 @@ impl CivBackend {
     /// [`Self::ack`] for a write whose client must hear WHY it did not take: `FA` is the radio
     /// refusing it; no reply, or no engine left to carry one, is the radio not answering.
     fn answer(&self, f: Frame) -> Result<(), SetFault> {
-        match self.h.transact(f, Expect::Ack) {
+        Self::answered(self.h.transact(f, Expect::Ack))
+    }
+    fn answered(r: Result<Frame, CivError>) -> Result<(), SetFault> {
+        match r {
             Ok(_) => Ok(()),
             Err(CivError::Nak) => Err(SetFault::Refused),
             Err(CivError::Timeout | CivError::Gone) => Err(SetFault::NoAnswer),
@@ -1044,7 +1106,8 @@ impl CivBackend {
         // `commands::comp_level_from_read`), and two places cannot carry the byte: 0.09 is
         // bytes 22 to 24, across the edge of steps 0 and 1. So it goes out to six places, as
         // Hamlib's `%f` hands it over; the other levels keep their two.
-        if sub == commands::LVL_COMP {
+        // …and so does the notch's position, one of 256, which two places would blur.
+        if sub == commands::LVL_COMP || sub == commands::LVL_NOTCH_POS {
             return Some(format!("{:.6}", f64::from(raw) / 255.0));
         }
         Some(format!("{:.2}", f64::from(raw) / 255.0))
@@ -1539,6 +1602,9 @@ impl CivBackend {
                 let civ = commands::parse_agc_civ(&f)?;
                 Some(format!("{}", commands::agc_hamlib_from_civ(civ)))
             }
+            // Where the manual notch sits, as the knob's position; its frequency in Hz (`NOTCHF`)
+            // is not on the bus and stays unanswered.
+            crate::rig::NOTCH_POS => self.dsp_level(who, commands::LVL_NOTCH_POS),
             // The fractional `0x14 <sub>` family — AF gain, RF gain, squelch, NR, NB and
             // compressor DEPTH — all 0..1 like mic gain, and all distinct from the
             // NR/NB/COMP on/off FUNCS on `0x16`. `COMP` here is the knob; `COMP_METER`
@@ -1622,6 +1688,15 @@ impl CivBackend {
                 };
                 Some(self.ack_on(who, commands::set_preamp_index(self.addr, idx)))
             }
+            // The notch's position goes out whole, one of 256, and never by the percent path. A
+            // value that is no number is refused, not answered `None`, as for the attenuator.
+            crate::rig::NOTCH_POS => {
+                let Some(pos) = value.trim().parse::<f64>().ok().filter(|v| v.is_finite()) else {
+                    return Some(false);
+                };
+                let pos = (pos.clamp(0.0, 1.0) * 255.0).round() as u8;
+                Some(self.ack_on(who, commands::set_notch_pos(self.addr, pos)))
+            }
             // The same `0x14 <sub>` family as the getter, off the same table.
             _ => commands::level_sub(name).and_then(|sub| self.set_dsp_level_pct(who, sub, value)),
         }
@@ -1685,11 +1760,12 @@ impl CivBackend {
 
     /// The CTCSS tone on receiver `rx` — the transmitting one, Main by default: `1B 00` sets
     /// the tone, `16 42` switches it on (both attempted whatever the first answered); tone
-    /// `0` only switches it off.
+    /// `0` switches off what mutes or tones the channel ([`Self::no_tone_on`]).
     fn set_ctcss_on(&self, rx: ReceiverId, tenths: u32) -> Option<bool> {
-        let frames = if tenths == 0 {
-            vec![(commands::set_tone_func(self.addr, false), Expect::Ack)]
-        } else {
+        if tenths == 0 {
+            return self.no_tone_on(rx);
+        }
+        let frames = {
             vec![
                 (commands::set_repeater_tone(self.addr, tenths), Expect::Ack),
                 (commands::set_tone_func(self.addr, true), Expect::Ack),
@@ -1699,6 +1775,28 @@ impl CivBackend {
             self.on_receiver(rx, frames)
                 .is_some_and(|r| r.iter().all(Result::is_ok)),
         )
+    }
+
+    /// A channel with no tone: the tone off, and the tone squelch and DTCS the last channel left on
+    /// with it. Each is a switch of its own, and with either on the receiver stays muted for a
+    /// signal without that tone. Only what the model's CI-V reference lists is sent; a radio whose
+    /// model is not known gets the tone's switch alone.
+    fn no_tone_on(&self, rx: ReceiverId) -> Option<bool> {
+        let mut frames = vec![(commands::set_tone_func(self.addr, false), Expect::Ack)];
+        if self.model.is_some() {
+            frames.push((commands::tone_squelch_off(self.addr), Expect::Ack));
+        }
+        let dtcs = self.model.is_some_and(commands::has_dtcs);
+        if dtcs {
+            frames.push((commands::tone_mode_off(self.addr), Expect::Ack));
+        }
+        let mut told = self.on_receiver(rx, frames).unwrap_or_default();
+        // A radio that refuses the combined setting still has DTCS's own switch.
+        if dtcs && told.pop().is_some_and(|r| r.is_err()) {
+            let dtcs_off = vec![(commands::dtcs_off(self.addr), Expect::Ack)];
+            told.extend(self.on_receiver(rx, dtcs_off).unwrap_or_default());
+        }
+        Some(!told.is_empty() && told.iter().all(Result::is_ok))
     }
 
     // ---- THE IF FILTER WIDTH (`1A 03`), Main's — the passband the scope's filter edges move ----
@@ -1930,11 +2028,12 @@ impl RigBackend for CivBackend {
     /// receiver and takes no lock — `1C 00` carries no band-directed mark on the IC-7610
     /// (A7380-7EX-4 p. 9) and the IC-9700 has no such form. Exactly the bytes it always sent.
     fn ptt(&self) -> bool {
-        self.read(commands::read_ptt(self.addr), 0x1C, Some(0x00))
+        let read = self
+            .read(commands::read_ptt(self.addr), 0x1C, Some(0x00))
             .ok()
-            .and_then(|f| commands::parse_ptt(&f))
-            .or(self.h.state().ptt)
-            .unwrap_or(false)
+            .and_then(|f| commands::parse_ptt(&f));
+        self.ptt_unread.store(read.is_none(), Ordering::Relaxed);
+        read.or(self.h.state().ptt).unwrap_or(false)
     }
 
     fn split(&self) -> bool {
@@ -2125,7 +2224,14 @@ impl RigBackend for CivBackend {
             self.keys_written.fetch_add(1, Ordering::SeqCst);
         }
         let keys_before = self.keys_written.load(Ordering::SeqCst);
-        let mut answered = self.answer(commands::set_ptt(self.addr, on));
+        let mut answered = if on {
+            // One never written stays counted in `keys_written`: another connection's unanswered
+            // unkey then goes without its retry, never over a key.
+            let look = unless(&self.stop_tx());
+            Self::answered(self.h.key(commands::set_ptt(self.addr, true), look))
+        } else {
+            self.answer(commands::set_ptt(self.addr, false))
+        };
         if !on
             && self.retry_unkey
             && answered == Err(SetFault::NoAnswer)
@@ -2241,9 +2347,12 @@ impl RigBackend for CivBackend {
         if self.stranded_refuses("b", self.gate.try_cw()) {
             return Some(false);
         }
+        let stop = self.stop_tx();
         let ok = bytes.chunks(commands::MORSE_CHUNK).all(|c| {
             let chunk = String::from_utf8_lossy(c);
-            self.ack(commands::send_morse(self.addr, &chunk))
+            self.h
+                .key(commands::send_morse(self.addr, &chunk), unless(&stop))
+                .is_ok()
         });
         self.gate.cw_done();
         Some(ok)
@@ -2297,6 +2406,14 @@ impl RigBackend for CivBackend {
             if !on {
                 return Some(Ok(())); // released — never 0F 00 at this rig
             }
+        } else if !on
+            && tx_vfo.eq_ignore_ascii_case("sub")
+            && g.cap != Some(false)
+            && matches!(self.read_satmode(), Ok(Some(true)))
+            && !self.release_sat_split(&mut g)
+        {
+            // Satellite mode engaged by an earlier connection to this radio, and not left.
+            return Some(Err(SetFault::Refused));
         }
         // The A/B split is SAME-BAND by construction on this family, so a rig
         // the operator left in (cross-band) satellite mode has to come out of
@@ -2305,7 +2422,10 @@ impl RigBackend for CivBackend {
             return Some(Err(SetFault::Refused));
         }
         let set = self.answer(commands::set_split(self.addr, on));
+        // Unanswered, a split on may have been taken; refused, whatever stood still does.
+        g.ab_may_stand |= on && set != Err(SetFault::Refused);
         if set.is_ok() {
+            g.ab_may_stand = on;
             self.split.store(on, Ordering::Relaxed);
             if !on {
                 self.restore_operator_satmode(&mut g);
@@ -2669,6 +2789,13 @@ impl CivDaemon {
         )
     }
 
+    /// The last `t` was answered with the state of before, or "off", because the radio did not
+    /// answer the read. The rigctld answer cannot say so, so the radio loop asks here: a stop must not
+    /// take it for the radio's word.
+    pub fn ptt_unread(&self) -> bool {
+        self.civ.ptt_unread.load(Ordering::Relaxed)
+    }
+
     /// Does this daemon send an unanswered unkey once more before it answers (a shared bus,
     /// [`Link::shared`])? Its client must then wait for both tries on a release
     /// ([`crate::rig::Rig::set_unkey_retried`]).
@@ -2732,6 +2859,14 @@ impl CivDaemon {
     /// receive time only.
     pub fn read_vfo_b(&self, mode: bool) -> Result<VfoBAnswer, CivError> {
         self.civ.read_vfo_b(mode)
+    }
+
+    /// Is split on, read from the radio (`0F`)? The `s` verb answers with this daemon's own note of
+    /// it. `None`: no answer. The radio loop calls it at receive time only.
+    pub fn read_split(&self) -> Option<bool> {
+        let ask = commands::read_split(self.civ.addr);
+        let f = self.civ.read(ask, 0x0F, None).ok()?;
+        commands::parse_split(&f)
     }
 
     /// May the radio's selection stand on Sub, with Main not back yet? While it does, this
@@ -2805,6 +2940,15 @@ impl CivDaemon {
     /// The service loop calls this each tick with its keyed state.
     pub fn set_tx_intent(&self, on: bool) {
         self.tx_intent.store(on, Ordering::Relaxed);
+    }
+
+    /// The engine's stops: a key one has overtaken is not sent.
+    pub fn set_stop_tx(&self, stop: tempo_app::engine::StopTx) {
+        *self
+            .civ
+            .stop_tx
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(stop);
     }
 
     /// Flip the rig's DATA mode (`1A 06`) — the TUNE path uses this so a plain-USB Icom
@@ -3245,7 +3389,7 @@ mod tests {
     // Main/Sub band operation: satellite mode ON, Main = downlink, uplink
     // select-written into Sub, selection returned to Main.
 
-    use super::super::engine::tests_support::Regs;
+    use super::super::engine::tests_support::{Regs, SplitFault};
 
     /// ⭐ THE WATERFALL'S OWN DATA PATH, which had no test at all until a control went looking.
     ///
@@ -3410,6 +3554,43 @@ mod tests {
         );
     }
 
+    /// #768: THE NOTCH'S POSITION ON THE NATIVE PATH (`14 0D`, the IC-7300's "[NOTCH] position",
+    /// 0000 to 0255). Every one of the 256 positions goes out as itself and reads back as itself,
+    /// from the very text [`crate::rig::Rig::set_notch_pos`] sends; the frequency in Hz stays
+    /// refused, and so is a value that is no number.
+    #[test]
+    fn native_civ_serves_the_notch_as_the_position_the_radio_counts() {
+        let (radio, _push) = FakeRadio::new(0x94);
+        let regs = radio.regs();
+        let engine = CivEngine::start(Box::new(radio), 0x94, Some(IcomModel::Ic7300));
+        let b = CivBackend::new(
+            engine.handle(),
+            0x94,
+            Arc::new(AtomicBool::new(false)),
+            1,
+            Some(IcomModel::Ic7300),
+        );
+        for pos in 0..=255u16 {
+            regs.lock().unwrap().levels.insert(0x0D, 999);
+            let asked = ((f64::from(pos) + 0.25) / 255.0).min(1.0);
+            assert_eq!(
+                b.set_level("NOTCHF_RAW", &format!("{asked:.5}")),
+                Some(true)
+            );
+            assert_eq!(regs.lock().unwrap().levels.get(&0x0D), Some(&pos));
+            let read: f64 = b.level("NOTCHF_RAW").expect("read").parse().unwrap();
+            assert_eq!((read * 255.0).round() as u16, pos);
+        }
+        let n = regs.lock().unwrap().wire.len();
+        assert_eq!(b.set_level("NOTCHF_RAW", "NaN"), Some(false));
+        assert_eq!(b.set_level("NOTCHF_RAW", "left"), Some(false));
+        assert_eq!(
+            (b.level("NOTCHF"), b.set_level("NOTCHF", "1000")),
+            (None, None)
+        );
+        assert_eq!(regs.lock().unwrap().wire.len(), n, "nothing on the bus");
+    }
+
     #[test]
     fn a_sub_split_rides_satellite_mode_and_lands_the_uplink_in_the_sub_band() {
         // THE field report, as a wire test: downlink 435.640 on Main, uplink
@@ -3428,8 +3609,8 @@ mod tests {
             assert!(r.satmode, "satellite mode engaged (16 5A 01)");
             assert!(!r.split, "0F split is same-band — must NOT be used");
             assert!(
-                !r.log.iter().any(|(cmd, _)| *cmd == 0x0F),
-                "no 0F frame at all under the satellite-mode contract"
+                !r.log.iter().any(|(cmd, d)| *cmd == 0x0F && !d.is_empty()),
+                "no 0F write at all under the satellite-mode contract"
             );
             assert_eq!(
                 r.main_hz, 435_640_000,
@@ -3476,7 +3657,7 @@ mod tests {
         {
             let r = regs.lock().unwrap();
             assert!(!r.satmode, "satellite mode released (16 5A 00)");
-            assert!(!r.log.iter().any(|(cmd, _)| *cmd == 0x0F));
+            assert!(!r.log.iter().any(|(cmd, d)| *cmd == 0x0F && !d.is_empty()));
         }
     }
 
@@ -3702,6 +3883,112 @@ mod tests {
         assert_eq!(r.sub_hz, 145_965_000, "the Sub band is NOT clobbered");
     }
 
+    /// Every `0F` and `16 5A` the radio was sent, in order.
+    fn split_frames(regs: &Mutex<Regs>) -> Vec<(u8, Vec<u8>)> {
+        let r = regs.lock().unwrap();
+        r.log
+            .iter()
+            .filter(|(cmd, d)| *cmd == 0x0F || (*cmd == 0x16 && d.first() == Some(&0x5A)))
+            .cloned()
+            .collect()
+    }
+
+    /// ⛔ THE A/B SPLIT GOES OFF, AND READS OFF, BEFORE SATELLITE MODE. Icom does not say whether a
+    /// split outlives satellite mode (CI-V Reference Guide A7508-3EX-4, `0F` and `16 5A`); where it
+    /// does, it was back when satellite mode ended, and the next key went out on the old uplink.
+    #[test]
+    fn an_ab_split_is_off_before_satellite_mode_comes_on() {
+        for left_by_an_earlier_run in [false, true] {
+            let (_d, port, regs) = daemon_with_regs();
+            let (mut c, mut rd) = client(port);
+            if left_by_an_earlier_run {
+                regs.lock().unwrap().split = true;
+            } else {
+                assert_eq!(roundtrip(&mut c, &mut rd, "S 1 VFOB\n"), "RPRT 0\n");
+                assert_eq!(roundtrip(&mut c, &mut rd, "I 144490000\n"), "RPRT 0\n");
+            }
+            assert_eq!(roundtrip(&mut c, &mut rd, "S 1 Sub\n"), "RPRT 0\n");
+            let sent = split_frames(&regs);
+            let on = sent.iter().position(|f| *f == (0x16, vec![0x5A, 0x01]));
+            let off = sent.iter().position(|f| *f == (0x0F, vec![0x00]));
+            let (on, off) = (on.expect("satellite mode"), off.expect("split off"));
+            assert_eq!(sent[off + 1], (0x0F, vec![]), "read back: {sent:02X?}");
+            assert!(off + 1 < on, "{sent:02X?}");
+            assert!(!sent[on..].iter().any(|(cmd, _)| *cmd == 0x0F));
+            assert_eq!(roundtrip(&mut c, &mut rd, "S 0 Sub\n"), "RPRT 0\n");
+            let r = regs.lock().unwrap();
+            assert!(!r.satmode && !r.split, "simplex: {left_by_an_earlier_run}");
+        }
+    }
+
+    /// …and where that is not confirmed satellite mode is refused, and not sent. `FA` to the read is a
+    /// radio that has no such read: its "OK" to the split off is its word.
+    #[test]
+    fn satellite_mode_is_refused_while_the_split_may_stand() {
+        for (fault, engages) in [
+            (SplitFault::RefusesOff, false),
+            (SplitFault::StaysOn, false),
+            (SplitFault::ReadLost, false),
+            (SplitFault::ReadRefused, true),
+        ] {
+            let (_d, port, regs) = daemon_with_regs();
+            let (mut c, mut rd) = client(port);
+            assert_eq!(roundtrip(&mut c, &mut rd, "S 1 VFOB\n"), "RPRT 0\n");
+            regs.lock().unwrap().split_fault = fault;
+            let answer = roundtrip(&mut c, &mut rd, "S 1 Sub\n");
+            assert_eq!(answer == "RPRT 0\n", engages, "{fault:?}: {answer}");
+            assert_eq!(regs.lock().unwrap().satmode, engages, "{fault:?}");
+            // The radio answers again: the next request goes through.
+            regs.lock().unwrap().split_fault = SplitFault::None;
+            assert_eq!(roundtrip(&mut c, &mut rd, "S 1 Sub\n"), "RPRT 0\n");
+            let r = regs.lock().unwrap();
+            assert!(r.satmode && !r.split, "{fault:?}");
+        }
+    }
+
+    /// A split on whose answer was lost may be on the radio, and the daemon says so until it is off.
+    #[test]
+    fn a_split_on_that_was_not_answered_counts_as_one_that_may_stand() {
+        let (_d, port, regs) = daemon_with_regs();
+        let (mut c, mut rd) = client(port);
+        regs.lock().unwrap().split_fault = SplitFault::OnLost;
+        assert_eq!(roundtrip(&mut c, &mut rd, "S 1 VFOB\n"), "RPRT -5\n");
+        assert!(regs.lock().unwrap().split, "scene: taken");
+        regs.lock().unwrap().split_fault = SplitFault::ReadLost;
+        assert_eq!(roundtrip(&mut c, &mut rd, "S 1 Sub\n"), "RPRT -1\n");
+        assert!(!regs.lock().unwrap().satmode);
+    }
+
+    /// A new connection finds the radio in satellite mode. `S 0 Sub`, for a split that rode it, ends it;
+    /// `S 0 VFOA` leaves alone what may be the operator's own.
+    #[test]
+    fn a_new_connection_ends_the_satellite_mode_of_the_one_before_when_told_it_was_one() {
+        for (off, ends) in [("S 0 Sub\n", true), ("S 0 VFOA\n", false)] {
+            let (_d, port, regs) = daemon_with_regs();
+            let (mut c, mut rd) = client(port);
+            regs.lock().unwrap().satmode = true;
+            if ends {
+                regs.lock().unwrap().nak_satmode_set = 1;
+                assert_eq!(roundtrip(&mut c, &mut rd, off), "RPRT -1\n");
+                assert!(!split_frames(&regs).contains(&(0x0F, vec![0x00])));
+            }
+            assert_eq!(roundtrip(&mut c, &mut rd, off), "RPRT 0\n");
+            assert_eq!(regs.lock().unwrap().satmode, !ends, "{off}");
+        }
+    }
+
+    /// With no split known of, a radio that does not say whether it is in one is worked as before.
+    #[test]
+    fn a_radio_that_cannot_say_its_split_still_gets_satellite_mode() {
+        for fault in [SplitFault::ReadLost, SplitFault::ReadRefused] {
+            let (_d, port, regs) = daemon_with_regs();
+            let (mut c, mut rd) = client(port);
+            regs.lock().unwrap().split_fault = fault;
+            assert_eq!(roundtrip(&mut c, &mut rd, "S 1 Sub\n"), "RPRT 0\n");
+            assert!(regs.lock().unwrap().satmode, "{fault:?}");
+        }
+    }
+
     #[test]
     fn an_ab_split_that_cannot_release_satmode_refuses_without_0f() {
         // If the rig will not leave satellite mode, the A/B split must be
@@ -3715,8 +4002,8 @@ mod tests {
         let r = regs.lock().unwrap();
         assert!(r.satmode, "the rig really is still in satellite mode");
         assert!(
-            !r.log.iter().any(|(cmd, _)| *cmd == 0x0F),
-            "no 0F at a rig still in satellite mode"
+            !r.log.iter().any(|(cmd, d)| *cmd == 0x0F && !d.is_empty()),
+            "no 0F write at a rig still in satellite mode"
         );
     }
 
@@ -4465,6 +4752,21 @@ mod tests {
         assert_eq!(backend.set_level("MONITOR_GAIN", "0.50"), Some(true));
     }
 
+    /// Nexus's own daemon lists no level in its dump, though it sets the power: so it never says of the
+    /// power that there is no such setting, on a radio that refuses it or does not answer either.
+    /// "Not available" would be read as a radio without one, and tuned at an unknown power.
+    #[test]
+    fn the_power_is_never_said_to_be_missing() {
+        for (addr, what) in [(0x94, "answers"), (0x95, "another address: silent")] {
+            let (radio, _push) = FakeRadio::new(0x94);
+            let engine = CivEngine::start(Box::new(radio), addr, None);
+            let sub = Arc::new(AtomicBool::new(false));
+            let backend = CivBackend::new(engine.handle(), addr, sub, 1, None);
+            let word = backend.try_set_level("RFPOWER", "0.100");
+            assert_eq!(word.map(|w| w.is_ok()), Some(addr == 0x94), "{what}");
+        }
+    }
+
     // ===== THE 17 VERBS THAT NAME A RECEIVER (the dual-receiver programme's CAT step) =====
     //
     // The vendor ground truth these pin — the citations are in the module header:
@@ -4695,6 +4997,7 @@ mod tests {
             ("SQL", "0.75", 0x03, 191),
             ("NR", "1.00", 0x06, 255),
             ("NB", "0.00", 0x12, 0),
+            ("NOTCHF_RAW", "0.50", 0x0D, 128),
         ] {
             assert_eq!(b.set_level(name, value), Some(true), "L {name}");
             let r = regs.lock().unwrap();
@@ -6350,6 +6653,72 @@ mod tests {
         "FE FE 94 E0 07 D0 FD",
     ];
 
+    /// `frames` as a known model gets them since a channel with no tone also switches the tone squelch
+    /// off, and DTCS on a radio that has it (#748): the one place those bytes moved.
+    fn with_tone_squelch_off(frames: &[&'static str], dtcs: bool) -> Vec<&'static str> {
+        let mut out = Vec::new();
+        for f in frames {
+            out.push(*f);
+            if *f == "FE FE 94 E0 16 42 00 FD" {
+                out.push("FE FE 94 E0 16 43 00 FD");
+                if dtcs {
+                    out.push("FE FE 94 E0 16 5D 00 FD");
+                }
+            }
+        }
+        out
+    }
+
+    /// ⭐ A CHANNEL WITH NO TONE IS HEARD (#748). After a repeater with tone squelch or DTCS, the tone
+    /// alone was switched off and the receiver stayed muted. Every model is sent what its CI-V
+    /// reference lists and nothing else; a radio of no known model gets what it always did.
+    #[test]
+    fn a_channel_with_no_tone_also_switches_the_tone_squelch_off() {
+        use IcomModel::*;
+        let tone_frames = |b: &CivBackend, regs: &Mutex<Regs>, tenths: u32| -> Vec<Vec<u8>> {
+            regs.lock().unwrap().log.clear();
+            assert_eq!(b.set_ctcss(tenths), Some(true));
+            let r = regs.lock().unwrap();
+            // The IC-7610 names its Main band in front (`29 00`): the command behind it.
+            r.log
+                .iter()
+                .map(|(c, d)| match c {
+                    0x29 => d[1..].to_vec(),
+                    _ => std::iter::once(*c).chain(d.iter().copied()).collect(),
+                })
+                .filter(|f: &Vec<u8>| matches!(f[0], 0x16 | 0x1B))
+                .collect()
+        };
+        let (tone, squelch, all) = (
+            vec![0x16, 0x42, 0],
+            vec![0x16, 0x43, 0],
+            vec![0x16, 0x5D, 0],
+        );
+        for model in [Ic7300, Ic7610, Ic9700, Ic705, Ic905, Ic7760, Ic7300Mk2] {
+            let (_e, b, regs) = backend_on(model.default_civ_addr(), Some(model));
+            let mut want = vec![tone.clone(), squelch.clone()];
+            if matches!(model, Ic9700 | Ic705 | Ic905) {
+                want.push(all.clone());
+            }
+            assert_eq!(tone_frames(&b, &regs, 0), want, "{model:?}");
+            // CONTROL: a channel with a tone is sent what it always was.
+            assert_eq!(
+                tone_frames(&b, &regs, 885),
+                [vec![0x1B, 0x00, 0x08, 0x85], vec![0x16, 0x42, 1]],
+                "{model:?}"
+            );
+        }
+        // One that refuses the combined setting has DTCS switched off by itself, and nothing is refused.
+        let (_e, b, regs) = backend_on(0xA2, Some(Ic9700));
+        regs.lock().unwrap().nak_tone_mode = true;
+        assert_eq!(
+            tone_frames(&b, &regs, 0),
+            [tone.clone(), squelch, all, vec![0x16, 0x4B, 0]]
+        );
+        let (_e, b, regs) = backend_on(0x94, None);
+        assert_eq!(tone_frames(&b, &regs, 0), [tone], "no known model");
+    }
+
     /// ⛔ SINGLE-RECEIVER RIGS SEE BYTE-IDENTICAL CI-V. The IC-7300 and IC-705 have one
     /// receiver; the IC-905 and a build with no model are not offered a Sub either (the
     /// capability table has no vendor statement for them — UNKNOWN, which is not a "no",
@@ -6370,7 +6739,11 @@ mod tests {
                 .collect()
         };
         let got = hex_frames(&regs.lock().unwrap().wire);
-        assert_eq!(got, without_po(IC7300_WIRE_BEFORE), "IC-7300 bytes moved");
+        assert_eq!(
+            got,
+            without_po(&with_tone_squelch_off(IC7300_WIRE_BEFORE, false)),
+            "IC-7300 bytes moved"
+        );
         assert_eq!(b.attenuator_steps_db(), vec![20]);
         assert_eq!(b.preamp_steps_db(), vec![1, 2]);
 
@@ -6390,7 +6763,7 @@ mod tests {
         drive_every_touched_verb(&b);
         assert_eq!(
             hex_frames(&regs.lock().unwrap().wire),
-            at(0xA4, IC7300_WIRE_BEFORE),
+            at(0xA4, &with_tone_squelch_off(IC7300_WIRE_BEFORE, true)),
             "IC-705 bytes moved"
         );
 
@@ -6411,7 +6784,13 @@ mod tests {
             drive_every_touched_verb(&b);
             assert_eq!(
                 hex_frames(&regs.lock().unwrap().wire),
-                at(addr, &without_po(&no_pads)),
+                at(
+                    addr,
+                    &without_po(&match model {
+                        Some(_) => with_tone_squelch_off(&no_pads, true),
+                        None => no_pads.clone(),
+                    })
+                ),
                 "{model:?} bytes moved"
             );
         }
@@ -6958,6 +7337,64 @@ mod tests {
             }
         }
         (keys_on_sub, selects_keyed)
+    }
+
+    /// ⛔ A Stop TX that comes while a key or a CW word waits its turn on the bus keeps it off the
+    /// air: here behind a command the radio never answers. An unkey goes out whatever was pressed,
+    /// and a press after the stop keys.
+    #[test]
+    fn a_stop_keeps_a_key_waiting_for_the_bus_off() {
+        let (_e, b, regs) = backend_on(0xA2, Some(IcomModel::Ic9700));
+        let _ = b.freq_hz(); // settled on Main
+        regs.lock().unwrap().ack_ptt = true;
+        let n = regs.lock().unwrap().log.len();
+        let keyed = |regs: &Mutex<Regs>| {
+            regs.lock().unwrap().log[n..]
+                .iter()
+                .filter(|(c, d)| *c == 0x17 || (*c == 0x1C && d == &[0x00, 0x01]))
+                .count()
+        };
+        for cw in [false, true] {
+            let stop = tempo_app::engine::StopTx::default();
+            *b.stop_tx.lock().unwrap() = Some(stop.clone());
+            regs.lock().unwrap().drop_ptt_writes = 1;
+            std::thread::scope(|s| {
+                s.spawn(|| b.set_ptt(false));
+                std::thread::sleep(Duration::from_millis(30));
+                let key = s.spawn(|| match cw {
+                    true => b.send_morse("CQ TEST") == Some(true),
+                    false => b.set_ptt(true),
+                });
+                std::thread::sleep(Duration::from_millis(30));
+                stop.press();
+                assert!(!key.join().unwrap(), "cw {cw}: refused");
+            });
+            assert_eq!(keyed(&regs), 0, "cw {cw}");
+            assert!(b.set_ptt(false), "the unkey goes");
+        }
+        *b.stop_tx.lock().unwrap() = Some(Default::default());
+        assert!(b.set_ptt(true));
+        assert_eq!(keyed(&regs), 1);
+    }
+
+    /// ⛔ Nor does a key or a CW word go to a radio no longer in use; its unkey still does.
+    #[test]
+    fn nothing_keys_an_icom_no_longer_in_use() {
+        let (_e, b, regs) = backend_on(0xA2, Some(IcomModel::Ic9700));
+        let _ = b.freq_hz(); // settled on Main
+        regs.lock().unwrap().ack_ptt = true;
+        let n = regs.lock().unwrap().log.len();
+        let left = crate::rig::tests::stops_of_a_radio_left();
+        *b.stop_tx.lock().unwrap() = Some(left.clone());
+        assert!(!b.set_ptt(true));
+        assert_ne!(b.send_morse("CQ TEST"), Some(true));
+        assert!(!regs.lock().unwrap().log[n..]
+            .iter()
+            .any(|(c, d)| *c == 0x17 || (*c == 0x1C && d == &[0x00, 0x01])));
+        assert!(b.set_ptt(false), "the unkey goes");
+        // Watched from here on: another program may key it.
+        *b.stop_tx.lock().unwrap() = Some(left.for_any_radio());
+        assert!(b.set_ptt(true));
     }
 
     /// ⛔ NO SUB WINDOW OPENS WHILE ANOTHER CLIENT OF THE DAEMON HOLDS A KEY. WSJT-X or a logger on

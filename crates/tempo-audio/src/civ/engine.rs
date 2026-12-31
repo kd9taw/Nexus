@@ -130,7 +130,12 @@ struct CivRequest {
     /// still occupy the pending slot — every write MUST, or their acks would resolve a
     /// later caller's command on the half-duplex bus — but nobody awaits the result.
     reply_to: Option<mpsc::SyncSender<Result<Frame, CivError>>>,
+    /// Asked right before the frame is written: `true` and it never is ([`CivHandle::key`]).
+    unless: Option<Unless>,
 }
+
+/// Whether a key has been overtaken since it was asked for.
+pub type Unless = Box<dyn Fn() -> bool + Send>;
 
 impl CivRequest {
     fn resolve(self, r: Result<Frame, CivError>) {
@@ -154,6 +159,24 @@ impl CivHandle {
     /// Send one CI-V command and wait for its reply/ack. Serialized with every other
     /// caller — the engine owns the half-duplex bus.
     pub fn transact(&self, frame: Frame, expect: Expect) -> Result<Frame, CivError> {
+        self.request(frame, expect, None)
+    }
+
+    /// Send a frame that keys the radio and wait for its ack, unless `unless` says no
+    /// ([`CivError::Nak`], nothing written).
+    ///
+    /// ⛔ ASKED ON THE ENGINE'S THREAD, RIGHT BEFORE THE WRITE: a frame waits there for the one
+    /// before it to be answered, and a Stop TX in that time must still keep a key off the air.
+    pub fn key(&self, frame: Frame, unless: Option<Unless>) -> Result<Frame, CivError> {
+        self.request(frame, Expect::Ack, unless)
+    }
+
+    fn request(
+        &self,
+        frame: Frame,
+        expect: Expect,
+        unless: Option<Unless>,
+    ) -> Result<Frame, CivError> {
         // Fail in microseconds when the engine thread is dead — a wedged daemon must
         // never serialize callers behind full recv timeouts (the UI-hang convoy).
         if !self.alive.load(Ordering::Relaxed) {
@@ -165,6 +188,7 @@ impl CivHandle {
                 frame,
                 expect,
                 reply_to: Some(rtx),
+                unless,
             })
             .map_err(|_| CivError::Gone)?;
         // The engine enforces its deadline per request; the extra headroom here covers
@@ -509,6 +533,7 @@ fn engine_loop(
                             frame: f,
                             expect: Expect::Ack,
                             reply_to: None,
+                            unless: None,
                         });
                     }
                 }
@@ -522,6 +547,7 @@ fn engine_loop(
                     sub: Some(0x10),
                 },
                 reply_to: Some(scope_read_tx.clone()),
+                unless: None,
             });
             scope_reading = true;
         }
@@ -538,6 +564,7 @@ fn engine_loop(
                         frame: f,
                         expect: Expect::Ack,
                         reply_to: None,
+                        unless: None,
                     });
                 }
                 scope_sent = Some(true);
@@ -587,6 +614,9 @@ fn engine_loop(
                     })
                 });
             match next {
+                Ok(req) if req.unless.as_ref().is_some_and(|unless| unless()) => {
+                    req.resolve(Err(CivError::Nak));
+                }
                 Ok(req) => {
                     // A transient write stall (USB hiccup) fails THIS REQUEST, never the
                     // engine — killing the engine over one stall would take down all
@@ -752,6 +782,21 @@ pub(crate) mod tests_support {
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
+    /// See [`Regs::split_fault`].
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum SplitFault {
+        None,
+        /// The split off is refused.
+        RefusesOff,
+        /// …or said to be done, and is not.
+        StaysOn,
+        /// The state cannot be read: no answer, or `FA`.
+        ReadLost,
+        ReadRefused,
+        /// A split on is taken, and its answer lost.
+        OnLost,
+    }
+
     /// The fake rig's REGISTER FILE, shared out via [`FakeRadio::regs`] so a
     /// test can assert what the wire ACTUALLY did after the radio has been
     /// moved into the engine. Models the IC-9700's dual-band reality: Main and
@@ -771,6 +816,11 @@ pub(crate) mod tests_support {
         pub split: bool,
         /// The unselected VFO of the CURRENT band (`25 01`). See above.
         pub unselected_hz: u64,
+        /// VFO B is selected (`07 01`): the two VFOs of the band above have changed places.
+        pub vfo_b: bool,
+        /// Where the radio transmitted at each PTT on (`1C 00 01`): the Sub in satellite mode, the
+        /// unselected VFO in split, else the selected one.
+        pub keyed_hz: Vec<u64>,
         /// CI-V mode bytes per band (`06` on the selected band).
         pub main_mode: u8,
         pub sub_mode: u8,
@@ -803,6 +853,8 @@ pub(crate) mod tests_support {
         /// Fault injection — swallow the next N `16 5A` READ replies: a lost
         /// CI-V reply (the request times out while the rig's state stands).
         pub drop_satmode_reads: u32,
+        /// Fault injection — what is wrong with the A/B split's command (`0F`).
+        pub split_fault: SplitFault,
         /// Scope CENTER/FIXED position (`27 14`): false = Center, true = Fixed. Modelled so a
         /// scope SPAN (`27 15`) can be REFUSED — issue #275 reports an IC-7300 rejecting a span
         /// while its scope is in Fixed mode, and a fixture that acks everything cannot exercise
@@ -939,6 +991,8 @@ pub(crate) mod tests_support {
         /// Fault injection — the next N CAT CW text frames (`17 <text>`, not the `17 FF` stop) are
         /// answered NG (`FA`): a radio that refused the send.
         pub nak_cw_writes: u32,
+        /// Answer the combined tone setting (`16 5D`) NG: a radio that does not have it.
+        pub nak_tone_mode: bool,
         /// Fault injection — the next N `26` READS are answered NG (`FA`). The IC-9700 answers
         /// every `26` that way in satellite mode ("In the satellite mode, 'FA' (NG) is returned",
         /// A7508-3EX-4, command 26).
@@ -965,6 +1019,8 @@ pub(crate) mod tests_support {
         /// width stays as it was; a read of it is answered as ever. A radio that answers reads but
         /// not that write, which is not a refusal.
         pub drop_filter_width_writes: u32,
+        /// Run as each `1A 03` arrives, ahead of its answer: what a test does while one is on its way.
+        pub on_filter_width: Option<OnCommand>,
         /// Fault injection — the next N READS that act on the Sub band (`03`, `04`, `14 …`,
         /// `15 02` with no value, plain with the Sub selected or named by `29 01`) get no
         /// answer: a radio gone quiet inside a Sub read. Selection commands answer as ever.
@@ -1064,6 +1120,13 @@ pub(crate) mod tests_support {
             r.nak_data_writes -= 1;
             return Some((0xFA, Vec::new()));
         }
+        if cmd == 0x1C && data == [0x00, 0x01] {
+            r.keyed_hz.push(match (r.satmode, r.split) {
+                (true, _) => r.sub_hz,
+                (_, true) => r.unselected_hz,
+                _ => r.main_hz,
+            });
+        }
         // See `Regs::drop_ptt_writes`.
         if cmd == 0x1C && data.first() == Some(&0x00) && data.len() > 1 && r.drop_ptt_writes > 0 {
             r.drop_ptt_writes -= 1;
@@ -1071,6 +1134,9 @@ pub(crate) mod tests_support {
         }
         if cmd == 0x1C && data.first() == Some(&0x00) && data.len() > 1 && r.ack_ptt {
             return None;
+        }
+        if cmd == 0x16 && data.first() == Some(&0x5D) && r.nak_tone_mode {
+            return Some((0xFA, Vec::new()));
         }
         // See `Regs::nak_cw_writes`.
         if cmd == 0x17 && data != [0xFF] && r.nak_cw_writes > 0 {
@@ -1170,7 +1236,7 @@ pub(crate) mod tests_support {
                 r.fil = data.get(1).copied().unwrap_or(DEFAULT_FIL);
                 None
             }
-            // [MAIN/SUB] band selection; the A/B forms just ack.
+            // [MAIN/SUB] band selection.
             (0x07, Some(0xD0)) => {
                 if r.drop_main_select > 0 {
                     r.drop_main_select -= 1;
@@ -1192,12 +1258,29 @@ pub(crate) mod tests_support {
                 }
                 None
             }
-            (0x07, Some(0x00 | 0x01)) => None,
-            // Same-band split / duplex — the 9700 accepts these.
-            (0x0F, Some(v @ (0x00 | 0x01))) => {
-                r.split = v != 0;
+            (0x07, Some(v @ (0x00 | 0x01))) => {
+                if r.vfo_b != (v != 0) {
+                    r.vfo_b = !r.vfo_b;
+                    std::mem::swap(&mut r.main_hz, &mut r.unselected_hz);
+                    std::mem::swap(&mut r.main_mode, &mut r.unselected_mode);
+                }
                 None
             }
+            // Same-band split / duplex — the 9700 accepts these.
+            (0x0F, Some(v @ (0x00 | 0x01))) => {
+                let on = v != 0;
+                match r.split_fault {
+                    SplitFault::RefusesOff if !on => return Some((0xFA, Vec::new())),
+                    SplitFault::StaysOn if !on => return None,
+                    _ => r.split = on,
+                }
+                (on && r.split_fault == SplitFault::OnLost).then(|| (SILENT, Vec::new()))
+            }
+            (0x0F, None) => Some(match r.split_fault {
+                SplitFault::ReadLost => (SILENT, Vec::new()),
+                SplitFault::ReadRefused => (0xFA, Vec::new()),
+                _ => (0x0F, vec![u8::from(r.split)]), // the split, read
+            }),
             (0x0F, _) => None, // duplex shift
             // A band's dial or mode BY NAME (`25 <band>` / `26 <band>`): the IC-7610's form, `00`
             // MAIN / `01` SUB whichever band is selected (A7380-7EX-4 p. 13). No value reads, and
@@ -1348,6 +1431,9 @@ pub(crate) mod tests_support {
             // IF FILTER WIDTH (`1A 03`): a bare sub-command reads, one BCD byte writes — on the
             // band the command acts on, and never in FM (see [`Regs::filter_raw`]).
             (0x1A, Some(0x03)) => {
+                if let Some(run) = &mut r.on_filter_width {
+                    (run.0)();
+                }
                 if data.len() > 1 && r.drop_filter_width_writes > 0 {
                     r.drop_filter_width_writes -= 1;
                     return Some((SILENT, Vec::new()));
@@ -1573,6 +1659,14 @@ pub(crate) mod tests_support {
     /// Deliberately not a real CI-V command byte.
     const SILENT: u8 = 0xFF;
 
+    /// See [`Regs::on_filter_width`].
+    pub struct OnCommand(pub Box<dyn FnMut() + Send>);
+    impl std::fmt::Debug for OnCommand {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("OnCommand")
+        }
+    }
+
     /// An in-memory fake IC-9700: scripted replies keyed by (cmd, first data byte).
     /// Reads time out when nothing is queued, like a real serial port.
     pub struct FakeRadio {
@@ -1589,6 +1683,14 @@ pub(crate) mod tests_support {
         pub dead: bool,
     }
     impl FakeRadio {
+        /// The same radio on another connection.
+        #[cfg(feature = "device")]
+        pub fn again(addr: u8, regs: &Arc<Mutex<Regs>>) -> Self {
+            let mut radio = Self::new(addr).0;
+            radio.regs = Arc::clone(regs);
+            radio
+        }
+
         pub fn new(addr: u8) -> (Self, Arc<Mutex<Vec<u8>>>) {
             let push = Arc::new(Mutex::new(Vec::new()));
             (
@@ -1603,6 +1705,8 @@ pub(crate) mod tests_support {
                         satmode: false,
                         split: false,
                         unselected_hz: 0,
+                        vfo_b: false,
+                        keyed_hz: Vec::new(),
                         main_mode: 0x01, // USB
                         sub_mode: 0x05,  // FM — the 9700's Sub-band default
                         // LSB, and deliberately: the field report's TX VFO was
@@ -1614,6 +1718,7 @@ pub(crate) mod tests_support {
                         nak_main_select: 0,
                         nak_satmode_set: 0,
                         drop_satmode_reads: 0,
+                        split_fault: SplitFault::None,
                         scope_fixed: false,
                         scope_speed: 0x01, // MID
                         scope_on: true,
@@ -1646,6 +1751,7 @@ pub(crate) mod tests_support {
                         drop_ptt_writes: 0,
                         ack_ptt: false,
                         nak_cw_writes: 0,
+                        nak_tone_mode: false,
                         nak_band_mode_reads: 0,
                         band_mode_main_only: false,
                         off: false,
@@ -1653,6 +1759,7 @@ pub(crate) mod tests_support {
                         sub_filter_raw: 0x15, // code 15: 1.1 kHz — another number, on purpose
                         nak_filter_width: 0,
                         drop_filter_width_writes: 0,
+                        on_filter_width: None,
                         drop_sub_reads: 0,
                         drop_sub_select: 0,
                         drop_main_select: 0,
@@ -1992,6 +2099,40 @@ mod tests {
             super::super::commands::parse_freq(&f, None),
             Some(145_000_000)
         );
+    }
+
+    /// ⛔ THE UNKEY GOES OUT WHILE THE BUS LOG'S FILE DOES NOT ANSWER. Every frame is logged before it
+    /// is sent, and the log used to be written by this very thread.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_log_that_does_not_answer_holds_up_no_unkey() {
+        use super::super::diag::stuck;
+        if !stuck::alone("civ::engine::tests::a_log_that_does_not_answer_holds_up_no_unkey") {
+            return;
+        }
+        let (radio, _push) = FakeRadio::new(0xA2);
+        let regs = radio.regs();
+        regs.lock().unwrap().ack_ptt = true;
+        let eng = CivEngine::start(Box::new(radio), 0xA2, None);
+        let h = eng.handle();
+        h.transact(set_ptt(0xA2, true), Expect::Ack).expect("keyed");
+        let log = stuck::start("engine");
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(h.transact(set_ptt(0xA2, false), Expect::Ack).is_ok());
+        });
+        let mut sent = false;
+        for _ in 0..200 {
+            std::thread::sleep(Duration::from_millis(5));
+            sent = regs.lock().unwrap().log.contains(&(0x1C, vec![0, 0]));
+            if sent {
+                break;
+            }
+        }
+        let written = log.answer();
+        assert!(sent, "the PTT-off frame waited for the log");
+        assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(true));
+        assert!(written.contains("PTT OFF (RX)"), "and it is in the log");
     }
 
     /// An engine on a [`tests_support::LateBus`] with `deadline`, on a `shared` bus or not: the
@@ -2591,6 +2732,7 @@ mod tests {
                     frame: frame.clone(),
                     expect: Expect::Ack,
                     reply_to: Some(tx),
+                    unless: None,
                 };
                 eng.handle.tx.send(req).unwrap();
                 rx

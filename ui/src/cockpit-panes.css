@@ -783,6 +783,50 @@
 .cockpit-txstrip-meters-grid {
   grid-auto-columns: minmax(var(--txstrip-meters-col-floor, 0), calc((21em - var(--space-2)) / 2));
 }
+/* …BESIDE A READOUT OF WHAT GOES OUT (Phone's frame strip with bars): THE LINE THAT GIVES WAY WHOLE.
+   SWR AND ALC ARE NEVER OFF THE STRIP. The line cannot hold everything on a laptop, and each time what gives way was decided
+   by a table of widths, something that matters fell out: an alarm's words, the transmit frequency, then SWR itself, in a
+   meters cell that had been scrolled. So there is ONE ORDER (CockpitTxStrip STRIP_GIVES) and ONE RULE: what does not fit leaves
+   by that order, one whole item at a time, by what the line measures (shell/useBarFit), so no window, Text size or language
+   needs a number here.
+   · NOTHING HERE SCROLLS. `overflow-x: clip`, so no wheel, focus or script can move what the box shows, and a column that has
+     no room is not drawn, so nothing out of sight takes the keyboard.
+   · THE BOX IS NEVER NARROWER THAN ITS FIRST COLUMN OF METERS, SWR over ALC (`--txstrip-lead`), and in the sheet alone the bars
+     shrink first, then the readout, then the last columns are cut: a level that is late can show half a word and never lose SWR.
+   · AN ALARM'S WORDS HAVE A THIRD OF THE FREE ROOM (1 to 2). With no alarm up the box has all of it, and the alarm cell's floor
+     beside its own, so the strip's line breaker sees one constant width, alarm or none. The alarm cell stands after VOX and
+     Split, so its growing moves no control. */
+.cockpit-txstrip-share {
+  flex: 2 1 0;
+  min-width: calc(var(--txstrip-lead) + 4.5 * var(--fs-label));
+  display: flex;
+  align-items: center;
+  overflow-x: clip;
+  container-type: inline-size;
+  --txstrip-lead: 5.8em;
+  --txmeter-bar-floor: 2.5em;
+}
+/* …and beside an alarm no wider than everything it can hold: past that the room is the alarm's words'. */
+.cockpit-txstrip-share-alarm {
+  min-width: var(--txstrip-lead);
+  max-width: 66em;
+}
+/* Its meters: no column under its name, its reading and a little bar, and a reading is one line (a kilowatt's two made the
+   strip taller and moved Stop TX). */
+.cockpit-txstrip-meters-words {
+  flex: 0 1000 auto;
+  min-width: auto;
+  max-width: none;
+  white-space: nowrap;
+  --txmeter-gap: var(--space-1);
+  --txstrip-meters-col-floor: min-content;
+}
+/* …or the words that say why transmit is off (`.cockpit-txstrip-catnote`), in the meters' place: they shorten, the readout
+   beside them giving way before they go under 14em. */
+.cockpit-txstrip-meters-note {
+  flex: 0 1000 auto;
+  min-width: min(14em, 100%);
+}
 /* …WITH NEEDLES, a higher ceiling: the three largest faces and the COMP row beside them. The same zero
    basis and auto margin, so the same promise; it still only takes the strip's empty right side. The faces'
    column shrinks to what the cell has (styles.css `.ph-txmeters.inline.strip.needle`), so COMP's and the
@@ -1053,7 +1097,8 @@
    bar's Stop TX slid left, 937 → 450 px at 1920x1080 on the Logbook (topbar-probe).
    ZERO WIDE TO THE BAR'S LINE BREAKER: width 0, its margin cancelling the bar's gap in front of it, no
    padding or border; it never wraps the bar. Its first child (`.status-lane-gap`) gives the gap back inside
-   it, so the first chip does not touch the brand. Chips shorten to an ellipsis, whole on hover.
+   it, so the first chip does not touch the brand. Chips shorten to an ellipsis, whole on hover;
+   an unkey alarm's takes shorter words, or none, instead (StatusLane `FittedWords`).
    ⛔ SAFETY, WHERE A CRITICAL ITEM GOES WHEN THE LANE IS CUT (operator pick 2026-11-07, "Never wraps, alarms
    also shown by Stop"): on the operating screens it is ALSO in the transmitter alarm cell beside Stop TX
    (TxAlarmBanner, `.ch-txalarm`), so the lane there has no floor. OFF them (no TX strip, no alarm cell:
@@ -1144,8 +1189,8 @@
    empty cell without it was 0 px tall on its own line, and an alarm grew the strip 26.5 px and moved Stop
    TX. FT's strip has no such cell: its note cell (components/ftStrip.css) says the alarms. */
 .ch-txalarm {
-  flex: 1 1 0;
-  min-width: 4.5em;
+  flex: var(--txstrip-alarm-grow, 1) 1 0;
+  min-width: var(--txstrip-alarm-floor, 4.5em);
   height: calc(1em + 4px);
   margin: 0 0 0 calc(-1 * var(--space-2));
   padding: 0;
@@ -1485,6 +1530,34 @@
    body). On a board the card is capped by its em ceiling alone; the column around it is what scrolls. */
 .cockpit-recall-board {
   max-height: 14em;
+}
+
+/* …AND KEEPS ITS PLACE THERE (RecallPanel, and RecallIdle with nobody picked): one height whoever it is about, the
+   height of a card with no history at stock text, so the list under it never moves when it fills or empties. It once
+   took room only with a station, and a double-click begun just after worked the station that had slid under the
+   pointer. The height is the BASIS, never the content's: what the card holds beyond it scrolls inside it (and its ⤢
+   opens the whole card). It grows only into room its widget frame already has, a cell of its own, which it fills.
+   The one-line card is not held by this: the line is one height already.
+
+   ON FT THE HEIGHT IS THE OPERATOR'S (the card's handle, features/boards/boardEdit `ownHeightOf`). The card stands in
+   `.cockpit-recall-box`, which carries the share its board keeps (`--card-share`, 0.6 to 2, held to that range when
+   the board is read) of the card's usual height there (`--card-usual`: about 120 px at the standard text size, enough for
+   the last contact's date, band and mode under the name, the call and one line of badges, at every width and in every
+   language). Neither depends on the station, so the list under it stays put at every height. It is never over half the
+   window: a card set tall on a large screen leaves a small window its lists. Outside that box both are unset, and the
+   card is the 6.4em it is on every other screen. */
+.cockpit-recall-box {
+  --card-usual: 8.6em;
+  flex: 1 0 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.cockpit-recall-hold {
+  flex: 1 0 min(calc(var(--card-share, 1) * var(--card-usual, 6.4em)), calc(0.5 * var(--vh-eff)));
+  min-height: 0;
+  max-height: none;
+  margin-top: 0;
 }
 
 /* FT'S STOCK RAIL WITH THE RECENT CONTACTS PANE AT ITS FOOT. Ticking the pane keeps FT's stock layout:
@@ -1868,6 +1941,7 @@
   --board-inset: var(--free-board-inset, 8px);
   --board-col-min: 16em;
   --board-row-min: min(10em, calc(0.25 * var(--vh-eff)));
+  --board-map-floor: min(22em, calc(0.375 * var(--text-scale) * var(--vh-eff)));
 }
 .board-canvas {
   flex: 1 1 0;
@@ -1904,6 +1978,7 @@
   z-index: 0;
   isolation: isolate;
   --cockpit-pane-flex: initial;
+  --board-map-floor: 0px;
   --board-head-fill-h: max(clamp(5em, var(--board-head-fill, 11em), calc(var(--board-head-fill-cap, 0.3) * var(--vh-eff))), var(--board-head-floor, 0px));
 }
 .board-cell {
@@ -1934,6 +2009,17 @@
   overflow-x: hidden;
   overflow-y: auto;
   padding: 6px 10px;
+}
+/* FT'S STATIONS PANEL'S BOX (`.cockpit-stations-box`, features/widgets/ft/FtWidgets), inside its pane box: the size
+   container `stations-box`, all of the pane box, handing the panel all of it. By its height the panel scrolls as one or
+   keeps its head standing (styles.css, `@container stations-box`). */
+.cockpit-stations-box {
+  container: stations-box / size;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
 }
 /* ══ THE EDIT LAYER (features/boards/BoardEditLayer) ═════════════════════════════════════════════════
    What edit mode draws over a board (and, of them, the handle and the ghost outside edit mode on a board of the
@@ -2036,8 +2122,18 @@
   display: flex;
   flex-direction: column;
 }
-/* THE MAP'S PANEL (`.section-map`): the Conditions map on a section board, in a panel of its own like every other
-   box there; its one child (`.conditions-cell`) fills it. */
+/* THE MAP'S PANEL (`.section-map`): the box the Conditions map stands in on any board but Conditions' own. On a section
+   board a panel of its own, its one child (`.conditions-cell`) filling it; on a free board the panel's frame
+   (features/widgets/WidgetView); on a cockpit's board, where the map is drawn bare, the map itself
+   (features/widgets/conditions/ConditionsMapWidget), which fills its widget frame or the frame above. Inside a
+   `.conditions-cell`, a grid, the map's track gives it its size and `flex` says nothing.
+   ITS LEAST HEIGHT (`--board-map-floor`, set on the frame and named by the widget's `minHeightKnob`): its picker, its
+   toolbar and its keys stand 100 to 190 px tall on most boards, more where they wrap in a narrow column, so the
+   widget's own 12em was all bars and no map. 22em leaves a map under them, and yields on a short window, so an FT
+   canvas at 1366×768 does not scroll for it. What it yields to is a share of the window that grows with Text size, as
+   the bars do: held at the Normal share, Phone's and CW's bars took all of it at Larger. IN THE HEAD IT IS 0: a cell
+   that spans the radio line's row and the waterfall's would push the head, and Stop TX under it, down by what the
+   least height lacked. There the head's own height decides, and the map keeps the widget's 12em. */
 .section-map {
   flex: 1 1 auto;
   min-width: 0;
@@ -2384,6 +2480,11 @@
   overflow: hidden;
   white-space: nowrap;
 }
+/* …ON THE LINE THAT GIVES WAY (`.cockpit-txstrip-share`): its items' own width, and the room left over for the words that say
+   who holds the transmitter. */
+.cockpit-txstrip-readout-words {
+  flex: 1 1 auto;
+}
 /* …HOLDING THE ALARM CELL (the digital frames: DigitalStrip's note, CockpitTxStrip `readoutHoldsAlarm`): the readout keeps
    the note's floor (`.dstrip-note`, 4.5em: the alarm's ⚠, its ✕ and the start of its words) and the gap before it, so
    the strip's line breaker sees the readout at that width. Where its line has less room left it stands on a line of its
@@ -2485,6 +2586,27 @@
   grid-template-areas: 'keys keys' 'send log';
   --radio-dock-row: 6.3em;
 }
+/* ══ THE MOON PANEL (features/widgets/ft/MoonPanel) ═════════════════════════════════════════════════════════════════
+   Its height is the same in every mode, on every band, with and without a DX grid and in every state: the callsign card
+   stands under it, and nothing there may move when a figure comes or goes. So every line is a fixed `height` in em
+   (it follows the text size): one line, or the two a sentence is cut to with its full text in the tooltip. What
+   changes the height is the panel's WIDTH alone, where the Doppler methods, once drawn (MoonPanel.tsx), take a line
+   more: their names are the same in every state. Held by features/widgets/ft/MoonPanel.test.tsx and measured in Chrome
+   (ui/probe/moon-probe.mjs). */
+.moon-line {
+  height: 1.4em;
+}
+.moon-dx {
+  height: 2.8em;
+}
+.moon-two {
+  height: 2.7em;
+  line-height: 1.35;
+}
+.moon-method {
+  height: 1.5em;
+}
+
 /* ══ THE GUIDED BOARD (features/widgets/ft/guided) ══════════════════════════════════════════════════════════════════
    FT's station-first board. Its contact card (`.gd-contact`) and its Calling-you slot (`.gd-callers`) are FIXED
    HEIGHTS, the same in every state (idle, calling CQ, each of the five steps, a notice; nobody calling, one caller,

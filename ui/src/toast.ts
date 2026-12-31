@@ -5,7 +5,9 @@
 // Used to surface friendly errors instead of failing silently. (Its one import puts the
 // one-window radio refusal into the operator's language: `failureText`.)
 
-import { isRadioRefusal, localizeRefusal } from './radioRefusal'
+import { announce } from './announce'
+import { failureText } from './radioRefusal'
+export { failureText }
 
 export type ToastKind = 'error' | 'info' | 'success'
 
@@ -27,11 +29,18 @@ export interface Toast {
    *  toast closes. Shown only with its label. */
   secondaryAction?: () => void
   secondaryLabel?: string
+  /** A third, as light as the second (the plug-in message's "Never for this one"). The buttons then
+   *  stand in a row of their own under the message. */
+  tertiaryAction?: () => void
+  tertiaryLabel?: string
   /** Why its action did not happen, shown under the message once it failed (`keepToast`). */
   note?: string
   /** An ALERT about the world — a decode, a spot, a band opening, space weather — that the app
    *  raised on its own. With pop-ups off it does not pop up (see `popsUpWhenOff`). */
   alert?: boolean
+  /** Nexus is saying this aloud (a spoken alert): a screen reader is not told of it as it appears,
+   *  but once the voice is over (`readToast`). */
+  spoken?: boolean
   /** The operator closed it with ✕ (not its expiry, and not its action, which says what it did
    *  itself): for a notice whose dismissal is recorded, such as the engine move's. */
   onClose?: () => void
@@ -43,7 +52,10 @@ export interface ToastOptions {
   actionLabel?: string
   secondaryAction?: () => void
   secondaryLabel?: string
+  tertiaryAction?: () => void
+  tertiaryLabel?: string
   alert?: boolean
+  spoken?: boolean
   onClose?: () => void
 }
 
@@ -175,7 +187,9 @@ export function pushToast(
   opts: ToastOptions = {},
 ): number {
   const id = nextId++
-  toasts = [...toasts, { id, kind, message, ...opts }]
+  const toast: Toast = { id, kind, message, ...opts }
+  toasts = [...toasts, toast]
+  if (toast.spoken && popups().includes(toast)) unread.set(id, toast)
   emit()
   if (ttlMs > 0) {
     const ttl = Math.max(kind === 'error' ? Math.max(ttlMs, ERROR_MIN_TTL_MS) : ttlMs, popupMinMs)
@@ -197,6 +211,17 @@ export function dismissToast(id: number): void {
   }
 }
 
+/** The `spoken` toasts that popped up and a screen reader has not read. Kept apart from the toasts:
+ *  one can expire while its words wait for another sound to end. */
+const unread = new Map<number, Toast>()
+
+/** Have a screen reader read a `spoken` toast, now that the voice is over. */
+export function readToast(id: number): void {
+  const toast = unread.get(id)
+  unread.delete(id)
+  if (toast) announce(toast.message, { assertive: toast.prominent })
+}
+
 /** Call off a toast's expiry: it stays until dismissed — while its action is in flight, and after
  *  the action failed, when `note` says why so the operator can act on it and press again. */
 export function keepToast(id: number, note?: string): void {
@@ -206,15 +231,6 @@ export function keepToast(id: number, note?: string): void {
     toasts = toasts.map((t) => (t.id === id ? { ...t, note } : t))
     emit()
   }
-}
-
-/** A failure in words: `fallback`, and what `err` said, if anything. */
-export function failureText(fallback: string, err: unknown): string {
-  const raw = err instanceof Error ? err.message : typeof err === 'string' ? err : ''
-  // The one-window refusal is said whole, in the operator's language, without the fallback.
-  if (isRadioRefusal(raw)) return localizeRefusal(raw)
-  const detail = raw
-  return detail ? `${fallback}: ${detail}` : fallback
 }
 
 /**

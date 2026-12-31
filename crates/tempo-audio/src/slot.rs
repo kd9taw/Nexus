@@ -113,9 +113,9 @@ pub fn wsjtx_tx_window_ms(tier: tempo_app::dto::Tier) -> Option<f64> {
     }
 }
 
-/// WSJT-X's latest key for an FT8 or FT4 over: PTT is asserted only while the slot is under 75 % of
-/// its period, FT8 11.25 s and FT4 5.625 s. The GUI tick that asserts it
-/// (`widgets/mainwindow.cpp:7793` and `:7805`, v3.0.2):
+/// WSJT-X's latest key for an over: PTT is asserted only while the slot is under 75 % of its period,
+/// FT8 11.25 s, FT4 5.625 s, JT65 45 s ([`past_latest_key`] says which tiers keep it). The GUI tick
+/// that asserts it (`widgets/mainwindow.cpp:7793` and `:7805`, v3.0.2):
 ///
 /// ```text
 /// double fTR=float((ms%int(1000.0*m_TRperiod)))/int(1000.0*m_TRperiod);
@@ -125,11 +125,29 @@ pub fn wsjtx_tx_window_ms(tier: tempo_app::dto::Tier) -> Option<f64> {
 ///
 /// Under it a late key sends the symbols that remain, on the slot clock ([`play_keyed_over`]); at or
 /// past it the over waits for this station's next slot. One rule for both of Nexus's late keys: a Call
-/// CQ or a double-click inside this station's own slot (the radio loop's late start), and a boundary
-/// whose key comes late ([`slot_tx_phase`]). `into_slot_ms` is how far into its slot the key would
-/// be ([`into_tick_slot_ms`]).
+/// CQ or a double-click inside this station's own slot (the radio loop's late start, FT8 and FT4
+/// alone), and a boundary whose key comes late ([`slot_tx_phase`]). `into_slot_ms` is how far into
+/// its slot the key would be ([`into_tick_slot_ms`]).
 pub fn wsjtx_may_key_at(into_slot_ms: f64, period_ms: f64) -> bool {
     into_slot_ms < 0.75 * period_ms
+}
+
+/// The slow modes that answer a station. A late key sends what is left of their over on the slot
+/// clock, as in WSJT-X ([`play_keyed_over`]).
+fn slow_on_the_clock(tier: tempo_app::dto::Tier) -> bool {
+    use tempo_app::dto::Tier;
+    matches!(tier, Tier::Jt65 | Tier::Q65 | Tier::Fst4)
+}
+
+/// Whether a key `into_slot_ms` into its slot comes too late for an over of `tier`, by WSJT-X's rule
+/// in FT8, FT4, JT65, Q65 and FST4: not under 75 % of the period ([`wsjtx_may_key_at`]), or past the
+/// over's window (`m_bTxTime`, `widgets/mainwindow.cpp:7715`, v3.0.2). The window closes first in
+/// FST4-15 alone, at 1.0 s + 160 symbols of 720 samples = 10.6 s (`helper_functions.cpp:20`) against
+/// 11.25 s. Never too late in any other tier.
+fn past_latest_key(tier: tempo_app::dto::Tier, into_slot_ms: f64, period_ms: f64) -> bool {
+    let fst4_15 = tier == tempo_app::dto::Tier::Fst4 && period_ms == 15_000.0;
+    (wsjtx_tx_window_ms(tier).is_some() || slow_on_the_clock(tier))
+        && (!wsjtx_may_key_at(into_slot_ms, period_ms) || (fst4_15 && into_slot_ms >= 10_600.0))
 }
 
 /// How far into the slot of a tick whose clock read `now_ms` a key decided now would be. `reread_ms`
@@ -194,8 +212,8 @@ impl KeyDecision {
 /// Q65, JT65, FST4 and the rest played the whole over from the key, an FT2 one with four slow split
 /// writes to 7.3 s of a 3.75 s period. Now a key past its period is unkeyed with nothing played
 /// ([`unkey_a_key_past_its_period`]), and one in time plays only what fits before the period ends
-/// ([`play_keyed_over`]). WSJT-X's 75 % latest key stays FT8's and FT4's
-/// ([`wsjtx_may_key_at`]).
+/// ([`play_keyed_over`]). WSJT-X's latest key is on top of that, for its own modes
+/// ([`past_latest_key`]).
 pub(crate) fn key_decision(eng: &Engine, now_ms: f64) -> Option<KeyDecision> {
     (eng.tier() != tempo_app::dto::Tier::Js8).then(|| {
         let period_ms = eng.active_slot_secs() * 1000.0;
@@ -306,8 +324,8 @@ pub(crate) fn amp_delay_samples(ms: f64) -> usize {
 /// The silence an over that plays whole from its key must have in front of it to keep its first
 /// tone `amp_delay_ms` after the key: the delay less the silence the over already starts with (its
 /// own lead-in), never less than none. FT2 starts at its key, so it takes the whole delay; FT1's
-/// 0.3 s lead-in covers a delay up to 0.3 s and it takes the rest; FST4, Q65, JT65 and WSPR, whose
-/// lead-ins are 0.5 s and longer, never take any.
+/// 0.3 s lead-in covers a delay up to 0.3 s and it takes the rest; WSPR and FST4W, whose lead-ins are
+/// 0.5 s and longer, never take any.
 pub(crate) fn amp_shortfall_samples(waves: &[Vec<f32>], amp_delay_ms: f64) -> usize {
     let want = amp_delay_samples(amp_delay_ms);
     let mut leading = 0usize;
@@ -338,10 +356,11 @@ pub fn immediate_start_need_ms(over_ms: f64, on_slot_clock: bool, amp_delay_ms: 
 }
 
 /// Hands an over's audio to the output in order with its first `left` samples kept silent: the
-/// amplifier TX delay for an over that stays on the slot clock (FT8, JS8), which blanks what would
-/// sound inside the delay rather than move it, as WSJT-X's Modulator, started late, skips the
-/// symbols already due (`Modulator/Modulator.cpp:99-103`, v3.0.2). A part with nothing to blank is
-/// handed over as it is, so a delay the lead-in already covers changes not one sample.
+/// amplifier TX delay for an over that stays on the slot clock (FT8, JS8, JT65, Q65, FST4), which
+/// blanks what would sound inside the delay rather than move it, as WSJT-X's Modulator, started
+/// late, skips the symbols already due (`Modulator/Modulator.cpp:99-103`, v3.0.2). A part with
+/// nothing to blank is handed over as it is, so a delay the lead-in already covers changes not one
+/// sample.
 pub(crate) struct QuietHead {
     left: usize,
 }
@@ -377,13 +396,19 @@ pub(crate) struct KeyedOver {
 ///
 /// FT8 and FT4 as WSJT-X: the tones on the slot clock ([`slot_clock_skip`]) and the over ended on
 /// WSJT-X's window ([`wsjtx_over_end`]). An over whose every tone lies behind the key plays nothing
-/// and is still held to the window's end, as WSJT-X holds it. Every other tier as it always did: the
-/// whole wave from the key, held to [`tx_deadline_ms`].
+/// and is still held to the window's end, as WSJT-X holds it.
+///
+/// ⭐ JT65, Q65 AND FST4 ON THE SLOT CLOCK TOO, held to [`tx_deadline_ms`]. A key that waited for the
+/// decode, or for the radio's CAT, skips what has gone by, as WSJT-X's Modulator does in every one of
+/// them (`m_ic`, `Modulator/Modulator.cpp:88-104`, v3.0.2), and the over ends when one keyed on time
+/// ends. Sent whole from a key 2 s late, a Q65 over is found by no decoder.
+///
+/// Every other tier as it always did: the whole wave from the key, held to [`tx_deadline_ms`].
 ///
 /// `amp_delay_ms` is the amplifier TX delay ([`slot_amp_delay_ms`]): no non-zero sample is handed
-/// over before the key plus it. FT8 keeps its tones on the slot clock and blanks any that would
-/// sound inside the delay ([`QuietHead`]), which its 0.5 s lead-in covers unless the key was late.
-/// Every other tier is moved later by what its own lead-in does not cover
+/// over before the key plus it. FT8, JT65, Q65 and FST4 keep their tones on the slot clock and blank
+/// any that would sound inside the delay ([`QuietHead`]), which their lead-ins (0.5 s and more) cover
+/// unless the key was late. Every other tier is moved later by what its own lead-in does not cover
 /// ([`amp_shortfall_samples`]), and held that much longer. 0 changes nothing.
 pub(crate) fn play_keyed_over(
     eng: &Engine,
@@ -396,26 +421,35 @@ pub(crate) fn play_keyed_over(
 ) -> KeyedOver {
     let period_ms = eng.active_slot_secs() * 1000.0;
     let Some(window_ms) = wsjtx_tx_window_ms(eng.tier()) else {
-        // Played from the key, but never past the period's end ([`key_decision`]): what is left
-        // of it, measured from the decision, caps the samples.
+        // Never past the period's end ([`key_decision`]): what is left of it, measured from the
+        // decision, caps the samples.
         let mut room = decided.map_or(usize::MAX, |d| {
             (d.left_of_its_period(period_ms) / 1000.0 * tempo_fast::SAMPLE_RATE as f64) as usize
         });
         let mut secs = 0.0f32;
-        let shortfall = amp_shortfall_samples(waves, amp_delay_ms).min(room);
+        let (mut skip, quiet, shortfall) = if slow_on_the_clock(eng.tier()) {
+            let at_ms = slot_clock_at(keyed_ms, now_ms, period_ms);
+            let skip = slot_clock_skip(at_ms, period_ms);
+            (skip, amp_delay_samples(amp_delay_ms), 0)
+        } else {
+            (0, 0, amp_shortfall_samples(waves, amp_delay_ms).min(room))
+        };
+        let mut quiet = QuietHead::new(quiet);
         if shortfall > 0 {
             secs += shortfall as f32 / tempo_fast::SAMPLE_RATE;
             backend.play(&vec![0.0; shortfall]);
             room -= shortfall;
         }
         for w in waves {
-            let w = &w[..w.len().min(room)];
+            let rest = &w[skip.min(w.len())..];
+            skip = skip.saturating_sub(w.len());
+            let w = &rest[..rest.len().min(room)];
             if w.is_empty() {
-                break;
+                continue;
             }
             room -= w.len();
             secs += w.len() as f32 / tempo_fast::SAMPLE_RATE;
-            backend.play(w);
+            quiet.play(backend, w);
         }
         backend.mark_unit_end();
         return KeyedOver {
@@ -489,6 +523,7 @@ pub struct SlotAction {
 }
 
 /// What the Split-Operation pre-key step did, for the loop's teardown.
+#[derive(Default)]
 pub(crate) struct SplitApply {
     pub fake_it_restore: Option<u64>,
     pub fake_it_tx_dial: Option<u64>,
@@ -507,9 +542,85 @@ pub(crate) struct SplitApply {
     /// With `split_reads_on`: the ON is only remembered ([`FakeItSplit::on_only_remembered`]), so
     /// the operator is pointed at the CAT connection too.
     pub split_on_remembered: bool,
-    /// The refusal is a Stop TX pressed during the writes ([`tempo_app::engine::StopTx`]): nothing
-    /// keys, and it is the stop's own halt, not a split the radio refused.
+    /// The refusal is a Stop TX pressed during the writes ([`tempo_app::engine::StopTx`]), or the
+    /// mode's ([`put_back_owed_mode`]): nothing keys, and it has its own halt, not a refused split's.
     pub stopped: bool,
+}
+
+/// The mode (and RX dial) an over must write before it keys: the radio was moved off Nexus's mode by
+/// hand ([`put_back_owed_mode`]).
+#[derive(Debug)]
+pub struct OwedMode {
+    pub mode: String,
+    pub width: i32,
+    /// The RX dial (Hz), written after the mode, which can move it; `0`: not known, not written.
+    pub dial: u64,
+    /// Did the radio take the mode? `None`: not sent.
+    pub mode_taken: Option<bool>,
+    /// The radio took the dial after it.
+    pub dial_taken: bool,
+}
+
+/// ⛔ PUT THE RADIO BACK IN NEXUS'S MODE, for an over that is about to key, and only for one. `false`:
+/// key nothing.
+///
+/// WSJT-X 3.0.2 sends its mode and frequency at the start of every over, ahead of PTT
+/// (`widgets/mainwindow.cpp:7809`, `:7855`), and the transceiver writes them when the mode differs from
+/// the one last read from the radio (`Transceiver/TransceiverBase.cpp`, `set`). An answer other than
+/// `RIG_OK` throws there (`Transceiver/HamlibTransceiver.cpp:277-284`), so PTT is never asserted and
+/// the rig-failure handler presses Halt Tx. Here too: the radio is in a mode the licence check did
+/// not judge. A Stop TX pressed meanwhile keys nothing, with nothing to report.
+fn put_back_owed_mode(
+    eng: &mut Engine,
+    rig: &mut Rig,
+    owed: Option<&mut OwedMode>,
+    stops: u64,
+) -> bool {
+    let Some(owed) = owed else { return true };
+    let stop = eng.stop_tx_handle();
+    if stop.presses() != stops {
+        return false;
+    }
+    let told = rig.set_mode(&owed.mode, owed.width);
+    owed.mode_taken = Some(told.is_ok());
+    let told = told.and_then(|()| match owed.dial {
+        0 => Ok(()),
+        hz => rig.set_freq(hz),
+    });
+    owed.dial_taken = told.is_ok();
+    let Err(e) = told else { return true };
+    if stop.presses() != stops {
+        // Cut short by the stop, not refused.
+        owed.mode_taken = owed.mode_taken.filter(|taken| *taken);
+        return false;
+    }
+    eng.halt_tx_for_refused_key(&format!(
+        "{} at {:.4} MHz not set: {e}",
+        owed.mode,
+        owed.dial as f64 / 1e6
+    ));
+    eng.explain_refused_mode();
+    false
+}
+
+/// [`put_back_owed_mode`], then [`apply_tx_dial_shift`], in that order: a mode write takes the RX
+/// dial with it. An over whose mode did not go writes no split and keys nothing.
+pub(crate) fn apply_mode_and_tx_dial_shift(
+    eng: &mut Engine,
+    rig: &mut Rig,
+    fake_it_split: &mut FakeItSplit,
+    stops: u64,
+    owed: Option<&mut OwedMode>,
+) -> SplitApply {
+    if put_back_owed_mode(eng, rig, owed, stops) {
+        return apply_tx_dial_shift(eng, rig, fake_it_split, stops);
+    }
+    let _ = eng.take_tx_dial_shift();
+    SplitApply {
+        refused: Some("the radio's mode was not set".to_string()),
+        stopped: true,
+        ..SplitApply::default()
+    }
 }
 
 /// Apply the WSJT-X Split-Operation dial shift for the over about to key (must
@@ -971,6 +1082,11 @@ pub(crate) fn key_slot_transmitter(
         let _ = rig.ptt(false);
         return false;
     }
+    // ⛔ Kept off the air by the last look at Stop TX and TX Off: their own halt or disarm follows,
+    // and there is no refusal to report.
+    if key.as_ref().is_err_and(|e| rig.stop_overtook(e)) {
+        return false;
+    }
     if let Some(why) = slot_key_failure(&key, held) {
         eng.halt_tx_for_refused_key(&why);
         return false;
@@ -1179,6 +1295,7 @@ pub fn slot_tx_phase(
         prebuilt,
         held,
         stops,
+        None,
     )
 }
 
@@ -1212,6 +1329,8 @@ pub fn slot_tx_phase_since(
     // ⛔ The Stop TX count, taken by the caller before anything this key waits on: the build
     // here and the caller's own pre-key CAT.
     stops: u64,
+    // The mode this over must put the radio back in first ([`put_back_owed_mode`]).
+    owed: Option<&mut OwedMode>,
 ) -> SlotAction {
     // JS8CALL'S LATE START: a JS8 frame decided at or past it keys nothing and is not taken from the
     // queue, so it goes out in the next period, as JS8Call's waits (`js8_slot::past_late_start`). A
@@ -1232,13 +1351,13 @@ pub fn slot_tx_phase_since(
         };
     }
     // ⭐ WSJT-X'S LATEST KEY, FOR A BOUNDARY WHOSE KEY COMES LATE (a decode that drained late, the
-    // wait for a busy decoder, CAT in the boundary tick): an FT8/FT4 over keys only while its slot is
-    // under 75 % of the period ([`wsjtx_may_key_at`]), on the clock as it is at this decision, not as
-    // the tick read it. Decided before the over is planned, so an over too late to key is not planned
-    // either: nothing reaches the sequencer, ALL.TXT or the band feed, and the next own slot plans it
-    // again, as WSJT-X's message waits for its next slot. An over planned and built before a wait
-    // (`prebuilt`, the busy decoder's) is dropped with its dial shift, as `commit_tx` drops one whose
-    // slot has gone. Such a boundary used to key as long as one of its tones was still ahead. The
+    // wait for a busy decoder, CAT in the boundary tick): an FT8, FT4, JT65, Q65 or FST4 over keys
+    // only while its slot is under 75 % of the period ([`past_latest_key`]), on the clock as it is at
+    // this decision, not as the tick read it. Decided before the over is planned, so an over too late
+    // to key is not planned either: nothing reaches the sequencer, ALL.TXT or the band feed, and the
+    // next own slot plans it again, as WSJT-X's message waits for its next slot. An over planned and
+    // built before a wait (`prebuilt`, the busy decoder's) is dropped with its dial shift, as
+    // `commit_tx` drops one whose slot has gone. Such a boundary used to key as long as one of its tones was still ahead. The
     // decision is kept: the key's own lateness is measured from it (below).
     let decided = key_decision(eng, now_ms);
     // ⛔ A STOP TX PRESSED WHILE THE OVER IS BEING MADE KEYS NOTHING: `stops` was taken before the
@@ -1250,10 +1369,9 @@ pub fn slot_tx_phase_since(
     // so a press there is never lost. A press made before the count is an old one, whose halt has
     // already turned TX off or is on its way to.
     let stop = eng.stop_tx_handle();
-    // The 75 % latest key is FT8's and FT4's alone.
-    let past_latest_key = decided
-        .filter(|_| wsjtx_tx_window_ms(eng.tier()).is_some())
-        .is_some_and(|d| !wsjtx_may_key_at(d.into_slot_ms, eng.active_slot_secs() * 1000.0));
+    let past_latest_key = decided.is_some_and(|d| {
+        past_latest_key(eng.tier(), d.into_slot_ms, eng.active_slot_secs() * 1000.0)
+    });
     let waves = if eng.poll_remote_transmit(std::time::Instant::now()) {
         Vec::new()
     } else if past_latest_key {
@@ -1302,9 +1420,9 @@ pub fn slot_tx_phase_since(
                 };
             }
         }
-        // Split Operation: move the TX dial (if the engine reduced the audio)
-        // BEFORE the carrier keys.
-        let split = apply_tx_dial_shift(eng, rig, fake_it_split, stops);
+        // The radio's mode, if it was moved by hand, then Split Operation: move the TX dial (if
+        // the engine reduced the audio) BEFORE the carrier keys.
+        let split = apply_mode_and_tx_dial_shift(eng, rig, fake_it_split, stops, owed);
         if let Some(why) = split.refused.as_ref().filter(|_| !split.stopped) {
             // The radio did not take the TX dial: no key, TX halted, and the split put back as
             // after any over (the native loop does it on its next idle tick).
@@ -2458,7 +2576,7 @@ mod tests {
 
     #[test]
     fn ft2_keeps_its_own_late_key_past_75_percent() {
-        // Control: WSJT-X's latest key is FT8's and FT4's. FT2 keeps its own: a boundary whose key
+        // Control: WSJT-X has no FT2, and FT2 keeps its own latest key: a boundary whose key
         // comes 80 % into the slot still keys, and plays from the key, but only what fits before
         // its period ends (`key_decision`): here the last 20 % of it, not the whole stand-in over.
         // (JS8 keeps JS8Call's late start instead: `js8_slot`'s tests.)
@@ -2475,6 +2593,141 @@ mod tests {
                 "{tier:?}: played {} samples, {fits} fit before the period's end",
                 backend.played.len()
             );
+        }
+    }
+
+    /// ⭐ A JT65, Q65 OR FST4 OVER KEYED LATE IS WHAT IS LEFT OF IT ON THE SLOT CLOCK, as WSJT-X's
+    /// Modulator sends it (`Modulator/Modulator.cpp:88-104`, v3.0.2), and ends when an over keyed on
+    /// time ends. It keys through WSJT-X's latest start and not after: under 75 % of the period
+    /// (`widgets/mainwindow.cpp:7793`, `:7805`) and inside the over's window (`:7715`), the values of
+    /// `tx_duration()` (`helper_functions.cpp:10-27`), which ends before 75 % in FST4-15 alone. An
+    /// over too late is not planned either and waits for the next turn. FST4-900 and FST4-1800, whose
+    /// overs are 43 and 86 MB, are held to the rule alone, in the next test.
+    #[test]
+    fn a_late_jt65_q65_or_fst4_over_is_the_rest_of_it_up_to_wsjtxs_latest_start() {
+        use tempo_app::dto::Tier;
+        for (tier, period_s, window_ms) in [
+            (Tier::Jt65, 60, 47_811.0),
+            (Tier::Q65, 15, 13_250.0),
+            (Tier::Q65, 30, 26_000.0),
+            (Tier::Q65, 60, 52_000.0),
+            (Tier::Q65, 120, 114_333.0),
+            (Tier::Q65, 300, 294_760.0),
+            (Tier::Fst4, 15, 10_600.0),
+            (Tier::Fst4, 30, 23_400.0),
+            (Tier::Fst4, 60, 52_840.0),
+            (Tier::Fst4, 120, 110_333.0),
+            (Tier::Fst4, 300, 287_720.0),
+        ] {
+            let engine = || {
+                let mut eng = Engine::new("W9XYZ", "EN37", 0);
+                let mut st = eng.settings().clone();
+                st.q65_period_s = period_s;
+                st.fst4_period_s = period_s;
+                eng.apply_settings(st);
+                eng.set_tier(tier);
+                let _ = eng.take_slot_tx_abort();
+                eng.set_tx_enabled(true);
+                eng.broadcast("CQ W9XYZ EN37");
+                eng
+            };
+            let period_ms = f64::from(period_s) * 1000.0;
+            assert_eq!(engine().active_slot_secs() * 1000.0, period_ms, "premise");
+            // A day ahead of the wall clock, so the tick's clock is the one the decision reads.
+            let slot = 2 * ((now_unix_ms() + 86_400_000.0) / (2.0 * period_ms)).ceil() as u64;
+            let slot_start = slot as f64 * period_ms;
+            let whole = engine().poll_tx(slot).remove(0);
+            let latest = f64::min(window_ms, 0.75 * period_ms);
+            for into_ms in [
+                0.0,
+                500.0,
+                2_000.0,
+                10_000.0,
+                latest - 1.0,
+                latest,
+                latest + 500.0,
+            ] {
+                let what = format!("{tier:?} {period_s} s, {into_ms} ms in");
+                let mut eng = engine();
+                let (mut rig, mut backend) = (Rig::vox(), MockBackend::new());
+                let act = slot_tx_phase(
+                    &mut eng,
+                    &mut rig,
+                    &mut FakeItSplit::default(),
+                    &mut backend,
+                    &mut RxRing::new(),
+                    slot,
+                    slot_start + into_ms,
+                    false,
+                    None,
+                    None,
+                    false,
+                );
+                if into_ms >= latest {
+                    assert!(
+                        !rig.keyed && !act.tx_this_slot && backend.played.is_empty(),
+                        "{what}: keyed past WSJT-X's latest start"
+                    );
+                    assert!(eng.tx_enabled(), "{what}: a missed over is not a halt");
+                    assert_eq!(
+                        eng.next_over_hint(slot + 2).map(|o| o.build()),
+                        Some(whole.clone()),
+                        "{what}: the over was spent though it never keyed"
+                    );
+                    continue;
+                }
+                assert!(rig.keyed && act.tx_this_slot, "{what}: not keyed");
+                let gone = ((into_ms * 12.0) as usize).min(whole.len());
+                assert!(
+                    backend.played == whole[gone..],
+                    "{what}: {} samples played, not the {} left of the over",
+                    backend.played.len(),
+                    whole.len() - gone
+                );
+                let tones_end = (whole.len() as f64 / 12.0).max(into_ms);
+                let off = act.tx_until_ms.unwrap() - slot_start;
+                assert!(
+                    (off - tones_end - TX_TAIL_MS).abs() < 1.0,
+                    "{what}: PTT off {off} ms in, the over's end is {tones_end}"
+                );
+            }
+        }
+    }
+
+    /// WSJT-X's latest start in every period of JT65, Q65 and FST4, and none in the tiers that do not
+    /// keep it. The window (`tx_duration()`) closes before 75 % in FST4-15 alone.
+    #[test]
+    fn the_latest_start_is_wsjtxs_in_every_period_and_only_in_its_modes() {
+        use tempo_app::dto::Tier;
+        let q65 = [
+            (15, 11_250.0),
+            (30, 22_500.0),
+            (60, 45_000.0),
+            (120, 90_000.0),
+            (300, 225_000.0),
+        ];
+        let fst4 = [
+            (15, 10_600.0),
+            (30, 22_500.0),
+            (60, 45_000.0),
+            (120, 90_000.0),
+            (300, 225_000.0),
+            (900, 675_000.0),
+            (1800, 1_350_000.0),
+        ];
+        let rows = std::iter::once((Tier::Jt65, 60, 45_000.0))
+            .chain(q65.map(|(p, l)| (Tier::Q65, p, l)))
+            .chain(fst4.map(|(p, l)| (Tier::Fst4, p, l)));
+        for (tier, period_s, latest) in rows {
+            let past = |ms| past_latest_key(tier, ms, f64::from(period_s) * 1000.0);
+            assert!(!past(latest - 1.0) && past(latest), "{tier:?} {period_s} s");
+        }
+        for tier in Tier::ALL {
+            let keeps = matches!(
+                tier,
+                Tier::Ft8 | Tier::Ft4 | Tier::Jt65 | Tier::Q65 | Tier::Fst4
+            );
+            assert_eq!(past_latest_key(tier, 14_999.0, 15_000.0), keeps, "{tier:?}");
         }
     }
 
@@ -2535,14 +2788,15 @@ mod tests {
     }
 
     /// A slot over is one unit, marked where its audio ends, so the sound card running out at its
-    /// end is not counted as an underrun: FT8 and FT4 on the slot clock, keyed on time and late,
-    /// and a tier played whole from the key.
+    /// end is not counted as an underrun: FT8, FT4 and Q65 on the slot clock, keyed on time and
+    /// late, and FT2, played whole from the key.
     #[test]
     fn a_keyed_slot_over_marks_its_end() {
         for tier in [
             tempo_app::dto::Tier::Ft8,
             tempo_app::dto::Tier::Ft4,
             tempo_app::dto::Tier::Q65,
+            tempo_app::dto::Tier::Ft2,
         ] {
             let eng = armed_engine_on(tier);
             let waves = vec![armed_engine_on(tier).poll_tx(0).remove(0)];
@@ -2866,31 +3120,34 @@ mod tests {
     // has left its window (`:7715`, `:7859`, `:8219`), a window in this station's own period
     // (`:7676-7679`).
 
-    type LinesWithTimes = std::sync::Arc<std::sync::Mutex<Vec<(String, std::time::Instant)>>>;
+    type LinesWithTimes = std::sync::Arc<std::sync::Mutex<Vec<(String, f64)>>>;
 
     /// A rigctld on a slow link: each of Split Operation's commands (`S`, `I`, `X`) answered after
     /// `split_ms`, the key after `key_ms`, everything else at once; every line logged with when it
-    /// came. Each connection is served on a thread of its own, so a command that outlives its
-    /// deadline (the client then drops the connection) holds up nothing after it.
-    fn slow_split_rigctld(split_ms: u64, key_ms: u64) -> (String, LinesWithTimes) {
+    /// came ([`now_unix_ms`]). Each connection is served on a thread of its own, so a command that
+    /// outlives its deadline (the client then drops the connection) holds up nothing after it.
+    fn slow_split_rigctld(split_ms: u64, key_ms: u64) -> (String, LinesWithTimes, Threads) {
         use std::io::{BufRead, BufReader, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = listener.local_addr().unwrap().to_string();
         let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let log_w = log.clone();
+        let threads = Threads::default();
+        let threads_w = threads.clone();
         std::thread::spawn(move || {
+            threads_w.lock().unwrap().push(this_thread());
             for stream in listener.incoming().flatten() {
                 let log = log_w.clone();
+                let threads = threads_w.clone();
                 std::thread::spawn(move || {
+                    threads.lock().unwrap().push(this_thread());
                     let mut w = stream.try_clone().unwrap();
                     for line in BufReader::new(stream).lines().map_while(Result::ok) {
                         let t = line.trim().to_string();
                         if t.is_empty() {
                             continue;
                         }
-                        log.lock()
-                            .unwrap()
-                            .push((t.clone(), std::time::Instant::now()));
+                        log.lock().unwrap().push((t.clone(), now_unix_ms()));
                         let stall = if ["S ", "I ", "X "].iter().any(|p| t.starts_with(p)) {
                             split_ms
                         } else if t == "T 1" {
@@ -2906,7 +3163,37 @@ mod tests {
                 });
             }
         });
-        (addr, log)
+        (addr, log, threads)
+    }
+
+    /// The threads of a stand-in, by the system's own numbers.
+    type Threads = std::sync::Arc<std::sync::Mutex<Vec<i32>>>;
+
+    #[cfg(target_os = "linux")]
+    fn this_thread() -> i32 {
+        // SAFETY: takes nothing and cannot fail.
+        unsafe { libc::gettid() }
+    }
+
+    /// How long the system has kept `thread` waiting for a CPU while it was ready to run, in ms: the
+    /// second number of its `schedstat`. Time it slept, waited for an answer or ran is not in it.
+    #[cfg(target_os = "linux")]
+    fn kept_off_the_cpu_ms(thread: i32) -> f64 {
+        std::fs::read_to_string(format!("/proc/self/task/{thread}/schedstat"))
+            .ok()
+            .and_then(|s| s.split_whitespace().nth(1)?.parse::<f64>().ok())
+            .map_or(0.0, |ns| ns / 1e6)
+    }
+
+    /// Not measured here: nothing is taken off.
+    #[cfg(not(target_os = "linux"))]
+    fn this_thread() -> i32 {
+        0
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn kept_off_the_cpu_ms(_thread: i32) -> f64 {
+        0.0
     }
 
     /// An engine on `tier` in Split Operation Rig with a CQ to send whose 750 Hz TX offset needs a
@@ -2961,6 +3248,9 @@ mod tests {
         lines: Vec<(String, f64)>,
         /// Where the slot was when the TX phase returned.
         returned_ms: f64,
+        /// How long the system kept the TX phase and the rigctld it asks, which take turns, off the
+        /// CPU between the decision and that return, ms.
+        kept_off_ms: f64,
         slot_start: f64,
         period_ms: f64,
     }
@@ -2994,7 +3284,7 @@ mod tests {
         held: bool,
     ) -> SlowSplit {
         let period_ms = eng.active_slot_secs() * 1000.0;
-        let (addr, log) = slow_split_rigctld(split_ms, key_ms);
+        let (addr, log, threads) = slow_split_rigctld(split_ms, key_ms);
         let mut rig = Rig::rigctld_split_off(&addr);
         rig.set_slow_transport(true);
         rig.test_reply_deadline_ms = Some(SLOW_SPLIT_DEADLINE_MS);
@@ -3002,11 +3292,12 @@ mod tests {
         let mut rx = RxRing::new();
         // Steered last, so a scene decided near WSJT-X's latest key is decided there to within the
         // microseconds before `slot_tx_phase` reads its clock, not after the set-up above.
+        let kept_off_before = kept_off_the_cpu_ms(this_thread());
         align_to_slot_start(&mut eng, 0);
         let offset = eng.clock_offset_ms().unwrap_or(0) - decided_ms as i64;
         eng.set_clock_offset_ms(Some(offset));
         assert_eq!(eng.clock_offset_ms(), Some(offset), "premise: steered");
-        let (base, tick) = (std::time::Instant::now(), steered_now_ms(&eng));
+        let tick = steered_now_ms(&eng);
         let slot_start = (tick / period_ms).floor() * period_ms;
         let act = slot_tx_phase(
             &mut eng,
@@ -3021,8 +3312,14 @@ mod tests {
             None,
             held,
         );
-        let at = |t: std::time::Instant| tick - slot_start + (t - base).as_secs_f64() * 1000.0;
-        let returned_ms = at(std::time::Instant::now());
+        // On the clock the TX phase itself reads. Timed on a second clock instead, the gap between
+        // this scene's two first readings moved every time here by as much, and a gap of 0.1 ms put
+        // an over laid exactly on its key outside the window.
+        let at = |t: f64| t - offset as f64 - slot_start;
+        let returned_ms = at(now_unix_ms());
+        let rigctld = threads.lock().unwrap().clone();
+        let kept_off_ms = kept_off_the_cpu_ms(this_thread()) - kept_off_before
+            + rigctld.into_iter().map(kept_off_the_cpu_ms).sum::<f64>();
         let lines = log
             .lock()
             .unwrap()
@@ -3036,6 +3333,7 @@ mod tests {
             wave,
             lines,
             returned_ms,
+            kept_off_ms,
             slot_start,
             period_ms,
         }
@@ -3332,8 +3630,9 @@ mod tests {
     }
 
     /// ⛔ STOP TX LANDS BETWEEN THE SPLIT WRITES, NOT AFTER THEM ALL. A radio at 300 ms a split write,
-    /// Stop TX pressed 400 ms into the over's key-time writes (counted without the engine's lock,
-    /// which the over holds): the write in flight finishes, nothing more is sent, and nothing keys.
+    /// Stop TX pressed as the radio gets the second of the over's key-time writes (counted without the
+    /// engine's lock, which the over holds): the write in flight finishes, nothing more is sent, and
+    /// nothing keys.
     /// The over is back within one write's time of the press.
     #[test]
     fn stop_tx_during_the_split_writes_keys_nothing_and_lands_within_one_write() {
@@ -3348,8 +3647,13 @@ mod tests {
         rig.set_slow_transport(true);
         let eng = rig_split_cq_at(750.0);
         let stop = eng.stop_tx_handle();
+        let writes = log.clone();
         let press = std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(400));
+            let began = std::time::Instant::now();
+            while writes.lock().unwrap().len() < 2 {
+                assert!(began.elapsed().as_secs() < 10, "no second write");
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
             stop.press();
             std::time::Instant::now()
         });
@@ -3410,11 +3714,14 @@ mod tests {
         // from the slot's start and ends on WSJT-X's window, as before.
         let mut fast = slow_split_boundary(tempo_app::dto::Tier::Ft8, 0.0, 0, 0);
         fast.played_in_its_own_period(0, Some(13_640.0), "FT8, a fast key");
+        // Whole but for the 100 ms Nexus may take to its key: what the system kept its threads off
+        // the CPU, measured, is none of Nexus's time.
+        let skipped_ms = (fast.wave.len() - fast.played.len()) as f64 / 12.0;
         assert!(
-            fast.played.len() + 12 * 100 > fast.wave.len(),
-            "{} of {} samples played: not the whole over",
-            fast.played.len(),
-            fast.wave.len()
+            skipped_ms - fast.kept_off_ms < 100.0,
+            "{skipped_ms} ms of the over not played, {} ms of them kept off the CPU: not the whole \
+             over",
+            fast.kept_off_ms
         );
     }
 
@@ -3816,7 +4123,7 @@ mod tests {
     /// test can assert on WHAT WENT ON THE WIRE rather than on a return value.
     fn logging_rigctld() -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
         use std::io::{BufRead, BufReader, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = listener.local_addr().unwrap().to_string();
         let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
         let log_w = log.clone();
@@ -3978,7 +4285,7 @@ mod tests {
         std::sync::Arc<std::sync::atomic::AtomicUsize>,
     ) {
         use std::io::{BufRead, BufReader, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = listener.local_addr().unwrap().to_string();
         let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
         let log_w = log.clone();
@@ -4285,10 +4592,8 @@ mod tests {
                 tx_dial: std::sync::Mutex::new(None),
                 keyed: std::sync::Mutex::new(false),
             });
-            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-            let addr = listener.local_addr().unwrap().to_string();
             let served: std::sync::Arc<dyn crate::rigctld_server::RigBackend> = surface.clone();
-            std::thread::spawn(move || crate::rigctld_server::serve(listener, served));
+            let addr = crate::stand_in::rigctld(served).to_string();
             let eng = split_cq_engine(tempo_app::settings::SplitMode::Rig);
             let (act, backend, mut eng, _rig) = split_over_at(eng, &addr, None);
             if split_freq {
@@ -4324,10 +4629,8 @@ mod tests {
     ) -> (String, crate::omnirig::OmniWorker) {
         *mock.vfo_params.lock().unwrap() = Some(crate::omnirig::tests::ft1000mp());
         let (b, worker) = crate::omnirig::tests::backend_over(mock.clone());
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let addr = listener.local_addr().unwrap().to_string();
         let served: std::sync::Arc<dyn crate::rigctld_server::RigBackend> = std::sync::Arc::new(b);
-        std::thread::spawn(move || crate::rigctld_server::serve(listener, served));
+        let addr = crate::stand_in::rigctld(served).to_string();
         (addr, worker)
     }
 
@@ -4342,10 +4645,8 @@ mod tests {
     ) {
         let omni = crate::omnirig::drops::DropOmni::polled_every(poll_ms, 20);
         let (b, worker) = omni.backend();
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let addr = listener.local_addr().unwrap().to_string();
         let served: std::sync::Arc<dyn crate::rigctld_server::RigBackend> = std::sync::Arc::new(b);
-        std::thread::spawn(move || crate::rigctld_server::serve(listener, served));
+        let addr = crate::stand_in::rigctld(served).to_string();
         let mut rig = Rig::rigctld_split_off(&addr);
         rig.set_writes_held(true);
         (omni, rig, worker)
@@ -5300,7 +5601,7 @@ mod tests {
     /// written.
     fn keying_rigctld(key: &str, delay_ms: u64) -> KeyingRigctld {
         use std::io::{BufRead, BufReader, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = listener.local_addr().unwrap().to_string();
         let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
         let answered = std::sync::Arc::new(std::sync::Mutex::new(None));

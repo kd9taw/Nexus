@@ -393,10 +393,12 @@ pub fn settle_aged(
 /// journal keeps past its window and no copy in the Logbook names** ([`settle_aged`]) — through
 /// [`plan_merge`], the one merge there is, so a contact already there is never written again.
 ///
-/// Each is read back alone into a log on `session`, a session of that contest
-/// ([`FieldDayLog::aged_log`]), so the identity it is merged under is the one [`settle_aged`]
-/// asked about. `copies` as [`plan_merge`] takes them. Nothing is let go here: a contact goes
-/// once its copy is on disk, the next time the Logbook is asked.
+/// `session` is a session of that contest by one year's rules, and only that year's contacts are
+/// planned ([`FieldDayLog::aged_rules`] names the years): another year's exchange need not have the
+/// same fields. Each is read back alone into a log on it ([`FieldDayLog::aged_log`]), so the
+/// identity it is merged under is the one [`settle_aged`] asked about. `copies` as [`plan_merge`]
+/// takes them. Nothing is let go here: a contact goes once its copy is on disk, the next time the
+/// Logbook is asked.
 pub fn plan_aged_merge(
     log: &FieldDayLog,
     event: &str,
@@ -405,12 +407,15 @@ pub fn plan_aged_merge(
     copies: Vec<(String, u64)>,
 ) -> MergeReport {
     let there = by_seq(&copies);
+    let year = crate::fd_rules::ruleset_by_id(&session.event_id, session.rules_year)
+        .map(|rs| rs.rules_year);
     let at: Vec<usize> = log
         .aged_contacts(posid)
         .into_iter()
         .enumerate()
         .filter(|(_, c)| {
-            c.rules.is_some_and(|rs| rs.event == event)
+            c.rules
+                .is_some_and(|rs| rs.event == event && Some(rs.rules_year) == year)
                 && c.identity
                     .as_ref()
                     .is_some_and(|id| !named(&there, id, None))

@@ -28,7 +28,7 @@ type Fetch<'a, T> = &'a dyn Fn(&str) -> Result<T, String>;
 /// What a Test answers the operator when the service's answer was neither a yes nor a no.
 fn cannot_tell(service: &str, words: Option<String>) -> String {
     let base = format!(
-        "{service} answered, but not in a way Nexus recognises, so it cannot tell whether the \
+        "{service} answered, but not in a way Nexus recognizes, so it cannot tell whether the \
          login works. Try again shortly."
     );
     match words {
@@ -206,7 +206,7 @@ pub(crate) async fn clublog_test_connection(
         };
         let api_key = effective_clublog_key(&api_setting);
         if api_key.is_empty() {
-            return Err("This build has no ClubLog application key. Official installers bundle one; building from source, get a free key at clublog.org/requestapikey.php and add it in Settings ▸ Confirmations.".to_string());
+            return Err("This build has no ClubLog application key. Official installers bundle one; building from source, get a free key at clublog.org/requestapikey.php and add it in Settings ▸ Uploads and lookups ▸ Confirmations.".to_string());
         }
         if email.is_empty() {
             return Err("Set your ClubLog email in Settings first.".to_string());

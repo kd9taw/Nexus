@@ -6,7 +6,7 @@
 // their places; a station without it renders nothing new.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
-import { RadioTuneNote } from './RadioTuneNote'
+import { RadioTuneNote, tuneNoteWords } from './RadioTuneNote'
 import { CockpitTxStrip } from './CockpitTxStrip'
 import { OperateQsoStrip } from './OperateQsoStrip'
 import type { RadioStatus } from '../types'
@@ -91,6 +91,28 @@ describe('the note beside Tune', () => {
     expect(note(radio({ tuneOverRefused: false }))).toBeNull()
   })
 
+  it('says what power a Tune left the radio on when its own could not be given back', () => {
+    render(<RadioTuneNote radio={radio({ tuneLeftAtPct: 10 })} />)
+    const el = screen.getByRole('note')
+    expect(el.textContent).toBe('Tune left the radio at 10 %: set your RF power')
+    expect(el.classList.contains('warn')).toBe(true)
+    cleanup()
+    for (const none of [null, undefined]) expect(note(radio({ tuneLeftAtPct: none }))).toBeNull()
+    // Both strips draw it: the one every cockpit shares and FT's.
+    expect(tuneNoteWords(radio({ tuneLeftAtPct: 10 })).length).toBe(1)
+    expect(tuneNoteWords(radio({})).length).toBe(0)
+  })
+
+  it('says that a Tune goes out at the power set on a radio whose power Nexus cannot set', () => {
+    render(<RadioTuneNote radio={radio({ tunePowerNotSettable: true })} />)
+    const el = screen.getByRole('note')
+    expect(el.textContent).toBe("Tune goes out at the radio's own power: Nexus cannot set it")
+    expect(el.classList.contains('warn')).toBe(true)
+    cleanup()
+    expect(note(radio({ tunePowerNotSettable: false }))).toBeNull()
+    expect(tuneNoteWords(radio({ tunePowerNotSettable: true })).length).toBe(1)
+  })
+
   it('says why Tune keys nothing when the licence refuses the radio’s carrier here', () => {
     expect(
       note(radio({ flexTune: { powerPct: 10, txTimeoutMs: 30_000 }, flexTuneRefused: true })),
@@ -159,7 +181,7 @@ describe('beside the ATU, while the ATU is the radio’s own', () => {
 
   it('on a 60 m channel, says the tune carrier must sit on the channel centre, and that FT8 may transmit (#506)', () => {
     expect(note(radio({ dialMhz: 5.3715, band: '60m', atuCarrierRefusedMhz: 5.3715 }))).toBe(
-      "ATU keys nothing here: its tune carrier would go out at your dial, 5.3715 MHz, and on a 60 m channel a carrier must sit on the channel's centre. " +
+      "ATU keys nothing here: its tune carrier would go out at your dial, 5.3715 MHz, and on a 60 m channel a carrier must sit on the channel's center. " +
         'This refuses only the ATU: your current mode, FT8 included, may transmit here.',
     )
   })
@@ -247,5 +269,8 @@ describe('in the TX strips: the last child, after the controls and the TX state'
     const said = note.querySelector('.ftstrip-note-words > .radio-tune-note')
     expect(said, 'the tune note is the note cell’s').not.toBeNull()
     expect(said!.textContent).toBe(`Radio tune power 10 %${SIGNED_WARNING}`)
+    // One line, and it can cut the words: the whole of them on hover.
+    const words = note.querySelector<HTMLElement>('.ftstrip-note-words')!
+    expect(words.title).toBe(`Radio tune power 10 %\n${SIGNED_WARNING}`)
   })
 })

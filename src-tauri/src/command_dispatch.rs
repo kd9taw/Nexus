@@ -331,6 +331,9 @@ pub(crate) fn keep_the_shacks_transmit_settings(
     // The amplifier TX delay: the time the amplifier behind the shack's radio needs to switch. Set
     // at the station, by someone who knows the amplifier; a client's form keeps the shack's.
     save.amp_tx_delay_ms = edited.map_or(shack.amp_tx_delay_ms, |radio| radio.amp_tx_delay_ms);
+    // Whether the set power goes to the radio again after a band or mode change: the amplifier
+    // behind it could be overdriven, so this too is set at the station.
+    save.keep_set_power = edited.map_or(shack.keep_set_power, |radio| radio.keep_set_power);
     // ⛔ The one setting that names a program for the shack to run: TQSL, which signs a LoTW upload
     // from the Upload button (which runs from afar too) or the automatic batch, with nobody at the
     // shack to see what it was. Every other path a save carries is data: a voice-keyer slot's WAV,
@@ -341,13 +344,16 @@ pub(crate) fn keep_the_shacks_transmit_settings(
     // station, by someone who can hear it.
     save.js8_sound_files.clone_from(&shack.js8_sound_files);
     save.js8_sound_device.clone_from(&shack.js8_sound_device);
+    // The files the station's own screen plays for its alerts, chosen at the station too.
+    save.sound_files.clone_from(&shack.sound_files);
 }
 
 /// What one radio's edit from afar may not change ([`SETTINGS_FROM_AFAR`]): its PTT method and
-/// port, the Flex client's Beta for CW, Tune and the ATU, the shack computer's microphone for
-/// Phone (the switch, the device and the gain) and the amplifier TX delay, put back into `patch` as
-/// the shack has them for radio `id`. From the shack's own screen (`None`), or for a radio the
-/// shack does not have, the patch is taken as it came.
+/// port, its serial lines (RTS keying on the CAT port, the handshake and the keying line's state),
+/// the Flex client's Beta for CW, Tune and the ATU, the shack computer's microphone for Phone (the
+/// switch, the device and the gain), the amplifier TX delay and whether the set power is sent again
+/// after a band or mode change, put back into `patch` as the shack has them for radio `id`. From the shack's own screen (`None`), or for a radio the shack does not
+/// have, the patch is taken as it came.
 pub(crate) fn keep_the_shacks_radio_ptt(
     shack: &tempo_app::settings::Settings,
     id: u32,
@@ -360,6 +366,10 @@ pub(crate) fn keep_the_shacks_radio_ptt(
     if let Some(radio) = shack.radios.iter().find(|p| p.id == id) {
         patch.ptt_method = radio.ptt_method.clone();
         patch.ptt_serial_port = radio.ptt_serial_port.clone();
+        // The lines that key it. Absent, each is left as the shack has it.
+        patch.cat_rts_keys_ptt = None;
+        patch.cat_serial_handshake = None;
+        patch.cat_ptt_line_state = None;
         patch.flex_native_unbenched = radio.flex_native_unbenched;
         // The radio's transmit audio source (the shack's own microphone for Phone).
         patch.pc_mic = Some(radio.pc_mic);
@@ -367,6 +377,8 @@ pub(crate) fn keep_the_shacks_radio_ptt(
         patch.pc_mic_gain_db = Some(radio.pc_mic_gain_db);
         // The amplifier TX delay, set at the station only.
         patch.amp_tx_delay_ms = Some(radio.amp_tx_delay_ms);
+        // Whether the set power is sent again after a band or mode change, likewise.
+        patch.keep_set_power = Some(radio.keep_set_power);
     }
 }
 
@@ -639,7 +651,7 @@ pub(crate) const PROFILE_CALL_SETTING: &str = "mycall";
 /// password to ([`keep_the_shacks_credential_addresses`]), the contact port and the Open Spotting
 /// Network's switches. A test changes each setting alone in a save from afar and holds this list to
 /// exactly the ones that come back.
-pub(crate) const STATION_ONLY_SETTINGS: [&str; 65] = [
+pub(crate) const STATION_ONLY_SETTINGS: [&str; 67] = [
     "js8AprsRelay",
     "beaconTxPercent",
     "cqPauseSecs",
@@ -685,6 +697,7 @@ pub(crate) const STATION_ONLY_SETTINGS: [&str; 65] = [
     "pcMicDevice",
     "pcMicGainDb",
     "ampTxDelayMs",
+    "keepSetPower",
     "cwKeyer",
     "cwKeyPort",
     "cwKeyLine",
@@ -696,6 +709,7 @@ pub(crate) const STATION_ONLY_SETTINGS: [&str; 65] = [
     "tqslPath",
     "js8SoundFiles",
     "js8SoundDevice",
+    "soundFiles",
     "cloudlogUrl",
     "fdJoinAddr",
     "icomLanHost",
@@ -1052,8 +1066,8 @@ fn profiles_with_station_settings(text: &str, shack: Option<&String>) -> Option<
     serde_json::to_string(&profiles).ok()
 }
 
-/// The saved profiles `text` without the shack's JS8 sound files: paths on the shack's disk, which
-/// never go to a computer driving it (it plays the built-in tones). A save from afar puts each back
+/// The saved profiles `text` without the shack's JS8 and alert sound files: paths on the shack's disk,
+/// which never go to a computer driving it (it plays the built-in tones). A save from afar puts each back
 /// as the shack's profile of that name holds it ([`profiles_with_station_settings`]). `None` when
 /// `text` does not read here as a list.
 fn profiles_without_sound_files(text: &str) -> Option<String> {
@@ -1061,6 +1075,7 @@ fn profiles_without_sound_files(text: &str) -> Option<String> {
     for profile in &mut profiles {
         if let Some(settings) = profile.get_mut("settings").and_then(Value::as_object_mut) {
             settings.remove("js8SoundFiles");
+            settings.remove("soundFiles");
         }
     }
     serde_json::to_string(&profiles).ok()

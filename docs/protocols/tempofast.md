@@ -133,9 +133,10 @@ FT8 (≈3.5 dB for half the cycle) — TempoFast just pushes the lever further a
 incremental redundancy.
 
 If you need to dig out the weakest possible signal in one shot, use FT8. If you want
-a *conversation* down in the noise, that is what TempoFast is for. And if the path is
-fading, reach for [TempoDeep](tempodeep.md), which is built to survive exactly the conditions
-that hurt a coherent mode like TempoFast most.
+a *conversation* down in the noise, that is what TempoFast is for. A signal of ordinary
+strength is read on a fading path too: the receiver follows the carrier's phase through the
+over. But fading still costs a coherent mode reach, so if the path is fading and the signal is
+weak, reach for [TempoDeep](tempodeep.md), which is built for those conditions.
 
 ## Status, and how to help
 

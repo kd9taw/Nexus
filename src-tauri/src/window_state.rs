@@ -782,11 +782,15 @@ fn normal_box(live: Option<WindowGeometry>, fullscreen: bool) -> Option<WindowGe
 /// the window's own X (or Bring it back, or Alt+F4) closes it for good: its place is kept and it
 /// does not reopen at the next start. The main window's quit cascade closes pop-outs with
 /// `close()`, which sends `CloseRequested` first; that close records the box and leaves the open
-/// list taken at the quit ([`note_quit`]) as it was.
+/// list taken at the quit ([`note_quit`]) as it was. A window that holds unsaved typing asks first
+/// ([`crate::ask_before_close`]): held, it is not closing, so nothing is recorded.
 pub(crate) fn arm_panel_capture(window: &tauri::WebviewWindow) {
     let w = window.clone();
     window.on_window_event(move |event| {
-        if matches!(event, WindowEvent::CloseRequested { .. }) {
+        if let WindowEvent::CloseRequested { api, .. } = event {
+            if crate::ask_before_close::hold(&w, api) {
+                return;
+            }
             let open = if QUITTING.load(Ordering::SeqCst) {
                 None
             } else {
@@ -1290,6 +1294,7 @@ mod tests {
             "dxped",
             "sats",
             "memories",
+            "logbook",
             "pota",
             "activation",
             "fieldday",
@@ -1706,6 +1711,7 @@ mod tests {
         for name in [
             "needed",
             "spots",
+            "logbook",
             "connect",
             "operate",
             "operatemap",

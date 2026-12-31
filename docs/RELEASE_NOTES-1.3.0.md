@@ -83,7 +83,7 @@ Transmitting is deliberately unchanged. Nexus does not refuse to transmit merely
 frequency is off *its* band table — that table is written around the US allocations, and the
 table is not the law everywhere. The UK 60 m allocation starts at 5.2585 MHz, below the 5.3
 the table calls the bottom of 60 m, so a blanket refusal would have blocked operators working
-their own legal frequencies. If you have told Nexus your US licence class it still fails
+their own legal frequencies. If you have told Nexus your US license class it still fails
 closed off-band, exactly as before.
 
 ## A beam heading next to every country

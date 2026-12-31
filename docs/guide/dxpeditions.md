@@ -9,7 +9,7 @@ on the air.
 DXpeditions ships enabled — the wizard turns everything on — and the DX/awards
 and 6m/VHF goal profiles both keep it. If you have trimmed sections, switch it
 back on in
-[Settings ▸ App ▸ Features](settings-reference.md#features). It never
+[Settings ▸ Nexus itself ▸ Features](settings-reference.md#features). It never
 touches the rig on its own: nothing here retunes until you press **▶ Work**, and the
 QSO itself still happens in a cockpit. It tears off to a second monitor with **⧉ Pop out**.
 
@@ -19,7 +19,7 @@ The section is three panes: **On the air now** at the top, for what you could wo
 **Coming up** under it, a time line of the weeks ahead; and, down the right side, the
 **detail panel** of whichever operation you last selected in either.
 
-![The top of the DXpeditions section. A line reads "5 DXpeditions on the air now · 6 announced" beside a green LIVE badge. Under it the On the air now table, "sorted by your next window", with the columns Call, Where, For you, Ends, Your next window (modelled) and Today (UTC). Five rows: VP8XYZ, South Georgia Island, Never worked, until Dec 6, "OPEN NOW · 20m until 19:00 UTC"; ZD7ABC, St. Helena, Not confirmed, "15m · opens in 1 h"; 5W0ABC, Samoa, Worked, "20m · opens 03:00 UTC"; FO5XYZ, Austral Islands, New band, "40m · opens 04:00 UTC"; T32XYZ, East Kiribati, Never worked, "30m · opens 07:00 UTC". Each row has a star, an alarm clock and, on four of them, a Work button naming the band, and ends in a strip of 24 small bars with the present hour outlined.](../img/manual/dxpeditions-work-now.webp)
+![The top of the DXpeditions section. A line reads "5 DXpeditions on the air now · 6 announced" beside a green LIVE badge. Under it the On the air now table, "sorted by your next window", with the columns Call, Where, For you, Ends, Your next window (modeled) and Today (UTC). Five rows: VP8XYZ, South Georgia Island, Never worked, until Dec 6, "OPEN NOW · 20m until 19:00 UTC"; ZD7ABC, St. Helena, Not confirmed, "15m · opens in 1 h"; 5W0ABC, Samoa, Worked, "20m · opens 03:00 UTC"; FO5XYZ, Austral Islands, New band, "40m · opens 04:00 UTC"; T32XYZ, East Kiribati, Never worked, "30m · opens 07:00 UTC". Each row has a star, an alarm clock and, on four of them, a Work button naming the band, and ends in a strip of 24 small bars with the present hour outlined.](../img/manual/dxpeditions-work-now.webp)
 
 *On the air now in Nexus 1.26, on made-up operations. The operations, needs and windows on your
 screen are whatever the feeds and the propagation model say at that moment.*
@@ -33,18 +33,18 @@ it, in the order of your next chance: open now first, then by how soon the windo
 the ones with no opening today. Each row carries:
 
 - the **call** — click it to show that operation in the detail panel;
-- the **☆ chase toggle**, which alerts you when your modelled window opens *and* live spots
+- the **☆ chase toggle**, which alerts you when your modeled window opens *and* live spots
   confirm them, and the **⏰ wake-me alarm** beside it;
 - **▶ Work *band*** — jump the rig to that band and open the right cockpit. It works the same
   band the row's window names. An operation that is open now can always be worked; one that
   opens later is offered ahead of time only on a band you still need;
 - **Where** — the entity;
 - **For you** — **Never worked**, **New band**, **New mode**, **Not confirmed** or **Worked**
-  (what counts as a new mode is **Count new modes by class** in Settings ▸ Spots & Alerts);
+  (what counts as a new mode is **Count new modes by class** in Settings ▸ Spots and alerts);
 - **Ends** — the last announced day;
 - **Your next window** — **OPEN NOW · *band* until *time***, ***band* · opens in *n* h** or
   ***band* · opens *time***, in UTC and your local time, or **no opening today**. It is
-  modelled, by the propagation engine you picked, and it names only a band the operation
+  modeled, by the propagation engine you picked, and it names only a band the operation
   announced;
 - **Today (UTC)** — 24 bars, one per UTC hour, each as bright as the best band is likely that
   hour, with the present hour outlined.
@@ -65,12 +65,12 @@ the window**, **◎ show on map** (open Conditions with that expedition selected
 
 ### Plan your shot
 
-![The Coming up pane: "the next 8 weeks, one bar per operation", with the sources NG3K · DX-World named at the right. A row of filters reads All, Only what I need, Starting within 7 days and On the air too, beside a legend of five colours: Never worked, New band, New mode, Not confirmed, Worked. Under a scale of weeks from Nov 28 to Jan 16, six rows each name a call, its entity and how soon it starts — 3Y0XYZ Bouvet Island in 3 d, KH8XYZ American Samoa in 5 d, S79ABC Seychelles in 8 d, JD1XYZ Ogasawara in 12 d, VK9XYZ Lord Howe Island in 17 d, H40ABC Temotu Province in 26 d — with a coloured bar across the days it is announced for and a vertical line at now.](../img/manual/dxpeditions-calendar.webp)
+![The Coming up pane: "the next 8 weeks, one bar per operation", with the sources NG3K · DX-World named at the right. A row of filters reads All, Only what I need, Starting within 7 days and On the air too, beside a legend of five colors: Never worked, New band, New mode, Not confirmed, Worked. Under a scale of weeks from Nov 28 to Jan 16, six rows each name a call, its entity and how soon it starts — 3Y0XYZ Bouvet Island in 3 d, KH8XYZ American Samoa in 5 d, S79ABC Seychelles in 8 d, JD1XYZ Ogasawara in 12 d, VK9XYZ Lord Howe Island in 17 d, H40ABC Temotu Province in 26 d — with a colored bar across the days it is announced for and a vertical line at now.](../img/manual/dxpeditions-calendar.webp)
 
 *Coming up in Nexus 1.26, on made-up operations.*
 
 **Coming up** is a time line of the next eight weeks: one row and one bar per announced
-operation, and a line at now. A bar's colour is what the operation is for you, as the legend
+operation, and a line at now. A bar's color is what the operation is for you, as the legend
 names it; on this screen **Never worked** is red. An operation that starts after the last week
 shown keeps its row and says in how many days it starts.
 
@@ -91,20 +91,20 @@ spots show whether anyone is hearing the operation now. With none in the last 20
 says so. It is left out while Nexus has no spot feed: **Connect to spot networks** off,
 Unassisted mode on, or no callsign set yet.
 
-**Best days this week** is a strip of seven chips, one per day from today, coloured by *your*
-modelled best shot that day. Dimmed chips are days the operation is not on the air. Hover a
-chip for that day's best band, or "no modelled path" when there isn't one. This is your own
+**Best days this week** is a strip of seven chips, one per day from today, colored by *your*
+modeled best shot that day. Dimmed chips are days the operation is not on the air. Hover a
+chip for that day's best band, or "no modeled path" when there isn't one. This is your own
 station's forecast, not a generic one: it uses the propagation engine you picked in
-[Settings ▸ Services](settings-reference.md#integrations--feeds), and the chart under it says
+[Settings ▸ Spots and alerts](settings-reference.md#propagation), and the chart under it says
 which engine produced its numbers.
 
 To plan a chase:
 
 1. Select the operation in **Coming up** and read **Best days this week** in the detail panel.
-2. Hover the best-coloured day for the band Nexus models as your strongest opportunity.
+2. Hover the best-colored day for the band Nexus models as your strongest opportunity.
 3. When the window comes, work them with **▶ Work *band*** on their row in **On the air now**,
    or through the [Operate cockpit](operate-digital.md) — turn on **Hound** mode for the pileup
-   ([Settings ▸ FT8 / FT4](settings-reference.md#ft8-and-ft4), or the
+   ([Settings ▸ FT8 and FT4](settings-reference.md#ft8-and-ft4), or the
    DXpedition chip selector in the Operate cockpit). Active expeditions also
    surface on the [Needed board](needed-dx.md) and the
    [Conditions map](connect.md) when heard.
@@ -133,7 +133,7 @@ within the hour and set a 5-minute lead.
 
 ## Honest limits
 
-- Best-shot colors and windows are **modelled**, using your prediction engine and
+- Best-shot colors and windows are **modeled**, using your prediction engine and
   station details — treat them as a forecast, not a guarantee. The **live spots** mark beside a
   band in the detail panel is the exception: that band is confirmed by real PSK Reporter reception toward the DX
   region. Live spots on the [Needed board](needed-dx.md) are the ground truth.

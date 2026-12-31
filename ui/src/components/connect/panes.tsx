@@ -240,7 +240,7 @@ function renderSelection(c: PaneContext): ReactNode {
       {c.selSpot && (
         <div className="cs-spot">
           {c.selSpot.band}
-          {c.selSpot.mode ? ` ${c.selSpot.mode}` : ''}
+          {c.selSpot.skimmed || c.selSpot.mode ? ` ${c.selSpot.skimmed || c.selSpot.mode}` : ''}
           {c.selSpot.freqMhz
             ? ` · ${c.selSpot.freqMhz.toFixed(4).replace(/\.?0+$/, '')} ${MHZ_UNIT}`
             : ''}
@@ -280,6 +280,7 @@ function renderSelection(c: PaneContext): ReactNode {
                   call: c.selSpot.call,
                   band: c.selSpot.band,
                   mode: c.selSpot.mode ?? null,
+                  skimmed: c.selSpot.skimmed,
                   freqMhz: c.selSpot.freqMhz ?? null,
                 })
               : c.selDxped &&
@@ -951,7 +952,7 @@ export const PANES: PaneDef[] = [
     ),
   },
   {
-    // PATHS TO THE REGIONS — the same strip for ten fixed DX regions (self-fetching get_path_regions,
+    // PATHS TO THE REGIONS — the same strip for the fixed DX regions (self-fetching get_path_regions,
     // which the shack keeps six hours), ordered by the operator's needs and contacts there.
     id: 'pathRegions',
     get title() {

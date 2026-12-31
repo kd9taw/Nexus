@@ -100,7 +100,7 @@ is not a Network Address: for it, choose **Connection ▸ TCI** instead, as
 **Expected result:** the frequency in Nexus follows Thetis. For FT8 Nexus
 asks for the radio's data mode, which Thetis shows as **DIGU**.
 
-Leave **rigctld TCP Port**, under **Advanced**, as it is. It is the port
+Leave **rigctld TCP Port**, in **Settings ▸ Other programs**, as it is. It is the port
 Nexus's own rigctld listens on, and it has to be a different number from
 Thetis's.
 
@@ -189,10 +189,10 @@ it. The same applies when you point Nexus at a rigctld you run yourself, as
 SDR Console handles the QO-100 converters itself. It applies the LNB offset
 and the transmit converter offset, and over CAT it reports, and takes, the
 **downlink** frequency: about 10489.7 MHz, not 2400.2. Nexus sees that dial
-as 3 cm and judges your licence on it. It sets no LNB offset of its own and
+as 3 cm and judges your license on it. It sets no LNB offset of its own and
 does not tune the uplink.
 
-- In Phone or CW, pick **3cm** from the band menu. With the **Open** licence
+- In Phone or CW, pick **3cm** from the band menu. With the **Open** license
   class it lands on the narrowband transponder: SSB at 10489.700 and CW at
   10489.520. A US class lands on the 10368.100 calling frequency instead,
   because the US is outside QO-100's footprint. A radio that transmits on

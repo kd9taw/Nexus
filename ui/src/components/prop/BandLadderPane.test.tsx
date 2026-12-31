@@ -21,7 +21,7 @@ const prop = (over: Record<string, unknown> = {}): PropagationSnapshot =>
     spaceWx: { sfi: 140, kp: 2, aIndex: 5, xrayClass: 'B1', flare: false, fetched: true, sfiAt: NOW / 1000 - 60, kpAt: NOW / 1000 - 60, xrayAt: NOW / 1000 - 60 },
     ...over,
   }) as unknown as PropagationSnapshot
-const ctx = (over: Partial<PaneContext> = {}): PaneContext => ({ prop: prop(), focusBand: null, toggleFocusBand: vi.fn(), ...over }) as unknown as PaneContext
+const ctx = (over: Partial<PaneContext> = {}): PaneContext => ({ prop: prop(), myGrid: 'EN52', focusBand: null, toggleFocusBand: vi.fn(), ...over }) as unknown as PaneContext
 
 afterEach(() => {
   cleanup()
@@ -64,6 +64,12 @@ describe('the band ladder', () => {
     // Only what was heard is marked as heard.
     expect([...container.querySelectorAll('td[data-rung="open"]')].map((d) => d.textContent)).toEqual(['open S · 12'])
     expect(container.querySelector(".ladder-note")!.textContent).toContain("no tropo forecast")
+  })
+
+  it('a station south of the equator is told its own season', () => {
+    at() // 25 November
+    const { container } = render(<BandLadderPane ctx={ctx({ myGrid: 'QF56' })} />)
+    expect(['10m', '6m', '2m'].map((b) => cells(container, b)[0])).toEqual(['in season', 'in season', 'in season'])
   })
 
   it('a band’s name focuses that band, as a band tile does; no other control stands in the box', () => {

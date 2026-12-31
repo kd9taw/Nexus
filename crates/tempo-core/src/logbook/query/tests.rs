@@ -423,7 +423,11 @@ fn reference_answer(
                     .collect(),
             )
         }
-        "workedCalls" => json!(reference::worked_calls(log, &strings(&q["calls"]))),
+        "workedCalls" => json!(reference::worked_calls(
+            log,
+            &strings(&q["calls"]),
+            q["since"].as_u64().unwrap_or(0)
+        )),
         "rowsAt" => json!(q["indices"]
             .as_array()
             .unwrap()
@@ -474,7 +478,7 @@ fn the_reference_gives_every_golden_answer() {
         assert_eq!(reference_answer(&log, &entities, &q), want, "{q}");
         answered += 1;
     }
-    assert_eq!(answered, 80, "every question in the golden file");
+    assert_eq!(answered, 81, "every question in the golden file");
 }
 
 /// ★ The statistics are COUNTED as the UI counts them, on a log built to tie and to break a port —
@@ -756,7 +760,7 @@ fn the_golden_log_exercises_what_it_claims() {
         );
     }
     assert_eq!(
-        reference::worked_calls(&log, &["W1AW".into(), "W1AW ".into()]),
+        reference::worked_calls(&log, &["W1AW".into(), "W1AW ".into()], 0),
         ["W1AW".to_string()]
     );
 }

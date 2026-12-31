@@ -27,7 +27,7 @@ import type {
 } from '../types'
 import { isRxOnly, isBeacon, isOnAir } from '../types'
 import type { NeedBandScopes } from '../features/needs'
-import { lookupCall } from '../callsign'
+import { lookupCall, sameCall } from '../callsign'
 import { bandLabelForMhz } from '../band'
 import { clampOffsetHz, toggleIgnored } from '../txMessages'
 import { atuBypass, atuTune, closePanelWindow, openPanelWindow, getSettings, notifyErase, setSettings, setMsk144Period, type FdRulesetDto } from '../api'
@@ -70,7 +70,6 @@ import {
   GUIDED_PANEL_IDS,
   OPERATE_ARRANGE,
   OPERATE_PANELS,
-  WATERFALL_DETACHED_KEY,
   boxEntries,
   extrasIn,
   isBoxId,
@@ -115,12 +114,12 @@ import { addWidget, boardHas, removeWidget, replaceWidget, type EditContext, typ
 import { restoreTarget } from '../features/boards/boardLibrary'
 import { isFactoryBoardId, type Board } from '../features/boards/boardSchema'
 import type { BoardLock } from './BoardControl'
-import { FT_GUIDED_BOARD, FT_TOGGLED, ftFactoryBoard, ftFactoryHas, ftHeadWithout, ftTabLabel, renderFtWidget } from '../features/widgets/ft/ftBoards'
+import { FT_EME_BOARD, FT_GUIDED_BOARD, FT_TOGGLED, ftFactoryBoard, ftFactoryHas, ftHeadWithout, ftTabLabel, renderFtWidget } from '../features/widgets/ft/ftBoards'
 import { useBoardEdit } from '../features/boards/boardEditMode'
 import { ftBoardOf, type FtStored } from '../features/widgets/ft/ftMigrate'
 import { FtFrameProvider, waterfallHold, type FtFrameActions } from '../features/widgets/ft/ftFrame'
 import { eraseFtWindow } from '../features/widgets/ft/FtWidgets'
-import { selectStation, useWidgetSelection } from '../features/widgets/selectionBus'
+import { selectStation, useWidgetSelection, widgetSelection } from '../features/widgets/selectionBus'
 import { FtDock } from './FtDock'
 import { FtBoardTools, FtFrameStrip, FtPower, useFtHeadFill, withHeadFill } from './ftScreen'
 
@@ -358,6 +357,7 @@ const panelLabels = (): Record<Exclude<OperatePanelId, BoxId>, string> => ({
   guidedCallers: t('guided.panel.callers'),
   guidedWorkable: t('guided.panel.workable'),
   guidedWatching: t('guided.panel.watching'),
+  moon: t('moon.title'),
 })
 
 /** What each layout can render — the menu lists only these, so a panel the current layout has no
@@ -587,10 +587,10 @@ export function OperateCockpit({
   // a restart opens on the whole band.
   const [bandSearch, setBandSearch] = useState('')
   const [rosterSort, setRosterSort] = useState<RosterSort>(DEFAULT_ROSTER_SORT)
-  // The RF scope pane's FT overlay: the newest slot's decodes and the RX/TX offsets, at dial ± offset.
+  // The RF scope pane's FT overlay: the last period's decodes and the RX/TX offsets, at dial ± offset.
   const rfFt = useMemo(
-    () => ftOverlay(snap.recentDecodes ?? [], snap.radio.rxOffsetHz, snap.radio.txOffsetHz, snap.radio.sideband),
-    [snap.recentDecodes, snap.radio.rxOffsetHz, snap.radio.txOffsetHz, snap.radio.sideband],
+    () => ftOverlay(snap.recentDecodes ?? [], snap.radio.rxOffsetHz, snap.radio.txOffsetHz, snap.radio.sideband, snap.earlierDecodes),
+    [snap.recentDecodes, snap.earlierDecodes, snap.radio.rxOffsetHz, snap.radio.txOffsetHz, snap.radio.sideband],
   )
   const slotBase = useRef({ ms: snap.radio.nextSlotMs, at: Date.now() })
   useEffect(() => {
@@ -815,9 +815,9 @@ export function OperateCockpit({
   // THE SIMPLE BOARD (features/widgets/ft/ftBoards `FT_SIMPLE_BOARD`) IS A FACTORY BOARD DRAWN AS IT IS: this window's
   // panel record takes nothing off it and puts nothing on it, so its ⊞ Panels ticks read the board, as an own
   // board's do. It is never changed: the first tick makes the operator's own board from it, as on Roster or Classic.
-  // THE GUIDED BOARD (`FT_GUIDED_BOARD`) is drawn as it is too, for the same reason.
+  // THE GUIDED BOARD (`FT_GUIDED_BOARD`) and the EME board (`FT_EME_BOARD`) are drawn as they are too, for the same reason.
   const guidedOn = framed === true && boardInUse?.id === FT_GUIDED_BOARD.id
-  const fixedBoard = framed && boardInUse && (isSimpleBoardId('ft', boardInUse.id) || guidedOn) ? boardInUse : null
+  const fixedBoard = framed && boardInUse && (isSimpleBoardId('ft', boardInUse.id) || guidedOn || boardInUse.id === FT_EME_BOARD.id) ? boardInUse : null
   /** The board whose own widgets are what is on screen: the operator's own, or the Simple board. */
   const asStored = ownBoard ?? fixedBoard
   const boardHolds = (id: OperatePanelId) => asStored != null && FT_TOGGLED.includes(id)
@@ -867,10 +867,10 @@ export function OperateCockpit({
   // Guided's four are in the ⊞ Panels list where the board on screen is Guided or was made from it, or holds one.
   const guidedShown = guidedOn || (ownBoard != null && (ownBoard.base === FT_GUIDED_BOARD.id || GUIDED_PANEL_IDS.some((id) => boardHas(ownBoard, id))))
   const panelSpec: PanelHostSpec<OperatePanelId> = {
-    // The frame's menu also lists Needed on this band, after the decode windows; the cockpit draws it nowhere.
+    // The frame's menu also lists Needed on this band, after the decode windows, and the Moon, last of FT's own; the cockpit draws neither.
     // On the Guided board, or a board of the operator's own made from it, the list also offers Guided's four, first.
     menu: framed
-      ? [...(guidedShown ? GUIDED_PANEL_IDS : []), ...LAYOUT_PANELS[layoutMode].flatMap((id) => (id === 'rxfreq' ? [id, 'neededBand' as const] : [id]))]
+      ? [...(guidedShown ? GUIDED_PANEL_IDS : []), ...LAYOUT_PANELS[layoutMode].flatMap((id) => (id === 'rxfreq' ? [id, 'neededBand' as const] : id === 'txMetersPane' ? [id, 'moon' as const] : [id]))]
       : LAYOUT_PANELS[layoutMode],
     side: sidePanels,
     main: layoutMode === 'roster' ? 'callRoster' : 'bandActivity',
@@ -1000,26 +1000,17 @@ export function OperateCockpit({
 
   // Waterfall pop-out: 'popped' unmounts the docked copy so the decode lists + roster
   // reclaim the space (that's the whole point of popping it out) and leaves the re-dock
-  // bar behind; 'removed' renders nothing at all. The torn-off window clears the
-  // app-global legacy flag in its `beforeunload` (localStorage is shared across Tauri
-  // windows), and closing it re-docks automatically (below) — but only a POPPED waterfall
-  // follows, or the close would resurrect one the operator deleted.
+  // bar behind; 'removed' renders nothing at all. Closing the torn-off window re-docks
+  // it (below) — but only a POPPED waterfall follows, or the close would resurrect one
+  // the operator deleted.
   const wfStateRef = useRef(wfState)
   wfStateRef.current = wfState
-  useEffect(() => {
-    const onStorage = (e: StorageEvent) => {
-      if (e.key !== WATERFALL_DETACHED_KEY || e.newValue === '1') return
-      if (wfStateRef.current === 'popped') setPanelState('waterfall', 'docked')
-    }
-    window.addEventListener('storage', onStorage)
-    return () => window.removeEventListener('storage', onStorage)
-  }, [setPanelState])
-  // A close does not run that `beforeunload`: on Windows wry closes the webview with WebView2's
-  // `Close`, which "is synchronous and won't trigger the beforeunload event", and on Linux the
-  // real app's close left the flag set too (2026-10-12). So the close is heard as Tauri's own
-  // `tauri://destroyed` for that window, which arrives however it went, as
-  // `useContestScreenWindow` hears its window. `panel-waterfall` is `open_panel_window`'s label
-  // for the slug (`chains::panel_label`).
+  const redockLive = useRef(() => {})
+  // The close is heard as Tauri's own `tauri://destroyed` for that window, which arrives however
+  // it went, as `useContestScreenWindow` hears its window, and never as something its page says on
+  // the way out: a close runs no `beforeunload` (WebView2's `Close` "won't trigger" it), and a page
+  // that only reloads does (#718). `panel-waterfall` is `open_panel_window`'s label for the slug
+  // (`chains::panel_label`).
   useEffect(() => {
     const listen = window.__TAURI__?.event?.listen
     if (!listen) return
@@ -1028,7 +1019,7 @@ export function OperateCockpit({
     listen(
       'tauri://destroyed',
       () => {
-        if (wfStateRef.current === 'popped') setPanelState('waterfall', 'docked')
+        if (wfStateRef.current === 'popped') redockLive.current()
       },
       { target: { kind: 'WebviewWindow', label: 'panel-waterfall' } },
     )
@@ -1041,20 +1032,35 @@ export function OperateCockpit({
       alive = false
       unlisten?.()
     }
-  }, [setPanelState])
+  }, [])
+  // THE OPERATOR'S OWN CLICK moves the head with TX On too, when nothing is on the air at that click (`headClosedDrawn`,
+  // below): the ⧉ frees the waterfall's room, and Re-dock, or closing its window, brings it back, so Stop TX moves once,
+  // there and then. During an over or a tune the head stays as it is. Re-dock pressed while a docked waterfall waits
+  // only draws it: writing the record again would lose the change Undo takes back.
+  const nothingOnAir = () => waterfallHold({ ...snap.radio, txEnabled: false }) == null
+  const [, redraw] = useState(0)
   const popOutWaterfall = () => {
+    if (!boardEditing && nothingOnAir()) headClosedDrawn.current = true
     setPanelState('waterfall', 'popped')
-    void openPanelWindow('waterfall')
   }
-  // #263: re-dock also closes the torn-off window. It used to flip the state only, so the
-  // strip came back in the cockpit while the pop-out stayed up beside it — two waterfalls.
-  // The window's close then reaches the listeners above (its flag where its webview fires
-  // `beforeunload`, and Tauri's destroyed event), which see a waterfall that is already docked
-  // and do nothing.
   const redockWaterfall = () => {
-    setPanelState('waterfall', 'docked')
-    void closePanelWindow('waterfall').catch(() => {})
+    if (nothingOnAir()) headClosedDrawn.current = false
+    if (wfState === 'docked') redraw((n) => n + 1)
+    else setPanelState('waterfall', 'docked')
   }
+  redockLive.current = redockWaterfall
+  // THE WINDOW FOLLOWS THE RECORD, whatever changed it: the ⧉ and the re-dock buttons, and ⊞ Panels'
+  // Undo and Reset. #263, #718: the waterfall came back in the cockpit while its window stayed up
+  // beside it — two waterfalls; an Undo of a re-dock left none. The window's own close comes through
+  // here too, and closing a window that is gone does nothing.
+  const wfWas = useRef(wfState)
+  useEffect(() => {
+    const was = wfWas.current
+    wfWas.current = wfState
+    if (was === wfState) return
+    if (wfState === 'popped') void openPanelWindow('waterfall')
+    else if (was === 'popped') void closePanelWindow('waterfall').catch(() => {})
+  }, [wfState])
 
   // --- WSJT-X Tx1–Tx6 message machine (the Classic layout's Tx panel; FT's dock runs the same hook) ---
   // #204 — AND THE CALLSIGN CARD, which is the half that was missing from every clear. Two owners, so two
@@ -1129,13 +1135,37 @@ export function OperateCockpit({
     redecode().then((s) => onSnap?.(s)).catch(() => {})
   }
 
+  /** The station a decode's click put in the card (below), until a contact or a pick in a list takes the card. */
+  const decodeLook = useRef<string | null>(null)
   /** Roster single-click. Wraps the host's `onSelect` so that re-opening the SAME station the
    * operator just cleared brings its card back — without this, the dismissal would outlive the
    * click that contradicts it and the card would stay stubbornly blank. */
   const handleSelectStation = (call: string) => {
+    decodeLook.current = null
     setDismissedCall(null)
     onSelect(call)
   }
+
+  // #735 — A DECODE'S SINGLE CLICK SHOWS ITS STATION IN THE CALLSIGN CARD (and Stats), beside the DX boxes it fills: in
+  // the frame, on the widgets' selection. It is a look: the engine is told nothing more (no `select_peer`), and nothing
+  // is called, tuned or enabled. It shows at once, between the clicks of a double-click too: the card keeps its place
+  // (CallsignCardWidget), so no row moves from under the second.
+  // THE SEQUENCER'S NEXT STATION TAKES THE CARD BACK, as it takes the DX Call box the same click filled: a look at one
+  // decode must not hold the card through the callers of a run. A station picked in a list since is not a look, and stays.
+  const handleSelectDecode = (call: string, grid?: string) => {
+    selectDecode(call, grid)
+    // An unresolved hash names no station, and the operator's own line is no station to look up.
+    if (!framed || !lookupCall(call) || sameCall(call, snap.mycall)) return
+    decodeLook.current = call
+    selectStation(call)
+  }
+  const workingCall = snap.qso?.dxcall ?? snap.fieldDay?.dxcall ?? null
+  useEffect(() => {
+    const look = decodeLook.current
+    if (!workingCall || !look) return
+    decodeLook.current = null
+    if (widgetSelection().station === look) selectStation(null)
+  }, [workingCall])
 
   const handleToggleIgnore = (call: string) => {
     if (onToggleBlocked) onToggleBlocked(call)
@@ -1321,7 +1351,7 @@ export function OperateCockpit({
   // Click-model props shared by every decode pane (Band Activity + Rx Freq in
   // both layouts) so select/ignore behave identically everywhere.
   const decodeClickProps = {
-    onSelectDecode: selectDecode,
+    onSelectDecode: handleSelectDecode,
     onSetRx: handleSetRx,
     selectedCall: dxCall || null,
     ignoredCalls: ignored,
@@ -1542,6 +1572,7 @@ export function OperateCockpit({
             feedMode={tier}
             selectedCall={selectedCall}
             workingCall={snap.qso?.dxcall ?? snap.fieldDay?.dxcall ?? null}
+            myCall={snap.mycall}
             onSelect={handleSelectStation}
             onCall={onCall}
             ignoredCalls={ignored}
@@ -1788,8 +1819,8 @@ export function OperateCockpit({
     void atuBypass()
       .then((s) => onSnap?.(s))
       .catch((e) => pushToast(String(e), 'error'))
-  const frameLive = useRef({ onAtuTune, onAtuBypass, onCall, onResend, clearDxAndContact, selectDecode, onTune, handleToggleIgnore, openSpot, onOpenLogbook, onOpenNeeded, onTierChange, onSetFrequency, onSourceChange, onSnap, popOutWaterfall, redockWaterfall, closeProps, handleSpecialOp, handleSelectStation, renderKeptBox, renderOwnBox, eraseProps })
-  frameLive.current = { onAtuTune, onAtuBypass, onCall, onResend, clearDxAndContact, selectDecode, onTune, handleToggleIgnore, openSpot, onOpenLogbook, onOpenNeeded, onTierChange, onSetFrequency, onSourceChange, onSnap, popOutWaterfall, redockWaterfall, closeProps, handleSpecialOp, handleSelectStation, renderKeptBox, renderOwnBox, eraseProps }
+  const frameLive = useRef({ onAtuTune, onAtuBypass, onCall, onResend, clearDxAndContact, handleSelectDecode, onTune, handleToggleIgnore, openSpot, onOpenLogbook, onOpenNeeded, onTierChange, onSetFrequency, onSourceChange, onSnap, popOutWaterfall, redockWaterfall, closeProps, handleSpecialOp, handleSelectStation, renderKeptBox, renderOwnBox, eraseProps })
+  frameLive.current = { onAtuTune, onAtuBypass, onCall, onResend, clearDxAndContact, handleSelectDecode, onTune, handleToggleIgnore, openSpot, onOpenLogbook, onOpenNeeded, onTierChange, onSetFrequency, onSourceChange, onSnap, popOutWaterfall, redockWaterfall, closeProps, handleSpecialOp, handleSelectStation, renderKeptBox, renderOwnBox, eraseProps }
   const hasLogbook = onOpenLogbook != null
   const hasNeeded = onOpenNeeded != null
   const hasSnap = onSnap != null
@@ -1803,12 +1834,13 @@ export function OperateCockpit({
   const frameActions = useMemo<FtFrameActions>(
     () => ({
       onCall: (call, grid, message, snr, freq) => frameLive.current.onCall(call, grid, message, snr, freq),
-      onSelectDecode: (call, grid) => frameLive.current.selectDecode(call, grid),
+      onSelectDecode: (call, grid) => frameLive.current.handleSelectDecode(call, grid),
       onSelectStation: (call) => frameLive.current.handleSelectStation(call),
       onTune: (hz, target) => frameLive.current.onTune(hz, target),
       // The decode windows' Erase: the cockpit's one (above), redrawn when the mode changes (its tooltip, its right-click).
       eraseProps: (w) => frameLive.current.eraseProps(w),
       dxCall,
+      dxGrid,
       ignoredCalls: ignored,
       onToggleIgnore: (call) => frameLive.current.handleToggleIgnore(call),
       onSpot: (call) => frameLive.current.openSpot(call),
@@ -1837,7 +1869,7 @@ export function OperateCockpit({
       onAtuTune: () => frameLive.current.onAtuTune(),
       onAtuBypass: () => frameLive.current.onAtuBypass(),
     }),
-    [dxCall, ignored, active, hasLogbook, hasNeeded, hasSnap, wfState, wfHeld, specialOp, ownsBoard, guidedOn, alternateErase],
+    [dxCall, dxGrid, ignored, active, hasLogbook, hasNeeded, hasSnap, wfState, wfHeld, specialOp, ownsBoard, guidedOn, alternateErase],
   )
   // The board: the layout pick's factory board, named in the language on screen, as this window's ⊞ Panels list has it
   // (its record: what the operator unticked or closed, what it ticked on), with the window's own head height.
@@ -1918,7 +1950,8 @@ export function OperateCockpit({
   // take its room, as 1.25.1's cockpit did; re-docked, it is back where it stood. It is the one change of the head's height outside edit mode on this screen, which that ruling allows for this
   // case only (BoardCanvas's header names it), so it waits while transmit is armed (TX On, or anything on the air):
   // the head stays as it stands, the re-dock bar holding the waterfall's cell, until transmit is off, and Stop TX never
-  // moves under an over or between two. In edit mode the head is the board's as saved (once transmit is off: entered
+  // moves under an over, nor between two but for the operator's own ⧉ or Re-dock (`popOutWaterfall`,
+  // `redockWaterfall`): pressed with TX On and nothing on the air, it moves the head there and then. In edit mode the head is the board's as saved (once transmit is off: entered
   // while it is armed, the hold above wins, and edits wait for TX Off anyway). Only what is drawn changes: the board,
   // and what the head checks above compare, are the board's own, and nothing is written. So while the board drawn is
   // not the board saved its canvas takes no live drag (`drawnNotSaved`): an edge dragged there would size panels
@@ -1942,6 +1975,7 @@ export function OperateCockpit({
       alarms={snap.txAlarms}
       onSnap={onSnap}
       superFoxCalls={superFoxCalls}
+      deepLate={snap.decodeLoad?.deepLate}
       noCredit={noCreditNote(fdActive, fdRuleset, tier)}
       contestChip={contestChip}
       qso={snap.qso}
@@ -1951,6 +1985,7 @@ export function OperateCockpit({
           ? { state: snap.fieldDay.state, dxcall: snap.fieldDay.dxcall, txNow: snap.contestTxNow }
           : null
       }
+      txOnAir={snap.txOnAir}
       radio={snap.radio}
       rxOnly={isRxOnly(tier)}
       beacon={isBeacon(tier)}
@@ -2636,6 +2671,7 @@ export function OperateCockpit({
                     // peer and is null throughout an FT8 session, so the roster had nothing to
                     // highlight and #16 was reported.
                     workingCall={snap.qso?.dxcall ?? snap.fieldDay?.dxcall ?? null}
+                    myCall={snap.mycall}
                     onSelect={handleSelectStation}
                     onCall={onCall}
                     ignoredCalls={ignored}

@@ -1,8 +1,8 @@
 // The CAT status / Test CAT detail, the UI half. The detail is the backend's own report and passes
 // through verbatim, in English, with these exceptions: a launch Nexus refused itself for the serial
 // handshake, one it refused because this Hamlib cannot confirm the RTS/DTR holds, a NET rigctl
-// radio that was given a serial port, transmit turned off by a silent CAT link, and a tone changed
-// under a satellite split. Those sentences are the operator's to act on, so they are shown in
+// radio that was given a serial port, transmit turned off by a silent CAT link, a tone changed
+// under a satellite split, and transmit held for a split off the radio did not confirm. Those sentences are the operator's to act on, so they are shown in
 // their language.
 //
 // The refusal: Serial handshake is declared Hardware (RTS/CTS) on a port where RTS keys the
@@ -22,6 +22,8 @@
 // A CTCSS tone changed under a standing satellite split: `SAT_SPLIT_TONE_CHANGED` (the tone in
 // `{{tone}}`, carried across as sent) and `SAT_SPLIT_TONE_OFF` in crates/tempo-audio/src/service.rs,
 // the same way.
+//
+// Transmit held for split off: `SPLIT_OFF_UNCONFIRMED` in the same file, the same way.
 
 import { EN, t } from '../i18n'
 
@@ -37,6 +39,11 @@ const NET_RIGCTL_SENTENCE = new RegExp(
 /** The tone-changed sentence as a pattern, its tone captured. */
 const SAT_TONE_SENTENCE = new RegExp(
   EN['settings.rigControl.satSplitToneChanged'].split('{{tone}}').map(escaped).join('([0-9.]+)'),
+)
+
+/** …and the one that leaves the tone to the operator. */
+const SAT_TONE_BY_HAND = new RegExp(
+  EN['settings.rigControl.satToneByHand'].split('{{tone}}').map(escaped).join('([0-9.]+)'),
 )
 
 /** The detail to show: those sentences translated where they appear, everything else as sent. */
@@ -56,7 +63,9 @@ export function catDetailText(detail: string): string {
       t('settings.rigControl.netRigctl.notConnected', { port }),
     )
     .replace(SAT_TONE_SENTENCE, (_, tone: string) => t('settings.rigControl.satSplitToneChanged', { tone }))
+    .replace(SAT_TONE_BY_HAND, (_, tone: string) => t('settings.rigControl.satToneByHand', { tone }))
     .replace(EN['settings.rigControl.satSplitToneOff'], () => t('settings.rigControl.satSplitToneOff'))
+    .replace(EN['settings.rigControl.splitOffUnconfirmed'], () => t('settings.rigControl.splitOffUnconfirmed'))
 }
 
 /**

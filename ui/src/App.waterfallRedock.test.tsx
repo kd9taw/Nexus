@@ -19,13 +19,23 @@
 //   · It comes back while another screen is showing: the cockpit stays mounted, hidden, behind it.
 //   · A waterfall the operator removed stays removed when the window closes.
 //   · The re-dock button still brings it back and closes the window.
+//
+// ONE WATERFALL, NEVER TWO (#718), and never none: whatever else brings the waterfall back, or sends it out again, takes
+// its window with it.
+//   · ⊞ Panels ▸ Undo last change and ▸ Reset layout close the window when they bring the waterfall back, on a factory
+//     board and on a board of the operator's own.
+//   · An Undo of another change leaves a waterfall that is out alone.
+//   · An Undo of the re-dock opens the window again: the record says it is out, so there must be one.
+//   · The waterfall window's own page reloading (the flag older builds cleared on the way out goes 0, then 1) is no close.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { render, cleanup, waitFor, fireEvent, act } from '@testing-library/react'
+import { render, cleanup, waitFor, fireEvent, act, screen } from '@testing-library/react'
 import App from './App'
 import { allFeatureIds } from './features/registry'
 import { pastTheSwitch } from './components/ConnectView.testkit'
 import { __resetDurableForTest } from './features/durableStore'
 import { WATERFALL_DETACHED_KEY } from './features/panelState'
+import { loadBoardPlaces } from './features/boards/boardStore'
+import { __resetBoardHostForTests } from './features/widgets/boardHost'
 import { t } from './i18n'
 import defaultSettings from './components/__fixtures__/defaultSettings.json'
 
@@ -125,6 +135,7 @@ function respond(cmd: string): unknown {
 beforeEach(() => {
   localStorage.clear()
   __resetDurableForTest()
+  __resetBoardHostForTests()
   pastTheSwitch()
   bridgeCalls.length = 0
   listeners.length = 0
@@ -250,5 +261,97 @@ describe('the torn-off waterfall comes back when its window closes', () => {
     expect(dockedWaterfall()).not.toBeNull()
     expect(redockBar()).toBeNull()
     expect(storedWaterfall()).toBe('docked')
+  })
+})
+
+/** One press in ⊞ Panels of the FT screen's own row, opened where it is not open already. */
+async function inPanels(find: () => HTMLElement): Promise<void> {
+  if (!screen.queryByRole('button', { name: t('panels.reset') }))
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-shell-slot="boardTools"] .panels-menu-btn')!)
+  await act(async () => void fireEvent.click(find()))
+}
+const menuButton = (key: 'panels.undo' | 'panels.reset') => () => screen.getByRole('button', { name: t(key) })
+/** The waterfall is in the cockpit, and its window was told to close, once. */
+async function backAndClosed(from: number, how: string): Promise<void> {
+  await waitFor(() => expect(dockedWaterfall(), `${how} did not bring the waterfall back`).not.toBeNull())
+  expect(storedWaterfall() ?? 'docked').toBe('docked')
+  await waitFor(() => expect(sentSince(from, 'close_panel_window'), `${how} left the waterfall window open: two waterfalls`).toEqual([{ panel: 'waterfall' }]))
+}
+
+describe('one waterfall, whatever brings it back or sends it out (#718)', () => {
+  it('Undo last change of the pop-out brings it back and closes its window', async () => {
+    await mountOn('operate')
+    await popOut()
+    const from = mark()
+    await inPanels(menuButton('panels.undo'))
+    await backAndClosed(from, 'Undo')
+  })
+
+  it('Reset layout brings it back and closes its window', async () => {
+    await mountOn('operate')
+    await popOut()
+    const from = mark()
+    await inPanels(menuButton('panels.reset'))
+    await backAndClosed(from, 'Reset')
+  })
+
+  it('Reset layout from a board of the operator’s own does the same', async () => {
+    await mountOn('operate')
+    // The first tick makes the operator's own board.
+    await inPanels(() => screen.getByRole('checkbox', { name: 'Band Activity' }))
+    expect(loadBoardPlaces().places.ft, 'control: a board of the operator’s own is on screen').toMatch(/^my-/)
+    await popOut()
+    const from = mark()
+    await inPanels(menuButton('panels.reset'))
+    await backAndClosed(from, 'Reset on an own board')
+    expect(loadBoardPlaces().places.ft ?? 'factory:', 'control: Reset went back to the factory board').toMatch(/^factory:/)
+  })
+
+  it('Undo of another change leaves it out, its window open and the room free', async () => {
+    await mountOn('operate')
+    await popOut()
+    const from = mark()
+    // A tick this window's record holds (the meters in the dock), not the board's.
+    await inPanels(() => screen.getByRole('checkbox', { name: t('operate.panel.txmeters') }))
+    const ticked = JSON.parse(localStorage.getItem(OPERATE_RECORD)!).state.txmeters
+    expect(ticked, 'control: the other change is in the record').toBeDefined()
+    await inPanels(menuButton('panels.undo'))
+    expect(JSON.parse(localStorage.getItem(OPERATE_RECORD)!).state.txmeters, 'control: the other change was undone').not.toBe(ticked)
+    expect(storedWaterfall(), 'the Undo re-docked the waterfall').toBe('popped')
+    expect(redockBar(), 'the re-dock button went').not.toBeNull()
+    expect(headWaterfall(), 'the room is taken again').toBeNull()
+    expect(sentSince(from, 'close_panel_window'), 'the Undo closed the waterfall window').toEqual([])
+    expect(sentSince(from, 'open_panel_window')).toEqual([])
+  })
+
+  it('Undo of the re-dock opens its window again: never no waterfall at all', async () => {
+    await mountOn('operate')
+    await popOut()
+    fireEvent.click(redockBar()!)
+    await waitFor(() => expect(dockedWaterfall()).not.toBeNull())
+    await windowDestroyed('panel-waterfall')
+    const from = mark()
+    await inPanels(menuButton('panels.undo'))
+    await waitFor(() => expect(redockBar(), 'control: the Undo took the waterfall out again').not.toBeNull())
+    await waitFor(() => expect(sentSince(from, 'open_panel_window'), 'no waterfall in either window').toEqual([{ panel: 'waterfall' }]))
+    expect(sentSince(from, 'close_panel_window')).toEqual([])
+  })
+
+  it('its window’s own page reloading leaves it out', async () => {
+    await mountOn('operate')
+    await popOut()
+    const from = mark()
+    for (const [oldValue, newValue] of [['1', '0'], ['0', '1']])
+      await act(async () => {
+        localStorage.setItem(WATERFALL_DETACHED_KEY, newValue)
+        window.dispatchEvent(new StorageEvent('storage', { key: WATERFALL_DETACHED_KEY, oldValue, newValue }))
+      })
+    expect(storedWaterfall(), 'the reload re-docked the waterfall').toBe('popped')
+    expect(headWaterfall(), 'the room is taken while the window is still open').toBeNull()
+    expect(redockBar()).not.toBeNull()
+    expect(sentSince(from, 'close_panel_window')).toEqual([])
+    // The control: the window really going still brings it back.
+    await windowDestroyed('panel-waterfall')
+    await waitFor(() => expect(dockedWaterfall()).not.toBeNull())
   })
 })

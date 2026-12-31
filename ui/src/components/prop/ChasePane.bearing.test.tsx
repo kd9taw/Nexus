@@ -81,7 +81,7 @@ describe('the Chase box draws the bearing its ↗ turns to', () => {
   it("marks the station's own answer when it is only the centre of the country", async () => {
     render(<ChasePane ctx={ctx(need('EA8ZZ', 'Canary Is.'))} />)
     await waitFor(() => expect(headings('EA8ZZ')[0]?.textContent).toBe('~220°'))
-    expect(headings('EA8ZZ')[0]!.getAttribute('title')).toContain('to the centre of Canary Is., not to this station')
+    expect(headings('EA8ZZ')[0]!.getAttribute('title')).toContain('to the center of Canary Is., not to this station')
   })
 
   it("gives each row its own call's answer, once for a call on two bands", async () => {

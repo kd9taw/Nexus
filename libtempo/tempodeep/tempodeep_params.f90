@@ -43,6 +43,11 @@ module dx1_params
   real,    parameter :: DX1_TONESP = 6.25       ! tone spacing, Hz (= baud)
   real,    parameter :: DX1_BW     = 50.0       ! occupied BW = M*baud, Hz
 
+  ! --- Signal reports ---
+  !  The detector measures noise in ONE FFT bin (DX1_BAUD wide); a report is quoted
+  !  against the noise in 2500 Hz, as in every other mode: 10*log10(2500/6.25) less.
+  real,    parameter :: DX1_SNR_REF_DB = 26.0206
+
   ! --- Sync chirp preamble ---
   !  A linear FM sweep covering the occupied band, lasting NSYM_SYNC symbol
   !  periods.  Sample count = DX1_NSYNC * DX1_NSPS.

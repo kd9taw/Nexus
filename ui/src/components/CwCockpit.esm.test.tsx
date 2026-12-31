@@ -401,6 +401,32 @@ describe('Enter Sends Message in the CW cockpit', () => {
     expect(engine.keyed).toEqual(['K9AAA 5NN COOK'])
   })
 
+  it('a call the engine did not take: Enter sends nothing, logs nothing, and says why', async () => {
+    await renderCockpit()
+    fireEvent.change(stripCall(), { target: { value: 'K9AAA' } })
+    fireEvent.change(qthBox(), { target: { value: 'COOK' } })
+    await flush()
+    api.selectPeer.mockRejectedValueOnce('The link is gone.')
+    await enter(qthBox())
+    expect(engine.calls).toEqual([])
+    expect(line()).toBe('Nothing was sent, and nothing was logged: The link is gone.')
+  })
+
+  it('Esc while His Call is still being committed: the message never goes, and nothing logs', async () => {
+    let release = () => {}
+    await renderCockpit()
+    fireEvent.change(stripCall(), { target: { value: 'K9AAA' } })
+    fireEvent.change(qthBox(), { target: { value: 'COOK' } })
+    await flush()
+    api.selectPeer.mockImplementationOnce(() => new Promise((ok) => (release = () => ok(null))))
+    await enter(qthBox())
+    fireEvent.keyDown(window, { key: 'Escape' })
+    await act(async () => release())
+    await flush()
+    expect(engine.calls).toEqual(['stopCw', 'haltTx'])
+    expect(engine.keyed).toEqual([])
+  })
+
   it('with TX off, Enter sends nothing, logs nothing, never turns TX on, and says why', async () => {
     engine.txEnabled = false
     await renderCockpit(snap({ txEnabled: false }))
@@ -411,6 +437,16 @@ describe('Enter Sends Message in the CW cockpit', () => {
     expect(engine.calls.filter((c) => c !== 'selectPeer null')).toEqual([])
     expect(engine.txEnabled).toBe(false)
     expect(line()).toBe(EN['contest.esm.refused.txOff'])
+  })
+
+  it('on a memory channel Enter sends nothing and says that, not the licence', async () => {
+    await renderCockpit(snap({ txAllowed: false, txLockedOnMemory: true }))
+    fireEvent.change(stripCall(), { target: { value: 'K9AAA' } })
+    fireEvent.change(qthBox(), { target: { value: 'COOK' } })
+    await flush()
+    await enter(qthBox())
+    expect(engine.calls.filter((c) => c !== 'selectPeer null')).toEqual([])
+    expect(line()).toBe(EN['txLock.onMemory'])
   })
 
   it('when the engine refuses after all, nothing logs and the strip says the engine’s reason', async () => {

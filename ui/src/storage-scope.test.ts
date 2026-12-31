@@ -190,6 +190,8 @@ export const PER_SURFACE = [
   // The width the operator dragged the log prompt to (#551, LogConfirm): a size in THIS window, fitted
   // into it when the prompt opens, like the rail widths.
   'nexus.logPrompt.width',
+  // Where the operator dragged the log prompt to (#661), the same class: a place in THIS window, fitted into it.
+  'nexus.logPrompt.place',
   // The 2-D maps' style, Atlas or Dark (features/mapStyle): how THIS window's flat map and 2-D globe
   // look, one record for Connect's map and the APRS map, like the Layers panel's fold.
   'nexus.map.style',
@@ -239,6 +241,9 @@ export const PER_SURFACE = [
   'nexus.spots.bands',
   'nexus.spots.hiddenModes',
   'nexus.spots.shownModes',
+  // How far back Hide worked reaches (`useRememberedChoice`): kept the same way, by the view, its Pop out and every
+  // pane, Connect's box included (#752).
+  'nexus.spots.workedWindow',
   // Connect's bottom strip height (layout L7): a % of THIS window's grid, like the strips below.
   'nexus.split.connect.strip',
   // The Contest screen's log height and the last contacts' over it: a % of THIS window's screen, like
@@ -265,6 +270,8 @@ export const PER_SURFACE = [
   'nexus.split.tempo.waterfall',
   // …and whether THIS window was offered it (TempoFrame `tempoWaterfallMigration`'s once-per-window marker).
   'nexus.tempo.headFillFromThreePane',
+  // The log mode a satellite left THIS window's radio on, for the next start (App, `RadioStatus.heldLogMode`).
+  'nexus.satLogMode',
   // The section each area was last on (shell/shellPrefs): where THIS window left each area, as
   // `nexus.view` is where it left off.
   'nexus.shell.last',
@@ -308,6 +315,9 @@ const SHARED = [
   // The contest logger window's layout (features/contestLoggerLayout): written by the main window to
   // say which layout it opens that window in, read by that window. One window, so one key.
   'nexus.contestLogger.layout',
+  // The space-weather cards closed on the map (features/wxCardsClosed): closed on one map is closed on every map and
+  // pop-out, until there is something new.
+  'nexus.map.wxClosed',
   // Display units: one preference the whole station shares, like the country exclude.
   'nexus.units',
   // The date format (features/dateFormat): mirrored from settings exactly as units are, one
@@ -315,6 +325,8 @@ const SHARED = [
   'nexus.dateFormat',
   // The scale digits' size (features/scaleDigits, #586): mirrored from settings as the date format is.
   'nexus.scaleDigitsPct',
+  // Zero the lower digits when a digit is stepped (features/zeroLowerDigits, #647): mirrored the same way.
+  'nexus.zeroLowerDigits',
   // "My bands" (features/myBands, #588): the station's hidden-bands list, mirrored from settings the same way.
   'nexus.hiddenBands',
   // …and the bands it added, mirrored beside it.
@@ -322,6 +334,10 @@ const SHARED = [
   // Logbook globe on/off (D#278): how this operator wants the Logbook to look, not a window
   // property — the same classification as units (features/logbookGlobe).
   'nexus.logbook.globe',
+  // "Always show help" in Settings (settings/helpAlways): the same kind of standing preference.
+  'nexus.settings.helpAlways',
+  // The names of the Settings changes still waiting for Apply (settings/waitingNote), never a value: this window's own.
+  'nexus.settings.waiting',
   // Station card on hover (features/callCardHover): the same kind of standing preference as the globe.
   'nexus.callCard.hover',
   // "Wipe an unlogged call when I QSY" (features/qsyWipe): the same kind of standing preference.
@@ -527,6 +543,9 @@ const SHARED = [
   // stamp the band map window hears as a `storage` event (features/freqMarkers.ts). SHARED on purpose:
   // the entry and the band map are different windows, which is the whole reason for both keys.
   'nexus.contest.entryCall',
+  // The station the maps follow (features/mapStation): the contact and the Logbook's row are known in the main
+  // window, the map pop-outs hear them as a `storage` event. SHARED on purpose, the whole mechanism between them.
+  'nexus.map.follow',
   // "Work this contest in CW / in Phone" from a contest window (features/contestWorkIn): the request the
   // main window hears as a `storage` event, the whole mechanism between the two; and the hint beside the
   // buttons, dismissed once for this computer whichever window showed it.
@@ -545,6 +564,9 @@ const SHARED = [
   // whichever window showed it, like the notes above.
   'nexus.aprs.streetOffer',
   'nexus.freqMarkers.changed',
+  // "The Logbook's saved columns or filters changed" (features/logbookHost): the main window's Logbook and the
+  // Logbook's own window each hear the other's save as a `storage` event. The whole mechanism between the two.
+  'nexus.logbook.changed',
   'nexus.waterfall.detached',
   'nexus.waterfall.gain',
   'nexus.waterfall.palette',
@@ -614,8 +636,8 @@ const SESSION_SCOPED = [
   // `hiddenModes` in its session copy (`nexus.spots.hiddenModes.connect`), the view's rule, and no
   // follow switch.
   'nexus.spots.followBand',
-  // Hide worked and the window it reaches back over. Session-lived like the filters around them:
-  // on again next launch, which is the default the operator chose.
+  // Hide worked. Session-lived like the filters around it: on again next launch, which is the default the
+  // operator chose. How far back it reaches is remembered (PER_SURFACE).
   'nexus.spots.hideWorked',
   'nexus.spots.licensedOnly',
   'nexus.spots.localOnly',
@@ -625,7 +647,6 @@ const SESSION_SCOPED = [
   'nexus.spots.spotterConts',
   'nexus.spots.spotterEntities',
   'nexus.spots.states',
-  'nexus.spots.workedWindow',
   // The Needed board's search box: the Spots board's, with the same session lifetime. A pane keeps
   // its own copy, `<key>.<filterKey>`.
   'nexus.needed.query',
@@ -709,8 +730,8 @@ const INDIRECT: Record<string, string[]> = {
   // The Spots view's remembered modes and bands, and a cockpit pane's allowed modes and bands under its scope: the
   // hook that keeps them, and the Pop out's hand-off (SpotsPanel's REMEMBERED_FILTERS), which reads the view's
   // copy and writes the window's.
-  'useRememberedList.ts:key': ['nexus.spots.hiddenModes', 'nexus.spots.bands', 'nexus.spots.shownModes'],
-  'components/SpotsPanel.tsx:key': ['nexus.spots.hiddenModes', 'nexus.spots.bands'],
+  'useRememberedList.ts:key': ['nexus.spots.hiddenModes', 'nexus.spots.bands', 'nexus.spots.shownModes', 'nexus.spots.workedWindow'],
+  'components/SpotsPanel.tsx:key': ['nexus.spots.hiddenModes', 'nexus.spots.bands', 'nexus.spots.workedWindow'],
   // Reserved generic pane-grid persistence. Carries NO key today: no `PaneLayoutSpec`
   // literal exists in the tree (Connect composes the pure helpers and persists through its
   // own scoped `nexus.connect.config`). Routed through the scope helper anyway so the next
@@ -1006,9 +1027,11 @@ describe('call sites agree with the classification', () => {
     }
     // The Spots view's remembered lists: each key is passed to the hook, and named in the hand-off's list.
     const spotsBoard = readFileSync(join(SRC, 'components/SpotsPanel.tsx'), 'utf8')
-    for (const k of INDIRECT['useRememberedList.ts:key']) {
+    for (const k of INDIRECT['useRememberedList.ts:key'].filter((k) => k !== 'nexus.spots.workedWindow')) {
       expect(spotsBoard).toContain(`useRememberedList('${k}'`)
     }
+    expect(spotsBoard).toContain("const WORKED_WINDOW = 'nexus.spots.workedWindow'")
+    expect(spotsBoard).toContain('useRememberedChoice<WorkedWindow>(WORKED_WINDOW,')
     expect(spotsBoard).toContain("REMEMBERED_FILTERS: readonly string[] = ['nexus.spots.hiddenModes', 'nexus.spots.bands']")
     // The Needed board's `key`: its own when nobody passes one, the Phone pane's when it does.
     const needed = readFileSync(join(SRC, 'components/NeededPanel.tsx'), 'utf8')

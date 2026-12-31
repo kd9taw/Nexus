@@ -618,6 +618,31 @@ describe('the operator’s own board, once one is picked for FT, is what the fra
     expect(screen.queryByRole('checkbox', { name: 'Tx Messages' })).toBeNull()
   })
 
+  // At md Roster's card is one line over the roster, under a key of its own on the board (ftBoards `withExtras`).
+  for (const how of ['tick', '✕'] as const)
+    it(`the callsign card goes with its ${how} at the 1366 width too, on the board another pane's untick made`, async () => {
+      document.documentElement.setAttribute('data-viewport', 'md')
+      try {
+        const panels = panelsWith<OperatePanelId>((OPERATE_PANELS.defaultRemoved ?? []).filter((id) => id !== 'recall'))
+        screenOf({ framed: true, layout: 'roster', shell: true, panels })
+        await act(async () => {})
+        fireEvent.click(screen.getByRole('button', { name: /^⊞ panels/i }))
+        const tick = (name: string) => screen.getByRole('checkbox', { name }) as HTMLInputElement
+        await act(async () => void fireEvent.click(tick('Rx Frequency')))
+        const made = () => (boardLibraryState().library.homes.ft?.boards ?? [])[0]
+        expect(widgetsOf(made()), 'no own board was made: the case is vacuous').toContain('recall')
+        const line = () => document.querySelector('main.board-frame .board-widget[data-widget="recall"]')
+        expect(line()?.querySelector('.recall-line'), 'not the one-line card: the case is vacuous').toBeTruthy()
+        const target = how === 'tick' ? tick('Callsign card') : line()!.querySelector<HTMLElement>('button[aria-label^="Hide"]')!
+        await act(async () => void fireEvent.click(target))
+        expect(widgets()).not.toContain('recall')
+        expect(widgetsOf(made())).not.toContain('recall')
+        expect(tick('Callsign card').checked).toBe(false)
+      } finally {
+        document.documentElement.removeAttribute('data-viewport')
+      }
+    })
+
   it('every transmit control is on screen once, in the strip and the dock, WHATEVER the board holds: with every pane taken off it, and on the air', async () => {
     const full = () => census()
     screenOf({ framed: true, layout: 'roster' })

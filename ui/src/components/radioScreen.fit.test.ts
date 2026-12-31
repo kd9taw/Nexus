@@ -11,6 +11,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { expandWith, parseRules, tokensAt, winnerAt, type El } from '../cssCascade'
+import { STRIP_GIVES } from './CockpitTxStrip'
 
 const blank = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '))
 const read = (rel: string) => blank(readFileSync(new URL(rel, import.meta.url), 'utf8'))
@@ -58,6 +59,7 @@ describe("the log line's report boxes hold a three-character report", () => {
 })
 
 describe("the strip's readout shows whole cells only", () => {
+  // CW's strip and Phone's with needles; Phone's with bars is one line that gives way whole (below).
   const readout = [el('div', ['cockpit-txstrip']), el('div', ['cockpit-txstrip-readout']), el('div', ['ph-txcontract'])]
   const cell = [...readout, el('span', ['ph-txc-cell'])]
   it('the contract wraps its cells onto a line it does not show', () => {
@@ -69,5 +71,44 @@ describe("the strip's readout shows whole cells only", () => {
     const h = value(readout, 'height', 'block-size')
     expect(h, 'the contract has a height of its own').not.toBeNull()
     expect(value(cell, 'height', 'block-size')).toBe(h)
+  })
+})
+
+describe("what leaves Phone's strip line, and that SWR and ALC never do", () => {
+  const line = (...gone: string[]) => [el('div', ['cockpit-txstrip']), el('div', ['cockpit-txstrip-share', ...gone.map((g) => `txfit-no-${g}`)])]
+  const readout = (...gone: string[]) => [...line(...gone), el('div', ['cockpit-txstrip-readout', 'cockpit-txstrip-readout-words']), el('div', ['ph-txcontract'])]
+  const cell = (name: string, ...gone: string[]) => [...readout(...gone), el('span', ['ph-txc-cell'], { 'data-txc': name })]
+  const meter = (key: string, ...gone: string[]) => [
+    ...line(...gone), el('div', ['cockpit-txstrip-meters', 'cockpit-txstrip-meters-words']), el('div', ['ph-txmeters', 'inline', 'strip', 'cockpit-txstrip-meters-grid']),
+    el('div', ['ph-txmeter', ...(key.endsWith('Temp') ? ['temp'] : [])], { 'data-meter': key }),
+  ]
+  const ITEMS: Record<string, (...gone: string[]) => El[]> = {
+    ...Object.fromEntries(['power', 'xit', 'split', 'mode', 'freq', 'vox'].map((n) => [n, (...g: string[]) => cell(n, ...g)])),
+    po: (...g) => meter('po', ...g), comp: (...g) => meter('comp', ...g), rigTemp: (...g) => meter('rigTemp', ...g), ampTemp: (...g) => meter('ampTemp', ...g),
+  }
+  const TAKES: Record<string, string[]> = { bars: [], temp: ['rigTemp', 'ampTemp'], po: ['po', 'comp'] }
+  const gone = (chain: El[]) => value(chain, 'display') === 'none'
+
+  it.each(STRIP_GIVES.map((g) => [g]))('%s takes its own item off the line and no other', (g) => {
+    const taken = Object.keys(ITEMS).filter((n) => gone(ITEMS[n](g)))
+    expect(taken.sort()).toEqual([...(TAKES[g] ?? [g])].sort())
+    if (g === 'bars') expect(value(line(g), '--txmeter-bar-floor')).toBe('0.5em')
+  })
+  it('SWR and ALC stand with everything else gone, and the sheet knows no name the list has not', () => {
+    for (const key of ['swr', 'alc']) expect(gone(meter(key, ...STRIP_GIVES)), key).toBe(false)
+    const named = new Set(RULES.flatMap((r) => [...JSON.stringify(r).matchAll(/txfit-no-([a-z]+)/g)].map((m) => m[1])))
+    expect([...named].sort()).toEqual([...STRIP_GIVES].sort())
+  })
+  it('nothing round the meters scrolls, and the line is never narrower than its first column of them', () => {
+    expect(value(line(), 'overflow-x', 'overflow')).toBe('clip')
+    for (const box of [meter('swr').slice(0, 3), meter('swr').slice(0, 4)]) expect(value(box, 'overflow', 'overflow-x')).toBeNull()
+    expect(value(line(), 'min-width')).toContain('5.8em')
+  })
+  it('the words for who holds the transmitter have no width of their own there', () => {
+    const busy = [...readout(), el('span', ['ph-txc-cell', 'ph-txc-busy'], { 'data-txc': 'busy' })]
+    expect(value(busy, 'width')).toBe('0')
+    expect(value(busy, 'flex')).toBe('1 1 0')
+    // The gap before it is given back, so it is not on the line at all until there is room for it.
+    expect(value(busy, 'margin-inline-start')).toContain('-1 *')
   })
 })

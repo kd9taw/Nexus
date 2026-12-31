@@ -47,7 +47,7 @@ pub fn shutdown_seq() -> [u8; 3] {
 pub fn encode_text(text: &str) -> Vec<u8> {
     text.to_ascii_uppercase()
         .bytes()
-        .filter(|b| b.is_ascii_alphanumeric() || b" /?.,=+-".contains(b))
+        .filter(|b| tempo_core::cw::winkeyer_sends(char::from(*b)))
         .collect()
 }
 
@@ -181,5 +181,7 @@ mod tests {
         // strip characters the keyer can't send
         assert_eq!(encode_text("a*b\tc"), b"ABC".to_vec());
         assert_eq!(encode_text("73!"), b"73".to_vec());
+        // WK keys `'` as WG and `"` as RR run together: their Morse
+        assert_eq!(encode_text("I'm \"ok\""), b"I'M \"OK\"".to_vec());
     }
 }

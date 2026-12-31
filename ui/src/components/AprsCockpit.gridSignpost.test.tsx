@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// #330: the APRS map centres on the station grid, which lives in Settings ▸ Station, and the Lat
+// #330: the APRS map centres on the station grid, which lives in Settings ▸ You, and the Lat
 // and Lon boxes beside the beacon look as if they should move it. The beacon block now says where
 // the grid is set, and links there.
 import { it, expect, vi, afterEach } from 'vitest'
@@ -58,8 +58,8 @@ it('the beacon block names where the grid that centres the map is set, and opens
   await settle()
   const note = document.querySelector('.aprs-beacon-note') as HTMLElement
   expect(note).toBeTruthy()
-  expect(EN['aprs.beacon.gridNote']).toMatch(/Settings ▸ Station/)
-  fireEvent.click(screen.getByRole('button', { name: /Settings ▸ Station/ }))
+  expect(EN['aprs.beacon.gridNote']).toMatch(/Settings ▸ You/)
+  fireEvent.click(screen.getByRole('button', { name: /Settings ▸ You/ }))
   expect(open).toHaveBeenCalledWith('operator-radio')
 })
 
@@ -67,6 +67,6 @@ it('without a way to open Settings, the place is named, not linked', async () =>
   render(<AprsCockpit active theme="dark" myGrid="EM28" myCall="" onTune={() => {}} />)
   await settle()
   const note = document.querySelector('.aprs-beacon-note') as HTMLElement
-  expect(note.textContent).toMatch(/Settings ▸ Station/)
+  expect(note.textContent).toMatch(/Settings ▸ You/)
   expect(note.querySelector('button')).toBeNull()
 })

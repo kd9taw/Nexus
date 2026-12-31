@@ -143,6 +143,9 @@ pub enum SplitDetect {
 /// The facts the ladder takes from Hamlib's `--dump-caps`, and nothing else.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RigCaps {
+    /// `Caps dump for model: 1035`: the Hamlib model whose driver answers. Behind a network rigctld
+    /// that is the radio's own. `None` where the dump names none.
+    pub model: Option<u32>,
     /// `Serial speed: 4800..57600 baud` — `serial_rate_min`/`_max`, the rates the BACKEND
     /// declares it can drive. Bounds the rungs: rates outside are ones Hamlib would not use, so
     /// probing them only spends the operator's time. It is also what makes a fixed-rate rig a
@@ -365,6 +368,9 @@ pub fn parse_caps(dump_caps: &str) -> RigCaps {
     // says nothing (`IF(0..0/0)`), the rig's `Max IF-SHIFT`.
     let (mut if_get, mut if_set, mut if_max) = (None, None, None);
     for line in dump_caps.lines() {
+        if let Some(rest) = line.trim().strip_prefix("Caps dump for model:") {
+            caps.model = rest.trim().parse().ok();
+        }
         if let Some(rest) = line.trim().strip_prefix("Max IF-SHIFT:") {
             if_max = max_if_shift_hz(rest);
         }
@@ -463,6 +469,61 @@ pub fn parse_caps(dump_caps: &str) -> RigCaps {
     caps.contour = parse_contour(dump_caps);
 
     caps
+}
+
+/// Does the radio this `\dump_caps` describes switch its repeater tone with a command of its own?
+///
+/// `C <tone>` sets the tone AND switches it on in Hamlib's Yaesu drivers. In its Icom drivers and
+/// most Kenwood ones (4.7.1: `icom_set_ctcss_tone`, `kenwood_set_ctcss_tone_tn`) it only sets the
+/// frequency, and the switch is the function TONE. The TH-D72's own `C` switches as well
+/// (`thd72_set_ctcss_tone`; the TH-D74's is written the same way): there the function repeats what
+/// `C` did. A Yaesu lists TONE as well, so the list alone does not say which it is: the driver
+/// family does (backend 2 or 3 of the dump's own model number, as
+/// [`crate::rigmodels::hamlib_atu_start_tune_reaches`] reads it).
+///
+/// `None` = not answered: the list stopped ahead of the line that decides, or in the middle of it
+/// (a slow link can cut it short). A refusal (`RPRT`) is an answer: this server has no list.
+pub fn tone_switched_apart(dump_caps: &str) -> Option<bool> {
+    if dump_caps.trim_start().starts_with("RPRT") {
+        return Some(false);
+    }
+    if !matches!(caps_model(dump_caps)? / 1000, 2 | 3) {
+        return Some(false);
+    }
+    let functions = caps_line(dump_caps, "Set functions:")?;
+    Some(functions.split_whitespace().any(|f| f == "TONE"))
+}
+
+/// Does the radio this `\dump_caps` describes have a tone squelch with a switch of its own (the
+/// function TSQL)? Asked only of one whose tone is [`tone_switched_apart`]: a Yaesu's `C 0` switches
+/// both off.
+pub fn tone_squelch_switched_apart(dump_caps: &str) -> bool {
+    caps_line(dump_caps, "Set functions:")
+        .is_some_and(|functions| functions.split_whitespace().any(|f| f == "TSQL"))
+}
+
+/// Does the radio this `\dump_caps` describes switch its repeater tone off by itself when its
+/// frequency is written? Hamlib 4.7.1 says so of one, the IC-705 (`icom_set_freq`: "IC-705 as of
+/// 2024-02-01 turn off TONE on freq change"), and switches it on again only with an option
+/// (`tone_enable`) that would switch it on for every channel, those without a tone included.
+pub fn tone_dropped_by_dial(dump_caps: &str) -> bool {
+    caps_model(dump_caps) == Some(3085)
+}
+
+/// The Hamlib model number a `\dump_caps` opens with.
+fn caps_model(dump_caps: &str) -> Option<u32> {
+    caps_line(dump_caps, "Caps dump for model:")?
+        .trim()
+        .parse()
+        .ok()
+}
+
+/// The rest of the `\dump_caps` line starting with `name`, only if the whole line arrived.
+fn caps_line<'a>(dump_caps: &'a str, name: &str) -> Option<&'a str> {
+    dump_caps
+        .split_inclusive('\n')
+        .filter_map(|l| l.strip_suffix('\n'))
+        .find_map(|l| l.trim().strip_prefix(name))
 }
 
 /// [`RigCaps`] as the `--dump-caps` lines [`parse_caps`] reads — for a backend whose capabilities
@@ -1185,15 +1246,15 @@ pub fn compose_ladder_message(
             "the CAT daemon (Hamlib rigctld)"
         };
         let diag = if native_selected {
-            " If it keeps failing, turn on the CI-V diagnostic log (Settings » Radio) and send \
-             the capture with a bug report."
+            " If it keeps failing, turn on the CI-V bus diagnostic log (Settings ▸ Radio ▸ More \
+             radio settings ▸ Advanced) and send the capture with a bug report."
         } else {
             ""
         };
         return format!(
             "The rig answers CI-V directly on {port} @ {configured} baud{f} — port, cable and \
-             baud are all fine, so {backend} is what failed. Save the settings again to relaunch \
-             it.{diag}",
+             baud are all fine, so {backend} is what failed. Nexus starts \
+             it again now: press Test CAT in a moment to check.{diag}",
             f = mhz(*freq_hz)
         );
     }
@@ -1348,22 +1409,22 @@ pub fn compose_ladder_message(
         ),
         CivFamily::Icom => format!(
             "Also check: the radio is on; the rig menu CI-V Address is the {civ_addr:02X}h \
-             Nexus asked at (the model's default, or the address set in Settings ▸ Radio ▸ Rig \
-             & CAT ▸ Advanced); and if no COM ports appear at all, install Icom's USB driver."
+             Nexus asked at (the model's default, or the address set in Settings ▸ Radio ▸ More \
+             radio settings ▸ Advanced); and if no COM ports appear at all, install Icom's USB driver."
         ),
         // The address is still worth naming — a bus set to a different address is silent in
         // exactly this way — but WHERE it is set is the radio's manual, not ours to guess.
         _ if mac => format!(
             "Also check that the radio is on. Nexus asked at CI-V address {civ_addr:02X}h (the \
              default Hamlib publishes for this model, or the address set in Settings ▸ Radio ▸ \
-             Rig & CAT ▸ Advanced) — a radio answering at a different address stays silent. If no cu.* port appears at all, confirm the rig shows up in System \
+             More radio settings ▸ Advanced) — a radio answering at a different address stays silent. If no cu.* port appears at all, confirm the rig shows up in System \
              Information » USB and check Detect for a driver hint: macOS ships the Silicon Labs \
              and FTDI drivers in-kernel, but a WCH bridge can still want one on older macOS."
         ),
         _ => format!(
             "Also check that the radio is on. Nexus asked at CI-V address {civ_addr:02X}h (the \
              default Hamlib publishes for this model, or the address set in Settings ▸ Radio ▸ \
-             Rig & CAT ▸ Advanced) — a radio answering at a different address stays silent. If no COM ports appear at all, install the USB-serial driver for the \
+             More radio settings ▸ Advanced) — a radio answering at a different address stays silent. If no COM ports appear at all, install the USB-serial driver for the \
              rig's bridge chip — Detect names the chip and links its driver."
         ),
     };
@@ -1417,7 +1478,7 @@ pub fn compose_hamlib_ladder_message(r: &LadderReport, model_name: &str) -> Stri
         return format!(
             "{model_name} answers on {port} @ {configured} baud{f} when asked directly — port, \
              cable and baud are all fine, so the CAT daemon (Hamlib rigctld) is what failed. \
-             Save the settings again to relaunch it.",
+             Nexus starts it again now: press Test CAT in a moment to check.",
             f = mhz(*freq_hz)
         );
     }
@@ -1809,6 +1870,7 @@ mod tests {
                             }),
                         ] {
                             let caps = RigCaps {
+                                model: None,
                                 serial_rates: None,
                                 rx_coverage: vec![(30_000, 54_000_000), (135_000_000, 165_000_000)],
                                 split_detect,
@@ -2083,6 +2145,26 @@ mod tests {
             .any(|w| w[0] == "-P" && w[1] == "RTS" && w[2] == "-p" && w[3] == port)
     }
 
+    /// The sweep behind Test CAT stays on the port it was given: every rung's command names that
+    /// port and no other, whichever line keys.
+    #[test]
+    #[cfg(feature = "serial")]
+    fn every_rung_names_the_chosen_port_and_no_other() {
+        use crate::rig::SerialLine;
+        for keying in [None, Some(SerialLine::Rts), Some(SerialLine::Dtr)] {
+            for baud in ladder_bauds(38400) {
+                let args = probe_args("COM5", baud, 1042, keying, &["f"]);
+                let ports: Vec<&String> = args
+                    .windows(2)
+                    .filter(|w| w[0] == "-r" || w[0] == "-p")
+                    .map(|w| &w[1])
+                    .collect();
+                assert_eq!(ports.len(), if keying.is_some() { 2 } else { 1 });
+                assert!(ports.iter().all(|p| *p == "COM5"), "{args:?}");
+            }
+        }
+    }
+
     /// ⛔ An interface that keys on RTS (the operator's "interface keys RTS" declaration) with
     /// PTT = CAT, handshake on Auto: a failed Test CAT's sweep holds RTS down on EVERY rung.
     /// A Hamlib rung names RTS as the keying line, so `rig_open` lowers it; a CI-V rung lowers it
@@ -2300,6 +2382,27 @@ mod tests {
             unknown.covers(101_054_360),
             "no coverage = no opinion, not 'no'"
         );
+    }
+
+    /// A capability list cut short, between lines or inside one, is not an answer about the tone's
+    /// switch; a refusal, and another maker's model number, are.
+    #[test]
+    fn a_capability_list_cut_short_does_not_say_how_the_tone_is_switched() {
+        let whole = "Caps dump for model: 3085\nCan get VFO:\tN\nSet functions: NB TSQL TONE \n";
+        assert_eq!(tone_switched_apart(whole), Some(true));
+        for cut in 0..whole.len() {
+            assert_eq!(tone_switched_apart(&whole[..cut]), None, "{cut} bytes");
+        }
+        let without = "Caps dump for model: 2037\nSet functions: NB COMP \n";
+        assert_eq!(tone_switched_apart(without), Some(false));
+        let yaesu = "Caps dump for model: 1035\n";
+        assert_eq!(tone_switched_apart(yaesu), Some(false));
+        assert_eq!(tone_switched_apart("RPRT -11\n"), Some(false));
+        // The tone squelch's switch is offered by itself: only where it is on the list.
+        assert!(tone_squelch_switched_apart(whole));
+        assert!(!tone_squelch_switched_apart(
+            "Caps dump for model: 3085\nSet functions: NB TONE \n"
+        ));
     }
 
     #[test]
@@ -2676,7 +2779,8 @@ mod tests {
         };
         let m = compose_hamlib_ladder_message(&r, "Kenwood TS-570D");
         assert!(m.contains("rigctld"), "{m}");
-        assert!(m.contains("Save the settings again"), "{m}");
+        assert!(m.contains("starts it again"), "{m}");
+        assert!(!m.contains("Save"), "{m}");
         // A busy port is its own fault with its own cure, never a baud verdict.
         let r = LadderReport {
             port: "COM4".into(),
@@ -3172,11 +3276,12 @@ mod tests {
         let m = compose_ladder_message(&r, "Icom IC-7610", 0x98, true, true, false);
         assert!(m.contains("answers CI-V directly"), "{m}");
         assert!(m.contains("native CI-V"), "{m}");
-        assert!(m.contains("CI-V diagnostic log"), "{m}");
+        assert!(m.contains("CI-V bus diagnostic log"), "{m}");
+        assert!(m.contains("starts it again"), "{m}");
         // Hamlib backend → name rigctld, and no native-only log pointer.
         let m2 = compose_ladder_message(&r, "Icom IC-7610", 0x98, false, true, false);
         assert!(m2.contains("rigctld"), "{m2}");
-        assert!(!m2.contains("CI-V diagnostic log"), "{m2}");
+        assert!(!m2.contains("CI-V bus diagnostic log"), "{m2}");
     }
 
     #[test]
@@ -3324,6 +3429,10 @@ mod tests {
         // A dump we could not read, and one from a Hamlib with no such line, claim nothing.
         assert!(!parse_caps("").vfo_read_native);
         assert!(!parse_caps("Can get Split VFO:\tY\n").vfo_read_native);
+
+        // The model the dump is of, in Hamlib's own words, and none where it names none.
+        assert_eq!((ts570.model, ft847.model), (Some(2004), Some(1001)));
+        assert_eq!(parse_caps("Can get VFO:\tY\n").model, None);
     }
 
     /// THE IF SHIFT is offered only where the backend declares it can read AND set it, with the

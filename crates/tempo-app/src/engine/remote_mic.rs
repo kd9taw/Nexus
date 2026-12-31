@@ -95,6 +95,7 @@ impl Engine {
             return false;
         };
         self.mic.arm();
+        self.mic_armed_at = Some(now);
         feed.open();
         self.mic_presence = Some(presence);
         self.mic_rf_seen = false;
@@ -161,6 +162,14 @@ impl Engine {
     /// as the page's own PTT's does when it is let go.
     pub fn release_remote_mic(&mut self) {
         self.drop_mic_latch_for(MicEnded::Released);
+    }
+
+    /// When the press of an over armed and not keyed yet was made: as its first hold arrived, which may be
+    /// long before a radio loop that stood still armed it.
+    pub(super) fn remote_mic_pressed(&self) -> Option<Instant> {
+        let held = self.remote_ptt_hold.as_ref().and_then(|h| h.pressed_at());
+        held.or(self.mic_armed_at)
+            .filter(|_| self.mic.active() && !self.mic.keyed())
     }
 
     /// Whether a microphone over is armed or keyed.
@@ -1176,6 +1185,16 @@ mod tests {
         s.e.set_remote_transmit_held(true);
         assert_eq!(s.e.ptt_refusal(s.at(0)), Some(PttRefusal::OnHold));
         s.e.set_remote_transmit_held(false);
+
+        // A satellite picked that only sends: the press arms nothing, and the snapshot says the
+        // reason beside it.
+        let mut s = scene();
+        let weather = tempo_core::doppler::Transponder::channel(0, 137_900_000);
+        s.e.set_sat_transponder(Some(("METEOR M2-4|LRPT".into(), 0, weather)));
+        s.e.set_sat_receive_only(true);
+        assert_eq!(s.e.ptt_refusal(s.at(0)), Some(PttRefusal::OutsideLicence));
+        assert!(s.e.snapshot().radio.tx_sat_receive_only);
+        assert_eq!(s.held_tick(0), MicTick::Idle, "the press arms nothing");
 
         // Armed by a held press, with no audio yet: the over waits to key.
         let mut s = scene();

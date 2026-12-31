@@ -5549,7 +5549,7 @@ dependencies = [
 
 [[package]]
 name = "tempo"
-version = "1.26.1"
+version = "1.27.0"
 dependencies = [
  "arboard",
  "futures-util",
@@ -5584,6 +5584,7 @@ dependencies = [
  "tokio-rustls",
  "tokio-tungstenite",
  "webview2-com",
+ "windows 0.61.3",
  "windows-core 0.61.2",
  "windows-sys 0.59.0",
 ]

@@ -62,6 +62,9 @@ still runs on every message sent, for the callsign tables the decoder reads. It 
 work of WSJT-X under the same GPLv3 terms; each file's header names its sources, and the
 module header lists the differences.
 
+The vendored `packjt77.f90` and its Rust translation also send a call with a slash as its hash
+where WSJT-X 3.0.2 packs it as another call, as WSJT-X 3.2 and later do (KD9TAW, 2026-12-30).
+
 Tx4's choice of RR73 or RRR, and the FT screen's Alt+R / Ctrl+R that set it, follow WSJT-X
 3.0.2's rule, ported line for line from its `widgets/mainwindow.cpp` (`keyPressEvent`'s `Key_R`,
 `on_txrb4_doubleClicked`, `readSettings`, `shortList`, and its `m_pfx` / `m_sfx` prefix and
@@ -247,11 +250,11 @@ at that commit: nothing in them is changed and nothing is added to them.
 
 Upstream's own Fortran unit tests for these files are vendored with them, under
 `libtempo/vendor/wsjtx/tests/`: 19 of the 23 in WSJT-X's `tests/unit/jtty/` (one of the other
-four needs WSJT-X's Qt code; three, added in 3.3.0-beta2 to beta4, carry a licence header of
+four needs WSJT-X's Qt code; three, added in 3.3.0-beta2 to beta4, carry a license header of
 their own and are not taken), and the message list one of them reads,
 `tests/fixtures/jtty/jtty_msgs.txt`. They test the modem and are not part of the program.
 
-The files carry no per-file copyright or licence header, like the rest of WSJT-X's `lib/`.
+The files carry no per-file copyright or license header, like the rest of WSJT-X's `lib/`.
 WSJT-X licenses its source under the GNU GPL, version 3 (its `COPYING`; its README: "WSJT-X,
 MAP65, and QMAP are free software licensed under the GNU General Public License version 3"),
 with no "or any later version" grant, so these files are GPL-3.0-only here, like the rest of
@@ -263,7 +266,7 @@ John Nelson, G4KLA, Charlie Suckling, DL3WDG, Terrell Deppe, KJ5HST, and David C
 KD0BTO".
 
 Not taken: the standalone `jtty` program with its audio, console and PortAudio code
-(PortAudio's header, under PortAudio's own licence, is the one file in upstream's directory
+(PortAudio's header, under PortAudio's own license, is the one file in upstream's directory
 that is not under WSJT-X's), the simulation and laboratory programs, two files upstream's
 build does not compile, upstream's notes, and all of WSJT-X's Qt/C++ JTTY code;
 `libtempo/vendor/wsjtx/README.md` lists every file. Nexus writes its own code around the
@@ -351,7 +354,7 @@ at `master` commit `2a0e2bea8` (tag `159`, 2022-03-01):
   one decode (`cycle`), where JTDX abandons the rest of the period (`return`); and a new decode
   with the period's `decodes(100)` list full ends the period, where JTDX writes past the array.
 
-None of these files carries a per-file copyright or licence header, like the rest of WSJT-X's
+None of these files carries a per-file copyright or license header, like the rest of WSJT-X's
 `lib/` and like JTDX's. Nexus calls the decoders through its own wrappers (`libtempo/ft8var_cabi.f90`,
 which re-expresses the decoder dispatch in WSJT-X's `lib/decoder.f90`, the `lmultift8` block, and
 `libtempo/ft8var_hint.f90`, `libtempo/ft8var_swl.f90`), GPL-3.0-only with the rest of Nexus.
@@ -390,8 +393,8 @@ is an independent project; Nexus is not affiliated with it.
 
 ### AetherSDR — the FlexRadio SmartSDR client core
 License: **GNU GPL, version 3** — the repository's LICENSE, with README and CONTRIBUTING
-licensing contributions under GPLv3. The ported files carry no per-file licence header; the
-licence is the project-level grant. <https://github.com/aethersdr/AetherSDR>, ported from
+licensing contributions under GPLv3. The ported files carry no per-file license header; the
+license is the project-level grant. <https://github.com/aethersdr/AetherSDR>, ported from
 commit `32fa50e4` (2026-10-03).
 
 Nexus's native FlexRadio client (`crates/tempo-net/src/flex/`) is **ported from AetherSDR's
@@ -447,7 +450,7 @@ Nexus does not port Hamlib's backend glue, its configuration tokens, its streami
 command layer. The CI-V layer the client carries is Nexus's own, written from Icom's CI-V reference guides
 (see *Rig-control protocol interoperability* below). The session is restructured to have one owner and
 take time as an input, and every transmit rule in it is Nexus's own. Each ported file carries the upstream
-copyright line and the converted licence notice, names its upstream files, the commit and Nexus's
+copyright line and the converted license notice, names its upstream files, the commit and Nexus's
 deliberate changes, and is marked as modified, with a date.
 
 **Lineage: kappanhang.** The upstream author states that the protocol implementation "is based on the
@@ -459,7 +462,7 @@ Akos Marton ES1AKOS, and its README credits W6EL with the passcode algorithm. Th
 `network_proto.c`; it is a fixed constant that the radio's login requires, not a secret. Whether the
 upstream files carry other kappanhang expression cannot be confirmed: they carry no kappanhang notice.
 Nexus reproduces kappanhang's notice here, so its conditions are met either way. kappanhang's Go files
-carry no per-file header; its licence is the repository's `LICENSE`, reproduced verbatim:
+carry no per-file header; its license is the repository's `LICENSE`, reproduced verbatim:
 
 > MIT License
 >
@@ -685,7 +688,7 @@ Hamlib package; macOS relied on `brew install hamlib` the same way.
 License: **LGPL-2.1-or-later**. libusb **1.0.30** ships in the macOS app beside the bundled
 Hamlib, which loads it for USB-attached radios; Nexus itself does not call it. It is built from the
 official source tarball (SHA-256 pinned in `scripts/fetch-hamlib-unix.sh`), unmodified, as a
-separate dynamic library (`libusb-1.0.0.dylib`) that can be replaced, and its licence text travels
+separate dynamic library (`libusb-1.0.0.dylib`) that can be replaced, and its license text travels
 in the bundle as `libusb-COPYING.txt`. Earlier macOS builds carried Homebrew's copy of the same
 library without this entry.
 
@@ -882,6 +885,14 @@ derives from **US Census Bureau** cartographic boundary files (a work of the
 US government, **public domain**). Regenerate with
 `node scripts/gen-grid-state.mjs`.
 
+### Natural Earth geography and US Census (names of the locator fields)
+`ui/src/features/fieldPlaces.ts` is derived from **Natural Earth** v5.1.2 (1:10m
+populated places and countries) and the **US Census Bureau**'s 2023 state population
+estimates, both **public domain**, with the number of calls per country counted from
+`ALLCALL7.TXT` and the entities' prefixes, positions and names from `cty.dat` (both
+above). Regenerate with `node scripts/gen-field-places.mjs` (deterministic; each download
+is checked against its SHA-256).
+
 ### US Counties award county list (us_counties.txt)
 `crates/propagation/data/us_counties.txt` (3,077 lines, embedded via `include_str!`) is the
 county list of the US Counties award. It is generated (`scripts/gen-us-counties.py`) from the
@@ -935,8 +946,8 @@ copyright (c) 2022–present Jason Sofonia & Justine De Caires; and the other Tw
 
 License: **Creative Commons Attribution 4.0 International** (SPDX: `CC-BY-4.0`,
 <https://creativecommons.org/licenses/by/4.0/>). Upstream's README applies it to the graphics
-("Graphics licensed under CC-BY 4.0"); its MIT licence is for its code, none of which is here. The
-SVG files themselves carry no licence header. Upstream's copy of the licence, with its disclaimer of
+("Graphics licensed under CC-BY 4.0"); its MIT license is for its code, none of which is here. The
+SVG files themselves carry no license header. Upstream's copy of the license, with its disclaimer of
 warranties, is `licenses/ui/TWEMOJI-GRAPHICS-LICENSE.txt`; every installer carries it
 (`resources/ui/`), and Settings ▸ Licenses shows it with the credit.
 
@@ -1336,7 +1347,7 @@ Scheduler and Lucide notices. They travel in the desktop resources and the
 hosted browser's `remote-licenses.txt`, alongside COPYING and this NOTICE.
 The hosted Nexus workspace also carries the existing UI dependencies listed below.
 Its build derives their license texts from the modules present in the browser
-chunks and includes the CQ-zone data's MIT notice and the country flags' CC BY 4.0 licence. Radix's published leaf packages
+chunks and includes the CQ-zone data's MIT notice and the country flags' CC BY 4.0 license. Radix's published leaf packages
 omit the monorepo LICENSE; that MIT text (© 2022 WorkOS) is retained in
 `licenses/remote/RADIX-LICENSE.txt`, from <https://github.com/radix-ui/primitives>.
 The locked Radix packages declare MIT and that repository; not all published npm
@@ -1461,13 +1472,13 @@ principal third-party components, not a substitute for that gate:
   support. It arrives with, on Windows, **clipboard-win** and **error-code** — BSL-1.0 (the Boost
   Software License 1.0, permissive and compatible with GPL-3.0-only; both by Douman, as their
   package metadata names the author, and neither states a copyright line). error-code's package
-  carries its BSL-1.0 text; clipboard-win's carries no licence file, and no source file of either
-  has a licence header, so the text in `licenses/rust/THIRD-PARTY.txt` for clipboard-win is the
+  carries its BSL-1.0 text; clipboard-win's carries no license file, and no source file of either
+  has a license header, so the text in `licenses/rust/THIRD-PARTY.txt` for clipboard-win is the
   BSL-1.0 file of its repository at the commit the package was published from. On Linux it
   arrives with **x11rb** and **x11rb-protocol** — MIT OR Apache-2.0 (© 2019 x11rb Contributers,
-  as their licence file spells it), and **gethostname** — Apache-2.0 (© Sebastian Wiesner). On
+  as their license file spells it), and **gethostname** — Apache-2.0 (© Sebastian Wiesner). On
   macOS it arrives with **objc2-core-graphics** — Zlib OR Apache-2.0 OR MIT (by the objc2 project;
-  MIT elected, its package carrying no licence file, so the text is the objc2 repository's at the
+  MIT elected, its package carrying no license file, so the text is the objc2 repository's at the
   commit the package was published from); the rest of the objc2 family it uses is already in the
   tree through Tauri.
 - **tokio-rustls** (Remote over this network: the shack's own listener, TLS 1.3 with raw keys pinned at
@@ -1500,7 +1511,7 @@ principal third-party components, not a substitute for that gate:
   manifest). Taken from git, not a registry: `crates/osn-outcome` of
   <https://github.com/kd9taw/open-spotting-network>, pinned to commit
   `efc1e425c61da7d6bec84aedcec02bd1fa68d0a9`, the one git source deny.toml allows. Its files
-  carry no per-file headers; the licence is the crate's own `LICENSE` (the Apache License 2.0,
+  carry no per-file headers; the license is the crate's own `LICENSE` (the Apache License 2.0,
   identical to the repository's) and its manifest's `license = "Apache-2.0"`. Its only
   dependency, serde, is above. Apache-2.0 section 4(a) asks for a copy of the License with the
   library; it travels in every installer in `resources/rust/THIRD-PARTY.txt` (below). The crate
@@ -1599,8 +1610,8 @@ The web UI (`ui/`, Vite + React + TypeScript) depends on:
   © 2016-2024 Mapbox, Inc.; `@mapbox/unitbezier` — **BSD-2-Clause**, © 2008 Apple Inc.;
   `earcut`, `kdbush`, `potpack`, `tinyqueue`, `quickselect`, `@maplibre/geojson-vt`,
   `@mapbox/point-geometry` and `@maplibre/maplibre-gl-style-spec` — **ISC**; `gl-matrix`,
-  `bidi-js`, `murmurhash-js` (no licence file in its npm package; the text is reproduced under
-  *Licence texts the street map's packages do not publish* below) and `@maplibre/vt-pbf` —
+  `bidi-js`, `murmurhash-js` (no license file in its npm package; the text is reproduced under
+  *License texts the street map's packages do not publish* below) and `@maplibre/vt-pbf` —
   **MIT**; and `@maplibre/mlt` — **MIT OR Apache-2.0** (MIT elected), © 2024 MapLibre
   contributors. `@types/geojson` (MIT) is type definitions only, and six more MIT packages are
   installed with these only as build and command-line tooling (`@mapbox/jsonlint-lines-primitives`,
@@ -1608,14 +1619,14 @@ The web UI (`ui/`, Vite + React + TypeScript) depends on:
   `resolve-protobuf-schema` and `require-from-string`), so none of their code ships.
 - **PMTiles** (`pmtiles` 4) — **BSD-3-Clause**, © 2021 Protomaps LLC. Reads the tiles inside a
   downloaded street-map file. It brings **fflate** (decompression) — **MIT**, © Arjun Barrett.
-  The `pmtiles` npm package carries no licence file; its text is reproduced below.
+  The `pmtiles` npm package carries no license file; its text is reproduced below.
 - **@protomaps/basemaps** (`@protomaps/basemaps` 5, which generates the street map's style) —
   code **BSD-3-Clause**, © 2019-2023 Protomaps LLC, Kelso Cartography. The visual design of the
   Protomaps styles is by Geraldine Sarmiento for Protomaps LLC, released under **CC0 1.0**. The
   tile schema is adapted from the Tilezen project — **MIT**, © 2015-2018 Mapzen, © 2019 Linux
   Foundation. Nexus recolours the style, so it is not called "Protomaps": it is the street map,
   credited as based on the Protomaps basemaps. The `@protomaps/basemaps` npm package carries no
-  licence file; its text is reproduced below.
+  license file; its text is reproduced below.
 - **Lucide** icons via `lucide-react` — **ISC** (© Lucide contributors; based
   on Feather Icons, MIT).
 - **Radix UI** primitives `@radix-ui/react-dialog`, `-dropdown-menu`, `-toast`,
@@ -1626,7 +1637,7 @@ The web UI (`ui/`, Vite + React + TypeScript) depends on:
 The license texts of every package in the desktop app's bundle, those above and the packages
 they depend on, travel in every installer as `resources/ui/THIRD-PARTY.txt`
 (`licenses/ui/THIRD-PARTY.txt` in this repository), after the CQ-zone data's MIT notice and
-the country flags' CC BY 4.0 licence, and
+the country flags' CC BY 4.0 license, and
 Settings ▸ Licenses shows them. The desktop build derives them from the modules present in its
 bundle, as the hosted browser's build does, and stops when a package has none; CI fails when the
 installed copy falls behind the bundle. One of them, **h3-js** (a dependency of three-globe), is
@@ -1637,10 +1648,10 @@ Test-only tooling (**vitest**, **jsdom**, **@testing-library/react** and `/dom`,
 a dev dependency and is **not** part of any shipped bundle. As on the Rust side, the
 authoritative machine-checked set is the lockfile — `ui/package-lock.json` — not this list.
 
-### Licence texts the street map's packages do not publish
+### License texts the street map's packages do not publish
 
-`pmtiles` 4.5.0, `@protomaps/basemaps` 5.7.2 and `murmurhash-js` 1.0.0 publish no licence file in
-their npm packages. Their licence texts and copyright lines are reproduced here word for word
+`pmtiles` 4.5.0, `@protomaps/basemaps` 5.7.2 and `murmurhash-js` 1.0.0 publish no license file in
+their npm packages. Their license texts and copyright lines are reproduced here word for word
 (only the line breaks differ), from each upstream repository at the commit its npm package
 records as its source (`gitHead`).
 
@@ -1792,9 +1803,9 @@ operators and communities who provide them:
   **SatNOGS material IS redistributed**, in four places — see *Redistributed
   SatNOGS material* below.
 - **CelesTrak** (<https://celestrak.org>, T.S. Kelso) — amateur-satellite
-  TLE / GP orbital elements. Redistributed as part of the satellite catalog
-  mirror described below, and in the seed snapshot of it that the installer
-  bundles.
+  TLE / GP orbital elements and the operational status of weather satellites.
+  Redistributed as part of the satellite catalog mirror described below, and in
+  the seed snapshot of it that the installer bundles.
 - **wspr.live** (the community mirror of wsprnet.org) — WSPR beacon reception
   evidence for the "getting out" check; free non-commercial terms. Data
   courtesy of wspr.live / wsprnet.org contributors.
@@ -1803,7 +1814,12 @@ operators and communities who provide them:
 - **Reverse Beacon Network** — CW/digital skimmer spots.
 - **NOAA SWPC** (services.swpc.noaa.gov) — solar flux, K-index, X-ray/proton
   flux, aurora, solar-wind, and alert feeds (US government, **public domain**).
-- **prop.kc2g.com** (Andrew Rodland, KC2G) — real-time MUF map.
+- **prop.kc2g.com** (<https://prop.kc2g.com/>, Andrew Rodland, KC2G) — real-time MUF map. The
+  readings behind it come from ionosonde operators around the world, distributed through
+  **GIRO** (Global Ionosphere Radio Observatory, Lowell GIRO Data Center,
+  <https://giro.uml.edu/>) and **INGV** (Istituto Nazionale di Geofisica e Vulcanologia,
+  <http://www.eswua.ingv.it/>). Fetched on the operator's computer; **not** redistributed with
+  the app. None of them endorses Nexus.
 - **WA7BNM Contest Calendar** (<https://www.contestcalendar.com/>, Bruce Horn
   WA7BNM) — the upcoming-contests pane.
 - **Super Check Partial** (<https://www.supercheckpartial.com/>, maintained by W9KKN) — the
@@ -1830,6 +1846,9 @@ operators and communities who provide them:
   operator's yes, the FT8 and FT4 messages their radio decoded and the messages they sent. Nexus contacts
   it only while one of its two settings is on (both off as shipped; the welcome screen's step
   turns them on only on the operator's Continue with its box ticked), never during a contest.
+  The station report card is asked for only when the operator presses for it, also with both
+  settings off. It sends the callsign in the box or, when a band of the card is opened,
+  the card's callsign and that band, and is never asked for during a contest.
   Nexus also asks it for band figures for the Conditions boxes: which bands are open between
   areas, the DXCC entities heard, and where a station may be heard. These are asked for with the
   first two letters of the operator's locator and, for where a station may be heard, the band,
@@ -1860,7 +1879,7 @@ The bundled and linked components combine into the GPLv3 whole:
   redistribution under GPLv3.
 - MPL-2.0 (serialport) is GPL-compatible; its source-disclosure obligations
   apply per-file to that component.
-- The ARRL's TrustedQSL licence (the deleted-DXCC table) is a permissive BSD-style licence.
+- The ARRL's TrustedQSL license (the deleted-DXCC table) is a permissive BSD-style license.
   Its conditions (keep and reproduce the notice and disclaimer, claim no ARRL endorsement,
   use no ARRL trademark in a product's name) are of the kinds GPLv3 section 7 permits, so the
   table combines into the GPLv3 whole; this file reproduces the notice.
@@ -1912,7 +1931,7 @@ see *Redistributed OpenStreetMap data (street maps)* below.
 
 SatNOGS data (**CC BY-SA 4.0**, <https://creativecommons.org/licenses/by-sa/4.0/>,
 © the SatNOGS / Libre Space Foundation community) is redistributed by this
-project in four places. None is compiled into a binary; the licence and its
+project in four places. None is compiled into a binary; the license and its
 attribution travel inside each artifact so that they survive it being copied
 out of this tree. Creative Commons designates GPL-3.0 a **BY-SA Compatible
 License**, so adapted BY-SA 4.0 material may be redistributed under GPLv3 with
@@ -1929,7 +1948,9 @@ is derived from:
   names, statuses and transmitter records, **CC BY-SA 4.0**;
 - the **SatNOGS TLE API** — orbital elements, same terms; and
 - **CelesTrak** (<https://celestrak.org>, Dr. T.S. Kelso) — orbital elements
-  from the `amateur` and `satnogs` GP groups, used under CelesTrak's terms.
+  from the `amateur` and `satnogs` GP groups and the operational status of
+  weather satellites from its satellite catalog (SATCAT, group `weather`), used
+  under CelesTrak's terms.
 
 Because the population and status data are BY-SA, the published catalog is an
 adaptation of BY-SA material and is offered under **CC BY-SA 4.0**. The
@@ -1955,7 +1976,9 @@ Being the same payload, it is an adaptation of the same three sources:
   names, statuses and transmitter records, **CC BY-SA 4.0**;
 - the **SatNOGS TLE API** — orbital elements, same terms; and
 - **CelesTrak** (<https://celestrak.org>, Dr. T.S. Kelso) — orbital elements
-  from the `amateur` and `satnogs` GP groups, used under CelesTrak's terms.
+  from the `amateur` and `satnogs` GP groups and the operational status of
+  weather satellites from its satellite catalog (SATCAT, group `weather`), used
+  under CelesTrak's terms.
 
 Of the four, this is the copy that reaches an operator most directly: every
 installer carries one. It is therefore the clearest case for this section's
@@ -1965,7 +1988,7 @@ by `scripts/gen-tles.mjs`: `"license": "CC-BY-SA-4.0"` plus a `"text"` that
 credits the SatNOGS DB and its contributors, CelesTrak and Dr. T.S. Kelso, and
 the SatNOGS TLE API, and states that the derived catalog is offered under
 CC BY-SA 4.0. That field is present in the committed file and in every
-regeneration of it, so the licence and the credit travel with the data if the
+regeneration of it, so the license and the credit travel with the data if the
 file is ever copied out of the installer. The adapted catalog is offered under
 **CC BY-SA 4.0**, as above.
 
@@ -1975,7 +1998,11 @@ file is ever copied out of the installer. The adapted catalog is offered under
 `satnogs-transmitters.json` and `satnogs-tle.json` are small hand-picked
 excerpts of the SatNOGS DB and TLE APIs (plus a few synthetic records), kept so
 the generator's derivation and sanity gates are tested without touching the
-network. **CC BY-SA 4.0**, as above.
+network. **CC BY-SA 4.0**, as above. `scripts/fixtures/weather-satellites.json`
+is another such excerpt of the SatNOGS DB (**CC BY-SA 4.0**), with a few rows of
+CelesTrak's status list, and
+`scripts/fixtures/tles/celestrak-satcat-weather.json` is an excerpt of
+CelesTrak's status list.
 
 ### 4. SatNOGS Network observations (Doppler validation)
 
@@ -1987,7 +2014,7 @@ OpenStreetMap data (**ODbL 1.0**, <https://opendatacommons.org/licenses/odbl/1-0
 © OpenStreetMap contributors, <https://www.openstreetmap.org/copyright>) is redistributed by
 this project for the optional street map, in the two places below. Neither is part of the
 program: no street-map data is committed to this repository, compiled into a binary or bundled
-in an installer, and Nexus works without it. The licence and the attribution travel inside
+in an installer, and Nexus works without it. The license and the attribution travel inside
 each artifact.
 
 ### 1. The hosted copy
@@ -1997,7 +2024,7 @@ a single PMTiles file) is held at `maps.hamradiotools.io`, unmodified, under a n
 never reused for a different build, and refreshed every three months. It is there so that
 installs do not draw on the publisher's own servers, as the publisher asks. An index file
 beside it names the build, its date and its source, and carries the attribution and the
-licence.
+license.
 
 ### 2. The street-map packs
 
@@ -2008,7 +2035,7 @@ never the shared data folder. A pack is a subset of the hosted copy: Nexus adds 
 never writes other data into it, and never merges its data into the log or any other Nexus data.
 
 - Each pack carries its own notice in its PMTiles metadata: the attribution, `"license":
-  "ODbL-1.0"` with the licence URI, the source build's URL and date, and the area it covers.
+  "ODbL-1.0"` with the license URI, the source build's URL and date, and the area it covers.
 - The folder holds `README-maps.txt`, which states the same terms for the packs beside it.
 - The map shows "© OpenStreetMap", linked to the copyright page above, in a corner whenever the
   street map is on screen. The download sheet and Settings carry the same credit.
@@ -2074,7 +2101,7 @@ Foundation**. SatNOGS Network data is licensed **CC BY-SA 4.0**
 
 Creative Commons designates GPL-3.0 a **BY-SA Compatible License**, so adapted
 BY-SA 4.0 material may be redistributed under GPLv3 with attribution preserved,
-which is what this file does — the licence and attribution also travel inside
+which is what this file does — the license and attribution also travel inside
 the JSON itself, so they survive the file being copied out of this tree. (The
 same rule is applied to the two other redistributed SatNOGS artifacts; see
 *Redistributed SatNOGS material* above.)

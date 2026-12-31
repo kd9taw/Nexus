@@ -110,6 +110,17 @@ pub enum Refusal {
     RadioMic,
     /// Outside the licence: for an audio over, the whole transmit passband (item 5).
     Licence,
+    /// The radio is on one of its memory channels, where it does not say on which frequency it
+    /// transmits (item 5).
+    OnMemory,
+    /// The satellite picked is receive only: nothing is keyed while it is picked.
+    SatReceiveOnly,
+    /// The uplink of the satellite picked is not on the radio: it would transmit on the downlink.
+    SatUplink,
+    /// The operator pressed B, and the radio has not confirmed that it transmits on VFO B (item 5).
+    VfoB,
+    /// The radio has not confirmed VFO A, or the split behind it, that Nexus asked it for (item 5).
+    VfoA,
     /// A key where the licence allows only CW and single-sideband voice (a Novice or a
     /// Technician from 28.3 to 28.5 MHz), whatever the radio's mode (item 5): a program's audio
     /// may be a picture or data, which Nexus cannot tell from voice.
@@ -168,7 +179,26 @@ impl Refusal {
             Refusal::ContextHold => "a band or radio change holds programs' keys",
             Refusal::Connection => "this radio's connection cannot transmit",
             Refusal::RadioMic => "the radio takes its transmit audio from its own microphone",
-            Refusal::Licence => "outside the licence",
+            Refusal::Licence => "outside the license",
+            Refusal::OnMemory => {
+                "the radio is on a memory channel, and Nexus cannot tell which frequency it \
+                 transmits on there: press V/M on the radio"
+            }
+            Refusal::SatReceiveOnly => {
+                "the satellite picked in Nexus is receive only: pick another one there, or let it go"
+            }
+            Refusal::SatUplink => {
+                "the satellite's uplink is not set on the radio, so it would transmit on the wrong \
+                 frequency: Nexus says why and what to do"
+            }
+            Refusal::VfoB => {
+                "B was pressed in Nexus, and the radio has not confirmed that it transmits on \
+                 VFO B: press A in Nexus to transmit on VFO A"
+            }
+            Refusal::VfoA => {
+                "the radio has not confirmed VFO A, or the split, that Nexus asked it for: wait \
+                 until the TX lock in Nexus is off"
+            }
             Refusal::VoiceOnly => {
                 "on 28.3–28.5 MHz a Novice or Technician license allows only CW and \
                  single-sideband voice, so Nexus does not let other programs key the radio there"

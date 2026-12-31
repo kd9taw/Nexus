@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// Path over the day: the selected station's strip and the ten regions' strips. What a cell shows
+// Path over the day: the selected station's strip and the regions' strips. What a cell shows
 // (the route the model favours, its modelled figure, the polar underline, the MUF ceiling), the Kp
 // ribbon's three sources drawn three ways, the hours that scrub the map, the long-path label
 // wherever a long-path figure can show, and the regions in the operator's order.
@@ -103,10 +103,10 @@ describe('the selected station strip', () => {
     expect(container.textContent).toContain('20m 00:00–12:00 UTC · 00:00–12:00 local by the short path')
     expect(container.textContent).toContain('20m 12:00–00:00 UTC · 12:00–00:00 local by the long path')
     expect(container.textContent).toContain('Best: 20m 00:00–12:00 UTC · 00:00–12:00 local by the short path; 20m 12:00–00:00 UTC · 12:00–00:00 local by the long path.')
-    expect(container.querySelector('.route-lp-badge')?.textContent).toBe('modelled, unvalidated for long path')
+    expect(container.querySelector('.route-lp-badge')?.textContent).toBe('modeled, unvalidated for long path')
     expect(c20[20].title).toContain('long path 70%')
-    expect(c20[20].title).toContain('the model favours the long path (likely)')
-    expect(c20[20].title).toContain('modelled')
+    expect(c20[20].title).toContain('the model favors the long path (likely)')
+    expect(c20[20].title).toContain('modeled')
   })
 
   it('names a crossing as the why line does: polar cap from 70°, else auroral zone, "if" only for a forecast storm', () => {
@@ -253,6 +253,12 @@ describe('the region strips', () => {
     expect(container.querySelector('.pd-region')!.getAttribute('aria-expanded')).toBe('true')
   })
 
+  it('shows North America where the sweep has it', async () => {
+    fx.regions = { engine: 'p533', computedUnix: T0, regions: [region('eu', [14]), region('na', [3, 4, 5]), region('ja', [25]), region('vk', [30])] } satisfies PathRegions
+    const { container } = render(<PathRegionsPane needs={[]} scrub={null} />)
+    await waitFor(() => expect(names(container)).toEqual(['Europe', 'North America', 'Japan & East Asia', 'Australia & New Zealand']))
+  })
+
   it('the now column follows the clock within a minute, with no new sweep asked for', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
@@ -307,7 +313,7 @@ describe('the region strips', () => {
     fx.regions = { engine: 'heuristic', engineFallback: true, computedUnix: T0, regions: [region('eu', [14])] }
     const { container } = render(<PathRegionsPane needs={[]} scrub={null} />)
     await waitFor(() => expect(names(container)).toEqual(['Europe']))
-    expect(container.textContent).toContain('modelled: P.533 could not run')
+    expect(container.textContent).toContain('modeled: P.533 could not run')
   })
 
   it('says what the sweep assumes and when a storm correction is on it', async () => {

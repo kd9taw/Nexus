@@ -190,7 +190,7 @@ describe('a confirmed dual receiver gets a Sub strip — and only one', () => {
     mountDual(dual(SUB_9700, true))
     expect(subRows()).toEqual(['RF'])
     expect(subStrip()!.textContent).toContain('Not confirmed for the sub receiver: AF · SQL')
-    expect(document.body.textContent, 'the Sub’s unknowns must not read as the radio lacking them').not.toMatch(/Not on this radio/)
+    expect(document.body.textContent, 'the Sub’s unknowns must not read as the radio lacking them').not.toMatch(/Not (controlled from Nexus )?on this radio/)
   })
 
   it('⛔ a Sub Nexus cannot command gets NO row — the cockpit is the single-receiver golden, byte for byte', () => {
@@ -281,7 +281,7 @@ describe('the Sub as the radio reports it', () => {
       subReadPending: false,
     })
     const strip = subStrip()!
-    expect(strip.querySelector('[data-sub-dial]')?.textContent).toBe('7.1000')
+    expect(strip.querySelector('[data-sub-dial]')?.textContent).toBe('7.10000')
     expect(strip.textContent).toContain('40m')
     expect(strip.textContent).toContain('LSB')
     expect(strip.querySelector('[data-sub-smeter]')?.textContent).toBe('S6')
@@ -357,7 +357,7 @@ describe('the Sub read choice on the SUB row', () => {
     expect(choice()?.value).toBe('off')
     const note = strip.querySelector('[data-sub-read-off]')
     expect(note?.textContent).toContain('reading it is Off')
-    expect(note?.textContent).toContain('Settings ▸ Radio ▸ Rig & CAT')
+    expect(note?.textContent).toContain('Settings ▸ Radio ▸ More radio settings')
     expect(strip.querySelector('[data-sub-dial]')?.getAttribute('title')).toBe('Reading the sub receiver is off.')
     // An IC-7610 read live shows the same, with no Read either way.
     cleanup()
@@ -391,7 +391,7 @@ describe('a Sub read back on a path that cannot command it (the TS-990S on Hamli
       subReadRoute: 'live',
     })
     const strip = subStrip()!
-    expect(strip.querySelector('[data-sub-dial]')?.textContent).toBe('14.2000')
+    expect(strip.querySelector('[data-sub-dial]')?.textContent).toBe('14.20000')
     expect(strip.querySelector('[data-sub-smeter]')?.textContent).toBe('S9+12')
     expect(subRows(), 'no Sub control without a Sub-named write').toEqual([])
     expect(strip.querySelector('[data-sub-read]')).toBeNull()

@@ -92,6 +92,14 @@ export const MOVED_ROWS: readonly MovedRow[] = [
   // ── Settings and the Dashboard ──
   { id: 'tabs', group: 'settings', whatKey: 'frame.moved.tabs.what', fromKey: 'frame.moved.tabs.from', toKey: 'frame.moved.tabs.to', words: settingsWord },
   {
+    id: 'pages',
+    group: 'settings',
+    whatKey: 'frame.moved.pages.what',
+    fromKey: 'frame.moved.pages.from',
+    toKey: 'frame.moved.pages.to',
+    words: () => ({ ...settingsWord(), home: t('settings.tabs.home'), antenna: t('settings.tabs.antenna'), power: t('settings.tabs.power'), uploads: t('settings.tabs.uploads') }),
+  },
+  {
     id: 'digital',
     group: 'settings',
     whatKey: 'frame.moved.digital.what',

@@ -314,7 +314,7 @@ pub(crate) struct BestTimesView {
     engine_fallback: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     power: Option<propagation::AssumedPower>,
-    /// The antenna gain (transmit plus receive, dBi) the answer assumed: the one figure the pane,
+    /// The antenna gain (dBi, counted once) the answer assumed: the one figure the pane,
     /// the card, a pop-out and the hosted page all read, so none of them states it from elsewhere.
     #[serde(skip_serializing_if = "Option::is_none")]
     ant_gain_dbi: Option<f64>,

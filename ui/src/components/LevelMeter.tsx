@@ -29,7 +29,7 @@ export function rxLevelDb(value: number): number {
 
 // Zone thresholds in dB: below ~15 is too quiet (raise RX Gain), ~15–70 decodes
 // fine (aim ~30), above ~70 is too hot (back off gain / rig audio).
-function zone(db: number): 'low' | 'good' | 'hot' {
+export function levelZone(db: number): 'low' | 'good' | 'hot' {
   if (db >= 70) return 'hot'
   if (db >= 15) return 'good'
   return 'low'
@@ -44,7 +44,7 @@ function zone(db: number): 'low' | 'good' | 'hot' {
 export function LevelMeter({ value, label = t('meters.rx.label'), variant = 'compact' }: Props) {
   const db = rxLevelDb(value)
   const pct = Math.round((db / DB_MAX) * 100)
-  const z = zone(db)
+  const z = levelZone(db)
   const dbLabel = `${Math.round(db)} dB`
   return (
     <div

@@ -14,7 +14,7 @@ vi.mock('./api', async (importOriginal) => {
   const auto: Record<string, unknown> = {}
   for (const k of Object.keys(actual)) auto[k] = typeof actual[k] === 'function' ? vi.fn(async () => ({})) : actual[k]
   const { appApiAnswers } = await import('./appCockpits.testkit')
-  return { ...auto, ...appApiAnswers() }
+  return { ...auto, ...appApiAnswers(), getConnectionLog: vi.fn(async () => []) }
 })
 vi.mock('./toast', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),

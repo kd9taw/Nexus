@@ -27,7 +27,7 @@
 //   · a Read button where each read moves the radio's selection (`onRequest`), so the operator
 //     decides when it does;
 //   · the operator's "Read the sub receiver" choice (`receivers.subReadMode`: Off / On request
-//     only / Slowly, operator ruling 2026-12-01), the same setting as Settings ▸ Rig & CAT's,
+//     only / Slowly, operator ruling 2026-12-01), the same setting as Settings ▸ More radio settings',
 //     and with Off a line saying nothing is read and how to turn it on — and no Read;
 //   · the Sub's rows the table offers (`subChainControls`): RF, AF and squelch where the vendor
 //     table credits the Sub with the stage (D7) and the CAT path can name the Sub — each one

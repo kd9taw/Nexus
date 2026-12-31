@@ -609,6 +609,7 @@ fn a_restart_mid_activation_tags_nothing_and_stop_still_goes_back() {
         before.settings.active_station_profile, park,
         "premise: picked"
     );
+    before.journal_mark().wait();
 
     let mut e = Engine::new(ME, "EN52", 0);
     e.apply_restored_settings(before.settings.clone());

@@ -1607,13 +1607,13 @@ fn a_notice_is_not_repeated_within_the_hour_even_after_a_restart() {
     assert!(saved.contains("PM") && !saved.contains("JO"), "{saved}");
 }
 
-/// The default watch list is the fields of the ten DX regions' anchor points, less the operator's
-/// own; the operator's list is theirs.
+/// The default watch list is the fields of the DX regions' anchor points, less the operator's own;
+/// the operator's list is theirs.
 #[test]
-fn the_default_watch_list_is_the_ten_regions_anchor_fields() {
+fn the_default_watch_list_is_the_regions_anchor_fields() {
     let source = include_str!("../../../propagation/src/pathday.rs");
     let table = source
-        .split_once("pub const PATH_REGIONS: [PathRegion; 10] = [")
+        .split_once("pub const PATH_REGIONS: [PathRegion; 11] = [")
         .and_then(|(_, rest)| rest.split_once("\n];"))
         .expect("the regions' table")
         .0;
@@ -1633,7 +1633,7 @@ fn the_default_watch_list_is_the_ten_regions_anchor_fields() {
         })
         .collect();
     assert_eq!(fields, DEFAULT_WATCH);
-    let state = figures(with(|s| s.mygrid = "JO62".into())).state();
+    let state = figures(with(|s| s.mygrid = "JO62".into()).with_north_america(true)).state();
     assert!(state.watch_is_default);
     assert_eq!(state.watch, DEFAULT_WATCH[1..], "less their own");
     let mine = figures(with(|s| s.osn.watch_fields = Some(vec!["AA".into()]))).state();
@@ -1673,8 +1673,9 @@ fn the_surfaces_read_the_agreed_shapes() {
     let mut f = noticing(|_| {});
     assert_eq!(
         serde_json::to_value(f.state()).unwrap(),
-        json!({"gate": "on", "field": "EN", "notices": true, "watch": DEFAULT_WATCH,
-               "watchIsDefault": true})
+        json!({"gate": "on", "field": "EN", "notices": true,
+               "watch": ["JO", "PM", "QF", "RH", "GG", "KI", "FK", "LL", "ML", "GC"],
+               "watchIsDefault": true, "northAmerica": false})
     );
     assert_eq!(
         serde_json::to_value(look(&mut f, Route::Bands, T)).unwrap(),
@@ -1740,8 +1741,12 @@ struct Canned {
     asked: RefCell<Vec<String>>,
 }
 
+/// Its settings are the ones the test gave the figures.
 impl Getter for Canned {
-    fn get(&self, url: &str) -> Result<Reply, String> {
+    fn take_present(&self, _: &Mutex<Figures>) -> bool {
+        true
+    }
+    fn get(&self, _: Leave, url: &str) -> Result<Reply, String> {
         self.asked.borrow_mut().push(url.to_string());
         let route = match url {
             u if u.contains("/v0/bands/now?") => Route::Bands,
@@ -1764,4 +1769,53 @@ fn a_pass_asks_the_server_and_takes_its_answer() {
         ["https://test.example/v0/reach?square=EN&band=20m"]
     );
     assert_eq!(look(&mut lock(&m), Route::Reach, T).phase, Phase::Current);
+}
+
+/// Settings says of the band figures that a callsign the network does not take leaves them alone,
+/// and, on a status line with nothing to report, that they are not counted there. So both are held:
+/// they are asked for under such a callsign, in CW, where no score is, and before anything was
+/// decoded, and none of it reaches the line. If they ever stop, those sentences change
+/// (`osn.settings.status.notAmateur` and `.none`).
+#[test]
+fn a_refused_callsign_or_a_silent_status_line_does_not_stop_them() {
+    for (call, mode, refused) in [
+        ("W9XYZ1", "FT8", true),
+        ("W9XYZ", "CW", false),
+        ("W9XYZ", "FT8", false),
+    ] {
+        let mut s = station();
+        s.mycall = call.into();
+        let mut o = crate::osn::Osn::new("1.2.3");
+        o.configure(crate::osn::Context {
+            switches: s.osn_switches(false),
+            call: s.mycall.clone(),
+            grid: s.mygrid.clone(),
+            band: Some("20m".into()),
+            mode: mode.into(),
+            ..Default::default()
+        });
+        assert_eq!(o.stopped_for().is_some(), refused, "{call} {mode}");
+        assert_eq!(o.status_line().is_empty(), !refused, "{call} {mode}");
+        assert!(o.score_request(T).is_none(), "{call} {mode}: no score");
+
+        let m = Mutex::new(figures(Context::from_settings(&s, false)));
+        for route in ROUTES {
+            look(&mut lock(&m), route, T);
+        }
+        let getter = Canned::default();
+        for now in [T, T + 1, T + 2] {
+            pass(&m, &getter, "", || now);
+        }
+        let mut asked = getter.asked.into_inner();
+        asked.sort();
+        assert_eq!(
+            asked,
+            [
+                "/v0/bands/now?field=EN",
+                "/v0/dxcc/next?field=EN",
+                "/v0/reach?square=EN&band=20m"
+            ],
+            "{call} {mode}"
+        );
+    }
 }

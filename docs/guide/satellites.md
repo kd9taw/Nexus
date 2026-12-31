@@ -8,11 +8,11 @@ have a rotator — can auto-track a bird across the sky through a pass.
 Satellites ships enabled — the wizard turns everything on — and the
 getting-started and 6m/VHF goal profiles both keep it. If you have trimmed
 sections, switch it back on in
-[Settings ▸ App ▸ Features](settings-reference.md#features). It needs
-your grid set in [Settings ▸ Station](settings-reference.md#station) to compute
+[Settings ▸ Nexus itself ▸ Features](settings-reference.md#features). It needs
+your grid set in [Settings ▸ You](settings-reference.md#you) to compute
 passes.
 
-![The pass box for FO-29: the bird's line reading JAS-2 (FO-29), NORAD 24278, ALIVE, then a sky dome with the pass arc drawn from AOS 10° N to LOS 210° SW and a 60° elevation ring, beside a ground-track globe with the bird labelled. Under them a rise/set line, then the pass timeline reading AOS 14:09 UTC, TCA 14:16 UTC max 57°, LOS 14:24 UTC with "next pass in 9 min", and a GRID ×2 badge naming DN70 and DM68.](../img/manual/satellites-pass-column.webp)
+![The pass box for FO-29: the bird's line reading JAS-2 (FO-29), NORAD 24278, ALIVE, then a sky dome with the pass arc drawn from AOS 10° N to LOS 210° SW and a 60° elevation ring, beside a ground-track globe with the bird labeled. Under them a rise/set line, then the pass timeline reading AOS 14:09 UTC, TCA 14:16 UTC max 57°, LOS 14:24 UTC with "next pass in 9 min", and a GRID ×2 badge naming DN70 and DM68.](../img/manual/satellites-pass-column.webp)
 
 *The pass box in Nexus 1.26.1 — FO-29 open, nothing armed yet. Fixture passes: nothing here was
 computed from current orbital elements.*
@@ -38,6 +38,12 @@ driving — the bird, which rig is bound, the readiness gates (pass, rotor,
 transponder, Doppler, elements), the ■ that stops the track and the ✕ that closes
 the bird. While a track runs, the head of the planning column names it too, with
 its own ■ stop.
+
+**Stop TX** is at the right end of the row under the top bar, and at the top right
+of the Satellites window when you pop it out. It ends what your station is
+transmitting, at once, as `Esc` does in both. It is not the ■ stop: that one ends
+the track, meaning the rotator and the Doppler correction, and does not unkey a
+transmission.
 
 **On the left, the planning column.** *Next* and *Best 24 h* lead with the two
 soonest workable passes and the two best ones, each with a ▶ Work this pass. Under
@@ -127,7 +133,17 @@ Picking a row is what hands the dial to the pass.*
 Working a linear bird means chasing a station across the transponder, so turn
 the VFO and Nexus follows: it takes your new dial as your position in the
 passband and moves your uplink to match (mirrored, if the transponder inverts).
-Doppler keeps correcting around wherever you put yourself.
+Doppler keeps correcting around wherever you put yourself. While Nexus
+steers the uplink, VFO B's digits and **SPLIT**'s **−** and **+** do not move it, and say so.
+
+**SPLIT** itself still works. Turn it off and Nexus locks transmit, because your radio would transmit
+on the satellite's downlink. Turn it off while you hold PTT and your over normally goes on, on the
+uplink, until you let go; transmit locks after it. From Nexus Remote or a second computer such an over
+can end at once. Turn it on again and Nexus sets the uplink as it
+is now, for where you are tuned in the passband. "No uplink, no transmit" below says what else opens
+the lock. Tuning the dial in Nexus rather than at the radio also turns the split off: press **SPLIT**,
+or wait a few seconds for the next correction, which sets the uplink again. Tune in Nexus while
+you hold PTT and your over ends at once: let go, and press again when the lock is gone.
 
 A radio that cannot receive the bird is never steered. When it is the station's
 only radio (an HF rig and a 70 cm bird, say), the pick says the radio doesn't
@@ -137,11 +153,74 @@ Doppler leaves the HF rig alone for the whole pass and works it on the radio tha
 covers the bird. A radio whose coverage Nexus has not read yet is treated as able
 to receive the bird.
 
+**Pick another bird during a pass and you work that one.** Its downlink, mode and uplink replace
+the old bird's, by a click on its transponder or by **Work this pass**. Only the transponder you are
+already working keeps, to the end of the pass, the frequencies the pass began with.
+
+**No uplink, no transmit.** While a satellite is picked and the radio is on its downlink, or near it,
+Nexus transmits only once the radio has taken the uplink. Whatever took the uplink off the radio
+(it was refused, you turned SPLIT off, or you tuned by hand), transmit
+locks and says so: your next over would go out on the wrong frequency, usually the satellite's own
+downlink. You go on hearing the bird, and Doppler follows it. "Near" is about 24 kHz on 2 m and 32 kHz
+on 70 cm, on top of the transponder's passband.
+
+To open transmit again:
+
+- **Turn SPLIT on.** With a satellite picked, SPLIT is its uplink, corrected for Doppler as it is now.
+  The next Doppler step asks for the uplink too. Doppler only runs while the pass is up.
+- **Let the bird go** (**None — leave the dial to me**), or tune away from it.
+- **Turn Doppler correction off**, or set **VFO mapping** to "Downlink only": the uplink is yours then.
+
+The end of the pass opens it as well. If the radio **refused** the uplink, **SPLIT** on only tries it
+again, and the words on the screen name the other ways out. A radio that takes no split command at all
+stays locked after them, until it confirms that its split is off: the CAT status says so. An uplink
+outside your license does not lock transmit. Nexus never asks the radio for it, says so, and leaves you
+on the dial: your next over goes out there, usually on the satellite's downlink, if your license
+covers that frequency.
+
+If you switch split off on the radio itself, Nexus notices within a few seconds on radios that report
+it over CAT. It does not look while you transmit: an over or a CW message that is already on the air
+goes on to its end, on the downlink. An IC-910 does not report it, and nor do radios worked through OmniRig or TCI. There, turn SPLIT off
+in Nexus instead.
+
+**Setting the uplink on the radio yourself?** On an IC-9700 or IC-9100 in its satellite mode Nexus
+asks the radio and leaves transmit open. An IC-910, or an IC-905 through Hamlib, cannot be asked,
+and an FT-991, TS-2000 or FT-847 cannot carry the VFO mapping "Main = downlink, Sub = uplink": set
+**VFO mapping** to "Downlink only". Nexus then drives only the receive side, and transmit stays
+open. There is one VFO mapping for the whole station, so this also stops Nexus setting the uplink on
+your other radios until you change it back.
+
+**Changing to another radio and back during a pass** sets the bird's uplink again, and transmit
+opens once the radio has taken it, normally within a second.
+
+**Pick a bird while you transmit and it waits.** Nexus sends the radio nothing of the new bird
+until you stop: your over goes on where it is, and the **Radio** line reads *waits until you stop
+transmitting*. When the key goes up, the downlink, the mode and the uplink go out together, ahead of
+your next key. After a CW message, and after an over keyed by VOX, that is one second later, because
+the radio holds its own transmitter on a little longer; a radio set to a longer hang time that does
+not report it over CAT is not waited for. If the radio turns out not to cover the new bird, a notice
+says so.
+
+Until then Doppler keeps correcting the bird you are working, unless you press **Work this pass** on
+the new one. Nexus follows one pass at a time, so from there the old bird's Doppler stops for the
+rest of your over. The last pick wins. A change of mode, or opening the SSTV, JS8 or APRS screen,
+does not cancel it. **None — leave the dial to me** does, and it also lets go of the bird you are
+working, at once: there is no way to cancel only the one that waits. To stay with the bird you are
+working, pick its transponder again. If the radio stops answering while a bird waits, or Nexus
+stands still for more than 5 seconds, the waiting bird is dropped and a notice says so. A radio that
+always reports it is transmitting keeps the bird waiting for as long as it says so.
+
+Nexus can only wait for a key it can see: its own, and
+the radio's microphone or key where the radio reports over CAT that it is transmitting. On a radio
+that does not report it (one keyed through an RTS or DTR line that Nexus does not drive, for
+example), and for about a second after you press the microphone, a pick still goes out at once, so
+pick between overs there.
+
 ![The Frequencies and Transponder box during a pass. Frequencies: a Doppler block naming Mode V/U Linear Transponder, INVERTING, with downlink 435.85650 MHz −6.90 kHz and uplink 145.94240 MHz +2.30 kHz, and a Passband block reading "inverting — tune up, transmit down" over two bars on a ±50 kHz scale with the downlink and uplink markers. Transponder: the chooser with the linear transponder picked, and two notes under it.](../img/manual/satellites-doppler-passband.webp)
 
 *The passband readout in Nexus 1.26.1 on a **simulated** FO-29 pass. **DOPPLER** prints each
 leg's corrected dial and its shift. **PASSBAND** draws where you are sitting inside the
-transponder — downlink marker above, uplink below, on a ±50 kHz scale from the passband centre
+transponder — downlink marker above, uplink below, on a ±50 kHz scale from the passband center
 — and says in words which way an inverting transponder moves. The transponder chooser beside it
 is the pick the readout follows. The pass, the shifts and the marker positions are fixture
 values: no elements were propagated and no radio was tuned.*
@@ -229,7 +308,7 @@ fewer thing between the Doppler readout and the sky dome in this column.
 
 **It tags a satellite contact for you.** This is worth being plain about,
 because it decides whether a contact can ever earn satellite credit. LoTW
-recognises a satellite QSO by two ADIF fields:
+recognizes a satellite QSO by two ADIF fields:
 
 - `PROP_MODE=SAT` — the propagation mode.
 - `SAT_NAME` — the satellite, spelled the way LoTW spells it (`AO-7`, not
@@ -239,7 +318,7 @@ recognises a satellite QSO by two ADIF fields:
 Log a QSO while a transponder is held — or after the bird sets, until you
 pick another transponder or restart Nexus — **and the record's frequency sits in that bird's downlink passband**
 — half the passband width either side
-of centre, plus 20 kHz for residual Doppler and FM fine-tuning — and the
+of center, plus 20 kHz for residual Doppler and FM fine-tuning — and the
 record gets `PROP_MODE=SAT` plus the LoTW-spelled designator (`SO-50`, parsed
 out of the catalog name `SAUDISAT 1C (SO-50)`). Always as a pair, because TQSL
 refuses a half-tag in either direction and one lone field wedges the whole
@@ -257,7 +336,7 @@ Phone cockpit with the transponder held gets the same pair.
 **The ISS is tagged as `ARISS`**, the name LoTW lists it under. Its catalog name
 (`ISS (ZARYA)`) carries no designator, so Nexus carries LoTW's spelling for it as a
 known fact rather than deriving one. A bird whose name LoTW does not list is still
-logged untagged — a `SAT_NAME` LoTW does not recognise gets the whole record
+logged untagged — a `SAT_NAME` LoTW does not recognize gets the whole record
 rejected at signing.
 
 The note under the log strip says the same, and the Awards screen's **Sat VUCC**
@@ -272,7 +351,30 @@ card notes the tagging too:
 This heading used to read "one thing this strip does not do yet", and the list
 under it is now empty. All three entries closed: satellite tagging and the mode
 fold on data tiers on 2026-08-10 — on a digital section the strip records your
-tier's own mode, `FT4` on an FT4 pass, never `SSB` — and Field Day below.
+tier's own mode, `FT4` on an FT4 pass, never `SSB`, except that once you work a
+linear bird from this screen it says SSB (FT8 and FT4 log their own contacts) —
+and Field Day below.
+
+**The strip keeps the bird's mode when the pass is over**, and a call you have
+typed keeps the mode it was typed on. If Nexus does not tune the radio for the
+bird (Doppler correction is off, or you work it on another radio), the strip
+starts on SSB after RTTY, PSK, JTTY or CW: use **Log a contact from another
+radio** to log another mode.
+
+**A contact you made on the CW, RTTY, PSK or JTTY screen is logged in that mode.**
+Pick the bird, open the screen, work the station and come back here: the strip
+says the screen's mode with report 599, during the pass and after it, as **Log
+QSO** in the Logbook does. Pick the next bird, or tune away in Nexus, and that is
+over. It is over too if you open an operating screen after the pass: log the
+contact first.
+
+**The next contact by voice is SSB or FM again.** Nexus knows it from the
+radio's own PTT: press the microphone here, on the Satellites screen, before you
+type the call. **Lock on** after you worked another band in between starts on SSB
+or FM too, so log the older contact first. If your radio does not report its PTT
+to Nexus, the strip stays on the mode of the CW, RTTY, PSK or JTTY screen you
+opened after you picked the bird: open Phone for a voice contact, or set the mode
+under **Log a contact from another radio**.
 
 **Your satellite grids land where they belong.** A tagged pass contact counts
 toward the **Satellite VUCC** totals on the Awards screen and the satellite
@@ -289,7 +391,7 @@ while a session is running.
 The band is the one thing it does differently, and it is what the old caveat
 here was about. Everywhere else in Nexus the FD log stamps each contact with the
 band the radio is on *at the moment you type it*, so a 70 cm pass written up
-afterwards went into the contest log — and out to N1MM or N3FJP — on whatever
+afterward went into the contest log — and out to N1MM or N3FJP — on whatever
 band you had since moved to. Here the band, the frequency and the satellite tag
 come from the transponder you were holding. **You can work the pass with both hands on the rotator and log when the bird has set.**
 If you had no transponder
@@ -313,7 +415,7 @@ limits a single-channel FM satellite to one completed QSO, so the mode drops out
 of the dupe check for SO-50, AO-91, the TEVELs and the packet digipeaters. A
 *linear* transponder is not limited that way and Nexus does not pretend
 otherwise — RS-44 on SSB and again on CW is two contacts. Nexus tells the two
-apart from the satellite catalogue's own record of each transponder, not from a
+apart from the satellite catalog's own record of each transponder, not from a
 guess about its passband.
 
 **The 100-point satellite bonus is on the checklist.** ARRL pays it for
@@ -325,9 +427,9 @@ birds you work: ARRL pays nothing extra for contacting different satellites.
 **If you ran 0.24.0 through 0.27.x, check your log.** In those versions a
 contact logged while a transponder was held picked up `PROP_MODE=SAT` and a
 `SAT_NAME` taken from the *catalog* name of the bird — "SAUDISAT 1C (SO-50)",
-not "SO-50". LoTW does not recognise those, and the hold is only handed back
+not "SO-50". LoTW does not recognize those, and the hold is only handed back
 when the pass ends (a transponder picked without arming a pass is never handed
-back at all), so ordinary contacts made afterwards were tagged too. Nexus no
+back at all), so ordinary contacts made afterward were tagged too. Nexus no
 longer writes any of it.
 
 Existing records are left exactly as they are. Nexus will not rewrite contacts
@@ -364,7 +466,7 @@ saving the form.
 If a CSN S.A.T. tracker runs the radio, its logged contacts can land in the Nexus log by
 themselves. **S.A.T. satellite tracker:** on the S.A.T., set **QSO LOG TYPE** to **Log4OM** or **HRD**, **QSO LOG IP** to this computer's address, and the port to **2239**; in Nexus, turn on **Accept from devices on my network**. Each contact keeps the satellite, propagation mode and uplink and
 downlink frequencies the S.A.T. sends. Anything on your network that can send to the port can log contacts, and they go on to your logging services under your call: the allowed address narrows who may send, but it is not a password, so turn this on only on a network you trust. See [Accept contacts other programs
-log](settings-reference.md#transmit-limits--sharing). *(The fields the S.A.T. sends have not yet
+log](settings-reference.md#contacts-other-programs-log). *(The fields the S.A.T. sends have not yet
 been checked against a real capture.)*
 
 ### Pin the radio a pass uses
@@ -417,7 +519,7 @@ handed to you, so the antenna stays where you left it.
   the predictions can't run.
 - The bird list is **not everything in orbit** — it is the amateur population:
   satellites with an amateur transmitter on record. It runs to a few hundred
-  birds and the number moves with the catalogue, so read it off the header
+  birds and the number moves with the catalog, so read it off the header
   line rather than from here. That line — "372 birds · 1 past 14 d · 39 sit
   out past 30 d" on the day these screenshots were taken — counts every bird
   with a readable element epoch, then how many of those are drifting and how
@@ -429,6 +531,28 @@ handed to you, so the antenna stays where you left it.
   (elevation is followed through the pass; an azimuth-only rotator is detected
   automatically and driven in azimuth alone); test it with the Dummy model
   before you trust it on real hardware.
+- **The tone of an FM bird goes to the receive VFO on most radios.** With the
+  uplink on VFO B or the Sub, set the bird's CTCSS tone there by hand; the CAT
+  line says so and names the tone. On an **FT-991** Nexus copies VFO A, with
+  the tone in it, to VFO B at each FM bird you pick, which overwrites what VFO
+  B held. That has not been confirmed on a real radio yet, so check the tone
+  on VFO B before you transmit. Have the radio on a VFO, not on a memory
+  channel: there nothing is copied, and the CAT line tells you to set the tone
+  by hand. When the radio leaves Nexus's question unanswered, transmit waits
+  about two and a half seconds. If it never answers, you can wait for most of
+  ten seconds at every new FM bird. Then the CAT line tells you to set the tone
+  by hand. (Right after a voice memory that line may go on saying that the
+  radio is keyed by something else.) A PTT you hold meanwhile never goes out
+  with the last bird's tone: it is dropped, transmit goes off and the screen
+  says why. Set the tone on VFO B, turn TX on and press again; that press goes
+  out with the tone VFO B has then. Otherwise a PTT you hold goes out within
+  ten seconds of the press, or is dropped in the same way. An FT-991 keyed by
+  RTS or DTR on its CAT port is not copied either: set the tone by hand there
+  too.
+- **An over that a lock cuts needs a new press.** If transmit locks while you
+  are on the air (the uplink is lost, for instance), the over ends. When the
+  lock opens, a PTT or Tune you still hold does not key again: let go and press
+  again.
 
 ### Where does the bird list come from, and what does a bird's status mean?
 
@@ -440,25 +564,53 @@ ITU amateur-satellite allocation (the band test is what keeps SO-50, whose
 transmitters are all filed as "Unknown"). Orbital elements for those birds are
 then assembled from three sources, freshest epoch winning: CelesTrak's
 `amateur` group, CelesTrak's `satnogs` group, and the SatNOGS element service.
-That last one matters — it is the only source for a bird still catalogued
+That last one matters — it is the only source for a bird still cataloged
 under a placeholder number, and for birds CelesTrak has no elements for at all.
 
 The list is rebuilt every six hours by the project's mirror, so **a bird going on or offline reaches you within six hours of SatNOGS recording it**
 — no app
 update needed.
 
+#### Weather satellites that send pictures (receive only)
+
+The list also has the weather satellites that send pictures on 137 MHz, marked
+**receive only**. They come in by a rule, not by a list of names: SatNOGS has a
+working picture transmitter (LRPT or APT) for the satellite between 137 and
+138 MHz, and CelesTrak lists the satellite as operational. In December 2026 that
+is Meteor-M2 3 and Meteor-M2 4. When the data changes, the list follows, so one
+that stops leaves the list, also when you had starred it.
+
+- **You get their passes, track and Doppler on receive**, as for any bird: open
+  one and pick a downlink under **Transponder**. A radio that cannot tune
+  137 MHz is not sent there, and Nexus says so.
+- **There is nothing on them to transmit to, so Nexus does not transmit while
+  one is picked**: no PTT, Tune or ATU, no message in any mode, and no key from
+  another program that shares the radio. That holds wherever you tune, for as
+  long as it is picked, and the reason is shown where you press. To transmit
+  again, pick another satellite, or let it go with **None — leave the dial to
+  me**. It is also let go when the pass you work ends, and when Nexus restarts.
+  Picked during an over, it waits until the over ends.
+- **Picking one sets no uplink**, no SPLIT and no tone, and takes off the uplink
+  of the bird you had before.
+- **Nexus does not decode the pictures.** That takes a receiver and a program
+  made for them.
+- **They stay out of your way.** They are never offered as the next pass, in
+  **Other birds overhead** or in the pass lists, and Nexus never stars one for
+  you. Star one yourself, and its passes are in your schedule and can carry an
+  alarm.
+
 #### Four separate facts, and none of them is "you can work it"
 
 A bird's row can carry up to four different claims, and they answer different
 questions. Read them apart:
 
-1. **Orbital status** — what the catalogue says about the object itself. The
+1. **Orbital status** — what the catalog says about the object itself. The
    chip beside a bird's name is that word.
 2. **Elements** — whether Nexus has orbital elements for it, and how old they
    are. No elements means no position, no pass, no Doppler.
 3. **A predicted pass** — geometry, computed from those elements. It says the
    object will be above your horizon. It says nothing about what is aboard.
-4. **A transponder** — whether the catalogue lists a working amateur
+4. **A transponder** — whether the catalog lists a working amateur
    transmitter, and on what frequencies. This is the only one of the four that
    bears on whether there is anything to work.
 
@@ -470,12 +622,12 @@ listed for this bird (SatNOGS DB)" is the answer that matters.
 
 #### What the status chip says
 
-Nexus does not invent a status. It prints what the catalogue reported, and it
+Nexus does not invent a status. It prints what the catalog reported, and it
 knows four of SatNOGS's own words:
 
 - **alive** — in orbit. A bird that is alive *and* has a working amateur
   transmitter gets **no chip at all**: nothing to flag.
-- **silent** — alive in orbit, but the catalogue lists no working amateur
+- **silent** — alive in orbit, but the catalog lists no working amateur
   transmitter any more. The pass geometry would still be real; there is
   nothing to work on it.
 - **dead** — reported silent.
@@ -483,12 +635,12 @@ knows four of SatNOGS's own words:
   favorite that stops working has a row that says why, then dropped.
 - **pre-launch** — on record but not yet deployed. Nothing to work yet.
 
-**Anything else the catalogue sends is printed as it arrived**, in the amber
+**Anything else the catalog sends is printed as it arrived**, in the amber
 "we cannot judge this" style, with the tooltip "SatNOGS reports this bird's
 status as …". That is honest rather than tidy, and it is what you will
 usually see: in 1.10.3 the mirror is serving `in orbit`, which is not one of
-the four words above, so **every** bird in the catalogue is chipped `IN ORBIT`.
-Read that chip as "the catalogue said something Nexus does not recognise" —
+the four words above, so **every** bird in the catalog is chipped `IN ORBIT`.
+Read that chip as "the catalog said something Nexus does not recognize" —
 **it is not a report that the bird works.** Two more chips are Nexus's own,
 about its data rather than the bird: **no elements** and **stale elements**.
 
@@ -511,7 +663,7 @@ plainly when it can't:
   hammers the sources. If the mirror itself is unreachable for a day, Nexus
   falls back to fetching CelesTrak's amateur group directly — a shorter list
   of 97, with every other bird keeping its row marked "no elements" until the
-  mirror is back. The Satellites section and Settings ▸ Orbital elements show
+  mirror is back. The Satellites section and Settings ▸ Satellites ▸ Orbital elements show
   the age, fetch time and source. **Update now** forces a refresh; **Import from file**
   loads a downloaded TLE/keps file — the path for offline shacks
   and brand-new launches no source carries yet.

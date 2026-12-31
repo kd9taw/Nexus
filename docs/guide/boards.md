@@ -133,10 +133,16 @@ Drag one:
   narrowest each can usefully be. Hold **Shift** to move the whole line instead.
 - A corner moves two edges at once.
 - Edges snap to lines that are already on the board. Widths are counted in 24 units across the
-  board, and heights in twelfths of the room a list shares with its neighbour.
+  board, and heights in twelfths of the room a list shares with its neighbor.
 - While you drag, a badge on the handle reads both sides of the edge, by name.
 - A strip is as tall as what is in it, so its top and bottom handles are hollow and say
-  **Fixed height**.
+  **Fixed height**. The **Callsign card** on the FT screen is the exception: drag the handle on its
+  lower edge (its upper one where the card is the last panel of its column) and it stays that tall
+  for every station, so the list under it never moves when you pick another. It goes from 60 % to
+  200 % of its usual height, and it is never more than half the window. At its usual height the
+  date, band and mode of your last contact with the station, straight under the name and call, are
+  in view; set much lower, you may have to scroll to them. The one-line card over the Call Roster
+  on a laptop-sized window keeps its one line.
 
 ![The left edge of Band Activity being dragged in Arrange: a badge on the handle reads Band Activity 13 · Call Roster 11.](../img/manual/boards-resize.webp)
 *Dragging the edge between Call Roster and Band Activity. The badge says what letting go would
@@ -148,7 +154,8 @@ area above the strip is.
 ### A panel's buttons: ⚙, ⋯ and ✕
 
 - **⚙**, where a panel has one, holds that panel's own options. Band Activity offers **Form: full**
-  and **Form: compact**, for example.
+  and **Form: compact**, the **Text size** of its decodes and **Bold**, for example. On the FT
+  screen the **Callsign card** offers **Close up when nobody is picked**, off as it comes (below).
 - **⋯** lists everything a drag can do, for the keyboard, a high zoom or an unsteady hand:
   **Move…** (pick the panel up and choose a place with the arrow keys), **Swap with ▸** (the
   other panels, by name), **Size…** and **Remove**.
@@ -156,6 +163,16 @@ area above the strip is.
 
 ![The ⋯ menu of Band Activity in Arrange: Move with the hint Enter, Swap with opened to a list of Call Roster, Callsign card and Rx Frequency, Size, and Remove with the hint Del.](../img/manual/boards-panel-menu.webp)
 *A panel's ⋯ menu, with **Swap with** open.*
+
+**The Callsign card can make room.** With **Close up when nobody is picked** on, the FT screen's
+Callsign card goes when no station is picked and no contact is running, and the lists beside or
+under it get its room. It comes back, as tall as you set it, when you pick a station or a contact
+starts. It never comes or goes under your mouse, because a double-click calls the station it lands
+on: it waits until the mouse has been still for half a second and your last click is a second old,
+and while the mouse is on a list that the card would move, it waits until you move the mouse away.
+So after one click in the list under or over the card, move the mouse off that list to see the card. As a
+tab it always stays. To have it stay put again, open **Edit this board…**, where the card is always
+drawn, and turn the switch off.
 
 **Size…** opens a small dialog with **−** and **+** for the width and the height, a box to type
 the width in, the size in units and percent, and the narrowest and widest the panel can be on
@@ -216,7 +233,7 @@ On a **board of your own**, panels also move and resize without entering Arrange
 
 - Carry a panel by its title bar. The same box follows the pointer and says what the drop will
   do. Only the empty part of a title bar carries a panel, never a button in it, and only once the
-  pointer has travelled a few pixels.
+  pointer has traveled a few pixels.
 - Point at a panel and thin handles appear in the gaps beside it. Drag one to resize.
 
 Each change shows one line with **Undo**.
@@ -224,7 +241,7 @@ Each change shows one line with **Undo**.
 ![A board of the operator's own outside Arrange: Rx Frequency carried by its title bar over the lower part of the Call Roster, where a box reads Below Call Roster.](../img/manual/boards-carry.webp)
 *Carrying Rx Frequency on a board of the operator's own, outside Arrange.*
 
-This is off in four cases:
+This is off in three cases:
 
 - **On a factory board.** A factory board changes only in Arrange, where your first change makes
   your own copy.
@@ -232,9 +249,6 @@ This is off in four cases:
   Arrange, so that Stop TX never moves under your hand.
 - **While transmitting, while TX is on, or while a contest holds the boards.** A drag under way
   ends the moment any of them begins. With TX on, a line says **TX is on: panels move when you turn TX off**.
-- **While a panel with nothing to show has given its room away.** An empty Callsign card, for
-  example, hands its place to its neighbours until there is a callsign to show; while it does,
-  use Arrange.
 
 **Boards ▾ ▸ Lock layout** turns it off for that screen in this window, for a board you do not
 want to nudge by accident. The entry shows a tick while it is on. Arrange still works.
@@ -242,7 +256,7 @@ want to nudge by accident. The entry shows a tick while it is on. Arrange still 
 ## Showing and hiding panels
 
 **⊞ Panels** lists the panels the screen's board can show, each with a tick box. Untick one and
-it leaves the screen, and its neighbours take the room; tick it to bring it back. The **✕** in a
+it leaves the screen, and its neighbors take the room; tick it to bring it back. The **✕** in a
 panel's own title bar does the same as unticking it.
 
 ![The Panels menu open on the FT screen's Roster board: tick boxes for Dashboard rail, Waterfall, RF scope, Call Roster, Band Activity, Rx Frequency, Needed on this band, Stations, Callsign card, Stats, Recent contacts, TX Meters with the note readings appear on transmit, and TX Meters large; then Undo last change and Reset layout.](../img/manual/boards-panels-menu.webp)

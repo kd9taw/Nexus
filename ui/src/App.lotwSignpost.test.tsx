@@ -7,6 +7,7 @@
 // group when the button names it.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, cleanup, waitFor, fireEvent, screen } from '@testing-library/react'
+import { findPageRow } from './components/settingsPages.testkit'
 import type { AppSnapshot } from './types'
 import defaultSettings from './components/__fixtures__/defaultSettings.json'
 import { EN } from './i18n'
@@ -176,7 +177,7 @@ describe("the Logbook's Set up LoTW, as App wires it", () => {
     })
     expect(button.textContent).toBe(EN['logbook.lotw.setup'])
     fireEvent.click(button)
-    const tab = await screen.findByRole('tab', { name: EN['settings.tabs.services'] })
+    const tab = await findPageRow(EN['settings.tabs.uploads'])
     expect(tab.getAttribute('aria-selected')).toBe('true')
     await waitFor(() => expect(document.getElementById('settings-confirmations--lotw'), 'the LoTW group rendered').not.toBeNull())
     await waitFor(() => expect(scrolledTo).toContain('settings-confirmations--lotw'))

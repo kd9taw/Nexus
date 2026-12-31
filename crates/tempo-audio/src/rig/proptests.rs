@@ -127,7 +127,8 @@ proptest! {
     fn prop_rigctld_short_replies_round_trip(
         db in -80i32..=100,
         on: bool,
-        mode in "[A-Z]{2,8}",
+        // No radio's mode is called RPRT: a line that starts so is rigctld's report, which the reader skips.
+        mode in "[A-Z]{2,8}".prop_filter("a report line", |m| !m.starts_with("RPRT")),
         passband in 1u32..=u32::MAX,
         rprt in prop::option::of(-20i32..=0),
     ) {

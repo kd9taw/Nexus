@@ -316,6 +316,7 @@ export function LastContacts({
  */
 export function ContestLargeEntry({
   snap,
+  onEntryCall,
   fieldDay,
   fdActive,
   fdRuleset,
@@ -331,6 +332,8 @@ export function ContestLargeEntry({
   entryOnly = false,
 }: {
   snap: AppSnapshot
+  /** The call in the entry, for the maps (LogEntry `onEntryCall`). */
+  onEntryCall?: (call: string) => void
   fieldDay: FieldDayStatus
   fdActive: boolean
   fdRuleset: FdRulesetDto | null
@@ -425,6 +428,7 @@ export function ContestLargeEntry({
             fdMode={m.fdMode}
             fdSubmode={m.fdSubmode}
             sharedEntry={sharedEntry}
+            onEntryCall={onEntryCall}
             // The QSY wipe, if the operator turned it on, as on the cockpits' strips — never while a
             // satellite pass is up or its transponder held (the dial follows Doppler). While the
             // logger window is open the two windows show ONE shared line, and only the logger
@@ -516,7 +520,11 @@ export function ContestLogger({
     () =>
       pollSingleFlight('contest logger satellite', 2_000, (owns) =>
         getSatTransponder()
-          .then((h) => owns() && setSatellite(h?.name ?? null))
+          // A bird picked during an over waits for its end: this over is on the one before.
+          .then(
+            (h) =>
+              owns() && setSatellite((h?.binding?.waits ? h.working : h?.name) ?? null),
+          )
           .catch(() => {}),
       ),
     [],

@@ -290,7 +290,7 @@ pub fn level(confirmed: usize) -> (Option<usize>, Option<usize>) {
     (reached, next)
 }
 
-/// ⭐ **The Needed board's opt-in US county chip** (Settings ▸ Spots & Alerts, off as it ships).
+/// ⭐ **The Needed board's opt-in US county chip** (Settings ▸ Spots and alerts, off as it ships).
 /// With it on, a row whose station is in a county the log has not WORKED (`worked`, indices into
 /// [`counties`], from the award fold) names that county ([`crate::NeedAlert::county_need`]).
 ///

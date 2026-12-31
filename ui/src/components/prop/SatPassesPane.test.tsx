@@ -23,7 +23,7 @@ const api = vi.hoisted(() => ({
 }))
 vi.mock('../../api', () => api)
 
-import { SatPassesPane } from './SatPassesPane'
+import { SatPassesPane, satPassesLine } from './SatPassesPane'
 import { setSatFavOnly, toggleSatChasing } from '../../features/satChase'
 
 const NOW = Math.floor(Date.now() / 1000)
@@ -64,6 +64,25 @@ describe('SatPassesPane ★/All filter', () => {
     render(<SatPassesPane />)
     expect(await screen.findByText('RS-44')).toBeTruthy()
     expect(screen.getByText('AO-7')).toBeTruthy()
+  })
+
+  it('a weather satellite, receive only, is not the next pass until it is a ★', async () => {
+    const withMeteor = {
+      ...view,
+      birds: [{ name: 'METEOR-M2 4', norad: 59051, receiveOnly: true }],
+      passes: [pass('METEOR-M2 4', 59051, 60), ...view.passes],
+    } as unknown as SatView
+    api.getSatellites.mockResolvedValue(withMeteor)
+    setSatFavOnly(false)
+    render(<SatPassesPane />)
+    expect(await screen.findByText('RS-44')).toBeTruthy()
+    expect(screen.queryByText('METEOR-M2 4')).toBeNull()
+    expect(satPassesLine(withMeteor)).toMatch(/RS-44/)
+    cleanup()
+    toggleSatChasing('METEOR-M2 4', 59051)
+    render(<SatPassesPane />)
+    expect(await screen.findByText('METEOR-M2 4')).toBeTruthy()
+    expect(satPassesLine(withMeteor)).toMatch(/METEOR-M2 4/)
   })
 
   it('with stars set, filters to the chased birds only', async () => {

@@ -63,7 +63,7 @@ WSJT-X muscle memory works unchanged inside a UI built this decade.
   as their **actual APRS symbol** rather than identical dots: cars, trucks, bicycles and people,
   weather stations, digipeaters and iGates, campsites, balloons, boats and aircraft, with vehicles
   under way pointing their heading and an operator's overlay character (the `I` on a full iGate, the
-  `R` on a receive-only one, a digipeater's hop count) drawn on top. Colour says what a station *is*,
+  `R` on a receive-only one, a digipeater's hop count) drawn on top. Color says what a station *is*,
   and the ring around it says how it reached you: solid for your own RF, doubled when you heard it
   both ways, dashed and dimmed for internet-only. **Click any station** for a detail card with what
   the symbol means in words, per-source ages kept separate ("your receiver decoded this 4 min ago;
@@ -87,7 +87,7 @@ WSJT-X muscle memory works unchanged inside a UI built this decade.
   callsigns that come through from anywhere, and read-only access that needs no passcode. It doubles
   as a diagnostic: internet stations arriving while your RF chip stays silent tells you the fault is
   in the radio chain rather than the app. You can also run a **receive-only iGate** and contribute
-  what your own antenna hears to the global map. Nexus honours every rule the network asks of an
+  what your own antenna hears to the global map. Nexus honors every rule the network asks of an
   iGate (never re-gates an internet packet, respects `NOGATE` and `RFONLY`, suppresses duplicates,
   caps its own upload rate) and **never gates the other way**, because that direction means a radio
   keying up unattended.
@@ -141,8 +141,8 @@ WSJT-X muscle memory works unchanged inside a UI built this decade.
   ask "how many real 2 m openings this month, and did I catch them?"
 - **🛰️ Satellites and DXpeditions.** Pass schedules, polar plots, Doppler, favorites, true 3-D
   orbits at real altitude with footprint rings, and **rotor auto-track through a pass**. A
-  DXpedition month calendar where each operation is a single coloured bar across the days it is on
-  the air, carrying its announced bands low-first, with the modelled best band and time for each,
+  DXpedition month calendar where each operation is a single colored bar across the days it is on
+  the air, carrying its announced bands low-first, with the modeled best band and time for each,
   wake-me alarms, and one click through to the team's own page (or the callsign's QRZ page when
   there isn't one).
 - **🏞️ POTA, SOTA and Field Day.** Live activator spots with **NEW PARK** and **BAND OPEN** badges
@@ -150,7 +150,7 @@ WSJT-X muscle memory works unchanged inside a UI built this decade.
   (per-mode points, dupes per band *per mode*, legal power tiers, live bonus checklist), a
   worked-sections board for all 85 sections, submittable Cabrillo 3.0, and every contact pushed in
   real time to the club's **N3FJP** master log over its official TCP API and broadcast as native
-  **N1MM+** `<contactinfo>` datagrams. The event log is journalled, so a mid-event crash comes back
+  **N1MM+** `<contactinfo>` datagrams. The event log is journaled, so a mid-event crash comes back
   with your log intact.
 - **♿ Accessibility that is always on.** Screen-reader support for JAWS and NVDA with no
   "accessibility mode" to enable and nothing changed for sighted users: the QSO sequencer is
@@ -160,7 +160,7 @@ WSJT-X muscle memory works unchanged inside a UI built this decade.
   per-cycle decode tick are there for operating by ear.
 - **🔌 Zero-config setup, with a real transmit lockout.** Plug in the radio and click **Detect my
   radio**: Nexus reads the USB descriptors, matches the rig model, pairs the audio CODEC, and links
-  the one driver you need if it's missing. Digirig and RIGblaster interfaces are recognised by name.
+  the one driver you need if it's missing. Digirig and RIGblaster interfaces are recognized by name.
   Hamlib ships inside every installer. A goal-driven first-run wizard shapes the app to you, and your
   declared license class becomes a real Part 97 transmit lockout, a software guard in **every** TX
   path. Launching Nexus opens the rig **read-only** and commands nothing until you act, so a radio
@@ -210,7 +210,7 @@ rig's real panadapter, and seven more modes without launching anything else.
 
 **The DX chaser.** ATNO / new-band / new-mode / new-zone ranking across **all** bands
 simultaneously rather than just the one you're tuned to, DXpedition tracking with workable-now
-cards and modelled windows, cluster split comments ("UP 2") parsed and applied to the rig at click
+cards and modeled windows, cluster split comments ("UP 2") parsed and applied to the rig at click
 time, Pounce on the skimmer feed, Honor Roll math, and confirmation diagnostics that explain
 exactly why a QSO isn't credited yet, with a one-click fix where one exists.
 
@@ -254,7 +254,7 @@ spot goes to and which one an APRS tune goes to.
 
 | Integration | What it does |
 |---|---|
-| **WSJT-X UDP protocol** | Full outbound Decode / Status / QsoLogged / Heartbeat + inbound HaltTx, Clear, Replay, Location, Highlight — JTAlert and GridTracker see a WSJT-X. Off until you switch on **WSJT-X UDP API** in Settings ▸ Services ▸ Integrations & Feeds |
+| **WSJT-X UDP protocol** | Full outbound Decode / Status / QsoLogged / Heartbeat + inbound HaltTx, Clear, Replay, Location, Highlight — JTAlert and GridTracker see a WSJT-X. Off until you switch on **WSJT-X UDP API** in Settings ▸ Other programs ▸ WSJT-X and programs that speak its UDP |
 | **CAT broker** | Nexus serves a rigctld-compatible TCP port so WSJT-X, N1MM+, and loggers share the radio through it |
 | **Companion mode** | Ride an upstream WSJT-X / JTDX / MSHV decode stream over UDP instead of owning the rig |
 | **N1MM+** | Native `<contactinfo>` UDP broadcast. **Broadcast every QSO** sends each logged contact, event or not, from every mode. Point a map app such as GridTracker at the address and contacts plot as you log them. Off until you switch it on |
@@ -308,7 +308,7 @@ step at a time, and your first contact.
 > Run anyway*. Verify the download against the `SHA-256` published on the
 > [release page](https://github.com/kd9taw/Nexus/releases/latest).
 >
-> On a slower Raspberry Pi, **Settings ▸ FT8 / FT4 ▸ Decode depth ▸ Fast** keeps FT8/FT4 decoding in real time.
+> On a slower Raspberry Pi, **Settings ▸ FT8 and FT4 ▸ Decode depth ▸ Fast** keeps FT8/FT4 decoding in real time.
 
 ## Status — the honest version
 
@@ -334,7 +334,7 @@ still says what a thing does *not* do, and so does every entry in the changelog.
   2026-07-26), and their **sensitivity figures are still simulation numbers**. On-air
   decode-rate-vs-SNR is the open gate and the single most useful contribution you can make.
 - **CW and Phone cockpits** are casual and ragchew grade by design: macros, voice keyer, panadapter,
-  live decoder, WinKeyer support, full logging. In a contest picked on the Contesting tab (CQ WW
+  live decoder, WinKeyer support, full logging. In a contest picked on the Contests tab (CQ WW
   RTTY among them) the log strip takes that contest's exchange and flags dupes, and the contest log
   exports to Cabrillo. Neither cockpit runs a contest for you.
 - **Windows, macOS, Linux and Raspberry Pi** builds ship together every release.
@@ -342,9 +342,9 @@ still says what a thing does *not* do, and so does every entry in the changelog.
   Field Day and NA VHF Contest messages), the **Fox role** (running a
   DXpedition end), **transmit-side iGating** (deliberately never, since it means a radio keying up
   unattended), and programming DMR / D-STAR / Fusion repeaters (they are listed with badges so you
-  know they're there). Shared RepeaterBook access for every user, with no token to set up, is
-  pending RepeaterBook's approval; until then Repeaters uses the open hearham.com directory by default
-  and your own RepeaterBook token if you add one.
+  know they're there). Repeaters uses the open hearham.com directory by default. A personal token from
+  your RepeaterBook account's API Apps page, once RepeaterBook lists Nexus there, also brings in
+  repeaters from RepeaterBook.com around a place in the US; Nexus's request to be listed is still open.
 
 ## Architecture
 
@@ -440,7 +440,7 @@ Nexus is **free software under the [GNU GPL v3](COPYING)** (GPL-3.0-only).
   JTDX callsign database `ALLCALL7.TXT` it uses to filter false decodes. JTDX's SWL mode, which
   the port left out, is carried over from JTDX 2.2.159 itself. Nexus's **JTDX-style FT4
   decoder** is JTDX 2.2.159's FT4 decoder, vendored at `libtempo/vendor/wsjtx/lib/ft4jtdx/`.
-  WSJT-X's standard decoders stay one setting away (Settings ▸ FT8 / FT4 ▸ Decoder). See
+  WSJT-X's standard decoders stay one setting away (Settings ▸ FT8 and FT4 ▸ Decoder). See
   **[NOTICE](NOTICE)**.
 - **[qracodes](https://github.com/IV3NWV/qracodes)** — **Nico Palermo IV3NWV** / Microtelecom Srl
   (© 2016, GPL-3.0-or-later). The Q-ary Repeat-Accumulate LDPC codec that **Q65** decodes with,
@@ -513,7 +513,7 @@ Nexus is **free software under the [GNU GPL v3](COPYING)** (GPL-3.0-only).
 - **[AD1C Country Files](https://www.country-files.com/)** (MIT) — **Jim Reisert AD1C**. `cty.dat`
   maps callsigns to DXCC entities and CQ/ITU zones for the awards, the map and the Needed board
   (see **[NOTICE](NOTICE)**).
-- **[IOTA](https://www.iota-world.org/)** — **RSGB and IOTA Ltd**. Data of the IOTA programme: the
+- **[IOTA](https://www.iota-world.org/)** — **RSGB and IOTA Ltd**. Data of the IOTA program: the
   island-group list ships in the installer with IOTA Ltd's permission, and the islands list is used
   with written permission from IOTA Ltd and the RSGB (neither is in this repository). They name the
   group beside an IOTA reference and list a group's islands for you to pick from when you log; Nexus
@@ -529,7 +529,7 @@ Nexus is **free software under the [GNU GPL v3](COPYING)** (GPL-3.0-only).
   statically through the [`opus`](https://github.com/SpaceManiac/opus-rs) (MIT/Apache-2.0) and
   [`opusic-sys`](https://github.com/DoumanAsh/opusic-sys) (BSD-3-Clause) crates and used
   unmodified. Opus is an IETF standard (RFC 6716) available under royalty-free patent
-  licences; libopus's neural extensions are not enabled (see **[NOTICE](NOTICE)** for the full
+  licenses; libopus's neural extensions are not enabled (see **[NOTICE](NOTICE)** for the full
   attribution and why).
 - **[str0m](https://github.com/algesten/str0m)** (MIT OR Apache-2.0) — **Martin Algesten** and
   contributors. The Remote stream's WebRTC transport, with DTLS on the pure-Rust
@@ -553,7 +553,7 @@ Nexus is **free software under the [GNU GPL v3](COPYING)** (GPL-3.0-only).
 - **AD1C's `cty.csv`** (MIT) — **Jim Reisert AD1C** ([country-files.com](https://www.country-files.com/)).
   From the same release as `cty.dat`, it gives each country-file entity its DXCC number, so the
   awards count a contact by the entity its log or LoTW records (see **[NOTICE](NOTICE)**).
-- **[TrustedQSL](https://www.arrl.org/tqsl-download)** (the ARRL's BSD-style licence) — the **ARRL**.
+- **[TrustedQSL](https://www.arrl.org/tqsl-download)** (the ARRL's BSD-style license) — the **ARRL**.
   The list of the 62 deleted DXCC entities is transcribed from TrustedQSL's configuration data
   (see **[NOTICE](NOTICE)**).
 - **[Hamlib](https://hamlib.github.io/)** — `rigctld` for CAT control, bundled on every platform

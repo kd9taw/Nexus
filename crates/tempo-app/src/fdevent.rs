@@ -4,7 +4,7 @@
 //! The HOST holds a [`ClubLog`]: every position's rows merged idempotently by
 //! `(position id, seq)`, an append-only NDJSON event journal (one merged row
 //! per line, written per merge and fsynced once the Engine lock is released
-//! ([`ClubJournal::sync`]) — no whole-file clobber window, unlike the ADIF
+//! ([`crate::club_journal`]) — no whole-file clobber window, unlike the ADIF
 //! journal's rewrite), the club dupe index, sections, the multiplier values
 //! worked, per-position stats and the scored total. **The club log is always
 //! reconstructible as the union of the position journals** — the invariant
@@ -58,11 +58,11 @@
 //!
 //! Pure logic, no sockets — unit-testable. Engine wiring: `Engine::fd_club_*`.
 
+use crate::club_journal::{self, ClubJournal};
 use ring::digest::{digest, SHA256};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::io::Write;
-use std::path::PathBuf;
+use std::path::Path;
 use tempo_core::contest::{
     carrier, CabrilloEntrant, ContestSession, DupeRule, ExchangeSpec, FieldKind, FieldValue,
 };
@@ -183,7 +183,7 @@ pub fn contest_name(event_id: &str) -> String {
     if let Some(def) = tempo_core::fd_rules::custom_def(event_id.trim()) {
         return def.name;
     }
-    tempo_core::fd_rules::ruleset_by_id(event_id, tempo_core::fd_rules::CURRENT_RULES_YEAR)
+    tempo_core::fd_rules::ruleset_now(event_id)
         .map_or_else(|| shown_id(event_id), |rs| rs.contest_id.to_string())
 }
 
@@ -193,7 +193,7 @@ pub fn contest_name(event_id: &str) -> String {
 /// (one off the network, or a row with no meta) is named as [`contest_name`] names it.
 pub fn picker_name(event_id: &str) -> String {
     let id = canonical_contest(event_id);
-    tempo_core::fd_rules::ruleset_by_id(&id, tempo_core::fd_rules::CURRENT_RULES_YEAR)
+    tempo_core::fd_rules::ruleset_now(&id)
         .filter(|rs| !rs.custom && !rs.meta.name.is_empty())
         .map_or_else(|| contest_name(&id), |rs| rs.meta.name.to_string())
 }
@@ -206,8 +206,8 @@ pub fn picker_name(event_id: &str) -> String {
 pub fn contest_mismatch(club: &str, mine: &str) -> String {
     format!(
         "this club is running {club}, and this Nexus is logging {mine}. Pick {club} as the \
-         contest on the Contesting tab in Settings, then rejoin. Contacts you log meanwhile \
-         stay in your own log.",
+         contest on the Contests page in Settings (the Contesting tab in Nexus 1.26 and older), \
+         then rejoin. Contacts you log meanwhile stay in your own log.",
         club = picker_name(club),
         mine = picker_name(mine),
     )
@@ -235,8 +235,8 @@ pub fn role_mismatch(contest: &str, club: &str, mine: &str) -> String {
     format!(
         "this club sends the {club_side} {contest} exchange ({club_sends}), and this Nexus is \
          set up to send the {my_side} one ({my_sends}). Set State or province and County under \
-         Your station data on the Contesting tab in Settings to the club's, then turn Contest \
-         mode off and on again: this Nexus rejoins by itself. Contacts you log meanwhile stay \
+         Your station data on the Contests page in Settings (the Contesting tab in Nexus 1.26 \
+         and older) to the club's, then turn Contest mode off and on again: this Nexus rejoins by itself. Contacts you log meanwhile stay \
          in your own log."
     )
 }
@@ -249,8 +249,8 @@ pub fn call_mismatch(contest: &str, club: &str, mine: &str) -> String {
     format!(
         "this club is on the air as {club} and this Nexus as {mine}, and in {contest} every \
          position of a club entry sends the club's call. Set Callsign on the air under Who's \
-         who at this event on the Contesting tab in Settings to {club}, then turn Contest \
-         mode off and on again: this Nexus rejoins by itself. Contacts you log meanwhile stay \
+         who at this event on the Contests page in Settings (the Contesting tab in Nexus 1.26 \
+         and older) to {club}, then turn Contest mode off and on again: this Nexus rejoins by itself. Contacts you log meanwhile stay \
          in your own log."
     )
 }
@@ -262,8 +262,8 @@ pub fn call_mismatch(contest: &str, club: &str, mine: &str) -> String {
 pub const NOT_A_CALL_SIGN: &str = "this Nexus joined with a Callsign on the air that is not a \
      call sign (3 to 15 letters, digits and /, with at least one letter and one digit), and the \
      club writes every contact under the call it was made on. Set Callsign on the air under \
-     Who's who at this event on the Contesting tab in Settings, then turn Contest mode off and \
-     on again: this Nexus rejoins by itself. Contacts you log meanwhile stay in your own log.";
+     Who's who at this event on the Contests page in Settings (the Contesting tab in Nexus 1.26 \
+     and older), then turn Contest mode off and on again: this Nexus rejoins by itself. Contacts you log meanwhile stay in your own log.";
 
 /// ⭐ **The sentence for a JOIN under a position another laptop holds** ([`ClubLog::key_refusal`]):
 /// the host took that position from the laptop that first joined this event as it, or the one
@@ -307,6 +307,14 @@ pub const NO_POSITION_KEY: &str =
     "this Nexus did not send a club key, which every Nexus makes for \
      itself and the host tells club positions apart by. Restart Nexus on this laptop: it makes \
      one and rejoins by itself. Contacts you log meanwhile stay in your own log.";
+
+/// ⭐ **The sentence for a connection of the club this host ran before** ([`ClubLog::held`]): hosting
+/// stopped and started again, perhaps with another event or contest, and this connection had not
+/// ended yet. Its laptop shows it until it has joined again, which it does by itself, whatever
+/// Nexus it runs.
+pub const HOST_STARTED_AGAIN: &str = "the club's host stopped and started hosting again, so this \
+     link to it has ended. This Nexus joins again by itself. Its contacts stay in its own log, and \
+     the ones the club does not have go up when it is in.";
 
 /// ⭐ **The sentence for a JOIN under a position id no Nexus makes** ([`club_position_id`]). It
 /// does not repeat the id, which came off the network. Only a settings file edited by hand
@@ -787,7 +795,9 @@ pub struct ClubPosition {
     /// what lets the host's board say a position missed its heartbeats. `0` until this run hears
     /// it (a position replayed from the journal after a restart). [`ClubLog::link`] reads it.
     pub heard_unix: u64,
-    /// High-water acked seq (what `welcome` reports back on a rejoin).
+    /// ⭐ **How far this position is told its contacts are in** (what `welcome` reports back on a
+    /// rejoin): it sends none up to here again, so none the host lacks may stand below it
+    /// ([`ClubLog::count_in`]).
     pub acked: u64,
     /// The position's clock minus this host's, in ms, as its last measured report said;
     /// `None` until one does (a Nexus older than the measurement never will). The host's
@@ -970,78 +980,6 @@ pub struct ClubLogEntry<'a> {
     pub dupe: bool,
 }
 
-/// ⭐ **The host's club journal, held so it can be fsynced OFF the Engine lock.**
-///
-/// The club log appends each merged row and note under the Engine lock (the write reaches the
-/// operating system, not yet the disk). An fsync waits on the disk, and the radio loop takes
-/// the Engine lock every tick, so the sync is made by whoever changed the club, after it
-/// released the lock: the bridge, before it acks the row to the laptop that sent it, and the
-/// host's own buttons. A note made anywhere else (a change of the hosted call or class) reaches
-/// the disk with the next sync, which syncs the whole file.
-#[derive(Clone, Debug)]
-pub struct ClubJournal {
-    file: std::sync::Arc<std::fs::File>,
-    /// Read only by the folder sync (unix) and the test seam, so a Windows build that is not a
-    /// test has no reader and leaves the field out rather than warn it is never read.
-    #[cfg(any(unix, test))]
-    path: PathBuf,
-    /// The folder is synced once, after the first sync, so the journal's own entry in it
-    /// survives a power cut when the file was new.
-    folder_synced: std::sync::Arc<std::sync::atomic::AtomicBool>,
-}
-
-impl ClubJournal {
-    /// fsync the journal — every line appended before this call — and, the first time, its
-    /// folder (unix only: Windows has no folder handle to sync). A failure is reported, as a
-    /// position journal's is, and the line stays written for the operating system to flush.
-    pub fn sync(&self) {
-        tempo_core::logbook::io_fence::off_engine_lock("a sync of the club journal");
-        if let Err(e) = self.file.sync_data() {
-            eprintln!("tempo: club journal sync failed: {e}");
-        }
-        if !self
-            .folder_synced
-            .swap(true, std::sync::atomic::Ordering::Relaxed)
-        {
-            #[cfg(unix)]
-            if let Some(dir) = self.path.parent() {
-                if let Ok(d) = std::fs::File::open(dir) {
-                    let _ = d.sync_all();
-                }
-            }
-        }
-        #[cfg(test)]
-        club_journal_seam::record(&self.path);
-    }
-}
-
-/// The test seam for [`ClubJournal::sync`]: every journal path synced, so a test sees the
-/// sync happen on the path it drove. Global to the test binary; a test reads its own path.
-#[cfg(test)]
-pub(crate) mod club_journal_seam {
-    use std::path::{Path, PathBuf};
-    use std::sync::Mutex;
-
-    static SYNCED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
-
-    pub(crate) fn record(path: &Path) {
-        SYNCED
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .push(path.to_path_buf());
-    }
-
-    /// How many syncs of the journal at `path` were made.
-    pub(crate) fn count(path: &Path) -> usize {
-        SYNCED
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .iter()
-            .filter(|p| p.as_path() == path)
-            .count()
-    }
-}
-
 /// ⭐ **A line of the host's journal that is not a merged row**, tagged by its kind
 /// (`{"pin":{…}}`). An older Nexus's replay reads none as a row (a row's `posid`, `seq` and
 /// `call` are required) and skips it, as it skips a torn line; this build reads each before
@@ -1132,6 +1070,9 @@ pub struct ClubLog {
     /// refusals name: whether a position may be served is a question about the
     /// CONTEST, and the refusal has to say which.
     pub contest_id: String,
+    /// The year of the rules this club runs, from the ruleset it was started with: a club begun
+    /// keeps its set to the end ([`tempo_core::fd_rules::ruleset_at`]).
+    pub rules_year: u16,
     /// The operator-facing event name (beacon + welcome).
     pub event_name: String,
     rows: Vec<MergedRow>,
@@ -1175,7 +1116,7 @@ pub struct ClubLog {
     /// honestly reads 0 until fresh merges arrive.
     arrivals: VecDeque<(u64, String, u64)>,
     /// The append-only event journal. `None` = not journaling (tests).
-    journal: Option<ClubJournal>,
+    journal: Option<club_journal::Writer>,
     /// Laptops this host turned away, by the position id their JOIN named and the hash of its
     /// club key (empty for none): two laptops can name one position
     /// ([`note_refused`](Self::note_refused)).
@@ -1185,9 +1126,12 @@ pub struct ClubLog {
     /// the laptop the host's operator gave it to since ([`give`](Self::give)). Journaled, so a
     /// restarted host still holds every pin it made.
     pins: HashMap<String, String>,
-    /// How often each position was given to another laptop, which is each served JOIN's hold
-    /// on it ([`hold`](Self::hold)): a give makes every earlier hold stale.
+    /// How often each position was given to another laptop, which is part of each served JOIN's
+    /// hold on it ([`hold`](Self::hold)): a give makes every earlier hold stale.
     gives: HashMap<String, u64>,
+    /// ⭐ How many starts of hosting this run of Nexus made before this club's, the other part of
+    /// every hold: a JOIN the club before served holds nothing here.
+    pub(crate) starts_before: u64,
     /// ⭐ The connections open now, by link ([`open_link`](Self::open_link)): the position each
     /// one's JOIN was served as, and that JOIN's hold. In memory only: a restarted host has none.
     links: HashMap<u64, (String, u64)>,
@@ -1258,6 +1202,7 @@ impl ClubLog {
             event,
             event_id: event.code().to_string(),
             contest_id: event.contest_id().to_string(),
+            rules_year: tempo_core::fd_rules::CURRENT_RULES_YEAR,
             event_name: event_name.to_string(),
             ..Default::default()
         }
@@ -1269,11 +1214,15 @@ impl ClubLog {
     /// question, asked before this is called.
     pub fn for_ruleset(rs: &'static FdRuleset, event_name: &str) -> Self {
         if is_field_day_id(rs.event) {
-            return Self::new(FdEvent::from_code(rs.event), event_name);
+            return ClubLog {
+                rules_year: rs.rules_year,
+                ..Self::new(FdEvent::from_code(rs.event), event_name)
+            };
         }
         ClubLog {
             event_id: rs.event.to_string(),
             contest_id: rs.contest_id.to_string(),
+            rules_year: rs.rules_year,
             event_name: event_name.to_string(),
             ..Default::default()
         }
@@ -1287,7 +1236,7 @@ impl ClubLog {
     pub fn replayed(rs: &'static FdRuleset, rows: &[MergedRow]) -> Self {
         let mut club = Self::for_ruleset(rs, "");
         for row in rows {
-            club.merge_row(row.clone(), 0);
+            club.merge_row(row.clone(), 0, false);
         }
         club
     }
@@ -1296,13 +1245,8 @@ impl ClubLog {
     /// name a contest `FdEvent` has no arm for. The fallback only keeps a default-built
     /// log answering; [`for_ruleset`](Self::for_ruleset) took the id from the table.
     pub fn ruleset(&self) -> &'static FdRuleset {
-        tempo_core::fd_rules::ruleset_by_id(
-            &self.event_id,
-            tempo_core::fd_rules::CURRENT_RULES_YEAR,
-        )
-        .unwrap_or_else(|| {
-            tempo_core::fd_rules::ruleset(self.event, tempo_core::fd_rules::CURRENT_RULES_YEAR)
-        })
+        tempo_core::fd_rules::ruleset_by_id(&self.event_id, self.rules_year)
+            .unwrap_or_else(|| tempo_core::fd_rules::ruleset(self.event, self.rules_year))
     }
 
     /// The Field Day event this club RUNS, or `None` for any other contest.
@@ -1495,15 +1439,23 @@ impl ClubLog {
         self.rebuild_index();
     }
 
-    /// A served JOIN's hold on position `posid` (`tempo_net::fdsync::JoinAccept::hold`): how
-    /// often the host gave it to another laptop before that JOIN.
+    /// A served JOIN's hold on position `posid` (`tempo_net::fdsync::JoinAccept::hold`): which
+    /// start of hosting served it (the upper half), and how often the host gave the position to
+    /// another laptop before that JOIN (the lower).
     pub fn hold(&self, posid: &str) -> u64 {
-        self.gives.get(posid).copied().unwrap_or(0)
+        (self.starts_before << 32) | self.gives.get(posid).copied().unwrap_or(0)
     }
 
     /// Does a JOIN served with `hold` still hold `posid`? `Err` with [`POSITION_HELD`] once the
     /// host has given the position to another laptop ([`give`](Self::give)).
+    ///
+    /// ⛔ And `Err` with [`HOST_STARTED_AGAIN`] for a JOIN the club before this one served: its
+    /// connection ends up to a quarter of a second after that club did, or much later when its
+    /// laptop reads nothing, and what it sends belongs to that club, perhaps of another contest.
     pub fn held(&self, posid: &str, hold: u64) -> Result<(), String> {
+        if hold >> 32 != self.starts_before {
+            return Err(HOST_STARTED_AGAIN.to_string());
+        }
         if self.is_removed(posid) {
             return Err(POSITION_REMOVED.to_string());
         }
@@ -1855,15 +1807,15 @@ impl ClubLog {
     /// every contact and note of it, the call and class the club was hosted under among them. A
     /// running lasts until the next one's day begins, so a host relaunched from then starts that
     /// running's club empty, under its own call and class.
-    pub fn attach_journal(&mut self, path: &PathBuf) -> std::io::Result<()> {
+    pub fn attach_journal(&mut self, path: &Path) -> std::io::Result<()> {
         self.attach_journal_at(path, now_unix())
     }
 
     /// [`Self::attach_journal`] at `now_unix`, so a test can stand on a contest's own day.
-    pub fn attach_journal_at(&mut self, path: &PathBuf, now_unix: u64) -> std::io::Result<()> {
+    pub fn attach_journal_at(&mut self, path: &Path, now_unix: u64) -> std::io::Result<()> {
         let rs = self.ruleset();
         let running = rs.running_of(now_unix);
-        self.replay_journal(path, |at| rs.running_of(at) == running)
+        self.replay_journal(path, |at| rs.holds(at, running))
     }
 
     /// Every row and note of the journal from `oldest_unix` on, whatever its running: a test's
@@ -1886,100 +1838,88 @@ impl ClubLog {
     /// its running's rows whatever their age and numbers on from them, and so does the host's
     /// replay ([`Self::attach_journal`]): inside a running the watermark cannot outlive them, and
     /// the running keeps an earlier event's out.
-    pub fn attach_journal_since(
-        &mut self,
-        path: &PathBuf,
-        oldest_unix: u64,
-    ) -> std::io::Result<()> {
+    pub fn attach_journal_since(&mut self, path: &Path, oldest_unix: u64) -> std::io::Result<()> {
         self.replay_journal(path, |at| at >= oldest_unix)
     }
 
     /// The replay itself: every row and note of the journal at `path` that `keep` takes by its
     /// time, in journal order, then the journal opened for appending.
-    fn replay_journal(
-        &mut self,
-        path: &PathBuf,
-        keep: impl Fn(u64) -> bool,
-    ) -> std::io::Result<()> {
+    fn replay_journal(&mut self, path: &Path, keep: impl Fn(u64) -> bool) -> std::io::Result<()> {
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        if let Ok(text) = std::fs::read_to_string(path) {
-            for line in text.lines() {
-                if let Ok(note) = serde_json::from_str::<JournalNote>(line) {
-                    match note {
-                        // A pin from a previous event pins nothing in this one, and the first
-                        // pin of a position wins, as it does live.
-                        JournalNote::Pin { pos, key_hash, at } if keep(at) => {
-                            self.pins.entry(pos).or_insert(key_hash);
-                        }
-                        JournalNote::Pin { .. } => {}
-                        // A previous event's are as stale as its rows; a contact a later row
-                        // merged under the same id is in the club's log after all.
-                        JournalNote::KeptOut(k) if keep(k.at) => {
-                            self.list_kept_out(k);
-                        }
-                        JournalNote::KeptOut(_) => {}
-                        // In journal order: the rows above it under that position were the
-                        // laptop it was given away from, and leave the club's log as they did.
-                        JournalNote::Give { pos, key_hash, at } if keep(at) => {
-                            self.hand_over(&pos, &key_hash);
-                        }
-                        JournalNote::Give { .. } => {}
-                        // In journal order, as they were made; a previous event's are as stale
-                        // as its rows, and must not keep this event's same seq out.
-                        JournalNote::TakeBack { pos, seq, at } if keep(at) => {
-                            self.take_back(&pos, seq, at);
-                        }
-                        JournalNote::PutBack { pos, seq, at } if keep(at) => {
-                            self.put_back(&pos, seq, at);
-                        }
-                        JournalNote::TakeBack { .. } | JournalNote::PutBack { .. } => {}
-                        // In journal order, as the host's operator pressed them; a previous
-                        // event's keeps nobody out of this one.
-                        JournalNote::Remove { pos, at } if keep(at) => {
-                            self.removed.insert(pos, at);
-                        }
-                        JournalNote::AllowBack { pos, at } if keep(at) => {
-                            self.removed.remove(&pos);
-                        }
-                        JournalNote::Remove { .. } | JournalNote::AllowBack { .. } => {}
-                        // In journal order, the latest standing; a previous event's names no
-                        // call this one is written under.
-                        JournalNote::Hosted { call, class, at } if keep(at) => {
-                            self.hosted = Hosted { call, class };
-                        }
-                        JournalNote::Hosted { .. } => {}
+        // Not taken for an empty one: the club would start without its contacts, and those of a
+        // laptop that has gone home would not come again.
+        let text = club_journal::read(path).map_err(|e| {
+            std::io::Error::new(
+                e.kind(),
+                format!("the club's journal could not be read ({e})"),
+            )
+        })?;
+        for line in text.lines() {
+            if let Ok(note) = serde_json::from_str::<JournalNote>(line) {
+                match note {
+                    // A pin from a previous event pins nothing in this one, and the first
+                    // pin of a position wins, as it does live.
+                    JournalNote::Pin { pos, key_hash, at } if keep(at) => {
+                        self.pins.entry(pos).or_insert(key_hash);
                     }
+                    JournalNote::Pin { .. } => {}
+                    // A previous event's are as stale as its rows; a contact a later row
+                    // merged under the same id is in the club's log after all.
+                    JournalNote::KeptOut(k) if keep(k.at) => {
+                        self.list_kept_out(k);
+                    }
+                    JournalNote::KeptOut(_) => {}
+                    // In journal order: the rows above it under that position were the
+                    // laptop it was given away from, and leave the club's log as they did.
+                    JournalNote::Give { pos, key_hash, at } if keep(at) => {
+                        self.hand_over(&pos, &key_hash);
+                    }
+                    JournalNote::Give { .. } => {}
+                    // In journal order, as they were made; a previous event's are as stale
+                    // as its rows, and must not keep this event's same seq out.
+                    JournalNote::TakeBack { pos, seq, at } if keep(at) => {
+                        self.take_back(&pos, seq, at);
+                    }
+                    JournalNote::PutBack { pos, seq, at } if keep(at) => {
+                        self.put_back(&pos, seq, at);
+                    }
+                    JournalNote::TakeBack { .. } | JournalNote::PutBack { .. } => {}
+                    // In journal order, as the host's operator pressed them; a previous
+                    // event's keeps nobody out of this one.
+                    JournalNote::Remove { pos, at } if keep(at) => {
+                        self.removed.insert(pos, at);
+                    }
+                    JournalNote::AllowBack { pos, at } if keep(at) => {
+                        self.removed.remove(&pos);
+                    }
+                    JournalNote::Remove { .. } | JournalNote::AllowBack { .. } => {}
+                    // In journal order, the latest standing; a previous event's names no
+                    // call this one is written under.
+                    JournalNote::Hosted { call, class, at } if keep(at) => {
+                        self.hosted = Hosted { call, class };
+                    }
+                    JournalNote::Hosted { .. } => {}
+                }
+                continue;
+            }
+            // Tolerant per line: one torn tail line (power loss mid-append)
+            // must not poison the rest of the journal.
+            if let Ok(row) = serde_json::from_str::<MergedRow>(line) {
+                // A row from a previous event carries a stale watermark; taking it
+                // makes this event's contacts look like duplicates.
+                //
+                // A row with NO timestamp (0) is kept. It cannot be aged, and silently
+                // dropping a contact we merely cannot date is the same class of mistake
+                // this cutoff exists to fix — an undateable row is a row somebody worked.
+                if row.when_unix != 0 && !keep(row.when_unix) {
                     continue;
                 }
-                // Tolerant per line: one torn tail line (power loss mid-append)
-                // must not poison the rest of the journal.
-                if let Ok(row) = serde_json::from_str::<MergedRow>(line) {
-                    // A row from a previous event carries a stale watermark; taking it
-                    // makes this event's contacts look like duplicates.
-                    //
-                    // A row with NO timestamp (0) is kept. It cannot be aged, and silently
-                    // dropping a contact we merely cannot date is the same class of mistake
-                    // this cutoff exists to fix — an undateable row is a row somebody worked.
-                    if row.when_unix != 0 && !keep(row.when_unix) {
-                        continue;
-                    }
-                    self.merge_row(row, 0);
-                }
+                self.merge_row(row, 0, false);
             }
         }
-        self.journal = Some(ClubJournal {
-            file: std::sync::Arc::new(
-                std::fs::OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open(path)?,
-            ),
-            #[cfg(any(unix, test))]
-            path: path.clone(),
-            folder_synced: std::sync::Arc::default(),
-        });
+        self.journal = Some(club_journal::Writer::open(path)?);
         Ok(())
     }
 
@@ -2001,6 +1941,11 @@ impl ClubLog {
     /// connection JOINED as: the socket loop refuses a row naming any other
     /// (`tempo_net::fdsync::ANOTHER_POSITIONS_ROW`), so the stamp is that JOIN's call.
     pub fn merge(&mut self, q: &WireQso, now: u64) -> u64 {
+        self.merge_as(q, now, true)
+    }
+
+    /// [`merge`](Self::merge); `streamed` = its position sent it, after every one before it.
+    fn merge_as(&mut self, q: &WireQso, now: u64, streamed: bool) -> u64 {
         match admit(q) {
             Ok(mut row) => {
                 if self.has_gota_station() {
@@ -2010,7 +1955,7 @@ impl ClubLog {
                         .map(|p| p.call.clone())
                         .unwrap_or_default();
                 }
-                self.merge_row(row, now);
+                self.merge_row(row, now, streamed);
             }
             Err(reason) => {
                 let (label, call) = self
@@ -2058,7 +2003,7 @@ impl ClubLog {
         }
         let dupe = match admit(q) {
             Err(reason) => {
-                self.merge(q, now);
+                self.merge_as(q, now, false);
                 return Imported::KeptOut(reason);
             }
             Ok(row) => {
@@ -2069,7 +2014,7 @@ impl ClubLog {
                         .contains(&row.dkey(&self.dupe_rule(), self.exchange()))
             }
         };
-        self.merge(q, now);
+        self.merge_as(q, now, false);
         if dupe {
             Imported::Dupe
         } else {
@@ -2078,11 +2023,16 @@ impl ClubLog {
     }
 
     /// [`merge`](Self::merge) minus the wire type; `now == 0` = a journal
-    /// replay (no arrival stamped, nothing re-journaled).
-    fn merge_row(&mut self, mut row: MergedRow, now: u64) -> bool {
+    /// replay (no arrival stamped, nothing re-journaled). `streamed` as [`merge_as`](Self::merge_as).
+    fn merge_row(&mut self, mut row: MergedRow, now: u64, streamed: bool) -> bool {
         let id = (row.posid.clone(), row.seq);
-        if row.seq == 0 || !self.ids.insert(id.clone()) {
+        if row.seq == 0 {
             return false; // seq 0 is "never assigned" — refuse, don't guess
+        }
+        let new = self.ids.insert(id.clone());
+        self.count_in(&id, streamed);
+        if !new {
+            return false;
         }
         // THE synthesis point, and the only one: both producers of a MergedRow —
         // the wire decoder and the journal replay — reach the club log through
@@ -2094,9 +2044,8 @@ impl ClubLog {
         // club's log, so the host's list no longer says it is not.
         self.kept_out
             .retain(|k| (k.pos.as_str(), k.seq) != (row.posid.as_str(), row.seq));
-        let pos = self.position(&row.posid);
-        pos.acked = pos.acked.max(row.seq);
         if now > 0 {
+            let pos = self.position(&row.posid);
             pos.last_seen_unix = now;
             pos.heard_unix = now;
         }
@@ -2119,22 +2068,50 @@ impl ClubLog {
         true
     }
 
-    /// One merged row onto the journal, written per merge: append-only, so a crash can cost at
-    /// most the final line — and the position that sent it re-pushes it on reconnect anyway. It
-    /// reaches the disk when the caller syncs the journal after releasing the Engine lock
-    /// ([`ClubJournal::sync`]).
+    /// ⭐ **Move a position's ack for its row `id`, never past a contact the host lacks**
+    /// ([`ClubPosition::acked`]). A position sends its waiting contacts in the order of their
+    /// numbers, so one `streamed` answers for every number before it. One that comes another way
+    /// does not, and moves the ack only as far as the host has every number: a row read back from
+    /// the journal, which can have lost a line; one of an imported file; and one the host still
+    /// holds taken back, which its laptop is putting back and an older Nexus sends before the
+    /// contacts that wait. What that leaves out is only sent again, and merges as a repeat.
+    fn count_in(&mut self, id: &(String, u64), streamed: bool) {
+        let mut upto = self.position(&id.0).acked;
+        if streamed && !self.gone.contains(id) {
+            upto = upto.max(id.1);
+        } else {
+            let mut next = (id.0.clone(), upto);
+            while let Some(seq) = upto.checked_add(1) {
+                next.1 = seq;
+                let known = self.ids.contains(&next)
+                    || self.gone.contains(&next)
+                    || self
+                        .kept_out
+                        .iter()
+                        .any(|k| (&k.pos, k.seq) == (&next.0, seq));
+                if !known {
+                    break;
+                }
+                upto = seq;
+            }
+        }
+        self.position(&id.0).acked = upto;
+    }
+
+    /// One merged row handed to the journal, per merge: append-only, so a crash can cost at
+    /// most the final line — and the position that sent it re-pushes it on reconnect anyway. The
+    /// journal's own thread writes it, and the caller waits for that after releasing the Engine
+    /// lock ([`ClubJournal::sync`]).
     fn journal_row(&mut self, row: &MergedRow) {
         if let (Some(j), Ok(line)) = (&self.journal, serde_json::to_string(row)) {
-            let mut f = &*j.file;
-            let _ = f.write_all(line.as_bytes());
-            let _ = f.write_all(b"\n");
+            j.line(&line);
         }
     }
 
-    /// ⭐ **The journal, for a sync after the Engine lock is released** — `None` when this
+    /// ⭐ **The journal, to wait on after the Engine lock is released** — `None` when this
     /// club journals nothing.
     pub fn journal(&self) -> Option<ClubJournal> {
-        self.journal.clone()
+        self.journal.as_ref().map(club_journal::Writer::journal)
     }
 
     /// One live row into the club's dupe keys, sections, multiplier values and its position's
@@ -2224,12 +2201,10 @@ impl ClubLog {
         }
     }
 
-    /// One [`JournalNote`] line, appended like a merged row's and synced the same way.
+    /// One [`JournalNote`] line, handed over like a merged row's.
     fn journal_note(&mut self, note: &JournalNote) {
         if let (Some(j), Ok(line)) = (&self.journal, serde_json::to_string(note)) {
-            let mut f = &*j.file;
-            let _ = f.write_all(line.as_bytes());
-            let _ = f.write_all(b"\n");
+            j.line(&line);
         }
     }
 
@@ -2677,7 +2652,7 @@ impl ClubLog {
     pub fn unique_log(&self, mycall: &str, class: &str, section: &str) -> FieldDayLog {
         self.unique_log_with(
             mycall,
-            ContestSession::field_day(self.event, class, section),
+            ContestSession::field_day(self.event, class, section).with_rules_year(self.rules_year),
         )
     }
 
@@ -2786,7 +2761,7 @@ impl ClubLog {
     ) -> (u32, u32, u32, u32) {
         let s = self.score_with(
             mycall,
-            ContestSession::field_day(self.event, class, section),
+            ContestSession::field_day(self.event, class, section).with_rules_year(self.rules_year),
             power_mult,
             tempo_core::fd_rules::BonusClaim {
                 claimed: bonuses,
@@ -3296,6 +3271,41 @@ impl PositionLink {
     }
 }
 
+/// A club this laptop is starting to host, while its journal is read without the Engine lock
+/// (`fdbridge::start_hosting`).
+#[derive(Debug)]
+pub(crate) struct ClubOpening {
+    /// Which start it is, so that one given up leaves nothing to the next.
+    pub(crate) start: u64,
+    /// The port and the contest Settings asked for as it began.
+    pub(crate) asked: (Option<u16>, String),
+    /// The host's Settings saves since, which the club has not heard of yet.
+    pub(crate) saves: Vec<HostSave>,
+}
+
+/// One Settings save on the host, as [`ClubLog::note_host_settings`] takes it.
+#[derive(Debug)]
+pub(crate) struct HostSave {
+    /// The station call and the entry class before it and after it.
+    pub(crate) was: (String, String),
+    pub(crate) is: (String, String),
+    pub(crate) active_was: bool,
+    pub(crate) active: bool,
+    pub(crate) at: u64,
+}
+
+impl HostSave {
+    pub(crate) fn note(&self, club: &mut ClubLog) {
+        club.note_host_settings(
+            (&self.was.0, &self.was.1),
+            (&self.is.0, &self.is.1),
+            self.active_was,
+            self.active,
+            self.at,
+        );
+    }
+}
+
 /// Why this laptop is not hosting the club event it was switched on to host. The host's own
 /// screen says so; the Connections log used to be the only place that did.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -3386,6 +3396,13 @@ impl SyncState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
+
+    /// Until the journal at `path` has every line handed to it: its own thread writes them.
+    fn settled(path: &std::path::Path) {
+        let limit = std::time::Duration::from_secs(20);
+        club_journal::settle(Some(path), limit).unwrap();
+    }
 
     /// ⭐ **The host's list of the positions it turned away**: one entry per position with the
     /// sentence it was sent last, gone when that position joins, dropped a minute after its
@@ -3571,6 +3588,7 @@ mod tests {
 
         // The host restarts: a fresh ClubLog replays the same journal.
         let mut reborn = ClubLog::new(FdEvent::ArrlFd, "TEST FD");
+        settled(&path);
         reborn
             .attach_journal_since(&path, 0)
             .expect("journal replays");
@@ -3582,6 +3600,7 @@ mod tests {
             "acked high-water survives the restart — the position streams only its tail"
         );
         // Replay did NOT re-journal: the file has exactly the 3 lines.
+        settled(&path);
         let lines = std::fs::read_to_string(&path).unwrap();
         assert_eq!(lines.lines().count(), 3);
 
@@ -3595,6 +3614,7 @@ mod tests {
         )
         .unwrap();
         let mut torn = ClubLog::new(FdEvent::ArrlFd, "TEST FD");
+        settled(&path);
         torn.attach_journal_since(&path, 0)
             .expect("torn journal still opens");
         assert_eq!(
@@ -3754,6 +3774,7 @@ mod tests {
         club.merge(&wq("bbbb", 3, "W9ZZZ", "15m", "CW", "IL", 500), 1_003);
         assert!(club.take_back("aaaa", 1, 1_004));
         assert!(club.put_back("aaaa", 1, 1_005));
+        settled(&path);
         let lines = std::fs::read_to_string(&path).unwrap().lines().count();
         assert_eq!(
             lines,
@@ -3762,6 +3783,7 @@ mod tests {
         );
 
         let mut reborn = ClubLog::new(FdEvent::ArrlFd, "TEST FD");
+        settled(&path);
         reborn
             .attach_journal_since(&path, 0)
             .expect("journal replays");
@@ -3849,6 +3871,7 @@ mod tests {
         assert_eq!(club_shape(&club), club_shape(&never));
 
         let mut reborn = ClubLog::new(FdEvent::ArrlFd, "TEST FD");
+        settled(&path);
         reborn.attach_journal_since(&path, 0).unwrap();
         // A replayed row has no arrival on this run, so no rate: the board is left out.
         let unrated = |c: &ClubLog| ClubShape {
@@ -3885,6 +3908,7 @@ mod tests {
         {
             // This year's host, from the same file: last year's row and tombstone age out.
             let mut host = ClubLog::new(FdEvent::ArrlFd, "event");
+            settled(&path);
             host.attach_journal(&path).unwrap();
             assert!(
                 host.taken_back("aaaa").is_empty(),
@@ -3895,6 +3919,7 @@ mod tests {
             assert!(host.take_back("aaaa", 2, now));
         }
         let mut reborn = ClubLog::new(FdEvent::ArrlFd, "event");
+        settled(&path);
         reborn.attach_journal(&path).unwrap();
         let calls: Vec<&str> = reborn.rows().iter().map(|r| r.call.as_str()).collect();
         assert_eq!(calls, ["K9NEW"], "this year's row 1 is in the club's log");
@@ -4065,6 +4090,7 @@ mod tests {
                         station_call: String::new(),
                     },
                     last_year,
+                    true,
                 );
             }
         }
@@ -4072,6 +4098,7 @@ mod tests {
 
         // This year's host replays the SAME file.
         let mut host = ClubLog::new(FdEvent::ArrlFd, "event");
+        settled(&path);
         host.attach_journal(&path).unwrap();
         assert_eq!(
             host.rows().len(),
@@ -4100,6 +4127,7 @@ mod tests {
                     station_call: String::new(),
                 },
                 now,
+                true,
             );
         }
         assert_eq!(
@@ -4111,6 +4139,7 @@ mod tests {
         // POSITIVE CONTROL: with the cutoff opened up, the bug reappears exactly as reported —
         // otherwise this test would pass against a change that simply broke journal replay.
         let mut naive = ClubLog::new(FdEvent::ArrlFd, "event");
+        settled(&path);
         naive.attach_journal_since(&path, 0).unwrap();
         assert_eq!(
             naive.rows().len(),
@@ -4136,6 +4165,7 @@ mod tests {
                 station_call: String::new(),
             },
             now,
+            true,
         );
         assert_eq!(
             naive.rows().len(),
@@ -4562,6 +4592,7 @@ mod tests {
         let corrupt = dir.join("fd_event_torn.jsonl");
         std::fs::write(&corrupt, lines.join("\n")).unwrap();
         let mut torn_host = ClubLog::new(FdEvent::ArrlFd, "GRANITE ARC FD");
+        settled(&corrupt);
         torn_host.attach_journal_since(&corrupt, 0).unwrap();
         assert_eq!(
             torn_host.qsos_raw(),
@@ -5092,6 +5123,7 @@ mod tests {
         );
         // A restarted host holds the same.
         let mut reborn = ClubLog::for_ruleset(party("ilqp"), "ILQP TEST");
+        settled(&path);
         reborn.attach_journal_since(&path, 0).unwrap();
         assert_eq!(
             under(&reborn, "K9OWN", ""),
@@ -5108,6 +5140,7 @@ mod tests {
             "each one is let go on its own value"
         );
         let mut reborn = ClubLog::for_ruleset(party("ilqp"), "ILQP TEST");
+        settled(&path);
         reborn.attach_journal_since(&path, 0).unwrap();
         assert_eq!(
             under(&reborn, "K9OWN", ""),
@@ -5240,6 +5273,7 @@ mod tests {
         let calls = |c: &ClubLog| c.rows().iter().map(|r| r.call.clone()).collect::<Vec<_>>();
 
         let mut whole = ClubLog::for_ruleset(party("ilqp"), "ILQP 2026");
+        settled(&path);
         whole.attach_journal_since(&path, 0).unwrap();
         assert_eq!(
             (calls(&whole).len(), whole.is_removed("cccc0003")),
@@ -5248,6 +5282,7 @@ mod tests {
         );
 
         let mut party_day = ClubLog::for_ruleset(party("ilqp"), "ILQP 2026");
+        settled(&path);
         party_day
             .attach_journal_at(&path, ILQP_START + 1800)
             .unwrap();
@@ -5275,6 +5310,7 @@ mod tests {
         );
 
         let mut eve = ClubLog::for_ruleset(party("ilqp"), "ILQP 2026");
+        settled(&path);
         eve.attach_journal_at(&path, rehearsal + 3600).unwrap();
         assert_eq!(
             (calls(&eve), eve.is_removed("cccc0003")),
@@ -5343,6 +5379,7 @@ mod tests {
         }
         let replay = |now: u64| {
             let mut host = ClubLog::for_ruleset(party("ilqp"), "ILQP 2026");
+            settled(&path);
             host.attach_journal_at(&path, now).unwrap();
             host
         };
@@ -6490,8 +6527,8 @@ mod tests {
         assert_eq!(
             msg,
             "this club is running Illinois QSO Party, and this Nexus is logging ARRL Field \
-             Day. Pick Illinois QSO Party as the contest on the Contesting tab in Settings, \
-             then rejoin. Contacts you log meanwhile stay in your own log.",
+             Day. Pick Illinois QSO Party as the contest on the Contests page in Settings (the \
+             Contesting tab in Nexus 1.26 and older), then rejoin. Contacts you log meanwhile stay in your own log.",
             "both contests named as the picker names them, never by a Cabrillo id"
         );
         let old = party_club
@@ -6553,8 +6590,8 @@ mod tests {
             Some(
                 "this club is on the air as W9XYZ and this Nexus as K9ABC, and in IL QSO Party \
                  every position of a club entry sends the club's call. Set Callsign on the air \
-                 under Who's who at this event on the Contesting tab in Settings to W9XYZ, then \
-                 turn Contest mode off and on again: this Nexus rejoins by itself. Contacts \
+                 under Who's who at this event on the Contests page in Settings (the Contesting \
+                 tab in Nexus 1.26 and older) to W9XYZ, then turn Contest mode off and on again: this Nexus rejoins by itself. Contacts \
                  you log meanwhile stay in your own log."
                     .to_string()
             )
@@ -6779,6 +6816,7 @@ mod tests {
         // A host restart replays the journal before any position has joined again, so the
         // call has to come back with the rows.
         let mut restarted = ClubLog::for_ruleset(party("arrlfd"), "GOTA FD");
+        settled(&journal);
         restarted.attach_journal_since(&journal, 0).unwrap();
         assert_eq!(
             restarted
@@ -6947,6 +6985,7 @@ mod tests {
                 let cab = club
                     .export_cabrillo_with("W9XYZ", session.clone(), &CabrilloEntrant::default())
                     .unwrap();
+                settled(&journal);
                 (cab, std::fs::read_to_string(&journal).unwrap())
             };
             let (cab, journal) = joined_on("K9GOT");
@@ -7308,10 +7347,12 @@ mod tests {
         ] {
             s.push_str(tail);
         }
-        assert!(club.merge_row(row.clone(), 1));
+        assert!(club.merge_row(row.clone(), 1, true));
+        settled(&path);
         let journal = std::fs::read_to_string(&path).unwrap();
         assert_eq!(journal.lines().count(), 1, "{journal}");
         let mut replayed = ClubLog::for_ruleset(party("arrlfd"), "TEST");
+        settled(&path);
         replayed.attach_journal_since(&path, 0).unwrap();
         assert_eq!(replayed.rows(), club.rows());
         assert_eq!(replayed.rows()[0], row);
@@ -7420,6 +7461,7 @@ mod tests {
         };
         assert_eq!(read(&club), ("W9ABC".into(), "K9GOT".into(), "W9OP".into()));
         let mut replayed = ClubLog::for_ruleset(party("arrlfd"), "GOTA FD");
+        settled(&path);
         replayed.attach_journal_since(&path, 0).unwrap();
         assert_eq!(replayed.rows(), club.rows(), "the very rows come back");
         assert_eq!(file(&replayed), file(&club));
@@ -7594,6 +7636,7 @@ mod tests {
             Some(mine.as_str()),
             "a pin is kept"
         );
+        settled(&path);
 
         let journal = std::fs::read_to_string(&path).unwrap();
         assert_eq!(
@@ -7605,11 +7648,13 @@ mod tests {
             "an older Nexus's replay skips the line rather than read a row from it"
         );
         let mut restarted = ClubLog::for_ruleset(party("arrlfd"), "TEST FD");
+        settled(&path);
         restarted.attach_journal_since(&path, 0).unwrap();
         assert_eq!(restarted.pinned("aaaa0001"), Some(mine.as_str()));
         assert_eq!(restarted.key_refusal("aaaa0001", &other), held);
         assert!(restarted.rows().is_empty(), "a pin is no contact");
         let mut next_event = ClubLog::for_ruleset(party("arrlfd"), "TEST FD");
+        settled(&path);
         next_event.attach_journal_since(&path, 1_001).unwrap();
         assert_eq!(
             next_event.pinned("aaaa0001"),
@@ -7678,6 +7723,7 @@ mod tests {
             Err(GiveRefusal::Stale),
             "CONTROL: an entry turned away for another reason gives nothing"
         );
+        settled(&path);
         let lines_before = std::fs::read_to_string(&path).unwrap().lines().count();
         assert_eq!(club.give(handle, 1_002), Ok(()));
         assert_eq!(club.pinned("aaaa0001"), Some(theirs.as_str()));
@@ -7697,6 +7743,7 @@ mod tests {
             1,
             "the given laptop's entry is gone; the other stays"
         );
+        settled(&path);
         let journal = std::fs::read_to_string(&path).unwrap();
         let line = journal.lines().last().unwrap();
         assert_eq!(journal.lines().count(), lines_before + 1, "one line");
@@ -7732,6 +7779,7 @@ mod tests {
 
         let replayed = |cutoff: u64| {
             let mut c = ClubLog::for_ruleset(party("arrlfd"), "TEST FD");
+            settled(&path);
             c.attach_journal_since(&path, cutoff).unwrap();
             let calls: Vec<String> = c.rows().iter().map(|r| r.call.clone()).collect();
             (
@@ -7895,6 +7943,7 @@ mod tests {
             live.merge(&wq(pos, seq, "K1ABC", "20m", "CW", "EMA", 1_000), 1_000);
         }
         let mut restarted = ClubLog::new(FdEvent::ArrlFd, "TEST");
+        settled(&path);
         restarted.attach_journal_since(&path, 0).unwrap();
         restarted.join("bbbb0002", "CW tent", "W9XYZ", 2_000);
         restarted.join("cccc0003", "CW tent", "W9XYZ", 2_001);
@@ -8009,6 +8058,7 @@ mod tests {
             "the turned-away list names no contact"
         );
         let mut restarted = ClubLog::for_ruleset(party("arrlfd"), "TEST FD");
+        settled(&path);
         restarted.attach_journal_since(&path, 0).unwrap();
         assert_eq!(listed(&restarted), want, "after a host restart");
         assert_eq!(
@@ -8016,6 +8066,7 @@ mod tests {
             1,
             "CONTROL: the contact the club took"
         );
+        settled(&path);
         let journal = std::fs::read_to_string(&path).unwrap();
         let notes: Vec<&str> = journal
             .lines()
@@ -8035,6 +8086,7 @@ mod tests {
             "merged after all: in the log"
         );
         let mut next_event = ClubLog::for_ruleset(party("arrlfd"), "TEST FD");
+        settled(&path);
         next_event.attach_journal_since(&path, 1_004).unwrap();
         assert!(next_event.kept_out().is_empty(), "a previous event's");
         let _ = std::fs::remove_dir_all(&dir);
@@ -8120,6 +8172,7 @@ mod tests {
         assert_eq!(club.heard_secs("aaaa0001", 150), Some(0), "never negative");
         drop(club);
         let mut restarted = ClubLog::new(FdEvent::ArrlFd, "TEST");
+        settled(&path);
         restarted.attach_journal_since(&path, 0).unwrap();
         assert!(restarted.positions().contains_key("aaaa0001"), "replayed");
         assert_eq!(
@@ -8191,7 +8244,10 @@ mod tests {
             POSITION_IN_USE,
             100,
         );
-        let lines = |p: &PathBuf| std::fs::read_to_string(p).unwrap().lines().count();
+        let lines = |p: &PathBuf| {
+            settled(p);
+            std::fs::read_to_string(p).unwrap().lines().count()
+        };
         let before = lines(&path);
         assert_eq!(
             club.remove("dddd0004", "aaaa0001", 101),
@@ -8333,6 +8389,7 @@ mod tests {
         let dir = scratch("remove-restart");
         let path = dir.join("fd_event_rr.jsonl");
         let restart = |since: u64| {
+            settled(&path);
             let mut c = ClubLog::new(FdEvent::ArrlFd, "TEST");
             c.attach_journal_since(&path, since).unwrap();
             c
@@ -8355,6 +8412,7 @@ mod tests {
         assert!(!club.is_removed("bbbb0002"), "let back before the restart");
         let next_event = restart(1_004);
         assert!(!next_event.is_removed("bbbb0002"), "a previous event's");
+        settled(&path);
         let text = std::fs::read_to_string(&path).unwrap();
         let notes: Vec<&str> = text
             .lines()

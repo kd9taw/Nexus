@@ -11,6 +11,8 @@
 //     feature, so they are tested like the rest of it.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { findPageRow } from './settingsPages.testkit'
+import { keepsWhatItIsSent, saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
@@ -90,7 +92,8 @@ afterEach(cleanup)
 
 // Satellite Doppler and the orbital elements are on the Satellites tab; the radio cards and the
 // rotator stay on Radio.
-const openRadio = async () => fireEvent.click(await screen.findByRole('tab', { name: 'Satellites' }))
+const openRadio = async () => fireEvent.click(await findPageRow('Satellites'))
+const openRotatorPage = async () => fireEvent.click(await screen.findByRole('tab', { name: 'Antenna and rotator' }))
 const openRadioTab = async () => fireEvent.click(await screen.findByRole('tab', { name: 'Radio' }))
 
 /** The fieldset a control sits in, by its <legend>. */
@@ -127,7 +130,7 @@ describe('satellite Doppler settings', () => {
       ((await screen.findByLabelText('Enable satellite Doppler correction')) as HTMLInputElement)
         .checked,
     ).toBe(false)
-    fireEvent.click(document.querySelector('button.settings-save[type="submit"]') as HTMLButtonElement)
+    await saveAll()
     await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
     const saved = api.get('setSettings').mock.calls[0][0] as Record<string, unknown>
     expect(saved.satDopplerOff).toBe(true)
@@ -332,7 +335,7 @@ describe('rotator settings', () => {
   it('post-pass defaults to Stop, and says Stop leaves the antenna where the pass ended', async () => {
     // Moving a mast nobody asked to move is the one unrecoverable surprise here.
     renderPanel()
-    await openRadioTab()
+    await openRotatorPage()
     const sel = (await screen.findByLabelText(
       'What the rotator does after a pass',
     )) as HTMLSelectElement
@@ -344,7 +347,7 @@ describe('rotator settings', () => {
 
   it('flip is off and warns that many rotators cannot pass 90° elevation', async () => {
     renderPanel()
-    await openRadioTab()
+    await openRotatorPage()
     const flip = (await screen.findByLabelText(
       'Allow the rotator to flip past 90 degrees elevation',
     )) as HTMLInputElement
@@ -356,7 +359,7 @@ describe('rotator settings', () => {
 
   it('carries park, ready, tolerance and calibration for both axes', async () => {
     renderPanel()
-    await openRadioTab()
+    await openRotatorPage()
     for (const label of [
       'Park azimuth (degrees)',
       'Park elevation (degrees)',
@@ -382,8 +385,9 @@ describe('rotator settings', () => {
     // the consent pair is backend-owned live state written by the
     // confirmSatUplink verb — see the round-3 test above — and a Save
     // payload cannot carry it.)
+    keepsWhatItIsSent(api)
     renderPanel()
-    await openRadioTab()
+    await openRotatorPage()
     fireEvent.change(await screen.findByLabelText('What the rotator does after a pass'), {
       target: { value: 'park' },
     })
@@ -391,11 +395,10 @@ describe('rotator settings', () => {
       target: { value: '180' },
     })
     fireEvent.click(await screen.findByLabelText('Allow the rotator to flip past 90 degrees elevation'))
-    // The panel's own Save (the profile editor has a Save of its own).
-    fireEvent.click(document.querySelector('button.settings-save[type="submit"]') as HTMLButtonElement)
+    await saveAll()
 
     await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
-    const saved = api.get('setSettings').mock.calls[0][0] as Record<string, unknown>
+    const saved = api.get('setSettings').mock.lastCall![0] as Record<string, unknown>
     expect(saved.rotPostPass).toBe('park')
     expect(saved.rotParkAz).toBe(180)
     expect(saved.rotAllowFlip).toBe(true)

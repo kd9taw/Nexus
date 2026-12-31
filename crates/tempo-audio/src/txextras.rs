@@ -48,7 +48,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use tempo_app::engine::{engine_lock, Engine, EngineGuard};
+use tempo_app::engine::{engine_lock, engine_lock_for_answer_of, Engine, EngineGuard};
 
 use crate::rig::Rig;
 
@@ -299,7 +299,13 @@ impl TxExtrasPoll {
 
     /// One read, on the heavy poll's turn: the bandwidth if a write is waiting for its
     /// read-back, else the temperature and the bandwidth alternately. A read never writes.
-    pub(crate) fn read_one(&mut self, rig: &mut Rig, engine: &Arc<Mutex<Engine>>) {
+    /// `radio`: the radio `rig` is, whose answers these are.
+    pub(crate) fn read_one(
+        &mut self,
+        rig: &mut Rig,
+        engine: &Arc<Mutex<Engine>>,
+        radio: Option<u32>,
+    ) {
         if self.id_due {
             // Which Yaesu this is, first: nothing else is asked until it has said.
             let reply = rig.send_raw("ID;");
@@ -323,20 +329,26 @@ impl TxExtrasPoll {
             let spec = self.bw.expect("bw_live");
             let got = read_bw_index(rig, spec);
             self.bw_ladder.note(got.is_some());
+            let Some(mut eng) = engine_lock_for_answer_of(engine, radio) else {
+                return;
+            };
             if got.is_some() || !self.bw_ladder.given_up {
-                lock(engine).observe_rig_tx_bw(spec.steps, got);
+                eng.observe_rig_tx_bw(spec.steps, got);
             } else {
-                lock(engine).observe_rig_tx_bw(&[], None);
+                eng.observe_rig_tx_bw(&[], None);
             }
         } else if temp_live {
             let query = self.temp.expect("temp_live");
             let got = rig.send_raw(query).as_deref().and_then(temp_meter_from_rm9);
             self.temp_ladder.note(got.is_some());
+            let Some(mut eng) = engine_lock_for_answer_of(engine, radio) else {
+                return;
+            };
             if let Some(frac) = got {
-                lock(engine).observe_rig_pa_temp_meter(frac);
+                eng.observe_rig_pa_temp_meter(frac);
             } else if self.temp_ladder.given_up {
                 // Given up: the last reading goes too, rather than stand on screen for good.
-                lock(engine).forget_rig_pa_temp_meter();
+                eng.forget_rig_pa_temp_meter();
             }
         }
     }

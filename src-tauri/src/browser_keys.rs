@@ -222,9 +222,10 @@ mod tests {
             }
         }
         apps.dedup();
-        // Two apps are built: the station's own (`build_app`) and client mode's (`client_mode::run`).
+        // Three apps are built: the station's own (`build_app`), client mode's (`client_mode::run`) and
+        // the question about the log's folder (`log_folder::run`).
         // The switch counts only when it is registered in every one of them.
-        assert_eq!(apps.len(), 2, "the app is built in exactly two functions");
+        assert_eq!(apps.len(), 3, "the app is built in exactly three functions");
         let mut hooks = Vec::new();
         for source in sources {
             let functions = functions(&source.text);
@@ -445,30 +446,32 @@ mod tests {
         }
     }
 
-    /// ⛔ AND IN CLIENT MODE'S APP. The same census, with the switch taken out of client mode's
-    /// builder alone, finds the keys on in the main window: a computer driving a station makes its
-    /// windows through that builder, so the switch must be registered there too.
+    /// ⛔ AND IN THE OTHER TWO APPS. The same census, with the switch taken out of client mode's
+    /// builder alone, or of the log folder question's alone, finds the keys on in the main window:
+    /// a computer driving a station, and a start that asks, make their windows through those.
     #[test]
-    fn without_the_switch_in_client_modes_builder_the_census_finds_the_keys_on() {
-        let mut sources = sources();
-        let call = switch(&sources)
-            .every_webview
-            .expect("every app's builder registers the switch");
-        let client = sources
-            .iter_mut()
-            .find(|s| s.path.ends_with("client_mode.rs"))
-            .expect("the census reads client_mode.rs");
-        assert!(
-            client.text.contains(&call),
-            "client mode's builder registers the switch"
-        );
-        client.text = client.text.replace(&call, "unregistered(");
-        let windows = census(&sources);
-        assert!(
-            windows
-                .iter()
-                .any(|w| w.what.starts_with("main (") && !w.keys_off),
-            "the census finds the keys on in main (…): {windows:#?}"
-        );
+    fn without_the_switch_in_another_apps_builder_the_census_finds_the_keys_on() {
+        for file in ["client_mode.rs", "log_folder.rs"] {
+            let mut sources = sources();
+            let call = switch(&sources)
+                .every_webview
+                .expect("every app's builder registers the switch");
+            let app = sources
+                .iter_mut()
+                .find(|s| s.path.ends_with(file))
+                .unwrap_or_else(|| panic!("the census reads {file}"));
+            assert!(
+                app.text.contains(&call),
+                "the builder in {file} registers the switch"
+            );
+            app.text = app.text.replace(&call, "unregistered(");
+            let windows = census(&sources);
+            assert!(
+                windows
+                    .iter()
+                    .any(|w| w.what.starts_with("main (") && !w.keys_off),
+                "the census finds the keys on in main (…) without it in {file}: {windows:#?}"
+            );
+        }
     }
 }

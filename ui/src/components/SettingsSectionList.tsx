@@ -20,8 +20,11 @@ interface Entry {
  *  Services' Connections): each top-level section, then what is named inside it. */
 function readEntries(roots: HTMLElement[]): Entry[] {
   const out: Entry[] = []
-  const text = (el: Element | null) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim()
-  const sections = roots.flatMap((r) => [...r.querySelectorAll<HTMLElement>(':scope > .settings-section[id^="settings-"]')])
+  // Without the radio's name some headings carry beside them (`settings-whose`), or a fold's count of changes.
+  const text = (el: Element | null) =>
+    [...(el?.childNodes ?? [])].filter((n) => !(n instanceof Element && n.matches('.settings-whose, .settings-changed-n')))
+      .map((n) => n.textContent).join('').replace(/\s+/g, ' ').trim()
+  const sections = roots.flatMap((r) => [...r.querySelectorAll<HTMLElement>(':scope > .settings-section[id^="settings-"], :scope > .settings-slot > .settings-section[id^="settings-"]')])
   for (const sec of sections) {
     out.push({ id: sec.id.slice('settings-'.length), label: text(sec.querySelector(':scope > legend')), depth: 0 })
     // Named groups (a card each), nested sections (the weak-signal modes) and disclosures (Advanced),
@@ -82,7 +85,10 @@ export function SettingsSectionList({
   // shows, a group's anchor stamped). Batched to a frame, so a burst of changes reads once.
   useLayoutEffect(() => {
     const cards = scroller.current?.querySelector<HTMLElement>('.settings-cards')
-    if (!cards) return
+    if (!cards) {
+      setEntries([])
+      return
+    }
     const frame0 = cards.closest('.settings-frame')
     const roots = () => [cards, ...(frame0 ? [...frame0.querySelectorAll<HTMLElement>(':scope > .settings-status')] : [])]
     const read = () => {

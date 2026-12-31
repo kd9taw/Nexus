@@ -19,6 +19,7 @@ pub mod call_history;
 pub mod callbook_update;
 pub mod clocksync;
 pub mod club_firewall;
+pub mod club_journal;
 pub mod clubclock;
 pub mod connect_web;
 pub mod contest_table;
@@ -31,6 +32,7 @@ pub mod fd_scoreboard;
 pub mod fdbridge;
 pub mod fdevent;
 pub mod freedv;
+pub mod held_contacts;
 pub mod keyboard;
 pub mod log_intake;
 pub mod logcopy;
@@ -43,6 +45,7 @@ pub mod logwrite;
 pub mod mic;
 pub mod needed_alert;
 pub mod osn;
+pub mod osn_card;
 pub mod osn_figures;
 pub mod osn_heard;
 pub mod osn_outbox;
@@ -297,6 +300,10 @@ impl AppState {
                 tune_tone_refused: false,
                 ptt_vox: false,
                 tune_over_refused: false,
+                tune_left_at_pct: None,
+                tune_power_not_settable: false,
+                no_power_out: false,
+                no_power_menu: None,
                 atu_carrier_refused_mhz: None,
                 flex_atu: None,
                 flex_atu_refused: false,
@@ -308,6 +315,10 @@ impl AppState {
                 operating_mode: "digital".to_string(),
                 // The engine fills it from the Keyboard section's modem every snapshot.
                 keyboard_mode: String::new(),
+                // …and this one from the mode it commands in Phone.
+                phone_mode: String::new(),
+                held_log_mode: String::new(),
+                sat_section_mode: false,
                 rig_keyed: false,
                 hrd_link_up: None,
                 hrd_queued: 0,
@@ -375,6 +386,7 @@ impl AppState {
                 filter_width_hz: None, // engine fills from the CAT `m` passband read-back
                 if_shift_hz: None, // engine fills from the CAT `l IF` read
                 if_shift_range: None, // and the radio's own capability list
+                notch_pos: None, // engine fills on a radio that reports one
                 contour: None, // the engine fills it on a radio that declared one
                 rit_hz: 0,
                 xit_hz: 0,
@@ -384,14 +396,26 @@ impl AppState {
                 receiver_moved_tick: 0, // engine fills
                 receiver_unsaid_tick: 0, // engine fills
                 split_dropped_tick: 0,  // engine fills
+                sat_pick_refused_tick: 0, // engine fills
+                sat_pick_refused: None, // engine fills
                 rx_level: 0.0,
                 tx_level: 0.9,
                 tx_enabled: true,
                 tx_allowed: true,
                 tx_refusal: None,
                 tx_emission_mhz: None,
+                repeater_not_taken: None,
                 phone_usb_only: false,
                 phone_mode_refused: false,
+                tx_other_dial: None,
+                tx_locked_on_memory: false,
+                tx_vfo_b_unconfirmed: false,
+                tx_vfo_a_unconfirmed: false,
+                tx_split_unconfirmed: false,
+                tx_sat_receive_only: false,
+                tx_sat_uplink_missing: false,
+                tx_sat_uplink_refused: false,
+                tx_xit_remembered: false,
                 data_mode_refusal: None,
                 fm_channel: false,
                 tuning: false,
@@ -399,13 +423,16 @@ impl AppState {
                 slot_key_refused: None,
                 slot_unkey_failed: None,
                 slot_audio_lost: None,
+                companion_not_opened: None,
                 slot_over_dropped: None,
                 ptt_refused: None,
+                ptt_dropped: None,
                 pc_mic_ended: None,
                 voice_dropped: None,
                 atu_failed: None,
                 decode_depth: 3,
                 msk144_ftol_hz: 50,
+                eme_decode: None,
                 qso_recording: false,
                 cat_ok: None,
                 cat_detail: String::new(),
@@ -416,6 +443,7 @@ impl AppState {
                 cw_wpm: 25,
                 split_tx_mhz: None,
                 split_waiting: None,
+                split_uplink_steered: false,
                 vfo_b: None,
                 audio_error: None,
                 audio_error_kind: None,
@@ -1026,6 +1054,7 @@ impl AppState {
             // Set by the engine from the logbook (worked-before); default false here.
             worked: false,
             worked_band: false,
+            worked_band_earlier: false,
             worked_ago_secs: None,
             worked_today_utc: false,
             // Resolved by the engine from the DXCC resolver; None at this layer.
@@ -1075,6 +1104,7 @@ impl AppState {
             ft8_step_down: None,
             decode_load: None,
             b4_match_mode: false,
+            b4_since: 0,
             new_mode_by_class: false,
             link: self.link.clone(),
             chat_cq: String::new(), // Engine fills the run state in snapshot()
@@ -1094,6 +1124,7 @@ impl AppState {
             club_link: None,
             // Filled by the engine from its last decodes; empty at the AppState layer.
             recent_decodes: Vec::new(),
+            earlier_decodes: Vec::new(),
             late_decodes: None,
             highlights: Vec::new(),
             clear_tick: 0,
@@ -1124,6 +1155,8 @@ impl AppState {
             log_store_problem: None,
             // Filled by the engine while the database has refused a change; None here.
             log_save_trouble: None,
+            // Filled by the engine while contacts wait for a log that is not open; none here.
+            log_waits: Vec::new(),
             // Filled by the engine from the files this run kept rather than save over; none here.
             kept_files: Vec::new(),
             // Filled by the engine while Parsec presence mode is on; None here.
@@ -1137,6 +1170,7 @@ impl AppState {
             contest_cq_typed: false,
             cq_type: None,
             contest_tx_now: None,
+            tx_on_air: None,
             freedv: None,
         }
     }
@@ -1584,7 +1618,7 @@ mod tests {
         // The peer's chunked reply COMPLETES → implicit ACK: confirmed, resends stop,
         // but NOT delivered (no RR73 came).
         for (i, f) in text::chunk("QRV ES 73", 'B').iter().enumerate() {
-            app.observe(&[dec(f, -8)], 3 + i as u64);
+            app.observe(&[dec(f, -8)], 4 + 2 * i as u64);
         }
         assert!(bubble(&app).confirmed, "completed reply confirms in flight");
         assert!(!bubble(&app).delivered, "confirmed is NOT Delivered");
@@ -1608,7 +1642,7 @@ mod tests {
         app.send_message("W9XYZ", "HOW COPY?");
         let _ = app.due_frames(1, 30, 4, 3);
         for (i, f) in text::chunk("QRV", 'B').iter().enumerate() {
-            app.observe(&[dec(f, -8)], 2 + i as u64);
+            app.observe(&[dec(f, -8)], 2 + 2 * i as u64);
         }
         assert!(
             !app.conversation("W9XYZ").unwrap().messages[0].confirmed,
@@ -1626,7 +1660,7 @@ mod tests {
         app.observe(&[dec("K2DEF W9XYZ EN37", -8)], 0);
         let frames = text::chunk("MEET AT THE REPEATER AT NOON", 'A');
         for (i, f) in frames.iter().enumerate() {
-            app.observe(&[dec(f, -8)], (i as u64) + 1);
+            app.observe(&[dec(f, -8)], 2 * (i as u64) + 2);
         }
 
         // Roster learned about W9XYZ (and its grid).
@@ -1658,7 +1692,7 @@ mod tests {
         // A directed-context frame + free text that WOULD thread under FT1.
         app.observe(&[dec("K2DEF W9XYZ EN37", -8)], 0);
         for (i, f) in text::chunk("TNX 73 GL DX", 'A').iter().enumerate() {
-            app.observe(&[dec(f, -8)], (i as u64) + 1);
+            app.observe(&[dec(f, -8)], 2 * (i as u64) + 2);
         }
         assert!(
             app.conversation("W9XYZ").is_none(),
@@ -1673,7 +1707,7 @@ mod tests {
         app.set_tier(Tier::TempoFast);
         app.observe(&[dec("K2DEF N0ABC EM48", -8)], 10);
         for (i, f) in text::chunk("HI ALEX", 'B').iter().enumerate() {
-            app.observe(&[dec(f, -8)], 11 + i as u64);
+            app.observe(&[dec(f, -8)], 12 + 2 * i as u64);
         }
         assert!(
             app.conversation("N0ABC").is_some(),

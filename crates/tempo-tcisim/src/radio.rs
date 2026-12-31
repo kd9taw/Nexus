@@ -2457,6 +2457,28 @@ impl Radio {
                 return;
             }
         }
+        if let Some((from, until)) = self.find(|f| match f {
+            Fault::ChronoPause { after, hold } => Some((epoch + *after, epoch + *after + *hold)),
+            _ => None,
+        }) {
+            if self.now >= from && self.now < until {
+                self.log(Event::Fault {
+                    name: "ChronoPause",
+                    conn: Some(conn),
+                    detail: format!("key {key}: no TX_CHRONO until the pause ends"),
+                });
+                return self.timer(
+                    until,
+                    Action::Chrono {
+                        conn,
+                        trx,
+                        key,
+                        n,
+                        epoch,
+                    },
+                );
+            }
+        }
         let fmt = client.audio;
         let length = match self.dialect.chrono_length {
             ChronoLength::Fixed(l) => l,

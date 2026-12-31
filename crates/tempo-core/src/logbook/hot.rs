@@ -11,11 +11,12 @@
 //! | question | the old answer (the oracle) |
 //! |---|---|
 //! | is this contact a duplicate? | [`super::dedup::scan_for_duplicate`] |
-//! | the grid we logged for a partner | the NEWEST row, in log order, whose call is the partner's (`same_call`), then its grid if not blank — no fall-back to an older row |
+//! | the grid we logged for a partner | the NEWEST row, in log order, of the partner's station at the same place (`same_station_place`), then its grid if not blank — no fall-back to an older row |
 //! | when a station was last worked | the latest `when_unix` among its rows (a non-empty base call) |
 //! | worked before (B4), call scope | [`Logbook::worked_call_set`] |
 //! | the B4 calls with a character outside ASCII | [`Logbook::worked_call_set`]'s keys that are not ASCII |
 //! | B4, band and band·mode scope | [`Logbook::worked_band_set`], both folds |
+//! | B4 since a cutoff, every scope | those sets, of the rows from the cutoff on |
 //! | the contest session's sweep | [`Logbook::worked_keys_since`] |
 //! | NEW GRID / DXCC / BAND, confirmed, NEW PARK badges | a full rebuild of the station's worked index |
 //! | an activation day's contact count | the distinct POTA keys ([`pota_key`]) of the rows whose `MY_SIG_INFO` list names that park, on that UTC day |
@@ -68,7 +69,7 @@
 use super::sqlite::{self, LogDb};
 use super::{Logbook, QsoRecord, RecordId, WorkedSince};
 use crate::contest::DupeRule;
-use crate::message::base_call;
+use crate::message::{base_call, signed_place};
 use std::borrow::Borrow;
 use std::collections::HashMap;
 use std::hash::Hash;
@@ -294,10 +295,29 @@ struct Row {
     mode: u32,
     when: u64,
     grid: Option<Box<str>>,
+    /// Where the row's call says the station was ([`signed_place`]); `None` at home.
+    place: Option<Box<str>>,
+    /// The row's B4 key, as `calls` counts it, where that is not the station's base call: what
+    /// "worked since" tells `W1AW` and `W1AW/P` apart by.
+    call: Option<Box<str>>,
     entity: Option<u32>,
     /// The row's fields as it was counted, as one number ([`digest`]) — what tells whether the
     /// index holds a row as a change read it ([`HotIndex::holds`]).
     digest: u64,
+}
+
+/// A call's [`signed_place`], as a [`Row`] holds it.
+fn place_of(call: &str) -> Option<Box<str>> {
+    Some(signed_place(call))
+        .filter(|p| !p.is_empty())
+        .map(Into::into)
+}
+
+/// A call's B4 key, as a [`Row`] under `base` holds it.
+fn call_of(call: &str, base: &str) -> Option<Box<str>> {
+    Some(call.to_ascii_uppercase())
+        .filter(|c| c != base)
+        .map(Into::into)
 }
 
 /// A row's projection as one number, the contest exchange left out — what tells whether the
@@ -620,6 +640,7 @@ impl HotIndex {
             u64,
             Option<&'a str>,
             Option<&'a str>,
+            Option<&'a str>,
         )>;
         fn stations(ix: &HotIndex) -> HashMap<&str, Station<'_>> {
             ix.by_base
@@ -634,6 +655,7 @@ impl HotIndex {
                                 ix.modes.name(r.mode),
                                 r.when,
                                 r.grid.as_deref(),
+                                r.place.as_deref(),
                                 r.entity.map(|e| ix.entities.name(e)),
                             )
                         })
@@ -753,6 +775,7 @@ impl HotIndex {
     fn put(&mut self, r: &QsoRecord, order: u64, keys: &dyn HotKeys) {
         let p = project(r);
         let entity = keys.entity(p.call);
+        let base = base_call(p.call);
         let row = Row {
             id: r.id,
             order,
@@ -760,10 +783,12 @@ impl HotIndex {
             mode: self.modes.id(p.mode),
             when: p.when,
             grid: p.grid.map(Into::into),
+            place: place_of(p.call),
+            call: call_of(p.call, &base),
             entity: entity.as_deref().map(|e| self.entities.id(e)),
             digest: digest(&p),
         };
-        let rows = self.by_base.entry(base_call(p.call)).or_default();
+        let rows = self.by_base.entry(base).or_default();
         let at = rows.partition_point(|r| r.order < order);
         rows.insert(at, row);
         self.rows += 1;
@@ -914,13 +939,18 @@ impl HotIndex {
         })
     }
 
-    /// The grid logged on the NEWEST row, in log order, whose call is `call`'s station
-    /// (`same_call`) — if that row's grid is not blank. An older row's grid is never reached
-    /// for: a rover's most recent square is the answer, or there is none.
+    /// The grid logged on the NEWEST row, in log order, of `call`'s station at the place `call` is
+    /// signed from ([`crate::message::same_station_place`]) — if that row's grid is not blank.
+    /// W1AW's grid is not where W1AW/KL7 is, nor KH6/K1ABC's where K1ABC is at home. Of the rows
+    /// from that place an older one's grid is never reached for: a rover's most recent square is
+    /// the answer, or there is none.
     pub fn newest_grid(&self, call: &str) -> Option<String> {
+        let place = place_of(call);
         self.by_base
             .get(&base_call(call))?
-            .last()?
+            .iter()
+            .rev()
+            .find(|r| r.place == place)?
             .grid
             .as_deref()
             .filter(|g| !g.trim().is_empty())
@@ -935,6 +965,17 @@ impl HotIndex {
             return None;
         }
         self.by_base.get(&base)?.iter().map(|r| r.when).max()
+    }
+
+    /// `call`'s station is worked on `band`, in any mode, from the place this call is signed from:
+    /// `W6A/P` in the log answers for `W6A`, and `KH6/K1ABC` does not for `K1ABC`, which another
+    /// contact could still confirm for its own entity.
+    pub fn worked_on_band(&self, call: &str, band: &str) -> bool {
+        let place = place_of(call);
+        self.by_base.get(&base_call(call)).is_some_and(|rows| {
+            rows.iter()
+                .any(|r| r.place == place && self.bands.name(r.band).eq_ignore_ascii_case(band))
+        })
     }
 
     /// B4, call scope: `call_upper` (a call, ASCII upper-cased) is in the log.
@@ -959,6 +1000,39 @@ impl HotIndex {
             &self.call_band
         };
         set.contains(&(call_upper.to_string(), band_key.to_string()))
+    }
+
+    /// [`Self::worked_call`], of the contacts from `since` (unix seconds) on; 0 is the whole log.
+    /// Asked of that one station's rows, so a cutoff keeps no second set: one that moves, as at
+    /// New Year, costs nothing.
+    pub fn worked_call_since(&self, call_upper: &str, since: u64) -> bool {
+        self.worked_call(call_upper) && (since == 0 || self.has_since(call_upper, since, |_| true))
+    }
+
+    /// [`Self::worked_call_band`], of the contacts from `since` on, as [`Self::worked_call_since`].
+    pub fn worked_call_band_since(
+        &self,
+        call_upper: &str,
+        band_key: &str,
+        fold_mode: bool,
+        since: u64,
+    ) -> bool {
+        self.worked_call_band(call_upper, band_key, fold_mode)
+            && (since == 0
+                || self.has_since(call_upper, since, |r| {
+                    let (band, mode) = (self.bands.name(r.band), self.modes.name(r.mode));
+                    Logbook::band_key(band, mode, fold_mode) == band_key
+                }))
+    }
+
+    /// A row of the B4 key `call_upper`, from `since` on, that is `also`.
+    fn has_since(&self, call_upper: &str, since: u64, also: impl Fn(&Row) -> bool) -> bool {
+        let base = base_call(call_upper);
+        self.by_base.get(&base).is_some_and(|rows| {
+            rows.iter().any(|r| {
+                r.when >= since && r.call.as_deref().unwrap_or(&base) == call_upper && also(r)
+            })
+        })
     }
 
     /// NEW GRID's question: `grid`'s square is worked on the band keyed `band_key`.
@@ -1130,6 +1204,8 @@ impl HotIndex {
                     mode: recount.modes.id(p.mode),
                     when: p.when,
                     grid: p.grid.map(Into::into),
+                    place: place_of(p.call),
+                    call: call_of(p.call, &base_call(p.call)),
                     entity: entity.as_deref().map(|e| recount.entities.id(e)),
                     digest: digest(&p),
                 });
@@ -1223,7 +1299,7 @@ mod tests {
         pairs
     }
     use crate::logbook::{parse_adif, ContestFields, LogOp, OpClass, QslVia, UploadService};
-    use crate::message::same_call;
+    use crate::message::same_station_place;
     use proptest::prelude::*;
     use std::collections::{HashMap, HashSet};
 
@@ -1243,12 +1319,12 @@ mod tests {
 
     // ---- the ORACLES: the answers as the code before C13 computed them, verbatim ----------
 
-    /// `Engine::dx_grid_resolved`'s log leg, verbatim.
+    /// `Engine::dx_grid_resolved`'s log leg as a scan.
     fn old_newest_grid(log: &Logbook, dxcall: &str) -> Option<String> {
         log.records()
             .iter()
             .rev()
-            .find(|r| same_call(&r.call, dxcall))
+            .find(|r| same_station_place(&r.call, dxcall))
             .and_then(|r| r.grid.clone())
             .filter(|g| !g.trim().is_empty())
     }
@@ -1367,6 +1443,9 @@ mod tests {
         "w1aw",
         "W1AW/P",
         "KH6/W1AW",
+        "W1AW/KH6/P",
+        "W1AW/5AR",
+        "N0OLD/5AR",
         "<W1AW>",
         " W1AW ",
         "K1ABC",
@@ -1720,6 +1799,40 @@ mod tests {
             log.worked_band_set(true),
             "B4 by band and mode"
         );
+        // B4 since a cutoff: the same sets, of the log's rows from it on.
+        for since in [0, session.0, u64::MAX] {
+            let rows = log.records().iter().filter(|r| r.when_unix >= since);
+            let mut late = (HashSet::new(), HashSet::new(), HashSet::new());
+            for r in rows {
+                let call = r.call.to_ascii_uppercase();
+                late.1
+                    .insert((call.clone(), Logbook::band_key(&r.band, &r.mode, false)));
+                late.2
+                    .insert((call.clone(), Logbook::band_key(&r.band, &r.mode, true)));
+                late.0.insert(call);
+            }
+            for call in log.worked_call_set() {
+                prop_assert_eq!(
+                    index.worked_call_since(&call, since),
+                    late.0.contains(&call),
+                    "B4 {:?} since {}",
+                    call,
+                    since
+                );
+            }
+            for (fold, late) in [(false, &late.1), (true, &late.2)] {
+                for (call, band) in log.worked_band_set(fold) {
+                    prop_assert_eq!(
+                        index.worked_call_band_since(&call, &band, fold, since),
+                        late.contains(&(call.clone(), band.clone())),
+                        "B4 {:?} {:?} since {}",
+                        call,
+                        band,
+                        since
+                    );
+                }
+            }
+        }
         // The badges, whole.
         prop_assert_eq!(keys(&index.grids), old.worked_grids, "grids");
         prop_assert_eq!(keys(&index.worked), old.worked_entities.clone(), "entities");
@@ -2147,6 +2260,29 @@ mod tests {
         assert_eq!(index.newest_grid("W1AW"), None, "no W1AW rows left");
     }
 
+    /// The partner's grid is one logged from where the partner's call says it is: a station signed
+    /// from Hawaii is not at its home's square, nor back home at Hawaii's.
+    #[test]
+    fn the_partners_grid_is_one_logged_from_the_same_place() {
+        let mut log = Logbook::new();
+        log.add(row("W1AW", "20m", Some("FN31"), 0));
+        log.add(row("KH6/W1AW", "40m", Some("EM12"), 60));
+        let index = HotIndex::build(&log, &Keys);
+        for (call, grid) in [
+            ("W1AW", Some("FN31")),
+            ("W1AW/P", Some("FN31")),
+            ("<W1AW/4>", Some("FN31")),
+            ("KH6/W1AW", Some("EM12")),
+            ("w1aw/kh6/p", Some("EM12")),
+            ("W1AW/KL7", None),
+            ("W1AW/MM", None),
+            ("K1ABC", None),
+        ] {
+            assert_eq!(index.newest_grid(call).as_deref(), grid, "{call}");
+            assert_eq!(index.newest_grid(call), old_newest_grid(&log, call));
+        }
+    }
+
     /// A change's pairs are applied only to the log they describe. Handed pairs from a state it
     /// does not hold — a change it never heard of came first — the index lets go of the log,
     /// rather than apply pairs that do not fit what it holds, and a build is the index of the log
@@ -2307,5 +2443,26 @@ mod tests {
         only.add(QsoRecord::clone(&log.records()[0]));
         assert_eq!(HotIndex::build(&only, &Keys).newest_grid("W1AW"), None);
         assert_eq!(from_rows.newest_grid("W1AW").as_deref(), Some("EM12"));
+    }
+
+    /// Worked on this band is the station signing from this place (#752): `/P`, `/M` and `/QRP` are the
+    /// home station, in the log or on the air, and a prefix is another place.
+    #[test]
+    fn a_portable_station_is_worked_on_a_band_as_its_home_call() {
+        let mut log = Logbook::new();
+        for (call, band) in [("W1AW/P", "20m"), ("K1ABC", "40m"), ("KH6/N0XYZ", "20m")] {
+            let mut r = row("W1AW", band, None, 0);
+            r.call = call.into();
+            log.add(r);
+        }
+        let hot = HotIndex::build(&log, &Keys);
+        for call in ["W1AW", "W1AW/P", "W1AW/M", "w1aw/qrp"] {
+            assert!(hot.worked_on_band(call, "20m"), "{call} on 20 m");
+            assert!(!hot.worked_on_band(call, "40m"), "{call}: not on 40 m");
+        }
+        assert!(hot.worked_on_band("K1ABC/P", "40m"), "/P on the air");
+        assert!(!hot.worked_on_band("K1ABC/P", "20m"));
+        assert!(!hot.worked_on_band("N0XYZ", "20m"), "worked from Hawaii");
+        assert!(hot.worked_on_band("KH6/N0XYZ", "20m"));
     }
 }

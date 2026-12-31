@@ -35,9 +35,18 @@ const IDLE_TIMEOUT_SECS: u64 = 120;
 ///
 /// The idle bound above cannot supply this: a body that keeps trickling resets it forever,
 /// and this request carries the operator's LoTW password in its query string, so it must
-/// always end. Ten minutes is well above what a first full pull of a large log costs even on
-/// a slow LoTW, and well below a wait anyone would sit through twice.
-const TOTAL_TIMEOUT_SECS: u64 = 600;
+/// always end. It was ten minutes, taken to be well above a first full pull; one year of a busy
+/// log then arrived at 11 kB a second and was cut off at 6.6 MB, every time (#791). An hour at
+/// that rate is 40 MB, some fifty thousand confirmations in one report.
+const TOTAL_TIMEOUT_SECS: u64 = 3600;
+
+/// The slowest a report may arrive, on average, once the first [`DRIP_PART`] of the ceiling (ten
+/// minutes) is over: an answer that only drips will not be whole in an hour either, so it ends
+/// there, as every slow report did when ten minutes was the ceiling.
+const SLOWEST_BYTES_PER_SEC: f64 = 1024.0;
+
+/// See [`SLOWEST_BYTES_PER_SEC`].
+const DRIP_PART: u32 = 6;
 
 /// The two bounds mean different things and must never be swapped: silence has to be called
 /// dead well before the whole transfer is, or the ceiling would fire first and every stall
@@ -52,16 +61,28 @@ const _: () = assert!(IDLE_TIMEOUT_SECS * 2 <= TOTAL_TIMEOUT_SECS);
 /// On any failure returns a **redacted** message that never contains the URL,
 /// the password, or the raw transport error.
 pub fn fetch_report(url: &str) -> Result<String, String> {
+    fetch_report_watched(url, &|_| true)
+}
+
+/// [`fetch_report`], with `go_on` told how many bytes have arrived each time more do: the
+/// download ends there when it answers `false`.
+pub fn fetch_report_watched(url: &str, go_on: &dyn Fn(usize) -> bool) -> Result<String, String> {
     fetch_report_with(
         url,
         Duration::from_secs(IDLE_TIMEOUT_SECS),
         Duration::from_secs(TOTAL_TIMEOUT_SECS),
+        go_on,
     )
 }
 
 /// [`fetch_report`] with its two bounds supplied. Production only ever calls it through
 /// `fetch_report`; the split exists so the constants above live in exactly one place.
-fn fetch_report_with(url: &str, idle: Duration, total: Duration) -> Result<String, String> {
+fn fetch_report_with(
+    url: &str,
+    idle: Duration,
+    total: Duration,
+    go_on: &dyn Fn(usize) -> bool,
+) -> Result<String, String> {
     let client = reqwest::blocking::Client::builder()
         .timeout(idle)
         .user_agent(UA)
@@ -77,7 +98,7 @@ fn fetch_report_with(url: &str, idle: Duration, total: Duration) -> Result<Strin
         // is reported, not chased. Only the numeric status is surfaced — no URL.
         return Err(format!("LoTW: server returned HTTP {}", status.as_u16()));
     }
-    body_text(resp, idle, total)
+    body_text(resp, idle, total, go_on)
 }
 
 /// Read the report body off a response LoTW has already answered 2xx to, a chunk at a time,
@@ -101,7 +122,8 @@ fn fetch_report_with(url: &str, idle: Duration, total: Duration) -> Result<Strin
 /// re-applies to each `read` — bounds SILENCE; `total` bounds the whole transfer, because the
 /// idle bound alone would let a trickling body hold a password-bearing request open forever. A
 /// large report that keeps arriving now completes. The ceiling is checked before each read, so
-/// the true stop is at most one `idle` past it — a bound, not a promise of precision.
+/// the true stop is at most one `idle` past it — a bound, not a promise of precision. So is the
+/// slowest rate a report may arrive at ([`SLOWEST_BYTES_PER_SEC`]).
 ///
 /// Same redaction discipline as [`redact`] and for the same reason: a `reqwest::Error`'s
 /// `Display`/`source` can echo the password-bearing URL, so every message on this path is built
@@ -110,8 +132,9 @@ fn body_text(
     resp: reqwest::blocking::Response,
     idle: Duration,
     total: Duration,
+    go_on: &dyn Fn(usize) -> bool,
 ) -> Result<String, String> {
-    body_text_capped(resp, idle, total, REPORT_REPLY_BYTES)
+    body_text_capped(resp, idle, total, REPORT_REPLY_BYTES, go_on)
 }
 
 /// The most one report is read to: the same ceiling as a QRZ logbook download. A report is the
@@ -124,13 +147,18 @@ fn body_text_capped(
     idle: Duration,
     total: Duration,
     limit: u64,
+    go_on: &dyn Fn(usize) -> bool,
 ) -> Result<String, String> {
-    let deadline = Instant::now() + total;
+    let began = Instant::now();
     let mut body: Vec<u8> = Vec::new();
     let mut chunk = [0u8; 64 * 1024];
     loop {
-        if Instant::now() >= deadline {
+        let waited = began.elapsed();
+        if waited >= total {
             return Err(overall_timeout_message(body.len(), total));
+        }
+        if dripping(body.len(), waited, total) {
+            return Err(dripping_message(body.len(), waited));
         }
         match resp.read(&mut chunk) {
             Ok(0) => break,
@@ -138,6 +166,9 @@ fn body_text_capped(
                 body.extend_from_slice(&chunk[..n]);
                 if body.len() as u64 > limit {
                     return Err(super::body::too_large(limit, "LoTW"));
+                }
+                if !go_on(body.len()) {
+                    return Err("LoTW: the download was stopped.".to_string());
                 }
             }
             Err(e) => return Err(read_error_message(&e, body.len(), idle)),
@@ -147,6 +178,12 @@ fn body_text_capped(
     // enable the `charset` feature, and without it `text()` is `String::from_utf8_lossy` over
     // the same bytes regardless of Content-Type (`async_impl/response.rs`).
     Ok(String::from_utf8_lossy(&body).into_owned())
+}
+
+/// Whether a report of which `got` bytes came in `waited` only drips
+/// ([`SLOWEST_BYTES_PER_SEC`]).
+fn dripping(got: usize, waited: Duration, total: Duration) -> bool {
+    waited >= total / DRIP_PART && (got as f64) < waited.as_secs_f64() * SLOWEST_BYTES_PER_SEC
 }
 
 /// Classify a failed body read **without stringifying it**.
@@ -202,6 +239,16 @@ fn overall_timeout_message(got: usize, total: Duration) -> String {
          That is an unusually large pull — try again when LoTW is less busy.",
         human_duration(total),
         human_bytes(got)
+    )
+}
+
+/// What the operator is told when the report only dripped in.
+fn dripping_message(got: usize, waited: Duration) -> String {
+    format!(
+        "LoTW: the report was arriving too slowly to finish ({} in {}) and Nexus stopped \
+         waiting. Try again when LoTW is less busy.",
+        human_bytes(got),
+        human_duration(waited)
     )
 }
 
@@ -329,11 +376,12 @@ mod tests {
         let idle = Duration::from_secs(5);
         let total = Duration::from_secs(10);
         let port = body_server(4, 1024, Duration::ZERO, true);
-        let body = body_text_capped(stalled_response(port, idle), idle, total, 4096)
+        let body = body_text_capped(stalled_response(port, idle), idle, total, 4096, &|_| true)
             .expect("a report at the limit is read whole");
         assert_eq!(body.len(), 4096);
         let port = body_server(4, 1024, Duration::ZERO, true);
-        let err = body_text_capped(stalled_response(port, idle), idle, total, 4095).unwrap_err();
+        let err = body_text_capped(stalled_response(port, idle), idle, total, 4095, &|_| true)
+            .unwrap_err();
         assert_redacted(&err);
         assert!(err.contains("larger than"), "{err}");
     }
@@ -365,6 +413,7 @@ mod tests {
             stalled_response(port, idle),
             idle,
             Duration::from_secs(10), // the ceiling, far above this transfer
+            &|_| true,
         )
         .expect("a body that keeps arriving must complete");
         assert_eq!(
@@ -381,8 +430,13 @@ mod tests {
         // body" actually was, and the one case where waiting really is the answer.
         let idle = Duration::from_millis(400);
         let port = body_server(0, 0, Duration::ZERO, false);
-        let err = body_text(stalled_response(port, idle), idle, Duration::from_secs(10))
-            .expect_err("silence must not look like an empty report");
+        let err = body_text(
+            stalled_response(port, idle),
+            idle,
+            Duration::from_secs(10),
+            &|_| true,
+        )
+        .expect_err("silence must not look like an empty report");
         assert!(
             err.contains("sent nothing"),
             "it must say nothing arrived: {err}"
@@ -403,8 +457,13 @@ mod tests {
     fn a_report_that_stops_part_way_is_not_reported_as_a_queue() {
         let idle = Duration::from_millis(400);
         let port = body_server(2, 1024, Duration::from_millis(10), false);
-        let err = body_text(stalled_response(port, idle), idle, Duration::from_secs(10))
-            .expect_err("a body that stops half way is not a complete report");
+        let err = body_text(
+            stalled_response(port, idle),
+            idle,
+            Duration::from_secs(10),
+            &|_| true,
+        )
+        .expect_err("a body that stops half way is not a complete report");
         assert!(
             err.contains("stopped arriving after 2 kB"),
             "it must say how much arrived: {err}"
@@ -426,6 +485,7 @@ mod tests {
             stalled_response(port, idle),
             idle,
             Duration::from_millis(500),
+            &|_| true,
         )
         .expect_err("an endless body must hit the ceiling");
         assert!(
@@ -436,6 +496,70 @@ mod tests {
             err.contains("stopped waiting"),
             "it must say Nexus gave up, not that LoTW failed: {err}"
         );
+        assert_redacted(&err);
+    }
+
+    /// **#791.** The pull as reported: 6.6 MB in ten minutes and still arriving. The bounds a
+    /// real fetch runs under let it go on, for the hour that brings 40 MB at that rate; a drip
+    /// still ends at ten minutes, and the ceiling is an hour whatever arrives.
+    #[test]
+    fn the_real_bounds_let_the_reported_pull_go_on_and_still_end() {
+        let total = Duration::from_secs(TOTAL_TIMEOUT_SECS);
+        let ten_minutes = Duration::from_secs(600);
+        let reported = 6_920_601; // 6.6 MB
+        assert!(total > ten_minutes, "ten minutes cut it off");
+        assert!(!dripping(reported, ten_minutes, total));
+        let at_the_end = reported * 6;
+        assert!(!dripping(at_the_end, total, total), "the same rate, on");
+        assert!((at_the_end as u64) < REPORT_REPLY_BYTES);
+        assert!(dripping(100 * 1024, ten_minutes, total), "100 kB is a drip");
+        assert!(
+            !dripping(0, Duration::from_secs(599), total),
+            "a slow start is given its ten minutes"
+        );
+        assert_eq!(total, Duration::from_secs(3600), "it always ends");
+    }
+
+    /// An answer that drips, a few bytes at a time and never silent, ends long before the
+    /// ceiling and says why. The one that never ends but arrives in earnest is the ceiling's
+    /// ([`a_body_that_never_ends_is_stopped_by_the_overall_ceiling`]).
+    #[test]
+    fn a_dripping_report_is_stopped_well_before_the_ceiling() {
+        let idle = Duration::from_millis(400);
+        let port = body_server(10_000, 2, Duration::from_millis(20), false);
+        let began = Instant::now();
+        let err = body_text(
+            stalled_response(port, idle),
+            idle,
+            Duration::from_secs(6),
+            &|_| true,
+        )
+        .expect_err("a drip must end");
+        assert!(began.elapsed() < Duration::from_secs(4), "one second in");
+        assert!(err.contains("too slowly to finish"), "{err}");
+        assert_redacted(&err);
+    }
+
+    /// The caller hears how much has arrived, growing to the whole, and can end the download.
+    #[test]
+    fn the_caller_hears_how_much_has_arrived_and_can_stop_it() {
+        let idle = Duration::from_secs(5);
+        let total = Duration::from_secs(10);
+        let heard = std::cell::RefCell::new(Vec::new());
+        let port = body_server(4, 1024, Duration::from_millis(30), true);
+        body_text(stalled_response(port, idle), idle, total, &|got| {
+            heard.borrow_mut().push(got);
+            true
+        })
+        .expect("read whole");
+        let heard = heard.into_inner();
+        assert!(heard.windows(2).all(|w| w[0] < w[1]), "{heard:?}");
+        assert_eq!(heard.last(), Some(&4096));
+
+        let port = body_server(100, 1024, Duration::from_millis(30), true);
+        let err = body_text(stalled_response(port, idle), idle, total, &|got| got < 2048)
+            .expect_err("stopped by the caller");
+        assert_eq!(err, "LoTW: the download was stopped.");
         assert_redacted(&err);
     }
 }

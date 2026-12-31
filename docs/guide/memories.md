@@ -8,7 +8,7 @@ here writes channels into your rig's memory slots, and the trip to a real radio
 is a CHIRP CSV, which Memories reads and writes both ways.
 
 Every goal profile turns Memories on; switch it off in
-[Settings ▸ App ▸ Features](settings-reference.md#features). Entering the
+[Settings ▸ Nexus itself ▸ Features](settings-reference.md#features). Entering the
 section never touches the rig — only an explicit **Tune** retunes.
 
 <!-- TODO: capture screenshot — the Memories section: sidebar showing All memories / ★ Favorites / Nets plus two installed pack groups, list view with both an HF and a VHF / UHF band section, and one repeater row's inline editor open showing Offset and Tone -->
@@ -45,7 +45,7 @@ memories; they just lose the membership. **New group…** at the bottom adds one
 
 **The toolbar** runs across the top of the main pane: a search box scoped to the
 selected view (it matches name, mode, callsign, notes and frequency), the
-**List** / **Grid** switch, **＋ Save 14.074 FT8** — the button is labelled with
+**List** / **Grid** switch, **＋ Save 14.074 FT8** — the button is labeled with
 the dial frequency and mode it will capture — **＋ New**, **Import CSV**, **Export CSV (n)**
 where *n* is the number of rows the current view is showing, **↗ Pop out**,
 and **Packs**.
@@ -132,7 +132,7 @@ only while the Memories section is enabled.
    looking at **★ Favorites**, in which case it stars, or at a group, in which
    case it joins that group.
 3. Either way you get frequency and mode **only**. A repeater needs its shift and
-   tone typed in afterwards (below) or brought over from Repeaters.
+   tone typed in afterward (below) or brought over from Repeaters.
 
 ### Tune a saved channel
 
@@ -207,7 +207,7 @@ lists. Two paths land here:
    repeater the list shows, or the button on the card of its dot on the map) — the machine
    comes in as a channel, not starred: its frequency, offset, tone or DCS code,
    narrow FM when the directory says so, its callsign and site, and in its
-   notes the town, the links (AllStar, IRLP, DMR ID) and the DMR colour code,
+   notes the town, the links (AllStar, IRLP, DMR ID) and the DMR color code,
    the way the CHIRP export's comment writes them (`Seattle; IRLP 3570; CC1`).
    A machine already here shows **✓ In Memories** on its row instead, and is
    never saved twice.
@@ -220,7 +220,7 @@ lists. Two paths land here:
 Repeater rows carry `−0.600 · 103.5`-style summaries in the list, and their
 distance and bearing from your grid — miles and an eight-point octant — recompute
 on every render. Set your grid in
-[Settings ▸ Station](settings-reference.md#station); operate portable and the
+[Settings ▸ You](settings-reference.md#you); operate portable and the
 mileage follows you.
 
 ### Track a net and get a reminder

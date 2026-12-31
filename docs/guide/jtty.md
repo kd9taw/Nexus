@@ -54,7 +54,7 @@ own layout: the audio frequency, the SNR and the text, wrapped at 40 characters.
 still arriving is dimmed until it ends. The head carries:
 
 - **Arm RX / RX armed** — the decoder. It arms itself when you open the screen; switch
-  **Start receiving when JTTY opens** off in [Settings ▸ Keyboard modes ▸ PSK](settings-reference.md#psk)
+  **Start receiving when JTTY opens** off in [Settings ▸ RTTY and PSK ▸ PSK](settings-reference.md#psk)
   to arm it by hand. Stopping it yourself is remembered for the session.
 - **Lower case** and **Include time** — WSJT-X's two display options: messages in lower case,
   and the UTC time each message started in front of it. Both are kept.
@@ -135,7 +135,7 @@ does not. So a call heard only once is plain text, and nothing looks it up.
 
 Clicking a confirmed call puts it in the log strip's call box, and the log strip looks it up
 in your callbook. The same rule keeps single decodes off PSK Reporter and off the
-[Needed](needed-dx.md) board: a JTTY station appears there, labelled JTTY, once it has been heard
+[Needed](needed-dx.md) board: a JTTY station appears there, labeled JTTY, once it has been heard
 twice. A spot of a message that carries the sender's grid (`CQ K1ABC FN42`)
 includes the grid, as WSJT-X's does.
 

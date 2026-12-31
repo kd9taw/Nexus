@@ -3,6 +3,7 @@
 // ⛔ KEEP NO STATE HERE THAT MUST OUTLIVE THE TAB. This is drawn only while its tab shows, so anything kept in it is
 // forgotten on leaving the tab. Unsaved text, a running test or scan, timers and the form itself live in
 // SettingsPanel and come in as props.
+import { SettingsSection } from './SettingsSection'
 import { isTauri } from '../api'
 import type { ConnectWebStatus } from '../api'
 import type { Settings } from '../types'
@@ -31,6 +32,7 @@ import type { TxMeterStyle } from '../txMeterStyle'
 import { SCALE_DIGITS_STEPS, asScaleDigitsPct } from '../features/scaleDigits'
 import { SettingsDateFormat } from './SettingsDateFormat'
 import type { Layout } from '../features/layout'
+import { Help, SettingsField } from './SettingsHelp'
 
 interface SettingsAppearanceTabProps {
   winW: number
@@ -145,7 +147,7 @@ export function SettingsAppearanceTab({
   return (
     <>
           {/* ---- Workspace (UI-only prefs, applied live like the theme) ---- */}
-          <fieldset className="settings-section" id="settings-workspace" {...fold('workspace')}>
+          <SettingsSection id="workspace" {...fold('workspace')}>
             <legend>{t('settings.workspace.legend')}</legend>
             {/* THE LAYOUT, Full or Simple, above the looks (components/SettingsLayoutRow): the main window's own
                 choice, so it is offered where this panel is the main window's (the looks' own condition). */}
@@ -174,7 +176,7 @@ export function SettingsAppearanceTab({
                   (an operator looking for German is looking for "Deutsch"), with the tag beside
                   it for the ones that share a word. */}
               {languages.length > 1 && (
-                <div className="settings-field">
+                <SettingsField as="div">
                   <span className="settings-label">{t('settings.workspace.language.label')}</span>
                   <select
                     className="settings-input"
@@ -188,12 +190,12 @@ export function SettingsAppearanceTab({
                       </option>
                     ))}
                   </select>
-                  <span className="settings-hint">{t('settings.workspace.language.hint')}</span>
+                  <Help k="settings.workspace.language.hint" />
                   <LocaleBetaNote className="settings-hint" />
-                </div>
+                </SettingsField>
               )}
               <SettingsDateFormat value={form.dateFormat} onChange={(v) => update('dateFormat', v)} />
-              <div className="settings-field">
+              <SettingsField as="div">
                 <span className="settings-label">{t('settings.workspace.scale.label')}</span>
                 <div
                   className="theme-switcher"
@@ -263,7 +265,7 @@ export function SettingsAppearanceTab({
                         is a different answer in each case, and a sentence assembled from two
                         keys cannot be reordered by a translator who needs to. Shrink to fit off
                         has its own message, because Auto then never shrinks to fit. */}
-                    <span className="settings-hint">
+                    <Help k={['settings.workspace.scale.auto.hint.noShrink', 'settings.workspace.scale.auto.hint.tooSmall', 'settings.workspace.scale.auto.hint.limited', 'settings.workspace.scale.auto.hint.full']} stays={autoCeil < MAX_STEP}>
                       {!scaleShrink
                         ? t('settings.workspace.scale.auto.hint.noShrink', { scale, fits: autoCeil })
                         : autoCeil < 100
@@ -277,7 +279,7 @@ export function SettingsAppearanceTab({
                                 fits: autoCeil,
                               })
                             : t('settings.workspace.scale.auto.hint.full', { scale })}
-                    </span>
+                    </Help>
                     {/* Shrink to fit: off (the default) holds Auto at 100 % or more from 1280 px
                         wide and lays the window out for its own size; on brings back the old fit,
                         which shrinks the whole UI to fit at any width. A hint label, like the cap's, so the row keeps
@@ -309,9 +311,7 @@ export function SettingsAppearanceTab({
                             </button>
                           ))}
                         </div>
-                        <span className="settings-hint">
-                          {t('settings.workspace.scale.shrink.hint')}
-                        </span>
+                        <Help k="settings.workspace.scale.shrink.hint" />
                       </>
                     )}
                     {/* The answer to the scaled-display prompt (useScaleFitNotice.ts), which asks
@@ -347,9 +347,7 @@ export function SettingsAppearanceTab({
                             </button>
                           ))}
                         </div>
-                        <span className="settings-hint">
-                          {t('settings.workspace.scale.fit.hint')}
-                        </span>
+                        <Help k="settings.workspace.scale.fit.hint" />
                       </>
                     )}
                   </>
@@ -381,18 +379,16 @@ export function SettingsAppearanceTab({
                         </button>
                       ))}
                     </div>
-                    <span className="settings-hint">
-                      {t('settings.workspace.scale.manual.hint')}
-                    </span>
+                    <Help k="settings.workspace.scale.manual.hint" />
                   </>
                 )}
-              </div>
+              </SettingsField>
 
               {/* #215: TEXT SIZE, directly under UI scale because it is the other size control —
                   scale magnifies everything (and so fits less), this grows the words and leaves
                   the layout at its size. Normal / Large / Larger, +0 / +12 / +25 %. */}
               {onTextSizeChange && (
-                <div className="settings-field">
+                <SettingsField as="div">
                   <span className="settings-label">{t('settings.workspace.textSize.label')}</span>
                   <div
                     className="theme-switcher"
@@ -424,14 +420,14 @@ export function SettingsAppearanceTab({
                       {t('settings.workspace.textSize.larger')}
                     </button>
                   </div>
-                  <span className="settings-hint">{t('settings.workspace.textSize.hint')}</span>
-                </div>
+                  <Help k="settings.workspace.textSize.hint" />
+                </SettingsField>
               )}
 
               {/* #586: SCALE DIGITS SIZE, beside the other two size controls: only the numbers on the
                   frequency scale under every waterfall and scope grow (features/scaleDigits.ts),
                   on top of what UI scale gives them. Stored with the station; 100 % as it ships. */}
-              <div className="settings-field">
+              <SettingsField as="div">
                 <span className="settings-label">{t('settings.workspace.scaleDigits.label')}</span>
                 <div
                   className="theme-switcher"
@@ -450,12 +446,12 @@ export function SettingsAppearanceTab({
                     </button>
                   ))}
                 </div>
-                <span className="settings-hint">{t('settings.workspace.scaleDigits.hint')}</span>
-              </div>
+                <Help k="settings.workspace.scaleDigits.hint" />
+              </SettingsField>
 
               {/* Four densities, each chip pressed for its OWN id: `guided` is Comfortable (it had
                   no writer before this row), Touch is Comfortable plus finger-sized targets. */}
-              <div className="settings-field">
+              <SettingsField as="div">
                 <span className="settings-label">{t('settings.workspace.density.label')}</span>
                 <div
                   className="theme-switcher"
@@ -495,12 +491,12 @@ export function SettingsAppearanceTab({
                     {t('settings.workspace.density.touch')}
                   </button>
                 </div>
-                <span className="settings-hint">{t('settings.workspace.density.hint')}</span>
-              </div>
+                <Help k="settings.workspace.density.hint" />
+              </SettingsField>
               {/* #253: an optional second clock in the top bar showing this computer's local
                   time. Per machine and off by default; UTC stays the station clock. */}
               {onLocalClockChange && (
-                <div className="settings-field">
+                <SettingsField as="div">
                   <span className="settings-label">{t('settings.workspace.localClock.label')}</span>
                   <div
                     className="theme-switcher"
@@ -524,12 +520,12 @@ export function SettingsAppearanceTab({
                       {t('settings.workspace.localClock.on')}
                     </button>
                   </div>
-                  <span className="settings-hint">{t('settings.workspace.localClock.hint')}</span>
-                </div>
+                  <Help k="settings.workspace.localClock.hint" />
+                </SettingsField>
               )}
               {/* #343: how the TX meters are drawn — bars, or needles with a peak marker. Per
                   machine, Bars by default (txMeterStyle.ts); the meters read it themselves. */}
-              <div className="settings-field">
+              <SettingsField as="div">
                 <span className="settings-label">{t('settings.workspace.txMeters.label')}</span>
                 <div className="theme-switcher" role="group" aria-label={t('settings.workspace.txMeters.label')}>
                   <button
@@ -549,23 +545,23 @@ export function SettingsAppearanceTab({
                     {t('settings.workspace.txMeters.needle')}
                   </button>
                 </div>
-                <span className="settings-hint">{t('settings.workspace.txMeters.hint')}</span>
-              </div>
+                <Help k="settings.workspace.txMeters.hint" />
+              </SettingsField>
 
-              <div className="settings-field">
+              <SettingsField as="div">
                 <span className="settings-label">{t('settings.workspace.panes.label')}</span>
                 <button type="button" className="settings-refresh" onClick={onResetLayout}>
                   {t('settings.workspace.panes.reset')}
                 </button>
-                <span className="settings-hint">{t('settings.workspace.panes.hint')}</span>
-              </div>
+                <Help k="settings.workspace.panes.hint" />
+              </SettingsField>
             </div>
-          </fieldset>
+          </SettingsSection>
           {/* ---- Theme: the theme cards, and the rows that change how the theme paints ----
               High contrast, Night and Field mode moved here from Workspace with their rows
               unchanged (the look-and-feel redesign's Display sections), in the order they had. */}
           {((theme && onThemeChange) || onHighContrastChange || onNightChange || onFieldModeChange) && (
-          <fieldset className="settings-section" id="settings-theme" {...fold('theme')}>
+          <SettingsSection id="theme" {...fold('theme')}>
             <legend>{t('settings.theme.legend')}</legend>
             {/* Theme lives in Settings, not the top bar (operator, 2026-08-10): Light/Dark/System
                 is a set-once preference, and the bar keeps only the Field quick toggle. Three
@@ -573,11 +569,11 @@ export function SettingsAppearanceTab({
                 width rather than squeezed into one grid column, then the ten built-in themes
                 in two groups (operator, 2026-09-27: "All ten"). */}
             {theme && onThemeChange && (
-              <div className="settings-field settings-theme-field">
+              <SettingsField as="div" className="settings-field settings-theme-field">
                 <span className="settings-label">{t('settings.workspace.theme.label')}</span>
                 <ThemeSwitcher theme={theme} skin={skin} onChange={onThemeChange} onSkinChange={onSkinChange} />
-                <span className="settings-hint">{t('settings.workspace.theme.hint')}</span>
-              </div>
+                <Help k="settings.workspace.theme.hint" />
+              </SettingsField>
             )}
             <div className="settings-grid">
               {/* #215: HIGH CONTRAST ON ITS OWN, directly under Theme because it modifies the
@@ -597,7 +593,7 @@ export function SettingsAppearanceTab({
                   not disabled — the standing preference is still theirs to set, and it is
                   what the screen falls back to the moment field mode goes off. */}
               {onHighContrastChange && (
-                <div className="settings-field">
+                <SettingsField as="div">
                   <span className="settings-label">{t('settings.workspace.contrast.label')}</span>
                   <div
                     className="theme-switcher"
@@ -621,12 +617,12 @@ export function SettingsAppearanceTab({
                       {t('settings.workspace.contrast.on')}
                     </button>
                   </div>
-                  <span className="settings-hint">
+                  <Help k={['settings.workspace.contrast.hint.field', 'settings.workspace.contrast.hint']} stays={fieldMode}>
                     {fieldMode
                       ? t('settings.workspace.contrast.hint.field')
                       : t('settings.workspace.contrast.hint')}
-                  </span>
-                </div>
+                  </Help>
+                </SettingsField>
               )}
               {/* NIGHT, under High contrast: the other row that changes how the theme above it
                   paints (darker and warmer, whichever theme is on). A Settings row and NOT a
@@ -634,7 +630,7 @@ export function SettingsAppearanceTab({
                   by the sun at the station's grid square, so with none it cannot work, and the
                   hint says so rather than leaving a switch that silently does nothing. */}
               {onNightChange && (
-                <div className="settings-field">
+                <SettingsField as="div">
                   <span className="settings-label">{t('settings.workspace.night.label')}</span>
                   <div
                     className="theme-switcher"
@@ -666,14 +662,14 @@ export function SettingsAppearanceTab({
                       {t('settings.workspace.night.auto')}
                     </button>
                   </div>
-                  <span className="settings-hint">
+                  <Help k={['settings.workspace.night.hint', 'settings.workspace.night.hint.auto', 'settings.workspace.night.hint.noGrid']} stays={night === 'auto' && !nightGridKnown}>
                     {night !== 'auto'
                       ? t('settings.workspace.night.hint')
                       : nightGridKnown
                         ? t('settings.workspace.night.hint.auto')
                         : t('settings.workspace.night.hint.noGrid')}
-                  </span>
-                </div>
+                  </Help>
+                </SettingsField>
               )}
               {/* #215: Field mode, last in Theme: it is both — maximum contrast and larger type
                   in one switch — and its contrast half is this section's. It has been in the app
@@ -682,7 +678,7 @@ export function SettingsAppearanceTab({
                   the scale half and not the contrast half. The chip stays: this is the same
                   boolean (`useContrastPrefs().fieldMode`), not a second one. */}
               {onFieldModeChange && (
-                <div className="settings-field">
+                <SettingsField as="div">
                   <span className="settings-label">{t('settings.workspace.field.label')}</span>
                   <div
                     className="theme-switcher"
@@ -706,32 +702,32 @@ export function SettingsAppearanceTab({
                       {t('settings.workspace.field.on')}
                     </button>
                   </div>
-                  <span className="settings-hint">{t('settings.workspace.field.hint')}</span>
-                </div>
+                  <Help k="settings.workspace.field.hint" />
+                </SettingsField>
               )}
             </div>
-          </fieldset>
+          </SettingsSection>
           )}
           {/* ---- Colours: the colour roles (features/paletteRoles.ts) ----
               Right after Theme, whose cards pick the palette these presets retune. Only
               pre-checked presets, no hex field ("presets first, hex later", operator 2026-09-26);
               the transmit red, the alert orange and the Needed colours have no row at all. */}
           {palette && onPaletteChange && (
-          <fieldset className="settings-section" id="settings-colours" {...fold('colours')}>
+          <SettingsSection id="colours" {...fold('colours')}>
             <legend>{t('settings.colours.legend')}</legend>
-            <span className="settings-hint">{t('settings.colours.hint')}</span>
+            <Help k="settings.colours.hint" />
             <SettingsColours palette={palette} skin={skin} paintedTheme={paintedTheme} onChange={onPaletteChange} />
-          </fieldset>
+          </SettingsSection>
           )}
           {/* ---- Decode highlighting: the signal standard's highlight list (tokens/signals.ts) ----
               Right after Colours: which meanings colour a decode row, in what colour and order, the
               WSJT-X way, from a preset. Its own section, as the colour roles' guard holds Colours to
               presets with no colour field; this list's colours are the decode meanings', never the
               transmit red, the critical orange or a role. */}
-          <fieldset className="settings-section" id="settings-highlighting" {...fold('highlighting')}>
+          <SettingsSection id="highlighting" {...fold('highlighting')}>
             <legend>{t('signals.list.label')}</legend>
             <SettingsHighlights />
-          </fieldset>
+          </SettingsSection>
           {/* ---- Waterfall & scopes: the palette pickers ----
               The same two settings as the pickers in the cockpit headers (waterfallPalette.ts): the
               palette Phone, CW, RTTY and SSTV share, and the FT waterfall's own. Here as well, so an
@@ -739,35 +735,35 @@ export function SettingsAppearanceTab({
               cockpit. Opening this writes nothing: a picker shows the stored value, or Turbo. On the
               Remote they are read-only like the rest of its Settings page (BrowserApplication.test's
               contract); the pickers in the cockpit headers still change the palette there. */}
-          <fieldset className="settings-section" id="settings-waterfall-scopes" {...fold('waterfall-scopes')}>
+          <SettingsSection id="waterfall-scopes" {...fold('waterfall-scopes')}>
             <legend>{t('settings.waterfallScopes.legend')}</legend>
             <div className="settings-grid">
-              <p className="settings-note">{t('settings.waterfallScopes.note')}</p>
-              <div className="settings-field">
+              <Help k="settings.waterfallScopes.note" note />
+              <SettingsField as="div">
                 <span className="settings-label">{t('settings.waterfallScopes.shared.label')}</span>
                 <PalettePicker
                   className="settings-input"
                   label={t('settings.waterfallScopes.shared.label')}
                 />
-                <span className="settings-hint">{t('settings.waterfallScopes.shared.hint')}</span>
-              </div>
-              <div className="settings-field">
+                <Help k="settings.waterfallScopes.shared.hint" />
+              </SettingsField>
+              <SettingsField as="div">
                 <span className="settings-label">{t('settings.waterfallScopes.ft.label')}</span>
                 <PalettePicker
                   className="settings-input"
                   scope={FT_PALETTE_SCOPE}
                   label={t('settings.waterfallScopes.ft.label')}
                 />
-                <span className="settings-hint">{t('settings.waterfallScopes.ft.hint')}</span>
-              </div>
+                <Help k="settings.waterfallScopes.ft.hint" />
+              </SettingsField>
             </div>
-          </fieldset>
+          </SettingsSection>
           {/* ---- Map & globe: the Logbook globe, and where the Connect map's own choices live ---- */}
-          <fieldset className="settings-section" id="settings-map-globe" {...fold('map-globe')}>
+          <SettingsSection id="map-globe" {...fold('map-globe')}>
             <legend>{t('settings.mapGlobe.legend')}</legend>
             <div className="settings-grid settings-grid--lone">
-              <p className="settings-note">{t('settings.mapGlobe.note')}</p>
-              <label className="settings-field">
+              <Help k="settings.mapGlobe.note" note />
+              <SettingsField>
                 <span className="settings-label">{t('settings.workspace.logbookGlobe.label')}</span>
                 <span className="settings-input-row">
                   <input
@@ -776,22 +772,22 @@ export function SettingsAppearanceTab({
                     onChange={(e) => setLogbookGlobe(e.target.checked)}
                     aria-label={t('settings.workspace.logbookGlobe.aria')}
                   />
-                  <span className="settings-hint">{t('settings.workspace.logbookGlobe.hint')}</span>
+                  <Help k="settings.workspace.logbookGlobe.hint" />
                 </span>
-              </label>
+              </SettingsField>
               {/* STREET MAPS: shown only once the street map is offered (features/streetMaps.ts), and
                   never on the Remote page — a pack lives on the station's disk. */}
               <SettingsStreetMaps myGrid={form.mygrid} />
             </div>
-          </fieldset>
+          </SettingsSection>
           {/* ---- Windows: the pop-outs open at the last quit, opened again at start (features/windowReopen) ----
               Applies at once (no Save): it is read once, by the main window, at the next start. Desktop only: a
               browser has no windows of its own to reopen. */}
           {isTauri() && (
-          <fieldset className="settings-section" id="settings-windows" {...fold('windows')}>
+          <SettingsSection id="windows" {...fold('windows')}>
             <legend>{t('settings.windows.legend')}</legend>
             <div className="settings-grid settings-grid--lone">
-              <label className="settings-field">
+              <SettingsField>
                 <span className="settings-label">{t('settings.windows.reopen.label')}</span>
                 <span className="settings-input-row">
                   <input
@@ -800,11 +796,11 @@ export function SettingsAppearanceTab({
                     onChange={(e) => setReopenWindows(e.target.checked)}
                     aria-label={t('settings.windows.reopen.label')}
                   />
-                  <span className="settings-hint">{t('settings.windows.reopen.hint')}</span>
+                  <Help k="settings.windows.reopen.hint" />
                 </span>
-              </label>
+              </SettingsField>
             </div>
-          </fieldset>
+          </SettingsSection>
           )}
           {/* ---- Connect on the TV: the read-only LAN page ----
               The toggle IS the LAN opt-in, so the copy has to say plainly what it
@@ -813,9 +809,9 @@ export function SettingsAppearanceTab({
               already broadcast in clear on the air, and this is the station's own
               conditions picture. It carries the callsign, the grid and the
               propagation nowcast — never the dial, the log or the needs board. */}
-          <fieldset className="settings-section" id="settings-connect-web" {...fold('connect-web')}>
+          <SettingsSection id="connect-web" {...fold('connect-web')}>
             <legend>{t('settings.connectWeb.legend')}</legend>
-            <label className="settings-field">
+            <SettingsField>
               <span className="settings-label">{t('settings.connectWeb.label')}</span>
               <button
                 type="button"
@@ -831,12 +827,12 @@ export function SettingsAppearanceTab({
               >
                 <span className="toggle-knob" />
               </button>
-              <span className="settings-hint">{t('settings.connectWeb.hint')}</span>
-            </label>
+              <Help k="settings.connectWeb.hint" />
+            </SettingsField>
             <span className="settings-hint">{t('settings.connectWeb.exposes')}</span>
             {form.connectWeb && (
               <div className="settings-grid">
-                <div className="settings-field">
+                <SettingsField as="div">
                   <span className="settings-label">{t('settings.connectWeb.port.label')}</span>
                   <input
                     className="settings-input mono"
@@ -851,8 +847,8 @@ export function SettingsAppearanceTab({
                       )
                     }}
                   />
-                  <span className="settings-hint">{t('settings.connectWeb.port.hint')}</span>
-                </div>
+                  <Help k="settings.connectWeb.port.hint" />
+                </SettingsField>
                 <div className="settings-field">
                   <span className="settings-label">{t('settings.connectWeb.url.label')}</span>
                   {connectWeb?.running && connectWeb.url ? (
@@ -876,7 +872,7 @@ export function SettingsAppearanceTab({
                 </div>
               </div>
             )}
-          </fieldset>
+          </SettingsSection>
     </>
   )
 }
@@ -885,14 +881,12 @@ interface SettingsAccessibilityProps {
   fold: (sectionId: string) => { "data-folded"?: "true"; }
   form: Settings
   update: (key: FieldKey, raw: string) => void
-  updateBool: (key: FieldKey, value: boolean) => void
 }
 
 export function SettingsAccessibility({
   fold,
   form,
   update,
-  updateBool,
 }: SettingsAccessibilityProps) {
   return (
     <>
@@ -903,11 +897,11 @@ export function SettingsAccessibility({
           <>
           {/* MIGRATED to the string catalog (i18n/hardcoded-strings.test.ts) with the rest of
               the Appearance tab. The <select> VALUES are persisted tokens and stay here. */}
-          <fieldset className="settings-section" id="settings-accessibility" {...fold('accessibility')}>
-            <legend>{t('settings.accessibility.legend')}</legend>
-            <p className="settings-note">{t('settings.accessibility.note')}</p>
+          <SettingsSection id="screen-reader" {...fold('screen-reader')}>
+            <legend>{t('settings.group.screenReader')}</legend>
+            <Help k="settings.accessibility.note" note />
             <div className="settings-grid">
-              <div className="settings-field">
+              <SettingsField as="div">
                 <label className="settings-inline-label">
                   <span className="settings-label">
                     {t('settings.accessibility.announce.label')}
@@ -922,88 +916,10 @@ export function SettingsAccessibility({
                     <option value="all">{t('settings.accessibility.announce.all')}</option>
                   </select>
                 </label>
-                <span className="settings-hint">
-                  {t('settings.accessibility.announce.hint')}
-                </span>
-              </div>
-              <div className="settings-field">
-                <label className="settings-toggle">
-                  <span className="settings-label">
-                    {t('settings.accessibility.txRxEarcon.label')}
-                  </span>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={form.soundTxState ?? false}
-                    className={`toggle${form.soundTxState ? ' on' : ''}`}
-                    onClick={() => updateBool('soundTxState', !form.soundTxState)}
-                  >
-                    <span className="toggle-knob" />
-                  </button>
-                </label>
-                <span className="settings-hint">
-                  {t('settings.accessibility.txRxEarcon.hint')}
-                </span>
-              </div>
-              <div className="settings-field">
-                <label className="settings-toggle">
-                  <span className="settings-label">
-                    {t('settings.accessibility.decodeTick.label')}
-                  </span>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={form.soundDecodeTick ?? false}
-                    className={`toggle${form.soundDecodeTick ? ' on' : ''}`}
-                    onClick={() => updateBool('soundDecodeTick', !form.soundDecodeTick)}
-                  >
-                    <span className="toggle-knob" />
-                  </button>
-                </label>
-                <span className="settings-hint">
-                  {t('settings.accessibility.decodeTick.hint')}
-                </span>
-              </div>
-              <div className="settings-field">
-                <label className="settings-toggle">
-                  <span className="settings-label">
-                    {t('settings.accessibility.cwTurnSound.label')}
-                  </span>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={form.soundCwTurn ?? false}
-                    className={`toggle${form.soundCwTurn ? ' on' : ''}`}
-                    onClick={() => updateBool('soundCwTurn', !form.soundCwTurn)}
-                  >
-                    <span className="toggle-knob" />
-                  </button>
-                </label>
-                <span className="settings-hint">
-                  {t('settings.accessibility.cwTurnSound.hint')}
-                </span>
-              </div>
-              <div className="settings-field">
-                <label className="settings-toggle">
-                  <span className="settings-label">
-                    {t('settings.accessibility.logPromptSound.label')}
-                  </span>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={form.soundLogPrompt ?? false}
-                    className={`toggle${form.soundLogPrompt ? ' on' : ''}`}
-                    onClick={() => updateBool('soundLogPrompt', !form.soundLogPrompt)}
-                  >
-                    <span className="toggle-knob" />
-                  </button>
-                </label>
-                <span className="settings-hint">
-                  {t('settings.accessibility.logPromptSound.hint')}
-                </span>
-              </div>
+                <Help k="settings.accessibility.announce.hint" />
+              </SettingsField>
             </div>
-          </fieldset>
+          </SettingsSection>
           </>
     </>
   )

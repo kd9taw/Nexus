@@ -655,6 +655,8 @@ const MESSAGE_LINES: &[(&str, &str, &str)] = &[
     ("js8", "Auto-reply not made, ", ": "),
     ("js8", "Auto-reply not sent, ", ": "),
     ("tx", "JS8 ", " frame withheld (not armed): "),
+    ("tx", "JS8 ", " outside the license's privileges: "),
+    // As Nexus 1.26 and older spelled it: their lines are still in a log on disk.
     ("tx", "JS8 ", " outside the licence's privileges: "),
 ];
 
@@ -662,6 +664,8 @@ const MESSAGE_LINES: &[(&str, &str, &str)] = &[
 /// heartbeat note, the station's fixed notices and the API's errors.
 const JS8_NO_MESSAGE: &[&str] = &[
     "band schedule",
+    "QSY to center: ",
+    // As Nexus 1.26 and older spelled it: their lines are still in a log on disk.
     "QSY to centre: ",
     "checksum failed from ",
     "@ALLCALL from ",
@@ -2838,7 +2842,7 @@ fn summary_text(g: &Gathered, o: &ReportOptions) -> String {
             let active = the_radio(s).map(|r| r.id);
             for (k, r) in s.radios.iter().enumerate() {
                 let n = k + 1;
-                let name = rig_name(r.rig_model).unwrap_or("model not in the catalogue");
+                let name = rig_name(r.rig_model).unwrap_or("model not in the catalog");
                 let mark = if Some(r.id) == active {
                     " (in use)"
                 } else {

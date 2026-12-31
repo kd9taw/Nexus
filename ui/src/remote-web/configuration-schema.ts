@@ -19,6 +19,8 @@ export const SETTINGS_KEYS = [
   'fst4PeriodS',
   'msk144PeriodS',
   'jt65Submode',
+  'vhfFeatures',
+  'emeDelay',
   'q65Submode',
   'js8Speed',
   'js8RxSpeeds',
@@ -45,6 +47,8 @@ export const SETTINGS_KEYS = [
   'js8ResetActivity',
   'js8PaneStyle',
   'rptrOffsetOverrideHz',
+  'rptrMemoryMhz',
+  'rptrLeft',
   'fdActive',
   'fdClass',
   'fdEvent',
@@ -100,6 +104,7 @@ export const SETTINGS_KEYS = [
   'sstvHoldDataSubmode',
   'aprsDataFm',
   'logStationPowerWithAmp',
+  'keepSetPower',
   'setRigMode',
   'operatingMode',
   'licenseClass',
@@ -273,10 +278,12 @@ export const SETTINGS_KEYS = [
   'alertDxccBands',
   'alertGridBands',
   'b4MatchMode',
+  'b4Since',
   'alertRareGridBands',
   'alertContinents',
   'alertEntities',
   'wheelTuneSensitivity',
+  'zeroLowerDigits',
   'announceVerbosity',
   'soundTxState',
   'soundDecodeTick',
@@ -409,6 +416,8 @@ export const NEWER_SETTINGS = {
   dateFormat: '',
   // …and one that predates the scale digits' size draws them at the size UI scale gives: 100 %.
   scaleDigitsPct: 100,
+  // …and one that predates zeroing the lower digits leaves them: that setting off.
+  zeroLowerDigits: false,
   // …and one that predates "my bands" hides no band.
   hiddenBands: [],
   // …and one that predates added bands adds none.
@@ -420,6 +429,8 @@ export const NEWER_SETTINGS = {
   showCountyNeeds: false,
   // …and one that predates counting a new mode by class counts each mode on its own: that setting off.
   newModeByClass: false,
+  // …and one that predates the B4 cutoff marks a station worked at any time: all time.
+  b4Since: '',
   // …and one that predates JS8Call's startup reset keeps its lists from one run to the next: off.
   js8ResetActivity: false,
   // …and one that predates JS8Call's colours and fonts draws every JS8 pane in the theme's.
@@ -427,6 +438,8 @@ export const NEWER_SETTINGS = {
   // A station that predates the "an amplifier Nexus can't read is inline" switch logs the radio's
   // measured power: that setting off.
   logStationPowerWithAmp: false,
+  // …and one that predates keeping the set power over a band change never sends it again: off.
+  keepSetPower: false,
   // A station that predates the Open Spotting Network neither asks for scores nor sends a record:
   // both of its switches off, as they ship.
   osn: { takePart: false, showScores: false },
@@ -436,6 +449,13 @@ export const NEWER_SETTINGS = {
   // A station that predates "Erase decodes after band change" emptied its decode panes on every
   // band change: that setting on.
   eraseDecodesAfterBandChange: true,
+  // …and one that predates where a repeater's shift came from keeps it on every band, as one set by hand.
+  rptrMemoryMhz: 0,
+  rptrLeft: [],
+  // …and one that predates the moonbounce way of decoding JT65 and Q65 decodes them the ordinary way: off.
+  vhfFeatures: false,
+  // …and one that predates "Decode after EME delay" decodes at the ordinary moment: off.
+  emeDelay: false,
 } as const
 /** The per-radio withheld list, mirroring Rust RADIO_WITHHELD_KEYS. Empty today by design: it
  *  exists so the first per-radio credential has somewhere to go that is not the wire, and so the
@@ -497,6 +517,8 @@ export const SETTINGS_SHAPES = {
   "fst4PeriodS": "number",
   "msk144PeriodS": "number",
   "jt65Submode": "number",
+  "vhfFeatures": "boolean",
+  "emeDelay": "boolean",
   "q65Submode": "number",
   "js8Speed": "number",
   "js8RxSpeeds": "number",
@@ -523,6 +545,8 @@ export const SETTINGS_SHAPES = {
   "js8ResetActivity": "boolean",
   "js8PaneStyle": "object",
   "rptrOffsetOverrideHz": "number",
+  "rptrMemoryMhz": "number",
+  "rptrLeft": "array",
   "fdActive": "boolean",
   "fdClass": "string",
   "fdEvent": "string",
@@ -578,6 +602,7 @@ export const SETTINGS_SHAPES = {
   "sstvHoldDataSubmode": "boolean",
   "aprsDataFm": "boolean",
   "logStationPowerWithAmp": "boolean",
+  "keepSetPower": "boolean",
   "setRigMode": "boolean",
   "operatingMode": "string",
   "licenseClass": "string",
@@ -751,10 +776,12 @@ export const SETTINGS_SHAPES = {
   "alertDxccBands": "string",
   "alertGridBands": "string",
   "b4MatchMode": "boolean",
+  "b4Since": "string",
   "alertRareGridBands": "string",
   "alertContinents": "array",
   "alertEntities": "array",
   "wheelTuneSensitivity": "number",
+  "zeroLowerDigits": "boolean",
   "announceVerbosity": "string",
   "soundTxState": "boolean",
   "soundDecodeTick": "boolean",

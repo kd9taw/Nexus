@@ -20,7 +20,7 @@ the **open at launch** tick. The rows are documentation fixtures, not a target.*
 Each row is one opportunity, ranked by value to your log:
 
 - **watch list** (120) — a station on your watch list
-  ([Settings ▸ Spots & Alerts](settings-reference.md#spots--alerts)): by call, prefix, country or
+  ([Settings ▸ Spots and alerts](settings-reference.md#spots-and-alerts)): by call, prefix, country or
   grid, worked or not. It is on the board whenever it is heard, even when it advances nothing, and
   nothing outranks it,
 - **ATNO** (all-time-new-one, 100) — an entity you've never worked,
@@ -53,13 +53,13 @@ The same vocabulary appears on the decode feed in the cockpits, so the two read 
 | **WATCH** | watch list | On your watch list — the same lime tile the Call Roster, the Stations list and Spots put on that station. |
 | **NEW ONE** | ATNO | New DXCC entity — an all-time new one. |
 | **ZONE** | new zone | New CQ zone on this band (5BWAZ). |
-| **STATE** | new state | New US state on this band (5BWAS) — inferred from the grid, so confirm from the log. |
+| **STATE** | new state | New US state on this band (5BWAS) — from the station's license address, else a best guess from its grid square, so confirm from the log. |
 | **GRID** | new grid | New grid square on this band (VUCC counts per band). |
 | **BAND** | new band | A new band-slot for an entity you have worked. |
 | **MODE** | new mode | A new mode for an entity you have worked, on any band. |
 | **LoTW** | confirmation opportunity | Worked on this band, not yet confirmed. A LoTW match or a paper card closes it; eQSL and QRZ do not count toward awards, so they do not clear it. |
 
-**DXPED**, **POTA** and **SOTA** layer on top as icons and never set the row's colour — the
+**DXPED**, **POTA** and **SOTA** layer on top as icons and never set the row's color — the
 award tier keeps that. A row can carry several, as the **STATE + GRID** row in the picture
 does. A separate **💎 ULTRA** pill (or the quieter **RARE** gem) rides in the Need cell for a
 grid-square rarity tier: RARE is almost no land, ULTRA is open water — only a rover, a
@@ -91,14 +91,14 @@ sort order and color:
 
 | Need tag | Priority |
 |-----------|----------|
-| `Wanted` — on your watch list (Settings ▸ Spots & Alerts), heard, worked or not | 120 |
+| `Wanted` — on your watch list (Settings ▸ Spots and alerts), heard, worked or not | 120 |
 | `NewEntity` — ATNO, an all-time new DXCC entity | 100 |
 | `NewIota` — new IOTA island group, any band | 80 |
 | `NewZone` — new CQ zone (WAZ) | 70 |
 | `NewState` — new state (WAS) | 60 |
 | `NewGrid` — new Maidenhead square | 55 |
 | `NewBand` — new band-slot | 50 |
-| `NewMode` — new mode for the entity, any band; each mode counts on its own (FT8 and FT4 apart, USB and LSB both SSB). A station heard in a mode no contact is logged in (a WSPR beacon, VarAC) counts by its class. With **Settings ▸ Spots & Alerts ▸ Alerts ▸ Count new modes by class** on, CW, phone and digital are the only three modes, as for DXCC | 30 |
+| `NewMode` — new mode for the entity, any band; each mode counts on its own (FT8 and FT4 apart, USB and LSB both SSB). A station heard in a mode no contact is logged in (a WSPR beacon, VarAC) counts by its class. With **Settings ▸ Spots and alerts ▸ Alerts ▸ Count new modes by class** on, CW, phone and digital are the only three modes, as for DXCC | 30 |
 | `NewPark` — a park or summit not yet worked in the activation running now | 20 |
 | `Confirm` — confirmation opportunity | 10 |
 | `Dxped` — active DXpedition chip | 0 |
@@ -112,7 +112,7 @@ The chips at 0 do not rank a row on their own; the award tag alongside them does
 
 DXpedition, POTA, SOTA and WWFF are chips appended to a row that already has an award tier; the chip itself is priority-neutral. The +15 DXpedition bump *can* cross a tier boundary where adjacent tiers sit only 10 points apart — a DXpedition-bumped New band (50 + 15 = 65) outranks a plain New state (60) and a plain New grid (55).
 
-`NewPark` is not one of those chips and is easy to confuse with them. `Pota` and `Sota` say a station is activating; `NewPark` says you have something to gain by working it — the log holds no contact with that reference, from that activator, on today's UTC day. POTA credits a reference once per activator per Zulu day, and the activation export already slices the log on that same boundary, so an activator who returns to a park tomorrow is a fresh opportunity while the one you logged an hour ago is not. A park worked in the activation that is running now keeps only its programme chip and drops to priority 0, so it stops competing with real needs without vanishing from the POTA/SOTA filter.
+`NewPark` is not one of those chips and is easy to confuse with them. `Pota` and `Sota` say a station is activating; `NewPark` says you have something to gain by working it — the log holds no contact with that reference, from that activator, on today's UTC day. POTA credits a reference once per activator per Zulu day, and the activation export already slices the log on that same boundary, so an activator who returns to a park tomorrow is a fresh opportunity while the one you logged an hour ago is not. A park worked in the activation that is running now keeps only its program chip and drops to priority 0, so it stops competing with real needs without vanishing from the POTA/SOTA filter.
 
 The reference comes from the hunter side of the log (ADIF `SIG_INFO` / `SOTA_REF`), so a contact logged without it is invisible to this and the park keeps reading as needed. Nexus adds it when you pick the activator yourself (HUNT, or Work on the board). It also adds it to an FT8 or FT4 contact however that started, an activator answering your CQ included, when they are spotted at just one park or summit: the spot has to be on the contact's band, in a digital mode, and no more than an hour old when the contact ended. The contact takes the park's state too. Nexus adds none when the spot lists show the station at two references, when a spot says it has gone QRT and none is newer, when the call you worked is the same operator in another country or at sea (KH6/K1ABC or K1ABC/MM for a spot of K1ABC), or with contest mode on. A contact you log some minutes late takes no park from a spot made since. A spot that names other parks only in its comment counts as the one park it is listed under. With **Prompt before logging** on, the popup shows the park and × takes it out before anything is logged or sent; with it off, a message names the park. Where none was added, add it in the Logbook: for a park, under **Park (worked)**. The need then clears. The imported "Hunted Parks.CSV" cannot help here: it carries no dates, so it cannot say which activation a hunt belonged to. It still answers the all-time question behind the hunter panel's NEW PARK badge.
 
@@ -133,6 +133,9 @@ already played:
 *The alert in Nexus 1.26.1. Chip, call, entity, beam heading from your grid, and where to point
 the radio — then **Work it**, which QSYs and sets up the QSO. It fires the moment the spot
 lands rather than waiting for the board's own 30-second poll.*
+
+Only a spot that comes in live does this. The spots Nexus asks a cluster node for when it
+connects ([Catching up](spots.md#the-tour)) stand on the board as needed, without an alert.
 
 It carries the same need chip vocabulary as the board, and the bearing is there because turning
 the antenna is what those seconds get spent on. **It does not time out.** An alert that
@@ -182,10 +185,10 @@ says what is shortening it.*
 Filters persist across restarts. **Filter** opens the chips, in these groups:
 
 - **Need type** — All, Watch list, ATNO, New band, New mode, New zone, New grid, New state,
-  New IOTA, New park, Unconfirmed, then the programme chips DXped, POTA, SOTA and WWFF. **Watch list** keeps exactly the
-  stations on your watch list ([Settings ▸ Spots & Alerts](settings-reference.md#spots--alerts))
+  New IOTA, New park, Unconfirmed, then the program chips DXped, POTA, SOTA and WWFF. **Watch list** keeps exactly the
+  stations on your watch list ([Settings ▸ Spots and alerts](settings-reference.md#spots-and-alerts))
   that are on the air, and follows an edit of the list straight away. **ATNO** and **New grid**
-  filter within the bands chosen under [Settings ▸ Spots & Alerts ▸ Alerts](settings-reference.md#alerts)
+  filter within the bands chosen under [Settings ▸ Spots and alerts ▸ Alerts](settings-reference.md#alerts)
   (New DXCC, New grid, Rare grid 💎): with New grid and Rare grid 💎 at VHF+, the defaults, no HF
   grid is listed however the chips are set. The alert switch beside those menus turns the sound and the pop-up
   on and off and changes nothing on the board.
@@ -195,18 +198,19 @@ Filters persist across restarts. **Filter** opens the chips, in these groups:
   means *show only these*.
 - **Mode class** — Digital, CW, Phone.
 - **State** — one chip for each US state present on the board (VT in the picture); click it
-  to show only that state's needs.
+  to show only that state's needs. Rhode Island and Delaware come only from the callsign's
+  license, because both are smaller than a grid square.
 - **My privileges** hides the needs you may not transmit to under your license class.
   **Heard on my continent** is not a switch: it is there to say that the board only lists spots
   heard on your continent, and its tooltip gives the rule.
 
 **Clear** wipes them all. Which chips are offered follows what your station can produce:
 CW and Phone rows appear **only when those operating modes are enabled**
-([Settings ▸ App ▸ Features](settings-reference.md#features)), so a
+([Settings ▸ Nexus itself ▸ Features](settings-reference.md#features)), so a
 digital-only operator's board stays clean. This is also why phone/SSB needs can
 look sparse: RBN auto-spots only CW and digital, so SSB needs come from the
 human DX cluster — see which cluster nodes are working, or list your own, in
-[Settings ▸ Services](settings-reference.md#integrations--feeds).
+[Settings ▸ Spots and alerts](settings-reference.md#where-spots-come-from-and-who-hears-you).
 
 ### As a box on Conditions or beside your cockpit
 

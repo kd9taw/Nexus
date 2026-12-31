@@ -3,7 +3,8 @@
 //! never be keyed anywhere but on the frequency Nexus shows and judged (#676).
 use super::omnirig_coverage::OmniScene;
 use super::*;
-use crate::omnirig::drops::DropOmni;
+use crate::omnirig::{drops::DropOmni, OmniRigClient};
+use std::sync::atomic::Ordering;
 use tempo_app::settings::{CwKeyerBackend, LicenseClass, SatVfoMap};
 
 type Scene = OmniScene<DropOmni>;
@@ -452,21 +453,29 @@ fn a_phone_key_waits_for_no_split_write_when_the_radio_reads_on_it() {
     let press = |s: &mut Scene| {
         s.mock.radio_log.lock().unwrap().clear();
         let n = s.mock.keyed_on.lock().unwrap().len();
+        let splits = s.mock.splits_asked.load(Ordering::Relaxed);
         let at = Instant::now();
         ptt(s, true);
         until(s, "the key", |s| s.mock.keyed_on.lock().unwrap().len() > n);
         let took = at.elapsed();
         let log = s.mock.radio_log.lock().unwrap().clone();
+        let splits = s.mock.splits_asked.load(Ordering::Relaxed) - splits;
         ptt(s, false);
         run(s, 300);
-        (took, log)
+        (took, log, splits)
     };
     let simplex = press(&mut s).0;
     ask(&s, Some(14.205));
-    run(&mut s, 300);
-    let (split, log) = press(&mut s);
+    // Judged from the moment OmniRig reads the radio on the split, however long that took it.
+    until(&mut s, "OmniRig reads the split", |s| {
+        let read = (s.mock.split(), s.mock.vfo_dials().1);
+        read == (Ok(true), Some(14_205_000)) && shown(s) == (Some(14.205), None)
+    });
+    let (split, log, splits) = press(&mut s);
     eprintln!("PTT to the key at OmniRig: simplex {simplex:?}, split {split:?}");
     assert_eq!(log, ["key true"]);
+    // The radio's log cannot show a split OmniRig dropped as the one it already reads.
+    assert_eq!(splits, 0, "the split was written again before the key");
 }
 
 /// ⭐ A SPOT WORKED IN SPLIT ON ANOTHER FREQUENCY, and OmniRig still showing the old dial: that reading is
@@ -684,16 +693,59 @@ fn a_split_the_loop_gave_up_on_turned_off_at_the_radio_keys_where_the_screen_say
     );
     assert!(s.mock.radio().split, "scene: the split went out");
     s.mock.poll_again(20);
-    std::thread::sleep(Duration::from_millis(150)); // OmniRig reads the radio in split
+    // OmniRig reads the radio in split, and the shim, which looks every 200 ms, has looked twice.
+    std::thread::sleep(Duration::from_millis(500));
     s.mock.change(None, |v| v.split = false);
-    run(&mut s, 1_000);
+    // …and in simplex before the loop's next pass: its own split off could otherwise get there first.
+    std::thread::sleep(Duration::from_millis(40));
+    run_told(&mut s, "split off at the radio", 1_000);
     ptt(&mut s, true);
-    run(&mut s, 400);
+    run_told(&mut s, "PTT", 400);
     let keyed = s.mock.keyed_on.lock().unwrap().clone();
     let line = ptt_line(&s);
+    if keyed.is_empty() {
+        // Too late for this test. When does it come, and what was waited for? The account is above.
+        run_told(&mut s, "PTT held on, past the time allowed", 3_000);
+    }
     ptt(&mut s, false);
     run(&mut s, 100);
     assert_eq!(keyed, [14_200_000], "line {line:?}");
+}
+
+/// [`run`], printing what the loop waits for each time that changes, how long its longest step took,
+/// and when the key came.
+fn run_told(s: &mut Scene, what: &str, ms: u64) {
+    let (begun, mut last, mut longest) = (Instant::now(), String::new(), Duration::ZERO);
+    while begun.elapsed() < Duration::from_millis(ms) {
+        let step = Instant::now();
+        s.step();
+        longest = longest.max(step.elapsed());
+        let now = {
+            let e = s.engine.lock().unwrap();
+            format!(
+                "keyed on {:?} | radio in split {} | allowed {} split unknown {} | split write pending {} \
+                 waits {} held {} off owed {} | radio keyed {} cat {:?} | PTT line {:?} | CAT line {:?}",
+                s.mock.keyed_on.lock().unwrap(),
+                s.mock.radio().split,
+                e.tx_allowed(),
+                e.split_unknown(),
+                s.state.split_write_pending,
+                s.state.split_waits,
+                s.state.hold_split,
+                s.state.refused_split_off_at.is_some(),
+                s.state.operator_keyed(),
+                s.state.cat_ok,
+                e.snapshot().radio.audio_error,
+                e.cat_detail(),
+            )
+        };
+        if now != last {
+            println!("{what}, {} ms: {now}", begun.elapsed().as_millis());
+            last = now;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    println!("{what}: longest step {} ms", longest.as_millis());
 }
 
 /// A split off whose call ran past the budget and that OmniRig then failed: the radio stays in split.
@@ -777,5 +829,42 @@ fn a_split_off_kept_during_a_microphone_over_that_omnirig_fails_keys_nothing_on_
         ptt(&mut s, false);
         run(&mut s, 100);
         assert_eq!(keyed, [14_200_000], "line {line:?}");
+    }
+}
+
+/// ⛔ A SPLIT OFF KEPT WHILE THE RADIO'S OWN MICROPHONE IS KEYED holds a PTT pressed meanwhile: the screen
+/// says what it waits for. The microphone let go of, the PTT keys where the screen says; if that takes
+/// ten seconds, the PTT is dropped, transmit goes off and the screen says why.
+#[test]
+fn a_ptt_behind_a_split_kept_during_a_microphone_over_is_said_and_has_a_limit() {
+    for late in [false, true] {
+        let mut s = scene("phone", 50);
+        ask(&s, Some(14.205));
+        run(&mut s, 800);
+        assert_eq!(shown(&s), (Some(14.205), None), "scene: split taken");
+        s.mock.change(None, |v| v.keyed = true);
+        run(&mut s, 1_500);
+        ask(&s, None);
+        run(&mut s, 100);
+        assert_eq!(shown(&s).1, Some(None), "scene: kept");
+        ptt(&mut s, true);
+        run(&mut s, 3_000);
+        let line = ptt_line(&s).unwrap_or_default();
+        assert!(line.contains("reports it is transmitting"), "{line:?}");
+        if late {
+            run(&mut s, 8_000);
+            let line = ptt_line(&s).unwrap_or_default();
+            assert!(line.starts_with("Not sent: "), "{line:?}");
+            let e = s.engine.lock().unwrap();
+            assert!(!e.manual_ptt() && !e.tx_enabled(), "it stands");
+        }
+        assert!(s.mock.keyed_on.lock().unwrap().is_empty(), "late {late}");
+        s.mock.change(None, |v| v.keyed = false);
+        run(&mut s, 1_500);
+        let keyed = s.mock.keyed_on.lock().unwrap().clone();
+        ptt(&mut s, false);
+        run(&mut s, 100);
+        let want: &[u64] = if late { &[] } else { &[14_200_000] };
+        assert_eq!(keyed, want, "late {late}, {:?}", ptt_line(&s));
     }
 }

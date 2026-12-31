@@ -108,7 +108,7 @@ pub use engine::{
     SpaceWxView, OPENING_BANDS,
 };
 pub use fccstate::FccStates;
-pub use gettingout::{getting_out, GettingOut, HeardMe};
+pub use gettingout::{getting_out, GettingOut, HeardMe, HeardMeOn};
 pub use gridrarity::{grid_rarity, GridRarity};
 pub use gridstate::state_for_grid;
 pub use heardnear::{heard_near, HeardNear, HeardNearList, NearLimits};
@@ -138,11 +138,12 @@ pub use needalert::{
 };
 pub use opening::{
     classify as classify_opening, detect as detect_openings_v2, reciprocity, BandFeatures,
-    BandSignal, OpeningConfig, OpeningEpisode, OpeningEvent, OpeningTracker,
+    BandSignal, Feeds, Listening, OpeningConfig, OpeningEpisode, OpeningEvent, OpeningTracker,
+    Receiver, Standing,
 };
 pub use pathday::{
-    day_is_well_formed, path_day, refresh_hours, refresh_regions, sweep_regions, PathDay,
-    PathDayBand, PathDayCell, PathDayHour, PathRegion, RegionDay, PATH_REGIONS,
+    day_is_well_formed, in_north_america, path_day, refresh_hours, refresh_regions, sweep_regions,
+    PathDay, PathDayBand, PathDayCell, PathDayHour, PathRegion, RegionDay, PATH_REGIONS,
 };
 pub use pathgeo::{
     path_geometry, path_geometry_route, KpSource, PathGeoHour, PathGeometry, PathSegment,

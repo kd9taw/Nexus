@@ -26,7 +26,7 @@ import { openPanelWindow } from '../api'
 import { useFrameInfo } from '../features/boards/BoardFrame'
 import { BOARD_TIERS, type BoardTier } from '../features/boards/boardGrid'
 import { headFillValue, isFactoryBoardId, type Board } from '../features/boards/boardSchema'
-import { FT_GUIDED_BOARD, FT_SIMPLE_BOARD, type FtLayoutMode } from '../features/widgets/ft/ftBoards'
+import { FT_EME_BOARD, FT_GUIDED_BOARD, FT_SIMPLE_BOARD, type FtLayoutMode } from '../features/widgets/ft/ftBoards'
 import { surfaceGet, surfaceSet } from '../features/windowScope'
 import { useShellSlot } from '../shell/shellSlots'
 import { dockDrawsMeters } from './FtDock'
@@ -141,7 +141,8 @@ export function FtBoardTools({
   onPopOut?: () => void
   /** Bring the waterfall back from its own window, while the head it left is closed up (#604). Absent: no button. */
   onRedockWaterfall?: () => void
-  /** The waterfall is already re-docked but its head waits for transmit to go off: the button says so. */
+  /** The waterfall is already re-docked but its head waits for transmit to go off, or for this button pressed with
+   *  nothing on the air: the button says so. */
   redockWaits?: boolean
   /** The ⊞ Panels menu: which panes this window's board shows, and the way back to the factory board. */
   panels?: ReactNode
@@ -163,6 +164,8 @@ export function FtBoardTools({
           // Guided (stations first): drawn as it is, like the Simple board, and a segment beside Classic and Roster. Its head
           // is the Simple board's, so a switch to or from it is a board switch, refused on the air like any other.
           { id: FT_GUIDED_BOARD.id, label: t('operate.header.layout.guided.label'), title: t('operate.header.layout.guided.title'), fixed: true, segment: true },
+          // EME (moonbounce): drawn as it is too, and in the list only: it is one operator's board in many.
+          { id: FT_EME_BOARD.id, label: t('operate.header.layout.eme.label'), title: t('operate.header.layout.eme.title'), fixed: true },
         ]}
         // Classic and Roster stand under one head (features/widgets/ft/ftBoards; its test holds the two heads equal), so
         // a pick between them moves nothing above the strip and stays live, on the air too, as it always was.

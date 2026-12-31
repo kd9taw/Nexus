@@ -224,6 +224,7 @@ Both tiers carry the **same 77-bit payload and the same LDPC(174,91) FEC.** Only
 - 4-CPM, coherent turbo equalization, 4 s cycle, ~−15 dB AWGN threshold (simulated).
 - **Wins** when the path is stable: short-to-medium haul, ground wave, quiet bands, and any time you want a real conversation cadence.
 - **Loses** under fading/multipath. Coherence is the Achilles heel: *because it is coherent it extracts the most information per second of air time — but coherence is exactly what multipath/Doppler spreading destroys.*
+- **What the receiver does about it:** a signal that the coherent decoder cannot read gets a second decode with the carrier phase followed symbol by symbol (a BCJR over 32 phase levels, after Barbieri & Colavolpe, IEEE Trans. Wireless Commun., 2007), from a sync that judges each Costas group against its own strength. The transmitted signal is unchanged. Simulated, 200 overs a figure, on the ITU-R F.1487 mid-latitude paths: at +5 dB it reads 99 % on the quiet path, 100 % on the moderate and 98 % on the disturbed one (the coherent decoder alone: 96, 74 and 37 %); at −6 dB, 83, 80 and 51 %.
 
 ### 7.2 TempoDeep — Robust, non-coherent
 

@@ -44,7 +44,7 @@ interface MenuProps {
   trigger: ReactNode
   items: MenuEntry[]
   className?: string
-  /** FT's mode menu alone: opens over the stop controls instead of keeping clear of them (MenuParts.tsx). */
+  /** FT's mode menu alone, of the menus drawn here: opens over the stop controls instead of keeping clear of them (MenuParts.tsx). */
   overStops?: boolean
 }
 

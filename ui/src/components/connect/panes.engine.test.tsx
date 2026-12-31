@@ -42,13 +42,13 @@ describe('the Band Outlook pane names its engine', () => {
   it('on the path to a selected call', () => {
     const path = (p: Partial<PathPrediction>) => badge({ selectedCall: 'G4XYZ', pathPred: pred(p) })
     expect(path({ engine: 'p533' })).toBe('P.533')
-    expect(path({ engine: 'heuristic' })).toBe('modelled')
-    expect(path({ engine: 'heuristic', engineFallback: true })).toBe('modelled: P.533 could not run')
+    expect(path({ engine: 'heuristic' })).toBe('modeled')
+    expect(path({ engine: 'heuristic', engineFallback: true })).toBe('modeled: P.533 could not run')
   })
 
   it('on the outlook to DX', () => {
     const ring = (p: Partial<PathPrediction>) => badge({ selectedCall: null, bandOutlook: pred(p), outlookOpen: [] })
-    expect(ring({ engine: 'p533' })).toBe('modelled · DX')
-    expect(ring({ engine: 'heuristic', engineFallback: true })).toBe('modelled: P.533 could not run')
+    expect(ring({ engine: 'p533' })).toBe('modeled · DX')
+    expect(ring({ engine: 'heuristic', engineFallback: true })).toBe('modeled: P.533 could not run')
   })
 })

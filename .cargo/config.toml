@@ -1,0 +1,8 @@
+# Cargo starts every test program through scripts/whole-test, which turns one that ends early with
+# exit code 0 into a failure; its header says why and what it leaves alone. Nothing here changes
+# how anything is built.
+#
+# Linux only. A runner is a script, and macOS takes the DYLD_* variables away from one, which some
+# `cargo run` there need. No job runs the tests on macOS or Windows.
+[target.'cfg(target_os = "linux")']
+runner = "scripts/whole-test"

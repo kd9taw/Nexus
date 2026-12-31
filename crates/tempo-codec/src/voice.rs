@@ -171,10 +171,15 @@ impl WavSink {
         }
         self.since_flush += samples.len() as u32;
         if self.since_flush >= VOICE_RATE {
-            self.since_flush = 0;
-            self.writer.flush().map_err(to_io)?; // patches header + flushes the BufWriter
+            self.checkpoint()?; // patches header + flushes the BufWriter
         }
         Ok(())
+    }
+
+    /// Bring the file up to date now: every sample written so far, and a header that says so.
+    pub fn checkpoint(&mut self) -> std::io::Result<()> {
+        self.since_flush = 0;
+        self.writer.flush().map_err(to_io)
     }
 
     /// Finalize the WAV header (length) and close the file.

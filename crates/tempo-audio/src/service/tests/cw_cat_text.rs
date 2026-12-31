@@ -27,7 +27,7 @@ const SEMICOLON: &str = "CW not sent: \";\" is never handed to the radio's own k
 /// A rigctld that records each line it is sent exactly as sent (only the `\n` that ends it taken
 /// off), and answers `f` 7.030 MHz, `m` CW, `t` not keyed and anything else `RPRT 0`.
 fn recording_rigctld() -> (String, Arc<Mutex<Vec<String>>>) {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let listener = crate::stand_in::listen();
     let addr = format!("127.0.0.1:{}", listener.local_addr().unwrap().port());
     let log = Arc::new(Mutex::new(Vec::<String>::new()));
     let log2 = Arc::clone(&log);
@@ -301,6 +301,22 @@ fn a_message_queued_for_a_winkeyer_then_keyed_by_the_radio_never_hands_it_a_semi
         "the CW screen says the `;` was not sent"
     );
     controls_key_as_before(&mut s, |e, text| e.send_cw(text));
+}
+
+/// `'` REACHES THE KEYER OF A RADIO WHOSE MANUAL LISTS IT, past the engine's rule and the
+/// rig's own, which each ask for the radio's model. CONTROL: any other radio's rig refuses the word, and every radio's one with a `"`.
+#[test]
+fn an_apostrophe_reaches_the_keyer_of_a_radio_whose_manual_lists_it() {
+    let mut s = Scene::new(station_with(|s| s.rig_model = 3073)); // IC-7300
+    s.rig.set_hamlib_model(3073);
+    s.engine.lock().unwrap().send_cw("I\u{2019}M OK K");
+    s.run(4);
+    assert_eq!(keyed(&s.lines(0)), ["b I'M", "b OK", "b K "]);
+    assert_eq!(s.keyer_error(), None);
+    assert!(s.rig.send_morse("\"OK\"").is_err(), "CONTROL");
+    s.rig.set_hamlib_model(2014); // TS-2000
+    assert!(s.rig.send_morse("I'M").is_err(), "CONTROL");
+    assert!(s.rig.send_morse("OK").is_ok(), "CONTROL");
 }
 
 /// ⛔ A CALLBOOK NAME OR STATE WITH A `;` KEYS THE REST, NEVER THE `;`. `{HISNAME}` and `{HISSTATE}`

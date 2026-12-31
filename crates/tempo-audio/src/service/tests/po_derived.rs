@@ -30,7 +30,7 @@ fn po_rigctld_script(
 ) -> (String, Arc<Mutex<Vec<String>>>) {
     let meters = meters.to_vec();
     use std::io::{BufRead, BufReader, Write};
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let listener = crate::stand_in::listen();
     let addr = format!("127.0.0.1:{}", listener.local_addr().unwrap().port());
     let log = Arc::new(Mutex::new(Vec::<String>::new()));
     let log2 = Arc::clone(&log);
@@ -192,14 +192,31 @@ fn a_watts_read_that_is_not_answered_is_not_a_refusal() {
 /// (`RadioLoop::rf_watchable`: an over of Nexus's own, a continuous carrier). The radio status it
 /// left behind.
 fn a_data_over(engine: &Arc<Mutex<Engine>>, addr: &str) -> tempo_app::dto::RadioStatus {
-    let mut rig = Rig::rigctld(addr);
+    a_data_over_of(engine, addr, 80)
+}
+
+/// [`a_data_over`], `ticks` of 50 ms long.
+fn a_data_over_of(
+    engine: &Arc<Mutex<Engine>>,
+    addr: &str,
+    ticks: u32,
+) -> tempo_app::dto::RadioStatus {
+    a_data_over_keyed_by(engine, Rig::rigctld(addr), ticks)
+}
+
+/// [`a_data_over_of`] on `rig`, whatever keys it.
+fn a_data_over_keyed_by(
+    engine: &Arc<Mutex<Engine>>,
+    mut rig: Rig,
+    ticks: u32,
+) -> tempo_app::dto::RadioStatus {
     let mut backend = MockBackend::new();
     let mut state = loop_state_for(engine);
     state.cur_md = "PKTUSB".to_string();
     let (sinks, mut ra, mut rr) = (no_sinks(), mock_reopen_audio(), mock_reopen_rig());
     let mut station = StationSinks::new();
     let mut t = 0.0;
-    for _ in 0..80 {
+    for _ in 0..ticks {
         t += 50.0;
         // The over is opened again each tick: the loop ends one it finds no transmission for
         // (nothing here queued audio), and the watch has judged the tick by then. The control
@@ -270,6 +287,67 @@ fn a_derived_figure_is_never_logged_and_never_judged() {
         "a share of 0 raises no no-RF note — {:?}",
         radio.cat_detail
     );
+}
+
+/// ⭐ THE SCREEN IS TOLD, not only the CAT status: an over that puts out nothing raises the
+/// snapshot's own flag, by the watch's one verdict. Nothing in its first two seconds, nothing with
+/// power, nothing where the radio reports no watts at all or only a share of its meter.
+#[test]
+fn an_over_without_power_is_told_to_the_screen() {
+    let over = |watts, meter, ticks| {
+        let (addr, _) = po_rigctld(watts, meter);
+        a_data_over_of(&engine_for(3073, 100), &addr, ticks).no_power_out
+    };
+    assert!(over("0.000000\n", "0.000000\n", 80), "4 s of 0 W");
+    assert!(
+        !over("0.000000\n", "0.000000\n", 36),
+        "1.8 s: the carrier may still be building"
+    );
+    assert!(!over("5.000000\n", "0.050000\n", 80), "5 W");
+    assert!(!over("RPRT 0\n", "RPRT 0\n", 80), "no power reading");
+    assert!(!over("RPRT -1\n", "0.000000\n", 80), "a share of 0");
+}
+
+/// ⭐ A ZERO THE RADIO WAS NEVER ASKED FOR IS NOT "NO POWER"
+/// ([`crate::rigmodels::zero_watts_is_the_radios`]). Hamlib's TS-590 driver answers 0 W by itself
+/// while Hamlib did not key the radio, so one keyed by VOX or by a line of Nexus's own was told
+/// "no power" on every over it sent; FLRig answers 0 for every radio it has no power meter for.
+/// Neither the screen nor the CAT status may say it. The controls: the same zero from a radio that
+/// was asked, and from a TS-590 keyed over CAT, still does.
+#[test]
+fn a_zero_the_radio_was_never_asked_for_raises_nothing() {
+    let line = || PttMode::Serial {
+        port: "COM9".into(),
+        line: SerialLine::Rts,
+    };
+    for (model, mode, judged) in [
+        (3073, PttMode::Vox, true),
+        (3073, line(), true),
+        (2041, PttMode::Vox, true),
+        (2037, PttMode::Cat, true),
+        (2037, PttMode::CatData, true),
+        (2, PttMode::Cat, true),
+        (2031, PttMode::Vox, false),
+        (2037, PttMode::Vox, false),
+        (2037, line(), false),
+        (2053, line(), false),
+        (2, PttMode::Vox, false),
+        (4, PttMode::Cat, false),
+        (4, PttMode::Vox, false),
+    ] {
+        let (addr, _) = po_rigctld("0.000000\n", "0.000000\n");
+        let scene = format!("model {model}, {mode:?}");
+        let rig = Rig::with_control(Some(addr), mode);
+        let radio = a_data_over_keyed_by(&engine_for(model, 100), rig, 80);
+        assert_eq!(radio.tx_po_w, Some(0.0), "{scene}: the zero was read");
+        assert_eq!(radio.no_power_out, judged, "{scene}: the screen");
+        assert_eq!(
+            radio.cat_detail.contains("ZERO forward power"),
+            judged,
+            "{scene}: the CAT status, {:?}",
+            radio.cat_detail
+        );
+    }
 }
 
 /// #646: a rigctld that refuses `RFPOWER_METER_WATTS` and then answers `RFPOWER_METER` in WATTS, as

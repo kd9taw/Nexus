@@ -55,7 +55,7 @@ fn always_due(s: &mut RadioLoop) {
 fn a_hamlib_radio_is_never_asked_for_its_vfo_b_and_the_panel_says_so() {
     use std::io::{BufRead, BufReader, Write};
     for section in ["phone", "cw"] {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = crate::stand_in::listen();
         let addr = listener.local_addr().unwrap().to_string();
         let log = Arc::new(Mutex::new(Vec::<String>::new()));
         let connections = Arc::new(Mutex::new(0));

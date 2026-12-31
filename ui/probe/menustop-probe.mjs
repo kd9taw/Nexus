@@ -16,8 +16,8 @@
 // (halts +0); and with the open menu planted over the whole window, where check 1 must see Stop TX covered. If
 // either is not caught, that check cannot fail and the probe says so instead of passing.
 //
-// NOTHING IS DRAWN THROUGH A MENU (the operator's ruling): a menu over Stop TX covers it. Every menu but FT's two below
-// keeps clear of the stop controls (menuClear.ts), and that is what checks 1 to 6b hold.
+// NOTHING IS DRAWN THROUGH A MENU (the operator's ruling): a menu over Stop TX covers it. Every menu but the two
+// below keeps clear of the stop controls (menuClear.ts), and that is what checks 1 to 6b hold.
 //
 // ANY PART OF STOP TX COVERED IS COVERED. A menu can stand over part of Stop TX and leave its centre free (the band
 // menu over 41 % of it, the centre the button's own, was seen at 1366×768 @175 %), and a press on the covered part
@@ -46,24 +46,24 @@
 //      an item, so check 6 never sees it. Every `.ui-menu-pointer` drawn, as the triangle it is (its box, its turn about
 //      its foot), against every stop control's box grown by GAP. One that meets it is a red; the pointers measured are
 //      counted in the result.
-// THE CONTROL: a pointer planted over the left of Stop TX, beside the open band menu, must be caught by check 6b.
+// THE CONTROL: a pointer planted over the left of Stop TX, beside the open Help menu, must be caught by check 6b.
 //
-// TWO MENUS ARE EXEMPT, BY THE OPERATOR'S RULINGS (2026-12-05), both in FT's radio line: the mode menu (More modes ▾;
-// "I want to go back to the FT mode dropdown that goes below the dropdown bar. I don't care if it covers the stop tx
-// button, that is fine.") and the band menu (the band picker that leads the line, the same ruling for the band list).
+// TWO MENUS ARE EXEMPT, BY THE OPERATOR'S RULINGS: FT's mode menu (More modes ▾, 2026-12-05; "I want to go back to the
+// FT mode dropdown that goes below the dropdown bar. I don't care if it covers the stop tx button, that is fine.") and
+// the band menu, on FT since the same day and on every screen since 2026-12-27 (src/components/BandMenu.tsx, known here
+// by its own button, `button.band-menu-trigger`, which nothing else draws).
 // Each opens with `overStops` (ui/src/components/ui/MenuParts.tsx): not kept clear, so it may cover Stop TX. So
 // checks 4, 6 and 6b do not hold them; instead, opened:
 //   7. IT DROPS STRAIGHT BELOW ITS BUTTON: Radix's bottom side, its top under the button's foot, no translate and no
-//      pointer from the fit. Each of the two must be opened by at
-//      least one case, or its exemption is dead (a renamed trigger) and that is a red.
+//      pointer from the fit. The mode menu must be opened on FT, and the
+//      band menu on every screen covered but the Needed section (which draws none), or the exemption is dead there (a
+//      renamed trigger) and that is a red. Its left edge is bandmenu-probe's.
 //   8. THEY ARE THE ONLY ONES: any open menu marked `data-over-stops` whose button is not one of those two is a red.
-//      The other screens' band menus (Phone's and CW's band picker, the digital screens' radio lines) are not exempt.
-// In checks 1 to 3 the FT band menu may cover every point of Stop TX (that is the ruling): such a case is printed as a
+// In checks 1 to 3 the band menu may cover every point of Stop TX (that is the ruling): such a case is printed as a
 // note, held to check 7 instead, and Esc must close it, after which Stop TX is on top at its centre and every grid
 // point and one real click there stops once. Where it leaves part of Stop TX in sight, a click there must stop, as for
 // any menu.
-// The plants of checks 5, 6 and 6b (and their controls) use a menu that keeps clear: the screen's band menu where it
-// is not exempt, else Help.
+// The plants of checks 5, 6 and 6b (and their controls) use a menu that keeps clear: Help.
 // THE CONTROL: that menu planted over part of Stop TX AND marked `data-over-stops` must come out red by the same
 // verdict, or the exemption could swallow another menu.
 //
@@ -143,9 +143,9 @@ const MENUS = [['Help', `button.theme-chip[title="Help"]`], ['band', 'button.fre
 const LOCK = 'body { pointer-events: none !important } [data-radix-popper-content-wrapper] { pointer-events: auto !important }'
 const OVER_ALL = '[data-radix-popper-content-wrapper] { position: fixed !important; inset: 0 !important; transform: none !important; translate: none !important } [data-radix-popper-content-wrapper] > [role="menu"] { width: 100vw; height: 100vh; max-height: none !important }'
 const STOP = '.op-btn.stop'
-/** The buttons of the two menus that open over the stop controls (checks 7 and 8), both in FT's radio line: [name,
- *  selector]. The band picker's is FT's alone: the digital screens' radio lines draw an `.rl-band` too. */
-const OVER_MENUS = [['More modes', 'button.rl-more-modes'], ['band', '.radio-line:not(.digital-line) .rl-band button.band-menu-trigger']]
+/** The buttons of the two menus that open over the stop controls (checks 7 and 8): [name, selector]. The
+ *  band menu's button is BandMenu.tsx's own, on every screen. */
+const OVER_MENUS = [['More modes', 'button.rl-more-modes'], ['band', 'button.band-menu-trigger']]
 const OVER_SEL = OVER_MENUS.map(([, sel]) => sel).join(', ')
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -273,7 +273,7 @@ async function run([win], screen, [, trigger], plant) {
       return { stop: box(b), menu: box(document.querySelector('[role="menu"]')), onTop: top ? top.className || top.tagName : null, mid: [q.left + q.width / 2, q.top + q.height / 2] }
     })()`)
     const covered = found === 'covered'
-    // FT's band menu (checks 7 and 8) may cover every point of Stop TX: then it is held to dropping below its button,
+    // The band menu (checks 7 and 8) may cover every point of Stop TX: then it is held to dropping below its button,
     // Esc must close it, and Stop TX must then be on top at its centre and every grid point and stop on one click.
     const over = plant ? null : await evaluate(OVER)
     if (covered && over) {
@@ -409,10 +409,10 @@ const OVER = `(() => {
     pointer: document.querySelector('.ui-menu-pointer') != null,
   }
 })()`
-/** The reds of checks 7 and 8 for an open menu that opens over the stops (OVER's answer); none for FT's mode or band
- *  menu dropped as the ruling says. */
+/** The reds of checks 7 and 8 for an open menu that opens over the stops (OVER's answer); none for FT's mode menu or a
+ *  band menu dropped as the ruling says. */
 const overReds = (o) => {
-  if (!o.exempt) return [`a menu that is not FT's mode or band menu (${OVER_SEL}) opens over the stop controls`]
+  if (!o.exempt) return [`a menu that is neither FT's mode menu nor a band menu (${OVER_SEL}) opens over the stop controls`]
   const red = []
   if (o.side !== 'bottom') red.push(`it opened on its button's ${o.side} side, not below`)
   if (!o.below) red.push('its top is not under its button')
@@ -453,10 +453,10 @@ const TRIGGERS = `[...document.querySelectorAll('[aria-haspopup]:not([aria-haspo
 /** Clear by the rule: centre its own and at least 90 % of the grid. */
 const clear = (s) => s.centre && s.own >= 90
 
-/** One coverage case on Operate at `win`: open trigger number `k` (or, with `plant`, the band menu and plant it over
+/** One coverage case on Operate at `win`: open trigger number `k` (or, with `plant`, Help's menu and plant it over
  *  the left 40 % of Stop TX) and measure. `plant` is null, 'part' (checks 5's and 6's control), 'overstops' (the
- *  part plant with the band menu marked as opening over the stops: checks 7 and 8's control), or 'pointer':
- *  the band menu left where it stands and a pointer planted beside it over the left of Stop TX (check 6b's control). */
+ *  part plant with that menu marked as opening over the stops: checks 7 and 8's control), or 'pointer':
+ *  that menu left where it stands and a pointer planted beside it over the left of Stop TX (check 6b's control). */
 async function cover(win, k, plant, screen = 'operate', simple = false) {
   const style = (css) => `(() => { const s = document.createElement('style'); s.textContent = ${JSON.stringify(css)}; document.head.appendChild(s); return 1 })()`
   const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank' })
@@ -493,9 +493,9 @@ async function cover(win, k, plant, screen = 'operate', simple = false) {
     await evaluate(`(() => { for (const b of document.querySelectorAll('.np-filter-toggle')) if (b.getBoundingClientRect().width > 0 && b.closest('[hidden]') == null && b.getAttribute('aria-expanded') !== 'true') b.click(); return 1 })()`)
     await sleep(500)
     const names = await evaluate(`${TRIGGERS}.map((e) => (e.getAttribute('aria-label') || e.getAttribute('title') || e.textContent || e.className).trim().slice(0, 40))`)
-    // The plant's menu is one that keeps clear of the stops: the screen's band menu (the digital screens' pill, Phone's
-    // and CW's band picker), else Help — never FT's band menu, which opens over the stops by the ruling (check 7).
-    const sel = plant ? `[...document.querySelectorAll('button.band-menu-trigger'), ...document.querySelectorAll('button.theme-chip[title="Help"]')].filter((e) => e.getBoundingClientRect().width > 0 && e.closest('[hidden]') == null && !e.disabled && !e.matches(${JSON.stringify(OVER_SEL)}))` : TRIGGERS
+    // The plant's menu is one that keeps clear of the stops: Help, never a band menu, which opens over them by the
+    // ruling (check 7).
+    const sel = plant ? `[...document.querySelectorAll('button.theme-chip[title="Help"]')].filter((e) => e.getBoundingClientRect().width > 0 && e.closest('[hidden]') == null && !e.disabled)` : TRIGGERS
     // The trigger is brought into sight first, the way the operator does it: by scrolling, not by scrollIntoView or
     // focus(). FT's TX strip is sticky (only its first line, with Stop TX, is parked at the window's foot), so a
     // scrollIntoView from the top measures the parked strip and lands short. Each scroll container the trigger sits in,
@@ -957,7 +957,7 @@ try {
         ran += 1
         const red = []
         if (r.vp !== size[1]) red.push(`the window came out ${r.vp}, not ${size[1]}`)
-        // FT's band menu opens over the stops by the ruling: held to check 7 here, and where it covers all of Stop TX
+        // The band menu opens over the stops by the ruling: held to check 7 here, and where it covers all of Stop TX
         // that is a note, with Esc closing it, instead of checks 1 to 3.
         if (r.over) red.push(...overReds(r.over))
         if (r.over && r.covered) {
@@ -967,7 +967,7 @@ try {
           if (red.length) {
             console.error(`menustop-probe: RED at ${tag} — ${red.join('; ')}`)
             code = code || 1
-          } else console.log(`menustop-probe: note, at ${tag} FT's ${r.over.exempt} menu drops below its button over all of Stop TX (the operator's ruling); Esc closed it, and Stop TX was on top and stopped on one click`)
+          } else console.log(`menustop-probe: note, at ${tag} the ${r.over.exempt} menu drops below its button over all of Stop TX (the operator's ruling); Esc closed it, and Stop TX was on top and stopped on one click`)
           continue
         }
         // An <html> on top of the button is a page whose pointer events are locked (a modal menu), not a menu over it.
@@ -1005,6 +1005,8 @@ try {
   // triggers (renamed, or the bar no longer opened), and the boards safety sweep's listing of it rests on this.
   let countries = 0
   const exemptedBy = Object.fromEntries(OVER_MENUS.map(([name]) => [name, 0]))
+  /** The screens a band menu was opened on. */
+  const bandOn = new Set()
   const skipped = []
   // FT, and the four digital screens in their board frames: every overlay each offers, with every stop control clear.
   for (const [screen, win] of [...COVER_SCREENS.flatMap((sc) => sizesOf(sc).map((w) => [sc, w])), ...(WITH_FT ? SIMPLE_COVER_SCREENS : []).flatMap((sc) => SIMPLE_COVER_SIZES.map((w) => [sc, { ...w, simple: true }]))]) {
@@ -1048,8 +1050,8 @@ try {
         }
         continue
       }
-      // Checks 7 and 8: FT's mode menu is held to dropping below its button instead of to 4, 6 and 6b; any other menu
-      // that opens over the stops is a red.
+      // Checks 7 and 8: the two exempt menus are held to dropping below their button instead of to 4, 6 and 6b; any other
+      // menu that opens over the stops is a red.
       if (r.over) {
         const red = overReds(r.over)
         console.log(`menustop-probe: OVER STOPS ${screen} ${win.name} "${r.name}": ${JSON.stringify(r.over)}`)
@@ -1059,6 +1061,7 @@ try {
         } else {
           exempted += 1
           exemptedBy[r.over.exempt] += 1
+          if (r.over.exempt === 'band') bandOn.add(screen)
         }
         continue
       }
@@ -1209,11 +1212,13 @@ try {
     code = code || 1
   }
   // Check 7: each exemption is exercised, or it is dead (a renamed trigger) and proves nothing.
-  for (const [name, sel] of OVER_MENUS) {
-    if (COVER_SCREENS.includes('operate') && exemptedBy[name] === 0) {
-      console.error(`menustop-probe: RED — FT's ${name} menu (${sel}) was never opened over the stops on FT, so its exemption was never checked`)
-      code = code || 1
-    }
+  if (COVER_SCREENS.includes('operate') && exemptedBy['More modes'] === 0) {
+    console.error(`menustop-probe: RED — FT's mode menu was never opened, so its exemption was never checked`)
+    code = code || 1
+  }
+  for (const s of COVER_SCREENS.filter((x) => x !== 'needed' && !bandOn.has(x))) {
+    console.error(`menustop-probe: RED — the band menu was never opened on ${s}, so its exemption was never checked there`)
+    code = code || 1
   }
   if (COVER_SCREENS.includes('needed') && countries === 0) {
     console.error(`menustop-probe: RED — the Needed board's Countries menu was never opened, so it was never measured over the stops`)
@@ -1234,9 +1239,9 @@ try {
   const floorToo = ['operate', 'needed'].filter((s) => COVER_SCREENS.includes(s)).map((s) => (s === 'operate' ? 'FT' : 'Needed'))
   const atFloor = floorToo.length ? ` (${floorToo.join(' and ')} at ${FLOOR.name} too)` : ''
   const countriesSaid = COVER_SCREENS.includes('needed') ? `the Needed board's Countries menu ${countries} times among them; ` : ''
-  const perScreen = `${covered} overlays opened on ${COVER_SCREENS.join(', ')} at ${COVER_SIZES.map((w) => w.name).join(', ')}${atFloor} left every stop control clear and no item under one (${countriesSaid}${modals} modal dialogs among them covered the stops while open and, closed with Esc, left them clear; ${pointers} menu pointers drawn, none within ${GAP} px of a stop control`
+  const perScreen = `${covered} overlays opened on ${COVER_SCREENS.join(', ')} at ${COVER_SIZES.map((w) => w.name).join(', ')}${atFloor} left every stop control clear and no item under one, but for the menus that open over the stops, which dropped below their buttons in ${exempted} cases (${OVER_MENUS.map(([n]) => `${n} ${exemptedBy[n]}`).join(', ')}) (${countriesSaid}${modals} modal dialogs among them covered the stops while open and, closed with Esc, left them clear; ${pointers} menu pointers drawn, none within ${GAP} px of a stop control`
   if (code === 0 && HALF && !WITH_FT) console.log(`menustop-probe: PASS (MENUSTOP_SCREENS=${HALF.join(',')}) — ${perScreen}), a menu that keeps clear marked as opening over the stops caught at each, a menu planted over part of Stop TX caught at each, and a pointer planted over Stop TX caught at each; with text highlighted, the right-click menu opened on a stop control ${rclicks} times, each time clear of every stop control and the pixel right-clicked still the control's, and that menu planted over Stop TX caught at each; the four-row text-box menu opened in the text boxes nearest a stop control ${textBoxMenus} times, each clear (${textBoxesMoved} boxes moved out of reach and were not measured)`)
-  else if (code === 0) console.log(`menustop-probe: PASS — ${perScreen}; FT's mode and band menus, the two menus that open over the stops, dropped below their buttons in ${exempted} cases (${OVER_MENUS.map(([n]) => `${n} ${exemptedBy[n]}`).join(', ')}), and a menu that keeps clear marked like them was caught at each), ${anchors} menus opened from a row, a chip or ATU, ${releases} right-click releases on them choosing nothing, the Simple layout's rows (${SIMPLE_COVER_SCREENS.join(', ')} at 1280×720 and 1366×768, its sheets among the overlays) included (${skipped.length} skipped, no scroll position reaches them: ${skipped.join(', ') || 'none'}), a menu planted over part of Stop TX caught at each, and a pointer planted over Stop TX caught at each; with text highlighted, the right-click menu opened on a stop control ${rclicks} times, each time clear of every stop control and the pixel right-clicked still the control's, and that menu planted over Stop TX caught at each; the four-row text-box menu opened in the text boxes nearest a stop control ${textBoxMenus} times, each clear (${textBoxesMoved} boxes moved out of reach and were not measured); ${ran} cases: with Help or the band menu open, one real click on Stop TX stopped once, closed the menu and left the keyboard on Stop TX, at ${SIZES.map(([s, v]) => `${s.name} (${v})`).join(' and ')} on ${SCREENS.join(' and ')}; each planted modal lock and covering menu caught`)
+  else if (code === 0) console.log(`menustop-probe: PASS — ${perScreen}; a menu that keeps clear marked as opening over the stops was caught at each), ${anchors} menus opened from a row, a chip or ATU, ${releases} right-click releases on them choosing nothing, the Simple layout's rows (${SIMPLE_COVER_SCREENS.join(', ')} at 1280×720 and 1366×768, its sheets among the overlays) included (${skipped.length} skipped, no scroll position reaches them: ${skipped.join(', ') || 'none'}), a menu planted over part of Stop TX caught at each, and a pointer planted over Stop TX caught at each; with text highlighted, the right-click menu opened on a stop control ${rclicks} times, each time clear of every stop control and the pixel right-clicked still the control's, and that menu planted over Stop TX caught at each; the four-row text-box menu opened in the text boxes nearest a stop control ${textBoxMenus} times, each clear (${textBoxesMoved} boxes moved out of reach and were not measured); ${ran} cases: with Help or the band menu open, one real click on Stop TX stopped once, closed the menu and left the keyboard on Stop TX, at ${SIZES.map(([s, v]) => `${s.name} (${v})`).join(' and ')} on ${SCREENS.join(' and ')}; each planted modal lock and covering menu caught`)
   process.exitCode = code
 } finally {
   await browser.stop()

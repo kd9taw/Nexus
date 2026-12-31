@@ -6,9 +6,9 @@ real time, and the **POTA/SOTA hunter**, which finds activators and tags your
 contact for upload. The hunter ships enabled — the wizard turns everything on.
 **Contest mode is the exception**: it stays off until you switch it on at the
 top of the **Contest** screen (the tent in the left bar) or in
-[Contesting ▸ Event](settings-reference.md#event), beside the event, because it
+[Contests ▸ Event](settings-reference.md#event), beside the event, because it
 reshapes the app for a weekend most operators are not having. It is one switch for
-whichever contest is picked in [Settings ▸ Contesting ▸ Event](settings-reference.md#event),
+whichever contest is picked in [Settings ▸ Contests ▸ Event](settings-reference.md#event),
 Field Day or any other, and it names that contest wherever it is shown: with the
 mode on, the badge with the blue dot at the foot of the left rail reads its short
 name (**ILQP**, **NYQP**, **WFD**, **CQ WW CW**, **JAN VHF**, and **FIELD DAY** for
@@ -28,15 +28,15 @@ mode-class) dupe checking, and a scoreboard.
 
 ![The Field Day section of Settings: FD Class 4A, ARRL Section CO, and a Power multiplier row with ×2 ≤100W selected.](../img/manual/settings-field-day.webp)
 
-*Field Day in Settings ▸ Contesting, Nexus 1.26.1, with ARRL Field Day picked.
+*Field Day in Settings ▸ Contests, Nexus 1.26.1, with ARRL Field Day picked.
 The class, section and multiplier shown are the example station's — set yours
 from the rules for the event you are in.*
 
-In [Settings ▸ Contesting ▸ Field Day](settings-reference.md#field-day), shown while one of
+In [Settings ▸ Contests ▸ Field Day](settings-reference.md#field-day), shown while one of
 the two Field Days is picked:
 
 1. **Contest** — ARRL Field Day or Winter Field Day, picked in
-   [Settings ▸ Contesting ▸ Event](settings-reference.md#event) at the top of the tab.
+   [Settings ▸ Contests ▸ Event](settings-reference.md#event) at the top of the tab.
    This changes scoring labels and export headers.
 2. **Class / Category** and **ARRL Section** — these start **empty on purpose**,
    and Field Day refuses to start until you set yours. (An old default of "WI"
@@ -80,14 +80,14 @@ newer one at most once a day, and it is never shipped with Nexus. If you importe
 call-history file for this contest, the boxes it can check (a county, state, section or zone
 the contest accepts) fill from it as you type, marked **history**, and whatever you type
 wins. Unassisted mode turns both off. Both are set up in
-[Settings › Contesting](settings-reference.md#super-check-partial-and-call-history).
+[Settings › Contests](settings-reference.md#super-check-partial-and-call-history).
 
 The log strip in the [Satellites](satellites.md) section switches too, and it is
 the one strip that does **not** take the band off your dial. It files each
 contact on the band of the transponder you were holding, so you can work the
 pass, turn the rotator by hand, and write the contact up once your hands are
 free — the band, the frequency and the satellite tag all come from the bird, not
-from whatever the radio moved to afterwards.
+from whatever the radio moved to afterward.
 
 Everywhere else, **log as you work**: the FD log stamps each contact with the
 band the radio is on at the moment you type it, so a contact entered after you
@@ -146,7 +146,7 @@ operate; the log stays below it. It reads your contest log and nothing else:
   window (test contacts before the start) are counted under the chart, not drawn.
 - **Distance**: your longest contact, with its call and country, and the average. Each is measured
   from your grid (Settings) to the grid the station sent, where the exchange carries one, otherwise
-  to the centre of its country.
+  to the center of its country.
 - **Bands**, **Modes** and **Countries**, busiest first, with **Show all** past ten countries, the
   number of DX contacts, and the grids worked where the contest exchanges a grid.
 - **Score** and **Multipliers**: the score's arithmetic, and the contest's own multiplier board,
@@ -296,11 +296,11 @@ their FD behavior too. Winter Field Day reports none, since WSJT-X has no mode
 for it.
 
 Configure [N3FJP](settings-reference.md#n3fjp-integration-club-master-log) and
-[N1MM+](settings-reference.md#n1mm-integration) in Settings ▸ Services.
+[N1MM+](settings-reference.md#n1mm-integration) in Settings ▸ Other programs.
 
 ### When the contest is over
 
-Turn Contest mode off, on the Contest screen or in Settings › Contesting with Save, and Nexus first
+Turn Contest mode off, on the Contest screen or with **Stop contest…** in Settings › Contests, and Nexus first
 asks **Contest over?** with a short checklist. Nothing on it is ticked to begin with, and nothing is
 done that you have not ticked:
 
@@ -329,7 +329,7 @@ stays on. With no contacts and nothing changed, the mode goes off at once, as it
 
 "Before" is how each of those settings was the first time one of them changed for this contest, or
 when you turned Contest mode on, whichever came first. A change counts for the contest picked in
-Settings › Contesting from a week before it starts until it ends; with none picked, that is ARRL
+Settings › Contests from a week before it starts until it ends; with none picked, that is ARRL
 Field Day's week, the contest Contest mode runs then. So the club call you typed into Settings on
 the Friday is offered back as your own call on the Sunday night. Nexus keeps those values until you
 have put them all back, or until the contest is over and the mode is off: turn the mode off after a
@@ -342,11 +342,11 @@ Logged a contact you should not have, or stopped your TU after the contact was a
 
 Nothing is deleted. The contact leaves the QSO count, the score, the multipliers, the rate, the dupe check, the Cabrillo, the contest ADIF, the summary and a later merge into your logbook, and the contest screen keeps it under **Removed**. **Restore** there puts it back exactly as it was, with the same time, serial number and club-sync number, unless you have worked that station again on that band and mode since; then it stays removed and the screen says why. A removed contact's serial number and club-sync number are never handed to another contact, not even after a restart, because the journal keeps the removed contact, marked as removed.
 
-The contact may already have gone elsewhere, and Nexus cannot take it back from there. The strip says where: N3FJP, the N1MM broadcast and WSJT-X listeners, once a slot boundary had sent it on to them, and your logbook if you had merged the contest, with the services that copy was uploaded to. Delete it in those places yourself if you need to. Removing it from the contest log never touches your logbook. The other way round does work: deleting a contact in the Logbook that you merged from the contest still running also removes it from the contest log (it appears under Removed, and Restore brings it back), the way an edit of its call or band in the Logbook already corrects the contest log.
+The contact may already have gone elsewhere, and Nexus cannot take it back from there. The strip says where: N3FJP, the N1MM broadcast and WSJT-X listeners, once a slot boundary had sent it on to them, and your logbook if you had merged the contest, with the services that copy was uploaded to. Delete it in those places yourself if you need to. Removing it from the contest log never touches your logbook. The other way around does work: deleting a contact in the Logbook that you merged from the contest still running also removes it from the contest log (it appears under Removed, and Restore brings it back), the way an edit of its call or band in the Logbook already corrects the contest log.
 
 **At a club the club takes it back too**, at a position or at the host: the host keeps the contact marked taken back, never deleted, every laptop's club dupe check and the club board drop it, and the club Cabrillo and the club's counts leave it out. **Restore** brings it back everywhere the same way. The strip says when: as soon as the host has it while this laptop is with the host, or once the link is back, and the club chip counts the take-back until then. Each laptop takes back only contacts it logged itself, the host's own included: a contact another position logged is taken back on that laptop, or, if that laptop is gone, in the club's Cabrillo file before you send it in. Every laptop in the club must run the same Nexus release, because an older one cannot take a contact back: the host turns it away when it joins and says to update it. Removal is not offered on the hosted Remote page or in the Remote client.
 
-**Clear test contacts**, beside the exports on the Contest screen, takes every contact of this running out of the contest log at once, for the contacts you logged as a test before the start. The first click names how many, and a second click within 5 seconds clears them; a contact logged in between cancels it, and nothing is cleared. Each goes as Remove takes one: it waits under **Removed**, where **Restore** puts it back, it leaves the score, the dupe check and every export, and its club-sync number is never handed to another contact. Unlike Remove, Clear test contacts starts the serial numbers again: in a contest that sends a serial, the next contact is 001, after a restart too, and only in such a contest do the button's question, its tooltip and the notice after it say so. A contact you restore afterwards keeps the number it was sent and does not move the numbers on, so a later contact can send that number again. At a club only this laptop's contacts go, and the club drops them on every laptop as it drops a removed one. Clear test contacts is not offered on the hosted Remote page or in the Remote client.
+**Clear test contacts**, beside the exports on the Contest screen, takes every contact of this running out of the contest log at once, for the contacts you logged as a test before the start. The first click names how many, and a second click within 5 seconds clears them; a contact logged in between cancels it, and nothing is cleared. Each goes as Remove takes one: it waits under **Removed**, where **Restore** puts it back, it leaves the score, the dupe check and every export, and its club-sync number is never handed to another contact. Unlike Remove, Clear test contacts starts the serial numbers again: in a contest that sends a serial, the next contact is 001, after a restart too, and only in such a contest do the button's question, its tooltip and the notice after it say so. A contact you restore afterward keeps the number it was sent and does not move the numbers on, so a later contact can send that number again. At a club only this laptop's contacts go, and the club drops them on every laptop as it drops a removed one. Clear test contacts is not offered on the hosted Remote page or in the Remote client.
 
 Remember that most sponsors check logs against each other: if the other station logged you, a contact you remove becomes a not-in-log for them. When in doubt, keep it.
 
@@ -410,7 +410,7 @@ The sponsor's 2027 rules say "You may spot yourself and others only via amateur 
 
 ### Enter Sends Message (ESM)
 
-With **Enter Sends Message** on, each press of Enter in the contest log strip sends the contact's next message from your F-keys, and the press for the contact's last step logs it. It works in the CW, RTTY and Phone cockpits while a contest runs. It is **off** until you turn it on, separately for each cockpit, in [Settings → Contesting ▸ Enter Sends Message](settings-reference.md#enter-sends-message) or with the ESM switch in the cockpit's TX dock.
+With **Enter Sends Message** on, each press of Enter in the contest log strip sends the contact's next message from your F-keys, and the press for the contact's last step logs it. It works in the CW, RTTY and Phone cockpits while a contest runs. It is **off** until you turn it on, separately for each cockpit, in [Settings → Contests ▸ Enter Sends Message](settings-reference.md#enter-sends-message) or with the ESM switch in the cockpit's TX dock.
 
 #### How a contact runs
 
@@ -462,20 +462,20 @@ His exchange counts as complete only with what you gave for this contact: what y
 
 The built-in sets use the standard contest F-key layout: **F1** CQ · **F2** his call and your exchange · **F3** TU · **F4** your call · **F6** your S&P exchange · **F7** QSO B4, to a dupe that calls you while you run · **F8** AGN. **F5** (his call alone) stays a key you press yourself. RTTY's Contest set uses this layout, and so do CW's contest sets and its Field Day set; the [CW chapter](cw.md#contest-and-field-day-keys) lists their texts. RTTY's Everyday set and CW's everyday set have no steps.
 
-The voice keyer's slots follow the same layout: **F1** CQ · **F2** your exchange · **F3** TU · **F4** your call · **F8** AGN. No slot holds his call and your exchange, because you say those yourself when you run. **F5**, his call alone on CW, and **F6** stay yours, because a recording cannot say a callsign. A slot with no recording plays nothing, and the strip names the slot to record. AGN used to be on **F5**: if you ran ESM in Phone with AGN there, **F5** keeps whatever you recorded and the update gives **F8** a copy of it, so every slot plays what it played before. The keyer has no F7, and no slot holds QSO B4: until you record one in a slot of your own (**F5** or **F6**) and map QSO B4 to it in Settings → Contesting ▸ Enter Sends Message, Enter plays nothing for a dupe and the strip names the step.
+The voice keyer's slots follow the same layout: **F1** CQ · **F2** your exchange · **F3** TU · **F4** your call · **F8** AGN. No slot holds his call and your exchange, because you say those yourself when you run. **F5**, his call alone on CW, and **F6** stay yours, because a recording cannot say a callsign. A slot with no recording plays nothing, and the strip names the slot to record. AGN used to be on **F5**: if you ran ESM in Phone with AGN there, **F5** keeps whatever you recorded and the update gives **F8** a copy of it, so every slot plays what it played before. The keyer has no F7, and no slot holds QSO B4: until you record one in a slot of your own (**F5** or **F6**) and map QSO B4 to it in Settings → Contests ▸ Enter Sends Message, Enter plays nothing for a dupe and the strip names the step.
 
-**Your own keys.** Settings → Contesting ▸ Enter Sends Message lists the steps for each cockpit: the active CW profile, each RTTY set, and the voice keyer. For each step, pick the key that sends it, or two keys that go out as one message (F5 then F2, for a set that sends his call and then the exchange). Phone takes one slot per step. A step you leave on *Built in* uses the built-in key, and each row shows what Enter would send there, or why it would send nothing. The mapping is saved with its set: a CW profile carries its own, and so does each RTTY set. A CW profile still on the built-in sets shows their steps and has nothing to map until you customize it in Settings → CW.
+**Your own keys.** Settings → Contests ▸ Enter Sends Message lists the steps for each cockpit: the active CW profile, each RTTY set, and the voice keyer. For each step, pick the key that sends it, or two keys that go out as one message (F5 then F2, for a set that sends his call and then the exchange). Phone takes one slot per step. A step you leave on *Built in* uses the built-in key, and each row shows what Enter would send there, or why it would send nothing. The mapping is saved with its set: a CW profile carries its own, and so does each RTTY set. A CW profile still on the built-in sets shows their steps and has nothing to map until you customize it in Settings → CW.
 
 ### Run the whole club on Nexus (club sync)
 
 ![Field Day Club Sync in Settings: Host a club event switched off, Event name "W0XYZ Field Day", Host port 42073, an empty Join event at box and a Find club events button.](../img/manual/settings-club-sync.webp)
 
-*The hosting and joining half of Club Sync (then headed Field Day Club Sync) in Settings ▸ Contesting,
+*The hosting and joining half of Club Sync (then headed Field Day Club Sync) in Settings ▸ Contests,
 Nexus 1.26.1. Hosting is off here — nothing is listening on the network until
 you turn it on.*
 
 If every position runs Nexus, you don't need a third-party master log at all.
-One PC at the site turns on **Settings ▸ Contesting ▸ Club Sync ▸ Host a club event**;
+One PC at the site turns on **Settings ▸ Contests ▸ Club Sync ▸ Host a club event**;
 every other position presses **Find club events** and
 clicks the event it finds, which joins it at once and saves only the join
 address (or types the host's address into **Join event at** and saves).
@@ -507,7 +507,7 @@ From then on:
 *The club section on a joined position's Contest screen, Nexus 1.26.0-beta.7, with made-up
 calls. The chip beside **Club** is the sync state, the event and host are named next to it, and
 the club totals sit on the right beside **⧉ Pop out board**. The grid places each position on
-its band and mode; each row below it is one operating position, and the greyed **GOTA** row carries a ⚠ because the host has not heard from
+its band and mode; each row below it is one operating position, and the grayed **GOTA** row carries a ⚠ because the host has not heard from
 it inside the stale line. **This is fixture state, not two instances that actually synced** —
 no second Nexus was running, so the picture shows what the board looks like, not evidence that
 a club sync worked.*
@@ -527,14 +527,14 @@ a club sync worked.*
   worked, so everyone sees what the club still needs: a county, state or
   section another position logs turns green with a ✓ on the host's board and
   on every other laptop's within a second, and this laptop's own are marked ⌂
-  in the colour its name has in the grid below, with a legend over the board
+  in the color its name has in the grid below, with a legend over the board
   and both counts ("34/102 worked · 12 on this laptop"). A laptop or host on an
   earlier release shows only its own, as before.
 - A live **band board** shows where every position is (band, mode, operator,
   rate), stale-marked the moment one goes quiet; a position the host removes
   reads **Removed** after its name on every laptop's board within a heartbeat
   (5 seconds). Above it a grid puts each
-  position's name in the cell of its band and mode, coloured on the host by its
+  position's name in the cell of its band and mode, colored on the host by its
   link (green Connected, amber Reconnecting, red Lost), so a band and mode
   nobody is on is an empty cell. It has its own **Club Board**
   button in the left rail under Contest, and its own window — one click, on a
@@ -597,7 +597,7 @@ manual's Field Day page has the steps for the Illinois QSO Party.
 Before any club event:
 
 - **Windows Firewall.** On each Windows laptop, press **Allow Nexus through Windows Firewall**
-  in the club section of Settings ▸ Contesting. Windows asks
+  in the club section of Settings ▸ Contests. Windows asks
   for administrator rights once, as it does for **Repair clock**, and Nexus adds
   three inbound rules for itself on **Private and Public** networks, so a site
   network Windows calls Public works too: TCP on the **Host port** (42073 unless
@@ -629,7 +629,7 @@ Before any club event:
 
 ### The spectator scoreboard
 
-Turn on **Spectator scoreboard** (Settings ▸ Contesting ▸ Club Sync)
+Turn on **Spectator scoreboard** (Settings ▸ Contests ▸ Club Sync)
 and any browser on the site network can show the club's board: a TV or a
 projector with nothing installed. While it is on, anyone who can reach this
 computer can open the board, on any network it is on, so turn it off when you
@@ -660,7 +660,7 @@ the TV's own setting.
 ### Build your own contest
 
 A club sprint, a local QSO party or a net's contest night that Nexus does not ship can be built in
-the contest setup. Open it with **Start contest…** (Settings ▸ Contesting) or **Set up a contest…**
+the contest setup. Open it with **Start contest…** (Settings ▸ Contests) or **Set up a contest…**
 on the Contest screen. Under **Your contests**, press **Build your own…** and go through four steps:
 
 1. **Basics.** The contest's name (shown as you type it, never translated), an optional short name
@@ -678,7 +678,7 @@ on the Contest screen. Under **Your contests**, press **Build your own…** and 
    and the points a CW, phone or digital contact is worth. There are no multipliers: the score is the
    points of every contact added up. When the exchange has a 6-character grid, you can instead **score one point per km between the locators, plus one**,
    the IARU Region 1 VHF rule (the distance between the
-   centres of the two locator squares, truncated to whole km, plus one; a contact in your own square
+   centers of the two locator squares, truncated to whole km, plus one; a contact in your own square
    scores 1; a 4-character locator received counts as its `MM` square). A 4-character grid exchange
    does not offer it: the rule measures between 6-character locators. That is how the EU VHF contests and
    the monthly activity days score. The rule's locator multiplier for the 50 and 70 MHz MGM contests
@@ -687,9 +687,9 @@ on the Contest screen. Under **Your contests**, press **Build your own…** and 
    the contest from being saved, what it is. **Save contest** installs it and picks it; the usual
    setup steps follow, then Start.
 
-Next stays greyed while a box the step needs is empty, and the line above the buttons says which.
+Next stays grayed while a box the step needs is empty, and the line above the buttons says which.
 
-**Your age, name or text** is typed on the setup's exchange step, or in Settings ▸ Contesting ▸ Your
+**Your age, name or text** is typed on the setup's exchange step, or in Settings ▸ Contests ▸ Your
 station data while the contest is picked, as one word of letters, digits and `/`. It is kept on this
 computer, for that contest only, and an exported contest file never carries it. A contest that sends one will not start while it is blank.
 
@@ -720,7 +720,7 @@ its exchange; the builder says so. On any other FT-family mode (FT2, FT1, DX1) a
 sends the standard messages.
 
 **Edit, Export, Delete and Import.** Each of your contests has **Edit…**, **Export…** and **Delete**
-in the setup's list, and in Settings ▸ Contesting while it is picked. **Export…** saves the contest's
+in the setup's list, and in Settings ▸ Contests while it is picked. **Export…** saves the contest's
 definition to a file you choose, to share with your club; **Import…** in the setup reads one. If you
 already have the contest, Nexus asks whether to **Replace it** or **Keep both** (the copy gets a new
 Cabrillo name, which you can change). **Delete** asks first, and is refused while the contest is the
@@ -865,14 +865,14 @@ tells you where the file is.
   or its own contest logs on each position.
 - **A contest that is not on the list:** build your own (above), or log it as one with the same exchange. The
   Scandinavian Activity Contest (RS plus a serial number, each station once per
-  band) logs as CQ WPX: pick it in Settings ▸ Contesting ▸ Event, then switch on
+  band) logs as CQ WPX: pick it in Settings ▸ Contests ▸ Event, then switch on
   Contest mode. Before you send the log, change the Cabrillo file's `CONTEST:`
   line to `SAC-SSB` (or `SAC-CW`) and delete its `CLAIMED-SCORE:` line: the score
   Nexus shows is WPX's, and the sponsor works out its own.
 - **You can't tell the Field Day log which band a contact was on** — it records
   a band per contact, but always the one the radio is on at the moment you type
   the entry; nothing lets you name a different one. Log as you work, not
-  afterwards.
+  afterward.
 
 ## Related guides
 

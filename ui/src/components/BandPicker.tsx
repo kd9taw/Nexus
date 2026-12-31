@@ -13,6 +13,7 @@ import { BandMenu, type BandMenuItem } from './BandMenu'
 import { t } from '../i18n'
 import { showWhenDriving } from '../features/drivingRefusal'
 import { phoneOutsideBandPlan } from '../bandPlanAdvice'
+import { txOtherDialWords } from '../features/txOtherDial'
 
 interface Props {
   snap: AppSnapshot
@@ -64,7 +65,8 @@ export function useLicensedBandPick(mode: string, radioId: AppSnapshot['activeRa
  * (pickBand) rather than computing a dial here, so the pick can consult the per-(band, mode)
  * dial memory: the VFO lands on the last dial used on that band in this mode THIS SESSION,
  * and on the START of the licensed segment (CW-segment start in CW, phone-segment start in
- * Phone) when there is none — the same dial this dropdown always sent. Explicit MHz entry
+ * Phone) when there is none — the same dial this dropdown always sent. The band the radio is
+ * already on is left alone, with nothing sent (`Engine::band_pick_stays`). Explicit MHz entry
  * (setFrequency) stays authoritative. Plus a TX-LOCK chip when the current dial/mode is
  * outside privileges (transmit hard-blocked by the engine). Open-mode operators see all bands
  * and never the lock.
@@ -134,14 +136,15 @@ export function BandPicker({ snap, mode, onSnap, onOpenSatellite }: Props) {
             // confirmed split TX differs from the dial, say so explicitly; otherwise the plain
             // sentence is still exactly right. Where the phone MODE is the whole reason (LSB,
             // AM or FM on 60 m, where USB would key) the frequency is fine, so name the rule.
-            snap.radio.phoneModeRefused
+            txOtherDialWords(snap.radio) ??
+            (snap.radio.phoneModeRefused
               ? t('bandPicker.txLock.usbOnlyTitle')
               : splitTx != null
                 ? t('bandPicker.txLock.splitTitle', {
                     tx: splitTx.toFixed(4),
                     rx: snap.radio.dialMhz.toFixed(4),
                   })
-                : t('bandPicker.txLock.title')
+                : t('bandPicker.txLock.title'))
           }
         >
           {t('bandPicker.txLock.label')}

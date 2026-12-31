@@ -32,7 +32,8 @@
 // census job (one section in one fixture). The kinds, and what the ledger checks of each:
 //   · moved — the same control somewhere else: role, name and shortcut unchanged, only the section or
 //     state differs. The `to` entries together must hold at least the `from` entry's count, on top of
-//     anything else the manifest or another row needs of them.
+//     anything else the manifest or another row needs of them. Where one of several controls under one
+//     key stayed and the others went, `to` lists the key itself beside where they went.
 //   · folded — the same control, now behind a click (a menu, a disclosure, a fold): role, name and
 //     shortcut unchanged, and `to`'s state is deeper than `from`'s (more ` › ` steps). Counted like moved.
 //   · renamed — the same control under a new name, role or shortcut (the only kind that may change
@@ -170,7 +171,9 @@ export function validateLedger(raw: unknown, manifest: Entry[], today = new Date
       to = keys.filter((k): k is Key => typeof k !== 'string')
       for (const k of to) {
         if (!jobs.has(jobOf(k))) fail(`"to" ${showKey(k)} is in no census job (section ${k.section}, fixture ${fixtureOf(k.state)})`)
-        if (entryKey(k) === entryKey(from)) fail('"to" is the "from" itself')
+        // One of several controls under one key may stay where it was while the others go: then the key is
+        // in its own "to", beside where the others went. Alone, it says nothing went anywhere.
+        if (entryKey(k) === entryKey(from) && !(to.length > 1 && (countIn.get(entryKey(from)) ?? 0) >= to.length)) fail('"to" is the "from" itself')
         const same = k.role === from.role && k.name === from.name && k.shortcut === from.shortcut
         if ((kind === 'moved' || kind === 'folded') && !same)
           fail(`a ${kind} control keeps its role, name and shortcut; "to" ${showKey(k)} changes them (that is "renamed")`)
@@ -194,7 +197,7 @@ export function validateLedger(raw: unknown, manifest: Entry[], today = new Date
   for (const r of rows)
     for (const k of r.to ?? []) {
       const other = froms.get(entryKey(k))
-      if (other) errors.push(`${r.kind} row (${showKey(r.from)}): its "to" ${showKey(k)} is the "from" of a ${other.kind} row; point it at where that control is now`)
+      if (other && other !== r) errors.push(`${r.kind} row (${showKey(r.from)}): its "to" ${showKey(k)} is the "from" of a ${other.kind} row; point it at where that control is now`)
     }
   // A merge makes one control of several: every merged target needs at least two sources.
   const sources = new Map<string, number>()

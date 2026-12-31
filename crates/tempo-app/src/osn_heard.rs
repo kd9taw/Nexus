@@ -15,8 +15,15 @@
 //!   then was never told ([`HeardBuilder::new`]).
 //! - **A period is claimed only with evidence.** A listening period goes once the decoder's full
 //!   pass of it was folded ([`HeardBuilder::finished`]): `dec` holds what it decoded, an empty
-//!   list when it found nothing. A period the operator transmitted in goes as `tx: true`, with
-//!   what Nexus knows of the over ([`tx_slot`]): its audio offset as the operator set it, the
+//!   list when it found nothing. An empty one goes only with proof that the radio's sound came in
+//!   for (nearly) all of it ([`sound_throughout`], and a radio not known to be gone); without it
+//!   the period is left out ([`HeardBuilder::finished_without_sound`]): a decoder given a
+//!   switched-off radio's silence finds nothing too, and that says nothing about the band. Nor
+//!   does an empty one go that was not listened in for FT8 or FT4 (the engine's `osn_listens`:
+//!   another screen in use, Single decode, WSJT-X chosen as the source and not opened), or in which
+//!   the radio said it was transmitting without Nexus ([`HeardBuilder::keyed_elsewhere`]). One with
+//!   decodes is its own proof and always goes. A period the operator transmitted in goes as
+//!   `tx: true`, with what Nexus knows of the over ([`tx_slot`]): its audio offset as the operator set it, the
 //!   power it went out at only where the operator entered the radio's rating ([`TxPower`]), and
 //!   the message itself with every
 //!   locator in it cut to four characters, never a callsign of a locator's shape
@@ -66,7 +73,7 @@ use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize, Serializer};
 
-use crate::osn::{lock, Osn, Poster, Reply, Sent};
+use crate::osn::{ask_post, lock, Osn, Poster, Reply, Sent};
 
 /// Batches are made at most this often.
 pub const SEND_EVERY_S: u64 = 60;
@@ -129,6 +136,40 @@ const BANDS: [(&str, u64, u64); 16] = [
     ("70cm", 420_000, 450_000),
     ("23cm", 1_240_000, 1_300_000),
 ];
+
+/// [`sound_throughout`] judges the audio this many samples at a time: 0.1 s at 12 kHz.
+const SOUND_BLOCK: usize = 1_200;
+/// How many samples of a period's audio may be no sound: 1 s, what the radio loop lets a decode pass
+/// run without.
+const SOUND_MISSING: usize = 12_000;
+
+/// Whether sound came in for (nearly) all of `audio`, a period's audio up to the moment its full
+/// decode pass ran (13.824 or 14.40 s of FT8's 15 s, 6.048 s of FT4's 7.5 s, WITHOUT the zeros that
+/// fill the rest of the pass's frame): neither digital silence nor a frozen value, and no more than
+/// [`SOUND_MISSING`] of it missing. Read at the 16 bits the decoder reads
+/// ([`tempo_core::channel::capture_to_i16`]). A stretch that moves by a single step there is
+/// rounding, not sound: a constant, or a sound card's own noise under one step, which is what a
+/// switched-off radio leaves (a squelched IC-9700's measured a third of a step). A constant comes
+/// out of the resampler with a ripple of up to 0.245 % of its level, so 0.3 % is nothing either; no
+/// more than that, for a good card may stand on a DC offset.
+///
+/// Deliberately NO test of loudness above that: FT8 still decodes from a band under one step RMS,
+/// so any louder limit would drop a band that is only quiet.
+pub fn sound_throughout(audio: &[f32]) -> bool {
+    let moves = |block: &[f32]| {
+        let (lo, hi) = block
+            .iter()
+            .map(|x| (x * 32_767.0).round())
+            .fold((f32::MAX, f32::MIN), |(lo, hi), x| (lo.min(x), hi.max(x)));
+        hi - lo > (0.003 * hi.abs().max(lo.abs())).max(1.0)
+    };
+    let sound: usize = audio
+        .chunks(SOUND_BLOCK)
+        .filter(|b| moves(b))
+        .map(<[f32]>::len)
+        .sum();
+    sound > 0 && sound + SOUND_MISSING >= audio.len()
+}
 
 /// `band` as the server names it, with its edges in kHz.
 fn band_named(band: &str) -> Option<(&'static str, u64, u64)> {
@@ -422,14 +463,25 @@ struct Slot {
     dec: Vec<HeardDecode>,
     /// Each different over handed to the radio in the period; empty: not transmitting.
     tx: Vec<TxFacts>,
-    /// The decoder's full pass of the period was folded.
+    /// The decoder's full pass of the period was folded, and says something of the band.
     done: bool,
+    /// The radio said it was transmitting in the period, and not for Nexus
+    /// ([`HeardBuilder::keyed_elsewhere`]).
+    keyed_elsewhere: bool,
     /// Settled: given to a batch, or deleted unsent ([`HeardBuilder::forget_unsent`]). Later
     /// evidence for the period is dropped, so it is never sent (again).
     sent: bool,
     /// The dial moved inside the period, or its evidence disagrees on it: what was heard where is
     /// not known, and the period is never sent.
     unknown: bool,
+}
+
+impl Slot {
+    /// There is something to say of the period: an over of Nexus's own, or a full pass, which with
+    /// nothing decoded says something only of a radio that was receiving.
+    fn says_something(&self) -> bool {
+        !self.tx.is_empty() || self.done && !(self.keyed_elsewhere && self.dec.is_empty())
+    }
 }
 
 /// What the radio decoded and transmitted, period by period, until it is sent.
@@ -537,10 +589,29 @@ impl HeardBuilder {
         }
     }
 
+    /// [`Self::finished`], with no proof that the radio's sound came in for the period: it is sent
+    /// only when something was decoded in it.
+    pub fn finished_without_sound(&mut self, t_half: u64, band: &str, dial_hz: u64, mode: &str) {
+        if let Some(slot) = self.slot(t_half, band, Some(dial_hz), mode) {
+            slot.done |= !slot.dec.is_empty();
+        }
+    }
+
     /// A pass of the period that starts at `t_half` was made from audio received while the dial
     /// moved: what was heard on which dial is not known, so the period is never sent.
     pub fn dial_moved(&mut self, t_half: u64, band: &str, mode: &str) {
         self.slot(t_half, band, None, mode);
+    }
+
+    /// The radio said, in the period that starts at `t_half`, that it was transmitting, and not for
+    /// Nexus (its microphone, another program): with nothing decoded in it the period is left out,
+    /// whether its full pass comes later or was folded already. It says nothing of the dial.
+    pub fn keyed_elsewhere(&mut self, t_half: u64, band: &str, mode: &str) {
+        let mode = period_halves(mode).and(crate::osn_outcome::reported_mode(mode));
+        if let (Some(mode), Some((band, ..))) = (mode, band_named(band)) {
+            let slots = self.slots.entry((band, mode)).or_default();
+            slots.entry(t_half).or_default().keyed_elsewhere = true;
+        }
     }
 
     /// The operator transmitted `over` in the period that starts at `t_half`.
@@ -592,7 +663,7 @@ impl HeardBuilder {
             slots.retain(|h, _| window.contains(h));
             let mut due: BTreeMap<u64, Vec<HeardSlot>> = BTreeMap::new();
             for (&h, s) in slots.iter_mut().filter(|(&h, s)| {
-                !s.sent && !s.unknown && (s.done || !s.tx.is_empty()) && h + period <= 2 * now
+                !s.sent && !s.unknown && s.says_something() && h + period <= 2 * now
             }) {
                 s.sent = true;
                 let dial = s.dial.expect("evidence is stamped with its dial");
@@ -615,7 +686,7 @@ impl HeardBuilder {
                 if s.sent || s.unknown {
                     age < 2 * KEEP_S
                 } else {
-                    age < 2 * HOLD_S || s.done || !s.tx.is_empty()
+                    age < 2 * HOLD_S || s.says_something()
                 }
             });
             for (dial, due) in due {
@@ -1041,7 +1112,8 @@ pub fn heard_delete_unsent(osn: &Mutex<Osn>, outbox: &HeardOutbox) -> io::Result
 }
 
 /// One pass of the heard uploader: when a post is due and the outbox holds something, drop what
-/// is damaged or too old, post the oldest batches with no lock held, and settle them by the reply.
+/// is damaged or too old, post the oldest batches with no lock held ([`crate::osn::ask`], once they
+/// are read from the file), and settle them by the reply.
 pub fn heard_upload_pass(
     osn: &Mutex<Osn>,
     outbox: &HeardOutbox,
@@ -1049,24 +1121,34 @@ pub fn heard_upload_pass(
     server: &str,
     now: impl Fn() -> u64,
 ) {
-    if outbox.is_empty() || !lock(osn).begin_heard_upload(now()) {
+    if outbox.is_empty() || !lock(osn).heard_upload_due(now()) {
         return;
     }
-    let mut sent = Sent::Nothing;
     let batch = match outbox.prune(now()) {
         Ok(()) => outbox.batch(),
         Err(_) => Vec::new(),
     };
-    if !batch.is_empty() {
-        let result = poster.post_json(&format!("{server}/v0/heard"), &body(&batch));
-        sent = match outbox.finish(&batch, result) {
-            Ok(sent) => sent,
-            Err(e) => {
-                lock(osn).outbox_failed(&e.to_string());
-                Sent::Nothing
-            }
-        };
+    if batch.is_empty() {
+        let mut o = lock(osn);
+        if o.begin_heard_upload(now()) {
+            o.heard_upload_done(now(), &Sent::Nothing);
+        }
+        return;
     }
+    let body = body(&batch);
+    let result = ask_post(osn, poster, &format!("{server}/v0/heard"), |o| {
+        o.begin_heard_upload(now()).then_some(body)
+    });
+    let Some(result) = result else {
+        return;
+    };
+    let sent = match outbox.finish(&batch, result) {
+        Ok(sent) => sent,
+        Err(e) => {
+            lock(osn).outbox_failed(&e.to_string());
+            Sent::Nothing
+        }
+    };
     lock(osn).heard_upload_done(now(), &sent);
 }
 

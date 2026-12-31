@@ -18,7 +18,7 @@ export const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 /** Every section turned on, so every screen draws (the features registry's ids). */
 export const ALL_FEATURES = JSON.stringify({ profile: 'custom', enabled: { rtty: true, psk: true, sstv: true, js8: true, jtty: true, aprs: true, chat: true,
-  fieldDay: true, connect: true, needed: true, spots: true, dxped: true, sats: true, memories: true, program: true, awards: true, stats: true, pota: true, mail: true } })
+  fieldDay: true, connect: true, needed: true, spots: true, dxped: true, sats: true, memories: true, program: true, card: true, awards: true, stats: true, pota: true, mail: true } })
 
 /** The stub that stands in for src/api.ts, as a Vite plugin (`swap`), and the file it is generated under (`STUB_API`,
  *  the caller deletes it). `tag` names that file. `stub`: a probe's own answers (exported functions, TypeScript),
@@ -54,7 +54,7 @@ export async function stubApi(tag, stub = '') {
   // file (the fixture a Rust test holds to `list_contests`): without them no built-in contest is on any list.
   const contestTable = JSON.parse(await readFile(join(UI, 'src', 'features', '__fixtures__', 'contest-table.json'), 'utf8'))
   stubSrc += `\nexport async function listContests(): Promise<any> { return ${JSON.stringify(contestTable.contests)} }\nexport async function contestDomainLists(): Promise<any> { return ${JSON.stringify(contestTable.domains)} }\n`
-  // Settings' data-file rows (Logbook and Contesting tabs) format these four answers' counts and dates: `{}` crashes them.
+  // Settings' data-file rows (the Logbook and Contests pages) format these four answers' counts and dates: `{}` crashes them.
   // The rules answer is a released (keyed) build's, so the probes that open Contesting draw its automatic-check switch.
   stubSrc += `
 export async function getLotwUsersStatus(): Promise<any> { return { count: 214880, fetchedAt: 1795000000 } }
@@ -114,22 +114,24 @@ export async function getFdRulesStatus(): Promise<any> { return { rulesYear: 202
 /** Start Vite and Chrome, the app over `stubApi(tag, stub)` (deleted again by `stop`). `switches`: extra Chrome
  *  command-line switches (the manual's captures shut the network out with one). `production`: the app built and served
  *  as it ships, not by the development server, whose React runs every mount effect twice (main.tsx's strict mode): a
- *  contact kept for the log line is emptied by the second run there and kept in a shipped build. No `ssrLoadModule`. */
-export async function startApp(tag, { stub = '', switches = [], production = false } = {}) {
+ *  contact kept for the log line is emptied by the second run there and kept in a shipped build. No `ssrLoadModule`.
+ *  `plugins`: a probe's own Vite plugins, for a fault the app no longer makes by itself. */
+export async function startApp(tag, { stub = '', switches = [], production = false, plugins = [] } = {}) {
   // Loaded here, so that a check with its own browser (ui/linux-budget) can use `stubApi` without remote/'s packages.
   const { chrome } = await import('../../remote/test/browser-runtime.mjs')
   const { swap, STUB_API } = await stubApi(tag, stub)
   const cacheDir = await mkdtemp(join(tmpdir(), `nexus-${tag}-probe-`))
+  const swaps = [swap, ...plugins]
   const common = { root: UI, configFile: join(UI, 'vite.config.ts'), cacheDir, logLevel: 'warn' }
   const listen = { host: '127.0.0.1', port: 0, strictPort: false }
   let server
   if (production) {
     const outDir = join(cacheDir, 'dist')
     process.chdir(UI) // the config names its pages from here
-    await build({ ...common, plugins: [swap], build: { outDir, emptyOutDir: true, minify: false } })
+    await build({ ...common, plugins: swaps, build: { outDir, emptyOutDir: true, minify: false } })
     server = await preview({ ...common, build: { outDir }, preview: listen })
   } else {
-    server = await createServer({ ...common, plugins: [swap], server: { ...listen, hmr: false } })
+    server = await createServer({ ...common, plugins: swaps, server: { ...listen, hmr: false } })
     await server.listen()
   }
   const origin = `http://127.0.0.1:${server.httpServer.address().port}`

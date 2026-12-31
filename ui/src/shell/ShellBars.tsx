@@ -42,6 +42,7 @@ import { FrequencyControl } from '../components/FrequencyControl'
 import { StatusLane } from '../components/StatusLane'
 import { LiveLevelMeter } from '../components/LiveMeters'
 import { RadioSwitcher } from '../components/RadioSwitcher'
+import { StopTxButton } from '../components/StopTxButton'
 import { stationProfileName } from '../components/StationProfiles'
 import { DashboardSwitch, NowBar } from '../components/NowBar'
 import { appVersion, repairClock } from '../api'
@@ -69,6 +70,7 @@ import { isOperatingFrame } from '../features/boards/frames'
 import { BoardEditBar } from '../components/BoardEditBar'
 import { useBoardOffer } from '../components/BoardOffer'
 import { mountBoardEditBar, useBoardEditSession } from '../components/boardEditSession'
+import { txOtherDialWords } from '../features/txOtherDial'
 
 /** The bar's own plates: the product name, the two directions of the TX/RX indicator, the
  *  operator prefix, the recording badge and the CAT sign. Tokens, named so the catalog guard reads them as the
@@ -854,7 +856,8 @@ function TxCycle({ radio, tx, compact = false }: { radio: RadioStatus; tx: Shell
  * THE FOUR TRANSMIT BUTTONS of the screens with no cockpit (Logbook, Awards, Stats, Needed, Spots,
  * DXpeditions, Contest, POTA/SOTA, Memories, Repeaters, Settings), at the right end of the second
  * row. They are the top bar's four, moved: the same order (TX On/Off, Tune, Stop TX, Hold Tx), the
- * same names and tooltips, the same handlers, the same `data-stop-control` on Stop TX.
+ * same names and tooltips, the same handlers, the same `data-stop-control` on Stop TX. (Satellites' row
+ * has Stop TX alone, `stopTx` in screenChrome.)
  *
  * ⚠️ DEFERRED from the i18n move, the first three: TX On/Off's tooltip states the abort semantics,
  * Tune keys a carrier and Stop TX cuts an over in flight. They move in the transmit-path batch — see
@@ -891,19 +894,11 @@ function TxCluster({ radio, tier, tx }: { radio: RadioStatus; tier: Tier; tx: Sh
         aria-pressed={radio.tuning}
         onClick={() => tx.onSetTune(!radio.tuning)}
         disabled={noTx}
-        title={noTx ? NO_TX_WHY : 'Key a tune carrier'}
+        title={noTx ? NO_TX_WHY : txOtherDialWords(radio) ?? 'Key a tune carrier'}
       >
         Tune
       </button>
-      <button
-        type="button"
-        className="op-btn stop"
-        data-stop-control="stop-tx"
-        onClick={tx.onHaltTx}
-        title="Stop transmitting immediately — cuts even an over already in flight"
-      >
-        Stop TX
-      </button>
+      <StopTxButton onStop={tx.onHaltTx} />
       <button
         type="button"
         className={`op-btn hold${radio.holdTxFreq ? ' on' : ''}`}
@@ -932,7 +927,7 @@ function Gear({ home, onOpen }: { home: string | null; onOpen: () => void }) {
 /** THE SECOND ROW: the area's sections, then the screen's tools, then (on the screens with no
  *  cockpit) the transmit buttons at the right end. Not drawn on Conditions. `onOpenWelcome` opens the
  *  welcome screen from Help. */
-export function SectionRow({ tx, onOpenWelcome }: { tx: ShellTx; onOpenWelcome?: () => void }) {
+export function SectionRow({ tx, onOpenWelcome, onOpenAbout }: { tx: ShellTx; onOpenWelcome?: () => void; onOpenAbout?: () => void }) {
   const c = useShellChrome()
   const row = useRef<HTMLDivElement>(null)
   // THE ROW'S FIT LEVEL, on the screens with no cockpit from md up (below md the slot timing is not
@@ -1019,6 +1014,8 @@ export function SectionRow({ tx, onOpenWelcome }: { tx: ShellTx; onOpenWelcome?:
             ...(onOpenWelcome ? [{ label: t('frame.welcome.menu'), onSelect: onOpenWelcome }] : []),
             { label: t('gettingStarted.title'), onSelect: c.onOpenGuide },
             ...(c.onOpenWalk ? [{ label: t('firstContact.title'), onSelect: c.onOpenWalk }] : []),
+            // The legal notices, one item of the menu as the GPL asks (section 0) and as WSJT-X's Help has them.
+            ...(onOpenAbout ? [{ label: t('about.title'), onSelect: onOpenAbout }] : []),
             { label: t('support.menu'), onSelect: openDonatePage },
             // Always last: Report a problem (components/ReportProblemDialog), where someone with a problem looks first.
             ...(c.onOpenReport ? [{ label: t('report.menu'), onSelect: c.onOpenReport }] : []),
@@ -1083,6 +1080,12 @@ export function SectionRow({ tx, onOpenWelcome }: { tx: ShellTx; onOpenWelcome?:
       </div>
 
       {screen.txCluster && <TxCluster radio={radio} tier={c.tier} tx={tx} />}
+      {/* Satellites: Stop TX alone, in the same frame at the same end. */}
+      {screen.stopTx && (
+        <div className="op-controls shell-tx" role="group" aria-label={t('topbar.txControls.aria')}>
+          <StopTxButton onStop={tx.onHaltTx} />
+        </div>
+      )}
     </div>
   )
 }

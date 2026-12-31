@@ -6,6 +6,7 @@
 // radio), and the form may only ever hold what the radio loop takes: whole 10 ms steps, 0 to 500.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { saveAll } from './settingsSave.testkit'
 import { SettingsPanel, radioPatch } from './SettingsPanel'
 import { ampTxDelayFromInput } from './SettingsRotatorAmpTab'
 import type { FeaturesApi } from '../useFeatures'
@@ -153,12 +154,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-/** The footer Save (`type="submit"`) — other sections carry their own "Save …" buttons. */
-function clickSave() {
-  const save = screen
-    .getAllByRole('button', { name: 'Save' })
-    .find((b) => (b as HTMLButtonElement).type === 'submit')!
-  fireEvent.click(save)
+/** Everything on the page saved. */
+async function clickSave() {
+  await saveAll()
 }
 
 
@@ -173,7 +171,7 @@ describe('Settings: the amplifier TX delay', () => {
       Promise.resolve({ ...(settingsFixture() as object), ...plain, radios: [plain, SECOND] } as never),
     )
     renderPanel()
-    fireEvent.click(await screen.findByRole('tab', { name: 'Radio' }))
+    fireEvent.click(await screen.findByRole('tab', { name: 'Power and safety' }))
     const input = await slider()
     expect(input.value).toBe('0')
     expect(input.min).toBe('0')
@@ -183,10 +181,10 @@ describe('Settings: the amplifier TX delay', () => {
 
   it('saves the chosen delay with the station-wide save', async () => {
     renderPanel()
-    fireEvent.click(await screen.findByRole('tab', { name: 'Radio' }))
+    fireEvent.click(await screen.findByRole('tab', { name: 'Power and safety' }))
     fireEvent.change(await slider(), { target: { value: '120' } })
     expect(screen.getByText('120 ms')).toBeTruthy()
-    clickSave()
+    await clickSave()
     await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
     const payload = lastCall('setSettings')![0] as Record<string, unknown>
     expect(payload.ampTxDelayMs).toBe(120)

@@ -113,6 +113,7 @@ import { usePinnedScroll } from '../usePinnedScroll'
 import { t } from '../i18n'
 import { showWhenDriving } from '../features/drivingRefusal'
 import { useEscStop } from '../useEscStop'
+import { txOtherDialWords } from '../features/txOtherDial'
 
 interface Props {
   /** Open the Logbook filtered to a callsign (#192) — handed to the log strip's recall card,
@@ -593,7 +594,8 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
     }
     // The engine blocks keying outside privileges anyway; surface why up front.
     if (snapRef.current && !snapRef.current.radio.txAllowed) {
-      return { refusal: snapRef.current.radio.txRefusal ?? t('rtty.send.txLocked'), ms: 3500 }
+      const radio = snapRef.current.radio
+      return { refusal: radio.txRefusal ?? txOtherDialWords(radio) ?? t('rtty.send.txLocked'), ms: 3500 }
     }
     return { onAir: macro ? frameForAir(expanded.text) : expanded.text }
   }
@@ -795,6 +797,7 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
       cockpit: 'rtty',
       txEnabled: snapRef.current?.radio.txEnabled === true,
       txAllowed: snapRef.current?.radio.txAllowed === true,
+      lockWords: snapRef.current ? txOtherDialWords(snapRef.current.radio) : undefined,
       clockRepair: snapRef.current?.radio.clockRepairTxHeld === true,
       autoRunning: auto && seqState !== 'idle' && seqState !== 'done',
       continuousTx: latched,

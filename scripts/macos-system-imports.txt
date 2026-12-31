@@ -29,6 +29,9 @@
 #   - _remove came with the JTDX-style FT8 and FT4 decoders (2026-11-16): the C library's file
 #     delete, a C89 function libsystem_c exports on every macOS, pulled in by the runtime those
 #     decoders link statically (their own sources do not call it).
+#   - _raise came with the unkey before a crash (2026-12-29): once the radio is told to stop, Nexus
+#     hands the signal on to end itself. A C89 function, exported for arm64-macos and x86_64-macos by
+#     usr/lib/system/libsystem_c.tbd in the macOS 11.3 SDK.
 #   - Every name is exported by libSystem in the macOS 11.3 SDK (usr/lib/libSystem.B.tbd and the
 #     usr/lib/system/*.tbd it re-exports) for the architecture that imports it, so it exists on
 #     macOS 12.
@@ -324,6 +327,7 @@ _puts
 _putwc
 _pwrite
 _qsort
+_raise
 _random
 _read
 _readdir_r

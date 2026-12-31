@@ -14,6 +14,11 @@
 //      cannot check: the pictures are painted by the stylesheet, not by the component. PICKING REPAINTS: a
 //      card pressed changes the dialog's own background to that theme's panel colour, at once. Its control:
 //      a picture stripped of its theme must stop matching, or the comparison proves nothing;
+//   1c. YOUR STATION: callsign, grid, and the antenna type, gain and power under them, each reachable with Next,
+//      nothing sideways, at every size. From the floor up, in all nine languages, the page is WHOLE: the dialog has
+//      nothing to scroll, also with the type that shows the longest note, and type, gain and power stand on one line, no
+//      type's name cut. Its control: a block 300 px tall planted
+//      in it must be seen. FIRSTRUN_SHOTS=<dir> keeps its picture at the floor in English and German;
 //   2. FINISH: after "New to the hobby" and Next through the steps, the guide and walk offers are ticked and
 //      Finish is reachable; Finish writes the answer (newToHobby) through its writer;
 //   3. GUIDE, THEN WALK: the Getting started guide opens first; closed, the first-contact walk opens, its
@@ -49,7 +54,7 @@
 //      its pictures at the floor in English (the top and the end of its scroll), and the step's alone at the floor.
 //   (No check here holds anything about Stop TX under these dialogs: a dialog covers what is under it, Stop TX
 //      included, and nothing is drawn through it — the operator's ruling.)
-//   4. SETTINGS FOLDED: reopened (as a station reloads), Settings ▸ Appearance shows the fold note with
+//   4. SETTINGS FOLDED: reopened (as a station reloads), Settings ▸ Look shows the fold note with
 //      Show all reachable and its sections folded to their headings; Show all opens them.
 // THE CONTROL, run at every size: the same pages with a 2400 px unbreakable line planted in an About-you
 // answer and in the walk's list. The probe must see both overflow; if it does not, the check cannot fail
@@ -94,6 +99,53 @@ const HELPERS = `
   const buttonNamed = (root, re) => [...(root?.querySelectorAll('button') ?? [])].find((b) => re.test(b.textContent.trim()))
 `
 
+
+// The station step, with the antenna type picked that shows the longest note.
+const STATION = (kind, tall) => `(() => { ${HELPERS}
+  const d = document.querySelector('.ui-dialog.setup-wizard')
+  const boxes = [...(d?.querySelectorAll('.wizard-field input, .wizard-field select') ?? [])]
+  const pick = d?.querySelector('.wizard-antenna select')
+  if (!pick) return null
+  if (pick.value !== '${kind}') {
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(pick, '${kind}')
+    pick.dispatchEvent(new Event('change', { bubbles: true }))
+    return null
+  }
+  if (${tall} && !d.querySelector('.probe-tall')) {
+    const s = document.createElement('div')
+    s.className = 'probe-tall'
+    s.style.height = '300px'
+    d.querySelector('.wizard-antenna').after(s)
+  }
+  const over = d.scrollHeight - d.clientHeight
+  const reached = [...boxes, d.querySelector('.wizard-go')].map((b) => [b.getAttribute('aria-label') ?? b.closest('label')?.querySelector('span')?.textContent ?? b.textContent, reach(b)])
+  d.scrollTop = 0
+  const r = d.getBoundingClientRect()
+  // The longest type's name against the room the list gives it, and the three boxes on one line.
+  const cs = getComputedStyle(pick)
+  const ink = document.createElement('canvas').getContext('2d')
+  ink.font = cs.font
+  const names = [...pick.options].map((o) => ink.measureText(o.text).width)
+  const tops = [...d.querySelectorAll('.wizard-antenna input, .wizard-antenna select')].map((e) => Math.round(e.getBoundingClientRect().top))
+  return {
+    cut: Math.ceil(Math.max(...names) - (pick.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight))),
+    oneLine: new Set(tops).size === 1,
+    inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1,
+    height: Math.round(r.height), room: Math.round(parseFloat(getComputedStyle(d).maxHeight)), over, reached,
+    sideways: Math.max(wider(d), wider(document.scrollingElement)),
+  }
+})()`
+function stationFaults(m, whole) {
+  const f = []
+  if (!m.inside) f.push('the station step is not inside the window')
+  if (whole && m.over > 0) f.push(`the station step scrolls by ${m.over} px`)
+  if (m.cut > 0) f.push(`an antenna type's name is cut by ${m.cut} px`)
+  if (whole && !m.oneLine) f.push('the antenna type, gain and power are not on one line')
+  if (m.reached.length !== 6) f.push(`${m.reached.length - 1} boxes, not 5`)
+  for (const [name, on] of m.reached) if (!on) f.push(`"${name}" cannot be reached`)
+  if (m.sideways > 0) f.push(`sideways by ${m.sideways} px`)
+  return f
+}
 
 const dialogNamed = (re) => `[...document.querySelectorAll('.ui-dialog')].find((d) => ${re}.test(d.textContent))`
 
@@ -594,13 +646,13 @@ async function run(size, control) {
       await evaluate(OSN_CONTINUE)
     }
     const osnSaved = await until(`(() => { const s = window.__probeOsn(); return s.length && !document.querySelector('.ui-dialog.shell-welcome') ? JSON.stringify(s) : null })()`, 20)
-    // A station reopening: the answer is stored, the wizard seen. Settings, Appearance tab.
+    // A station reopening: the answer is stored, the wizard seen. Settings, the Look page.
     await call('Page.navigate', { url: `${origin}/#operate` })
     await until(`document.querySelector('.app') != null && !document.querySelector('.app.loading')`, 100)
     await sleep(500)
     const navd = await evaluate(`(() => { const b = [...document.querySelectorAll('button, a')].find((x) => [x.getAttribute('aria-label'), x.title, x.textContent].some((v) => (v ?? '').trim() === 'Settings')); b?.click(); return !!b })()`)
     await until(`!!document.querySelector('.settings-tabs')`, 100)
-    await evaluate(`(() => { const b = [...document.querySelectorAll('.settings-tab')].find((x) => x.textContent.trim() === 'Appearance'); b?.click(); return !!b })()`)
+    await evaluate(`(() => { const b = [...document.querySelectorAll('.settings-tab')].find((x) => x.textContent.trim() === 'Look'); b?.click(); return !!b })()`)
     const fold = await until(FOLD, 60)
     const foldWhy = fold ? null : await evaluate(`({ navd: ${navd}, hash: location.hash, tabs: [...document.querySelectorAll('.settings-tab')].map((t) => t.textContent.trim()), active: document.querySelector('.settings-tab.active')?.textContent, level: document.querySelector('select[aria-label="Your experience"]')?.value ?? null, stored: localStorage.getItem('probe.level'), dialogs: document.querySelectorAll('.ui-dialog').length, sections: document.querySelectorAll('.settings-section').length })`)
     let opened = null
@@ -632,6 +684,47 @@ async function run(size, control) {
       welcomeAgain = await evaluate(`document.querySelectorAll('.ui-dialog').length`)
     }
     return { about, look, picks, lookLight, backToDark, finish, written, guide, errs, walk, walkWhy, walkGone, osnAlone, osnBefore, osnSaved, osnAgain, fold, foldWhy, opened, welcome, chose, welcomeAgain }
+  } finally {
+    await browser.call('Target.closeTarget', { targetId })
+  }
+}
+
+// THE STATION STEP in one language: a fresh install, two Nexts on (About you, Look and feel).
+async function stationRun(size, locale, { tall = false, shot = null } = {}) {
+  const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank' })
+  const { sessionId } = await browser.call('Target.attachToTarget', { targetId, flatten: true })
+  const call = (method, params) => browser.call(method, params, sessionId)
+  const evaluate = async (expression) => {
+    const r = await call('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text)
+    return r.result.value
+  }
+  const until = async (expression, tries = 80) => {
+    for (let i = 0; i < tries; i++) {
+      await sleep(200)
+      const v = await evaluate(expression).catch(() => null)
+      if (v) return v
+    }
+    return null
+  }
+  try {
+    await call('Emulation.setDeviceMetricsOverride', metrics(size))
+    await call('Page.navigate', { url: `${origin}/probe-blank` })
+    await sleep(300)
+    await evaluate(`localStorage.clear(); localStorage.setItem('tempo-theme', 'dark'); localStorage.setItem('nexus.locale', ${JSON.stringify(locale)}); 1`)
+    await call('Page.navigate', { url: `${origin}/#operate` })
+    const next = `(() => { const b = document.querySelector('.ui-dialog.setup-wizard .wizard-go'); b?.click(); return !!b })()`
+    if (!(await until(next))) return { error: 'the wizard never opened' }
+    await until(`!!document.querySelector('.ui-dialog.setup-wizard-look')`)
+    await evaluate(next)
+    if (!(await until(STATION('dipole', false), 40))) return { error: 'the station step never showed its antenna' }
+    await sleep(500)
+    if (shot) {
+      const { data } = await call('Page.captureScreenshot', { format: 'png' })
+      await writeFile(join(shot, `wizard-station-${locale}-${size.w}x${size.h}.png`), Buffer.from(data, 'base64'))
+    }
+    // A beam's note is the longest.
+    return (await until(STATION('yagi', tall), 40)) ?? { error: 'the beam was never picked' }
   } finally {
     await browser.call('Target.closeTarget', { targetId })
   }
@@ -734,6 +827,26 @@ async function figuresRun(size, locale, { control = null, shot = null, page = 'f
 
 let code = 0
 try {
+  // YOUR STATION: every size in English, and every language at the floor.
+  for (const [size, locale] of [...SIZES.map((x) => [x, 'en']), ...LOCALES.slice(1).map((l) => [FLOOR, l])]) {
+    const shot = size === FLOOR && (locale === 'en' || locale === 'de') ? process.env.FIRSTRUN_SHOTS : null
+    const m = await stationRun(size, locale, { shot })
+    const red = m.error ? [m.error] : stationFaults(m, size !== BELOW_FLOOR)
+    console.log(`firstrun-probe: ${size.name} ${locale}: the station step is ${m.height} px tall of ${m.room}`)
+    if (red.length) {
+      console.error(`firstrun-probe: RED at ${size.name} ${locale}, the station step — ${red.join('; ')}`)
+      code = code || 1
+    }
+  }
+  {
+    const c = await stationRun(FLOOR, 'en', { tall: true })
+    const caught = c.error ? [] : stationFaults(c, true).filter((f) => f.includes('scrolls by'))
+    console.log(`firstrun-probe: CONTROL station step too tall: ${JSON.stringify(caught)}`)
+    if (!caught.length) {
+      console.error('firstrun-probe: CONTROL FAILED — a station step 300 px too tall was not seen; the check cannot fail')
+      code = code || 1
+    }
+  }
   for (const size of SIZES) {
     const tag = size.name
     const r = await run(size, false)
@@ -757,7 +870,7 @@ try {
     else {
       red.push(...welcomeFaults(r.welcome))
       if (!r.chose) red.push('Choose a theme did not land on the theme gallery in Settings')
-      else if (r.chose.cards < 14 || r.chose.tab !== 'Appearance' || r.chose.seen !== '111') red.push(`after Choose a theme: ${JSON.stringify(r.chose)}`)
+      else if (r.chose.cards < 14 || r.chose.tab !== 'Look' || r.chose.seen !== '111') red.push(`after Choose a theme: ${JSON.stringify(r.chose)}`)
       if (r.welcomeAgain) red.push(`${r.welcomeAgain} dialog(s) on the next launch: the welcome, or one it replaced, came back`)
     }
     if (!r.finish?.finish) red.push('Finish is not reachable')
@@ -772,11 +885,11 @@ try {
     if (r.osnBefore !== '[]') red.push(`something was saved for the step before its Continue: ${r.osnBefore}`)
     if (r.osnSaved !== JSON.stringify([{ takePart: true, showScores: true, consented: true, figures: true, sendHeard: true }])) red.push(`the step's Continue with the box ticked saved ${r.osnSaved}`)
     if (r.osnAgain) red.push('the step led the welcome again after it was answered')
-    if (!r.fold) red.push('Settings ▸ Appearance showed no fold note')
+    if (!r.fold) red.push('Settings ▸ Look showed no fold note')
     else {
-      if (r.fold.tab !== 'Appearance') red.push(`the ${r.fold.tab} tab, not Appearance`)
+      if (r.fold.tab !== 'Look') red.push(`the ${r.fold.tab} tab, not Look`)
       if (!r.fold.note || !r.fold.showAll) red.push('the fold note or Show all is not reachable')
-      if (r.fold.folded.length < 3) red.push(`${r.fold.folded.length} sections folded on Appearance`)
+      if (r.fold.folded.length < 3) red.push(`${r.fold.folded.length} sections folded on Look`)
       for (const [id, h, legend] of r.fold.folded) {
         if (h > 80) red.push(`${id} is ${h} px tall while folded`)
         if (!legend && h > 0) { /* off screen below: reach() needs it scrolled, which it does */ }
@@ -912,7 +1025,7 @@ try {
       code = code || 1
     }
   }
-  if (code === 0) console.log(`firstrun-probe: PASS — About you with its three answers and Next on screen, Look and feel with every card pressable, every picture painting its own theme on a dark page and a light one and a pick repainting the dialog, Finish writes the answer, the guide then the walk with its four lines and Got it on screen, Settings ▸ Appearance folded with Show all reachable and opening it, the Open Spotting Network step alone after the walk and as the welcome's first page (in every language and over Simple), unticked as it opens, the keyboard on its box, ticked and Continued saving both settings on with the consent and nothing before it, the band figures page and the decodes page each alone at the largest text size with every line readable in every language and its box and Continue on screen, the welcome screen once, as one dialog, with the keyboard on Start operating, the UI scale line and Keep, every group and row, every button reachable, the foot in view through the scroll and Choose a theme landing on the gallery, nothing sideways, at ${SIZES.map((s) => s.name).join(', ')}, at ${FLOOR.name} in ${LOCALES.join(', ')}, and over Simple FT and Simple's Settings at ${BELOW_FLOOR.name} and ${FLOOR.name}; each control caught`)
+  if (code === 0) console.log(`firstrun-probe: PASS — About you with its three answers and Next on screen, Look and feel with every card pressable, every picture painting its own theme on a dark page and a light one and a pick repainting the dialog, the station step with its antenna and power reachable at every size and whole without scrolling from the floor up and in every language, Finish writes the answer, the guide then the walk with its four lines and Got it on screen, Settings ▸ Look folded with Show all reachable and opening it, the Open Spotting Network step alone after the walk and as the welcome's first page (in every language and over Simple), unticked as it opens, the keyboard on its box, ticked and Continued saving both settings on with the consent and nothing before it, the band figures page and the decodes page each alone at the largest text size with every line readable in every language and its box and Continue on screen, the welcome screen once, as one dialog, with the keyboard on Start operating, the UI scale line and Keep, every group and row, every button reachable, the foot in view through the scroll and Choose a theme landing on the gallery, nothing sideways, at ${SIZES.map((s) => s.name).join(', ')}, at ${FLOOR.name} in ${LOCALES.join(', ')}, and over Simple FT and Simple's Settings at ${BELOW_FLOOR.name} and ${FLOOR.name}; each control caught`)
   process.exitCode = code
 } finally {
   await browser.stop()

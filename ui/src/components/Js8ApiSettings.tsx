@@ -12,8 +12,9 @@
  * settings reaches a Remote browser, so SettingsPanel renders this at the station only.
  */
 import { Fragment, type ReactNode } from 'react'
-import { t } from '../i18n'
+import { t, type MessageKey } from '../i18n'
 import type { Settings } from '../types'
+import { Help, SettingsField } from './SettingsHelp'
 
 type Switch = 'js8ApiTcp' | 'js8ApiUdp' | 'js8ApiTcpAccept' | 'js8ApiUdpAccept'
 type Port = 'js8ApiTcpPort' | 'js8ApiUdpPort'
@@ -41,9 +42,9 @@ export function Js8ApiSettings({ form, onSwitch, onPort, locked, setAtStation }:
     accept: Switch
     fallback: number
     label: string
-    hint: string
+    hintKey: MessageKey
     portLabel: string
-    portHint: string
+    portHintKey: MessageKey
     acceptLabel: string
   }[] = [
     {
@@ -52,9 +53,9 @@ export function Js8ApiSettings({ form, onSwitch, onPort, locked, setAtStation }:
       accept: 'js8ApiTcpAccept',
       fallback: 2442,
       label: t('settings.js8.api.tcp.label'),
-      hint: t('settings.js8.api.tcp.hint'),
+      hintKey: 'settings.js8.api.tcp.hint',
       portLabel: t('settings.js8.api.tcpPort.label'),
-      portHint: t('settings.js8.api.tcpPort.hint'),
+      portHintKey: 'settings.js8.api.tcpPort.hint',
       acceptLabel: t('settings.js8.api.tcpAccept.label'),
     },
     {
@@ -63,16 +64,16 @@ export function Js8ApiSettings({ form, onSwitch, onPort, locked, setAtStation }:
       accept: 'js8ApiUdpAccept',
       fallback: 2242,
       label: t('settings.js8.api.udp.label'),
-      hint: t('settings.js8.api.udp.hint'),
+      hintKey: 'settings.js8.api.udp.hint',
       portLabel: t('settings.js8.api.udpPort.label'),
-      portHint: t('settings.js8.api.udpPort.hint'),
+      portHintKey: 'settings.js8.api.udpPort.hint',
       acceptLabel: t('settings.js8.api.udpAccept.label'),
     },
   ]
-  const toggle = (key: Switch, label: string, hint: string) => {
+  const toggle = (key: Switch, label: string, help: ReactNode) => {
     const on = form[key] === true
     return (
-      <div className="settings-field">
+      <SettingsField as="div">
         <label className="settings-toggle">
           <span className="settings-label">{label}</span>
           <button disabled={locked?.(key)} data-setting={key}
@@ -87,8 +88,8 @@ export function Js8ApiSettings({ form, onSwitch, onPort, locked, setAtStation }:
           </button>
         </label>
         {setAtStation?.(key)}
-        <span className="settings-hint">{hint}</span>
-      </div>
+        {help}
+      </SettingsField>
     )
   }
   return (
@@ -98,8 +99,8 @@ export function Js8ApiSettings({ form, onSwitch, onPort, locked, setAtStation }:
       {sides.map((side) => {
         return (
           <Fragment key={side.on}>
-            {toggle(side.on, side.label, side.hint)}
-            <label className="settings-field">
+            {toggle(side.on, side.label, <Help k={side.hintKey} />)}
+            <SettingsField>
               <span className="settings-label">{side.portLabel}</span>
               <input
                 className="settings-input"
@@ -115,9 +116,9 @@ export function Js8ApiSettings({ form, onSwitch, onPort, locked, setAtStation }:
                 }}
                 autoComplete="off"
               />
-              <span className="settings-hint">{side.portHint}</span>
-            </label>
-            {toggle(side.accept, side.acceptLabel, t('settings.js8.api.accept.hint'))}
+              <Help k={side.portHintKey} />
+            </SettingsField>
+            {toggle(side.accept, side.acceptLabel, <span className="settings-hint">{t('settings.js8.api.accept.hint')}</span>)}
           </Fragment>
         )
       })}

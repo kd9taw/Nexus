@@ -5,7 +5,9 @@
 // hint says plainly what it lets in. Search and the section's deep link reach it.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
+import { openService } from './serviceLine.testkit'
 import type { FeaturesApi } from '../useFeatures'
 import type { Settings } from '../types'
 import defaultSettings from './__fixtures__/defaultSettings.json'
@@ -77,7 +79,7 @@ async function openFeeds(over: Partial<Settings> = {}): Promise<HTMLElement> {
   stored = over
   render(
     <SettingsPanel
-      target="integrations-feeds"
+      target="wsjtx-udp"
       activeRadioId={0}
       scale={1 as never}
       scaleMode={'auto' as never}
@@ -90,6 +92,7 @@ async function openFeeds(over: Partial<Settings> = {}): Promise<HTMLElement> {
       features={features}
     />,
   )
+  await openService('WSJT-X')
   return screen.findByRole('switch', { name: EN['settings.integrations.wsjtxUdpAccept.label'] })
 }
 
@@ -100,7 +103,7 @@ describe('Accept requests from other computers', () => {
     const accept = await openFeeds()
     expect(accept.getAttribute('aria-checked')).toBe('false')
     expect((accept as HTMLButtonElement).disabled).toBe(true)
-    expect(document.querySelector('#settings-integrations-feeds')?.contains(accept)).toBe(true)
+    expect(document.querySelector('#settings-wsjtx-udp')?.contains(accept)).toBe(true)
     expect(document.querySelector('[data-setting="wsjtxUdpAcceptOtherComputers"]')).toBe(accept)
   })
 
@@ -113,17 +116,14 @@ describe('Accept requests from other computers', () => {
     expect(hint).toMatch(/turn TX on/)
     fireEvent.click(accept)
     expect(accept.getAttribute('aria-checked')).toBe('true')
-    const save = (await screen.findAllByRole('button', { name: EN['settings.panel.save'] })).find(
-      (b) => (b as HTMLButtonElement).type === 'submit',
-    )!
-    fireEvent.click(save)
+    await saveAll()
     await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
     expect(saved()?.wsjtxUdpAcceptOtherComputers).toBe(true)
   })
 
   it('is found by search', () => {
     for (const query of ['other computers', 'accept requests', 'another computer']) {
-      expect(searchSettings(query).map((h) => h.section.id)).toContain('integrations-feeds')
+      expect(searchSettings(query).map((h) => h.section.id)).toContain('wsjtx-udp')
     }
   })
 })

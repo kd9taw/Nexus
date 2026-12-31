@@ -266,7 +266,7 @@ describe('the passband strip — honesty', () => {
     expect(el.textContent).toMatch(/SatNOGS carries no width/)
     // The offsets are still known, so they are still printed — exactly, in Hz.
     expect(el.querySelector('.sat-pb-readout')?.textContent).toMatch(/435643320 Hz/)
-    expect(el.textContent).not.toMatch(/kHz from centre/) // no invented extent
+    expect(el.textContent).not.toMatch(/kHz from center/) // no invented extent
   })
 
   it('treats a null width the same as a zero one — never a zero-wide axis', async () => {

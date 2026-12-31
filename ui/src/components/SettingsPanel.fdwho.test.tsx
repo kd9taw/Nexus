@@ -18,7 +18,9 @@
 //   2. they are the SAME settings fields, not a second copy of the state — an edit made here is
 //      the edit the Station tab shows and the edit that saves.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { render, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { findPageRow } from './settingsPages.testkit'
+import { saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
@@ -147,15 +149,12 @@ afterEach(() => {
 })
 
 async function openTab(name: string) {
-  fireEvent.click(await screen.findByRole('tab', { name }))
+  fireEvent.click(await findPageRow(name))
 }
 
-/** The footer Save (`type="submit"`) — other sections carry their own "Save …" buttons. */
+/** Everything on the page saved. */
 async function clickSave() {
-  const save = (await screen.findAllByRole('button', { name: 'Save' })).find(
-    (b) => (b as HTMLButtonElement).type === 'submit',
-  )!
-  fireEvent.click(save)
+  await saveAll()
 }
 
 /** The fieldset under test, so a query cannot accidentally match a control elsewhere. */
@@ -167,7 +166,7 @@ function whoBlock(): HTMLElement {
 
 /** The input a `settings-label` names, scoped to one fieldset. */
 function fieldInput(scope: HTMLElement, label: string): HTMLInputElement {
-  const field = [...scope.querySelectorAll('label.settings-field')].find(
+  const field = [...scope.querySelectorAll('.settings-field')].find(
     (l) => l.querySelector('.settings-label')?.textContent === label,
   )
   expect(field, `no field labelled "${label}" in this section`).toBeTruthy()
@@ -177,7 +176,7 @@ function fieldInput(scope: HTMLElement, label: string): HTMLInputElement {
 describe('the three Field Day identities are presented together', () => {
   it('shows the club call, the position and the operator on one screen', async () => {
     renderPanel()
-    await openTab('Contesting')
+    await openTab('Contests')
 
     const who = whoBlock()
     expect(who.querySelector('legend')?.textContent).toBe("Who's who at this event")
@@ -189,7 +188,7 @@ describe('the three Field Day identities are presented together', () => {
 
   it('says what each one is for, in terms that tell it apart from the other two', async () => {
     renderPanel()
-    await openTab('Contesting')
+    await openTab('Contests')
     const text = whoBlock().textContent ?? ''
 
     // The callsign: what goes out, one for the whole site.
@@ -205,7 +204,7 @@ describe('the three Field Day identities are presented together', () => {
 describe('the three rows are the settings themselves, not a second copy', () => {
   it('saves an edit made here into mycall, fdPositionName and fdOperator', async () => {
     renderPanel()
-    await openTab('Contesting')
+    await openTab('Contests')
     const who = whoBlock()
 
     fireEvent.change(fieldInput(who, 'Callsign on the air'), { target: { value: 'W9XYZ' } })
@@ -222,12 +221,12 @@ describe('the three rows are the settings themselves, not a second copy', () => 
 
   it('shows the edit on the Station tab too — one field, two places to reach it', async () => {
     renderPanel()
-    await openTab('Contesting')
+    await openTab('Contests')
 
     fireEvent.change(fieldInput(whoBlock(), 'Callsign on the air'), {
       target: { value: 'W9XYZ' },
     })
-    await openTab('Station')
+    await openTab('You')
 
     const station = document.getElementById('settings-operator-radio') as HTMLElement
     expect(fieldInput(station, 'Callsign').value).toBe('W9XYZ')
@@ -239,7 +238,7 @@ describe('the three rows are the settings themselves, not a second copy', () => 
     // it looked on the board. Adding a second control for the same field would have made the
     // confusion worse, not better, so the field MOVED.
     renderPanel()
-    await openTab('Contesting')
+    await openTab('Contests')
     const named = [...document.querySelectorAll('.settings-label')].filter(
       (l) => l.textContent === 'Position name',
     )

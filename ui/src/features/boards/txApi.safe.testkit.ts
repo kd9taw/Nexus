@@ -19,6 +19,10 @@
 // starts, arms or directs a transmission.
 export const API_NOT_TRANSMIT: readonly string[] = [
   'addFreqMarker', 'addRadio', 'allTxtLocation', 'answerRemoteAutostartOffer', 'appVersion',
+  // The message for a radio plugged in: what there is to ask about, and the answers kept. No port is opened.
+  'answerUsbDevices', 'askAgainAboutUsbDevice', 'newUsbDevices', 'quietUsbDevices',
+  // One request to the Open Spotting Network's server for a report card; nothing reaches the radio.
+  'askOsnCard',
   'applyConfirmationCheck', 'applyLogFixes', 'applyParkStates', 'archiveConversation', 'askLog', 'benchRoadSwitch',
   'bulkEditApply', 'bulkEditPreview', 'callbookCacheClear', 'callbookCacheCount', 'callbookRefresh',
   'callbookUpdateCancel', 'callbookUpdatePreview', 'callbookUpdateStart', 'callbookUpdateStatus',
@@ -54,7 +58,7 @@ export const API_NOT_TRANSMIT: readonly string[] = [
   'getFeedHealth', 'getFreqMarkers', 'getGettingOut', 'getIotaGroups', 'getIotaIslands', 'getIotaListStatus',
   'getIotaOffer', 'getIssPass', 'getJourney', 'getJs8State', 'getJttyState', 'getKc2gMuf', 'getKpForecast',
   'getLicensedBandPlan', 'getLogStats', 'getLogTimeline', 'getLotwUsersStatus', 'getMeters', 'getMoonStatus',
-  'getNeedAlerts', 'getOpeningsLog', 'getOsnBands', 'getOsnDxcc', 'getOsnFiguresState', 'getOsnNotices', 'getOsnReach', 'getOsnScores', 'getOsnStationPreview', 'getOsnView', 'getOtaMapSpots', 'getOtaSpots', 'getPathOutlook', 'getPathRegions', 'getPca',
+  'getNeedAlerts', 'getOpeningsLog', 'getOsnBands', 'getOsnCardState', 'getOsnDxcc', 'getOsnFiguresState', 'getOsnNotices', 'getOsnReach', 'getOsnScores', 'getOsnStationPreview', 'getOsnView', 'getOtaMapSpots', 'getOtaSpots', 'getPathOutlook', 'getPathRegions', 'getPca',
   'getPortlessRigModels', 'getPotaActivator', 'getPrivilegeSpans', 'getPropagation', 'getPskState',
   'getPttMicDataRigModels', 'getRemoteStationStatus', 'getRfFrame', 'getRigModels', 'getRttyScope', 'getRttyState',
   'getSatDetail', 'getSatPassNeeds', 'getSatSchedule', 'getSatSked', 'getSatTrackStatus', 'getSatTransponder',
@@ -64,12 +68,14 @@ export const API_NOT_TRANSMIT: readonly string[] = [
   'getVoiceMessages', 'getWhatToQsl', 'getWindowBehind', 'getWindowOnTop', 'getXrayNow', 'hrdlogPushQso',
   'huntedParksCount', 'icomLanPasswordSaved', 'importAdif', 'importCallHistory', 'importCustomContest',
   'importHuntedParksCsv', 'importLog', 'importLotwUnmatched', 'importParksCsv', 'importPotaLog', 'importTles',
-  'isTauri', 'js8Composer', 'js8DefaultFrequencies', 'js8Enter', 'js8HopAnswer',
+  'isTauri', 'alertSoundSamples', 'alertSpeechSamples', 'js8Composer', 'js8DefaultFrequencies', 'js8Enter', 'js8HopAnswer',
   'js8InboxDelete', 'js8InboxDroppedClear', 'js8InboxMark', 'js8LocatorRefusal', 'js8QsyToCentre', 'js8SelectCall',
   'js8SetAvoidAllcall', 'js8SetFilter', 'js8SetGroups', 'js8SetQsyCenter', 'js8SetRxBlocklist', 'js8SetRxSpeeds',
   'js8TypeaheadState', 'js8WordCheck', 'js8WordSuggestions', 'jttyClear',
   'jttyDecodeAgain', 'jttyLogPromptAnswer', 'jttyLogPromptRelease', 'jttySetBand', 'jttySetRx', 'jttySetSerial',
   'keysToConfirm', 'leaveDecoderScreen', 'listContests', 'listCustomContests', 'listUnusableCustomContests',
+  // The question before a start whose log is missing: no engine and no radio run behind it.
+  'logFolderOpenThere', 'logFolderPick', 'logFolderQuestion', 'logFolderStartNew', 'logFolderTryAgain', 'logFolderUse',
   'logActivations', 'logCurrentQso', 'logOperators', 'logPathGrades', 'logQso', 'logbookSaveChoice', 'lookupPark',
   'lookupParkLive', 'lotwFixSatBands', 'lotwSatBandFixes', 'lotwSatNames', 'lotwTestConnection', 'mailDev', 'markLotwUploaded',
   'markQslCardById', 'markQslSentById', 'markSetupWizardSeen', 'mergeLogDuplicates', 'n3fjpTestConnection',
@@ -93,11 +99,11 @@ export const API_NOT_TRANSMIT: readonly string[] = [
   'setActivation', 'setActivationGrid', 'setActivationState', 'setAfGain', 'setAgc', 'setAiCw',
   'setArea', 'setAttDb', 'setBetaUpdates', 'setBlockedCalls', 'setClientAudio', 'setClublogPassword',
   'setContour', 'setContourFreq', 'setContourLevel', 'setCustomAwards', 'setCwPeerInfo', 'setCwRstSent', 'setDataFolder',
-  'setDecodeDepth', 'setDefaultRadio', 'setDxBox', 'setDxccById', 'setEqslPassword', 'setExperienceLevel',
+  'setDecodeDepth', 'setDefaultRadio', 'setDxBox', 'setDxccById', 'setEmeFtol', 'setEqslPassword', 'setExperienceLevel',
   'setFdOperator', 'setFdRulesAutoCheck', 'setFilterWidth', 'setFlexPanRef', 'setFlexPanSpan', 'setFrequency', 'setHamqthPassword',
-  'setHrdlogCode', 'setHuntTarget', 'setIcomLanPassword', 'setIfShift', 'setIotaListEnabled', 'setLaunchAtLogin', 'setUseGraphicsCard', 'setLogFormGrid',
+  'setHrdlogCode', 'setHuntTarget', 'setIcomLanPassword', 'setIfShift', 'setIotaListEnabled', 'setJt65Sync', 'setLaunchAtLogin', 'setUseGraphicsCard', 'setLogFormGrid',
   'setLogbookColumns', 'setLogbookFilters', 'setLotwPassword', 'setMode', 'setMonitorGain', 'setMsk144Ftol',
-  'setNotchFreq', 'setNrLevel', 'setOperatingMode', 'setPegLock', 'setPounceSpotterFilter', 'setPreampDb',
+  'setNotchFreq', 'setNotchPos', 'setNrLevel', 'setOperatingMode', 'setPegLock', 'setPounceSpotterFilter', 'setPreampDb',
   'setQrzPassword', 'setRadioBands', 'setRadioEnabled', 'setRadioSwitchPolicy', 'setRepeaterbookToken', 'setRfGain',
   'setRit', 'setRoutingRules', 'setRxGain', 'setRxOffset', 'setSatTagById', 'setSatTransponder', 'setScopeFixed',
   'setScopeRef', 'setScopeSpan', 'setSidebandOverride', 'setSlice', 'setSource', 'setSquelch', 'setSubLevel',
@@ -110,7 +116,7 @@ export const API_NOT_TRANSMIT: readonly string[] = [
   'syncLotwReport', 'syncQrz', 'tciProbe', 'testCat', 'testRadioCat', 'uiStateLoad',
   'uiStateSave', 'undoHistoryRun', 'undoQsoChange', 'undoableHistoryRuns', 'updateInstallBlock',
   'updateRoute', 'uploadBacklog', 'uploadLotwReport', 'uploadLotwReportByIds',
-  'useSingleRadio', 'webviewProbe', 'windowsMovedToThisScreen', 'windowsToReopen', 'workSpot', 'workSpotRecall', 'wrlPushQso',
+  'useSingleRadio', 'webviewProbe', 'windowUnsaved', 'windowsMovedToThisScreen', 'windowsToReopen', 'workSpot', 'workSpotRecall', 'wrlPushQso',
   // Winlink mail over the internet: TCP to the Winlink server, no radio, no audio device, no transmit path. The
   // connect opens a mail session over the network; a radio (modem) session is not in the api module.
   'clearWinlinkPassword', 'setWinlinkPassword', 'winlinkCancel', 'winlinkCompose', 'winlinkConnect',
@@ -122,4 +128,7 @@ export const API_NOT_TRANSMIT: readonly string[] = [
   'winlinkMark', 'winlinkMove', 'winlinkSearch', 'winlinkTrashEmpty', 'winlinkTrashPurge',
   // Attachments: read from the mailbox for Forward, or written into a folder the operator picked.
   'winlinkAttachmentReplace', 'winlinkAttachments', 'winlinkAttachmentSave',
+  // The address book and the message being written: files in the mailbox folder.
+  'winlinkContactRemove', 'winlinkContactSave', 'winlinkContacts', 'winlinkGroupRemove', 'winlinkGroupSave',
+  'winlinkDraft', 'winlinkDraftRemove', 'winlinkDraftSave',
 ]

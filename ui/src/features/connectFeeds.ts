@@ -113,7 +113,8 @@ export const SPACE_WX_SCALES: Feed<{ scales: NoaaScalesView; alerts: AlertView[]
   load: () => getSpaceWxScales(),
   everyMs: 300_000,
 }
-/** The ionosonde MUF map: the kc2g cache's 5 minutes. */
+/** The ionosonde MUF map: the shack asks KC2G every 15 minutes (5 after a failed request), so five minutes only picks up
+ *  its new set soon after, and moves the readings' ages on. */
 export const KC2G_MUF: Feed<MufStation[]> = { name: 'kc2gMuf', load: () => getKc2gMuf(), everyMs: 300_000 }
 /** The X-ray fast lane (60 s): App's flare watcher and the map's flare layer read the same one. */
 export const XRAY_NOW: Feed<XrayNow> = { name: 'xrayNow', load: () => getXrayNow(), everyMs: 60_000 }
@@ -132,7 +133,7 @@ export const ARRIVAL_OUTLOOK: Feed<ArrivalOutlook> = { name: 'arrivalOutlook', l
 /** NOAA's active regions for the sun disc: the shack asks NOAA at most hourly (a daily file), so
  *  ten minutes only picks up a new day. Polled only while a map shows the sun or the flare layer. */
 export const SOLAR_REGIONS: Feed<SolarRegionsView> = { name: 'solarRegions', load: () => getSolarRegions(), everyMs: 600_000 }
-/** The ten DX regions' path over the day: the shack keeps the model six hours, so this poll only
+/** The DX regions' path over the day: the shack keeps the model six hours, so this poll only
  *  picks up the hours' Kp as the outlook moves (SWPC republishes every 30 minutes). */
 export const PATH_REGIONS: Feed<PathRegions> = { name: 'pathRegions', load: () => getPathRegions(), everyMs: 900_000 }
 /** The outlook along the path to the selected station's grid, asked again every minute while the

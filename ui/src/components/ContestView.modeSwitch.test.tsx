@@ -231,7 +231,7 @@ describe('it refuses to turn on, and names what is missing', () => {
   })
 
   it('a contest missing a slot: the engine’s own sentence, and a way to the station data', async () => {
-    const why = 'Your COUNTY is empty — it is part of the exchange you transmit. Fill it in on the Contesting tab in Settings.'
+    const why = 'Your COUNTY is empty — it is part of the exchange you transmit. Fill it in on the Contests page in Settings.'
     // App's copy was read before the county was cleared: the click reads the backend again.
     const { onOpenSettings } = await openOn({ ...ILQP_STATION, contestQthCounty: '' }, { fdRuleset: rules() })
     preview = rules({ problem: why })

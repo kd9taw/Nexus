@@ -19,6 +19,8 @@
 //! old one) does not stop it, and a press just after the key unkeys on the next tick.
 
 use super::*;
+/// A settings save during a build, or with a Tempo message waiting.
+mod save_keeps_over;
 use crate::rig::remote_tests::{retuning_peer, writes, Peer};
 use tempo_app::settings::SplitMode;
 
@@ -45,7 +47,7 @@ pub(super) struct Scene {
     pub(super) engine: Arc<Mutex<Engine>>,
     pub(super) state: RadioLoop,
     backend: MockBackend,
-    rig: Rig,
+    pub(super) rig: Rig,
     peer: Peer,
     armed: Arc<std::sync::atomic::AtomicBool>,
     pressed: Arc<std::sync::atomic::AtomicBool>,

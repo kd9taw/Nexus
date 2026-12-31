@@ -48,15 +48,17 @@ import {
   getSettings,
   importCustomContest,
   listUnusableCustomContests,
+  previewCustomContest,
   previewFdRuleset,
   type ContestWindow,
   type CustomContest,
+  type CustomContestPreview,
   type FdRulesetDto,
   type UnusableCustomContest,
 } from '../api'
 import { ContestPickList } from './ContestPickList'
 import { CustomContestActions, CustomContestBuilder, UnusableContestRow } from './CustomContestBuilder'
-import { enteredSlotLabel, enteredTyped, reloadCustomContests } from '../features/customContests'
+import { customContest, enteredSlotLabel, enteredTyped, reloadCustomContests } from '../features/customContests'
 import { patchSettings } from '../settings/patch'
 import { ContestSoonLine, SOON_SECS, contestSoon, useContestSetupAsk, contestStamp } from './ContestSoon'
 import { contestName, contestRoleWords, isFieldDay } from '../fdEvent'
@@ -368,6 +370,28 @@ export function ContestSetupWizard({
       return { ...d, contestEntered: { ...all, [event]: { ...(all[event] ?? {}), [slot]: value } } }
     })
   const sentAxes = sent.filter((n) => n in CATEGORY_AXES)
+  // ⭐ SIGN WITHOUT /P. Field Day's and the RTTY Roundup's FT8/FT4 messages have no room for a call with
+  // a slash, and many stations cannot answer one there. Said when this contest sends those messages (a
+  // Field Day whose rules allow FT8 or FT4, or one of the operator's own, as the station answers) and
+  // the call in use ends in /P, /R, /M or /QRP. A place the operator may have to sign (VE3/W1AW,
+  // W1AW/7) is never one to leave out.
+  const ownDef = customContest(event)?.def
+  const [ownFt, setOwnFt] = useState<{ id: string; messages?: CustomContestPreview['ftMessages'] } | null>(null)
+  useEffect(() => {
+    if (!ownDef) return
+    let live = true
+    previewCustomContest(ownDef)
+      .then((p) => live && setOwnFt({ id: ownDef.id, messages: p?.ftMessages }))
+      .catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [ownDef])
+  const ownMessages = ownFt?.id === event ? ownFt.messages : undefined
+  const noSlashMessages = isFieldDay(event)
+    ? preview?.event === event && !['FT8', 'FT4'].every((m) => (preview.bannedModes ?? []).includes(m))
+    : ownMessages === 'field_day' || ownMessages === 'rtty_roundup'
+  const callEnding = noSlashMessages ? /\/(P|R|M|QRP)$/i.exec((base?.mycall ?? '').trim())?.[0].toUpperCase() : undefined
   // The movable boxes this contest really shows: a slot that is not one of its sent location boxes
   // (the VHF grid, from the station's own grid) is not a move the engine takes.
   const moves = Object.fromEntries(
@@ -845,6 +869,7 @@ export function ContestSetupWizard({
               <span className="mono">{t('contestSetup.sends.exchange', { exchange: preview.exchange.join(' ') })}</span>
             </p>
           ) : null}
+          {callEnding && <p className="wizard-field-hint">{t('contestSetup.sends.noSlash', { ending: callEnding })}</p>}
           {changing && Object.keys(moves).length > 0 && <p className="wizard-field-hint">{t('contestSetup.sends.moved')}</p>}
           {readAtStart.length > 0 && (
             <p className="wizard-field-hint" data-read-at-start>

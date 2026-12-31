@@ -17,8 +17,10 @@ use tempo_flexsim::{
 };
 use tempo_net::flex::encode::Station;
 
+mod last_look;
 mod pc_mic;
 mod remote_mic;
+mod rtty_mode;
 mod voice_keyer;
 
 /// An audio backend that notes when transmit audio starts and, as the sound card does, hands it
@@ -26,6 +28,8 @@ mod voice_keyer;
 #[derive(Clone)]
 struct TeeBackend {
     played: Arc<Mutex<Vec<Instant>>>,
+    /// The samples played since a test last took them (12 kHz).
+    heard: Arc<Mutex<Vec<f32>>>,
     tee: Arc<Mutex<Option<crate::backend::TxTeeHandle>>>,
     /// Every tee installed, in order: a rebuilt session's route follows the lost one's.
     installed: Arc<Mutex<Vec<crate::backend::TxTeeHandle>>>,
@@ -59,6 +63,7 @@ impl Default for TeeBackend {
         let mon_tx_mute = Arc::new(std::sync::atomic::AtomicBool::new(false));
         TeeBackend {
             played: Arc::default(),
+            heard: Arc::default(),
             tee: Arc::default(),
             installed: Arc::default(),
             monitor: crate::monitor::MonitorFeed::new(
@@ -86,6 +91,7 @@ impl AudioBackend for TeeBackend {
     }
     fn play(&mut self, samples: &[f32]) {
         self.played.lock().unwrap().push(Instant::now());
+        self.heard.lock().unwrap().extend_from_slice(samples);
         if let Some(tee) = self.tee.lock().unwrap().as_ref() {
             tee.feed(samples);
         }
@@ -2379,8 +2385,13 @@ fn a_receive_floor_fallback_inside_the_guard_refuses_the_over_too() {
         }],
         tempo_net::flex::session::Config::new(Station::new("Nexus").unwrap()),
     );
+    assert!(
+        s.state.audio_source_unknown(&s.rig),
+        "launched, and the radio has answered nothing yet"
+    );
     let deadline = Instant::now() + Duration::from_secs(10);
-    while !(s.backend.tee.lock().unwrap().is_some()
+    while !(s.state.cat_answered
+        && s.backend.tee.lock().unwrap().is_some()
         && s.log()
             .iter()
             .any(|(_, e)| command(e, "transmit set dax=1")))
@@ -2392,6 +2403,10 @@ fn a_receive_floor_fallback_inside_the_guard_refuses_the_over_too() {
         s.state.dax_last_audio = Some(Instant::now());
         s.run(100);
     }
+    assert!(
+        !s.state.audio_source_unknown(&s.rig),
+        "control: the radio's own audio"
+    );
     let mut fired = false;
     let mut mic_off: Vec<(f64, bool)> = Vec::new();
     let mut during = |sc: &mut FlexScene, rel: f64| {
@@ -2439,6 +2454,9 @@ fn a_receive_floor_fallback_inside_the_guard_refuses_the_over_too() {
         serde_json::to_value(snapshot).unwrap()["radio"]["audioErrorKind"],
         "flexAudio"
     );
+    // The card stands in for the Flex's own audio now: a period with nothing in it is not told as a
+    // quiet band.
+    assert!(s.state.audio_source_unknown(&s.rig));
 }
 
 /// The Phone cockpit's "mic disconnected" (`flex_dax_tx`) follows the radio, not the toggle:
@@ -4984,4 +5002,83 @@ fn a_flex_unkey_outlives_a_reopen_that_fails() {
     }
     assert_eq!(unkeys() - before, 1, "taken");
     assert!(!s.rig.keyed, "taken");
+}
+
+/// ⛔ ON NEXUS'S OWN FLEX CLIENT STOP TX NEVER CUTS ANOTHER CLIENT, which may be another operator on
+/// the same radio: the client refuses the unkey, and the CAT line promises none.
+#[test]
+fn stop_tx_never_cuts_another_client_of_the_flex() {
+    // The bundled session reports an idle radio at `slice create`, over the other client's key.
+    let mut session = SimSession::v4_gui_client();
+    for (pattern, rules) in &mut session.rules {
+        if *pattern == Pattern::Prefix("slice create ".into()) {
+            for rule in rules {
+                rule.items
+                    .retain(|i| !matches!(i, Item::Send(l) if l.contains("|interlock ")));
+            }
+        }
+    }
+    let foreign = tempo_flexsim::Foreign {
+        tx_slice: false,
+        transmitting: true,
+        ..Default::default()
+    };
+    let mut s = FlexScene::with_faults(
+        false,
+        session,
+        vec![tempo_flexsim::Fault::ForeignClient(foreign)],
+        tempo_net::flex::session::Config::new(Station::new("Nexus").unwrap()),
+    );
+    run_until(&mut s, "the other client never showed", |s| {
+        s.state.rig_keyed
+    });
+    s.run(300);
+    let said = cat_status(&s).1;
+    assert!(!said.contains("Stop TX"), "{said}");
+    {
+        let mut e = s.engine.lock().unwrap();
+        e.halt_tx();
+        e.note_stop_tx_pressed();
+    }
+    s.run(1_500);
+    assert_eq!(unkeys(&s), 0, "another client was cut");
+}
+
+/// The measurement for Stop TX with the Flex lost under a message, keyed by VOX and by CAT.
+#[cfg(all(target_os = "linux", feature = "serial"))]
+#[test]
+#[ignore = "a measurement of minutes, run by hand"]
+fn measure_every_way_the_flex_client_is_gone() {
+    use super::stop_radio_gone::{client_lost_under_a_message, measure_client_lost};
+    for (vox, silent) in [(true, false), (false, false), (true, true), (false, true)] {
+        let what = format!("Flex vox={vox} silent={silent}");
+        measure_client_lost(&what, |after| {
+            let mut s = if silent {
+                // Silent from the unkey on: nothing after it is answered, pings included.
+                FlexScene::with_faults(
+                    false,
+                    reports(&["USB"]),
+                    vec![tempo_flexsim::Fault::Unanswered {
+                        starting: "xmit 0".into(),
+                        then_silent: true,
+                    }],
+                    tempo_net::flex::session::Config::new(Station::new("Nexus").unwrap()),
+                )
+            } else {
+                FlexScene::with_session(false, reports(&["USB"]))
+            };
+            if vox {
+                let d = s.state.rigctld_proc.as_ref().and_then(CatDaemon::flex);
+                let at = format!("127.0.0.1:{}", d.unwrap().local_addr().port());
+                s.rig = Rig::with_control(Some(at), crate::rig::PttMode::Vox);
+            }
+            let mut sim = Some(s.sim);
+            let gone = || {
+                if !silent {
+                    sim.take();
+                }
+            };
+            client_lost_under_a_message(&s.engine, &mut s.state, &mut s.rig, gone, after)
+        });
+    }
 }

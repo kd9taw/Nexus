@@ -103,7 +103,7 @@ function slicesFor(name: string): FtSlices {
   const decodes: DecodeRow[] = []
   return {
     decodes: { decodes, slot: 100, rxOffsetHz: 1500, band: '20m', tier: 'FT8', periodSecs: 15, clockOffsetMs: 0, harqRescues: 0, clearTick: 0, rxFreqClearTick: 0, myGrid: 'EN52', myCall: 'KD9TAW' },
-    roster: { stations, slot: 100, band: '20m', tier: 'FT8', myGrid: 'EN52', workingCall: qso?.dxcall ?? null },
+    roster: { stations, slot: 100, band: '20m', tier: 'FT8', myGrid: 'EN52', myCall: 'KD9TAW', workingCall: qso?.dxcall ?? null },
     qso,
     radio: r,
     needs: { needByCall: new Map(NEEDS) as never, needAlertsByCall: new Map() },

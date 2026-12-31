@@ -52,17 +52,20 @@ import { dismissTxAlarm, requestWindowAttention } from '../api'
 import type { AppSnapshot, ModeRequest, QsoStatus, RadioStatus, TxAlarm } from '../types'
 import { isOnAir } from '../types'
 import { modeMismatch } from '../shell/ShellBars'
-import { RadioTuneNote, tuneNoteShown } from './RadioTuneNote'
+import { RadioTuneNote, tuneNoteWords } from './RadioTuneNote'
 import { Faces, FtAtuButton } from './FtAtuButton'
 import { upperTyped } from '../typedInput'
-import { alarmWords, useCriticalLane } from './TxAlarmBanner'
+import { AlarmWords, alarmWords, useCriticalLane } from './TxAlarmBanner'
 import { withErrorToast } from '../toast'
+import type { StatusItem } from '../status'
 import { useFrameInfo } from '../features/boards/BoardFrame'
 import type { BoardTier } from '../features/boards/boardGrid'
 import { classifyViewport, useViewportClass, useViewportSize } from '../useViewport'
 import { useSimpleForm } from '../features/boards/simpleForm'
 import { useFrameSheets } from '../features/boards/frameSheets'
 import { AnchoredSheet, SheetButton, useSheetDomId, useSheetOwner } from './FrameSheet'
+import { txOtherDialWords } from '../features/txOtherDial'
+import { noPowerWords } from '../features/noPower'
 import './ftStrip.css'
 
 /** `TX` on the now-sending label and `AUTO-CQ` on the run pill are annunciator tokens, not
@@ -73,6 +76,8 @@ const TX_LABEL = 'TX'
 const AUTO_CQ_BADGE = 'AUTO⁠-⁠CQ'
 const RX_SHORT = 'RX'
 const TX_SHORT = 'TX'
+/** The short state cell's three words, stacked (`Faces`): the call beside them starts at one place in every state. */
+const shortCapFaces = () => [TX_SHORT, RX_SHORT, t('operate.strip.stateShort.off')]
 /** The note cell's count of what else is waiting, a token like the alarm cell's "+N". */
 const moreToken = (n: number) => `+${n}`
 /** The face of the Simple strip's sheet button: an ellipsis, named by its label. */
@@ -148,14 +153,16 @@ export function stripLines(form: StripForm, meters: boolean, rotor = false): Cel
 
 /** What the strip's form is decided from, all in rendered px: the lines' room, the gap between cells, and every
  *  cell's width that no state can change. ARM, ROLE, FREE TEXT, PERIOD and METERS are their drawn widths (every label
- *  the widest of its faces; the free-text cell never shrinks under its `min-content`, which holds its box's own
- *  width, so it is drawn at one width); STATE, MESSAGE and the note's floors are the fixed `ch`/`em` widths ftStrip.css gives them, read off the strip's ruler in the strip's own fonts. */
+ *  the widest of its faces; the free-text cell as with its box at its full width, however it is drawn; `freeGive` is
+ *  what the box can give way, down to its floor); STATE, MESSAGE and the note's floors are the fixed widths ftStrip.css gives them (the short
+ *  state cell's is its pieces' rooms), read off the strip's ruler in the strip's own fonts. */
 export interface StripWidths {
   room: number
   gap: number
   arm: number
   role: number
   free: number
+  freeGive: number
   period: number
   meters: number
   rotor: number
@@ -168,7 +175,8 @@ export interface StripWidths {
 
 /** THE STRIP'S FORM, DECIDED LIVE: the first of `FORMS` whose every line fits the room. Every width it reads is set
  *  by the language, the text size and the window, never by state, so a contact, an alarm or a key-down cannot change
- *  the form. Nothing fits (a window narrower than every form): the five-line form, whose lines are the shortest. */
+ *  the form. In the forms with the short state cell THE FREE-TEXT BOX GIVES WAY BEFORE A LINE IS ADDED: the room the
+ *  whole callsign takes there comes out of the box, not out of the panes below the strip. Nothing fits (a window narrower than every form): the five-line form, whose lines are the shortest. */
 export function fitForm(w: StripWidths, meters: boolean, rotor = false, drop: readonly CellId[] = []): StripForm {
   const width = (form: StripForm, id: CellId): number => {
     switch (id) {
@@ -179,6 +187,8 @@ export function fitForm(w: StripWidths, meters: boolean, rotor = false, drop: re
         return w.msg
       case 'note':
         return form === 'wide' || form === 'one' ? w.note : w.noteTight
+      case 'free':
+        return form === 'wide' || form === 'shared' ? w.free : w.free - w.freeGive
       default:
         return w[id]
     }
@@ -317,7 +327,10 @@ function measureStrip(strip: HTMLElement): StripWidths | null {
     gap: px(getComputedStyle(line).columnGap),
     arm: outer(arm),
     role: outer(role),
-    free: outer(free),
+    // Its box at its full width and its buttons, each with a gap before it. Never the cell as drawn: a cell already
+    // giving way measures less than it holds, so a form too long for its line would read as one that fits.
+    free: free ? [...free.querySelectorAll(':scope > button')].reduce((sum, b) => sum + b.getBoundingClientRect().width + px(getComputedStyle(free).columnGap), rule('freeBox')) : 0,
+    freeGive: free ? rule('freeBox') - rule('freeFloor') : 0,
     period: outer(period),
     meters: outer(cell('meters')),
     rotor: outer(cell('rotor')),
@@ -447,13 +460,17 @@ function NoteCell({ notes, onSnap, className, cell, pin }: { notes: StripNote[];
     }
   }, [open])
   const words = (n: StripNote) => n.node ?? n.text
+  // Words that may stand alone where the room is short (`AlarmWords`; ftStrip.css drops the "+N" beside them) carry the
+  // notes that wait in their own hover.
+  const whole = (n: StripNote) => n.title ?? n.text
+  const title = top && ((top.level === 'alarm' && top.node) || top.key === 'nopower' || top.key === 'deeplate' ? notes.map(whole).filter(Boolean).join('\n') : whole(top))
   const dismiss = (id: number) =>
     void withErrorToast(() => dismissTxAlarm(id), t('cockpit.txAlarm.dismiss.failed')).then((s) => {
       if (s) onSnap?.(s)
     })
   return (
     <div ref={cellRef} data-cell={cell} className={className} data-level={top?.level} data-note={top?.key} role="group" aria-label={t('operate.strip.note.aria')}>
-      <span className="ftstrip-note-words" role={top?.level === 'alarm' ? 'alert' : 'status'} title={top ? (top.title ?? top.text) : undefined}>
+      <span className="ftstrip-note-words" role={top?.level === 'alarm' ? 'alert' : 'status'} title={title}>
         {top && top.level === 'alarm' && <span aria-hidden="true">▲ </span>}
         {top && words(top)}
       </span>
@@ -494,6 +511,37 @@ function NoteCell({ notes, onSnap, className, cell, pin }: { notes: StripNote[];
   )
 }
 
+
+/** THE MESSAGE GOING OUT in the Simple forms, whole on hover: on one row, or, where that row would cut it, on two smaller
+ *  ones (ftStrip.css `.two-rows`). The callsign's room (#750) came out of this cell, and an ordinary "K1ABC KD9TAW R-10" lost its
+ *  report. Decided by what the row measures, before paint, and again when the cell changes width; the cell and its
+ *  line stay as they are. */
+function GoingOut({ text }: { text: string }) {
+  const ref = useRef<HTMLSpanElement>(null)
+  const [two, setTwo] = useState(false)
+  const measure = useCallback(() => {
+    const el = ref.current
+    if (!el) return
+    const shown = el.className
+    el.classList.remove('two-rows')
+    const cut = el.scrollWidth > el.clientWidth
+    el.className = shown
+    setTwo(cut)
+  }, [])
+  useLayoutEffect(measure)
+  useEffect(() => {
+    const cell = ref.current?.parentElement
+    if (!cell || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(cell)
+    return () => observer.disconnect()
+  }, [measure])
+  return (
+    <span ref={ref} className={`cq-now-msg mono${two ? ' two-rows' : ''}`} title={text}>
+      {text}
+    </span>
+  )
+}
 
 /** Hold Tx, as the ARM cell draws it, and behind the dock's Tx messages key on the Guided board (`FtTuckedControls`). */
 function FtHoldTxButton({ radio, onSetHoldTxFreq }: { radio: RadioStatus; onSetHoldTxFreq?: (on: boolean) => void }) {
@@ -602,6 +650,9 @@ interface Props {
    * station it works and the over it sends — a logger's Reply to a CQ is worked there, with no
    * click on this screen (a field report). */
   contest?: { state: string; dxcall?: string | null; txNow?: string | null } | null
+  /** The over on the air now (`snap.txOnAir`): the TX line shows it until it ends, ahead of the one
+   * queued next, as WSJT-X's "Tx:" label does. Our 73 leaves nothing queued behind it. */
+  txOnAir?: string | null
   /** Switch the sequencer role (Call CQ / Monitor S&P). */
   onSetMode: (mode: ModeRequest) => void
   /** Start a CQ run with the Tx6 row's text, as WSJT-X's CQ is its Tx6 box: a CQ word typed there
@@ -681,6 +732,8 @@ interface Props {
   onSnap?: (s: AppSnapshot) => void
   /** DXpeditions on the air now that announced SuperFox (no decoder here): a note. */
   superFoxCalls?: string[]
+  /** FT2 on Decode depth Deep runs late on this computer (`snap.decodeLoad.deepLate`): a note. */
+  deepLate?: boolean
   /** The contest does not credit this mode (`noCreditNote`): a caution. */
   noCredit?: { words: string; title: string } | null
   /** The contest chip (opens the contest): the last of the notes. */
@@ -856,6 +909,7 @@ export function OperateQsoStrip({
   qso,
   contestRunning,
   contest,
+  txOnAir,
   onSetMode,
   onCallCq,
   callCqText,
@@ -885,6 +939,7 @@ export function OperateQsoStrip({
   alarms,
   onSnap,
   superFoxCalls,
+  deepLate,
   noCredit,
   contestChip,
   guided = false,
@@ -994,18 +1049,25 @@ export function OperateQsoStrip({
   // A CAT outage turned transmit off: said in the note cell (`catSaysTxOff`).
   const catOff = radio && !radio.txEnabled ? catSaysTxOff(radio.catDetail) : null
 
-  // THE NOTE CELL'S ENTRIES, highest first: transmitter alarm · critical lane · TX refusal · watchdog stop ·
-  // tune note · CAT says TX is off · rig-mode mismatch · narrow filter · SuperFox / Hound · contest advisories ·
-  // contest chip · IF shift · contour.
+  // THE NOTE CELL'S ENTRIES, highest first: transmitter alarm · critical lane · no power out · TX refusal · watchdog stop ·
+  // tune note · CAT says TX is off · the log is not saved · rig-mode mismatch · narrow filter · SuperFox / Hound · contest advisories ·
+  // contest chip · FT2 on Deep runs late · IF shift · contour.
   const notes: StripNote[] = []
   for (const a of alarms ?? []) notes.push({ key: `alarm-${a.id}`, level: 'alarm', text: alarmWords(a), alarmId: a.id })
-  for (const i of critical) {
+  const laneNote = (i: StatusItem): StripNote => {
     const whole = i.detail ? `${i.message} — ${i.detail}` : i.message
-    notes.push({ key: `lane-${i.id}`, level: 'alarm', text: i.brief ?? whole, title: whole })
+    return { key: `lane-${i.id}`, level: 'alarm', text: i.brief ?? whole, title: whole, node: i.short ? <AlarmWords item={i} short={i.short} /> : undefined }
+  }
+  notes.push(...critical.filter((i) => i.id !== 'logSave').map(laneNote))
+  const noPower = radio && noPowerWords(radio)
+  if (noPower) {
+    const { text, short, title } = noPower
+    notes.push({ key: 'nopower', level: 'caution', text, title, node: <AlarmWords item={{ id: 'nopower', tier: 'warning', message: text }} short={short} /> })
   }
   if (radio?.txRefusal && !onAir) notes.push({ key: 'refusal', level: 'caution', text: t('operate.strip.state.connectionNoTx'), title: radio.txRefusal })
   if (watchdogStopped) notes.push({ key: 'watchdog', level: 'caution', text: t('operate.strip.state.watchdog'), title: t('operate.strip.state.watchdog.title') })
-  if (radio && tuneNoteShown(radio)) notes.push({ key: 'tune', level: 'caution', text: '', node: <RadioTuneNote radio={radio} /> })
+  const tuneWords = radio ? tuneNoteWords(radio).map(([, words]) => words) : []
+  if (radio && tuneWords.length > 0) notes.push({ key: 'tune', level: 'caution', text: '', title: tuneWords.join('\n'), node: <RadioTuneNote radio={radio} /> })
   if (catOff && !onAir && !radio?.txRefusal) {
     notes.push({
       key: 'catoff',
@@ -1014,6 +1076,8 @@ export function OperateQsoStrip({
       title: catOff === 'lost' ? t('settings.rigControl.catSilentTxOff') : t('settings.rigControl.catBackTxOff'),
     })
   }
+  // Critical, and yet behind every note about the transmitter: it can stand for hours (features/logSave).
+  notes.push(...critical.filter((i) => i.id === 'logSave').map(laneNote))
   if (rigDiverged) {
     notes.push({
       key: 'rigmode',
@@ -1059,6 +1123,19 @@ export function OperateQsoStrip({
     })
   }
   if (contestChip) notes.push({ key: 'contest', level: 'info', text: '', node: contestChip })
+  // FT2 on Deep can run late all evening on a slow computer: a quiet note, and where the note shares the message's
+  // cell it never takes the place of a message going out.
+  const inMessageCell = form === 'shared' || isSimpleForm(form)
+  if (deepLate && !(inMessageCell && (txOnAir ?? txNow))) {
+    const text = t('operate.strip.deepLate.words')
+    notes.push({
+      key: 'deeplate',
+      level: 'info',
+      text,
+      title: t('operate.strip.deepLate.title'),
+      node: <AlarmWords item={{ id: 'deeplate', tier: 'info', message: text }} short={t('operate.strip.deepLate.short')} />,
+    })
+  }
   // Last of all: a shift left on from Phone can stay for days, so it shows only when nothing else is up and never puts
   // the contest chip or the no-credit caution behind "+N".
   if (ifShiftHz !== 0) {
@@ -1078,8 +1155,11 @@ export function OperateQsoStrip({
     })
   }
 
+  const goingOut = noTx ? t('operate.strip.now.rxOnly') : isBeacon ? t('operate.strip.now.beacon') : (txOnAir ?? txNow ?? t('operate.strip.now.listening'))
+
   const periodFaces = [t('operate.strip.period.auto.first'), t('operate.strip.period.auto.second'), t('operate.strip.period.first'), t('operate.strip.period.second')]
   const periodShown = radio?.txCycleAuto ? (radio.txEven ? 0 : 1) : radio?.txEven ? 2 : 3
+  const slotDigits = '8'.repeat(Math.max(2, String(Math.ceil(radio?.trPeriodSecs ?? 0)).length))
   const capClass = onAir ? 'tx' : radio?.txRefusal ? 'off' : radio?.txEnabled ? 'rx' : 'off'
 
   const cells: Record<CellId, () => ReactNode> = {
@@ -1114,7 +1194,7 @@ export function OperateQsoStrip({
             aria-pressed={radio.tuning}
             onClick={() => onSetTune?.(!radio.tuning)}
             disabled={noTx}
-            title={noTx ? noTxWhy : 'Key a tune carrier'}
+            title={noTx ? noTxWhy : txOtherDialWords(radio) ?? 'Key a tune carrier'}
           >
             Tune
           </button>
@@ -1145,8 +1225,10 @@ export function OperateQsoStrip({
     state: () => (
       <div key="state" data-cell="state" className={`ftstrip-cell ftstrip-state${short ? ' short' : ''}`}>
         {/* THE CONTACT'S WORDS, one box of a fixed width: everything here changes with the contact, and none of it
-            can move a neighbour. Overflow is an ellipsis. In the long form two rows (the TX state; then the sequencer,
-            the call and the report), so the TX state's word does not take the call's room. The attempts follow the words. */}
+            can move a neighbour. In the long form two rows (the TX state; then the sequencer, the call and the report),
+            so the TX state's word does not take the call's room. The attempts follow the words. THE CALL IS NEVER WHAT
+            GIVES WAY (#750): 11 characters of it are read whole in every form. In the long form the sequencer's word
+            shortens; in the short one the call has a box of its own, and the report shows only where it fits beside it. */}
         <span className="ftstrip-state-words">
           <span className="ftstrip-state-row">
             {radio && (
@@ -1164,11 +1246,7 @@ export function OperateQsoStrip({
                 }
               >
                 {short
-                  ? onAir
-                    ? TX_SHORT
-                    : capClass === 'rx'
-                      ? RX_SHORT
-                      : t('operate.strip.stateShort.off')
+                  ? <Faces faces={shortCapFaces()} shown={onAir ? 0 : capClass === 'rx' ? 1 : 2} />
                   : onAir
                     ? t('operate.strip.state.transmitting')
                     : radio.txRefusal
@@ -1203,8 +1281,8 @@ export function OperateQsoStrip({
         </span>
         {/* The ×N counter stands beside the words as its own item, in every form (#630): the words end in an
             ellipsis, so inside them a long call took the count with it (and the short form, one line, dropped it).
-            The call gives way to it instead. The cell's width is unchanged, so no form's fit moves. */}
-        {attempts}
+            In the short form its room is kept while there is no count, so neither the call nor Resend moves when it comes. */}
+        {attempts ?? (short && <span className="ftstrip-attempts-room" aria-hidden="true" />)}
         <button
           type="button"
           className="cq-resend"
@@ -1220,9 +1298,7 @@ export function OperateQsoStrip({
     msg: () => (
       <div key="msg" data-cell="msg" className={`ftstrip-cell ftstrip-msg cq-now${stalled ? ' stalled' : ''}`} role="status">
         <span className="cq-now-label">{stalled ? t('operate.strip.now.stalled') : TX_LABEL}</span>
-        <span className="cq-now-msg mono">
-          {noTx ? t('operate.strip.now.rxOnly') : isBeacon ? t('operate.strip.now.beacon') : (txNow ?? t('operate.strip.now.listening'))}
-        </span>
+        <span className="cq-now-msg mono">{goingOut}</span>
       </div>
     ),
     // AT lg THE MESSAGE AND THE NOTE SHARE ONE CELL (one fixed width): the message, until a note, a refusal or an
@@ -1233,9 +1309,7 @@ export function OperateQsoStrip({
       ) : (
         <div key="msgnote" data-cell="msgnote" className={`ftstrip-cell ftstrip-msg ftstrip-msgnote cq-now${stalled ? ' stalled' : ''}`} role="status">
           <span className="cq-now-label">{stalled ? t('operate.strip.now.stalled') : TX_LABEL}</span>
-          <span className="cq-now-msg mono">
-            {noTx ? t('operate.strip.now.rxOnly') : isBeacon ? t('operate.strip.now.beacon') : (txNow ?? t('operate.strip.now.listening'))}
-          </span>
+          {isSimpleForm(form) ? <GoingOut text={goingOut} /> : <span className="cq-now-msg mono">{goingOut}</span>}
         </div>
       ),
     free: () => (
@@ -1311,8 +1385,9 @@ export function OperateQsoStrip({
         )}
         {nextSlotSec != null && (
           <span className="cq-next" title={t('operate.strip.nextSlot.title')}>
-            {/* Two digits reserved: the countdown never moves what follows it. */}
-            <Faces faces={[t('operate.strip.nextSlot.label', { secs: nextSlotSec }), t('operate.strip.nextSlot.label', { secs: 88 })]} shown={0} />
+            {/* The digits of the whole period reserved, two at least (FST4's longest counts down from 1800): the
+                countdown never moves what follows it, and never changes the strip's form. */}
+            <Faces faces={[t('operate.strip.nextSlot.label', { secs: nextSlotSec }), t('operate.strip.nextSlot.label', { secs: slotDigits })]} shown={0} />
           </span>
         )}
       </div>
@@ -1388,10 +1463,24 @@ export function OperateQsoStrip({
       {/* The ruler `useStripForm` reads the fixed cells' widths off, in the strip's own fonts: never seen or heard. */}
       <div className="ftstrip-ruler" aria-hidden="true">
         <span data-w="state" />
-        <span data-w="stateShort" />
+        {/* The short state cell with nothing in it: the same pieces, each at the room it keeps, so the same width. */}
+        <span data-w="stateShort" className="ftstrip-state short">
+          <span className="ftstrip-state-words">
+            <span className="ftstrip-state-row">
+              <span className="cq-statecap">
+                <Faces faces={shortCapFaces()} shown={-1} />
+              </span>
+            </span>
+            <span className="ftstrip-state-row" />
+          </span>
+          <span className="ftstrip-attempts-room" />
+          <span className="cq-resend" />
+        </span>
         <span data-w="msg" />
         <span data-w="note" />
         <span data-w="noteTight" />
+        <span data-w="freeBox" />
+        <span data-w="freeFloor" />
         {/* The Simple fit's two marks, drawn only in the Simple layout: Full's ruler is as it always was. */}
         {simple && <span data-w="msgSimple" />}
         {simple && <span data-w="more" />}

@@ -6,7 +6,8 @@
 // #487 then MOVED it to Settings ▸ Radio ▸ Transmit limits & sharing (`transmit-limits`), beside
 // the high-SWR cutoff: it applies to Tune on every screen, not only FT8. Its words moved with it
 // — a keyword that lands the operator on a section no longer holding the control is worse than
-// none. No new section: `transmit-limits` was already declared.
+// none. No new section: `transmit-limits` was already declared. It stands on Power and safety now, as
+// "What stops a transmission".
 //
 // POSITIVE CONTROL below: the same search for a word that was already there must hit, so a
 // green run cannot mean the search itself is broken.
@@ -23,8 +24,9 @@ describe('the Tune timeout can be found', () => {
     expect(searchSettings('tune timeout')[0]?.section.id).toBe('transmit-limits')
   })
 
-  it('a deep link by the control\'s own name lands on the Radio tab, in that section', () => {
-    expect(resolveTarget('Settings ▸ Radio ▸ Transmit limits & sharing')).toEqual({ tab: 'radio', section: 'transmit-limits' })
+  it('a deep link by its section\'s old name and by its new one land on Power and safety, in that section', () => {
+    for (const raw of ['Settings ▸ Radio ▸ Transmit limits & sharing', 'Settings ▸ Power and safety ▸ What stops a transmission'])
+      expect(resolveTarget(raw), raw).toEqual({ tab: 'power', section: 'transmit-limits' })
   })
 
   // #487: the reporter looked for it as the TUNER's time limit, and "tuner" is not a substring of
@@ -34,7 +36,7 @@ describe('the Tune timeout can be found', () => {
   })
 
   it('positive control — a keyword that was already registered still hits', () => {
-    expect(searchSettings('watchdog').map((h) => h.section.id)).toContain('digital-ft8-ft4')
+    expect(searchSettings('watchdog').map((h) => h.section.id)).toContain('transmit-limits')
   })
 
   it('negative control — a word in no section returns nothing', () => {

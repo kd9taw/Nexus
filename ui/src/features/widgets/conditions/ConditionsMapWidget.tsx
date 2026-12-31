@@ -69,8 +69,9 @@ export function LentMap({ lent }: { lent: NonNullable<ReturnType<typeof useAppLe
   const flareNoaa = useMemo(() => flareNoaaOf(xrayLane, devXrayOverride() != null), [xrayLane])
   return (
     // Conditions' own map box (styles.css `.connect-map`): a column in its cell's one track, the bar on top and the
-    // renderer filling the rest, clipped to its box.
-    <section className="board-map connect-map" data-widget="conditionsMap">
+    // renderer filling the rest, clipped to its box. Where a board draws it with no cell round it, it fills its panel
+    // itself (cockpit-panes.css `.section-map`).
+    <section className="board-map connect-map section-map" data-widget="conditionsMap">
       <ConditionsMap
         intent={intent}
         myGrid={lent.myGrid}

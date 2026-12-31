@@ -54,6 +54,7 @@ vi.mock('react-globe.gl', async () => {
     getCoords: (lat: number, lng: number, alt = 0) => ({ x: lng, y: lat, z: alt }),
     scene: () => scene,
     postProcessingComposer: () => ({ addPass() {}, passes: [] }),
+    camera: () => ({ near: 0.05, updateProjectionMatrix: () => {} }),
     controls: () => controls,
     // What globeWebgl.tsx hands back when the globe goes (globeWebgl.test.tsx tests that part).
     renderer: () => renderer,
@@ -448,5 +449,28 @@ describe('a big-event day on a narrow globe: two chips and "+N more"', () => {
     const r = await mount(6)
     expect(stackOf(r.container).querySelector('.arrival-chip')).not.toBeNull()
     expect(stackOf(r.container).querySelector('.wx-chip-more')).toBeNull()
+  })
+})
+
+describe('closing the proton and aurora cards on the 3-D globe', () => {
+  const closeAll = async (c: HTMLElement) => {
+    for (const x of [...c.querySelectorAll('.wx-card-x')]) await act(async () => void fireEvent.click(x))
+  }
+  it('leaves the aurora drawn, and each comes back for a stronger event', async () => {
+    feeds.aurora = OVAL
+    feeds.pca = PCA
+    let r = await mount(6)
+    const up = () => ['.pca-chip', '.aurora-chip'].map((k) => r.container.querySelector(k) !== null)
+    expect(up()).toEqual([true, true])
+    await closeAll(r.container)
+    expect(up()).toEqual([false, false])
+    expect(auroraDots(), 'the layer stays on').toBeGreaterThan(0)
+    r.unmount()
+    r = await mount(7)
+    expect(up(), 'G3 now, the protons as they were').toEqual([false, true])
+    r.unmount()
+    feeds.pca = { ...PCA, sScale: 3 }
+    r = await mount(6)
+    expect(up()).toEqual([true, true])
   })
 })

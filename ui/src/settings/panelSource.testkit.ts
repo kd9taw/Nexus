@@ -16,7 +16,8 @@ const PANEL = read('SettingsPanel.tsx')
 /** Each section file the panel draws, with the components it takes from it. */
 const SECTIONS = [...PANEL.matchAll(/^import \{([^}]*)\} from '\.\/(SettingsStation|Settings\w+Tab)'$/gm)].map((m) => ({
   file: `${m[2]}.tsx`,
-  names: m[1].split(',').map((n) => n.trim()).filter(Boolean),
+  // A component's name has a capital; a function a section also exports is not drawn.
+  names: m[1].split(',').map((n) => n.trim()).filter((n) => /^[A-Z]/.test(n)),
 }))
 
 /** The files with no section of their own that hold the panel's shared constants and controls. */

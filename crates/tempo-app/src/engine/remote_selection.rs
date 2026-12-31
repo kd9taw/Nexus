@@ -456,6 +456,8 @@ impl Request {
                 .and_then(|entry| entry.power_limit)
                 .or_else(|| tune.workspace.as_ref().and_then(|entry| entry.power_limit))
         });
+        // Taken from this radio's power, so not for another one, which has its own limit.
+        let mode_limit = mode_limit.filter(|_| self.retains_connection());
         let limit = self
             .settings()
             .rf_power_ceiling()
@@ -466,6 +468,8 @@ impl Request {
                 engine
                     .rf_power
                     .filter(|_| mode_limit.is_none())
+                    // ⛔ One radio's power never goes to another.
+                    .filter(|_| self.retains_connection())
                     .map(|power| power.min(limit)),
             ),
             (RadioLevel::MicGain, engine.mic_gain),
@@ -505,14 +509,7 @@ impl Request {
                 return Err(Reason::HardwareUnavailable);
             }
         }
-        if engine.pending_func.iter().any(Option::is_some)
-            || engine.pending_passband.is_some()
-            || engine.pending_atu_tune.is_some()
-            || engine.pending_scope_span.is_some()
-            || engine.pending_yaesu_scope_mode.is_some()
-            || engine.pending_scope_ref.is_some()
-            || engine.pending_scope_fixed.is_some()
-        {
+        if engine.radio_request_waits() {
             // Let the native owner finish the local radio's pending gesture.
             // Selection must neither consume it nor apply it on another rig.
             return Err(Reason::StationBusy);
@@ -702,6 +699,7 @@ impl Request {
         engine.rig_nr_level = None;
         engine.rig_comp_level = None;
         engine.rig_notch_freq_hz = None;
+        engine.forget_rig_notch_pos();
         engine.rig_af_gain = None;
         engine.rig_rf_gain = None;
         engine.rig_squelch = None;
@@ -754,8 +752,15 @@ mod tests {
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
     fn station() -> (Engine, u32, u64) {
+        station_after(|_| {})
+    }
+
+    /// …with `before` done on the incoming radio first.
+    fn station_after(before: impl FnOnce(&mut Engine)) -> (Engine, u32, u64) {
         let mut engine = Engine::with_settings(Settings::default());
         let incoming = engine.add_radio();
+        engine.set_active_radio(incoming);
+        before(&mut engine);
         engine.set_active_radio(0);
         engine.set_tx_enabled(false);
         engine.take_immediate_retune();
@@ -876,6 +881,30 @@ mod tests {
                 evidence: Evidence::RadioReadback
             }
         );
+        std::fs::remove_file(path).unwrap();
+    }
+
+    /// A browser that comes back to a radio left with XIT on finds it only remembered, as here.
+    #[test]
+    fn a_radio_a_browser_selects_again_has_its_xit_only_remembered() {
+        let (mut engine, incoming, connection) = station_after(|engine| {
+            engine.settings.rig_model = 1042;
+            engine.settings.sync_active_from_flat();
+            engine.request_xit(3_000);
+            assert_eq!(engine.take_xit_apply(), Some(3_000));
+            engine.xit_written(3_000, crate::engine::XitAnswer::Taken);
+            assert!(engine.xit_instead_mhz().is_empty(), "scene: it said so");
+        });
+        assert_eq!(engine.snapshot().radio.xit_hz, 0);
+        let authority = Revocation::default();
+        engine
+            .queue_remote_radio_selection(incoming, connection, permit(&authority))
+            .unwrap();
+        let request = engine.take_remote_radio_selection().unwrap();
+        let path = engine.remote_settings_path.clone().unwrap();
+        assert!(commit(request, &mut engine, |_| {}));
+        assert_eq!(engine.snapshot().radio.xit_hz, 3_000);
+        assert_eq!(engine.xit_instead_mhz(), [-0.003]);
         std::fs::remove_file(path).unwrap();
     }
 
@@ -1305,7 +1334,10 @@ mod tests {
 
     #[test]
     fn selection_leaves_pending_local_hardware_commands_with_the_original_radio() {
-        let pending: [fn(&mut Engine); 7] = [
+        let pending: [fn(&mut Engine); 10] = [
+            |e| e.pending_notch_pos = Some((0.25, e.passband_context())),
+            |e| e.pending_if_shift = Some((400, e.passband_context())),
+            |e| e.pending_atu_bypass = Some(1),
             |e| e.pending_func[0] = Some(true),
             |e| e.pending_passband = Some((1800, e.passband_context())),
             |e| e.pending_atu_tune = Some(1),
@@ -1380,7 +1412,8 @@ mod tests {
                     e.comp_level,
                     e.notch_freq_hz
                 ),
-                (Some(0.2), Some(0.3), Some(0.4), Some(0.5), Some(1200.0))
+                // The power is the radio's own, not a preference: the one changed to keeps its own.
+                (None, Some(0.3), Some(0.4), Some(0.5), Some(1200.0))
             );
             assert_eq!(e.agc.as_deref(), Some("slow"));
             e.observe_rig_power(0.21);
@@ -1431,8 +1464,8 @@ mod tests {
         let configuration = request.configuration(&engine).unwrap();
         assert_eq!(
             configuration.levels,
+            // Not the power: the incoming radio keeps its own.
             vec![
-                (RadioLevel::Power, 0.25),
                 (RadioLevel::MicGain, 0.3),
                 (RadioLevel::NoiseReduction, 0.4),
                 (RadioLevel::Compression, 0.5),
@@ -1756,10 +1789,8 @@ mod tests {
             let request = engine.take_remote_radio_selection().unwrap();
             assert_eq!(request.settings(), native.settings());
             if am {
-                assert_eq!(
-                    request.configuration(&engine).unwrap().power_limit,
-                    Some(0.25)
-                );
+                // The limit of the mode left is this radio's; the one routed to has none.
+                assert_eq!(request.configuration(&engine).unwrap().power_limit, None);
             }
             assert!(commit(request, &mut engine, |_| {}));
             assert!(matches!(
@@ -2095,6 +2126,6 @@ mod tests {
         assert_eq!(request.settings().rig_mode(), "USB");
         let configuration = request.configuration(&engine).unwrap();
         assert_eq!(configuration.power_limit, Some(0.8));
-        assert!(configuration.levels.contains(&(RadioLevel::Power, 0.2)));
+        assert!(configuration.levels.is_empty(), "nor this radio's power");
     }
 }

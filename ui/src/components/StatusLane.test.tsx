@@ -6,8 +6,8 @@
 // stay mounted when "RADIO ENGINE STOPPED" gave way to a different critical alarm, and the new
 // alarm would arrive without a pulse. Element identity is what decides whether the animation runs
 // again, so that is what this pins: a new message is a new chip; the same alarm keeps its chip.
-import { describe, it, expect, afterEach } from 'vitest'
-import { render, cleanup, screen, act } from '@testing-library/react'
+import { describe, it, expect, afterEach, vi } from 'vitest'
+import { render, cleanup, screen, act, fireEvent } from '@testing-library/react'
 import { StatusLane } from './StatusLane'
 import { setStatus } from '../status'
 
@@ -17,6 +17,7 @@ afterEach(() => {
   act(() => {
     setStatus('audio', null)
     setStatus('scope', null)
+    setStatus('logSave', null)
   })
   cleanup()
 })
@@ -117,3 +118,66 @@ describe('the lane box with nothing in it', () => {
   })
 })
 
+describe('the sign that the log is not saved, which can stand for hours', () => {
+  it('⛔ stands behind a critical alarm that comes up later, and before a warning', () => {
+    render(<StatusLane />)
+    act(() => setStatus('scope', { tier: 'warning', message: 'NO RF SCOPE' }))
+    act(() => setStatus('logSave', { tier: 'critical', message: 'LOG NOT SAVED' }))
+    act(() => setStatus('audio', { tier: 'critical', message: 'RADIO ENGINE STOPPED' }))
+    const all = [...document.querySelectorAll('.status-chip')].map((c) => c.textContent)
+    expect(all.map((c) => ['RADIO ENGINE', 'LOG NOT', 'NO RF'].findIndex((w) => c?.includes(w)))).toEqual([0, 1, 2])
+  })
+})
+
+// "PTT OFF NOT CONFIRMED" cut to "PTT OFF…" says the opposite. Nothing lays out here, so the widths are given: a chip is as
+// wide as the words it draws, 8 px a letter behind a 30 px flag. The real ones are probe/alarmcell-probe.mjs's.
+describe('an unkey alarm in the lane is never cut to a part of its words', () => {
+  const MESSAGE = 'PTT OFF NOT CONFIRMED'
+  const room = (px: number) => {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const words = [...this.querySelectorAll('.status-chip-msg:not([hidden])')].map((e) => e.textContent).join('')
+      return { right: this.classList.contains('status-lane') ? px : 30 + 8 * words.length } as DOMRect
+    })
+  }
+  const show = (px: number) => {
+    room(px)
+    render(<StatusLane keepCritical />)
+    act(() => setStatus('audio', { tier: 'critical', message: MESSAGE, short: 'TX MAY BE ON', detail: 'Check the radio now.' }))
+  }
+  const drawn = () => [...document.querySelectorAll('.status-chip-msg:not([hidden])')].map((e) => e.textContent).join('|')
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it.each([
+    [198, MESSAGE],
+    [197, 'TX MAY BE ON'],
+    [126, 'TX MAY BE ON'],
+    [125, ''],
+  ])('%i px of lane: "%s", and the headline for a screen reader', (px, words) => {
+    show(px)
+    expect(drawn()).toBe(words)
+    const alert = screen.getByRole('alert').cloneNode(true) as HTMLElement
+    alert.querySelectorAll('[aria-hidden="true"]').forEach((e) => e.remove())
+    expect(alert.textContent).toBe(MESSAGE)
+  })
+  it('the room comes back: so do the words', () => {
+    show(125)
+    room(400)
+    act(() => setStatus('scope', { tier: 'warning', message: 'NO RF SCOPE' }))
+    expect(drawn()).toBe(`${MESSAGE}|NO RF SCOPE`)
+  })
+  it('the tooltip has the headline and the advice', async () => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+    show(125)
+    fireEvent.focus(document.querySelector('.status-chip')!)
+    expect((await screen.findByRole('tooltip')).textContent).toContain(`${MESSAGE} — Check the radio now.`)
+  })
+  it('control: another alarm is drawn as ever', () => {
+    room(40)
+    render(<StatusLane keepCritical />)
+    act(() => setStatus('audio', { tier: 'critical', message: 'SOUND CARD FAILED' }))
+    expect(drawn()).toBe('SOUND CARD FAILED')
+  })
+})

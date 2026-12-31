@@ -116,7 +116,7 @@ function renderPanel() {
 
 async function openSpotSources() {
   renderPanel()
-  fireEvent.click(await screen.findByRole('tab', { name: 'Services' }))
+  fireEvent.click(await screen.findByRole('tab', { name: 'Spots and alerts' }))
   return screen.findByRole('radiogroup', { name: 'Phone/SSB cluster nodes' })
 }
 
@@ -146,13 +146,13 @@ describe('cluster nodes, automatic', () => {
 
   it('switching to "Use my list" shows the saved list exactly as saved (T14)', async () => {
     const group = await openSpotSources()
+    // Nothing was saved just by looking.
+    expect(api.get('setSettings')).not.toHaveBeenCalled()
     fireEvent.click(within(group).getByRole('radio', { name: 'Use my list' }))
     const boxes = await screen.findAllByDisplayValue(/example\.(net|org)/)
     expect(boxes.map((b) => (b as HTMLInputElement).value)).toEqual(MY_LIST)
     // The standings describe the SAVED automatic choice, so an unsaved switch shows none.
     expect(screen.queryByText('In use')).toBeNull()
-    // Nothing was saved just by looking.
-    expect(api.get('setSettings')).not.toHaveBeenCalled()
   })
 
   it('offers the built-in nodes as the known-node presets', async () => {

@@ -41,8 +41,10 @@ a time and then all at once, and look for the stop controls by name.
    strip on all ten. On the screens with no transmit strip (Needed, Spots,
    DXpeditions, Logbook, Awards, Stats, Contest, POTA/SOTA, Memories, Repeaters, Mail and
    Settings) it is at the right end of the row under the top bar, beside **Tune**. It is
-   never disabled and never hidden. Conditions and Satellites draw no **Stop TX**; `Esc` is
-   the stop there. On POTA/SOTA, and on Contest while a contest is running, either one stops.
+   never disabled and never hidden. On Satellites it stands there alone, without **Tune**, and
+   the Satellites window has it at the top right. Conditions draws no **Stop TX**; `Esc` is the
+   stop there. On Satellites, on POTA/SOTA, and on Contest while a contest is running, either
+   one stops.
    On the other screens without a strip `Esc` is not a stop, so use the button.
 3. **Press `TX Off`, in RTTY, PSK, JTTY, SSTV and APRS.** The strip's first button reads
    **TX On** while transmit is on; pressing it cuts what is on the air, drops what is queued,
@@ -74,7 +76,7 @@ The controls that stop a transmission, screen by screen, by the names they have 
 | JS8 | **Stop TX** · **Tune** (the tune carrier only) | — | `Esc` |
 | SSTV | **Stop TX** · **TX Off** · **Tune** (the tune carrier only) | **Stop**, beside **Send**, live while a picture is going out | `Esc` |
 | APRS | **Stop TX** · **TX Off** · **Tune** (the tune carrier only; offered where the radio reports a tuner) | — | `Esc` |
-| Satellites | No strip and no **Stop TX** | — | `Esc` |
+| Satellites | No strip: **Stop TX** alone at the right end of the row under the top bar; in the Satellites window, at the top right | — | `Esc` |
 | Conditions | No strip and no **Stop TX** | — | `Esc` |
 | Contest, while a contest is running | No strip: **Stop TX** and **Tune** at the right end of the row under the top bar | — | `Esc` |
 | POTA/SOTA | No strip: **Stop TX** and **Tune** at the right end of the row under the top bar | — | `Esc` |
@@ -114,6 +116,9 @@ Otherwise:
    PTT is held", the key is down outside the app: a stuck foot switch, a mic
    button, or a CAT-broker client holding PTT. Nexus deliberately does not
    override a held key.
+3. **Stop the radio's own voice memory at the radio.** If the radio is playing a
+   message from its own voice memory and has stopped answering Nexus, **Stop TX**
+   may not end that message.
 
 If a stuck transmitter survived a **Stop TX**, that is a defect worth reporting —
 say which screen, which control you pressed, and what the transmit strip showed.
@@ -132,7 +137,7 @@ says which. Work down the list:
 1. **"TX locked — this frequency is outside your license privileges."** The dial
    and mode you are on are not permitted for your license class. Change band, or
    correct the class in
-   [Settings ▸ Station ▸ Operator & Radio](settings-reference.md#operator--radio).
+   [Settings ▸ You ▸ Operator & Radio](settings-reference.md#operator--radio).
    Under split, the message names the frequency it is judging — the *transmit*
    one, which is not the one you are listening on. In FT8, FT4, FT2 and JS8 the
    whole signal counts, its top as well as your TX offset: near the edge of your
@@ -140,7 +145,7 @@ says which. Work down the list:
 2. **Transmit is off.** The first button of the transmit strip reads **TX Off**. Click it
    on. Receive works with it off; nothing transmits.
 3. **Your callsign is not set.** Every network- and air-facing path checks it.
-   [Settings ▸ Station](settings-reference.md#operator--radio).
+   [Settings ▸ You](settings-reference.md#operator--radio).
 4. **Something else holds the transmitter.** Nexus arbitrates one transmitter
    between eight owners, and names the one holding it:
 
@@ -159,7 +164,7 @@ says which. Work down the list:
    transmit auto-halted. Re-enable TX to clear it.
 6. **RTTY only, on the FSK backend:** the data line and a serial PTT line are
    configured onto the same physical line. Fix it in
-   [Settings ▸ Keyboard modes ▸ RTTY](settings-reference.md#rtty).
+   [Settings ▸ RTTY and PSK ▸ RTTY](settings-reference.md#rtty).
 
 **Nothing refused and still no RF?** Then the software thinks it transmitted and
 the problem is downstream. Use **Prove TX** on the
@@ -196,7 +201,7 @@ appears.
    decode without arming.
 5. **Check you are on the right frequency and mode.** The rig has to be in a data
    mode with a wide enough filter, on the dial the mode expects.
-   [Settings ▸ FT8 / FT4 ▸ Working Frequencies](settings-reference.md#working-frequencies)
+   [Settings ▸ FT8 and FT4 ▸ Working Frequencies](settings-reference.md#working-frequencies)
    holds the dial each mode starts on.
 6. **Check the clock.** FT8, FT4, JS8, Tempo and the other slotted modes decode
    against UTC slots. On the FT and Tempo screens the clock chip, with the slot timing in
@@ -225,13 +230,13 @@ serial port.
    [Logbook & QSL](logbook-qsl.md).
 3. **Point your existing tools at Nexus.** If you run JTAlert or GridTracker,
    turn on **WSJT-X UDP API** in
-   [Settings ▸ Services ▸ Integrations & Feeds](settings-reference.md#integrations--feeds)
+   [Settings ▸ Other programs ▸ WSJT-X and programs that speak its UDP](settings-reference.md#wsjt-x-and-programs-that-speak-its-udp)
    — default `127.0.0.1:2237`, the address those tools already expect. For
    loggers that tail a decode file, turn on **Write ALL.TXT decode log**; it is
    written only while that is on, and the file first appears after the next
    decode.
 4. **Turn on your confirmation services** in
-   [Settings ▸ Services ▸ Confirmations](settings-reference.md#confirmations)
+   [Settings ▸ Uploads and lookups ▸ Confirmations](settings-reference.md#confirmations)
    — LoTW, QRZ, ClubLog, eQSL, HRDLog. Then pull your confirmations down once;
    the first pull covers your whole history.
 
@@ -269,9 +274,9 @@ when you did not stop it, a band change or a handoff is the usual reason.
 on one log.
 
 **Before you start:** the class, section and exchange for your entry, set in
-[Settings ▸ Contesting ▸ Field Day](settings-reference.md#field-day);
+[Settings ▸ Contests ▸ Field Day](settings-reference.md#field-day);
 and, for more than one position, a host on the LAN in
-[Settings ▸ Contesting ▸ Club Sync](settings-reference.md#club-sync).
+[Settings ▸ Contests ▸ Club Sync](settings-reference.md#club-sync).
 
 Both are written up in [Field Day & POTA/SOTA](contesting-pota.md). The
 cross-cutting pieces:
@@ -283,7 +288,7 @@ cross-cutting pieces:
   the ragchew set. [CW](cw.md) has both tables.
 - **Dupes are shared live.** With club sync on, each position's contacts stream
   to the host as they are logged, and the host pushes back the club-wide dupe
-  list that drives the while-typing dupe warning. It is not a merge afterwards.
+  list that drives the while-typing dupe warning. It is not a merge afterward.
 - **While hosting is on, anyone who can reach the host can join**, on any
   network it is on, public Wi-Fi included: there is no join password. Turn
   hosting off when you are not at a club site. Contacts logged while the
@@ -331,7 +336,7 @@ nothing and nobody decodes you.
 **What Nexus already does.**
 
 - **It corrects its own FT timing.** With **Clock check (NTP)** on (the default,
-  [Settings ▸ FT8 / FT4](settings-reference.md#ft8-and-ft4)), Nexus
+  [Settings ▸ FT8 and FT4](settings-reference.md#ft8-and-ft4)), Nexus
   measures the PC's clock against internet time servers. It then moves its own
   transmit and decode windows by the difference. The Windows clock is not
   changed. The clock chip, in the row under the top bar on the FT screen, shows the

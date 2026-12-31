@@ -361,6 +361,8 @@ pub(crate) mod fake_ports {
         fail_all: bool,
         /// Every write asked of the port, refused ones included ([`asked`]).
         asked: Vec<Asked>,
+        /// Done once, while the port is being opened ([`while_opening`]).
+        opening: Option<Box<dyn FnOnce() + Send>>,
     }
 
     /// One line write asked of a port: when, and the two levels it would leave.
@@ -399,6 +401,11 @@ pub(crate) mod fake_ports {
         port(name).lock().unwrap().fail_all = fail;
     }
 
+    /// What happens while `name` is next being opened: an open can take a while.
+    pub(crate) fn while_opening(name: &str, act: impl FnOnce() + Send + 'static) {
+        port(name).lock().unwrap().opening = Some(Box::new(act));
+    }
+
     /// Every write asked of the port since it was installed, oldest first: the refused ones too.
     pub(crate) fn asked(name: &str) -> Vec<Asked> {
         port(name).lock().unwrap().asked.clone()
@@ -418,6 +425,10 @@ pub(crate) mod fake_ports {
         let shared = PORTS.with(|p| p.borrow().get(name).cloned())?;
         if let Err(reason) = before_open() {
             return Some(Err(std::io::Error::other(reason)));
+        }
+        let opening = shared.lock().unwrap().opening.take();
+        if let Some(act) = opening {
+            act();
         }
         let mut port = shared.lock().unwrap();
         if port.state.held {

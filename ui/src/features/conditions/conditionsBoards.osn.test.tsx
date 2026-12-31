@@ -160,7 +160,7 @@ describe('a stock board the operator has touched', () => {
     s.menu(NAMES.osnReach, /Larger/i)
     s = await open('off')
     expect(s.osn()).toEqual([])
-    expect(Number(s.scale('Greyline'))).toBeGreaterThan(1)
+    expect(Number(s.scale('Grayline'))).toBeGreaterThan(1)
   })
 
   it('the same where a box rotates its tabs, and it goes on rotating', () => {
@@ -177,9 +177,9 @@ describe('a stock board the operator has touched', () => {
     s.click(NAMES.osnReach)
     s = await open('off')
     expect(s.osn()).toEqual([])
-    expect(s.shown('Greyline')).toBe(s.list('Greyline')[0])
+    expect(s.shown('Grayline')).toBe(s.list('Grayline')[0])
     s = await open('on')
-    expect(s.shown('Greyline')).toBe(NAMES.osnReach)
+    expect(s.shown('Grayline')).toBe(NAMES.osnReach)
   })
 
   it('a tab the operator removed stays removed, whatever else is changed, in use or not; Reset layout brings it back', async () => {

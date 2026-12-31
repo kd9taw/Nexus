@@ -40,7 +40,7 @@ const mine = [
 type Def = { exchange: { field: string }[]; modes: string[] }
 const answers: Record<string, (args: Record<string, unknown>) => unknown> = {
   ...contestTableAnswers,
-  get_settings: () => ({ ...settings, mycall: 'KD9TAW', fdEvent: 'arrlfd', fdClass: '1D', fdSection: 'WI' }),
+  get_settings: () => ({ ...settings, mycall: 'KD9TAW/P', fdEvent: 'arrlfd', fdClass: '1D', fdSection: 'WI' }),
   get_snapshot: () => ({ fieldDay: null, mode: 'Normal', radio: { catOk: true, operatingMode: 'CW' }, link: { tier: 'Ft8' } }),
   contest_windows: () => [],
   list_custom_contests: () => mine,

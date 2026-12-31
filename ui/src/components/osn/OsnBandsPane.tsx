@@ -21,6 +21,7 @@ import { useNowUnix } from '../../features/conditions/useSatPlan'
 import {
   areaLabel,
   areaPath,
+  areaWords,
   chanceWords,
   figuresOf,
   isOsnBand,
@@ -34,7 +35,6 @@ import {
   useOsnFeed,
   useOsnHeldGate,
   osnTime,
-  REGION_OF_FIELD,
   saveOsnWatch,
   setOsnPopups,
   type OsnBandEntry,
@@ -168,7 +168,9 @@ export function OsnBandsPane({ ctx }: { ctx: PaneContext }) {
           <button type="button" className="osn-field" aria-pressed={area?.field === r.field} aria-label={areaLabel(r.field)} title={[areaLabel(r.field), path].filter(Boolean).join('\n')} onClick={() => setPicked(r.field)}>
             {r.field}
           </button>
-          <span className="osn-region">{REGION_OF_FIELD[r.field]?.()}</span>
+          <span className="osn-region" title={areaWords(r.field)}>
+            {areaWords(r.field)}
+          </span>
           {focus && <span className="osn-path">{path}</span>}
         </span>
       </th>

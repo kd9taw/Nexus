@@ -152,6 +152,17 @@ fn wait_count(sim: &Simulator, text: &str, n: usize) -> usize {
     count(sim, text)
 }
 
+/// Returns once the radio has read everything the session wrote before this call: a level of the
+/// test's own goes out behind it on the same connection, and the radio has answered it.
+fn wait_all_read(d: &FlexDaemon) {
+    let level = tempo_net::flex::encode::Command::SliceAudioLevel {
+        slice: 0,
+        level: 50,
+    };
+    let answer = d.session().request(level, WAIT);
+    assert!(answer.is_ok(), "the radio answers: {answer:?}");
+}
+
 /// Wait for `done` on the daemon's session.
 fn wait_session(d: &FlexDaemon, what: &str, done: impl Fn(&session::Snapshot) -> bool) {
     assert!(
@@ -1559,28 +1570,31 @@ fn the_radios_beta_setting_switches_the_clients_cw_tune_and_atu() {
 
 /// ⭐ A word with a character Nexus has no Morse for is not sent, and the CW line names the
 /// character: Nexus cannot time it (`morse_duration_ms` skips it), while the radio's keyer may send
-/// it, so the word could outlast the window its readback holds open and end in a false alarm. The
-/// same word without it goes out.
+/// it, so the word could outlast the window its readback holds open and end in a false alarm. Nor is
+/// one with a `'`. The same word without it goes out.
 #[test]
 fn a_cw_word_nexus_cannot_time_is_refused_by_name() {
     let sim = simulator(with_mode_echo(), vec![]);
     let d = cw_daemon(&sim);
     let mut c = Client::connect(&d);
     in_cw(&mut c, &d);
-    for (word, c_) in [("W9XYZ!", '!'), ("OP'S", '\''), ("5NN#", '#')] {
+    let no_morse = |c| {
+        format!(
+            "CW not sent: Nexus has no Morse for \"{c}\", so it cannot tell how long the radio takes \
+             to send it. Take it out of the message, or use another keyer."
+        )
+    };
+    let apostrophe =
+        "CW not sent: Nexus does not send ' with this radio's own keyer. Take it out of \
+                      the message, or pick another keyer.";
+    for (word, why) in [
+        ("W9XYZ!", no_morse('!')),
+        ("OP'S", apostrophe.to_string()),
+        ("5NN#", no_morse('#')),
+    ] {
         let asked = Instant::now();
         assert_eq!(c.ask(&format!("b {word}"), 1), "RPRT -1\n", "{word}");
-        assert_eq!(
-            d.key_refused_since(asked),
-            Some((
-                format!(
-                    "CW not sent: Nexus has no Morse for \"{c_}\", so it cannot tell how long the \
-                     radio takes to send it. Take it out of the message, or use another keyer."
-                ),
-                None
-            )),
-            "{word}"
-        );
+        assert_eq!(d.key_refused_since(asked), Some((why, None)), "{word}");
     }
     assert_eq!(cwx_wire(&sim), Vec::<String>::new());
     assert_eq!(c.ask("b W9XYZ", 1), "RPRT 0\n", "the control");
@@ -1651,6 +1665,68 @@ fn atu_reported(lines: &[&str]) -> SimSession {
         SimSession::v4_gui_client(),
         vec![rule("sub atu all", "0", lines)],
     )
+}
+
+/// ⛔ Nor is a key or a CW word written by the session itself once Stop TX has come, whoever asked
+/// for it before; an unkey goes out, and so does a word after the stop.
+#[test]
+fn a_stop_keeps_a_key_and_a_cw_word_from_the_radio() {
+    let sim = simulator(with_mode_echo(), vec![]);
+    let d = cw_daemon(&sim);
+    let stop = tempo_app::engine::StopTx::default();
+    d.set_stop_tx(stop.clone());
+    let mut c = Client::connect(&d);
+    in_cw(&mut c, &d);
+    stop.press();
+    assert_eq!(c.ask("b CQ", 1), "RPRT -1\n");
+    assert_eq!(c.ask("T 1", 1), "RPRT -1\n");
+    assert_eq!(c.ask("T 0", 1), "RPRT 0\n");
+    assert_eq!(cwx_wire(&sim), Vec::<String>::new());
+    assert!(!wire(&sim).contains(&"xmit 1".to_string()));
+    // The next word, after a stop the engine has acted on.
+    d.set_stop_tx(tempo_app::engine::StopTx::default());
+    assert_eq!(c.ask("b CQ", 1), "RPRT 0\n");
+    wait_count(&sim, "cwx send \"CQ\" 1", 1);
+}
+
+/// ⛔ Nor does a key, a CW word or a tune-up go to a radio no longer in use; its unkey still does.
+#[test]
+fn nothing_keys_a_flex_no_longer_in_use() {
+    let sim = simulator(with_mode_echo(), vec![]);
+    let d = cw_daemon(&sim);
+    d.set_stop_tx(crate::rig::tests::stops_of_a_radio_left());
+    let mut c = Client::connect(&d);
+    in_cw(&mut c, &d);
+    assert_eq!(c.ask("b CQ", 1), "RPRT -1\n");
+    assert_eq!(c.ask("T 1", 1), "RPRT -1\n");
+    assert_eq!(c.ask("U TUNER 2", 1), "RPRT -1\n");
+    assert_eq!(c.ask("T 0", 1), "RPRT 0\n");
+    assert_eq!(cwx_wire(&sim), Vec::<String>::new());
+    assert!(!wire(&sim).contains(&"xmit 1".to_string()));
+    assert!(!atu_wire(&sim).contains(&"atu start".to_string()));
+}
+
+/// ⛔ The radio's ATU is not started once Stop TX has come, and nothing is said of it; the next press
+/// starts it.
+#[test]
+fn a_stop_keeps_the_atu_from_starting() {
+    let sim = simulator(SimSession::v4_gui_client(), vec![]);
+    let d = cw_daemon(&sim);
+    let stop = tempo_app::engine::StopTx::default();
+    d.set_stop_tx(stop.clone());
+    let mut c = Client::connect(&d);
+    wait_session(&d, "the readback idle", |s| s.transmit_ready);
+    stop.press_tx_off();
+    assert_eq!(c.ask("U TUNER 2", 1), "RPRT -1\n");
+    // A start is answered once it is written, which can be before the radio has read it.
+    wait_all_read(&d);
+    assert_eq!(atu_wire(&sim), Vec::<String>::new());
+    assert_eq!(*d.state.atu_refused.lock().unwrap(), None);
+    // The next one, after a stop the engine has acted on.
+    d.set_stop_tx(tempo_app::engine::StopTx::default());
+    assert_eq!(c.ask("U TUNER 2", 1), "RPRT 0\n");
+    wait_all_read(&d);
+    assert_eq!(atu_wire(&sim), ["atu start"]);
 }
 
 /// ⭐ THE ATU BUTTON SHOWS ONLY FOR A FITTED TUNER, FROM THE RADIO'S OWN STATUS. Behind the door,

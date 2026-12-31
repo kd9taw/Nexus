@@ -53,7 +53,8 @@ pub(super) mod winkeyer {
         pub port: String,
         master: Arc<Mutex<serialport::TTYPort>>,
         sent: Arc<Mutex<Vec<u8>>>,
-        slave: serialport::TTYPort,
+        /// The port's own end, for [`Self::hung_up`].
+        slave: std::fs::File,
         /// The Host Open responder. It holds a clone of the master, so the keyer's end of the
         /// pty stays open (and every write to it succeeds) until this thread has ended.
         responder: Option<std::thread::JoinHandle<()>>,
@@ -61,8 +62,7 @@ pub(super) mod winkeyer {
 
     impl Wire {
         pub fn new() -> Self {
-            let (mut master, slave) = pty_pair();
-            let port = slave.name().expect("the pts side has a path");
+            let (mut master, slave, port) = pty_pair();
             // Short reads: a pull from inside the rigctld's `T 0` answer must not hold the unkey.
             master.set_timeout(Duration::from_millis(20)).unwrap();
             let mut responder = master.try_clone().expect("clone the pty master");
@@ -94,7 +94,7 @@ pub(super) mod winkeyer {
             if let Some(r) = self.responder.take() {
                 r.join().expect("the Host Open responder");
             }
-            let (master, _) = pty_pair();
+            let (master, _, _) = pty_pair();
             *self.master.lock().unwrap() = master;
             let start = Instant::now();
             while !self.hung_up() {
@@ -128,30 +128,52 @@ pub(super) mod winkeyer {
         }
     }
 
-    /// A pty pair no child process inherits.
+    /// A pty pair no child process inherits: the keyer's end, the port's own, and the port's path.
     ///
-    /// ⚠️ `TTYPort::pair` opens both ends WITHOUT close-on-exec, so every process any test thread
-    /// spawns while the pair is open takes a copy of the master with it. The suite runs on many
-    /// threads, and the show-conf tests start stand-ins that stay up for hundreds of milliseconds
-    /// (a dump that never exits waits out its budget): a copy in one of them kept the keyer's end
-    /// open after [`Wire::unplug`], so the key-down did not fail and the tune went on. Every run
-    /// of this module beside `rigctld_proc`'s tests failed that way here. Marked close-on-exec at
-    /// once, a copy lives only from a spawn's fork to its exec; the gap this leaves, between the
-    /// open and the mark, is a few instructions long.
-    fn pty_pair() -> (serialport::TTYPort, serialport::TTYPort) {
-        use std::os::fd::AsRawFd;
-        let (master, slave) = serialport::TTYPort::pair().expect("a pty pair");
-        for fd in [master.as_raw_fd(), slave.as_raw_fd()] {
-            // SAFETY: `fd` belongs to a port alive for this call; F_SETFD changes only its flags.
-            let set = unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) };
-            assert_ne!(
-                set,
-                -1,
-                "close-on-exec: {}",
-                std::io::Error::last_os_error()
+    /// ⚠️ Close-on-exec from the open itself. `TTYPort::pair` opens both ends without it, and marked
+    /// just after, they still went to a process another test's thread started in between: a copy of
+    /// the keyer's end in a stand-in that stays up for hundreds of milliseconds, or for seconds, kept
+    /// the port open after [`Wire::unplug`], so the key-down did not fail and the tune went on, or the
+    /// wait for the hang-up outlasted the word being sent.
+    fn pty_pair() -> (serialport::TTYPort, std::fs::File, String) {
+        use std::os::fd::{AsRawFd, FromRawFd};
+        use std::os::unix::fs::OpenOptionsExt;
+        let done = |r: i32, what: &str| {
+            assert_eq!(r, 0, "{what}: {}", std::io::Error::last_os_error());
+        };
+        let flags = libc::O_RDWR | libc::O_NOCTTY | libc::O_CLOEXEC;
+        // SAFETY: the descriptor is this call's own, handed to the port that closes it; `path` and
+        // `raw` are valid for the length given, and alive for each call.
+        unsafe {
+            let fd = libc::posix_openpt(flags);
+            assert!(fd >= 0, "a pty: {}", std::io::Error::last_os_error());
+            let mut master = serialport::TTYPort::from_raw_fd(fd);
+            master.set_exclusive(false).expect("shared, as a pair is");
+            done(libc::grantpt(fd), "grantpt");
+            done(libc::unlockpt(fd), "unlockpt");
+            let mut path = [0 as libc::c_char; 64];
+            done(
+                libc::ptsname_r(fd, path.as_mut_ptr(), path.len()),
+                "ptsname",
             );
+            let path = std::ffi::CStr::from_ptr(path.as_ptr());
+            let path = path.to_str().expect("a path").to_string();
+            // The standard library opens every file close-on-exec.
+            let slave = std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .custom_flags(libc::O_NOCTTY)
+                .open(&path)
+                .expect("the port's own end");
+            let mut raw: libc::termios = std::mem::zeroed();
+            done(libc::tcgetattr(slave.as_raw_fd(), &mut raw), "tcgetattr");
+            libc::cfmakeraw(&mut raw);
+            done(
+                libc::tcsetattr(slave.as_raw_fd(), libc::TCSANOW, &raw),
+                "raw",
+            );
+            (master, slave, path)
         }
-        (master, slave)
     }
 
     fn pull(master: &Mutex<serialport::TTYPort>, sent: &Mutex<Vec<u8>>) -> Vec<u8> {
@@ -682,4 +704,99 @@ fn a_tune_outside_cw_says_nothing_about_cw() {
     step(&mut state, &engine, &mut backend, &mut rig, 100.0);
     assert!(state.tuning_keyed, "control: the tune keyed");
     assert_eq!(engine.lock().unwrap().cw_keyer_error(), None);
+}
+
+/// ⛔ A WINKEYER'S CARRIER IS HELD TO THE TUNE POWER TOO: on a radio that cannot say its power that
+/// power goes out before the key, and one that does not take it is not keyed, by PTT nor by the keyer.
+#[cfg(all(target_os = "linux", feature = "serial"))]
+#[test]
+fn a_winkeyer_tune_goes_out_at_the_tune_power_or_not_at_all() {
+    // …except on a radio with no power setting to send one to: its set is not available, and its list
+    // names none.
+    const LIST: &str = "1\n1\n0\n0 0 0 0 0 0 0\n0 0 0 0 0 0 0\n0 0\n0 0\n0\n0\n0\n0\n0\n0\n\
+                        0x0\n0x0\n0x0\n0x0\n0x0\n0x0\n";
+    for answer in [None, Some("RPRT -9\n"), Some("RPRT -11\n")] {
+        let takes = answer.is_none();
+        let wire = winkeyer::Wire::new();
+        let port = wire.port.clone();
+        let engine = tune_engine("winkeyer", move |s| {
+            s.winkeyer_port = port;
+            s.tune_power_pct = Some(10);
+        });
+        let (addr, log) = logging_rigctld(move |l| match l {
+            "l RFPOWER" => Some("RPRT -11\n".to_string()),
+            "\\dump_state" => Some(LIST.to_string()),
+            _ if l.starts_with("L RFPOWER") => answer.map(str::to_string),
+            _ => None,
+        });
+        let (mut state, mut rig) = (loop_state_for(&engine), Rig::rigctld(&addr));
+        let mut backend = MockBackend::new();
+        let mut t = 1_000.0;
+        let mut run = |n: u32| {
+            for _ in 0..n {
+                t += 50.0;
+                step(&mut state, &engine, &mut backend, &mut rig, t);
+            }
+        };
+        run(4);
+        engine.lock().unwrap().set_tune(true);
+        run(10);
+        let lines = log.lock().unwrap().clone();
+        let at = |line: &str| lines.iter().position(|l| l == line);
+        let down = last_key_immediate(&wire.sent()) == Some(true);
+        if takes {
+            let power = at("L RFPOWER 0.100");
+            assert!(
+                power.is_some() && power < at("T 1"),
+                "power first: {lines:?}"
+            );
+            assert!(down, "premise: the keyer keys the carrier");
+        } else {
+            let has_none = answer == Some("RPRT -11\n");
+            let keyed = at("T 1").is_some();
+            assert_eq!((keyed, down), (has_none, has_none), "{answer:?}: {lines:?}");
+        }
+    }
+}
+
+/// …and a radio on a keying line alone, with no CAT, is keyed by both as before: nobody can set its power.
+#[cfg(all(target_os = "linux", feature = "serial"))]
+#[test]
+fn a_winkeyer_tune_without_cat_goes_out_at_the_radios_own_power() {
+    use crate::control_line::fake_ports;
+    const PORT: &str = "/dev/tempo-test-winkeyer-tune-line-only";
+    fake_ports::install(PORT);
+    let wire = winkeyer::Wire::new();
+    let port = wire.port.clone();
+    let engine = tune_engine("winkeyer", move |s| {
+        s.winkeyer_port = port;
+        s.tune_power_pct = Some(10);
+        s.rig_model = 0;
+        s.ptt_method = "rts".into();
+        s.ptt_serial_port = PORT.into();
+    });
+    let mut state = loop_state_for(&engine);
+    state.applied = Transport::from_settings(engine.lock().unwrap().settings());
+    let mut rig = Rig::serial(PORT, crate::rig::SerialLine::Rts);
+    let mut backend = MockBackend::new();
+    let mut t = 1_000.0;
+    let mut run = |n: u32| {
+        for _ in 0..n {
+            t += 50.0;
+            step(&mut state, &engine, &mut backend, &mut rig, t);
+        }
+    };
+    run(4);
+    engine.lock().unwrap().set_tune(true);
+    run(10);
+    assert!(fake_ports::state(PORT).rts, "the line keys");
+    assert_eq!(last_key_immediate(&wire.sent()), Some(true), "the keyer");
+    assert!(
+        engine
+            .lock()
+            .unwrap()
+            .snapshot()
+            .radio
+            .tune_power_not_settable
+    );
 }

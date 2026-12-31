@@ -15,3 +15,6 @@ workspace = true
 # the lock through tempo-client, so this is an edge and no new
 # crate. Only the handshake: TCI has no TLS.
 tungstenite = { version = "=0.30.0", default-features = false, features = ["handshake"] }
+# The send buffer's size (`Fault::DeafWhileSending`), which std does not expose. Not a new crate:
+# socket2 is already in the tree via tempo-net.
+socket2 = "0.6"

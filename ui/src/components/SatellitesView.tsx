@@ -61,6 +61,7 @@ import {
 } from '../api'
 import { patchPanelSettings } from '../settings/panelSettings'
 import { NEED_CHIP } from '../features/needVisuals'
+import { rotorStopPressed } from '../features/rotorAsked'
 import { SAT_VFO_MAPS, satVfoLabel, satVfoPair } from '../features/satVfo'
 import { isSatChased, satChaseKeys, satChasingSet, toggleSatChasing } from '../features/satChase'
 import { isGoneStatus, isInOrbitStatus, satBirdHealth, satExcludedHealth } from '../features/satHealth'
@@ -73,6 +74,8 @@ import {
   type SatSeedRecord,
 } from '../features/satSeed'
 import { SAT_ICON_RECTS, SAT_ICON_TILT_DEG } from '../features/satIcon'
+import { radioLogMode } from '../features/logbookHost'
+import { readLogDraft } from '../features/logDraft'
 import { satAlarmMap, toggleSatAlarm, setSatAlarmLead } from '../features/satAlarm'
 import {
   isWorkableTp,
@@ -105,6 +108,7 @@ import { useFocusReturn } from '../focusReturn'
 import { useTheme } from '../useTheme'
 import { fmtDistanceKm, fmtSpeedKmS, useUnits } from '../units'
 import { SectionToolbar } from './SectionToolbar'
+import { StopTxButton } from './StopTxButton'
 import { satSlotsNow, subscribeSatSlots, useSatSlots, type SatSlot } from '../features/sections/satSlots'
 import { displayDate } from '../features/dateFormat'
 
@@ -124,8 +128,13 @@ interface Props {
   /** Open the Logbook filtered to a callsign (#192) — handed to the log strip's recall card,
    *  whose previous-contact rows become clickable when it is present. Omitted ⇒ inert rows. */
   onOpenLogbook?: (call: string, id?: string | null) => void
+  /** The call in this screen's log strip, for the maps (LogEntry `onEntryCall`). */
+  onEntryCall?: (call: string) => void
   /** Apply a snapshot the log strip's hunt-tag ✕ answered (LogEntry's `onSnap`). */
   onSnap?: (s: AppSnapshot) => void
+  /** Stop TX (the station's halt), at the right end of the window's header line. The pop-out window passes it; on the
+   *  section's board Stop TX is the shell row's, and this is not read. */
+  onHaltTx?: () => void
   /** The lead of the Satellites section's board (features/sections/satsBoard): the same view and the same state,
    *  its header the section toolbar (the tracking ■ stop in it, so no tab or place can hide it), the schedule pane
    *  tabbed (Schedule, Birds on a laptop-wide board, Sked), and the Pass, Frequencies · transponder, Log
@@ -191,17 +200,29 @@ const TP_ALIVE_CAP = 4
  * voice pass worked from the Phone cockpit as FT8. Only the digital section
  * says the operator is actually working the tier.
  *
- * Pinned by `records the tier's mode on a digital section` in
- * SatellitesView.logentry.test.tsx. */
-function adifModeFromStation(
-  sideband: string | null | undefined,
-  tier?: string | null,
-  operatingMode?: string | null,
-): string {
-  if ((operatingMode ?? '') === 'digital' && tier && tier.trim() !== '') {
+ * ⭐ AND THE SECTION IS NOT THE WHOLE ANSWER HERE: this screen enters none, so
+ * after FT8 a bird worked by voice was logged as FT8. The station says what a
+ * bird, a repeater or APRS holds the radio in, a bird after its pass too
+ * (`heldLogMode`), and in Phone which voice mode it is; the strip then answers
+ * as Log QSO in the Logbook does, through the same function (`radioLogMode`).
+ *
+ * ⚠️ With nothing held, RTTY, PSK, JTTY and CW are an OLDER screen's section,
+ * never this contact's: a bird Nexus moves no dial for is worked by voice for
+ * all this strip knows, so the folding below answers, not the section. Unless
+ * the station says the contact is the section's (`satSectionMode`): its screen
+ * was opened with the bird held.
+ *
+ * Pinned by `records the tier's mode on a digital section` and `starts on the
+ * mode the radio is in` in SatellitesView.logentry.test.tsx. */
+function adifModeFromStation(radio?: AppSnapshot['radio'], tier?: string | null): string {
+  if (radio && (radio.heldLogMode || (radio.operatingMode === 'phone' && radio.phoneMode))) {
+    return radioLogMode(radio, tier ?? '')
+  }
+  if (radio?.operatingMode === 'digital' && tier && tier.trim() !== '') {
     return tier.trim()
   }
-  const m = (sideband ?? '').trim().toUpperCase()
+  if (radio?.satSectionMode) return radioLogMode(radio, tier ?? '')
+  const m = (radio?.sideband ?? '').trim().toUpperCase()
   if (m === 'FM') return 'FM'
   if (m === 'CW') return 'CW'
   if (m === 'AM') return 'AM'
@@ -2150,7 +2171,9 @@ function SatRadioBinding({
               })
             : binding.radioId != null
               ? t('sat.binding.note', { note: binding.note ?? '' })
-              : (binding.note ?? '')}
+              : binding.waits
+                ? t('sat.binding.waits')
+                : (binding.note ?? '')}
         </span>
         <button
           className={`sat-rail-fix${pegged ? ' on' : ''}`}
@@ -2234,7 +2257,7 @@ function SatLockOn({ onLockOn }: { onLockOn: () => void }) {
  *  and the pass column's. */
 const SATS_COLUMN_VARS = ['--sats-col-a', '--sats-col-b'] as const
 
-export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLogbook, onSnap, section = false }: Props) {
+export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLogbook, onEntryCall, onSnap, onHaltTx, section = false }: Props) {
   const [nativeView, setView] = useState<SatView | null>(null)
   const [favs, setFavs] = useState<Set<string>>(() => satChasingSet())
   const [nativeSchedule, setSchedule] = useState<SatPass[]>([])
@@ -2738,6 +2761,7 @@ export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLog
         norad: b.norad ?? null,
         status: b.status ?? null,
         amateur: b.amateur,
+        receiveOnly: b.receiveOnly,
         // How high it is RIGHT NOW (the subpoint's height), which is how an
         // operator tells a ten-minute LEO screamer from a bird loitering near
         // apogee before ever opening it. Null for the excluded rows below —
@@ -2761,6 +2785,7 @@ export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLog
         // the catalog does not know the bird is "not asked", which satHealth
         // must never read as "no transmitters".
         amateur: e.amateur ?? undefined,
+        receiveOnly: undefined,
         altKm: null,
         reason: e.reason,
       })
@@ -2907,6 +2932,10 @@ export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLog
   // uplink), so saying nothing here would leave a live control looking dead.
   const dopplerLive = dopplerOn && vfoMap !== 'uplink-only'
 
+  // The bird on screen is a weather satellite: said in the open under Transponder, not only on a chip.
+  const detailReceiveOnly =
+    view?.birds.some((b) => b.receiveOnly && detail != null && b.norad === detail.norad) ?? false
+
   // Auto-track status, but only when it belongs to the bird on screen — a badge
   // for a different bird must never decorate this one's sky dome.
   const detailTrack = track != null && detail != null && track.name === detail.name ? track : null
@@ -2968,11 +2997,18 @@ export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLog
   const heldSimplex = !!(detail != null && binding?.simplex && tuned?.name === detail.name)
   // The ADIF mode the section's log strip records a contact as, and the report
   // format that follows from it. Station state only — see adifModeFromStation.
-  const logMode = adifModeFromStation(
-    snap?.radio.sideband,
-    snap?.link.tier,
-    snap?.radio.operatingMode,
-  )
+  const stationMode = adifModeFromStation(snap?.radio, snap?.link.tier)
+  // ⛔ WITH A CALL TYPED THE STRIP'S MODE STANDS, whatever ends: the pass, the track, the station's word for it. The
+  // contact was made in the mode the strip showed. Only a transponder picked since the call was typed is followed: that
+  // tunes the radio anew. A draft a page switch left (`draft="sats"`) comes back with its own mode.
+  const pick = tuned ? `${tuned.index}|${tuned.name}` : null
+  const [keptDraft] = useState(() => readLogDraft('sats'))
+  const [callTyped, setCallTyped] = useState(() => !!keptDraft?.call.trim())
+  const [stripMode, setStripMode] = useState(() => ({ mode: (callTyped && keptDraft?.context?.mode) || stationMode, pick }))
+  const logMode = !callTyped || (pick !== null && pick !== stripMode.pick) ? stationMode : stripMode.mode
+  if (logMode !== stripMode.mode || (!callTyped && pick !== stripMode.pick)) {
+    setStripMode({ mode: logMode, pick: callTyped ? stripMode.pick : pick })
+  }
   // The RECORD's shape — an inverting LSB/USB pair (`isSidebandSwap`), or a CW
   // uplink over a downlink the ENGINE classed FM (KOSEN-1: `upIsCw` + the
   // binding, gated on the hold being THIS bird exactly as `heldSimplex` is) —
@@ -3012,6 +3048,7 @@ export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLog
       )
   }
   const disarmTrack = () => {
+    rotorStopPressed()
     stopSatTrack()
       .then(() => {
         setTrack(null)
@@ -3020,7 +3057,10 @@ export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLog
         // waiting out the next 2 s read-back.
         setTuned(null)
       })
-      .catch(() => {})
+      // The antenna may still be turning: say so. The track itself has ended, and the poll shows it.
+      .catch((e) =>
+        pushToast(t('rotor.stop.failed', { error: e instanceof Error ? e.message : String(e) }), 'error'),
+      )
   }
 
   /** The manual element refresh (phase 2) — the stale chip, the rail's
@@ -3098,7 +3138,9 @@ export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLog
             .then((h) => {
               const b = h?.binding ?? null
               setBinding(b)
-              if (b?.note) pushToast(b.note, 'info', 6000)
+              if (b?.waits)
+                pushToast(t('sat.toast.transponder.waits', { name, label }), 'info', 6000)
+              else if (b?.note) pushToast(b.note, 'info', 6000)
               else pushToast(working, 'success', 4000)
             })
             // Read-back unavailable: the pick itself succeeded, say that much.
@@ -4021,6 +4063,12 @@ export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLog
         </div>
         <div className="sats-radio-cell">
           <h2 className="sats-radio-title">{t('sat.transponder.head')}</h2>
+          {detailReceiveOnly && (
+            <div className="sat-tp-state" data-testid="sat-receive-only">
+              {t('sat.health.receiveOnly.title')}
+              {snap?.radio.txSatReceiveOnly && ` ${t('txLock.satReceiveOnly')}`}
+            </div>
+          )}
           {detail != null && detail.transmitters.length > 0 ? (
             <>
               {/* THE TRANSPONDER CHOOSER — the most consequential control in
@@ -4437,9 +4485,11 @@ export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLog
               wire. */}
           <LogEntry
             onOpenLogbook={onOpenLogbook}
+            onEntryCall={onEntryCall}
+            onCallTyped={setCallTyped}
             snap={snap}
             mode={logMode}
-            defaultRst={logMode === 'CW' ? '599' : '59'}
+            defaultRst={/^(CW|RTTY|Q?PSK|JTTY)/.test(logMode) ? '599' : '59'}
             exchange="satellite"
             fieldDay={snap.fieldDay}
             {...fdClassForLogMode(logMode)}
@@ -4481,7 +4531,7 @@ export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLog
             // What the CATALOG said (dead / re-entered / alive-but-silent),
             // and — for a ★ bird with no row of its own — why it could not
             // be placed. Both can be true at once; both are shown.
-            const health = satBirdHealth(b.status, b.amateur)
+            const health = satBirdHealth(b.status, b.amateur, b.receiveOnly)
             const gap = b.reason == null ? null : satExcludedHealth(b.reason)
             return (
               <li
@@ -4706,7 +4756,11 @@ export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLog
 
   return (
     <div className="sats-view" ref={viewRef} style={columnShareStyle(colShare, SATS_COLUMN_VARS)}>
+      {/* The header and the arm bar are one box: two rows of the grid from md up, and one sticky box over the
+          scrolling page in a narrow window, so Stop TX and the ■ stop both stay on screen (styles.css `.sats-top`). */}
+      <div className="sats-top">
       <header className="sats-head">
+        <div className="sats-head-line">
         <h1>{t('sat.head.title')}</h1>
         {/* ONE LINE (2026-08-03 pass rebuild). The header used to wrap to two
             lines at the 1024×768 floor — and it wrapped EXACTLY when a pass went
@@ -4720,6 +4774,12 @@ export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLog
         {refreshChips}
         {popOutBtn}
         {seedNoticeEl}
+        </div>
+        {onHaltTx && (
+          <div className="op-controls shell-tx" role="group" aria-label={t('topbar.txControls.aria')}>
+            <StopTxButton onStop={onHaltTx} />
+          </div>
+        )}
       </header>
 
       {/* ================= THE ARM BAR (2026-08-03 pass rebuild) =============
@@ -4756,6 +4816,7 @@ export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLog
           {railEl}
         </div>
       )}
+      </div>
 
       {/* THE GATE LADDER, reordered (2026-08 schedule rethink): only !gridSet
           short-circuits — no grid, no passes, nothing honest to show. The old

@@ -174,7 +174,7 @@ describe('the APRS map', () => {
     expect(screen.getByRole('button', { name: 'host-control' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Zoom in' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Zoom out' })).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: /Centre/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Center/ }))
     expect(onCentre).toHaveBeenCalledTimes(1)
     expect(screen.queryByRole('button', { name: /Full screen/i })).toBeNull()
   })

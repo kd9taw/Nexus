@@ -72,7 +72,7 @@ edits your station, rig and log and keeps the screens you have on.
 
 The answer sets which screens start on, how much of Settings opens at first and what the last
 step offers. Every feature stays in Settings whatever you pick, and the answer can be changed
-in [Settings ▸ Station](guide/settings-reference.md#operator--radio).
+in [Settings ▸ You](guide/settings-reference.md#operator--radio).
 
 The same step asks **How many radios will Nexus run?** Pick **One radio**, or **Two or more**:
 with the second, you set up the first radio on the rig step and add the next there, and Nexus
@@ -85,9 +85,9 @@ then asks which radio does which bands and modes.
 
 Every theme is a card with a small picture of it. Press a card and the whole window changes at
 once, so try a few and keep the one you like. **Text size** (Normal, Large, Larger) is on the
-same step. An install that never chooses a theme is Dark. The finer options — night colours,
+same step. An install that never chooses a theme is Dark. The finer options — night colors,
 contrast, motion — are in
-[Settings ▸ Appearance](guide/settings-reference.md#appearance).
+[Settings ▸ Look](guide/settings-reference.md#look).
 
 ![Step 2 of the setup wizard, Look and feel: a text size choice and a card for each theme, with Dark chosen.](img/manual/wizard-look.webp)
 *Step 2 in Nexus 1.26.0-beta.7. The themes shown are the built-in ones.*
@@ -98,8 +98,12 @@ Enter your **callsign** and **grid square**. The grid is the anchor for
 everything location-based: the propagation map, satellite passes, DXpedition
 windows, and the range rings all compute from it. Give it **all six** characters,
 which is what the app asks for under the box: four (`DM79`) only pins you to the
-middle of a ~100-mile square, and that centre is where every distance and bearing
+middle of a ~100-mile square, and that center is where every distance and bearing
 is then measured from.
+
+**Your antenna and power**, under them, is optional: the antenna type, its gain and your
+station power. A dipole or a loop fills in its usual gain, which you can change. Nexus uses
+them to predict how well you are heard and logs your power; your radio's power never changes.
 
 ![Step 3 of the setup wizard, Your station, with empty Callsign and Grid square boxes.](img/manual/wizard-station.webp)
 *Step 3 on a new install, in Nexus 1.26.0-beta.7.*
@@ -111,19 +115,31 @@ rigs, for FlexRadios on your network and for an SDR program's TCI server on this
 computer. What you see depends on the radio:
 
 - **A named USB rig** (Icom IC-705 / IC-7300 class, and other radios that report
-  their model in the USB descriptor) shows up as a row like *"IC-7300 on COM4"* —
+  their model over USB) shows up as a row like *"Icom IC-7300 on COM4"* —
   one click fills the Hamlib model, serial port, and paired audio device together.
+- **A Yaesu with two ports** (FTDX10, FT-991A, FT-710 class) shows as *"Looks like a
+  Yaesu, model not known"* with *"COM5 is CAT, COM6 is keying"*. One click takes
+  the CAT port and opens nothing. Pick your model from the dropdown, then press
+  **Test CAT**, which stays grayed until you do. Without a model, **Finish** saves
+  the port with no radio on it.
 - **A bridge-chip cable** (CH340, FTDI, CP210x, or Prolific reporting only "USB
-  Serial") can't tell Nexus what radio is on the far end. The row fills the port
+  Serial") can't tell Nexus what radio is on the far end, or whether it is a radio
+  at all, and the row says so. It fills the port
   and audio and names the chip, but leaves the **model blank** — pick your rig
   from the dropdown. If Windows is missing the chip's driver, Nexus shows the
-  download link.
+  download link. This click opens nothing either: pick your model, then press
+  **Test CAT**. It looks for the radio on the chosen port only, at other speeds
+  too if yours does not answer.
+- **Changing from another radio?** The one you click is keyed over CAT, not by the
+  old radio's RTS or DTR line or its VOX, and the step says so. If you key through a
+  cable of its own, choose RTS or DTR again afterward in Settings ▸ Radio.
 - **A FlexRadio on the LAN** shows up as *"FLEX-6400 on the network"*. One click
   configures the WSJT-X-proven path — CAT through the SmartSDR CAT app on this PC
   (`127.0.0.1:5002`, slice A) — and offers a **⚡ Pair DAX audio** button for the
   virtual audio devices.
 
-If the scan finds nothing, the step says so and offers **Auto-test my ports**. Under it are
+If the scan finds nothing, the step says so. **Auto-test my ports** is a button of its own: it
+opens every USB serial port in turn, a radio's keying port too, to find the one that answers. Under it are
 three cards for how the radio connects — **USB / Serial**, **Network** and
 **SDR program (TCI)** — and the **Audio in** and **Audio out** lists.
 
@@ -145,7 +161,7 @@ rather than a filled light: transmit is switched on, and not yet proven until
 **Prove TX** has keyed. The dB figure is this station's own; anything from about 15 to 70 decodes, and 0 means no audio is
 arriving at all.*
 
-![The same strip with the first two lights red and the third grey: Rig not answering, RX audio error, TX off.](img/manual/wizard-setup-health-fail.webp)
+![The same strip with the first two lights red and the third gray: Rig not answering, RX audio error, TX off.](img/manual/wizard-setup-health-fail.webp)
 
 *The same strip with nothing connected. **Rig not answering** is CAT — wrong
 port, wrong baud, or the cable; hover the light for the radio's own reply, then
@@ -167,10 +183,10 @@ and skipped. The step is optional and you can import at any time from the
 the app useful on day one.
 
 **Where your contacts go** is on the same step. Nothing is sent from the wizard. Logins go in
-[Settings ▸ Confirmations](guide/settings-reference.md#confirmations), beside each service;
+[Settings ▸ Uploads and lookups ▸ Confirmations](guide/settings-reference.md#confirmations), beside each service;
 saving a QRZ, ClubLog or eQSL login there turns that service's upload on, and Nexus then sends
 it the contacts in your log it has no record of sending there, imported ones included. Tick
-**Open Settings ▸ Confirmations when I finish** to go there as the wizard closes.
+**Open Settings ▸ Uploads and lookups ▸ Confirmations when I finish** to go there as the wizard closes.
 
 ![Step 5 of the setup wizard, Your log: Import my ADIF log, and under Where your contacts go, the Open Settings ▸ Confirmations when I finish choice.](img/manual/wizard-log.webp)
 *Step 5 in Nexus 1.26.0-beta.7.*
@@ -182,7 +198,7 @@ screens. **Full** shows everything at once, for a desk monitor. **Simple** shows
 size, for a laptop or a simple job; the rest is one press away. Both do everything Nexus does.
 The wizard marks the one it suggests for your screen. Change it at any time with the button
 at the right end of the top bar, or in
-[Settings ▸ Appearance ▸ Workspace](guide/settings-reference.md#workspace).
+[Settings ▸ Look ▸ Workspace](guide/settings-reference.md#workspace).
 
 ![Step 6 of the setup wizard, Layout: the Full and Simple layouts, each with pictures of its FT8, CW and Phone screens.](img/manual/wizard-layout.webp)
 *Step 6 in Nexus 1.26.0-beta.7.*
@@ -191,8 +207,8 @@ at the right end of the top bar, or in
 
 What starts on depends on your answer at step 1: answered **Experienced**, every mode and
 every section starts on — FT8/FT4, Phone, CW, RTTY, SSTV, APRS, satellites, the maps, the
-lot. Sections come off and on one at a time afterwards in
-[Settings ▸ App ▸ Features](guide/settings-reference.md#features).
+lot. Sections come off and on one at a time afterward in
+[Settings ▸ Nexus itself ▸ Features](guide/settings-reference.md#features).
 
 The step asks for your **license class**: Novice, Technician, General, Advanced, Amateur
 Extra, or **Outside the US**. A US class becomes a real Part 97 transmit lockout — the app
@@ -205,11 +221,12 @@ recommendation.
 Further down the step, **Start with some channels?** offers ready-made sets of common
 frequencies and nets for your [Memories](guide/memories.md), and two walkthroughs can be
 ticked: **Show me Getting started** and **Walk me through my first FT8 contact** (four short
-lines after Finish; it changes nothing and sends nothing). Both stay under **Help** afterwards.
+lines after Finish; it changes nothing and sends nothing). Both stay under **Help** afterward.
 
 Click **Finish**, and Nexus drops you onto the FT screen. A new install is then shown one more
 screen, once: the Open Spotting Network, with one box, **Take part in the Open Spotting Network**,
-unticked. Left unticked, nothing is turned on and nothing is sent.
+unticked. Left unticked, nothing is turned on and nothing is sent, except a callsign when you press
+for a [report card](guide/report-card.md).
 [Operate](guide/operate-digital.md#working-with-the-rest-of-the-shack) says what taking part
 sends.
 
@@ -272,7 +289,9 @@ with Stop TX under it, your panels in the middle, the dock at the foot. The thin
 3. Watch the dock to see which message goes out next: the Tx row in use is underlined.
    That's it — you're making the contact while you learn the rhythm by watching.
 
-A **single click** just fills the DX call and grid boxes without transmitting.
+A **single click** fills the DX call and grid boxes and shows the station in the **Callsign card**,
+without transmitting. The card keeps its place with nobody picked, so the lists under it never
+move; its **✕** hides it and gives the room back.
 `Esc` halts TX instantly, as **Stop TX** does. `F4` clears the DX call, `F6` re-decodes the
 last period for a second look.
 

@@ -48,8 +48,8 @@ pub struct P533Config {
     pub required_snr_dbhz: f64,
     /// BCR (%) a hour must clear to count toward `BandOutlook.reliability`.
     pub bcr_usable_pct: f64,
-    /// Combined antenna gain (dBi, TX + RX) applied as a plain dB adder to the
-    /// link budget (v1: no pattern/takeoff-angle modelling — the P.372 noise is
+    /// The operator's transmitting antenna gain (dBi) applied as a plain dB adder to the
+    /// link budget: the path is modelled from the operator to the far end (v1: no pattern/takeoff-angle modelling — the P.372 noise is
     /// referenced to a short lossless antenna, so signal-side gain shifts SNR 1:1).
     pub ant_gain_dbi: f64,
 }
@@ -174,7 +174,7 @@ pub(crate) fn best_window(scores: &[f32; 24], day0: i64, band: Band) -> (String,
         let low_band = matches!(band, Band::B160 | Band::B80 | Band::B40);
         if low_band && width <= 2 * 3600 {
             grayline = true;
-            format!("~{} greyline", hhmm_z(day0 + peak_i as i64 * STEP))
+            format!("~{} grayline", hhmm_z(day0 + peak_i as i64 * STEP))
         } else {
             format!("{}–{}", hhmm(start), hhmm_z(end))
         }

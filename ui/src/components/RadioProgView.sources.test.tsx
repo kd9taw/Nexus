@@ -247,4 +247,20 @@ describe('Program, merged from several directories', () => {
     fireEvent.click(button('GB3BW', 'program.row.added.label')!)
     await waitFor(() => expect(button('GB3BW', 'program.row.add.label')).toBeTruthy())
   })
+
+  it('keeps a channel saved from RepeaterBook, a route\'s included, and exports it with its credit', async () => {
+    exportChannels.mockResolvedValue('csv text')
+    listProjects.mockResolvedValue([
+      { id: 'working', name: 'My channels', createdUtc: 0, updatedUtc: 0, radiusKm: 40, channels: [zgd().channel] },
+    ] as unknown as RadioProgProject[])
+    // A route's list as it is now: hearham's alone, the saved machine not in it.
+    await fetchWith(hearhamAlone({ route: true, rbRouteSearch: true }), 'MB7ITW')
+    const names = () => [...document.querySelectorAll<HTMLInputElement>('.rp-chan-rows .rp-chan-name')].map((n) => n.value)
+    expect(names()).toEqual(['W3ZGD'])
+    fireEvent.click(screen.getByRole('button', { name: t('program.deliver.exportCsv.label') }))
+    await waitFor(() => expect(exportChannels).toHaveBeenCalled())
+    const [channels, , , credit] = exportChannels.mock.calls[0]!
+    expect((channels as { id: string }[]).map((c) => c.id)).toEqual([zgd().channel.id])
+    expect(String(credit).split('\n')).toEqual([RB_CREDIT, HEARHAM_CREDIT])
+  })
 })

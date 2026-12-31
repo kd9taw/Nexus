@@ -4,7 +4,8 @@
 // for a screen reader: each is drawn in a real <label> with its words, as every other Settings field is.
 // In a <div> the words named nothing, and a screen reader read "edit text" or "spin button" alone.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react'
+import { render, cleanup, fireEvent, waitFor, within } from '@testing-library/react'
+import { findPageRow } from './settingsPages.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
@@ -63,7 +64,7 @@ function renderPanel() {
 }
 
 async function openContesting() {
-  fireEvent.click(await screen.findByRole('tab', { name: /contesting/i }))
+  fireEvent.click(await findPageRow('Contests'))
   await waitFor(() => expect(document.getElementById('settings-field-day-club')).toBeTruthy())
 }
 
@@ -77,7 +78,7 @@ beforeEach(() => {
   api.get('getSerialPortsDetailed').mockImplementation(() => Promise.resolve([]))
   api.get('getBandPlan').mockImplementation(() => Promise.resolve([]))
   api.get('getAudioDevices').mockImplementation(() => Promise.resolve({ input: [], output: [] }))
-  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve({}))
+  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve([]))
   api.get('detectRigs').mockImplementation(() => Promise.resolve([]))
   api.get('appVersion').mockImplementation(() => Promise.resolve('1.17.0'))
   api.get('getSettings').mockImplementation(() =>

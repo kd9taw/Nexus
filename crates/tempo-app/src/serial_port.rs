@@ -134,7 +134,7 @@ impl PortIdentity {
     /// (`…+A702TB52A\0000` reads as `A702TB52A`), so for FTDI's vendor id the factory check reads
     /// the serial without one trailing letter: `A50285BIA` and `00000000A` are the clone and
     /// all-zeros serials. The key itself keeps the letter, which is the same on every read.
-    pub(crate) fn serial_key(&self) -> Option<&str> {
+    pub fn serial_key(&self) -> Option<&str> {
         let s = self.serial.trim();
         let judged = match s.strip_suffix(['A', 'B', 'C', 'D', 'a', 'b', 'c', 'd']) {
             Some(bare) if self.vid == FTDI_VID && !bare.is_empty() => bare,

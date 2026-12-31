@@ -325,11 +325,11 @@ async fn signing_in_again_proves_the_bound_station_and_changes_nothing_else() {
     assert!(failed.account.reproof, "still to be signed in again");
 
     service.action(Action::SignInAgain {}).await.unwrap();
-    let proven = eventually(&service, "the second sign-in ended", |s| {
-        !s.account.signing_in
+    // Shown ended first, and the prompt gone only after it (`Controller::signed`): waited for both.
+    let proven = eventually(&service, "the second sign-in ended, the prompt gone", |s| {
+        !s.account.signing_in && !s.account.reproof
     })
     .await;
-    assert!(!proven.account.reproof);
     assert_eq!(proven.error, None);
     assert_eq!(proven.phase, before.phase, "Remote as it was");
     assert_eq!(proven.station_id, before.station_id);
@@ -4161,13 +4161,14 @@ async fn a_removal_the_lan_store_did_not_keep_holds_after_a_restart() {
     drop(service);
     store.locked.store(false, Ordering::SeqCst);
     let service = relaunched(&cloud, &vault, &store, &scratch, fixture_now);
-    eventually(&service, "the book read, and it taken out", |s| {
+    // Out of the book in memory first, and out of the store after it: waited for both.
+    eventually(&service, "taken out of the book and the store", |s| {
         s.lan
             .as_ref()
             .is_some_and(|lan| lan.key.is_some() && lan.devices.is_empty())
+            && !kept().contains(&lan_pin)
     })
     .await;
-    assert!(!kept().contains(&lan_pin), "still in the store");
 }
 
 /// ★ APPROVED AGAIN AT THE SHACK, A REMOVED COMPUTER STAYS: removed, it asks again and the

@@ -81,7 +81,7 @@ describe('the heading hint', () => {
     const h = routeHint(pred([LONG_ONLY]))
     expect(h?.route).toBe('long')
     expect(h?.brgDeg).toBe(80)
-    expect(routeHintLine(h)).toBe('Beam 80° for 20m: long path (possible) — the short path is modelled closed now.')
+    expect(routeHintLine(h)).toBe('Beam 80° for 20m: long path (possible) — the short path is modeled closed now.')
     // A narrow card: the reasons go to the hover.
     expect(routeHintLine(h, true)).toBe('Beam 80° for 20m: long path (possible).')
   })
@@ -90,7 +90,7 @@ describe('the heading hint', () => {
     const h = routeHint(
       pred([call('20m', { verdict: 'long', confidence: 'possible', marginDb: 9.4, shortBcr: 0.55, longBcr: 0.9, reasons: [{ kind: 'margin', better: 'long' }] })]),
     )
-    expect(routeHintLine(h)).toBe('Beam 80° for 20m: long path (possible), modelled about 9 dB better now.')
+    expect(routeHintLine(h)).toBe('Beam 80° for 20m: long path (possible), modeled about 9 dB better now.')
   })
 
   it('short path favoured: the short-path heading', () => {
@@ -104,7 +104,7 @@ describe('the heading hint', () => {
   it('either is a real answer, said as such with both headings', () => {
     const h = routeHint(pred([call('20m', {})]))
     expect(h?.route).toBe('either')
-    expect(routeHintLine(h)).toBe('20m works either way: short path 260° or long path 80°, modelled within 6 dB.')
+    expect(routeHintLine(h)).toBe('20m works either way: short path 260° or long path 80°, modeled within 6 dB.')
   })
 
   it('an either the grey line made is never worded as "within 6 dB"', () => {
@@ -123,10 +123,10 @@ describe('the heading hint', () => {
         ),
       )
     expect(nudged('long', 'short')).toBe(
-      '80m could go either way: the short path 260° is modelled stronger, the long path 80° lies along the grey line.',
+      '80m could go either way: the short path 260° is modeled stronger, the long path 80° lies along the gray line.',
     )
     expect(nudged('short', 'long')).toBe(
-      '80m could go either way: the long path 80° is modelled stronger, the short path 260° lies along the grey line.',
+      '80m could go either way: the long path 80° is modeled stronger, the short path 260° lies along the gray line.',
     )
     expect(nudged('long', 'short')).not.toMatch(/6 dB/)
   })
@@ -158,7 +158,7 @@ describe('the heading hint', () => {
         }),
       ]),
     )
-    expect(routeHintLine(h)).toBe('Beam 80° for 40m: long path (possible), the grey line lies along it.')
+    expect(routeHintLine(h)).toBe('Beam 80° for 40m: long path (possible), the gray line lies along it.')
   })
 
   it('prefers the band in focus, else the band with the most open route now', () => {
@@ -186,7 +186,7 @@ describe('the heading hint', () => {
     expect(rows).toEqual([
       'Now on 20m: short path 260°, reliability 0% · long path 80°, reliability 92% (P.533 monthly median)',
       'Long path minus short path: +32 dB median SNR',
-      'Modelled, unvalidated for long path: the reference model is checked for the short path only.',
+      'Modeled, unvalidated for long path: the reference model is checked for the short path only.',
     ])
   })
 })

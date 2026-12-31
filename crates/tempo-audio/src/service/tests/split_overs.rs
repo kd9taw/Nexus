@@ -25,6 +25,8 @@
 //! is measured on the real clock (`slot::slot_tx_phase`), as in `failed_unkey`.
 
 use super::*;
+/// The mode the radio is in when an over keys.
+mod mode_before_over;
 use crate::civ::broker::CivDaemon;
 use crate::civ::commands::IcomModel;
 use crate::civ::engine::tests_support::{FakeRadio, Regs};
@@ -571,6 +573,8 @@ struct Vfos {
     reads_off_the_channel: u32,
     /// While set, split off (`S 0`) is answered `RPRT -9` and not taken.
     refuse_split_off: bool,
+    /// While set, a VFO select (`V`) is answered `RPRT -9` and not taken.
+    refuse_v: bool,
     /// A radio with no split control: every `S` is answered `RPRT -11` (not available).
     no_split: bool,
     /// While set, split off (`S 0`) is answered `RPRT -11` (not available) and not taken.
@@ -633,6 +637,15 @@ struct Vfos {
     split_off_while_receiving: bool,
     /// When the last split off was taken.
     split_off_at: Option<std::time::Instant>,
+    /// The operator's hand on the radio's mode key: the radio is in this mode from the next line it
+    /// gets.
+    hand_mode: Option<&'static str>,
+    /// A link that misreports: the mode read (`m`) answers this, whatever the radio is in.
+    m_reads: Option<&'static str>,
+    /// Every line the radio gets answered this many ms late.
+    line_delay_ms: u64,
+    /// The mode the radio was in at each key (`T 1`).
+    mode_at_key: Vec<String>,
 }
 
 struct Hamlib {
@@ -682,6 +695,12 @@ fn hamlib_bench_on(engine: Arc<Mutex<Engine>>, dial: u64, own_split: Option<u64>
     let peer = retuning_peer(dial, "PKTUSB", move |line, radio| {
         let mut v = v.lock().unwrap();
         let ok = || Some("RPRT 0\n".to_string());
+        if let Some(mode) = v.hand_mode.take() {
+            radio.mode = mode.to_string();
+        }
+        if v.line_delay_ms > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(v.line_delay_ms));
+        }
         if v.split_write_delay_ms > 0 && line.starts_with(['S', 'I', 'X']) {
             std::thread::sleep(std::time::Duration::from_millis(v.split_write_delay_ms));
         }
@@ -699,9 +718,13 @@ fn hamlib_bench_on(engine: Arc<Mutex<Engine>>, dial: u64, own_split: Option<u64>
             }
         }
         match line {
+            "m" if v.m_reads.is_some() => {
+                Some(format!("{}\n2400\n", v.m_reads.unwrap_or_default()))
+            }
             "T 1" | "T 3" => {
                 radio.keyed = true;
                 k.store(true, Ordering::SeqCst);
+                v.mode_at_key.push(radio.mode.clone());
                 let on = if v.split { v.b } else { radio.dial };
                 v.tx_at_key.push(on);
                 if let Some(at) = v.split_off_at.take() {
@@ -765,6 +788,8 @@ fn hamlib_bench_on(engine: Arc<Mutex<Engine>>, dial: u64, own_split: Option<u64>
                 }
                 Some(format!("{hz}\n"))
             }
+            _ if line.starts_with("V ") && !v.refuse_v => ok(),
+            _ if line.starts_with("V ") => Some("RPRT -9\n".to_string()),
             _ if line.starts_with("S ") && v.no_split => Some("RPRT -11\n".to_string()),
             _ if line.starts_with("S 0") && v.split_off_unavailable => {
                 Some("RPRT -11\n".to_string())
@@ -5264,30 +5289,38 @@ fn a_non_slot_key_right_after_connecting_never_keys_the_old_vfo_b() {
 /// ⛔ AN OVER IN A SLOT MODE SPLIT OPERATION HAS NO SHIFT FOR NEVER KEYS THE OLD VFO B EITHER.
 /// MSK144, Q65, JT65 and FST4 on 12 m, the radio left in its 10 m split: each first over used to
 /// key with nothing written, out of the 10 m VFO B. Now VFO B is on the 12 m dial, written and
-/// confirmed, before the key.
+/// confirmed, before the key. The radio connects 14.9 s before this station's own period, and as it
+/// begins, where the key's own writes are the only ones there can be.
 #[test]
 fn an_over_in_any_slot_mode_never_keys_the_old_vfo_b() {
-    for tier in [Tier::Msk144, Tier::Q65, Tier::Jt65, Tier::Fst4] {
+    for (tier, lead_ms) in [Tier::Msk144, Tier::Q65, Tier::Jt65, Tier::Fst4]
+        .into_iter()
+        .flat_map(|tier| [(tier, 14_900.0), (tier, 0.0)])
+    {
+        let what = format!("{tier:?}, {lead_ms} ms ahead");
         let engine = cq_engine_at(SplitMode::Rig, tier, 24.915, "12m", 1500.0);
+        let own_turn_ms = 2_000.0 * engine.lock().unwrap().active_slot_secs();
         let mut b = hamlib_bench_on(engine, FT8_12M_DIAL, Some(STALE_10M_VFO_B));
-        // JT65's and FST4's 60 s periods take up to 5000 ticks to reach an own boundary: the loop's
-        // clock starts 5 min ahead of the real one, on a minute, so a loaded machine running the
-        // ticks slowly never lets the real clock overtake it.
-        b.slot = ((now_unix_ms() + 300_000.0) / 60_000.0).ceil() * 60_000.0;
-        b.t = b.slot - 14_900.0;
-        let (at, before) = keyed_after(&mut b, 5_000);
+        // The start of an own period of this mode, whose length is its own (FST4's is 120 s), and
+        // 5 min or more ahead of the real clock, so a loaded machine running the ticks slowly never
+        // lets the real clock overtake it.
+        b.slot = ((now_unix_ms() + 300_000.0) / own_turn_ms).ceil() * own_turn_ms;
+        b.t = b.slot - lead_ms;
+        let (at, before) = keyed_after(&mut b, 1_000);
+        assert!(!at.is_empty(), "{what}: premise: keyed");
+        let into_ms = b.t - 20.0 - b.slot;
         assert!(
-            b.radio.keyed() || !at.is_empty(),
-            "{tier:?}: premise: keyed"
+            (0.0..20.0).contains(&into_ms),
+            "{what}: premise: keyed as the period begins, not {into_ms} ms into it"
         );
         assert_eq!(
             at.first(),
             Some(&FT8_12M_DIAL),
-            "{tier:?}: keyed off 12 m: {before:?}"
+            "{what}: keyed off 12 m: {before:?}"
         );
         assert!(
             ends_with_xit_0_on(&before, FT8_12M_DIAL),
-            "{tier:?}: keyed without VFO B written on the dial: {before:?}"
+            "{what}: keyed without VFO B written on the dial: {before:?}"
         );
     }
 }
@@ -7623,4 +7656,370 @@ fn fake_it_a_split_flag_in_just_before_the_deadline_is_an_answer() {
             "on {on}: the last seen"
         );
     }
+}
+
+// ── Which VFO the radio is on, after a connect ───────────────────────────────────────────────
+// WSJT-X 3.0.2 puts a radio whose VFO it cannot read on VFO A as it opens it, and before its split
+// (`Transceiver/HamlibTransceiver.cpp:686-752` and `:296-303`). Nexus selects A once, ahead of the
+// first split.
+
+/// Split Operation = Rig on a link just made: one A select, ahead of every split write, while the
+/// station receives; and the overs start in the same slots at the same moment as with none. On a radio
+/// that refuses the select too: it is asked three times, two seconds apart, and then left alone.
+#[test]
+fn through_hamlib_the_a_select_after_a_connect_costs_rig_split_no_over() {
+    let run = |new_link: bool, refuse_v: bool| {
+        let engine = cq_engine(SplitMode::Rig, 1441.0, |s| s.rig_model = 3081);
+        let mut b = hamlib_bench_on(engine, FT8_DIAL, None);
+        b.state.applied.rig_model = 3081;
+        b.radio.vfos.lock().unwrap().refuse_v = refuse_v;
+        if new_link {
+            b.state.ask_which_vfo_again();
+        }
+        let overs = b.overs(3);
+        (overs, b.radio.sent())
+    };
+    let (control, before) = run(false, false);
+    let same_overs = |overs: &[Over]| {
+        for (i, (o, c)) in overs.iter().zip(&control).enumerate() {
+            // Behind the last select the split goes out again, with the first over.
+            assert!(
+                o.key.ends_with(&["S 1 VFOB".into(), "T 1".into()]) && (i == 0 || o.key.len() == 2),
+                "over {}: {:?}",
+                i + 1,
+                o.key
+            );
+            assert_eq!(o.rx, Vec::<String>::new(), "over {}", i + 1);
+            let late = (o.key_ms - c.key_ms).abs();
+            assert!(late <= 20.0, "over {}: {late} ms", i + 1);
+        }
+    };
+    let (overs, sent) = run(true, false);
+    let selects = |w: &[String]| w.iter().filter(|l| l.starts_with("V ")).count();
+    assert_eq!((selects(&before), selects(&sent)), (0, 1), "{sent:?}");
+    let at = |l: &str| sent.iter().position(|w| w.starts_with(l)).expect(l);
+    assert!(at("V VFOA") < at("S 1"), "{sent:?}");
+    assert!(at("V VFOA") < at("I ") && at("I ") < at("T 1"), "{sent:?}");
+    assert_eq!(overs[0].key, ["S 1 VFOB", "T 1"]);
+    same_overs(&overs);
+    let (overs, sent) = run(true, true);
+    assert_eq!(selects(&sent), 3, "{sent:?}");
+    same_overs(&overs);
+}
+
+/// …and with Call CQ pressed in the very slot of the connect, that over still goes out, less than half
+/// a second later than without the select.
+#[test]
+fn a_late_start_right_after_a_connect_waits_for_the_a_select_and_keys() {
+    let ticks = |new_link: bool| {
+        let engine = engine_at(SplitMode::Rig, Tier::Ft8, 24.915, "12m", 1958.0);
+        {
+            let mut e = engine.lock().unwrap();
+            let mut s = e.settings().clone();
+            s.rig_model = 3081;
+            e.apply_settings(s);
+        }
+        let mut b = hamlib_bench_on(engine, FT8_12M_DIAL, Some(STALE_10M_VFO_B));
+        b.state.applied.rig_model = 3081;
+        if new_link {
+            b.state.ask_which_vfo_again();
+        }
+        b.t = b.slot + 2_000.0;
+        let from = b.t;
+        b.call_cq_now();
+        let key = b.ticks_to_key(100);
+        assert!(b.radio.keyed(), "premise: the late start keyed: {key:?}");
+        let on = b.radio.vfos.lock().unwrap().tx_at_key.clone();
+        assert_eq!(on, [FT8_12M_DIAL], "{key:?}");
+        assert_eq!(key.iter().any(|l| l == "V VFOA"), new_link, "{key:?}");
+        b.t - from
+    };
+    let (control, after) = (ticks(false), ticks(true));
+    eprintln!("LATE START: {control} ms without the select, {after} ms with it");
+    assert!(after - control < 500.0, "{control} ms, {after} ms");
+}
+
+// ── A radio with a DATA flag its Hamlib driver does not send: the IC-746PRO ──────────────────
+
+/// The IC-746PRO behind Hamlib: any mode takes it out of DATA, `PKTUSB` goes out as plain USB and
+/// reads back as USB, and `1A 06`, sent raw, is what switches DATA (`tests/rigctld_icom_data_flag.rs`).
+#[derive(Default)]
+struct DataFlag {
+    on: bool,
+    /// How many `1A 06` came, and the one that is lost on the way.
+    asked: usize,
+    lost: usize,
+    /// DATA at each key, and every mode or flag line that came while keyed.
+    at_key: Vec<bool>,
+    in_over: Vec<String>,
+}
+
+/// FT8 CQ on 20 m on an IC-746PRO in plain USB whose `lost`th `1A 06` never arrives, the link opened
+/// as the app opens it.
+fn ic746pro_bench(
+    split: SplitMode,
+    plain_ssb: bool,
+    lost: usize,
+) -> (Bench<Hamlib>, Arc<Mutex<DataFlag>>) {
+    let engine = cq_engine(split, 1441.0, |s| {
+        s.rig_model = 3046;
+        s.data_modes_plain_ssb = plain_ssb;
+    });
+    let flag = Arc::new(Mutex::new(DataFlag {
+        lost,
+        ..DataFlag::default()
+    }));
+    let radio_flag = flag.clone();
+    let keyed = Arc::new(AtomicBool::new(false));
+    let k = keyed.clone();
+    let peer = retuning_peer(FT8_DIAL, "USB", move |line, radio| {
+        let mut flag = radio_flag.lock().unwrap();
+        let raw = line.starts_with("+\\send_raw");
+        if radio.keyed && (raw || line == "m" || line.starts_with("M ")) {
+            flag.in_over.push(line.to_string());
+        }
+        let ok = || Some("RPRT 0\n".to_string());
+        match line {
+            "T 1" | "T 3" => {
+                radio.keyed = true;
+                k.store(true, Ordering::SeqCst);
+                let on = flag.on;
+                flag.at_key.push(on);
+                ok()
+            }
+            "T 0" => {
+                radio.keyed = false;
+                k.store(false, Ordering::SeqCst);
+                ok()
+            }
+            _ if raw => {
+                flag.asked += 1;
+                if flag.asked == flag.lost {
+                    return Some("send_raw:\nRPRT -5\n".to_string());
+                }
+                flag.on = line.ends_with(":x1a:x06:x01:xfd");
+                Some(
+                    "send_raw:\nSend raw answer: 0xfe 0xfe 0xe0 0x66 0xfb 0xfd\nRPRT 0\n"
+                        .to_string(),
+                )
+            }
+            _ if line.starts_with("M ") => {
+                flag.on = false;
+                let word = line.split_whitespace().nth(1).unwrap_or("");
+                radio.mode = word.strip_prefix("PKT").unwrap_or(word).to_string();
+                ok()
+            }
+            _ if line.starts_with(['S', 'I', 'X']) => ok(),
+            "i" => Some(format!("{FT8_DIAL}\n")),
+            _ => None,
+        }
+    });
+    let mut rig = Rig::rigctld(&peer.address);
+    let mut state = loop_state();
+    state.applied.rig_model = 3046;
+    let _ = probe_cat(&mut rig, &state.applied);
+    let vfos = Arc::new(Mutex::new(Vfos::default()));
+    let radio = Hamlib { peer, keyed, vfos };
+    (Bench::new(engine, state, rig, radio), flag)
+}
+
+/// An FT8 over on 20 m, a pick of 40 m, and two overs there.
+fn an_over_a_band_change_and_two_more(b: &mut Bench<Hamlib>) -> Vec<Over> {
+    let mut overs = b.overs(1);
+    {
+        let mut e = b.engine.lock().unwrap();
+        e.set_frequency(7.074, "40m", "USB");
+        e.start_cq(None).expect("Call CQ on 40 m");
+        let _ = e.take_immediate_tx();
+    }
+    overs.extend(b.overs(2));
+    overs
+}
+
+/// ⭐ FT8 KEYS AN IC-746PRO IN USB-D, every over, across a band change, and each section after it is
+/// in its own mode: DATA on in the data modes, off on Phone. Before, `PKTUSB` reached the radio as
+/// plain USB, which took it out of the USB-D its owner had set. No mode or flag line goes out during
+/// an over, the DATA word is never given up, and each over keys at the same moment behind the same
+/// lines as an IC-7300's, the CONTROL.
+#[test]
+fn an_ic746pro_is_in_usb_d_at_every_ft8_key_and_out_of_it_on_phone() {
+    for split in [SplitMode::None, SplitMode::Rig, SplitMode::FakeIt] {
+        let (mut b, flag) = ic746pro_bench(split, false, 0);
+        let overs = an_over_a_band_change_and_two_more(&mut b);
+        {
+            let f = flag.lock().unwrap();
+            assert_eq!(f.at_key, [true; 3], "{split:?}: DATA at each key");
+            assert!(f.on, "{split:?}: and after the last over");
+            assert!(
+                f.in_over.is_empty(),
+                "{split:?}: in an over: {:?}",
+                f.in_over
+            );
+        }
+        assert!(!refused(&b, 3046, "PKTUSB"), "{split:?}: the word given up");
+
+        let mut control = data_word_bench(split, 3073, DataAnswer::Takes("PKTUSB"));
+        let control_overs = an_over_a_band_change_and_two_more(&mut control);
+        assert_eq!(mode_writes(&b), mode_writes(&control), "{split:?}");
+        let keys = |overs: &[Over]| -> Vec<(f64, Vec<String>)> {
+            overs.iter().map(|o| (o.key_ms, o.key.clone())).collect()
+        };
+        assert_eq!(keys(&overs), keys(&control_overs), "{split:?}");
+
+        b.engine.lock().unwrap().set_tx_enabled(false);
+        for section in ["phone", "psk", "phone", "sstv", "cw", "js8", "phone"] {
+            b.engine.lock().unwrap().set_operating_mode(section, true);
+            let _ = b.ticks(200);
+            let word = b.engine.lock().unwrap().settings().rig_mode();
+            assert_eq!(
+                flag.lock().unwrap().on,
+                word.starts_with("PKT"),
+                "{split:?}, {section}: DATA in {word}"
+            );
+        }
+    }
+}
+
+/// ONE `1A 06` LOST ON THE WAY LEAVES NO OVER IN PLAIN USB, whichever of the evening it is: it is
+/// asked once more at once. A band change sets the mode twice, and nothing looks at the second.
+#[test]
+fn one_lost_data_flag_leaves_no_ft8_over_in_plain_usb() {
+    for lost in 1..=3 {
+        let (mut b, flag) = ic746pro_bench(SplitMode::None, false, lost);
+        let _ = an_over_a_band_change_and_two_more(&mut b);
+        let f = flag.lock().unwrap();
+        assert!(
+            f.asked > lost,
+            "premise: number {lost} was lost, and asked again"
+        );
+        assert_eq!(f.at_key, [true; 3], "number {lost} lost: DATA at each key");
+        assert!(f.in_over.is_empty(), "number {lost} lost: {:?}", f.in_over);
+    }
+}
+
+/// "Data modes use plain SSB" keeps an IC-746PRO out of USB-D: a sound card on its MIC jack is
+/// heard only there.
+#[test]
+fn data_modes_use_plain_ssb_keeps_an_ic746pro_out_of_usb_d() {
+    let (mut b, flag) = ic746pro_bench(SplitMode::None, true, 0);
+    flag.lock().unwrap().on = true; // as the owner left it
+    let _ = an_over_a_band_change_and_two_more(&mut b);
+    assert_eq!(flag.lock().unwrap().at_key, [false; 3]);
+}
+
+/// EVERY OTHER RADIO IS SENT WHAT IT ALWAYS WAS: each one in the list, opened as the app opens it and
+/// put in every mode, gets its `M` lines and nothing behind them. CONTROL: the IC-746PRO gets its
+/// flag, at the address its owner set, and not through a program that answers for the radio itself.
+#[test]
+fn only_an_ic746pro_on_hamlib_is_sent_the_data_flag() {
+    let modes = [
+        ("USB", "0"),
+        ("LSB", "0"),
+        ("AM", "0"),
+        ("FM", "0"),
+        ("PKTUSB", "1"),
+        ("PKTLSB", "1"),
+        ("PKTFM", "1"),
+        ("CW", ""),
+        ("CWR", ""),
+        ("RTTY", ""),
+        ("RTTYR", ""),
+    ];
+    let lines = |t: &Transport| {
+        let peer = retuning_peer(FT8_DIAL, "USB", |line, _| {
+            (!matches!(line, "f" | "m")).then(|| match line.starts_with("+\\send_raw") {
+                true => {
+                    "send_raw:\nSend raw answer: 0xfe 0xfe 0xe0 0x66 0xfb 0xfd\nRPRT 0\n".into()
+                }
+                false => "RPRT 0\n".to_string(),
+            })
+        });
+        let mut rig = Rig::rigctld(&peer.address);
+        let _ = probe_cat(&mut rig, t);
+        for (mode, _) in modes {
+            rig.set_mode(mode, -1).unwrap();
+        }
+        let lines = peer.lines.lock().unwrap().clone();
+        lines
+    };
+    let want = |addr: Option<&str>| {
+        let mut want = vec!["f".to_string(), "m".to_string()];
+        for (mode, on) in modes {
+            want.push(format!("M {mode} -1"));
+            if let Some(addr) = addr.filter(|_| !on.is_empty()) {
+                want.push(format!(
+                    "+\\send_raw 14 xfe:xfe:x{addr}:xe0:x1a:x06:x0{on}:xfd"
+                ));
+            }
+        }
+        want
+    };
+    let mut t = loop_state().applied;
+    let models = crate::rigmodels::all_rig_models();
+    assert!(models.iter().any(|(m, _)| *m == 3046), "premise: listed");
+    for (model, _) in models {
+        t.rig_model = model;
+        let addr = (model == 3046).then_some("66");
+        assert_eq!(lines(&t), want(addr), "model {model}");
+    }
+    t.rig_model = 3046;
+    t.civ_addr = Some(0x6E);
+    assert_eq!(lines(&t), want(Some("6e")), "its owner's address");
+    for conn in ["omnirig", "tci"] {
+        t.rig_conn = conn.into();
+        assert!(t.is_omnirig() || t.is_tci(), "premise: {conn}");
+        assert_eq!(lines(&t), want(None), "{conn}");
+    }
+}
+
+/// REMOTE LEAVES FT8 ON AN IC-746PRO: another band, Phone, CW, and FT8 again, each applied, DATA on
+/// in FT8 and off outside it. Hamlib reads its `PKTUSB` as `USB`, so Remote found a mode it did not
+/// expect and refused every step that began on FT8, for good.
+#[test]
+fn remote_changes_band_and_leaves_ft8_on_an_ic746pro() {
+    use tempo_app::remote_control::Outcome;
+    let (mut b, flag) = ic746pro_bench(SplitMode::None, false, 0);
+    let store = std::env::temp_dir()
+        .join(format!("nexus-ic746pro-remote-{}", std::process::id()))
+        .join("settings.json");
+    {
+        let mut e = b.engine.lock().unwrap();
+        b.state.remote_radio_id = Some(e.settings().active_radio);
+        e.configure_remote_settings_store(store.clone());
+        e.set_tx_enabled(false);
+    }
+    let authority = tempo_app::remote_control::Revocation::default();
+    let mut refused = Vec::new();
+    for step in [
+        "40m", "15m", "20m", "phone", "digital", "cw", "digital", "40m", "phone",
+    ] {
+        // Long enough for the loop to have judged a word that reads back otherwise.
+        let _ = b.ticks(3_000);
+        let receipt = {
+            let permit = authority.permit(Instant::now() + Duration::from_secs(600));
+            let mut e = b.engine.lock().unwrap();
+            let cat = e.remote_monitor_observation().radio.readings.cat.unwrap();
+            let link = cat.connection_generation;
+            match step {
+                "40m" => e.queue_remote_frequency(7.074, step, "USB", link, permit.unwrap()),
+                "15m" => e.queue_remote_frequency(21.074, step, "USB", link, permit.unwrap()),
+                "20m" => e.queue_remote_frequency(14.074, step, "USB", link, permit.unwrap()),
+                _ => e.queue_remote_mode(step, true, link, permit.unwrap()),
+            }
+        }
+        .expect(step);
+        let _ = b.ticks(200);
+        if !matches!(receipt.outcome(), Outcome::Applied { .. }) {
+            refused.push((step, receipt.outcome()));
+            continue;
+        }
+        let word = b.engine.lock().unwrap().settings().rig_mode();
+        assert_eq!(
+            flag.lock().unwrap().on,
+            word.starts_with("PKT"),
+            "{step}: {word}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(store.parent().unwrap());
+    assert!(refused.is_empty(), "{refused:?}");
 }

@@ -1,20 +1,20 @@
 // An empty callsign card on a board, in the real app, in real Chrome: `scripts/browser-probe --desktop cardcell`.
 //
 // THE REPORTS. #596: on an FT board with the callsign card in a column of its own, the card emptied when the QSO ended
-// and its column stayed as a blank gap; in 1.25.1 the card's column went away and Band Activity and Rx Frequency
-// widened into it (a low-vision operator running large text needs that width). #598: on a Phone board an empty card
-// had no ✕ and could not be dragged in edit mode: it was no height, so its cap had nowhere to stand.
+// and its column stood blank. It gave the column back for a while, and the lists beside it then moved sideways every
+// time a contact began or ended, so that a double-click worked another station or nobody: the column is the card's now,
+// with a station or without one, and the empty card says what fills it. #598: on a Phone board an empty card had no ✕
+// and could not be dragged in edit mode: it was no height, so its cap had nowhere to stand.
 //
 // The probe serves the REAL app (index.html, App) with src/api.ts swapped for probe/waterfalls-api.ts, seeds a board
 // of the operator's own on FT (Band Activity | the card | Rx Frequency, weights 3:2:3) and on Phone (its factory board
 // with the card added), at the comfort floor and full HD, and checks:
-//   (a) FT, NO STATION: the card's cell takes no width, and Band Activity, Rx Frequency and the one gap between them
-//       fill the canvas's width;
-//   (b) FT, A STATION SELECTED: the card is back between the two, at its saved share (2/8 of the canvas less the
-//       gaps); cleared, closed again; a feed's scroll position and the keyboard's place do not move across the close
-//       and the return; the stored library is byte-identical after the cycle;
+//   (a) FT, NO STATION: the card stands between the two feeds, at its saved share (2/8 of the canvas less the gaps),
+//       as tall as its column;
+//   (b) FT, A STATION SELECTED, THEN CLEARED: every column is the width it was; a feed's scroll position and the
+//       keyboard's place do not move; the stored library is byte-identical after the cycle;
 //   (c) STOP TX, THE STRIP AND THE DOCK stand where they were, and Stop TX is topmost at its centre, in every state;
-//   (d) EDIT MODE, FT AND PHONE, NO STATION: nothing is closed; the empty card's frame is at least a cap line tall and
+//   (d) EDIT MODE, FT AND PHONE, NO STATION: the empty card's frame is at least a cap line tall and
 //       the point at the centre of its ✕ hits the ✕; carried by its cap's line onto another panel it moves there; its
 //       ✕ then takes it off the board;
 //   (f) FT, THE WATERFALL POPPED OUT (#604), on the factory board and on the seeded own one, at 780×438, the floor and
@@ -22,11 +22,9 @@
 //       takes the room (at least 40 px taller); Stop TX is wholly in the window, topmost at its centre, and one real click on it
 //       stops once, before and after; the row's re-dock chip, clicked, brings the waterfall back and the head, the
 //       strip, Stop TX and the canvas stand where they stood; the stored library is byte-identical after the cycle.
-//   (e) FT, OUTSIDE EDIT MODE, NO STATION: the canvas offers no live handle (the edge between the two feeds drawn is,
-//       on the board saved, an edge with the hidden card) and no place for a carried panel; where a handle is offered
-//       anyway, its drag must not change the stored library. With a station the same pointer finds Band Activity's
-//       right handle: the check can see a handle.
-// THE CONTROLS, run every time: the closed cell forced back into the layout must be caught by (a), and a head held at
+//   (e) FT, OUTSIDE EDIT MODE, NO STATION AND WITH ONE: the board on screen is the board saved, so the canvas takes its
+//       live gestures in both: the pointer over Band Activity finds its right handle.
+// THE CONTROLS, run every time: the card's cell taken out of the layout must be caught by (a), and a head held at
 // its height must be caught by (f).
 //
 // Every screen visited must draw: one that never does is a red, not a skip.
@@ -107,7 +105,7 @@ const HELPERS = (frame) => `(() => {
     chrome: () => { fr().scrollTop = 0; const s = stop(); const r = s.getBoundingClientRect(); const t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
       return { stop: box(s), strip: box(strip()), dock: box(dock()), top: !!t && (t === s || s.contains(t)) } },
     widths: () => { const cv = canvas(); const cs = getComputedStyle(cv); const inner = cv.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)
-      return { canvas: inner, gap: parseFloat(cs.columnGap) || 0, ba: box(cell('bandActivity'))?.w ?? null, rx: box(cell('rxfreq'))?.w ?? null, card: box(cardCell())?.w ?? 0, closed: !!cardCell()?.hasAttribute('data-closed'),
+      return { canvas: inner, gap: parseFloat(cs.columnGap) || 0, ba: box(cell('bandActivity'))?.w ?? null, rx: box(cell('rxfreq'))?.w ?? null, card: box(cardCell())?.w ?? 0, closed: !!cardCell()?.hasAttribute('data-closed'), cardH: box(card()?.querySelector('.recall-card'))?.h ?? 0, cellH: box(cardCell())?.h ?? 0,
         order: [...cv.querySelectorAll(':scope > .board-cell')].filter((c) => c.getBoundingClientRect().width > 0).sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left).map((c) => c.dataset.cell) } },
     // A feed's scroller made to scroll (a tall block planted in it), scrolled, and the keyboard put in it.
     plant: () => { const w = cell('rxfreq'); const sc = [...w.querySelectorAll('*')].find((e) => /auto|scroll/.test(getComputedStyle(e).overflowY) && e.clientHeight > 40); if (!sc) return null
@@ -187,10 +185,12 @@ const reds = []
 const red = (s) => { reds.push(s); console.log('RED ' + s) }
 let drew = 0
 
-/** (a): the closed card takes no width and the two feeds and one gap fill the canvas. Returns whether it held. */
-function closedHolds(w) {
-  return w.card <= 0.5 && w.ba != null && w.rx != null && near(w.ba + w.rx + w.gap, w.canvas, 2)
+/** (a): the card's column at its saved share between the feeds, and the card as tall as its column. */
+function holds(w) {
+  const share = (w.canvas - 2 * w.gap) * (2 / 8)
+  return !w.closed && w.order.join(',') === 'bandActivity,recall,rxfreq' && near(w.card, share, 2) && w.cardH > 0 && near(w.cardH, w.cellH, 2)
 }
+const said = (w) => `${w.order.join(' | ')}, card ${r1(w.card)} px of its share ${r1((w.canvas - 2 * w.gap) * (2 / 8))}, ${r1(w.cardH)} tall in ${r1(w.cellH)}`
 
 async function ftChecks(size) {
   const p = await openPage(size, 'operate', 'ft')
@@ -200,32 +200,31 @@ async function ftChecks(size) {
     const tag = `${size.name} (${css(size)}) FT`
     const lib0 = await p.evaluate('window.__cc.library()')
     const chrome0 = await p.evaluate('window.__cc.chrome()')
-    const closed = await p.evaluate('window.__cc.widths()')
-    console.log(`${tag}: no station — card ${r1(closed.card)} px${closed.closed ? ' (closed)' : ''}, Band Activity ${r1(closed.ba)} + Rx Frequency ${r1(closed.rx)} + gap ${closed.gap} of ${r1(closed.canvas)}`)
-    if (!closedHolds(closed)) red(`${tag}: with no station the card's cell is ${r1(closed.card)} px wide and the feeds fill ${r1((closed.ba ?? 0) + (closed.rx ?? 0) + closed.gap)} of ${r1(closed.canvas)} px`)
+    const empty = await p.evaluate('window.__cc.widths()')
+    console.log(`${tag}: no station — ${said(empty)}`)
+    if (!holds(empty)) red(`${tag}: with no station the card does not keep its column (${said(empty)})`)
     const planted = await p.evaluate('window.__cc.plant()')
     if (!planted) red(`${tag}: no scroller in Rx Frequency to hold the scroll check on`)
     await select(p, 'K1ABC')
     await sleep(400)
     await frames(p)
     const open = await p.evaluate('window.__cc.widths()')
-    const share = (open.canvas - 2 * open.gap) * (2 / 8)
-    console.log(`${tag}: K1ABC selected — order ${open.order.join(' | ')}, card ${r1(open.card)} px (its share ${r1(share)})`)
-    if (open.closed || open.order.join(',') !== 'bandActivity,recall,rxfreq') red(`${tag}: with a station the card is not back between the feeds (${open.order.join(' | ')})`)
-    if (!near(open.card, share, 2)) red(`${tag}: the card came back ${r1(open.card)} px wide, not its saved share ${r1(share)}`)
+    console.log(`${tag}: K1ABC selected — ${said(open)}`)
+    if (!holds(open)) red(`${tag}: with a station the card is not in its column (${said(open)})`)
+    if (!near(open.ba, empty.ba) || !near(open.rx, empty.rx)) red(`${tag}: a station moved the feeds: ${r1(empty.ba)} and ${r1(empty.rx)} px wide, then ${r1(open.ba)} and ${r1(open.rx)}`)
     const chrome1 = await p.evaluate('window.__cc.chrome()')
     if (planted) {
       const s = await p.evaluate(`window.__cc.scroll(${JSON.stringify(planted.id)})`)
-      if (s.top !== planted.top || !s.focused) red(`${tag}: the card's return moved Rx Frequency's scroll (${planted.top} → ${s.top}) or took the keyboard (${s.focused ? 'kept' : 'lost'})`)
+      if (s.top !== planted.top || !s.focused) red(`${tag}: a station moved Rx Frequency's scroll (${planted.top} → ${s.top}) or took the keyboard (${s.focused ? 'kept' : 'lost'})`)
     }
     await select(p, null)
     await sleep(300)
     await frames(p)
     const again = await p.evaluate('window.__cc.widths()')
-    if (!closedHolds(again)) red(`${tag}: cleared, the card's cell is ${r1(again.card)} px wide and does not give its room back`)
+    if (!holds(again)) red(`${tag}: cleared, the card does not keep its column (${said(again)})`)
     if (planted) {
       const s = await p.evaluate(`window.__cc.scroll(${JSON.stringify(planted.id)})`)
-      if (s.top !== planted.top || !s.focused) red(`${tag}: the card's close moved Rx Frequency's scroll (${planted.top} → ${s.top}) or took the keyboard (${s.focused ? 'kept' : 'lost'})`)
+      if (s.top !== planted.top || !s.focused) red(`${tag}: clearing the station moved Rx Frequency's scroll (${planted.top} → ${s.top}) or took the keyboard (${s.focused ? 'kept' : 'lost'})`)
     }
     const chrome2 = await p.evaluate('window.__cc.chrome()')
     for (const [when, c] of [['with a station', chrome1], ['cleared', chrome2]]) {
@@ -233,48 +232,31 @@ async function ftChecks(size) {
       if (!c.top) red(`${tag}: Stop TX is not topmost ${when}`)
     }
     if (!chrome0.top) red(`${tag}: Stop TX is not topmost with no station`)
-    if ((await p.evaluate('window.__cc.library()')) !== lib0) red(`${tag}: the stored library changed through a close and a return`)
-    await liveChecks(p, tag, lib0)
+    if ((await p.evaluate('window.__cc.library()')) !== lib0) red(`${tag}: the stored library changed as a station came and went`)
+    await liveChecks(p, tag)
     await editChecks(p, tag, 'ft', chrome0)
   } finally {
     await p.close()
   }
 }
 
-/** (e), on a page with no station: no live gesture on a closed-up canvas; with a station, a live handle is offered. */
-async function liveChecks(p, tag, lib0) {
-  const hover = async () => {
+/** (e): the canvas takes its live gestures with no station and with one, for the board on screen is the board saved. */
+async function liveChecks(p, tag) {
+  for (const station of [null, 'K1ABC']) {
+    await select(p, station)
+    await sleep(400)
     const at = await p.evaluate('window.__cc.baMid()')
-    if (!at) return null
+    if (!at) return red(`${tag} live: Band Activity is not drawn`)
     // From outside the canvas, so the pointer ENTERS the panel (a panel is made hot as the pointer comes over it).
     await p.mouse('mouseMoved', [2, 2])
     await sleep(60)
     await p.mouse('mouseMoved', at)
     await sleep(250)
     await frames(p)
-    return p.evaluate('window.__cc.live()')
+    const live = await p.evaluate('window.__cc.live()')
+    console.log(`${tag} live, ${station ?? 'no station'}: canvas ${live.on ? 'takes' : 'takes no'} live gestures, Band Activity's right handle ${live.right ? 'offered' : 'NOT offered'}`)
+    if (!live.on || !live.right) red(`${tag} live, ${station ?? 'no station'}: no live handle on Band Activity`)
   }
-  const closed = await hover()
-  if (!closed) return red(`${tag} live: Band Activity is not drawn`)
-  console.log(`${tag} live, no station: canvas ${closed.on ? 'takes' : 'takes no'} live gestures, ${closed.handles} handle(s)`)
-  if (closed.on) red(`${tag} live: with the card closed up the canvas still takes live gestures (a carried panel has a place)`)
-  if (closed.handles > 0) red(`${tag} live: with the card closed up ${closed.handles} live handle(s) are offered on Band Activity`)
-  if (closed.right) {
-    // The reporter's drag: Band Activity's right edge, a few units to the right, with the real mouse.
-    const from = [closed.right.x + closed.right.w / 2, closed.right.y + closed.right.h / 2]
-    await p.mouse('mouseMoved', from)
-    await p.mouse('mousePressed', from, 1)
-    for (let i = 1; i <= 8; i++) { await p.mouse('mouseMoved', [from[0] + i * 15, from[1]], 1); await sleep(30) }
-    await p.mouse('mouseReleased', [from[0] + 120, from[1]], 0)
-    await sleep(500)
-    if ((await p.evaluate('window.__cc.library()')) !== lib0) red(`${tag} live: a drag of Band Activity's right edge with the card closed up changed the stored board`)
-  }
-  // The control: a station draws the card, and the same pointer finds the handle.
-  await select(p, 'K1ABC')
-  await sleep(400)
-  const open = await hover()
-  console.log(`${tag} live, K1ABC selected: canvas ${open?.on ? 'takes' : 'takes no'} live gestures, Band Activity's right handle ${open?.right ? 'offered' : 'NOT offered'}`)
-  if (!open?.on || !open.right) red(`${tag} live: with the card drawn no live handle was found on Band Activity — check (e) cannot fail`)
   await p.mouse('mouseMoved', [2, 2])
   await select(p, null)
   await sleep(300)
@@ -399,7 +381,8 @@ async function phoneChecks(size) {
     const tag = `${size.name} (${css(size)}) Phone`
     const chrome0 = await p.evaluate('window.__cc.chrome()')
     const w = await p.evaluate('window.__cc.widths()')
-    console.log(`${tag}: no call — card ${r1(w.card)} px${w.closed ? ' (closed)' : ''}`)
+    console.log(`${tag}: no call — card ${r1(w.card)} px wide, ${r1(w.cardH)} tall`)
+    if (!(w.cardH > 40)) red(`${tag}: with no call the card is ${r1(w.cardH)} px tall`)
     if (!chrome0.top) red(`${tag}: Stop TX is not topmost`)
     await editChecks(p, tag, 'phone', chrome0)
   } finally {
@@ -416,15 +399,15 @@ for (const size of [BELOW_FLOOR, ...SIZES]) {
   await popChecks(size, true)
 }
 
-// THE CONTROL: the closed cell forced back into the layout must be caught by (a).
+// THE CONTROL: the empty card's cell taken out of the layout must be caught by (a).
 let caught = false
 {
-  const p = await openPage(FHD, 'operate', 'ft', '.board-cell[data-closed]{display:flex!important}')
+  const p = await openPage(FHD, 'operate', 'ft', '.board-cell:has(.recall-idle){display:none!important}')
   try {
     if (p.ok) {
       const w = await p.evaluate('window.__cc.widths()')
-      caught = !closedHolds(w)
-      console.log(`CONTROL — the closed cell forced into the layout: ${caught ? `caught (card ${r1(w.card)} px)` : 'NOT caught'}`)
+      caught = !holds(w)
+      console.log(`CONTROL — the empty card's cell taken out of the layout: ${caught ? 'caught' : 'NOT caught'}`)
     } else console.log('CONTROL — the board never drew')
   } finally {
     await p.close()
@@ -446,6 +429,6 @@ await browser.close?.()
 await server.close()
 await rm(cacheDir, { recursive: true, force: true }).catch(() => {})
 if (!drew) { console.log('cardcell: ERROR no board drew'); process.exit(2) }
-if (!caught) red('CONTROL: the closed cell forced into the layout was not caught — check (a) cannot fail')
+if (!caught) red('CONTROL: the empty card’s cell taken out of the layout was not caught — check (a) cannot fail')
 console.log(reds.length ? `cardcell: FAIL — ${reds.length} red` : `cardcell: PASS — ${drew} screens, the control caught, in ${Math.round((Date.now() - t0) / 1000)} s`)
 process.exit(reds.length ? 1 : 0)

@@ -24,13 +24,15 @@
 // the boxes never reach the settings seam; until then, and in the tests, `NO_STATION` answers "off".
 import { gridToLatLon, bearingDeg, haversineKm } from '../grid'
 import { fmtDistanceKm, type Units } from '../units'
-import { t } from '../i18n'
+import { documentLang, getLocale, t } from '../i18n'
 import { refreshFeed, refreshKeyedFeed, useFeed, type Feed, type KeyedFeed } from './connectFeeds'
 import { useSyncExternalStore } from 'react'
 import { getDxccEntities } from '../api'
 import type { DxccEntityOption, Settings } from '../types'
 import { utcClock } from './zoneTime'
 import { drivesAnotherStation } from './durableStore'
+import { FIELD_PLACES } from './fieldPlaces'
+import { placeName } from './otaStates'
 
 /** The bands the network has figures for, in wavelength order. */
 export const OSN_BANDS = ['160m', '80m', '60m', '40m', '30m', '20m', '17m', '15m', '12m', '10m', '6m'] as const
@@ -301,24 +303,39 @@ export function chanceWords(p: number): string {
   return pct <= 0 ? t('osn.reach.under1') : pct >= 100 ? '99%+' : `${pct}%`
 }
 
-/** The fields that hold the ten DX regions' anchor points (propagation `PATH_REGIONS`), by region name. */
-export const REGION_OF_FIELD: Readonly<Record<string, () => string>> = {
-  JO: () => t('pathDay.region.eu'),
-  PM: () => t('pathDay.region.ja'),
-  QF: () => t('pathDay.region.vk'),
-  RH: () => t('pathDay.region.pacific'),
-  GG: () => t('pathDay.region.sa'),
-  KI: () => t('pathDay.region.af'),
-  FK: () => t('pathDay.region.carib'),
-  LL: () => t('pathDay.region.me'),
-  ML: () => t('pathDay.region.sas'),
-  GC: () => t('pathDay.region.polar'),
+/** The platform's namer of countries in the language on screen; null where the web view has none. */
+let namer: { locale: string; short: Intl.DisplayNames; long: Intl.DisplayNames } | null = null
+/** A country's name in the language on screen, or its code where the web view cannot name it. The short name ("US",
+ *  "Hong Kong"), but the United Kingdom's long one: in Spanish its short one is "RU". */
+function countryName(code: string): string {
+  const locale = getLocale()
+  try {
+    if (namer?.locale !== locale) {
+      const of = (style: 'short' | 'long') => new Intl.DisplayNames([documentLang(locale)], { type: 'region', style, fallback: 'code' })
+      namer = { locale, short: of('short'), long: of('long') }
+    }
+    return namer[code === 'GB' ? 'long' : 'short'].of(code) ?? code
+  } catch {
+    return code
+  }
 }
 
-/** An area as it is named: its field code always, a region's name with it for the ten. */
+/** Where a field is, in words: the countries most of its stations are in (features/fieldPlaces), with their states or
+ *  call areas where a country fills several fields. Empty for one that is only sea. */
+export function areaWords(field: string): string {
+  const name = (place: string): string => {
+    if (place.startsWith('US-')) return placeName(place)
+    const [country, parts] = place.split(':')
+    const words = /^[A-Z]{2}$/.test(country) ? countryName(country) : country
+    return parts ? `${words}: ${parts}` : words
+  }
+  return FIELD_PLACES[field]?.split('|').map(name).join(', ') ?? ''
+}
+
+/** An area as it is named everywhere: where it is, and its field code always. */
 export function areaLabel(field: string): string {
-  const region = REGION_OF_FIELD[field]?.()
-  return region ? `${region} (${field})` : field
+  const words = areaWords(field)
+  return words ? `${words} (${field})` : field
 }
 
 /** The bearing and distance from the grid to the middle of a field, or null without a grid. */
@@ -333,7 +350,7 @@ export function areaPath(myGrid: string, field: string, units: Units): string | 
 
 /** A notice as its sentence. */
 export function noticeWords(n: OsnNotice): string {
-  const areas = n.areas.map(areaLabel).join(', ')
+  const areas = n.areas.map(areaLabel).join('; ')
   const { band, pct } = n
   if (n.kind === 'opening') return pct == null ? t('osn.notice.openingMany', { band, areas }) : t('osn.notice.opening', { band, areas, pct })
   return pct == null ? t('osn.notice.closingMany', { band, areas }) : t('osn.notice.closing', { band, areas, pct })

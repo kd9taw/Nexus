@@ -25,6 +25,7 @@ import {
   paletteFor,
   removeInBoardEdit,
   revertBoardEdits,
+  setBoardEditHost,
   setBoardPalette,
   setLayoutLocked,
   undoBoardEdit,
@@ -32,6 +33,7 @@ import {
   useBoardEditSession,
   type BoardEditSession,
 } from './boardEditSession'
+import { boardEditContext } from './boardActions'
 import { resetBoards } from './ownBoard.testkit'
 import { watchBoardDrag } from '../features/boards/BoardDrag'
 import { useBoardEdit, useLiveGestures, type BoardEditApi, type BoardEditAt, type PanelGestures } from '../features/boards/boardEditMode'
@@ -499,6 +501,40 @@ describe('adding from the palette, and a panel’s options', () => {
     act(() => setLock('air'))
     act(() => api!.setOption(id, 'textScale', 1))
     expect(library()).toBe(before)
+  })
+})
+
+describe('the callsign card’s switch, "Close up when nobody is picked"', () => {
+  const shut = (b: Board) => Object.entries(b.settings ?? {}).flatMap(([k, s]) => ('closeUp' in s ? [[k, s.closeUp]] : [])).sort()
+
+  it('is off, on the card’s ⚙, and set once for every width: where the card is one line it is the same card', () => {
+    act(() => showBoard('ft', 'factory:ft-eme'))
+    render(<Screen />)
+    enter()
+    expect([...new Set(boardItems(current).filter((i) => i.widget === 'recall').map((i) => i.key))].sort()).toEqual(['recall', 'recallLine'])
+    expect(api!.optionsOf('recall')).toEqual([expect.objectContaining({ key: 'closeUp', value: false, label: 'Close up when nobody is picked' })])
+    act(() => api!.setOption('recall', 'closeUp', true))
+    expect(shut(own()[0])).toEqual([['recall', true], ['recallLine', true]])
+    expect(['recall', 'recallLine'].map((k) => api!.optionsOf(k)[0].value)).toEqual([true, true])
+    // Off again from the one line, and it is as if it had never been on; Undo puts both back.
+    act(() => api!.setOption('recallLine', 'closeUp', false))
+    expect(shut(own()[0])).toEqual([])
+    act(() => undoBoardEdit())
+    expect(shut(own()[0])).toEqual([['recall', true], ['recallLine', true]])
+  })
+
+  it('is on FT’s card alone: on Phone, whose card does not close, it is not offered', () => {
+    const phone = factoryBoards('phone')[0]
+    const res = addWidget(phone, 'recall', boardEditContext('phone'), 'canvas')
+    if (!res.ok) throw new Error(res.reason)
+    let there: BoardEditApi | null = null
+    const Phone = () => ((there = useBoardEdit('phone')), null)
+    render(<Phone />)
+    act(() => setBoardEditHost({ place: 'phone', home: 'phone', current: { ...res.board, id: 'mine' }, from: 'Phone' }))
+    act(() => void enterBoardEdit('phone'))
+    expect(there, 'the control is vacuous: Phone is not being edited').not.toBeNull()
+    expect(boardItems(res.board).some((i) => i.key === 'recall')).toBe(true)
+    expect(there!.optionsOf('recall')).toEqual([])
   })
 })
 

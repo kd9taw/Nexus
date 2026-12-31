@@ -198,7 +198,7 @@ export function StationList({
       list = list.filter((s) => {
         const tags = needAll(s.call, needByCall.get(s.call.toUpperCase()) ?? null)
         return (
-          (tags.length > 0 && !confirmOnlyOnWorkedBand(tags, s.workedBand)) ||
+          (tags.length > 0 && !confirmOnlyOnWorkedBand(tags, s.workedBand || s.workedBandEarlier)) ||
           watchOf({ call: s.call, entity: s.country, grid: s.grid }) != null
         )
       })

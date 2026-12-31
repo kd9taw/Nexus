@@ -41,6 +41,12 @@ mod aprs_iss_doppler;
 /// `get_arrival_outlook`: NOAA's watch, forecast days, model run and L1 wind, each kept and
 /// backed off on its own.
 mod arrival_outlook;
+/// A window that asks before it closes: the Logbook's own, holding something typed and not saved.
+mod ask_before_close;
+/// A radio window's changes for the station's main `settings.json`, handed to its writer's thread.
+mod base_file;
+#[cfg(test)]
+mod base_file_tests;
 /// Test builds only (the `bench-road-switch` feature): the switch on a computer driving a station
 /// that blocks its command link or its Stop road, one at a time, so each road can be tried alone.
 #[cfg(feature = "bench-road-switch")]
@@ -113,6 +119,10 @@ mod lan_client;
 /// caller holds (SPEC-2 v2 §3).
 mod log_by_id;
 mod log_copy;
+mod speech;
+
+/// The question at the start when the folder the log is kept in, or the log in it, is gone.
+mod log_folder;
 /// The log's folds and lookups — needs, awards, Journey, statistics, hunted parks, a station's
 /// last grid, upload health — read from the logbook store off the Engine lock (SPEC-2 v3 C14).
 mod log_folds;
@@ -124,6 +134,8 @@ mod log_history;
 mod log_queries;
 /// The Logbook's clean-up tools: duplicates and their merge, bulk edit, and the check's fixes.
 mod log_tools;
+#[cfg(test)]
+mod lotw_no_call_tests;
 /// The Mail screen's commands: the Winlink mailbox, its internet session and its password's
 /// keychain entry.
 mod mail;
@@ -131,6 +143,8 @@ mod mail;
 mod one_copy;
 /// The Open Spotting Network trial's worker: score requests and outcome uploads, off by default.
 mod osn;
+/// The station report card, asked for by the operator's press alone: its HTTP and its commands.
+mod osn_card;
 /// The Open Spotting Network's band figures: the thread that asks for them, and what the screens read.
 mod osn_figures;
 /// Parsec presence mode's watcher thread: stop latched transmissions when the operator's Parsec
@@ -141,8 +155,9 @@ mod parsec_presence;
 mod path_grades;
 /// `get_path_outlook`'s kept predictions: six hours per day, grids, engine, power and SSN.
 mod path_outlook;
-/// The region strips' sweep: ten DX regions' path over the day, kept in memory and on disk.
+/// The region strips' sweep: the DX regions' path over the day, kept in memory and on disk.
 mod path_regions;
+mod plug_message;
 mod pouncer;
 /// The licence-class band edges the scopes draw, read from the transmit gate's own table. Display
 /// only: the gate stays `privileges::tx_allowed`.
@@ -154,6 +169,8 @@ mod profile_sync;
 /// The quit when the logbook still has changes on their way to disk: the window is held while
 /// they are saved, with the radio stopped FIRST — see the module header for the order.
 mod quit;
+#[cfg(test)]
+mod receive_only_sat_tests;
 mod remote_monitor;
 mod remote_service;
 /// The Stations on this network window: the Connect to my station… window, on the PC an operator
@@ -162,8 +179,12 @@ mod remote_window;
 /// What draws the window on Linux, for the diagnostic log.
 #[cfg(target_os = "linux")]
 mod render_log;
+mod rotor_press;
 #[cfg(test)]
 mod sat_fix_tests;
+/// A Settings save from the window and a message waiting to be sent.
+#[cfg(test)]
+mod save_keeps_over_tests;
 /// "Spot me": the operator's own activation to pota.app and the DX cluster, for the desktop and
 /// the Remote page alike.
 mod self_spot;
@@ -174,6 +195,9 @@ mod shack_files;
 /// and a build without it has none of it.
 #[cfg(test)]
 mod shipped_without_the_road_switch;
+/// A click on a skimmer's spot goes by the mode word on the wire, to where that screen hears it.
+#[cfg(all(test, feature = "radio"))]
+mod skimmed_spot_tests;
 /// `get_solar_regions`: NOAA's numbered active regions for the sun disc, held only while current.
 mod solar_regions;
 /// `spectrum_backend_note`: which backend draws a window's waterfall, and why, to the diagnostic log.
@@ -182,6 +206,8 @@ mod spectrum_note;
 /// two files, and when they drifted every gallery preview silently went blank.
 #[cfg(test)]
 mod sstv_scope_test;
+#[cfg(test)]
+mod stop_tx_press;
 /// ⛔ While a stream watches the station's screen, every credential command is refused, from any
 /// window: the one choke point is the app's handler (`app_commands`).
 mod stream_credentials;
@@ -732,9 +758,15 @@ mod whole_log_reader_tests {
 /// TTL cache for the OVATION aurora oval (distinct payload type from PropCache, so
 /// a distinct TypeId for `.manage()`).
 type AuroraCache = Arc<Mutex<Option<(std::time::Instant, propagation::live::aurora::AuroraOval)>>>;
-/// TTL cache for the KC2G ionosonde MUF map. Distinct payload type → distinct
-/// TypeId for `.manage()`.
-type Kc2gCache = Arc<Mutex<Option<(std::time::Instant, Vec<propagation::MufStation>)>>>;
+/// What Nexus holds of the KC2G ionosonde MUF map ([`kc2g_kept`]).
+type Kc2gCache = Arc<Mutex<Kc2gHeld>>;
+#[derive(Default)]
+struct Kc2gHeld {
+    /// When KC2G was last asked (unix seconds), and how long to wait from then.
+    asked: Option<(i64, i64)>,
+    /// The last good set, and when it was fetched.
+    set: Option<(i64, Vec<propagation::MufStation>)>,
+}
 type ProtonCache = Arc<Mutex<Option<(std::time::Instant, propagation::live::protons::ProtonFlux)>>>;
 /// TTL cache for the NOAA planetary-K outlook (the three-day forecast).
 type KpForecastCache = Arc<Mutex<Option<(std::time::Instant, propagation::KpForecast)>>>;
@@ -977,6 +1009,9 @@ static WSPR_FEED: Mutex<(u64, String)> = Mutex::new((0, String::new()));
 
 /// One-shot latch for the near-region opening MQTT daemon thread (Phase 2).
 static PSKR_REGION_STARTED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+/// The near-region feed's MQTT session is up. It has no Now-Bar pill; the opening detector asks.
+static PSKR_REGION_CONNECTED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
 /// Keep a near-region spot only if an end is within this many km of the operator.
@@ -1345,6 +1380,13 @@ fn share_relay(source: cluster_share::Source, spot: &tempo_net::cluster::Cluster
     }
 }
 
+/// [`share_relay`] for a spot a node was asked for after the login, made `age` ago.
+fn share_relay_past(spot: &tempo_net::cluster::ClusterSpot, age: std::time::Duration) {
+    if let Some(share) = CLUSTER_SHARE.get() {
+        share.relay_past(spot, age);
+    }
+}
+
 /// While this window follows another's cluster logins: whether the relay is up, and what the
 /// other window is logged into. `None` when this window holds its own logins (or has none).
 fn cluster_following() -> Option<(bool, cluster_share::HolderStatus)> {
@@ -1396,6 +1438,10 @@ impl cluster_share::Hooks for DesktopShare {
             cluster_share::Source::Rbn => take_rbn_spot(&self.spots, &self.health, spot),
             cluster_share::Source::Node => take_node_spot(&self.spots, &self.health, spot),
         }
+    }
+
+    fn take_past(&self, spot: &tempo_net::cluster::ClusterSpot, age: std::time::Duration) {
+        take_past_spot(&self.spots, spot, age);
     }
 
     fn next_post(&self) -> Option<String> {
@@ -2078,6 +2124,31 @@ fn take_node_spot(buf: &SharedSpots, hp: &SharedHealth, sp: &tempo_net::cluster:
     }
 }
 
+/// Take one spot a node was asked for after the login, made `age` ago
+/// ([`tempo_net::cluster::recent`]): into the same buffer as the live ones, at its own age. It is
+/// not news, so it goes to the lists only: no Pounce, and no health stamp, which say that live
+/// spots are coming in.
+fn take_past_spot(
+    buf: &SharedSpots,
+    sp: &tempo_net::cluster::ClusterSpot,
+    age: std::time::Duration,
+) {
+    // UNASSISTED mode: drop at the door — see `take_rbn_spot`.
+    if unassisted() || age > SPOTS_WINDOW {
+        return;
+    }
+    if let Ok(mut b) = buf.lock() {
+        note_spot_iota(sp);
+        // Ranked — see `take_rbn_spot`.
+        b.push_past(sp.clone(), age, spotter_evidence_rank);
+    }
+}
+
+/// When each node was last asked for its recent spots ([`tempo_net::cluster::recent`]). The
+/// program's, not a feed's: a feed the node pool stops and starts again must not ask again.
+static RECENT_ASKS: std::sync::Mutex<tempo_net::cluster::recent::RecentAsks> =
+    std::sync::Mutex::new(tempo_net::cluster::recent::RecentAsks::new());
+
 /// Start the thread for ONE human DX-cluster node feed (an SSB/phone source), on the flags of
 /// its `cluster_nodes::Feed` — the registry entry that starts, stops and counts it. `call` is the
 /// login identity. Each parsed spot stamps BOTH the aggregate `cluster_last` AND
@@ -2102,7 +2173,7 @@ fn start_human_cluster_feed(
     let call = call.to_string();
     std::thread::spawn(move || {
         let mut log = tempo_net::cluster::LogFilter::default();
-        tempo_net::cluster::run(
+        tempo_net::cluster::run_catching_up(
             &host,
             &call,
             |sp| {
@@ -2119,6 +2190,21 @@ fn start_human_cluster_feed(
                 }
                 cluster_nodes::on_outcome(&buf, &hp, &host, outcome);
             },
+            Some(tempo_net::cluster::recent::CatchUp {
+                asks: &RECENT_ASKS,
+                wanted: &|| cluster_wanted() && !unassisted(),
+                on_past: &mut |sp, age| {
+                    share_relay_past(sp, age);
+                    take_past_spot(&buf, sp, age);
+                },
+                on_silent: &mut || {
+                    conn_log(
+                        "DX Cluster",
+                        "info",
+                        format!("{host} gave no recent spots; new ones appear as they come in"),
+                    );
+                },
+            }),
         );
     });
 }
@@ -2560,8 +2646,6 @@ fn start_pskr_region_feed(region_paths: &SharedRegionPaths, mycall: &str, mygrid
         let topics = propagation::pskr_region_topics(&grid, REGION_RADIUS_KM);
         let topic_refs: Vec<&str> = topics.iter().map(|s| s.as_str()).collect();
         let base_w = propagation::OpeningConfig::default().base_w;
-        // No Now-Bar pill for the region feed — session state isn't surfaced.
-        let connected = std::sync::atomic::AtomicBool::new(false);
         // Each nearby cell is asked for on the sender side and the receiver side, so a report
         // with both ends near the operator matches two filters and arrives twice.
         let mut seen = propagation::PskrSeenReports::new();
@@ -2599,7 +2683,7 @@ fn start_pskr_region_feed(region_paths: &SharedRegionPaths, mycall: &str, mygrid
             },
             |refused, asked| pskr_log_refused("region", refused, asked, &mut refusal_logged),
             &PSKR_STOP,
-            &connected,
+            &PSKR_REGION_CONNECTED,
         );
     });
 }
@@ -2698,9 +2782,9 @@ fn get_feed_health(health: State<'_, SharedHealth>) -> FeedHealth {
     read_feed_health(&health)
 }
 
-/// Each human DX-cluster node's standing, for Settings ▸ Services ▸ Integrations & Feeds (Spot
-/// Sources): the nodes built into this release and the operator's own, whether each is running
-/// and logged in, and why one is failing or skipped. Desktop only — the Remote page renders no
+/// Each human DX-cluster node's standing, for Settings ▸ Spots and alerts: the nodes
+/// built into this release and the operator's own, whether each is running and logged in, and why
+/// one is failing or skipped. Desktop only — the Remote page renders no
 /// Spot Sources section, and no Remote collection reads this.
 #[tauri::command]
 fn get_cluster_nodes() -> cluster_nodes::NodesView {
@@ -2761,6 +2845,42 @@ fn read_feed_health(health: &SharedHealth) -> FeedHealth {
         phone_cluster_host: phone_label,
         phone_spots_seen: health.phone_spots_seen.load(Relaxed),
         cluster_via_other_window: false,
+    }
+}
+
+/// The feeds of other stations' reports that are connected now, for the opening detector. A window
+/// that follows another window's cluster logins has theirs, while the relay is up.
+fn opening_feeds(health: &SharedHealth) -> propagation::Feeds {
+    use std::sync::atomic::Ordering::Relaxed;
+    let (rbn, nodes) = match cluster_following() {
+        Some((relay_up, holder)) => (
+            relay_up && holder.rbn_connected,
+            relay_up && holder.nodes_connected,
+        ),
+        None => (
+            health.cluster_connected.load(Relaxed),
+            cluster_nodes::feeds().any_connected(),
+        ),
+    };
+    propagation::Feeds {
+        region: PSKR_REGION_CONNECTED.load(Relaxed),
+        rbn,
+        nodes,
+    }
+}
+
+/// What the radio shows of its hearing, for the opening detector.
+fn opening_receiver(
+    radio: &tempo_app::dto::RadioStatus,
+    id: u32,
+    decoded: bool,
+) -> propagation::Receiver {
+    propagation::Receiver {
+        radio: id,
+        level: radio.rx_level,
+        cat_ok: radio.cat_ok,
+        decoded,
+        transmitting: radio.transmitting,
     }
 }
 
@@ -3151,7 +3271,7 @@ fn sanitize_profile(s: &str) -> Option<String> {
 /// declined on 2026-09-07. The reasons, so the next reader does not add it on the strength of
 /// that reply:
 ///
-/// * The extra-detail tier already has a switch — Settings ▸ Services ▸ Integrations & Feeds ▸
+/// * The extra-detail tier already has a switch — Settings ▸ Spots and alerts ▸
 ///   "Extra detail in the diagnostic log" — and it applies LIVE, with no restart. Whatever is
 ///   being chased is usually happening right now, so a flag that only takes effect on the next
 ///   launch is the worse instrument, not the better one.
@@ -3215,12 +3335,11 @@ fn config_dir() -> PathBuf {
 /// The config-dir profile name that a radio drives, keyed on its STABLE `RadioProfile::id`
 /// (`"r0"`, `"r1"`, …) so renaming a radio never orphans its window's config/journals.
 ///
-/// KNOWN LIMITATION (pre-existing; recorded during the 2026-08 Doppler-consent audit, out of
-/// its scope): the roster one level up REUSES freed ids — `Settings::add_radio_profile`
-/// allocates `max+1`, so removing the highest-id radio and adding another hands the newcomer
-/// the departed radio's id, and with it this `tempo-r<id>/` config dir: settings, window
-/// geometry and journals included. The engine-side uplink consent prunes on remove for exactly
-/// this reason; the per-radio config dirs do not. Also noted in CHANGELOG ▸ Known limitations.
+/// The roster one level up REUSES freed ids (`Settings::add_radio_profile` allocates `max+1`), and
+/// with the departed radio's id a newcomer would get this `tempo-r<id>/` dir: settings, window
+/// geometry and journals included. So the shell gives the ids: [`claim_radio_id`] passes over one
+/// whose dir exists, and a radio that goes leaves its dir ([`keep_radio_numbers_taken`]). A profile
+/// named by hand numbers by `max+1`: its radios have no such dirs.
 fn radio_profile_key(radio_id: u32) -> String {
     format!("r{radio_id}")
 }
@@ -3355,7 +3474,7 @@ fn radio_config_for(
 /// time it is asked ([`claim_wsjtx_id`]) and the same for the rest of the run.
 ///
 /// From base, not this window's roster: every window reads the one roster the picker lists, where
-/// each rename lands ([`persist_radio_identity_to_base`]), so two windows cannot both take a name
+/// each rename lands ([`persist_radio_name_to_base`]), so two windows cannot both take a name
 /// that one of them only holds in an older copy. Two windows under one id are one station to
 /// GridTracker, and its Reply then goes to whichever spoke last: a transmission on the wrong rig.
 ///
@@ -3389,7 +3508,7 @@ fn wsjtx_sender_id() -> String {
 /// record counts while its window is open, which its held profile lock says ([`profile_open`]),
 /// so no record outlives a window that crashed, and none needs removing on quit; a record whose
 /// window is gone is removed here. The read of base, the check and the record happen under base's
-/// cross-process rewrite lock (`SettingsWriter::rewrite`, the one every rename's mirror takes), so
+/// cross-process rewrite lock (`SettingsWriter::rewrite`; every rename's mirror takes it too), so
 /// two windows opening at once cannot both take one name. When the lock or the record fails, the
 /// id is `r<id>`, which no other window can send under (a name shaped like a radio key is refused).
 fn claim_wsjtx_id(base_dir: &Path, profile: Option<&str>, bound: Option<u32>) -> String {
@@ -3898,25 +4017,20 @@ fn choose_radio(app: tauri::AppHandle, radio_id: u32) -> Result<(), String> {
 /// one a fresh, profile-less launch reads to decide whether to show the radio picker. The picker
 /// blocks the base window's Settings, so a per-radio window is the ONLY place the operator can
 /// reach the toggle; without mirroring it here, the base config keeps the flag ON forever and the
-/// picker can never be turned off (the trap). Best-effort; a failure just leaves the old value.
+/// picker can never be turned off (the trap). A failure leaves the old value and is said on screen
+/// ([`base_file::send`]).
 ///
 /// Through the base file's writer, like every settings write: in the base window itself (the
-/// picker's "use one radio") the base file IS this window's `settings.json`, so the change it
-/// reads back must include anything still queued, and its write must not share the temporary file
-/// with the writer's thread.
+/// picker's "use one radio") the base file IS this window's `settings.json`, and the two must not
+/// share its temporary file.
+///
+/// ⛔ Like every mirror below, called holding the Engine lock, and never a wait: the file's own
+/// thread makes the change.
 fn persist_simultaneous_to_base(enabled: bool) {
-    mirror_simultaneous(&config_dir_for(None).join("settings.json"), enabled);
-}
-
-/// [`persist_simultaneous_to_base`] for the base config at `base`.
-fn mirror_simultaneous(base: &Path, enabled: bool) {
-    let _ = SettingsWriter::of(base).rewrite(|s| {
-        if s.simultaneous_radios == enabled {
-            return false;
-        }
-        s.simultaneous_radios = enabled;
-        true
-    });
+    base_file::send(
+        &config_dir_for(None).join("settings.json"),
+        base_file::Part::Simultaneous(enabled),
+    );
 }
 
 /// Mirror the ROSTER IDENTITY (which radios exist) into the BASE profile's settings.json.
@@ -3933,83 +4047,130 @@ fn mirror_simultaneous(base: &Path, enabled: bool) {
 /// Deliberately mirrors only radios base does not already have, and only their identity + config as
 /// created — a radio's per-window CAT/audio edits are NOT pushed back, because each window owns its
 /// own radio's live config and base's copy may legitimately differ. A rename or an enable/disable
-/// mirrors that one radio's identity ([`persist_radio_identity_to_base`]). `radio_pegged`/`active_radio` are
-/// per-window and never touched. Best-effort; a failure just leaves base as it was.
-fn persist_roster_to_base(radios: &[tempo_app::settings::RadioProfile]) {
+/// mirrors that alone ([`persist_radio_name_to_base`], [`persist_radio_enabled_to_base`]). `radio_pegged`/`active_radio` are
+/// per-window and never touched. A failure leaves base as it was and is said on screen.
+///
+/// ⛔ Only the radio added or removed, never this window's list: a window opened earlier does not
+/// know the radios added or removed in others since. A restored backup is a whole list.
+fn persist_roster_to_base(change: base_file::Part) {
     if bound_radio_id().is_none() {
         return; // the base config itself, or an independent named profile — nothing to mirror
     }
-    if let Err(e) = mirror_roster(&config_dir_for(None).join("settings.json"), radios) {
-        eprintln!("tempo: couldn't mirror the radio roster to the base config: {e}");
+    base_file::send(&config_dir_for(None).join("settings.json"), change);
+}
+
+/// Whether this window is of the station whose radios have the `tempo-r<id>` folders: Nexus as one
+/// radio (the base window) or a radio's own window. A profile named by hand is a station of its own.
+fn of_the_radio_windows() -> bool {
+    active_profile().is_none() || bound_radio_id().is_some()
+}
+
+/// An id for a radio this window is about to add, `least` or higher, that no radio has or had. A
+/// window's own list does not say which ids are taken: it does not know the radios added and
+/// removed elsewhere since it opened, and two windows would give two radios one id. So the id is
+/// taken by making the radio's config dir, which one window alone can do, and a busy
+/// `settings.json` holds up nothing. The dir stays when the radio goes
+/// ([`keep_radio_numbers_taken`]): its id is not used again, so no window opens a new radio with
+/// the port and PTT way it still has under that id for the old one.
+///
+/// A profile named by hand keeps `least`: its radios have no windows.
+///
+/// ⚠️ Never holding the Engine lock: it waits for the disk.
+fn claim_radio_id(least: u32) -> Result<u32, String> {
+    if !of_the_radio_windows() {
+        return Ok(least);
+    }
+    tempo_core::logbook::io_fence::off_engine_lock("taking a new radio's id");
+    // The main file has the radios whose window was never opened, so without a dir; a radio
+    // window's own file can still have one an older Nexus removed.
+    let mut listed = ids_radio_windows_list();
+    listed.extend(
+        roster_names(&config_dir_for(None).join("settings.json"))
+            .iter()
+            .map(|(id, _)| *id),
+    );
+    let mut id = listed.into_iter().fold(least, |id, r| id.max(r + 1));
+    let not_made = |e| format!("the new radio's folder was not made ({e})");
+    std::fs::create_dir_all(config_base()).map_err(not_made)?;
+    loop {
+        match std::fs::create_dir(config_dir_for(Some(&radio_profile_key(id)))) {
+            Ok(()) => return Ok(id),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => id += 1,
+            Err(e) => return Err(not_made(e)),
+        }
     }
 }
 
-/// [`persist_roster_to_base`] for the base config at `base`.
-fn mirror_roster(base: &Path, radios: &[tempo_app::settings::RadioProfile]) -> std::io::Result<()> {
-    SettingsWriter::of(base).rewrite(|s| {
-        let added: Vec<_> = radios
-            .iter()
-            .filter(|r| !s.radios.iter().any(|b| b.id == r.id))
-            .cloned()
-            .collect();
-        let removed = s
-            .radios
-            .iter()
-            .any(|b| !radios.iter().any(|r| r.id == b.id));
-        if added.is_empty() && !removed {
-            return false;
+/// The ids in the radio windows' own files, their own and the other radios'.
+fn ids_radio_windows_list() -> Vec<u32> {
+    let folders = std::fs::read_dir(config_base()).into_iter().flatten();
+    let mut ids = Vec::new();
+    for folder in folders.flatten() {
+        let name = folder.file_name();
+        let own = name.to_str().and_then(|n| n.strip_prefix("tempo-r"));
+        if let Some(own) = own.and_then(|id| id.parse::<u32>().ok()) {
+            ids.push(own);
+            let listed = roster_names(&folder.path().join("settings.json"));
+            ids.extend(listed.into_iter().map(|(id, _)| id));
         }
-        s.radios.retain(|b| radios.iter().any(|r| r.id == b.id));
-        s.radios.extend(added);
-        s.ensure_radio_profiles();
-        s.ensure_distinct_radio_ports();
-        s.ensure_routing_targets();
-        true
-    })
+    }
+    ids
 }
 
-/// Mirror ONE radio's identity, its name and whether it is enabled, into the BASE profile's
-/// settings.json, after a rename or an enable/disable of that radio in a radio window. The launch
-/// picker lists base's roster, by name, enabled radios only: without this a radio named in its own
-/// window stayed "Radio 3" in the picker (#558).
+/// Keep `id` taken for good, for [`claim_radio_id`], as its radio goes: the radio's config dir,
+/// below `folders`, made if it never had one.
+fn keep_radio_number_taken(folders: &Path, id: u32) -> std::io::Result<()> {
+    std::fs::create_dir_all(folders.join(profile_dir_name(Some(&radio_profile_key(id)))))
+}
+
+/// [`keep_radio_number_taken`] for the radios `gone` from this window's list, before they go.
+///
+/// ⚠️ Never holding the Engine lock: it waits for the disk.
+fn keep_radio_numbers_taken(gone: impl IntoIterator<Item = u32>) -> Result<(), String> {
+    if !of_the_radio_windows() {
+        return Ok(());
+    }
+    tempo_core::logbook::io_fence::off_engine_lock("keeping a removed radio's id");
+    for id in gone {
+        keep_radio_number_taken(&config_base(), id).map_err(|e| {
+            format!("Nothing was changed: the folder that keeps radio {id}'s number was not made ({e}).")
+        })?;
+    }
+    Ok(())
+}
+
+/// Mirror ONE radio's name into the BASE profile's settings.json, after a rename in a radio window.
+/// The launch picker lists base's roster, by name, enabled radios only: without this a radio named
+/// in its own window stayed "Radio 3" in the picker (#558).
 ///
 /// Only the radio that changed: a window's names for the OTHER radios can be older than base's
 /// (another window renamed one since this window opened), and mirroring them would put an old name
-/// back over a newer one. Best-effort; a failure just leaves base as it was.
-fn persist_radio_identity_to_base(radio: &tempo_app::settings::RadioProfile) {
+/// back over a newer one. Only its name, for the same reason: this window's enabled flag for it can
+/// be as old. A failure leaves base as it was and is said on screen.
+fn persist_radio_name_to_base(radio: &tempo_app::settings::RadioProfile) {
     if bound_radio_id().is_none() {
         return; // the base config itself, or an independent named profile — nothing to mirror
     }
-    if let Err(e) = mirror_radio_identity(&config_dir_for(None).join("settings.json"), radio) {
-        eprintln!("tempo: couldn't mirror the radio's name to the base config: {e}");
-    }
+    base_file::send(
+        &config_dir_for(None).join("settings.json"),
+        base_file::Part::Name(radio.id, radio.name.clone()),
+    );
 }
 
-/// [`persist_radio_identity_to_base`] for the base config at `base`. Base's operating radio stays
-/// enabled, the rule `Engine::set_radio_enabled` keeps in every window. A radio base does not have
-/// is left to [`mirror_roster`].
-fn mirror_radio_identity(
-    base: &Path,
-    radio: &tempo_app::settings::RadioProfile,
-) -> std::io::Result<()> {
-    SettingsWriter::of(base).rewrite(|s| {
-        let active = s.active_radio;
-        let Some(b) = s.radios.iter_mut().find(|b| b.id == radio.id) else {
-            return false;
-        };
-        let enabled = radio.enabled || b.id == active;
-        if b.name == radio.name && b.enabled == enabled {
-            return false;
-        }
-        b.name = radio.name.clone();
-        b.enabled = enabled;
-        true
-    })
+/// [`persist_radio_name_to_base`] for whether the radio is enabled, after an enable or a disable.
+fn persist_radio_enabled_to_base(radio: &tempo_app::settings::RadioProfile) {
+    if bound_radio_id().is_none() {
+        return;
+    }
+    base_file::send(
+        &config_dir_for(None).join("settings.json"),
+        base_file::Part::Enabled(radio.id, radio.name.clone(), radio.enabled),
+    );
 }
 
 /// Take base's name and enabled flag for every radio this window knows OTHER than `bound`, the one
 /// it drives: base holds the latest of each (every rename and enable mirrors there,
-/// [`persist_radio_identity_to_base`]), where this window's copy is as old as the last time it
+/// [`persist_radio_name_to_base`]), where this window's copy is as old as the last time it
 /// opened. Its own radio keeps this window's name, which this window owns. A radio this window
 /// operates stays enabled.
 fn adopt_base_identities(settings: &mut Settings, base: &Settings, bound: u32) {
@@ -4053,6 +4214,34 @@ mod roster_mirror_tests {
         let dir = test_dirs::root().join(name);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    /// `parts` handed to the base file at `base`, and in it.
+    fn mirror(base: &Path, parts: Vec<base_file::Part>) -> std::io::Result<()> {
+        let engine: SharedEngine = Arc::new(Mutex::new(Engine::new("KD9TAW", "EN52", 0)));
+        {
+            let _held = engine_lock(&engine);
+            for part in parts {
+                base_file::send(base, part);
+            }
+        }
+        match SettingsWriter::of(base).flush(std::time::Duration::from_secs(60)) {
+            tempo_app::settings::writer::Flushed::Saved => Ok(()),
+            other => Err(std::io::Error::other(format!("{other:?}"))),
+        }
+    }
+
+    fn mirror_radio_identity(
+        base: &Path,
+        radio: &tempo_app::settings::RadioProfile,
+    ) -> std::io::Result<()> {
+        mirror(
+            base,
+            vec![
+                base_file::Part::Name(radio.id, radio.name.clone()),
+                base_file::Part::Enabled(radio.id, radio.name.clone(), radio.enabled),
+            ],
+        )
     }
 
     fn names(s: &Settings) -> Vec<(u32, String, bool)> {
@@ -4119,7 +4308,8 @@ mod roster_mirror_tests {
         mirror_radio_identity(&base, &w2.radios[2]).unwrap();
         w2.radios[3].enabled = false;
         w2.add_radio_profile();
-        mirror_roster(&base, &w2.radios).unwrap();
+        let added = Box::new(w2.radios[4].clone());
+        mirror(&base, vec![base_file::Part::Added(added)]).unwrap();
         let after = Settings::load(&base);
         assert_eq!(after.radios.len(), 5, "premise: the add reached base");
         assert_eq!(after.radios[2].name, "IC-705");
@@ -4437,12 +4627,17 @@ mod roster_mirror_tests {
     #[test]
     fn rename_and_enable_mirror_to_base() {
         let src = include_str!("lib.rs");
-        for sig in ["fn rename_radio(", "fn set_radio_enabled("] {
+        for (sig, mirror) in [
+            ("fn rename_radio(", "persist_radio_name_to_base(radio);"),
+            (
+                "fn set_radio_enabled(",
+                "persist_radio_enabled_to_base(radio);",
+            ),
+        ] {
             let rest = &src[src.find(&format!("\n{sig}")).expect(sig) + 1..];
             let body = &rest[..rest.find("\n}\n").expect("the end of the function")];
             assert!(
-                body.contains("persist_radio_identity_to_base(radio);")
-                    && !body.contains("persist_roster_to_base("),
+                body.contains(mirror) && !body.contains("persist_roster_to_base("),
                 "{sig} must mirror the radio it changed, and only that one"
             );
         }
@@ -4570,27 +4765,33 @@ fn heal_radio_names_once(
     }
 }
 
-/// Mirror the ROUTING TABLE (rules + default radio) into the BASE profile's settings.json. Routing
-/// is a station-wide decision — which rig does 2 m FM is not a per-window opinion — and the same
-/// one-time-seed asymmetry as [`persist_roster_to_base`] would otherwise leave each window routing
-/// by a different table. Best-effort.
-fn persist_routing_to_base(live: &Settings) {
+/// Mirror the ROUTING RULES into the BASE profile's settings.json. Routing is a station-wide
+/// decision — which rig does 2 m FM is not a per-window opinion — and the same one-time-seed
+/// asymmetry as [`persist_roster_to_base`] would otherwise leave each window routing by a different
+/// table. A failure leaves base as it was and is said on screen.
+fn persist_routing_rules_to_base(live: &Settings) {
     if bound_radio_id().is_none() {
         return;
     }
-    let base = config_dir_for(None).join("settings.json");
-    let mirrored = SettingsWriter::of(&base).rewrite(|s| {
-        if s.routing_rules == live.routing_rules && s.default_radio == live.default_radio {
-            return false;
-        }
-        s.routing_rules = live.routing_rules.clone();
-        s.default_radio = live.default_radio;
-        s.ensure_routing_targets();
-        true
-    });
-    if let Err(e) = mirrored {
-        eprintln!("tempo: couldn't mirror the routing table to the base config: {e}");
+    base_file::send(
+        &config_dir_for(None).join("settings.json"),
+        base_file::Part::Rules(live.routing_rules.clone()),
+    );
+}
+
+/// [`persist_routing_rules_to_base`] for the default radio.
+fn persist_default_radio_to_base(live: &Settings) {
+    if bound_radio_id().is_none() {
+        return;
     }
+    let named = live.default_radio.map(|id| {
+        let radio = live.radios.iter().find(|r| r.id == id);
+        (id, radio.map_or_else(String::new, |r| r.name.clone()))
+    });
+    base_file::send(
+        &config_dir_for(None).join("settings.json"),
+        base_file::Part::DefaultRadio(named),
+    );
 }
 
 /// The picker's "use one radio" escape: turn simultaneous-radios OFF (in the base config the picker
@@ -4729,16 +4930,15 @@ fn use_one_radio(engine: &SharedEngine, own: &Path, base: &Path) {
     // This window's Engine learns the choice, and its own file gets it through the writer like any
     // change: its next save of anything writes the whole settings, this flag included, so an Engine
     // still holding `true` would put the picker back.
-    {
-        let mut eng = engine_lock(engine);
-        let settings = eng.set_simultaneous_radios(false).clone();
-        SettingsWriter::of(own).queue(settings, |e| {
-            eprintln!("tempo: failed to persist the single-radio choice: {e}")
-        });
-    }
-    // …and the base config the picker reads: in the base window the same file, where the write
-    // queued above lands first; from any other window, the base profile's.
-    mirror_simultaneous(base, false);
+    let mut eng = engine_lock(engine);
+    let settings = eng.set_simultaneous_radios(false).clone();
+    // …and the base config the picker reads: in the base window the same file. The change goes
+    // there as well as the snapshot, and before it, because another window that has read the file
+    // with the flag on may still write it back: the change is made after that window is done.
+    base_file::send(base, base_file::Part::Simultaneous(false));
+    SettingsWriter::of(own).queue(settings, |e| {
+        eprintln!("tempo: failed to persist the single-radio choice: {e}")
+    });
 }
 
 #[cfg(test)]
@@ -5074,7 +5274,11 @@ mod picker_radio_hold_tests {
             !launch.contains("run_radio("),
             "the launch never starts the loop around the gate"
         );
-        assert!(body_of("fn start_radio_loop(").contains("run_radio("));
+        let start = body_of("fn start_radio_loop(");
+        assert!(
+            at(start, "tempo_audio::dying::install();") < at(start, "run_radio("),
+            "a crash from the loop's first tick on unkeys the radio"
+        );
 
         let escape = body_of("fn use_single_radio(");
         assert!(
@@ -5216,13 +5420,36 @@ struct DataDirPointer {
     path: String,
 }
 
-/// The data dir named by the pointer in `base`, if any. A blank or unreadable pointer is "none",
-/// never an error: an unparseable file must not lock the operator out of their own logbook.
+/// What the pointer in a base folder says.
+enum Pointer {
+    /// There is none: the standard folder.
+    None,
+    To(PathBuf),
+    /// It is there, and names no folder that can be read. Never taken for "none": the start asks
+    /// ([`log_folder`]) rather than open the standard folder's log in its place.
+    Damaged,
+}
+
+/// Read the pointer in `base`.
+fn data_dir_pointer_in(base: &Path) -> Pointer {
+    let raw = match std::fs::read_to_string(base.join(DATA_DIR_POINTER)) {
+        Ok(raw) => raw,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Pointer::None,
+        Err(_) => return Pointer::Damaged,
+    };
+    match serde_json::from_str::<DataDirPointer>(&raw) {
+        Ok(p) if !p.path.trim().is_empty() => Pointer::To(PathBuf::from(p.path.trim())),
+        _ => Pointer::Damaged,
+    }
+}
+
+/// The data dir named by the pointer in `base`, if any. None for a damaged one too: a start that
+/// opens a log has been past [`log_folder::ask`], which stops for it.
 fn read_data_dir_pointer_in(base: &Path) -> Option<PathBuf> {
-    let raw = std::fs::read_to_string(base.join(DATA_DIR_POINTER)).ok()?;
-    let p: DataDirPointer = serde_json::from_str(&raw).ok()?;
-    let trimmed = p.path.trim();
-    (!trimmed.is_empty()).then(|| PathBuf::from(trimmed))
+    match data_dir_pointer_in(base) {
+        Pointer::To(folder) => Some(folder),
+        Pointer::None | Pointer::Damaged => None,
+    }
 }
 
 /// Write the pointer. Called ONLY after a requested copy has been verified.
@@ -5364,6 +5591,9 @@ fn data_dir_database(from: &Path) -> Option<PathBuf> {
 struct DataCopyReport {
     files: usize,
     bytes: u64,
+    /// The log in the chosen folder that a copy would have replaced: nothing was copied.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    there: Option<log_folder::LogThere>,
 }
 
 /// Copy the data files from `from` to `to` and VERIFY each one byte for byte. Never deletes or
@@ -5374,6 +5604,29 @@ fn copy_data_dir_verified(
     to: &Path,
     live: Option<&tempo_core::logbook::writer::LogWriter>,
 ) -> Result<DataCopyReport, String> {
+    let mut made = Vec::new();
+    log_folder::copy_begins(to)?;
+    let copied = copy_data_dir(from, to, live, &mut made);
+    if copied.is_err() {
+        // Half a copy must not be found later as the folder's log.
+        for file in &made {
+            let _ = std::fs::remove_file(file);
+        }
+    }
+    if copied.is_ok() || !made.iter().any(|file| file.exists()) {
+        log_folder::copy_ended(to);
+    }
+    copied
+}
+
+/// [`copy_data_dir_verified`]'s work. `made` is told each file that was not there before, and the
+/// log's own: the caller has seen that the log there, if any, is empty.
+fn copy_data_dir(
+    from: &Path,
+    to: &Path,
+    live: Option<&tempo_core::logbook::writer::LogWriter>,
+    made: &mut Vec<PathBuf>,
+) -> Result<DataCopyReport, String> {
     let mut report = DataCopyReport::default();
     for rel in data_dir_entries(from) {
         let src = from.join(&rel);
@@ -5381,6 +5634,9 @@ fn copy_data_dir_verified(
         if let Some(parent) = dst.parent() {
             std::fs::create_dir_all(parent)
                 .map_err(|e| format!("Could not create {}: {e}", parent.display()))?;
+        }
+        if !dst.exists() || rel == Path::new(LOG_FILE_NAME) {
+            made.push(dst.clone());
         }
         std::fs::copy(&src, &dst).map_err(|e| format!("Could not copy {}: {e}", rel.display()))?;
         let a =
@@ -5393,6 +5649,13 @@ fn copy_data_dir_verified(
                 rel.display()
             ));
         }
+        // On the disk before the copy counts as finished (the database's copy sees to its own), and
+        // only now: `log.adi` may be written again at any moment. Where a file system cannot say,
+        // as before.
+        let _ = std::fs::OpenOptions::new()
+            .write(true)
+            .open(&dst)
+            .and_then(|f| f.sync_all());
         report.files += 1;
         report.bytes += a.len() as u64;
     }
@@ -5442,10 +5705,18 @@ fn apply_data_folder(
         == current
             .canonicalize()
             .unwrap_or_else(|_| current.to_path_buf());
-    if !same && !copy && !resolved.join("log.adi").is_file() && current.join("log.adi").is_file() {
+    if copy && !same {
+        if let Some(there) = log_folder::log_there(&resolved) {
+            return Err(log_folder::not_copied(&resolved, there));
+        }
+    }
+    if let Some(why) = log_folder::not_to_use(&resolved).filter(|_| !same && !copy) {
+        return Err(why);
+    }
+    if !same && !copy && !log_folder::has_contacts(&resolved) && log_folder::has_contacts(current) {
         return Err(
-            "That folder has no log.adi, and this station has one. Nexus would open an empty \
-             logbook. Choose \"Copy my log and data there\" instead, or pick the folder that \
+            "That folder has no log with contacts in it, and this station has one. Nexus would \
+             open an empty logbook. Choose \"Copy my log and data there\" instead, or pick the folder that \
              already holds your log."
                 .to_string(),
         );
@@ -5455,6 +5726,12 @@ fn apply_data_folder(
     } else {
         DataCopyReport::default()
     };
+    log_folder::note_choice(
+        base,
+        &resolved,
+        (copy && !same).then_some(current),
+        now_unix(),
+    );
     write_data_dir_pointer_in(base, &resolved)?;
     Ok(report)
 }
@@ -5881,10 +6158,21 @@ async fn set_data_folder(
         // The database in this folder is open in this process: its copy goes through its
         // writer. Taken under the engine lock, used after it is released.
         let live = engine_lock(&engine).log_store_writer();
+        let (current, target) = (shared_data_dir(), Path::new(path.trim()));
+        // Asked here too, for the screen to say it and offer the log that is there.
+        // `apply_data_folder` refuses it whoever asks.
+        if copy && !log_folder::same(target, &current) {
+            if let Some(there) = log_folder::log_there(target) {
+                return Ok(DataCopyReport {
+                    there: Some(there),
+                    ..Default::default()
+                });
+            }
+        }
         apply_data_folder(
             &base,
-            &shared_data_dir(),
-            Path::new(path.trim()),
+            &current,
+            target,
             copy,
             install.as_deref(),
             data_folder_location::mount_table().as_deref(),
@@ -6102,6 +6390,194 @@ mod journal_tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// ⛔ A HELD CONTACT IS ON DISK WHEN THE CLICK IS ANSWERED, AND BEFORE A QUIT ENDS. Its journal
+    /// write queues behind a stalled one: neither Log QSO's answer nor the exit path comes back
+    /// while it is on its way, both wait with the engine lock released (the radio loop needs it),
+    /// and the contact is in the file when they do.
+    #[test]
+    fn a_held_contact_is_on_disk_when_the_command_answers_and_before_the_exit() {
+        for quit in [false, true] {
+            let (dir, engine) = held_up(if quit { "held-quit" } else { "held-command" });
+            engine_lock(&engine).set_pending_qso_path(dir.join("pending_qso.json"));
+            let hold = |eng: &mut Engine| {
+                let adif = "<EOH><CALL:5>K1ABC<BAND:3>20m<MODE:3>FT8<QSO_DATE:8>20261223<TIME_ON:6>010000<EOR>";
+                eng.load_pending_qso(tempo_core::logbook::parse_adif(adif).remove(0))
+            };
+            let (tx, rx) = std::sync::mpsc::channel();
+            {
+                let engine = std::sync::Arc::clone(&engine);
+                std::thread::spawn(move || {
+                    if quit {
+                        hold(&mut engine_lock(&engine));
+                        settle_journals(&engine);
+                    } else {
+                        let rt = tokio::runtime::Builder::new_current_thread()
+                            .build()
+                            .unwrap();
+                        rt.block_on(held_contact_command(engine, "unsaved", move |eng| {
+                            hold(eng);
+                            Ok(())
+                        }))
+                        .expect("held");
+                    }
+                    let _ = tx.send(());
+                });
+            }
+            // Observe first and assert after the release (see the exit-path test).
+            let waited = rx.recv_timeout(Duration::from_millis(400)).is_err();
+            let held = engine_try_lock(&engine).map(|e| e.snapshot().pending_log.is_some());
+            let on_its_way = !dir.join("pending_qso.json").exists();
+            release(&dir);
+            let finished = rx.recv_timeout(Duration::from_secs(10)).is_ok();
+            assert!(waited, "quit {quit}: no answer while it is on its way");
+            assert_eq!(held.ok(), Some(true), "quit {quit}: held, the lock free");
+            assert!(on_its_way, "control: it really is on its way");
+            assert!(finished, "quit {quit}: it comes back once the write lands");
+            let text = std::fs::read_to_string(dir.join("pending_qso.json")).unwrap();
+            assert!(text.contains("K1ABC"), "quit {quit}: on disk by then");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    /// The held contacts' three commands on a mock app: Log QSO, the popup's Log and its Discard.
+    /// `Ok` is the answer's snapshot, with whether it said "logged".
+    fn press(engine: &SharedEngine, button: &str) -> Result<(bool, AppSnapshot), String> {
+        use tauri::Manager as _;
+        let app = tauri::test::mock_app();
+        app.manage(engine.clone());
+        let (key, shown) = {
+            let snap = engine_lock(engine).snapshot();
+            (snap.pending_qso_log_key, snap.pending_log)
+        };
+        tauri::async_runtime::block_on(async {
+            match button {
+                "log qso" => log_current_qso(app.state())
+                    .await
+                    .map(|o| (o.logged, o.snapshot)),
+                "log" => confirm_pending_log(app.state(), shown.unwrap(), key, None)
+                    .await
+                    .map(|s| (true, s)),
+                _ => discard_pending_log(app.state(), key)
+                    .await
+                    .map(|s| (false, s)),
+            }
+        })
+    }
+
+    /// An FT8 station with the popup on, a contact with `K1ABC` far enough along for Log QSO, and
+    /// for the popup's own buttons (`held`) that contact already waiting in it. Its journals are
+    /// in the folder returned.
+    fn popup_station(tag: &str, held: bool) -> (PathBuf, SharedEngine) {
+        let dir = std::env::temp_dir().join(format!(
+            "nexus-held-shell-{tag}-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut e = Engine::new("KD9TAW", "EN52", 0);
+        e.set_tier(tempo_app::dto::Tier::Ft8);
+        e.set_frequency(14.074, "20m", "USB");
+        let mut s = e.settings().clone();
+        s.prompt_to_log = true;
+        e.apply_settings(s);
+        e.set_pending_qso_path(dir.join("pending_qso.json"));
+        e.set_pending_msgs_path(dir.join("pending_msgs.json"));
+        let slot = crate::now_unix() as u64 / 15;
+        e.hear_for_test("CQ K1ABC FN42", -5, slot);
+        e.call_station_ctx("K1ABC", Some("FN42"), Some("CQ K1ABC FN42"), Some(-5), None)
+            .expect("called");
+        e.hear_for_test("KD9TAW K1ABC +16", 16, slot + 2);
+        if held {
+            assert!(e.log_current_qso(), "premise: held");
+            e.journal_mark().wait();
+            assert!(dir.join("pending_qso.json").exists(), "premise: on disk");
+        }
+        (dir, std::sync::Arc::new(std::sync::Mutex::new(e)))
+    }
+
+    /// ⛔ A HELD CONTACT WHOSE WRITE FAILS IS NOT ANSWERED "LOGGED". The disk refuses the held
+    /// contacts' journal: Log QSO, and the popup's Log and Discard, each say what is not on disk
+    /// and what became of the contact, which is in the popup or the log, or gone, all the same.
+    /// CONTROL: with the disk well again, the next press is answered as ever.
+    #[test]
+    fn a_held_contact_the_disk_refused_is_not_answered_as_logged() {
+        for (button, held, says) in [
+            ("log qso", false, "The contact is kept, but"),
+            ("log", true, "The contact is in your log, but"),
+            ("discard", true, "The contact is discarded, but"),
+        ] {
+            let (dir, engine) = popup_station("refused", held);
+            // A folder where the journal's temporary file goes refuses every write; one in the
+            // journal's own place, its removal.
+            let journal = dir.join("pending_qso.json");
+            let _ = std::fs::remove_file(&journal);
+            std::fs::create_dir_all(journal.join("in the way")).unwrap();
+            let answer = press(&engine, button).map(|(logged, _)| logged);
+            let why = answer.expect_err(button);
+            assert!(why.starts_with(says), "{button}: {why}");
+            let waits = engine_lock(&engine).snapshot().pending_log.is_some();
+            assert_eq!(waits, !held, "{button}: the press itself was done");
+            if button == "log" {
+                use tempo_app::test_util::StoredLog as _;
+                let log = engine.lock().unwrap().stored_log();
+                assert_eq!(log.iter().filter(|r| r.call == "K1ABC").count(), 1);
+            }
+            std::fs::remove_dir_all(&journal).unwrap();
+            if !held {
+                press(&engine, "log").expect("CONTROL: the disk is well again");
+            }
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    /// Only a press that changed the held contacts answers for their journal: with an earlier
+    /// write of it refused, a contact that goes straight to the log is answered "logged".
+    #[test]
+    fn a_contact_logged_directly_does_not_answer_for_an_earlier_held_one() {
+        let (dir, engine) = popup_station("earlier", false);
+        std::fs::create_dir_all(dir.join("pending_qso.json/in the way")).unwrap();
+        {
+            let mut e = engine_lock(&engine);
+            let adif = "<EOH><CALL:5>W9XYZ<BAND:3>20m<MODE:3>FT8<QSO_DATE:8>20261223<TIME_ON:6>010000<EOR>";
+            e.load_pending_qso(tempo_core::logbook::parse_adif(adif).remove(0));
+            let mut s = e.settings().clone();
+            s.prompt_to_log = false;
+            e.apply_settings(s);
+        }
+        let (logged, _) = press(&engine, "log qso").expect("this contact is in the log");
+        assert!(logged);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// ⭐ THE ANSWER IS THE STATION AS IT IS WHEN IT IS GIVEN, not as it was before the disk was
+    /// waited for: the screen puts the answer's snapshot up, and an older one took it back to
+    /// before whatever the operator did meanwhile.
+    #[test]
+    fn a_held_contact_commands_answer_is_not_older_than_the_wait() {
+        for (button, held) in [("log qso", false), ("log", true), ("discard", true)] {
+            let (dir, engine) = popup_station("answer", held);
+            let made = std::process::Command::new("mkfifo")
+                .arg(dir.join("pending_msgs.json.tmp"))
+                .status()
+                .expect("mkfifo runs");
+            assert!(made.success(), "premise: a FIFO to stall the disk on");
+            engine_lock(&engine).send_message("W1ABC", "hi"); // stalled: the rest waits behind it
+            let (tx, rx) = std::sync::mpsc::channel();
+            {
+                let engine = engine.clone();
+                std::thread::spawn(move || tx.send(press(&engine, button).map(|(_, s)| s)));
+            }
+            let waited = rx.recv_timeout(Duration::from_millis(400)).is_err();
+            engine_lock(&engine).set_tx_level(0.123);
+            release(&dir);
+            let snap = rx.recv_timeout(Duration::from_secs(10)).expect("answered");
+            assert!(waited, "{button}: control: it waits for the disk");
+            assert_eq!(snap.expect(button).radio.tx_level, 0.123, "{button}");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
     /// ★ AN OPERATOR'S CONTEST CONTACT IS ON DISK WHEN THE COMMAND ANSWERS, as it was when the
     /// journal was written under the lock — but the wait is now made with the lock released,
     /// on the blocking pool. The contact is in the contest log at once; the answer waits for
@@ -6144,6 +6620,73 @@ mod journal_tests {
         );
         drop(rt);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// ⛔ The cockpits' own saves, by their commands: while the disk does not answer, the change is
+    /// in use, the Engine lock is free (Stop TX needs it) and no answer is given. A write that then
+    /// fails is told as not saved, and the change is taken back.
+    #[test]
+    fn a_cockpits_save_waits_for_the_disk_without_the_engine_lock() {
+        use std::io::Read as _;
+        use tauri::Manager as _;
+        fn keys() -> serde_json::Value {
+            serde_json::json!([{"name": "contest", "macros": [
+                {"key": "F1", "label": "Run", "text": "CQ TEST"}
+            ]}])
+        }
+        type Press = fn(State<SharedEngine>) -> Result<(), String>;
+        let presses: [(&str, Press); 5] = [
+            ("esm", |s| set_contest_esm(s, "cw".into(), true)),
+            ("speed", |s| set_cw_speed_match(s, true)),
+            ("rtty", |s| {
+                set_rtty_macros(s, keys(), "contest".into()).map(drop)
+            }),
+            ("psk", |s| {
+                set_psk_macros(s, keys(), "contest".into()).map(drop)
+            }),
+            ("cw", |s| set_cw_macros(s, keys(), 0.into()).map(drop)),
+        ];
+        for (tag, press) in presses {
+            let dir =
+                std::env::temp_dir().join(format!("nexus-cockpit-{tag}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let path = dir.join("settings.json");
+            let fifo = Settings::tmp_path(&path);
+            let made = std::process::Command::new("mkfifo").arg(&fifo).status();
+            assert!(made.expect("mkfifo runs").success(), "premise: a FIFO");
+            let mut e = Engine::new("W9XYZ", "EN61", 0);
+            e.configure_remote_settings_store(path);
+            let before = serde_json::to_value(e.settings()).unwrap();
+            let engine: SharedEngine = std::sync::Arc::new(std::sync::Mutex::new(e));
+            let now = |engine: &SharedEngine| {
+                serde_json::to_value(engine_lock(engine).settings()).unwrap()
+            };
+            let (tx, rx) = std::sync::mpsc::channel();
+            let theirs = engine.clone();
+            std::thread::spawn(move || {
+                let app = tauri::test::mock_app();
+                app.manage(theirs);
+                let _ = tx.send(press(app.state()));
+            });
+            let waited = rx.recv_timeout(Duration::from_millis(400)).is_err();
+            // Observe first and assert after the release (see the exit-path test).
+            let in_use = engine_try_lock(&engine)
+                .map(|e| serde_json::to_value(e.settings()).unwrap() != before);
+            let in_use = in_use.ok();
+            // Read to its end: the write then fails at its fsync, as one to a FIFO does. The name
+            // goes first, so the write that puts the change back meets an ordinary file.
+            let reader = std::fs::File::open(&fifo).expect("open the FIFO");
+            let _ = std::fs::remove_file(&fifo);
+            let _ = std::io::copy(&mut reader.take(1 << 24), &mut std::io::sink());
+            let answer = rx.recv_timeout(Duration::from_secs(10));
+            assert_eq!(in_use, Some(true), "{tag}: in use, and the lock free");
+            assert!(waited, "{tag}: no answer while the write is on its way");
+            let refused = answer.expect(tag).expect_err(tag);
+            assert!(refused.contains("not saved"), "{tag}: {refused}");
+            assert_eq!(now(&engine), before, "{tag}: taken back");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
 }
 
@@ -6494,16 +7037,24 @@ mod lotw_batch_tests {
         let shared = dir.join("shared-data");
         std::fs::create_dir_all(&shared).unwrap();
         let mut b_answer = None;
-        let report = lotw_upload_batch_one_signer(&a, LotwPick::Unsent, true, &shared, |_, _| {
-            b_answer = Some(lotw_upload_batch_one_signer(
-                &b,
-                LotwPick::Unsent,
-                true,
-                &shared,
-                |_, _| panic!("window B ran TQSL while window A was signing"),
-            ));
-            Ok((0, String::new()))
-        })
+        let report = lotw_upload_batch_one_signer(
+            &a,
+            LotwPick::Unsent,
+            LotwNoCallSay::Ask,
+            true,
+            &shared,
+            |_, _| {
+                b_answer = Some(lotw_upload_batch_one_signer(
+                    &b,
+                    LotwPick::Unsent,
+                    LotwNoCallSay::Ask,
+                    true,
+                    &shared,
+                    |_, _| panic!("window B ran TQSL while window A was signing"),
+                ));
+                Ok((0, String::new()))
+            },
+        )
         .expect("window A's upload ran");
         assert_eq!((report.dispatched, report.outcome.as_str()), (2, "pending"));
         assert_eq!(
@@ -6514,10 +7065,17 @@ mod lotw_batch_tests {
             "window B skips"
         );
         let mut ran = false;
-        let report = lotw_upload_batch_one_signer(&b, LotwPick::Unsent, true, &shared, |_, _| {
-            ran = true;
-            Ok((0, String::new()))
-        })
+        let report = lotw_upload_batch_one_signer(
+            &b,
+            LotwPick::Unsent,
+            LotwNoCallSay::Ask,
+            true,
+            &shared,
+            |_, _| {
+                ran = true;
+                Ok((0, String::new()))
+            },
+        )
         .expect("window B's upload ran once A was done");
         assert!(
             ran && report.dispatched == 2,
@@ -6552,20 +7110,33 @@ mod lotw_batch_tests {
         let shared = dir.join("shared-data");
         std::fs::create_dir_all(&shared).unwrap();
         let db = tempo_core::logbook::migrate::database_path(&dir.join("log.adi"));
-        let report = lotw_upload_batch_one_signer(&a, LotwPick::Unsent, false, &shared, |_, _| {
-            // The disk stalls as TQSL finishes: the stamps wait at the writer for a moment.
-            let hold = tempo_core::logbook::sqlite::WriteHold::take(&db).expect("stall the store");
-            std::thread::spawn(move || {
-                std::thread::sleep(std::time::Duration::from_millis(400));
-                drop(hold);
-            });
-            Ok((0, String::new()))
-        })
+        let report = lotw_upload_batch_one_signer(
+            &a,
+            LotwPick::Unsent,
+            LotwNoCallSay::Ask,
+            false,
+            &shared,
+            |_, _| {
+                // The disk stalls as TQSL finishes: the stamps wait at the writer for a moment.
+                let hold =
+                    tempo_core::logbook::sqlite::WriteHold::take(&db).expect("stall the store");
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(400));
+                    drop(hold);
+                });
+                Ok((0, String::new()))
+            },
+        )
         .expect("window A's automatic upload ran");
         assert_eq!((report.dispatched, report.outcome.as_str()), (2, "pending"));
-        let report = lotw_upload_batch_one_signer(&b, LotwPick::Unsent, false, &shared, |_, _| {
-            panic!("window B signed the contacts window A had just signed")
-        })
+        let report = lotw_upload_batch_one_signer(
+            &b,
+            LotwPick::Unsent,
+            LotwNoCallSay::Ask,
+            false,
+            &shared,
+            |_, _| panic!("window B signed the contacts window A had just signed"),
+        )
         .expect("window B's automatic upload ran");
         assert_eq!(
             (report.dispatched, report.outcome.as_str()),
@@ -6583,16 +7154,24 @@ mod lotw_batch_tests {
         let shared = dir.join("shared-data");
         std::fs::create_dir_all(&shared).unwrap();
         let mut pressed = None;
-        lotw_upload_batch_one_signer(&a, LotwPick::Unsent, false, &shared, |_, _| {
-            pressed = Some(lotw_upload_batch_one_signer(
-                &a,
-                LotwPick::Unsent,
-                true,
-                &shared,
-                |_, _| panic!("a second batch ran in the same window"),
-            ));
-            Ok((0, String::new()))
-        })
+        lotw_upload_batch_one_signer(
+            &a,
+            LotwPick::Unsent,
+            LotwNoCallSay::Ask,
+            false,
+            &shared,
+            |_, _| {
+                pressed = Some(lotw_upload_batch_one_signer(
+                    &a,
+                    LotwPick::Unsent,
+                    LotwNoCallSay::Ask,
+                    true,
+                    &shared,
+                    |_, _| panic!("a second batch ran in the same window"),
+                ));
+                Ok((0, String::new()))
+            },
+        )
         .expect("the automatic upload ran");
         assert_eq!(
             pressed.expect("pressed while it signed").unwrap_err(),
@@ -7324,7 +7903,18 @@ mod lotw_location_tests {
                 eng.apply_settings(s);
             }
             let mut file = String::new();
-            let _ = lotw_upload_batch_with(&engine, LotwPick::Unsent, true, |_, args| {
+            // The one that records no call goes as K2DEF: the operator's yes to that.
+            let yes = LotwNoCallSay::Send(tempo_app::dto::LotwNoCall {
+                count: 1,
+                operators: 0,
+                call: "K2DEF".into(),
+                grid: "FN31".into(),
+                ids: rows_before
+                    .iter()
+                    .filter_map(|r| Some(r.id?.to_string()))
+                    .collect(),
+            });
+            let _ = lotw_upload_batch_answered(&engine, LotwPick::Unsent, yes, true, |_, args| {
                 file = std::fs::read_to_string(args.last().expect("the batch file")).unwrap();
                 Err("not run".into())
             });
@@ -8842,6 +9432,45 @@ mod data_folder_tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// A message being written moves with the mail, its files included, and so does the address book.
+    #[test]
+    fn a_half_written_mail_and_the_address_book_move_with_the_data_folder() {
+        use tempo_core::winlink::contacts::{self, Contact};
+        use tempo_core::winlink::drafts::{self, DraftText, MailFile};
+        let root = scratch("maildraft");
+        let (base, current, target) = (root.join("base"), root.join("old"), root.join("new"));
+        station(&current);
+        let text = DraftText {
+            body: "The bridge is out and".into(),
+            ..Default::default()
+        };
+        let file = MailFile {
+            name: "a.txt".into(),
+            data: "NzM=".into(),
+        };
+        drafts::open(&current.join("winlink"))
+            .keep(&text, Some(std::slice::from_ref(&file)))
+            .expect("kept");
+        let someone = Contact {
+            name: "Net control".into(),
+            address: "W1AW".into(),
+            note: String::new(),
+        };
+        let book = contacts::open(&current.join("winlink"))
+            .save_contact(None, &someone)
+            .expect("saved");
+        apply_data_folder(&base, &current, &target, true, None, None, None).expect("copy");
+        assert_eq!(
+            contacts::open(&target.join("winlink"))
+                .load()
+                .expect("read"),
+            book
+        );
+        let moved = drafts::open(&target.join("winlink")).load().expect("read");
+        assert_eq!((moved.draft, moved.files), (Some(text), vec![file]));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// The log's automatic copy goes on after a move: its choice and its record go with the log.
     #[test]
     fn the_log_copys_choice_moves_with_the_log() {
@@ -9315,24 +9944,82 @@ fn persist_settings(
 const SETTINGS_FLUSH: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// Put every settings change handed to the writer on the disk before the process goes (a quit, a
-/// restart, the Windows installer) or another instance reads the file (the picker's relaunch).
-/// Bounded, so a wedged disk cannot hold a quit forever, and never under the Engine lock. The
-/// diagnostic log says when the last change did not make it: the callers' own reports of a failed
-/// write go to stderr, which no operator sees.
+/// restart, the Windows installer) or another instance reads the file (the picker's relaunch): this
+/// window's own file, and a radio window's changes for the station's main one, which may still be
+/// waiting for another window. Bounded for the two together, so a wedged disk cannot hold a quit
+/// forever, and never under the Engine lock. The diagnostic log says when the last change did not
+/// make it: the callers' own reports of a failed write go to stderr, which no operator sees.
 fn flush_settings() {
-    match SettingsWriter::of(&settings_path()).flush(SETTINGS_FLUSH) {
-        tempo_app::settings::writer::Flushed::Saved => {}
-        tempo_app::settings::writer::Flushed::Failed(why) => tempo_core::applog::warn(
-            "settings",
-            &format!("the last settings change was not saved before exit: {why}"),
-        ),
-        tempo_app::settings::writer::Flushed::OutOfTime => tempo_core::applog::warn(
-            "settings",
-            &format!(
-                "settings.json was still being written after {} s; the last change may not be saved",
-                SETTINGS_FLUSH.as_secs()
+    let deadline = std::time::Instant::now() + SETTINGS_FLUSH;
+    let (own, base) = (settings_path(), config_dir_for(None).join("settings.json"));
+    let mut files = vec![(&own, "the last settings change")];
+    if base != own {
+        files.push((
+            &base,
+            "the last change for the radio picker and the other radio windows",
+        ));
+    }
+    for (path, change) in files {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        match SettingsWriter::of(path).flush(left) {
+            tempo_app::settings::writer::Flushed::Saved => {}
+            tempo_app::settings::writer::Flushed::Failed(why) => tempo_core::applog::warn(
+                "settings",
+                &format!("{change} was not saved before exit: {why}"),
             ),
-        ),
+            tempo_app::settings::writer::Flushed::OutOfTime => tempo_core::applog::warn(
+                "settings",
+                &format!(
+                    "settings.json was still being written after {} s; {change} may not be saved",
+                    SETTINGS_FLUSH.as_secs()
+                ),
+            ),
+        }
+    }
+}
+
+/// How long a quit, or the Windows installer, waits for the recordings to be in their files.
+#[cfg(feature = "radio")]
+const RECORDINGS_ON_EXIT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// How long a quit, or the Windows installer, waits for the club's and the CI-V log's last lines.
+const LAST_LINES_ON_EXIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Put on the disk what the club this Nexus hosts has taken and the CI-V bus log has recorded, each
+/// for at most [`LAST_LINES_ON_EXIT`]. Without the Engine lock, which neither needs.
+fn settle_last_lines() {
+    if let Err(why) = tempo_app::club_journal::settle(None, LAST_LINES_ON_EXIT) {
+        tempo_core::applog::warn(
+            "club-sync",
+            &format!(
+                "exit: the club's last contacts are not all saved ({why}); each stays in the log of \
+                 the laptop that made it, which sends it again when this computer hosts again"
+            ),
+        );
+    }
+    #[cfg(feature = "radio")]
+    if !tempo_audio::civ::diag::settle(LAST_LINES_ON_EXIT) {
+        tempo_core::applog::warn(
+            "civ",
+            "exit: the CI-V log's file did not answer in time; its last lines may be missing",
+        );
+    }
+}
+
+/// Put every recording and saved period handed to their writer on the disk before the process goes.
+/// Bounded, so a recordings folder that does not answer cannot hold a quit forever; the diagnostic
+/// log says when it did not take them.
+fn settle_recordings() {
+    #[cfg(feature = "radio")]
+    if !tempo_audio::recording_writer::settle(RECORDINGS_ON_EXIT) {
+        tempo_core::applog::warn(
+            "recording",
+            &format!(
+                "exit: the recordings folder did not answer within {} s; the end of a recording may \
+                 be missing",
+                RECORDINGS_ON_EXIT.as_secs()
+            ),
+        );
     }
 }
 
@@ -9855,9 +10542,35 @@ fn adopt_logbook(
                 _ => tempo_core::applog::error("logbook", &line),
             }
             eng.set_log_path_resolved(log.to_path_buf(), store_resolve())?;
-            eng.note_log_store_problem(&e);
+            let kept = log_file_can_be_kept(log);
+            if let Err(why) = &kept {
+                tempo_core::applog::error(
+                    "logbook",
+                    &format!("and log.adi cannot be kept there: {why}"),
+                );
+            }
+            eng.note_log_store_problem(&e, kept.is_ok());
             Ok(())
         }
+    }
+}
+
+/// Whether a session that could not open the database can keep its log in `log`: the file, when
+/// it is there, reads and takes an append, and when it is not, its folder takes one. Leaves
+/// nothing behind and changes no byte.
+fn log_file_can_be_kept(log: &Path) -> std::io::Result<()> {
+    match std::fs::OpenOptions::new()
+        .read(true)
+        .append(true)
+        .open(log)
+    {
+        Ok(_) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            let probe = log.with_file_name(".nexus-write-probe");
+            std::fs::write(&probe, b"nexus")?;
+            std::fs::remove_file(&probe)
+        }
+        Err(e) => Err(e),
     }
 }
 
@@ -11688,8 +12401,8 @@ fn persist_field_day_log(engine: &SharedEngine) {
 }
 
 /// Wait until the journals' own thread (`tempo_core::journal`) has written everything handed
-/// to it — the Field Day log's last flush, the message queue and the JS8 inbox — before the
-/// process goes.
+/// to it — the Field Day log's last flush, the message queue, the JS8 inbox and the contacts held
+/// for the operator — before the process goes.
 /// Unbounded, as the synchronous writes it replaces were. The mark is taken under the engine
 /// lock and waited on after it is released.
 fn settle_journals(engine: &SharedEngine) {
@@ -11699,7 +12412,8 @@ fn settle_journals(engine: &SharedEngine) {
 
 /// Run an operator's contest-logging command so it answers only once the contest journal holds
 /// the contact — as it did when the journal was written under the engine lock. The journal is a
-/// contest contact's only copy on disk until it is merged into the logbook.
+/// contest contact's only copy on disk until it is merged into the logbook. The commands that
+/// start, change or stop an activation, or record an exported file, answer the same way.
 ///
 /// `body` runs under the engine lock; the wait comes after the lock is released, on the
 /// BLOCKING pool, so neither the radio loop nor a runtime worker waits on the disk (#335).
@@ -12139,32 +12853,11 @@ async fn get_propagation(
     spots: State<'_, SharedSpots>,
     wx_history: State<'_, SharedWxHistory>,
     tallies: State<'_, LogTallies>,
+    health: State<'_, SharedHealth>,
 ) -> Result<propagation::PropagationSnapshot, String> {
-    let (mycall, mygrid, local_spots) = with_engine(&state, |eng| {
+    let (mycall, mygrid) = with_engine(&state, |eng| {
         let s = eng.settings();
-        let (mycall, mygrid) = (s.mycall.clone(), s.mygrid.clone());
-        // The operator's OWN decoded roster on the current band → "I heard X"
-        // PathSpots. This feeds the opening detector + advisor from MONITORING
-        // alone — a band the operator can SEE open in their decode window now lights
-        // up even with zero PSKR/cluster coverage (the highest-leverage fix for
-        // "I can see 6m is open but get no alert").
-        let mut local_spots: Vec<propagation::PathSpot> = Vec::new();
-        if !mycall.trim().is_empty() {
-            let snap = eng.snapshot();
-            if let Some(band) = propagation::model::Band::from_label(&snap.radio.band) {
-                local_spots = roster_local_spots(
-                    &snap.stations,
-                    snap.radio.slot,
-                    snap.radio.tr_period_secs,
-                    band,
-                    &mycall,
-                    (!mygrid.trim().is_empty()).then(|| mygrid.clone()),
-                    now_unix(),
-                    propagation::OpeningConfig::default().base_w,
-                );
-            }
-        }
-        (mycall, mygrid, local_spots)
+        (s.mycall.clone(), s.mygrid.clone())
     })
     .await?;
 
@@ -12270,6 +12963,55 @@ async fn get_propagation(
     // the UI poll cadence ("alert the moment a band comes alive"). Reads a WIDE
     // live-spot window (the detector's full baseline) and replaces the snapshot's
     // openings with the tracker-stamped set (hysteresis-entered, onset-timed).
+    //
+    // A fetch above can take minutes, and another window asked meanwhile. So what the radio hears
+    // and the time are read here, after it: judged by the time from before the fetch, this would
+    // look like a clock that was set back.
+    let (call, grid) = (mycall.clone(), mygrid.clone());
+    let (local_spots, listening, receiver) = with_engine(&state, move |eng| {
+        let mut listening = None;
+        let mut receiver = None;
+        // The operator's OWN decoded roster on the current band → "I heard X"
+        // PathSpots. This feeds the opening detector + advisor from MONITORING
+        // alone — a band the operator can SEE open in their decode window now lights
+        // up even with zero PSKR/cluster coverage (the highest-leverage fix for
+        // "I can see 6m is open but get no alert").
+        let mut local_spots: Vec<propagation::PathSpot> = Vec::new();
+        if !call.trim().is_empty() {
+            let snap = eng.snapshot();
+            if let Some(band) = propagation::model::Band::from_label(&snap.radio.band) {
+                local_spots = roster_local_spots(
+                    &snap.stations,
+                    snap.radio.slot,
+                    snap.radio.tr_period_secs,
+                    band,
+                    &call,
+                    (!grid.trim().is_empty()).then(|| grid.clone()),
+                    now_unix(),
+                    propagation::OpeningConfig::default().base_w,
+                );
+                // A roster of another mode is no measure of this one's, as another band's is not.
+                listening = Some(propagation::Listening {
+                    band,
+                    mode: format!(
+                        "{} {} {}",
+                        snap.radio.operating_mode,
+                        snap.radio.keyboard_mode,
+                        snap.radio.tr_period_secs
+                    ),
+                });
+                let since = now_unix() - propagation::OpeningConfig::default().short_w;
+                receiver = Some(opening_receiver(
+                    &snap.radio,
+                    eng.settings().active_radio,
+                    local_spots.iter().any(|s| s.time > since),
+                ));
+            }
+        }
+        (local_spots, listening, receiver)
+    })
+    .await?;
+    let now = now_unix();
     let cfg = propagation::OpeningConfig::default();
     let stamps = snap.space_wx.stamps;
     let measured = propagation::SpaceWx {
@@ -12317,12 +13059,15 @@ async fn get_propagation(
     // light band LIVENESS (no grid → activity census only).
     let mut wide = anchored.clone();
     let me_ll_for_gate = propagation::geo::maidenhead_to_latlon(mygrid.trim());
+    // Spots a node was asked for after the login join only once the openings are found: they are
+    // for the map, and a band they fill all at once has not just opened.
+    let mut past = Vec::new();
     if let Ok(buf) = spots.lock() {
-        let cluster = buf.recent_within(
-            std::time::Instant::now(),
-            std::time::Duration::from_secs(cfg.base_w as u64),
-        );
-        for cs in cluster {
+        let at = std::time::Instant::now();
+        let window = std::time::Duration::from_secs(cfg.base_w as u64);
+        let live = buf.live_within(at, window).into_iter().map(|cs| (cs, true));
+        let asked = buf.past_within(at, window).into_iter();
+        for (cs, live) in live.chain(asked.map(|cs| (cs, false))) {
             if let Some(band) = propagation::model::Band::from_mhz(cs.freq_mhz()) {
                 let rx_grid = propagation::skimmer_grid(&cs.spotter).map(str::to_string);
                 // VHF locality gate (weak-signal-sleuth principle): on 6m/4m/2m a
@@ -12354,7 +13099,8 @@ async fn get_propagation(
                         continue;
                     }
                 }
-                wide.push(propagation::PathSpot {
+                let to = if live { &mut wide } else { &mut past };
+                to.push(propagation::PathSpot {
                     // The spot's REAL receive time, not poll time — the same lie the
                     // roster path above told, bounded here by the buffer's own 20 min
                     // retention. Stamping `now` put a 19-minute-old spot in the anomaly's
@@ -12391,6 +13137,8 @@ async fn get_propagation(
         }
     }
     if let Ok(mut tr) = opening_tracker.lock() {
+        // A radio that is off decodes nobody, and that says nothing about the band.
+        let hears = receiver.is_some_and(|r| tr.hears(r));
         snap.openings = propagation::detect_openings_tracked(
             &mycall,
             &mygrid,
@@ -12399,11 +13147,21 @@ async fn get_propagation(
             &wx,
             &mut tr,
             regional_scope,
+            opening_feeds(&health),
+            listening.filter(|_| hears),
         );
         // Journal any episodes the tracker just closed into the persistent
         // openings log (the Connect historical-review pane reads it).
         record_opening_episodes(tr.drain_closed());
     }
+    // The TV summary page reads the cached snapshot (`build_connect_board`): it gets these openings
+    // too, not the ones the refetch found without the bands' usual.
+    if let Ok(mut guard) = cache.lock() {
+        if let Some((_, kept)) = guard.as_mut() {
+            kept.openings.clone_from(&snap.openings);
+        }
+    }
+    wide.extend(past);
 
     advise_for_now(&mut snap, &mycall, &mygrid, now, &anchored, &wide, &wx);
 
@@ -12411,6 +13169,8 @@ async fn get_propagation(
     // fills with the cluster/RBN/PSKR firehose + own decodes, not just the native
     // roster. Capped so a busy RBN window can't flood the canvas.
     snap.spots = propagation::build_map_spots(now, &mycall, &wide, 400);
+    let window = std::time::Duration::from_secs(cfg.base_w as u64);
+    name_skimmed_map_spots(&mut snap.spots, &spots, window);
 
     // Heard near you: the stations a receiver close to the operator is copying, from the same
     // merged window, HF and 6 m and up each inside its own radius and cap. Nothing without a
@@ -12499,12 +13259,18 @@ async fn get_propagation(
         .unwrap_or_default();
     // The trend lines ("MUF building", "flux rising") speak only while the flux they rest on
     // is measured; with a stand-in SFI the model MUF behind them is the stand-in's.
+    // Of the openings only those known to have risen above their band's usual, while stations carry
+    // them: a band listed as open all day is not "building", and a quiet one not "open".
+    let risen: Vec<_> = (snap.openings.iter())
+        .filter(|o| o.standing.is_none())
+        .cloned()
+        .collect();
     snap.insights = propagation::generate_insights(
         now,
         &wx,
         Some(&snap.wx_trend).filter(|_| stamps.usable(propagation::model::WxKey::Sfi, now)),
         &snap.advisory.bands,
-        &snap.openings,
+        &risen,
         me_ll,
         snap.space_wx.solar_wind.as_ref(),
     );
@@ -12582,7 +13348,7 @@ impl PathStation {
             mygrid: st.mygrid.clone(),
             prop_engine: st.prop_engine.clone(),
             power: assumed_power(eng),
-            ant_gain_dbi: st.ant_tx_gain_dbi + st.ant_rx_gain_dbi,
+            ant_gain_dbi: st.prediction_gain_dbi(),
         }
     }
 }
@@ -12778,7 +13544,7 @@ async fn contact_path_day(
         (
             st.mygrid.clone(),
             st.station_power_w,
-            st.ant_tx_gain_dbi + st.ant_rx_gain_dbi,
+            st.prediction_gain_dbi(),
         )
     })
     .await?;
@@ -12796,7 +13562,7 @@ fn path_grading_status() -> path_grades::Status {
     path_grades::status()
 }
 
-/// The region strips: ten fixed DX regions' path over the day from the operator's grid — both
+/// The region strips: the fixed DX regions' path over the day from the operator's grid — both
 /// routes per band and UTC hour, the route the model favours, and each hour's Kp with its source.
 /// With P.533 the sweep (~2 s of compute, on a blocking thread, no Engine lock held) is kept six
 /// hours in memory and beside settings.json (`path_regions`); the hours' Kp is re-read from the
@@ -12814,7 +13580,7 @@ async fn get_path_regions(
             st.mygrid.clone(),
             st.prop_engine.clone(),
             assumed_power(&eng),
-            st.ant_tx_gain_dbi + st.ant_rx_gain_dbi,
+            st.prediction_gain_dbi(),
         )
     };
     let station_power_w = Some(power.watts);
@@ -13043,6 +13809,78 @@ mod served_advisory_tests {
         let fresh =
             super::connect_board(cached(NOW - 60), "KD9TAW".into(), "EN52".into(), None, NOW);
         assert!(fresh.bands.iter().any(|b| !b.modeled.is_empty()));
+    }
+
+    /// The detector is told the radio's own level, rig control state and over, each as it is: with
+    /// any of them left out, a radio that was switched off would count as hearing nobody.
+    #[test]
+    fn the_detector_is_told_what_the_radio_shows_of_its_hearing() {
+        let engine = tempo_app::engine::Engine::new("KD9TAW", "EN52", 0);
+        let mut radio = engine.snapshot().radio;
+        for cat_ok in [None, Some(false), Some(true)] {
+            for (rx_level, transmitting, decoded) in [(0.0, true, false), (0.25, false, true)] {
+                (radio.rx_level, radio.cat_ok) = (rx_level, cat_ok);
+                radio.transmitting = transmitting;
+                assert_eq!(
+                    super::opening_receiver(&radio, 7, decoded),
+                    propagation::Receiver {
+                        radio: 7,
+                        level: rx_level,
+                        cat_ok,
+                        decoded,
+                        transmitting,
+                    }
+                );
+            }
+        }
+    }
+
+    /// The TV summary page shows what the tracker says of the bands, and of one that is only listed
+    /// as open what is known of its usual.
+    #[test]
+    fn the_tv_board_says_which_bands_were_not_seen_to_open() {
+        let mut tracker = propagation::OpeningTracker::default();
+        let heard: Vec<propagation::PathSpot> = (0..8)
+            .map(|k| propagation::PathSpot {
+                time: NOW - k,
+                tx_call: format!("F{k}AR"),
+                tx_grid: Some("JN58".into()),
+                rx_call: "KD9TAW".into(),
+                rx_grid: Some("EN52".into()),
+                band: propagation::model::Band::B20,
+                mode: None,
+                snr: None,
+                freq_mhz: None,
+            })
+            .collect();
+        let mut snap = cached(NOW - 60);
+        snap.openings = propagation::detect_openings_tracked(
+            "KD9TAW",
+            "EN52",
+            NOW,
+            &heard,
+            &propagation::SpaceWx::default(),
+            &mut tracker,
+            false,
+            propagation::Feeds::default(),
+            None,
+        );
+        let mut risen = snap.openings[0].clone();
+        risen.standing = None;
+        snap.openings.push(risen);
+        let board = super::connect_board(snap, "KD9TAW".into(), "EN52".into(), None, NOW);
+        let said: Vec<_> = board
+            .openings
+            .iter()
+            .map(|o| o.standing.as_deref())
+            .collect();
+        assert_eq!(
+            said,
+            [
+                Some("Active; whether it is more than usual is not known"),
+                None
+            ]
+        );
     }
 
     /// The TV summary prints an index only while it may speak for now: the hours-old Kp and X-ray
@@ -13613,7 +14451,7 @@ async fn get_band_outlook(
             st.mygrid.clone(),
             st.prop_engine.clone(),
             assumed_power(&eng),
-            st.ant_tx_gain_dbi + st.ant_rx_gain_dbi,
+            st.prediction_gain_dbi(),
         )
     };
     let station_power_w = Some(power.watts);
@@ -13951,6 +14789,69 @@ mod storm_key_tests {
 }
 
 #[cfg(test)]
+mod antenna_counted_once_tests {
+    use super::{path_grades, path_regions, PathStation};
+    use propagation::SpaceWx;
+
+    /// One Yagi entered in both boxes, as the old hint asked for.
+    fn yagi_in_both() -> tempo_app::engine::Engine {
+        let mut e = tempo_app::engine::Engine::new("W9XYZ", "EN37", 0);
+        let mut s = e.settings().clone();
+        s.ant_tx_gain_dbi = 6.0;
+        s.ant_rx_gain_dbi = 6.0;
+        e.apply_settings(s);
+        e
+    }
+
+    /// Every prediction asks how well this station is heard, so it counts one gain, once.
+    #[test]
+    fn one_antenna_in_both_boxes_counts_once() {
+        let e = yagi_in_both();
+        assert_eq!(PathStation::read(&e).ant_gain_dbi, 6.0, "the path card");
+        let kept = (e.settings().ant_tx_gain_dbi, e.settings().ant_rx_gain_dbi);
+        assert_eq!(kept, (6.0, 6.0), "neither value is thrown away");
+        let shared = std::sync::Arc::new(super::Mutex::new(e));
+        let job = path_grades::capture(&shared, 0, None);
+        assert_eq!(job.ant_gain_dbi, 6.0, "the grades of the log");
+    }
+
+    /// The other predictions read their settings inside commands no test can call, so this reads
+    /// the source: nothing on the prediction side touches either gain itself.
+    #[test]
+    fn no_prediction_reads_the_gain_boxes_itself() {
+        for (file, text) in [
+            ("lib.rs", include_str!("lib.rs")),
+            ("path_grades.rs", include_str!("path_grades.rs")),
+        ] {
+            // Split so this test does not find itself.
+            for field in [
+                concat!("st.ant_tx", "_gain_dbi"),
+                concat!("st.ant_rx", "_gain_dbi"),
+            ] {
+                assert_eq!(text.matches(field).count(), 0, "{file}: {field}");
+            }
+        }
+        let asks = include_str!("lib.rs")
+            .matches(concat!("st.prediction", "_gain_dbi()"))
+            .count();
+        assert_eq!(
+            asks, 5,
+            "the path card, a contact's day, regions, outlook, DXpeditions"
+        );
+    }
+
+    /// A region sweep an older Nexus kept on disk, made with both gains added up, is not shown.
+    #[test]
+    fn a_sweep_kept_with_the_old_sum_is_not_served() {
+        let e = yagi_in_both();
+        let key = |gain: f64| {
+            path_regions::sweep_key(0, "EN37", "p533", Some(100.0), gain, &SpaceWx::default())
+        };
+        assert_ne!(key(6.0 + 6.0), key(PathStation::read(&e).ant_gain_dbi));
+    }
+}
+
+#[cfg(test)]
 mod dxped_windows_key_tests {
     use super::dxped_windows_key;
     use propagation::SpaceWx;
@@ -13997,7 +14898,7 @@ async fn get_dxped_windows(
             st.mygrid.clone(),
             st.prop_engine.clone(),
             assumed_power(&eng),
-            st.ant_tx_gain_dbi + st.ant_rx_gain_dbi,
+            st.prediction_gain_dbi(),
         )
     };
     let station_power_w = Some(power.watts);
@@ -14679,6 +15580,11 @@ fn us_state_hint_from(
     if entity.is_none() && propagation::dxcc::at_sea_or_in_air(call) {
         return None;
     }
+    // A US call that names its state after itself (`W1AW/5AR`) is in that state: its licence, and
+    // a grid it was heard with elsewhere, say where its home station is.
+    if let Some(st) = propagation::dxcc::state_in_call(call) {
+        return Some((st.to_string(), License));
+    }
     if let Some(entity) = entity {
         if let Some(st) = propagation::dxcc::state_for_entity(entity) {
             return Some((st.to_string(), License));
@@ -14687,8 +15593,11 @@ fn us_state_hint_from(
             return None;
         }
     }
-    if let Some(st) = fcc(call) {
-        return Some((st.to_string(), License));
+    // Signed from another call area (`K1ABC/W4`), it is not where its licence is.
+    if !propagation::dxcc::signed_away_from_home(call) {
+        if let Some(st) = fcc(call) {
+            return Some((st.to_string(), License));
+        }
     }
     grid.map(str::trim)
         .filter(|g| !g.is_empty())
@@ -15237,8 +16146,8 @@ struct ContestPlace {
 /// scorer does not count. Read-only, and per keystroke.
 #[tauri::command]
 fn contest_place(call: String, event: String) -> Option<ContestPlace> {
-    let wae = tempo_core::fd_rules::ruleset_by_id(&event, tempo_core::fd_rules::CURRENT_RULES_YEAR)
-        .is_some_and(|rs| rs.scoring.counts_wae_areas());
+    let wae =
+        tempo_core::fd_rules::ruleset_now(&event).is_some_and(|rs| rs.scoring.counts_wae_areas());
     contest_place_call(&call).map(|l| ContestPlace {
         entity: tempo_core::contest::counted_country(l.entity, wae),
         cq_zone: l.cq_zone,
@@ -15260,8 +16169,8 @@ struct ContestStatsPlace {
 /// the country file cannot place it. Read-only and local — the country file, nothing else.
 #[tauri::command]
 fn contest_stats_places(calls: Vec<String>, event: String) -> Vec<Option<ContestStatsPlace>> {
-    let wae = tempo_core::fd_rules::ruleset_by_id(&event, tempo_core::fd_rules::CURRENT_RULES_YEAR)
-        .is_some_and(|rs| rs.scoring.counts_wae_areas());
+    let wae =
+        tempo_core::fd_rules::ruleset_now(&event).is_some_and(|rs| rs.scoring.counts_wae_areas());
     calls
         .iter()
         .map(|call| {
@@ -15297,6 +16206,11 @@ fn contest_call_resolver_install() {
 struct FdRulesStatus {
     /// Newest rules year in the ACTIVE table (the one scoring this session).
     rules_year: u16,
+    /// Oldest rules year in the ACTIVE table: one file may hold sets of two years.
+    oldest_rules_year: u16,
+    /// The rules year of the contest running now, else the next to start: what the reminder to
+    /// check for updates goes by ([`tempo_core::fd_rules::next_rules_year`]).
+    next_rules_year: u16,
     /// `generated` stamp of the ACTIVE rules data.
     active_generated: String,
     /// `generated` stamp of the INSTALLED (downloaded) file, `""` if none — when it is
@@ -15323,8 +16237,11 @@ struct FdRulesStatus {
 
 fn fd_rules_status() -> FdRulesStatus {
     let m = fd_rules_feed::read_meta(&shared_data_dir());
+    let (oldest_rules_year, rules_year) = tempo_core::fd_rules::active_rules_years();
     FdRulesStatus {
-        rules_year: tempo_core::fd_rules::active_rules_year(),
+        rules_year,
+        oldest_rules_year,
+        next_rules_year: tempo_core::fd_rules::next_rules_year(now_unix().max(0) as u64),
         active_generated: tempo_core::fd_rules::active_generated().to_string(),
         auto_check: m.auto_on(),
         keyed: fd_rules_feed::signed(fd_rules_feed::PUBLIC_KEY),
@@ -15615,11 +16532,11 @@ fn fd_ruleset_dto(fd_event: &str) -> FdRulesetDto {
     // (`problem`), and no Field Day facts — the setup's start blocker reads `problem`.
     let event = tempo_core::fieldday::FdEvent::from_code(fd_event);
     let id = fd_event.trim();
-    let found = tempo_core::fd_rules::ruleset_by_id(id, tempo_core::fd_rules::CURRENT_RULES_YEAR);
+    let found = tempo_core::fd_rules::ruleset_now(id);
     let missing_custom = found.is_none() && tempo_app::custom_contests::is_custom_id(id);
-    let rs = found.unwrap_or_else(|| {
-        tempo_core::fd_rules::ruleset(event, tempo_core::fd_rules::CURRENT_RULES_YEAR)
-    });
+    let rs = found
+        .or_else(|| tempo_core::fd_rules::ruleset_now(event.code()))
+        .expect("every rules file holds both Field Days");
     if missing_custom {
         return FdRulesetDto {
             event: id.to_string(),
@@ -15855,9 +16772,7 @@ fn contest_windows() -> Vec<ContestWindowDto> {
 fn contest_windows_at(now: u64) -> Vec<ContestWindowDto> {
     tempo_core::fd_rules::ruleset_ids()
         .into_iter()
-        .filter_map(|id| {
-            tempo_core::fd_rules::ruleset_by_id(id, tempo_core::fd_rules::CURRENT_RULES_YEAR)
-        })
+        .filter_map(|id| tempo_core::fd_rules::ruleset_at(id, now))
         .map(|rs| {
             let w = rs.next_or_running(now);
             ContestWindowDto {
@@ -15883,10 +16798,7 @@ fn fd_ruleset_preview_of(settings: &Settings) -> FdRulesetDto {
     // same station data, so what Settings shows is what will go on the air — a second
     // derivation here is exactly how the preview would come to reassure an operator
     // about a role they are not in.
-    if let Some(rs) = tempo_core::fd_rules::ruleset_by_id(
-        dto.event.as_str(),
-        tempo_core::fd_rules::CURRENT_RULES_YEAR,
-    ) {
+    if let Some(rs) = tempo_core::fd_rules::ruleset_now(dto.event.as_str()) {
         // The sponsor's entry classes, for the ENTRY-CLASS picker beside the category axes.
         dto.entry_classes = rs.entry_classes.iter().map(|c| c.to_string()).collect();
         // …and the declarations its template names, each offered only where it is written.
@@ -15996,6 +16908,10 @@ struct TleSnapshot {
     /// entry is an upstream assertion, not an inference.
     #[serde(default)]
     catalog: Vec<propagation::live::tle::SatCatalogEntry>,
+    /// The satellites that only send (`MirrorManifest::receive_only`), kept like `catalog` across a
+    /// leg that says nothing about them. `None` = never told.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    receive_only: Option<Vec<propagation::sat::Tle>>,
     /// Operator file-imports, merged over `elements` by NORAD (newest epoch
     /// wins) and persisted across refreshes (phase 2 fills it).
     #[serde(default)]
@@ -16011,7 +16927,7 @@ struct TleSnapshot {
 #[derive(serde::Deserialize)]
 #[serde(untagged)]
 enum TleSnapshotOnDisk {
-    Snapshot(TleSnapshot),
+    Snapshot(Box<TleSnapshot>),
     Legacy(Vec<propagation::sat::Tle>),
 }
 
@@ -16026,7 +16942,7 @@ fn load_tle_snapshot_from(path: &std::path::Path) -> Option<TleSnapshot> {
 }
 fn parse_tle_snapshot(text: &str) -> Option<TleSnapshot> {
     match serde_json::from_str::<TleSnapshotOnDisk>(text).ok()? {
-        TleSnapshotOnDisk::Snapshot(s) => Some(s),
+        TleSnapshotOnDisk::Snapshot(s) => Some(*s),
         TleSnapshotOnDisk::Legacy(v) if !v.is_empty() => Some(TleSnapshot {
             schema: 1,
             fetched_at: 0,
@@ -16036,6 +16952,7 @@ fn parse_tle_snapshot(text: &str) -> Option<TleSnapshot> {
             count: v.len(),
             elements: v,
             catalog: Vec::new(),
+            receive_only: None,
             imported: Vec::new(),
             aliases: Default::default(),
         }),
@@ -16150,6 +17067,10 @@ struct SatBird {
     /// nothing left to work — and the two must stay distinguishable.
     #[serde(skip_serializing_if = "Option::is_none")]
     classes: Option<Vec<String>>,
+    /// A satellite that only sends (a weather satellite's pictures): nothing to work, and shown as
+    /// receive only rather than as a silent amateur bird.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    receive_only: bool,
 }
 
 /// The catalog marks a bird's row carries: SatNOGS's status verbatim, whether
@@ -16168,6 +17089,16 @@ fn catalog_marks(
         Some(c) => (Some(c.status.clone()), c.amateur, c.classes.clone()),
         None => (None, false, None),
     }
+}
+
+/// Is this one of the satellites that only send ([`TleSnapshot::receive_only`])?
+fn is_receive_only(
+    catalog: &std::collections::HashMap<u32, propagation::live::tle::SatCatalogEntry>,
+    norad: Option<u32>,
+) -> bool {
+    norad
+        .and_then(|n| catalog.get(&n))
+        .is_some_and(|c| c.receive_only)
 }
 
 /// A bird the amateur catalog knows about that has NO row in this view, and
@@ -16644,6 +17575,7 @@ async fn satellite_view_from_inputs(
                     status: status.clone(),
                     amateur,
                     classes,
+                    receive_only: is_receive_only(&catalog, norad),
                 });
                 if need_passes {
                     if let Some(obs) = observer {
@@ -16761,6 +17693,9 @@ fn tle_seed(now: i64) -> Option<propagation::live::tle::MirrorManifest> {
     let mut seed = propagation::live::tle::parse_mirror_manifest(&text).ok()?;
     seed.elements
         .retain(|t| propagation::live::tle::tle_bird_ok(t, now));
+    if let Some(r) = seed.receive_only.as_mut() {
+        r.retain(|t| propagation::live::tle::tle_bird_ok(t, now));
+    }
     (!seed.elements.is_empty() || !seed.catalog.is_empty()).then_some(seed)
 }
 
@@ -16795,6 +17730,7 @@ fn tle_seed_floor(
             count: seed.elements.len(),
             elements: seed.elements,
             catalog: seed.catalog,
+            receive_only: seed.receive_only,
             imported: Vec::new(),
             aliases: Default::default(),
         };
@@ -16802,6 +17738,7 @@ fn tle_seed_floor(
     if snap.catalog.is_empty() {
         snap.catalog = seed.catalog;
     }
+    snap.receive_only = snap.receive_only.or(seed.receive_only);
     tle_merge_newest_epoch(&mut snap.elements, seed.elements, now);
     snap.count = snap.elements.len();
     snap
@@ -16844,11 +17781,12 @@ fn tles_load_from_disk() {
     }
 }
 
-/// `elements` + `imported` merged by NORAD, newest epoch winning — the one
+/// `elements` + `receive_only` + `imported` merged by NORAD, newest epoch winning — the one
 /// element list every consumer sees (an operator import of a new launch beats
 /// the group file until the group catches up, and vice versa).
 fn tle_merged_elements(s: &TleSnapshot) -> Vec<propagation::sat::Tle> {
-    if s.imported.is_empty() {
+    let receive_only = s.receive_only.as_deref().unwrap_or_default();
+    if s.imported.is_empty() && receive_only.is_empty() {
         return s.elements.clone();
     }
     let now = now_unix();
@@ -16861,7 +17799,7 @@ fn tle_merged_elements(s: &TleSnapshot) -> Vec<propagation::sat::Tle> {
         .enumerate()
         .filter_map(|(i, t)| propagation::sat::norad_id(&t.line1).map(|n| (n, i)))
         .collect();
-    for t in &s.imported {
+    for t in receive_only.iter().chain(&s.imported) {
         let Some(n) = propagation::sat::norad_id(&t.line1) else {
             continue;
         };
@@ -16906,10 +17844,12 @@ fn tle_record_aliases(snap: &mut TleSnapshot) {
     let TleSnapshot {
         aliases,
         elements,
+        receive_only,
         imported,
         ..
     } = snap;
     tle_extend_aliases(aliases, elements);
+    tle_extend_aliases(aliases, receive_only.as_deref().unwrap_or_default());
     tle_extend_aliases(aliases, imported);
 }
 
@@ -16969,16 +17909,47 @@ fn resolve_birds<'a>(
 
 /// The serving snapshot's amateur catalog, NORAD-keyed. Empty when the cache
 /// predates schema 2 or came from the Celestrak leg — callers then stamp
-/// nothing, which is exactly the pre-catalog behavior.
+/// nothing, which is exactly the pre-catalog behavior. The satellites that only
+/// send are in it too, see [`catalog_of`].
 fn tle_catalog() -> std::collections::HashMap<u32, propagation::live::tle::SatCatalogEntry> {
     tles_load_from_disk();
     TLES.lock()
         .ok()
-        .and_then(|g| {
-            g.as_ref()
-                .map(|s| s.catalog.iter().map(|c| (c.norad, c.clone())).collect())
-        })
+        .and_then(|g| g.as_ref().map(catalog_of))
         .unwrap_or_default()
+}
+
+/// The amateur catalog of `s`, and an entry for each satellite that only sends: in orbit, nothing
+/// amateur on it, classified with nothing to work. So every surface that suggests a bird to work or
+/// stars one by itself passes them over, as it does a silent bird, and `receive_only` says why.
+fn catalog_of(
+    s: &TleSnapshot,
+) -> std::collections::HashMap<u32, propagation::live::tle::SatCatalogEntry> {
+    let sending = s.receive_only.iter().flatten().filter_map(|t| {
+        let norad = propagation::sat::norad_id(&t.line1)?;
+        Some(propagation::live::tle::SatCatalogEntry {
+            norad,
+            name: t.name.clone(),
+            status: "in orbit".into(),
+            amateur: false,
+            decayed: false,
+            classes: Some(Vec::new()),
+            src: None,
+            receive_only: true,
+        })
+    });
+    // A bird that can be worked is never receive only; one listed for a beacon alone may be.
+    let workable = |c: &propagation::live::tle::SatCatalogEntry| {
+        (c.classes.iter().flatten()).any(|class| class != "beacon")
+    };
+    let mut entries: std::collections::HashMap<_, _> =
+        s.catalog.iter().cloned().map(|c| (c.norad, c)).collect();
+    for c in sending {
+        if !entries.get(&c.norad).is_some_and(workable) {
+            entries.insert(c.norad, c);
+        }
+    }
+    entries
 }
 
 /// The serving snapshot's alias map (a clone — dozens of entries at most).
@@ -17035,6 +18006,9 @@ fn tle_absorb_foreign(snap: &mut TleSnapshot, disk: TleSnapshot, now: i64) {
     if snap.catalog.is_empty() {
         snap.catalog = disk.catalog;
     }
+    if snap.receive_only.is_none() {
+        snap.receive_only = disk.receive_only;
+    }
 }
 
 /// A mirror 304: the published set hasn't changed — bump the freshness stamp
@@ -17072,13 +18046,15 @@ fn tles_touch_fetched_at() {
 /// `catalog` is `None` for a leg that has no catalog to offer (Celestrak),
 /// and the previous one is KEPT: statuses change on a scale of weeks, so a
 /// six-hour-old catalog stamped on fresher elements is right, while dropping
-/// it because the fallback leg ran would blank every status pill.
+/// it because the fallback leg ran would blank every status pill. `receive_only`
+/// is the same: `None` keeps the set there is.
 fn tles_install(
     elements: Vec<propagation::sat::Tle>,
     source: &str,
     generated: Option<String>,
     etag: Option<String>,
     catalog: Option<Vec<propagation::live::tle::SatCatalogEntry>>,
+    receive_only: Option<Vec<propagation::sat::Tle>>,
 ) {
     use std::sync::atomic::Ordering;
     TLE_FAILS.store(0, Ordering::SeqCst);
@@ -17093,13 +18069,14 @@ fn tles_install(
             // Rename survival (phase 4): record the OUTGOING set's names
             // before this install replaces them, then the incoming names —
             // a bird renamed upstream keeps its old name resolving.
-            let (imported, mut aliases, prev_catalog) = match g.as_mut() {
+            let (imported, mut aliases, prev_catalog, prev_receive_only) = match g.as_mut() {
                 Some(prev) => {
                     tle_record_aliases(prev);
                     (
                         prev.imported.clone(),
                         prev.aliases.clone(),
                         prev.catalog.clone(),
+                        prev.receive_only.clone(),
                     )
                 }
                 None => Default::default(),
@@ -17114,6 +18091,7 @@ fn tles_install(
                 count: elements.len(),
                 elements,
                 catalog: catalog.unwrap_or(prev_catalog),
+                receive_only: receive_only.or(prev_receive_only),
                 imported,
                 aliases,
             };
@@ -17187,7 +18165,7 @@ fn tle_celestrak_leg(ratchet: usize, manual: bool) -> Result<(), (TleFailKind, S
         Ok(t) => match tle::validate_tles(&t, ratchet, now_unix()) {
             Ok(clean) => {
                 // No catalog on this leg — the previous one is kept.
-                tles_install(clean, "celestrak", None, None, None);
+                tles_install(clean, "celestrak", None, None, None, None);
                 Ok(())
             }
             Err(e) => Err((
@@ -17249,6 +18227,7 @@ fn tle_refresh_flight(
             Ok(TleMirrorFetch::Fresh {
                 elements,
                 catalog,
+                receive_only,
                 generated,
                 etag,
             }) => {
@@ -17257,7 +18236,11 @@ fn tle_refresh_flight(
                         // A schema-1 mirror (or a rollback) sends no catalog:
                         // keep the one we have rather than blanking every status.
                         let catalog = (!catalog.is_empty()).then_some(catalog);
-                        tles_install(clean, "mirror", generated, etag, catalog);
+                        let receive_only = receive_only.map(|mut r| {
+                            r.retain(|t| tle::tle_bird_ok(t, now_unix()));
+                            r
+                        });
+                        tles_install(clean, "mirror", generated, etag, catalog, receive_only);
                         Ok(())
                     }
                     Err(e) => Err((TleFailKind::Failed, format!("mirror TLE set refused: {e}"))),
@@ -17649,6 +18632,7 @@ fn tles_import(new: Vec<propagation::sat::Tle>) {
                 count: 0,
                 elements: Vec::new(),
                 catalog: Vec::new(),
+                receive_only: None,
                 imported: Vec::new(),
                 aliases: Default::default(),
             });
@@ -18074,14 +19058,14 @@ async fn get_sat_pass_needs(
         if let Some(sn) = satnogs_snapshot(norads) {
             status_by_norad.extend(sn.statuses.into_iter().map(|st| (st.norad, st.status)));
         }
-        Ok::<_, String>(satellite_needs_passes(
-            obs,
-            &mine,
-            hours,
-            &sat_needs,
-            &status_by_norad,
-            now,
-        ))
+        let mut rows = satellite_needs_passes(obs, &mine, hours, &sat_needs, &status_by_norad, now);
+        // A satellite that only sends earns no grid and no entity.
+        for p in &mut rows {
+            if is_receive_only(&catalog, p.norad) {
+                p.earn = None;
+            }
+        }
+        Ok::<_, String>(rows)
     })
     .await
     .map_err(|e| e.to_string())??;
@@ -18195,7 +19179,7 @@ async fn get_sat_sked(
     };
 
     let Some(here) = propagation::geo::maidenhead_to_latlon(mygrid.trim()) else {
-        return Err("Set your own grid square in Settings ▸ Station first".into());
+        return Err("Set your own grid square in Settings ▸ You first".into());
     };
     let Some(there) = propagation::geo::maidenhead_to_latlon(&their_grid) else {
         return Err(format!("{their_grid} is not a Maidenhead grid square"));
@@ -18206,6 +19190,7 @@ async fn get_sat_sked(
         return Err("No satellite elements yet — fetch TLEs first".into());
     }
     let aliases = tle_aliases();
+    let catalog = tle_catalog();
     let now = now_unix();
     let days = days.clamp(1, propagation::satsked::MAX_HORIZON_DAYS);
 
@@ -18216,7 +19201,9 @@ async fn get_sat_sked(
         // the age at the PREDICTED time rather than at now — a stricter rule
         // than dropping the bird up front, and the one that makes a 14-day
         // horizon honest.
-        let mine = resolve_birds(&tles, &aliases, &names);
+        // A satellite that only sends is left out: two stations cannot meet on it.
+        let mut mine = resolve_birds(&tles, &aliases, &names);
+        mine.retain(|(_, t)| !is_receive_only(&catalog, propagation::sat::norad_id(&t.line1)));
         let birds: Vec<String> = mine.iter().map(|(label, _)| label.clone()).collect();
         let refs: Vec<&propagation::sat::Tle> = mine.iter().map(|(_, t)| *t).collect();
         let windows = propagation::satsked::mutual_schedule(
@@ -18336,10 +19323,10 @@ async fn set_sat_transponder(
 
 /// The main window entered the Satellites screen (#725): a bird held there is worked by hand, so
 /// its sideband is commanded plain until an operating section is entered. Moves no dial and keys
-/// nothing — see [`tempo_app::engine::Engine::set_sat_screen_shown`].
+/// nothing — see [`tempo_app::engine::Engine::set_sat_screen_shown`], which says what `kept` is.
 #[tauri::command(async)]
-fn sat_screen_shown(state: State<'_, SharedEngine>) {
-    engine_lock(&state).set_sat_screen_shown();
+fn sat_screen_shown(state: State<'_, SharedEngine>, kept: Option<String>) {
+    engine_lock(&state).set_sat_screen_shown(kept.as_deref());
 }
 
 /// The pick itself, with no Tauri in it, so a Remote browser's transponder card and its lock-on
@@ -18370,7 +19357,10 @@ fn pick_sat_transponder(
     // Asked HERE and not in the engine for the one thing the engine cannot know:
     // whether a human clicked. An operator choosing another transponder mid-pass
     // is what the picker is for, and it re-pins (`Engine::set_sat_transponder`).
-    if auto && engine_lock(state).sat_row_pinned_against(index) {
+    let another_row = |eng: &tempo_app::engine::Engine| {
+        eng.sat_row_pinned_against(&name, index) || eng.sat_waits_on_another_row(&name, index)
+    };
+    if auto && another_row(&engine_lock(state)) {
         return Err(format!(
             "{name}: a pass is being worked on another transponder — keeping it"
         ));
@@ -18397,6 +19387,22 @@ fn pick_sat_transponder(
         .filter(|t| t.norad == norad)
         .collect();
     hold_sat_row(state, &name, &rows, index, seen)
+}
+
+/// Is the satellite whose transmitters `rows` are one that only sends: a weather satellite with a live
+/// picture transmitter on 137-138 MHz and no live uplink at all? Then nothing is keyed while it is
+/// picked, on any of its rows (`Engine::sat_receive_only`).
+///
+/// The rule of the published list (`derivePictureSatellites` in `scripts/gen-tles.mjs`), asked of the
+/// rows themselves: so it holds with a list from before that mark, and for a satellite put in by hand.
+fn only_sends_pictures(rows: &[&propagation::live::satnogs::Transmitter]) -> bool {
+    let mut live = rows.iter().filter(|t| t.alive);
+    let pictures = live.clone().any(|t| {
+        matches!(t.mode.as_deref(), Some("LRPT" | "APT"))
+            && t.downlink_low_hz
+                .is_some_and(|hz| (137_000_000..=138_000_000).contains(&hz))
+    });
+    pictures && live.all(|t| t.uplink_low_hz.is_none())
 }
 
 /// The pick's engine half: hold row `index` of `rows` — the list `get_sat_detail` showed for
@@ -18464,26 +19470,6 @@ fn hold_sat_row(
         .filter_map(|(_, t)| t.uplink_centre_hz())
         .filter(|&hz| hz != 0 && hz != uplink)
         .collect();
-    let mut eng = engine_lock(state);
-    let seen = eng.retune_from_a_screen(seen);
-    // A bird no radio here can receive is refused before anything is held, and the reason is
-    // the pick's answer: a hold that can drive nothing would still take the dial from FT8, FT4
-    // and the TX gate (`Engine::hold_sat_transponder`). Everything below describes a hold made.
-    eng.hold_sat_transponder((
-        label,
-        index,
-        tempo_core::doppler::Transponder {
-            uplink_centre_hz: uplink,
-            downlink_centre_hz: down,
-            invert: tp.invert,
-            half_width_hz: half,
-        },
-    ))?;
-    // AFTER the pick, which clears the list — see `Engine::set_sat_alt_uplinks`.
-    eng.set_sat_alt_uplinks(alt_uplinks);
-    // ⭐ AND WHAT KIND OF BIRD THIS IS, on the same terms and for the same reason: the
-    // pick clears it, so the outgoing transponder's classification can never outlive it.
-    //
     // ARRL Field Day limits a SINGLE-CHANNEL FM satellite to one QSO per station and
     // allows the additional contact through a linear transponder, so the contest log
     // needs the two told apart. Both halves are already in hand and already used above:
@@ -18500,23 +19486,42 @@ fn hold_sat_row(
     // declared `type` it falls back to "an uplink passband wider than a channel" rather
     // than to the zero. A CW/telemetry beacon is excluded for free — `downlink_class`
     // puts it in the SSB class, not FM.
-    eng.set_sat_single_channel_fm(!tp.is_linear() && class.is_fm());
-    // …and, on the same terms, whether its uplink takes CW over that FM downlink (KOSEN-1).
-    // The downlink cannot say so, and the TX VFO's mode is otherwise derived from it
-    // (`Engine::sat_tx_mode`), which put FM on a CW-only uplink.
-    eng.set_sat_uplink_cw(tp.uplink_is_cw_only());
-    // …and whether it takes SSB over that FM downlink, on which side (HADES-L, #724): the same
-    // gap, the other emission (`Engine::sat_tx_mode`).
-    eng.set_sat_uplink_sideband(tp.uplink_sideband());
+    let single_channel_fm = !tp.is_linear() && class.is_fm();
+    // A bird no radio here can receive is refused before anything is held, and the reason is
+    // the pick's answer: a hold that can drive nothing would still take the dial from FT8, FT4
+    // and the TX gate (`Engine::hold_sat_transponder`).
+    //
     // TUNE ON PICK — the click IS the consent for the dial, exactly as it is for
-    // a spot, a repeater favourite or a band-map click. The hold is set FIRST so
-    // the tune reads the transponder it is tuning to; a refused tune (Doppler
+    // a spot, a repeater favourite or a band-map click. A refused tune (Doppler
     // off, "None — leave the dial to me", a rig that can't reach the band) never
     // disturbs the hold, and its reason is stored for the readiness rail. NO TX
     // gate is involved: this moves the dial and the split RX state, nothing else.
-    eng.sat_tune_nominal(class, (now_unix().max(0) as u64).saturating_mul(1_000));
-    eng.retune_seen_on(seen);
-    Ok(())
+    //
+    // While the radio transmits the whole of it waits for the key to go up (`Engine::pick_sat`).
+    engine_lock(state).pick_sat(
+        tempo_app::engine::SatPick {
+            label,
+            index,
+            transponder: tempo_core::doppler::Transponder {
+                uplink_centre_hz: uplink,
+                downlink_centre_hz: down,
+                invert: tp.invert,
+                half_width_hz: half,
+            },
+            alt_uplinks,
+            single_channel_fm,
+            receive_only: only_sends_pictures(rows),
+            // The downlink cannot say whether the uplink takes CW over it (KOSEN-1), and the TX
+            // VFO's mode is otherwise derived from the downlink (`Engine::sat_tx_mode`), which put
+            // FM on a CW-only uplink…
+            uplink_cw: tp.uplink_is_cw_only(),
+            // …nor whether it takes SSB, and on which side (HADES-L, #724).
+            uplink_sideband: tp.uplink_sideband(),
+            class,
+            seen: seen.map(str::to_string),
+        },
+        (now_unix().max(0) as u64).saturating_mul(1_000),
+    )
 }
 
 /// Per-bird detail for the Satellites section: SatNOGS status + transponders
@@ -18848,51 +19853,60 @@ struct SatTrackDto {
 /// because it is an I/O outcome, not a policy: rotctld refuses `P az el` on a
 /// mount with no elevation axis, and the only way to find out is to try. The
 /// driver is told which happened and decides what it means.
+///
+/// `asked` is the press that started the track, with this step's own moment, read before the track
+/// looked at its generation: a STOP pressed since that press ends the step, the azimuth-alone
+/// retry after a refused elevation included, and so does a hand move since the step.
 fn send_rot_step(
     addr: &str,
+    asked: tempo_audio::rotator::AskedAt,
     step: tempo_core::rotator::RotStep,
 ) -> tempo_core::rotator::RotOutcome {
     use tempo_core::rotator::{RotOutcome, RotStep};
     match step {
         RotStep::Hold => RotOutcome::AzOk, // never reaches the wire
-        RotStep::PointAzEl { az, el } => match tempo_audio::rotator::point_azel(addr, az, el) {
-            Ok(()) => RotOutcome::AzElOk,
-            // Elevation REFUSED — the daemon answered and said no (`RPRT -1` from the
-            // frontend's min_el/max_el check on a mount with no elevation axis). If plain
-            // azimuth then lands, this is an az-only rotator, or a transient the driver
-            // re-probes for; the driver takes two in a row to believe it.
-            //
-            // ⚠️ Only on an answered refusal. Silence is not a refusal: retrying azimuth
-            // after a timeout doubles the wait on a tick that has a satellite to keep up
-            // with, and a rotator that answers nothing is not an az-only rotator — it is
-            // gone. Before the rotctld client told the truth about replies this could not
-            // be asked, because a timeout arrived here as `Ok(())`.
-            //
-            // ⚠️ Nor is Hamlib's own `RPRT -5` (its serial timeout) or `RPRT -6` (an I/O
-            // error): rotctld answered, but only to say the CONTROLLER did not. This arm
-            // used to take every answered non-zero `RPRT`, so on a G-5500 reached over the
-            // internet one slow round trip dropped the elevation for a minute of the pass.
-            //
-            // ⚠️ And the azimuth goes alone through `point_keeping`, never `point`'s
-            // `P <az> 0`. A mount WITH an elevation axis refuses too: an elevation past its
-            // range, which Allow flip asks for on a high pass. `P <az> 0` then laid the antenna
-            // on the horizon on that tick and on every azimuth-only tick after it, while the
-            // driver believed the elevation had stayed put. `point_keeping` sends a mount with
-            // no elevation axis exactly the `P <az> 0` it always got, keeps the elevation an
-            // az/el mount reports, and sends nothing when neither can be told.
-            Err(e) if tempo_audio::rotator::says_unsupported(&e) => {
-                if tempo_audio::rotator::point_keeping(addr, Some(az), None).is_ok() {
-                    RotOutcome::AzOnly
-                } else {
-                    RotOutcome::Failed
+        RotStep::PointAzEl { az, el } => {
+            match tempo_audio::rotator::point_azel_since(addr, asked, az, el) {
+                Ok(()) => RotOutcome::AzElOk,
+                // Elevation REFUSED — the daemon answered and said no (`RPRT -1` from the
+                // frontend's min_el/max_el check on a mount with no elevation axis). If plain
+                // azimuth then lands, this is an az-only rotator, or a transient the driver
+                // re-probes for; the driver takes two in a row to believe it.
+                //
+                // ⚠️ Only on an answered refusal. Silence is not a refusal: retrying azimuth
+                // after a timeout doubles the wait on a tick that has a satellite to keep up
+                // with, and a rotator that answers nothing is not an az-only rotator — it is
+                // gone. Before the rotctld client told the truth about replies this could not
+                // be asked, because a timeout arrived here as `Ok(())`.
+                //
+                // ⚠️ Nor is Hamlib's own `RPRT -5` (its serial timeout) or `RPRT -6` (an I/O
+                // error): rotctld answered, but only to say the CONTROLLER did not. This arm
+                // used to take every answered non-zero `RPRT`, so on a G-5500 reached over the
+                // internet one slow round trip dropped the elevation for a minute of the pass.
+                //
+                // ⚠️ And the azimuth goes alone through `point_keeping`, never `point`'s
+                // `P <az> 0`. A mount WITH an elevation axis refuses too: an elevation past its
+                // range, which Allow flip asks for on a high pass. `P <az> 0` then laid the antenna
+                // on the horizon on that tick and on every azimuth-only tick after it, while the
+                // driver believed the elevation had stayed put. `point_keeping` sends a mount with
+                // no elevation axis exactly the `P <az> 0` it always got, keeps the elevation an
+                // az/el mount reports, and sends nothing when neither can be told.
+                Err(e) if tempo_audio::rotator::says_unsupported(&e) => {
+                    if tempo_audio::rotator::point_keeping_since(addr, asked, Some(az), None)
+                        .is_ok()
+                    {
+                        RotOutcome::AzOnly
+                    } else {
+                        RotOutcome::Failed
+                    }
                 }
+                Err(_) => RotOutcome::Failed,
             }
-            Err(_) => RotOutcome::Failed,
-        },
+        }
         // The azimuth-only ticks after two refusals: kept the same way, so they leave the
         // elevation where it is, which is what the driver records (`TrackDriver::record`).
         RotStep::PointAz { az } => {
-            if tempo_audio::rotator::point_keeping(addr, Some(az), None).is_ok() {
+            if tempo_audio::rotator::point_keeping_since(addr, asked, Some(az), None).is_ok() {
                 RotOutcome::AzOk
             } else {
                 RotOutcome::Failed
@@ -19154,6 +20168,33 @@ impl SatDopplerConsent {
     }
 }
 
+use rotor_press::Press;
+
+/// The newest press that took the mast for a tracker, or ended one ([`mast_is_for`]).
+static MAST_PRESS: Mutex<Option<tempo_audio::rotator::AskedAt>> = Mutex::new(None);
+
+/// Is `pressed` the newest press for the mast? Then it is noted, and what it asks for goes; one
+/// older than what stands changes nothing. ⭐ The presses decide, not the order their commands get
+/// to run: a pass or the Moon started right behind a STOP goes, also when that STOP's command is
+/// still waiting for its thread, and the late STOP leaves it alone. Asked with Engine held.
+fn mast_is_for(_held: &Engine, pressed: tempo_audio::rotator::AskedAt) -> bool {
+    let mut newest = MAST_PRESS.lock().unwrap_or_else(|e| e.into_inner());
+    if newest.is_some_and(|n| pressed.is_before(n)) {
+        return false;
+    }
+    *newest = Some(pressed);
+    true
+}
+
+impl Press {
+    /// Take the mast: the new tracker's generation, or `None` when a Stop, or a newer tracker,
+    /// came since.
+    fn claim(self, held: &Engine) -> Option<u64> {
+        mast_is_for(held, self.asked)
+            .then(|| SAT_TRACK_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1)
+    }
+}
+
 /// Arm auto-track for a bird's pass. With a rotator: far from AOS the loop is
 /// merely "armed" (no rotor commands); from 5 min out it slews to the AOS
 /// azimuth (the S.A.T. behavior — on target before the bird rises), then
@@ -19174,6 +20215,7 @@ impl SatDopplerConsent {
 /// all, when it lapses ([`presence_standing`]).
 #[tauri::command]
 async fn start_sat_track(
+    press: Press,
     state: State<'_, SharedEngine>,
     name: String,
     aos_unix: Option<i64>,
@@ -19184,7 +20226,7 @@ async fn start_sat_track(
         afar.as_ref(),
         std::time::Instant::now(),
     )?;
-    arm_sat_track(&state, name, aos_unix, standing)
+    arm_sat_track(&state, name, aos_unix, standing, press)
 }
 
 /// ⛔ What work started from afar that runs on by itself is bound to (`command_dispatch::PRESENCE_BOUND`):
@@ -19221,6 +20263,7 @@ fn arm_sat_track(
     name: String,
     aos_unix: Option<i64>,
     standing: Option<tempo_app::remote_control::Standing>,
+    since: Press,
 ) -> Result<Option<SatTrackDto>, String> {
     let (mygrid, addr, rot_cfg, consent0, sat_held, sat_tx_mode0) = {
         let eng = engine_lock(engine);
@@ -19230,7 +20273,7 @@ fn arm_sat_track(
             effective_rotator_addr(st),
             st.rotator_config(),
             SatDopplerConsent::read(&eng),
-            eng.sat_transponder_held().is_some(),
+            eng.sat_transponder_held().is_some() || eng.sat_pick_waiting().is_some(),
             eng.sat_tx_mode(),
         )
     };
@@ -19260,7 +20303,9 @@ fn arm_sat_track(
     else {
         return Ok(None);
     };
-    let gen = SAT_TRACK_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+    let gen = since
+        .claim(&engine_lock(engine))
+        .ok_or("Stopped, or another track started, before this pass was armed, so it was not.")?;
     // The pass drives Doppler as well as the rotor, so the loop needs the engine.
     let dop_engine: SharedEngine = engine.clone();
     let initial = SatTrackDto {
@@ -19336,6 +20381,7 @@ fn arm_sat_track(
                 rot_cfg,
                 engine: dop_engine,
                 gen,
+                asked: since.asked,
                 element_age_days,
                 element_epoch_unix,
                 standing,
@@ -19379,12 +20425,22 @@ struct SatTrackRun {
     engine: SharedEngine,
     /// This track's badge generation: a newer track wins every write.
     gen: u64,
+    /// The press that armed this pass. Every move of it carries that moment, so a STOP pressed at
+    /// any time since ends them all, the park included.
+    asked: tempo_audio::rotator::AskedAt,
     element_age_days: f64,
     element_epoch_unix: i64,
     /// The Remote browser authority that armed this pass, `None` for an arm made at the shack.
     /// Re-read every tick: a track the browser is no longer there to watch ends at once, with the
     /// same dial handback a stop performs. See [`tempo_app::remote_control::Standing`].
     standing: Option<tempo_app::remote_control::Standing>,
+}
+
+/// The held transponder's row, where it is one of the tracked bird's: a row of another bird's list
+/// would mark, and pick again, whatever this bird has on that row.
+fn row_of_the_tracked_bird(tracked: &str, held: &tempo_app::engine::SatTuningNow) -> Option<usize> {
+    let bird = held.label.split('|').next().unwrap_or("").trim();
+    held.index.filter(|_| bird == tracked.trim())
 }
 
 /// THE TRACK LOOP — pass clock, geometry, Doppler and the rotator until the
@@ -19402,6 +20458,7 @@ fn run_sat_track(run: SatTrackRun, clock: &dyn Fn() -> i64, tick_wait: &dyn Fn()
         rot_cfg,
         engine: dop_engine,
         gen,
+        asked: armed,
         element_age_days,
         element_epoch_unix,
         standing,
@@ -19483,7 +20540,7 @@ fn run_sat_track(run: SatTrackRun, clock: &dyn Fn() -> i64, tick_wait: &dyn Fn()
         downlink_shift_hz: dop.and_then(|d| d.downlink_shift_hz),
         uplink_shift_hz: dop.and_then(|d| d.uplink_shift_hz),
         transponder: dop.map(|d| d.label.clone()),
-        transponder_index: dop.and_then(|d| d.index),
+        transponder_index: dop.and_then(|d| row_of_the_tracked_bird(&name, d)),
         inverting: dop.is_some_and(|d| d.inverting),
         offset_hz: dop.map(|d| d.offset_hz),
         half_width_hz: dop.map(|d| d.half_width_hz),
@@ -19577,7 +20634,8 @@ fn run_sat_track(run: SatTrackRun, clock: &dyn Fn() -> i64, tick_wait: &dyn Fn()
             // is not working the bird until it is up.
             eng.set_sat_pass_engaged(t >= pass.aos_unix);
             let con = SatDopplerConsent::read(&eng);
-            let held = eng.sat_transponder_held().is_some();
+            // A bird waiting for a key to go up is as good as held: this pass will tune.
+            let held = eng.sat_transponder_held().is_some() || eng.sat_pick_waiting().is_some();
             (
                 tempo_app::settings::sat_track_mode(
                     mast.is_some(),
@@ -19679,13 +20737,21 @@ fn run_sat_track(run: SatTrackRun, clock: &dyn Fn() -> i64, tick_wait: &dyn Fn()
                 };
                 let now_ms = (t as u64).saturating_mul(1_000);
                 let mut eng = engine_lock(&dop_engine);
-                let _ = eng.sat_doppler_tick(rate, now_ms, keyed);
+                // Another bird is still held while this one waits for a key to go up.
+                if !eng.sat_waits_for(&name) {
+                    let _ = eng.sat_doppler_tick(rate, now_ms, keyed);
+                }
             }
         }
         // What the radio is ACTUALLY tuned to under Doppler, straight from
         // the engine — never inferred from the dial, which is the uplink
         // under an uplink-only mapping and ordinary split otherwise.
-        let dop = live_rate.and_then(|rate| engine_lock(&dop_engine).sat_tuning_now(rate));
+        let dop = live_rate.and_then(|rate| {
+            let eng = engine_lock(&dop_engine);
+            (!eng.sat_waits_for(&name))
+                .then(|| eng.sat_tuning_now(rate))
+                .flatten()
+        });
         // NO MAST: the pass clock, geometry and the Doppler tick above are
         // the entire job — there is no antenna to command, so the
         // driver/wire half is skipped rather than faked. `cmd` stays None
@@ -19743,11 +20809,13 @@ fn run_sat_track(run: SatTrackRun, clock: &dyn Fn() -> i64, tick_wait: &dyn Fn()
             continue;
         }
         // Stop pressed while we computed? Re-check right before the wire
-        // write — narrows the one-command-after-halt window to microseconds.
+        // write. `asked` is read first, so whoever moves the generation on
+        // after this look still keeps the command off the wire, or follows it.
+        let asked = armed.step_now();
         if SAT_TRACK_GEN.load(Ordering::SeqCst) != gen {
             return;
         }
-        let outcome = send_rot_step(addr, step);
+        let outcome = send_rot_step(addr, asked, step);
         driver.record(step, outcome, sat_az, sat_el);
         // ⭐ ASK THE MAST WHERE IT ACTUALLY IS. Accepting a command is not arriving: a jam, a
         // slipped belt, a hit stop or a controller in local all take `P` and answer `RPRT 0`
@@ -19914,7 +20982,10 @@ fn run_sat_track(run: SatTrackRun, clock: &dyn Fn() -> i64, tick_wait: &dyn Fn()
     //    unrecoverable surprise the post-pass default exists to avoid. His own
     //    "point it yourself" stands until he asks for something else.
     if let Some(addr) = addr.as_deref() {
-        let _ = tempo_audio::rotator::stop(addr);
+        // The park is the pass's last move. The halt before it is the pass's own, not a STOP
+        // somebody pressed, so it does not give the park up; a STOP, or a hand move, does.
+        let asked = armed.step_now();
+        let _ = tempo_audio::rotator::halt(addr);
         // Post-pass: park or go to ready ONLY if the operator asked for it —
         // the default leaves the mast exactly where the pass finished, because
         // moving a mast nobody asked to move is the one unrecoverable
@@ -19925,7 +20996,7 @@ fn run_sat_track(run: SatTrackRun, clock: &dyn Fn() -> i64, tick_wait: &dyn Fn()
                 // The park is an ABSOLUTE position the operator configured, so it is not part
                 // of this pass's flipped frame — only the trim and the wrap apply.
                 let (paz, pel) = tempo_core::rotator::point_for(paz, pel, &rot_cfg, None);
-                if let Err(e) = tempo_audio::rotator::point_azel(addr, paz, pel) {
+                if let Err(e) = tempo_audio::rotator::point_azel_since(addr, asked, paz, pel) {
                     // ⭐ MAST SAFETY, and the old fallback had it backwards. It answered a
                     // failed park by sending `point(addr, paz)` — which writes `P <az> 0`, i.e.
                     // ELEVATION ZERO. A park exists to put the antenna somewhere wind-safe, and
@@ -19945,7 +21016,9 @@ fn run_sat_track(run: SatTrackRun, clock: &dyn Fn() -> i64, tick_wait: &dyn Fn()
                     // elevation the pass found refused (a flip past its range) keeps the
                     // elevation it reports rather than being parked on the horizon.
                     if !driver.azel_ok() {
-                        if let Err(e) = tempo_audio::rotator::point_keeping(addr, Some(paz), None) {
+                        if let Err(e) =
+                            tempo_audio::rotator::point_keeping_since(addr, asked, Some(paz), None)
+                        {
                             conn_log(
                                 "Rotator",
                                 "error",
@@ -19981,7 +21054,7 @@ fn run_sat_track(run: SatTrackRun, clock: &dyn Fn() -> i64, tick_wait: &dyn Fn()
     // at that ask and in `SatTrackLoss::ends_pass` — changing this line alone
     // changes nothing.
     if ending.ends_pass() {
-        engine_lock(&dop_engine).set_sat_transponder(None);
+        engine_lock(&dop_engine).end_sat_pass(&name);
     }
     if let Ok(mut g) = SAT_TRACK.lock() {
         if SAT_TRACK_GEN.load(Ordering::SeqCst) == gen {
@@ -19990,15 +21063,32 @@ fn run_sat_track(run: SatTrackRun, clock: &dyn Fn() -> i64, tick_wait: &dyn Fn()
     }
 }
 
-/// Disarm auto-track: the loop exits on its next tick; halt the rotor now.
+/// Disarm auto-track: the loop exits on its next tick; halt the rotor now. An error says the
+/// rotator did not take the STOP and may still be turning; the track has ended all the same.
 #[tauri::command]
-async fn stop_sat_track(state: State<'_, SharedEngine>) -> Result<(), String> {
-    let halt = disarm_sat_track(&state);
-    if let Some(addr) = halt {
-        let _ =
-            tauri::async_runtime::spawn_blocking(move || tempo_audio::rotator::stop(&addr)).await;
-    }
-    Ok(())
+async fn stop_sat_track(press: Press, state: State<'_, SharedEngine>) -> Result<(), String> {
+    stop_track(&state, press.asked).await
+}
+
+/// [`stop_sat_track`]'s whole body, on any handle to the engine, for the tests.
+async fn stop_track(
+    engine: &SharedEngine,
+    pressed: tempo_audio::rotator::AskedAt,
+) -> Result<(), String> {
+    let (halt, external) = {
+        let mut eng = engine_lock(engine);
+        (
+            disarm_sat_track_for(&mut eng, pressed),
+            eng.settings().rotator_host.clone(),
+        )
+    };
+    let Some(addr) = halt else {
+        return Ok(()); // no rotator: there is no mast to stop
+    };
+    tauri::async_runtime::spawn_blocking(move || tempo_audio::rotator::stop_since(&addr, pressed))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| rotator_error(e, &external))
 }
 
 /// The disarm itself, with no Tauri in it, so a Remote browser's Stop reaches exactly this code.
@@ -20015,12 +21105,23 @@ fn disarm_sat_track(engine: &SharedEngine) -> Option<String> {
 /// its own, the station refused the browser's very next request `stationBusy` while the two
 /// contended — its own Stop making it look busy.
 fn disarm_sat_track_locked(eng: &mut Engine) -> Option<String> {
+    disarm_sat_track_for(eng, tempo_audio::rotator::asked_now())
+}
+
+/// [`disarm_sat_track_locked`] for a STOP pressed at `pressed`: a track started after it goes on.
+fn disarm_sat_track_for(
+    eng: &mut Engine,
+    pressed: tempo_audio::rotator::AskedAt,
+) -> Option<String> {
+    if !mast_is_for(eng, pressed) {
+        return effective_rotator_addr(eng.settings());
+    }
     SAT_TRACK_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     // Was a track actually LIVE? (The badge is the live marker.) Stopping one
     // is also the dial handback: the loop's own LOS handback never runs on
     // this path (its generation check `return`s before it), and every stop
-    // button promises "the dial is handed back". An IDLE stop — RotorStrip's
-    // belt-and-braces halt before a bare rotor stop — must instead leave a
+    // button promises "the dial is handed back". An IDLE stop — the rotor's STOP
+    // or a manual move with no track running — must instead leave a
     // pre-pass transponder pick alone: releasing a hold the operator staged
     // for a later pass would be doing more than was asked.
     let was_live = SAT_TRACK
@@ -20046,8 +21147,8 @@ fn sat_track_status() -> Result<Option<SatTrackDto>, String> {
 //
 // ⭐ ONE TRACKER AT A TIME, by construction rather than by convention: the Moon follow takes its
 // generation from `SAT_TRACK_GEN`, the counter the satellite track owns the mast by. Arming a
-// pass bumps it, so the Moon loop exits on its next tick; Stop (`stop_sat_track`, which every
-// manual move in the Rotor pane calls first) bumps it too; and starting the Moon follow disarms a
+// pass bumps it, so the Moon loop exits on its next tick; Stop and every manual move in the Rotor
+// pane (`stop_sat_track`, `stop_rotator`, `turn_by_hand`) bump it too; and starting the Moon follow disarms a
 // live pass the way Stop does, dial handback included. The Moon's badge is stamped with the
 // generation it was published under and reads as idle the moment the counter moves on.
 
@@ -20092,7 +21193,17 @@ struct EmeWindowDto {
     open_now: bool,
 }
 
-/// What the Rotor pane shows of the Moon.
+/// The Moon from the DX station, and what the path to it does to a signal.
+#[derive(serde::Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+struct MoonDxDto {
+    az_deg: f64,
+    el_deg: f64,
+    /// The shift between the two stations (WSJT-X's DxDop), on the dial frequency.
+    doppler_hz: f64,
+}
+
+/// What the Rotor pane and the FT screen's Moon panel show of the Moon.
 #[derive(serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 struct MoonStatusDto {
@@ -20104,6 +21215,42 @@ struct MoonStatusDto {
     /// The next EME window with `dx_grid` in the next 48 h, when one was asked for and there is
     /// one; `None` otherwise (the pane says which).
     window: Option<EmeWindowDto>,
+    /// The Moon above this station's own horizon: until when, or from when, in the next 48 h.
+    pass: Option<EmeWindowDto>,
+    /// The shift of the station's own echo (WSJT-X's SelfDop), on the dial frequency.
+    self_doppler_hz: f64,
+    /// How long that echo takes.
+    echo_delay_s: f64,
+    /// The same for `dx_grid`, when one was asked for.
+    dx: Option<MoonDxDto>,
+}
+
+/// The Moon at `now` for the station at `obs` and the one at `dx`, on `dial_mhz`.
+fn moon_status_dto(
+    obs: (f64, f64),
+    dx: Option<(f64, f64)>,
+    dial_mhz: f64,
+    now: i64,
+) -> MoonStatusDto {
+    let m = propagation::moon::look(obs, now);
+    let eme = propagation::moon::eme_figures(obs, dx, dial_mhz * 1e6, now);
+    MoonStatusDto {
+        az_deg: m.az_deg,
+        el_deg: m.el_deg,
+        track: moon_track_now(),
+        window: dx.and_then(|dx| eme_window_dto(obs, dx, now)),
+        pass: eme_window_dto(obs, obs, now),
+        self_doppler_hz: eme.self_doppler_hz,
+        echo_delay_s: eme.echo_delay_s,
+        dx: dx.zip(eme.dx_doppler_hz).map(|(dx, doppler_hz)| {
+            let m = propagation::moon::look(dx, now);
+            MoonDxDto {
+                az_deg: m.az_deg,
+                el_deg: m.el_deg,
+                doppler_hz,
+            }
+        }),
+    }
 }
 
 /// The first EME window with `dx` in the 48 hours from `now`, in 5-minute steps.
@@ -20116,36 +21263,35 @@ fn eme_window_dto(obs: (f64, f64), dx: (f64, f64), now: i64) -> Option<EmeWindow
 }
 
 /// The Moon from this station, and the follow's state. `None` when the station's own grid is not
-/// set: where the Moon stands depends on where you are. `dx_grid` asks for an EME window with
-/// that grid as well.
+/// set: where the Moon stands depends on where you are. `dx_grid` asks for the figures of that
+/// grid, and an EME window with it, as well.
 #[tauri::command]
 async fn moon_status(
     state: State<'_, SharedEngine>,
     dx_grid: Option<String>,
 ) -> Result<Option<MoonStatusDto>, String> {
-    let grid = with_engine(&state, |eng| eng.settings().mygrid.clone()).await?;
+    let (grid, dial_mhz) = with_engine(&state, |eng| {
+        let st = eng.settings();
+        (st.mygrid.clone(), st.dial_mhz)
+    })
+    .await?;
     let Some(obs) = propagation::geo::maidenhead_to_latlon(grid.trim()) else {
         return Ok(None);
     };
-    let now = now_unix();
-    let m = propagation::moon::look(obs, now);
-    let window = dx_grid
+    let dx = dx_grid
         .as_deref()
-        .and_then(|g| propagation::geo::maidenhead_to_latlon(g.trim()))
-        .and_then(|dx| eme_window_dto(obs, dx, now));
-    Ok(Some(MoonStatusDto {
-        az_deg: m.az_deg,
-        el_deg: m.el_deg,
-        track: moon_track_now(),
-        window,
-    }))
+        .and_then(|g| propagation::geo::maidenhead_to_latlon(g.trim()));
+    Ok(Some(moon_status_dto(obs, dx, dial_mhz, now_unix())))
 }
 
 /// Start following the Moon with the rotator. Refused, with the reason, when there is no rotator,
 /// no station grid, or a rotctld that does not say whether the rotator has an elevation axis
 /// (sending `P <az> 0` to an az/el mount would lay the antenna on the horizon).
 #[tauri::command]
-async fn start_moon_track(state: State<'_, SharedEngine>) -> Result<MoonTrackDto, String> {
+async fn start_moon_track(
+    press: Press,
+    state: State<'_, SharedEngine>,
+) -> Result<MoonTrackDto, String> {
     #[cfg(feature = "radio")]
     {
         let (addr, grid, cfg) = {
@@ -20165,7 +21311,7 @@ async fn start_moon_track(state: State<'_, SharedEngine>) -> Result<MoonTrackDto
         };
         let Some(obs) = propagation::geo::maidenhead_to_latlon(grid.trim()) else {
             return Err(
-                "Set your grid square in Settings ▸ Station first: where the Moon stands depends \
+                "Set your grid square in Settings ▸ You first: where the Moon stands depends \
                  on where you are."
                     .to_string(),
             );
@@ -20178,7 +21324,9 @@ async fn start_moon_track(state: State<'_, SharedEngine>) -> Result<MoonTrackDto
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())?;
         let elevation = moon_drives_elevation(limits.as_ref());
-        let (gen, initial) = arm_moon_track(&state, elevation);
+        let (gen, initial) = arm_moon_track(&state, elevation, press).ok_or(
+            "Stopped, or another track started, before the Moon follow began, so it did not.",
+        )?;
         tauri::async_runtime::spawn_blocking(move || {
             run_moon_track(
                 MoonRun {
@@ -20187,6 +21335,7 @@ async fn start_moon_track(state: State<'_, SharedEngine>) -> Result<MoonTrackDto
                     cfg,
                     elevation,
                     gen,
+                    asked: press.asked,
                 },
                 &now_unix,
                 &|| std::thread::sleep(MOON_TICK),
@@ -20196,7 +21345,7 @@ async fn start_moon_track(state: State<'_, SharedEngine>) -> Result<MoonTrackDto
     }
     #[cfg(not(feature = "radio"))]
     {
-        let _ = state;
+        let _ = (press, state);
         Err("radio support is not built into this binary".to_string())
     }
 }
@@ -20234,17 +21383,30 @@ fn tracker_steering() -> bool {
 /// End the tracker that is steering the mast, as Stop does (a pass hands its dial back), and leave
 /// an armed pass armed: a manual point is an HF move, and the armed phase is exactly when the
 /// operator has the rotor for HF.
-fn disarm_steering_tracker(engine: &SharedEngine) {
-    if tracker_steering() {
+///
+/// Says whether there was one, whose mast is then to be halted before it is sent elsewhere.
+fn disarm_steering_tracker(engine: &SharedEngine) -> bool {
+    let steering = tracker_steering();
+    if steering {
         let _ = disarm_sat_track(engine);
     }
+    steering
 }
 
 /// Take the mast for the Moon: a live pass is disarmed exactly as Stop disarms it (its dial
-/// handed back), then the Moon gets the next generation and its first badge.
-fn arm_moon_track(engine: &SharedEngine, elevation: bool) -> (u64, MoonTrackDto) {
-    let _ = disarm_sat_track(engine);
-    let gen = SAT_TRACK_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+/// handed back), then the Moon gets the next generation and its first badge. `None`, with nothing
+/// touched, when a Stop or a newer tracker came `since` the operator asked.
+fn arm_moon_track(
+    engine: &SharedEngine,
+    elevation: bool,
+    since: Press,
+) -> Option<(u64, MoonTrackDto)> {
+    let gen = {
+        let mut eng = engine_lock(engine);
+        since.claim(&eng)?;
+        let _ = disarm_sat_track_for(&mut eng, since.asked);
+        SAT_TRACK_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1
+    };
     let initial = MoonTrackDto {
         state: "following",
         elevation,
@@ -20254,7 +21416,7 @@ fn arm_moon_track(engine: &SharedEngine, elevation: bool) -> (u64, MoonTrackDto)
     if let Ok(mut g) = MOON_TRACK.lock() {
         *g = Some((gen, initial.clone()));
     }
-    (gen, initial)
+    Some((gen, initial))
 }
 
 /// What one Moon follow runs on, fixed when it starts.
@@ -20265,6 +21427,8 @@ struct MoonRun {
     /// Drive the elevation (the backend declares an elevation axis)?
     elevation: bool,
     gen: u64,
+    /// The press that started this follow, which every move of it carries.
+    asked: tempo_audio::rotator::AskedAt,
 }
 
 /// THE MOON LOOP: point at the Moon every tick it is up, through the satellite track's own
@@ -20281,6 +21445,7 @@ fn run_moon_track(run: MoonRun, clock: &dyn Fn() -> i64, tick_wait: &dyn Fn()) {
         cfg,
         elevation,
         gen,
+        asked: started,
     } = run;
     let mut driver = tempo_core::rotator::TrackDriver::new(cfg);
     let mut rotor_lost = false;
@@ -20318,10 +21483,12 @@ fn run_moon_track(run: MoonRun, clock: &dyn Fn() -> i64, tick_wait: &dyn Fn()) {
                 step => step,
             };
             if step != RotStep::Hold {
+                // Read before the look at the generation, as in the satellite loop.
+                let asked = started.step_now();
                 if SAT_TRACK_GEN.load(Ordering::SeqCst) != gen {
                     return;
                 }
-                let outcome = send_rot_step(&addr, step);
+                let outcome = send_rot_step(&addr, asked, step);
                 driver.record(step, outcome, m.az_deg, el);
                 if outcome == RotOutcome::Failed && driver.gave_up() {
                     rotor_lost = true;
@@ -20381,6 +21548,9 @@ struct SatTransponderHeldDto {
     /// Rides the existing 2 s read-back rather than a second command: the rail
     /// already polls this, and a binding without its hold means nothing.
     binding: Option<SatBindingDto>,
+    /// The bird still being worked while this pick waits for the over to end
+    /// ([`SatBindingDto::waits`]): the one a contact made now is on.
+    working: Option<String>,
 }
 
 /// The readiness rail's "which rig will move" line — see [`tempo_app::SatBinding`].
@@ -20407,6 +21577,9 @@ struct SatBindingDto {
     pending_uplink_mhz: Option<f64>,
     /// Why nothing (or one leg only) moved. `None` = it all landed.
     note: Option<String>,
+    /// Picked while the radio transmits: nothing has been sent yet, and all of it goes out when
+    /// the transmission ends (`Engine::pick_sat`).
+    waits: bool,
 }
 
 #[tauri::command]
@@ -20428,8 +21601,33 @@ fn satellite_held(eng: &tempo_app::engine::Engine) -> Option<SatTransponderHeldD
         pending_downlink_mhz: b.pending_downlink_mhz,
         pending_uplink_mhz: b.pending_uplink_mhz,
         note: b.note.clone(),
+        waits: false,
     });
-    eng.sat_transponder_held().map(|(label, index)| {
+    // The operator's newest pick is the one shown, also while it waits for a key to go up.
+    let working = eng
+        .sat_pick_waiting()
+        .and_then(|_| eng.sat_transponder_held())
+        .map(|(label, _)| label.split('|').next().unwrap_or(label).to_string());
+    let (held, binding) = match eng.sat_pick_waiting() {
+        Some(p) => (
+            Some((p.label.as_str(), Some(p.index))),
+            Some(SatBindingDto {
+                radio_id: None,
+                radio_name: String::new(),
+                band: String::new(),
+                fm: p.class.is_fm(),
+                simplex: p.transponder.is_simplex(),
+                downlink_mhz: None,
+                uplink_mhz: None,
+                pending_downlink_mhz: None,
+                pending_uplink_mhz: None,
+                note: None,
+                waits: true,
+            }),
+        ),
+        None => (eng.sat_transponder_held(), binding),
+    };
+    held.map(|(label, index)| {
         // The engine label is "BIRD|description" (see set_sat_transponder).
         let (name, description) = label
             .split_once('|')
@@ -20440,6 +21638,7 @@ fn satellite_held(eng: &tempo_app::engine::Engine) -> Option<SatTransponderHeldD
             index,
             description,
             binding,
+            working,
         }
     })
 }
@@ -20539,40 +21738,58 @@ async fn get_solar_indices(
 }
 
 /// Real-time KC2G ionosonde MUF/foF2 station fixes for the Connect map's MUF
-/// overlay. Cached `KC2G_TTL_SECS`; serves the last-good set on a fetch failure,
-/// empty if we never had one (never fabricated).
+/// overlay: [`kc2g_kept`], so one request every [`KC2G_ASK_SECS`] serves all the
+/// windows, maps and Remote pages that ask.
 #[tauri::command]
 async fn get_kc2g_muf(cache: State<'_, Kc2gCache>) -> Result<Vec<propagation::MufStation>, String> {
-    const KC2G_TTL_SECS: u64 = 300;
+    let cache = cache.inner().clone();
+    // Blocking HTTP, and a second caller waits here for the first one's answer: on the blocking
+    // pool (see `get_aurora`).
+    tauri::async_runtime::spawn_blocking(move || {
+        kc2g_kept(&cache, now_unix, propagation::live::kc2g::fetch_kc2g_muf)
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// How long Nexus waits after KC2G, a volunteer's server, has answered before it asks again.
+const KC2G_ASK_SECS: i64 = 900;
+/// And after a request that failed: sooner, since Nexus often starts before the network is up, but
+/// never at once.
+const KC2G_RETRY_SECS: i64 = 300;
+
+/// The ionosonde stations Nexus holds, asked of KC2G first (`fetch`) when the last request is
+/// [`KC2G_ASK_SECS`] old ([`KC2G_RETRY_SECS`] if it failed) or there was none. A failed request,
+/// or an answer with no station in it, keeps the last good set; empty if there never was one
+/// (never fabricated).
+///
+/// The lock is held through the request, so callers that arrive together share its answer. Every
+/// station's age was measured when its set was fetched, so what is handed out is older by the time
+/// since. By the wall clock (`now`, unix seconds), which runs on through a sleep; a clock set back
+/// further than the wait does not hold the next request up.
+fn kc2g_kept(
+    cache: &Mutex<Kc2gHeld>,
+    now: impl Fn() -> i64,
+    fetch: impl FnOnce() -> Result<Vec<propagation::MufStation>, String>,
+) -> Vec<propagation::MufStation> {
+    let mut held = cache
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let at = now();
+    if held
+        .asked
+        .is_none_or(|(asked, wait)| (at - asked).abs() >= wait)
     {
-        let g = cache.lock().map_err(|e| e.to_string())?;
-        if let Some((when, v)) = g.as_ref() {
-            if when.elapsed().as_secs() < KC2G_TTL_SECS {
-                return Ok(v.clone());
-            }
+        held.asked = Some((at, KC2G_RETRY_SECS));
+        if let Some(v) = fetch().ok().filter(|v| !v.is_empty()) {
+            held.asked = Some((at, KC2G_ASK_SECS));
+            held.set = Some((now(), v));
         }
     }
-    // Blocking HTTP: on the blocking pool (see `get_aurora`).
-    let fetched = tauri::async_runtime::spawn_blocking(propagation::live::kc2g::fetch_kc2g_muf)
-        .await
-        .unwrap_or_else(|e| Err(e.to_string()));
-    match fetched {
-        Ok(v) => {
-            if let Ok(mut g) = cache.lock() {
-                *g = Some((std::time::Instant::now(), v.clone()));
-            }
-            Ok(v)
-        }
-        Err(_) => {
-            // Serve a stale set rather than nothing; empty if we never had one. Each station's
-            // age was measured when the copy was fetched, so it grows by the time since — a
-            // reading kept through an outage is not as young as it was then.
-            let g = cache.lock().map_err(|e| e.to_string())?;
-            Ok(g.as_ref()
-                .map(|(when, v)| kc2g_aged(v, when.elapsed().as_secs()))
-                .unwrap_or_default())
-        }
-    }
+    held.set
+        .as_ref()
+        .map(|(when, v)| kc2g_aged(v, now().saturating_sub(*when).max(0) as u64))
+        .unwrap_or_default()
 }
 
 /// A cached KC2G set with every station's age moved on by `elapsed` seconds.
@@ -21008,10 +22225,11 @@ fn settings_read(
     // From afar the stored keys stay at the shack: blanked, with whether each is saved.
     let saved_at_the_station =
         command_dispatch::withhold_the_shacks_secret_settings(&mut s, afar, watched);
-    // From afar no path on the shack's disk goes: the computer driving it plays JS8's built-in
-    // tones (`client_mode`), and the save from afar keeps the shack's own files.
+    // From afar no path on the shack's disk goes: the computer driving it plays the built-in
+    // tones (JS8's in `client_mode`, the alerts' in the window), and the save from afar keeps the shack's own files.
     if afar.is_some() {
         s.js8_sound_files.clear();
+        s.sound_files.clear();
     }
     // The Cloudlog key is write-only and never sent to the frontend. It now serializes while
     // a legacy plaintext key is pending keychain migration (so a save cannot drop it — round
@@ -21084,7 +22302,7 @@ fn reset_settings(
     health: State<'_, SharedHealth>,
     cache: State<'_, PropCache>,
 ) -> Result<AppSnapshot, String> {
-    let fresh = factory_settings();
+    let fresh = reset_station(&state)?;
     let before = engine_lock(&state).settings().clone();
     // The ordinary save path in full — its persistence, its feed handling and the process-global
     // state it resets — but with the ROSTER CONTRACT of a restore. Routing a reset through a form
@@ -21103,8 +22321,30 @@ fn reset_settings(
     // #503: the reset removes every station profile, so the QRZ keys saved for them go too.
     let after = engine_lock(&engine).settings().clone();
     forget_qrz_profile_keys_left_behind(&before, &after, change_keychain);
+    plug_message::forget_answers();
     Ok(snap)
 }
+/// [`factory_settings`] for this window, with a number for their one radio that brings no old
+/// radio's port back. Higher than any before it, it keeps the numbers of the radios that go taken.
+///
+/// ⛔ TX: a radio's own window stays that radio's: on a radio 0 it would name and set up the
+/// station's radio 0. In Nexus as one radio, a new radio 0 would open in a radio window as the old
+/// one, on its port, and a backup from before the reset would mix the two: it gets a new number.
+fn reset_station(engine: &SharedEngine) -> Result<Settings, String> {
+    let mut fresh = factory_settings();
+    let least = engine_lock(engine).settings().next_radio_id();
+    let id = match bound_radio_id() {
+        Some(own) => own,
+        None if of_the_radio_windows() => {
+            claim_radio_id(least).map_err(|e| format!("Nothing was reset: {e}."))?
+        }
+        None => 0,
+    };
+    fresh.radios[0].id = id;
+    fresh.active_radio = id;
+    Ok(fresh)
+}
+
 /// The settings a factory reset puts in place ([`reset_settings`]).
 fn factory_settings() -> Settings {
     // A default Settings has an empty roster, which is not a state `load` can ever produce and
@@ -21226,10 +22466,7 @@ fn apply_and_persist(
     // Capture the feed config before `settings` moves into the engine.
     // `cluster_active()`, not the raw setting: Unassisted mode must also stop the
     // cluster/RBN feeds from STARTING, not just discard what they deliver.
-    let cluster_active = settings.cluster_active();
-    let node_config = cluster_nodes::NodeConfig::of(&settings);
-    let cluster_ssid = settings.cluster_ssid.clone();
-    let opening_regional = settings.opening_regional;
+    let feeds = FeedSettings::of(&settings);
     // The engine lock is released again before the feed threads are touched. The call and grid
     // the feeds bind to are the station's after the save, not the form's: with station profiles a
     // form loaded before a switch carries the call the station has left (`save_and_publish`).
@@ -21241,7 +22478,57 @@ fn apply_and_persist(
     }
     // Resolve the authoritative merged profile after the Engine commit.
     sync_rotctld(&state);
+    feeds_follow_the_station(
+        &state,
+        &spots,
+        &live_paths,
+        &region_paths,
+        &health,
+        &cache,
+        feeds,
+        (&mycall, &mygrid),
+    );
+    Ok(snap)
+}
 
+/// What the live feeds take from the settings.
+struct FeedSettings {
+    cluster_active: bool,
+    node_config: cluster_nodes::NodeConfig,
+    cluster_ssid: String,
+    opening_regional: bool,
+}
+
+impl FeedSettings {
+    fn of(settings: &Settings) -> Self {
+        FeedSettings {
+            cluster_active: settings.cluster_active(),
+            node_config: cluster_nodes::NodeConfig::of(settings),
+            cluster_ssid: settings.cluster_ssid.clone(),
+            opening_regional: settings.opening_regional,
+        }
+    }
+}
+
+/// The live feeds brought in line with the station as it now is: its call and grid (`station`),
+/// and the feeds' own settings.
+#[allow(clippy::too_many_arguments)]
+fn feeds_follow_the_station(
+    engine: &SharedEngine,
+    spots: &SharedSpots,
+    live_paths: &SharedLivePaths,
+    region_paths: &SharedRegionPaths,
+    health: &SharedHealth,
+    cache: &PropCache,
+    feeds: FeedSettings,
+    (mycall, mygrid): (&str, &str),
+) {
+    let FeedSettings {
+        cluster_active,
+        node_config,
+        cluster_ssid,
+        opening_regional,
+    } = feeds;
     // The live feeds (cluster telnet login, PSKR MQTT topic filters) are BOUND to
     // the callsign — a changed call tears them down, clears old-call buffers, and
     // restarts them under the new call (background drain; ~3 s blackout). The
@@ -21254,7 +22541,7 @@ fn apply_and_persist(
     // otherwise setting it appears to do nothing at all until the next launch. PSKR is
     // restarted with them, which costs the same ~3 s blackout an operator already accepts
     // for a callsign edit they just made deliberately.
-    let feed_identity = tempo_net::cluster::login_call(&mycall, &cluster_ssid);
+    let feed_identity = tempo_net::cluster::login_call(mycall, &cluster_ssid);
     let call_changed = {
         let mut prev = PREV_FEED_CALL.lock().unwrap_or_else(|e| e.into_inner());
         let changed = !prev.is_empty() && *prev != feed_identity;
@@ -21274,32 +22561,31 @@ fn apply_and_persist(
         }
         if !FEED_RESTART_IN_FLIGHT.swap(true, std::sync::atomic::Ordering::SeqCst) {
             restart_live_feeds(
-                state.inner().clone(),
-                spots.inner().clone(),
-                live_paths.inner().clone(),
+                engine.clone(),
+                spots.clone(),
+                live_paths.clone(),
                 region_paths.0.clone(),
-                health.inner().clone(),
+                health.clone(),
             );
         }
         // In-flight drain re-reads current settings at its end — nothing to do.
-        return Ok(snap);
+        return;
     }
 
     // Published only here and not before the rename check above: a callsign change leaves the
     // node settings to the drain, which re-reads the latest and publishes them itself.
     cluster_nodes::set_config(node_config);
     if cluster_active {
-        start_cluster_feeds(spots.inner(), &mycall, &cluster_ssid, health.inner(), false);
+        start_cluster_feeds(spots, mycall, &cluster_ssid, health, false);
     }
     // Reconnects only when the server, filter, callsign or uplink actually changed — the login
     // line carries all of them, so any edit to one needs a fresh session.
-    sync_aprs_is_feed(state.inner());
-    start_pskr_feed(live_paths.inner(), &mycall, health.inner());
-    start_wspr_feed(live_paths.inner(), &mycall);
+    sync_aprs_is_feed(engine);
+    start_pskr_feed(live_paths, mycall, health);
+    start_wspr_feed(live_paths, mycall);
     if opening_regional {
-        start_pskr_region_feed(region_paths.inner(), &mycall, &mygrid);
+        start_pskr_region_feed(region_paths, mycall, mygrid);
     }
-    Ok(snap)
 }
 
 /// A save's settings applied to the engine and persisted — with the contest session they open, if
@@ -21418,8 +22704,13 @@ fn save_and_publish(
             // Mirror the fleet-level multi-radio toggle to the BASE config from a per-radio window, so
             // turning it off here actually stops the launch picker (the base config drives that, and
             // the picker otherwise blocks the base window's Settings — the trap). No-op in the base.
-            if active_profile().is_some() {
-                persist_simultaneous_to_base(eng.settings().simultaneous_radios);
+            // ⛔ Only when this save switched it: this window's copy can be older than base's, and a
+            // save of another setting must not put it back. A reset replaces the station, so it does.
+            let on = eng.settings().simultaneous_radios;
+            if active_profile().is_some()
+                && (authoritative_roster || on != before.simultaneous_radios)
+            {
+                persist_simultaneous_to_base(on);
             }
             let station = eng.settings();
             Ok((
@@ -21592,7 +22883,7 @@ mod contest_session_tests {
         let clash = Err(
             "TCP port 4533 is IC-9700's Network Address (127.0.0.1:4533), and FTDX10's rigctld \
              TCP Port is 4533 too: IC-9700 and FTDX10 could each read and command the other's \
-             radio. Give FTDX10 a different rigctld TCP Port (Settings ▸ Radio ▸ Advanced)."
+             radio. Give FTDX10 a different rigctld TCP Port (Settings ▸ Other programs)."
                 .to_string(),
         );
         assert_eq!(
@@ -21955,6 +23246,7 @@ mod contest_session_tests {
             "maxPowerCw": 1.0,
             "maxPowerDigital": 1.0,
             "maxPowerAm": 1.0,
+            "keepSetPower": true,
             "parsecPresenceStop": false,
             "remoteStream": true,
             "tciServerTx": true,
@@ -22171,6 +23463,94 @@ mod contest_session_tests {
             (vec![(0, Some(0.3)), (1, None)], Some(0.3)),
             "A keeps its 30 %, in force on A; B keeps none"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// ⛔ A BACKUP NEVER TURNS ON "KEEP MY RF POWER WHEN THE BAND OR MODE CHANGES" (#707), which can
+    /// overdrive an amplifier: not for a radio that has it off here, not for one this station does
+    /// not have, nor for one that is another model here, and not in a saved profile. CONTROL: a
+    /// radio that has it on here keeps it, also where the file says off.
+    #[test]
+    fn a_restore_never_starts_keeping_the_set_power() {
+        let (dir, engine) = super::durable_command_tests::engine_on_store("restore-keep-power", 0);
+        let station_ui = with_station_paths_set(&engine, "C:\\Shack");
+        for _ in 0..3 {
+            engine_lock(&engine).add_radio();
+        }
+        // Radio 0 (in use) and 1: off. Radio 2: on. Radio 3: on, and another model in the file.
+        let station = |on: [bool; 4]| {
+            // The models first: a radio given another model starts with it off.
+            for switches in [false, true] {
+                let mut s = engine_lock(&engine).settings().clone();
+                for (r, on) in s.radios.iter_mut().zip(on) {
+                    r.rig_model = 1035;
+                    r.keep_set_power = switches && on;
+                }
+                s.active_radio = 0;
+                s.sync_flat_from_active();
+                engine_lock(&engine).apply_replacement_settings(s);
+            }
+        };
+        let restore = |file_says: bool| {
+            let text = settings_bundle(&engine, station_ui.clone(), None).unwrap();
+            let mut v: serde_json::Value = serde_json::from_str(&text).unwrap();
+            v["settings"]["mycall"] = serde_json::json!("W9NEW");
+            v["settings"]["keepSetPower"] = serde_json::json!(file_says);
+            let radios = v["settings"]["radios"].as_array_mut().unwrap();
+            for r in radios.iter_mut() {
+                r["keepSetPower"] = serde_json::json!(file_says);
+            }
+            radios[3]["rigModel"] = serde_json::json!(1042);
+            let mut new = radios[1].clone();
+            new["id"] = serde_json::json!(9);
+            new["name"] = serde_json::json!("Radio 9");
+            radios.retain(|r| r["id"] != 9);
+            radios.push(new);
+            let mut profiles: serde_json::Value = serde_json::from_str(
+                v["uiState"][crate::command_dispatch::PROFILES]
+                    .as_str()
+                    .unwrap(),
+            )
+            .unwrap();
+            profiles[0]["settings"]["keepSetPower"] = serde_json::json!(file_says);
+            v["uiState"][crate::command_dispatch::PROFILES] =
+                serde_json::Value::String(profiles.to_string());
+            let mut saved = None;
+            restore_settings_bundle(
+                &engine,
+                v.to_string(),
+                || station_ui.clone(),
+                |ui| {
+                    saved = Some(ui);
+                    true
+                },
+                no_key_change,
+            )
+            .unwrap();
+            let profiles: serde_json::Value =
+                serde_json::from_str(&saved.unwrap()[crate::command_dispatch::PROFILES]).unwrap();
+            assert_ne!(
+                profiles[0]["settings"].get("keepSetPower"),
+                Some(&serde_json::json!(true)),
+                "the saved profile does not carry it on"
+            );
+            let e = engine_lock(&engine);
+            let s = e.settings();
+            assert_eq!(s.mycall, "W9NEW", "the rest lands");
+            (
+                s.keep_set_power,
+                s.radios
+                    .iter()
+                    .map(|r| (r.id, r.keep_set_power))
+                    .collect::<Vec<_>>(),
+            )
+        };
+        let kept = vec![(0, false), (1, false), (2, true), (3, false), (9, false)];
+        station([false, false, true, true]);
+        assert_eq!(restore(true), (false, kept), "the file says on");
+        station([true, false, true, true]);
+        let kept = vec![(0, true), (1, false), (2, true), (3, false), (9, false)];
+        assert_eq!(restore(false), (true, kept), "CONTROL: the file says off");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -22442,6 +23822,25 @@ mod contest_session_tests {
             None,
             "a profile the station has none of"
         );
+    }
+
+    /// ★ NOR THE FILES THE STATION PLAYS FOR ITS ALERTS: a backup that names one never lands it.
+    #[test]
+    fn restoring_a_backup_never_takes_its_alert_sound_files() {
+        let (_, profiles, _) = restored_at_the_station("restore-alert-sounds", |s| {
+            s.insert(
+                "soundFiles".into(),
+                serde_json::json!({ "myCall": "\\\\elsewhere\\share\\call.wav" }),
+            );
+            s.insert("soundTones".into(), serde_json::json!({ "myCall": "file" }));
+        });
+        for name in ["Home", "Away"] {
+            assert_eq!(profiles[name].get("soundFiles"), None, "{name}");
+            assert_eq!(
+                profiles[name]["soundTones"]["myCall"], "file",
+                "CONTROL: the rest of {name} lands"
+            );
+        }
     }
 
     /// ★ A BACKUP THAT CARRIES NO PATHS AT ALL leaves the station's as they are: a missing TQSL
@@ -25257,8 +26656,7 @@ mod contest_session_tests {
             Err(
                 "TCP port 4533 is IC-9700's Network Address (127.0.0.1:4533), and FTDX10's \
                  rigctld TCP Port is 4533 too: IC-9700 and FTDX10 could each read and command \
-                 the other's radio. Give FTDX10 a different rigctld TCP Port (Settings ▸ Radio \
-                 ▸ Advanced)."
+                 the other's radio. Give FTDX10 a different rigctld TCP Port (Settings ▸ Other programs)."
                     .to_string()
             )
         );
@@ -25640,11 +27038,16 @@ fn export_settings_bundle(
     settings_bundle(&state, ui_state, afar.as_ref())
 }
 
-/// The settings that hold a path on the station's own disk: the TQSL program and JS8's sound
-/// files. Each voice-keyer slot's recording (`voiceMessages[].file`) is one too, and goes with
+/// The settings that hold a path on the station's own disk: the TQSL program and the sound
+/// files of JS8 and of the alerts. Each voice-keyer slot's recording (`voiceMessages[].file`) is one too, and goes with
 /// them ([`without_station_paths`]). ⛔ With them, though it is no path, the leave for other
 /// computers to send WSJT-X requests that can arm TX: a backup can never turn it on.
-const STATION_PATHS: [&str; 3] = ["tqslPath", "js8SoundFiles", "wsjtxUdpAcceptOtherComputers"];
+const STATION_PATHS: [&str; 4] = [
+    "tqslPath",
+    "js8SoundFiles",
+    "soundFiles",
+    "wsjtxUdpAcceptOtherComputers",
+];
 
 /// ⛔ The station's transmit safety, which a restore keeps as the station has it, in its settings
 /// and in each saved profile of the same name, as it keeps [`STATION_PATHS`]
@@ -25671,7 +27074,11 @@ const STATION_PATHS: [&str; 3] = ["tqslPath", "js8SoundFiles", "wsjtxUdpAcceptOt
 /// The cost: a backup restored onto a new computer brings none of these, and the operator sets
 /// them in Settings there (the restore says so). The export still writes them, so an older build
 /// restores the file as it always did.
-const STATION_TX_SAFETY: [&str; 16] = [
+///
+/// Nor does a file turn on sending the set power again after a band or mode change
+/// (`keepSetPower`), which can overdrive an amplifier; it is each radio's own
+/// ([`keep_the_stations_power_switches`]).
+const STATION_TX_SAFETY: [&str; 17] = [
     "licenseClass",
     tempo_app::settings::LICENSE_CLASS_EXACT_KEY,
     "txWatchdogMin",
@@ -25683,6 +27090,7 @@ const STATION_TX_SAFETY: [&str; 16] = [
     "maxPowerCw",
     "maxPowerDigital",
     "maxPowerAm",
+    "keepSetPower",
     "parsecPresenceStop",
     "remoteStream",
     "tciServerTx",
@@ -25881,6 +27289,27 @@ fn settings_from_bundle(
     // for an upgraded file, note included; otherwise the live marker would keep its "heuristic".
     settings.move_prop_engine_in_memory();
     Ok(settings)
+}
+
+/// ⛔ A restore never turns on sending the set power again after a band or mode change
+/// ([`STATION_TX_SAFETY`]), and it is each radio's own, so each radio the bundle brings takes the
+/// station's answer for the radio with its id. A radio that is another model here, or that the
+/// station does not have, has it off.
+fn keep_the_stations_power_switches(
+    settings: &mut tempo_app::settings::Settings,
+    own: &tempo_app::settings::Settings,
+) {
+    for r in settings.radios.iter_mut() {
+        r.keep_set_power = own
+            .radios
+            .iter()
+            .any(|p| p.id == r.id && p.rig_model == r.rig_model && p.keep_set_power);
+    }
+    // The restore folds the flat field into the bundle's radio.
+    settings.keep_set_power = settings
+        .radios
+        .iter()
+        .any(|r| r.id == settings.active_radio && r.keep_set_power);
 }
 
 /// ⛔ A restore never sets a power cap ([`STATION_TX_SAFETY`]), and the caps are each radio's own,
@@ -26140,6 +27569,7 @@ fn restore_settings_bundle(
     keep_the_stations_profile_keys(&mut v, &station_ui);
     let mut settings = settings_from_bundle(v.get("settings").cloned().unwrap_or_default())?;
     keep_the_stations_power_caps(&mut settings, &own);
+    keep_the_stations_power_switches(&mut settings, &own);
     // ⛔ Nothing of the Open Spotting Network that is off at this station is started by the backup
     // (`apply_restored_settings`).
     // Where uploads start is kept beside the log, never in the settings, so a restore leaves it as
@@ -26194,6 +27624,9 @@ fn restore_settings_bundle(
         .map(|r| r.id)
         .filter(|&id| holds(&icom_lan_account(id)))
         .collect();
+    // The radios the backup does not have go, and their numbers with them.
+    let stays = |id: u32| settings.radios.iter().any(|r| r.id == id);
+    keep_radio_numbers_taken(own.radios.iter().map(|r| r.id).filter(|&id| !stays(id)))?;
     // The bundle is the authority, including for the roster -- see `apply_restored_settings`.
     // The panel's save path is deliberately NOT reused here: it keeps the engine's live roster,
     // which is right for a form and wrong for a restore. A bundle that opens a contest session
@@ -26292,8 +27725,9 @@ fn restore_settings_bundle(
             ));
         }
         // ...and into the base config, or the launch picker keeps offering the OLD roster.
-        persist_roster_to_base(&eng.settings().radios);
-        persist_routing_to_base(eng.settings());
+        persist_roster_to_base(base_file::Part::Restored(eng.settings().radios.clone()));
+        persist_routing_rules_to_base(eng.settings());
+        persist_default_radio_to_base(eng.settings());
         Ok(())
     })??;
     if carried != Default::default() {
@@ -27262,14 +28696,18 @@ async fn export_log_for_activation(
 /// to these contacts can say this file no longer matches the log (`tempo_app::pota_exports`).
 /// Asked by the UI only once the save succeeded — a file that never reached the disk is not
 /// recorded.
-#[tauri::command(async)]
-fn note_activation_exported(
+#[tauri::command]
+async fn note_activation_exported(
     state: State<'_, SharedEngine>,
     reference: String,
     day_start_unix: u64,
     callsign: Option<String>,
-) {
-    engine_lock(&state).note_activation_exported(&reference, day_start_unix, callsign.as_deref());
+) -> Result<(), String> {
+    journaled_command(Arc::clone(&state), move |eng| {
+        eng.note_activation_exported(&reference, day_start_unix, callsign.as_deref());
+        Ok(())
+    })
+    .await
 }
 
 /// Write export text to a file in the operator's Downloads folder and return the FULL saved path.
@@ -27296,18 +28734,50 @@ fn save_text_to_downloads(
         .or_else(|_| app.path().home_dir())
         .map_err(|e| format!("Could not locate your Downloads folder: {e}"))?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let path = dir.join(name);
-    std::fs::write(&path, text).map_err(|e| format!("Could not write {}: {e}", path.display()))?;
-    Ok(path.display().to_string())
+    save_beside(&dir, name, text.as_bytes())
 }
 
-/// `filename` in `dir` if it is a file there now. Reduced to its bare name first, as
+/// `name` as it is, then with a number before its extension: `log.adi`, `log (2).adi`, …
+fn numbered(name: &str, n: usize) -> String {
+    if n < 2 {
+        return name.to_string();
+    }
+    match name.rsplit_once('.').filter(|(stem, _)| !stem.is_empty()) {
+        Some((stem, ext)) => format!("{stem} ({n}).{ext}"),
+        None => format!("{name} ({n})"),
+    }
+}
+
+/// Save `bytes` in `dir` as `name`, or under the next free number when a file of that name is
+/// there: a saved file never replaces an earlier one. The full path it was saved at.
+fn save_beside(dir: &Path, name: &str, bytes: &[u8]) -> Result<String, String> {
+    use std::io::Write;
+    for n in 1..10_000 {
+        let path = dir.join(numbered(name, n));
+        let said = |e: std::io::Error| format!("Could not write {}: {e}", path.display());
+        match std::fs::File::create_new(&path) {
+            Ok(mut file) => {
+                file.write_all(bytes).map_err(said)?;
+                return Ok(path.display().to_string());
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(said(e)),
+        }
+    }
+    Err(format!("There are too many files named {name} already."))
+}
+
+/// `filename` in `dir` if it is a file there now, or the one saved last under that name with a
+/// number ([`save_beside`]), also past one deleted since. Reduced to its bare name first, as
 /// [`save_text_to_downloads`] reduces what it writes, so this can never look outside `dir`.
 /// `Ok(None)` is the file having been moved, renamed or deleted; an unusable name is an error.
 fn file_in_dir(dir: &Path, filename: &str) -> Result<Option<PathBuf>, String> {
     let name = Path::new(filename).file_name().ok_or("Invalid file name")?;
-    let path = dir.join(name);
-    Ok(path.is_file().then_some(path))
+    let name = name.to_string_lossy();
+    Ok((1..10_000)
+        .map(|n| dir.join(numbered(&name, n)))
+        .filter(|path| path.is_file())
+        .max_by_key(|path| path.metadata().and_then(|m| m.modified()).ok()))
 }
 
 #[cfg(test)]
@@ -27464,16 +28934,15 @@ fn save_png_to_downloads(
         .or_else(|_| app.path().home_dir())
         .map_err(|e| format!("Could not locate your Downloads folder: {e}"))?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let path = dir.join(name);
-    std::fs::write(&path, bytes).map_err(|e| format!("Could not write {}: {e}", path.display()))?;
-    Ok(path.display().to_string())
+    save_beside(&dir, name, &bytes)
 }
 
 /// Arm or disarm the native CI-V bus diagnostic log. When enabled, every byte the CI-V
 /// engine reads/writes is recorded (timestamped + decoded) to a file in the operator's
 /// Downloads folder; returns that path so the UI can show it. Off by default and not
 /// persisted — a support tool to capture the real bus traffic during a hardware-only fault.
-#[tauri::command]
+/// Waits for that folder, so never on the window's thread.
+#[tauri::command(async)]
 fn civ_diagnostic_log(app: tauri::AppHandle, enable: bool) -> Result<String, String> {
     use tauri::Manager;
     if !enable {
@@ -27772,61 +29241,106 @@ struct DetectedRigDto {
     interface_shares_cat_port: Option<bool>,
     /// One plain sentence about this interface for the operator.
     interface_note: Option<String>,
-    /// Dual-UART rigs (IC-7610/9700): `true` = this is the CI-V/CAT side of the pair,
-    /// `false` = the second port that never answers CI-V, `null` = single-port/unknown.
-    /// Breaks the tie between two detect rows that otherwise both say "Icom IC-7610".
+    /// Two-port rigs: `true` = this is the CI-V/CAT side of the pair, `false` = the second port
+    /// that never answers CAT, `null` = single-port/unknown. Breaks the tie between two detect
+    /// rows that otherwise both say "Icom IC-7610".
     civ_side: Option<bool>,
+    /// The other port of the same radio, when that is certain.
+    pair_port: Option<String>,
+    /// The second port of this radio keys the transmitter.
+    second_keys: bool,
+    /// The name of the radio already set up on this device (its CAT port).
+    known_radio: Option<String>,
+    /// The device's own name when Nexus has no model for it ("Icom IC-R8600").
+    device_name: Option<String>,
+    /// Whose radio it looks like when USB does not name the model. Never a model to fill in.
+    looks_like: Vec<String>,
+    /// Only a bridge chip shows: a radio, a cable or something else.
+    purpose_unknown: bool,
+    /// The USB facts of this port in one line, for the copy button
+    /// (`tempo_audio::usbrig::usb_report`: no serial number, callsign or path).
+    usb_report: String,
+}
+
+/// One detected device as the windows are told of it. No serial number in it.
+#[cfg(feature = "radio")]
+fn detected_rig_dto(
+    r: tempo_audio::usbrig::DetectedRig,
+    port: &tempo_audio::ports::UsbPort,
+    settings: &Settings,
+    present: &[tempo_app::serial_port::PresentPort],
+) -> DetectedRigDto {
+    use tempo_audio::usbrig::UsbSerialChip;
+    let known = settings.radio_on(&port.port_name, r.suggested_model, present);
+    // What the operator set up fills in a model USB does not name.
+    let known_model = known
+        .filter(|k| k.rig_model > 0 && r.suggested_model.is_none())
+        .map(|k| (k.rig_model, k.rig_model_name.clone()));
+    let chip = match (&r.driver, r.chip) {
+        (Some(d), _) => d.chip.to_string(),
+        (None, UsbSerialChip::Other) => "USB (native)".to_string(),
+        (None, c) => format!("{c:?}"),
+    };
+    DetectedRigDto {
+        port_name: r.port_name,
+        vid: r.vid,
+        pid: r.pid,
+        product: r.product,
+        manufacturer: r.manufacturer,
+        suggested_model: r.suggested_model.or(known_model.as_ref().map(|(m, _)| *m)),
+        suggested_model_name: r
+            .suggested_model_name
+            .map(|s| s.to_string())
+            .or(known_model.map(|(_, name)| name)),
+        chip,
+        driver_note: r.driver.as_ref().map(|d| d.note.to_string()),
+        driver_url: r
+            .driver
+            .as_ref()
+            .filter(|d| !d.url.is_empty())
+            .map(|d| d.url.to_string()),
+        driver_bundled: r.driver.as_ref().is_some_and(|d| d.bundled),
+        suggested_audio: r.suggested_audio,
+        suggested_audio_out: r.suggested_audio_out,
+        interface_name: r.interface.map(|i| i.name.to_string()),
+        interface_ptt_method: r.interface.map(|i| i.ptt_method.to_string()),
+        interface_shares_cat_port: r.interface.and_then(|i| i.shares_cat_port),
+        interface_note: r.interface.map(|i| i.note.to_string()),
+        civ_side: r.civ_side,
+        pair_port: r.pair_port,
+        second_keys: r.second_keys,
+        known_radio: known.map(|k| k.name.clone()),
+        device_name: r.device_name,
+        looks_like: r.looks_like,
+        purpose_unknown: r.purpose_unknown,
+        usb_report: tempo_audio::usbrig::usb_report(port, &settings.mycall),
+    }
 }
 
 /// Zero-config station setup: enumerate connected USB radios and resolve each to a
-/// suggested Hamlib model (from the USB product string), bridge-chip + OS-aware
-/// driver guidance, and a paired sound device. Empty without the `radio` feature.
-/// The operator one-click-applies a result (fills rig model + port + audio).
-#[tauri::command]
-async fn detect_rigs() -> Vec<DetectedRigDto> {
+/// suggested Hamlib model (from what USB says, or the radio already set up on that device),
+/// bridge-chip + OS-aware driver guidance, and a paired sound device. Empty without the `radio`
+/// feature. Opens no port. The operator one-click-applies a result (fills rig model + port +
+/// audio).
+#[tauri::command(async)]
+fn detect_rigs(state: State<'_, SharedEngine>) -> Vec<DetectedRigDto> {
     #[cfg(feature = "radio")]
     {
-        use tempo_audio::usbrig::UsbSerialChip;
+        // Read before the lock is taken: the enumeration reads the system's USB devices.
+        let present = tempo_audio::ports::present_ports();
         let ports = tempo_audio::ports::available_usb_ports();
         let (audio_in, audio_out) = tempo_audio::device::available_devices();
         let os = tempo_audio::usbrig::current_os();
+        let settings = engine_lock(&state).settings().clone();
         tempo_audio::usbrig::detect_rigs(&ports, &audio_in, &audio_out, os)
             .into_iter()
-            .map(|r| {
-                let chip = match (&r.driver, r.chip) {
-                    (Some(d), _) => d.chip.to_string(),
-                    (None, UsbSerialChip::Other) => "USB (native)".to_string(),
-                    (None, c) => format!("{c:?}"),
-                };
-                DetectedRigDto {
-                    port_name: r.port_name,
-                    vid: r.vid,
-                    pid: r.pid,
-                    product: r.product,
-                    manufacturer: r.manufacturer,
-                    suggested_model: r.suggested_model,
-                    suggested_model_name: r.suggested_model_name.map(|s| s.to_string()),
-                    chip,
-                    driver_note: r.driver.as_ref().map(|d| d.note.to_string()),
-                    driver_url: r
-                        .driver
-                        .as_ref()
-                        .filter(|d| !d.url.is_empty())
-                        .map(|d| d.url.to_string()),
-                    driver_bundled: r.driver.as_ref().is_some_and(|d| d.bundled),
-                    suggested_audio: r.suggested_audio,
-                    suggested_audio_out: r.suggested_audio_out,
-                    interface_name: r.interface.map(|i| i.name.to_string()),
-                    interface_ptt_method: r.interface.map(|i| i.ptt_method.to_string()),
-                    interface_shares_cat_port: r.interface.and_then(|i| i.shares_cat_port),
-                    interface_note: r.interface.map(|i| i.note.to_string()),
-                    civ_side: r.civ_side,
-                }
-            })
+            .zip(&ports)
+            .map(|(r, port)| detected_rig_dto(r, port, &settings, &present))
             .collect()
     }
     #[cfg(not(feature = "radio"))]
     {
+        let _ = state;
         Vec::new()
     }
 }
@@ -28393,8 +29907,8 @@ fn absent_serial_port(port: &str, present: impl FnOnce() -> Vec<String>) -> Opti
     Some(format!(
         "the rotator's serial port {port} is not on this computer, so rotctld was not started. \
          Serial ports here now: {here}. A Mac renames a USB serial port when it is plugged into \
-         a different socket or hub: if one of these is the controller, choose it in Settings > \
-         Radio > Rotator. Nexus checks again every {} s.",
+         a different socket or hub: if one of these is the controller, choose it in Settings ▸ \
+         Antenna and rotator ▸ Rotator. Nexus checks again every {} s.",
         ROTCTLD_RETRY.as_secs()
     ))
 }
@@ -29023,8 +30537,8 @@ mod rotctld_supervisor_tests {
                 "the rotator's serial port /dev/cu.usbmodem13201 is not on this computer, so \
                  rotctld was not started. Serial ports here now: /dev/cu.usbmodem113201. A Mac \
                  renames a USB serial port when it is plugged into a different socket or hub: if \
-                 one of these is the controller, choose it in Settings > Radio > Rotator. Nexus \
-                 checks again every 5 s."
+                 one of these is the controller, choose it in Settings ▸ Antenna and rotator ▸ \
+                 Rotator. Nexus checks again every 5 s."
             )
         );
         assert!(
@@ -29059,7 +30573,7 @@ mod rotctld_supervisor_tests {
             );
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
-        let refused = || tempo_audio::rotator::stop(&addr).expect_err("nothing is listening");
+        let refused = || tempo_audio::rotator::halt(&addr).expect_err("nothing is listening");
         let words = rotator_error(refused(), "");
         assert!(
             words.contains("switched on") && !words.contains("os error"),
@@ -30128,37 +31642,25 @@ fn rotator_error(e: std::io::Error, external_host: &str) -> String {
 /// the one to go with it: the Rotor pane sends it while an elevation it set is still on its way,
 /// so turning the beam does not stop that climb. It used to send `P <az> 0`, which drives the
 /// elevation to 0 on every move of the beam.
+///
+/// It ends whatever tracker has the mast and halts the mast first ([`turn_by_hand`]).
+/// `keep_armed` leaves a pass that still waits for its AOS armed: the Needed board's Go.
 #[tauri::command]
 async fn point_rotator(
+    press: Press,
     state: State<'_, SharedEngine>,
     az_deg: f64,
     el_deg: Option<f64>,
+    keep_armed: Option<bool>,
 ) -> Result<(), String> {
     #[cfg(feature = "radio")]
     {
-        let (host, external) = {
-            let eng = engine_lock(&state);
-            (
-                effective_rotator_addr(eng.settings()),
-                eng.settings().rotator_host.clone(),
-            )
-        };
-        let Some(host) = host else {
-            return Err(
-                "Set up your rotator in Settings (pick a model + port; Nexus runs rotctld for you)."
-                    .to_string(),
-            );
-        };
-        tauri::async_runtime::spawn_blocking(move || {
-            tempo_audio::rotator::point_keeping(&host, Some(az_deg), el_deg)
-        })
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| rotator_error(e, &external))
+        let keep_armed = keep_armed.unwrap_or(false);
+        turn_by_hand(&state, press.asked, keep_armed, Some(az_deg), el_deg).await
     }
     #[cfg(not(feature = "radio"))]
     {
-        let _ = (state, az_deg, el_deg);
+        let _ = (press, state, az_deg, el_deg, keep_armed);
         Err("radio support is not built into this binary".to_string())
     }
 }
@@ -30167,41 +31669,69 @@ async fn point_rotator(
 /// elevation box. The azimuth stays where the rotator reports it, unless `az_deg` gives the one
 /// to go with it (a bearing the pane sent that is still on its way). An elevation outside the
 /// range the rotator's backend declares, or a rotator with no elevation axis, is refused before
-/// anything is sent (`tempo_audio::rotator::manual_line`). Desktop only: Nexus Remote does not
+/// it is sent (`tempo_audio::rotator::manual_line`). Desktop only: Nexus Remote does not
 /// offer it.
 #[tauri::command]
 async fn point_rotator_elevation(
+    press: Press,
     state: State<'_, SharedEngine>,
     el_deg: f64,
     az_deg: Option<f64>,
 ) -> Result<(), String> {
     #[cfg(feature = "radio")]
     {
-        let (host, external) = {
-            let eng = engine_lock(&state);
-            (
-                effective_rotator_addr(eng.settings()),
-                eng.settings().rotator_host.clone(),
-            )
-        };
-        let Some(host) = host else {
-            return Err(
-                "Set up your rotator in Settings (pick a model + port; Nexus runs rotctld for you)."
-                    .to_string(),
-            );
-        };
-        tauri::async_runtime::spawn_blocking(move || {
-            tempo_audio::rotator::point_keeping(&host, az_deg, Some(el_deg))
-        })
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| rotator_error(e, &external))
+        turn_by_hand(&state, press.asked, false, az_deg, Some(el_deg)).await
     }
     #[cfg(not(feature = "radio"))]
     {
-        let _ = (state, el_deg, az_deg);
+        let _ = (press, state, el_deg, az_deg);
         Err("radio support is not built into this binary".to_string())
     }
+}
+
+/// One hand move, from the press at `asked` to the rotator's answer: the tracker that has the mast
+/// lets go, the mast is halted, and it turns.
+///
+/// ⭐ **ONE STATION COMMAND, ONE MOMENT.** The screen used to send two: stop the tracker, wait for
+/// the rotator to answer that, then ask for the move. The second command took its moment after
+/// that wait, so a STOP pressed during it (in another window, on a second computer, Stop TX on
+/// Nexus Remote) was older than the move, and the mast started after the STOP.
+///
+/// A tracker that steers always lets go; `keep_armed` says whether a pass still waiting for its
+/// AOS stays armed ([`disarm_steering_tracker`]).
+#[cfg(feature = "radio")]
+async fn turn_by_hand(
+    engine: &SharedEngine,
+    asked: tempo_audio::rotator::AskedAt,
+    keep_armed: bool,
+    az_deg: Option<f64>,
+    el_deg: Option<f64>,
+) -> Result<(), String> {
+    let (host, external) = {
+        let eng = engine_lock(engine);
+        (
+            effective_rotator_addr(eng.settings()),
+            eng.settings().rotator_host.clone(),
+        )
+    };
+    let Some(host) = host else {
+        return Err(
+            "Set up your rotator in Settings (pick a model + port; Nexus runs rotctld for you)."
+                .to_string(),
+        );
+    };
+    let halt_first = if keep_armed {
+        disarm_steering_tracker(engine)
+    } else {
+        let _ = disarm_sat_track(engine);
+        true
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        tempo_audio::rotator::turn_by_hand(&host, asked, halt_first, az_deg, el_deg)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| rotator_error(e, &external))
 }
 
 #[derive(serde::Serialize, Clone)]
@@ -30519,34 +32049,44 @@ mod tci_probe_tests {
     }
 }
 
-/// Stop the rotator immediately (rotctld `S`) — the control panel's STOP.
+/// Stop the rotator immediately (rotctld `S`) — the control panel's STOP: the tracker that has the
+/// mast is disarmed as [`stop_sat_track`] does it, and the mast is stopped, all as one press.
 #[tauri::command]
-async fn stop_rotator(state: State<'_, SharedEngine>) -> Result<(), String> {
+async fn stop_rotator(press: Press, state: State<'_, SharedEngine>) -> Result<(), String> {
     #[cfg(feature = "radio")]
     {
-        let (host, external) = {
-            let eng = engine_lock(&state);
-            (
-                effective_rotator_addr(eng.settings()),
-                eng.settings().rotator_host.clone(),
-            )
-        };
-        let Some(host) = host else {
-            return Err(
-                "Set up your rotator in Settings (pick a model + port; Nexus runs rotctld for you)."
-                    .to_string(),
-            );
-        };
-        tauri::async_runtime::spawn_blocking(move || tempo_audio::rotator::stop(&host))
-            .await
-            .map_err(|e| e.to_string())?
-            .map_err(|e| rotator_error(e, &external))
+        stop_by_hand(&state, press.asked).await
     }
     #[cfg(not(feature = "radio"))]
     {
-        let _ = state;
+        let _ = (press, state);
         Err("radio support is not built into this binary".to_string())
     }
+}
+
+/// [`stop_rotator`]'s whole body, on any handle to the engine, for the tests.
+#[cfg(feature = "radio")]
+async fn stop_by_hand(
+    engine: &SharedEngine,
+    pressed: tempo_audio::rotator::AskedAt,
+) -> Result<(), String> {
+    let (host, external) = {
+        let mut eng = engine_lock(engine);
+        (
+            disarm_sat_track_for(&mut eng, pressed),
+            eng.settings().rotator_host.clone(),
+        )
+    };
+    let Some(host) = host else {
+        return Err(
+            "Set up your rotator in Settings (pick a model + port; Nexus runs rotctld for you)."
+                .to_string(),
+        );
+    };
+    tauri::async_runtime::spawn_blocking(move || tempo_audio::rotator::stop_twice(&host, pressed))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| rotator_error(e, &external))
 }
 
 /// What a point-at-call took its bearing to — what the toast names, so the operator can tell a
@@ -30787,37 +32327,38 @@ async fn rotator_bearing_to_call(
 /// to, for the toast.
 #[tauri::command]
 async fn point_rotator_at_call(
+    press: Press,
     state: State<'_, SharedEngine>,
     call: String,
     long_path: Option<bool>,
 ) -> Result<PointedAtDto, String> {
-    point_at_call(&state, call, long_path).await
+    point_at_call(&state, press.asked, call, long_path).await
 }
 
 /// [`point_rotator_at_call`]'s whole body, on any handle to the engine, so a test can drive the
 /// point through a rotctld on loopback: no unit test can hand a command its managed state.
 async fn point_at_call(
     engine: &SharedEngine,
+    asked: tempo_audio::rotator::AskedAt,
     call: String,
     long_path: Option<bool>,
 ) -> Result<PointedAtDto, String> {
     #[cfg(feature = "radio")]
     {
-        let (host, external, mygrid, fixes) = {
+        let (host, mygrid, fixes) = {
             let eng = engine_lock(engine);
             (
                 effective_rotator_addr(eng.settings()),
-                eng.settings().rotator_host.clone(),
                 eng.settings().mygrid.clone(),
                 station_fixes(&eng, &call),
             )
         };
-        let Some(host) = host else {
+        if host.is_none() {
             return Err(
                 "Set up your rotator in Settings (pick a model + port; Nexus runs rotctld for you)."
                     .to_string(),
             );
-        };
+        }
         let aim = aim_at_call(&mygrid, &call, fixes).map_err(|why| why.sentence(&call))?;
         let short = aim.bearing;
         // ⭐ LONG PATH IS THE SAME GREAT CIRCLE THE OTHER WAY, so it is the reciprocal exactly
@@ -30840,20 +32381,14 @@ async fn point_at_call(
         // UI, so no caller (a cockpit strip, the Needed board, a computer driving from afar) can
         // turn the beam under a tracker that still thinks it owns it. An ARMED pass is not
         // steering: it promises the rotor is free for HF until 5 min before AOS, so it stays
-        // armed, staged transponder and all ([`disarm_steering_tracker`]).
-        disarm_steering_tracker(engine);
-        // The elevation stays where it is, as for every manual azimuth move (`point_rotator`).
-        tauri::async_runtime::spawn_blocking(move || {
-            tempo_audio::rotator::point_keeping(&host, Some(bearing), None)
-        })
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| rotator_error(e, &external))?;
+        // armed, staged transponder and all ([`disarm_steering_tracker`]). The elevation stays
+        // where it is, as for every manual azimuth move (`point_rotator`).
+        turn_by_hand(engine, asked, true, Some(bearing), None).await?;
         Ok(PointedAtDto::new(bearing, aim.to))
     }
     #[cfg(not(feature = "radio"))]
     {
-        let _ = (engine, call, long_path);
+        let _ = (engine, asked, call, long_path);
         Err("radio support is not built into this binary".to_string())
     }
 }
@@ -31021,7 +32556,8 @@ mod point_at_call_tests {
     /// the position is asked (an elevation there would be kept, #639); a `p` answered that way
     /// reports none, so the point goes out as the plain `P <az> 0` line an azimuth move has always
     /// sent. A fourth command is handed back like the others and hung up on, which fails a point
-    /// still waiting for its answer.
+    /// still waiting for its answer. The `S` with which a point takes the mast from a tracker comes
+    /// before the three: it is answered, and is not one of them.
     ///
     /// Only a rotctld command counts (a one-character name, or a long one after a backslash).
     /// Another test dialling a port it let go can reach this one: its WebSocket handshake or logger
@@ -31056,7 +32592,7 @@ mod point_at_call_tests {
                         return;
                     }
                     let _ = tx.send(line.to_string());
-                    if heard.fetch_add(1, Ordering::SeqCst) < 3 {
+                    if line == "S" || heard.fetch_add(1, Ordering::SeqCst) < 3 {
                         let _ = sock.write_all(b"RPRT 0\n");
                     }
                 });
@@ -31127,13 +32663,18 @@ mod point_at_call_tests {
             },
         );
         let engine: SharedEngine = std::sync::Arc::new(std::sync::Mutex::new(eng));
-        arm_moon_track(&engine, true);
+        arm_moon_track(&engine, true, Press::now()).expect("armed");
         assert!(
             moon_track_now().is_some(),
             "the control: following the Moon"
         );
-        tauri::async_runtime::block_on(point_at_call(&engine, "EC1DD".into(), Some(true)))
-            .expect("the long-path point went out");
+        tauri::async_runtime::block_on(point_at_call(
+            &engine,
+            tempo_audio::rotator::asked_now(),
+            "EC1DD".into(),
+            Some(true),
+        ))
+        .expect("the long-path point went out");
         assert_eq!(
             moon_track_now(),
             None,
@@ -31181,8 +32722,13 @@ mod point_at_call_tests {
                 b.state = state.into();
                 b.rotor_lost = lost;
             }
-            tauri::async_runtime::block_on(point_at_call(&engine, "EC1DD".into(), None))
-                .expect("the point went out");
+            tauri::async_runtime::block_on(point_at_call(
+                &engine,
+                tempo_audio::rotator::asked_now(),
+                "EC1DD".into(),
+                None,
+            ))
+            .expect("the point went out");
             let live = SAT_TRACK.lock().unwrap().is_some();
             let held = engine_lock(&engine).sat_transponder_held().is_some();
             assert_eq!(
@@ -31220,8 +32766,13 @@ mod point_at_call_tests {
         );
         let shown = call_bearing(&eng, "EC1DD").expect("a bearing");
         let engine: SharedEngine = std::sync::Arc::new(std::sync::Mutex::new(eng));
-        let pointed = tauri::async_runtime::block_on(point_at_call(&engine, "EC1DD".into(), None))
-            .expect("the point went out");
+        let pointed = tauri::async_runtime::block_on(point_at_call(
+            &engine,
+            tempo_audio::rotator::asked_now(),
+            "EC1DD".into(),
+            None,
+        ))
+        .expect("the point went out");
 
         // The grid's bearing, not the country's: the two disagree by 20°.
         let country = aim_at_call(ME, "EC1DD", Vec::new()).expect("Spain");
@@ -31293,6 +32844,269 @@ mod point_at_call_tests {
     }
 }
 
+#[cfg(all(test, feature = "radio"))]
+pub(crate) mod hand_move_stop_tests {
+    //! ⭐ A STOP FROM ANYWHERE ENDS A HAND MOVE THAT IS STILL WAITING. One press of the Rotor pane
+    //! is a halt, two questions and the move, seconds on a slow controller. The STOP here comes
+    //! from somewhere else than the window the move was pressed in: another window or a second
+    //! computer (`stop_rotator`, `stop_sat_track`); `transmit_stop`'s own tests press Stop TX on
+    //! Nexus Remote.
+    use super::*;
+    use std::sync::atomic::Ordering::SeqCst;
+    use std::sync::Arc;
+    use tempo_audio::rotator::asked_now;
+
+    const EC1DD: &str = "EC1DD";
+
+    /// A rotctld that serves every connection on a thread of its own, as Hamlib's does: a G-5500
+    /// at 123° / 45°. `during` runs while the first command of that name waits for its answer.
+    pub(crate) struct Mast {
+        pub(crate) engine: SharedEngine,
+        sent: Arc<Mutex<Vec<String>>>,
+        end: Arc<std::sync::atomic::AtomicBool>,
+    }
+
+    impl Drop for Mast {
+        fn drop(&mut self) {
+            self.end.store(true, SeqCst);
+        }
+    }
+
+    impl Mast {
+        /// Every command so far, in the order they were read.
+        pub(crate) fn sent(&self) -> Vec<String> {
+            self.sent.lock().unwrap().clone()
+        }
+
+        pub(crate) fn turned(&self) -> bool {
+            self.sent().iter().any(|c| c.starts_with('P'))
+        }
+    }
+
+    pub(crate) fn mast(
+        during: &'static str,
+        then: impl Fn(&SharedEngine) + Send + Sync + 'static,
+    ) -> Mast {
+        use std::io::{BufRead, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").expect("a loopback port");
+        let addr = l.local_addr().expect("its address").to_string();
+        tempo_audio::rotator::forget_controller(&addr);
+        l.set_nonblocking(true).expect("non-blocking accept");
+        let mut eng = Engine::with_settings(tempo_app::settings::Settings {
+            mycall: "KD9TAW".into(),
+            mygrid: "EN52".into(),
+            rotator_host: addr,
+            ..Default::default()
+        });
+        eng.note_callbook_fix(
+            EC1DD,
+            tempo_app::engine::CallbookFix {
+                grid: Some("IN52TK".into()),
+                position: None,
+            },
+        );
+        let mast = Mast {
+            engine: Arc::new(Mutex::new(eng)),
+            sent: Arc::default(),
+            end: Arc::default(),
+        };
+        let (engine, sent, end) = (mast.engine.clone(), mast.sent.clone(), mast.end.clone());
+        let hook = Arc::new((std::sync::atomic::AtomicBool::new(true), then));
+        std::thread::spawn(move || {
+            while !end.load(SeqCst) {
+                let Ok((mut s, _)) = l.accept() else {
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                    continue;
+                };
+                let (engine, sent, hook) = (engine.clone(), sent.clone(), hook.clone());
+                std::thread::spawn(move || {
+                    let _ = s.set_nonblocking(false);
+                    let mut line = String::new();
+                    let _ = std::io::BufReader::new(&s).read_line(&mut line);
+                    let cmd = line.trim();
+                    if cmd.is_empty() {
+                        return;
+                    }
+                    sent.lock().unwrap().push(cmd.to_string());
+                    if cmd == during && hook.0.swap(false, SeqCst) {
+                        (hook.1)(&engine);
+                    }
+                    let _ = s.write_all(match cmd {
+                        "\\dump_state" => {
+                            b"1\n603\nmin_az=-180.000000\nmax_az=450.000000\nmin_el=0.000000\n\
+                              max_el=180.000000\nsouth_zero=0\nrot_type=AzEl\ndone\n"
+                        }
+                        "p" => b"123.000000\n45.000000\n",
+                        _ => b"RPRT 0\n",
+                    });
+                });
+            }
+        });
+        mast
+    }
+
+    /// The hand moves, as their commands run them: the Rotor pane's bearing and elevation, the
+    /// Needed board's Go, and every → CALL.
+    const MOVES: [&str; 4] = ["bearing", "elevation", "go", "call"];
+
+    pub(crate) fn turn(engine: &SharedEngine, which: &str) -> Result<(), String> {
+        let asked = asked_now();
+        tauri::async_runtime::block_on(async {
+            match which {
+                "bearing" => turn_by_hand(engine, asked, false, Some(200.0), None).await,
+                "elevation" => turn_by_hand(engine, asked, false, None, Some(60.0)).await,
+                "go" => turn_by_hand(engine, asked, true, Some(200.0), None).await,
+                _ => point_at_call(engine, asked, EC1DD.into(), None)
+                    .await
+                    .map(|_| ()),
+            }
+        })
+    }
+
+    #[test]
+    fn a_stop_from_another_window_ends_a_hand_move_that_waits() {
+        let _alone = crate::sat_track_alone();
+        type Stop = fn(&SharedEngine);
+        let stops: [(&str, Stop); 2] = [
+            ("the STOP button", |e| {
+                tauri::async_runtime::block_on(stop_by_hand(e, asked_now())).expect("RPRT 0")
+            }),
+            ("Stop tracking", |e| {
+                tauri::async_runtime::block_on(stop_track(e, asked_now())).expect("RPRT 0")
+            }),
+        ];
+        for (name, stop) in stops {
+            for during in ["S", "\\dump_state", "p"] {
+                for which in MOVES {
+                    let m = mast(during, stop);
+                    // A Moon follow has the mast, so every one of the moves halts it first.
+                    arm_moon_track(&m.engine, true, Press::now()).expect("armed");
+                    let e = turn(&m.engine, which).expect_err("stopped");
+                    assert!(e.contains("was stopped"), "{e}");
+                    assert!(
+                        !m.turned(),
+                        "{name} during {during}, {which}: {:?}",
+                        m.sent()
+                    );
+                    assert_eq!(moon_track_now(), None, "and nothing steers the mast");
+                    // CONTROL: the next press goes.
+                    turn(&m.engine, which).expect("RPRT 0");
+                    assert!(m.turned());
+                }
+            }
+        }
+    }
+
+    /// The commands wait for a thread, and then for the engine's lock. What counts is the order
+    /// the presses arrived in, not the order the lock lets them through.
+    #[test]
+    fn the_order_of_the_presses_decides_not_the_order_they_are_carried_out() {
+        let _alone = crate::sat_track_alone();
+        let m = mast("", |_| {});
+        let go = |asked| {
+            tauri::async_runtime::block_on(turn_by_hand(&m.engine, asked, false, Some(200.0), None))
+        };
+        let (before, pressed, after) = (asked_now(), asked_now(), asked_now());
+        tauri::async_runtime::block_on(stop_by_hand(&m.engine, pressed)).expect("RPRT 0");
+        go(before).expect_err("asked for before the STOP");
+        assert_eq!(
+            m.sent(),
+            ["S", "S"],
+            "the button's two, and nothing of the move"
+        );
+        go(after).expect("asked for after the STOP");
+        assert!(m.turned());
+    }
+
+    /// A STOP that is carried out behind a newer track still halts the mast, and leaves the track on.
+    #[test]
+    fn a_stop_that_runs_behind_a_newer_track_halts_the_mast_and_leaves_the_track() {
+        let _alone = crate::sat_track_alone();
+        for button in [true, false] {
+            let m = mast("", |_| {});
+            let pressed = asked_now();
+            arm_moon_track(&m.engine, true, Press::now()).expect("armed");
+            tauri::async_runtime::block_on(async {
+                if button {
+                    stop_by_hand(&m.engine, pressed).await
+                } else {
+                    stop_track(&m.engine, pressed).await
+                }
+            })
+            .expect("RPRT 0");
+            assert!(m.sent().iter().any(|c| c == "S"), "button {button}: no S");
+            assert!(moon_track_now().is_some(), "button {button}: the newer one");
+            disarm_sat_track(&m.engine);
+        }
+    }
+
+    /// A loopback port nobody answers on, for as long as the tests run: bound, never listened on and
+    /// never let go. A STOP it refuses is tried again for 5 s, longer than its test lives, and must
+    /// not reach a rotctld another test was given the port for.
+    pub(crate) fn nobodys_port() -> u16 {
+        use socket2::{Domain, Socket, Type};
+        let socket = Socket::new(Domain::IPV4, Type::STREAM, None).expect("a socket");
+        let any = std::net::SocketAddr::from(([127, 0, 0, 1], 0));
+        socket.bind(&any.into()).expect("a loopback port");
+        let at = socket.local_addr().expect("its address").as_socket();
+        std::mem::forget(socket);
+        at.expect("an IPv4 address").port()
+    }
+
+    /// ⭐ A STOP THE ROTATOR DID NOT TAKE IS SAID, whichever control was pressed: the antenna may
+    /// still be turning. The track ends all the same.
+    #[test]
+    fn a_stop_the_rotator_did_not_take_is_said_by_every_control() {
+        let _alone = crate::sat_track_alone();
+        let addr = format!("127.0.0.1:{}", nobodys_port());
+        let station = |host: &str| -> SharedEngine {
+            Arc::new(Mutex::new(Engine::with_settings(
+                tempo_app::settings::Settings {
+                    mycall: "KD9TAW".into(),
+                    mygrid: "EN52".into(),
+                    rotator_host: host.into(),
+                    ..Default::default()
+                },
+            )))
+        };
+        let engine = station(&addr);
+        for button in [true, false] {
+            arm_moon_track(&engine, true, Press::now()).expect("armed");
+            let said = tauri::async_runtime::block_on(async {
+                if button {
+                    stop_by_hand(&engine, asked_now()).await
+                } else {
+                    stop_track(&engine, asked_now()).await
+                }
+            });
+            let why = said.expect_err("nothing answers there");
+            assert!(why.contains(&addr), "button {button}: {why}");
+            assert_eq!(moon_track_now(), None, "nothing steers the mast");
+        }
+        // CONTROL: with no rotator, Stop tracking has no mast to stop and nothing to say.
+        tauri::async_runtime::block_on(stop_track(&station(""), asked_now())).expect("no rotator");
+    }
+
+    /// The Needed board's Go and a → CALL leave a pass that waits for its AOS armed, and then have
+    /// no mast to halt; the Rotor pane's own moves end it, as they always did.
+    #[test]
+    fn only_the_rotor_pane_ends_a_pass_that_waits_for_its_aos() {
+        let _alone = crate::sat_track_alone();
+        for which in MOVES {
+            let m = mast("", |_| {});
+            test_live_sat_track("SO-50");
+            if let Some(b) = SAT_TRACK.lock().unwrap().as_mut() {
+                b.state = "armed".into();
+            }
+            turn(&m.engine, which).expect("RPRT 0");
+            let pane = matches!(which, "bearing" | "elevation");
+            assert_eq!(SAT_TRACK.lock().unwrap().is_none(), pane, "{which}");
+            assert_eq!(m.sent()[0] == "S", pane, "{which}: {:?}", m.sent());
+        }
+        disarm_sat_track(&mast("", |_| {}).engine);
+    }
+}
+
 #[cfg(test)]
 mod manual_pointing_tests {
     //! Every command that moves the rotator BY HAND keeps the axis it is not given where the
@@ -31319,14 +33133,17 @@ mod manual_pointing_tests {
         // The point-at-call command is its helper, which a test can drive on loopback: the helper
         // is what is read below.
         assert!(
-            body(src, "point_rotator_at_call").contains("point_at_call(&state, call, long_path)"),
+            body(src, "point_rotator_at_call")
+                .contains("point_at_call(&state, press.asked, call, long_path)"),
             "point_rotator_at_call must run point_at_call, which this scan reads"
         );
+        // …and all three end in the one hand move, whose rotator half keeps that axis.
+        assert!(body(src, "turn_by_hand").contains("tempo_audio::rotator::turn_by_hand("));
         for name in ["point_rotator", "point_at_call", "point_rotator_elevation"] {
             let body = body(src, name);
             assert!(
-                body.contains("tempo_audio::rotator::point_keeping("),
-                "{name} must keep the axis it is not given (point_keeping)"
+                body.contains("turn_by_hand("),
+                "{name} must keep the axis it is not given (turn_by_hand)"
             );
             assert!(
                 !body.contains("tempo_audio::rotator::point("),
@@ -31658,6 +33475,9 @@ struct CwDecodeResult {
     /// The operator's own paddle took over from Nexus's CW and the rest of the message was dropped
     /// (Nexus's Flex client): an information line, not a warning, until the next send.
     paddle_took_over: bool,
+    /// The characters the keyer left out of the last message, each once, or empty: an information
+    /// line until the next send (`Engine::cw_left_out`).
+    left_out: String,
     /// Ranked worked-station callsign candidates from the decode (click to confirm).
     candidates: Vec<CwCandidateDto>,
     /// The RST they sent us, read from the decode (e.g. "599"), else null.
@@ -31727,6 +33547,7 @@ fn read_cw_state(eng: &tempo_app::engine::Engine) -> CwDecodeResult {
         sent,
         keyer_error: eng.cw_keyer_error(),
         paddle_took_over: eng.cw_paddle_took_over(),
+        left_out: eng.cw_left_out().to_string(),
         candidates: assist
             .candidates
             .into_iter()
@@ -33573,7 +35394,7 @@ fn sstv_send(
     // out of the pixels, for all 15 modes, clean and at 20 dB and 10 dB SNR.
     if tempo_sstv::plate_for(width, height, &mycall).is_none() {
         return Err(
-            "No callsign set — Settings → Station. SSTV identifies your station by burning \
+            "No callsign set — Settings ▸ You. SSTV identifies your station by burning \
              your call into the picture, so it will not transmit without one."
                 .to_string(),
         );
@@ -33711,6 +35532,10 @@ fn set_tx_enabled(
     page: Option<String>,
     nth: Option<u64>,
 ) -> Result<AppSnapshot, String> {
+    // Counted before the lock, as Stop TX is (`tempo_app::engine::StopTx`).
+    if !enabled {
+        tempo_app::engine::press_station_tx_off();
+    }
     let mut eng = engine_lock(&state);
     if enabled {
         command_dispatch::still_bound(&eng, afar.as_ref())?;
@@ -33757,6 +35582,49 @@ fn set_msk144_ftol(state: State<'_, SharedEngine>, hz: u32) -> Result<AppSnapsho
     eng.set_msk144_ftol(hz);
     persist_settings(eng.settings().clone(), |e| {
         eprintln!("tempo: set_msk144_ftol save failed: {e}")
+    });
+    Ok(eng.snapshot())
+}
+
+/// Set JT65's or Q65's F Tol (Hz), one of WSJT-X's values. A narrow write like
+/// `set_msk144_ftol`, saved so it survives a restart; receive only.
+#[tauri::command(async)]
+fn set_eme_ftol(
+    state: State<'_, SharedEngine>,
+    tier: tempo_app::dto::Tier,
+    hz: u32,
+) -> Result<AppSnapshot, String> {
+    let mut eng = engine_lock(&state);
+    eng.set_eme_ftol(tier, hz);
+    persist_settings(eng.settings().clone(), |e| {
+        eprintln!("tempo: set_eme_ftol save failed: {e}")
+    });
+    Ok(eng.snapshot())
+}
+
+/// Set JT65's Sync threshold (-1 to 10). A narrow write, saved; receive only.
+#[tauri::command(async)]
+fn set_jt65_sync(state: State<'_, SharedEngine>, sync: i8) -> Result<AppSnapshot, String> {
+    let mut eng = engine_lock(&state);
+    eng.set_jt65_sync(sync);
+    persist_settings(eng.settings().clone(), |e| {
+        eprintln!("tempo: set_jt65_sync save failed: {e}")
+    });
+    Ok(eng.snapshot())
+}
+
+/// Set JT65's or Q65's submode (0 for A), the value Settings edits: a narrow write, so a contact in
+/// progress goes on, saved. Keys nothing; the next over is sent in it.
+#[tauri::command(async)]
+fn set_eme_submode(
+    state: State<'_, SharedEngine>,
+    tier: tempo_app::dto::Tier,
+    submode: u8,
+) -> Result<AppSnapshot, String> {
+    let mut eng = engine_lock(&state);
+    eng.set_eme_submode(tier, submode);
+    persist_settings(eng.settings().clone(), |e| {
+        eprintln!("tempo: set_eme_submode save failed: {e}")
     });
     Ok(eng.snapshot())
 }
@@ -33982,9 +35850,12 @@ fn add_radio_without_a_password(
 ) -> Result<AppSnapshot, String> {
     let turn = engine_lock(engine).key_changes();
     let _turn = take_turn(&turn);
+    // Only an add and a restore bring a radio in, and both take this turn, so it stays free here.
+    let least = engine_lock(engine).settings().next_radio_id();
+    let id = claim_radio_id(least).map_err(|e| format!("Couldn't add a radio: {e}."))?;
     let id = {
         let mut eng = engine_lock(engine);
-        let id = eng.add_radio();
+        let id = eng.add_radio_from(id);
         let mut keys = eng.keys_to_confirm().clone();
         keys.icom_lan.push(id);
         eng.set_keys_to_confirm(keys);
@@ -33993,7 +35864,9 @@ fn add_radio_without_a_password(
         });
         // Mirror the new radio into the base config, or a THIRD radio added from a per-radio
         // window is invisible to the launch picker forever — see `persist_roster_to_base`.
-        persist_roster_to_base(&eng.settings().radios);
+        if let Some(radio) = eng.settings().radios.iter().find(|r| r.id == id) {
+            persist_roster_to_base(base_file::Part::Added(Box::new(radio.clone())));
+        }
         id
     };
     let cleared = vault.clear(id);
@@ -34049,8 +35922,16 @@ fn remove_radio_and_its_password(
 ) -> Result<AppSnapshot, String> {
     let turn = engine_lock(engine).key_changes();
     let _turn = take_turn(&turn);
+    let listed = engine_lock(engine)
+        .settings()
+        .radios
+        .iter()
+        .any(|r| r.id == id);
+    keep_radio_numbers_taken(listed.then_some(id))?;
     {
         let mut eng = engine_lock(engine);
+        let named = eng.settings().radios.iter().find(|r| r.id == id);
+        let name = named.map(|r| r.name.clone()).unwrap_or_default();
         if !eng.remove_radio(id) {
             return Err(
                 "Can't remove this radio: it's your operating radio (make another one active \
@@ -34067,9 +35948,8 @@ fn remove_radio_and_its_password(
             eprintln!("tempo: remove_radio save failed: {e}")
         });
         // …and out of the base config too, else the picker keeps offering a radio that no longer
-        // exists.
-        persist_roster_to_base(&eng.settings().radios);
-        persist_routing_to_base(eng.settings());
+        // exists. The rules and the default aimed at it go with it there, as they did here.
+        persist_roster_to_base(base_file::Part::Removed(id, name));
     }
     let removed = vault.clear(id);
     let mut eng = engine_lock(engine);
@@ -34109,7 +35989,7 @@ fn rename_radio(
     });
     // …and into the base config, or the launch picker keeps the old name.
     if let Some(radio) = eng.settings().radios.iter().find(|r| r.id == id) {
-        persist_radio_identity_to_base(radio);
+        persist_radio_name_to_base(radio);
     }
     Ok(eng.snapshot())
 }
@@ -34135,7 +36015,7 @@ fn set_radio_enabled(
     });
     // …and into the base config, or the launch picker offers a disabled radio, or hides one.
     if let Some(radio) = eng.settings().radios.iter().find(|r| r.id == id) {
-        persist_radio_identity_to_base(radio);
+        persist_radio_enabled_to_base(radio);
     }
     Ok(eng.snapshot())
 }
@@ -34169,7 +36049,7 @@ fn set_routing_rules(
     persist_settings(eng.settings().clone(), |e| {
         eprintln!("tempo: set_routing_rules save failed: {e}")
     });
-    persist_routing_to_base(eng.settings());
+    persist_routing_rules_to_base(eng.settings());
     Ok(eng.snapshot())
 }
 
@@ -34185,7 +36065,7 @@ fn set_default_radio(
     persist_settings(eng.settings().clone(), |e| {
         eprintln!("tempo: set_default_radio save failed: {e}")
     });
-    persist_routing_to_base(eng.settings());
+    persist_default_radio_to_base(eng.settings());
     Ok(eng.snapshot())
 }
 
@@ -34345,7 +36225,7 @@ fn remove_station_profile_on(
 /// keychain. Write-only, like the station-wide key ([`set_qrz_logbook_key`]); never in the
 /// settings file. While the station is on that profile its contacts go up with this key; a
 /// profile with none uses the station-wide key. Unlike the station-wide key, saving one does not
-/// switch QRZ auto-upload on: that switch is the station's, in Settings ▸ Services.
+/// switch QRZ auto-upload on: that switch is the station's, in Settings ▸ Uploads and lookups.
 #[tauri::command(async)]
 fn set_station_profile_qrz_key(
     state: State<'_, SharedEngine>,
@@ -34728,6 +36608,7 @@ fn halt_tx(
     tempo_app::engine::press_station_stop_tx();
     let mut eng = engine_lock(&state);
     eng.halt_tx();
+    eng.note_stop_tx_pressed();
     eng.note_stop_from_page(PageStop::Halt, page, nth);
     Ok(eng.snapshot())
 }
@@ -34990,7 +36871,8 @@ async fn test_cat(state: State<'_, SharedEngine>) -> Result<CatTestResult, Strin
         Ok(CatTestResult {
             ok: ok.unwrap_or(false),
             detail: if detail.is_empty() {
-                "No CAT status yet — set your rig + PTT method, Save, then test.".to_string()
+                "No CAT status yet — set your rig + PTT method, then press Apply and test."
+                    .to_string()
             } else {
                 engine_lock(&state).cat_detail_with_tx_off(ok, detail)
             },
@@ -35615,6 +37497,11 @@ fn set_operating_mode(
 /// `keep_tx`: a HUNT that stays on the POTA / SOTA board (the operator, 2026-12-22). Enable TX stays
 /// as it was, off or on, as for a Work from afar; opening the cockpit then arms it, by the rule every
 /// entry arms by (`set_operating_mode`). Absent everywhere else.
+///
+/// `skimmed`: the click was on a spot from the feed and opens the screen of the mode its skimmer named
+/// (`ClusterSpot::click_mode`). The dial then goes where that screen hears the station
+/// (`Engine::work_skimmed_spot`), and the click arms no more than it did when the frequency chose the
+/// screen. Absent everywhere else, so every other Work's frequency is the dial, as given.
 #[tauri::command(async)]
 #[allow(clippy::too_many_arguments)] // one per wire argument after the two managed states, and the lane's
 fn work_spot(
@@ -35627,6 +37514,7 @@ fn work_spot(
     tier: Option<String>,
     park: Option<tempo_app::dto::WorkPark>,
     keep_tx: Option<bool>,
+    skimmed: Option<bool>,
     afar: Option<command_dispatch::Afar>,
     seen_receiver: Option<String>,
 ) -> Result<AppSnapshot, String> {
@@ -35642,20 +37530,39 @@ fn work_spot(
         ),
         None => None,
     };
-    // Pile-up SPLIT: if the freshest cluster spot for this call names a listening
-    // offset ("UP 2" / "QSX …"), configure rig split so TX lands where the DX is
-    // listening, using the spot we already hold. Tolerant
+    // Pile-up SPLIT: if the clicked cluster spot, or else the freshest one near it for this
+    // call, names a listening offset ("UP 2" / "QSX …"), configure rig split so TX lands where
+    // the DX is listening, using the spot we already hold. Tolerant
     // lookup (3Y0J/MM matches 3Y0J); no spot or no offset → simplex.
-    let split_up_khz = call.as_deref().and_then(|c| {
-        spots
-            .lock()
-            .ok()
-            .and_then(|buf| work_spot_split_offset(&buf, c, freq_mhz, std::time::Instant::now()))
-    });
+    let (split_up_khz, clicked) = call
+        .as_deref()
+        .zip(spots.lock().ok())
+        .map(|(c, buf)| {
+            let now = std::time::Instant::now();
+            (
+                work_spot_split_offset(&buf, c, freq_mhz, now),
+                clicked_spot(&buf, c, freq_mhz, now),
+            )
+        })
+        .unwrap_or_default();
     let mut eng = engine_lock(&state);
     let seen = eng.retune_from_a_screen(seen_receiver.as_deref());
-    let arm_manual = afar.is_none() && keep_tx != Some(true);
-    eng.work_spot_tiered_with_arming(tier, &mode, freq_mhz, &band, split_up_khz, arm_manual);
+    let clicked = clicked.filter(|_| skimmed == Some(true));
+    let word = clicked.as_ref().and_then(|cs| cs.click_mode());
+    let psk = mode == "keyboard" && word.is_some_and(|m| m.starts_with("PSK"));
+    // Where the frequency says data this click opened FT, whose entry arms nothing. The CW and PSK
+    // screens' would: Enable TX stays as it is there. RTTY's rows on the Needed board always armed.
+    let was_ft = clicked.as_ref().is_some_and(|cs| {
+        propagation::classify_spot_mode(cs.freq_mhz(), &cs.dx_call)
+            == propagation::ModeClass::Digital
+    });
+    let arms_anew = was_ft && (psk || (mode == "cw" && word == Some("CW")));
+    let arm_manual = afar.is_none() && keep_tx != Some(true) && !arms_anew;
+    if psk || (mode == "rtty" && word == Some("RTTY")) {
+        eng.work_skimmed_spot(&mode, freq_mhz, &band, split_up_khz, arm_manual);
+    } else {
+        eng.work_spot_tiered_with_arming(tier, &mode, freq_mhz, &band, split_up_khz, arm_manual);
+    }
     eng.note_work_call(call); // cross-window prefill hint (pop-out band map → main window log)
     eng.note_work_park(park); // …and a Needed row's park, which that log line fills with the call
     eng.retune_seen_on(seen);
@@ -35667,6 +37574,10 @@ fn work_spot(
 
 /// The desktop and Remote inspect the same station-owned cluster evidence.
 /// A browser cannot erase a pile-up offset by omitting it from its request.
+///
+/// The row that was clicked comes first: its split is the one the operator saw. It is the row of
+/// this very call nearest to `freq_mhz`, as near as one row reaches, since a new spot may have moved
+/// it a little since. If it names no split, the freshest spot near it that names one gives it.
 fn work_spot_split_offset(
     spots: &tempo_net::cluster::SpotBuffer,
     call: &str,
@@ -35674,9 +37585,10 @@ fn work_spot_split_offset(
     now: std::time::Instant,
 ) -> Option<f64> {
     let call = call.to_uppercase();
-    spots
+    let near: Vec<_> = spots
         .recent_within(now, std::time::Duration::from_secs(1800))
         .into_iter()
+        .rev() // newest first
         .filter(|cs| {
             // Slash-boundary tolerance never matches K9A with K9AB. Restrict
             // the frequency neighborhood so another band cannot supply split.
@@ -35686,7 +37598,68 @@ fn work_spot_split_offset(
                 || call.starts_with(&format!("{dx}/")))
                 && (cs.freq_mhz() - freq_mhz).abs() < 0.05
         })
+        .collect();
+    clicked_spot(spots, &call, freq_mhz, now)
+        .iter()
+        .chain(&near)
         .find_map(|cs| cs.split_offset_khz())
+}
+
+/// The spot a Work was clicked on: this very call's nearest to `freq_mhz`, as near as one row reaches.
+fn clicked_spot(
+    spots: &tempo_net::cluster::SpotBuffer,
+    call: &str,
+    freq_mhz: f64,
+    now: std::time::Instant,
+) -> Option<tempo_net::cluster::ClusterSpot> {
+    let off = |cs: &tempo_net::cluster::ClusterSpot| (cs.freq_khz - freq_mhz * 1000.0).abs();
+    spots
+        .recent_within(now, std::time::Duration::from_secs(1800))
+        .into_iter()
+        .rev() // newest first
+        .filter(|cs| cs.dx_call.eq_ignore_ascii_case(call))
+        .filter(|cs| off(cs) <= tempo_net::cluster::MERGE_KHZ)
+        .min_by(|a, b| off(a).total_cmp(&off(b)))
+}
+
+/// The class of the mode a click on this spot opens: the skimmer's own word where it has one, else the band
+/// plan's for its frequency.
+fn spot_click_class(cs: &tempo_net::cluster::ClusterSpot) -> propagation::ModeClass {
+    match cs.click_mode() {
+        Some("CW") => propagation::ModeClass::Cw,
+        Some(_) => propagation::ModeClass::Digital,
+        None => propagation::classify_spot_mode(cs.freq_mhz(), &cs.dx_call),
+    }
+}
+
+/// Put the skimmer's mode word on each map dot whose frequency is that skimmer's spot's.
+fn name_skimmed_map_spots(
+    dots: &mut [propagation::MapSpot],
+    spots: &SharedSpots,
+    window: std::time::Duration,
+) {
+    let Ok(buf) = spots.lock() else { return };
+    let words: std::collections::HashMap<(String, u64), &str> = buf
+        .recent_within(std::time::Instant::now(), window)
+        .iter()
+        .filter_map(|cs| {
+            let at = (cs.dx_call.to_uppercase(), cs.freq_mhz().to_bits());
+            Some((at, cs.click_mode()?))
+        })
+        .collect();
+    for dot in dots {
+        let at = dot.freq_mhz.map(|f| (dot.call.clone(), f.to_bits()));
+        dot.skimmed = at.and_then(|at| words.get(&at)).map(|m| m.to_string());
+    }
+}
+
+/// [`send_cw`]'s answer: the snapshot, and whether the message was taken, so the CW screen keeps
+/// text that was not.
+#[derive(serde::Serialize)]
+struct CwSent {
+    #[serde(flatten)]
+    snapshot: AppSnapshot,
+    taken: bool,
 }
 
 /// Queue CW to transmit (CAT keyer path). `text` is an F-key macro template or literal
@@ -35695,7 +37668,8 @@ fn work_spot_split_offset(
 /// [`set_tx_enabled`]'s. `reply`: the message answers a station, so CW speed match may key it
 /// at that station's speed (`Engine::send_cw_as`); absent is not an answer. `page` and `nth`
 /// number the page's transmit calls: a send made before an Esc, Stop TX or TX Off the engine has
-/// already heard is dropped, as a send refused for TX off is (`Engine::stopped_since`).
+/// already heard is dropped, as a send refused for TX off is (`Engine::stopped_since`). A send
+/// dropped or refused answers `taken` false ([`CwSent`]).
 #[tauri::command(async)]
 fn send_cw(
     state: State<'_, SharedEngine>,
@@ -35704,16 +37678,22 @@ fn send_cw(
     afar: Option<command_dispatch::Afar>,
     page: Option<String>,
     nth: Option<u64>,
-) -> Result<AppSnapshot, String> {
+) -> Result<CwSent, String> {
     let mut eng = engine_lock(&state);
     command_dispatch::still_bound(&eng, afar.as_ref())?;
     if eng.stopped_since(page.as_deref(), nth, &CW_STOPS) {
         tempo_core::applog::info("tx", "CW not keyed: stopped after it was sent (dropped)");
-        return Ok(eng.snapshot());
+        return Ok(CwSent {
+            snapshot: eng.snapshot(),
+            taken: false,
+        });
     }
-    eng.send_cw_as(&text, reply == Some(true));
+    let taken = eng.send_cw_as(&text, reply == Some(true));
     command_dispatch::started_from_afar(&mut eng, afar.as_ref());
-    Ok(eng.snapshot())
+    Ok(CwSent {
+        snapshot: eng.snapshot(),
+        taken,
+    })
 }
 
 /// Queue CW for Enter Sends Message: `Engine::send_cw_armed`, which never turns TX on and asks
@@ -35769,9 +37749,29 @@ fn set_cw_rst_sent(state: State<'_, SharedEngine>, rst: String) -> Result<(), St
 /// save. It changes only the speed an answer keys at.
 #[tauri::command(async)]
 fn set_cw_speed_match(state: State<'_, SharedEngine>, on: bool) -> Result<(), String> {
-    engine_lock(&state)
-        .set_cw_speed_match(on)
-        .map_err(|reason| format!("CW speed match was not saved ({reason:?})"))
+    save_from_cockpit(&state, "CW speed match was", |eng| {
+        eng.set_cw_speed_match(on)
+    })
+}
+
+/// A cockpit's switch or key editor saved: `press` puts the change in use holding the Engine lock,
+/// and its write is waited for with the lock let go, so a disk that does not answer holds up this
+/// answer and nothing else. `what` begins the sentence a refusal is told in.
+fn save_from_cockpit(
+    engine: &SharedEngine,
+    what: &str,
+    press: impl FnOnce(
+        &mut Engine,
+    ) -> Result<
+        tempo_app::engine::cockpit_save::CockpitSave,
+        tempo_app::remote_control::Reason,
+    >,
+) -> Result<(), String> {
+    let saved = press(&mut engine_lock(engine))
+        .map_err(|reason| format!("{what} not saved ({reason:?})"))?;
+    saved
+        .landed(engine)
+        .map_err(|e| format!("{what} not saved: {e}"))
 }
 
 /// Set the CW keyer speed in WPM (5–50).
@@ -35878,11 +37878,20 @@ fn release_stream_mic(state: State<'_, SharedEngine>) -> Result<(), String> {
     Ok(())
 }
 
-/// Set RF output power as a 0.0–1.0 fraction; the radio loop applies it to the rig.
+/// Set RF output power as a 0.0–1.0 fraction; the radio loop applies it to the rig. `once`: not the
+/// slider's, but SSTV's own power as a picture goes out, which is never held (#707).
 #[tauri::command(async)]
-fn set_rf_power(state: State<'_, SharedEngine>, power: f32) -> Result<AppSnapshot, String> {
+fn set_rf_power(
+    state: State<'_, SharedEngine>,
+    power: f32,
+    once: Option<bool>,
+) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
-    eng.set_rf_power(power);
+    if once == Some(true) {
+        eng.set_rf_power_once(power);
+    } else {
+        eng.set_rf_power(power);
+    }
     Ok(eng.snapshot())
 }
 
@@ -36070,17 +38079,26 @@ fn set_agc(state: State<'_, SharedEngine>, speed: String) -> Result<AppSnapshot,
 
 /// Set (`Some`) or clear (`None`) the desired split TX dial (MHz); the radio loop applies it.
 /// `Some(tx)` = TX split to that dial (e.g. "up 5"), `None` = back to simplex. A TX dial the
-/// licence would refuse is refused here with the reason, and nothing reaches the radio
-/// (`Engine::request_operator_split`). `seen_receiver`: the receiver the screen showed, whose
-/// dial the TX dial was computed from (`Engine::split_seen_on`).
+/// licence would refuse, and any while Nexus steers a satellite's uplink, is refused here with the
+/// reason, and nothing reaches the radio (`Engine::request_operator_split_by`). `step`: what moved
+/// the TX dial, "button" (SPLIT − or +) or "digit" (of VFO B); absent for SPLIT itself, which with a
+/// satellite held asks for its uplink. `seen_receiver`: the
+/// receiver the screen showed, whose dial the TX dial was computed from (`Engine::split_seen_on`).
 #[tauri::command(async)]
 fn set_split(
     state: State<'_, SharedEngine>,
     tx_mhz: Option<f64>,
+    step: Option<String>,
     seen_receiver: Option<String>,
 ) -> Result<AppSnapshot, String> {
+    use tempo_app::engine::SplitBy;
+    let by = match step.as_deref() {
+        Some("button") => SplitBy::Button,
+        Some("digit") => SplitBy::Digit,
+        _ => SplitBy::Toggle,
+    };
     let mut eng = engine_lock(&state);
-    eng.request_operator_split(tx_mhz)?;
+    eng.request_operator_split_by(tx_mhz, by)?;
     eng.split_seen_on(seen_receiver.as_deref());
     Ok(eng.snapshot())
 }
@@ -36128,6 +38146,16 @@ fn set_filter_width(state: State<'_, SharedEngine>, hz: u32) -> Result<AppSnapsh
 fn set_if_shift(state: State<'_, SharedEngine>, hz: i32) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
     eng.request_if_shift(hz);
+    Ok(eng.snapshot())
+}
+
+/// Set the manual notch's position, 0.0 to 1.0 across the radio's notch knob, on a radio that
+/// reports a position and no frequency (an Icom); the radio loop sends it once, at receive time.
+/// On a radio that has reported none nothing is queued.
+#[tauri::command(async)]
+fn set_notch_pos(state: State<'_, SharedEngine>, pos: f32) -> Result<AppSnapshot, String> {
+    let mut eng = engine_lock(&state);
+    eng.request_notch_pos(pos);
     Ok(eng.snapshot())
 }
 
@@ -36481,8 +38509,8 @@ fn get_voice_messages(state: State<'_, SharedEngine>) -> Result<Vec<VoiceMessage
 // ----- QSO recording (audio bridge): stream live RX capture to a WAV on disk -----
 
 /// Start recording the live RX audio to a timestamped WAV under `recordings/`. The radio
-/// loop streams capture to the file (no RAM buffer); recording persists across UI nav until
-/// `stop_qso_recording`. Only flips engine state — the loop (radio build) owns the file I/O.
+/// loop hands capture to the recordings' own thread, which writes the file; recording persists
+/// across UI nav until `stop_qso_recording`. Only flips engine state.
 #[tauri::command(async)]
 fn start_qso_recording(state: State<'_, SharedEngine>) -> Result<AppSnapshot, String> {
     #[cfg(feature = "radio")]
@@ -37002,10 +39030,11 @@ fn set_rtty_macros(
     profiles: serde_json::Value,
     active: serde_json::Value,
 ) -> Result<tempo_app::settings::Macros, String> {
-    let mut eng = engine_lock(&state);
-    eng.save_rtty_macros(profiles, active)
-        .map_err(|reason| format!("RTTY macros were not saved ({reason:?})"))?;
-    Ok(eng.settings().macros.clone())
+    save_from_cockpit(&state, "RTTY macros were", |eng| {
+        eng.save_rtty_macros(profiles, active)
+    })?;
+    let macros = engine_lock(&state).settings().macros.clone();
+    Ok(macros)
 }
 
 /// The ESM switch in the CW, RTTY or Phone cockpit's TX dock (`cockpit`: `cw`, `rtty`, `phone`):
@@ -37017,9 +39046,9 @@ fn set_contest_esm(
     cockpit: String,
     on: bool,
 ) -> Result<(), String> {
-    engine_lock(&state)
-        .set_contest_esm(&cockpit, on)
-        .map_err(|reason| format!("Enter Sends Message was not saved ({reason:?})"))
+    save_from_cockpit(&state, "Enter Sends Message was", |eng| {
+        eng.set_contest_esm(&cockpit, on)
+    })
 }
 
 /// The PSK cockpit's macro editor and its Everyday/Contest switch (#316) — `set_rtty_macros`'
@@ -37032,10 +39061,11 @@ fn set_psk_macros(
     profiles: serde_json::Value,
     active: serde_json::Value,
 ) -> Result<tempo_app::settings::Macros, String> {
-    let mut eng = engine_lock(&state);
-    eng.save_psk_macros(profiles, active)
-        .map_err(|reason| format!("PSK macros were not saved ({reason:?})"))?;
-    Ok(eng.settings().macros.clone())
+    save_from_cockpit(&state, "PSK macros were", |eng| {
+        eng.save_psk_macros(profiles, active)
+    })?;
+    let macros = engine_lock(&state).settings().macros.clone();
+    Ok(macros)
 }
 
 /// The CW cockpit's key editor: `macros.cwProfiles` + `macros.activeCwProfile` in one atomic write
@@ -37048,10 +39078,11 @@ fn set_cw_macros(
     profiles: serde_json::Value,
     active: serde_json::Value,
 ) -> Result<tempo_app::settings::Macros, String> {
-    let mut eng = engine_lock(&state);
-    eng.save_cw_macros(profiles, active)
-        .map_err(|reason| format!("CW macros were not saved ({reason:?})"))?;
-    Ok(eng.settings().macros.clone())
+    save_from_cockpit(&state, "CW macros were", |eng| {
+        eng.save_cw_macros(profiles, active)
+    })?;
+    let macros = engine_lock(&state).settings().macros.clone();
+    Ok(macros)
 }
 
 /// The contest logger window's panel slug: the whole contest screen and the log line, for a
@@ -37110,6 +39141,8 @@ fn panel_default_inner(slug: &str) -> (f64, f64) {
         // The Spots board: its nine columns need 740 CSS px (`PANEL_NATURAL`), so it opens wider
         // than the generic 760, leaving the comment column room, at the generic height.
         "spots" => (960.0, 660.0),
+        // The Logbook: its toolbar on one line (English, from 1240 wide) over a screenful of contacts.
+        "logbook" => (1280.0, 720.0),
         "waterfall" => (900.0, 300.0), // a wide, short monitoring strip
         // The received-picture viewer. Opens big enough to show the widest raster Nexus
         // decodes (PD-290 is 800×616) at 1:1 with its details strip beside the picture,
@@ -37198,6 +39231,7 @@ async fn open_panel_window(
         "dxped" => "Nexus — DXpeditions".to_string(),
         "needed" => "Nexus — Needed".to_string(),
         "spots" => "Nexus — Spots".to_string(),
+        "logbook" => "Nexus — Logbook".to_string(),
         "operate" => "Nexus — Operate".to_string(),
         // The contest screen's scoreboard, for whichever contest is picked.
         "fieldday" => "Nexus — Contest".to_string(),
@@ -37593,16 +39627,22 @@ struct LogQsoOutcome {
     snapshot: AppSnapshot,
 }
 
-/// Operator "Log QSO": log the active QSO's contact now (inline cockpit button).
-#[tauri::command(async)]
-fn log_current_qso(state: State<'_, SharedEngine>) -> Result<LogQsoOutcome, String> {
-    let mut eng = engine_lock(&state);
-    let press = eng.log_current_qso_press();
+/// Operator "Log QSO": log the active QSO's contact now (inline cockpit button). It answers once
+/// the contact is on disk, in the log or among the held ones, and says so when it is not.
+#[tauri::command]
+async fn log_current_qso(state: State<'_, SharedEngine>) -> Result<LogQsoOutcome, String> {
+    let (press, snapshot) = held_contact_command(
+        Arc::clone(&state),
+        "The contact is kept, but Nexus could not save its list of waiting contacts to disk: \
+         if this one waits to be logged, log it before you close Nexus.",
+        |eng| Ok(eng.log_current_qso_press()),
+    )
+    .await?;
     Ok(LogQsoOutcome {
         logged: press.is_some(),
         already_waiting: press.as_ref().is_some_and(|p| p.already_waiting),
         call: press.map(|p| p.call),
-        snapshot: eng.snapshot(),
+        snapshot,
     })
 }
 
@@ -37628,42 +39668,53 @@ async fn confirm_pending_log(
     expected_key: Option<String>,
     iota_offer: Option<tempo_core::logbook::offer::IotaOffer>,
 ) -> Result<AppSnapshot, String> {
-    let engine = Arc::clone(&state);
-    durable_command(move || {
-        let mut eng = engine_lock(&engine);
-        eng.with_log_tickets(|eng| {
-            // No key is a refusal, not a free pass: a caller that cannot say WHICH contact it
-            // is confirming cannot be allowed to log one (review R2).
-            let key = expected_key.unwrap_or_default();
-            let prop_mode_was = eng.settings().log_prop_mode.clone();
-            if !eng.confirm_pending_log_with_offer(&key, record.into(), iota_offer.as_ref()) {
-                return Err(PENDING_LOG_MOVED_ON.into());
-            }
-            // The popup's propagation mode is remembered for the next contact
-            // (`Settings::log_prop_mode`), across a restart too.
-            if eng.settings().log_prop_mode != prop_mode_was {
-                persist_settings(eng.settings().clone(), |e| {
-                    eprintln!("tempo: failed to persist the log propagation mode: {e}")
-                });
-            }
-            Ok(eng.snapshot())
-        })
-    })
-    .await
+    let confirm = move |eng: &mut Engine| {
+        // No key is a refusal, not a free pass: a caller that cannot say WHICH contact it
+        // is confirming cannot be allowed to log one (review R2).
+        let key = expected_key.unwrap_or_default();
+        let prop_mode_was = eng.settings().log_prop_mode.clone();
+        if !eng.confirm_pending_log_with_offer(&key, record.into(), iota_offer.as_ref()) {
+            return Err(PENDING_LOG_MOVED_ON.into());
+        }
+        // The popup's propagation mode is remembered for the next contact
+        // (`Settings::log_prop_mode`), across a restart too.
+        if eng.settings().log_prop_mode != prop_mode_was {
+            persist_settings(eng.settings().clone(), |e| {
+                eprintln!("tempo: failed to persist the log propagation mode: {e}")
+            });
+        }
+        Ok(())
+    };
+    let ((), snapshot) = held_contact_command(
+        Arc::clone(&state),
+        "The contact is in your log, but Nexus could not save its list of waiting contacts to \
+         disk: it may offer this one again at the next start.",
+        confirm,
+    )
+    .await?;
+    Ok(snapshot)
 }
 
 /// Discard the contact the prompt-to-log popup is showing without logging it. Same key rule.
-#[tauri::command(async)]
-fn discard_pending_log(
+#[tauri::command]
+async fn discard_pending_log(
     state: State<'_, SharedEngine>,
     expected_key: Option<String>,
 ) -> Result<AppSnapshot, String> {
-    let mut eng = engine_lock(&state);
-    let key = expected_key.unwrap_or_default();
-    if !eng.discard_pending_log(&key) {
-        return Err(PENDING_LOG_MOVED_ON.into());
-    }
-    Ok(eng.snapshot())
+    let ((), snapshot) = held_contact_command(
+        Arc::clone(&state),
+        "The contact is discarded, but Nexus could not save its list of waiting contacts to \
+         disk: it may offer this one again at the next start.",
+        move |eng| {
+            let key = expected_key.unwrap_or_default();
+            if !eng.discard_pending_log(&key) {
+                return Err(PENDING_LOG_MOVED_ON.into());
+            }
+            Ok(())
+        },
+    )
+    .await?;
+    Ok(snapshot)
 }
 
 /// Manually log a contact to the ADIF logbook (the UI "Log QSO" button). Adds in
@@ -37899,15 +39950,56 @@ async fn durable_command<T: Send + 'static>(
 ) -> Result<T, String> {
     tokio::task::spawn_blocking(move || {
         let (out, durability) = body();
-        let out = out?;
-        // Turned back on every making: another window kept changing what it read. Not in the log.
-        if durability.turned_back(tempo_app::logstore::DURABLE_WAIT) {
-            return Err(tempo_app::station::LOG_BUSY.into());
+        answer_once_durable(out, durability)
+    })
+    .await
+    .map_err(|e| format!("logbook task failed: {e}"))?
+}
+
+/// What a log command answers, once its change is on disk. ⚠️ It waits: on the blocking pool,
+/// with no lock held.
+fn answer_once_durable<T>(
+    out: Result<T, String>,
+    durability: tempo_app::logstore::Durability,
+) -> Result<T, String> {
+    let out = out?;
+    // Turned back on every making: another window kept changing what it read. Not in the log.
+    if durability.turned_back(tempo_app::logstore::DURABLE_WAIT) {
+        return Err(tempo_app::station::LOG_BUSY.into());
+    }
+    durability
+        .wait(tempo_app::logstore::DURABLE_WAIT)
+        .map_err(durability_failed)?;
+    Ok(out)
+}
+
+/// [`durable_command`] for a command that logs, holds or discards a finished contact: it answers
+/// only once the change to the log AND the held contacts' journal are on disk. Both are waited
+/// for with the engine lock released, so the disk holds up the answer and never the radio.
+///
+/// A command that changed the held contacts and could not get their journal onto the disk answers
+/// `unsaved` as its error. One that did answers with the station's snapshot as it is then, not as
+/// it was before the wait: the screen puts it up, and must not step back.
+async fn held_contact_command<T: Send + 'static>(
+    engine: SharedEngine,
+    unsaved: &'static str,
+    body: impl FnOnce(&mut Engine) -> Result<T, String> + Send + 'static,
+) -> Result<(T, AppSnapshot), String> {
+    tokio::task::spawn_blocking(move || {
+        let ((out, durability), changed, held) = {
+            let mut eng = engine_lock(&engine);
+            let before = eng.held_changes();
+            let made = eng.with_log_tickets(body);
+            let changed = eng.held_changes() != before;
+            (made, changed, eng.held_contacts_written())
+        };
+        let landed = held.landed();
+        let out = answer_once_durable(out, durability)?;
+        if changed && !landed {
+            return Err(unsaved.into());
         }
-        durability
-            .wait(tempo_app::logstore::DURABLE_WAIT)
-            .map_err(durability_failed)?;
-        Ok(out)
+        let snapshot = engine_lock(&engine).snapshot();
+        Ok((out, snapshot))
     })
     .await
     .map_err(|e| format!("logbook task failed: {e}"))?
@@ -38712,13 +40804,30 @@ struct SpotRow {
     beacon: Option<propagation::beacons::BeaconKind>,
     /// Seconds since the operator's most recent QSO with this station, on ANY band or mode,
     /// matched on the base call (`W6A/P` in the log answers for `W6A` on a spot). `None` when the
-    /// log holds no contact with it. A FLAG, NOT A FILTER, for the reason `spotter_local` gives:
-    /// the panel decides what "worked recently" hides, and counts what it hides.
+    /// log holds no contact with it since the B4 cutoff (`tempo_app::engine::Engine::b4_since`).
+    /// A FLAG, NOT A FILTER, for the reason `spotter_local` gives: the panel decides what "worked
+    /// recently" hides, and counts what it hides.
     worked_ago_secs: Option<i64>,
     /// That contact fell on today's UTC day — since 0000Z on the STATION clock, the panel's
     /// default window. Decided here from unix seconds rather than by a browser, so a Remote
     /// browser in another time zone and every window at the shack agree on when the day turns.
     worked_today_utc: bool,
+    /// One of those contacts, or the running contest's, was on THIS spot's band, in any mode
+    /// (`tempo_app::engine::Engine::worked_on_band`). A first contact is unconfirmed until its QSL
+    /// comes, so the Needed board names the station just worked for the confirmation, and with this
+    /// set that alone is no reason to keep it under Hide worked (the Call Roster's rule, #350).
+    worked_band: bool,
+    /// While a contest runs: this station is already in the CONTEST's log here, by that contest's
+    /// own dupe rule (`tempo_app::engine::Engine::contest_spot_dupes`), so Hide worked asks this and
+    /// not the contacts above. `None`, and off the wire, outside a contest.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    contest_dupe: Option<bool>,
+    /// The contact behind that dupe was on THIS spot's band and mode
+    /// (`tempo_core::fieldday::SpotDupe::on_band_and_mode`), so what the Needed board still wants
+    /// here is out of date: it knows no contest contact before the contest is merged. A dupe without
+    /// it can still be needed on this band or mode.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    contest_worked_here: bool,
     /// ⭐ While a contest runs: the multipliers working this station here would add, by the
     /// contest's own scoring (`tempo_core::fieldday::SpotMults`). Empty, and off the wire,
     /// outside a contest and for a station that adds none.
@@ -38859,6 +40968,9 @@ fn program_spot_row(
         spotter_entities: Vec::new(),
         worked_ago_secs: None,
         worked_today_utc: false,
+        worked_band: false,
+        contest_dupe: None,
+        contest_worked_here: false,
         contest_mults: Vec::new(),
         contest_predicted: Vec::new(),
         tci: Some(p.program),
@@ -38953,7 +41065,18 @@ fn read_spots_with(
     //
     // Poison recovers (engine_lock), so the gate always sees real state; the Option
     // shape is kept for the chains below.
-    let (class, my_call, roster_grids, last_worked, contest_mults, history_on) = {
+    #[allow(clippy::type_complexity)]
+    let (
+        class,
+        my_call,
+        roster_grids,
+        b4_since,
+        last_worked,
+        worked_here,
+        contest_dupes,
+        contest_mults,
+        history_on,
+    ) = {
         let eng = Some(if nonblocking {
             engine_try_lock(state).map_err(|_| "applicationBusy")?
         } else {
@@ -38982,6 +41105,8 @@ fn read_spots_with(
                     .collect()
             })
             .unwrap_or_default();
+        // Where the B4 cutoff stands: a station last worked before it reads as not worked.
+        let b4_since = eng.as_ref().map_or(0, |e| e.b4_since());
         // When each spotted station was last worked — an O(1) lookup per spot into the index
         // `refresh_worked_index` keeps, so the firehose never scans the log.
         let last_worked: std::collections::HashMap<String, u64> = eng
@@ -38996,6 +41121,40 @@ fn read_spots_with(
                     .collect()
             })
             .unwrap_or_default();
+        // Which of those were worked on the band they are spotted on, asked of the same index.
+        let worked_here: std::collections::HashSet<(String, &'static str)> = eng
+            .as_ref()
+            .map(|e| {
+                recent
+                    .iter()
+                    .filter(|cs| last_worked.contains_key(&cs.dx_call))
+                    .filter_map(|cs| {
+                        let band = propagation::Band::from_mhz(cs.freq_mhz())?.label();
+                        e.worked_on_band(&cs.dx_call, band)
+                            .then(|| (cs.dx_call.clone(), band))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        // While a contest runs, which spots are its dupes, in the order of `recent`: asked of the
+        // contest log's own index. `None` outside a contest.
+        let contest_dupes: Option<Vec<Option<tempo_core::fieldday::SpotDupe>>> =
+            eng.as_ref().and_then(|e| e.contest_spot_dupes()).map(|d| {
+                recent
+                    .iter()
+                    .map(|cs| {
+                        let freq = cs.freq_mhz();
+                        let band = propagation::Band::from_mhz(freq)?.label();
+                        let mode = propagation::classify_spot_mode(freq, &cs.dx_call).label();
+                        d.ask(
+                            &cs.dx_call,
+                            band,
+                            spot_contest_class(mode),
+                            cs.skimmer_mode(),
+                        )
+                    })
+                    .collect()
+            });
         // The contest's earned multipliers, built once here (one pass over the contest log)
         // and asked about each spot below with the lock released. `None` outside a contest.
         let contest_mults = eng.as_ref().and_then(|e| e.contest_spot_mults());
@@ -39008,7 +41167,10 @@ fn read_spots_with(
             class,
             my_call,
             grids,
+            b4_since,
             last_worked,
+            worked_here,
+            contest_dupes,
             contest_mults,
             history_on,
         )
@@ -39034,7 +41196,8 @@ fn read_spots_with(
     > = std::collections::HashMap::new();
     let mut rows: Vec<SpotRow> = recent
         .into_iter()
-        .map(|cs| {
+        .enumerate()
+        .map(|(i, cs)| {
             let freq = cs.freq_mhz();
             let band = propagation::Band::from_mhz(freq)
                 .map(|b| b.label().to_string())
@@ -39061,16 +41224,21 @@ fn read_spots_with(
             let licensed = tempo_app::privileges::tx_allowed(
                 class,
                 freq,
-                match mode_label {
-                    "Phone" => OperatingMode::Phone,
-                    "CW" => OperatingMode::Cw,
+                match spot_click_class(&cs) {
+                    propagation::ModeClass::Phone => OperatingMode::Phone,
+                    propagation::ModeClass::Cw => OperatingMode::Cw,
                     _ => OperatingMode::Digital,
                 },
             );
             let (spotter_conts, spotter_entities) =
                 spot_voice_origins(&cs.spotter, &cs.corroborators);
+            let last = last_worked.get(&cs.dx_call).copied();
             let (worked_ago_secs, worked_today_utc) =
-                spot_worked(last_worked.get(&cs.dx_call).copied(), now);
+                spot_worked(last.filter(|&t| t >= b4_since), now);
+            let dupe = contest_dupes.as_ref().and_then(|d| d[i]);
+            let worked_band = dupe.is_some_and(|d| d.on_band)
+                || propagation::Band::from_mhz(freq)
+                    .is_some_and(|b| worked_here.contains(&(cs.dx_call.clone(), b.label())));
             let (contest_mults, contest_predicted) = match &contest_mults {
                 Some(probe) => {
                     let class = spot_contest_class(mode_label);
@@ -39143,6 +41311,9 @@ fn read_spots_with(
                 beacon: propagation::beacons::classify(&cs.dx_call, freq),
                 worked_ago_secs,
                 worked_today_utc,
+                worked_band,
+                contest_dupe: contest_dupes.is_some().then_some(dupe.is_some()),
+                contest_worked_here: dupe.is_some_and(|d| d.on_band_and_mode),
                 contest_mults,
                 contest_predicted,
                 tci: None,
@@ -39259,7 +41430,7 @@ fn cluster_spot_heards(
             };
             voices = ordered;
         }
-        let class = propagation::classify_spot_mode(freq, &cs.dx_call);
+        let class = spot_click_class(cs);
         // PRIVILEGE GATE (operator 2026-07-22, "LU6HL on 7.140 shouldn't show"): a station
         // on a frequency the operator may not TRANSMIT to is not a need — the Needed board is
         // a "work these" list, and 7.140 SSB sits in the Extra-only 40 m phone segment a
@@ -39290,20 +41461,11 @@ fn cluster_spot_heards(
             out.push(propagation::Heard {
                 call: cs.dx_call.to_ascii_uppercase(),
                 band: band.label().to_string(),
-                // UPGRADE the display/routing label from the RBN skimmer wire's structured
-                // mode token (RTTY/FT8/FT4) so the board designates the SPECIFIC digital
-                // mode, not just "Digital" — the machine-generated wire's leading token,
-                // trusted like the OTA feed. Guard on the Digital class so a mistokened wire
-                // can never RECLASSIFY across classes (the anti-comment doctrine, 21.074-CW
-                // bug); everything else keeps its frequency-derived class label.
-                mode: match cs.skimmer_mode() {
-                    Some(m @ ("RTTY" | "FT8" | "FT4"))
-                        if class == propagation::ModeClass::Digital =>
-                    {
-                        m.to_string()
-                    }
-                    _ => class.label().to_string(),
-                },
+                // The skimmer's own mode word, which a program wrote and the row's click goes by
+                // (`click_mode`): trusted like the OTA feed's, also where the band plan would say
+                // another class (#823). A HUMAN's comment never names a mode (the 21.074-CW bug);
+                // without a skimmer's word the row keeps its frequency's class.
+                mode: cs.click_mode().unwrap_or(class.label()).to_string(),
                 freq_mhz: Some(freq),
                 // The spot's REAL receive time — stamping poll-time made
                 // every cluster row read "just now" forever.
@@ -39823,7 +41985,7 @@ fn qrz_access(engine: &SharedEngine) -> Result<QrzAccess, String> {
     let owncall = engine_lock(engine).settings().mycall.trim().to_string();
     let key = qrz_logbook_key(engine)?.ok_or_else(|| {
         "No QRZ Logbook API key stored — this is the per-logbook key from logbook.qrz.com \
-         (Settings ▸ Services ▸ Confirmations ▸ QRZ), not your QRZ password."
+         (Settings ▸ Uploads and lookups ▸ Confirmations ▸ QRZ), not your QRZ password."
             .to_string()
     })?;
     Ok(QrzAccess {
@@ -40044,7 +42206,7 @@ const CHECK_GONE: &str =
     "This check is no longer open, so nothing was changed. Run Check confirmations again.";
 
 /// What a check says when it lands after a newer one started or after Cancel: it is not held.
-const CHECK_CANCELLED: &str = "This check was cancelled, so nothing was kept from it.";
+const CHECK_CANCELLED: &str = "This check was canceled, so nothing was kept from it.";
 
 /// What Apply says of a ticked line that is not one of the check's lines.
 const CHECK_LINE_UNKNOWN: &str = "A ticked line is not one of this check's lines, so nothing \
@@ -40393,7 +42555,14 @@ fn checked_and_held(
     if !checks.open(session) {
         return Err(CHECK_CANCELLED.to_string());
     }
-    let (report, found) = run()?;
+    let (report, found) = run().map_err(|e| {
+        // Cancel ends a download from LoTW: that is no fault of LoTW's.
+        if checks.open(session) {
+            e
+        } else {
+            CHECK_CANCELLED.to_string()
+        }
+    })?;
     let records = tempo_core::logbook::parse_adif(&report).len();
     let dto = ConfirmationCheckDto::of(session, channel, records, &found);
     let held = checks.hold(
@@ -40464,6 +42633,26 @@ async fn start_confirmation_check(
     Ok(checks.start(window.label()))
 }
 
+/// A download from LoTW that says how many bytes have arrived and ends where it is told to
+/// ([`propagation::live::lotw::fetch_report_watched`]).
+type WatchedFetch<'a> = dyn Fn(&str, &dyn Fn(usize) -> bool) -> Result<String, String> + 'a;
+
+/// `fetch`, a watched download from LoTW, for the check `session`: the Connections log says how
+/// much has arrived, and Cancel ends the download, so it does not hold up the next one.
+fn until_cancel<'a>(
+    checks: &'a ConfirmationChecks,
+    session: u64,
+    fetch: &'a WatchedFetch<'a>,
+) -> impl Fn(&str) -> Result<String, String> + 'a {
+    move |url| {
+        let so_far = lotw_so_far(LOTW_SO_FAR_EVERY);
+        fetch(url, &|got| {
+            so_far(got);
+            checks.open(session)
+        })
+    }
+}
+
 /// Logbook ▸ Check confirmations, one service (`lotw`, `eqsl` or `qrz`) in the check `session`:
 /// its whole history downloaded once on the blocking pool (no sync cursor moves), with the account
 /// Settings and the keychain hold for it, and checked against the log read with the Engine lock
@@ -40486,8 +42675,10 @@ async fn confirmation_check(
     let (engine, checks) = (Arc::clone(&state), Arc::clone(&checks));
     let checked = tauri::async_runtime::spawn_blocking(move || {
         checked_and_held(&checks, session, channel, || match channel {
-            Channel::Lotw => lotw_check_on(&engine, &lotw_access(&engine)?, &|url| {
-                propagation::live::lotw::fetch_report(url)
+            Channel::Lotw => one_lotw_download(|| {
+                let fetch = &propagation::live::lotw::fetch_report_watched;
+                let fetch = until_cancel(&checks, session, fetch);
+                lotw_check_on(&engine, &lotw_access(&engine)?, &fetch)
             }),
             Channel::Eqsl => eqsl_check_on(&engine, &eqsl_access(&engine)?, &|url| {
                 propagation::live::eqsl::fetch_inbox(url)
@@ -41189,8 +43380,8 @@ fn read_need_alerts(
     }
     // Never alert on the operator's own call (their PSKR "heard me" echoes can
     // otherwise surface it as a phantom row).
-    let me_up = snap.mycall.to_uppercase();
-    alerts.retain(|a| a.call != me_up);
+    let is_me = |call: &str| propagation::model::is_own_call(call, &snap.mycall);
+    alerts.retain(|a| !is_me(&a.call));
     // DXpedition tagging: a heard call that belongs to an ACTIVE announced
     // expedition gets the Dxped chip + a priority nudge — limited-time windows
     // must be findable at a glance on the board. APPENDED (never tags[0]) so the
@@ -41323,7 +43514,7 @@ fn read_need_alerts(
             ) else {
                 continue;
             };
-            if alert.call == me_up {
+            if is_me(&alert.call) {
                 continue; // never chase yourself
             }
             // THE SAME RULING as the decoration pass above, and it has to be applied here rather
@@ -41349,7 +43540,7 @@ fn read_need_alerts(
         // Re-sort: an activation that is ALSO a new one must land among the new ones.
         alerts.sort_by(|x, y| y.priority.cmp(&x.priority));
     }
-    // THE WATCH LIST (Settings ▸ Spots & Alerts): a heard station it names tops the board even
+    // THE WATCH LIST (Settings ▸ Spots and alerts): a heard station it names tops the board even
     // when it advances no award — operator 2026-09-24, "watched counts as needed", which is what
     // the retired wanted list did, fed now by the list the operator edits. Matched as the WATCH
     // tile matches the roster, the Stations list and Spots (`tempo_app::watchlist::watched`:
@@ -41369,7 +43560,7 @@ fn read_need_alerts(
         //     the board already keeps them.
         for h in &heard {
             let call = h.call.to_ascii_uppercase();
-            if call == me_up || alerts.iter().any(|a| a.call == call && a.band == h.band) {
+            if is_me(&call) || alerts.iter().any(|a| a.call == call && a.band == h.band) {
                 continue;
             }
             let entity = propagation::dxcc::resolve(&call).map(|i| i.entity);
@@ -42636,7 +44827,7 @@ fn hrdlog_stamp(result: &str) -> (bool, ConnDetail) {
         "authFail" => (
             false,
             conn_detail!(
-                "HRDLog would not accept the upload code — check it in Settings ▸ Services ▸ \
+                "HRDLog would not accept the upload code — check it in Settings ▸ Uploads and lookups ▸ \
                  Confirmations ▸ HRDLog."
             ),
         ),
@@ -42667,7 +44858,7 @@ fn wrl_stamp(result: &str) -> (bool, ConnDetail) {
             false,
             conn_detail!(
                 "World Radio League would not accept the API key — check it in Settings ▸ \
-                 Services ▸ Confirmations ▸ World Radio League."
+                 Uploads and lookups ▸ Confirmations ▸ World Radio League."
             ),
         ),
         "pending" => (
@@ -42752,7 +44943,7 @@ fn cloudlog_stamp(class: propagation::live::cloudlog::CloudlogFailure) -> ConnDe
         F::NotConfigured => conn_detail!(
             "nothing was sent — the Cloudlog instance URL, API key or station profile id is \
              missing, or the URL is not https:// (plain http:// is for an address on your own \
-             network only). Set them in Settings ▸ Services ▸ Confirmations ▸ \
+             network only). Set them in Settings ▸ Uploads and lookups ▸ Confirmations ▸ \
              Cloudlog / Wavelog."
         ),
         F::Unreachable => conn_detail!(
@@ -42761,13 +44952,13 @@ fn cloudlog_stamp(class: propagation::live::cloudlog::CloudlogFailure) -> ConnDe
              connection log has the exact message."
         ),
         F::Credentials => conn_detail!(
-            "the instance rejected the API key — check it in Settings ▸ Services ▸ \
+            "the instance rejected the API key — check it in Settings ▸ Uploads and lookups ▸ \
              Confirmations ▸ Cloudlog / Wavelog, and that \
              it is not a read-only key."
         ),
         F::NotAnApi => conn_detail!(
             "the URL answered, but not as a Cloudlog/Wavelog QSO API — check the instance URL \
-             in Settings ▸ Services ▸ Confirmations ▸ Cloudlog / Wavelog (Nexus appends \
+             in Settings ▸ Uploads and lookups ▸ Confirmations ▸ Cloudlog / Wavelog (Nexus appends \
              /index.php/api/qso itself)."
         ),
         F::RecordRefused => conn_detail!(
@@ -44956,18 +47147,59 @@ fn reset_lotw_cursor(state: State<'_, SharedEngine>) {
     );
 }
 
+/// Run `download`, unless a download from LoTW is running already: LoTW is a shared service and a
+/// report can take an hour, while the Logbook, Settings and Check confirmations each start one.
+fn one_lotw_download<T>(download: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    static RUNNING: Mutex<()> = Mutex::new(());
+    let _running = match RUNNING.try_lock() {
+        Ok(held) => held,
+        // A download that panicked is not running.
+        Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
+        Err(std::sync::TryLockError::WouldBlock) => {
+            return Err(
+                "A download from LoTW is already running. Try again when it finishes.".into(),
+            )
+        }
+    };
+    let done = download();
+    conn_log_standing_ends("LoTW");
+    done
+}
+
+/// How often the Connections log says how much of a LoTW report has arrived.
+const LOTW_SO_FAR_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Says in the Connections log, on one standing line at most once in `every`, how much of a LoTW
+/// report has arrived: only the count, never anything of the request.
+fn lotw_so_far(every: std::time::Duration) -> impl Fn(usize) {
+    let said = std::cell::Cell::new(std::time::Instant::now());
+    move |got| {
+        if said.get().elapsed() >= every {
+            said.set(std::time::Instant::now());
+            let mb = got as f64 / (1024.0 * 1024.0);
+            conn_log_standing(
+                "LoTW",
+                "info",
+                format!("still arriving from LoTW: {mb:.1} MB so far"),
+            );
+        }
+    }
+}
+
 #[tauri::command]
 async fn download_lotw_report(state: State<'_, SharedEngine>) -> Result<LotwSyncResult, String> {
     // The impl blocks on the LoTW fetch (its own note below) and shells out to
     // `tqsl`. A full first pull is minutes, not seconds — `propagation::live::lotw`
-    // bounds it at ten. `spawn_blocking`, not `#[tauri::command(async)]`: the latter
+    // bounds each request at an hour. `spawn_blocking`, not `#[tauri::command(async)]`: the latter
     // only moves the body off the UI thread, onto a tokio WORKER, and a hold that
     // long there starves every other async task in the app. This is the
     // `qrz_push_qso` pattern — the blocking pool is where blocking work belongs.
     let engine = state.inner().clone();
-    let res = tauri::async_runtime::spawn_blocking(move || download_lotw_report_impl(&engine))
-        .await
-        .map_err(|e| format!("LoTW sync task failed: {e}"))?;
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        one_lotw_download(|| download_lotw_report_impl(&engine))
+    })
+    .await
+    .map_err(|e| format!("LoTW sync task failed: {e}"))?;
     conn_logged(
         "LoTW",
         |r| {
@@ -44998,7 +47230,13 @@ fn download_lotw_report_impl(state: &SharedEngine) -> Result<LotwSyncResult, Str
         &username,
         &password,
         u64::try_from(now_unix()).unwrap_or(0),
-        &|url| propagation::live::lotw::fetch_report(url),
+        &|url| {
+            let so_far = lotw_so_far(LOTW_SO_FAR_EVERY);
+            propagation::live::lotw::fetch_report_watched(url, &|got| {
+                so_far(got);
+                true
+            })
+        },
         &|updated| {
             persist_settings(updated, |e| {
                 conn_log(
@@ -45039,6 +47277,10 @@ fn lotw_not_a_report(body: &str) -> String {
 /// With a cursor it is one download of what LoTW matched since ([`lotw_since_cursor`]). Without
 /// one — a first download, a changed username, Download everything again, a purged log — it is
 /// the whole history, a year of contacts at a time ([`lotw_history_by_year`]).
+///
+/// While such a history is not whole yet, what LoTW matched since its newest year was asked for
+/// comes first, as with a cursor, and only then the year still owed: a year LoTW cannot deliver
+/// must not hold back today's confirmations (#791).
 fn download_lotw_report_on(
     state: &SharedEngine,
     username: &str,
@@ -45050,12 +47292,50 @@ fn download_lotw_report_on(
     // Both pulls ask for every call on the account, and the cursor is one a download of every
     // call made (`Settings::lotw_sync_cursor`), so the first download after the update is a full
     // one.
-    let since = engine_lock(state).settings().lotw_sync_cursor().to_string();
-    let mut result = if since.is_empty() {
-        lotw_history_by_year(state, username, password, now, fetch, persist)?
-    } else {
-        lotw_since_cursor(state, username, password, &since, fetch, persist)?
+    let (cursor, owed_year, owed_since) = {
+        let eng = engine_lock(state);
+        let s = eng.settings();
+        (
+            s.lotw_sync_cursor().to_string(),
+            s.lotw_sweep_year,
+            s.lotw_sweep_since.clone(),
+        )
     };
+    let since = if cursor.is_empty() {
+        owed_since
+    } else {
+        cursor.clone()
+    };
+    let mut result = if since.is_empty() {
+        let mut whole = tempo_core::reconcile::ReconcileSummary::default().into();
+        lotw_history_by_year(state, username, password, now, fetch, persist, &mut whole)?;
+        whole
+    } else {
+        lotw_since_cursor(state, username, password, &since, owed_year, fetch, persist)?
+    };
+    lotw_own_echo(state, username, password, fetch, &mut result)?;
+    // The place is gone when the username changed, or Download everything again started over,
+    // meanwhile: the next download then starts it.
+    let still_owed = || engine_lock(state).settings().lotw_sweep_year == owed_year;
+    if cursor.is_empty() && !since.is_empty() && still_owed() {
+        let new = std::mem::take(&mut result.orphans);
+        lotw_history_by_year(state, username, password, now, fetch, persist, &mut result)?;
+        // A confirmation of a contact that is not in the log can be in both: listed once.
+        let both = |o: &tempo_app::dto::LotwOrphan| result.orphans.contains(o);
+        let only_new: Vec<_> = new.into_iter().filter(|o| !both(o)).collect();
+        result.orphans.extend(only_new);
+    }
+    Ok(result)
+}
+
+/// Pull 2: promote the uploads in flight that LoTW holds, counted in `result`.
+fn lotw_own_echo(
+    state: &SharedEngine,
+    username: &str,
+    password: &str,
+    fetch: &dyn Fn(&str) -> Result<String, String>,
+    result: &mut LotwSyncResult,
+) -> Result<(), String> {
     // The own-echo lower bound (the oldest in-flight upload) is read from the store once the
     // merge is on disk.
     let rows = engine_lock(state).log_rows();
@@ -45117,16 +47397,20 @@ fn download_lotw_report_on(
         }
     }
 
-    Ok(result)
+    Ok(())
 }
 
 /// Pull 1 with a cursor: the confirmations LoTW matched since `since` (qso_qsl=yes), merged, and
-/// the cursor advanced to the download's high-water.
+/// the cursor advanced to the download's high-water. While `owed_year` of a year-by-year download
+/// is still to come there is no cursor, `since` is the one that download leaves when it is whole
+/// (`Settings::lotw_sweep_since`), and that is what advances: every confirmation up to the
+/// high-water is then in, or comes with the years owed.
 fn lotw_since_cursor(
     state: &SharedEngine,
     username: &str,
     password: &str,
     since: &str,
+    owed_year: i32,
     fetch: &dyn Fn(&str) -> Result<String, String>,
     persist: &dyn Fn(Settings),
 ) -> Result<LotwSyncResult, String> {
@@ -45175,6 +47459,10 @@ fn lotw_since_cursor(
             // TX-queue clear).
             if lotw_cursor_may_advance(eng.settings(), &body, &used_username, &used_since) {
                 persist(eng.set_lotw_cursor(high_water));
+            } else if is_complete_lotw_body(&body)
+                && lotw_sweep_may_advance(eng.settings(), &used_username, owed_year, &used_since)
+            {
+                persist(eng.set_lotw_sweep(owed_year, high_water));
             }
         }
     } // engine lock released before the wait and the second network fetch
@@ -45200,6 +47488,8 @@ fn lotw_since_cursor(
 /// confirmation a later year's request missed (matched after it was asked) is matched after the
 /// cursor and comes with the next download. A newest year with no confirmation has no
 /// high-water, and the day before it was asked, by this computer's clock, stands in.
+///
+/// What it merges is added to `result`, which holds what this Fetch LoTW brought already.
 fn lotw_history_by_year(
     state: &SharedEngine,
     username: &str,
@@ -45207,7 +47497,8 @@ fn lotw_history_by_year(
     now: u64,
     fetch: &dyn Fn(&str) -> Result<String, String>,
     persist: &dyn Fn(Settings),
-) -> Result<LotwSyncResult, String> {
+    result: &mut LotwSyncResult,
+) -> Result<(), String> {
     let year_of = |unix: u64| -> i32 {
         tempo_core::logbook::lotw_pull_date(unix)[..4]
             .parse()
@@ -45233,7 +47524,6 @@ fn lotw_history_by_year(
         password: password.to_string(),
         qsl_since: None,
     };
-    let mut result: LotwSyncResult = tempo_core::reconcile::ReconcileSummary::default().into();
     let mut year = if held_year != 0 { held_year } else { newest };
     loop {
         let piece = (newest - year + 1).clamp(1, pieces);
@@ -45245,10 +47535,15 @@ fn lotw_history_by_year(
             ),
         );
         let stopped = |why: String, result: &LotwSyncResult| {
+            let new_first = if held_since.is_empty() {
+                ""
+            } else {
+                " Your new confirmations always come in first."
+            };
             format!(
                 "LoTW did not send the confirmations of your {year} contacts (piece {piece} of \
                  {pieces}: {why}). Nexus saved {} newly confirmed contacts and everything newer \
-                 than {year}, and the next Fetch LoTW continues from {year}.",
+                 than {year}, and the next Fetch LoTW continues from {year}.{new_first}",
                 result.newly_confirmed
             )
         };
@@ -45256,23 +47551,23 @@ fn lotw_history_by_year(
             &query, year, newest, oldest,
         )) {
             Ok(b) if !tempo_core::lotw::is_lotw_adif(&b) => {
-                return Err(stopped(lotw_not_a_report(&b), &result))
+                return Err(stopped(lotw_not_a_report(&b), result))
             }
             // A year cut off before its end marker is not in: what it holds would be merged, and
             // the place moved past what it lost.
             Ok(b) if !is_complete_lotw_body(&b) => {
                 return Err(stopped(
                     "the download stopped before its end".into(),
-                    &result,
+                    result,
                 ))
             }
             Ok(b) => b,
-            Err(e) => return Err(stopped(e, &result)),
+            Err(e) => return Err(stopped(e, result)),
         };
         let (summary, merged) = tempo_app::logwrite::until_written(|| {
             tempo_app::logwrite::merge_lotw_report(state, &body)
         });
-        add_lotw_piece(&mut result, summary?.into());
+        add_lotw_piece(result, summary?.into());
         // The year is on disk before the place moves past it.
         merged
             .wait(tempo_app::logstore::DURABLE_WAIT)
@@ -45281,7 +47576,7 @@ fn lotw_history_by_year(
         if !lotw_sweep_may_advance(eng.settings(), username, held_year, &held_since) {
             // The username changed, or Download everything again started over, while this year
             // was downloading: the place this download holds is no longer the account's.
-            return Ok(result);
+            return Ok(());
         }
         if held_since.is_empty() {
             held_since = tempo_core::lotw::extract_last_qsl(&body)
@@ -45289,7 +47584,7 @@ fn lotw_history_by_year(
         }
         if year <= oldest {
             persist(eng.set_lotw_cursor(held_since));
-            return Ok(result);
+            return Ok(());
         }
         held_year = year - 1;
         persist(eng.set_lotw_sweep(held_year, held_since.clone()));
@@ -45384,11 +47679,18 @@ async fn upload_lotw_report(
     state: State<'_, SharedEngine>,
     indices: Option<Vec<usize>>,
     ids: Option<Vec<String>>,
+    no_call: Option<tempo_app::dto::LotwNoCallAnswer>,
 ) -> Result<UploadReportDto, String> {
     conn_logged(
         "LoTW",
-        |r| format!("upload — {} QSO(s), outcome: {}", r.dispatched, r.outcome),
-        upload_lotw_report_impl(state, indices, ids).await,
+        |r| match &r.no_call {
+            Some(q) => format!(
+                "upload — asked first: {} QSO(s) record no station call",
+                q.count
+            ),
+            None => format!("upload — {} QSO(s), outcome: {}", r.dispatched, r.outcome),
+        },
+        upload_lotw_report_impl(state, indices, ids, no_call.into()).await,
     )
 }
 
@@ -45396,12 +47698,13 @@ async fn upload_lotw_report_impl(
     state: State<'_, SharedEngine>,
     indices: Option<Vec<usize>>,
     ids: Option<Vec<String>>,
+    no_call: LotwNoCallSay,
 ) -> Result<UploadReportDto, String> {
     let pick = LotwPick::chosen(indices, ids)?;
     // On the blocking pool: TQSL can take tens of seconds, and the stamps are then waited for
     // on disk. Neither may occupy a runtime worker (see `durable_command`).
     let engine = Arc::clone(&state);
-    tokio::task::spawn_blocking(move || lotw_upload_batch(&engine, pick, true))
+    tokio::task::spawn_blocking(move || lotw_upload_batch(&engine, pick, no_call, true))
         .await
         .map_err(|e| format!("LoTW upload task failed: {e}"))?
 }
@@ -45426,10 +47729,13 @@ async fn lotw_sat_band_fixes(state: State<'_, SharedEngine>) -> Result<Vec<Strin
 /// upload does. Never run without the operator's click. The rewrite stamps them not sent in the
 /// same change, so a re-upload that never stamps them — no TQSL, a run that never starts, the app
 /// closed mid-run — leaves them owed, and the ordinary upload sends them.
+///
+/// `no_call`: the operator's answer about those that record no call ([`lotw_say_of_no_call`]).
 #[tauri::command]
 async fn lotw_fix_sat_bands(
     state: State<'_, SharedEngine>,
     ids: Vec<String>,
+    no_call: Option<tempo_app::dto::LotwNoCallAnswer>,
 ) -> Result<UploadReportDto, String> {
     let ids: Vec<tempo_core::logbook::RecordId> = ids
         .iter()
@@ -45437,17 +47743,7 @@ async fn lotw_fix_sat_bands(
         .collect::<Result<_, _>>()?;
     let engine = Arc::clone(&state);
     let report = tokio::task::spawn_blocking(move || {
-        // Rewritten AND stamped not sent in one change, so a re-upload that never stamps them
-        // leaves them owed to the ordinary upload (`fix_sat_bands`).
-        let (fixed, durability) = tempo_app::logwrite::fix_sat_bands(&engine, &ids, now_unix());
-        let fixed = fixed?;
-        if durability.turned_back(tempo_app::logstore::DURABLE_WAIT) {
-            return Err(tempo_app::station::LOG_BUSY.to_string());
-        }
-        durability
-            .wait(tempo_app::logstore::DURABLE_WAIT)
-            .map_err(durability_failed)?;
-        lotw_upload_batch(&engine, LotwPick::Ids(fixed), true)
+        lotw_fix_sat_batch(&engine, ids, no_call.into(), lotw_upload_batch)
     })
     .await
     .map_err(|e| format!("LoTW upload task failed: {e}"))?;
@@ -45461,6 +47757,150 @@ async fn lotw_fix_sat_bands(
         },
         report,
     )
+}
+
+/// [`lotw_fix_sat_bands`], with the upload named: `upload` signs and sends the rewritten contacts.
+fn lotw_fix_sat_batch(
+    state: &SharedEngine,
+    ids: Vec<tempo_core::logbook::RecordId>,
+    no_call: LotwNoCallSay,
+    upload: impl FnOnce(&SharedEngine, LotwPick, LotwNoCallSay, bool) -> Result<UploadReportDto, String>,
+) -> Result<UploadReportDto, String> {
+    // Asked before anything is rewritten: a contact left out stays as it is, and still offered.
+    let (from_adif, call, grid, rows) = {
+        let eng = engine_lock(state);
+        let s = eng.settings();
+        (
+            s.lotw_use_adif_location,
+            s.mycall.clone(),
+            s.mygrid.clone(),
+            eng.log_rows(),
+        )
+    };
+    let (ids, left) = if from_adif {
+        let mut offered = tempo_app::station::rows_named(&rows, &ids)?;
+        offered.retain(|r| tempo_core::lotw_sat_fix::sat_band_fix(r).is_some());
+        match lotw_say_of_no_call(offered, (&call, &grid), &no_call) {
+            Err(asked) => return Ok(lotw_nothing_sent(Some(asked))),
+            Ok((go, left)) => (go.iter().filter_map(|r| r.id).collect(), left),
+        }
+    } else {
+        (ids, 0)
+    };
+    // Rewritten AND stamped not sent in one change, so a re-upload that never stamps them
+    // leaves them owed to the ordinary upload (`fix_sat_bands`).
+    let (fixed, durability) = tempo_app::logwrite::fix_sat_bands(state, &ids, now_unix());
+    let fixed = fixed?;
+    if durability.turned_back(tempo_app::logstore::DURABLE_WAIT) {
+        return Err(tempo_app::station::LOG_BUSY.to_string());
+    }
+    durability
+        .wait(tempo_app::logstore::DURABLE_WAIT)
+        .map_err(durability_failed)?;
+    let report = upload(state, LotwPick::Ids(fixed), no_call, true)?;
+    Ok(UploadReportDto {
+        left_no_call: report.left_no_call + left,
+        ..report
+    })
+}
+
+/// What the operator has said about the contacts of an upload that record no call of their own,
+/// which signing from the ADIF would sign with the station's call now ([`lotw_say_of_no_call`]).
+#[derive(Debug, Clone, PartialEq)]
+enum LotwNoCallSay {
+    /// Nothing yet: with one in the batch nothing is sent, and the report asks.
+    Ask,
+    /// Leave them out and send the rest.
+    LeaveOut,
+    /// Send them as this question put it.
+    Send(tempo_app::dto::LotwNoCall),
+}
+
+impl From<Option<tempo_app::dto::LotwNoCallAnswer>> for LotwNoCallSay {
+    fn from(answer: Option<tempo_app::dto::LotwNoCallAnswer>) -> Self {
+        match answer {
+            None => Self::Ask,
+            Some(a) if a.send => Self::Send(a.asked),
+            Some(_) => Self::LeaveOut,
+        }
+    }
+}
+
+/// The contacts of `batch`, to be signed from the ADIF as (`call`, `grid`), that go on what the
+/// operator has said (`say`) about those that record no call of their own
+/// ([`tempo_app::station::lotw_no_call`]), and how many are left out.
+///
+/// `Err`: the question, and nothing is to be sent. It is asked when nothing has been said yet, and
+/// again when the answer was to another question: another call or grid by now, a contact that was
+/// not in it, or more of them naming another operator. A station with no call has none to offer, so
+/// they are left out.
+fn lotw_say_of_no_call(
+    batch: Vec<tempo_core::logbook::QsoRecord>,
+    (call, grid): (&str, &str),
+    say: &LotwNoCallSay,
+) -> Result<(Vec<tempo_core::logbook::QsoRecord>, usize), tempo_app::dto::LotwNoCall> {
+    let Some(now) = tempo_app::station::lotw_no_call(&batch, call, grid) else {
+        return Ok((batch, 0));
+    };
+    if !now.call.is_empty() {
+        match say {
+            LotwNoCallSay::Send(asked)
+                if asked.call == now.call
+                    && (now.grid.is_empty() || asked.grid == now.grid)
+                    && now.operators <= asked.operators
+                    && {
+                        // A set: a first upload of an old log can ask about tens of thousands.
+                        let shown: std::collections::HashSet<_> = asked.ids.iter().collect();
+                        now.count == now.ids.iter().filter(|id| shown.contains(id)).count()
+                    } =>
+            {
+                return Ok((batch, 0))
+            }
+            LotwNoCallSay::Ask | LotwNoCallSay::Send(_) => return Err(now),
+            LotwNoCallSay::LeaveOut => {}
+        }
+    }
+    conn_log(
+        "LoTW",
+        "info",
+        format!(
+            "{} contact(s) record no station call, so they were left out of this upload. They \
+             stay marked as not uploaded.",
+            now.count
+        ),
+    );
+    let rest = batch
+        .into_iter()
+        .filter(|r| tempo_core::reconcile::lotw_own_call(r, None).is_some())
+        .collect();
+    Ok((rest, now.count))
+}
+
+/// The report of an upload that sent nothing: with nothing to send, or with a question.
+fn lotw_nothing_sent(no_call: Option<tempo_app::dto::LotwNoCall>) -> UploadReportDto {
+    UploadReportDto {
+        dispatched: 0,
+        outcome: if no_call.is_some() { "askCall" } else { "none" }.into(),
+        // For a window that cannot ask, which shows this as why the upload failed.
+        detail: no_call.as_ref().map(|q| {
+            format!(
+                "{} contact(s) record no station call. Nothing was sent: Nexus asks before it \
+                 signs them as {}.",
+                q.count, q.call
+            )
+        }),
+        skipped_edited: 0,
+        skipped_deleted: 0,
+        held_mode: 0,
+        location_tie: 0,
+        location_unmatched: 0,
+        location_from_adif: false,
+        unsent_after_error: 0,
+        unsent_error: None,
+        unconfirmed_after_error: 0,
+        no_call,
+        left_no_call: 0,
+    }
 }
 
 /// The contacts an upload to LoTW signs.
@@ -45509,12 +47949,13 @@ impl LotwPick {
 fn lotw_upload_batch(
     state: &SharedEngine,
     pick: LotwPick,
+    no_call: LotwNoCallSay,
     wait: bool,
 ) -> Result<UploadReportDto, String> {
-    lotw_upload_batch_one_signer(state, pick, wait, &shared_data_dir(), run_tqsl)
+    lotw_upload_batch_one_signer(state, pick, no_call, wait, &shared_data_dir(), run_tqsl)
 }
 
-/// [`lotw_upload_batch_with`] under the signer lock in `data_dir`, the folder that holds the one
+/// [`lotw_upload_batch_answered`] under the signer lock in `data_dir`, the folder that holds the one
 /// logbook every window shares.
 ///
 /// Every window of a station runs its own automatic-upload timer over that ONE log, and the
@@ -45529,6 +47970,7 @@ fn lotw_upload_batch(
 fn lotw_upload_batch_one_signer(
     state: &SharedEngine,
     pick: LotwPick,
+    no_call: LotwNoCallSay,
     wait: bool,
     data_dir: &Path,
     tqsl: impl FnMut(&str, &[String]) -> Result<(i32, String), String>,
@@ -45541,7 +47983,18 @@ fn lotw_upload_batch_one_signer(
         }
         .into());
     };
-    lotw_upload_batch_with(state, pick, wait, tqsl)
+    lotw_upload_batch_answered(state, pick, no_call, wait, tqsl)
+}
+
+/// [`lotw_upload_batch_answered`] before the operator has been asked anything, for the tests.
+#[cfg(test)]
+fn lotw_upload_batch_with(
+    state: &SharedEngine,
+    pick: LotwPick,
+    wait: bool,
+    tqsl: impl FnMut(&str, &[String]) -> Result<(i32, String), String>,
+) -> Result<UploadReportDto, String> {
+    lotw_upload_batch_answered(state, pick, LotwNoCallSay::Ask, wait, tqsl)
 }
 
 /// The lock file beside the shared log that one LoTW batch at a time holds.
@@ -45592,9 +48045,13 @@ fn lotw_signer(data_dir: &Path) -> Option<Option<std::fs::File>> {
 /// ([`tempo_app::station::lotw_runs`]): each contact with the location of the station profile it
 /// was logged under, or the station's own. A station whose contacts need one location makes one
 /// run, as before profiles. Each run is stamped with its own outcome.
-fn lotw_upload_batch_with(
+///
+/// `no_call`: what the operator has said about contacts that record no call
+/// ([`lotw_say_of_no_call`]).
+fn lotw_upload_batch_answered(
     state: &SharedEngine,
     pick: LotwPick,
+    no_call: LotwNoCallSay,
     wait: bool,
     mut tqsl: impl FnMut(&str, &[String]) -> Result<(i32, String), String>,
 ) -> Result<UploadReportDto, String> {
@@ -45667,6 +48124,16 @@ fn lotw_upload_batch_with(
     let (held, batch): (Vec<_>, Vec<_>) = batch
         .into_iter()
         .partition(tempo_core::lotw_upload::tqsl_drops);
+    // Signing from the ADIF writes the station's call now into a contact that records none, and
+    // only the operator knows whether it was made under it: asked before anything is sent.
+    let (batch, left_no_call) = if location.is_none() {
+        match lotw_say_of_no_call(batch, (&call, &grid), &no_call) {
+            Ok(go) => go,
+            Err(asked) => return Ok(lotw_nothing_sent(Some(asked))),
+        }
+    } else {
+        (batch, 0)
+    };
     if !held.is_empty() {
         conn_log(
             "LoTW",
@@ -45677,18 +48144,9 @@ fn lotw_upload_batch_with(
     let held_mode = held.len();
     if batch.is_empty() {
         return Ok(UploadReportDto {
-            dispatched: 0,
-            outcome: "none".into(),
-            detail: None,
-            skipped_edited: 0,
-            skipped_deleted: 0,
             held_mode,
-            location_tie: 0,
-            location_unmatched: 0,
-            location_from_adif: false,
-            unsent_after_error: 0,
-            unsent_error: None,
-            unconfirmed_after_error: 0,
+            left_no_call,
+            ..lotw_nothing_sent(None)
         });
     }
     let (runs, fallback) = tempo_app::station::lotw_runs(batch, location.as_deref(), &profiles);
@@ -45821,6 +48279,7 @@ fn lotw_upload_batch_with(
         location_tie: fallback.tie,
         location_unmatched: fallback.unmatched,
         location_from_adif: from_adif,
+        left_no_call,
         ..report.expect("a batch that is not empty makes a run")
     })
 }
@@ -45859,6 +48318,8 @@ fn lotw_reports_together(a: UploadReportDto, b: UploadReportDto) -> UploadReport
         unsent_after_error: 0,
         unsent_error: None,
         unconfirmed_after_error: 0,
+        no_call: None,
+        left_no_call: 0,
     }
 }
 
@@ -45949,6 +48410,8 @@ fn lotw_sign_run(
                 unsent_after_error: 0,
                 unsent_error: None,
                 unconfirmed_after_error: 0,
+                no_call: None,
+                left_no_call: 0,
             },
             None,
         )),
@@ -46051,6 +48514,8 @@ fn lotw_sign_run(
                     unsent_after_error: 0,
                     unsent_error: None,
                     unconfirmed_after_error: 0,
+                    no_call: None,
+                    left_no_call: 0,
                 },
                 unconfirmed,
             ))
@@ -46276,7 +48741,7 @@ use screen_reason::ScreenReason;
 /// No key stored. Not a service failure at all, and the remedy is a Settings field.
 const QRZ_SYNC_NO_KEY: ConnDetail = conn_detail!(
     "no QRZ Logbook API key is stored — this is the per-logbook key from logbook.qrz.com \
-     (Settings ▸ Services ▸ Confirmations ▸ QRZ), not the QRZ password."
+     (Settings ▸ Uploads and lookups ▸ Confirmations ▸ QRZ), not the QRZ password."
 );
 /// The sync never got an answer. D#181's lesson: a transport failure is not a credential
 /// failure, and sending the operator to check their key is exactly the wrong misdirection.
@@ -46309,7 +48774,7 @@ const QRZ_SYNC_NO_PROGRESS: ConnDetail = conn_detail!(
 );
 /// QRZ answered and refused. The class; never QRZ's wording, which is the leak.
 const QRZ_SYNC_REFUSED: ConnDetail = conn_detail!(
-    "QRZ took the request and refused it — check the Logbook API key in Settings ▸ Services ▸ \
+    "QRZ took the request and refused it — check the Logbook API key in Settings ▸ Uploads and lookups ▸ \
      Confirmations ▸ QRZ. This session's connection log has QRZ's own wording."
 );
 
@@ -46642,7 +49107,7 @@ fn sync_qrz_from_keychain(
             detail: QRZ_SYNC_NO_KEY,
             message: ScreenReason::new(
                 "No QRZ Logbook API key stored — this is the per-logbook key from \
-                 logbook.qrz.com (Settings ▸ Services ▸ Confirmations ▸ QRZ), NOT your \
+                 logbook.qrz.com (Settings ▸ Uploads and lookups ▸ Confirmations ▸ QRZ), NOT your \
                  QRZ password."
                     .to_string(),
             ),
@@ -48399,7 +50864,7 @@ async fn callbook_lookup_live(
             which.push("HamQTH");
         }
         Err(format!(
-            "Callbook lookup needs your {} password — add it in Settings ▸ Logbook ▸ Callbook \
+            "Callbook lookup needs your {} password — add it in Settings ▸ Uploads and lookups ▸ Callbook \
              lookups. \
              For QRZ this is your QRZ.com login password, NOT the Logbook API key (that key \
              only uploads QSOs).",
@@ -48549,6 +51014,87 @@ where
     }
 }
 
+/// A callbook's answer to `call`, without the home station's place when `call` says it is not at
+/// home ([`propagation::dxcc::signed_away_from_home`]): `W1AW/KL7` is in Alaska and `W1AW/5AR` in
+/// Arkansas, and the record that answers either is W1AW's own, in Connecticut. The country and
+/// state are then the call's, as far as it names them, and the record's town, grid, county, zones,
+/// position and clock are left out. Every road that takes a lookup into a contact goes through
+/// here: [`callbook_lookup`] for the log forms and the cards, `callbook_update` for the Logbook.
+///
+/// A record that says the station is where the call says is taken whole
+/// ([`recorded_where_signed`]).
+fn placed_by_its_call(
+    call: &str,
+    mut dto: tempo_app::dto::QrzLookupDto,
+) -> tempo_app::dto::QrzLookupDto {
+    if !propagation::dxcc::signed_away_from_home(call) {
+        return dto;
+    }
+    let asked = tempo_core::message::unhash_call(call.trim());
+    let at = propagation::dxcc::resolve(asked);
+    let state = propagation::dxcc::state_in_call(asked)
+        .or_else(|| propagation::dxcc::state_for_entity(at?.entity))
+        .or_else(|| propagation::province_for_call(asked));
+    if at.is_some_and(|at| recorded_where_signed(asked, &at, state, &dto)) {
+        // The very call's own entry may leave the state blank: the call names it.
+        if dto.state.as_deref().is_none_or(|s| s.trim().is_empty()) {
+            dto.state = state.map(str::to_string);
+        }
+        return dto;
+    }
+    dto.state = state.map(str::to_string);
+    dto.country = at.map(|i| i.entity.to_string());
+    dto.dxcc = at.and_then(|i| i.dxcc);
+    dto.qth = None;
+    dto.grid = None;
+    dto.county = None;
+    dto.cq_zone = None;
+    dto.itu_zone = None;
+    dto.lat = None;
+    dto.lon = None;
+    dto.utc_offset = None;
+    dto
+}
+
+/// Whether a callbook record puts its station `at` the place `asked` is signed from, in `state`
+/// where the call names one: the very call's own record, or the home call's when that home is in
+/// the other country already. A home elsewhere in the same country is still the home. The very
+/// call's own record may leave the state blank, which contradicts nothing; the home's may not.
+fn recorded_where_signed(
+    asked: &str,
+    at: &propagation::dxcc::DxccInfo,
+    state: Option<&str>,
+    dto: &tempo_app::dto::QrzLookupDto,
+) -> bool {
+    let is = |v: &str, want: &str| v.trim().eq_ignore_ascii_case(want);
+    let held = dto.state.as_deref().unwrap_or_default();
+    let own = is(&dto.call, asked);
+    if state.is_some_and(|s| !is(held, s)) && !(own && held.trim().is_empty()) {
+        return false;
+    }
+    // Every country the record gives has to be this one. Alaska and Hawaii are often written as
+    // the United States, with the state saying which.
+    let named = dto.country.as_deref();
+    let countries = [named.and_then(propagation::dxcc::dxcc_by_name), dto.dxcc];
+    let mut countries = countries.into_iter().flatten().map(|code| match code {
+        291 if is(held, "AK") => 6,
+        291 if is(held, "HI") => 110,
+        code => code,
+    });
+    if !countries.all(|code| at.dxcc == Some(code)) {
+        return false;
+    }
+    let says_country =
+        dto.dxcc.is_some() || named.is_some_and(|c| propagation::dxcc::dxcc_by_name(c).is_some());
+    if own {
+        return says_country || named.is_none();
+    }
+    // A WAE area (Sicily) carries its parent's number, so that number does not place a home there.
+    says_country
+        && at.is_dxcc
+        && propagation::dxcc::resolve(&dto.call).is_some_and(|home| home.entity != at.entity)
+}
+
 /// A lookup through the cache, its answer handed to the engine whichever way it came. That hand
 /// is what warms the engine's in-memory answers from the disk: at the moment a lookup would have
 /// run, never on the logging path, which reads memory only and so never waits for this.
@@ -48569,6 +51115,7 @@ async fn callbook_lookup(
         callbook_lookup_live(&call, state, qrz_session, hamqth_session, cache, true)
     })
     .await?;
+    let dto = placed_by_its_call(&call, dto);
     note_lookup_name(state, &call, &dto);
     note_lookup_fix(state, &call, &dto);
     note_lookup_answer(state, &call, &dto);
@@ -48987,7 +51534,7 @@ async fn qrz_test_connection_impl(profile: Option<&str>, mycall: &str) -> Result
     let QrzBookKey { user, key } =
         pick_qrz_logbook_key(profile.map(String::from).as_slice(), &read_keychain_secret)?
         .ok_or_else(|| {
-            "No QRZ Logbook API key stored — note this is the per-logbook key from              logbook.qrz.com (Settings ▸ Logbook ▸ API), NOT your QRZ password."
+            "No QRZ Logbook API key stored — note this is the per-logbook key from              logbook.qrz.com (Settings ▸ Uploads and lookups ▸ Confirmations ▸ QRZ), NOT your QRZ password."
                 .to_string()
         })?;
     let body = tempo_core::qrz::build_status_body(&key);
@@ -49284,6 +51831,14 @@ mod upload_record_tests {
 
         const NOW: i64 = 1_792_324_800;
 
+        /// Where these tests' programs stand and Nexus is told to find them: a loopback address of
+        /// their own, not 127.0.0.1. Other tests' left-over clients go on dialling 127.0.0.1 at ports
+        /// these tests may be handed, and one was counted as a second copy. At this address nobody
+        /// else connects, so every connection that arrives is Nexus's and counts, one with nothing on
+        /// it included: that is a fault too (#612). (Linux, where all of 127.0.0.0/8 is this
+        /// computer; macOS would need an alias.)
+        const HERE: std::net::Ipv4Addr = std::net::Ipv4Addr::new(127, 77, 0, 1);
+
         /// One test at a time: a port one lets go of is not then another's listener.
         static PORTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
         fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
@@ -49308,7 +51863,7 @@ mod upload_record_tests {
             let (port, s) = crate::lan_client::tests::ports_below_the_ephemeral_range()
                 .find_map(|port| {
                     let s = unlistened();
-                    let at = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+                    let at = std::net::SocketAddr::from((HERE, port));
                     s.bind(&at.into()).ok().map(|()| (port, s))
                 })
                 .expect("a free port below the ephemeral range");
@@ -49378,24 +51933,41 @@ mod upload_record_tests {
             let l = listen(port);
             close(l);
             assert!(
-                std::net::TcpListener::bind(("127.0.0.1", port)).is_err(),
+                std::net::TcpListener::bind((HERE, port)).is_err(),
                 "another test's listener took the closed port"
             );
             assert!(
                 unlistened()
-                    .bind(&std::net::SocketAddr::from(([127, 0, 0, 1], port)).into())
+                    .bind(&std::net::SocketAddr::from((HERE, port)).into())
                     .is_err(),
                 "and a plain bind"
             );
             assert!(
-                std::net::TcpStream::connect(("127.0.0.1", port)).is_err(),
+                std::net::TcpStream::connect((HERE, port)).is_err(),
                 "nothing answers"
             );
             let l = listen(port);
-            let c = std::net::TcpStream::connect(("127.0.0.1", port));
+            let c = std::net::TcpStream::connect((HERE, port));
             assert!(c.is_ok(), "open again");
             drop(c);
             assert_eq!(arrived(&l).len(), 1);
+        }
+
+        /// The other promise ([`HERE`]): a stranger dialling the port at 127.0.0.1 does not reach the
+        /// stand-in, and a connection of Nexus's own with nothing on it does, and counts.
+        #[test]
+        fn a_stranger_never_arrives_and_an_empty_connection_of_nexus_counts() {
+            let port = free_port();
+            let l = listen(port);
+            // Bounded: some machines drop a dial to a closed port instead of refusing it.
+            let _ = std::net::TcpStream::connect_timeout(
+                &(std::net::Ipv4Addr::LOCALHOST, port).into(),
+                std::time::Duration::from_millis(100),
+            );
+            assert_eq!(arrived(&l).len(), 0, "a stranger");
+            let (host, _, _) = target(port);
+            drop(std::net::TcpStream::connect((host.as_str(), port)).unwrap());
+            assert_eq!(arrived_next(&l), [""], "Nexus's own");
         }
 
         /// What has come in, one entry a connection: the directive, empty if it brought none.
@@ -49430,14 +52002,6 @@ mod upload_record_tests {
             }
         }
 
-        /// The connections that have come in at a stand-in N3FJP carrying a command, as everything
-        /// Nexus sends it does. One with none is not Nexus's: a socket elsewhere still aimed at a
-        /// port the test was then handed (CI once counted one, in a run where Nexus wrote no N3FJP
-        /// line at all).
-        fn n3fjp_commands(l: &TcpListener) -> usize {
-            arrived(l).iter().filter(|d| d.contains("<CMD>")).count()
-        }
-
         /// The calls in what `arrived` read. A connection that brought no contact panics.
         fn calls(got: &[String]) -> Vec<String> {
             got.iter()
@@ -49454,7 +52018,7 @@ mod upload_record_tests {
         fn engine(n3fjp_port: u16) -> SharedEngine {
             let mut e = tempo_app::engine::Engine::new("W9XYZ", "EN61", 0);
             let mut s = e.settings().clone();
-            s.n3fjp_host = "127.0.0.1".into();
+            s.n3fjp_host = HERE.to_string();
             s.n3fjp_port = n3fjp_port;
             e.apply_settings(s);
             std::sync::Arc::new(std::sync::Mutex::new(e))
@@ -49514,7 +52078,7 @@ mod upload_record_tests {
         }
 
         fn target(dxk_port: u16) -> (String, u16, bool) {
-            ("127.0.0.1".to_string(), dxk_port - 1, false)
+            (HERE.to_string(), dxk_port - 1, false)
         }
 
         fn pass(
@@ -49905,7 +52469,7 @@ mod upload_record_tests {
 
             pass(&engine, gone, port, true, &mut wait);
             assert_eq!(arrived(&dxkeeper).len(), 0, "not DXKeeper");
-            assert_eq!(n3fjp_commands(&n3fjp), 0, "and not a service");
+            assert_eq!(arrived(&n3fjp).len(), 0, "and not a service");
             assert!(take(&engine).is_empty());
             assert_eq!(waiting(&engine), 0);
 
@@ -50197,7 +52761,7 @@ mod upload_record_tests {
             {
                 let mut e = crate::engine_lock(&engine);
                 let mut s = e.settings().clone();
-                s.adif_tcp_host = "127.0.0.1".into();
+                s.adif_tcp_host = HERE.to_string();
                 s.adif_tcp_port = port;
                 e.apply_settings(s);
             }
@@ -50495,6 +53059,7 @@ mod upload_record_tests {
                 now += 2;
             }
             assert_eq!(calls(&got), names(3, 12), "each once");
+            crate::settle_journals(&engine);
             assert!(!path.exists(), "and nothing is left owing");
             let _ = std::fs::remove_dir_all(&dir);
         }
@@ -50558,6 +53123,7 @@ mod upload_record_tests {
                 now += 2;
             }
             assert_eq!(calls(&arrived_next(&dxkeeper)), ["K1HLD"]);
+            crate::settle_journals(&engine);
             assert!(!path.exists(), "sent: not sent again");
             let _ = std::fs::remove_dir_all(&dir);
         }
@@ -50802,12 +53368,16 @@ fn qrz_push_qso_impl(
 /// opens, and still names only the one record QRZ reported adding. If the key was cleared, the
 /// delete is refused before anything is sent, never sent with the station-wide key, and the
 /// authority stays for another go.
-static QRZ_CORRECT_MISS: std::sync::Mutex<Option<(tempo_core::qrz::QrzMissRecovery, String)>> =
-    std::sync::Mutex::new(None);
+///
+/// One for each miss, under the message that reported it: that message names the record and its
+/// QRZ log id, so two windows that each hold a miss each remove the one they show.
+static QRZ_CORRECT_MISS: std::sync::Mutex<
+    std::collections::BTreeMap<String, (tempo_core::qrz::QrzMissRecovery, String)>,
+> = std::sync::Mutex::new(std::collections::BTreeMap::new());
 
 /// No key for the correction, in the same sentence the push path uses.
 const QRZ_CORRECT_NO_KEY: &str =
-    "No QRZ Logbook API key stored — set it in Settings ▸ Services ▸ Confirmations ▸ QRZ.";
+    "No QRZ Logbook API key stored — set it in Settings ▸ Uploads and lookups ▸ Confirmations ▸ QRZ.";
 
 /// The per-logbook API key a correction of `record` is made with: the one its upload took
 /// ([`qrz_push_call_and_profiles`]), the key of the profile it was LOGGED under, else the
@@ -50907,8 +53477,12 @@ fn qrz_correct_apply_with(
     let mut can_recover = false;
     if let tempo_core::qrz_correct::Outcome::MissedAndDuplicated { recovery, .. } = &outcome {
         can_recover = recovery.is_some();
-        *QRZ_CORRECT_MISS.lock().unwrap_or_else(|e| e.into_inner()) =
-            recovery.clone().map(|r| (r, user));
+        if let Some(r) = recovery.clone() {
+            QRZ_CORRECT_MISS
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(message.clone(), (r, user));
+        }
     }
     // The sentence has already been through `scrub_key`, so it is safe to keep.
     let level = if outcome.is_success() {
@@ -50928,11 +53502,12 @@ fn qrz_correct_apply_with(
 /// to QRZ**, and it can only ever name the record QRZ itself reported adding in this session.
 ///
 /// QRZ's delete is permanent and has no undo, so the authority is consumed: a second press finds
-/// the slot empty and refuses rather than aiming at whatever is there now.
+/// nothing under its message and refuses rather than aiming at another miss.
 #[tauri::command]
-async fn qrz_correct_undo_miss() -> Result<String, String> {
+async fn qrz_correct_undo_miss(message: String) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
         qrz_correct_undo_miss_with(
+            &message,
             &read_keychain_secret,
             &propagation::live::qrz::LogbookApi {
                 app_version: env!("CARGO_PKG_VERSION"),
@@ -50944,15 +53519,16 @@ async fn qrz_correct_undo_miss() -> Result<String, String> {
 }
 
 /// [`qrz_correct_undo_miss`]'s body, with the keychain reached through `read` and QRZ through
-/// `qrz`.
+/// `qrz`. `message` is the one [`qrz_correct_apply_with`] reported the miss with.
 fn qrz_correct_undo_miss_with(
+    message: &str,
     read: &dyn Fn(&str) -> Result<Option<String>, String>,
     qrz: &dyn tempo_core::qrz_correct::QrzLogbook,
 ) -> Result<String, String> {
     let (recovery, user) = QRZ_CORRECT_MISS
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .take()
+        .remove(message)
         .ok_or_else(|| {
             "There is no duplicate for Nexus to remove. Nexus can only delete a record QRZ \
              reported adding during this session; anything else has to be removed in the QRZ \
@@ -50963,7 +53539,10 @@ fn qrz_correct_undo_miss_with(
         Ok(key) => key,
         Err(e) => {
             // Nothing was sent: the duplicate is still there, so keep the authority.
-            *QRZ_CORRECT_MISS.lock().unwrap_or_else(|e| e.into_inner()) = Some((recovery, user));
+            QRZ_CORRECT_MISS
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(message.to_string(), (recovery, user));
             return Err(e);
         }
     };
@@ -50976,7 +53555,10 @@ fn qrz_correct_undo_miss_with(
         Err(msg) => {
             // The delete did not happen, so put the authority back — the duplicate is still
             // there and the operator will want another go.
-            *QRZ_CORRECT_MISS.lock().unwrap_or_else(|e| e.into_inner()) = Some((recovery, user));
+            QRZ_CORRECT_MISS
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(message.to_string(), (recovery, user));
             conn_log("QRZ Logbook", "error", msg.clone());
             Err(msg)
         }
@@ -51457,7 +54039,7 @@ fn clublog_push_qso_impl(
     // API key: Settings first, else the build-time baked key (official installer).
     let api_key = effective_clublog_key(&api_setting);
     if api_key.is_empty() {
-        return Err("This build has no ClubLog application key. Official installers bundle one; building from source, get a free key at clublog.org/requestapikey.php and add it in Settings ▸ Confirmations.".to_string());
+        return Err("This build has no ClubLog application key. Official installers bundle one; building from source, get a free key at clublog.org/requestapikey.php and add it in Settings ▸ Uploads and lookups ▸ Confirmations.".to_string());
     }
     if email.is_empty() {
         return Err("Set your ClubLog email in Settings first.".to_string());
@@ -51673,6 +54255,8 @@ fn eqsl_answered(
                 unsent_after_error: 0,
                 unsent_error: None,
                 unconfirmed_after_error: 0,
+                no_call: None,
+                left_no_call: 0,
             },
             None,
         )),
@@ -51719,6 +54303,8 @@ fn eqsl_answered(
                     unsent_after_error: 0,
                     unsent_error: None,
                     unconfirmed_after_error: 0,
+                    no_call: None,
+                    left_no_call: 0,
                 },
                 detail,
             ))
@@ -52372,9 +54958,9 @@ fn cloudlog_refusal_line(
         F::Refused => "the instance refused the upload",
     };
     Some(format!(
-        "not retrying the QSO with {call}: {why}. Fix it in Settings ▸ Services ▸ \
+        "not retrying the QSO with {call}: {why}. Fix it in Settings ▸ Uploads and lookups ▸ \
          Confirmations ▸ Cloudlog / Wavelog. This contact is not sent again on its own — to add \
-         it afterwards, use Logbook ▸ Export ADIF and import the file into Wavelog or Cloudlog"
+         it afterward, use Logbook ▸ Export ADIF and import the file into Wavelog or Cloudlog"
     ))
 }
 
@@ -54364,7 +56950,10 @@ async fn get_ota_spots(
         .map(|b| b.recent(now_unix(), 900))
         .unwrap_or_default()
         .iter()
-        .filter(|p| tempo_core::message::same_call(&p.tx_call, &mycall))
+        .filter(|p| {
+            tempo_core::message::same_call(&p.tx_call, &mycall)
+                || p.side(&mycall) == propagation::Side::HeardMe
+        })
         .map(|p| p.band.label().to_string())
         .collect();
     Ok(spots
@@ -54508,6 +57097,7 @@ fn connect_board(
                 stations: o.stations,
                 confidence: o.confidence.clone(),
                 is_new: o.is_new,
+                standing: o.standing.map(|s| s.words().to_string()),
             })
             .collect(),
         sfi: speaks(propagation::model::WxKey::Sfi).then_some(snap.space_wx.sfi),
@@ -54572,6 +57162,7 @@ fn tv_rpc(cmd: &str, args: &str) -> tempo_app::connect_web::RpcOutcome {
     tauri::async_runtime::block_on(async {
         match cmd {
             "get_propagation" => ok(get_propagation(
+                app.state(),
                 app.state(),
                 app.state(),
                 app.state(),
@@ -55955,8 +58546,9 @@ fn fd_club_allow_back(state: State<'_, SharedEngine>, posid: String) -> FdRemove
 }
 
 /// A host button's change to the club, then — with the Engine lock released — the club journal
-/// it appended to fsynced ([`tempo_app::fdevent::ClubJournal::sync`]), as the club link's own
-/// changes are.
+/// it added to waited on ([`tempo_app::club_journal::ClubJournal::sync`]), as the club link's own
+/// changes are. The change stands whatever the disk says: the journal keeps the line, tries again
+/// until it is saved, and says so in the diagnostic log.
 fn club_journaled<T>(state: &SharedEngine, f: impl FnOnce(&mut Engine) -> T) -> T {
     let (out, journal) = {
         let mut e = engine_lock(state);
@@ -55964,7 +58556,7 @@ fn club_journaled<T>(state: &SharedEngine, f: impl FnOnce(&mut Engine) -> T) -> 
         (out, e.fd_club_journal())
     };
     if let Some(j) = journal {
-        j.sync();
+        let _ = j.sync();
     }
     out
 }
@@ -56010,13 +58602,13 @@ fn clear_hunt_target(state: State<'_, SharedEngine>) -> Result<AppSnapshot, Stri
 }
 
 /// Begin an activation — subsequent logged QSOs are tagged (your side). Validates +
-/// normalizes the reference; returns the activation state. A station profile it puts the station
-/// on is applied and saved exactly as the top bar's picker does it ([`switch_station_profile`]),
-/// so the feeds bound to the call follow it. `afar`: started from a computer driving the station,
+/// normalizes the reference; returns the activation state, once it is on disk. A station profile it
+/// puts the station on is saved with it, and the feeds bound to the call follow it, as when the
+/// top bar's picker switches ([`switch_station_profile`]). `afar`: started from a computer driving the station,
 /// which may not switch the call the station transmits under.
 #[allow(clippy::too_many_arguments)]
-#[tauri::command(async)]
-fn set_activation(
+#[tauri::command]
+async fn set_activation(
     state: State<'_, SharedEngine>,
     ota_cache: State<'_, SharedOtaSpots>,
     parks: State<'_, SharedParks>,
@@ -56029,7 +58621,7 @@ fn set_activation(
     reference: String,
     afar: Option<command_dispatch::Afar>,
 ) -> Result<tempo_app::dto::ActivationDto, String> {
-    let (dto, moved) = set_activation_on(
+    let (_, moved) = set_activation_on(
         &state,
         &ota_cache,
         &parks,
@@ -56037,19 +58629,28 @@ fn set_activation(
         &reference,
         afar.as_ref(),
     )?;
-    if let Some(settings) = moved {
-        apply_and_persist(
-            state,
-            spots,
-            live_paths,
-            region_paths,
-            health,
-            cache,
-            settings,
-            false,
-        )?;
+    if moved {
+        profile_move_published(&state, &spots, &live_paths, &region_paths, &health, &cache);
     }
-    Ok(dto)
+    activation_answer(Arc::clone(&state), None).await
+}
+
+/// What starting or stopping an activation answers: the activation as it is once activation.json
+/// is written, and with it `back`, the profile a Stop could not go back to.
+///
+/// ⛔ It comes last. Whatever the start or stop changes is changed and saved before this wait, and
+/// nothing is applied after it: the disk can take seconds, and the operator and the radio go on
+/// meanwhile, with a setting changed or an over planned that a later apply would undo.
+async fn activation_answer(
+    engine: SharedEngine,
+    back: Option<tempo_app::dto::StationProfileChoice>,
+) -> Result<tempo_app::dto::ActivationDto, String> {
+    journaled_command(Arc::clone(&engine), |_| Ok(())).await?;
+    let now = activation_now(&engine_lock(&engine));
+    Ok(tempo_app::dto::ActivationDto {
+        station_profile_back: back,
+        ..now
+    })
 }
 
 /// [`set_activation`]'s body, over plain handles so a test drives exactly what the command runs.
@@ -56062,8 +58663,8 @@ fn set_activation(
 /// ([`ota_park_grid`]), carried as the contacts' `MY_GRIDSQUARE` instead of the home grid. A park
 /// the directory does not hold starts with none; the strip takes one typed.
 ///
-/// With it, the settings to apply and save when the start put the station on another station
-/// profile (a profile naming the park), `None` when the profile stayed.
+/// With it, whether the start put the station on another station profile (a profile naming the
+/// park): that switch is saved, and the feeds are to follow it ([`profile_move_published`]).
 fn set_activation_on(
     engine: &SharedEngine,
     ota_cache: &SharedOtaSpots,
@@ -56071,7 +58672,7 @@ fn set_activation_on(
     program: &str,
     reference: &str,
     afar: Option<&command_dispatch::Afar>,
-) -> Result<(tempo_app::dto::ActivationDto, Option<Settings>), String> {
+) -> Result<(tempo_app::dto::ActivationDto, bool), String> {
     let refs: Vec<&str> = reference
         .split(|c: char| c == ',' || c == ';' || c.is_whitespace())
         .filter(|one| !one.is_empty())
@@ -56094,13 +58695,49 @@ fn set_activation_on(
         // A directory grid that is not a locator is left out, never the activation refused.
         let _ = eng.set_activation_grid(&grid);
     }
-    Ok((activation_now(&eng), profile_moved(&eng, &profile)))
+    Ok((activation_now(&eng), profile_move_saved(&eng, &profile)))
 }
 
-/// The settings to apply and save when the station profile is no longer `before`: an activation's
-/// start or stop moved it ([`set_activation`], [`clear_activation`]).
-fn profile_moved(eng: &tempo_app::engine::Engine, before: &str) -> Option<Settings> {
-    (eng.settings().active_station_profile != before).then(|| eng.settings().clone())
+/// Whether an activation's start or stop moved the station profile off `before`
+/// ([`set_activation`], [`clear_activation`]), and if so the move saved, in the hold of the lock
+/// that made it. The Engine has applied it already (`Engine::switch_station_profile`), so nothing
+/// is applied again here: a second apply would drop an over planned since.
+fn profile_move_saved(eng: &tempo_app::engine::Engine, before: &str) -> bool {
+    let moved = eng.settings().active_station_profile != before;
+    if moved {
+        persist_settings(eng.settings().clone(), |e| {
+            eprintln!("tempo: failed to persist the activation's station profile: {e}")
+        });
+    }
+    moved
+}
+
+/// What follows the station's call and grid outside the Engine, after an activation moved the
+/// station profile: the spot ranking's QTH and the live feeds, from the station as it is now.
+fn profile_move_published(
+    engine: &SharedEngine,
+    spots: &SharedSpots,
+    live_paths: &SharedLivePaths,
+    region_paths: &SharedRegionPaths,
+    health: &SharedHealth,
+    cache: &PropCache,
+) {
+    let (feeds, mycall, mygrid) = {
+        let eng = engine_lock(engine);
+        let s = eng.settings();
+        (FeedSettings::of(s), s.mycall.clone(), s.mygrid.clone())
+    };
+    set_operator_qth(&mycall, &mygrid);
+    feeds_follow_the_station(
+        engine,
+        spots,
+        live_paths,
+        region_paths,
+        health,
+        cache,
+        feeds,
+        (&mycall, &mygrid),
+    );
 }
 
 /// The park directory's grid for a POTA park, if it holds one. A summit has none here.
@@ -56119,34 +58756,38 @@ fn ota_park_grid(parks: &SharedParks, program: &str, reference: &str) -> Option<
 
 /// Pick the state you are activating from, of a park on a state line: its contacts carry it as
 /// `MY_STATE`. Refused for a state the park is not in, and with no activation.
-#[tauri::command(async)]
-fn set_activation_state(
+#[tauri::command]
+async fn set_activation_state(
     state: State<'_, SharedEngine>,
     my_state: String,
 ) -> Result<tempo_app::dto::ActivationDto, String> {
-    let mut eng = engine_lock(&state);
-    eng.set_activation_state(&my_state)?;
-    Ok(activation_now(&eng))
+    journaled_command(Arc::clone(&state), move |eng| {
+        eng.set_activation_state(&my_state)
+    })
+    .await?;
+    Ok(activation_now(&engine_lock(&state)))
 }
 
 /// The grid you are activating from, typed in the strip (a precise 6-character one, say): the
 /// contacts' `MY_GRIDSQUARE` until Stop. Never written to Settings. Blank clears it.
-#[tauri::command(async)]
-fn set_activation_grid(
+#[tauri::command]
+async fn set_activation_grid(
     state: State<'_, SharedEngine>,
     grid: String,
 ) -> Result<tempo_app::dto::ActivationDto, String> {
-    let mut eng = engine_lock(&state);
-    eng.set_activation_grid(&grid)?;
-    Ok(activation_now(&eng))
+    journaled_command(Arc::clone(&state), move |eng| {
+        eng.set_activation_grid(&grid)
+    })
+    .await?;
+    Ok(activation_now(&engine_lock(&state)))
 }
 
 /// End the current activation (subsequent QSOs untagged). The station profile it goes back to
-/// is applied and saved as [`set_activation`]'s is. `afar`: stopped from a computer driving the
+/// is saved, and followed by the feeds, as [`set_activation`]'s is. `afar`: stopped from a computer driving the
 /// station, which may not switch the call the station transmits under.
 #[allow(clippy::too_many_arguments)]
-#[tauri::command(async)]
-fn clear_activation(
+#[tauri::command]
+async fn clear_activation(
     state: State<'_, SharedEngine>,
     spots: State<'_, SharedSpots>,
     live_paths: State<'_, SharedLivePaths>,
@@ -56156,27 +58797,18 @@ fn clear_activation(
     afar: Option<command_dispatch::Afar>,
 ) -> Result<tempo_app::dto::ActivationDto, String> {
     let (dto, moved) = clear_activation_on(&state, afar.as_ref());
-    if let Some(settings) = moved {
-        apply_and_persist(
-            state,
-            spots,
-            live_paths,
-            region_paths,
-            health,
-            cache,
-            settings,
-            false,
-        )?;
+    if moved {
+        profile_move_published(&state, &spots, &live_paths, &region_paths, &health, &cache);
     }
-    Ok(dto)
+    activation_answer(Arc::clone(&state), dto.station_profile_back).await
 }
 
-/// [`clear_activation`]'s body, over the plain handle: the activation now, and the settings to
-/// apply and save when the stop moved the station profile.
+/// [`clear_activation`]'s body, over the plain handle: the activation now, and whether the stop
+/// moved the station profile, as [`set_activation_on`] says it.
 fn clear_activation_on(
     engine: &SharedEngine,
     afar: Option<&command_dispatch::Afar>,
-) -> (tempo_app::dto::ActivationDto, Option<Settings>) {
+) -> (tempo_app::dto::ActivationDto, bool) {
     let mut eng = engine_lock(engine);
     let profile = eng.settings().active_station_profile.clone();
     let back = eng.clear_activation_from(afar.is_some());
@@ -56185,7 +58817,7 @@ fn clear_activation_on(
         station_profile_back: back,
         ..activation_now(&eng)
     };
-    (dto, profile_moved(&eng, &profile))
+    (dto, profile_move_saved(&eng, &profile))
 }
 
 /// The operator's "Still activating": an activation taken up at launch, paused until now, stamps
@@ -56410,8 +59042,8 @@ async fn download_parks(parks: State<'_, SharedParks>) -> Result<usize, String> 
 // repeaterbook, hearham, geocode}. This shell owns: the RepeaterBook token (OS keychain), the
 // per-user disk cache with TTL (compliance: per-user, on-demand, never bundled/redistributed),
 // per-query fetch throttling, which directories a search reads (RSGB for a UK origin,
-// RepeaterBook for a US one, hearham always; merged into one row per machine) and their
-// fallbacks, and the saved programming projects in radioprog.json beside settings.json.
+// RepeaterBook around a US one with a token, hearham always; merged into one row per machine) and
+// their fallbacks, and the saved programming projects in radioprog.json beside settings.json.
 
 /// Saved programming projects (channel lists) — sidecar file so hours of curation survive webview
 /// storage clears and stay reachable for future direct-programming paths.
@@ -56495,19 +59127,51 @@ fn write_repeater_cache(name: &str, body: &str) {
     }
 }
 
+use propagation::live::repeaterbook::Failure as RbFailure;
+
 /// Last fetch attempt per directory query (unix secs) — the refresh throttle. Keyed by the
 /// query: a RepeaterBook state id ("17"), an RSGB square's cache name ("rsgb_IO83.json").
 static RB_LAST_TRY: std::sync::Mutex<Option<std::collections::HashMap<String, i64>>> =
     std::sync::Mutex::new(None);
 
-fn directory_throttle_ok(query: &str, now: i64) -> bool {
+type DirectoryTries = std::collections::HashMap<String, i64>;
+
+/// [`RB_LAST_TRY`]'s entries for RepeaterBook as a whole, beside its states' own: it is asked for
+/// no state while one of them waits ([`rb_stop`]).
+const RB_LIMITED: &str = "repeaterbook 429";
+const RB_REFUSED: &str = "repeaterbook refused";
+
+fn with_directory_tries<R>(f: impl FnOnce(&mut DirectoryTries) -> R) -> R {
     let mut g = RB_LAST_TRY.lock().unwrap_or_else(|e| e.into_inner());
-    let map = g.get_or_insert_with(std::collections::HashMap::new);
-    let ok = now - map.get(query).copied().unwrap_or(0) >= RB_STATE_THROTTLE_SECS;
+    f(g.get_or_insert_with(DirectoryTries::new))
+}
+
+fn directory_waits(tries: &DirectoryTries, query: &str, now: i64) -> bool {
+    now - tries.get(query).copied().unwrap_or(0) < RB_STATE_THROTTLE_SECS
+}
+
+fn directory_throttle_ok(tries: &mut DirectoryTries, query: &str, now: i64) -> bool {
+    let ok = !directory_waits(tries, query, now);
     if ok {
-        map.insert(query.to_string(), now);
+        tries.insert(query.to_string(), now);
     }
     ok
+}
+
+/// RepeaterBook refused, or does not answer: no state is asked for until the retry throttle has
+/// passed, or the longer wait a 429 named (its API terms: back off at once, honour Retry-After).
+fn rb_stop(tries: &mut DirectoryTries, why: &RbFailure, now: i64) {
+    match why {
+        RbFailure::RateLimited(secs) => tries.insert(
+            RB_LIMITED.into(),
+            now + (secs - RB_STATE_THROTTLE_SECS).max(0),
+        ),
+        _ => tries.insert(RB_REFUSED.into(), now),
+    };
+}
+
+fn rb_waits(tries: &DirectoryTries, now: i64) -> bool {
+    directory_waits(tries, RB_LIMITED, now) || directory_waits(tries, RB_REFUSED, now)
 }
 
 /// One search row: one MACHINE after the merge (propagation::repeaters::merge_nearby), as the
@@ -56559,12 +59223,14 @@ struct RepeaterSearchResult {
     /// A major band this source lists nothing on here, when it lists something —
     /// hearham has real holes in rural country (no 2 m at all around Bozeman MT),
     /// and a channel list missing a whole band reads as complete when it isn't.
-    /// Only set when the list is hearham's alone, where adding a RepeaterBook token is the fix.
+    /// Only set when the list is hearham's alone. Around a place a RepeaterBook token can fill it;
+    /// along a route it cannot, and the panel does not say so there.
     coverage_gap: Option<&'static str>,
     /// States this search PLANNED to read but heard nothing from (2-letter codes), so
     /// a short list can say which directory is absent instead of reading as "there are
-    /// no repeaters near you" (#241). Empty on a complete search and on the hearham
-    /// path, which is one global feed rather than per-state exports.
+    /// no repeaters near you" (#241): all of them when RepeaterBook refused the operator's own
+    /// token or did not answer. Empty on a complete search, and with no token or on a route, when
+    /// RepeaterBook is not asked.
     missing_states: Vec<String>,
     /// A UK origin whose RSGB list could not be read (a failure, or a payload in a shape this
     /// build cannot read: the endpoint is a BETA). The rows are hearham's alone, and the panel
@@ -56573,10 +59239,9 @@ struct RepeaterSearchResult {
     /// Locator squares the radius reaches that RSGB was not asked about (at most nine are, per
     /// search), so the rows there are hearham's alone.
     rsgb_beyond: Vec<String>,
-    /// States a route's corridor crosses that RepeaterBook was not asked about (2-letter codes):
-    /// a route asks about the nine it reaches first, no more than a radius search can. Empty on a
-    /// radius search, and when RepeaterBook answered nothing.
-    rb_beyond: Vec<String>,
+    /// A route with an end in the US: the panel points to RepeaterBook's own route search, since
+    /// a route shows nothing of RepeaterBook here.
+    rb_route_search: bool,
     /// The hearham list could not be read for this search (its fetch failed with no list on this
     /// PC, or it sent something that is not the list) while another directory answered: the rows
     /// are that directory's alone, and the panel says so. With no other directory the search is an
@@ -56596,10 +59261,12 @@ trait RepeaterDirectories {
     fn store(&self, name: &str, body: &str);
     /// May this directory query be fetched now? Asking records the attempt.
     fn may_fetch(&self, query: &str, now: i64) -> bool;
-    /// One state's export through the Nexus proxy (no token on this side).
-    fn repeaterbook_proxy(&self, state_id: &str) -> Result<String, String>;
+    /// Is RepeaterBook left alone for now ([`rb_stop`])? No state is then asked for.
+    fn rb_waits(&self, now: i64) -> bool;
+    /// RepeaterBook refused, or does not answer ([`rb_stop`], from the moment it did).
+    fn rb_stop(&self, why: &RbFailure);
     /// One state's export straight from RepeaterBook, under the operator's own token.
-    fn repeaterbook(&self, token: &str, state_id: &str) -> Result<String, String>;
+    fn repeaterbook(&self, token: &str, state_id: &str) -> Result<String, RbFailure>;
     fn rsgb(&self, square: &str) -> Result<String, String>;
     fn hearham(&self) -> Result<String, String>;
 }
@@ -56610,8 +59277,8 @@ struct LiveDirectories;
 
 impl RepeaterDirectories for LiveDirectories {
     fn token(&self) -> String {
-        // No token to send — none stored, or a keyring locked or not running — searches through
-        // the Nexus proxy, exactly as with none: the search still answers, and nothing is written.
+        // No token to send — none stored, or a keyring locked or not running — searches without
+        // RepeaterBook: the search still answers, and nothing is written.
         repeaterbook_keychain()
             .ok()
             .and_then(|e| stored_secret(&e, "").ok())
@@ -56624,12 +59291,15 @@ impl RepeaterDirectories for LiveDirectories {
         write_repeater_cache(name, body)
     }
     fn may_fetch(&self, query: &str, now: i64) -> bool {
-        directory_throttle_ok(query, now)
+        with_directory_tries(|t| directory_throttle_ok(t, query, now))
     }
-    fn repeaterbook_proxy(&self, state_id: &str) -> Result<String, String> {
-        propagation::live::repeaterbook::fetch_state_proxy(state_id)
+    fn rb_waits(&self, now: i64) -> bool {
+        with_directory_tries(|t| rb_waits(t, now))
     }
-    fn repeaterbook(&self, token: &str, state_id: &str) -> Result<String, String> {
+    fn rb_stop(&self, why: &RbFailure) {
+        with_directory_tries(|t| rb_stop(t, why, now_unix()))
+    }
+    fn repeaterbook(&self, token: &str, state_id: &str) -> Result<String, RbFailure> {
         propagation::live::repeaterbook::fetch_state(token, state_id)
     }
     fn rsgb(&self, square: &str) -> Result<String, String> {
@@ -56662,20 +59332,20 @@ fn search_rows(machines: Vec<propagation::repeaters::Machine>) -> Vec<RepeaterSe
 ///   each cached 7d on this PC behind the per-query retry throttle. Any square that yields
 ///   nothing, or a payload in a shape this build cannot read, drops the RSGB list for this
 ///   search: the rows are hearham's alone and `rsgb_unavailable` says so.
-/// - **RepeaterBook** (US origins): state exports — through the operator's own token when one
-///   is stored, else through the Nexus proxy (rb.hamradiotools.io, the centralized model: the
-///   app token lives server-side only). Cached TTL 7d, per-state throttle, stale cache on
-///   failure/429. Its rows stay on this PC: they reach this panel and nothing else.
+/// - **RepeaterBook** (US origins, around a place, with the operator's own token stored): state
+///   exports under that token; without one nobody is asked. Cached TTL 7d, per-state throttle,
+///   stale cache on failure/429; a refusal or two failures running end the requests, for every
+///   state ([`rb_stop`]).
+///   Its rows stay on this PC: they reach this panel and nothing else.
 /// - **hearham**: every search (one global feed, cached 7d), the floor under the others. Only a
 ///   payload that reads as its list is cached ([`hearham_list`]); when it cannot be read while
 ///   another directory answered, `hearham_unavailable` says so.
 ///
 /// **A route** (`to_lat`/`to_lon` given): the machines within `radius_km` of the line from the
-/// origin to there, in order along it (propagation::repeaters::merge_route). It asks each
-/// directory about what the corridor crosses, in route order and under the same caps and cache
-/// as a radius search: the nine RepeaterBook states it reaches first (no more than a radius search
-/// can plan), each through the same per-state cache and retry throttle below, and the nine RSGB
-/// squares it reaches first; the rest are named in the result.
+/// origin to there, in order along it (propagation::repeaters::merge_route). It asks hearham, and
+/// RSGB about the nine squares the corridor reaches first, through the same cache and retry
+/// throttle as a radius search; the rest are named in the result. It neither asks RepeaterBook nor
+/// reads what is cached of it: RepeaterBook has a route search of its own.
 ///
 /// All network + parsing off the main thread.
 #[tauri::command]
@@ -56716,13 +59386,16 @@ fn search_directories(
         corridor_km: radius,
     });
     let token = dirs.token();
-    let (states, mut rb_beyond) = match &route {
-        Some(r) => {
-            let plan = rpt::plan_route_states(r);
-            (plan.ask, plan.beyond)
-        }
-        None => (rpt::plan_states(origin, radius), Vec::new()),
+    let states = if route.is_none() && !token.is_empty() {
+        rpt::plan_states(origin, radius)
+    } else {
+        Vec::new()
     };
+    let rb_route_search = to.is_some_and(|to| {
+        [origin, to]
+            .iter()
+            .any(|&end| !rpt::plan_states(end, radius).is_empty())
+    });
     let mut lists: Vec<ListStamp> = Vec::new();
     let mut missing_states = Vec::new();
 
@@ -56733,6 +59406,11 @@ fn search_directories(
         // itself complete while a whole state's repeaters are absent (#241).
         let mut fetches: Vec<rpt::StateFetch> = Vec::new();
         let mut last_err = String::new();
+        // No further state is asked for at 2: a refusal is that at once; a request that only
+        // failed counts one, and a state that answers sets it back to 0. So a state's own error
+        // does not cost the others unless the next one asked fails too, and a server that hangs
+        // costs two waits of 30 s, not one per state.
+        let mut failures = if dirs.rb_waits(now) { 2 } else { 0 };
         for st in &states {
             let cache_name = format!("rb_{st}.json");
             let cached = dirs.cached(&cache_name);
@@ -56743,22 +59421,24 @@ fn search_directories(
                 cached
                     .as_ref()
                     .map(|c| (c.body.clone(), c.fetched_utc, false))
-            } else if dirs.may_fetch(st, now) {
-                // A stored personal token goes straight to RepeaterBook; otherwise the
-                // Nexus proxy (which holds the app token server-side + an edge cache).
-                let fetched = if token.is_empty() {
-                    dirs.repeaterbook_proxy(st)
-                } else {
-                    dirs.repeaterbook(&token, st)
-                };
-                match fetched {
+            } else if failures < 2 && dirs.may_fetch(st, now) {
+                match dirs.repeaterbook(&token, st) {
                     Ok(b) => {
                         dirs.store(&cache_name, &b);
+                        failures = 0;
                         Some((b, now, false))
                     }
                     Err(e) => {
-                        last_err = e;
-                        // Failure/429/dormant proxy → serve whatever cache exists, stale.
+                        last_err = e.to_string();
+                        failures += if matches!(e, RbFailure::Other(_)) {
+                            1
+                        } else {
+                            2
+                        };
+                        if failures >= 2 {
+                            dirs.rb_stop(&e);
+                        }
+                        // Failure/429 → serve whatever cache exists, stale.
                         cached
                             .as_ref()
                             .map(|c| (c.body.clone(), c.fetched_utc, true))
@@ -56787,18 +59467,13 @@ fn search_directories(
                 fetched_utc: cov.oldest_utc,
                 stale: cov.stale,
             });
-            missing_states = cov.missing;
             rb_records = cov.records;
-        } else {
-            // No RepeaterBook list at all, so nothing to say about the states it was not
-            // asked about.
-            rb_beyond.clear();
-            if !last_err.is_empty() {
-                // Every state failed with no cache (e.g. the proxy is dormant pre-approval):
-                // hearham carries the search; log the RB reason for the Connections panel.
-                conn_log("RepeaterBook", "info", &last_err);
-            }
+        } else if !last_err.is_empty() {
+            // Every state failed with no cache: hearham carries the search; log the RB reason
+            // for the Connections panel.
+            conn_log("RepeaterBook", "info", &last_err);
         }
+        missing_states = cov.missing;
     }
 
     // RSGB: the UK coordinator's list, one square at a time. A payload that does not read
@@ -56878,8 +59553,11 @@ fn search_directories(
         Some(r) => rpt::merge_route(&layers, r),
         None => rpt::merge_nearby(&layers, origin, radius),
     };
-    // Judged on what's inside the radius, and only for a list that is hearham's alone.
-    let coverage_gap = if lists.iter().all(|l| l.source == RepeaterSource::Hearham) {
+    // Judged on what's inside the radius, and only for a list that is hearham's alone, with no
+    // token stored that could not be used this time.
+    let coverage_gap = if missing_states.is_empty()
+        && lists.iter().all(|l| l.source == RepeaterSource::Hearham)
+    {
         let records: Vec<rpt::RepeaterRecord> = machines.iter().map(|m| m.record.clone()).collect();
         rpt::missing_major_band(&records)
     } else {
@@ -56897,7 +59575,7 @@ fn search_directories(
             plan.beyond
         },
         rsgb_unavailable,
-        rb_beyond,
+        rb_route_search,
         hearham_unavailable,
         rows: search_rows(machines),
     })
@@ -57136,6 +59814,9 @@ mod repeater_search_tests {
     /// Real hearham rows around Manchester, for the UK path.
     const HEARHAM_MANCHESTER: &str =
         include_str!("../../crates/propagation/tests/fixtures/hearham_uk_sample.json");
+    /// Real RSGB listings, for the same.
+    const RSGB_LIST: &str =
+        include_str!("../../crates/propagation/tests/fixtures/rsgb_locator_sample.json");
     const NOW: i64 = 1_800_000_000;
     const DAY: i64 = 24 * 3600;
     const EN52: (f64, f64) = (42.5, -89.0);
@@ -57147,30 +59828,42 @@ mod repeater_search_tests {
     /// What a proxy or a server answers as a success when it is not the list.
     const ERROR_PAGE: &str = "<html><body>502 Bad Gateway</body></html>";
 
+    fn other(why: &str) -> RbFailure {
+        RbFailure::Other(why.into())
+    }
+
     /// One PC's directories: what its cache holds, and what each directory answers.
     struct Fixture {
         token: String,
         cache: RefCell<HashMap<String, (i64, String)>>,
         hearham: Result<String, String>,
-        repeaterbook: Result<String, String>,
-        proxy: Result<String, String>,
+        repeaterbook: Result<String, RbFailure>,
+        /// RepeaterBook's answer to the first state asked, when it is not `repeaterbook`'s.
+        first: RefCell<Option<RbFailure>>,
+        /// The states RepeaterBook never answers for, whatever `repeaterbook` says.
+        down: &'static [&'static str],
         rsgb: Result<String, String>,
         /// Every directory query fetched, in order.
         fetched: RefCell<Vec<String>>,
+        /// The retry throttle, its clock at `now`.
+        tries: RefCell<DirectoryTries>,
+        now: std::cell::Cell<i64>,
     }
 
     impl Fixture {
-        /// No token, an empty cache, and hearham answering `hearham`; RepeaterBook's proxy as this
-        /// build has it (no client key), RSGB not reachable.
+        /// No token, an empty cache, and hearham answering `hearham`; RSGB not reachable.
         fn new(hearham: Result<&str, &str>) -> Self {
             Fixture {
                 token: String::new(),
                 cache: RefCell::new(HashMap::new()),
                 hearham: hearham.map(str::to_string).map_err(str::to_string),
-                repeaterbook: Err("RepeaterBook: not asked in this test".into()),
-                proxy: Err("RepeaterBook: this build has no proxy client key".into()),
+                repeaterbook: Err(other("RepeaterBook: not asked in this test")),
+                first: RefCell::new(None),
+                down: &[],
                 rsgb: Err("RSGB: not reachable in this test".into()),
                 fetched: RefCell::new(Vec::new()),
+                tries: RefCell::new(DirectoryTries::new()),
+                now: std::cell::Cell::new(NOW),
             }
         }
         fn cache(self, name: &str, age_secs: i64, body: &str) -> Self {
@@ -57183,8 +59876,28 @@ mod repeater_search_tests {
             self.cache.borrow().get(name).map(|(_, b)| b.clone())
         }
         fn search(&self, origin: (f64, f64)) -> Result<serde_json::Value, String> {
-            search_directories(self, NOW, origin, MI50, None)
+            self.route(origin, None)
+        }
+        fn route(
+            &self,
+            origin: (f64, f64),
+            to: Option<(f64, f64)>,
+        ) -> Result<serde_json::Value, String> {
+            search_directories(self, self.now.get(), origin, MI50, to)
                 .map(|r| serde_json::to_value(r).expect("the result serializes"))
+        }
+        /// A PC with a stored token, hearham's list, and RepeaterBook answering `rb` each time.
+        fn with_token(rb: Result<String, RbFailure>) -> Self {
+            Fixture {
+                token: "rbuapp_test".into(),
+                repeaterbook: rb,
+                ..Fixture::new(Ok(HEARHAM_EN52))
+            }
+        }
+        /// The requests RepeaterBook has had.
+        fn asked(&self) -> usize {
+            let sent = self.fetched.borrow();
+            sent.iter().filter(|q| q.starts_with("rb ")).count()
         }
     }
 
@@ -57206,17 +59919,25 @@ mod repeater_search_tests {
                 .borrow_mut()
                 .insert(name.into(), (NOW, body.into()));
         }
-        fn may_fetch(&self, _query: &str, _now: i64) -> bool {
-            true
+        fn may_fetch(&self, query: &str, now: i64) -> bool {
+            directory_throttle_ok(&mut self.tries.borrow_mut(), query, now)
         }
-        fn repeaterbook_proxy(&self, state_id: &str) -> Result<String, String> {
-            self.fetched.borrow_mut().push(format!("proxy {state_id}"));
-            self.proxy.clone()
+        fn rb_waits(&self, now: i64) -> bool {
+            rb_waits(&self.tries.borrow(), now)
         }
-        fn repeaterbook(&self, token: &str, state_id: &str) -> Result<String, String> {
+        fn rb_stop(&self, why: &RbFailure) {
+            rb_stop(&mut self.tries.borrow_mut(), why, self.now.get())
+        }
+        fn repeaterbook(&self, token: &str, state_id: &str) -> Result<String, RbFailure> {
             assert_eq!(token, self.token, "the stored token, as stored");
             self.fetched.borrow_mut().push(format!("rb {state_id}"));
-            self.repeaterbook.clone()
+            if self.down.contains(&state_id) {
+                return Err(timed_out());
+            }
+            match self.first.take() {
+                Some(e) => Err(e),
+                None => self.repeaterbook.clone(),
+            }
         }
         fn rsgb(&self, square: &str) -> Result<String, String> {
             self.fetched.borrow_mut().push(format!("rsgb {square}"));
@@ -57255,8 +59976,71 @@ mod repeater_search_tests {
         assert_eq!(lists(&r), [("hearham".to_string(), false)]);
         assert_ne!(r["hearhamUnavailable"], true);
         assert_eq!(pc.stored("hearham.json").as_deref(), Some(HEARHAM_EN52));
-        // The planned states went to the proxy, which this build cannot use; hearham carried it.
-        assert!(pc.fetched.borrow().iter().any(|q| q.starts_with("proxy ")));
+    }
+
+    /// No token: hearham is all a US search asks and shows, on a PC that holds state files from a
+    /// token it had before too.
+    #[test]
+    fn without_a_token_only_hearham_is_asked() {
+        let new = Fixture::new(Ok(HEARHAM_EN52));
+        let had = Fixture::new(Ok(HEARHAM_EN52))
+            .cache("rb_55.json", DAY, RB_EXPORT)
+            .cache("rb_17.json", 8 * DAY, RB_EXPORT);
+        for (what, pc) in [("no state files", new), ("state files", had)] {
+            let r = pc.search(EN52).expect("a search");
+            assert_eq!(*pc.fetched.borrow(), ["hearham"], "{what}");
+            assert_eq!(lists(&r), [("hearham".to_string(), false)], "{what}");
+            assert_eq!(rows(&r), EN52_MACHINES, "{what}");
+        }
+    }
+
+    /// RepeaterBook has a route search of its own: with a token too, a route here asks it for
+    /// nothing and shows nothing of it, whatever state files the PC holds. The result is the one a
+    /// PC without a token gets.
+    #[test]
+    fn a_route_asks_repeaterbook_for_nothing_and_shows_nothing_of_it() {
+        const MADISON: (f64, f64) = (43.07, -89.40);
+        let none = Fixture::new(Ok(HEARHAM_EN52));
+        let without = none.route(EN52, Some(MADISON)).expect("no token");
+        assert!(rows(&without) > 0);
+        for age in [None, Some(DAY), Some(8 * DAY)] {
+            let mut pc = Fixture::with_token(Ok(RB_EXPORT.into()));
+            if let Some(age) = age {
+                pc = pc
+                    .cache("rb_55.json", age, RB_EXPORT)
+                    .cache("rb_17.json", age, RB_EXPORT);
+            }
+            let r = pc.route(EN52, Some(MADISON)).expect("a route");
+            assert_eq!(*pc.fetched.borrow(), ["hearham"], "{age:?}");
+            assert_eq!(r, without, "{age:?}");
+            // CONTROL: around the same place its rows are there.
+            let around = pc.search(EN52).expect("a search");
+            assert_eq!(lists(&around)[0].0, "repeaterbook", "{age:?}");
+            assert_eq!(around["rbRouteSearch"], false);
+        }
+        assert_eq!(without["rbRouteSearch"], true);
+    }
+
+    /// A UK route keeps the coordinator's list beside hearham's, token or not, and says nothing
+    /// of RepeaterBook, which Nexus asks about US states alone.
+    #[test]
+    fn a_uk_route_still_reads_rsgb_and_hearham() {
+        const LEEDS: (f64, f64) = (53.80, -1.55);
+        let mut seen = Vec::new();
+        for token in ["", "rbuapp_test"] {
+            let mut pc = Fixture::new(Ok(HEARHAM_MANCHESTER));
+            pc.token = token.into();
+            pc.rsgb = Ok(RSGB_LIST.into());
+            let r = pc.route(IO83, Some(LEEDS)).expect("a route");
+            assert_eq!(
+                lists(&r),
+                [("rsgb".to_string(), false), ("hearham".to_string(), false)]
+            );
+            assert!(rows(&r) > 0);
+            assert_eq!(r["rbRouteSearch"], false);
+            seen.push((r, pc.fetched.take()));
+        }
+        assert_eq!(seen[0], seen[1]);
     }
 
     /// THE REPORT (2026-10-02): a list on this PC that is not hearham's list, an error page some
@@ -57311,9 +60095,8 @@ mod repeater_search_tests {
         }
     }
 
-    /// The RepeaterBook paths: no token (the proxy, which this build cannot use) and a stored
-    /// token RepeaterBook refuses both fall back to hearham's machines; a token that works merges
-    /// its rows with hearham's, one row per machine.
+    /// No token and a stored token RepeaterBook refuses both leave hearham's machines; a token
+    /// that works merges its rows with hearham's, one row per machine.
     #[test]
     fn every_repeaterbook_path_still_lists_hearhams_machines() {
         let none = Fixture::new(Ok(HEARHAM_EN52));
@@ -57323,10 +60106,7 @@ mod repeater_search_tests {
 
         let mut refused = Fixture::new(Ok(HEARHAM_EN52));
         refused.token = "rbuapp_refused".into();
-        refused.repeaterbook = Err(
-            "RepeaterBook: token rejected — check the token in Settings ▸ Services ▸ Confirmations"
-                .into(),
-        );
+        refused.repeaterbook = Err(RbFailure::Refused("RepeaterBook: token rejected"));
         let r = refused.search(EN52).expect("a refused token");
         assert_eq!(rows(&r), EN52_MACHINES);
         assert_eq!(lists(&r), [("hearham".to_string(), false)]);
@@ -57335,11 +60115,6 @@ mod repeater_search_tests {
             .borrow()
             .iter()
             .any(|q| q.starts_with("rb ")));
-        assert!(!refused
-            .fetched
-            .borrow()
-            .iter()
-            .any(|q| q.starts_with("proxy ")));
 
         let mut works = Fixture::new(Ok(HEARHAM_EN52));
         works.token = "rbuapp_works".into();
@@ -57350,6 +60125,7 @@ mod repeater_search_tests {
             EN52_MACHINES + 4,
             "hearham's 25 and RepeaterBook's own 4"
         );
+        assert_eq!(*works.fetched.borrow(), ["rb 55", "rb 17", "hearham"]);
         assert_eq!(
             lists(&r),
             [
@@ -57358,6 +60134,159 @@ mod repeater_search_tests {
             ]
         );
         assert_ne!(r["hearhamUnavailable"], true);
+    }
+
+    /// The first row of [`HEARHAM_EN52`], alone.
+    const ONE_ON_70CM: &str = r#"[{"id": 535, "callsign": "W9DXN", "latitude": 41.8875, "longitude": -89.4261, "city": "Dixon, IL USA", "group": "IRLP", "internet_node": "4350", "mode": "FM", "encode": "114.80", "decode": "114.80", "frequency": 444800000, "offset": 5000000, "description": "", "power": "unknown", "operational": 1, "restriction": ""}]"#;
+    const BOSTON: (f64, f64) = (42.36, -71.06);
+    /// The states a search around Boston asks for, in its order.
+    const BOSTON_STATES: usize = 4;
+    const TOKEN_REJECTED: RbFailure = RbFailure::Refused("RepeaterBook: token rejected");
+    fn timed_out() -> RbFailure {
+        other("RepeaterBook: request timed out — try again shortly")
+    }
+
+    /// RepeaterBook's API terms: back off at once on a 429, and no retry of a refused token. One
+    /// refusal ends the search's requests, and the next searches send none until the wait is over,
+    /// for the states not asked and for another place too.
+    #[test]
+    fn a_refusal_ends_the_requests_of_this_search_and_the_next() {
+        for why in [RbFailure::RateLimited(0), TOKEN_REJECTED] {
+            let pc = Fixture::with_token(Err(why.clone()));
+            pc.search(BOSTON).expect("a search");
+            assert_eq!(pc.asked(), 1, "{why}: the search goes on asking");
+            pc.now.set(NOW + RB_STATE_THROTTLE_SECS - 1);
+            pc.search(BOSTON).expect("the search again");
+            pc.search(EN52).expect("another place");
+            assert_eq!(pc.asked(), 1, "{why}: a later search asks within the wait");
+            // CONTROL: after the wait it is asked again.
+            pc.now.set(NOW + RB_STATE_THROTTLE_SECS);
+            pc.search(EN52).expect("after the wait");
+            assert_eq!(pc.asked(), 2, "{why}: never asked again");
+        }
+    }
+
+    /// A longer wait named by the 429 is kept to; a shorter one does not shorten the throttle.
+    #[test]
+    fn the_wait_a_429_names_is_kept_to() {
+        for (named, wait) in [(3600, 3600), (60, RB_STATE_THROTTLE_SECS)] {
+            let pc = Fixture::with_token(Err(RbFailure::RateLimited(named)));
+            pc.search(EN52).expect("a search");
+            pc.now.set(NOW + wait - 1);
+            pc.search(BOSTON).expect("within the wait");
+            assert_eq!(pc.asked(), 1, "asked within the {named} s it named");
+            pc.now.set(NOW + wait);
+            pc.search(BOSTON).expect("after the wait");
+            assert_eq!(pc.asked(), 2);
+        }
+    }
+
+    /// One state's passing error costs that state alone. A second is RepeaterBook not answering:
+    /// at 30 s a state, the others would hold the search up for minutes.
+    #[test]
+    fn one_timeout_costs_one_state_and_a_second_ends_the_requests() {
+        let mut pc = Fixture::with_token(Ok(RB_EXPORT.into()));
+        pc.first = RefCell::new(Some(timed_out()));
+        let r = pc.search(BOSTON).expect("a search");
+        assert_eq!(
+            pc.asked(),
+            BOSTON_STATES,
+            "the other states are still asked"
+        );
+        assert_eq!(r["missingStates"].as_array().map(Vec::len), Some(1));
+
+        let pc = Fixture::with_token(Err(timed_out()));
+        pc.search(BOSTON).expect("a search");
+        pc.search(BOSTON).expect("the search again");
+        assert_eq!(pc.asked(), 2);
+    }
+
+    /// A list this PC read before stays on the screen, marked old, when RepeaterBook refuses and
+    /// while it is left alone: the state that was refused and the one not asked for.
+    #[test]
+    fn older_lists_stay_while_repeaterbook_is_left_alone() {
+        for why in [RbFailure::RateLimited(0), TOKEN_REJECTED] {
+            let pc = Fixture::with_token(Err(why.clone()))
+                .cache("rb_55.json", 8 * DAY, RB_EXPORT)
+                .cache("rb_17.json", 8 * DAY, RB_EXPORT);
+            for when in ["refused", "within the wait"] {
+                let r = pc.search(EN52).expect("a search");
+                assert!(rows(&r) > EN52_MACHINES, "{why}, {when}");
+                assert_eq!(lists(&r)[0], ("repeaterbook".into(), true), "{why}, {when}");
+                assert_eq!(r["missingStates"], serde_json::json!([]), "{why}, {when}");
+            }
+            assert_eq!(pc.asked(), 1, "{why}: asked within the wait");
+        }
+    }
+
+    /// Why RepeaterBook refused is one line in the Connections log, in its own words and without
+    /// the token.
+    #[test]
+    fn a_refusal_is_logged_with_its_reason_and_without_the_token() {
+        for why in [RbFailure::RateLimited(0), TOKEN_REJECTED] {
+            CONN_SEEN.with(|s| *s.borrow_mut() = Some(Vec::new()));
+            let pc = Fixture::with_token(Err(why.clone()));
+            pc.search(EN52).expect("a search");
+            pc.search(EN52).expect("within the wait");
+            let log = CONN_SEEN.with(|s| s.take()).expect("kept above");
+            let line = (
+                "RepeaterBook".to_string(),
+                "info".to_string(),
+                why.to_string(),
+            );
+            assert_eq!(log, [line]);
+            assert!(!format!("{log:?}").contains(&pc.token));
+        }
+    }
+
+    /// Two states RepeaterBook always fails for cost those two and not the others: a state
+    /// that answered in between says that it does answer.
+    #[test]
+    fn two_states_always_down_do_not_keep_the_others_away() {
+        let mut pc = Fixture::with_token(Ok(RB_EXPORT.into()));
+        pc.down = &["25", "44"];
+        for i in 0..10 {
+            pc.now.set(NOW + i * 1000);
+            let r = pc.search(BOSTON).expect("a search");
+            assert_eq!(r["missingStates"], serde_json::json!(["MA", "RI"]), "{i}");
+        }
+    }
+
+    /// A search without a token leaves no wait behind: a first token added after it is used at once.
+    #[test]
+    fn a_first_token_does_not_wait() {
+        let mut pc = Fixture::new(Ok(HEARHAM_EN52));
+        pc.search(EN52).expect("a search without a token");
+        pc.token = "rbuapp_test".into();
+        pc.repeaterbook = Ok(RB_EXPORT.into());
+        let r = pc.search(EN52).expect("the same place, with the token");
+        assert!(pc.asked() > 0, "RepeaterBook is not asked");
+        assert_eq!(r["missingStates"], serde_json::json!([]));
+    }
+
+    /// With a token stored and no state read, the panel is told which states are missing, now and
+    /// while RepeaterBook is left alone, and is not told to add the token it has. With no token
+    /// RepeaterBook was never part of the search, and nothing is said.
+    #[test]
+    fn a_search_repeaterbook_refused_whole_names_its_states() {
+        let named = |r: &serde_json::Value| r["missingStates"].as_array().map_or(0, Vec::len);
+        for why in [RbFailure::RateLimited(0), TOKEN_REJECTED, timed_out()] {
+            let mut pc = Fixture::with_token(Err(why.clone()));
+            // One machine, on 70 cm: a list with no 2 m in it.
+            pc.hearham = Ok(ONE_ON_70CM.into());
+            for _ in 0..2 {
+                let r = pc.search(EN52).expect("a search");
+                assert_eq!(r["missingStates"], serde_json::json!(["WI", "IL"]), "{why}");
+                assert_eq!(rows(&r), 1);
+                assert_eq!(r["coverageGap"], serde_json::Value::Null, "{why}");
+            }
+            let r = pc.search(BOSTON).expect("another place");
+            assert_eq!(named(&r), BOSTON_STATES, "{why}");
+        }
+        let none = Fixture::new(Ok(ONE_ON_70CM));
+        let r = none.search(EN52).expect("no token");
+        assert_eq!(named(&r), 0);
+        assert_eq!(r["coverageGap"], "2 m");
     }
 
     /// A UK search asks RSGB first; when its list cannot be read, hearham's machines are listed and
@@ -58013,11 +60942,11 @@ fn broker_bind_backoff(attempts: u32) -> std::time::Duration {
 fn broker_bind_message(port: u16, err: &std::io::Error) -> String {
     if err.kind() == std::io::ErrorKind::AddrInUse {
         format!(
-            "Not sharing this radio: another program is already listening on 127.0.0.1:{port}              — usually your own rigctld, a second copy of Nexus, or another radio's daemon.              Nexus does not need this port to drive the radio, so if that other program is the              one you want, switch off \"Share this radio with other programs\" in Settings ▸              Radio. To go on sharing through Nexus instead, set \"Sharing port\" to a number              nothing else uses. Retrying quietly."
+            "Not sharing this radio: another program is already listening on 127.0.0.1:{port}              — usually your own rigctld, a second copy of Nexus, or another radio's daemon.              Nexus does not need this port to drive the radio, so if that other program is the              one you want, switch off \"Share this radio with other programs\" in Settings ▸              Other programs. To go on sharing through Nexus instead, set \"Sharing port\" to a number              nothing else uses. Retrying quietly."
         )
     } else {
         format!(
-            "Not sharing this radio: 127.0.0.1:{port} was refused — {err}. Set \"Sharing port\"              in Settings ▸ Radio to a port this computer will allow, or switch off \"Share this              radio with other programs\". Retrying quietly."
+            "Not sharing this radio: 127.0.0.1:{port} was refused — {err}. Set \"Sharing port\"              in Settings ▸ Other programs to a port this computer will allow, or switch off \"Share this              radio with other programs\". Retrying quietly."
         )
     }
 }
@@ -58309,11 +61238,14 @@ fn program_key_refusal(e: &Engine, voice_mem: bool) -> String {
     // context hold — the band or radio moved under a client that had permission — which
     // has no accessor of its own and is the only remaining way to get here.
     if !e.settings().cat_broker_ptt {
-        "\"Other programs may key transmit\" is off in Settings ▸ Radio".to_string()
+        "\"Other programs may key transmit\" is off in Settings ▸ Power and safety".to_string()
     } else if !e.tx_enabled() {
         "Enable TX is off in Nexus — arm transmit before an external program can key".to_string()
     } else if !e.tx_allowed() {
-        "transmit is not allowed here (license privileges or band edge on this dial)".to_string()
+        e.other_dial_lock_text().unwrap_or_else(|| {
+            "transmit is not allowed here (license privileges or band edge on this dial)"
+                .to_string()
+        })
     } else if let Some(why) = e.outside_key_passband_refusal() {
         why
     } else if !e.outside_key_allowed() {
@@ -59800,6 +62732,8 @@ fn quit_cleanup(app_handle: &tauri::AppHandle) {
     if QUIT_CLEANUP_RAN.swap(true, Ordering::SeqCst) {
         return;
     }
+    // From here on nothing more starts towards the Open Spotting Network. A flag, and no wait.
+    osn::closing();
     // Each step is timed for the `clean shutdown` line at the end: a slow quit says in the
     // operator's log where the time went. Timing only — the order and the steps are unchanged.
     tempo_core::applog::info("startup", "quit: started");
@@ -59856,6 +62790,12 @@ fn quit_cleanup(app_handle: &tauri::AppHandle) {
         )
     };
     times.logbook = step.elapsed();
+    // The QSO recording the radio loop ended as it stopped, and the periods it was saving: after the
+    // logbook, which cannot be made again.
+    let step = std::time::Instant::now();
+    settle_recordings();
+    settle_last_lines();
+    times.recordings = step.elapsed();
     // The last approval or removal made at the shack for Remote, still on its way to the credential
     // store on the writer's thread: one lost here would leave a removed browser in the record the
     // next launch reads. Over at once with nothing to save, and bounded: a store that does not
@@ -59873,6 +62813,7 @@ fn quit_cleanup(app_handle: &tauri::AppHandle) {
     // a share that is away cannot hold the exit.
     let step = std::time::Instant::now();
     log_copy::at_exit(app_handle.state::<SharedEngine>().inner());
+    log_folder::note_at_quit();
     times.log_copy = step.elapsed();
     // LAST: a clean exit is itself diagnostic — its absence in the file says the process
     // died rather than quit. Bounded wait; a wedged writer can never hold up an exit. The line
@@ -59897,11 +62838,13 @@ struct QuitTimes {
     settings: std::time::Duration,
     logbook: std::time::Duration,
     logbook_steps: LogbookTimes,
+    recordings: std::time::Duration,
     /// The log's automatic copy, when one was due.
     log_copy: std::time::Duration,
 }
 
-/// An Engine lock wait, or a log copy, shorter than this is not worth a word in the quit's line.
+/// An Engine lock wait, a log copy, or the end of the recordings, shorter than this is not worth a
+/// word in the quit's line.
 const QUIT_LOCK_WAIT_WORTH_NAMING: std::time::Duration = std::time::Duration::from_millis(100);
 
 /// The quit's last line: `clean shutdown (quit 1840 ms: radio 1620 ms, …)`.
@@ -59928,6 +62871,11 @@ fn clean_shutdown_line(total: std::time::Duration, t: &QuitTimes) -> String {
     } else {
         String::new()
     };
+    let recordings = if t.recordings >= QUIT_LOCK_WAIT_WORTH_NAMING {
+        format!(", recordings {} ms", ms(t.recordings))
+    } else {
+        String::new()
+    };
     let copy = if t.log_copy >= QUIT_LOCK_WAIT_WORTH_NAMING {
         format!(", log copy {} ms", ms(t.log_copy))
     } else {
@@ -59936,7 +62884,7 @@ fn clean_shutdown_line(total: std::time::Duration, t: &QuitTimes) -> String {
     format!(
         "clean shutdown (quit {} ms: geometry {} ms, radio {} ms, intake {} ms, js8 {} ms, \
          decode logs {} ms{decode_lock}, settings {} ms, logbook {} ms [shared log {} ms{}, \
-         store {} ms{journals}]{copy})",
+         store {} ms{journals}]{recordings}{copy})",
         ms(total),
         ms(t.geometry),
         ms(t.radio),
@@ -59987,6 +62935,7 @@ mod quit_timing_tests {
                 store: Duration::from_millis(170),
                 journals: Some(Duration::from_millis(9)),
             },
+            recordings: Duration::ZERO,
             log_copy: Duration::ZERO,
         }
     }
@@ -60043,10 +62992,12 @@ mod quit_timing_tests {
         let quiet = clean_shutdown_line(Duration::from_millis(3000), &times());
         assert!(!quiet.contains("engine lock"), "{quiet}");
         assert!(!quiet.contains("log copy"), "{quiet}");
+        assert!(!quiet.contains("recordings"), "{quiet}");
+        t.recordings = Duration::from_millis(250);
         t.log_copy = Duration::from_millis(900);
         let copied = clean_shutdown_line(Duration::from_millis(3000), &t);
         assert!(
-            copied.ends_with("store 170 ms], log copy 900 ms)"),
+            copied.ends_with("store 170 ms], recordings 250 ms, log copy 900 ms)"),
             "{copied}"
         );
     }
@@ -60227,6 +63178,10 @@ async fn prepare_update_install(app: tauri::AppHandle) -> Result<(), String> {
         persist_other_journals(&app);
         // …and the last settings change, which the installer's exit would otherwise drop.
         flush_settings();
+        // …and what has been recorded so far: a recording still running reads whole up to here.
+        settle_recordings();
+        // …and what the club took and the CI-V log recorded.
+        settle_last_lines();
         // …and the last approval or removal made for Remote, waited for as a quit waits: last, and
         // no longer.
         let kept = app
@@ -60456,7 +63411,7 @@ fn show_startup_failure(reason: &str) {
 ///
 /// Without this a panic in a release build goes to a stderr that `windows_subsystem =
 /// "windows"` has detached — the process dies leaving no trace whatsoever, since the native
-/// crash handler in `main.rs` only fires on ACCESS VIOLATIONS and a Rust panic is not one.
+/// crash handler in `main.rs` only fires on native faults and a Rust panic is not one.
 /// The payload and location are exactly what turns "it just closed" into a bug report.
 fn install_panic_logger() {
     let previous = std::panic::take_hook();
@@ -60534,6 +63489,23 @@ pub fn run() {
         }
         render_log::set_by(found.as_deref(), mark.as_deref())
     };
+    // On a processor without SSE4.1, WebKitGTK's optimizing script compiler crashes the page and
+    // the window goes white (#783), so it is turned off there. Here for the same reason: the page's
+    // process inherits this environment.
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    let no_sse41 = {
+        let sse41 = std::arch::is_x86_feature_detected!("sse4.1");
+        let found = std::env::var_os(render_log::SCRIPT_COMPILER);
+        let off = render_log::turn_script_compiler_off(sse41, found.as_deref());
+        if off {
+            std::env::set_var(render_log::SCRIPT_COMPILER, "0");
+        }
+        (!sse41).then_some(if off {
+            "0, set by Nexus"
+        } else {
+            "already set"
+        })
+    };
 
     // The AI CW decoder's matmul library probes the CPU cache by running `wmic`, with no
     // CREATE_NO_WINDOW — a command-prompt window on screen the first time CW decodes. It
@@ -60546,7 +63518,7 @@ pub fn run() {
     // ── Diagnostic log ───────────────────────────────────────────────────────────────────
     // Opened before anything else can fail, because the failures worth diagnosing are the
     // EARLY ones: the binary is `windows_subsystem = "windows"`, so a startup death produces
-    // no window, no console and (unless it is an access violation) no file — which is exactly
+    // no window, no console and (unless it is a native fault) no file — which is exactly
     // why the 2026-08 Greek-Windows "it will not launch" report arrived with nothing
     // attachable. The milestones below are deliberately coarse: a truncated log whose last
     // line is "settings loaded" says which step never finished, and that alone would have
@@ -60577,6 +63549,12 @@ pub fn run() {
                 ),
             ),
         );
+        #[cfg(target_arch = "x86_64")]
+        if let Some(value) = no_sse41 {
+            let var = render_log::SCRIPT_COMPILER;
+            let line = format!("processor without SSE4.1; {var} {value}");
+            tempo_core::applog::info("startup", &line);
+        }
     }
     install_panic_logger();
     // The OpenMP runtime the FT8 decoder's threads run on (libtempo links it statically): checked
@@ -60677,6 +63655,18 @@ pub fn run() {
     // One radio, one window: every window's claims live in the BASE profile's folder, so any
     // window sees any other's (`tempo_app::radio_claim`). Before anything can claim or switch.
     tempo_app::radio_claim::init(config_dir_for(None).join("radio-claims"));
+
+    // ⛔ The folder the log is kept in is gone, or the log in it: ask before anything is made or
+    // opened there, or anywhere else (`log_folder`). Past the profile lock, so a second click
+    // brings this question forward instead of asking twice.
+    if let Some(question) = log_folder::ask() {
+        // A rigctld/rotctld a crash left running keeps the radio's port, and may hold its PTT, for
+        // as long as nobody answers: the sweep a start makes, by the same rule, made here first.
+        #[cfg(feature = "radio")]
+        tempo_audio::rigctld_proc::init_orphan_ledger(config_dir_for(None).join("daemon-pids"));
+        log_folder::run(question);
+        return;
+    }
 
     // First launch of a radio profile: seed its per-instance settings from the default (shared)
     // profile so the new window inherits the radios list + all prefs — otherwise it would boot on
@@ -61190,7 +64180,7 @@ pub fn run() {
     let fd_board_state: SharedFdBoardState = Arc::new(Mutex::new(FdBoardState::default()));
     let prop_cache: PropCache = Arc::new(Mutex::new(None));
     let aurora_cache: AuroraCache = Arc::new(Mutex::new(None));
-    let kc2g_cache: Kc2gCache = Arc::new(Mutex::new(None));
+    let kc2g_cache = Kc2gCache::default();
     let kp_forecast_cache: KpForecastCache = Arc::new(Mutex::new(None));
     let proton_cache: ProtonCache = Arc::new(Mutex::new(None));
     let scales_cache: ScalesCache = Arc::new(Mutex::new(None));
@@ -61395,9 +64385,11 @@ fn radio_config_now(
 }
 
 /// Start the radio loop on its own thread: at the launch, or when the radio picker's "use one radio"
-/// releases it ([`PICKER_HELD_RADIO`]).
+/// releases it ([`PICKER_HELD_RADIO`]). From here on a keyed radio is unkeyed first if the process
+/// exits or crashes ([`tempo_audio::dying`] says what that leaves out).
 #[cfg(feature = "radio")]
 fn start_radio_loop((radio_engine, radio_cfg): (SharedEngine, tempo_audio::service::RadioConfig)) {
+    tempo_audio::dying::install();
     std::thread::spawn(move || {
         // The radio loop is the heartbeat — if it dies (error OR panic), TX/RX
         // is silently dead. Surface it loudly in the UI (the audio_error lane
@@ -61592,6 +64584,7 @@ fn start_on_the_logbook(
         // A log that cannot be kept at all stops the launch here, before anything starts.
         let adopted = adopt_logbook(&mut eng, &logbook_path(), logbook_store);
         adopted?;
+        log_folder::hear_of_writes(&eng);
         // Club-sync position identity: generated once (8 hex), persisted, and
         // never edited — QSO ids are (posid, seq), so a changed id would
         // re-push every contact as new.
@@ -61660,7 +64653,8 @@ fn start_on_the_logbook(
         }
         if persisted_source == SourceKind::Companion {
             if let Err(e) = eng.set_source(SourceKind::Companion) {
-                eprintln!("tempo: could not restore Companion source ({e}); using native");
+                // The screen says so (`RadioStatus::companion_not_opened`).
+                tempo_core::applog::warn("decode", &format!("{e}; Nexus decodes by itself"));
             }
         }
     }
@@ -61723,6 +64717,8 @@ fn start_on_the_logbook(
             // Nothing to do with QRZ: this thread's tick is where a window learns that another one
             // on its data folder turned the log's automatic copy on.
             log_copy::look_out(&sync_engine);
+            // And where a contact logged by a window still open on the log's old folder comes in.
+            log_folder::look_out(&sync_engine);
             // On a Client of a shared station log the sync is Home's: its confirmations reach
             // this computer on Home's feed.
             let (on, hours, last) = {
@@ -61825,7 +64821,12 @@ fn start_on_the_logbook(
             // long as the outage lasted. Only a hard `Err` (no TQSL installed, unwritable
             // temp file) leaves it alone, and that case cannot loop because it never got
             // as far as a process.
-            match lotw_upload_batch(&auto_engine, LotwPick::Unsent, false) {
+            match lotw_upload_batch(
+                &auto_engine,
+                LotwPick::Unsent,
+                LotwNoCallSay::LeaveOut,
+                false,
+            ) {
                 Ok(r) => {
                     {
                         // The NARROW mutation — never `apply_settings` for one field
@@ -62118,7 +65119,7 @@ fn start_on_the_logbook(
                 conn_log(
                     "ClubLog",
                     "error",
-                    "auto-upload paused — no ClubLog credentials stored (set them in Settings ▸ Confirmations)",
+                    "auto-upload paused — no ClubLog credentials stored (set them in Settings ▸ Uploads and lookups ▸ Confirmations)",
                 );
             }
             if creds_ready == Some(true) {
@@ -62461,11 +65462,15 @@ fn start_on_the_logbook(
                     };
                     if let Some((port, contest)) = want_host.filter(|(p, _)| may_try(*p)) {
                         // Journal + club log first, so the first join sees state.
-                        let started = {
-                            let mut e = engine_lock(&mgr_engine);
-                            let name = e.settings().fd_event_name.clone();
-                            e.fd_host_start(fd_event_journal_path(&name, &contest))
-                        };
+                        let name = engine_lock(&mgr_engine).settings().fd_event_name.clone();
+                        let started = tempo_app::fdbridge::start_hosting(
+                            &mgr_engine,
+                            fd_event_journal_path(&name, &contest),
+                        );
+                        // Settings changed while the journal was read: host what they say now.
+                        if matches!(started, Ok(false)) {
+                            continue;
+                        }
                         // A club the engine will not host is not a port problem: it says
                         // its own reason, and nothing about the port.
                         let bound = started
@@ -62475,13 +65480,13 @@ fn start_on_the_logbook(
                                     format!("couldn't host the club event: {e}."),
                                 )
                             })
-                            .and_then(|()| {
+                            .and_then(|_| {
                                 std::net::TcpListener::bind(("0.0.0.0", port)).map_err(|e| {
                                     (
                                         tempo_app::fdevent::HostFailure::of_bind(&e),
                                         format!(
                                             "couldn't host on port {port}: {e} — change the \
-                                             Host port in Settings ▸ Contesting or stop the \
+                                             Host port in Settings ▸ Contests or stop the \
                                              program using it."
                                         ),
                                     )
@@ -62670,7 +65675,7 @@ fn start_on_the_logbook(
                             Err(e) => {
                                 let msg = format!(
                                     "couldn't serve the scoreboard on port {port}: {e} — \
-                                     change the Board port in Settings ▸ Contesting or stop \
+                                     change the Board port in Settings ▸ Contests or stop \
                                      the program using it. Retrying quietly."
                                 );
                                 {
@@ -62775,7 +65780,7 @@ fn start_on_the_logbook(
                             Err(e) => {
                                 let msg = format!(
                                     "couldn't serve Connect on port {port}: {e} — change the \
-                                     port in Settings ▸ Appearance or stop the program using \
+                                     port in Settings ▸ Remote or stop the program using \
                                      it. Retrying quietly."
                                 );
                                 {
@@ -62843,6 +65848,7 @@ fn finish_launch(handle: tauri::AppHandle, d: BuildDeps, rest: LaunchRest) {
             "converting log.adi into the logbook database; the splash says so",
         );
     }
+    log_folder::log_opens();
     let logbook_store = open_logbook_store(&log, network, &mut |p| {
         if let Some(notes) = &notes {
             let _ = notes.send(SplashNote::Converting {
@@ -62872,6 +65878,7 @@ fn finish_launch(handle: tauri::AppHandle, d: BuildDeps, rest: LaunchRest) {
     }
     LAUNCH_ATTACHED.store(true, std::sync::atomic::Ordering::SeqCst);
     tempo_core::applog::info("startup", "logbook attached; starting what waits on it");
+    log_folder::log_open(&d.engine);
     handle.manage(remote_service_for(
         &d,
         handle.state::<remote_monitor::Publisher>().inner().clone(),
@@ -63229,6 +66236,8 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         osn::osn_delete_unsent_heard,
         osn::osn_antenna_kind,
         osn::osn_station_preview,
+        osn_card::osn_card_state,
+        osn_card::osn_card_ask,
         osn_figures::osn_figures_state,
         osn_figures::osn_bands,
         osn_figures::osn_dxcc,
@@ -63275,6 +66284,14 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         mail::winlink_folder_list,
         mail::winlink_folder_message,
         mail::winlink_compose,
+        mail::winlink_contacts,
+        mail::winlink_contact_save,
+        mail::winlink_contact_remove,
+        mail::winlink_group_save,
+        mail::winlink_group_remove,
+        mail::winlink_draft,
+        mail::winlink_draft_save,
+        mail::winlink_draft_remove,
         mail::winlink_attachments,
         mail::winlink_attachment_save,
         mail::winlink_attachment_replace,
@@ -63348,6 +66365,10 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         get_serial_ports_detailed,
         get_audio_devices,
         detect_rigs,
+        plug_message::new_usb_devices,
+        plug_message::answer_usb_devices,
+        plug_message::quiet_usb_devices,
+        plug_message::ask_again_about_usb_device,
         probe_cat_ports,
         point_rotator,
         point_rotator_elevation,
@@ -63542,6 +66563,7 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         set_sideband_override,
         set_filter_width,
         set_if_shift,
+        set_notch_pos,
         set_contour,
         set_contour_freq,
         set_contour_level,
@@ -63568,6 +66590,9 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         stop_qso_recording,
         set_tx_enabled,
         set_tx_level,
+        set_eme_ftol,
+        set_eme_submode,
+        set_jt65_sync,
         set_msk144_ftol,
         set_msk144_period,
         set_rx_gain,
@@ -63670,6 +66695,7 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         call_station,
         open_panel_window,
         close_panel_window,
+        ask_before_close::window_unsaved,
         dock_bandmap_window,
         window_state::get_window_behind,
         window_state::set_window_behind,
@@ -63696,6 +66722,8 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         js8_sounds::pick_js8_sound_file,
         js8_sounds::play_js8_sound,
         js8_sounds::ui_sounds_refused,
+        js8_sounds::alert_sound_samples,
+        speech::alert_speech_samples,
         set_area,
         qso_resend,
         clear_dx_call,
@@ -63917,6 +66945,8 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
     // A test build's road switch brings its one command; a shipped build has none of it.
     #[cfg(feature = "bench-road-switch")]
     let commands = bench_road_switch::with_its_command(commands);
+    // What moves or stops the rotator gets its moment here, where the presses still are in order.
+    let commands = rotor_press::numbered(commands);
     // ⛔ Around the whole list: while a stream watches, no credential command runs.
     stream_credentials::guarded(commands)
 }
@@ -63927,13 +66957,87 @@ fn context() -> tauri::Context<tauri::Wry> {
     tauri::generate_context!()
 }
 
+/// How many app handles [`hold_window_count`] holds.
+const WINDOW_HANDLES_HELD: usize = 1_000_000;
+
+/// ⛔ WORKAROUND for a fault in tauri-runtime-wry before 2.13.0. On Windows and Linux every app,
+/// window and webview handle shares ONE plain count of tao's (an `Rc`), yet handles are copied and
+/// dropped on many threads: on a worker thread by each command from a Remote computer, and as each
+/// async command ends. Two at once can lose a count; at zero the event loop's state is freed in use
+/// and Nexus dies, after minutes with a Remote computer connected, the radio perhaps keyed.
+///
+/// So this many handles are held for good, and the lost counts never reach zero. A handle here is
+/// only counts, so nothing is allocated. On macOS the handles hold no such count.
+///
+/// tauri-runtime-wry 2.13.0 keeps the count on the main thread: take this out with it, as
+/// `the_held_handles_go_when_the_library_is_repaired` will say.
+pub(crate) fn hold_window_count<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    if cfg!(target_os = "macos") {
+        return;
+    }
+    for _ in 0..WINDOW_HANDLES_HELD {
+        std::mem::forget(app.clone());
+    }
+}
+
+#[cfg(test)]
+mod window_count_tests {
+    /// Both apps that run commands on worker threads, the station's and client mode's, hold the
+    /// handles first thing in their setup, before a thread of theirs has a handle to copy.
+    /// Source-scanned: the tests' own runtime has no such count to lose.
+    #[test]
+    fn both_apps_hold_the_window_count_from_the_start() {
+        for (app, src, sig) in [
+            ("station", include_str!("lib.rs"), "\nfn build_app("),
+            (
+                "client mode",
+                include_str!("client_mode.rs"),
+                "\npub(crate) fn run(",
+            ),
+        ] {
+            let build = &src[src.find(sig).expect(sig)..];
+            let setup = ".setup(move |app| {";
+            let hook = &build[build.find(setup).expect(setup) + setup.len()..];
+            let first = hook
+                .lines()
+                .map(str::trim)
+                .find(|l| !l.is_empty() && !l.starts_with("//") && !l.starts_with("use "));
+            assert!(
+                first.is_some_and(|l| l.ends_with("hold_window_count(app.handle());")),
+                "{app}: the setup starts with {first:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_held_handles_go_when_the_library_is_repaired() {
+        let lock = include_str!("../Cargo.lock").replace('\r', "");
+        let name = "name = \"tauri-runtime-wry\"\nversion = \"";
+        let locked: Vec<&str> = lock
+            .split(name)
+            .skip(1)
+            .filter_map(|rest| rest.split('"').next())
+            .collect();
+        assert!(!locked.is_empty(), "tauri-runtime-wry is in Cargo.lock");
+        for version in locked {
+            let mut parts = version.split('.').map(|n| n.parse::<u32>().unwrap_or(0));
+            let minor = (parts.next().unwrap_or(0), parts.next().unwrap_or(0));
+            assert!(
+                minor < (2, 13),
+                "tauri-runtime-wry {version} no longer loses counts of its window handles (repaired \
+                 in 2.13.0): take out `hold_window_count`, its two calls and these tests"
+            );
+        }
+    }
+}
+
 /// One attempt at building the Tauri application.
 ///
 /// Split out of [`run`] for exactly one reason: it has to be callable TWICE. `build()` used to
 /// end in `.expect(...)`, one of only two panic sites in `run`, and under
 /// `windows_subsystem = "windows"` a panic there produces nothing at all — no window, no
 /// dialog, no console, no crash file, because the native handler in `main.rs` only fires on
-/// access violations. That is the shape of the 2026-08 Greek-Windows report: the app simply
+/// native faults. That is the shape of the 2026-08 Greek-Windows report: the app simply
 /// does not start, and there is nothing to send.
 ///
 /// Everything the chain MOVES arrives in [`BuildDeps`], which clones, so the caller can hand a
@@ -63975,6 +67079,7 @@ fn build_app(d: BuildDeps) -> tauri::Result<tauri::App> {
         .manage(d.fd_board)
         .manage(d.connect_web)
         .manage(remote_window::LanOrigin::default())
+        .manage(ask_before_close::Unsaved::default())
         .manage(SharedOpeningTracker::default())
         .manage(SharedWxHistory::default())
         .manage(SolarIndicesCache::default())
@@ -64002,6 +67107,7 @@ fn build_app(d: BuildDeps) -> tauri::Result<tauri::App> {
             // (`finish_launch`), which swaps the splash for the main window once the logbook is
             // attached.
             use tauri::Manager;
+            hold_window_count(app.handle());
             // Capture the bundled-resource dir FIRST: it is the only handle-derived path
             // the TLE seed loader can use, and the first satellite/Now-Bar poll may arrive
             // the moment setup returns. See RESOURCE_DIR / `tle_seed_path`.
@@ -64042,6 +67148,18 @@ fn build_app(d: BuildDeps) -> tauri::Result<tauri::App> {
             }));
             // The IOTA list tells the windows when a background download changes it.
             iota_list::set_app(app.handle().clone());
+            // A radio plugged in from now on: the windows are told.
+            #[cfg(feature = "radio")]
+            plug_message::watch(app.handle().clone());
+            {
+                use tauri::Emitter;
+                let windows = app.handle().clone();
+                alert::set_teller(move |raised| {
+                    let _ = windows.emit(alert::EVENT, raised);
+                });
+                #[cfg(feature = "radio")]
+                alert::tell_late_rotator_stops();
+            }
             // The contest rules check: on a thread of its own, after startup, then daily; never
             // while switched off (`fd_rules_feed`).
             fd_rules_spawn_checker(
@@ -64133,6 +67251,7 @@ fn build_app(d: BuildDeps) -> tauri::Result<tauri::App> {
                     // The pop-outs open now are the ones to reopen at the next start: taken
                     // BEFORE the closes below, which are the quit's, not the operator's.
                     window_state::note_quit(app);
+                    ask_before_close::let_all_go(app);
                     for (label, w) in app.webview_windows() {
                         if label != "main" {
                             capture_bandmap_window(&w);
@@ -65544,6 +68663,437 @@ mod tests {
         }
     }
 
+    /// A US call that names its call area and state (`W1AW/5AR`) is in that state for every reader:
+    /// the State column, the WAS need, the contact logged and the fill job. Never its licence's,
+    /// which is where the club's station is, nor a grid's.
+    #[test]
+    fn a_us_call_that_names_its_state_is_in_that_state_not_its_licences() {
+        use propagation::StateSource::License;
+        let licence = |_: &str| Some("CT");
+        for (call, state, country) in [
+            ("W1AW/5AR", "AR", "United States"),
+            ("W1AW/2NJ", "NJ", "United States"),
+            ("W1AW/8OH", "OH", "United States"),
+            ("W1AW/4GA", "GA", "United States"),
+            ("<W1AW/5AR>", "AR", "United States"),
+            ("w1aw/5ar", "AR", "United States"),
+            ("W1AW/3DC", "DC", "United States"),
+            ("W1AW/7AK", "AK", "Alaska"),
+            ("W1AW/6HI", "HI", "Hawaii"),
+        ] {
+            assert_eq!(
+                super::us_state_hint_from(call, Some("FN31"), licence),
+                Some((state.to_string(), License)),
+                "{call}"
+            );
+            assert_eq!(
+                super::subdivision_hint(call, None).as_deref(),
+                Some(state),
+                "{call}"
+            );
+            assert!(super::subdivision_applies(call), "{call}");
+            assert_eq!(super::country_of(call).as_deref(), Some(country), "{call}");
+        }
+        // CONTROL: without a state in the call the licence answers as before, and a foreign call
+        // with the same suffix has none.
+        for call in ["W1AW", "W1AW/5", "W1AW/P"] {
+            assert_eq!(
+                super::us_state_hint_from(call, None, licence),
+                Some(("CT".to_string(), License)),
+                "{call}"
+            );
+        }
+        assert_eq!(super::us_state_hint_from("G3ABC/5AR", None, licence), None);
+    }
+
+    /// A callbook lookup of such a call falls back to the club's own record, which says where the
+    /// club is: none of that place reaches the log form or the engine, and the state is the call's.
+    /// A record of the very call, in that state, is taken whole.
+    #[test]
+    fn a_callbook_answer_never_places_a_call_that_names_its_state() {
+        let club = |call: &str, state: &str| -> tempo_app::dto::QrzLookupDto {
+            serde_json::from_value(serde_json::json!({
+                "call": call, "name": "Maxim Memorial Station", "nickname": null,
+                "qth": "Newington", "grid": "FN31pr", "state": state,
+                "country": "United States", "dxcc": 291,
+                "cqZone": 5, "ituZone": 8, "image": null, "lat": 41.7, "lon": -72.7,
+                "county": "Hartford", "utcOffset": -5.0
+            }))
+            .expect("a callbook answer")
+        };
+        for (asked, state) in [("W1AW/5AR", "AR"), ("w1aw/5ar", "AR"), ("W1AW/1CT", "CT")] {
+            let dto = super::placed_by_its_call(asked, club("W1AW", "CT"));
+            assert_eq!(dto.state.as_deref(), Some(state), "{asked}");
+            assert_eq!(
+                (&dto.qth, &dto.grid, &dto.county, dto.lat, dto.lon),
+                (&None, &None, &None, None, None),
+                "{asked}"
+            );
+            assert_eq!(
+                (dto.cq_zone, dto.itu_zone, dto.utc_offset),
+                (None, None, None)
+            );
+            assert_eq!(dto.name.as_deref(), Some("Maxim Memorial Station"));
+            assert_eq!(dto.country.as_deref(), Some("United States"));
+        }
+        let hawaii = super::placed_by_its_call("W1AW/6HI", club("W1AW", "CT"));
+        assert_eq!(
+            (hawaii.country.as_deref(), hawaii.dxcc),
+            (Some("Hawaii"), Some(110))
+        );
+        // A record of the very call that says another state is the club's address all the same.
+        let own = super::placed_by_its_call("W1AW/5AR", club("W1AW/5AR", "CT"));
+        assert_eq!((own.state.as_deref(), own.grid), (Some("AR"), None));
+        // Taken whole: the very call in its own state, and every call that names none.
+        for (asked, answered, state) in [
+            ("W1AW/5AR", "W1AW/5AR", "AR"),
+            ("W1AW/5", "W1AW", "CT"),
+            ("W1AW", "W1AW", "CT"),
+        ] {
+            let whole = club(answered, state);
+            assert_eq!(
+                super::placed_by_its_call(asked, whole.clone()),
+                whole,
+                "{asked}"
+            );
+        }
+    }
+
+    /// The home station's own record, as a callbook answers a stroked call with it.
+    fn home_record() -> tempo_app::dto::QrzLookupDto {
+        serde_json::from_value(serde_json::json!({
+            "call": "W1AW", "name": "Maxim Memorial Station", "nickname": null,
+            "qth": "Newington", "grid": "FN31pr", "state": "CT",
+            "country": "United States", "dxcc": 291,
+            "cqZone": 5, "ituZone": 8, "image": null, "lat": 41.7, "lon": -72.7,
+            "county": "Hartford", "utcOffset": -5.0, "email": "club@example.org"
+        }))
+        .expect("a callbook answer")
+    }
+
+    /// Calls that say the station is not at home: the country, DXCC number and state they give.
+    type SignedAway = (
+        &'static str,
+        Option<&'static str>,
+        Option<u32>,
+        Option<&'static str>,
+    );
+    const SIGNED_AWAY: [SignedAway; 15] = [
+        ("W1AW/5AR", Some("United States"), Some(291), Some("AR")),
+        ("W1AW/KL7", Some("Alaska"), Some(6), Some("AK")),
+        ("w1aw/kl7", Some("Alaska"), Some(6), Some("AK")),
+        ("KL7/W1AW", Some("Alaska"), Some(6), Some("AK")),
+        ("KH6/W1AW", Some("Hawaii"), Some(110), Some("HI")),
+        ("KH6/W1AW/P", Some("Hawaii"), Some(110), Some("HI")),
+        ("<KH6/W1AW>", Some("Hawaii"), Some(110), Some("HI")),
+        ("W1AW/VE3", Some("Canada"), Some(1), Some("ON")),
+        ("KP4/W1AW", Some("Puerto Rico"), Some(202), None),
+        ("F/W1AW", Some("France"), Some(227), None),
+        ("IT9/W1AW", Some("Sicily"), Some(248), None),
+        ("W1AW/W4", Some("United States"), Some(291), None),
+        ("W4/W1AW", Some("United States"), Some(291), None),
+        ("W1AW/MM", None, None, None),
+        ("W1AW/AM", None, None, None),
+    ];
+
+    /// A lookup of a call signed somewhere else, by every road that asks one: the log forms, the
+    /// callsign and contact cards and the refresh ([`super::callbook_lookup`], which answers them
+    /// all), and what that hands the engine for the contact logged and the rotator. The place is
+    /// the call's; the name and the address to write to stay.
+    #[test]
+    fn a_lookup_never_places_a_call_signed_elsewhere_at_home() {
+        let cache = fresh_cache();
+        let engine: super::SharedEngine = std::sync::Arc::new(std::sync::Mutex::new(
+            tempo_app::engine::Engine::new("K2DEF", "FN31", 0),
+        ));
+        let (qrz, hamqth) = (
+            super::SharedQrzSession::default(),
+            super::SharedHamQthSession::default(),
+        );
+        let lookup = |call: &str| {
+            cache.put(call, &home_record(), super::now_unix());
+            tauri::async_runtime::block_on(super::callbook_lookup(
+                call, false, &engine, &qrz, &hamqth, &cache,
+            ))
+            .expect("the kept answer")
+        };
+        let mut wrong = Vec::new();
+        for (call, country, dxcc, state) in SIGNED_AWAY {
+            let away = tempo_app::dto::QrzLookupDto {
+                country: country.map(str::to_string),
+                dxcc,
+                state: state.map(str::to_string),
+                qth: None,
+                grid: None,
+                county: None,
+                cq_zone: None,
+                itu_zone: None,
+                lat: None,
+                lon: None,
+                utc_offset: None,
+                ..home_record()
+            };
+            let got = lookup(call);
+            if got != away {
+                wrong.push(format!("{call}: {got:?}"));
+            }
+            if engine_lock(&engine).station_grids(call).callbook.is_some() {
+                wrong.push(format!("{call}: the rotator is told the home's place"));
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+        // CONTROL: at home as far as the call says. How it operates, a bare call area, a licence
+        // class, its own country, or an ending that is no prefix.
+        for call in [
+            "W1AW",
+            "W1AW/P",
+            "W1AW/M",
+            "W1AW/QRP",
+            "W1AW/4",
+            "W1AW/R",
+            "W1AW/AE",
+            "W1AW/K",
+            "W1AW/100",
+            "W1AW/IOTA",
+            "W1AW/JUBILEE",
+        ] {
+            assert_eq!(lookup(call), home_record(), "{call}");
+            assert!(engine_lock(&engine).station_grids(call).callbook.is_some());
+        }
+    }
+
+    /// A prefix the country file holds only by its first letters (`IN3` under Italy's `I`, `KC4`
+    /// under the United States' `K`, `VK9N` under Norfolk Island's `VK9`) says "not at home" as a
+    /// listed one does: the contact logged from the form is in the prefix's country, with nothing
+    /// of the home.
+    #[test]
+    fn a_prefix_the_country_file_does_not_list_whole_never_logs_the_homes_place() {
+        let germany = ("DL1ABC", "Germany", 230, "JO62aa");
+        let austria = ("OE1ABC", "Austria", 206, "JN88aa");
+        let finland = ("OH2ABC", "Finland", 224, "KP20aa");
+        let mut wrong = Vec::new();
+        for (call, home, country) in [
+            ("IN3/DL1ABC", germany, "Italy"),
+            ("IV3/OE1ABC", austria, "Italy"),
+            ("DL1ABC/IK2", germany, "Italy"),
+            ("I/DL1ABC", germany, "Italy"),
+            ("I3/DL1ABC", germany, "Italy"),
+            ("VK9N/DL1ABC", germany, "Norfolk Island"),
+            ("VK9X/DL1ABC", germany, "Christmas Island"),
+            ("KC4/DL1ABC", germany, "United States"),
+            ("DL1ABC/KD4", germany, "United States"),
+            ("W4/DL1ABC", germany, "United States"),
+            ("RA3/DL1ABC", germany, "European Russia"),
+            ("UA1/OH2ABC", finland, "European Russia"),
+        ] {
+            let (base, home_country, dxcc, grid) = home;
+            let dto = super::placed_by_its_call(
+                call,
+                tempo_app::dto::QrzLookupDto {
+                    call: base.into(),
+                    country: Some(home_country.into()),
+                    dxcc: Some(dxcc),
+                    state: None,
+                    grid: Some(grid.into()),
+                    qth: Some("Hometown".into()),
+                    county: None,
+                    ..home_record()
+                },
+            );
+            let mut e = tempo_app::engine::Engine::new("K2DEF", "FN31", 0);
+            super::wire_country_resolvers(&mut e);
+            let mut rec = tempo_core::logbook::parse_adif(&format!(
+                "<EOH><CALL:{}>{call}<QSO_DATE:8>20261220<TIME_ON:6>120000<BAND:3>20m\
+                 <MODE:3>SSB<EOR>",
+                call.len()
+            ))
+            .remove(0);
+            rec.country = dto.country.clone();
+            rec.grid = dto.grid.clone();
+            rec.qth = dto.qth.clone();
+            e.log_form_qso(rec, tempo_app::engine::StateSource::Callbook, Vec::new());
+            let r = &e.stored_log()[0];
+            if (r.country.as_deref(), &r.grid, &r.qth) != (Some(country), &None, &None) {
+                wrong.push(format!("{call}: {:?} {:?} {:?}", r.country, r.grid, r.qth));
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    /// A record that says the station IS where the call says is taken whole: the very call's own,
+    /// or a home that is there already. One that contradicts the call is not.
+    #[test]
+    fn a_record_in_the_place_the_call_names_is_taken_whole() {
+        let at = |call: &str, country: &str, dxcc: Option<u32>, state: Option<&str>| {
+            tempo_app::dto::QrzLookupDto {
+                call: call.into(),
+                country: Some(country.into()),
+                dxcc,
+                state: state.map(str::to_string),
+                ..home_record()
+            }
+        };
+        for (asked, record) in [
+            ("KH6/W1AW", at("KH6/W1AW", "Hawaii", Some(110), Some("HI"))),
+            ("KH6/W1AW", at("W1AW", "United States", None, Some("HI"))),
+            (
+                "KH6/W1AW",
+                at("W1AW", "United States", Some(291), Some("HI")),
+            ),
+            ("EA8/G3ABC", at("G3ABC", "Canary Islands", Some(29), None)),
+            (
+                "W1AW/W4",
+                at("W1AW/W4", "United States", Some(291), Some("GA")),
+            ),
+        ] {
+            assert_eq!(super::placed_by_its_call(asked, record.clone()), record);
+        }
+        // The very call's own entry that names the country and leaves the state blank keeps its
+        // place, and the call names the state.
+        for (asked, country, dxcc, blank, state) in [
+            ("W1AW/VE3", "Canada", 1, None, "ON"),
+            ("KH6/W1AW", "Hawaii", 110, Some(" "), "HI"),
+            ("W1AW/5AR", "United States", 291, None, "AR"),
+        ] {
+            let dto = super::placed_by_its_call(asked, at(asked, country, Some(dxcc), blank));
+            assert_eq!(dto, at(asked, country, Some(dxcc), Some(state)));
+        }
+        for (asked, record) in [
+            // The very call's record, with the licensee's address in it.
+            (
+                "KH6/W1AW",
+                at("KH6/W1AW", "United States", Some(110), Some("CT")),
+            ),
+            ("EA8/G3ABC", at("EA8/G3ABC", "England", Some(29), None)),
+            // A blank state is no word for the home's own entry, nor for a wrong country's.
+            ("W1AW/VE3", at("W1AW", "United States", Some(291), None)),
+            ("W1AW/VE3", at("W1AW/VE3", "United States", Some(291), None)),
+            // A home in the same country, or in Hawaii under its United States address.
+            ("VE3ABC/VE7", at("VE3ABC", "Canada", Some(1), Some("ON"))),
+            ("KH6ABC/W4", at("KH6ABC", "United States", None, Some("HI"))),
+            // Italy's own number covers Sicily.
+            ("IT9/I1ABC", at("I1ABC", "Italy", Some(248), None)),
+        ] {
+            let dto = super::placed_by_its_call(asked, record);
+            assert_eq!((&dto.grid, &dto.qth, &dto.county), (&None, &None, &None));
+            assert_eq!(dto.country, super::country_of(asked), "{asked}");
+            assert_eq!(dto.name.as_deref(), Some("Maxim Memorial Station"));
+        }
+    }
+
+    /// The licence says where the home station is, so it gives no state to a US call signed from
+    /// another call area: not to the contact logged, the fill job or the WAS need. A grid heard
+    /// from the station still does.
+    #[test]
+    fn a_licence_never_places_a_us_call_signed_from_another_area() {
+        use propagation::StateSource::{Grid, License};
+        let licence = |_: &str| Some("CT");
+        for call in ["W1AW/W4", "W4/W1AW", "W1AW/W4/P"] {
+            assert_eq!(
+                super::us_state_hint_from(call, None, licence),
+                None,
+                "{call}"
+            );
+            assert_eq!(
+                super::us_state_hint_from(call, Some("EN52"), licence),
+                Some(("WI".to_string(), Grid)),
+                "{call}"
+            );
+        }
+        for call in ["W1AW", "W1AW/4", "W1AW/P", "W1AW/M", "W1AW/QRP", "W1AW/AE"] {
+            assert_eq!(
+                super::us_state_hint_from(call, Some("EN52"), licence),
+                Some(("CT".to_string(), License)),
+                "{call}"
+            );
+        }
+    }
+
+    /// The contact logged after such a lookup, by a log form, by the roads that show none first (a
+    /// logging program, an auto-log) and by Remote's form: the call's country and state, the
+    /// operator's name, and nothing of the home.
+    #[test]
+    fn a_contact_signed_elsewhere_is_logged_where_it_was_by_every_road() {
+        let form = tempo_app::engine::StateSource::Callbook;
+        for (call, country, _, state) in SIGNED_AWAY {
+            let call = tempo_core::message::unhash_call(call).to_ascii_uppercase();
+            for road in ["the form", "log_qso", "Remote"] {
+                let mut e = tempo_app::engine::Engine::new("K2DEF", "FN31", 0);
+                super::wire_country_resolvers(&mut e);
+                e.set_state_resolver(super::subdivision_hint);
+                let dto = super::placed_by_its_call(&call, home_record());
+                e.note_callbook_answer(&call, super::callbook_answer(&dto));
+                let mut rec = tempo_core::logbook::parse_adif(&format!(
+                    "<EOH><CALL:{}>{call}<QSO_DATE:8>20261223<TIME_ON:6>120000<BAND:3>20m\
+                     <MODE:3>FT8<EOR>",
+                    call.len()
+                ))
+                .remove(0);
+                match road {
+                    "the form" => {
+                        // The boxes as the form fills them from the lookup's answer.
+                        rec.state = dto.state.clone();
+                        rec.country = dto.country.clone();
+                        rec.grid = dto.grid.clone();
+                        rec.qth = dto.qth.clone();
+                        e.log_form_qso(rec, form, Vec::new());
+                    }
+                    "log_qso" => e.log_qso(rec),
+                    _ => {
+                        let _ = e.log_qso_for_sync(rec);
+                    }
+                }
+                let r = &e.stored_log()[0];
+                let at = format!("{call} by {road}");
+                assert_eq!(r.country.as_deref(), country, "{at}");
+                assert_eq!(r.state.as_deref(), state, "{at}");
+                assert_eq!(r.name.as_deref(), Some("Maxim Memorial Station"), "{at}");
+                let sent = tempo_core::logbook::adif_record(r);
+                for home in [
+                    "FN31pr",
+                    "Newington",
+                    "Hartford",
+                    "CQZ",
+                    "ITUZ",
+                    "<LAT",
+                    "CT<",
+                ] {
+                    assert!(!sent.contains(home), "{at}: {home}: {sent}");
+                }
+            }
+        }
+    }
+
+    /// The contact as it is logged, and so uploaded and exported: the call's country, state and
+    /// continent, and nothing of where the club's own callbook record says it is.
+    #[test]
+    fn a_contact_with_a_call_that_names_its_state_is_logged_there() {
+        let mut e = tempo_app::engine::Engine::new("K2DEF", "FN31", 0);
+        super::wire_country_resolvers(&mut e);
+        e.set_state_resolver(super::subdivision_hint);
+        let club: tempo_app::dto::QrzLookupDto = serde_json::from_value(serde_json::json!({
+            "call": "W1AW", "name": "Maxim Memorial Station", "qth": "Newington",
+            "grid": "FN31pr", "state": "CT", "county": "Hartford", "cqZone": 5, "ituZone": 8
+        }))
+        .expect("a callbook answer");
+        let club = super::placed_by_its_call("W1AW/5AR", club);
+        e.note_callbook_answer("W1AW/5AR", super::callbook_answer(&club));
+        let rec = tempo_core::logbook::parse_adif(
+            "<EOH><CALL:8>W1AW/5AR<QSO_DATE:8>20261223<TIME_ON:6>120000<BAND:3>20m<MODE:3>FT8<EOR>",
+        )
+        .remove(0);
+        e.log_qso(rec);
+        let r = &e.stored_log()[0];
+        assert_eq!(r.country.as_deref(), Some("United States"));
+        assert_eq!(r.state.as_deref(), Some("AR"));
+        assert_eq!((&r.grid, &r.qth), (&None, &None));
+        let sent = tempo_core::logbook::adif_record(r);
+        assert!(sent.contains("<STATE:2>AR"), "{sent}");
+        for home in ["CQZ", "ITUZ", "CNTY", "Newington", "FN31pr", "Libya"] {
+            assert!(!sent.contains(home), "{home}: {sent}");
+        }
+    }
+
     /// The contest scorer places a rover, a lighthouse or a Field Day call at home, and a station
     /// at sea where it always did.
     #[test]
@@ -65970,6 +69520,27 @@ mod tests {
             crate::panel_default_inner("")
         );
         assert_ne!(crate::panel_min_inner("spots"), crate::panel_min_inner(""));
+    }
+
+    /// The Logbook's window (`?panel=logbook`): its own name in the title bar and the taskbar, and it
+    /// opens wide enough for its toolbar. It drags down to the generic smallest size, where the page
+    /// scales itself to fit.
+    #[test]
+    fn the_logbook_window_has_its_own_title_and_opening_size() {
+        let src = include_str!("lib.rs");
+        let start = src
+            .find("\nasync fn open_panel_window(")
+            .expect("open_panel_window is defined");
+        let rest = &src[start + 1..];
+        let open = &rest[..rest.find("\n}\n").expect("the end of the function")];
+        assert!(
+            open.contains("\"logbook\" => \"Nexus — Logbook\".to_string(),"),
+            "the Logbook window says what it is in its title bar"
+        );
+        assert_ne!(
+            crate::panel_default_inner("logbook"),
+            crate::panel_default_inner("")
+        );
     }
 
     /// ⭐ Removing the newest contest contact, clearing every one, and editing one, reach the app
@@ -69671,11 +73242,12 @@ mod tests {
         test_live_sat_track, tle_absorb_foreign, tle_act_gate, tle_extend_aliases,
         tle_merge_imports, tle_merged_elements, tle_record_aliases, tle_seed, tle_seed_floor,
         tle_seed_path, tle_set_currency, view_passes, write_json_atomic, write_qso_wav_in,
-        AssistanceEvent, AssistanceSourceState, MoonRun, MoonTrackDto, SatBird, SatTrackDto,
+        AssistanceEvent, AssistanceSourceState, MoonRun, MoonTrackDto, Press, SatBird, SatTrackDto,
         SatTrackLoss, SatTrackRun, SatnogsFetchState, SharedEngine, SpotIotaLog, TleFlightGuard,
         TleSnapshot, SAT_TRACK, SAT_TRACK_GEN, SPOTS_WINDOW, SPOT_IOTA_WINDOW, TLE_ACT_STALE_DAYS,
         TLE_FETCHING, TLE_STALE_LINE_DAYS,
     };
+    use tempo_audio::rotator::asked_now;
 
     /// A scratch file path unique to this test process (std-only — no tempfile
     /// dependency), cleaned up by the caller.
@@ -71007,6 +74579,7 @@ mod tests {
             presence: tempo_app::dto::Presence::Active,
             worked: false,
             worked_band: false,
+            worked_band_earlier: false,
             worked_ago_secs: None,
             worked_today_utc: false,
             country: None,
@@ -71082,6 +74655,7 @@ mod tests {
             presence: tempo_app::dto::Presence::Active,
             worked: true,
             worked_band: false,
+            worked_band_earlier: false,
             worked_ago_secs: None,
             worked_today_utc: false,
             country: None,
@@ -71158,6 +74732,7 @@ mod tests {
             presence: tempo_app::dto::Presence::Active,
             worked: false,
             worked_band: false,
+            worked_band_earlier: false,
             worked_ago_secs: None,
             worked_today_utc: false,
             country: None,
@@ -71819,6 +75394,167 @@ mod tests {
             "engine_lock(&engine).set_spots_",
             "revision(b.revision());"
         )));
+    }
+
+    /// A spot a node was asked for after the login stands in the lists at its own age, and is news
+    /// to nobody: no feed health, nothing on the SDR panadapter, and nothing in an unassisted
+    /// entry's lists. A live spot, the control, is all of them.
+    #[test]
+    fn a_spot_from_before_the_login_is_in_the_lists_and_announced_nowhere() {
+        use std::sync::atomic::Ordering::Relaxed;
+        let station = BoardStation::on_the_air(
+            tempo_app::engine::Engine::new("KD9TAW", "EN52", 0),
+            &["K1ABC"],
+            &[],
+        );
+        let health: crate::SharedHealth = Default::default();
+        let spot = |dx: &str| tempo_net::cluster::ClusterSpot {
+            spotter: "W3LPL".into(),
+            dx_call: dx.into(),
+            freq_khz: 14_025.0,
+            comment: "CW 18 dB".into(),
+            time_utc: None,
+            received_unix: 0,
+            corroborators: Vec::new(),
+            rbn: false,
+        };
+        let min = |m: u64| std::time::Duration::from_secs(m * 60);
+        crate::take_past_spot(&station.spots, &spot("DL1ABC"), min(10));
+        crate::take_past_spot(&station.spots, &spot("F5XYZ"), min(17));
+        crate::take_past_spot(&station.spots, &spot("G0OLD"), min(21));
+        let now = crate::now_unix();
+
+        let age = |dx: &str| {
+            let spots = station.spots.lock().unwrap();
+            let held = spots.recent_within(std::time::Instant::now(), SPOTS_WINDOW);
+            let row = held.into_iter().find(|s| s.dx_call == dx)?;
+            Some((now - row.received_unix as i64 + 30) / 60)
+        };
+        assert_eq!(age("DL1ABC"), Some(10));
+        assert_eq!(age("F5XYZ"), Some(17));
+        assert_eq!(age("G0OLD"), None, "older than the Spots list goes back");
+        // The Needed board has the ten-minute-old one, and not the one past its own 15 minutes.
+        let on = |rows: &[propagation::NeedAlert], dx: &str| rows.iter().any(|a| a.call == dx);
+        let board = station.board();
+        assert!(on(&board, "DL1ABC") && on(&board, "K1ABC"), "{board:?}");
+        assert!(!on(&board, "F5XYZ"));
+        let row = board.iter().find(|a| a.call == "DL1ABC").unwrap();
+        let ago = now - row.admitted_at.expect("its own time");
+        assert!((598..=602).contains(&ago), "ten minutes ago: {ago}");
+
+        let announced = BoardStation {
+            spots: crate::tci_spots::live_spots(&station.spots),
+            ..station
+        }
+        .board();
+        assert!(on(&announced, "K1ABC"), "control: a live spot");
+        assert!(!on(&announced, "DL1ABC"), "not on the panadapter");
+        assert_eq!(health.cluster_last.load(Relaxed), 0);
+    }
+
+    /// A Work click takes its split from the row that was clicked, if that row names one, else from
+    /// the freshest spot near it that does, live or from before the login.
+    #[test]
+    fn a_work_click_takes_the_split_of_the_clicked_row_first() {
+        let spots: crate::SharedSpots = Default::default();
+        let spot = |dx: &str, khz: f64, comment: &str| tempo_net::cluster::ClusterSpot {
+            spotter: "W3LPL".into(),
+            dx_call: dx.into(),
+            freq_khz: khz,
+            comment: comment.into(),
+            time_utc: None,
+            received_unix: 0,
+            corroborators: Vec::new(),
+            rbn: false,
+        };
+        let click = |khz: f64| {
+            let now = std::time::Instant::now();
+            crate::work_spot_split_offset(&spots.lock().unwrap(), "3Y0J", khz / 1000.0, now)
+        };
+        let min = |m: u64| std::time::Duration::from_secs(m * 60);
+        let live = |s| crate::take_node_spot(&spots, &Default::default(), &s);
+        crate::take_past_spot(&spots, &spot("3Y0J", 14_020.0, "up 5"), min(15));
+        assert_eq!(click(14_025.0), Some(5.0), "control: the only one");
+        crate::take_past_spot(&spots, &spot("3Y0J", 14_025.0, "up 2"), min(5));
+        assert_eq!(click(14_025.0), Some(2.0), "the clicked row, the newer one");
+        assert_eq!(click(14_020.0), Some(5.0), "the clicked row, the older one");
+        live(spot("3Y0J", 14_030.0, "up 1"));
+        assert_eq!(click(14_020.0), Some(5.0), "a live one elsewhere is not it");
+        live(spot("3Y0J", 14_035.0, "loud"));
+        assert_eq!(click(14_035.0), Some(1.0), "it names none: the freshest");
+        assert_eq!(click(14_015.0), Some(1.0), "no row there: the freshest");
+        // The row moved a little between the picture and the click.
+        assert_eq!(click(14_020.6), Some(5.0), "the row it became");
+        // Two rows within reach of the click: the nearer.
+        live(spot("3Y0J", 14_022.5, "up 3"));
+        assert_eq!(click(14_021.0), Some(5.0));
+        assert_eq!(click(14_021.5), Some(3.0));
+        // The same station under another call, on the same frequency, is another row.
+        live(spot("3Y0J/MM", 14_020.0, "up 4"));
+        assert_eq!(click(14_020.0), Some(5.0));
+        // The number before the word, and a range: the clicked row's own, not the "up 5" near it.
+        live(spot("3Y0J", 14_017.0, "CW 3 up"));
+        assert_eq!(click(14_017.0), Some(3.0));
+        live(spot("3Y0J", 14_017.0, "up 10-15"));
+        assert_eq!(click(14_017.0), Some(10.0));
+    }
+
+    /// Where no test reaches: a past spot is offered to Pounce by nobody, its feed asks only while
+    /// the cluster is wanted and the entry is not unassisted, the skimmer feeds never ask, and the
+    /// opening detector runs before the past spots join the map.
+    #[test]
+    fn past_spots_raise_no_alert_and_skimmers_are_not_asked() {
+        let src = include_str!("lib.rs");
+        let body = |head: &str| -> &str {
+            let start = src.find(head).unwrap_or_else(|| panic!("no {head}"));
+            let len = src[start..].find("\n}\n").expect("its end");
+            &src[start..start + len]
+        };
+        let take = body("\nfn take_past_spot(");
+        let gate = take.find("if unassisted()").expect("the gate");
+        assert!(gate < take.find(".push_past(").expect("the push"));
+        for news in ["pounce_offer(", "hp.", "push_ranked("] {
+            assert!(!take.contains(news), "{news}");
+        }
+        assert!(
+            body("\nfn take_node_spot(").contains("pounce_offer("),
+            "control"
+        );
+        let node = body("\nfn start_human_cluster_feed(");
+        assert!(node.contains("cluster::run_catching_up("));
+        assert!(node.contains("wanted: &|| cluster_wanted() && !unassisted(),"));
+        let rbn = body("\nfn start_cluster_feed(");
+        assert!(rbn.contains("cluster::run(") && !rbn.contains("run_catching_up"));
+        let prop = body("\nasync fn get_propagation(");
+        let live = prop.find("buf.live_within(").expect("the live spots");
+        let detect = prop
+            .find("propagation::detect_openings_tracked(")
+            .expect("the detector");
+        let join = prop.find("wide.extend(past);").expect("the rest");
+        assert!(live < detect && detect < join);
+        // The time and the radio are read after the fetch, however long that took.
+        let fetched = prop.find("fetched_fresh = true;").expect("the fetch");
+        let read = prop[fetched..].find("eng.snapshot()").expect("the radio");
+        let clock = prop[fetched..]
+            .find("    let now = now_unix();")
+            .expect("the clock");
+        assert!(read < clock && fetched + clock < live);
+        assert!(!prop.contains("buf.recent_within("));
+        // The feeds are there by their connections, and the TV page reads the tracker's openings.
+        assert!(prop[detect..join].contains("opening_feeds(&health),"));
+        assert!(prop[detect..join].contains("listening.filter(|_| hears),"));
+        assert!(prop.contains("receiver = Some(opening_receiver("));
+        assert!(prop[detect..join].contains("kept.openings.clone_from(&snap.openings);"));
+        assert!(body("\nfn opening_feeds(").contains("region: PSKR_REGION_CONNECTED.load("));
+        assert!(body("\nfn start_pskr_region_feed(").contains("&PSKR_REGION_CONNECTED,"));
+        // The insights get the openings that rose, not every band listed as open.
+        let insights = prop
+            .split("generate_insights(")
+            .nth(1)
+            .expect("the insights");
+        assert!(insights.contains("&risen,") && !insights.contains("&snap.openings,"));
+        assert!(prop.contains(".filter(|o| o.standing.is_none())"));
+        assert!(prop.contains("let to = if live { &mut wide } else { &mut past };"));
     }
 
     /// The evidence ranking is the locality question the board asks OF THAT BAND, and
@@ -72732,6 +76468,133 @@ mod tests {
         assert_eq!(aged[0].age_secs, 3900);
     }
 
+    /// [`crate::kc2g_kept`] on a clock the test sets and a server that counts its requests: at
+    /// each `(second, up)`, what the caller is handed (the first station's age, `None` for an empty
+    /// set) and how many requests there have been. A fetched reading is a minute old.
+    fn kc2g_calls(steps: &[(i64, bool)]) -> Vec<(Option<i64>, u32)> {
+        let cache = crate::Kc2gCache::default();
+        let asked = std::cell::Cell::new(0);
+        steps
+            .iter()
+            .map(|&(at, up)| {
+                let got = crate::kc2g_kept(
+                    &cache,
+                    || 1_800_000_000 + at,
+                    || {
+                        asked.set(asked.get() + 1);
+                        up.then(|| vec![muf_station(60)]).ok_or("no answer".into())
+                    },
+                );
+                (got.first().map(|s| s.age_secs), asked.get())
+            })
+            .collect()
+    }
+
+    fn muf_station(age_secs: i64) -> propagation::MufStation {
+        propagation::MufStation {
+            lat: 40.0,
+            lon: -105.0,
+            muf_mhz: Some(18.0),
+            fof2_mhz: Some(6.0),
+            age_secs,
+            confidence: None,
+        }
+    }
+
+    /// KC2G is asked once in fifteen minutes however often the map, a second window or Remote
+    /// asks, and what is handed out in between is as old as it is.
+    #[test]
+    fn kc2g_is_asked_once_in_fifteen_minutes() {
+        assert_eq!(
+            kc2g_calls(&[(0, true), (1, true), (300, true), (899, true), (900, true)]),
+            [
+                (Some(60), 1),
+                (Some(61), 1),
+                (Some(360), 1),
+                (Some(959), 1),
+                (Some(60), 2)
+            ]
+        );
+    }
+
+    /// A request that failed is repeated after five minutes, not at once and not after fifteen
+    /// (Nexus often starts before the network is up): with nothing held the answer is empty, else
+    /// it is the last good set, grown older. A good answer brings the fifteen minutes back.
+    #[test]
+    fn a_kc2g_server_that_does_not_answer_is_not_asked_again_at_once() {
+        assert_eq!(
+            kc2g_calls(&[
+                (0, false),
+                (299, true),
+                (300, false),
+                (599, true),
+                (600, true),
+                (900, true)
+            ]),
+            [
+                (None, 1),
+                (None, 1),
+                (None, 2),
+                (None, 2),
+                (Some(60), 3),
+                (Some(360), 3)
+            ]
+        );
+        assert_eq!(
+            kc2g_calls(&[(0, true), (900, false), (930, true), (1200, true)]),
+            [(Some(60), 1), (Some(960), 2), (Some(990), 2), (Some(60), 3)]
+        );
+    }
+
+    /// An answer with no station in it (an error object, say) is a failed request: the last good
+    /// set stays, and KC2G is asked again after five minutes.
+    #[test]
+    fn a_kc2g_answer_without_stations_keeps_the_last_good_set() {
+        let cache = crate::Kc2gCache::default();
+        let age_at = |at: i64, answer: Vec<propagation::MufStation>| {
+            let got = crate::kc2g_kept(&cache, || 1_800_000_000 + at, || Ok(answer));
+            got.first().map(|s| s.age_secs)
+        };
+        assert_eq!(age_at(0, vec![muf_station(60)]), Some(60));
+        assert_eq!(age_at(900, Vec::new()), Some(960));
+        assert_eq!(age_at(1200, vec![muf_station(60)]), Some(60));
+    }
+
+    /// A clock put back by hours does not stop the requests until it has caught up.
+    #[test]
+    fn a_clock_put_back_does_not_silence_kc2g() {
+        assert_eq!(
+            kc2g_calls(&[(36_000, true), (0, true)]),
+            [(Some(60), 1), (Some(60), 2)]
+        );
+    }
+
+    /// Two windows that ask at the same moment make one request, and both get its answer.
+    #[test]
+    fn callers_that_arrive_together_share_one_kc2g_request() {
+        let cache = crate::Kc2gCache::default();
+        let asked = std::sync::atomic::AtomicU32::new(0);
+        let start = std::sync::Barrier::new(4);
+        let got: Vec<usize> = std::thread::scope(|s| {
+            let callers: Vec<_> = (0..4)
+                .map(|_| {
+                    s.spawn(|| {
+                        start.wait();
+                        let fetch = || {
+                            asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                            std::thread::sleep(std::time::Duration::from_millis(200));
+                            Ok(vec![muf_station(60)])
+                        };
+                        crate::kc2g_kept(&cache, || 1_800_000_000, fetch).len()
+                    })
+                })
+                .collect();
+            callers.into_iter().map(|c| c.join().unwrap()).collect()
+        });
+        assert_eq!(asked.into_inner(), 1);
+        assert_eq!(got, [1; 4]);
+    }
+
     /// A command body runs on a runtime WORKER — an `async fn`, or a sync fn under
     /// `#[tauri::command(async)]`, which Tauri runs inside `async_runtime::spawn` — or, bare, on
     /// the UI thread. A blocking HTTP request there holds that thread for the whole request, up
@@ -73485,6 +77348,87 @@ mod tests {
         );
     }
 
+    /// ⭐ A BIRD PICKED WHILE THE RADIO TRANSMITS is shown as picked and waiting, with the bird the
+    /// over is on beside it, and nothing of the pick is in the radio's dial. The automatic pick does
+    /// not put another row of it in its place. When the key goes up it is held and tuned as any pick.
+    #[test]
+    fn a_pick_during_an_over_is_shown_as_waiting() {
+        let rows = propagation::live::satnogs::parse_transmitters(
+            r#"[{"norad_cat_id":43017,"description":"Mode U/V FM Voice (no CTCSS any longer)","alive":true,"type":"Transceiver","invert":false,"uplink_low":435250000,"uplink_high":null,"uplink_mode":"FM","downlink_low":145960000,"downlink_high":null,"mode":"FM"},{"norad_cat_id":44909,"description":"Mode V/U","alive":true,"type":"Transceiver","invert":false,"uplink_low":145965000,"uplink_high":null,"uplink_mode":"FM","downlink_low":435640000,"downlink_high":null,"mode":"FM"}]"#,
+        );
+        assert_eq!(rows.len(), 2, "scene: both parsed");
+        let shared = sat_pick_station("phone");
+        super::hold_sat_row(&shared, "AO-91", &[&rows[0]], 0, None).expect("the first pick");
+        engine_lock(&shared).hold_sat_picks(true, 0);
+        super::hold_sat_row(&shared, "RS-44", &[&rows[1]], 0, None).expect("the pick");
+        {
+            let e = engine_lock(&shared);
+            let shown = super::satellite_held(&e).expect("shown");
+            let binding = shown.binding.expect("its line");
+            assert_eq!(
+                (shown.name.as_str(), shown.working.as_deref(), binding.waits),
+                ("RS-44", Some("AO-91"), true)
+            );
+            assert_eq!(binding.pending_uplink_mhz, None);
+            assert_eq!(e.snapshot().radio.dial_mhz, 145.96);
+            assert!(e.sat_waits_on_another_row("RS-44", 1));
+            assert!(!e.sat_waits_on_another_row("RS-44", 0));
+            // The tracker on RS-44 does not steer AO-91 by its rate; one on AO-91 steers on.
+            assert!(e.sat_waits_for("RS-44") && !e.sat_waits_for("AO-91"));
+        }
+        {
+            // The pass that comes up is the waiting bird's: AO-91's row is not pinned for it.
+            let mut e = engine_lock(&shared);
+            e.set_sat_pass_engaged(true);
+            assert!(!e.sat_row_pinned_against("AO-91", 1));
+            e.set_sat_pass_engaged(false);
+            // AO-91 sets during the over: let go, and the next bird still waits.
+            e.end_sat_pass("AO-91");
+            assert!(e.sat_transponder_held().is_none());
+            assert!(e.sat_pick_waiting().is_some());
+        }
+        engine_lock(&shared).hold_sat_picks(false, 0);
+        let e = engine_lock(&shared);
+        let shown = super::satellite_held(&e).expect("held");
+        assert_eq!(
+            (
+                shown.name.as_str(),
+                shown.working,
+                e.snapshot().radio.dial_mhz
+            ),
+            ("RS-44", None, 435.64)
+        );
+        assert!(!shown.binding.expect("its line").waits);
+    }
+
+    /// ⭐ ANOTHER BIRD PICKED IN A PASS ON THE ROW THE OLD ONE HAS is tuned to its own frequencies, by a
+    /// click and by "Work this pass" alike; and the tracker of one bird marks no row of another's list.
+    #[test]
+    fn another_bird_picked_in_a_pass_on_the_same_row_brings_its_own_frequencies() {
+        let rows = propagation::live::satnogs::parse_transmitters(
+            r#"[{"norad_cat_id":43017,"description":"Mode U/V FM Voice (no CTCSS any longer)","alive":true,"type":"Transceiver","invert":false,"uplink_low":435250000,"uplink_high":null,"uplink_mode":"FM","downlink_low":145960000,"downlink_high":null,"mode":"FM"},{"norad_cat_id":44909,"description":"Mode V/U","alive":true,"type":"Transceiver","invert":false,"uplink_low":145965000,"uplink_high":null,"uplink_mode":"FM","downlink_low":435640000,"downlink_high":null,"mode":"FM"}]"#,
+        );
+        assert_eq!(rows.len(), 2, "scene: both parsed");
+        let shared = sat_pick_station("phone");
+        super::hold_sat_row(&shared, "AO-91", &[&rows[0]], 0, None).expect("the first pick");
+        engine_lock(&shared).set_sat_pass_engaged(true);
+        super::hold_sat_row(&shared, "RS-44", &[&rows[1]], 0, None).expect("the pick");
+        let e = engine_lock(&shared);
+        let shown = super::satellite_held(&e).expect("held");
+        let binding = shown.binding.expect("its line");
+        assert_eq!(
+            (
+                shown.name.as_str(),
+                e.snapshot().radio.dial_mhz,
+                binding.pending_uplink_mhz
+            ),
+            ("RS-44", 435.64, Some(145.965))
+        );
+        let now = e.sat_tuning_now(0.0).expect("tuned");
+        assert_eq!(super::row_of_the_tracked_bird("RS-44", &now), Some(0));
+        assert_eq!(super::row_of_the_tracked_bird("AO-91", &now), None);
+    }
+
     /// …and nothing else moves. The FM birds stay FM through the same pick (SO-50 and PO-101
     /// keep their tones), KOSEN-1 keeps (a)'s CW uplink, RS-44 keeps its inverting pair, and
     /// QO-100's CW-only segment — never tagged FM — is worked exactly as before. Phone.
@@ -73570,7 +77514,7 @@ mod tests {
         let shared = sat_pick_station("digital");
         super::hold_sat_row(&shared, "HADES-L", &[&rows[0]], 0, None).expect("the pick lands");
         let mut e = engine_lock(&shared);
-        e.set_sat_screen_shown();
+        e.set_sat_screen_shown(None);
         assert_eq!(
             e.rig_mode_effective(),
             "FM",
@@ -73592,7 +77536,7 @@ mod tests {
             Some("PKTLSB"),
             "precondition: the RTTY section's own word is on the other side"
         );
-        e.set_sat_screen_shown();
+        e.set_sat_screen_shown(None);
         assert_eq!(e.rig_mode_effective(), "FM", "after RTTY: the downlink");
         assert_eq!(
             e.sat_tx_mode().as_deref(),
@@ -73637,6 +77581,7 @@ mod tests {
                 rot_cfg: tempo_core::rotator::RotatorConfig::default(),
                 engine: engine.clone(),
                 gen,
+                asked: asked_now(),
                 element_age_days: 0.0,
                 element_epoch_unix: ISS_EPOCH_UNIX,
                 standing: None,
@@ -74404,6 +78349,7 @@ mod tests {
         assert_eq!(
             super::send_rot_step(
                 &rot.addr,
+                asked_now(),
                 RotStep::PointAzEl {
                     az: 10.0,
                     el: 120.0
@@ -74412,7 +78358,7 @@ mod tests {
             RotOutcome::AzOnly
         );
         assert_eq!(
-            super::send_rot_step(&rot.addr, RotStep::PointAz { az: 20.0 }),
+            super::send_rot_step(&rot.addr, asked_now(), RotStep::PointAz { az: 20.0 }),
             RotOutcome::AzOk
         );
         assert_eq!(
@@ -74423,17 +78369,209 @@ mod tests {
         );
     }
 
+    /// Press STOP on the rotator at `addr` from another thread, and come back once it is counted.
+    fn press_stop(addr: &str) {
+        let to = addr.to_string();
+        std::thread::spawn(move || tempo_audio::rotator::stop(&to));
+        std::thread::sleep(std::time::Duration::from_millis(150));
+    }
+
+    /// STOP pressed while the az/el command of a tick waits for its refusal: the azimuth alone
+    /// must not follow it.
+    #[test]
+    fn a_stop_during_a_refused_elevation_ends_the_step() {
+        use tempo_core::rotator::{RotOutcome, RotStep};
+        let at = std::sync::Arc::new(std::sync::OnceLock::<String>::new());
+        let to = at.clone();
+        let rot = FakeRotctld::serve(move |cmd| {
+            if cmd == "P 10.0 30.0" {
+                press_stop(to.get().expect("the address"));
+                return "RPRT -1\n".into();
+            }
+            if cmd == "p" {
+                return "100.000000\n20.000000\n".into();
+            }
+            "RPRT 0\n".into()
+        });
+        at.set(rot.addr.clone()).expect("set once");
+        assert_eq!(
+            super::send_rot_step(
+                &rot.addr,
+                asked_now(),
+                RotStep::PointAzEl { az: 10.0, el: 30.0 }
+            ),
+            RotOutcome::Failed
+        );
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let sent = rot.commands();
+        let stopped = sent.iter().position(|c| c == "S").expect("the STOP");
+        assert!(
+            !sent[stopped..].iter().any(|c| c.starts_with('P')),
+            "{sent:?}"
+        );
+    }
+
+    /// Every move of a tracker carries the press that started it. A STOP is counted before the
+    /// tracker is told to let go, and a tick in between still sees itself in charge: the generation
+    /// is left alone here, so only that moment keeps the ticks after the STOP off the wire.
+    #[test]
+    fn a_stop_ends_every_later_tick_of_a_pass_and_of_the_moon_follow() {
+        for moon in [false, true] {
+            let at = std::sync::Arc::new(std::sync::OnceLock::<String>::new());
+            let to = at.clone();
+            let mut points = 0;
+            let rot = FakeRotctld::serve(move |cmd| {
+                if cmd.starts_with('P') {
+                    points += 1;
+                    if points == 2 {
+                        press_stop(to.get().expect("the address"));
+                    }
+                }
+                "RPRT 0\n".into()
+            });
+            at.set(rot.addr.clone()).expect("set once");
+            if moon {
+                // The simulated pass takes the same lock for itself.
+                let _alone = crate::sat_track_alone();
+                let gen = SAT_TRACK_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+                let hours = std::cell::Cell::new(0);
+                run_moon_track(
+                    MoonRun {
+                        addr: rot.addr.clone(),
+                        obs: (51.4769, 0.0),
+                        cfg: tempo_core::rotator::RotatorConfig::default(),
+                        elevation: true,
+                        gen,
+                        asked: asked_now(),
+                    },
+                    &|| ISS_EPOCH_UNIX + hours.get() * 3_600,
+                    &|| {
+                        hours.set(hours.get() + 1);
+                        if hours.get() == 48 {
+                            SAT_TRACK_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        }
+                    },
+                );
+            } else {
+                run_simulated_pass(
+                    &sat_station(),
+                    Some(rot.addr.clone()),
+                    tempo_core::rotator::RotatorConfig::default(),
+                );
+            }
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            let sent = rot.commands();
+            assert_eq!(
+                sent.iter().filter(|c| c.starts_with('P')).count(),
+                2,
+                "moon {moon}: {sent:?}"
+            );
+        }
+    }
+
+    /// The end of a pass halts the mast and then parks it. A STOP pressed while that halt is
+    /// answered leaves the mast where it is; the pass's own halt does not give the park up.
+    #[test]
+    fn a_stop_while_a_finished_pass_halts_the_mast_cancels_the_park() {
+        use tempo_core::rotator::{PostPass, RotatorConfig};
+        let cfg = RotatorConfig {
+            post_pass: PostPass::Park,
+            park_az: 180.0,
+            park_el: 0.0,
+            ..RotatorConfig::default()
+        };
+        for pressed in [false, true] {
+            let at = std::sync::Arc::new(std::sync::OnceLock::<String>::new());
+            let to = at.clone();
+            let mut halts = 0;
+            let rot = FakeRotctld::serve(move |cmd| {
+                if cmd == "S" {
+                    halts += 1;
+                    if pressed && halts == 1 {
+                        press_stop(to.get().expect("the address"));
+                    }
+                }
+                "RPRT 0\n".into()
+            });
+            at.set(rot.addr.clone()).expect("set once");
+            run_simulated_pass(&sat_station(), Some(rot.addr.clone()), cfg);
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            let sent = rot.commands();
+            let halt = sent.iter().position(|c| c == "S").expect("the halt");
+            let parked = sent[halt..].iter().any(|c| c.starts_with('P'));
+            assert_eq!(parked, !pressed, "pressed {pressed}: {:?}", &sent[halt..]);
+        }
+    }
+
+    /// Asking for a track takes a moment (the pass search), or seconds (what the rotator accepts,
+    /// for the Moon). A Stop meanwhile leaves nothing to start.
+    #[test]
+    fn a_stop_while_a_track_is_being_started_starts_none() {
+        let _alone = crate::sat_track_alone();
+        let eng = sat_station();
+        let since = Press::now();
+        crate::disarm_sat_track(&eng);
+        let gen = SAT_TRACK_GEN.load(std::sync::atomic::Ordering::SeqCst);
+        assert!(arm_moon_track(&eng, true, since).is_none());
+        assert_eq!(moon_track_now(), None);
+        assert_eq!(since.claim(&engine_lock(&eng)), None, "nor a pass");
+        assert_eq!(
+            SAT_TRACK_GEN.load(std::sync::atomic::Ordering::SeqCst),
+            gen,
+            "nothing was touched"
+        );
+        // CONTROL: asked for after the Stop, it starts.
+        let since = Press::now();
+        let (gen, _) = arm_moon_track(&eng, true, since).expect("armed");
+        assert!(moon_track_now().is_some());
+        assert_eq!(Press::now().claim(&engine_lock(&eng)), Some(gen + 1));
+    }
+
+    /// ⭐ A pass or the Moon follow started right behind a STOP goes, whichever of the two commands
+    /// gets to run first; one started before the STOP does not, and does not come back.
+    #[cfg(feature = "radio")]
+    #[test]
+    fn a_track_started_right_behind_a_stop_goes() {
+        let _alone = crate::sat_track_alone();
+        let eng = sat_station();
+        let stops = |pressed: Press| {
+            tauri::async_runtime::block_on(crate::stop_track(&eng, pressed.asked)).expect("no mast")
+        };
+        for stop_runs_first in [true, false] {
+            let before = Press::now();
+            let (pressed, behind) = (Press::now(), Press::now());
+            if stop_runs_first {
+                stops(pressed);
+            }
+            let (gen, _) = arm_moon_track(&eng, true, behind).expect("asked for after the STOP");
+            if !stop_runs_first {
+                stops(pressed);
+            }
+            assert!(moon_track_now().is_some(), "first {stop_runs_first}");
+            assert_eq!(before.claim(&engine_lock(&eng)), None, "the older press");
+            // …and a pass right behind the next STOP, over the Moon follow that runs.
+            let (pressed, behind) = (Press::now(), Press::now());
+            stops(pressed);
+            assert_eq!(moon_track_now(), None, "CONTROL: a newer STOP ends it");
+            assert!(behind.claim(&engine_lock(&eng)) > Some(gen));
+        }
+    }
+
     /// CONTROL: a mount with no elevation axis is sent exactly the azimuth line it always was.
     #[test]
     fn an_azimuth_only_mount_still_gets_its_azimuth_line() {
         use tempo_core::rotator::{RotOutcome, RotStep};
         let rot = hamlib_mount(0);
         assert_eq!(
-            super::send_rot_step(&rot.addr, RotStep::PointAzEl { az: 10.0, el: 30.0 }),
+            super::send_rot_step(
+                &rot.addr,
+                asked_now(),
+                RotStep::PointAzEl { az: 10.0, el: 30.0 }
+            ),
             RotOutcome::AzOnly
         );
         assert_eq!(
-            super::send_rot_step(&rot.addr, RotStep::PointAz { az: 20.0 }),
+            super::send_rot_step(&rot.addr, asked_now(), RotStep::PointAz { az: 20.0 }),
             RotOutcome::AzOk
         );
         let points: Vec<String> = rot
@@ -74498,6 +78636,7 @@ mod tests {
         assert_eq!(
             super::send_rot_step(
                 &addr,
+                asked_now(),
                 RotStep::PointAzEl {
                     az: 10.0,
                     el: 120.0
@@ -74506,7 +78645,7 @@ mod tests {
             RotOutcome::AzOnly
         );
         assert_eq!(
-            super::send_rot_step(&addr, RotStep::PointAz { az: 20.0 }),
+            super::send_rot_step(&addr, asked_now(), RotStep::PointAz { az: 20.0 }),
             RotOutcome::AzOk
         );
         std::thread::sleep(std::time::Duration::from_millis(200));
@@ -74587,6 +78726,7 @@ mod tests {
                 rot_cfg,
                 engine: engine.clone(),
                 gen,
+                asked: asked_now(),
                 element_age_days: 0.0,
                 element_epoch_unix: ISS_EPOCH_UNIX,
                 standing,
@@ -74867,6 +79007,7 @@ mod tests {
                 cfg: tempo_core::rotator::RotatorConfig::default(),
                 elevation,
                 gen,
+                asked: asked_now(),
             },
             &|| now.get(),
             &|| {
@@ -74881,6 +79022,36 @@ mod tests {
             },
         );
         (seen.into_inner(), gen)
+    }
+
+    /// The Moon panel's figures at Greenwich with Arecibo as the DX station, against JPL Horizons
+    /// (DE441) for that moment, 2027-01-01 03:00 UT: the Moon at 124.98°/6.72° and 391271 km there,
+    /// coming nearer at 0.1662266 km/s, and from Arecibo going away or nearer at its own rate. The
+    /// shifts are WSJT-X's arithmetic, on the dial frequency.
+    #[test]
+    fn the_moon_status_carries_the_moonbounce_figures_of_both_ends() {
+        let (greenwich, arecibo) = ((51.4769, 0.0), (18.3442, -66.7528));
+        let now = 1_798_772_400;
+        let m = super::moon_status_dto(greenwich, Some(arecibo), 144.120, now);
+        assert!((m.az_deg - 124.98).abs() < 0.02 && (m.el_deg - 6.72).abs() < 0.02);
+        assert!(
+            (m.self_doppler_hz - 159.8).abs() < 0.5,
+            "{}",
+            m.self_doppler_hz
+        );
+        assert!((m.echo_delay_s - 2.610).abs() < 0.001, "{}", m.echo_delay_s);
+        // It is up: until when, and that is when it goes down.
+        let pass = m.pass.expect("up now");
+        assert!(pass.open_now && pass.start == now);
+        let el = |t| propagation::moon::look(greenwich, t).el_deg;
+        assert!(el(pass.end - 1) >= 0.0 && el(pass.end) < 0.0);
+        let dx = m.dx.expect("a DX grid was given");
+        assert!((dx.doppler_hz - 215.8).abs() < 0.5, "{}", dx.doppler_hz);
+        assert!((dx.el_deg - propagation::moon::look(arecibo, now).el_deg).abs() < 1e-9);
+        // Nobody to work: the own figures alone. The dial is what they are on.
+        let alone = super::moon_status_dto(greenwich, None, 432.360, now);
+        assert_eq!((alone.dx, alone.window), (None, None));
+        assert!((alone.self_doppler_hz - 3.0 * 159.8).abs() < 1.5);
     }
 
     #[test]
@@ -74988,7 +79159,7 @@ mod tests {
         // does, dial handed back.
         test_live_sat_track("SO-50");
         assert!(engine_lock(&eng).sat_transponder_held().is_some());
-        let (gen, _) = arm_moon_track(&eng, true);
+        let (gen, _) = arm_moon_track(&eng, true, Press::now()).expect("armed");
         assert!(SAT_TRACK.lock().unwrap().is_none(), "the pass is disarmed");
         assert!(
             engine_lock(&eng).sat_transponder_held().is_none(),
@@ -75162,7 +79333,10 @@ mod tests {
         ));
         let app = tauri::test::mock_builder()
             .manage(engine.clone())
-            .invoke_handler(tauri::generate_handler![start_sat_track])
+            // Numbered on arrival, as in the app's own handler (`app_commands`).
+            .invoke_handler(crate::rotor_press::numbered(Box::new(
+                tauri::generate_handler![start_sat_track],
+            )))
             .build(tauri::test::mock_context(tauri::test::noop_assets()))
             .expect("a mock app");
         let _main = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
@@ -75416,7 +79590,9 @@ mod tests {
         };
         let numbered = |nth: u64| json!({"page": "a", "nth": nth});
         let cw = |nth: u64| json!({"text": "CQ", "page": "a", "nth": nth});
-        assert!(ask("send_cw", cw(1)).is_ok());
+        // Whether the answer to `send_cw` says the message was taken: the CW screen keeps it if not.
+        let taken = |sent: Result<serde_json::Value, String>| sent.unwrap()["taken"].as_bool();
+        assert_eq!(taken(ask("send_cw", cw(1))), Some(true));
         assert!(keys(), "premise: a send keys");
         for (stop, args) in [
             ("stop_cw", numbered(3)),
@@ -75428,7 +79604,7 @@ mod tests {
         ] {
             let nth = args["nth"].as_u64().unwrap();
             assert!(ask(stop, args).is_ok(), "{stop} is never refused");
-            assert!(ask("send_cw", cw(nth - 1)).is_ok());
+            assert_eq!(taken(ask("send_cw", cw(nth - 1))), Some(false));
             assert!(!keys(), "a send made before {stop} keyed after it");
         }
         assert!(ask("send_cw", cw(8)).is_ok());
@@ -75542,6 +79718,7 @@ mod tests {
             count: 1,
             elements: serde_json::from_str(&format!("[{TLE_JSON_BIRD}]")).unwrap(),
             catalog: Vec::new(),
+            receive_only: None,
             imported: Vec::new(),
             aliases: Default::default(),
         };
@@ -75574,6 +79751,7 @@ mod tests {
             count: 1,
             elements: serde_json::from_str(&format!("[{TLE_JSON_BIRD}]")).unwrap(),
             catalog: Vec::new(),
+            receive_only: None,
             imported: Vec::new(),
             aliases: Default::default(),
         };
@@ -77171,6 +81349,7 @@ mod tests {
             count: elements.len(),
             elements,
             catalog: Vec::new(),
+            receive_only: None,
             imported: Vec::new(),
             aliases: Default::default(),
         }
@@ -77185,6 +81364,7 @@ mod tests {
             decayed: false,
             classes: Some(vec!["fm".into()]),
             src: Some("celestrak-amateur".into()),
+            receive_only: false,
         }
     }
 
@@ -77834,6 +82014,7 @@ mod tests {
             status: Some("alive".into()),
             amateur: false,
             classes,
+            receive_only: false,
         };
         let json = serde_json::to_value(row(Some(vec!["fm".into(), "beacon".into()]))).unwrap();
         assert_eq!(json.get("amateur").and_then(|v| v.as_bool()), Some(false));
@@ -79611,13 +83792,17 @@ mod tests {
         (engine, id)
     }
 
-    /// ⭐ POTA Start that puts the station on the park's profile hands its settings to the same
-    /// apply-and-save the top bar's picker uses, so the switch is written to disk and the feeds log
-    /// in again under the new call; Stop that goes back does the same. One that moves nothing hands
-    /// nothing. From a computer driving the station, the call does not change and nothing is handed,
-    /// while the activation itself starts and ends.
+    /// ⭐ POTA Start that puts the station on the park's profile saves the switch, and says so, so
+    /// the feeds log in again under the new call; Stop that goes back does the same. One that moves
+    /// nothing says nothing. From a computer driving the station, the call does not change and
+    /// nothing is said, while the activation itself starts and ends.
     #[test]
-    fn pota_start_and_stop_hand_a_profile_switch_to_the_save() {
+    fn pota_start_and_stop_save_a_profile_switch() {
+        let saved = || {
+            crate::flush_settings();
+            let s = crate::Settings::load(&crate::settings_path());
+            (s.mycall, s.active_station_profile)
+        };
         let (engine, park) = station_with_a_park_profile();
         let cache = hunter_cache(&[]);
         let parks = crate::SharedParks::default();
@@ -79633,27 +83818,156 @@ mod tests {
             Some("US-0001"),
             "started from afar"
         );
-        assert!(moved.is_none(), "from afar: the call stays");
+        assert!(!moved, "from afar: the call stays");
         assert_eq!(engine_lock(&engine).settings().mycall, "KD9TAW");
         let (_, moved) = crate::clear_activation_on(&engine, Some(&afar));
-        assert!(moved.is_none());
+        assert!(!moved);
         let (_, moved) = crate::set_activation_on(&engine, &cache, &parks, "POTA", "US-0001", None)
             .expect("the activation starts");
-        let moved = moved.expect("the switch is handed to the save");
-        assert_eq!(
-            (moved.mycall.as_str(), moved.active_station_profile.as_str()),
-            ("KD9TAW/P", park.as_str())
-        );
+        assert!(moved, "the switch is said");
+        assert_eq!(saved(), ("KD9TAW/P".to_string(), park));
         let (dto, moved) = crate::clear_activation_on(&engine, None);
         assert_eq!(dto.reference, None, "stopped");
-        let moved = moved.expect("going back is handed to the save");
-        assert_eq!(moved.mycall, "KD9TAW");
+        assert!(moved, "going back is said");
+        let home = tempo_app::settings::HOME_STATION_PROFILE.to_string();
+        assert_eq!(saved(), ("KD9TAW".to_string(), home));
         let (_, moved) = crate::set_activation_on(&engine, &cache, &parks, "POTA", "US-0002", None)
             .expect("another park starts");
-        assert!(
-            moved.is_none(),
-            "CONTROL: no profile names it, nothing handed"
-        );
+        assert!(!moved, "CONTROL: no profile names it, nothing moved");
+    }
+
+    /// POTA Start (`start`) or Stop as its command runs it, but for the live feeds, which a test
+    /// must not start.
+    #[cfg(unix)]
+    fn start_or_stop(engine: &SharedEngine, start: bool) -> tempo_app::dto::ActivationDto {
+        let back = if start {
+            let (cache, parks) = (hunter_cache(&[]), crate::SharedParks::default());
+            crate::set_activation_on(engine, &cache, &parks, "POTA", "US-0001", None)
+                .expect("the activation starts");
+            None
+        } else {
+            crate::clear_activation_on(engine, None)
+                .0
+                .station_profile_back
+        };
+        tauri::async_runtime::block_on(crate::activation_answer(engine.clone(), back))
+            .expect("answered")
+    }
+
+    /// Both commands end on the wait: nothing of theirs is applied, saved or published after it.
+    #[test]
+    fn an_activations_start_and_stop_end_on_the_wait_for_the_disk() {
+        let src = include_str!("lib.rs");
+        for command in ["async fn set_activation(", "async fn clear_activation("] {
+            let from = &src[src.find(&format!("\n{command}")).expect(command)..];
+            let body = &from[..from.find("\n}\n").expect("its end")];
+            let (before, last) = body.rsplit_once('\n').expect("a last line");
+            assert!(last.contains("activation_answer("), "{command} {last}");
+            assert!(!before.contains(".await"), "{command} waits before its end");
+            assert!(!body.contains("apply_and_persist("), "{command}");
+        }
+    }
+
+    /// ⛔ WHAT THE OPERATOR DOES WHILE AN ACTIVATION'S START OR STOP WAITS FOR THE DISK STAYS DONE.
+    /// Both can put the station on another profile, and both answer only once activation.json is
+    /// written. Changed during the wait: the TX level, the licence class and the CW speed are
+    /// kept; an over planned during it keys. The profile's own switch is in settings.json before
+    /// the wait, not after it, and the answer is the activation as it is once the wait is over.
+    #[cfg(unix)]
+    #[test]
+    fn what_changes_while_an_activation_waits_for_the_disk_is_kept() {
+        use std::time::Duration;
+        let _publishing = crate::publishing_saves();
+        for start in [true, false] {
+            let (engine, park) = station_with_a_park_profile();
+            let dir = std::env::temp_dir().join(format!(
+                "nexus-act-wait-{start}-{}-{:?}",
+                std::process::id(),
+                std::thread::current().id()
+            ));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            engine_lock(&engine).set_activation_path(dir.join("activation.json"));
+            let mut goes_to = park;
+            if !start {
+                start_or_stop(&engine, true);
+                goes_to = tempo_app::settings::HOME_STATION_PROFILE.into();
+            }
+            // The disk stalls: a write that waits on a FIFO, and the activation's behind it.
+            let fifo = dir.join("pending_qso.json.tmp");
+            let made = std::process::Command::new("mkfifo").arg(&fifo).status();
+            assert!(made.expect("mkfifo runs").success(), "premise: a stall");
+            {
+                let mut e = engine_lock(&engine);
+                e.set_pending_qso_path(dir.join("pending_qso.json"));
+                let adif = "<EOH><CALL:5>K1ABC<BAND:3>20m<MODE:3>FT8<QSO_DATE:8>20261223<TIME_ON:6>010000<EOR>";
+                e.load_pending_qso(tempo_core::logbook::parse_adif(adif).remove(0));
+            }
+            let settings_json = crate::settings_path();
+            let operator = {
+                let (engine, goes_to) = (engine.clone(), goes_to.clone());
+                std::thread::spawn(move || {
+                    let t = std::time::Instant::now();
+                    while engine_lock(&engine).settings().active_station_profile != goes_to {
+                        assert!(t.elapsed().as_secs() < 20, "premise: it moves the profile");
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    std::thread::sleep(Duration::from_millis(200));
+                    let plan = {
+                        let mut e = engine_lock(&engine);
+                        e.set_cw_wpm(31);
+                        e.set_license_class("general");
+                        e.set_tx_level(0.123);
+                        if start {
+                            e.set_activation_grid("EN43ab").expect("activating");
+                        }
+                        e.set_tier(tempo_app::dto::Tier::Ft8);
+                        e.set_frequency(14.074, "20m", "USB");
+                        e.start_cq(None).unwrap();
+                        e.plan_tx(0).expect("premise: the CQ is planned")
+                    };
+                    let writer = tempo_app::settings::writer::SettingsWriter::of(&settings_json);
+                    writer.flush(Duration::from_secs(10));
+                    let saved = std::fs::read_to_string(&settings_json).unwrap_or_default();
+                    // Open both ways: nothing waits on it any more.
+                    let open = std::fs::OpenOptions::new()
+                        .read(true)
+                        .write(true)
+                        .open(&fifo);
+                    (plan, saved, open.unwrap())
+                })
+            };
+            let dto = start_or_stop(&engine, start);
+            let (plan, saved, _open) = operator.join().unwrap();
+            let what = if start { "start" } else { "stop" };
+            let mut e = engine_lock(&engine);
+            let s = e.settings().clone();
+            assert_eq!(s.active_station_profile, goes_to, "{what}");
+            assert_eq!((s.cw_wpm, s.tx_level), (31, 0.123), "{what}: put back");
+            assert_eq!(
+                s.license_class,
+                tempo_app::settings::LicenseClass::General,
+                "{what}"
+            );
+            let wave = plan.waveform.build();
+            assert!(
+                !e.commit_tx(&plan, wave, 0).is_empty(),
+                "{what}: the planned over keys"
+            );
+            let on = format!("\"activeStationProfile\": \"{goes_to}\"");
+            assert!(
+                saved.contains(&on),
+                "{what}: the switch is saved before the wait"
+            );
+            let grid = start.then_some("EN43AB");
+            assert_eq!(
+                dto.grid.as_deref(),
+                grid,
+                "{what}: the answer is as old as the wait"
+            );
+            drop(e);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
 
     /// A settings reset during a CQ run on a station with profiles is refused whole, with the
@@ -79702,7 +84016,7 @@ mod tests {
             e.start_cq(None).unwrap();
         }
         let (dto, moved) = crate::clear_activation_on(&engine, None);
-        assert!(moved.is_none(), "the station stays on the park's profile");
+        assert!(!moved, "the station stays on the park's profile");
         assert_eq!(
             dto.station_profile_back.map(|p| (p.id, p.call)),
             Some((
@@ -79716,8 +84030,8 @@ mod tests {
 
     /// Editing a profile the station is not on during a CQ run is only written to disk: no settings
     /// apply, so the over already planned keys in its slot (the radio loop builds it with the Engine
-    /// unlocked, and an apply in between cancels it). CONTROL: the same over is cancelled by a
-    /// settings apply, which is what saving the profile the station is on still runs.
+    /// unlocked, and an apply that affects transmitting cancels it in between). CONTROL: the same
+    /// over is cancelled by such an apply.
     #[test]
     fn saving_a_profile_the_station_is_not_on_keeps_the_planned_over() {
         let _publishing = crate::publishing_saves();
@@ -79755,9 +84069,10 @@ mod tests {
         assert!(applied.is_none(), "the list alone: no settings apply");
         assert_eq!(e.settings().station_profiles[1].antenna, "Vertical");
         drop(e);
-        // CONTROL: a settings apply between plan and key cancels the over.
+        // CONTROL: an apply that changes a transmit setting between plan and key cancels the over.
         let plan = plan_cq(&engine, 2);
-        let now = engine_lock(&engine).settings().clone();
+        let mut now = engine_lock(&engine).settings().clone();
+        now.tx_watchdog_min += 1;
         crate::save_and_publish(&engine, now, false).expect("applied");
         let wave = plan.waveform.build();
         assert!(engine_lock(&engine).commit_tx(&plan, wave, 2).is_empty());
@@ -80528,6 +84843,48 @@ mod tests {
             "the log is record for record what it was"
         );
         assert_eq!(files(), folder, "no before-file");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Cancel ends the check's download from LoTW where it is: LoTW is told to go on only while the
+    /// check is open, its second list is not asked for, and the check says it was canceled, not
+    /// that LoTW failed.
+    #[test]
+    fn cancel_ends_the_checks_download_from_lotw() {
+        use tempo_core::reconcile::check::Channel;
+        let (dir, engine, lotw) = check_scene("check-cancel-download");
+        let checks = crate::ConfirmationChecks::default();
+        let check = |fetch: &crate::WatchedFetch| {
+            let session = checks.start("main");
+            crate::checked_and_held(&checks, session, Channel::Lotw, || {
+                let fetch = crate::until_cancel(&checks, session, fetch);
+                crate::lotw_check_on(&engine, &test_lotw(), &fetch)
+            })
+        };
+        // As `fetch_report_watched`: every piece that arrives asks whether to go on.
+        let sends = |cancel_at: usize| {
+            let (checks, lotw) = (&checks, &lotw);
+            move |url: &str, go_on: &dyn Fn(usize) -> bool| {
+                for got in 1..=3 {
+                    if got == cancel_at {
+                        checks.cancel();
+                    }
+                    if !go_on(got) {
+                        return Err("LoTW: the download was ended".to_string());
+                    }
+                }
+                lotw.fetch(url)
+            }
+        };
+        check(&sends(0)).expect("control: with no Cancel the whole check comes in");
+        assert_eq!(lotw.asked.borrow().len(), 2, "control: both lists");
+        lotw.asked.borrow_mut().clear();
+        assert_eq!(
+            check(&sends(2)),
+            Err(crate::CHECK_CANCELLED.to_string()),
+            "canceled while the first list arrives"
+        );
+        assert_eq!(lotw.asked.borrow().len(), 0, "it ended there");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -81373,6 +85730,63 @@ mod tests {
                     .collect(),
             );
             self
+        }
+    }
+
+    /// The operator's own call is never a need, not even on the watch list: signed with a slash, the
+    /// live feed writes it with a dot.
+    #[test]
+    fn the_operators_own_call_is_no_need_in_either_spelling() {
+        use tempo_app::watchlist::WatchKind::Call;
+        for (me, own) in [
+            ("KD9TAW", "KD9TAW"),
+            ("KD9TAW/P", "KD9TAW/P"),
+            ("KD9TAW/P", "KD9TAW.P"),
+            ("VE3/KD9TAW", "VE3.KD9TAW"),
+        ] {
+            let mut engine = tempo_app::engine::Engine::new(me, "EN52", 0);
+            engine.set_license_class("extra");
+            let station = BoardStation::on_the_air(engine, &[], &[]);
+            for tx in [own, "DL1XX"] {
+                station.live.lock().unwrap().push(propagation::PathSpot {
+                    time: crate::now_unix() - 60,
+                    tx_call: tx.into(),
+                    tx_grid: None,
+                    rx_call: "W9NEAR".into(),
+                    rx_grid: Some("EN53".into()),
+                    band: propagation::Band::B30,
+                    mode: Some("FT8".into()),
+                    snr: Some(-9.0),
+                    freq_mhz: None,
+                });
+            }
+            let calls = |board: Vec<propagation::NeedAlert>| {
+                board.into_iter().map(|a| a.call).collect::<Vec<_>>()
+            };
+            assert_eq!(calls(station.board()), ["DL1XX"], "{me} as {own}");
+            station.watching(&[(Call, own)]);
+            assert_eq!(calls(station.board()), ["DL1XX"], "{me} as {own}, watched");
+        }
+    }
+
+    /// Nor is the operator's own activation, whichever way its feed spells the call.
+    #[test]
+    fn the_operators_own_activation_is_no_need_in_either_spelling() {
+        for (me, own) in [
+            ("KD9TAW", "KD9TAW"),
+            ("KD9TAW/P", "KD9TAW/P"),
+            ("KD9TAW/P", "KD9TAW.P"),
+            ("VE3/KD9TAW", "VE3.KD9TAW"),
+        ] {
+            let mut engine = tempo_app::engine::Engine::new(me, "EN52", 0);
+            engine.set_license_class("extra");
+            let feed = [
+                live_spot("POTA", own, "US-0001", 60),
+                live_spot("POTA", "W9XYZ", "US-0002", 60),
+            ];
+            let board = needed_board_for(engine, &[], &[("POTA", &feed)]);
+            let calls: Vec<&str> = board.iter().map(|a| a.call.as_str()).collect();
+            assert_eq!(calls, ["W9XYZ"], "{me} as {own}");
         }
     }
 
@@ -83207,6 +87621,437 @@ mod tests {
         assert!(!k1abc.worked_today_utc);
     }
 
+    /// A station last worked before the B4 cutoff reads as not worked, so no period beside Hide
+    /// worked hides it. That it was worked on this band stays: the needs beside it ask that.
+    #[test]
+    fn a_spot_last_worked_before_the_b4_cutoff_reads_as_not_worked() {
+        use tempo_net::cluster::{ClusterSpot, SpotBuffer};
+        let now = crate::now_unix();
+        let day = 86_400;
+        let mut e = tempo_app::engine::Engine::new("KD9TAW", "EN52", 0);
+        e.log_qso(park_rec("W6OLD", None, now - 9 * day));
+        e.log_qso(park_rec("W6NEW", None, now - 5 * day));
+        let engine: SharedEngine = std::sync::Arc::new(std::sync::Mutex::new(e));
+        let mut buf = SpotBuffer::new(100);
+        for call in ["W6OLD", "W6NEW"] {
+            buf.push(ClusterSpot {
+                spotter: "W3LPL".into(),
+                dx_call: call.into(),
+                freq_khz: 14_025.0,
+                comment: String::new(),
+                time_utc: None,
+                received_unix: 0,
+                corroborators: Vec::new(),
+                rbn: false,
+            });
+        }
+        let spots: crate::SharedSpots = std::sync::Arc::new(std::sync::Mutex::new(buf));
+        let worked = |since: String| {
+            let settings = tempo_app::settings::Settings {
+                b4_since: since,
+                ..engine_lock(&engine).settings().clone()
+            };
+            engine_lock(&engine).apply_settings(settings);
+            let rows = crate::read_spots_with(&spots, &engine, false, &|| None).expect("rows");
+            ["W6OLD", "W6NEW"].map(|call| {
+                let r = rows.iter().find(|r| r.call == call).expect("a row");
+                (r.worked_ago_secs.is_some(), r.worked_band)
+            })
+        };
+        assert_eq!(worked(String::new()), [(true, true), (true, true)]);
+        let week = tempo_core::logbook::lotw_pull_date((now - 7 * day) as u64);
+        assert_eq!(worked(week), [(false, true), (true, true)]);
+    }
+
+    /// #752: W1AW/1VT, worked a moment ago, stayed on the Spots board with 7 days picked. The needs
+    /// the board is handed name it for the confirmation and nothing else, so its row has to say it
+    /// is worked on this band; on a band it was not worked on, it must not.
+    #[test]
+    fn a_station_just_worked_is_needed_for_its_confirmation_alone_and_its_spot_says_it_is_worked_here(
+    ) {
+        use propagation::NeedTag::Confirm;
+        use std::sync::{Arc, Mutex};
+        use tempo_net::cluster::{ClusterSpot, SpotBuffer};
+        let now = crate::now_unix();
+        let mut e = tempo_app::engine::Engine::new("KD9TAW", "EN52", 0);
+        // Logged with no state: the app's own resolver reads Vermont off the call.
+        e.set_state_resolver(super::subdivision_hint);
+        let mut rec = pass_qso("W1AW/1VT", "FN34", "20M", 14.225);
+        rec.mode = "SSB".into();
+        rec.when_unix = (now - 180) as u64;
+        e.log_qso(rec);
+        e.log_qso(park_rec("KH6/K1ABC", None, now - 180));
+        let engine: SharedEngine = Arc::new(Mutex::new(e));
+        let mut buf = SpotBuffer::new(100);
+        for (call, khz) in [
+            ("W1AW/1VT", 14_225.0),
+            ("W1AW/1VT", 7_225.0),
+            ("K1ABC", 14_250.0),
+        ] {
+            buf.push(ClusterSpot {
+                spotter: "W3LPL".into(),
+                dx_call: call.into(),
+                freq_khz: khz,
+                comment: String::new(),
+                time_utc: None,
+                received_unix: now as u64,
+                corroborators: Vec::new(),
+                rbn: false,
+            });
+        }
+        let spots: crate::SharedSpots = Arc::new(Mutex::new(buf));
+        let live: crate::SharedLivePaths = Arc::new(Mutex::new(propagation::LiveSpots::default()));
+        let region =
+            crate::SharedRegionPaths(Arc::new(Mutex::new(propagation::LiveSpots::default())));
+        let ota: crate::SharedOtaSpots = Arc::new(Mutex::new(std::collections::HashMap::new()));
+        let alerts = crate::read_need_alerts(
+            engine_lock(&engine),
+            &Default::default(),
+            &live,
+            &region,
+            &spots,
+            &ota,
+        )
+        .expect("the board reads");
+        assert_eq!(tags_on(&alerts, "W1AW/1VT", "20m"), vec![Confirm]);
+        let rows = crate::read_spots_with(&spots, &engine, false, &|| None).expect("rows");
+        let row = |call: &str, band: &str| {
+            let r = rows
+                .iter()
+                .find(|r| r.call == call && r.band == band)
+                .unwrap_or_else(|| panic!("no {call} row on {band}"));
+            (r.worked_ago_secs.is_some(), r.worked_band)
+        };
+        assert_eq!(row("W1AW/1VT", "20m"), (true, true));
+        assert_eq!(row("W1AW/1VT", "40m"), (true, false), "worked, not here");
+        // Worked from Hawaii: the same station, and at home another contact could confirm more.
+        assert_eq!(row("K1ABC", "20m"), (true, false));
+    }
+
+    /// ⭐ **In a contest "worked" is worked in THAT contest, by its own dupe rule** (#752): a station
+    /// logged before it is fresh again, and one logged in it is a dupe where the contest says so.
+    /// One contest of each kind of rule: once per band, per band and mode, once in all, and once per
+    /// county or grid, which a spot does not name, so a station that moved is never called a dupe.
+    #[test]
+    fn a_contest_spot_says_whether_its_station_is_a_dupe_by_that_contests_rule() {
+        use tempo_net::cluster::{ClusterSpot, SpotBuffer};
+        let _ = tempo_core::contest::install_call_resolver(crate::contest_place_call);
+        let settings = |event: &str, on: bool| tempo_app::settings::Settings {
+            mycall: "W9XYZ".into(),
+            fd_event: event.into(),
+            fd_active: on,
+            fd_class: "1D".into(),
+            fd_section: "IL".into(),
+            contest_check: "74".into(),
+            contest_category_assisted: "ASSISTED".into(),
+            contest_category_power: "LOW".into(),
+            contest_cq_zone: 4,
+            contest_qth_state: "WI".into(),
+            mygrid: "EN52".into(),
+            band: "20m".into(),
+            dial_mhz: 14.025,
+            ..Default::default()
+        };
+        // K1IN is worked in the contest on 20 m CW, K1OLD an hour before it, K1NEW never.
+        let mut buf = SpotBuffer::new(100);
+        for call in ["K1IN", "K1OLD", "K1NEW"] {
+            for freq_khz in [14_025.0, 14_250.0, 7_025.0] {
+                buf.push(ClusterSpot {
+                    spotter: "W3LPL".into(),
+                    dx_call: call.into(),
+                    freq_khz,
+                    comment: String::new(),
+                    time_utc: None,
+                    received_unix: 0,
+                    corroborators: Vec::new(),
+                    rbn: false,
+                });
+            }
+        }
+        let spots: crate::SharedSpots = std::sync::Arc::new(std::sync::Mutex::new(buf));
+        // Each call's answer on 20 m CW, 20 m phone and 40 m CW.
+        let dupes = |e: tempo_app::engine::Engine| -> Vec<[Option<bool>; 3]> {
+            let engine: SharedEngine = std::sync::Arc::new(std::sync::Mutex::new(e));
+            let rows = crate::read_spots_with(&spots, &engine, false, &|| None).expect("rows");
+            let at = |call: &str, mhz: f64| {
+                rows.iter()
+                    .find(|r| r.call == call && (r.freq_mhz - mhz).abs() < 0.001)
+                    .unwrap_or_else(|| panic!("{call} on {mhz}"))
+                    .contest_dupe
+            };
+            ["K1IN", "K1OLD", "K1NEW"]
+                .map(|c| [at(c, 14.025), at(c, 14.250), at(c, 7.025)])
+                .to_vec()
+        };
+        let (no, yes) = (Some(false), Some(true));
+        for (event, exchange, worked_in_it) in [
+            ("cqww_cw", vec![("RST", "599"), ("ZN", "5")], [yes, yes, no]),
+            (
+                "arrlfd",
+                vec![("CLASS", "2A"), ("SECTION", "CT")],
+                [yes, no, no],
+            ),
+            (
+                "arrlss_cw",
+                vec![
+                    ("NR", "12"),
+                    ("PREC", "A"),
+                    ("CALL", "K1IN"),
+                    ("CK", "71"),
+                    ("SEC", "CT"),
+                ],
+                [yes, yes, yes],
+            ),
+            ("ilqp", vec![("RST", "599"), ("QTH", "COOK")], [no, no, no]),
+            ("arrlvhf_jun", vec![("GRID", "FN31")], [no, no, no]),
+        ] {
+            let mut e = tempo_app::engine::Engine::with_settings(settings(event, true));
+            let mut before = pass_qso("K1OLD", "FN31", "20m", 14.025);
+            before.mode = "CW".into();
+            before.when_unix = (crate::now_unix() - 3_600) as u64;
+            e.log_qso(before);
+            e.set_mode("fieldday-sp")
+                .unwrap_or_else(|why| panic!("{event} starts: {why}"));
+            let fields: Vec<(String, String)> = exchange
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect();
+            assert_eq!(
+                e.contest_log_manual("K1IN", &fields, "CW", None),
+                Ok(true),
+                "{event}: the contact enters the contest log"
+            );
+            assert_eq!(
+                dupes(e),
+                vec![worked_in_it, [no; 3], [no; 3]],
+                "{event}: 20 m CW, 20 m phone, 40 m CW, of the one worked in it, before it, never"
+            );
+        }
+        // No contest, or its switch off with the contest's log still open: nothing to say, and the
+        // ordinary rule judges the row.
+        let idle = tempo_app::engine::Engine::with_settings(settings("arrlfd", false));
+        assert_eq!(dupes(idle), vec![[None; 3]; 3], "outside a contest");
+        let mut off = tempo_app::engine::Engine::with_settings(settings("arrlfd", false));
+        off.set_mode("fieldday-sp").expect("the log opens");
+        assert_eq!(dupes(off), vec![[None; 3]; 3], "Contest mode off");
+    }
+
+    /// ⭐ **A dupe can still be needed, and its spot says where the contest has the contact** (#752).
+    /// Sweepstakes counts a station once in all: Hawaii worked on 20 m is a dupe on 40 m, where the
+    /// logbook has none of it. CQ WW counts it once per band: a German worked on 20 m CW is one on
+    /// 20 m SSB, a new mode. On the band and mode of the contact itself the need is only out of date.
+    /// The answer is the same with the contest merged into the logbook or not.
+    #[test]
+    fn a_contest_dupe_says_whether_its_contact_was_on_this_very_band_and_mode() {
+        use propagation::NeedTag::{self, NewBand, NewMode};
+        use std::sync::{Arc, Mutex};
+        use tempo_net::cluster::{ClusterSpot, SpotBuffer};
+        let _ = tempo_core::contest::install_call_resolver(crate::contest_place_call);
+        let ss = [
+            ("NR", "12"),
+            ("PREC", "A"),
+            ("CALL", "KH6LC"),
+            ("CK", "71"),
+            ("SEC", "PAC"),
+        ];
+        let ww = [("RST", "599"), ("ZN", "14")];
+        let fd = [("CLASS", "2A"), ("SECTION", "CT")];
+        // What the row says: a dupe, its contact on this very band and mode, worked on this band.
+        let (same, other_mode, other_band, no) = (
+            (true, true, true),
+            (true, false, true),
+            (true, false, false),
+            (false, false, false),
+        );
+        // The contest, its exchange, the station, the contact, the spot, and the need left there.
+        #[allow(clippy::type_complexity)]
+        let cases: [(
+            &str,
+            &[(&str, &str)],
+            &str,
+            (&str, Option<&str>),
+            (f64, &str),
+            _,
+            Option<NeedTag>,
+        ); 9] = [
+            (
+                "arrlss_cw",
+                &ss,
+                "KH6LC",
+                ("CW", None),
+                (14_025.0, ""),
+                same,
+                None,
+            ),
+            (
+                "arrlss_cw",
+                &ss,
+                "KH6LC",
+                ("CW", None),
+                (7_025.0, ""),
+                other_band,
+                Some(NewBand),
+            ),
+            (
+                "cqww_cw",
+                &ww,
+                "DL1ABC",
+                ("CW", None),
+                (14_025.0, ""),
+                same,
+                None,
+            ),
+            (
+                "cqww_cw",
+                &ww,
+                "DL1ABC",
+                ("CW", None),
+                (14_250.0, ""),
+                other_mode,
+                Some(NewMode),
+            ),
+            (
+                "cqww_cw",
+                &ww,
+                "DL1ABC",
+                ("CW", None),
+                (7_025.0, ""),
+                no,
+                Some(NewBand),
+            ),
+            // Field Day counts the digital modes as one, the Needed board each on its own.
+            (
+                "arrlfd",
+                &fd,
+                "K1IN",
+                ("DIG", Some("RTTY")),
+                (14_085.0, "RTTY 20 dB"),
+                same,
+                None,
+            ),
+            (
+                "arrlfd",
+                &fd,
+                "K1IN",
+                ("DIG", Some("RTTY")),
+                (14_074.0, "FT8 -6 dB"),
+                other_mode,
+                Some(NewMode),
+            ),
+            // A person's spot names no exact mode, so the class decides.
+            (
+                "arrlfd",
+                &fd,
+                "K1IN",
+                ("DIG", Some("RTTY")),
+                (14_085.0, ""),
+                same,
+                None,
+            ),
+            (
+                "arrlfd",
+                &fd,
+                "K1IN",
+                ("DIG", Some("RTTY")),
+                (14_025.0, ""),
+                no,
+                Some(NewMode),
+            ),
+        ];
+        for (event, exchange, call, (class, submode), (khz, comment), says, need) in cases {
+            for merged in [false, true] {
+                let at = format!("{event}: {call} at {khz} {comment}, merged {merged}");
+                let mut e =
+                    tempo_app::engine::Engine::with_settings(tempo_app::settings::Settings {
+                        mycall: "W9XYZ".into(),
+                        fd_event: event.into(),
+                        fd_active: true,
+                        fd_class: "1D".into(),
+                        fd_section: "IL".into(),
+                        contest_check: "74".into(),
+                        contest_category_assisted: "ASSISTED".into(),
+                        contest_category_power: "LOW".into(),
+                        contest_cq_zone: 4,
+                        contest_qth_state: "WI".into(),
+                        mygrid: "EN52".into(),
+                        band: "20m".into(),
+                        dial_mhz: 14.025,
+                        ..Default::default()
+                    });
+                // The state read off the call, as the app does.
+                e.set_state_resolver(super::subdivision_hint);
+                let opening = Mutex::new(e);
+                tempo_app::engine::act_opening_session(
+                    &opening,
+                    |_| true,
+                    |e| e.set_mode("fieldday-sp").map_err(|why| why.to_string()),
+                    |_| (),
+                )
+                .expect("the contest starts");
+                let mut e = opening.into_inner().unwrap();
+                let fields: Vec<(String, String)> = exchange
+                    .iter()
+                    .map(|(k, v)| (k.to_string(), v.to_string()))
+                    .collect();
+                assert_eq!(
+                    e.contest_log_manual(call, &fields, class, submode),
+                    Ok(true)
+                );
+                if merged {
+                    e.fd_merge_to_general().expect("merges");
+                }
+                let engine: SharedEngine = Arc::new(Mutex::new(e));
+                let mut buf = SpotBuffer::new(10);
+                buf.push(ClusterSpot {
+                    spotter: "W3LPL".into(),
+                    dx_call: call.into(),
+                    freq_khz: khz,
+                    comment: comment.into(),
+                    time_utc: None,
+                    received_unix: crate::now_unix() as u64,
+                    corroborators: Vec::new(),
+                    rbn: !comment.is_empty(),
+                });
+                let spots: crate::SharedSpots = Arc::new(Mutex::new(buf));
+                let rows = crate::read_spots_with(&spots, &engine, false, &|| None).expect("rows");
+                let r = &rows[0];
+                let dupe = r.contest_dupe == Some(true);
+                assert_eq!(
+                    (dupe, r.contest_worked_here, dupe && r.worked_band),
+                    says,
+                    "{at}"
+                );
+                // What the logbook still wants there, once it has the contact.
+                if merged {
+                    let live: crate::SharedLivePaths =
+                        Arc::new(Mutex::new(propagation::LiveSpots::default()));
+                    let region = crate::SharedRegionPaths(Arc::new(Mutex::new(
+                        propagation::LiveSpots::default(),
+                    )));
+                    let ota: crate::SharedOtaSpots =
+                        Arc::new(Mutex::new(std::collections::HashMap::new()));
+                    let alerts = crate::read_need_alerts(
+                        engine_lock(&engine),
+                        &Default::default(),
+                        &live,
+                        &region,
+                        &spots,
+                        &ota,
+                    )
+                    .expect("the board reads");
+                    let tags = tags_on(&alerts, call, &r.band);
+                    match need {
+                        Some(tag) => assert!(tags.contains(&tag), "{at}: {tags:?}"),
+                        None => assert!(
+                            tags.iter().all(|t| *t == NeedTag::Confirm),
+                            "{at}: {tags:?}"
+                        ),
+                    }
+                }
+            }
+        }
+    }
+
     /// ⭐ **While a contest runs, a spot carries the multipliers working it would add** — by the
     /// contest's own scoring, the entity resolved as a logged contact's is, a received value known
     /// only from the station's own earlier contact — and outside a contest it carries none.
@@ -84370,7 +89215,8 @@ mod tests {
         let text = "CQ TEST;FA00007000000 DE KD9TAW";
         let now = engine_lock(&engine).remote_transmit_stand_down_generation();
         let sent = ask("send_cw", json!({"text": text, "afar": {"standDown": now}}));
-        assert!(sent.is_ok(), "premise: the start from afar ran: {sent:?}");
+        let sent = sent.expect("premise: the start from afar ran");
+        assert_eq!(sent["taken"], false, "the CW screen there keeps the text");
         key_what_is_queued();
         assert_eq!(
             wire.lock().unwrap().clone(),
@@ -86200,10 +91046,11 @@ mod tests {
         assert_eq!(
             lotw.bounds_asked(),
             [
+                (None, None, "2026-10-15%2008%3A00%3A00".to_string()),
                 (y("2025-01-01"), y("2025-12-31"), from_1900.clone()),
                 (None, y("2024-12-31"), from_1900),
             ],
-            "it goes on from 2025"
+            "what is new since, then on from 2025"
         );
         assert_eq!(
             cursor_and_place(&engine),
@@ -86211,6 +91058,219 @@ mod tests {
             "the newest year's high-water, not the last year's"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A log with an old pull owed: 2026 is in, LoTW does not answer 2025, 2024 waits. The
+    /// contact of 2025 waits for LoTW's word that it holds the upload.
+    fn owed_scene(tag: &str) -> (std::path::PathBuf, SharedEngine, LargeLotw) {
+        let log = tempo_core::logbook::parse_adif(
+            &[
+                dated_row("N0SUP", "20240115", ""),
+                dated_row(
+                    "K1ABC",
+                    "20250601",
+                    "<APP_TEMPO_UL_LOTW:19>pending|1748779200|",
+                ),
+                dated_row("W1AW", "20260301", ""),
+            ]
+            .concat(),
+        );
+        let (dir, engine) = store_holding(tag, &log);
+        let named = crate::Settings {
+            lotw_username: "k2def-test".into(),
+            ..engine.lock().unwrap().settings().clone()
+        };
+        engine.lock().unwrap().apply_settings(named);
+        let lotw = LargeLotw::scene();
+        lotw.fail_years.borrow_mut().push(2025);
+        let saved = std::cell::RefCell::new(Vec::new());
+        fetch_lotw(&engine, &lotw, &saved).expect_err("2025 is not answered");
+        assert_eq!(
+            cursor_and_place(&engine),
+            (
+                String::new(),
+                false,
+                2025,
+                "2026-10-15 08:00:00".to_string()
+            ),
+            "premise: 2025 is owed"
+        );
+        lotw.asked.borrow_mut().clear();
+        (dir, engine, lotw)
+    }
+
+    /// ★ An old year LoTW cannot deliver does not hold back today's confirmations. While it is
+    /// owed, every Fetch LoTW first asks for what LoTW matched since the last one, and for the
+    /// uploads it holds, and only then for the old year; the place keeps the old year and moves on
+    /// to what is in. When the old year does come, nothing is counted or listed twice, and the
+    /// cursor left is the newest high-water. The password is in no message and no log line.
+    #[test]
+    fn todays_confirmations_come_in_while_an_old_year_is_owed() {
+        let (dir, engine, mut lotw) = owed_scene("lotw-owed-new-first");
+        let unlogged = dated_row("W9ZZZ", "20250701", "<QSL_RCVD:1>Y");
+        lotw.since_answer = year_answer(
+            "2026-10-17 10:00:00",
+            &[
+                dated_row("N0SUP", "20240115", "<QSL_RCVD:1>Y"),
+                unlogged.clone(),
+            ],
+        );
+        let year_2025 = [dated_row("K1ABC", "20250601", "<QSL_RCVD:1>Y"), unlogged];
+        lotw.years
+            .insert(2025, year_answer("2026-09-01 07:00:00", &year_2025));
+        let saved = std::cell::RefCell::new(Vec::new());
+
+        crate::CONN_SEEN.with(|s| *s.borrow_mut() = Some(Vec::new()));
+        let e = fetch_lotw(&engine, &lotw, &saved).expect_err("2025 is still not answered");
+        assert_eq!(confirmed(&engine), ["N0SUP", "W1AW"], "the new one is in");
+        assert!(e.contains("Nexus saved 1 newly confirmed"), "{e}");
+        assert!(e.contains("your 2025 contacts (piece 2 of 3"), "{e}");
+        assert!(e.contains("new confirmations always come in first"), "{e}");
+        let from_1900 = "1900-01-01".to_string();
+        let the_2025_piece = (y("2025-01-01"), y("2025-12-31"), from_1900.clone());
+        assert_eq!(
+            lotw.bounds_asked(),
+            [
+                (None, None, "2026-10-15%2008%3A00%3A00".to_string()),
+                the_2025_piece.clone(),
+            ],
+            "what is new first, then the year owed, each once"
+        );
+        let own = |u: &String| u.contains("&qso_qsl=no");
+        assert_eq!(
+            lotw.asked.borrow().iter().position(own),
+            Some(1),
+            "the uploads LoTW holds are asked for before the year owed"
+        );
+        assert_eq!(lotw.asked.borrow().len(), 3, "and once");
+        let place = (
+            String::new(),
+            false,
+            2025,
+            "2026-10-17 10:00:00".to_string(),
+        );
+        assert_eq!(cursor_and_place(&engine), place);
+        assert_eq!(
+            saved.borrow().last().map(|s| s.lotw_sweep_since.clone()),
+            Some("2026-10-17 10:00:00".to_string()),
+            "the place reaches the settings file"
+        );
+        let said = crate::CONN_SEEN.with(|s| s.take()).expect("kept above");
+        assert!(!said.is_empty(), "control: lines were kept");
+        for line in said.iter().map(|l| l.2.as_str()).chain([e.as_str()]) {
+            for secret in ["not-a-password", "password=", "login=", "https://"] {
+                assert!(!line.contains(secret), "{secret} in: {line}");
+            }
+        }
+
+        lotw.fail_years.borrow_mut().clear();
+        lotw.asked.borrow_mut().clear();
+        let r = fetch_lotw(&engine, &lotw, &saved).expect("the rest");
+        assert_eq!(r.newly_confirmed, 1, "only K1ABC is new");
+        assert_eq!(
+            r.orphans.len(),
+            1,
+            "one contact not in the log, listed once"
+        );
+        assert_eq!(confirmed(&engine), ["K1ABC", "N0SUP", "W1AW"]);
+        assert_eq!(
+            lotw.bounds_asked(),
+            [
+                (None, None, "2026-10-17%2010%3A00%3A00".to_string()),
+                the_2025_piece,
+                (None, y("2024-12-31"), from_1900),
+            ]
+        );
+        assert_eq!(
+            cursor_and_place(&engine),
+            ("2026-10-17 10:00:00".to_string(), true, 0, String::new())
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// While an old year is owed: a download of what is new that stops before its end does not
+    /// move the place past what it lost, and one LoTW refuses ends the Fetch there, with no
+    /// further request to a LoTW that is busy.
+    #[test]
+    fn a_failed_download_of_what_is_new_moves_no_place_and_asks_nothing_more() {
+        let (dir, engine, mut lotw) = owed_scene("lotw-owed-new-fails");
+        let place = cursor_and_place(&engine);
+        let saved = std::cell::RefCell::new(Vec::new());
+        lotw.since_answer = year_answer(
+            "2026-10-17 10:00:00",
+            &[dated_row("N0SUP", "20240115", "<QSL_RCVD:1>Y")],
+        )
+        .replace("<APP_LoTW_EOF>\n", "");
+        fetch_lotw(&engine, &lotw, &saved).expect_err("2025 is still not answered");
+        assert_eq!(cursor_and_place(&engine), place, "a cut answer");
+
+        lotw.asked.borrow_mut().clear();
+        let asked = std::cell::Cell::new(0);
+        let refused = crate::download_lotw_report_on(
+            &engine,
+            "k2def-test",
+            "not-a-password",
+            SWEEP_NOW,
+            &|_| {
+                asked.set(asked.get() + 1);
+                Err("LoTW: server returned HTTP 503".into())
+            },
+            &|s| saved.borrow_mut().push(s),
+        );
+        assert_eq!(refused.unwrap_err(), "LoTW: server returned HTTP 503");
+        assert_eq!(asked.get(), 1, "one request, refused, and no more");
+        assert_eq!(cursor_and_place(&engine), place, "a refusal");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// One download from LoTW at a time, whichever screen starts it: Fetch LoTW and Check
+    /// confirmations, the commands themselves, are both refused while one runs. The next may run
+    /// when it is over, however it ended.
+    #[test]
+    fn a_second_lotw_download_waits_for_the_first() {
+        use tauri::Manager;
+        // No LoTW username is set, so a command that is let through says that and asks LoTW
+        // nothing.
+        let engine = crate::Engine::new("W9XYZ", "EN52", 0);
+        let engine: SharedEngine = std::sync::Arc::new(std::sync::Mutex::new(engine));
+        let app = tauri::test::mock_builder()
+            .manage(engine)
+            .manage(crate::SharedConfirmationChecks::default())
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .expect("a mock app");
+        let pressed = || {
+            let checks = app.state::<crate::SharedConfirmationChecks>();
+            let session = checks.start("main");
+            let fetch = crate::download_lotw_report(app.state());
+            let check = crate::confirmation_check(app.state(), checks, session, "lotw".into());
+            [
+                tauri::async_runtime::block_on(fetch).expect_err("Fetch LoTW"),
+                tauri::async_runtime::block_on(check).expect_err("Check confirmations"),
+            ]
+        };
+        for e in crate::one_lotw_download(|| Ok(pressed())).expect("the first runs") {
+            assert!(e.contains("already running"), "{e}");
+        }
+        for e in pressed() {
+            assert!(e.contains("LoTW username"), "control, none running: {e}");
+        }
+        crate::one_lotw_download(|| Err::<(), _>("failed".into())).expect_err("runs, and fails");
+        let panicked = std::panic::catch_unwind(|| {
+            let _ = crate::one_lotw_download(|| -> Result<(), String> { panic!("mid-download") });
+        });
+        assert!(panicked.is_err());
+        assert_eq!(crate::one_lotw_download(|| Ok(7)), Ok(7));
+    }
+
+    /// The Connections log says how much has arrived, in MB, and not with every packet.
+    #[test]
+    fn the_connections_log_says_how_much_of_a_lotw_report_has_arrived() {
+        crate::CONN_SEEN.with(|s| *s.borrow_mut() = Some(Vec::new()));
+        crate::lotw_so_far(std::time::Duration::ZERO)(6_920_601);
+        crate::lotw_so_far(crate::LOTW_SO_FAR_EVERY)(6_920_601); // too soon to say it again
+        let said = crate::CONN_SEEN.with(|s| s.take()).expect("kept above");
+        let line = "still arriving from LoTW: 6.6 MB so far".to_string();
+        assert_eq!(said, [("LoTW".to_string(), "info".to_string(), line)]);
     }
 
     /// LoTW's answer to a wrong username or password: its sign-in page, sent with HTTP 200 in
@@ -87054,9 +92114,13 @@ mod secrets_toward_remote_tests {
         shack
             .js8_sound_files
             .insert("cq".into(), "C:\\Shack\\Sounds\\cq.wav".into());
+        shack
+            .sound_files
+            .insert("myCall".into(), "C:\\Shack\\Sounds\\call.wav".into());
         let read = serde_json::to_value(settings_read(&shack, Some(&afar), false)).unwrap();
         assert_eq!(read["js8SoundFiles"], serde_json::json!({}), "from afar");
-        assert!(!read.to_string().contains("cq.wav"), "from afar: {read}");
+        assert_eq!(read["soundFiles"], serde_json::json!({}), "from afar");
+        assert!(!read.to_string().contains(".wav"), "from afar: {read}");
         let own = serde_json::to_value(settings_read(&shack, None, false)).unwrap();
         assert_eq!(
             own["js8SoundFiles"],
@@ -87066,7 +92130,8 @@ mod secrets_toward_remote_tests {
         let mut save = settings_read(&shack, Some(&afar), false).settings;
         command_dispatch::keep_the_shacks_settings(&shack, &mut save, Some(&afar));
         assert_eq!(
-            save.js8_sound_files, shack.js8_sound_files,
+            (&save.js8_sound_files, &save.sound_files),
+            (&shack.js8_sound_files, &shack.sound_files),
             "a save from afar keeps the station's"
         );
     }
@@ -88748,9 +93813,12 @@ mod qrz_profile_key_tests {
         fn delete_missed_replace(
             &self,
             key: &str,
-            _recovery: &tempo_core::qrz::QrzMissRecovery,
+            recovery: &tempo_core::qrz::QrzMissRecovery,
         ) -> Result<String, String> {
             self.sent.borrow_mut().push(("delete", key.to_string()));
+            self.sent
+                .borrow_mut()
+                .push(("deleted", recovery.logid().to_string()));
             Ok("RESULT=OK&COUNT=1".into())
         }
     }
@@ -88786,16 +93854,16 @@ mod qrz_profile_key_tests {
             .switch_station_profile(HOME_STATION_PROFILE)
             .unwrap();
 
-        assert!(qrz_correct_undo_miss_with(&keychain(&[]), &qrz).is_err());
+        assert!(qrz_correct_undo_miss_with(&replaced.message, &keychain(&[]), &qrz).is_err());
         assert!(qrz.keys("delete").is_empty(), "no key: nothing is sent");
         let station_only = keychain(&[(QRZ_LOGBOOK_KEYCHAIN_USER, STATION_KEY)]);
-        assert!(qrz_correct_undo_miss_with(&station_only, &qrz).is_err());
+        assert!(qrz_correct_undo_miss_with(&replaced.message, &station_only, &qrz).is_err());
         assert!(
             qrz.keys("delete").is_empty(),
             "the park key gone: never sent with the station key"
         );
 
-        qrz_correct_undo_miss_with(&keys, &qrz).expect("the authority was kept");
+        qrz_correct_undo_miss_with(&replaced.message, &keys, &qrz).expect("the authority was kept");
         assert_eq!(qrz.keys("replace"), vec![PARK_KEY.to_string()]);
         assert_eq!(
             qrz.keys("delete"),
@@ -88803,10 +93871,51 @@ mod qrz_profile_key_tests {
             "on Home, the delete still goes into the park call's book"
         );
         assert!(
-            qrz_correct_undo_miss_with(&keys, &qrz).is_err(),
+            qrz_correct_undo_miss_with(&replaced.message, &keys, &qrz).is_err(),
             "the authority is used up"
         );
         assert_eq!(qrz.keys("delete").len(), 1);
+    }
+
+    /// ⭐ Two windows each hold a missed correction: "Delete the duplicate" in either removes the
+    /// record its own message names, whichever was reported last, and a second press removes none.
+    #[test]
+    fn two_missed_replaces_each_remove_their_own_duplicate() {
+        let (engine, park) = station_with_a_park_profile();
+        let keys = every_key(&park);
+        engine_lock(&engine).switch_station_profile(&park).unwrap();
+        let miss = |call: &str, logid: &str| {
+            let mut rec = logged_under(Some("KD9TAW/P"));
+            rec.call = call.into();
+            rec.mode = "USB".into();
+            rec.freq_mhz = 14.250;
+            let copy = format!(
+                "&lt;CALL:{}&gt;{call}&lt;BAND:3&gt;20m&lt;MODE:3&gt;SSB&lt;QSO_DATE:8&gt;20260925\
+                 &lt;TIME_ON:6&gt;120000&lt;STATION_CALLSIGN:8&gt;KD9TAW/P&lt;EOR&gt;\n",
+                call.len()
+            );
+            let qrz = RecordingQrz {
+                fetch: format!("RESULT=OK&COUNT=1&ADIF={copy}"),
+                insert: format!("RESULT=OK&COUNT=1&LOGID={logid}"),
+                sent: RefCell::new(Vec::new()),
+            };
+            let said = qrz_correct_apply_with(&engine, LoggedQso::from(rec), 1, &keys, &qrz)
+                .expect("the replace runs");
+            assert!(said.can_recover, "{}", said.message);
+            (said.message, qrz)
+        };
+        let (first, qrz) = miss("W1AW", "130877801");
+        let (second, _) = miss("K1ABC", "130877802");
+
+        let removed = qrz_correct_undo_miss_with(&first, &keys, &qrz).expect("the first window's");
+        assert!(removed.contains("W1AW"), "{removed}");
+        assert_eq!(qrz.keys("deleted"), vec!["130877801".to_string()]);
+        assert!(qrz_correct_undo_miss_with(&first, &keys, &qrz).is_err());
+        assert_eq!(qrz.keys("deleted").len(), 1, "a second press removes none");
+
+        qrz_correct_undo_miss_with(&second, &keys, &qrz)
+            .expect("the second window's is still held");
+        assert_eq!(qrz.keys("deleted")[1], "130877802");
     }
 
     /// Two profiles with the same call: the one the station is on goes first when it has that
@@ -94211,6 +99320,7 @@ mod keyring_locked_tests {
                 &mut now,
                 300,
             );
+            settle_journals(&engine);
             assert!(
                 path.exists(),
                 "premise: the held file still owes HRDLog.net"
@@ -94239,6 +99349,7 @@ mod keyring_locked_tests {
                 &mut now,
                 3600,
             );
+            settle_journals(&engine);
             results.push((
                 restart,
                 sends_to(legs::HRDLOG),
@@ -94330,6 +99441,7 @@ mod keyring_locked_tests {
                 &mut now,
                 60,
             );
+            settle_journals(&engine);
             assert!(path.exists(), "premise: the held file still owes both");
             if restart {
                 drop(engine);
@@ -94358,6 +99470,7 @@ mod keyring_locked_tests {
                 &mut now,
                 3600,
             );
+            settle_journals(&engine);
             results.push((
                 restart,
                 sends_to(legs::HRDLOG),
@@ -94721,6 +99834,7 @@ mod keyring_locked_tests {
                 &mut now,
                 3600,
             );
+            settle_journals(&engine);
             results.push((
                 restart,
                 [

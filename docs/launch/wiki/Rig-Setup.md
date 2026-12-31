@@ -30,7 +30,7 @@ For almost every rig the quickest setup is **Settings ▸ Radio ▸ Rig & CAT �
 radio**. One scan reads your USB devices *and* finds FlexRadios on the LAN, then
 fills the model, port, and paired audio in one click — and if Windows is missing a
 USB-serial driver, it shows the exact download link. Review what it filled, then
-**Save** and click **Test CAT**. A read-back like `✓ 14.074 MHz` means the port
+press **Apply and test**. A read-back like `✓ 14.074 MHz` means the port
 opened, the model is right, and the rig answered.
 
 Everything comes down to one choice — the **Connection** dropdown: **Serial
@@ -71,12 +71,13 @@ in the rig menu before sending macros. (Same on the **FT-991/991A** and similar 
 
 ---
 
-## Icom — one cable, done
+## Icom — one cable, one menu item
 
 Icom rigs connect over **Serial** and speak CI-V. Modern Icoms report their model
 in the USB product string, so Detect usually identifies the exact radio in one
 scan. The IC-7300 (and 705 / 7610 / 905 / 9700) carry CAT and a USB Audio Codec
-over a single cable — the smoothest first-contact path in Nexus. The six with a
+over a single cable. Then set the radio's **DATA MOD** (**DATA1 MOD** on the 7610) to **USB**
+in its SET ▸ Connectors menu: a radio left on ACC keys in FT8 with no power out. The six with a
 network port built in (IC-7610, IC-9700, IC-705, IC-905, IC-7760 and IC-7300MK2) can
 also connect over your LAN or Wi-Fi with **Icom network (LAN / Wi-Fi) — Beta**:
 receive and control only, with no audio over it yet, so keep the USB cable for audio.
@@ -125,8 +126,8 @@ and off by default**, and it is **not yet confirmed on hardware here** — if
 decodes stop after you switch it on, switch it back off and the Hamlib CAT path
 above is unchanged underneath.
 
-**rigctld TCP Port = 4534.** In **Settings ▸ Radio ▸ Rig & CAT ▸ Advanced** (a
-collapsed group), the **rigctld TCP Port** should be the default **4534** (Hamlib's
+**rigctld TCP Port = 4534.** In **Settings ▸ Other programs ▸ Programs that use this
+radio (rigctld)**, the **rigctld TCP Port** should be the default **4534** (Hamlib's
 usual 4532 belongs to Nexus's CAT broker, where other programs connect). If a Flex connects for
 one operator but not another — a "can't reach the radio's CAT link" error — check
 this is 4534; a non-default value left over from a multi-radio setup is the usual
@@ -158,12 +159,12 @@ field reports genuinely valuable.
 ## Rotators
 
 Nexus drives rotators through Hamlib's `rotctld` — bundled and launched for you,
-the same way CAT is. In **Settings ▸ Radio ▸ Rig & CAT ▸ Antenna rotator**, pick the model,
-set the serial port and baud (GS-232 defaults to 9600), and **Save**. Curated
+the same way CAT is. In **Settings ▸ Antenna and rotator ▸ Rotator**, pick the model,
+set the serial port and baud (GS-232 defaults to 9600), and press **Apply**. Curated
 models include Yaesu GS-232A/B, SPID Rot2Prog, EasyComm II/III, Hy-Gain, Green
 Heron RT-21, M2 RC2800, and more.
 
-**No hardware?** Choose **Dummy (testing — no hardware)** and Save to exercise the
+**No hardware?** Choose **Dummy (testing — no hardware)** and press **Apply** to exercise the
 whole compass and satellite-track UI with nothing attached.
 
 Once answering, rotator control appears in the Connect **Rotor** pane, a compact

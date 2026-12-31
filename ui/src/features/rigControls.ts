@@ -93,6 +93,8 @@ export interface RigControl {
    *  unbuilt control, because there is no field yet — pointing one at a neighbour's field to
    *  satisfy the type is how a slot quietly starts answering for the wrong thing. */
   field?: keyof RadioStatus
+  /** A second field that also means this radio drives it: the same control, reported another way. */
+  altField?: keyof RadioStatus
   chain: 'rx' | 'tx'
   /**
    * RECEIVE ROWS ONLY: the receive stage this control belongs to — the key a receiver's own
@@ -147,7 +149,9 @@ export const RIG_CONTROLS: readonly RigControl[] = [
   { id: 'NRLVL', plate: 'NR', token: { hamlib: 'NR' }, kind: 'fraction', field: 'nrLevel', chain: 'rx', stage: 'dsp', built: true },
   { id: 'ANF', plate: 'Auto notch', token: { hamlib: 'ANF' }, kind: 'toggle', field: 'notch', chain: 'rx', stage: 'dsp', built: true },
   { id: 'MN', plate: 'Manual notch', token: { hamlib: 'MN' }, kind: 'toggle', field: 'manualNotch', chain: 'rx', stage: 'dsp', built: true },
-  { id: 'NOTCHF', plate: 'NOTCH', token: { hamlib: 'NOTCHF' }, kind: 'hz', field: 'notchFreqHz', chain: 'rx', stage: 'dsp', built: true },
+  // Where the manual notch sits: in Hz, or on a radio that gives no figure in Hz (every Icom, #768) as its notch knob's
+  // position, `notchPos`.
+  { id: 'NOTCHF', plate: 'NOTCH', token: { hamlib: 'NOTCHF' }, kind: 'hz', field: 'notchFreqHz', altField: 'notchPos', chain: 'rx', stage: 'dsp', built: true },
   // CONTOUR (#696): one row holding the on/off and, where the radio gave them a range, the frequency and the level. Its
   // field is what the radio DECLARED among its Hamlib extra levels, never a reading: a radio that declared none is
   // `absent` (no row; CONTOUR in the foot line), and nothing is sent to it.
@@ -325,8 +329,10 @@ export function rendersRow(c: RigControl, s: ControlState): boolean {
   return causeFor(c, s) !== 'absent'
 }
 
-/** The plates for the pane-foot line — "Not on this radio: Contour · SHIFT · MON". Only
- *  controls Nexus HAS built: naming an unbuilt one would blame the radio for Nexus. */
+/** The plates for the pane-foot line — "Not controlled from Nexus on this radio: IF SHIFT · CONTOUR". Only
+ *  controls Nexus HAS built. ⚠️ The line speaks of Nexus and not of the radio (#768): a control lands here
+ *  because the CAT path answers nothing for it, and the radio may well have it on its own panel, as an
+ *  IC-7300 shifts its IF with Twin PBT. */
 export function absentPlates(chain: 'rx' | 'tx', s: ControlState): string[] {
   return RIG_CONTROLS.filter((c) => c.chain === chain && c.built && causeFor(c, s) === 'absent').map(
     (c) => c.plate,

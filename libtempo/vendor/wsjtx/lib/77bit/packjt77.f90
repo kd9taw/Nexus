@@ -833,7 +833,13 @@ subroutine pack28(c13,n28)
      if(is_letter(c13(i:i))) nslet=nslet+1
   enddo
   if(iarea.lt.2 .or. iarea.gt.3 .or. nplet.eq.0 .or.       &
-       npdig.ge.iarea-1 .or. nslet.gt.3) then
+       npdig.ge.iarea-1 .or. nslet.gt.3 .or.                 &
+       npdig+nplet.ne.iarea-1 .or. nslet.ne.n-iarea) then
+! MODIFIED FOR NEXUS (KD9TAW, 2026-12-30): the last line of the condition, only letters after the
+! digit and only letters and digits before it. Without it W1AW/P (A, W, P: three letters) passed
+! for a standard call and went out as W1AVZ, and K1A/MM packed to no call at all. WSJT-X 3.2 and
+! later hash such a call too (pack77_c28_standard_shape). pack28var, which only the FT8 decoder
+! calls, is unchanged.
 ! Treat this as a nonstandard callsign: compute its 22-bit hash
      call save_hash_call(c13,n10,n12,n22)   !Save callsign in hash table
      n22=ihashcall(c13,22)

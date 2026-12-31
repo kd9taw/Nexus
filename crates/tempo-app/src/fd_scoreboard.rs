@@ -133,6 +133,8 @@ pub struct FdBoardPosition {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FdBoardData {
     pub event: FdEvent,
+    /// The club's `ClubLog::rules_year`: the board scores by the set the club log does.
+    pub rules_year: u16,
     /// The club station identity (call + exchange), for the header.
     pub call: String,
     pub class: String,
@@ -791,7 +793,7 @@ pub fn build_data_core(d: &FdBoardData, now_unix: u64) -> String {
     if let Some(c) = &d.contest {
         return build_contest_core(d, c, now_unix);
     }
-    let rs = fd_rules::ruleset(d.event, fd_rules::CURRENT_RULES_YEAR);
+    let rs = fd_rules::ruleset(d.event, d.rules_year);
     let window = rs.next_or_running(now_unix);
 
     // Earliest-first replay order defines the cross-position dedupe winner.
@@ -803,7 +805,7 @@ pub fn build_data_core(d: &FdBoardData, now_unix: u64) -> String {
     // re-derive either.
     let mut log = FieldDayLog::new(
         &d.call,
-        ContestSession::field_day(d.event, &d.class, &d.section),
+        ContestSession::field_day(d.event, &d.class, &d.section).with_rules_year(d.rules_year),
         "",
     );
     let mut unique = vec![false; d.rows.len()];
@@ -1054,7 +1056,7 @@ pub fn build_meta(d: &FdBoardData, now_unix: u64) -> String {
     if let Some(c) = &d.contest {
         return build_contest_meta(d, c, now_unix);
     }
-    let rs = fd_rules::ruleset(d.event, fd_rules::CURRENT_RULES_YEAR);
+    let rs = fd_rules::ruleset(d.event, d.rules_year);
     let menu = if rs.objectives.is_empty() {
         rs.bonuses
     } else {
@@ -1209,7 +1211,7 @@ struct ContestMeta {
 /// The ruleset a non-Field-Day club runs, read through the session's rules-file id as the
 /// club log reads its own ([`ClubLog::ruleset`]).
 fn contest_ruleset(session: &ContestSession) -> Option<&'static fd_rules::FdRuleset> {
-    fd_rules::ruleset_by_id(&session.event_id, fd_rules::CURRENT_RULES_YEAR)
+    fd_rules::ruleset_by_id(&session.event_id, session.rules_year)
 }
 
 /// A board that has nothing it can score, as a core the cache can splice `rev` and
@@ -1882,6 +1884,7 @@ mod tests {
         let rs = fd_rules::ruleset(event, fd_rules::CURRENT_RULES_YEAR);
         let s = rs.event_window(2026).start_unix;
         let d = FdBoardData {
+            rules_year: fd_rules::CURRENT_RULES_YEAR,
             event,
             call: "W9ABC".into(),
             class: "3A".into(),
@@ -2625,6 +2628,7 @@ mod tests {
             last_seen_unix: t + 595,
         };
         let d = FdBoardData {
+            rules_year: fd_rules::CURRENT_RULES_YEAR,
             call: "W9XYZ".into(),
             power_mult: 1,
             positions: vec![

@@ -232,7 +232,7 @@ describe('render states', () => {
 
   it('an unrecognised symbol says so instead of naming something it is not', () => {
     card({ symbolCode: '' })
-    expect(screen.getByText('Unrecognised symbol')).toBeTruthy()
+    expect(screen.getByText('Unrecognized symbol')).toBeTruthy()
   })
 
   it('shows motion and altitude when the station is moving', () => {

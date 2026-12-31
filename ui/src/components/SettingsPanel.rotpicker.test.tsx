@@ -19,7 +19,8 @@
 // fixture. A row typed from a manual cannot pass. Nor can a picker label that claims an
 // elevation axis the backend does not declare.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, cleanup, fireEvent } from '@testing-library/react'
+import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { openSettled } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import { ROT_FIXED_BAUD, ROTATOR_MODELS, baudForRotator } from './SettingsRotatorAmpTab'
 import type { FeaturesApi } from '../useFeatures'
@@ -113,7 +114,7 @@ beforeEach(() => {
   api.get('getSerialPortsDetailed').mockImplementation(() => Promise.resolve([]))
   api.get('getBandPlan').mockImplementation(() => Promise.resolve([]))
   api.get('getAudioDevices').mockImplementation(() => Promise.resolve({ input: [], output: [] }))
-  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve({}))
+  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve([]))
   api.get('detectRigs').mockImplementation(() => Promise.resolve([]))
   api.get('appVersion').mockImplementation(() => Promise.resolve('1.0.1'))
 })
@@ -135,8 +136,9 @@ async function openRotator(model = 0, baud = 9600) {
       features={features}
     />,
   )
-  fireEvent.click(await screen.findByRole('tab', { name: 'Radio' }))
-  await screen.findByText('Connection')
+  fireEvent.click(await screen.findByRole('tab', { name: 'Antenna and rotator' }))
+  await waitFor(() => expect(document.getElementById('settings-rotator')).not.toBeNull())
+  openSettled()
 }
 
 const rotSelect = () => screen.getByRole('combobox', { name: 'Rotator model' }) as HTMLSelectElement

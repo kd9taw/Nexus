@@ -186,10 +186,7 @@ pub fn cat_port_not_here(
     exists: impl Fn(&str) -> bool,
 ) -> Option<String> {
     let port = s.serial_port.trim();
-    let serial_cat = !crate::settings::rig_conn_is_network(&s.rig_conn, &s.rig_addr)
-        && !crate::settings::rig_conn_is_omnirig(&s.rig_conn)
-        && !crate::settings::rig_conn_is_icom_lan(&s.rig_conn)
-        && !crate::settings::rig_conn_is_tci(&s.rig_conn);
+    let serial_cat = conn_is_serial(&s.rig_conn, &s.rig_addr);
     if present.is_empty()
         || !serial_cat
         || !crate::settings::looks_like_serial_port(port)
@@ -203,6 +200,20 @@ pub fn cat_port_not_here(
         _ => Vec::new(),
     };
     Some(not_here_words(port, present, &could_be))
+}
+
+/// Does this connection reach CAT over a serial port?
+fn conn_is_serial(conn: &str, addr: &str) -> bool {
+    !crate::settings::rig_conn_is_network(conn, addr)
+        && !crate::settings::rig_conn_is_omnirig(conn)
+        && !crate::settings::rig_conn_is_icom_lan(conn)
+        && !crate::settings::rig_conn_is_tci(conn)
+}
+
+impl super::RadioProfile {
+    fn cat_is_serial(&self) -> bool {
+        conn_is_serial(&self.rig_conn, &self.rig_addr)
+    }
 }
 
 /// How many port settings each radio has in [`Settings::port_fields`] and
@@ -401,6 +412,58 @@ impl Settings {
             .map(|(_, id)| id)
     }
 
+    /// The radio already set up on the device at `port`: the one whose CAT port was that device
+    /// when Nexus last saw it, wherever it is plugged in now. By the device's own serial number;
+    /// without one, only while it still sits at the saved port and looks the same. Reads
+    /// `present` only; opens nothing and changes nothing. `usb_model` is the Hamlib model USB
+    /// names there, if any.
+    pub fn radio_on(
+        &self,
+        port: &str,
+        usb_model: Option<u32>,
+        present: &[PresentPort],
+    ) -> Option<&super::RadioProfile> {
+        self.radios.iter().find(|r| {
+            // USB names another model: another radio, whatever else looks the same.
+            if usb_model.is_some_and(|m| r.rig_model != 0 && r.rig_model != m) {
+                return false;
+            }
+            let saved = r.serial_port.trim();
+            let Some(was) = self.identity_of(saved).filter(|_| r.cat_is_serial()) else {
+                return false;
+            };
+            match refind(was, present) {
+                Refound::At(now) => same_port(&now, port),
+                _ => {
+                    same_port(saved, port)
+                        && present
+                            .iter()
+                            .any(|p| same_port(&p.name, port) && p.identity.as_ref() == Some(was))
+                }
+            }
+        })
+    }
+
+    /// Is the device at `port` one a setting already names: a radio's CAT or PTT port, a keyer, a
+    /// rotator, an amplifier? Judged as [`Self::radio_on`] does; a saved port whose device Nexus
+    /// has never seen counts by its name alone. Reads `present` only; opens nothing.
+    pub fn device_in_use(&self, port: &str, present: &[PresentPort]) -> bool {
+        self.named_ports().iter().any(|(saved, _)| {
+            let Some(was) = self.identity_of(saved) else {
+                return same_port(saved, port);
+            };
+            match refind(was, present) {
+                Refound::At(now) => same_port(&now, port),
+                _ => {
+                    same_port(saved, port)
+                        && present
+                            .iter()
+                            .any(|p| same_port(&p.name, port) && p.identity.as_ref() == Some(was))
+                }
+            }
+        })
+    }
+
     /// Remember the identity of every port setting whose port is here now, and forget the ones no
     /// setting names any more. Reads `present` only; opens nothing. Returns whether the map
     /// changed. An empty `present` (no enumeration, or it failed) says nothing and changes
@@ -585,6 +648,81 @@ mod tests {
         s.ensure_radio_profiles();
         s.sync_active_from_flat();
         s
+    }
+
+    /// Whatever a setting names is no news: the radio, moved or not, and its keyer, rotator and
+    /// amplifier too. Another device on a port Nexus knows is.
+    #[test]
+    fn a_device_a_setting_names_is_in_use() {
+        let mut s = ft891_station();
+        s.rotator_port = "COM9".into();
+        let here = cp2105("COM5", "COM6");
+        assert!(s.device_in_use("COM5", &here), "by its name, never seen");
+        assert!(s.device_in_use("com9", &here));
+        assert!(!s.device_in_use("COM7", &here));
+        s.remember_present_ports(&here);
+        assert!(s.device_in_use("COM5", &here));
+        let moved = cp2105("COM7", "COM8");
+        assert!(s.device_in_use("COM7", &moved));
+        let stranger = [usb("COM5", 0x10C4, 0xEA70, "00FFFFFF", Some(0))];
+        assert!(!s.device_in_use("COM5", &stranger));
+    }
+
+    /// A radio already set up is known by its device: at its own port, after a renumbering, and
+    /// never by its keying port, by a stranger at the old port name, or by a twin.
+    #[test]
+    fn a_radio_already_set_up_is_known_by_its_device() {
+        let mut s = ft891_station();
+        s.radios[0].name = "Shack rig".into();
+        let on = |s: &Settings, port: &str, here: &[PresentPort]| {
+            s.radio_on(port, None, here).map(|r| r.name.clone())
+        };
+        let known = Some("Shack rig".to_string());
+        let here = cp2105("COM5", "COM6");
+        assert_eq!(
+            on(&s, "COM5", &here),
+            None,
+            "never seen: nothing is claimed"
+        );
+        s.remember_present_ports(&here);
+        assert_eq!(on(&s, "COM5", &here), known);
+        assert_eq!(
+            on(&s, "COM6", &here),
+            None,
+            "its keying port is not its CAT port"
+        );
+        let moved = cp2105("COM7", "COM8");
+        assert_eq!(on(&s, "COM7", &moved), known);
+        let stranger = [usb("COM5", 0x10C4, 0xEA70, "00FFFFFF", Some(0))];
+        assert_eq!(on(&s, "COM5", &stranger), None);
+
+        // No serial number of its own: known only at its own port, and its twin is not it.
+        let bare = [
+            usb("COM5", 0x1A86, 0x7523, "", None),
+            usb("COM9", 0x1A86, 0x7523, "", None),
+        ];
+        s.remember_present_ports(&bare);
+        assert_eq!(on(&s, "COM5", &bare), known);
+        assert_eq!(on(&s, "COM9", &bare), None);
+        assert_eq!(on(&s, "COM9", &bare[1..]), None);
+
+        // Windows shows every Icom's serial number as "IC", so another Icom at the saved port looks
+        // the same. A model USB names decides: another model is another radio.
+        s.radios[0].rig_model = 3073;
+        let usb_model = |s: &Settings, m| s.radio_on("COM5", m, &bare).map(|r| r.name.clone());
+        assert_eq!(usb_model(&s, Some(3078)), None);
+        assert_eq!(usb_model(&s, Some(3073)), known);
+        assert_eq!(usb_model(&s, None), known);
+        s.radios[0].rig_model = 0;
+        assert_eq!(
+            usb_model(&s, Some(3078)),
+            known,
+            "no model set: nothing to differ from"
+        );
+
+        // A radio reached over the network has no serial port, whatever an old one was.
+        s.radios[0].rig_conn = "tci".into();
+        assert_eq!(on(&s, "COM5", &bare), None);
     }
 
     /// ⭐ The reported bug: the update's restart came back with the radio renumbered. With the

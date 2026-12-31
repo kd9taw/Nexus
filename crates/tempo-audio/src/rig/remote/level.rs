@@ -37,7 +37,9 @@ impl Rig {
             if self.keyed {
                 return Err(Reason::StationBusy);
             }
-            if self.remote_reported_position(permission)? != expected_position {
+            if self.remote_reported_position(expected_position.mode(), permission)?
+                != expected_position
+            {
                 return Err(Reason::ContextChanged);
             }
             let before = self.remote_read_level_value(level, permission)?;
@@ -65,7 +67,7 @@ impl Rig {
             if !level.valid_target(actual) || !level.same_display_value(actual, value) {
                 return Err(Reason::HardwareUnconfirmed);
             }
-            let after = self.remote_reported_position(permission)?;
+            let after = self.remote_reported_position(expected_position.mode(), permission)?;
             if after != expected_position {
                 return Err(Reason::HardwareUnconfirmed);
             }

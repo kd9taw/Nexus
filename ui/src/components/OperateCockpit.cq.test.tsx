@@ -552,6 +552,11 @@ describe("a logger's Reply worked by the contest's S&P", () => {
     ).toBe(true)
   })
 
+  it('names the over on the air until it ends, ahead of the one queued next', () => {
+    renderCockpit({ ...worked(), txOnAir: `W9XYZ ${MYCALL} RR73` } as AppSnapshot)
+    expect(text('.cockpit-ftstrip .cq-now-msg')).toBe(`W9XYZ ${MYCALL} RR73`)
+  })
+
   it("leaves Log QSO off: the contest logs its own contact as it closes", () => {
     renderCockpit(worked())
     const log = document.querySelector('.cockpit-ftstrip .cq-log') as HTMLButtonElement

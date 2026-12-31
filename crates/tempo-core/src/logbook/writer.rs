@@ -73,6 +73,7 @@
 //! (C6). This is the mechanism and its proof.
 
 use super::io_fence;
+use super::noted::Noted;
 use super::sqlite::{self, Batch, LogDb, RowWrite};
 use super::{Effects, LogOp, Logbook, QsoRecord, RecordId, Watermarks};
 use crate::applog;
@@ -650,6 +651,8 @@ struct Shared {
     foreign_index: std::sync::atomic::AtomicU64,
     /// The revision of the latest change submitted. See [`LogWriter::submitted_rev`].
     submitted: std::sync::atomic::AtomicU64,
+    /// Told of every write to the log before it begins ([`LogWriter::tell`]).
+    noted: std::sync::OnceLock<Arc<Noted>>,
     /// A test's hold on the writer's looks at other processes' commits
     /// ([`LogWriter::hold_looks`]).
     #[cfg(test)]
@@ -874,6 +877,12 @@ impl LogWriter {
             shared,
             thread,
         }
+    }
+
+    /// Tell `noted` of every write to the log from here on, before it begins. Once: a second is
+    /// ignored.
+    pub fn tell(&self, noted: Arc<Noted>) {
+        let _ = self.shared.noted.set(noted);
     }
 
     /// Queue one change. **Never touches the disk** — see the module header.
@@ -1576,7 +1585,9 @@ fn pump(
             // before the next step.
             if let Some((before_ms, taken, _)) = trims.front_mut() {
                 io_fence::on_log_lane("a trim of the logbook's history");
+                let writing = shared.noted.get().map(|n| n.changing());
                 let step = db.trim_history(*before_ms, TRIM_ROWS);
+                drop(writing);
                 if let Ok(n) = step {
                     *taken += n;
                 }
@@ -1615,7 +1626,9 @@ fn pump(
         let i = pick(&queue);
         let (removed, upserted, finishes, outcome) = {
             let chunk = plan(&queue[i]);
+            let writing = shared.noted.get().map(|n| n.changing());
             let outcome = commit(&mut db, chunk.batch, shared);
+            drop(writing);
             (chunk.removed, chunk.upserted, chunk.finishes, outcome)
         };
 

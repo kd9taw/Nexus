@@ -29,7 +29,7 @@ download now, on every platform. Nothing to install, no Homebrew, no apt.
 Windows has worked that way since the beginning. Linux and the Mac never did, and the AppImage
 was the worst of it: an AppImage is the file you download *because* it installs nothing, and it
 was the one that could not talk to a radio until you worked out on your own that you needed a
-package called `libhamlib-utils` that nothing had ever mentioned. It shipped Hamlib's licence
+package called `libhamlib-utils` that nothing had ever mentioned. It shipped Hamlib's license
 files and no Hamlib. On the Mac it was `brew install hamlib`, the same story.
 
 If you already installed Hamlib yourself, nothing changes and nothing clashes — Nexus prefers

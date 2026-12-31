@@ -4,7 +4,7 @@
 //
 //  1. What the sponsor requires and the entry has left out is named before the export, in words:
 //     each line as the Settings control that fills it and the Cabrillo line it writes, with the way
-//     to Settings ▸ Contesting ▸ Your entry. The running session's list when Contest mode is on,
+//     to Settings ▸ Contests ▸ Your entry. The running session's list when Contest mode is on,
 //     the preview's before it starts; and, while a session runs, how to make a declaration the
 //     session reads as it starts reach the file.
 //  2. The Cabrillo file is the station's own text, written to Downloads unchanged: the screen
@@ -93,7 +93,7 @@ const ssb = (missing: string[] | undefined): FieldDayStatus =>
 
 const SSB = 'CQ World-Wide DX Contest (SSB)'
 const NAMED =
-  `Before you export, set what ${SSB} requires in its Cabrillo file under Settings ▸ Contesting ▸ Your entry: ` +
+  `Before you export, set what ${SSB} requires in its Cabrillo file under Settings ▸ Contests ▸ Your entry: ` +
   'Spotting assistance (CATEGORY-ASSISTED), Band category (CATEGORY-BAND), Power category (CATEGORY-POWER).'
 const RESTART =
   'Power category and Spotting assistance are read when Contest mode turns on, so after setting them turn Contest mode off and on again. Your contacts stay in the log.'
@@ -123,7 +123,7 @@ describe('what the sponsor requires and the entry left out, named before the exp
     render(<ContestView fieldDay={ssb(['CATEGORY-BAND', 'CATEGORY-TRANSMITTER', 'OPERATORS'])} onSetMode={() => {}} />)
     await settle()
     expect(missingLine()?.textContent).toBe(
-      `Before you export, set what ${SSB} requires in its Cabrillo file under Settings ▸ Contesting ▸ Your entry: ` +
+      `Before you export, set what ${SSB} requires in its Cabrillo file under Settings ▸ Contests ▸ Your entry: ` +
         'Band category (CATEGORY-BAND), Multi-operator class (CATEGORY-TRANSMITTER), Other operators (OPERATORS).',
     )
   })
@@ -149,7 +149,7 @@ describe('what the sponsor requires and the entry left out, named before the exp
     )
     await settle()
     expect(missingLine()?.textContent).toBe(
-      'Before you export, set what Illinois QSO Party requires in its Cabrillo file under Settings ▸ Contesting ▸ Your entry: ' +
+      'Before you export, set what Illinois QSO Party requires in its Cabrillo file under Settings ▸ Contests ▸ Your entry: ' +
         'Entry class (ENTRY-CLASS), Email for contest logs (EMAIL). Open in Settings',
     )
     fireEvent.click(screen.getByRole('button', { name: 'Open in Settings' }))

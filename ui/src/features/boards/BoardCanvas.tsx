@@ -38,10 +38,11 @@
 //     height, so in edit mode its frame is given one cap line's height (`EMPTY_IN_EDIT`) and its cap its grip, its
 //     name and its ✕ like every other panel's (#598); outside edit mode it is no height again.
 //   · THE CANVAS CLOSES UP ROUND A PANEL THAT HAS NOTHING TO SHOW, OUTSIDE EDIT MODE (`closeUp`, #596): a cell every
-//     widget of which says it draws nothing (today the callsign card with no station) and that is no tab group is
-//     taken out of the arrangement the canvas draws, so its column or row goes and its neighbours share the room,
-//     as 1.25.1's side rail and Classic's third column did while there was no card. It is the arrangement DRAWN,
-//     never the board: nothing is written, the card keeps its saved place and comes back there, at its width, the
+//     widget of which says it draws nothing (features/boards/boardItemEmpty) and that is
+//     no tab group is taken out of the arrangement the canvas draws, so its column or row goes and its neighbours
+//     share the room; in a stack with other panels that panel's frame alone goes, and the feeds of the stack share
+//     its room. It is the arrangement DRAWN,
+//     never the board: nothing is written, the panel keeps its saved place and comes back there, at its width, the
 //     moment it has something to show. The closed cell stays MOUNTED, hidden and out of the layout, and every cell
 //     keeps its place in the canvas's children, so a close or a return remounts nothing and moves no DOM node (a
 //     feed's scroll stands). In edit mode nothing closes up: every panel is drawn, named and removable. The head
@@ -64,7 +65,8 @@
 //     transmitting"): while FT's waterfall is out in its own window the board is DRAWN without it in the head, so the
 //     head closes up to what is left and the canvas takes the room, and re-docked it is drawn back. The owner of the
 //     screen decides it (components/OperateCockpit), never this canvas, and holds the head as it stands while transmit
-//     is armed, so the strip moves only with transmit off. Nothing is written: the board keeps its waterfall. While it
+//     is armed, so the strip moves only with transmit off, or at the operator's own pop-out or re-dock with TX On and
+//     nothing on the air. Nothing is written: the board keeps its waterfall. While it
 //     is drawn so, the canvas takes no live gesture (BoardFrame `drawnNotSaved`), for the reason a closed-up one takes none.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, type SyntheticEvent } from 'react'
 import { t } from '../../i18n'
@@ -305,6 +307,7 @@ function Cells({
   tabLabel,
   edit,
   empty = NO_KEYS,
+  gone = NO_KEYS,
   reporter,
 }: {
   resolved: ReturnType<typeof resolveLayout>
@@ -314,6 +317,8 @@ function Cells({
   tabLabel: (item: ResolvedItem) => ReactNode
   edit?: RegionEdit | null
   empty?: ReadonlySet<string>
+  /** The empty panels the region closes up round (`closeUp`): in a stack that has another panel to show, the frame goes. */
+  gone?: ReadonlySet<string>
   reporter?: (key: string) => ReportEmpty
 }) {
   const drawn = new Map(resolved.cells.map((c) => [c.key, c]))
@@ -322,6 +327,7 @@ function Cells({
       {all.map((whole) => {
         const cell = drawn.get(whole.key) ?? whole
         const closed = !drawn.has(whole.key)
+        const goes = (item: ResolvedItem) => !cell.tabs && gone.has(item.key) && !cell.items.every((i) => gone.has(i.key))
         const widget = (item: ResolvedItem, panel?: { id: string; tab: string; shown: boolean }) => (
           <div
             className="board-widget"
@@ -336,9 +342,9 @@ function Cells({
             // canvas (the guide's lines, the dividers, a drag's ghost and the palette's drawer, the highest of them): it
             // has no cap, what is in it stays live, and nothing may lie over it (inline for the same reason as `display`).
             // An empty panel in edit mode is one cap line tall, so its cap has its grip, its name and its ✕ (see the header).
-            style={panel && !panel.shown ? { ...itemStyle(item), display: 'none' } : edit?.fixed(item.widget) ? { ...itemStyle(item), zIndex: ABOVE_THE_EDITOR } : edit && empty.has(item.key) ? { ...itemStyle(item), minHeight: EMPTY_IN_EDIT } : itemStyle(item)}
+            style={(panel && !panel.shown) || goes(item) ? { ...itemStyle(item), display: 'none' } : edit?.fixed(item.widget) ? { ...itemStyle(item), zIndex: ABOVE_THE_EDITOR } : edit && empty.has(item.key) ? { ...itemStyle(item), minHeight: EMPTY_IN_EDIT } : itemStyle(item)}
             data-empty={empty.has(item.key) || undefined}
-            {...(panel ? { id: panel.id, role: 'tabpanel', 'aria-labelledby': panel.tab, hidden: !panel.shown } : {})}
+            {...(panel ? { id: panel.id, role: 'tabpanel', 'aria-labelledby': panel.tab, hidden: !panel.shown } : goes(item) ? { hidden: true } : {})}
           >
             {reporter ? (
               <BoardItemEmptyContext.Provider value={reporter(item.key)}>{renderWidget({ item, cell, settings: settingsOf(safe, item.key) })}</BoardItemEmptyContext.Provider>
@@ -493,7 +499,7 @@ export function BoardCanvas({
       // A double-click on a title bar's empty space asks for edit mode (see the header); never while it is on.
       onDoubleClick={!edit && place != null ? (e) => titleBarOf(e.target, ref.current) != null && requestArrange(place) : undefined}
     >
-      <Cells resolved={resolved} all={whole.cells} safe={safe} renderWidget={renderWidget} tabLabel={tabLabel} edit={region} empty={empty} reporter={reporter} />
+      <Cells resolved={resolved} all={whole.cells} safe={safe} renderWidget={renderWidget} tabLabel={tabLabel} edit={region} empty={empty} gone={closing} reporter={reporter} />
       {/* The guide's 24 units are the canvas's whole width, which the columns are not while the palette stands beside them. */}
       {region && !beside ? <BoardEditGuide /> : null}
       {region && edit ? <BoardHandles region={ref} gestures={edit} at={region.at} active={selectedIn(resolved, edit.selected)} /> : null}

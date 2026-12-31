@@ -34,8 +34,9 @@ import type { ComponentType } from 'react'
 import type { FrameId, OperatingFrameId } from '../boards/frames'
 import { t } from '../../i18n'
 import { WIDGET_DEFAULT_SETTINGS, type WidgetSettings } from './settings'
-import type { BoardSettings } from '../boards/boardSchema'
+import type { BoardSettings, BoardWidgetSpec } from '../boards/boardSchema'
 import {
+  CARD_LINE_KEY,
   BandActivityWidget,
   CallRosterWidget,
   CallStatsWidget,
@@ -49,6 +50,7 @@ import {
 } from './ft/FtWidgets'
 import { RadioLineWidget } from './ft/RadioLine'
 import { NeededBandWidget } from './ft/NeededBand'
+import { MoonPanel } from './ft/MoonPanel'
 import { GuidedCallersWidget, GuidedContactWidget, GuidedWatchingWidget, GuidedWorkableWidget } from './ft/guided/GuidedWidgets'
 import { RADIO_WIDGETS } from './radio/radioWidgetEntries'
 import { DIGITAL_WIDGETS } from './digital/digitalWidgets'
@@ -116,6 +118,8 @@ interface CockpitWidgetBase {
   readonly fixed?: true
   /** Never offered in an Add-panel list (boardSchema `BoardWidgetSpec.unlisted`). */
   readonly unlisted?: true
+  /** A strip whose height the operator sets (boardSchema `BoardWidgetSpec.ownHeight`). */
+  readonly ownHeight?: BoardWidgetSpec['ownHeight']
 }
 
 /** One entry of the list (see the header). */
@@ -142,7 +146,7 @@ const READS_STATION: WidgetLinks = { reads: ['station'], publishes: [] }
  *  The six that work a station on a double-click are senders and stand in the FT frame only (Needed on this
  *  band, the one new sender, works a card exactly as the roster works a row). The links
  *  say what each reads and sets ON THE BUS: a decode's single click fills the dock's DX call through the
- *  FT frame instead (WSJT-X's behaviour), so the decode windows and the waterfall's labels link nothing. */
+ *  FT frame instead, and the frame, not the widget, selects the station, so the decode windows and the waterfall's labels link nothing. */
 export const COCKPIT_WIDGETS = [
   { id: 'radioLine', title: () => t('radioLine.title'), role: 'content', minWidthEm: 28, frames: ['ft', ...DIGITAL_FRAMES], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: RadioLineWidget, ownFrame: true, head: true, permanent: true, required: true },
   { id: 'waterfall', title: () => t('operate.panel.waterfall'), role: 'fill', weight: 1, minWidthEm: 20, minHeightEm: 5, frames: ['ft', ...WATERFALL_FRAMES, 'free'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: WaterfallWidget, leads: true },
@@ -157,8 +161,10 @@ export const COCKPIT_WIDGETS = [
   { id: 'guidedCallers', title: () => t('guided.panel.callers'), role: 'content', minWidthEm: 18, usefulWidthEm: 36, frames: ['ft'], transmits: 'starts', remote: false, defaults: SETTINGS, links: NO_LINKS, component: GuidedCallersWidget },
   { id: 'guidedWorkable', title: () => t('guided.panel.workable'), role: 'fill', weight: 1, minWidthEm: 24, minHeightEm: 8, usefulWidthEm: 60, frames: ['ft'], transmits: 'starts', remote: false, defaults: SETTINGS, links: STATION, component: GuidedWorkableWidget },
   { id: 'guidedWatching', title: () => t('guided.panel.watching'), role: 'fill', weight: 1, minWidthEm: 18, minHeightEm: 8, usefulWidthEm: 40, frames: ['ft'], transmits: 'starts', remote: false, defaults: SETTINGS, links: STATION, component: GuidedWatchingWidget },
+  // The Moon and what it does to a signal, for moonbounce: one height always, so nothing under it moves.
+  { id: 'moon', title: () => t('moon.title'), role: 'content', minWidthEm: 20, usefulWidthEm: 34, frames: ['ft'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: MoonPanel },
   { id: 'stations', title: () => t('operate.panel.stations'), role: 'fill', weight: 1, minWidthEm: 16, minHeightEm: 8, usefulWidthEm: 30, frames: ['ft'], transmits: 'starts', remote: false, defaults: SETTINGS, links: STATION, component: StationsWidget },
-  { id: 'recall', title: () => t('operate.panel.recall'), role: 'content', minWidthEm: 16, usefulWidthEm: 30, frames: 'any', transmits: 'never', remote: true, defaults: SETTINGS, links: READS_STATION, component: CallsignCardWidget, ownFrame: true },
+  { id: 'recall', title: () => t('operate.panel.recall'), role: 'content', minWidthEm: 16, usefulWidthEm: 30, frames: 'any', transmits: 'never', remote: true, defaults: SETTINGS, links: READS_STATION, component: CallsignCardWidget, ownFrame: true, ownHeight: { option: 'height', frames: ['ft'], except: [CARD_LINE_KEY] } },
   { id: 'stats', title: () => t('callStats.pane.title'), role: 'content', minWidthEm: 16, usefulWidthEm: 30, frames: 'any', transmits: 'never', remote: true, defaults: SETTINGS, links: READS_STATION, component: CallStatsWidget, ownFrame: true },
   { id: 'recent', title: () => t('recentQsos.pane.title'), role: 'content', minWidthEm: 16, usefulWidthEm: 36, frames: 'any', transmits: 'never', remote: true, defaults: SETTINGS, links: NO_LINKS, component: RecentContactsWidget, ownFrame: true },
   { id: 'txMetersPane', title: () => t('meters.tx.pane.title'), role: 'fill', weight: 1, minWidthEm: 14, minHeightEm: 7.8, minHeightKnob: '--txmeters-pane-floor-ft', usefulWidthEm: 40, frames: ['ft', 'phone', 'cw', ...WATERFALL_FRAMES, 'free'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: TxMetersWidget, ownFrame: true },
@@ -168,7 +174,7 @@ export const COCKPIT_WIDGETS = [
   ...DIGITAL_WIDGETS,
   // The Conditions map (features/widgets/conditions): a free board's widget. A double-click works a station
   // through App's handler (moves the rig, opens a cockpit, keys nothing), as the boxes' Work does.
-  { id: 'conditionsMap', title: () => t('conditions.map.title'), role: 'fill', weight: 3, minWidthEm: 24, minHeightEm: 12, frames: 'any', transmits: 'never', remote: false, defaults: SETTINGS, links: STATION, component: ConditionsMapWidget, ownFrame: true, leads: true },
+  { id: 'conditionsMap', title: () => t('conditions.map.title'), role: 'fill', weight: 3, minWidthEm: 24, minHeightEm: 12, minHeightKnob: '--board-map-floor', frames: 'any', transmits: 'never', remote: false, defaults: SETTINGS, links: STATION, component: ConditionsMapWidget, ownFrame: true, leads: true },
   // The sections' tables (features/widgets/sections): each the lead of its section's free board, its toolbar its
   // head, and on free boards only (a section's table is a section, not a cockpit's pane). A row's click moves the rig and opens a cockpit through App's handlers, as on the section; it keys nothing.
   { id: 'neededTable', title: () => t('needed.title'), role: 'fill', weight: 3, minWidthEm: 30, minHeightEm: 12, usefulWidthEm: 84, frames: ['free'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: NeededTableWidget, ownFrame: true },

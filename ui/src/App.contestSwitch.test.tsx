@@ -20,6 +20,7 @@
 // tests read the role by value.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, cleanup, waitFor, fireEvent, screen, within, act } from '@testing-library/react'
+import { pageRow } from './components/settingsPages.testkit'
 import { pressNav } from './shell/nav.testkit'
 import type { AppSnapshot } from './types'
 import defaultSettings from './components/__fixtures__/defaultSettings.json'
@@ -144,6 +145,9 @@ vi.mock('./api', async (importOriginal) => {
     askLog: vi.fn(async () => {
       throw new Error('no log in this test')
     }),
+    // `resolve_entity` answers a name or None, never an object. The callsign card reads it for the station the
+    // contest is working.
+    resolveEntity: vi.fn(async () => null),
     getSnapshot: vi.fn(async () => snapshot()),
     subscribeSnapshot: vi.fn(() => () => {}),
     getSettings: vi.fn(async () => ({ ...station.current })),
@@ -310,7 +314,8 @@ async function openContest() {
 async function openSettingsContesting() {
   await waitFor(() => expect(document.querySelector('nav.shell-areas')).not.toBeNull(), WAIT)
   pressNav('Settings')
-  fireEvent.click(await screen.findByRole('tab', { name: 'Contesting' }, WAIT))
+  await screen.findByRole('tab', { name: 'Contests', hidden: true }, WAIT)
+  fireEvent.click(pageRow('Contests'))
   return waitFor(() => {
     const section = document.querySelector('#settings-contest-pick') as HTMLElement | null
     expect(section).not.toBeNull()

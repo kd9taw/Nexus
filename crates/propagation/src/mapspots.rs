@@ -10,7 +10,7 @@ use serde::Serialize;
 
 use crate::dxcc;
 use crate::geo::maidenhead_to_latlon;
-use crate::model::{PathSpot, Side};
+use crate::model::{is_own_call, PathSpot, Side};
 
 /// One plottable spot for the map.
 #[derive(Debug, Clone, Serialize)]
@@ -36,6 +36,11 @@ pub struct MapSpot {
     /// Mode named by the source ("CW", "FT8", "SSB"…) when known — routes a map
     /// click-to-work to the right cockpit. `None` = unknown (treated as digital).
     pub mode: Option<String>,
+    /// The mode word of the skimmer whose spot [`freq_mhz`](Self::freq_mhz) is, where it says which
+    /// screen a click opens; `mode` is then the band plan's guess. Filled by the caller, who holds the
+    /// spots; absent otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub skimmed: Option<String>,
     /// DXCC entity name resolved from the callsign (cty.dat) — the selected-spot
     /// card's "who/where" line. `None` only when the prefix is unknown.
     pub entity: Option<String>,
@@ -62,7 +67,7 @@ pub fn build_map_spots(now: i64, me_call: &str, spots: &[PathSpot], cap: usize) 
         };
         let Some(call) = subject else { continue };
         let call = call.to_uppercase();
-        if call == me_call.to_uppercase() {
+        if is_own_call(&call, me_call) {
             continue;
         }
         // Resolve the DXCC entity once — it both places grid-less spots (centroid)
@@ -88,6 +93,7 @@ pub fn build_map_spots(now: i64, me_call: &str, spots: &[PathSpot], cap: usize) 
             approx,
             freq_mhz: s.freq_mhz,
             mode: s.mode.clone(),
+            skimmed: None,
             entity: info.as_ref().map(|i| i.entity.to_string()),
             cq_zone: info.as_ref().map(|i| i.cq_zone),
             grid_rarity: if approx {
@@ -184,6 +190,23 @@ mod tests {
             "JA centroid is in the Far East, got lon {}",
             ja.lon
         );
+    }
+
+    /// A station that hears itself is not drawn, in either spelling of a call with a slash.
+    #[test]
+    fn the_operators_own_call_is_never_drawn() {
+        for (me, own) in [
+            ("KD9TAW", "KD9TAW"),
+            ("KD9TAW/P", "KD9TAW/P"),
+            ("KD9TAW/P", "KD9TAW.P"),
+            ("VE3/KD9TAW", "VE3.KD9TAW"),
+        ] {
+            let spots = [spot(own, Some("EN52"), own, Some("EN52"), 60)];
+            assert!(
+                build_map_spots(NOW, me, &spots, 100).is_empty(),
+                "{me} as {own}"
+            );
+        }
     }
 
     #[test]

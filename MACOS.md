@@ -24,7 +24,7 @@ own kind (`release.yml`'s `macos` job has one leg per architecture), and a unive
 would have doubled every Apple Silicon download besides. Nothing below is arm-specific:
 `tempo-fast-sys/build.rs` asks the toolchain where its own libraries are rather than
 hardcoding a prefix, so it is correct on both `/opt/homebrew` and `/usr/local`. An Intel-built
-`.dmg` will not run on Apple Silicon, nor the other way round.
+`.dmg` will not run on Apple Silicon, nor the other way around.
 
 ## The minimum macOS is 12, and the build has to be told
 
@@ -180,7 +180,7 @@ does not strand you on a stale versioned path.
 
 ## Hamlib is not in the repo either
 
-`src-tauri/resources/hamlib/` holds only Hamlib's five tracked licence texts; the binaries are
+`src-tauri/resources/hamlib/` holds only Hamlib's five tracked license texts; the binaries are
 gitignored and staged by `scripts/fetch-hamlib-unix.sh`, which builds Hamlib 4.7.1 from source
 and sets the loader path so the staged programs find their own `libhamlib` inside the bundle.
 On macOS it builds libusb from source as well, builds both for the minimum macOS above, and ends
@@ -188,7 +188,7 @@ with `scripts/check-macho-bundle.mjs` over what it staged (so it needs `node` an
 
 **On macOS nothing makes you run it.** `src-tauri/build.rs` has a bundled-Hamlib presence gate,
 but it is Windows-targets-only by design, and the Tauri bundle glob `resources/hamlib/*` still
-matches the licence texts — so a `cargo tauri build` produces a green `.app` containing a hamlib
+matches the license texts — so a `cargo tauri build` produces a green `.app` containing a hamlib
 directory with no Hamlib in it. Every Hamlib-backed rig is then CAT-dead while a native CI-V
 Icom works perfectly, which is indistinguishable from a code regression. If you are building a
 bundle you will actually operate with, run it first:

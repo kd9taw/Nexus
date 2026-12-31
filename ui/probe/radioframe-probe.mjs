@@ -520,7 +520,7 @@ const BAND_IN_VIEW = (route, band) => `(() => {
   return r.top >= g.top - 1 && r.bottom <= g.bottom + 1
 })()`
 const PHONE_FIT = FIT('phone')
-/** Check (n) WITH BANDS ADDED in Settings ▸ Station ▸ My bands (`addedBands` over the fixture): one band (70 cm, the
+/** Check (n) WITH BANDS ADDED in Settings ▸ You ▸ My bands (`addedBands` over the fixture): one band (70 cm, the
  *  common case) and every band there is. A band beyond the stock twelve grew the head a row a band line, so the frame
  *  scrolled 16 px at the floor screen with one and 80 px with all 26, and the parked dock covered the foot of the
  *  canvas's panes. The grid keeps its stock height and scrolls inside itself, so the frame is as it is with none: the

@@ -412,12 +412,11 @@ jobs:
   # The feature-gated crates, which a plain `--workspace` run does not build:
   # tempo-audio's service.rs is `#[cfg(feature = "device")]` and propagation's
   # fetchers are behind `live`, so the default pass silently skips both. The
-  # slowest step is `cargo test tempo-audio`. Its tail was one rigctl-per-model
-  # test (13.7 of this job's 25 minutes on 2026-11-16) until that test asked its
-  # models in parallel; a long tail there is that test, not a hang.
+  # tests of tempo-audio with those features are the next job; its lint and its
+  # AI CW check stay here, beside everything else that takes a feature.
 
   test-features:
-    name: Rust feature-gated crates (tempo-audio, propagation)
+    name: Rust feature-gated crates (propagation, tempo-client) + lints
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
@@ -454,10 +453,8 @@ jobs:
             libsoup-3.0-dev \
             libhamlib-utils
 
-      # libhamlib-utils above ships `rigctld`: the tempo-audio integration
-      # suite (tests/rigctld_dummy.rs) drives the REAL CAT client against a
-      # real Hamlib dummy rig (-m 1). Without rigctld those tests self-skip,
-      # so dropping the package silently removes the coverage — keep it.
+      # libhamlib-utils is here only to keep the list identical: this job's tests never start
+      # rigctld. Why it is on the list at all is under the `test-audio-app` job's install step.
 
 
       - name: Set up Rust 1.93.1 toolchain (pinned — see header)
@@ -492,14 +489,12 @@ jobs:
 
 
       # The real-radio path (cpal audio + serial PTT) is feature-gated out of the
-      # default build. Lint AND run its tests here — the Transport reconfig
-      # decisions, the WSJT-X/PSK emit builders, and the rigctld round-trip — so
-      # service.rs/device.rs can't silently rot or regress on the air.
+      # default build. Lint it here AND run its tests (the `test-audio-device` job) —
+      # the Transport reconfig decisions, the WSJT-X/PSK emit builders, and the
+      # rigctld round-trip — so service.rs/device.rs can't silently rot or regress
+      # on the air.
       - name: cargo clippy tempo-audio --features device,serial
         run: cargo clippy -p tempo-audio --features device,serial --all-targets -- -D warnings
-
-      - name: cargo test tempo-audio --features device,serial
-        run: cargo test -p tempo-audio --features device,serial --no-fail-fast
 
       # `--workspace` uses DEFAULT features, so the propagation `live` tests —
       # including the seven that assert QRZ/ClubLog/LoTW credentials are never
@@ -561,6 +556,105 @@ jobs:
             target/debug/deps/*.d
             target/aarch64-linux-android
           key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
+
+  # tempo-audio's tests with its real-radio features, in two parts. By 2026-12-30 they were 64 to 69 of the
+  # 73 to 89 minutes of the job above, and that job the whole run's critical path, 30 minutes past the next. Nearly
+  # all of it is one test binary, the library's, whose tests play a radio in real time, so it is cut by test name.
+  #
+  # PART_1 is the one list, and the parts are it and its complement: cargo's test harness runs a test when its name
+  # contains one of the filters, and `--skip` leaves out a test by that same rule. So a test is in part 1 or in part
+  # 2, never in both and never in neither, and a module or a test file added later is in part 2 with no edit. The
+  # rest of the command is the same for both, so the crate's other test binaries run in part 2 whole and select
+  # nothing in part 1. scripts/gates.test.mjs runs these steps over a stand-in cargo and holds all of that.
+  #
+  # The filters are the slowest modules: about 1,940 of 3,940 s of the library's tests in CI's logs of that day, so
+  # about 38 minutes a part with the build. When the parts drift apart, move a module by adding or dropping its filter.
+  # A long test here is one that waits out a radio's own time, not a hang.
+  test-audio-device:
+    name: Rust tests (tempo-audio with device,serial, part ${{ matrix.part }} of 2)
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
+    env:
+      PART_1: "service::tests::left_in_split:: service::tests::level_hold:: service::tests::repeater_tone:: service::tests::smeter_reader service::tests::split_overs:: service::tests::uplink_tone:: service::tests::vfo_"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # The SAME system-dependency list as the `test` job — see there for why each
+      # package is present.
+      - name: Install libtempo build dependencies
+        run: |
+          # Drop the runner image's Microsoft apt source first (see the `test` job's install step).
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gfortran \
+            libfftw3-dev \
+            libboost-dev \
+            cmake \
+            ninja-build \
+            pkg-config \
+            libasound2-dev \
+            libudev-dev \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libxdo-dev \
+            libssl-dev \
+            libsoup-3.0-dev \
+            libhamlib-utils
+
+      # libhamlib-utils above ships `rigctld`: the tempo-audio integration
+      # suite (tests/rigctld_dummy.rs) drives the REAL CAT client against a
+      # real Hamlib dummy rig (-m 1). Without rigctld those tests self-skip,
+      # so dropping the package silently removes the coverage — keep it.
+
+      - name: Set up Rust 1.93.1 toolchain (pinned — see header)
+        uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de  # master, 2026-09-12
+        with:
+          toolchain: 1.93.1
+          components: clippy, rustfmt
+
+      # The `test-features` job's cache, restored here and never saved here, with its paths exactly: see the `test`
+      # job's cache. The few dependencies only these tests use are rebuilt.
+      - name: Restore the cargo cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git
+            target/debug/.fingerprint
+            target/debug/build
+            target/debug/deps/*.rlib
+            target/debug/deps/*.rmeta
+            target/debug/deps/*.so
+            target/debug/deps/*.d
+            target/aarch64-linux-android
+          key: ${{ runner.os }}-cargo-features-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-features-
+
+      # A filter that names no test is red: a renamed module's tests would go on in part 2, but part 1 would run less
+      # and less, and at last nothing, and still be green. grep exits 1 on a count of 0, and that ends the step.
+      - name: Every filter of part 1 names tests
+        run: |
+          for filter in $PART_1; do
+            count=$(cargo test -p tempo-audio --features device,serial --lib -- --list "$filter" | grep -c ': test$')
+            echo "$filter names $count tests"
+          done
+
+      - name: cargo test tempo-audio --features device,serial (this part)
+        run: |
+          if [ "${{ matrix.part }}" = 1 ]; then
+            cargo test -p tempo-audio --features device,serial --no-fail-fast -- $PART_1
+          else
+            cargo test -p tempo-audio --features device,serial --no-fail-fast -- $(printf -- '--skip %s ' $PART_1)
+          fi
 
   # src-tauri and the native Remote controller. src-tauri declares its OWN
   # `[workspace]`, so `cargo test --workspace` and `cargo fmt --all` never reach it.
@@ -939,6 +1033,12 @@ jobs:
       - name: Test the IOTA list download retry
         run: node --test scripts/gen-iota-groups.test.mjs
 
+      # cty.yml publishes AD1C's country file every week, unattended. The fetch must ask under
+      # Nexus's own name, never a browser's, and must refuse an HTML page or a short file. A fake
+      # curl stands in for the network.
+      - name: Test the country file fetch
+        run: node --test scripts/gen-cty.test.mjs
+
       # Same argument for the street map's host: street-maps.yml copies and deletes unattended,
       # and the index it publishes is what every street-map download reads. Its rules are tested
       # here too, and here, after `npm ci`, the test can also hold the icons the hosting job
@@ -989,6 +1089,13 @@ jobs:
       # must refuse, and the clean bundle it must pass.
       - name: The macOS bundle check refuses build-machine paths and a too-new minimum macOS
         run: node --test scripts/check-macho-bundle.test.mjs
+
+      # Every AppImage build refuses a file or folder that not everyone may use
+      # (scripts/check-appimage-permissions.sh), and that too only says anything when a build goes
+      # wrong. Its suite plants each fault in a small AppDir and runs build-linux.sh's own repack
+      # block with a stand-in packer. Hermetic (no network, no AppImage tooling).
+      - name: The AppImage check refuses files that not everyone may use
+        run: bash scripts/check-appimage-permissions.test.sh
 
       # The xcrun the macOS release bundler runs (scripts/xcrun-staple-retry.sh): stapling the
       # notarization ticket is retried a bounded number of times and logged, every other call
@@ -1235,6 +1342,13 @@ jobs:
   # 40-minute cap with nothing red, so the cap is 50: room for growth until the next re-deal by
   # CI times, which stays the real fix when shards drift past about 70 % of the cap (35 minutes).
   # Re-dealt the same day, with menustop and then shell run as two halves: about 55 % of the 50 minutes each.
+  # By 2026-12-26 shard 9 took 45 of the 50 minutes, and a slower runner was cancelled in its last probe, so its list
+  # is cut in two and there are sixteen; nothing else moved.
+  # By 2026-12-30 three shards took 41 to 45 minutes, so all the lists are re-dealt over eighteen, about 31 minutes each.
+  #
+  # HOW MANY JOBS. GitHub runs at most 40 jobs at once for this account (counted over the 100 runs of 28 to 30 December
+  # 2026: never 41, and with 40 busy a second run's jobs waited up to 17 minutes). This file makes 43, so three of them
+  # start when the first short ones end, one to three minutes in. Many more would wait in line, not end the run sooner.
   desktop-probes:
     name: Desktop layout probes (shard ${{ matrix.shard }})
     runs-on: ubuntu-24.04
@@ -1242,7 +1356,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -1287,7 +1401,7 @@ jobs:
         run: |
           fc-match sans-serif
           fc-match monospace
-          scripts/browser-probe --desktop-shard ${{ matrix.shard }} 15
+          scripts/browser-probe --desktop-shard ${{ matrix.shard }} 18
       # Only on failure, as the browser sweep's: each red probe's log and the last picture of each of
       # its pages (a green probe's are removed as it passes).
       - name: The red probes' logs and pictures
@@ -1970,7 +2084,7 @@ jobs:
   linux-budget:
     name: Linux web engine budget
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -1988,6 +2102,11 @@ jobs:
         run: npm --prefix ui ci
       - name: Processor time, pauses, page size and memory of FT and RTTY in WebKitGTK
         run: node ui/linux-budget/run.mjs --out "$RUNNER_TEMP/linux-budget"
+      # The layout check of the same engine: WebKitGTK tore the cards of Settings where Chrome, which every other layout
+      # check drives, did not. What it asks and its own controls: the head of ui/linux-budget/cards.mjs. Its pictures go
+      # into the folder uploaded below.
+      - name: No Settings card torn, moved or restless in WebKitGTK
+        run: scripts/webkit-probe --shots "$RUNNER_TEMP/linux-budget/settings-cards"
       # Always: the numbers of the green runs are what the limits are set from.
       - name: The pictures and numbers
         if: always()

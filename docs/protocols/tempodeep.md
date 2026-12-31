@@ -71,11 +71,14 @@ sensitivity for a signal that barely notices the fading in the first place.
 
 Like TempoFast's decoder, TempoDeep does **not** listen on just one frequency. Every slot it
 scans the **entire audio passband (200–2900 Hz)** and decodes every TempoDeep signal it
-finds, in three stages:
+finds, in four stages:
 
 1. a coarse chirp-correlation sweep of candidate carriers on a 12.5 Hz grid,
 2. a median-threshold peak-pick to find the real signals,
-3. a full CRC-14-gated decode of each survivor, so false peaks are rejected.
+3. a full CRC-14-gated decode of each survivor, so false peaks are rejected,
+4. a second look for overs whose opening chirp faded: they are timed by their 58 data
+   symbols instead, several starts are tried per carrier, and the same CRC picks the
+   right one.
 
 The scan takes roughly 3–4 seconds per slot and returns up to 16 decodes. Your chosen
 RX frequency becomes a waterfall marker and a TX-pairing hint rather than the one

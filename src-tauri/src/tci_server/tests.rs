@@ -1679,12 +1679,39 @@ fn the_server_follows_share_by_tci_and_its_port_in_the_settings() {
         at == asked || at == asked + 1,
         "the port asked, or the next: {at}"
     );
+    assert!(listens(at), "control: switched on, nothing listens");
     share(false);
     assert!(!m.tick(), "switched off, it serves");
-    assert!(
-        TcpStream::connect((Ipv4Addr::LOCALHOST, at)).is_err(),
-        "switched off, something listens"
-    );
+    assert!(!listens(at), "switched off, something listens");
+}
+
+/// Whether this process holds a socket that listens on `port`. A connect cannot tell: a process
+/// another test is starting holds a copy of every socket until its own program runs, and a connect
+/// to a server closed meanwhile still gets through to that copy.
+#[cfg(target_os = "linux")]
+fn listens(port: u16) -> bool {
+    let sockets = ["/proc/self/net/tcp", "/proc/self/net/tcp6"]
+        .map(|table| std::fs::read_to_string(table).unwrap_or_default())
+        .concat();
+    let listening: Vec<String> = sockets
+        .lines()
+        .map(|line| line.split_whitespace().collect::<Vec<_>>())
+        .filter(|field| {
+            // Its own address and port, its state (0A: it listens), and its inode.
+            field.len() > 9 && field[1].ends_with(&format!(":{port:04X}")) && field[3] == "0A"
+        })
+        .map(|field| format!("socket:[{}]", field[9]))
+        .collect();
+    std::fs::read_dir("/proc/self/fd")
+        .expect("this process's own files")
+        .filter_map(|fd| std::fs::read_link(fd.ok()?.path()).ok())
+        .any(|to| listening.iter().any(|socket| to.as_os_str() == &**socket))
+}
+
+/// Elsewhere a started program holds no copy, and a connect tells.
+#[cfg(not(target_os = "linux"))]
+fn listens(port: u16) -> bool {
+    TcpStream::connect((Ipv4Addr::LOCALHOST, port)).is_ok()
 }
 
 /// ⛔ THE OPERATOR'S RULING OF 2026-10-19, THROUGH THE SERVER: FT8, FT4 and the other slot-timed

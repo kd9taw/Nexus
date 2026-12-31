@@ -35,6 +35,12 @@
 //   · at Normal and at Larger text, across the windows either side of where the card docks (1880 to 2560 px
 //     at 100 %): a docked card is never under its least width and never squeezes the table under its useful
 //     width, a window that holds both docks it, and one that does not keeps the table alone;
+//   · the docked card's ✕ (#779): with the card scrolled to its end, the ✕ is wholly in the panel, at least
+//     24 px, clear of the heading and the thing under its own centre; a real click on it takes the panel
+//     away, gives the table the whole body and the row the keyboard, and sends the station nothing; a real
+//     click on that row brings the panel back. On the short card and the full one, in English, German and
+//     Russian, at Normal and Larger text; and at the comfort floor, where no card docks, there is no ✕.
+//     Its CONTROL: the head let scroll away with the card (`?control=loosehead`), which must be caught;
 //   · a 20,000-contact log renders only the rows in view (it stays virtualised), measured while
 //     scrolling.
 //
@@ -43,7 +49,8 @@
 // width check cannot fail and the probe says so instead of passing. And the row sweep's own: the old
 // 22 px row buttons put back (`?control=thin`), which the target-size check must catch by name, the row's
 // padding put back round its buttons (`?control=padded`), which the row-height check must catch, and a row
-// button hidden the way the old rows hid theirs (`?control=blind`), which the blind sweep must catch. And the
+// button hidden the way the old rows hid theirs (`?control=blind`), which the blind sweep must catch, and a row
+// that sends a delete when it is clicked (`?control=clickasks`), which the click check must name. And the
 // dock sweep's: the card's least width in the sheet put out of step with the dock decision
 // (`?control=widecard`), which must squeeze the table beside the card and be caught.
 //
@@ -54,6 +61,13 @@
 //   · your own call at the same floor in every language: the tray's "made as" picker and the Filters
 //     panel's My call picker list the log's calls whole, and Export ADIF carries the chosen call's count.
 //     CONTROL: both squeezed (`?control=narrowcall`), which must be caught.
+//   · Band and Mode in Log QSO at the same floor in every language (#765): the form opened with a real click,
+//     each list as wide as its widest line, inside the form and the thing under its own centre; and by real keys,
+//     with the list closed: a letter or digit goes to the next that starts with it (8: only 80m), ↓ and ↑ step, End is
+//     Other…, whose box takes the keyboard; Enter there takes the typed band without logging the contact, Esc
+//     there drops it, both with the keyboard back on the list; Tab goes on to Freq and Esc on the list closes the
+//     form. Its CONTROLS: the lists squeezed (`?control=narrowlists`) and the same keys pressed with the keyboard
+//     on the Grid box, both of which must be caught.
 //
 // LOGBOOK_PROBE_SHOTS=<dir> also saves a screenshot of each size of the sweep, and of its menu open.
 //
@@ -72,8 +86,12 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 /** What the full card asks the station when the dock shows a contact (a wide window): each a read of that
  *  contact, none a change. A click or a tap on a row may send these and nothing else. */
 const CARD_READS = new Set(['qso_history', 'ask_log', 'log_path_grades', 'contact_path_day'])
-/** How many commands the page has sent that are not one of the docked card's reads. */
-const NOT_READS = `window.__calls().filter((c) => !${JSON.stringify([...CARD_READS])}.includes(c)).length`
+/** What the Logbook asks by itself every 5 s, whatever is clicked (the shared log's state,
+ *  `useSharedLog`): it can fall into any click's window, and is none of the click's asking. */
+const OWN_QUESTION = 'shared_log_overview'
+/** The commands the page has sent that are neither the docked card's reads nor the Logbook's own question. */
+const NOT_READS_LIST = `window.__calls().filter((c) => !${JSON.stringify([...CARD_READS, OWN_QUESTION])}.includes(c))`
+const NOT_READS = `${NOT_READS_LIST}.length`
 
 /** The view's boxes, in window px, and every sideways scroll that could be the page's or the table's. */
 const MEASURE = `(() => {
@@ -374,6 +392,39 @@ async function open(size, query) {
   return { evaluate, close, mouse, at, call, first: last }
 }
 
+/** A real click on the empty end of the third row's action cell, then a real touch tap mid-row: where
+ *  they landed (`spot`), and what they asked the station for (`asked`) until `wait` ms after the tap. */
+async function clickAndTap(page, wait = 300) {
+  const sent = (await page.evaluate(NOT_READS_LIST)).length
+  const spot = await page.evaluate(`(() => {
+    const rows = [...document.querySelectorAll('.logbook-row:not(.head):not(.placeholder)')]
+    const cell = rows[2]?.querySelector('.log-rowactions')
+    const first = cell?.firstElementChild
+    if (!cell || !first) return null
+    const c = cell.getBoundingClientRect(), f = first.getBoundingClientRect()
+    const x = (c.left + f.left) / 2, y = c.top + c.height / 2
+    if (y > innerHeight) return { below: true }
+    const hit = document.elementFromPoint(x, y)
+    // The tap lands mid-row: Chrome moves a tap that falls within a finger's width of a button
+    // onto that button (touch adjustment), which is right for a VISIBLE one, so a tap beside ✎
+    // edits. What must not happen is a tap on a blank part of the row doing anything.
+    const r = rows[2].getBoundingClientRect()
+    const tx = r.left + r.width / 2
+    const tapHit = document.elementFromPoint(tx, y)
+    return { x, y, tx, gap: +(f.left - c.left).toFixed(1), control: !!hit?.closest('button, select, [role="button"]') || !!tapHit?.closest('button, select, [role="button"]') }
+  })()`)
+  if (!spot || spot.below || spot.gap < 1) return { spot, asked: [] }
+  await page.mouse('mouseMoved', spot.x, spot.y)
+  await page.mouse('mousePressed', spot.x, spot.y)
+  await page.mouse('mouseReleased', spot.x, spot.y)
+  // Apart, so the two are not one double-click (which opens the contact card, as it should).
+  await sleep(700)
+  await page.call('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: spot.tx, y: spot.y }] })
+  await page.call('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await sleep(wait)
+  return { spot, asked: (await page.evaluate(NOT_READS_LIST)).slice(sent) }
+}
+
 let code = 0
 const red = (msg) => {
   console.error(`logbook-probe: RED — ${msg}`)
@@ -425,6 +476,68 @@ const PICKER = `((sel) => {
     onTop: hit === sel, box: [r.left, r.top, r.right, r.bottom].map(Math.round),
   }
 })`
+/** LOG QSO'S BAND AND MODE LISTS: the form opened with a real click, both lists measured, then `keys` pressed as an
+ *  operator without a mouse presses them, from `from` (a selector). What the Band list held after each. */
+const FORM_LISTS = `(() => {
+  const form = document.querySelector('.logbook-form')
+  const [band, mode] = form ? [...form.querySelectorAll('option[value="__other__"]')].map((o) => o.parentElement) : []
+  if (!band || !mode) return null
+  const boxOf = ${PICKER}
+  const f = form.getBoundingClientRect()
+  const inForm = (el) => { const r = el.getBoundingClientRect(); return r.left >= f.left - 0.5 && r.right <= f.right + 0.5 }
+  return { band: { ...boxOf(band), inForm: inForm(band), lines: band.options.length }, mode: { ...boxOf(mode), inForm: inForm(mode), lines: mode.options.length } }
+})()`
+const BAND_NOW = `(() => {
+  const form = document.querySelector('.logbook-form')
+  if (!form) return 'no form'
+  const el = form.querySelectorAll('.logbook-field')[2].querySelector('select, input')
+  return el.tagName + ' ' + el.value + (document.activeElement === el ? ' *' : '')
+})()`
+async function formLists(query, from = 'select', shot = '') {
+  const page = await open(FLOOR, query)
+  const openAt = await page.evaluate(`(() => { const b = [...document.querySelectorAll('.log-view button.export-btn:not(.log-group)')].at(-1); const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 } })()`)
+  await page.mouse('mousePressed', openAt.x, openAt.y)
+  await page.mouse('mouseReleased', openAt.x, openAt.y)
+  await sleep(400)
+  const m = await page.evaluate(FORM_LISTS)
+  if (!m) return { page, m, steps: [] }
+  const press = async (key, text) => {
+    const code = { Enter: 13, Escape: 27, Tab: 9, End: 35, ArrowDown: 40, ArrowUp: 38 }[key] ?? key.charCodeAt(0)
+    await page.call('Input.dispatchKeyEvent', { type: 'keyDown', key, windowsVirtualKeyCode: code, ...(text ? { text } : {}) })
+    await page.call('Input.dispatchKeyEvent', { type: 'keyUp', key, windowsVirtualKeyCode: code })
+    await sleep(150)
+    return page.evaluate(BAND_NOW)
+  }
+  await page.evaluate(`document.querySelector('.logbook-form').querySelectorAll('.logbook-field')[${from === 'select' ? 2 : 1}].querySelector('select, input').focus()`)
+  const sent = await page.evaluate('window.__calls().length')
+  const steps = [await press('8', '8'), await press('ArrowDown'), await press('ArrowUp'), await press('End')]
+  await page.call('Input.insertText', { text: '13cm' })
+  steps.push(await press('Enter', '\r'), await press('End'))
+  await page.call('Input.insertText', { text: '9' })
+  steps.push(await press('Escape'), await press('Tab'))
+  const next = await page.evaluate(`document.activeElement === document.querySelector('.logbook-form').querySelectorAll('.logbook-field')[3].querySelector('input')`)
+  const logged = await page.evaluate(`window.__calls().slice(${sent}).includes('log_qso')`)
+  await page.evaluate(`document.querySelector('.logbook-form').querySelectorAll('.logbook-field')[2].querySelector('select, input').focus()`)
+  if (shot) {
+    const { data } = await page.call('Page.captureScreenshot', { format: 'png' })
+    await writeFile(shot, Buffer.from(data, 'base64'))
+  }
+  steps.push(await press('Escape'))
+  return { page, m, steps, next, logged }
+}
+const LIST_STEPS = ['SELECT 80m *', 'SELECT 60m *', 'SELECT 80m *', 'INPUT  *', 'SELECT 13cm *', 'INPUT  *', 'SELECT 13cm *', 'SELECT 13cm', 'no form']
+const listFaults = ({ m, steps, next, logged }) => {
+  if (!m) return ['Log QSO offers no Band and Mode lists']
+  const out = []
+  for (const [name, b] of [['Band', m.band], ['Mode', m.mode]]) {
+    if (!b.whole) out.push(`${name}'s options need ${b.need} px and the list has ${b.has}`)
+    if (!b.inWindow || !b.inForm || !b.onTop) out.push(`${name} is ${b.inWindow ? '' : 'not wholly in the window '}${b.inForm ? '' : 'outside the form '}${b.onTop ? '' : 'covered'}`)
+  }
+  LIST_STEPS.forEach((want, i) => { if (steps[i] !== want) out.push(`key ${i + 1}: Band is "${steps[i]}", not "${want}"`) })
+  if (!next) out.push('Tab does not go on to Freq')
+  if (logged) out.push('a key pressed in the list logged a contact')
+  return out
+}
 /** THE EXPORT TRAY: opened (each toolbar group in turn until the export's date boxes are drawn — the
  *  groups' names are in the page's language), then the ADIF-for picker, its label and Export ADIF measured:
  *  each box against the window, the thing under each centre, and the picker's width against the width it
@@ -622,38 +735,12 @@ try {
       await shoot(page, name)
 
       // A real click on the empty end of the action cell, then a real touch tap mid-row: nothing is sent.
-      const sent = await page.evaluate('window.__calls().length')
-      const spot = await page.evaluate(`(() => {
-        const rows = [...document.querySelectorAll('.logbook-row:not(.head):not(.placeholder)')]
-        const cell = rows[2]?.querySelector('.log-rowactions')
-        const first = cell?.firstElementChild
-        if (!cell || !first) return null
-        const c = cell.getBoundingClientRect(), f = first.getBoundingClientRect()
-        const x = (c.left + f.left) / 2, y = c.top + c.height / 2
-        if (y > innerHeight) return { below: true }
-        const hit = document.elementFromPoint(x, y)
-        // The tap lands mid-row: Chrome moves a tap that falls within a finger's width of a button
-        // onto that button (touch adjustment), which is right for a VISIBLE one, so a tap beside ✎
-        // edits. What must not happen is a tap on a blank part of the row doing anything.
-        const r = rows[2].getBoundingClientRect()
-        const tx = r.left + r.width / 2
-        const tapHit = document.elementFromPoint(tx, y)
-        return { x, y, tx, gap: +(f.left - c.left).toFixed(1), control: !!hit?.closest('button, select, [role="button"]') || !!tapHit?.closest('button, select, [role="button"]') }
-      })()`)
+      const { spot, asked } = await clickAndTap(page)
       if (spot?.below) console.log(`logbook-probe: ${tag}: no row on screen to click (the toolbar fills the window)`)
       else if (!spot || spot.gap < 1) red(`${tag}: the action cell has no empty end to click (${JSON.stringify(spot)})`)
       else {
         if (spot.control) red(`${tag}: the empty end of the action cell, or the middle of the row, is a control`)
-        await page.mouse('mouseMoved', spot.x, spot.y)
-        await page.mouse('mousePressed', spot.x, spot.y)
-        await page.mouse('mouseReleased', spot.x, spot.y)
-        // Apart, so the two are not one double-click (which opens the contact card, as it should).
-        await sleep(700)
-        await page.call('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: spot.tx, y: spot.y }] })
-        await page.call('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-        await sleep(300)
-        const after = (await page.evaluate('window.__calls()')).slice(sent).filter((c) => !CARD_READS.has(c))
-        if (after.length) red(`${tag}: a click on the empty end of the action cell and a tap mid-row sent ${JSON.stringify(after)}`)
+        if (asked.length) red(`${tag}: a click on the empty end of the action cell and a tap mid-row sent ${JSON.stringify(asked)}`)
       }
 
       // The ⋯ of the LAST row wholly on screen, opened by a real click: the menu must turn to stay
@@ -827,6 +914,21 @@ try {
   }
   await blindPage.close()
 
+  // The click check's control: a row that sends a delete when it is clicked, watched for longer than the 5 s
+  // between two of the Logbook's own questions. The check must name the click's and the tap's deletes, and
+  // nothing else, although the Logbook asked its own question meanwhile.
+  const asks = await open(FHD, '?sat=1&zoom=1&control=clickasks')
+  const own = `window.__calls().filter((c) => c === '${OWN_QUESTION}').length`
+  const ownBefore = await asks.evaluate(own)
+  const { asked: caught } = await clickAndTap(asks, 5500)
+  const ownAsked = (await asks.evaluate(own)) - ownBefore
+  console.log(`logbook-probe: CONTROL a row that sends a delete when clicked, window 1920×1080: ${JSON.stringify({ caught, ownAsked })}`)
+  if (JSON.stringify(caught) !== '["delete_qso","delete_qso"]' || ownAsked < 1) {
+    console.error("logbook-probe: CONTROL FAILED — the click check did not name exactly the click's and the tap's deletes, or the Logbook did not ask its own question meanwhile")
+    code = code || 1
+  }
+  await asks.close()
+
   // THE EXPORT TRAY at the comfort floor, in every language, then its control.
   for (const lang of EXPORT_LANGS) {
     const page = await open(FLOOR, `?lang=${lang}`)
@@ -867,6 +969,141 @@ try {
     code = code || 1
   }
 
+  // BAND AND MODE IN LOG QSO, in every language, then their controls.
+  for (const lang of EXPORT_LANGS) {
+    const l = await formLists(`?lang=${lang}`, 'select', shots && join(shots, `form-lists-${lang}.png`))
+    await l.page.close()
+    console.log(`logbook-probe: Band and Mode lists ${FLOOR.name} ${lang}: ${JSON.stringify({ m: l.m, steps: l.steps, next: l.next, logged: l.logged })}`)
+    for (const f of listFaults(l)) red(`Log QSO's lists, ${FLOOR.name}, ${lang}: ${f}`)
+  }
+  for (const [name, query, from, want] of [
+    ['the lists squeezed', '?lang=de&control=narrowlists', 'select', /options need .* px and the list has/],
+    ['the keys pressed on the Grid box', '', 'grid', /key 1: Band is/],
+  ]) {
+    const l = await formLists(query, from)
+    await l.page.close()
+    const faults = listFaults(l)
+    console.log(`logbook-probe: CONTROL ${name}, ${FLOOR.name}: ${JSON.stringify(faults)}`)
+    if (l.m && faults.some((f) => want.test(f))) continue
+    console.error(`logbook-probe: CONTROL FAILED — with ${name} the check of Log QSO's lists still passed; it cannot fail`)
+    code = code || 1
+  }
+
+  // THE DOCKED CARD'S ✕. The short card at 1920×1000 and at 2200×1000 (where it docks at Larger text too), the
+  // full card at 3440×1440, and at 3440×500, too low for it, where it is read scrolled to its end (each at 100 %).
+  const DOCK_X = `(() => {
+    const dock = document.querySelector('.log-body > .log-dock, .log-dock-host > .log-dock')
+    if (!dock) return null
+    dock.scrollTop = dock.scrollHeight
+    const x = dock.querySelector('.log-dock-top > .pane-close')
+    if (!x) return { full: dock.classList.contains('log-dock-card'), x: null }
+    const r = x.getBoundingClientRect(), d = dock.getBoundingClientRect()
+    const range = document.createRange()
+    range.selectNodeContents(dock.querySelector('.log-dock-title'))
+    const h = range.getBoundingClientRect()
+    const at = { x: r.left + r.width / 2, y: r.top + r.height / 2 }
+    return {
+      full: dock.classList.contains('log-dock-card'), name: x.getAttribute('aria-label'), scrolled: Math.round(dock.scrollTop), at,
+      x: [r.left, r.top, r.right, r.bottom].map(Math.round), w: r.width, h: r.height,
+      whole: r.left >= d.left - 0.5 && r.right <= d.left + dock.clientWidth + 1.5 && r.top >= d.top - 0.5 && r.bottom <= d.bottom + 0.5,
+      clear: h.right <= r.left, onTop: document.elementFromPoint(at.x, at.y) === x,
+    }
+  })()`
+  const dockXFaults = (m) => {
+    if (!m) return ['no docked card']
+    if (!m.x) return ['the docked card has no ✕']
+    const out = []
+    if (!m.whole) out.push(`the ✕ (${m.x}) is not wholly in the panel`)
+    if (m.w < 24 || m.h < 24) out.push(`the ✕ is ${m.w}×${m.h} px, under 24`)
+    if (!m.clear) out.push('the heading runs under the ✕')
+    if (!m.onTop) out.push('something else is under the centre of the ✕')
+    return out
+  }
+  const ROW3 = `(() => { const r = [...document.querySelectorAll('.logbook-row:not(.head):not(.placeholder)')][3]; const b = r.getBoundingClientRect(); window.__row3 = r.dataset.index; return { x: b.left + 6, y: b.top + b.height / 2 } })()`
+  const press = async (page, p) => {
+    await page.mouse('mousePressed', p.x, p.y)
+    await page.mouse('mouseReleased', p.x, p.y)
+    await sleep(400)
+  }
+  const LOW = screenAt(3440, 500, 100)
+  for (const [size, full, texts] of [
+    [screenAt(1920, 1000, 100), false, ['normal']],
+    [screenAt(2200, 1000, 100), false, ['larger']],
+    [screenAt(3440, 1440, 100), true, ['normal', 'larger']],
+    [LOW, true, ['larger']],
+  ])
+    for (const lang of ['', 'de', 'ru'])
+      for (const text of texts) {
+        const page = await open(size, `?zoom=1&n=1000&text=${text}${lang ? `&lang=${lang}` : ''}`)
+        const where = `the card's ✕, ${size.name}, ${lang || 'en'}, ${text}`
+        if (!page.first?.docked) {
+          red(`${where}: no card docks`)
+          await page.close()
+          continue
+        }
+        const row = await page.evaluate(ROW3)
+        await press(page, row)
+        const m = await page.evaluate(DOCK_X)
+        if (shots) {
+          const { data } = await page.call('Page.captureScreenshot', { format: 'png' })
+          await writeFile(join(shots, `dock-close-${size.name.replace(/\W+/g, '-')}-${lang || 'en'}-${text}.png`), Buffer.from(data, 'base64'))
+        }
+        console.log(`logbook-probe: ${where}: ${JSON.stringify(m)}`)
+        const faults = dockXFaults(m)
+        for (const f of faults) red(`${where}: ${f}`)
+        if (size === LOW && !(m?.scrolled > 100)) red(`${where}: the card did not scroll (${m?.scrolled} px), so nothing was read of its ✕ then`)
+        if (m && full !== m.full) red(`${where}: the ${m.full ? 'full' : 'short'} card docked`)
+        if (faults.length === 0) {
+          const sent = await page.evaluate(NOT_READS)
+          await press(page, m.at)
+          const shut = await page.evaluate(MEASURE)
+          const kb = await page.evaluate(`document.activeElement?.dataset?.index === window.__row3`)
+          if (shut?.docked !== false || dockFaults(shut).length) red(`${where}: after the click the panel is ${shut?.docked ? 'still there' : 'gone'}: ${shut && dockFaults(shut).join('; ')}`)
+          if (!kb) red(`${where}: the row did not get the keyboard back`)
+          if ((await page.evaluate(NOT_READS)) !== sent) red(`${where}: closing the panel sent the station a command`)
+          await press(page, await page.evaluate(`(() => { const b = document.querySelector('.logbook-row[data-index="' + window.__row3 + '"]').getBoundingClientRect(); return { x: b.left + 6, y: b.top + b.height / 2 } })()`))
+          if (dockXFaults(await page.evaluate(DOCK_X)).length) red(`${where}: a click on the row did not bring the panel back`)
+          // Closed with that row scrolled out of the list: the keyboard on a row in view, and the list where it is, but
+          // for the part of that row the column heads covered (less than a row).
+          const TOP = `document.querySelector('.log-scroll').scrollTop`
+          await page.evaluate(`document.querySelector('.log-scroll').scrollTop = 6000`)
+          await sleep(400)
+          const far = await page.evaluate(TOP)
+          const x = await page.evaluate(DOCK_X)
+          if (x?.x) await press(page, x.at)
+          const away = await page.evaluate(`(() => {
+            const a = document.activeElement, s = document.querySelector('.log-scroll').getBoundingClientRect(), r = a.getBoundingClientRect()
+            return { panel: !!document.querySelector('.log-dock'), row: a.classList.contains('logbook-row'), seen: r.top >= s.top && r.bottom <= s.bottom, top: ${TOP} }
+          })()`)
+          console.log(`logbook-probe: ${where}, its row scrolled away (list at ${far}): ${JSON.stringify(away)}`)
+          if (far < 3000 || away.panel || !away.row || !away.seen || Math.abs(away.top - far) >= 40) red(`${where}: closed with its row scrolled away: ${JSON.stringify({ far, ...away })}`)
+        }
+        await page.close()
+      }
+  for (const lang of ['de', 'ru']) {
+    const page = await open(FLOOR, `?text=larger&lang=${lang}`)
+    await press(page, await page.evaluate(ROW3))
+    const m = await page.evaluate(MEASURE)
+    const xs = await page.evaluate(`document.querySelectorAll('.log-view .log-dock-top').length`)
+    if (shots) {
+      const { data } = await page.call('Page.captureScreenshot', { format: 'png' })
+      await writeFile(join(shots, `dock-close-floor-${lang}-larger.png`), Buffer.from(data, 'base64'))
+    }
+    console.log(`logbook-probe: the comfort floor, ${lang}, larger: docked ${m?.docked}, ✕ ${xs}`)
+    if (!m || m.docked || xs !== 0) red(`the comfort floor, ${lang}, larger: a card or its ✕ is drawn where none docks`)
+    for (const f of m ? dockFaults(m) : []) red(`the comfort floor, ${lang}, larger: ${f}`)
+    await page.close()
+  }
+  const looseCtl = await open(LOW, '?zoom=1&text=larger&control=loosehead')
+  await press(looseCtl, await looseCtl.evaluate(ROW3))
+  const lm = await looseCtl.evaluate(DOCK_X)
+  await looseCtl.close()
+  console.log(`logbook-probe: CONTROL the card's head let scroll away: ${JSON.stringify(lm)}`)
+  if (!lm?.x || !dockXFaults(lm).some((f) => /not wholly in the panel/.test(f))) {
+    console.error("logbook-probe: CONTROL FAILED — with the card's head scrolled away the ✕ check still passed; it cannot fail")
+    code = code || 1
+  }
+
   // The card's control: at 3440×1440 (where the card docks) the table's useful cap taken off, so the table
   // grows past its useful width beside the card. The dock check must catch it.
   const wideCtl = await open(screenAt(3440, 1440, 100), '?control=uncapped')
@@ -894,7 +1131,7 @@ try {
     code = code || 1
   }
   await ctl.close()
-  if (code === 0) console.log(`logbook-probe: PASS — at ${SIZES.map((s) => s.name).join(', ')} the Logbook spans the window, nothing scrolls sideways at the page, the default table fits, every column scrolls inside the table with its header, a drag moves Notes first without sorting and a click still sorts, each row's ✎ and ⋯ are 32×32 targets 6 px apart inside a row no taller than they are with no row text cut short untold, call, date and time are whole from 1024 px up, nothing invisible in a row is clickable and its empty end sends nothing, the ⋯ menu and its submenu stay in the window with 32 px items and give the keyboard back, beside the docked card the table stands at its useful width and the card takes the rest, at Normal and Larger text the card docks exactly where it fits, a 20,000-contact log stays virtualised, the Export tray's made-as and ADIF-for pickers and Export ADIF with its count, and the Filters panel's My call picker, fit the comfort floor in every language; the squeezed pickers, the uncapped table beside the card, the card out of step with the dock decision, the old measure, the old 22 px buttons, the padded 41 px row and a hidden row button were caught`)
+  if (code === 0) console.log(`logbook-probe: PASS — at ${SIZES.map((s) => s.name).join(', ')} the Logbook spans the window, nothing scrolls sideways at the page, the default table fits, every column scrolls inside the table with its header, a drag moves Notes first without sorting and a click still sorts, each row's ✎ and ⋯ are 32×32 targets 6 px apart inside a row no taller than they are with no row text cut short untold, call, date and time are whole from 1024 px up, nothing invisible in a row is clickable and its empty end sends nothing, the ⋯ menu and its submenu stay in the window with 32 px items and give the keyboard back, beside the docked card the table stands at its useful width and the card takes the rest, at Normal and Larger text the card docks exactly where it fits, its ✕ is in reach however far it is scrolled, closes it and gives the row the keyboard, a 20,000-contact log stays virtualised, the Export tray's made-as and ADIF-for pickers and Export ADIF with its count, and the Filters panel's My call picker, fit the comfort floor in every language, as do Log QSO's Band and Mode lists, which take the keys; the squeezed pickers and lists, the keys pressed elsewhere, the uncapped table beside the card, the card's head let scroll away, the card out of step with the dock decision, the old measure, the old 22 px buttons, the padded 41 px row, a hidden row button and a row that sends a delete when clicked were caught`)
   process.exitCode = code
 } finally {
   await browser.stop()

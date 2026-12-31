@@ -64,7 +64,7 @@ fn radio(caps: &'static str, refuse: Option<&'static str>) -> Radio {
 /// [`radio`], starting in `mode`: it takes a mode write (`M`) unless `refuse` names it.
 fn radio_in(caps: &'static str, mode: &'static str, refuse: Option<&'static str>) -> Radio {
     use std::io::{BufRead, BufReader, Write};
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let listener = crate::stand_in::listen();
     let addr = format!("127.0.0.1:{}", listener.local_addr().unwrap().port());
     let log = Arc::new(Mutex::new(Vec::<String>::new()));
     let log2 = Arc::clone(&log);

@@ -85,7 +85,8 @@ impl Rig {
             agc,
             repeater,
         } = handoff;
-        if self.remote_idle_position(permission)?.position != retune.expected {
+        let expected = retune.expected.mode();
+        if self.remote_idle_position_as(expected, permission)?.position != retune.expected {
             return Err(Reason::ContextChanged);
         }
         // Do not change mode/dial only to discover an unreadable requested
@@ -98,6 +99,10 @@ impl Rig {
             self.remote_read_receiver_dsp(ReceiverDsp::Agc(speed), permission)?;
         }
         if repeater.is_some() {
+            permission.check(Instant::now())?;
+            if !self.learn_tone_switch() {
+                return Err(Reason::ReadingUnavailable);
+            }
             self.remote_read_repeater(retune.expected.dial_hz(), permission)?;
         }
         let target = retune.target.clone();
@@ -159,7 +164,7 @@ impl Rig {
         } else {
             None
         };
-        let position = self.remote_reported_position(permission)?;
+        let position = self.remote_reported_position(target.mode(), permission)?;
         if position != target {
             return Err(Reason::HardwareUnconfirmed);
         }

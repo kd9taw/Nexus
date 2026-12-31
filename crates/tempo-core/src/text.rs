@@ -144,10 +144,9 @@ pub struct Incomplete {
 /// case on any active band to fix a rare one.
 ///
 /// KNOWN LIMIT, accepted: two stations mid-message on the SAME id merge into one garbled message,
-/// and a stale partial can merge with a new message reusing that id 26 messages later. Ids cycle
-/// `A..Z`, so this needs several simultaneous Tempo stations to bite. The real fix is a sender
-/// hash IN THE FRAME — see the Tempo header-packing item, which is already reworking the 3-byte
-/// header and is where the bits for it would come from.
+/// and a stale partial can merge with a new message reusing that id 26 messages later. The chat
+/// does not use this any more: it tells senders apart by where they are heard (`voices.rs`). What
+/// is left is coordinated QSY ([`crate::qsy`]), which acts only on a whole, well-formed directive.
 #[derive(Debug, Default)]
 pub struct Reassembler {
     buffers: HashMap<char, Partial>,

@@ -378,6 +378,7 @@
     "voiceMicDevice": "",
     "wantedCalls": [],
     "wheelTuneSensitivity": 1.0,
+    "zeroLowerDigits": false,
     "winkeyerPort": "",
     "workingFrequencies": [],
     "writeAllTxt": false,

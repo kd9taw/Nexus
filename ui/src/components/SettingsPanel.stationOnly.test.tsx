@@ -32,7 +32,7 @@ const NOT_ON_THE_FORM = [
 
 // The station-only settings whose control is drawn at the station alone: from afar the row says
 // "Set at the station" and there is no control at all, not even a read-only one.
-const DRAWN_AT_THE_STATION_ONLY = ['tciServerTx', 'js8SoundFiles']
+const DRAWN_AT_THE_STATION_ONLY = ['tciServerTx', 'js8SoundFiles', 'soundFiles']
 
 const SOURCES = import.meta.glob(['./*.tsx', '!./*.test.tsx'], {
   query: '?raw',
@@ -98,12 +98,12 @@ afterEach(() => {
 /** Settings that show each conditional control: the CAT broker's PTT, the TCI server's own
  *  controls, the Icom network address or the serial PTT port and lines, the Flex client's Beta, the
  *  SWR threshold, the CW keyline's port and line or the WinKeyer's port, and true FSK's port and
- *  line, and the contact port's one-address box (shown while it takes the network). Three, as one
+ *  line, the FT-991A's power switch, and the contact port's one-address box (shown while it takes the network). Three, as one
  *  radio connects one way and CW keys one way. */
 const SHOWING = [
   { rigConn: 'icomlan', catBroker: true, tciServer: true, wsjtxUdp: true, swrStopEnabled: true, pttMethod: 'rts',
     cwKeyer: 'serial', rttyBackend: 'fsk', logIntakeLan: true },
-  { rigConn: 'serial', catBroker: true, tciServer: true, wsjtxUdp: true, swrStopEnabled: true, pttMethod: 'rts',
+  { rigConn: 'serial', rigModel: 1035, catBroker: true, tciServer: true, wsjtxUdp: true, swrStopEnabled: true, pttMethod: 'rts',
     cwKeyer: 'winkeyer', rttyBackend: 'fsk' },
   { rigConn: 'network', rigModel: 2036, flexNativeCat: true, flexRadioIp: '192.168.1.20', catBroker: true, tciServer: true,
     wsjtxUdp: true, swrStopEnabled: true, pttMethod: 'rts' },
@@ -189,7 +189,7 @@ describe('settings set at the station', () => {
   })
 
   it('at the station, each is editable and says nothing', async () => {
-    const { found, said } = await controls({})
+    const { found, said } = await controls({ soundTones: { myCall: 'file' } })
     expect(found.size, 'CONTROL: the controls are found').toBeGreaterThan(30)
     expect(said.size, 'nothing says "Set at the station" at the station').toBe(0)
     // What is drawn at the station alone is drawn there, and checked below like every other.

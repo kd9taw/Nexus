@@ -26,7 +26,7 @@ describe('the gear in the second row', () => {
   it('opens the screen\'s own settings, following the FT tier', () => {
     const onOpenSettings = vi.fn()
     render(<ChromeBars view="operate" tier="Q65" onOpenSettings={onOpenSettings} />)
-    const gear = screen.getByRole('button', { name: 'Weak-signal settings' })
+    const gear = screen.getByRole('button', { name: 'Weak signal settings' })
     fireEvent.click(gear)
     expect(onOpenSettings).toHaveBeenCalledWith('q65')
   })

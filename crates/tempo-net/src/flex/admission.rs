@@ -247,6 +247,13 @@ pub enum Refusal {
     SplitTakeDown {
         why: String,
     },
+    /// The radio does not report what sound-card RTTY in its own RTTY mode needs (the client above
+    /// this module knows it); its words.
+    RttyNotReported {
+        why: String,
+    },
+    /// Stop TX came after the start was asked for ([`super::session::Connection::start_unless`]).
+    StopPressed,
 }
 
 impl fmt::Display for Refusal {
@@ -293,7 +300,8 @@ impl fmt::Display for Refusal {
                 "another program feeds the radio's DAX transmit audio (stream 0x{stream:08X}, \
                  {owner:?})"
             ),
-            Refusal::SplitTakeDown { why } => f.write_str(why),
+            Refusal::SplitTakeDown { why } | Refusal::RttyNotReported { why } => f.write_str(why),
+            Refusal::StopPressed => f.write_str("Stop TX was pressed"),
         }
     }
 }

@@ -527,6 +527,56 @@ pub struct OperatorStats {
     pub band_mode: Vec<(String, String, u32)>,
 }
 
+/// The dupes among spotted stations, by the log's own rule ([`FieldDayLog::worked_key`]), and how
+/// near the contact behind one is. Made by [`FieldDayLog::spot_dupes`].
+pub struct SpotDupes<'a> {
+    log: &'a FieldDayLog,
+    rows_by_call: std::collections::HashMap<String, Vec<&'a LoggedQso>>,
+}
+
+/// Where the log has the contact that makes a spot a dupe. A contest that counts a station once per
+/// band, or once in all, calls it a dupe where the logbook has no contact with it yet, and there the
+/// station can still be needed (#752).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SpotDupe {
+    /// On the spot's own band, in any mode.
+    pub on_band: bool,
+    /// On the spot's own band and mode. RTTY and FT8 are two modes here, as they are for a new
+    /// mode on the Needed board; where either side does not name its digital mode, the class counts.
+    pub on_band_and_mode: bool,
+}
+
+impl SpotDupes<'_> {
+    /// `call` spotted on `band` in class `mode_class` (`CW` | `PH` | `DIG`), and in `submode` where
+    /// the spot names it: `None` for no dupe.
+    pub fn ask(
+        &self,
+        call: &str,
+        band: &str,
+        mode_class: &str,
+        submode: Option<&str>,
+    ) -> Option<SpotDupe> {
+        if !self.log.worked_key(call, band, mode_class) {
+            return None;
+        }
+        let rows = self.rows_by_call.get(&call.trim().to_ascii_uppercase());
+        let mut here = rows
+            .into_iter()
+            .flatten()
+            .filter(|q| q.band.eq_ignore_ascii_case(band))
+            .peekable();
+        Some(SpotDupe {
+            on_band: here.peek().is_some(),
+            on_band_and_mode: here.any(|q| {
+                q.mode == mode_class
+                    && (mode_class != "DIG"
+                        || q.submode.is_empty()
+                        || submode.is_none_or(|m| m.eq_ignore_ascii_case(&q.submode)))
+            }),
+        })
+    }
+}
+
 /// ⭐ **What a station not yet worked would add to the score's multipliers** — the
 /// question a contest band map asks of every spot ([`FieldDayLog::spot_mults`]).
 ///
@@ -1228,9 +1278,7 @@ impl FieldDayLog {
     /// panicking if that ever became false.
     pub fn ruleset(&self) -> &'static crate::fd_rules::FdRuleset {
         crate::fd_rules::ruleset_by_id(&self.session.event_id, self.session.rules_year)
-            .unwrap_or_else(|| {
-                crate::fd_rules::ruleset(self.event, crate::fd_rules::CURRENT_RULES_YEAR)
-            })
+            .unwrap_or_else(|| crate::fd_rules::ruleset(self.event, self.session.rules_year))
     }
 
     /// The dupe key this log's ruleset declares, as data.
@@ -2463,6 +2511,22 @@ impl FieldDayLog {
         stats
     }
 
+    /// What this log can say of a spotted station that is a dupe ([`SpotDupes`]). One pass over the log.
+    pub fn spot_dupes(&self) -> SpotDupes<'_> {
+        let mut rows_by_call: std::collections::HashMap<String, Vec<&LoggedQso>> =
+            std::collections::HashMap::new();
+        for q in &self.qsos {
+            rows_by_call
+                .entry(q.call.trim().to_ascii_uppercase())
+                .or_default()
+                .push(q);
+        }
+        SpotDupes {
+            log: self,
+            rows_by_call,
+        }
+    }
+
     /// ⭐ **The multipliers a spotted station would add** ([`SpotMults`]): what this log has
     /// earned, under the scorer's own keys, and each call's newest received exchange.
     pub fn spot_mults(&self) -> SpotMults {
@@ -2989,7 +3053,9 @@ impl FieldDayLog {
         if !contest.is_empty() && !contest.eq_ignore_ascii_case(self.session.contest_id.trim()) {
             return Some(Held::OtherContest);
         }
-        (self.ruleset().running_of(record_when(f)) != running).then_some(Held::OtherRunning)
+        // …or one scored by another year's rules: this log would score it by the wrong set, and
+        // write it back in the wrong exchange.
+        (!self.ruleset().holds(record_when(f), running)).then_some(Held::OtherRunning)
     }
 
     /// Keep a journal record out of this log, and keep it.
@@ -3046,13 +3112,13 @@ impl FieldDayLog {
                     || a.contest_id
                         .eq_ignore_ascii_case(self.session.contest_id.trim());
                 let contest = if ours {
-                    Some((self.session.contest_id.as_str(), self.ruleset()))
+                    let own = self.ruleset();
+                    let rs = crate::fd_rules::ruleset_at(own.event, a.when_unix).unwrap_or(own);
+                    Some((self.session.contest_id.as_str(), rs))
                 } else {
-                    crate::fd_rules::ruleset_by_contest_id(
-                        &a.contest_id,
-                        crate::fd_rules::CURRENT_RULES_YEAR,
-                    )
-                    .map(|rs| (rs.contest_id, rs))
+                    crate::fd_rules::ruleset_by_contest_id(&a.contest_id, u16::MAX)
+                        .and_then(|rs| crate::fd_rules::ruleset_at(rs.event, a.when_unix))
+                        .map(|rs| (rs.contest_id, rs))
                 };
                 AgedContact {
                     rules: contest.map(|(_, rs)| rs),
@@ -3063,6 +3129,19 @@ impl FieldDayLog {
                 }
             })
             .collect()
+    }
+
+    /// Every year's rules the contacts of contest `event` kept past the window
+    /// ([`aged`](Self::aged)) were made under, the oldest first: each year's contacts are read back
+    /// in a session of their own.
+    pub fn aged_rules(&self, event: &str) -> Vec<&'static crate::fd_rules::FdRuleset> {
+        let aged = self.aged_contacts("").into_iter();
+        let mut sets: Vec<_> = aged
+            .filter_map(|c| c.rules.filter(|rs| rs.event == event))
+            .collect();
+        sets.sort_by_key(|rs| rs.rules_year);
+        sets.dedup_by_key(|rs| rs.rules_year);
+        sets
     }
 
     /// The contacts the journal keeps past its window at `at` in
@@ -5194,9 +5273,9 @@ impl FieldDayStation {
     }
 
     /// Addressed to my call in a NEW caller's Field Day exchange: exactly, as always, or — my
-    /// call being nonstandard — hashed. Field Day's message carries each call in a 28-bit field,
-    /// which holds a nonstandard call only as its hash (`pack28`), so a caller names it
-    /// `<K1ABC/QRP>`. A standard call is matched exactly, as before.
+    /// call having a slash or being nonstandard — hashed. Field Day's message carries each call in
+    /// a 28-bit field, which holds such a call only as its hash (`pack28`), so a caller names it
+    /// `<K1ABC/QRP>` or `<W1AW/P>`. Any other call is matched exactly, as before.
     ///
     /// Exactly, not by base call: WSJT-X 3.0.2 answers a caller to its CQ only when the call it
     /// names is its own whole call (`for_us`, mainwindow.cpp 7276-7285, which turns a caller to
@@ -5204,7 +5283,8 @@ impl FieldDayStation {
     /// replies inside a contact are taken by base call ([`to_me`](Self::to_me)).
     fn to_my_call(&self, to: &str) -> bool {
         let me = self.mycall();
-        to == me || (!crate::message::is_std_call(me) && crate::message::unhash_call(to) == me)
+        let hashed = me.contains('/') || !crate::message::is_std_call(me);
+        to == me || (hashed && crate::message::unhash_call(to) == me)
     }
 
     /// Addressed to my call in a NEW caller's first message in the standard and ARRL VHF message
@@ -5406,7 +5486,16 @@ impl FieldDayStation {
     /// prefixed call it refuses bracketed: `chkcall` reads `K1ABC>` as the base call, so
     /// WSJT-X 3.0.2's own `W9XYZ <PJ4/K1ABC> 2B EMA` goes out as the free text `W9XYZ  PJ4/K1`,
     /// where `W9XYZ PJ4/K1ABC 2B EMA` goes out as the exchange with the call hashed.
+    ///
+    /// The other station's call likewise, where it came hashed: `<W9XYZ/M>` stays as WSJT-X
+    /// writes it, and one `chkcall` refuses in brackets (`<KD9TAW/P>`: its digit stands fourth
+    /// then) goes whole. Bracketed, the answer to it went out as the free text `KD9TAW/P  K1`.
     fn my_exch_msg(&self, to: &str, roger: bool) -> Msg {
+        let to = if to.contains('/') && !modes::wsjt77::pack::chkcall_ok(to) {
+            crate::message::unhash_call(to)
+        } else {
+            to
+        };
         Msg::FieldDay {
             to: to.to_string(),
             de: self.mycall().to_string(),
@@ -9292,7 +9381,12 @@ mod tests {
                 run.observe(&[dec(&format!("{me} {h} 1D WI"))], 1);
                 assert_eq!(
                     next(&run),
-                    format!("{h} {me} R 2B EMA"),
+                    // `<PJ4/W9XYZ>` packs as free text, not as the exchange: that one goes whole.
+                    if his == "PJ4/W9XYZ" {
+                        format!("{his} {me} R 2B EMA")
+                    } else {
+                        format!("{h} {me} R 2B EMA")
+                    },
                     "{what}: the run's R and exchange"
                 );
                 run.after_tx();
@@ -9526,6 +9620,41 @@ mod tests {
                 "{what}: nothing closed"
             );
             assert!(run.log.qsos().is_empty(), "{what}: nothing logged");
+        }
+    }
+
+    /// ⛔ A RUN SIGNING `/P` ANSWERS ITS CALLERS, AND A CALLER SIGNING `/P` IS ANSWERED. Field Day's
+    /// message holds a call with a slash only as its hash, so the caller names this station
+    /// `<W1AW/P>`, and signs `<KD9TAW/P>`. The run passed the first by; the second it answered with
+    /// `<KD9TAW/P> K1ABC R 2B EMA`, which packs as free text (the bracketed call's digit stands
+    /// fourth). Its answer now packs to the exchange's own frame, the call hashed. Not taken:
+    /// another suffix, the plain call, a hash the decoder could not resolve.
+    #[test]
+    fn a_portable_run_takes_its_callers_and_answers_a_portable_caller() {
+        for me in ["W1AW/P", "KD9TAW/P", "K1ABC/R", "K1ABC/QRP"] {
+            for not_me in [
+                "<...>".to_string(),
+                format!("<{}>", crate::message::base_call(me)),
+                format!("<{}/B>", crate::message::base_call(me)),
+            ] {
+                let mut run = contest_station(me, "arrlfd", true);
+                run.observe(&[dec(&format!("{not_me} W9XYZ 1D WI"))], 1);
+                assert_eq!(run.state, FdState::CallingCq, "{me}: {not_me} is not me");
+            }
+            let mut run = contest_station(me, "arrlfd", true);
+            run.observe(&[dec(&format!("<{me}> W9XYZ 1D WI"))], 1);
+            assert_eq!(next(&run), format!("W9XYZ {me} R 2B EMA"), "{me}");
+        }
+        for his in ["W1AW/P", "W9XYZ/M", "KD9TAW/P", "KD9TAW/M", "PJ4/W9XYZ"] {
+            let mut run = contest_station("K1ABC", "arrlfd", true);
+            run.observe(&[dec(&format!("K1ABC <{his}> 1D WI"))], 1);
+            let frame = |t: &str| modes::wsjt77::message_bits(t).expect("it packs");
+            assert_eq!(
+                frame(&next(&run)),
+                frame(&format!("{his} K1ABC R 2B EMA")),
+                "{his}: {}",
+                next(&run)
+            );
         }
     }
 

@@ -6,6 +6,7 @@
 // it off sees it off, search finds it, and the Remote page lists it read-only like its neighbours.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react'
+import { findPageRow } from './settingsPages.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
@@ -79,7 +80,7 @@ beforeEach(() => {
   api.get('getSerialPortsDetailed').mockImplementation(() => Promise.resolve([]))
   api.get('getBandPlan').mockImplementation(() => Promise.resolve([]))
   api.get('getAudioDevices').mockImplementation(() => Promise.resolve({ input: [], output: [] }))
-  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve({}))
+  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve([]))
   api.get('detectRigs').mockImplementation(() => Promise.resolve([]))
   api.get('appVersion').mockImplementation(() => Promise.resolve('1.15.0'))
   api.get('getSettings').mockImplementation(() => Promise.resolve(station()))
@@ -92,7 +93,7 @@ afterEach(() => {
 
 async function decoderSwitch() {
   renderPanel()
-  fireEvent.click(await screen.findByRole('tab', { name: /FT8 \/ FT4/ }))
+  fireEvent.click(await findPageRow('FT8 and FT4'))
   return screen.findByRole('switch', { name: t('settings.digital.alternateErase.label') })
 }
 

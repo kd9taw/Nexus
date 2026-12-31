@@ -59,6 +59,9 @@ pub mod clockdiag;
 /// keyline, serial PTT): the baud ladder that heals a rig refusing a given rate.
 /// Pure fallback logic, unit-tested; the real open rides the `serial` feature.
 pub mod control_line;
+/// The radio is unkeyed when Nexus dies without its quit: by `exit`, a Fortran `STOP`, or a crash.
+#[cfg(feature = "device")]
+pub mod dying;
 /// Whether a radio has a SECOND RECEIVER, and how its two receivers may be paired — a
 /// vendor-sourced table, because Hamlib's VFO list says what can be ADDRESSED and not what
 /// can RECEIVE. Three-state; UNKNOWN is never "no". Pure; tested.
@@ -99,6 +102,9 @@ mod js8_slot;
 /// `jtty_rx` driver. RX ONLY — no TX path.
 #[cfg(feature = "device")]
 pub mod jttyrx;
+/// Whether a level Nexus set still stands on a radio that puts old ones back.
+#[cfg(feature = "device")]
+mod level_hold;
 pub mod monitor;
 /// Notification sounds on an output the operator picks, never on a device the station transmits
 /// from (VOX safety). The guard and the tones are pure; the output is behind `device`.
@@ -106,6 +112,7 @@ pub mod notify_sound;
 /// OmniRig (VE3NEA's Windows COM rig-control server) as a CAT backend — a local
 /// rigctld-protocol shim over COM, so `Rig` and every CAT verb are unchanged.
 pub mod omnirig;
+pub mod plugwatch;
 pub mod port_prober;
 pub mod ports;
 pub mod proc_util;
@@ -115,6 +122,7 @@ pub mod proc_util;
 pub mod pskrx;
 /// PstRotatorAz over its own UDP control, served to Nexus as a rotctld on loopback.
 pub mod pstrotator;
+pub mod radio_ids;
 #[cfg(test)]
 mod refilling_ring;
 pub mod rig;
@@ -146,6 +154,9 @@ pub mod sstv_store;
 /// RX ONLY — no TX path.
 #[cfg(feature = "device")]
 pub mod sstvrx;
+/// The listener a test's stand-in radio waits on, which ends with the test.
+#[cfg(test)]
+mod stand_in;
 /// Nexus's TCI client as a CAT daemon: one session to an SDR program's TCI server, served to the
 /// radio loop as rigctld on the radio's own port. Needs tempo-net, so it rides the `device`
 /// feature like the Flex and Icom network clients.
@@ -184,6 +195,8 @@ pub mod device;
 #[cfg(feature = "device")]
 mod import_worker;
 #[cfg(feature = "device")]
+pub mod recording_writer;
+#[cfg(feature = "device")]
 pub mod service;
 
 /// Taken for its whole body by every test here that holds the process's modem lock on purpose (a
@@ -195,7 +208,8 @@ pub mod service;
 /// window from where that key lands; a sibling's hold of up to 1.5 s taken in between pushes the
 /// key past the window, and the over is then keyed late or not at all, exactly as the product
 /// should. Holding this for the whole test keeps every such hold out of every other such test.
-/// Only these tests take it; ordinary decodes and builds elsewhere do not wait on it.
+/// Only these tests take it, and two that decode for minutes on end; ordinary decodes and builds
+/// elsewhere do not wait on it.
 #[cfg(test)]
 pub(crate) fn one_modem_holder() -> std::sync::MutexGuard<'static, ()> {
     static MODEM_HOLDERS: std::sync::Mutex<()> = std::sync::Mutex::new(());

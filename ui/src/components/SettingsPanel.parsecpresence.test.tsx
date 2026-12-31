@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 //
-// Parsec presence mode's switch in Settings ▸ Radio ▸ Transmit limits & sharing — a SIGNED-OFF
+// Parsec presence mode's switch in Settings ▸ Power and safety — a SIGNED-OFF
 // transmit-path feature (operator, 2026-09-27): stop-only, and OFF unless the operator turns it
 // on. What is pinned here is what the operator sees and what Save writes: the switch ships off,
 // it writes `parsecPresenceStop`, it says what the watcher found once it is on, and a station
 // that cannot host Parsec is told so instead of being offered a switch that would do nothing.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import type { ParsecPresence } from '../types'
@@ -82,7 +83,7 @@ function renderPanel(parsecPresence?: ParsecPresence | null) {
 }
 
 async function openRadioTab() {
-  fireEvent.click(await screen.findByRole('tab', { name: 'Radio' }))
+  fireEvent.click(await screen.findByRole('tab', { name: 'Power and safety' }))
   // The fieldset the switch lives in, so an absent switch is not an absent tab.
   await waitFor(() => expect(document.getElementById('settings-transmit-limits')).toBeTruthy())
 }
@@ -90,11 +91,8 @@ async function openRadioTab() {
 const theSwitch = () =>
   screen.queryByRole('switch', { name: EN['settings.transmit.parsecStop.label'] })
 
-function clickSave() {
-  const save = screen
-    .getAllByRole('button', { name: 'Save' })
-    .find((b) => (b as HTMLButtonElement).type === 'submit')!
-  fireEvent.click(save)
+async function clickSave() {
+  await saveAll()
 }
 
 const lastSaved = () => {
@@ -113,7 +111,7 @@ beforeEach(() => {
   api.get('getSerialPortsDetailed').mockImplementation(() => Promise.resolve([]))
   api.get('getBandPlan').mockImplementation(() => Promise.resolve([]))
   api.get('getAudioDevices').mockImplementation(() => Promise.resolve({ input: [], output: [] }))
-  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve({}))
+  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve([]))
   api.get('detectRigs').mockImplementation(() => Promise.resolve([]))
   api.get('appVersion').mockImplementation(() => Promise.resolve('1.15.0'))
   api.get('getSettings').mockImplementation(() => Promise.resolve(station()))
@@ -139,7 +137,7 @@ describe('on a Windows station — the Parsec host', () => {
     const sw = await waitFor(() => theSwitch()!)
     fireEvent.click(sw)
     expect(sw.getAttribute('aria-checked')).toBe('true')
-    clickSave()
+    await clickSave()
     await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
     expect(lastSaved().parsecPresenceStop).toBe(true)
   })

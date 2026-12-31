@@ -108,6 +108,18 @@ describe('the census contract (compareCensus)', () => {
     expect(verdict(BASE, two(1, 1), rows).fails).toMatch(/×1 of ×3 not found/)
   })
 
+  it('follows one of two same-named controls that moved while the other stayed, and still fails if either is lost', () => {
+    const want = [entry('Refresh', 2)]
+    const rows = [row(key('Refresh'), 'moved', [key('Refresh'), key('Refresh', 'capable › tab: Sound')])]
+    const both = [entry('Refresh'), entry('Refresh', 1, 'capable › tab: Sound')]
+    expect(verdict(want, both, rows).fails).toBe('')
+    expect(verdict(want, both.slice(0, 1), rows).fails).toMatch(/LEDGER TARGET MISSING/)
+    expect(verdict(want, both.slice(1), rows).fails).toMatch(/LEDGER TARGET MISSING/)
+    // Alone, or for a key that is one control, the key as its own "to" says nothing went anywhere.
+    expect(() => validateLedger({ rows: [row(key('Refresh'), 'moved', [key('Refresh')])] }, want)).toThrow(/is the "from" itself/)
+    expect(() => validateLedger({ rows }, [entry('Refresh', 1)])).toThrow(/is the "from" itself/)
+  })
+
   it('passes an agreed removal, lists it on every run, and keeps its entry in the manifest', () => {
     const v = verdict(BASE, BASE.filter((e) => e.name !== 'Tune'), [row(key('Tune'), 'removed', null, { approved: YES })])
     expect(v.fails).toBe('')
@@ -160,6 +172,8 @@ describe('the census contract (compareCensus)', () => {
     expect(normalise('Tune up 100 Hz')).toBe('Tune up <n> Hz')
     expect(normalise('ATT 12 dB')).toBe('ATT <n> dB')
     expect(normalise('14.074MHz')).toBe('<n>MHz')
+    // The link to this build's source code is the same control in the next commit.
+    expect(normalise('https://github.com/kd9taw/Nexus/tree/5f84fa1db')).toBe('https://github.com/kd9taw/Nexus/tree/<commit>')
   })
 })
 

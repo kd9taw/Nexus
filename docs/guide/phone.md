@@ -4,11 +4,11 @@ The Phone screen is a rig panel for voice operating: SSB on HF, and FM and AM wh
 use them. You talk on the rig's own microphone. Nexus adds what a shack computer is good
 for: the dial and the meters read back from the radio, a fast scope, the band's spotted
 stations on the dial, a voice keyer for the calls you make over and over, QSO recording,
-and your logbook and licence privileges wired in.
+and your logbook and license privileges wired in.
 
 Phone ships enabled — the wizard turns everything on; there is no mode picker to
 miss it in. No goal profile enables it, though, so if you pick one in
-[Settings ▸ App ▸ Features](settings-reference.md#features), switch Phone
+[Settings ▸ Nexus itself ▸ Features](settings-reference.md#features), switch Phone
 back on there — or take **Everything (expert)**, which includes it.
 
 Phone is in the **Operate** area: click **Operate** in the top bar, then **Phone** in the
@@ -60,12 +60,22 @@ are the two tabs at the lower left.*
 
 ### The radio
 
-**Bands.** One button per band; the band you are on is lit. A band outside your licence's
+**Bands.** One button per band; the band you are on is lit. A band outside your license's
 plan for phone is dimmed. The grid shows 160 m to 6 m and 2 m to start; to add another
-band (70 cm, say), tick it in [Settings ▸ Station](settings-reference.md#station) under
+band (70 cm, say), tick it in [Settings ▸ You](settings-reference.md#you) under
 My bands. The grid stays the same height however many bands you add: past twelve it scrolls,
 and the band you are on is always scrolled into view. To take a band you never use off the
 grid, right-click it and choose **Hide**, or untick it there.
+
+Another band's button takes you to the last frequency you used there in phone since Nexus
+started, or to a usual phone frequency if you have not been there yet or your license does not
+allow phone on it. The frequency the radio was on when Nexus started counts only once you tune.
+The button of the band the radio is already on leaves the radio alone: the frequency, the mode
+and a split stay as they are. Three cases differ. On a repeater, an APRS channel or a satellite
+that Nexus tuned for you, it brings back your own frequency on that band. If you gave the band
+to another of your radios, it switches to that radio. And while the radio does not answer over
+CAT, or you have none, it sets the band like any other button. The band menu does the same, and
+so do both on CW.
 
 **Mode.** **AUTO**, **USB**, **LSB**, **FM** and **AM**. On AUTO the sideband follows the
 band, LSB below 10 MHz (except 60 m, which is USB) and USB above, and the button shows what it settled on
@@ -75,8 +85,11 @@ radio itself (its knob, a band key, a memory), Nexus sends no mode: the radio st
 whatever mode it is in there, C4FM or a band-stack recall included, until you key. The next
 transmission Nexus makes first sets the mode it needs for that over. If the rig's own mode
 disagrees with what Nexus asked for, a **rig:** note appears naming what the radio is
-actually on; logging and TX follow the commanded mode until you match it up. On 60 m a US
-licence class may talk only upper sideband, so LSB, AM and FM are greyed out there, and
+actually on, and the log line takes the radio's mode if it is a phone mode. Nexus sends its own mode
+when you next tune from the screen, change band there or press a mode button. Until then, with TX
+already on, PTT can transmit in the mode the radio is in. To match them at once, press the lit
+mode button or turn the rig's mode knob. On 60 m a US
+license class may talk only upper sideband, so LSB, AM and FM are grayed out there, and
 hovering one says why. If TX is locked on 60 m only because the mode is not USB, the lock
 says "60 m allows only USB phone" and does not blame the frequency.
 
@@ -87,10 +100,16 @@ panel of its own in ⊞ Panels.
 **VFO A** is the dial. Nexus keeps reading the radio, so spin the rig's knob and the
 frequency follows. To tune from the screen, scroll over a digit, click its top
 half to step it up or its bottom half to step it down, or click **MHz** (or press Enter)
-and type a frequency. The band button beside it opens the band menu. **VFO B** shows where
-the rig transmits when you work split. With split off it shows the frequency VFO B is set to on
-an Icom with **Native Icom CI-V (early access)** turned on (Settings ▸ Radio ▸ Rig & CAT; it is off
-by default) or on the Icom network connection, on an SDR program over TCI, and the Sub receiver on
+and type a frequency. The last digit is 10 Hz. **Zero the lower digits**, in Settings ▸ Radio ▸
+More radio settings, also sets the digits to the right of the one you step to zero; it is off
+until you turn it on. The band button beside it opens the band menu. **VFO B** shows where
+the rig transmits when you work split. In split its digits step the same way, by a scroll, a click
+or the arrow keys, and move your transmit frequency: Nexus refuses one your license does not
+allow, and drops a step made while you transmit; key with the radio's own microphone and Nexus
+can take up to a second to notice. During a satellite pass whose uplink Nexus steers,
+neither VFO B's digits nor **SPLIT**'s **−** and **+** move it, and they say why. With split off it shows the frequency VFO B is set to on
+an Icom with **Native Icom CI-V (early access)** turned on (Settings ▸ Radio ▸ More radio settings ▸
+Advanced; it is off by default) or on the Icom network connection, on an SDR program over TCI, and the Sub receiver on
 an FTDX101; on any other radio it shows a dash and a short reason. On an Icom it is the VFO you are
 not listening on, so pressing A/B at the radio swaps the names VFO A and VFO B on the two panels;
 the frequencies stay right (the IC-7610 is not affected). If an Icom misses a reply, the dash
@@ -99,13 +118,13 @@ comes back until CAT reconnects.
 **Band activity is on the dials.** Under each VFO's digits is a bar of the band, marked
 CW, DATA and PHONE from the band plan, with a caret where you are. The SSB stations the
 cluster has spotted on that band stand on it as markers at their frequencies, in the
-colours the Spots and Needed boards give them. Click a marker to work that station: Nexus
+colors the Spots and Needed boards give them. Click a marker to work that station: Nexus
 tunes to it and puts the call in the log line. Stations too close together to tell apart
 share one marker with a count; click it for the list. Tab reaches the markers, ← and →
 move along them and Enter is the click. The line under the bar names the station under
-the pointer, and **Legend** shows the colour key. **⧉ Band map** opens the vertical band
-map in its own window. The band-plan colours are a guide only and never limit where you
-transmit; your licence does that. **Band Activity** in ⊞ Panels turns the markers off and
+the pointer, and **Legend** shows the color key. **⧉ Band map** opens the vertical band
+map in its own window. The band-plan colors are a guide only and never limit where you
+transmit; your license does that. **Band Activity** in ⊞ Panels turns the markers off and
 on.
 
 ![VFO A with spotted stations marked on its band display.](../img/manual/phone-vfo-markers.webp)
@@ -115,9 +134,19 @@ each spotted SSB station. The calls are placeholders.*
 
 **The tuning row.** **◄◄ ◄ ► ►►** step the dial, by the step in the menu beside them and
 by ten times it. **A**, **B** and **⇄** pick and swap the VFOs. **RIT** and **XIT** have
-**−** and **+**; click the name to clear one. **MEM** recalls your starred
-[Memories](memories.md): **＋** saves the frequency you are on and **≡** opens the
-Memories screen. **📢** spots a callsign to the DX cluster. **● REC** records the received
+**−** and **+**; click the name to clear one. With more than one radio, each keeps its own
+RIT and XIT, and they are shown again when you come back to it. Nexus shows only what it set
+itself since it started: one turned at the radio's own knob is not seen, and Nexus can show an
+XIT the radio has lost, for example because it was switched off and on. So after you come back
+to a radio you left with XIT on, transmit opens only where you may transmit both with that XIT
+and without it. If it is locked, press **−** or **+** beside **XIT** to send it again, or click
+**XIT** to turn it off. A press of XIT goes to the radio before your next over. If the radio does
+not take it, XIT goes back to what the radio has, and the CAT status says so: an FT-891 or an
+FT-991A connected through Hamlib takes no XIT amount. If you change XIT during an over, it is
+sent after it. Most radios have one offset for RIT and XIT: with both on, the radio may use the
+one you set last for both, so near a band edge transmit can lock. **MEM** recalls your starred
+[Memories](memories.md): **＋** saves the frequency you are on and **≡** opens the Memories
+screen. **📢** spots a callsign to the DX cluster. **● REC** records the received
 audio (see [Record a QSO](#record-a-qso)).
 
 **The scope** is a fast display split into a trace and a scrolling waterfall. With a radio
@@ -126,7 +155,13 @@ otherwise it is the receiver's audio passband, and its title says which. **Span 
 above the audio scope (Auto / Full / Voice / 1.5k / 800) zoom the view to the part of
 the passband you care about; Auto follows the filter width. To the right are how far the
 strongest signal stands above the noise, **G** and **Z** (visual gain and floor), **⚙**
-for the display settings, the 3D view, pause, the scroll direction and the colour palette.
+for the display settings, the 3D view, pause, the scroll direction and the color palette.
+The numbers along the foot of the audio passband are audio hertz. On LSB they carry a minus
+(−3000 to 0), because the audio lies below the dial: they rise to the right like the
+frequencies above them.
+On a window under 1600 pixels wide the radio's panadapter keeps its buttons to one row:
+**G**, **Z**, the 3D view, pause and the scroll direction are then behind **⚙**, which
+shows a mark for each one you have changed (**⏸** while the scope is paused).
 
 Where your radio reports its filter width, the scope shades the passband it is listening
 through, hung on the dial. Drag the far edge (the one away from the carrier) to set the
@@ -142,9 +177,9 @@ The spotted SSB stations on your band are tagged on the scope at their frequenci
 well, fading over half an hour; where too many crowd together the freshest are shown and
 the rest counted as "+N". A click on a tag works that station, as a marker on the dial
 does. A tag is only a label while you transmit, on the Remote page, and while CAT is
-down. The scope also tints the frequencies your licence class may not transmit phone on.
+down. The scope also tints the frequencies your license class may not transmit phone on.
 The tint only shows the transmit lock: the lock itself judges your whole signal, so a dial
-just inside the tint's edge can still be locked. An Open licence class has no tint.
+just inside the tint's edge can still be locked. An Open license class has no tint.
 
 **Filter · DSP.** The filter's shape and width (**BW**, with **−** and **+** in 100 Hz
 steps), then the receive DSP your radio reports over CAT: NB, NR with its level, Auto
@@ -157,24 +192,29 @@ button, a spot or the scope drops what you typed, and so does Esc, so going to F
 width half entered does not narrow the FT8 filter. A click anywhere else may drop it too, so
 press Enter to be sure. Nothing is sent while you type.
 The mouse wheel over the number changes it one step at a time. The manual notch's frequency
-can be typed the same way, in Hz only, from 300 to 3400. Many radios have a fixed list of widths and take the nearest one
+can be typed the same way, in Hz only, from 300 to 3400. An Icom does not tell Nexus the notch's
+frequency, only where its notch stands, so there **NOTCH** is that position, 0 to 100 % from one
+end to the other: switch **Manual notch** on and move it until the whistle is quietest.
+One click of the mouse wheel is the radio's own smallest step. Many radios have a fixed list of widths and take the nearest one
 or the next one up, so a few seconds later the number shows the width your radio really
 took. If a press of **−** or **+** comes back to the same width, press again: each press
 then reaches further, until your radio moves. That can take up to five presses, and a press
-may pass over a width your radio has; type that width to get it. BW's **−**, **+** and the number between them are greyed out
+may pass over a width your radio has; type that width to get it. BW's **−**, **+** and the number between them are grayed out
 while the radio reports a DATA mode (DATA pressed on the radio), and the mouse wheel over the
 number does nothing: that filter is the one FT8 uses, so Nexus does not change it. Turn DATA
 off on the radio to set a Phone filter width.
 
 **IF SHIFT**, under **BW**, moves the passband up or down without moving the dial, to slide
 an interfering signal out of it. It is there only when your radio says over CAT that it can
-be shifted, as most Yaesu radios on Hamlib do; otherwise IF SHIFT is listed among what your
-radio does not have. **−** and **+** step by your radio's own step (20 Hz on an FTDX10), and
+be shifted, as most Yaesu radios on Hamlib do; otherwise IF SHIFT is in the line under the
+controls, **Not controlled from Nexus on this radio**. That line speaks of Nexus: your radio may
+have the control on its own panel. On an Icom with Twin PBT, turning both rings to the same
+position shifts the IF. **−** and **+** step by your radio's own step (20 Hz on an FTDX10), and
 the number can be typed in Hz the same way as the width, with a minus sign for down: −300
-moves the passband 300 Hz down, and 0 centres it again. The filter picture moves with the
+moves the passband 300 Hz down, and 0 centers it again. The filter picture moves with the
 shift. The range is your radio's own
 (±1200 Hz on an FTDX10). The shift is never sent while the radio is in a data mode (its
-**−**, **+** and number are greyed out there, as BW's are), and a
+**−**, **+** and number are grayed out there, as BW's are), and a
 shift you asked for just before changing mode, band or radio is dropped rather than sent
 there. The radio keeps the shift until you change it, so put it back to 0 when you are done.
 While it is not 0 the FT8 screen says so in its note line ("IF shift +600 Hz"), because a
@@ -184,21 +224,30 @@ the screen at once.
 **CONTOUR**, under the notch, is your radio's contour: a gentle cut or lift in one part of
 the receive audio, to bring a voice up out of the noise. It is there only when your radio
 says over CAT that it has one, as the FTDX10, FTDX101 and FT-710 do on Hamlib; otherwise
-CONTOUR is listed among what your radio does not have. Press **CONTOUR** to switch it on or
+CONTOUR is in that same line. Press **CONTOUR** to switch it on or
 off. Under it, the frequency (where it acts, 10 to 3200 Hz on an FTDX10) and the level (how
 much, −40 to +20 dB on an FTDX10, a minus number for a cut) step with **−** and **+** or can
 be typed the same way as the width; **−** and **+** move the frequency 10 Hz at a time and
 wait until the radio has reported a number. A typed frequency goes to the nearest step your
 radio takes (100 Hz on an FTDX5000). Each number is the one your radio reports, and one your
 radio gives no range for is not shown. Nothing is sent while you transmit, nor while the radio
-is in a data mode, the same as the IF shift: there the controls are greyed out and say why. The
+is in a data mode, the same as the IF shift: there the controls are grayed out and say why. The
 radio keeps the contour, so while it is on, the FT8 screen says so in its note line ("Contour
 on"). The contour's width is set on the radio's own menu.
 
 **Levels** has two groups. **Receive** holds AF, SQL, RF, the
-attenuator and the preamp. **Transmit** holds RF power, Mic, COMP with its depth, and the
+attenuator and the preamp. **Transmit** holds RF power, Mic, COMP with its depth, **TX BW**
+(the radio's SSB transmit bandwidth, where it reports one: each click is the radio's next step, and
+never while you transmit; the same button as beside COMP in the transmit strip) and the
 monitor level. The RF power slider follows the rig: turn the rig's power knob and the
-slider tracks it, and your drags win while you are dragging. Both panels only ever offer
+slider tracks it, and your drags win while you are dragging. A Yaesu FT-991 or FT-991A can bring
+back an old power and mic gain when the band or the mode changes. Nexus then sends the mic gain you
+set in Nexus again in a voice mode, about a second later and never while you transmit. The power
+stays the radio's own, and the slider shows it, unless you turn on **Settings ▸ Power and safety ▸
+Power ▸ Keep my RF power when the band or mode changes** (off by default). It does not protect an
+amplifier: until Nexus has sent yours, the radio transmits with its own power, which can be higher. A
+level you turned on the radio itself is left alone until you move the slider in Nexus. Both panels
+only ever offer
 what your radio reports. What it does not is named in one line at the foot, "Not on this
 radio: …", so there is no dead control to press.
 
@@ -211,7 +260,7 @@ zoom what is already on screen.
 shows the sub receiver's frequency, band, mode and S reading, and a cyan **SUB** line
 marks it on the radio's own scope when it is in view; the line is only a mark, and a click
 on it tunes nothing. Which radios, what each reports and how often it is read are in
-[Settings ▸ Radio ▸ Rig & CAT](settings-reference.md#rig--cat) under Read the sub receiver.
+[Settings ▸ Radio ▸ More radio settings](settings-reference.md#more-radio-settings) under Read the sub receiver.
 
 **Nothing above the transmit strip changes while you transmit.** A panel in the head (the
 scope, the meters, VFO B) cannot be shown, hidden or moved on the air, and the screen says
@@ -227,17 +276,24 @@ TX▸ readout and the meters.*
 Left to right:
 
 - **TX Off / TX On** is a lamp here: it says whether transmit is switched on. On this screen PTT is what switches it on.
-- **Tune** keys a steady carrier for an antenna tuner or an amplifier, and stops itself on the tune watchdog. Click it again to stop.
+- **Tune** keys a steady carrier for an antenna tuner or an amplifier, and stops itself on the tune watchdog. Click it again to stop. With a **Tune power** set (**Settings ▸ Power and safety ▸ Power**), a radio that cannot say its own power stays at the Tune power afterward, and a line beside Tune says so. A radio whose power Nexus cannot set (one without CAT, through OmniRig, or with no power setting over CAT) is tuned at the power set on the radio, and a line says that too.
 - **ATU** appears where the radio reports a built-in tuner.
 - **Stop TX** stops whatever is going out. **Esc** does the same.
 - The state word says whether transmit is off, the rig is receiving, or it is **TRANSMITTING**.
-- **SPLIT** works split: click it, and **−** and **+** move your transmit frequency down and up from the dial, in kHz. **VOX** is here too where the radio reports it.
-- **TX▸** is what goes out when you key: the frequency, the mode, the split and the XIT offset. A green **✓rig** after a value means the radio confirmed it; an amber **⌁cmd** means it is what Nexus last commanded and the radio does not report it back. With no transmit frequency reported the strip says so and does not print your receive dial in its place.
-- **SWR, ALC, PO, COMP** (and **TEMP**, the finals' temperature, where the radio reports it) read on transmit, and the last over's readings stay after you unkey, dimmed, so you can look at what your drive did without watching a meter while you talk. On an FT-991A, FT-710 or FTDX10 the ALC bar is the radio's own, and its colours follow the radio's ALC zone, which ends at half scale: amber from 40 %, red from 48 %.
+- **SPLIT** works split: click it, and **−** and **+** move your transmit frequency down and up, 1 kHz a press, from where it is now. During a satellite pass whose uplink Nexus steers, **−** and **+** change nothing and say why; **SPLIT** still turns the split off, which locks transmit, and on again, which sets the [satellite's uplink](satellites.md). With two radios, a radio you left in a split set in Nexus comes back with split off: Nexus turns it off at the radio and does not transmit until the radio has taken it. If the radio reports it is transmitting, Nexus waits for it to stop, and the TX strip says **SPLIT on/off if radio idle**: if the radio is not really transmitting, turn **SPLIT** on and off to end the wait. A split you set at the radio's own panel is left on, with two exceptions. Where split was set in Nexus on that radio and Nexus has not read it off since, Nexus takes the split for its own and turns it off, also when you changed it at the panel. And when you change from a radio that is in a split set in Nexus, Nexus turns split off on the radio you change **to** as well. With "Follow the radio's split" off, Nexus does not know of a split you set at the panel: you transmit on that split while your license privileges are checked on the dial. **VOX** is here too where the radio reports it.
+- **TX▸** is what goes out when you key: the frequency, the mode, the split and the XIT offset. A green **✓rig** after a value means the radio confirmed it; an amber **⌁cmd** means it is what Nexus last commanded and the radio does not report it back. With no transmit frequency reported the strip says so and does not print your receive dial in its place. **⊘shift/tone not set** means the radio does not have the FM shift and tone on the screen: the frequency before it is where the radio transmits, with the shift and tone it already had, or a dash where Nexus does not know the shift it has.
+- **SWR, ALC, PO, COMP** (and **TEMP**, the finals' temperature, where the radio reports it) read on transmit, and the last over's readings stay after you unkey, dimmed, so you can look at what your drive did without watching a meter while you talk. On an FT-991A, FT-710 or FTDX10 the ALC bar is the radio's own, and its colors follow the radio's ALC zone, which ends at half scale: amber from 40 %, red from 48 %.
+
+Where the line cannot hold all of that (a laptop, a larger **Text size**, a transmitter alarm), what does not fit
+leaves it whole, one thing at a time, in this order: the power and last-over reading, XIT, the split offset, the mode,
+the length of the little bars, TEMP, PO with COMP and its buttons, the transmit frequency, and last the **VOX** word.
+SWR and ALC never leave it, and neither do the buttons, **VOX**, **SPLIT** or an alarm's words. Keying moves nothing on
+the line. Who holds the transmitter (your PTT, Tune, the voice keyer, a program on TCI) is written there only where
+there is room to spare, on a very wide window. On any other, hover **TX On** at the station's own computer to read it. Widen the window, or open the large meters, to see the rest.
 
 The button at the strip's right end opens **TX Meters, large**, a panel with the same
 readings at a size you can read from across the room. To draw the meters as needles with a peak mark, pick **Needle**
-under TX meters in [Settings ▸ Appearance ▸ Workspace](settings-reference.md#workspace).
+under TX meters in [Settings ▸ Look ▸ Workspace](settings-reference.md#workspace).
 
 ### The panels
 
@@ -266,7 +322,7 @@ screens'.
 
 The **FreeDV** panel shows whether the FreeDV program is connected and the calls it has
 heard; click a call to put it in the log line. It is switched on in
-[Settings ▸ Radio ▸ Transmit limits & sharing](settings-reference.md#transmit-limits--sharing).
+[Settings ▸ Other programs ▸ Contacts other programs log](settings-reference.md#contacts-other-programs-log).
 
 To move, resize or swap panels, or to add a Conditions panel such as the Clock or Space
 weather, use **⠿ Arrange**. The first change makes a board of your own; the factory board
@@ -285,7 +341,7 @@ switch it on. The log line stands to their right.*
 - **■ TX OFF — CLICK TO ENABLE**: transmit is switched off (Stop TX, the TX watchdog or a logging program's halt turns it off). One click switches it back on; then hold to talk.
 - **PUSH TO TALK**: hold it to transmit.
 - **ON AIR — release to stop**: you are transmitting.
-- **🔒 TX LOCKED**: this frequency or mode is outside your licence privileges, and nothing keys.
+- **🔒 TX LOCKED**: this frequency or mode is outside your license privileges, and nothing keys.
 
 **Lock** makes PTT hands-free: click once to key, again to unkey.
 
@@ -367,7 +423,7 @@ of this window on, you talk on your own microphone, not the rig's.
    **Armed — talk to transmit** until your voice keys the rig, then
    **ON AIR — release to stop**. Whichever you hold, the transmit strip does not read
    **TRANSMITTING** until your voice keys the rig, and the page's **Hold PTT**, held, shows the
-   accent colour until then and the transmit colour from then on.
+   accent color until then and the transmit color from then on.
 4. If you sound quiet, raise **Mic level**, beside **Mic on**. Talk as you would
    on the air and raise it until your loudest words reach the end of its bar.
    The page holds every peak 3 dB under full scale, so your voice never clips on
@@ -396,6 +452,46 @@ station.
 3. Tune to the repeater's output frequency and operate — Nexus applies the shift
    and access tone through CAT. The transmit strip's **TX▸** shows the frequency
    you will actually transmit on.
+
+Set the tone in Nexus, not at the radio: when Nexus puts the radio on an FM
+channel that has no tone in Nexus (on coming into FM, on another band, or after a
+channel with a tone), it switches the radio's repeater tone and tone squelch off, one you
+set by hand included. A few radios have no tone switch Nexus can reach through
+Hamlib (the TS-480 and TS-590, for example); there you switch the tone at the radio.
+
+The shift and tone of a memory, or of a repeater you tuned on the Repeaters screen, stay while you
+tune within its band. They end when you go to another band, and when you change to the other receiver
+(Main or Sub, VFO A or B) or to another radio, which transmits on its own dial. Go back to the frequency
+you left, and they are there again: Nexus remembers the last few repeaters you used, by their
+frequency. Turning the radio's knob slowly past that frequency does not bring them back. A jump of more
+than 50 kHz exactly onto it does, because that is how A/B at most radios looks to Nexus. So does a
+frequency typed at the radio, one of the radio's own memories, or a tuning step of 100 kHz, and the
+shift then stays while you tune on in the band. **TX▸** shows it. A shift or tone you set yourself in
+Settings, with no memory in use, stays on every band and every receiver.
+
+Some things Nexus cannot follow. Many radios do not say that you pressed A/B at the radio, and to Nexus
+that looks like the tuning knob. Between two VFOs in the same band, the shift on the screen then stays,
+unless the VFO you go to stands on a repeater or memory you used in Nexus. So look at **TX▸** before you
+transmit, press A/B in Nexus instead, or recall the memory. Nexus also does not
+see a repeater shift you set at the radio itself, or one from the radio's own memories.
+
+The shift and tone follow the repeater's frequency. Pick another repeater while you are
+transmitting and it reaches the radio when you stop. If the radio does not take the
+frequency, it stays on the one it had. Nexus then shows that one, the CAT line says so, and the
+radio gets the shift and tone you picked there, or, back on a repeater you left, that one's own. If the radio does not take the shift or the
+tone, **TX▸** shows where the radio transmits, marked **⊘shift/tone not set**. Nexus also checks
+your license on that frequency, and does not transmit where it is outside your privileges,
+also after the CAT connection is lost or switched off. To clear it, pick the channel again, or
+another one. If you set the shift at the radio instead, restart Nexus: it cannot read the shift
+back. After the CAT connection was lost, Nexus sends the repeater again before it transmits.
+
+If the radio does not confirm that it stopped transmitting, Nexus keeps telling it to
+stop, and does not transmit on another repeater until the radio has taken that
+repeater's shift and tone. A PTT press, a tune or a voice message waits meanwhile, and
+the screen says so. Letting go or **Stop TX** cancels it. After 10 seconds it is dropped
+and transmit is turned off. If the radio refuses the shift or the tone, Nexus tries three
+times, says so, and transmits, unless the shift the radio still has puts it outside your
+privileges: check the radio's duplex and tone first.
 
 ### Use the voice keyer
 
@@ -442,12 +538,13 @@ The file is written with crash-safe headers, and a recording you forget stops it
 
 To keep a short recording of every contact without pressing anything, turn on
 **Save a WAV per logged QSO** in
-[Settings ▸ Services ▸ Integrations & Feeds](settings-reference.md#integrations--feeds): on each log, Nexus saves about the last 60 seconds of receive audio.
+[Settings ▸ Logbook ▸ Recordings of contacts](settings-reference.md#recordings-of-contacts): on each log, Nexus saves about the last 60 seconds of receive audio.
 
 ![The Save a WAV per logged QSO switch in Settings.](../img/manual/phone-qso-recording.webp)
 
-*Settings ▸ Services ▸ Integrations & Feeds in Nexus 1.26.0-beta.7. The per-period setting
-under it is a decoder-debugging tool, not a QSO recorder: "All" writes about 2 GB a day.*
+*The switch in Nexus 1.26.0-beta.7. The per-period setting under it in the picture is now on
+Settings ▸ Nexus itself: a decoder-debugging tool, not a QSO recorder ("All" writes about 2 GB a
+day).*
 
 ## Field Day and logging
 
@@ -461,8 +558,8 @@ A band change sets an unlogged contact aside, with **Restore**. To have a large 
 the dial do the same, turn on **Wipe an unlogged call when I QSY** in
 [Settings ▸ Logbook](settings-reference.md#log-line), under Log line.
 
-Licence-class enforcement hard-blocks PTT outside your privileges — see
-[Settings ▸ Station](settings-reference.md#station).
+License-class enforcement hard-blocks PTT outside your privileges — see
+[Settings ▸ You](settings-reference.md#you).
 
 ## Honest limits
 

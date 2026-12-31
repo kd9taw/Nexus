@@ -6,10 +6,14 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, screen, fireEvent, cleanup } from '@testing-library/react'
 import { OperateRoster } from './OperateRoster'
-import { COUNTRY_EXCLUDE_KEY } from '../features/countryExclude'
+import { COUNTRY_EXCLUDE_CONTINENTS_KEY, COUNTRY_EXCLUDE_KEY } from '../features/countryExclude'
 import type { NeedAlert, NeedTag, Station } from '../types'
 
-vi.mock('../api', () => ({ openQrzPage: vi.fn(), getDeclination: vi.fn().mockResolvedValue(0) }))
+vi.mock('../api', () => ({
+  openQrzPage: vi.fn(),
+  getDeclination: vi.fn().mockResolvedValue(0),
+  getDxccEntityContinents: vi.fn(() => Promise.resolve([['Fed. Rep. of Germany', 'EU'], ['France', 'EU'], ['Japan', 'AS']])),
+}))
 
 const station = (over: Partial<Station> = {}): Station => ({
   call: 'W1AW',
@@ -176,5 +180,56 @@ describe('the opt-in "hide them even when they are new to you" tick (#680)', () 
     localStorage.setItem('nexus.decodes.countryExclude.hideNeeded', '1')
     mount({ ...needs(['NewBand']), selectedCall: 'DL1ABC' })
     expect(showsCall('DL1ABC')).toBe(true)
+  })
+})
+
+// #822: Band Activity never hides a station calling you or the one being worked, and the menu says the same of the
+// roster. The rows here carry a new band slot, so both states of the switch are asked.
+describe('a station calling me and the one being worked stay, the switch off or on', () => {
+  const calling = (call: string, to: string | null) => dl({ call, calling: to })
+  const heard = [calling('DL1ABC', null), calling('DL2CAL', 'KD9TAW'), calling('DL3XX', 'W1AW'), calling('DL4CQ', null), fr()]
+
+  for (const on of ['0', '1']) {
+    it(`switch ${on}: they stay, the rest of the hidden country goes`, () => {
+      excludeGermany()
+      localStorage.setItem('nexus.decodes.countryExclude.hideNeeded', on)
+      mount({ stations: heard, workingCall: 'DL1ABC', myCall: 'KD9TAW' })
+      expect(showsCall('DL1ABC'), 'being worked').toBe(true)
+      expect(showsCall('DL2CAL'), 'calling me').toBe(true)
+      expect(showsCall('DL3XX'), 'calling another station').toBe(false)
+      expect(showsCall('DL4CQ'), 'calling CQ').toBe(false)
+      expect(showsCall('F5XYZ')).toBe(true)
+    })
+  }
+
+  it('knows my call as sent: portable, or hashed', () => {
+    excludeGermany()
+    mount({ stations: [calling('DL2CAL', 'KD9TAW/P'), calling('DL5HSH', '<KD9TAW>')], myCall: 'KD9TAW' })
+    expect(showsCall('DL2CAL')).toBe(true)
+    expect(showsCall('DL5HSH')).toBe(true)
+  })
+
+  it('with no call of my own set, nobody is calling me', () => {
+    excludeGermany()
+    mount({ stations: [calling('DL2CAL', '')], myCall: '' })
+    expect(showsCall('DL2CAL')).toBe(false)
+  })
+})
+
+describe('Europe hidden for good (#822)', () => {
+  it('hides a European station that is a new band slot, and nobody else', async () => {
+    localStorage.setItem(COUNTRY_EXCLUDE_CONTINENTS_KEY, '["EU"]')
+    localStorage.setItem('nexus.decodes.countryExclude.hideNeeded', '1')
+    const all = ['DL1ABC', 'F5XYZ', 'JA1ABC', '1ABC']
+    mount({
+      stations: [dl(), fr(), station({ call: 'JA1ABC', country: 'Japan' }), station({ call: '1ABC', country: null })],
+      needAlertsByCall: new Map(all.map((c) => [c, [alert(c, ['NewBand'])]])),
+      band: '20m',
+      feedMode: 'FT8',
+    })
+    await vi.waitFor(() => expect(showsCall('DL1ABC')).toBe(false))
+    expect(showsCall('F5XYZ')).toBe(false)
+    expect(showsCall('JA1ABC')).toBe(true)
+    expect(showsCall('1ABC'), 'country unknown').toBe(true)
   })
 })

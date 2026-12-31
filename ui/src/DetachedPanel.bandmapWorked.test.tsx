@@ -141,6 +141,17 @@ describe('the band-map pop-out’s worked calls', () => {
     })
     await waitFor(() => expect(struckThrough(container)).toEqual(['DL1ABC ', 'N0NEW', 'W1AW', 'w1abc']))
   })
+
+  it('counts from the B4 cutoff, and follows it when it moves with no contact logged', async () => {
+    station.log = [...station.log, { ...(logged('N0NEW') as LoggedQso), whenUnix: 1_800_000_000 }]
+    const { container } = render(<DetachedPanel panel="bandmapCw" />)
+    await waitFor(() => expect(struckThrough(container)).toEqual(['DL1ABC ', 'N0NEW', 'W1AW', 'w1abc']))
+    station.snap = { ...snapAt(1), b4Since: 1_798_761_600 } as AppSnapshot
+    act(() => {
+      for (const l of station.listeners) l(station.snap)
+    })
+    await waitFor(() => expect(struckThrough(container)).toEqual(['N0NEW']))
+  })
 })
 
 // A NEW CALL ON THE MAP COSTS IT NO STRIKE-THROUGH. The question is keyed on the calls on the map,

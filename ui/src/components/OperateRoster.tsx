@@ -27,6 +27,7 @@ import {
 import { useEntityCentroids } from '../features/entityCentroids'
 import { KM_PER_MI, fmtDistanceKm, useUnits } from '../units'
 import { getDeclination } from '../api'
+import { sameCall } from '../callsign'
 import { NEED_CHIP } from '../features/needVisuals'
 import { alertsForSurface, chaseRank, confirmOnlyOnWorkedBand, isActivityTag, strongestNeed } from '../features/needs'
 import { isIgnored } from '../txMessages'
@@ -44,6 +45,8 @@ import { useSignalOrder } from '../features/signalOrder'
 import { leadSignal, stationSignals } from '../features/needSignals'
 import { OsnCredit, OsnScoreChip } from './OsnScoreChip'
 import { scoreFor, useOsnScores } from '../features/osnScores'
+import { HeardMeMark } from './HeardMeMark'
+import { heardMeWords, useHeardMe } from '../features/heardMe'
 
 interface Props {
   /** THE PANE'S OWN ✕ (panelHost.closeProps) — the SAME setPanelState the ⊞ Panels tick
@@ -80,6 +83,8 @@ interface Props {
    * button and the roving-focus model, and the station being worked is not a selection. A row can
    * be both, and then the working treatment wins. */
   workingCall?: string | null
+  /** My own callsign: a station calling it stays in view although its country is hidden. */
+  myCall?: string
   onSelect: (call: string) => void
   /** Work the station. Same positional signature as the cockpit's shared handler: the roster
    * passes the station's LAST-HEARD offset in the `freq` slot so RX/TX move onto them exactly
@@ -199,6 +204,7 @@ export function OperateRoster({
   needAlertsByCall,
   selectedCall,
   workingCall = null,
+  myCall = '',
   onSelect,
   onCall,
   ignoredCalls,
@@ -211,6 +217,8 @@ export function OperateRoster({
 }: Props) {
   // The Open Spotting Network's scores this window may show: none unless "Show scores" is on.
   const osn = useOsnScores()
+  // #714 — who reported hearing me, by band and mode.
+  const heardMe = useHeardMe()
   // QTH magnetic declination (WMM) — the Brg column's tooltip shows the compass
   // heading a rotator zeroed on magnetic north needs.
   const units = useUnits()
@@ -307,7 +315,7 @@ export function OperateRoster({
         // the first contact on this band is already waiting on (#350) — and a station on the
         // watch list, which counts the way a new park does, worked or not (maintainer,
         // 2026-09-23: "always show it").
-        stillNeeded: (need != null && !confirmOnlyOnWorkedBand(needAll, s.workedBand)) || watch != null,
+        stillNeeded: (need != null && !confirmOnlyOnWorkedBand(needAll, s.workedBand || s.workedBandEarlier)) || watch != null,
         needRank: chaseRank(alerts, need),
         distKm: me && ll ? haversineKm(me, ll) : Infinity,
         // Sorts on the SAME number the Brg cell prints, centroid fallback included.
@@ -323,14 +331,18 @@ export function OperateRoster({
     let f = built.filter((x) => x.age <= ACTIVE_ROSTER_CYCLES)
     // The country exclusion, on the SAME predicate Band Activity uses so the two panes
     // cannot drift on what "protected" means. `needAll` is the surface-GATED need set, so a
-    // cross-band claim this roster could not close never rescues a row either.
+    // cross-band claim this roster could not close never rescues a row either. The station being
+    // worked stays, as under every filter here, and so does one calling me (`sameCall`, the
+    // engine's own rule for a row addressed to me).
     f = f.filter(
       (x) =>
+        x.s.call === workingCall ||
         !isHiddenByCountry(
           {
             entity: x.s.country,
             call: x.s.call,
             qsoPartner: selectedCall,
+            addressedToMe: !!myCall && !!x.s.calling && sameCall(x.s.calling, myCall),
             needed: hasOverridingNeed(x.needAll),
           },
           countries.hidden,
@@ -461,6 +473,7 @@ export function OperateRoster({
     watchOf,
     ignoredCalls,
     workingCall,
+    myCall,
     countries.hidden,
     countries.hideNeeded,
     selectedCall,
@@ -696,6 +709,7 @@ export function OperateRoster({
             const chips = watch ? needAll.filter((t) => t !== 'Wanted') : needAll
             const ignoredRow = isIgnored(ignoredCalls ?? EMPTY_IGNORES, s.call)
             const signal = signalOrder ? leadSignal(stationSignals(needAll, watch != null, s.lotwUser), signalOrder) : null
+            const heardMeSays = heardMeWords(heardMe, s.call, band, feedMode)
             const rp = roving.rowProps(i)
             return (
               <div
@@ -704,7 +718,7 @@ export function OperateRoster({
                 role="row"
                 data-signal={signal ?? undefined}
                 aria-selected={s.call === selectedCall}
-                // Five optional clauses, each interpolated WHOLE with its own separator —
+                // Seven optional clauses, each interpolated WHOLE with its own separator —
                 // never a sentence glued from fragments. `{{need}}` is a need TAG, a token.
                 // The watch clause is the WATCH tile's words: this label replaces the row's
                 // content for a screen reader, so the tile's own tooltip is never read.
@@ -716,6 +730,7 @@ export function OperateRoster({
                   watch: watch ? t('operate.roster.row.aria.watch', { what: watchLabel(watch) }) : '',
                   worked: s.worked ? t('operate.roster.row.aria.worked') : '',
                   working: s.call === workingCall ? t('operate.roster.row.aria.working') : '',
+                  heardMe: heardMeSays?.aria ?? '',
                 })}
                 tabIndex={rp.tabIndex}
                 ref={rp.ref as (el: HTMLDivElement | null) => void}
@@ -879,6 +894,9 @@ export function OperateRoster({
                   )
                 })()}
                 <span className={`or-snr snr-${snrClass(s.snr)}`}>
+                  {/* How they hear me, beside how I hear them. Here and not in the call cell, which a
+                      six-character call with B4 and L already fills to its ↗. */}
+                  <HeardMeMark words={heardMeSays?.title} />
                   {s.snr > 0 ? '+' : ''}
                   {s.snr}
                 </span>

@@ -51,6 +51,17 @@ describe('the status lane after a refused slot key', () => {
     expect(lane!.detail).not.toContain('CAT/port')
   })
 
+  it('says the radio did not take the mode, in the rig link’s words, with no word of PTT', () => {
+    const why = 'PKTUSB at 14.0740 MHz not set: rigctld error for "M PKTUSB -1\\n": "RPRT -9\\n"'
+    const lane = slotKeyRefusedLane({ at: AT, why, modeFailed: true })
+    expect(lane!.tier).toBe('critical')
+    expect(lane!.message).toBe(EN['shell.lane.slotModeRefused.message'])
+    expect(lane!.detail).toBe(
+      EN['shell.lane.slotModeRefused.detail'].replace('{{time}}', '14:32:05').replace('{{why}}', why),
+    )
+    expect(lane!.message + lane!.detail).not.toMatch(/PTT/)
+  })
+
   it('says the radio did not take the split frequency, in the rig link’s words, without PTT advice', () => {
     const why = 'rigctld error for "I 14073000\\n": "RPRT -11\\n"'
     const lane = slotKeyRefusedLane({ at: AT, why, splitFailed: true })

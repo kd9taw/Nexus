@@ -686,7 +686,7 @@ pub(crate) fn capture(engine: &crate::SharedEngine, now: i64, current_ssn: Optio
         rows: eng.log_rows(),
         my_grid: st.mygrid.clone(),
         power_w: st.station_power_w,
-        ant_gain_dbi: st.ant_tx_gain_dbi + st.ant_rx_gain_dbi,
+        ant_gain_dbi: st.prediction_gain_dbi(),
         now,
         current_ssn,
     }

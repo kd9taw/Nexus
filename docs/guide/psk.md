@@ -8,12 +8,12 @@ macros and a type-and-send bar, a continuous-TX latch that lets you type straigh
 transmission the way a teleprinter operator does, and a log strip for the contact when it is
 done. **PSK31 transmits here** — this is not a monitor. It is a ragchew station, not a full
 contest station, though in any contest you pick on
-[Settings ▸ Contesting](settings-reference.md#event) the log strip takes that contest's
+[Settings ▸ Contests](settings-reference.md#event) the log strip takes that contest's
 exchange and flags dupes.
 
 PSK ships enabled — the wizard turns everything on; there is no mode picker to miss it
 in. No goal profile enables it, though, so if you pick one in
-[Settings ▸ App ▸ Features](settings-reference.md#features), switch PSK back on
+[Settings ▸ Nexus itself ▸ Features](settings-reference.md#features), switch PSK back on
 there — or take **Everything (expert)**, which includes it.
 
 ## The tour
@@ -51,12 +51,12 @@ fading text is a real signal that the copy is getting hard. Its head carries:
 - **Arm RX / RX armed** — the decoder. Arming it starts the receiver and nothing else; it
   never keys the rig, and transmit is armed separately by the header's TX latch. It arms
   itself when you open the screen — switch **Start receiving when PSK opens** off in
-  [Settings ▸ Keyboard modes ▸ PSK](settings-reference.md#psk) to arm it by hand instead. If you
+  [Settings ▸ RTTY and PSK ▸ PSK](settings-reference.md#psk) to arm it by hand instead. If you
   turn it off yourself, that choice is remembered for the session rather than fought with
   every time you come back.
 - A **carrier** indicator that shows the AFC offset from where you netted. The AFC is
   slew-limited and never pulls more than ±25 Hz, so it tracks a drifting station without
-  wandering onto a neighbour.
+  wandering onto a neighbor.
 - **Re-acquire** — drops and rebuilds the demodulator for a fresh AFC pull from the netted
   frequency. Use it when the AFC has pulled onto the wrong signal.
 - **Clear** — empties the transcript.
@@ -79,7 +79,7 @@ Digital.
 field for the station you are working, the compose bar and **Send**, the continuous-TX latch,
 and **Esc / Stop**.
 
-![The PSK dock: macro keys F1 CQ, F2 Answer, F3 Exchange, F4 73 and four empty keys F5 to F8, the Everyday and Contest set buttons and Reset set; under them a THEIR CALL… field, the compose bar reading "Type PSK31 to send… (Enter)", Send, a TX key labelled Continuous and an Esc key labelled Stop.](../img/manual/psk-tx-dock.webp)
+![The PSK dock: macro keys F1 CQ, F2 Answer, F3 Exchange, F4 73 and four empty keys F5 to F8, the Everyday and Contest set buttons and Reset set; under them a THEIR CALL… field, the compose bar reading "Type PSK31 to send… (Enter)", Send, a TX key labeled Continuous and an Esc key labeled Stop.](../img/manual/psk-tx-dock.webp)
 
 *The dock's transmit half in Nexus 1.26.1; the log line stands to its right. **Continuous** is
 the latch that holds the transmitter up so you can type into a live over; **Esc / Stop** cuts
@@ -120,7 +120,7 @@ key gets, and leaves the key as it was.
 Every send is checked before anything is queued, and a refusal names the reason:
 
 - a macro carrying `{MYCALL}` needs your callsign set in
-  [Settings ▸ Station](settings-reference.md#station); one carrying `{CALL}` needs their
+  [Settings ▸ You](settings-reference.md#you); one carrying `{CALL}` needs their
   call in the dock field,
 - the **TX** latch must be on,
 - the dial must be inside your license privileges,
@@ -187,8 +187,8 @@ Normal is USB, the convention this section uses throughout.
 
 **PSK63** is PSK31's modulation and alphabet at twice the symbol rate: twice the typing speed,
 about twice the bandwidth, and about 3 dB less sensitive. Both ends have to be on it — a PSK31
-decoder prints nothing from a PSK63 signal, and the other way round — so if a trace looks twice
-as wide as its neighbours and will not print, try PSK63. Like PSK31 it does not care about the
+decoder prints nothing from a PSK63 signal, and the other way around — so if a trace looks twice
+as wide as its neighbors and will not print, try PSK63. Like PSK31 it does not care about the
 sideband, so it has no **Rev** toggle. A contact made on it logs as PSK63.
 
 ## Honest limits
@@ -198,19 +198,14 @@ sideband, so it has no **Rev** toggle. A contact made on it logs as PSK63.
 - **No auto-sequencer.** The FT and RTTY cockpits can run a QSO for you. PSK does not — you
   drive it.
 - **No dedicated PSK settings beyond the receive default.** There is one option
-  ([Settings ▸ Keyboard modes ▸ PSK](settings-reference.md#psk)): whether the decoder arms itself when
+  ([Settings ▸ RTTY and PSK ▸ PSK](settings-reference.md#psk)): whether the decoder arms itself when
   the screen opens. Everything else is on this screen.
-- **One label in the app still calls PSK receive-only.** The PSK entry in
-  [Settings ▸ App ▸ Features](settings-reference.md#features) ends "click a trace, read
-  the ragchew (receive)". That wording is left over from the phase when the decoder shipped
-  ahead of the transmitter. PSK31 and QPSK31 both transmit in 1.10.3 — **Send**, the macros
-  and the continuous latch on this screen all key the rig.
 - **PSK63 is proven against Nexus's own transmitter only.** The rate is the standard one
   (62.5 baud, PSK31's doubled), and the loopback tests copy it end to end, but it has not yet
   been checked on the air against another program.
 - **QPSK31's absolute rotation sense is not bench-confirmed.** Loopback proves Nexus agrees
   with itself, which is not the same as agreeing with the rest of the world. If you work a
-  QPSK31 station with another program and the polarity is backwards, the **Rev** toggle is the
+  QPSK31 station with another program and the polarity is backward, the **Rev** toggle is the
   fix and a bug report is very welcome.
 - **No cockpit-wide screenshot yet.** The panes above are captured; a whole-screen tour shot
   of this cockpit is still owed.

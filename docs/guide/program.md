@@ -13,7 +13,7 @@ hearham's listings only.
 Repeaters ships on: it is enabled under the **Just getting started**,
 **POTA / SOTA** and **6m / VHF** goal profiles and wherever no goal profile was
 chosen, and off only under DX chasing and contesting; it toggles either way in
-[Settings ▸ App ▸ Features](settings-reference.md#features).
+[Settings ▸ Nexus itself ▸ Features](settings-reference.md#features).
 
 <!-- TODO: capture screenshot — the Repeaters section on a wide window: fetched results on the left showing FM rows plus one badged DMR row and one OFF-AIR row, a six-channel list built on the right, the whole delivery row visible under it -->
 
@@ -36,7 +36,7 @@ list scrolling by itself; narrower, the map sits above the list and the list
 takes the rest of the height.
 
 **Near** is the one place that says where to search. **My station** carries
-your grid from [Settings ▸ Station](settings-reference.md#station) and needs no
+your grid from [Settings ▸ You](settings-reference.md#you) and needs no
 input at all. Beside it, one box takes a grid square or a city: a locator (four
 or six characters, `DM79`) is the place as typed; anything else ("Gatlinburg
 TN") is a town, geocoded when you press **Search** or Enter — never per
@@ -77,17 +77,24 @@ are free and instant; a directory does not change hourly and this one does not
 pretend to.
 
 **Where the data comes from.** With no token, hearham.com — an open, no-account
-directory pulled whole (~22,000 rows worldwide) and cached. Add your own
-RepeaterBook token (`rbuapp_…`, from your RepeaterBook account's **API Apps**
-page) under **RepeaterBook** in Settings and US searches also pull RepeaterBook
-state exports under your own account. RepeaterBook's API has no radius query,
+directory pulled whole (~22,000 rows worldwide) and cached. With your own
+RepeaterBook token (`rbuapp_…`) under **RepeaterBook** in Settings, a search
+around a place in the US also pulls RepeaterBook state exports under your own
+account. The token comes from your RepeaterBook account's **API Apps** page once
+RepeaterBook lists Nexus there; Nexus's request to be listed is still open. A
+token of your own is the only way to RepeaterBook's data in Nexus: without one
+Nexus asks nobody for it. RepeaterBook's API has no radius query,
 so Nexus pulls the origin's state plus whatever states sit under eight compass
 points at your radius and filters by distance locally — a search on a state line
-gets the neighbouring state too, rather than half a circle of results. Shared
-RepeaterBook access for every Nexus user is pending RepeaterBook's approval:
-until it is granted that path answers 503 and the search falls through to
-hearham, which is why an install with no token is a hearham install. hearham is
-read on every search, under the other lists, and only a list that reads as
+gets the neighboring state too, rather than half a circle of results. Around
+Rhode Island and Delaware, which are smaller than a locator square, it pulls
+every state in that square. If RepeaterBook says it is asked too often,
+refuses your token, or does not answer for two states in a row, Nexus asks
+it for nothing more for 15 minutes, or longer when RepeaterBook says so, and
+names the states missing from the list. A token you save in the meantime is
+tried after that wait. A route never uses RepeaterBook, even with a token:
+see [Program the repeaters along a drive](#program-the-repeaters-along-a-drive).
+hearham is read on every search, under the other lists, and only a list that reads as
 hearham's is kept on your PC. When it cannot be read the search says so: an
 error with Retry when there is no other list, or a note when RepeaterBook's or
 the RSGB's machines are shown alone. It never reports an empty area instead.
@@ -106,13 +113,13 @@ and an output within 2.5 kHz, or, with no callsign, the same output and input
 within 2.5 kHz less than 5 km apart. Each field comes from the highest of the
 coordinator, then RepeaterBook, then hearham that has it, so a coordinator
 listing with no tone takes hearham's. Where they disagree about the tone, the
-input (the shift), the modes or a DMR colour code, the row programs the higher
+input (the shift), the modes or a DMR color code, the row programs the higher
 source's value and says so on a line of its own: **Sources differ** — "Tone
 RSGB 88.5 is programmed (also listed: hearham 82.5)". Around Manchester that is
 GB3BW's tone and GB3XN's input (hearham has it as simplex, so a radio
 programmed from hearham alone could not open it). A machine hearham lists only
 by its DMR side, like GB3XL, is one FM row with the coordinator's CTCSS tone and
-colour code, and a machine hearham lists once per mode or per linked node is
+color code, and a machine hearham lists once per mode or per linked node is
 one row.
 
 The attribution line under the results credits every directory that answered —
@@ -160,7 +167,7 @@ the absolute input for a true split, `—` for simplex), tone (`103.5`, `D023`,
 `—`), then distance in miles and compass octant from your origin, with the city
 and state on hover. A machine hearham lists with an AllStar or IRLP node, or
 with its DMR ID, carries a line under the row with those numbers and its DMR
-colour code: "AllStar 2462 · IRLP 3570 · CC1" (a node hearham gives without
+color code: "AllStar 2462 · IRLP 3570 · CC1" (a node hearham gives without
 naming its network reads "node 7230"). The exported files write the same after
 the town in that channel's comment, "Rockford; IRLP 3570; CC1", as neither file
 has a column for them. RepeaterBook's own node columns are not read, and the RSGB
@@ -171,9 +178,9 @@ updated 2026-05-14"), otherwise "no date" and the age of the list it came in
 single machine). FM machines carry three actions, each with its own icon:
 **Tune** (only while CAT is up), **Save to Memories** (the bookmark; it becomes
 an **In Memories** badge once saved) and **Add to channel list** (the list; it
-reads **In channel list** afterwards, and clicking it again takes the channel
+reads **In channel list** afterward, and clicking it again takes the channel
 back out). Memories is the station's saved channels; the channel list, on the
-right, is for programming a radio. Digital-only machines are listed, greyed and badged DMR /
+right, is for programming a radio. Digital-only machines are listed, grayed and badged DMR /
 D-STAR / YSF, with Add disabled — "Digital repeater — programming
 DMR/D-STAR/Fusion comes in a later version". An FM machine that also runs Fusion
 badges **+YSF** and programs as plain FM. Off-air machines are dimmed with an
@@ -233,14 +240,14 @@ list is empty:
    take the whole filtered list at once — it confirms first past 50 and adds at
    most 200.
 
-   ![The Results card after a search: the filter bar reading 12 of 12 shown, the map with a labelled dot for each machine inside the 50 mi circle, and the list beside it.](../img/manual/program-repeaters.webp)
+   ![The Results card after a search: the filter bar reading 12 of 12 shown, the map with a labeled dot for each machine inside the 50 mi circle, and the list beside it.](../img/manual/program-repeaters.webp)
 
    *Fetched results in Nexus 1.26, with made-up machines — twelve found and twelve
    showing, under the 2 m and 70 cm band chips, FM and On-air only. Each row gives the
    callsign, output frequency, offset, tone, and distance with a compass direction, over
    its **Tune**, **Save to Memories** and **Add to channel list** buttons.*
 
-5. Put the list in order with **▲ ▼**, rename anything you want to recognise on
+5. Put the list in order with **▲ ▼**, rename anything you want to recognize on
    the radio's display, and drop the rest with **✕**.
 6. **Export for CHIRP…**, then follow the three steps the dialog gives:
    open CHIRP → **File ▸ Import** and pick the saved file → connect the
@@ -281,11 +288,11 @@ renumber the exported CSV yourself before you import it.
 4. Set **Max name** and export as for a trip: **Export for CHIRP…** or
    **Export CSV**.
 
-A long drive in the US asks RepeaterBook about the first nine states it
-reaches, no more than a radius search can, and names the others ("the machines
-in CO, NM, CA are hearham's alone"); search the rest of the drive as a second
-route that starts where the first one's states end. A long drive in the UK does
-the same with RSGB's locator squares.
+In the US the list along a drive is hearham's: RepeaterBook offers a route search
+of its own, on [its website](https://www.repeaterbook.com/), and Nexus asks it for
+nothing on a route, even with a token. A note under the search says so and links
+there. A long drive in the UK asks RSGB about the first nine locator squares it
+reaches, and names the others, where the machines are hearham's alone.
 
 ### See the repeaters on a map
 
@@ -316,7 +323,7 @@ list and off the map.
    on the map. It goes into Memories as a channel, not starred: its frequency,
    offset, tone or DCS code, narrow FM where the directory says the machine is
    narrow, its callsign and site, and in its notes the town, the links (AllStar,
-   IRLP, DMR ID) and the DMR colour code, written the way the CHIRP export's
+   IRLP, DMR ID) and the DMR color code, written the way the CHIRP export's
    comment writes them (`Seattle; IRLP 3570; CC1`). It is named the way it is
    said out loud (`W9ABC 94`).
 2. **Save all to Memories**, beside **Add all to channel list**, saves every FM repeater the
@@ -397,7 +404,7 @@ handheld; **Save to Memories** on a result row is the one-machine version.
   later version". The DMR/D-STAR/Fusion fields are stored in the saved list so
   today's work survives that version — they are not written to any file yet.
 - **The name cap applies to the CHIRP export, not the plain CSV.** Export CSV
-  writes names as typed, uncapped and unsanitised; the CHIRP file is the one
+  writes names as typed, uncapped and unsanitized; the CHIRP file is the one
   that matches the preview.
 - **Nothing merges two rows that program the same machine.** Rows are tracked by
   their directory id, so a linked system listed once per node adds once per
@@ -405,7 +412,7 @@ handheld; **Save to Memories** on a result row is the one-machine version.
   builder list does not.
 - **Max name and Start at reset each launch**, and a list restored after a
   restart keeps the names it had — those rows count as hand-edited, so changing
-  Max name afterwards does not re-derive them. The CHIRP export still truncates
+  Max name afterward does not re-derive them. The CHIRP export still truncates
   to the current cap.
 - **Save list to Memories does not carry the machine's coordinates**, so channels
   saved that way show no distance or bearing in Memories. **Save to Memories**
@@ -424,8 +431,8 @@ handheld; **Save to Memories** on a result row is the one-machine version.
 - **hearham is the default source and it is incomplete in places.** The
   missing-band note catches the case where a whole major band is absent; it
   cannot tell you about the individual machines a directory never listed. A
-  RepeaterBook token is the fix, and shared access is not available until
-  RepeaterBook approves it.
+  RepeaterBook token of your own can fill the gap around a place in the US, once
+  RepeaterBook lists Nexus on your account's **API Apps** page.
 - **Repeaters has no ⧉ pop-out** — it renders in the main window only. (Memories
   does detach, if you want a channel list on a second monitor.)
 - **Nexus does not talk to your radio's programming port.** No cable, no CPS, no

@@ -132,10 +132,10 @@ describe('what the strip reads', () => {
     expect(labels[0][1], 'the 0 stands on the dial').toBe(at(0, -625, 5000))
     expect(labels[4][1]).toBe(at(2000, -625, 5000))
   })
-  it('Phone on LSB: the same numbers, rising to the left', async () => {
+  it('Phone on LSB: the same numbers with a minus, rising to the right', async () => {
     await scope({ sideband: 'LSB', carrierCentered: true, viewLoHz: 0, viewHiHz: 2700, dialHz: 7_150_000 })
     const labels = strip()
-    expect(labels.map((l) => l[0])).toEqual(['2500', '2000', '1500', '1000', '500', '0'])
+    expect(labels.map((l) => l[0])).toEqual(['-2500', '-2000', '-1500', '-1000', '-500', '0'])
     expect(labels[1][1]).toBe(at(-2000, -2700, 2700 / 8))
   })
   it('Phone with the dial unknown still reads its width: the audio does not need the dial', async () => {

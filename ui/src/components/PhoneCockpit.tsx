@@ -12,7 +12,7 @@
 // name and the rig's own group plates (DSP, NR, AGC, BW, REC, SPLIT) are invariant tokens
 // and stay in the code.
 import { localizeRefusal } from '../radioRefusal'
-import { Fragment, useEffect, useMemo, useState, useRef, type ReactNode } from 'react'
+import { Fragment, useEffect, useMemo, useState, useRef, type CSSProperties, type ReactNode } from 'react'
 import { dismissTuneNote, useTuneNote } from '../features/yaesuTuneNote'
 import { BOX_IDS, PHONE_PANEL_IDS, PHONE_PANELS, boxEntries, isBoxId, type BoxId, type PhonePanelId, type PanelLayoutApi } from '../features/panelState'
 import { isStockPlacement, regionGroups, type PaneDrop } from '../features/panelPlace'
@@ -21,7 +21,7 @@ import { composingText } from '../features/contestExchange'
 import type { AppSnapshot, FieldDayStatus, NeedTag, Settings, SpotRow } from '../types'
 import { isOnAir } from '../types'
 import { PhoneScope } from './PhoneScope'
-import { TxMeters, TxMetersPane, TX_METERS_PANE_WEIGHT, TX_METERS_WHEN } from './TxMeters'
+import { hasTxBw, TxBwButton, TxMeters, TxMetersPane, TX_METERS_PANE_WEIGHT, TX_METERS_WHEN } from './TxMeters'
 import { BandStrip } from './BandStrip'
 import { PanelsMenu } from './PanelsMenu'
 import { ArrangePanes } from './panes/ArrangePanes'
@@ -35,7 +35,7 @@ import { boardFormOf } from '../features/widgets/formOption'
 import { PHONE_SIMPLE_BOARD } from '../features/widgets/radio/radioBoards'
 import { AmpStrip } from './AmpStrip'
 import { CockpitTxStrip } from './CockpitTxStrip'
-import { TxAlarmBanner } from './TxAlarmBanner'
+import { TxAlarmBanner, useTxAlarmUp } from './TxAlarmBanner'
 import { CockpitPaneFrame } from './panes/CockpitPaneFrame'
 import { FreedvPane } from './FreedvPane'
 import { RegionColumnSeams } from './panes/RegionColumnSeams'
@@ -45,7 +45,7 @@ import { PaneCloseButton } from './panes/PaneCloseButton'
 import { PaneSeam } from './PaneSeam'
 import { SCOPE_SPLIT_MAX, SCOPE_SPLIT_MIN } from '../features/paneSeam'
 import { LEFT_SIDE_MIN_VW, regionColsStyle } from '../features/paneColumns'
-import { useEffectiveHeightAtLeast, useEffectiveWidthAtLeast } from '../useViewport'
+import { useEffectiveHeightAtLeast, useEffectiveWidthAtLeast, useViewportClass } from '../useViewport'
 import { useCompactChrome } from '../features/compactChrome'
 import { HeaderOverflow } from './HeaderOverflow'
 import { SpotsPanel } from './SpotsPanel'
@@ -114,6 +114,7 @@ import {
   setNrLevel,
   setCompLevel,
   setNotchFreq,
+  setNotchPos,
   setAfGain,
   setRfGain,
   setSquelch,
@@ -182,6 +183,7 @@ import { catDetailText } from '../features/catDetail'
 import { SplitControl } from './SplitControl'
 import type { MessageKey } from '../i18n'
 import { useNeededBoard, useSpotsFeed } from '../features/selfFed/feeds'
+import { txOtherDialWords } from '../features/txOtherDial'
 
 /** This cockpit's INVARIANT vocabulary — the words that are technical tokens rather than
  *  prose, gathered here so the i18n guard reads them as the deliberate constants they are:
@@ -209,6 +211,8 @@ const CONTOUR = 'CONTOUR'
 const CONTOUR_FREQ_STEP_HZ = 10
 /** The transmit monitor's own plate, as it is printed on a front panel. */
 const MON = 'MON'
+/** The transmit bandwidth's plate, set apart from the receive filter's BW. */
+const TX_BW = 'TX BW'
 const DB = 'dB'
 const DBM = 'dBm'
 const REC = 'REC'
@@ -254,6 +258,8 @@ function phoneAdifMode(mode: string): 'SSB' | 'FM' | 'AM' | null {
 const FILTER_STEP_HZ = PASSBAND_LIMITS.phone.stepHz
 /** The manual notch's range, the engine's own. */
 const NOTCH_HZ = { min: 300, max: 3400 }
+/** The last of a notch knob's positions, 0 to 255 (Icom's `14 0D`). */
+const NOTCH_STEPS = 255
 /** A typed notch frequency stands this long; then the number is the radio's own report again. */
 const NOTCH_SETTLE_MS = 10_000
 
@@ -813,6 +819,8 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   // The compact chrome (features/compactChrome): md and up, the meters stand in the TX strip and the
   // dock is one row.
   const chrome = useCompactChrome()
+  const laptopWide = useViewportClass() === 'md'
+  const alarmUp = useTxAlarmUp(snap.txAlarms)
   // The frame's Contact pane: where the log form draws its station card (LogEntry `recallHost`).
   const [contactHost, setContactHost] = useState<HTMLDivElement | null>(null)
   // The frame's scope: where its toolbar is drawn (the scope's title row).
@@ -941,6 +949,24 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
     window.clearTimeout(notchSettle.current)
     setNotchHz(hz)
     void setNotchFreq(hz).catch(error => pushToast(String(error), 'error'))
+  }
+  // …OR ITS POSITION, on a radio that reports no frequency for it (every Icom, #768). In the radio's own 256 steps,
+  // and mirrored to the step: a whole percent would skip over a whistle.
+  const [notchStep, setNotchStep] = useState(128)
+  const readNotchStep = snap.radio.notchPos == null ? null : Math.round(snap.radio.notchPos * NOTCH_STEPS)
+  const notchStepRead = useRef(readNotchStep)
+  notchStepRead.current = readNotchStep
+  useEffect(() => {
+    if (readNotchStep != null && !notchDragging.current) setNotchStep(readNotchStep)
+  }, [readNotchStep])
+  const changeNotchStep = (step: number) => {
+    setNotchStep(step)
+    void setNotchPos(step / NOTCH_STEPS)
+      .then((s) => s && onSnap?.(s))
+      .catch((error) => {
+        if (notchStepRead.current != null) setNotchStep(notchStepRead.current)
+        pushToast(String(error), 'error')
+      })
   }
   // The three analog levels, each the same shape as NR/COMP above: mirror the rig's own
   // value so the slider shows where the knob really is, and never fight an in-flight drag.
@@ -1446,7 +1472,9 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
     if (on && !snapRef.current.radio.txAllowed) {
       const radio = snapRef.current.radio
       pushToast(
-        radio.txRefusal ?? (radio.phoneModeRefused ? t('phone.tx.usbOnly') : t('phone.tx.locked')),
+        radio.txRefusal ??
+          txOtherDialWords(radio) ??
+          (radio.phoneModeRefused ? t('phone.tx.usbOnly') : t('phone.tx.locked')),
         'info',
         3500,
       )
@@ -1534,6 +1562,22 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
     // A release from either side lets go of both: the shack's key and the streamed over.
     if (!on) releaseMic()
   }
+  // ⛔ A STOP OR TX OFF ENDS THE PRESS UNDER THE HAND. The engine drops it (`Engine::ptt_dropped`), and
+  // TX On does not bring it back, so the button must not stay drawn as pressed over nothing on the
+  // air. Held by hand, it reads Ended until it is let go. In Lock nobody's hand is on it, so the
+  // cockpit lets go itself: left keyed, the next click only let go of nothing. A press through the
+  // stream is no engine press, so its end is seen with TX and kept here until the release. Driving a
+  // station, the station's own refusal of the next hold says all this (`pressEndedBy`).
+  const pressDropped = !driving && (snap.radio.pttDropped === true || snap.radio.txEnabled === false)
+  useEffect(() => {
+    if (!pressDropped || !keyedRef.current) return
+    if (lock) key(false)
+    else if (micArmed.current) setPressEnded(true)
+    // Asked as the press is dropped, never as one is made: a snapshot from before a new press says
+    // nothing about it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pressDropped])
+  const ended = pressEnded || (keyed && pressDropped)
   const onPttDown = () => {
     if (lock) {
       key(!keyed) // hands-free: toggle
@@ -1560,7 +1604,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   }, [keyed, streamMic, driving])
   const pttArmed =
     keyed && snap.radio.txAllowed && snap.radio.txEnabled && (micArmed.current || driving) &&
-    !pressEnded && (streamMic === 'armed' || (streamMic === null && !micReported))
+    !ended && (streamMic === 'armed' || (streamMic === null && !micReported))
   // A refused level goes back to what the rig reports: the read-back above moves the slider only
   // when the rig's value changes, and a refusal changes nothing.
   const changePower = (pct: number) => {
@@ -1923,6 +1967,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
       cockpit: 'phone',
       txEnabled: snapRef.current.radio.txEnabled,
       txAllowed: snapRef.current.radio.txAllowed,
+      lockWords: txOtherDialWords(snapRef.current.radio),
       clockRepair: snapRef.current.radio.clockRepairTxHeld === true,
       keyerShown: hasKeyerPane && keyerForEnter !== null,
       pttHeld: keyedRef.current,
@@ -2093,7 +2138,9 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
     catOk,
     // The STICKY answer, never the raw `!= null` — a QSY blanks every reading, and the
     // registry must never read that flicker as a radio losing a feature.
-    reported: (c: RigControl) => (c.field ? reports(c.field) : false),
+    // A notch POSITION counts only beside a notch switch: by Xiegu's table a G90 has no notch and still answers 0 for one (#768).
+    reported: (c: RigControl) =>
+      (c.field ? reports(c.field) : false) || (c.altField ? reports(c.altField) && (reports('notch') || reports('manualNotch')) : false),
     mode: commandedMode,
     // ⭐ THE FIRST CAPS THE REGISTRY HAS EVER BEEN GIVEN (2026-09-22), and only the half the
     // backend actually ships: `attStepsDb` / `preampStepsDb`, the pads and preamps this
@@ -2119,8 +2166,8 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   // tuning, while anything transmits — the rig's own PTT included.
   // The TX meters' COMP row sets what the chain's COMP controls set, through the same verbs and
   // under the same capability verdicts: a control dead or hidden in the chain is not offered on
-  // the meter either. The transmit-bandwidth step has no chain twin; TxMeters shows it only once
-  // the radio has read one back.
+  // the meter either. The transmit-bandwidth step is one button in both (TxMeters `TxBwButton`), there
+  // only once the radio has read one back.
   const txMeterControls = {
     onCompLevel: show('COMPLVL') && !dead('COMPLVL') ? (frac: number) => changeComp(Math.round(frac * 100)) : undefined,
     onProc:
@@ -2227,6 +2274,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   // and that resolves to UNKNOWN, never to simplex: resolving an absent value to "no shift"
   // is the one default that puts the confident wrong number back.
   const [rptrShift, setRptrShift] = useState<string | null>(null)
+  const emittedOffDialHz = Math.round(((snap.radio.txEmissionMhz ?? 0) - snap.radio.dialMhz) * 1e6)
   useEffect(() => {
     let alive = true
     void getSettings()
@@ -2238,9 +2286,10 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
     return () => {
       alive = false
     }
-    // Re-read on the two events that change it: the operator switching to FM, and a memory
-    // recall (which lands as a band change and rewrites the shift in the same patch).
-  }, [commandedMode, snap.radio.band])
+    // Re-read on the events that change it: the operator switching to FM, a memory recall (which
+    // lands as a band change and rewrites the shift in the same patch), and another receiver used on
+    // the same band, where the engine's figure moves with the shift.
+  }, [commandedMode, snap.radio.band, emittedOffDialHz])
 
   // ── THE TRANSMIT CONTRACT — read, never computed ───────────────────────────────────
   // `txEmissionMhz` is `Engine::tx_emission_mhz()`, which resolves `tx_freq_verdict()` — THE
@@ -2382,6 +2431,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
           band={snap.radio.band}
           dialMhz={snap.radio.dialMhz}
           txAllowed={snap.radio.txAllowed}
+          lockWords={txOtherDialWords(snap.radio)}
           phoneSegLo={snap.radio.phoneSegLo}
           phoneSegHi={snap.radio.phoneSegHi}
           spots={spots ?? []}
@@ -2801,6 +2851,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
             )}
     </>
   )
+  const notchPosText = dead('NOTCHF') || readNotchStep == null ? '—' : `${Math.round((notchStep / NOTCH_STEPS) * 100)}%`
   // The DSP: the blanker, noise reduction and its level, the notches and the notch frequency, AGC.
   const rxDsp = (
     <>
@@ -2838,14 +2889,34 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
             {/* #95: WHERE the manual notch sits. Hz, not a percentage — you are placing it on
                 a tone you can hear.
 
-                ⭐ ITS REASON NAMES THE BACKEND, NOT THE RADIO, and the difference is the
-                whole point of saying anything: Hamlib's Icom backend exposes no NOTCHF for
-                ANY natively-driven model, so on those rigs the notch is real and reachable
-                from the radio's own knob while the FREQUENCY is simply not on the wire. A
-                reason that said "your radio does not have this" would be false about the
-                radio, and the operator would go looking for a fault that is not there. */}
+                ⭐ OR AS A POSITION (#768). No Icom gives a figure in Hz for its notch, over Hamlib or
+                over Nexus's own CI-V; it gives where the knob stands. So the row is the knob, and
+                claims no frequency. */}
             {show('NOTCHF') && (
             <div className="ph-chain-item" data-chain="NOTCHF">
+              {reports('notchPos') ? (
+              <label className="ph-dsplev" title={t('phone.rxDsp.notchPos.title')}>
+                <span>{NOTCH}</span>
+                <WheelRange wheelStep={1} disabled={dead('NOTCHF')}
+                  aria-describedby={describedBy('rx')}
+                  type="range"
+                  min={0}
+                  max={NOTCH_STEPS}
+                  step={1}
+                  value={notchStep}
+                  onChange={(e) => changeNotchStep(Number(e.target.value))}
+                  onPointerDown={() => {
+                    notchDragging.current = true
+                  }}
+                  onPointerUp={() => {
+                    notchDragging.current = false
+                  }}
+                  aria-label={t('phone.rxDsp.notchPos.aria')}
+                  aria-valuetext={notchPosText}
+                />
+                <span className="ph-power-val">{notchPosText}</span>
+              </label>
+              ) : (
               <label className="ph-dsplev" title={t('phone.rxDsp.notchFreq.title')}>
                 <span>{NOTCH}</span>
                 <WheelRange wheelStep={10} disabled={dead('NOTCHF')}
@@ -2880,6 +2951,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
                   />
                 </span>
               </label>
+              )}
               {causeFor(control_('NOTCHF'), chainState) === 'notOnMode' && (
                 <Unavailable mark={commandedMode} title={t('phone.unavail.notOnMode', { plate: NOTCH, mode: commandedMode })} />
               )}
@@ -3167,6 +3239,15 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
               </label>
             </div>
             )}
+            {/* The transmit bandwidth's second home: the strip's meters drop COMP and its buttons where the line is short. */}
+            {hasTxBw(snap.radio) && (
+            <div className="ph-chain-item">
+              <span className="ph-dsplev">
+                <span>{TX_BW}</span>
+                <TxBwButton radio={snap.radio} onPick={txMeterControls.onTxBw} className="ph-dsp-btn" />
+              </span>
+            </div>
+            )}
     </>
   )
   // The monitor level.
@@ -3365,6 +3446,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
       readout={more?.readout}
       tail={more?.tail}
       alarm={<TxAlarmBanner alarms={snap.txAlarms} onSnap={onSnap} />}
+      alarmUp={alarmUp}
       radio={snap.radio}
       onSetTxEnabled={
         driving
@@ -3525,7 +3607,20 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
       {chrome.wide && voxCell}
       <span className="ph-txc-cell" data-txc="freq" title={t('phone.txContract.freq.title')}>
         <span className="ph-txc-lbl">{TX}<span aria-hidden="true">▸</span></span>
-        {txEmission == null || repeaterUnknown ? (
+        {/* THE RADIO DOES NOT HOLD THE REPEATER SHOWN: where it does transmit, and the words, seen without a
+            hover. Said ahead of the plain repeater's "no figure" below, which is about one it does hold. */}
+        {snap.radio.repeaterNotTaken ? (
+          <>
+            <span className="ph-txc-val mono">
+              {snap.radio.repeaterNotTaken === 'holds' && txEmission != null ? formatDialMhz(txEmission) : '—'}
+            </span>
+            <TruthMark
+              kind="off"
+              word={t('phone.tx.notTakenMark')}
+              title={snap.radio.repeaterNotTaken === 'holds' ? t('phone.txContract.notTaken.title') : t('phone.txContract.notTakenUnknown.title')}
+            />
+          </>
+        ) : txEmission == null || repeaterUnknown ? (
           <>
             <span className="ph-txc-val mono">—</span>
             <TruthMark
@@ -3593,8 +3688,12 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
             WHEN CAT REPORTS ONE and the last commanded value otherwise, and the snapshot
             does not say which it is — so neither mark would be supportable. The measured
             watts beside it are evidence of their own and need none. */}
-        {lastPoW.current != null && (
-          <span className="ph-txc-sub">{t('phone.tx.lastOver', { watts: Math.round(lastPoW.current) })}</span>
+        {(lastPoW.current != null || framed) && (
+          // The digits short of a kilowatt's four, and before the first over the whole of it unseen: the strip keeps its room
+          // (radioScreen.css), so neither a reading nor the first key moves anything.
+          <span className="ph-txc-sub" style={{ '--digits-short': Math.max(0, 4 - String(Math.round(lastPoW.current ?? 0)).length), visibility: lastPoW.current == null ? 'hidden' : undefined } as CSSProperties}>
+            {t('phone.tx.lastOver', { watts: Math.round(lastPoW.current ?? 0) })}
+          </span>
         )}
       </span>
       {/* ⚠️ VOX IS A SAFETY LINE, not a status one, and it belongs on the contract because
@@ -3608,8 +3707,9 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
           seven owners, and a second wording here could disagree with the one that really
           holds the rig. Absent when nobody does: an idle transmitter is not news. */}
       {snap.radio.txBusyReason && (
-        <span className="ph-txc-cell ph-txc-busy" data-txc="busy" title={snap.radio.txBusyReason}>
-          {snap.radio.txBusyReason}
+        <span className="ph-txc-cell ph-txc-busy" data-txc="busy" data-fit-floor="" title={snap.radio.txBusyReason}>
+          {/* Who holds it, then what to do about it: each is drawn whole or not at all (radioScreen.css). */}
+          {snap.radio.txBusyReason.split(/(?= — )/).map((words) => <span key={words} className="ph-txc-busy-words">{words}</span>)}
         </span>
       )}
     </div>
@@ -3866,7 +3966,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
         </>
       }
     >
-      <CockpitDial radio={snap.radio} onSnap={onSnap} onCommitDial={commitDial} wheelTune digitTune wheelStepHz={tuneStep} wheelSensitivity={wheelSensitivity} />
+      <CockpitDial radio={snap.radio} onSnap={onSnap} onCommitDial={commitDial} wheelTune digitTune wheelStepHz={tuneStep} wheelSensitivity={wheelSensitivity} well={false} />
       <VfoBandActivity
         radio={snap.radio}
         markers={hasBandPane}
@@ -3888,7 +3988,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   )
   // VFO B: where the rig transmits in split, or the radio's own VFO B with split off (VfoBPanel).
   const vfoBPane = framed && (
-    <VfoBPanel radio={snap.radio} splitMode={observedMode} splitTitle={t('phone.txContract.split.title')}>
+    <VfoBPanel radio={snap.radio} splitMode={observedMode} splitTitle={t('phone.txContract.split.title')} onSnap={onSnap} wheelSensitivity={wheelSensitivity}>
       <VfoBandActivity radio={snap.radio} sub markers={hasBandPane} spots={spots ?? []} tciSpots={tciSpots} onTciSpot={onTciSpot} fieldDay={fieldDay} needByCall={needByCall} typeByCall={typeByCall} onWorkSpot={onWorkSpot} />
     </VfoBPanel>
   )
@@ -4036,12 +4136,12 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
               {/* Said, not pretended: the source sweeps less than the band (an IC-9700's ±500 kHz on
                   2 m, a 48 kHz TCI stream), so what is drawn is the part it covers. */}
               {bandFit && onlyPart(scopeFeed, bandFit) && (
-                <span className="ph-scope-sub" role="status">
+                <span className="ph-scope-sub" role="status" title={t('phone.rfZoom.band.partial')}>
                   {t('phone.rfZoom.band.partial')}
                 </span>
               )}
               {slowScope && (
-                <span className="ph-scope-sub" role="status">
+                <span className="ph-scope-sub" role="status" title={t('scope.slow.hint')}>
                   {t('scope.slow.hint')}
                 </span>
               )}
@@ -4085,10 +4185,14 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   // `inFrame && scopeCompact` (the placement's form): the picture only, its head row (the title, the span controls,
   // the scope's own toolbar, the view chips, the palette and the ✕) behind the ⚙ at its corner (components/FrameSheet
   // `PanelTools`); every control is the same.
+  // ONE ROW OVER THE RADIO'S SCOPE on a laptop-wide window (md, under 1600 px): its nine span buttons and the full
+  // toolbar took two, from a picture 70 px high. The set-once controls stand behind the scope's ⚙ there (PhoneScope
+  // `oneRow`). The audio view, whose span buttons are few, is one row with everything in it at every width.
+  const scopeOneRow = laptopWide && nativeRf && !scopeCompact
   const scopeSectionEl = (inFrame: boolean) => (
       <section className={`ph-scope-panel${inFrame ? ' radio-scope-cell' : ''}`} ref={scopePanelRef} data-form={inFrame && scopeCompact ? 'compact' : undefined}>
         <PanelTools compact={inFrame && scopeCompact} label={t('simple.tools.aria')} title={t('simple.tools.title')}>
-        <div className="ph-scope-head">
+        <div className="ph-scope-head" data-one-row={inFrame && scopeOneRow ? '' : undefined}>
           {(() => {
             // Honest per feed: soundcard FFT = the demodulated RX audio; a native
             // panadapter = the real RF spectrum, so name it a panadapter and show its span.
@@ -4101,7 +4205,8 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
             return (
               <span
                 className="ph-scope-title"
-                title={rf ? t('phone.scope.nativeRf.title') : t('phone.scope.audio.title')}
+                // The range too: the row cuts it first where it is short of room.
+                title={rf ? `${t('phone.scope.nativeRf.title')}\n${scopeSub.slice(2)}` : t('phone.scope.audio.title')}
               >
                 {rf ? t('phone.scope.nativeRf.label') : t('phone.scope.audio.label')}{' '}
                 <span className="ph-scope-sub">{scopeSub}</span>
@@ -4136,6 +4241,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
             key={singleFeed}
             feed={singleFeed}
             toolbarHost={inFrame && chrome.wide ? scopeTools : undefined}
+            oneRow={inFrame && scopeOneRow}
             hideSmeter
             wheelSliders
             active={active}
@@ -4207,10 +4313,10 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
             with the operator left to guess between his cable and his software. */}
         <button
           type="button"
-          className={`ph-ptt${keyed ? ' keyed' : ''}${
-            snap.radio.txAllowed && !snap.radio.txEnabled ? ' txoff' : ''
+          className={`ph-ptt${keyed && !ended ? ' keyed' : ''}${
+            snap.radio.txAllowed && (!snap.radio.txEnabled || ended) ? ' txoff' : ''
           }`}
-          aria-pressed={lock ? keyed : undefined}
+          aria-pressed={lock ? keyed && !ended : undefined}
           // Armed reads differently and is still named what the keyed button always was.
           aria-label={pttArmed ? onAirLabel : undefined}
           onPointerDown={onPttDown}
@@ -4238,6 +4344,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
           title={
             !snap.radio.txAllowed
               ? snap.radio.txRefusal ??
+                txOtherDialWords(snap.radio) ??
                 (snap.radio.phoneModeRefused
                   ? 'TX locked — 60 m allows only USB phone (pick USB or AUTO)'
                   : 'TX locked — outside your license privileges (pick a band, or change your license in Settings)')
@@ -4251,7 +4358,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
             : !snap.radio.txEnabled
               ? '■ TX OFF — CLICK TO ENABLE'
               : keyed
-                ? pressEnded
+                ? ended
                   ? overEndedLabel
                   : pttArmed
                     ? 'Armed — talk to transmit'

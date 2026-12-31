@@ -13,6 +13,7 @@ import { act, cleanup, fireEvent, render } from '@testing-library/react'
 
 vi.mock('../../../api', async (importOriginal) => (await import('../widgets.api.testkit')).widgetApi(await importOriginal<Record<string, unknown>>()))
 
+import * as api from '../../../api'
 import { WIDGETS, WIDGET_CATALOG, widgetById } from '../registry'
 import { COCKPIT_WIDGETS } from '../cockpitWidgets'
 import { RADIO_WIDGETS } from '../radio/radioWidgetEntries'
@@ -27,6 +28,9 @@ import { OperateRoster } from '../../../components/OperateRoster'
 import { DEFAULT_ROSTER_SORT } from '../../../components/OperateRoster'
 import { t } from '../../../i18n'
 import { isTransmitCall } from '../../boards/txApi.testkit'
+import { ftSlicesFrom } from '../../selfFed/ft'
+import { APP_SNAPSHOT } from '../../../appCockpits.testkit'
+import type { AppSnapshot } from '../../../types'
 
 vi.setConfig({ testTimeout: 60_000 })
 
@@ -53,13 +57,13 @@ afterEach(() => {
 const html = (el: Element) => el.innerHTML.replace(/:r[0-9a-z]+:/g, ':id:')
 
 describe('every FT widget renders alone, from the stores', () => {
-  it('the sixteen are registered, each a cockpit widget with its component', () => {
-    // The Guided board's four stand after Needed on this band.
-    expect(FT_IDS).toEqual(['radioLine', 'waterfall', 'rfScope', 'callRoster', 'bandActivity', 'rxfreq', 'neededBand', 'guidedContact', 'guidedCallers', 'guidedWorkable', 'guidedWatching', 'stations', 'recall', 'stats', 'recent', 'txMetersPane'])
+  it('the seventeen are registered, each a cockpit widget with its component', () => {
+    // The Guided board's four stand after Needed on this band, then the Moon.
+    expect(FT_IDS).toEqual(['radioLine', 'waterfall', 'rfScope', 'callRoster', 'bandActivity', 'rxfreq', 'neededBand', 'guidedContact', 'guidedCallers', 'guidedWorkable', 'guidedWatching', 'moon', 'stations', 'recall', 'stats', 'recent', 'txMetersPane'])
     for (const id of FT_IDS) expect(widgetById(id)?.source, id).toBe('cockpit')
   })
 
-  it('over a live station each draws its pane; with nothing staged each draws nothing', async () => {
+  it('over a live station each draws its pane; with nothing staged each draws nothing but the card, which keeps its place', async () => {
     resetWidgetStores(FULL_LENT, FULL_FEEDS, FULL_FT)
     const blank: string[] = []
     for (const id of FT_IDS) {
@@ -67,15 +71,15 @@ describe('every FT widget renders alone, from the stores', () => {
       const body = container.querySelector(`.pane-frame[data-widget="${id}"] > .pane-body`)
       expect(body, `${id} drew no frame`).not.toBeNull()
       expect(container.querySelector('.view-crash'), `${id} crashed`).toBeNull()
-      // The card draws for a station: none is selected and none worked, so it waits (checked below).
-      if (body!.innerHTML === '' && id !== 'recall') blank.push(id)
+      if (body!.innerHTML === '') blank.push(id)
       unmount()
     }
     expect(blank, 'these drew an empty body over a live station').toEqual([])
     resetWidgetStores(FULL_LENT, FULL_FEEDS)
     for (const id of FT_IDS) {
       const { container, unmount } = await renderWidgetAlone(id)
-      expect(container.querySelector('.pane-body')!.innerHTML, `${id} drew something with nothing staged`).toBe('')
+      if (id === 'recall') expect(container.querySelector('.recall-idle')).not.toBeNull()
+      else expect(container.querySelector('.pane-body')!.innerHTML, `${id} drew something with nothing staged`).toBe('')
       unmount()
     }
   })
@@ -84,10 +88,11 @@ describe('every FT widget renders alone, from the stores', () => {
     resetWidgetStores(FULL_LENT, FULL_FEEDS, FULL_FT)
     const { selectStation } = await import('../selectionBus')
     const { container } = await renderWidgetAlone('recall')
-    expect(container.querySelector('.pane-body')!.innerHTML).toBe('')
+    expect(container.querySelector('.recall-idle')).not.toBeNull()
     await act(async () => selectStation('K1CW'))
     for (let i = 0; i < 4; i++) await act(async () => {})
     expect(container.textContent).toContain('K1CW')
+    expect(container.querySelector('.recall-idle')).toBeNull()
   })
 
   it('draws the cockpit’s own pane: the roster widget is OperateRoster over the same values', async () => {
@@ -119,6 +124,44 @@ describe('every FT widget renders alone, from the stores', () => {
     })
     for (let i = 0; i < 4; i++) await act(async () => {})
     expect(drawn).toBe(html(direct.container))
+  })
+
+  // #822: on a board the roster learns my call and the station being worked from the stores; in a contest the
+  // station being worked is the contest's.
+  it('a board’s Call Roster keeps a station calling me and the one being worked from a hidden country', async () => {
+    localStorage.setItem('nexus.decodes.countryExclude', '["dl"]')
+    localStorage.setItem('nexus.decodes.countryExclude.hideNeeded', '1')
+    const snap = APP_SNAPSHOT as unknown as AppSnapshot
+    const dl = (call: string, calling: string | null) =>
+      ({ ...FULL_FT.roster.stations[0], call, country: 'Fed. Rep. of Germany', calling, lastHeardSlot: snap.radio.slot })
+    const stations = [dl('DL1ABC', null), dl('DL2CAL', 'KD9TAW'), dl('DL3XX', 'W1AW')]
+    const partner = { state: 'Report', dxcall: 'DL1ABC' }
+    for (const [mode, over] of [
+      ['a contact', { qso: partner, fieldDay: null }],
+      ['a contest contact', { qso: null, fieldDay: { ...FULL_FT.log.fieldDay, ...partner } }],
+    ] as const) {
+      const heard = { ...snap, mycall: 'KD9TAW', stations, ...over } as unknown as AppSnapshot
+      resetWidgetStores(FULL_LENT, FULL_FEEDS, ftSlicesFrom(heard, 'FT8', { needByCall: new Map() }, { markerWidthHz: null, theme: 'dark' }, false))
+      const { container, unmount } = await renderWidgetAlone('callRoster')
+      const rows = [...container.querySelectorAll('.or-row')].map((r) => /DL\d[A-Z]+/.exec(r.textContent ?? '')?.[0]).filter(Boolean).sort()
+      expect(rows, mode).toEqual(['DL1ABC', 'DL2CAL'])
+      unmount()
+    }
+  })
+
+  // #714: a pane that is not told its band and mode marks nobody, and nothing else on it looks wrong.
+  it('the station that reported hearing me is marked in each pane of a board', async () => {
+    resetWidgetStores(FULL_LENT, FULL_FEEDS, FULL_FT)
+    const { band, tier } = FULL_FT.roster
+    const asBefore = vi.mocked(api.getGettingOut).getMockImplementation()!
+    vi.mocked(api.getGettingOut).mockResolvedValue({ count: 0, maxKm: 0, reports: [], marks: [{ call: 'K1CW', band: band!, mode: tier, time: Math.floor(Date.now() / 1000) - 60, snr: -14 }] })
+    for (const id of ['callRoster', 'bandActivity', 'rxfreq']) {
+      const { container, unmount } = await renderWidgetAlone(id)
+      for (let i = 0; i < 4; i++) await act(async () => {})
+      expect(container.querySelectorAll('.heard-me-mark'), id).toHaveLength(1)
+      unmount()
+    }
+    vi.mocked(api.getGettingOut).mockImplementation(asBefore)
   })
 
   it('the decode windows keep their rows in the window’s history across a remount', async () => {

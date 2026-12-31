@@ -121,7 +121,7 @@ describe('update from callbook', () => {
     await screen.findByText('3 contacts, 2 different calls: 1 already looked up, 300 to look up.')
     expect(api.callbookUpdatePreview).toHaveBeenCalledWith({ ids: ['x', 'y', 'z'] })
     screen.getByText('About 10 min, at one lookup every 2 s.')
-    screen.getByText('Lookups today: 10 of 250 (Settings ▸ Logbook ▸ Callbook lookups).')
+    screen.getByText('Lookups today: 10 of 250 (Settings ▸ Uploads and lookups ▸ Callbook lookups).')
     screen.getByText(/Today’s limit stops it after 240 lookups\./)
     screen.getByText('GRIDSQUARE 3 · NAME 2')
     screen.getByText(
@@ -373,7 +373,7 @@ describe('update from callbook', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Preview' }))
     const apply = await screen.findByRole('button', { name: 'Update up to 2 contacts' })
     expect((apply as HTMLButtonElement).disabled).toBe(true)
-    screen.getByText('Set up QRZ or HamQTH in Settings ▸ Logbook ▸ Callbook lookups first.')
+    screen.getByText('Set up QRZ or HamQTH in Settings ▸ Uploads and lookups ▸ Callbook lookups first.')
   })
 
   it('driving another station, it previews and cannot be started', async () => {
@@ -408,7 +408,7 @@ describe('update one contact from the callbook', () => {
     expect(await updateOneFromCallbook('row-1', 'W9ABC', follow)).toBe(false)
     expect(api.callbookUpdateStart).not.toHaveBeenCalled()
     expect(follow).not.toHaveBeenCalled()
-    expect(toasts.find((x) => x.message === 'Set up QRZ or HamQTH in Settings ▸ Logbook ▸ Callbook lookups first.')?.kind).toBe('error')
+    expect(toasts.find((x) => x.message === 'Set up QRZ or HamQTH in Settings ▸ Uploads and lookups ▸ Callbook lookups first.')?.kind).toBe('error')
   })
 
   it('a contact with nothing left to fill starts nothing', async () => {

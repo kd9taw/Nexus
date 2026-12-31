@@ -1,4 +1,5 @@
 // The Satellites tracking ■ stop on screen and topmost, in the real app in real Chrome: `scripts/browser-probe --desktop satstop`.
+// And Stop TX beside it: in the section's row, and in the Satellites window, with Esc (satstop-tx.mjs says what is held).
 //
 // THE GUARANTEE. While a satellite track runs (the rotor and Doppler driven), the Satellites section's ■ stop
 // (`.sats-track-stop`, stop_sat_track) is drawn in the section toolbar at the head of the schedule, FULLY inside the
@@ -41,6 +42,7 @@
 // exit: 0 every check held · 1 a red, or a control that could not fail · 2 the screen never drew
 import { startApp, pool, sleep } from './realapp.mjs'
 import { MATRIX, FLOOR, BELOW_FLOOR, FHD } from './sizes.mjs'
+import { ROW_STOP, rowStopChecks, stopTxJobs } from './satstop-tx.mjs'
 
 const STUB = `
 // The pass's AOS and LOS are frozen when the stub loads, as the station freezes them for the pass it tracks: an AOS
@@ -64,7 +66,14 @@ export async function getSatPassNeeds(names: string[]): Promise<any> {
 }
 export async function getSatDetail(name: string): Promise<any> {
   // Elements twenty days old: past the fourteen at which arming a pass asks first (the arm confirm, a dialog).
-  return { name, norad: 25544, status: 'alive', transmitters: [], dataFetchedAt: null, pass: null, passTrack: [], elementAgeDays: 20 }
+  const old = { name, norad: 25544, status: 'alive', transmitters: [], dataFetchedAt: null, pass: null, passTrack: [], elementAgeDays: 20 }
+  // In the Satellites window (satstop-tx.mjs) the bird has its pass and its transponder too, so the pass circle and the
+  // frequencies are drawn there.
+  if (!location.search.includes('panel=sats')) return old
+  const pass = { name, norad: 25544, aosUnix: PASS_T0 - 300, losUnix: PASS_T0 + 1200, maxElDeg: 62, aosAzDeg: 318, losAzDeg: 142, status: 'alive', earn: null }
+  return { ...old, pass, dataFetchedAt: PASS_T0 - 5000, transmittersCovered: true,
+    transmitters: [{ description: 'Mode V/U (J) Linear Transponder', alive: true, mode: 'SSB', uplinkLowHz: 145935000, uplinkHighHz: 145995000, downlinkLowHz: 435610000, downlinkHighHz: 435670000, invert: true, uplinkMode: 'LSB', downlinkMode: 'USB', kind: 'Transponder' }],
+    passTrack: Array.from({ length: 41 }, (_, i) => [pass.aosUnix + (i / 40) * 1500, (318 + (i / 40) * 184) % 360, 62 * Math.sin((Math.PI * i) / 40)]) }
 }
 export async function getSatTransponder(): Promise<any> { return null }
 // The ■ stop's own command, counted (the edit-mode row presses it once).
@@ -109,6 +118,9 @@ const MEASURE = `(() => {
   return { n: 1, tabs, box: [q.left, q.top, q.width, q.height].map(Math.round), inside, covered, by, inToolbar, inTab, inert, ok: inside && covered === 0 && inToolbar && !inTab && !inert }
 })()`
 
+// SATSTOP_ONLY=tx: a local run of the Satellites window and of the row's languages alone (satstop-tx.mjs); =window or
+// =section, one of the two.
+const TX_ONLY = ['tx', 'window', 'section'].includes(process.env.SATSTOP_ONLY)
 const app = await startApp('satstop', { stub: STUB })
 let failed = 0
 let editRows = 0
@@ -120,6 +132,7 @@ let dialogRows = 0
 let haltRows = 0
 let offerRows = 0
 let menuFirstRows = 0
+let txStates = 0
 /** The first-click check's control: null until it runs, then whether the planted lock was caught. */
 let lockControl = null
 const menuCovered = new Set()
@@ -152,6 +165,12 @@ try {
           const ok = m?.ok === true
           if (!ok) failed++
           lines.push(`${ok ? 'ok ' : 'RED'}  ${size.name.padEnd(22)} ${loc}  ${state.padEnd(12)} ${JSON.stringify(m)}`)
+          // Stop TX beside it, in the shell's second row (satstop-tx.mjs), in the same state.
+          let tx = await p.evaluate(ROW_STOP)
+          if (tx?.ok !== true) tx = await app.settle(p, ROW_STOP, 20, 150)
+          if (tx?.ok !== true) failed++
+          txStates++
+          lines.push(`${tx?.ok === true ? 'ok ' : 'RED'}  ${size.name.padEnd(22)} ${loc}  ${state.padEnd(12)} Stop TX ${JSON.stringify(tx)}`)
         }
         // Each tab in turn: pressed by its index, as the strip draws them.
         const nTabs = await p.evaluate(`document.querySelectorAll('.sats-tabs [role="tab"]').length`)
@@ -160,6 +179,7 @@ try {
           await sleep(200)
           await check(`tab ${i + 1}/${nTabs}`)
         }
+        await rowStopChecks(app, p, (ok, what, detail) => { if (!ok) failed++; lines.push(`${ok ? 'ok ' : 'RED'}  ${size.name.padEnd(22)} ${loc}  ${what}: ${detail}`) })
         // A bird open: its name pressed in the bird list (the Birds tab first where there is one).
         await p.evaluate(`(() => { const tabs = [...document.querySelectorAll('.sats-tabs [role="tab"]')]; if (tabs.length === 3) tabs[1].click(); return 1 })()`)
         await sleep(200)
@@ -405,6 +425,8 @@ try {
       return lines
     })
   }
+  if (TX_ONLY) jobs.length = 0
+  jobs.push(...stopTxJobs(app, () => failed++))
   const out = await pool(jobs, 4)
   for (const l of out.flat()) console.log(l)
 
@@ -419,6 +441,8 @@ try {
   } finally { await p.close() }
 } finally { await app.stop() }
 if (!drew) { console.log('satstop: the Satellites screen never drew'); process.exit(2) }
+if (TX_ONLY) { console.log(`satstop, Stop TX's own rows only: ${failed} red`); process.exit(failed ? 1 : 0) }
+console.log(`Stop TX read in ${txStates} states of the section`)
 console.log(`edit mode: the ■ stop held live and pressed once on ${editRows} sizes`)
 console.log(`palette: a panel added by a real click on ${addRows} sizes`)
 console.log(`dialogs and menus: the ■ stop clicked ${dialogRows} times once one had closed (and, under each dialog, a click there stopped nothing), and ${menuFirstRows} times on the first click with a menu open beside it: ${[...overlays].sort().join(' · ')}`)
@@ -434,5 +458,5 @@ if (topRows === 0) { failed++; console.log('RED the case is vacuous: no panel wa
 if (addRows === 0) { failed++; console.log('RED the case is vacuous: no panel was added from the palette by a real click') }
 if (paletteRows === 0) { failed++; console.log('RED the case is vacuous: the ■ stop was never read with the palette open') }
 if (editRows === 0) { failed++; console.log('RED the case is vacuous: the ■ stop was never pressed with the board in edit mode') }
-console.log(failed ? `satstop: ${failed} red` : 'satstop: the ■ stop is on screen, topmost and in the toolbar in every case')
+console.log(failed ? `satstop: ${failed} red` : 'satstop: the ■ stop is on screen, topmost and in the toolbar in every case, and Stop TX at the right end of the row and of the window')
 process.exit(failed ? 1 : 0)

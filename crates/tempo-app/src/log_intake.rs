@@ -139,7 +139,7 @@ pub fn contact_adif(f: &Fields, program: &str, station_call: &str) -> Result<Che
     let shown: String = call.chars().take(16).collect();
     if ours.is_empty() {
         return Err(format!(
-            "{program} logged {shown}, not imported: Nexus has no station call (Settings ▸ Station)"
+            "{program} logged {shown}, not imported: Nexus has no station call (Settings ▸ You)"
         ));
     }
     if !tempo_core::message::looks_like_call(&call) {
@@ -480,6 +480,9 @@ pub struct Gate {
     admission: Admission,
     admission_read: Option<Instant>,
     last_added: Option<(String, String, Instant)>,
+    /// The call of FreeDV's last QSO Logged (type 5) and when it was decided, until its Logged
+    /// ADIF (type 12) comes: that one is let go, whatever the first came to.
+    freedv_decided: Option<(String, Instant)>,
 }
 
 /// How long a refusal must be quiet before it is said again: a sender that alternates a refused
@@ -536,7 +539,14 @@ impl Gate {
             },
             admission_read: None,
             last_added: None,
+            freedv_decided: None,
         }
+    }
+
+    /// The rate starts afresh: for contacts kept while no log was open
+    /// ([`crate::held_contacts`]), which came over minutes or hours and are read back at once.
+    pub(crate) fn rested(&mut self) {
+        self.limit = RateLimit::new(Instant::now());
     }
 
     /// Say `line` once while `key` keeps being refused; again only after it has been quiet for
@@ -617,7 +627,8 @@ pub fn take_datagram(
                 return;
             }
             gate.rearm(&rate_key, now);
-            crate::freedv::take_log_datagram(engine, bytes, freedv_note);
+            gate.freedv_decided = crate::freedv::take_log_datagram(engine, bytes, freedv_note)
+                .map(|call| (call, now));
             return;
         }
         tempo_net::freedv::LogIntake::Alive => {
@@ -664,6 +675,22 @@ pub fn take_datagram(
     };
     gate.rearm(&size_key, now);
     gate.rearm(&format!("unreadable {ip}"), now);
+    // FreeDV 3 sends a Logged ADIF after each QSO Logged. The first was logged or refused by
+    // FreeDV's own rules, and its second says nothing more: read again, it would be said twice,
+    // and one refused for naming no station call would be logged under ours. One whose QSO Logged
+    // never came, or failed to be written, goes on and is logged.
+    if format == tempo_net::log_intake::Format::WsjtxAdif
+        && program.as_deref() == Some(tempo_net::freedv::FREEDV_ID)
+    {
+        let second = gate.freedv_decided.take().is_some_and(|(call, at)| {
+            now.saturating_duration_since(at) < PAIR_WINDOW
+                && matches!(records.as_slice(), [one]
+                    if field(one, "CALL").is_some_and(|c| c.eq_ignore_ascii_case(&call)))
+        });
+        if second {
+            return;
+        }
+    }
     // The program's own name for itself, or what it is when it gave none: never its address.
     let sender = Sender::of(program, ip);
     for fields in records {

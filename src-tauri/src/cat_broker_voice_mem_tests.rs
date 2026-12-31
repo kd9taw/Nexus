@@ -85,7 +85,7 @@ const OTHER_SPELLINGS: [&str; 5] = [
 type Setup = fn(&SharedEngine);
 
 /// Every state that refuses a program's `T 1`.
-fn refusing() -> [(&'static str, Setup); 16] {
+fn refusing() -> [(&'static str, Setup); 17] {
     [
         ("programs may not key", |s| {
             let mut e = engine_lock(s);
@@ -118,6 +118,15 @@ fn refusing() -> [(&'static str, Setup); 16] {
         }),
         ("split on, its frequency not known", |s| {
             engine_lock(s).observe_rig_split(true, None)
+        }),
+        ("a memory channel", |s| {
+            let mut e = engine_lock(s);
+            let mut c = e.settings().clone();
+            c.split_detect_enabled = true;
+            e.apply_settings(c);
+            e.set_tx_enabled(true);
+            assert!(e.tx_allowed(), "premise: allowed on a VFO");
+            e.observe_rig_on_memory();
         }),
         ("split outside the licence", |s| {
             let mut e = engine_lock(s);
@@ -245,6 +254,11 @@ fn a_refused_voice_memory_says_why_in_the_words_a_refused_key_does() {
             "refused a voice memory from a client: ",
         );
         assert_eq!(play, key, "{state}");
+        assert_eq!(
+            play.contains("on a memory channel") && !play.contains("license"),
+            state == "a memory channel",
+            "{state}: {play}"
+        );
         let line = format!("refused a voice memory from a client: {play}");
         assert!(
             crate::get_connection_log()

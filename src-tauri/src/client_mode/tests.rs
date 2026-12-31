@@ -924,6 +924,9 @@ const MAY_REACH: &[&str] = &[
     // WebView2's browser keys off in each window as Tauri makes it: one setting of the webview's
     // own, and nothing else.
     "crate::browser_keys::init",
+    // More handles of the app client mode builds, held against a fault in the window library: counts,
+    // and nothing else.
+    "crate::hold_window_count",
     // A JS8 sound's event and its built-in tone, made as samples for this computer's headset: it
     // reads no file and opens nothing.
     "crate::js8_sounds::Js8SoundEvent",
@@ -944,6 +947,8 @@ const MAY_REACH: &[&str] = &[
     "crate::BetaUpdateState",
     "crate::street_map::StreetMapState",
     "crate::remote_window::LanOrigin",
+    // Which of this computer's windows hold typing not saved, so the Logbook's asks before it closes.
+    "crate::ask_before_close",
     "crate::RESOURCE_DIR",
     "crate::DISPLAY_DPI",
     "crate::probe_physical_dpi",
@@ -1063,6 +1068,7 @@ fn client_mode_reaches_nothing_of_a_station() {
             "crate::BetaUpdateState::default()",
             "crate::street_map::StreetMapState::default()",
             "crate::remote_window::LanOrigin::default()",
+            "crate::ask_before_close::Unsaved::default()",
         ]
     );
     // The scan is not blind: a planted name is found.
@@ -2289,6 +2295,74 @@ fn the_status_carries_the_stations_transmit_hold() {
         json!({ "radio": { "txHold": { "ownerNotified": false } } }),
     );
     assert_eq!(hold(&client), json!({ "ownerNotified": false }));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A press refused because the station's radio is on a memory channel, or has not confirmed the VFO or
+/// split asked for, is not told as the licence's: the snapshot says so beside, the VFO ahead of the
+/// memory channel where both hold. Every other refusal is told as sent.
+#[test]
+fn a_press_refused_for_the_vfo_in_use_is_not_told_as_the_licences() {
+    let dir = scratch("on-memory");
+    let shack = FakeShack::new();
+    let client = client_in(&dir, &shack);
+    for (n, (radio, told)) in [
+        (json!({ "pttRefusal": "outsideLicence" }), "outsideLicence"),
+        (
+            json!({ "pttRefusal": "outsideLicence", "txLockedOnMemory": true }),
+            "onMemory",
+        ),
+        (
+            json!({ "pttRefusal": "txDisabled", "txLockedOnMemory": true }),
+            "txDisabled",
+        ),
+        (
+            json!({ "pttRefusal": "outsideLicence", "txVfoBUnconfirmed": true }),
+            "vfoB",
+        ),
+        (
+            json!({ "pttRefusal": "outsideLicence", "txVfoAUnconfirmed": true }),
+            "vfoA",
+        ),
+        (
+            json!({ "pttRefusal": "outsideLicence", "txSplitUnconfirmed": true }),
+            "splitBehindA",
+        ),
+        (
+            json!({
+                "pttRefusal": "outsideLicence",
+                "txSatReceiveOnly": true,
+                "txLockedOnMemory": true,
+            }),
+            "satReceiveOnly",
+        ),
+        (
+            json!({ "pttRefusal": "outsideLicence", "txSatUplinkMissing": true }),
+            "satUplink",
+        ),
+        (
+            json!({
+                "pttRefusal": "outsideLicence",
+                "txSatUplinkMissing": true,
+                "txSatUplinkRefused": true,
+            }),
+            "satUplinkRefused",
+        ),
+        (
+            json!({
+                "pttRefusal": "outsideLicence",
+                "txVfoBUnconfirmed": true,
+                "txLockedOnMemory": true,
+            }),
+            "vfoB",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        shack.feeds("snapshot/1", n as u64 + 1, json!({ "radio": radio }));
+        assert_eq!(client.status().ptt_refusal.as_deref(), Some(told));
+    }
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

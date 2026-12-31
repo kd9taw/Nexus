@@ -456,12 +456,12 @@ fn past_its_limit_the_watchdog_cuts_a_latched_rtty_over_flush_then_unkey() {
 
 // ---- the order inside a tick ----
 
-/// ⭐ IN THE TICK THAT TAKES A STOP TX, THE ONE TRANSMIT METER READ DUE GOES BEFORE THE HARD STOP:
-/// the meter block runs ahead of the engine-locked section where `take_slot_tx_abort` is read, so
-/// the order on the wire is the read, the flush, the unkey. (Characterization: a Stop TX waits
-/// behind at most one meter read, bounded by the read's deadline; see the next pin.)
+/// ⭐ IN THE TICK THAT TAKES A STOP TX, A TRANSMIT METER READ DUE IS NOT SENT AHEAD OF THE HARD STOP:
+/// the meter block runs ahead of the engine-locked section where `take_slot_tx_abort` is read, and
+/// stands down for a stop whose unkey is still to come. (A Stop TX pressed while a read is already
+/// out waits behind that one, bounded by its deadline; see the next pin.)
 #[test]
-fn in_the_stop_tx_tick_the_one_meter_read_goes_before_the_hard_stop() {
+fn in_the_stop_tx_tick_no_meter_read_goes_before_the_hard_stop() {
     let mut s = Scene::new("extra", cq);
     s.key_the_cq();
     s.run_to(s.slot + 3_000.0);
@@ -469,11 +469,7 @@ fn in_the_stop_tx_tick_the_one_meter_read_goes_before_the_hard_stop() {
     let from = s.mark();
     s.eng().halt_tx();
     s.tick();
-    assert_eq!(
-        s.cut_and_meters(from),
-        ["l SWR", "flush", "T 0"],
-        "the Stop TX tick"
-    );
+    assert_eq!(s.cut_and_meters(from), ["flush", "T 0"], "the Stop TX tick");
     assert!(s.state.tx_until_ms.is_none(), "the over survived the stop");
 }
 

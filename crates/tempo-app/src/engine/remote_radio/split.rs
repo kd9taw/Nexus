@@ -190,7 +190,8 @@ impl Engine {
         if expected_vfo_b != self.active_vfo_b_effective() {
             return Err(Reason::ContextChanged);
         }
-        if expected_vfo_b == vfo_b {
+        // A while A is shown changes nothing, but where a B press locks transmit it ends the lock.
+        if expected_vfo_b == vfo_b && (vfo_b || !self.vfo_a_ends_a_lock()) {
             return Err(Reason::InvalidAction);
         }
         self.request_vfo(vfo_b);

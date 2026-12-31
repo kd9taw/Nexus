@@ -359,6 +359,16 @@ pub enum ReceiverId {
     Sub,
 }
 
+impl ReceiverId {
+    /// The word the snapshot carries.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Main => "main",
+            Self::Sub => "sub",
+        }
+    }
+}
+
 /// The three parts of a receive chain whose per-receiver independence the vendors actually
 /// speak to. Coarser than a control list on purpose: manufacturers document the DSP block or
 /// the front end, never "does the Sub have its own ANF".

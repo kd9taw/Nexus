@@ -94,6 +94,8 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   jttyStop: 'hardware',
   pickBand: 'hardware',
   playJs8SoundHere: 'hardware',
+  alertSoundSamples: 'hardware',
+  alertSpeechSamples: 'hardware',
   pointRotator: 'hardware',
   pointRotatorAtCall: 'hardware',
   pointRotatorElevation: 'hardware',
@@ -118,6 +120,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   setFlexPanSpan: 'hardware',
   setFrequency: 'hardware',
   setIfShift: 'hardware',
+  setNotchPos: 'hardware',
   setContour: 'hardware',
   setContourFreq: 'hardware',
   setContourLevel: 'hardware',
@@ -173,7 +176,10 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   addRadio: 'outward',
   answerRemoteAutostartOffer: 'outward',
   answerSavedKey: 'outward',
+  answerUsbDevices: 'outward',
   applyConfirmationCheck: 'outward',
+  askAgainAboutUsbDevice: 'outward',
+  askOsnCard: 'outward', // one request to the Open Spotting Network for a station's report card
   applyLogFixes: 'outward',
   applyParkStates: 'outward',
   aprsArm: 'outward',
@@ -319,6 +325,11 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   problemReportSave: 'outward', // writes the report file to Downloads; the only report call that writes
   openLanStationsWindow: 'outward',
   openPanelWindow: 'outward',
+  logFolderOpenThere: 'outward', // starts Nexus with the log in the standard folder
+  logFolderPick: 'outward', // opens the computer's own folder chooser
+  logFolderStartNew: 'outward', // starts Nexus with a new log
+  logFolderTryAgain: 'outward', // starts Nexus where the log is back
+  logFolderUse: 'outward', // makes a folder the log's, and starts Nexus
   openQrzPage: 'outward',
   openQslLabels: 'outward',
   osNotify: 'outward',
@@ -419,6 +430,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   setHuntTarget: 'outward',
   setIcomLanPassword: 'outward',
   setIotaListEnabled: 'outward',
+  setJt65Sync: 'outward',
   setLaunchAtLogin: 'outward',
   setUseGraphicsCard: 'outward',
   setLicenseClass: 'outward',
@@ -426,6 +438,8 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   setLogbookColumns: 'outward',
   setLogbookFilters: 'outward',
   setLotwPassword: 'outward',
+  setEmeFtol: 'outward',
+  setEmeSubmode: 'outward',
   setMsk144Ftol: 'outward',
   setMsk144Period: 'outward',
   setPegLock: 'outward',
@@ -486,6 +500,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   uploadLotwReportByIds: 'outward',
   useSingleRadio: 'outward',
   webviewProbe: 'outward', // the window's own timings around a decode pass, to the diagnostic log
+  windowUnsaved: 'outward', // tells the shell whether the calling window holds typing not saved, so its close asks first
   winlinkAttachmentReplace: 'outward', // replaces files in the folder a mail attachment save picked, after the operator said yes
   winlinkAttachmentSave: 'outward', // saves mail attachments into a folder the operator picks; opens nothing
   winlinkCancel: 'outward', // takes a message back out of the Winlink outbox
@@ -493,6 +508,12 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   winlinkConnect: 'outward', // opens a mail session to the Winlink server over the internet; keys nothing
   winlinkDelete: 'outward', // moves mail to the Winlink Trash
   winlinkDisconnect: 'outward', // ends the Winlink mail session
+  winlinkContactRemove: 'outward', // deletes a contact from the mail address book
+  winlinkContactSave: 'outward', // adds or changes a contact in the mail address book
+  winlinkGroupRemove: 'outward', // deletes a group from the mail address book
+  winlinkGroupSave: 'outward', // adds or changes a group in the mail address book
+  winlinkDraftRemove: 'outward', // removes the kept copy of the mail message being written
+  winlinkDraftSave: 'outward', // keeps the mail message being written, in the mailbox folder
   winlinkFolderCreate: 'outward', // makes a mail folder of the operator's own
   winlinkFolderRemove: 'outward', // removes one of the operator's mail folders; its mail goes to Trash
   winlinkFolderRename: 'outward', // renames one of the operator's mail folders
@@ -512,6 +533,8 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   problemReportLastRun: 'read', // how the last run ended, from the log's tail
   problemReportRender: 'read', // renders the held report for other tick-boxes; writes nothing
   askLog: 'read',
+  newUsbDevices: 'read',
+  quietUsbDevices: 'read',
   bulkEditPreview: 'read',
   callbookCacheCount: 'read',
   callbookUpdatePreview: 'read',
@@ -581,6 +604,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   getConfirmationDiagnostics: 'read',
   getConnectionLog: 'read',
   getOsnBands: 'read',
+  getOsnCardState: 'read',
   getOsnDxcc: 'read',
   getOsnFiguresState: 'read',
   getOsnNotices: 'read',
@@ -594,6 +618,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   getCtyStatus: 'read',
   getCustomAwards: 'read',
   getDataFolder: 'read',
+  logFolderQuestion: 'read',
   getLogCopy: 'read',
   getUseGraphicsCard: 'read',
   sharedLogNotTaken: 'read',
@@ -743,6 +768,8 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   updateInstallBlock: 'read',
   uploadBacklog: 'read',
   winlinkAttachments: 'read', // a mail message's attachments, for Forward
+  winlinkContacts: 'read', // the mail address book
+  winlinkDraft: 'read', // the mail message being written
   winlinkFolder: 'read',
   winlinkFolderMessage: 'read',
   winlinkInbox: 'read',

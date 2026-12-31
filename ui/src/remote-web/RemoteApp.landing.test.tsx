@@ -10,6 +10,7 @@ import { ES } from '../i18n/es'
 import { DE } from '../i18n/de'
 import { FR } from '../i18n/fr'
 import { JA } from '../i18n/ja'
+import { COPYRIGHT, LICENSE_NAME, MAY_CONVEY, MODIFIED_WORK, NO_WARRANTY, WSJTX_NOTICE } from '../legalNotices'
 
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 function account(): AccountSession {
@@ -102,4 +103,15 @@ it('no catalog points Remote at the old Settings → Station place', () => {
       if (key.startsWith('remote.') || key.startsWith('lanWindow.')) expect(`${key}: ${String(value)}`).not.toMatch(old)
     }
   }
+})
+
+it('the footer carries the legal notices, with the way to the license, before anybody signs in', async () => {
+  client(null)
+  render(<RemoteApp />)
+  await screen.findByRole('button', { name: 'Sign in' })
+  const about = screen.getByText('About Nexus').closest('details')!
+  expect(about.closest('footer')).not.toBeNull()
+  for (const text of [COPYRIGHT, MODIFIED_WORK, WSJTX_NOTICE, NO_WARRANTY, MAY_CONVEY]) expect(about.textContent).toContain(text)
+  expect(within(about).getByRole('link', { name: LICENSE_NAME, hidden: true }).getAttribute('href')).toBe('/remote-licenses.txt')
+  expect(within(about).getByRole('link', { name: /^https:/, hidden: true }).getAttribute('href')).toMatch(/^https:\/\/github\.com\/kd9taw\/Nexus/)
 })

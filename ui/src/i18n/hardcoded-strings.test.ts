@@ -42,6 +42,8 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
 import { EN, type MessageKey } from './index'
+import { APPLY_GROUPS, SAFETY } from '../settings/howSaves'
+import { OLD_PAGES } from '../settings/oldPlaces'
 import { PANEL_FILES } from '../settings/panelSource.testkit'
 
 /**
@@ -54,6 +56,8 @@ import { PANEL_FILES } from '../settings/panelSource.testkit'
  * proven on a real shipped sentence rather than on a fixture.
  */
 const MIGRATED = [
+  'components/HeardMeMark.tsx',
+  'features/heardMe.ts',
   'components/OsnScoreChip.tsx',
   'components/OsnSettings.tsx',
   'shell/OsnStep.tsx',
@@ -99,12 +103,20 @@ const MIGRATED = [
   'components/mail/MailListBar.tsx',
   'components/mail/MailMessagePane.tsx',
   'components/mail/MailCompose.tsx',
+  'components/mail/addressBook.ts',
+  'components/mail/AddressBox.tsx',
+  'components/mail/MailContacts.tsx',
+  'components/mail/useAddressBook.ts',
   'components/mail/MailReader.tsx',
   'components/mail/MailAccountPane.tsx',
   'components/mail/MailSessionPane.tsx',
   'components/SettingsStation.tsx',
   'components/SettingsContestingTab.tsx',
   'components/SettingsRotatorAmpTab.tsx',
+  'components/SettingsHomeTab.tsx',
+  'components/SettingsPageList.tsx',
+  'components/StationLight.tsx',
+  'settings/stationHealth.ts',
   'components/SettingsAppTab.tsx',
   'components/SettingsAppearanceTab.tsx',
   'components/SettingsSpotsTab.tsx',
@@ -119,6 +131,8 @@ const MIGRATED = [
   'components/SettingsWeakSignalTab.tsx',
   'components/SettingsRemoteTab.tsx',
   'components/StationProfiles.tsx',
+  'components/AntennaFields.tsx',
+  'settings/antenna.ts',
   // Settings ▸ Logbook ▸ Automatic log copy: born migrated.
   'components/SettingsLogCopy.tsx',
   // A profile's display name, apart from the editor so a panel that names a profile does not import the editor.
@@ -157,15 +171,24 @@ const MIGRATED = [
   'features/widgets/conditions/ConditionsMapWidget.tsx',
   'components/connect/MapLayersMenu.tsx',
   'features/conditions/mapLayers.ts',
+  'features/layerNotes.ts',
   // FT's Needed on this band (features/widgets/ft/NeededBand): born migrated. The call, the grid, the entity,
   // the SNR and the need tags are data.
   'features/widgets/ft/NeededBand.tsx',
   // FT's Guided board (features/widgets/ft/guided): born migrated. Calls, grids, countries, reports and need tags
   // are data; ✓ and — are glyphs.
   'features/widgets/ft/guided/GuidedWidgets.tsx',
+  // The Moon panel (features/widgets/ft/MoonPanel): born migrated. WSJT-X's method and control names are its words
+  // in every language; the angles, the shifts and the grid are data.
+  'features/widgets/ft/MoonPanel.tsx',
   // Settings ▸ Licenses (2026-10-05) — born migrated: the header button, its dialog and the two
   // lines shown while the texts load or when a build does not carry them.
   'components/SettingsLicenses.tsx',
+  // About Nexus: the frame around the legal texts, which stay English (legalNotices.ts).
+  'components/AboutNexus.tsx',
+  'components/LegalNotices.tsx',
+  'components/AboutFoot.tsx',
+  'components/LicenseText.tsx',
   // The RTTY F-key surface (2026-09-17): the macro buttons, their editor and the set switch,
   // and the set model's caption keys. Migrated as they were written. RttyCockpit.tsx stays on
   // PARTIAL for its stop controls; nothing here stops a transmission.
@@ -183,6 +206,8 @@ const MIGRATED = [
   'components/KeyboardTxLine.tsx',
   // The date format field (#554) — born migrated: its patterns are named format tokens.
   'components/SettingsDateFormat.tsx',
+  // How far back B4 counts — born migrated: its three stored values are not words.
+  'components/SettingsB4Since.tsx',
   // The graphics card choice (#670) — born migrated: the command it names is a named constant.
   'components/SettingsGraphicsCard.tsx',
   // JTTY's cockpit (receive): every string through `t()`, its tokens held as named constants.
@@ -202,6 +227,18 @@ const MIGRATED = [
   'useLayoutOffer.ts',
   'components/SettingsClusterNodes.tsx',
   'components/SettingsSearch.tsx',
+  // The help behind the "?", the services' lines and the search in the help: born catalogued.
+  'components/SettingsHelp.tsx',
+  'components/SettingsSaving.tsx',
+  'components/ServiceLine.tsx',
+  'settings/helpSearch.ts',
+  // Where the old Settings' pages and sections went, for the search and the "Was under" lines: born catalogued.
+  'settings/oldPlaces.ts',
+  'components/SettingsWasUnder.tsx',
+  // What the operator changed: the marks, the page and its words, born catalogued.
+  'components/SettingsChanged.tsx',
+  'components/SettingsRail.tsx',
+  'settings/whatChanged.ts',
   'components/OnboardingBanner.tsx',
   'components/prop/ModelBasis.tsx',
   'components/RevealNudge.tsx',
@@ -220,6 +257,9 @@ const MIGRATED = [
   // The CAT launch Nexus refuses itself (a Hardware handshake where RTS keys the transmitter),
   // shown in the operator's language in the CAT status and Test CAT — born migrated.
   'features/catDetail.ts',
+  // Why TX is locked for the dial that is not shown.
+  'features/txOtherDial.ts',
+  'features/noPower.ts',
   // The one-window radio refusal in the operator's language (its English is the backend's, matched, never shown).
   'radioRefusal.ts',
   // PTT Method VOX keys nothing, said on a Phone PTT press (2026-12-11), born migrated.
@@ -262,6 +302,8 @@ const MIGRATED = [
   // The words for a LoTW upload that skipped contacts, which the Logbook and the Awards
   // upload buttons share — born migrated.
   'features/lotwSkips.ts',
+  // The question a LoTW upload asks about contacts that record no station call: born migrated.
+  'features/lotwNoCall.ts',
   // The words for an export that lacks recent changes the logbook database did not hold yet,
   // which the Logbook's exports and Settings' WRL export share — born migrated.
   'features/exportLacks.ts',
@@ -317,6 +359,7 @@ const MIGRATED = [
   // Report a problem: born migrated.
   'components/ReportProblemDialog.tsx',
   'useCrashReportNotice.ts',
+  'usePlugInMessage.ts',
   'components/BoardTagPicker.tsx',
   'components/BoardOffer.tsx',
   'components/CallStatsPane.tsx',
@@ -354,9 +397,13 @@ const MIGRATED = [
   'components/SettingsStreetMaps.tsx',
   'propViz.ts',
   'openingAlert.ts',
+  // An opening's name and hover on the maps, both 2-D and 3-D.
+  'features/openingWedges.ts',
   'stormAlert.ts',
   // The Kp-now words and the aurora chip's watch word (caps and ovals).
   'capsNow.ts',
+  // The station's alerts: the rotator STOP's two toasts.
+  'useStationAlerts.ts',
   // The flare heads-up toast, its copy in the catalog like the storm toast's.
   'flareAlert.ts',
   // The NOAA storm-watch heads-up toast (once per watch serial).
@@ -440,7 +487,9 @@ const MIGRATED = [
   'components/osn/OsnBandsPane.tsx',
   'components/osn/OsnDxccPane.tsx',
   'components/osn/OsnReachPane.tsx',
+  'components/osn/ReportCardView.tsx',
   'features/osnFigures.ts',
+  'features/osnCard.ts',
   'components/BestTimesCard.tsx',
   // The flare / proton overlay on a path and the outlook's "now" line (solar paths and outlook).
   'features/pathNow.ts',
@@ -491,6 +540,7 @@ const MIGRATED = [
   'components/CountryExclude.tsx',
   'components/RoamPanel.tsx',
   'alerts.ts',
+  'alertClips.ts',
   // Batch 6 (2026-08-18) — POTA/SOTA, Field Day and the Settings ▸ Contesting sections that
   // set them up. The whole review here is the units rule, and it lands on the EXCHANGE: park
   // and summit references (K-1234, W7A/MN-001), ARRL/RAC section codes and their division
@@ -648,6 +698,10 @@ const MIGRATED = [
   // The five hand-rolled plurals in MemoriesView became `{{count}}` entries; the two-count
   // reports (imported/skipped, added/refreshed, saved/already-there) are one entry per count.
   'components/MemoriesView.tsx',
+  // Its list-or-type-your-own picker, which Log QSO's Band and Mode share.
+  'components/ChoiceSelect.tsx',
+  // The question the Logbook's own window asks before it closes.
+  'features/askBeforeClose.ts',
   'components/RadioProgView.tsx',
   // Program's map (2026-10-02): born migrated; its canvas writes only data (hearham's callsigns,
   // place names, a formatted distance), never a word.
@@ -681,6 +735,9 @@ const MIGRATED = [
   // 14 mid-sentence conditionals are each ONE entry with the variable clause interpolated
   // whole, including the "swap them" sentence, whose BUTTON is supplied by the call site.
   'components/SetupWizard.tsx',
+  // The words of a detected USB device, for the wizard and Settings both.
+  'components/detectedRigs.tsx',
+  'components/QuietUsbDevices.tsx',
   // Batch 14 (2026-08-19) — the Connect board with its pane grid, the Tempo conversation,
   // and APRS. The densest CONCATENATION surface in the tree: `paneFormat.ts`'s Basic lines
   // and APRS's two health chips were sentences assembled from conditional fragments, and
@@ -771,6 +828,8 @@ const MIGRATED = [
   'components/PanelsMenu.tsx',
   'components/ThemeSwitcher.tsx',
   'features/skins.ts',
+  // The question at the start when the log's folder is gone — born migrated. Nothing transmits behind it.
+  'components/LogFolderAsk.tsx',
   // The decode highlighting list — born migrated.
   'components/SettingsHighlights.tsx',
   'components/PalettePicker.tsx',
@@ -953,6 +1012,11 @@ const MIGRATED = [
   // …and of a slot over the station ended when its audio stopped reaching the radio — migrated
   // from birth.
   'features/slotAudioLost.ts',
+  // …and of a chosen WSJT-X source whose port could not be opened — migrated from birth. The
+  // address and the system's own error pass through as data.
+  'features/companionNotOpened.ts',
+  // …and of a change the log has not taken yet — migrated from birth.
+  'features/logSave.ts',
   // …and of an FT8/FT4 over the station dropped because the radio keyed it after its period had
   // ended — migrated from birth. How late passes through as data.
   'features/slotOverDropped.ts',
@@ -1068,6 +1132,9 @@ const MIGRATED = [
   'features/widgets/radio/radioBoards.tsx',
   'components/radioScreen.tsx',
   'components/VfoBPanel.tsx',
+  // A screen in a window of its own, and what a window that shows the Logbook holds for it.
+  'features/popOutScreens.ts',
+  'features/logbookHost.ts',
 ]
 
 /**
@@ -1237,6 +1304,9 @@ const PARTIAL = [
   // tooltips until the transmit-path batch, with the stop-line sweeps re-run. Everything else it
   // draws (the group's name, the TX state, Hold Tx, a remote stop's progress) is catalogued.
   'components/CockpitTxStrip.tsx',
+  // StopTxButton.tsx (2026-12-29) — the shell row's Stop TX, moved out of ShellBars.tsx unchanged so Satellites' row
+  // and its window draw the same one. Its label and tooltip move with the transmit-path batch.
+  'components/StopTxButton.tsx',
   'shell/ShellBars.tsx',
   'components/UtcClock.tsx',
   'components/SetupHealth.tsx',
@@ -1477,7 +1547,14 @@ describe('migrated surfaces carry no hardcoded operator-visible strings', () => 
 // ── keys and catalog agree ────────────────────────────────────────────────────────────
 
 describe('every key resolves, and every entry is used', () => {
-  const used = new Set([...MIGRATED, ...PARTIAL].flatMap((rel) => findKeys(rel, read(rel))))
+  // What the Settings bar calls a change is a table by setting, read as the values it holds.
+  const savingNames = [...Object.values(APPLY_GROUPS).flatMap((g) => [g.title, ...Object.values(g.keys)]), ...Object.values(SAFETY)]
+  // So is the table of what the old Settings' pages and sections were called.
+  const oldNames = OLD_PAGES.flatMap((p) => [p.name, ...Object.values(p.sections)])
+  const used = new Set([
+    ...[...MIGRATED, ...PARTIAL].flatMap((rel) => findKeys(rel, read(rel))),
+    ...[...savingNames, ...oldNames].filter((k) => typeof k === 'string'),
+  ])
 
   it('finds keys at all — the extractor is not silently returning nothing', () => {
     expect(used.size).toBeGreaterThan(10)

@@ -8,7 +8,7 @@
 //   2. RTTY shown: its Needed board is full. Sorted by call, scrolled deep, left through a refresh and shown again:
 //      in the first frame it has the same scroll, the same row at the top and the same sort;
 //   3. RTTY left every other way, its Spots and Needed lists both scrolled: by working a Needed row with the mouse and
-//      with Enter, by working a spot, by the menu with the keyboard on a row, with a refresh away, and by switches as
+//      with Enter, by working a spot typed in by hand, by the menu with the keyboard on a row, with a refresh away, and by switches as
 //      fast as the page takes them. Both lists are where they were in the first frame back, the tab stop on its row.
 //      With new stations above them come while away, the scroll is still the one left and the tab stop on its station.
 //      So is a POTA/SOTA box on an RTTY board of the operator's own, left by its HUNT button; and, scrolled away from
@@ -35,10 +35,14 @@ export async function getNeedAlerts(): Promise<any> {
 }
 export async function getAllSpots(): Promise<any> {
   return Array.from({ length: 2000 }, (_, i) => ({ call: call(i + needTick), entity: 'Entity ' + (i % 300), zone: 5, state: null, band: '20m', freqMhz: 14.07 + (i % 100) / 10000, mode: 'Digital',
-    submode: ['RTTY','PSK','FT8','JTTY','JS8'][i % 5], spotter: 'W3LPL', corroborators: [], ageSecs: i, comment: 'cq', licensed: true, spotterLocal: true }))
+    submode: ['RTTY','PSK','FT8','JTTY','JS8',null][i % 6], spotter: 'W3LPL', corroborators: [], ageSecs: i, comment: 'cq', licensed: true, spotterLocal: true }))
 }
 export async function getOtaSpots(program: string): Promise<any> {
   return program !== 'POTA' ? [] : Array.from({ length: 300 }, (_, i) => ({ program, reference: 'US-' + (1000 + i), name: 'Park ' + i, activator: call(i), freqKhz: 14074, mode: 'FT8', spotter: null, comment: null, grid: null }))
+}
+export async function workSpot(...a: any[]): Promise<any> {
+  ;((globalThis as any).__worked ??= []).push(a)
+  return snapshot
 }
 export async function setHuntTarget(c: string, program: string, reference: string): Promise<any> {
   snapshot.hunt = { call: c, program, reference }
@@ -60,6 +64,9 @@ const SPOTS = `document.querySelector('.rtty-host .board-widget[data-widget="spo
 const PLACE = `({ needed: ${GRID}.scrollTop, spots: ${SPOTS}.scrollTop, first: ${LIST}.first, stop: ${GRID}.querySelector('.np-row[tabindex="0"]')?.getAttribute('aria-label') ?? null })`
 /** The Needed row in the middle of what is on screen. */
 const ROW = `(() => { const b = ${GRID}.getBoundingClientRect(); return [...${GRID}.querySelectorAll('.np-row:not(.np-header)')].find((r) => r.getBoundingClientRect().top > b.top + 120) })()`
+/** The first Spots row in view of that mode. RTTY's box opens on two kinds: a skimmer's RTTY, which opens RTTY (#823)
+ *  and so stays, and a spot typed in by hand ('Digital'), which goes by its frequency: here to FT. */
+const SPOT = (mode) => `[...${SPOTS}.querySelectorAll('.sp-row')].find((r) => r.getBoundingClientRect().top > ${SPOTS}.getBoundingClientRect().top + 60 && r.querySelector('.np-mode-col').textContent.trim() === '${mode}')`
 const same = (a, b) => a.scroll === b.scroll && a.first === b.first && a.sort === b.sort
 
 const reds = []
@@ -132,7 +139,7 @@ try {
   const WAYS = [
     ['a Needed row worked with the mouse', async () => press(ROW), true],
     ['a Needed row worked with Enter, a refresh away', async () => (await p.evaluate(focusRow), await enter()), true, refreshed],
-    ['a spot worked with the mouse', async () => press(`[...${SPOTS}.querySelectorAll('.sp-row')].find((r) => r.getBoundingClientRect().top > ${SPOTS}.getBoundingClientRect().top + 60)`), false],
+    ['a spot worked with the mouse', async () => press(SPOT('Digital')), false],
     ['the menu, the keyboard on a Needed row', async () => (await p.evaluate(focusRow), await go('operate')), true],
     ["the menu, the keyboard on a spot's button", async () => (await p.evaluate(`([...${SPOTS}.querySelectorAll('.sp-row button')].find((b) => b.getBoundingClientRect().top > ${SPOTS}.getBoundingClientRect().top + 60).focus({ preventScroll: true }), 1)`), await go('operate')), false],
     ['four quick switches, the keyboard on a Needed row', async () => {
@@ -140,6 +147,16 @@ try {
       for (const v of ['operate', 'rtty', 'psk', 'rtty', 'js8', 'rtty', 'operate']) await go(v)
     }, true],
   ]
+  // AN RTTY SPOT, worked on RTTY, stays there.
+  await p.evaluate(`(${SPOTS}.scrollTop = 3000, window.__worked = [], 1)`)
+  await sleep(800)
+  await press(SPOT('RTTY'))
+  await sleep(2000)
+  const stayed = await p.evaluate(up)
+  const worked = await p.evaluate('window.__worked.map((a) => a[0])')
+  console.log(`hiddenfeeds: an RTTY spot worked on RTTY: on screen ${stayed}, the station was asked for ${JSON.stringify(worked)}`)
+  if (stayed !== 'rtty') red(`an RTTY spot worked on RTTY went to ${stayed}`)
+  if (worked.length !== 1 || worked[0] !== 'rtty') red(`an RTTY spot worked on RTTY: the station was asked for ${JSON.stringify(worked)}, not once for rtty`)
   for (const [way, leave, onRow, meanwhile] of WAYS) {
     await p.evaluate(`(${GRID}.scrollTop = 20000, ${SPOTS}.scrollTop = 3000, 1)`)
     await sleep(800)

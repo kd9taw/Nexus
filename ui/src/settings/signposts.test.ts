@@ -1,13 +1,13 @@
 // A SIGNPOST MUST NAME A PLACE THAT EXISTS.
 //
 // #358: the Repeaters screen told operators to add a token in "Settings ▸ Integrations". No such
-// place existed; the token lives in Services ▸ Confirmations. Nothing went red, because
+// place existed; the token lives in Uploads and lookups ▸ Confirmations. Nothing went red, because
 // nothing checked an in-app hint against the Settings the app actually has. The registry already
 // knows every tab and section (registry.ts), so this does:
 //
 //   1. PROSE. Every English catalog string that says "Settings ▸ …" must walk to a real place: the
 //      first step a current tab or section (by its label, or a section's id), each step after a
-//      tab one of that tab's sections (or a keyword of one, e.g. "Station ▸ Grid"), anything after
+//      tab one of that tab's sections (or a keyword of one, e.g. "You ▸ Grid"), anything after
 //      a section free (the control's own name). A legacy name the registry keeps only as an alias
 //      ("Integrations", "Spot Sources") is NOT a place: an alias exists so an old link still lands
 //      somewhere, which is exactly why it must not be written into a new one.
@@ -49,9 +49,11 @@ const OTHER_PROGRAMS: Record<string, string> = {
 
 /** The "Settings ▸ a ▸ b" paths in a catalog string, each as its steps. */
 export function settingsPaths(text: string): string[][] {
-  const plain = text.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&')
+  // "(Settings ▸ Station in Nexus 1.26 and older)" names a place of that version (pageNames.test.ts holds it).
+  const plain = text.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/\([^()]*1\.26[^()]*\)/g, '')
   const out: string[][] = []
-  for (const m of plain.matchAll(/Settings((?:\s*▸\s*[^▸.;:!?,"“”\n]+)+)/g)) {
+  // A path in brackets ends at its closing bracket; a name may have brackets of its own.
+  for (const m of plain.matchAll(/Settings((?:\s*▸\s*(?:[^▸.;:!?,"“”\n()]|\([^()\n]*\)?)+)+)/g)) {
     out.push(m[1].split('▸').map((x) => x.trim()).filter(Boolean))
   }
   return out
@@ -147,25 +149,27 @@ describe('every "Settings ▸" in the English catalog names a place that exists'
   it('CONTROL: the #358 pointer and an alias-only name fail; real ones pass', () => {
     const walk = (s: string) => settingsPaths(s).map(walkSettingsPath)
     expect(walk('Add a token in Settings ▸ Integrations.')).toEqual([null])
-    expect(walk('Set a cluster in Settings ▸ Spot Sources.')).toEqual([null])
-    expect(walk('in Settings ▸ Services ▸ Integrations.')).toEqual([null])
-    expect(walk('in Settings ▸ Services ▸ Confirmations fills the gap.')).toEqual([
-      { tab: 'services', section: 'confirmations' },
+    expect(walk('Set a cluster in Settings ▸ Integrations & Feeds.')).toEqual([null])
+    expect(walk('in Settings ▸ Uploads and lookups ▸ Integrations.')).toEqual([null])
+    expect(walk('in Settings ▸ Uploads and lookups ▸ Confirmations fills the gap.')).toEqual([
+      { tab: 'uploads', section: 'confirmations' },
     ])
     // A tab the regroup removed is an alias now, not a place, so a hint still naming it fails.
     expect(walk('in Settings ▸ Logging & Connectors ▸ Confirmations fills the gap.')).toEqual([null])
     expect(walk('in Settings ▸ Config ▸ Backup & reset.')).toEqual([null])
-    expect(walk('your grid (Settings ▸ Station ▸ Grid) to know when')).toEqual([
+    expect(walk('in Settings ▸ Services ▸ Confirmations.')).toEqual([null])
+    expect(walk('in Settings ▸ Appearance ▸ Theme.')).toEqual([null])
+    expect(walk('your grid (Settings ▸ You ▸ Grid) to know when')).toEqual([
       { tab: 'station', section: 'operator-radio' },
     ])
     expect(walk('Settings ▸ Beacons (WSPR & FST4W)')).toEqual([{ tab: 'weaksignal', section: 'beacons-wspr-fst4w' }])
     // The Digital tab split into six: its name is an alias now, not a place.
     expect(walk('Choose another output in Settings ▸ Digital ▸ JS8 ▸ Sounds.')).toEqual([null])
     expect(walk('Choose another output in Settings ▸ JS8 ▸ Sounds.')).toEqual([{ tab: 'js8', section: 'js8' }])
-    expect(walk('the Standard decoder (Settings ▸ FT8 / FT4) is lighter')).toEqual([{ tab: 'ft' }])
-    expect(walk('in Settings ▸ Keyboard modes ▸ PSK')).toEqual([{ tab: 'keyboard', section: 'psk' }])
+    expect(walk('the Standard decoder (Settings ▸ FT8 and FT4) is lighter')).toEqual([{ tab: 'ft' }])
+    expect(walk('in Settings ▸ RTTY and PSK ▸ PSK')).toEqual([{ tab: 'keyboard', section: 'psk' }])
     // A tab with no namesake section still holds the step to its own sections.
-    expect(walk('in Settings ▸ Keyboard modes ▸ Sounds')).toEqual([null])
+    expect(walk('in Settings ▸ RTTY and PSK ▸ Sounds')).toEqual([null])
   })
 })
 
@@ -224,7 +228,7 @@ describe('the backend\'s own "Settings ▸" sentences name no tab the registry d
     expect(deadSteps('// (Settings ▸\n    // Digital ▸ JS8)')).toEqual(['Digital'])
     expect(deadSteps('"Your own JS8 frequency (Settings ▸ JS8)"')).toEqual([])
     // A dead name under a live tab fires too: the whole path is walked.
-    expect(deadSteps('/// Settings ▸ Services ▸ Spot Sources')).toEqual(['Spot Sources'])
+    expect(deadSteps('/// Settings ▸ Uploads and lookups ▸ Spot Sources')).toEqual(['Spot Sources'])
     expect(deadSteps('/// Settings ▸ Radio ▸ Rig & CAT ▸ CAT Broker')).toEqual([])
     expect(deadSteps('"in Settings ▸ Radio ▸ Rig & \\\n          CAT matches"')).toEqual([])
     expect(deadSteps('/// Settings ▸ Frequencies overrides')).toEqual(['Frequencies'])
@@ -259,7 +263,7 @@ describe('every Settings deep link in the app is a section id', () => {
     expect(lands.get('aprs')).toEqual({ tab: 'aprs', section: 'aprs' })
     // The rest land where they did.
     expect(lands.get('rig-advanced')).toEqual({ tab: 'radio', section: 'rig-advanced' })
-    expect(lands.get('confirmations')).toEqual({ tab: 'services', section: 'confirmations' })
+    expect(lands.get('confirmations')).toEqual({ tab: 'uploads', section: 'confirmations' })
   })
 
   it('the contest blockers open a section that exists', () => {

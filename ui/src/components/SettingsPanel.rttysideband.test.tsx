@@ -6,6 +6,8 @@
 // and that it is gone for true FSK.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, within, waitFor } from '@testing-library/react'
+import { findPageRow } from './settingsPages.testkit'
+import { saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
@@ -84,7 +86,7 @@ async function openRtty(stored: Record<string, unknown>): Promise<HTMLElement> {
     Promise.resolve({ ...defaultSettings, mycall: 'KD9TAW', mygrid: 'EN52', ...stored } as never),
   )
   renderPanel()
-  fireEvent.click(await screen.findByRole('tab', { name: 'Keyboard modes' }))
+  fireEvent.click(await findPageRow('RTTY and PSK'))
   await screen.findByText('Keying backend')
   return document.getElementById('settings-rtty') as HTMLElement
 }
@@ -98,10 +100,7 @@ function selectFor(fs: HTMLElement, label: string): HTMLSelectElement | null {
 }
 
 async function clickSave() {
-  const save = (await screen.findAllByRole('button', { name: 'Save' })).find(
-    (b) => (b as HTMLButtonElement).type === 'submit',
-  )!
-  fireEvent.click(save)
+  await saveAll()
 }
 
 describe('Settings ▸ Keyboard modes ▸ RTTY ▸ AFSK sideband', () => {
@@ -135,5 +134,41 @@ describe('Settings ▸ Keyboard modes ▸ RTTY ▸ AFSK sideband', () => {
     const fs = await openRtty({})
     expect(fs.textContent).toContain('to work a station sending upside down')
     expect(fs.textContent).not.toContain('AFSK in USB/DATA-U')
+  })
+
+  const FLEX = {
+    rigModel: 2036,
+    rigConn: 'network',
+    flexRadioIp: '192.0.2.10',
+    flexNativeCat: true,
+    pttMethod: 'cat',
+  }
+  const values = (sel: HTMLSelectElement) => Array.from(sel.options).map((o) => o.value)
+
+  it("offers the radio's own RTTY mode on Nexus's own Flex client, LSB still the default, and saves it", async () => {
+    const fs = await openRtty(FLEX)
+    const sel = selectFor(fs, 'AFSK sideband')!
+    expect(sel.value).toBe('lsb')
+    expect(values(sel)).toEqual(['lsb', 'usb', 'rtty'])
+    fireEvent.change(sel, { target: { value: 'rtty' } })
+    expect(sel.value).toBe('rtty')
+    expect(fs.textContent).toContain('the dial reads the mark')
+    await clickSave()
+    await waitFor(() =>
+      expect(api.get('setSettings')).toHaveBeenCalledWith(expect.objectContaining({ rttyAfskSideband: 'rtty' })),
+    )
+  })
+
+  it.each([
+    ['the client off', { flexNativeCat: false }],
+    ['no radio address', { flexRadioIp: '' }],
+    ['a TCI connection', { rigConn: 'tci' }],
+    ['PTT by VOX', { pttMethod: 'vox' }],
+    ['another radio', { rigModel: 3073 }],
+  ])('does not offer it with %s, and a saved one reads as LSB', async (_why, change) => {
+    const fs = await openRtty({ ...FLEX, ...change, rttyAfskSideband: 'rtty' })
+    const sel = selectFor(fs, 'AFSK sideband')!
+    expect(values(sel)).toEqual(['lsb', 'usb'])
+    expect(sel.value).toBe('lsb')
   })
 })

@@ -25,7 +25,7 @@ WSJT-X broadcasts a stream of UDP datagrams that the whole ham ecosystem listens
 sender id **`Nexus`** — or **`Nexus - r1`**, **`Nexus - r2`**, … for each radio window, the way
 WSJT-X names an instance started with `--rig-name`.
 
-**Enable it:** Settings → Services ▸ Integrations & Feeds → turn on **WSJT-X UDP API** (`wsjtx_udp`, **off by default**). The target
+**Enable it:** Settings → Other programs → turn on **WSJT-X UDP API** (`wsjtx_udp`, **off by default**). The target
 address defaults to **`127.0.0.1:2237`** (`wsjtx_udp_addr`) — WSJT-X's own default —
 so most consumers need no reconfiguration. To feed several apps on this computer, list
 one address per app, with commas: **`127.0.0.1:2237, 127.0.0.1:2238`**. Each app keeps
@@ -128,8 +128,8 @@ Only one program can own a radio's serial port at a time. Nexus's **CAT broker**
 solves the classic conflict: Nexus owns the rig, and other apps talk to the radio
 *through* Nexus by speaking the same text protocol Hamlib's `rigctld` does.
 
-- **It is on by default** (`cat_broker`, on since 1.1.0): **Settings → Radio → Transmit limits &
-  sharing → Share this radio with other programs**. It listens on `cat_broker_port`, default
+- **It is on by default** (`cat_broker`, on since 1.1.0): **Settings → Other programs → Programs that use
+  this radio (rigctld) → Share this radio with other programs**. It listens on `cat_broker_port`, default
   **`4532`** — Hamlib's NET rigctl default — on 127.0.0.1 only.
 - **Point your other app at it:** in WSJT-X, FreeDV, fldigi, VarAC, or anything
   Hamlib-based, choose the **"Hamlib NET rigctl"** radio and set its address to
@@ -165,14 +165,15 @@ you end up transmitting when you didn't mean to.
 - A broker client may key PTT **only when Nexus itself is idle**, with Enable TX on, and
   not after a band or radio change until you arm transmit again in Nexus — Nexus never
   lets an external key-down override an in-progress Nexus transmission.
-- The other way round holds too: **while a broker client holds PTT, Nexus's own FT8/FT4
+- The other way around holds too: **while a broker client holds PTT, Nexus's own FT8/FT4
   (or other timed-mode) run sends no over.** It stays armed and transmits in its first
   period after the client lets go, so one transmitter never carries two programs'
   signals. Stop TX, Esc and TX Off in Nexus drop the client's key as well, and so does
   the client disconnecting while keyed.
 - A client that asks the radio to play a **voice memory** (`\send_voice_mem`) is asking to
   transmit, so it is refused wherever its PTT would be and while it holds PTT itself, and
-  Stop TX, Esc and TX Off ask the radio to stop it.
+  Stop TX, Esc and TX Off ask the radio to stop it. If the radio has stopped answering at
+  that moment, the message may play to its end: stop it at the radio.
 - There is **no time limit** yet on a key a client holds: a program that hangs while
   keyed stays keyed until you press Stop TX or it disconnects.
 - The per-radio **direct address** Settings shows when you have more than one radio is the
@@ -249,7 +250,7 @@ Nexus connects to DX cluster nodes over Telnet and ingests RBN skimmer spots to 
 the Needed board and the "who's on the air" intelligence.
 
 - By default Nexus chooses the human cluster nodes itself (`cluster_nodes_auto`),
-  keeping two connected from eight built into the release; your own list
+  keeping two connected from nine built into the release; your own list
   (`cluster_hosts`) is used instead when you choose it. RBN CW and digital spots are
   wired automatically, so you get skimmer coverage without extra setup.
 - Cluster **split** comments ("UP 2") are parsed and can set the rig split for you
@@ -281,7 +282,7 @@ ClubLog, eQSL, and HRDLog.net).
 | N3FJP contact push | Nexus → N3FJP | `:1100` (TCP) | `n3fjp_host` / `n3fjp_port` | no |
 | HRD Logbook forwarding | Nexus → HRD | `127.0.0.1:2333` (UDP) | `hrd_logging` / `hrd_udp_addr` | no |
 | PSK Reporter | Nexus → PSKR | `report.pskreporter.info:4739` (UDP) | `pskreporter` | **yes** |
-| DX cluster / RBN | node → Nexus | two of eight built-in nodes (Telnet) | `cluster_nodes_auto` / `cluster_hosts` | **yes** |
+| DX cluster / RBN | node → Nexus | two of nine built-in nodes (Telnet) | `cluster_nodes_auto` / `cluster_hosts` | **yes** |
 
 ## Logbook format
 

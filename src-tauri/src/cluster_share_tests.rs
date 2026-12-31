@@ -20,6 +20,8 @@ struct FakeNode {
     heard: Mutex<Vec<String>>,
     sessions: Mutex<Vec<TcpStream>>,
     refuse: AtomicBool,
+    /// What it answers to `SH/DX/50`, after its command prompt.
+    past: Mutex<String>,
 }
 
 impl FakeNode {
@@ -33,6 +35,7 @@ impl FakeNode {
             heard: Mutex::default(),
             sessions: Mutex::default(),
             refuse: AtomicBool::new(false),
+            past: Mutex::default(),
         });
         let n = node.clone();
         std::thread::spawn(move || {
@@ -63,11 +66,19 @@ impl FakeNode {
         let now = self.live.fetch_add(1, Ordering::SeqCst) + 1;
         self.max_live.fetch_max(now, Ordering::SeqCst);
         lock(&self.sessions).push(stream.try_clone().unwrap());
+        let answer = lock(&self.past).clone();
+        if !answer.is_empty() {
+            let prompt = format!("{} de TEST-1 24-Dec-2026 1210Z >\r\n", call.trim());
+            let _ = stream.write_all(prompt.as_bytes());
+        }
         let mut line = String::new();
         while reader.read_line(&mut line).unwrap_or(0) > 0 {
             let l = line.trim();
             if !l.is_empty() {
                 lock(&self.heard).push(l.to_string());
+            }
+            if l == "SH/DX/50" {
+                let _ = stream.write_all(answer.as_bytes());
             }
             line.clear();
         }
@@ -106,6 +117,7 @@ struct TestHooks {
     outbox: Arc<Mutex<VecDeque<String>>>,
     own: Arc<Mutex<Vec<String>>>,
     relayed: Mutex<Vec<(Source, String)>>,
+    relayed_past: Mutex<Vec<(String, u64)>>,
     feeds_started: AtomicUsize,
 }
 
@@ -123,7 +135,8 @@ impl TestHooks {
             let share = self.me.get().unwrap().clone();
             let call = self.call.clone();
             std::thread::spawn(move || {
-                tempo_net::cluster::run(
+                let asks = Mutex::default();
+                tempo_net::cluster::run_catching_up(
                     &addr.to_string(),
                     &call,
                     |sp| {
@@ -134,6 +147,12 @@ impl TestHooks {
                     &conn,
                     &outbox,
                     |_| {},
+                    Some(tempo_net::cluster::recent::CatchUp {
+                        asks: &asks,
+                        wanted: &|| true,
+                        on_past: &mut |sp, age| share.relay_past(sp, age),
+                        on_silent: &mut || {},
+                    }),
                 );
             });
         }
@@ -163,6 +182,10 @@ impl Hooks for TestHooks {
         lock(&self.relayed).push((source, spot.dx_call.clone()));
     }
 
+    fn take_past(&self, spot: &ClusterSpot, age: Duration) {
+        lock(&self.relayed_past).push((spot.dx_call.clone(), age.as_secs()));
+    }
+
     fn next_post(&self) -> Option<String> {
         lock(&self.outbox).pop_front()
     }
@@ -190,6 +213,7 @@ impl Window {
             outbox: Arc::default(),
             own: Arc::default(),
             relayed: Mutex::default(),
+            relayed_past: Mutex::default(),
             feeds_started: AtomicUsize::new(0),
         });
         let share = Share::new(dir.to_path_buf(), hooks.clone());
@@ -298,6 +322,33 @@ fn the_follower_receives_the_holders_spots() {
         0,
         "the holder takes nothing from a relay"
     );
+    a.close();
+    b.close();
+}
+
+/// A spot the node was asked for after the login reaches the other window with its age, and never
+/// as a live one.
+#[test]
+fn the_follower_receives_what_the_node_held_with_its_age() {
+    let dir = scratch("past");
+    let n = FakeNode::start();
+    let a = Window::open(&dir, "W1AW", &[&n]);
+    let b = Window::open(&dir, "W1AW", &[&n]);
+    assert!(until(Duration::from_secs(10), || following_connected(&b)));
+    // The node drops the first session; the next one finds the other window listening.
+    *lock(&n.past) = " 14025.0  K1ABC       24-Dec-2026 1201Z  CW     <W9TST>\r\n".into();
+    for s in lock(&n.sessions).drain(..) {
+        let _ = s.shutdown(std::net::Shutdown::Both);
+    }
+    assert!(
+        until(Duration::from_secs(40), || !lock(&b.hooks.relayed_past)
+            .is_empty()),
+        "the follower takes it"
+    );
+    let (dx, age) = lock(&b.hooks.relayed_past)[0].clone();
+    assert_eq!(dx, "K1ABC");
+    assert!((540..=580).contains(&age), "nine minutes old: {age}");
+    assert_eq!(b.relayed("K1ABC"), 0, "not as a live spot");
     a.close();
     b.close();
 }
@@ -766,6 +817,21 @@ fn a_follower_without_a_reachable_relay_knocks_once_per_retry() {
     drop(held);
 }
 
+/// From here on the lock file cannot be opened: a folder is where it was. ⚠️ Put there in one step, a
+/// link to a folder renamed onto the file. Removed first and the folder made after it, a follower's
+/// retry in between made a new lock file, which nobody held, and took the lease with it.
+#[cfg(unix)]
+fn break_the_lock(dir: &Path, key: &str) {
+    let folder = dir.join("not a lock");
+    let link = dir.join("link to it");
+    std::fs::create_dir(&folder).unwrap();
+    std::os::unix::fs::symlink(&folder, &link).unwrap();
+    std::fs::rename(&link, lock_path(dir, key)).unwrap();
+    let Lease::Broken(_) = try_lease(dir, key) else {
+        panic!("premise: the lock can still be opened");
+    };
+}
+
 /// A lock error in a window that already follows never puts it on the air beside the holder.
 #[cfg(unix)]
 #[test]
@@ -789,8 +855,7 @@ fn a_follower_never_logs_in_beside_a_held_lease_on_a_lock_error() {
     let b = Window::open(&dir, "W1AW", &[&n]);
     assert_eq!(b.claim, Claim::Follow);
     // The lock file can no longer be opened (a folder where it was), while the lease stays held.
-    std::fs::remove_file(lock_path(&dir, "W1AW")).unwrap();
-    std::fs::create_dir(lock_path(&dir, "W1AW")).unwrap();
+    break_the_lock(&dir, "W1AW");
     std::thread::sleep(RETRY * 2 + Duration::from_secs(1));
     assert_eq!(n.logins.load(Ordering::SeqCst), 0, "no second login");
     assert!(b.share.following().is_some(), "it still follows");
@@ -812,8 +877,7 @@ fn a_follower_whose_lock_stays_broken_logs_in_once_the_holder_is_gone() {
     assert!(until(Duration::from_secs(10), || following_connected(&b)));
     // The lock file can no longer be opened (a folder where it was); then the holder goes, and
     // its relay file with it.
-    std::fs::remove_file(lock_path(&dir, "W1AW")).unwrap();
-    std::fs::create_dir(lock_path(&dir, "W1AW")).unwrap();
+    break_the_lock(&dir, "W1AW");
     a.close();
     assert!(!relay_path(&dir, "W1AW").exists());
     assert!(
@@ -841,8 +905,7 @@ fn a_live_holder_keeps_its_follower_through_a_lock_that_stays_broken() {
     let a = Window::open(&dir, "W1AW", &[&n]);
     let b = Window::open(&dir, "W1AW", &[&n]);
     assert!(until(Duration::from_secs(10), || following_connected(&b)));
-    std::fs::remove_file(lock_path(&dir, "W1AW")).unwrap();
-    std::fs::create_dir(lock_path(&dir, "W1AW")).unwrap();
+    break_the_lock(&dir, "W1AW");
     // End the follower's session every retry (it stops wanting the cluster for a moment), so it
     // goes back to the broken lock each time: more tries than it takes to fail open.
     for _ in 0..BROKEN_LOCK_TRIES + 2 {

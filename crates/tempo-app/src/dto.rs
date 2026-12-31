@@ -60,6 +60,11 @@ pub struct Station {
     /// second, stronger B4 scope (its `Highlight::CallBand` beside `Highlight::Call`).
     #[serde(default)]
     pub worked_band: bool,
+    /// Worked on the current band, but only before the B4 cutoff (`Settings::b4_since`), so
+    /// `worked_band` is false. What a needed confirmation asks beside it (#350): needs go by the
+    /// whole log. Off the wire while false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub worked_band_earlier: bool,
     /// Seconds since the most recent contact with this station, on any band or mode, matched
     /// on the base call — the spot row's field of the same name, for the roster's timed Hide
     /// worked. `None` when the log holds no contact with it.
@@ -1135,6 +1140,10 @@ pub struct RadioSummary {
     /// false, so every snapshot without a refusal is byte-identical.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub cat_refused: bool,
+    /// A NON-active radio whose serial port Nexus kept shut because it could not confirm that the
+    /// RTS and DTR lines would be held low. The switcher pill says so. ABSENT when false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cat_unconfirmed: bool,
     /// Live S-meter (dB rel S9) for the active radio; `None` otherwise.
     pub smeter_db: Option<i32>,
     pub transmitting: bool,
@@ -1609,6 +1618,9 @@ pub enum AudioErrorKind {
     /// owed seconds after Nexus let go. The radio may still be on the air; Nexus keeps sending the
     /// unkey until it is taken, and the line goes then.
     UnkeyUnconfirmed,
+    /// Transmit is held for a split off the radio has not been sent yet, because it reports it is
+    /// transmitting.
+    SplitOffHeld,
     /// Flex native audio was selected and none arrived, so receive went back to the sound card.
     FlexAudio,
     /// The Flex native panadapter is switched on with no radio address to start it on.
@@ -1663,6 +1675,12 @@ pub struct SlotKeyRefused {
     /// radio may well be simplex. The UI says OmniRig has not read it yet. Absent otherwise.
     #[serde(default, skip_serializing_if = "is_false")]
     pub split_unread: bool,
+    /// Set when Nexus kept the key off the air itself because the radio, moved off Nexus's mode by
+    /// hand, did not take that mode or its dial again (`why` names both, with the rig link's
+    /// answer): the PTT was never asked for, so the UI says so in its own words. Absent for every
+    /// other refusal.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub mode_failed: bool,
 }
 
 /// What a FlexRadio reports about its own tune carrier, while Nexus's Flex client tunes with it
@@ -1895,6 +1913,19 @@ pub struct SlotUnkeyFailed {
     pub why: String,
 }
 
+/// WSJT-X is the chosen signal source and its UDP address could not be opened
+/// ([`RadioStatus::companion_not_opened`]). Data only: the UI owns the words.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompanionNotOpened {
+    /// The address Nexus tried to listen on.
+    pub addr: String,
+    /// Another program had it. Which one, the system does not say.
+    pub in_use: bool,
+    /// The system's own error, never translated.
+    pub why: String,
+}
+
 /// A slot over Nexus ended part way through because its audio stopped reaching the radio
 /// ([`RadioStatus::slot_audio_lost`]).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1979,6 +2010,29 @@ pub struct ContourStatus {
     pub level_range: Option<ContourRange>,
 }
 
+/// The radio does not hold the FM repeater shown (`RadioStatus::repeater_not_taken`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RepeaterNotTaken {
+    /// It transmits on `tx_emission_mhz`, by the shift it last confirmed.
+    Holds,
+    /// …and its shift is not known, so neither is where it transmits.
+    Unknown,
+}
+
+/// The moonbounce modes' own controls, JT65's or Q65's, as the FT screen's More shows them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EmeDecode {
+    /// 0 for A, 1 for B: JT65 has A to C, Q65 A to E.
+    pub submode: u8,
+    /// WSJT-X's F Tol: how far either side of the RX marker a signal is looked for.
+    pub ftol_hz: u32,
+    /// WSJT-X's Sync threshold, -1 to 10. JT65 only, as there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sync: Option<i8>,
+}
+
 /// Current radio / slot-timing status.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1998,6 +2052,26 @@ pub struct RadioStatus {
     /// read it while `operating_mode` is "keyboard". Empty from a station older than this field.
     #[serde(default)]
     pub keyboard_mode: String,
+    /// The phone mode Nexus has the radio in: "ssb" | "fm" | "am" (`Engine::phone_log_mode`). Not the
+    /// saved `Settings::phone_mode`, which a pick in the Mode panel or an FM channel leaves as it was.
+    /// It is here so a contact logged by hand has the band, the frequency and the mode of ONE moment.
+    /// Read it while `operating_mode` is "phone". Display only: nothing commands the radio from it.
+    /// Always filled; empty from a station older than this field.
+    #[serde(default)]
+    pub phone_mode: String,
+    /// The mode something other than the section holds the radio in while `operating_mode` is not
+    /// "phone": "fm" | "ssb" | "cw" (`Engine::held_log_mode`), for a repeater tuned on the Repeaters
+    /// screen, a satellite, and APRS; a satellite's stays after its pass. A contact logged by hand
+    /// starts on it, before the section's own mode. Empty while the section's mode stands, and from a
+    /// station older than this field. Display only: nothing commands the radio from it.
+    #[serde(default)]
+    pub held_log_mode: String,
+    /// A satellite's contact was made in the section's own mode (`Engine::sat_section_mode`): its
+    /// screen was opened with the bird held. Stays after the pass. The Satellites screen's log strip
+    /// reads it, to which an empty `held_log_mode` says only that nothing is known. False from a
+    /// station older than this field. Display only.
+    #[serde(default)]
+    pub sat_section_mode: bool,
     /// The rig keyed by something that is NOT Nexus (mic PTT / straight key), read back
     /// over CAT (#57). Display-only — feeds the TX badge and the meter pane.
     #[serde(default)]
@@ -2245,6 +2319,11 @@ pub struct RadioStatus {
     /// link, and the UI draws no control.
     #[serde(default)]
     pub if_shift_range: Option<IfShiftRange>,
+    /// Where the MANUAL NOTCH sits as a POSITION, 0.0 to 1.0 across the radio's notch knob, on a
+    /// radio that reports no frequency for it (an Icom): read back, or the one just asked for.
+    /// `None` = not reported; [`Self::notch_freq_hz`] is the other radios' answer.
+    #[serde(default)]
+    pub notch_pos: Option<f32>,
     /// The radio's CONTOUR (#696). `None` = it declared none on this link, and the UI draws no
     /// control.
     #[serde(default)]
@@ -2284,6 +2363,13 @@ pub struct RadioStatus {
     /// ([`crate::engine::Engine::drop_split_press`]). ABSENT while none has been.
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub split_dropped_tick: u32,
+    /// Goes up each time a satellite picked while the radio transmitted was refused once the key went
+    /// up ([`crate::engine::Engine::hold_sat_picks`]). ABSENT while none has been.
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub sat_pick_refused_tick: u32,
+    /// …the last one, and why.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sat_pick_refused: Option<String>,
     /// RX input audio level (0.0–1.0), a decaying peak meter for the UI.
     #[serde(default)]
     pub rx_level: f32,
@@ -2310,6 +2396,10 @@ pub struct RadioStatus {
     /// transmitting on (field report 2026-08-25). `None` on an old snapshot.
     #[serde(default)]
     pub tx_emission_mhz: Option<f64>,
+    /// The radio did not take the repeater shown, or takes it only once the key is up. Skipped when
+    /// it holds it, so every other snapshot is byte for byte what it was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repeater_not_taken: Option<RepeaterNotTaken>,
     /// Upper sideband is the only phone the licence allows where this radio transmits: 60 m, for
     /// every US class (`privileges::usb_only_phone`). The Phone cockpit greys its LSB, AM and FM
     /// picks and says why. Skipped when false, so every other snapshot is byte for byte what it was.
@@ -2321,6 +2411,46 @@ pub struct RadioStatus {
     /// when false.
     #[serde(default, skip_serializing_if = "is_false")]
     pub phone_mode_refused: bool,
+    /// The licence lock is another dial than the one shown: one the radio may transmit on while
+    /// the operator listens on the other receiver (`Engine::other_dial_refused`). `tx_allowed` is
+    /// false with it, and the cockpit names that dial. Absent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tx_other_dial: Option<TxOtherDial>,
+    /// The lock is that the radio is on a memory channel, where it does not say on which frequency
+    /// it transmits (`Engine::observe_rig_on_memory`). `tx_allowed` is false with it, and the
+    /// cockpit says that and never names the licence. Skipped when false.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub tx_locked_on_memory: bool,
+    /// The lock is that B was pressed in Nexus and the radio has not said that it transmits on VFO B
+    /// (`engine/vfo_b_lock.rs`). `tx_allowed` is false with it, and the cockpit says that and never
+    /// names the licence. Skipped when false.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub tx_vfo_b_unconfirmed: bool,
+    /// …or that the radio has not confirmed VFO A, which an A press or a split asks for. The cockpit
+    /// says that, and never that B was pressed. Skipped when false.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub tx_vfo_a_unconfirmed: bool,
+    /// …or that it has not confirmed the split behind VFO A. Skipped when false.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub tx_split_unconfirmed: bool,
+    /// …or that the satellite picked only sends, so nothing is keyed while it is picked. Skipped when
+    /// false.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub tx_sat_receive_only: bool,
+    /// …or that the uplink of the satellite held is not set on the radio, so a key would go out on
+    /// another frequency. The CAT status or the satellite's line says why. Skipped when false.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub tx_sat_uplink_missing: bool,
+    /// Beside it: the radio, or Nexus for it, refused that uplink, so SPLIT on is no way out. Skipped
+    /// when false.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub tx_sat_uplink_refused: bool,
+    /// The licence lock is an XIT Nexus only remembers from before a change of radio
+    /// (`Engine::remembered_xit_refused`): with the one shown the next over would be legal, and
+    /// without it, or with another the radio may have, not. `tx_allowed` is false with it, and the
+    /// cockpit says what helps. Skipped when false.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub tx_xit_remembered: bool,
     /// The licence lock is the data MODE alone, and the rule that refuses it
     /// (`Engine::data_mode_refusal`): the same over in another mode would key. `tx_allowed` is
     /// false with it, and the cockpit names the rule and the mode instead of "this frequency is
@@ -2406,6 +2536,11 @@ pub struct RadioStatus {
     /// TX. ABSENT until it happens, so every snapshot before one is byte-identical.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slot_audio_lost: Option<SlotAudioLost>,
+    /// WSJT-X is the signal source the operator chose, its UDP address could not be opened, and
+    /// Nexus decodes by itself meanwhile. Until a source is opened or picked. ABSENT otherwise, so
+    /// every other snapshot is byte-identical.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub companion_not_opened: Option<CompanionNotOpened>,
     /// The last FT8 or FT4 over Nexus dropped because the radio keyed it only after its period had
     /// ended (a slow CAT link: Split Operation's commands and the key took the carrier past it): it
     /// unkeyed at once, sent nothing and left TX on for the next over, as WSJT-X starts no audio
@@ -2421,6 +2556,12 @@ pub struct RadioStatus {
     /// every snapshot before one is byte-identical.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ptt_refused: Option<PttRefused>,
+    /// `Some(true)`: the PTT press the operator still holds is over, because Stop TX, TX Off or
+    /// anything else that turned TX off dropped it, so the cockpit draws no ON AIR over it. It goes
+    /// when PTT is let go or pressed again. ABSENT until it happens, so every snapshot before one
+    /// is byte-identical.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ptt_dropped: Option<bool>,
     /// The last computer-microphone over (Phone, with this radio set to take the computer's
     /// microphone) that ended or never keyed for a reason the operator did not choose: no
     /// microphone set, it would not open, it went away mid-over, no audio came from it, or the
@@ -2450,6 +2591,10 @@ pub struct RadioStatus {
     /// of `rx_offset_hz`.
     #[serde(default = "default_msk144_ftol_dto")]
     pub msk144_ftol_hz: u32,
+    /// What the FT screen's More shows for JT65 and Q65. ABSENT on every other tier, and on these
+    /// two while the engine does not show them (`EME_CONTROLS_SHOWN`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub eme_decode: Option<EmeDecode>,
     /// Whether a QSO recording (audio bridge) is streaming live RX to disk. Drives the
     /// Phone cockpit's REC badge; persists across UI nav (it's loop-owned, not per-view).
     #[serde(default)]
@@ -2497,6 +2642,11 @@ pub struct RadioStatus {
     /// ABSENT otherwise, so every snapshot without it is byte-identical.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub split_waiting: Option<SplitWaiting>,
+    /// That split is the uplink of a satellite pass, which Nexus steers: a step on a digit of VFO B
+    /// and a press of Split +/- are refused (`Engine::request_operator_split`).
+    /// ABSENT otherwise, so every snapshot without it is byte-identical.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub split_uplink_steered: bool,
     /// The radio's VFO B while split is OFF, as the radio reports it (display only:
     /// [`Self::split_tx_mhz`] alone names a split TX dial).
     /// ABSENT until there is something to say, so every snapshot without it is byte-identical.
@@ -2734,6 +2884,26 @@ pub struct RadioStatus {
     /// rest of that over's period (`Engine::set_tune_for`). Absent when false.
     #[serde(default, skip_serializing_if = "is_false")]
     pub tune_over_refused: bool,
+    /// The Tune power, in percent, a Tune left the radio on because its own power was not known and
+    /// so could not be given back (`Engine::left_at_the_tune_power`): shown beside Tune until a power
+    /// is set. Absent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tune_left_at_pct: Option<u8>,
+    /// The Tune now on, or one of the last seconds, went out at the power set on the radio though a
+    /// Tune power is set: Nexus cannot set this radio's (`Engine::tuned_at_the_radios_own_power`).
+    /// Shown beside Tune. Absent when false.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub tune_power_not_settable: bool,
+    /// The radio is keyed for an over of Nexus's own and reports no power going out: the radio
+    /// loop's "keyed but no RF" watch said so for the over on the air now. It goes with the first
+    /// power read, and with the over (`Engine::observe_no_power_out`). Absent when false.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub no_power_out: bool,
+    /// While `no_power_out`: the item of the radio's own menu that decides whether it takes this
+    /// over's audio from the USB cable ("DATA MOD"), as Icom's manual names it. Only for the
+    /// Icoms, the connection and the mode where that is known; absent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub no_power_menu: Option<String>,
     /// While the radio reports a tuner and the licence refuses the radio's own ATU carrier at the
     /// transmit dial (this MHz) though it allows the section's emission (`Engine::atu_tune_gate`):
     /// an ATU press keys nothing, and the note beside the ATU says why. Absent otherwise.
@@ -2770,6 +2940,17 @@ pub struct RadioStatus {
     /// scale and cannot define it.
     #[serde(default)]
     pub rated_watts: u32,
+}
+
+/// The dial that is the whole reason the licence lock is on ([`RadioStatus::tx_other_dial`]).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TxOtherDial {
+    /// Whose dial it is: `"main"` or `"sub"`.
+    pub receiver: String,
+    /// The frequency refused, MHz: the dial, or where a shift puts it. `None` = the radio has not
+    /// said what the dial is.
+    pub mhz: Option<f64>,
 }
 
 /// Why the licence refuses a data over for its MODE alone ([`RadioStatus::data_mode_refusal`]).
@@ -4257,6 +4438,13 @@ pub struct ClubHostingDto {
     /// The words that came with the failure: the engine's sentence or the system's.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub detail: String,
+    /// Why this laptop's disk does not take the club's contacts now, in the system's words
+    /// (`club_journal::DiskSays`); `None` while it does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unsaved: Option<String>,
+    /// …and it has taken them again within the last minute.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub saved_again: bool,
 }
 
 /// One entry of [`ClubHostingDto::addrs`].
@@ -4959,7 +5147,7 @@ pub struct UploadReportDto {
     pub dispatched: usize,
     /// Outcome tag (lowercase): "pending" (signed+sent) | "duplicate" (all already
     /// on file) | "rejected" | "authfail" | "retry" (network — try again) | "none"
-    /// (nothing to upload).
+    /// (nothing to upload) | "askCall" (nothing sent: `no_call` needs the operator's answer).
     pub outcome: String,
     /// Sanitized TQSL message on a non-success outcome.
     pub detail: Option<String>,
@@ -5003,6 +5191,42 @@ pub struct UploadReportDto {
     /// elsewhere.
     #[serde(default)]
     pub unconfirmed_after_error: usize,
+    /// With the outcome "askCall": the contacts that record no call of their own, and what they
+    /// would be signed as. LoTW only.
+    #[serde(default)]
+    pub no_call: Option<LotwNoCall>,
+    /// Contacts left out of the batch because they record no call of their own and the operator
+    /// did not say to send them: still marked not uploaded. LoTW only; 0 elsewhere.
+    #[serde(default)]
+    pub left_no_call: usize,
+}
+
+/// The contacts of a LoTW upload signed from the ADIF that do not say which call they were made
+/// under (no STATION_CALLSIGN, whatever their OPERATOR says), and the station's own call and grid
+/// they would be signed with. The operator is asked before any of them is sent.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LotwNoCall {
+    pub count: usize,
+    /// How many of them name an OPERATOR other than `call`.
+    pub operators: usize,
+    /// The station's call now, from Settings.
+    pub call: String,
+    /// The station's grid now, where one of them records no grid either; else empty.
+    pub grid: String,
+    /// Which contacts they are, by record id: a yes is for these and no others.
+    pub ids: Vec<String>,
+}
+
+/// The operator's answer to [`LotwNoCall`], with the question as it was shown: a yes holds for
+/// that call, that grid and those contacts.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LotwNoCallAnswer {
+    /// Send them as `call`; else leave them out and send the rest.
+    pub send: bool,
+    #[serde(flatten)]
+    pub asked: LotwNoCall,
 }
 
 /// Result of importing an external ADIF logbook (deduped merge).
@@ -5737,6 +5961,10 @@ pub struct DecodeLoad {
     /// A period was dropped in the last ten minutes.
     #[serde(default)]
     pub dropped_recently: bool,
+    /// FT2 on Decode depth Deep keeps running past the end of its period on this computer
+    /// ([`crate::decode_load`], "FT2 on Deep"): the note on the FT screen, while it does.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub deep_late: bool,
 }
 
 /// One "My station" profile as the top bar offers it.
@@ -5789,7 +6017,7 @@ pub struct AppSnapshot {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ft8_step_down: Option<Ft8StepDown>,
     /// What the current FT tier's full decode pass costs this computer, for the readout in
-    /// Settings ▸ FT8 / FT4 ▸ Decoder. Absent until a pass of this mode has been measured.
+    /// Settings ▸ FT8 and FT4 ▸ Decoder. Absent until a pass of this mode has been measured.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub decode_load: Option<DecodeLoad>,
     /// Mirror of `Settings::b4_match_mode` so display surfaces (the recall Dupe badge) apply
@@ -5797,6 +6025,11 @@ pub struct AppSnapshot {
     /// one setting must never disagree about what "worked before" means.
     #[serde(default)]
     pub b4_match_mode: bool,
+    /// Where the B4 marks start counting, unix seconds ([`crate::engine::Engine::b4_since`]), for a
+    /// view that asks the log its own worked-before question (the band map window). Absent while
+    /// they count all time.
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    pub b4_since: u64,
     /// Mirror of `Settings::new_mode_by_class`, so the callsign cards' "New mode-slot" counts a
     /// mode as the needs model does. Absent while each mode counts on its own, as it ships.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -5821,6 +6054,11 @@ pub struct AppSnapshot {
     pub club_link: Option<ClubLinkDto>,
     /// Signals decoded in the most recent RX slot (live decode feed).
     pub recent_decodes: Vec<DecodeRow>,
+    /// What the earlier passes over the period of `recent_decodes` found, which its latest pass
+    /// left out of that list because it was shown already: with `recent_decodes`, every station of
+    /// the period, for the calls over the waterfall. Display only; nothing here is a new decode.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub earlier_decodes: Vec<DecodeRow>,
     /// The period a band or mode change caught while it was being decoded, which WSJT-X shows
     /// and so does this: display only, under the band, dial and mode it was heard on. Absent
     /// unless there is one, until the next period of the new band or mode decodes.
@@ -5955,6 +6193,12 @@ pub struct AppSnapshot {
     /// every change is in the database or on its way there. The screen says so while it lasts.
     #[serde(default)]
     pub log_save_trouble: Option<LogSaveTrouble>,
+    /// Contacts kept on this computer for a log that is not the one open: they go into that log
+    /// once it is, and into no other. Empty when there are none, and then not sent at all. The
+    /// screen says so for as long as they wait. Folders on this computer: the Remote never
+    /// receives this field.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub log_waits: Vec<LogWaits>,
     /// Files this run could not read and KEPT rather than save over — see
     /// [`tempo_core::keep_aside`]. Empty on a healthy launch, and then not sent at all, so a
     /// healthy snapshot is the one it always was. The screen says each one once. Paths on this
@@ -6004,6 +6248,11 @@ pub struct AppSnapshot {
     /// the Remote never receives this field.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contest_tx_now: Option<String>,
+    /// The text of the slot over on the air ([`crate::engine::Engine::tx_on_air`]), while it is:
+    /// what the Operate strip's TX line shows until the over ends, ahead of the over queued next.
+    /// `None`, and then not sent at all, everywhere else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tx_on_air: Option<String>,
     /// FreeDV's own app beside Nexus ([`crate::freedv`]): its two listeners, the last contact it
     /// logged and the calls it heard. `None`, and then not sent at all, while neither listener is
     /// wanted, so every other snapshot is the one it always was. For the screens on this
@@ -6068,6 +6317,10 @@ pub struct LogStoreProblem {
     pub network_folder: bool,
     /// Why, as the diagnostic log records it.
     pub reason: String,
+    /// `log.adi` cannot be kept in its place either (no folder, no right to write): what is
+    /// logged this session is in memory only.
+    #[serde(default)]
+    pub not_kept: bool,
 }
 
 /// A file Nexus could not read, and kept — see [`AppSnapshot::kept_files`]. Tokens and a path
@@ -6107,6 +6360,19 @@ pub struct LogSaveTrouble {
     pub held: u32,
     /// The latest refusal, as the diagnostic log records it.
     pub reason: String,
+    /// Set while the log is kept in `log.adi` alone and its folder cannot be reached or has another
+    /// log in it: what was logged since is on this computer's disk.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub away: Option<LogWaits>,
+}
+
+/// Contacts kept on this computer until the log they are for can take them.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LogWaits {
+    /// The log's folder.
+    pub folder: String,
+    pub contacts: u32,
 }
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -6289,6 +6555,7 @@ mod tests {
             presence: Presence::Active,
             worked: false,
             worked_band: false,
+            worked_band_earlier: false,
             worked_ago_secs: None,
             worked_today_utc: false,
             country: None,

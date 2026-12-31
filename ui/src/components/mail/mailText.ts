@@ -212,6 +212,29 @@ export function durationText(bytes: number, perSec: number): string {
     : t('mail.attach.minutes', { count: Math.ceil(secs / 60) })
 }
 
+/** The sentence for a refusal from the address book: `contacts.rs`' CONTACT_ERROR_TOKENS.
+ *  MailContacts.test.tsx holds the cases to that list. Anything else is the disk's own words. */
+export function contactErrorText(why: string): string {
+  switch (why) {
+    case 'contactNameEmpty':
+      return t('mail.error.contactNameEmpty')
+    case 'contactNameComma':
+      return t('mail.error.contactNameComma')
+    case 'contactNameTaken':
+      return t('mail.error.contactNameTaken')
+    case 'contactAddress':
+      return t('mail.error.contactAddress')
+    case 'groupEmpty':
+      return t('mail.error.groupEmpty')
+    case 'groupInGroup':
+      return t('mail.error.groupInGroup')
+    case 'noSuchContact':
+      return t('mail.error.noSuchContact')
+    default:
+      return t('mail.action.failed', { why })
+  }
+}
+
 /** A comma-separated box as the list the command takes. */
 export function addresses(text: string): string[] {
   return text

@@ -7,7 +7,8 @@
 // control on every tab to a name. (JS8's compose-box sample is a drawn preview inside aria-hidden,
 // no control at all, and is not counted.)
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { render, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { findPageRow } from './settingsPages.testkit'
 import { computeAccessibleName } from 'dom-accessibility-api'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
@@ -87,7 +88,7 @@ async function openTab(name: string, fieldset: string) {
       features={features}
     />,
   )
-  fireEvent.click(await screen.findByRole('tab', { name }))
+  fireEvent.click(await findPageRow(name))
   await waitFor(() => expect(document.getElementById(fieldset)).not.toBeNull())
 }
 

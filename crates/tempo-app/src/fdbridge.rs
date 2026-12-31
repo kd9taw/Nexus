@@ -16,8 +16,13 @@
 //! ([`crate::fdevent::sha256_hex`]) and hands the engine only the hash, so the engine and the
 //! club log hold no position's key but this station's own.
 
+use crate::club_journal;
 use crate::engine::{engine_lock, Engine};
-use std::sync::{Arc, Mutex};
+use crate::fdevent::{ClubLog, HostFailure};
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{channel, RecvTimeoutError};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 use tempo_net::fdsync::{
     ClockSample, ClubBackend, ClubListView, ClubRows, ClubState, JoinAccept, PosReport,
     PositionKey, PositionSync, Unreachable, WireQso,
@@ -30,23 +35,137 @@ fn now_unix() -> u64 {
         .unwrap_or(0)
 }
 
+/// How often a start that waits for the disk looks whether it is still wanted.
+const STILL_WANTED: Duration = Duration::from_millis(250);
+
+/// The journals being read for a start, one reader each.
+static READING: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+/// The one reader of the journal at this path, until dropped.
+struct Reading(PathBuf);
+
+impl Reading {
+    fn begin(path: &Path) -> std::io::Result<Reading> {
+        let mut all = READING.lock().unwrap_or_else(PoisonError::into_inner);
+        if all.iter().any(|p| p == path) {
+            return Err(std::io::Error::other(format!(
+                "the club's journal is still being read ({})",
+                club_journal::NO_ANSWER
+            )));
+        }
+        all.push(path.to_path_buf());
+        Ok(Reading(path.to_path_buf()))
+    }
+}
+
+impl Drop for Reading {
+    fn drop(&mut self) {
+        let mut all = READING.lock().unwrap_or_else(PoisonError::into_inner);
+        all.retain(|p| *p != self.0);
+    }
+}
+
+/// Start hosting the club whose journal is at `path`: `Ok(true)` once it is hosted.
+///
+/// ⛔ **The Engine lock is never held for the disk.** It is taken to build the club
+/// ([`Engine::fd_host_open`]) and again to host it ([`Engine::fd_host_opened`]); between the two the
+/// journal is read on a thread of its own, however long the disk takes. No contact can be missed
+/// meanwhile: until the club is hosted the engine takes none from a laptop, and every laptop, this
+/// one too, sends what the club's answer to its JOIN says is not in.
+///
+/// The wait ends with `Ok(false)` when Settings no longer ask for this start. Its reader may then
+/// still hang; what it reads is thrown away, and until it ends a new start on that journal is
+/// refused, so a file never has two. `Err` = not hosted, and why; the caller tries again.
+pub fn start_hosting(engine: &Mutex<Engine>, path: PathBuf) -> std::io::Result<bool> {
+    let reading = Reading::begin(&path)?;
+    let (start, club) = engine_lock(engine).fd_host_open()?;
+    let (tx, rx) = channel();
+    let reader = std::thread::Builder::new()
+        .name("nexus-club-read".into())
+        .spawn(move || {
+            let read = read_club(club, &path);
+            drop(reading);
+            let _ = tx.send(read);
+        });
+    if let Err(e) = reader {
+        return engine_lock(engine).fd_host_opened(start, Err(e));
+    }
+    let began = Instant::now();
+    let mut told = false;
+    let read = loop {
+        match rx.recv_timeout(STILL_WANTED) {
+            Ok(read) => break read,
+            Err(RecvTimeoutError::Disconnected) => {
+                break Err(std::io::Error::other(
+                    "the club's journal could not be read",
+                ));
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+        }
+        let mut e = engine_lock(engine);
+        if !e.fd_host_wanted(start) {
+            if told {
+                e.fd_host_result(None);
+            }
+            return Ok(false);
+        }
+        if !told && began.elapsed() >= club_journal::ANSWER_WITHIN {
+            told = true;
+            e.fd_host_result(Some(HostFailure::Start(format!(
+                "the club's journal is still being read ({})",
+                club_journal::NO_ANSWER
+            ))));
+        }
+    };
+    engine_lock(engine).fd_host_opened(start, read)
+}
+
+/// `club` with its journal read back, once the last club this Nexus hosted has written its last
+/// lines there: a line still on its way would be missing from this one.
+fn read_club(mut club: ClubLog, path: &Path) -> std::io::Result<ClubLog> {
+    club_journal::settle(Some(path), club_journal::ANSWER_WITHIN).map_err(|why| {
+        std::io::Error::other(format!(
+            "the club's last contacts are not saved to the disk yet ({why})"
+        ))
+    })?;
+    club.attach_journal(path)?;
+    Ok(club)
+}
+
+/// How the sentence starts that a laptop is sent when the host's disk has not taken its contacts. Its
+/// screen knows the sentence by these words and says it in its own language (`hostWords` in
+/// `ui/src/features/clubLink.ts`), so they change in both places or in none.
+const NOT_SAVED: &str = "the club's host has not saved this laptop's contacts to its disk yet";
+
 /// The host role: `fdsync::serve_until`'s backend over the shared engine.
 pub struct EngineClubBackend(pub Arc<Mutex<Engine>>);
 
 impl EngineClubBackend {
-    /// Run `f` on the engine, then — with the lock released — fsync the club journal it may
-    /// have appended to, so what a laptop is answered (an ack, a welcome) is on the host's
-    /// disk first ([`crate::fdevent::ClubJournal::sync`]).
-    fn journaled<T>(&self, f: impl FnOnce(&mut Engine) -> T) -> T {
+    /// Run `f` on the engine, then — with the lock released — wait until the club journal has what
+    /// it added on the host's disk ([`crate::club_journal::ClubJournal::sync`]), so what a laptop is
+    /// answered (an ack, a welcome) is there first. The second answer is the sentence for the
+    /// laptop when it is not: what `f` did stands, and the laptop is told nothing of it is saved.
+    fn journaled<T>(&self, f: impl FnOnce(&mut Engine) -> T) -> (T, Result<(), String>) {
         let (out, journal) = {
             let mut e = engine_lock(&self.0);
             let out = f(&mut e);
             (out, e.fd_club_journal())
         };
-        if let Some(j) = journal {
-            j.sync();
-        }
-        out
+        let saved = journal.map_or(Ok(()), |j| j.sync());
+        let saved = saved.map_err(|why| {
+            format!(
+                "{NOT_SAVED} ({why}). They stay in this laptop's own log, and Nexus sends them \
+                 again by itself"
+            )
+        });
+        (out, saved)
+    }
+
+    /// [`Self::journaled`], answered only when it is saved.
+    fn answered<T>(&self, f: impl FnOnce(&mut Engine) -> Result<T, String>) -> Result<T, String> {
+        let (out, saved) = self.journaled(f);
+        let out = out?;
+        saved.map(|()| out)
     }
 }
 
@@ -69,11 +188,20 @@ impl ClubBackend for EngineClubBackend {
         } else {
             String::new()
         };
-        self.journaled(|e| e.fd_club_join(v, pos, name, call, contest, role, &key_hash))
+        // The welcome carries an ack, so it waits for the disk too. Turned away for that, the laptop
+        // is not on: its next try must not meet a link of its own.
+        let (joined, saved) =
+            self.journaled(|e| e.fd_club_join(v, pos, name, call, contest, role, &key_hash));
+        let joined = joined?;
+        if let Err(why) = saved {
+            self.disconnect(pos, joined.link);
+            return Err(why);
+        }
+        Ok(joined)
     }
 
     fn merge(&self, hold: u64, row: &WireQso) -> Result<u64, String> {
-        self.journaled(|e| e.fd_club_merge(hold, row))
+        self.answered(|e| e.fd_club_merge(hold, row))
     }
 
     fn held(&self, pos: &str, hold: u64) -> Result<(), String> {
@@ -100,11 +228,11 @@ impl ClubBackend for EngineClubBackend {
     }
 
     fn retract(&self, hold: u64, pos: &str, seq: u64) -> Result<(), String> {
-        self.journaled(|e| e.fd_club_retract(hold, pos, seq))
+        self.answered(|e| e.fd_club_retract(hold, pos, seq))
     }
 
     fn restore(&self, hold: u64, pos: &str, seq: u64) -> Result<(), String> {
-        self.journaled(|e| e.fd_club_restore(hold, pos, seq))
+        self.answered(|e| e.fd_club_restore(hold, pos, seq))
     }
 
     fn retracted(&self, pos: &str) -> Vec<u64> {

@@ -168,7 +168,7 @@ import {
 } from '../spectrum/rfSpan'
 import { scopeIsSlow } from '../spectrum/sweepRate'
 import { ScopeViewChips } from './ScopeViewChips'
-import { useEffectiveHeightAtLeast } from '../useViewport'
+import { useEffectiveHeightAtLeast, useViewportClass } from '../useViewport'
 import { useRegionCols } from '../useRegionCols'
 import { usePinnedScroll } from '../usePinnedScroll'
 import { coerceCwAudioSpan, cwAudioView, cwPitchView, cwScopeSideSign, CW_AUDIO_SPANS, isRfScopeSource, TRACE_HOLD_MS, NO_NATIVE_SCOPE_REASON, WF_F_MAX, WF_F_MIN, WF_STD_HI, type CwAudioSpan } from '../waterfall'
@@ -179,6 +179,7 @@ import { drivesAnotherStation } from '../features/durableStore'
 import { T } from '../i18n/T'
 import type { MessageKey } from '../i18n'
 import { useNeededBoard, useSpotsFeed } from '../features/selfFed/feeds'
+import { txOtherDialWords } from '../features/txOtherDial'
 
 /** This cockpit's INVARIANT vocabulary — the words that are the mode's own technical tokens
  *  rather than prose, gathered here so the i18n guard reads them as the deliberate constants
@@ -643,6 +644,7 @@ export function CwCockpit({
   // The compact chrome (features/compactChrome): md and up, the meters stand in the TX strip, and the
   // header's occasional controls fold behind ⋯ at md and lg.
   const chrome = useCompactChrome()
+  const laptopWide = useViewportClass() === 'md'
   // The frame's Contact pane: where the log form draws its station card (LogEntry `recallHost`).
   const [contactHost, setContactHost] = useState<HTMLDivElement | null>(null)
   const [pickedArrangement, setArrangement] = useRadioArrangement('cw')
@@ -808,6 +810,8 @@ export function CwCockpit({
   const [rfTools, setRfTools] = useState<HTMLDivElement | null>(null)
   // Where a compact scope's own toolbar goes (its ⚙ sheet), and a compact Spots pane's head (its frame's title line).
   const [scopeTools, setScopeTools] = useState<HTMLDivElement | null>(null)
+  // …and where it is drawn in the one-row head (`scopeOneRow`).
+  const [headTools, setHeadTools] = useState<HTMLDivElement | null>(null)
   const [spotsHead, setSpotsHead] = useState<HTMLDivElement | null>(null)
   // ON A SHORT WINDOW THE HALVES STAND SIDE BY SIDE. Two scopes one above the other in a strip capped
   // at 45 % of the window leave each a sliver of picture under its head (1366×768 at 175 %: the
@@ -1073,6 +1077,7 @@ export function CwCockpit({
   // The operator's own paddle took over from Nexus's CW (Nexus's Flex client): the rest of the
   // message was dropped. Information, not a failure: it reads as a notice until the next send.
   const [paddleTookOver, setPaddleTookOver] = useState(false)
+  const [leftOut, setLeftOut] = useState('')
   // --- CW copilot: decoded-call chips only (Expert). The Guided/Expert selector + its bar were
   //     removed to reclaim vertical space for the decode transcript (operator ask). ---
   const [cand, setCand] = useState<{ call: string; best: boolean }[]>([])
@@ -1214,6 +1219,7 @@ export function CwCockpit({
             setSent(d.sent)
             setKeyerError(d.keyerError)
             setPaddleTookOver(d.paddleTookOver === true)
+            setLeftOut(d.leftOut ?? '')
             setUnassisted(d.unassisted === true)
             setCand(d.candidates)
             setGuide({
@@ -1352,16 +1358,26 @@ export function CwCockpit({
     setSpent([callsignChars(draft), guess ?? ''].filter(Boolean))
     setCallNow('')
   }
+  // The call the engine last took from this cockpit; null while a pick is out, or after one that failed.
+  const handedOver = useRef<string | null>('')
+  const pickPeer = async (call: string) => {
+    handedOver.current = null
+    const s = await selectPeer(call || null)
+    handedOver.current = call
+    if (s) onSnap?.(s)
+  }
+  // Rejects when the engine did not take the call: a send then does not go out. Nothing is asked, and
+  // nothing waits, while the engine is known to hold this call: taken from here, and in its own report.
   const commitHisCall = async (raw?: string) => {
     hisCallEditing.current = false
     const call = callsignChars(raw ?? hisCallRef.current.draft)
     // A guess sent is the call from then on; an empty field stays the decoder's.
     if (call) guessing.current = false
     setHisCallDraft(call)
-    if (call === (hisCallRef.current.worked ?? '')) return
-    const s = await selectPeer(call || null).catch(() => null)
-    if (s) onSnap?.(s)
+    if (call !== handedOver.current || call !== (hisCallRef.current.worked ?? '')) await pickPeer(call)
   }
+  // Esc, Stop TX and TX Off, counted: a send still waiting for its pick when one is pressed never goes.
+  const stopsPressed = useRef(0)
   // Sidetone pitch — local for instant marker response; persisted via set_cw_keyer.
   const [pitch, setPitch] = useState(pitchHz)
   useEffect(() => setPitch(pitchHz), [pitchHz])
@@ -1428,6 +1444,10 @@ export function CwCockpit({
         ))}
       </div>
     ) : null
+  // ONE ROW OVER THE PICTURE on a laptop-wide window (md, under 1600 px): the scope's own toolbar, with the span
+  // controls at its start, stands in the title row, and its set-once controls behind its ⚙ (PhoneScope `oneRow`);
+  // HiDef, the zero beat and the S reading stay in the row. Not in Both, whose halves carry toolbars of their own.
+  const scopeOneRow = framed && laptopWide && !stacked && !scopeCompact
   // An Icom whose own wide scope is one setting away (`icomScopeCure`): the audio view is all an
   // operator on Hamlib ever sees, with nothing saying the radio's panadapter can be drawn here.
   const scopeCure = !nativeRf && cwSettings ? icomScopeCure(cwSettings) : null
@@ -1437,15 +1457,20 @@ export function CwCockpit({
     ) : (
       <strong />
     )
+  const cureWords = scopeCure
+    ? scopeCure === 'native-off'
+      ? t('cw.scope.nativeHint.civOff.plain')
+      : t('cw.scope.nativeHint.baud.plain')
+    : undefined
   const scopeToolbar = (
     <>
       {audioSpanChips}
       {filterLimits && !stacked && (
-        <span className="ph-scope-sub ph-scope-note" role="status">
+        <span className="ph-scope-sub ph-scope-note" role="status" title={t('cw.scope.filterLimit', { hz: filterHz })}>
           {t('cw.scope.filterLimit', { hz: filterHz })}
         </span>
       )}
-      {scopeCure && (
+      {scopeCure && !scopeOneRow && (
         <span className="ph-scope-sub">
           {scopeCure === 'native-off' ? (
             <T k="cw.scope.nativeHint.civOff" tags={{ link: settingsLink('rig-advanced') }} />
@@ -1453,6 +1478,19 @@ export function CwCockpit({
             <T k="cw.scope.nativeHint.baud" tags={{ link: settingsLink('rig-control') }} />
           )}
         </span>
+      )}
+      {/* In the one-row head the sentence has no room and its link would be cut off with it: the link alone, whose
+          tooltip and name are the sentence. */}
+      {scopeCure && scopeOneRow && onOpenSettings && (
+        <button
+          type="button"
+          className="settings-linkbtn"
+          title={cureWords}
+          aria-label={cureWords}
+          onClick={() => onOpenSettings(scopeCure === 'native-off' ? 'rig-advanced' : 'rig-control')}
+        >
+          {t('cw.scope.nativeHint.short')}
+        </button>
       )}
     </>
   )
@@ -1491,12 +1529,12 @@ export function CwCockpit({
         </button>
       ))}
       {bandFit && onlyPart(scopeFeed, bandFit) && (
-        <span className="ph-scope-sub" role="status">
+        <span className="ph-scope-sub" role="status" title={t('cw.rfZoom.band.partial')}>
           {t('cw.rfZoom.band.partial')}
         </span>
       )}
       {slowScope && (
-        <span className="ph-scope-sub" role="status">
+        <span className="ph-scope-sub" role="status" title={t('scope.slow.hint')}>
           {t('scope.slow.hint')}
         </span>
       )}
@@ -1562,11 +1600,14 @@ export function CwCockpit({
       cockpit: 'cw',
       txEnabled: snapRef.current.radio.txEnabled,
       txAllowed: snapRef.current.radio.txAllowed,
+      lockWords: txOtherDialWords(snapRef.current.radio),
       clockRepair: snapRef.current.radio.clockRepairTxHeld === true,
     }),
     send: async ({ role, text, call }: EsmMessage) => {
-      await commitHisCall(call)
+      const stops = stopsPressed.current
       try {
+        await commitHisCall(call)
+        if (stops !== stopsPressed.current) return t('client.refused.stopped')
         if (speedMatchRef.current.on && role !== 'cq') await sendCwArmed(text, true)
         else await sendCwArmed(text)
         return null
@@ -1582,29 +1623,31 @@ export function CwCockpit({
   // `line`, not `t` — the catalog lookup is `t()` in every migrated file, so a parameter by
   // that name would shadow it here and nowhere else.
   //
-  // It answers false when the line was refused here, and otherwise whether the `send_cw` call
-  // succeeded, for the macro editor's Send once, which keeps the operator's draft open when the send
-  // was refused here or the call failed. `send_cw` answers Ok for a message the engine then drops
-  // (a clock repair holding TX, a keyer that will not take it), so that one closes the editor.
+  // It answers false when the line was refused here, and otherwise whether the station took it, for
+  // the send field and the macro editor's Send once, which keep the operator's text when it did not:
+  // the call failed, or the engine refused the message (`taken` false: a clock repair holding TX, a
+  // keyer that will not take it). An older station does not say, and counts as having taken it.
   const send = (line: string, key: string | null = null): false | Promise<boolean> => {
     if (!line.trim()) return false
     // The engine blocks keying outside privileges anyway; surface why up front.
     if (!snapRef.current.radio.txAllowed) {
-      pushToast(snapRef.current.radio.txRefusal ?? t('cw.send.txLocked'), 'info', 3500)
+      const radio = snapRef.current.radio
+      pushToast(radio.txRefusal ?? txOtherDialWords(radio) ?? t('cw.send.txLocked'), 'info', 3500)
       return false
     }
     // The turn cue's "send it again" names the key last sent (none after typed text).
     lastKeyRef.current = key
-    // #286: an edited His Call, or the decoder's guess in it, lands BEFORE the send that may
-    // expand `!` to it.
-    const committing = hisCallEditing.current || guessing.current ? commitHisCall() : null
+    // #286: the call in His Call lands BEFORE the send that may expand `!` to it, however it came there.
+    const stops = stopsPressed.current
+    const committing = commitHisCall()
     // Through the ref: the keyboard handler is bound once and calls the first render's `send`.
     const answer =
       speedMatchRef.current.on && cwSendsAnswer(speedMatchRef.current.roles, key, line)
     return withErrorToast(async () => {
-      if (committing) await committing
+      await committing
+      if (stops !== stopsPressed.current) return null
       return answer ? sendCw(line, true) : sendCw(line)
-    }, t('cw.send.failed')).then((s) => s !== null)
+    }, t('cw.send.failed')).then((s) => s !== null && s?.taken !== false)
   }
   /** One F-key macro, from its button or the editor's Send once: `send()` and Enter Sends
    *  Message hearing the key, as the F-key itself does. */
@@ -1614,10 +1657,17 @@ export function CwCockpit({
     return sent
   }
   const sendTyped = () => {
-    send(text)
+    const sent = send(text)
+    if (!sent) return
+    // Emptied at once, so a second Enter sends nothing twice; not taken, the text comes back, before
+    // whatever was typed since.
     setText('')
+    void sent.then((taken) => {
+      if (!taken) setText((now) => (now ? `${text} ${now}` : text))
+    })
   }
   const abort = () => {
+    stopsPressed.current++
     // Stop the CW keyer AND drop any tune carrier / stray PTT — a true stop-everything (Esc).
     void stopCw()
     void haltTx()
@@ -1742,8 +1792,8 @@ export function CwCockpit({
     const stock = builtInOf(key)
     void writeKey(key, { label: stock.label, text: stock.text })
   }
-  // Sent, the editor closes; refused here, or the `send_cw` call failed, it stays open with the
-  // draft, as a failed Save does. A press while one is in flight sends nothing.
+  // Sent, the editor closes; refused here or by the station, or the `send_cw` call failed, it stays
+  // open with the draft, as a failed Save does. A press while one is in flight sends nothing.
   const sendOnce = (key: string, message: string) => {
     if (sendingOnce.current !== null) return
     const sent = macros.some((x) => x.key === key) ? sendMacro({ key, text: message }) : false
@@ -1794,9 +1844,12 @@ export function CwCockpit({
     const id = `${cue.state}|${cue.hint ?? ''}`
     if (spoken.current.said.has(id)) return
     spoken.current.said.add(id)
-    if (cue.state === 'yourTurn' && turnSound) turnEarcon()
     const say = cueLamp.speech
-    if (say && announceVerbosity !== 'off' && (say.at === 'needed' || announceVerbosity === 'all')) announce(say.text)
+    const read = () => {
+      if (say && announceVerbosity !== 'off' && (say.at === 'needed' || announceVerbosity === 'all')) announce(say.text)
+    }
+    if (cue.state === 'yourTurn' && turnSound && turnEarcon(read)) return // spoken: not said by a screen reader as well
+    read()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cue?.state, cue?.hint, cue?.over, keyedNow])
   // Commit a typed dial from the shared header readout — same CAT path as the
@@ -1824,9 +1877,7 @@ export function CwCockpit({
     hisCallEditing.current = false
     guessing.current = false
     setCallNow(call)
-    void selectPeer(call)
-      .then((s) => s && onSnap?.(s))
-      .catch(() => {})
+    void pickPeer(call).catch(() => {})
     if (!wpmTouched.current && decoded.wpm >= WPM_MIN) changeWpm(decoded.wpm, false)
     // The log fills continuously from the confirmed worked station (see cwLive on LogEntry) —
     // call now, then RST + name as they're decoded through the QSO.
@@ -1838,9 +1889,7 @@ export function CwCockpit({
   // is handled separately by LogEntry.
   useEffect(() => {
     if (pendingWork?.call) {
-      void selectPeer(pendingWork.call)
-        .then((s) => s && onSnap?.(s))
-        .catch(() => {})
+      void pickPeer(pendingWork.call).catch(() => {})
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingWork?.ts])
@@ -1865,6 +1914,7 @@ export function CwCockpit({
   useEscStop(true, () => {
     const k = editRef.current
     if (k.editorOpen && !k.live && sendingOnce.current === null) {
+      stopsPressed.current++
       void stopCw()
       k.closeEditor()
     } else abort()
@@ -2341,6 +2391,7 @@ export function CwCockpit({
             band={snap.radio.band}
             dialMhz={snap.radio.dialMhz}
             txAllowed={snap.radio.txAllowed}
+            lockWords={txOtherDialWords(snap.radio)}
             spots={spots ?? []}
             tciSpots={tciSpots}
             onTciSpot={onTciSpot}
@@ -2644,10 +2695,12 @@ export function CwCockpit({
       radio={snap.radio}
       onSetTxEnabled={
         drivesAnotherStation()
-          ? (on) =>
+          ? (on) => {
+              if (!on) stopsPressed.current++
               void setTxEnabled(on)
                 .then((s) => onSnap?.(s))
                 .catch((e) => pushToast(String(e), 'error'))
+            }
           : undefined
       }
       onTune={(on) =>
@@ -2972,21 +3025,62 @@ export function CwCockpit({
       </CockpitHeader>
   )
 
+  // The FT-710 sweeps its own span and owns where the sweep sits, so these command the RADIO
+  // and the app draws what comes back. Two compact <select>s rather than thirteen chips: the
+  // rig has ten span rungs and three positions, and a chip row that long crowds the scope it
+  // is supposed to serve.
+  const yaesuSpanEl = yaesuScope ? (
+    <div className="ph-span" role="group" aria-label={t('phone.scope.yaesu.aria')}>
+      <select
+        className="theme-chip"
+        aria-label={t('phone.scope.yaesu.span.aria')}
+        title={t('phone.scope.yaesu.span.title')}
+        value={yaesuSpanLabel}
+        onChange={(e) => {
+          const sp = YAESU_SPANS.find((x) => x.label === e.target.value)
+          if (sp) void setScopeSpan(sp.halfHz).then((s) => onSnap?.(s)).catch((e) => pushToast(String(e), 'error'))
+        }}
+      >
+        {YAESU_SPANS.map((sp) => (
+          <option key={sp.label} value={sp.label}>
+            {sp.label}
+            {HZ}
+          </option>
+        ))}
+      </select>
+      <select
+        className="theme-chip"
+        aria-label={t('phone.scope.yaesu.pos.aria')}
+        title={t('phone.scope.yaesu.pos.title')}
+        value={yaesuPosition}
+        onChange={(e) => {
+          const pos = e.target.value as 'center' | 'cursor' | 'fix'
+          void setYaesuScopeMode(pos).then((s) => onSnap?.(s)).catch((e) => pushToast(String(e), 'error'))
+        }}
+      >
+        <option value="center">{t('phone.scope.yaesu.pos.center')}</option>
+        <option value="cursor">{t('phone.scope.yaesu.pos.cursor')}</option>
+        <option value="fix">{t('phone.scope.yaesu.pos.fix')}</option>
+      </select>
+    </div>
+  ) : null
   // THE SCOPE, one element for both forms: the shell child below, or the head's scope widget in the frame (where its
   // cell, not a splitter, gives it its height: `.radio-scope-cell`).
   // `inFrame && scopeCompact` (the placement's form): the picture only, the head row and the span row and the
   // scope's own toolbar behind the ⚙ at its corner (components/FrameSheet `PanelTools`); every control is the same.
-  const scopeSectionEl = (inFrame: boolean) => (
+  const scopeSectionEl = (inFrame: boolean) => {
+    const oneRow = inFrame && scopeOneRow
+    return (
       <section className={`ph-scope-panel${inFrame ? ' radio-scope-cell' : ''}`} ref={scopeRef} title={t('cw.scope.tuneHint')} data-form={inFrame && scopeCompact ? 'compact' : undefined}>
         <PanelTools compact={inFrame && scopeCompact} label={t('simple.tools.aria')} title={t('simple.tools.title')} hostRef={setScopeTools}>
-        <div className="ph-scope-head">
+        <div className="ph-scope-head" data-one-row={oneRow ? '' : undefined}>
           {/* When a native panadapter drives the scope, name it honestly (real RF spectrum);
               otherwise it's the CW-narrow audio view for zero-beating. */}
           <span
             className="ph-scope-title"
             title={
               nativeRf
-                ? t('cw.scope.nativeRf.title')
+                ? `${t('cw.scope.nativeRf.title')}\n${scopeSub.slice(2)}`
                 : audioSpan === 'filter' || audioSpan === 'pitch'
                   ? t('cw.scope.audio.title', { lo: cwView.loHz, hi: cwView.hiHz })
                   // Std and Full are not centred on the pitch, so the title says what they are.
@@ -2998,6 +3092,7 @@ export function CwCockpit({
             {nativeRf ? t('cw.scope.nativeRf.label') : t('cw.scope.audio.label')}{' '}
             <span className="ph-scope-sub">{scopeSub}</span>
           </span>
+          {oneRow && <div className="radio-scope-tools radio-scope-tools-grow" ref={setHeadTools} />}
           {/* THE VIEW CHIP: the radio's scope, the audio view, or both stacked. Only on a radio whose
               own scope has been seen here; a display choice, it sends the radio nothing. */}
           {rigScope && <ScopeViewChips views={CW_SCOPE_VIEWS} value={scopeView} onChange={setScopeView} />}
@@ -3022,48 +3117,10 @@ export function CwCockpit({
               stop control (THE STOP LINE), so its hide ends nothing and it warns of nothing. */}
           <PaneCloseButton title={cwPanelLabels().scope} {...closeProps('scope')} />
         </div>
-        {yaesuScope ? (
-          // The FT-710 sweeps its own span and owns where the sweep sits, so these command the RADIO
-          // and the app draws what comes back. Two compact <select>s rather than thirteen chips: the
-          // rig has ten span rungs and three positions, and a chip row that long crowds the scope it
-          // is supposed to serve.
-          <div className="ph-span" role="group" aria-label={t('phone.scope.yaesu.aria')}>
-            <select
-              className="theme-chip"
-              aria-label={t('phone.scope.yaesu.span.aria')}
-              title={t('phone.scope.yaesu.span.title')}
-              value={yaesuSpanLabel}
-              onChange={(e) => {
-                const sp = YAESU_SPANS.find((x) => x.label === e.target.value)
-                if (sp) void setScopeSpan(sp.halfHz).then((s) => onSnap?.(s)).catch((e) => pushToast(String(e), 'error'))
-              }}
-            >
-              {YAESU_SPANS.map((sp) => (
-                <option key={sp.label} value={sp.label}>
-                  {sp.label}
-                  {HZ}
-                </option>
-              ))}
-            </select>
-            <select
-              className="theme-chip"
-              aria-label={t('phone.scope.yaesu.pos.aria')}
-              title={t('phone.scope.yaesu.pos.title')}
-              value={yaesuPosition}
-              onChange={(e) => {
-                const pos = e.target.value as 'center' | 'cursor' | 'fix'
-                void setYaesuScopeMode(pos).then((s) => onSnap?.(s)).catch((e) => pushToast(String(e), 'error'))
-              }}
-            >
-              <option value="center">{t('phone.scope.yaesu.pos.center')}</option>
-              <option value="cursor">{t('phone.scope.yaesu.pos.cursor')}</option>
-              <option value="fix">{t('phone.scope.yaesu.pos.fix')}</option>
-            </select>
-          </div>
-        ) : null}
+        {!oneRow && yaesuSpanEl}
         {/* Native RF panadapter: the RF span chips (mirror of Phone). In Both they ride the radio's
             pane instead, in its head with the rest of its toolbar. */}
-        {nativeRf && !yaesuScope && !stacked && rfZoomRow}
+        {nativeRf && !yaesuScope && !stacked && !oneRow && rfZoomRow}
         </PanelTools>
         {stacked ? (
           // BOTH, STACKED: the radio's own scope as the wide view, and under it the sound-card audio
@@ -3160,12 +3217,13 @@ export function CwCockpit({
           key={singleFeed}
           feed={singleFeed}
           cockpit="cw"
-          toolbarHost={inFrame && scopeCompact ? scopeTools : undefined}
+          toolbarHost={inFrame && scopeCompact ? scopeTools : oneRow ? headTools : undefined}
+          oneRow={oneRow}
           active={active}
           transmitting={snap.radio.transmitting}
           theme={theme}
           liveSmeter
-          toolbarStart={scopeToolbar}
+          toolbarStart={oneRow ? <>{yaesuSpanEl ?? (nativeRf && rfZoomRow)}{scopeToolbar}</> : scopeToolbar}
           viewLoHz={yaesuRf ? -1e9 : nativeRf ? rfSpan.lo : cwView.loHz}
           viewHiHz={yaesuRf ? 1e9 : nativeRf ? rfSpan.hi : cwView.hiHz}
           markerHz={nativeRf ? undefined : pitch}
@@ -3192,9 +3250,10 @@ export function CwCockpit({
         />
         )}
       </section>
-  )
+    )
+  }
 
-  // THE KEYER'S NOTICES (an error, the paddle taking over, the unproven-keyer caution): shell children under the
+  // THE KEYER'S NOTICES (an error, the paddle taking over, characters left out, the unproven-keyer caution): shell children under the
   // header in the cockpit; in the frame, at the top of the dock, over the keys they are about.
   const keyerNotes = (
     <>
@@ -3210,6 +3269,13 @@ export function CwCockpit({
       {paddleTookOver && (
         <div className="cw-keyer-warn info" role="status">
           {t('cw.paddleTookOver')}
+        </div>
+      )}
+
+      {/* The characters this keyer left out of the message just sent, until the next send. */}
+      {leftOut && (
+        <div className="cw-keyer-warn info" role="status">
+          {t('cw.leftOut', { chars: [...leftOut].join(' ') })}
         </div>
       )}
 
@@ -3288,11 +3354,11 @@ export function CwCockpit({
               onKeyDown={(e) => {
                 if (e.key === 'Enter') {
                   e.preventDefault()
-                  void commitHisCall(e.currentTarget.value)
+                  void commitHisCall(e.currentTarget.value).catch(() => {})
                 }
               }}
               onBlur={(e) => {
-                if (hisCallEditing.current) void commitHisCall(e.currentTarget.value)
+                if (hisCallEditing.current) void commitHisCall(e.currentTarget.value).catch(() => {})
               }}
               autoComplete="off"
               spellCheck={false}
@@ -3371,7 +3437,7 @@ export function CwCockpit({
         </>
       }
     >
-      <CockpitDial radio={snap.radio} onSnap={onSnap} onCommitDial={commitDial} wheelTune digitTune wheelStepHz={tuneStep} wheelSensitivity={wheelSensitivity} />
+      <CockpitDial radio={snap.radio} onSnap={onSnap} onCommitDial={commitDial} wheelTune digitTune wheelStepHz={tuneStep} wheelSensitivity={wheelSensitivity} well={false} />
       <VfoBandActivity
         radio={snap.radio}
         spotMode="CW"
@@ -3393,7 +3459,7 @@ export function CwCockpit({
     </RadioVfo>
   )
   const vfoBPane = framed && (
-    <VfoBPanel radio={snap.radio} splitMode={CW}>
+    <VfoBPanel radio={snap.radio} splitMode={CW} onSnap={onSnap} wheelSensitivity={wheelSensitivity}>
       <VfoBandActivity radio={snap.radio} spotMode="CW" sub markers={hasBandPane} spots={spots ?? []} tciSpots={tciSpots} onTciSpot={onTciSpot} fieldDay={fieldDay} needByCall={needByCall} typeByCall={typeByCall} onWorkSpot={onWorkSpot} />
     </VfoBPanel>
   )

@@ -93,7 +93,7 @@
 //! included, and the slot planner plans no over ([`Engine::plan_tx`]). A program is refused while
 //! anything else owns it. A program's CW owns it as Nexus's own CW does ([`super::TxOwner::Cw`]),
 //! through the one CW queue.
-use super::{now_unix_millis, reset_ft8_a7_without_waiting, DataFrame, Engine};
+use super::{now_unix_millis, reset_ft8_a7_without_waiting, DataFrame, Engine, TxDialUnknown};
 use crate::mic::{MicDrop, MicFeed, MicFrame, MicGates, MicLatch, MicTick, TCI_OVER};
 use crate::settings::OperatingMode;
 use std::collections::HashMap;
@@ -137,8 +137,17 @@ struct Key {
     mic: bool,
     /// Unix ms of the admission: a microphone key's ceiling counts from it.
     since_ms: u64,
+    /// The same moment, for the time it may wait for the radio ([`Engine::held_presses`]).
+    pressed_at: Instant,
     /// The section it was admitted in: a change ends it.
     section: OperatingMode,
+}
+
+#[cfg(any(test, feature = "test-util"))]
+impl TciState {
+    pub(super) fn age_key_for_test(&mut self, back: impl Fn(&mut Instant)) {
+        self.key.iter_mut().for_each(|k| back(&mut k.pressed_at));
+    }
 }
 
 /// What a program's last `modulation:` asked, as its audio overs are judged.
@@ -172,7 +181,7 @@ pub(super) struct TciState {
     /// The program whose tune carrier is up, while one is.
     tune_by: Option<u64>,
     /// A `tci` key's over, and its audio between the program and the radio loop.
-    over: MicLatch,
+    pub(super) over: MicLatch,
     feed: MicFeed,
     /// The owner's audio short of a whole [`FRAME`].
     pending: Vec<f32>,
@@ -256,7 +265,7 @@ impl Engine {
             Ask::Cw => self.tx_allowed() && self.tx_allowed_as(OperatingMode::Cw),
         };
         if !licensed {
-            return Err(Refusal::Licence);
+            return Err(self.tci_licence_refusal());
         }
         // A program's audio or microphone from 28.3 to 28.5 MHz for a Novice or a Technician:
         // never, whatever the radio's mode (`Engine::outside_key_allowed`).
@@ -382,8 +391,12 @@ impl Engine {
             program,
             mic: ask == Ask::Mic,
             since_ms: now_unix_millis(),
+            pressed_at: Instant::now(),
             section: self.settings.operating_mode,
         });
+        if ask == Ask::Mic {
+            self.ptt_presses += 1;
+        }
         if ask == Ask::Over {
             self.tci.over.arm();
             self.tci.feed.open();
@@ -425,6 +438,8 @@ impl Engine {
     /// stops it ([`Self::halt_tx`], which holds until the operator's arm); with nothing on the air,
     /// nothing. Never gated. `true` when it halted what was on the air, for the connection log.
     pub fn tci_release(&mut self, program: u64) -> bool {
+        // The release was counted as a Stop TX before the lock, and need not halt (`StopTx::press`).
+        self.stop_tx.heard();
         match self.tci.key {
             Some(k) if k.program == program => {
                 if k.mic {
@@ -508,6 +523,14 @@ impl Engine {
         self.end_programs_cw("a stop");
     }
 
+    /// A program's key, held or armed, before TX comes on from off
+    /// ([`Engine::drop_presses_before_tx_on`]).
+    pub(super) fn drop_tci_press(&mut self) {
+        if self.tci.key.is_some() {
+            self.drop_tci_key("TX was off");
+        }
+    }
+
     /// ⛔ THE ONE KILL PATH for a program's key, hard: the over's feed closes first (its epoch
     /// moves, so nothing sent to it reaches the next one), the latch drops, and the abort is armed
     /// when the rig was keyed, never for an over that keyed nothing; a microphone key ends with the
@@ -556,7 +579,20 @@ impl Engine {
         if self.tuning {
             Ok(())
         } else {
-            Err(Refusal::Licence)
+            Err(self.tci_licence_refusal())
+        }
+    }
+
+    /// The licence's refusal of a program's key, or that the VFO or split asked for is not confirmed,
+    /// the radio is on a memory channel, a satellite's uplink is not on it, or the satellite only sends.
+    fn tci_licence_refusal(&self) -> Refusal {
+        match self.tx_dial_unknown() {
+            Some(TxDialUnknown::VfoB) => Refusal::VfoB,
+            Some(TxDialUnknown::VfoA | TxDialUnknown::SplitBehindA) => Refusal::VfoA,
+            Some(TxDialUnknown::MemoryChannel) => Refusal::OnMemory,
+            Some(TxDialUnknown::SatReceiveOnly) => Refusal::SatReceiveOnly,
+            Some(TxDialUnknown::SatUplink | TxDialUnknown::SatUplinkRefused) => Refusal::SatUplink,
+            None => Refusal::Licence,
         }
     }
 
@@ -581,6 +617,11 @@ impl Engine {
         self.tci.key.is_some() || self.tci.over.active()
     }
 
+    /// The key a program holds: the radio's microphone or else its own audio, and when it was given.
+    pub(super) fn tci_pressed(&self) -> Option<(bool, Instant)> {
+        self.tci.key.map(|k| (k.mic, k.pressed_at))
+    }
+
     /// A program's microphone key keys the radio now, read by [`Self::manual_ptt`]: masked on read
     /// by every gate it was admitted under, so the loop unkeys on the tick a gate goes down.
     pub(super) fn tci_mic_keyed(&self) -> bool {
@@ -596,7 +637,7 @@ impl Engine {
         } else if self.settings.operating_mode != k.section {
             Some("the section changed")
         } else if !self.tx_allowed() || !self.outside_key_passband_allowed() {
-            Some("outside the licence")
+            Some(self.tci_licence_refusal().text())
         } else if !self.outside_key_allowed() {
             Some(Refusal::VoiceOnly.text())
         } else if self.tuning || self.manual_ptt {
@@ -795,13 +836,12 @@ impl Engine {
     /// The power in force, in percent: what Nexus commands, else what the rig reports; `None`
     /// before either is known.
     pub fn tci_drive(&self) -> Option<u32> {
-        self.rf_power
-            .or(self.rig_rf_power)
+        self.effective_rf_power()
             .map(|p| (p * 100.0).round() as u32)
     }
 
     /// `drive:0,<percent>` from a program: it may LOWER the power, never raise it,
-    /// through [`Self::set_rf_power`], so the operator's ceiling still holds. `Ok` with the power
+    /// through [`Self::lower_rf_power`], so the operator's ceiling still holds. `Ok` with the power
     /// now in force. The level it asks is judged against [`Self::tci_drive`]: above it, or with no
     /// power known to lower from, it is refused; at it, nothing is written.
     pub fn tci_set_drive(&mut self, percent: u32) -> Result<u32, Refusal> {
@@ -812,7 +852,7 @@ impl Engine {
             return Err(Refusal::Raise);
         }
         if percent < now {
-            self.set_rf_power(percent as f32 / 100.0);
+            self.lower_rf_power(percent as f32 / 100.0);
         }
         Ok(self.tci_drive().unwrap_or(percent))
     }
@@ -983,6 +1023,21 @@ mod tests {
         }
     }
 
+    fn on_memory(e: &mut Engine) {
+        e.settings.split_detect_enabled = true;
+        e.observe_rig_on_memory();
+    }
+
+    fn receive_only(e: &mut Engine) {
+        super::super::sat_split_tests::pass_on_this_dial(e);
+        e.set_sat_receive_only(true);
+    }
+
+    fn b_pressed_on_a_memory_channel(e: &mut Engine) {
+        on_memory(e);
+        e.request_vfo(true);
+    }
+
     // ── The verdict ──────────────────────────────────────────────────────────────────────────
 
     /// ⛔ THE VERDICT NAMES THE FIRST GATE THAT FAILS, one row a gate, each row breaking
@@ -1078,6 +1133,89 @@ mod tests {
                 |e| e.set_frequency(14.349, "20m", "USB"),
                 Try::Tune,
                 Err(Refusal::Licence),
+            ),
+            (
+                "an over on a memory channel",
+                on_memory,
+                Try::Over(true),
+                Err(Refusal::OnMemory),
+            ),
+            (
+                "the microphone on a memory channel",
+                on_memory,
+                Try::Mic,
+                Err(Refusal::OnMemory),
+            ),
+            (
+                "Tune on a memory channel",
+                on_memory,
+                Try::Tune,
+                Err(Refusal::OnMemory),
+            ),
+            (
+                "an over with a satellite picked that only sends",
+                receive_only,
+                Try::Over(true),
+                Err(Refusal::SatReceiveOnly),
+            ),
+            (
+                "the microphone with a satellite picked that only sends",
+                receive_only,
+                Try::Mic,
+                Err(Refusal::SatReceiveOnly),
+            ),
+            (
+                "Tune with a satellite picked that only sends",
+                receive_only,
+                Try::Tune,
+                Err(Refusal::SatReceiveOnly),
+            ),
+            (
+                "an over on a satellite's downlink",
+                super::super::sat_split_tests::on_a_downlink,
+                Try::Over(true),
+                Err(Refusal::SatUplink),
+            ),
+            (
+                "the microphone on a satellite's downlink",
+                super::super::sat_split_tests::on_a_downlink,
+                Try::Mic,
+                Err(Refusal::SatUplink),
+            ),
+            (
+                "Tune on a satellite's downlink",
+                super::super::sat_split_tests::on_a_downlink,
+                Try::Tune,
+                Err(Refusal::SatUplink),
+            ),
+            (
+                "an over with B pressed and not confirmed",
+                |e| e.request_vfo(true),
+                Try::Over(true),
+                Err(Refusal::VfoB),
+            ),
+            (
+                "the microphone with B pressed, on a memory channel",
+                b_pressed_on_a_memory_channel,
+                Try::Mic,
+                Err(Refusal::VfoB),
+            ),
+            (
+                "Tune with B pressed, on a memory channel",
+                b_pressed_on_a_memory_channel,
+                Try::Tune,
+                Err(Refusal::VfoB),
+            ),
+            (
+                "an over with VFO A asked for and not confirmed",
+                |e| {
+                    e.request_vfo(true);
+                    e.take_vfo_apply();
+                    e.vfo_select_written(true, crate::engine::VfoSelect::Taken);
+                    e.request_vfo(false);
+                },
+                Try::Over(true),
+                Err(Refusal::VfoA),
             ),
             (
                 "the operator's PTT is held",
@@ -1875,6 +2013,63 @@ mod tests {
         assert_eq!(try_key(&mut e, P1, Try::Over(true)), Err(Refusal::Owner));
     }
 
+    /// Each press that keys PTT counts once, whoever made it ([`Engine::ptt_presses`]): the
+    /// operator's, a CAT-broker client's and a program's microphone key. Held on, asked again, let
+    /// go, refused, or dropped by TX Off and back, it is no new press; made again after Stop TX, it
+    /// is one.
+    #[test]
+    fn every_press_that_keys_ptt_counts_once() {
+        type Key = (&'static str, fn(&mut Engine), fn(&mut Engine));
+        let keys: [Key; 3] = [
+            ("the operator", |e| e.set_ptt(true), |e| e.set_ptt(false)),
+            (
+                "a broker client",
+                |e| {
+                    e.broker_ptt(true);
+                },
+                |e| {
+                    e.broker_ptt(false);
+                },
+            ),
+            (
+                "a program's microphone key",
+                |e| {
+                    let _ = try_key(e, P1, Try::Mic);
+                },
+                |e| {
+                    e.tci_release(P1);
+                },
+            ),
+        ];
+        for (who, press, release) in keys {
+            let mut e = phone();
+            e.settings.cat_broker_ptt = true;
+            let start = e.ptt_presses();
+            press(&mut e);
+            assert!(e.manual_ptt(), "premise: {who} keys");
+            press(&mut e);
+            assert_eq!(e.ptt_presses(), start + 1, "{who}: held on");
+            release(&mut e);
+            assert_eq!(e.ptt_presses(), start + 1, "{who}: let go");
+            press(&mut e);
+            assert_eq!(e.ptt_presses(), start + 2, "{who}: again");
+            e.halt_tx();
+            press(&mut e);
+            assert_eq!(e.ptt_presses(), start + 2, "{who}: refused, TX is off");
+            e.set_tx_enabled_by_operator(true);
+            press(&mut e);
+            assert!(e.manual_ptt(), "premise: {who} keys after the stop");
+            assert_eq!(e.ptt_presses(), start + 3, "{who}: after Stop TX");
+        }
+        let mut e = phone();
+        e.set_ptt(true);
+        let held = e.ptt_presses();
+        e.set_tx_enabled_by_operator(false);
+        e.set_tx_enabled_by_operator(true);
+        assert!(!e.manual_ptt(), "TX Off drops the press");
+        assert_eq!(e.ptt_presses(), held, "TX Off and on is no press");
+    }
+
     /// ⛔ ONE OWNER WHILE A VOICE MESSAGE PLAYS: the radio loop takes the voice keyer's message
     /// from the engine at its key, and the message still owns the transmitter until the loop says
     /// its over ended, so no program's key is admitted under it. CONTROL: the same key, once the
@@ -2204,6 +2399,7 @@ mod tests {
             program: P1,
             mic: false,
             since_ms: now_unix_millis(),
+            pressed_at: Instant::now(),
             section: OperatingMode::Digital,
         });
         assert!(e.tci.over.arm());

@@ -19,6 +19,7 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import {
   TciServerSettings,
+  TciServerTx,
   TCI_SERVER_DEFAULT_PORT,
   sharePortClash,
   type TciServerKey,
@@ -64,15 +65,19 @@ function setup(
   const onSwitch = vi.fn()
   const onPort = vi.fn()
   const onDisconnect = vi.fn()
+  // The transmit switch stands on another page (Power and safety), drawn there while sharing is on.
   const view = render(
-    <TciServerSettings
-      form={form(over)}
-      status={status}
-      onSwitch={onSwitch}
-      onPort={onPort}
-      onDisconnect={onDisconnect}
-      {...where}
-    />,
+    <>
+      <TciServerSettings
+        form={form(over)}
+        status={status}
+        onSwitch={onSwitch}
+        onPort={onPort}
+        onDisconnect={onDisconnect}
+        {...where}
+      />
+      {form(over).tciServer && <TciServerTx form={form(over)} onSwitch={onSwitch} locked={where.locked} />}
+    </>,
   )
   return { ...view, onSwitch, onPort, onDisconnect }
 }
@@ -231,7 +236,7 @@ describe('Share by TCI', () => {
     const section = container.querySelector('[data-tci-server]') as HTMLElement
     expect(section.textContent).not.toMatch(/not ready/i)
     // CONTROL: what is still refused is still said, beside the transmit switch.
-    expect(section.textContent).toContain(EN['settings.transmit.tciServer.tx.slotTimed'])
+    expect(container.textContent).toContain(EN['settings.transmit.tciServer.tx.slotTimed'])
   })
 
   it('lists the programs connected, what each is doing and its last refusal, and disconnects the one asked for', () => {
@@ -362,9 +367,9 @@ describe("the station's own numbers and words", () => {
 describe('the settings search', () => {
   it('finds Share by TCI by its name and by the programs that connect to it', () => {
     for (const q of ['share by tci', 'jtdx', 'mshv', 'log4om', 'tci client rx1']) {
-      expect(searchSettings(q).map((h) => h.section.id), q).toContain('transmit-limits')
+      expect(searchSettings(q).map((h) => h.section.id), q).toContain('tci-share')
     }
-    expect(searchSettings('share by tci')[0]?.section.id).toBe('transmit-limits')
+    expect(searchSettings('share by tci')[0]?.section.id).toBe('tci-share')
     // CONTROL: plain "tci" still lands first on Rig & CAT, where an SDR program's TCI server is.
     expect(searchSettings('tci')[0]?.section.id).toBe('rig-control')
   })

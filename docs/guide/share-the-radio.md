@@ -5,8 +5,7 @@ this computer use it **through Nexus**: they read and set the dial, and they key
 by asking Nexus for PTT, which Nexus checks first (section 3). This page says what to set in
 each program, what works today and what does not yet.
 
-Nexus has two ways in for other programs, both under **Settings ▸ Radio ▸ Transmit limits &
-sharing**:
+Nexus has two ways in for other programs, both under **Settings ▸ Other programs**:
 
 - **Share this radio with other programs** speaks Hamlib's network rig protocol (Hamlib NET
   rigctl), which nearly every ham program that uses Hamlib can talk to. It is **on by
@@ -72,7 +71,7 @@ When a program asks for PTT, Nexus checks these guards first. It refuses the key
 
 - while **Other programs may key transmit** is off;
 - while **Enable TX** is off in Nexus: turn TX on in Nexus first;
-- outside your **licence privileges**. Nexus cannot hear where in the sideband the program puts
+- outside your **license privileges**. Nexus cannot hear where in the sideband the program puts
   its audio, so everything from the dial to 3 kHz above it (below it on LSB) must be inside your
   privileges for the mode. On 28.3–28.5 MHz a Novice or Technician may send only CW and
   single-sideband voice, so there Nexus does not let other programs key at all;
@@ -82,24 +81,26 @@ When a program asks for PTT, Nexus checks these guards first. It refuses the key
   your approval;
 - **after a band or radio change**, until you arm transmit again in Nexus (section 5).
 
-The other way round holds too: while a program holds the key, Nexus's own FT8/FT4 run sends no
+The other way around holds too: while a program holds the key, Nexus's own FT8/FT4 run sends no
 over. It stays armed and goes out in its first period after the program lets go.
 
 **Playing a voice memory counts as keying.** A program can ask the radio to play one of its stored
 voice messages (Hamlib's `\send_voice_mem`), and the radio transmits it. Nexus refuses that
 wherever it would refuse the program's key, and while the program holds the key itself. Stop TX
 and Esc ask the radio to stop a message already playing; TX Off does too when a program played one
-since your last Stop TX or TX Off. The program disconnecting or a band change does not. Nexus's
-own FT8/FT4 run does not wait for one, because the radio does not say when a message ends.
+since your last Stop TX or TX Off. If the radio has stopped answering Nexus at that moment, the
+message may play to its end: stop it at the radio. The program disconnecting or a band change does
+not stop one. Nexus's own FT8/FT4 run does not wait for one, because the radio does not say when a
+message ends.
 
 **Stop TX, Esc and TX Off end a program's key**, and so does the program dropping its
 connection while keyed. Each refusal is written once to the connection log (**Settings ▸
-Services ▸ Connections**, the **CAT broker** lane) with its reason.
+Uploads and lookups ▸ Connections**, the **CAT broker** lane) with its reason.
 
 ## 4. Roads around Nexus: no Nexus transmit guards
 
 These reach the radio without going through Nexus, so **none of Nexus's transmit guards apply
-to them**: not Enable TX, not your licence privileges, and Stop TX in Nexus does not know about
+to them**: not Enable TX, not your license privileges, and Stop TX in Nexus does not know about
 them.
 
 - **The direct address.** With more than one radio, the sharing section also shows each
@@ -134,10 +135,12 @@ them.
 ### FreeDV
 
 Everything is on its own page: [FreeDV beside Nexus](freedv.md). In short: Hamlib NET rigctl,
-the address from Settings, PTT via CAT, Nexus in the Phone section, and FreeDV's **Use USB/LSB
-instead of DIGU/DIGL** ticked.
+the address from Settings, PTT via CAT, Nexus in the Phone section, and FreeDV's **Use USB instead
+of DIGU** ticked (in FreeDV 2.4 it is called **Use USB/LSB instead of DIGU/DIGL**).
 
 - **Works:** the dial, the read-back, PTT, and a mode change to the sideband Phone is on.
+- **FreeDV 3.0 on 160, 80 and 40 m:** it uses USB there and Phone uses LSB, so pick **USB** in the
+  Phone screen's mode buttons first, and again after each band change.
 - **Watch for:** a band picked from FreeDV's own list is a band change, so arm transmit
   again in Nexus before FreeDV can key.
 
@@ -192,7 +195,7 @@ not yet offer the flrig connection fldigi prefers; it is being built.
 ### VarAC
 
 - Run Nexus in the **Digital** section: VARA is a data mode under the rules, and Nexus's
-  licence gate judges it as one.
+  license gate judges it as one.
 - In VarAC's rig control, choose its **rigctld** connection and give it the address from
   Settings. Do not let VarAC start a rigctld of its own.
 - Leave keying to VarAC through that connection. Do not set the VARA modem to VOX or a serial

@@ -91,7 +91,7 @@ vi.mock('./announce', async (importOriginal) => ({
 }))
 vi.mock('./alerts', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  txEarcon: vi.fn(),
+  txEarcon: vi.fn(() => false),
 }))
 vi.mock('./components/Waterfall', () => ({ Waterfall: () => <div data-testid="waterfall" /> }))
 
@@ -170,6 +170,14 @@ describe('the eyes-free TX state follows every over', () => {
     await waitFor(() => expect(cues()).toEqual({ said: [ON()], tones: [] }))
     await deliver({})
     await waitFor(() => expect(cues()).toEqual({ said: [ON(), OFF()], tones: [false] }))
+  })
+
+  it('spoken by Nexus itself (#637), the unkey is not said by a screen reader as well', async () => {
+    await openApp()
+    vi.mocked(txEarcon).mockReturnValueOnce(true)
+    await deliver({ transmitting: true })
+    await deliver({})
+    await waitFor(() => expect(cues()).toEqual({ said: [ON()], tones: [false] }))
   })
 
   it('says nothing and plays nothing while transmit is only armed', async () => {

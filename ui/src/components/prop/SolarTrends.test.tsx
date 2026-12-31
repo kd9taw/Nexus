@@ -6,7 +6,7 @@
 // file presented as current, yesterday's sunspot count presented undated, a trend drawn from
 // nothing. The file's rows carry their own dates, so the block can always say how old its
 // newest day is — and it must.
-import { describe, it, expect, vi, afterEach, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect, vi, afterEach, beforeAll, beforeEach, afterAll } from 'vitest'
 import { render, cleanup, waitFor, act } from '@testing-library/react'
 import type { DailySolarIndex, DailySolarIndices } from '../../types'
 
@@ -29,14 +29,19 @@ vi.mock('../../api', () => api)
 import { SolarTrends, dayLabel } from './SolarTrends'
 import { t } from '../../i18n'
 
+beforeEach(() => {
+  vi.useFakeTimers({ now: (TODAY + 2 * 3600) * 1000, toFake: ['Date'] })
+})
 afterEach(() => {
   cleanup()
+  vi.useRealTimers()
   api.getSolarIndices.mockReset()
 })
 
 const DAY = 86_400
-/** 00:00 UTC today, Unix seconds — built from the real clock, as the component reads it. */
-const TODAY = Math.floor(Date.now() / 1000 / DAY) * DAY
+/** 00:00 UTC today, Unix seconds. The clock stands two hours later: with the real one, a midnight after this file had
+ *  loaded made today's count yesterday's. */
+const TODAY = Date.UTC(2026, 11, 9) / 1000
 
 /** `n` days ending `newestAgo` days before today, oldest first; `at(i)` gives day i's values. */
 function file(

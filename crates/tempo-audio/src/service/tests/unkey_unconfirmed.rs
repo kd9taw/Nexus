@@ -46,7 +46,7 @@ const OWED_LINE: &str = "The radio has not confirmed it stopped transmitting. If
 /// everything else `RPRT 0`, logging every line.
 fn rigctld(unkey: Arc<AtomicU8>) -> (String, Arc<Mutex<Vec<String>>>) {
     use std::io::{BufRead, BufReader, Write};
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let listener = crate::stand_in::listen();
     let addr = format!("127.0.0.1:{}", listener.local_addr().unwrap().port());
     let log = Arc::new(Mutex::new(Vec::<String>::new()));
     let log2 = Arc::clone(&log);
@@ -215,8 +215,8 @@ fn diag_log(test: &str, scene: impl FnOnce()) -> Option<String> {
         String::from_utf8_lossy(&out.stderr)
     );
     assert!(
-        shown.contains("running 1 test"),
-        "control: the child ran no test, so it proved nothing:\n{shown}"
+        shown.contains("1 passed"),
+        "control: the child passed no test, so it proved nothing:\n{shown}"
     );
     assert!(out.status.success(), "the child failed:\n{shown}");
     let log = std::fs::read_to_string(&path).unwrap_or_default();

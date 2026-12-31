@@ -7,10 +7,12 @@
 // "▼ Receiving" over a Call CQ that keyed nothing, with no words saying why. The control: with no
 // refusal the strip reads as it always has.
 import { describe, it, expect, afterEach, vi } from 'vitest'
-import { render, screen, cleanup } from '@testing-library/react'
+import { act, render, screen, cleanup } from '@testing-library/react'
 
 import { OperateQsoStrip } from './OperateQsoStrip'
 import type { QsoStatus, RadioStatus } from '../types'
+import { setStatus } from '../status'
+import { EN } from '../i18n/en'
 
 afterEach(cleanup)
 
@@ -60,6 +62,14 @@ describe('the FT8/FT4 strip on a connection that transmits nothing', () => {
     expect(screen.queryByText('▼ Receiving')).toBeNull()
   })
 
+  it('Tune says a memory channel is the reason, and what it does everywhere else', () => {
+    strip(radioWith({ txAllowed: false, txLockedOnMemory: true }))
+    expect(screen.getByRole('button', { name: 'Tune' }).title).toBe(EN['txLock.onMemory'])
+    cleanup()
+    strip(radioWith({ txAllowed: false }))
+    expect(screen.getByRole('button', { name: 'Tune' }).title).toBe('Key a tune carrier')
+  })
+
   it('names the connection with TX off as well', () => {
     strip(radioWith({ txEnabled: false, txAllowed: false, txRefusal: REFUSED }))
     const state = document.querySelector('.cq-statecap')!
@@ -79,5 +89,27 @@ describe('the FT8/FT4 strip on a connection that transmits nothing', () => {
     strip(radioWith({ txAllowed: false, txRefusal: REFUSED, rigKeyed: true }))
     expect(screen.queryByText('No TX on this connection')).toBeNull()
     expect(screen.getByText('▲ TRANSMITTING').getAttribute('title')).toBeNull()
+  })
+})
+
+describe('the sign that the log is not saved, which can stand for hours', () => {
+  const words = () => document.querySelector('.ftstrip-note-words')?.textContent ?? ''
+  afterEach(() =>
+    act(() => {
+      setStatus('logSave', null)
+      setStatus('probe-critical', null)
+    }),
+  )
+
+  it('⛔ stands in the note cell, behind every note about the transmitter', () => {
+    act(() => setStatus('logSave', { tier: 'critical', message: 'LOG NOT SAVED', brief: 'LOG NOT SAVED: leave Nexus open' }))
+    const { unmount } = strip(radioWith())
+    expect(words(), 'control: alone, it has the line').toContain('LOG NOT SAVED: leave Nexus open')
+    act(() => setStatus('probe-critical', { tier: 'critical', message: 'PTT OFF FAILED — TX STOPPED' }))
+    expect(words(), 'another critical item').toContain('PTT OFF FAILED')
+    act(() => setStatus('probe-critical', null))
+    unmount()
+    strip(radioWith({ txAllowed: false, txRefusal: REFUSED }))
+    expect(words(), 'a refused transmission').toContain('No TX on this connection')
   })
 })

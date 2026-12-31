@@ -78,7 +78,7 @@ on the radio.
 | **SDR program** | **Automatic** learns the program from what it does. Name ExpertSDR3, Thetis or piHPSDR only if Nexus reads yours wrongly; naming one fills in the port it comes set to. | Automatic |
 | **Audio over TCI** | Receive audio from the program, and Nexus's transmit audio to it, over TCI instead of a virtual audio cable. Off, Nexus uses the sound card under **Audio**, as with any CAT radio. | On |
 | **SDR panadapter in the scope** | The program's own spectrum in Nexus's RF scope and in the Phone and CW scopes. The FT8/FT4 waterfall stays on the receive audio. | Off |
-| **Spots on the SDR panadapter** | The stations you still need, marked on the program's panadapter in the Needed board's colours, 100 at most. Clicking one there tunes Nexus to it and does nothing else; it never transmits. | Off |
+| **Spots on the SDR panadapter** | The stations you still need, marked on the program's panadapter in the Needed board's colors, 100 at most. Clicking one there tunes Nexus to it and does nothing else; it never transmits. | Off |
 
 Every field is per radio: each radio card keeps its own.
 
@@ -94,8 +94,9 @@ the port and **Find TCI server**.
 ## Transmitting
 
 Every Nexus transmit safeguard applies on this connection as on any other: TX
-must be on, **Stop TX** ends what is on the air at once, and your licence and
-power limits hold. Transmitting has been tried against a simulated SDR program
+must be on, **Stop TX** ends what is on the air at once, and your license and
+power limits hold. If Nexus cannot see the program end a transmission, it closes
+the connection and tells you to check the radio. Transmitting has been tried against a simulated SDR program
 only, so try it into a dummy load first.
 
 - **PTT** on the Phone screen keys the program's own microphone.

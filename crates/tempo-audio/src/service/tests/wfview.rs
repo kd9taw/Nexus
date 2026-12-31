@@ -78,6 +78,7 @@ impl FakeWfview {
             bytes: 0,
         }));
         let shared = radio.clone();
+        let listener = crate::stand_in::over(listener);
         std::thread::spawn(move || {
             for stream in listener.incoming() {
                 let Ok(stream) = stream else { return };
@@ -1496,7 +1497,7 @@ fn two_monitored_radios_never_cross_through_a_net_rigctl_address() {
             Err(format!(
                 "TCP port {x} is Radio 2's Network Address (127.0.0.1:{x}), and Radio 1's rigctld \
                  TCP Port is {x} too: Radio 2 and Radio 1 could each read and command the other's \
-                 radio. Give Radio 1 a different rigctld TCP Port (Settings ▸ Radio ▸ Advanced)."
+                 radio. Give Radio 1 a different rigctld TCP Port (Settings ▸ Other programs)."
             )),
             Some(145_000_000),
             Some(14_074_000),
@@ -1612,7 +1613,7 @@ fn a_monitor_starts_its_own_rigctld_where_the_network_address_is_not_a_rigctld()
     if !hamlib_rigctld_here() {
         return;
     }
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let listener = crate::stand_in::listen();
     let addr = listener.local_addr().unwrap().to_string();
     let taken = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let count = taken.clone();
@@ -1767,7 +1768,7 @@ fn held_by_a_radio(port: u16, radio: &str, holder: &str) -> String {
     format!(
         "TCP port {port} is {radio}'s Network Address (127.0.0.1:{port}), and {holder}'s rigctld \
          TCP Port is {port} too: {radio} and {holder} could each read and command the other's \
-         radio. Give {holder} a different rigctld TCP Port (Settings ▸ Radio ▸ Advanced)."
+         radio. Give {holder} a different rigctld TCP Port (Settings ▸ Other programs)."
     )
 }
 
@@ -1776,8 +1777,8 @@ fn held_by_the_broker(port: u16, radio: &str) -> String {
     format!(
         "TCP port {port} is {radio}'s Network Address (127.0.0.1:{port}), and Share this radio \
          with other programs is on {port} too: {radio} would read and command Nexus itself instead \
-         of its own radio. Change the Share this radio port (Settings ▸ Radio ▸ Transmit limits & \
-         sharing)."
+         of its own radio. Change the Share this radio port (Settings ▸ Other programs ▸ Programs that use this radio \
+         (rigctld))."
     )
 }
 

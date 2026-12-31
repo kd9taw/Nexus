@@ -1,5 +1,5 @@
 //! A path over the day — the per-path prediction folded into one compact band × UTC-hour grid
-//! a strip can draw, and the ten fixed DX regions the region strips sweep.
+//! a strip can draw, and the fixed DX regions the region strips sweep.
 //!
 //! [`path_day`] takes the short-path prediction (with its geometry) and, when the engine models
 //! it, the long-path one, and keeps per band and hour exactly what a strip shows: each route's
@@ -195,16 +195,23 @@ pub struct PathRegion {
     pub zones: &'static [u8],
 }
 
-/// The ten regions, in their default order (used as-is on an empty log). Each anchor is a point
+/// The regions, in their default order (used as-is on an empty log). Each anchor is a point
 /// with real on-air activity inside the region; the zones are the CQ zones the region stands
-/// for. North America is not one of them, and Antarctica has no zone of its own (its stations
-/// count in the zones of their longitude), so the polar region counts the Arctic zone only.
-pub const PATH_REGIONS: [PathRegion; 10] = [
+/// for. North America is one for the stations outside it only ([`regions_from`]); its anchor is
+/// Chicago, between the coasts. Antarctica has no zone of its own (its stations count in the zones
+/// of their longitude), so the polar region counts the Arctic zone only.
+pub const PATH_REGIONS: [PathRegion; 11] = [
     PathRegion {
         id: "eu",
         lat: 50.1,
         lon: 8.7,
         zones: &[14, 15, 16, 20],
+    },
+    PathRegion {
+        id: "na",
+        lat: 41.9,
+        lon: -87.6,
+        zones: &[1, 2, 3, 4, 5, 6],
     },
     PathRegion {
         id: "ja",
@@ -262,6 +269,23 @@ pub const PATH_REGIONS: [PathRegion; 10] = [
     },
 ];
 
+/// Whether a point is in North America as DXCC counts it: Alaska, Greenland, Mexico, Central America
+/// and the Caribbean are, Hawaii and the islands off Venezuela are not. Boxes, so a small island or
+/// a border can fall on the wrong side ([`crate::model::Region::from_latlon`] is coarser still: it
+/// takes Hawaii in and leaves Panama out).
+pub fn in_north_america((lat, lon): (f64, f64)) -> bool {
+    let west = if lat >= 50.0 { -180.0 } else { -140.0 };
+    let east = if lat >= 59.0 { -25.0 } else { -50.0 };
+    let south = if lon < -77.3 { 7.0 } else { 12.6 };
+    lat >= south && (west..east).contains(&lon)
+}
+
+/// The regions for a station at `me`: all of them, less North America for a station in it.
+fn regions_from(me: (f64, f64)) -> impl Iterator<Item = &'static PathRegion> {
+    let home = in_north_america(me);
+    PATH_REGIONS.iter().filter(move |r| !(home && r.id == "na"))
+}
+
 /// One region's day, as the sweep makes it and the shell keeps it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -295,8 +319,7 @@ pub fn sweep_regions(
     kp_now: Option<f32>,
     forecast: Option<&KpForecast>,
 ) -> Vec<RegionDay> {
-    PATH_REGIONS
-        .iter()
+    regions_from(me)
         .filter_map(|r| {
             let dx = (r.lat, r.lon);
             let (mut sp, lp) = std::thread::scope(|s| {
@@ -623,8 +646,7 @@ mod tests {
         let eng = HeuristicEngine::new(Some(BOSTON));
         let mut days = sweep_regions(&eng, BOSTON, MAY_12Z, &wx, Some(2.0), None);
         let ids: Vec<&str> = days.iter().map(|d| d.id.as_str()).collect();
-        let want: Vec<&str> = PATH_REGIONS.iter().map(|r| r.id).collect();
-        assert_eq!(ids, want);
+        assert_eq!(ids, FROM_NORTH_AMERICA);
         assert!(days.iter().all(|d| day_is_well_formed(&d.day)));
         // The heuristic models no long path: nothing long is claimed.
         assert!(days.iter().all(|d| d.day.muf_long.is_none()
@@ -660,12 +682,68 @@ mod tests {
         assert!(polar("eu") && !polar("carib"));
     }
 
+    /// The regions a station in North America has, in order.
+    const FROM_NORTH_AMERICA: [&str; 10] = [
+        "eu", "ja", "vk", "pacific", "sa", "af", "carib", "me", "sas", "polar",
+    ];
+
     #[test]
-    fn ten_regions_with_distinct_ids_and_zones() {
+    fn north_america_is_a_region_for_every_station_outside_it_and_for_none_in_it() {
+        let ids = |grid: &str| -> Vec<String> {
+            let me = crate::geo::maidenhead_to_latlon(grid).unwrap();
+            let eng = HeuristicEngine::new(Some(me));
+            sweep_regions(&eng, me, MAY_12Z, &SpaceWx::default(), None, None)
+                .into_iter()
+                .map(|d| d.id)
+                .collect()
+        };
+        for (place, grid) in [
+            ("Boston", "FN42"),
+            ("Chicago", "EN61"),
+            ("Los Angeles", "DM04"),
+            ("Miami", "EL95"),
+            ("Anchorage", "BP51"),
+            ("Adak", "AO11"),
+            ("Toronto", "FN03"),
+            ("St. John's", "GN37"),
+            ("Whitehorse", "CP20"),
+            ("Mexico City", "EK09"),
+            ("San Jose, Costa Rica", "EJ79"),
+            ("Panama City", "FJ09"),
+            ("Havana", "EL83"),
+            ("San Juan", "FK68"),
+            ("Barbados", "GK03"),
+            ("Bermuda", "FM72"),
+            ("Nuuk", "GP44"),
+            ("Tasiilaq", "HP15"),
+        ] {
+            assert_eq!(ids(grid), FROM_NORTH_AMERICA, "{place}");
+        }
+        let mut with = FROM_NORTH_AMERICA.to_vec();
+        with.insert(1, "na");
+        for (place, grid) in [
+            ("London", "IO91"),
+            ("Tokyo", "PM95"),
+            ("Sydney", "QF56"),
+            ("Honolulu", "BL11"),
+            ("Caracas", "FK60"),
+            ("Curacao", "FK52"),
+            ("Trinidad", "FK90"),
+            ("Cartagena", "FK20"),
+            ("Bogota", "FJ24"),
+            ("Reykjavik", "HP94"),
+            ("the Azores", "HM77"),
+        ] {
+            assert_eq!(ids(grid), with, "{place}");
+        }
+    }
+
+    #[test]
+    fn eleven_regions_with_distinct_ids_and_zones() {
         let mut ids: Vec<&str> = PATH_REGIONS.iter().map(|r| r.id).collect();
         ids.sort_unstable();
         ids.dedup();
-        assert_eq!(ids.len(), 10);
+        assert_eq!(ids.len(), 11);
         let mut zones: Vec<u8> = PATH_REGIONS
             .iter()
             .flat_map(|r| r.zones.iter().copied())

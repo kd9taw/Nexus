@@ -7,7 +7,9 @@
 //! - **One thread, "nexus-osn-figures"**, started once per run ([`spawn`]). It wakes every
 //!   [`EVERY`], reads the settings from the engine with `engine_try_lock`, and makes the one request
 //!   that is due, if any ([`wake`]). ⛔ A wake that could not read the engine asks nothing: the last
-//!   answer about the operator's consent is never used in place of the present one.
+//!   answer about the operator's consent is never used in place of the present one. The request
+//!   starts as every request to the network does ([`tempo_app::osn::ask`], [`crate::osn::may_start`]),
+//!   so none starts once Nexus is closing either.
 //! - **Nothing waits for a request.** The engine is let go before it starts, and the figures' own
 //!   lock is free while it runs, so a screen's read never waits on the network.
 //! - **The settings are read again when an answer is in** ([`ReadAgain`]): the gate may have shut
@@ -26,13 +28,13 @@ use std::path::Path;
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
-use tempo_app::engine::{engine_lock, engine_try_lock, Engine};
-use tempo_app::osn::{server_url, Reply, REQUEST_TIMEOUT_S};
+use tempo_app::engine::{engine_lock, Engine};
+use tempo_app::osn::{server_url, Leave, Reply, REQUEST_TIMEOUT_S};
 use tempo_app::osn_figures::{
     lock, pass, Context, Figures, FiguresState, Getter, Notice, Route, View, GIVEN_NAME,
 };
 
-use crate::osn::{now, retry_after_s, user_agent, EVERY, REPLY_CAP};
+use crate::osn::{may_start, now, retry_after_s, user_agent, EVERY, REPLY_CAP};
 use crate::SharedEngine;
 
 /// The figures, one per process: the worker and the commands share them.
@@ -43,15 +45,16 @@ fn shared() -> &'static Mutex<Figures> {
 
 /// The real GET. Its client is built on first use, so a run that never asks never makes one. It
 /// follows no redirect (one comes back as the reply, a refusal), keeps no cookie and no copy of an
-/// answer, and asks for a compressed one.
-struct Http {
+/// answer, and asks for a compressed one. The report card's requests go through it too
+/// ([`crate::osn_card`]).
+pub(crate) struct Http {
     /// What a whole request may take, its reply included.
     limit: Duration,
     client: OnceLock<Result<reqwest::blocking::Client, String>>,
 }
 
 impl Http {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::within(Duration::from_secs(REQUEST_TIMEOUT_S))
     }
 
@@ -60,6 +63,12 @@ impl Http {
             limit,
             client: OnceLock::new(),
         }
+    }
+
+    /// Whether a request was ever made ready.
+    #[cfg(test)]
+    pub(crate) fn made(&self) -> bool {
+        self.client.get().is_some()
     }
 
     fn client(&self) -> Result<&reqwest::blocking::Client, String> {
@@ -79,7 +88,10 @@ impl Http {
 }
 
 impl Getter for Http {
-    fn get(&self, url: &str) -> Result<Reply, String> {
+    /// ⛔ A test build asks a stand-in on this machine and no other server.
+    fn get(&self, _: Leave, url: &str) -> Result<Reply, String> {
+        #[cfg(test)]
+        assert!(url.starts_with("http://127."), "a test asked a server");
         // The limit set on the request, not only on the client: the client's starts afresh at each
         // read of the body, so a server that trickles its reply would hold the request for as long
         // as it liked. The request's own counts from the start to the last byte.
@@ -114,20 +126,14 @@ impl Getter for Http {
 
 /// What the rules need from the engine now.
 fn context(eng: &Engine) -> Context {
-    Context::from_settings(eng.settings(), eng.in_field_day())
+    let s = eng.settings();
+    let me = propagation::geo::maidenhead_to_latlon(&s.mygrid);
+    Context::from_settings(s, eng.in_field_day())
+        .with_north_america(me.is_some_and(|me| !propagation::in_north_america(me)))
 }
 
-/// [`context`], or `None` when the engine is busy. The engine is let go before this returns.
-fn read(engine: &SharedEngine) -> Option<Context> {
-    match engine_try_lock(engine) {
-        Ok(eng) => Some(context(&eng)),
-        Err(std::sync::TryLockError::Poisoned(p)) => Some(context(&p.into_inner())),
-        Err(std::sync::TryLockError::WouldBlock) => None,
-    }
-}
-
-/// `getter`, with the settings read again once the answer is in and before the rules take it: a
-/// request can be on its way for [`REQUEST_TIMEOUT_S`], and ⛔ an answer that comes after the gate
+/// `getter`, with the settings read right before a request, which a busy engine puts off, and again
+/// once the answer is in and before the rules take it: a request can be on its way for [`REQUEST_TIMEOUT_S`], and ⛔ an answer that comes after the gate
 /// shut is dropped. This read waits for the engine rather than skip; the thread holds nothing then.
 struct ReadAgain<'a> {
     getter: &'a dyn Getter,
@@ -136,15 +142,19 @@ struct ReadAgain<'a> {
 }
 
 impl Getter for ReadAgain<'_> {
-    fn get(&self, url: &str) -> Result<Reply, String> {
-        let reply = self.getter.get(url);
+    fn take_present(&self, figures: &Mutex<Figures>) -> bool {
+        may_start(self.engine, context, |ctx| lock(figures).configure(ctx))
+    }
+
+    fn get(&self, leave: Leave, url: &str) -> Result<Reply, String> {
+        let reply = self.getter.get(leave, url);
         let ctx = context(&engine_lock(self.engine));
         lock(self.figures).configure(ctx);
         reply
     }
 }
 
-/// One wake of the worker. Nothing is asked when the engine was busy. The file of notices given is
+/// One wake of the worker. Nothing is asked when the engine is busy. The file of notices given is
 /// `given`.
 fn wake(
     figures: &Mutex<Figures>,
@@ -154,10 +164,6 @@ fn wake(
     given: &Path,
     now: impl Fn() -> u64,
 ) {
-    let Some(ctx) = read(engine) else {
-        return;
-    };
-    lock(figures).configure(ctx);
     let getter = ReadAgain {
         getter,
         figures,
@@ -243,4 +249,4 @@ pub fn osn_notices(after: u64) -> Vec<Notice> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

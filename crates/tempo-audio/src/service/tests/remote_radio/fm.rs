@@ -42,6 +42,10 @@ fn peer(mode: &str, ignore_tone: bool) -> Peer {
 }
 
 pub(super) fn station(peer: &Peer, fm: bool, offset: i64) -> Station {
+    station_with_tone(peer, fm, offset, 88.55)
+}
+
+fn station_with_tone(peer: &Peer, fm: bool, offset: i64, tone_hz: f32) -> Station {
     let mut s = Station::configured(peer, |settings| {
         settings.operating_mode = tempo_app::settings::OperatingMode::Phone;
         settings.dial_mhz = 145.5;
@@ -49,7 +53,7 @@ pub(super) fn station(peer: &Peer, fm: bool, offset: i64) -> Station {
         settings.phone_mode = if fm { "fm" } else { "ssb" }.into();
         settings.rptr_shift = "+".into();
         settings.rptr_offset_override_hz = offset;
-        settings.ctcss_tone_hz = 88.55;
+        settings.ctcss_tone_hz = tone_hz;
         settings.ensure_radio_profiles();
     });
     s.state.last_dial = 145_500_000;
@@ -216,6 +220,14 @@ fn remote_fm_partial_cross_band_failure_cannot_replay_after_later_dial_polling()
             initial.into_iter().filter(|s| s != "T 0").collect::<Vec<_>>(),
             "later CAT observations must not replay an uncertain remote transaction; ignored tone: {ignore_tone}");
         assert_eq!(s.state.remote_retune_uncertain, ignore_tone);
+        // Taken in part: the shift the radio had is still one it may have, and is judged.
+        let held = s.rig.held_repeater().shifts_hz();
+        assert!(held.contains(&Some(5_000_000)), "{held:?}");
+        assert_eq!(held.len() > 1, ignore_tone, "{held:?}");
+        // Taken in part: the shift the radio had is still one it may have, and is judged.
+        let held = s.rig.held_repeater().shifts_hz();
+        assert!(held.contains(&Some(5_000_000)), "{held:?}");
+        assert_eq!(held.len() > 1, ignore_tone, "{held:?}");
         if ignore_tone {
             let before_local = writes(&peer).len();
             let recovery = if remote_recovery {
@@ -278,5 +290,97 @@ fn remote_fm_partial_cross_band_failure_cannot_replay_after_later_dial_polling()
         }
         assert!(!engine_lock(&s.engine).tx_enabled());
         assert!(s.backend.played.is_empty());
+    }
+}
+
+/// ⭐ A repeater picked from Remote switches the tone on too, on a radio whose tone command only
+/// sets the frequency (an Icom through Hamlib), and one without a tone switches it off and never
+/// sends tone 0, which this one refuses. The pick is then the loop's own configuration, so
+/// nothing would switch the tone later.
+#[test]
+fn remote_fm_switches_the_tone_on_and_off_on_a_radio_with_a_switch_of_its_own() {
+    // (the tone picked, the radio's tone in tenths of Hz and its switch before, the lines sent)
+    for (tone_hz, before, tone_lines, after) in [
+        (88.5, (1000, false), vec!["C 885", "U TONE 1"], (885, true)),
+        (88.5, (885, false), vec!["C 885", "U TONE 1"], (885, true)),
+        (0.0, (1000, true), vec!["U TONE 0"], (1000, false)),
+        (0.0, (1000, false), vec![], (1000, false)),
+    ] {
+        let tone = Arc::new(Mutex::new(before));
+        let radio = tone.clone();
+        let fm = Mutex::new((String::from("None"), 0_i64));
+        let peer = retuning_peer(145_500_000, "USB", move |line, _| {
+            let (mut fm, mut tone) = (fm.lock().unwrap(), radio.lock().unwrap());
+            let value = line.split(' ').nth(1).unwrap_or("");
+            match line.split(' ').next().unwrap() {
+                "\\dump_caps" => {
+                    return Some("Caps dump for model: 3085\nSet functions: TONE TSQL \n".into())
+                }
+                "r" => return Some(format!("{}\n", fm.0)),
+                "o" => return Some(format!("{}\n", fm.1)),
+                "c" => return Some(format!("{}\n", tone.0)),
+                "u" if value == "TONE" => return Some(format!("{}\n", u8::from(tone.1))),
+                "l" if value == "RFPOWER" => return Some("0.1\n".into()),
+                "R" => fm.0 = value.into(),
+                "O" => fm.1 = value.parse().unwrap(),
+                "C" if value == "0" => return Some("RPRT -9\n".into()),
+                "C" => tone.0 = value.parse().unwrap(),
+                "U" if value == "TONE" => tone.1 = line == "U TONE 1",
+                _ => return None,
+            }
+            Some("RPRT 0\n".into())
+        });
+        let mut s = station_with_tone(&peer, false, 0, tone_hz);
+        s.rig.set_hamlib_model(3085);
+        let receipt = {
+            let mut e = engine_lock(&s.engine);
+            let connection = e
+                .remote_monitor_observation()
+                .radio
+                .readings
+                .cat
+                .unwrap()
+                .connection_generation;
+            e.queue_remote_phone_mode(
+                None,
+                Some("FM"),
+                connection,
+                s.authority.permit(unexpired_deadline()).unwrap(),
+            )
+            .unwrap()
+        };
+        s.step();
+        let sent: Vec<String> = writes(&peer)
+            .into_iter()
+            .filter(|l| l.starts_with("C ") || l.starts_with("U "))
+            .collect();
+        assert_eq!(sent, tone_lines, "{tone_hz} Hz, was {before:?}");
+        assert_eq!(*tone.lock().unwrap(), after, "{tone_hz} Hz, was {before:?}");
+        assert!(
+            matches!(
+                receipt.outcome(),
+                Outcome::Applied {
+                    evidence: Evidence::RadioReadback
+                }
+            ),
+            "{tone_hz} Hz, was {before:?}: {:?}",
+            receipt.outcome()
+        );
+
+        // This radio (an IC-705) drops its tone on a frequency change, so the shack's next dial
+        // switches a tone picked from Remote on again, and only that.
+        let sent = writes(&peer).len();
+        engine_lock(&s.engine).set_frequency(145.550, "2m", "FM");
+        s.step();
+        let since: Vec<String> = writes(&peer)[sent..]
+            .iter()
+            .filter(|l| !l.starts_with("M "))
+            .cloned()
+            .collect();
+        let mut want = vec!["F 145550000"];
+        if tone_hz > 0.0 {
+            want.push("U TONE 1");
+        }
+        assert_eq!(since, want, "{tone_hz} Hz, was {before:?}: the next dial");
     }
 }

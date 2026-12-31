@@ -21,6 +21,7 @@ import { useShellChrome } from '../features/selfFed/shell'
 import { drivesAnotherStation } from '../features/durableStore'
 import { GlobalBar, SectionRow, type ShellTx } from './ShellBars'
 import { SideStage } from './SideStage'
+import { AboutNexus } from '../components/AboutNexus'
 import { Welcome, type WelcomeChange } from './Welcome'
 import { markWelcomeSeen, readWelcomeState, shouldOfferWelcome } from './welcomeRule'
 import { markOsnFiguresSeen, markOsnHeardSeen, markOsnSeen, osnIdentified, readOsnFiguresSeen, readOsnHeardSeen, readOsnSeen, shouldOfferOsnStep } from './osnRule'
@@ -95,6 +96,8 @@ export function AppShell({ tx, top, notices, dashRail = false, children, stage, 
   // From Help at any time. `auto` is "opened by itself": only that one is taken away by operating.
   const [shown, setShown] = useState<'auto' | 'help' | 'osn' | 'figures' | 'heard' | null>(null)
   const [asked, setAsked] = useState(false)
+  /** Help ▸ About Nexus. */
+  const [about, setAbout] = useState(false)
   const ready = c != null
   const contestRunning = c?.mode === 'fieldDay'
   const onAir = c != null && isOnAir(c.radio)
@@ -267,7 +270,7 @@ export function AppShell({ tx, top, notices, dashRail = false, children, stage, 
     <div className="app">
       {top}
       <GlobalBar />
-      <SectionRow tx={tx} onOpenWelcome={openFromHelp} />
+      <SectionRow tx={tx} onOpenWelcome={openFromHelp} onOpenAbout={() => setAbout(true)} />
       {notices}
       {/* `data-dash-rail` while the dashboard rail takes width beside the cockpit: Operate's QSO strip
           keeps its two-row arrangement then (styles.css `.cq-break`). */}
@@ -290,6 +293,7 @@ export function AppShell({ tx, top, notices, dashRail = false, children, stage, 
         osn={shown == null ? null : shown === 'figures' || shown === 'heard' ? shown : osnPage}
         onOsnAnswer={answerOsn}
       />
+      <AboutNexus open={about} onClose={() => setAbout(false)} />
     </div>
   )
 }

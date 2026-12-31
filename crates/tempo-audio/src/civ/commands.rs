@@ -276,6 +276,19 @@ pub fn select_vfo(radio: u8, vfo: &str) -> Option<Frame> {
 pub fn set_split(radio: u8, on: bool) -> Frame {
     Frame::command(radio, 0x0F, &[u8::from(on)])
 }
+/// Read split back (cmd `0F`, no data).
+pub fn read_split(radio: u8) -> Frame {
+    Frame::command(radio, 0x0F, &[])
+}
+/// Is split on, in the reply to [`read_split`]? A repeater shift (`10` to `13`) comes in the same
+/// reply, and means split is off.
+pub fn parse_split(f: &Frame) -> Option<bool> {
+    match (f.cmd, f.data.as_slice()) {
+        (0x0F, [0x01]) => Some(true),
+        (0x0F, [0x00 | 0x10..=0x13]) => Some(false),
+        _ => None,
+    }
+}
 /// FM duplex (repeater shift) — shares cmd `0F`: `10` simplex, `11` DUP−, `12` DUP+.
 pub fn set_duplex(radio: u8, shift: &str) -> Frame {
     let b = match shift {
@@ -404,6 +417,28 @@ pub fn set_repeater_tone(radio: u8, tenths: u32) -> Frame {
 pub fn set_tone_func(radio: u8, on: bool) -> Frame {
     Frame::command(radio, 0x16, &[0x42, u8::from(on)])
 }
+/// Tone squelch off (cmd `16 43 00`): a switch of its own beside [`set_tone_func`]'s, in the CI-V
+/// reference of every [`IcomModel`].
+pub fn tone_squelch_off(radio: u8) -> Frame {
+    Frame::command(radio, 0x16, &[0x43, 0x00])
+}
+/// Every tone, tone squelch and DTCS setting off at once (cmd `16 5D 00`), on a radio that has DTCS
+/// ([`has_dtcs`]).
+pub fn tone_mode_off(radio: u8) -> Frame {
+    Frame::command(radio, 0x16, &[0x5D, 0x00])
+}
+/// DTCS off (cmd `16 4B 00`), on a radio that has it ([`has_dtcs`]).
+pub fn dtcs_off(radio: u8) -> Frame {
+    Frame::command(radio, 0x16, &[0x4B, 0x00])
+}
+/// Does this radio have DTCS (`16 4B`) and the combined tone setting (`16 5D`)? The CI-V references of
+/// the IC-705, the IC-9700 and the IC-905 list both; the other models' list neither.
+pub fn has_dtcs(model: IcomModel) -> bool {
+    match model {
+        IcomModel::Ic705 | IcomModel::Ic9700 | IcomModel::Ic905 => true,
+        IcomModel::Ic7300 | IcomModel::Ic7610 | IcomModel::Ic7760 | IcomModel::Ic7300Mk2 => false,
+    }
+}
 
 /// Satellite mode (`16 5A`): Main = downlink/RX, Sub = uplink/TX, full duplex —
 /// the IC-9700/IC-910H cross-band contract. TX always leaves on Sub while it is
@@ -508,6 +543,20 @@ pub const LVL_COMP: u8 = 0x0E;
 /// to. The two are adjacent knobs on the front panel and adjacent bytes on the bus.
 pub const LVL_MONITOR_GAIN: u8 = 0x15;
 
+/// THE MANUAL NOTCH'S POSITION: `14 0D`, "[NOTCH] position", 0000 to 0255 (IC-7300 Full Manual,
+/// command table; the IC-9700's guide adds "0000=max. counterclockwise, 0128=center, 0255=max.
+/// clockwise"). Hamlib's `NOTCHF_RAW`, the byte over 255.
+///
+/// ⚠️ A POSITION AND NOT A FREQUENCY: Icom gives no figure in Hz for it, so none is claimed. And not
+/// a [`level_sub`] entry, whose percent path reaches 101 of the 256 positions: too coarse to null
+/// a tone with ([`set_notch_pos`]).
+pub const LVL_NOTCH_POS: u8 = 0x0D;
+/// Set the manual notch's position, 0 to 255.
+pub fn set_notch_pos(radio: u8, pos: u8) -> Frame {
+    let [hi, lo] = level_to_bcd2(u16::from(pos));
+    Frame::command(radio, 0x14, &[LVL_NOTCH_POS, hi, lo])
+}
+
 /// Hamlib level token → its `0x14` sub-command, for the fractional 0..1 levels the generic
 /// [`set_dsp_level`] / [`read_dsp_level`] pair serves. One table shared by the broker's
 /// getter and setter so the two cannot disagree — exactly what [`func_sub`] does for the
@@ -521,8 +570,9 @@ pub const LVL_MONITOR_GAIN: u8 = 0x15;
 /// is Hz. An entry here would clamp every notch frequency above 100 Hz to full scale and
 /// park the notch at the end of its range for every operator, silently. Nor is one needed
 /// for parity: Hamlib 4.5.5's own Icom backend has no `NOTCHF` for ANY rig Nexus drives
-/// natively — it carries `NOTCHF_RAW` (`14 0D`), a raw 0..255 notch POSITION — so a
-/// Hamlib-served IC-7300 answers `NOTCHF` "not available" exactly as this daemon does.
+/// natively — it carries `NOTCHF_RAW` (`14 0D`), a raw 0..255 notch POSITION, which this
+/// daemon serves too ([`LVL_NOTCH_POS`]) — so a Hamlib-served IC-7300 answers `NOTCHF` "not
+/// available" exactly as this daemon does.
 /// Serving it in Hz needs the rig's Hz↔position curve, which is a bench measurement.
 pub fn level_sub(token: &str) -> Option<u8> {
     Some(match token {
@@ -1652,6 +1702,23 @@ fn from_bcd(b: u8) -> u8 {
 
 #[cfg(test)]
 mod tests {
+
+    /// A reply that is not one of the manual's is no answer, never "split off".
+    #[test]
+    fn a_split_reply_is_on_off_or_no_answer() {
+        assert_eq!(
+            read_split(0x94).to_bytes(),
+            [0xFE, 0xFE, 0x94, 0xE0, 0x0F, 0xFD]
+        );
+        let reply = |cmd, data: &[u8]| parse_split(&Frame::command(0xE0, cmd, data));
+        assert_eq!(reply(0x0F, &[0x01]), Some(true));
+        for off in [0x00, 0x10, 0x11, 0x12, 0x13] {
+            assert_eq!(reply(0x0F, &[off]), Some(false));
+        }
+        assert_eq!(reply(0x0F, &[]), None);
+        assert_eq!(reply(0x0F, &[0x02]), None);
+        assert_eq!(reply(0x07, &[0x00]), None);
+    }
 
     /// `16 58`, the SSB transmit bandwidth, byte for byte as the Icom CI-V references give it
     /// (IC-7300 to the IC-7760 alike): `FE FE <radio> E0 16 58 [00|01|02] FD`. Not band-directed:

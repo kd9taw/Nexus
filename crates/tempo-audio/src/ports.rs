@@ -217,7 +217,7 @@ fn pty_links_in(dirs: &[std::path::PathBuf], hardware: &[String]) -> Vec<String>
 ///
 /// Takes the key so it is testable without touching the real registry.
 #[cfg(all(feature = "serial", windows))]
-fn windows_registry_ports_in(key_path: &str) -> Vec<String> {
+pub(crate) fn windows_registry_ports_in(key_path: &str) -> Vec<String> {
     use std::os::windows::ffi::{OsStrExt, OsStringExt};
     // Hand-rolled rather than adding a registry crate for one read: this is ~40 lines against a
     // new dependency on the operator's serial path, and dependencies here are permanent.
@@ -569,14 +569,21 @@ fn macos_pty_slave_major() -> Option<i64> {
 }
 
 /// A USB serial port plus the descriptor fields zero-config setup reads to identify
-/// the radio (model from `product`) and the bridge chip / driver (from `vid`).
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// the radio (model from `product`, or for an Icom from `serial`), which port of a two-port
+/// device this is (`interface`) and the bridge chip / driver (from `vid`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct UsbPort {
     pub port_name: String,
     pub vid: u16,
     pub pid: u16,
     pub product: String,
     pub manufacturer: String,
+    /// The USB serial number as the system gives it, `""` for none. Never shown or copied: it
+    /// names one device. On Windows an Icom's is read whole ([`whole_windows_serial`]).
+    pub serial: String,
+    /// The USB interface number: which port of a multi-port device. A single-port cable has one
+    /// too on Linux (0) and none on Windows, so by itself it says nothing.
+    pub interface: Option<u8>,
 }
 
 /// USB serial ports currently present, with their USB descriptor fields. Non-USB
@@ -591,13 +598,25 @@ pub fn available_usb_ports() -> Vec<UsbPort> {
             Ok(ports) => ports
                 .into_iter()
                 .filter_map(|p| match p.port_type {
-                    SerialPortType::UsbPort(info) => Some(UsbPort {
-                        port_name: p.port_name,
-                        vid: info.vid,
-                        pid: info.pid,
-                        product: info.product.unwrap_or_default(),
-                        manufacturer: info.manufacturer.unwrap_or_default(),
-                    }),
+                    SerialPortType::UsbPort(info) => {
+                        let serial = info.serial_number.unwrap_or_default();
+                        #[cfg(windows)]
+                        let serial = if cut_at_a_dash(&serial) {
+                            let named = windows_usb_instances(info.vid, info.pid);
+                            whole_windows_serial(serial, &p.port_name, &named)
+                        } else {
+                            serial
+                        };
+                        Some(UsbPort {
+                            port_name: p.port_name,
+                            vid: info.vid,
+                            pid: info.pid,
+                            product: info.product.unwrap_or_default(),
+                            manufacturer: info.manufacturer.unwrap_or_default(),
+                            serial,
+                            interface: info.interface,
+                        })
+                    }
                     _ => None,
                 })
                 .collect(),
@@ -617,6 +636,130 @@ pub fn available_usb_ports() -> Vec<UsbPort> {
         );
         ports
     })
+}
+
+/// `serialport` reads a Windows serial number only up to the first character that is not a letter
+/// or a digit, so an Icom's `IC-7300_0201…` arrives as `IC`. That stump is the one serial number
+/// worth reading again; any other is left as the library gave it.
+#[cfg_attr(not(all(feature = "serial", windows)), allow(dead_code))]
+fn cut_at_a_dash(serial: &str) -> bool {
+    serial.eq_ignore_ascii_case("IC")
+}
+
+/// The whole serial number of the device at `port`, from `named`: the instance names Windows keeps
+/// for this vendor and product, each with the port name it was given ([`windows_usb_instances`]).
+/// Windows keeps devices that are not plugged in as well, so a port name that two of them claim
+/// says nothing, and `cut` stays as it is.
+#[cfg_attr(not(all(feature = "serial", windows)), allow(dead_code))]
+fn whole_windows_serial(cut: String, port: &str, named: &[(String, String)]) -> String {
+    let mut whole = named.iter().filter(|(instance, name)| {
+        same_port(name, port)
+            && instance
+                .get(..cut.len())
+                .is_some_and(|head| head.eq_ignore_ascii_case(&cut))
+    });
+    match (whole.next(), whole.next()) {
+        (Some((instance, _)), None) => instance.clone(),
+        _ => cut,
+    }
+}
+
+/// `(instance name, port name)` of every device Windows knows under this vendor and product id,
+/// plugged in or not: `HKLM\\SYSTEM\\CurrentControlSet\\Enum\\USB`. For a device with a serial number
+/// the instance name IS that number. Reads the registry only; no port is opened.
+#[cfg(all(feature = "serial", windows))]
+fn windows_usb_instances(vid: u16, pid: u16) -> Vec<(String, String)> {
+    use std::os::windows::ffi::OsStrExt;
+    #[link(name = "advapi32")]
+    extern "system" {
+        fn RegOpenKeyExW(key: isize, sub: *const u16, opts: u32, sam: u32, out: *mut isize) -> i32;
+        fn RegEnumKeyExW(
+            key: isize,
+            index: u32,
+            name: *mut u16,
+            name_len: *mut u32,
+            reserved: *mut u32,
+            class: *mut u16,
+            class_len: *mut u32,
+            written: *mut u64,
+        ) -> i32;
+        fn RegGetValueW(
+            key: isize,
+            sub: *const u16,
+            value: *const u16,
+            flags: u32,
+            kind: *mut u32,
+            data: *mut u16,
+            data_len: *mut u32,
+        ) -> i32;
+        fn RegCloseKey(key: isize) -> i32;
+    }
+    const HKEY_LOCAL_MACHINE: isize = -2147483646; // 0x80000002 as isize
+    const KEY_READ: u32 = 0x2_0019;
+    const RRF_RT_REG_SZ: u32 = 0x2;
+    const ERROR_SUCCESS: i32 = 0;
+    let wide = |s: &str| -> Vec<u16> {
+        std::ffi::OsStr::new(s)
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect()
+    };
+
+    let path = wide(&format!(
+        "SYSTEM\\CurrentControlSet\\Enum\\USB\\VID_{vid:04X}&PID_{pid:04X}"
+    ));
+    let mut key: isize = 0;
+    // SAFETY: `path` is NUL-terminated and outlives the call; `key` is a live out-pointer.
+    if unsafe { RegOpenKeyExW(HKEY_LOCAL_MACHINE, path.as_ptr(), 0, KEY_READ, &mut key) }
+        != ERROR_SUCCESS
+    {
+        return Vec::new();
+    }
+    let value = wide("PortName");
+    let mut out = Vec::new();
+    for i in 0u32.. {
+        let mut name = [0u16; 256];
+        let mut name_len = name.len() as u32;
+        // SAFETY: `name` holds `name_len` units; the other pointers may be null by contract.
+        let rc = unsafe {
+            RegEnumKeyExW(
+                key,
+                i,
+                name.as_mut_ptr(),
+                &mut name_len,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        };
+        if rc != ERROR_SUCCESS {
+            break; // ERROR_NO_MORE_ITEMS, or anything else: stop rather than guess
+        }
+        let instance = String::from_utf16_lossy(&name[..(name_len as usize).min(name.len())]);
+        let sub = wide(&format!("{instance}\\Device Parameters"));
+        let mut data = [0u16; 64];
+        let mut bytes = std::mem::size_of_val(&data) as u32;
+        // SAFETY: `sub` and `value` are NUL-terminated; `data` holds `bytes` bytes.
+        let rc = unsafe {
+            RegGetValueW(
+                key,
+                sub.as_ptr(),
+                value.as_ptr(),
+                RRF_RT_REG_SZ,
+                std::ptr::null_mut(),
+                data.as_mut_ptr(),
+                &mut bytes,
+            )
+        };
+        if rc == ERROR_SUCCESS {
+            let end = data.iter().position(|&c| c == 0).unwrap_or(data.len());
+            out.push((instance, String::from_utf16_lossy(&data[..end])));
+        }
+    }
+    // SAFETY: `key` was opened above and is closed once.
+    unsafe { RegCloseKey(key) };
+    out
 }
 
 /// Panic containment for [`available_usb_ports`] — the same guard [`available_ports`] and
@@ -850,6 +993,30 @@ fn usb_identities() -> Vec<(String, tempo_app::serial_port::PortIdentity)> {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    /// The library hands an Icom's `IC-7300_0201…` over as `IC`. The whole of it comes back from
+    /// Windows' own list, and only when one device there has that port.
+    #[test]
+    fn a_serial_number_cut_at_a_dash_is_read_whole_when_one_device_has_the_port() {
+        let named = |list: &[(&str, &str)]| -> Vec<(String, String)> {
+            list.iter()
+                .map(|(i, p)| (i.to_string(), p.to_string()))
+                .collect()
+        };
+        let read =
+            |list: &[(&str, &str)]| super::whole_windows_serial("IC".into(), "COM3", &named(list));
+        let other = ("0001", "COM4");
+        assert_eq!(
+            read(&[other, ("IC-7300_02012345", "com3")]),
+            "IC-7300_02012345"
+        );
+        assert_eq!(read(&[other]), "IC");
+        assert_eq!(read(&[("0001", "COM3")]), "IC", "another device's name");
+        let two = [("IC-7300_02012345", "COM3"), ("IC-9700_13001234_A", "COM3")];
+        assert_eq!(read(&two), "IC", "two claim the port: nobody is picked");
+        assert!(super::cut_at_a_dash("IC") && super::cut_at_a_dash("ic"));
+        assert!(!super::cut_at_a_dash("") && !super::cut_at_a_dash("0001"));
+    }
+
     /// Every spelling of one port is that port; different ports never are; empty is nothing.
     #[test]
     fn same_port_sees_through_case_the_win32_prefix_and_the_mac_tty_twin() {
@@ -932,6 +1099,7 @@ pub(crate) mod tests {
             pid: 0xea70,
             product: "CP2105".into(),
             manufacturer: "Silicon Labs".into(),
+            ..Default::default()
         };
         let ports = vec![
             mk("/dev/cu.SLAB_USBtoUART"), // same device+interface as the next one
@@ -1057,6 +1225,7 @@ pub(crate) mod tests {
             pid: 0xea70,
             product: "CP2105".into(),
             manufacturer: "Silicon Labs".into(),
+            ..Default::default()
         };
         let got = collapse_tty_twins(vec![
             mk("/dev/cu.usbserial-A"),
@@ -1229,6 +1398,7 @@ pub(crate) mod tests {
             pid: 0xea60,
             product: "CP2102 USB to UART Bridge Controller".into(),
             manufacturer: "Silicon Labs".into(),
+            ..Default::default()
         };
         assert_eq!(
             guarded_usb_ports(|| vec![port.clone()]),

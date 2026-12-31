@@ -123,7 +123,7 @@ pub(crate) async fn redirected(
         }
         let page = match (result.as_ref().err().copied(), &said) {
             (None, _) => "Nexus is signed in. You can close this tab and go back to Nexus.",
-            (Some("signInRefused"), _) => "The sign-in was cancelled. You can close this tab.",
+            (Some("signInRefused"), _) => "The sign-in was canceled. You can close this tab.",
             (Some("emailUnverified"), _) => {
                 "Confirm your email address with the link Nexus Remote sent you, then sign in again \
                  from Nexus. You can close this tab."

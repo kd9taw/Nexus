@@ -10,6 +10,8 @@
 // mapped is sent back exactly as it was stored — byte for byte, with no `esmRoles` key added.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { findPageRow } from './settingsPages.testkit'
+import { saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
@@ -124,9 +126,9 @@ beforeEach(() => {
 })
 afterEach(cleanup)
 
-const openContesting = async () => fireEvent.click(await screen.findByRole('tab', { name: 'Contesting' }))
+const openContesting = async () => fireEvent.click(await findPageRow('Contests'))
 const save = async () => {
-  fireEvent.click(await screen.findByRole('button', { name: /^Save$/i }))
+  await saveAll()
   await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
 }
 const lastSaved = () => {
@@ -279,7 +281,7 @@ describe('Settings ▸ Contesting ▸ Enter Sends Message', () => {
       },
     }
     renderPanel()
-    fireEvent.click(await screen.findByRole('tab', { name: 'CW' }))
+    fireEvent.click(await findPageRow('CW'))
     fireEvent.click(await screen.findByRole('button', { name: 'Reset to defaults' }))
     await save()
     expect(lastSaved().macros.cwProfiles).toEqual([other, { name: 'Mine', macros: [] }])
@@ -295,7 +297,7 @@ describe('Settings ▸ Contesting ▸ Enter Sends Message', () => {
       },
     }
     renderPanel()
-    fireEvent.click(await screen.findByRole('tab', { name: 'CW' }))
+    fireEvent.click(await findPageRow('CW'))
     fireEvent.click(await screen.findByRole('button', { name: 'Customize' }))
     await openContesting()
     expect(stepSelect('cw', 'again').value, 'AGN has no key of its own').toBe('')

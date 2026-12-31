@@ -16,9 +16,11 @@
 //     turns nothing off; anything live, it is the abort it always was.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, cleanup, act, fireEvent, screen, waitFor } from '@testing-library/react'
+import { findPageRow } from './settingsPages.testkit'
 import { CwCockpit } from './CwCockpit'
 import { patchSettings } from '../settings/patch'
 import { SettingsPanel } from './SettingsPanel'
+import { saveAll } from './settingsSave.testkit'
 import { CONTEST_LAYOUT_ROLES } from '../features/esmRoles'
 import type { AppSnapshot, FieldDayStatus } from '../types'
 import type { FeaturesApi } from '../useFeatures'
@@ -258,6 +260,14 @@ describe('Send once', () => {
     await waitFor(() => expect(sendCw()).toHaveBeenCalledWith('! DE {MYCALL} AGN?'))
   })
 
+  it('a send refused for the other receiver’s dial names that dial', async () => {
+    await renderCockpit(snap({ txAllowed: false, txOtherDial: { receiver: 'main', mhz: 14.01 } }))
+    press('F1')
+    await flush()
+    expect(sendCw()).not.toHaveBeenCalled()
+    expect(pushToast).toHaveBeenLastCalledWith(expect.stringContaining('may transmit on MAIN, 14.0100 MHz'), 'info', 3500)
+  })
+
   it('is refused exactly where the key is — outside the licence nothing reaches send_cw, and the draft stays', async () => {
     await renderCockpit(snap({ txAllowed: false, txRefusal: 'Outside your privileges here' }))
     press('F1')
@@ -288,6 +298,18 @@ describe('Send once', () => {
     await waitFor(() => expect(pushToast).toHaveBeenCalledWith('failed', 'error'))
     expect(editor(), 'the send failed and the editor closed').not.toBeNull()
     expect(field(/^message$/i).value, 'the send failed and the draft was lost').toBe('! DE {MYCALL} PSE K')
+  })
+
+  it('when the station did not take the message, the editor stays open with the draft', async () => {
+    sendCw().mockImplementation(async () => ({ taken: false }))
+    await renderCockpit()
+    fireEvent.contextMenu(key('F2'))
+    fireEvent.change(field(/^message$/i), { target: { value: "! DON'T K" } })
+    fireEvent.click(button('Send once'))
+    await flush()
+    expect(sendCw()).toHaveBeenCalledWith("! DON'T K")
+    expect(editor(), 'nothing was sent and the editor closed').not.toBeNull()
+    expect(field(/^message$/i).value).toBe("! DON'T K")
   })
 
   it('keys ONCE however often it is pressed while the engine answers; refused, it can be pressed again', async () => {
@@ -363,6 +385,8 @@ describe('Save writes the store Settings ▸ CW ▸ Macros edits', () => {
   async function openSettingsCw() {
     for (const name of ['getRigModels', 'getAllRigModels', 'getSerialPortsDetailed', 'getBandPlan', 'getCredentialsStatus', 'getConnectionLog', 'detectRigs'])
       api.get(name).mockImplementation(async () => [])
+    // Settings opens on My station, which reads the feeds: none to report.
+    api.get('getFeedHealth').mockImplementation(async () => null)
     api.get('getAudioDevices').mockImplementation(async () => ({ input: [], output: [] }))
     api.get('appVersion').mockImplementation(async () => '0.0.0')
     render(
@@ -380,7 +404,7 @@ describe('Save writes the store Settings ▸ CW ▸ Macros edits', () => {
         features={settingsFeatures}
       />,
     )
-    fireEvent.click(await screen.findByRole('tab', { name: 'CW' }))
+    fireEvent.click(await findPageRow('CW'))
   }
 
   it('on a profile of the operator’s own: that ONE key, over the live settings — and Settings shows it', async () => {
@@ -431,7 +455,7 @@ describe('Save writes the store Settings ▸ CW ▸ Macros edits', () => {
     setSettings().mockClear()
     await openSettingsCw()
     fireEvent.click(await screen.findByRole('button', { name: 'Customize' }))
-    fireEvent.click(await screen.findByRole('button', { name: /^Save$/i }))
+    await saveAll()
     await waitFor(() => expect(setSettings()).toHaveBeenCalled())
     const customized = (lastSaved().macros.cwProfiles as { macros: { key: string; label: string; text: string }[] }[])[0].macros
     expect(ours).toEqual(customized.map((m) => (m.key === 'F3' ? { ...m, text: '! UR {RST} {RST} BK' } : m)))
@@ -629,5 +653,62 @@ describe('Esc with the editor open', () => {
     fireEvent.contextMenu(key('F1'))
     fireEvent.keyDown(field(/^message$/i), { key: 'Escape' })
     expect(api.get('haltTx')).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('typed text leaves its field only when it is taken', () => {
+  const typed = () => document.querySelector('.cw-type') as HTMLInputElement
+  const enter = async (text: string) => {
+    fireEvent.change(typed(), { target: { value: text } })
+    press('Enter', {}, typed())
+    await flush()
+  }
+
+  it('taken, the field is empty; an older station, which does not say, counts as taken', async () => {
+    for (const answer of [{ taken: true }, {}]) {
+      sendCw().mockImplementation(async () => answer)
+      await renderCockpit()
+      await enter('GM OM')
+      expect(sendCw()).toHaveBeenLastCalledWith('GM OM')
+      expect(typed().value).toBe('')
+      cleanup()
+    }
+  })
+
+  it('refused by the station, or never answered, the text is in the field again', async () => {
+    const refusals = [
+      async () => ({ taken: false }),
+      async () => {
+        throw new Error('the station did not answer')
+      },
+    ]
+    for (const refusal of refusals) {
+      sendCw().mockImplementation(refusal)
+      await renderCockpit()
+      await enter("DON'T QRT OM")
+      expect(typed().value).toBe("DON'T QRT OM")
+      cleanup()
+    }
+  })
+
+  it('outside the privileges, where nothing is asked of the station, the text stays', async () => {
+    await renderCockpit(snap({ txAllowed: false }))
+    await enter('GM OM')
+    expect(sendCw()).not.toHaveBeenCalled()
+    expect(typed().value).toBe('GM OM')
+  })
+
+  it('a second Enter before the answer sends nothing twice, and text typed meanwhile is kept', async () => {
+    let answer = (_: unknown) => {}
+    sendCw().mockImplementation(() => new Promise((resolve) => (answer = resolve)))
+    await renderCockpit()
+    await enter('GM OM')
+    press('Enter', {}, typed())
+    await flush()
+    expect(sendCw()).toHaveBeenCalledTimes(1)
+    fireEvent.change(typed(), { target: { value: 'ES GL' } })
+    await act(async () => answer({ taken: false }))
+    await flush()
+    expect(typed().value).toBe('GM OM ES GL')
   })
 })

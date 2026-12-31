@@ -56,7 +56,7 @@ pub enum NeedTag {
     /// The call belongs to an ACTIVE announced DXpedition — a limited-time window
     /// (appended alongside the award tags; never the primary row color).
     Dxped,
-    /// The station is on the operator's watch list (Settings ▸ Spots & Alerts) — an explicit ask
+    /// The station is on the operator's watch list (Settings ▸ Spots and alerts) — an explicit ask
     /// to be told when it is heard, so it earns the TOP tier and leads the row even when it
     /// advances no award (operator 2026-09-24: "watched counts as needed"; see [`mark_watched`]
     /// and [`watched_alert`]). The name is the old "wanted" list's, which fed it until that list
@@ -204,7 +204,8 @@ pub enum StateSource {
     /// it is, and the state a contact hunted there logs.
     Park,
     /// The station's licence: the FCC callsign index, which holds the licensee's address, or the
-    /// callsign itself for Alaska and Hawaii, which are one state each.
+    /// callsign itself for Alaska and Hawaii, which are one state each, and for a US call that
+    /// names its state (`W1AW/5AR`).
     License,
     /// The station's grid square, a best guess: a square can straddle a state line.
     Grid,
@@ -4220,6 +4221,27 @@ mod tests {
         assert_eq!(state(&n, &[], "20m"), None);
     }
 
+    /// Each of the fifty states is a New state need for a station the licence index places there,
+    /// Rhode Island and Delaware too, which no grid ever names (`gridstate`): the index, the state
+    /// list and the scorer have to agree on all fifty.
+    #[test]
+    fn every_state_can_be_a_new_state_from_the_licence() {
+        let mut n = LogNeeds::new();
+        n.add("W1AW", "20m", "SSB", None, None, true);
+        for (i, st) in crate::awards::WAS_STATES.into_iter().enumerate() {
+            let index = crate::fccstate::build_index(&[("W1XY".into(), i as u8 + 1)]);
+            let placed = crate::fccstate::FccStates::load(index)
+                .unwrap()
+                .state_for_call("W1XY");
+            assert_eq!(placed, Some(st));
+            let a = score_slots("W1XY", "20m", "SSB", None, placed, &n, &n.slots());
+            assert!(
+                a.is_some_and(|a| a.tags.contains(&NeedTag::NewState)),
+                "{st} never worked, and not needed"
+            );
+        }
+    }
+
     #[test]
     fn needed_us_state_produces_a_new_state_tag() {
         // A US station in a never-worked state (resolved via a callsign lookup) surfaces
@@ -4393,6 +4415,37 @@ mod tests {
         assert_eq!(ranked[0].state_from, Some(StateSource::License));
         // …and the state itself, which the Needed board's state chips filter on.
         assert_eq!(ranked[0].state.as_deref(), Some("VT"));
+    }
+
+    /// `W1AW/5AR` is no new country and no new zone to an operator who has the United States and
+    /// zone 4: the one thing it can bring is its state.
+    #[test]
+    fn a_us_call_that_names_its_state_is_no_new_country_or_zone() {
+        let mut n = LogNeeds::new();
+        n.add("W5XYZ", "20m", "SSB", None, None, true);
+        let tags = |call: &str, state: Option<&str>| {
+            score(
+                call,
+                "20m",
+                "SSB",
+                None,
+                state,
+                &n,
+                n.worked_zones(),
+                n.worked_grids(),
+                &HashSet::new(),
+            )
+            .map(|a| a.tags)
+        };
+        for call in ["W1AW/5AR", "W1AW/8OH", "W1AW/4TN", "<W1AW/5AR>"] {
+            assert_eq!(tags(call, None), None, "{call}");
+            assert_eq!(
+                tags(call, Some("AR")),
+                Some(vec![NeedTag::NewState]),
+                "{call}"
+            );
+        }
+        assert!(tags("5A1AL", None).is_some(), "CONTROL: Libya is a need");
     }
 
     #[test]

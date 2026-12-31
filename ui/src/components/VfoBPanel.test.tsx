@@ -19,7 +19,7 @@ function panel(radio: Partial<Radio>) {
   )
   const q = (s: string) => container.querySelector(s)
   return {
-    digits: q('.radio-vfo-read')!.firstChild!.textContent,
+    digits: (q('.radio-vfo-read .readout-val') ?? q('.radio-vfo-read')!.firstChild!).textContent,
     off: q('.radio-vfo-read')!.hasAttribute('data-off'),
     title: q('.radio-vfo-read')!.getAttribute('title'),
     tags: [...container.querySelectorAll('.radio-vfo-tag')].map((e) => e.textContent),
@@ -36,7 +36,7 @@ const NO_SPLIT = 'No split: the rig transmits on VFO A’s frequency.'
 describe('the VFO B panel', () => {
   it('split on: the transmit dial, as it always was, whatever VFO B last read', () => {
     const p = panel({ splitTxMhz: 7.1, vfoB: { mhz: 7.0251, mode: 'CW', unreadable: false } })
-    expect(p.digits).toBe('7.1000')
+    expect(p.digits).toBe('7.10000')
     expect(p.tags).toEqual(['LSB'])
     expect(p.note).toBe('TX when split')
     expect(p.title).toBe('split title')
@@ -46,7 +46,7 @@ describe('the VFO B panel', () => {
 
   it('split off, and the radio has just said so: its VFO B and mode, and that it transmits on VFO A', () => {
     const p = panel({ vfoB: { mhz: 7.0251, mode: 'CW', unreadable: false, splitOff: true } })
-    expect(p.digits).toBe('7.0251')
+    expect(p.digits).toBe('7.02510')
     expect(p.off).toBe(false)
     expect(p.tags).toEqual(['CW'])
     expect(p.note).toBe(SPLIT_OFF)
@@ -56,7 +56,7 @@ describe('the VFO B panel', () => {
 
   it('a VFO B whose mode the radio does not give shows none, never VFO A’s', () => {
     const p = panel({ vfoB: { mhz: 7.0251, unreadable: false } })
-    expect(p.digits).toBe('7.0251')
+    expect(p.digits).toBe('7.02510')
     expect(p.tags).toEqual([])
   })
 

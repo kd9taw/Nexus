@@ -9,7 +9,7 @@ digipeating.
 
 APRS ships enabled — the wizard turns everything on; there is no goal or mode
 picker to miss it in. If you have trimmed sections, switch APRS back on in
-[Settings ▸ App ▸ Features](settings-reference.md#features).
+[Settings ▸ Nexus itself ▸ Features](settings-reference.md#features).
 
 <!-- TODO: capture screenshot — the APRS cockpit at 1024×768 or wider: the left rail (beacon form, message compose, station table with mixed RF/net rows) beside the map at its default local zoom with a dozen symbols plotted, header showing "144.390 · N. America", "● Monitoring (auto)" and a green "N decoded" chip -->
 
@@ -119,7 +119,8 @@ collapsing them would hide the only fact that says anything about your station.
 `object` or `other`. **Position** carries lat/lon and, for a station under way,
 its speed and course. **Dist** is great-circle km plus an eight-point bearing
 from your grid, so it is blank until your grid is set. Clicking a row selects the
-station on the map; clicking it again clears it.
+station on the map and shows its card; clicking it again clears it. If the card
+stands behind another tab, such as **Messages**, that click brings it back instead.
 
 With no stations to show, the table is replaced by the decode chip's full
 explanation — the empty state answers the question the emptiness raises.
@@ -129,7 +130,7 @@ their own chronological list rather than folded into stations: a conversation of
 several lines from one station has to show all of them. Each row is age, sender,
 addressee, the sender's line number if any, and the text.
 
-**The map** opens fitted to the stations you hear, centred on your grid (or, with
+**The map** opens fitted to the stations you hear, centered on your grid (or, with
 no grid set, on the mean position of what you have heard). It fits itself once: a
 station heard later never moves it, and neither does anything else once you have
 moved it yourself. **Local** in the toolbar fits it to the stations again, and
@@ -143,7 +144,7 @@ in. Relief, coastlines, state borders and the grid are on; nothing
 propagation-related is, because APRS is a local terrestrial picture.
 
 Each station draws as its **own APRS symbol** — the shape says what the station
-*is* (car, weather station, digipeater, balloon, boat…), colour-coded by family,
+*is* (car, weather station, digipeater, balloon, boat…), color-coded by family,
 and any overlay character rides on top unrotated. The **ring around the symbol**
 says how it reached you: solid for your radio, doubled for radio and internet,
 dashed and dimmed for internet only. A station your radio received only inside
@@ -362,7 +363,7 @@ The RF-readiness checklist, in order — each line is a thing you can read off t
 
 Transmit is its own question and the same rule holds. **TX On** is an arm latch — it says you
 have allowed the section to key, not that a beacon will land on the APRS channel. The gate a
-beacon passes is TX enabled, the dial inside your licence privileges, and nothing else holding
+beacon passes is TX enabled, the dial inside your license privileges, and nothing else holding
 the transmitter; **it does not check that the rig is on 144.390 in FM.** With TX on and the
 dial parked on 40 m, **Send beacon** renders AFSK-1200 and keys it there. Confirm the dial
 first — step 2 above — every time.
@@ -376,13 +377,13 @@ channel in FM. The send gate does not check it for you — see the readiness che
 
 *The beacon line in Nexus 1.26.0-beta.7, staged and not sent; **Send beacon** stands at the far
 right of the same line, outside this crop. **Lat** and **Lon** are prefilled from the example
-grid DM79 — the centre of the square, not a fix — and Symbol, Comment and Path are the three
+grid DM79 — the center of the square, not a fix — and Symbol, Comment and Path are the three
 remembered fields. Nothing was transmitted to make this picture; the **TX Off** latch in the
 strip above holds the queue.*
 
 1. Turn **TX On**.
 2. Check the **Lat** and **Lon** in the beacon form. They are prefilled from your
-   Maidenhead grid, which is the *centre of the square*, not a fix — type real
+   Maidenhead grid, which is the *center of the square*, not a fix — type real
    coordinates if you want to be where you actually are.
 3. Pick a **Symbol**, set the **Comment** (43 characters) and the digipeater
    **Path** — `WIDE1-1, WIDE2-1` by default. All three are **remembered**, so
@@ -433,10 +434,10 @@ and nothing was uploaded to make this picture — the figures are a fixture.*
    upload queue at all.
 3. Every packet then passes, in order: the forbidden-path guards (`TCPIP`,
    `TCPXX`, `NOGATE`, `RFONLY` — a station asking to stay off the internet is
-   honoured, and no setting relaxes it), a bogus-source check, generic-query and
+   honored, and no setting relaxes it), a bogus-source check, generic-query and
    third-party-from-internet rejection, a 30-second duplicate window, and a cap
    of 60 uploads a minute. What survives is uploaded byte-for-byte with `,qAO,`
-   and your call appended — the RF path is evidence of how the packet travelled
+   and your call appended — the RF path is evidence of how the packet traveled
    and is never rewritten.
 4. The internet chip's tooltip carries the score: how many packets you have
    contributed, how many the rules held back, and the most recent reason.
@@ -451,7 +452,7 @@ and nothing was uploaded to make this picture — the figures are a fixture.*
   so it is usually over before you can reach the button: decide before you
   press Send.
 - **The send gate does not check the dial.** A beacon or a message is refused when TX is off,
-  when the dial is outside your licence privileges, or when something else holds the
+  when the dial is outside your license privileges, or when something else holds the
   transmitter — and that is the whole list. It is not checked against the APRS channel or
   against FM, so with TX on and the rig on an HF SSB dial, **Send beacon** keys AFSK-1200
   there. The auto-tune on entering the section *is* capability-gated and refuses a radio that
@@ -459,7 +460,7 @@ and nothing was uploaded to make this picture — the figures are a fixture.*
 - **There is no periodic or smart beaconing, and no GPS input.** A beacon is a
   one-shot you pressed. Nexus will not beacon your position on a timer, will not
   beacon faster when you are moving, and reads no GPS receiver — the position in
-  the form is whatever you typed, prefilled from your grid square's centre.
+  the form is whatever you typed, prefilled from your grid square's center.
 - **You can beacon ten symbols.** Receiving resolves the full symbol space
   including alternate-table and overlaid symbols; sending offers car, house,
   person, bicycle, jeep, motorcycle, truck and dot on the primary `/` table,
@@ -502,5 +503,5 @@ and nothing was uploaded to make this picture — the figures are a fixture.*
 - [Phone (SSB)](phone.md) — the FM side of the same radio, repeaters and CTCSS
 - [Conditions — map + propagation](connect.md) — the full map, with everything this
   one deliberately leaves off
-- [Settings reference](settings-reference.md) — the Radio tab's Rig & CAT and
-  Audio fieldsets, and the Features toggles this section depends on
+- [Settings reference](settings-reference.md) — the Radio page's Rig & CAT and
+  Audio, and the Features toggles this section depends on

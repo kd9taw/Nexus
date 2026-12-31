@@ -13,8 +13,10 @@
 //   2026-08-29: both stable URLs answered 200; /bigcty/cty.dat carried =VER20260826,
 //   346 entities, 22,879 exact calls including =KG4BBX, matching the newest dated release
 //   (bigcty-20260826.zip) by Last-Modified.
-//   ⚠️ The server answers a bare/robot User-Agent with an HTML page instead of the file, so
-//   both curl below and the sanity gate send a browser-ish UA and validation refuses HTML.
+//   The request carries Nexus's own name and where to read about it, never a browser's. On
+//   2026-12-29 the site answered a borrowed browser name with an HTML page (the weekly run went
+//   red) and sent this name the file. Validation refuses HTML and short files either way. If the
+//   site ever refuses this name too, that is its answer: ask AD1C, do not borrow a browser's.
 //
 // Validation (the sanity gate the workflow re-runs): parse with the same rules as
 // crates/propagation/src/dxcc.rs::parse_cty (8-field `:`-separated headers, indented alias
@@ -45,8 +47,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 const CTY_URL = 'https://www.country-files.com/bigcty/cty.dat' // BIG CTY — see header
-// See the header: a bare UA gets an HTML page, not the file.
-const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36'
+const UA = 'Nexus (+https://github.com/kd9taw/Nexus)' // our own name — see header
 
 /** Parse a cty.dat text with dxcc.rs::parse_cty's rules; returns counts + the version marker
  * + the entity index the spot resolves walk. */
@@ -146,7 +147,7 @@ async function main() {
   const bytes = readFileSync(src) // verbatim bytes — this is what ships
   const text = bytes.toString('latin1') // cty.dat is ASCII; latin1 keeps byte-parity
   if (/^\s*</.test(text))
-    throw new Error('got HTML, not cty.dat — the server rejected the User-Agent?')
+    throw new Error('got HTML, not cty.dat — the server sent a page instead of the file')
   const parsed = parseCty(text)
   validate(parsed)
 

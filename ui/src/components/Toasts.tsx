@@ -193,6 +193,10 @@ const KIND_CLASS: Record<ToastKind, string> = {
   success: 'kind-success',
 }
 
+/** Leaves a toast Nexus has said aloud out of what a screen reader is told as it appears. It can
+ *  still be read by moving to it. */
+const unread = (toast: Toast) => (toast.spoken ? { 'data-radix-toast-announce-exclude': '' } : {})
+
 export function Toasts() {
   const [toasts, setToasts] = useState<Toast[]>([])
   // What pops up, not every toast raised: with pop-ups off (#391) the bus keeps the rest.
@@ -212,7 +216,13 @@ export function Toasts() {
   useToastRoom(viewport, corner, toasts.length > 0)
 
   return (
-    <RToast.Provider swipeDirection={SWIPE[corner]} duration={Infinity}>
+    <RToast.Provider
+      swipeDirection={SWIPE[corner]}
+      duration={Infinity}
+      // The word a screen reader hears before a toast's text. A spoken toast has no text for it
+      // (below), and the word alone would talk over Nexus's voice: an invisible, silent one then.
+      {...(toasts[toasts.length - 1]?.spoken && { label: '\u200b' })}
+    >
       {/* The bound toast is `toast`, not `t` — `t` is the translator here. */}
       {toasts.map((toast) => (
         <RToast.Root
@@ -222,20 +232,20 @@ export function Toasts() {
           // file confirmations) queue politely (background) so they never talk
           // over the operator mid-exchange.
           type={toast.kind === 'error' || toast.prominent ? 'foreground' : 'background'}
-          className={`ui-toast ${KIND_CLASS[toast.kind]}${toast.prominent ? ' prominent' : ''}`}
+          className={`ui-toast ${KIND_CLASS[toast.kind]}${toast.prominent ? ' prominent' : ''}${toast.tertiaryLabel ? ' button-row' : ''}`}
           open
           onOpenChange={(o) => {
             if (!o && !held.current.has(toast.id)) dismissToast(toast.id)
           }}
         >
-          <RToast.Description className="ui-toast-msg">
+          <RToast.Description className="ui-toast-msg" {...unread(toast)}>
             {toast.message}
             {/* Why its action did not happen: the toast stays so the operator can act and press
                 again, and this says what to do first. Announced as it appears. */}
             {toast.note && <span role="alert" className="ui-toast-note">{toast.note}</span>}
           </RToast.Description>
           {toast.action && (
-            <RToast.Action asChild altText={toast.actionLabel ?? t('toast.action.default')}>
+            <RToast.Action asChild altText={toast.spoken ? '\u200b' : (toast.actionLabel ?? t('toast.action.default'))}>
               <button
                 type="button"
                 className="ui-toast-action"
@@ -295,6 +305,20 @@ export function Toasts() {
                 }}
               >
                 {toast.secondaryLabel}
+              </button>
+            </RToast.Action>
+          )}
+          {toast.tertiaryAction && toast.tertiaryLabel && (
+            <RToast.Action asChild altText={toast.tertiaryLabel}>
+              <button
+                type="button"
+                className="ui-toast-action ui-toast-secondary"
+                onClick={() => {
+                  toast.tertiaryAction?.()
+                  dismissToast(toast.id)
+                }}
+              >
+                {toast.tertiaryLabel}
               </button>
             </RToast.Action>
           )}

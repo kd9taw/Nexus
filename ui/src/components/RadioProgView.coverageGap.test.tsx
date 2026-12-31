@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // #358: the Repeaters screen's coverage-gap note sent the operator to "Settings ▸ Integrations",
-// a place Settings does not have. The RepeaterBook API token is in Settings ▸ Logging &
-// Connectors ▸ Confirmations, so the note names that place, in every language, from the very
+// a place Settings does not have. The RepeaterBook API token is in Settings ▸ Uploads and
+// lookups ▸ Confirmations, so the note names that place, in every language, from the very
 // labels Settings draws, and the place in the note opens it.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -31,8 +31,8 @@ const GAP: RepeaterSearchResult = {
   coverageGap: '2m', missingStates: [], rsgbUnavailable: false, rsgbBeyond: [], rows: [],
 }
 
-async function showGap(onOpenSettings?: (where: string) => void) {
-  repeaterSearch.mockResolvedValue(GAP)
+async function showGap(onOpenSettings?: (where: string) => void, over: Partial<RepeaterSearchResult> = {}) {
+  repeaterSearch.mockResolvedValue({ ...GAP, ...over })
   render(<RadioProgView myGrid="EN52" onOpenSettings={onOpenSettings} />)
   fireEvent.click(screen.getByRole('button', { name: t('program.fetch.label') }))
   await waitFor(() => expect(document.querySelector('.rp-note')).toBeTruthy())
@@ -52,11 +52,11 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('the coverage-gap note points at the RepeaterBook token (#358)', () => {
-  it('names Settings ▸ Services ▸ Confirmations in every language, never Integrations', () => {
+  it('names Settings ▸ Uploads and lookups ▸ Confirmations in every language, never Integrations', () => {
     for (const [lang, cat] of [['en', EN], ['de', DE], ['es', ES], ['fr', FR], ['ja', JA]] as const) {
       const c = cat as Record<string, string>
       const note = c['program.coverageGap']
-      expect(note, lang).toContain(`${c['settings.tabs.services']} ▸ ${c['settings.confirmations.legend']}`)
+      expect(note, lang).toContain(`${c['settings.tabs.uploads']} ▸ ${c['settings.confirmations.legend']}`)
     }
     expect(EN['program.coverageGap']).not.toMatch(/Settings ▸ Integrations</)
   })
@@ -66,13 +66,21 @@ describe('the coverage-gap note points at the RepeaterBook token (#358)', () => 
     const note = await showGap(open)
     const link = note.querySelector('button')
     expect(link, 'the place is a button').toBeTruthy()
-    expect(link!.textContent).toBe('Settings ▸ Services ▸ Confirmations')
+    expect(link!.textContent).toBe('Settings ▸ Uploads and lookups ▸ Confirmations')
     fireEvent.click(link!)
     expect(open).toHaveBeenCalledWith('confirmations')
     expect(resolveTarget('confirmations'), 'the target resolves to the Confirmations section').toEqual({
-      tab: 'services',
+      tab: 'uploads',
       section: 'confirmations',
     })
+  })
+
+  // A route asks RepeaterBook for nothing, so a token would not fill the gap there.
+  it('on a route it names the band and sends nobody to the token', async () => {
+    const note = await showGap(vi.fn(), { route: true })
+    expect(note.textContent).toContain('hearham lists no 2m repeaters')
+    expect(note.textContent).not.toMatch(/token|RepeaterBook/)
+    expect(note.querySelector('button')).toBeNull()
   })
 
   it('with nowhere to open it, the place is plain bold text', async () => {

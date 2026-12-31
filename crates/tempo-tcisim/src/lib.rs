@@ -51,6 +51,7 @@
 //! | [`Fault::ChronoLate`] | the first TX_CHRONO late by a set delay | the chrono window at its limit; timing measured |
 //! | [`Fault::ChronoBurst`] | TX_CHRONO in groups at the same average rate | each chrono answered with exactly its size |
 //! | [`Fault::ChronoStall`] | TX_CHRONO stops mid-over, the radio stays keyed | never a silent over |
+//! | [`Fault::ChronoPause`] | TX_CHRONO stops for a moment and goes on | a short stall does not end the over |
 //! | [`Fault::LengthAsFrames`] | `length` counted in frames; chronos ask for frames | accept the reading the payload fits |
 //! | [`Fault::FormatCode4`] | receive and IQ frames say format 4 | an unknown format rejected and counted |
 //! | [`Fault::ForeignKey`] | another program keys; optionally its chronos reach us | audio only for our key |
@@ -66,6 +67,7 @@
 //! | [`Fault::HoldsCw`] | still keyed after the CW and through `cw_macros_stop` | Stop TX mid-word, then `trx:false` and escalation |
 //! | [`Fault::UnknownVersion`] | a protocol line naming an unknown program and version | behave by what the server does, never by its name |
 //! | [`Fault::Slow`] | every text message late by a set delay | bounded readback waits; a late echo is not a new answer |
+//! | [`Fault::DeafWhileSending`] | nothing it says is read while it reads nothing itself | the stop is read in time all the same: a second thread reads for a held one |
 //!
 //! Besides the faults, behaviour the spec itself states is modelled as it is, because it is a
 //! hazard a guard exists for: a `trx:<n>,true,tci` while the client's audio stream is not running

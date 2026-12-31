@@ -2,8 +2,10 @@
 // `scripts/browser-probe --desktop wfpopout`.
 //
 // THE RULING (#604): out in its own window, the waterfall leaves FT's board, so the decode windows and the roster take
-// its room; never while transmit is armed (TX On, or on the air), so Stop TX never moves under an over or between two;
-// once transmit is off, the room closes on the next snapshot, with nothing else done.
+// its room; never during a transmission. Popped out while one is on the air, its room is held, through the over's end and
+// between overs, until transmit is off, and closes on the next snapshot with nothing else done. With TX On and nothing on
+// the air the ⧉ itself closes it, at once: Stop TX moves once, up or down, at the operator's own click, and no over moves it after. Re-dock
+// is its twin: with nothing on the air the waterfall is back at once; during an over nothing moves, nor when the over ends.
 // THE REPORT it was written for (4K screen): on the factory board a pop-out frees the room. But close the waterfall,
 // tick it back on in ⊞ Panels, and it comes back in the CANVAS, in a place of its own beside Band Activity (the board
 // of the operator's own that the first tick made puts a re-added panel in the canvas); popped out from there, its cell
@@ -17,8 +19,10 @@
 //   (b) THE OPERATOR'S PATH: ⊞ Panels, Waterfall unticked (the board as drawn then is U), ticked back on (A: it stands
 //       in the canvas, not the head). Its ⧉ with TX Off: the board is drawn exactly as U (every cell's box within 2 px,
 //       no waterfall, no re-dock card, no empty block in the canvas); the shell's re-dock chip: exactly A again;
-//   (c) on the same board, TX On, then its ⧉: nothing moves (every cell's box and Stop TX's top as A, the re-dock card
-//       in the waterfall's cell); then TX Off and nothing else: within two seconds the board is U.
+//   (c) on the same board, an over on the air, then its ⧉: nothing moves (every cell's box and Stop TX's top as A, the
+//       re-dock card in the waterfall's cell), nor when the over ends with TX still On; then TX Off and nothing else:
+//       within two seconds the board is U. Re-docked, then TX On with nothing on the air and its ⧉: the board is U at
+//       once, and an over that starts and ends after it moves nothing.
 //   (e) THE Rx AND Tx BOXES ARE ALWAYS ON SCREEN (#693). On a window narrower than lg they stand in the docked
 //       waterfall's title bar. (i) The main window at the floor (1366×768) and at 2560×1600 at 175 %, the waterfall popped
 //       out, TX On and TX Off: they are in More ▾, each box drawn, inside the window and topmost at its centre. (ii) The
@@ -33,8 +37,8 @@
 //   (f) EVERY FACTORY BOARD FT HAS (the app's own list, so a new one is swept without being named here: Roster, Classic,
 //       Simple, Guided, whose compact waterfall pops out from behind ⚙), at 1366×768, 1920×1080 and 3840×2160: popped
 //       with TX Off, no waterfall and no re-dock card on the board, the head shorter with no empty row left in it, the
-//       board taller, no empty block; the chip puts it back; TX On holds it with the card (Stop TX unmoved) and TX Off
-//       closes it; on Guided, a board of the operator's own made from it by a ⊞ Panels untick pops out the same way.
+//       board taller, no empty block; the chip puts it back; an over holds it with the card (Stop TX unmoved) and TX Off
+//       closes it; TX On with nothing on the air frees it at the click; on Guided, a board of the operator's own made from it by a ⊞ Panels untick pops out the same way.
 //       (a)–(c) above swept Roster and Classic only, and a fault on the Simple or Guided board passed them: with the
 //       Simple and Guided boards drawn with their waterfall while popped, (a)–(e) stay green and (f) is red 18 times.
 // THE CONTROL, run every time: U compared with A (the board with the waterfall in it) must be caught as different,
@@ -45,9 +49,10 @@ import { startApp, sleep, ALL_FEATURES } from './realapp.mjs'
 import { FHD, UHD, FLOOR, at as sizeAt } from './sizes.mjs'
 
 const STUB = `
+const slotNow = () => Number(localStorage.getItem('probe.slot') ?? 0) || 15000 - (Date.now() % 15000)
 const radioNow = () => ({ ...snapshot.radio, ...JSON.parse(localStorage.getItem('probe.radio') ?? '{}') })
 export function subscribeSnapshot(fn: any): () => void {
-  const id = setInterval(() => fn({ ...snapshot, radio: { ...radioNow(), nextSlotMs: 15000 - (Date.now() % 15000) } }), 300)
+  const id = setInterval(() => fn({ ...snapshot, radio: { ...radioNow(), nextSlotMs: slotNow() } }), 300)
   return () => clearInterval(id)
 }
 export async function getSnapshot(): Promise<any> { return { ...snapshot, radio: radioNow() } }
@@ -118,6 +123,53 @@ async function tickWaterfall(p) {
   await sleep(500)
   return ok
 }
+const OVER = `localStorage.setItem('probe.radio', JSON.stringify({ txEnabled: true, transmitting: true })); 1`
+const TX_ON = `localStorage.setItem('probe.radio', JSON.stringify({ txEnabled: true })); 1`
+const TX_OFF = `localStorage.setItem('probe.radio', JSON.stringify({ txEnabled: false })); 1`
+/** Popped during an over and held (`held`): the over ends, TX still On, and nothing moves. */
+async function stillAfterOver(p, tag, held) {
+  await p.evaluate(TX_ON)
+  await sleep(1000)
+  const s = await p.evaluate(STATE)
+  if (!same(s, held) || s.stopTop !== held.stopTop || !s.card) red(`${tag}, the over ended, TX On: the board moved without a click (Stop TX ${held.stopTop} -> ${s.stopTop})\n       now  ${show(s)}\n       held ${show(held)}`)
+}
+/** Docked, TX On, nothing on the air: the ⧉ (`pop`) frees the room at once (`want`: the board as popped with TX Off), and
+ *  an over that starts and ends after it moves nothing. Then Re-dock with TX On: back at once (`docked`), and during an
+ *  over nothing moves until Re-dock is pressed with nothing on the air. Leaves TX off, the waterfall out. */
+async function freedAtClick(p, tag, pop, want) {
+  await p.evaluate(TX_ON)
+  await sleep(1000)
+  const docked = await p.evaluate(STATE)
+  if (!docked.wf) red(`CONTROL ${tag}: no docked waterfall to pop out with TX On`)
+  if (!(await pop())) red(`${tag}, TX On, nothing on the air: no ⧉ on the waterfall`)
+  const freed = await p.evaluate(STATE)
+  if (!same(freed, want) || freed.card || freed.wf || freed.stopTop !== want.stopTop) red(`${tag}, TX On, nothing on the air: the ⧉ did not free the room at once\n       now    ${show(freed)}\n       wanted ${show(want)}`)
+  for (const [what, radio] of [['an over started', OVER], ['the over ended', TX_ON], ['TX Off', TX_OFF]]) {
+    await p.evaluate(radio)
+    await sleep(1000)
+    const s = await p.evaluate(STATE)
+    if (!same(s, freed) || s.stopTop !== freed.stopTop) red(`${tag}, freed with TX On, then ${what}: the board moved (Stop TX ${freed.stopTop} -> ${s.stopTop})`)
+  }
+  const step = async (what, act, at) => {
+    await act()
+    const s = await p.evaluate(STATE)
+    if (!same(s, at) || s.stopTop !== at.stopTop || s.card) red(`${tag}, TX On, ${what}: the board is not as it must be (Stop TX ${s.stopTop}, not ${at.stopTop})\n       now    ${show(s)}\n       wanted ${show(at)}`)
+  }
+  const radio = (r) => async () => { await p.evaluate(r); await sleep(1000) }
+  const chip = async () => { if (!(await click(p, CHIP))) red(`${tag}, TX On: no re-dock chip in the shell's row`) }
+  await step('waterfall out', radio(TX_ON), freed)
+  await step('Re-dock, nothing on the air', chip, docked)
+  await step('re-docked, an over started', radio(OVER), docked)
+  await step('re-docked, the over ended', radio(TX_ON), docked)
+  await step('popped out again', pop, freed)
+  await step('out, an over started', radio(OVER), freed)
+  await step('Re-dock during the over', chip, freed)
+  await step('Re-dock during an over that has ended', radio(TX_ON), freed)
+  await step('Re-dock pressed again, nothing on the air', chip, docked)
+  await step('popped out a third time', pop, freed)
+  await step('TX Off', radio(TX_OFF), freed)
+  console.log(`  ${tag}, TX On, nothing on the air: freed at the click (Stop TX ${docked.stopTop} -> ${freed.stopTop}), back at Re-dock`)
+}
 async function shot(p, name) {
   if (!SHOTS) return
   const { data } = await p.call('Page.captureScreenshot', { format: 'png' })
@@ -171,25 +223,29 @@ for (const size of [UHD, FHD]) for (const layout of ['roster', 'classic']) {
   const R = await p.evaluate(STATE)
   if (!same(R, A)) red(`${tag}, re-docked: the waterfall is not back where it stood\n       re-docked ${show(R)}\n       before    ${show(A)}`)
 
-  // (c) TX ON: nothing moves until transmit is off.
-  await p.evaluate(`localStorage.setItem('probe.radio', JSON.stringify({ txEnabled: true })); 1`)
+  // (c) AN OVER: nothing moves until transmit is off.
+  await p.evaluate(OVER)
   await sleep(1000)
   const armed = await p.evaluate(STATE)
   await click(p, POPOUT)
   const held = await p.evaluate(STATE)
-  if (!same(held, armed) || held.stopTop !== armed.stopTop) red(`${tag}, TX On: the board moved (Stop TX ${armed.stopTop} -> ${held.stopTop})\n       held  ${show(held)}\n       armed ${show(armed)}`)
-  if (!held.card) red(`${tag}, TX On: no re-dock card in the waterfall's cell`)
+  if (!same(held, armed) || held.stopTop !== armed.stopTop) red(`${tag}, on the air: the board moved (Stop TX ${armed.stopTop} -> ${held.stopTop})\n       held  ${show(held)}\n       armed ${show(armed)}`)
+  if (!held.card) red(`${tag}, on the air: no re-dock card in the waterfall's cell`)
+  await stillAfterOver(p, tag, held)
   await p.evaluate(`localStorage.setItem('probe.radio', JSON.stringify({ txEnabled: false })); 1`)
   await sleep(2000)
   const after = await p.evaluate(STATE)
-  if (!same(after, U) || after.card) red(`${tag}, TX On then Off: the room did not close\n       after    ${show(after)}\n       unticked ${show(U)}`)
-  console.log(`  ${tag}, TX On: held (Stop TX at ${held.stopTop}); TX Off: ${same(after, U) ? 'closed' : 'NOT closed'}`)
+  if (!same(after, U) || after.card) red(`${tag}, an over, then TX Off: the room did not close\n       after    ${show(after)}\n       unticked ${show(U)}`)
+  console.log(`  ${tag}, on the air: held (Stop TX at ${held.stopTop}); TX Off: ${same(after, U) ? 'closed' : 'NOT closed'}`)
+  await click(p, CHIP)
+  await freedAtClick(p, tag, () => click(p, POPOUT), after)
 
   // THE CONTROL: a cell with a box and nothing drawn in it is an empty block.
   if (size === FHD && layout === 'roster') {
     await click(p, CHIP)
     await sleep(1000)
-    await p.evaluate(`(() => { ${FRAME} C.querySelector(':scope > .board-cell:last-of-type').style.visibility = 'hidden'; return 1 })()`)
+    // (The last cell on screen, by its class: the canvas's last child may be a panel's edge handle.)
+    await p.evaluate(`(() => { ${FRAME} [...C.querySelectorAll(':scope > .board-cell')].filter(vis).at(-1).style.visibility = 'hidden'; return 1 })()`)
     const s = await p.evaluate(STATE)
     if (!s.holes.length) red(`CONTROL: a blanked canvas cell was not caught as an empty block`)
     else console.log(`  CONTROL: a blanked canvas cell is caught (${s.holes.length} empty points)`)
@@ -332,8 +388,9 @@ for (const size of [UHD, FHD]) for (const layout of ['roster', 'classic']) {
 // waterfall is the compact picture with its ⧉ behind ⚙. Picked with the Boards record, at the floor, FHD and 4K:
 // popped with TX Off, no waterfall and no re-dock card stands on the board, the head is shorter by the waterfall's
 // room with no empty row left in it, the board under it is taller, and nothing in the canvas is an empty block; the
-// shell's chip puts it back as it stood; then TX On and its ⧉: nothing moves (Stop TX included) and the card holds the
-// cell; TX Off and nothing else: drawn as the TX Off pop-out was. On the Guided board, a board of the operator's own
+// shell's chip puts it back as it stood; then an over and its ⧉: nothing moves (Stop TX included) and the card holds the
+// cell; TX Off and nothing else: drawn as the TX Off pop-out was; re-docked, TX On with nothing on the air and its ⧉:
+// drawn so at once, and an over after it moves nothing. On the Guided board, a board of the operator's own
 // made from it (⊞ Panels, Band Activity unticked) pops out the same way.
 {
   const POP = async (p) => {
@@ -363,19 +420,22 @@ for (const size of [UHD, FHD]) for (const layout of ['roster', 'classic']) {
     if (!(await click(p, CHIP))) red(`${tag}: no re-dock chip in the shell's row`)
     const R = await p.evaluate(STATE)
     if (!same(R, D) || !R.wf) red(`${tag}, re-docked: the waterfall is not back where it stood\n       re-docked ${show(R)}\n       before    ${show(D)}`)
-    await p.evaluate(tx(true))
+    await p.evaluate(OVER)
     await sleep(1000)
     const armed = await p.evaluate(STATE)
     await POP(p)
     const held = await p.evaluate(STATE)
-    await shot(p, `every-${size.w}x${size.h}-${id.replace(/\W+/g, '-')}-popped-tx-on`)
-    if (!same(held, armed) || held.stopTop !== armed.stopTop) red(`${tag}, TX On: the board moved (Stop TX ${armed.stopTop} -> ${held.stopTop})\n       held  ${show(held)}\n       armed ${show(armed)}`)
-    if (!held.card) red(`${tag}, TX On: no re-dock card in the waterfall's cell`)
+    await shot(p, `every-${size.w}x${size.h}-${id.replace(/\W+/g, '-')}-popped-on-air`)
+    if (!same(held, armed) || held.stopTop !== armed.stopTop) red(`${tag}, on the air: the board moved (Stop TX ${armed.stopTop} -> ${held.stopTop})\n       held  ${show(held)}\n       armed ${show(armed)}`)
+    if (!held.card) red(`${tag}, on the air: no re-dock card in the waterfall's cell`)
+    await stillAfterOver(p, tag, held)
     await p.evaluate(tx(false))
     await sleep(2000)
     const after = await p.evaluate(STATE)
-    if (!same(after, P) || after.card || after.wf) red(`${tag}, TX On then Off: not drawn as the TX Off pop-out\n       after  ${show(after)}\n       popped ${show(P)}`)
-    console.log(`  ${tag}: TX Off head ${D.headH} -> ${P.headH} px, board ${D.canvasH} -> ${P.canvasH} px; TX On held (Stop TX at ${held.stopTop}), TX Off ${same(after, P) ? 'closed' : 'NOT closed'}`)
+    if (!same(after, P) || after.card || after.wf) red(`${tag}, an over, then TX Off: not drawn as the TX Off pop-out\n       after  ${show(after)}\n       popped ${show(P)}`)
+    console.log(`  ${tag}: TX Off head ${D.headH} -> ${P.headH} px, board ${D.canvasH} -> ${P.canvasH} px; on the air held (Stop TX at ${held.stopTop}), TX Off ${same(after, P) ? 'closed' : 'NOT closed'}`)
+    await click(p, CHIP)
+    await freedAtClick(p, tag, () => POP(p), P)
     // A board of the operator's own, made from the Guided board by its first ⊞ Panels tick.
     if (id === 'factory:ft-guided' && size === FHD) {
       await click(p, CHIP)
@@ -391,6 +451,33 @@ for (const size of [UHD, FHD]) for (const layout of ['roster', 'classic']) {
       if (!O.wf || OP.wf || OP.card || !(OP.headH < O.headH) || OP.holes.length) red(`${tag}, own board ${own}: popped, the waterfall's room was not freed\n       popped ${show(OP)}\n       docked ${show(O)}`)
       console.log(`  ${tag}, own board ${own} from it: popped head ${O.headH} -> ${OP.headH} px, ${OP.wf || OP.card ? 'NOT freed' : 'freed'}`)
     }
+    await p.close()
+  }
+}
+// (g) THE COUNTDOWN MOVES NOTHING. FST4's longest period is 1800 s: on the Guided board at the floor the strip took a
+// second line, and the board under it lost 35 px, while the count to the next period had four digits, and gave it back
+// at 999 s, every period. The same board, cell by cell, at 1795, 115 and 9 s left.
+{
+  const tag = `${FLOOR.name} factory:ft-guided, an 1800 s period`
+  const left = (ms) => `localStorage.setItem('probe.radio', JSON.stringify({ txEnabled: false, trPeriodSecs: 1800 })); localStorage.setItem('probe.slot', '${ms}'); 1`
+  const p = await open(FLOOR, 'roster', { 'nexus.boards.place': JSON.stringify({ v: 1, places: { ft: 'factory:ft-guided' } }), 'probe.radio': JSON.stringify({ txEnabled: false, trPeriodSecs: 1800 }), 'probe.slot': '1795000' })
+  if (!p) red(`${tag}: FT never drew`)
+  else {
+    const at = {}
+    for (const ms of [1795000, 115000, 9000]) {
+      await p.evaluate(left(ms))
+      await sleep(1500)
+      const words = await p.evaluate(`document.querySelector('main.board-frame .cq-next .ftstrip-face[data-shown]')?.textContent ?? ''`)
+      if (!words.includes(String(Math.floor(ms / 1000)).slice(0, -1))) red(`${tag}: the countdown reads "${words}" with ${ms / 1000} s left, so this check proves nothing`)
+      at[ms] = await p.evaluate(STATE)
+      if (!same(at[ms], at[1795000]) || at[ms].stopTop !== at[1795000].stopTop) red(`${tag}: the board moved as the countdown ran (${ms / 1000} s left; Stop TX ${at[1795000].stopTop} -> ${at[ms].stopTop})\n       now     ${show(at[ms])}\n       at 1795 ${show(at[1795000])}`)
+    }
+    console.log(`  ${tag}: the board stands still from 1795 s to 9 s left (canvas at ${at[9000].canvas[0]?.box[1]})`)
+    // THE CONTROL: the fault put back (no room kept, the cell as wide as the figure it shows) must be caught.
+    await p.evaluate(`(() => { const s = document.createElement('style'); s.textContent = '.cockpit-ftstrip .cq-next .ftstrip-face:not([data-shown]) { display: none !important }'; document.head.appendChild(s); return 1 })()`)
+    await sleep(800)
+    if (same(await p.evaluate(STATE), at[9000])) red(`CONTROL ${tag}: a countdown that keeps no room moved nothing, so the check cannot fail`)
+    else console.log(`  CONTROL: a countdown that keeps no room is caught moving the board`)
     await p.close()
   }
 }

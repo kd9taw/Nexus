@@ -102,6 +102,11 @@ import { bandLabelForMhz } from './band'
 import { wheelDialOf, wheelTuneOpen } from './wheelTuningPolicy'
 import { sameCall } from './callsign'
 import { MemoriesView } from './components/MemoriesView'
+import { Logbook } from './components/Logbook'
+import { Announcer } from './components/Announcer'
+import { radioLogMode, useLogbookColumns } from './features/logbookHost'
+import { logSaveLane, logWaitsLane } from './features/logSave'
+import { setStatus } from './status'
 import { NeededPanel } from './components/NeededPanel'
 import { SpotsPanel } from './components/SpotsPanel'
 import { PotaSotaView, type OtaSpotClickArg } from './components/PotaSotaView'
@@ -118,13 +123,14 @@ import { Toasts } from './components/Toasts'
 import { OperateCockpit } from './components/OperateCockpit'
 import { FdClubSection, FieldDayScoreboard, FdBandOccupancy } from './components/ContestView'
 import { ContestLogger } from './components/ContestLogger'
+import { txOtherDialWords } from './features/txOtherDial'
 import { ContestScreenWindow } from './components/ContestScreenWindow'
 import { clubSyncRefusal, clubSyncRefusalText, contestName, isFieldDay } from './fdEvent'
 import { Waterfall } from './components/Waterfall'
 import { OffsetFields } from './features/widgets/ft/RadioLine'
 import { FT_PALETTE_SCOPE } from './waterfallPalette'
 import { StationList } from './components/StationList'
-import { visibleNeeds, boardNeeds, modeClassOf, workTarget, alertsByCall, activityTypeByCall, topNeedByCall, ownScreen, workTier, pskSubmode, WORK_SECTION, spotNeed, type OwnScreen } from './features/needs'
+import { visibleNeeds, boardNeeds, modeClassOf, workTarget, alertsByCall, activityTypeByCall, topNeedByCall, ownScreen, workTier, pskSubmode, WORK_SECTION, spotMode, spotNeed, worksSkimmed, type OwnScreen } from './features/needs'
 import { OPERATE_PANELS, usePanelLayout } from './features/panelState'
 import { useCommitSlices } from './features/selfFed/sliceStore'
 import { ftSlicesFrom, stageFtSlices } from './features/selfFed/ft'
@@ -146,6 +152,7 @@ import { useDensity } from './useDensity'
 import { textPx, useTextSize } from './useTextSize'
 import { useMotion } from './useMotion'
 import { useDateFormat } from './features/dateFormat'
+import { predictionGainDbi } from './settings/antenna'
 
 // `program`/`reference` carry a park identity (POTA/SOTA) when the spot is one — see
 // `onWorkSpot` below, which is the PRIMARY surface for tagging the hunt target from a
@@ -154,6 +161,8 @@ type SpotTarget = {
   call: string
   band: string
   mode: string | null
+  /** The skimmer's own mode word, which the click goes by where it names a screen (`spotMode`). */
+  skimmed?: string | null
   freqMhz: number | null
   program?: string
   reference?: string
@@ -308,6 +317,16 @@ function DetachedPanelBody({ panel }: { panel: string }) {
   // the same grid square and the same sun as the main window.
   useNight(snap?.mygrid ?? '')
   const [settings, setSettings] = useState<Settings | null>(null)
+  const logbookColumns = useLogbookColumns(settings, setSettings)
+  // The Logbook's window says when the log has not taken a change, on the Logbook's own line, as the main window does
+  // (App's two lanes). Said there only: the pop-up that goes with it is the main window's, and is not told twice.
+  const isLogbook = panel === 'logbook'
+  useEffect(() => {
+    if (isLogbook) setStatus('logSave', logSaveLane(snap?.logSaveTrouble))
+  }, [isLogbook, snap?.logSaveTrouble])
+  useEffect(() => {
+    if (isLogbook) setStatus('logWaits', logWaitsLane(snap?.logWaits))
+  }, [isLogbook, snap?.logWaits])
   // The club board's window, the contest logger's and the contest screen's: the station's preview of
   // the picked contest, which says whether the rules it loaded carry it (`rulesCarry`) — so a refused
   // club says why here too — and which rules the contest screen's lines and advisories read.
@@ -322,21 +341,6 @@ function DetachedPanelBody({ panel }: { panel: string }) {
       live = false
     }
   }, [panel, settings?.fdEvent])
-  // Waterfall pop-out ⇄ dock: while this torn-off waterfall window lives, the main cockpit hides
-  // its docked copy so the decode lists + roster get the room. On close (or unmount) we clear the
-  // flag; the main window's `storage` listener then re-docks automatically. The main cockpit also
-  // has an always-visible manual "re-dock" as the fallback if this never fires.
-  useEffect(() => {
-    if (panel !== 'waterfall') return
-    const KEY = 'nexus.waterfall.detached'
-    localStorage.setItem(KEY, '1')
-    const clear = () => localStorage.setItem(KEY, '0')
-    window.addEventListener('beforeunload', clear)
-    return () => {
-      clear()
-      window.removeEventListener('beforeunload', clear)
-    }
-  }, [panel])
   const [prop, setProp] = useState<PropagationSnapshot | null>(null)
   const [needAlerts, setNeedAlerts] = useState<NeedAlert[]>([])
   const [bandPlan, setBandPlan] = useState<BandChannel[]>([])
@@ -370,7 +374,8 @@ function DetachedPanelBody({ panel }: { panel: string }) {
   // answer for the calls it covered (no strike-through drops for the round trip); a call that
   // answer did not cover shows "—".
   const spotCalls = useMemo(() => [...new Set(allSpots.map((s) => s.call.toUpperCase()))].sort(), [allSpots])
-  const workedQuestion = isBandMap ? ({ kind: 'workedCalls', calls: spotCalls } as const) : null
+  // `since` is the B4 cutoff: the map strikes through what the B4 marks call worked.
+  const workedQuestion = isBandMap ? ({ kind: 'workedCalls', calls: spotCalls, since: snap?.b4Since } as const) : null
   const worked = useLatestLogAnswer(workedQuestion, snap?.logTick)
   const workedFailed = failureToShow(useLogStatus(workedQuestion))
   const workedCalls = useMemo(() => new Set(worked?.answer ?? []), [worked])
@@ -506,9 +511,11 @@ function DetachedPanelBody({ panel }: { panel: string }) {
   // A FREE BOARD'S OWN WINDOW IS ONE OF THEM (operator, 2026-11-28): the same board on Conditions halts on Esc, and a
   // board left up on a second monitor is where the keyboard often is. In edit mode too: the editor's own Esc (cancel
   // a move, close the palette) happens on the same press and never takes the stop's place.
-  useEscStop(CONTEST_ESC_STOP_PANELS.has(panel) || boardOfWindowPanel(panel) != null, () => {
+  // THE SATELLITES WINDOW IS ONE TOO (operator, 2026-12-29), and its header's Stop TX is this same halt.
+  const haltNow = () => {
     void withErrorToast(() => haltTx(), t('shell.halt.failed')).then((s) => s && setSnap(s))
-  })
+  }
+  useEscStop(CONTEST_ESC_STOP_PANELS.has(panel) || boardOfWindowPanel(panel) != null || panel === 'sats', haltNow)
 
   // `freqMhz` is the spot's exact frequency (source of truth — DXpeditions run off the
   // standard dial); fall back to the band's dial only when the spot has no frequency.
@@ -538,6 +545,12 @@ function DetachedPanelBody({ panel }: { panel: string }) {
   }
   // `spot`, not `t` — `t` is the translator in this file.
   const onWorkSpot = async (spot: SpotTarget) => {
+    // A skimmer's word chooses the screen, as from the Spots board. Without one: the class below.
+    if (spotMode(spot.skimmed, '').mode !== '') {
+      const { call, band, freqMhz } = spot
+      const how = spotMode(spot.skimmed, spot.mode)
+      return workNeed({ call, band, freqMhz, entity: '', zone: 0, tags: [], priority: 0, headline: '', ...how })
+    }
     const mode = modeClassOf(spot.mode).toLowerCase() as 'cw' | 'phone' | 'digital'
     // Nothing here can move the rig: no frequency of its own AND no channel for the band, which
     // is exactly the case `qsyBand` below silently does nothing about. Tagging anyway armed a
@@ -619,7 +632,11 @@ function DetachedPanelBody({ panel }: { panel: string }) {
     // If the target cockpit is disabled, the MAIN window's nav-hint effect refuses
     // to follow (same gate as handleWorkNeeded) — so a workSpot would silently
     // switch the rig into a hidden mode with no UI. Just QSY to the spot instead.
-    if ((target.view === 'cw' && !modes.cw) || (target.view === 'phone' && !modes.phone)) {
+    if (
+      (target.view === 'cw' && !modes.cw) ||
+      (target.view === 'phone' && !modes.phone) ||
+      (target.view === 'rtty' && !modes.rtty)
+    ) {
       qsyBand(a.band, a.freqMhz ?? undefined)
       return
     }
@@ -632,8 +649,11 @@ function DetachedPanelBody({ panel }: { panel: string }) {
     // recreate the main window's default-dial-first double retune. JS8's screen rides it as
     // the JS8 tier.
     const spotTier = target.view === 'js8' ? 'JS8' : target.view === 'operate' ? (workTier(a) ?? undefined) : undefined
+    const skimmed = worksSkimmed(a, target.view)
     const work =
-      a.park && fillsLogLine
+      skimmed || a.keepTx
+        ? workSpot(section, target.freqMhz, target.band, target.call, spotTier, fillsLogLine ? a.park : null, a.keepTx, skimmed)
+        : a.park && fillsLogLine
         ? workSpot(section, target.freqMhz, target.band, target.call, spotTier, a.park)
         : workSpot(section, target.freqMhz, target.band, target.call, spotTier)
     apply(work)
@@ -719,6 +739,7 @@ function DetachedPanelBody({ panel }: { panel: string }) {
           band={snap.radio.band}
           dialMhz={snap.radio.dialMhz}
           txAllowed={snap.radio.txAllowed}
+          lockWords={txOtherDialWords(snap.radio)}
           // Phone-segment shade is meaningless on the CW map (matches the inline CW strip).
           phoneSegLo={spotMode === 'Phone' ? snap.radio.phoneSegLo : null}
           phoneSegHi={spotMode === 'Phone' ? snap.radio.phoneSegHi : null}
@@ -737,7 +758,7 @@ function DetachedPanelBody({ panel }: { panel: string }) {
           dialOf={wheelDialOf(snap.radio)}
           onSnap={setSnap}
           onWorkSpot={(s) =>
-            onWorkSpot({ call: s.call, band: s.band, mode: s.mode, freqMhz: s.freqMhz })
+            onWorkSpot({ call: s.call, band: s.band, mode: s.mode, skimmed: s.submode, freqMhz: s.freqMhz })
           }
           tciSpots={tciSpots}
           // ⛔ A program's spot only tunes; the station tells every program of the click.
@@ -861,6 +882,41 @@ function DetachedPanelBody({ panel }: { panel: string }) {
     )
   }
 
+  if (panel === 'logbook') {
+    // THE LOGBOOK, torn off (#574): the same view over the same log. It sends the log's own commands and nothing to the
+    // radio. Each edit names the contact and the version it was opened on, so one the other window changed meanwhile is
+    // refused and said (components/Logbook); the columns and the saved filters are shared (features/logbookHost).
+    // Settings is in the main window, which this one cannot send anywhere, so the LoTW signpost is not drawn.
+    if (!snap) {
+      return (
+        <DetachedShell>
+          <div className="app loading">
+            <span>{t('detached.connecting')}</span>
+          </div>
+        </DetachedShell>
+      )
+    }
+    return (
+      <DetachedShell>
+        <main className="layout single">
+          <Logbook
+            ownWindow
+            logTick={snap.logTick}
+            activation={snap.activation ?? null}
+            {...logbookColumns}
+            defaultBand={snap.radio.band}
+            defaultFreqMhz={snap.radio.dialMhz}
+            // Of the same snapshot as the band and the frequency: the mode Nexus has the radio in, not the saved one.
+            // The settings stand in only for a station that does not say it.
+            defaultMode={radioLogMode(snap.radio, snap.link.tier, settings?.phoneMode)}
+          />
+        </main>
+        {/* This document's screen-reader voice, for a column moved from the keyboard. */}
+        <Announcer />
+      </DetachedShell>
+    )
+  }
+
   if (panel === 'memories') {
     // Memories, torn off. The bank lives in localStorage and the store already syncs
     // across windows via the 'storage' event, so edits here appear in the main window
@@ -921,7 +977,7 @@ function DetachedPanelBody({ panel }: { panel: string }) {
       myGrid: snap.mygrid ?? '',
       myCall: snap.mycall ?? '',
       stationPowerW: settings?.stationPowerW ?? null,
-      antGainDbi: (settings?.antTxGainDbi ?? 0) + (settings?.antRxGainDbi ?? 0),
+      antGainDbi: predictionGainDbi(settings),
       theme,
       stations: snap.stations ?? [],
       prop,
@@ -976,7 +1032,7 @@ function DetachedPanelBody({ panel }: { panel: string }) {
           myGrid={snap?.mygrid ?? ''}
           myCall={snap?.mycall ?? ''}
           stationPowerW={settings?.stationPowerW ?? null}
-          antGainDbi={(settings?.antTxGainDbi ?? 0) + (settings?.antRxGainDbi ?? 0)}
+          antGainDbi={predictionGainDbi(settings)}
           theme={theme}
           stations={snap?.stations ?? []}
           prop={prop}
@@ -1002,13 +1058,9 @@ function DetachedPanelBody({ panel }: { panel: string }) {
           // The bar above is this window's clock; Connect's header draws none of its own.
           hostBar
           onPoint={
-            // Same rotator gate as App (model-launched rotctld OR external host). This failure
-            // IS still swallowed — but that is a gap, not a constraint. A detached window has a
-            // toast host: `DetachedShell` mounts `<Toasts/>`, and `onWorkSpot` above reports a
-            // failed hunt through it. Nothing has been wired to report a failed point yet.
-            (settings?.rotatorModel ?? 0) > 0 || settings?.rotatorHost?.trim()
-              ? (call) => void pointRotatorAtCall(call).catch(() => {})
-              : undefined
+            // Same rotator gate as App (model-launched rotctld OR external host), and a point that
+            // fails says so here too.
+            (settings?.rotatorModel ?? 0) > 0 || settings?.rotatorHost?.trim() ? lentPoint : undefined
           }
         />
       </DetachedShell>
@@ -1087,7 +1139,7 @@ function DetachedPanelBody({ panel }: { panel: string }) {
   if (panel === 'sats') {
     return (
       <DetachedShell>
-        <SatellitesView snap={snap} onSnap={setSnap} />
+        <SatellitesView snap={snap} onSnap={setSnap} onHaltTx={haltNow} />
       </DetachedShell>
     )
   }

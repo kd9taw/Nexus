@@ -83,7 +83,7 @@ describe('the waterfall controls', () => {
     const { pushToast } = await import('../toast')
     mount(js8())
     fireEvent.click(screen.getByRole('button', { name: t('js8.wf.pill.on', { lo: 500, hi: 2500 }) }))
-    const why = 'Not moved: QSY to centre waits until nothing is transmitting.'
+    const why = 'Not moved: QSY to center waits until nothing is transmitting.'
     vi.mocked(js8QsyToCentre).mockRejectedValueOnce(why)
     fireEvent.click(screen.getByRole('button', { name: t('js8.wf.qsy.action') }))
     await waitFor(() => expect(pushToast).toHaveBeenCalledWith(why, 'info', 5000))

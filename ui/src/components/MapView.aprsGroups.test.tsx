@@ -361,7 +361,7 @@ describe('zooming with the wheel', () => {
 
 describe('with no grid set', () => {
   const later = [at('W0ONE', 0, 0), at('W0TWO', 100, 0), at('W0TRE', 104, 5), at('W0FOR', 98, -5), at('W0FIV', 101, 3)]
-  for (const name of ['Local', 'Centre'])
+  for (const name of ['Local', 'Center'])
     it(`${name} goes to the middle of the stations there are now, at the first press`, async () => {
       const v = await mount({ myGrid: '', aprs: [later[0]] })
       await v.again({ myGrid: '', aprs: later })

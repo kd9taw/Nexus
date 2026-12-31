@@ -97,7 +97,7 @@ afterEach(() => {
 const openServices = async () => {
   mockSettings()
   renderPanel()
-  fireEvent.click(await screen.findByRole('tab', { name: 'Services' }))
+  fireEvent.click(await screen.findByRole('tab', { name: 'Nexus itself' }))
 }
 
 describe('the diagnostic log row', () => {

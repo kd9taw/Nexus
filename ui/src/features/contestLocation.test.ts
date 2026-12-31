@@ -6,13 +6,13 @@ import { contestStartWarning, locationWarningText } from './contestLocation'
 import type { AppSnapshot, ContestLocationWarning } from '../types'
 
 const BLANK =
-  'Your call is in the US or Canada, but no contest state or province is set, so Nexus will send the DX exchange with no QTH. Set yours in Settings › Contesting, or ignore this if you are operating from outside the US and Canada.'
+  'Your call is in the US or Canada, but no contest state or province is set, so Nexus will send the DX exchange with no QTH. Set yours in Settings ▸ Contests, or ignore this if you are operating from outside the US and Canada.'
 
 describe('the W/VE location warning', () => {
   it('names a blank state, an unlisted value and its hint, and offers both of two hints', () => {
     expect(locationWarningText({ typed: '', hints: [] })).toBe(BLANK)
     expect(locationWarningText({ typed: 'EMA', hints: ['MA'] })).toBe(
-      'EMA is not a state or province this contest lists, so Nexus will send the DX exchange with no QTH. Set yours in Settings › Contesting, or ignore this if you are operating from outside the US and Canada. Did you mean MA?',
+      'EMA is not a state or province this contest lists, so Nexus will send the DX exchange with no QTH. Set yours in Settings ▸ Contests, or ignore this if you are operating from outside the US and Canada. Did you mean MA?',
     )
     // Ambiguous: both are offered, neither is chosen.
     expect(locationWarningText({ typed: 'NL', hints: ['NF', 'LB'] })).toMatch(/ Did you mean NF \/ LB\?$/)
@@ -22,10 +22,10 @@ describe('the W/VE location warning', () => {
 
   it('names Mexico for a Mexican call, and the US or Canada for every other', () => {
     expect(locationWarningText({ typed: '', hints: [], entity: 'Mexico' })).toBe(
-      'Your call is in Mexico, but no contest state is set, so Nexus will send the DX exchange with no QTH. Set yours in Settings › Contesting, or ignore this if you are operating from outside Mexico.',
+      'Your call is in Mexico, but no contest state is set, so Nexus will send the DX exchange with no QTH. Set yours in Settings ▸ Contests, or ignore this if you are operating from outside Mexico.',
     )
     expect(locationWarningText({ typed: 'GDL', hints: [], entity: 'Mexico' })).toBe(
-      'GDL is not a state this contest lists, so Nexus will send the DX exchange with no QTH. Set yours in Settings › Contesting, or ignore this if you are operating from outside Mexico.',
+      'GDL is not a state this contest lists, so Nexus will send the DX exchange with no QTH. Set yours in Settings ▸ Contests, or ignore this if you are operating from outside Mexico.',
     )
     // CONTROLS: Alaska is in the US; an older engine sends no entity.
     expect(locationWarningText({ typed: '', hints: [], entity: 'Alaska' })).toBe(BLANK)

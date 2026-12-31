@@ -100,6 +100,7 @@ fn decodes(iwave: &[i16], swl: bool) -> Vec<(String, i32, i32, i32)> {
         activity: false,
         partial: false,
         jtdx: Some(&jtdx),
+        eme: None,
     };
     let mut out: Vec<_> = NativeSource::from_kind(ModeKind::Ft8)
         .decode_streaming(&req, true, &mut Sink)

@@ -210,6 +210,79 @@ describe('the Logbook is a keyboard grid', () => {
     expect(focusedIndex(), 'the same place in the list').toBe(3)
   })
 
+  // Contacts are logged while the question stands (FT8 logs by itself), so the rows move under it.
+  const logged = async (rerender: (ui: React.ReactElement) => void, n: number) => {
+    const first = (engine.log as LoggedQso[])[0]
+    engine.log = [...(engine.log as LoggedQso[]), ...Array.from({ length: n }, (_, i) => ({ ...first, id: `new-${i}`, call: `NEW${i}`, whenUnix: 1_800_000_000 + i }))]
+    engine.revision += 1
+    rerender(view(2))
+    await waitFor(() => expect(rowAt(0)!.textContent).toContain(`NEW${n - 1}`))
+  }
+  /** Every row the keyboard was on, in order, from now. */
+  const visited = () => {
+    const calls: string[] = []
+    const on = (e: FocusEvent) => {
+      const row = e.target as HTMLElement
+      if (row.classList?.contains('logbook-row')) calls.push(/NEW\d+|K\d+ABC/.exec(row.textContent!)![0])
+    }
+    document.addEventListener('focusin', on)
+    return { calls, stop: () => document.removeEventListener('focusin', on) }
+  }
+
+  it.each([1, 4])('Delete answered no after %i more were logged: the keyboard is on the same contact, and was on no other', async (n) => {
+    const { rerender } = await openAt(3)
+    press('Delete')
+    await screen.findByRole('dialog')
+    await logged(rerender, n)
+    const seen = visited()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(focusedIndex()).not.toBeNull())
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)) })
+    seen.stop()
+    expect(document.activeElement?.textContent).toContain(callAt(3))
+    expect([...new Set(seen.calls)]).toEqual([callAt(3)])
+  })
+
+  /** The station takes its time over a delete, as a real one does: the question is long gone when it answers. */
+  const inAWhile = () => new Promise((r) => setTimeout(r, 60))
+
+  it.each([1, 4])('Delete refused after %i more were logged (the logbook was busy): the keyboard is on the same contact, and was on no other', async (n) => {
+    vi.mocked(deleteQsoById).mockImplementation(async () => {
+      await inAWhile()
+      return { kind: 'busy' } as never
+    })
+    const { rerender } = await openAt(3)
+    press('Delete')
+    await screen.findByRole('dialog')
+    await logged(rerender, n)
+    const seen = visited()
+    fireEvent.click(screen.getByRole('button', { name: t('logbook.delete.confirm') }))
+    await waitFor(() => expect(deleteQsoById).toHaveBeenCalledTimes(1))
+    await act(async () => { await inAWhile(); await inAWhile() })
+    seen.stop()
+    expect(document.activeElement?.textContent).toContain(callAt(3))
+    expect([...new Set(seen.calls)]).toEqual([callAt(3)])
+  })
+
+  it.each([1, 4])('Delete answered yes after %i more were logged: the keyboard is on the contact that takes its place', async (n) => {
+    vi.mocked(deleteQsoById).mockImplementation(async (target: RowRef) => {
+      await inAWhile()
+      engine.log = (engine.log as LoggedQso[]).filter((r) => r.id !== target.id)
+      engine.revision += 1
+      return { kind: 'deleted' }
+    })
+    const { rerender } = await openAt(3)
+    press('Delete')
+    await screen.findByRole('dialog')
+    await logged(rerender, n)
+    fireEvent.click(screen.getByRole('button', { name: t('logbook.delete.confirm') }))
+    await waitFor(() => expect(deleteQsoById).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(document.querySelector('.log-rows')!.textContent).not.toContain(callAt(3)))
+    await act(inAWhile)
+    expect(document.activeElement?.textContent).toContain(callAt(4))
+  })
+
   it('the row menu’s Delete answered yes: the keyboard goes to the ⋯ of the contact that takes its place', async () => {
     vi.mocked(deleteQsoById).mockImplementation(async (target: RowRef) => {
       engine.log = (engine.log as LoggedQso[]).filter((r) => r.id !== target.id)

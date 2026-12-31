@@ -4,12 +4,12 @@ The CW screen is a casual, ragchew CW station in software. It is deliberately sc
 key every message yourself, and there is no auto-sequencing. What it gives you is a
 keyboard keyer with F-key macros, a live CW decoder so you can read the other station,
 on-the-fly speed control, a zero-beat scope and light, the band's spotted stations on the
-dial, and your licence privileges enforced. You can call CQ and hold a conversation
+dial, and your license privileges enforced. You can call CQ and hold a conversation
 without a paddle, and without copying by ear if you'd rather not.
 
 CW ships enabled — the wizard turns everything on; there is no mode picker to
 miss it in. No goal profile enables it, though, so if you pick one in
-[Settings ▸ App ▸ Features](settings-reference.md#features), switch CW
+[Settings ▸ Nexus itself ▸ Features](settings-reference.md#features), switch CW
 back on there — or take **Everything (expert)**, which includes it.
 
 CW is in the **Operate** area: click **Operate** in the top bar, then **CW** in the row
@@ -67,11 +67,19 @@ width your radio really took. If a press of **−** or **+** comes back to the s
 press again: each press then reaches further, until your radio moves. That can take up to
 five presses, and a press may pass over a width your radio has; type that width to get it.
 BW's **−**, **+** and the number between them are
-greyed out on the soundcard keyer, and the mouse wheel over the number does nothing: that
+grayed out on the soundcard keyer, and the mouse wheel over the number does nothing: that
 keyer runs the radio in a DATA mode, and that filter is the one FT8 uses, so Nexus does not
 change it. To set a CW filter width, pick the CAT keyer in the **Keyer** menu. They are
-greyed out too while the radio itself reports DATA; turn DATA off on the radio. Hover one
+grayed out too while the radio itself reports DATA; turn DATA off on the radio. Hover one
 and it says which.
+
+**In split, VFO B is where you transmit**, and its digits step like the main dial's: scroll
+one, or click its top half to go up and its bottom half to go down. Nexus refuses a
+frequency your license does not allow, and drops a step made while you transmit; key at the
+radio itself and Nexus can take up to a second to notice. **−** and **+**
+go on from wherever VFO B is. During a satellite pass whose uplink Nexus steers, neither
+VFO B's digits nor **−** and **+** move it, and they say why, and **SPLIT** on always means the
+[satellite's uplink](satellites.md). With split off VFO B is only a reading.
 
 **The band display under each VFO** is the band's CW segment while that dial is in it, so
 the CW stations have the display's whole width. The CW stations the cluster has spotted
@@ -79,12 +87,15 @@ stand on it as markers; click one to work that station, exactly as on Phone. Tun
 the CW segment, the display is the whole band again.
 
 **The scope** is titled **CW audio · zero-beat**. Its span chips are **Filter** (your
-radio's filter, centred on your pitch: the view for zero-beating), **Std** (the usual
+radio's filter, centered on your pitch: the view for zero-beating), **Std** (the usual
 waterfall view) and **Full** (all the receive audio). **HiDef** analyses the CW passband
 on its own, so a steady carrier draws only a few hertz wide and keying keeps its gaps, at
 the cost of running about a quarter of a second behind the audio; click it for the fast
 view. With a radio that streams its own scope, an **RF / Audio / Both** chip picks the
 radio's panadapter, the audio view, or the panadapter with the audio under it.
+On a window under 1600 pixels wide, **G**, **Z**, the 3D view, pause and the scroll
+direction are behind the scope's **⚙**, which shows a mark for each one you have changed
+(**⏸** while the scope is paused).
 
 Where the radio reports its filter width, the scope also shades the CW filter around your
 pitch; drag either edge to set the width, in the BW buttons' 50 Hz steps from 50 to
@@ -97,12 +108,12 @@ the passband, [ and ] narrow and widen the filter, and ↑ and ↓ scroll back w
 
 CW spots on your band are tagged on the scope where they are, faded by age; a spot on
 your pitch line is zero-beat. Click a tag to work the station. The scope also tints the
-frequencies your licence class may not send CW on; the transmit lock still decides.
+frequencies your license class may not send CW on; the transmit lock still decides.
 
 ![The CW scope with the zero-beat light on, a spotted station tagged and the filter shaded.](../img/manual/cw-scope.webp)
 
 *The CW scope in Nexus 1.26.0-beta.7: the span chips at the left, **Zero beat** reading ON
-PITCH at the top right, the shaded filter round the pitch line, and a tag on a spotted
+PITCH at the top right, the shaded filter around the pitch line, and a tag on a spotted
 station.*
 
 **The zero-beat light**, at the top right of the scope, goes further: Nexus measures the
@@ -179,6 +190,14 @@ The dock has two rows on the left and the log line on the right.
 decoded call fills it in; type over it to answer someone else, then press Enter or a macro
 key.
 
+**What it can send**: letters, digits and `. , ? / = + -`, and with most keyers `( ) : @` too.
+An apostrophe and a quotation mark go out on the Serial, WinKeyer and Soundcard keyers. The CAT
+keyer sends no quotation mark, and an apostrophe with a radio whose manual lists it (Nexus knows
+this of the IC-7300, IC-7300MK2, IC-9700, IC-905, TS-590S, TS-590SG, TS-890S and TS-990S). Curly quotes and long dashes become
+the plain ones. Anything else is named on the screen: the CAT keyer sends nothing of a message
+the radio would not take whole, and says which character to take out; the other keyers send the
+message without it.
+
 **The turn cue** is a lamp at the start of the send line: whose turn it is, read from the
 decoder's copy, in a few words such as "K1ABC sending", "Your turn · F3" or "73 · log it".
 The key it suggests is marked on the macro row. It is a readout and never sends: you press
@@ -235,9 +254,10 @@ contact; your saved speed does not change.
 **When it shows.** Only with the AI decoder on and the Decode panel shown, and never in an
 unassisted contest entry (no CW decoder output shows there). To hide it for good, untick
 **Turn Cue** in ⊞ Panels. A screen reader hears "Your turn" and "Hold" once per over through the
-announcements in **Settings ▸ Appearance ▸ Accessibility & eyes-free** ("Not sure" and "No reply"
-only at the fullest setting). A sound is there too, off until you turn on **CW turn sound** in the
-same section: a short rising chirp, never while you transmit.
+announcements in **Settings ▸ Look ▸ Screen reader** ("Not sure" and "No reply"
+only at the fullest setting). There is a sound too, off until you turn on **CW turn sound** in
+**Settings ▸ Spots and alerts ▸ Alert sounds**: a short rising chirp, which
+does not start while Nexus sees the radio transmitting.
 
 **Timing.** The AI decoder's copy lands about a second after a letter is sent, so the cue comes about
 a second after the other station stops. That is in time for a ragchew or an answer to a CQ, tight
@@ -270,7 +290,7 @@ Eight F-key macros cover a normal ragchew, in the order you'd send them:
 
 Macros expand `{MYCALL}`, `{NAME}`, `{RST}`, and his-call tokens, and
 **599 is cut down to `5NN`** automatically. Set your operator name (for `{NAME}`) in
-[Settings ▸ Station](settings-reference.md#station).
+[Settings ▸ You](settings-reference.md#you).
 
 **To change a macro** from the CW screen, hover it (or tab to it) and click **✎**,
 right-click it, or press **Ctrl+Shift** with its F-key (**Ctrl+Shift+F3** for F3,
@@ -343,7 +363,7 @@ working K9AAA as 3A WI, `F2` sends `K9AAA 3A WI` and `F6` sends `TU 3A WI`.
 
 #### The contest set
 
-Active in any other contest you pick on the Contesting tab whose exchange has a signal report:
+Active in any other contest you pick on the Contests tab whose exchange has a signal report:
 the QSO parties, CQ WW and CQ WPX. It calls `CQ TEST`: Field Day's `CQ FD` belongs to Field Day,
 and keying it in the Illinois QSO Party or CQ WW CW calls for somebody else's event. `{EXCH}` is
 that contest's own exchange without the signal report (your zone in CQ WW CW, your county in a
@@ -442,12 +462,16 @@ leaving you guessing:
    the F-keys then stay on that call until you log it, clear it, enter another or change band.
 4. Run **`F3`** (report + name) → **`F4`** (73) as the QSO progresses. You send each
    over — nothing fires automatically.
+   A key sends to the call in His call. If the station could not take that call, as when the
+   connection drops while you operate from a second computer, nothing is sent and Nexus says so:
+   press the key again.
 5. **`Esc`** aborts keying: it clears the queue and stops the rig at once. On a Flex through
    SmartSDR CAT the radio may finish the word it is sending; choose the WinKeyer keyer or
    the Flex native client for a stop that cuts mid-word. **Stop TX**
    in the transmit strip does the same.
 6. Press **Log** in the log line. The decoder's copy of their call, report and name is
-   already in it.
+   already in it. If you change band before logging, the contact is set aside; **Restore** puts it
+   back in the log line and in His call, over whatever call stands there by then.
 
 To send something no key holds, type it into the send line and press Enter.
 
@@ -494,9 +518,9 @@ for your first over. The log line pre-fills **599**.
   the log and no speed, and the Decode and Copilot panels say why. CW speed match
   sends at your own speed. Ending the entry brings the decoder back as you had it.
 
-The licence-class gate blocks keying outside your segment — including the
+The license-class gate blocks keying outside your segment — including the
 Technician CW-only segments on 80/40/15 m. Set your class in
-[Settings ▸ Station](settings-reference.md#station).
+[Settings ▸ You](settings-reference.md#you).
 
 ## Related guides
 

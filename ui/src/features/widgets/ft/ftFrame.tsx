@@ -54,7 +54,7 @@ export interface FtFrameActions {
   /** A single click on a station in the roster or the Stations list: the cockpit's own selection, which sets the
    *  backend's active peer (as the cockpit's roster always did), beside the widgets' selection bus. */
   onSelectStation?: (call: string) => void
-  /** A single click on a decode: fills the dock's DX call (WSJT-X's behaviour). */
+  /** A single click on a decode: fills the dock's DX call, and shows the station in the callsign card. */
   onSelectDecode?: (call: string, grid?: string, message?: string, snr?: number) => void
   /** A decode window's Erase: the cockpit's (WSJT-X 3.0.2's Erase on that window's right-click menu), which empties
    *  that window alone and tells the loggers when it is Band Activity; and its tooltip. Absent: the window's Erase
@@ -64,6 +64,8 @@ export interface FtFrameActions {
   onTune?: (freqHz: number, target: 'tx' | 'rx' | 'both') => void
   /** The dock's DX call: the row the decode windows and the waterfall's labels mark. */
   dxCall?: string | null
+  /** The dock's DX grid: whose Moon the Moon panel shows beside the operator's own. */
+  dxGrid?: string | null
   /** The blocked calls, and the toggle (Alt+double-click). */
   ignoredCalls?: ReadonlySet<string>
   onToggleIgnore?: (call: string) => void

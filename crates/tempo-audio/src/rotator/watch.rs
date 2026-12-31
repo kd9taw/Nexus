@@ -92,6 +92,10 @@ pub(crate) struct LinkWatch {
     move_misses: u32,
     /// Episodes this window, said or not.
     drops: u32,
+    /// Commands answered only on a second connection, since the last line about them, and when
+    /// that line was written.
+    rescues: u32,
+    last_rescue: Option<Instant>,
     latency_ms: Vec<u32>,
 }
 
@@ -162,6 +166,25 @@ impl LinkWatch {
             }
         }
         lines
+    }
+
+    /// Note a command whose connection rotctld dropped and that was answered on a second one. The
+    /// operator sees nothing of it, so the log is the only place that can say how often it
+    /// happens: one line at most every [`EDGE_EVERY`], with how many it stands for.
+    pub(crate) fn rescued(&mut self, now: Instant, label: &str) -> Option<String> {
+        self.rescues += 1;
+        if self
+            .last_rescue
+            .is_some_and(|t| now.duration_since(t) < EDGE_EVERY)
+        {
+            return None;
+        }
+        self.last_rescue = Some(now);
+        let n = std::mem::take(&mut self.rescues);
+        Some(format!(
+            "{label} dropped a connection without answering; the command was sent once more and \
+             answered ({n} since the last such line)"
+        ))
     }
 
     fn reset_window(&mut self, now: Instant) {
@@ -312,6 +335,32 @@ pub(crate) fn note(addr: &str, line: &str, heard: Heard, elapsed: Duration) {
     for l in lines {
         tempo_core::applog::info("rotator", &l);
     }
+}
+
+/// Note a command the rotctld at `addr` answered only on a second connection
+/// ([`LinkWatch::rescued`]).
+pub(crate) fn note_rescue(addr: &str) {
+    let line = {
+        let Ok(mut links) = LINKS.lock() else { return };
+        links
+            .get_or_insert_with(HashMap::new)
+            .entry(addr.to_string())
+            .or_default()
+            .rescued(Instant::now(), &label(addr))
+    };
+    if let Some(l) = line {
+        tempo_core::applog::info("rotator", &l);
+    }
+}
+
+/// How many commands [`note_rescue`] has counted for `addr` since its last line.
+#[cfg(test)]
+pub(crate) fn rescues(addr: &str) -> u32 {
+    let links = LINKS.lock().expect("the links");
+    links
+        .as_ref()
+        .and_then(|l| l.get(addr))
+        .map_or(0, |w| w.rescues)
 }
 
 /// Did rotctld answer that its own port to the controller is broken (`RPRT -6`, an I/O error)?
@@ -509,6 +558,19 @@ mod tests {
                 L
             )
             .is_empty());
+    }
+
+    #[test]
+    fn a_rescued_command_is_one_line_a_minute_with_the_count() {
+        let mut w = LinkWatch::default();
+        let t0 = Instant::now();
+        let first = w.rescued(t0, L).expect("the first is said");
+        assert!(first.contains("(1 since"), "{first}");
+        for s in [5, 20, 59] {
+            assert_eq!(w.rescued(t0 + Duration::from_secs(s), L), None);
+        }
+        let next = w.rescued(t0 + Duration::from_secs(60), L).expect("a line");
+        assert!(next.contains("(4 since"), "{next}");
     }
 
     #[test]

@@ -1,4 +1,4 @@
-//! The band figures' worker against a local stand-in server on 127.0.0.1, with the real HTTP
+//! The band figures' worker against a local stand-in server ([`HERE`]), with the real HTTP
 //! client, and the commands through Tauri's own IPC. The rules themselves are tested in
 //! `tempo_app::osn_figures`.
 
@@ -12,6 +12,10 @@ use std::time::Instant;
 use tempo_app::osn_figures::{Gate, Phase, WANTED_S};
 use tempo_app::settings::{OsnSettings, Settings};
 
+/// Where the stand-ins listen, for the reason `osn`'s have an address of their own
+/// (`crate::osn::tests::HERE`): every connection that arrives is Nexus's, and counts.
+const HERE: std::net::Ipv4Addr = std::net::Ipv4Addr::new(127, 77, 0, 3);
+
 /// The `asOf` of the hand-written replies.
 const T: u64 = 1_797_300_000;
 
@@ -19,13 +23,13 @@ const T: u64 = 1_797_300_000;
 
 /// One request as the stand-in saw it: its request line, and its headers (lower-case names).
 #[derive(Debug, Clone)]
-struct Seen {
-    line: String,
-    headers: Vec<(String, String)>,
+pub(crate) struct Seen {
+    pub(crate) line: String,
+    pub(crate) headers: Vec<(String, String)>,
 }
 
 /// A whole HTTP reply.
-fn http(status: u16, headers: &str, body: &[u8]) -> Vec<u8> {
+pub(crate) fn http(status: u16, headers: &str, body: &[u8]) -> Vec<u8> {
     let mut reply = format!(
         "HTTP/1.1 {status} X\r\n{headers}content-length: {}\r\nconnection: close\r\n\r\n",
         body.len()
@@ -37,8 +41,8 @@ fn http(status: u16, headers: &str, body: &[u8]) -> Vec<u8> {
 
 /// A stand-in that answers each request with the next of `replies`, and refuses the connection
 /// after the last.
-fn server(replies: Vec<Vec<u8>>) -> (String, Arc<Mutex<Vec<Seen>>>) {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+pub(crate) fn server(replies: Vec<Vec<u8>>) -> (String, Arc<Mutex<Vec<Seen>>>) {
+    let listener = TcpListener::bind((HERE, 0)).unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let seen = Arc::new(Mutex::new(Vec::new()));
     let log = seen.clone();
@@ -63,14 +67,25 @@ fn server(replies: Vec<Vec<u8>>) -> (String, Arc<Mutex<Vec<Seen>>>) {
     (url, seen)
 }
 
-fn lines(seen: &Mutex<Vec<Seen>>) -> Vec<String> {
+/// One GET, for what the HTTP itself does with a reply.
+fn got(http: &Http, url: &str) -> Result<Reply, String> {
+    tempo_app::osn::ask(
+        &Mutex::new(()),
+        |_| true,
+        |_| Some(()),
+        |leave, _| http.get(leave, url),
+    )
+    .unwrap()
+}
+
+pub(crate) fn lines(seen: &Mutex<Vec<Seen>>) -> Vec<String> {
     let seen = seen.lock().unwrap();
     seen.iter().map(|s| s.line.clone()).collect()
 }
 
 /// `parts` as a gzip file: each part's bytes, then its last byte again `258 * more` times. Written
 /// here, in DEFLATE's fixed codes (RFC 1951, 3.2.6), because the app itself only ever unpacks.
-fn gzip(parts: &[(&[u8], usize)]) -> Vec<u8> {
+pub(crate) fn gzip(parts: &[(&[u8], usize)]) -> Vec<u8> {
     let mut out = vec![0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 255];
     let (mut held, mut count) = (0u64, 0u32);
     let mut put = |value: u32, bits: u32, out: &mut Vec<u8>| {
@@ -182,7 +197,7 @@ fn no_file() -> std::path::PathBuf {
 fn look(figures: &Mutex<Figures>, http: &Http, url: &str, route: Route, at: u64) -> View {
     let band = (route == Route::Reach).then_some("20m");
     let engine = engine(|_| {});
-    lock(figures).configure(read(&engine).unwrap());
+    lock(figures).configure(context(&engine_lock(&engine)));
     lock(figures).read(route, band, at);
     wake(figures, http, url, &engine, &no_file(), || at);
     let view = lock(figures).read(route, band, at);
@@ -337,6 +352,24 @@ fn a_gate_that_shuts_stops_the_request_that_is_due() {
     assert_eq!(wake_at(true, T + 981), (Gate::On, 2), "CONTROL");
 }
 
+/// ⛔ Once Nexus is closing nothing more is asked, though the next figures are due and wanted. In a
+/// child of its own, because closing is for good. CONTROL: before it, the same wake asks.
+#[test]
+fn a_closing_nexus_asks_for_no_figures() {
+    if crate::osn::off_means_off::in_a_child(
+        "osn_figures::tests::a_closing_nexus_asks_for_no_figures",
+    ) {
+        return;
+    }
+    let (url, seen) = server(vec![opening(T), opening(T + 900)]);
+    let (figures, http, engine) = (rules(), Http::new(), engine(|s| s.osn.notices = true));
+    wake(&figures, &http, &url, &engine, &no_file(), || T);
+    assert_eq!(lines(&seen).len(), 1, "CONTROL");
+    crate::osn::closing();
+    (T + 981..T + 990).for_each(|at| wake(&figures, &http, &url, &engine, &no_file(), || at));
+    assert_eq!(lines(&seen).len(), 1);
+}
+
 /// The real client, with `meanwhile` happening while its answer is on the way.
 struct Meanwhile<'a> {
     http: Http,
@@ -344,8 +377,8 @@ struct Meanwhile<'a> {
 }
 
 impl Getter for Meanwhile<'_> {
-    fn get(&self, url: &str) -> Result<Reply, String> {
-        let reply = self.http.get(url);
+    fn get(&self, leave: Leave, url: &str) -> Result<Reply, String> {
+        let reply = self.http.get(leave, url);
         (self.meanwhile)();
         reply
     }
@@ -468,7 +501,7 @@ fn a_redirect_is_not_followed() {
 fn a_request_ends_in_its_limit_however_slowly_the_server_sends() {
     let limit = Duration::from_millis(1500);
     let asked = |head: String, body: Vec<u8>, slow_head: bool| {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = TcpListener::bind((HERE, 0)).unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         std::thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
@@ -487,7 +520,7 @@ fn a_request_ends_in_its_limit_however_slowly_the_server_sends() {
             }
         });
         let started = Instant::now();
-        let reply = Http::within(limit).get(&url);
+        let reply = got(&Http::within(limit), &url);
         (reply, started.elapsed())
     };
     let head = |status: u16, more: &str, length: usize| {
@@ -528,7 +561,7 @@ fn a_refusal_keeps_its_retry_after_and_its_words() {
     ]);
     let client = Http::new();
     let got: Vec<_> = (0..5)
-        .map(|_| client.get(&url).unwrap())
+        .map(|_| got(&client, &url).unwrap())
         .map(|r| (r.status, r.retry_after))
         .collect();
     let waits = [Some(1800), Some(1800), Some(1800), None, None];
@@ -593,7 +626,7 @@ fn a_reply_marked_to_be_kept_is_asked_for_again_on_time() {
 /// never wait for a request. It ends when the server hangs up.
 #[test]
 fn a_hanging_server_holds_neither_the_engine_nor_the_figures() {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let listener = TcpListener::bind((HERE, 0)).unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let engine = engine(|s| s.osn.notices = true);
     let figures = Arc::new(Mutex::new(Figures::default()));
@@ -828,9 +861,46 @@ fn each_command_reads_its_own_figures_and_off_where_no_worker_runs() {
         state,
         json!({
             "gate":"on","field":"EN","notices":false,"watchIsDefault":true,
-            "watch":["JO","PM","QF","RH","GG","KI","FK","LL","ML","GC"]
+            "watch":["JO","PM","QF","RH","GG","KI","FK","LL","ML","GC"],"northAmerica":false
         })
     );
+}
+
+/// The areas watched until the operator picks their own: North America's among them for a station
+/// outside it alone, as in "Paths to the regions". An operator's own list is theirs, the ten they
+/// started from included, and what is asked of the server names the station's own field alone.
+#[test]
+fn a_station_outside_north_america_watches_it_unless_it_has_a_list_of_its_own() {
+    const TEN: [&str; 10] = ["JO", "PM", "QF", "RH", "GG", "KI", "FK", "LL", "ML", "GC"];
+    let state = |grid: &str, own: Option<&[&str]>| {
+        let engine = engine(|s| {
+            s.mygrid = grid.into();
+            s.osn.watch_fields = own.map(|l| l.iter().map(|f| f.to_string()).collect());
+        });
+        let mut figures = Figures::default();
+        figures.configure(context(&engine_lock(&engine)));
+        serde_json::to_value(figures.state()).unwrap()
+    };
+    let less = |own: &str| TEN.into_iter().filter(|f| *f != own).collect::<Vec<_>>();
+    for grid in ["EN52", "FN42", "FN03", "EK09", "FK68", "GP44"] {
+        let s = state(grid, None);
+        assert_eq!(s["watch"], json!(less(&grid[..2])), "{grid}");
+        assert_eq!(s["northAmerica"], json!(false), "{grid}");
+    }
+    for grid in ["IO91", "JO62", "PM95", "QF56", "BL11", "FK60"] {
+        let mut want = less(&grid[..2]);
+        want.insert(usize::from(!grid.starts_with("JO")), "EN");
+        let s = state(grid, None);
+        assert_eq!(s["watch"], json!(want), "{grid}");
+        assert_eq!(s["northAmerica"], json!(true), "{grid}");
+    }
+    for own in [&TEN[..], &["CM", "JO"], &[]] {
+        let s = state("IO91", Some(own));
+        assert_eq!(
+            (&s["watch"], &s["watchIsDefault"]),
+            (&json!(own), &json!(false))
+        );
+    }
 }
 
 /// ⛔ A computer driving another station runs them itself, where they answer "off", and the station

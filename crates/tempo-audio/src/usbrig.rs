@@ -10,10 +10,14 @@
 //! 2. **Rig matcher** — native-USB rigs report their model in the USB **product**
 //!    string (e.g. `"IC-705"`). [`match_rig_model`] fuzzy-matches that against the
 //!    curated [`crate::rigmodels::rig_models`] table to pre-select the Hamlib model.
-//!    Rigs behind a generic bridge report only the chip name → no rig match (just a
-//!    driver hint), which is the honest result.
+//!    An Icom behind a bridge chip carries its name in the USB **serial number**, and
+//!    [`crate::radio_ids`] holds what else each radio shows. Any other rig behind a generic
+//!    bridge reports only the chip name → no rig match, which is the honest result: at most
+//!    its two ports say whose radio it looks like.
 
 use crate::audiodev::AudioDevice;
+use crate::ports::UsbPort;
+use crate::radio_ids::{Ports, RadioId, Sure, UsbSign, RADIOS};
 use crate::rigmodels::rig_models;
 
 /// A known USB-serial bridge-chip family (by USB vendor id).
@@ -381,7 +385,18 @@ pub fn keying_interface_in(ports: &[crate::ports::UsbPort], port_name: &str) -> 
 /// Live wrapper over [`keying_interface_in`]: enumerate now, answer for `port_name`.
 #[cfg(feature = "serial")]
 pub fn port_is_keying_interface(port_name: &str) -> bool {
+    #[cfg(test)]
+    if KEYING_CABLE_FOR_TEST.with_borrow(|p| p.as_deref() == Some(port_name)) {
+        return true;
+    }
     keying_interface_in(&crate::ports::available_usb_ports(), port_name)
+}
+
+#[cfg(all(test, feature = "serial"))]
+thread_local! {
+    /// TESTS ONLY: a port this thread takes for a recognised keying cable's.
+    pub(crate) static KEYING_CABLE_FOR_TEST: std::cell::RefCell<Option<String>> =
+        const { std::cell::RefCell::new(None) };
 }
 
 /// Without `serial` there is no enumeration — claim nothing (= keep the handshake).
@@ -478,6 +493,363 @@ pub struct DetectedRig {
     /// that never answers CI-V (see [`civ_port_side`]). Lets the UI break the tie between two
     /// rows that otherwise both say "Icom IC-7610", or two bare `COMx` rows for one Xiegu.
     pub civ_side: Option<bool>,
+    /// The other port of this radio, when exactly one port here can be it.
+    pub pair_port: Option<String>,
+    /// The radio's second port keys the transmitter, as a two-port Yaesu's does.
+    pub second_keys: bool,
+    /// What the device calls itself in its serial number ("Icom IC-R8600") when the table has no
+    /// model for it.
+    pub device_name: Option<String>,
+    /// Whose radio this looks like when USB does not name the model: a maker, or every radio
+    /// that shows the same. Never a model to fill in.
+    pub looks_like: Vec<String>,
+    /// Only a bridge chip shows: a radio, a cable or something else, and USB does not say which.
+    pub purpose_unknown: bool,
+}
+
+/// `IC-7300_0201…`, `IC-9700 1300… A`: the radio's name and, on a radio with two bridge chips,
+/// which of the two this is. Icom writes them into the bridge's USB serial number; Linux and
+/// Windows turn its spaces into `_`. Anything that does not start `IC-` and a model with a digit
+/// in it is not this, so no other maker's or cable's serial number can name a radio.
+fn icom_serial(serial: &str) -> Option<(&str, Option<char>)> {
+    let mut words = serial.split([' ', '_']).filter(|w| !w.is_empty());
+    let name = words.next()?;
+    let model = name
+        .get(..3)
+        .filter(|p| p.eq_ignore_ascii_case("IC-"))
+        .and(name.get(3..))?;
+    if !model.chars().any(|c| c.is_ascii_digit())
+        || !model.chars().all(|c| c.is_ascii_alphanumeric())
+    {
+        return None;
+    }
+    // The number is required: without it this is a word, not Icom's pattern.
+    words
+        .next()
+        .filter(|n| n.chars().all(|c| c.is_ascii_alphanumeric()))?;
+    let side = words
+        .next()
+        .filter(|s| s.eq_ignore_ascii_case("A") || s.eq_ignore_ascii_case("B"))
+        .and_then(|s| s.chars().next())
+        .map(|c| c.to_ascii_uppercase());
+    Some((name, side))
+}
+
+/// Does this port show `sign`? `Some(true)` when the sign carries a name of the radio's own that
+/// the port shows too, `Some(false)` when only the chip agrees.
+fn shows(port: &UsbPort, sign: &UsbSign) -> Option<bool> {
+    if (port.vid, port.pid) != (sign.vid, sign.pid) {
+        return None;
+    }
+    if sign.product.is_empty() && sign.serial.is_empty() {
+        return Some(false);
+    }
+    let product = sign.product.is_empty()
+        || descriptor_tokens(&port.manufacturer, &port.product)
+            .iter()
+            .any(|t| token_claims(t, &normalize(sign.product)));
+    let serial = sign.serial.is_empty()
+        || icom_serial(&port.serial).is_some_and(|(n, _)| normalize(n) == normalize(sign.serial));
+    (product && serial).then_some(true)
+}
+
+/// Every radio in `table` this port shows, with the sign it shows. Rows it shows by name win over
+/// rows that share only its chip; an assumed name counts as the chip.
+fn radios_showing<'t>(
+    port: &UsbPort,
+    table: &'t [RadioId],
+) -> (bool, Vec<(&'t RadioId, &'t UsbSign)>) {
+    let mut named = Vec::new();
+    let mut chip = Vec::new();
+    for radio in table {
+        for sign in radio.usb {
+            match shows(port, sign) {
+                Some(true) if sign.sure != Sure::Assumed => named.push((radio, sign)),
+                Some(_) => chip.push((radio, sign)),
+                None => {}
+            }
+        }
+    }
+    if named.is_empty() {
+        (false, chip)
+    } else {
+        (true, named)
+    }
+}
+
+/// What USB says about one port, before the other ports are looked at.
+#[derive(Default)]
+struct Shown {
+    model: Option<u32>,
+    device_name: Option<String>,
+    looks_like: Vec<String>,
+    second_keys: bool,
+    cat: Option<bool>,
+}
+
+/// [`civ_port_side`] where its words are proof, for a row that offers a port as CAT: a wrong
+/// answer would offer the port that keys the transmitter.
+/// * "Enhanced" and "Standard" are words of the chip's driver, and radios differ in what they
+///   wire to which. On Yaesu's two-port chip Enhanced is CAT; on Kenwood's TS-890S, with two
+///   one-port chips, it is the keying port. So they count on the two-port chip only, and not when
+///   that is in an interface with a name of its own (`cable`).
+/// * "Serial Port A" and "B" are Icom's, so the port has to say that it is an Icom's.
+/// * "-SERIAL-B" is CAT on the two-port CH342; WCH's four-port chips have a B as well.
+fn proven_side(port: &UsbPort, cable: bool) -> Option<bool> {
+    let text = format!("{} {}", port.manufacturer, port.product).to_ascii_uppercase();
+    let proof = if (port.vid, port.pid) == (0x10C4, 0xEA70) {
+        !cable
+    } else if text.contains("ENHANCED COM") || text.contains("STANDARD COM") {
+        false
+    } else if text.contains("CI-V") {
+        true
+    } else if port.vid == 0x1A86 {
+        text.contains("CH342")
+    } else {
+        port.vid == 0x0C26
+            || icom_serial(&port.serial).is_some()
+            || text
+                .split_whitespace()
+                .any(|w| w == "ICOM" || w.starts_with("IC-"))
+    };
+    civ_port_side(&port.product).filter(|_| proof)
+}
+
+fn shown(port: &UsbPort, table: &[RadioId]) -> Shown {
+    let (named, hits) = radios_showing(port, table);
+    let icom = icom_serial(&port.serial);
+    let cable = match_interface(port.vid, port.pid, &port.product, &port.manufacturer).is_some();
+    let full = |r: &RadioId| format!("{} {}", r.maker, r.model);
+    let mut out = Shown::default();
+
+    // A name. Two radios with one Hamlib number are one answer; with two, nobody is picked.
+    if named {
+        let first = hits[0].0.hamlib;
+        if first != 0 && hits.iter().all(|(r, _)| r.hamlib == first) {
+            out.model = Some(first);
+        } else if hits.len() == 1 {
+            out.device_name = Some(full(hits[0].0));
+        } else {
+            out.looks_like = hits.iter().map(|(r, _)| full(r)).collect();
+        }
+    } else if let Some((name, _)) = icom {
+        out.device_name = Some(format!("Icom {}", name.to_ascii_uppercase()));
+    } else if let Some((m, _)) = match_rig_model(&port.product, &port.manufacturer) {
+        out.model = Some(m);
+    } else if !cable {
+        // Only the chip. A one-port chip is in every other cable, so it says nothing; a two-port
+        // one is rare enough to say whose radio it looks like, and no more than that.
+        let two: Vec<&RadioId> = hits
+            .iter()
+            .filter(|(_, s)| s.ports != Ports::One)
+            .map(|(r, _)| *r)
+            .collect();
+        out.looks_like = if two.len() > 2 {
+            two.iter().map(|r| r.maker.to_string()).collect()
+        } else {
+            two.iter().map(|r| full(r)).collect()
+        };
+    }
+    out.looks_like.dedup();
+
+    // Which port of the pair: the driver's own words where they are proof, then Icom's letter, then
+    // the chip's order.
+    let order = |ports: Ports| hits.iter().any(|(_, s)| s.ports == ports);
+    // An Icom, a radio or an interface that names itself says it another way: this order is only for
+    // the radios that show nothing else.
+    let keying = icom.is_none() && !cable && out.model.is_none() && order(Ports::CatThenKeying);
+    out.cat = proven_side(port, cable)
+        .or(icom.and_then(|(_, side)| side).map(|s| s == 'A'))
+        .or(port
+            .interface
+            .filter(|_| keying || (named && order(Ports::CatThenOther)))
+            .map(|i| i == 0));
+    out.second_keys = keying && out.cat.is_some();
+    out
+}
+
+/// The ports of one device have one of these in common. Icom's radios with two bridge chips have
+/// two serial numbers that differ in the last letter.
+fn device_key(port: &UsbPort) -> (u16, u16, String) {
+    let serial = match icom_serial(&port.serial) {
+        Some((_, Some(_))) => port
+            .serial
+            .split([' ', '_'])
+            .filter(|w| !w.is_empty())
+            .take(2) // the name and the number, without the letter
+            .collect::<Vec<_>>()
+            .join(" "),
+        _ => port.serial.clone(),
+    };
+    (port.vid, port.pid, serial)
+}
+
+/// The devices these ports belong to, each with the numbers of its ports in `ports`: two ports of
+/// one radio are one device. The first of the pair names the device for as long as Nexus must
+/// remember an answer about it: its own serial number, or, for a device without one (a chip's
+/// factory number is none), the port it stands on, so a twin on another port is not taken for it.
+///
+/// ⛔ The name holds the serial number. It stays on this computer: never in a log, a report, a
+/// copied text or anything sent to another computer.
+pub fn usb_devices(ports: &[UsbPort]) -> Vec<(String, Vec<usize>)> {
+    let mut out: Vec<(String, Vec<usize>)> = Vec::new();
+    for (i, port) in ports.iter().enumerate() {
+        let key = device_key(port);
+        let own = tempo_app::serial_port::PortIdentity {
+            vid: key.0,
+            serial: key.2.clone(),
+            ..Default::default()
+        };
+        let own = own.serial_key().map(str::to_string);
+        let of_it = match &own {
+            Some(_) => out
+                .iter()
+                .position(|(_, of)| device_key(&ports[of[0]]) == key),
+            // Without a number, the port after another port of the same kind is its second one.
+            None => out.iter().rposition(|(_, of)| {
+                let last = &ports[of[of.len() - 1]];
+                device_key(last) == key
+                    && last.interface.is_some()
+                    && last.interface < port.interface
+            }),
+        };
+        match of_it {
+            Some(d) => out[d].1.push(i),
+            None => {
+                let which = own.unwrap_or_else(|| format!("at {}", port.port_name));
+                out.push((format!("{:04X}:{:04X} {which}", key.0, key.1), vec![i]));
+            }
+        }
+    }
+    out
+}
+
+impl DetectedRig {
+    /// Is this a radio, a radio's cable or a plain serial cable? Not one: a device that calls
+    /// itself something else (a GPS receiver, a microcontroller board).
+    pub fn may_be_a_radio(&self) -> bool {
+        self.suggested_model.is_some()
+            || self.device_name.is_some()
+            || self.interface.is_some()
+            || !self.looks_like.is_empty()
+            || self.purpose_unknown
+    }
+}
+
+/// What must not be in a copied text, as [`normalize`] writes it: the device's serial number, whole
+/// and in its parts (of an Icom's, all but the model), and the operator's callsign, whole and
+/// without what stands before or after a slash.
+fn private_words(port: &UsbPort, callsign: &str) -> Vec<String> {
+    let serial = port.serial.trim_matches([' ', '_']);
+    let (number, shortest) = match icom_serial(serial) {
+        Some((name, _)) => (serial.strip_prefix(name).unwrap_or(serial), 3),
+        None => (serial, 4),
+    };
+    let parts = |text: &str| -> Vec<String> {
+        text.split(|c: char| !c.is_alphanumeric())
+            .map(normalize)
+            .collect()
+    };
+    // A part of a callsign with a letter and a digit is a call or a prefix; P, M or QRP is not.
+    let is_call = |w: &String| {
+        w.contains(|c: char| c.is_ascii_digit()) && w.contains(|c: char| c.is_ascii_alphabetic())
+    };
+    let mut private = vec![normalize(number), normalize(callsign)];
+    private.extend(parts(number).into_iter().filter(|w| w.len() >= shortest));
+    private.extend(parts(callsign).into_iter().filter(is_call));
+    private.retain(|w| w.len() >= 3);
+    private
+}
+
+/// Longest name copied, in characters.
+const COPIED_NAME_MAX: usize = 80;
+
+/// A text the device wrote, fit to be copied: one line of plain characters, without the words that
+/// hold something private or a port name. Too little is better than one private word.
+fn copyable(text: &str, private: &[String]) -> String {
+    let holds_private = |text: &str| {
+        let text = normalize(text);
+        private.iter().any(|p| text.contains(p.as_str()))
+    };
+    let names_a_port = |word: &str| {
+        let word = word.to_ascii_uppercase();
+        word.contains("TTY")
+            || word.contains("CU.")
+            || word
+                .split("COM")
+                .skip(1)
+                .any(|rest| rest.starts_with(|c: char| c.is_ascii_digit()))
+    };
+    let plain: String = tempo_app::serial_port::normalized_product(text)
+        .chars()
+        .map(|c| match c {
+            c if c.is_ascii_graphic() => c,
+            _ => ' ',
+        })
+        .collect();
+    let words: Vec<&str> = plain
+        .split_whitespace()
+        // A path can have spaces in it, so the text ends where one starts.
+        .take_while(|w| !w.contains(['/', '\\']))
+        .filter(|w| !holds_private(w) && !names_a_port(w))
+        .collect();
+    let kept = words.join(" ");
+    if holds_private(&kept) {
+        return String::new(); // spread over several words
+    }
+    kept.chars().take(COPIED_NAME_MAX).collect()
+}
+
+/// The USB facts of one port in one line, for the operator to copy: vendor and product number,
+/// the maker and product text, the interface number and, for an Icom, the model part of its
+/// serial number. Never the serial number itself, a port name (on macOS that is made from the
+/// serial number, on Linux it is a path), a path or the operator's callsign, wherever the
+/// device's own text has them.
+pub fn usb_report(port: &UsbPort, callsign: &str) -> String {
+    let private = private_words(port, callsign);
+    let mut parts = vec![
+        format!("USB {:04X}:{:04X}", port.vid, port.pid),
+        copyable(&port.manufacturer, &private),
+        copyable(&port.product, &private),
+    ];
+    if let Some(i) = port.interface {
+        parts.push(format!("interface {i}"));
+    }
+    if let Some((name, side)) = icom_serial(&port.serial) {
+        // Icom's are like IC-R8600 and IC-7300MK2: a longer one is not only a model.
+        let name = copyable(name, &private);
+        let short = |digits: &str| digits.len() <= 4;
+        if (1..=10).contains(&name.len()) && name.split(|c: char| !c.is_ascii_digit()).all(short) {
+            let side = side.map(|s| format!(" {s}")).unwrap_or_default();
+            parts.push(format!(
+                "serial number starts {}{side}",
+                name.to_uppercase()
+            ));
+        }
+    }
+    parts.retain(|p| !p.is_empty());
+    parts.join(" | ")
+}
+
+/// Product texts that name the bridge chip and nothing else.
+const CHIP_WORDS: &[&str] = &[
+    "UART",
+    "CP210",
+    "FT23",
+    "FT223",
+    "CH34",
+    "CH910",
+    "PL2303",
+    "USB SERIAL",
+    "USB-SERIAL",
+    "USB2.0-SER",
+    "USB-ENHANCED-SERIAL",
+];
+
+fn names_only_a_chip(port: &UsbPort) -> bool {
+    let product = port.product.to_ascii_uppercase();
+    usb_serial_chip(port.vid) != UsbSerialChip::Other
+        && (product.trim().is_empty() || CHIP_WORDS.iter().any(|w| product.contains(w)))
 }
 
 /// Join enumerated USB ports + audio device names into per-rig suggestions. Pure, so
@@ -491,11 +863,8 @@ pub fn detect_rigs(
     let mut rigs: Vec<DetectedRig> = ports
         .iter()
         .map(|p| {
-            let (suggested_model, suggested_model_name) =
-                match match_rig_model(&p.product, &p.manufacturer) {
-                    Some((m, n)) => (Some(m), Some(n)),
-                    None => (None, None),
-                };
+            let usb = shown(p, RADIOS);
+            let interface = match_interface(p.vid, p.pid, &p.product, &p.manufacturer);
             let chip = usb_serial_chip(p.vid);
             DetectedRig {
                 port_name: p.port_name.clone(),
@@ -503,8 +872,8 @@ pub fn detect_rigs(
                 pid: p.pid,
                 product: p.product.clone(),
                 manufacturer: p.manufacturer.clone(),
-                suggested_model,
-                suggested_model_name,
+                suggested_model: usb.model,
+                suggested_model_name: usb.model.and_then(crate::rigmodels::rig_model_name),
                 chip,
                 driver: driver_hint(chip, os),
                 // Product-named pairing only — the generic fallback moved to the
@@ -512,11 +881,36 @@ pub fn detect_rigs(
                 // sharing one codec.
                 suggested_audio: pair_audio_product(&p.product, audio_in),
                 suggested_audio_out: pair_audio_product(&p.product, audio_out),
-                interface: match_interface(p.vid, p.pid, &p.product, &p.manufacturer),
-                civ_side: civ_port_side(&p.product),
+                interface,
+                civ_side: usb.cat,
+                pair_port: None,
+                second_keys: usb.second_keys,
+                purpose_unknown: usb.model.is_none()
+                    && usb.device_name.is_none()
+                    && usb.looks_like.is_empty()
+                    && interface.is_none()
+                    && names_only_a_chip(p),
+                device_name: usb.device_name,
+                looks_like: usb.looks_like,
             }
         })
         .collect();
+    // Join the two ports of one radio, only when there is exactly one of each. Two radios without
+    // a serial number, or with the same one, cannot be told apart: each port then stands alone.
+    let keys: Vec<_> = ports.iter().map(device_key).collect();
+    for i in 0..rigs.len() {
+        let Some(side) = rigs[i].civ_side else {
+            continue;
+        };
+        let of = |want: bool| -> Vec<usize> {
+            (0..rigs.len())
+                .filter(|&j| keys[j] == keys[i] && rigs[j].civ_side == Some(want))
+                .collect()
+        };
+        if let ([_], [other]) = (&of(side)[..], &of(!side)[..]) {
+            rigs[i].pair_port = Some(rigs[*other].port_name.clone());
+        }
+    }
     assign_generic_codecs(&mut rigs, audio_in, true);
     assign_generic_codecs(&mut rigs, audio_out, false);
     rigs
@@ -533,8 +927,8 @@ pub fn detect_rigs(
 ///
 /// - A product-named pick (already made in `detect_rigs`) is OWNED: its device leaves the
 ///   pool, and its rig consumes nothing further.
-/// - A dual-UART pair (`civ_side` tagged, same VID/PID — two rows describing ONE radio)
-///   consumes ONE device, assigned to both rows: the rows are alternatives, not two rigs.
+/// - A dual-UART pair (`pair_port` — two rows describing ONE radio) consumes ONE device,
+///   assigned to both rows: the rows are alternatives, not two rigs.
 /// - When the pool runs dry the surplus rig pairs NOTHING — honest, and the operator picks
 ///   by hand; sharing would recreate the bug this pass exists to kill.
 fn assign_generic_codecs(rigs: &mut [DetectedRig], audio: &[AudioDevice], input: bool) {
@@ -557,39 +951,35 @@ fn assign_generic_codecs(rigs: &mut [DetectedRig], audio: &[AudioDevice], input:
         .collect();
     ranked.sort_by_key(|(t, _)| *t);
     let mut pool = ranked.into_iter().map(|(_, n)| n);
-    // Hand out per PHYSICAL rig, in roster order. A dual-UART pair shares one grant,
-    // keyed by (vid, pid) — civ_port_side only tags the known dual-UART products, so
-    // two SEPARATE identical Icoms are not conflated (they enumerate as two pairs on
-    // distinct bus addresses but identical VID/PID; the tag + first-come grant keeps
-    // the pair case right and two-full-Icoms degrades to a shared suggestion, which
-    // the wizard's confirm step surfaces rather than hides).
-    let mut pair_grant: Vec<((u16, u16), Option<String>)> = Vec::new();
-    for rig in rigs.iter_mut() {
-        let already = if input {
-            rig.suggested_audio.is_some()
-        } else {
-            rig.suggested_audio_out.is_some()
-        };
-        if already {
-            continue; // product-owned
-        }
-        let grant = if rig.civ_side.is_some() {
-            let key = (rig.vid, rig.pid);
-            match pair_grant.iter().find(|(k, _)| *k == key) {
-                Some((_, g)) => g.clone(),
-                None => {
-                    let g = pool.next();
-                    pair_grant.push((key, g.clone()));
-                    g
-                }
-            }
-        } else {
-            pool.next()
-        };
+    // Hand out per PHYSICAL rig, in roster order. A radio's second port takes no device of its
+    // own: it gets its CAT port's, and nothing when its CAT port is not known.
+    let of = |rig: &DetectedRig| {
         if input {
-            rig.suggested_audio = grant;
+            rig.suggested_audio.clone()
         } else {
-            rig.suggested_audio_out = grant;
+            rig.suggested_audio_out.clone()
+        }
+    };
+    let set = |rig: &mut DetectedRig, device: Option<String>| {
+        if input {
+            rig.suggested_audio = device;
+        } else {
+            rig.suggested_audio_out = device;
+        }
+    };
+    for rig in rigs.iter_mut() {
+        if of(rig).is_none() && rig.civ_side != Some(false) {
+            set(rig, pool.next());
+        }
+    }
+    for i in 0..rigs.len() {
+        if of(&rigs[i]).is_none() && rigs[i].civ_side == Some(false) {
+            let cat = rigs[i].pair_port.clone();
+            let device = rigs
+                .iter()
+                .find(|r| cat.as_ref() == Some(&r.port_name))
+                .and_then(of);
+            set(&mut rigs[i], device);
         }
     }
 }
@@ -984,6 +1374,7 @@ mod tests {
             pid: 0xEA60,
             product: product.into(),
             manufacturer: maker.into(),
+            ..Default::default()
         }
     }
 
@@ -1381,6 +1772,197 @@ mod tests {
         let rigs = detect_rigs(&ports, &audio, &audio, HostOs::Windows);
         assert_eq!(rigs[0].suggested_audio.as_deref(), Some("IC-705 Audio"));
         assert_eq!(rigs[1].suggested_audio.as_deref(), Some("USB AUDIO CODEC"));
+    }
+}
+
+#[cfg(test)]
+mod radio_table_tests {
+    use super::*;
+    use crate::radio_ids::CatId;
+
+    fn at(vid: u16, pid: u16, product: &str, serial: &str) -> UsbPort {
+        UsbPort {
+            port_name: "COM5".into(),
+            vid,
+            pid,
+            product: product.into(),
+            serial: serial.into(),
+            interface: Some(0),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn an_icom_name_is_read_only_from_icoms_own_pattern() {
+        assert_eq!(icom_serial("IC-7300 02012345"), Some(("IC-7300", None)));
+        assert_eq!(icom_serial("IC-7300_02012345"), Some(("IC-7300", None)));
+        assert_eq!(
+            icom_serial("IC-9700_13001234_B"),
+            Some(("IC-9700", Some('B')))
+        );
+        assert_eq!(icom_serial("ic-r8600 1a"), Some(("ic-r8600", None)));
+        for no in [
+            "",
+            "IC",
+            "IC-",
+            "IC-7300",
+            "IC-ABC 123",
+            "0001",
+            "FT891AB2",
+            "TS-590 123",
+            "é-1 2",
+            "MIC-7300 1",
+            "IC-73.0 1",
+        ] {
+            assert_eq!(icom_serial(no), None, "{no:?}");
+        }
+    }
+
+    /// An Icom Nexus has no row for is called what it calls itself, and gets no model.
+    #[test]
+    fn an_icom_without_a_row_is_named_and_gets_no_model() {
+        let got = shown(&at(0x10C4, 0xEA60, "CP2102", "IC-R8600 02001234"), RADIOS);
+        assert_eq!(got.device_name.as_deref(), Some("Icom IC-R8600"));
+        assert_eq!(got.model, None);
+    }
+
+    /// A port is called CAT or keying only where the words or the order prove it for that chip.
+    /// Elsewhere the same word can stand on the port that keys the transmitter.
+    #[test]
+    fn a_port_is_never_called_cat_on_a_guess() {
+        let role = |pid_of: (u16, u16), product: &str, serial: &str, i: Option<u8>| {
+            let mut p = at(pid_of.0, pid_of.1, product, serial);
+            p.interface = i;
+            let got = shown(&p, RADIOS);
+            (got.cat, got.second_keys)
+        };
+        let (one, two) = ((0x10C4, 0xEA60), (0x10C4, 0xEA70));
+        let none = (None, false);
+        let enhanced = "CP210x USB to UART Bridge: Enhanced COM Port";
+        let standard = "CP210x USB to UART Bridge: Standard COM Port";
+        for i in [None, Some(0), Some(1)] {
+            for chip in [one, (0x0403, 0x6010), (0x1A86, 0x55D2), (0x0C26, 0x0036)] {
+                assert_eq!(role(chip, enhanced, "0001", i), none, "{chip:04X?} {i:?}");
+                assert_eq!(role(chip, standard, "0001", i), none, "{chip:04X?} {i:?}");
+            }
+            // An interface that names itself: how it is wired is its owner's.
+            for named in ["RIGblaster", "RIGblaster: Enhanced COM Port"] {
+                assert_eq!(role(two, named, "0001", i), none, "{named} {i:?}");
+            }
+        }
+        // Anybody's port can be called A or B, and a four-port chip has a B that says nothing.
+        assert_eq!(role((0x0403, 0x6010), "USB Serial Port A", "", None), none);
+        assert_eq!(role((0x0403, 0x6010), "USB Serial Port B", "", None), none);
+        assert_eq!(
+            role((0x1A86, 0x55D5), "USB-Enhanced-SERIAL-B CH344", "", None),
+            none
+        );
+        // An Icom's own letter, whatever the chip's driver calls the port.
+        assert_eq!(
+            role(one, enhanced, "IC-7610 13001234 B", None),
+            (Some(false), false)
+        );
+        // The controls: where the words and the order do prove it.
+        assert_eq!(role(two, enhanced, "0001", None), (Some(true), true));
+        assert_eq!(role(two, standard, "0001", None), (Some(false), true));
+        assert_eq!(role(two, "CP2105", "0001", Some(1)), (Some(false), true));
+        let icom = "IC-7610 Serial Port A (CI-V)";
+        assert_eq!(role(one, icom, "", None), (Some(true), false));
+        assert_eq!(
+            role((0x1A86, 0x55D2), "USB-Enhanced-SERIAL-B CH342", "", None),
+            (Some(true), false)
+        );
+    }
+
+    /// The rules, over a table made to break them: a bare chip, an assumed name and two radios
+    /// that show the same never give a model.
+    #[test]
+    fn a_poisoned_table_still_names_no_model_it_cannot_prove() {
+        const BARE: &[UsbSign] = &[UsbSign {
+            vid: 0x10C4,
+            pid: 0xEA60,
+            product: "",
+            serial: "",
+            ports: Ports::One,
+            sure: Sure::Maker,
+            source: "test",
+        }];
+        const GUESSED: &[UsbSign] = &[UsbSign {
+            product: "MYSTERY",
+            sure: Sure::Assumed,
+            ..BARE[0]
+        }];
+        const SAME: &[UsbSign] = &[UsbSign {
+            product: "TWIN",
+            ..BARE[0]
+        }];
+        const fn row(model: &'static str, hamlib: u32, usb: &'static [UsbSign]) -> RadioId {
+            RadioId {
+                maker: "Maker",
+                model,
+                hamlib,
+                usb,
+                no_usb: "",
+                sound: "",
+                cat: CatId::None,
+                cat_source: "",
+            }
+        }
+        let table = [
+            row("Bare", 1042, BARE),
+            row("Guessed", 1035, GUESSED),
+            row("One", 3073, SAME),
+            row("Two", 3085, SAME),
+        ];
+        for product in ["CP2102 USB to UART Bridge Controller", "Mystery", ""] {
+            let got = shown(&at(0x10C4, 0xEA60, product, "0001"), &table);
+            assert_eq!(got.model, None, "{product:?}");
+            assert_eq!(got.device_name, None, "{product:?}");
+            assert!(
+                got.looks_like.is_empty(),
+                "{product:?} {:?}",
+                got.looks_like
+            );
+        }
+        let twin = shown(&at(0x10C4, 0xEA60, "Twin", "0001"), &table);
+        assert_eq!(twin.model, None);
+        assert_eq!(twin.looks_like, ["Maker One", "Maker Two"]);
+        // The control: the same rule does name a radio that shows a name of its own.
+        let one = shown(&at(0x10C4, 0xEA60, "Twin", "0001"), &table[..3]);
+        assert_eq!(one.model, Some(3073));
+    }
+
+    /// Two equal two-port radios get a sound device each, whatever order their ports come in.
+    #[test]
+    fn two_equal_two_port_radios_never_share_a_sound_device() {
+        let mk = |name: &str, serial: &str, i: u8| UsbPort {
+            port_name: name.into(),
+            interface: Some(i),
+            ..at(0x10C4, 0xEA70, "CP2105 Dual USB to UART Bridge", serial)
+        };
+        let dev = |n: &str| AudioDevice {
+            name: n.into(),
+            label: n.into(),
+        };
+        let audio = [dev("USB AUDIO CODEC"), dev("USB AUDIO CODEC (2)")];
+        for (s1, s2) in [("00A5B1C2", "00B7D3E4"), ("", "")] {
+            let ports = [
+                mk("b", s1, 1),
+                mk("a", s1, 0),
+                mk("d", s2, 1),
+                mk("c", s2, 0),
+            ];
+            let got = detect_rigs(&ports, &audio, &audio, HostOs::Linux);
+            let of = |n: &str| {
+                got.iter()
+                    .find(|r| r.port_name == n)
+                    .and_then(|r| r.suggested_audio.clone())
+            };
+            assert_eq!(of("a").as_deref(), Some("USB AUDIO CODEC"), "{s1:?}");
+            assert_eq!(of("c").as_deref(), Some("USB AUDIO CODEC (2)"), "{s1:?}");
+            let second = (!s1.is_empty()).then(|| of("a")).flatten();
+            assert_eq!(of("b"), second, "the second port takes none of its own");
+        }
     }
 }
 

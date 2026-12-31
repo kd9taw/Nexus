@@ -48,6 +48,18 @@ describe('the dot', () => {
     expect(dotted(), 'the screen on show needs no dot').toEqual([])
   })
 
+  it('stands on Settings for a radio plugged in during a contest, and not while Settings is open', () => {
+    const bar = (view: View, pluggedIn?: string) =>
+      <ChromeNav view={view} enabled={ALL_ON} onSelect={vi.fn()} onDigitalMode={vi.fn()} pluggedIn={pluggedIn} now={{ snap: {} as never }} />
+    const view = render(bar('cw', 'A radio was plugged in'))
+    expect(dotted()).toEqual(['settings'])
+    expect(area('settings').querySelector('[role="img"]')!.getAttribute('aria-label')).toBe('A radio was plugged in')
+    view.rerender(bar('settings', 'A radio was plugged in'))
+    expect(dotted()).toEqual([])
+    view.rerender(bar('cw'))
+    expect(dotted()).toEqual([])
+  })
+
   it('goes when the contact is logged or cleared', () => {
     keep('cw', line())
     render(nav('phone'))

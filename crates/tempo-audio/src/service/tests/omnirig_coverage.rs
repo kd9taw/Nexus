@@ -710,3 +710,57 @@ fn fake_it_keys_as_before_where_the_rig_file_cannot_read_split() {
         "Tune refused on a rig file without split status: {keys:?}"
     );
 }
+
+/// ⛔ A RADIO ONLY WATCHED KEEPS ITS OWN KEYS. Another program keys an OmniRig radio on its own port:
+/// between a change to another radio and the hand-over nothing keys it, the unkey goes through, and
+/// once it is a watched radio that program keys it again, whatever radio Nexus is on.
+#[test]
+fn a_watched_radio_is_keyed_by_its_own_program_after_a_change_of_radio() {
+    let mut s = OmniScene::new();
+    let port = s.state.rigctld_proc.as_ref().and_then(CatDaemon::omni);
+    let port = port.expect("the shim").local_addr();
+    let mut program = Rig::rigctld(&port.to_string());
+    let on_air = |s: &OmniScene| *s.mock.ptt.lock().unwrap();
+    let other = s.engine.lock().unwrap().add_radio();
+    s.engine.lock().unwrap().set_active_radio(0);
+    s.step();
+    program.ptt(true).expect("control: it keys");
+    assert!(on_air(&s), "control");
+    // The change itself, before the hand-over: the unkey is never held back, a key is.
+    s.engine.lock().unwrap().set_active_radio(other);
+    program.ptt(false).expect("the unkey");
+    assert!(!on_air(&s), "the unkey went to it");
+    s.engine.lock().unwrap().note_stops(); // the change's own stop is not what keeps it off
+    let _ = program.ptt(true);
+    assert!(!on_air(&s), "no key between the change and the hand-over");
+    let _ = program.ptt(false);
+    // Handed over: watched from here on.
+    let want = cat_transport(4600, None);
+    let incoming = MonitorConn {
+        id: other,
+        transport: want.clone(),
+        rig: Rig::vox(),
+        rigctld_proc: None,
+        last_poll: 0.0,
+        ticks: 0,
+        smeter_supported: None,
+        freq_misses: 0,
+        open_failures: 0,
+        retry_after_ms: 0.0,
+    };
+    let _watched = s
+        .state
+        .install_handoff_connection(&mut s.rig, incoming, &want, 0);
+    for back in [false, true] {
+        s.engine
+            .lock()
+            .unwrap()
+            .set_active_radio(if back { 0 } else { other });
+        // A change is a stop too, until the loop's next pass has seen it, as it always was.
+        s.engine.lock().unwrap().note_stops();
+        program.ptt(true).expect("its own program keys it");
+        assert!(on_air(&s), "changed again: {back}");
+        program.ptt(false).expect("and unkeys it");
+        assert!(!on_air(&s), "changed again: {back}");
+    }
+}

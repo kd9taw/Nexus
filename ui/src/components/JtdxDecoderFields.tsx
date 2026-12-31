@@ -10,6 +10,7 @@
 import { t } from '../i18n'
 import type { DecodeLoad, JtdxKnobs, JtdxPreset, Settings } from '../types'
 import { DecodeLoadReadout } from './DecodeLoadReadout'
+import { Help, SettingsField } from './SettingsHelp'
 
 /** ft8var's thread ceiling (WSJT-X `decoder.f90`: 1..12). */
 export const JTDX_MAX_THREADS = 12
@@ -121,7 +122,7 @@ export function JtdxDecoderFields({ form, setForm, markDirty, locked, cores, dec
 
   return (
     <>
-      <div className="settings-field" data-field="ft8-decoder">
+      <SettingsField as="div" data-field="ft8-decoder">
         <span className="settings-label">{t('settings.digital.ft8Decoder.label')}</span>
         {chips(
           t('settings.digital.ft8Decoder.label'),
@@ -133,10 +134,10 @@ export function JtdxDecoderFields({ form, setForm, markDirty, locked, cores, dec
           (v) => set({ ft8Decoder: v }),
           locked('ft8Decoder'),
         )}
-        <span className="settings-hint">{t('settings.digital.ft8Decoder.hint')}</span>
-      </div>
+        <Help k="settings.digital.ft8Decoder.hint" />
+      </SettingsField>
 
-      <div className="settings-field" data-field="ft4-decoder">
+      <SettingsField as="div" data-field="ft4-decoder">
         <span className="settings-label">{t('settings.digital.ft4Decoder.label')}</span>
         {chips(
           t('settings.digital.ft4Decoder.label'),
@@ -148,11 +149,11 @@ export function JtdxDecoderFields({ form, setForm, markDirty, locked, cores, dec
           (v) => set({ ft4Decoder: v }),
           locked('ft4Decoder'),
         )}
-        <span className="settings-hint">{t('settings.digital.ft4Decoder.hint')}</span>
-      </div>
+        <Help k="settings.digital.ft4Decoder.hint" />
+      </SettingsField>
 
       {anyJtdx && (
-        <div className="settings-field" data-field="jtdx-preset">
+        <SettingsField as="div" data-field="jtdx-preset">
           <span className="settings-label">{t('settings.digital.jtdxPreset.label')}</span>
           {chips(
             t('settings.digital.jtdxPreset.label'),
@@ -171,7 +172,7 @@ export function JtdxDecoderFields({ form, setForm, markDirty, locked, cores, dec
               ),
             lockedJtdx,
           )}
-          <span className="settings-hint">{t('settings.digital.jtdxPreset.hint')}</span>
+          <Help k="settings.digital.jtdxPreset.hint" />
           {preset === 'keen' && (
             <span className="settings-hint settings-warn" role="note" data-cpu-warning="keen">
               {t('settings.digital.jtdxPreset.keenWarning', { cores: autoThreads(have), have })}
@@ -185,7 +186,7 @@ export function JtdxDecoderFields({ form, setForm, markDirty, locked, cores, dec
               })}
             </span>
           )}
-        </div>
+        </SettingsField>
       )}
 
       {decodeLoad && <DecodeLoadReadout load={decodeLoad} />}
@@ -193,7 +194,7 @@ export function JtdxDecoderFields({ form, setForm, markDirty, locked, cores, dec
       {anyJtdx && (
         <details className="settings-field" data-field="jtdx-advanced" open={preset === 'custom'}>
           <summary className="settings-label">{t('settings.digital.jtdx.advanced')}</summary>
-          <div className="settings-field">
+          <SettingsField as="div">
             <span className="settings-label">{t('settings.digital.jtdx.cycles.label')}</span>
             {chips(
               t('settings.digital.jtdx.cycles.label'),
@@ -202,8 +203,8 @@ export function JtdxDecoderFields({ form, setForm, markDirty, locked, cores, dec
               (v) => turn({ cycles: v }),
               lockedJtdx,
             )}
-            <span className="settings-hint">{t('settings.digital.jtdx.cycles.hint')}</span>
-          </div>
+            <Help k="settings.digital.jtdx.cycles.hint" />
+          </SettingsField>
           <div className="settings-field">
             <span className="settings-label">{t('settings.digital.jtdx.sensitivity.label')}</span>
             {chips(
@@ -218,7 +219,7 @@ export function JtdxDecoderFields({ form, setForm, markDirty, locked, cores, dec
               lockedJtdx,
             )}
           </div>
-          <div className="settings-field">
+          <SettingsField as="div">
             <span className="settings-label">{t('settings.digital.jtdx.rxSens.label')}</span>
             {chips(
               t('settings.digital.jtdx.rxSens.label'),
@@ -231,9 +232,9 @@ export function JtdxDecoderFields({ form, setForm, markDirty, locked, cores, dec
               (v) => turn({ rxFreqSensitivity: v }),
               lockedJtdx,
             )}
-            <span className="settings-hint">{t('settings.digital.jtdx.rxSens.hint')}</span>
-          </div>
-          <div className="settings-field">
+            <Help k="settings.digital.jtdx.rxSens.hint" />
+          </SettingsField>
+          <SettingsField as="div">
             <span className="settings-label">{t('settings.digital.jtdx.threads.label')}</span>
             {chips(
               t('settings.digital.jtdx.threads.label'),
@@ -245,9 +246,9 @@ export function JtdxDecoderFields({ form, setForm, markDirty, locked, cores, dec
               (v) => turn({ threads: v }),
               lockedJtdx,
             )}
-            <span className="settings-hint">{t('settings.digital.jtdx.threads.hint', { have })}</span>
-          </div>
-          <div className="settings-field">
+            <Help k="settings.digital.jtdx.threads.hint" vals={{ have }} />
+          </SettingsField>
+          <SettingsField as="div">
             <span className="settings-label">{t('settings.digital.jtdx.candThin.label')}</span>
             {chips(
               t('settings.digital.jtdx.candThin.label'),
@@ -256,21 +257,21 @@ export function JtdxDecoderFields({ form, setForm, markDirty, locked, cores, dec
               (v) => turn({ candThin: v }),
               lockedJtdx,
             )}
-            <span className="settings-hint">{t('settings.digital.jtdx.candThin.hint')}</span>
-          </div>
-          <div className="settings-field">
+            <Help k="settings.digital.jtdx.candThin.hint" />
+          </SettingsField>
+          <SettingsField as="div">
             {toggle(
               t('settings.digital.jtdx.wideDx.label'),
               knobs.wideDxSearch,
               () => turn({ wideDxSearch: !knobs.wideDxSearch }),
               lockedJtdx,
             )}
-            <span className="settings-hint">{t('settings.digital.jtdx.wideDx.hint')}</span>
-          </div>
-          <div className="settings-field">
+            <Help k="settings.digital.jtdx.wideDx.hint" />
+          </SettingsField>
+          <SettingsField as="div">
             {toggle(t('settings.digital.jtdx.swl.label'), knobs.swl, () => turn({ swl: !knobs.swl }), lockedJtdx)}
-            <span className="settings-hint">{t('settings.digital.jtdx.swl.hint')}</span>
-          </div>
+            <Help k="settings.digital.jtdx.swl.hint" />
+          </SettingsField>
         </details>
       )}
     </>

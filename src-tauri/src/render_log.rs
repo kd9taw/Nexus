@@ -120,6 +120,19 @@ pub(crate) fn line(
     )
 }
 
+/// The variable that turns WebKitGTK's optimizing script compiler off (`0`). That compiler uses an
+/// SSE4.1 instruction without checking that the processor has it, and the page's process dies: the
+/// picture freezes, then the window goes white (#783). Without it the page runs as before.
+#[cfg(target_arch = "x86_64")]
+pub(crate) const SCRIPT_COMPILER: &str = "JSC_useDFGJIT";
+
+/// Whether this launch sets [`SCRIPT_COMPILER`] to `0`: only on a processor without SSE4.1
+/// (`sse41`), and never over a value that is already there (`found`), whatever it is.
+#[cfg(target_arch = "x86_64")]
+pub(crate) fn turn_script_compiler_off(sse41: bool, found: Option<&OsStr>) -> bool {
+    !sse41 && found.is_none()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -257,6 +270,38 @@ mod tests {
         assert_eq!(
             include_str!("lib.rs")
                 .matches("std::env::set_var(render_log::RENDERER")
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    #[cfg(target_arch = "x86_64")]
+    fn only_a_processor_without_sse41_loses_the_script_compiler_and_a_set_value_wins() {
+        assert!(turn_script_compiler_off(false, None));
+        assert!(!turn_script_compiler_off(true, None));
+        for set in ["1", "0", ""] {
+            assert!(!turn_script_compiler_off(false, os(set)), "{set:?} stands");
+            assert!(!turn_script_compiler_off(true, os(set)));
+        }
+    }
+
+    #[test]
+    fn the_script_compiler_is_settled_before_anything_starts() {
+        // After the renderer's block and before the next statement, which may start a process;
+        // on Linux on x86_64 alone, and nowhere else in the app.
+        let run = run_start();
+        let block =
+            &run[run.find("\n    };\n").unwrap()..run.find("warm_cpu_cache_probe();").unwrap()];
+        let set = "std::env::set_var(render_log::SCRIPT_COMPILER, \"0\")";
+        assert!(block.contains("is_x86_feature_detected!(\"sse4.1\")"));
+        assert!(block.contains(
+            "    #[cfg(all(target_os = \"linux\", target_arch = \"x86_64\"))]\n    let no_sse41 = "
+        ));
+        assert!(block.contains(set));
+        assert_eq!(
+            include_str!("lib.rs")
+                .matches("set_var(render_log::SCRIPT_COMPILER")
                 .count(),
             1
         );

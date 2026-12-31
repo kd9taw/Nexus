@@ -443,6 +443,8 @@ fn begin(app: &tauri::AppHandle, request: Request) -> bool {
     {
         return false;
     }
+    // The saving can take a minute, and the network's threads run on: nothing more starts there.
+    crate::osn::closing();
     let app = app.clone();
     let started = std::thread::Builder::new()
         .name("nexus-quit".into())
@@ -878,6 +880,8 @@ mod tests {
     ///   outside the attached-only branch: what was queued before the attach is the operator's
     ///   too;
     /// - the Windows update flushes before the installer ends the process without a quit;
+    /// - each of the two waits for the recordings as well, the quit once the radio loop has ended
+    ///   its own, and for the club's last contacts and the CI-V log's last lines;
     /// - `choose_radio` flushes before it spawns the instance that seeds its profile from the file.
     #[test]
     fn every_exit_puts_the_last_settings_change_on_the_disk() {
@@ -895,6 +899,17 @@ mod tests {
         assert!(
             at(update, "persist_other_journals(&app);") < at(update, "flush_settings();"),
             "the Windows update flushes the settings before the installer"
+        );
+        assert!(
+            at(cleanup, "stop_the_radio();") < at(cleanup, "settle_recordings();")
+                && at(cleanup, "persist_journals(") < at(cleanup, "settle_recordings();")
+                && update.contains("settle_recordings();"),
+            "a recording ends whole when Nexus closes, after the logbook"
+        );
+        assert!(
+            at(cleanup, "persist_journals(") < at(cleanup, "settle_last_lines();")
+                && update.contains("settle_last_lines();"),
+            "the club's last contacts and the CI-V log's last lines are written when Nexus closes"
         );
         let choose = body_of(lib, "fn choose_radio(");
         assert!(

@@ -10,6 +10,11 @@ use std::time::Duration;
 /// 1.0 s it replaced, 0.3 s starts to miss characters, and no guard at all prints garbage.
 pub const TAIL_GUARD_SECS: f64 = 0.5;
 
+/// A letter read again this close to the last confirmed one is that same letter: the model's
+/// times move by up to about 25 ms from pass to pass, and two real letters, even E and E at
+/// 60 WPM, are 80 ms apart.
+const SAME_LETTER_SECS: f64 = 0.06;
+
 /// The least rest between two passes, however fast the PC.
 pub const MIN_PASS_GAP: Duration = Duration::from_millis(250);
 
@@ -48,6 +53,8 @@ pub struct Stitcher {
     emitted_until: f64,
     /// The engine's stream generation the cursor belongs to; `None` before the first pass.
     epoch: Option<u64>,
+    /// The last confirmed letter and its stream time.
+    last: Option<(f64, String)>,
 }
 
 impl Stitcher {
@@ -59,6 +66,13 @@ impl Stitcher {
     /// Stitch one pass. `chars` are the model's (seconds into the window, text); the window
     /// ends at `end_abs` stream seconds and is `win_secs` long. A window longer than the
     /// stream so far is zero-padded at the front, so its start is before zero.
+    ///
+    /// A word space is judged with the letter AFTER it, never by the cursor. The model puts a
+    /// space right behind the letter before it (about 45 ms), but gives it only once it has
+    /// heard enough silence: at 12 WPM when that letter is 0.8 to 1.4 s old, before a pause 3 s.
+    /// The cursor is past that moment by then, and a space judged by it was dropped and the two
+    /// words ran together. With the next letter known the model also no longer takes a long gap
+    /// inside a word for its end.
     pub fn pass(
         &mut self,
         epoch: u64,
@@ -75,21 +89,46 @@ impl Stitcher {
             || self.emitted_until > end_abs
         {
             self.emitted_until = start_abs.max(0.0);
+            if self.epoch != Some(epoch) {
+                self.last = None;
+            }
             self.epoch = Some(epoch);
         }
         let cutoff = end_abs - TAIL_GUARD_SECS;
         let mut out = Pass::default();
+        // The word space in front of the letter being read, if this pass has one there. A last
+        // letter that has left the window was a word's end too: the silence since is longer
+        // than the window.
+        let mut space = self.last.as_ref().map(|l| l.0).filter(|t| *t < start_abs);
         for (t_rel, ch) in chars {
             let t_abs = start_abs + *t_rel as f64;
-            if t_abs > self.emitted_until {
-                let (text, timed) = if t_abs <= cutoff {
-                    (&mut out.confirmed, &mut out.confirmed_at)
-                } else {
-                    (&mut out.pending, &mut out.pending_at)
-                };
-                text.push_str(ch);
-                timed.extend(ch.chars().map(|c| (t_abs, c)));
+            if ch == " " {
+                space = Some(t_abs);
+                continue;
             }
+            // Only a space behind the last confirmed letter is still to be given: one in front of
+            // it belongs to a reading of that letter this pass has changed its mind about.
+            let given = self.last.as_ref().map_or(f64::MIN, |l| l.0) - SAME_LETTER_SECS;
+            let space = space.take().filter(|t| *t > given);
+            let again = self
+                .last
+                .as_ref()
+                .is_some_and(|(t, c)| c == ch && t_abs - t < SAME_LETTER_SECS);
+            if t_abs <= self.emitted_until || again {
+                continue;
+            }
+            let (text, timed) = if t_abs <= cutoff {
+                self.last = Some((t_abs, ch.clone()));
+                (&mut out.confirmed, &mut out.confirmed_at)
+            } else {
+                (&mut out.pending, &mut out.pending_at)
+            };
+            if let Some(t) = space {
+                text.push(' ');
+                timed.push((t, ' '));
+            }
+            text.push_str(ch);
+            timed.extend(ch.chars().map(|c| (t_abs, c)));
         }
         self.emitted_until = cutoff.max(self.emitted_until);
         out
@@ -263,5 +302,136 @@ mod tests {
         assert_eq!(p.confirmed_at, vec![(6.0, 'K'), (6.25, ' '), (19.5, 'N')]);
         // The model's times are f32 seconds into the window.
         assert_eq!(p.pending_at, vec![(5.0 + f64::from(14.8f32), '?')]);
+    }
+
+    /// The model gives the space after a word late, and places it right behind the word's last
+    /// letter, where the cursor has already been. It comes with the next letter all the same.
+    #[test]
+    fn a_word_space_read_late_comes_with_the_next_letter() {
+        let mut s = Stitcher::default();
+        let a = s.pass(1, 20.0, WIN, &chars(&[(14.4, "K")]));
+        assert_eq!(a.confirmed, "K");
+        // 0.6 s on, the K is 1.2 s old and has its space: at 19.445, before the cursor (19.5).
+        let b = s.pass(1, 20.6, WIN, &chars(&[(13.8, "K"), (13.845, " ")]));
+        assert_eq!(b.confirmed, "", "a space waits for the letter after it");
+        let c = s.pass(
+            1,
+            21.6,
+            WIN,
+            &chars(&[(12.8, "K"), (12.845, " "), (14.0, "W"), (14.8, "1")]),
+        );
+        assert_eq!((c.confirmed.as_str(), c.pending.as_str()), (" W", "1"));
+        assert!(c.confirmed_at.windows(2).all(|p| p[0].0 <= p[1].0));
+        // Given once: the next pass reads the same space again.
+        let d = s.pass(
+            1,
+            22.2,
+            WIN,
+            &chars(&[(12.2, "K"), (12.245, " "), (13.4, "W"), (14.2, "1")]),
+        );
+        assert_eq!(d.confirmed, "1");
+    }
+
+    /// A long gap inside a word (a slow or uneven hand) reads as a word's end until the next
+    /// letter is heard; then the model takes the space back, and none was given.
+    #[test]
+    fn a_space_the_model_takes_back_is_never_given() {
+        let mut s = Stitcher::default();
+        let a = s.pass(1, 20.0, WIN, &chars(&[(13.0, "K"), (13.045, " ")]));
+        assert_eq!(a.confirmed, "K");
+        let b = s.pass(1, 20.9, WIN, &chars(&[(12.1, "K"), (14.0, "N")]));
+        assert_eq!(b.confirmed, "N");
+    }
+
+    /// After a pause longer than the window, the last word is in no reading any more.
+    #[test]
+    fn a_pause_longer_than_the_window_still_ends_the_word() {
+        let mut s = Stitcher::default();
+        assert_eq!(s.pass(1, 20.0, WIN, &chars(&[(14.0, "K")])).confirmed, "K");
+        for i in 1..30 {
+            let _ = s.pass(1, 20.0 + f64::from(i), WIN, &chars(&[]));
+        }
+        let p = s.pass(1, 50.0, WIN, &chars(&[(14.0, "C"), (14.3, "Q")]));
+        assert_eq!(p.confirmed, " CQ");
+    }
+
+    /// The model's times move a little from pass to pass. A confirmed letter that moves over
+    /// the cursor is not a second letter, and brings no space; two real ones, close together,
+    /// are both kept.
+    #[test]
+    fn a_letter_that_moves_over_the_cursor_is_given_once() {
+        let mut s = Stitcher::default();
+        let a = s.pass(1, 20.0, WIN, &chars(&[(14.0, " "), (14.49, "9")]));
+        assert_eq!(a.confirmed, " 9");
+        let b = s.pass(1, 20.6, WIN, &chars(&[(13.4, " "), (13.91, "9")]));
+        assert_eq!(b.confirmed, "", "19.51 is the same 9");
+        // Read as another letter by then, it is given too, as ever, but not as a new word.
+        let mut other = Stitcher::default();
+        let _ = other.pass(1, 20.0, WIN, &chars(&[(14.0, " "), (14.49, "9")]));
+        let o = other.pass(1, 20.6, WIN, &chars(&[(13.4, " "), (13.95, "N")]));
+        assert_eq!(o.confirmed, "N");
+        let c = s.pass(1, 21.6, WIN, &chars(&[(13.9, "E"), (13.98, "E")]));
+        assert_eq!(c.confirmed, "EE");
+    }
+
+    /// A new stream's clock starts again: a letter there is never taken for the old stream's
+    /// last one, and there is no word before it to end.
+    #[test]
+    fn a_new_stream_forgets_the_last_letter() {
+        let mut s = Stitcher::default();
+        assert_eq!(s.pass(1, 4.0, WIN, &chars(&[(13.0, "C")])).confirmed, "C");
+        let p = s.pass(2, 3.0, WIN, &chars(&[(14.02, "C")]));
+        assert_eq!(p.confirmed, "C", "2.02 s into the new stream");
+        let mut s = Stitcher::default();
+        assert_eq!(s.pass(1, 9.0, WIN, &chars(&[(14.0, "C")])).confirmed, "C");
+        let p = s.pass(2, 30.0, WIN, &chars(&[(14.0, "Q")]));
+        assert_eq!(p.confirmed, "Q");
+    }
+
+    /// What the shipped model gave on every pass over two made recordings, 300 ms apart: 12 WPM
+    /// with a pause, and a slow uneven hand. One line a pass: the window's end in stream
+    /// seconds, then `seconds into the window:letter|…`.
+    const EVEN: &str = include_str!("../tests/fixtures/aicw_12wpm_pause.txt");
+    const UNEVEN: &str = include_str!("../tests/fixtures/aicw_uneven_hand.txt");
+
+    /// The copy of a recording read every `every` passes, each letter checked to be final on
+    /// the first pass it is clear of the guard.
+    fn copy(recording: &str, every: usize) -> String {
+        let mut s = Stitcher::default();
+        let mut out = String::new();
+        for line in recording.lines().skip(every - 1).step_by(every) {
+            let (end, read) = line.split_once('\t').unwrap();
+            let end: f64 = end.parse().unwrap();
+            let read: Vec<(f32, String)> = read
+                .split('|')
+                .filter_map(|c| c.split_once(':'))
+                .map(|(t, c)| (t.parse().unwrap(), c.to_string()))
+                .collect();
+            let p = s.pass(1, end, WIN, &read);
+            out.push_str(&p.confirmed);
+            for (t, c) in p.confirmed_at {
+                let latest = TAIL_GUARD_SECS + 0.3 * every as f64 + SAME_LETTER_SECS;
+                assert!(c == ' ' || end - t <= latest, "{c} at {t} only at {end}");
+            }
+        }
+        out
+    }
+
+    /// However fast the PC, the words stand apart as they were sent. (The uneven hand ran OM and
+    /// UR together and split "UR 559" its own way: that is the model's reading of it.)
+    #[test]
+    fn a_recorded_reading_keeps_its_words_apart() {
+        for every in 1..=4 {
+            assert_eq!(
+                copy(EVEN, every),
+                "CQ CQ DE K1ABC K1ABC K K1ABC DE W1AW UR",
+                "a pass every {every} x 300 ms"
+            );
+            assert_eq!(
+                copy(UNEVEN, every),
+                "K1ABC DE W1AW GM OMUR H59 HR NAME JOE BK",
+                "a pass every {every} x 300 ms"
+            );
+        }
     }
 }

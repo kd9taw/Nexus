@@ -496,7 +496,7 @@ impl Engine {
                         "transmit is off"
                     } else {
                         self.connection_tx_refusal()
-                            .unwrap_or("outside the licence's privileges")
+                            .unwrap_or(self.refused_dial_log())
                     };
                     tempo_core::applog::info(
                         "tx",
@@ -518,7 +518,7 @@ impl Engine {
             } else if let Some(connection) = self.connection_tx_refusal() {
                 dropped.then_some(connection)
             } else {
-                dropped.then_some(JS8_REFUSED_PRIVILEGES)
+                dropped.then(|| self.refused_dial_words(JS8_REFUSED_PRIVILEGES))
             };
             if let Some(why) = why {
                 self.js8_last_error = Some(why.to_string());
@@ -1325,17 +1325,19 @@ impl Engine {
     /// which period an over belongs to. `f0` is the offset the over KEYED at, a heartbeat's
     /// sub-band slot included: JS8Call moves `freq()` there before it shows the frame
     /// (`setFreqOffsetForRestore`, mainwindow.cpp:9681), so all three records sit there.
+    /// `frame_text` is the frame's OWN text (`TxFrame::text`), never the whole message: JS8Call
+    /// prints and logs what each frame carries (:3660-3668, :6994-7019), and the RX pane joins them.
     /// `first`/`last` are the frame's own i3 bits, carried to the activity row so the RX pane closes
     /// the line with its end mark as JS8Call's does (mainwindow.cpp:3660-3668).
     pub(crate) fn js8_note_tx_done(
         &mut self,
-        plan_display: &str,
+        frame_text: &str,
         now_ms: u64,
         f0: f32,
         first: bool,
         last: bool,
     ) {
-        self.record_own_tx_at(plan_display.to_string(), f0);
+        self.record_own_tx_at(frame_text.to_string(), f0);
         self.js8_activity.push_back(Js8ActivityRow {
             at_ms: now_ms,
             speed: self.js8_tx_speed(),
@@ -1343,7 +1345,7 @@ impl Engine {
             snr_db: 0,
             dt_s: 0.0,
             from: self.settings.mycall.trim().to_ascii_uppercase(),
-            text: plan_display.to_string(),
+            text: frame_text.to_string(),
             directed_to_me: false,
             mine: true,
             complete: true,
@@ -1368,7 +1370,7 @@ impl Engine {
                     0,
                     0.0,
                     f0,
-                    plan_display,
+                    frame_text,
                 ));
             let len = self.station.all_txt_pending.len();
             if len > 5000 {
@@ -1587,7 +1589,7 @@ impl Engine {
             tempo_core::applog::info(
                 "tx",
                 &format!(
-                    "JS8 {:?} frame not keyed: {f0} Hz is outside the licence's privileges: {}",
+                    "JS8 {:?} frame not keyed: {f0} Hz is outside the license's privileges: {}",
                     tf.origin, tf.display
                 ),
             );
@@ -1599,7 +1601,7 @@ impl Engine {
         // row; ALL.TXT Tx line) — plan time, on the period-start axis. The heartbeat timer
         // re-based itself in `next_frame` when the message's last frame went.
         self.js8_station.note_tx_done(&tf, period_start_ms);
-        self.js8_note_tx_done(&tf.display, period_start_ms, f0, tf.first, tf.last);
+        self.js8_note_tx_done(&tf.text(), period_start_ms, f0, tf.first, tf.last);
         self.js8_on_air = Some(Js8OnAir {
             slot,
             speed,
@@ -2517,7 +2519,7 @@ mod tests {
             .collect();
         assert_eq!(
             booked,
-            vec!["KD9TAW: @ALLCALL CQ CQ CQ EN52".to_string()],
+            vec!["KD9TAW: @ALLCALL CQ CQ CQ EN52 ".to_string()],
             "…booked once, with the square it carried"
         );
     }
@@ -2560,7 +2562,7 @@ mod tests {
         assert_eq!(overs.len(), 1, "one CQ over, got {overs:?}");
         assert_eq!(
             booked_mine(&e),
-            vec!["KD9TAW: @ALLCALL CQ DX EN52".to_string()]
+            vec!["KD9TAW: @ALLCALL CQ DX EN52 ".to_string()]
         );
 
         let mut e = hb_engine("EN52", 0, 1500.0);
@@ -2572,7 +2574,7 @@ mod tests {
         assert!(!overs.is_empty(), "control: the repeat keyed");
         let booked = booked_mine(&e);
         assert!(
-            !booked.is_empty() && booked.iter().all(|t| t == "KD9TAW: @ALLCALL CQ QRP EN52"),
+            !booked.is_empty() && booked.iter().all(|t| t == "KD9TAW: @ALLCALL CQ QRP EN52 "),
             "every repeated CQ is the CQ message: {booked:?}"
         );
     }
@@ -2606,7 +2608,7 @@ mod tests {
             .expect("the over's row");
         assert_eq!(
             (row.text.as_str(), row.freq_hz),
-            ("KD9TAW: W1AW HEARTBEAT SNR -07", f0),
+            ("KD9TAW: W1AW HEARTBEAT SNR -07 ", f0),
             "…and it is booked where it keyed"
         );
     }
@@ -2667,7 +2669,7 @@ mod tests {
             .collect();
         assert_eq!(
             booked,
-            ["KD9TAW: W1AW HEARTBEAT SNR -07"],
+            ["KD9TAW: W1AW HEARTBEAT SNR -07 "],
             "…and the heartbeat is answered on the air: {overs:?}"
         );
     }
@@ -3158,7 +3160,7 @@ mod tests {
         let row = e.js8_state().activity.last().cloned().expect("its row");
         assert_eq!(
             (row.mine, row.text.as_str(), row.freq_hz),
-            (true, "KD9TAW: W1AW ACK", 1500.0),
+            (true, "KD9TAW: W1AW ACK ", 1500.0),
             "booked where it keyed"
         );
         let after = run_js8_loop_from(&mut e, (slot + 1) * 15_000, 60);
@@ -3520,7 +3522,7 @@ mod tests {
             .collect();
         assert_eq!(
             booked,
-            ["KD9TAW: TEST", "KD9TAW: W1AW SNR -07"],
+            ["KD9TAW: TEST", "KD9TAW: W1AW SNR -07 "],
             "the SNR? is answered on the air: {overs:?}"
         );
         assert_eq!(
@@ -3928,7 +3930,7 @@ mod tests {
         let row = e.js8_state().activity.last().cloned().expect("its row");
         assert_eq!(
             (row.mine, row.text.as_str(), row.freq_hz),
-            (true, "KD9TAW: W1AW ACK", 1500.0),
+            (true, "KD9TAW: W1AW ACK ", 1500.0),
             "booked where it keyed"
         );
     }
@@ -3985,22 +3987,15 @@ mod tests {
             .filter(|r| r.mine)
             .map(|r| r.text.clone())
             .collect();
-        // Each frame books its message's row, and a reply to a compound call is several frames:
-        // the reply's own composition says how many one message is.
-        let reply = "VE3/K1ABC YES MSG ID 1";
-        let frames = ::js8::proto::compose::frames_with_grid(
-            "KD9TAW",
-            "EN52",
-            None,
-            reply,
-            Js8Speed::Normal,
-        )
-        .expect("the reply composes")
-        .len();
-        let mut expected = vec!["KD9TAW: W1AW ACK".to_string()];
-        expected.extend(std::iter::repeat_n(format!("KD9TAW: {reply}"), frames));
+        // Each frame books its own text, and a reply to a compound call is three frames.
         assert_eq!(
-            booked, expected,
+            booked,
+            [
+                "KD9TAW: W1AW ACK ",
+                "KD9TAW: ",
+                "VE3/K1ABC YES ",
+                "MSG ID 1"
+            ],
             "the message held for K1ABC is offered to VE3/K1ABC on the air, once: {overs:?}"
         );
     }
@@ -4053,20 +4048,9 @@ mod tests {
             .filter(|r| r.mine)
             .map(|r| r.text.clone())
             .collect();
-        let reply = "K1ABC NO";
-        let frames = ::js8::proto::compose::frames_with_grid(
-            "KD9TAW",
-            "EN52",
-            None,
-            reply,
-            Js8Speed::Normal,
-        )
-        .expect("the reply composes")
-        .len();
-        let mut expected = vec!["KD9TAW: W1AW ACK".to_string()];
-        expected.extend(std::iter::repeat_n(format!("KD9TAW: {reply}"), frames));
         assert_eq!(
-            booked, expected,
+            booked,
+            ["KD9TAW: W1AW ACK ", "KD9TAW: K1ABC NO "],
             "acknowledged, then K1ABC is told NO on the air: {overs:?}"
         );
     }
@@ -4940,7 +4924,7 @@ mod tests {
             .filter(|r| r.mine)
             .map(|r| r.text.clone())
             .collect();
-        assert_eq!(mine, ["KD9TAW: W1AW SNR -07"]);
+        assert_eq!(mine, ["KD9TAW: W1AW SNR -07 "]);
     }
 
     /// No, or no answer in 89 s, keys nothing, now or later; a Yes after that is refused and says
@@ -5295,7 +5279,7 @@ mod tests {
             .collect();
         assert_eq!(
             (mine, st.hb_on),
-            (vec![("KD9TAW: @HB HEARTBEAT EN52".to_string(), f0)], false),
+            (vec![("KD9TAW: @HB HEARTBEAT EN52 ".to_string(), f0)], false),
             "booked where it keyed, and the repeat is still off"
         );
     }
@@ -5365,7 +5349,7 @@ mod tests {
         let overs = run_js8_loop(&mut e, 60);
         assert_eq!(
             booked(&e),
-            ["KD9TAW: K1ABC HEARTBEAT SNR -07"],
+            ["KD9TAW: K1ABC HEARTBEAT SNR -07 "],
             "control: at Normal the heartbeat is answered: {overs:?}"
         );
     }
@@ -5462,7 +5446,7 @@ mod tests {
         run_js8_loop(&mut e, 60);
         assert_eq!(
             booked(&e),
-            ["KD9TAW: K1ABC HEARTBEAT SNR -07"],
+            ["KD9TAW: K1ABC HEARTBEAT SNR -07 "],
             "and the heartbeat is answered"
         );
         e.js8_select_call(Some("W1AW".into()));
@@ -5576,7 +5560,7 @@ mod tests {
                 e.js8_state().presence.map(|p| p.hb_ack_rate_blocked)
             ),
             (
-                vec!["KD9TAW: W1AW HEARTBEAT SNR -07".to_string()],
+                vec!["KD9TAW: W1AW HEARTBEAT SNR -07 ".to_string()],
                 Some(vec!["W1AW".to_string()])
             ),
             "one HB ACK, then W1AW is on the rule's list"
@@ -5606,7 +5590,7 @@ mod tests {
         run_js8_loop(&mut fresh, 60);
         assert_eq!(
             booked(&fresh),
-            ["KD9TAW: K1ABC HEARTBEAT SNR -07"],
+            ["KD9TAW: K1ABC HEARTBEAT SNR -07 "],
             "after the launch: K1ABC answered, W1AW not"
         );
         drop((e, fresh)); // their journal writes land before the folder goes
@@ -5821,3 +5805,7 @@ mod design_tests;
 #[cfg(test)]
 #[path = "js8_programs_tests.rs"]
 mod programs_tests;
+
+#[cfg(test)]
+#[path = "js8_sent_rows_tests.rs"]
+mod sent_rows_tests;

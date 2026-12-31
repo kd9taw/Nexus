@@ -4,7 +4,8 @@
 //!
 //! The spots are the Needed board's own list (`read_need_alerts`, the one every reader of the board
 //! shares, contest assistance rules included: an unassisted entry's board has no cluster or skimmer
-//! spots, so its panadapter has none either). Every [`EVERY`], while the radio in use wants them
+//! spots, so its panadapter has none either), less the spots a cluster node was asked for after the
+//! login: the panadapter announces what is spotted now. Every [`EVERY`], while the radio in use wants them
 //! (`Engine::panadapter_spots_on`), a thread of its own ("nexus-tci-spots") reads that list with
 //! the engine lock released for the fold, keeps the stations it has a frequency for, one spot per
 //! call, the best first and at most `TCI_SPOTS_MAX`, each in the colour the board draws its need
@@ -129,6 +130,12 @@ pub fn spawn(
     }
 }
 
+/// The spots that came in live, as a buffer of their own.
+pub(crate) fn live_spots(spots: &SharedSpots) -> SharedSpots {
+    let live = spots.lock().unwrap_or_else(|e| e.into_inner()).live_only();
+    std::sync::Arc::new(std::sync::Mutex::new(live))
+}
+
 fn run(
     engine: &SharedEngine,
     needs: &NeedsKept,
@@ -143,8 +150,9 @@ fn run(
         if on {
             // A read the log refuses for now (a contact still being saved) is tried again next
             // time round; the spots already handed stay until then.
+            let spots = live_spots(spots);
             if let Ok(alerts) =
-                read_need_alerts(engine_lock(engine), needs, live, region, spots, ota)
+                read_need_alerts(engine_lock(engine), needs, live, region, &spots, ota)
             {
                 let chosen = panadapter_spots(&alerts, now_unix());
                 engine_lock(engine).set_tci_spots(chosen);

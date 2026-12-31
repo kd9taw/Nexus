@@ -7,6 +7,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
 import { SettingsPanel } from './SettingsPanel'
+import { openService } from './serviceLine.testkit'
 import type { FeaturesApi } from '../useFeatures'
 import { pushToast } from '../toast'
 import { t } from '../i18n'
@@ -89,6 +90,7 @@ async function exportForWrl(saving: number, held: number) {
       features={features}
     />,
   )
+  await openService('World Radio League')
   fireEvent.click(await screen.findByRole('button', { name: t('settings.confirmations.wrl.export.action') }))
   const done = t('settings.confirmations.wrl.export.done', { path: '/tmp/nexus-log-for-wrl.adi' })
   await waitFor(() => expect(vi.mocked(pushToast)).toHaveBeenCalledWith(done, 'success', 8000))

@@ -9,7 +9,7 @@
 [package]
 publish = false
 name = "tempo"
-version = "1.26.1"
+version = "1.27.0"
 edition = "2021"
 license = "GPL-3.0-only"
 authors = ["KD9TAW <kd9taw@protonmail.com>"]
@@ -221,6 +221,9 @@ windows-core = "0.61"
 # main window cloaked while a launch maximises it hidden (`window_state::maximize_hidden`). Shell:
 # whether Nexus runs as administrator (`running_as_admin`).
 windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_UI_Shell"] }
+# The system's own voice for spoken alerts (`speech`), rendered into memory. NOT A NEW PACKAGE: wry
+# already has this version (MIT OR Apache-2.0, in NOTICE); this names it and turns on its speech.
+windows = { version = "0.61", features = ["Foundation_Collections", "Media_Core", "Media_SpeechSynthesis", "Storage_Streams"] }
 
 [dev-dependencies]
 # The same crate as above with one more feature, for this crate's tests only: `test_util`, the log

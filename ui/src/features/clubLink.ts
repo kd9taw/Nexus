@@ -25,6 +25,18 @@ export const CLUB_DEAD_SECS = 15
 /** Between two of the addresses on the host's line: punctuation, not prose. */
 export const ADDR_SEP = ' · '
 
+/** How the sentence starts that a host sends a laptop whose contacts its disk has not taken:
+ *  `NOT_SAVED` in `fdbridge.rs`, what a laptop's screen knows the sentence by (a test holds the
+ *  two together). */
+export const HOST_NOT_SAVED = "the club's host has not saved this laptop's contacts to its disk yet"
+
+/** The host's own words to this laptop. The one about its disk comes on any day a disk is full or
+ *  slow, to every laptop at once, so it is said in this laptop's language; every other sentence is
+ *  shown as the host sent it. */
+export function hostWords(told: string): string {
+  return told.startsWith(HOST_NOT_SAVED) ? t('fieldDay.club.notSaved') : told
+}
+
 /** The join address the words show as an example: a wire format, never translated. */
 const JOIN_EXAMPLE = '192.168.1.10:42073'
 
@@ -65,12 +77,18 @@ function hostingLines(link: ClubLink): ClubLinkLine[] {
   if (!h) return []
   if (h.up) {
     const addrs = h.addrs.map((a) => (a.adapter ? `${a.addr} (${a.adapter})` : a.addr))
-    return [
+    const lines: ClubLinkLine[] = [
       addrs.length > 0
         ? { key: 'hosting', text: t('fieldDay.club.link.hosting', { port: h.port }), alert: false, addrs }
         : { key: 'hosting', text: t('fieldDay.club.link.hostingNoAddress', { port: h.port }), alert: false },
       { key: 'connected', text: t('fieldDay.club.link.connected', { count: h.connected }), alert: false },
     ]
+    if (h.unsaved) {
+      lines.push({ key: 'disk', text: t('fieldDay.club.link.diskRefuses', { detail: h.unsaved }), alert: true })
+    } else if (h.savedAgain) {
+      lines.push({ key: 'disk', text: t('fieldDay.club.link.diskAgain'), alert: false })
+    }
+    return lines
   }
   switch (h.failed) {
     case 'portInUse':
@@ -128,7 +146,7 @@ function linkLines(link: ClubLink, inClubBlock: boolean): ClubLinkLine[] {
       if (!inClubBlock) {
         lines.push({
           key: 'link',
-          text: t('fieldDay.club.link.turnedAway', { addr, told: link.told ?? '' }),
+          text: t('fieldDay.club.link.turnedAway', { addr, told: hostWords(link.told ?? '') }),
           alert: true,
         })
       }

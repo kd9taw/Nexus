@@ -21,6 +21,7 @@ import { t } from '../i18n'
 import { PALETTE_ROLES, defaultPresetId, type PaletteRoleId, type PaletteSelection } from '../features/paletteRoles'
 import { SKIN_TOKENS, skinOf, type SkinId } from '../features/skins'
 import type { Theme } from '../useTheme'
+import { Help, SettingsField } from './SettingsHelp'
 
 interface Props {
   palette: PaletteSelection
@@ -42,7 +43,7 @@ export function SettingsColours({ palette, skin = null, paintedTheme, onChange }
         const current = palette[role.id]
         const standard = defaultPresetId(role)
         return (
-          <div className="settings-field" key={role.id}>
+          <SettingsField as="div" key={role.id}>
             {/* The Reset sits on the name's line, so the chips always get the whole width. */}
             <span className="palette-head">
               <span className="settings-label">{name}</span>
@@ -83,8 +84,8 @@ export function SettingsColours({ palette, skin = null, paintedTheme, onChange }
                 )
               })}
             </span>
-            <span className="settings-hint">{t(role.hintKey)}</span>
-          </div>
+            <Help k={role.hintKey} />
+          </SettingsField>
         )
       })}
     </div>

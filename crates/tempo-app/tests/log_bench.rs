@@ -793,7 +793,8 @@ fn the_instruments_see_what_they_measure() {
         "another thread's allocation is not this thread's: {largest} B, {bytes} B"
     );
 
-    // The watcher: a hold it cannot miss is seen, once, and at least as long as it was.
+    // The watcher: a hold is seen, once, at least as long as it was from the look that found it,
+    // and no longer than the time it was all done in.
     let engine = Arc::new(Mutex::new(Engine::new("KD9TAW", "EN52", 0)));
     assert!(
         sqlite_heap().is_some_and(|b| b > 0),
@@ -802,14 +803,18 @@ fn the_instruments_see_what_they_measure() {
     );
     let watcher = Watcher::start(&engine);
     let _ = watcher.holds();
+    let started = Instant::now();
     {
         let _held = engine_lock(&engine);
+        // The 20 ms are counted from there: before it the watcher is blind to the hold.
+        watcher.wait_until_seen(true);
         std::thread::sleep(Duration::from_millis(20));
     }
     let seen = watcher.holds();
+    let whole = started.elapsed();
     assert!(
-        seen.longest >= Duration::from_millis(20) && seen.longest < Duration::from_secs(2),
-        "a 20 ms hold, seen as {:?}",
+        seen.longest >= Duration::from_millis(20) && seen.longest <= whole,
+        "a 20 ms hold, seen as {:?} in {whole:?}",
         seen.longest
     );
     assert_eq!(seen.holds, 1, "one hold");

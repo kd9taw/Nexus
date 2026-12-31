@@ -13,7 +13,7 @@ import type { Js8Freq, Js8Hop, Settings } from '../types'
 import { js8DefaultFrequencies, saveTextToDownloads } from '../api'
 import { confirmDialog } from '../confirm'
 import { pushToast, withErrorToast } from '../toast'
-import { t } from '../i18n'
+import { t, type MessageKey } from '../i18n'
 import {
   JS8_DESCRIPTION_MAX,
   hhmmToMinutes,
@@ -25,6 +25,7 @@ import {
 } from '../features/js8Frequencies'
 import { dailyEchoUnix } from '../features/localEcho'
 import { LocalEcho } from './LocalEcho'
+import { Help, SettingsField } from './SettingsHelp'
 
 /** The dial the refusal shows as an example: a frequency, an invariant token. */
 const MHZ_EXAMPLE = '7.078'
@@ -43,19 +44,23 @@ interface Props {
 
 function Toggle({
   label,
-  hint,
+  k,
+  stays = false,
   on,
   disabled,
   onToggle,
 }: {
   label: string
-  hint: string
+  /** Its help's key. */
+  k: MessageKey
+  /** Its help stays on the page: what the radio does by itself. */
+  stays?: boolean
   on: boolean
   disabled?: boolean
   onToggle: () => void
 }) {
   return (
-    <div className="settings-field">
+    <SettingsField as="div">
       <label className="settings-toggle">
         <span className="settings-label">{label}</span>
         <button
@@ -69,8 +74,8 @@ function Toggle({
           <span className="toggle-knob" />
         </button>
       </label>
-      <span className="settings-hint">{hint}</span>
-    </div>
+      <Help k={k} stays={stays} />
+    </SettingsField>
   )
 }
 
@@ -267,13 +272,13 @@ export function Js8FrequencySettings({ form, onChange, disabled }: Props) {
 
       <Toggle
         label={t('settings.js8.returnToLastDial.label')}
-        hint={t('settings.js8.returnToLastDial.hint')}
+        k="settings.js8.returnToLastDial.hint"
         on={form.js8ReturnToLastDial === true}
         disabled={disabled}
         onToggle={() => onChange({ js8ReturnToLastDial: form.js8ReturnToLastDial !== true })}
       />
 
-      <div className="settings-field">
+      <SettingsField as="div">
         <span className="settings-label">{t('settings.js8.freqs.label')}</span>
         {rows.map((r, i) => (
           <div className="js8-freq-row" key={i}>
@@ -367,19 +372,20 @@ export function Js8FrequencySettings({ form, onChange, disabled }: Props) {
             {t('settings.js8.freqs.import.action')}
           </button>
         </div>
-        <span className="settings-hint">
+        <Help k={['settings.js8.freqs.hint.stock', 'settings.js8.freqs.hint.own']}>
           {own === null ? t('settings.js8.freqs.hint.stock') : t('settings.js8.freqs.hint.own')}
-        </span>
-      </div>
+        </Help>
+      </SettingsField>
 
       <Toggle
         label={t('settings.js8.schedule.label')}
-        hint={t('settings.js8.schedule.hint')}
+        k="settings.js8.schedule.hint"
+        stays
         on={hopOn}
         disabled={disabled}
         onToggle={() => onChange({ js8BandHop: !hopOn })}
       />
-      <div className="settings-field">
+      <SettingsField as="div">
         <span className="settings-label">{t('settings.js8.schedule.list.label')}</span>
         {schedule.length === 0 && <span className="settings-hint">{t('settings.js8.schedule.empty')}</span>}
         {schedule.map((r, i) => (
@@ -445,8 +451,8 @@ export function Js8FrequencySettings({ form, onChange, disabled }: Props) {
             {t('settings.js8.schedule.add.action')}
           </button>
         </div>
-        <span className="settings-hint">{t('settings.js8.schedule.list.hint')}</span>
-      </div>
+        <Help k="settings.js8.schedule.list.hint" />
+      </SettingsField>
     </div>
   )
 }

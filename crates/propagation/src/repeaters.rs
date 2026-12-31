@@ -9,7 +9,8 @@
 //! source id kept, a disagreement shown and never silently resolved), filter/sort by
 //! distance, and convert a picked repeater into a programmable [`Channel`]. A [`Route`]
 //! (one place to another, a corridor either side) plans and merges the same way
-//! ([`plan_route_states`], [`plan_rsgb_route`], [`merge_route`]), in route order. HTTP lives
+//! ([`plan_rsgb_route`], [`merge_route`]), in route order, but for RepeaterBook, which a route
+//! asks for nothing (it has a route search of its own). HTTP lives
 //! in `crate::live::{rsgb, repeaterbook, hearham}`; caching/orchestration in the shell.
 
 use crate::geo::{
@@ -109,7 +110,7 @@ pub struct RepeaterRecord {
     pub open_use: bool,
     /// The source's own date for this entry, as it writes it: RepeaterBook's "Last Update"
     /// (`2026-05-14`). `None` when it gives none — hearham and the RSGB API have no date per
-    /// machine, and the proxy's narrowed RepeaterBook rows drop it.
+    /// machine.
     #[serde(default)]
     pub updated: Option<String>,
     /// How the machine links beyond its own coverage ([`Link`]): hearham's `internet_node`
@@ -931,15 +932,30 @@ pub fn state_code_for_id(state_id: &str) -> Option<&'static str> {
         .map(|(c, _)| *c)
 }
 
+/// The states a locator square's repeaters are listed under: the one [`state_for_grid`] names,
+/// or, for the four squares it names none for because Rhode Island or Delaware reaches into them,
+/// each state with more than a sliver of land there. A station there is placed in no state rather
+/// than a wrong one; a search asks about all of them, and keeps what lies within its radius.
+fn states_of_square(grid: &str) -> Vec<&'static str> {
+    match grid.get(..4) {
+        Some("FM28") => vec!["DE", "MD", "NJ"],
+        Some("FM29") => vec!["DE", "PA", "NJ", "MD"],
+        Some("FN41") => vec!["RI", "MA", "CT"],
+        Some("FN42") => vec!["MA", "NH"],
+        _ => state_for_grid(grid).into_iter().collect(),
+    }
+}
+
 /// Which RepeaterBook state exports cover a radius query. The origin's state
 /// plus the states under 8 compass points at the radius — so a query near a
 /// border pulls the neighbor too instead of silently dropping half the circle.
+/// Round Rhode Island and Delaware a point can stand for several ([`states_of_square`]).
 /// Empty ⇒ the origin isn't resolvable to a US state (non-US → hearham path).
 pub fn plan_states(origin: (f64, f64), radius_km: f64) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut push = |lat: f64, lon: f64| {
         let grid = latlon_to_maidenhead(lat, lon);
-        if let Some(code) = state_for_grid(&grid) {
+        for code in states_of_square(&grid) {
             if let Some(id) = state_id_for(code) {
                 if !out.iter().any(|s| s == id) {
                     out.push(id.to_string());
@@ -1500,8 +1516,8 @@ pub struct RoutePlace {
 }
 
 /// Plans sample the line at points this far apart: well inside the 4-character locator square
-/// (1° by 2°, about 110 km by 150) that [`state_for_grid`] answers for, and the RSGB list is asked
-/// about, so no square the corridor crosses falls between two samples.
+/// (1° by 2°, about 110 km by 150) that the RSGB list is asked about, so no square the corridor
+/// crosses falls between two samples.
 const ROUTE_STEP_KM: f64 = 10.0;
 
 impl Route {
@@ -1541,45 +1557,6 @@ impl Route {
         (0..=steps)
             .map(|i| interpolate(self.from, self.to, f64::from(i) / f64::from(steps)))
             .collect()
-    }
-}
-
-/// The most RepeaterBook states one route asks about: nine, the most a radius search can plan
-/// ([`plan_states`]: its origin and eight compass points), so a route never costs more state
-/// requests than a radius search can, and each one goes through the same per-state cache and
-/// retry throttle in the shell. The states past the ninth are named ([`StatePlan::beyond`]).
-pub const RB_STATES_PER_SEARCH: usize = 9;
-
-/// Which RepeaterBook state exports a route asks about, and which it leaves out.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct StatePlan {
-    /// RepeaterBook `state_id`s (US FIPS) to ask about, in the order the route reaches them; at
-    /// most [`RB_STATES_PER_SEARCH`].
-    pub ask: Vec<String>,
-    /// The states the corridor crosses after those, as 2-letter codes, in route order.
-    pub beyond: Vec<String>,
-}
-
-/// Every state the corridor crosses, in the order the route reaches them: [`plan_states`] at each
-/// sample point of the line with the corridor as its radius, so the corridor's edges and both of
-/// its ends count. The first [`RB_STATES_PER_SEARCH`] are asked about. Empty when the corridor
-/// reaches no US state.
-pub fn plan_route_states(route: &Route) -> StatePlan {
-    let mut ask: Vec<String> = Vec::new();
-    for p in route.samples() {
-        for st in plan_states(p, route.corridor_km) {
-            if !ask.contains(&st) {
-                ask.push(st);
-            }
-        }
-    }
-    let beyond = ask.split_off(ask.len().min(RB_STATES_PER_SEARCH));
-    StatePlan {
-        ask,
-        beyond: beyond
-            .iter()
-            .map(|id| state_code_for_id(id).unwrap_or(id).to_string())
-            .collect(),
     }
 }
 
@@ -1765,11 +1742,6 @@ mod tests {
 
     const HEARHAM_FIXTURE: &str = include_str!("../tests/fixtures/hearham_v1.json");
     const RB_FIXTURE: &str = include_str!("../tests/fixtures/repeaterbook_export.json");
-    /// RB_FIXTURE after the rb.hamradiotools.io proxy narrows each row to the
-    /// fields this parser reads. Generated by running RB_FIXTURE through the
-    /// Worker, so it is the real output shape and not a hand-written guess.
-    const RB_NARROWED_FIXTURE: &str =
-        include_str!("../tests/fixtures/repeaterbook_proxy_narrowed.json");
 
     // EN52 center — the WI/IL border area (exercises multi-state planning).
     const EN52: (f64, f64) = (42.5, -89.0);
@@ -2342,27 +2314,6 @@ mod tests {
         assert_eq!(wrong, Vec::<String>::new(), "modes with no field");
     }
 
-    /// The shared-access path serves rows narrowed to the fields below, while
-    /// a user on their own `rbuapp_` token gets the full export straight from
-    /// RepeaterBook. Both must produce identical records, or the two paths
-    /// disagree about what a repeater is. If this fails after adding a field
-    /// here, KEEP_FIELDS in hamradiotools/rb-proxy/worker.js needs it too.
-    #[test]
-    fn narrowed_proxy_rows_parse_identically_to_the_full_export() {
-        let full = parse_repeaterbook_json(RB_FIXTURE);
-        let narrowed = parse_repeaterbook_json(RB_NARROWED_FIXTURE);
-        assert!(!full.is_empty(), "fixture parsed nothing");
-        // Except the row's date: "Last Update" is not among the proxy's 20 fields, so a row
-        // that came through it says "no date" (the list's fetch date stands in) — by design.
-        assert!(full.iter().any(|r| r.updated.is_some()));
-        assert!(narrowed.iter().all(|r| r.updated.is_none()));
-        let undated: Vec<RepeaterRecord> = full
-            .into_iter()
-            .map(|r| RepeaterRecord { updated: None, ..r })
-            .collect();
-        assert_eq!(narrowed, undated, "narrowing the export changed a record");
-    }
-
     /// The measured cases from the hearham directory that motivated this check.
     #[test]
     fn missing_major_band_flags_a_gap_not_empty_country() {
@@ -2454,6 +2405,49 @@ mod tests {
         assert!(states.contains(&"17".to_string()), "IL missing: {states:?}");
         // Non-US origin plans nothing (falls to the hearham path).
         assert!(plan_states((48.85, 2.35), 50.0).is_empty());
+    }
+
+    /// Rhode Island and Delaware are smaller than a locator square, so the grid table names no
+    /// state for the squares they lie in. A search there asked RepeaterBook about neither, and one
+    /// that stayed inside the square (Providence, Dover, and Boston beside them) about no state
+    /// at all.
+    #[test]
+    fn a_search_in_a_square_with_a_small_state_asks_about_every_state_in_it() {
+        let plan = |at: (f64, f64)| -> Vec<&str> {
+            let ids = plan_states(at, 40.0);
+            ids.iter().filter_map(|id| state_code_for_id(id)).collect()
+        };
+        for (place, at, want) in [
+            ("Providence", (41.82, -71.41), &["RI", "MA", "CT"][..]),
+            ("Dover", (39.16, -75.52), &["DE", "MD", "NJ"]),
+            ("Wilmington", (39.74, -75.55), &["DE", "PA", "NJ", "MD"]),
+            ("Boston", (42.36, -71.06), &["MA", "NH"]),
+        ] {
+            let got = plan(at);
+            for st in want {
+                assert!(got.contains(st), "{place}: {st} missing from {got:?}");
+            }
+        }
+    }
+
+    /// Every state can be planned from somewhere in it: a search round some point of the country
+    /// asks about it. The test that would have shown the two that never were.
+    #[test]
+    fn every_state_is_asked_about_from_somewhere() {
+        let mut asked = std::collections::BTreeSet::new();
+        for lat in 18..72 {
+            for lon in -180..-66 {
+                asked.extend(plan_states(
+                    (f64::from(lat) + 0.5, f64::from(lon) + 0.5),
+                    1.0,
+                ));
+            }
+        }
+        let never: Vec<&str> = crate::awards::WAS_STATES
+            .into_iter()
+            .filter(|st| !asked.contains(state_id_for(st).unwrap()))
+            .collect();
+        assert!(never.is_empty(), "never asked about: {never:?}");
     }
 
     #[test]
@@ -3422,81 +3416,6 @@ mod tests {
                 m.record.callsign
             );
         }
-    }
-
-    #[test]
-    fn a_route_asks_repeaterbook_about_every_state_its_corridor_crosses_in_route_order() {
-        // The states come from the 4-character locator square a point is in ([`state_for_grid`]:
-        // the square's main state), so a route starts with the state its first square names:
-        // Chicago's EN61 is Indiana's, Rockford's EN52 Wisconsin's.
-        let start = |p: (f64, f64)| plan_states(p, CORRIDOR_KM)[0].clone();
-        // Rockford IL to Madison WI: both states, nothing left out.
-        let mut short = plan_route_states(&Route {
-            from: (42.27, -89.09),
-            to: (43.07, -89.40),
-            corridor_km: CORRIDOR_KM,
-        });
-        assert!(short.beyond.is_empty(), "{short:?}");
-        short.ask.sort();
-        assert_eq!(short.ask, ["17", "55"]);
-        // Chicago to Denver: from its start, through Illinois, Iowa and Nebraska to Colorado, in
-        // that order.
-        let chicago = (41.88, -87.63);
-        let west = plan_route_states(&Route {
-            from: chicago,
-            to: (39.74, -104.99),
-            corridor_km: CORRIDOR_KM,
-        });
-        let at = |id: &str| {
-            west.ask
-                .iter()
-                .position(|s| s == id)
-                .unwrap_or_else(|| panic!("{id} not asked: {west:?}"))
-        };
-        assert_eq!(west.ask[0], start(chicago), "{west:?}");
-        assert!(
-            at("17") < at("19") && at("19") < at("31") && at("31") < at("08"),
-            "{west:?}"
-        );
-        assert!(west.beyond.is_empty(), "{west:?}");
-        // Coast to coast crosses more than nine: the nine the route reaches first are asked
-        // about, the rest named, each state once.
-        let new_york = (40.71, -74.01);
-        let across = plan_route_states(&Route {
-            from: new_york,
-            to: (34.05, -118.24),
-            corridor_km: CORRIDOR_KM,
-        });
-        assert_eq!(across.ask.len(), RB_STATES_PER_SEARCH, "{across:?}");
-        assert_eq!(across.ask[0], start(new_york), "{across:?}");
-        assert_eq!(
-            across.beyond.last().map(String::as_str),
-            Some("CA"),
-            "{across:?}"
-        );
-        let mut every: Vec<&str> = across
-            .ask
-            .iter()
-            .map(|id| state_code_for_id(id).unwrap())
-            .chain(across.beyond.iter().map(String::as_str))
-            .collect();
-        let crossed = every.len();
-        every.sort_unstable();
-        every.dedup();
-        assert_eq!(every.len(), crossed, "{across:?}");
-        // Outside the US, none; a route that ends where it starts plans the radius search's.
-        let europe = Route {
-            from: (48.86, 2.35),
-            to: (50.85, 4.35),
-            corridor_km: CORRIDOR_KM,
-        };
-        assert_eq!(plan_route_states(&europe), StatePlan::default());
-        let circle = Route {
-            from: EN52,
-            to: EN52,
-            corridor_km: 60.0,
-        };
-        assert_eq!(plan_route_states(&circle).ask, plan_states(EN52, 60.0));
     }
 
     #[test]

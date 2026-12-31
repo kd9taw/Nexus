@@ -286,7 +286,7 @@ pub const MAIN_SUB_SAT_RIGS: [u32; 4] = [3081, 3044, 3068, 3090];
 /// were down at once — ve7cc accepted TCP and never sent a login prompt, wa9pie refused — and
 /// every default-config install had no phone source at all; that is the whole reason the list
 /// grew. The migration recognises exactly that shipped pair and appends the rest; the operator
-/// edits the list in Settings ▸ Services ▸ Integrations & Feeds ▸ Spot Sources.
+/// edits the list in Settings ▸ Spots and alerts.
 ///
 /// ⚠️ **"Accepts TCP" is not "is a working node", and this comment previously got that wrong.**
 /// It claimed ve7cc "was answering again by 2026-09-17" on the strength of a connect check,
@@ -1483,6 +1483,29 @@ pub struct Settings {
     /// as the default ([`crate::engine::Engine::msk144_ftol_hz`]).
     #[serde(default = "default_msk144_ftol_hz")]
     pub msk144_ftol_hz: u32,
+    /// WSJT-X's "Enable VHF and submode features" (`VHFUHF`, off at first: WSJT-X 3.0.2
+    /// `Configuration.cpp:2629`), the way moonbounce is worked: JT65 is decoded with WSJT-X's VHF
+    /// flag, JT65 and Q65 with the F Tol and Sync below, and the FT screen shows them. Off, both
+    /// decode as they always have, on every band. Receive only.
+    #[serde(default)]
+    pub vhf_features: bool,
+    /// WSJT-X's "Decode after EME delay" (`Decode52`, off at first: WSJT-X 3.0.2
+    /// `Configuration.cpp:2630`), by itself as there: Q65 is found up to 5.5 s late (4 s at 15 s)
+    /// instead of 1 s, and a JT65 period and a Q65 one of 30 s are decoded 1.4 and 1.2 s later, once
+    /// the echo is in. An over that is ready starts on time; one changed meanwhile waits for the decode.
+    #[serde(default)]
+    pub eme_delay: bool,
+    /// JT65's and Q65's F Tol in Hz, kept per mode as WSJT-X keeps them (`Ftol_JT65`, `Ftol_Q65`,
+    /// default 50: WSJT-X 3.0.2 `widgets/mainwindow.cpp:1758`, `:1764`), and JT65's Sync threshold
+    /// (`MinSync`, default 0, -1 to 10: `:1883` and `mainwindow.ui`). The FT screen's More holds
+    /// their one editor; a value it could not hold reads as the default
+    /// ([`crate::engine::Engine::eme_decode`]).
+    #[serde(default = "default_eme_ftol_hz")]
+    pub jt65_ftol_hz: u32,
+    #[serde(default = "default_eme_ftol_hz")]
+    pub q65_ftol_hz: u32,
+    #[serde(default)]
+    pub jt65_sync: i8,
     /// JT65 submode: 0/1/2 for A/B/C. A is the HF standard; B and C widen the tone
     /// spacing 2x and 4x, which EME operators move up to as Doppler spread grows.
     /// JT65 has one fixed 60 s period, so there is no period setting to go with it.
@@ -1803,6 +1826,15 @@ pub struct Settings {
     /// odd-split machines (e.g. +1 MHz on 2 m) key the right input.
     #[serde(default)]
     pub rptr_offset_override_hz: i64,
+    /// The receive frequency (MHz) of the memory or repeater the shift, offset and tone above came
+    /// from: they count on its band only ([`Self::fm_repeater`]). 0 = set by hand in Settings, where
+    /// they stand on every band. Below 0 = the last memory was left, and nothing is in force.
+    #[serde(default)]
+    pub rptr_memory_mhz: f64,
+    /// The last repeaters left, for their frequency to have them again. The engine's own: a save from a
+    /// screen does not change them.
+    #[serde(default)]
+    pub rptr_left: Vec<crate::engine::LeftRepeater>,
     /// Field Day MASTER SWITCH — the single source of truth for whether Field
     /// Day mode is engaged (spec §1.1). Persisted so it survives restarts
     /// mid-contest, but set true ONLY by the operator's explicit toggle: NO code
@@ -2462,6 +2494,10 @@ pub struct Settings {
     /// ([`crate::rig_modes`]). Read by [`Self::plain_ssb_if_configured`].
     #[serde(skip)]
     pub link_refusals: crate::rig_modes::LinkRefusals,
+    /// RUNTIME ONLY, never saved, never compared: sound-card RTTY in the radio's own RTTY mode, as
+    /// the radio loop finds and holds it ([`crate::engine::rtty_air`]).
+    #[serde(skip)]
+    pub rtty_run: crate::engine::rtty_air::RttyRun,
     /// Hold the DATA submode (FM-D on FM, USB-D/LSB-D on HF) for as long as the SSTV receiver
     /// is running, for the active radio (flat mirror — see
     /// [`RadioProfile::sstv_hold_data_submode`]). Default off.
@@ -2476,6 +2512,10 @@ pub struct Settings {
     /// (flat mirror — see [`RadioProfile::log_station_power_with_amp`]). Default off.
     #[serde(default)]
     pub log_station_power_with_amp: bool,
+    /// Send the power set in Nexus again after a band or mode change, for the active radio (flat
+    /// mirror — see [`RadioProfile::keep_set_power`]). Default off.
+    #[serde(default)]
+    pub keep_set_power: bool,
     /// Feed THIS computer's microphone to the radio while the operator holds Phone's PTT: its audio
     /// goes out by the radio's transmit audio route (the sound card's output, or the TCI connection
     /// on a TCI radio) and the radio is keyed as for any audio Nexus plays. OFF by default, so a
@@ -2638,6 +2678,10 @@ pub struct Settings {
     /// and swaps the AFSK tones, so mark stays HIGH on RF and the decoder still copies.
     /// Anything other than "usb" is LSB. True FSK ignores it: the rig's own RTTY mode sets
     /// the sense there.
+    ///
+    /// "rtty", on a FlexRadio behind Nexus's own Flex client only
+    /// ([`rtty_radio_mode`](Self::rtty_radio_mode)): the radio's own RTTY mode, still on
+    /// Nexus's tones, the slice's frequency reading the mark. LSB on every other radio.
     #[serde(default = "default_rtty_afsk_sideband")]
     pub rtty_afsk_sideband: String,
     /// AI CW decoder (DeepCW model): the PRIMARY CW decode — dramatically better
@@ -3469,13 +3513,30 @@ pub struct Settings {
     /// days (WSJT-X default: 365).
     #[serde(default = "default_lotw_max_age_days")]
     pub lotw_max_age_days: u32,
-    /// Antenna gains (dBi) for the P.533 engine's link budget — TX and RX.
-    /// 0 = isotropic (the honest default for a wire). Plain dB adders to the
-    /// modelled signal; the heuristic engine ignores them.
+    /// The antenna's gain (dBi) as the operator typed it, for the P.533 engine's link budget: a
+    /// plain dB adder, 0 = isotropic, which the heuristic engine ignores. What a prediction
+    /// counts is [`Settings::prediction_gain_dbi`], never this and the next added up.
     #[serde(default)]
     pub ant_tx_gain_dbi: f64,
+    /// The gain once typed in an RX box of its own, which the page no longer has. Kept as typed, so
+    /// an older Nexus still reads it, and it stands in as the antenna's gain where no other was
+    /// typed ([`Settings::prediction_gain_dbi`]). Never sent.
     #[serde(default)]
     pub ant_rx_gain_dbi: f64,
+    /// The station's antenna type, as answered in the setup wizard or beside the gain: one of
+    /// [`crate::osn::ANTENNA_KINDS`], or blank for none. It fills in the usual gain on the page
+    /// and nothing else reads it. Not the station profile's type (`StationProfile::antenna_kind`),
+    /// which the Open Spotting Network trial is told: this one is never sent.
+    #[serde(default)]
+    pub antenna_kind: String,
+    /// The usual gain (dBi) Nexus filled in for [`Self::antenna_kind`], 0 = none. Kept apart from
+    /// [`Self::ant_tx_gain_dbi`] so a figure the operator never typed is never sent as theirs.
+    #[serde(default)]
+    pub ant_type_gain_dbi: f64,
+    /// The operator has typed in the one gain box, or cleared it: [`Self::ant_rx_gain_dbi`] no
+    /// longer stands in. Without this a cleared box would fill itself with the kept RX value.
+    #[serde(default)]
+    pub ant_gain_answered: bool,
     /// Opt-in: track a gentle weekly "on the air" streak in the Journey view.
     /// Off by default (the achievement layer is opt-in, never coercive).
     #[serde(default)]
@@ -3631,6 +3692,11 @@ pub struct Settings {
     /// turn it up past the operator's own setting or past the per-mode duty-cycle ceiling those
     /// levels are already clamped to ([`Settings::rf_power_ceiling`]). A tune carrier is 100%
     /// duty into a load or a mismatched antenna, so the only direction worth allowing is down.
+    ///
+    /// ⛔ Where the radio's own level is NOT KNOWN there is no lower of the two: this value goes out
+    /// (under that ceiling), taken by the radio before the key or no tune, and the radio stays on it
+    /// (#707, `Engine::left_at_the_tune_power`). A radio whose power Nexus can never set, with no CAT
+    /// or no power setting, is tuned at its own (`Engine::tuned_at_the_radios_own_power`).
     #[serde(default)]
     pub tune_power_pct: Option<u8>,
     /// WSJT-X Split Operation (Settings ▸ Radio): keep the TRANSMITTED audio in
@@ -3994,6 +4060,12 @@ pub struct Settings {
     /// ask, 2026-08-16 — a 'Dupe 40m' shown for a station worked on FT8 while running phone).
     #[serde(default)]
     pub b4_match_mode: bool,
+    /// How far back the worked-before (B4) marks look: empty is all time, `year` is since
+    /// January 1, 00:00 UTC of the year running, `YYYY-MM-DD` is since that UTC day. Anything else
+    /// reads as all time ([`Settings::b4_cutoff`]). Marks only: the log, awards, needs, duplicate
+    /// warnings and whatever Nexus sends go by every contact.
+    #[serde(default, deserialize_with = "lenient_string")]
+    pub b4_since: String,
     /// Geographic scope for decode alerts — cty.dat CONTINENT CODES ("EU", "NA", …) the
     /// operator wants to be interrupted about (#174, barnburner6503: "filter the spots and
     /// alerts ... by country or continent ... instead of having all world spots available").
@@ -4030,7 +4102,7 @@ pub struct Settings {
     /// "remove the grid alerts for HF bands by default"). It shipped as "all", which made
     /// the rare tier the one grid alert still firing on HF — and on HF nearly every decode
     /// is an unworked grid, so even the rare subset reads as chatter. Grid awards are
-    /// VHF-centric; an HF grid-chaser opts in from Settings ▸ Spots & Alerts.
+    /// VHF-centric; an HF grid-chaser opts in from Settings ▸ Spots and alerts.
     #[serde(default = "default_alert_grid_bands")]
     pub alert_rare_grid_bands: String,
     /// Mouse-wheel tuning sensitivity multiplier (1.0 = stock). <1 = less sensitive
@@ -4038,6 +4110,9 @@ pub struct Settings {
     /// >1 = more sensitive. Applied to every wheel-tune surface (dial readout + scopes).
     #[serde(default = "default_wheel_tune_sensitivity")]
     pub wheel_tune_sensitivity: f32,
+    /// Stepping a digit of the dial sets the digits below it to 0 (#647). Off: they stay.
+    #[serde(default)]
+    pub zero_lower_digits: bool,
     /// Screen-reader speech for arriving decodes: "off" | "needed" (only the
     /// alert-worthy: calling-you / new one / watchlist) | "all" (adds every CQ).
     /// Inaudible without a screen reader running, so "needed" is a safe default.
@@ -4073,6 +4148,12 @@ pub struct Settings {
     /// does not know loads and saves untouched and plays as the standard tone.
     #[serde(default)]
     pub sound_tones: std::collections::BTreeMap<String, String>,
+    /// The operator's own WAV file for each alert sound and cue (#637): the sound's name to a path
+    /// on this station's disk. Empty by default. A sound plays its file only while its entry in
+    /// `sound_tones` is `file`. Like `js8_sound_files`, it never leaves the station, and a save
+    /// from afar or a restored backup never changes it.
+    #[serde(default)]
+    pub sound_files: std::collections::BTreeMap<String, String>,
     /// Whether someone calling you beeps as well as popping up (#637). On by default and for a
     /// file from before the field, as it always was; the alert itself is `alert_my_call`, decided
     /// at the station, and this only silences its sound in the UI.
@@ -4141,7 +4222,7 @@ pub struct Settings {
     /// RETIRED (operator 2026-09-24, "One list"): the old "Wanted watch list" (W1.5) — exact
     /// calls or trailing-`*` prefixes (`"VP8*"`, `"3Y0J"`) that put a heard station at the top of
     /// the Needed board. It has had no editor since 2026-07-10, when the watch list
-    /// (Settings ▸ Spots & Alerts, kept by the UI in ui-state.json) replaced it, and NOTHING reads
+    /// (Settings ▸ Spots and alerts, kept by the UI in ui-state.json) replaced it, and NOTHING reads
     /// it now: the desktop's first launch adds its entries to the watch list
     /// (`ui/src/features/watchlistFold.ts`) and then empties it through its one writer,
     /// [`crate::engine::Engine::retire_wanted_calls`]. No form save can write it back
@@ -5611,7 +5692,7 @@ impl Forgotten {
         for (key, v) in choices {
             parts.push(if *key == "licenseClass" {
                 format!(
-                    "licenseClass={} (the licence class is now Open: band limits and the station \
+                    "licenseClass={} (the license class is now Open: band limits and the station \
                      profile call check are off until it is picked again)",
                     shown(v)
                 )
@@ -6148,6 +6229,14 @@ pub struct RadioProfile {
     /// radio: the amplifier is behind THAT radio.
     #[serde(default)]
     pub log_station_power_with_amp: bool,
+    /// "Keep my RF power when the band or mode changes" (#707): on a radio that brings back the
+    /// power it last had on a band or in a mode (the FT-991/991A), Nexus sends the power set in
+    /// Nexus again. OFF by default, and it goes on only by the operator's own switch: an amplifier
+    /// can be overdriven where the radio kept a lower power for that band. So a new radio starts
+    /// without it, one given another model loses it (`Engine::apply_settings`,
+    /// `Engine::update_radio_profile`), and a restored backup keeps this station's own answer.
+    #[serde(default)]
+    pub keep_set_power: bool,
     /// Feed THIS computer's microphone to the radio while the operator holds Phone's PTT: its audio
     /// goes out by the radio's transmit audio route (the sound card's output, or the TCI connection
     /// on a TCI radio) and the radio is keyed as for any audio Nexus plays. OFF by default, so a
@@ -6434,6 +6523,9 @@ pub struct RadioProfilePatch {
     /// before it) leaves the radio's stored value alone.
     #[serde(default)]
     pub log_station_power_with_amp: Option<bool>,
+    /// See `RadioProfile::keep_set_power`. An `Option`, for the same reason.
+    #[serde(default)]
+    pub keep_set_power: Option<bool>,
     /// See `RadioProfile::pc_mic` and the two fields after it. `Option`s, like the TCI fields:
     /// `None` leaves the radio's stored value alone, so a form from before them neither fails its
     /// Save nor turns the computer's microphone off.
@@ -6521,6 +6613,36 @@ pub struct RadioProfilePatch {
     /// it leaves the radio's stored value alone.
     #[serde(default)]
     pub flex_spots: Option<bool>,
+    /// The radio's own settings of the Radio page that say how its cable, split, scope source and
+    /// headphone monitor work: see `RadioProfile::cat_rts_keys_ptt` and its neighbours.
+    ///
+    /// ⛔ `Option`s, and an absent one leaves the radio's stored value alone. A line held wrongly
+    /// keys a transmitter, so no form, an older one or one opened before another window's save, may
+    /// write a default or an old copy over it: Settings sends only the ones the operator changed.
+    #[serde(default)]
+    pub cat_rts_keys_ptt: Option<bool>,
+    #[serde(default)]
+    pub cat_serial_handshake: Option<String>,
+    #[serde(default)]
+    pub cat_ptt_line_state: Option<String>,
+    #[serde(default)]
+    pub split_mode: Option<SplitMode>,
+    #[serde(default)]
+    pub split_detect_enabled: Option<bool>,
+    #[serde(default)]
+    pub scope_source: Option<String>,
+    #[serde(default)]
+    pub sdrconnect_host: Option<String>,
+    #[serde(default)]
+    pub sdrconnect_port: Option<u16>,
+    #[serde(default)]
+    pub sdrconnect_follow: Option<String>,
+    #[serde(default)]
+    pub monitor_enabled: Option<bool>,
+    #[serde(default)]
+    pub monitor_device: Option<String>,
+    #[serde(default)]
+    pub monitor_level: Option<f32>,
 }
 
 impl Settings {
@@ -6611,6 +6733,9 @@ impl RadioProfilePatch {
         if let Some(v) = self.log_station_power_with_amp {
             p.log_station_power_with_amp = v;
         }
+        if let Some(v) = self.keep_set_power {
+            p.keep_set_power = v;
+        }
         if let Some(v) = self.pc_mic {
             p.pc_mic = v;
         }
@@ -6674,6 +6799,43 @@ impl RadioProfilePatch {
         }
         if let Some(v) = self.flex_spots {
             p.flex_spots = v;
+        }
+        // The radio's own lines, split, scope source and monitor, the same way.
+        if let Some(v) = self.cat_rts_keys_ptt {
+            p.cat_rts_keys_ptt = v;
+        }
+        if let Some(v) = self.cat_serial_handshake {
+            p.cat_serial_handshake = v;
+        }
+        if let Some(v) = self.cat_ptt_line_state {
+            p.cat_ptt_line_state = v;
+        }
+        if let Some(v) = self.split_mode {
+            p.split_mode = v;
+        }
+        if let Some(v) = self.split_detect_enabled {
+            p.split_detect_enabled = v;
+        }
+        if let Some(v) = self.scope_source {
+            p.scope_source = v;
+        }
+        if let Some(v) = self.sdrconnect_host {
+            p.sdrconnect_host = v;
+        }
+        if let Some(v) = self.sdrconnect_port {
+            p.sdrconnect_port = v;
+        }
+        if let Some(v) = self.sdrconnect_follow {
+            p.sdrconnect_follow = v;
+        }
+        if let Some(v) = self.monitor_enabled {
+            p.monitor_enabled = v;
+        }
+        if let Some(v) = self.monitor_device {
+            p.monitor_device = v;
+        }
+        if let Some(v) = self.monitor_level {
+            p.monitor_level = v;
         }
     }
 }
@@ -6843,6 +7005,7 @@ impl Default for RadioProfile {
             sstv_hold_data_submode: false,
             aprs_data_fm: false,
             log_station_power_with_amp: false,
+            keep_set_power: false,
             pc_mic: false,
             pc_mic_device: String::new(),
             pc_mic_gain_db: 0.0,
@@ -7119,14 +7282,14 @@ impl AddressClash {
                 format!(
                     "TCP port {port} is {q}'s Network Address ({addr}), and {a}'s rigctld TCP Port \
                      is {port} too: {q} and {a} could each read and command the other's radio. \
-                     Give {a} a different rigctld TCP Port (Settings ▸ Radio ▸ Advanced)."
+                     Give {a} a different rigctld TCP Port (Settings ▸ Other programs)."
                 )
             }
             PortHolder::Broker => format!(
                 "TCP port {port} is {q}'s Network Address ({addr}), and Share this radio with other \
                  programs is on {port} too: {q} would read and command Nexus itself instead of its \
-                 own radio. Change the Share this radio port (Settings ▸ Radio ▸ Transmit limits & \
-                 sharing)."
+                 own radio. Change the Share this radio port (Settings ▸ Other programs ▸ Programs that use this radio \
+                 (rigctld))."
             ),
         }
     }
@@ -7528,6 +7691,20 @@ fn default_msk144_period_s() -> u16 {
     15
 }
 
+/// JT65's and Q65's F Tol at WSJT-X's default. See [`Settings::jt65_ftol_hz`].
+fn default_eme_ftol_hz() -> u32 {
+    EME_FTOL_DEFAULT_HZ
+}
+
+/// JT65's and Q65's F Tol where nobody picked one, WSJT-X's own.
+pub const EME_FTOL_DEFAULT_HZ: u32 = 50;
+/// The values JT65's and Q65's F Tol takes, WSJT-X's own list (3.0.2 `widgets/mainwindow.cpp:11685`).
+pub const EME_FTOL_VALUES_HZ: [u32; 20] = [
+    1, 2, 5, 10, 20, 50, 100, 150, 200, 250, 300, 350, 400, 450, 500, 600, 700, 800, 900, 1000,
+];
+/// The range of JT65's Sync threshold, WSJT-X's own (`mainwindow.ui`, `syncSpinBox`).
+pub const JT65_SYNC_RANGE: std::ops::RangeInclusive<i8> = -1..=10;
+
 /// MSK144's F Tol at WSJT-X's default, 50 Hz. See [`Settings::msk144_ftol_hz`].
 fn default_msk144_ftol_hz() -> u32 {
     modes::MSK144_FTOL_DEFAULT_HZ as u32
@@ -7730,6 +7907,11 @@ impl Default for Settings {
             fst4_period_s: default_fst4_period_s(),
             msk144_period_s: default_msk144_period_s(),
             msk144_ftol_hz: default_msk144_ftol_hz(),
+            vhf_features: false,
+            eme_delay: false,
+            jt65_ftol_hz: default_eme_ftol_hz(),
+            q65_ftol_hz: default_eme_ftol_hz(),
+            jt65_sync: 0,
             jt65_submode: 0,
             q65_submode: 0,
             js8_speed: default_js8_speed(),
@@ -7790,7 +7972,9 @@ impl Default for Settings {
             js8_api_tcp_accept: false,
             js8_api_udp_accept: false,
             rptr_offset_override_hz: 0, // 0 = band-convention offset
-            fd_active: false,           // never auto-enabled — only the operator's toggle sets this
+            rptr_memory_mhz: 0.0,       // 0 = set by hand
+            rptr_left: Vec::new(),
+            fd_active: false, // never auto-enabled — only the operator's toggle sets this
             fd_class: String::new(),
             fd_event: String::new(),                  // "" = arrlfd
             contest_category_operator: String::new(), // "" = SINGLE-OP, the honest default
@@ -7903,9 +8087,11 @@ impl Default for Settings {
             tx_audio_source: default_tx_audio_source(),
             data_modes_plain_ssb: false,
             link_refusals: crate::rig_modes::LinkRefusals::default(),
+            rtty_run: Default::default(),
             sstv_hold_data_submode: false,
             aprs_data_fm: false,
             log_station_power_with_amp: false,
+            keep_set_power: false,
             pc_mic: false,
             pc_mic_device: String::new(),
             pc_mic_gain_db: 0.0,
@@ -8105,6 +8291,9 @@ impl Default for Settings {
             lotw_max_age_days: default_lotw_max_age_days(),
             ant_tx_gain_dbi: 0.0,
             ant_rx_gain_dbi: 0.0,
+            antenna_kind: String::new(),
+            ant_type_gain_dbi: 0.0,
+            ant_gain_answered: false,
             journey_streak_enabled: false,
             tx_watchdog_min: 6,
             tx_even: true,
@@ -8197,8 +8386,10 @@ impl Default for Settings {
             alert_continents: Vec::new(),
             alert_entities: Vec::new(),
             b4_match_mode: false,
+            b4_since: String::new(),
             alert_rare_grid_bands: default_alert_grid_bands(),
             wheel_tune_sensitivity: default_wheel_tune_sensitivity(),
+            zero_lower_digits: false,
             announce_verbosity: default_announce_verbosity(),
             sound_tx_state: false,
             sound_decode_tick: false,
@@ -8206,6 +8397,7 @@ impl Default for Settings {
             sound_log_prompt: false,
             sound_volume_pct: default_sound_volume_pct(),
             sound_tones: std::collections::BTreeMap::new(),
+            sound_files: std::collections::BTreeMap::new(),
             alert_my_call_sound: true,
             alert_new_sound: true,
             alert_cq_sound: true,
@@ -8411,13 +8603,18 @@ impl Settings {
     /// ([`OsnSettings::consented`]): nothing leaves before that, whatever the switches say.
     pub fn osn_switches(&self, contest_session: bool) -> crate::osn::Switches {
         let identified = crate::osn::my_identity(&self.mycall, &self.mygrid).is_some();
-        let contest = self.fd_active || contest_session || self.unassisted_mode;
-        let allowed = identified && !contest && self.osn.consented;
+        let allowed = identified && !self.osn_contest(contest_session) && self.osn.consented;
         crate::osn::Switches {
             take_part: allowed && self.osn.take_part,
             show_scores: allowed && self.osn.show_scores,
             heard: allowed && self.osn.take_part && self.osn.send_heard,
         }
+    }
+
+    /// A contest, Field Day or an Unassisted entry is on, as [`Self::osn_switches`] says: nothing goes
+    /// to the Open Spotting Network then, a report card the operator presses for included.
+    pub fn osn_contest(&self, contest_session: bool) -> bool {
+        self.fd_active || contest_session || self.unassisted_mode
     }
 
     /// ⛔ Whether the Open Spotting Network's band figures may be asked for: the ONE function that
@@ -8447,6 +8644,22 @@ impl Settings {
     /// entry gets none, and nothing is downloaded while one is declared.
     pub fn scp_active(&self) -> bool {
         self.scp_enabled && !self.unassisted_mode
+    }
+
+    /// Unix seconds the B4 marks count contacts from ([`Settings::b4_since`]) at `now`; 0 is all
+    /// time. Worked out when asked, so "this year" turns by itself at New Year.
+    pub fn b4_cutoff(&self, now: u64) -> u64 {
+        use tempo_core::logbook::{datetime_utc, day_bounds_utc, lotw_pull_date};
+        let day = match self.b4_since.as_str() {
+            "" => return 0,
+            "year" => format!("{:04}-01-01", datetime_utc(now).0),
+            day => day.to_string(),
+        };
+        day_bounds_utc(&day)
+            .map(|(from, _)| from)
+            // February 30 reads as a day in March: not the day named, so not a day.
+            .filter(|&from| lotw_pull_date(from) == day)
+            .unwrap_or(0)
     }
 
     /// Is call history EFFECTIVELY on? The operator's switch, minus Unassisted mode, for the same
@@ -8480,7 +8693,7 @@ impl Settings {
 
     /// Build a RadioProfile mirroring the current flat rig/audio fields — the migration seed for a
     /// single-radio station's profile 0.
-    fn radio_profile_from_flat(&self, id: u32) -> RadioProfile {
+    pub fn radio_profile_from_flat(&self, id: u32) -> RadioProfile {
         let mut p = RadioProfile {
             id,
             name: if self.rig_model_name.trim().is_empty() || self.rig_model_name == "None / VOX" {
@@ -8509,6 +8722,7 @@ impl Settings {
             sstv_hold_data_submode: self.sstv_hold_data_submode,
             aprs_data_fm: self.aprs_data_fm,
             log_station_power_with_amp: self.log_station_power_with_amp,
+            keep_set_power: self.keep_set_power,
             pc_mic: self.pc_mic,
             pc_mic_device: self.pc_mic_device.clone(),
             pc_mic_gain_db: self.pc_mic_gain_db,
@@ -8866,17 +9080,27 @@ impl Settings {
     /// Returns the new profile's id. The operator then configures its CAT by switching to it (the
     /// flat rig form always edits the active radio). Does NOT change the active radio.
     pub fn add_radio_profile(&mut self) -> u32 {
-        self.ensure_radio_profiles();
+        self.add_radio_profile_from(0)
+    }
+
+    /// The lowest id a new radio can have here.
+    pub fn next_radio_id(&self) -> u32 {
         // Never the id of a password that waits for the operator (`keys_to_confirm`): that one
         // belongs to a radio no longer on the roster, and a new radio inherits none.
-        let next_id = self
-            .radios
+        self.radios
             .iter()
             .map(|p| p.id)
             .chain(self.keys_to_confirm.icom_lan.iter().copied())
             .max()
             .unwrap_or(0)
-            + 1;
+            + 1
+    }
+
+    /// [`Self::add_radio_profile`] with an id no lower than `least`, one the shell knows no other
+    /// window has given a radio.
+    pub fn add_radio_profile_from(&mut self, least: u32) -> u32 {
+        self.ensure_radio_profiles();
+        let next_id = self.next_radio_id().max(least);
         let mut used: Vec<u16> = self
             .radios
             .iter()
@@ -9088,6 +9312,7 @@ impl Settings {
         self.sstv_hold_data_submode = p.sstv_hold_data_submode;
         self.aprs_data_fm = p.aprs_data_fm;
         self.log_station_power_with_amp = p.log_station_power_with_amp;
+        self.keep_set_power = p.keep_set_power;
         self.pc_mic = p.pc_mic;
         self.pc_mic_device = p.pc_mic_device;
         self.pc_mic_gain_db = p.pc_mic_gain_db;
@@ -9154,6 +9379,7 @@ impl Settings {
             sstv_hold_data_submode,
             aprs_data_fm,
             log_station_power_with_amp,
+            keep_set_power,
             pc_mic,
             pc_mic_device,
             pc_mic_gain_db,
@@ -9208,6 +9434,7 @@ impl Settings {
             self.sstv_hold_data_submode,
             self.aprs_data_fm,
             self.log_station_power_with_amp,
+            self.keep_set_power,
             self.pc_mic,
             self.pc_mic_device.clone(),
             self.pc_mic_gain_db,
@@ -9263,6 +9490,7 @@ impl Settings {
             p.sstv_hold_data_submode = sstv_hold_data_submode;
             p.aprs_data_fm = aprs_data_fm;
             p.log_station_power_with_amp = log_station_power_with_amp;
+            p.keep_set_power = keep_set_power;
             p.pc_mic = pc_mic;
             p.pc_mic_device = pc_mic_device;
             p.pc_mic_gain_db = pc_mic_gain_db;
@@ -9503,10 +9731,13 @@ impl Settings {
     /// and named on the screen), then defaults apply. When it cannot be moved, it stays where
     /// it is and [`Self::save`] refuses to write over it for the rest of the run.
     pub fn load(path: &Path) -> Self {
-        let now = std::time::SystemTime::now()
+        Self::load_at(path, Self::now_unix())
+    }
+
+    fn now_unix() -> i64 {
+        std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs() as i64);
-        Self::load_at(path, now)
+            .map_or(0, |d| d.as_secs() as i64)
     }
 
     /// The defaults for a settings file that is present but could not be used: the station is not a
@@ -9520,8 +9751,21 @@ impl Settings {
         }
     }
 
+    /// [`Self::load`] for a look at the settings by a start that opens nothing: a file that cannot
+    /// be read is left where it is, for the start that uses it to keep aside and say so.
+    pub fn look(path: &Path) -> Self {
+        Self::load_or(path, Self::now_unix(), &|_| {})
+    }
+
     /// [`Self::load`] with the clock given: `now_unix` dates a file kept aside.
     pub(crate) fn load_at(path: &Path, now_unix: i64) -> Self {
+        Self::load_or(path, now_unix, &|why| {
+            tempo_core::keep_aside::keep_aside("settings", path, now_unix, why);
+        })
+    }
+
+    /// The settings in `path`; `unreadable` is told why, when the file is there and cannot be read.
+    fn load_or(path: &Path, now_unix: i64, unreadable: &dyn Fn(&str)) -> Self {
         // The RETIRED `satDoppler` opt-in, read from the raw file before serde
         // discards it as an unknown key. It is dead as a switch (the downlink
         // no longer asks), but it is the one signal that separates a pre-0.26
@@ -9554,7 +9798,7 @@ impl Settings {
             // of the defaults can't clobber it. A held lock can make the rename fail
             // too: then the file stays where it is, and save() refuses to write over it.
             Err(e) => {
-                tempo_core::keep_aside::keep_aside("settings", path, now_unix, &e.to_string());
+                unreadable(&e.to_string());
                 Settings::not_a_new_install()
             }
             // A file a newer build wrote parses once its unknown choices are forgotten
@@ -9652,7 +9896,7 @@ impl Settings {
                 Err(e) => {
                     // Corrupt file: keep the evidence (defaults are still the right fallback,
                     // and when the rename fails save() refuses to write over the file).
-                    tempo_core::keep_aside::keep_aside("settings", path, now_unix, &e.to_string());
+                    unreadable(&e.to_string());
                     Settings::not_a_new_install()
                 }
             },
@@ -9953,7 +10197,7 @@ impl Settings {
         if older != s.license_class {
             s.unknown.insert(
                 LICENSE_CLASS_EXACT_KEY.to_string(),
-                serde_json::to_value(s.license_class).expect("a licence class serializes"),
+                serde_json::to_value(s.license_class).expect("a license class serializes"),
             );
             s.license_class = older;
         }
@@ -10111,6 +10355,28 @@ impl Settings {
         rptr_offset_for_dial(self.dial_mhz)
     }
 
+    /// The shift, offset (Hz) and tone (Hz) in force on the dial: simplex with no tone while it is on
+    /// another band than the memory they came from (its tune failed, or is still to come). Off the ham
+    /// bands is a listen, not another band.
+    pub fn fm_repeater(&self) -> (String, i64, f32) {
+        let band = crate::bandplan::band_for_dial;
+        let elsewhere = self.rptr_memory_mhz > 0.0
+            && band(self.dial_mhz).is_some_and(|here| band(self.rptr_memory_mhz) != Some(here));
+        if elsewhere {
+            return ("simplex".into(), rptr_offset_for_dial(self.dial_mhz), 0.0);
+        }
+        (
+            self.rptr_shift.clone(),
+            self.rptr_offset_hz(),
+            self.ctcss_tone_hz,
+        )
+    }
+
+    /// Is a shift or a tone set, by a memory or by hand?
+    pub(crate) fn repeater_is_set(&self) -> bool {
+        rptr_shift_sign(&self.rptr_shift) != 0 || self.ctcss_tone_hz > 0.0
+    }
+
     /// The RF-power ceiling (0.0–1.0) for the CURRENT operating mode, or 1.0 (uncapped) when the
     /// operator has set no per-mode cap. RTTY shares the digital cap (both are high-duty data
     /// modes). The safety guarantee lives on top of this: `set_rf_power` clamps to it and a mode
@@ -10137,6 +10403,23 @@ impl Settings {
             &self.icom_lan_host,
             self.icom_native_cat,
         )
+    }
+
+    /// The antenna gain (dBi) a path prediction counts. Every prediction runs P.533 from this
+    /// station's grid and power to the far end, so each asks how well this station is HEARD: the
+    /// antenna's gain, once. A TX and an RX gain were once added up, which counted one antenna
+    /// entered in both boxes twice.
+    ///
+    /// The gain the operator typed; else the one kept from the old RX box, until the one box is
+    /// answered; else the usual gain Nexus filled in for the antenna type.
+    pub fn prediction_gain_dbi(&self) -> f64 {
+        if self.ant_tx_gain_dbi != 0.0 {
+            self.ant_tx_gain_dbi
+        } else if self.ant_rx_gain_dbi != 0.0 && !self.ant_gain_answered {
+            self.ant_rx_gain_dbi
+        } else {
+            self.ant_type_gain_dbi
+        }
     }
 
     /// Is an amplifier configured on the active radio? Then the radio's forward power is the
@@ -10220,6 +10503,18 @@ impl Settings {
     pub fn rtty_afsk_usb(&self) -> bool {
         !self.rtty_backend.eq_ignore_ascii_case("fsk")
             && self.rtty_afsk_sideband.trim().eq_ignore_ascii_case("usb")
+    }
+
+    /// Has the operator chosen the radio's own RTTY mode for sound-card RTTY
+    /// ([`rtty_afsk_sideband`](Self::rtty_afsk_sideband) = "rtty"), on a FlexRadio set up for
+    /// Nexus's own Flex client and keyed by CAT? Whether it is in use is
+    /// [`rtty_radio_mode`](Self::rtty_radio_mode).
+    pub fn rtty_radio_mode_chosen(&self) -> bool {
+        self.rtty_afsk_sideband.trim().eq_ignore_ascii_case("rtty")
+            && !self.rtty_backend.eq_ignore_ascii_case("fsk")
+            && self.flex_native_cat
+            && flex_client_reachable(self.rig_model, &self.rig_conn, &self.flex_radio_ip)
+            && self.ptt_method.eq_ignore_ascii_case("cat")
     }
 
     /// The saved RTTY low tone, if it is inside [`RTTY_LOW_TONE_HZ_MIN`]–[`RTTY_LOW_TONE_HZ_MAX`];
@@ -10441,7 +10736,8 @@ impl Settings {
             // shift. "Plain SSB" has no meaning there — only the AFSK (soundcard) path, which
             // is a DATA submode for the same reason FT8 is, can be switched.
             OperatingMode::Rtty => {
-                if self.rtty_backend.eq_ignore_ascii_case("fsk") {
+                // The radio's own RTTY mode on Nexus's tones is never "plain SSB" either.
+                if self.rtty_radio_mode() || self.rtty_backend.eq_ignore_ascii_case("fsk") {
                     "RTTY".to_string()
                 } else if self.rtty_afsk_usb() {
                     self.plain_ssb_if_configured("PKTUSB")
@@ -10755,6 +11051,69 @@ mod tests {
             assert_eq!(Settings::load(&path).write_all_txt, want, "{file}");
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A gain the operator typed is what a prediction counts, never with another on top. With none
+    /// typed in the one box it is the kept RX gain, until that box is answered; else the usual
+    /// gain of the chosen type.
+    #[test]
+    fn a_prediction_counts_one_gain_the_typed_one_first() {
+        let answered = |tx: f64, rx: f64, usual: f64, answered: bool| {
+            Settings {
+                ant_tx_gain_dbi: tx,
+                ant_rx_gain_dbi: rx,
+                ant_type_gain_dbi: usual,
+                ant_gain_answered: answered,
+                ..Settings::default()
+            }
+            .prediction_gain_dbi()
+        };
+        let gain = |tx, rx, usual| answered(tx, rx, usual, false);
+        assert_eq!(gain(6.0, 6.0, 0.0), 6.0);
+        assert_eq!(gain(6.0, 0.0, 2.15), 6.0);
+        assert_eq!(gain(0.0, 6.0, 0.0), 6.0, "only RX was ever filled in");
+        assert_eq!(gain(0.0, 6.0, 2.15), 6.0);
+        assert_eq!(gain(0.0, 0.0, 2.15), 2.15);
+        assert_eq!(answered(0.0, 6.0, 0.0, true), 0.0, "the box was cleared");
+        assert_eq!(answered(0.0, 6.0, 2.15, true), 2.15);
+        assert_eq!(
+            gain(-3.0, 0.0, 2.15),
+            -3.0,
+            "a lossy antenna is an answer too"
+        );
+    }
+
+    /// The setup wizard's antenna and power are for the predictions and the log: saving them makes
+    /// no station profile and moves nothing the radio transmits with.
+    #[test]
+    fn saving_the_antenna_and_power_makes_no_profile_and_moves_no_drive() {
+        let mut e = crate::engine::Engine::new("W9XYZ", "EN52", 0);
+        // One save first, so what any save settles is not laid at these fields' door.
+        e.apply_settings(e.settings().clone());
+        // The RF power the radio is told is the engine's own, in no setting.
+        e.set_rf_power(0.4);
+        let rf_power = e.rf_power();
+        assert!(rf_power.is_some());
+        let before = e.settings().clone();
+        let mut s = before.clone();
+        s.antenna_kind = "dipole".into();
+        s.ant_type_gain_dbi = 2.15;
+        s.station_power_w = Some(50.0);
+        e.apply_settings(s);
+        let mut after = e.settings().clone();
+        assert_eq!(after.antenna_kind, "dipole");
+        assert_eq!(after.ant_type_gain_dbi, 2.15);
+        assert_eq!(after.station_power_w, Some(50.0));
+        assert_eq!(e.rf_power(), rf_power);
+        assert!(after.station_profiles.is_empty());
+        // Everything else, Drive and the power caps with it, is as it was.
+        after.antenna_kind = before.antenna_kind.clone();
+        after.ant_type_gain_dbi = before.ant_type_gain_dbi;
+        after.station_power_w = before.station_power_w;
+        assert_eq!(
+            serde_json::to_value(&after).unwrap(),
+            serde_json::to_value(&before).unwrap()
+        );
     }
 
     /// ⭐ **An experience answer this build does not know reads as "not asked", and costs nothing
@@ -11194,6 +11553,7 @@ mod tests {
             sstv_hold_data_submode: true,
             aprs_data_fm: true,
             log_station_power_with_amp: Some(true),
+            keep_set_power: Some(true),
             pc_mic: Some(true),
             pc_mic_device: Some("Desk Mic".into()),
             pc_mic_gain_db: Some(6.0),
@@ -11237,6 +11597,18 @@ mod tests {
             tci_pan: Some(true),
             tci_spots: Some(true),
             flex_spots: Some(true),
+            cat_rts_keys_ptt: Some(true),
+            cat_serial_handshake: Some("hardware".into()),
+            cat_ptt_line_state: Some("low".into()),
+            split_mode: Some(SplitMode::Rig),
+            split_detect_enabled: Some(true),
+            scope_source: Some("sdrconnect".into()),
+            sdrconnect_host: Some("192.0.2.40".into()),
+            sdrconnect_port: Some(5455),
+            sdrconnect_follow: Some("scroll".into()),
+            monitor_enabled: Some(true),
+            monitor_device: Some("Headphones".into()),
+            monitor_level: Some(0.75),
         };
 
         let sent = serde_json::to_value(&patch).expect("patch serializes");
@@ -11666,12 +12038,30 @@ mod tests {
             // Never shown, never edited: says the per-radio station fields are the radio's own.
             "perRadioSeeded",
         ];
-        // The per-radio station fields are edited through the radio in use's own form (the flat
-        // mirror), as they were before they were per radio. The patch applies onto the stored
-        // profile, so an Edit of another radio leaves them as they are.
+        // The per-radio station fields that stand on other pages than Radio are edited through the
+        // radio in use's own form (the flat mirror), as they were before they were per radio. The
+        // patch applies onto the stored profile, so an Edit of another radio leaves them as they are.
+        const THROUGH_THE_RADIO_IN_USE: [&str; 16] = [
+            "catRtsState",
+            "catDtrState",
+            "cwKeyer",
+            "winkeyerPort",
+            "cwKeyPort",
+            "cwKeyLine",
+            "rttyBackend",
+            "rttyFskPort",
+            "rttyFskLine",
+            "voiceMicDevice",
+            "maxPowerPhone",
+            "maxPowerCw",
+            "maxPowerDigital",
+            "maxPowerAm",
+            "tunePowerPct",
+            "sstvTxPowerPct",
+        ];
         let not_editable: Vec<&str> = NOT_EDITABLE
             .iter()
-            .chain(PER_RADIO_STATION_FIELDS.iter())
+            .chain(THROUGH_THE_RADIO_IN_USE.iter())
             .copied()
             .collect();
         let profile = serde_json::to_value(RadioProfile::default()).expect("profile serializes");
@@ -11696,6 +12086,7 @@ mod tests {
             sstv_hold_data_submode: false,
             aprs_data_fm: false,
             log_station_power_with_amp: None,
+            keep_set_power: None,
             pc_mic: None,
             pc_mic_device: None,
             pc_mic_gain_db: None,
@@ -11731,6 +12122,18 @@ mod tests {
             tci_pan: None,
             tci_spots: None,
             flex_spots: None,
+            cat_rts_keys_ptt: None,
+            cat_serial_handshake: None,
+            cat_ptt_line_state: None,
+            split_mode: None,
+            split_detect_enabled: None,
+            scope_source: None,
+            sdrconnect_host: None,
+            sdrconnect_port: None,
+            sdrconnect_follow: None,
+            monitor_enabled: None,
+            monitor_device: None,
+            monitor_level: None,
         })
         .expect("patch serializes");
         let patch_keys: Vec<&str> = patch
@@ -11868,6 +12271,7 @@ mod tests {
             sstv_hold_data_submode: false,
             aprs_data_fm: false,
             log_station_power_with_amp: None,
+            keep_set_power: None,
             pc_mic: None,
             pc_mic_device: None,
             pc_mic_gain_db: None,
@@ -11906,6 +12310,18 @@ mod tests {
             tci_pan: None,
             tci_spots: None,
             flex_spots: None,
+            cat_rts_keys_ptt: None,
+            cat_serial_handshake: None,
+            cat_ptt_line_state: None,
+            split_mode: None,
+            split_detect_enabled: None,
+            scope_source: None,
+            sdrconnect_host: None,
+            sdrconnect_port: None,
+            sdrconnect_follow: None,
+            monitor_enabled: None,
+            monitor_device: None,
+            monitor_level: None,
         })
         .expect("patch serializes");
         let rust_keys: Vec<&str> = rust
@@ -12228,6 +12644,7 @@ mod tests {
             sstv_hold_data_submode: p.sstv_hold_data_submode,
             aprs_data_fm: p.aprs_data_fm,
             log_station_power_with_amp: Some(p.log_station_power_with_amp),
+            keep_set_power: Some(p.keep_set_power),
             pc_mic: Some(p.pc_mic),
             pc_mic_device: Some(p.pc_mic_device.clone()),
             pc_mic_gain_db: Some(p.pc_mic_gain_db),
@@ -12263,6 +12680,18 @@ mod tests {
             tci_pan: Some(p.tci_pan),
             tci_spots: Some(p.tci_spots),
             flex_spots: Some(p.flex_spots),
+            cat_rts_keys_ptt: Some(p.cat_rts_keys_ptt),
+            cat_serial_handshake: Some(p.cat_serial_handshake.clone()),
+            cat_ptt_line_state: Some(p.cat_ptt_line_state.clone()),
+            split_mode: Some(p.split_mode),
+            split_detect_enabled: Some(p.split_detect_enabled),
+            scope_source: Some(p.scope_source.clone()),
+            sdrconnect_host: Some(p.sdrconnect_host.clone()),
+            sdrconnect_port: Some(p.sdrconnect_port),
+            sdrconnect_follow: Some(p.sdrconnect_follow.clone()),
+            monitor_enabled: Some(p.monitor_enabled),
+            monitor_device: Some(p.monitor_device.clone()),
+            monitor_level: Some(p.monitor_level),
         }
     }
 
@@ -15379,6 +15808,7 @@ mod tests {
         let s = Settings::default();
         assert_eq!(s.sound_volume_pct, 100, "ships at the level it always had");
         assert!(s.sound_tones.is_empty(), "no tone chosen");
+        assert!(s.sound_files.is_empty(), "no file chosen");
         assert!(
             s.alert_my_call_sound
                 && s.alert_new_sound
@@ -15390,6 +15820,7 @@ mod tests {
         for wire in [
             "\"soundVolumePct\":100",
             "\"soundTones\":{}",
+            "\"soundFiles\":{}",
             "\"alertMyCallSound\":true",
             "\"alertNewSound\":true",
             "\"alertCqSound\":true",
@@ -15406,6 +15837,7 @@ mod tests {
         let old = Settings::load(&path);
         assert_eq!(old.sound_volume_pct, 100, "an old file changed the volume");
         assert!(old.sound_tones.is_empty(), "an old file chose a tone");
+        assert!(old.sound_files.is_empty(), "an old file chose a file");
         assert!(
             old.alert_my_call_sound
                 && old.alert_new_sound
@@ -15422,6 +15854,9 @@ mod tests {
         chosen.sound_volume_pct = 40;
         chosen.sound_tones.insert("myCall".into(), "high".into());
         chosen.sound_tones.insert("cq".into(), "kazoo".into());
+        chosen
+            .sound_files
+            .insert("cq".into(), "C:\\Sounds\\cq.wav".into());
         chosen.alert_my_call_sound = false;
         chosen.alert_new_sound = false;
         chosen.alert_cq_sound = false;
@@ -15432,6 +15867,10 @@ mod tests {
         assert_eq!(
             back.sound_tones, chosen.sound_tones,
             "the tones did not survive"
+        );
+        assert_eq!(
+            back.sound_files, chosen.sound_files,
+            "the files did not survive"
         );
         assert!(
             !back.alert_my_call_sound
@@ -15460,6 +15899,7 @@ mod tests {
         for key in [
             "soundVolumePct",
             "soundTones",
+            "soundFiles",
             "alertMyCallSound",
             "alertNewSound",
             "alertCqSound",
@@ -17443,6 +17883,55 @@ mod tests {
         assert!(!declares("popupMinSecss") && !declares("popupMin"));
     }
 
+    #[test]
+    fn the_b4_cutoff_is_all_time_this_year_or_a_day_and_survives_a_restart() {
+        // 2027-01-01 00:00:00 UTC, and the second before it.
+        const NEW_YEAR: u64 = 1_798_761_600;
+        let cutoff = |v: &str, now: u64| {
+            Settings {
+                b4_since: v.into(),
+                ..Settings::default()
+            }
+            .b4_cutoff(now)
+        };
+        assert_eq!(Settings::default().b4_cutoff(NEW_YEAR), 0, "the default");
+        assert_eq!(cutoff("year", NEW_YEAR), NEW_YEAR);
+        assert_eq!(cutoff("year", NEW_YEAR - 1), NEW_YEAR - 365 * 86_400);
+        assert_eq!(cutoff("2026-12-31", NEW_YEAR), NEW_YEAR - 86_400);
+        for damaged in [
+            "Year",
+            "2026-02-30",
+            "2026-13-01",
+            "2026-1-1",
+            "31-12-2026",
+            "x",
+        ] {
+            assert_eq!(cutoff(damaged, NEW_YEAR), 0, "{damaged}");
+        }
+
+        let dir = std::env::temp_dir().join(format!("nexus-b4-since-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        let s = Settings {
+            mycall: "KD9TAW".into(),
+            b4_since: "2026-12-31".into(),
+            ..Settings::default()
+        };
+        s.save(&path).unwrap();
+        assert_eq!(Settings::load(&path).b4_since, "2026-12-31");
+        // A value of the wrong kind costs this setting and nothing around it.
+        let file = std::fs::read_to_string(&path).unwrap();
+        for junk in ["7", "null", "[]"] {
+            let bad = file.replace("\"2026-12-31\"", junk);
+            assert_ne!(bad, file);
+            std::fs::write(&path, bad).unwrap();
+            let s = Settings::load(&path);
+            assert_eq!((s.b4_cutoff(NEW_YEAR), s.mycall.as_str()), (0, "KD9TAW"));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// #445's pop-up corner — ships bottom right (the corner as it always was), its exact wire key
     /// and values, an upgrader's file loading bottom right through the real load path, each corner
     /// surviving a save and a load, and a value this build does not know (a later build's corner,
@@ -17790,6 +18279,19 @@ mod tests {
             back.split_detect_enabled,
             "a stored value survives a save and a load"
         );
+    }
+
+    /// "Zero the lower digits": the Settings switch writes `zeroLowerDigits`, the exact key this field
+    /// serialises as. A new install and a file from before the switch have it off.
+    #[test]
+    fn zero_lower_digits_is_off_by_default_and_round_trips_on_its_wire_key() {
+        assert!(!Settings::default().zero_lower_digits);
+        let old: Settings = serde_json::from_str(r#"{"mycall":"W9XYZ"}"#).unwrap();
+        assert!(!old.zero_lower_digits);
+        let on: Settings = serde_json::from_str(r#"{"zeroLowerDigits":true}"#).unwrap();
+        assert!(on.zero_lower_digits);
+        let json = serde_json::to_string(&on).unwrap();
+        assert!(json.contains("\"zeroLowerDigits\":true"));
     }
 
     /// ⛔ Other computers' WSJT-X requests stay refused until the operator says otherwise: off on a
@@ -19146,7 +19648,7 @@ mod tests {
         assert!(
             said.starts_with(
                 "settings: values from a newer Nexus were reset to defaults: licenseClass=\"xyz\" \
-                 (the licence class is now Open"
+                 (the license class is now Open"
             ),
             "{said}"
         );
@@ -21584,7 +22086,7 @@ mod tests {
             format!(
                 "TCP port 4533 is IC-9700's Network Address ({addr}), and FTDX10's rigctld TCP \
                  Port is 4533 too: IC-9700 and FTDX10 could each read and command the other's \
-                 radio. Give FTDX10 a different rigctld TCP Port (Settings ▸ Radio ▸ Advanced)."
+                 radio. Give FTDX10 a different rigctld TCP Port (Settings ▸ Other programs)."
             )
         };
         assert_eq!(
@@ -21600,7 +22102,7 @@ mod tests {
                         "TCP port 4532 is IC-9700's Network Address (127.0.0.1:4532), and \
                          Share this radio with other programs is on 4532 too: IC-9700 would \
                          read and command Nexus itself instead of its own radio. Change the \
-                         Share this radio port (Settings ▸ Radio ▸ Transmit limits & sharing)."
+                         Share this radio port (Settings ▸ Other programs ▸ Programs that use this radio (rigctld))."
                             .into()
                     )
                 ),
@@ -21733,13 +22235,13 @@ mod tests {
             format!(
                 "TCP port 4533 is IC-9700's Network Address ({addr}), and FTDX10's rigctld TCP \
                  Port is 4533 too: IC-9700 and FTDX10 could each read and command the other's \
-                 radio. Give FTDX10 a different rigctld TCP Port (Settings ▸ Radio ▸ Advanced)."
+                 radio. Give FTDX10 a different rigctld TCP Port (Settings ▸ Other programs)."
             )
         };
         let broker = "TCP port 4532 is IC-9700's Network Address (127.0.0.1:4532), and Share this \
                       radio with other programs is on 4532 too: IC-9700 would read and command \
                       Nexus itself instead of its own radio. Change the Share this radio port \
-                      (Settings ▸ Radio ▸ Transmit limits & sharing)."
+                      (Settings ▸ Other programs ▸ Programs that use this radio (rigctld))."
             .to_string();
         assert_eq!(
             said,

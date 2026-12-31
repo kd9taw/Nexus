@@ -15,6 +15,7 @@
 //    and what to do — again without HTTP in the headline.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { findPageRow } from './settingsPages.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import { pushToast } from '../toast'
 import type { FeaturesApi } from '../useFeatures'
@@ -125,7 +126,7 @@ beforeEach(() => {
 })
 afterEach(cleanup)
 
-const openRadio = async () => fireEvent.click(await screen.findByRole('tab', { name: 'Satellites' }))
+const openRadio = async () => fireEvent.click(await findPageRow('Satellites'))
 
 describe('the Last refresh line', () => {
   it('speaks operator for the pre-launch 404 mirror, raw error demoted to the tooltip', async () => {

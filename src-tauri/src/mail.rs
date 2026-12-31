@@ -11,6 +11,8 @@ use std::sync::{Arc, Mutex};
 use tempo_app::dto::{
     winlink_attachment_list, WinlinkFolder, WinlinkMessage, WinlinkRow, WinlinkSession,
 };
+use tempo_core::winlink::contacts::{self, Book, Contact, ContactError, Group};
+use tempo_core::winlink::drafts::{self, DraftText, MailFile};
 use tempo_core::winlink::folders::{self, Folder, FolderError};
 
 use crate::{
@@ -475,20 +477,100 @@ fn winlink_compose_at(
     Ok(wl_text(&msg.mid))
 }
 
+// ── The message being written ───────────────────────────────────────────────────────────────
+//
+// One, in the mailbox folder (`tempo_core::winlink::drafts`), so it outlives the Mail screen and the
+// app. The screen saves it while the operator types and removes it once it is queued or discarded.
+// Queueing itself does not touch it: a message that could not be queued is still the draft.
+
+/// The message being written, if there is one, and the names of files set aside as damaged.
+#[tauri::command(async)]
+pub(crate) fn winlink_draft() -> Result<drafts::Loaded, String> {
+    drafts::open(&winlink_dir())
+        .load()
+        .map_err(|e| format!("could not read the draft: {e}"))
+}
+
+/// Keeps the message being written. `files` only when they changed; without them they stay as kept.
+#[tauri::command(async)]
+pub(crate) fn winlink_draft_save(
+    draft: DraftText,
+    files: Option<Vec<MailFile>>,
+) -> Result<(), String> {
+    drafts::open(&winlink_dir())
+        .keep(&draft, files.as_deref())
+        .map_err(|e| e.to_string())
+}
+
+/// Removes the message being written: it was queued, or the operator discarded it.
+#[tauri::command(async)]
+pub(crate) fn winlink_draft_remove() -> Result<(), String> {
+    drafts::open(&winlink_dir())
+        .remove()
+        .map_err(|e| e.to_string())
+}
+
+// ── The address book ────────────────────────────────────────────────────────────────────────
+//
+// `tempo_core::winlink::contacts`, in the mailbox folder. Every change answers with the book as it now
+// stands. A refusal comes back as one of `contacts::CONTACT_ERROR_TOKENS`, a token the screen turns
+// into a sentence.
+
+fn winlink_book() -> contacts::Contacts {
+    contacts::open(&winlink_dir())
+}
+
+fn winlink_contact_error(e: ContactError) -> String {
+    match e {
+        ContactError::Refused(token) => token.to_string(),
+        ContactError::Io(e) => format!("the address book could not be changed: {e}"),
+    }
+}
+
+/// The address book, and the name a damaged one was set aside under.
+#[tauri::command(async)]
+pub(crate) fn winlink_contacts() -> Result<Book, String> {
+    winlink_book().load().map_err(|e| e.to_string())
+}
+
+/// Adds a contact, or changes the one named `was`.
+#[tauri::command(async)]
+pub(crate) fn winlink_contact_save(was: Option<String>, contact: Contact) -> Result<Book, String> {
+    winlink_book()
+        .save_contact(was.as_deref(), &contact)
+        .map_err(winlink_contact_error)
+}
+
+/// Deletes a contact and takes it out of its groups.
+#[tauri::command(async)]
+pub(crate) fn winlink_contact_remove(name: String) -> Result<Book, String> {
+    winlink_book()
+        .remove_contact(&name)
+        .map_err(winlink_contact_error)
+}
+
+/// Adds a group, or changes the one named `was`.
+#[tauri::command(async)]
+pub(crate) fn winlink_group_save(was: Option<String>, group: Group) -> Result<Book, String> {
+    winlink_book()
+        .save_group(was.as_deref(), &group)
+        .map_err(winlink_contact_error)
+}
+
+/// Deletes a group. Its people stay in the book.
+#[tauri::command(async)]
+pub(crate) fn winlink_group_remove(name: String) -> Result<Book, String> {
+    winlink_book()
+        .remove_group(&name)
+        .map_err(winlink_contact_error)
+}
+
 // ── Attachments ─────────────────────────────────────────────────────────────────────────────
 //
 // Out: the screen reads each picked file and sends its bytes with the draft, and they go into the
 // message blob itself, so taking a queued message back removes them with it. In: a received
 // attachment is only ever the bytes that arrived in its message, read from the mailbox here and
 // written where the operator picked. Nothing here opens, runs or fetches anything.
-
-/// One attachment crossing the command boundary: its name and its bytes as standard base64.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct MailFile {
-    pub name: String,
-    pub data: String,
-}
 
 /// The files from the screen as the message's attachments.
 fn winlink_attachments_from(

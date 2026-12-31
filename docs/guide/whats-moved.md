@@ -40,7 +40,7 @@ Which section is in which area:
 | **Hunt** | Needed, Spots, DXped, Satellites |
 | **Log** | Logbook, Awards, Stats |
 | **Events** | Contest, POTA/SOTA |
-| **Station** | Memories, Repeaters |
+| **Station** | Memories, Repeaters, Report card |
 | **Networks** | Mail, hidden for now (see the [Mail guide](mail.md)) |
 | **Settings** | Settings |
 
@@ -65,7 +65,7 @@ bar, after Hunt.
 
 | What | Where it was | Where it is now |
 |---|---|---|
-| Recalling a favourite memory by key | Ctrl+1 to Ctrl+9 | Ctrl+Shift+1 to Ctrl+Shift+9. Ctrl+1 to Ctrl+6 now send FT's Tx rows. |
+| Recalling a favorite memory by key | Ctrl+1 to Ctrl+9 | Ctrl+Shift+1 to Ctrl+Shift+9. Ctrl+1 to Ctrl+6 now send FT's Tx rows. |
 | The FT8, FT4 and FT2 mode buttons | The top bar, on every screen | The radio line at the top of the FT screen. The other modes are in **More modes** beside them. |
 | The Tx cycle (even, odd or auto) | The top bar | The period button in the transmit strip |
 | Tx1 to Tx6 and the DX call and grid boxes | The Tx messages pane, in the Classic layout only | The dock at the foot of the FT screen, on every board |
@@ -87,20 +87,31 @@ Ctrl+Shift+1 before you next operate.
 | What | Where it was | Where it is now |
 |---|---|---|
 | The tabs of Settings | Across the top, on two lines | One list down the left side, in four groups |
-| The settings of the digital modes | One tab, named Digital | Six tabs: FT8 / FT4, Weak-signal, Keyboard modes, JS8, SSTV and APRS |
+| The settings of the digital modes | One tab, named Digital | Six tabs: FT8 and FT4, RTTY and PSK, JS8, SSTV, APRS and Weak signal |
+| Your callsign, grid and license | Station | **You** |
+| The receive audio on this computer, and the computer's microphone | Radio | The foot of **Radio**, under **This computer** |
+| Tx Watchdog, Tune power, station power, the power caps, the amplifier, and who may key the radio | FT8 / FT4 and Radio | **Power and safety** |
+| The rotator | Radio | **Antenna and rotator** |
+| LoTW, eQSL, QRZ, ClubLog and the other services; the callbook | Services; Logbook | **Uploads and lookups** |
+| WSJT-X UDP, N3FJP, N1MM+, DXKeeper, Ham Radio Deluxe, and sharing the radio with other programs | Services and Radio | **Other programs** |
+| PSK Reporter, the DX cluster, the prediction engine, the Open Spotting Network | Services and App | **Spots and alerts** |
+| The palettes of the waterfalls, and the Logbook globe | Appearance | **Maps and waterfall** |
+| The theme, the colors, the text size | Appearance | **Look** |
+| Features, updates, Backup & reset, the logs for fault finding | App and Services | **Nexus itself** |
 | Dashboard | Beside the screen only on a window 1600 px wide or more | Beside the operating screen at every window size; a narrow column on a small window |
 
 The Settings tabs, in their groups:
 
 | Group | Tabs |
 |---|---|
-| **Station** | Station, Remote, Radio, Satellites |
-| **Modes** | Phone, CW, FT8 / FT4, Weak-signal, Keyboard modes, JS8, SSTV, APRS |
-| **Logging** | Spots & Alerts, Logbook, Services, Contesting |
-| **Nexus** | Appearance, App |
+| **My station** | You, Radio, Power and safety, Antenna and rotator |
+| **Modes** | FT8 and FT4, Phone, CW, RTTY and PSK, JS8, SSTV, APRS, Weak signal, Satellites, Contests |
+| **Log and network** | Logbook, Uploads and lookups, Spots and alerts, Other programs, Remote |
+| **Nexus** | Look, Maps and waterfall, Nexus itself |
 
-No setting changed section in that split, so a link into the
-[Settings reference](settings-reference.md) still lands on its setting. The gear in the row
+No setting was removed, and none changed its value. The search box in Settings
+(**Find a setting…**, Ctrl+K) finds a setting by its old tab's name as well as by its own.
+Each one is in the [Settings reference](settings-reference.md). The gear in the row
 under the top bar opens Settings at the settings of the screen you are on.
 
 ### Other screens
@@ -147,7 +158,7 @@ default at the first start. The welcome screen says so under **Changed on this c
    **Simple**.
 2. Look at the screen. Simple shows less, at full size; what it leaves out is one press away.
 
-The same choice is in [Settings ▸ Appearance ▸ Workspace](settings-reference.md#workspace).
+The same choice is in [Settings ▸ Look ▸ Workspace](settings-reference.md#workspace).
 Each layout keeps its own boards and UI scale.
 
 ## Honest limits
@@ -160,7 +171,7 @@ Each layout keeps its own boards and UI scale.
   revised. Where a chapter and this page disagree about where a control is, this page and the
   app's own welcome table are right.
 - **Mail is the Networks area's only screen so far**, and it is hidden for now (see the
-  [Mail guide](mail.md)), so Networks is greyed in the bar.
+  [Mail guide](mail.md)), so Networks is grayed in the bar.
 
 ## Related guides
 

@@ -9,12 +9,12 @@ If you are on 1.9.0, update. If you are on 1.8.1 or earlier, go straight to this
 
 ---
 
-## RTTY: the licence check could be wrong by nearly 2 kHz
+## RTTY: the license check could be wrong by nearly 2 kHz
 
 1.9.0 fixed a real problem — RTTY used to transmit on a fixed tone no matter where you had
 netted, so you answered on a frequency nobody was listening on. That fix was right.
 
-What went with it: the licence check still worked from the old fixed tone. So when you click the
+What went with it: the license check still worked from the old fixed tone. So when you click the
 waterfall to net onto a station, your signal moves and the check did not move with it. At the
 extremes it was out by about 1.9 kHz.
 
@@ -36,7 +36,7 @@ It applies once now, and receive and transmit agree.
 
 ## Working split, in both directions
 
-The licence check judged your **receive** dial. Under split that is not the frequency you are
+The license check judged your **receive** dial. Under split that is not the frequency you are
 transmitting on, and getting that wrong went both ways.
 
 **It locked you out of a legal contact.** Receiving a DX station in a segment you may not

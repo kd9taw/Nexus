@@ -33,6 +33,42 @@ export interface OpeningToastSpec {
   beepHz: number | null
 }
 
+/** What a band listed as open is, against its usual, in words; null for an opening. */
+export function standingWords(o: Pick<OpeningView, 'standing'>): string | null {
+  switch (o.standing) {
+    case 'unknown':
+      return t('prop.opening.standing.unknown')
+    case 'usual':
+      return t('prop.opening.standing.usual')
+    case 'above':
+      return t('prop.opening.standing.above')
+    case 'quiet':
+      return t('prop.opening.standing.quiet')
+    default:
+      return null
+  }
+}
+
+/** The new openings this window has not announced yet, marked as announced from now on. The station
+ *  tells every window about an opening for ten minutes, so each window keeps its own memory
+ *  (`alerted`: `band|start` → when) and none can take the news from another. An older station gives no
+ *  start and tells one reader once: there the band and mode, held off for `cooldownMs`, stand in. */
+export function openingsToAnnounce(
+  openings: readonly OpeningView[],
+  alerted: Map<string, number>,
+  nowMs: number,
+  cooldownMs: number,
+): OpeningView[] {
+  return openings.filter((o) => {
+    if (!o.isNew) return false
+    const key = `${o.band}|${o.openedUtc ?? o.mode}`
+    const last = alerted.get(key)
+    if (last !== undefined && (o.openedUtc != null || nowMs - last < cooldownMs)) return false
+    alerted.set(key, nowMs)
+    return true
+  })
+}
+
 /** Build the toast spec for a newly-opened band (o.isNew edge). Pure. `units` is
  * Settings ▸ Units, resolved: the distance the toast names is stated in it. */
 export function openingToastSpec(o: OpeningView, units: Units): OpeningToastSpec {

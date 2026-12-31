@@ -280,8 +280,9 @@ const OTHER_FEED_FRESH_SECS: i64 = 120;
 /// another node — AND a spot from any feed inside [`OTHER_FEED_FRESH_SECS`].
 ///
 /// **"Logged in" alone is not enough, and the common way to go offline is why.** Every feed only
-/// reads — it never writes to RBN, and writes to a node only to post a spot — and a socket that
-/// only reads, with no keepalive, can go on looking connected long after its path has gone. So a
+/// reads — it never writes to RBN, and to a node, after the login, only its one question for recent
+/// spots and the spots the operator posts — and a socket that only reads, with no keepalive, can go
+/// on looking connected long after its path has gone. So a
 /// laptop whose Wi-Fi drops would still show RBN "up" while each node it tried failed, and those
 /// nodes would be skipped for a day. Spots arriving is what shows the path works. A quiet spell
 /// can only delay a skip, never cause one.
@@ -316,9 +317,9 @@ fn now_secs() -> u64 {
 // gone mute but never that a login would hold — it must not fabricate a working session the pool
 // would read as `last_ok`. A node that still greets is therefore left exactly as it was.
 
-/// How long between re-check probes — ONE idle node per tick. Deliberately slow: with ~6 idle
-/// built-in nodes (two of the eight are the live pick) each node is re-checked about every
-/// 90 minutes, far inside both the 24 h skip window and the 7-day recent-OK window the pool ranks
+/// How long between re-check probes — ONE idle node per tick. Deliberately slow: with ~7 idle
+/// built-in nodes (two of the nine are the live pick) each node is re-checked about every
+/// 105 minutes, far inside both the 24 h skip window and the 7-day recent-OK window the pool ranks
 /// on, and a node that goes mute is confirmed down (three failing probes) and skipped within a few
 /// hours. A healthy probe is one sub-second connection; a mute one costs a single greeting timeout.
 /// Lighter than the live feeds' own reconnects (up to one every 600 s for a node that never

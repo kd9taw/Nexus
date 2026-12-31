@@ -3,13 +3,13 @@
 Stats is your logbook sliced — "QSOs by band, mode, year, hour, entity, and
 confirmations." It is descriptive and nothing else: it counts the records you
 already have, in bars you can check against the log itself. It makes no award
-judgement (that's [Awards](awards-journey.md)), sets no goal (that's Journey),
+judgment (that's [Awards](awards-journey.md)), sets no goal (that's Journey),
 and has no controls at all — no filter, no date range, no export. Every figure
 on the page counts your **whole** logbook unless this page says otherwise.
 
 Stats is on out of the box: a fresh install has it whether you finish the
 first-run wizard or skip it — the wizard turns everything on.
-[Settings ▸ App ▸ Features](settings-reference.md#features) turns it on
+[Settings ▸ Nexus itself ▸ Features](settings-reference.md#features) turns it on
 or off any time. If Stats is off when you log your first QSO, Nexus offers it
 once as a nudge — it never switches itself on.
 
@@ -53,7 +53,7 @@ continent, so that comes from the zone.
 **The Timeline (UTC)** is the chart under the headline row: contacts per mode over the
 **Past day** (by hour), the **Past 30 days** (by day) or the **Past year** (by month),
 each window ending with the current UTC hour, day or month. Each mode is a line with its
-own colour, dash and marker, and its total for the window is beside its name under the
+own color, dash and marker, and its total for the window is beside its name under the
 chart. Point at the chart, or focus it and use the arrow keys, to read one point's counts.
 
 **How to read a bar.** In most cards the longest bar is the most-worked item in
@@ -63,7 +63,7 @@ count and **DX vs domestic** against the QSOs that could be placed, so in those
 two the bar length is a real share.
 
 **By band, By mode, By year.** Band and mode are the label text **as logged** —
-nothing is normalised, **not even the letter case**. An imported log that
+nothing is normalized, **not even the letter case**. An imported log that
 writes `USB` and `LSB` gets a bar each rather than folding into `SSB`, and
 `20M` and `20m` are two separate bars for the same band. Both cards are
 ordered by count, most-worked first, so By band reads as a ranking and not as
@@ -99,7 +99,7 @@ instead. That gate is the point: without it an Australian
 Washington and South Carolina. Casing is folded, so an external logger's `ct`
 lands in the `CT` bucket.
 
-**Activity by hour (UTC)** is a 24-bar histogram, labelled every six hours,
+**Activity by hour (UTC)** is a 24-bar histogram, labeled every six hours,
 each bar as tall as that hour is busy relative to your busiest. Hover a bar for
 the exact figure ("`14:00 UTC — 37 QSOs`"). QSOs stamped at exactly 00:00:00
 UTC are **not** in it — that is what a QRZ or LoTW import writes when it carries
@@ -192,7 +192,7 @@ cards.
 
 1. **DX vs domestic** splits on your own entity. If it reads as all DX, check
    that your station callsign is set in
-   [Settings ▸ Station](settings-reference.md#station) — with no resolvable home
+   [Settings ▸ You](settings-reference.md#you) — with no resolvable home
    entity there is nothing to be domestic against.
 2. **By continent** shows where the QSOs went and how many entities they span;
    a continent with many QSOs and few entities is a well-worn path, not
@@ -226,7 +226,7 @@ cards.
   There is no way to read the QRZ figure off this page; the gap between the
   headline and the Award-grade bar is the closest you get, and it also
   contains eQSL.
-- **Band and mode are not normalised, and case is the usual reason a total looks wrong.**
+- **Band and mode are not normalized, and case is the usual reason a total looks wrong.**
   `20m` and `20M` are two rows for one band. This is a
   limitation of the page, not of your log — the records are fine, the card
   groups on the exact string.

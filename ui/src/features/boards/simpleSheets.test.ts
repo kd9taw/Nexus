@@ -221,9 +221,11 @@ describe('THE CONTROL-FLOOR TOKEN: 36 px for a transmit control in Simple, and n
 describe('FT’S STRIP AND DOCK SHEETS: no rule Full reads was edited, and every added rule is under a Simple form', () => {
   const MARK = "/* ── THE SIMPLE LAYOUT'S FORMS"
   // The sheets as they stood before the Simple forms were added (sha-256 of the whole file then: main at 6615956cf,
-  // the tree the Simple layout was merged onto).
+  // the tree the Simple layout was merged onto). ftStrip.css's was taken again when both layouts' strips gave the whole
+  // callsign its room (#750), a change to Full's own rules, when the note cell's words were given a second row, when the
+  // note cell took the line that says no power goes out, and when it took the one that says FT2 on Deep runs late.
   const BEFORE: Record<string, string> = {
-    'ftStrip.css': 'a0051d5fe3057cc11646542b509bcb069c83d94ffda121d453225d31eea0780c',
+    'ftStrip.css': '4cb12512a926a132dd022e84eb1e0ffe7908379ee2fb7ea731294494fd050b8f',
     'ftDock.css': 'ef040897125fc79a14f827e39a12df31c32fe04b40d56c2c15d8c443ae098bd9',
   }
   /** What a rule added for Simple may be keyed on: a Simple form's attribute, or a class only a Simple form draws. */

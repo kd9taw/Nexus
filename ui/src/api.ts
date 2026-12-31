@@ -6,7 +6,7 @@
 
 import type { RemoteStationAction, RemoteStationStatus } from './remote-native/types'
 import { pollSingleFlight } from './singleFlight'
-import { setSoundsOnAir, setSoundsOutputRefused } from './alerts'
+import { setHoldsAsk, setSoundsOnAir, setSoundsOutputRefused, type SoundClip } from './alerts'
 import { isOnAir } from './types'
 import { t } from './i18n'
 import { isStreamInput } from './remote-native/stream-input'
@@ -62,6 +62,7 @@ import type {
   Js8InboxState,
   Js8Switch,
   LoggedQso,
+  LotwNoCallAnswer,
   LotwSyncResult,
   UploadReport,
   ModeRequest,
@@ -110,6 +111,7 @@ import type {
 import type { WatchFilter } from './watchlist'
 import { driveFormMoving } from './settings/driveEdit'
 import { finishLogStats, type LogStatCounts } from './features/logStats'
+import { noteRotor } from './features/rotorSeen'
 
 type InvokeFn = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>
 
@@ -358,7 +360,7 @@ export async function pathGradingStatus(): Promise<import('./types').PathGrading
   return invoke<import('./types').PathGradingStatus>('path_grading_status')
 }
 
-/** The ten DX regions' path over the day from the operator's grid (the region strips). The model
+/** The DX regions' path over the day from the operator's grid (the region strips). The model
  * part is kept six hours at the shack; each hour's Kp is current at every ask. */
 export async function getPathRegions(): Promise<import('./types').PathRegions> {
   return invoke<import('./types').PathRegions>('get_path_regions')
@@ -457,6 +459,8 @@ export async function startSatTrack(
   return invoke<import('./types').SatTrackStatus | null>('start_sat_track', { name, aosUnix })
 }
 
+/** End the track, or the Moon follow, and stop the rotator. Rejects when the rotator did not take the
+ *  STOP: the track has ended, but the antenna may still be turning. */
 export async function stopSatTrack(): Promise<void> {
   return invoke('stop_sat_track')
 }
@@ -507,9 +511,12 @@ export async function setSatTransponder(
 
 /** The main window entered the Satellites screen (#725): a bird held there is worked by hand, so
  * the station commands its sideband plain (USB, not DATA-USB) until an operating section is
- * entered. Moves no dial and keys nothing. */
-export async function satScreenShown(): Promise<void> {
-  return invoke('sat_screen_shown')
+ * entered. Moves no dial and keys nothing.
+ *
+ * `kept`, at launch only: the `RadioStatus.heldLogMode` this window last read before the app was closed. A restart
+ * releases a satellite, and the log forms stay on its mode as after any release. */
+export async function satScreenShown(kept?: string | null): Promise<void> {
+  return invoke('sat_screen_shown', { kept: kept ?? null })
 }
 
 /** The transponder the ENGINE holds right now (bird + the raw index into the
@@ -652,6 +659,11 @@ export async function fetchCty(): Promise<CtyStatus> {
 export interface FdRulesStatus {
   /** Newest rules year in the ACTIVE table. */
   rulesYear: number
+  /** Oldest rules year in the ACTIVE table: one file may hold sets of two years. An older station
+   *  leaves it and `nextRulesYear` out, and `rulesYear` then stands for both. */
+  oldestRulesYear?: number
+  /** The rules year of the contest running now, else the next to start. */
+  nextRulesYear?: number
   activeGenerated: string
   installedGenerated: string
   /** Unix seconds of the last check that reached the server, whatever it found (0: none):
@@ -1777,6 +1789,12 @@ export async function closePanelWindow(panel: string): Promise<void> {
   await invoke('close_panel_window', { panel })
 }
 
+/** Say whether this window holds something typed that is not saved: the shell then has it ask before it
+ *  closes (`features/askBeforeClose.ts`). */
+export async function windowUnsaved(unsaved: boolean): Promise<void> {
+  await invoke('window_unsaved', { unsaved })
+}
+
 /** Snap the current band-map pop-out window to the left/right screen edge as a full-height
  *  vertical strip (or 'none' to un-dock). The dock + geometry persist across launches. */
 export async function dockBandmapWindow(side: 'left' | 'right' | 'none'): Promise<void> {
@@ -2815,16 +2833,17 @@ export async function resetLotwCursor(): Promise<void> {
   await invoke<void>('reset_lotw_cursor')
 }
 
-/** Sign + upload QSOs to LoTW via the operator's installed TQSL. `indices` =
- *  specific log rows, or omit for the default unsent-unconfirmed batch. */
-export async function uploadLotwReport(indices?: number[]): Promise<UploadReport> {
-  return invoke<UploadReport>('upload_lotw_report', { indices: indices ?? null })
+/** Sign + upload the unsent, unconfirmed QSOs to LoTW via the operator's installed TQSL.
+ *  `noCall`: the operator's answer about those that record no station call (features/lotwNoCall);
+ *  without one, a batch that holds any sends nothing and answers the question. */
+export async function uploadLotwReport(noCall?: LotwNoCallAnswer): Promise<UploadReport> {
+  return invoke<UploadReport>('upload_lotw_report', { indices: null, noCall })
 }
 
 /** `uploadLotwReport` for the contacts these ids name (SPEC-2 v2 §3) — ids a view was handed with
  *  the rows, never positions. Refused if an id is not one the backend handed out. */
-export async function uploadLotwReportByIds(ids: string[]): Promise<UploadReport> {
-  return invoke<UploadReport>('upload_lotw_report', { indices: null, ids })
+export async function uploadLotwReportByIds(ids: string[], noCall?: LotwNoCallAnswer): Promise<UploadReport> {
+  return invoke<UploadReport>('upload_lotw_report', { indices: null, ids, noCall })
 }
 
 /** #163: the ids of the past satellite QSOs that went to LoTW with the wrong band (the downlink's)
@@ -2835,8 +2854,8 @@ export async function lotwSatBandFixes(): Promise<string[]> {
 
 /** #163: correct those satellite QSOs (each bird's uplink filled in) and re-upload them to LoTW
  *  through TQSL — only ever on the operator's click. Answers as an ordinary LoTW upload does. */
-export async function lotwFixSatBands(ids: string[]): Promise<UploadReport> {
-  return invoke<UploadReport>('lotw_fix_sat_bands', { ids })
+export async function lotwFixSatBands(ids: string[], noCall?: LotwNoCallAnswer): Promise<UploadReport> {
+  return invoke<UploadReport>('lotw_fix_sat_bands', { ids, noCall })
 }
 
 /** Ask the engine one of the UI's log questions (SPEC-2 v3 C17a): a page of the Logbook, where a
@@ -2995,6 +3014,57 @@ export function winlinkCompose(draft: {
   attachments?: { name: string; data: string }[]
 }): Promise<string> {
   return invoke('winlink_compose', draft)
+}
+
+/** Winlink mail: the address book. */
+export function winlinkContacts(): Promise<import('./types').WinlinkBook> {
+  return invoke('winlink_contacts')
+}
+
+/** Winlink mail: add a contact, or change the one named `was`. Answers with the address book as it now
+ *  stands, as the three below do; a refusal is a token (`contacts.rs`' CONTACT_ERROR_TOKENS). */
+export function winlinkContactSave(
+  was: string | null,
+  contact: import('./types').WinlinkContact,
+): Promise<import('./types').WinlinkBook> {
+  return invoke('winlink_contact_save', { was, contact })
+}
+
+/** Winlink mail: delete a contact, and take it out of its groups. */
+export function winlinkContactRemove(name: string): Promise<import('./types').WinlinkBook> {
+  return invoke('winlink_contact_remove', { name })
+}
+
+/** Winlink mail: add a group, or change the one named `was`. */
+export function winlinkGroupSave(
+  was: string | null,
+  group: import('./types').WinlinkGroup,
+): Promise<import('./types').WinlinkBook> {
+  return invoke('winlink_group_save', { was, group })
+}
+
+/** Winlink mail: delete a group. Its people stay. */
+export function winlinkGroupRemove(name: string): Promise<import('./types').WinlinkBook> {
+  return invoke('winlink_group_remove', { name })
+}
+
+/** Winlink mail: the message being written, if there is one, with its files as base64, and the names of
+ *  files that were damaged and have been set aside. */
+export function winlinkDraft(): Promise<import('./types').WinlinkDraft> {
+  return invoke('winlink_draft')
+}
+
+/** Winlink mail: keep the message being written. Without `files` they stay as last kept. */
+export function winlinkDraftSave(
+  draft: import('./types').WinlinkDraftText,
+  files?: { name: string; data: string }[],
+): Promise<void> {
+  return invoke('winlink_draft_save', { draft, files })
+}
+
+/** Winlink mail: the message being written was queued or discarded. */
+export function winlinkDraftRemove(): Promise<void> {
+  return invoke('winlink_draft_remove')
 }
 
 /** A message's attachments, names and base64 bytes, for Forward. */
@@ -3171,9 +3241,10 @@ export async function qrzCorrectApply(
 }
 
 /** Delete the duplicate a missed replace created — the only delete Nexus can send to QRZ, and
- *  only for the record QRZ itself reported adding during this session. Permanent; no undo. */
-export async function qrzCorrectUndoMiss(): Promise<string> {
-  return invoke<string>('qrz_correct_undo_miss')
+ *  only for the record QRZ itself reported adding during this session. Permanent; no undo.
+ *  `message` is the miss's own (`QrzCorrectResult.message`): the duplicate it names is the one removed. */
+export async function qrzCorrectUndoMiss(message: string): Promise<string> {
+  return invoke<string>('qrz_correct_undo_miss', { message })
 }
 
 /** Store the ClubLog Application Password in the OS keychain (write-only; empty
@@ -3653,6 +3724,51 @@ export async function saveTextToDownloads(filename: string, text: string): Promi
   return invoke<string>('save_text_to_downloads', { filename, text })
 }
 
+/** The question a start asks when the log's folder is gone (mirror of Rust log_folder::Question). */
+export interface LogFolderQuestion {
+  why: 'missing' | 'noLog' | 'emptied' | 'another' | 'notWhole' | 'notSure' | 'unreadable' | 'lost'
+  /** The folder the log was in; null when that can no longer be read. */
+  folder: string | null
+  /** The system's words for a folder it could not look at (English, from the system). */
+  detail: string | null
+  /** Why this window may not choose another folder, or null. */
+  locked: 'profile' | 'env' | null
+  /** Where a new log would be started; null when the operator picks the folder. */
+  newLogIn: string | null
+  /** The standard folder, when it has a log of its own. */
+  logInStandard: string | null
+  /** How many contacts from other programs wait for a log. */
+  kept: number
+  /** Nexus looks again by itself, and starts when the station's own log is back. */
+  watching: boolean
+}
+
+/** What choosing a folder came to (mirror of Rust log_folder::Chose). */
+export type LogFolderChose = { did: 'taken' } | { did: 'noLog' | 'hasLog'; folder: string }
+
+/** These six are answered by the question's own app alone, never by a running station. */
+export async function logFolderQuestion(): Promise<LogFolderQuestion> {
+  return invoke<LogFolderQuestion>('log_folder_question')
+}
+/** Null when the log is there and Nexus starts; else the question as it now stands. */
+export async function logFolderTryAgain(): Promise<LogFolderQuestion | null> {
+  return invoke<LogFolderQuestion | null>('log_folder_try_again')
+}
+/** The computer's own folder chooser; null when it is closed without one. */
+export async function logFolderPick(): Promise<string | null> {
+  return invoke<string | null>('log_folder_pick')
+}
+export async function logFolderUse(folder: string, newLog: boolean): Promise<LogFolderChose> {
+  return invoke<LogFolderChose>('log_folder_use', { folder, newLog })
+}
+/** Open the log that is there, though it is not the one last opened there. Nexus then starts. */
+export async function logFolderOpenThere(): Promise<void> {
+  await invoke('log_folder_open_there')
+}
+export async function logFolderStartNew(): Promise<LogFolderChose> {
+  return invoke<LogFolderChose>('log_folder_start_new')
+}
+
 /** Show a file saved by saveTextToDownloads in the file manager. False when it is no longer in
  *  Downloads (moved, renamed or deleted); rejects when no file manager or folder could be opened. */
 export async function revealInDownloads(filename: string): Promise<boolean> {
@@ -3974,7 +4090,9 @@ export async function setOperatingMode(
  * old dial and the UI never sees a half-applied state. `mode` is the section, and comes back as
  * the snapshot's `workView`: 'keyboard' is PSK's, and 'js8' is Digital named for the JS8 screen
  * (`WORK_SECTION`, features/needs.ts). `keepTx`: a HUNT that stays on the POTA / SOTA board leaves
- * Enable TX as it was; opening the cockpit arms it, as every cockpit's opening does. */
+ * Enable TX as it was; opening the cockpit arms it, as every cockpit's opening does. `skimmed`: a spot
+ * from the feed, worked on the screen of the mode its skimmer named, so the station puts the dial where
+ * that screen hears it. */
 export async function workSpot(
   mode: 'digital' | 'phone' | 'cw' | 'rtty' | 'keyboard' | 'js8' | 'jtty',
   freqMhz: number,
@@ -3983,6 +4101,7 @@ export async function workSpot(
   tier?: 'FT8' | 'FT4' | 'JS8',
   park?: { program: string; reference: string } | null,
   keepTx = false,
+  skimmed = false,
 ): Promise<AppSnapshot> {
   // `call` lets the backend look up the spot's pile-up split ("UP 2") and
   // configure rig split automatically. `tier` is the digital
@@ -4002,13 +4121,16 @@ export async function workSpot(
     ...(park ? { park } : {}),
     // Only when asked, so every other Work's wire is unchanged.
     ...(keepTx ? { keepTx } : {}),
+    ...(skimmed ? { skimmed } : {}),
   })
 }
 
 /** Set (`txMhz`) or clear (`null`) manual rig split — the TX dial when working split
- * (e.g. "up 5"). `null` returns to simplex. The radio loop applies it to the rig. */
-export async function setSplit(txMhz: number | null): Promise<AppSnapshot> {
-  return invoke<AppSnapshot>('set_split', { txMhz })
+ * (e.g. "up 5"). `null` returns to simplex. The radio loop applies it to the rig. `step`: SPLIT − or +
+ * ('button') or a digit of VFO B ('digit') moves a split that stands. Without it this is SPLIT itself, which
+ * with a satellite held is its uplink, whatever `txMhz` says. */
+export async function setSplit(txMhz: number | null, step?: 'button' | 'digit'): Promise<AppSnapshot> {
+  return invoke<AppSnapshot>('set_split', step ? { txMhz, step } : { txMhz })
 }
 
 /** Set ('USB'|'LSB'|'FM') or clear (null = AUTO) the transient Phone mode override. The radio
@@ -4026,6 +4148,12 @@ export async function setFilterWidth(hz: number): Promise<AppSnapshot> {
  * mode read, never in a DATA mode. */
 export async function setIfShift(hz: number): Promise<AppSnapshot> {
   return invoke<AppSnapshot>('set_if_shift', { hz })
+}
+
+/** Set the manual notch's position, 0.0 to 1.0 across the radio's notch knob, on a radio that reports one and no
+ * frequency (an Icom, #768); the radio loop sends it once, at receive time. */
+export async function setNotchPos(pos: number): Promise<AppSnapshot> {
+  return invoke<AppSnapshot>('set_notch_pos', { pos })
 }
 
 /** Switch the rig's CONTOUR on or off (#696); the radio loop sends it at receive time, only to a radio that declared one. */
@@ -4104,9 +4232,10 @@ export async function setRigFunc(
 
 /** Queue CW to transmit (CAT keyer). `text` is an F-key macro template or literal
  * type-ahead — the engine expands the tokens and the rig keys it. `reply`: the message answers a
- * station, so CW speed match may key it at that station's speed (`cwSendsAnswer`). */
-export async function sendCw(text: string, reply = false): Promise<AppSnapshot> {
-  return invoke<AppSnapshot>('send_cw', { text, reply, ...numbered() })
+ * station, so CW speed match may key it at that station's speed (`cwSendsAnswer`). `taken` false:
+ * nothing of it was queued. Absent from an older station. */
+export async function sendCw(text: string, reply = false): Promise<AppSnapshot & { taken?: boolean }> {
+  return invoke<AppSnapshot & { taken?: boolean }>('send_cw', { text, reply, ...numbered() })
 }
 
 /** Queue CW for Enter Sends Message. Unlike `sendCw` it NEVER turns TX on: it rejects, with the
@@ -4203,9 +4332,10 @@ export async function releaseStreamMic(): Promise<void> {
   await invoke<void>('release_stream_mic')
 }
 
-/** Set RF output power as a 0.0–1.0 fraction. */
-export async function setRfPower(power: number): Promise<AppSnapshot> {
-  return invoke<AppSnapshot>('set_rf_power', { power })
+/** Set RF output power as a 0.0–1.0 fraction. `once`: not from the power slider (SSTV's own power from Settings, as a
+ *  picture goes out), so it is never the power held on the next bands. */
+export async function setRfPower(power: number, once = false): Promise<AppSnapshot> {
+  return invoke<AppSnapshot>('set_rf_power', once ? { power, once } : { power })
 }
 
 /** Set mic gain as a 0.0–1.0 fraction. */
@@ -4605,6 +4735,15 @@ export function getOsnDxcc(): Promise<import('./features/osnFigures').OsnAnswer<
 export function getOsnReach(band: string): Promise<import('./features/osnFigures').OsnAnswer<import('./features/osnFigures').OsnReachReply>> {
   return invoke('osn_reach', { band })
 }
+/** The report card the station holds, and how the last press ended. Reads alone: it asks the network nothing. */
+export function getOsnCardState(): Promise<import('./features/osnCard').OsnCardState> {
+  return invoke('osn_card_state')
+}
+/** ⛔ The operator pressed for a report card, or for one band of the card on screen: at most one request to the Open
+ *  Spotting Network, which carries `call`. For a click in ReportCardView, and for nothing else. */
+export function askOsnCard(call: string, band: string | null): Promise<import('./features/osnCard').OsnCardState> {
+  return invoke('osn_card_ask', { call, band })
+}
 /** The notices of this run numbered after `after` (0 for all), oldest first. */
 export function getOsnNotices(after: number): Promise<import('./features/osnFigures').OsnNotice[]> {
   return invoke('osn_notices', { after })
@@ -4700,6 +4839,9 @@ export interface RadioProfilePatch {
   /** Log Settings ▸ Station power instead of the radio's measured power: an amplifier Nexus can't
    * read is inline (#534). Per radio, off by default; logging only. */
   logStationPowerWithAmp: boolean
+  /** Send the power set in Nexus again after a band or mode change, on a radio that brings its own
+   * back (the FT-991/991A, #707). Per radio, off by default; an amplifier can be overdriven by it. */
+  keepSetPower: boolean
   /** Phone's PTT feeds this computer's microphone to the radio, from `pcMicDevice` at `pcMicGainDb`.
    * Per radio, so it rides the patch like its neighbours. */
   pcMic: boolean
@@ -4781,6 +4923,21 @@ export interface RadioProfilePatch {
   /** This radio's spots on its own panadapter through the Flex client (`flex_spots`; off by
    *  default). Optional in Rust, like the TCI fields; this form states it. */
   flexSpots: boolean
+  /** This radio's serial lines, split, scope source and headphone monitor. Optional, and sent only where the operator
+   *  changed them: Rust leaves an absent one as the radio has it. ⛔ A keying line held wrongly keys a transmitter, so a
+   *  default or an old copy is never sent for one. */
+  catRtsKeysPtt?: boolean
+  catSerialHandshake?: string
+  catPttLineState?: string
+  splitMode?: 'none' | 'rig' | 'fakeit'
+  splitDetectEnabled?: boolean
+  scopeSource?: string
+  sdrconnectHost?: string
+  sdrconnectPort?: number
+  sdrconnectFollow?: string
+  monitorEnabled?: boolean
+  monitorDevice?: string
+  monitorLevel?: number
 }
 
 /** Edit one radio's CAT/audio/PTT/rotator/native config IN PLACE without changing the active radio
@@ -4845,10 +5002,14 @@ export async function probeCatPorts(radioId?: number): Promise<CatProbeResult> {
 
 /** Point the antenna rotator at an absolute azimuth (degrees) via rotctld. An az/el rotator's
  *  elevation stays where it is, unless `elDeg` gives the one to go with it (the Rotor pane, while
- *  an elevation it set is still on its way). Without it the call is exactly `{ azDeg }`, the only
- *  shape the Remote transport takes. */
-export async function pointRotator(azDeg: number, elDeg?: number): Promise<void> {
-  return invoke('point_rotator', elDeg === undefined ? { azDeg } : { azDeg, elDeg })
+ *  an elevation it set is still on its way). It ends whatever tracker has the mast and halts it
+ *  first, as one press; `keepArmed` leaves a pass that still waits for its AOS armed. */
+export async function pointRotator(azDeg: number, elDeg?: number, keepArmed?: boolean): Promise<void> {
+  return invoke('point_rotator', {
+    azDeg,
+    ...(elDeg === undefined ? {} : { elDeg }),
+    ...(keepArmed ? { keepArmed } : {}),
+  })
 }
 
 /** Point an az/el rotator at an elevation (degrees, inside the range its backend declares). The
@@ -4927,7 +5088,8 @@ export async function tciServerDisconnect(id: number): Promise<AppSnapshot> {
   return invoke<AppSnapshot>('tci_server_disconnect', { id })
 }
 
-/** Stop the rotator immediately (rotctld S). */
+/** Stop the rotator immediately (rotctld S), and whatever tracker has it. One press is this one
+ *  command: a second one behind it would be a later STOP, and end a move asked for in between. */
 export async function stopRotator(): Promise<void> {
   return invoke('stop_rotator')
 }
@@ -4939,7 +5101,9 @@ export async function readRotator(): Promise<number | null> {
 /** The Rotor pane's poll: where the rotator is and what the read found, `null` with no rotator
  *  configured. Desktop only: a browser reads the station's heading through its own collection. */
 export async function readRotatorState(): Promise<RotatorState | null> {
-  return invoke<RotatorState | null>('read_rotator_state')
+  const state = await invoke<RotatorState | null>('read_rotator_state')
+  noteRotor(state)
+  return state
 }
 
 /** Single-signal CW decode of the recent RX audio (live readout: text + estimated WPM).
@@ -5793,6 +5957,19 @@ export async function playJs8SoundHere(event: string, file: string | null, route
   return invoke<{ fileRefused: string | null }>('play_js8_sound', { event, file, device: route?.device ?? null, txDevices: route?.txDevices ?? null })
 }
 
+/** The samples of the operator's own WAV file for an alert sound (`alert_sound_samples`,
+ *  src-tauri/src/js8_sounds.rs): one Settings holds or the picker returned. Plays nothing; rejects
+ *  with why it cannot be played, by the names JS8's files use. */
+export async function alertSoundSamples(file: string): Promise<SoundClip> {
+  return invoke<SoundClip>('alert_sound_samples', { file })
+}
+
+/** `words` in this computer's own voice for `lang`, as samples (`alert_speech_samples`,
+ *  src-tauri/src/speech.rs). Plays nothing; rejects 'noVoice' or 'failed'. */
+export async function alertSpeechSamples(words: string, lang: string): Promise<SoundClip> {
+  return invoke<SoundClip>('alert_speech_samples', { words, lang })
+}
+
 /** Where Settings' Test plays a JS8 sound before Save: the form's output ('' = the system default),
  *  refused against the form's TX audio devices as well as the saved ones. */
 export interface Js8SoundRoute {
@@ -6246,6 +6423,32 @@ export async function detectRigs(): Promise<DetectedRig[]> {
   return invoke<DetectedRig[]>('detect_rigs')
 }
 
+/** The devices just plugged in that may be a radio and have no answer yet, one row each. */
+export async function newUsbDevices(): Promise<DetectedRig[]> {
+  return invoke<DetectedRig[]>('new_usb_devices')
+}
+
+/** Keep the operator's answer about the devices on `ports`: `never`, or not until plugged in again. */
+export async function answerUsbDevices(ports: string[], never: boolean): Promise<void> {
+  return invoke<void>('answer_usb_devices', { ports, never })
+}
+
+/** A device Nexus does not ask about any more. `name` is empty for a plain serial cable. */
+export interface QuietUsbDevice {
+  row: number
+  name: string
+  port: string
+}
+
+export async function quietUsbDevices(): Promise<QuietUsbDevice[]> {
+  return invoke<QuietUsbDevice[]>('quiet_usb_devices')
+}
+
+/** Ask about one of them again. Answers with the list as it is then. */
+export async function askAgainAboutUsbDevice(row: number): Promise<QuietUsbDevice[]> {
+  return invoke<QuietUsbDevice[]>('ask_again_about_usb_device', { row })
+}
+
 /** What `getOtaSpots('SOTA')` rejects with when SOTAwatch has retired the spots address the
  *  station asks (propagation's `SOTA_SPOTS_RETIRED`, matched exactly): the board says so in a
  *  line of its own, where any other rejection is a failed fetch. */
@@ -6570,20 +6773,28 @@ export function subscribeSnapshot(fn: (snap: AppSnapshot) => void): () => void {
   const stopSnapshots = pollSingleFlight(
     'snapshot',
     300,
-    (owns) =>
-      invoke<AppSnapshot>('get_snapshot')
+    (owns) => {
+      const askedAt = performance.now()
+      return invoke<AppSnapshot>('get_snapshot')
         .then((snap) => {
           if (!owns()) return
-          if (snap?.radio) setSoundsOnAir(isOnAir(snap.radio))
+          if (snap?.radio) setSoundsOnAir(isOnAir(snap.radio), askedAt, isOnAir({ ...snap.radio, rigKeyed: false }))
           fn(snap)
         })
-        .catch(() => {}),
+        .catch(() => {})
+    },
     { leading: false },
   )
   const stopOutputCheck = watchSoundOutput()
+  // A file or a voice needs both answers fresher than these polls give them.
+  const stopAsk = setHoldsAsk(() => {
+    stopSnapshots.now()
+    stopOutputCheck?.now()
+  })
   return () => {
+    stopAsk()
     stopSnapshots()
-    stopOutputCheck()
+    stopOutputCheck?.()
   }
 }
 
@@ -6598,15 +6809,16 @@ const SOUND_OUTPUT_CHECK_MS = 5000
  * Only in the desktop shell: a browser plays on the computer at hand, which has no TX device of
  * the station's.
  */
-function watchSoundOutput(): () => void {
-  if (!isTauri()) return () => {}
+function watchSoundOutput(): ReturnType<typeof pollSingleFlight> | null {
+  if (!isTauri()) return null
   setSoundsOutputRefused('unknown')
-  return pollSingleFlight('sound-output', SOUND_OUTPUT_CHECK_MS, (owns) =>
-    invoke<string | null>('ui_sounds_refused').then(
-      (why) => owns() && setSoundsOutputRefused(why ?? null),
+  return pollSingleFlight('sound-output', SOUND_OUTPUT_CHECK_MS, (owns) => {
+    const askedAt = performance.now()
+    return invoke<string | null>('ui_sounds_refused').then(
+      (why) => owns() && setSoundsOutputRefused(why ?? null, askedAt),
       () => owns() && setSoundsOutputRefused('unknown'),
-    ),
-  )
+    )
+  })
 }
 
 /** Fetch the next waterfall row (a real Spectrum from the core). */
@@ -6726,6 +6938,21 @@ export async function setMsk144Ftol(hz: number): Promise<AppSnapshot> {
   return invoke<AppSnapshot>('set_msk144_ftol', { hz })
 }
 
+/** JT65's and Q65's own controls (More, on the FT screen): F Tol in WSJT-X's values, JT65's Sync
+ *  threshold (-1 to 10), and the submode Settings edits, 0 for A. Narrow writes: a contact in progress
+ *  goes on. They key nothing; the next over is sent in the submode picked. */
+export async function setEmeFtol(tier: EmeTier, hz: number): Promise<AppSnapshot> {
+  return invoke<AppSnapshot>('set_eme_ftol', { tier, hz })
+}
+export async function setJt65Sync(sync: number): Promise<AppSnapshot> {
+  return invoke<AppSnapshot>('set_jt65_sync', { sync })
+}
+export async function setEmeSubmode(tier: EmeTier, submode: number): Promise<AppSnapshot> {
+  return invoke<AppSnapshot>('set_eme_submode', { tier, submode })
+}
+/** The tiers that have them. */
+export type EmeTier = 'JT65' | 'Q65'
+
 /** One Fast Graph power sample: raw 20 ms RMS, monotonic seq for delta polling. */
 export interface FastPowerSample {
   seq: number
@@ -6782,8 +7009,9 @@ export async function qsyStop(): Promise<AppSnapshot> {
 
 // ── Program section (radio programming) ──────────────────────────────────────
 
-/** Search repeaters within a radius (km) of a point. Source (RepeaterBook with
- * a stored token on US ground, else hearham) is resolved backend-side. */
+/** Search repeaters within a radius (km) of a point, or of the line to a second one. Which
+ * directories it reads (RepeaterBook around a US place with a stored token, RSGB in the UK,
+ * hearham always) is resolved backend-side. */
 export async function repeaterSearch(
   lat: number,
   lon: number,
@@ -6904,6 +7132,13 @@ export type PttRefusal =
   | 'notPhone'
   | 'txDisabled'
   | 'outsideLicence'
+  | 'onMemory'
+  | 'vfoB'
+  | 'vfoA'
+  | 'splitBehindA'
+  | 'satReceiveOnly'
+  | 'satUplink'
+  | 'satUplinkRefused'
   | 'tuning'
   | 'otherOwner'
   | 'clockRepair'

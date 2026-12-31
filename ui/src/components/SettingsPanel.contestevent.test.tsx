@@ -17,6 +17,8 @@
 // running contest is SettingsPanel.contestOver.test.tsx.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { findPageRow } from './settingsPages.testkit'
+import { saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import { sectionsForTab } from '../settings/registry'
@@ -98,7 +100,7 @@ afterEach(cleanup)
 const open = async (pick: string, target?: string) => {
   station = { ...station, fdEvent: pick }
   const view = renderPanel(target)
-  if (!target) fireEvent.click(await screen.findByRole('tab', { name: 'Contesting' }))
+  if (!target) fireEvent.click(await findPageRow('Contests'))
   await screen.findByRole('group', { name: 'What you are operating' })
   return view
 }
@@ -109,8 +111,7 @@ const startButton = () => screen.getByRole('button', { name: 'Start contest…' 
 async function saveAndDiff() {
   const before = structuredClone(station)
   api.get('setSettings').mockClear()
-  fireEvent.click(screen.getAllByRole('button', { name: 'Save' }).find((b) => (b as HTMLButtonElement).type === 'submit')!)
-  await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
+  await saveAll()
   const keys = new Set([...Object.keys(before), ...Object.keys(station)])
   return Object.fromEntries(
     [...keys].filter((k) => JSON.stringify(before[k]) !== JSON.stringify(station[k])).map((k) => [k, station[k]]),
@@ -284,7 +285,7 @@ describe('a link to a card the Event hides draws it, says whose it is, and chang
     for (const id of SECTIONS) {
       await open(pick, id)
       await waitFor(() => expect(document.getElementById(`settings-${id}`), `${id} on ${pick}`).not.toBeNull())
-      expect(screen.getByRole('tab', { name: 'Contesting' }).getAttribute('aria-selected')).toBe('true')
+      expect(screen.getByRole('tab', { name: 'Contests' }).getAttribute('aria-selected')).toBe('true')
       cleanup()
     }
   })
@@ -342,7 +343,8 @@ describe('the station-data controls: there for a contest, hidden on a Field Day,
     await open('arrlfd')
     expect(card()).toBeNull()
     fireEvent.change(screen.getByRole('combobox', { name: /find a setting/i }), { target: { value: words } })
-    fireEvent.pointerDown(await screen.findByRole('button', { name: /Your station data/ }))
+    // The first hit is the section; the ones after it are words inside its help.
+    fireEvent.pointerDown((await screen.findAllByRole('button', { name: /Your station data/ }))[0])
     await waitFor(() => expect(card()).not.toBeNull())
     allSeven()
     await listed()

@@ -535,13 +535,16 @@ describe('Satellites schedule: a fit-content strip + ONE scroll owner (the disco
     // grid row 2 of a bounded shell — nothing scrolls past it, so it needs no
     // sticky and must not have one (a sticky in a non-scrolling context is dead
     // weight that later reads as a fix). At sm/xs the page really does scroll
-    // (`main.layout.single`), and there it sticks with an OPAQUE surface.
+    // (`main.layout.single`), and there it sticks with an OPAQUE surface, in one
+    // box with the header, which carries Stop TX (`.sats-top`: no box at md+).
     expect(winner('.sats-armbar', 'grid-row')).toBe('2')
     expect(winner('.sats-armbar', 'grid-column')).toBe('1 / -1')
     expect(winner('.sats-armbar', 'position'), 'no sticky at md+ — nothing scrolls past it').toBeNull()
+    expect(winner('.sats-top', 'display'), 'at md+ the header and the arm bar are the grid’s own rows').toBe('contents')
     for (const vp of ['sm', 'xs']) {
-      const sel = `[data-viewport='${vp}'] .sats-armbar`
-      expect(winner(sel, 'position'), `${sel}: the page scroller would carry the ■ stop away`).toBe(
+      const sel = `[data-viewport='${vp}'] .sats-top`
+      expect(winner(sel, 'display'), `${sel}: a box with no box cannot stick`).toBe('flex')
+      expect(winner(sel, 'position'), `${sel}: the page scroller would carry Stop TX and the ■ stop away`).toBe(
         'sticky',
       )
       expect(
@@ -593,6 +596,11 @@ describe('Satellites schedule: a fit-content strip + ONE scroll owner (the disco
         `${view} must stay content-height here — see the rule's own comment (a 100% height with ` +
           'negative free space resolved every child to min-content)',
       ).toBe('auto')
+      expect(
+        winner(view, 'flex'),
+        `${view} shrinks to the pop-out window's height, and its columns shrink under what they draw: the pass circle ` +
+          'stood over the schedule',
+      ).toBe('none')
     }
   })
 

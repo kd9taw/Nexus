@@ -32,7 +32,8 @@ import { render, cleanup, fireEvent } from '@testing-library/react'
 import { MapView } from './MapView'
 import { gridToLatLon } from '../grid'
 import { bandLabelForMhz } from '../band'
-import type { OtaMapSpot } from '../types'
+import { spotTooltip } from '../propViz'
+import type { OtaMapSpot, PropagationSnapshot } from '../types'
 
 vi.mock('../api', () => ({
   getAurora: vi.fn(async () => null),
@@ -188,5 +189,31 @@ describe('MapView double-click a POTA park marker', () => {
     expect(startCq).not.toHaveBeenCalled()
     expect(callCq).not.toHaveBeenCalled()
     expect(haltTx).not.toHaveBeenCalled()
+  })
+})
+
+// A skimmer's spot hands up the word it named beside the band plan's guess (#823), and its tooltip names the
+// mode the click opens. A dot no skimmer named hands up the guess alone.
+describe('MapView double-click a spot', () => {
+  it.each([
+    ['RTTY', 'RTTY'],
+    [undefined, 'Phone'],
+  ])('skimmed %s: the click carries it, the tooltip reads %s', (skimmed, says) => {
+    const onWorkSpot = vi.fn()
+    const dot = {
+      call: 'HI3K', lat: ME.lat, lon: ME.lon, band: '40m', heardMe: false, ageSecs: 30, time: 0, approx: false,
+      freqMhz: 7.0898, mode: 'Phone', skimmed,
+    }
+    const { container } = render(
+      <MapView
+        myGrid={MY_GRID} myCall="" theme="dark" stations={[]} selectedCall={null} onSelectCall={() => {}}
+        prop={{ spots: [dot], openings: [], dxpeditions: [] } as unknown as PropagationSnapshot}
+        needByCall={new Map()} intent="pota" ota={[]} onWorkSpot={onWorkSpot}
+      />,
+    )
+    const canvas = container.querySelector('canvas') as HTMLCanvasElement
+    fireEvent.doubleClick(canvas, { clientX: W / 2, clientY: H / 2 })
+    expect(onWorkSpot.mock.calls).toEqual([[{ call: 'HI3K', band: '40m', mode: 'Phone', skimmed, freqMhz: 7.0898 }]])
+    expect(spotTooltip(dot)).toContain(`40m ${says} `)
   })
 })

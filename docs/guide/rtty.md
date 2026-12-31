@@ -9,13 +9,13 @@ line), an optional QSO auto-sequencer that never transmits until you start it, a
 a log strip that fills when you double-click a callsign in the transcript.
 It is not a full contest station: it issues no serial numbers, and the
 auto-sequencer knows only the casual and Field Day exchanges. In any contest you
-pick on [Settings ▸ Contesting](settings-reference.md#event), CQ WW RTTY
+pick on [Settings ▸ Contests](settings-reference.md#event), CQ WW RTTY
 included, the log strip takes that contest's exchange and flags dupes, and the
 contest log exports to Cabrillo.
 
 RTTY ships enabled — the wizard turns everything on; there is no mode picker to
 miss it in. No goal profile enables it, though, so if you pick one in
-[Settings ▸ App ▸ Features](settings-reference.md#features), switch RTTY
+[Settings ▸ Nexus itself ▸ Features](settings-reference.md#features), switch RTTY
 back on there — or take **Everything (expert)**, which includes it.
 
 ![The RTTY screen in a 1920 × 1080 window on 40 m. The radio line carries the RTTY 45.45 · 170 Hz badge, an AFSK pill and 7.0800 MHz; the waterfall below shows the green M and orange S cursors at the 2125 / 2295 Hz tone pair with no signal between them, beside the tuning scope. Under the transmit strip the Decoded Text pane is not armed: its head offers RX, Arm RX and Clear above the line "Arm RX to decode RTTY from the receive audio". Callsign card, Spots and Needed stand to its right, and the macro row, the compose line and the log line are at the foot.](../img/manual/rtty-cockpit.webp)
@@ -28,7 +28,7 @@ transmitter are set to — then a keying-backend pill reading **AFSK** or **FSK*
 then a **TX ▲** pill that appears only while an over is on the air or queued
 behind one. The badge explains itself on hover: "RTTY — Baudot/ITA2 at the
 configured baud + shift (45.45 / 170 Hz is the HF standard; change it in
-Settings → RTTY)."
+Settings ▸ RTTY and PSK)."
 
 The big frequency readout is editable — type a dial and press Enter. It tunes
 wherever you type, off the ham bands included, so a shortwave RTTY station is
@@ -56,7 +56,7 @@ of in steps. Two named cursors replace the usual RX/TX markers — a green **M**
 the mark tone and an orange **S** at the space tone, drawn from exactly the tone
 pair the demodulator built its filters from, so what you see and what you decode
 can never disagree. The hint above the canvas reads **click nets the decoder and your transmit tones**:
-any click moves the decode centre, and the AFSK tones you
+any click moves the decode center, and the AFSK tones you
 transmit, to that audio frequency (clamped 300–3700 Hz) and drops the demodulator
 for a clean re-acquire. While you transmit the click does nothing and the hint
 reads **tuning held while transmitting**. Palette, view span, the G/Z
@@ -77,7 +77,7 @@ head carries, in order:
   the rig)." **Opening the section arms it for you**, so most of the time you
   will find it already reading **RX armed** and never press this. It arms by hand
   in two cases: when you have switched **Start receiving when RTTY opens** off in
-  [Settings ▸ Keyboard modes ▸ RTTY](settings-reference.md#rtty), and after you have
+  [Settings ▸ RTTY and PSK ▸ RTTY](settings-reference.md#rtty), and after you have
   stopped the decoder yourself — that stop is remembered for the rest of the
   session, so re-entering the section will not restart it behind you. Arming is
   session state and is never persisted either way, so the app never launches with
@@ -88,7 +88,7 @@ head carries, in order:
   off is itself a stop: the queue is cleared and the rig unkeyed.
 - **The AFC pill**, shown while armed: a signed offset such as `+12 Hz`, gaining
   a 🔒 once the correction has acquired and frozen. It freezes on purpose — a
-  locked decoder that keeps tracking walks onto a stronger neighbour mid-QSO.
+  locked decoder that keeps tracking walks onto a stronger neighbor mid-QSO.
 - **Re-tune**, shown while armed: "drop and rebuild the demodulator (use when it
   froze on the wrong signal)."
 - **Clear** wipes the transcript and re-pins it to the bottom, so an emptied pane
@@ -117,9 +117,9 @@ tone pair rather than the rest of the passband. The W7AY SNR-optimized ATC slice
 leans each decision on whichever of the two tones currently has the better
 signal-to-noise, which is what holds copy together through the selective fading
 that takes one tone of a pair down. Straddle-point bit-clock recovery judges every
-bit at the middle of its window and re-centres on each character's start bit, so a
+bit at the middle of its window and re-centers on each character's start bit, so a
 sender running a little off 45.45 baud does not slide into garbage part-way down a
-line. Phase-difference AFC is clamped so it can never cross onto the neighbouring
+line. Phase-difference AFC is clamped so it can never cross onto the neighboring
 tone (±45% of your shift — about ±76 Hz at 170). A signal-presence squelch gates
 the printed output, so an armed decoder on a quiet band stays silent instead of
 streaming garbage. It runs
@@ -139,7 +139,7 @@ the pane becomes that contest's entry strip — Call and one box per value it as
 you to copy — and double-clicking a word in the transcript puts it in the box it
 belongs to: a zone in the Zone box, a section or a state in the Section or State box. What fits
 where is the contest's own rules, not a fixed list, so this works for the next
-contest without an update. Nexus only fills what it can recognise: a word that
+contest without an update. Nexus only fills what it can recognize: a word that
 could be two things, or a value Nexus has no list for, is left for you to type, and
 a callsign is always a callsign. **Enter** in any of those boxes logs the contact,
 exactly as the **Log** button does.
@@ -185,11 +185,11 @@ last word of the message is complete for the other station's logger. Every over 
 a macro, a line you type in the compose bar, an Auto call over — also starts and
 ends on a new line, so your call starts a line on their screen; that is
 **Start and end each RTTY over on a new line** in
-[Settings ▸ Keyboard modes ▸ RTTY](settings-reference.md#rtty), on by default. Turn it off
+[Settings ▸ RTTY and PSK ▸ RTTY](settings-reference.md#rtty), on by default. Turn it off
 and Nexus adds no new lines of its own; a line you type goes out as typed.
 
 The tokens: `{MYCALL}` is your callsign from
-[Settings ▸ Station](settings-reference.md#station); `{CALL}` is the Their-call field;
+[Settings ▸ You](settings-reference.md#you); `{CALL}` is the Their-call field;
 `{RST}` is the report, always `599`; `{EXCH}` is your exchange for the contest you
 are running, without the report; `{NL}` is a new line (CR LF) wherever you put it —
 the Auto call messages understand it too. A message that needs a value it does not have —
@@ -275,7 +275,7 @@ sequencers can never key together.
    characters. The pill shows the offset it settled on and gains its 🔒.
 4. If the copy is upside down — the classic all-garble against a strong signal —
    turn on **Reverse (swap mark/space)** in
-   [Settings ▸ Keyboard modes ▸ RTTY](settings-reference.md#rtty). There is no reverse
+   [Settings ▸ RTTY and PSK ▸ RTTY](settings-reference.md#rtty). There is no reverse
    button in the cockpit; the M and S cursors trading places on the waterfall are
    the only on-screen sign of which sense you are running.
 5. If the AFC locked onto the wrong signal, press **Re-tune** to drop and rebuild
@@ -307,13 +307,13 @@ It changes at most once a second while only the number moves.
 
 To tune, click the signal on the waterfall first (step 3 above), then use
 **◀** and **▶** beside the square to move the decoder 5 Hz at a time; hold one
-down to keep stepping. Move towards the words: **Signal 20 Hz high** wants ▶.
+down to keep stepping. Move toward the words: **Signal 20 Hz high** wants ▶.
 The figure between the buttons is the mark tone in hertz.
 
 ⚠️ **The nudges move your transmit tone as well.** In AFSK the transmitter
-follows the decoder's centre, exactly as a waterfall click does, so a nudge is
+follows the decoder's center, exactly as a waterfall click does, so a nudge is
 also a change to where your own signal lands. That is why both buttons are
-greyed out while you transmit (an over, continuous TX or Tune): a held button
+grayed out while you transmit (an over, continuous TX or Tune): a held button
 cannot slide your tone in the middle of an over. Nexus also refuses any net while
 RTTY is transmitting, so a click on the waterfall mid-over does not move your
 tone either; net between overs.
@@ -423,7 +423,7 @@ a contact stops at Done like any other. A peer who asks for a repeat (`AGN`) is
 alive, so that resend does not count against the three.
 
 The exchange is table-driven: casual RST/name/QTH, taking name and QTH from your
-[Settings ▸ Station](settings-reference.md#station) operator name and state, or
+[Settings ▸ You](settings-reference.md#you) operator name and state, or
 Field Day class and section when the [Field Day](contesting-pota.md) master
 switch is on. Those are the only two exchanges it knows, so in any other contest
 (CQ WW RTTY, a QSO party) **Auto** refuses to turn on and says so — send your
@@ -433,7 +433,7 @@ and any class/section riding the comment field so nothing you copied is lost.
 
 ### Choose a keying backend
 
-Set this in [Settings ▸ Keyboard modes ▸ RTTY](settings-reference.md#rtty); the cockpit's
+Set this in [Settings ▸ RTTY and PSK ▸ RTTY](settings-reference.md#rtty); the cockpit's
 pill shows which one is live.
 
 - **AFSK** (default) plays a two-tone waveform through the same TX audio path
@@ -461,17 +461,56 @@ Either way the bit stream is identical — the same framed Baudot, 1 start bit,
 AFSK runs on LSB by default, the RTTY convention MMTTY and N1MM use: mark on
 the lower audio tone, which lands higher on the air. If your station is set up
 for USB instead, set **AFSK sideband** to **USB** in
-[Settings ▸ Keyboard modes ▸ RTTY](settings-reference.md#rtty). Nexus then puts the
+[Settings ▸ RTTY and PSK ▸ RTTY](settings-reference.md#rtty). Nexus then puts the
 rig in its upper data mode (DATA-U / USB-D / DIGU) on every band and swaps the
 tones itself, so mark still lands higher on the air and the decoder still
 copies. Leave **Reverse** off for this; Reverse is for copying a station that
-is sending upside down, and it inverts whichever sideband you picked. True FSK
+is sending upside down, and it inverts whichever sideband you picked. A channel
+from the list is the same place on the band either way: only the dial reads
+differently, above the channel on LSB and below it on USB. True FSK
 has no sideband choice: the rig's own RTTY mode sets the sense.
+
+### RTTY on a FlexRadio, in the radio's own RTTY mode
+
+With the **Flex native client (Beta)** on and PTT by CAT, **AFSK sideband** has a
+third choice, **The radio's RTTY mode (Flex, Beta)**. A Flex has no FSK keying
+input: in its RTTY mode it transmits the audio it is sent, so Nexus still sends
+the tones, and you get the radio's own RTTY filters and mark line. LSB, which puts the
+radio in DIGL, stays the default. Through TCI or SmartSDR CAT the choice is not
+offered, because Nexus could not check the radio's mark there.
+
+- **The dial reads the mark.** In DIGL the dial is the suppressed carrier, and the
+  mark goes out 2125 Hz below it. In the radio's RTTY mode the mark goes out on the
+  frequency shown and the space one shift below it, and that is what Nexus logs.
+- **Nexus sets the radio's mark and shift** from your **Low tone** and **Shift**. For
+  1275 Hz tones set **Low tone (Hz)** to 1275 in Nexus, not in SmartSDR. It does
+  not key until the radio reports its RTTY mode with that mark and shift on your
+  frequency, and says why when it holds an over back. Nexus's mark and shift stay in the
+  radio afterward, so set your own again before you run RTTY from another program.
+- **Nothing moves during an over.** A setting you save while transmitting, continuous TX
+  and Tune included, takes effect after the unkey. If you change the frequency, or
+  another program changes the slice's mode, mark, shift or frequency, Nexus ends the over
+  and says why.
+- **Only while Nexus's Flex client runs.** If it cannot start and SmartSDR CAT takes
+  over, RTTY runs in DIGL as with LSB, and the RTTY screen says so.
+- **The transmit filter is yours to set.** In SmartSDR, set the transmit low and high
+  cut around your tones: about 2010 and 2410 for 2125/2295, about 1160 and 1560 for
+  1275/1445. If neither tone would pass, Nexus does not key and says so.
+- A waterfall click still moves your tones, so your signal then sits that far from the
+  dial. The radio's filters are narrow; tuning the radio is usually better here.
+- **Tune** sends the mark tone, so the carrier is on the dial.
+- If the radio refuses its RTTY mode, Nexus goes back to DIGL for that connection and
+  says so.
+
+**Not yet checked on a real Flex.** Try it into a dummy load, and check on a second
+receiver that the mark is on the frequency shown and the space below it.
 
 ### Land here from the Needed board
 
-Click an RTTY row on the [Needed board](needed-dx.md) and Nexus QSYs to the
-spot's exact frequency and opens this cockpit. Unlike CW and Phone it does not
+Click an RTTY row on the [Needed board](needed-dx.md), or a skimmer's RTTY spot on the
+[Spots](spots.md) board, a band map or the map, and Nexus opens this cockpit with the
+station's mark on your mark tone: with FSK the dial is the spot's frequency, with AFSK it
+stands off by the tone, as it does when you pick an RTTY channel. Unlike CW and Phone it does not
 pre-fill a callsign — double-click it in the transcript, or type it into **Their call…**.
 If the RTTY section is switched off, the click still QSYs the rig to the
 spot so you can work it from wherever you are.
@@ -488,7 +527,7 @@ spot so you can work it from wherever you are.
   your click. The
   auto-sequencer is the only path that writes a QSO on its own, and only when
   **Auto-log QSOs** is on in
-  [Settings ▸ FT8 / FT4](settings-reference.md#ft8-and-ft4) — with auto-log off,
+  [Settings ▸ FT8 and FT4](settings-reference.md#ft8-and-ft4) — with auto-log off,
   even a completed auto-run contact is not written anywhere. During
   [Field Day](contesting-pota.md) the strip becomes the class/section entry and
   routes the contact to the event log, scored as Digital.
@@ -500,7 +539,7 @@ spot so you can work it from wherever you are.
 - **An unanswered auto CQ repeats indefinitely** — every 30 seconds, by design
   ("the operator owns stopping a run"). A bare repeat deliberately does not reset
   the transmit watchdog, so the **Tx Watchdog** in
-  [Settings ▸ FT8 / FT4](settings-reference.md#ft8-and-ft4) (6 minutes
+  [Settings ▸ Power and safety](settings-reference.md#what-stops-a-transmission) (6 minutes
   by default) is the backstop that eventually disarms TX. Abort and Stop TX are
   the immediate ones.
 - **The report is always 599.** The built-in macros send it literally, the `{RST}`
@@ -514,7 +553,7 @@ spot so you can work it from wherever you are.
 - **A waterfall net lasts for the session.** Clicking a station moves the
   decoder and your AFSK tones onto it, but the next start comes back to the tone
   pair saved in
-  [Settings ▸ Keyboard modes ▸ RTTY ▸ Low tone](settings-reference.md#rtty) (2125/2295
+  [Settings ▸ RTTY and PSK ▸ RTTY ▸ Low tone](settings-reference.md#rtty) (2125/2295
   unless you change it). To always start on, say, 1275/1445, save it there.
   There is no TX marker on this waterfall, only M and S.
 - **One signal at a time.** A single demodulator sits on a single tone pair, so
@@ -523,7 +562,7 @@ spot so you can work it from wherever you are.
 - **Send-and-done between overs, unless you latch TX.** Sent a line at a time,
   the transmitter unkeys the moment the final stop bit ends — no idle mark is
   held between overs, which some stations' AGC and some contest software expect.
-  The **TX** button is the way round it: it holds the carrier up and idles on
+  The **TX** button is the way around it: it holds the carrier up and idles on
   diddle. See [Key up and type](#key-up-and-type).
 - **The character set is ITA2 and nothing else** — A–Z, 0–9 and the classic
   punctuation. Everything is uppercased, and anything with no Baudot code (`+`,

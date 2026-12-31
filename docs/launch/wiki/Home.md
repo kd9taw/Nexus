@@ -54,7 +54,7 @@ tropo or aurora opening is often one distant station rather than a crowd; 6 m as
 for two, because 700–1400 km there is the meteor-scatter regime and one station
 pinging a few times is a rock, not an opening. Predictions come from a native
 in-app port of **ITU-R P.533**, the VOACAP-class standard, with no external program
-to install, and are labelled *modelled* wherever they appear.
+to install, and are labeled *modeled* wherever they appear.
 
 *Where this stops:* it measures the paths other stations report. It does not map
 your own antenna pattern or calibrate against a beacon ladder, so it can tell you
@@ -96,12 +96,12 @@ operate by ear. Nothing changes for sighted operators.
 finds your radio over USB or the network (FlexRadio included), fills in CAT and
 audio, pairs the sound device, and imports your existing ADIF log.
 Around fifty rigs are curated out of the box, from the IC-9700 up to 23 cm to the
-Xiegu G90, with Hamlib bundled. Digirig and RIGblaster interfaces are recognised
-by name. Your licence class becomes a hard transmit lockout in every keying path,
+Xiegu G90, with Hamlib bundled. Digirig and RIGblaster interfaces are recognized
+by name. Your license class becomes a hard transmit lockout in every keying path,
 and opening the app never touches your rig.
 
 **Fifteen modes, all of them transmitting.** FT8 and FT4 with a sequencer built
-to WSJT-X's behaviour and checked against a 207-row parity matrix, plus **Q65,
+to WSJT-X's behavior and checked against a 207-row parity matrix, plus **Q65,
 FST4, FST4W, MSK144, JT65 and WSPR**, each keeping its own operating rhythm rather
 than inheriting FT8's. Add RTTY, SSTV, APRS, CW, SSB and FM, and the two Tempo
 tiers. Every waveform that gained transmit was verified by generating a
@@ -122,7 +122,7 @@ mic gain mirroring the front panel. The waterfall pauses and rewinds through the
 last few minutes of the band, with a 3-D stacked-spectrum view. Rig control
 recovers on its own, where a wedged link used to cost you CAT until restart.
 
-**APRS with the whole network.** Stations draw as their real APRS symbol, coloured
+**APRS with the whole network.** Stations draw as their real APRS symbol, colored
 by what they are, with a ring saying whether your own antenna heard them or the
 internet did. Click one for what the symbol means in words, distance and bearing,
 the digipeater path and decoded weather readings. Connect to APRS-IS to see what
@@ -135,7 +135,7 @@ to another. All rigs stay permanently connected with an instant handoff.
 
 **DX chasing that knows your log.** The Needed board with heard-by evidence,
 **Pounce** telling you the instant a new one appears (it never moves the radio
-itself), a DXpedition calendar with one coloured bar per operation and modelled
+itself), a DXpedition calendar with one colored bar per operation and modeled
 best windows, and DXCC, Challenge, Honor Roll, WAS, WAZ, per-band VUCC and IOTA
 computed offline.
 

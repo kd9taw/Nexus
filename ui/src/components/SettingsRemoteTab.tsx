@@ -3,6 +3,7 @@
 // ⛔ KEEP NO STATE HERE THAT MUST OUTLIVE THE TAB. This is drawn only while its tab shows, so anything kept in it is
 // forgotten on leaving the tab. Unsaved text, a running test or scan, timers and the form itself live in
 // SettingsPanel and come in as props.
+import { SettingsSection } from './SettingsSection'
 import { RemoteStation } from '../remote-native/RemoteStation'
 import { ConnectEntry } from '../lan/ConnectEntry'
 import { LanStation } from '../remote-native/LanStation'
@@ -12,6 +13,7 @@ import { t } from '../i18n'
 import { drivesAnotherStation } from '../features/durableStore'
 import type { FieldKey } from './settingsPanelShared'
 import { IS_WINDOWS } from '../platform'
+import { Help, SettingsField } from './SettingsHelp'
 
 interface SettingsRemoteTabProps {
   fold: (sectionId: string) => { "data-folded"?: "true"; }
@@ -30,7 +32,7 @@ export function SettingsRemoteTab({
 }: SettingsRemoteTabProps) {
   return (
     <>
-          <fieldset className="settings-section" id="settings-remote-access" {...fold('remote-access')}>
+          <SettingsSection id="remote-access" {...fold('remote-access')}>
             <legend>{t('remote.settingsLegend')}</legend>
             {/* One card (the operator, 2026-10-02): the streaming switch first, with the beta line beside
                 it ("access could be revoked at any time"), then where this station stands with the
@@ -70,7 +72,7 @@ export function SettingsRemoteTab({
                 station-only (no data-setting): it neither transmits, guards a transmission nor
                 names a credential address, so a save from afar may set it like any such setting. */}
             {IS_WINDOWS && (
-              <div className="settings-field">
+              <SettingsField as="div">
                 <label className="settings-toggle">
                   <span className="settings-label">{t('settings.remoteRelayLighter.label')}</span>
                   <button
@@ -83,8 +85,8 @@ export function SettingsRemoteTab({
                     <span className="toggle-knob" />
                   </button>
                 </label>
-                <span className="settings-hint">{t('settings.remoteRelayLighter.hint')}</span>
-              </div>
+                <Help k="settings.remoteRelayLighter.hint" />
+              </SettingsField>
             )}
             {!IS_WINDOWS && (
               <div className="settings-field">
@@ -126,7 +128,7 @@ export function SettingsRemoteTab({
                 <span className="settings-hint">{t('settings.remoteStations.unavailable')}</span>
               </div>
             )}
-          </fieldset>
+          </SettingsSection>
     </>
   )
 }

@@ -90,7 +90,7 @@ beforeEach(() => {
 afterEach(cleanup)
 
 const openLogging = async () =>
-  fireEvent.click(await screen.findByRole('tab', { name: 'Services' }))
+  fireEvent.click(await screen.findByRole('tab', { name: 'Other programs' }))
 
 /** The fieldset a control sits in, by its <legend>. */
 const sectionOf = (el: HTMLElement) =>

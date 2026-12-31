@@ -281,6 +281,8 @@ pub struct Dx1DecodeT {
     pub sync: c_float,
     /// SNR estimate, dB (rounded).
     pub snr: c_int,
+    /// Start of the over, seconds after the first sample of the wave.
+    pub dt: c_float,
     pub message: [u8; 38],
 }
 
@@ -290,6 +292,7 @@ impl Default for Dx1DecodeT {
             freq: 0.0,
             sync: 0.0,
             snr: 0,
+            dt: 0.0,
             message: [0; 38],
         }
     }
@@ -546,7 +549,7 @@ pub struct Ft2DecodeT {
     pub dt: c_float,
     pub freq: c_float,
     pub message: [u8; 38],
-    /// 0 = ordinary decode, 1..=4 = a-priori decode of AP type n.
+    /// 0 = ordinary decode, 1..=3 = a-priori decode of AP type n.
     pub dtype: c_int,
     /// Unused, always 0.
     pub reserved: c_int,
@@ -770,6 +773,9 @@ extern "C" {
     /// RV frames. (Buffers otherwise persist across frames and self-expire
     /// after 30 s.)
     pub fn ft1_harq_reset();
+
+    /// Decode one slot and return how many candidates went to the fading search. For tests.
+    pub fn ft1_fading_tries(iwave: *const i16, nfa: c_int, nfb: c_int, ndepth: c_int) -> c_int;
 
     // ---- DX1: non-coherent M-FSK robust tier --------------------------------
 
@@ -1114,7 +1120,9 @@ extern "C" {
         hiscall: *const c_char,
         hisgrid: *const c_char,
         nqso_progress: c_int,
-        nfqso: c_int, // QSO/RX freq (Hz); deep AP center; 0/oob ⇒ band mid
+        nfqso: c_int,      // QSO/RX freq (Hz); deep AP center; 0/oob ⇒ band mid
+        ntol: c_int, // F Tol (Hz) either side of nfqso, with the message list; 0 ⇒ 20, no list
+        emedelay: c_float, // "Decode after EME delay": 2.5 on, 0 off
         out: *mut Q65DecodeT,
         max_out: c_int,
     ) -> c_int;
@@ -1382,6 +1390,9 @@ extern "C" {
         hiscall: *const c_char,
         hisgrid: *const c_char,
         nfqso: c_int,
+        nvhf: c_int,    // 1 = WSJT-X's VHF way, 0 = the ordinary way
+        ntol: c_int,    // nvhf only: F Tol (Hz) either side of nfqso
+        minsync: c_int, // nvhf only: Sync threshold (dB)
         out: *mut Jt65DecodeT,
         max_out: c_int,
     ) -> c_int;
@@ -1792,15 +1803,16 @@ mod tests {
     }
 
     /// Lock the C-ABI byte layout of `Dx1DecodeT` to `dx1_decode_t` in
-    /// `libtempo.h` / `tempofast_cabi.f90` (52 bytes; 2-byte tail pad after message).
+    /// `libtempo.h` / `tempofast_cabi.f90` (56 bytes; 2-byte tail pad after message).
     #[test]
     fn dx1_decode_t_layout() {
-        assert_eq!(size_of::<Dx1DecodeT>(), 52, "Dx1DecodeT size");
+        assert_eq!(size_of::<Dx1DecodeT>(), 56, "Dx1DecodeT size");
         assert_eq!(align_of::<Dx1DecodeT>(), 4, "Dx1DecodeT align");
         assert_eq!(offset_of!(Dx1DecodeT, freq), 0);
         assert_eq!(offset_of!(Dx1DecodeT, sync), 4);
         assert_eq!(offset_of!(Dx1DecodeT, snr), 8);
-        assert_eq!(offset_of!(Dx1DecodeT, message), 12);
+        assert_eq!(offset_of!(Dx1DecodeT, dt), 12);
+        assert_eq!(offset_of!(Dx1DecodeT, message), 16);
     }
 
     /// Lock the C-ABI byte layout of `Ft8DecodeT` (and its `Ft4DecodeT` alias)

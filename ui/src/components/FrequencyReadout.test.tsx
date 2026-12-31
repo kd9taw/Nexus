@@ -6,14 +6,14 @@ import { FrequencyReadout, formatDialMhz } from './FrequencyReadout'
 afterEach(cleanup)
 
 describe('FrequencyReadout', () => {
-  it('formats to 10 Hz resolution (4 decimals)', () => {
-    expect(formatDialMhz(14.074)).toBe('14.0740')
-    expect(formatDialMhz(7.1)).toBe('7.1000')
+  it('formats to 10 Hz resolution (5 decimals)', () => {
+    expect(formatDialMhz(14.074)).toBe('14.07400')
+    expect(formatDialMhz(7.1)).toBe('7.10000')
   })
 
   it('renders the value, unit, and an optional band chip', () => {
     const { container, rerender } = render(<FrequencyReadout dialMhz={14.074} band="20m" />)
-    expect(container.querySelector('.readout-val')?.textContent).toBe('14.0740')
+    expect(container.querySelector('.readout-val')?.textContent).toBe('14.07400')
     expect(container.textContent).toContain('MHz')
     expect(container.querySelector('.band-chip')?.textContent).toBe('20m')
     rerender(<FrequencyReadout dialMhz={14.074} />)
@@ -27,7 +27,7 @@ describe('FrequencyReadout', () => {
     for (const [receiver, name] of [['main', 'Main'], ['sub', 'Sub']] as const) {
       rerender(<FrequencyReadout dialMhz={14.074} receiver={receiver} />)
       expect(container.querySelector('.readout-receiver')?.textContent).toBe(name)
-      expect(container.querySelector('.readout-val')?.textContent).toBe('14.0740')
+      expect(container.querySelector('.readout-val')?.textContent).toBe('14.07400')
     }
     rerender(<FrequencyReadout dialMhz={14.074} receiver={null} />)
     expect(container.innerHTML).toBe(plain)

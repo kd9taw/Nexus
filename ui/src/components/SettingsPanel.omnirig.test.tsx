@@ -15,6 +15,7 @@
 //      radio inside OmniRig this profile drives.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { openSettled, saveSomethingElse } from './settingsSave.testkit'
 import { SettingsPanel, radioPatch, omnirigChoiceFor } from './SettingsPanel'
 import { checkRigForm, blocks } from '../rigFormChecks'
 import type { FeaturesApi } from '../useFeatures'
@@ -151,7 +152,7 @@ beforeEach(() => {
   api.get('getSerialPortsDetailed').mockImplementation(() => Promise.resolve([]))
   api.get('getBandPlan').mockImplementation(() => Promise.resolve([]))
   api.get('getAudioDevices').mockImplementation(() => Promise.resolve({ input: [], output: [] }))
-  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve({}))
+  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve([]))
   api.get('detectRigs').mockImplementation(() => Promise.resolve([]))
   api.get('appVersion').mockImplementation(() => Promise.resolve('1.6.1'))
   api.get('getSettings').mockImplementation(() => Promise.resolve(settingsWith([FTDX10, OMNI])))
@@ -178,6 +179,8 @@ describe('OmniRig is offered as a connection kind', () => {
   it('renders the option in the Connection control, with the reason on a non-Windows box', async () => {
     renderPanel()
     fireEvent.click(await screen.findByRole('tab', { name: 'Radio' }))
+    await screen.findByText('Connection')
+    openSettled()
     const option = (await screen.findByRole('option', {
       name: /Windows only/i,
     })) as HTMLOptionElement
@@ -230,11 +233,8 @@ describe('the OmniRig slot travels with the radio it belongs to', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Edit' }))
     expect(await screen.findByText(/Editing Shack IC-7300/)).toBeTruthy()
 
-    // Save WITHOUT touching anything — the exact shape of the two prior data-loss bugs.
-    const save = screen
-      .getAllByRole('button', { name: 'Save' })
-      .find((b) => (b as HTMLButtonElement).type === 'submit')!
-    fireEvent.click(save)
+    // Save something else, WITHOUT touching the radio — the exact shape of the two prior data-loss bugs.
+    await saveSomethingElse()
 
     await waitFor(() => expect(api.get('updateRadioProfile')).toHaveBeenCalled())
     const calls = api.get('updateRadioProfile').mock.calls

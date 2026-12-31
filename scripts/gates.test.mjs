@@ -387,6 +387,76 @@ test('the crates the split test jobs name are exactly the ones the workspace job
   assert.deepEqual([...excluded].sort(), [...named].sort(), 'the excluded crates and the named crates differ');
 });
 
+// tempo-audio's tests with its real-radio features run in two parts: part 1 takes the tests that the filters of PART_1
+// name, part 2 every other one, by handing the same list to --skip. This runs the job's own steps over a stand-in
+// cargo that picks tests as cargo's test harness does (a name containing any filter, and no --skip), and holds that
+// each test runs in exactly one part, and that a filter naming no test is red: otherwise a renamed module would leave
+// part 1 running less and less, and at last nothing, with both parts green.
+const AUDIO_TESTS = [
+  'civ::frame::a_frame_round_trips',
+  'service::tests::an_own_test',
+  'service::tests::flex_audio::over',
+  'service::tests::left_in_split::holds::waits',
+  'service::tests::level_hold::power',
+  'service::tests::repeater_tone::shift',
+  'service::tests::smeter_reader_roads::press',
+  'service::tests::split_on::not_the_overs',
+  'service::tests::split_overs::walk',
+  'service::tests::uplink_tone::joined::tune',
+  'service::tests::vfo_b_satellites::bird',
+  'service::tests::vfo_search::ways_out',
+  'tci::tests::stall',
+];
+const fakeCargo = path.join(tmp, 'audio-parts-bin');
+fs.mkdirSync(fakeCargo);
+fs.writeFileSync(
+  path.join(fakeCargo, 'cargo'),
+  `#!${process.execPath}
+const args = process.argv.slice(process.argv.indexOf('--') + 1);
+const only = [], skip = [];
+let list = false;
+for (let i = 0; i < args.length; i++) {
+  if (args[i] === '--list') list = true;
+  else if (args[i] === '--skip') skip.push(args[++i]);
+  else only.push(args[i]);
+}
+if (skip.includes(undefined)) { console.error('--skip needs a value'); process.exit(1); }
+for (const t of ${JSON.stringify(AUDIO_TESTS)}) {
+  if (only.length && !only.some((f) => t.includes(f))) continue;
+  if (skip.some((f) => t.includes(f))) continue;
+  console.log(list ? t + ': test' : 'RAN ' + t);
+}
+`,
+  { mode: 0o755 }
+);
+function audioParts(yaml) {
+  const r = spawnSync(GATES, ['--job', 'test-audio-device', '--workflow', scratch('audio-parts.yml', yaml)], {
+    encoding: 'utf8',
+    cwd: ROOT,
+    env: { ...env, PATH: `${fakeCargo}${path.delimiter}${process.env.PATH}` },
+  });
+  // One entry for each time a test ran, so a test in both parts shows twice.
+  const ran = [...r.stdout.matchAll(/^RAN (\S+)$/gm)].map((m) => m[1]).sort();
+  return { code: r.status, ran, out: `${r.stdout}${r.stderr}` };
+}
+test("the two parts of tempo-audio's real-radio tests run every test exactly once, and a filter naming none is red", () => {
+  const yaml = fs.readFileSync(CI, 'utf8');
+  const both = audioParts(yaml);
+  assert.equal(both.code, 3, both.out); // green, scoped to one job
+  assert.deepEqual(both.ran, AUDIO_TESTS, 'a test ran in no part, or in two');
+
+  // The controls, each on a copy of the real workflow.
+  const change = (from, to) => {
+    const job = jobText(yaml, 'test-audio-device');
+    assert.ok(job.includes(from), `the job has no ${from}`);
+    return audioParts(yaml.replace(job, () => job.replace(from, () => to)));
+  };
+  assert.ok(change('part: [1, 2]', 'part: [1]').ran.length < AUDIO_TESTS.length, 'a missing part must leave tests unrun here');
+  assert.ok(change('part: [1, 2]', 'part: [1, 2, 3]').ran.length > AUDIO_TESTS.length, 'a third part must show tests twice here');
+  assert.equal(change('service::tests::uplink_tone::', 'service::tests::no_such_module::').code, 1, 'a filter that names no test must be red');
+  assert.equal(change(/PART_1: .*/.exec(jobText(yaml, 'test-audio-device'))[0], 'PART_1: ""').code, 1, 'an empty list must be red');
+});
+
 test('a step added to the workflow appears in --list, with no edit to the script', () => {
   const original = fs.readFileSync(CI, 'utf8');
 
@@ -1483,14 +1553,24 @@ test('a slow reader gets what a run printed before it crashed, and exit 1', asyn
 
 test('a slow reader gets what a run printed before a signal, and nothing runs after it', async () => {
   const mark = path.join(tmp, 'slow-signal-flooded');
-  const file = scratch('slow-signal.yml', `${floodGate([`touch '${mark}'`, 'sleep 60'])}      - name: second gate\n        run: echo never\n`);
+  const told = path.join(tmp, 'slow-signal-told');
+  // A signal to the whole group can end the step before the script has read its own, and the script then rightly goes on
+  // to the next gate for a moment. So the script is signalled first, and the group once the step, which outlives one
+  // signal, has been told by the script: from there on nothing may start.
+  const step = [`trap "trap - TERM; touch '${told}'" TERM`, `touch '${mark}'`, 'for i in $(seq 600); do sleep 0.1; done'];
+  const file = scratch('slow-signal.yml', `${floodGate(step)}      - name: second gate\n        run: echo never\n`);
   const r = await slowlyRead(['--workflow', file], {
     started: async (child) => {
-      const deadline = Date.now() + 30_000;
-      while (!fs.existsSync(mark)) {
-        assert.ok(Date.now() < deadline, 'the step never finished printing');
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      }
+      const seen = async (what, why) => {
+        const deadline = Date.now() + 30_000;
+        while (!fs.existsSync(what)) {
+          assert.ok(Date.now() < deadline, why);
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+      };
+      await seen(mark, 'the step never finished printing');
+      process.kill(child.pid, 'SIGTERM');
+      await seen(told, 'the script never passed the signal on to its step');
       process.kill(-child.pid, 'SIGTERM');
     },
   });

@@ -9,6 +9,7 @@
 // an answer, reloads the form, and checks the answer is gone; each has a control without the earlier answer.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import type { Settings } from '../types'
@@ -97,6 +98,7 @@ const features = {
 
 const panel = (activeRadioId: number) => (
   <SettingsPanel
+    target="station"
     activeRadioId={activeRadioId}
     scale={1 as never}
     scaleMode={'auto' as never}
@@ -157,13 +159,10 @@ afterEach(() => {
 /** The form has loaded: the Station tab shows the station's callsign. */
 const loaded = () => screen.findAllByDisplayValue('KD9TAW')
 
-/** The footer Save (`type="submit"`) — other sections carry their own "Save …" buttons. */
+/** Everything on the page saved. */
 async function save() {
-  const writes = api.get('setSettings').mock.calls.length
-  fireEvent.click(
-    screen.getAllByRole('button', { name: 'Save' }).find((b) => (b as HTMLButtonElement).type === 'submit')!,
-  )
-  await waitFor(() => expect(api.get('setSettings').mock.calls.length).toBe(writes + 1))
+  await saveAll()
+  await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
 }
 
 describe('the decodes answer does not outlive the form', () => {
@@ -172,7 +171,7 @@ describe('the decodes answer does not outlive the form', () => {
   const osnSwitch = (name: string) => screen.getByRole('switch', { name })
   const heard = () => osnSwitch('Share what my radio decodes')
   const toApp = async () => {
-    fireEvent.click(screen.getByRole('tab', { name: 'App' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Spots and alerts' }))
     await screen.findByRole('switch', { name: 'Show scores' })
   }
   const openApp = async (osn: Settings['osn']) => {
@@ -181,10 +180,11 @@ describe('the decodes answer does not outlive the form', () => {
     await toApp()
     return r
   }
-  /** A no on the decodes switch, from a saved yes. */
-  const sayNo = () => {
+  /** A no on the decodes switch, from a saved yes: at the station at once. */
+  const sayNo = async () => {
     fireEvent.click(heard())
     expect(heard().getAttribute('aria-checked'), 'the no took').toBe('false')
+    await waitFor(() => expect((station.osn as Settings['osn'])?.sendHeard).toBe(false))
   }
   /** The form reloaded from disk shows the decodes as saved there. */
   const reloadedTo = async (before: number, sendHeard: boolean) => {
@@ -202,9 +202,12 @@ describe('the decodes answer does not outlive the form', () => {
       return Promise.resolve({ settings: station })
     })
     const before = api.get('getSettings').mock.calls.length
+    fireEvent.click(screen.getByRole('tab', { name: 'Nexus itself' }))
+    await waitFor(() => expect(document.querySelector('input[type="file"][accept*="json"]')).not.toBeNull())
     const input = document.querySelector('input[type="file"][accept*="json"]') as HTMLInputElement
     const file = new File(['{}'], 'b.json', { type: 'application/json' })
     fireEvent.change(input, { target: { files: [file] } })
+    await toApp()
     await reloadedTo(before, !!osn?.sendHeard && !!osn?.takePart)
   }
   const reset = async () => {
@@ -213,15 +216,17 @@ describe('the decodes answer does not outlive the form', () => {
       return Promise.resolve({})
     })
     const before = api.get('getSettings').mock.calls.length
-    fireEvent.click(screen.getByRole('button', { name: 'Reset all settings…' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Nexus itself' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Reset all settings…' }))
     await waitFor(() => expect(api.get('getSettings').mock.calls.length).toBeGreaterThan(before))
+    await toApp()
     await waitFor(() => expect(screen.queryByRole('switch', { name: 'Share what my radio decodes' })).toBeNull())
   }
 
   for (const giveNo of [false, true]) {
     it(`restore of a saved yes: Show scores off and on keeps the restored yes (${giveNo ? 'after a no in the old form' : 'CONTROL'})`, async () => {
       await openApp(YESH)
-      if (giveNo) sayNo()
+      if (giveNo) await sayNo()
       await restore(YESH)
       scoresOffAndOn()
       expect(heard().getAttribute('aria-checked'), 'a no from the replaced form acted on the restored one').toBe('true')
@@ -250,7 +255,7 @@ describe('the decodes answer does not outlive the form', () => {
   for (const giveNo of [false, true]) {
     it(`the active radio changes under Settings: the reloaded yes survives Show scores off and on (${giveNo ? 'after a no in the old form' : 'CONTROL'})`, async () => {
       const { rerender } = await openApp(YESH)
-      if (giveNo) sayNo()
+      if (giveNo) await sayNo()
       // Elsewhere (the launch picker, the header) the station moves to the other radio; Settings follows it.
       station = { ...station, ...IC7300, activeRadio: 1, osn: structuredClone(YESH) }
       const before = api.get('getSettings').mock.calls.length
@@ -264,7 +269,7 @@ describe('the decodes answer does not outlive the form', () => {
   for (const giveNo of [false, true]) {
     it(`Make active: the reloaded yes survives Show scores off and on (${giveNo ? 'after a no in the old form' : 'CONTROL'})`, async () => {
       await openApp(YESH)
-      if (giveNo) sayNo()
+      if (giveNo) await sayNo()
       api.get('setActiveRadio').mockImplementation(() => {
         station = { ...station, ...IC7300, activeRadio: 1, osn: structuredClone(YESH) }
         return Promise.resolve(structuredClone(station))
@@ -320,11 +325,22 @@ describe('the decodes answer does not outlive the form', () => {
     it(`Load profile: the loaded yes survives Show scores off and on (${giveNo ? 'after a no in the old form' : 'CONTROL'})`, async () => {
       seedProfile()
       await openApp(YESH)
-      if (giveNo) sayNo()
+      if (giveNo) await sayNo()
+      // Said yes to again elsewhere: what the profile load reads.
+      station = { ...station, osn: structuredClone(YESH) }
       await loadProfile()
       expect(heard().getAttribute('aria-checked'), 'form osn back to disk yes').toBe('true')
       scoresOffAndOn()
       expect(heard().getAttribute('aria-checked'), 'a no from before the profile load acted on the loaded form').toBe('true')
     })
   }
+
+  it('Load profile the moment after a no: the no stays', async () => {
+    seedProfile()
+    await openApp(YESH)
+    fireEvent.click(heard())
+    await loadProfile()
+    await waitFor(() => expect(heard().getAttribute('aria-checked')).toBe('false'))
+    expect((station.osn as Settings['osn'])?.sendHeard).toBe(false)
+  })
 })

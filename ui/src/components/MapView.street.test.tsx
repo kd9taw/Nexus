@@ -239,7 +239,7 @@ describe('MapView on Street — the map under the overlays', () => {
     act(() => screen.getByRole('button', { name: 'Local' }).click())
     expect(moves[moves.length - 1]).toEqual(['moveTo', expect.closeTo(ME.lon, 4), middle, expect.any(Number)])
     await v.again({ ...props, aprs: [heard('N0AAA', 0), heard('N0BBB', 20)] as never })
-    act(() => screen.getByRole('button', { name: 'Centre' }).click())
+    act(() => screen.getByRole('button', { name: 'Center' }).click())
     expect(moves[moves.length - 1]).toEqual(['centreOn', expect.closeTo(ME.lon, 4), expect.closeTo(ME.lat + 10 / 111.2, 4)])
   })
 

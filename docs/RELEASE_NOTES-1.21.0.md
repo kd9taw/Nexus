@@ -22,7 +22,7 @@ bad grids, bands and references, and fills empty fields from your callbook. Filt
 whole log. Every contact keeps its history, every change can be undone, and Recently deleted brings a deleted
 contact back.
 
-Holders of the grandfathered US Novice and Advanced licences can pick their class, and the transmit lockout holds
+Holders of the grandfathered US Novice and Advanced licenses can pick their class, and the transmit lockout holds
 them to their own segments. On 10 m, a Technician or Novice can send only CW and single-sideband voice from 28.3 to
 28.5 MHz. A program keying the radio through Nexus is now refused anywhere its audio could reach past your privileges,
 and a split set at the radio holds for a long over.
@@ -57,7 +57,7 @@ real hardware and on the air.
 - **Logbook ▸ Clean up:** find and merge duplicates, bulk edit, check the log, and update from the callbook.
 - **Logbook filters and saved filters**, sorting on up to three columns, and columns you choose.
 - **Every contact keeps its history**, every change can be undone, and Recently deleted restores what you delete.
-- **Novice and Advanced licence classes**, held to their own segments.
+- **Novice and Advanced license classes**, held to their own segments.
 - **Technician and Novice on 28.3–28.5 MHz: CW and single-sideband voice only**, as the FCC rules say.
 - **Other programs keying through Nexus are checked across their whole passband**, not only at the dial.
 - **A split set at the radio holds through a long over**, for up to 2 minutes.
@@ -323,9 +323,9 @@ real hardware and on the air.
 - **A Comment box in the Log this QSO? pop-up.**
 - **A TCI radio's contacts name the radio**, such as SunSDR2DX, instead of "TCI".
 
-## Licence classes and transmit checks
+## License classes and transmit checks
 
-- **Novice and Advanced licence classes**, in the setup wizard and Settings ▸ Station. A Novice is held to CW on 80,
+- **Novice and Advanced license classes**, in the setup wizard and Settings ▸ Station. A Novice is held to CW on 80,
   40 and 15 m, 28.0–28.5 MHz on 10 m (data below 28.3, single-sideband voice above), 222–225 MHz and 1270–1295 MHz; an
   Advanced to a General's privileges plus the Advanced phone segments on 80, 40, 20 and 15 m. Power limits are still
   yours to keep: the lockout checks frequency and mode, not power.
@@ -361,7 +361,7 @@ real hardware and on the air.
 ## JTTY (needs a check on the air)
 
 - **JTTY, WSJT-X's new keyboard mode, to receive and send**, under Digital beside PSK, with WSJT-X's frequencies,
-  panes and waterfall, typed text, the F1–F8 contest messages and Live typing. Every send needs TX On and your licence
+  panes and waterfall, typed text, the F1–F8 contest messages and Live typing. Every send needs TX On and your license
   across the whole signal, the TX watchdog runs, and Stop TX and Esc cut it at once.
 - **JTTY is in the WSJT-X 3.3.0-beta4 test release only**, so the other station needs a WSJT-X 3.2 or 3.3 test
   release. It has not yet been tried on the air: a bench check should confirm keying, power and ALC at your data

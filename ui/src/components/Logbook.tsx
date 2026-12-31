@@ -5,6 +5,7 @@
 // formats, identical in every language. See the invariant-token rule in `i18n/index.ts`.
 
 import { SharedLogSummary } from '../features/sharedLogStatus'
+import { subscribeStatus, type StatusItem } from '../status'
 import { Fragment, lazy, Suspense, useCallback, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { confirmDialog } from '../confirm'
 import { oneLineTyped } from '../typedInput'
@@ -21,22 +22,28 @@ import { LogTools, type LogTool } from './LogTools'
 import { updateOneFromCallbook, useCallbookUpdateEnd } from './LogCallbookUpdate'
 import { sayUndone } from './QsoHistory'
 import { gpuCapableForGlobe } from '../gpu'
-import { crossBandLegs } from '../band'
+import { bandRangeForLabel, crossBandLegs } from '../band'
 import { GlobeGuard } from './GlobeGuard'
 import { useLogbookGlobe } from '../features/logbookGlobe'
 import { PaneSeam } from './PaneSeam'
 import { LOG_GLOBE_SPLIT_MAX, LOG_GLOBE_SPLIT_MIN } from '../features/paneSeam'
 import { emptyAnswer, type LogLocate, type LogPage, type LogQuestion } from '../features/logAnswers'
+import { publishStation, seatOf } from '../features/mapStation'
 import { DEFAULT_LOG_QUERY, defaultAsc, fmtUtc, logQueryKey, type LogQuery, type LogSortKey } from '../features/logQuery'
 import { failureToShow, logSource, useLogAnswer, useLogAnswers, useLogPages, useLogStatus } from '../features/logSource'
+import { askingForCall } from '../features/lotwNoCall'
 import { LOTW_SKIP_TOAST_MS, lotwSkipNote } from '../features/lotwSkips'
 import { lotwOneRefusal } from '../features/lotwBacklog'
 import { LOTW_SETTINGS_TARGET } from '../features/lotwSetUp'
 import { sayExportLacks } from '../features/exportLacks'
-import { UTC_DATE_FORMAT, UTC_TIME_FORMATS, parseUtcDate, parseUtcTime, utcDate, utcDateTimeToUnix, utcTime } from '../features/utcLog'
+import { UTC_TIME_FORMATS, parseUtcDate, parseUtcTime, utcDate, utcDatePattern, utcDateTimeToUnix, utcTime } from '../features/utcLog'
 import { logEchoUnix, logEndEchoUnix } from '../features/localEcho'
 import { LocalEcho } from './LocalEcho'
+import { UtcDateInput } from './UtcDateInput'
+import { ChoiceSelect } from './ChoiceSelect'
+import { LOG_BANDS, LOG_MODES } from './LogEntry'
 import { SpotDialog } from './SpotDialog'
+import { useAskBeforeClose } from '../features/askBeforeClose'
 import { QslCardsToSend } from './QslCardsToSend'
 import { cardQueued } from '../features/qslLabels'
 import { ImportPreview } from './ImportPreview'
@@ -53,7 +60,7 @@ import { QslGlyphCell, QslKey } from './QslGlyphs'
 import './Logbook.css'
 import { SectionToolbar, SectionTray } from './SectionToolbar'
 import { announce } from '../announce'
-import { LogFilterBar, MY_CALLS, MyCallOptions } from './LogFilterBar'
+import { LogFilterBar, filterChips, MY_CALLS, MyCallOptions } from './LogFilterBar'
 import { PathGradeCell } from './prop/PathGradeCell'
 import { ParkNameCell } from './ParkNameCell'
 import { onParksChanged, parkListCount } from '../features/parkNames'
@@ -131,6 +138,7 @@ import {
   lotwSatBandFixes,
   lotwFixSatBands,
   downloadEqslReport,
+  getConnectionLog,
   getSettings,
 } from '../api'
 import { failureText, pushToast, withErrorToast } from '../toast'
@@ -140,7 +148,7 @@ import { callCardTrigger, qrzPageOf } from './CallCard'
 import { IotaCell, IotaIslandPick, IotaPrefillSource, IotaReferenceNote, useIotaIslandPick, useIotaPrefill } from './Iota'
 import { IOTA_ISLAND_TAG, normalizeIota, withIotaIsland } from '../features/iotaGroups'
 import type { FieldEdit, QrzCorrectResult, QsoEdit, RowAnswer, RowRef } from '../api'
-import { displayUtcDay } from '../features/dateFormat'
+import { displayUtcDay, useDateFormat } from '../features/dateFormat'
 
 interface Props {
   /** Default band / freq / mode for new manual entries (from the radio). */
@@ -176,6 +184,10 @@ interface Props {
   /** Opens Settings at a deep-link target (settings/registry). Absent where there is no Settings
    *  to open, and the LoTW signpost is not drawn. */
   onOpenSettings?: (where: string) => void
+  /** Open the Logbook in a window of its own. Absent in that window, and where there are no windows. */
+  onPopOut?: () => void
+  /** The Logbook in a window of its own: that window asks before it closes with something typed and not saved. */
+  ownWindow?: boolean
 }
 
 interface DraftQso {
@@ -230,8 +242,13 @@ interface DraftQso {
   qslCard: string
 }
 
-/** The word the operator must type to arm the full-log purge. It is COMPARED
- * against what they type, so it is a token and not prose — translating it would move the gate. */
+/** Why the list is empty though the log is not: the search, the filters on, or both, by name. */
+function noMatchLine(query: string, on: string[]): string {
+  const filters = on.join(', ')
+  if (!filters) return t('logbook.emptySearch', { query })
+  return query ? t('logbook.emptySearchFilters', { query, filters }) : t('logbook.emptyFilters', { filters })
+}
+
 /** A toolbar group's name, as its button and its tray say it. */
 function groupLabel(g: LogGroup): string {
   switch (g) {
@@ -258,9 +275,20 @@ const DOCK_EDGES_PX = 56
  *  opens over the window); between the two least widths it is the short reading card with its Open card button. */
 export const DOCK_CARD_MIN_REM = 34
 
+/** The bands Log QSO offers: the log strip's own list. */
+const BAND_CHOICES = LOG_BANDS.map((b) => b.band)
+
+/** Whether `band` holds the frequency box's text; null for a band the table does not name (6mm). */
+function bandHolds(band: string, freq: string): boolean | null {
+  const r = bandRangeForLabel(band.trim().toLowerCase())
+  return r && Number(freq) >= r.lo && Number(freq) <= r.hi
+}
+
 /** The toolbar's groups, each a tray of the header's buttons. */
 type LogGroup = 'import' | 'export' | 'sync' | 'tools'
 
+/** The word the operator must type to arm the full-log purge. It is COMPARED
+ * against what they type, so it is a token and not prose — translating it would move the gate. */
 const PURGE_WORD = 'DELETE'
 
 /** One contact by its id, with the edit key a change to it must send: read as the list reads its rows,
@@ -370,6 +398,45 @@ const LOTW_BACKLOG = { kind: 'lotwBacklog' } as const satisfies LogQuestion
 /** How many contacts the log holds: the count badge, the purge warning, the exports' gates. */
 const LOG_SIZE = { kind: 'logSize' } as const satisfies LogQuestion
 
+/** What the log is; or, while it has not taken a change or contacts wait for another log, that (features/logSave).
+ *  In words here too, on the screen where contacts are edited: the top bar's sign can be cut to its flag. */
+function LogSub() {
+  const [lane, setLane] = useState<StatusItem[]>([])
+  useEffect(() => subscribeStatus(setLane), [])
+  const unsaved = lane.find((i) => i.id === 'logSave') ?? lane.find((i) => i.id === 'logWaits')
+  if (!unsaved) return <span className="log-sub">{t('logbook.subtitle')}</span>
+  return (
+    <span className="log-sub log-unsaved" role="status" title={unsaved.detail}>
+      {unsaved.line ?? unsaved.brief ?? unsaved.message}
+    </span>
+  )
+}
+
+type RadioFields = Pick<DraftQso, 'band' | 'freq' | 'mode'>
+
+/** A new contact's form with nothing typed; its band, frequency and mode are the radio's. */
+const EMPTY_DRAFT: Omit<DraftQso, keyof RadioFields> = {
+  call: '',
+  grid: '',
+  rstSent: '',
+  rstRcvd: '',
+  name: '',
+  qth: '',
+  comment: '',
+  notes: '',
+  whenDate: '',
+  whenTime: '',
+  endTime: '',
+  state: '',
+  txPower: '',
+  parkTheirRef: '',
+  parkMyRef: '',
+  iota: '',
+  myGrid: '',
+  myRig: '',
+  qslSentVia: '',
+  qslCard: '',
+}
 
 export function Logbook({
   defaultBand,
@@ -384,6 +451,8 @@ export function Logbook({
   activation,
   lotwSetUp,
   onOpenSettings,
+  onPopOut,
+  ownWindow = false,
 }: Props) {
   // The desktop asks `LogSource` for the pages of the list it shows (below, after the sort and
   // search state they are cut by). The source follows `logTick`, so the list moves when the log
@@ -401,31 +470,22 @@ export function Logbook({
   const sizeStatus = useLogStatus(LOG_SIZE)
   const sizeCurrent = sizeStatus === undefined || sizeStatus.state === 'current'
   const [showForm, setShowForm] = useState(false)
-  const [draft, setDraft] = useState<DraftQso>(() => ({
-    call: '',
-    grid: '',
-    band: defaultBand,
-    freq: defaultFreqMhz.toFixed(4),
-    mode: defaultMode,
-    rstSent: '',
-    rstRcvd: '',
-    name: '',
-    qth: '',
-    comment: '',
-    notes: '',
-    whenDate: '',
-    whenTime: '',
-    endTime: '',
-    state: '',
-    txPower: '',
-    parkTheirRef: '',
-    parkMyRef: '',
-    iota: '',
-    myGrid: '',
-    myRig: '',
-    qslSentVia: '',
-    qslCard: '',
-  }))
+  // What a new contact takes from the radio, as the boxes hold it.
+  const radioNow: RadioFields = { band: defaultBand, freq: defaultFreqMhz.toFixed(4), mode: defaultMode }
+  const [draft, setDraft] = useState<DraftQso>(() => ({ ...EMPTY_DRAFT, ...radioNow }))
+  // TYPED AND NOT SAVED, for the window's question before it closes: the form against what it held with nothing typed
+  // (`untyped`: empty, or the contact as opened to be corrected, or what a logged contact leaves for the next), a value
+  // still being typed into its Other… box, and a contact card's own typing. A new contact's band, frequency and mode are
+  // the radio's, or chosen for a run of contacts, so alone they are no contact. One left with Close is still in the
+  // form, so it counts.
+  const [untyped, setUntyped] = useState(draft)
+  const [otherTyped, setOtherTyped] = useState('')
+  const [cardTyped, setCardTyped] = useState(false)
+  const [dockTyped, setDockTyped] = useState(false)
+  // The three as they stand in a new contact's form since one of them was changed by hand; null until then.
+  const byHand = useRef<RadioFields | null>(null)
+  // A new contact's frequency box holds what was typed in it, not the radio's.
+  const freqTyped = useRef(false)
   const [err, setErr] = useState<string | null>(null)
   // Operators present in the log (#25) — drives whether the per-operator export is offered.
   // Recomputed when the log size changes, which is when a new operator can first appear.
@@ -652,6 +712,16 @@ export function Logbook({
   // THE DOCKED CARD (LogContactDock): the contact last focused in the table — by a click or the keys —
   // read whole beside it wherever the window has room for both (`dockShown`, below).
   const [docked, setDocked] = useState<{ q: LoggedQso; key: string; ref: RowRef | null } | null>(null)
+  // THE PANEL CLOSED WITH ITS ✕ (#779): the row that took the keyboard back, or null while the panel may show.
+  // That row having the keyboard, now or again later, does not open the panel; a click on it, Enter on the full
+  // card's window or another contact does. Not kept: the next visit to the Logbook starts with the panel.
+  const [dockClosed, setDockClosed] = useState<string | null>(null)
+  const dockOpen = dockShown && dockClosed === null
+  // The contact being read is the station the maps follow (features/mapStation), until the Logbook closes.
+  const readCall = dockClosed === null ? docked?.q.call : undefined
+  const readGrid = dockClosed === null ? docked?.q.grid : undefined
+  useEffect(() => publishStation('log', seatOf(readCall, readGrid)), [readCall, readGrid])
+  useEffect(() => () => publishStation('log', null), [])
   // THE FULL CARD IN THE DOCK (`dockFull`): the card says while it holds unsaved typing, and the dock moves to
   // another contact only once the operator has said what becomes of it. `dockAsk` is the contact being asked
   // about (one question at a time); `dockKept` the one the operator said no for, so the focus coming back to its
@@ -662,6 +732,7 @@ export function Logbook({
   const dockEl = useRef<HTMLDivElement>(null)
   const onDockDirty = useCallback((dirty: boolean) => {
     dockDirty.current = dirty
+    setDockTyped(dirty)
     if (!dirty) dockKept.current = null
   }, [])
   const editingKey = editing?.key ?? null
@@ -795,6 +866,27 @@ export function Logbook({
   // One download at a time: while this runs, LoTW's own button waits, and the other way round.
   const [fetching, setFetching] = useState<'all' | 'lotw' | null>(null)
   const fetchingAll = fetching === 'all'
+  // A large LoTW report can take many minutes: while one arrives, the Connections log's newest LoTW
+  // line ("… 6.6 MB so far") stands in the tray, in the station's own words. Never one from before
+  // this fetch: that would say an earlier download's end, or its refusal, of this one.
+  const [lotwSays, setLotwSays] = useState('')
+  useEffect(() => {
+    if (!fetching) return
+    let live = true
+    const began = Math.floor(Date.now() / 1000)
+    const id = window.setInterval(() => {
+      getConnectionLog()
+        .then((l) => live && setLotwSays(l.find((e) => e.connector === 'LoTW' && e.tsUnix >= began)?.message ?? ''))
+        // Kept to the station's own screen (its lines have carried keys): elsewhere none is shown,
+        // and the one that stood here goes when somebody starts watching from away.
+        .catch(() => live && setLotwSays(''))
+    }, 5_000)
+    return () => {
+      live = false
+      window.clearInterval(id)
+      setLotwSays('')
+    }
+  }, [fetching])
   const onDownloadConfirmations = async () => {
     if (fetching) return
     setFetching('all')
@@ -899,7 +991,7 @@ export function Logbook({
     })
     if (!yes) return
     setUploading(true)
-    const r = await withErrorToast(() => lotwFixSatBands(ids), t('logbook.lotw.upload.failed'))
+    const r = await withErrorToast(() => askingForCall((...say) => lotwFixSatBands(ids, ...say)), t('logbook.lotw.upload.failed'))
     setUploading(false)
     if (r) reportLotwUpload(r)
     load()
@@ -908,7 +1000,7 @@ export function Logbook({
   // Sign + upload the unsent batch to LoTW via the operator's TQSL.
   const onUploadLotw = async () => {
     setUploading(true)
-    const r = await withErrorToast(() => uploadLotwReport(), t('logbook.lotw.upload.failed'))
+    const r = await withErrorToast(() => askingForCall(uploadLotwReport), t('logbook.lotw.upload.failed'))
     setUploading(false)
     if (!r) return
     reportLotwUpload(r)
@@ -918,8 +1010,10 @@ export function Logbook({
   // What a LoTW upload answered, said: the batch upload's and the satellite re-upload's.
   const reportLotwUpload = (r: UploadReport) => {
     const n = r.dispatched
-    if (r.outcome === 'none') pushToast(t('logbook.lotw.upload.nothingNew'), 'info')
-    else if (r.outcome === 'pending')
+    if (r.outcome === 'none') {
+      // "Nothing new" is not so when contacts were left out: the note below says they were.
+      if (!r.leftNoCall) pushToast(t('logbook.lotw.upload.nothingNew'), 'info')
+    } else if (r.outcome === 'pending')
       pushToast(t('logbook.lotw.upload.pending', { count: n }), 'success')
     else if (r.outcome === 'duplicate')
       pushToast(t('logbook.lotw.upload.duplicate', { count: n }), 'info')
@@ -962,8 +1056,20 @@ export function Logbook({
 
   const setField = (k: keyof DraftQso, v: string) => {
     setErr(null)
-    setDraft((prev) => ({ ...prev, [k]: v }))
+    const next: Partial<DraftQso> = { [k]: v }
+    if (!editing && (k === 'band' || k === 'freq' || k === 'mode')) {
+      if (k === 'freq') freqTyped.current = v !== ''
+      // A contact on a band the radio's frequency is not in was not made on that frequency: the box is emptied, and
+      // the contact is logged on its band alone. A frequency that was typed stays, and `misfit` says they differ.
+      if (k === 'band' && !freqTyped.current && !bandHolds(v, draft.freq)) next.freq = ''
+      byHand.current = { band: draft.band, freq: draft.freq, mode: draft.mode, ...next }
+    }
+    setDraft((prev) => ({ ...prev, ...next }))
   }
+  /** The frequency is outside the band beside it. Not asked of a satellite row, whose box holds the uplink. */
+  const misfit = !editingLegs && Number(draft.freq) > 0 && bandHolds(draft.band, draft.freq) === false
+  /** What the date boxes ask for, as their refusals name it. */
+  const datePattern = utcDatePattern(useDateFormat())
   // Marks the time box while what is in it is not a 24-hour UTC time; saving then refuses.
   const whenTimeBad = draft.whenTime.trim() !== '' && parseUtcTime(draft.whenTime) === null
   // The same for the date box — a day that does not exist (2026-02-30) is refused, not rolled
@@ -1016,7 +1122,7 @@ export function Logbook({
   const startEdit = (q: LoggedQso, key: string, ref: RowRef | null) => {
     setErr(null)
     setEditing({ key, row: q, ref })
-    setDraft({
+    const opened: DraftQso = {
       call: q.call,
       grid: q.grid ?? '',
       band: q.band,
@@ -1040,7 +1146,10 @@ export function Logbook({
       myRig: q.myRig ?? '',
       qslSentVia: q.qslSent?.sent ? (q.qslSent.via ?? 'SENT') : '',
       qslCard: q.qslRcvd?.card ? '1' : '',
-    })
+    }
+    setDraft(opened)
+    setUntyped(opened)
+    setOtherTyped('')
     setShowForm(true)
   }
 
@@ -1068,11 +1177,45 @@ export function Logbook({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per handoff (`ts` is its nonce)
   }, [focusCall])
 
+  // A NEW CONTACT IS WHERE THE RADIO IS, UNTIL ITS CALL IS TYPED. The Logbook in a window of its own stays open for hours,
+  // its form too, while the radio moves; the form kept the band, frequency and mode of when it opened, and the contact
+  // went in the log on those. So the three follow the radio while the form is open for a new contact, and stand still
+  //   · from the first letter of the call: that contact is being made on what the boxes say. A call taken out to be typed
+  //     again leaves them as they are; only the radio's next move is followed;
+  //   · once one of the three is changed by hand: all three, for as long as this Logbook is on screen. A run of old
+  //     contacts stays on the band typed for it, over every contact logged, the form closed and opened, and one of them
+  //     corrected on the way. What was changed is remembered (`byHand`), not told from the values: a band typed back to
+  //     the radio's was typed too;
+  //   · always, for a contact being corrected.
+  // The time is not held here: both boxes empty is the moment the contact is logged.
+  const follow = () => {
+    if (!editing && !byHand.current && !draft.call.trim()) setDraft((prev) => ({ ...prev, ...radioNow }))
+  }
+  useEffect(() => {
+    if (showForm) follow()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- on the radio's move only, never on a box's
+  }, [radioNow.band, radioNow.freq, radioNow.mode])
+  const openForm = () => {
+    follow()
+    setShowForm(true)
+  }
   const cancelForm = () => {
     setShowForm(false)
     setEditing(null)
     setErr(null)
+    // A correction leaves nothing of its contact behind, saved or not: the next Log QSO is a new contact.
+    if (editing) {
+      const empty = { ...EMPTY_DRAFT, ...(byHand.current ?? radioNow) }
+      setDraft(empty)
+      setUntyped(empty)
+    }
   }
+  const formTyped =
+    (editing !== null && otherTyped.trim() !== '') ||
+    (Object.keys(draft) as (keyof DraftQso)[]).some((k) => draft[k] !== untyped[k] && (editing !== null || !(k in radioNow)))
+  useAskBeforeClose(ownWindow, formTyped || cardTyped || dockTyped, () => {
+    if (formTyped) setShowForm(true)
+  })
 
   // Manual (re-)push of one logged QSO to QRZ — the VERIFICATION path: push a
   // real contact you already made and check it lands on logbook.qrz.com. A
@@ -1131,10 +1274,10 @@ export function Logbook({
   // Remove the duplicate a missed replace created — permanent, and only ever the record QRZ
   // itself reported adding.
   const onCorrectQrzRecover = async () => {
-    if (!qrzFix) return
+    if (!qrzFix?.result) return
     setQrzFix({ ...qrzFix, phase: 'recovering' })
     try {
-      const said = await qrzCorrectUndoMiss()
+      const said = await qrzCorrectUndoMiss(qrzFix.result.message)
       setQrzFix({ ...qrzFix, phase: 'done', text: said, result: null })
       pushToast(said, 'success', 7000)
     } catch (e) {
@@ -1199,7 +1342,7 @@ export function Logbook({
     if (refused === 'timeless') return pushToast(t('logbook.push.lotw.timeless', { call: q.call }), 'info', 6000)
     if (!ref) return
     setUploading(true)
-    const r = await withErrorToast(() => uploadLotwReportByIds([ref.id]), t('logbook.lotw.upload.failed'))
+    const r = await withErrorToast(() => askingForCall((...say) => uploadLotwReportByIds([ref.id], ...say)), t('logbook.lotw.upload.failed'))
     setUploading(false)
     if (!r) return
     if (r.outcome === 'pending') pushToast(t('logbook.push.lotw.ok', { call: q.call }), 'success', 5000)
@@ -1746,14 +1889,13 @@ export function Logbook({
   // page has not landed is a placeholder, which holds the focus until it does.
   const keysId = useId()
   const [focusKey, setFocusKey] = useState<string | null>(null)
-  const [focusTo, setFocusTo] = useState<number | null>(null)
+  /** Where the keyboard is going: a place in the list, or a contact by its key wherever it is by then. */
+  const [focusTo, setFocusTo] = useState<number | string | null>(null)
   /** The row whose pencil opened the form (the keyboard goes back to it when it closes), and
    *  whether the keyboard is still to go INTO the form. */
   const formFromGrid = useRef<string | null>(null)
   const formWanted = useRef(false)
   const formRef = useRef<HTMLFormElement>(null)
-  /** A contact deleted from the keys: the focus waits for the row that takes its place. */
-  const focusAfter = useRef<string | null>(null)
   /** The pinned search box + headers' height, as of the last commit. */
   const stickyH = useRef(0)
   /** Where rows start to be SEEN, in the list's coordinates, at scroll `top`: under the sticky
@@ -1772,6 +1914,7 @@ export function Logbook({
   /** Show `next` in the dock. With unsaved typing on the full card, only once the operator says to drop it. */
   const dockTo = (next: { q: LoggedQso; key: string; ref: RowRef | null }) => {
     if (!dockFull || !dockDirty.current || !docked || docked.key === next.key) {
+      setDockClosed(null)
       setDocked(next)
       return
     }
@@ -1795,6 +1938,13 @@ export function Logbook({
       } else dockKept.current = next.key
     })
   }
+  /** Close the panel; the keyboard goes to the contact's row (the effect on `dockClosed`, below). With unsaved
+   *  typing the card asked first, and this runs on the answer: the rows may have moved since the ✕ was pressed, so
+   *  no place in the list is taken here, and the typing is dropped, so nothing asks about it again. */
+  const closeDock = () => {
+    dockDirty.current = false
+    setDockClosed(docked?.key ?? '')
+  }
   /** The docked card's own contact read again (after its save, or an Undo in its History), or another of the
    *  call's contacts shown on it. */
   const dockRead = (id: string) => {
@@ -1817,8 +1967,9 @@ export function Logbook({
     // Once the card is drawn for this contact: its first box, without scrolling the page under it.
     requestAnimationFrame(() => dockEl.current?.querySelector<HTMLElement>('.contact-card input:not([readonly])')?.focus({ preventScroll: true }))
   }
-  /** Put the keyboard on row `index`: seen whole, then focused once drawn (the effect below). */
-  const moveFocus = (index: number) => {
+  /** Put the keyboard on row `index`: seen whole, then focused once drawn (the effect below). With `key`, on that
+   *  contact's row, should the list move before the focus is given. */
+  const moveFocus = (index: number, key?: string) => {
     const el = scrollRef.current
     const item = rowVirtualizer.measurementsCache[index]
     if (el && item) {
@@ -1831,7 +1982,7 @@ export function Logbook({
         rowVirtualizer.scrollOffset = el.scrollTop // drawn there by the next render, not a frame on
       }
     }
-    setFocusTo(index)
+    setFocusTo(key ?? index)
   }
   // A CONTACT CONFIRMED UNDER THE UNCONFIRMED-ONLY CHIP SAYS IT LEFT THE LIST (#623). Marking a card
   // received — from the row's QSL menu, the edit form or the contact card — confirms the contact, so
@@ -1916,13 +2067,11 @@ export function Logbook({
     } else if (row && (e.key === 'Enter' || e.key === 'Delete')) {
       e.preventDefault()
       if (e.key === 'Delete') {
-        // The question takes the keyboard (a dialog puts it nowhere when it closes); the answer
-        // gives it back to this place in the list: the same contact, or — once it is gone — the one
-        // that takes its place.
-        void onDelete(row.q, row.key, row.ref).then((deleted) => {
-          focusAfter.current = deleted ? row.key : null
-          setFocusTo(index)
-        })
+        // The question takes the keyboard; the answer gives it back to the same contact, or, once that
+        // is gone, to the one that takes its place. By contact, never by its place in the list:
+        // contacts logged while the question stands move every row under it.
+        const next = (rowAt(index + 1) ?? rowAt(index - 1))?.key ?? null
+        void onDelete(row.q, row.key, row.ref).then((deleted) => setFocusTo(deleted ? next : row.key))
       } else {
         // Enter opens the row's contact card, as a double-click does; its pencil still opens the
         // edit form.
@@ -1935,9 +2084,11 @@ export function Logbook({
     stickyH.current = scrollRef.current?.querySelector<HTMLElement>('.log-sticky')?.offsetHeight ?? 0
     const wrap = rowsWrapRef.current
     if (focusTo === null || !wrap) return
-    const at = Math.min(focusTo, listTotal - 1)
-    if (focusAfter.current !== null && rowAt(at)?.key === focusAfter.current) return
-    focusAfter.current = null
+    const at = typeof focusTo === 'string' ? virtualRows.find((v) => rowAt(v.index)?.key === focusTo)?.index : Math.min(focusTo, listTotal - 1)
+    if (at === undefined) {
+      setFocusTo(null)
+      return
+    }
     const el = ([...wrap.children] as HTMLElement[]).find((c) => c.dataset.index === String(at))
     if (!el) return
     // Only while the keyboard is still the grid's: on a row, or lost with a row scrolled away.
@@ -1949,6 +2100,18 @@ export function Logbook({
     el.focus({ preventScroll: true })
     if (!el.classList.contains('placeholder')) setFocusTo(null)
   })
+  // The panel closed: the keyboard goes to its contact's row, as the list has it now. With that row scrolled out of
+  // the list, or gone from it, to the first row in view, so closing leaves the list on what is being read.
+  useLayoutEffect(() => {
+    if (dockClosed === null) return
+    const at = virtualRows.find((v) => rowAt(v.index)?.key === dockClosed) ?? firstSeen
+    const key = at && rowAt(at.index)?.key
+    if (!at || !key) return
+    // Named first, so that row taking the keyboard does not open the panel.
+    if (key !== dockClosed) setDockClosed(key)
+    else moveFocus(at.index, key)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- on the panel closing only
+  }, [dockClosed])
   // A row's pencil: the keyboard goes into the form, and back to that row when it closes.
   useEffect(() => {
     if (showForm && formWanted.current) {
@@ -2170,7 +2333,7 @@ export function Logbook({
     const whenTyped = draft.whenDate.trim() !== '' || draft.whenTime.trim() !== ''
     const when = whenTyped ? utcDateTimeToUnix(draft.whenDate, draft.whenTime) : null
     if (whenTyped && when === null) {
-      setErr(t('logbook.form.whenInvalid', { date: UTC_DATE_FORMAT, ...UTC_TIME_FORMATS }))
+      setErr(t('logbook.form.whenInvalid', { date: datePattern, ...UTC_TIME_FORMATS }))
       return
     }
     if (endTimeBad) {
@@ -2297,6 +2460,14 @@ export function Logbook({
         qslSentVia: (draft.qslSentVia || null) as QsoEdit['qslSentVia'],
         qslCard: draft.qslCard === '1',
       }
+      // A box left as it opened saves the contact's own value, not the box's text: that shows a frequency to four
+      // decimals and is trimmed or put in capitals above, and an end time is read as within a day of the start.
+      const untouched = (...ks: (keyof DraftQso)[]) => ks.every((k) => draft[k] === untyped[k])
+      for (const k of ['call', 'grid', 'state', 'band', 'mode', 'rstSent', 'rstRcvd', 'name', 'qth', 'comment', 'notes', 'myGrid', 'myRig'] as const) {
+        if (untouched(k)) Object.assign(edit, { [k]: existing[k] ?? null })
+      }
+      if (untouched('freq')) edit.freqMhz = existing.freqMhz
+      if (untouched('whenDate', 'whenTime', 'endTime')) edit.timeOffUnix = existing.timeOffUnix ?? null
       // An island is one group's: a new group, or a box cleared, takes off the island the contact
       // had. (A cleared box leaves the stored group itself, as blank does on this form; the island
       // goes so the operator is never left with one they meant to remove.)
@@ -2311,12 +2482,7 @@ export function Logbook({
         startEdit(answer.current.row, editing.key, { id: ref.id, editKey: answer.current.editKey })
         return
       }
-      if (answer.kind === 'gone') {
-        cancelForm()
-        return
-      }
       cancelForm()
-      setDraft((prev) => ({ ...prev, call: '', grid: '', rstSent: '', rstRcvd: '', name: '', qth: '', comment: '', notes: '', whenDate: '', whenTime: '', endTime: '', state: '', txPower: '', parkTheirRef: '', parkMyRef: '', iota: '', myGrid: '', myRig: '', qslSentVia: '', qslCard: '' }))
       return
     }
     const snap = await withErrorToast(() => logQso(record, undefined, iotaPrefill.taken), t('logbook.form.logFailed'))
@@ -2324,7 +2490,11 @@ export function Logbook({
       load()
       iotaPrefill.reset()
       setShowForm(false)
-      setDraft((prev) => ({ ...prev, call: '', grid: '', rstSent: '', rstRcvd: '', name: '', qth: '', comment: '', notes: '', whenDate: '', whenTime: '', endTime: '', state: '', txPower: '', iota: '', myGrid: '', myRig: '' }))
+      const logged = (d: DraftQso): DraftQso => ({ ...d, call: '', grid: '', rstSent: '', rstRcvd: '', name: '', qth: '', comment: '', notes: '', whenDate: '', whenTime: '', endTime: '', state: '', txPower: '', iota: '', myGrid: '', myRig: '' })
+      setDraft(logged)
+      setUntyped(logged(draft))
+      // The next contact is on this frequency only while it is on this band.
+      freqTyped.current = false
       // QRZ/ClubLog/eQSL auto-upload happens in the BACKEND log funnel now
       // (every log path, the engine auto-log included); outcomes toast via the
       // snapshot uploadTick.
@@ -2722,27 +2892,19 @@ export function Logbook({
               uploaded log is the worse failure. */}
           <label className="log-export-range" title={t('logbook.export.from.title')}>
             <span>{t('logbook.export.from.label')}</span>
-            <input
+            <UtcDateInput
               className={`settings-input mono log-export-date${exportFromBad ? ' invalid' : ''}`}
               value={exportFrom}
-              onChange={(e) => setExportFrom(e.target.value)}
-              placeholder={UTC_DATE_FORMAT}
-              maxLength={10}
-              spellCheck={false}
-              autoComplete="off"
+              onChange={setExportFrom}
               aria-invalid={exportFromBad}
             />
           </label>
           <label className="log-export-range" title={t('logbook.export.to.title')}>
             <span>{t('logbook.export.to.label')}</span>
-            <input
+            <UtcDateInput
               className={`settings-input mono log-export-date${exportToBad ? ' invalid' : ''}`}
               value={exportTo}
-              onChange={(e) => setExportTo(e.target.value)}
-              placeholder={UTC_DATE_FORMAT}
-              maxLength={10}
-              spellCheck={false}
-              autoComplete="off"
+              onChange={setExportTo}
               aria-invalid={exportToBad}
             />
           </label>
@@ -2789,7 +2951,7 @@ export function Logbook({
             }
             title={
               exportRangeBad
-                ? t('logbook.export.rangeInvalid', { date: UTC_DATE_FORMAT })
+                ? t('logbook.export.rangeInvalid', { date: datePattern })
                 : exportMadeAs
                   ? t('logbook.export.narrowed.title')
                 : exportFrom || exportTo
@@ -2847,7 +3009,7 @@ export function Logbook({
             }
             title={
               exportRangeBad
-                ? t('logbook.export.rangeInvalid', { date: UTC_DATE_FORMAT })
+                ? t('logbook.export.rangeInvalid', { date: datePattern })
                 : exportMadeAs
                   ? t('logbook.export.narrowed.title')
                 : exportFrom || exportTo
@@ -3070,10 +3232,20 @@ export function Logbook({
               {t('logbook.lotw.satFix.label', { count: satFixIds.length })}
             </button>
           )}
+          {/* A screen reader hears once that a download runs, and its toast says the end: the line
+              changes every few seconds for up to an hour, so it is no live region. */}
+          <span className="sr-only" role="status">{fetching ? t('logbook.confirmations.all.busy') : ''}</span>
+          {lotwSays && <span className="log-tray-says">{lotwSays}</span>}
           </>
         )}
         {tray === 'tools' && (
           <>
+          {/* In the tray, not on the toolbar: even the glyph alone put the Spanish toolbar on a second line at 1366 px. */}
+          {onPopOut && (
+            <button type="button" className="export-btn log-popout" onClick={onPopOut} title={t('logbook.popOut.title')}>
+              {t('logbook.popOut.label')}
+            </button>
+          )}
           <button
             type="button"
             className="export-btn"
@@ -3281,7 +3453,7 @@ export function Logbook({
             <button
               type="button"
               className="export-btn"
-              onClick={() => (showForm ? cancelForm() : setShowForm(true))}
+              onClick={() => (showForm ? cancelForm() : openForm())}
             >
               {showForm ? t('logbook.form.close') : t('logbook.form.open')}
             </button>
@@ -3296,7 +3468,7 @@ export function Logbook({
               {logSize}
             </span>
           )}
-          <span className="log-sub">{t('logbook.subtitle')}</span>
+          <LogSub />
           {listTotal !== logSize && listTotal > 0 && (
             <span className="log-summary-item">{t('logbook.summary.shown', { count: listTotal })}</span>
           )}
@@ -3351,22 +3523,38 @@ export function Logbook({
             </label>
             <label className="logbook-field">
               <span>{editingLegs ? t('contactCard.band.rx') : t('logbook.field.band.label')}</span>
-              <input
+              <ChoiceSelect
                 className="settings-input"
+                label={editingLegs ? t('contactCard.band.rx') : t('logbook.field.band.label')}
+                options={BAND_CHOICES}
                 value={draft.band}
-                onChange={(e) => setField('band', e.target.value)}
-                autoComplete="off"
+                onCommit={(v) => setField('band', v)}
+                onTyping={setOtherTyped}
+                unsetPlaceholder={draft.band === ''}
                 title={editingLegs ? t('contactCard.band.rxTitle', { tx: editingLegs.tx, rx: editingLegs.rx }) : undefined}
               />
             </label>
             <label className="logbook-field">
               <span>{t('logbook.field.freq.label')}</span>
-              <input className="settings-input" type="number" step="0.0001" value={draft.freq} onChange={(e) => setField('freq', e.target.value)} autoComplete="off" />
+              <input className="settings-input" type="number" step="0.000001" value={draft.freq} onChange={(e) => setField('freq', e.target.value)} autoComplete="off" />
             </label>
             <label className="logbook-field">
               <span>{t('logbook.field.mode.label')}</span>
-              <input className="settings-input" value={draft.mode} onChange={(e) => setField('mode', e.target.value)} autoComplete="off" />
+              <ChoiceSelect
+                className="settings-input"
+                label={t('logbook.field.mode.label')}
+                options={LOG_MODES}
+                value={draft.mode}
+                onCommit={(v) => setField('mode', v)}
+                onTyping={setOtherTyped}
+                unsetPlaceholder={draft.mode === ''}
+              />
             </label>
+            {misfit && (
+              <span className="le-ov-warn logbook-field-wide" role="alert">
+                {t('logEntry.override.offBand', { freq: draft.freq, band: draft.band })}
+              </span>
+            )}
             <label className="logbook-field">
               <span>{t('logbook.field.rstSent.label')}</span>
               <input className="settings-input" value={draft.rstSent} onChange={(e) => setField('rstSent', e.target.value)} autoComplete="off" />
@@ -3380,14 +3568,10 @@ export function Logbook({
               {/* UTC as typed, beside the time and for the same reason (#280): a native date
                   control is drawn in the OS locale and its "Today" fills the LOCAL date, which
                   after 0000Z west of Greenwich is the previous UTC day. */}
-              <input
+              <UtcDateInput
                 className={`settings-input mono logbook-when${whenDateBad ? ' invalid' : ''}`}
                 value={draft.whenDate}
-                onChange={(e) => setField('whenDate', e.target.value)}
-                placeholder={UTC_DATE_FORMAT}
-                maxLength={10}
-                spellCheck={false}
-                autoComplete="off"
+                onChange={(v) => setField('whenDate', v)}
                 aria-invalid={whenDateBad}
                 title={t('logbook.field.when.title')}
               />
@@ -3447,6 +3631,7 @@ export function Logbook({
                 className="settings-input"
                 type="number"
                 min="0"
+                step="any"
                 value={draft.txPower}
                 onChange={(e) => setField('txPower', e.target.value)}
                 autoComplete="off"
@@ -3625,7 +3810,15 @@ export function Logbook({
           the card takes the rest. Where the window cannot hold both (dockShown) there is no card and the
           table takes the whole width. */}
       <div
-        className={`log-body${dockShown ? ' docked' : ''}`}
+        className={`log-body${dockOpen ? ' docked' : ''}`}
+        // Closing a card with unsaved typing asks first, and the question then gives the keyboard back to the ✕;
+        // with the ✕ gone, to this box (focusReturn's group). The row the panel closed onto takes it from here.
+        onFocus={(e) => {
+          if (e.target !== e.currentTarget || dockClosed === null) return
+          const at = virtualRows.find((v) => rowAt(v.index)?.key === dockClosed)
+          // Once that return is over: taken from it midway, it would look for another place.
+          if (at) queueMicrotask(() => rowsWrapRef.current?.querySelector<HTMLElement>(`.logbook-row[data-index="${at.index}"]`)?.focus({ preventScroll: true }))
+        }}
         style={{ '--log-dock-min': `${DOCK_MIN_REM}rem` } as React.CSSProperties}
       >
       <div
@@ -3728,7 +3921,7 @@ export function Logbook({
           {listSays === 'reading' && <p className="empty">{t('logbook.reading')}</p>}
           {listSays === 'empty' && <p className="empty">{t('logbook.empty')}</p>}
           {listSays === 'noMatch' && (
-            <p className="empty">{t('logbook.emptySearch', { query: deferredSearch.trim() })}</p>
+            <p className="empty">{noMatchLine(deferredSearch.trim(), [...filterChips(filter).map((c) => c.label), ...(needsConfirmOnly ? [t('logbook.filter.unconfirmedOnly.label')] : [])])}</p>
           )}
           {listTotal > 0 && (
             <div
@@ -4092,7 +4285,7 @@ export function Logbook({
                   <div
                     // `in-card`: the contact the docked card is reading, marked on its row for as long
                     // as the card shows it (the keyboard's ring leaves with the focus; this stays).
-                    className={`log-row logbook-row${editingKey === key ? ' editing' : ''}${dockShown && dockedNow?.key === key ? ' in-card' : ''}`}
+                    className={`log-row logbook-row${editingKey === key ? ' editing' : ''}${dockOpen && dockedNow?.key === key ? ' in-card' : ''}`}
                     // ⛔ DOUBLE-CLICK, NOT A TENTH BUTTON. A view button in the action cluster
                     // was built first and MEASURED: ten controls need ~318 px of button plus
                     // nine gaps against a 336 px track floor, and the harness reported
@@ -4107,8 +4300,12 @@ export function Logbook({
                     // row itself, never through one of its controls, nor through its ⋯ menu (portaled
                     // out of the row, but React still bubbles its clicks here).
                     onClick={(e) => {
-                      if (!(e.ctrlKey || e.metaKey || e.shiftKey)) return
                       if (!e.currentTarget.contains(e.target as Node)) return
+                      if (!(e.ctrlKey || e.metaKey || e.shiftKey)) {
+                        // A plain click on the row the closed panel left the keyboard on (no focus to come).
+                        if (dockClosed === key) dockTo({ q, key, ref })
+                        return
+                      }
                       if ((e.target as HTMLElement).closest('button, a, input, select, textarea, label')) return
                       e.preventDefault()
                       pickRows(vrow.index, e.shiftKey)
@@ -4126,7 +4323,7 @@ export function Logbook({
                     tabIndex={key === tabStop ? 0 : -1}
                     onFocus={() => {
                       setFocusKey(key)
-                      dockTo({ q, key, ref })
+                      if (dockClosed !== key) dockTo({ q, key, ref })
                     }}
                     {...callMenu.on(key, q.call, { band: q.band })}
                     ref={rowVirtualizer.measureElement}
@@ -4152,13 +4349,13 @@ export function Logbook({
           )}
         </div>
       </div>
-      {dockFull && dockedNow ? (
+      {dockOpen && dockFull && dockedNow ? (
         // The full card, in the dock: one click on a contact reads and corrects it, with nothing over the window.
         <div className="log-dock-host" ref={dockEl}>
           <ContactCard
             docked
             open={{ row: dockedNow.q, ref: dockedNow.ref }}
-            onClose={() => {}}
+            onClose={closeDock}
             onSwitch={dockRead}
             save={saveEdit}
             onChanged={load}
@@ -4167,7 +4364,7 @@ export function Logbook({
             onDirty={onDockDirty}
           />
         </div>
-      ) : dockShown && (
+      ) : dockOpen && (
         <LogContactDock
           q={dockedNow?.q ?? null}
           onOpen={() => dockedNow && setCard({ row: dockedNow.q, ref: dockedNow.ref })}
@@ -4176,6 +4373,7 @@ export function Logbook({
             formWanted.current = true
             startEdit(dockedNow.q, dockedNow.key, dockedNow.ref)
           }}
+          onClose={closeDock}
         />
       )}
       </div>
@@ -4372,6 +4570,7 @@ export function Logbook({
         onChanged={load}
         onReload={reloadCard}
         logTick={logTick}
+        onDirty={setCardTyped}
       />
       <QslCardsToSend open={showCards} onClose={() => setShowCards(false)} onChanged={load} />
       <RecentlyDeleted open={showDeleted} onClose={() => setShowDeleted(false)} onRestored={load} />

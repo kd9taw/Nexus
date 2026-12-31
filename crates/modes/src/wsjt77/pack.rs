@@ -482,7 +482,17 @@ fn pack28_raw(c13: &mut W13, ledger: &mut Ledger) -> R<i64> {
         .iter()
         .filter(|c| c.is_ascii_uppercase())
         .count();
-    if !(2..=3).contains(&iarea) || nplet == 0 || npdig + 1 >= iarea || nslet > 3 {
+    // ⛔ The last two conditions: only letters after the digit, only letters and digits before it.
+    // Without them (WSJT-X 3.0.2) `W1AW/P` counts three letters, passes for a standard call and is
+    // packed with its slash as a letter: `W1AVZ`, another station's call. Hashed, as WSJT-X's own
+    // `pack77_c28_standard_shape` (3.2 and later) does it. The vendored `pack28` has the same two.
+    if !(2..=3).contains(&iarea)
+        || nplet == 0
+        || npdig + 1 >= iarea
+        || nslet > 3
+        || npdig + nplet + 1 != iarea
+        || iarea + nslet != n
+    {
         ledger.save(c13);
         return Ok(NTOKENS + ihashcall(c13, 22));
     }

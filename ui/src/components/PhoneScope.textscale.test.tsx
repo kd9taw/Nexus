@@ -20,7 +20,7 @@
 // at 125 %" is geometry and jsdom never lays out; this asserts only that the font the draw
 // path hands the canvas carries the zoom, which is the thing that was missing.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { render, cleanup } from '@testing-library/react'
+import { act, render, cleanup } from '@testing-library/react'
 import { PhoneScope } from './PhoneScope'
 import { setScaleDigitsMirror } from '../features/scaleDigits'
 
@@ -113,6 +113,9 @@ function paintOn(ctx: object) {
 }
 
 beforeEach(() => {
+  // The clock is the test's own, so a stretch of frames is that many frames on any machine: on the
+  // real one, a busy computer ran too few of them in the time the test gave it.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance', 'Date'] })
   rowsServed = 0
   rowShape = { loHz: 0, hiHz: 4000, source: 'rx' }
   const rec = recordingCtx()
@@ -160,9 +163,13 @@ afterEach(() => {
   globalThis.requestAnimationFrame = realRaf
   globalThis.cancelAnimationFrame = realCaf
   vi.restoreAllMocks()
+  vi.useRealTimers()
 })
 
-const runFrames = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const runFrames = (ms: number) =>
+  act(async () => {
+    await vi.advanceTimersByTimeAsync(ms)
+  })
 
 /** Font size in px parsed out of a canvas font shorthand. */
 function px(font: string): number {

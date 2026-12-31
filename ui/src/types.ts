@@ -198,6 +198,17 @@ export interface OpeningView {
   octant: string
   bearingDeg: number
   maxKm: number
+  /** The distance within which 8 of 10 of the stations behind the opening are: how far the maps draw
+   *  it (features/openingWedges). Absent from an older station. */
+  typicalKm?: number
+  /** When the band rose above its usual (Unix seconds); with the band it names the opening. Null for a
+   *  band listed as open without that being known; absent from an older station. */
+  openedUtc?: number | null
+  /** What can be said of a band that is only listed as open: null for an opening, absent from an older
+   *  station. `quiet`: the stations of either have been gone for up to ten minutes, and the row shows what
+   *  it last had. Every place that shows the band as open says it (openingAlert.ts `standingWords`), and
+   *  one with no room for the words does not call a quiet band open. */
+  standing?: 'unknown' | 'usual' | 'above' | 'quiet' | null
   probability: number
   stations: number
   confidence: string
@@ -209,7 +220,8 @@ export interface OpeningView {
   anomalyZ: number
   /** Seconds since onset (stamped by the tracker in the command layer). */
   onsetSecs: number
-  /** Just opened this poll — drives the one-shot alert. */
+  /** Opened within the last ten minutes (from an older station: at this poll). A window that alerts
+   *  announces each opening once (openingAlert.ts `openingsToAnnounce`). */
   isNew: boolean
   note: string
 }
@@ -629,7 +641,7 @@ export interface BestTimesView {
   storm?: StormNote
   spaceNow?: SpaceNow
 }
-/** One of the ten fixed DX regions with its path over the day (`get_path_regions`). */
+/** One of the fixed DX regions with its path over the day (`get_path_regions`). */
 export interface RegionPathDay {
   id: string
   lat: number
@@ -659,11 +671,23 @@ export interface HeardMe {
   octant: string
   ageSecs: number
 }
+/** One receiver's newest report of the operator on one band in one mode. */
+export interface HeardMeOn {
+  call: string
+  band: string
+  mode: string
+  /** When the report reached Nexus (Unix seconds), not when they heard the operator. */
+  time: number
+  snr: number | null
+}
 /** "Am I getting out?" — who is hearing the operator now (observed). */
 export interface GettingOut {
   count: number
   maxKm: number
   reports: HeardMe[]
+  /** The same reports, the newest per station, band and mode: what a decode or roster row is marked
+   *  with (features/heardMe). Absent from an older station. */
+  marks?: HeardMeOn[]
 }
 /** One OVATION aurora-oval sample (probability 0..100 %) for the map overlay. */
 export interface AuroraPoint {
@@ -848,6 +872,9 @@ export interface SatView {
      * pre-classification behaviour, never to a guessed class. An EMPTY array
      * is a different answer: classified, with nothing live to work. */
     classes?: string[] | null
+    /** A satellite that only sends: a weather satellite with pictures on 137 MHz. `amateur` is
+     * false and `classes` empty beside it. Absent otherwise. */
+    receiveOnly?: boolean
   }[]
   /** Sorted by AOS; geometry only — no transponder/workability claim. */
   passes: SatPass[]
@@ -1179,6 +1206,9 @@ export interface SatTransponderHeld {
   /** Which radio the pick BOUND to and what it actually wrote. Null when no
    * pick has been made. */
   binding: SatBinding | null
+  /** While the pick waits for an over to end (`binding.waits`): the bird that
+   * over is on, null for none. */
+  working?: string | null
 }
 
 /** Which rig a satellite pick routed to, and what the tune-on-pick actually
@@ -1209,6 +1239,9 @@ export interface SatBinding {
   pendingUplinkMhz: number | null
   /** Why nothing (or one leg only) moved. Null = it all landed. */
   note: string | null
+  /** Picked while the radio transmits: nothing has been sent yet, and all of it
+   * goes out when the transmission ends. */
+  waits?: boolean
 }
 
 /** Real-time solar wind (DSCOVR) — the leading geomagnetic indicator (leads Kp/A). */
@@ -1383,6 +1416,9 @@ export interface MapSpot {
   /** Mode named by the source ("CW", "FT8", "SSB"…) — routes click-to-work to the
    * right cockpit. Null = unknown (treated as digital). */
   mode?: string | null
+  /** The mode the skimmer whose spot this is named, where a click goes by it; `mode` is then the
+   * band plan's guess from the frequency. Absent for every other dot. */
+  skimmed?: string | null
   /** DXCC entity name (cty.dat) — the selected-spot card's "who/where". */
   entity?: string | null
   /** Rarity of the station's grid — only for spots placed by a real grid. */
@@ -1720,10 +1756,24 @@ export interface DetectedRig {
   interfaceSharesCatPort: boolean | null
   /** One plain sentence about this interface for the operator. */
   interfaceNote: string | null
-  /** Dual-UART rigs (IC-7610/9700): true = the CI-V/CAT side of the pair, false = the
-   * second port that never answers CI-V, null = single-port/unknown. Breaks the tie
-   * between two rows that otherwise both say "Icom IC-7610". */
+  /** Two-port rigs: true = the CI-V/CAT side of the pair, false = the second port that never
+   * answers CAT, null = single-port/unknown. Breaks the tie between two rows that otherwise
+   * both say "Icom IC-7610". */
   civSide: boolean | null
+  /** The other port of the same radio, when that is certain. */
+  pairPort?: string | null
+  /** The second port of this radio keys the transmitter. */
+  secondKeys?: boolean
+  /** The name of the radio already set up on this device. */
+  knownRadio?: string | null
+  /** The device's own name when Nexus has no model for it ("Icom IC-R8600"). */
+  deviceName?: string | null
+  /** Whose radio it looks like when USB does not name the model. Never a model to fill in. */
+  looksLike?: string[]
+  /** Only a bridge chip shows: a radio, a cable or something else. */
+  purposeUnknown?: boolean
+  /** The USB facts of this port in one line, for the copy button. No serial number, no path. */
+  usbReport?: string
 }
 
 /**
@@ -1749,6 +1799,9 @@ export interface Station {
   /** Worked before ON THE CURRENT BAND (and mode when b4MatchMode is set) — WSJT-X's
    * stronger CallBand scope, shown as the solid B4 chip; call-anywhere is the hollow one. */
   workedBand?: boolean
+  /** Worked on the current band, but only before the B4 cutoff (Settings b4Since), so `workedBand`
+   *  is false. A needed confirmation asks it beside `workedBand`: needs go by the whole log. */
+  workedBandEarlier?: boolean
   /** Seconds since your most recent QSO with this station, any band or mode (base call), as on a
    *  spot row — for the roster's timed Hide worked. Null/absent = never worked, or an older
    *  station that does not send it. */
@@ -2043,6 +2096,18 @@ export interface RadioStatus {
    * section alone cannot say which is on the air. Read it while `operatingMode` is 'keyboard'.
    * Absent from a station older than it. */
   keyboardMode?: string
+  /** The phone mode Nexus has the radio in ('ssb' | 'fm' | 'am'), of the same moment as the dial above. Not the
+   * saved `Settings.phoneMode`, which a pick in the Mode panel leaves as it was. Read it while `operatingMode`
+   * is 'phone'. Absent from a station older than it. */
+  phoneMode?: string
+  /** The mode something other than the section holds the radio in, outside Phone ('fm' | 'ssb' | 'cw'): a repeater
+   * tuned on the Repeaters screen, a satellite (after its pass too), APRS. A contact logged by hand starts on it, before
+   * the section's own mode (`handLogMode`). Empty while the section's mode stands; absent from an older station. */
+  heldLogMode?: string
+  /** A satellite's contact was made in the section's own mode: its screen was opened with the bird held. Stays after
+   * the pass. Read by the Satellites screen's log strip, to which an empty `heldLogMode` says only that nothing is
+   * known. Absent from an older station. */
+  satSectionMode?: boolean
   /** The rig keyed by something that is NOT Nexus (mic PTT / straight key), read back
    * over CAT (#57). Display-only — the TX badge and meter pane light for it. */
   rigKeyed?: boolean
@@ -2190,6 +2255,19 @@ export interface RadioStatus {
   /** A Tune press was refused because a slot over was on the air with Split Operation Rig or Fake
    * It: shown beside Tune while that over is on the air. Absent when false. */
   tuneOverRefused?: boolean
+  /** The Tune power (percent) a Tune left the radio on, because its own power was not known and so
+   * could not be given back: shown beside Tune until a power is set. Absent otherwise. */
+  tuneLeftAtPct?: number | null
+  /** The Tune now on, or one of the last seconds, went out at the power set on the radio though a
+   * Tune power is set: Nexus cannot set this radio's (no CAT, or the radio has no power setting).
+   * Shown beside Tune. Absent when false. */
+  tunePowerNotSettable?: boolean
+  /** The radio is keyed for an over of Nexus's own and reports no power going out (the station's "keyed but no RF"
+   * watch): the transmit strip says so while it is true. Absent when false. */
+  noPowerOut?: boolean
+  /** While `noPowerOut`: the item of an Icom's own menu that decides whether it takes this over's audio from the USB
+   * cable ("DATA MOD"). Absent where that is not known. */
+  noPowerMenu?: string
   /** The radio reports a tuner, and the licence refuses its own ATU carrier at the transmit dial
    * (this MHz) though it allows the section's emission: an ATU press keys nothing, and the note
    * beside it says why. Absent otherwise. */
@@ -2248,6 +2326,9 @@ export interface RadioStatus {
   ifShiftHz?: number | null
   /** The IF shift range and step this radio declared. null/absent = no shift on this radio: no control. */
   ifShiftRange?: { minHz: number; maxHz: number; stepHz: number } | null
+  /** Where the MANUAL notch sits as a POSITION, 0.0 to 1.0 across the radio's notch knob, on a radio that reports no
+   *  frequency for it (an Icom, #768): read back, or the one just asked for. null/absent = not reported. */
+  notchPos?: number | null
   /** The radio's CONTOUR (#696), on a radio that declared one over CAT; null/absent = none on this radio: no control.
    *  Each number is what the radio reports (or the one just asked for), null until read; a range that is null means
    *  the radio declared no range for that number, so it is not offered. */
@@ -2276,6 +2357,10 @@ export interface RadioStatus {
   receiverUnsaidTick?: number
   /** Goes up each time a split pressed on was not sent because the receiver had been changed at the radio. Absent = never. */
   splitDroppedTick?: number
+  /** Goes up each time a satellite picked while transmitting was refused once the key went up. Absent = never. */
+  satPickRefusedTick?: number
+  /** …the last one, and why. */
+  satPickRefused?: string
   rxLevel: number
   /** Whether transmit is enabled (Monitor on). Off = muted/listening only. */
   txEnabled: boolean
@@ -2290,12 +2375,41 @@ export interface RadioStatus {
    *  has acknowledged one, else the operator's dial. Lets the lock NAME the frequency it is
    *  judging instead of saying "this frequency" about one you may not be transmitting on. */
   txEmissionMhz?: number | null
+  /** The radio does not hold the FM repeater (or simplex channel) shown: it refused it, or gets it when the key is
+   *  up. `holds`: it transmits on `txEmissionMhz`, by the shift it last confirmed. `unknown`: its shift is not known,
+   *  so neither is where it transmits. Absent when the radio holds what is shown. */
+  repeaterNotTaken?: 'holds' | 'unknown'
   /** Upper sideband is the only phone the licence allows where this radio transmits (60 m, every
    *  US class): the Phone cockpit greys its LSB, AM and FM picks. Absent when false. */
   phoneUsbOnly?: boolean
   /** The licence lock is the phone MODE alone: LSB, AM or FM on 60 m, where a USB pick would key.
    *  Name that rule instead of the frequency. `txAllowed` is false with it. Absent when false. */
   phoneModeRefused?: boolean
+  /** The licence lock is another dial than the one shown: one the radio may transmit on while the
+   *  operator listens on the other receiver. `mhz` null = the radio has not said what it is. Name
+   *  that dial (`features/txOtherDial.ts`). `txAllowed` is false with it. Absent otherwise. */
+  txOtherDial?: { receiver: 'main' | 'sub'; mhz: number | null } | null
+  /** The lock is that the radio is on a memory channel, where it does not say on which frequency it
+   *  transmits. Say that (`features/txOtherDial.ts`), never the licence. `txAllowed` is false with
+   *  it. Absent when false. */
+  txLockedOnMemory?: boolean
+  /** The lock is that B was pressed in Nexus and the radio has not said that it transmits on VFO B.
+   *  Say that (`features/txOtherDial.ts`), never the licence. `txAllowed` is false with it. Absent
+   *  when false. */
+  txVfoBUnconfirmed?: boolean
+  /** …or that the radio has not confirmed VFO A, which an A press or a split asks for. */
+  txVfoAUnconfirmed?: boolean
+  /** …or that it has not confirmed the split behind VFO A. */
+  txSplitUnconfirmed?: boolean
+  /** …or that the satellite picked only sends: nothing is keyed while it is picked. */
+  txSatReceiveOnly?: boolean
+  /** …or that the uplink of the satellite held is not set on the radio. */
+  txSatUplinkMissing?: boolean
+  /** Beside it: the radio, or Nexus for it, refused that uplink, so SPLIT on is no way out. */
+  txSatUplinkRefused?: boolean
+  /** The lock is an XIT Nexus only remembers from before a change of radio: the radio may have lost it, and
+   *  without it, or with another it may have, the next over is outside the licence. Absent when false. */
+  txXitRemembered?: boolean
   /** The licence lock is the data MODE alone: the same over in another mode would key. `rule`
    *  names why — wider than 2.8 kHz below 28.3 MHz, faster than 300 baud on 2200 m and 630 m, or
    *  MSK144's signal at its fixed 1500 Hz centre — and `mode` is the mode as picked ("Q65-30E").
@@ -2340,6 +2454,9 @@ export interface RadioStatus {
    *  halted transmit.
    *  Kept until TX is turned on again; absent otherwise, and from a station older than it. */
   slotAudioLost?: SlotAudioLost | null
+  /** WSJT-X is the chosen signal source, its UDP address could not be opened, and the station
+   *  decodes by itself meanwhile. Until a source is opened or picked; absent otherwise. */
+  companionNotOpened?: CompanionNotOpened | null
   /** The last FT8 or FT4 over the station dropped because the radio keyed it only after its period
    *  had ended (a slow CAT link): it was unkeyed at once, nothing was sent, and TX was left on for
    *  the next over, however many in a row, as WSJT-X does. Cleared by the next over the radio keys
@@ -2351,6 +2468,10 @@ export interface RadioStatus {
    *  its mic, so Nexus's own Flex client kept the key off the air. Cleared by the next press that
    *  keys or fails for another reason; absent otherwise, and from a station older than it. */
   pttRefused?: PttRefused | null
+  /** True while the operator still holds a PTT press that a stop, TX Off or anything else that
+   *  turned TX off has ended: nothing is on the air from it, and TX On does not bring it back.
+   *  Gone once PTT is let go; absent otherwise, and from a station older than it. */
+  pttDropped?: boolean
   /** The last computer-microphone over that ended, or never keyed, for a reason the operator did not
    *  choose (crates/tempo-app/src/engine/pc_mic.rs). Absent until it happens. */
   pcMicEnded?: PcMicEnded | null
@@ -2367,6 +2488,9 @@ export interface RadioStatus {
   /** MSK144's F Tol, Hz: how far either side of the Rx marker the decoder searches (WSJT-X's
    *  20 to 500, default 50). Absent from a station older than it. */
   msk144FtolHz?: number
+  /** JT65's or Q65's own controls (submode 0 for A, F Tol in Hz, JT65's Sync threshold): there on those two tiers
+   *  only, and on none while the station does not show them, or is older than them. */
+  emeDecode?: { submode: number; ftolHz: number; sync?: number }
   /** Whether a QSO recording (audio bridge) is streaming live RX to disk. Persists across
    * nav — drives the Phone cockpit's REC badge. */
   qsoRecording: boolean
@@ -2399,6 +2523,9 @@ export interface RadioStatus {
   /** A split change the radio does not have yet: asked for while it transmits, and sent when it stops
    *  (`txMhz` null = split off). `splitTxMhz` is then still the split the radio has. Absent otherwise. */
   splitWaiting?: { txMhz: number | null } | null
+  /** That split is the uplink of a satellite pass, which Nexus steers: neither VFO B's digits nor SPLIT − and + move it.
+   *  Absent otherwise. */
+  splitUplinkSteered?: boolean
   /** The radio's VFO B with split OFF, as the radio reports it: display only, never a TX frequency
    *  (that is `splitTxMhz`). Absent until there is something to say. `unreadable`: Nexus cannot read
    *  it on this radio; `splitOff`: the radio itself has just said it transmits on VFO A. */
@@ -2553,6 +2680,9 @@ export interface CwDecodeResult {
   /** The operator's own paddle took over from Nexus's CW and the rest of the message was dropped
    *  (Nexus's Flex client): an information line until the next send. Absent from an older station. */
   paddleTookOver?: boolean
+  /** The characters the keyer left out of the last message, each once, or empty: an information
+   *  line until the next send. Absent from an older station. */
+  leftOut?: string
   /** CW copilot: ranked worked-station callsign candidates from the decode (click to confirm). */
   candidates: { call: string; best: boolean }[]
   /** RST they sent us, read from the decode (e.g. "599"), else null. */
@@ -3305,7 +3435,15 @@ export interface LogCopyView {
 export interface DataCopyReport {
   files: number
   bytes: number
+  /** The log in the chosen folder that a copy would have replaced: nothing was copied. */
+  there?: DataFolderLogThere
 }
+
+/** What stands in the way of a copy (mirror of Rust log_folder::LogThere): a log with contacts, one
+ *  that cannot be read, one another Nexus has open, one from a copy that was cut off, or what is left of an emptied one. */
+export type DataFolderLogThere =
+  | { what: 'contacts'; contacts: number }
+  | { what: 'unreadable' | 'inUse' | 'cutOff' | 'remains' }
 
 /** Result of "Auto-test ports": the working (port, baud, Hamlib model) the prober
  * auto-selected, or found=false with a detail message. */
@@ -3684,7 +3822,8 @@ export interface UploadState {
 /** Result of a LoTW upload (TQSL sign+upload). */
 export interface UploadReport {
   dispatched: number
-  /** "pending" | "duplicate" | "rejected" | "authfail" | "retry" | "none". */
+  /** "pending" | "duplicate" | "rejected" | "authfail" | "retry" | "none" | "askCall" (nothing
+   *  sent: `noCall` is the question). */
   outcome: string
   detail?: string | null
   /** Contacts of the batch EDITED while TQSL was signing it: the outcome is not recorded on
@@ -3715,6 +3854,30 @@ export interface UploadReport {
    *  saved to disk (one not saved is sent again). Counted in `dispatched`. Absent from an older
    *  station. */
   unconfirmedAfterError?: number
+  /** With the outcome "askCall": what the operator is asked before anything is sent
+   *  (features/lotwNoCall). Absent from an older station, which does not ask. */
+  noCall?: LotwNoCall | null
+  /** Contacts left out because they record no station call and the operator did not say to send
+   *  them: still marked not uploaded. Absent from an older station. */
+  leftNoCall?: number
+}
+
+/** The contacts of a LoTW upload signed from the ADIF that do not record the call they were made
+ *  under, and the station's call and grid they would be signed with. */
+export interface LotwNoCall {
+  count: number
+  /** How many of them name an operator other than `call`. */
+  operators: number
+  call: string
+  /** The station's grid, where one of them records none either; else empty. */
+  grid: string
+  /** Which contacts they are, by id: a yes is for these and no others. */
+  ids: string[]
+}
+
+/** The operator's answer: send them as asked, or leave them out and send the rest. */
+export interface LotwNoCallAnswer extends LotwNoCall {
+  send: boolean
 }
 
 /** A confirmation in a synced report with no matching logged QSO (diagnostic). */
@@ -4002,6 +4165,8 @@ export interface NeedAlert {
   admittedAt?: number | null
   /** Which rule put the station on the board, as a short fixed name ('nearRx', 'cluster'). */
   rule?: string
+  /** Working this row leaves Enable TX as it is (`spotMode`). Never sent by the station. */
+  keepTx?: boolean
   /** The board shows its work: "heard by K9LC (EN52, 26 km) + N9CO (62 km)". Each distance in it
    *  arrives as a km token (`{km:26.4}`), written in the operator's units by `fmtKmTokens`. */
   evidence?: string | null
@@ -4058,7 +4223,7 @@ export interface SpotRow {
   /** Band label ('20m'), '' if off the band plan. */
   band: string
   freqMhz: number
-  /** Frequency-derived class: 'CW' | 'Phone' | 'Digital' (drives the filter chips + privilege). */
+  /** Frequency-derived class: 'CW' | 'Phone' | 'Digital' (drives the filter chips). */
   mode: string
   /** Specific mode from the RBN skimmer wire ('FT8'/'FT4'/'RTTY'/'PSK'/'CW'), when carried;
    * null for human-node spots. Shown as `submode ?? mode` so digital modes don't all read 'Digital'. */
@@ -4101,6 +4266,18 @@ export interface SpotRow {
    *  Decided there rather than in the browser so every window, and a Remote browser in another
    *  time zone, agree on when the day turns. */
   workedTodayUtc?: boolean
+  /** One of those contacts, or the running contest's, was on this spot's band, in any mode. Absent (an older station) = not
+   *  known, so a confirmation still counts as a need and the row shows. */
+  workedBand?: boolean
+  /** While a contest runs: this station is already in the CONTEST's log for this spot's band and mode, by that
+   *  contest's own dupe rule (`FieldDayLog::worked_key`), so Hide worked asks this and none of the three above.
+   *  Always false where the rule also counts what a spot does not name (a county, a grid). Absent outside a contest
+   *  and from an older station. */
+  contestDupe?: boolean
+  /** The contact behind `contestDupe` was on this spot's own band and mode, so a need the Needed board still names
+   *  here is out of date (it knows no contest contact before the merge). Absent on a dupe = worked on another band or
+   *  mode, where the station can still be needed. */
+  contestWorkedHere?: boolean
   /** ⭐ While a contest runs: the multipliers working this station on this spot's band and mode
    *  would add, by the contest's own scoring (`FieldDayLog::spot_mults`) — the rule id
    *  (`county`, `country`) and the value. Absent outside a contest, for a station that adds
@@ -4203,7 +4380,20 @@ export interface MoonStatus {
   azDeg: number
   elDeg: number
   track: MoonTrack | null
-  window: { start: number; end: number; openNow: boolean } | null
+  window: MoonWindow | null
+  /** The Moon above this station's own horizon, now or next (48 h); absent from an older station, as are the rest. */
+  pass?: MoonWindow | null
+  /** Moonbounce on the dial frequency: the shift of the station's own echo (WSJT-X's SelfDop) and how long it takes. */
+  selfDopplerHz?: number
+  echoDelayS?: number
+  /** The Moon from the grid asked about, and the shift between the two stations (WSJT-X's DxDop). */
+  dx?: { azDeg: number; elDeg: number; dopplerHz: number } | null
+}
+/** A span with the Moon up, in unix seconds; `start` is now while it is open. */
+export interface MoonWindow {
+  start: number
+  end: number
+  openNow: boolean
 }
 
 /** What a point-at-call aimed at (`point_rotator_at_call`): the bearing, and what it was taken
@@ -4362,6 +4552,45 @@ export interface WinlinkMessage {
    *  first hundred: `attachmentsTotal` says how many the message holds. */
   attachments: { name: string; len: number; program: boolean }[]
   attachmentsTotal: number
+}
+
+/** One person in the mail address book. */
+export interface WinlinkContact {
+  name: string
+  /** A callsign or an email address, as typed. */
+  address: string
+  note: string
+}
+
+/** Several people under one name. */
+export interface WinlinkGroup {
+  name: string
+  /** Each a contact's name, or an address. Never a group. */
+  members: string[]
+}
+
+/** The mail address book: no two entries share a name. */
+export interface WinlinkBook {
+  contacts: WinlinkContact[]
+  groups: WinlinkGroup[]
+  /** The name a file that could not be understood was set aside under. */
+  damaged: string | null
+}
+
+/** The boxes of a mail message being written, as typed. */
+export interface WinlinkDraftText {
+  to: string
+  cc: string
+  subject: string
+  body: string
+}
+
+/** `winlink_draft`'s answer. */
+export interface WinlinkDraft {
+  draft: WinlinkDraftText | null
+  files: { name: string; data: string }[]
+  /** Files that could not be understood, by the names they were set aside under. */
+  damaged: string[]
 }
 
 /** The mail session (`WinlinkSession` in dto.rs). */
@@ -5457,6 +5686,11 @@ export interface ClubHosting {
   connected: number
   failed?: 'start' | 'portInUse' | 'port'
   detail?: string
+  /** Why this laptop's disk does not take the club's contacts now, in the system's words; absent
+   *  while it does. */
+  unsaved?: string
+  /** It took them again within the last minute. */
+  savedAgain?: boolean
 }
 
 /** Where Nexus's club sync rules stand in Windows Firewall on this laptop
@@ -5696,6 +5930,8 @@ export interface DecodeLoad {
   droppedCount: number
   /** A period was dropped in the last ten minutes. */
   droppedRecently?: boolean
+  /** FT2 on Decode depth Deep keeps running past the end of its period on this computer. */
+  deepLate?: boolean
 }
 
 export interface Settings {
@@ -5814,7 +6050,8 @@ export interface Settings {
   rttyReverse?: boolean
   /** The sideband AFSK RTTY runs on: 'lsb' (the convention, default) or 'usb'.
    * USB commands the upper DATA submode and swaps the tones itself, so mark
-   * stays high on RF. FSK ignores it. */
+   * stays high on RF. FSK ignores it. 'rtty' is a FlexRadio's own RTTY mode on
+   * the same tones, behind Nexus's own Flex client only; LSB on any other radio. */
   rttyAfskSideband?: string
   band: string
   dialMhz: number
@@ -5850,6 +6087,12 @@ export interface Settings {
   beaconRrSlots: number
   /** JT65 submode 0/1/2 for A/B/C (tone spacing 1x/2x/4x). */
   jt65Submode: number
+  /** WSJT-X's "Enable VHF and submode features", off at first: JT65 and Q65 decoded the moonbounce way. Receive only.
+   *  Absent from a station of an earlier version. */
+  vhfFeatures?: boolean
+  /** WSJT-X's "Decode after EME delay", off at first: Q65 found up to 5.5 s late, JT65 and Q65-30 decoded a little
+   *  later. Receive only. Absent from a station of an earlier version. */
+  emeDelay?: boolean
   /** JS8 TRANSMIT speed as an index: 0 Slow (30 s) | 1 Normal (15 s) | 2 Fast (10 s) |
    * 3 Turbo / JS8 40 (6 s) | 4 Ultra / JS8 60 (4 s). Receive decodes every speed in
    * `js8RxSpeeds` regardless. */
@@ -6012,6 +6255,11 @@ export interface Settings {
   /** FM repeater offset override in Hz (0 = band convention). Set by the
    * Program section's tune-now for odd-split machines. */
   rptrOffsetOverrideHz?: number
+  /** Receive frequency (MHz) of the memory or repeater the shift, offset and tone came from: they end
+   * with its band. 0 = set by hand, and they stand on every band. */
+  rptrMemoryMhz?: number
+  /** The last repeaters left, the engine's own: a save from a screen does not change them. */
+  rptrLeft?: unknown[]
   fdClass: string
   fdSection: string
   /** The current operator at the key (call/initials) — FD rotates ops, so this
@@ -6113,6 +6361,9 @@ export interface Settings {
   /** Fold MODE into the worked-before (B4) and Dupe checks — WSJT-X's HighlightByMode,
    * default off: worked on 40m marks B4-on-band for 40m in every mode. */
   b4MatchMode?: boolean
+  /** How far back the B4 marks look: '' all time, 'year' since January 1, 00:00 UTC of the year
+   * running, 'YYYY-MM-DD' since that UTC day. Anything else reads as all time. */
+  b4Since?: string
   dataModesPlainSsb: boolean
   /** Hold the FM DATA submode for as long as the SSTV receiver is running, rather than only
    * around a send. Per radio (flat mirror of the active radio). Off by default. */
@@ -6123,6 +6374,9 @@ export interface Settings {
   /** Log Station power instead of the radio's measured power: an amplifier Nexus can't read is
    * inline (#534). Per radio, off by default; logging only. */
   logStationPowerWithAmp: boolean
+  /** Send the power set in Nexus again after a band or mode change, on a radio that brings its own
+   * back (the FT-991/991A, #707). Per radio, off by default; an amplifier can be overdriven by it. */
+  keepSetPower: boolean
   /** Phone's PTT feeds THIS computer's microphone to the radio (its transmit audio route), instead
    * of keying the radio's own microphone. Per radio (flat mirror of the active radio), off by
    * default; Phone only. */
@@ -6785,6 +7039,8 @@ export interface Settings {
   alertEntities?: string[]
   /** Mouse-wheel tuning sensitivity (1.0 = stock; <1 less sensitive, >1 more). */
   wheelTuneSensitivity?: number
+  /** Stepping a digit of the dial sets the digits below it to 0 (`features/zeroLowerDigits.ts`, #647). Off as it ships. */
+  zeroLowerDigits?: boolean
   /** Screen-reader speech for arriving decodes: 'off' | 'needed' (alerts only)
    * | 'all' (adds a per-batch summary with CQ callers). Silent without a
    * screen reader running. */
@@ -6804,6 +7060,10 @@ export interface Settings {
   /** #637: the tone chosen per sound, keyed by `SOUND_IDS` with a value from `SOUND_TONES`
    *  (alerts.ts). A sound not in it, or a tone this build does not know, plays the standard tone. */
   soundTones?: Record<string, string>
+  /** The operator's own WAV file for an alert sound or cue (#637), by the sound's name; it plays
+   *  while that sound's `soundTones` entry is `file`. Paths on this computer: the Remote page and a
+   *  computer driving the station never have them. */
+  soundFiles?: Record<string, string>
   /** #637: whether someone calling you beeps as well as popping up. Absent is on, as it always
    *  was; the alert itself is `alertMyCall`. */
   alertMyCallSound?: boolean
@@ -6847,7 +7107,7 @@ export interface Settings {
   wantedCalls: string[]
   /** Pounce — how rare a spot must be before Nexus interrupts you the moment it appears. */
   pounceThreshold?: 'off' | 'atno' | 'atnoOrZone' | 'atnoZoneOrState'
-  /** "Read the sub receiver" (Settings ▸ Rig & CAT, and the SUB row): `off` = never;
+  /** "Read the sub receiver" (Settings ▸ More radio settings, and the SUB row): `off` = never;
    *  `onRequest` (the default; absent reads the same) = a read that moves the radio's selection
    *  (the IC-9700's) only on Read; `slowly` = also slowly while the dial is still. A Sub named on
    *  the wire (the IC-7610's) is read live unless `off`. */
@@ -6966,10 +7226,19 @@ export interface Settings {
   /** LoTW-user highlight window (days; default 365) — calls with an ARRL
    * activity-list upload within this window get the LoTW mark. */
   lotwMaxAgeDays?: number
-  /** Antenna gains (dBi) for the P.533 link budget — 0 = isotropic/wire.
-   * Honest v1: plain dB adders, no pattern modelling; heuristic ignores them. */
+  /** The antenna's gain (dBi) as the operator typed it, 0 = isotropic: a plain dB adder in the P.533
+   * predictions (`predictionGainDbi`, settings/antenna.ts); the heuristic ignores it. */
   antTxGainDbi?: number
+  /** The gain once typed in an RX box of its own: kept, and the antenna's gain where no other was typed
+   * (`predictionGainDbi`). Never sent. */
   antRxGainDbi?: number
+  /** The station's antenna type (settings/antenna.ts), blank for none. Never sent: the Open Spotting Network
+   * trial is told the station profile's own type. */
+  antennaKind?: string
+  /** The usual gain Nexus filled in for `antennaKind`, 0 for none: never the operator's own figure. */
+  antTypeGainDbi?: number
+  /** The one gain box was typed in or cleared: `antRxGainDbi` no longer stands in. */
+  antGainAnswered?: boolean
   /** Editable quick-reply macros, per context. */
   macros: {
     chat: string[]
@@ -7215,6 +7484,9 @@ export interface RadioProfile {
   /** Log Station power instead of the radio's measured power: an amplifier Nexus can't read is
    * inline (#534). Per radio, off by default; logging only. */
   logStationPowerWithAmp: boolean
+  /** Send the power set in Nexus again after a band or mode change, on a radio that brings its own
+   * back (the FT-991/991A, #707). Per radio, off by default; an amplifier can be overdriven by it. */
+  keepSetPower: boolean
   /** Phone's PTT feeds this computer's microphone to this radio. Off by default. */
   pcMic: boolean
   pcMicDevice: string
@@ -7269,6 +7541,20 @@ export interface RadioProfile {
   /** Nexus's spots on a Flex radio's own panadapter, through Nexus's Flex client (off by default;
    *  a click there tunes nothing). Per radio. */
   flexSpots?: boolean
+  /** This radio's own serial lines, split, scope source and headphone monitor (the flat `Settings` fields of the same
+   *  names are the radio in use's). */
+  catRtsKeysPtt?: boolean
+  catSerialHandshake?: string
+  catPttLineState?: string
+  splitMode?: 'none' | 'rig' | 'fakeit'
+  splitDetectEnabled?: boolean
+  scopeSource?: string
+  sdrconnectHost?: string
+  sdrconnectPort?: number
+  sdrconnectFollow?: string
+  monitorEnabled?: boolean
+  monitorDevice?: string
+  monitorLevel?: number
 }
 
 /** A compact per-radio summary for the multi-radio switcher (dual-radio). One per configured
@@ -7286,6 +7572,9 @@ export interface RadioSummary {
   /** A non-active radio whose CAT Nexus refused to start (Hardware handshake where RTS keys a
    * transmitter). Absent when false. */
   catRefused?: boolean
+  /** A non-active radio whose serial port Nexus kept shut because it could not confirm that RTS and
+   * DTR would be held low. Absent when false. */
+  catUnconfirmed?: boolean
   /** Live S-meter (dB rel S9) for the active radio; null otherwise. */
   smeterDb: number | null
   transmitting: boolean
@@ -7357,6 +7646,8 @@ export interface AppSnapshot {
   decodeLoad?: DecodeLoad
   /** Mirror of Settings b4MatchMode — the B4/Dupe scope every surface applies. */
   b4MatchMode?: boolean
+  /** Where the B4 marks start counting, unix seconds (Settings b4Since). Absent = all time. */
+  b4Since?: number
   /** Mirror of Settings newModeByClass, for the callsign cards' "New mode-slot". Absent = off. */
   newModeByClass?: boolean
   /** AI CW decoder (beta): toggle state, status line, rolling stitched transcript. */
@@ -7374,6 +7665,9 @@ export interface AppSnapshot {
   clubLink?: ClubLink | null
   /** The most-recent RX slot's decoded signals (drives the live decode feed). */
   recentDecodes: DecodeRow[]
+  /** What the earlier decode passes over `recentDecodes`' period found: with it, every station of the
+   *  period, for the calls over the waterfall. No new decode. Absent when there is none. */
+  earlierDecodes?: DecodeRow[]
   /** The period a band or mode change caught while it was decoding (see `LateDecodes`). Absent
    *  unless there is one, until the first period of the new band or mode decodes. */
   lateDecodes?: LateDecodes
@@ -7471,6 +7765,10 @@ export interface AppSnapshot {
    *  again when the refusal can pass, held for the quit when it cannot. Null while every change
    *  is in the database or on its way there; absent from a station older than the re-send. */
   logSaveTrouble?: LogSaveTrouble | null
+  /** Contacts kept on the station's computer for a log that is not the one open. Absent while there
+   *  are none, from the Remote, which never receives these folders, and from a station older than
+   *  the rule. */
+  logWaits?: LogWaits[]
   /** Files this run could not read and KEPT rather than save over (tempo_core::keep_aside).
    *  Empty on a healthy launch; absent from the Remote, which never receives these paths, and
    *  from a station older than the rule. */
@@ -7504,6 +7802,9 @@ export interface AppSnapshot {
    *  the Operate strip's TX line there, as `qso.txNow` is outside one. Absent everywhere else, from
    *  the Remote, and from an older station. */
   contestTxNow?: string
+  /** The text of the slot over on the air (`Engine::tx_on_air`), while it is: the Operate strip's
+   *  TX line until the over ends. Absent between overs, and from an older station. */
+  txOnAir?: string | null
   /** FreeDV's own app beside Nexus (`tempo_app::freedv`): its two listeners, the last contact it
    *  logged, the last refusal and the calls it heard. Absent while neither listener is wanted,
    *  from the Remote, and from an older station. */
@@ -7584,6 +7885,7 @@ export type AudioErrorKind =
   | 'ptt'
   | 'pttUnconfirmed'
   | 'unkeyUnconfirmed'
+  | 'splitOffHeld'
   | 'flexAudio'
   | 'flexAddress'
   | 'monitor'
@@ -7664,6 +7966,10 @@ export interface SlotKeyRefused {
   /** With splitReadsOn: that ON is OmniRig's answer for a split it has not read yet, so the radio
    *  may well be simplex and the lane says OmniRig has not read it. Absent otherwise. */
   splitUnread?: boolean
+  /** Set when Nexus kept the key off the air itself because the radio did not take Nexus's mode,
+   *  or the frequency behind it, again before the over (`why` names both, with the rig link's
+   *  answer): the lane has its own headline and words. Absent otherwise. */
+  modeFailed?: boolean
 }
 
 /** Why Nexus's own Flex client kept a slot over's key off the air (mirror of the Rust
@@ -7720,6 +8026,16 @@ export interface SlotUnkeyFailed {
   /** When it happened (unix seconds). */
   at: number
   /** What came back for the unkey, in the rig link's own words: data, never translated. */
+  why: string
+}
+
+/** WSJT-X is the chosen signal source and its UDP address could not be opened (mirror of the Rust
+ *  CompanionNotOpened). The words are the UI's, in features/companionNotOpened.ts. */
+export interface CompanionNotOpened {
+  addr: string
+  /** Another program had the port. Which one, the system does not say. */
+  inUse: boolean
+  /** The system's own error: data, never translated. */
   why: string
 }
 
@@ -7789,6 +8105,9 @@ export interface LogStoreProblem {
   networkFolder: boolean
   /** Why, as the station's diagnostic log records it (English, from the station). */
   reason: string
+  /** log.adi cannot be kept in its place either: this session's contacts are in memory only. Absent
+   *  from a station that does not say. */
+  notKept?: boolean
 }
 
 /** Changes the logbook database refused, held in the station's memory (mirror of the Rust
@@ -7801,6 +8120,16 @@ export interface LogSaveTrouble {
   held: number
   /** The latest refusal, as the station's diagnostic log records it (English). */
   reason: string
+  /** The log's folder cannot be reached or has another log in it, and what was logged since is on the
+   *  station's disk. Absent otherwise. */
+  away?: LogWaits
+}
+
+/** Contacts kept until the log they are for can take them (mirror of the Rust LogWaits). */
+export interface LogWaits {
+  /** The log's folder. */
+  folder: string
+  contacts: number
 }
 
 // ── Program section (radio programming): repeater search + channel projects ──
@@ -7925,8 +8254,9 @@ export interface RepeaterSearchResult {
    * States this search planned to read but heard nothing from (2-letter codes).
    * A directory that failed to fetch leaves a SHORT list that otherwise looks
    * complete, so the panel has to name the absent state rather than let it read
-   * as "there are no repeaters near you". Empty on the hearham path — that is one
-   * global feed, not per-state exports.
+   * as "there are no repeaters near you": all of them when RepeaterBook refused the
+   * operator's token or did not answer. Empty with no token stored and on a route,
+   * when RepeaterBook is not asked.
    */
   missingStates: string[]
   /** A UK origin whose RSGB list could not be read (the endpoint is a beta): the rows are
@@ -7938,9 +8268,9 @@ export interface RepeaterSearchResult {
   hearhamUnavailable?: boolean
   /** Locator squares the radius reaches that RSGB was not asked about (nine per search are). */
   rsgbBeyond: string[]
-  /** States a route's corridor crosses that RepeaterBook was not asked about (2-letter codes): a
-   * route asks about the nine it reaches first, no more than a radius search can. */
-  rbBeyond?: string[]
+  /** A route with an end in the US: the panel points to RepeaterBook's own route search, since a
+   * route shows nothing of RepeaterBook here. Absent from a station that predates it. */
+  rbRouteSearch?: boolean
   rows: RepeaterSearchRow[]
 }
 
