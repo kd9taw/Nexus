@@ -701,8 +701,15 @@ fn what_was_lost_is_written_down_once_a_minute_with_the_receive_level() {
     let (mut rx, feed) = receiver(CARD_RATE);
     let mut s = Speaker::new();
     s.feed = feed;
+    let source = crate::receive_audio::ReceiveSource {
+        epoch: 1,
+        rate: CARD_RATE,
+    };
+    rx.audio.replace_source(Some(source));
+    let _reader = rx.audio.subscribe(source).unwrap();
     let mut report = rx.proc.report();
     let start = Instant::now();
+    rx.audio.publish(source, start, &[0.0; CARD_TICK]);
     let mut lines = Vec::new();
     // By tenths of a second, with a station in the second minute, the third and the fourth.
     for tenth in 0..3_600u32 {
@@ -712,7 +719,8 @@ fn what_was_lost_is_written_down_once_a_minute_with_the_receive_level() {
         rx.tally.piece(&noise(31.0, PIECE), station, 39.0);
         if tenth == 700 {
             report.lost[0] += 3;
-            rx.tally.lost += Duration::from_millis(40);
+            // 120 ms at once: more than the feed takes.
+            rx.audio.publish(source, now, &[0.0; 5_760]);
         }
         // Voice that ends in the middle of a station, and one that ends with it.
         if tenth == 1_300 || tenth == 2_398 {
@@ -732,7 +740,7 @@ fn what_was_lost_is_written_down_once_a_minute_with_the_receive_level() {
         )
     };
     let expected = [
-        (1_200, what(40, 60, 0)),
+        (1_200, what(120, 60, 0)),
         (1_800, what(0, 0, 1)),
         (2_400, what(0, 0, 0)),
     ];
@@ -741,6 +749,22 @@ fn what_was_lost_is_written_down_once_a_minute_with_the_receive_level() {
     rx.tally.lost += PIECE_TIME;
     let line = rx.tally.line(start + Duration::from_secs(420)).unwrap();
     assert!(line.starts_with("last minute, no station: "), "{line}");
+}
+
+/// A program that is 4 s behind takes no more, and what it does not take is counted.
+#[test]
+fn audio_that_the_program_refuses_counts_as_lost() {
+    let (mut rx, _) = receiver(CARD_RATE);
+    let tap = RxTap::new();
+    tap.publish_card(Arc::new(SpscRing::new(64)), RADIO_RATE);
+    rx.audio = tap.freedv_audio();
+    let card = tap.current().unwrap();
+    rx.hear(Instant::now());
+    for _ in 0..=205 {
+        tap.publish_audio(&card, &[0.01; PIECE]);
+        rx.hear(Instant::now());
+    }
+    assert_eq!(rx.tally.lost, PIECE_TIME * 5);
 }
 
 /// A Flex's own audio reaches the receiver, its samples and not only that it is there.
