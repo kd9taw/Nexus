@@ -785,6 +785,8 @@ fn contacts_wait_with_their_log(own: bool) {
     ] {
         assert_eq!(file.parent(), Some(kept.as_path()), "{}", file.display());
     }
+    // Where the edit lock of the operator's own contests looks for their contacts.
+    assert_eq!(crate::contest_journal_dir(), kept, "the edit lock");
 }
 
 #[test]

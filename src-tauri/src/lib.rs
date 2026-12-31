@@ -16647,12 +16647,9 @@ fn custom_contests_path() -> PathBuf {
     settings_path().with_file_name(tempo_app::custom_contests::FILE_NAME)
 }
 
-/// The folder the contest journals live in (beside settings.json) — what the edit lock reads.
+/// The folder the contest journals live in ([`contacts_waiting_dir`]) — what the edit lock reads.
 fn contest_journal_dir() -> PathBuf {
-    settings_path()
-        .parent()
-        .map(|p| p.to_path_buf())
-        .unwrap_or_else(|| PathBuf::from("."))
+    contacts_waiting_dir()
 }
 
 /// Load and install the operator's own contests. MUST run after [`fd_rules_load_from_disk`]:
