@@ -1054,6 +1054,8 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
 # aprsgroups joined list 8, among the lightest (1781 s), at one local run's time (about six minutes).
 # globeglow (2026-12-30) joined list 10, among the lightest, at one local run's time under load (about four minutes). The marks
 # (2026-12-31) add about two and a half minutes (70 s at each of two scales).
+# 2026-12-31: aprsgroups moved from list 8 (2160 s in one CI run) to 17 (1613 s), globeglow from 10 (1999 s) to 16 (1601 s),
+# and freedvscreen from 12 (1971 s) to 13 (1611 s).
 DESKTOP_SHARDS=(
   "settings journeys profiles freeboard tempotall"
   "radioframestage sstvlayout contestpick globefills contestlog"
@@ -1063,16 +1065,16 @@ DESKTOP_SHARDS=(
   "stopvisible1 txmeterspane owntag decodetext besttimes clublog"
   "toastcorner waterfalls updatebanner hiddenfeeds headheight spaceptt"
   "menustop2 reportcard wfpopout about activation satblur"
-  "boardedit firstrun opchip rosterdbl reportdialog voicenote aprsgroups"
+  "boardedit firstrun opchip rosterdbl reportdialog voicenote"
   "shell1 satstop logbook rttyfit seamdrag mail"
-  "boardeditwide topbar guided logwaiting radiosetup rotor globeglow"
+  "boardeditwide topbar guided logwaiting radiosetup rotor"
   "shell2 ftdock radioframematrix overflow recallcard journeygrid"
-  "bandmenu radioframestagecw header moonpanel potastay cqdxmenu cardclose freedvscreen"
-  "boardsafety simplestop started wxcards freestage callcard"
+  "bandmenu radioframestagecw header moonpanel potastay cqdxmenu cardclose"
+  "boardsafety simplestop started wxcards freestage callcard freedvscreen"
   "overlaystop cardplace1 cardplace2 space txmeters jtty"
   "ftline digishell stopabove boardedit4k awardsstate radioswitch"
-  "stripfit radioframe stripalarm spotrev perf contestsetup"
-  "alarmcell mapkeys areamenu laptopfit needchip spots"
+  "stripfit radioframe stripalarm spotrev perf contestsetup globeglow"
+  "alarmcell mapkeys areamenu laptopfit needchip spots aprsgroups"
 )
 
 SCENARIO='stream'
